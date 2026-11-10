@@ -104,10 +104,18 @@ export interface Surface {
 }
 
 /** The `dormouse.yml` that declared a Tool (`docs/specs/dor-tool.md` ->
- *  Persistence and hosts). An object so later fields can join `file`. */
+ *  Persistence and hosts), and for an imported user Tool the user file that
+ *  imports it. */
 export interface ToolOrigin {
-  /** Absolute path of the declaring file, as the host's lookup answered it. */
+  /** Absolute path of the declaring file, as the host's lookup answered it:
+   *  for an import, the imported file. */
   file: string;
+  /** An import's name in `file`, present only when it differs from the
+   *  Tool's own name. */
+  entry?: string;
+  /** Absolute path of the user `dormouse.yml` whose entry imports it; only
+   *  an import has one. */
+  importedBy?: string;
 }
 
 /** A row of a cross-Workspace listing (`dor list --all`): every row says which

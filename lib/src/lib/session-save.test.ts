@@ -300,14 +300,17 @@ describe('saveSession', () => {
   it('persists a declared Tool\'s origin, and none for a Tool without one', async () => {
     const platform = createPlatform(null);
     const params = { surfaceType: 'tool', command: 'pnpm docs', toolName: 'docs', toolOrigin: { file: '/repo/dormouse.yml' } };
+    const origin = { file: '/clone/dormouse.yml', entry: 'pr-dashboard', importedBy: '/config/dormouse.yml' };
     await saveSession(platform, [
       { id: 'declared', title: 'docs', surfaceType: 'tool', params },
+      { id: 'imported', title: 'prs', surfaceType: 'tool', params: { ...params, toolName: 'prs', toolOrigin: { ...origin, stray: true } } },
       { id: 'anonymous', title: 'pnpm dev', surfaceType: 'tool', params: { surfaceType: 'tool', command: 'pnpm dev' } },
     ], [{ id: 'door', title: 'docs', component: 'tool', params }]);
     const saved = vi.mocked(platform.saveState).mock.calls[0]![0] as PersistedSession;
     const tool = (id: string) => saved.panes.find(pane => pane.id === id)?.tool;
     expect(tool('declared')?.origin).toEqual({ file: '/repo/dormouse.yml' });
     expect(tool('door')?.origin).toEqual({ file: '/repo/dormouse.yml' });
+    expect(tool('imported')?.origin).toEqual(origin);
     expect(tool('anonymous')).not.toHaveProperty('origin');
   });
 

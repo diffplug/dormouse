@@ -10,7 +10,7 @@ import {
   type RenderMode,
 } from './agent-browser-screen';
 import type { BrowserBinding, Surface, SurfaceKind, ToolOrigin } from 'dor/commands/types';
-import { isToolKeyScope, isToolOrigin, type ToolKeyScope, type ToolRender } from '../../lib/platform/tool-types';
+import { copyToolOrigin, isToolKeyScope, isToolOrigin, type ToolKeyScope, type ToolRender } from '../../lib/platform/tool-types';
 import { parseRenderMode, renderModeFor, sessionForKey } from 'dor-lib-common/browser-providers';
 import { isBrowserViewportSetting, type BrowserViewportSetting } from 'dor-lib-common/browser-viewports';
 import type { BrowserAutomationProvider } from '../../lib/platform/browser-automation';
@@ -212,7 +212,7 @@ export function toolListIdentity(params: unknown): Pick<Surface, 'toolName' | 't
   return {
     toolName: params.toolName,
     toolScope: toolScopeFromParams(params) ?? 'project',
-    ...(isToolOrigin(params.toolOrigin) ? { toolOrigin: { file: params.toolOrigin.file } } : {}),
+    ...(isToolOrigin(params.toolOrigin) ? { toolOrigin: copyToolOrigin(params.toolOrigin) } : {}),
   };
 }
 

@@ -76,16 +76,28 @@ export type ToolLookupResult =
        *  slot compares it (`docs/specs/dor-tool.md` -> Preview slot). Named
        *  lookups leave it unset. */
       target?: string;
+      /** An imported user Tool's name in `path`, only when it differs from `name`. */
+      entry?: string;
+      /** The user `dormouse.yml` that imports it; only an import has one. */
+      importedBy?: string;
     };
 
-/** A resolved Tool's origin: the `path` its lookup answered, unless a
- *  built-in answered, which no `dormouse.yml` declares. */
-export function toolOriginOf(lookup: { scope?: ToolKeyScope; path: string }): ToolOrigin | undefined {
-  return lookup.scope === 'builtin' ? undefined : { file: lookup.path };
+/** A resolved Tool's origin: the `path` its lookup answered, and an import's
+ *  `entry` and `importedBy`, unless a built-in answered, which no
+ *  `dormouse.yml` declares. */
+export function toolOriginOf(lookup: { scope?: ToolKeyScope; path: string; entry?: string; importedBy?: string }): ToolOrigin | undefined {
+  return lookup.scope === 'builtin' ? undefined : copyToolOrigin({ file: lookup.path, entry: lookup.entry, importedBy: lookup.importedBy });
 }
 
 /** The shape every reader of an untrusted origin starts from. */
-export const isToolOrigin = (value: unknown): value is ToolOrigin => isRecord(value) && typeof value.file === 'string';
+export const isToolOrigin = (value: unknown): value is ToolOrigin => isRecord(value) && typeof value.file === 'string'
+  && (value.entry === undefined || typeof value.entry === 'string')
+  && (value.importedBy === undefined || typeof value.importedBy === 'string');
+
+/** An origin's own fields, and nothing else an untrusted record carried. */
+export const copyToolOrigin = ({ file, entry, importedBy }: ToolOrigin): ToolOrigin => ({
+  file, ...(entry !== undefined ? { entry } : {}), ...(importedBy !== undefined ? { importedBy } : {}),
+});
 
 export type ToolControlResult =
   | ToolLookupResult

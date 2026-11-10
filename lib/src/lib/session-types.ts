@@ -228,10 +228,13 @@ function isPersistedToolMetadataShape(value: unknown): boolean {
   );
 }
 
-/** An origin is held to what a target is held to, and must be absolute. */
+/** An origin's paths are held to what a target is held to, and must be
+ *  absolute; its entry name holds no controls either. */
 function isPersistedToolOrigin(value: unknown): value is ToolOrigin {
-  return isToolOrigin(value) && !hasShellInputControls(value.file)
-    && /^(?:[\\/]|[A-Za-z]:[\\/])/.test(value.file);
+  const path = (file: string) => !hasShellInputControls(file) && /^(?:[\\/]|[A-Za-z]:[\\/])/.test(file);
+  return isToolOrigin(value) && path(value.file)
+    && (value.importedBy === undefined || path(value.importedBy))
+    && (value.entry === undefined || !hasShellInputControls(value.entry));
 }
 
 /** Typed into a terminal after quoting: controls cannot be made safe by quotes. */

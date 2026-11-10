@@ -454,14 +454,18 @@ browser:
       expect(await createToolHost({ stateDir, userConfigPath: userPath }).handle({ op: 'lookup', name: 'pridm', cwd })).toEqual({
         status: 'ok', scope: 'user', name: 'pridm', path: join(clone, 'dormouse.yml'), projectRoot: clone,
         run: ['node', join(clone, 'main.js'), cwd], key: ['pridm', clone], render: 'iframe', port: 'announced',
-        viewport: { mode: 'pane-sync' },
+        viewport: { mode: 'pane-sync' }, importedBy: userPath,
         warnings: [`${join(clone, 'dormouse.yml')}: tools.pridm: ignoring unknown field 'colour'`],
       });
     });
 
     it('resolves an absolute import under its local name, and a tool: rename', async () => {
       expect(await createToolHost({ userConfigPath: userPath }).handle({ op: 'lookup', name: 'prs', cwd: repo, global: true, args: ['--all'] }))
-        .toMatchObject({ status: 'ok', scope: 'user', name: 'prs', path: join(supertools, 'dormouse.yml'), projectRoot: supertools, run: ['dash', '--all'] });
+        .toMatchObject({ status: 'ok', scope: 'user', name: 'prs', path: join(supertools, 'dormouse.yml'), projectRoot: supertools, run: ['dash', '--all'],
+          entry: 'pr-dashboard', importedBy: userPath });
+      const declared = await createToolHost({ userConfigPath: userPath }).handle({ op: 'lookup', name: 'scratch', cwd: repo, global: true });
+      expect(declared).not.toHaveProperty('importedBy');
+      expect(declared).not.toHaveProperty('entry');
       expect(await createToolHost({ userConfigPath: userPath }).handle({ op: 'lookup', name: 'pr-dashboard', cwd: repo, global: true }))
         .toMatchObject({ status: 'unknown-tool', names: ['pridm', 'prs', 'scratch'] });
     });
