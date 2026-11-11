@@ -16,6 +16,7 @@ import { writeTextToClipboard } from '../../lib/clipboard-write';
 import { listenerUrlsByPort } from './port-url';
 import { hostBrowserProviders } from './browser-automation';
 import { ToolNavigationButtons } from './ToolNavigationButtons';
+import { toolImproveFacts, toolImprovePrompt } from './tool-improve-prompt';
 
 /** `preview`: the Surface is its Workspace's preview slot, which the context
  *  offers to keep (`docs/specs/layout.md` -> Pane header). */
@@ -63,6 +64,8 @@ export function TerminalContext({ id, title, closing, origin, warning: openWarni
   const copy = async (value: string) => { if (!await writeTextToClipboard(value)) throw new Error('Could not copy to clipboard'); };
   const mismatch = !!helper && !!cwd && !!helperCwd && (cwd.path !== helperCwd.path || cwd.isRemote !== helperCwd.isRemote || (cwd.isRemote && cwd.host !== helperCwd.host));
   const source = wallHandleOwning(id);
+  // Only a Tool's launch answer: never its output, page, title, or reported directory.
+  const improve = toolImproveFacts(id, params);
   const warning = openWarning ?? (helperError || (helper && (!cwd || !helperCwd) ? 'Directory comparison unavailable: a terminal has not reported its directory.' : undefined));
   return <TerminalContextView placement={placement} terminalRole={tool ? 'tool' : 'helper'} closing={closing} origin={origin} surfaceId={id}
     navigation={tool ? <ToolNavigationButtons id={id} params={params} /> : undefined}
@@ -71,7 +74,7 @@ export function TerminalContext({ id, title, closing, origin, warning: openWarni
     runningCommand={tool && state.currentCommand ? state.currentCommand.rawCommandLine ?? '' : undefined} exited={!!helper && registry.get(helper.id)?.exited} warning={warning}
     explorerLabel={IS_MAC ? 'Reveal in Finder' : IS_WINDOWS ? 'Open in Explorer' : 'Open folder'} canExplore={!!platform.terminalContext && !!cwd && !cwd.isRemote}
     browserProviders={hostBrowserProviders()} canIframe={!!platform.createIframeProxyUrl}
-    onClose={onClose} onCopyId={() => copy(id)} onCopyPath={() => copy(cwd?.path ?? '')}
+    onClose={onClose} onCopyId={() => copy(id)} onCopyPath={() => copy(cwd?.path ?? '')} onCopyImprovePrompt={improve ? () => copy(toolImprovePrompt(improve)) : undefined}
     onExplore={async () => { if (platform.terminalContext && cwd) await platform.terminalContext({ op: 'openDirectory', id, path: cwd.path }); }}
     onWatch={() => { if (offeredRule) setCommandWatched(offeredRule, watchRule === null); }} onTodo={() => toggleSessionTodo(id)}
     onPort={(entry, mode) => context.openPort(id, entry, mode)}

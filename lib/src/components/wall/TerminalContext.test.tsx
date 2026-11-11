@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { contextTeeth, teethCount, TerminalContextView, type TerminalContextViewProps } from './TerminalContextView';
 import { TERMINAL_CONTEXT_TEETH_PX } from '../design';
 import { TerminalPaneHeader } from './TerminalPaneHeader';
@@ -12,11 +12,14 @@ import * as helpers from '../../lib/helper-terminal';
 import { TerminalContextContext, WorkspaceActiveContext } from './wall-context';
 import { ensureResizeObserver, PortalAnchoredButton } from './wall-test-utils';
 import { setMouseReporting, removeMouseSelectionState } from '../../lib/mouse-selection';
-import { setPlatform } from '../../lib/platform';
+import { getPlatform, setPlatform } from '../../lib/platform';
 import { FakePtyAdapter } from '../../lib/platform/fake-adapter';
 import { rememberBrowserProvider } from './BrowserProviderSwitch';
 import { cfg } from '../../cfg';
 import { cwdFromOsc633, cwdFromOsc7, cwdFromOsc9_9 } from '../../lib/terminal-state';
+import { parseToolAnnounce } from 'dor-tools-lib/osc';
+import { clearToolAnnounce, getToolAnnounce, recordToolAnnounce } from '../../lib/tool-announce-store';
+import { toolImproveFacts, toolImprovePrompt } from './tool-improve-prompt';
 
 vi.mock('../TerminalPane', () => ({ TerminalPane: () => <textarea aria-label="Fake terminal input" /> }));
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -163,6 +166,49 @@ it('drops the title explanation label, then compacts the Surface id, as the head
     resize(320);
     expect(button('Explain this title').textContent).toBe('debug title');
     expect(button('Copy surface:3').textContent).toBe('surface:3');
+  } finally { client.mockRestore(); offset.mockRestore(); vi.unstubAllGlobals(); }
+});
+
+it('drops the title explanation label, then the improve label, then compacts the Surface id, as a Tool header narrows', async () => {
+  let width = 200;
+  const observers = new Set<() => void>();
+  vi.stubGlobal('ResizeObserver', class {
+    constructor(callback: () => void) { observers.add(callback); }
+    observe() {} disconnect() {} unobserve() {}
+  });
+  const client = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function(this: HTMLElement) { return this.hasAttribute('data-context-title') ? width : 0; });
+  // As above: ref 110, explanation 130 or 20 bare, improve 90 or 20 bare, close 20.
+  const offset = vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function(this: HTMLElement) {
+    return (this.textContent?.length ?? 0) * 10 + this.querySelectorAll('svg').length * 20;
+  });
+  const resize = (next: number) => act(() => { width = next; observers.forEach(notify => notify()); });
+  const faces = () => ['Copy surface:3', 'Explain this title', IMPROVE].map(label => button(label).textContent);
+  try {
+    render();
+    expect(['Copy surface:3', 'Explain this title'].map(label => button(label).textContent)).toEqual(['surface:3', '']);
+    // Gaining the action re-fits the row with it measured.
+    props.onCopyImprovePrompt = vi.fn(async () => {});
+    render();
+    expect(faces()).toEqual(['surface:3', '', '']);
+    resize(350);
+    expect(faces()).toEqual(['surface:3', 'debug title', 'improve']);
+    resize(349);
+    expect(faces()).toEqual(['surface:3', '', 'improve']);
+    resize(240);
+    expect(faces()).toEqual(['surface:3', '', 'improve']);
+    resize(239);
+    expect(faces()).toEqual(['surface:3', '', '']);
+    resize(170);
+    expect(faces()).toEqual(['surface:3', '', '']);
+    resize(169);
+    expect(faces()).toEqual(['', '', '']);
+    resize(350);
+    expect(faces()).toEqual(['surface:3', 'debug title', 'improve']);
+    // Bare, it confirms with the check alone, keeping its width.
+    resize(239);
+    await click(IMPROVE);
+    expect(button(IMPROVE).querySelector('[role="status"] svg')).not.toBeNull();
+    expect(button(IMPROVE).textContent).toBe('');
   } finally { client.mockRestore(); offset.mockRestore(); vi.unstubAllGlobals(); }
 });
 
@@ -444,6 +490,76 @@ it('uses the Tool primary terminal without creating a helper or offering helper 
   expect(focusTerminal).toHaveBeenCalledOnce();
   expect(focusSurface).not.toHaveBeenCalled();
   openHelper.mockRestore(); terminal.mockRestore(); focusSurface.mockRestore();
+});
+
+const IMPROVE = 'Copy a prompt for improving this Tool';
+
+it('offers the improve prompt only when given one, confirming a copy and reporting a failure', async () => {
+  render();
+  expect(button(IMPROVE)).toBeNull();
+  props = { ...props, terminalRole: 'tool', onCopyImprovePrompt: vi.fn(async () => {}) };
+  render();
+  await click(IMPROVE);
+  expect(props.onCopyImprovePrompt).toHaveBeenCalledOnce();
+  expect(button(IMPROVE).querySelector('[role="status"]')?.textContent).toBe('copied');
+  props.onCopyImprovePrompt = vi.fn(async () => { throw new Error('Could not copy to clipboard'); });
+  render();
+  await click(IMPROVE);
+  expect(container.querySelector('[data-context-diagnostic]')?.textContent).toBe('Could not copy to clipboard');
+});
+
+describe('a Tool\'s improve prompt', () => {
+  const id = 'improve-tool';
+  const params = { surfaceType: 'tool', command: 'node server.js', toolName: 'docs', toolRender: 'iframe', toolPort: 'announced',
+    toolOrigin: { file: '/work/repo/dormouse.yml' }, cwd: '/work/repo' };
+  let written: string[];
+  let fails = false;
+  beforeEach(() => {
+    written = [];
+    fails = false;
+    Object.assign(getPlatform(), { writeClipboardText: vi.fn(async (text: string) => { if (fails) throw new Error('denied'); written.push(text); }) });
+  });
+  afterEach(() => {
+    act(() => terminalRegistry.removeTerminalPaneState(id));
+    clearToolAnnounce(id);
+  });
+
+  it('copies the builder\'s text for that Surface and nothing the running Tool said', async () => {
+    // Everything a running Tool or its page can set: an announced path and name, a title, a reported directory.
+    act(() => {
+      recordToolAnnounce(id, parseToolAnnounce('serve;{"port":5173,"path":"/AnnouncedPath","name":"AnnouncedName"}')!);
+      terminalRegistry.applyTerminalSemanticEvents(id, [
+        { type: 'title', title: { title: 'TitleCandidate', source: 'osc2', updatedAt: 1 } },
+        { type: 'cwd', cwd: cwdFromOsc7('file:///ReportedDirectory')! },
+      ]);
+    });
+    expect(getToolAnnounce(id)).toMatchObject({ path: '/AnnouncedPath', name: 'AnnouncedName' });
+    await act(async () => root.render(<TerminalContext id={id} tool params={params} />));
+    expect(container.textContent).toContain('/ReportedDirectory');
+    await click(IMPROVE);
+    expect(written).toEqual([toolImprovePrompt(toolImproveFacts(id, params)!)]);
+    expect(written[0]).toContain(`\`${id}\``);
+    expect(written[0]).toContain('/work/repo/dormouse.yml');
+    for (const leaked of ['AnnouncedPath', 'AnnouncedName', 'TitleCandidate', 'ReportedDirectory', '5173']) expect(written[0]).not.toContain(leaked);
+    await click('Explain this title');
+    expect(container.querySelector('[role="dialog"]')?.textContent).toContain('TitleCandidate');
+  });
+
+  it('reports a clipboard failure in the context', async () => {
+    fails = true;
+    await act(async () => root.render(<TerminalContext id={id} tool params={params} />));
+    await click(IMPROVE);
+    expect(container.querySelector('[data-context-diagnostic]')?.textContent).toBe('Could not copy to clipboard');
+  });
+
+  it('is absent from a helper context', async () => {
+    const open = vi.spyOn(helpers, 'openHelper').mockResolvedValue({ id: 'helper', parentId: id });
+    try {
+      await act(async () => root.render(<TerminalContext id={id} params={{ surfaceType: 'terminal', command: 'node server.js' }} />));
+      expect(container.querySelector('[aria-label="Helper terminal status"]')).not.toBeNull();
+      expect(button(IMPROVE)).toBeNull();
+    } finally { open.mockRestore(); }
+  });
 });
 
 it('offers Keep open only for a preview slot, as a focusable button that keeps focus in the context', async () => {

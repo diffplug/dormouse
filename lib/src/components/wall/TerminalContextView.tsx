@@ -1,5 +1,5 @@
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type DependencyList, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
-import { ArrowCounterClockwiseIcon, ArrowLineUpIcon, ArrowSquareOutIcon, BellIcon, BugBeetleIcon, CaretDownIcon, CheckIcon, CircleNotchIcon, CopyIcon, FolderSimpleIcon, PlugIcon, PushPinIcon, TerminalIcon, WarningIcon, XIcon } from '@phosphor-icons/react';
+import { ArrowCounterClockwiseIcon, ArrowLineUpIcon, ArrowSquareOutIcon, BellIcon, BugBeetleIcon, CaretDownIcon, CheckIcon, CircleNotchIcon, CopyIcon, FolderSimpleIcon, PlugIcon, PushPinIcon, TerminalIcon, WarningIcon, WrenchIcon, XIcon } from '@phosphor-icons/react';
 import { ELEVATED_PANE_SHADOW, OnOffSwitch, POPUP_SURFACE_CLASS, SUBTLE_ACTION_COLOR_CLASS, SUBTLE_ACTION_INTERACTION_CLASS, SUBTLE_ACTION_REST_COLOR_CLASS, SUBTLE_ACTION_WRAPPER_INTERACTION_CLASS, TERMINAL_CONTEXT_SURFACE_CLASS, TERMINAL_CONTEXT_EXIT_MS, TERMINAL_CONTEXT_TEETH_PX, TERMINAL_SELECTION_BORDER_RADIUS } from '../design';
 import { stepFocus } from '../focus-step';
 import { renderModeFor, type BrowserAutomationProvider } from 'dor-lib-common/browser-providers';
@@ -67,6 +67,8 @@ export interface TerminalContextViewProps {
   onClose(): void; onCopyId: Action; onCopyPath: Action; onExplore: Action;
   onWatch(): void; onTodo(): void; onPort(entry: PortUrlEntry, mode: PortMode): void | Promise<void>;
   onReset: Action; onPromote: Action;
+  /** Present only for a Tool: copy a prompt for improving it. */
+  onCopyImprovePrompt?: Action;
   /** Whether Reset asks first; under Labs it makes the old helper a pending kill instead. Default true. */
   resetAsks?: boolean;
   /** Present only while the source is a preview slot: keep it open. */
@@ -173,37 +175,48 @@ function useRowFit(row: RefObject<HTMLElement | null>, measurer: RefObject<HTMLE
 
 const COPY_ICON = <CopyIcon size={12} />;
 const COPY_CHECK = <CheckIcon size={12} weight="bold" />;
+/** An icon-only improve action's confirmation, no wider than its icon. */
+const IMPROVE_CHECK = <CheckIcon size={15} weight="bold" />;
 const EXPLORE_ICON = <ArrowSquareOutIcon size={15} />;
 const EXPLAIN_ICON = <BugBeetleIcon size={15} />;
 const EXPLAIN_TEXT = 'debug title';
+const IMPROVE_ICON = <WrenchIcon size={15} />;
+const IMPROVE_TEXT = 'improve';
 /** Muted marks leading the directory and port rows in place of a label column. */
 const FOLDER_ICON = <FolderSimpleIcon size={14} className="shrink-0 text-muted" />;
 const PORT_ICON = <PlugIcon size={14} className="shrink-0 text-muted" />;
 const BELL_ICON = <BellIcon size={14} className="shrink-0 text-muted" />;
 
-/** The copyable Surface id, the title explanation, the workspace move, then `actions`. */
-function HeaderRow({ surfaceId, onExplain, onCopyId, actions, workspaceMove }: {
+/** The copyable Surface id, the title explanation, a Tool's improve prompt, the workspace move, then `actions`. */
+function HeaderRow({ surfaceId, onExplain, onCopyId, onCopyImprovePrompt, actions, workspaceMove }: {
   surfaceId: string; actions: ReactNode; workspaceMove?: ReactNode;
-  onExplain(): void; onCopyId(): Promise<boolean>;
+  onExplain(): void; onCopyId(): Promise<boolean>; onCopyImprovePrompt?(): Promise<boolean>;
 }) {
   const row = useRef<HTMLDivElement>(null);
   const measures = useRef<HTMLDivElement>(null);
   const actionsRef = useRef<HTMLDivElement>(null);
-  const [compact, setCompact] = useState<0 | 1 | 2>(0);
-  // The explanation drops its label, then the id drops to its icon; the workspace move wraps.
-  useRowFit(row, measures, (width, gap, [idBox, explain, explainIcon]) => {
+  // How many labels have dropped, in this order: the explanation's, the improve
+  // prompt's (skipped without one), then the id's, which keeps its icon; the workspace move wraps.
+  const [compact, setCompact] = useState<0 | 1 | 2 | 3>(0);
+  const improve = !!onCopyImprovePrompt;
+  useRowFit(row, measures, (width, gap, [idBox, explain, explainIcon, improveFull, improveIcon]) => {
     const room = width - (actionsRef.current?.offsetWidth ?? 0) - 2 * gap;
-    setCompact(idBox + explain + gap <= room ? 0 : idBox + explainIcon + gap <= room ? 1 : 2);
-  }, [surfaceId], [actionsRef]);
+    // The faces after the id; without an improve action its two are unmeasured, so step 2 never fits where 1 did not.
+    const fits = (...faces: (number | undefined)[]) => faces.reduce<number>((used, face) => face === undefined ? used : used + gap + face, idBox) <= room;
+    setCompact(fits(explain, improveFull) ? 0 : fits(explainIcon, improveFull) ? 1 : fits(explainIcon, improveIcon) ? 2 : 3);
+  }, [surfaceId, improve], [actionsRef]);
   return <div ref={row} data-context-title className="relative flex min-h-7 min-w-0 items-center gap-1">
     <div ref={measures} aria-hidden="true" inert className={MEASURER_CLASS}>
       <span className={ACTION_BOX_CLASS}>{surfaceId}{COPY_ICON}</span>
       <span className={ACTION_BOX_CLASS}>{EXPLAIN_ICON}{EXPLAIN_TEXT}</span>
       <span className={ACTION_BOX_CLASS}>{EXPLAIN_ICON}</span>
+      {improve && <><span className={ACTION_BOX_CLASS}>{IMPROVE_ICON}{IMPROVE_TEXT}</span><span className={ACTION_BOX_CLASS}>{IMPROVE_ICON}</span></>}
     </div>
     <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1">
-      <ContextCopyAction label={`Copy ${surfaceId}`} confirmation={compact === 2 ? COPY_CHECK : undefined} onCopy={onCopyId}>{compact < 2 && <span>{surfaceId}</span>}{COPY_ICON}</ContextCopyAction>
+      <ContextCopyAction label={`Copy ${surfaceId}`} confirmation={compact === 3 ? COPY_CHECK : undefined} onCopy={onCopyId}>{compact < 3 && <span>{surfaceId}</span>}{COPY_ICON}</ContextCopyAction>
       <ContextAction label="Explain this title" onClick={onExplain}>{EXPLAIN_ICON}{compact === 0 && EXPLAIN_TEXT}</ContextAction>
+      {onCopyImprovePrompt && <ContextCopyAction label="Copy a prompt for improving this Tool" confirmation={compact >= 2 ? IMPROVE_CHECK : undefined} onCopy={onCopyImprovePrompt}>
+        {IMPROVE_ICON}{compact < 2 && IMPROVE_TEXT}</ContextCopyAction>}
       {workspaceMove}
     </div>
     <div ref={actionsRef} data-context-header-actions className="flex shrink-0 items-center gap-0.5 self-start">{actions}</div>
@@ -480,7 +493,8 @@ export function TerminalContextView(p: TerminalContextViewProps) {
       style={{ boxShadow: ELEVATED_PANE_SHADOW, clipPath: shape?.clip, ...teeth && { [`border${SIDE_NAME[teeth]}Width`]: 0 } }}>
     <div ref={content} className="terminal-context-content flex min-h-0 flex-1 flex-col">
       <div className="shrink-0 max-h-[45%] overflow-auto pb-1" style={{ paddingLeft: 8 + reach('left'), paddingRight: 4 + reach('right'), paddingTop: reach('top') }}>
-        <HeaderRow workspaceMove={p.workspaceMove} surfaceId={p.surfaceId} onExplain={() => setDetail('title')} onCopyId={() => attempt(p.onCopyId)} actions={<>
+        <HeaderRow workspaceMove={p.workspaceMove} surfaceId={p.surfaceId} onExplain={() => setDetail('title')} onCopyId={() => attempt(p.onCopyId)}
+          onCopyImprovePrompt={p.onCopyImprovePrompt && (() => attempt(p.onCopyImprovePrompt!))} actions={<>
           {p.navigation}
           {placement && <div role="group" aria-label="Helper placement" className="flex shrink-0 items-center gap-0.5">{placement.available.map(side =>
             <ContextAction key={side} label={`Place helper at ${side}`} pressed={placement.side === side} keepFocus onClick={() => placement.onChange(side)}><PlacementIcon side={side} /></ContextAction>)}</div>}

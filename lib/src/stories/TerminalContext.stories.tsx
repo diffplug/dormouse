@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import type { Meta, StoryObj } from '@storybook/react';
-import { expect, within, userEvent } from 'storybook/test';
+import { expect, within, userEvent, waitFor } from 'storybook/test';
 import { FrameCornersIcon, XIcon } from '@phosphor-icons/react';
 import { PANE_HEADER_HEIGHT_PX } from '../components/design';
 import { placeTerminalContext, type ContextSide } from '../components/wall/terminal-context-placement';
@@ -83,7 +83,8 @@ function TerminalOutput({ scenario }: { scenario: Scenario }) {
   return <Prompt><Cursor /></Prompt>;
 }
 
-function ContextPrototype({ scenario, initialDetail = null, paneWidth, paneHeight, bothProviders = false }: { bothProviders?: boolean; scenario: Scenario; initialDetail?: 'title' | 'reset' | null; paneWidth: number; paneHeight: number }) {
+/** `tool`: a Tool's own terminal in place of a helper, with its improve prompt. */
+function ContextPrototype({ scenario, initialDetail = null, paneWidth, paneHeight, bothProviders = false, tool = false }: { bothProviders?: boolean; tool?: boolean; scenario: Scenario; initialDetail?: 'title' | 'reset' | null; paneWidth: number; paneHeight: number }) {
   const [side, setSide] = useState<ContextSide | undefined>();
   const bounds = { x: 0, y: 0, width: paneWidth, height: paneHeight };
   const placement = placeTerminalContext(bounds, bounds, false, side);
@@ -95,6 +96,7 @@ function ContextPrototype({ scenario, initialDetail = null, paneWidth, paneHeigh
     <pre className="m-0 p-3 leading-6 text-muted">{'~/projects/dormouse ❯ pnpm dev\n\n  VITE ready\n  ➜  Local: http://localhost:5173/'}</pre>
     <div className="absolute" style={{ left: placement.rect.x, top: placement.rect.y, width: placement.rect.width, height: placement.rect.height }}>
       <TerminalContextView placement={{ ...placement, onChange: setSide }} surfaceId="surface:3" cwd={PARENT_DIR} helperCwd={HELPER_DIR} mismatch={scenario === 'differentDirectory'}
+        {...tool && { terminalRole: 'tool', runningCommand: 'pnpm dev', onCopyImprovePrompt: () => {} }}
         titleSources={[{ source: 'User override', value: 'Not set' }, { source: 'OSC 2', value: 'pnpm dev', note: 'Used' }, { source: 'OSC 0', value: 'zsh', note: 'Not used' }, { source: 'Command', value: 'pnpm dev', note: 'Fallback' }]}
         scan={scenario === 'scanFailed' ? { status: 'failed' } : { status: 'loaded', entries: scenario === 'noPorts' ? [] : ports }}
         watchRule="pnpm" watching={watching} todo={todo} notification={scenario === 'notification' ? { title: 'Tests complete', body: '341 passed, 0 failed' } : null}
@@ -111,7 +113,7 @@ function ContextPrototype({ scenario, initialDetail = null, paneWidth, paneHeigh
   </div>;
 }
 
-function TerminalContextStory({ initialScenario = 'fresh', initialDetail = null, paneWidth = 900, paneHeight = 680, bothProviders = false }: { bothProviders?: boolean; initialScenario?: Scenario; initialDetail?: 'title' | 'reset' | null; paneWidth?: number; paneHeight?: number }) {
+function TerminalContextStory({ initialScenario = 'fresh', initialDetail = null, paneWidth = 900, paneHeight = 680, bothProviders = false, tool = false }: { bothProviders?: boolean; tool?: boolean; initialScenario?: Scenario; initialDetail?: 'title' | 'reset' | null; paneWidth?: number; paneHeight?: number }) {
   const [scenario, setScenario] = useState(initialScenario);
   return <main className="min-h-screen bg-app-bg p-5 font-mono text-sm text-foreground">
     <div className="mb-3 w-[900px]">
@@ -120,7 +122,7 @@ function TerminalContextStory({ initialScenario = 'fresh', initialDetail = null,
         {SCENARIOS.map(item => <button key={item.id} type="button" aria-pressed={scenario === item.id} onClick={() => setScenario(item.id)} className={`rounded px-2 py-1 ${scenario === item.id ? 'bg-header-active-bg text-header-active-fg' : 'text-muted hover:bg-foreground/10'}`}>{item.label}</button>)}
       </div>
     </div>
-    <ContextPrototype key={scenario} bothProviders={bothProviders} scenario={scenario} initialDetail={initialDetail} paneWidth={paneWidth} paneHeight={paneHeight} />
+    <ContextPrototype key={scenario} bothProviders={bothProviders} tool={tool} scenario={scenario} initialDetail={initialDetail} paneWidth={paneWidth} paneHeight={paneHeight} />
   </main>;
 }
 
@@ -178,6 +180,19 @@ const meta = {
     }
     const terminal = panel.querySelector<HTMLElement>('.min-h-16.bg-terminal-bg')!;
     expect(terminal.getBoundingClientRect().height).toBeGreaterThanOrEqual(64);
+    // Only a Tool's context offers the improve prompt, which confirms its copy in place.
+    const improve = within(panel).queryByRole('button', { name: 'Copy a prompt for improving this Tool' });
+    await expect(!!improve).toBe(!!args.tool);
+    if (improve) {
+      const face = improve.getBoundingClientRect().width;
+      await userEvent.click(improve);
+      const status = within(improve).getByRole('status');
+      await expect(status.querySelector('svg')).not.toBeNull();
+      expect(improve.getBoundingClientRect().width).toBe(face);
+      // Snapshot the resting face, not the confirmation.
+      improve.blur();
+      await waitFor(() => expect(status).toBeEmptyDOMElement(), { timeout: 3000 });
+    }
   },
 } satisfies Meta<typeof TerminalContextStory>;
 export default meta;
@@ -204,3 +219,7 @@ export const OpeningBrowser: Story = { args: { initialScenario: 'launchPending',
 export const BrowserLaunchFailed: Story = { args: { initialScenario: 'launchFailed', paneWidth: 480, paneHeight: 520 } };
 
 export const BrowserProviders: Story = { args: { bothProviders: true, paneWidth: 900, paneHeight: 900 } };
+
+export const ToolContext: Story = { args: { tool: true } };
+export const NarrowToolContext: Story = { args: { tool: true, paneWidth: 380, paneHeight: 520 } };
+export const MinimumWidthToolContext: Story = { args: { tool: true, paneWidth: 280, paneHeight: 620 } };
