@@ -18,8 +18,9 @@ export function userToolConfigPath(): string {
 export interface UserToolEntry extends ToolEntry {
   readonly path: string;
   readonly dir: string;
-  /** An import's name in `path` (its `tool:`), and the user file importing it. */
-  readonly imported?: { readonly entry: string; readonly by: string };
+  /** An import's lookup fields: the user file importing it, and its name in
+   *  `path` (its `tool:`) where that differs from its own. */
+  readonly imported?: { readonly importedBy: string; readonly entry?: string };
 }
 
 /** An import that did not resolve. It fails only its own lookup and the opens
@@ -95,7 +96,8 @@ async function readImportedTool(
     const entry = file.tools.get(spec.tool);
     if (!entry) return broken(path, `${path}: no Tool '${spec.tool}' (declares: ${[...file.tools.keys()].join(', ') || 'none'})`);
     return {
-      entry: { ...entry, name: spec.name, description: spec.description ?? entry.description, path, dir, imported: { entry: spec.tool, by: userPath } },
+      entry: { ...entry, name: spec.name, description: spec.description ?? entry.description, path, dir,
+        imported: { importedBy: userPath, ...(spec.tool !== spec.name ? { entry: spec.tool } : {}) } },
       // Only its own lint: the file's other entries are not the user's.
       warnings: file.warnings.filter(warning => warning.startsWith(`${path}: tools.${spec.tool}: `)),
     };
@@ -119,16 +121,14 @@ export async function readUserBrowserConfig(path: string): Promise<BrowserConfig
   }
 }
 
-/** The `ok` result for a user Tool: no trust gate. An import's carries the
- *  user file importing it, and its name in `path` where that differs. */
+/** The `ok` result for a user Tool: no trust gate. An import's adds its
+ *  `imported` fields. */
 export async function resolveUserTool(
   file: UserToolFile, entry: UserToolEntry, cwd: string, args: readonly string[],
   browserConfig: BrowserViewportConfig = mergeBrowserConfig(file.browser),
 ): Promise<ToolLookupResult> {
   const input = await resolveToolInput(entry, { cwd, here: entry.dir, args });
-  const { imported } = entry;
   return { status: 'ok', projectRoot: entry.dir, path: entry.path, name: entry.name, scope: 'user',
     ...input, render: entry.render, port: entry.port,
-    viewport: toolViewport(entry.render, entry.viewport, browserConfig), warnings: [...file.warnings],
-    ...(imported ? { importedBy: imported.by, ...(imported.entry !== entry.name ? { entry: imported.entry } : {}) } : {}) };
+    viewport: toolViewport(entry.render, entry.viewport, browserConfig), warnings: [...file.warnings], ...entry.imported };
 }
