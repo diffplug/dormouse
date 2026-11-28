@@ -21,7 +21,7 @@
 import { createECDH, timingSafeEqual } from 'node:crypto';
 import { request as httpsRequest, type Agent } from 'node:https';
 
-import webpush from 'web-push';
+import * as webpush from 'web-push';
 
 import {
   PUSH_TTL_SECONDS,
