@@ -67,7 +67,7 @@ dor list --kind terminal --view minimized  # filters AND together
 dor list --ports                           # add each terminal's listening ports
 ```
 
-Each row shows the surface's kind (`terminal`, `browser`, or `tool`), its `render_mode`, and its cwd or URL. `--command` matches the exact command the shell reports it is running (`npm run dev` ≠ `npm run dev --host`). `--cwd` resolves relative to your `PWD`. `--port`/`--ports` run an opt-in port scan, and `--port` only ever matches the terminal that owns the socket, never a browser showing that URL. Trailing tags mark `[ringing]`, `[todo]`, and `[awaited]` terminals.
+Each row shows the surface's kind (`terminal`, `browser`, or `tool`), its `render_mode`, and its cwd or URL. `--command` matches the exact command the shell reports it is running (`npm run dev` ≠ `npm run dev --host`). `--cwd` resolves relative to your `PWD`. `--port`/`--ports` run an opt-in port scan, and `--port` only ever matches the terminal that owns the socket, never a browser showing that URL. Trailing tags mark `[ringing]`, `[todo]`, and `[awaited]` terminals, and what a terminal's program reports about itself: `[working]` (or `[working 75%]`), `[blocked: permission]` (or `question`, `auth`, or a bare `[blocked]`) while it waits on an answer, `[done]`, and `[error]`. `--json` carries the same as each row's `program`.
 
 ### `dor ensure` — make sure a command is running
 
@@ -112,11 +112,18 @@ dor read surface:3 --scrollback --lines 200
 ### `dor await` — wait for a terminal to finish
 
 ```sh
-dor await surface:3 --until quiet
+dor await surface:3 --until rest
 dor await surface:3 --until exit --timeout 1800
 ```
 
-Block on a peer instead of polling. `--until quiet` wakes when the terminal settles, its command exits, or it rings — use it for agents that stay alive after answering. `--until exit` waits only for the command to exit — use it for builds, tests, and migrations that can fall silent mid-run. `await` prints why it woke, not the terminal text, so follow it with `dor read`. Awaiting absorbs the alert, so the user is not summoned for news you already received.
+Block on a peer instead of polling. `--until rest` wakes when the program reports it is blocked on an answer, finished, or failed, when its work stops, when its command exits, or when it rings — use it for agents that stay alive after answering. `--until exit` waits only for the command to exit — use it for builds, tests, and migrations, whose bell or progress bar can end before they do. `await` prints why it woke, not the terminal text, so follow it with `dor read`:
+
+- `blocked` — the sub-agent needs an answer: a permission, a question, or a sign-in. Read its screen, then answer with `dor send` only what your own instructions already cover; anything else goes to the user.
+- `done` or `error` — its turn ended, with a result or a failure.
+- `idle` — nothing is in progress: work stopped without a result, or never started.
+- `exit` — its command exited. `bell` — it sent a notification.
+
+Awaiting absorbs the alert, so the user is not summoned for news you already received.
 
 ### `dor kill` — kill a surface
 
@@ -220,12 +227,12 @@ A Window holds several Workspaces, each with its own surfaces. You almost never 
 
 ## Recipes
 
-**Run a dev server and show it to the user.** Keep the handle from `ensure`, wait for the server to settle (`ensure` answers once the shell is up, before the server listens), and open a browser against it; Dormouse finds the server's port:
+**Run a dev server and show it to the user.** `ensure` answers before the server listens, so repeat `dor list --ports` until its handle shows a port, then open a browser against the handle; Dormouse finds the port:
 
 ```sh
 $ dor ensure -- npm run dev
 created surface:3  [unconfirmed]  "npm run dev"
-$ dor await surface:3 --until quiet
+$ dor list --ports                          # until surface:3 shows a port
 $ dor agent-browser open surface:3
 ```
 
@@ -233,9 +240,9 @@ $ dor agent-browser open surface:3
 
 ```sh
 dor split -- codex                          # prints "created surface:N"
-dor await surface:N --until quiet           # split answers before codex is ready
+dor await surface:N --until rest            # split answers before codex is ready
 dor send surface:N --text "/review" --key enter
-dor await surface:N --until quiet && dor read surface:N
+dor await surface:N --until rest && dor read surface:N
 ```
 
 **Check a page at phone size.**
