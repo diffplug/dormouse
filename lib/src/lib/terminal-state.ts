@@ -395,15 +395,14 @@ export function summarizeCommandLine(raw: string): string {
  * argv[0] to its basename without a launcher suffix. Script runners key as
  * `<runner> <script>` after their flags/shared run verb; an invalid script key
  * falls back to the bare runner. Empty or invalid program names return null.
- * The helper tables/functions below own
- * accepted wrapper flags, runner flags, and shell grammar; tests pin these in
- * terminal-state.test.ts.
+ * The helper tables/functions below own accepted wrapper flags, runner flags,
+ * and shell grammar; tests pin these in terminal-state.test.ts.
  */
 export function commandWatchKey(raw: string): string | null {
   const commands = listCommands(tokenizeCommand(raw.trim()));
   const words = commands[commands.length - 1] ?? [];
   const pipe = words.indexOf('|');
-  return watchKeyOfCommand(pipe === -1 ? words : words.slice(0, pipe));
+  return commandKeyOf(pipe === -1 ? words : words.slice(0, pipe));
 }
 
 /**
@@ -413,7 +412,7 @@ export function commandWatchKey(raw: string): string | null {
  * in a launcher suffix — `commandProgramName` strips those. A script may look
  * like a drive prefix (`npm run b:dev`).
  */
-function isWatchKey(name: string): boolean {
+function isCommandKey(name: string): boolean {
   const parts = name.split(' ');
   if (parts.length > 2 || parts.some((part) => !part || /[\\/\s]/.test(part))) return false;
   return !/^[A-Za-z]:/.test(parts[0]!) && !WINDOWS_EXECUTABLE_SUFFIX.test(parts[0]!);
@@ -1264,8 +1263,8 @@ function withoutRedirections(words: readonly string[]): string[] {
   return kept;
 }
 
-/** One simple command's watch key: redirections, wrappers and assignments skipped, runners keyed by script. */
-function watchKeyOfCommand(command: readonly string[]): string | null {
+/** One simple command's key: redirections, wrappers and assignments skipped, runners keyed by script. */
+function commandKeyOf(command: readonly string[]): string | null {
   const words = withoutRedirections(command);
   let index = 0;
   let packageSpec = false;
@@ -1279,11 +1278,11 @@ function watchKeyOfCommand(command: readonly string[]): string | null {
   // `claude@latest`, but not a scope's leading `@`.
   if (packageSpec) program = program.replace(/^(.+?)@[^@]*$/, '$1');
   // A name with a space in it would read back as `<runner> <script>`.
-  if (program.includes(' ') || !isWatchKey(program)) return null;
+  if (program.includes(' ') || !isCommandKey(program)) return null;
   const runner = SCRIPT_RUNNERS.get(program);
   if (!runner) return program;
   const script = runnerScript(words, index + 1, runner);
-  return script !== null && isWatchKey(`${program} ${script}`) ? `${program} ${script}` : program;
+  return script !== null && isCommandKey(`${program} ${script}`) ? `${program} ${script}` : program;
 }
 
 /** The first word after a runner's own flags (and its shared verb): its script or target. */

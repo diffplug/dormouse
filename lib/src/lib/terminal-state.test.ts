@@ -576,8 +576,8 @@ describe('command tokenizer dialects', () => {
     ['/opt/my\\ tools/claude --print', 'claude', 'claude --print'],
     ['grep \\*.ts src', 'grep', 'grep *.ts src'],
     ['echo a\\\\b', 'echo', 'echo a\\b'],
-  ])('reduces %j to %j / %j', (raw, watchKey, summary) => {
-    expect(commandWatchKey(raw)).toBe(watchKey);
+  ])('reduces %j to %j / %j', (raw, key, summary) => {
+    expect(commandWatchKey(raw)).toBe(key);
     expect(summarizeCommandLine(raw)).toBe(summary);
   });
 

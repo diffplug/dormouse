@@ -269,7 +269,7 @@ export class FakePtyAdapter implements PlatformAdapter {
   }
 
   writePty(id: string, data: string, options?: WritePtyOptions): void {
-    this.alertManager.onWrite(id, data, options);
+    this.alertManager.onWrite(id, options);
     if (!this.terminals.has(id)) return;
     if (options?.launch) this.ownerStream(id).armLaunch(data);
     // Only echo if no scenario is actively playing

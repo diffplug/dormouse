@@ -41,11 +41,11 @@ export interface ActivityNotification {
  * Clearing And TODO). Read through `richer`, never compared by hand.
  */
 const DETAIL_RANK: Record<ActivityNotificationSource, number> = {
-  'OSC 7501': 5,
-  'OSC 9': 4,
-  'OSC 99': 4,
-  'OSC 777': 4,
-  COMMAND_EXIT: 3,
+  'OSC 7501': 3,
+  'OSC 9': 2,
+  'OSC 99': 2,
+  'OSC 777': 2,
+  COMMAND_EXIT: 1,
   BEL: 0,
 };
 
@@ -132,14 +132,14 @@ function normalizeNotificationTextField(value: unknown): string | null {
   return trimmed.length > 0 ? trimmed : null;
 }
 
+/** The attention status of a record in an attention state. */
+function attentionOf(record: ProgramRecord): ProgramAttention {
+  return { state: record.state as ProgramAttention['state'], kind: record.kind };
+}
+
 /** The `status` detail of a record in an attention state. */
 function statusNotification(record: ProgramRecord): ActivityNotification {
-  return {
-    source: 'OSC 7501',
-    title: null,
-    body: record.msg,
-    status: { state: record.state as ProgramAttention['state'], kind: record.kind },
-  };
+  return { source: 'OSC 7501', title: null, body: record.msg, status: attentionOf(record) };
 }
 
 /** A Session finished something. Dispatched before any suppression or ring decision. */
@@ -238,7 +238,7 @@ export const DEFAULT_ALERT_STATE: AlertState = {
 /** One ring latch fed by three sources, the records it derives `status` from,
  *  and the two working sources that only move `phase`. */
 interface AlertEntry {
-  /** The output tracker: counts output only while `trackerGated`. */
+  /** The output tracker: hears output only while a `CODING_AGENTS` command runs unreporting (`onData`). */
   tracker: OutputActivity;
   records: ProgramRecords;
   /** The reporting latch (`docs/specs/alert.md` -> Program status). */
@@ -311,8 +311,9 @@ export class AlertManager {
   /** A chunk that paints reached the renderer. Only the tracker hears it. */
   onData(id: string): void {
     const entry = this.entries.get(id);
-    // The echo of the user's own keystroke is not the program working.
-    if (!entry || this.inEchoWindow(entry) || !this.trackerGated(entry)) return;
+    // The echo of the user's own keystroke is not the program working; only an
+    // agent in the foreground that reports nothing itself is tracked.
+    if (!entry || this.inEchoWindow(entry) || entry.reporting || !entry.commandExitWatch?.agent) return;
     entry.tracker.output();
   }
 
@@ -329,17 +330,12 @@ export class AlertManager {
   }
 
   /** A write is about to reach the PTY: human input acknowledges. */
-  onWrite(id: string, _data: string, { userInput = false }: { userInput?: boolean } = {}): void {
+  onWrite(id: string, { userInput = false }: { userInput?: boolean } = {}): void {
     if (!userInput) return;
     // The first keystroke can beat any output, and the echo window it opens
     // must cover a bell its echo brings, so the entry comes first.
     this.streamEntry(id);
     this.acknowledge(id, { input: true });
-  }
-
-  /** The output tracker may count: an agent in the foreground that reports nothing itself. */
-  private trackerGated(entry: AlertEntry): boolean {
-    return !entry.reporting && entry.commandExitWatch?.agent === true;
   }
 
   // --- Program status (`docs/specs/alert.md` -> Program status) ---
@@ -357,7 +353,7 @@ export class AlertManager {
     const news = record !== null && isAttentionState(record.state)
       && (before === null || before.state !== record.state || before.kind !== record.kind || before.msg !== record.msg);
     this.settle(id, entry);
-    if (news) this.dispatchCompletion(id, entry, { kind: 'status', status: statusNotification(record).status! });
+    if (news) this.dispatchCompletion(id, entry, { kind: 'status', status: attentionOf(record) });
   }
 
   /** RIS: a full reset drops every record and ends reporting. */
@@ -402,8 +398,9 @@ export class AlertManager {
   private phaseOf(entry: AlertEntry): ProgramPhase {
     const records = entry.records.list();
     if (records.some((record) => record.state === 'blocked')) return 'blocked';
-    if (workingProgress(records) !== null) return 'working';
-    if (!entry.reporting && (entry.progress !== null || (this.trackerGated(entry) && entry.tracker.busy))) return 'working';
+    // Neither the cycle nor the tracker outlives reporting starting, and the
+    // tracker is reset whenever the agent stops being the foreground command.
+    if (workingProgress(records) !== null || entry.progress !== null || entry.tracker.busy) return 'working';
     return null;
   }
 
@@ -576,8 +573,8 @@ export class AlertManager {
    */
   private consumeAwaitableSource(entry: AlertEntry, latch: 'ring' | 'held', until: AwaitUntil): AwaitCause | null {
     if (until === 'rest') {
-      const record = entry[latch]?.sources.has('status') ? attentionRecord(entry.records.list()) : null;
-      if (record && this.withdrawRingSource(entry, 'status', latch)) return record.state as AwaitCause;
+      // `status` is a source only while an attention record stands.
+      if (this.withdrawRingSource(entry, 'status', latch)) return attentionRecord(entry.records.list())!.state as AwaitCause;
       if (this.withdrawRingSource(entry, 'report', latch)) return 'bell';
     }
     if (entry.commandExitWatch === null && this.withdrawRingSource(entry, 'exit', latch)) return 'exit';
@@ -699,9 +696,9 @@ export class AlertManager {
   }
 
   /**
-   * A run ended — a command boundary or a host interrupt: reporting, a cycle
-   * the program never closed, and the tracker's history go with it, so one
-   * run's never leaks into the next. The caller settles.
+   * A command boundary: reporting, a cycle the program never closed, and the
+   * tracker's history go with it, so one run's never leaks into the next. The
+   * caller settles.
    */
   private endRun(entry: AlertEntry): void {
     entry.reporting = false;
@@ -974,9 +971,8 @@ export class AlertManager {
   /**
    * The host is about to stop this Session's run itself — a reap, an in-place
    * restart, a preview retarget (`docs/specs/alert.md` -> Command-exit Track)
-   * — so its end is no news: forget the
-   * run as a different command start would, without ringing. The ring and
-   * TODO already owed stay.
+   * — so its end is no news: forget its command, cycle, and tracker without
+   * ringing. Records, the ring, and TODO stay.
    */
   silenceRun(id: string): void {
     const entry = this.entries.get(id);

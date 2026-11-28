@@ -361,9 +361,9 @@ describe('echo window', () => {
 describe('the host input path', () => {
   it('hears each write before it reaches the PTY', () => {
     const order: string[] = [];
-    vi.spyOn(manager, 'onWrite').mockImplementation((_id, data) => void order.push(`alerts ${data}`));
+    vi.spyOn(manager, 'onWrite').mockImplementation(() => void order.push('alerts'));
     alertedPty(manager, { write: (_id, data) => void order.push(`pty ${data}`) }).write(PANE, 'hi\r');
-    expect(order).toEqual(['alerts hi\r', 'pty hi\r']);
+    expect(order).toEqual(['alerts', 'pty hi\r']);
   });
 
   it('never rings the repaint a click into an idle agent causes', () => {

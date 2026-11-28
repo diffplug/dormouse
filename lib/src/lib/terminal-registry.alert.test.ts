@@ -194,11 +194,6 @@ function reportStatus(id: string, state: string): void {
   fakePlatform.sendOutput(id, `\x1b]7501;state=${state}\x1b\\`);
 }
 
-/** Run a coding agent, as the stories below do. */
-function enableAlert(id: string): void {
-  runCommand(id);
-}
-
 function driveToBusy(id: string): void {
   reportStatus(id, 'working');
   expect(getActivity(id).phase).toBe('working');
@@ -567,7 +562,7 @@ describe('terminal-registry alert behavior', () => {
   it('Story 2: long-running work shows working, then completes unattended', () => {
     const id = 'story-2';
     createSession(id);
-    enableAlert(id);
+    runCommand(id);
     engageSession(id);
     fakePlatform.writePty(id, '\r');
     driveToBusy(id);
@@ -582,7 +577,7 @@ describe('terminal-registry alert behavior', () => {
   it('Story 4: completion while still engaged does not ring, but leaves a TODO', () => {
     const id = 'story-4';
     createSession(id);
-    enableAlert(id);
+    runCommand(id);
     engageSession(id);
 
     driveToBusy(id);
@@ -597,7 +592,7 @@ describe('terminal-registry alert behavior', () => {
   it('Story 5: user clicks a ringing pane — its TODO stays', () => {
     const id = 'story-5';
     createSession(id);
-    enableAlert(id);
+    runCommand(id);
 
     driveToRingingNeedsAttention(id);
     clickSession(id);
@@ -611,7 +606,7 @@ describe('terminal-registry alert behavior', () => {
   it('Story 6: dismiss leaves a TODO; can ring again over it', () => {
     const id = 'story-6';
     createSession(id);
-    enableAlert(id);
+    runCommand(id);
 
     driveToRingingNeedsAttention(id);
     dismissSessionAlert(id);
@@ -632,7 +627,7 @@ describe('terminal-registry alert behavior', () => {
   it('Story 7: toggling TODO on a ringing pane turns the ring into a TODO, leaves alerts enabled', () => {
     const id = 'story-7';
     createSession(id);
-    enableAlert(id);
+    runCommand(id);
 
     driveToRingingNeedsAttention(id);
     toggleSessionTodo(id);
@@ -700,7 +695,7 @@ describe('terminal-registry alert behavior', () => {
   it('Story 9: an owed ring stays up through output, confirmed or not', () => {
     const id = 'story-9';
     createSession(id);
-    enableAlert(id);
+    runCommand(id);
 
     driveToRingingNeedsAttention(id);
     const episode = getActivity(id).episode;
@@ -720,7 +715,7 @@ describe('terminal-registry alert behavior', () => {
   it('Story 10: minimize preserves state, click reattach clears ring', () => {
     const id = 'story-10';
     createSession(id);
-    enableAlert(id);
+    runCommand(id);
     engageSession(id);
 
     minimizeSession(id);
@@ -739,7 +734,7 @@ describe('terminal-registry alert behavior', () => {
   it('Story 11: minimize preserves state, d reattach does not clear ring', () => {
     const id = 'story-11';
     createSession(id);
-    enableAlert(id);
+    runCommand(id);
     engageSession(id);
 
     minimizeSession(id);
@@ -755,7 +750,7 @@ describe('terminal-registry alert behavior', () => {
   it('Story 12: a repaint long after the last input never creates a false alert', () => {
     const id = 'story-12';
     createSession(id);
-    enableAlert(id);
+    runCommand(id);
     advance(60_000);
 
     // sendOutput, not emitOutput: a repaint on resize or focus is output nobody typed.
@@ -774,7 +769,7 @@ describe('terminal-registry alert behavior', () => {
   it('Story 12b: scrolling a program never makes its repaint a busy run', () => {
     const id = 'story-12b';
     const entry = createSession(id);
-    enableAlert(id);
+    runCommand(id);
     advance(60_000);
 
     // Each wheel tick is input, and the program repaints the scrolled view.
@@ -791,7 +786,7 @@ describe('terminal-registry alert behavior', () => {
   it('Story 12c: a repaint trailing a scroll never creates a false alert', () => {
     const id = 'story-12c';
     const entry = createSession(id);
-    enableAlert(id);
+    runCommand(id);
     advance(60_000);
 
     entry.terminal.emitInput('\x1b[<65;10;20M');
@@ -810,8 +805,8 @@ describe('terminal-registry alert behavior', () => {
     const beta = 'story-13-b';
     createSession(alpha);
     createSession(beta);
-    enableAlert(alpha);
-    enableAlert(beta);
+    runCommand(alpha);
+    runCommand(beta);
 
     driveToRingingNeedsAttention(alpha);
     driveToRingingNeedsAttention(beta);
@@ -832,7 +827,7 @@ describe('terminal-registry alert behavior', () => {
   it('Story 14: destroying a session clears alert and TODO state', () => {
     const id = 'story-14';
     createSession(id);
-    enableAlert(id);
+    runCommand(id);
     toggleSessionTodo(id);
     driveToRingingNeedsAttention(id);
     expect(getActivity(id)).toMatchObject({ status: 'ALERT_RINGING', todo: true });
@@ -842,7 +837,7 @@ describe('terminal-registry alert behavior', () => {
 
     // The replacement starts over, and rings for itself.
     createSession(id);
-    enableAlert(id);
+    runCommand(id);
     driveToRingingNeedsAttention(id);
 
     expect(getActivity(id)).toMatchObject({
@@ -865,7 +860,7 @@ describe('terminal-registry alert behavior', () => {
   ])('counts a %s as a keystroke and forwards it unchanged', (_name, input) => {
     const id = 'encoded-input-acknowledges';
     const entry = createSession(id);
-    enableAlert(id);
+    runCommand(id);
     driveToRingingNeedsAttention(id);
     const write = vi.spyOn(fakePlatform, 'writePty');
     try {
@@ -894,7 +889,7 @@ describe('terminal-registry alert behavior', () => {
   ])('forwards a live %s without acknowledging it', (_name, input) => {
     const id = 'reply-acknowledges-nothing';
     const entry = createSession(id);
-    enableAlert(id);
+    runCommand(id);
     driveToRingingNeedsAttention(id);
     const write = vi.spyOn(fakePlatform, 'writePty');
     const episode = getActivity(id).episode;
@@ -920,7 +915,7 @@ describe('terminal-registry alert behavior', () => {
   ])('clears a TODO on any keystroke: %s', (_name, input) => {
     const id = 'keystroke-clears-todo';
     const entry = createSession(id);
-    enableAlert(id);
+    runCommand(id);
 
     driveToRingingNeedsAttention(id);
     clickSession(id);
@@ -991,7 +986,7 @@ describe('terminal-registry alert behavior', () => {
   it('the alert action leaves a Session an acknowledgement already quieted alone', () => {
     const id = 'displayed-ringing-dismiss';
     createSession(id);
-    enableAlert(id);
+    runCommand(id);
 
     driveToRingingNeedsAttention(id);
     clickSession(id);
@@ -1032,7 +1027,7 @@ describe('terminal-registry alert behavior', () => {
   it('programmatic terminal focus acknowledges nothing', () => {
     const id = 'focus-acknowledges-nothing';
     createSession(id);
-    enableAlert(id);
+    runCommand(id);
 
     driveToRingingNeedsAttention(id);
     focusSession(id, true);

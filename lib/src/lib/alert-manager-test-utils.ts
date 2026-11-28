@@ -6,7 +6,7 @@
  */
 import { vi } from 'vitest';
 import type { ActivityNotification, AlertManager } from './alert-manager';
-import type { ProgramRecord, ProgramReport, ProgramState } from './program-status';
+import type { ProgramRecord, ProgramState } from './program-status';
 
 /** The viewer a suite reports for when one renderer realm is enough. */
 export const VIEWER = 'viewer';
@@ -31,13 +31,11 @@ export function goIdle(manager: AlertManager, id: string, viewer = VIEWER): void
 
 /** A key the user presses, through the human-input path: acknowledged with input. */
 export function press(manager: AlertManager, id: string): void {
-  manager.onWrite(id, 'x', { userInput: true });
+  manager.onWrite(id, { userInput: true });
 }
 
-/** Start `commandLine` the way a typed command starts: the Enter that runs it,
- *  then shell integration's line and start. */
+/** Start `commandLine` as shell integration reports it: its line, then its start. */
 export function runCommand(manager: AlertManager, id: string, commandLine = 'pnpm build'): void {
-  manager.onWrite(id, '\r');
   manager.applyTerminalSemanticEvents(id, [
     { type: 'commandLine', commandLine },
     { type: 'commandStart', source: 'osc633_E', startedAt: Date.now() },
@@ -78,14 +76,9 @@ export function programRecord(state: ProgramState, fields: Partial<ProgramRecord
   return { id: '', state, kind: null, progress: null, app: null, title: null, msg: null, ...fields };
 }
 
-/** One `OSC 7501` report setting a record, as the parser hands it over. */
-export function setRecord(state: ProgramState, fields: Partial<ProgramRecord> = {}): ProgramReport {
-  return { op: 'set', record: programRecord(state, fields) };
-}
-
 /** The program reports `state` for a record (the root unless `fields.id`). */
 export function report(manager: AlertManager, id: string, state: ProgramState, fields: Partial<ProgramRecord> = {}): void {
-  manager.applyProgramReport(id, setRecord(state, fields));
+  manager.applyProgramReport(id, { op: 'set', record: programRecord(state, fields) });
 }
 
 /** Painting output every `every` ms for `ms`: sustained, so the output tracker turns busy. */

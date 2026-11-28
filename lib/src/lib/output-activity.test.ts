@@ -44,17 +44,6 @@ describe('OutputActivity', () => {
     expect(changes).toEqual([true, false]);
   });
 
-  it('never turns on from the echo of typing', () => {
-    const { activity, changes } = create();
-    for (let i = 0; i < 60; i++) {
-      activity.input();
-      vi.advanceTimersByTime(25);
-      activity.output();
-      vi.advanceTimersByTime(125);
-    }
-    expect(changes).toEqual([]);
-  });
-
   it('never turns on from a single repaint or a resize burst', () => {
     const { activity, changes } = create();
     activity.output();

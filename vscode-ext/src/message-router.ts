@@ -608,7 +608,6 @@ export function attachRouter(
         ptyManager.cancelSendInput(msg.id, msg.inputId);
         break;
       case 'pty:sendInput':
-        for (const event of msg.events) alertManager.onWrite(msg.id, event.data);
         void ptyManager.sendInput(msg.id, msg.events, msg.inputId).then(
           () => post({ type: 'pty:inputDone', requestId: msg.requestId, delivered: true } satisfies ExtensionMessage),
           error => post({ type: 'pty:inputDone', requestId: msg.requestId, error: String(error?.message ?? error) } satisfies ExtensionMessage),

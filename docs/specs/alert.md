@@ -400,7 +400,7 @@ An await that finds nothing running or working, and sees neither start within it
 - **Must skip the `exit` source while a foreground command is running** (rationale).
 - **Never skip a report** — an `OSC 9` stays true until it is answered.
 
-Absorption — absorb the summons, keep the receipt:
+Absorption:
 
 - **A consumed completion must never latch a ring** — no alarm treatment, no spoken alarm, no push; nothing quieter is substituted (rationale).
 - **An await must never leave a TODO, nor clear a pre-existing one**, whether it parked before the report or after (rationale).
@@ -518,7 +518,6 @@ Detail follows one richness order: `OSC 7501` > a text report (`OSC 9`, `OSC 99`
 | no attention record remains (Program status) | withdraws `status` |
 
 - **The user verbs acknowledge; a withdrawal must never acknowledge.** Each verb clears the ring and drops a hold; a withdrawal leaves `todo` and its notification as they stood.
-- Destroying the Session clears all alert, TODO, notification, held, progress, record, and command-exit state.
 
 Source of truth: `raiseRing` / `withdrawRingSource` / `clearRingForUser` / `ringToTodo` in `lib/src/lib/alert-manager.ts`.
 

@@ -960,8 +960,8 @@ it('replays the whole retained history to every router that adopts a PTY', () =>
 
 /**
  * A Session's alert state follows its PTY here, whoever asked
- * (docs/specs/alert.md): started over, and seeded, at the spawn; given the
- * work-start window at each input; removed at the kill.
+ * (docs/specs/alert.md): started over, and seeded, at the spawn; removed at
+ * the kill.
  */
 describe('alert state follows the PTY', () => {
   it('spawns a cold-restored pane with its persisted TODO, and tells its webview', () => {
@@ -980,27 +980,6 @@ describe('alert state follows the PTY', () => {
       expect(webview.posted.filter((message) => message.type === 'alert:state').at(-1)).toMatchObject({ id: 'restored', todo: true });
     } finally {
       disposable.dispose();
-    }
-  });
-
-  it('lets a write start work: output after it makes the next report news', () => {
-    vi.useFakeTimers();
-    const webview = fakeWebview();
-    const disposable = router.attachRouter(webview.channel);
-    try {
-      webview.send({ type: 'pty:spawn', id: 'pty-sent', options: { cwd: '/repo' } });
-      ptys.callbacks!.onData('pty-sent', REPORT);
-      alert(webview, { op: 'dismiss', id: 'pty-sent' });
-      webview.send({ type: 'pty:input', id: 'pty-sent', data: 'hi\r' });
-      for (let t = 0; t < 2_000; t += 100) {
-        vi.advanceTimersByTime(100);
-        ptys.callbacks!.onData('pty-sent', 'frame');
-      }
-      ptys.callbacks!.onData('pty-sent', REPORT);
-      expect(router.getAlertStates().get('pty-sent')?.status).toBe('ALERT_RINGING');
-    } finally {
-      disposable.dispose();
-      vi.useRealTimers();
     }
   });
 

@@ -86,7 +86,7 @@
 
 ## Terminal reports
 
-**Why progress is independent of the ring.** Progress and the report ring shared one field: an active `9;4` update while a report rang silently un-rang it, ending the episode and restarting speech and push, and a ring nulled the cycle, so the cycle's own end never rang. A cycle the program abandoned — a build killed with `Ctrl-C` — left the Session at `OSC_NOTIF_BUSY` forever, and the next program's defensive `9;4;0` then rang a phantom `Progress complete 40%` (audit, 2026-09-23). A command boundary is the one point where a cycle certainly belongs to a dead run.
+**Why progress is independent of the ring.** Progress and the report ring shared one field: an active `9;4` update while a report rang silently un-rang it, ending the episode and restarting speech and push, and a ring nulled the cycle, so the cycle's own end never rang. A cycle the program abandoned — a build killed with `Ctrl-C` — left the Session busy forever, and the next program's defensive `9;4;0` then rang a phantom `Progress complete 40%` (audit, 2026-09-23). A command boundary is the one point where a cycle certainly belongs to a dead run.
 
 **Why a cycle's end no longer rings.** Every agent recorded reports `done` over `OSC 7501`, and Claude Code, the one that ends cycles, still sends `OSC 9;4` beside every report (2026-11), so a cycle's end could only repeat a `status` ring. It also misfired on its own: with four background agents running, Claude Code 2.1.318 cleared its cycle and reopened it within a millisecond, ringing `claude finished` mid-work (2026-11-04), and the 3 s end grace that covered that delayed every answer by as much. A cycle now feeds only `phase`.
 

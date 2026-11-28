@@ -63,10 +63,8 @@ export type AlertModelEvent =
   | { k: 'key' }
   /** A wheel tick sent as a mouse report: a gesture with input. */
   | { k: 'wheel' }
-  /** A program's write (`dor send`, a launch): no gesture. */
-  | { k: 'send' }
-  /** A terminal reply: no gesture. */
-  | { k: 'reply' }
+  /** A write no human made (`dor send`, a launch, a terminal reply): no gesture. */
+  | { k: 'write' }
   | { k: 'start'; line: string }
   | { k: 'finish'; code: number }
   | { k: 'prompt' }
@@ -202,10 +200,9 @@ class World {
         this.scheduler.setDefaults(this.settings);
         return;
       case 'output': return manager.onData(S);
-      case 'key': return manager.onWrite(S, 'x', { userInput: true });
-      case 'wheel': return manager.onWrite(S, '\x1b[<64;10;10M', { userInput: true });
-      case 'send': return manager.onWrite(S, '\r');
-      case 'reply': return manager.onWrite(S, '\x1b[?1;2c');
+      case 'key':
+      case 'wheel': return manager.onWrite(S, { userInput: true });
+      case 'write': return manager.onWrite(S);
       case 'start':
         return manager.applyTerminalSemanticEvents(S, [
           { type: 'commandLine', commandLine: event.line },
@@ -1244,8 +1241,7 @@ function draw(rng: () => number, snap: Snap, world: World, without: ReadonlySet<
     ['tick', 8, () => ({ k: 'tick' })],
     ['key', 4, () => ({ k: 'key' })],
     ['wheel', 1, () => ({ k: 'wheel' })],
-    ['send', 2, () => ({ k: 'send' })],
-    ['reply', 1, () => ({ k: 'reply' })],
+    ['write', 3, () => ({ k: 'write' })],
     ['start', running ? 1 : 5, () => ({ k: 'start', line: pick(rng, COMMANDS) })],
     ['finish', running ? 6 : 1, () => ({ k: 'finish', code: pick(rng, [0, 1]) })],
     ['prompt', running ? 2 : 1, () => ({ k: 'prompt' })],
