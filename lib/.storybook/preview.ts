@@ -125,6 +125,9 @@ if (visualSnapshot) {
   const snapshotStyles = document.createElement('style');
   snapshotStyles.textContent =
     '*, *::before, *::after { transition-duration: 0s !important; transition-delay: 0s !important; }' +
+    // A spinner (the status slot's, the context's "opening…") is captured at
+    // whatever angle the frame lands on; at rest it is upright.
+    '.animate-spin { animation: none !important; }' +
     // xterm's custom scrollbar auto-reveals after input, focus, or resize and
     // fades on a timer. Its visibility at capture time says nothing about the
     // story. Hide only its paint; retain the scrollable element and its layout.

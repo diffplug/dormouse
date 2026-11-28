@@ -8,6 +8,8 @@ import {
 import { ToolDirtyIndicator, useToolDirty } from '../ToolDirtyIndicator';
 import { HeaderActionButton } from '../HeaderActionButton';
 import { paneHeader, PREVIEW_LABEL_CLASS } from '../design';
+import { ProgramStatusSlot } from '../ProgramStatusSlot';
+import { blockedRecord, hasErrorRecord } from '../../lib/program-status';
 import { isPreviewSlotParams, isToolParams, toolFace } from './browser-surface';
 import { usePreviewKeep } from './preview-keep';
 import { SessionTodoPill } from './SessionTodoPill';
@@ -106,6 +108,9 @@ export function TerminalPaneHeader({ id, title, params, terminalContext = false 
   }, holding);
   const retargeted = held.generation !== generation ? toolSemanticName(params, paneState.titleCandidates.user?.title) : null;
   const label = retargeted !== null ? { primary: retargeted, secondary: null, failed: false } : held.label;
+  const blocked = activity.phase === 'blocked' ? blockedRecord(activity.records) : null;
+  const failed = label.failed || hasErrorRecord(activity.records);
+  const secondary = blocked?.msg ?? label.secondary;
   const inOverride = mouseOverride !== 'off';
   const mouseIconTooltip: string | null = mouseOverride === 'permanent'
     ? "You're overriding the TUI's mouse capture. Click to restore."
@@ -153,12 +158,17 @@ export function TerminalPaneHeader({ id, title, params, terminalContext = false 
             onClick={preview ? undefined : (e) => { e.stopPropagation(); actions.onStartRename(id); }}
             title={preview ? 'Preview' : undefined}
           >
-            <span className={clsx('min-w-0 shrink truncate', preview && PREVIEW_LABEL_CLASS)}>{label.primary}</span>
-            {label.failed && (
-              <span className="ml-1 shrink-0 text-error" aria-label="last command failed">{COMMAND_FAIL_GLYPH}</span>
-            )}
-            {label.secondary && (
-              <span className="ml-1 min-w-0 shrink truncate opacity-70">{label.secondary}</span>
+            {/* The title and its marks never shrink while the secondary label can,
+                which a long blocked message would otherwise share with the title. */}
+            <span className="inline-flex max-w-full shrink-0 items-baseline">
+              <span className={clsx('min-w-0 shrink truncate', preview && PREVIEW_LABEL_CLASS)}>{label.primary}</span>
+              <ProgramStatusSlot phase={activity.phase} kind={blocked?.kind} className="ml-1 self-center" />
+              {failed && (
+                <span className="ml-1 shrink-0 text-error" aria-label="last command failed">{COMMAND_FAIL_GLYPH}</span>
+              )}
+            </span>
+            {secondary && (
+              <span className="ml-1 min-w-0 shrink truncate opacity-70">{secondary}</span>
             )}
           </span>
         )}

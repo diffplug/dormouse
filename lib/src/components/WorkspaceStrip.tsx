@@ -17,6 +17,7 @@ import { WorkspaceKillConfirm } from './WorkspaceKillConfirm';
 import { WorkspaceTabMenu } from './WorkspaceTabMenu';
 import { useTodoPillContent } from './TodoPillBody';
 import { AlertRingInset, useAlertRingBurst } from './alert-ring';
+import { programPhaseLabel, ProgramStatusSlot } from './ProgramStatusSlot';
 import { AUTO_NAME_CLASS, chromeButton, DOOR_TAB_CLASS, DOOR_TAB_MIN_WIDTH_PX, HEADER_PALETTE_TRANSITION_CLASS, ModalFrame, modalActionButton, OVERLAY_MAX_HEIGHT, TAB_INACTIVE_FADE_STYLE, TERMINAL_TOP_RADIUS_CLASS, TODO_PILL_TRACKING_CLASS } from './design';
 import { createWorkspaceStripDrag, type StripDragHost } from './workspace-strip-drag';
 import { acquireChromeKeyboardLease } from './wall/chrome-keyboard-lease';
@@ -214,7 +215,7 @@ export function WorkspaceStrip({
     // Hand back the previous object when nothing in it changed, so a memoized
     // tab re-renders only when its own indicators do.
     if (previous && previous.ringing === next.ringing && previous.todo === next.todo
-      && previous.count === next.count && previous.ringingSince === next.ringingSince) return previous;
+      && previous.phase === next.phase && previous.count === next.count && previous.ringingSince === next.ringingSince) return previous;
     unionsRef.current.set(id, next);
     return next;
   };
@@ -385,7 +386,7 @@ const WorkspaceTab = memo(function WorkspaceTab({
     showAlarmInset ? 'ringing' : null,
     union.ringingSince === null ? null : { startedAt: union.ringingSince },
   );
-  const named = pinned ? `${name}, pinned` : name;
+  const named = [name, pinned && 'pinned', union.phase && programPhaseLabel(union.phase)].filter(Boolean).join(', ');
   const label = (showAlarmInset || showTodoPill) && union.count > 0
     ? `${named}, ${union.count} needing attention` : named;
   // The pill's destination depends on the Wall's selection, which renders
@@ -476,7 +477,8 @@ const WorkspaceTab = memo(function WorkspaceTab({
               else onActivate(id);
             }}
           >
-            <span className={clsx('min-w-0 flex-1 truncate', nameIsAuto && AUTO_NAME_CLASS)}>{name}</span>
+            <span className={clsx('min-w-0 truncate', nameIsAuto && AUTO_NAME_CLASS)}>{name}</span>
+            <ProgramStatusSlot phase={union.phase} className="ml-1" />
           </button>
           {/* A sibling of the tab's button, never inside it: its own click
               target, reached by the keyboard as one. */}

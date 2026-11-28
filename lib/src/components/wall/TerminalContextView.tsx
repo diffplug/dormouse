@@ -17,6 +17,9 @@ import { oppositeEdge } from '../../lib/lath/model';
 import type { ContextPlacement, ContextSide } from './terminal-context-placement';
 import { messageOf } from '../../lib/errors';
 import { anchoredTarget } from '../../lib/dom';
+import type { ActivityNotification } from '../../lib/alert-manager';
+import type { ProgramRecord } from '../../lib/program-status';
+import { notificationHeading, ProgramStatusSlot } from '../ProgramStatusSlot';
 
 export type PortMode = 'system' | RenderMode;
 export type ContextScan = { status: 'scanning' | 'failed' } | { status: 'loaded'; entries: PortUrlEntry[] };
@@ -63,7 +66,10 @@ export interface TerminalContextViewProps {
   navigation?: ReactNode;
   titleSources: { source: string; value: string; note?: string }[];
   scan: ContextScan; todo: boolean;
-  notification?: { title: string | null; body: string | null } | null;
+  notification?: Pick<ActivityNotification, 'title' | 'body' | 'status'> | null;
+  /** The source's `OSC 7501` records, and the name of a record that gives none. */
+  records?: readonly ProgramRecord[];
+  commandTitle?: string;
   /** What a Tool is running, absent at its prompt. */
   runningCommand?: string;
   /** The aux terminal's shell has ended. */
@@ -350,6 +356,23 @@ function PortLaunchActions({ providers, canIframe, onPort }: {
   </div>;
 }
 
+/** Every program status record as name, state, message, and tag; nothing while there are none. */
+function StatusList({ records, commandTitle }: { records: readonly ProgramRecord[]; commandTitle: string }) {
+  if (records.length === 0) return null;
+  return <div data-context-status role="list" aria-label="Status" className="mt-1 grid grid-cols-[auto_auto_minmax(0,1fr)_auto] items-center gap-x-2 border-t border-border pl-1 pt-1">
+    {records.map(record => {
+      const phase = record.state === 'working' || record.state === 'blocked' ? record.state : null;
+      const tag = record.state === 'blocked' ? record.kind : record.state === 'working' && record.progress !== null ? `${record.progress}%` : null;
+      return <div key={record.id} role="listitem" className="col-span-4 grid h-6 grid-cols-subgrid items-center">
+        <span className="max-w-[24ch] truncate font-semibold">{record.title ?? record.app ?? commandTitle}</span>
+        <span className="flex w-3"><ProgramStatusSlot phase={phase} kind={record.kind} /></span>
+        <span className="truncate text-muted" title={record.msg ?? undefined}>{record.msg}</span>
+        <span className="text-xs text-muted">{tag}</span>
+      </div>;
+    })}
+  </div>;
+}
+
 /** The supplied Phosphor panel glyph, mirrored so its filled panel marks `side`. */
 function PlacementIcon({ side }: { side: ContextSide }) {
   return <svg aria-hidden width="18" height="18" viewBox="0 0 256 256" fill="currentColor">
@@ -517,6 +540,7 @@ export function TerminalContextView(p: TerminalContextViewProps) {
     <ContextAction label="Close terminal context" onClick={close} muted><XIcon size={15} /><KeyHint k={CONTEXT_KEYS.close} /></ContextAction>
   </>;
   const terminalName = isTool ? 'Tool' : 'Aux';
+  const notification = p.notification && { heading: notificationHeading(p.notification), body: p.notification.body };
   return <section ref={surface} aria-label="Terminal context" data-terminal-context data-context-mode={p.mode} tabIndex={-1} inert={p.closing} aria-hidden={p.closing || undefined} style={SURFACE_STYLE} data-context-side={placement?.side} data-context-teeth={teeth}
     className={`${motionClass} ${p.closing ? 'pointer-events-none' : ''} ${properties ? 'relative flex min-h-0 flex-col' : 'absolute inset-0'} font-mono text-sm text-foreground outline-none`}
     onContextMenu={event => event.preventDefault()}
@@ -566,9 +590,10 @@ export function TerminalContextView(p: TerminalContextViewProps) {
             <KeyedSwitch text="TODO" shortcut={CONTEXT_KEYS.todo} on={p.todo} onToggle={p.onTodo} label="TODO" />
           </div>
         </div></div>
-        {p.notification && <div data-context-notification className="flex h-6 min-w-0 items-center gap-1 pl-1" title={[p.notification.title, p.notification.body].filter(Boolean).join('\n')}>
-          {BELL_ICON}<span className="truncate">{p.notification.title && <span className="font-semibold">{p.notification.title}</span>}{p.notification.title && p.notification.body && ' '}{p.notification.body && <span className="text-muted">{p.notification.body}</span>}</span>
+        {notification && <div data-context-notification className="flex h-6 min-w-0 items-center gap-1 pl-1" title={[notification.heading, notification.body].filter(Boolean).join('\n')}>
+          {BELL_ICON}<span className="truncate">{notification.heading && <span className="font-semibold">{notification.heading}</span>}{notification.heading && notification.body && ' '}{notification.body && <span className="text-muted">{notification.body}</span>}</span>
         </div>}
+        <StatusList records={p.records ?? []} commandTitle={p.commandTitle ?? ''} />
         {!detail && error && <ContextDiagnostic className="mt-1 break-words border-l-4 border-error bg-error/10 px-3 py-2">{error}</ContextDiagnostic>}
       </div> : <>
         {/* The aux header: what the terminal is, what it can do, and the way back to properties. */}

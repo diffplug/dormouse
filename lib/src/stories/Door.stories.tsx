@@ -41,6 +41,8 @@ const meta: Meta<typeof DoorStory> = {
     status: { control: 'radio', options: ['IDLE', 'ALERT_RINGING'] },
     todo: { control: 'boolean' },
     speechState: { control: 'radio', options: [undefined, 'speaking', 'spoken'] },
+    phase: { control: 'radio', options: [null, 'working', 'blocked'] },
+    blockedKind: { control: 'radio', options: [null, 'permission', 'question', 'auth'] },
     width: { control: 'number' },
     reducedMotion: { control: 'boolean' },
   },
@@ -71,3 +73,17 @@ export const DirtyTool: Story = {
 
 /** The Workspace's preview slot minimized: its label marked as the slot (`docs/specs/layout.md` -> Pane header), italic per `PREVIEW_LABEL_CLASS`. */
 export const PreviewSlot: Story = { args: { title: 'README.md', preview: true } };
+
+/** Program status after the title (`docs/specs/alert.md` -> UI Contract). */
+export const Working: Story = { args: { title: 'claude', phase: 'working' } };
+export const Blocked: Story = { args: { title: 'claude', phase: 'blocked', blockedKind: 'permission' } };
+/** A TODO from an earlier turn, standing while the program now waits on the user. */
+export const BlockedWithTodo: Story = { args: { title: 'claude', phase: 'blocked', blockedKind: 'permission', todo: true } };
+export const LongTitleBlockedRinging: Story = {
+  args: {
+    title: 'my-extremely-long-running-background-process-with-a-very-descriptive-name',
+    phase: 'blocked',
+    todo: true,
+    status: 'ALERT_RINGING',
+  },
+};

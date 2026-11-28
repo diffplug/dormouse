@@ -6,6 +6,8 @@ import { clearSessionTodo } from '../../lib/terminal-registry';
 import type { ActivityState } from '../../lib/session-activity-store';
 import { clampOverlayPosition, insetOverlayBounds, overlayViewportBounds } from '../../lib/ui-geometry';
 import { TerminalContextContext } from './wall-context';
+import type { ActivityNotification } from '../../lib/alert-manager';
+import { notificationHeading } from '../ProgramStatusSlot';
 
 const TODO_PREVIEW_GAP = 6;
 
@@ -71,9 +73,10 @@ function TodoNotificationPreview({
   anchorRect,
 }: {
   id: string;
-  notification: { title: string | null; body: string | null };
+  notification: ActivityNotification;
   anchorRect: DOMRect;
 }) {
+  const heading = notificationHeading(notification);
   const ref = useRef<HTMLDivElement>(null);
   const [style, setStyle] = useState<CSSProperties>({
     position: 'fixed',
@@ -103,8 +106,8 @@ function TodoNotificationPreview({
       className={`${POPUP_SURFACE_CLASS} max-w-80 px-2.5 py-2 text-sm leading-snug`}
       style={style}
     >
-      {notification.title && (
-        <div className="font-medium break-words">{notification.title}</div>
+      {heading && (
+        <div className="font-medium break-words">{heading}</div>
       )}
       {notification.body && (
         <div
@@ -124,9 +127,9 @@ function TodoNotificationPreview({
   );
 }
 
-function formatNotificationPreview(notification: { title: string | null; body: string | null } | null): string | undefined {
+function formatNotificationPreview(notification: ActivityNotification | null): string | undefined {
   if (!notification) return undefined;
-  const parts = [notification.title, notification.body].filter((part): part is string => !!part);
+  const parts = [notificationHeading(notification), notification.body].filter((part): part is string => !!part);
   if (parts.length === 0) return undefined;
   const preview = parts.join('\n');
   return preview.length > 512 ? `${preview.slice(0, 509)}...` : preview;

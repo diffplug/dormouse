@@ -154,6 +154,22 @@ describe('WorkspaceStrip', () => {
     expect(activateButton('workspace:2').getAttribute('aria-label')).toBe('Workspace 2, 2 needing attention');
   });
 
+  it('shows the union\'s program status after the name, blocked over working', async () => {
+    const first = getWorkspacesSnapshot().workspaces[0].id;
+    setWorkspaceSurfaces(first, ['pane-a', 'pane-b']);
+    setTerminalActivity('pane-a', { phase: 'working' });
+    await render();
+    expect(tabFor(first).querySelector('[aria-label="working"]')).not.toBeNull();
+    expect(activateButton(first).getAttribute('aria-label')).toBe('Workspace 1, working');
+
+    await act(async () => { setTerminalActivity('pane-b', { phase: 'blocked' }); });
+    expect(tabFor(first).querySelector('[aria-label="working"]')).toBeNull();
+    expect(tabFor(first).querySelector('[aria-label="Blocked"]')).not.toBeNull();
+
+    await act(async () => { setTerminalActivity('pane-b', { phase: null }); });
+    expect(tabFor(first).querySelector('[aria-label="working"]')).not.toBeNull();
+  });
+
   /** Nothing else on screen appears or disappears with selection, so neither
    *  does the tab's TODO pill. */
   it('keeps the TODO pill through activating and leaving its Workspace', async () => {

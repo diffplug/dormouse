@@ -7,6 +7,8 @@ import type { BrowserDisplayMode } from './wall/agent-browser-screen';
 import { BROWSER_DISPLAY_LABEL, BrowserDisplayIcon } from './wall/BrowserDisplayIcon';
 import { useTodoPillContent } from './TodoPillBody';
 import type { AlertEpisode } from '../lib/alert-episode';
+import type { BlockedKind, ProgramPhase } from '../lib/program-status';
+import { programPhaseLabel, ProgramStatusSlot } from './ProgramStatusSlot';
 import { ALERT_RING_LABEL, AlertRingInset, alarmPulseClass, alertRingRow, useAlertRingBurst } from './alert-ring';
 import {
   ALERT_SPEECH_TRACKING_CLASS,
@@ -30,6 +32,9 @@ export interface DoorProps {
   status?: SessionStatus;
   todo?: boolean;
   speechState?: AlertSpeechState;
+  phase?: ProgramPhase;
+  /** The blocked record's kind, which names a `blocked` phase. */
+  blockedKind?: BlockedKind | null;
   /** `ActivityState.episode` — the Session's unresolved summons, retained during
    *  pauses. A new one replays the alarm ring's arrival burst. */
   episode: AlertEpisode | null;
@@ -55,6 +60,8 @@ export function Door({
   status = 'IDLE',
   todo = false,
   speechState,
+  phase = null,
+  blockedKind = null,
   episode,
   onClick,
   onDragPress,
@@ -71,6 +78,7 @@ export function Door({
   const extras = [
     preview && 'Preview',
     detail,
+    phase && programPhaseLabel(phase, blockedKind),
     row ? ALERT_RING_LABEL[row].door : undefined,
     toolDirty && TOOL_DIRTY_LABEL,
   ].filter(Boolean);
@@ -111,8 +119,9 @@ export function Door({
       >
         <ToolDirtyIndicator dirty={toolDirty} />
         {browserDisplay && <BrowserDisplayIcon mode={browserDisplay} size={12} />}
-        <span className={clsx('min-w-0 flex-1 truncate', preview && PREVIEW_LABEL_CLASS)}>
-          {title}
+        <span className="flex min-w-0 flex-1 items-center gap-1">
+          <span className={clsx('min-w-0 truncate', preview && PREVIEW_LABEL_CLASS)}>{title}</span>
+          <ProgramStatusSlot phase={phase} kind={blockedKind} />
         </span>
         {/* `spoken` is unbounded (it lasts until the ring clears), so it joins
             the badge cluster instead of replacing it — see docs/specs/alert.md → Door. */}

@@ -651,17 +651,19 @@ Where it surfaces is host-specific:
 - **`a` on the selected Pane in command mode must dismiss a ringing Session and open the terminal context, whatever the status.**
 - The mobile composition dismisses by acknowledgement alone — a tap, leaving a TODO, or a keystroke, clearing it (`docs/specs/mobile-terminal-ui.md`). In Pocket only the keystroke reaches the host, as a Client's write (Engagement); a Client cannot dismiss yet (`docs/specs/remote-api.md` → Future).
 
-**Must show `phase` in the status slot after the title** of the pane header, the Door, and the Workspace tab (the union's) — the working or blocked indicator, nothing while null; done and failed show only as the ring, then the TODO pill. The fail glyph (`docs/specs/terminal-state.md` → Header Derivation) also shows while any record is `error`, and while `blocked` the most urgent blocked record's `msg` replaces the secondary label.
+**Must show `phase` in the status slot** (`docs/specs/layout.md` → Pane header) of the pane header, the Door, and the Workspace tab (the union's) — the working or blocked indicator, nothing while null; done and failed show only as the ring, then the TODO pill. The fail glyph (`docs/specs/terminal-state.md` → Header Derivation) also shows while any record is `error`, and while `blocked` the first blocked record's `msg` replaces the secondary label.
 
-**Must keep context alert controls scoped to the source**, with TODO, notification detail, and every record, named by its `title`, else `app`, else the command's title, with its state, `msg`, and blocked kind or percentage. **Must suppress aux terminal alerting until promotion, including after exit**: no completion dispatch (await, ring, TODO, speech, push), protocol report, acknowledgement, or TODO control, and only the default state published. An aux terminal still tracks its command, records, progress cycle, and output tracker, so promotion publishes their state; it never replays a suppressed event (rationale).
+**A notification carrying `status` must lead with its fixed phrase wherever its detail shows** (terminal context, TODO preview), its `body` following as plain text.
+
+**Must keep context alert controls scoped to the source**, with TODO, notification detail, and a Status list of every record, shown only while there is one: its `title`, else `app`, else the command's title; the working or blocked indicator; its `msg`; and its blocked kind or percentage. **Must suppress aux terminal alerting until promotion, including after exit**: no completion dispatch (await, ring, TODO, speech, push), protocol report, acknowledgement, or TODO control, and only the default state published. An aux terminal still tracks its command, records, progress cycle, and output tracker, so promotion publishes their state; it never replays a suppressed event (rationale).
 
 **Must wear the alarm treatment on every ringing terminal Pane**, labelled only once the speech sink acts. Its look and motion — one arrival burst per episode, never replayed by a remount — live at `AlertRingIndicator` and `useAlertRingBurst`; its layering: `docs/specs/layout.md` → Alarm overlay.
 
-Source of truth: `TerminalContext` in `lib/src/components/wall/TerminalContext.tsx`; `setAux` in `lib/src/lib/alert-manager.ts`; `lib/src/components/TodoPillBody.tsx`; `AlertRingIndicator` in `lib/src/components/wall/AlertRingIndicator.tsx`; `useAlertRingBurst` in `lib/src/components/alert-ring.tsx`.
+Source of truth: `ProgramStatusSlot` in `lib/src/components/ProgramStatusSlot.tsx`; `TerminalContext` in `lib/src/components/wall/TerminalContext.tsx`; `setAux` in `lib/src/lib/alert-manager.ts`; `lib/src/components/TodoPillBody.tsx`; `AlertRingIndicator` in `lib/src/components/wall/AlertRingIndicator.tsx`; `useAlertRingBurst` in `lib/src/components/alert-ring.tsx`.
 
 ### Door
 
-A Door is display-only for alert state. It shows the TODO pill while `todo`, the alarm inset while ringing, and the speech state while one is set — `SPEAKING` displacing the TODO pill for its utterance, `SPOKEN` sitting beside it until the ring clears. Its look: `Door` in `lib/src/components/Door.tsx`.
+A Door is display-only for alert state. It shows `phase` (Pane Header), the TODO pill while `todo`, the alarm inset while ringing, and the speech state while one is set — `SPEAKING` displacing the TODO pill for its utterance, `SPOKEN` sitting beside it until the ring clears. Its look: `Door` in `lib/src/components/Door.tsx`.
 
 ## Text And Security
 

@@ -10,7 +10,7 @@ import { getAux, auxRevision, openAux, resetAux, setAuxVisible, subscribeAuxTerm
 import { isDelayedKillEnabled } from '../../lib/labs-settings';
 import { DEFAULT_WORKSPACE_ID } from '../../lib/session-types';
 import { getPlatform, IS_MAC, IS_WINDOWS } from '../../lib/platform';
-import { createTerminalPaneState, cwdDisplay, deriveSurfaceLabel, explainTerminalTitle, type CwdState } from '../../lib/terminal-state';
+import { createTerminalPaneState, cwdDisplay, DEFAULT_COMMAND_TITLE, deriveSurfaceLabel, explainTerminalTitle, type CwdState } from '../../lib/terminal-state';
 import { focusSession, getTerminalInstance, getActivitySnapshot, getTerminalPaneStateSnapshot, subscribeToActivity, subscribeToTerminalPaneState, toggleSessionTodo } from '../../lib/terminal-registry';
 import { writeTextToClipboard } from '../../lib/clipboard-write';
 import { listenerUrlsByPort } from './port-url';
@@ -44,6 +44,7 @@ export function TerminalContext({ id, mode: contextMode, focusRequest, keyboard 
   const platform = getPlatform();
   const aux = tool ? undefined : getAux(id);
   const state = states.get(id) ?? createTerminalPaneState();
+  const activity = activities.get(id);
   const cwd = state.cwd?.path ? state.cwd : undefined;
   const auxState = aux ? states.get(aux.id) : undefined;
   const auxCwd = auxState?.cwd?.path ? auxState.cwd : undefined;
@@ -95,7 +96,8 @@ export function TerminalContext({ id, mode: contextMode, focusRequest, keyboard 
   return <TerminalContextView placement={placement} mode={contextMode} onModeChange={context.setMode} shortcuts={shortcuts} terminalRole={tool ? 'tool' : 'aux'} closing={closing} origin={origin} surfaceId={id}
     navigation={tool ? <ToolNavigationButtons id={id} params={params} /> : undefined}
     workspaceMove={source?.canMoveSurfaces ? <MoveWorkspaceAction id={id} sourceId={source.workspaceId} /> : undefined} titleSources={titleSources} cwd={cwd ? display(cwd) : 'Directory unknown'} auxCwd={auxCwd && display(auxCwd)} mismatch={mismatch}
-    scan={scan} todo={activities.get(id)?.todo === true} notification={activities.get(id)?.notification}
+    scan={scan} todo={activity?.todo === true} notification={activity?.notification} records={activity?.records}
+    commandTitle={(state.currentCommand ?? state.lastCommand)?.displayCommand ?? DEFAULT_COMMAND_TITLE}
     runningCommand={tool && state.currentCommand ? state.currentCommand.rawCommandLine ?? '' : undefined} exited={!!aux && registry.get(aux.id)?.exited} warning={warning}
     explorerLabel={IS_MAC ? 'Reveal in Finder' : IS_WINDOWS ? 'Open in Explorer' : 'Open folder'} canExplore={!!platform.terminalContext && !!cwd && canOpenDirectory(cwd, IS_WINDOWS)}
     browserProviders={hostBrowserProviders()} canIframe={!!platform.createIframeProxyUrl}

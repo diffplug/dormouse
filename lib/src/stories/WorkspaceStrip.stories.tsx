@@ -106,6 +106,29 @@ export const Indicators: Story = {
   play: () => waitForPrimedState(),
 };
 
+/** The union's program status after each name: blocked over working, the TODO pill
+ *  in its own place (`docs/specs/alert.md` → Workspace union). */
+export const ProgramStatus: Story = {
+  parameters: {
+    primedWorkspaces: primed(['Builds', 'Agents', 'Review', 'Docs'], 3, {
+      0: ['surface:1'],
+      1: ['surface:2', 'surface:3'],
+      2: ['surface:4', 'surface:5'],
+    }),
+    primedSessionState: {
+      byId: {
+        'surface:1': { phase: 'working' },
+        // Blocked wins over a working member.
+        'surface:2': { phase: 'working' },
+        'surface:3': { phase: 'blocked' },
+        'surface:4': { phase: 'blocked' },
+        'surface:5': { todo: true },
+      },
+    },
+  },
+  play: () => waitForPrimedState(),
+};
+
 export const Renaming: Story = {
   parameters: { primedWorkspaces: primed(['Workspace 1', 'Deploys'], 1) },
   play: async () => {

@@ -14,6 +14,7 @@ import { setNativeFieldValue } from '../../lib/dom';
 import { clearTerminalActivity, removeTerminalPaneState, setTerminalActivity } from '../../lib/terminal-registry';
 import { createAlertEpisode } from '../../lib/alert-episode';
 import { recordToolDirty, resetToolDirty } from '../../lib/tool-dirty-store';
+import type { ProgramRecord } from '../../lib/program-status';
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 let container: HTMLDivElement;
@@ -72,6 +73,36 @@ describe('TerminalPaneHeader — alert state', () => {
     expect(header.className).toBe(quiet);
     expect(header.innerHTML).not.toContain('alarm-vs');
     expect(container.querySelector('[data-alert-ring-inset]')).toBeNull();
+  });
+});
+
+describe('TerminalPaneHeader — program status', () => {
+  const record = (fields: Partial<ProgramRecord> & Pick<ProgramRecord, 'state'>): ProgramRecord =>
+    ({ id: '', kind: null, progress: null, app: null, title: null, msg: null, ...fields });
+  const title = () => container.querySelector<HTMLElement>('[data-pane-title-for="term-1"]')!;
+
+  it('shows a blocked record\'s message in the label only while blocked', () => {
+    renderHeader(stubActions(), null);
+    act(() => { setTerminalActivity('term-1', { phase: 'working', records: [record({ state: 'working', msg: 'reading files' })] }); });
+    expect(title().textContent).not.toContain('reading files');
+    expect(title().querySelector('[aria-label="working"]')).not.toBeNull();
+
+    act(() => { setTerminalActivity('term-1', { phase: 'blocked', records: [record({ state: 'blocked', kind: 'permission', msg: 'approve Bash: ls' })] }); });
+    expect(title().textContent).toContain('approve Bash: ls');
+    expect(title().querySelector('[aria-label="Needs permission"]')).not.toBeNull();
+
+    act(() => { setTerminalActivity('term-1', { phase: 'working', records: [record({ state: 'working' })] }); });
+    expect(title().textContent).not.toContain('approve Bash: ls');
+  });
+
+  it('shows the failed-command cross for an error record, with no status icon', () => {
+    renderHeader(stubActions(), null);
+    expect(title().querySelector('[aria-label="last command failed"]')).toBeNull();
+
+    act(() => { setTerminalActivity('term-1', { phase: null, records: [record({ state: 'error', msg: 'OAuth refresh failed' })] }); });
+    expect(title().querySelector('[aria-label="last command failed"]')).not.toBeNull();
+    expect(title().querySelector('svg')).toBeNull();
+    expect(title().textContent).not.toContain('OAuth refresh failed');
   });
 });
 

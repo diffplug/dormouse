@@ -13,6 +13,7 @@ import {
 } from '../components/Wall';
 import { noopActions } from './story-wall';
 import type { ActivityNotification, SessionStatus } from '../lib/alert-manager';
+import type { ProgramPhase, ProgramRecord } from '../lib/program-status';
 import { summarizeCommandLine, type SetTerminalUserTitleResult } from '../lib/terminal-registry';
 import { cwdFromOsc633 } from '../lib/terminal-state';
 import { SCENARIO_SHELL_PROMPT } from '../lib/platform';
@@ -47,14 +48,22 @@ interface PanePriming {
    * pane reads `<idle>` whatever that prop says.
    */
   userTitle?: string | null;
+  /** `OSC 7501` records and the phase they make, as the host publishes them. */
+  phase?: ProgramPhase;
+  records?: ProgramRecord[];
+}
+
+/** One `OSC 7501` record, the root unless `id` says otherwise. */
+function programRecord(record: Partial<ProgramRecord> & Pick<ProgramRecord, 'state'>): ProgramRecord {
+  return { id: '', kind: null, progress: null, app: null, title: null, msg: null, ...record };
 }
 
 /** Prime one pane's Activity and semantic state as a coherent pair. */
-function primedPane({ status, todo = false, notification, command = 'pnpm dev', userTitle = 'build-server' }: PanePriming) {
+function primedPane({ status, todo = false, notification, command = 'pnpm dev', userTitle = 'build-server', phase = null, records = [] }: PanePriming) {
   return {
     primedSessionState: {
       byId: {
-        [SESSION_ID]: { status, todo, ...(notification ? { notification } : {}) },
+        [SESSION_ID]: { status, todo, phase, records, ...(notification ? { notification } : {}) },
       },
     },
     primedTerminalState: {
@@ -482,4 +491,63 @@ export const NarrowLongTitleControlsVisible: Story = {
   },
   parameters: primedPane({ status: 'ALERT_RINGING', userTitle: LONG_TITLE }),
   play: assertPaneActions(PANE_ACTIONS),
+};
+
+// --- Program status (`docs/specs/alert.md` -> UI Contract) -----------------
+//
+// The status slot follows the title, so the title holds its place between
+// these and `Default`; a blocked record's message takes the secondary label's place.
+
+const BLOCKED_MSG = 'approve Bash: touch hello.txt';
+const claude = { command: 'claude', userTitle: null } as const;
+
+export const Working: Story = {
+  parameters: primedPane({ status: 'IDLE', ...claude, phase: 'working', records: [programRecord({ state: 'working' })] }),
+};
+
+export const WorkingFocused: Story = {
+  args: { mode: 'passthrough' },
+  parameters: primedPane({ status: 'IDLE', ...claude, phase: 'working', records: [programRecord({ state: 'working' })] }),
+};
+
+export const BlockedWithMessage: Story = {
+  parameters: primedPane({ status: 'IDLE', ...claude, phase: 'blocked', records: [programRecord({ state: 'blocked', kind: 'permission', msg: BLOCKED_MSG })] }),
+};
+
+export const BlockedWithMessageFocused: Story = {
+  args: { mode: 'passthrough' },
+  parameters: primedPane({ status: 'IDLE', ...claude, phase: 'blocked', records: [programRecord({ state: 'blocked', kind: 'permission', msg: BLOCKED_MSG })] }),
+};
+
+export const BlockedWithoutMessage: Story = {
+  parameters: primedPane({ status: 'IDLE', ...claude, phase: 'blocked', records: [programRecord({ state: 'blocked', kind: 'question' })] }),
+};
+
+/** A long blocked message truncates as the label it replaces does, before any control moves. */
+export const BlockedLongMessageNarrow: Story = {
+  args: { width: 300 },
+  parameters: primedPane({ status: 'ALERT_RINGING', todo: true, ...claude, phase: 'blocked', records: [programRecord({ state: 'blocked', kind: 'question', msg: 'answer: Do you prefer red or blue, and should the legend sit above or below the chart? (Red · Blue)' })] }),
+  play: assertPaneActions(PANE_ACTIONS),
+};
+
+/** A program that reported `error`: the failed-command cross, and no icon. */
+export const ErrorRecord: Story = {
+  parameters: primedPane({ status: 'IDLE', ...claude, records: [programRecord({ state: 'error', msg: 'OAuth refresh failed' })] }),
+};
+
+/** Flagged with `t` while busy: the spinner after the title, the pill in its own place. */
+export const WorkingWithTodo: Story = {
+  parameters: primedPane({ status: 'IDLE', todo: true, ...claude, phase: 'working', records: [programRecord({ state: 'working' })] }),
+};
+
+/** A program status's TODO preview leads with the fixed phrase, the program's message beneath. */
+export const FailedTodoPreview: Story = {
+  parameters: primedPane({
+    status: 'IDLE',
+    todo: true,
+    ...claude,
+    records: [programRecord({ state: 'error', msg: 'OAuth refresh failed' })],
+    notification: { source: 'OSC 7501', title: null, body: 'OAuth refresh failed', status: { state: 'error', kind: null } },
+  }),
+  play: openTodoNotificationPreview,
 };
