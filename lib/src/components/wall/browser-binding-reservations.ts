@@ -32,7 +32,7 @@ export class BrowserBindingReservations {
     const reserved = new Set([...this.pending.values()].filter((entry) => entry.provider === provider).map((entry) => entry.binding.session));
     const base = sessionForKey(key, scope);
     let session = base;
-    for (let n = 2; taken(session) || reserved.has(session); n++) session = `${base}.${n}`;
+    for (let n = 2; taken(session) || reserved.has(session); n++) session = `${base}_${n}`;
     const p = proposed as { cwd?: unknown; binaryPath?: unknown } | undefined;
     if (typeof p?.cwd !== 'string') return { session };
     const binding: BrowserBinding = {

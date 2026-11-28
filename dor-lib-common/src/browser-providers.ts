@@ -24,7 +24,7 @@ const BARE_WALL_SCOPE = '1';
 // A session name becomes a filesystem path (the daemon's socket dir), so both
 // halves are held to the charset `dor agent-browser --key` enforces CLI-side: the key
 // arrives over the control socket too, from clients that are not `dor`.
-const UNSAFE_SESSION_CHARS = /[^A-Za-z0-9._-]/g;
+const UNSAFE_SESSION_CHARS = /[^A-Za-z0-9_-]/g;
 
 /** Env var that overrides which agent-browser binary to run; shared so `dor agent-browser`
  * and the host key off the same name. */
@@ -278,19 +278,19 @@ export function isBrowserProvider(value: unknown): value is BrowserAutomationPro
 }
 
 /**
- * Managed, scoped browser session name, `dormouse.<scope>.<key>`, for either
+ * Managed, scoped browser session name, `dormouse_<scope>_<key>`, for either
  * provider: the host passes the Workspace's id, or the scope a bare Wall mints
- * for itself; `dormouse.1.<key>` is what a caller with no host — `dor` outside
+ * for itself; `dormouse_1_<key>` is what a caller with no host — `dor` outside
  * Dormouse — names. The scope is what keeps one `--key default` per Workspace
  * from being one shared browser (`docs/specs/dor-browser.md` → Managed
  * identity).
  *
- * agent-browser session names become filesystem paths (the socket dir), so `/`
- * can't separate the namespace — the daemon fails to start; dots keep it
- * readable. Shared by `dor` (--key outside Dormouse) and the lib host (key
+ * agent-browser takes only letters, digits, `-` and `_` in a session name
+ * (from 0.41.1; it rejects a dot before starting anything), so `_` separates
+ * the namespace. Shared by `dor` (--key outside Dormouse) and the lib host (key
  * and GUI sessions).
  */
 export function sessionForKey(key: string, workspaceId?: string): string {
   const scope = workspaceId ? workspaceId.replace(UNSAFE_SESSION_CHARS, '-') : BARE_WALL_SCOPE;
-  return `dormouse.${scope}.${key.replace(UNSAFE_SESSION_CHARS, '-')}`;
+  return `dormouse_${scope}_${key.replace(UNSAFE_SESSION_CHARS, '-')}`;
 }

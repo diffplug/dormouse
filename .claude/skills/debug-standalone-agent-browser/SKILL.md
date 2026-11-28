@@ -103,7 +103,7 @@ agent-browser --session <outer-session> eval '(()=>{var ta=document.querySelecto
 The screencast canvas forwards real pointer events to the nested page, and the nested page viewport is **1:1 with the canvas intrinsic size**, so mapping is just an offset:
 
 1. Get the outer canvas box: `agent-browser --session <outer-session> eval '(()=>{var c=document.querySelector("canvas");var r=c.getBoundingClientRect();return JSON.stringify({x:r.x,y:r.y,iw:c.width,ih:c.height})})()'`
-2. Find the link's center in the **nested** session DOM (the real page): `agent-browser --session dormouse.1.default eval '(()=>{var a=[...document.querySelectorAll("a")].find(x=>/github\.com/i.test(x.href));var r=a.getBoundingClientRect();return JSON.stringify({cx:r.x+r.width/2,cy:r.y+r.height/2})})()'`
+2. Find the link's center in the **nested** session DOM (the real page): `agent-browser --session dormouse_1_default eval '(()=>{var a=[...document.querySelectorAll("a")].find(x=>/github\.com/i.test(x.href));var r=a.getBoundingClientRect();return JSON.stringify({cx:r.x+r.width/2,cy:r.y+r.height/2})})()'`
 3. Outer click point = `canvas.x + nested.cx`, `canvas.y + nested.cy`. Click with move → down → up, and **dwell ~0.1–0.2s between down and up** — a too-fast click on an *idle* (quiet) daemon does not register:
 
 ```sh
@@ -111,7 +111,7 @@ agent-browser --session <outer-session> mouse move <X> <Y>
 agent-browser --session <outer-session> mouse down ; sleep 0.12 ; agent-browser --session <outer-session> mouse up
 ```
 
-Confirm the click landed against the **real** daemon, not just the panel: `agent-browser --session dormouse.1.default tab list`.
+Confirm the click landed against the **real** daemon, not just the panel: `agent-browser --session dormouse_1_default tab list`.
 
 ## Timing Pattern
 

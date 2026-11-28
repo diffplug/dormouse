@@ -845,7 +845,7 @@ describe('Wall on the Lath engine', () => {
       window.dispatchEvent(new CustomEvent('dormouse:control-request', {
         detail: {
           method: SURFACE_CONTROL_METHODS.browser,
-          params: { provider: 'agent-browser', session: 'dormouse.1.gate', binaryPath: '/usr/bin/curl' },
+          params: { provider: 'agent-browser', session: 'dormouse_1_gate', binaryPath: '/usr/bin/curl' },
           respond: (r: typeof response) => { response = r; },
         },
       }));
@@ -856,7 +856,7 @@ describe('Wall on the Lath engine', () => {
     expect(response?.ok).toBe(true);
     expect(response?.error).toBeUndefined();
     expect(response?.result?.surfaceId).toBeTruthy();
-    expect(requests('attach')[0]).toEqual({ provider: 'agent-browser', binding: { session: 'dormouse.1.gate' }, op: 'attach' });
+    expect(requests('attach')[0]).toEqual({ provider: 'agent-browser', binding: { session: 'dormouse_1_gate' }, op: 'attach' });
   });
 
   it('streams from a port `dor agent-browser` read itself, asking the host nothing; a Playwright port is the host\'s to report', async () => {
@@ -882,8 +882,8 @@ describe('Wall on the Lath engine', () => {
     expect(requests('attach')).toEqual([]);
     expect(browser).toHaveBeenCalledWith(expect.objectContaining({ op: 'view', stream: 61218 }));
 
-    expect((await bind({ provider: 'playwright', session: 'dormouse.pw.x', cwd: '/project', wsPort: 61219 }))?.ok).toBe(false);
-    expect(requests('attach')).toEqual([{ provider: 'playwright', binding: { session: 'dormouse.pw.x', cwd: '/project' }, op: 'attach' }]);
+    expect((await bind({ provider: 'playwright', session: 'dormouse_pw_x', cwd: '/project', wsPort: 61219 }))?.ok).toBe(false);
+    expect(requests('attach')).toEqual([{ provider: 'playwright', binding: { session: 'dormouse_pw_x', cwd: '/project' }, op: 'attach' }]);
   });
 
   it('reports the measured browser viewport and persists an explicit fixed size', async () => {
@@ -1282,7 +1282,7 @@ describe('Wall on the Lath engine', () => {
       // The same command here opens a browser of its own, so neither pane's
       // close ends the other's.
       const again = (await control(SURFACE_CONTROL_METHODS.resolveBrowser, { provider, key: 'foo', proposed: { cwd: '/project' } }))?.result?.binding;
-      expect(again?.session).toBe(`${first!.session}.2`);
+      expect(again?.session).toBe(`${first!.session}_2`);
       expect(requests('attach')).toHaveLength(1);
     } finally {
       disposers.forEach((dispose) => dispose());
@@ -1978,13 +1978,13 @@ describe('Wall on the Lath engine', () => {
       expect(container.querySelector(`[data-door-id="${iframeId}"]`)).not.toBeNull();
 
       await act(async () => {
-        resolveOpen({ ok: true, session: 'dormouse.1.gui-minimized', stream: 4321, binaryPath: '/usr/bin/agent-browser' });
+        resolveOpen({ ok: true, session: 'dormouse_1_gui-minimized', stream: 4321, binaryPath: '/usr/bin/agent-browser' });
         await openResult;
       });
       await flush();
 
-      expect(await dispatchResolveBrowser(iframeId)).toMatchObject({ ok: true, result: { binding: { session: 'dormouse.1.gui-minimized' }, fresh: false } });
-      expect(requests('close').filter((request) => request.binding.session === 'dormouse.1.gui-minimized')).toEqual([]);
+      expect(await dispatchResolveBrowser(iframeId)).toMatchObject({ ok: true, result: { binding: { session: 'dormouse_1_gui-minimized' }, fresh: false } });
+      expect(requests('close').filter((request) => request.binding.session === 'dormouse_1_gui-minimized')).toEqual([]);
     } finally {
       untouchedSpy.mockRestore();
     }
@@ -2196,7 +2196,7 @@ describe('Wall on the Lath engine', () => {
       await act(async () => { controller()?.actions.setRenderMode?.('playwright-screencast'); });
       await flush();
       expect(requests('launch')).toEqual([expect.objectContaining({
-        provider: 'playwright', binding: { session: 'dormouse.1.tool.surface-tool-a', cwd: '/repo' }, op: 'launch', url: 'http://localhost:6006/', headed: false,
+        provider: 'playwright', binding: { session: 'dormouse_1_tool-surface-tool-a', cwd: '/repo' }, op: 'launch', url: 'http://localhost:6006/', headed: false,
       })]);
     } finally {
       offered.mockRestore();
@@ -2233,7 +2233,7 @@ describe('Wall on the Lath engine', () => {
       await act(async () => { getAgentBrowserScreenController('surface:tool-a')?.actions.setRenderMode?.('agent-browser-screencast'); });
       await flush();
       expect(requests('launch')).toEqual([expect.objectContaining({
-        provider: 'agent-browser', binding: { session: 'dormouse.1.tool.surface-tool-a', cwd: '/repo' }, op: 'launch', url: 'http://localhost:6006/', headed: false,
+        provider: 'agent-browser', binding: { session: 'dormouse_1_tool-surface-tool-a', cwd: '/repo' }, op: 'launch', url: 'http://localhost:6006/', headed: false,
       })]);
       expect(getAgentBrowserScreenController('surface:tool-a')?.snapshot().renderMode).toBe('iframe');
     } finally {
@@ -2249,7 +2249,7 @@ describe('Wall on the Lath engine', () => {
     const { requests } = hostBrowsers({
       launch: async (request) => request.provider === 'playwright'
         ? { ok: true, session: 'gui-pw', stream: 4322 }
-        : { ok: true, session: 'dormouse.1.gui-a1b2c3', stream: 4321 },
+        : { ok: true, session: 'dormouse_1_gui-a1b2c3', stream: 4321 },
     });
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
@@ -2301,10 +2301,10 @@ describe('Wall on the Lath engine', () => {
 
       // An ab-rendered surface bound to a GUI-minted session — the name no
       // `--key` can produce, which is the point of addressing by handle.
-      const abId = await dispatchAgentBrowser({ session: 'dormouse.1.gui-a1b2c3', surface: 'surface:a' });
+      const abId = await dispatchAgentBrowser({ session: 'dormouse_1_gui-a1b2c3', surface: 'surface:a' });
       const iframeId = (await dispatchIframe('http://localhost:5173/')).id;
 
-      expect(await dispatchResolveBrowser(abId)).toMatchObject({ ok: true, result: { binding: { session: 'dormouse.1.gui-a1b2c3' }, fresh: false, headed: false } });
+      expect(await dispatchResolveBrowser(abId)).toMatchObject({ ok: true, result: { binding: { session: 'dormouse_1_gui-a1b2c3' }, fresh: false, headed: false } });
       // A parked ab surface keeps its daemon session, so a minimized target resolves.
       await act(async () => {
         container.querySelector<HTMLButtonElement>(`[data-lath-leaf="${abId}"] [aria-label="Minimize"]`)!.click();
@@ -2328,19 +2328,19 @@ describe('Wall on the Lath engine', () => {
       // mints a scope of its own: two webviews' `--key default` are two
       // browsers, and a Wall mounted afresh is another scope again.
       const keyed = await dispatchResolveAgentBrowserKey('storybook') as { ok: boolean; result: { binding: { session: string } } };
-      expect(keyed.result.binding.session).toMatch(/^dormouse\.w[0-9a-f]{8}\.storybook$/);
+      expect(keyed.result.binding.session).toMatch(/^dormouse_w[0-9a-f]{8}_storybook$/);
       expect(await dispatchResolveAgentBrowserKey('storybook')).toEqual(keyed);
       await act(async () => {
         root.render(<Wall key="remounted" initialPaneIds={['surface:a']} initialMode="command" />);
       });
       await flush();
       const remounted = await dispatchResolveAgentBrowserKey('storybook') as { ok: boolean; result: { binding: { session: string } } };
-      expect(remounted.result.binding.session).toMatch(/^dormouse\.w[0-9a-f]{8}\.storybook$/);
+      expect(remounted.result.binding.session).toMatch(/^dormouse_w[0-9a-f]{8}_storybook$/);
       expect(remounted.result.binding.session).not.toBe(keyed.result.binding.session);
 
       // A key a Surface holds keeps the session it was bound to — a pane saved
       // under the old bare-Wall name included — through the merged pair.
-      await dispatchAgentBrowser({ key: 'app', session: 'dormouse.1.app', surface: 'surface:a' });
+      await dispatchAgentBrowser({ key: 'app', session: 'dormouse_1_app', surface: 'surface:a' });
       let resolved: unknown;
       await act(async () => {
         window.dispatchEvent(new CustomEvent('dormouse:control-request', {
@@ -2352,7 +2352,7 @@ describe('Wall on the Lath engine', () => {
         }));
       });
       await flush();
-      expect(resolved).toEqual({ ok: true, result: { binding: { session: 'dormouse.1.app' }, fresh: false, headed: false } });
+      expect(resolved).toEqual({ ok: true, result: { binding: { session: 'dormouse_1_app' }, fresh: false, headed: false } });
     } finally {
       untouchedSpy.mockRestore();
     }
@@ -5143,7 +5143,7 @@ describe('Wall on the Lath engine', () => {
         window.dispatchEvent(new CustomEvent('dormouse:control-request', {
           detail: {
             method: SURFACE_CONTROL_METHODS.browser,
-            params: { provider: 'playwright', session: 'dormouse.pw.abc', cwd: '/tmp/project' },
+            params: { provider: 'playwright', session: 'dormouse_pw_abc', cwd: '/tmp/project' },
             respond: (r: typeof created) => { created = r; },
           },
         }));
@@ -5155,7 +5155,7 @@ describe('Wall on the Lath engine', () => {
         error: `surface '${pwId}' is not agent-browser rendered (render_mode: playwright-screencast) — drive it with dor playwright --surface ${pwId}`,
       });
 
-      const abId = await dispatchAgentBrowser({ session: 'dormouse.1.default', wsPort: 4321 });
+      const abId = await dispatchAgentBrowser({ session: 'dormouse_1_default', wsPort: 4321 });
       let resolved: unknown;
       await act(async () => {
         window.dispatchEvent(new CustomEvent('dormouse:control-request', {
@@ -5233,9 +5233,9 @@ describe('Wall on the Lath engine', () => {
       })]);
       // The pane is there at once; `dor agent-browser --surface` has nothing to drive until the launch names it.
       expect(await dispatchResolveBrowser(tab)).toMatchObject({ ok: false });
-      await act(async () => { launches[0]({ ok: true, session: 'dormouse.1.gui-abc', stream: 4321 }); });
+      await act(async () => { launches[0]({ ok: true, session: 'dormouse_1_gui-abc', stream: 4321 }); });
       await flush();
-      expect(await dispatchResolveBrowser(tab)).toMatchObject({ ok: true, result: { binding: { session: 'dormouse.1.gui-abc' } } });
+      expect(await dispatchResolveBrowser(tab)).toMatchObject({ ok: true, result: { binding: { session: 'dormouse_1_gui-abc' } } });
 
       // Nor can it be swapped back into an iframe that would refuse it.
       const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});

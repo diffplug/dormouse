@@ -247,7 +247,7 @@ describe('saveSession', () => {
         toolKey: ['storybook', '/repo'],
         // Derived state must stay in the Lath projection, never this row.
         url: 'http://localhost:6006/',
-        session: 'dormouse.1.tool',
+        session: 'dormouse_1_tool',
       },
     }]);
 

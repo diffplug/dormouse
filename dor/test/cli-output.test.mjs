@@ -292,12 +292,12 @@ function fixtureClient(surfacesFixture = fixtureSurfaces) {
           request.workspace === `workspace-name:${row.name}` || request.workspace === row.id
         ));
         // `sessionForKey` scrubs the id's colon: a session name is a socket path.
-        return { binding: { session: `dormouse.${workspace ? workspace.id.replace(':', '-') : '1'}.${request.key}`, ...request.proposed } };
+        return { binding: { session: `dormouse_${workspace ? workspace.id.replace(':', '-') : '1'}_${request.key}`, ...request.proposed } };
       }
       if (request.surface === 'surface:1') {
         throw new Error("surface 'surface:1' has no browser (kind: terminal)");
       }
-      return { binding: { session: 'dormouse.1.gui-a1b2c3' } };
+      return { binding: { session: 'dormouse_1_gui-a1b2c3' } };
     },
     async listWorkspaces(request) {
       this.requests.push({ method: 'listWorkspaces', request });
@@ -1267,14 +1267,14 @@ test('agent-browser resolves --key to a namespaced session and opens a surface',
   // The command made the daemon, so `dor agent-browser` asks it for its stream port — under
   // its own socket directory and CLI — and hands that over.
   assert.deepEqual(ab.calls, [
-    ['agent-browser', '--session', 'dormouse.1.storybook', 'open', 'http://localhost:6006'],
-    ['agent-browser', '--session', 'dormouse.1.storybook', 'stream', 'status', '--json'],
+    ['agent-browser', '--session', 'dormouse_1_storybook', 'open', 'http://localhost:6006'],
+    ['agent-browser', '--session', 'dormouse_1_storybook', 'stream', 'status', '--json'],
   ]);
   assert.deepEqual(client.requests, [
     // The host names the session, because only the Workspace that will hold the
     // browser can namespace a key.
     { method: 'resolveBrowser', request: { provider: 'agent-browser', key: 'storybook', proposed: proposedHere } },
-    { method: 'browserSurface', request: { focus: false, provider: 'agent-browser', key: 'storybook', session: 'dormouse.1.storybook', cwd: process.cwd(), wsPort: 61141 } },
+    { method: 'browserSurface', request: { focus: false, provider: 'agent-browser', key: 'storybook', session: 'dormouse_1_storybook', cwd: process.cwd(), wsPort: 61141 } },
   ]);
 });
 
@@ -1284,16 +1284,16 @@ test('agent-browser --key in another Workspace drives that Workspace own session
   await runCli(['agent-browser', '--workspace', 'workspace-name:build', '--key', 'default', 'open', 'http://localhost:6006'], { client, execAgentBrowser: ab.exec });
   // The same key in another Workspace is another browser: the session name is
   // namespaced by the Workspace's stable id, so nothing here can reach the
-  // first Workspace's `dormouse.1.default`.
+  // first Workspace's `dormouse_1_default`.
   assert.deepEqual(ab.calls, [
-    ['agent-browser', '--session', 'dormouse.workspace-2.default', 'open', 'http://localhost:6006'],
-    ['agent-browser', '--session', 'dormouse.workspace-2.default', 'stream', 'status', '--json'],
+    ['agent-browser', '--session', 'dormouse_workspace-2_default', 'open', 'http://localhost:6006'],
+    ['agent-browser', '--session', 'dormouse_workspace-2_default', 'stream', 'status', '--json'],
   ]);
   assert.deepEqual(client.requests, [
     { method: 'resolveBrowser', request: { provider: 'agent-browser', key: 'default', proposed: proposedHere, workspace: 'workspace-name:build' } },
     {
       method: 'browserSurface',
-      request: { focus: false, provider: 'agent-browser', key: 'default', session: 'dormouse.workspace-2.default', cwd: process.cwd(), wsPort: 61141, workspace: 'workspace-name:build' },
+      request: { focus: false, provider: 'agent-browser', key: 'default', session: 'dormouse_workspace-2_default', cwd: process.cwd(), wsPort: 61141, workspace: 'workspace-name:build' },
     },
   ]);
 });
@@ -1302,8 +1302,8 @@ test('agent-browser defaults to --key default', async () => {
   const ab = fakeAgentBrowser();
   const client = fixtureClient();
   await runCli(['agent-browser', 'open', 'http://localhost:5173'], { client, execAgentBrowser: ab.exec });
-  assert.equal(ab.calls[0][2], 'dormouse.1.default');
-  assert.deepEqual(client.requests[1].request, { focus: false, provider: 'agent-browser', key: 'default', session: 'dormouse.1.default', cwd: process.cwd(), wsPort: 61141 });
+  assert.equal(ab.calls[0][2], 'dormouse_1_default');
+  assert.deepEqual(client.requests[1].request, { focus: false, provider: 'agent-browser', key: 'default', session: 'dormouse_1_default', cwd: process.cwd(), wsPort: 61141 });
 });
 
 test('agent-browser raw --session skips key namespacing', async () => {
@@ -1325,8 +1325,8 @@ test('agent-browser --workspace names the Workspace and never reaches the binary
   // Intercepted like the identity flags: the browser opens in `build`, the
   // handle resolves there, and agent-browser sees neither the flag nor its value.
   assert.deepEqual(ab.calls, [
-    ['agent-browser', '--session', 'dormouse.workspace-2.default', 'open', 'http://localhost:5173/'],
-    ['agent-browser', '--session', 'dormouse.workspace-2.default', 'stream', 'status', '--json'],
+    ['agent-browser', '--session', 'dormouse_workspace-2_default', 'open', 'http://localhost:5173/'],
+    ['agent-browser', '--session', 'dormouse_workspace-2_default', 'stream', 'status', '--json'],
   ]);
   // Every host round trip the run makes names it: the session namespace, the
   // handle resolution, and the surface the browser lands in.
@@ -1343,8 +1343,8 @@ test('agent-browser open resolves a surface handle to a URL before forwarding', 
   await runCli(['agent-browser', 'open', 'surface:1'], { client, execAgentBrowser: ab.exec });
   // The surface handle is resolved via the host, then the URL is forwarded.
   assert.deepEqual(ab.calls, [
-    ['agent-browser', '--session', 'dormouse.1.default', 'open', 'http://localhost:5173/'],
-    ['agent-browser', '--session', 'dormouse.1.default', 'stream', 'status', '--json'],
+    ['agent-browser', '--session', 'dormouse_1_default', 'open', 'http://localhost:5173/'],
+    ['agent-browser', '--session', 'dormouse_1_default', 'stream', 'status', '--json'],
   ]);
   assert.deepEqual(client.requests[1], { method: 'resolveOpenTarget', request: { surface: 'surface:1' } });
 });
@@ -1387,7 +1387,7 @@ test('agent-browser open resolves a surface target behind a flag', async () => {
   const ab = fakeAgentBrowser();
   const client = fixtureClient();
   await runCli(['agent-browser', 'open', '--headed', 'surface:1'], { client, execAgentBrowser: ab.exec });
-  assert.deepEqual(ab.calls[0], ['agent-browser', '--session', 'dormouse.1.default', 'open', '--headed', 'http://localhost:5173/']);
+  assert.deepEqual(ab.calls[0], ['agent-browser', '--session', 'dormouse_1_default', 'open', '--headed', 'http://localhost:5173/']);
 });
 
 test('agent-browser leaves a plain open URL untouched', async () => {
@@ -1411,7 +1411,7 @@ test('agent-browser close skips surface management', async () => {
   const ab = fakeAgentBrowser();
   const client = fixtureClient();
   await runCli(['agent-browser', 'close'], { client, execAgentBrowser: ab.exec });
-  assert.deepEqual(ab.calls, [['agent-browser', '--session', 'dormouse.1.default', 'close']]);
+  assert.deepEqual(ab.calls, [['agent-browser', '--session', 'dormouse_1_default', 'close']]);
   assert.equal(surfaceRequest(client), undefined);
 });
 
@@ -1419,7 +1419,7 @@ test('agent-browser skills runs alone, without a stream probe or a surface', asy
   const ab = fakeAgentBrowser();
   const client = fixtureClient();
   await runCli(['agent-browser', 'skills', 'get', 'core'], { client, execAgentBrowser: ab.exec });
-  assert.deepEqual(ab.calls, [['agent-browser', '--session', 'dormouse.1.default', 'skills', 'get', 'core']]);
+  assert.deepEqual(ab.calls, [['agent-browser', '--session', 'dormouse_1_default', 'skills', 'get', 'core']]);
   assert.equal(surfaceRequest(client), undefined);
 });
 
@@ -1428,7 +1428,7 @@ test('agent-browser without a control endpoint stays a pure passthrough', async 
   const result = await runCli(['agent-browser', 'open', 'http://localhost:5173'], { execAgentBrowser: ab.exec });
   assert.equal(result.exitCode, 0);
   assert.equal(result.stderr, '');
-  assert.deepEqual(ab.calls, [['agent-browser', '--session', 'dormouse.1.default', 'open', 'http://localhost:5173']]);
+  assert.deepEqual(ab.calls, [['agent-browser', '--session', 'dormouse_1_default', 'open', 'http://localhost:5173']]);
 });
 
 test('agent-browser forwards child exit code and skips surface on failure', async () => {
@@ -1451,13 +1451,13 @@ test('agent-browser --surface drives the session the host says the surface is bo
     request: { provider: 'agent-browser', surface: 'surface:3' },
   });
   assert.deepEqual(ab.calls, [
-    ['agent-browser', '--session', 'dormouse.1.gui-a1b2c3', 'click', '@e3'],
-    ['agent-browser', '--session', 'dormouse.1.gui-a1b2c3', 'stream', 'status', '--json'],
+    ['agent-browser', '--session', 'dormouse_1_gui-a1b2c3', 'click', '@e3'],
+    ['agent-browser', '--session', 'dormouse_1_gui-a1b2c3', 'stream', 'status', '--json'],
   ]);
   // No `key`: a surface-addressed session is not necessarily a managed one.
   assert.deepEqual(client.requests[1], {
     method: 'browserSurface',
-    request: { focus: false, provider: 'agent-browser', key: undefined, surface: 'surface:3', session: 'dormouse.1.gui-a1b2c3', cwd: process.cwd(), wsPort: 61141 },
+    request: { focus: false, provider: 'agent-browser', key: undefined, surface: 'surface:3', session: 'dormouse_1_gui-a1b2c3', cwd: process.cwd(), wsPort: 61141 },
   });
 });
 
@@ -1466,7 +1466,7 @@ test('agent-browser --surface accepts --surface=handle and resolves an open targ
   const client = fixtureClient();
   await runCli(['agent-browser', '--surface=surface:3', 'open', ':5173'], { client, execAgentBrowser: ab.exec });
   assert.deepEqual(ab.calls[0], [
-    'agent-browser', '--session', 'dormouse.1.gui-a1b2c3', 'open', 'http://localhost:5173/',
+    'agent-browser', '--session', 'dormouse_1_gui-a1b2c3', 'open', 'http://localhost:5173/',
   ]);
 });
 
@@ -2515,7 +2515,7 @@ test('browser providers read Dormouse options anywhere, as the native CLIs read 
   const client = fixtureClient();
   const result = await runCli(['agent-browser', 'open', ':5173', '--headed', '--key', 'app'], { client, execAgentBrowser: ab.exec });
   assert.equal(result.exitCode, 0, result.stderr);
-  assert.deepEqual(ab.calls[0], ['agent-browser', '--session', 'dormouse.1.app', 'open', 'http://localhost:5173/', '--headed']);
+  assert.deepEqual(ab.calls[0], ['agent-browser', '--session', 'dormouse_1_app', 'open', 'http://localhost:5173/', '--headed']);
   assert.equal(client.requests[0].request.key, 'app');
   assert.deepEqual(extractSessionFlags(['snapshot', '-i', '--workspace=workspace-name:build', '--session', 'raw'], { sessionNoun: 'session' }), {
     ok: true, value: { session: 'raw', rest: ['snapshot', '-i'], workspace: 'workspace-name:build' },
@@ -2541,7 +2541,7 @@ test('only a lone --help is Dormouse help; any other goes to the provider', asyn
   for (const argv of [['agent-browser', 'open', '--help'], ['agent-browser', 'snapshot', '--', '--help']]) {
     const native = fakeAgentBrowser();
     await runCli(argv, { execAgentBrowser: native.exec, env: {} });
-    assert.deepEqual(native.calls[0], ['agent-browser', '--session', 'dormouse.1.default', ...argv.slice(1)]);
+    assert.deepEqual(native.calls[0], ['agent-browser', '--session', 'dormouse_1_default', ...argv.slice(1)]);
   }
 });
 

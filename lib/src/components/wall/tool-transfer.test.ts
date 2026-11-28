@@ -7,7 +7,7 @@ import { beginToolStop, endToolStop } from '../../lib/tool-reap-store';
 const params = {
   surfaceType: 'tool', command: 'pnpm storybook', toolRender: 'agent-browser-screencast',
   url: 'http://localhost:6006/edited', renderMode: 'agent-browser-screencast',
-  session: 'dormouse.1.tool-one', stream: 9222, toolAnnouncedPort: 6006, toolAnnouncedPath: '/token/view',
+  session: 'dormouse_1_tool-one', stream: 9222, toolAnnouncedPort: 6006, toolAnnouncedPath: '/token/view',
 };
 
 function engine(initial: Parameters<typeof toolLeafMeta>[1] = params) {

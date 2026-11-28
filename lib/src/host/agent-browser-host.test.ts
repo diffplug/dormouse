@@ -197,10 +197,10 @@ describe('agent-browser host relaunch', () => {
     ]);
 
     const host = makeHost();
-    const result = await ab(host, { op: 'launch', url: 'https://example.com/', headed: true }, { session: 'dormouse.1.default', binaryPath: '/usr/local/bin/agent-browser' });
+    const result = await ab(host, { op: 'launch', url: 'https://example.com/', headed: true }, { session: 'dormouse_1_default', binaryPath: '/usr/local/bin/agent-browser' });
 
     expect(result).toEqual({
-      ok: true, stream: 61218, headed: true, session: 'dormouse.1.default', nativeIdentity: 'dormouse.1.default', binaryPath: '/usr/local/bin/agent-browser',
+      ok: true, stream: 61218, headed: true, session: 'dormouse_1_default', nativeIdentity: 'dormouse_1_default', binaryPath: '/usr/local/bin/agent-browser',
     });
     // Last first.
     await vi.waitFor(() => expect(cdp.closed).toEqual(['newtab', 'blank']));
@@ -209,7 +209,7 @@ describe('agent-browser host relaunch', () => {
   it('pop-out returns the relaunched daemon\'s port while `open` is still waiting on the page', async () => {
     // The killed daemon leaves its state files behind: a dead pid and a port
     // nothing listens on. The relaunch must not read those as the new daemon.
-    const session = 'dormouse.1.default';
+    const session = 'dormouse_1_default';
     const stale = await closedPort();
     writeState(session, 'pid', DEAD_PID);
     writeState(session, 'stream', stale);
@@ -245,7 +245,7 @@ describe('agent-browser host relaunch', () => {
   });
 
   it('does not run an earlier relaunch\'s blank-tab sweep after a later relaunch begins', async () => {
-    const session = 'dormouse.1.default';
+    const session = 'dormouse_1_default';
     const firstOpened = deferred<SpawnResult>();
     const secondClose = deferred<SpawnResult>();
     let closeCount = 0;
@@ -282,7 +282,7 @@ describe('agent-browser host relaunch', () => {
   });
 
   it('does not run a relaunch blank-tab sweep after the session is explicitly closed', async () => {
-    const session = 'dormouse.1.default';
+    const session = 'dormouse_1_default';
     const opened = deferred<SpawnResult>();
     const explicitClose = deferred<SpawnResult>();
     let closeCount = 0;
@@ -316,7 +316,7 @@ describe('agent-browser host relaunch', () => {
   });
 
   it('does not run a relaunch blank-tab sweep during host shutdown', async () => {
-    const session = 'dormouse.1.default';
+    const session = 'dormouse_1_default';
     const opened = deferred<SpawnResult>();
     let closeCount = 0;
     const calls = mockSpawnByCommand({
@@ -364,7 +364,7 @@ describe('agent-browser host relaunch', () => {
       stream: () => ({ stdout: JSON.stringify({ port: 61219 }) }),
     });
     expect(await ab(host, { op: 'launch', url: 'https://slow.example/', headed: false })).toEqual({
-      ok: true, session: expect.stringMatching(/^dormouse\.1\.gui-/), nativeIdentity: session, stream: 61219, headed: false,
+      ok: true, session: expect.stringMatching(/^dormouse_1_gui-/), nativeIdentity: session, stream: 61219, headed: false,
     });
 
     // Failed with no daemon at all: fail, and close so nothing half-launched
@@ -380,7 +380,7 @@ describe('agent-browser host relaunch', () => {
 
   it('states the mode it launched a session in on every call, so a configured headed cannot flip it', async () => {
     const provider = createAgentBrowserProvider();
-    const b = { session: 'dormouse.1.mode' };
+    const b = { session: 'dormouse_1_mode' };
     spawnMock.mockImplementation(async () => spawnResult({}));
     await provider.open(b, 'https://example.com/', true);
     await provider.close(b, 1000);
@@ -409,7 +409,7 @@ describe('agent-browser host relaunch', () => {
       '--headed open': () => ({}),
       stream: () => ({ stdout: '{}' }),
     });
-    expect(await ab(host, { op: 'launch', url: 'https://example.com/', headed: true }, { session: 'dormouse.1.default' })).toEqual({
+    expect(await ab(host, { op: 'launch', url: 'https://example.com/', headed: true }, { session: 'dormouse_1_default' })).toEqual({
       ok: false,
       error: 'agent-browser published no stream port',
     });
@@ -418,7 +418,7 @@ describe('agent-browser host relaunch', () => {
 
 describe('agent-browser host daemon stop', () => {
   useTempSocketDir('dormouse-ab-host-stop-');
-  const session = 'dormouse.1.tool.t';
+  const session = 'dormouse_1_tool-t';
   const page = 'http://localhost:6006/';
 
   it('navigates a live headless daemon a named launch reopens, stopping nothing', async () => {
@@ -531,13 +531,13 @@ describe('agent-browser host launch directory', () => {
   it('runs a verb other than open in the neutral directory even for a binding with a project', async () => {
     const project = mkdtempSync(join(tmpdir(), 'dormouse-ab-project-'));
     enqueueSpawnResults([{}]);
-    await ab(makeHost(), { op: 'close' }, { session: 'dormouse.1.neutral', cwd: project });
+    await ab(makeHost(), { op: 'close' }, { session: 'dormouse_1_neutral', cwd: project });
     expect(spawnMock.mock.calls[0][2]).toMatchObject({ cwd: neutralBrowserCwd() });
   });
 });
 
 describe('agent-browser host attach', () => {
-  const session = 'dormouse.1.default';
+  const session = 'dormouse_1_default';
   useTempSocketDir('dormouse-ab-attach-test-');
 
   it('reads a live daemon\'s port from its state files and spawns nothing', async () => {
@@ -663,21 +663,21 @@ describe('agent-browser host attach', () => {
     const calls = mockSpawnByCommand({
       close: () => ({}),
       open: () => {
-        writeState('dormouse.1.tool.a', 'pid', DEAD_PID);
-        writeState('dormouse.1.tool.a', 'stream', port);
+        writeState('dormouse_1_tool-a', 'pid', DEAD_PID);
+        writeState('dormouse_1_tool-a', 'stream', port);
         return {};
       },
       stream: () => ({ stdout: JSON.stringify({ port }) }),
       tab: () => ({ stdout: JSON.stringify({ tabs: [] }) }),
     });
     try {
-      const binding = { session: 'dormouse.1.tool.a' };
+      const binding = { session: 'dormouse_1_tool-a' };
       expect(await ab(host, { op: 'launch', url: 'http://localhost:5173/', headed: false }, binding)).toEqual({
-        ok: true, session: 'dormouse.1.tool.a', nativeIdentity: 'dormouse.1.tool.a', stream: port, headed: false,
+        ok: true, session: 'dormouse_1_tool-a', nativeIdentity: 'dormouse_1_tool-a', stream: port, headed: false,
       });
       // Whatever held the session is closed first, so the launch lands headless.
-      expect(calls[0]).toEqual(['--session', 'dormouse.1.tool.a', 'close']);
-      expect(calls).toContainEqual(['--session', 'dormouse.1.tool.a', 'open', 'http://localhost:5173/']);
+      expect(calls[0]).toEqual(['--session', 'dormouse_1_tool-a', 'close']);
+      expect(calls).toContainEqual(['--session', 'dormouse_1_tool-a', 'open', 'http://localhost:5173/']);
       const spawned = calls.length;
       expect(await ab(host, { op: 'launch', url: 'http://localhost:5173/', headed: false }, { session: '../evil' })).toEqual({ ok: false, error: 'a valid session name is required' });
       expect(calls).toHaveLength(spawned);
@@ -688,7 +688,7 @@ describe('agent-browser host attach', () => {
 });
 
 describe('agent-browser host viewer', () => {
-  const session = 'dormouse.1.default';
+  const session = 'dormouse_1_default';
   useTempSocketDir('dormouse-ab-view-test-');
   const hosts: Host[] = [];
   const servers: WebSocketServer[] = [];
@@ -1224,7 +1224,7 @@ describe('agent-browser host viewer', () => {
 
 describe('agent-browser host captures', () => {
   useTempSocketDir('dormouse-ab-shot-test-');
-  const b = { session: 'dormouse.1.default', binaryPath: '/usr/local/bin/agent-browser' };
+  const b = { session: 'dormouse_1_default', binaryPath: '/usr/local/bin/agent-browser' };
   beforeEach(() => { running(b.session); });
   // Stand in for agent-browser writing the frame where it is told, once
   // `release` lets it: each capture writes the next byte.
@@ -1353,7 +1353,7 @@ describe('agent-browser host binary', () => {
 // `parseBrowserRequest` in browser-host.ts says why every field is checked.
 describe('agent-browser host requests', () => {
   useTempSocketDir('dormouse-ab-argv-test-');
-  const session = { session: 'dormouse.1.gui-abc' };
+  const session = { session: 'dormouse_1_gui-abc' };
   beforeEach(() => { running(session.session); });
 
   it('renders each operation to exactly one fixed argv', async () => {
@@ -1374,7 +1374,7 @@ describe('agent-browser host requests', () => {
       spawnMock.mockReset();
       enqueueSpawnResults([{}]);
       expect(await ab(host, op, session)).toEqual({ ok: true });
-      expect(spawnMock.mock.calls[0][1]).toEqual(['--session', 'dormouse.1.gui-abc', ...argv]);
+      expect(spawnMock.mock.calls[0][1]).toEqual(['--session', 'dormouse_1_gui-abc', ...argv]);
     }
   });
 
@@ -1456,8 +1456,8 @@ describe('agent-browser host requests', () => {
       close: () => ({}),
       '--headed open': () => ({ code: 1, stderr: 'boom' }),
     });
-    await ab(host, { op: 'launch', url: '--executable-path=/tmp/evil', headed: true }, { session: 'dormouse.1.default' });
-    expect(calls).toContainEqual(['--session', 'dormouse.1.default', '--headed', 'open', 'about:blank']);
+    await ab(host, { op: 'launch', url: '--executable-path=/tmp/evil', headed: true }, { session: 'dormouse_1_default' });
+    expect(calls).toContainEqual(['--session', 'dormouse_1_default', '--headed', 'open', 'about:blank']);
     expect(calls.flat()).not.toContain('--executable-path=/tmp/evil');
   });
 });

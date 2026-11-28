@@ -41,7 +41,7 @@ class WebSocketMock {
 function connect(deps: Partial<AgentBrowserConnectionDeps> = {}) {
   let granted = 0;
   const viewUrl = vi.fn(async () => `ws://127.0.0.1:9/view/${++granted}`);
-  const connection = createAgentBrowserConnection({ session: 'dormouse.1.default', stream: 1234, viewUrl, ...deps });
+  const connection = createAgentBrowserConnection({ session: 'dormouse_1_default', stream: 1234, viewUrl, ...deps });
   return { connection, viewUrl };
 }
 

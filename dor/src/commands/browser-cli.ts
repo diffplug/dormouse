@@ -31,7 +31,7 @@ import { BROWSER_UNBOUND_EXIT, callerWorkingDirectory, errorMessage, fail, requi
 import { inferredHttpUrl, isSpecialOpenTarget, isSurfaceOpenTarget, resolveSurfaceOpenTarget } from './open-target.js';
 import { callerWslDistro, linuxPathText, windowsPathArgs, type PathArgs } from './wsl-paths.js';
 
-const KEY_PATTERN = /^[A-Za-z0-9._-]+$/;
+const KEY_PATTERN = /^[A-Za-z0-9_-]+$/;
 
 /** The three identity flags dor intercepts, in the order they are reported when
  *  more than one is given. */

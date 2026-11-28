@@ -71,7 +71,7 @@ test('new agent-browser managed launch prepares blank page before destination', 
     env: { PWD: process.cwd() },
     client: {
       resolveBrowser: async () => ({
-        binding: { session: 'dormouse.1.default' }, fresh: true,
+        binding: { session: 'dormouse_1_default' }, fresh: true,
         initialViewport: { mode: 'fixed', width: 1440, height: 900 },
         launchViewport: { width: 1440, height: 900 },
       }),
@@ -94,7 +94,7 @@ test('a launch measures the pixel ratio with content boundaries off', async () =
   const result = await runCli(['agent-browser', 'open', 'http://localhost:5173'], {
     env: { PWD: process.cwd(), AGENT_BROWSER_CONTENT_BOUNDARIES: '1' },
     client: {
-      resolveBrowser: async () => ({ binding: { session: 'dormouse.1.default' }, fresh: true,
+      resolveBrowser: async () => ({ binding: { session: 'dormouse_1_default' }, fresh: true,
         initialViewport: { mode: 'fixed', width: 1440, height: 900 }, launchViewport: { width: 1440, height: 900 } }),
       browserSurface: async () => ({}),
     },
@@ -115,7 +115,7 @@ test('agent-browser preparation preserves valued flags and only replaces the des
   const options = {
     env: { PWD: process.cwd() },
     client: {
-      resolveBrowser: async () => ({ binding: { session: 'dormouse.1.default' }, fresh: true,
+      resolveBrowser: async () => ({ binding: { session: 'dormouse_1_default' }, fresh: true,
         initialViewport: { mode: 'fixed', width: 1440, height: 900 }, launchViewport: { width: 1440, height: 900 } }),
       browserSurface: async () => ({}),
     },
@@ -135,7 +135,7 @@ for (const flags of [
   const result = await runCli(['agent-browser', 'open', 'http://localhost:5173', ...flags, '--quiet'], {
     env: { PWD: process.cwd() },
     client: {
-      resolveBrowser: async () => ({ binding: { session: 'dormouse.1.default' }, fresh: true,
+      resolveBrowser: async () => ({ binding: { session: 'dormouse_1_default' }, fresh: true,
         initialViewport: { mode: 'fixed', width: 1440, height: 900 }, launchViewport: { width: 1440, height: 900 } }),
       browserSurface: async () => ({}),
     },
@@ -145,30 +145,30 @@ for (const flags of [
     },
   });
   assert.equal(result.exitCode, 0, result.stderr);
-  assert.deepEqual(calls[1], ['--session', 'dormouse.1.default', ...flags, '--content-boundaries', 'false', 'eval', 'window.devicePixelRatio']);
-  assert.deepEqual(calls[2], ['--session', 'dormouse.1.default', ...flags, 'set', 'viewport', '1440', '900', '2']);
-  assert.deepEqual(calls[3], ['--session', 'dormouse.1.default', 'open', 'http://localhost:5173', ...flags, '--quiet']);
-  assert.deepEqual(calls[4], ['--session', 'dormouse.1.default', 'stream', 'status', '--json', ...flags]);
+  assert.deepEqual(calls[1], ['--session', 'dormouse_1_default', ...flags, '--content-boundaries', 'false', 'eval', 'window.devicePixelRatio']);
+  assert.deepEqual(calls[2], ['--session', 'dormouse_1_default', ...flags, 'set', 'viewport', '1440', '900', '2']);
+  assert.deepEqual(calls[3], ['--session', 'dormouse_1_default', 'open', 'http://localhost:5173', ...flags, '--quiet']);
+  assert.deepEqual(calls[4], ['--session', 'dormouse_1_default', 'stream', 'status', '--json', ...flags]);
 });
 
 test('stream discovery preserves custom configuration after a non-navigation command', async () => {
   const calls = [];
   const result = await runCli(['agent-browser', '--config=/tmp/browser.json', 'eval', 'window.devicePixelRatio'], {
     client: {
-      resolveBrowser: async () => ({ binding: { session: 'dormouse.1.default' }, fresh: false }),
+      resolveBrowser: async () => ({ binding: { session: 'dormouse_1_default' }, fresh: false }),
       browserSurface: async () => ({}),
     },
     execAgentBrowser: async (_binary, args) => { calls.push(args); return { exitCode: 0, stdout: '1', stderr: '' }; },
   });
   assert.equal(result.exitCode, 0, result.stderr);
-  assert.deepEqual(calls[1], ['--session', 'dormouse.1.default', 'stream', 'status', '--json', '--config=/tmp/browser.json']);
+  assert.deepEqual(calls[1], ['--session', 'dormouse_1_default', 'stream', 'status', '--json', '--config=/tmp/browser.json']);
 });
 
 test('open-target sugar ignores a proxy flag value', async () => {
   const argsSeen = [];
   const options = {
     env: { PWD: process.cwd() },
-    client: { resolveBrowser: async () => ({ binding: { session: 'dormouse.1.default' } }), browserSurface: async () => ({}) },
+    client: { resolveBrowser: async () => ({ binding: { session: 'dormouse_1_default' } }), browserSurface: async () => ({}) },
     execAgentBrowser: async (_binary, args) => { argsSeen.push(args); return { exitCode: 0, stdout: '', stderr: '' }; },
   };
   await runCli(['agent-browser', '--proxy', 'localhost:7890', 'open', ':5173'], options);
@@ -180,7 +180,7 @@ test('fresh agent-browser goto and navigate prepare before destination scripts',
     const argsSeen = [];
     const options = {
       env: { PWD: process.cwd() },
-      client: { resolveBrowser: async () => ({ binding: { session: 'dormouse.1.default' }, fresh: true,
+      client: { resolveBrowser: async () => ({ binding: { session: 'dormouse_1_default' }, fresh: true,
         initialViewport: { mode: 'fixed', width: 1440, height: 900 }, launchViewport: { width: 1440, height: 900 } }),
         browserSurface: async () => ({}) },
       execAgentBrowser: async (_binary, args) => { argsSeen.push(args); return { exitCode: 0, stdout: args.includes('eval') ? '2\n' : '', stderr: '' }; },
@@ -200,7 +200,7 @@ for (const stateArgs of [['--state', '/tmp/saved state.json'], ['--state=/tmp/st
     const result = await runCli(['agent-browser', ...stateArgs, 'open', 'http://localhost:5173'], {
       env: { PWD: process.cwd() },
       client: {
-        resolveBrowser: async () => ({ binding: { session: 'dormouse.1.default' }, fresh: true,
+        resolveBrowser: async () => ({ binding: { session: 'dormouse_1_default' }, fresh: true,
           initialViewport: { mode: 'fixed', width: 1440, height: 900 }, launchViewport: { width: 1440, height: 900 } }),
         browserSurface: async () => ({}),
       },
@@ -214,26 +214,26 @@ for (const stateArgs of [['--state', '/tmp/saved state.json'], ['--state=/tmp/st
       },
     });
     assert.equal(result.exitCode, 0, result.stderr);
-    assert.deepEqual(calls[0], ['--session', 'dormouse.1.default', ...stateArgs, 'open', 'about:blank']);
+    assert.deepEqual(calls[0], ['--session', 'dormouse_1_default', ...stateArgs, 'open', 'about:blank']);
     assert.deepEqual(destinationViewport, ['1440', '900', '1']);
-    assert.deepEqual(calls[3], ['--session', 'dormouse.1.default', 'open', 'http://localhost:5173']);
+    assert.deepEqual(calls[3], ['--session', 'dormouse_1_default', 'open', 'http://localhost:5173']);
   });
 }
 
 test('reusing a browser keeps an explicit state request on the native command', async () => {
   const calls = [];
   await runCli(['agent-browser', 'open', 'http://localhost:5173', '--state', '/tmp/state.json'], {
-    client: { resolveBrowser: async () => ({ binding: { session: 'dormouse.1.default' }, fresh: false }), browserSurface: async () => ({}) },
+    client: { resolveBrowser: async () => ({ binding: { session: 'dormouse_1_default' }, fresh: false }), browserSurface: async () => ({}) },
     execAgentBrowser: async (_binary, args) => { calls.push(args); return { exitCode: 0, stdout: '', stderr: '' }; },
   });
-  assert.deepEqual(calls[0], ['--session', 'dormouse.1.default', 'open', 'http://localhost:5173', '--state', '/tmp/state.json']);
+  assert.deepEqual(calls[0], ['--session', 'dormouse_1_default', 'open', 'http://localhost:5173', '--state', '/tmp/state.json']);
 });
 
 test('unknown agent-browser option fails before destination navigation', async () => {
   const argsSeen = [];
   const options = {
     env: { PWD: process.cwd() },
-    client: { resolveBrowser: async () => ({ binding: { session: 'dormouse.1.default' }, fresh: true,
+    client: { resolveBrowser: async () => ({ binding: { session: 'dormouse_1_default' }, fresh: true,
       initialViewport: { mode: 'fixed', width: 1440, height: 900 }, launchViewport: { width: 1440, height: 900 } }) },
     execAgentBrowser: async (_binary, args) => { argsSeen.push(args); return { exitCode: 0, stdout: args.includes('eval') ? '2\n' : '', stderr: '' }; },
   };
@@ -248,7 +248,7 @@ test('native agent-browser device and headed launches bypass the default viewpor
     const surfaces = [];
     const options = {
       env: { PWD: process.cwd() },
-      client: { resolveBrowser: async () => ({ binding: { session: 'dormouse.1.default' }, fresh: true,
+      client: { resolveBrowser: async () => ({ binding: { session: 'dormouse_1_default' }, fresh: true,
         initialViewport: { mode: 'fixed', width: 1440, height: 900 }, launchViewport: { width: 1440, height: 900 } }),
         browserSurface: async request => { surfaces.push(request); return {}; } },
       execAgentBrowser: async (_binary, args) => { argsSeen.push(args); return { exitCode: 0, stdout: '', stderr: '' }; },
@@ -265,7 +265,7 @@ test('new playwright managed launch supplies viewport only to open process', asy
     env: { PWD: process.cwd() },
     client: {
       resolveBrowser: async () => ({
-        binding: { session: 'dormouse.1.default', cwd: process.cwd() }, fresh: true,
+        binding: { session: 'dormouse_1_default', cwd: process.cwd() }, fresh: true,
         initialViewport: { mode: 'fixed', width: 1440, height: 900 },
         launchViewport: { width: 1440, height: 900 },
       }),
@@ -283,7 +283,7 @@ test('playwright open restores saved viewport when it restarts an existing brows
   const options = {
     env: { PWD: process.cwd() },
     client: {
-      resolveBrowser: async () => ({ binding: { session: 'dormouse.1.default', cwd: process.cwd() }, fresh: false,
+      resolveBrowser: async () => ({ binding: { session: 'dormouse_1_default', cwd: process.cwd() }, fresh: false,
         initialViewport: { mode: 'fixed', width: 1600, height: 1000 }, launchViewport: { width: 1600, height: 1000 } }),
       browserSurface: async request => { calls.push(['surface', request]); return {}; },
     },
@@ -299,7 +299,7 @@ test('explicit playwright DPR is measured on a blank page before destination nav
   const options = {
     env: { PWD: process.cwd() },
     client: {
-      resolveBrowser: async () => ({ binding: { session: 'dormouse.1.default', cwd: process.cwd() }, fresh: true,
+      resolveBrowser: async () => ({ binding: { session: 'dormouse_1_default', cwd: process.cwd() }, fresh: true,
         initialViewport: { mode: 'fixed', width: 1440, height: 900, dpr: 2 }, launchViewport: { width: 1440, height: 900 } }),
       browserSurface: async request => { calls.push(['surface', request]); return { status: 'created', surfaceId: 'browser-1' }; },
       browserViewport: async request => { calls.push(['measure', request]); return { actual: { width: 1440, height: 900, dpr: 2 } }; },
@@ -324,7 +324,7 @@ test('playwright explicit DPR preparation keeps custom config for launch', async
   const options = {
     env: { PWD: process.cwd() },
     client: {
-      resolveBrowser: async () => ({ binding: { session: 'dormouse.1.default', cwd: process.cwd() }, fresh: true,
+      resolveBrowser: async () => ({ binding: { session: 'dormouse_1_default', cwd: process.cwd() }, fresh: true,
         initialViewport: { mode: 'fixed', width: 1440, height: 900, dpr: 2 }, launchViewport: { width: 1440, height: 900 } }),
       browserSurface: async () => ({}),
       browserViewport: async () => ({ actual: { width: 1440, height: 900, dpr: 2 } }),
@@ -343,7 +343,7 @@ test('playwright device, mobile, and headed options leave viewport choice to nat
     const surfaces = [];
     const options = {
       env: { PWD: process.cwd() },
-      client: { resolveBrowser: async () => ({ binding: { session: 'dormouse.1.default', cwd: process.cwd() }, fresh: true,
+      client: { resolveBrowser: async () => ({ binding: { session: 'dormouse_1_default', cwd: process.cwd() }, fresh: true,
         initialViewport: { mode: 'fixed', width: 1440, height: 900 }, launchViewport: { width: 1440, height: 900 } }),
         browserSurface: async request => { surfaces.push(request); return {}; } },
       execPlaywright: async (_binary, args, _cwd, env) => { calls.push([args, env]); return { exitCode: 0, stdout: '', stderr: '' }; },
@@ -360,7 +360,7 @@ for (const provider of ['agent-browser', 'playwright']) test(provider+' viewport
   const options={
     env:{PWD:process.cwd()},
     client:{
-      resolveBrowser:async()=>({binding:{session:'dormouse.1.default'},fresh:true,initialViewport:{mode:'fixed',width:1440,height:900,dpr:2},launchViewport:{width:1440,height:900,dpr:2}}),
+      resolveBrowser:async()=>({binding:{session:'dormouse_1_default'},fresh:true,initialViewport:{mode:'fixed',width:1440,height:900,dpr:2},launchViewport:{width:1440,height:900,dpr:2}}),
       browserSurface:async request=>{calls.push(['surface',request]);return {};},
       browserViewport:async()=>({actual:{width:1440,height:900,dpr:2}}),
     },
@@ -381,7 +381,7 @@ test('every agent-browser call states the pane\'s mode, unless the command gives
     const result = await runCli(['agent-browser', ...args], {
       env: { PWD: process.cwd() },
       client: {
-        resolveBrowser: async () => ({ binding: { session: 'dormouse.1.default' }, fresh, headed,
+        resolveBrowser: async () => ({ binding: { session: 'dormouse_1_default' }, fresh, headed,
           ...(fresh ? { initialViewport: { mode: 'fixed', width: 1440, height: 900 }, launchViewport: { width: 1440, height: 900 } } : {}) }),
         browserSurface: async () => ({}),
       },
@@ -395,8 +395,8 @@ test('every agent-browser call states the pane\'s mode, unless the command gives
   assert.equal(launch.length, 5);
   for (const argv of launch) assert.equal(argv[argv.indexOf('--headed') + 1], 'false', argv.join(' '));
   assert.deepEqual(await run(true, ['click', '@e1']), [
-    ['--session', 'dormouse.1.default', '--headed', 'true', 'click', '@e1'],
-    ['--session', 'dormouse.1.default', '--headed', 'true', 'stream', 'status', '--json'],
+    ['--session', 'dormouse_1_default', '--headed', 'true', 'click', '@e1'],
+    ['--session', 'dormouse_1_default', '--headed', 'true', 'stream', 'status', '--json'],
   ]);
-  assert.deepEqual((await run(false, ['--headed', 'click', '@e1']))[0], ['--session', 'dormouse.1.default', '--headed', 'click', '@e1']);
+  assert.deepEqual((await run(false, ['--headed', 'click', '@e1']))[0], ['--session', 'dormouse_1_default', '--headed', 'click', '@e1']);
 });
