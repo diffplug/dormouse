@@ -1092,6 +1092,14 @@ describe('AgentBrowserPanel canvas input forwarding', () => {
     await act(async () => { window.dispatchEvent(selectAll); });
     expect(host.requests('edit')).toEqual([expect.objectContaining({ edit: 'selectAll' })]);
   });
+
+  it('sends a Mac Cmd chord with its editor command', async () => {
+    await renderWithMode('passthrough', 'ab-panel');
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', code: 'ArrowLeft', metaKey: true, shiftKey: true, bubbles: true, cancelable: true }));
+    });
+    expect(JSON.parse(sentKeyEvents().at(-1)!)).toMatchObject({ eventType: 'keyDown', key: 'ArrowLeft', commands: ['moveToBeginningOfLineAndModifySelection'] });
+  });
 });
 
 describe('AgentBrowserPanel tab strip actions', () => {

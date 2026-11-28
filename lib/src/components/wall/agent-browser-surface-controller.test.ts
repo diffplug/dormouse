@@ -343,6 +343,12 @@ describe('painting', () => {
     controller.handleKeyDownLike({ key: 'v', code: 'KeyV', ctrlKey: IS_MAC, metaKey: !IS_MAC, altKey: false, shiftKey: false });
     await flushMicrotasks();
     expect(sent().at(-1)).toMatchObject({ type: 'input_keyboard', eventType: 'keyDown', key: 'v' });
+    // A macOS Cmd chord carries its editor command, which only the Mac needs.
+    controller.handleKeyDownLike({ key: 'z', code: 'KeyZ', ctrlKey: false, metaKey: true, altKey: false, shiftKey: true });
+    expect(sent().at(-1)).toMatchObject({ type: 'input_keyboard', eventType: 'keyDown', key: 'z', text: '' });
+    expect(sent().at(-1).commands).toEqual(IS_MAC ? ['redo'] : undefined);
+    controller.sendKeyUp({ key: 'z', code: 'KeyZ', ctrlKey: false, metaKey: true, altKey: false, shiftKey: true });
+    expect(sent().at(-1).commands).toBeUndefined();
     // A view remounted over the open socket asks the host for the last frame.
     controller.attachView(makeSink());
     expect(sent().at(-1)).toEqual({ type: 'repaint' });

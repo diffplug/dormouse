@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { modifiers, virtualKeyCode } from './agent-browser-input';
+import { macEditingCommand, modifiers, virtualKeyCode } from './agent-browser-input';
 
 describe('virtualKeyCode', () => {
   it('maps printable OEM keys to their real VK, not the char code', () => {
@@ -44,5 +44,27 @@ describe('modifiers', () => {
     expect(modifiers({ altKey: false, ctrlKey: false, metaKey: true, shiftKey: false })).toBe(4);
     expect(modifiers({ altKey: false, ctrlKey: false, metaKey: false, shiftKey: true })).toBe(8);
     expect(modifiers({ altKey: true, ctrlKey: true, metaKey: true, shiftKey: true })).toBe(15);
+  });
+});
+
+describe('macEditingCommand', () => {
+  const chord = (key: string, mods: Partial<Record<'altKey' | 'ctrlKey' | 'metaKey' | 'shiftKey', boolean>> = {}) =>
+    macEditingCommand({ key, altKey: false, ctrlKey: false, metaKey: true, shiftKey: false, ...mods });
+
+  it('maps Cmd chords to their editor commands, Shift to the selecting form', () => {
+    expect(chord('z')).toBe('undo');
+    expect(chord('Z', { shiftKey: true })).toBe('redo');
+    expect(chord('ArrowLeft')).toBe('moveToBeginningOfLine');
+    expect(chord('ArrowDown', { shiftKey: true })).toBe('moveToEndOfDocumentAndModifySelection');
+    expect(chord('Backspace')).toBe('deleteToBeginningOfLine');
+    expect(chord('Delete')).toBe('deleteToEndOfLine');
+  });
+
+  it('leaves every other chord to the key event', () => {
+    expect(chord('ArrowLeft', { metaKey: false })).toBeUndefined();
+    expect(chord('z', { ctrlKey: true })).toBeUndefined();
+    expect(chord('ArrowLeft', { altKey: true })).toBeUndefined();
+    expect(chord('Backspace', { shiftKey: true })).toBeUndefined();
+    expect(chord('a')).toBeUndefined();
   });
 });
