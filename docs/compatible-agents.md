@@ -1,7 +1,7 @@
 # Compatible agents
 
 > - See `docs/specs/glossary.md` for Surface, Session, Pane, resume, and restore vocabulary.
-> - Owns the public agent guide and shared agent capture, recovery records, detection, and cold-restore execution. Host shutdown ordering and target selection belong to `docs/specs/vscode.md` and `docs/specs/standalone.md`; watching belongs to `docs/specs/alert.md`.
+> - Owns the public agent guide and shared agent capture, recovery records, detection, and cold-restore execution. Host shutdown ordering and target selection belong to `docs/specs/vscode.md` and `docs/specs/standalone.md`; program status and alerts belong to `docs/specs/alert.md`.
 
 Dormouse runs CLI agents in ordinary terminal panes. For the agents below, it can also save the conversation's resume command during an orderly shutdown and reopen that conversation on the next start.
 
@@ -9,21 +9,21 @@ Dormouse runs CLI agents in ordinary terminal panes. For the agents below, it ca
 
 Install and sign in to the agent separately, then launch it from a Dormouse terminal. `<id>` below is the conversation identifier printed by the agent when it exits.
 
-| Agent | Command | Resume command | Watch by default |
-| --- | --- | --- | --- |
-| [Claude Code](https://code.claude.com/docs/en/cli-reference) | `claude` | `claude --resume <id>` | Yes |
-| [Codex](https://developers.openai.com/codex/cli/) | `codex` | `codex resume <id>` | Yes |
-| [Pi](https://pi.dev/) | `pi` | `pi --session <id>` | No |
-| [GitHub Copilot](https://docs.github.com/en/copilot/how-tos/copilot-cli) | `copilot` | `copilot --resume <id>` | Yes |
-| [Antigravity](https://antigravity.google/docs/cli/commands/resume) | `agy` | `agy --conversation <id>` | Yes |
-| [Warp](https://docs.warp.dev/agents/cli/reference/) | `warp` | `warp --resume <id>` | Yes |
-| [Cursor](https://cursor.com/docs/cli/overview) | `agent` | `agent --resume <id>` | Yes |
-| [Cursor](https://cursor.com/docs/cli/overview) | `cursor-agent` | `cursor-agent --resume <id>` | Yes |
-| Muse | `muse` | `muse resume <id>` | No |
+| Agent | Command | Resume command |
+| --- | --- | --- |
+| [Claude Code](https://code.claude.com/docs/en/cli-reference) | `claude` | `claude --resume <id>` |
+| [Codex](https://developers.openai.com/codex/cli/) | `codex` | `codex resume <id>` |
+| [Pi](https://pi.dev/) | `pi` | `pi --session <id>` |
+| [GitHub Copilot](https://docs.github.com/en/copilot/how-tos/copilot-cli) | `copilot` | `copilot --resume <id>` |
+| [Antigravity](https://antigravity.google/docs/cli/commands/resume) | `agy` | `agy --conversation <id>` |
+| [Warp](https://docs.warp.dev/agents/cli/reference/) | `warp` | `warp --resume <id>` |
+| [Cursor](https://cursor.com/docs/cli/overview) | `agent` | `agent --resume <id>` |
+| [Cursor](https://cursor.com/docs/cli/overview) | `cursor-agent` | `cursor-agent --resume <id>` |
+| Muse | `muse` | `muse resume <id>` |
 
 Hints printed with `=`, such as `copilot --resume=<id>`, are recognized too. Claude's older `claude --continue` hint is also recognized; every other integration requires an explicit ID, so conversations that share a directory restore separately. Warp's integration uses the `warp` agent CLI.
 
-## How recovery and watching work
+## How recovery and status work
 
 ### Conversation recovery
 
@@ -33,13 +33,11 @@ The agent restores its saved conversation. This does not automatically resubmit 
 
 Recovery requires a fresh exit hint followed by a separator, such as a newline. An empty conversation may produce none. Muse produces none when shutdown catches a turn before its first output, because its exit then takes more `^C` presses than capture sends. A crash or force-quit can prevent capture, and a conversation you already exited before Dormouse shuts down is not recovered from old terminal output. In these cases, use the agent's own conversation history. Standalone window reloads keep the live terminal processes, so those conversations keep running without this recovery step.
 
-### Watching for attention
+### Agent status
 
-When no watch list has been saved, Dormouse watches commands marked **Yes** in the table above. This includes fresh installations and upgrades where watching was never configured. It observes terminal output becoming busy and then quiet, which can indicate a finished response or a request for input. This is an output heuristic; it does not read the agent's internal task state.
+An agent that reports its own state over `OSC 7501`, the Program Status Protocol, is read directly. Dormouse answers the protocol's probe, shows a spinner beside the pane title while the agent reports it is working and a blocked mark while it waits on a permission, a question, or a sign-in, and rings when it reports that it is blocked, finished, or failed. While an agent reports, its other terminal notifications raise nothing, so one event never rings twice.
 
-An existing saved watch list is preserved, including an empty list. To watch any running command, listed here or not, open its terminal context and turn on **watch `<command>`**. Remove a rule there or in Settings. Rules apply to every pane running that command; Cursor's two executable names have separate rules. A watched Muse rings when a response finishes but not at an approval prompt, where it keeps animating.
-
-Watching requires shell integration that reports the running command. Terminal notifications and command-exit alerts work independently of watching.
+An agent in the table above that does not report gets only a busy spinner, inferred from its terminal output, which never rings. It rings when it sends its own terminal notification (`BEL`, `OSC 9`, `OSC 99`, or `OSC 777`) or when its command exits, as any other program does. The inferred spinner requires shell integration that reports the running command; nothing needs configuring.
 
 ## Adding an agent
 
@@ -54,20 +52,19 @@ Add a registry entry, exit fixture, and table row. Both hosts share recovery.
      name: 'GitHub Copilot',
      commands: ['copilot'],
      resume: '--resume',
-     watchByDefault: true,
    }
    ```
 
 2. Declare the installed executable names and resume option or subcommand, and `id: 'opaque'` only if its ids are not UUIDs. [Detection](#detection) owns parsing and ID rules. If the agent cannot identify the exact conversation on exit, discuss its capture mechanism in an issue first; never substitute a “latest conversation” command.
 3. Add a sanitized exit excerpt to [the fixtures](../lib/src/lib/__fixtures__/coding-agents.ts), with the expected rebuilt command, agent version, and operating system. Replace personal paths, account information, and session IDs; preserve relevant wording and terminal escapes. Record real exit output rather than reconstructing a hint from documentation.
-4. Add the agent and its command forms to the supported-agents table. Set `watchByDefault` only after checking that the agent becomes quiet when it needs attention. Registry tests pin fixture coverage; website tests pin the table.
+4. Add the agent and its command forms to the supported-agents table. Registry tests pin fixture coverage; website tests pin the table.
 
 ### Verify the integration
 
 Install dependencies with `pnpm install`, then run the focused tests from the repository root:
 
 ```sh
-pnpm --filter dormouse-lib exec vitest run src/lib/coding-agents.test.ts src/lib/resume-patterns.test.ts src/lib/watched-defaults.test.ts src/host/recovery-capture.test.ts
+pnpm --filter dormouse-lib exec vitest run src/lib/coding-agents.test.ts src/lib/resume-patterns.test.ts src/host/recovery-capture.test.ts
 pnpm --filter dormouse-website test
 pnpm lint:public-docs
 pnpm lint:specs
@@ -77,10 +74,10 @@ These tests use fixtures and require no installed agents or credentials. Before 
 
 - Interrupt it while idle, mid-response, and while its input contains unsent text. Record which gestures produce its resume hint and how long that takes.
 - Check that an orderly Dormouse shutdown captures the conversation and that a cold start restores the same one, including when two panes use the same working directory.
-- Check watching during a response, after completion, at a permission prompt, and while idle. It should settle when attention is needed and should not keep ringing during idle redraws.
+- Check its status during a response, after completion, at a permission prompt, and while idle. An agent that reports over `OSC 7501` should show the blocked mark at the prompt and ring once when it finishes; one that does not should stop its busy spinner whenever it waits on you.
 - Record the agent version, operating system, Dormouse host tested, and any limitations. Do not claim a platform or scenario you have not tested.
 
-Open a **draft pull request** with the entry, fixture, documentation, and verification results. Changes to shared behavior also update its owning spec: [recovery and shutdown capture](#recovery-contract-maintainers), or [watching](specs/alert.md#watching-track).
+Open a **draft pull request** with the entry, fixture, documentation, and verification results. Changes to shared behavior also update its owning spec: [recovery and shutdown capture](#recovery-contract-maintainers), or [program status](specs/alert.md#program-status).
 
 ## Recovery contract (maintainers)
 
