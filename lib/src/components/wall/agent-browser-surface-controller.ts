@@ -49,6 +49,7 @@ import { agentBrowserSessionFromParams, isToolParams, resolveRenderMode, viewpor
 import {
   EDIT_OPS,
   SPECIAL_KEYS,
+  macEditingCommand,
   modifiers,
   virtualKeyCode,
 } from './agent-browser-input';
@@ -1665,6 +1666,7 @@ export class AgentBrowserSurfaceController {
     // Under ctrl/cmd the key is a shortcut, not text — sending text would make
     // e.g. cmd-A insert an "a" instead of acting as a chord.
     const wantsText = eventType === 'keyDown' && !e.ctrlKey && !e.metaKey;
+    const command = eventType === 'keyDown' && IS_MAC ? macEditingCommand(e) : undefined;
     this.send({
       type: 'input_keyboard',
       eventType,
@@ -1676,6 +1678,7 @@ export class AgentBrowserSurfaceController {
       text: wantsText ? info?.text ?? (e.key.length === 1 ? e.key : '') : '',
       windowsVirtualKeyCode: virtualKeyCode(e.key, e.code),
       modifiers: modifiers(e),
+      ...(command ? { commands: [command] } : {}),
     });
   }
 

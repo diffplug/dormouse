@@ -235,6 +235,9 @@ export interface BrowserCliDescriptor {
   projectScoped: boolean;
   /** The guidance printed when the binary is not installed. */
   missingBinaryMessage(binary: string): string;
+  /** The warning a fresh browser's command prints for this `--version`
+   *  output, or '' when the CLI meets the provider's floor. */
+  versionWarning?(versionOutput: string): string;
   /** Where a WSL caller's Linux paths are translated for the Windows CLI. */
   paths: PathArgs;
   /** A test's stand-in for the spawn. */
@@ -595,7 +598,13 @@ export async function runBrowserCli(d: BrowserCliDescriptor, args: string[], opt
   } catch (error) {
     return isMissingBinaryError(error) ? missing() : fail(errorMessage(error));
   }
-  result.stderr = replacedPin + result.stderr;
+  // Once per new browser, so no later command pays for the extra spawn.
+  let outdated = '';
+  if (fresh === true && d.versionWarning) {
+    const version = await run(['--version']).catch(() => undefined);
+    if (version?.exitCode === 0) outdated = d.versionWarning(version.stdout);
+  }
+  result.stderr = replacedPin + outdated + result.stderr;
   if (distro !== undefined && command !== undefined && d.paths.verbs.has(command)) {
     result.stdout = linuxPathText(result.stdout, distro);
     result.stderr = linuxPathText(result.stderr, distro);

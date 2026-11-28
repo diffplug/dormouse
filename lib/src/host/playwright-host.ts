@@ -306,8 +306,8 @@ export function createPlaywrightProvider(deps: { log?(text: string): void } = {}
       const { eventType: type, x, y, button, buttons, modifiers, clickCount, deltaX, deltaY } = data;
       await cdp.send('Input.dispatchMouseEvent', { type, x, y, button, buttons, modifiers, clickCount, ...(type === 'mouseWheel' ? { deltaX, deltaY } : {}) });
     } else if (data.type === 'input_keyboard') {
-      const { eventType: type, key, code, text, windowsVirtualKeyCode, modifiers } = data;
-      await cdp.send('Input.dispatchKeyEvent', { type, key, code, text, windowsVirtualKeyCode, modifiers });
+      const { eventType: type, key, code, text, windowsVirtualKeyCode, modifiers, commands } = data;
+      await cdp.send('Input.dispatchKeyEvent', { type, key, code, text, windowsVirtualKeyCode, modifiers, ...(commands ? { commands } : {}) });
     } else {
       // A paste arrives as text, not a key pair per character (`viewerTextInputs`).
       await cdp.send('Input.insertText', { text: data.text });

@@ -17,10 +17,12 @@ import {
   VIEWER_TEXT_INPUT_MAX,
   VIEWPORT_MAX_DPR,
   VIEWPORT_MAX_SIDE,
+  VIEWER_KEY_COMMANDS,
   encodeViewerFrame,
   type ViewerBrowserInput,
   type ViewerFrameKind,
   type ViewerInput,
+  type ViewerKeyCommand,
   type ViewerState,
   type ViewerSyncIntent,
 } from '../lib/platform/browser-automation';
@@ -562,6 +564,13 @@ export const WEBVIEW_ID = /^[A-Za-z0-9-]{1,64}$/;
 const finiteCoordinate = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && Math.abs(n) <= 1e6;
 const integer = (n: unknown): number => (Number.isInteger(n) ? n as number : 0);
 
+/** A keyDown's commands, when each is one the viewer may send. */
+function keyCommands(data: Record<string, unknown>): { commands?: ViewerKeyCommand[] } {
+  const commands = data.commands;
+  if (data.eventType !== 'keyDown' || !Array.isArray(commands) || commands.length === 0 || commands.length > 4) return {};
+  return commands.every((c) => (VIEWER_KEY_COMMANDS as readonly unknown[]).includes(c)) ? { commands: commands as ViewerKeyCommand[] } : {};
+}
+
 /**
  * One message from the webview, rebuilt field by field from what it sent:
  * each provider forwards only these shapes, bounded, to its browser. Null for
@@ -603,6 +612,7 @@ export function parseViewerInput(raw: string): ViewerInput | null {
         text: typeof data.text === 'string' ? data.text.slice(0, 1000) : '',
         windowsVirtualKeyCode: integer(data.windowsVirtualKeyCode),
         modifiers: integer(data.modifiers) & 15,
+        ...keyCommands(data),
       };
     case 'input_text':
       return typeof data.text === 'string' && data.text.length <= VIEWER_TEXT_INPUT_MAX ? { type: 'input_text', text: data.text } : null;

@@ -140,7 +140,7 @@ for (const flags of [
       browserSurface: async () => ({}),
     },
     execAgentBrowser: async (_binary, args) => {
-      calls.push(args);
+      if (args[0] !== '--version') calls.push(args); // The version probe states no session.
       return { exitCode: 0, stdout: args.includes('eval') ? '2\n' : '', stderr: '' };
     },
   });
@@ -251,7 +251,7 @@ test('native agent-browser device and headed launches bypass the default viewpor
       client: { resolveBrowser: async () => ({ binding: { session: 'dormouse.1.default' }, fresh: true,
         initialViewport: { mode: 'fixed', width: 1440, height: 900 }, launchViewport: { width: 1440, height: 900 } }),
         browserSurface: async request => { surfaces.push(request); return {}; } },
-      execAgentBrowser: async (_binary, args) => { argsSeen.push(args); return { exitCode: 0, stdout: '', stderr: '' }; },
+      execAgentBrowser: async (_binary, args) => { if (args[0] !== '--version') argsSeen.push(args); return { exitCode: 0, stdout: '', stderr: '' }; },
     };
     await runCli(['agent-browser', 'open', 'http://localhost:5173', ...tail], options);
     assert.equal(argsSeen.length, 2); // Native open and stream status; no blank preparation.
@@ -385,7 +385,8 @@ test('every agent-browser call states the pane\'s mode, unless the command gives
           ...(fresh ? { initialViewport: { mode: 'fixed', width: 1440, height: 900 }, launchViewport: { width: 1440, height: 900 } } : {}) }),
         browserSurface: async () => ({}),
       },
-      execAgentBrowser: async (_binary, argv) => { calls.push(argv); return { exitCode: 0, stdout: argv.includes('eval') ? '2\n' : '', stderr: '' }; },
+      // The version probe states no session.
+      execAgentBrowser: async (_binary, argv) => { if (argv[0] !== '--version') calls.push(argv); return { exitCode: 0, stdout: argv.includes('eval') ? '2\n' : '', stderr: '' }; },
     });
     assert.equal(result.exitCode, 0, result.stderr);
     return calls;
