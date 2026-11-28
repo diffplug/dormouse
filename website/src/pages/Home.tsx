@@ -872,8 +872,8 @@ export default function Home() {
             <div className="order-3">
               <p className="mb-4 text-lg leading-relaxed opacity-70">
                 Your agent hits a permission prompt four minutes after you leave,
-                then sits there until you get back. Dormouse sees that the pane is
-                stuck, so it sends a push notification to your phone.
+                then sits there until you get back. The agent tells Dormouse it
+                needs you, so Dormouse sends a push notification to your phone.
               </p>
               <p className="mb-4 text-lg leading-relaxed opacity-70">
                 Tap it and keep going - all the terminals and browsers

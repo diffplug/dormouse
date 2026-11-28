@@ -1146,8 +1146,8 @@ export class TutRunner implements InteractiveProgram {
 
   private write(data: string): void {
     // Runner frames are UI chrome, not task output — skip the activity
-    // tick so enabling WATCHING on the runner pane doesn't look busy
-    // every time the menu re-renders.
+    // tick so the runner pane never reads as working when the menu
+    // re-renders.
     this.adapter.sendOutput(this.terminalId, data, { skipActivity: true });
   }
 }

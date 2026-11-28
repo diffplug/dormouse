@@ -58,8 +58,8 @@ describe('compatible agents', () => {
     ]);
     expect(data.agents.source).toBe('docs/compatible-agents.md');
     expect(data.agents.headings.map((heading) => heading.text)).toEqual([
-      'Supported agents', 'How recovery and watching work', 'Conversation recovery',
-      'Watching for attention', 'Adding an agent', 'Add the definition and fixture',
+      'Supported agents', 'How recovery and status work', 'Conversation recovery',
+      'Agent status', 'Adding an agent', 'Add the definition and fixture',
       'Verify the integration',
     ]);
     expect(data.agents.blocks.some((block) => block.type === 'blockquote')).toBe(false);
@@ -81,10 +81,10 @@ describe('compatible agents', () => {
 
   it('keeps the supported-agent table aligned with executable and resume definitions', () => {
     const table = data.agents.blocks.find((block) => block.type === 'table');
-    expect(table.header.map(inlineToText)).toEqual(['Agent', 'Command', 'Resume command', 'Watch by default']);
+    expect(table.header.map(inlineToText)).toEqual(['Agent', 'Command', 'Resume command']);
     expect(table.rows.map((row) => row.map(inlineToText))).toEqual(
       CODING_AGENTS.flatMap((agent) => agent.commands.map((command) => [
-        agent.name, command, `${command} ${agent.resume} <id>`, agent.watchByDefault ? 'Yes' : 'No',
+        agent.name, command, `${command} ${agent.resume} <id>`,
       ])),
     );
   });
