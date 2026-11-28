@@ -47,7 +47,7 @@ index 980e11e01..aa014ad30 100644
 -import { request as httpsRequest, type Agent } from 'node:https';
 +import type { Agent } from 'node:https';
  
- import webpush from 'web-push';
+ import * as webpush from 'web-push';
  
 @@ -34,7 +34,6 @@ import type { StoredPushSubscription } from './state.js';
  import {
