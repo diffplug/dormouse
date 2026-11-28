@@ -27,9 +27,6 @@ it('sends each alert verb as one command naming its op', () => {
   methods.alertEngagement({ present: true, focusId: 'p' });
   methods.alertEngagement({ present: false, focusId: 'p' }, 'idle');
   methods.alertPublishSessions({ p: { label: 'pnpm build', overrides: { speakEnabled: true } } });
-  methods.alertSetWatchedCommands(['cargo']);
-  // A delta, never a replacement.
-  methods.alertSetCommandWatched('cargo', true);
   methods.alertPublishSettings(DEFAULT_ALERT_SETTINGS, { seed: true });
   methods.alertPublishSettings(DEFAULT_ALERT_SETTINGS, { seed: false });
   alerts.hello();
@@ -42,8 +39,6 @@ it('sends each alert verb as one command naming its op', () => {
     { op: 'engagement', state: { present: true, focusId: 'p' } },
     { op: 'engagement', state: { present: false, focusId: 'p' }, lapse: 'idle' },
     { op: 'sessions', sessions: { p: { label: 'pnpm build', overrides: { speakEnabled: true } } } },
-    { op: 'initializeWatchedCommands', names: ['cargo'] },
-    { op: 'setCommandWatched', name: 'cargo', watched: true },
     { op: 'initializeSettings', settings: DEFAULT_ALERT_SETTINGS },
     { op: 'updateSettings', settings: DEFAULT_ALERT_SETTINGS },
     { op: 'hello' },
@@ -61,13 +56,11 @@ describe('events', () => {
     const { alerts, methods } = client();
     const seen: unknown[] = [];
     methods.onAlertState((detail) => void seen.push(['state', detail]));
-    methods.onWatchedCommands((names) => void seen.push(['watched', names]));
     methods.onAlertSettings((settings) => void seen.push(['settings', settings]));
     const stopSpeaking = methods.onAlertSpeak((speak) => void seen.push(['speak', speak]));
 
     const detail = { id: 'p', status: 'ALERT_RINGING', todo: true } as unknown as AlertStateDetail;
     alerts.onEvent('alert:state', detail);
-    alerts.onEvent('alert:watchedCommands', { names: ['make'] });
     alerts.onEvent('alert:settings', { settings: DEFAULT_ALERT_SETTINGS });
     // A snapshot with no blob is dropped, not applied as "no settings".
     alerts.onEvent('alert:settings', {});
@@ -79,7 +72,7 @@ describe('events', () => {
     expect(alerts.onEvent('pty:data', { id: 'p', data: 'x' })).toBe(false);
 
     expect(seen).toEqual([
-      ['state', detail], ['watched', ['make']], ['settings', DEFAULT_ALERT_SETTINGS],
+      ['state', detail], ['settings', DEFAULT_ALERT_SETTINGS],
       ['speak', { id: 'p', episodeId: 'e-1' }],
     ]);
   });
@@ -88,9 +81,9 @@ describe('events', () => {
 describe('awaits', () => {
   it('parks in the host and resolves on its own awaitId alone', async () => {
     const { alerts, methods, commands } = client();
-    const handle = methods.alertAwait('p', { until: 'quiet', timeoutMs: 600_000 });
+    const handle = methods.alertAwait('p', { until: 'rest', timeoutMs: 600_000 });
     const [parked] = commands as Array<Extract<AlertCommand, { op: 'await' }>>;
-    expect(parked).toMatchObject({ op: 'await', id: 'p', until: 'quiet', timeoutMs: 600_000 });
+    expect(parked).toMatchObject({ op: 'await', id: 'p', until: 'rest', timeoutMs: 600_000 });
 
     let outcome: unknown = null;
     void handle.promise.then((value) => { outcome = value; });
@@ -98,9 +91,9 @@ describe('awaits', () => {
     await Promise.resolve();
     expect(outcome).toBeNull();
 
-    alerts.onEvent('alert:awaitResult', { awaitId: parked!.awaitId, outcome: { kind: 'resolved', cause: 'quiet', waitedMs: 7 } });
+    alerts.onEvent('alert:awaitResult', { awaitId: parked!.awaitId, outcome: { kind: 'resolved', cause: 'done', waitedMs: 7 } });
     await Promise.resolve();
-    expect(outcome).toEqual({ kind: 'resolved', cause: 'quiet', waitedMs: 7 });
+    expect(outcome).toEqual({ kind: 'resolved', cause: 'done', waitedMs: 7 });
   });
 
   it('never mints an id another realm has', () => {
@@ -138,11 +131,10 @@ describe('awaits', () => {
     const realm = createAlertClient((command) => host.handle('main', command, {
       answer: (result) => void realm.onEvent('alert:awaitResult', result),
       resendStates: () => {},
-      resendWatchedCommands: () => {},
       resendSettings: () => {},
     }));
     try {
-      const handle = realm.methods.alertAwait('p', { until: 'quiet', timeoutMs: 600_000 });
+      const handle = realm.methods.alertAwait('p', { until: 'rest', timeoutMs: 600_000 });
       host.manager.notifyFromProtocol('p', REPORT);
       await expect(handle.promise).resolves.toMatchObject({ kind: 'resolved', cause: 'bell' });
       // Claimed: the bell reached the program, not the human.

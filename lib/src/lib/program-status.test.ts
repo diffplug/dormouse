@@ -4,7 +4,9 @@ import {
   blockedRecord,
   createProgramRecords,
   hasErrorRecord,
+  normalizeProgramAttention,
   programStatusPhrase,
+  programSummary,
   workingProgress,
   type ProgramRecord,
 } from './program-status';
@@ -115,5 +117,28 @@ describe('program status reads', () => {
     expect(programStatusPhrase({ state: 'blocked', kind: null })).toBe('Blocked');
     expect(programStatusPhrase({ state: 'done', kind: null })).toBe('Finished');
     expect(programStatusPhrase({ state: 'error', kind: null })).toBe('Failed');
+  });
+});
+
+describe('programSummary', () => {
+  it('names the blocked record, else an error, else a done one, else working with its progress', () => {
+    const blocked = record({ id: 'b', state: 'blocked', kind: 'question' });
+    const error = record({ id: 'e', state: 'error' });
+    const done = record({ id: 'd', state: 'done' });
+    expect(programSummary([done, error, blocked], 'blocked', null)).toEqual({ state: 'blocked', kind: 'question', progress: null });
+    expect(programSummary([done, error], null, null)).toEqual({ state: 'error', kind: null, progress: null });
+    expect(programSummary([done, record({ id: 'w', state: 'working' })], 'working', 40)).toEqual({ state: 'done', kind: null, progress: null });
+    expect(programSummary([], 'working', 75)).toEqual({ state: 'working', kind: null, progress: 75 });
+    expect(programSummary([record({ state: 'idle' })], null, null)).toBeNull();
+  });
+});
+
+describe('normalizeProgramAttention', () => {
+  it('reads only an attention state, and a kind only beside blocked', () => {
+    expect(normalizeProgramAttention({ state: 'blocked', kind: 'auth' })).toEqual({ state: 'blocked', kind: 'auth' });
+    expect(normalizeProgramAttention({ state: 'done' })).toEqual({ state: 'done', kind: null });
+    for (const value of [null, 'done', { state: 'working', kind: null }, { state: 'done', kind: 'auth' }, { state: 'blocked', kind: 'other' }]) {
+      expect(normalizeProgramAttention(value), JSON.stringify(value)).toBeNull();
+    }
   });
 });

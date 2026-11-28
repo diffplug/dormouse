@@ -73,6 +73,8 @@ export type TerminalColorProvider = (target: TerminalColorTarget) => string | nu
 export interface TerminalProtocolAlertSink {
   notifyFromProtocol(id: string, notification: ActivityNotification): void;
   updateProtocolProgress(id: string, progress: ProtocolProgressUpdate): void;
+  applyProgramReport(id: string, report: ProgramReport): void;
+  terminalReset(id: string): void;
 }
 
 /** A sink that also takes a parse batch's semantic events, ordered among its reports. */
@@ -550,11 +552,9 @@ export function applyTerminalEvents(
   for (const event of events) {
     const semantic = semanticEventOf(event, nextSemanticTimestamp);
     if (semantic) semanticEvents.push(semantic);
-    if (event.kind === 'notification' || event.kind === 'progress') {
+    if (event.kind === 'notification' || event.kind === 'progress' || event.kind === 'programStatus' || event.kind === 'terminalReset') {
       applySemantic();
       applyTerminalReport(sink, id, event);
-    } else if (event.kind === 'programStatus' || event.kind === 'terminalReset') {
-      // OSC 7501: consumed by the AlertManager (wired separately)
     }
   }
   applySemantic();
@@ -564,6 +564,8 @@ export function applyTerminalEvents(
 function applyTerminalReport(sink: TerminalProtocolAlertSink, id: string, event: TerminalProtocolEvent): void {
   if (event.kind === 'notification') sink.notifyFromProtocol(id, event.notification);
   else if (event.kind === 'progress') sink.updateProtocolProgress(id, event.progress);
+  else if (event.kind === 'programStatus') sink.applyProgramReport(id, event.report);
+  else if (event.kind === 'terminalReset') sink.terminalReset(id);
 }
 
 /**

@@ -6,8 +6,7 @@ import {
 
 /**
  * Coordinates one host-authoritative alarm-settings blob across multiple
- * renderers, the same way `WatchedCommandHost` does for the WATCHING rule set.
- * The first renderer seeds persisted settings after a fresh host start; later
+ * renderers. The first renderer seeds persisted settings after a fresh host start; later
  * renderers receive that canonical state instead of replacing it.
  *
  * The sink fields are the delivery scheduler's defaults, handed over by

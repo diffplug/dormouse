@@ -45,14 +45,25 @@ const SEEDS = Array.from({ length: 1_000 }, (_, i) => i + 1);
 const LENGTH = 80;
 
 /**
- * Soak seeds that reach a path `SEEDS` never does, each at the length that
- * found it, run beside them so a regression there fails CI too.
+ * Paths `SEEDS` reached only rarely, replayed beside them so a regression
+ * there fails CI too.
  */
-const REGRESSION_SEEDS: ReadonlyArray<{ seed: number; length: number }> = [
-  // A completion held, its viewer gone, then the Session made an aux terminal before the leave grace elapses.
-  { seed: 100_868, length: LENGTH },
-  // The same with push on, so an aux terminal's escalated ring would also open an episode no realm sees.
-  { seed: 103_834, length: 120 },
+const REGRESSION_RUNS: ReadonlyArray<{ why: string; events: readonly AlertModelEvent[] }> = [
+  {
+    why: 'a completion held, its viewer gone, then the Session made an aux terminal before the leave grace elapses, push on',
+    events: [
+      { k: 'settings', speak: true, push: true, speakDelayMs: 1_000, pushDelayMs: 1_000 },
+      { k: 'present', viewer: 'V1', focus: 'S' }, { k: 'report', source: 'OSC 9' }, { k: 'leave', viewer: 'V1' },
+      { k: 'aux', on: true }, { k: 'wait', ms: 1_000 }, { k: 'wait', ms: 5_000 }, { k: 'aux', on: false }, { k: 'wait', ms: 5_000 },
+    ],
+  },
+  {
+    why: 'a hold showing a blocked record while a seen command exits: the exit joins it, and the TODO comes once the block drops',
+    events: [
+      { k: 'present', viewer: 'V1', focus: 'S' }, { k: 'start', line: 'claude' },
+      { k: 'status', id: '', state: 'blocked', kind: 'permission', msg: null }, { k: 'finish', code: 0 }, { k: 'idle', viewer: 'V1' },
+    ],
+  },
 ];
 const SOAK_SECONDS = Math.min(120, Number(process.env.ALERT_MODEL_SOAK ?? 0) || 0);
 
@@ -130,8 +141,10 @@ describe('the alert model (docs/specs/alert.md -> State machines)', () => {
   it('makes only drawn transitions, keeps every stated invariant, and reaches every drawn edge', async () => {
     const model = suite();
     const first = await explore(model, SOAK_SECONDS ? soakSeeds() : SEEDS, SOAK_SECONDS ? 2 * LENGTH : LENGTH);
-    for (const { seed, length } of REGRESSION_SEEDS) {
-      for (const [key, found] of await explore(model, [seed], length)) if (!first.has(key)) first.set(key, found);
+    for (const { events } of REGRESSION_RUNS) {
+      for (const finding of (await runAlertModel(model, events)).findings) {
+        if (!first.has(keyOf(finding))) first.set(keyOf(finding), { seed: 0, events: [...events] });
+      }
     }
     const reports: string[] = [];
     for (const [key, { seed, events }] of first) {
@@ -163,11 +176,11 @@ describe('the alert model (docs/specs/alert.md -> State machines)', () => {
 
   it('reports an edge never reached, when the generator never draws its trigger', async () => {
     const model = suite();
-    await explore(model, SEEDS.slice(0, 300), LENGTH, { without: new Set(['interrupt']) });
+    await explore(model, SEEDS.slice(0, 300), LENGTH, { without: new Set(['respawn']) });
     const unreached = machines
       .filter((machine) => !(machine.id in NOT_DRIVEN))
       .flatMap((machine) => machine.edges)
       .filter((edge) => !model.coverage.has(edge.key));
-    expect(unreached.map((edge) => edge.key)).toEqual(['Progress: Ending --> NoCycle: host interrupt']);
+    expect(unreached.map((edge) => edge.key)).toEqual(['Todo: [*] --> On: restored']);
   });
 });

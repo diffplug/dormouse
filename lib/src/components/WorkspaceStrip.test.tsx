@@ -201,7 +201,7 @@ describe('WorkspaceStrip', () => {
 
     // The older member is attended; the Workspace is still ringing through the
     // newer one, whose later start would otherwise become a fresh summons.
-    await act(async () => { setTerminalActivity('pane-a', { status: 'NOTHING_TO_SHOW' }); });
+    await act(async () => { setTerminalActivity('pane-a', { status: 'IDLE' }); });
 
     expect(tabFor(first).querySelector('[data-alert-ring-inset]')).toBe(inset);
   });
@@ -220,7 +220,7 @@ describe('WorkspaceStrip', () => {
     // Attend that ring from its own tab, then let the member ring again while
     // the Workspace is the visible one and wears no inset.
     await act(async () => { activateButton(first).click(); });
-    await act(async () => { setTerminalActivity('pane-a', { status: 'NOTHING_TO_SHOW' }); });
+    await act(async () => { setTerminalActivity('pane-a', { status: 'IDLE' }); });
     await act(async () => {
       setTerminalActivity('pane-a', { status: 'ALERT_RINGING', episode: { id: 'second', startedAt: 9_000 } });
     });
@@ -246,7 +246,7 @@ describe('WorkspaceStrip', () => {
       setTerminalActivity('pane-a', { status: 'ALERT_RINGING', episode: { id: 'older', startedAt: 1_000 } });
       setTerminalActivity('pane-b', { status: 'ALERT_RINGING', episode: { id: 'newer', startedAt: 2_000 } });
     });
-    await act(async () => { setTerminalActivity('pane-a', { status: 'NOTHING_TO_SHOW' }); });
+    await act(async () => { setTerminalActivity('pane-a', { status: 'IDLE' }); });
 
     now.mockReturnValue(2_100);
     await act(async () => { activateButton('workspace:2').click(); });

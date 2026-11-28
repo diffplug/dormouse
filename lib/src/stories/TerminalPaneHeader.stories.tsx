@@ -14,7 +14,7 @@ import {
 import { noopActions } from './story-wall';
 import type { ActivityNotification, SessionStatus } from '../lib/alert-manager';
 import { summarizeCommandLine, type SetTerminalUserTitleResult } from '../lib/terminal-registry';
-import { commandWatchKey, cwdFromOsc633 } from '../lib/terminal-state';
+import { cwdFromOsc633 } from '../lib/terminal-state';
 import { SCENARIO_SHELL_PROMPT } from '../lib/platform';
 import { flattenScenario } from './fake-scenarios';
 import { removeMouseSelectionState, setMouseReporting, setOverride } from '../lib/mouse-selection';
@@ -35,29 +35,11 @@ const LONG_TITLE = 'my-extremely-long-running-background-process-with-a-very-des
 // comparable instead of warning that one never reported.
 const PANE_CWD = cwdFromOsc633('/home/demo/projects/dormouse', 0);
 
-// Whether a status is public only while WATCHING is on — the detector states
-// (`docs/specs/alert.md` -> Public State). Exhaustive, so a new status must
-// decide here.
-const SHOWN_ONLY_WHILE_WATCHING: Readonly<Record<SessionStatus, boolean>> = {
-  NOTHING_TO_SHOW: true,
-  MIGHT_BE_BUSY: true,
-  BUSY: true,
-  MIGHT_NEED_ATTENTION: true,
-  WATCHING_DISABLED: false,
-  ALERT_RINGING: false,
-  OSC_NOTIF_BUSY: false,
-  COMMAND_EXIT_ARMED: false,
-};
-
 interface PanePriming {
   status: SessionStatus;
   todo?: boolean;
   notification?: ActivityNotification;
-  /**
-   * The foreground command, reported the way shell integration would; `null` is
-   * a pane at its prompt. WATCHING is keyed on its name, so without one there is
-   * no rule to name and every dialog renders its "nothing is running" variant.
-   */
+  /** The foreground command, reported the way shell integration would; `null` is a pane at its prompt. */
   command?: string | null;
   /**
    * The title a rename pins; `null` lets the header derive one. The header's
@@ -67,18 +49,12 @@ interface PanePriming {
   userTitle?: string | null;
 }
 
-/**
- * Prime one pane's Activity and semantic state as a coherent pair: a detector
- * status comes with a running command and a WATCHING rule for it.
- */
+/** Prime one pane's Activity and semantic state as a coherent pair. */
 function primedPane({ status, todo = false, notification, command = 'pnpm dev', userTitle = 'build-server' }: PanePriming) {
-  const watching = SHOWN_ONLY_WHILE_WATCHING[status];
-  const watchKey = command ? commandWatchKey(command) : null;
-  if (watching && !watchKey) throw new Error(`${status} is public only while a watched command runs`);
   return {
     primedSessionState: {
       byId: {
-        [SESSION_ID]: { status, todo, watchingEnabled: watching, ...(notification ? { notification } : {}) },
+        [SESSION_ID]: { status, todo, ...(notification ? { notification } : {}) },
       },
     },
     primedTerminalState: {
@@ -100,7 +76,6 @@ function primedPane({ status, todo = false, notification, command = 'pnpm dev', 
         },
       },
     },
-    primedWatchedCommands: watching && watchKey ? [watchKey] : [],
   };
 }
 
@@ -365,39 +340,28 @@ export default meta;
 type Story = StoryObj<typeof TabStory>;
 
 export const Default: Story = {
-  parameters: primedPane({ status: 'NOTHING_TO_SHOW' }),
+  parameters: primedPane({ status: 'IDLE' }),
 };
 
-// --- Command-keyed WATCHING (docs/specs/alert.md) --------------------------
-//
-// The context acts on the *running command's* rule, not on this pane, so what
-// it offers depends on what the pane is running and whether a rule exists.
-
 export const AlertRightClickDialog: Story = contextDialogStory({
-  status: 'NOTHING_TO_SHOW',
+  status: 'IDLE',
   command: 'claude --resume',
 });
 
-/** A pane at a prompt: no watch key, so the dialog explains instead of offering a switch. */
-export const AlertDialogNoCommandRunning: Story = contextDialogStory({
-  status: 'WATCHING_DISABLED',
-  command: null,
-});
-
 export const TodoOnly: Story = {
-  parameters: primedPane({ status: 'WATCHING_DISABLED', todo: true }),
+  parameters: primedPane({ status: 'IDLE', todo: true }),
 };
 
 /** The Workspace's preview slot, beside a TODO: an italic label, then the TODO pill. */
 export const PreviewSlot: Story = {
   args: { preview: true },
-  parameters: primedPane({ status: 'WATCHING_DISABLED', todo: true }),
+  parameters: primedPane({ status: 'IDLE', todo: true }),
 };
 
 /** A Workspace tab's TODO pill entered this pane: its header pill takes the
  *  landing spotlight (`TodoSpotlight`), held at its peak. */
 export const TodoLandingSpotlight: Story = {
-  parameters: primedPane({ status: 'WATCHING_DISABLED', todo: true }),
+  parameters: primedPane({ status: 'IDLE', todo: true }),
   decorators: [(Story) => <div className={TODO_SPOTLIGHT_HELD_CLASS}><Story /></div>],
   play: async () => {
     await waitForPrimedState();
@@ -406,11 +370,8 @@ export const TodoLandingSpotlight: Story = {
   },
 };
 
-// A program that rang was, by definition, running something — so the
-// notification dialogs show the rule switch alongside the notification detail.
-
 export const TodoWithNotificationPreview: Story = {
-  parameters: primedPane({ status: 'WATCHING_DISABLED', todo: true, notification: NOTIFICATIONS.osc777TitleAndBody, command: 'pnpm test' }),
+  parameters: primedPane({ status: 'IDLE', todo: true, notification: NOTIFICATIONS.osc777TitleAndBody, command: 'pnpm test' }),
   play: openTodoNotificationPreview,
 };
 
@@ -418,7 +379,7 @@ export const TodoWithLongNotificationPreview: Story = {
   args: {
     width: 320,
   },
-  parameters: primedPane({ status: 'WATCHING_DISABLED', todo: true, notification: NOTIFICATIONS.longBody, command: 'pnpm test' }),
+  parameters: primedPane({ status: 'IDLE', todo: true, notification: NOTIFICATIONS.longBody, command: 'pnpm test' }),
   play: openTodoNotificationPreview,
 };
 
@@ -454,14 +415,14 @@ export const CompactWidth: Story = {
   args: {
     width: 220,
   },
-  parameters: primedPane({ status: 'NOTHING_TO_SHOW' }),
+  parameters: primedPane({ status: 'IDLE' }),
 };
 
 export const MinimalWidth: Story = {
   args: {
     width: 150,
   },
-  parameters: primedPane({ status: 'NOTHING_TO_SHOW' }),
+  parameters: primedPane({ status: 'IDLE' }),
 };
 
 export const LongTitleWithTodoAndRinging: Story = {
@@ -476,7 +437,7 @@ export const RenameRejectedReserved: Story = {
     isRenaming: true,
     actions: actionsRejecting('reserved'),
   },
-  parameters: primedPane({ status: 'NOTHING_TO_SHOW' }),
+  parameters: primedPane({ status: 'IDLE' }),
   play: submitReservedRename,
 };
 
@@ -493,7 +454,7 @@ export const NarrowControlsVisible: Story = {
   args: {
     width: 110,
   },
-  parameters: primedPane({ status: 'NOTHING_TO_SHOW' }),
+  parameters: primedPane({ status: 'IDLE' }),
   play: assertPaneActions(PANE_ACTIONS),
 };
 
@@ -511,7 +472,7 @@ export const NarrowWithMouseCaptureControlsVisible: Story = {
     width: 120,
     mouseCaptured: true,
   },
-  parameters: primedPane({ status: 'NOTHING_TO_SHOW' }),
+  parameters: primedPane({ status: 'IDLE' }),
   play: assertPaneActions(PANE_ACTIONS),
 };
 

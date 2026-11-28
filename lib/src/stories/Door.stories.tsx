@@ -26,7 +26,7 @@ const meta: Meta<typeof DoorStory> = {
   component: DoorStory,
   args: {
     title: 'build-server',
-    status: 'WATCHING_DISABLED',
+    status: 'IDLE',
     // Stories draw the static treatment; the arrival burst is frozen out by
     // `cfg.alert.ringingPaused` under Argos anyway.
     episode: null,
@@ -38,7 +38,7 @@ const meta: Meta<typeof DoorStory> = {
     title: { control: 'text' },
     // Only the latched ring reaches the Door; every other status draws the same
     // plain pill (`docs/specs/alert.md` -> Door).
-    status: { control: 'radio', options: ['WATCHING_DISABLED', 'ALERT_RINGING'] },
+    status: { control: 'radio', options: ['IDLE', 'ALERT_RINGING'] },
     todo: { control: 'boolean' },
     speechState: { control: 'radio', options: [undefined, 'speaking', 'spoken'] },
     width: { control: 'number' },

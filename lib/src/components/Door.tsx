@@ -52,7 +52,7 @@ export function Door({
   browserDisplay,
   toolDirty = false,
   preview = false,
-  status = 'WATCHING_DISABLED',
+  status = 'IDLE',
   todo = false,
   speechState,
   episode,

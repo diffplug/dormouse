@@ -11,7 +11,7 @@ import { isDelayedKillEnabled } from '../../lib/labs-settings';
 import { DEFAULT_WORKSPACE_ID } from '../../lib/session-types';
 import { getPlatform, IS_MAC, IS_WINDOWS } from '../../lib/platform';
 import { createTerminalPaneState, cwdDisplay, deriveSurfaceLabel, explainTerminalTitle, type CwdState } from '../../lib/terminal-state';
-import { focusSession, getRunningCommandWatchKey, getRunningCommandWatchRule, getTerminalInstance, getActivitySnapshot, getTerminalPaneStateSnapshot, setCommandWatched, subscribeToActivity, subscribeToTerminalPaneState, subscribeToWatchedCommands, getWatchedCommandsSnapshot, toggleSessionTodo } from '../../lib/terminal-registry';
+import { focusSession, getTerminalInstance, getActivitySnapshot, getTerminalPaneStateSnapshot, subscribeToActivity, subscribeToTerminalPaneState, toggleSessionTodo } from '../../lib/terminal-registry';
 import { writeTextToClipboard } from '../../lib/clipboard-write';
 import { listenerUrlsByPort } from './port-url';
 import { hostBrowserProviders } from './browser-automation';
@@ -38,7 +38,6 @@ export function TerminalContext({ id, mode: contextMode, focusRequest, keyboard 
   const states = useSyncExternalStore(subscribeToTerminalPaneState, getTerminalPaneStateSnapshot);
   const activities = useSyncExternalStore(subscribeToActivity, getActivitySnapshot);
   useSyncExternalStore(subscribeAuxTerminals, auxRevision);
-  useSyncExternalStore(subscribeToWatchedCommands, getWatchedCommandsSnapshot);
   const [scan, setScan] = useState<ContextScan>({ status: 'scanning' });
   const [home, setHome] = useState('');
   const [auxError, setAuxError] = useState('');
@@ -48,9 +47,6 @@ export function TerminalContext({ id, mode: contextMode, focusRequest, keyboard 
   const cwd = state.cwd?.path ? state.cwd : undefined;
   const auxState = aux ? states.get(aux.id) : undefined;
   const auxCwd = auxState?.cwd?.path ? auxState.cwd : undefined;
-  // A bare runner rule already covering the running script is the one the row offers.
-  const watchRule = getRunningCommandWatchRule(id);
-  const offeredRule = watchRule ?? getRunningCommandWatchKey(id);
   const titleSources = useMemo(() => explainTerminalTitle(state), [state]);
   const display = (location: CwdState) => cwdDisplay(location, { style: 'full', homePath: home });
   const auxMode = contextMode === 'aux';
@@ -99,13 +95,13 @@ export function TerminalContext({ id, mode: contextMode, focusRequest, keyboard 
   return <TerminalContextView placement={placement} mode={contextMode} onModeChange={context.setMode} shortcuts={shortcuts} terminalRole={tool ? 'tool' : 'aux'} closing={closing} origin={origin} surfaceId={id}
     navigation={tool ? <ToolNavigationButtons id={id} params={params} /> : undefined}
     workspaceMove={source?.canMoveSurfaces ? <MoveWorkspaceAction id={id} sourceId={source.workspaceId} /> : undefined} titleSources={titleSources} cwd={cwd ? display(cwd) : 'Directory unknown'} auxCwd={auxCwd && display(auxCwd)} mismatch={mismatch}
-    scan={scan} watchRule={offeredRule} watching={watchRule !== null} todo={activities.get(id)?.todo === true} notification={activities.get(id)?.notification}
+    scan={scan} todo={activities.get(id)?.todo === true} notification={activities.get(id)?.notification}
     runningCommand={tool && state.currentCommand ? state.currentCommand.rawCommandLine ?? '' : undefined} exited={!!aux && registry.get(aux.id)?.exited} warning={warning}
     explorerLabel={IS_MAC ? 'Reveal in Finder' : IS_WINDOWS ? 'Open in Explorer' : 'Open folder'} canExplore={!!platform.terminalContext && !!cwd && canOpenDirectory(cwd, IS_WINDOWS)}
     browserProviders={hostBrowserProviders()} canIframe={!!platform.createIframeProxyUrl}
     onClose={onClose} onCopyId={() => copy(id)} onCopyPath={() => copy(cwd?.path ?? '')}
     onExplore={async () => { if (platform.terminalContext && cwd) await platform.terminalContext({ op: 'openDirectory', id, path: cwd.path }); }}
-    onWatch={() => { if (offeredRule) setCommandWatched(offeredRule, watchRule === null); }} onTodo={() => toggleSessionTodo(id)}
+    onTodo={() => toggleSessionTodo(id)}
     onPort={(entry, mode) => context.openPort(id, entry, mode)}
     resetAsks={!isDelayedKillEnabled()}
     onReset={async () => { await resetAux(id, { workspaceId: source?.workspaceId ?? DEFAULT_WORKSPACE_ID, title: deriveSurfaceLabel(state, title ?? id) }); await openAux(id); }} onPromote={() => context.promote(id)}

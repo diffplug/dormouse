@@ -4,8 +4,6 @@ import { shellEscapePosix } from './shell-escape';
 import {
   commandWatchKey,
   createTerminalPaneState,
-  isWatchKey,
-  watchRuleFor,
   cwdDisplay,
   cwdFromManualPath,
   cwdFromOsc7,
@@ -367,7 +365,7 @@ describe('command title summarizer', () => {
   });
 
   // One name per program: the launcher suffix is dropped everywhere, so the
-  // header reads the same name as the WATCHING rule row and the terminal context.
+  // header reads the same name as the command key and the terminal context.
   it('reads a Windows launcher as the program it launches', () => {
     expect(summarizeCommandLine('vim.exe notes.txt')).toBe('vim');
     expect(summarizeCommandLine('cargo.exe watch -x test')).toBe('cargo watch -x test');
@@ -405,7 +403,7 @@ describe('command title summarizer', () => {
   });
 });
 
-describe('WATCHING key', () => {
+describe('command key', () => {
   it.each([
     ['claude', 'claude'],
     ['claude --print hello', 'claude'],
@@ -553,28 +551,10 @@ describe('WATCHING key', () => {
     ['npm run "my script"', 'npm'],
   ])('keys %j as %j', (raw, expected) => {
     expect(commandWatchKey(raw)).toBe(expected);
-    expect(isWatchKey(expected)).toBe(true);
   });
 
   it.each(['', '   ', '|', 'FOO=1', ';', '"my tool" --flag', 'done', 'fi', 'end', 'for f in *', 'case $x in', '# pnpm dev; claude'])('has no key for %j', (raw) => {
     expect(commandWatchKey(raw)).toBeNull();
-  });
-
-  it('matches a rule exactly, and a bare runner rule for every script of that runner', () => {
-    expect(watchRuleFor(new Set(['pnpm']), 'pnpm dev')).toBe('pnpm');
-    expect(watchRuleFor(new Set(['pnpm']), 'pnpm')).toBe('pnpm');
-    expect(watchRuleFor(new Set(['pnpm test']), 'pnpm dev')).toBeNull();
-    expect(watchRuleFor(new Set(['pnpm test', 'pnpm']), 'pnpm test')).toBe('pnpm test');
-    expect(watchRuleFor(new Set(['pnpm dev']), 'pnpm')).toBeNull();
-    expect(watchRuleFor(new Set(['claude']), 'claude')).toBe('claude');
-    expect(watchRuleFor(new Set(['claude']), null)).toBeNull();
-  });
-
-  it('accepts a bare name or exactly one runner and script', () => {
-    for (const key of ['claude', 'foo:bar', 'pnpm dev', 'npm test:unit', 'npm b:dev']) expect(isWatchKey(key), key).toBe(true);
-    for (const key of ['', 'pnpm  dev', 'a b c', ' pnpm', 'pnpm ', 'npm.cmd test', 'npm.cmd', 'C:foo', 'C:foo dev', 'make build/x', '/usr/bin/claude', 'a\tb']) {
-      expect(isWatchKey(key), key).toBe(false);
-    }
   });
 });
 

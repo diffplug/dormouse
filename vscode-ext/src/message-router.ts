@@ -411,9 +411,6 @@ export function attachRouter(
   // Webview-facing subscriptions — only active when the webview has live content.
   // Subscribed on dormouse:init, unsubscribed when webview content is gone.
   let disconnectWebview: (() => void) | null = null;
-  const removeWatchedCommandListener = alertHost.watched.subscribe((names) => {
-    void post({ type: 'alert:watchedCommands', names } satisfies ExtensionMessage);
-  });
   const removeAlertSettingsListener = alertHost.settings.subscribe((settings) => {
     void post({ type: 'alert:settings', settings } satisfies ExtensionMessage);
   });
@@ -426,7 +423,6 @@ export function attachRouter(
         if (ownedPtyIds.has(id)) post({ type: 'alert:state', id, ...alertManager.getState(id) } satisfies ExtensionMessage);
       }
     },
-    resendWatchedCommands: (names) => void post({ type: 'alert:watchedCommands', names } satisfies ExtensionMessage),
     resendSettings: (settings) => void post({ type: 'alert:settings', settings } satisfies ExtensionMessage),
   };
 
@@ -914,7 +910,6 @@ export function attachRouter(
       alertHost.endRealm(routerId);
       releaseIframeProxyLease(routerId);
       shownDisposable?.dispose();
-      removeWatchedCommandListener();
       removeAlertSettingsListener();
       resolveAllFlushRequests();
       disconnectWebview?.();

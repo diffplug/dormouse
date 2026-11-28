@@ -17,7 +17,6 @@ vi.mock('./platform', async () => {
 
 import * as platformModule from './platform';
 import type { FakePtyAdapter, FakeScenario, PlatformAdapter } from './platform';
-import { makeAlertScenario } from './alert-manager-test-utils';
 import {
   DEFAULT_ACTIVITY_STATE,
   applyTerminalSemanticEvents,
@@ -42,9 +41,7 @@ import {
   getActivitySnapshot,
   getTerminalShellKind,
   getTerminalPaneState,
-  getWatchedCommandsSnapshot,
   initAlertStateReceiver,
-  setCommandWatched,
   isUntouched,
   setTerminalActivity,
   resumeTerminal,
@@ -57,7 +54,6 @@ import { createAlertEpisode } from './alert-episode';
 import type { AlertManager } from './alert-manager';
 import { doPaste, pasteFilePaths } from './clipboard';
 import { registry } from './terminal-store';
-import { commandWatchKey } from './terminal-state';
 import { REPLAY_MODE_RESET } from './terminal-report-filter';
 import { parseReplay } from './platform/replay-parse';
 import { cfg } from '../cfg';
@@ -130,9 +126,9 @@ function getActivity(id: string): ReturnType<typeof getRealmActivity> {
   const realm = getRealmActivity(id);
   const host = (fakePlatform as unknown as { alertManager: AlertManager }).alertManager;
   if (!host.has(id)) return realm;
-  const { status, watchingEnabled } = host.getState(id);
+  const { status } = host.getState(id);
   expect(realm.status === 'ALERT_RINGING').toBe(status === 'ALERT_RINGING');
-  return { ...realm, status, watchingEnabled };
+  return { ...realm, status };
 }
 
 function createContainer(): MockElement {
@@ -185,45 +181,33 @@ function reattachDoorViaD(id: string): void {
 }
 
 /**
- * Declare a foreground command via shell integration. WATCHING is keyed on the
- * running command's name, so every WATCHING story needs one (`docs/specs/alert.md`).
- * OSC-only output produces no visible data, so it never counts as activity.
+ * Declare a foreground command via shell integration. OSC-only output produces
+ * no visible data, so it never counts as activity.
  */
-function runCommand(id: string, commandLine = 'longtask'): void {
+function runCommand(id: string, commandLine = 'claude'): void {
   // sendOutput, not writePty: writePty is suppressed while a scenario plays.
   fakePlatform.sendOutput(id, `\x1b]633;E;${commandLine}\x07\x1b]633;C\x07`);
 }
 
-/** Run `commandLine` and turn its WATCHING rule on, as the terminal context would. */
-function enableAlert(id: string, commandLine = 'longtask'): void {
-  runCommand(id, commandLine);
-  setCommandWatched(commandWatchKey(commandLine)!, true);
-  expect(getActivity(id).watchingEnabled).toBe(true);
+/** The program reports `state` over `OSC 7501` (`docs/specs/alert.md` -> Program status). */
+function reportStatus(id: string, state: string): void {
+  fakePlatform.sendOutput(id, `\x1b]7501;state=${state}\x1b\\`);
 }
 
-/** The rule set is app-global and outlives a single test. */
-function clearWatchedCommands(): void {
-  for (const name of getWatchedCommandsSnapshot()) setCommandWatched(name, false);
+/** Run a coding agent, as the stories below do. */
+function enableAlert(id: string): void {
+  runCommand(id);
 }
-
-// Timing helpers based on cfg.alert values:
-// busyCandidateGap=1500, busyConfirmGap=500, mightNeedAttention=2000, needsAttentionConfirm=3000,
-// workStartWindow=5000. `emitOutput` writes through the PTY's echo, so it is input as well.
 
 function driveToBusy(id: string): void {
-  emitOutput(id, 'prompt> ');
-  advance(1_600);
-  emitOutput(id, 'working...');
-  emitOutput(id, 'more work');
-  expect(getActivity(id).status).toBe('BUSY');
+  reportStatus(id, 'working');
+  expect(getActivity(id).phase).toBe('working');
 }
 
 function driveToRingingNeedsAttention(id: string): void {
   driveToBusy(id);
   leaveSession();
-  advance(2_000);
-  expect(getActivity(id).status).toBe('MIGHT_NEED_ATTENTION');
-  advance(3_000);
+  reportStatus(id, 'done');
   expect(getActivity(id).status).toBe('ALERT_RINGING');
 }
 
@@ -231,7 +215,6 @@ function installRegistryTestGlobals(): void {
   vi.useFakeTimers();
   fakePlatform.reset();
   initAlertStateReceiver();
-  clearWatchedCommands();
 
   const documentElement = new MockElement();
   vi.stubGlobal('document', {
@@ -253,7 +236,6 @@ function installRegistryTestGlobals(): void {
 }
 
 function uninstallRegistryTestGlobals(): void {
-  clearWatchedCommands();
   disposeAllSessions();
   fakePlatform.reset();
   vi.unstubAllGlobals();
@@ -323,7 +305,7 @@ describe('terminal-registry alert behavior', () => {
     const browserId = 'cache-reset-browser';
     createSession(id);
     setTerminalActivity(id, { todo: true });
-    restoreBrowserSurfaceTodo({ id: browserId, surfaceType: 'browser', alert: { status: 'WATCHING_DISABLED', todo: true } });
+    restoreBrowserSurfaceTodo({ id: browserId, surfaceType: 'browser', alert: { status: 'IDLE', todo: true } });
 
     clearTerminalActivity();
 
@@ -340,13 +322,13 @@ describe('terminal-registry alert behavior', () => {
     fakePlatform.sendOutput(id, '\x07');
     expect(getActivity(id).status).toBe('ALERT_RINGING');
     fakePlatform.alertAcknowledge(id);
-    expect(getActivity(id)).toMatchObject({ status: 'WATCHING_DISABLED', todo: true });
+    expect(getActivity(id)).toMatchObject({ status: 'IDLE', todo: true });
 
     resumeTerminal(id, null, { alive: true });
 
     // Nothing is ringing any more, so the alert action changes nothing.
     dismissSessionAlert(id);
-    expect(getActivity(id)).toMatchObject({ status: 'WATCHING_DISABLED', todo: true });
+    expect(getActivity(id)).toMatchObject({ status: 'IDLE', todo: true });
   });
 
   it('retains a resumed exited Session TODO until disposal', () => {
@@ -567,7 +549,7 @@ describe('terminal-registry alert behavior', () => {
   it('restores a pane\'s persisted TODO through its spawn', () => {
     const notification = { source: 'OSC 9' as const, title: null, body: 'needs input' };
     restoreTerminal('restore-todo', { alert: { status: 'ALERT_RINGING', todo: true, notification } });
-    expect(getActivity('restore-todo')).toMatchObject({ status: 'WATCHING_DISABLED', todo: true, notification });
+    expect(getActivity('restore-todo')).toMatchObject({ status: 'IDLE', todo: true, notification });
   });
 
   it('seeds untouched state on resume and restore while defaulting missing state to touched', () => {
@@ -582,33 +564,19 @@ describe('terminal-registry alert behavior', () => {
     expect(isUntouched('restore-legacy')).toBe(false);
   });
 
-  it('Story 2: long-running work becomes busy, then completes unattended', () => {
+  it('Story 2: long-running work shows working, then completes unattended', () => {
     const id = 'story-2';
-    createSession(
-      id,
-      makeAlertScenario([
-        { at: 0, data: 'prompt> ' },
-        { at: 1_600, data: 'working...' },
-        { at: 1_800, data: 'more work' },
-      ], { name: 'long-running' }),
-    );
+    createSession(id);
     enableAlert(id);
     engageSession(id);
-    // The keystroke that started it; the scenario already owns the output.
     fakePlatform.writePty(id, '\r');
-
-    advance(1_800);
-    expect(getActivity(id)).toMatchObject({ status: 'BUSY' });
+    driveToBusy(id);
 
     leaveSession();
-    advance(2_000);
-    expect(getActivity(id).status).toBe('MIGHT_NEED_ATTENTION');
-
-    advance(3_000);
-    expect(getActivity(id)).toMatchObject({
-      status: 'ALERT_RINGING',
-      todo: false,
-    });
+    advance(60_000);
+    expect(getActivity(id).status).not.toBe('ALERT_RINGING');
+    reportStatus(id, 'done');
+    expect(getActivity(id)).toMatchObject({ status: 'ALERT_RINGING', todo: false, phase: null });
   });
 
   it('Story 4: completion while still engaged does not ring, but leaves a TODO', () => {
@@ -618,11 +586,10 @@ describe('terminal-registry alert behavior', () => {
     engageSession(id);
 
     driveToBusy(id);
-    advance(2_000);
-    advance(3_000);
+    reportStatus(id, 'done');
 
     expect(getActivity(id)).toMatchObject({
-      status: 'NOTHING_TO_SHOW',
+      episode: null,
       todo: true,
     });
   });
@@ -636,12 +603,12 @@ describe('terminal-registry alert behavior', () => {
     clickSession(id);
 
     expect(getActivity(id)).toMatchObject({
-      status: 'NOTHING_TO_SHOW',
+      episode: null,
       todo: true,
     });
   });
 
-  it('Story 6: dismiss resets to NOTHING_TO_SHOW and leaves a TODO; can ring again over it', () => {
+  it('Story 6: dismiss leaves a TODO; can ring again over it', () => {
     const id = 'story-6';
     createSession(id);
     enableAlert(id);
@@ -650,14 +617,11 @@ describe('terminal-registry alert behavior', () => {
     dismissSessionAlert(id);
 
     expect(getActivity(id)).toMatchObject({
-      status: 'NOTHING_TO_SHOW',
+      episode: null,
       todo: true,
     });
 
-    driveToBusy(id);
-    leaveSession();
-    advance(2_000);
-    advance(3_000);
+    driveToRingingNeedsAttention(id);
 
     expect(getActivity(id)).toMatchObject({
       status: 'ALERT_RINGING',
@@ -674,8 +638,7 @@ describe('terminal-registry alert behavior', () => {
     toggleSessionTodo(id);
 
     expect(getActivity(id)).toMatchObject({
-      status: 'NOTHING_TO_SHOW',
-      watchingEnabled: true,
+      episode: null,
       todo: true,
     });
   });
@@ -702,19 +665,19 @@ describe('terminal-registry alert behavior', () => {
     const browserId = 'pane-browser-restore';
 
     // Only browser panes whose persisted alert carries a TODO are replayed.
-    restoreBrowserSurfaceTodo({ id: browserId, surfaceType: 'browser', alert: { status: 'WATCHING_DISABLED', todo: false } });
+    restoreBrowserSurfaceTodo({ id: browserId, surfaceType: 'browser', alert: { status: 'IDLE', todo: false } });
     expect(getActivity(browserId).todo).toBe(false);
-    restoreBrowserSurfaceTodo({ id: 'pane-term-x', surfaceType: 'terminal', alert: { status: 'WATCHING_DISABLED', todo: true } });
+    restoreBrowserSurfaceTodo({ id: 'pane-term-x', surfaceType: 'terminal', alert: { status: 'IDLE', todo: true } });
     expect(getActivity('pane-term-x').todo).toBe(false);
 
-    restoreBrowserSurfaceTodo({ id: browserId, surfaceType: 'browser', alert: { status: 'WATCHING_DISABLED', todo: true } });
+    restoreBrowserSurfaceTodo({ id: browserId, surfaceType: 'browser', alert: { status: 'IDLE', todo: true } });
     expect(getActivity(browserId).todo).toBe(true);
 
     // A record without the TODO clears a stale one (a Workspace returning to a
     // window that still holds its old entry).
     restoreBrowserSurfaceTodo({ id: browserId, surfaceType: 'browser', alert: null });
     expect(getActivity(browserId).todo).toBe(false);
-    restoreBrowserSurfaceTodo({ id: browserId, surfaceType: 'browser', alert: { status: 'WATCHING_DISABLED', todo: true } });
+    restoreBrowserSurfaceTodo({ id: browserId, surfaceType: 'browser', alert: { status: 'IDLE', todo: true } });
 
     // Killing/replacing the pane clears the local surface activity entirely.
     clearLocalSurfaceActivity(browserId);
@@ -723,7 +686,7 @@ describe('terminal-registry alert behavior', () => {
 
   it('Browser surface: a reused id prefers a live PTY over a stale local-surface TODO', () => {
     const id = 'reused-id';
-    restoreBrowserSurfaceTodo({ id, surfaceType: 'browser', alert: { status: 'WATCHING_DISABLED', todo: true } });
+    restoreBrowserSurfaceTodo({ id, surfaceType: 'browser', alert: { status: 'IDLE', todo: true } });
     expect(getActivity(id).todo).toBe(true);
 
     // A terminal later minted with the same id wins: the stale browser TODO is
@@ -732,29 +695,6 @@ describe('terminal-registry alert behavior', () => {
     expect(getActivity(id).todo).toBe(false);
 
     clearLocalSurfaceActivity(id);
-  });
-
-  it('Story 8: disable alerts clears ring and stops tracking', () => {
-    const id = 'story-8';
-    createSession(id);
-    enableAlert(id);
-
-    driveToRingingNeedsAttention(id);
-    setCommandWatched('longtask', false);
-
-    expect(getActivity(id)).toMatchObject({
-      status: 'WATCHING_DISABLED',
-      todo: false,
-    });
-
-    emitOutput(id, 'new cycle');
-    emitOutput(id, 'more work');
-    advance(12_000);
-
-    expect(getActivity(id)).toMatchObject({
-      status: 'WATCHING_DISABLED',
-      todo: false,
-    });
   });
 
   it('Story 9: an owed ring stays up through output, confirmed or not', () => {
@@ -773,13 +713,8 @@ describe('terminal-registry alert behavior', () => {
     expect(getActivity(id)).toMatchObject({ status: 'ALERT_RINGING', episode });
 
     clickSession(id);
-    expect(getActivity(id).status).toBe('NOTHING_TO_SHOW');
-
-    emitOutput(id, 'next task');
-    advance(1_600);
-    emitOutput(id, 'still going');
-    emitOutput(id, 'more work');
-    expect(getActivity(id).status).toBe('BUSY');
+    expect(getActivity(id).episode).toBeNull();
+    driveToBusy(id);
   });
 
   it('Story 10: minimize preserves state, click reattach clears ring', () => {
@@ -796,7 +731,7 @@ describe('terminal-registry alert behavior', () => {
     reattachDoorViaEnter(id);
 
     expect(getActivity(id)).toMatchObject({
-      status: 'NOTHING_TO_SHOW',
+      episode: null,
       todo: true,
     });
   });
@@ -821,7 +756,7 @@ describe('terminal-registry alert behavior', () => {
     const id = 'story-12';
     createSession(id);
     enableAlert(id);
-    advance(cfg.alert.workStartWindow + 1);
+    advance(60_000);
 
     // sendOutput, not emitOutput: a repaint on resize or focus is output nobody typed.
     fakePlatform.sendOutput(id, 'redraw');
@@ -831,7 +766,7 @@ describe('terminal-registry alert behavior', () => {
     advance(12_000);
 
     expect(getActivity(id)).toMatchObject({
-      status: 'NOTHING_TO_SHOW',
+      episode: null,
       todo: false,
     });
   });
@@ -840,7 +775,7 @@ describe('terminal-registry alert behavior', () => {
     const id = 'story-12b';
     const entry = createSession(id);
     enableAlert(id);
-    advance(cfg.alert.workStartWindow + 1);
+    advance(60_000);
 
     // Each wheel tick is input, and the program repaints the scrolled view.
     for (let tick = 0; tick < 30; tick++) {
@@ -850,14 +785,14 @@ describe('terminal-registry alert behavior', () => {
     }
     advance(12_000);
 
-    expect(getActivity(id)).toMatchObject({ status: 'NOTHING_TO_SHOW', todo: false });
+    expect(getActivity(id)).toMatchObject({ episode: null, todo: false });
   });
 
   it('Story 12c: a repaint trailing a scroll never creates a false alert', () => {
     const id = 'story-12c';
     const entry = createSession(id);
     enableAlert(id);
-    advance(cfg.alert.workStartWindow + 1);
+    advance(60_000);
 
     entry.terminal.emitInput('\x1b[<65;10;20M');
     advance(1_500);
@@ -867,7 +802,7 @@ describe('terminal-registry alert behavior', () => {
     }
     advance(12_000);
 
-    expect(getActivity(id)).toMatchObject({ status: 'NOTHING_TO_SHOW', todo: false });
+    expect(getActivity(id)).toMatchObject({ episode: null, todo: false });
   });
 
   it('Story 13: multiple sessions ring independently', () => {
@@ -875,10 +810,8 @@ describe('terminal-registry alert behavior', () => {
     const beta = 'story-13-b';
     createSession(alpha);
     createSession(beta);
-    // One rule, two sessions running it — enabling on alpha covers beta.
     enableAlert(alpha);
-    runCommand(beta);
-    expect(getActivity(beta).watchingEnabled).toBe(true);
+    enableAlert(beta);
 
     driveToRingingNeedsAttention(alpha);
     driveToRingingNeedsAttention(beta);
@@ -887,11 +820,11 @@ describe('terminal-registry alert behavior', () => {
     clickSession(beta);
 
     expect(getActivity(alpha)).toMatchObject({
-      status: 'NOTHING_TO_SHOW',
+      episode: null,
       todo: true,
     });
     expect(getActivity(beta)).toMatchObject({
-      status: 'NOTHING_TO_SHOW',
+      episode: null,
       todo: true,
     });
   });
@@ -907,14 +840,10 @@ describe('terminal-registry alert behavior', () => {
     disposeSession(id);
     expect(getActivity(id)).toEqual(DEFAULT_ACTIVITY_STATE);
 
-    // The rule outlives the Session, so the replacement watches immediately.
+    // The replacement starts over, and rings for itself.
     createSession(id);
-    runCommand(id);
-    expect(getActivity(id).watchingEnabled).toBe(true);
-    driveToBusy(id);
-    leaveSession();
-    advance(2_000);
-    advance(3_000);
+    enableAlert(id);
+    driveToRingingNeedsAttention(id);
 
     expect(getActivity(id)).toMatchObject({
       status: 'ALERT_RINGING',
@@ -942,7 +871,7 @@ describe('terminal-registry alert behavior', () => {
     try {
       entry.terminal.emitInput(input);
       expect(write.mock.calls).toEqual([[id, input, { userInput: true }]]);
-      expect(getActivity(id)).toMatchObject({ status: 'NOTHING_TO_SHOW', todo: false });
+      expect(getActivity(id)).toMatchObject({ episode: null, todo: false });
     } finally {
       write.mockRestore();
     }
@@ -1015,7 +944,7 @@ describe('terminal-registry alert behavior', () => {
     fakePlatform.sendOutput(id, '\x07');
     expect(getActivity(id)).toMatchObject({ status: 'ALERT_RINGING', todo: false });
     await paste(id);
-    expect(getActivity(id)).toMatchObject({ status: 'WATCHING_DISABLED', todo: false });
+    expect(getActivity(id)).toMatchObject({ status: 'IDLE', todo: false });
   });
 
   it('acknowledges nothing for a click on a browser Surface, keeping its TODO', () => {
@@ -1059,63 +988,6 @@ describe('terminal-registry alert behavior', () => {
     expect(received).toEqual(['\x1b[A', 'a']);
   });
 
-  it('removing the rule while ringing keeps a TODO the pane already had', () => {
-    const id = 'disable-keeps-todo';
-    createSession(id);
-    enableAlert(id);
-    toggleSessionTodo(id);
-
-    driveToRingingNeedsAttention(id);
-    setCommandWatched('longtask', false);
-
-    expect(getActivity(id)).toMatchObject({
-      status: 'WATCHING_DISABLED',
-      todo: true,
-    });
-  });
-
-  it('a rule turns watching on for every session running that command', () => {
-    const alpha = 'alert-rule-spread-a';
-    const beta = 'alert-rule-spread-b';
-    createSession(alpha);
-    createSession(beta);
-    runCommand(alpha, 'claude --resume');
-    runCommand(beta, '/usr/local/bin/claude');
-
-    setCommandWatched('claude', true);
-
-    expect(getWatchedCommandsSnapshot()).toEqual(['claude']);
-    expect(getActivity(alpha).watchingEnabled).toBe(true);
-    expect(getActivity(beta).watchingEnabled).toBe(true);
-
-    // Removing it anywhere removes it everywhere.
-    setCommandWatched('claude', false);
-    expect(getActivity(alpha).watchingEnabled).toBe(false);
-    expect(getActivity(beta).watchingEnabled).toBe(false);
-  });
-
-  it('the alert action never edits a rule, whatever is running', () => {
-    const id = 'alert-action-keeps-rule';
-    createSession(id);
-    enableAlert(id);
-    driveToBusy(id);
-
-    dismissSessionAlert(id);
-
-    expect(getWatchedCommandsSnapshot()).toEqual(['longtask']);
-    expect(getActivity(id)).toMatchObject({ status: 'BUSY', todo: false });
-  });
-
-  it('the alert action at a prompt creates no rule', () => {
-    const id = 'alert-action-no-command';
-    createSession(id);
-
-    dismissSessionAlert(id);
-
-    expect(getActivity(id).watchingEnabled).toBe(false);
-    expect(getWatchedCommandsSnapshot()).toEqual([]);
-  });
-
   it('the alert action leaves a Session an acknowledgement already quieted alone', () => {
     const id = 'displayed-ringing-dismiss';
     createSession(id);
@@ -1125,15 +997,14 @@ describe('terminal-registry alert behavior', () => {
     clickSession(id);
 
     expect(getActivity(id)).toMatchObject({
-      status: 'NOTHING_TO_SHOW',
+      episode: null,
       todo: true,
     });
 
     dismissSessionAlert(id);
 
-    expect(getWatchedCommandsSnapshot()).toEqual(['longtask']);
     expect(getActivity(id)).toMatchObject({
-      status: 'NOTHING_TO_SHOW',
+      episode: null,
       todo: true,
     });
   });

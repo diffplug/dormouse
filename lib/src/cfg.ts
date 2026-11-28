@@ -14,37 +14,19 @@ export const cfg = {
     paused: false,
   },
   alert: {
-    /** ms — enough elapsed time to treat ongoing output as a possible busy transition. */
-    busyCandidateGap: 1_500,
-    /** ms — additional evidence window before calling the Session BUSY. */
-    busyConfirmGap: 500,
-    /** ms — silence after BUSY before suspecting completion. */
-    mightNeedAttention: 2_000,
-    /** ms — further silence in MIGHT_NEED_ATTENTION before a settle. */
-    needsAttentionConfirm: 3_000,
-    /** ms — after input reaches the program, how long its output may still
-     * begin a busy run. Output that begins later — a repaint on focus or
-     * resize, a status-line tick — is not work. */
-    workStartWindow: 5_000,
+    /** ms — how long an await with nothing running waits for a command or work to start before it resolves `idle`. */
+    awaitGrace: 2_000,
     /** ms — default inactivity timeout: presence lapses this long after the last typing, mouse, or scroll input. */
     inactivityTimeout: 15_000,
     /** ms — after a viewer leaves, how long another viewer's own report has to
      * land before a held completion counts as left behind: a VS Code webview's
      * blur and its window's focus change arrive in no fixed order. */
     leaveGrace: 1_000,
-    /** ms — how long a progress cycle's end waits before it counts: an agent
-     * can end one cycle and open the next at once when queued work starts a
-     * new turn, which is no completion. */
-    progressEndGrace: 3_000,
     /** ms — shared grace period for keystroke echo AND fast command completions.
      * Both are intentionally suppressed: completions inside it neither ring nor
      * wait to ring on inactivity. Keep these effects coupled; there is no separate
      * minimum command runtime (product decision, 2026-09-24). */
     echoWindow: 750,
-    /** ms — after a user verb clears a ring or a hold, how long a report with
-     * no work since is a receipt rather than a new summons. Covers the idle
-     * notice Claude Code sends about a minute after a turn ends. */
-    acknowledgedFor: 180_000,
     /** When true, the ALERT_RINGING alarm pulse animations are frozen at T=0 (for deterministic visual snapshots). */
     ringingPaused: false,
   },

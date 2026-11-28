@@ -152,6 +152,36 @@ export function workingProgress(records: readonly ProgramRecord[]): { progress: 
   return working ? { progress: null } : null;
 }
 
+/** The one status `dor list` shows for a Session: its blocked record, else
+ *  an error, else a done one, else `working` with its percentage; null with none of those. */
+export interface ProgramSummary {
+  state: ProgramAttentionState | 'working';
+  kind: BlockedKind | null;
+  progress: number | null;
+}
+
+export function programSummary(records: readonly ProgramRecord[], phase: ProgramPhase, progress: number | null): ProgramSummary | null {
+  const record = attentionRecord(records);
+  if (record) return { state: record.state as ProgramAttentionState, kind: record.kind, progress: null };
+  return phase === 'working' ? { state: 'working', kind: null, progress } : null;
+}
+
+const BLOCKED_KINDS: readonly BlockedKind[] = ['permission', 'question', 'auth'];
+
+/** `value` as an attention status, or null when it is not one: the shape a persisted `OSC 7501` notification must carry. */
+export function normalizeProgramAttention(value: unknown): ProgramAttention | null {
+  if (!value || typeof value !== 'object') return null;
+  const { state, kind } = value as Record<string, unknown>;
+  if (!(ATTENTION_ORDER as readonly unknown[]).includes(state)) return null;
+  if (kind === null || kind === undefined) return { state: state as ProgramAttentionState, kind: null };
+  if (state !== 'blocked' || !(BLOCKED_KINDS as readonly unknown[]).includes(kind)) return null;
+  return { state, kind: kind as BlockedKind };
+}
+
+export function isAttentionState(state: ProgramState): state is ProgramAttentionState {
+  return (ATTENTION_ORDER as readonly string[]).includes(state);
+}
+
 /** The fixed English phrase UI shows for an attention status; a program's own text never replaces it. */
 export function programStatusPhrase(status: ProgramAttention): string {
   if (status.state === 'done') return 'Finished';

@@ -530,12 +530,7 @@ export interface PlatformAdapter {
   notifySessionFlushComplete(requestId: string): void;
 
   // Alert management: a Session's alert state follows its PTY — `writePty`'s
-  // `userInput` acknowledges, any write but a terminal reply lets output start
-  // work, a kill removes it.
-  /** Offer persisted WATCHING rules as the host's startup seed. */
-  alertSetWatchedCommands(names: string[]): void;
-  /** Mutate one bare-command WATCHING rule without replacing unrelated rules. */
-  alertSetCommandWatched(name: string, watched: boolean): void;
+  // `userInput` acknowledges, a kill removes it.
   /**
    * Push alarm settings to the host. `seed: true` offers them as the startup
    * seed, which a multi-webview host accepts only once; `seed: false` is a user
@@ -576,8 +571,6 @@ export interface PlatformAdapter {
   // in a `Set` and re-registration is idempotent. Add the pair back if a
   // caller ever needs to unsubscribe.
   onAlertState(handler: (detail: AlertStateDetail) => void): void;
-  /** Receive the host's canonical WATCHING rule snapshot. */
-  onWatchedCommands(handler: (names: string[]) => void): void;
   /** Receive the host's canonical alarm settings. */
   onAlertSettings(handler: (settings: AlertSettings) => void): void;
   /** Receive each spoken alarm the host scheduled, to speak. */

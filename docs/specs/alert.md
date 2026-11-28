@@ -35,7 +35,7 @@ Beside it, `phase`, `progress`, and `records` (Program status).
 
 **Persist only** `todo` and the sanitized `notification` (plus `status` for diagnostics):
 
-- **Must persist an unacknowledged ring as a TODO** with its detail.
+- **Must persist an unacknowledged ring as a TODO** with its detail, unless that detail is blocked.
 - Every spawn starts the id's alert state over; a cold restore carries those two on the pane's spawn (`SpawnPtyOptions.alert`), seeded before the PTY spawns, and a live resume keeps the host's. **Never recreate a ring, a progress cycle, a record, or a command-exit arm on restore.**
 - **Must read a notification this build cannot validate as none, keeping the pane** (rationale).
 
@@ -189,10 +189,10 @@ stateDiagram-v2
 stateDiagram-v2
   state "Output tracker" as Tracker {
     [*] --> Quiet
-    Quiet --> Busy: output while gated
+    Quiet --> Busy: output while gated, kept up past the busy delay
     Busy --> Busy: output
     Busy --> Quiet: silence
-    Busy --> Quiet: a command boundary, or reporting starts
+    Busy --> Quiet: a command boundary, a host interrupt, or reporting starts
   }
 ```
 
@@ -374,7 +374,7 @@ stateDiagram-v2
   }
 ```
 
-- **A hold must set TODO at once**, unless its detail is blocked (Program status); a forgotten hold keeps its TODO (rationale).
+- **A hold must set TODO at once**, unless its detail is blocked (Program status), and as soon as it stops showing a blocked record; a forgotten hold keeps its TODO (rationale).
 
 Source of truth: `dispatchCompletion` in `lib/src/lib/alert-manager.ts`. Pinned by `lib/src/lib/alert-engagement.test.ts`.
 
@@ -464,6 +464,7 @@ A record `blocked`, `done`, or `error` is an *attention record*; urgency runs bl
 ### Output tracker
 
 - **Must feed only `phase`**, and through `stopped` an await: never a ring, hold, TODO, or notification (rationale).
+- **Must turn Busy only on sustained painting output, never on one chunk** (rationale).
 - **Must count output only while gated**: the foreground command's key names a `CODING_AGENTS` command and the Session is not reporting (rationale).
 - **Must derive the key only from the shell-reported command line through `commandWatchKey`**, never the display title or keystroke fallback (`docs/specs/terminal-state.md` → Shell-integration injection; rationale); a shell that reports none never runs the tracker. **Never route the keystroke fallback into the `AlertManager`** (rationale).
 - **Must count only output that changes the screen**: a chunk of only queries, mode and color changes, or cursor motion is not output (rationale), nor are theme changes, remounts, DOM reparenting, or selection.
@@ -653,7 +654,7 @@ Where it surfaces is host-specific:
 
 **Must show `phase` in the status slot after the title** of the pane header, the Door, and the Workspace tab (the union's) — the working or blocked indicator, nothing while null; done and failed show only as the ring, then the TODO pill. The fail glyph (`docs/specs/terminal-state.md` → Header Derivation) also shows while any record is `error`, and while `blocked` the most urgent blocked record's `msg` replaces the secondary label.
 
-**Must keep context alert controls scoped to the source**, with TODO, notification detail, and every record, named by its `title`, else `app`, else the command's title, with its state, `msg`, and blocked kind or percentage. **Must suppress aux terminal alerting until promotion, including after exit**: no completion dispatch (await, ring, TODO, speech, push), protocol report, acknowledgement, or TODO control, and only the default state published. An aux terminal still tracks its command, records, and output tracker, so promotion publishes their state; it never replays a suppressed event (rationale).
+**Must keep context alert controls scoped to the source**, with TODO, notification detail, and every record, named by its `title`, else `app`, else the command's title, with its state, `msg`, and blocked kind or percentage. **Must suppress aux terminal alerting until promotion, including after exit**: no completion dispatch (await, ring, TODO, speech, push), protocol report, acknowledgement, or TODO control, and only the default state published. An aux terminal still tracks its command, records, progress cycle, and output tracker, so promotion publishes their state; it never replays a suppressed event (rationale).
 
 **Must wear the alarm treatment on every ringing terminal Pane**, labelled only once the speech sink acts. Its look and motion — one arrival burst per episode, never replayed by a remount — live at `AlertRingIndicator` and `useAlertRingBurst`; its layering: `docs/specs/layout.md` → Alarm overlay.
 

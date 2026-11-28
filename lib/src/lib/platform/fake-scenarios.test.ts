@@ -6,7 +6,6 @@ import {
   SCENARIO_ANSI_COLORS,
   SCENARIO_FAST_OUTPUT,
 } from '../../stories/fake-scenarios';
-import { makeAlertScenario } from '../alert-manager-test-utils';
 import type { FakeScenario } from './fake-adapter';
 
 function validateScenario(scenario: FakeScenario) {
@@ -100,52 +99,6 @@ describe('Fake Scenarios', () => {
       validateScenario(flat);
       expect(flat.chunks).toHaveLength(1);
       expect(flat.chunks[0].data).toContain('ls -la');
-    });
-  });
-
-  describe('makeAlertScenario', () => {
-    it('converts absolute output times into relative delays', () => {
-      expect(
-        makeAlertScenario([
-          { at: 0, data: 'prompt> ' },
-          { at: 1_200, data: 'still working...' },
-          { at: 2_400, data: 'done' },
-        ]),
-      ).toEqual({
-        name: 'alert-scenario',
-        chunks: [
-          { delay: 0, data: 'prompt> ' },
-          { delay: 1_200, data: 'still working...' },
-          { delay: 1_200, data: 'done' },
-        ],
-        exitCode: undefined,
-      });
-    });
-
-    it('preserves name and exitCode options', () => {
-      expect(
-        makeAlertScenario(
-          [{ at: 250, data: 'done' }],
-          { name: 'custom', exitCode: 7 },
-        ),
-      ).toEqual({
-        name: 'custom',
-        chunks: [{ delay: 250, data: 'done' }],
-        exitCode: 7,
-      });
-    });
-
-    it('rejects empty chunk lists', () => {
-      expect(() => makeAlertScenario([])).toThrow('makeAlertScenario requires at least one chunk');
-    });
-
-    it('rejects chunks that go backwards in time', () => {
-      expect(() =>
-        makeAlertScenario([
-          { at: 500, data: 'first' },
-          { at: 400, data: 'second' },
-        ]),
-      ).toThrow('Chunk 1 is earlier than the previous chunk');
     });
   });
 });

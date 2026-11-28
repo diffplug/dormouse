@@ -1080,20 +1080,20 @@ describe('Wall on the Lath engine', () => {
     const ceilingError = 'timeoutMs must be a positive number no greater than 86400000';
 
     let noCeiling: AwaitResult | undefined;
-    await act(async () => { noCeiling = await request({ surface: 'surface:1', until: 'quiet' }); });
+    await act(async () => { noCeiling = await request({ surface: 'surface:1', until: 'rest' }); });
     expect(noCeiling).toEqual({ ok: false, error: ceilingError });
 
     // Above the 24h cap the ceiling would overflow `setTimeout`'s signed 32-bit
     // delay and fire at once, so it is refused rather than silently instant.
     let hugeCeiling: AwaitResult | undefined;
-    await act(async () => { hugeCeiling = await request({ surface: 'surface:1', until: 'quiet', timeoutMs: 3_000_000_000 }); });
+    await act(async () => { hugeCeiling = await request({ surface: 'surface:1', until: 'rest', timeoutMs: 3_000_000_000 }); });
     expect(hugeCeiling).toEqual({ ok: false, error: ceilingError });
 
     // A real park against the fake adapter's AlertManager. Nothing is running, so
     // the 5ms ceiling beats the 2s grace window and the host reports `timeout` —
     // with its own measurement of the wait, which the handler passes through.
     let timedOut: AwaitResult | undefined;
-    await act(async () => { timedOut = await request({ surface: 'surface:1', until: 'quiet', timeoutMs: 5 }); });
+    await act(async () => { timedOut = await request({ surface: 'surface:1', until: 'rest', timeoutMs: 5 }); });
     expect(timedOut?.ok).toBe(true);
     expect(timedOut?.result).toMatchObject({
       outcome: 'timeout',
@@ -1112,7 +1112,7 @@ describe('Wall on the Lath engine', () => {
     await act(async () => {
       window.dispatchEvent(new CustomEvent('dormouse:control-request', { detail: {
         method: SURFACE_CONTROL_METHODS.await,
-        params: { surface: 'surface:1', until: 'quiet', timeoutMs: 60_000 },
+        params: { surface: 'surface:1', until: 'rest', timeoutMs: 60_000 },
         signal: AbortSignal.abort(),
         respond,
       } }));

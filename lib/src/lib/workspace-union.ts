@@ -1,3 +1,4 @@
+import type { ProgramPhase } from './program-status';
 import type { ActivityState } from './session-activity-store';
 
 /**
@@ -10,7 +11,9 @@ export interface WorkspaceUnion {
   ringing: boolean;
   /** Any member Surface (terminal or browser) has `todo === true`. */
   todo: boolean;
-  /** Number of member Surfaces owing attention (ringing or todo); each counts once. */
+  /** `blocked` if any member is, else `working` if any member is, else null. */
+  phase: ProgramPhase;
+  /** Number of member Surfaces owing attention (ringing, todo, or blocked); each counts once. */
   count: number;
   /** When this Workspace started ringing: the earliest ringing member's episode
    *  start, or `null` when none rings. The union's own summons, not a member's. */
@@ -20,8 +23,8 @@ export interface WorkspaceUnion {
 /**
  * Project the union over a Workspace's member Surfaces. `surfaceIds` are the
  * Workspace's panes + doors; `activity` is `getActivitySnapshot()`. Surfaces
- * with no activity entry contribute nothing. A Surface that is both ringing and
- * TODO is counted once.
+ * with no activity entry contribute nothing. A Surface that is ringing, TODO,
+ * and blocked at once is counted once.
  */
 export function computeWorkspaceUnion(
   surfaceIds: Iterable<string>,
@@ -29,6 +32,7 @@ export function computeWorkspaceUnion(
 ): WorkspaceUnion {
   let ringing = false;
   let todo = false;
+  let phase: ProgramPhase = null;
   let count = 0;
   let ringingSince: number | null = null;
   for (const id of surfaceIds) {
@@ -38,22 +42,27 @@ export function computeWorkspaceUnion(
     const isTodo = state.todo === true;
     if (isRinging) ringing = true;
     if (isTodo) todo = true;
-    if (isRinging || isTodo) count += 1;
+    const isBlocked = state.phase === 'blocked';
+    if (isBlocked) phase = 'blocked';
+    else if (state.phase === 'working' && phase === null) phase = 'working';
+    if (isRinging || isTodo || isBlocked) count += 1;
     // The earliest start, so a second Session joining an already-ringing
     // Workspace does not restart the tab's arrival burst.
     if (isRinging && state.episode && (ringingSince === null || state.episode.startedAt < ringingSince)) {
       ringingSince = state.episode.startedAt;
     }
   }
-  return { ringing, todo, count, ringingSince };
+  return { ringing, todo, phase, count, ringingSince };
 }
 
 /**
- * The member a Workspace tab's TODO pill enters next: the first after
- * `current` in `order` whose Activity has `todo === true`, wrapping, so
- * `current` itself comes last; from the start when `current` is null or not a
- * member; null when no member has a TODO. `order` is the Wall's member order
- * (`WallHandle.surfaceIds`). Reads only — it never touches a TODO.
+ * The member a Workspace tab's TODO pill enters next: another blocked member
+ * first, else one with `todo === true`, else `current` if it is blocked — the
+ * first after `current` in `order`, wrapping; from the start when `current` is
+ * null or not a member; null when no member is either. Skipping a blocked
+ * `current` keeps the pill moving, since entering a blocked member clears
+ * nothing. `order` is the Wall's member order (`WallHandle.surfaceIds`). Reads
+ * only — it never touches a TODO.
  */
 export function nextTodoMember(
   order: readonly string[],
@@ -61,9 +70,16 @@ export function nextTodoMember(
   activity: Map<string, ActivityState>,
 ): string | null {
   const start = current === null ? -1 : order.indexOf(current);
-  for (let step = 1; step <= order.length; step++) {
-    const id = order[(start + step) % order.length];
-    if (activity.get(id)?.todo === true) return id;
-  }
-  return null;
+  const next = (wanted: (state: ActivityState) => boolean, steps = order.length): string | null => {
+    for (let step = 1; step <= steps; step++) {
+      const id = order[(start + step) % order.length];
+      const state = activity.get(id);
+      if (state && wanted(state)) return id;
+    }
+    return null;
+  };
+  const blocked = (state: ActivityState) => state.phase === 'blocked';
+  return next(blocked, start === -1 ? order.length : order.length - 1)
+    ?? next((state) => state.todo === true)
+    ?? next(blocked);
 }

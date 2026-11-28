@@ -49,7 +49,6 @@ describe('VS Code session alert persistence', () => {
     const merged = mergeAlertStates(session, new Map([
       ['terminal-a', liveAlert({
         status: 'ALERT_RINGING',
-        watchingEnabled: true,
         todo: true,
         awaited: true,
         episode: { id: 'episode-live', startedAt: 0 },
@@ -65,10 +64,9 @@ describe('VS Code session alert persistence', () => {
 
   it('strips transient alert fields from browser and terminal fallbacks during host refresh', async () => {
     const staleAlert = {
-      status: 'NOTHING_TO_SHOW' as const,
+      status: 'IDLE' as const,
       todo: true,
       notification: null,
-      watchingEnabled: true,
       awaited: true,
       episode: { id: 'episode-stale', startedAt: 0 },
     };
@@ -84,8 +82,8 @@ describe('VS Code session alert persistence', () => {
 
     const saved = store.read() as PersistedSession;
     expect(saved.panes.map((pane) => pane.alert)).toEqual([
-      { status: 'NOTHING_TO_SHOW', todo: true, notification: null },
-      { status: 'NOTHING_TO_SHOW', todo: true, notification: null },
+      { status: 'IDLE', todo: true, notification: null },
+      { status: 'IDLE', todo: true, notification: null },
     ]);
   });
 

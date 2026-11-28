@@ -62,7 +62,7 @@ export interface TerminalContextViewProps {
   workspaceMove?: ReactNode;
   navigation?: ReactNode;
   titleSources: { source: string; value: string; note?: string }[];
-  scan: ContextScan; watchRule?: string | null; watching: boolean; todo: boolean;
+  scan: ContextScan; todo: boolean;
   notification?: { title: string | null; body: string | null } | null;
   /** What a Tool is running, absent at its prompt. */
   runningCommand?: string;
@@ -74,7 +74,7 @@ export interface TerminalContextViewProps {
   explorerLabel: string; canExplore: boolean; canIframe: boolean;
   children: ReactNode;
   onClose(): void; onCopyId: Action; onCopyPath: Action; onExplore: Action;
-  onWatch(): void; onTodo(): void; onPort(entry: PortUrlEntry, mode: PortMode): void | Promise<void>;
+  onTodo(): void; onPort(entry: PortUrlEntry, mode: PortMode): void | Promise<void>;
   onReset: Action; onPromote: Action;
   /** Whether Reset asks first; under Labs it makes the old aux terminal a pending kill instead. Default true. */
   resetAsks?: boolean;
@@ -563,9 +563,6 @@ export function TerminalContextView(p: TerminalContextViewProps) {
           </div>
           {/* Stacked beside the rows they belong to, so they cost no height. */}
           <div data-context-alerts className="flex flex-wrap items-center gap-x-2 @[20rem]:grid @[20rem]:gap-x-1 @[20rem]:grid-cols-[auto_auto] @[20rem]:justify-items-end">
-            {p.watchRule
-              ? <KeyedSwitch text={`watch ${p.watchRule}`} shortcut={CONTEXT_KEYS.watch} on={p.watching} onToggle={p.onWatch} label={`Watch all ${p.watchRule} commands`} />
-              : <span className="col-span-2 flex h-6 items-center text-muted" title="No command running">no command</span>}
             <KeyedSwitch text="TODO" shortcut={CONTEXT_KEYS.todo} on={p.todo} onToggle={p.onTodo} label="TODO" />
           </div>
         </div></div>

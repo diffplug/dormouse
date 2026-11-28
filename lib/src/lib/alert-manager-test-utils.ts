@@ -3,14 +3,10 @@
  * (`alert-manager.test.ts`, `alert-engagement.test.ts`,
  * `alert-resumed-output.test.ts`, the host suites). Each driver takes the
  * manager it drives and runs under fake timers.
- *
- * Timing from cfg.alert: busyCandidateGap=1500, busyConfirmGap=500,
- * mightNeedAttention=2000, needsAttentionConfirm=3000, workStartWindow=5000.
  */
 import { vi } from 'vitest';
-import { cfg } from '../cfg';
 import type { ActivityNotification, AlertManager } from './alert-manager';
-import type { FakeScenario } from './platform';
+import type { ProgramRecord, ProgramReport, ProgramState } from './program-status';
 
 /** The viewer a suite reports for when one renderer realm is enough. */
 export const VIEWER = 'viewer';
@@ -33,15 +29,9 @@ export function goIdle(manager: AlertManager, id: string, viewer = VIEWER): void
   manager.setViewer(viewer, { present: false, focusId: id }, 'idle');
 }
 
-/** A key the user presses, through the human-input path: acknowledged, and output may start work. */
+/** A key the user presses, through the human-input path: acknowledged with input. */
 export function press(manager: AlertManager, id: string): void {
   manager.onWrite(id, 'x', { userInput: true });
-}
-
-/** A write that sets the program working — Enter, a `dor send`, a launch — and its first output. */
-export function work(manager: AlertManager, id: string): void {
-  manager.onWrite(id, '\r');
-  manager.onData(id);
 }
 
 /** Start `commandLine` the way a typed command starts: the Enter that runs it,
@@ -83,72 +73,31 @@ export function armCommandExit(manager: AlertManager, id: string, commandLine = 
   leave(manager);
 }
 
-/** Work, then a second output burst across the busy-candidate gap: NOTHING_TO_SHOW -> MIGHT_BE_BUSY. */
-export function driveToCandidate(manager: AlertManager, id: string): void {
-  work(manager, id);
-  vi.advanceTimersByTime(1_600);
+/** An `OSC 7501` record: the root unless `fields` names an `id`. */
+export function programRecord(state: ProgramState, fields: Partial<ProgramRecord> = {}): ProgramRecord {
+  return { id: '', state, kind: null, progress: null, app: null, title: null, msg: null, ...fields };
+}
+
+/** One `OSC 7501` report setting a record, as the parser hands it over. */
+export function setRecord(state: ProgramState, fields: Partial<ProgramRecord> = {}): ProgramReport {
+  return { op: 'set', record: programRecord(state, fields) };
+}
+
+/** The program reports `state` for a record (the root unless `fields.id`). */
+export function report(manager: AlertManager, id: string, state: ProgramState, fields: Partial<ProgramRecord> = {}): void {
+  manager.applyProgramReport(id, setRecord(state, fields));
+}
+
+/** Painting output every `every` ms for `ms`: sustained, so the output tracker turns busy. */
+export function paint(manager: AlertManager, id: string, ms = 1_200, every = 100): void {
   manager.onData(id);
-}
-
-/** A candidate, then the output that confirms it: NOTHING_TO_SHOW -> BUSY. */
-export function driveToBusy(manager: AlertManager, id: string): void {
-  driveToCandidate(manager, id);
-  manager.onData(id);
-}
-
-/** A progress cycle's end waits out its grace and counts. */
-export function progressEndStands(): void {
-  vi.advanceTimersByTime(cfg.alert.progressEndGrace);
-}
-
-/** Silence through both quiet windows: BUSY -> MIGHT_NEED_ATTENTION -> settled. */
-export function settle(): void {
-  vi.advanceTimersByTime(2_000);
-  vi.advanceTimersByTime(3_000);
-}
-
-/** One output chunk a second for `ms`, which never lets the Session go quiet. */
-export function heartbeat(manager: AlertManager, id: string, ms: number): void {
-  for (let elapsed = 0; elapsed < ms; elapsed += 1_000) {
-    vi.advanceTimersByTime(1_000);
+  for (let elapsed = 0; elapsed < ms; elapsed += every) {
+    vi.advanceTimersByTime(every);
     manager.onData(id);
   }
 }
 
-export interface AlertScenarioChunk {
-  at: number;
-  data: string;
-}
-
-export interface AlertScenarioOptions {
-  name?: string;
-  exitCode?: number;
-}
-
-/** Build a fake scenario from absolute event times for alert-focused tests. */
-export function makeAlertScenario(
-  chunks: readonly AlertScenarioChunk[],
-  options?: AlertScenarioOptions,
-): FakeScenario {
-  if (chunks.length === 0) {
-    throw new Error('makeAlertScenario requires at least one chunk');
-  }
-
-  let previousAt = 0;
-  return {
-    name: options?.name ?? 'alert-scenario',
-    chunks: chunks.map((chunk, index) => {
-      if (!Number.isFinite(chunk.at) || chunk.at < 0) {
-        throw new Error(`Chunk ${index} has an invalid "at" value`);
-      }
-      if (chunk.at < previousAt) {
-        throw new Error(`Chunk ${index} is earlier than the previous chunk`);
-      }
-
-      const delay = index === 0 ? chunk.at : chunk.at - previousAt;
-      previousAt = chunk.at;
-      return { delay, data: chunk.data };
-    }),
-    exitCode: options?.exitCode,
-  };
+/** Silence long enough for the output tracker to go quiet. */
+export function fallQuiet(): void {
+  vi.advanceTimersByTime(2_000);
 }

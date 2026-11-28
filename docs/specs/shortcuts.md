@@ -91,7 +91,7 @@ Live and labeled only when a command key opened the context, while in command mo
 | `p` | Choose a port |
 | `1`–`5` | Port launch actions shown, in row order |
 | `+` | Show overflowed port actions |
-| `a` / `t` | Toggle Watch / TODO |
+| `t` | Toggle TODO |
 | `!` | Show and focus the terminal |
 | `k` | Keep open (preview slot) |
 | `[` / `]` | Tool document Back / Forward |

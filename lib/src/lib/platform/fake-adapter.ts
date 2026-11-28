@@ -80,7 +80,6 @@ export class FakePtyAdapter implements PlatformAdapter {
         if (this.alertManager.has(id)) this.alerts.onEvent('alert:state', { id, ...this.alertManager.getState(id) });
       }
     },
-    resendWatchedCommands: (names) => void this.alerts.onEvent('alert:watchedCommands', { names }),
     resendSettings: (settings) => void this.alerts.onEvent('alert:settings', { settings }),
   };
 
@@ -129,7 +128,6 @@ export class FakePtyAdapter implements PlatformAdapter {
     const stops = [
       host.onSpeak((speak) => void this.alerts.onEvent('alert:speak', speak)),
       host.manager.onStateChange((id, state) => void this.alerts.onEvent('alert:state', { id, ...state })),
-      host.watched.subscribe((names) => void this.alerts.onEvent('alert:watchedCommands', { names })),
       host.settings.subscribe((settings) => void this.alerts.onEvent('alert:settings', { settings })),
     ];
     this.alertHost = host;

@@ -1,33 +1,39 @@
 import { createAlertEpisode, type AlertEpisode } from './alert-episode';
-import { QuiesceDetector, type QuiesceStatus } from './quiesce-detector';
 import { cfg } from '../cfg';
-import { inputCanStartWork } from './terminal-report-filter';
+import { CODING_AGENTS } from './coding-agents';
+import { OutputActivity } from './output-activity';
+import {
+  attentionRecord,
+  createProgramRecords,
+  isAttentionState,
+  normalizeProgramAttention,
+  workingProgress,
+  type ProgramAttention,
+  type ProgramPhase,
+  type ProgramRecord,
+  type ProgramRecords,
+  type ProgramReport,
+} from './program-status';
 import {
   commandWatchKey,
   resolveCommandStart,
-  watchRuleFor,
   DEFAULT_COMMAND_TITLE,
   type TerminalSemanticEvent,
 } from './terminal-state';
 
-/**
- * The public Activity status: the detector's own states when WATCHING is on,
- * plus the manager-level projections (`docs/specs/alert.md` -> Public State).
- */
-export type SessionStatus =
-  | QuiesceStatus
-  | 'WATCHING_DISABLED'
-  | 'ALERT_RINGING'
-  | 'OSC_NOTIF_BUSY'
-  | 'COMMAND_EXIT_ARMED';
+/** The public Activity status (`docs/specs/alert.md` -> Public State). */
+export type SessionStatus = 'ALERT_RINGING' | 'COMMAND_EXIT_ARMED' | 'IDLE';
 
-export const ACTIVITY_NOTIFICATION_SOURCES = ['OSC 9', 'OSC 9;4', 'OSC 99', 'OSC 777', 'BEL', 'COMMAND_EXIT', 'WATCHING'] as const;
+export const ACTIVITY_NOTIFICATION_SOURCES = ['OSC 7501', 'OSC 9', 'OSC 99', 'OSC 777', 'BEL', 'COMMAND_EXIT'] as const;
 export type ActivityNotificationSource = typeof ACTIVITY_NOTIFICATION_SOURCES[number];
 
 export interface ActivityNotification {
   source: ActivityNotificationSource;
   title: string | null;
   body: string | null;
+  /** `OSC 7501` only, and always there: the record's attention state and
+   *  kind, from which UI picks a fixed phrase (`programStatusPhrase`). */
+  status?: ProgramAttention;
 }
 
 /**
@@ -35,18 +41,21 @@ export interface ActivityNotification {
  * Clearing And TODO). Read through `richer`, never compared by hand.
  */
 const DETAIL_RANK: Record<ActivityNotificationSource, number> = {
+  'OSC 7501': 5,
   'OSC 9': 4,
   'OSC 99': 4,
   'OSC 777': 4,
   COMMAND_EXIT: 3,
-  'OSC 9;4': 2,
-  WATCHING: 1,
   BEL: 0,
 };
 
 /** `next`, unless `current` says more: at equal rank the later call wins. */
 function richer(current: ActivityNotification | null, next: ActivityNotification): ActivityNotification {
   return current !== null && DETAIL_RANK[current.source] > DETAIL_RANK[next.source] ? current : next;
+}
+
+function isBlockedDetail(detail: ActivityNotification | null): boolean {
+  return detail?.status?.state === 'blocked';
 }
 
 export type ProtocolProgressState = 'clear' | 'normal' | 'warning' | 'indeterminate' | 'error';
@@ -56,99 +65,31 @@ export interface ProtocolProgressUpdate {
   percent: number | null;
 }
 
-type ActiveProtocolProgressState = 'normal' | 'warning' | 'indeterminate';
-
-interface ActiveProtocolProgress {
-  state: ActiveProtocolProgressState;
-  percent: number | null;
-  /** Set once the program has ended the cycle, until that end counts. */
-  end: PendingProgressEnd | null;
-}
-
-/** How a progress cycle ended. */
-type ProgressOutcome = 'complete' | 'warning' | 'error';
-
-/** A cycle's end, waiting out `cfg.alert.progressEndGrace` to see if it was one. */
-interface PendingProgressEnd {
-  outcome: ProgressOutcome;
-  percent: number | null;
-  timer: ReturnType<typeof setTimeout>;
-}
-
-/** A progress title by outcome: after the running command, or on its own. */
-const PROGRESS_TITLES: Record<ProgressOutcome, { afterCommand: string; alone: string }> = {
-  complete: { afterCommand: 'finished', alone: 'Progress complete' },
-  warning: { afterCommand: 'finished with a warning', alone: 'Progress warning' },
-  error: { afterCommand: 'reported an error', alone: 'Progress error' },
-};
-
-/** What raised a ring: a watched settle, a terminal report, or a command exit. */
-type RingSource = 'watching' | 'report' | 'exit';
-
-/** A source `SourceSet.sources` lists; `watching` carries state of its own. */
-type ListedRingSource = Exclude<RingSource, 'watching'>;
-
-/** The listed sources in escalation order: a report last, so it joins the
- *  ring an exit opened rather than opening one the exit then joins. */
-const LISTED_RING_SOURCES: readonly ListedRingSource[] = ['exit', 'report'];
-
-/** The `watching` source: the rule key that raised it, and whether work has
- *  arrived since it joined, which the detector cannot tell
- *  (`docs/specs/alert.md` -> Await). */
-interface WatchingSource {
-  key: string;
-  workSince: boolean;
-}
+/** What raised a ring: a program's status, a terminal report, or a command exit. */
+type RingSource = 'status' | 'report' | 'exit';
 
 /** The sources a ring holds, or held completions would raise. */
-interface SourceSet {
-  sources: ListedRingSource[];
-  /** Removing the rule that covers its key withdraws it. */
-  watching: WatchingSource | null;
-}
-
-function addSource(set: SourceSet, source: ListedRingSource | WatchingSource): void {
-  if (typeof source !== 'string') set.watching = source;
-  else if (!set.sources.includes(source)) set.sources.push(source);
-}
-
-/** Every source a set holds: `watching` first, then the escalation order. */
-function eachSource(set: SourceSet, visit: (source: ListedRingSource | WatchingSource) => void): void {
-  if (set.watching !== null) visit(set.watching);
-  for (const source of LISTED_RING_SOURCES) {
-    if (set.sources.includes(source)) visit(source);
-  }
-}
-
-/** Take `watching` off a set. Returns whether that left it empty. */
-function dropWatching(set: SourceSet): boolean {
-  set.watching = null;
-  return set.sources.length === 0;
+interface Latch {
+  sources: Set<RingSource>;
+  /** The richest detail its `report` and `exit` sources brought; null when
+   *  `status` is its only source, which derives its own (`latchDetail`). */
+  detail: ActivityNotification | null;
 }
 
 /** The one ring latch a Session holds (`docs/specs/alert.md` -> Public State). */
-interface Ring extends SourceSet {
+interface Ring extends Latch {
   episode: AlertEpisode;
-  /** What it shows, and what the TODO a look turns it into keeps. */
-  detail: ActivityNotification;
-}
-
-/**
- * Completions the user was looking at when they happened, already shown as
- * TODO (`docs/specs/alert.md` -> Completion events): the sources they would
- * raise if the user goes idle or leaves the host, and the richest detail among them.
- */
-interface HeldCompletion extends SourceSet {
-  detail: ActivityNotification;
 }
 
 interface CommandExitWatch {
   displayCommand: string;
-  /** `commandWatchKey` of the command line; null without one to key on. */
-  watchKey: string | null;
+  /** Its `commandWatchKey` names a `CODING_AGENTS` command: the output tracker may run. */
+  agent: boolean;
   /** Engaged at its start, or engaged or acknowledged since: its exit may ring. */
   seen: boolean;
 }
+
+const AGENT_COMMANDS: ReadonlySet<string> = new Set(CODING_AGENTS.flatMap((agent) => agent.commands));
 
 /** One renderer realm's report (`docs/specs/alert.md` -> Engagement). */
 export interface Engagement {
@@ -161,13 +102,22 @@ export interface Engagement {
  *  (`idle`), or its window blurred, hid, or ended (`leave`). */
 export type EngagementLapse = 'idle' | 'leave';
 
+/**
+ * The shape check a stored notification passes (`docs/specs/alert.md` -> Text
+ * And Security): never a sanitizer. An `OSC 7501` one needs its `status`; any
+ * other source this build does not know reads as none.
+ */
 export function normalizeActivityNotification(value: unknown): ActivityNotification | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
   const record = value as Record<string, unknown>;
   if (!(ACTIVITY_NOTIFICATION_SOURCES as readonly string[]).includes(record.source as string)) return null;
 
-  const title = normalizeNotificationTextField(record.title);
   const body = normalizeNotificationTextField(record.body);
+  if (record.source === 'OSC 7501') {
+    const status = normalizeProgramAttention(record.status);
+    return status ? { source: 'OSC 7501', title: null, body, status } : null;
+  }
+  const title = normalizeNotificationTextField(record.title);
   if (!title && !body) return null;
   return {
     source: record.source as ActivityNotificationSource,
@@ -182,9 +132,22 @@ function normalizeNotificationTextField(value: unknown): string | null {
   return trimmed.length > 0 ? trimmed : null;
 }
 
+/** The `status` detail of a record in an attention state. */
+function statusNotification(record: ProgramRecord): ActivityNotification {
+  return {
+    source: 'OSC 7501',
+    title: null,
+    body: record.msg,
+    status: { state: record.state as ProgramAttention['state'], kind: record.kind },
+  };
+}
+
 /** A Session finished something. Dispatched before any suppression or ring decision. */
 export type CompletionEvent =
-  | { kind: 'settled' }
+  /** A record landed in an attention state it was not in. */
+  | { kind: 'status'; status: ProgramAttention }
+  /** `phase` left `working` with no attention record standing: an await's alone. */
+  | { kind: 'stopped' }
   | {
       kind: 'commandFinished';
       displayCommand: string;
@@ -195,10 +158,10 @@ export type CompletionEvent =
   | { kind: 'notification'; notification: ActivityNotification };
 
 /** How much evidence of completion a parked `dor await` will accept. */
-export type AwaitUntil = 'quiet' | 'exit';
+export type AwaitUntil = 'rest' | 'exit';
 
 /** Why a resolved await stopped waiting. */
-export type AwaitCause = 'quiet' | 'exit' | 'bell' | 'idle';
+export type AwaitCause = 'blocked' | 'done' | 'error' | 'idle' | 'exit' | 'bell';
 
 export type AwaitOutcome =
   | { kind: 'resolved'; cause: AwaitCause; waitedMs: number }
@@ -222,8 +185,8 @@ export interface AwaitHandle {
   cancel(): void;
 }
 
-/** Detector floor for reaching BUSY; prevents a pre-output false idle. */
-export const AWAIT_GRACE_MS = cfg.alert.busyCandidateGap + cfg.alert.busyConfirmGap;
+/** How long an await with nothing running waits for something to start. */
+export const AWAIT_GRACE_MS = cfg.alert.awaitGrace;
 
 /** Host-side cap below `setTimeout`'s signed-32-bit overflow boundary. */
 export const MAX_AWAIT_TIMEOUT_MS = 24 * 60 * 60 * 1000;
@@ -232,9 +195,9 @@ export const MAX_AWAIT_TIMEOUT_MS = 24 * 60 * 60 * 1000;
 interface AwaitWaiter {
   /** Offer one completion. Returns whether this waiter woke on it. */
   offer(event: CompletionEvent): boolean;
-  /** The Session produced output (cancels a `quiet` grace window). */
-  onOutput(): void;
-  /** A foreground command started (cancels an `exit` grace window). */
+  /** `phase` became `working` (ends a `rest` grace window). */
+  onWorking(): void;
+  /** A foreground command started (ends any grace window). */
   onCommandStart(): void;
   /** The Session's PTY exited or the Session was removed. */
   die(): void;
@@ -245,48 +208,53 @@ export interface AlertState {
   /** The unresolved summons' delivery identity. */
   episode: AlertEpisode | null;
   status: SessionStatus;
-  watchingEnabled: boolean;
   /** Set by a look at a ring or by hand, never by a ring opening. */
   todo: boolean;
   /** The ring's detail while ringing, else the TODO's. */
   notification: ActivityNotification | null;
   /** At least one `dor await` is parked on this Session. Never persisted. */
   awaited: boolean;
+  /** What the header's status slot shows (`docs/specs/alert.md` -> Program status). */
+  phase: ProgramPhase;
+  /** While `working`, the percentage its source gave; else null. */
+  progress: number | null;
+  /** The Session's `OSC 7501` records: report order, root first. Never persisted. */
+  records: readonly ProgramRecord[];
 }
+
+const NO_RECORDS: readonly ProgramRecord[] = Object.freeze([]);
 
 export const DEFAULT_ALERT_STATE: AlertState = {
   episode: null,
-  status: 'WATCHING_DISABLED',
-  watchingEnabled: false,
+  status: 'IDLE',
   todo: false,
   notification: null,
   awaited: false,
+  phase: null,
+  progress: null,
+  records: NO_RECORDS,
 };
 
-/** One ring latch fed by three sources, an independent progress cycle, and an
- * always-on, non-latching detector. WATCHING gates detector projection. */
+/** One ring latch fed by three sources, the records it derives `status` from,
+ *  and the two working sources that only move `phase`. */
 interface AlertEntry {
-  /** Always-on output/silence detector. Never disposed before the entry is. */
-  detector: QuiesceDetector;
-  ring: Ring | null;
-  /**
-   * Until this instant, a user verb cleared a ring or a hold and no output has
-   * arrived since, so a report describes the state the user already
-   * acknowledged (`holdOrDeliver`). Opening a ring or starting a command
-   * forgets it (0), so it implies no ring. Bounded in time because output
-   * counts as work only near input: a program that reports on its own
-   * schedule would otherwise never ring again after one acknowledgement.
-   */
-  ackedUntil: number;
+  /** The output tracker: counts output only while `trackerGated`. */
+  tracker: OutputActivity;
+  records: ProgramRecords;
+  /** The reporting latch (`docs/specs/alert.md` -> Program status). */
+  reporting: boolean;
   /** The live `OSC 9;4` cycle. Never touches the ring, and the ring never touches it. */
-  progress: ActiveProtocolProgress | null;
+  progress: { percent: number | null } | null;
+  /** `phase` as last settled, so leaving `working` is seen once (`settle`). */
+  phase: ProgramPhase;
+  ring: Ring | null;
   commandExitWatch: CommandExitWatch | null;
   pendingCommandLine: string | null;
   todo: boolean;
   /** The TODO's detail: null without one. A ring shows its own instead. */
   notification: ActivityNotification | null;
   /** Completions withheld while engaged, already shown as TODO: rung if the user goes idle or leaves the host (`setViewer`), dropped if focus moves on. */
-  held: HeldCompletion | null;
+  held: Latch | null;
   /** Pending while the viewer that held it has left, until the host shows whether the user is still here. */
   leaveGrace: ReturnType<typeof setTimeout> | null;
   /** Output and completions before this instant answer the user's own input (`acknowledge`). */
@@ -306,9 +274,8 @@ export class AlertManager {
   private listeners = new Set<(id: string, state: AlertState) => void>();
   private removeListeners = new Set<(id: string) => void>();
   private lastEmitted = new Map<string, AlertState>();
-  private watchedCommands = new Set<string>();
   /** Aux terminal Sessions alert no one until promotion (docs/specs/alert.md → Pane
-   *  Header). They still build command state and feed the detector, so one
+   *  Header). They still build command state, records, and the tracker, so one
    *  promoted mid-command knows what it is running; everything else — reports,
    *  controls, awaits, completion dispatch, publishing — drops them, so a host
    *  marks the id once instead of guarding each call. */
@@ -341,126 +308,115 @@ export class AlertManager {
 
   // --- Feed PTY events ---
 
+  /** A chunk that paints reached the renderer. Only the tracker hears it. */
   onData(id: string): void {
-    // The detector runs for every Session, including one that has never
-    // produced a semantic or protocol event, so output creates the entry.
-    const entry = this.streamEntry(id);
-    if (!entry) return;
+    const entry = this.entries.get(id);
     // The echo of the user's own keystroke is not the program working.
-    if (this.inEchoWindow(entry)) return;
-    if (entry.detector.onData()) this.noteWork(id, entry);
-  }
-
-  /**
-   * The program worked — output counted, or it announced progress: a settle
-   * the ring or hold carries no longer describes it, the acknowledged state
-   * is over, and an await's grace has its answer.
-   */
-  private noteWork(id: string, entry: AlertEntry): void {
-    if (entry.ring?.watching) entry.ring.watching.workSince = true;
-    if (entry.held?.watching) entry.held.watching.workSince = true;
-    entry.ackedUntil = 0;
-    this.eachWaiter(id, (waiter) => waiter.onOutput());
+    if (!entry || this.inEchoWindow(entry) || !this.trackerGated(entry)) return;
+    entry.tracker.output();
   }
 
   onExit(id: string, exitCode?: number): void {
     const entry = this.entries.get(id);
-    if (entry && this.finishCommandExitWatch(id, entry, exitCode)) this.notify(id);
+    if (entry) {
+      this.finishCommandExitWatch(id, entry, exitCode);
+      this.settle(id, entry);
+    }
     // The command-exit dispatch above already resolved anything waiting on the
     // run that just ended; whatever is still parked is waiting on a Session
     // that no longer exists.
     this.eachWaiter(id, (waiter) => waiter.die());
   }
 
-  /**
-   * A write is about to reach the PTY. Human input acknowledges, and any input
-   * but terminal replies and mouse reports lets output start work — a `dor
-   * send` or a launch as much as a keystroke (`QuiesceDetector.expectWork`).
-   */
-  onWrite(id: string, data: string, { userInput = false }: { userInput?: boolean } = {}): void {
-    // Same reasoning as `onData`: the first keystroke can beat any output. The
-    // entry comes first, since acknowledging creates none and the echo window
-    // it opens must cover that keystroke's echo too.
-    const entry = inputCanStartWork(data, { userInput }) ? this.streamEntry(id) : null;
-    if (userInput) this.acknowledge(id, { input: true });
-    entry?.detector.expectWork();
+  /** A write is about to reach the PTY: human input acknowledges. */
+  onWrite(id: string, _data: string, { userInput = false }: { userInput?: boolean } = {}): void {
+    if (!userInput) return;
+    // The first keystroke can beat any output, and the echo window it opens
+    // must cover a bell its echo brings, so the entry comes first.
+    this.streamEntry(id);
+    this.acknowledge(id, { input: true });
   }
 
-  // --- WATCHING rule set ---
-
-  /**
-   * Replace the set of command keys WATCHING applies to (`docs/specs/alert.md`).
-   * Pushed from the renderer, which owns the persisted copy — neither host
-   * process has `localStorage` of its own.
-   */
-  setWatchedCommands(names: string[]): void {
-    const next = new Set(names);
-    if (next.size === this.watchedCommands.size && [...next].every((name) => this.watchedCommands.has(name))) return;
-    this.watchedCommands = next;
-    for (const [id, entry] of this.entries) {
-      // Dropping a rule is an explicit "stop alerting on this": it silences the
-      // `watching` source that rule raised, unless another rule still covers its
-      // key, which the source keeps past command exit for exactly this.
-      this.invalidateWatching(entry, (key) => watchRuleFor(this.watchedCommands, key) === null);
-      // WATCHING is derived from the rule set, so every entry may have changed.
-      this.notify(id);
-    }
+  /** The output tracker may count: an agent in the foreground that reports nothing itself. */
+  private trackerGated(entry: AlertEntry): boolean {
+    return !entry.reporting && entry.commandExitWatch?.agent === true;
   }
 
-  setCommandWatched(name: string, watched: boolean): void {
-    const trimmed = name.trim();
-    if (!trimmed || this.watchedCommands.has(trimmed) === watched) return;
-    const next = new Set(this.watchedCommands);
-    if (watched) next.add(trimmed);
-    else next.delete(trimmed);
-    this.setWatchedCommands([...next]);
+  // --- Program status (`docs/specs/alert.md` -> Program status) ---
+
+  /** One valid `OSC 7501` report, in stream order. */
+  applyProgramReport(id: string, report: ProgramReport): void {
+    const entry = this.streamEntry(id);
+    if (!entry) return;
+    const record = report.op === 'set' ? report.record : null;
+    const before = record ? entry.records.list().find((standing) => standing.id === record.id) ?? null : null;
+    entry.records.apply(report);
+    this.setReporting(entry, entry.records.list().length > 0);
+    // Landing in an attention state it was not in is news; the same state
+    // re-sent, or a change of title or progress alone, is not.
+    const news = record !== null && isAttentionState(record.state)
+      && (before === null || before.state !== record.state || before.kind !== record.kind || before.msg !== record.msg);
+    this.settle(id, entry);
+    if (news) this.dispatchCompletion(id, entry, { kind: 'status', status: statusNotification(record).status! });
   }
 
-  getWatchedCommands(): string[] {
-    return [...this.watchedCommands].sort();
-  }
-
-  /**
-   * WATCHING follows the foreground command's watch key: on while a command a
-   * rule covers runs, off at the prompt. The detector keeps running either way;
-   * this only decides whether its state is public and whether a settle rings.
-   */
-  private isWatching(entry: AlertEntry): boolean {
-    return watchRuleFor(this.watchedCommands, entry.commandExitWatch?.watchKey ?? null) !== null;
-  }
-
-  private createDetector(id: string): QuiesceDetector {
-    return new QuiesceDetector({
-      // Every transition may move WATCHING's public state; `notify` skips
-      // what did not change.
-      onChange: () => this.notify(id),
-      onSettled: () => this.onSettled(id),
-    });
-  }
-
-  /**
-   * Void the `watching` source whose key `voids` names, ringing or held alike,
-   * leaving the detector running. Never an acknowledgement: a ring or a hold
-   * left empty goes, leaving no TODO.
-   */
-  private invalidateWatching(entry: AlertEntry, voids: (key: string) => boolean): void {
-    const { ring, held } = entry;
-    if (ring?.watching && voids(ring.watching.key) && dropWatching(ring)) entry.ring = null;
-    if (held?.watching && voids(held.watching.key) && dropWatching(held)) entry.held = null;
-  }
-
-  /** A busy Session went quiet. Whether that rings is decided downstream. */
-  private onSettled(id: string): void {
+  /** RIS: a full reset drops every record and ends reporting. */
+  terminalReset(id: string): void {
     const entry = this.entries.get(id);
-    // A program reporting progress says when its turn ends; the cycle's end
-    // is the completion, not a pause inside it.
-    if (!entry || entry.progress) return;
-    if (this.dispatchCompletion(id, entry, { kind: 'settled' })) {
-      // An await answering this settle also answers the inference retained
-      // through its output. An earlier explicit report remains separate news.
-      this.invalidateWatching(entry, () => true);
-      this.notify(id);
+    if (!entry) return;
+    entry.records.dropAll();
+    this.setReporting(entry, false);
+    this.settle(id, entry);
+  }
+
+  /** Starting to report ends every inference the program now speaks for. */
+  private setReporting(entry: AlertEntry, reporting: boolean): void {
+    if (entry.reporting === reporting) return;
+    entry.reporting = reporting;
+    if (!reporting) return;
+    entry.progress = null;
+    entry.tracker.reset();
+  }
+
+  /**
+   * After any change that may move `phase` or the records: publish, end a
+   * `rest` grace window when work begins, withdraw `status` when no attention
+   * record is left, and offer `stopped` when work ends with nothing to show.
+   */
+  private settle(id: string, entry: AlertEntry): void {
+    const was = entry.phase;
+    const phase = this.phaseOf(entry);
+    entry.phase = phase;
+    if (phase === 'working' && was !== 'working') this.eachWaiter(id, (waiter) => waiter.onWorking());
+    const attention = attentionRecord(entry.records.list()) !== null;
+    if (!attention) {
+      this.withdrawRingSource(entry, 'status', 'ring');
+      this.withdrawRingSource(entry, 'status', 'held');
     }
+    // A hold that showed a blocked record and now shows something else is a TODO now.
+    this.holdTodo(entry);
+    if (was === 'working' && phase === null && !attention) this.dispatchCompletion(id, entry, { kind: 'stopped' });
+    this.notify(id);
+  }
+
+  private phaseOf(entry: AlertEntry): ProgramPhase {
+    const records = entry.records.list();
+    if (records.some((record) => record.state === 'blocked')) return 'blocked';
+    if (workingProgress(records) !== null) return 'working';
+    if (!entry.reporting && (entry.progress !== null || (this.trackerGated(entry) && entry.tracker.busy))) return 'working';
+    return null;
+  }
+
+  private progressOf(entry: AlertEntry, phase: ProgramPhase): number | null {
+    if (phase !== 'working') return null;
+    return workingProgress(entry.records.list())?.progress ?? entry.progress?.percent ?? null;
+  }
+
+  /** What `status` shows while it is a source: the most urgent attention record. */
+  private latchDetail(entry: AlertEntry, latch: Latch): ActivityNotification {
+    const record = latch.sources.has('status') ? attentionRecord(entry.records.list()) : null;
+    // A latch is never empty, and `status` leaves it once no record asks for the user.
+    return record ? statusNotification(record) : latch.detail!;
   }
 
   // --- Completion events ---
@@ -484,57 +440,35 @@ export class AlertManager {
 
     // A completion inside the echo window answers the keystroke that opened
     // it — a bell on Tab, the exit `Ctrl-C` caused — so it neither rings nor
-    // holds.
-    if (this.inEchoWindow(entry)) return false;
+    // holds. A program's own status is never an echo.
+    if (event.kind !== 'status' && this.inEchoWindow(entry)) return false;
 
     switch (event.kind) {
-      case 'settled': {
-        // Only a watched command rings. The originating command key latches on
-        // the ring so it outlives the command that raised it.
-        const key = entry.commandExitWatch?.watchKey;
-        if (!key || !this.isWatching(entry)) break;
-        this.holdOrDeliver(id, entry, { key, workSince: false }, { source: 'WATCHING', title: `${key} went quiet`, body: null });
+      case 'status':
+        this.deliver(id, entry, 'status', null);
         break;
-      }
       case 'commandFinished':
         if (!event.seen) break;
-        this.holdOrDeliver(id, entry, 'exit', {
+        this.deliver(id, entry, 'exit', {
           source: 'COMMAND_EXIT',
           title: 'Command finished',
           body: formatCommandExitBody(event.displayCommand, event.exitCode),
         });
         break;
       case 'notification':
-        this.holdOrDeliver(id, entry, 'report', event.notification);
+        this.deliver(id, entry, 'report', event.notification);
+        break;
+      case 'stopped':
         break;
     }
     return false;
   }
 
-  /**
-   * The path from a completion that may ring to the ring: a live one and an
-   * escalated hold alike. Engaged, it is held — a TODO at once, rung if the
-   * user goes idle or leaves the host; otherwise a report goes through the acknowledged-state
-   * check, and anything else rings. Publishes.
-   */
-  private holdOrDeliver(
-    id: string,
-    entry: AlertEntry,
-    source: ListedRingSource | WatchingSource,
-    detail: ActivityNotification,
-    escalated = false,
-  ): void {
-    if (this.isEngaged(id)) {
-      this.hold(entry, source, detail);
-    } else if (source === 'report' && Date.now() < entry.ackedUntil) {
-      // A receipt: a report about the state the user just acknowledged never
-      // summons, and only enriches a TODO still on, so one the user cleared
-      // stays cleared. A hold already put its detail on the TODO, which may
-      // have moved on since.
-      if (!escalated && entry.todo) entry.notification = richer(entry.notification, detail);
-    } else {
-      this.raiseRing(entry, source, detail);
-    }
+  /** Engaged, a completion is held — a TODO at once, rung if the user goes
+   *  idle or leaves the host; otherwise it rings. Publishes. */
+  private deliver(id: string, entry: AlertEntry, source: RingSource, detail: ActivityNotification | null): void {
+    if (this.isEngaged(id)) this.hold(entry, source, detail);
+    else this.raiseRing(entry, source, detail);
     this.notify(id);
   }
 
@@ -547,8 +481,8 @@ export class AlertManager {
    * instead of ringing anyone.
    *
    * Resolves immediately when the Session is already ringing, consuming only
-   * the one ring source it resolved on. That never acknowledges, so it leaves
-   * no TODO and clears none.
+   * the one ring source it resolved on, or, under `rest`, when a record already
+   * asks for the user. Neither acknowledges, so it leaves no TODO and clears none.
    */
   awaitCompletion(id: string, options: AwaitOptions): AwaitHandle {
     if (this.auxTerminals.has(id)) return settledAwait({ kind: 'cancelled', waitedMs: 0 });
@@ -567,12 +501,14 @@ export class AlertManager {
     const entry = this.getOrCreateEntry(id);
     const startedAt = Date.now();
 
-    const ringingCause = this.consumeAwaitableSource(entry, 'ring', options.until)
+    const latchedCause = this.consumeAwaitableSource(entry, 'ring', options.until)
       ?? this.consumeAwaitableSource(entry, 'held', options.until);
-    if (ringingCause !== null) {
+    if (latchedCause !== null) {
       this.notify(id);
-      return settledAwait({ kind: 'resolved', cause: ringingCause, waitedMs: 0 });
+      return settledAwait({ kind: 'resolved', cause: latchedCause, waitedMs: 0 });
     }
+    const standing = options.until === 'rest' ? attentionRecord(entry.records.list()) : null;
+    if (standing) return settledAwait({ kind: 'resolved', cause: standing.state as AwaitCause, waitedMs: 0 });
 
     let settled = false;
     let resolveOutcome!: (outcome: AwaitOutcome) => void;
@@ -600,8 +536,8 @@ export class AlertManager {
         settle({ kind: 'resolved', cause, waitedMs: Date.now() - startedAt });
         return true;
       },
-      onOutput: () => {
-        if (options.until === 'quiet') clearTimeout(graceTimer);
+      onWorking: () => {
+        if (options.until === 'rest') clearTimeout(graceTimer);
       },
       // Under either condition: a command that starts silently is still
       // running, so `idle` ("nothing was running") would be wrong.
@@ -613,9 +549,11 @@ export class AlertManager {
     this.addWaiter(id, waiter);
 
     // Is there anything to wait for? A running foreground command answers yes
-    // outright. Otherwise give the Session one grace window to prove it is
-    // doing something, and call it `idle` if nothing arrives.
-    if (entry.commandExitWatch === null) {
+    // outright, and so, under `rest`, does work in progress. Otherwise give the
+    // Session one grace window to start something, and call it `idle` if
+    // nothing does.
+    const working = options.until === 'rest' && this.phaseOf(entry) === 'working';
+    if (entry.commandExitWatch === null && !working) {
       graceTimer = setTimeout(() => {
         settle({ kind: 'resolved', cause: 'idle', waitedMs: Date.now() - startedAt });
       }, AWAIT_GRACE_MS);
@@ -633,19 +571,16 @@ export class AlertManager {
    * Consume the source an await arriving right now would resolve on from one
    * latch, if any: the ring first, else a hold, so a completion the user
    * happened to be looking at answers a program the same as one nobody saw.
-   * Only that source is withdrawn. Gated because a latch outlives the fact a
-   * source describes (`docs/specs/alert.md` -> Await, rationale): `exit` only
-   * with nothing running, `watching` only with no output since it joined, a
-   * report always.
+   * Only that source is withdrawn. `exit` is skipped while a command runs,
+   * since a latch outlives the run it describes (`docs/specs/alert.md` -> Await).
    */
   private consumeAwaitableSource(entry: AlertEntry, latch: 'ring' | 'held', until: AwaitUntil): AwaitCause | null {
-    if (until === 'quiet' && this.withdrawRingSource(entry, 'report', latch)) return 'bell';
+    if (until === 'rest') {
+      const record = entry[latch]?.sources.has('status') ? attentionRecord(entry.records.list()) : null;
+      if (record && this.withdrawRingSource(entry, 'status', latch)) return record.state as AwaitCause;
+      if (this.withdrawRingSource(entry, 'report', latch)) return 'bell';
+    }
     if (entry.commandExitWatch === null && this.withdrawRingSource(entry, 'exit', latch)) return 'exit';
-    if (
-      until === 'quiet'
-      && entry[latch]?.watching?.workSince === false
-      && this.withdrawRingSource(entry, 'watching', latch)
-    ) return 'quiet';
     return null;
   }
 
@@ -670,75 +605,24 @@ export class AlertManager {
 
   // --- Terminal reports ---
 
+  /** `BEL`, `OSC 9`, `OSC 99`, `OSC 777`: nothing while the program reports its own status. */
   notifyFromProtocol(id: string, notification: ActivityNotification): void {
     if (this.auxTerminals.has(id)) return;
     const entry = this.streamEntry(id);
-    if (!entry) return;
+    if (!entry || entry.reporting) return;
     const normalized = normalizeActivityNotification(notification);
     if (!normalized) return;
 
     this.dispatchCompletion(id, entry, { kind: 'notification', notification: normalized });
   }
 
-  /** `OSC 9;4`: active updates move the cycle; its end is a report completion. */
+  /** `OSC 9;4`: a working source while not reporting, never a completion. */
   updateProtocolProgress(id: string, progress: ProtocolProgressUpdate): void {
-    if (this.auxTerminals.has(id)) return;
     const entry = this.streamEntry(id);
-    if (!entry) return;
-    const { progress: live } = entry;
-
-    if (progress.state === 'clear' || progress.state === 'error' || (progress.state === 'normal' && progress.percent === 100)) {
-      // Only a live cycle's end completes a turn: programs clear defensively,
-      // and a command boundary already ended any cycle a late end belongs to.
-      // The first end stands: a program may send 100% and then clear.
-      if (!live || live.end) return;
-      live.end = {
-        // A cycle that completes keeps the warning it ran under.
-        outcome: progress.state === 'error' ? 'error' : live.state === 'warning' ? 'warning' : 'complete',
-        percent: progress.state === 'clear' ? live.percent : progress.percent,
-        timer: setTimeout(() => this.settleProgressEnd(id, entry), cfg.alert.progressEndGrace),
-      };
-      return;
-    }
-
-    // The next cycle opened at once: that end was no completion.
-    this.cancelProgressEnd(entry);
-    // Announced work is work, and may start a run as input does, so output
-    // after a mid-turn acknowledgement still makes the turn's end news.
-    this.noteWork(id, entry);
-    entry.detector.expectWork();
-    if (live?.state === progress.state && live.percent === progress.percent) return;
-    entry.progress = { state: progress.state, percent: progress.percent, end: null };
-    this.notify(id);
-  }
-
-  private cancelProgressEnd(entry: AlertEntry): void {
-    const { progress } = entry;
-    if (!progress?.end) return;
-    clearTimeout(progress.end.timer);
-    progress.end = null;
-  }
-
-  /**
-   * A pending end counts now: its grace ran out, or something proved it real.
-   * The cycle is over whether or not anyone claims the event, so it is cleared
-   * *before* dispatch — an await that claims the end must not leave the
-   * Session stuck at `OSC_NOTIF_BUSY`.
-   */
-  private settleProgressEnd(id: string, entry: AlertEntry): void {
-    const end = entry.progress?.end;
-    if (!end) return;
-    // The end completed the turn, so a turn ending mid-run must not settle
-    // again five seconds later.
-    this.endRun(entry);
-    this.dispatchCompletion(id, entry, {
-      kind: 'notification',
-      notification: {
-        source: 'OSC 9;4',
-        title: progressTitle(entry.commandExitWatch, end.outcome),
-        body: end.percent === null ? null : `Progress ${Math.round(end.percent)}%`,
-      },
-    });
+    if (!entry || entry.reporting) return;
+    const ends = progress.state === 'clear' || progress.state === 'error' || (progress.state === 'normal' && progress.percent === 100);
+    entry.progress = ends ? null : { percent: progress.percent };
+    this.settle(id, entry);
   }
 
   // --- Command-exit ---
@@ -747,35 +631,29 @@ export class AlertManager {
     if (events.length === 0) return;
     const entry = this.streamEntry(id);
     if (!entry) return;
-    let changed = false;
 
     for (const event of events) {
       switch (event.type) {
         case 'commandLine':
-          if (entry.pendingCommandLine !== event.commandLine) {
-            entry.pendingCommandLine = event.commandLine;
-            changed = true;
-          }
+          entry.pendingCommandLine = event.commandLine;
           break;
         case 'commandStart':
           this.startCommandExitWatch(id, entry, event);
-          changed = true;
+          this.settle(id, entry);
           break;
         case 'commandFinish':
-          changed = this.finishCommandExitWatch(id, entry, event.exitCode) || changed;
+          this.finishCommandExitWatch(id, entry, event.exitCode);
+          this.settle(id, entry);
           break;
         case 'promptStart':
         case 'promptEnd':
-          // A prompt means nothing is in the foreground any more, so WATCHING
-          // stops here even if the shell never sent a finish event. Prompt
-          // rendering can produce busy output even without a reported command,
-          // so its history ends at this boundary too.
-          changed = this.finishCommandExitWatch(id, entry, undefined) || changed;
+          // A prompt means nothing is in the foreground any more, even if the
+          // shell never sent a finish event.
+          this.finishCommandExitWatch(id, entry, undefined);
+          this.settle(id, entry);
           break;
       }
     }
-
-    if (changed) this.notify(id);
   }
 
   private startCommandExitWatch(
@@ -783,27 +661,25 @@ export class AlertManager {
     entry: AlertEntry,
     event: Extract<TerminalSemanticEvent, { type: 'commandStart' }>,
   ): void {
-    // A later stray clear finds no cycle to complete.
-    this.endRunAtBoundary(id, entry);
+    entry.records.dropAll();
+    this.endRun(entry);
     const resolved = resolveCommandStart(entry.pendingCommandLine, event);
     entry.pendingCommandLine = null;
-    // A new command is news the acknowledgement never saw, even when it stays
-    // silent until its report: its echo fell in the echo window, not output.
-    entry.ackedUntil = 0;
+    const key = resolved.rawCommandLine === null ? null : commandWatchKey(resolved.rawCommandLine);
     entry.commandExitWatch = {
       displayCommand: resolved.displayCommand,
-      watchKey: resolved.rawCommandLine === null ? null : commandWatchKey(resolved.rawCommandLine),
+      agent: key !== null && AGENT_COMMANDS.has(key),
       seen: this.isEngaged(id),
     };
     this.eachWaiter(id, (waiter) => waiter.onCommandStart());
   }
 
+  /** A finish, a prompt, or PTY exit: the command's end, then the boundary's drops. */
   private finishCommandExitWatch(
     id: string,
     entry: AlertEntry,
     exitCode: number | undefined,
-  ): boolean {
-    this.endRunAtBoundary(id, entry);
+  ): void {
     const watch = entry.commandExitWatch;
     entry.commandExitWatch = null;
     entry.pendingCommandLine = null;
@@ -818,11 +694,19 @@ export class AlertManager {
         seen: watch.seen,
       });
     }
+    entry.records.dropAtFinish();
+    this.endRun(entry);
+  }
 
-    // Clearing the watch turns WATCHING off, which flips `watchingEnabled` and
-    // the status even when command-exit never armed, so subscribers must hear
-    // about any finish — `notify` dedupes if nothing is visible.
-    return watch !== null;
+  /**
+   * A run ended — a command boundary or a host interrupt: reporting, a cycle
+   * the program never closed, and the tracker's history go with it, so one
+   * run's never leaks into the next. The caller settles.
+   */
+  private endRun(entry: AlertEntry): void {
+    entry.reporting = false;
+    entry.progress = null;
+    entry.tracker.reset();
   }
 
   /**
@@ -831,101 +715,50 @@ export class AlertManager {
    * detail, leaving TODO alone; a source joining an active ring enriches that
    * same summons, its detail shown only if at least as rich as what is shown.
    */
-  private raiseRing(
-    entry: AlertEntry,
-    source: ListedRingSource | WatchingSource,
-    detail: ActivityNotification,
-  ): void {
-    let ring = entry.ring;
-    if (ring === null) {
-      ring = { episode: createAlertEpisode(), sources: [], watching: null, detail };
-      entry.ring = ring;
-      entry.ackedUntil = 0;
-    } else {
-      ring.detail = richer(ring.detail, detail);
-    }
-    addSource(ring, source);
+  private raiseRing(entry: AlertEntry, source: RingSource, detail: ActivityNotification | null): void {
+    const ring = entry.ring ??= { episode: createAlertEpisode(), sources: new Set(), detail: null };
+    joinLatch(ring, source, detail);
   }
 
   /**
-   * An await answers one source, taking it off the ring or the hold. Never an
-   * acknowledgement: a ring left empty goes, leaving no TODO; a hold left
-   * empty goes, leaving the TODO it set. Returns whether the source was there.
+   * An await answers one source, or no record asks for the user any more,
+   * taking it off the ring or the hold. Never an acknowledgement: a ring left
+   * empty goes, leaving no TODO; a hold left empty goes, leaving the TODO it
+   * set. Returns whether the source was there.
    */
-  private withdrawRingSource(entry: AlertEntry, source: RingSource, latch: 'ring' | 'held' = 'ring'): boolean {
+  private withdrawRingSource(entry: AlertEntry, source: RingSource, latch: 'ring' | 'held'): boolean {
     const ring = entry[latch];
-    if (ring === null) return false;
-    let empty: boolean;
-    if (source === 'watching') {
-      if (ring.watching === null) return false;
-      empty = dropWatching(ring);
-    } else {
-      if (!ring.sources.includes(source)) return false;
-      ring.sources = ring.sources.filter((candidate) => candidate !== source);
-      empty = ring.sources.length === 0 && ring.watching === null;
-    }
-    if (empty) entry[latch] = null;
-    if (source === 'watching') this.answeredWatching(entry);
+    if (!ring?.sources.delete(source)) return false;
+    if (ring.sources.size === 0) entry[latch] = null;
     return true;
   }
 
   /**
    * A user verb stops the summons: the ring goes with whatever was held. TODO
-   * is the caller's to decide, from the ring returned. Only clearing a ring or
-   * a hold records an acknowledgement.
+   * is the caller's to decide, from the ring returned.
    */
   private clearRingForUser(entry: AlertEntry): Ring | null {
-    const { ring, held } = entry;
-    if (ring === null && held === null) return null;
-    if (ring !== null) entry.ring = null;
+    const { ring } = entry;
+    entry.ring = null;
     entry.held = null;
-    entry.ackedUntil = Date.now() + cfg.alert.acknowledgedFor;
-    if (ring?.watching || held?.watching) this.answeredWatching(entry);
     return ring;
   }
 
   /** A look at a ring: it becomes a TODO showing what the ring showed — its
-   *  detail replaces the TODO's outright, unlike a hold's or a receipt's. */
+   *  detail replaces the TODO's outright, unlike a hold's — unless that is a
+   *  blocked record, which the phase already shows until it moves on. */
   private ringToTodo(entry: AlertEntry, ring: Ring | null): void {
     if (ring === null) return;
+    const detail = this.latchDetail(entry, ring);
+    if (isBlockedDetail(detail)) return;
     entry.todo = true;
-    entry.notification = ring.detail;
-  }
-
-  /**
-   * A `watching` source was answered: start the detector over, so the tail of
-   * the run that rang cannot settle again straight away. The caller publishes.
-   */
-  private answeredWatching(entry: AlertEntry): void {
-    entry.detector.reset();
-  }
-
-  /**
-   * A run ended — a command boundary, a host interrupt, a progress cycle's end,
-   * a restore: a cycle the program never closed goes with it, and the detector
-   * starts over, so one run's output history never leaks into the next nor
-   * settles as a completion after it. The caller publishes.
-   */
-  private endRun(entry: AlertEntry): void {
-    this.cancelProgressEnd(entry);
-    entry.progress = null;
-    entry.detector.reset();
-  }
-
-  /**
-   * A command boundary. A pending end counts first, under the command it ended:
-   * the program said it was done and has now stopped, so that end was real.
-   */
-  private endRunAtBoundary(id: string, entry: AlertEntry): void {
-    this.settleProgressEnd(id, entry);
-    this.endRun(entry);
+    entry.notification = detail;
   }
 
   /** Stop everything that could still fire for an entry on its way out. */
   private disposeEntry(entry: AlertEntry): void {
-    entry.detector.dispose();
+    entry.tracker.dispose();
     this.endLeaveGrace(entry);
-    this.cancelProgressEnd(entry);
   }
 
   // --- Engagement (`docs/specs/alert.md` -> Engagement) ---
@@ -992,7 +825,7 @@ export class AlertManager {
    * (`clearRingForUser`) and whatever it held, and mark the running command
    * seen; without `input` a cleared ring becomes a TODO, while `input` — keys,
    * a paste, a drop, acknowledged as the host writes them — turns TODO off and
-   * opens the echo window, an aux terminal's included, since its detector runs. Never creates an
+   * opens the echo window, an aux terminal's included, since its tracker runs. Never creates an
    * entry: an id with none — a browser Surface — has nothing to clear.
    */
   acknowledge(id: string, { input }: { input: boolean }): void {
@@ -1002,9 +835,6 @@ export class AlertManager {
     if (this.auxTerminals.has(id)) return;
     this.markSeen(entry);
     if (input) {
-      // Answered: it lands in the echo window just opened, so only an await sees it.
-      this.settleProgressEnd(id, entry);
-      this.clearRingForUser(entry);
       this.setTodoForUser(id, entry, false);
       return;
     }
@@ -1020,14 +850,20 @@ export class AlertManager {
     return Date.now() < entry.echoUntil;
   }
 
-  /** The user is looking: the completion is a TODO already, kept to ring if they go idle or leave the host. */
-  private hold(entry: AlertEntry, source: ListedRingSource | WatchingSource, detail: ActivityNotification): void {
-    const held = entry.held ??= { sources: [], watching: null, detail };
-    held.detail = richer(held.detail, detail);
-    addSource(held, source);
-    // Unlike a receipt, a hold turns the TODO on: the user is looking at it.
+  /** The user is looking: the completion is a TODO already, kept to ring if
+   *  they go idle or leave the host — unless it shows a blocked record. */
+  private hold(entry: AlertEntry, source: RingSource, detail: ActivityNotification | null): void {
+    joinLatch(entry.held ??= { sources: new Set(), detail: null }, source, detail);
+    this.holdTodo(entry);
+  }
+
+  /** A hold's TODO: on at once, with what the hold shows, unless that is a blocked record. */
+  private holdTodo(entry: AlertEntry): void {
+    if (entry.held === null) return;
+    const shown = this.latchDetail(entry, entry.held);
+    if (isBlockedDetail(shown)) return;
     entry.todo = true;
-    entry.notification = richer(entry.notification, detail);
+    entry.notification = richer(entry.notification, shown);
   }
 
   /**
@@ -1054,16 +890,16 @@ export class AlertManager {
 
   /**
    * The user went idle, or left the host: each held source takes the path it
-   * would have taken unengaged, with the richest held detail. A Session made a
-   * aux terminal since the hold drops them, as `dispatchCompletion` drops an aux terminal's
-   * fresh completion: an aux terminal never rings.
+   * would have taken unengaged, with the held detail. A Session made an aux
+   * terminal since the hold drops them, as `dispatchCompletion` drops an aux
+   * terminal's fresh completion: an aux terminal never rings.
    */
   private escalateHeld(id: string, entry: AlertEntry): void {
     const held = entry.held;
     if (held === null) return;
     entry.held = null;
     if (this.auxTerminals.has(id)) return;
-    eachSource(held, (source) => this.holdOrDeliver(id, entry, source, held.detail, true));
+    for (const source of held.sources) this.deliver(id, entry, source, held.detail);
   }
 
   // --- Alert controls ---
@@ -1097,7 +933,7 @@ export class AlertManager {
    *  notification. `notify` dedupes unchanged state. */
   private setTodoForUser(id: string, entry: AlertEntry, todo: boolean): void {
     const ring = this.clearRingForUser(entry);
-    if (todo) this.ringToTodo(entry, ring);
+    if (todo && ring) entry.notification = this.latchDetail(entry, ring);
     entry.todo = todo;
     if (!todo) entry.notification = null;
     this.notify(id);
@@ -1108,13 +944,16 @@ export class AlertManager {
   getState(id: string): AlertState {
     const entry = this.entries.get(id);
     if (!entry || this.auxTerminals.has(id)) return DEFAULT_ALERT_STATE;
+    const phase = this.phaseOf(entry);
     return {
       status: this.getProjectedStatus(id, entry),
-      watchingEnabled: this.isWatching(entry),
       todo: entry.todo,
-      notification: entry.ring?.detail ?? entry.notification,
+      notification: entry.ring ? this.latchDetail(entry, entry.ring) : entry.notification,
       awaited: this.awaits.has(id),
       episode: entry.ring?.episode ?? null,
+      phase,
+      progress: this.progressOf(entry, phase),
+      records: entry.records.list(),
     };
   }
 
@@ -1144,8 +983,9 @@ export class AlertManager {
     if (!entry) return;
     entry.commandExitWatch = null;
     entry.pendingCommandLine = null;
-    this.endRun(entry);
-    this.notify(id);
+    entry.progress = null;
+    entry.tracker.reset();
+    this.settle(id, entry);
   }
 
   remove(id: string): void {
@@ -1173,8 +1013,6 @@ export class AlertManager {
       this.entries.delete(id);
       this.notify(id);
     }
-    // Last, so `notify` still knows an aux terminal that never published has nothing
-    // for subscribers to forget.
     this.auxTerminals.delete(id);
   }
 
@@ -1224,25 +1062,21 @@ export class AlertManager {
 
   private getProjectedStatus(id: string, entry: AlertEntry): SessionStatus {
     if (entry.ring !== null) return 'ALERT_RINGING';
-    if (entry.progress !== null) return 'OSC_NOTIF_BUSY';
-    // WATCHING outranks the command-exit arm: a watched command is by
-    // definition running, so COMMAND_EXIT_ARMED would otherwise mask the
-    // detector's busy/quiet states for the entire run. The detector is derived
-    // from real output, so it is the more informative of the two.
-    if (this.isWatching(entry)) return entry.detector.getStatus();
     // Armed: a seen command running while nobody engages it.
     if (entry.commandExitWatch?.seen && !this.isEngaged(id)) return 'COMMAND_EXIT_ARMED';
-    return 'WATCHING_DISABLED';
+    return 'IDLE';
   }
 
   private getOrCreateEntry(id: string): AlertEntry {
     let entry = this.entries.get(id);
     if (!entry) {
-      entry = {
-        detector: this.createDetector(id),
-        ring: null,
-        ackedUntil: 0,
+      const created: AlertEntry = {
+        tracker: new OutputActivity({ onChange: () => this.settle(id, created) }),
+        records: createProgramRecords(),
+        reporting: false,
         progress: null,
+        phase: null,
+        ring: null,
         commandExitWatch: null,
         pendingCommandLine: null,
         todo: false,
@@ -1251,6 +1085,7 @@ export class AlertManager {
         leaveGrace: null,
         echoUntil: 0,
       };
+      entry = created;
       this.entries.set(id, entry);
     }
     return entry;
@@ -1258,9 +1093,12 @@ export class AlertManager {
 
   private notify(id: string): void {
     const state = this.getState(id);
-    const last = this.lastEmitted.get(id);
-    // An aux terminal publishes nothing, but takes back what it published before a demotion.
-    if (last ? alertStatesEqual(last, state) : this.auxTerminals.has(id)) return;
+    // A realm holds the default for a Session it has heard nothing of, and an
+    // aux terminal publishes only that: never send what a realm already holds.
+    if (alertStatesEqual(this.lastEmitted.get(id) ?? DEFAULT_ALERT_STATE, state)) {
+      if (!this.entries.has(id)) this.lastEmitted.delete(id);
+      return;
+    }
     if (this.entries.has(id)) {
       this.lastEmitted.set(id, state);
     } else {
@@ -1272,12 +1110,19 @@ export class AlertManager {
   }
 }
 
+/** Add a source to a latch, keeping the richest non-`status` detail. */
+function joinLatch(latch: Latch, source: RingSource, detail: ActivityNotification | null): void {
+  latch.sources.add(source);
+  if (detail) latch.detail = richer(latch.detail, detail);
+}
+
 /**
- * Whether any realm could tell two states apart. Realms read only whether it
- * rings, the episode, TODO, its detail, and `awaited`; the rest of `status`
- * and `watchingEnabled` move on every detector and engagement edge, and
- * publishing those cost an IPC message and every pane header a re-render with
- * nothing to show, so they ride along on the next change that matters.
+ * Whether any realm could tell two states apart. Realms read whether it rings,
+ * the episode, TODO, its detail, `awaited`, and the program status; the rest
+ * of `status` moves on every engagement edge, and publishing that alone costs
+ * an IPC message and every pane header a re-render with nothing to show, so
+ * it rides along on the next change that matters. `records` keeps its
+ * identity until a record changes.
  */
 function alertStatesEqual(a: AlertState, b: AlertState): boolean {
   if (
@@ -1285,35 +1130,38 @@ function alertStatesEqual(a: AlertState, b: AlertState): boolean {
     || a.todo !== b.todo
     || a.awaited !== b.awaited
     || a.episode?.id !== b.episode?.id
+    || a.phase !== b.phase
+    || a.progress !== b.progress
+    || (a.records !== b.records && (a.records.length > 0 || b.records.length > 0))
   ) return false;
   const an = a.notification;
   const bn = b.notification;
   if (an === bn) return true;
   if (an === null || bn === null) return false;
-  return an.source === bn.source && an.title === bn.title && an.body === bn.body;
+  return an.source === bn.source && an.title === bn.title && an.body === bn.body
+    && an.status?.state === bn.status?.state && an.status?.kind === bn.status?.kind;
 }
 
 /**
  * Which completions each `--until` wakes on, and what it calls the cause.
- * `quiet` is the permissive rung: a settle, an exit, or an explicit bell.
- * `exit` takes command exits and nothing else — plenty of build tools ring on a
- * warning, and being the strict one is `exit`'s whole job.
+ * `rest` is the permissive rung: a record asking for the user, work stopping,
+ * an exit, or an explicit bell. `exit` takes command exits and nothing else —
+ * plenty of build tools ring on a warning, and being the strict one is
+ * `exit`'s whole job.
  */
 function awaitCauseFor(until: AwaitUntil, event: CompletionEvent): AwaitCause | null {
   if (event.kind === 'commandFinished') return 'exit';
   if (until === 'exit') return null;
-  return event.kind === 'settled' ? 'quiet' : 'bell';
+  switch (event.kind) {
+    case 'status': return event.status.state;
+    case 'stopped': return 'idle';
+    case 'notification': return 'bell';
+  }
 }
 
 /** An await that was over before it parked: nothing to cancel, nothing to clean up. */
 function settledAwait(outcome: AwaitOutcome): AwaitHandle {
   return { promise: Promise.resolve(outcome), cancel: () => {} };
-}
-
-/** Names the running command when there is one: its watch key, else its display command. */
-function progressTitle(watch: CommandExitWatch | null, outcome: ProgressOutcome): string {
-  const titles = PROGRESS_TITLES[outcome];
-  return watch === null ? titles.alone : `${watch.watchKey ?? watch.displayCommand} ${titles.afterCommand}`;
 }
 
 function formatCommandExitBody(displayCommand: string, exitCode: number | undefined): string {
