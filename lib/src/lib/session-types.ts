@@ -65,12 +65,9 @@ export interface PersistedPane {
  * no one has looked at is written as the TODO a look would have left.
  */
 export function toPersistedAlertState(state: PersistedAlertState): PersistedAlertState {
-  return {
-    status: state.status,
-    // A blocked record is never a TODO (`docs/specs/alert.md` -> Program status).
-    todo: state.todo || (state.status === 'ALERT_RINGING' && state.notification?.status?.state !== 'blocked'),
-    notification: state.notification ?? null,
-  };
+  // A blocked record is never a TODO (`docs/specs/alert.md` -> Program status).
+  const todo = state.todo || (state.status === 'ALERT_RINGING' && state.notification?.status?.state !== 'blocked');
+  return { status: state.status, todo, notification: todo ? state.notification ?? null : null };
 }
 
 /** Shared browser-pane projection for renderer saves and VS Code host refresh. */

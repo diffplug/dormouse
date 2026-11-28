@@ -18,7 +18,7 @@ import type { ContextPlacement, ContextSide } from './terminal-context-placement
 import { messageOf } from '../../lib/errors';
 import { anchoredTarget } from '../../lib/dom';
 import type { ActivityNotification } from '../../lib/alert-manager';
-import type { ProgramRecord } from '../../lib/program-status';
+import { programApp, type ProgramRecord } from '../../lib/program-status';
 import { notificationHeading, ProgramStatusSlot } from '../ProgramStatusSlot';
 
 export type PortMode = 'system' | RenderMode;
@@ -364,7 +364,7 @@ function StatusList({ records, commandTitle }: { records: readonly ProgramRecord
       const phase = record.state === 'working' || record.state === 'blocked' ? record.state : null;
       const tag = record.state === 'blocked' ? record.kind : record.state === 'working' && record.progress !== null ? `${record.progress}%` : null;
       return <div key={record.id} role="listitem" className="col-span-4 grid h-6 grid-cols-subgrid items-center">
-        <span className="max-w-[24ch] truncate font-semibold">{record.title ?? record.app ?? commandTitle}</span>
+        <span className="max-w-[24ch] truncate font-semibold">{record.title ?? programApp(records, record) ?? commandTitle}</span>
         <span className="flex w-3"><ProgramStatusSlot phase={phase} kind={record.kind} /></span>
         <span className="truncate text-muted" title={record.msg ?? undefined}>{record.msg}</span>
         <span className="text-xs text-muted">{tag}</span>

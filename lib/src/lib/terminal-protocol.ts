@@ -77,9 +77,10 @@ export interface TerminalProtocolAlertSink {
   terminalReset(id: string): void;
 }
 
-/** A sink that also takes a parse batch's semantic events, ordered among its reports. */
+/** A sink that also takes a parse batch's semantic events, ordered among its reports, the whole batch inside `batch`. */
 export interface TerminalEventSink extends TerminalProtocolAlertSink {
   applyTerminalSemanticEvents(id: string, events: TerminalSemanticEvent[]): void;
+  batch(id: string, apply: () => void): void;
 }
 
 export interface TerminalProtocolParseResult {
@@ -133,7 +134,7 @@ const OSC99_RESPONSE_ID_RE = /^[A-Za-z0-9_+.-]{1,64}$/;
 const OSC_CONSUMED_IDS = new Set(['0', '2', '7', '9', '10', '11', '12', '50', '52', '99', '133', '367', '633', '777', '7501']);
 // The OSC 1337 subcommands ImageAddon owns; every other 1337 is consumed.
 const OSC1337_FORWARDED = ['File=', 'MultipartFile=', 'FilePart=', 'FileEnd', 'ReportCellSize'] as const;
-const TERMINAL_BELL_NOTIFICATION: ActivityNotification = { source: 'BEL', title: 'Terminal bell', body: null };
+const TERMINAL_BELL_EVENT: TerminalProtocolEvent = { kind: 'notification', notification: { source: 'BEL', title: 'Terminal bell', body: null } };
 // Mirrors ITERM2_COMPAT_VERSION in standalone/sidecar/pty-core.js — pinned by
 // mirrored-constants.test.ts (transport.md: one compatibility version
 // across env and device responses).
@@ -219,16 +220,16 @@ export class TerminalProtocolParser {
       if (!control) {
         // The chunk ends in ground text, so hold back a trailing partial
         // `CSI > q` for the next one rather than emitting it.
-        const tail = stripStandaloneBells(text.slice(index), events);
+        const tail = readGround(text.slice(index), events);
         this.pending = takeDeviceAttributePendingSuffix(tail);
-        const ground = readGround(this.pending ? tail.slice(0, -this.pending.length) : tail, events);
+        const ground = answerDeviceAttributeQueries(this.pending ? tail.slice(0, -this.pending.length) : tail, events);
         visibleData += ground;
         textData += ground;
         break;
       }
 
       // A gap ends where an introducer begins, so nothing of it is ever held.
-      const gap = readGround(stripStandaloneBells(text.slice(index, control.index), events), events);
+      const gap = answerDeviceAttributeQueries(readGround(text.slice(index, control.index), events), events);
       visibleData += gap;
       textData += gap;
 
@@ -549,15 +550,17 @@ export function applyTerminalEvents(
     sink.applyTerminalSemanticEvents(id, semanticEvents.slice(applied));
     applied = semanticEvents.length;
   };
-  for (const event of events) {
-    const semantic = semanticEventOf(event, nextSemanticTimestamp);
-    if (semantic) semanticEvents.push(semantic);
-    if (event.kind === 'notification' || event.kind === 'progress' || event.kind === 'programStatus' || event.kind === 'terminalReset') {
-      applySemantic();
-      applyTerminalReport(sink, id, event);
+  sink.batch(id, () => {
+    for (const event of events) {
+      const semantic = semanticEventOf(event, nextSemanticTimestamp);
+      if (semantic) semanticEvents.push(semantic);
+      if (event.kind === 'notification' || event.kind === 'progress' || event.kind === 'programStatus' || event.kind === 'terminalReset') {
+        applySemantic();
+        applyTerminalReport(sink, id, event);
+      }
     }
-  }
-  applySemantic();
+    applySemantic();
+  });
   return semanticEvents;
 }
 
@@ -647,34 +650,19 @@ function timestampSemanticEvent(
   }
 }
 
-function stripStandaloneBells(segment: string, events: TerminalProtocolEvent[]): string {
-  const bellIndex = segment.indexOf('\x07');
-  if (bellIndex === -1) return segment;
-  events.push({ kind: 'notification', notification: TERMINAL_BELL_NOTIFICATION });
-  return segment.replace(/\x07/g, '');
-}
-
 /** Only text-bearing notification detail suppresses the batch's bells: a
  *  progress event may carry no summons at all (`docs/specs/alert.md` ->
- *  Terminal reports). Several bells still collapse to one. */
+ *  Terminal reports). Several bells still collapse to one, the last, so a
+ *  bell after a RIS is judged after it. */
 function filterTerminalBellEvents(events: TerminalProtocolEvent[]): TerminalProtocolEvent[] {
-  if (events.length === 0) return events;
-  let bellCount = 0;
+  let lastBell = -1;
   let hasRicher = false;
-  for (const event of events) {
-    if (event.kind !== 'notification') continue;
-    if (event.notification.source === 'BEL') bellCount += 1;
-    else hasRicher = true;
-  }
-  if (bellCount === 0) return events;
-  if (!hasRicher && bellCount === 1) return events;
-  let keptBell = false;
-  return events.filter((event) => {
-    if (event.kind !== 'notification' || event.notification.source !== 'BEL') return true;
-    if (hasRicher || keptBell) return false;
-    keptBell = true;
-    return true;
+  events.forEach((event, index) => {
+    if (event === TERMINAL_BELL_EVENT) lastBell = index;
+    else if (event.kind === 'notification') hasRicher = true;
   });
+  if (lastBell === -1) return events;
+  return events.filter((event, index) => event !== TERMINAL_BELL_EVENT || (index === lastBell && !hasRicher));
 }
 
 interface StringControl {
@@ -987,6 +975,8 @@ const OSC7501_ID_DEPTH = 8;
 const OSC7501_SEGMENT_LIMIT = 32;
 /** Free text: encoded bound (checked before decoding), decoded UTF-8 bound. */
 const OSC7501_TEXT_LIMITS = { title: [256, 192], msg: [2732, 2048] } as const;
+/** Code points of `title` or `msg` kept: what UI shows, and what every realm is sent per record. */
+const OSC7501_KEPT_TEXT_LIMIT = 256;
 const OSC7501_KEY_RE = /^[a-z]+$/;
 const OSC7501_VALUE_RE = /^[A-Za-z0-9_.,+/=-]*$/;
 const OSC7501_NAME_RE = /^[A-Za-z0-9_.+-]+$/;
@@ -1065,7 +1055,7 @@ function osc7501Id(raw: string): string | null {
   return valid ? raw : null;
 }
 
-/** Decoded free text: `null` when absent or empty, `undefined` when the report must be refused. */
+/** Decoded free text, cut to what is kept: `null` when absent or empty, `undefined` when the report must be refused. */
 function osc7501Text(encoded: string | undefined, [encodedLimit, decodedLimit]: readonly [number, number]): string | null | undefined {
   if (encoded === undefined || encoded === '') return null;
   if (encoded.length > encodedLimit) return undefined;
@@ -1078,7 +1068,7 @@ function osc7501Text(encoded: string | undefined, [encodedLimit, decodedLimit]: 
     return undefined;
   }
   if (OSC7501_CONTROL_RE.test(text)) return undefined;
-  return text || null;
+  return truncateText(text, OSC7501_KEPT_TEXT_LIMIT) || null;
 }
 
 /** Standard-alphabet base64, padding optional but, when present, exact. */
@@ -1219,15 +1209,14 @@ function answerDeviceAttributeQueries(ground: string, events: TerminalProtocolEv
   });
 }
 
-/** A run of ground text as it reaches xterm.js: `CSI > q` answered and
- *  removed, each RIS noted and kept. A split `ESC c` is rejoined first, its
+/** A run of ground text's bells and RIS, noted in stream order: the bells
+ *  removed, each RIS kept for xterm.js. A split `ESC c` is rejoined first, its
  *  `ESC` being one of {@link DEVICE_ATTRIBUTE_PENDING_SUFFIXES}. */
 function readGround(ground: string, events: TerminalProtocolEvent[]): string {
-  const answered = answerDeviceAttributeQueries(ground, events);
-  for (let at = answered.indexOf('\x1bc'); at !== -1; at = answered.indexOf('\x1bc', at + 2)) {
-    events.push({ kind: 'terminalReset' });
+  for (const [match] of ground.matchAll(/\x1b\x07*c|\x07/g)) {
+    events.push(match === '\x07' ? TERMINAL_BELL_EVENT : { kind: 'terminalReset' });
   }
-  return answered;
+  return ground.replace(/\x07/g, '');
 }
 
 function takeDeviceAttributePendingSuffix(visibleData: string): string {

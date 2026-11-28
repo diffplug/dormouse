@@ -442,6 +442,20 @@ describe('AlertManager in isolation', () => {
     expect(manager.getState(id).records).toEqual([programRecord('working', { id: 'b' })]);
   });
 
+  it('judges phase and publishes once per parse batch', async () => {
+    const id = 'batched-7501';
+    const parser = new TerminalProtocolParser();
+    const feed = (chunk: string) => applyTerminalEvents(manager, id, parser.process(chunk).events);
+    feed('\x1b]7501;state=working\x1b\\');
+    const handle = manager.awaitCompletion(id, { until: 'rest', timeoutMs: NEVER });
+    const outcome = watch(handle);
+    const states = published(id);
+    feed('\x1b]7501;state=clear\x1b\\\x1b]7501;state=working:progress=10\x1b\\\x1b]7501;id=a:state=working\x1b\\');
+    expect(await outcome()).toBeNull();
+    expect(states).toHaveLength(1);
+    expect(states[0]).toMatchObject({ phase: 'working', progress: 10, records: [programRecord('working', { progress: 10 }), programRecord('working', { id: 'a' })] });
+  });
+
   // --- Program status (`docs/specs/alert.md` -> Program status) ---
 
   describe('program status', () => {
@@ -522,6 +536,7 @@ describe('AlertManager in isolation', () => {
       for (const verb of ['acknowledge', 'dismissAlert'] as const) {
         const id = `blocked-look-${verb}`;
         report(manager, id, 'blocked', { kind: 'auth' });
+        expect(toPersistedAlertState(manager.getState(id))).toEqual({ status: 'ALERT_RINGING', todo: false, notification: null });
         lookVerbs[verb](id);
         expect(manager.getState(id)).toMatchObject({ status: 'IDLE', todo: false, notification: null, phase: 'blocked' });
       }
@@ -529,7 +544,9 @@ describe('AlertManager in isolation', () => {
       manager.notifyFromProtocol(flagged, REPORT);
       manager.dismissAlert(flagged);
       report(manager, flagged, 'blocked', { kind: 'auth' });
-      expect(manager.getState(flagged).notification).toMatchObject({ status: { state: 'blocked', kind: 'auth' } });
+      // The ring over the TODO leaves it its own detail, published and persisted.
+      expect(manager.getState(flagged)).toMatchObject({ status: 'ALERT_RINGING', todo: true, notification: REPORT });
+      expect(toPersistedAlertState(manager.getState(flagged))).toEqual({ status: 'ALERT_RINGING', todo: true, notification: REPORT });
       manager.dismissAlert(flagged);
       expect(manager.getState(flagged)).toMatchObject({ todo: true, notification: REPORT });
     });
@@ -935,6 +952,19 @@ describe('AlertManager in isolation', () => {
       expect(manager.getState(tracker)).toMatchObject({ status: 'IDLE', todo: false, notification: null });
     });
 
+    it('takes no stopped from the report that starts reporting over inferred work', async () => {
+      const id = 'await-reporting-starts';
+      runCommand(manager, id, 'claude');
+      paint(manager, id);
+      const handle = manager.awaitCompletion(id, { until: 'rest', timeoutMs: NEVER });
+      const outcome = watch(handle);
+      report(manager, id, 'idle');
+      expect(await outcome()).toBeNull();
+      report(manager, id, 'working');
+      report(manager, id, 'done');
+      expect(await outcome()).toMatchObject({ kind: 'resolved', cause: 'done' });
+    });
+
     it('takes no stopped when work ends with a record asking for the user', async () => {
       const id = 'await-no-stopped';
       report(manager, id, 'working');
@@ -1030,6 +1060,14 @@ describe('AlertManager in isolation', () => {
       vi.advanceTimersByTime(3_000);
       manager.onExit(id, 1);
       expect(await handle.promise).toEqual({ kind: 'resolved', cause: 'exit', waitedMs: 3_000 });
+    });
+
+    it('reports death, never idle, when the PTY exits under a working record with no command', async () => {
+      const id = 'await-pty-exit-working';
+      report(manager, id, 'working');
+      const handle = manager.awaitCompletion(id, { until: 'rest', timeoutMs: NEVER });
+      manager.onExit(id, 0);
+      expect(await handle.promise).toEqual({ kind: 'died', waitedMs: 0 });
     });
 
     it('reports death when the PTY exits with nothing running', async () => {

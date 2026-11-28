@@ -56,6 +56,12 @@ describe('OutputActivity', () => {
     expect(changes).toEqual([]);
   });
 
+  it('never turns on from an idle program repainting about once a second', () => {
+    const { activity, changes } = create();
+    paintFor(activity, 10_000, 1_000);
+    expect(changes).toEqual([]);
+  });
+
   it('counts a run anew after silence', () => {
     const { activity, changes } = create();
     activity.output();

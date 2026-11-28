@@ -5,6 +5,7 @@ import {
   createProgramRecords,
   hasErrorRecord,
   normalizeProgramAttention,
+  programApp,
   programStatusPhrase,
   programSummary,
   workingProgress,
@@ -108,6 +109,18 @@ describe('program status reads', () => {
     expect(workingProgress(records)).toEqual({ progress: 40 });
     expect(workingProgress(records.slice(0, 3))).toEqual({ progress: null });
     expect(workingProgress(records.slice(0, 2))).toBeNull();
+  });
+
+  it('takes a record\'s app, else its nearest ancestor\'s that has one', () => {
+    const tree = [
+      record({ state: 'working', app: 'claude' }),
+      record({ id: 'a', state: 'working' }),
+      record({ id: 'a/b', state: 'working', app: 'bash' }),
+      record({ id: 'a/b/c', state: 'working' }),
+      record({ id: 'x/y', state: 'working' }),
+    ];
+    expect(tree.map((r) => programApp(tree, r))).toEqual(['claude', 'claude', 'bash', 'bash', 'claude']);
+    expect(programApp(tree.slice(1, 2), tree[1])).toBeNull();
   });
 
   it('names each status with its fixed phrase', () => {

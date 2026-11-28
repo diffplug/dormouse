@@ -36,6 +36,7 @@ Beside it, `phase`, `progress`, and `records` (Program status).
 **Persist only** `todo` and the sanitized `notification` (plus `status` for diagnostics):
 
 - **Must persist an unacknowledged ring as a TODO** with its detail, unless that detail is blocked.
+- **Never persist a blocked ring's detail**, nor a `notification` without a TODO.
 - Every spawn starts the id's alert state over; a cold restore carries those two on the pane's spawn (`SpawnPtyOptions.alert`), seeded before the PTY spawns, and a live resume keeps the host's. **Never recreate a ring, a progress cycle, a record, or a command-exit arm on restore.**
 - **Must read a notification this build cannot validate as none, keeping the pane** (rationale).
 
@@ -189,7 +190,7 @@ stateDiagram-v2
 stateDiagram-v2
   state "Output tracker" as Tracker {
     [*] --> Quiet
-    Quiet --> Busy: output while gated, kept up past the busy delay
+    Quiet --> Busy: output while gated, kept up without a pause past the busy delay
     Busy --> Busy: output
     Busy --> Quiet: silence
     Busy --> Quiet: a command boundary, a host interrupt, or reporting starts
@@ -267,7 +268,7 @@ stateDiagram-v2
     Working --> Blocked: a record goes blocked
     Blocked --> Working: no record blocked, a working source standing
     Blocked --> None: no record blocked, no working source
-    Working --> None: no working source left — stopped, unless an attention record stands
+    Working --> None: no working source left — stopped, unless an attention record stands, reporting starts, or the PTY exits
   }
 ```
 
@@ -446,6 +447,7 @@ A program reports its own state over `OSC 7501` (syntax and limits: `docs/specs/
 - **Must hold at most 64 records**, evicting the least recently reported.
 - **A report identical to its standing record must change nothing** (rationale).
 - **Must refuse a report whole when its decoded text holds a control character, its base64 is bad, or it is over a limit**; a malformed pair alone is skipped.
+- **Must cut a `title` or `msg` to 256 code points** before comparing the report with its record.
 - **Must drop records at every command boundary and `RIS`** (a terminal reset), `done` and `error` surviving all but a command start and `RIS`.
 - **Must answer the probe** (`OSC 7501 ; ?`), an aux terminal included.
 - Known limit: in a shell without command boundaries, a killed program's `working` record stands until PTY exit or `reset`.
@@ -464,7 +466,7 @@ A record `blocked`, `done`, or `error` is an *attention record*; urgency runs bl
 ### Output tracker
 
 - **Must feed only `phase`**, and through `stopped` an await: never a ring, hold, TODO, or notification (rationale).
-- **Must turn Busy only on sustained painting output, never on one chunk** (rationale).
+- **Must turn Busy only on painting output kept up without a pause, never on one chunk** (rationale). Known limit: once Busy, a slow steady repaint holds it.
 - **Must count output only while gated**: the foreground command's key names a `CODING_AGENTS` command and the Session is not reporting (rationale).
 - **Must derive the key only from the shell-reported command line through `commandWatchKey`**, never the display title or keystroke fallback (`docs/specs/terminal-state.md` → Shell-integration injection; rationale); a shell that reports none never runs the tracker. **Never route the keystroke fallback into the `AlertManager`** (rationale).
 - **Must count only output that changes the screen**: a chunk of only queries, mode and color changes, or cursor motion is not output (rationale), nor are theme changes, remounts, DOM reparenting, or selection.
@@ -473,11 +475,11 @@ Source of truth: `ProgramRecord` / `createProgramRecords` in `lib/src/lib/progra
 
 ## Terminal reports
 
-**Must apply a parse batch's reports, terminal resets, and command boundaries in stream order, timestamping its semantic events once** for both the `AlertManager` and the terminal-state store, at the host's parse site in both hosts.
+**Must apply a parse batch's reports, terminal resets, and command boundaries in stream order, timestamping its semantic events once** for both the `AlertManager` and the terminal-state store, at the host's parse site in both hosts, judging `phase` and publishing once per batch.
 
 Sequence syntax lives in `docs/specs/terminal-escapes.md`; what each means here, outside reporting (Program status):
 
-- Standalone `BEL` — stripped from visible output and creates `TERMINAL_BELL_NOTIFICATION`. **Must drop the generic bells only beside a text-bearing notification in the same parse batch, never for a progress event** (rationale). Multiple bells in one batch collapse to one notification.
+- Standalone `BEL` — stripped from visible output and creates `TERMINAL_BELL_NOTIFICATION`. **Must drop the generic bells only beside a text-bearing notification in the same parse batch, never for a progress event** (rationale). Multiple bells in one batch collapse to one notification, the last.
 - `OSC 9` — the message becomes the body, title null. Empty sanitized messages are ignored. A number, alone or before `;`, is a ConEmu subcommand (`9;12`, a bare `9;9`) yielding neither notification nor title — except `9;4` below and `9;9;<cwd>` (`docs/specs/terminal-state.md`).
 - `OSC 777` — only the `notify` subcommand is supported; unsupported subcommands and empty sanitized notifications are ignored.
 - `OSC 99` (kitty) — chunked notifications keyed by `i`; completion rings once if the sanitized title or body is nonempty. Management payloads (`p=?`, `p=close`, `p=alive`) contribute no content.
@@ -505,7 +507,7 @@ Source of truth: `dispatchCompletion` in `lib/src/lib/alert-manager.ts`; `resolv
 
 ## Clearing And TODO
 
-`todo` is a boolean reminder. **A ring must never set it**: a look at a ring without typing turns it into a TODO carrying the ring's detail, a completion the user was already looking at is one at once (Completion events), and dealing with it — typing, the pill — clears it (rationale). `notification` is the unresolved ring's detail, else the TODO's.
+`todo` is a boolean reminder. **A ring must never set it**: a look at a ring without typing turns it into a TODO carrying the ring's detail, a completion the user was already looking at is one at once (Completion events), and dealing with it — typing, the pill — clears it (rationale). `notification` is the unresolved ring's detail, unless blocked over a TODO, else the TODO's.
 
 Detail follows one richness order: `OSC 7501` > a text report (`OSC 9`, `OSC 99`, `OSC 777`) > `COMMAND_EXIT` > `BEL`. A new ring shows its own detail; a source joining an active ring or a hold replaces the detail only at an equal or higher rank (rationale), `status` deriving its own (Program status).
 
@@ -655,7 +657,7 @@ Where it surfaces is host-specific:
 
 **A notification carrying `status` must lead with its fixed phrase wherever its detail shows** (terminal context, TODO preview), its `body` following as plain text.
 
-**Must keep context alert controls scoped to the source**, with TODO, notification detail, and a Status list of every record, shown only while there is one: its `title`, else `app`, else the command's title; the working or blocked indicator; its `msg`; and its blocked kind or percentage. **Must suppress aux terminal alerting until promotion, including after exit**: no completion dispatch (await, ring, TODO, speech, push), protocol report, acknowledgement, or TODO control, and only the default state published. An aux terminal still tracks its command, records, progress cycle, and output tracker, so promotion publishes their state; it never replays a suppressed event (rationale).
+**Must keep context alert controls scoped to the source**, with TODO, notification detail, and a Status list of every record, shown only while there is one: its `title`, else its own or nearest ancestor's `app`, else the command's title; the working or blocked indicator; its `msg`; and its blocked kind or percentage. **Must suppress aux terminal alerting until promotion, including after exit**: no completion dispatch (await, ring, TODO, speech, push), protocol report, acknowledgement, or TODO control, and only the default state published. An aux terminal still tracks its command, records, progress cycle, and output tracker, so promotion publishes their state; it never replays a suppressed event (rationale).
 
 **Must wear the alarm treatment on every ringing terminal Pane**, labelled only once the speech sink acts. Its look and motion — one arrival burst per episode, never replayed by a remount — live at `AlertRingIndicator` and `useAlertRingBurst`; its layering: `docs/specs/layout.md` → Alarm overlay.
 

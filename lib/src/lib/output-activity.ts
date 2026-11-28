@@ -1,5 +1,7 @@
 /** ms — painting output must keep coming this long to count as busy, longer than a repaint or a resize burst lasts. */
 const BUSY_AFTER_MS = 1_000;
+/** ms — the longest pause a run of output may hold before it is busy: above the longest in-turn gap recorded (575 ms), below an idle repaint's (a blinking cursor, a clock). */
+const RUN_GAP_MS = 750;
 /** ms — silence that ends a run of output, and with it busy. */
 const QUIET_MS = 2_000;
 
@@ -30,7 +32,7 @@ export class OutputActivity {
     if (this.disposed) return;
     const now = Date.now();
     // Checked against the clock too: the quiet timer can run late.
-    if (this.runStart === null || now - this.lastOutputAt > QUIET_MS) this.runStart = now;
+    if (this.runStart === null || now - this.lastOutputAt > (this.isBusy ? QUIET_MS : RUN_GAP_MS)) this.runStart = now;
     this.lastOutputAt = now;
     clearTimeout(this.quietTimer);
     this.quietTimer = setTimeout(() => {

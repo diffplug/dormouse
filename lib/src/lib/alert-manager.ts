@@ -210,7 +210,7 @@ export interface AlertState {
   status: SessionStatus;
   /** Set by a look at a ring or by hand, never by a ring opening. */
   todo: boolean;
-  /** The ring's detail while ringing, else the TODO's. */
+  /** The ring's detail while ringing, else the TODO's: a blocked ring over a TODO shows the TODO's. */
   notification: ActivityNotification | null;
   /** At least one `dor await` is parked on this Session. Never persisted. */
   awaited: boolean;
@@ -280,6 +280,8 @@ export class AlertManager {
    *  controls, awaits, completion dispatch, publishing — drops them, so a host
    *  marks the id once instead of guarding each call. */
   private auxTerminals = new Set<string>();
+  /** The Session whose parse batch is being applied: it settles and publishes once, at the end (`batch`). */
+  private batching: { id: string; dirty: boolean } | null = null;
 
   setAux(id: string, aux: boolean): void {
     if (aux) this.auxTerminals.add(id);
@@ -321,6 +323,8 @@ export class AlertManager {
     const entry = this.entries.get(id);
     if (entry) {
       this.finishCommandExitWatch(id, entry, exitCode);
+      // Work that ends with the PTY did not stop: whatever still waits dies below.
+      entry.phase = null;
       this.settle(id, entry);
     }
     // The command-exit dispatch above already resolved anything waiting on the
@@ -336,6 +340,19 @@ export class AlertManager {
     // must cover a bell its echo brings, so the entry comes first.
     this.streamEntry(id);
     this.acknowledge(id, { input: true });
+  }
+
+  /** Apply one parse batch: `phase` is judged against where it stood before the batch, and the state published once. */
+  batch(id: string, apply: () => void): void {
+    this.batching = { id, dirty: false };
+    try {
+      apply();
+    } finally {
+      const { dirty } = this.batching;
+      this.batching = null;
+      const entry = this.entries.get(id);
+      if (dirty && entry) this.settle(id, entry);
+    }
   }
 
   // --- Program status (`docs/specs/alert.md` -> Program status) ---
@@ -372,6 +389,8 @@ export class AlertManager {
     if (!reporting) return;
     entry.progress = null;
     entry.tracker.reset();
+    // The inferred phase is dropped, not ended: nothing stopped.
+    entry.phase = null;
   }
 
   /**
@@ -380,6 +399,7 @@ export class AlertManager {
    * record is left, and offer `stopped` when work ends with nothing to show.
    */
   private settle(id: string, entry: AlertEntry): void {
+    if (this.deferred(id)) return;
     const was = entry.phase;
     const phase = this.phaseOf(entry);
     entry.phase = phase;
@@ -942,10 +962,11 @@ export class AlertManager {
     const entry = this.entries.get(id);
     if (!entry || this.auxTerminals.has(id)) return DEFAULT_ALERT_STATE;
     const phase = this.phaseOf(entry);
+    const ringDetail = entry.ring && this.latchDetail(entry, entry.ring);
     return {
       status: this.getProjectedStatus(id, entry),
       todo: entry.todo,
-      notification: entry.ring ? this.latchDetail(entry, entry.ring) : entry.notification,
+      notification: ringDetail && !(entry.todo && isBlockedDetail(ringDetail)) ? ringDetail : entry.notification,
       awaited: this.awaits.has(id),
       episode: entry.ring?.episode ?? null,
       phase,
@@ -1087,7 +1108,15 @@ export class AlertManager {
     return entry;
   }
 
+  /** Inside `id`'s batch: noted, for its end to settle. */
+  private deferred(id: string): boolean {
+    if (this.batching?.id !== id) return false;
+    this.batching.dirty = true;
+    return true;
+  }
+
   private notify(id: string): void {
+    if (this.deferred(id)) return;
     const state = this.getState(id);
     // A realm holds the default for a Session it has heard nothing of, and an
     // aux terminal publishes only that: never send what a realm already holds.

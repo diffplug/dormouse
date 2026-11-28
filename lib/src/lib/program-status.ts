@@ -133,6 +133,16 @@ export function attentionRecord(records: readonly ProgramRecord[]): ProgramRecor
   return null;
 }
 
+/** `record`'s `app`, else its nearest ancestor's that has one; the root is every record's ancestor. */
+export function programApp(records: readonly ProgramRecord[], record: ProgramRecord): string | null {
+  let { id, app } = record;
+  while (app === null && id !== '') {
+    id = id.slice(0, Math.max(0, id.lastIndexOf('/')));
+    app = records.find((candidate) => candidate.id === id)?.app ?? null;
+  }
+  return app;
+}
+
 export function blockedRecord(records: readonly ProgramRecord[]): ProgramRecord | null {
   return records.find((record) => record.state === 'blocked') ?? null;
 }

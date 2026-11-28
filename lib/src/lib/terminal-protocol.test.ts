@@ -1093,9 +1093,10 @@ describe('OSC 7501', () => {
     expect(result.visibleData).toBe('ab');
   });
 
-  it('takes the largest legal free text', () => {
-    const events = report(`state=working:title=${b64('t'.repeat(192))}:msg=${b64('m'.repeat(2048))}`).events;
-    expect(events).toHaveLength(1);
+  it('takes the largest legal free text, keeping 256 code points of it', () => {
+    expect(report(`state=working:title=${b64('t'.repeat(192))}:msg=${b64('😀'.repeat(512))}`).events).toEqual([{
+      kind: 'programStatus', report: { op: 'set', record: { ...root, title: 't'.repeat(192), msg: '😀'.repeat(256) } },
+    }]);
   });
 
   it('clears a subtree with an id and every record without one', () => {
@@ -1142,5 +1143,12 @@ describe('OSC 7501', () => {
     expect(split.events).toEqual([{ kind: 'terminalReset' }]);
     // Inside a string control the same bytes are payload.
     expect(parser.process('\x1bP\x9bc\x1b\\').events).toEqual([]);
+  });
+
+  it('notes bells and RIS in stream order, keeping the batch\'s last bell', () => {
+    expect(new TerminalProtocolParser().process('\x07\x1bc\x07x').events).toEqual([
+      { kind: 'terminalReset' },
+      { kind: 'notification', notification: { source: 'BEL', title: 'Terminal bell', body: null } },
+    ]);
   });
 });

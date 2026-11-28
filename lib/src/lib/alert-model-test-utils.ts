@@ -524,7 +524,7 @@ function claimFits(s: Step): boolean {
     case 'exit': return is(s, 'finish', 'prompt', 'exit');
     case 'bell': return s.ev.k === 'report';
     case 'blocked': case 'done': case 'error': return statusNews(s);
-    case 'idle': return workStopped(s);
+    case 'idle': return workStopped(s) && s.ev.k !== 'exit' && !(programReport(s) && !s.pre.reporting);
   }
 }
 
@@ -601,7 +601,7 @@ export const BINDINGS: Readonly<Record<string, MachineBinding<Step>>> = {
   Tracker: {
     accept: {
       'Tracker: [*] --> Quiet': always,
-      'Tracker: Quiet --> Busy: output while gated, kept up past the busy delay': (s) => output(s) && gated(s.pre),
+      'Tracker: Quiet --> Busy: output while gated, kept up without a pause past the busy delay': (s) => output(s) && gated(s.pre),
       'Tracker: Busy --> Busy: output': output,
       'Tracker: Busy --> Quiet: silence': time,
       'Tracker: Busy --> Quiet: a command boundary, a host interrupt, or reporting starts': (s) => boundary(s) || is(s, 'interrupt') || programReport(s),
@@ -633,7 +633,7 @@ export const BINDINGS: Readonly<Record<string, MachineBinding<Step>>> = {
       'Phase: Working --> Blocked: a record goes blocked': (s) => s.ev.k === 'status' && s.ev.state === 'blocked',
       'Phase: Blocked --> Working: no record blocked, a working source standing': programReport,
       'Phase: Blocked --> None: no record blocked, no working source': (s) => programReport(s) || boundary(s) || is(s, 'ris'),
-      'Phase: Working --> None: no working source left — stopped, unless an attention record stands': workMayEnd,
+      'Phase: Working --> None: no working source left — stopped, unless an attention record stands, reporting starts, or the PTY exits': workMayEnd,
     },
   },
   Command: {
@@ -1176,8 +1176,10 @@ function sustained(): AlertModelEvent[] {
 
 /** Short scripts that reach deep states uniform draws rarely do. */
 const SCRIPTS: ReadonlyArray<readonly [(rng: () => number) => AlertModelEvent[], number]> = [
-  // A coding agent paints for a while, then falls quiet.
-  [(rng) => [{ k: 'start', line: pick(rng, ['claude', 'codex'] as const) }, ...sustained(), { k: 'wait', ms: 2_000 }], 3],
+  // A coding agent paints for a while, then falls quiet, starts reporting, or ends.
+  [(rng) => [{ k: 'start', line: pick(rng, ['claude', 'codex'] as const) }, ...sustained(), pick(rng, [
+    { k: 'wait', ms: 2_000 }, status('', 'idle'), status('', 'working'), { k: 'finish', code: 0 }, { k: 'exit', code: 0 },
+  ] as const)], 3],
   // A Claude-like turn: idle, working, blocked with a message, working, done.
   [(rng) => [
     { k: 'start', line: 'claude' }, status('', 'idle'), status('', 'working'), { k: 'wait', ms: 1_000 },
