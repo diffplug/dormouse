@@ -428,7 +428,7 @@ async function processEvent(
 
 /**
  * Whether the operator marked the refund that completed `charge` a correction.
- * The pinned API version's event embeds no refunds, so Stripe's list says, on
+ * An endive charge event embeds no refunds, so Stripe's list says, on
  * every delivery; it runs newest first, and the newest refund is the one that
  * completed the charge. An earlier refund's mark never binds a later one.
  */

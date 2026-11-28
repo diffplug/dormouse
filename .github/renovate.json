@@ -204,10 +204,11 @@
       "allowedVersions": "!/-dev-/"
     },
     {
-      "description": "The stripe SDK moves the Stripe API version the billing webhook accepts in minor releases, and production's endpoint renders events at the version it was created with, so every update of either package, patches included, is a deliberate endpoint move: approve it on the dependency dashboard only as part of hosted/README.md, Move the Stripe API version. Last, so no later rule lifts it; it also holds the pgstencil group, which @pgstencil/stripe moves with",
+      "description": "The billing webhook accepts every Stripe API version of one major release (STRIPE_API_RELEASE from @pgstencil/stripe), so a stripe minor or patch is routine. A stripe major follows a new major release, a deliberate endpoint move: approve it on the dependency dashboard only as part of hosted/README.md, Move the Stripe API version. A pgstencil release that changes STRIPE_API_RELEASE fails hosted/server/tests/stripe-api-version.test.ts instead. Last, so no later rule lifts it",
       "matchManagers": ["npm"],
       "matchFileNames": ["hosted/package.json"],
-      "matchPackageNames": ["stripe", "@pgstencil/stripe"],
+      "matchPackageNames": ["stripe"],
+      "matchUpdateTypes": ["major"],
       "dependencyDashboardApproval": true
     }
   ]
