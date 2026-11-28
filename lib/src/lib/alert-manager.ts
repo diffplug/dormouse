@@ -810,9 +810,11 @@ export class AlertManager {
 
     for (const { id, was } of touched) {
       const entry = this.entries.get(id);
-      if (!entry || this.auxTerminals.has(id) || this.isEngaged(id) === was) continue;
+      if (!entry || this.isEngaged(id) === was) continue;
+      // Back within the grace, an aux terminal too: a stale grace would drop the next hold.
+      if (!was) this.endLeaveGrace(entry);
+      if (this.auxTerminals.has(id)) continue;
       if (!was) {
-        this.endLeaveGrace(entry);
         this.markSeen(entry);
       } else if (after !== undefined) {
         // Focus moved on while present: the user saw it, so the TODO the hold

@@ -164,6 +164,21 @@ describe('held completions', () => {
     expect(manager.getState(PANE).status).toBe('ALERT_RINGING');
   });
 
+  it('keeps a new hold when the viewer came back within an old hold\'s grace while the Session was an aux terminal', () => {
+    engage(manager, PANE);
+    manager.notifyFromProtocol(PANE, PERMISSION);
+    leave(manager);
+    manager.dismissAlert(PANE);
+    manager.setAux(PANE, true);
+    engage(manager, PANE);
+    manager.setAux(PANE, false);
+
+    manager.notifyFromProtocol(PANE, BELL);
+    vi.advanceTimersByTime(cfg.alert.leaveGrace);
+    goIdle(manager, PANE);
+    expect(ringing(PANE)).toBe(true);
+  });
+
   it.each([
     ['another pane', OTHER],
     ['no terminal', null],

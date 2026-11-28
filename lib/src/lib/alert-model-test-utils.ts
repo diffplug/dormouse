@@ -837,7 +837,10 @@ export const INVARIANTS: readonly Invariant[] = [
     key: 'Completion events: a claimed event never rings, sets TODO, or stores a notification',
     check(s) {
       // Only where the step dispatched one completion: a report, or one timer.
-      if (!is(s, 'report', 'status', 'tick')) return null;
+      // A tick runs every timer due at that instant, so one that also ran the
+      // leave grace sent held sources back to Dispatch, which offers them to
+      // no await: what they ring was never claimed.
+      if (!is(s, 'report', 'status', 'tick') || escalated(s)) return null;
       if (!awaitsSettledNow(s).some((record) => record.outcome?.kind === 'resolved')) return null;
       if (ringOpened(s)) return 'a claimed completion opened a ring';
       if (s.pre.todo !== s.post.todo || !sameDetail(s.pre.todoDetail, s.post.todoDetail)) return 'a claimed completion changed the TODO';
