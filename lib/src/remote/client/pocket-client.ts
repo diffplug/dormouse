@@ -573,6 +573,7 @@ export class PocketClient {
         begin.rpId,
         begin.accountId,
         begin.existingCredentialIds,
+        begin.accountEmail,
       );
     } catch (err) {
       // Translated at this seam, not inside the browser wrapper, so every

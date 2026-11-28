@@ -1540,6 +1540,29 @@ describe('setup + signin', () => {
     expect(harness.client.holdsAnyCredential(['someone-else'])).toBe(false);
   });
 
+  it('names the passkey by the account email the Relay sends, and as before without one', async () => {
+    const emails: (string | undefined)[] = [];
+    const webauthn: WebAuthnClient = {
+      ...fakeWebAuthn,
+      registerPasskey: (...args) => {
+        emails.push(args[4]);
+        return fakeWebAuthn.registerPasskey(...args);
+      },
+    };
+    const withEmail = makeClient(
+      {
+        ...AUTH_ROUTES,
+        '/api/setup/begin': () => ({
+          json: { challenge: secret(), rpId: 'relay.test', accountId: ACCOUNT_ID, existingCredentialIds: [], accountEmail: 'a@example.test' },
+        }),
+      },
+      { webauthn },
+    );
+    await withEmail.client.setup({ setupToken: secret() }, 'Phone');
+    await makeClient({ ...AUTH_ROUTES }, { webauthn }).client.setup({ setupToken: secret() }, 'Phone');
+    expect(emails).toEqual(['a@example.test', undefined]);
+  });
+
   /**
    * Its own error class, because Pocket has to react rather than report: a
    * spent code means "show a new one on the computer", where the shared

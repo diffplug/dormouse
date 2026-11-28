@@ -26,6 +26,25 @@ describe('browserWebAuthn.registerPasskey', () => {
     expect(user.displayName).toBe('Dormouse Pocket (relay.dormouse.sh)');
     expect(utf8Decode(new Uint8Array(user.id as ArrayBuffer))).toBe('user-123');
   });
+
+  it('names the passkey by its account email when the Relay sent one', async () => {
+    const create = vi.fn(async () => ({
+      id: 'cred',
+      response: {
+        getPublicKey: () => new Uint8Array([1, 2, 3]).buffer,
+        clientDataJSON: new Uint8Array([4]).buffer,
+      },
+    }));
+    vi.stubGlobal('navigator', { credentials: { create } });
+
+    await browserWebAuthn.registerPasskey(toBase64Url(new Uint8Array(32)), 'relay.dormouse.sh', 'user-123', [], 'a@example.test');
+
+    const { user } = (create.mock.calls[0] as unknown as [{ publicKey: PublicKeyCredentialCreationOptions }])[0]
+      .publicKey;
+    expect(user.name).toBe('a@example.test (Dormouse.sh)');
+    expect(user.displayName).toBe('a@example.test (Dormouse.sh)');
+    expect(utf8Decode(new Uint8Array(user.id as ArrayBuffer))).toBe('user-123');
+  });
 });
 
 describe('a dismissed or timed-out passkey prompt', () => {

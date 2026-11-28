@@ -57,11 +57,12 @@ export function isPasskeyAlreadyRegistered(err: unknown): boolean {
 
 /**
  * The name a registered passkey shows in the platform's passkey manager: the
- * app and the Relay it signs in to, never the account id, which is the
- * credential's opaque `user.id` alone.
+ * account's email where the Relay sent one, so one phone's passkeys for two
+ * accounts read apart, else the app and the Relay it signs in to. Never the
+ * account id, which is the credential's opaque `user.id` alone.
  */
-export function passkeyUserName(rpId: string): string {
-  return `Dormouse Pocket (${rpId})`;
+export function passkeyUserName(rpId: string, accountEmail?: string): string {
+  return accountEmail ? `${accountEmail} (Dormouse.sh)` : `Dormouse Pocket (${rpId})`;
 }
 
 /** The result of a passkey registration, ready for `POST /api/setup/finish`. */
@@ -79,13 +80,15 @@ export interface WebAuthnClient {
   /**
    * Create a passkey for `accountId`. Pass `excludeCredentialIds` (base64url,
    * from `SetupBeginResponse`) to stop the authenticator minting a duplicate of
-   * a credential the Relay already holds.
+   * a credential the Relay already holds, and `accountEmail` (also from it)
+   * to name the passkey by its account.
    */
   registerPasskey(
     challenge: string,
     rpId: string,
     accountId: string,
     excludeCredentialIds?: readonly string[],
+    accountEmail?: string,
   ): Promise<PasskeyRegistration>;
   /**
    * Get an assertion bound to `challenge`. Pass `allowCredentials` (base64url
@@ -132,6 +135,7 @@ async function registerPasskey(
   rpId: string,
   accountId: string,
   excludeCredentialIds: readonly string[] = [],
+  accountEmail?: string,
 ): Promise<PasskeyRegistration> {
   const credential = (await navigator.credentials.create({
     publicKey: {
@@ -139,8 +143,8 @@ async function registerPasskey(
       rp: { id: rpId, name: 'Dormouse' },
       user: {
         id: toBufferSource(utf8Encode(accountId)),
-        name: passkeyUserName(rpId),
-        displayName: passkeyUserName(rpId),
+        name: passkeyUserName(rpId, accountEmail),
+        displayName: passkeyUserName(rpId, accountEmail),
       },
       pubKeyCredParams: [{ type: 'public-key', alg: -7 }],
       excludeCredentials: excludeCredentialIds.map((id) => ({
