@@ -62,6 +62,27 @@ describe('VS Code session alert persistence', () => {
     });
   });
 
+  it('keeps a saved blocked ring no TODO when a pane has no live state, and a done ring its TODO', () => {
+    const done = { source: 'OSC 7501' as const, title: null, body: null, status: { state: 'done' as const, kind: null } };
+    const blocked = { ...done, status: { state: 'blocked' as const, kind: 'permission' as const } };
+    const session: PersistedSession = {
+      version: 4,
+      panes: [
+        { id: 'blocked', title: 'Blocked', cwd: null, untouched: false },
+        { id: 'done', title: 'Done', cwd: null, untouched: false },
+      ],
+    };
+    const saved = mergeAlertStates(session, new Map([
+      ['blocked', liveAlert({ status: 'ALERT_RINGING', notification: blocked })],
+      ['done', liveAlert({ status: 'ALERT_RINGING', notification: done })],
+    ]));
+    const restored = mergeAlertStates(saved, new Map()) as PersistedSession;
+    expect(restored.panes.map((pane) => pane.alert)).toEqual([
+      { status: 'ALERT_RINGING', todo: false, notification: null },
+      { status: 'ALERT_RINGING', todo: true, notification: done },
+    ]);
+  });
+
   it('strips transient alert fields from browser and terminal fallbacks during host refresh', async () => {
     const staleAlert = {
       status: 'IDLE' as const,

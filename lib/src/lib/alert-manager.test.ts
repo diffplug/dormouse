@@ -456,6 +456,16 @@ describe('AlertManager in isolation', () => {
     expect(states[0]).toMatchObject({ phase: 'working', progress: 10, records: [programRecord('working', { progress: 10 }), programRecord('working', { id: 'a' })] });
   });
 
+  it('takes stopped from reported work cleared and restarted idle in one parse batch', async () => {
+    const id = 'batched-7501-stopped';
+    const parser = new TerminalProtocolParser();
+    const feed = (chunk: string) => applyTerminalEvents(manager, id, parser.process(chunk).events);
+    feed('\x1b]7501;state=working\x1b\\');
+    const outcome = watch(manager.awaitCompletion(id, { until: 'rest', timeoutMs: NEVER }));
+    feed('\x1b]7501;state=clear\x1b\\\x1b]7501;state=idle\x1b\\');
+    expect(await outcome()).toEqual({ kind: 'resolved', cause: 'idle', waitedMs: 0 });
+  });
+
   // --- Program status (`docs/specs/alert.md` -> Program status) ---
 
   describe('program status', () => {
@@ -536,7 +546,10 @@ describe('AlertManager in isolation', () => {
       for (const verb of ['acknowledge', 'dismissAlert'] as const) {
         const id = `blocked-look-${verb}`;
         report(manager, id, 'blocked', { kind: 'auth' });
-        expect(toPersistedAlertState(manager.getState(id))).toEqual({ status: 'ALERT_RINGING', todo: false, notification: null });
+        const saved = toPersistedAlertState(manager.getState(id));
+        expect(saved).toEqual({ status: 'ALERT_RINGING', todo: false, notification: null });
+        // A host saving again with no live state projects the snapshot itself.
+        expect(toPersistedAlertState(saved)).toEqual(saved);
         lookVerbs[verb](id);
         expect(manager.getState(id)).toMatchObject({ status: 'IDLE', todo: false, notification: null, phase: 'blocked' });
       }

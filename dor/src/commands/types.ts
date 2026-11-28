@@ -90,9 +90,10 @@ export interface Surface {
   /** At least one `dor await` is parked on this Surface. Never persisted — a
    *  wait cannot outlive the process blocking on it. */
   awaited: boolean;
-  /** What the running program reports over `OSC 7501` (`docs/specs/alert.md` →
-   *  Program status); `null` when it reports nothing shown, and on browser
-   *  Surfaces. An older host omits it, which reads as `null`. */
+  /** The Session's program status (`docs/specs/alert.md` → Program status):
+   *  what its program reports over `OSC 7501`, or `working` inferred from
+   *  `OSC 9;4` progress or a known agent's output; `null` with none of those,
+   *  and on browser Surfaces. An older host omits it, which reads as `null`. */
   program: SurfaceProgram | null;
   /** The Workspace's preview slot (`dor open --preview`); omitted otherwise. */
   preview?: boolean;

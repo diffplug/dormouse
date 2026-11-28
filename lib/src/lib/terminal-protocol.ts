@@ -2,7 +2,7 @@ import { parseToolAnnounce, parseToolDehydrate, parseToolOpen, parseToolState, t
 import type { ActivityNotification, ProtocolProgressUpdate } from './alert-manager';
 import { parseColor } from './css-color';
 import type { BlockedKind, ProgramReport, ProgramState } from './program-status';
-import { COMMAND_LINE_LIMIT, sanitizeClipboardText, sanitizeCommandLine, sanitizeText, truncateText } from './osc-sanitize';
+import { COMMAND_LINE_LIMIT, DIRECTION_CONTROLS, sanitizeClipboardText, sanitizeCommandLine, sanitizeText, truncateText } from './osc-sanitize';
 import { isProtocolCommandStart } from './tool-events';
 import {
   STRING_CONTROL_INTRODUCER,
@@ -980,7 +980,6 @@ const OSC7501_KEPT_TEXT_LIMIT = 256;
 const OSC7501_KEY_RE = /^[a-z]+$/;
 const OSC7501_VALUE_RE = /^[A-Za-z0-9_.,+/=-]*$/;
 const OSC7501_NAME_RE = /^[A-Za-z0-9_.+-]+$/;
-const OSC7501_PAIR_SPACE_RE = /^[ \t]+|[ \t]+$/g;
 const OSC7501_STATES = new Set<string>(['idle', 'working', 'done', 'blocked', 'error', 'clear']);
 const OSC7501_KINDS = new Set<string>(['permission', 'question', 'auth']);
 const OSC7501_PROGRESS_RE = /^(?:100|[1-9]?[0-9])$/;
@@ -1002,33 +1001,38 @@ const UTF8_ENCODER = new TextEncoder();
  * `sequence` is the whole sequence, introducer and terminator included.
  */
 function parseOsc7501(content: string, sequence: string): TerminalProtocolEvent[] {
-  const body = content.slice('7501;'.length).replace(OSC7501_PAIR_SPACE_RE, '');
-  if (body === '?') return [{ kind: 'response', data: OSC7501_PROBE_RESPONSE }];
+  // First, before any other work, the probe included: past it, nothing is read.
   if (sequence.length > OSC7501_SEQUENCE_LIMIT || utf8Length(sequence) > OSC7501_SEQUENCE_LIMIT) return [];
+  const body = trimPairSpace(content.slice('7501;'.length));
+  if (body === '?') return [{ kind: 'response', data: OSC7501_PROBE_RESPONSE }];
 
   const pairs = new Map<string, string>();
+  const text: { title?: string | null; msg?: string | null } = {};
   for (const part of body.split(':')) {
     const separator = part.indexOf('=');
     if (separator === -1) continue;
-    const key = part.slice(0, separator).replace(OSC7501_PAIR_SPACE_RE, '');
-    const value = part.slice(separator + 1).replace(OSC7501_PAIR_SPACE_RE, '');
+    const key = trimPairSpace(part.slice(0, separator));
+    const value = trimPairSpace(part.slice(separator + 1));
     if (!OSC7501_KEY_RE.test(key) || !OSC7501_VALUE_RE.test(value)) {
       if (key === 'id') return [];
       continue;
     }
     if (key.length > OSC7501_KEY_LIMIT) return [];
+    // Every occurrence of a repeated key is held to its limits, not only the last, which wins.
+    if ((key === 'id' && osc7501Id(value) === null) || (key === 'app' && value.length > OSC7501_APP_LIMIT)) return [];
+    if (key === 'title' || key === 'msg') {
+      const decoded = osc7501Text(value, OSC7501_TEXT_LIMITS[key]);
+      if (decoded === undefined) return [];
+      text[key] = decoded;
+    }
     pairs.set(key, value);
   }
 
   const state = pairs.get('state');
   if (state === undefined || !OSC7501_STATES.has(state)) return [];
   const rawId = pairs.get('id');
-  const id = rawId === undefined ? '' : osc7501Id(rawId);
+  const id = rawId ?? '';
   const rawApp = pairs.get('app') ?? '';
-  if (id === null || rawApp.length > OSC7501_APP_LIMIT) return [];
-  const title = osc7501Text(pairs.get('title'), OSC7501_TEXT_LIMITS.title);
-  const msg = osc7501Text(pairs.get('msg'), OSC7501_TEXT_LIMITS.msg);
-  if (title === undefined || msg === undefined) return [];
 
   if (state === 'clear') {
     return [{ kind: 'programStatus', report: rawId === undefined ? { op: 'clearAll' } : { op: 'clear', id } }];
@@ -1042,7 +1046,7 @@ function parseOsc7501(content: string, sequence: string): TerminalProtocolEvent[
   const app = OSC7501_NAME_RE.test(rawApp) ? rawApp : null;
   return [{
     kind: 'programStatus',
-    report: { op: 'set', record: { id, state: state as ProgramState, kind, progress, app, title, msg } },
+    report: { op: 'set', record: { id, state: state as ProgramState, kind, progress, app, title: text.title ?? null, msg: text.msg ?? null } },
   }];
 }
 
@@ -1055,9 +1059,9 @@ function osc7501Id(raw: string): string | null {
   return valid ? raw : null;
 }
 
-/** Decoded free text, cut to what is kept: `null` when absent or empty, `undefined` when the report must be refused. */
-function osc7501Text(encoded: string | undefined, [encodedLimit, decodedLimit]: readonly [number, number]): string | null | undefined {
-  if (encoded === undefined || encoded === '') return null;
+/** Decoded free text, rid of direction controls and cut to what is kept: `null` when empty, `undefined` when the report must be refused. */
+function osc7501Text(encoded: string, [encodedLimit, decodedLimit]: readonly [number, number]): string | null | undefined {
+  if (encoded === '') return null;
   if (encoded.length > encodedLimit) return undefined;
   const bytes = decodeBase64Strict(encoded);
   if (bytes === null || bytes.length > decodedLimit) return undefined;
@@ -1068,7 +1072,16 @@ function osc7501Text(encoded: string | undefined, [encodedLimit, decodedLimit]: 
     return undefined;
   }
   if (OSC7501_CONTROL_RE.test(text)) return undefined;
-  return truncateText(text, OSC7501_KEPT_TEXT_LIMIT) || null;
+  return truncateText(text.replace(DIRECTION_CONTROLS, ''), OSC7501_KEPT_TEXT_LIMIT) || null;
+}
+
+/** Spaces and tabs off both ends, in linear time (a `[ \t]+$` regex backtracks quadratically). */
+function trimPairSpace(text: string): string {
+  let start = 0;
+  let end = text.length;
+  while (start < end && (text[start] === ' ' || text[start] === '\t')) start += 1;
+  while (end > start && (text[end - 1] === ' ' || text[end - 1] === '\t')) end -= 1;
+  return text.slice(start, end);
 }
 
 /** Standard-alphabet base64, padding optional but, when present, exact. */

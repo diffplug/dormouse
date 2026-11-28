@@ -47,6 +47,13 @@ describe('TerminalProtocolParser', () => {
     ]);
   });
 
+  it('drops direction controls from OSC 9 and OSC 777 text', () => {
+    expect(new TerminalProtocolParser().process('\x1b]777;notify;⁦T⁩;run ‮gnp.exe‬\x07').events).toEqual([
+      { kind: 'notification', notification: { source: 'OSC 777', title: 'T', body: 'run gnp.exe' } },
+    ]);
+    expect(new TerminalProtocolParser().process('\x1b]9;‏\x07').events).toEqual([]);
+  });
+
   it('does not add terminal bell detail for the BEL terminator of a supported OSC notification', () => {
     const parser = new TerminalProtocolParser();
     const result = parser.process('\x1b]9;Build finished\x07');
@@ -1087,6 +1094,10 @@ describe('OSC 7501', () => {
     ['a title over 192 decoded bytes', `state=working:title=${b64('é'.repeat(97))}`],
     ['a msg over 2048 decoded bytes', `state=working:msg=${b64('m'.repeat(2049))}`],
     ['a sequence over 4096 bytes', `state=working:msg=${b64('m'.repeat(2048))}:pad=${'x'.repeat(1400)}`],
+    ['an over-limit title before the one that wins', `state=working:title=${b64('é'.repeat(97))}:title=${b64('ok')}`],
+    ['bad base64 in a msg before the one that wins', `state=working:msg=a-b_:msg=${b64('ok')}`],
+    ['an over-limit app before the one that wins', `state=working:app=${'a'.repeat(33)}:app=a`],
+    ['an id off its grammar before the one that wins', `state=working:id=a//b:id=a`],
   ])('refuses or ignores a report with %s', (_label, body) => {
     const result = report(body);
     expect(result.events).toEqual([]);
@@ -1097,6 +1108,19 @@ describe('OSC 7501', () => {
     expect(report(`state=working:title=${b64('t'.repeat(192))}:msg=${b64('😀'.repeat(512))}`).events).toEqual([{
       kind: 'programStatus', report: { op: 'set', record: { ...root, title: 't'.repeat(192), msg: '😀'.repeat(256) } },
     }]);
+  });
+
+  it('drops direction controls from kept text', () => {
+    expect(report(`state=blocked:msg=${b64('approve ‮gnp.exe‬')}:title=${b64('⁧‏؜‎‪')}`).events).toEqual([{
+      kind: 'programStatus', report: { op: 'set', record: { ...root, state: 'blocked', msg: 'approve gnp.exe' } },
+    }]);
+  });
+
+  it('checks the sequence limit before anything else, so an oversized padded probe or report costs nothing', () => {
+    expect(report(`${' '.repeat(4096)}?`).events).toEqual([]);
+    const started = performance.now();
+    expect(report(`state=idle${' \t'.repeat(32 * 1024)}x`).events).toEqual([]);
+    expect(performance.now() - started).toBeLessThan(100);
   });
 
   it('clears a subtree with an id and every record without one', () => {

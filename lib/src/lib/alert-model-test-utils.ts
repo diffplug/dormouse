@@ -633,7 +633,7 @@ export const BINDINGS: Readonly<Record<string, MachineBinding<Step>>> = {
       'Phase: Working --> Blocked: a record goes blocked': (s) => s.ev.k === 'status' && s.ev.state === 'blocked',
       'Phase: Blocked --> Working: no record blocked, a working source standing': programReport,
       'Phase: Blocked --> None: no record blocked, no working source': (s) => programReport(s) || boundary(s) || is(s, 'ris'),
-      'Phase: Working --> None: no working source left — stopped, unless an attention record stands, reporting starts, or the PTY exits': workMayEnd,
+      'Phase: Working --> None: no working source left — stopped, unless an attention record stands, reporting starts over inferred work, or the PTY exits': workMayEnd,
     },
   },
   Command: {

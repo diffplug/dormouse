@@ -70,6 +70,18 @@ describe('OutputActivity', () => {
     expect(changes).toEqual([]);
   });
 
+  it('reports a quiet stretch its late timer missed before counting the next chunk', () => {
+    const { activity, changes } = create();
+    paintFor(activity, 2_000);
+    // The clock moves past the quiet period without the timer firing.
+    vi.setSystemTime(Date.now() + 2_500);
+    activity.output();
+    expect(activity.busy).toBe(false);
+    expect(changes).toEqual([true, false]);
+    paintFor(activity, 1_000);
+    expect(changes).toEqual([true, false, true]);
+  });
+
   it('reset turns it off without publishing', () => {
     const { activity, changes } = create();
     paintFor(activity, 2_000);

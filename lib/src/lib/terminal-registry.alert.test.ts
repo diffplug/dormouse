@@ -275,7 +275,7 @@ describe('terminal-registry alert behavior', () => {
 
   it('preserves pre-registration activity through terminal creation and orphaning', () => {
     const id = 'early-host-state';
-    setTerminalActivity(id, { status: 'ALERT_RINGING', episode: createAlertEpisode(), awaited: true });
+    setTerminalActivity(id, { status: 'ALERT_RINGING', notification: { source: 'OSC 9', title: null, body: 'done' }, episode: createAlertEpisode(), awaited: true });
     const activity = getActivity(id);
     expect(getLivePersistedAlertState(id)).toBeNull();
 

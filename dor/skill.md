@@ -67,7 +67,7 @@ dor list --kind terminal --view minimized  # filters AND together
 dor list --ports                           # add each terminal's listening ports
 ```
 
-Each row shows the surface's kind (`terminal`, `browser`, or `tool`), its `render_mode`, and its cwd or URL. `--command` matches the exact command the shell reports it is running (`npm run dev` ≠ `npm run dev --host`). `--cwd` resolves relative to your `PWD`. `--port`/`--ports` run an opt-in port scan, and `--port` only ever matches the terminal that owns the socket, never a browser showing that URL. Trailing tags mark `[ringing]`, `[todo]`, and `[awaited]` terminals, and what a terminal's program reports about itself: `[working]` (or `[working 75%]`), `[blocked: permission]` (or `question`, `auth`, or a bare `[blocked]`) while it waits on an answer, `[done]`, and `[error]`. `--json` carries the same as each row's `program`.
+Each row shows the surface's kind (`terminal`, `browser`, or `tool`), its `render_mode`, and its cwd or URL. `--command` matches the exact command the shell reports it is running (`npm run dev` ≠ `npm run dev --host`). `--cwd` resolves relative to your `PWD`. `--port`/`--ports` run an opt-in port scan, and `--port` only ever matches the terminal that owns the socket, never a browser showing that URL. Trailing tags mark `[ringing]`, `[todo]`, and `[awaited]` terminals, and a terminal's program status: `[working]` (or `[working 75%]`) while it reports work, shows a progress bar, or is a known coding agent painting output, `[blocked: permission]` (or `question`, `auth`, or a bare `[blocked]`) while it waits on an answer, `[done]`, and `[error]`. `--json` carries the same as each row's `program`.
 
 ### `dor ensure` — make sure a command is running
 

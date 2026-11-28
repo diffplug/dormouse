@@ -65,8 +65,9 @@ export interface PersistedPane {
  * no one has looked at is written as the TODO a look would have left.
  */
 export function toPersistedAlertState(state: PersistedAlertState): PersistedAlertState {
-  // A blocked record is never a TODO (`docs/specs/alert.md` -> Program status).
-  const todo = state.todo || (state.status === 'ALERT_RINGING' && state.notification?.status?.state !== 'blocked');
+  // A blocked record is never a TODO (`docs/specs/alert.md` -> Program status); a live
+  // ring always has its detail, so one without is a saved blocked ring read back.
+  const todo = state.todo || (state.status === 'ALERT_RINGING' && !!state.notification && state.notification.status?.state !== 'blocked');
   return { status: state.status, todo, notification: todo ? state.notification ?? null : null };
 }
 

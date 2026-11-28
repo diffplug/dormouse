@@ -247,6 +247,8 @@ interface AlertEntry {
   progress: { percent: number | null } | null;
   /** `phase` as last settled, so leaving `working` is seen once (`settle`). */
   phase: ProgramPhase;
+  /** Whether that settle was while reporting, so its `working` came from a record, not an inference. */
+  phaseReported: boolean;
   ring: Ring | null;
   commandExitWatch: CommandExitWatch | null;
   pendingCommandLine: string | null;
@@ -389,8 +391,9 @@ export class AlertManager {
     if (!reporting) return;
     entry.progress = null;
     entry.tracker.reset();
-    // The inferred phase is dropped, not ended: nothing stopped.
-    entry.phase = null;
+    // An inferred phase is dropped, not ended: nothing stopped. One a record
+    // gave (the latch ended and restarted within one batch) stands.
+    if (!entry.phaseReported) entry.phase = null;
   }
 
   /**
@@ -403,6 +406,7 @@ export class AlertManager {
     const was = entry.phase;
     const phase = this.phaseOf(entry);
     entry.phase = phase;
+    entry.phaseReported = entry.reporting;
     if (phase === 'working' && was !== 'working') this.eachWaiter(id, (waiter) => waiter.onWorking());
     const attention = attentionRecord(entry.records.list()) !== null;
     if (!attention) {
@@ -1095,6 +1099,7 @@ export class AlertManager {
         reporting: false,
         progress: null,
         phase: null,
+        phaseReported: false,
         ring: null,
         commandExitWatch: null,
         pendingCommandLine: null,

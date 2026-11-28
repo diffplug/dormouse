@@ -35,7 +35,7 @@ Beside it, `phase`, `progress`, and `records` (Program status).
 
 **Persist only** `todo` and the sanitized `notification` (plus `status` for diagnostics):
 
-- **Must persist an unacknowledged ring as a TODO** with its detail, unless that detail is blocked.
+- **Must persist an unacknowledged ring as a TODO** with its detail, unless that detail is blocked, even when a host re-saves the snapshot.
 - **Never persist a blocked ring's detail**, nor a `notification` without a TODO.
 - Every spawn starts the id's alert state over; a cold restore carries those two on the pane's spawn (`SpawnPtyOptions.alert`), seeded before the PTY spawns, and a live resume keeps the host's. **Never recreate a ring, a progress cycle, a record, or a command-exit arm on restore.**
 - **Must read a notification this build cannot validate as none, keeping the pane** (rationale).
@@ -268,7 +268,7 @@ stateDiagram-v2
     Working --> Blocked: a record goes blocked
     Blocked --> Working: no record blocked, a working source standing
     Blocked --> None: no record blocked, no working source
-    Working --> None: no working source left — stopped, unless an attention record stands, reporting starts, or the PTY exits
+    Working --> None: no working source left — stopped, unless an attention record stands, reporting starts over inferred work, or the PTY exits
   }
 ```
 
@@ -446,8 +446,9 @@ A program reports its own state over `OSC 7501` (syntax and limits: `docs/specs/
 - **Must keep a Session's reports as records keyed by `id` path**, the root `''` (no `id`) first, then in report order. Each report replaces its record whole; `state=clear` removes its subtree, every record with no `id`; an unknown `state` is ignored.
 - **Must hold at most 64 records**, evicting the least recently reported.
 - **A report identical to its standing record must change nothing** (rationale).
-- **Must refuse a report whole when its decoded text holds a control character, its base64 is bad, or it is over a limit**; a malformed pair alone is skipped.
-- **Must cut a `title` or `msg` to 256 code points** before comparing the report with its record.
+- **Must check the sequence length limit first**, the probe included.
+- **Must refuse a report whole when its decoded text holds a control character, its base64 is bad, or it is over a limit**, in any occurrence of a repeated key; a malformed pair alone is skipped.
+- **Must remove direction controls (`\p{Bidi_Control}`) from a `title` or `msg` and cut it to 256 code points** before comparing the report with its record.
 - **Must drop records at every command boundary and `RIS`** (a terminal reset), `done` and `error` surviving all but a command start and `RIS`.
 - **Must answer the probe** (`OSC 7501 ; ?`), an aux terminal included.
 - Known limit: in a shell without command boundaries, a killed program's `working` record stands until PTY exit or `reset`.

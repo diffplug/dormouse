@@ -31,8 +31,11 @@ export class OutputActivity {
   output(): void {
     if (this.disposed) return;
     const now = Date.now();
-    // Checked against the clock too: the quiet timer can run late.
-    if (this.runStart === null || now - this.lastOutputAt > (this.isBusy ? QUIET_MS : RUN_GAP_MS)) this.runStart = now;
+    // The quiet timer can run late: a quiet period already elapsed is quiet, and
+    // this chunk starts a new run.
+    if (now - this.lastOutputAt >= QUIET_MS) this.setBusy(false);
+    // While busy, a pause restarting the run is harmless: only quiet ends busy.
+    if (this.runStart === null || now - this.lastOutputAt > RUN_GAP_MS) this.runStart = now;
     this.lastOutputAt = now;
     clearTimeout(this.quietTimer);
     this.quietTimer = setTimeout(() => {
