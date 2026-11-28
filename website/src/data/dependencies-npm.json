@@ -4006,7 +4006,7 @@
       "author": "Bereket Engida",
       "homepage": "https://www.better-auth.com",
       "versions": [
-        "1.7.18"
+        "1.7.28"
       ]
     },
     {
@@ -4015,7 +4015,7 @@
       "author": "Bereket Engida",
       "homepage": "https://www.better-auth.com/docs/adapters/drizzle",
       "versions": [
-        "1.7.18"
+        "1.7.28"
       ]
     },
     {
@@ -4024,7 +4024,7 @@
       "author": "Bereket Engida",
       "homepage": "https://www.better-auth.com/docs/adapters/kysely",
       "versions": [
-        "1.7.18"
+        "1.7.28"
       ]
     },
     {
@@ -4033,7 +4033,7 @@
       "author": "Bereket Engida",
       "homepage": "https://www.better-auth.com",
       "versions": [
-        "1.7.18"
+        "1.7.28"
       ]
     },
     {
@@ -4042,7 +4042,7 @@
       "author": "Bereket Engida",
       "homepage": "https://www.better-auth.com/docs/adapters/mongodb",
       "versions": [
-        "1.7.18"
+        "1.7.28"
       ]
     },
     {
@@ -4051,7 +4051,7 @@
       "author": "Bereket Engida",
       "homepage": "https://www.better-auth.com/docs/adapters/prisma",
       "versions": [
-        "1.7.18"
+        "1.7.28"
       ]
     },
     {
@@ -4060,7 +4060,7 @@
       "author": "Bereket Engida",
       "homepage": "https://www.better-auth.com",
       "versions": [
-        "1.7.18"
+        "1.7.28"
       ]
     },
     {
@@ -4114,7 +4114,7 @@
       "author": "DiffPlug",
       "homepage": "https://github.com/diffplug/pgstencil#readme",
       "versions": [
-        "0.5.1"
+        "0.5.2"
       ]
     },
     {
@@ -4123,7 +4123,7 @@
       "author": "DiffPlug",
       "homepage": "https://github.com/diffplug/pgstencil#readme",
       "versions": [
-        "0.5.1"
+        "0.5.2"
       ]
     },
     {
@@ -4141,7 +4141,7 @@
       "author": "Bereket Engida",
       "homepage": "https://better-auth.com",
       "versions": [
-        "1.7.18"
+        "1.7.28"
       ]
     },
     {
@@ -4150,7 +4150,7 @@
       "author": "Bereket Engida",
       "homepage": "https://github.com/better-auth/better-call",
       "versions": [
-        "1.4.5"
+        "1.4.6"
       ]
     },
     {
@@ -4168,7 +4168,7 @@
       "author": "Filip Skokan <panva.ip@gmail.com>",
       "homepage": "https://github.com/panva/jose",
       "versions": [
-        "6.2.15"
+        "6.2.18"
       ]
     },
     {
@@ -4267,7 +4267,7 @@
       "author": "DiffPlug",
       "homepage": "https://github.com/diffplug/pgstencil#readme",
       "versions": [
-        "0.5.1"
+        "0.5.2"
       ]
     },
     {
