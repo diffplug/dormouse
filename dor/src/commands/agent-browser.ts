@@ -77,7 +77,7 @@ export const agentBrowserCommand: Command = {
 
 dor intercepts exactly three mutually exclusive identity flags:
   --key <name>       Managed, workspace-scoped browser identity (default "default").
-                     Maps to agent-browser session dormouse.<workspace>.<name>,
+                     Maps to agent-browser session dormouse_<workspace>_<name>,
                      so the same key in another Workspace is another browser.
   --session <name>   Attach to a raw agent-browser session by its literal name.
   --surface <handle> Drive the browser Surface a handle names (surface:N,

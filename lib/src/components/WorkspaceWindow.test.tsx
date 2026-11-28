@@ -833,8 +833,8 @@ describe('WorkspaceWindow', () => {
     // name carries the Workspace's id, its colon scrubbed: a session name is a
     // socket path.
     expect(first).toBe('workspace:1');
-    expect(sessionFor(first)).toBe('dormouse.workspace-1.default');
-    expect(sessionFor('workspace:2')).toBe('dormouse.workspace-2.default');
+    expect(sessionFor(first)).toBe('dormouse_workspace-1_default');
+    expect(sessionFor('workspace:2')).toBe('dormouse_workspace-2_default');
   });
 
   it('keeps a hidden Workspace out of the window keyboard: its kill confirm outlives an Escape next door', async () => {
@@ -1246,11 +1246,11 @@ describe('Surface moves between Workspaces', () => {
   it('drops a browser\'s key as it leaves its Workspace, keeping its session', async () => {
     const source = getActiveWorkspaceId();
     createWorkspace({ id: 'workspace:2', activate: false });
-    const meta = browserLeafMeta('default', { surfaceType: 'browser', renderMode: 'iframe', url: 'http://localhost:3000/', session: 'dormouse.workspace-1.default', key: 'default' });
+    const meta = browserLeafMeta('default', { surfaceType: 'browser', renderMode: 'iframe', url: 'http://localhost:3000/', session: 'dormouse_workspace-1_default', key: 'default' });
     await render(<><WorkspaceStrip /><WorkspaceWindow initialPlans={{ [source]: { restoredLathLayout: { version: 1, tree: leafTree('web'), leafMeta: { web: meta } } }, 'workspace:2': { initialPaneIds: ['pane-x'] } }} /></>);
     const prepared = getWallHandle(source)!.prepareSurfaceMove('web');
     expect(prepared.meta.params?.key).toBeUndefined();
-    expect(prepared.meta.params?.session).toBe('dormouse.workspace-1.default');
+    expect(prepared.meta.params?.session).toBe('dormouse_workspace-1_default');
   });
 
   /** A source holding only a plain iframe, beside two terminal Workspaces. */

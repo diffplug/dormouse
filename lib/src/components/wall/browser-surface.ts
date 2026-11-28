@@ -330,7 +330,7 @@ export function toolBrowserLaunchParams(leafId: string, params: Record<string, u
     renderMode: renderModeFor(provider, 'screencast'),
     ...(isBrowserViewportSetting(params.browserViewport) ? { browserViewport: params.browserViewport as BrowserViewportSetting } : {}),
     session: undefined,
-    launchSession: typeof params.session === 'string' ? params.session : sessionForKey(`tool.${leafId}`),
+    launchSession: typeof params.session === 'string' ? params.session : sessionForKey(`tool-${leafId}`),
     launchFallback: 'embed' satisfies LaunchFallback,
   };
 }

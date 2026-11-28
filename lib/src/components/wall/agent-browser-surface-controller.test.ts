@@ -697,7 +697,7 @@ describe('launch', () => {
   }
 
   it('a session-less pane opens its page, binds the session the host answers with, and streams', async () => {
-    const host = launchHost(async () => ({ ok: true, session: 'dormouse.1.gui-abc', stream: 4321, binaryPath: '/usr/bin/agent-browser' }));
+    const host = launchHost(async () => ({ ok: true, session: 'dormouse_1_gui-abc', stream: 4321, binaryPath: '/usr/bin/agent-browser' }));
     // A restored pane whose launch never landed is the same pane.
     const controller = acquireAgentBrowserSurfaceController('id', {
       renderMode: 'agent-browser-screencast', url: 'https://page.example/', binaryPath: '/usr/bin/agent-browser',
@@ -710,19 +710,19 @@ describe('launch', () => {
     expect(host.requests('launch')).toEqual([expect.objectContaining({
       provider: 'agent-browser', binding: { binaryPath: '/usr/bin/agent-browser' }, op: 'launch', url: 'https://page.example/', headed: false,
     })]);
-    expect(sink.updateParameters).toHaveBeenCalledWith({ session: 'dormouse.1.gui-abc', binaryPath: '/usr/bin/agent-browser' });
+    expect(sink.updateParameters).toHaveBeenCalledWith({ session: 'dormouse_1_gui-abc', binaryPath: '/usr/bin/agent-browser' });
     expect(streamSocket(4321)?.readyState).toBe(1);
     expect(host.requests('attach')).toEqual([]);
     // Driven as the session it bound.
     getAgentBrowserScreenController('id')!.chromeActions.reload();
     expect(host.browser).toHaveBeenLastCalledWith({
-      provider: 'agent-browser', binding: { session: 'dormouse.1.gui-abc', binaryPath: '/usr/bin/agent-browser' }, op: 'history', dir: 'reload',
+      provider: 'agent-browser', binding: { session: 'dormouse_1_gui-abc', binaryPath: '/usr/bin/agent-browser' }, op: 'history', dir: 'reload',
     });
 
     // Params that predate that write — a remounted view feeding them before its
     // flush — do not take the session away and launch again.
     controller.updateParams({ renderMode: 'agent-browser-screencast', url: 'https://page.example/' });
-    controller.updateParams({ renderMode: 'agent-browser-screencast', url: 'https://page.example/', session: 'dormouse.1.gui-abc' });
+    controller.updateParams({ renderMode: 'agent-browser-screencast', url: 'https://page.example/', session: 'dormouse_1_gui-abc' });
     await flushMicrotasks();
     expect(host.requests('launch')).toHaveLength(1);
     expect(streamSockets(4321)).toHaveLength(1);
@@ -784,17 +784,17 @@ describe('launch', () => {
   });
 
   it('opens in the session params name, headed for a pop-out, and binds it', async () => {
-    const host = launchHost(async () => ({ ok: true, session: 'dormouse.1.tool.t', stream: 4321 }));
+    const host = launchHost(async () => ({ ok: true, session: 'dormouse_1_tool-t', stream: 4321 }));
     const controller = acquireAgentBrowserSurfaceController('id', {
-      renderMode: 'agent-browser-popout', url: 'http://localhost:6006/', launchSession: 'dormouse.1.tool.t',
+      renderMode: 'agent-browser-popout', url: 'http://localhost:6006/', launchSession: 'dormouse_1_tool-t',
     });
     const sink = makeSink();
     controller.attachView(sink);
     await flushMicrotasks();
     expect(host.requests('launch')).toEqual([{
-      provider: 'agent-browser', binding: { session: 'dormouse.1.tool.t' }, op: 'launch', url: 'http://localhost:6006/', headed: true,
+      provider: 'agent-browser', binding: { session: 'dormouse_1_tool-t' }, op: 'launch', url: 'http://localhost:6006/', headed: true,
     }]);
-    expect(sink.updateParameters).toHaveBeenCalledWith({ session: 'dormouse.1.tool.t', launchSession: undefined, launchFallback: undefined });
+    expect(sink.updateParameters).toHaveBeenCalledWith({ session: 'dormouse_1_tool-t', launchSession: undefined, launchFallback: undefined });
   });
 
   it('a failed launch says why, in the pane and to whoever awaited it', async () => {
@@ -815,14 +815,14 @@ describe('launch', () => {
     closeBrowserSurface('id', { surfaceType: 'browser', renderMode: 'agent-browser-screencast', url: 'https://page.example/' });
     expect(host.requests('close')).toEqual([]);
 
-    launch.resolve({ ok: true, session: 'dormouse.1.gui-late', stream: 4321 });
+    launch.resolve({ ok: true, session: 'dormouse_1_gui-late', stream: 4321 });
     await flushMicrotasks();
-    expect(host.requests('close')).toEqual([{ provider: 'agent-browser', binding: { session: 'dormouse.1.gui-late' }, op: 'close' }]);
+    expect(host.requests('close')).toEqual([{ provider: 'agent-browser', binding: { session: 'dormouse_1_gui-late' }, op: 'close' }]);
     expect(WebSocketMock.instances).toHaveLength(0);
   });
 
   it('a navigation out of a failed launch launches at its page, and loads it once', async () => {
-    const answers: BrowserResult[] = [{ ok: false, error: 'boom' }, { ok: true, session: 'dormouse.1.gui-n', stream: 4321 }];
+    const answers: BrowserResult[] = [{ ok: false, error: 'boom' }, { ok: true, session: 'dormouse_1_gui-n', stream: 4321 }];
     const host = launchHost(async () => answers.shift()!);
     acquireAgentBrowserSurfaceController('id', { renderMode: 'agent-browser-screencast', url: 'https://page.example/' }).attachView(makeSink());
     await flushMicrotasks();
@@ -838,21 +838,21 @@ describe('launch', () => {
     const launch = pending();
     const host = launchHost(() => launch.promise);
     const controller = acquireAgentBrowserSurfaceController('id', {
-      renderMode: 'agent-browser-screencast', url: 'http://localhost:6006/', launchSession: 'dormouse.1.tool.t',
+      renderMode: 'agent-browser-screencast', url: 'http://localhost:6006/', launchSession: 'dormouse_1_tool-t',
     });
     controller.attachView(makeSink());
     await flushMicrotasks();
 
     // A new announcement: the same session, another page.
-    controller.updateParams({ renderMode: 'agent-browser-screencast', url: 'http://localhost:6007/docs', launchSession: 'dormouse.1.tool.t' });
-    launch.resolve({ ok: true, session: 'dormouse.1.tool.t', stream: 4321 });
+    controller.updateParams({ renderMode: 'agent-browser-screencast', url: 'http://localhost:6007/docs', launchSession: 'dormouse_1_tool-t' });
+    launch.resolve({ ok: true, session: 'dormouse_1_tool-t', stream: 4321 });
     await flushMicrotasks();
     expect(streamSocket(4321)?.readyState).toBe(1);
     expect(opens(host)).toEqual(['http://localhost:6007/docs']);
   });
 
   it('ignores params that predate the session its launch bound', async () => {
-    const host = launchHost(async () => ({ ok: true, session: 'dormouse.1.gui-abc', stream: 4321 }));
+    const host = launchHost(async () => ({ ok: true, session: 'dormouse_1_gui-abc', stream: 4321 }));
     const controller = acquireAgentBrowserSurfaceController('id', { renderMode: 'agent-browser-screencast', url: 'https://page.example/' });
     controller.attachView(makeSink());
     await flushMicrotasks();
@@ -868,21 +868,21 @@ describe('launch', () => {
     const launch = pending();
     const host = launchHost(() => launch.promise);
     const controller = acquireAgentBrowserSurfaceController('id', {
-      renderMode: 'agent-browser-screencast', url: 'http://localhost:6006/', launchSession: 'dormouse.1.tool.t',
+      renderMode: 'agent-browser-screencast', url: 'http://localhost:6006/', launchSession: 'dormouse_1_tool-t',
     });
     controller.attachView(makeSink());
     await flushMicrotasks();
 
-    controller.updateParams({ renderMode: 'agent-browser-screencast', url: 'http://localhost:6006/', session: 'dormouse.1.tool.t' });
+    controller.updateParams({ renderMode: 'agent-browser-screencast', url: 'http://localhost:6006/', session: 'dormouse_1_tool-t' });
     controller.handOver(4321);
-    launch.resolve({ ok: true, session: 'dormouse.1.tool.t', stream: 4321 });
+    launch.resolve({ ok: true, session: 'dormouse_1_tool-t', stream: 4321 });
     await flushMicrotasks();
     expect(host.requests('close')).toEqual([]);
     expect(streamSocket(4321)?.readyState).toBe(1);
   });
 
   it('lets a fresh GUI launch resolve its own binary and retains the returned binding', async () => {
-    const host = launchHost(async () => ({ ok: true, session: 'dormouse.1.gui-b', stream: 4321, binaryPath: '/opt/ab/agent-browser' }));
+    const host = launchHost(async () => ({ ok: true, session: 'dormouse_1_gui-b', stream: 4321, binaryPath: '/opt/ab/agent-browser' }));
     acquireAgentBrowserSurfaceController('id', { renderMode: 'agent-browser-screencast', url: 'https://page.example/' }).attachView(makeSink());
     await flushMicrotasks();
     expect(host.requests('launch')).toEqual([expect.objectContaining({
@@ -907,7 +907,7 @@ describe('launch', () => {
   it('a launch released without a close leaves a session it named, and closes one the host minted', async () => {
     const answers: Array<(res: BrowserResult) => void> = [];
     const host = launchHost(() => new Promise((resolve) => { answers.push(resolve); }));
-    const named = acquireAgentBrowserSurfaceController('named', { renderMode: 'agent-browser-screencast', url: 'https://page.example/', launchSession: 'dormouse.1.tool.t' });
+    const named = acquireAgentBrowserSurfaceController('named', { renderMode: 'agent-browser-screencast', url: 'https://page.example/', launchSession: 'dormouse_1_tool-t' });
     named.attachView(makeSink());
     const minted = acquireAgentBrowserSurfaceController('minted', { renderMode: 'agent-browser-screencast', url: 'https://page.example/' });
     minted.attachView(makeSink());
@@ -916,10 +916,10 @@ describe('launch', () => {
     // A Workspace transfer: the destination opens the same named session.
     disposeAgentBrowserSurfaceController('named');
     disposeAgentBrowserSurfaceController('minted');
-    answers[0]({ ok: true, session: 'dormouse.1.tool.t', stream: 4321 });
-    answers[1]({ ok: true, session: 'dormouse.1.gui-x', stream: 4322 });
+    answers[0]({ ok: true, session: 'dormouse_1_tool-t', stream: 4321 });
+    answers[1]({ ok: true, session: 'dormouse_1_gui-x', stream: 4322 });
     await flushMicrotasks();
-    expect(host.requests('close')).toEqual([{ provider: 'agent-browser', binding: { session: 'dormouse.1.gui-x' }, op: 'close' }]);
+    expect(host.requests('close')).toEqual([{ provider: 'agent-browser', binding: { session: 'dormouse_1_gui-x' }, op: 'close' }]);
   });
 });
 
@@ -929,7 +929,7 @@ describe('a closed Surface and the next launch into its session', () => {
   // the next launch opens the same `tool.<leafId>` session. The host orders
   // the two (docs/specs/dor-browser.md → "Browser Host"), so these run the
   // controller against the real one.
-  const session = 'dormouse.1.tool.t';
+  const session = 'dormouse_1_tool-t';
   const page = 'http://localhost:6006/';
   /** `deliver` stands in for the transport: it hands a request to the host,
    *  by default at once. */
@@ -1338,15 +1338,15 @@ describe('closeBrowserSurface', () => {
   it('closes the session a launch names, at once', async () => {
     const launch = pending();
     const host = installBrowserHost({ launch: () => launch.promise });
-    acquireAgentBrowserSurfaceController('id', { renderMode: 'agent-browser-screencast', url: 'http://localhost:6006/', launchSession: 'dormouse.1.tool.t', binaryPath: '/opt/agent-browser' })
+    acquireAgentBrowserSurfaceController('id', { renderMode: 'agent-browser-screencast', url: 'http://localhost:6006/', launchSession: 'dormouse_1_tool-t', binaryPath: '/opt/agent-browser' })
       .attachView(makeSink());
     await flushMicrotasks();
 
     void closeBrowserSurface('id', {});
     // Through the binding the launch used, so the host orders the two.
     expect(host.requests('close')).toEqual([{ provider: 'agent-browser', binding: host.requests('launch')[0].binding, op: 'close' }]);
-    expect(host.requests('close')[0].binding).toMatchObject({ session: 'dormouse.1.tool.t', binaryPath: '/opt/agent-browser' });
-    launch.resolve({ ok: true, session: 'dormouse.1.tool.t', stream: 4321 });
+    expect(host.requests('close')[0].binding).toMatchObject({ session: 'dormouse_1_tool-t', binaryPath: '/opt/agent-browser' });
+    launch.resolve({ ok: true, session: 'dormouse_1_tool-t', stream: 4321 });
     await flushMicrotasks();
     expect(host.requests('close')).toHaveLength(1);
   });

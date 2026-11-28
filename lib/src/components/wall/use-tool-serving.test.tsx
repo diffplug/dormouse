@@ -144,7 +144,7 @@ describe('port: announced', () => {
   it('launches a first browser in the Tool\'s own session', async () => {
     recordToolAnnounce('tool-1', { port: 6006, name: null, key: null, dehydrate: false, persist: null });
     const { state } = await run({ ...announced, toolRender: 'agent-browser-screencast' }, [[tcp(6006)]]);
-    expect(state.params).toMatchObject({ url: 'http://127.0.0.1:6006/', renderMode: 'agent-browser-screencast', launchSession: 'dormouse.1.tool.tool-1' });
+    expect(state.params).toMatchObject({ url: 'http://127.0.0.1:6006/', renderMode: 'agent-browser-screencast', launchSession: 'dormouse_1_tool-tool-1' });
     expect(state.params.session).toBeUndefined();
   });
 
@@ -471,7 +471,7 @@ describe('agent-browser retirement on command exit', () => {
       command: 'pnpm storybook',
       url: 'http://127.0.0.1:6006/',
       renderMode: 'agent-browser-screencast',
-      session: 'dormouse.1.tool-1',
+      session: 'dormouse_1_tool-1',
       binaryPath: '/opt/agent-browser',
     };
     const { state } = await run(params, [[]]);
@@ -484,7 +484,7 @@ describe('agent-browser retirement on command exit', () => {
 
     // Its session is closed with its controller, from the params it had.
     expect(controllerMocks.closeBrowserSurface).toHaveBeenCalledExactlyOnceWith('tool-1', expect.objectContaining({
-      session: 'dormouse.1.tool-1',
+      session: 'dormouse_1_tool-1',
       binaryPath: '/opt/agent-browser',
     }));
     expect(state.params.url).toBeUndefined();
@@ -497,7 +497,7 @@ describe('a preview retarget', () => {
   it('releases the old agent-browser session once and frames the new Tool\'s port under its own render', async () => {
     recordToolAnnounce('tool-1', { port: 6006, name: null, key: null, dehydrate: false, persist: null });
     const { lath, state, platform } = await run({ surfaceType: 'tool', command: 'x', toolRender: 'agent-browser-screencast', toolPort: 'announced' }, [[tcp(6006)]]);
-    state.set({ session: 'dormouse.1.tool.tool-1' });
+    state.set({ session: 'dormouse_1_tool-tool-1' });
     expect(state.params).toMatchObject({ url: 'http://127.0.0.1:6006/', renderMode: 'agent-browser-screencast' });
     controllerMocks.closeBrowserSurface.mockClear();
 
@@ -511,7 +511,7 @@ describe('a preview retarget', () => {
     platform.getOpenPorts = vi.fn(async () => [tcp(7007)]);
     await act(async () => { await vi.advanceTimersByTimeAsync(POLL_MS); });
 
-    expect(controllerMocks.closeBrowserSurface).toHaveBeenCalledExactlyOnceWith('tool-1', expect.objectContaining({ session: 'dormouse.1.tool.tool-1' }));
+    expect(controllerMocks.closeBrowserSurface).toHaveBeenCalledExactlyOnceWith('tool-1', expect.objectContaining({ session: 'dormouse_1_tool-tool-1' }));
     expect(state.params).toMatchObject({ url: 'http://127.0.0.1:7007/', renderMode: 'iframe' });
     expect(state.params.session).toBeUndefined();
     expect(state.params.launchSession).toBeUndefined();

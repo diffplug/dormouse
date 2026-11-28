@@ -159,14 +159,14 @@ describe('AgentBrowserPanel placeholders', () => {
       root.render(
         <PaneWriteContext.Provider value={paneWriteFor(() => {})}>
           <WallActionsContext.Provider value={stubActions()}>
-            <AgentBrowserPanel {...paneProps('surface:7', { surfaceType: 'browser', renderMode, session: 'dormouse.1.gui-5f3a' })} />
+            <AgentBrowserPanel {...paneProps('surface:7', { surfaceType: 'browser', renderMode, session: 'dormouse_1_gui-5f3a' })} />
           </WallActionsContext.Provider>
         </PaneWriteContext.Provider>,
       );
     });
 
     expect(container.textContent).toContain(`run ${cli} --surface surface:7 open <url>`);
-    expect(container.textContent).not.toContain('dormouse.1.gui-5f3a');
+    expect(container.textContent).not.toContain('dormouse_1_gui-5f3a');
   });
 });
 
