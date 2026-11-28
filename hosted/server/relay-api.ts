@@ -210,7 +210,7 @@ export function relayApiRoutes(app: Hono<{ Bindings: RelayEnv }>) {
     return database(c, async (db) => {
       const {
         rows: [minter],
-      } = await db.query<OwnerRow & { burrowId: string; credentialIds: string[]; email: string | null }>(
+      } = await db.query<OwnerRow & { burrowId: string; credentialIds: string[]; email: string }>(
         `SELECT t."burrowId", b."userId", u.email, ${OWNER_COLUMNS},
           ARRAY(
             SELECT p."credentialId" FROM dormouse_relay_passkeys p
@@ -236,7 +236,7 @@ export function relayApiRoutes(app: Hono<{ Bindings: RelayEnv }>) {
         rpId: rpIdOf(c.env),
         accountId: minter.userId,
         existingCredentialIds: minter.credentialIds,
-        ...(minter.email ? { accountEmail: minter.email } : {}),
+        accountEmail: minter.email,
       };
       return c.json(res);
     });
