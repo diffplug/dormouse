@@ -237,7 +237,7 @@
         "Reply discipline: every request gets exactly one reply on every path, including thrown errors, a surface killed mid-request, a Workspace closed mid-request, and a client that disconnects while waiting. Find hung requests and double replies.",
         "Handle resolution: `surface:N`, `surface:self`, `surface:focused`, `title:<exact>`, `workspace:<n>`, `workspace-name:<name>`, `window:<label>`. Look for a stale or reused id retargeting a destructive verb (`kill`, `send`), aux terminals leaking into listings or matching, and Workspace scoping mistakes (`--workspace`, `--all`).",
         "`ensure`: the command + cwd identity key, matching against live commands, `--restart` keeping layout place, races between two simultaneous `ensure` calls creating duplicates.",
-        "`await`: `--until quiet` and `--until exit` semantics, waiter cleanup on kill or disconnect, alert absorption, timeouts.",
+        "`await`: `--until rest` and `--until exit` semantics, waiter cleanup on kill or disconnect, alert absorption, timeouts.",
         "`send`: text, key, stdin, and sequence modes; pacing; what happens to a queue when the target dies.",
         "`kill --confirm-if-read`: what text is compared and whether it can match the wrong thing.",
         "`move`, `reopen`, `workspace` verbs, and `app restart`.",
@@ -1298,7 +1298,7 @@
       "focusHeading": "**Trace each of these paths hop by hop and report what each hop costs, where work is repeated, and where growth is unbounded:**",
       "numbered": true,
       "focus": [
-        "**PTY output to pixels on the desktop app**: node-pty → `standalone/sidecar/pty-core.js` → stdio to Rust (`standalone/src-tauri/src/lib.rs`, `routing.rs`) → Tauri event → `standalone/src/tauri-adapter.ts` → `lib/src/lib/processed-pty-stream.ts`, `terminal-protocol.ts`, `terminal-state.ts`, the alert layer's quiesce detection → xterm.js `write`. Count copies, encodings (base64? JSON string escaping of binary?), allocations, and per-chunk passes over the data. A `cat` of a large file or a build log is the stress case: what stops the webview from being flooded, and what does a hidden or minimized pane cost?",
+        "**PTY output to pixels on the desktop app**: node-pty → `standalone/sidecar/pty-core.js` → stdio to Rust (`standalone/src-tauri/src/lib.rs`, `routing.rs`) → Tauri event → `standalone/src/tauri-adapter.ts` → `lib/src/lib/processed-pty-stream.ts`, `terminal-protocol.ts`, `terminal-state.ts`, the alert layer's program-status records → xterm.js `write`. Count copies, encodings (base64? JSON string escaping of binary?), allocations, and per-chunk passes over the data. A `cat` of a large file or a build log is the stress case: what stops the webview from being flooded, and what does a hidden or minimized pane cost?",
         "**The same path in VS Code**: `vscode-ext/src/pty-host.js` → `pty-manager.ts` → `message-router.ts` → `postMessage` → the VS Code adapter in `lib/src/lib/platform/`.",
         "**Keystroke to PTY**, both hosts: per-key work, and anything that scales with the number of panes.",
         "**React render cost**: which stores do `Wall.tsx`, the pane headers, the `WorkspaceStrip`, and the `Baseboard` subscribe to, and what re-renders when one terminal's title, cwd, alert state, or output changes? Look for a context value rebuilt every render, selectors that return new objects, and a whole-Wall render per PTY chunk.",
