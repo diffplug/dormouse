@@ -306,6 +306,15 @@ describe("an account with no plan", () => {
     expect(buyButton("Founding")).toBeNull();
   });
 
+  it("tells a lapsed founder why a card's checkout is at the list price", async () => {
+    vi.mocked(api.getHostedVoice).mockResolvedValue({ entitled: false, on: false });
+    vi.mocked(api.getBilling).mockResolvedValue({ ...NO_PLAN, founding: null, foundingLapsed: true });
+    await mount(ENROLLMENT);
+    await act(async () => buyButton("Hosted monthly")!.click());
+    expect(container.querySelector('input[name="plan"]')).toBeNull();
+    expect(text()).toContain("subscribing again is at the list price");
+  });
+
   it("offers founding at the server's open cohort, the price checkout charges", async () => {
     vi.mocked(api.getHostedVoice).mockResolvedValue({ entitled: false, on: false });
     vi.mocked(api.getBilling).mockResolvedValue({ ...NO_PLAN, founding: { cohort: 1, seatsLeft: 3 } });

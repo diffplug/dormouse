@@ -92,9 +92,14 @@ export function Checkout({
   return (
     <form onSubmit={submit}>
       {alone ? (
-        <div className={`${CARD_CLASS} ${ACCENT_BORDER_CLASS} flex`}>
-          <OfferLine offer={offer} billing={billing} />
-        </div>
+        <>
+          {billing.foundingLapsed && (
+            <p className={HELP_CLASS}>Your founding price ended with your earlier subscription, so subscribing again is at the list price.</p>
+          )}
+          <div className={`${CARD_CLASS} ${ACCENT_BORDER_CLASS} flex`}>
+            <OfferLine offer={offer} billing={billing} />
+          </div>
+        </>
       ) : (
         <fieldset>
           <legend className="mb-3 font-display text-xl">Choose a plan</legend>
