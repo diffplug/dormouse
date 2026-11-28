@@ -36,7 +36,11 @@ beforeEach(() => {
     onClose: vi.fn(), onCopyId: vi.fn(), onCopyPath: vi.fn(), onExplore: vi.fn(), onWatch: vi.fn(), onTodo: vi.fn(), onPort: vi.fn(), onReset: vi.fn(async () => {}), onPromote: vi.fn(async () => {}),
     children: <div data-aux-terminal="aux"><textarea aria-label="Aux terminal input" /></div> };
 });
-afterEach(() => { act(() => root.unmount()); container.remove(); removeMouseSelectionState('parent'); cfg.layout.animate = previousAnimate; vi.useRealTimers(); });
+// jsdom runs focus fixup on an interval it starts on whichever clock is current;
+// one started on the fake clock never runs once real timers return, stranding
+// every later requestAnimationFrame in this file. So run a frame before
+// restoring real timers, and unmount (which can blur a focused control) after.
+afterEach(() => { if (vi.isFakeTimers()) act(() => { vi.advanceTimersByTime(20); }); vi.useRealTimers(); act(() => root.unmount()); container.remove(); removeMouseSelectionState('parent'); cfg.layout.animate = previousAnimate; });
 const render = () => act(() => root.render(<TerminalContextView {...props} />));
 const button = (label: string) => container.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!;
 const click = async (label: string) => { await act(async () => button(label).click()); };
