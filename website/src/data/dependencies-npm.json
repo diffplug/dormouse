@@ -3869,7 +3869,7 @@
       "author": "Nathan Rajlich <nathan@tootallnate.net> (http://n8.io/)",
       "homepage": "https://github.com/TooTallNate/proxy-agents",
       "versions": [
-        "7.1.4"
+        "9.0.0"
       ]
     },
     {
@@ -3923,7 +3923,7 @@
       "author": "Martin Thomson",
       "homepage": "https://github.com/martinthomson/encrypted-content-encoding",
       "versions": [
-        "1.2.0"
+        "1.2.1"
       ]
     },
     {
@@ -3932,7 +3932,7 @@
       "author": "Nathan Rajlich <nathan@tootallnate.net> (http://n8.io/)",
       "homepage": "https://github.com/TooTallNate/proxy-agents",
       "versions": [
-        "7.0.6"
+        "9.1.0"
       ]
     },
     {
@@ -3972,12 +3972,12 @@
       ]
     },
     {
-      "name": "minimist",
+      "name": "proxy-agent-negotiate",
       "license": "MIT",
-      "author": "James Halliday",
-      "homepage": "https://github.com/minimistjs/minimist",
+      "author": "Nathan Rajlich <nathan@tootallnate.net> (http://n8.io/)",
+      "homepage": "https://github.com/TooTallNate/proxy-agents",
       "versions": [
-        "1.2.8"
+        "1.1.0"
       ]
     },
     {
@@ -3995,7 +3995,7 @@
       "author": "Marco Castelluccio",
       "homepage": "https://github.com/web-push-libs/web-push#readme",
       "versions": [
-        "3.6.7"
+        "4.0.0"
       ]
     }
   ],
