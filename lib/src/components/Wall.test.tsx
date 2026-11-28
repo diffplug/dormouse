@@ -266,6 +266,10 @@ describe('Wall on the Lath engine', () => {
       expect(container.querySelector('[data-terminal-context]')).toBeNull();
     } finally {
       window.matchMedia = originalMatchMedia;
+      // Closing the focused menu made jsdom start its rendering interval on the
+      // fake clock; run one frame so it settles, or it strands every later
+      // requestAnimationFrame in this file.
+      await act(async () => vi.advanceTimersByTime(20));
       vi.useRealTimers();
     }
   });

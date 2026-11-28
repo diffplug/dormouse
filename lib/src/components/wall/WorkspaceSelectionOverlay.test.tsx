@@ -358,7 +358,8 @@ describe('SelectionRing settled render', () => {
     const path = container.querySelector('[data-ring="outline"]') as SVGPathElement;
     expect(path.style.animation).toBe('');
 
-    const marching = `marching-ants ${cfg.marchingAnts.cycleDuration}s linear infinite`;
+    // jsdom serializes the shorthand with the name last.
+    const marching = `${cfg.marchingAnts.cycleDuration}s linear infinite marching-ants`;
     await act(async () => root.render(<Harness selectedId="a" mode="command" store={store} panes={panes} />));
     expect(container.querySelector('[data-ring="outline"]')).toBe(path);
     expect(path.style.animation).toBe(marching);
