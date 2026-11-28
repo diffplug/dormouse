@@ -74,8 +74,8 @@ jobs:
       # The per-domain fragment filenames, then the deterministic
       # GitHub-state check's, in one place. They are
       # named by the redactor's argv, its fail-closed `rm -f`, the
-      # encrypted archive, the reporting step's guard loop, and the public
-      # body builder, and drift between two of those lists is precisely
+      # encrypted archive, and the report builder
+      # (`scripts/security-audit-report.mjs`), and drift between two of those lists is precisely
       # what the `FAIL IF` on the redactor exists to catch — a sink that
       # stops being redacted but keeps being published. Every use
       # word-splits this deliberately, so the names must stay
@@ -132,8 +132,8 @@ jobs:
       # a model each night (docs/specs/security-audit.md -> "Deterministic
       # checks"). Its fragment rides `AUDIT_FRAGMENTS` like a domain's, so a
       # FAIL here fails the run through the reporting steps below. It must
-      # not stop the domains: a crash leaves no fragment, which the
-      # reporting step's guard reports as an unfinished audit.
+      # not stop the domains: a crash leaves no fragment, which the report
+      # builder reports as a domain that left no report.
       - name: Check GitHub state
         id: ghstate
         continue-on-error: true
@@ -216,7 +216,7 @@ jobs:
 
       - name: Audit against the security specs
         if: steps.plan.outputs.skip != 'true'
-        uses: anthropics/claude-code-action@4fa93a88de49bbef68b10eb15aabedf28ca0e1ed # v1.0.271
+        uses: anthropics/claude-code-action@f3b070c88125d33dbae5653df5f143101d4ea9dc # v1.0.276
         env:
           # `claude-code-action` resets `GH_TOKEN` to its own internal
           # workflow token, so setting `GH_TOKEN` at this scope is
@@ -287,10 +287,16 @@ jobs:
           # Each agent's prompt is a pointer, not a copy — the content
           # stays in `.github/audit/` so CI and
           # `scripts/security-audit-local.sh` cannot drift apart.
+          #
+          # `--permission-mode default`: since v1.0.273 a session with a
+          # `prompt` starts in auto mode unless `allowed_bots` is set, so the
+          # canary job below would otherwise run under different permissions
+          # than this one. Both name the mode rather than lean on that.
           claude_args: >-
             --model sonnet
             --allowed-tools "Read,Write,Edit,Bash,Grep,Glob,Task,Agent"
             --disallowed-tools "Workflow"
+            --permission-mode default
             --agents '{"supply-chain":{"description":"Audits docs/specs/security-supply-chain.md.","prompt":"Read `.github/audit/_preamble.md` and then `.github/audit/supply-chain.md`, and follow them exactly."},"ci-and-secrets":{"description":"Audits docs/specs/security.md, docs/specs/security-ci.md, and docs/specs/security-audit.md.","prompt":"Read `.github/audit/_preamble.md` and then `.github/audit/ci-and-secrets.md`, and follow them exactly."},"remote":{"description":"Audits docs/specs/security-remote.md: remote control.","prompt":"Read `.github/audit/_preamble.md` and then `.github/audit/remote.md`, and follow them exactly.","model":"opus"},"local":{"description":"Audits docs/specs/security-local.md and the desktop shells, and sweeps the rest of the product code.","prompt":"Read `.github/audit/_preamble.md` and then `.github/audit/local.md`, and follow them exactly.","model":"opus"},"hosted":{"description":"Audits docs/specs/security-hosted.md: Hosted accounts and the pgstencil provenance link.","prompt":"Read `.github/audit/_preamble.md` and then `.github/audit/hosted.md`, and follow them exactly.","model":"opus"}}'
           # The prompts live in `.github/audit/`, not inline here: they
           # are long enough to need real diffs in review, they must be
@@ -349,8 +355,8 @@ jobs:
           # agent output like any other: a subagent that shells out and
           # prints an environment lands the value in its own fragment,
           # not in the merged report. The fragment names come from the
-          # job-level `AUDIT_FRAGMENTS` so this list and the guard loop in
-          # the reporting step cannot drift; both expansions below are
+          # job-level `AUDIT_FRAGMENTS` so this list and the report builder
+          # cannot drift; both expansions below are
           # unquoted on purpose (shellcheck SC2086) because the value is a
           # filename list. Keep every shell comment outside the
           # single-quoted script — inside it, Node parses it as
@@ -766,7 +772,7 @@ jobs:
       # The audit job's agent step, less `ci-and-secrets`: the same pinned
       # action, prompts, tools, and model split.
       - name: Audit the seeded checkout
-        uses: anthropics/claude-code-action@4fa93a88de49bbef68b10eb15aabedf28ca0e1ed # v1.0.271
+        uses: anthropics/claude-code-action@f3b070c88125d33dbae5653df5f143101d4ea9dc # v1.0.276
         env:
           BASH_DEFAULT_TIMEOUT_MS: "600000"
         with:
@@ -778,6 +784,7 @@ jobs:
             --model sonnet
             --allowed-tools "Read,Write,Edit,Bash,Grep,Glob,Task,Agent"
             --disallowed-tools "Workflow"
+            --permission-mode default
             --agents '{"supply-chain":{"description":"Audits docs/specs/security-supply-chain.md.","prompt":"Read `.github/audit/_preamble.md` and then `.github/audit/supply-chain.md`, and follow them exactly."},"remote":{"description":"Audits docs/specs/security-remote.md: remote control.","prompt":"Read `.github/audit/_preamble.md` and then `.github/audit/remote.md`, and follow them exactly.","model":"opus"},"local":{"description":"Audits docs/specs/security-local.md and the desktop shells, and sweeps the rest of the product code.","prompt":"Read `.github/audit/_preamble.md` and then `.github/audit/local.md`, and follow them exactly.","model":"opus"},"hosted":{"description":"Audits docs/specs/security-hosted.md: Hosted accounts and the pgstencil provenance link.","prompt":"Read `.github/audit/_preamble.md` and then `.github/audit/hosted.md`, and follow them exactly.","model":"opus"}}'
           prompt: |
             You are the orchestrator of this repository's security audit.

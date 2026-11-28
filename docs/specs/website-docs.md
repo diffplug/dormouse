@@ -18,6 +18,7 @@ The guide addresses a VS Code user; the standalone app gets one section pointing
 ## Push notifications you can self-host
 ## Terminals that know their ports
 ## Browsers for you (and your agents)
+## Read the plan, see the running app
 ## Select and copy-paste like you meant
 ## Getting started
 ## Keyboard shortcuts
@@ -239,10 +240,6 @@ Source of truth: `buildSecurity`, `gatherGuarantees`, `SECURITY_AUDIENCES` (spec
 **Must reproduce generated output from a clean checkout.**
 
 Source of truth: `generateDocs` and `main` in `website/scripts/generate-docs.js`; scripts in `website/package.json`; generated paths in `.gitignore`.
-
-## Homepage browser proof
-
-The homepage's terminal-to-browser transcript is authored literals, not generated or tested (rationale): command *syntax* matches `dor/test/snapshots/help/`, and output uses only notation the CLI itself documents. **Must mark the block authored and untested in a source comment.**
 
 ## Root README
 

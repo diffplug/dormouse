@@ -307,7 +307,7 @@ Dormouse's own text fields get their clipboard chords from `handleEditableClipbo
 
 - **Paste** reads through `readTextFromClipboard` (the §8.6 tier-2 preference) and replaces the field's selection; **copy** and **cut** write the selected substring, and a cut deletes only after a successful write. **Text only** — the file-reference and image tiers stay terminal-only.
 - Chords are §8.2's: paste takes either modifier on every platform, copy/cut take `⌘` on macOS and `Ctrl` elsewhere.
-- **Scope is narrow.** Excluded: xterm's `.xterm-helper-textarea` (the terminal owns its chords), read-only and disabled fields. The handler runs only where the adapter implements the optional `readClipboardText` — today the two standalone adapters (rationale). Elsewhere — VS Code, the website, Pocket — it never fires and the webview's own chords are untouched.
+- **Scope is narrow.** Excluded: xterm's `.xterm-helper-textarea` (the terminal owns its chords), read-only and disabled fields, and password-field copy/cut. The handler runs only where the adapter implements the optional `readClipboardText` — today the two standalone adapters (rationale). Elsewhere — VS Code, the website, Pocket — the webview's own chords are untouched.
 - **Must skip an asynchronous edit if the field unmounts, loses focus, becomes read-only/disabled, or changes value or selection.**
 
 Source of truth: `handleEditableClipboard` in `lib/src/components/wall/keyboard/handle-editable-clipboard.ts`, pinned by its test.
@@ -318,9 +318,9 @@ Source of truth: `handleEditableClipboard` in `lib/src/components/wall/keyboard/
 
 **Must give application-captured right-click to the terminal program.** Do not add a Shift-right-click override gesture.
 
-**Must route clipboard chords and selection operations to the focused helper**, while leaving its Escape, Tab, arrows, and digits with xterm.
+**Must route clipboard chords and selection operations to the focused aux terminal**, while leaving its Escape, Tab, arrows, and digits with xterm.
 
-**Must copy selected context diagnostic text with Cmd+C on macOS and Ctrl+C elsewhere.** Copy only a selection contained in the focused diagnostic, retaining it on clipboard failure; helper and editable-field chords keep their own routing.
+**Must copy selected context diagnostic text with Cmd+C on macOS and Ctrl+C elsewhere.** Copy only a selection contained in the focused diagnostic, retaining it on clipboard failure; aux terminal and editable-field chords keep their own routing.
 
 Source of truth: `handleContextCopy` in `lib/src/components/wall/keyboard/handle-context-copy.ts`, pinned by its test; `TerminalPanel` in `lib/src/components/wall/TerminalPanel.tsx`.
 

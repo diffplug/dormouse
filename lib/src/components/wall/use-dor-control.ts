@@ -39,7 +39,7 @@ import { stripTerminalControls } from '../../lib/terminal-controls';
 import { registry } from '../../lib/terminal-store';
 import { cwdPathsEqual, surfaceRunsCommand, type TerminalPaneState } from '../../lib/terminal-state';
 import { isAllowedBinaryFor } from '../../lib/agent-browser-binary';
-import { getHelper } from '../../lib/helper-terminal';
+import { getAux } from '../../lib/aux-terminal';
 import { isWorkspaceTransferPending } from '../../lib/window-session-aggregator';
 import { stringParam } from './dor-control-shared';
 import { getAgentBrowserSurfaceController, handOverBrowserStream } from './agent-browser-surface-controller';
@@ -159,7 +159,7 @@ export type DorControlRequest = Omit<DorControlRequestPayload, 'params'> & {
   /** A click on a terminal link, which asks before a page that runs its own
    *  script. Never set by a control-socket request. */
   terminalLink?: true;
-  /** The default placement reference when it is not the caller: a helper's
+  /** The default placement reference when it is not the caller: an aux terminal's
    *  source this Wall holds (`requestForWall` in `dor-control-shared.ts`). */
   placementSurfaceId?: string;
 };
@@ -455,6 +455,7 @@ const CREATING_CONTROL_METHODS = new Set<string>([
   SURFACE_CONTROL_METHODS.split,
   SURFACE_CONTROL_METHODS.ensure,
   SURFACE_CONTROL_METHODS.iframe,
+  SURFACE_CONTROL_METHODS.webview,
   SURFACE_CONTROL_METHODS.browser,
 ]);
 
@@ -713,7 +714,7 @@ export function useDorControl({
   isClosingSurface: (id: string) => boolean;
   /** Whether this Wall's Workspace is being closed. */
   isClosingWorkspace: () => boolean;
-  /** The user-visible closure path: helper guard, then teardown. A string means
+  /** The user-visible closure path: aux terminal guard, then teardown. A string means
    *  the closure was refused, and is why; the Surface is still here. */
   closeSurface: (id: string) => Promise<string | null>;
   /** Reveal a Surface (reattaching a Door first) and report whether it ended up
@@ -802,8 +803,8 @@ export function useDorControl({
     return target;
   }, [requireListedSurface]);
 
-  // Past the browser gate, web verbs stay renderMode-gated: an `iframe`
-  // renderer is a browser with nothing to drive (docs/specs/glossary.md →
+  // Past the browser gate, web verbs stay renderMode-gated: an `iframe` or
+  // `webview` renderer is a browser with nothing to drive (docs/specs/glossary.md →
   // Panes and Surfaces). Whether `provider` renders `target`, else false once
   // the caller is answered.
   const requireProvider = useCallback((
@@ -816,7 +817,7 @@ export function useDorControl({
     // Name the command that does work on it, so the caller's next try lands.
     const remedy = rendering
       ? `drive it with ${BROWSER_PROVIDER_GUI[rendering].cli} --surface ${target.id}`
-      : `an iframe cannot be driven; open its page with dor agent-browser open ${browserUrlFromParams(lath.getMeta(target.id)?.params) ?? '<url>'}`;
+      : `${target.renderMode === 'webview' ? 'a webview' : 'an iframe'} cannot be driven; open its page with dor agent-browser open ${browserUrlFromParams(lath.getMeta(target.id)?.params) ?? '<url>'}`;
     detail.respond({
       ok: false,
       error: `surface '${target.id}' is not ${provider} rendered (render_mode: ${target.renderMode}) — ${remedy}`,
@@ -846,7 +847,7 @@ export function useDorControl({
   }, [lath, requireProvider]);
 
   /** A Surface a command may still target: not mid-fade, and not mid-closure
-   *  (`closeSurface` awaits the helper guard before it tears down; a match made
+   *  (`closeSurface` awaits the aux terminal guard before it tears down; a match made
    *  meanwhile would be acted on moments before it vanishes). */
   const isTargetable = useCallback((id: string) => !lath.isDying(id) && !isClosingSurface(id), [lath, isClosingSurface]);
 
@@ -1081,14 +1082,14 @@ export function useDorControl({
       return;
     }
 
-    // New work goes beside the target, else the caller or a helper's source,
+    // New work goes beside the target, else the caller or an aux terminal's source,
     // else focus. A source that is hidden, or disappears while lookup waits,
     // fails rather than falling back to focus, as does a closing target.
     const resolvePlacement = (resolve: typeof resolveListedSurface): ParseResult<DorSurface> => {
       const explicit = stringParam(params.from) ?? stringParam(params.surface);
       const result = resolve(explicit ?? detail.placementSurfaceId, detail.surfaceId);
       if (!result.ok && explicit === undefined && detail.placementSurfaceId) {
-        return { ok: false, message: 'The helper source Surface is not available for placement' };
+        return { ok: false, message: "The aux terminal's source Surface is not available for placement" };
       }
       if (result.ok && !isTargetable(result.value.id)) {
         return { ok: false, message: 'The placement Surface is closing' };
@@ -1338,7 +1339,7 @@ export function useDorControl({
             oscDriven: isPaneOscDriven(id),
             rawCommandLine: state.currentCommand?.rawCommandLine ?? null,
             cwdMatches: cwdPathsEqual(state.cwd?.path, toolCwd),
-            helperPresent: !!getHelper(id),
+            auxPresent: !!getAux(id),
           };
         };
         const findPreviewSlot = () => findSurfaceByParams(isPreviewSlotParams);
@@ -2220,7 +2221,10 @@ export function useDorControl({
       return;
     }
 
-    if (detail.method === SURFACE_CONTROL_METHODS.iframe) {
+    // `dor iframe` and `dor webview`: one URL in a new browser pane, each
+    // refused before any pane opens where its renderer cannot show the page.
+    if (detail.method === SURFACE_CONTROL_METHODS.iframe || detail.method === SURFACE_CONTROL_METHODS.webview) {
+      const renderMode = detail.method === SURFACE_CONTROL_METHODS.iframe ? 'iframe' : 'webview';
       const raw = stringParam(params.url);
       if (!raw) {
         detail.respond({ ok: false, error: 'url is required' });
@@ -2234,10 +2238,15 @@ export function useDorControl({
         detail.respond({ ok: false, error: 'url must be an http:// or https:// URL' });
         return;
       }
-      // Refused here, where the caller can act on it, not in the pane.
-      const refusal = iframeRefusal(url);
+      // Refused here, where the caller can act on it, not in the pane, naming
+      // the command that shows it here.
+      const webviews = !!getPlatform().paneWebview;
+      const refusal = renderMode === 'iframe' ? iframeRefusal(url) : webviews ? null : 'this host has no webview panes';
       if (refusal) {
-        detail.respond({ ok: false, error: `${refusal} — open it with dor agent-browser open ${url}` });
+        const remedy = renderMode === 'iframe'
+          ? (webviews ? 'dor webview' : 'dor agent-browser open')
+          : (new URL(url).protocol === 'http:' ? 'dor iframe' : 'dor agent-browser open');
+        detail.respond({ ok: false, error: `${refusal} — open it with ${remedy} ${url}` });
         return;
       }
       const target = resolvePlacement(resolveVisibleSurface);
@@ -2247,9 +2256,9 @@ export function useDorControl({
       }
       const result = createContentSurface({
         minimized: booleanParam(params.minimized),
-        params: { surfaceType: 'browser', renderMode: 'iframe', url },
+        params: { surfaceType: 'browser', renderMode, url },
         reference: target.value,
-        preserveSource: !!detail.helperParentId,
+        preserveSource: !!detail.auxParentId,
         title: hostPathDisplay(url, true),
         focusNeutral: !focus,
       });
@@ -2555,7 +2564,7 @@ export function useDorControl({
         // agent-browser's is its session; every host answer names one.
         nativeIdentity: status.nativeIdentity ?? session,
         reference: () => resolvePlacement(resolveVisibleSurface),
-        preserveSource: !!detail.helperParentId,
+        preserveSource: !!detail.auxParentId,
       });
       if (!result.ok) {
         detail.respond({ ok: false, error: result.message });

@@ -1,5 +1,5 @@
 import { SEND_INPUT_TIMEOUT_MS, type PtyInputEvent } from '../../dor/src/input-events';
-import type { HelperIdentity, TerminalContextRequest, TerminalContextInfo } from '../../lib/src/lib/terminal-context-types';
+import type { AuxIdentity, TerminalContextRequest, TerminalContextInfo } from '../../lib/src/lib/terminal-context-types';
 import { fork, ChildProcess } from 'child_process';
 import * as path from 'path';
 import * as vscode from 'vscode';
@@ -17,7 +17,7 @@ export interface PtyCallbacks {
 }
 
 export interface PtySpawnOptions {
-  helper?: HelperIdentity;
+  aux?: AuxIdentity;
   cols?: number;
   rows?: number;
   cwd?: string;
@@ -231,7 +231,35 @@ export function getDorRuntimeEnv(extensionPath: string): Record<string, string> 
   return env;
 }
 
+// No PTY in a retired child can still be live. Retain its transcripts for
+// resume, and report exit just as if the child had delivered each PTY's final event.
+function retireChild(retired: ChildProcess, code: number | null): void {
+  if (child !== retired) return;
+  log.error(`pty-host exited unexpectedly (code ${code})`);
+  child = null;
+  childReady = false;
+  pendingMessages = [];
+  shellsCache = null;
+  const exitedIds: string[] = [];
+  const exitCode = code ?? 1;
+  for (const [id, entry] of ptyBuffers) {
+    if (!entry.alive) continue;
+    entry.alive = false;
+    entry.exitCode = exitCode;
+    exitedIds.push(id);
+  }
+  // Callbacks may synchronously spawn a replacement. Finish retiring this
+  // generation before notifying, and never iterate its replacement's buffers.
+  for (const id of exitedIds) {
+    for (const cb of callbackSet) cb.onExit(id, exitCode);
+  }
+}
+
 function ensureChild(extensionPath: string): ChildProcess {
+  // Node closes a child's channel apart from, and often before, its exit, which
+  // a replacement forked meanwhile would ignore: retire it now instead.
+  if (child && !child.connected) retireChild(child, child.exitCode);
+  // An exit callback may already have forked the replacement.
   if (child && child.connected) return child;
 
   const hostScript = path.join(extensionPath, 'dist', 'pty-host.js');
@@ -285,7 +313,7 @@ function ensureChild(extensionPath: string): ChildProcess {
         listener({
           requestId: msg.requestId,
           surfaceId: msg.surfaceId,
-          helperParentId: msg.helperParentId,
+          auxParentId: msg.auxParentId,
           method: msg.method,
           params: msg.params,
           timeoutMs: msg.timeoutMs,
@@ -298,29 +326,7 @@ function ensureChild(extensionPath: string): ChildProcess {
     }
   });
 
-  child.on('exit', (code) => {
-    if (child !== launchedChild) return;
-    log.error(`pty-host exited unexpectedly (code ${code})`);
-    child = null;
-    childReady = false;
-    pendingMessages = [];
-    shellsCache = null;
-    // No PTY in this child can still be live. Retain its transcript for resume,
-    // and report exit just as if the child had delivered each PTY's final event.
-    const exitedIds: string[] = [];
-    const exitCode = code ?? 1;
-    for (const [id, entry] of ptyBuffers) {
-      if (!entry.alive) continue;
-      entry.alive = false;
-      entry.exitCode = exitCode;
-      exitedIds.push(id);
-    }
-    // Callbacks may synchronously spawn a replacement. Finish retiring this
-    // generation before notifying, and never iterate its replacement's buffers.
-    for (const id of exitedIds) {
-      for (const cb of callbackSet) cb.onExit(id, exitCode);
-    }
-  });
+  child.on('exit', (code) => retireChild(launchedChild, code));
 
   child.stderr?.on('data', (data: Buffer) => {
     log.error(`pty-host stderr: ${data.toString().trim()}`);
@@ -399,11 +405,11 @@ export function resetOutputFlow(ids: readonly string[]): void {
   outputFlow.reset(ids);
 }
 
-export const helperPtys = new Map<string, HelperIdentity>();
+export const auxPtys = new Map<string, AuxIdentity>();
 
 export function spawn(id: string, options?: PtySpawnOptions): void {
-  if (options?.helper) helperPtys.set(id, options.helper);
-  else helperPtys.delete(id);
+  if (options?.aux) auxPtys.set(id, options.aux);
+  else auxPtys.delete(id);
   killedPtyIds.delete(id);
   // What the id owed was the replaced generation's, which stays live if the
   // spawn fails.
@@ -419,7 +425,7 @@ export function spawn(id: string, options?: PtySpawnOptions): void {
     shell: options?.shell,
     args: options?.args,
     env: dorEnv,
-    helper: options?.helper,
+    aux: options?.aux,
     dehydrate: options?.dehydrate,
   });
 }
@@ -485,8 +491,8 @@ export function terminalContext(request: TerminalContextRequest): Promise<Termin
   return requestChild<TerminalContextInfo>({ type: 'context', request, requestId }, (msg) => msg.type === 'context' && msg.requestId === requestId, TERMINAL_CONTEXT_CHILD_TIMEOUT_MS)
     .then((result) => {
       if (!result.error && request.op === 'promote') {
-        if (request.restore) helperPtys.set(request.id, request.restore);
-        else helperPtys.delete(request.id);
+        if (request.restore) auxPtys.set(request.id, request.restore);
+        else auxPtys.delete(request.id);
       }
       return result;
     });
@@ -536,7 +542,7 @@ export function resize(id: string, cols: number, rows: number, repaint?: boolean
 }
 
 export function kill(id: string): void {
-  helperPtys.delete(id);
+  auxPtys.delete(id);
   killedPtyIds.add(id);
   ptyBuffers.delete(id);
   outputFlow.forget(id);

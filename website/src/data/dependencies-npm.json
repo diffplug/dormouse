@@ -87,7 +87,7 @@
       "author": "Tauri Apps Contributors",
       "homepage": "https://github.com/tauri-apps/tauri#readme",
       "versions": [
-        "2.12.4"
+        "2.12.5"
       ]
     },
     {
@@ -114,7 +114,7 @@
       "author": "The xterm.js authors",
       "homepage": "https://github.com/xtermjs/xterm.js/tree/master/addons/addon-fit",
       "versions": [
-        "0.12.0-beta.333"
+        "0.12.0-beta.335"
       ]
     },
     {
@@ -123,7 +123,7 @@
       "author": "The xterm.js authors",
       "homepage": "https://github.com/xtermjs/xterm.js/tree/master/addons/addon-image",
       "versions": [
-        "0.10.0-beta.332"
+        "0.10.0-beta.334"
       ]
     },
     {
@@ -132,7 +132,7 @@
       "author": "The xterm.js authors",
       "homepage": "https://github.com/xtermjs/xterm.js/tree/master/addons/addon-serialize",
       "versions": [
-        "0.15.0-beta.331"
+        "0.15.0-beta.333"
       ]
     },
     {
@@ -141,7 +141,7 @@
       "author": "The xterm.js authors",
       "homepage": "https://github.com/xtermjs/xterm.js/tree/master/addons/addon-unicode-graphemes",
       "versions": [
-        "0.5.0-beta.331"
+        "0.5.0-beta.333"
       ]
     },
     {
@@ -150,7 +150,7 @@
       "author": "The xterm.js authors",
       "homepage": "https://github.com/xtermjs/xterm.js/tree/master/addons/addon-webgl",
       "versions": [
-        "0.20.0-beta.330"
+        "0.20.0-beta.332"
       ]
     },
     {
@@ -159,7 +159,7 @@
       "author": "Christopher Jeffrey, SourceLair Private Company, xterm.js authors",
       "homepage": "https://github.com/xtermjs/xterm.js",
       "versions": [
-        "6.1.0-beta.337"
+        "6.1.0-beta.339"
       ]
     },
     {
@@ -411,7 +411,7 @@
       "author": "Einar Otto Stangvik <einaros@gmail.com> (http://2x.io)",
       "homepage": "https://github.com/websockets/ws",
       "versions": [
-        "8.22.2"
+        "8.23.0"
       ]
     },
     {
@@ -2119,6 +2119,15 @@
       ]
     },
     {
+      "name": "@vscode/diff",
+      "license": "MIT",
+      "author": "Microsoft Corporation",
+      "homepage": "https://github.com/microsoft/vscode-packages/tree/main/vscode-diff",
+      "versions": [
+        "0.0.2-145"
+      ]
+    },
+    {
       "name": "acorn",
       "license": "MIT",
       "author": "Acorn contributors",
@@ -3128,7 +3137,7 @@
       "author": "Titus Wormer <tituswormer@gmail.com> (https://wooorm.com)",
       "homepage": "https://github.com/micromark/micromark/tree/main/packages/micromark",
       "versions": [
-        "4.0.2"
+        "4.0.3"
       ]
     },
     {
@@ -3348,6 +3357,15 @@
       ]
     },
     {
+      "name": "micromark-util-edit-map",
+      "license": "MIT",
+      "author": "Titus Wormer <tituswormer@gmail.com> (https://wooorm.com)",
+      "homepage": "https://github.com/micromark/micromark/tree/main/packages/micromark-util-edit-map",
+      "versions": [
+        "1.0.0"
+      ]
+    },
+    {
       "name": "micromark-util-encode",
       "license": "MIT",
       "author": "Titus Wormer <tituswormer@gmail.com> (https://wooorm.com)",
@@ -3434,7 +3452,7 @@
       "author": "Microsoft Corporation",
       "homepage": "https://github.com/microsoft/monaco-editor",
       "versions": [
-        "0.58.0-dev-20261108"
+        "0.58.0-rc.2"
       ]
     },
     {
@@ -3833,7 +3851,7 @@
       "author": "Yusuke Wada <yusuke@kamawada.com> (https://github.com/yusukebe)",
       "homepage": "https://github.com/honojs/node-server",
       "versions": [
-        "2.1.6"
+        "2.1.11"
       ]
     },
     {
@@ -3842,7 +3860,7 @@
       "author": "Hono middleware contributors",
       "homepage": "https://github.com/honojs/middleware",
       "versions": [
-        "1.3.1"
+        "1.3.2"
       ]
     },
     {
@@ -3896,7 +3914,7 @@
       "author": "Yusuke Wada <yusuke@kamawada.com> (https://github.com/yusukebe)",
       "homepage": "https://hono.dev",
       "versions": [
-        "4.13.17"
+        "4.13.23"
       ]
     },
     {
@@ -4159,7 +4177,7 @@
       "author": "Sami Koskimäki <sami@jakso.me>",
       "homepage": "https://kysely.dev",
       "versions": [
-        "0.29.8"
+        "0.29.9"
       ]
     },
     {

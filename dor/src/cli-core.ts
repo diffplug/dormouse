@@ -18,7 +18,7 @@ import { agentBrowserCommand } from './commands/agent-browser.js';
 import { appCommand } from './commands/app.js';
 import { awaitCommand } from './commands/await.js';
 import { ensureCommand } from './commands/ensure.js';
-import { iframeCommand } from './commands/iframe.js';
+import { iframeCommand, webviewCommand } from './commands/iframe.js';
 import { moveCommand } from './commands/move.js';
 import { killCommand } from './commands/kill.js';
 import { listCommand } from './commands/list.js';
@@ -57,6 +57,7 @@ const COMMANDS = [
   reopenCommand,
   moveCommand,
   iframeCommand,
+  webviewCommand,
   agentBrowserCommand,
   playwrightCommand,
   listCommand,
@@ -113,7 +114,7 @@ export async function runCli(rawArgv: string[], options: CliOptions): Promise<Cl
 
 
   // Some commands need argv validated *before* stricli parses it (the `--` command
-  // tail in `dor ensure`, `dor send`'s input-flag ordering). Each owns that check
+  // tail in `dor ensure`, `dor send`'s removed `--raw`). Each owns that check
   // as `Command.preParse`, defined next to its flags in the command module; here we
   // just dispatch it. A help invocation never runs the command func, so it skips it.
   if (command?.preParse && helpTarget === undefined) {

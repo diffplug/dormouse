@@ -141,9 +141,9 @@ Source of truth: `standalone/sidecar/dor-control-server.js`, `dor/src/control-cl
 
 Invariants:
 
-- **A Surface's handle is its id, `surface:<n>`** (a fallback `surface:<uuid>`), the one spelling `DORMOUSE_SURFACE_ID`, `--json`, and text output all carry; unique across its host (`docs/specs/transport.md` → "Surface ids"). Layout churn, render swaps, helper promotion, and moves between Workspaces or Windows leave it unchanged. **An id naming a killed Surface must fail; numbers are never reused.** `surface:focused` selects the focused Surface in the current Workspace; `surface:self` the invoking Surface from `DORMOUSE_SURFACE_ID`. An omitted target falls back to the caller, then to the focused Surface. Helper callers follow [Helper callers and targets](#helper-callers-and-targets).
+- **A Surface's handle is its id, `surface:<n>`** (a fallback `surface:<uuid>`), the one spelling `DORMOUSE_SURFACE_ID`, `--json`, and text output all carry; unique across its host (`docs/specs/transport.md` → "Surface ids"). Layout churn, render swaps, aux terminal promotion, and moves between Workspaces or Windows leave it unchanged. **An id naming a killed Surface must fail; numbers are never reused.** `surface:focused` selects the focused Surface in the current Workspace; `surface:self` the invoking Surface from `DORMOUSE_SURFACE_ID`. An omitted target falls back to the caller, then to the focused Surface. Aux terminal callers follow [Aux callers and targets](#aux-callers-and-targets).
 - **Must route a moved caller by its id**: unscoped `ensure` searches the destination and may duplicate work left behind. After a successful move, the moved terminal gets one renderer-local notice naming its id and new Workspace (a pane notice in alternate-screen programs), never PTY input or an Activity change.
-- Surface targets also accept `title:<exact display title>`; titles drift, so automation should prefer ids. Action commands (`read`, `send`, `await`, `kill`, `dor agent-browser --surface`) resolve against listed Surfaces, **minimized ones included**; `split` and `ensure --from` resolve their *reference* the same way, so minimized peers participate in ambiguity checks. Browser placement commands (`iframe`, browser creation) resolve against visible Surfaces. **If multiple Surfaces in the relevant scope match, the command fails and lists the matching ids.**
+- Surface targets also accept `title:<exact display title>`; titles drift, so automation should prefer ids. Action commands (`read`, `send`, `await`, `kill`, `dor agent-browser --surface`) resolve against listed Surfaces, **minimized ones included**; `split` and `ensure --from` resolve their *reference* the same way, so minimized peers participate in ambiguity checks. Browser placement commands (`iframe`, `webview`, browser creation) resolve against visible Surfaces. **If multiple Surfaces in the relevant scope match, the command fails and lists the matching ids.**
 - **Must refuse every other Surface target** — a bare number, `pane:N`, `surface-N`, a bare string — naming the `surface:N` form. Pane refs stay reserved for future layout-only commands.
 - **Must distinguish Workspace ids from exact names by prefix:** `workspace:<id>` selects only an id; `workspace-name:<name>` selects only a name, including numeric names. Names are literal and untrimmed (rationale). An ambiguous name lists its candidates. **Never accept a bare Workspace or Window reference or fall back from id to name.** Workspace ids are registry-minted (`docs/specs/standalone.md` → "Workspace registry"), or page-counted from `workspace:1`; reordering and moves preserve them. A Window is `window:<label>` (`window:main`, `window:ws-2`, or `window:1` on a single-Window host). A Surface id alone never identifies a Workspace. `parseWorkspaceRef` in `dor/src/protocol.ts` owns the CLI, renderer, and VS Code grammar; Rust’s `parse_target` in `standalone/src-tauri/src/workspaces.rs` implements it separately, checked against the shared `dor/test/reference-cases.json` cases.
 - **One Wall answers each request**, in the figure's order below; `dor list --all` fans out to every Wall, and **a Surface target named by id routes to the Workspace holding it**, Window-wide. **A Wall not yet registered — the active Workspace's or a resolved `--workspace`'s — answers `workspace '<id>' is still mounting` after a bounded retry**, never the unknown-Workspace refusal nor the caller's deadline (`docs/specs/dor-browser.md` → "Managed identity"). **Every request is answered, including a container ref of the wrong type and a handler that throws** — an unanswered one blocks its caller to the deadline. A Workspace being closed refuses the Surface-creating verbs (`docs/specs/layout.md` → "Workspaces"). **Every other Surface target resolves within the answering Workspace**, so a `dor split` from a background Workspace lands beside its caller, and **a caller the answering Workspace does not hold is dropped by the router**, leaving that Workspace's focused Surface as the fallback rather than a failure — what gives `--workspace` a reference to place against. Cross-window duplicate ids follow `docs/specs/vscode.md` → "Peer surfaces across windows".
@@ -152,7 +152,7 @@ Invariants:
 flowchart TD
   R[request] --> AT{app.*, tool.* or window.*?}
   AT -- yes --> WIN[the Window answers]
-  AT -- no --> BAD{malformed or helper Surface reference, or another --window?}
+  AT -- no --> BAD{malformed or aux terminal Surface reference, or another --window?}
   BAD -- yes --> REF[refuse]
   BAD -- no --> C{workspace verb, list --all?}
   C -- yes --> WIN
@@ -162,9 +162,9 @@ flowchart TD
   WS -- unregistered --> P["retry, then refuse if still unmounted"]
   WS -- absent --> ST{id target held?}
   ST -- yes --> H
-  ST -- no --> CA{caller or helper source held?}
+  ST -- no --> CA{caller or aux terminal source held?}
   CA -- yes --> H
-  CA -- no, helper --> P
+  CA -- no, aux terminal --> P
   CA -- no --> AC{active Wall registered?}
   AC -- yes --> H
   AC -- no --> P
@@ -192,7 +192,7 @@ Implemented commands call private `surface.*` control methods, **enumerated once
 
 **Every public first-party command except the `dor agent-browser` and `dor playwright` passthrough accepts `--json`**, emitting a stable object with the same handles as its text output: **one key per id** (`id`, `surface_id`, `workspace_id`), never a second spelling of it. Text output is the primary interface, for agents as much as humans. **Must emit one JSON object on stdout for every first-party `--json` result, including failure**, retaining nonzero exit status and stderr diagnostics. Error codes come from `CliErrorCode` in `dor/src/commands/errors.ts`; they describe the failure category, never inferred from host message text. **`CONTROL_UNAVAILABLE` must mean no request frame reached a host** (no endpoint, a failed connect or handshake), so nothing ran; a failure after it is the command's. Help remains text, and a literal `--json` option value or forwarded argument never selects JSON mode. Any JSON mode under a native browser command belongs to its delegated CLI; `dor-embed-size` and `dor-diagnostics` own their JSON output.
 
-**A command that operates on one existing Surface takes the target as a required positional handle** (`read` / `send` / `await` / `kill`); **a command that creates or places a Surface keeps `--from` as an optional *reference* Surface** (`split`, `ensure`, `iframe`, browser creation). `--from` controls placement; `--surface` selects the browser operated on by [`dor agent-browser` and `dor playwright`](#browser-surface-addressing), whose positional space belongs to the provider's CLI. **Must reject browser `--from` with `--surface`**, and resolve a managed key in the Workspace selected by its placement reference before invoking the provider.
+**A command that operates on one existing Surface takes the target as a required positional handle** (`read` / `send` / `await` / `kill`); **a command that creates or places a Surface keeps `--from` as an optional *reference* Surface** (`split`, `ensure`, `iframe`, `webview`, browser creation). `--from` controls placement; `--surface` selects the browser operated on by [`dor agent-browser` and `dor playwright`](#browser-surface-addressing), whose positional space belongs to the provider's CLI. **Must reject browser `--from` with `--surface`**, and resolve a managed key in the Workspace selected by its placement reference before invoking the provider.
 
 Where `stricli` cannot express a shape, a command may declare narrow, snapshot-tested help patches, never a general docs renderer. **Must rewrite a leading `o` to `open` before parsing**; the takeover gate resolves the same alias through `canonicalDorVerb` in `dor/src/protocol.ts`. **Must accept only the full browser command names**, with no `ab` or `pw` compatibility aliases. Behavior help does not carry:
 
@@ -265,9 +265,9 @@ Source of truth: `dor/src/commands/reopen.ts`, `handleReopenControl` in `lib/src
 
 ## Browser Open Target Resolution
 
-`dor agent-browser open <target>` and `dor iframe <target>` accept, wherever they take an absolute URL, a terminal **`surface:` handle** ([Handle Model](#handle-model)) or a schemeless **`host:port`** (including `:port`). `host:port` inference is a string rewrite and works outside Dormouse; a Surface handle requires a live control endpoint.
+`dor agent-browser open <target>`, `dor iframe <target>`, and `dor webview <target>` accept, wherever they take an absolute URL, a terminal **`surface:` handle** ([Handle Model](#handle-model)) or a schemeless **`host:port`** (including `:port`). `host:port` inference is a string rewrite and works outside Dormouse; a Surface handle requires a live control endpoint.
 
-**The explicit port, never the hostname, is the signal for the `http` default** (rationale). An explicit scheme is always honored. This overrides `agent-browser`'s own `https` default for a bare `host:port`. **`dor iframe` rejects** an input that is neither an http(s) URL nor a `host:port`, including a purely numeric "host" like `800:600` (rationale); `dor agent-browser` forwards any such target to the provider unchanged.
+**The explicit port, never the hostname, is the signal for the `http` default** (rationale). An explicit scheme is always honored. This overrides `agent-browser`'s own `https` default for a bare `host:port`. **`dor iframe` and `dor webview` reject** an input that is neither an http(s) URL nor a `host:port`, including a purely numeric "host" like `800:600` (rationale); `dor agent-browser` forwards any such target to the provider unchanged. **`dor webview` is refused before any pane opens on a host without pane webviews**, naming `dor iframe <url>` for an `http:` target and `dor agent-browser open <url>` otherwise.
 
 **Must resolve navigation targets CLI-side before forwarding to the browser provider.** Only the first target of a navigation verb is eligible. Skip known option values; an unknown option leaves the argv unchanged rather than guessing its arity. The provider descriptors and `resolveOpenTargetArgs` own recognized verbs and option arities.
 
@@ -300,7 +300,7 @@ Source of truth: `runBrowserCli` in `dor/src/commands/browser-cli.ts`; `BrowserV
 A `--surface` handle resolves against **listed** Surfaces ([Handle Model](#handle-model)), and the host applies two gates in order:
 
 - **Browser-gated** (`docs/specs/glossary.md` → Panes and Surfaces): a target with no browser fails with the capability wording of [`dor list`](#current-implemented-commands).
-- **Render-mode-gated.** A browser Surface on the `iframe` renderer has nothing to drive, and one the other provider renders is driven by the other CLI. **The refusal must name the command that works** (`dor playwright --surface …`, or `dor agent-browser open <its url>` for an iframe).
+- **Render-mode-gated.** A browser Surface on the `iframe` or `webview` renderer has nothing to drive, and one the other provider renders is driven by the other CLI. **The refusal must name the command that works** (`dor playwright --surface …`, or `dor agent-browser open <its url>` for either).
 
 Neither gate covers a Surface without a session ([dor-browser.md](dor-browser.md) → Browser Connection); it fails for lacking a session.
 
@@ -325,24 +325,24 @@ Source of truth: `dor/src/commands/skill.ts`, whose printed text is pinned byte-
 
 ## Focus intent
 
-**Must focus the Surface `split`, `ensure`, `tool`, `open`, `iframe`, `agent-browser`, or `playwright` creates or reuses only on `--focus`**; otherwise focus stays where it is, on creation and reuse alike, whoever ran the command (rationale).
+**Must focus the Surface `split`, `ensure`, `tool`, `open`, `iframe`, `webview`, `agent-browser`, or `playwright` creates or reuses only on `--focus`**; otherwise focus stays where it is, on creation and reuse alike, whoever ran the command (rationale).
 
 - **Must always send `focus`**, true only for `--focus`.
 - **Must reject `--focus` with `--minimize` before side effects.** A focused reuse reveals a Door.
-- **Never send `focus` from the webview's own requests** (link clicks, OSC 367 `open`, document navigation), the only requests without it: they create focus-neutrally and focus what they reveal, except a quiet preview slot. A helper is never the caller ([Helper callers and targets](#helper-callers-and-targets)).
+- **Never send `focus` from the webview's own requests** (link clicks, OSC 367 `open`, document navigation), the only requests without it: they create focus-neutrally and focus what they reveal, except a quiet preview slot. An aux terminal is never the caller ([Aux callers and targets](#aux-callers-and-targets)).
 - Workspace creation stays in the background; activation uses `dor workspace switch`.
 
 Source of truth: `handleDorControl` in `lib/src/components/wall/use-dor-control.ts`.
 
-## Helper callers and targets
+## Aux callers and targets
 
-**Must derive helper-origin metadata from the PTY host before routing across Windows**, preserving the actual caller Session id. **Never accept that metadata from a control-socket client.**
+**Must derive aux-origin metadata from the PTY host before routing across Windows**, preserving the actual caller Session id. **Never accept that metadata from a control-socket client.**
 
-- **Must route an unscoped helper-origin request through the source's Workspace.** A missing source refuses rather than falling back to the active Workspace.
-- **Must keep unpromoted helpers out of discovery, matching, and explicit targeting**, including `surface:self`, the helper's id, and its `surface:<n>`. Never substitute the source for an explicit helper target or mark the source as the caller in a listing. Promotion makes its id targetable without changing Session identity.
-- **Must use the source as the helper's default placement reference, never as its caller.** A helper is never the caller a Wall sees, even once promoted, so nothing marks, takes over, or retargets the source on its behalf.
-- **Never promote, take over, or replace a helper or placement reference to fulfill a helper-origin creation**, including for a request accepted before promotion; matching, keyed reuse, and preview slots still apply. A captured placement reference disappearing before creation fails.
-- **Must retain the actual helper Session as an app-restart requester**, without exempting its source from running-work checks.
+- **Must route an unscoped aux-origin request through the source's Workspace.** A missing source refuses rather than falling back to the active Workspace.
+- **Must keep unpromoted aux terminals out of discovery, matching, and explicit targeting**, including `surface:self`, the aux terminal's id, and its `surface:<n>`. Never substitute the source for an explicit aux terminal target or mark the source as the caller in a listing. Promotion makes its id targetable without changing Session identity.
+- **Must use the source as the aux terminal's default placement reference, never as its caller.** An aux terminal is never the caller a Wall sees, even once promoted, so nothing marks, takes over, or retargets the source on its behalf.
+- **Never promote, take over, or replace an aux terminal or placement reference to fulfill an aux-origin creation**, including for a request accepted before promotion; matching, keyed reuse, and preview slots still apply. A captured placement reference disappearing before creation fails.
+- **Must retain the actual aux terminal Session as an app-restart requester**, without exempting its source from running-work checks.
 
 Source of truth: `createDorControlServer` in `standalone/sidecar/dor-control-server.js` (host); `installDorControlRouter` in `lib/src/components/wall/dor-control-router.ts` (renderer).
 

@@ -136,14 +136,14 @@ describe('surface responder', () => {
     expect(platform.answer('surfaceOp', { surfaceId: 'elsewhere', op: 'attach' })).toEqual([]);
   });
 
-  it('denies helper discovery and direct attachment until promotion', () => {
-    const terminal = registerSurface('helper');
-    registry.get('helper')!.helper = { parentId: 'parent' };
+  it('denies aux terminal discovery and direct attachment until promotion', () => {
+    const terminal = registerSurface('aux');
+    registry.get('aux')!.aux = { parentId: 'parent' };
     expect(platform.answer('directory', {})).toEqual([]);
-    expect(platform.answer('surfaceOp', { surfaceId: 'helper', op: 'attach', cols: 100, rows: 30 })).toEqual([]);
+    expect(platform.answer('surfaceOp', { surfaceId: 'aux', op: 'attach', cols: 100, rows: 30 })).toEqual([]);
     expect(terminal.resize).not.toHaveBeenCalled();
-    registry.get('helper')!.helper = undefined;
-    expect(platform.answer('surfaceOp', { surfaceId: 'helper', op: 'resolve' })).toEqual([{ ptyId: 'helper', cols: 80, rows: 24, modes: FRESH_TERMINAL_MODES }]);
+    registry.get('aux')!.aux = undefined;
+    expect(platform.answer('surfaceOp', { surfaceId: 'aux', op: 'resolve' })).toEqual([{ ptyId: 'aux', cols: 80, rows: 24, modes: FRESH_TERMINAL_MODES }]);
   });
 
   it('resolves ownership without resizing the live xterm', () => {
@@ -367,7 +367,7 @@ describe('embedded pages', () => {
     for (const registration of registrations.splice(0)) registration.dispose();
   });
 
-  function registerPage(id: string, url: string, renderMode: 'iframe' | 'agent-browser-screencast' = 'iframe') {
+  function registerPage(id: string, url: string, renderMode: 'iframe' | 'webview' | 'agent-browser-screencast' = 'iframe') {
     const registration = registerAgentBrowserScreen(id, {
       snapshot: {
         renderMode, viewport: { w: 0, h: 0, dpr: 1 }, syncEngaged: false,
@@ -390,6 +390,14 @@ describe('embedded pages', () => {
     expect(platform.answer('browserOp', { surfaceId: 'surface:3' })).toEqual([]);
     expect(platform.answer('browserOp', { surfaceId: 'surface:4' })).toEqual([]);
     expect(platform.answer('browserOp', { surfaceId: 'surface:9' })).toEqual([]);
+  });
+
+  it('answers the http: page a pane webview shows, as one a Client frames', () => {
+    registerPage('surface:5', 'http://localhost:5175/app', 'webview');
+    registerPage('surface:6', 'https://example.com/', 'webview');
+    expect(platform.answer('browserOp', { surfaceId: 'surface:5' }))
+      .toEqual([{ render: 'iframe', url: 'http://localhost:5175/app', title: 'Page' }]);
+    expect(platform.answer('browserOp', { surfaceId: 'surface:6' })).toEqual([]);
   });
 
   it('lists a browser Surface as its own entry and a serving Tool\'s page on its terminal', () => {
