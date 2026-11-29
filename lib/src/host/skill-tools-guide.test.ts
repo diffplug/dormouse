@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { parseToolSaveReply } from 'dor-tools-lib/osc';
 import { TerminalProtocolParser } from '../lib/terminal-protocol';
 import { parseToolFile } from './tool-registry';
 
@@ -7,12 +8,14 @@ import { parseToolFile } from './tool-registry';
  *  host accepts, so the guide cannot drift from the parsers. */
 const guide = readFileSync(new URL('../../../dor/skill-tools.md', import.meta.url), 'utf8');
 const PORT = 5173;
+const TOKEN = 'f00dfeed';
 
 /** Every `printf '<format>'` in the guide, as the bytes `printf` writes with
- *  `$PORT` as its one argument. Only the escapes the guide uses are known, so
- *  a new one fails here rather than passing untested. */
+ *  `$PORT` and then `$TOKEN` as its arguments. Only the escapes the guide uses
+ *  are known, so a new one fails here rather than passing untested. */
 const printed = [...guide.matchAll(/printf '([^']*)'/g)].map(([, format]) => {
-  const bytes = format.replace(/\\033|\\007|%s/g, escape => ({ '\\033': '\x1b', '\\007': '\x07', '%s': String(PORT) })[escape]!);
+  const args = [String(PORT), TOKEN];
+  const bytes = format.replace(/\\033|\\007|%s/g, escape => ({ '\\033': '\x1b', '\\007': '\x07' })[escape] ?? args.shift()!);
   if (bytes.includes('\\') || bytes.includes('%')) throw new Error(`unknown printf escape in ${format}`);
   return bytes;
 });
@@ -38,8 +41,9 @@ describe('the OSC 367 sequences dor skill tools prints', () => {
     switch (verb) {
       case 'serve':
         expect(event).toMatchObject({ kind: 'toolAnnounce', announce: { port: PORT, dehydrate: payload.dehydrate === true } });
-        // An invalid path is dropped, not refused: check it survived.
+        // An invalid path or save path is dropped, not refused: check each survived.
         expect(event.kind === 'toolAnnounce' ? event.announce.path : null).toBe(payload.path);
+        expect(event.kind === 'toolAnnounce' ? event.announce.save : null).toBe(payload.save);
         break;
       case 'state':
         expect(event).toEqual({ kind: 'toolState', state: { dirty: payload.dirty } });
@@ -53,6 +57,17 @@ describe('the OSC 367 sequences dor skill tools prints', () => {
       default:
         throw new Error(`unexpected verb ${verb}`);
     }
+  });
+});
+
+describe('the save request dor skill tools describes', () => {
+  it('announces a save path carrying the token', () => {
+    expect(printed.map(bytes => sent(bytes).payload.save).filter(Boolean)).toEqual([`/${TOKEN}/save`]);
+  });
+
+  it('shows replies the host reads: one saved, one not', () => {
+    const replies = [...guide.matchAll(/`(\{"v":1,"dirty":[^`]*\})`/g)].map(([, body]) => parseToolSaveReply(body));
+    expect(replies).toEqual([{ dirty: false }, { dirty: true, error: 'Disk full' }]);
   });
 });
 

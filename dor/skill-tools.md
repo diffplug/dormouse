@@ -85,6 +85,14 @@ printf '\033]367;state;{"v":1,"dirty":true}\007'
 printf '\033]367;state;{"v":1,"dirty":false}\007'
 ```
 
+Let that prompt's Save button save your Tool by announcing a `save` path beside `port`. Put an unguessable token in it, made fresh each run: any page open in the user's browser can reach a loopback port, and the token is all that keeps it from asking.
+
+```sh
+printf '\033]367;serve;{"v":1,"port":%s,"save":"/%s/save"}\007' "$PORT" "$TOKEN"
+```
+
+Dormouse then sends `POST /<token>/save` to that port on loopback, typed `application/json`, with the body `{"v":1}`. Save, then answer `200` with `{"v":1,"dirty":false}`, or with `{"v":1,"dirty":true,"error":"Disk full"}` to keep the pane open and show your reason. Answer within 15 seconds, without redirecting. Without `save`, the user has to save in your page or discard.
+
 Open a file the user picked in your Tool: in the Workspace's preview pane with `"preview":true`, otherwise as `dor open` would. The path is absolute, and only the Tool's own run may send it:
 
 ```sh
