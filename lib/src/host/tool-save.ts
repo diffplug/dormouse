@@ -39,8 +39,14 @@ export async function requestToolSave(value: unknown, deps: ToolSaveDeps): Promi
   try { ports = (await deps.openPortsMany([id]))[id] ?? []; } catch { /* no listener */ }
   const listener = listenerUrlsByPort(ports).find((entry) => entry.port === port);
   const host = listener && LOOPBACK[listener.host];
-  if (!host) return failed(`The Tool is no longer serving on port ${port}.`);
-  const answer = await post(host, port, path, deps.timeoutMs ?? TOOL_SAVE_TIMEOUT_MS);
+  if (!listener || !host) return failed(`The Tool is no longer serving on port ${port}.`);
+  let answer;
+  try {
+    const url = new URL(path, `http://${listener.host}:${port}`);
+    answer = await post(host, port, url.pathname + url.search, deps.timeoutMs ?? TOOL_SAVE_TIMEOUT_MS);
+  } catch {
+    return failed('The Tool save request could not be constructed.');
+  }
   if ('error' in answer) return failed(answer.error);
   const reply = parseToolSaveReply(answer.body);
   if (!reply) return failed('The Tool answered the save request with something other than a save reply.');
@@ -71,6 +77,10 @@ function post(host: string, port: number, path: string, timeoutMs: number): Prom
       });
       res.on('end', () => resolve({ body: Buffer.concat(chunks).toString('utf8') }));
       res.on('error', () => fail('The Tool closed the connection while answering the save request.'));
+    });
+    req.on('upgrade', (res, socket) => {
+      socket.destroy();
+      resolve({ error: `The Tool refused to save (HTTP ${res.statusCode}).` });
     });
     req.on('error', () => fail('The Tool could not be reached to save.'));
     req.end(body);

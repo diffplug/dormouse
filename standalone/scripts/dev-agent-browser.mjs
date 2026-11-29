@@ -304,12 +304,12 @@ const invokeMap = {
   // Managed voice, the passthrough `managed_voice` in src-tauri/src/lib.rs;
   // 20_000 mirrors its MANAGED_VOICE_TIMEOUT.
   managed_voice: ({ payload }) =>
-    requestSidecar('voice:command', payload, 'voice:result', (data) => data.result, 20_000),
+    requestSidecar('voice:command', payload, 'voice:result', (data) => data.result, 27_100),
   tool_control: ({ request }) =>
     requestSidecar('tool:control', { request }, 'tool:result', (data) => data.result),
-  // 20_000 mirrors TOOL_SAVE_BRIDGE_TIMEOUT_MS.
+  // One ownership scan, the HTTP exchange, and IPC (TOOL_SAVE_BRIDGE_TIMEOUT_MS).
   tool_save: ({ request }) =>
-    requestSidecar('tool:save', { request }, 'tool:saved', (data) => data.result, 20_000),
+    requestSidecar('tool:save', { request }, 'tool:saved', (data) => data.result, 27_100),
   git_info: ({ paths }) =>
     requestSidecar('git:info', { paths }, 'git:infoResult', (data) => data.result),
   // Agent recovery (docs/specs/standalone.md -> "Agent recovery"). The harness

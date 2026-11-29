@@ -7,6 +7,7 @@
  */
 
 import type { BrowserViewportConfig, BrowserViewportSetting } from 'dor-lib-common/browser-viewports';
+import { openPortRequestTimeoutMs } from './types';
 import { isRecord } from '../is-record';
 import type { OpenHandlersRequest, OpenHandlersResponse, ToolListRequest, ToolListResponse, ToolOrigin } from 'dor/commands/types';
 
@@ -106,6 +107,6 @@ export type ToolSaveResult = { saved: true } | { saved: false; error: string; di
  *  save channel waits for a framed editor. */
 export const TOOL_SAVE_TIMEOUT_MS = 15_000;
 /** How long a webview waits for the host's save answer, so the host's reason
- *  arrives first. Standalone's Rust bridge waits as long (`TOOL_SAVE_TIMEOUT`). */
-export const TOOL_SAVE_BRIDGE_TIMEOUT_MS = TOOL_SAVE_TIMEOUT_MS + 5_000;
+ *  arrives first. Standalone's Rust bridge waits as long (`open_ports_many_timeout` plus the exchange and IPC). */
+export const TOOL_SAVE_BRIDGE_TIMEOUT_MS = openPortRequestTimeoutMs(1) + TOOL_SAVE_TIMEOUT_MS + 5_000;
 export const TOOL_SAVE_UNANSWERED: ToolSaveResult = { saved: false, error: 'The host did not answer the save request.' };

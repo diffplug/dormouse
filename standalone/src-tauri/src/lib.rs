@@ -1814,7 +1814,7 @@ fn tool_control(
 }
 
 /// `TOOL_SAVE_BRIDGE_TIMEOUT_MS` in lib/src/lib/platform/tool-types.ts.
-const TOOL_SAVE_TIMEOUT: Duration = Duration::from_secs(20);
+const TOOL_SAVE_EXCHANGE_AND_IPC: Duration = Duration::from_secs(20);
 
 // Asks a Tool's own server to save, in the sidecar (shared
 // lib/src/host/tool-save.ts). Bridge only.
@@ -1827,7 +1827,7 @@ fn tool_save(
         &state,
         "tool:save",
         serde_json::json!({ "request": request }),
-        TOOL_SAVE_TIMEOUT,
+        open_ports_many_timeout(1) + TOOL_SAVE_EXCHANGE_AND_IPC,
     )?;
     sidecar_error(&response)?;
     Ok(response.get("result").cloned().unwrap_or(JsonValue::Null))

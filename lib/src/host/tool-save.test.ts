@@ -47,6 +47,29 @@ describe('requestToolSave', () => {
     expect(seen).toEqual([{ method: 'POST', url: '/tok3n/save?x=1', type: 'application/json', host: `127.0.0.1:${port}`, body: '{"v":1}' }]);
   });
 
+  it('encodes Unicode paths and queries without double-encoding existing escapes', async () => {
+    const { port, seen } = await tool(json(200, { v: 1, dirty: false }));
+    const path = '/保存/%2F?q=é#client';
+    expect(await requestToolSave({ id: 's', port, path }, owning(listener(port)))).toEqual({ saved: true });
+    expect(seen[0].url).toBe('/%E4%BF%9D%E5%AD%98/%2F?q=%C3%A9');
+  });
+
+  it('returns a failure when request construction throws', async () => {
+    const { port, seen } = await tool(json(200, { v: 1, dirty: false }));
+    expect(await requestToolSave({ id: 's', port, path: '/save' }, { ...owning(listener(port)), timeoutMs: -1 }))
+      .toMatchObject({ saved: false });
+    expect(seen).toEqual([]);
+  });
+
+  it('settles an upgrade as an HTTP failure', async () => {
+    const { port } = await tool((_req, res) => {
+      res.writeHead(101, { connection: 'Upgrade', upgrade: 'example' });
+      res.end();
+    });
+    expect(await requestToolSave({ id: 's', port, path: '/save' }, owning(listener(port))))
+      .toEqual({ saved: false, error: expect.stringContaining('101') });
+  });
+
   it('is not saved when the Tool still reports dirty, and carries that dirty back', async () => {
     const { port } = await tool(json(200, { v: 1, dirty: true }));
     expect(await requestToolSave({ id: 's', port, path: '/save' }, owning(listener(port))))
