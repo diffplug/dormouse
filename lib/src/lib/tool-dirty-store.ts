@@ -5,6 +5,11 @@
  */
 
 const dirty = new Map<string, boolean>();
+// Repeated dirty reports matter to an in-flight save even when the UI stays dirty.
+let revision = 0;
+const dirtyRevisions = new Map<string, number>();
+export const getToolDirtyRevision = (id: string) => dirtyRevisions.get(id);
+
 const listeners = new Set<() => void>();
 let snapshot: ReadonlyMap<string, boolean> | null = null;
 
@@ -21,6 +26,8 @@ export function getToolDirtySnapshot(): ReadonlyMap<string, boolean> {
 }
 
 export function recordToolDirty(id: string, value: boolean | null): void {
+  if (value === true) dirtyRevisions.set(id, ++revision);
+  else dirtyRevisions.delete(id);
   if (getToolDirty(id) === value) return;
   if (value === null) dirty.delete(id);
   else dirty.set(id, value);
@@ -43,6 +50,7 @@ export function subscribeToToolDirty(listener: () => void): () => void {
 export function resetToolDirty(): void {
   if (dirty.size === 0) return;
   dirty.clear();
+  dirtyRevisions.clear();
   snapshot = null;
   for (const listener of listeners) listener();
 }

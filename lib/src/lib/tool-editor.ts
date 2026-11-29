@@ -1,7 +1,7 @@
 import { messageOf } from './errors';
 import { readFrameMessage, type FrameMessage, type HostMessage, type ToolViewPosition } from 'dor-tools-lib/protocol';
-import { getToolDirty, recordToolDirty } from './tool-dirty-store';
-import { getToolAnnounce } from './tool-announce-store';
+import { getToolDirty, getToolDirtyRevision, recordToolDirty } from './tool-dirty-store';
+import { getToolSaveEndpoint } from './tool-announce-store';
 import { getPlatformOrNull } from './platform/current';
 
 /** The live connection per Tool; `ready` once its frame has answered. */
@@ -55,16 +55,18 @@ async function saveEditor(id: string): Promise<void> {
   if (getToolDirty(id) !== true) return;
   const editor = editors.get(id);
   if (editor?.ready) { await editor.save(); return; }
-  const announce = getToolAnnounce(id);
+  const endpoint = getToolSaveEndpoint(id);
   const platform = getPlatformOrNull();
-  if (!announce?.save || announce.port === null || !platform?.saveTool) {
+  if (!endpoint || !platform?.saveTool) {
     throw new Error('Save this Tool in its own view, then try closing again.');
   }
-  const result = await platform.saveTool({ id, port: announce.port, path: announce.save });
-  // The Tool's own answer is its state now, ahead of its OSC report; unless
-  // the run that announced it has since ended.
+  const revision = getToolDirtyRevision(id);
+  const result = await platform.saveTool({ id, ...endpoint });
+  // HTTP and OSC arrive independently. A clean reply cannot acknowledge edits
+  // reported since the request began, even if the dirty bit never toggled.
   const dirty = result.saved ? false : result.dirty;
-  if (dirty !== undefined && getToolAnnounce(id) === announce) recordToolDirty(id, dirty);
+  const newerDirty = getToolDirty(id) === true && getToolDirtyRevision(id) !== revision;
+  if (dirty !== undefined && getToolSaveEndpoint(id) === endpoint && (dirty || !newerDirty)) recordToolDirty(id, dirty);
   if (!result.saved) throw new Error(result.error);
 }
 

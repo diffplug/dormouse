@@ -2,7 +2,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { toolEditorView, cancelEditorClose, connectToolEditor, confirmToolEditorsClose, decideEditorClose, getEditorClosePrompt, saveToolEditor } from './tool-editor';
 import { getToolDirty, recordToolDirty, resetToolDirty } from './tool-dirty-store';
-import { clearToolAnnounce, recordToolAnnounce, resetToolAnnounces } from './tool-announce-store';
+import { clearToolAnnounce, getToolAnnounce, recordToolAnnounce, resetToolAnnounces } from './tool-announce-store';
 import { setPlatform } from './platform/current';
 import type { PlatformAdapter, ToolSaveRequest, ToolSaveResult } from './platform/types';
 
@@ -182,4 +182,35 @@ it('records nothing when the announcing run ended while it saved', async () => {
   asked[0].answer({ saved: true });
   expect(await saving).toBeNull();
   expect(getToolDirty('file')).toBeNull();
+});
+
+
+it('accepts a clean answer after an equivalent save endpoint is re-announced', async () => {
+  const { asked } = host();
+  announcedTool();
+  const saving = saveToolEditor('file');
+  recordToolAnnounce('file', { ...getToolAnnounce('file')!, name: 'Updated title' });
+  asked[0].answer({ saved: true });
+  expect(await saving).toBeNull();
+  expect(getToolDirty('file')).toBe(false);
+});
+
+it.each(['repeated dirty', 'clean then dirty', 'new run at the same address'])('keeps the close prompt open for %s during a host save', async scenario => {
+  const { asked } = host();
+  announcedTool();
+  const close = confirmToolEditorsClose(['file']);
+  const saving = decideEditorClose('save');
+  if (scenario === 'clean then dirty') recordToolDirty('file', false);
+  if (scenario === 'new run at the same address') {
+    clearToolAnnounce('file');
+    recordToolAnnounce('file', { port: 5173, save: '/tok/save', name: null, key: null, dehydrate: false, persist: null });
+  } else {
+    recordToolDirty('file', true);
+  }
+  asked[0].answer({ saved: true });
+  await saving;
+  expect(getToolDirty('file')).toBe(true);
+  expect(getEditorClosePrompt()?.error).toMatch(/New edits/);
+  await decideEditorClose('cancel');
+  expect(await close).toBe(false);
 });

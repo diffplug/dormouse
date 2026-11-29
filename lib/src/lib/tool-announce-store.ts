@@ -14,16 +14,18 @@
  */
 import type { ToolAnnounce } from 'dor-tools-lib/osc';
 
-const announces = new Map<string, ToolAnnounce>();
+import { announcedSaveEndpoint, type ToolSaveEndpoint } from './tool-save-endpoint';
+
+const announces = new Map<string, { announce: ToolAnnounce; saveEndpoint: ToolSaveEndpoint | null }>();
 const listeners = new Set<(id: string) => void>();
 
 /** Last-write-wins: the announcement is re-emittable, so a tool that changes
  *  its port or its name simply says so again. */
 export function recordToolAnnounce(id: string, announce: ToolAnnounce): void {
   const previous = announces.get(id);
-  announces.set(id, announce);
+  announces.set(id, { announce, saveEndpoint: announcedSaveEndpoint(previous?.saveEndpoint ?? null, announce) });
   // The serving poll retries an unchanged destination; only a new one is news.
-  if ((previous?.port ?? null) === announce.port && previous?.path === announce.path) return;
+  if ((previous?.announce.port ?? null) === announce.port && previous?.announce.path === announce.path) return;
   for (const listener of listeners) listener(id);
 }
 
@@ -41,7 +43,11 @@ export function clearToolAnnounce(id: string): void {
 }
 
 export function getToolAnnounce(id: string): ToolAnnounce | null {
-  return announces.get(id) ?? null;
+  return announces.get(id)?.announce ?? null;
+}
+
+export function getToolSaveEndpoint(id: string): ToolSaveEndpoint | null {
+  return announces.get(id)?.saveEndpoint ?? null;
 }
 
 /** Test seam. */
