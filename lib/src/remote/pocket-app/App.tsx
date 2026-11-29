@@ -507,7 +507,8 @@ export default function App({
         const label = deviceLabel();
         // A signed-in phone has no passkey to create, so it spends the code
         // rather than leaving a photographed QR redeemable. A refusal aborts:
-        // the code is dead, and pairing with it would fail at the Burrow anyway.
+        // the code is dead or another account's (`retireScanned`), and pairing
+        // with it would fail at the Burrow anyway.
         // A stored session the Relay no longer honors — a self-host Relay
         // restarted — is refused at the session gate before the code is spent,
         // so the scan carries on through sign-in with the same code.
