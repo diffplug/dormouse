@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { markdownLink, headingIds } from '../dist/markdown-links.js';
 
-test('relative document references separate URL syntax before percent decoding', () => {
+test('document references, relative or absolute, separate URL syntax before percent decoding', () => {
   for (const [href, expected] of [
     ['../a%20b.md?mode=1#more%20detail', { path: '../a b.md', fragment: 'more detail' }],
     ['./a%23b%3Fc.md', { path: './a#b?c.md' }],
@@ -10,8 +10,13 @@ test('relative document references separate URL syntax before percent decoding',
     ['#', { path: '', fragment: '' }],
     ['docs/', { path: 'docs/' }],
     ['picture.png', { path: 'picture.png' }],
+    ['/Users/me/a%20b.md#top', { path: '/Users/me/a b.md', fragment: 'top' }],
+    ['%2Fa', { path: '/a' }],
+    ['C:/docs/a.md', { path: 'C:/docs/a.md' }],
+    ['C:\\docs\\a.md', { path: 'C:\\docs\\a.md' }],
+    ['C%3A%5Cdocs%5Ca.md', { path: 'C:\\docs\\a.md' }],
   ]) assert.deepEqual(markdownLink(href), expected);
-  for (const href of ['', '/a.md', '//host/a', 'file:///a', 'https://example.test/a', 'mailto:a@b', 'javascript:alert(1)', 'C:/a', 'C:a', 'a\\b', '%2Fa', '%5Ca', '%6Aavascript:alert(1)', 'a%00b', 'a#bad%0Aheading', 'a%zz', 'a'.repeat(4097)]) {
+  for (const href of ['', '//host/a', '\\\\host\\a', '/a\\b', 'file:///a', 'https://example.test/a', 'mailto:a@b', 'javascript:alert(1)', ' javascript:alert(1)', 'C:a', 'a\\b', '%5Ca', '%6Aavascript:alert(1)', 'a%00b', 'a#bad%0Aheading', 'a%zz', 'a'.repeat(4097)]) {
     assert.equal(markdownLink(href), null, href);
   }
 });

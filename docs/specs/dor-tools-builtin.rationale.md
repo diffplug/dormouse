@@ -28,6 +28,8 @@ Issue #1254 (2026-10) exposed unconditional bracket escaping, literal angle brac
 
 Image sizes live in the document because GitHub shows an `<img>` without a `width` pixel for pixel: a Retina screenshot shown here at its recorded scale but left unsized in the file came out twice as large on GitHub. Writing the width on paste keeps the two renderings alike (2026-10).
 
+GitHub shows an SVG with only a `viewBox` across the whole column, so it fills the column here too. Left alone, MDXEditor's inline-block image wrapper shrinks to fit an image with no width of its own and collapsed it to 0 × 0, though it loaded with a natural width; Chrome 150 and Playwright's WebKit agreed (2026-11), so the page fills the column for a loaded image it measures at zero width rather than reading the file again.
+
 Image URLs carry a per-load generation because the browser keeps decoded images by URL: a reload that only remounted the editor still showed an image's old pixels after the file changed on disk (observed live, 2026-10).
 
 Mermaid stays on 11: 12 makes its ELK layout (a 1.4 MB elkjs chunk) the default and restyles state diagrams, so diagrams would look different here than in renderers on dagre and the classic look; 12.0 was also three weeks old (2026-10).
@@ -52,6 +54,6 @@ Microsoft documents ReplaceFile failures that have already moved the original or
 
 The Windows draft inherits its directory's ACL, so a protected document in a more broadly readable directory exposes its unsaved draft to that directory's readers until replacement merges the document's ACL. An owner-only stage was tried and dropped (2026-10): creating it needed a PowerShell `Add-Type` P/Invoke to `CreateDirectoryW`, which compiled C# and spawned PowerShell a second time on every save, failed under Constrained Language Mode, and protected draft bytes only in that rare configuration.
 
-## Relative links
+## Document links
 
 Lexical 0.48 formats a bare Markdown filename such as `b.md` as `https://b.md` in the live anchor, while retaining the original URL in its node. The viewer preserves validated document references in that rendering step so ordinary clicks and the link dialog agree (innerdogfood, 2026-10).

@@ -164,7 +164,7 @@ export class PlaygroundViewers {
       const { body } = answer;
       return { status: 200, ...answer, body: typeof body === "string" && answer.type.startsWith("text/html") ? instrumentHtml(body, this.embedderOrigin) : body };
     }
-    const segments = imagesRoute(viewer.editor, route);
+    const segments = await imagesRoute(viewer.editor, route, this.store(viewer.root));
     if (!segments) throw new HttpError(404);
     const path = [viewer.root, ...segments].join("/");
     const bytes = this.fs.bytes(path);
@@ -214,6 +214,11 @@ export class PlaygroundViewers {
         if (fs.kind(target)) return false;
         fs.rename(source, target);
         return true;
+      },
+      locate: async (path) => {
+        const resolved = fs.resolve(root, path), inside = root === "/" ? "/" : `${root}/`;
+        if (!resolved?.startsWith(inside)) throw new HttpError(404);
+        return resolved.slice(inside.length).split("/");
       },
     };
   }

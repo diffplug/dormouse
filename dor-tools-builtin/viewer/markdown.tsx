@@ -16,7 +16,7 @@ import {
 } from '@mdxeditor/editor';
 import '@mdxeditor/editor/style.css';
 import { checked, documentSession, loadingState, request, stateLabel, textSource, type DocumentSource, type DocumentState } from './document-session';
-import { editableImage, handOffImageEdits, imageSources, imageUrl, ImagesPanel, localImagePath, pathRoute } from './images-panel';
+import { handOffImageEdits, imagePath, imageSources, imageUrl, ImagesPanel, openableImage, openVerb, pathRoute } from './images-panel';
 import { ImageResizeHandles } from './image-resize';
 import { commentsPlugin } from './markdown-comments';
 import { markdownFormat } from './markdown-format';
@@ -175,11 +175,9 @@ const session = documentSession<string>({
   fail(error) { update({ error }); },
 }, markdownSource, view);
 
-/** The document's source for the image node `key`, when it opens as an editable image. */
-function editablePath(editor: LexicalEditor, key: string): string | null {
-  const path = editor.getEditorState().read(() => { const node = $getNodeByKey(key); return $isImageNode(node) ? localImagePath(node.getSrc()) : null; });
-  return editableImage(path) ? path : null;
-}
+/** The image node `key`'s source; null once it is gone. */
+const nodeSource = (editor: LexicalEditor, key: string): string | null =>
+  editor.getEditorState().read(() => { const node = $getNodeByKey(key); return $isImageNode(node) ? node.getSrc() : null; });
 
 /** Open through the same handler selection and dirty consent as a document link. */
 const editImage = (path: string) => followLink(pathRoute(path));
@@ -209,7 +207,8 @@ function ImageChrome(props: ImageChromeProps) {
   const ref = useRef<HTMLDivElement>(null);
   const [editor, setEditor] = useState<LexicalEditor | null>(null);
   useEffect(() => setEditor(getNearestEditorFromDOMNode(ref.current)), []);
-  const path = editor && editablePath(editor, props.nodeKey);
+  const src = editor && nodeSource(editor, props.nodeKey);
+  const path = openableImage(src === null ? null : imagePath(src));
   // The images list follows the root editor's own image nodes; a table cell's,
   // whose editor comes and goes with its table, it follows from here.
   useEffect(() => {
@@ -218,6 +217,18 @@ function ImageChrome(props: ImageChromeProps) {
     return refreshImages;
   }, [editor, props.imageSource]);
   useEffect(() => editor && editor !== store.editor ? handOffImageEdits(editor, props.nodeKey) : undefined, [editor, props.nodeKey]);
+  const sized = typeof props.width === 'number' || typeof props.height === 'number';
+  // An image with no width of its own, such as an SVG with only a `viewBox`,
+  // loads but collapses to nothing in its inline-block wrapper (Chrome and
+  // WebKit alike): it fills the column, as GitHub shows it.
+  useEffect(() => {
+    const wrapper = ref.current?.parentElement, img = wrapper?.querySelector('img');
+    if (!wrapper || !img || sized) return;
+    const fill = () => { if (img.naturalWidth && !img.getBoundingClientRect().width) wrapper.dataset.fillColumn = ''; };
+    if (img.complete) fill();
+    img.addEventListener('load', fill);
+    return () => { img.removeEventListener('load', fill); delete wrapper.dataset.fillColumn; };
+  }, [props.imageSource, sized]);
   // `MarkdownNavigation` opens it on double-click and offers its context menu.
   useEffect(() => {
     const wrapper = ref.current?.parentElement;
@@ -229,7 +240,7 @@ function ImageChrome(props: ImageChromeProps) {
     <>
       <ImageResizeHandles editor={editor} nodeKey={props.nodeKey} keepHeight={typeof props.height === 'number'} />
       <div ref={ref} className="md-image-toolbar">
-        {path && <button type="button" className="md-image-edit" data-tip="Open in the image editor [double-click]" onClick={() => editImage(path)}>{iconFor('edit')}</button>}
+        {path && <button type="button" className="md-image-edit" data-tip={`${openVerb(path) === 'Edit' ? 'Open in the image editor' : 'Open this image'} [double-click]`} onClick={() => editImage(path)}>{iconFor('edit')}</button>}
         <DefaultImageToolbar {...props} />
       </div>
     </>
