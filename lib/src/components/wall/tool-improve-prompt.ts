@@ -69,7 +69,8 @@ function launchLines(launch: ToolLaunchFacts | undefined): string[] {
   return [...(started ? [started] : []), ...(launch.target ? [`It was opened on ${code(launch.target)}.`] : [])];
 }
 
-const SKILL = 'Run `dor skill tools` first: it explains how Dor Tools work, and how to see, drive, and reload this one.';
+/** Every prompt opens with it: the guide says how Dor Tools work, and how to see, drive, and reload this one. */
+const SKILL = 'Familiarize yourself with the Dor Tool protocol by running `dor skill tools` and reading the output.';
 
 function factLines(facts: ToolImproveFacts, approach: ToolImproveApproach): string[] {
   const surface = approach === 'reproduce'
@@ -80,7 +81,6 @@ function factLines(facts: ToolImproveFacts, approach: ToolImproveApproach): stri
     case 'builtin': return [
       `This is ${code(facts.name)}, a Dor Tool built into Dormouse, running in Surface ${code(facts.surfaceId)}.`,
       ...launch,
-      SKILL,
       'It cannot be edited in place. The two ways to change it:',
       '- Write a user Tool of my own and select it with an `open` rule in my user dormouse.yml. `dor tool --list` prints that file\'s path, and `dor open --help` explains open rules.',
       '- Or file an issue at https://github.com/diffplug/dormouse/issues.',
@@ -90,7 +90,7 @@ function factLines(facts: ToolImproveFacts, approach: ToolImproveApproach): stri
       ...launch,
       surface,
       ...(facts.launch?.argv ? [] : ['`dor list --json` shows its command.']),
-      `Declaring it in a dormouse.yml gives it a name and a home. ${SKILL}`,
+      'Declaring it in a dormouse.yml gives it a name and a home.',
     ];
     default: {
       const { name, origin } = facts;
@@ -100,7 +100,6 @@ function factLines(facts: ToolImproveFacts, approach: ToolImproveApproach): stri
         ...(origin?.importedBy !== undefined ? [`It is imported as ${code(name)} by ${code(origin.importedBy)}.`] : []),
         ...launch,
         surface,
-        SKILL,
       ];
     }
   }
@@ -145,5 +144,5 @@ function reproduceLines(facts: ToolImproveFacts): string[] {
 }
 
 export function toolImprovePrompt(facts: ToolImproveFacts, approach: ToolImproveApproach = 'modify'): string {
-  return [...factLines(facts, approach), ...(approach === 'reproduce' ? ['', ...reproduceLines(facts)] : []), '', 'What I want changed:', ''].join('\n');
+  return [SKILL, '', ...factLines(facts, approach), ...(approach === 'reproduce' ? ['', ...reproduceLines(facts)] : []), '', 'What I want changed:', ''].join('\n');
 }

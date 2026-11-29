@@ -3,15 +3,16 @@ import { toolImproveFacts, toolImprovePrompt } from './tool-improve-prompt';
 
 const SURFACE = 'surface:4';
 const tool = (params: Record<string, unknown>) => ({ surfaceType: 'tool', command: 'pnpm docs', toolRender: 'iframe', toolPort: 'announced', ...params });
+const LEAD = ['Familiarize yourself with the Dor Tool protocol by running `dor skill tools` and reading the output.', ''];
 const prompt = (params: Record<string, unknown>) => toolImprovePrompt(toolImproveFacts(SURFACE, tool(params))!);
 
 describe('toolImprovePrompt', () => {
   it('names a project Tool, the file declaring it, and its Surface', () => {
     expect(prompt({ toolName: 'docs', toolOrigin: { file: '/Users/me/repo/dormouse.yml' } })).toBe([
+      ...LEAD,
       'This is a Dor Tool running in Dormouse: `docs`, a project Tool.',
       'It is declared in `/Users/me/repo/dormouse.yml` → `tools.docs`.',
       'It is running in Surface `surface:4`: read its terminal and look at its page there to judge your work.',
-      'Run `dor skill tools` first: it explains how Dor Tools work, and how to see, drive, and reload this one.',
       '',
       'What I want changed:',
       '',
@@ -21,11 +22,11 @@ describe('toolImprovePrompt', () => {
   it('names an imported Tool by its entry in the imported file, and the user file importing it', () => {
     expect(prompt({ toolName: 'prs', toolScope: 'user',
       toolOrigin: { file: '/Users/me/supertools/dormouse.yml', entry: 'pr-dashboard', importedBy: '/Users/me/.config/dormouse/dormouse.yml' } })).toBe([
+      ...LEAD,
       'This is a Dor Tool running in Dormouse: `prs`, a user Tool.',
       'It is declared in `/Users/me/supertools/dormouse.yml` → `tools.pr-dashboard`.',
       'It is imported as `prs` by `/Users/me/.config/dormouse/dormouse.yml`.',
       'It is running in Surface `surface:4`: read its terminal and look at its page there to judge your work.',
-      'Run `dor skill tools` first: it explains how Dor Tools work, and how to see, drive, and reload this one.',
       '',
       'What I want changed:',
       '',
@@ -37,10 +38,11 @@ describe('toolImprovePrompt', () => {
 
   it('names an anonymous Tool without its command, which its caller chose, and says how declaring it helps', () => {
     expect(prompt({ command: 'python3 -m http.server 0' })).toBe([
+      ...LEAD,
       'This is an anonymous Dor Tool running in Dormouse: no dormouse.yml declares it.',
       'It is running in Surface `surface:4`: read its terminal and look at its page there to judge your work.',
       '`dor list --json` shows its command.',
-      'Declaring it in a dormouse.yml gives it a name and a home. Run `dor skill tools` first: it explains how Dor Tools work, and how to see, drive, and reload this one.',
+      'Declaring it in a dormouse.yml gives it a name and a home.',
       '',
       'What I want changed:',
       '',
@@ -49,8 +51,8 @@ describe('toolImprovePrompt', () => {
 
   it('offers a built-in only the routes that exist: a user Tool of my own, or an issue', () => {
     expect(prompt({ toolName: 'file', toolScope: 'builtin', command: 'dor __view-file /Users/me/a.md' })).toBe([
+      ...LEAD,
       'This is `builtin:file`, a Dor Tool built into Dormouse, running in Surface `surface:4`.',
-      'Run `dor skill tools` first: it explains how Dor Tools work, and how to see, drive, and reload this one.',
       'It cannot be edited in place. The two ways to change it:',
       '- Write a user Tool of my own and select it with an `open` rule in my user dormouse.yml. `dor tool --list` prints that file\'s path, and `dor open --help` explains open rules.',
       '- Or file an issue at https://github.com/diffplug/dormouse/issues.',
@@ -72,7 +74,7 @@ describe('toolImprovePrompt', () => {
   });
 
   it('fences each fact past its longest backtick run, so no name closes its span or reads as another', () => {
-    const named = (name: string) => prompt({ toolName: name }).split('\n')[0];
+    const named = (name: string) => prompt({ toolName: name }).split('\n')[2];
     expect(named('a``b')).toBe('This is a Dor Tool running in Dormouse: ```a``b```, a project Tool.');
     expect(named('`x')).toBe('This is a Dor Tool running in Dormouse: `` `x ``, a project Tool.');
     expect(named(' x ')).toBe('This is a Dor Tool running in Dormouse: `  x  `, a project Tool.');

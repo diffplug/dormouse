@@ -48,7 +48,7 @@ type Callbacks = { onCopy(text: string): void; onOpenTerminal(directory: string)
 
 function panel(fixture: Fixture, approach: ToolImproveApproach | undefined, callbacks: Callbacks) {
   const facts = toolImproveFacts(SURFACE, FIXTURES[fixture], { launch: true })!;
-  return <ToolImprovePanel facts={facts} initialApproach={approach} onCopy={callbacks.onCopy} onOpenTerminal={callbacks.onOpenTerminal} />;
+  return <ToolImprovePanel facts={facts} initialApproach={approach} home="/Users/me" onCopy={callbacks.onCopy} onOpenTerminal={callbacks.onOpenTerminal} />;
 }
 
 /** The context over a Tool pane, the improve detail open. */

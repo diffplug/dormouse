@@ -39,12 +39,20 @@ function directoryOf(file: string): string {
   return cut <= 0 ? file.slice(0, cut + 1) || file : file.slice(0, cut);
 }
 
-/** A path that, short of room, keeps its start and its last segment and drops the middle. */
-function MiddlePath({ path, className }: { path: string; className?: string }) {
-  const shown = printableExact(path);
+/** `path` with the user's home directory written `~`, for display only. */
+function underHome(path: string, home: string | undefined): string {
+  if (!home || !path.startsWith(home)) return path;
+  const rest = path.slice(home.length);
+  return rest === '' || rest[0] === '/' || rest[0] === '\\' ? `~${rest}` : path;
+}
+
+/** A path that, short of room, keeps its start and its last segment and drops the middle;
+ *  under `home` it shows as `~/…`, its tooltip the whole path. */
+function MiddlePath({ path, home, className }: { path: string; home?: string; className?: string }) {
+  const shown = printableExact(underHome(path, home));
   const cut = Math.max(shown.lastIndexOf('/'), shown.lastIndexOf('\\'));
   const tail = cut > 0 ? shown.slice(cut) : '';
-  return <span className={clsx('flex min-w-0', className)} title={shown}>
+  return <span className={clsx('flex min-w-0', className)} title={printableExact(path)}>
     <span className="min-w-0 truncate">{tail ? shown.slice(0, cut) : shown}</span>
     {tail && <span className="min-w-0 max-w-full shrink-0 truncate whitespace-pre">{tail}</span>}
   </span>;
@@ -112,13 +120,15 @@ function ApproachPicker({ approach, onApproach }: { approach: ToolImproveApproac
 export interface ToolImprovePanelProps {
   facts: ToolImproveFacts;
   initialApproach?: ToolImproveApproach;
+  /** The user's home directory: the rows show a path under it as `~/…`, and still copy it whole. */
+  home?: string;
   /** Writes `text` to the clipboard; throws when it cannot. */
   onCopy(text: string): void | Promise<void>;
   /** Opens a terminal pane in `directory`: the declaring file's, an import's clone. */
   onOpenTerminal?(directory: string): void | Promise<void>;
 }
 
-export function ToolImprovePanel({ facts, initialApproach = 'modify', onCopy, onOpenTerminal }: ToolImprovePanelProps) {
+export function ToolImprovePanel({ facts, initialApproach = 'modify', home, onCopy, onOpenTerminal }: ToolImprovePanelProps) {
   const [approach, setApproach] = useState(initialApproach);
   const [error, setError] = useState('');
   const run = async (action: () => void | Promise<void>) => {
@@ -143,9 +153,9 @@ export function ToolImprovePanel({ facts, initialApproach = 'modify', onCopy, on
       {origin && <>
         <Label>Defined at</Label>
         <dd className="min-w-0">
-          <Copyable label="Copy the dormouse.yml path" onCopy={copy(origin.file)}><MiddlePath path={origin.file} /></Copyable>
+          <Copyable label="Copy the dormouse.yml path" onCopy={copy(origin.file)}><MiddlePath path={origin.file} home={home} /></Copyable>
           <div className="truncate text-muted">tools.{printableExact(origin.entry ?? name ?? '')}</div>
-          {origin.importedBy !== undefined && <div className="flex min-w-0 gap-1 text-muted"><span className="shrink-0">imported by</span><MiddlePath path={origin.importedBy} /></div>}
+          {origin.importedBy !== undefined && <div className="flex min-w-0 gap-1 text-muted"><span className="shrink-0">imported by</span><MiddlePath path={origin.importedBy} home={home} /></div>}
           {onOpenTerminal && <div className="mt-1 -ml-1.5">
             <ContextAction label={`Open a terminal in ${directoryOf(origin.file)}`} onClick={() => void run(() => onOpenTerminal(directoryOf(origin.file)))}><TerminalIcon size={15} />Open terminal here</ContextAction>
           </div>}
@@ -166,14 +176,14 @@ export function ToolImprovePanel({ facts, initialApproach = 'modify', onCopy, on
             {launch.argv
               // One chip per argument, so a space inside one is not read as a boundary; a long one keeps its ends.
               ? <span className="flex min-w-0 flex-wrap gap-1 py-0.5">{launch.argv.map((arg, index) =>
-                <code key={index} className="flex min-w-0 max-w-full rounded-sm bg-foreground/10 px-1"><MiddlePath path={arg} /></code>)}</span>
+                <code key={index} className="flex min-w-0 max-w-full rounded-sm bg-foreground/10 px-1"><MiddlePath path={arg} home={home} /></code>)}</span>
               : <code className="block [overflow-wrap:anywhere]">{printableExact(launch.command!)}</code>}
           </Copyable>
         </dd>
       </>}
       {launch?.target && <>
         <Label>Opened on</Label>
-        <dd className="min-w-0"><Copyable label="Copy the path it was opened on" onCopy={copy(launch.target)}><MiddlePath path={launch.target} /></Copyable></dd>
+        <dd className="min-w-0"><Copyable label="Copy the path it was opened on" onCopy={copy(launch.target)}><MiddlePath path={launch.target} home={home} /></Copyable></dd>
       </>}
 
       <Label>Running in</Label>
