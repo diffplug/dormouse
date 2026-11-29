@@ -11,7 +11,7 @@
 
 | Entry point | Tool side | Host side |
 |---|---|---|
-| `osc` | an encoder per verb, throwing on a value the host would ignore; a reader for its own dehydrate payload | a parser per verb |
+| `osc` | an encoder per verb, throwing on a value the host would ignore; a reader for its own dehydrate payload; the save reply's encoder | a parser per verb; the save request's body and the reply's parser |
 | `protocol` | reads host messages | reads frame messages |
 | `frame` | the save/reading-state channel client | — |
 
@@ -25,6 +25,6 @@ Source of truth: `dor-tools-lib/src/` (a module per entry point); `dor-tools-lib
 **Scope: dor-tools-lib** — what remains before publishing 1.0, in order.
 
 - **New host capabilities**, each carrying its wire, library, and host halves: Tool preferences the host stores, Pane header buttons, and the like.
-- **Save coordination for third-party Tools.** Extend the save channel beyond `builtin:file` frames, auditing the frame boundary in `docs/specs/security-local.md`.
+- **One save path for every Tool.** The built-in editors announce `save` and answer the host's save request (`docs/specs/dor-tool.md` → Closing unsaved Tools); then the iframe save channel retires, `protocol` and `frame` with it, once reading position, the prompt's labels, and Pocket's own save have another way.
 - **Theme through the library.** A `frame` subscription to the host's iframe theme (`docs/specs/theme.md` → Tool iframe themes), which today reaches Tools only through the proxy shim.
 - **Publish.** A host-neutral protocol reference inside the package, the OSC 367 collision sweep (`docs/specs/dor-tool.md` → Open questions), and npm trusted publishing.

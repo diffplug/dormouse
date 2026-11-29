@@ -376,7 +376,7 @@ Source of truth: `toolTakesOverCaller` in `lib/src/components/wall/tool-takeover
 - **Must reject invalid encoder inputs and serialized payloads exceeding the host's limit**, including JSON escaping that expands an otherwise valid field (rationale).
 - **Must reject a payload naming a version this contract does not speak.** `state`, `open`, and `dehydrate` require `v: 1`; `serve` reads an omitted `v` as 1 and refuses any other value, a future v2's rejection path.
 - **Must take a `dehydrate` payload only from live output during its Session's stop** ([Reaping](#reaping)), whole and unparsed beyond the version, as the value of `DORMOUSE_DEHYDRATE`.
-- **Must treat an optional serve `path` as a path/query on the discovered port, never as another authority.** Accept at most 2,048 characters starting with one `/`, with no backslash, ASCII whitespace, C0/C1 control, or DEL; invalid paths are ignored and the default is `/`. The port still must belong to the designated Session's process tree. Live binding memory includes the path; durable saves omit it.
+- **Must treat an optional serve `path` or `save` as a path/query on the discovered port, never as another authority.** Accept at most 2,048 characters starting with one `/`, with no backslash, ASCII whitespace, C0/C1 control, or DEL; an invalid one is ignored while the rest of the announcement stands, the default path being `/` and an invalid `save` offering no host save ([Closing unsaved Tools](#closing-unsaved-tools)). The port still must belong to the designated Session's process tree. Live binding memory includes the path; durable saves omit both.
 - **Must forward parsed announcements, state reports, admitted open requests, and command-start resets in stream order to the owning renderer.** A start clears the previous command's announcement and unsaved state; later reports in that chunk survive.
 - **Must reconstruct announcements, state, and resets from raw replay without emitting replies or acting on an `open`**, preserving transferred announcements when since-mark replay has no command start. Ordinary terminal announcements stay inert.
 - **Must read a `serve` carrying only `dehydrate` or `persist` as an announcement**, which selects no port. `dehydrate: true` and `persist: "never"` govern [Reaping](#reaping) alone; `persist: "respawn"` is the default, and neither changes cold restore.
@@ -402,11 +402,19 @@ Source of truth: `parseToolState` and `stateSequence` in `dor-tools-lib/src/osc.
 
 ### Closing unsaved Tools
 
+Save asks the first that applies, and nothing else:
+
+1. The iframe save channel, when a connected frame has answered.
+2. The host's save request, when the Tool's live `serve` announced `save` ([OSC 367](#osc-367)) and the Tool serves on that announced port, under any renderer, on a host that runs processes (`PlatformAdapter.saveTool`).
+3. Neither: the Tool must be saved in its own UI or discarded.
+
+**Must send the save request from the host, never the webview**: a `POST` of `TOOL_SAVE_REQUEST` as `application/json` to the `save` path on that port (rationale); its network bounds are `docs/specs/security-local.md` → Dor Tool configuration. **Must count it saved only on a 2xx reply that `parseToolSaveReply` reads with `dirty: false` and no `error`**; anything else keeps the prompt with its reason. **Must record a reply's `dirty` as the Tool's unsaved state at once**, as the channel's completion is, unless the announcing run has ended.
+
 The iframe save channel, connected only to a `builtin:file` or `builtin:code` frame (`docs/specs/dor-tools-builtin.md` → Editing files), binds its window, proxy origin, and a per-mount connection nonce. Save completion carries the request id and current dirty state; a timeout or disconnected editor never permits a Save closure. **Must bind each save completion to its accepted connection generation and discard it after reconnect or close**, even when a replacement connection reuses the request id or nonce (rationale). **Must ignore a save-channel message naming another `dorTool` version or malformed for its kind**; a save error reaches the prompt control-stripped and bounded.
 
-**Must offer Save / Discard / Cancel before closing dirty Tools through Dormouse**: Pane closure, standalone window/app teardown, iframe reload or renderer change, and Workspace movement to another Window; a Workspace close asks once, before any Surface closes. Discard authorizes that action without declaring the edit clean; Save proceeds only after successful acknowledgement and no newer edits. A Tool without a connected save handler must be saved in its own UI or discarded. **Never prompt for a command close or move**: `dor kill`, `dor workspace close` (even `--force`), and cross-window `dor workspace move` (even `--dangerously-destroy-iframe-page-state`) refuse a dirty Tool. VS Code webview/host closure, forced termination, and crashes cannot be vetoed; drafts are not persisted.
+**Must offer Save / Discard / Cancel before closing dirty Tools through Dormouse**: Pane closure, standalone window/app teardown, iframe reload or renderer change, and Workspace movement to another Window; a Workspace close asks once, before any Surface closes. Discard authorizes that action without declaring the edit clean; Save proceeds only after successful acknowledgement and no newer edits. **Never prompt for a command close or move**: `dor kill`, `dor workspace close` (even `--force`), and cross-window `dor workspace move` (even `--dangerously-destroy-iframe-page-state`) refuse a dirty Tool. VS Code webview/host closure, forced termination, and crashes cannot be vetoed; drafts are not persisted.
 
-Source of truth: `dor-tools-lib/src/protocol.ts`; `confirmToolEditorsClose` / `connectToolEditor` in `lib/src/lib/tool-editor.ts`.
+Source of truth: `dor-tools-lib/src/protocol.ts`; `confirmToolEditorsClose` / `connectToolEditor` in `lib/src/lib/tool-editor.ts`; `requestToolSave` in `lib/src/host/tool-save.ts`.
 
 ## Security
 

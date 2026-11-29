@@ -144,6 +144,15 @@ The reported line is still compared, as a narrowing: without it, a launch the sh
 
 Host save request ids restart at 1 on a replacement connection. A completion that reads the current frame connection can therefore acknowledge a new request after reconnect, permitting closure before the new save finishes. The accepted host object distinguishes connection generations even when a reconnect repeats its nonce.
 
+The host's save request replaced "save it in its own view" for every Tool but the built-in editors (decided 2026-11). The iframe save channel reaches only a frame Dormouse connected, so it was a privilege of the built-ins, and no `*-screencast` renderer has a frame to post to. An HTTP request to the Tool's own server works under any renderer and asks nothing of a Tool that does not announce `save`. Alternatives considered:
+
+- Writing a save request to the Tool's terminal: nothing reads it, since a Tool's UI is its page and most never read stdin; reading it would need raw mode, which takes Ctrl+C away from the reaper's graceful stop ([Reaping](#reaping)); ConPTY's delivery of it was never verified; and a host write into PTY input is what `docs/specs/security-local.md` → `S124` confines to three answer families, because a shell with no reader stages it as a command line.
+- Sending it from the webview: the page would need CORS from the Tool, and the webview cannot see the process tree, so it could not check that the port is still the Tool's.
+
+The request goes to the loopback address the Tool's own listener holds, from the host's scan, never a fixed `127.0.0.1` or `localhost`: a Tool bound only on `::1` while another process holds `127.0.0.1` on the same port would otherwise hand that process the token, the reason framing never substitutes `localhost` either.
+
+The reply's `dirty` is recorded at once because the Tool's `OSC 367 state` report travels the PTY stream, which can arrive after the HTTP reply; the "no newer edits" check would then read the stale `true` and refuse a save that succeeded.
+
 ## Run end
 
 A retained designation outlived its purpose (2026-10-03): `dor o` took over a plain terminal, the viewer exited, and the pane looked and behaved like an ordinary shell, yet its Terminal Context, still in Tool mode, showed the pane's own terminal. Claude, then `ls`, appeared live in what read as the aux terminal slot, with no Reset or Promote and the "Tool terminal" label hidden below 48rem. The app log showed no aux terminal PTY spawned all afternoon until the user moved to a fresh pane.
