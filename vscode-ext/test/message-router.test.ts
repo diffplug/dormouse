@@ -1110,8 +1110,8 @@ it('bounds an upstream off this machine by the policy, never by the request', as
   }
 });
 
-// docs/specs/dor-tool.md -> "Closing unsaved Tools": the extension host asks the
-// Tool, and only at a port that Session's process tree listens on.
+// The extension host asks the Tool, and only at a port that Session's process
+// tree listens on.
 it('asks a Tool to save at its announced path, only on a port its Session listens on', async () => {
   const seen: string[] = [];
   const server = createServer((req, res) => {

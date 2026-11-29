@@ -42,7 +42,7 @@ import { clearTerminalActivity, setTerminalActivity } from '../lib/session-activ
 import { createAlertEpisode } from '../lib/alert-episode';
 import { resetTerminalPaneState, setTerminalUserTitle } from '../lib/terminal-state-store';
 import { recordToolDirty, resetToolDirty } from '../lib/tool-dirty-store';
-import { cancelEditorClose, getEditorClosePrompt, UNSAVED_TOOL_REFUSAL } from '../lib/tool-editor';
+import { cancelEditorClose, confirmToolEditorsClose, getEditorClosePrompt, UNSAVED_TOOL_REFUSAL } from '../lib/tool-editor';
 import { setWindowLabel } from '../lib/workspace-store';
 import { clearExternalLinkConfirmation, requestExternalLinkConfirmation } from '../lib/external-link-confirmation';
 import { installSurfaceIdPool, resetSurfaceIdPool } from '../lib/surface-ids';
@@ -2562,40 +2562,62 @@ describe('Wall on the Lath engine', () => {
     }
   });
 
-  // docs/specs/dor-tool.md -> "Closing unsaved Tools": a Tool that is not a
-  // built-in editor saves through the host at the path it announced.
-  it('saves a dirty Tool that announced a save path through the host, then closes it', async () => {
-    const untouchedSpy = vi.spyOn(terminalRegistry, 'isUntouched').mockReturnValue(false);
-    const pinned = cfg.killConfirm.char;
-    cfg.killConfirm.char = 'q';
-    const saveTool = vi.fn(async () => ({ saved: true as const }));
-    (fake as PlatformAdapter).saveTool = saveTool;
-    try {
-      // Running before the Wall mounts, so serving keeps the page it framed.
-      act(() => reportRunning('surface:tool-a', 'pnpm storybook'));
+  // A Tool that is not a built-in editor saves through the host at the path it
+  // announced, whatever its pane is showing and whether or not its panel is mounted.
+  describe('saving a Tool through the host', () => {
+    const SERVING_TOOL = {
+      component: 'tool', tabComponent: 'tool', title: 'storybook',
+      params: {
+        surfaceType: 'tool', command: 'pnpm storybook', cwd: '/repo', toolName: 'storybook', toolRender: 'iframe',
+        toolPort: 'announced', url: 'http://127.0.0.1:6006/', renderMode: 'iframe', toolAnnouncedPort: 6006, toolAnnouncedPath: '/',
+      },
+    };
+    let saveTool: ReturnType<typeof vi.fn>;
+    let untouchedSpy: { mockRestore(): void };
+    let pinned: string | null;
+    const ids: string[] = [];
+    beforeEach(() => {
+      untouchedSpy = vi.spyOn(terminalRegistry, 'isUntouched').mockReturnValue(false);
+      pinned = cfg.killConfirm.char;
+      cfg.killConfirm.char = 'q';
+      saveTool = vi.fn(async () => ({ saved: true as const }));
+      (fake as PlatformAdapter).saveTool = saveTool as PlatformAdapter['saveTool'];
+    });
+    afterEach(() => {
+      cfg.killConfirm.char = pinned;
+      for (const id of ids.splice(0)) { clearToolAnnounce(id); terminalRegistry.removeTerminalPaneState(id); }
+      untouchedSpy.mockRestore();
+    });
+    /** `id` running, so serving keeps the page it framed, then announcing `save` and dirty. */
+    const running = (id: string) => { ids.push(id); act(() => reportRunning(id, 'pnpm storybook')); };
+    const announceDirty = (id: string) => act(async () => {
+      recordToolAnnounce(id, { port: 6006, save: '/tok/save', name: null, key: null, dehydrate: false, persist: null });
+      recordToolDirty(id, true);
+    });
+    const pressSave = async () => {
+      expect(document.body.textContent).toContain('Save changes?');
+      const save = Array.from(document.body.querySelectorAll<HTMLButtonElement>('button')).find((button) => button.textContent === 'Save')!;
+      await act(async () => { save.click(); });
+      await flush();
+    };
+
+    it.each(['its page', 'its terminal context'])('saves a dirty Tool showing %s, then closes it', async (showing) => {
+      running('surface:tool-a');
       await act(async () => {
         root.render(<Wall
-          restoredLathLayout={{
-            version: 1,
-            tree: { root: { kind: 'leaf', id: 'surface:tool-a' } },
-            leafMeta: {
-              'surface:tool-a': {
-                component: 'tool', tabComponent: 'tool', title: 'storybook',
-                params: {
-                  surfaceType: 'tool', command: 'pnpm storybook', cwd: '/repo', toolName: 'storybook', toolRender: 'iframe',
-                  toolPort: 'announced', url: 'http://127.0.0.1:6006/', renderMode: 'iframe', toolAnnouncedPort: 6006, toolAnnouncedPath: '/',
-                },
-              },
-            },
-          }}
+          restoredLathLayout={{ version: 1, tree: { root: { kind: 'leaf', id: 'surface:tool-a' } }, leafMeta: { 'surface:tool-a': SERVING_TOOL } }}
           initialMode="command"
         />);
       });
       await flush();
-      await act(async () => {
-        recordToolAnnounce('surface:tool-a', { port: 6006, save: '/tok/save', name: null, key: null, dehydrate: false, persist: null });
-        recordToolDirty('surface:tool-a', true);
-      });
+      await announceDirty('surface:tool-a');
+      if (showing === 'its terminal context') {
+        await act(async () => {
+          container.querySelector<HTMLButtonElement>('[data-lath-leaf="surface:tool-a"] [aria-label="Terminal context"]')!.click();
+        });
+        await flush();
+        expect(document.querySelector('[data-terminal-context]')).not.toBeNull();
+      }
       await act(async () => {
         container.querySelector<HTMLButtonElement>('[data-lath-leaf="surface:tool-a"] [aria-label="Kill"]')!.click();
       });
@@ -2604,18 +2626,24 @@ describe('Wall on the Lath engine', () => {
         await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'q', bubbles: true, cancelable: true })); });
         await flush();
       }
-      expect(document.body.textContent).toContain('Save changes?');
-      const save = Array.from(document.body.querySelectorAll<HTMLButtonElement>('button')).find((button) => button.textContent === 'Save')!;
-      await act(async () => { save.click(); });
-      await flush();
+      await pressSave();
       expect(saveTool).toHaveBeenCalledWith({ id: 'surface:tool-a', port: 6006, path: '/tok/save' });
       expect(container.querySelector('[data-lath-leaf="surface:tool-a"]')).toBeNull();
-    } finally {
-      cfg.killConfirm.char = pinned;
-      clearToolAnnounce('surface:tool-a');
-      terminalRegistry.removeTerminalPaneState('surface:tool-a');
-      untouchedSpy.mockRestore();
-    }
+    });
+
+    it('saves a dirty Tool minimized since before its panel ever mounted', async () => {
+      running('surface:tool-door');
+      await act(async () => root.render(<Wall initialPaneIds={['surface:a']} initialDoors={[{ id: 'surface:tool-door', ...SERVING_TOOL }]} />));
+      await flush();
+      await announceDirty('surface:tool-door');
+      expect(container.querySelector('[data-lath-leaf="surface:tool-door"]')).toBeNull();
+      // What a Workspace close asks for every dirty Surface it holds, a Door's included.
+      const closing = confirmToolEditorsClose(['surface:tool-door']);
+      await flush();
+      await pressSave();
+      expect(await closing).toBe(true);
+      expect(saveTool).toHaveBeenCalledWith({ id: 'surface:tool-door', port: 6006, path: '/tok/save' });
+    });
   });
 
   it('requires confirmation before killing an untouched tool', async () => {

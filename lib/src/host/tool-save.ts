@@ -1,10 +1,9 @@
 /**
- * The host half of a Tool's save request (`docs/specs/dor-tool.md` -> Closing
- * unsaved Tools; audited by `docs/specs/security-local.md` -> Dor Tool
- * configuration): POST `TOOL_SAVE_REQUEST` to the `save` path a Tool announced,
- * on the port it serves on, and read its `ToolSaveReply`. Bundled into the
- * standalone sidecar as `tool-save.cjs` and imported directly by the VS Code
- * extension host, so the two hosts send the same request.
+ * The host half of a Tool's save request: POST `TOOL_SAVE_REQUEST` to the
+ * `save` path a Tool announced, on the port it announced, and read its
+ * `ToolSaveReply`. Bundled into the standalone sidecar as `tool-save.cjs` and
+ * imported directly by the VS Code extension host, so the two hosts send the
+ * same request.
  *
  * Everything in the request comes from the webview realm, so none of it is
  * taken on trust: the path must pass the announcement's own rule, and the port

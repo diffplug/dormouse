@@ -405,7 +405,7 @@ Source of truth: `parseToolState` and `stateSequence` in `dor-tools-lib/src/osc.
 Save asks the first that applies, and nothing else:
 
 1. The iframe save channel, when a connected frame has answered.
-2. The host's save request, when the Tool's live `serve` announced `save` ([OSC 367](#osc-367)) and the Tool serves on that announced port, under any renderer, on a host that runs processes (`PlatformAdapter.saveTool`).
+2. The host's save request, when the live run's `serve` announced `save` with its `port` ([OSC 367](#osc-367)), on a host that runs processes (`PlatformAdapter.saveTool`): under any renderer, minimized or not, whatever its pane shows. [Run end](#run-end) retires the announcement, and the host checks the port.
 3. Neither: the Tool must be saved in its own UI or discarded.
 
 **Must send the save request from the host, never the webview**: a `POST` of `TOOL_SAVE_REQUEST` as `application/json` to the `save` path on that port (rationale); its network bounds are `docs/specs/security-local.md` → Dor Tool configuration. **Must count it saved only on a 2xx reply that `parseToolSaveReply` reads with `dirty: false` and no `error`**; anything else keeps the prompt with its reason. **Must record a reply's `dirty` as the Tool's unsaved state at once**, as the channel's completion is, unless the announcing run has ended.

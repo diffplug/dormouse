@@ -475,9 +475,8 @@ export interface PlatformAdapter {
   /** This host stops idle Tools and restarts them with `SpawnPtyOptions.dehydrate`
    *  (`docs/specs/dor-tool.md` -> Reaping). Absent where no process runs. */
   readonly reapsTools?: boolean;
-  /** Ask a Tool's own server to save, at the `save` path it announced
-   *  (`docs/specs/dor-tool.md` -> Closing unsaved Tools). Never rejects: a
-   *  failure is `saved: false`. Absent where no process runs (the website
+  /** Ask a Tool's own server to save, at the `save` path it announced. Never
+   *  rejects: a failure is `saved: false`. Absent where no process runs (the website
    *  playground, a remote Client), whose close prompt keeps the save channel. */
   saveTool?(request: ToolSaveRequest): Promise<ToolSaveResult>;
 

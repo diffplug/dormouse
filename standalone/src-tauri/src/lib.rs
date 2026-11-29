@@ -1819,7 +1819,7 @@ const TOOL_SAVE_TIMEOUT: Duration = Duration::from_secs(20);
 
 // Asks a Tool's own server to save at the path it announced, in the sidecar
 // (shared lib/src/host/tool-save.ts), which re-checks the port and path. Bridge
-// only. See docs/specs/dor-tool.md -> "Closing unsaved Tools".
+// only.
 #[tauri::command(async)]
 fn tool_save(
     state: tauri::State<'_, SidecarState>,

@@ -16,7 +16,6 @@ import { toolFace, type ToolFace } from './browser-surface';
 import { BROWSER_LAYER_ATTRIBUTE, usePreviewSlotView } from './preview-transition';
 import { contextShowsTerminal, PaneWriteContext, TerminalContextContext, WallActionsContext } from './wall-context';
 import { toolView, type ToolViewRequest } from './tool-navigation';
-import { registerToolServingPort } from '../../lib/tool-editor';
 import type { PaneProps } from './pane-props';
 
 /** What a half or browser layer is during a switch, or outside one (`live`,
@@ -96,9 +95,6 @@ export function ToolPanel(props: PaneProps) {
   const { generation, transition } = usePreviewSlotView(props.id);
   const write = useContext(PaneWriteContext);
   const viewRequest = props.params?.toolViewRequest as ToolViewRequest | undefined;
-  // Where the close prompt may ask the host to save it (`saveEditor`).
-  const servingPort = face === 'browser' && typeof props.params?.toolAnnouncedPort === 'number' ? props.params.toolAnnouncedPort : null;
-  useEffect(() => (servingPort === null ? undefined : registerToolServingPort(props.id, servingPort)), [props.id, servingPort]);
   // The request's deadline includes startup and unanswered transport calls.
   // A URL/session change may retry delivery, but must not renew this deadline.
   useEffect(() => {

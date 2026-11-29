@@ -1,14 +1,13 @@
 /** @vitest-environment jsdom */
 import { afterEach, expect, it, vi } from 'vitest';
-import { toolEditorView, cancelEditorClose, connectToolEditor, confirmToolEditorsClose, decideEditorClose, getEditorClosePrompt, registerToolServingPort, saveToolEditor } from './tool-editor';
+import { toolEditorView, cancelEditorClose, connectToolEditor, confirmToolEditorsClose, decideEditorClose, getEditorClosePrompt, saveToolEditor } from './tool-editor';
 import { getToolDirty, recordToolDirty, resetToolDirty } from './tool-dirty-store';
 import { clearToolAnnounce, recordToolAnnounce, resetToolAnnounces } from './tool-announce-store';
 import { setPlatform } from './platform/current';
 import type { PlatformAdapter, ToolSaveRequest, ToolSaveResult } from './platform/types';
 
 let disconnect: (() => void) | undefined;
-let unserve: (() => void) | undefined;
-afterEach(async () => { await decideEditorClose('cancel'); disconnect?.(); unserve?.(); resetToolDirty(); resetToolAnnounces(); document.body.textContent = ''; vi.restoreAllMocks(); });
+afterEach(async () => { await decideEditorClose('cancel'); disconnect?.(); resetToolDirty(); resetToolAnnounces(); document.body.textContent = ''; vi.restoreAllMocks(); });
 
 function editor() {
   const frame = document.createElement('iframe'); document.body.append(frame);
@@ -112,10 +111,9 @@ function host() {
   setPlatform({ saveTool } as unknown as PlatformAdapter);
   return { asked, saveTool };
 }
-/** A dirty Tool serving on 5173 that announced `save` there. */
-function announcedTool(id = 'file', announce: { save?: string; port?: number } = { save: '/tok/save' }) {
+/** A dirty Tool that announced port 5173 and, by default, `save` there. */
+function announcedTool(id = 'file', announce: { save?: string; port?: number | null } = { save: '/tok/save' }) {
   recordToolAnnounce(id, { port: 5173, name: null, key: null, dehydrate: false, persist: null, ...announce });
-  unserve = registerToolServingPort(id, 5173);
   recordToolDirty(id, true);
 }
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -145,18 +143,14 @@ it('prefers a connected editor\'s save channel over the host', async () => {
   expect(saveTool).not.toHaveBeenCalled();
 });
 
-it('keeps the old answer without a save announcement, a serving port that matches it, or a host that can ask', async () => {
+it('keeps the old answer without a save announcement, an announced port, or a host that can ask', async () => {
   const { saveTool } = host();
   const OWN_VIEW = 'Save this Tool in its own view, then try closing again.';
   announcedTool('file', {});
   expect(await saveToolEditor('file')).toBe(OWN_VIEW);
-  unserve!();
-  announcedTool('file', { port: 6006 });
+  announcedTool('file', { save: '/tok/save', port: null });
   expect(await saveToolEditor('file')).toBe(OWN_VIEW);
-  unserve!();
   clearToolAnnounce('file');
-  announcedTool();
-  unserve!();
   expect(await saveToolEditor('file')).toBe(OWN_VIEW);
   expect(saveTool).not.toHaveBeenCalled();
   announcedTool();

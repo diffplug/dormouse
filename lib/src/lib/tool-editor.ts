@@ -49,23 +49,17 @@ export function confirmToolEditorsClose(ids: readonly string[]): Promise<boolean
  * waiting for consent without cancelling the already requested disk write. */
 export const cancelEditorClose = (): void => finish(false);
 
-/** The announced port each serving Tool's browser frames, as its panel shows it. */
-const servingPorts = new Map<string, number>();
-export function registerToolServingPort(id: string, port: number): () => void {
-  servingPorts.set(id, port);
-  return () => { if (servingPorts.get(id) === port) servingPorts.delete(id); };
-}
-
 /** A connected editor saves over the save channel; otherwise a Tool whose live
- *  announcement carries `save`, serving on its announced port, is asked by the
- *  host. */
+ *  announcement carries `save` is asked by the host, mounted or not. The run's
+ *  end clears that announcement with its dirty state, and the host checks that
+ *  the Session still listens on the announced port. */
 async function saveEditor(id: string): Promise<void> {
   if (getToolDirty(id) !== true) return;
   const editor = editors.get(id);
   if (editor?.ready) { await editor.save(); return; }
   const announce = getToolAnnounce(id);
   const platform = getPlatformOrNull();
-  if (!announce?.save || announce.port === null || servingPorts.get(id) !== announce.port || !platform?.saveTool) {
+  if (!announce?.save || announce.port === null || !platform?.saveTool) {
     throw new Error('Save this Tool in its own view, then try closing again.');
   }
   const result = await platform.saveTool({ id, port: announce.port, path: announce.save });

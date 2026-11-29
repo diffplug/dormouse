@@ -70,8 +70,7 @@ test('the AppImage launcher\'s environment is dropped before anything spawns', (
 });
 
 test('a Tool save request is checked against the Session\'s own port scan', () => {
-  // docs/specs/security-local.md -> "Dor Tool configuration": the save request
-  // reaches only a port that Session's process tree listens on.
+  // The save request reaches only a port that Session's process tree listens on.
   assert.match(source, /\{\s*requestToolSave\s*\}\s*=\s*require\('\.\/tool-save\.cjs'\)/);
   assert.match(source, /case 'tool:save':[\s\S]*?requestToolSave\(data\.request,\s*\{\s*listening:\s*async\s*\(id\)\s*=>\s*\(await mgr\.openPortsFor\(\[id\]\)\)\[id\]\s*\?\?\s*\[\]\s*\}\)/);
 });
