@@ -1049,7 +1049,7 @@ describe('external origins', () => {
     expect(Array.from(container.querySelectorAll('button')).some((b) => b.textContent?.startsWith('Allow'))).toBe(false);
   });
 
-  it('closes the pane on Cancel when there is no page to go back to, and opens the browser on request', async () => {
+  it('opens the browser and closes the pane on Open in browser when there is no page to go back to', async () => {
     const onKill = vi.fn();
     const { openExternal } = await renderGated(`${EXTERNAL}/guide`, stubActions({ onKill }));
     await act(async () => { button('Open in browser')!.click(); });

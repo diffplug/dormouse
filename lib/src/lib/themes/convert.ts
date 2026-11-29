@@ -2,17 +2,17 @@
  * Conversion from VSCode theme JSON `colors` to --vscode-* CSS variables.
  *
  * Two consumers read --vscode-* variables:
- *   1. @theme/body bindings in theme.css — UI colors (surfaces, tabs, etc.)
+ *   1. @theme/body bindings in theme-colors.css — UI colors (surfaces, tabs, etc.)
  *   2. getTerminalTheme() in terminal-theme.ts — ANSI, cursor, selection
  */
 
-/** VSCode theme color keys consumed by Dormouse. Derived from theme.css,
+/** VSCode theme color keys consumed by Dormouse. Derived from theme-colors.css,
  *  useDynamicPalette, ThemePicker inline styles, SelectionOverlay,
  *  terminal-theme, and the VSCode fallback resolver. */
 export const CONSUMED_VSCODE_KEYS: readonly string[] = [
   // Resolver dependencies
   'foreground',
-  // Surfaces (theme.css @theme)
+  // Surfaces (theme-colors.css @theme)
   'editor.background',
   'sideBar.background',
   'sideBar.foreground',
@@ -40,10 +40,10 @@ export const CONSUMED_VSCODE_KEYS: readonly string[] = [
   // Inputs (ThemePicker dialog)
   'input.background',
   'input.border',
-  // Buttons (ThemePicker dialog only)
+  // Buttons
   'button.background',
   'button.foreground',
-  // Links (ThemePicker dialog only)
+  // Links
   'textLink.foreground',
   // Terminal (read directly by getTerminalTheme())
   'terminalCursor.foreground',
