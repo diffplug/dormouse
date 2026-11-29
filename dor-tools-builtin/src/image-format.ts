@@ -1,7 +1,8 @@
 /** The image half of the editor routes (`editor-routes.ts`): the formats,
  * signatures, pasted names, bounds, and route names the editor pages, the
  * Node viewers, and the website playground's viewers share. Browser-safe. */
-import { fileViewerFormat } from './file-viewer-format.js';
+import { isUncOrDevicePath } from 'dor-lib-common/browser-providers';
+import { DRIVE, fileViewerFormat } from './file-viewer-format.js';
 import { HttpError } from './viewer-http.js';
 
 /** A size bound and the 413 message past it. */
@@ -13,19 +14,16 @@ export const PASTE_BOUND: SizeBound = { limit: IMAGE_BOUND.limit, message: 'Past
 /** The response header carrying an editable image's revision, which its save
  * echoes as the `version` query parameter. */
 export const VERSION_HEADER = 'X-Dor-Version';
-/** The Markdown editor's image display route, followed by a document-relative path. */
+/** The Markdown editor's image display route, followed by a path relative to
+ * the document's folder or an absolute one. */
 export const IMAGES_ROUTE = 'images/';
-/** The Markdown editor's display route for an image named by an absolute
- * path, its `path` query parameter; served only when that path's realpath is
- * at or under the document's folder, as `IMAGES_ROUTE`'s are. */
-export const ABSOLUTE_IMAGE_ROUTE = 'image-at';
-/** Whether `path` is spelled as an absolute local path: `/…` (not a `//`
- * network path) or a Windows drive's `C:\…` or `C:/…`. */
-export const isAbsoluteLocalPath = (path: string): boolean => /^(?:\/(?!\/)|[A-Za-z]:[\\/])/.test(path);
+/** Whether `path` is spelled as an absolute local path: `/…` or a drive's
+ * (`DRIVE`), never a network or device path. */
+export const isAbsoluteLocalPath = (path: string): boolean => (path.startsWith('/') || DRIVE.test(path)) && !isUncOrDevicePath(path);
 /** Where a document image path's file name starts: after its last `/`, or,
- * in a Windows drive path, its last `/` or `\`. */
+ * in a drive's path, its last `/` or `\`. */
 export const nameStart = (path: string): number =>
-  (/^[A-Za-z]:[\\/]/.test(path) ? Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) : path.lastIndexOf('/')) + 1;
+  (DRIVE.test(path) ? Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) : path.lastIndexOf('/')) + 1;
 // An image the Markdown editor shows can be opened directly; it never runs as a document there.
 export const IMAGE_CSP = "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'";
 

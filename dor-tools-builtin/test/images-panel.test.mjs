@@ -7,10 +7,9 @@ import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { test } from 'node:test';
 import { startFileViewer } from '../dist/file-viewer.js';
-import { JSDOM } from 'jsdom';
 import { keydown, load } from './bundle.mjs';
 
-const { imagePath, imageUrl, localImagePath, openableImage, openVerb, renamedSource, renameKey, svgStatesWidth } = await load('../viewer/images-panel.tsx', { platform: 'node' });
+const { imagePath, imageUrl, openableImage, openVerb, renamedSource, renameKey } = await load('../viewer/images-panel.tsx', { platform: 'node' });
 
 // The parser and serializer versions the installed editor saves with.
 const editor = createRequire(createRequire(new URL('../viewer/markdown.tsx', import.meta.url)).resolve('@mdxeditor/editor'));
@@ -32,26 +31,14 @@ function rename(viewer, from, to) {
   });
 }
 
-test('PNG and JPEG open to edit and SVG to view; an SVG fills the column unless its root states an absolute width', () => {
-  assert.deepEqual(['a.png', 'b/c.JPG', 'd.svg', 'e.gif', null].map(openableImage), [true, true, true, false, false]);
-  assert.deepEqual(['img/a.png', '/docs/a%20b.png?x', 'C:\\docs\\a.png', '../a.png', '//host/a.png', 'https://x.test/a.png'].map(imagePath),
-    ['img/a.png', '/docs/a b.png', 'C:\\docs\\a.png', null, null, null]);
-  assert.equal(renamedSource('C:\\docs\\a.png', 'b.png', 'C:\\docs\\b.png'), 'C:\\docs\\b.png');
-  assert.deepEqual(['a.png', 'd.svg'].map(openVerb), ['Edit', 'Open']);
-  globalThis.DOMParser = new JSDOM().window.DOMParser;
-  try {
-    assert.deepEqual([
-      '<svg viewBox="0 0 4 3"/>', '<svg width="100%"/>', '<svg width=" 40 "/>', '<svg width="4em"/>',
-      '<?xml version="1.0"?><!-- <svg width="9"> --><svg viewBox="0 0 1 1"><svg width="9"/></svg>',
-    ].map(svgStatesWidth), [false, false, true, true, false]);
-  } finally { delete globalThis.DOMParser; }
-});
-
-test('an absolute image path displays through the image-at route; a URL or network path stays as written', () => {
-  assert.deepEqual(['img/a b.png', '/Users/me/docs/a%20b.png?x#y', 'C:\\docs\\a.png', 'C:/docs/a.png', '//host/share/a.png', 'https://x.test/a.png'].map(src => imageUrl(src, 3)), [
-    'images/img/a%20b.png?v=3', 'image-at?path=%2FUsers%2Fme%2Fdocs%2Fa%20b.png&v=3', 'image-at?path=C%3A%5Cdocs%5Ca.png&v=3',
-    'image-at?path=C%3A%2Fdocs%2Fa.png&v=3', '//host/share/a.png', 'https://x.test/a.png',
-  ]);
+test('an image source names a file in its document folder or an absolute one, which every image format opens', () => {
+  assert.deepEqual(['img/a.png', './img/../a.png', '/docs/a%20b.png?x', 'C:\\docs\\a.png', '../a.png', '//host/a.png', 'https://x.test/a.png', '#top'].map(imagePath),
+    ['img/a.png', null, '/docs/a b.png', 'C:/docs/a.png', null, null, null, null]);
+  assert.deepEqual(['img/a b.png', '/Users/me/a%20b.png?x#y', 'C:\\docs\\a.png', '//host/a.png', 'https://x.test/a.png'].map(src => imageUrl(src, 3)),
+    ['images/img/a%20b.png?v=3', 'images//Users/me/a%20b.png?v=3', 'images/C%3A/docs/a.png?v=3', '//host/a.png', 'https://x.test/a.png']);
+  assert.equal(renamedSource('C:\\docs\\a.png', 'b.png', 'C:/docs/b.png'), 'C:\\docs\\b.png');
+  assert.deepEqual(['a.png', 'b/c.JPG', 'd.svg', 'e.gif', 'f.md', null].map(openableImage), ['a.png', 'b/c.JPG', 'd.svg', 'e.gif', null, null]);
+  assert.deepEqual(['a.png', 'b.JPEG', 'd.svg', 'e.gif'].map(openVerb), ['Edit', 'Edit', 'Open', 'Open']);
 });
 
 test('a renamed image is written as a link that reads back as its new file', { skip: process.platform === 'win32' }, async () => {

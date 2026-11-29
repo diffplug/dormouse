@@ -7,7 +7,7 @@ import { CONTROLS, editableImageType, type FileFormat } from './file-viewer-form
 import type { Editability } from './image-editability.js';
 import { defaultDisplayWidth } from './image-resolution.js';
 import {
-  ABSOLUTE_IMAGE_ROUTE, checkImageSave, IMAGE_BOUND, IMAGE_CSP, IMAGES_ROUTE, isAbsoluteLocalPath, isImage, nameStart, PASTE_ATTEMPTS, PASTE_BOUND,
+  checkImageSave, IMAGE_BOUND, IMAGE_CSP, IMAGES_ROUTE, isAbsoluteLocalPath, isImage, nameStart, PASTE_ATTEMPTS, PASTE_BOUND,
   PASTE_EXHAUSTED_MESSAGE, pastedImageExtension, pastedImageName, type SizeBound, VERSION_HEADER,
 } from './image-format.js';
 import { parse, postprocess, preprocess } from 'micromark';
@@ -82,7 +82,7 @@ function imageSegments(route: string): string[] {
 
 /** The segments under the document's folder of the image `path` names,
  * relative to that folder or absolute; else 404. */
-async function imageAt(store: EditorStore, path: string): Promise<string[]> {
+async function imageAt(store: Pick<EditorStore, 'locate'>, path: string): Promise<string[]> {
   if (!isAbsoluteLocalPath(path)) return imageSegments(path);
   if (CONTROLS.test(path) || !isImage(path)) throw new HttpError(404);
   return store.locate(path);
@@ -90,19 +90,8 @@ async function imageAt(store: EditorStore, path: string): Promise<string[]> {
 
 /** The image segments of the Markdown editor's `images/` route, which each
  * host serves itself; null for any other route or editor. */
-export function imagesRoute(kind: EditorKind | null, route: string): string[] | null {
-  return kind === 'markdown' && route.startsWith(IMAGES_ROUTE) ? imageSegments(route.slice(IMAGES_ROUTE.length)) : null;
-}
-
-/** The absolute path the Markdown editor's `image-at` route names, when
- * spelled absolute and naming an image format, else 404; null for any other
- * route or editor. Each host then serves it only when it resolves at or under
- * the document's folder. */
-export function absoluteImageRoute(kind: EditorKind | null, route: string, query: URLSearchParams): string | null {
-  if (kind !== 'markdown' || route !== ABSOLUTE_IMAGE_ROUTE) return null;
-  const path = query.get('path');
-  if (!path || CONTROLS.test(path) || !isAbsoluteLocalPath(path) || !isImage(path)) throw new HttpError(404);
-  return path;
+export async function imagesRoute(kind: EditorKind | null, route: string, store: Pick<EditorStore, 'locate'>): Promise<string[] | null> {
+  return kind === 'markdown' && route.startsWith(IMAGES_ROUTE) ? imageAt(store, route.slice(IMAGES_ROUTE.length)) : null;
 }
 
 /** The document as text and its revision; 415 unless UTF-8, whose BOM is
@@ -319,9 +308,9 @@ export function editorRoutes({ kind, file, name, store, onDirty, openLink }: {
       if (kind === 'markdown' && route === 'rename') {
         const data = await jsonBody(request, 64 * 1024);
         if (typeof data?.from !== 'string' || typeof data?.to !== 'string') throw new HttpError(400);
-        const name = data.to.slice(nameStart(data.to));
+        const at = nameStart(data.to), name = data.to.slice(at);
         // Within its own directory, and never to a hidden name.
-        if (data.to.slice(0, nameStart(data.to)) !== data.from.slice(0, nameStart(data.from)) || name.startsWith('.')) {
+        if (data.to.slice(0, at) !== data.from.slice(0, nameStart(data.from)) || name.startsWith('.')) {
           throw new HttpError(400, 'Choose a new image name in the same folder.');
         }
         const from = await imageAt(store, data.from);

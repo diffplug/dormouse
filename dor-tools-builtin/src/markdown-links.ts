@@ -1,9 +1,8 @@
 import { validToolFragment } from 'dor-tools-lib/osc';
-import { CONTROLS } from './file-viewer-format.js';
+import { isUncOrDevicePath } from 'dor-lib-common/browser-providers';
+import { CONTROLS, DRIVE } from './file-viewer-format.js';
 
 const SCHEME = /^[a-z][a-z\d+.-]*:/i;
-/** A Windows drive's absolute path: its `C:` is no scheme, and its `\` separates. */
-const DRIVE = /^[A-Za-z]:[\\/]/;
 
 /** A link that keeps the page's own web/mail handling instead of opening a document. */
 export function isWebLink(href: string): boolean {
@@ -20,7 +19,7 @@ export function markdownLink(href: string): { path: string; fragment?: string } 
     const path = decodeURIComponent((hash < 0 ? href : href.slice(0, hash)).split('?', 1)[0]);
     const fragment = hash < 0 ? undefined : decodeURIComponent(href.slice(hash + 1));
     if ((!DRIVE.test(path) && (SCHEME.test(href.trim()) || SCHEME.test(path) || path.includes('\\')))
-      || path.startsWith('//') || CONTROLS.test(path) || (fragment !== undefined && !validToolFragment(fragment))) return null;
+      || isUncOrDevicePath(path) || CONTROLS.test(path) || (fragment !== undefined && !validToolFragment(fragment))) return null;
     return { path, ...(fragment === undefined ? {} : { fragment }) };
   } catch { return null; }
 }

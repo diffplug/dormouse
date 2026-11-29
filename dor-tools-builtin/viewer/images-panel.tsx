@@ -1,57 +1,36 @@
 import { useState, type KeyboardEvent } from 'react';
 import { $getRoot, $isElementNode, getNearestEditorFromDOMNode, type LexicalEditor, type LexicalNode } from 'lexical';
 import { $isImageNode, $isTableNode, ImageNode, NESTED_EDITOR_UPDATED_COMMAND, type TableNode } from '@mdxeditor/editor';
-import { editableImageType, fileViewerFormat } from '../src/file-viewer-format';
-import { ABSOLUTE_IMAGE_ROUTE, IMAGES_ROUTE, isAbsoluteLocalPath, nameStart } from '../src/image-format';
+import { editableImageType } from '../src/file-viewer-format';
+import { IMAGES_ROUTE, isAbsoluteLocalPath, isImage, nameStart } from '../src/image-format';
+import { markdownLink } from '../src/markdown-links';
 import { isComposingKey } from './composing';
 import { message, request } from './document-session';
 
-/** A relative image `src` as the `/`-separated path, relative to the document's
- * folder, that the `images/` route takes, or null
- * for a URL, an absolute path, or one leaving the document's folder. */
-export function localImagePath(src: string): string | null {
-  if (/^[a-z][a-z\d+.-]*:/i.test(src) || src.startsWith('/') || src.startsWith('\\')) return null;
-  let path: string;
-  try { path = decodeURIComponent(src.split(/[?#]/, 1)[0]); } catch { return null; }
+/** The local file a document image's `src` names, as the `images/` route
+ * takes it: a `/`-separated path relative to the document's folder that stays
+ * in it, or an absolute one, a drive's with `/` separators; null for a URL. */
+export function imagePath(src: string): string | null {
+  const path = markdownLink(src)?.path;
+  if (!path) return null;
+  if (isAbsoluteLocalPath(path)) return path.replace(/\\/g, '/');
   const parts = path.split('/').filter(part => part !== '.');
   return parts.length && !parts.some(part => part === '..' || part === '') ? parts.join('/') : null;
 }
 
-/** An absolute `src` as the local path the `image-at` route takes, or null
- * for a relative path or a URL. */
-export function absoluteImagePath(src: string): string | null {
-  if (!isAbsoluteLocalPath(src)) return null;
-  try { return decodeURIComponent(src.split(/[?#]/, 1)[0]); } catch { return null; }
-}
+/** `path`, an `imagePath`, when it names an image, which opens as a document. */
+export const openableImage = (path: string | null): string | null => path !== null && isImage(path) ? path : null;
 
-/** The local file a document image's `src` names: its `localImagePath` or
- * its `absoluteImagePath`; null for a URL or a path leaving the folder. */
-export const imagePath = (src: string): string | null => localImagePath(src) ?? absoluteImagePath(src);
-
-/** Whether `path`, an `imagePath`, names an SVG. */
-export const isSvgPath = (path: string | null): boolean => !!path && fileViewerFormat(path)?.mime === 'image/svg+xml';
-
-/** Whether SVG markup `text`'s root element states an absolute width. */
-export function svgStatesWidth(text: string): boolean {
-  const width = new DOMParser().parseFromString(text, 'image/svg+xml').documentElement.getAttribute('width')?.trim();
-  return !!width && !width.endsWith('%');
-}
-
-/** Whether `path`, an `imagePath`, opens as a document: a PNG or JPEG in
- * the image editor, an SVG in its viewer. */
-export const openableImage = (path: string | null): path is string => !!path && (!!editableImageType(path) || isSvgPath(path));
-
-/** What opening `path`, an `openableImage`, does: edit a PNG or JPEG, open an SVG. */
-export const openVerb = (path: string) => isSvgPath(path) ? 'Open' : 'Edit';
+/** What opening `path`, an `openableImage`, does: edit a PNG or JPEG in the image editor, view any other image. */
+export const openVerb = (path: string) => editableImageType(path) ? 'Edit' : 'Open';
 
 /** `path`, an `imagePath`, as it is spelled in a document link or after a viewer route. */
 export const pathRoute = (path: string) => path.split('/').map(encodeURIComponent).join('/');
 
 /** A fresh URL per document load also invalidates the browser's live-image cache. */
 export const imageUrl = (src: string, generation: number) => {
-  const path = localImagePath(src), absolute = path === null ? absoluteImagePath(src) : null;
-  return path !== null ? `${IMAGES_ROUTE}${pathRoute(path)}?v=${generation}`
-    : absolute !== null ? `${ABSOLUTE_IMAGE_ROUTE}?path=${encodeURIComponent(absolute)}&v=${generation}` : src;
+  const path = imagePath(src);
+  return path === null ? src : `${IMAGES_ROUTE}${pathRoute(path)}?v=${generation}`;
 };
 
 /** The editors MDXEditor nests in `element`, an editor's root or a table's:
@@ -143,10 +122,9 @@ export function renameKey(event: KeyboardEvent, commit: () => void, revert: () =
 }
 
 function ImageRow({ src, editor, generation, onEdit }: { src: string; editor: LexicalEditor; generation: number; onEdit(path: string): void }) {
-  const path = imagePath(src);
-  const openable = openableImage(path) ? path : null;
-  const name = path === null ? src : path.slice(nameStart(path));
-  const folder = path === null ? '' : path.slice(0, nameStart(path));
+  const path = imagePath(src), openable = openableImage(path);
+  const at = path === null ? 0 : nameStart(path);
+  const name = path === null ? src : path.slice(at), folder = path === null ? '' : path.slice(0, at);
   const [draft, setDraft] = useState(name);
   const [state, setState] = useState<{ busy?: boolean; error?: string }>({});
   async function commit() {
@@ -176,8 +154,8 @@ function ImageRow({ src, editor, generation, onEdit }: { src: string; editor: Le
 }
 
 /** Every image the document shows; local ones rename on disk at once, and
- * their links in the document change with the next save. PNG, JPEG, and SVG
- * open as documents through `onEdit`. */
+ * their links in the document change with the next save. Each opens as a
+ * document through `onEdit`. */
 export function ImagesPanel({ editor, sources, generation, onEdit }: { editor: LexicalEditor; sources: string[]; generation: number; onEdit(path: string): void }) {
   return (
     <section className="images-panel" aria-label="Images">

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { headingIds, isWebLink, markdownLink } from '../src/markdown-links';
+import { openVerb } from './images-panel';
 
 /** The rendered heading `fragment` names. Ids are derived when a fragment is
  * followed, never written into the document or kept in sync while editing. */
@@ -77,6 +78,6 @@ export function MarkdownNavigation({ follow, edit }: {
   if (!menu) return null;
   return <div ref={menuRef} className="md-link-menu" role="menu" style={{ left: Math.max(0, Math.min(menu.x, innerWidth - 215)), top: Math.max(0, Math.min(menu.y, innerHeight - 72)) }}>
     <button role="menuitem" onClick={() => { follow(menu.href, 'other'); setMenu(null); }}>Open in another surface</button>
-    <button role="menuitem" onClick={() => { if (menu.link) edit(menu.link); else follow(menu.href, 'current'); setMenu(null); }}>{menu.link ? 'Edit link' : /\.svg$/i.test(menu.href) ? 'Open image' : 'Edit image'}</button>
+    <button role="menuitem" onClick={() => { if (menu.link) edit(menu.link); else follow(menu.href, 'current'); setMenu(null); }}>{menu.link ? 'Edit link' : `${openVerb(menu.href)} image`}</button>
   </div>;
 }

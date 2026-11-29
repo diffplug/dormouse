@@ -88,7 +88,7 @@ test('serves images at or under the document folder, sandboxed, and nothing else
 
 test('serves an image named by an absolute path only when its realpath is at or under the document folder', { skip: process.platform === 'win32' }, async () => {
   const viewer = await start();
-  const at = path => send(viewer, route(viewer, `image-at?path=${encodeURIComponent(path)}&v=1`));
+  const at = path => send(viewer, route(viewer, `images/${path.split('/').map(encodeURIComponent).join('/')}?v=1`));
   const image = await at(join(docs, 'img', 'a b.png'));
   assert.equal(image.status, 200);
   assert.ok(image.body.equals(PNG));
@@ -97,12 +97,11 @@ test('serves an image named by an absolute path only when its realpath is at or 
   await symlink(docs, join(root, 'docs-alias'));
   assert.equal((await at(join(root, 'docs-alias', 'img', 'a b.png'))).status, 200);
   await symlink(join(root, 'outside.png'), join(docs, 'escape.png'));
-  for (const path of [join(root, 'outside.png'), join(docs, 'escape.png'), `${docs}/../outside.png`, join(docs, 'secret.txt'), 'img/a b.png', `/${join(docs, 'img', 'a b.png')}`, `${docs}/img/a\x07.png`]) {
+  for (const path of [join(root, 'outside.png'), join(docs, 'escape.png'), `${docs}/../outside.png`, join(docs, 'secret.txt'), `/${join(docs, 'img', 'a b.png')}`, `${docs}/img/a\x07.png`]) {
     assert.equal((await at(path)).status, 404, path);
   }
-  assert.equal((await send(viewer, route(viewer, 'image-at'))).status, 404);
   const notes = await start('notes.txt', 'plain');
-  assert.equal((await send(notes, route(notes, `image-at?path=${encodeURIComponent(join(docs, 'img', 'a b.png'))}`))).status, 404);
+  assert.equal((await send(notes, route(notes, `images/${encodeURIComponent(join(docs, 'img', 'a b.png'))}`))).status, 404);
 });
 
 test('never follows an image symlink, or a folder link, to a share', { skip: process.platform === 'win32' }, async () => {

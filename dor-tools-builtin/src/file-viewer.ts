@@ -6,7 +6,7 @@ import { openSequence, stateSequence, type ToolOpen } from 'dor-tools-lib/osc';
 import { editableImageType, fileViewerFormat, type FileFormat } from './file-viewer-format.js';
 import { announceViewer, contentType, HttpError, isInsideRoot, openRegularFile, pathSegments, readBody, reply, startCapabilityViewer } from './viewer-server.js';
 import { EDITOR_CSP } from './editor-page.js';
-import { absoluteImageRoute, editorKind, editorRoutes, imagesRoute, storePath, TEXT_BOUND } from './editor-routes.js';
+import { editorKind, editorRoutes, imagesRoute, storePath, TEXT_BOUND } from './editor-routes.js';
 import { openImage } from './markdown-images.js';
 import { readUpTo } from './editable-file.js';
 import { editorStore } from './editor-store.js';
@@ -153,7 +153,8 @@ export async function startFileViewer(input: string, { onDirty = () => {}, onOpe
     const size = format.text ? await textSize(main.file) : (await main.file.stat()).size;
     const kind = editorKind(format, editableImageType(target) ? imageEditability(size, await head(main.file, size)) : null);
     const editable = !!kind;
-    const editor = kind && editorRoutes({ kind, file: storePath(target), name: basename(target), store: editorStore(root), onDirty,
+    const store = editorStore(root);
+    const editor = kind && editorRoutes({ kind, file: storePath(target), name: basename(target), store, onDirty,
       openLink: (link, disposition) => {
         // On POSIX a drive's `C:/…` is no absolute path, and must not resolve as a relative one.
         if (isAbsoluteLocalPath(link.path) && !isAbsolute(link.path)) throw new Error('Not a path on this computer.');
@@ -183,9 +184,9 @@ export async function startFileViewer(input: string, { onDirty = () => {}, onOpe
         }
         const resource = resources.get(route);
         if (resource) { await stream(req, res, resource); return; }
-        const target = imagesRoute(kind, route) ?? absoluteImageRoute(kind, route, url.searchParams);
-        if (!target) throw new HttpError(404);
-        const image = await openImage(root, target);
+        const segments = await imagesRoute(kind, route, store);
+        if (!segments) throw new HttpError(404);
+        const image = await openImage(root, segments);
         try {
           res.setHeader('Content-Security-Policy', IMAGE_CSP);
           await stream(req, res, image);

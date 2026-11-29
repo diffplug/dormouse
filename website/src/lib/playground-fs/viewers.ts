@@ -7,7 +7,7 @@
  */
 import { EDITOR_CSP } from "dor-tools-builtin/editor-page";
 import {
-  absoluteImageRoute, editorKind, editorRoutes, imagesRoute, PATH_CHANGED_MESSAGE, STALE_MESSAGE, storePath,
+  editorKind, editorRoutes, imagesRoute, PATH_CHANGED_MESSAGE, STALE_MESSAGE, storePath,
   type EditorKind, type EditorReply, type EditorRequest, type EditorStore,
 } from "dor-tools-builtin/editor-routes";
 import { ERROR_CSP, errorViewerPage } from "dor-tools-builtin/error-viewer-page";
@@ -19,9 +19,6 @@ import { HttpError, mediaType, parseJsonBody, pathSegments, viewerHeaders } from
 import { openSequence, stateSequence } from "dor-tools-lib/osc";
 import { instrumentHtml } from "dormouse-lib/host/iframe-proxy-rewrite";
 import { bytesOf, parentOf, type FileData, type VirtualFs } from "./vfs";
-
-/** Whether `path`, normalized and absolute, is `root` or under it. */
-const isInside = (root: string, path: string) => path === root || path.startsWith(root === "/" ? "/" : `${root}/`);
 
 /** Every viewer URL starts here; the service worker's scope. */
 export const VIEWER_SCOPE = "/playground-fs/";
@@ -167,10 +164,9 @@ export class PlaygroundViewers {
       const { body } = answer;
       return { status: 200, ...answer, body: typeof body === "string" && answer.type.startsWith("text/html") ? instrumentHtml(body, this.embedderOrigin) : body };
     }
-    const segments = imagesRoute(viewer.editor, route);
-    const absolute = segments ? null : absoluteImageRoute(viewer.editor, route, request.query);
-    const path = segments ? [viewer.root, ...segments].join("/") : absolute && this.fs.resolve(viewer.root, absolute);
-    if (!path || !isInside(viewer.root, path)) throw new HttpError(404);
+    const segments = await imagesRoute(viewer.editor, route, this.store(viewer.root));
+    if (!segments) throw new HttpError(404);
+    const path = [viewer.root, ...segments].join("/");
     const bytes = this.fs.bytes(path);
     if (!bytes) throw new HttpError(404);
     // An image the Markdown editor shows never runs as a document.
@@ -220,9 +216,9 @@ export class PlaygroundViewers {
         return true;
       },
       locate: async (path) => {
-        const resolved = fs.resolve(root, path);
-        if (!resolved || !isInside(root, parentOf(resolved))) throw new HttpError(404);
-        return resolved.slice(root === "/" ? 1 : root.length + 1).split("/");
+        const resolved = fs.resolve(root, path), inside = root === "/" ? "/" : `${root}/`;
+        if (!resolved?.startsWith(inside)) throw new HttpError(404);
+        return resolved.slice(inside.length).split("/");
       },
     };
   }
