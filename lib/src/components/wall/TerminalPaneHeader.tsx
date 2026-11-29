@@ -147,13 +147,14 @@ export function TerminalPaneHeader({ id, title, params, terminalContext = false 
       {terminalContext && <TerminalContextButton surfaceId={id} />}
       {!tiny && <ToolNavigationButtons id={id} params={params} />}
       {breakable && !tiny && <BreakToolButton surfaceId={id} />}
-      <div className="flex flex-1 min-w-0 items-center gap-1.5 overflow-hidden">
+      {/* Clipped across only: the blocked mark is taller than a line of text. */}
+      <div className="flex flex-1 min-w-0 items-center gap-1.5 overflow-x-clip">
         {rename.renaming ? rename.editor(label.primary) : (
           // A preview's label is drag area, not a rename: its double-click
           // keeps the slot (`docs/specs/layout.md` -> Pane header).
           <span
             data-pane-title-for={id}
-            className={clsx('inline-flex max-w-full min-w-0 shrink items-baseline overflow-hidden font-medium text-inherit', !preview && 'cursor-text decoration-current/50 underline-offset-2 hover:underline')}
+            className={clsx('inline-flex max-w-full min-w-0 shrink items-baseline overflow-x-clip font-medium text-inherit', !preview && 'cursor-text decoration-current/50 underline-offset-2 hover:underline')}
             onMouseDown={preview ? undefined : (e) => e.stopPropagation()}
             onClick={preview ? undefined : (e) => { e.stopPropagation(); actions.onStartRename(id); }}
             title={preview ? 'Preview' : undefined}
