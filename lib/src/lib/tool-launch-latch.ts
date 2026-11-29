@@ -1,8 +1,9 @@
+import { announcedSaveEndpoint, type ToolSaveEndpoint } from './tool-save-endpoint';
 import { isReportedCommandLine } from './osc-sanitize';
 import type { TerminalProtocolEvent } from './terminal-protocol';
 
 /**
- * Which of a PTY's OSC 367 `open` requests its owner forwards
+ * Which OSC 367 opens and save offers the PTY owner admits
  * (`docs/specs/dor-tool.md` -> OSC 367): only those made during the run the
  * host itself launched there. Dormouse arms it as it types a command line into
  * the PTY (`WritePtyOptions.launch`); the next command start is that run if the
@@ -20,12 +21,16 @@ export class ToolLaunchLatch {
   #line: string | null = null;
   #running = false;
 
+  #saveEndpoint: ToolSaveEndpoint | null = null;
+  get saveEndpoint() { return this.#saveEndpoint; }
+
   /** The host typed `typed` into this PTY, its Enter included or not. */
   arm(typed: string): void {
     this.#launched = typed.replace(/\r$/, '');
     // A line the shell staged before this write is not the typed one's.
     this.#line = null;
     this.#running = false;
+    this.#saveEndpoint = null;
   }
 
   /** `events` without the `open` requests the launched run did not make,
@@ -33,23 +38,26 @@ export class ToolLaunchLatch {
   admit(events: readonly TerminalProtocolEvent[]): TerminalProtocolEvent[] {
     return events.filter((event) => {
       if (event.kind === 'toolOpen') return this.#running;
+      if (event.kind === 'toolAnnounce' && this.#running) {
+        this.#saveEndpoint = announcedSaveEndpoint(this.#saveEndpoint, event.announce);
+      }
       if (event.kind !== 'semantic') return true;
       switch (event.event.type) {
         case 'commandLine':
           this.#line = event.event.commandLine;
           break;
         case 'commandStart':
+          this.#saveEndpoint = null;
           this.#running = this.#launched !== null && isReportedCommandLine(this.#line, this.#launched);
           this.#launched = null;
           this.#line = null;
           break;
-        case 'commandFinish':
-          this.#running = false;
-          break;
         // The prompt the typed line was waiting on can still be drawing, so a
         // prompt ends a run but never the launch.
+        case 'commandFinish':
         case 'promptStart':
         case 'promptEnd':
+          this.#saveEndpoint = null;
           this.#running = false;
           this.#line = null;
           break;

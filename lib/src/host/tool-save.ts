@@ -5,14 +5,13 @@
  * imported directly by the VS Code extension host, so the two hosts send the
  * same request.
  *
- * Everything in the request comes from the webview realm, so none of it is
- * taken on trust: the path must pass the announcement's own rule, and the port
- * must be listening, now, in the Session's own process tree, at the loopback
- * address Tool serving would frame.
+ * Match the renderer's request to the PTY owner's live announcement, then
+ * verify its loopback listener in the network namespace sending the POST.
  */
 import { request } from 'node:http';
 import { TOOL_SAVE_REPLY_LIMIT, TOOL_SAVE_REQUEST, parseToolSaveReply, validToolServePath } from 'dor-tools-lib/osc';
 import { listenerUrlsByPort } from '../components/wall/port-url';
+import type { ToolSaveEndpoint } from '../lib/tool-save-endpoint';
 import type { OpenPort } from '../lib/platform/types';
 import { TOOL_SAVE_TIMEOUT_MS, type ToolSaveResult } from '../lib/platform/tool-types';
 
@@ -20,6 +19,8 @@ import { TOOL_SAVE_TIMEOUT_MS, type ToolSaveResult } from '../lib/platform/tool-
 const LOOPBACK: Partial<Record<string, string>> = { '127.0.0.1': '127.0.0.1', '[::1]': '::1' };
 
 export interface ToolSaveDeps {
+  /** The live endpoint observed by the PTY owner. Identity changes on run or endpoint replacement. */
+  getSaveEndpoint(id: string): ToolSaveEndpoint | null;
   /** The host's own scan of each Session's process tree's listening ports. */
   openPortsMany(ids: string[]): Promise<Record<string, readonly OpenPort[]>>;
   timeoutMs?: number;
@@ -31,12 +32,15 @@ const failed = (error: string, dirty?: boolean): ToolSaveResult => ({ saved: fal
  *  naming why, which the close prompt shows. */
 export async function requestToolSave(value: unknown, deps: ToolSaveDeps): Promise<ToolSaveResult> {
   const { id, port, path } = (typeof value === 'object' && value !== null ? value : {}) as Record<string, unknown>;
-  // The id and port are checked against the host's scan, which only real ones match.
   if (typeof id !== 'string' || typeof port !== 'number' || !validToolServePath(path)) {
     return failed('The Tool did not announce a usable save path.');
   }
+  const endpoint = deps.getSaveEndpoint(id);
+  const changed = () => failed('The Tool no longer offers this save endpoint.');
+  if (!endpoint || endpoint.port !== port || endpoint.path !== path) return changed();
   let ports: readonly OpenPort[] = [];
   try { ports = (await deps.openPortsMany([id]))[id] ?? []; } catch { /* no listener */ }
+  if (deps.getSaveEndpoint(id) !== endpoint) return changed();
   if (ports.some(entry => entry.port === port && entry.wslDistro !== undefined)) {
     return failed('The host cannot verify the Tool’s WSL listener on Windows loopback.');
   }
@@ -45,11 +49,12 @@ export async function requestToolSave(value: unknown, deps: ToolSaveDeps): Promi
   if (!listener || !host) return failed(`The Tool is no longer serving on port ${port}.`);
   let answer;
   try {
-    const url = new URL(path, `http://${listener.host}:${port}`);
+    const url = new URL(endpoint.path, `http://${listener.host}:${endpoint.port}`);
     answer = await post(host, port, url.pathname + url.search, deps.timeoutMs ?? TOOL_SAVE_TIMEOUT_MS);
   } catch {
     return failed('The Tool save request could not be constructed.');
   }
+  if (deps.getSaveEndpoint(id) !== endpoint) return changed();
   if ('error' in answer) return failed(answer.error);
   const reply = parseToolSaveReply(answer.body);
   if (!reply) return failed('The Tool answered the save request with something other than a save reply.');

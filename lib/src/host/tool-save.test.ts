@@ -33,8 +33,15 @@ async function tool(answer: (req: IncomingMessage, res: ServerResponse) => void)
 
 const listener = (port: number, address = '127.0.0.1', extra: Partial<OpenPort> = {}): OpenPort =>
   ({ protocol: 'tcp', family: address.includes(':') ? 'IPv6' : 'IPv4', address, port, pid: 1, ...extra });
+function offering(port: number, path = '/save') {
+  const endpoint = { port, path };
+  return (id: string) => id === 's' ? endpoint : null;
+}
 /** The host's scan, owning exactly `ports` for Session `s`. */
-const owning = (...ports: OpenPort[]) => ({ openPortsMany: async (ids: string[]) => Object.fromEntries(ids.filter((id) => id === 's').map((id) => [id, ports])) });
+const owning = (...ports: OpenPort[]) => ({
+  getSaveEndpoint: offering(ports[0].port),
+  openPortsMany: async (ids: string[]) => Object.fromEntries(ids.filter(id => id === 's').map(id => [id, ports])),
+});
 const json = (status: number, body: unknown) => (_req: IncomingMessage, res: ServerResponse) => {
   res.writeHead(status, { 'content-type': 'application/json' });
   res.end(typeof body === 'string' ? body : JSON.stringify(body));
@@ -43,14 +50,14 @@ const json = (status: number, body: unknown) => (_req: IncomingMessage, res: Ser
 describe('requestToolSave', () => {
   it('POSTs {"v":1} as JSON to the announced path on loopback, and a {"v":1,"dirty":false} reply is saved', async () => {
     const { port, seen } = await tool(json(200, { v: 1, dirty: false }));
-    expect(await requestToolSave({ id: 's', port, path: '/tok3n/save?x=1' }, owning(listener(port)))).toEqual({ saved: true });
+    expect(await requestToolSave({ id: 's', port, path: '/tok3n/save?x=1' }, { ...owning(listener(port)), getSaveEndpoint: offering(port, '/tok3n/save?x=1') })).toEqual({ saved: true });
     expect(seen).toEqual([{ method: 'POST', url: '/tok3n/save?x=1', type: 'application/json', host: `127.0.0.1:${port}`, body: '{"v":1}' }]);
   });
 
   it('encodes Unicode paths and queries without double-encoding existing escapes', async () => {
     const { port, seen } = await tool(json(200, { v: 1, dirty: false }));
     const path = '/保存/%2F?q=é#client';
-    expect(await requestToolSave({ id: 's', port, path }, owning(listener(port)))).toEqual({ saved: true });
+    expect(await requestToolSave({ id: 's', port, path }, { ...owning(listener(port)), getSaveEndpoint: offering(port, path) })).toEqual({ saved: true });
     expect(seen[0].url).toBe('/%E4%BF%9D%E5%AD%98/%2F?q=%C3%A9');
   });
 
@@ -115,6 +122,24 @@ describe('requestToolSave', () => {
     expect(await requestToolSave({ id: 's', port, path: '/save' }, owning(listener(port)))).toEqual({ saved: false, error: expect.stringMatching(/length/) });
   });
 
+  it('requires the exact live endpoint before and after the scan', async () => {
+    const { port, seen } = await tool(json(200, { v: 1, dirty: false }));
+    const deps = owning(listener(port));
+    const request = { id: 's', port, path: '/save' };
+    for (const stale of [{ ...request, path: '/other' }, { ...request, port: port + 1 }]) {
+      expect(await requestToolSave(stale, deps)).toMatchObject({ saved: false });
+    }
+    let current = { port, path: '/save' };
+    expect(await requestToolSave(request, {
+      getSaveEndpoint: () => current,
+      openPortsMany: async ids => {
+        current = { ...current }; // A replacement run at the same address.
+        return deps.openPortsMany(ids);
+      },
+    })).toMatchObject({ saved: false });
+    expect(seen).toEqual([]);
+  });
+
   it('refuses a reply that is not a save reply', async () => {
     const { port } = await tool(json(200, { v: 2, dirty: false }));
     expect(await requestToolSave({ id: 's', port, path: '/save' }, owning(listener(port)))).toEqual({ saved: false, error: expect.stringMatching(/save reply/) });
@@ -139,9 +164,9 @@ describe('requestToolSave', () => {
       owning(listener(port, '0.0.0.0', { connectAddress: null })),
       { openPortsMany: async () => { throw new Error('scan failed'); } },
     ]) {
-      expect(await requestToolSave({ id: 's', port, path: '/save' }, scan)).toEqual({ saved: false, error: expect.stringMatching(/no longer serving/) });
+      expect(await requestToolSave({ id: 's', port, path: '/save' }, { ...scan, getSaveEndpoint: offering(port) })).toEqual({ saved: false, error: expect.stringMatching(/no longer serving/) });
     }
-    expect(await requestToolSave({ id: 'other', port, path: '/save' }, owning(listener(port)))).toEqual({ saved: false, error: expect.stringMatching(/no longer serving/) });
+    expect(await requestToolSave({ id: 'other', port, path: '/save' }, owning(listener(port)))).toEqual({ saved: false, error: expect.stringMatching(/no longer offers/) });
     expect(seen).toEqual([]);
   });
 
@@ -149,7 +174,7 @@ describe('requestToolSave', () => {
     const { port, seen } = await tool(json(200, { v: 1, dirty: false }));
     const wsl = listener(port, '127.0.0.1', { wslDistro: 'Ubuntu' });
     for (const scan of [owning(wsl), owning(listener(port), wsl)]) {
-      expect(await requestToolSave({ id: 's', port, path: '/save' }, scan)).toEqual({ saved: false, error: expect.stringContaining('WSL') });
+      expect(await requestToolSave({ id: 's', port, path: '/save' }, { ...scan, getSaveEndpoint: offering(port) })).toEqual({ saved: false, error: expect.stringContaining('WSL') });
     }
     expect(seen).toEqual([]);
   });

@@ -715,7 +715,10 @@ export function attachRouter(
         break;
       case 'tool:save':
         // `requestToolSave` never rejects.
-        requestToolSave(msg.request, { openPortsMany: ptyManager.getOpenPortsMany })
+        requestToolSave(msg.request, {
+          getSaveEndpoint: id => ownedPtyIds.has(id) ? ownerPtyStreams.get(id)?.getSaveEndpoint() ?? null : null,
+          openPortsMany: ptyManager.getOpenPortsMany,
+        })
           .then((result) => post({ type: 'tool:saved', requestId: msg.requestId, result } satisfies ExtensionMessage));
         break;
       case 'iframe:createProxyUrl':

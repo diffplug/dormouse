@@ -151,6 +151,8 @@ The host's save request replaced "save it in its own view" for every Tool but th
 
 The request goes to the loopback address the Tool's own listener holds, from the host's scan, never a fixed `127.0.0.1` or `localhost`: a Tool bound only on `::1` while another process holds `127.0.0.1` on the same port would otherwise hand that process the token, the reason framing never substitutes `localhost` either.
 
+Windows and a NAT-mode WSL distro can have different listeners at the same loopback address and port. A WSL scan alone cannot identify the recipient of a Windows POST.
+
 The reply's `dirty` is recorded at once because the Tool's `OSC 367 state` report travels the PTY stream, which can arrive after the HTTP reply; the "no newer edits" check would then read the stale `true` and refuse a save that succeeded. The streams can also arrive in reverse order. A further dirty report can describe an edit made after the write, even when it repeats the previous dirty bit.
 
 ## Run end

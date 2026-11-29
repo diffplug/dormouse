@@ -4,8 +4,7 @@
  *
  * Host-parsed live events and renderer-parsed raw replay feed this store
  * through `recordToolEvents` in `./tool-events.ts`.
- * It is renderer state; owners forward announcements rather than keep a second
- * copy that cannot reach the Wall.
+ * The owner separately retains the live save endpoint for its own POST.
  *
  * **Recording is not acting.** An announcement from an ordinary terminal lands
  * here and does nothing — only a tool-designated Session reads it, and even
@@ -13,7 +12,6 @@
  * creates surfaces.
  */
 import type { ToolAnnounce } from 'dor-tools-lib/osc';
-
 import { announcedSaveEndpoint, type ToolSaveEndpoint } from './tool-save-endpoint';
 
 const announces = new Map<string, { announce: ToolAnnounce; saveEndpoint: ToolSaveEndpoint | null }>();

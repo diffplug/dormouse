@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { openSequence } from 'dor-tools-lib/osc';
+import { openSequence, serveSequence } from 'dor-tools-lib/osc';
 import { TerminalProtocolParser } from './terminal-protocol';
 import { ToolLaunchLatch } from './tool-launch-latch';
 
@@ -74,6 +74,29 @@ describe('ToolLaunchLatch', () => {
       latch.arm('view /a');
       expect(admitted(start('view /a'), ending + open('/a'), open('/b')), JSON.stringify(ending)).toEqual([]);
     }
+  });
+
+  it('retains only the live launched run’s save endpoint, stable through a re-announcement', () => {
+    const { latch, admitted } = pty();
+    const serve = serveSequence({ port: 8000, save: '/save' });
+    admitted(serve);
+    expect(latch.saveEndpoint).toBeNull();
+    latch.arm('view');
+    admitted(start('view') + serve);
+    const first = latch.saveEndpoint;
+    expect(first).toEqual({ port: 8000, path: '/save' });
+    admitted(serve);
+    expect(latch.saveEndpoint).toBe(first);
+    admitted(serveSequence({ port: 8000 }));
+    expect(latch.saveEndpoint).toBeNull();
+    admitted(serve + finish + serve);
+    expect(latch.saveEndpoint).toBeNull();
+    latch.arm('view');
+    admitted(start('view') + serve);
+    expect(latch.saveEndpoint).toEqual(first);
+    expect(latch.saveEndpoint).not.toBe(first);
+    admitted(start('next') + serve);
+    expect(latch.saveEndpoint).toBeNull();
   });
 
   it('passes every other event through in order', () => {

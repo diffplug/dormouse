@@ -1820,9 +1820,16 @@ const TOOL_SAVE_EXCHANGE_AND_IPC: Duration = Duration::from_secs(20);
 // lib/src/host/tool-save.ts). Bridge only.
 #[tauri::command(async)]
 fn tool_save(
+    window: tauri::Window,
+    windows: tauri::State<'_, WindowState>,
     state: tauri::State<'_, SidecarState>,
     request: JsonValue,
 ) -> Result<JsonValue, String> {
+    let owner = request.get("id").and_then(JsonValue::as_str)
+        .and_then(|id| guard(&windows.routing).owners.get(id).cloned());
+    if owner.as_deref() != Some(window.label()) {
+        return Ok(serde_json::json!({ "saved": false, "error": "This window no longer owns the Tool." }));
+    }
     let response = request_from_sidecar_timeout(
         &state,
         "tool:save",

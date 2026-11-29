@@ -17,7 +17,7 @@ import type { AlertCommand } from '../../lib/src/host/alert-protocol';
 import type { PeerLinkDeps } from '../src/peer-link';
 import type { BurrowDeps } from '../src/burrow';
 import type { WebviewChannel } from '../src/webview-messaging';
-import { openSequence } from 'dor-tools-lib/osc';
+import { openSequence, serveSequence } from 'dor-tools-lib/osc';
 import { removeDir, tempStorageDir } from './helpers';
 
 /** What `message-router.ts` hands the two modules it configures at load. */
@@ -1108,6 +1108,11 @@ it('asks a Tool to save at its announced path, only on a port its Session listen
     if (!saved) throw new Error('not answered yet');
     return (saved as { result: unknown }).result;
   });
+  webview.send({ type: 'pty:spawn', id: 'surface:1', options: { cwd: '/repo' } });
+  webview.send({ type: 'tool:save', request: { id: 'surface:1', port, path: '/tok/save' }, requestId: 'before' });
+  expect(await answer('before')).toMatchObject({ saved: false });
+  webview.send({ type: 'pty:input', id: 'surface:1', data: 'editor\r', launch: true });
+  ptys.callbacks!.onData('surface:1', '\x1b]633;E;editor\x07\x1b]633;C\x07' + serveSequence({ port, save: '/tok/save' }));
   webview.send({ type: 'tool:save', request: { id: 'surface:1', port, path: '/tok/save' }, requestId: 'r1' });
   expect(await answer('r1')).toEqual({ saved: true });
   webview.send({ type: 'tool:save', request: { id: 'surface:2', port, path: '/tok/save' }, requestId: 'r2' });
