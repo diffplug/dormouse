@@ -33,7 +33,7 @@ export function toolImproveFacts(surfaceId: string, params: unknown): ToolImprov
 /** Code-quoted with every control and format character spelled out, so one
  *  fact stays one line, and fenced as Markdown does, by one backtick more than
  *  its longest run and padded where it starts or ends with a backtick or a
- *  space, so it stays one span and reads back exactly. */
+ *  space, so it stays one span with its backticks as written. */
 function code(text: string): string {
   const exact = printableExact(text);
   const fence = '`'.repeat(Math.max(0, ...(exact.match(/`+/g) ?? []).map(run => run.length)) + 1);
