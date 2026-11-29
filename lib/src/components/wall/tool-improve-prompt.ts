@@ -66,7 +66,7 @@ function launchLines(launch: ToolLaunchFacts | undefined): string[] {
   if (!launch) return [];
   const started = launch.argv ? `It was started as ${launch.argv.map(code).join(' ')}, one code span per argument.`
     : launch.command ? `It was started as ${code(launch.command)}.` : null;
-  return [...(started ? [started] : []), ...(launch.target ? [`It was opened on ${code(launch.target)}.`] : [])];
+  return started ? [started] : [];
 }
 
 /** Every prompt opens with it: the guide says how Dor Tools work, and how to see, drive, and reload this one. */
@@ -121,7 +121,7 @@ function reproduceLines(facts: ToolImproveFacts): string[] {
     if (!target) return [`Before changing anything, tell me how to reproduce my problem, and ${keep}: nothing records what it was opened on, so no command starts a second copy of it.`];
     return [
       lead,
-      `1. Open the same file in a second copy with \`dor open --fresh --tool NAME FILE\`, NAME being ${code(facts.name)} and FILE the file it was opened on. \`--fresh\` opens another copy although this one is open; ${prints}`,
+      `1. Open the same file in a second copy with \`dor open --fresh --tool NAME FILE\`, NAME being ${code(facts.name)} and FILE ${code(target)}. \`--fresh\` opens another copy although this one is open; ${prints}`,
       CONFIRM,
       '3. Then write the change as a user Tool of my own, and show me the fix by opening the same file in it the same way, NAME being your Tool\'s. If the fix belongs in Dormouse instead, put these steps in the issue.',
     ];
@@ -132,7 +132,7 @@ function reproduceLines(facts: ToolImproveFacts): string[] {
   }
   const user = facts.kind === 'user';
   const imported = facts.origin?.entry !== undefined ? ' (its name in my user file, not its entry in the file it is imported from)' : '';
-  const inputs = target ? { form: ' FILE', give: ', and FILE the file it was opened on' }
+  const inputs = target ? { form: ' FILE', give: `, and FILE ${code(target)}` }
     : argv ? { form: ' INPUTS', give: ', and INPUTS the inputs it was given: the arguments above that its entry\'s `run` list does not supply itself, each quoted for your shell' }
       : { form: '', give: ' (its `run` is a string, which takes no inputs)' };
   return [

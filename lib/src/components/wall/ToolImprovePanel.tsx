@@ -7,7 +7,7 @@
  * nothing the running Tool or its page emits (announcements, title, URL,
  * output, reported directory) is read here, so none can reach the prompt.
  */
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { CheckIcon, CopyIcon, TerminalIcon } from '@phosphor-icons/react';
 import { clsx } from 'clsx';
 import { printableExact } from 'dor/commands/terminal-text';
@@ -54,7 +54,8 @@ function MiddlePath({ path, home, className }: { path: string; home?: string; cl
   const tail = cut > 0 ? shown.slice(cut) : '';
   return <span className={clsx('flex min-w-0', className)} title={printableExact(path)}>
     <span className="min-w-0 truncate">{tail ? shown.slice(0, cut) : shown}</span>
-    {tail && <span className="min-w-0 max-w-full shrink-0 truncate whitespace-pre">{tail}</span>}
+    {/* Whole while it fits beside the start's first characters; the start gives way first. */}
+    {tail && <span className="max-w-[calc(100%-3ch)] shrink-0 truncate whitespace-pre">{tail}</span>}
   </span>;
 }
 
@@ -62,10 +63,11 @@ function Label({ children }: { children: ReactNode }) {
   return <dt className="text-muted @[26rem]:leading-6">{children}</dt>;
 }
 
-/** A value line and its unlabeled copy action. */
-function Copyable({ children, label, onCopy }: { children: ReactNode; label: string; onCopy: () => Promise<boolean> }) {
+/** A value line, any action of its own, and its unlabeled copy action. */
+function Copyable({ children, action, label, onCopy }: { children: ReactNode; action?: ReactNode; label: string; onCopy: () => Promise<boolean> }) {
   return <div className="flex min-h-6 min-w-0 items-center gap-1">
     <div className="min-w-0 flex-1">{children}</div>
+    {action}
     <ContextCopyAction label={label} confirmation={COPY_CHECK} onCopy={onCopy}>{COPY_ICON}</ContextCopyAction>
   </div>;
 }
@@ -84,8 +86,8 @@ function CopyPromptButton({ onCopy }: { onCopy: () => Promise<boolean> }) {
   </button>;
 }
 
+/** One line of radios; what each does shows in the prompt below, and in its tooltip. */
 function ApproachPicker({ approach, onApproach }: { approach: ToolImproveApproach; onApproach(approach: ToolImproveApproach): void }) {
-  const id = useId();
   const group = useRef<HTMLDivElement>(null);
   const move = (event: KeyboardEvent, position: number) => {
     const step = event.key === 'ArrowDown' || event.key === 'ArrowRight' ? 1 : event.key === 'ArrowUp' || event.key === 'ArrowLeft' ? -1 : 0;
@@ -95,25 +97,18 @@ function ApproachPicker({ approach, onApproach }: { approach: ToolImproveApproac
     onApproach(APPROACHES[next].id);
     (group.current?.children[next] as HTMLElement | undefined)?.focus();
   };
-  return <div>
-    <div id={`${id}-label`} className="text-muted">How should the agent work?</div>
-    <div ref={group} role="radiogroup" aria-labelledby={`${id}-label`} className="mt-1 flex flex-col gap-0.5">
-      {APPROACHES.map((choice, position) => {
-        const selected = choice.id === approach;
-        return <button key={choice.id} type="button" role="radio" aria-checked={selected} tabIndex={selected ? 0 : -1}
-          aria-labelledby={`${id}-${choice.id}`} aria-describedby={`${id}-${choice.id}-detail`}
-          onClick={() => onApproach(choice.id)} onKeyDown={event => move(event, position)}
-          className="flex items-start gap-2 rounded px-1 py-1 text-left hover:bg-current/10 focus-visible:outline focus-visible:outline-focus-ring">
-          <span aria-hidden className={clsx('mt-px flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full', selected ? 'bg-link/25' : 'bg-foreground/10')}>
-            {selected && <span className="h-2 w-2 rounded-full bg-link" />}
-          </span>
-          <span className="min-w-0">
-            <span id={`${id}-${choice.id}`} className={clsx('block text-foreground', selected && 'font-semibold')}>{choice.title}</span>
-            <span id={`${id}-${choice.id}-detail`} className="block text-muted">{choice.detail}</span>
-          </span>
-        </button>;
-      })}
-    </div>
+  return <div ref={group} role="radiogroup" aria-label="How the agent should work" className="-ml-1 flex min-h-6 min-w-0 flex-wrap items-center gap-x-2">
+    {APPROACHES.map((choice, position) => {
+      const selected = choice.id === approach;
+      return <button key={choice.id} type="button" role="radio" aria-checked={selected} tabIndex={selected ? 0 : -1} title={choice.detail}
+        onClick={() => onApproach(choice.id)} onKeyDown={event => move(event, position)}
+        className="flex items-center gap-1.5 rounded px-1 py-0.5 text-left hover:bg-current/10 focus-visible:outline focus-visible:outline-focus-ring">
+        <span aria-hidden className={clsx('flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full', selected ? 'bg-link/25' : 'bg-foreground/10')}>
+          {selected && <span className="h-2 w-2 rounded-full bg-link" />}
+        </span>
+        <span className={clsx(selected ? 'font-semibold text-foreground' : 'text-muted')}>{choice.title}</span>
+      </button>;
+    })}
   </div>;
 }
 
@@ -141,33 +136,35 @@ export function ToolImprovePanel({ facts, initialApproach = 'modify', home, onCo
   const name = facts.kind === 'anonymous' ? undefined : facts.name;
   const origin = facts.kind === 'project' || facts.kind === 'user' ? facts.origin : undefined;
   const launch = facts.launch;
-  return <div data-tool-improve className="@container flex min-w-0 flex-col gap-3">
-    <dl className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-y-0.5 @[26rem]:grid-cols-[7rem_minmax(0,1fr)] @[26rem]:gap-x-3 @[26rem]:gap-y-1">
+  const imported = origin?.importedBy !== undefined;
+  // A column no taller than the dialog that holds it: the facts keep their height, and only the prompt scrolls.
+  return <div data-tool-improve className="@container flex min-h-0 min-w-0 flex-col gap-2">
+    <dl className="grid min-w-0 shrink-0 grid-cols-[minmax(0,1fr)] @[26rem]:grid-cols-[6rem_minmax(0,1fr)] @[26rem]:gap-x-3">
       <Label>Tool</Label>
       <dd className="flex min-h-6 min-w-0 items-center gap-1.5">
         {name !== undefined && <span className="min-w-0 truncate font-semibold" title={printableExact(name)}>{printableExact(name)}</span>}
         <span className={clsx('shrink-0', name !== undefined ? 'text-muted' : 'font-semibold')}>{name !== undefined ? kindText(facts) : 'Anonymous Tool'}</span>
+        <span className="ml-auto flex min-w-0 items-center gap-1 pl-2 text-muted">
+          <span className="truncate">{printableExact(facts.surfaceId)}</span>
+          <ContextCopyAction label={`Copy ${facts.surfaceId}`} confirmation={COPY_CHECK} onCopy={copy(facts.surfaceId)}>{COPY_ICON}</ContextCopyAction>
+        </span>
       </dd>
-      {facts.kind === 'anonymous' && <dd className="-mt-1 text-muted @[26rem]:col-start-2">No dormouse.yml declares it.</dd>}
 
-      {origin && <>
-        <Label>Defined at</Label>
-        <dd className="min-w-0">
-          <Copyable label="Copy the dormouse.yml path" onCopy={copy(origin.file)}><MiddlePath path={origin.file} home={home} /></Copyable>
-          <div className="truncate text-muted">tools.{printableExact(origin.entry ?? name ?? '')}</div>
-          {origin.importedBy !== undefined && <div className="flex min-w-0 gap-1 text-muted"><span className="shrink-0">imported by</span><MiddlePath path={origin.importedBy} home={home} /></div>}
-          {onOpenTerminal && <div className="mt-1 -ml-1.5">
-            <ContextAction label={`Open a terminal in ${directoryOf(origin.file)}`} onClick={() => void run(() => onOpenTerminal(directoryOf(origin.file)))}><TerminalIcon size={15} />Open terminal here</ContextAction>
-          </div>}
-        </dd>
-      </>}
-      {facts.kind === 'builtin' && <>
-        <Label>Defined at</Label>
-        <dd className="min-w-0 @[26rem]:pt-1">
-          <div>Ships with Dormouse; it cannot be edited in place.</div>
-          <div className="text-muted">Change it with a user Tool of your own, selected by an <code>open</code> rule, or file an issue.</div>
-        </dd>
-      </>}
+      <Label>Defined at</Label>
+      {origin ? <dd className="min-w-0">
+        <Copyable label="Copy the dormouse.yml path" onCopy={copy(origin.file)}
+          action={onOpenTerminal && <ContextAction label={`Open a terminal in ${directoryOf(origin.file)}`} onClick={() => void run(() => onOpenTerminal(directoryOf(origin.file)))}>
+            <TerminalIcon size={15} /><span className="hidden @[26rem]:inline">Open terminal here</span>
+          </ContextAction>}>
+          <MiddlePath path={origin.file} home={home} />
+        </Copyable>
+        {(imported || origin.entry !== undefined) && <div className="flex min-w-0 gap-1 text-muted">
+          <span className="shrink-0">{origin.entry !== undefined && `tools.${printableExact(origin.entry)}`}{origin.entry !== undefined && imported && ', '}{imported && 'imported by'}</span>
+          {imported && <MiddlePath path={origin.importedBy!} home={home} />}
+        </div>}
+      </dd> : <dd className="min-w-0 text-muted @[26rem]:leading-6">{
+        facts.kind === 'builtin' ? 'Ships with Dormouse. Change it with a user Tool of your own, or file an issue.'
+          : facts.kind === 'anonymous' ? 'No dormouse.yml declares it.' : 'Not recorded for this run.'}</dd>}
 
       {launch && (launch.argv || launch.command) && <>
         <Label>Launched as</Label>
@@ -175,33 +172,22 @@ export function ToolImprovePanel({ facts, initialApproach = 'modify', home, onCo
           <Copyable label="Copy the command" onCopy={copy(launch.command ?? launch.argv!.join(' '))}>
             {launch.argv
               // One chip per argument, so a space inside one is not read as a boundary; a long one keeps its ends.
-              ? <span className="flex min-w-0 flex-wrap gap-1 py-0.5">{launch.argv.map((arg, index) =>
-                <code key={index} className="flex min-w-0 max-w-full rounded-sm bg-foreground/10 px-1"><MiddlePath path={arg} home={home} /></code>)}</span>
+              ? <span className="flex min-w-0 flex-wrap gap-x-1 gap-y-0.5 py-0.5">{launch.argv.map((arg, index) =>
+                <code key={index} className="flex min-w-0 max-w-[min(100%,16rem)] rounded-sm bg-foreground/10 px-1"><MiddlePath path={arg} home={home} /></code>)}</span>
               : <code className="block [overflow-wrap:anywhere]">{printableExact(launch.command!)}</code>}
           </Copyable>
         </dd>
       </>}
-      {launch?.target && <>
-        <Label>Opened on</Label>
-        <dd className="min-w-0"><Copyable label="Copy the path it was opened on" onCopy={copy(launch.target)}><MiddlePath path={launch.target} home={home} /></Copyable></dd>
-      </>}
 
-      <Label>Running in</Label>
-      <dd className="min-w-0"><Copyable label={`Copy ${facts.surfaceId}`} onCopy={copy(facts.surfaceId)}><span className="truncate">{printableExact(facts.surfaceId)}</span></Copyable></dd>
+      <Label>Approach</Label>
+      <dd className="min-w-0"><ApproachPicker approach={approach} onApproach={setApproach} /></dd>
     </dl>
 
-    <ApproachPicker approach={approach} onApproach={setApproach} />
-
-    <div className="flex min-w-0 flex-col gap-1">
-      <div className="text-muted">Prompt</div>
-      {/* A press focuses it, so Cmd/Ctrl+C reaches `handleContextCopy` in the Wall. */}
-      <pre data-context-diagnostic tabIndex={0} aria-label="Prompt to copy" onPointerDown={event => event.currentTarget.focus({ preventScroll: true })}
-        className={modalReviewBlock({ density: 'compact', class: 'm-0 cursor-text select-text text-sm outline-none [overflow-wrap:anywhere] focus-visible:outline focus-visible:outline-focus-ring' })}>{prompt}</pre>
-    </div>
-    {/* A child of the whole panel, so it can stick from the first line: pinned to the foot of
-        the dialog that scrolls it, whose `p-4` it reaches across (the context's detail and a
-        `ModalFrame` both pad by that much). */}
-    <div className="sticky -bottom-4 -mx-4 -mb-4 flex min-w-0 items-center justify-end gap-2 border-t border-border bg-surface-raised px-4 py-2">
+    {/* A press focuses it, so Cmd/Ctrl+C reaches `handleContextCopy` in the Wall. */}
+    <pre data-context-diagnostic tabIndex={0} aria-label="Prompt to copy" onPointerDown={event => event.currentTarget.focus({ preventScroll: true })}
+      className={modalReviewBlock({ density: 'compact', class: 'm-0 max-h-none min-h-24 shrink cursor-text select-text overflow-auto text-sm outline-none [overflow-wrap:anywhere] focus-visible:outline focus-visible:outline-focus-ring' })}>{prompt}</pre>
+    {/* Reaches across the dialog's `p-4` (the context's detail and a `ModalFrame` both pad by that much). */}
+    <div className="-mx-4 -mb-4 flex min-w-0 shrink-0 items-center justify-end gap-2 border-t border-border px-4 py-2">
       {error && <span role="alert" className="min-w-0 flex-1 break-words text-error">{error}</span>}
       <CopyPromptButton onCopy={copy(prompt)} />
     </div>

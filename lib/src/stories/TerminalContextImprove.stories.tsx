@@ -115,8 +115,8 @@ export const InModal: Story = {
   args: { fixture: 'onFile' },
   render: ({ fixture, approach, onCopy, onOpenTerminal }) => <main className="min-h-screen bg-app-bg">
     <ModalFrame titleId="improve-tool-title" elevation="modal" overlayClassName={MODAL_OVERLAY_INSET}
-      className={`${OVERLAY_MAX_HEIGHT.modal} w-full max-w-[36rem] overflow-y-auto text-sm`} onEscape={() => {}}>
-      <div className="mb-3 flex items-start gap-3">
+      className={`${OVERLAY_MAX_HEIGHT.modal} flex w-full max-w-[36rem] flex-col overflow-y-auto text-sm`} onEscape={() => {}}>
+      <div className="mb-2 flex shrink-0 items-start gap-3">
         <h2 id="improve-tool-title" className="min-w-0 flex-1 text-sm font-semibold leading-5">Improve this Tool</h2>
         <ModalCloseButton />
       </div>
