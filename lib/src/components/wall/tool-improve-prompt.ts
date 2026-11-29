@@ -8,6 +8,7 @@
 import { printableExact } from 'dor/commands/terminal-text';
 import { isToolOrigin } from '../../lib/platform/tool-types';
 import { isToolParams } from './browser-surface';
+import { toolHandlerName } from './tool-navigation';
 
 /** The `dor skill` topic that teaches Dor Tools. */
 const TOOLS_SKILL_COMMAND = 'dor skill tools';
@@ -29,7 +30,8 @@ export function toolImproveFacts(surfaceId: string, params: unknown): ToolImprov
   if (!isToolParams(params)) return null;
   const { toolName: name, toolScope: scope, toolOrigin: origin, command } = params;
   if (typeof name !== 'string') return typeof command === 'string' ? { surfaceId, kind: 'anonymous', command } : null;
-  if (scope === 'builtin') return { surfaceId, kind: 'builtin', name };
+  // The handler name an `open` rule and `dor open --tool` take, not the kind the params hold.
+  if (scope === 'builtin') return { surfaceId, kind: 'builtin', name: toolHandlerName(scope, name) ?? name };
   const kind = scope === 'user' ? 'user' : 'project';
   if (!isToolOrigin(origin)) return { surfaceId, kind, name };
   const { file, entry, importedBy } = origin;

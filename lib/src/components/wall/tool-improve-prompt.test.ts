@@ -55,7 +55,7 @@ describe('toolImprovePrompt', () => {
   });
 
   it('offers a built-in only the routes that exist: a user Tool of my own, or an issue', () => {
-    expect(prompt({ toolName: 'builtin:file', toolScope: 'builtin', command: 'dor __view-file /Users/me/a.md' })).toBe([
+    expect(prompt({ toolName: 'file', toolScope: 'builtin', command: 'dor __view-file /Users/me/a.md' })).toBe([
       'This is `builtin:file`, a Dor Tool built into Dormouse, running in Surface `surface:4`.',
       'It cannot be edited in place. The two ways to change it:',
       '- Write a user Tool of my own and select it with an `open` rule in my user dormouse.yml. `dor tool --list` prints that file\'s path; `dor skill tools` explains Tools, and `dor open --help` open rules.',
