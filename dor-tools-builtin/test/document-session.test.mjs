@@ -134,7 +134,7 @@ for (const answer of ['cancel', 'discard']) {
     let close;
     let shown = 0;
     const dialog = { returnValue: '', addEventListener: (_name, fn) => { close = fn; }, showModal: () => { shown++; } };
-    globalThis.document = { getElementById: () => dialog };
+    globalThis.document = { getElementById: () => dialog, querySelector: () => null };
     const { doc, edit, held } = session();
     await doc.load();
     edit('unsaved');
@@ -170,4 +170,55 @@ test('a document whose first load fails reports clean, since it holds no edit', 
     assert.deepEqual(errors, ['This editor supports UTF-8 text.']);
     assert.deepEqual(requests, [['state', { dirty: false }]]);
   } finally { globalThis.fetch = fetch; }
+});
+
+/** A page served by a viewer that answers host saves, or (`marked: false`)
+ * one that does not, as the playground serves it; `polls` holds each poll,
+ * which stays open until the test answers it. Call `restore` once the page's
+ * last poll is open. */
+async function hostSavePage(marked, save) {
+  const polls = [], requests = [];
+  const fetch = globalThis.fetch, document = globalThis.document;
+  globalThis.document = { querySelector: selector => marked && selector === 'meta[name="dor-host-save"]' ? {} : null };
+  globalThis.fetch = (url, init) => {
+    requests.push(url);
+    if (url !== 'save-poll') return fetch(url, init);
+    return new Promise(answer => polls.push({ body: JSON.parse(init.body), answer: value => answer({ ok: true, json: async () => value }) }));
+  };
+  const restore = () => { globalThis.fetch = fetch; globalThis.document = document; };
+  const page = session(save);
+  await page.doc.load();
+  return { ...page, polls, requests, restore };
+}
+async function nextPoll(polls, count) {
+  for (let i = 0; i < 100 && polls.length < count; i++) await setImmediate();
+  assert.ok(polls.length >= count, `poll ${count} was not sent`);
+  return polls[count - 1];
+}
+
+test('a page its viewer marks saves when its poll asks, and its next poll reports the outcome', async () => {
+  const { edit, writes, polls, restore } = await hostSavePage(true);
+  edit('unsaved');
+  assert.deepEqual((await nextPoll(polls, 1)).body, {});
+  polls[0].answer({ save: 7 });
+  assert.deepEqual((await nextPoll(polls, 2)).body, { saved: 7, dirty: false });
+  assert.deepEqual(writes, [['unsaved', 'v1']]);
+  polls[1].answer({});
+  assert.deepEqual((await nextPoll(polls, 3)).body, {}, 'an empty answer is only the poll expiring');
+  restore();
+});
+
+test('a failed page save reports its error and dirty state to the viewer', async () => {
+  const { edit, polls, restore } = await hostSavePage(true, () => { throw new Error('The file changed on disk.'); });
+  edit('unsaved');
+  (await nextPoll(polls, 1)).answer({ save: 1 });
+  assert.deepEqual((await nextPoll(polls, 2)).body, { saved: 1, error: 'The file changed on disk.', dirty: true });
+  restore();
+});
+
+test('a page its viewer does not mark never polls', async () => {
+  const { requests, restore } = await hostSavePage(false);
+  for (let i = 0; i < 10; i++) await setImmediate();
+  restore();
+  assert.equal(requests.includes('save-poll'), false);
 });

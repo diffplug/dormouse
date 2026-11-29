@@ -1,5 +1,6 @@
 import { connectToolFrame } from 'dor-tools-lib/frame';
 import type { ToolViewAccess } from 'dor-tools-lib/protocol';
+import { HOST_SAVE_META, SAVE_POLL_ROUTE } from '../src/host-save';
 
 /** What the page shows: whether a document is loaded, has unsaved edits, or is saving. */
 export interface DocumentState { loaded: boolean; dirty: boolean; saving: boolean }
@@ -108,8 +109,17 @@ export function documentSession<Mark, Content = string, Loaded = Content>(editor
   const fail = (reason: unknown) => view.fail(message(reason));
   const dirty = () => !!saved && !editor.holds(saved.mark);
   const current = () => editor.mark ? editor.mark() : editor.snapshot().mark;
-  // The host's close prompt saves through this channel (docs/specs/dor-tool.md -> Closing unsaved Tools).
+  // The host's close prompt saves through this channel when it cannot ask the viewer (docs/specs/dor-tool.md -> Closing unsaved Tools).
   const host = connectToolFrame({ view: position, dirty: () => saved ? !!shown?.dirty : undefined, save: write });
+  // Where the viewer marks the page, it answers the host's save request
+  // through this page: one poll open at a time, the next carrying the outcome.
+  if (globalThis.document?.querySelector(`meta[name="${HOST_SAVE_META}"]`)) void (async () => {
+    for (let outcome = {}; ;) {
+      const { save } = await request(SAVE_POLL_ROUTE, outcome);
+      outcome = typeof save !== 'number' ? {}
+        : { saved: save, ...await write().then(() => ({}), reason => ({ error: message(reason) })), dirty: dirty() };
+    }
+  })().catch(() => {}); // A failed poll ends it: the host's request then finds no page.
 
   function report() {
     const state = { loaded: !!saved, dirty: dirty(), saving: saving !== null };

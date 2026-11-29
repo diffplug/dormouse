@@ -2,9 +2,10 @@ import type { FileHandle } from 'node:fs/promises';
 import { localRealpath } from 'dor-lib-common/local-path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { basename, dirname, relative, resolve, sep } from 'node:path';
-import { openSequence, stateSequence, type ToolOpen } from 'dor-tools-lib/osc';
+import { openSequence, stateSequence, toolSaveReply, type ToolOpen } from 'dor-tools-lib/osc';
 import { editableImageType, fileViewerFormat, type FileFormat } from './file-viewer-format.js';
-import { announceViewer, contentType, HttpError, isInsideRoot, openRegularFile, pathSegments, readBody, reply, startCapabilityViewer } from './viewer-server.js';
+import { announceViewer, contentType, HttpError, isInsideRoot, openRegularFile, pathSegments, readBody, readJsonBody, reply, startCapabilityViewer } from './viewer-server.js';
+import { HOST_SAVE_META, HOST_SAVE_ROUTE, hostSaves, SAVE_POLL_ROUTE } from './host-save.js';
 import { EDITOR_CSP } from './editor-page.js';
 import { editorKind, editorRoutes, imagesRoute, storePath, TEXT_BOUND } from './editor-routes.js';
 import { openImage } from './markdown-images.js';
@@ -98,7 +99,7 @@ async function stream(req: IncomingMessage, res: ServerResponse, resource: Resou
  *
  * `formatOf` is the handler's (`BuiltinHandler.format`): `builtin:code`'s
  * serves every textual format as source. */
-export async function startFileViewer(input: string, { onDirty = () => {}, onOpen = () => {}, formatOf = fileViewerFormat }: { onDirty?: (dirty: boolean) => void; onOpen?: (open: ToolOpen) => void; formatOf?: (path: string) => FileFormat | null } = {}): Promise<{ port: number; path: string; target: string; editable: boolean; close(): Promise<void> }> {
+export async function startFileViewer(input: string, { onDirty = () => {}, onOpen = () => {}, formatOf = fileViewerFormat }: { onDirty?: (dirty: boolean) => void; onOpen?: (open: ToolOpen) => void; formatOf?: (path: string) => FileFormat | null } = {}): Promise<{ port: number; path: string; save?: string; target: string; editable: boolean; close(): Promise<void> }> {
   const { path: target } = await localRealpath(input);
   const format = formatOf(target);
   if (!format) throw new Error('unsupported file format; configure a user Tool association');
@@ -153,6 +154,7 @@ export async function startFileViewer(input: string, { onDirty = () => {}, onOpe
     const size = format.text ? await textSize(main.file) : (await main.file.stat()).size;
     const kind = editorKind(format, editableImageType(target) ? imageEditability(size, await head(main.file, size)) : null);
     const editable = !!kind;
+    const saves = editable ? hostSaves() : null;
     const editor = kind && editorRoutes({ kind, file: storePath(target), name: basename(target), store: editorStore(root), onDirty,
       openLink: (link, disposition) => {
         const open = { path: link.path ? resolve(root, link.path) : target, preview: false, disposition, fragment: link.fragment };
@@ -160,7 +162,7 @@ export async function startFileViewer(input: string, { onDirty = () => {}, onOpe
         onOpen(open);
       },
     });
-    const viewer = await startCapabilityViewer({ csp: editable ? EDITOR_CSP : CSP, post: editable, chunked: true, unavailable: 'File preview unavailable', release: closeFiles,
+    const viewer = await startCapabilityViewer({ csp: editable ? EDITOR_CSP : CSP, post: editable, hostSave: editable, chunked: true, unavailable: 'File preview unavailable', release: closeFiles,
       route: async (req, res, prefix) => {
         let route: string;
         const url = new URL(req.url!, 'http://localhost');
@@ -168,10 +170,22 @@ export async function startFileViewer(input: string, { onDirty = () => {}, onOpe
         catch { throw new HttpError(400); }
         // A granted file's exact key cannot traverse, whatever its name holds.
         if (!resources.has(route) && !pathSegments(route)) throw new HttpError(403);
+        if (saves && req.method === 'POST' && route === HOST_SAVE_ROUTE) {
+          if ((await readJsonBody(req, 1024) as { v?: unknown } | null)?.v !== 1) throw new HttpError(400);
+          reply(res, 200, toolSaveReply(await saves.request()), 'application/json');
+          return;
+        }
+        if (saves && req.method === 'POST' && route === SAVE_POLL_ROUTE) {
+          const closed = new AbortController();
+          res.on('close', () => closed.abort());
+          reply(res, 200, JSON.stringify(await saves.poll(await readJsonBody(req, 8192), closed.signal)), 'application/json');
+          return;
+        }
         const answer = await editor?.({ method: req.method!, route, query: url.searchParams, contentType: contentType(req), body: bound => readBody(req, bound.limit, bound.message) });
         if (answer) {
           for (const [name, value] of Object.entries(answer.headers ?? {})) res.setHeader(name, value);
-          reply(res, 200, answer.body, answer.type);
+          // Only this viewer's pages answer host saves: the playground serves the same pages without it.
+          reply(res, 200, route === 'view' ? String(answer.body).replace('<head>', `<head><meta name="${HOST_SAVE_META}">`) : answer.body, answer.type);
           return;
         }
         if (editable && route.startsWith('assets/')) {
@@ -190,7 +204,7 @@ export async function startFileViewer(input: string, { onDirty = () => {}, onOpe
         } finally { await image.file.close(); }
       },
     });
-    return { port: viewer.port, path: `${viewer.prefix}${editable ? 'view' : `file/${encodeURIComponent(basename(target))}`}`, target, editable, close: viewer.close };
+    return { port: viewer.port, path: `${viewer.prefix}${editable ? 'view' : `file/${encodeURIComponent(basename(target))}`}`, save: editable ? `${viewer.prefix}${HOST_SAVE_ROUTE}` : undefined, target, editable, close: viewer.close };
   } catch (error) { await closeFiles(); throw error; }
 }
 
