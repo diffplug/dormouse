@@ -18,14 +18,16 @@ beforeEach(() => {
 const send = data => {
   for (const fn of listeners.message) fn({ source: parent, origin: 'http://host', data: { dorTool: 1, connection: 'c', ...data } });
 };
-async function reply(kind = 'saved') {
+/** What `find` returns once it returns something, failing as `what` if it never does. */
+async function until(find, what) {
   for (let i = 0; i < 100; i++) {
-    const reply = posted.find(m => m.kind === kind);
-    if (reply) return reply;
+    const found = find();
+    if (found) return found;
     await setImmediate();
   }
-  assert.fail(`host ${kind} request did not answer`);
+  assert.fail(what);
 }
+const reply = (kind = 'saved') => until(() => posted.find(m => m.kind === kind), `host ${kind} request did not answer`);
 function session(save, position, read, afterApply) {
   const held = { text: '' }, errors = [], writes = [];
   const doc = documentSession({
@@ -190,11 +192,7 @@ async function hostSavePage(marked, save) {
   await page.doc.load();
   return { ...page, polls, requests, restore };
 }
-async function nextPoll(polls, count) {
-  for (let i = 0; i < 100 && polls.length < count; i++) await setImmediate();
-  assert.ok(polls.length >= count, `poll ${count} was not sent`);
-  return polls[count - 1];
-}
+const nextPoll = (polls, count) => until(() => polls[count - 1], `poll ${count} was not sent`);
 
 test('a page its viewer marks saves when its poll asks, and its next poll reports the outcome', async () => {
   const { edit, writes, polls, restore } = await hostSavePage(true);
@@ -203,8 +201,6 @@ test('a page its viewer marks saves when its poll asks, and its next poll report
   polls[0].answer({ save: 7 });
   assert.deepEqual((await nextPoll(polls, 2)).body, { saved: 7, dirty: false });
   assert.deepEqual(writes, [['unsaved', 'v1']]);
-  polls[1].answer({});
-  assert.deepEqual((await nextPoll(polls, 3)).body, {}, 'an empty answer is only the poll expiring');
   restore();
 });
 

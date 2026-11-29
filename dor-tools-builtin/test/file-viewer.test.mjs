@@ -4,7 +4,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { request } from 'node:http';
 import { afterEach, beforeEach, test } from 'node:test';
+import { setImmediate } from 'node:timers/promises';
+import { parseToolAnnounce } from 'dor-tools-lib/osc';
 import { startFileViewer } from '../dist/file-viewer.js';
+import { startFolderViewer } from '../dist/folder-viewer.js';
+import { viewerAnnouncement } from '../dist/viewer-http.js';
 import { builtinHandler, fileViewerFormat, viewerTitle } from '../dist/file-viewer-format.js';
 
 let root;
@@ -34,9 +38,10 @@ async function get(viewer, path = viewer.path, headers = {}, method = 'GET') {
 }
 const asset = (viewer, path) => viewer.path.replace(/\/file\/.*$/, `/file/${path}`);
 
+/** POSTs `data` to an editor's `route`, or to `route` itself when it is a path. */
 async function post(viewer, route, data, origin = `http://127.0.0.1:${viewer.port}`) {
   return new Promise((resolve, reject) => {
-    const req = request({ host: '127.0.0.1', port: viewer.port, path: viewer.path.replace(/view$/, route), method: 'POST',
+    const req = request({ host: '127.0.0.1', port: viewer.port, path: route.startsWith('/') ? route : viewer.path.replace(/view$/, route), method: 'POST',
       headers: { 'Content-Type': 'application/json', ...(origin ? { Origin: origin } : {}) } }, res => {
       const chunks = []; res.on('data', chunk => chunks.push(chunk));
       res.on('end', () => resolve({ status: res.statusCode, body: Buffer.concat(chunks).toString() }));
@@ -63,6 +68,39 @@ test('editor saves require same-origin POST and a matching revision, and serve o
   assert.equal((await get(viewer, prefix + 'assets/package.json')).status, 404);
   const html = await start('active.html', '<h1>Preview</h1>');
   assert.equal((await post(html, 'save', data)).status, 403);
+});
+
+test('an editable viewer announces save and marks its page; a view-only file and the folder viewer refuse it', async () => {
+  const text = await start('notes.txt', 'text\n');
+  assert.equal(parseToolAnnounce(viewerAnnouncement(text, text.target).split('\x1b]367;')[1].slice(0, -1)).save, text.path.replace(/view$/, 'host-save'));
+  assert.match((await get(text)).body, /<head><meta name="dor-host-save">/);
+  const html = await start('page.html', '<h1>hi</h1>');
+  assert.equal(html.save, undefined);
+  assert.equal((await post(html, html.path.replace(/file\/.*$/, 'host-save'), { v: 1 }, '')).status, 403);
+  const folder = await startFolderViewer(root, { open: async () => ({ ok: true, status: 'sent' }) });
+  viewers.push(folder);
+  assert.equal((await post(folder, `${folder.path}host-save`, { v: 1 }, '')).status, 403);
+});
+
+test('the host\'s save request reaches the page through its poll, and only the host and the page can reach either', async () => {
+  const viewer = await start('notes.txt', 'text\n');
+  const poll = post(viewer, 'save-poll', {});
+  await setImmediate();
+  const host = post(viewer, 'host-save', { v: 1 }, '');
+  assert.deepEqual(JSON.parse((await poll).body), { save: 1 });
+  // The reporting poll stays open until the viewer closes.
+  post(viewer, 'save-poll', { saved: 1, dirty: false }).catch(() => {});
+  assert.deepEqual(await host, { status: 200, body: '{"v":1,"dirty":false}' });
+  for (const origin of ['', 'null', 'https://elsewhere.test']) {
+    assert.equal((await post(viewer, 'save-poll', {}, origin)).status, 403, `poll with Origin ${origin}`);
+  }
+  for (const origin of [`http://127.0.0.1:${viewer.port}`, 'null', 'https://elsewhere.test']) {
+    assert.equal((await post(viewer, 'host-save', { v: 1 }, origin)).status, 403, `host save with Origin ${origin}`);
+  }
+  assert.equal((await post(viewer, viewer.save.replace(/^\/[0-9a-f]{8}/, '/00000000'), { v: 1 }, '')).status, 403);
+  assert.equal((await post(viewer, '/host-save', { v: 1 }, '')).status, 403);
+  assert.equal((await post(viewer, `${viewer.save}?page`, { v: 1 })).status, 404, 'only the exact path is the host\'s');
+  assert.equal((await post(viewer, 'host-save', { v: 2 }, '')).status, 400);
 });
 
 const code = builtinHandler('tool', 'builtin:code');

@@ -109,7 +109,7 @@ export function documentSession<Mark, Content = string, Loaded = Content>(editor
   const fail = (reason: unknown) => view.fail(message(reason));
   const dirty = () => !!saved && !editor.holds(saved.mark);
   const current = () => editor.mark ? editor.mark() : editor.snapshot().mark;
-  // The host's close prompt saves through this channel when it cannot ask the viewer (docs/specs/dor-tool.md -> Closing unsaved Tools).
+  // The iframe save channel, for a host that cannot send the save request.
   const host = connectToolFrame({ view: position, dirty: () => saved ? !!shown?.dirty : undefined, save: write });
   // Where the viewer marks the page, it answers the host's save request
   // through this page: one poll open at a time, the next carrying the outcome.
@@ -119,8 +119,8 @@ export function documentSession<Mark, Content = string, Loaded = Content>(editor
       let answer: { save?: unknown } | null;
       try { answer = await request(SAVE_POLL_ROUTE, outcome); retry = 0; }
       catch {
-        // A sleep, a proxy restart, or a dropped tunnel fails a poll the page
-        // outlives: retry, 1 s doubling to 10 s, keeping the outcome owed.
+        // Retry what the page outlives (a sleep, a proxy restart, a dropped
+        // tunnel), keeping the outcome owed.
         retry = Math.min(retry * 2 || 1000, 10_000);
         await new Promise(resume => setTimeout(resume, retry));
         continue;

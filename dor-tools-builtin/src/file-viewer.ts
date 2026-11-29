@@ -2,7 +2,7 @@ import type { FileHandle } from 'node:fs/promises';
 import { localRealpath } from 'dor-lib-common/local-path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { basename, dirname, relative, resolve, sep } from 'node:path';
-import { openSequence, stateSequence, toolSaveReply, type ToolOpen } from 'dor-tools-lib/osc';
+import { openSequence, stateSequence, TOOL_SAVE_REQUEST, toolSaveReply, type ToolOpen } from 'dor-tools-lib/osc';
 import { editableImageType, fileViewerFormat, type FileFormat } from './file-viewer-format.js';
 import { announceViewer, contentType, HttpError, isInsideRoot, openRegularFile, pathSegments, readBody, readJsonBody, reply, startCapabilityViewer } from './viewer-server.js';
 import { HOST_SAVE_META, HOST_SAVE_ROUTE, hostSaves, SAVE_POLL_ROUTE } from './host-save.js';
@@ -154,7 +154,7 @@ export async function startFileViewer(input: string, { onDirty = () => {}, onOpe
     const size = format.text ? await textSize(main.file) : (await main.file.stat()).size;
     const kind = editorKind(format, editableImageType(target) ? imageEditability(size, await head(main.file, size)) : null);
     const editable = !!kind;
-    const saves = editable ? hostSaves() : null;
+    const saves = hostSaves();
     const editor = kind && editorRoutes({ kind, file: storePath(target), name: basename(target), store: editorStore(root), onDirty,
       openLink: (link, disposition) => {
         const open = { path: link.path ? resolve(root, link.path) : target, preview: false, disposition, fragment: link.fragment };
@@ -170,12 +170,13 @@ export async function startFileViewer(input: string, { onDirty = () => {}, onOpe
         catch { throw new HttpError(400); }
         // A granted file's exact key cannot traverse, whatever its name holds.
         if (!resources.has(route) && !pathSegments(route)) throw new HttpError(403);
-        if (saves && req.method === 'POST' && route === HOST_SAVE_ROUTE) {
-          if ((await readJsonBody(req, 1024) as { v?: unknown } | null)?.v !== 1) throw new HttpError(400);
+        // Exactly the path the guard admits without an Origin.
+        if (req.method === 'POST' && req.url === `${prefix}${HOST_SAVE_ROUTE}`) {
+          if ((await readJsonBody(req, 1024) as { v?: unknown } | null)?.v !== TOOL_SAVE_REQUEST.v) throw new HttpError(400);
           reply(res, 200, toolSaveReply(await saves.request()), 'application/json');
           return;
         }
-        if (saves && req.method === 'POST' && route === SAVE_POLL_ROUTE) {
+        if (req.method === 'POST' && route === SAVE_POLL_ROUTE) {
           const closed = new AbortController();
           res.on('close', () => closed.abort());
           reply(res, 200, JSON.stringify(await saves.poll(await readJsonBody(req, 8192), closed.signal)), 'application/json');

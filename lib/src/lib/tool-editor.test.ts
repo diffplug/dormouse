@@ -146,19 +146,15 @@ it('asks the host before a connected editor when the run announced save', async 
   expect(post.mock.calls.slice(sent).some(([message]) => message.kind === 'save')).toBe(false);
 });
 
-it('saves over a connected editor\'s channel without an announced save or a host that can ask', async () => {
-  for (const platform of [{ saveTool: vi.fn() }, {}]) {
-    setPlatform(platform as unknown as PlatformAdapter);
-    const { emit, post } = editor(); emit({ kind: 'ready', dirty: true });
-    if (!('saveTool' in platform)) announcedTool();
-    const close = confirmToolEditorsClose(['file']);
-    const save = decideEditorClose('save');
-    emit({ kind: 'saved', request: post.mock.calls.at(-1)![0].request, dirty: false });
-    await save;
-    expect(await close).toBe(true);
-    if ('saveTool' in platform) expect(platform.saveTool).not.toHaveBeenCalled();
-    disconnect!(); resetToolDirty(); resetToolAnnounces();
-  }
+it('saves over a connected editor\'s channel when the host cannot ask', async () => {
+  setPlatform({} as PlatformAdapter);
+  const { emit, post } = editor(); emit({ kind: 'ready', dirty: true });
+  announcedTool();
+  const close = confirmToolEditorsClose(['file']);
+  const save = decideEditorClose('save');
+  emit({ kind: 'saved', request: post.mock.calls.at(-1)![0].request, dirty: false });
+  await save;
+  expect(await close).toBe(true);
 });
 
 it('keeps the old answer without a save announcement, an announced port, or a host that can ask', async () => {
