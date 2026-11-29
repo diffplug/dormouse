@@ -68,6 +68,7 @@ describe('the dormouse.yml examples dor skill tools prints', () => {
     expect(file.warnings).toEqual([]);
     expect(file.names).toHaveLength(1);
     const [name] = file.names;
-    expect(file.tools.get(name)?.description ?? file.imports.get(name)?.description).toBeTruthy();
+    // One line: a note about the example placed above the entry would become part of what `dor tool --list` prints.
+    expect(file.tools.get(name)?.description ?? file.imports.get(name)?.description).toMatch(/^[^\n]+$/);
   });
 });

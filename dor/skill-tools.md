@@ -17,9 +17,9 @@ A Tool is an entry under `tools:` in a `dormouse.yml`. `dor tool --list` prints 
 ```yaml
 tools:
   # Review board for this repo's fixtures. Agents: `node board.mjs --json` in this folder prints the same data as text.
-  # NOTE: this comment (the one above a tool's name) is parsed as the tool's description
-  #       and is displayed in `dor tool --list`. State the tool's high-level purpose.
   board:
+      # NOTE: the comment above a tool's name is parsed as the tool's description
+      #       and is displayed in `dor tool --list`. State the tool's high-level purpose.
     run: [node, $HERE/board.mjs, $ARGS]
       # A list may use substitutions; a string is literal shell syntax and takes no arguments.
       #   $HERE    the directory of this dormouse.yml
