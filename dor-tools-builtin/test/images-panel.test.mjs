@@ -7,9 +7,10 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { test } from 'node:test';
 import { startFileViewer } from '../dist/file-viewer.js';
+import { JSDOM } from 'jsdom';
 import { keydown, load } from './bundle.mjs';
 
-const { localImagePath, renamedSource, renameKey } = await load('../viewer/images-panel.tsx', { platform: 'node' });
+const { imageUrl, localImagePath, openableImage, openVerb, renamedSource, renameKey, svgStatesWidth } = await load('../viewer/images-panel.tsx', { platform: 'node' });
 
 // The parser and serializer versions the installed editor saves with.
 const editor = createRequire(createRequire(new URL('../viewer/markdown.tsx', import.meta.url)).resolve('@mdxeditor/editor'));
@@ -30,6 +31,25 @@ function rename(viewer, from, to) {
     req.end(JSON.stringify({ from, to }));
   });
 }
+
+test('PNG and JPEG open to edit and SVG to view; an SVG fills the column unless its root states an absolute width', () => {
+  assert.deepEqual(['a.png', 'b/c.JPG', 'd.svg', 'e.gif', null].map(openableImage), [true, true, true, false, false]);
+  assert.deepEqual(['a.png', 'd.svg'].map(openVerb), ['Edit', 'Open']);
+  globalThis.DOMParser = new JSDOM().window.DOMParser;
+  try {
+    assert.deepEqual([
+      '<svg viewBox="0 0 4 3"/>', '<svg width="100%"/>', '<svg width=" 40 "/>', '<svg width="4em"/>',
+      '<?xml version="1.0"?><!-- <svg width="9"> --><svg viewBox="0 0 1 1"><svg width="9"/></svg>',
+    ].map(svgStatesWidth), [false, false, true, true, false]);
+  } finally { delete globalThis.DOMParser; }
+});
+
+test('an absolute image path displays through the image-at route; a URL or network path stays as written', () => {
+  assert.deepEqual(['img/a b.png', '/Users/me/docs/a%20b.png?x#y', 'C:\\docs\\a.png', 'C:/docs/a.png', '//host/share/a.png', 'https://x.test/a.png'].map(src => imageUrl(src, 3)), [
+    'images/img/a%20b.png?v=3', 'image-at?path=%2FUsers%2Fme%2Fdocs%2Fa%20b.png&v=3', 'image-at?path=C%3A%5Cdocs%5Ca.png&v=3',
+    'image-at?path=C%3A%2Fdocs%2Fa.png&v=3', '//host/share/a.png', 'https://x.test/a.png',
+  ]);
+});
 
 test('a renamed image is written as a link that reads back as its new file', { skip: process.platform === 'win32' }, async () => {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'dor-images-panel-')));

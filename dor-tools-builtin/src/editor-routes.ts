@@ -3,11 +3,11 @@
  * files, Markdown editor, Image editor): one route table per editor kind, over
  * an `EditorStore` that owns every filesystem check. Browser-safe. */
 import { editorPage, imagePage, markdownPage } from './editor-page.js';
-import { editableImageType, type FileFormat } from './file-viewer-format.js';
+import { CONTROLS, editableImageType, type FileFormat } from './file-viewer-format.js';
 import type { Editability } from './image-editability.js';
 import { defaultDisplayWidth } from './image-resolution.js';
 import {
-  checkImageSave, IMAGE_BOUND, IMAGE_CSP, IMAGES_ROUTE, isImage, PASTE_ATTEMPTS, PASTE_BOUND,
+  ABSOLUTE_IMAGE_ROUTE, checkImageSave, IMAGE_BOUND, IMAGE_CSP, IMAGES_ROUTE, isAbsoluteLocalPath, isImage, PASTE_ATTEMPTS, PASTE_BOUND,
   PASTE_EXHAUSTED_MESSAGE, pastedImageExtension, pastedImageName, type SizeBound, VERSION_HEADER,
 } from './image-format.js';
 import { parse, postprocess, preprocess } from 'micromark';
@@ -80,6 +80,17 @@ function imageSegments(route: string): string[] {
  * host serves itself; null for any other route or editor. */
 export function imagesRoute(kind: EditorKind | null, route: string): string[] | null {
   return kind === 'markdown' && route.startsWith(IMAGES_ROUTE) ? imageSegments(route.slice(IMAGES_ROUTE.length)) : null;
+}
+
+/** The absolute path the Markdown editor's `image-at` route names, when
+ * spelled absolute and naming an image format, else 404; null for any other
+ * route or editor. Each host then serves it only when it resolves at or under
+ * the document's folder. */
+export function absoluteImageRoute(kind: EditorKind | null, route: string, query: URLSearchParams): string | null {
+  if (kind !== 'markdown' || route !== ABSOLUTE_IMAGE_ROUTE) return null;
+  const path = query.get('path');
+  if (!path || CONTROLS.test(path) || !isAbsoluteLocalPath(path) || !isImage(path)) throw new HttpError(404);
+  return path;
 }
 
 /** The document as text and its revision; 415 unless UTF-8, whose BOM is

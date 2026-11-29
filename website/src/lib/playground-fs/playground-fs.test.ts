@@ -12,7 +12,7 @@ import { listenerUrlsByPort } from "dormouse-lib/components/wall/port-url";
 import { YOUTUBE_MUSIC_VIDEO, youtubeEmbedUrl } from "../youtube";
 import { startDevServer } from "../dev-server-program";
 import { PlaygroundViewers, type ViewerRequest, type ViewerResponse } from "./viewers";
-import { StockTree, USER_CONFIG, VirtualFs } from "./vfs";
+import { parentOf, StockTree, USER_CONFIG, VirtualFs } from "./vfs";
 
 const README = `${PLAYGROUND_CWD}/README.md`;
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
@@ -220,7 +220,7 @@ describe("PlaygroundViewers", () => {
     const pastes = vi.fn();
     viewers.subscribeToPastes(pastes);
     const viewer = open("__view-file", [README]);
-    expect(await viewer.handle(upload("image", JPEG, "image/png"))).toMatchObject({ status: 415, body: "The pasted data is not a PNG image." });
+    expect(await viewer.handle(upload("image", JPEG, "image/png"))).toMatchObject({ status: 415, body: "The pasted data is not a valid PNG image." });
     expect(await viewer.handle(upload("image", PNG, "text/plain"))).toMatchObject({ status: 415 });
     expect(await viewer.handle(upload("image", new Uint8Array(IMAGE_BOUND.limit + 1), "image/png"))).toMatchObject({ status: 413 });
     const code = open("__view-code", [README]);
@@ -234,6 +234,10 @@ describe("PlaygroundViewers", () => {
     fs.write(`${PLAYGROUND_CWD}/src/shot.png`, PNG);
     const viewer = open("__view-file", [README]);
     expect(await bytes(await viewer.handle(get("images/src/shot.png")))).toEqual(PNG);
+    const at = (path: string) => viewer.handle(get("image-at", `?path=${encodeURIComponent(path)}`));
+    expect(await bytes(await at(`${PLAYGROUND_CWD}/src/../src/shot.png`))).toEqual(PNG);
+    fs.write(`${parentOf(PLAYGROUND_CWD)}/outside.png`, PNG);
+    for (const path of [`${PLAYGROUND_CWD}/../outside.png`, "src/shot.png"]) expect(await at(path)).toMatchObject({ status: 404 });
     expect(await viewer.handle(get("edit/src/shot.png"))).toMatchObject({ status: 404 });
     expect(await viewer.handle(upload("image-save/src/shot.png", PNG_EDITED, "image/png", `?version=${sha256(PNG)}`))).toMatchObject({ status: 404 });
     expect(fs.bytes(`${PLAYGROUND_CWD}/src/shot.png`)).toEqual(PNG);

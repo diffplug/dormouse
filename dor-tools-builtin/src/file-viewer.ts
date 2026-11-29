@@ -6,7 +6,7 @@ import { openSequence, stateSequence, type ToolOpen } from 'dor-tools-lib/osc';
 import { editableImageType, fileViewerFormat, type FileFormat } from './file-viewer-format.js';
 import { announceViewer, contentType, HttpError, isInsideRoot, openRegularFile, pathSegments, readBody, reply, startCapabilityViewer } from './viewer-server.js';
 import { EDITOR_CSP } from './editor-page.js';
-import { editorKind, editorRoutes, imagesRoute, storePath, TEXT_BOUND } from './editor-routes.js';
+import { absoluteImageRoute, editorKind, editorRoutes, imagesRoute, storePath, TEXT_BOUND } from './editor-routes.js';
 import { openImage } from './markdown-images.js';
 import { readUpTo } from './editable-file.js';
 import { editorStore } from './editor-store.js';
@@ -181,9 +181,9 @@ export async function startFileViewer(input: string, { onDirty = () => {}, onOpe
         }
         const resource = resources.get(route);
         if (resource) { await stream(req, res, resource); return; }
-        const segments = imagesRoute(kind, route);
-        if (!segments) throw new HttpError(404);
-        const image = await openImage(root, segments);
+        const target = imagesRoute(kind, route) ?? absoluteImageRoute(kind, route, url.searchParams);
+        if (!target) throw new HttpError(404);
+        const image = await openImage(root, target);
         try {
           res.setHeader('Content-Security-Policy', IMAGE_CSP);
           await stream(req, res, image);

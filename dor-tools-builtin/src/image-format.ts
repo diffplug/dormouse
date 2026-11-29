@@ -15,6 +15,13 @@ export const PASTE_BOUND: SizeBound = { limit: IMAGE_BOUND.limit, message: 'Past
 export const VERSION_HEADER = 'X-Dor-Version';
 /** The Markdown editor's image display route, followed by a document-relative path. */
 export const IMAGES_ROUTE = 'images/';
+/** The Markdown editor's display route for an image named by an absolute
+ * path, its `path` query parameter; served only when that path's realpath is
+ * at or under the document's folder, as `IMAGES_ROUTE`'s are. */
+export const ABSOLUTE_IMAGE_ROUTE = 'image-at';
+/** Whether `path` is spelled as an absolute local path: `/…` (not a `//`
+ * network path) or a Windows drive's `C:\…` or `C:/…`. */
+export const isAbsoluteLocalPath = (path: string): boolean => /^(?:\/(?!\/)|[A-Za-z]:[\\/])/.test(path);
 // An image the Markdown editor shows can be opened directly; it never runs as a document there.
 export const IMAGE_CSP = "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'";
 
@@ -29,6 +36,26 @@ export const isPng = (b: Uint8Array): boolean => PNG_SIGNATURE.every((byte, i) =
 /** Whether `b` opens with a JPEG's SOI and the marker after it. */
 export const isJpeg = (b: Uint8Array): boolean => b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff;
 
+/** What may precede an SVG's root element, each as its opening and closing text. */
+const SVG_PROLOG: readonly (readonly [string, string])[] = [['<?xml', '?>'], ['<!--', '-->'], ['<!DOCTYPE', '>']];
+
+/** Whether `b` is markup whose root element is `<svg>`, within its first 64
+ * KiB: after a BOM, only whitespace, an XML declaration, comments, and a
+ * DOCTYPE may precede it. */
+export function isSvg(b: Uint8Array): boolean {
+  const text = new TextDecoder().decode(b.subarray(0, 64 * 1024));
+  for (let at = text.startsWith('﻿') ? 1 : 0; ;) {
+    while (/\s/.test(text.charAt(at))) at++;
+    const part = SVG_PROLOG.find(([open]) => text.startsWith(open, at));
+    if (!part) return /^<svg[\s/>]/.test(text.slice(at, at + 5));
+    // A DOCTYPE's internal subset, in brackets, may hold `>`.
+    const from = part[0] === '<!DOCTYPE' && /^[^>]*\[/.test(text.slice(at)) ? text.indexOf(']', at) : at + part[0].length;
+    const end = from < 0 ? -1 : text.indexOf(part[1], from);
+    if (end < 0) return false;
+    at = end + part[1].length;
+  }
+}
+
 interface PasteType { name: string; ext: string; magic: (b: Uint8Array) => boolean }
 /** A pasted image's type, the name a message gives it, its file extension, and the signature its bytes must open with. */
 const PASTE_TYPES: Record<string, PasteType> = {
@@ -36,6 +63,7 @@ const PASTE_TYPES: Record<string, PasteType> = {
   'image/jpeg': { name: 'JPEG', ext: 'jpg', magic: isJpeg },
   'image/gif': { name: 'GIF', ext: 'gif', magic: b => /^GIF8[79]a/.test(ascii(b, 0, 6)) },
   'image/webp': { name: 'WebP', ext: 'webp', magic: b => ascii(b, 0, 4) === 'RIFF' && ascii(b, 8, 12) === 'WEBP' },
+  'image/svg+xml': { name: 'SVG', ext: 'svg', magic: isSvg },
 };
 const pasteType = (type: string): PasteType | undefined => Object.prototype.hasOwnProperty.call(PASTE_TYPES, type) ? PASTE_TYPES[type] : undefined;
 
@@ -53,8 +81,8 @@ export const isImage = (path: string): boolean => !!fileViewerFormat(path)?.mime
  * that type's signature; else 415. */
 export function pastedImageExtension(type: string, bytes: Uint8Array): string {
   const kind = pasteType(type);
-  if (!kind) throw new HttpError(415, 'Paste a PNG, JPEG, GIF, or WebP image.');
-  if (!kind.magic(bytes)) throw new HttpError(415, `The pasted data is not a ${kind.name} image.`);
+  if (!kind) throw new HttpError(415, 'Paste a PNG, JPEG, GIF, WebP, or SVG image.');
+  if (!kind.magic(bytes)) throw new HttpError(415, `The pasted data is not a valid ${kind.name} image.`);
   return kind.ext;
 }
 

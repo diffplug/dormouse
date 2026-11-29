@@ -86,6 +86,25 @@ test('serves images at or under the document folder, sandboxed, and nothing else
   assert.equal((await send(notes, route(notes, 'images/img/a%20b.png'))).status, 404);
 });
 
+test('serves an image named by an absolute path only when its realpath is at or under the document folder', { skip: process.platform === 'win32' }, async () => {
+  const viewer = await start();
+  const at = path => send(viewer, route(viewer, `image-at?path=${encodeURIComponent(path)}&v=1`));
+  const image = await at(join(docs, 'img', 'a b.png'));
+  assert.equal(image.status, 200);
+  assert.ok(image.body.equals(PNG));
+  assert.match(image.headers['content-security-policy'], /^sandbox;/);
+  // Another spelling of the document's folder resolves into it.
+  await symlink(docs, join(root, 'docs-alias'));
+  assert.equal((await at(join(root, 'docs-alias', 'img', 'a b.png'))).status, 200);
+  await symlink(join(root, 'outside.png'), join(docs, 'escape.png'));
+  for (const path of [join(root, 'outside.png'), join(docs, 'escape.png'), `${docs}/../outside.png`, join(docs, 'secret.txt'), 'img/a b.png', `/${join(docs, 'img', 'a b.png')}`, `${docs}/img/a\x07.png`]) {
+    assert.equal((await at(path)).status, 404, path);
+  }
+  assert.equal((await send(viewer, route(viewer, 'image-at'))).status, 404);
+  const notes = await start('notes.txt', 'plain');
+  assert.equal((await send(notes, route(notes, `image-at?path=${encodeURIComponent(join(docs, 'img', 'a b.png'))}`))).status, 404);
+});
+
 test('never follows an image symlink, or a folder link, to a share', { skip: process.platform === 'win32' }, async () => {
   // POSIX reads `//<docs>/img` as `<docs>/img`, inside the grant, so only the
   // refusal keeps these from being served or renamed.
@@ -113,9 +132,15 @@ test('pasted images become new files beside the document, checked against their 
   assert.match(name, /^image-\d{8}-\d{6}(-\d+)?\.png$/);
   assert.ok((await readFile(join(docs, name))).equals(PNG));
   for (const origin of ['', 'null', 'https://elsewhere.test']) assert.equal((await paste(viewer, 'image/png', PNG, origin)).status, 403);
-  assert.equal((await paste(viewer, 'image/svg+xml', Buffer.from('<svg/>'))).status, 415);
+  const svg = Buffer.from('\uFEFF<?xml version="1.0"?>\n<!-- made by hand -->\n<!DOCTYPE svg [<!ENTITY a "<b>">]>\n<svg xmlns="http://www.w3.org/2000/svg"/>');
+  const pastedSvg = await paste(viewer, 'image/svg+xml', svg);
+  assert.equal(pastedSvg.status, 200, pastedSvg.body.toString());
+  assert.deepEqual(JSON.parse(pastedSvg.body).width, null);
+  assert.match(JSON.parse(pastedSvg.body).name, /\.svg$/);
+  for (const markup of ['<html><svg/></html>', '<!-- <svg> -->', '<?xml version="1.0"?><svgx/>', '<!-- unclosed <svg/>'])
+    assert.match((await paste(viewer, 'image/svg+xml', Buffer.from(markup))).body.toString(), /not a valid SVG image/, markup);
   assert.equal((await paste(viewer, 'image/png', JPEG)).status, 415);
-  assert.match((await paste(viewer, 'image/jpeg', PNG)).body.toString(), /not a JPEG image/);
+  assert.match((await paste(viewer, 'image/jpeg', PNG)).body.toString(), /not a valid JPEG image/);
   assert.equal((await paste(viewer, 'constructor', PNG)).status, 415);
   // A CORS-safelisted type is one a foreign page could send unpreflighted.
   for (const type of ['text/plain', 'application/x-www-form-urlencoded', 'multipart/form-data']) assert.equal((await paste(viewer, type, PNG)).status, 415, type);

@@ -16,7 +16,7 @@ import {
 } from '@mdxeditor/editor';
 import '@mdxeditor/editor/style.css';
 import { checked, documentSession, loadingState, request, stateLabel, textSource, type DocumentSource, type DocumentState } from './document-session';
-import { editableImage, handOffImageEdits, imageSources, imageUrl, ImagesPanel, localImagePath, pathRoute } from './images-panel';
+import { absoluteImagePath, handOffImageEdits, imageSources, imageUrl, ImagesPanel, isSvgPath, localImagePath, openableImage, pathRoute, svgStatesWidth } from './images-panel';
 import { ImageResizeHandles } from './image-resize';
 import { commentsPlugin } from './markdown-comments';
 import { markdownFormat } from './markdown-format';
@@ -175,11 +175,9 @@ const session = documentSession<string>({
   fail(error) { update({ error }); },
 }, markdownSource, view);
 
-/** The document's source for the image node `key`, when it opens as an editable image. */
-function editablePath(editor: LexicalEditor, key: string): string | null {
-  const path = editor.getEditorState().read(() => { const node = $getNodeByKey(key); return $isImageNode(node) ? localImagePath(node.getSrc()) : null; });
-  return editableImage(path) ? path : null;
-}
+/** The image node `key`'s source; null once it is gone. */
+const nodeSource = (editor: LexicalEditor, key: string): string | null =>
+  editor.getEditorState().read(() => { const node = $getNodeByKey(key); return $isImageNode(node) ? node.getSrc() : null; });
 
 /** Open through the same handler selection and dirty consent as a document link. */
 const editImage = (path: string) => followLink(pathRoute(path));
@@ -209,7 +207,11 @@ function ImageChrome(props: ImageChromeProps) {
   const ref = useRef<HTMLDivElement>(null);
   const [editor, setEditor] = useState<LexicalEditor | null>(null);
   useEffect(() => setEditor(getNearestEditorFromDOMNode(ref.current)), []);
-  const path = editor && editablePath(editor, props.nodeKey);
+  const src = editor && nodeSource(editor, props.nodeKey);
+  const local = src === null ? null : localImagePath(src);
+  // The document path it opens as, when it opens as a document (`openableImage`).
+  const path = openableImage(local) ? local : null;
+  const svg = src !== null && isSvgPath(local ?? absoluteImagePath(src));
   // The images list follows the root editor's own image nodes; a table cell's,
   // whose editor comes and goes with its table, it follows from here.
   useEffect(() => {
@@ -218,6 +220,19 @@ function ImageChrome(props: ImageChromeProps) {
     return refreshImages;
   }, [editor, props.imageSource]);
   useEffect(() => editor && editor !== store.editor ? handOffImageEdits(editor, props.nodeKey) : undefined, [editor, props.nodeKey]);
+  const sized = typeof props.width === 'number' || typeof props.height === 'number';
+  // An SVG whose root states no width has no size to show it at, and its
+  // inline-block wrapper would collapse it: it fills the column, as GitHub shows it.
+  useEffect(() => {
+    const wrapper = ref.current?.parentElement;
+    if (!wrapper || sized || !svg) return;
+    let live = true;
+    // `imageSource` is already its `images/` URL (`imageUrl`).
+    void fetch(props.imageSource).then(response => response.ok ? response.text() : null).then(text => {
+      if (live && text !== null && !svgStatesWidth(text)) wrapper.dataset.fillColumn = '';
+    }).catch(() => {});
+    return () => { live = false; delete wrapper.dataset.fillColumn; };
+  }, [svg, props.imageSource, sized]);
   // `MarkdownNavigation` opens it on double-click and offers its context menu.
   useEffect(() => {
     const wrapper = ref.current?.parentElement;
@@ -229,7 +244,7 @@ function ImageChrome(props: ImageChromeProps) {
     <>
       <ImageResizeHandles editor={editor} nodeKey={props.nodeKey} keepHeight={typeof props.height === 'number'} />
       <div ref={ref} className="md-image-toolbar">
-        {path && <button type="button" className="md-image-edit" data-tip="Open in the image editor [double-click]" onClick={() => editImage(path)}>{iconFor('edit')}</button>}
+        {path && <button type="button" className="md-image-edit" data-tip={`${isSvgPath(path) ? 'Open this image' : 'Open in the image editor'} [double-click]`} onClick={() => editImage(path)}>{iconFor('edit')}</button>}
         <DefaultImageToolbar {...props} />
       </div>
     </>

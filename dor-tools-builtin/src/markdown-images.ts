@@ -1,6 +1,6 @@
 import { constants } from 'node:fs';
 import { copyFile, link, lstat, open, rename, unlink, type FileHandle } from 'node:fs/promises';
-import { basename, dirname, join } from 'node:path';
+import { basename, dirname, isAbsolute, join } from 'node:path';
 import { localRealpath } from 'dor-lib-common/local-path';
 import { fileViewerFormat } from './file-viewer-format.js';
 import { isImage } from './image-format.js';
@@ -13,11 +13,13 @@ function under(root: string, segments: string[]): string {
   return path;
 }
 
-/** A regular image file at `segments` (as `imagesRoute` gives them) at or
- * under `root` (by `localRealpath`) for reading; the caller closes it. A
- * symlink whose target leaves `root`, or is a share, grants nothing. */
-export async function openImage(root: string, segments: string[]): Promise<{ file: FileHandle; mime: string }> {
-  const canonical = await localRealpath(under(root, segments)).then(local => local.path, () => { throw new HttpError(404); });
+/** A regular image file at `segments` (as `imagesRoute` gives them), or at
+ * the absolute path `absoluteImageRoute` gives, at or under `root` (by
+ * `localRealpath`) for reading; the caller closes it. A symlink whose target
+ * leaves `root`, or is a share, grants nothing. */
+export async function openImage(root: string, target: string[] | string): Promise<{ file: FileHandle; mime: string }> {
+  if (typeof target === 'string' && !isAbsolute(target)) throw new HttpError(404);
+  const canonical = await localRealpath(typeof target === 'string' ? target : under(root, target)).then(local => local.path, () => { throw new HttpError(404); });
   if (!isInsideRoot(root, canonical) || !isImage(canonical)) throw new HttpError(404);
   const file = await openRegularFile(canonical).catch(() => { throw new HttpError(404); });
   return { file, mime: fileViewerFormat(canonical)!.mime };
