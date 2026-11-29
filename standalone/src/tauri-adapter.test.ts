@@ -130,6 +130,18 @@ describe("TauriAdapter browser requests", () => {
   });
 });
 
+describe("TauriAdapter Tool save", () => {
+  it("carries the request through tool_save and answers a lost sidecar as not saved", async () => {
+    const adapter = new TauriAdapter();
+    vi.mocked(rawInvoke).mockImplementation(async (cmd: string) => (cmd === "tool_save" ? { saved: false, error: "disk full", dirty: true } : undefined));
+    const request = { id: "surface:1", port: 5173, path: "/tok/save" };
+    expect(await adapter.saveTool(request)).toEqual({ saved: false, error: "disk full", dirty: true });
+    expect(vi.mocked(rawInvoke).mock.calls.filter(([cmd]) => cmd === "tool_save")).toEqual([["tool_save", { request }]]);
+    vi.mocked(rawInvoke).mockRejectedValueOnce(new Error("sidecar gone"));
+    expect(await adapter.saveTool(request)).toEqual({ saved: false, error: expect.any(String) });
+  });
+});
+
 describe("TauriAdapter external links", () => {
   it("revalidates every URI before the shell opens it, refusing the schemes the dialog refuses", async () => {
     const adapter = new TauriAdapter();

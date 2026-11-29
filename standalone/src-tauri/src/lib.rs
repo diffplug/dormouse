@@ -1813,6 +1813,28 @@ fn tool_control(
     Ok(response.get("result").cloned().unwrap_or(JsonValue::Null))
 }
 
+/// Above the host's `TOOL_SAVE_TIMEOUT_MS` (lib/src/host/tool-save.ts), so its
+/// own reason arrives before this bridge gives up; the webview waits as long.
+const TOOL_SAVE_TIMEOUT: Duration = Duration::from_secs(20);
+
+// Asks a Tool's own server to save at the path it announced, in the sidecar
+// (shared lib/src/host/tool-save.ts), which re-checks the port and path. Bridge
+// only. See docs/specs/dor-tool.md -> "Closing unsaved Tools".
+#[tauri::command(async)]
+fn tool_save(
+    state: tauri::State<'_, SidecarState>,
+    request: JsonValue,
+) -> Result<JsonValue, String> {
+    let response = request_from_sidecar_timeout(
+        &state,
+        "tool:save",
+        serde_json::json!({ "request": request }),
+        TOOL_SAVE_TIMEOUT,
+    )?;
+    sidecar_error(&response)?;
+    Ok(response.get("result").cloned().unwrap_or(JsonValue::Null))
+}
+
 // ── Managed voice (docs/specs/transport.md -> "Managed voice"): one
 // passthrough to the sidecar host (lib/src/host/managed-voice-host.ts), whose
 // JSON answer, speak's base64 audio included, the webview decodes. ──────────
@@ -5014,6 +5036,7 @@ pub fn run() {
             iframe_create_proxy_url,
             iframe_release_proxy,
             tool_control,
+            tool_save,
             managed_voice,
             git_info,
             pty_request_init,
@@ -7177,7 +7200,8 @@ mod tests {
         let src = include_str!("lib.rs").split("#[cfg(test)]").next().unwrap();
         for command in [
             "fn capture_agent_recovery(", "fn take_recovery_commands(", "fn iframe_create_proxy_url(",
-            "fn git_info(", "fn tool_control(", "fn managed_voice(", "fn browser_request(",
+            "fn git_info(", "fn tool_control(", "fn tool_save(", "fn managed_voice(",
+            "fn browser_request(",
         ] {
             let body = src.split(command).nth(1).unwrap().split("\n}\n").next().unwrap();
             assert!(body.contains("sidecar_error(&response)"), "{command} ignores a sidecar error");

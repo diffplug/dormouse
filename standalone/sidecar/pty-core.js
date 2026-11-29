@@ -2218,7 +2218,12 @@ module.exports.create = function create(send, ptyModule, { platform = process.pl
    *  asks about, so N terminals cost one process scan rather than N
    *  (docs/specs/transport.md -> "Port scan deadlines"). */
   async function getOpenPortsMany(ids, requestId) {
-    send('openPortsMany', { ports: await answerForIds(ids, [], scanPorts), requestId });
+    send('openPortsMany', { ports: await openPortsFor(ids), requestId });
+  }
+
+  /** The same scan, answered to a caller in this process. */
+  function openPortsFor(ids) {
+    return answerForIds(ids, [], scanPorts);
   }
 
   // Send ONE ^C to the given PTYs (all live ones when `ids` is omitted), so an
@@ -2329,6 +2334,6 @@ module.exports.create = function create(send, ptyModule, { platform = process.pl
 
   return { spawn, setParentWindow, write, sendInput, cancelSendInput, resize, pause, resume, hasPty, kill, killAll, list, context,
     getAuxParentId: (id) => auxTerminals.get(id)?.parentId,
-    getCwds, getOpenPortsMany, interrupt, gracefulKill, getShells,
+    getCwds, getOpenPortsMany, openPortsFor, interrupt, gracefulKill, getShells,
     liveIds, receivedChars, outputSince, mark };
 };

@@ -7,6 +7,8 @@
  */
 
 
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { ASK_BUDGET_MS } from '../../lib/src/host/remote/service-protocol';
 
@@ -80,6 +82,8 @@ const ptys = vi.hoisted(() => ({
   onWrite: null as ((id: string, data: string) => void) | null,
   /** What the router told the flow control, in order. */
   flow: [] as string[],
+  /** Each PTY's process tree's listening ports, as the pty host scans them. */
+  ports: {} as Record<string, unknown[]>,
 }));
 
 vi.mock('../src/pty-manager', async (importOriginal) => ({
@@ -95,6 +99,7 @@ vi.mock('../src/pty-manager', async (importOriginal) => ({
   sendInput: ptys.sendInput,
   cancelSendInput: ptys.cancelSendInput,
   getCwds: async (ids: string[]) => Object.fromEntries(ids.map((id) => [id, ptys.cwd])),
+  getOpenPortsMany: async (ids: string[]) => Object.fromEntries(ids.flatMap((id) => (ptys.ports[id] ? [[id, ptys.ports[id]]] : []))),
   kill: (id: string) => {
     ptys.order.push(`kill ${id}`);
     ptys.buffered.delete(id);
@@ -176,6 +181,7 @@ beforeEach(async () => {
   ptys.order = [];
   ptys.onWrite = null;
   ptys.flow = [];
+  ptys.ports = {};
   router = (await import('../src/message-router')) as RouterModule;
 });
 
@@ -1102,4 +1108,32 @@ it('bounds an upstream off this machine by the policy, never by the request', as
   } finally {
     disposable.dispose();
   }
+});
+
+// docs/specs/dor-tool.md -> "Closing unsaved Tools": the extension host asks the
+// Tool, and only at a port that Session's process tree listens on.
+it('asks a Tool to save at its announced path, only on a port its Session listens on', async () => {
+  const seen: string[] = [];
+  const server = createServer((req, res) => {
+    seen.push(`${req.method} ${req.url}`);
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end('{"v":1,"dirty":false}');
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  onTestFinished(() => new Promise<void>((resolve) => server.close(() => resolve())));
+  const { port } = server.address() as AddressInfo;
+  ptys.ports['surface:1'] = [{ protocol: 'tcp', family: 'IPv4', address: '127.0.0.1', port, pid: 1 }];
+  const webview = fakeWebview();
+  const disposable = router.attachRouter(webview.channel);
+  onTestFinished(() => disposable.dispose());
+  const answer = (requestId: string) => vi.waitFor(() => {
+    const saved = webview.posted.find((message) => message.type === 'tool:saved' && message.requestId === requestId);
+    if (!saved) throw new Error('not answered yet');
+    return (saved as { result: unknown }).result;
+  });
+  webview.send({ type: 'tool:save', request: { id: 'surface:1', port, path: '/tok/save' }, requestId: 'r1' });
+  expect(await answer('r1')).toEqual({ saved: true });
+  webview.send({ type: 'tool:save', request: { id: 'surface:2', port, path: '/tok/save' }, requestId: 'r2' });
+  expect(await answer('r2')).toMatchObject({ saved: false });
+  expect(seen).toEqual(['POST /tok/save']);
 });

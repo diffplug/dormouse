@@ -5,7 +5,7 @@ import type { TerminalSemanticEvent } from '../../lib/src/lib/terminal-state';
 import type { TerminalColors, TerminalProtocolEvent } from '../../lib/src/lib/terminal-protocol';
 import type { AlertCommand, AlertEvents } from '../../lib/src/host/alert-protocol';
 import type { DorControlCancelPayload, DorControlRequestPayload, DorControlResponsePayload } from '../../dor/src/protocol';
-import type { IframeProxyResult, OpenPort, PtyInfo, SpawnPtyOptions, ToolControlResult, ToolHostRequest } from '../../lib/src/lib/platform/types';
+import type { IframeProxyResult, OpenPort, PtyInfo, SpawnPtyOptions, ToolControlResult, ToolHostRequest, ToolSaveResult } from '../../lib/src/lib/platform/types';
 import type { VSCodeWorkbenchCommand } from '../../lib/src/lib/vscode-keybindings';
 import type { BurrowCommand, BurrowResult } from '../../lib/src/host/remote/service-protocol';
 import type { ManagedVoiceStatus } from '../../lib/src/lib/platform/managed-voice-types';
@@ -35,6 +35,8 @@ export type WebviewMessage =
   | { type: 'iframe:createProxyUrl'; url: string; embedderOrigins: string[]; lease?: string; requestId: string }
   | { type: 'iframe:releaseProxy'; lease: string }
   | { type: 'tool:control'; request: ToolHostRequest; requestId: string }
+  // Validated host-side (`readToolSaveRequest`), so the webview's shape is not trusted here.
+  | { type: 'tool:save'; request: unknown; requestId: string }
   // Peer surfaces: the Burrow runs in the extension host, but the terminals
   // live in whichever webview opened them. See docs/specs/vscode.md → "Peer
   // surfaces". `op` is opaque to the router: the operation map lives in
@@ -81,6 +83,7 @@ export type ExtensionMessage =
   | { type: 'browser:result'; result: BrowserResult; requestId: string }
   | { type: 'iframe:proxyUrl'; requestId: string; result: IframeProxyResult }
   | { type: 'tool:result'; requestId: string; result: ToolControlResult }
+  | { type: 'tool:saved'; requestId: string; result: ToolSaveResult }
   | { type: 'peer:ask'; requestId: string; op: string; params: unknown }
   // Broadcast to every webview: `burrowRequestId` carries a per-adapter tag, so only the
   // one that asked finds a pending command to settle.

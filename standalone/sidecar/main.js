@@ -25,6 +25,7 @@ const { createDorControlServer } = require('./dor-control-server');
 // scripts/build-sidecar-proxy.mjs. See docs/specs/dor-browser.md.
 const { createIframeProxyUrl, isUpstreamOnThisMachine, releaseIframeProxyLease, retainIframeProxyOwners } = require('./iframe-proxy.cjs');
 const { createToolHost } = require('./tool-host.cjs');
+const { requestToolSave } = require('./tool-save.cjs');
 const { gitInfo, canonicalLocalDirectory, resolveBinaryPath } = require('./git-info.cjs');
 // Same pattern: lib/src/host/browser-host.ts is the single source of truth for
 // browser automation, run here exactly as the VS Code extension host runs it,
@@ -240,6 +241,13 @@ function handleLine(line) {
       case 'tool:control':
         respondAsync('tool:result', data.requestId, async () => ({
           result: await toolHost.handle(data.request),
+        }));
+        break;
+      // A Tool's save request: the port must be listening in that Session's own
+      // process tree, the scan Tool serving selects from.
+      case 'tool:save':
+        respondAsync('tool:saved', data.requestId, async () => ({
+          result: await requestToolSave(data.request, { listening: async (id) => (await mgr.openPortsFor([id]))[id] ?? [] }),
         }));
         break;
       // Workspace auto-naming (docs/specs/layout.md -> "Workspace names").

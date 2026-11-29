@@ -19,6 +19,8 @@ import type {
   GitInfoResult,
   ToolControlResult,
   ToolHostRequest,
+  ToolSaveRequest,
+  ToolSaveResult,
   SpawnPtyOptions,
   WritePtyOptions,
 } from "dormouse-lib/lib/platform/types";
@@ -40,6 +42,7 @@ import { createAlertClient, type AlertClientMethods } from "dormouse-lib/host/al
 import type { AlertCommand } from "dormouse-lib/host/alert-protocol";
 import { normalizeExternalUri } from "dormouse-lib/lib/external-links";
 import { managedVoicePortForBuild } from "./managed-voice-port";
+import { TOOL_SAVE_UNANSWERED } from "dormouse-lib/lib/platform/tool-types";
 import type { PersistedWindow } from "dormouse-lib/lib/session-types";
 import { claimRecoveryCommands, windowStateSlot } from "./window-recovery";
 import { coalesceCwds } from "dormouse-lib/lib/platform/coalesce-cwds";
@@ -253,6 +256,14 @@ export class BrowserSidecarAdapter implements PlatformAdapter {
       return await this.host.invoke("tool_control", { request });
     } catch (err) {
       return { status: "error", message: errMessage(err) };
+    }
+  }
+
+  async saveTool(request: ToolSaveRequest): Promise<ToolSaveResult> {
+    try {
+      return (await this.host.invoke<ToolSaveResult | null>("tool_save", { request })) ?? TOOL_SAVE_UNANSWERED;
+    } catch {
+      return TOOL_SAVE_UNANSWERED;
     }
   }
 

@@ -102,3 +102,9 @@ export interface ToolSaveRequest { id: string; port: number; path: string }
 /** Saved, or why not. `dirty` is the Tool's own answer when it gave a valid
  *  one, which the renderer records as the save channel's `saved` does. */
 export type ToolSaveResult = { saved: true } | { saved: false; error: string; dirty?: boolean };
+
+/** How long a webview waits for the host's save answer: past the host's own
+ *  15 s deadline (`TOOL_SAVE_TIMEOUT_MS`), so the host's reason arrives first.
+ *  Standalone's Rust bridge waits as long (`TOOL_SAVE_TIMEOUT`). */
+export const TOOL_SAVE_BRIDGE_TIMEOUT_MS = 20_000;
+export const TOOL_SAVE_UNANSWERED: ToolSaveResult = { saved: false, error: 'The host did not answer the save request.' };

@@ -9,11 +9,11 @@ import type { ShellEntry } from '../shell-defaults';
 // Defined in its own dependency-free file so the Node proxy in lib/src/host can
 // share it without pulling this browser-typed module into a Node tsconfig.
 import type { IframeNetworkOffer, IframeProxyResult } from './iframe-proxy-types';
-import type { ToolControlResult, ToolHostRequest } from './tool-types';
+import type { ToolControlResult, ToolHostRequest, ToolSaveRequest, ToolSaveResult } from './tool-types';
 import type { ManagedVoicePort } from './managed-voice-types';
 import type { GitInfoResult } from './git-types';
 
-export type { ToolControlResult, ToolHostRequest } from './tool-types';
+export type { ToolControlResult, ToolHostRequest, ToolSaveRequest, ToolSaveResult } from './tool-types';
 export type { GitInfoResult } from './git-types';
 import type { PersistedAlertState, PersistedWindow, WorkspaceId } from '../session-types';
 import { TERMINAL_CONTEXT_CHILD_TIMEOUT_MS } from 'dor-lib-common/terminal-context';
@@ -475,6 +475,11 @@ export interface PlatformAdapter {
   /** This host stops idle Tools and restarts them with `SpawnPtyOptions.dehydrate`
    *  (`docs/specs/dor-tool.md` -> Reaping). Absent where no process runs. */
   readonly reapsTools?: boolean;
+  /** Ask a Tool's own server to save, at the `save` path it announced
+   *  (`docs/specs/dor-tool.md` -> Closing unsaved Tools). Never rejects: a
+   *  failure is `saved: false`. Absent where no process runs (the website
+   *  playground, a remote Client), whose close prompt keeps the save channel. */
+  saveTool?(request: ToolSaveRequest): Promise<ToolSaveResult>;
 
   // The repository holding each local directory, for Workspace auto-naming
   // (docs/specs/layout.md → "Workspace names"). Absent on a host with no local

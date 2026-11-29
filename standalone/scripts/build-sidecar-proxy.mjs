@@ -6,6 +6,7 @@
 //   - lib/src/host/agent-browser-host.ts  → sidecar/agent-browser-host.cjs
 //   - lib/src/host/playwright-host.ts     → sidecar/playwright-host.cjs
 //   - lib/src/host/tool-host.ts           → sidecar/tool-host.cjs
+//   - lib/src/host/tool-save.ts           → sidecar/tool-save.cjs
 //   - lib/src/host/git-info.ts            → sidecar/git-info.cjs
 //   - lib/src/host/remote/sidecar-entry.ts → sidecar/burrow.cjs (the alerts and managed voice too)
 //   - lib/src/host/recovery.ts             → sidecar/recovery.cjs
@@ -67,6 +68,7 @@ const bundles = [
   { entry: 'agent-browser-host.ts', out: 'agent-browser-host.cjs' },
   { entry: 'playwright-host.ts', out: 'playwright-host.cjs' },
   { entry: 'tool-host.ts', out: 'tool-host.cjs' },
+  { entry: 'tool-save.ts', out: 'tool-save.cjs' },
   { entry: 'git-info.ts', out: 'git-info.cjs' },
   { entry: 'recovery.ts', out: 'recovery.cjs' },
   {
