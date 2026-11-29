@@ -48,7 +48,7 @@ function factLines(facts: ToolImproveFacts): string[] {
     case 'builtin': return [
       `This is ${code(facts.name)}, a Dor Tool built into Dormouse, running in Surface ${code(facts.surfaceId)}.`,
       'It cannot be edited in place. The two ways to change it:',
-      `- Write a user Tool of my own and select it with an \`open\` rule in my user dormouse.yml. \`dor tool --list\` prints that file's path; ${code(TOOLS_SKILL_COMMAND)} explains Tools and open rules.`,
+      `- Write a user Tool of my own and select it with an \`open\` rule in my user dormouse.yml. \`dor tool --list\` prints that file's path; ${code(TOOLS_SKILL_COMMAND)} explains Tools, and \`dor open --help\` open rules.`,
       `- Or file an issue at ${ISSUES_URL}.`,
     ];
     case 'anonymous': return [

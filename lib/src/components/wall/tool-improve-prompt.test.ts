@@ -58,7 +58,7 @@ describe('toolImprovePrompt', () => {
     expect(prompt({ toolName: 'builtin:file', toolScope: 'builtin', command: 'dor __view-file /Users/me/a.md' })).toBe([
       'This is `builtin:file`, a Dor Tool built into Dormouse, running in Surface `surface:4`.',
       'It cannot be edited in place. The two ways to change it:',
-      '- Write a user Tool of my own and select it with an `open` rule in my user dormouse.yml. `dor tool --list` prints that file\'s path; `dor skill tools` explains Tools and open rules.',
+      '- Write a user Tool of my own and select it with an `open` rule in my user dormouse.yml. `dor tool --list` prints that file\'s path; `dor skill tools` explains Tools, and `dor open --help` open rules.',
       '- Or file an issue at https://github.com/diffplug/dormouse/issues.',
       '',
       'What I want changed:',
