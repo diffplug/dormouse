@@ -155,10 +155,13 @@ it('drops the title explanation label, then a Tool\'s improve label, then compac
     observe() {} disconnect() {} unobserve() {}
   });
   const client = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function(this: HTMLElement) { return this.hasAttribute('data-context-title') ? width : 0; });
-  // Ten pixels a character, twenty an icon: ref 110, explanation 130 or 20 bare, improve 90 or 20 bare, aux switch 140, close 20.
+  // Ten pixels a character, twenty an icon: ref 110, explanation 130 or 20 bare, improve 90 or 20 bare, aux switch 140, close 20; gaps 10.
   const offset = vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function(this: HTMLElement) {
     return (this.textContent?.length ?? 0) * 10 + this.querySelectorAll('svg').length * 20;
   });
+  const computed = window.getComputedStyle;
+  const style = vi.spyOn(window, 'getComputedStyle').mockImplementation((element, pseudo) =>
+    element.hasAttribute('data-context-title') ? { ...computed(element, pseudo), columnGap: '10px' } as CSSStyleDeclaration : computed(element, pseudo));
   const faces = () => ['Copy surface:3', 'Explain this title', IMPROVE].map(label => button(label)?.textContent);
   const narrow = (steps: [number, (string | undefined)[]][]) => {
     for (const [next, expected] of steps) {
@@ -169,22 +172,23 @@ it('drops the title explanation label, then a Tool\'s improve label, then compac
   try {
     render();
     expect(faces()).toEqual(['surface:3', 'debug title', undefined]);
-    narrow([[340, ['surface:3', '', undefined]], [280, ['', '', undefined]], [340, ['surface:3', '', undefined]]]);
+    narrow([[420, ['surface:3', 'debug title', undefined]], [419, ['surface:3', '', undefined]],
+      [310, ['surface:3', '', undefined]], [309, ['', '', undefined]], [340, ['surface:3', '', undefined]]]);
     // Gaining the action re-fits the row with it measured.
     props.onCopyImprovePrompt = vi.fn(async () => {});
     render();
     expect(faces()).toEqual(['surface:3', '', '']);
     narrow([
-      [490, ['surface:3', 'debug title', 'improve']], [489, ['surface:3', '', 'improve']],
-      [380, ['surface:3', '', 'improve']], [379, ['surface:3', '', '']],
-      [310, ['surface:3', '', '']], [309, ['', '', '']],
-      [490, ['surface:3', 'debug title', 'improve']], [379, ['surface:3', '', '']],
+      [520, ['surface:3', 'debug title', 'improve']], [519, ['surface:3', '', 'improve']],
+      [410, ['surface:3', '', 'improve']], [409, ['surface:3', '', '']],
+      [340, ['surface:3', '', '']], [339, ['', '', '']],
+      [520, ['surface:3', 'debug title', 'improve']], [409, ['surface:3', '', '']],
     ]);
     // Bare, it confirms with the check alone, keeping its width.
     await click(IMPROVE);
     expect(button(IMPROVE).querySelector('[role="status"] svg')).not.toBeNull();
     expect(button(IMPROVE).textContent).toBe('');
-  } finally { client.mockRestore(); offset.mockRestore(); vi.unstubAllGlobals(); }
+  } finally { client.mockRestore(); offset.mockRestore(); style.mockRestore(); vi.unstubAllGlobals(); }
 });
 
 it('re-fits the title row when its aux terminal placement buttons change', () => {

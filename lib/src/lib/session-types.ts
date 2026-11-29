@@ -218,18 +218,9 @@ function isPersistedToolMetadataShape(value: unknown): boolean {
     (value.key === undefined || (Array.isArray(value.key) && value.key.every((part) => typeof part === 'string'))) &&
     (value.preview === undefined || value.preview === true) &&
     (value.target === undefined || (typeof value.target === 'string' && !hasShellInputControls(value.target))) &&
-    (value.origin === undefined || isPersistedToolOrigin(value.origin)) &&
+    (value.origin === undefined || isToolOrigin(value.origin)) &&
     (value.reaped === undefined || value.reaped === true)
   );
-}
-
-/** An origin's paths are held to what a target is held to, and must be
- *  absolute; its entry name holds no controls either. */
-function isPersistedToolOrigin(value: unknown): value is ToolOrigin {
-  const path = (file: string) => !hasShellInputControls(file) && /^(?:[\\/]|[A-Za-z]:[\\/])/.test(file);
-  return isToolOrigin(value) && path(value.file)
-    && (value.importedBy === undefined || path(value.importedBy))
-    && (value.entry === undefined || !hasShellInputControls(value.entry));
 }
 
 /** Typed into a terminal after quoting: controls cannot be made safe by quotes. */

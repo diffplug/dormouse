@@ -7,6 +7,7 @@
  */
 
 import type { BrowserViewportConfig, BrowserViewportSetting } from 'dor-lib-common/browser-viewports';
+import { hasShellInputControls } from 'dor/commands/shell-quote';
 import { isRecord } from '../is-record';
 import type { OpenHandlersRequest, OpenHandlersResponse, ToolListRequest, ToolListResponse, ToolOrigin } from 'dor/commands/types';
 
@@ -80,15 +81,21 @@ export type ToolLookupResult =
 
 /** A resolved Tool's origin: the `path` its lookup answered, and an import's
  *  `entry` and `importedBy`, unless a built-in answered, which no
- *  `dormouse.yml` declares. */
+ *  `dormouse.yml` declares, or the origin is one no reader accepts. */
 export function toolOriginOf(lookup: { scope?: ToolKeyScope; path: string; entry?: string; importedBy?: string }): ToolOrigin | undefined {
-  return lookup.scope === 'builtin' ? undefined : { file: lookup.path, entry: lookup.entry, importedBy: lookup.importedBy };
+  const origin = { file: lookup.path, entry: lookup.entry, importedBy: lookup.importedBy };
+  return lookup.scope !== 'builtin' && isToolOrigin(origin) ? origin : undefined;
 }
 
-/** The shape every reader of an untrusted origin starts from. */
-export const isToolOrigin = (value: unknown): value is ToolOrigin => isRecord(value) && typeof value.file === 'string'
-  && (value.entry === undefined || typeof value.entry === 'string')
-  && (value.importedBy === undefined || typeof value.importedBy === 'string');
+/** Held to what a persisted target is held to, and absolute. */
+const isOriginPath = (value: unknown) => typeof value === 'string' && !hasShellInputControls(value) && /^(?:[\\/]|[A-Za-z]:[\\/])/.test(value);
+
+/** The one check of an origin, wherever one is recorded, saved, read, or
+ *  listed: absolute paths and an entry name without terminal controls, and an
+ *  entry only beside the file importing it. */
+export const isToolOrigin = (value: unknown): value is ToolOrigin => isRecord(value) && isOriginPath(value.file)
+  && (value.importedBy === undefined || isOriginPath(value.importedBy))
+  && (value.entry === undefined || (value.importedBy !== undefined && typeof value.entry === 'string' && !hasShellInputControls(value.entry)));
 
 /** An origin's own fields, and nothing else an untrusted record carried. */
 export const copyToolOrigin = ({ file, entry, importedBy }: ToolOrigin): ToolOrigin => ({ file, entry, importedBy });

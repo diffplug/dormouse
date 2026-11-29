@@ -397,8 +397,9 @@ it.each([
   ['a control-bearing importer', { origin: { file: '/clone/dormouse.yml', importedBy: '/config/\x1bdormouse.yml' } }],
   ['a relative importer', { origin: { file: '/clone/dormouse.yml', importedBy: 'config/dormouse.yml' } }],
   ['a non-string importer', { origin: { file: '/clone/dormouse.yml', importedBy: ['/config/dormouse.yml'] } }],
-  ['a control-bearing entry', { origin: { file: '/clone/dormouse.yml', entry: 'view\x9b' } }],
-  ['a non-string entry', { origin: { file: '/clone/dormouse.yml', entry: 7 } }],
+  ['a control-bearing entry', { origin: { file: '/clone/dormouse.yml', entry: 'view\x9b', importedBy: '/config/dormouse.yml' } }],
+  ['a non-string entry', { origin: { file: '/clone/dormouse.yml', entry: 7, importedBy: '/config/dormouse.yml' } }],
+  ['an entry without an importer', { origin: { file: '/clone/dormouse.yml', entry: 'view' } }],
 ])('rejects a saved Tool row with %s before any terminal is restored', (_case, fields) => {
   const saved = { version: 4, panes: [{ id: 'slot', title: 'viewer', cwd: '/repo', untouched: false, surfaceType: 'tool', command: 'view',
     tool: { render: 'iframe', port: 'announced', ...fields } }] } as unknown as PersistedSession;

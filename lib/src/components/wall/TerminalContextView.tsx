@@ -215,7 +215,7 @@ function HeaderRow({ surfaceId, onExplain, onCopyId, onCopyImprovePrompt, action
   const [compact, setCompact] = useState<0 | 1 | 2 | 3>(0);
   const improve = !!onCopyImprovePrompt;
   useRowFit(row, measures, (width, gap, [idBox, explain, explainIcon, improveFull = 0, improveIcon = 0]) => {
-    const room = width - (actionsRef.current?.offsetWidth ?? 0) - idBox - (improve ? 4 : 3) * gap;
+    const room = width - (actionsRef.current?.offsetWidth ?? 0) - idBox - (improve ? 3 : 2) * gap;
     setCompact(explain + improveFull <= room ? 0 : explainIcon + improveFull <= room ? 1 : explainIcon + improveIcon <= room ? 2 : 3);
   }, [surfaceId, improve], [actionsRef]);
   return <div ref={row} data-context-title className="relative flex min-h-7 min-w-0 items-center gap-1">
