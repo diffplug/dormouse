@@ -1,6 +1,7 @@
 import { getToolDirty, resetToolDirty } from '../tool-dirty-store';
 import { getToolAnnounce, resetToolAnnounces } from '../tool-announce-store';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { TOOL_SAVE_TIMEOUT_MS } from './tool-types';
 import { openPortRequestTimeoutMs, SURFACE_ID_RESERVE_WAIT_MS, TERMINAL_CONTEXT_CHILD_TIMEOUT_MS, TERMINAL_CONTEXT_TIMEOUT_MS, type PlatformAdapter } from './types';
 import { hostShown, setHostShown } from '../host-shown';
 import { registry, type TerminalEntry } from '../terminal-store';
@@ -527,6 +528,18 @@ describe('VSCodeAdapter browser requests', () => {
       await vi.advanceTimersByTimeAsync(1);
       expect(settled).toEqual({ ok: false, error: expect.stringMatching(/timed out/) });
     }
+  });
+
+  it('carries a Tool save request out as tool:save and settles on tool:saved', async () => {
+    const adapter = new VSCodeAdapter();
+    vi.useFakeTimers();
+    const request = { id: 'surface:1', port: 5173, path: '/tok/save' };
+    const saving = adapter.saveTool(request);
+    const sent = postMessage.mock.calls.map(([message]) => message).find((message) => message.type === 'tool:save');
+    expect(sent.request).toEqual(request);
+    await vi.advanceTimersByTimeAsync(openPortRequestTimeoutMs(1) + TOOL_SAVE_TIMEOUT_MS);
+    windowTarget.dispatchEvent(hostMessage({ type: 'tool:saved', requestId: sent.requestId, result: { saved: true } }));
+    expect(await saving).toEqual({ saved: true });
   });
 
   it('carries the typed request out and keeps everything the host answers with', async () => {

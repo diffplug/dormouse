@@ -1813,6 +1813,33 @@ fn tool_control(
     Ok(response.get("result").cloned().unwrap_or(JsonValue::Null))
 }
 
+/// With `open_ports_many_timeout(1)`, `TOOL_SAVE_BRIDGE_TIMEOUT_MS` in lib/src/lib/platform/tool-types.ts.
+const TOOL_SAVE_EXCHANGE_AND_IPC: Duration = Duration::from_secs(20);
+
+// Asks a Tool's own server to save, in the sidecar (shared
+// lib/src/host/tool-save.ts). Bridge only.
+#[tauri::command(async)]
+fn tool_save(
+    window: tauri::Window,
+    windows: tauri::State<'_, WindowState>,
+    state: tauri::State<'_, SidecarState>,
+    request: JsonValue,
+) -> Result<JsonValue, String> {
+    let owner = request.get("id").and_then(JsonValue::as_str)
+        .and_then(|id| guard(&windows.routing).owners.get(id).cloned());
+    if owner.as_deref() != Some(window.label()) {
+        return Ok(serde_json::json!({ "saved": false, "error": "This window no longer owns the Tool." }));
+    }
+    let response = request_from_sidecar_timeout(
+        &state,
+        "tool:save",
+        serde_json::json!({ "request": request }),
+        open_ports_many_timeout(1) + TOOL_SAVE_EXCHANGE_AND_IPC,
+    )?;
+    sidecar_error(&response)?;
+    Ok(response.get("result").cloned().unwrap_or(JsonValue::Null))
+}
+
 // ── Managed voice (docs/specs/transport.md -> "Managed voice"): one
 // passthrough to the sidecar host (lib/src/host/managed-voice-host.ts), whose
 // JSON answer, speak's base64 audio included, the webview decodes. ──────────
@@ -5014,6 +5041,7 @@ pub fn run() {
             iframe_create_proxy_url,
             iframe_release_proxy,
             tool_control,
+            tool_save,
             managed_voice,
             git_info,
             pty_request_init,
@@ -7177,7 +7205,8 @@ mod tests {
         let src = include_str!("lib.rs").split("#[cfg(test)]").next().unwrap();
         for command in [
             "fn capture_agent_recovery(", "fn take_recovery_commands(", "fn iframe_create_proxy_url(",
-            "fn git_info(", "fn tool_control(", "fn managed_voice(", "fn browser_request(",
+            "fn git_info(", "fn tool_control(", "fn tool_save(", "fn managed_voice(",
+            "fn browser_request(",
         ] {
             let body = src.split(command).nth(1).unwrap().split("\n}\n").next().unwrap();
             assert!(body.contains("sidecar_error(&response)"), "{command} ignores a sidecar error");

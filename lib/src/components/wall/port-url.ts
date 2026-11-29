@@ -21,7 +21,7 @@ const WILDCARD_LOOPBACK: Partial<Record<string, string>> = { '0.0.0.0': '127.0.0
  * Never substitute localhost: DNS may select another process's listener.
  * A wildcard uses the host's `connectAddress`; null (all shadowed) is skipped.
  */
-export function listenerUrlsByPort(ports: OpenPort[]): PortUrlEntry[] {
+export function listenerUrlsByPort(ports: readonly OpenPort[]): PortUrlEntry[] {
   const tcpPorts = ports.filter((entry) => entry.protocol === 'tcp' && entry.connectAddress !== null);
   const distinctPorts = [...new Set(tcpPorts.map((entry) => entry.port))].sort((a, b) => a - b);
   return distinctPorts.map((port) => {

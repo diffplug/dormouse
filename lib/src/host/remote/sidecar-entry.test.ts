@@ -25,7 +25,7 @@ import { REPORT } from '../../lib/alert-manager-test-utils';
 import { createAlertClient } from '../alert-client';
 import type { AlertStateDetail } from '../../lib/platform/types';
 import { DEFAULT_MANAGED_VOICE_ID, MANAGED_VOICES } from '../../lib/platform/managed-voice-types';
-import { openSequence } from 'dor-tools-lib/osc';
+import { openSequence, serveSequence } from 'dor-tools-lib/osc';
 import { PTY_HIGH_WATERMARK_CHARS, PTY_LOW_WATERMARK_CHARS } from '../../lib/pty-flow';
 
 // A stock Hosted build: the test runner bakes no define, which reads as self-host.
@@ -832,6 +832,18 @@ describe('the sidecar host', () => {
     host.onPtyEvent('data', { id: 'pty-1', data: `\x1b]633;D;0\x07${start}${open('/launched')}` });
     host.onPtyEvent('data', { id: 'pty-1', data: `\x1b]633;D;0\x07${start}${open('/after')}` });
     expect(opens()).toEqual(['/launched']);
+  });
+
+  it('retains a save offer only for the PTY generation that announced it', () => {
+    const id = 'pty-1';
+    const serve = serveSequence({ port: 8000, save: '/save' });
+    host.handleCommand('pty:input', { id, data: 'editor\r', launch: true });
+    host.onPtyEvent('data', { id, data: '\x1b]633;E;editor\x07\x1b]633;C\x07' + serve });
+    expect(host.getSaveEndpoint(id)).toEqual({ port: 8000, path: '/save' });
+    host.handleCommand('pty:spawn', { id });
+    expect(host.getSaveEndpoint(id)).toBeNull();
+    host.onPtyEvent('data', { id, data: serve });
+    expect(host.getSaveEndpoint(id)).toBeNull();
   });
 
   it('removes a killed Session\'s alert state', () => {

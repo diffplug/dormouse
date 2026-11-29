@@ -27,12 +27,15 @@ import type {
   GitInfoResult,
   ToolControlResult,
   ToolHostRequest,
+  ToolSaveRequest,
+  ToolSaveResult,
   SessionFlushRequest,
   SurfaceArrival,
   SpawnPtyOptions,
   WritePtyOptions,
 } from "dormouse-lib/lib/platform/types";
 import { managedVoicePortForBuild } from "./managed-voice-port";
+import { TOOL_SAVE_UNANSWERED } from "dormouse-lib/lib/platform/tool-types";
 import {
   answerAskCommand,
   createBurrowLinkClient,
@@ -434,6 +437,14 @@ export class TauriAdapter implements PlatformAdapter {
       return await rawInvoke<ToolControlResult>("tool_control", { request });
     } catch (err) {
       return { status: "error", message: errMessage(err) };
+    }
+  }
+
+  async saveTool(request: ToolSaveRequest): Promise<ToolSaveResult> {
+    try {
+      return (await rawInvoke<ToolSaveResult | null>("tool_save", { request })) ?? TOOL_SAVE_UNANSWERED;
+    } catch {
+      return TOOL_SAVE_UNANSWERED;
     }
   }
 

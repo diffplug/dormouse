@@ -68,3 +68,8 @@ test('the AppImage launcher\'s environment is dropped before anything spawns', (
   assert.ok(scrub > 0);
   assert.ok(scrub < source.indexOf('createBrowserHost('), 'before the hosts are built');
 });
+
+test('a Tool save request is checked against the Session\'s own port scan', () => {
+  assert.match(source, /\{\s*requestToolSave\s*\}\s*=\s*require\('\.\/tool-save\.cjs'\)/);
+  assert.match(source, /case 'tool:save':[\s\S]*?requestToolSave\(data\.request,\s*\{\s*getSaveEndpoint:\s*host\.getSaveEndpoint,\s*openPortsMany:\s*mgr\.openPortsFor\s*\}\)/);
+});

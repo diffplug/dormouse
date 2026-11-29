@@ -293,7 +293,7 @@ Source of truth: `sliceSince` in `lib/src/host/replay-buffer.ts`; `answerForIds`
 
 ## Port scan destinations
 
-**Must preserve each discovered listener's bind address and derive a wildcard's numeric loopback destination before filtering the socket table to the requested process trees.** A specific listener on that destination shadows the wildcard even when its process is outside Dormouse. Linux and WSL include unowned socket-table rows in this check without returning them as owned ports.
+**Must preserve each discovered listener's bind address and derive a wildcard's numeric loopback destination before filtering the socket table to the requested process trees.** A specific listener on that destination shadows the wildcard even when its process is outside Dormouse. Windows keeps WSL listeners distinct from native ones. Linux and WSL include unowned socket-table rows in this check without returning them as owned ports.
 
 - **Must try an IPv6 wildcard's IPv6 loopback first, then IPv4 loopback**, excluding a candidate shadowed by a specific listener and excluding the IPv4 fallback when a separate IPv4 wildcard owns it. An IPv6-only socket may refuse the fallback; selection does not prove reachability or reserve ownership after the scan.
 - **Must try only IPv4 loopback for an IPv4 wildcard.**
