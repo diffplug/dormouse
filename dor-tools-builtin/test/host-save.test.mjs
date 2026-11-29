@@ -35,10 +35,12 @@ test('several pages: clean only when every page asked ends clean, else the first
   const saves = hostSaves({ holdMs: 50 });
   const pages = [saves.poll({}, open()), saves.poll({}, open())];
   const reply = saves.request();
-  assert.deepEqual(await Promise.all(pages), [{ save: 1 }, { save: 1 }]);
+  assert.deepEqual(await Promise.all(pages), [{ save: 1 }, { save: 2 }]);
   saves.poll({ saved: 1, dirty: false }, open());
   assert.equal(await settled(reply), false);
-  saves.poll({ saved: 1, dirty: true, error: 'The file changed on disk.' }, open());
+  saves.poll({ saved: 1, dirty: false }, open()); // the same outcome again, after a failed poll
+  assert.equal(await settled(reply), false, 'a repeated outcome is not another page');
+  saves.poll({ saved: 2, dirty: true, error: 'The file changed on disk.' }, open());
   assert.deepEqual(await reply, { dirty: true, error: 'The file changed on disk.' });
 
   // A page that connects during a request is asked too, and a newer edit is not clean.
@@ -46,10 +48,10 @@ test('several pages: clean only when every page asked ends clean, else the first
   const waiting = later.poll({}, open());
   const second = later.request();
   assert.deepEqual(await waiting, { save: 1 });
-  assert.deepEqual(await later.poll({}, open()), { save: 1 });
+  assert.deepEqual(await later.poll({}, open()), { save: 2 });
   later.poll({ saved: 1, dirty: false }, open());
   assert.equal(await settled(second), false);
-  later.poll({ saved: 1, dirty: true }, open());
+  later.poll({ saved: 2, dirty: true }, open());
   assert.deepEqual(await second, { dirty: true });
 });
 
@@ -63,8 +65,8 @@ test('no page connected is an error, after a page between polls had its chance',
 
   const late = saves.request();
   await setImmediate();
-  assert.deepEqual(await saves.poll({}, open()), { save: 2 });
-  saves.poll({ saved: 2, dirty: false }, open());
+  assert.deepEqual(await saves.poll({}, open()), { save: 1 });
+  saves.poll({ saved: 1, dirty: false }, open());
   assert.deepEqual(await late, { dirty: false });
 });
 
@@ -72,6 +74,15 @@ test('a page that never answers fails the request before the host\'s deadline', 
   const saves = hostSaves({ holdMs: 50, roundMs: 20 });
   saves.poll({}, open());
   assert.deepEqual(await saves.request(), { dirty: true, error: 'The editor did not finish saving in time.' });
+
+  // Its outcome, arriving after a retried poll, answers nothing: not the next
+  // request, which asks the page afresh.
+  const waiting = saves.poll({ saved: 1, dirty: false }, open());
+  const next = saves.request();
+  assert.deepEqual(await waiting, { save: 2 });
+  assert.equal(await settled(next), false, 'the late outcome does not count for the new ask');
+  saves.poll({ saved: 2, dirty: true, error: 'Disk full' }, open());
+  assert.deepEqual(await next, { dirty: true, error: 'Disk full' });
 });
 
 let root;

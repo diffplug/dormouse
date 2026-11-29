@@ -114,12 +114,22 @@ export function documentSession<Mark, Content = string, Loaded = Content>(editor
   // Where the viewer marks the page, it answers the host's save request
   // through this page: one poll open at a time, the next carrying the outcome.
   if (globalThis.document?.querySelector(`meta[name="${HOST_SAVE_META}"]`)) void (async () => {
-    for (let outcome = {}; ;) {
-      const { save } = await request(SAVE_POLL_ROUTE, outcome);
+    let outcome = {}, retry = 0;
+    for (;;) {
+      let answer: { save?: unknown } | null;
+      try { answer = await request(SAVE_POLL_ROUTE, outcome); retry = 0; }
+      catch {
+        // A sleep, a proxy restart, or a dropped tunnel fails a poll the page
+        // outlives: retry, 1 s doubling to 10 s, keeping the outcome owed.
+        retry = Math.min(retry * 2 || 1000, 10_000);
+        await new Promise(resume => setTimeout(resume, retry));
+        continue;
+      }
+      const save = answer?.save;
       outcome = typeof save !== 'number' ? {}
         : { saved: save, ...await write().then(() => ({}), reason => ({ error: message(reason) })), dirty: dirty() };
     }
-  })().catch(() => {}); // A failed poll ends it: the host's request then finds no page.
+  })();
 
   function report() {
     const state = { loaded: !!saved, dirty: dirty(), saving: saving !== null };

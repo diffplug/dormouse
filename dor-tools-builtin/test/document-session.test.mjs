@@ -183,7 +183,7 @@ async function hostSavePage(marked, save) {
   globalThis.fetch = (url, init) => {
     requests.push(url);
     if (url !== 'save-poll') return fetch(url, init);
-    return new Promise(answer => polls.push({ body: JSON.parse(init.body), answer: value => answer({ ok: true, json: async () => value }) }));
+    return new Promise((answer, fail) => polls.push({ body: JSON.parse(init.body), answer: value => answer({ ok: true, json: async () => value }), fail: () => fail(new TypeError('Failed to fetch')) }));
   };
   const restore = () => { globalThis.fetch = fetch; globalThis.document = document; };
   const page = session(save);
@@ -221,4 +221,40 @@ test('a page its viewer does not mark never polls', async () => {
   for (let i = 0; i < 10; i++) await setImmediate();
   restore();
   assert.equal(requests.includes('save-poll'), false);
+});
+
+/** Fails `polls[count - 1]` and checks the page polls again `delay` ms later, not sooner. */
+async function retriedAfter(t, polls, count, delay) {
+  polls[count - 1].fail();
+  for (let i = 0; i < 10; i++) await setImmediate();
+  t.mock.timers.tick(delay - 1);
+  for (let i = 0; i < 10; i++) await setImmediate();
+  assert.equal(polls.length, count, `no retry before ${delay} ms`);
+  t.mock.timers.tick(1);
+  return nextPoll(polls, count + 1);
+}
+
+test('a failed poll is retried after a delay that doubles to 10 s and resets on success', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { polls, restore } = await hostSavePage(true);
+  await nextPoll(polls, 1);
+  let count = 1;
+  for (const delay of [1000, 2000, 4000, 8000, 10000, 10000]) await retriedAfter(t, polls, count++, delay);
+  polls[count - 1].answer({});
+  await nextPoll(polls, ++count);
+  await retriedAfter(t, polls, count, 1000);
+  restore();
+});
+
+test('an outcome the page owes survives a failed poll', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { edit, polls, restore } = await hostSavePage(true);
+  edit('unsaved');
+  (await nextPoll(polls, 1)).answer({ save: 3 });
+  const owed = (await nextPoll(polls, 2)).body;
+  assert.deepEqual(owed, { saved: 3, dirty: false });
+  assert.deepEqual((await retriedAfter(t, polls, 2, 1000)).body, owed);
+  polls[2].answer({});
+  assert.deepEqual((await nextPoll(polls, 4)).body, {}, 'delivered once, then dropped');
+  restore();
 });
