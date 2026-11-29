@@ -155,7 +155,7 @@ it('drops the title explanation label, then a Tool\'s improve label, then compac
     observe() {} disconnect() {} unobserve() {}
   });
   const client = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function(this: HTMLElement) { return this.hasAttribute('data-context-title') ? width : 0; });
-  // Ten pixels a character, twenty an icon: ref 110, explanation 130 or 20 bare, improve 90 or 20 bare, aux switch 140, close 20; gaps 10.
+  // Ten pixels a character, twenty an icon: ref 110, explanation 130 or 20 bare, improve 140 or 20 bare, aux switch 140, close 20; gaps 10.
   const offset = vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function(this: HTMLElement) {
     return (this.textContent?.length ?? 0) * 10 + this.querySelectorAll('svg').length * 20;
   });
@@ -179,10 +179,10 @@ it('drops the title explanation label, then a Tool\'s improve label, then compac
     render();
     expect(faces()).toEqual(['surface:3', '', '']);
     narrow([
-      [520, ['surface:3', 'debug title', 'improve']], [519, ['surface:3', '', 'improve']],
-      [410, ['surface:3', '', 'improve']], [409, ['surface:3', '', '']],
+      [570, ['surface:3', 'debug title', 'improve tool']], [569, ['surface:3', '', 'improve tool']],
+      [460, ['surface:3', '', 'improve tool']], [459, ['surface:3', '', '']],
       [340, ['surface:3', '', '']], [339, ['', '', '']],
-      [520, ['surface:3', 'debug title', 'improve']], [409, ['surface:3', '', '']],
+      [570, ['surface:3', 'debug title', 'improve tool']], [459, ['surface:3', '', '']],
     ]);
     // Bare, it confirms with the check alone, keeping its width.
     await click(IMPROVE);

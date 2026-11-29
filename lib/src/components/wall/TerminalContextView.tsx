@@ -200,7 +200,7 @@ const EXPLORE_ICON = <ArrowSquareOutIcon size={15} />;
 const EXPLAIN_ICON = <BugBeetleIcon size={15} />;
 const EXPLAIN_TEXT = 'debug title';
 const IMPROVE_ICON = <WrenchIcon size={15} />;
-const IMPROVE_TEXT = 'improve';
+const IMPROVE_TEXT = 'improve tool';
 /** Muted marks leading the directory and port rows in place of a label column. */
 const FOLDER_ICON = <FolderSimpleIcon size={14} className="shrink-0 text-muted" />;
 const PORT_ICON = <PlugIcon size={14} className="shrink-0 text-muted" />;
