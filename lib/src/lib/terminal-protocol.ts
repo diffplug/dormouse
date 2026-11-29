@@ -11,6 +11,7 @@ import {
   type StringControlKind,
 } from './terminal-controls';
 import {
+  boundedCwdValue,
   cwdFromOsc1337,
   cwdFromOsc633,
   cwdFromOsc7,
@@ -109,13 +110,6 @@ const OSC99_PENDING_TTL_MS = 60_000;
 const OSC99_MAX_PENDING_IDS = 64;
 const TITLE_LIMIT = 256;
 const BODY_LIMIT = 4096;
-// The shell-reported command line (`OSC 633 ; E`, `OSC 133 ; C`). Bounded and
-// sanitized like every other value that comes off the wire and is then
-// *retained*: it is re-tokenized on every header derivation and is the key
-// `dor ensure --restart` matches on, and its decoding actively re-introduces
-// control characters that the emit-side escaping had removed
-// (`docs/specs/terminal-state.md` → Shell-integration injection). See `commandLineEvents`;
-// the cap is `COMMAND_LINE_LIMIT`.
 /** The longest `OSC 52` payload offered, in base64 characters; longer is
  *  dropped. Under {@link OSC_INCOMPLETE_LIMIT} with room for the introducer, so
  *  how the PTY splits its reads never changes the answer. */
@@ -161,9 +155,17 @@ export class TerminalProtocolParser {
   // Retain only a split ESC terminator/cancel, never the oversized payload.
   private discarding: { heldEsc: string } | null = null;
   private osc99Pending = new Map<string, Osc99PendingNotification>();
+  /** The host of the last `OSC 1337;RemoteHost=[user@]host`, which iTerm2's
+   *  shell integration sends before each `CurrentDir=`: the directory it
+   *  reports is on that host. */
+  private remoteHost: string | undefined;
 
-  /** Resolves OSC 10/11/12 queries; null lets xterm.js handle the sequence. */
-  constructor(private readonly colorProvider?: TerminalColorProvider) {}
+  /**
+   * `colorProvider`: resolves OSC 10/11/12 queries; absent lets xterm.js handle
+   * the sequence. `localHost`: this machine's hostname, when known, so an OSC 7
+   * naming it is local.
+   */
+  constructor(private readonly colorProvider?: TerminalColorProvider, private readonly localHost?: string) {}
 
   /**
    * Whether a string control is streaming through to xterm.js right now, so a
@@ -317,12 +319,27 @@ export class TerminalProtocolParser {
     return heldEsc ? text.slice(0, -1) : text;
   }
 
+  private parseOsc1337(content: string): TerminalProtocolEvent[] | null {
+    // Forwarded subcommands are ImageAddon's; `null` passes them through.
+    if (oscDispositionAt(content, 0) === 'forward') return null;
+    const remoteHost = '1337;RemoteHost=';
+    if (content.startsWith(remoteHost)) {
+      const value = content.slice(remoteHost.length);
+      this.remoteHost = boundedCwdValue(value.slice(value.lastIndexOf('@') + 1));
+      return [];
+    }
+    const prefix = '1337;CurrentDir=';
+    if (!content.startsWith(prefix)) return [];
+    const cwd = cwdFromOsc1337(content.slice(prefix.length), undefined, this.remoteHost, this.localHost);
+    return cwd ? [{ kind: 'semantic', event: { type: 'cwd', cwd } }] : [];
+  }
+
   private parseOsc(content: string): TerminalProtocolEvent[] | null {
-    if (content === '7' || content.startsWith('7;')) return parseOsc7(content);
+    if (content === '7' || content.startsWith('7;')) return parseOsc7(content, this.localHost);
     if (content === '9' || content.startsWith('9;')) return this.parseOsc9(content);
     if (content === '133' || content.startsWith('133;')) return parseOsc133(content);
     if (content === '633' || content.startsWith('633;')) return parseOsc633(content);
-    if (content === '1337' || content.startsWith('1337;')) return parseOsc1337(content);
+    if (content === '1337' || content.startsWith('1337;')) return this.parseOsc1337(content);
     if (content === '0' || content.startsWith('0;')) return parseOscTitle(content, 'osc0');
     if (content === '2' || content.startsWith('2;')) return parseOscTitle(content, 'osc2');
     if (content === '99' || content.startsWith('99;')) return this.parseOsc99(content);
@@ -707,9 +724,9 @@ function findStringControlEnd(
   return { index, end: index, cancelled: true };
 }
 
-function parseOsc7(content: string): TerminalProtocolEvent[] {
+function parseOsc7(content: string, localHost: string | undefined): TerminalProtocolEvent[] {
   if (!content.startsWith('7;')) return [];
-  const cwd = cwdFromOsc7(content.slice(2));
+  const cwd = cwdFromOsc7(content.slice(2), undefined, localHost);
   return cwd ? [{ kind: 'semantic', event: { type: 'cwd', cwd } }] : [];
 }
 
@@ -920,15 +937,6 @@ function matchesPrefix(text: string, from: number, command: string): boolean {
   return true;
 }
 
-function parseOsc1337(content: string): TerminalProtocolEvent[] | null {
-  // Forwarded subcommands are ImageAddon's; `null` passes them through.
-  if (oscDispositionAt(content, 0) === 'forward') return null;
-  const prefix = '1337;CurrentDir=';
-  if (!content.startsWith(prefix)) return [];
-  const cwd = cwdFromOsc1337(content.slice(prefix.length));
-  return cwd ? [{ kind: 'semantic', event: { type: 'cwd', cwd } }] : [];
-}
-
 function parseOscTitle(content: string, source: TerminalTitle['source']): TerminalProtocolEvent[] {
   const prefix = source === 'osc0' ? '0;' : '2;';
   if (!content.startsWith(prefix)) return [];
@@ -1062,7 +1070,8 @@ function decodeBase64(input: string): string | null {
 }
 
 function appendLimited(existing: string, next: string, limit: number): string {
-  return truncateText(`${existing}${next}`, limit);
+  // Keep boundary whitespace until completion: trimming each chunk joins words.
+  return truncateText(`${existing}${next}`.replace(/[\x00-\x1f\x7f-\x9f]+/g, ' '), limit);
 }
 
 const DEVICE_ATTRIBUTE_PENDING_SUFFIXES = ['\x1b[>0', '\x1b[>', '\x1b[', '\x1b', '\x9b>0', '\x9b>', '\x9b'];

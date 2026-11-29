@@ -24,7 +24,7 @@ const BARE_WALL_SCOPE = '1';
 // A session name becomes a filesystem path (the daemon's socket dir), so both
 // halves are held to the charset `dor agent-browser --key` enforces CLI-side: the key
 // arrives over the control socket too, from clients that are not `dor`.
-const UNSAFE_SESSION_CHARS = /[^A-Za-z0-9._-]/g;
+const UNSAFE_SESSION_CHARS = /[^A-Za-z0-9_-]/g;
 
 /** Env var that overrides which agent-browser binary to run; shared so `dor agent-browser`
  * and the host key off the same name. */
@@ -202,23 +202,30 @@ export const BROWSER_PROVIDER_IDS = Object.keys(BROWSER_PROVIDERS) as BrowserAut
 /** An automated render mode: a provider's screencast or popout. */
 export type AutomatedRenderMode = (typeof BROWSER_PROVIDERS)[BrowserAutomationProvider]['modes'][BrowserPresentation];
 
-/** Every render mode a browser Surface can take; `iframe` is the embed. */
-export type SurfaceRenderMode = 'iframe' | AutomatedRenderMode;
+/** Every render mode a browser Surface can take: `iframe` is the embed,
+ *  `webview` a native view the host places over the pane, neither driven by a
+ *  provider. */
+export type SurfaceRenderMode = 'iframe' | 'webview' | AutomatedRenderMode;
 
-/** A render mode decoded: its provider and presentation, or the embed. */
+/** A render mode decoded: its provider and presentation, or one of the two
+ *  undriven renderers. */
 export type ParsedRenderMode =
   | { provider: BrowserAutomationProvider; presentation: BrowserPresentation; mode: AutomatedRenderMode }
-  | { provider: null; presentation: 'iframe'; mode: 'iframe' };
+  | { provider: null; presentation: 'iframe'; mode: 'iframe' }
+  | { provider: null; presentation: 'webview'; mode: 'webview' };
 
-const PARSED_MODES = new Map<string, ParsedRenderMode>(BROWSER_PROVIDER_IDS.flatMap((provider) =>
-  (Object.keys(BROWSER_PROVIDERS[provider].modes) as BrowserPresentation[]).map((presentation) => {
-    const mode = BROWSER_PROVIDERS[provider].modes[presentation];
-    return [mode, { provider, presentation, mode }] as const;
-  })));
+const PARSED_MODES = new Map<string, ParsedRenderMode>([
+  ...BROWSER_PROVIDER_IDS.flatMap((provider) =>
+    (Object.keys(BROWSER_PROVIDERS[provider].modes) as BrowserPresentation[]).map((presentation) => {
+      const mode = BROWSER_PROVIDERS[provider].modes[presentation];
+      return [mode, { provider, presentation, mode }] as const;
+    })),
+  ['webview', { provider: null, presentation: 'webview', mode: 'webview' }],
+]);
 const EMBED: ParsedRenderMode = { provider: null, presentation: 'iframe', mode: 'iframe' };
 
-/** Decode a render mode. Anything but an automated mode — `iframe`, an absent
- *  one, or an unknown persisted string — is the embed. */
+/** Decode a render mode. Anything but an automated mode or `webview` —
+ *  `iframe`, an absent one, or an unknown persisted string — is the embed. */
 export function parseRenderMode(mode: unknown): ParsedRenderMode {
   return (typeof mode === 'string' && PARSED_MODES.get(mode)) || EMBED;
 }
@@ -271,19 +278,19 @@ export function isBrowserProvider(value: unknown): value is BrowserAutomationPro
 }
 
 /**
- * Managed, scoped browser session name, `dormouse.<scope>.<key>`, for either
+ * Managed, scoped browser session name, `dormouse_<scope>_<key>`, for either
  * provider: the host passes the Workspace's id, or the scope a bare Wall mints
- * for itself; `dormouse.1.<key>` is what a caller with no host — `dor` outside
+ * for itself; `dormouse_1_<key>` is what a caller with no host — `dor` outside
  * Dormouse — names. The scope is what keeps one `--key default` per Workspace
  * from being one shared browser (`docs/specs/dor-browser.md` → Managed
  * identity).
  *
- * agent-browser session names become filesystem paths (the socket dir), so `/`
- * can't separate the namespace — the daemon fails to start; dots keep it
- * readable. Shared by `dor` (--key outside Dormouse) and the lib host (key
+ * agent-browser takes only letters, digits, `-` and `_` in a session name
+ * (from 0.41.1; it rejects a dot before starting anything), so `_` separates
+ * the namespace. Shared by `dor` (--key outside Dormouse) and the lib host (key
  * and GUI sessions).
  */
 export function sessionForKey(key: string, workspaceId?: string): string {
   const scope = workspaceId ? workspaceId.replace(UNSAFE_SESSION_CHARS, '-') : BARE_WALL_SCOPE;
-  return `dormouse.${scope}.${key.replace(UNSAFE_SESSION_CHARS, '-')}`;
+  return `dormouse_${scope}_${key.replace(UNSAFE_SESSION_CHARS, '-')}`;
 }

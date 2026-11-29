@@ -177,10 +177,10 @@ export function shouldParkOnMinimize(meta: LeafMeta): boolean {
   return meta.component === 'browser' || meta.component === 'tool';
 }
 
-/** The open terminal context's helper host, outlined by the selection ring with its source. */
-export type ContextHelper = { sourceId: string; element: HTMLElement; side: Edge };
-/** Places the open context's helper from one painted frame; null hides it from the ring. */
-export type ContextPlacer = (paint: ReadonlyMap<string, Frame>) => ContextHelper | null;
+/** The open terminal context's panel, outlined by the selection ring with its source. */
+export type ContextPanel = { sourceId: string; element: HTMLElement; side: Edge };
+/** Places the open context's panel from one painted frame; null hides it from the ring. */
+export type ContextPlacer = (paint: ReadonlyMap<string, Frame>) => ContextPanel | null;
 
 export type LathWallEngine = {
   /** The underlying headless store — the state machine + geometry every state op and
@@ -189,12 +189,12 @@ export type LathWallEngine = {
   store: LathWallStore;
 
   // --- animation (docs/specs/tiling-engine.md → "Animation") ---
-  /** The headless motion core the HTML adapter drives from its rAF loop. Created
-   *  with a 0 duration under reduced motion, so the same code path snaps instantly. */
+  /** The headless motion core the HTML adapter drives from its rAF loop. Its
+   *  duration is 0 under reduced motion, so the same code path snaps instantly. */
   animator: LathAnimator;
   /** The kill-fade duration (ms) the Wall waits before committing `remove`. Equals
-   *  the animator duration (0 under reduced motion). */
-  exitMs: number;
+   *  the animator duration (0 under reduced motion), read now. */
+  readonly exitMs: number;
   /** Begin a leaf's exit fade (phase 1 of a kill); `shrinkTowardBottomRight` also
    *  collapses it toward its bottom-right corner (the last-pane kill). Idempotent. */
   markDying(id: string, opts?: { shrinkTowardBottomRight?: boolean }): void;
@@ -208,13 +208,13 @@ export type LathWallEngine = {
    *  without a store commit (`markDying`, `setContextPlacer`). Returns an unsubscribe. */
   subscribeWake(cb: () => void): () => void;
   /** Register the open context's placer (null on unmount) and wake the tick loop, so
-   *  the helper is repainted and chrome re-measures it. */
+   *  the panel is repainted and chrome re-measures it. */
   setContextPlacer(placer: ContextPlacer | null): void;
   /** LathHost's paint calls this with the frames it just wrote, before `notifyFrames`,
-   *  so chrome measures the helper where it is painted. */
+   *  so chrome measures the panel where it is painted. */
   placeContext(paint: ReadonlyMap<string, Frame>): void;
-  /** The helper the last paint placed, or null. */
-  contextHelper(): ContextHelper | null;
+  /** The context panel the last paint placed, or null. */
+  contextPanel(): ContextPanel | null;
 
   // --- reads / projections over the store ---
   /** Visible leaves in tree pre-order, each with its meta title + params. Parked
@@ -251,8 +251,9 @@ export function createLathWallEngine(
 
   // 0 when motion must be instant (reduced motion, or the Argos snapshot run's animate=false),
   // so entry/exit/tween all collapse to instant through the very same code path.
-  // Tests inject a fixed duration (or 0) via `opts`.
-  const durationMs =
+  // Tests inject a fixed duration (or 0) via `opts`. Read per motion, so an OS
+  // reduced-motion toggle applies at once, as it does to the ring.
+  const durationMs = (): number =>
     opts?.durationMs ?? (motionIsInstant() ? 0 : LATH_MOTION_MS);
   const animator = createAnimator({ durationMs, easing: LATH_EASING });
 
@@ -261,13 +262,13 @@ export function createLathWallEngine(
   const frameListeners = new Set<(settled: boolean) => void>();
   const wakeListeners = new Set<() => void>();
   let contextPlacer: ContextPlacer | null = null;
-  let contextHelper: ContextHelper | null = null;
+  let contextPanel: ContextPanel | null = null;
 
   return {
     store,
 
     animator,
-    exitMs: durationMs,
+    get exitMs() { return durationMs(); },
     markDying(id, markOpts) {
       // The animator owns dying state (idempotent per id); wake the tick loop, since
       // a fade starts no store commit and so fires no retarget effect.
@@ -291,9 +292,9 @@ export function createLathWallEngine(
       for (const l of wakeListeners) l();
     },
     placeContext(paint) {
-      contextHelper = contextPlacer?.(paint) ?? null;
+      contextPanel = contextPlacer?.(paint) ?? null;
     },
-    contextHelper: () => contextHelper,
+    contextPanel: () => contextPanel,
 
     listPanes() {
       const meta = snapshot().leafMeta;

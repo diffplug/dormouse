@@ -14,10 +14,8 @@ import {
   MobileGestureConfirmDialog,
   MobileGestureRadialMenu,
 } from '../components/MobileGestureRadialMenu';
-import {
-  flattenScenario,
-  type FakeScenario,
-} from '../lib/platform';
+import type { FakeScenario } from '../lib/platform';
+import { flattenScenario } from './fake-scenarios';
 import {
   completeMobileGesture,
   displayOriginAwayFromThumb,
@@ -324,13 +322,6 @@ export const ComposerPassword: Story = {
     await userEvent.click(canvas.getByRole('checkbox', { name: 'Password' }));
     await userEvent.type(canvas.getByLabelText('Password', { selector: 'input[type="password"]' }), 'hunter2');
   },
-};
-
-export const NonInteractivePhoneMockup: Story = {
-  args: {
-    interactive: false,
-  },
-  render: (args) => <StoryFrame {...args} />,
 };
 
 export const CursorTouchAvailable: Story = {

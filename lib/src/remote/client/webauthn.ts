@@ -11,6 +11,20 @@
 
 import { fromBase64Url, toBase64Url, utf8Encode, type PasskeyAssertion } from 'remote-lib-common';
 
+/**
+ * Shown when the passkey prompt is dismissed or times out. WebAuthn rejects
+ * both as a `NotAllowedError` whose message is the browser's own sentence
+ * (Chromium's ends in a spec URL), so it is replaced by this one.
+ */
+export const PASSKEY_CANCELLED_MESSAGE = 'The passkey request was cancelled or timed out. Try again.';
+
+/** A prompt's rejection, with a dismissal or timeout as {@link PASSKEY_CANCELLED_MESSAGE}. */
+function passkeyPromptError(error: unknown): unknown {
+  return error instanceof DOMException && error.name === 'NotAllowedError'
+    ? new Error(PASSKEY_CANCELLED_MESSAGE)
+    : error;
+}
+
 /** Shown when this device already holds a passkey the Relay has registered. */
 export const PASSKEY_ALREADY_REGISTERED_MESSAGE =
   'This device already has a passkey for this Relay. Sign in with it instead.';
@@ -43,11 +57,12 @@ export function isPasskeyAlreadyRegistered(err: unknown): boolean {
 
 /**
  * The name a registered passkey shows in the platform's passkey manager: the
- * app and the Relay it signs in to, never the account id, which is the
- * credential's opaque `user.id` alone.
+ * account's email where the Relay sent one, so one phone's passkeys for two
+ * accounts read apart, else the app and the Relay it signs in to. Never the
+ * account id, which is the credential's opaque `user.id` alone.
  */
-export function passkeyUserName(rpId: string): string {
-  return `Dormouse Pocket (${rpId})`;
+export function passkeyUserName(rpId: string, accountEmail?: string): string {
+  return accountEmail ? `${accountEmail} (Dormouse.sh)` : `Dormouse Pocket (${rpId})`;
 }
 
 /** The result of a passkey registration, ready for `POST /api/setup/finish`. */
@@ -65,13 +80,15 @@ export interface WebAuthnClient {
   /**
    * Create a passkey for `accountId`. Pass `excludeCredentialIds` (base64url,
    * from `SetupBeginResponse`) to stop the authenticator minting a duplicate of
-   * a credential the Relay already holds.
+   * a credential the Relay already holds, and `accountEmail` (also from it)
+   * to name the passkey by its account.
    */
   registerPasskey(
     challenge: string,
     rpId: string,
     accountId: string,
     excludeCredentialIds?: readonly string[],
+    accountEmail?: string,
   ): Promise<PasskeyRegistration>;
   /**
    * Get an assertion bound to `challenge`. Pass `allowCredentials` (base64url
@@ -118,6 +135,7 @@ async function registerPasskey(
   rpId: string,
   accountId: string,
   excludeCredentialIds: readonly string[] = [],
+  accountEmail?: string,
 ): Promise<PasskeyRegistration> {
   const credential = (await navigator.credentials.create({
     publicKey: {
@@ -125,8 +143,8 @@ async function registerPasskey(
       rp: { id: rpId, name: 'Dormouse' },
       user: {
         id: toBufferSource(utf8Encode(accountId)),
-        name: passkeyUserName(rpId),
-        displayName: passkeyUserName(rpId),
+        name: passkeyUserName(rpId, accountEmail),
+        displayName: passkeyUserName(rpId, accountEmail),
       },
       pubKeyCredParams: [{ type: 'public-key', alg: -7 }],
       excludeCredentials: excludeCredentialIds.map((id) => ({
@@ -141,8 +159,10 @@ async function registerPasskey(
       },
       attestation: 'none',
     },
+  }).catch((error: unknown) => {
+    throw passkeyPromptError(error);
   })) as PublicKeyCredential | null;
-  if (!credential) throw new Error('passkey creation was cancelled');
+  if (!credential) throw new Error(PASSKEY_CANCELLED_MESSAGE);
   const response = credential.response as AuthenticatorAttestationResponse;
   const spki = response.getPublicKey();
   if (!spki) throw new Error('authenticator did not return a public key (ES256 required)');
@@ -176,8 +196,10 @@ async function getAssertion(
       })),
       userVerification: 'preferred',
     },
+  }).catch((error: unknown) => {
+    throw passkeyPromptError(error);
   })) as PublicKeyCredential | null;
-  if (!credential) throw new Error('passkey assertion was cancelled');
+  if (!credential) throw new Error(PASSKEY_CANCELLED_MESSAGE);
   const response = credential.response as AuthenticatorAssertionResponse;
   return {
     credentialId: credential.id,

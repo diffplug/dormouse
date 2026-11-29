@@ -1,9 +1,11 @@
+import { deliverPtyInput } from './pty-input-delivery';
+import { SEND_INPUT_TIMEOUT_MS, type PtyInputEvent } from '../../../../dor/src/input-events';
 import { BROWSER_PROVIDER_IDS } from 'dor-lib-common/browser-providers';
 import { BROWSER_REQUEST_TIMEOUT_MS, type BrowserRequest, type BrowserResult } from './browser-automation';
 import { applyLiveToolEvents } from '../tool-events';
 import { offerProgramCopy } from '../mouse-selection';
 import type { TerminalContextRequest, TerminalContextInfo } from '../terminal-context-types';
-import type { IframeProxyResult, OpenPort, PlatformAdapter, PtyDataDetail, PtyInfo, BurrowLink, SpawnPtyOptions, ToolControlResult, ToolHostRequest, WritePtyOptions } from './types';
+import type { IframeProxyResult, OpenPort, PlatformAdapter, PtyDataHandler, PtyInfo, BurrowLink, SpawnPtyOptions, ToolControlResult, ToolHostRequest, WritePtyOptions } from './types';
 import { openPortRequestTimeoutMs, SURFACE_ID_RESERVE_TIMEOUT_MS, TERMINAL_CONTEXT_TIMEOUT_MS } from './types';
 import { createBurrowLinkClient } from '../../host/remote/link-client';
 import { createAlertClient, type AlertClientMethods } from '../../host/alert-client';
@@ -16,7 +18,7 @@ import { setDefaultShellOpts } from '../shell-defaults';
 import { setHostShown } from '../host-shown';
 import { embedderOrigins } from '../embedder-origins';
 import {
-  applyTerminalSemanticEvents,
+  applyLiveTerminalSemanticEvents,
 } from '../terminal-state-store';
 import { markSessionTouched } from '../terminal-store';
 import { installSurfaceIdPool, maxSurfaceNumber } from '../surface-ids';
@@ -26,6 +28,8 @@ import { HOST_MESSAGE_TOKEN_FIELD, isHostMessage, readHostMessageToken } from '.
 import { parseReplay } from './replay-parse';
 import { cancelDorControlRequest, dispatchDorControlRequest } from './dor-control-dispatch';
 import type { VSCodeWorkbenchCommand } from '../vscode-keybindings';
+import { PtyDataDispatch } from '../pty-flow';
+import { coalesceCwds } from './coalesce-cwds';
 
 /**
  * What `awaitHostReply` settles with when its caller's own deadline fired and
@@ -58,7 +62,7 @@ export class VSCodeAdapter implements PlatformAdapter {
   // at webview boot — so a later same-document write can't move the goalposts.
   // Every `message` listener below checks it before reading anything else.
   private readonly hostMessageToken = readHostMessageToken();
-  private dataHandlers = new Set<(detail: PtyDataDetail) => void>();
+  private readonly ptyData = new PtyDataDispatch((id, chars) => this.acknowledgePtyData(id, chars));
   private exitHandlers = new Set<(detail: { id: string; exitCode: number }) => void>();
   private listHandlers = new Set<(detail: { ptys: PtyInfo[] }) => void>();
   private replayHandlers = new Set<(detail: { id: string; data: string }) => void>();
@@ -126,9 +130,7 @@ export class VSCodeAdapter implements PlatformAdapter {
       if (!msg.type) return;
 
       if (msg.type === 'pty:data') {
-        for (const handler of this.dataHandlers) {
-          handler({ id: msg.id, data: msg.data, textData: msg.textData });
-        }
+        this.ptyData.deliver({ id: msg.id, data: msg.data, textData: msg.textData });
       } else if (msg.type === 'pty:exit') {
         for (const handler of this.exitHandlers) {
           handler({ id: msg.id, exitCode: msg.exitCode });
@@ -147,7 +149,7 @@ export class VSCodeAdapter implements PlatformAdapter {
       } else if (msg.type === 'terminal:toolEvents') {
         applyLiveToolEvents(msg.id, msg.events ?? []);
       } else if (msg.type === 'terminal:semanticEvents') {
-        applyTerminalSemanticEvents(msg.id, msg.events ?? []);
+        applyLiveTerminalSemanticEvents(msg.id, msg.events ?? []);
       } else if (msg.type === 'terminal:clipboardOffer') {
         if (typeof msg.text === 'string') offerProgramCopy(msg.id, msg.text);
       } else if (msg.type === 'terminal:clientInput') {
@@ -269,13 +271,6 @@ export class VSCodeAdapter implements PlatformAdapter {
     }, maxSurfaceNumber(restored ? [restored] : []));
   }
 
-  shutdown(): void {
-    // The extension host handles PTY cleanup, but nothing there will answer a
-    // command or an await this webview is still holding once it goes away.
-    this.burrowClient.dispose();
-    this.alerts.dispose();
-  }
-
   /** The extension host owns shell selection here; the webview never lists shells. */
   async getAvailableShells(): Promise<{ name: string; path: string; args?: string[] }[]> {
     return [];
@@ -296,7 +291,11 @@ export class VSCodeAdapter implements PlatformAdapter {
   }
 
   writePty(id: string, data: string, options?: WritePtyOptions): void {
-    this.vscode.postMessage({ type: 'pty:input', id, data, paced: options?.paced, userInput: options?.userInput, launch: options?.launch });
+    this.vscode.postMessage({ type: 'pty:input', id, data, userInput: options?.userInput, launch: options?.launch });
+  }
+
+  sendPtyInput(id: string, events: readonly PtyInputEvent[], signal?: AbortSignal): Promise<void> {
+    return deliverPtyInput(inputId => this.requestResponse<{ delivered?: boolean; error?: string }>('pty:sendInput', 'pty:inputDone', { id, events, inputId }, msg => msg, SEND_INPUT_TIMEOUT_MS), inputId => this.vscode.postMessage({ type: 'pty:cancelInput', id, inputId }), signal);
   }
 
   resizePty(id: string, cols: number, rows: number): void {
@@ -307,12 +306,13 @@ export class VSCodeAdapter implements PlatformAdapter {
     this.vscode.postMessage({ type: 'pty:kill', id });
   }
 
-  getCwd(id: string): Promise<string | null> {
-    return this.requestResponse('pty:getCwd', 'pty:cwd', { id }, (msg) => msg.cwd);
+  async getCwd(id: string): Promise<string | null> {
+    return (await this.getCwds([id]))[id] ?? null;
   }
 
-  /** One round trip and one pty-host scan for every pane a save probes. */
-  async getCwds(ids: string[]): Promise<Record<string, string | null>> {
+  /** One round trip and one pty-host scan for every pane a save probes —
+   *  across every save landing at the same moment (`coalesceCwds`). */
+  private readonly cwdBatch = coalesceCwds(async (ids) => {
     const result = await this.requestResponse<Record<string, string | null>>(
       'pty:getCwds', 'pty:cwds', { ids },
       (msg) => msg.cwds as Record<string, string | null>,
@@ -320,15 +320,14 @@ export class VSCodeAdapter implements PlatformAdapter {
       2500,
     );
     return result ?? {};
+  });
+
+  getCwds(ids: string[]): Promise<Record<string, string | null>> {
+    return this.cwdBatch(ids);
   }
 
   async getOpenPorts(id: string): Promise<OpenPort[]> {
-    const result = await this.requestResponse<OpenPort[]>(
-      'pty:getOpenPorts', 'pty:openPorts', { id },
-      (msg) => msg.ports as OpenPort[],
-      openPortRequestTimeoutMs(1, 2),
-    );
-    return result ?? [];
+    return (await this.getOpenPortsMany([id]))[id] ?? [];
   }
 
   async getOpenPortsMany(ids: string[]): Promise<Record<string, OpenPort[]>> {
@@ -413,12 +412,16 @@ export class VSCodeAdapter implements PlatformAdapter {
     this.vscode.postMessage({ type: 'iframe:releaseProxy', lease });
   }
 
-  onPtyData(handler: (detail: PtyDataDetail) => void): void {
-    this.dataHandlers.add(handler);
+  onPtyData(handler: PtyDataHandler): void {
+    this.ptyData.add(handler);
   }
 
-  offPtyData(handler: (detail: PtyDataDetail) => void): void {
-    this.dataHandlers.delete(handler);
+  offPtyData(handler: PtyDataHandler): void {
+    this.ptyData.delete(handler);
+  }
+
+  acknowledgePtyData(id: string, chars: number): void {
+    this.vscode.postMessage({ type: 'pty:ack', id, chars });
   }
 
   onPtyExit(handler: (detail: { id: string; exitCode: number }) => void): void {

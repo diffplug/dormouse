@@ -1,5 +1,6 @@
 import { useEffect, type ReactNode } from "react";
 import {
+  isRouteErrorResponse,
   Links,
   Meta,
   Outlet,
@@ -7,8 +8,10 @@ import {
   ScrollRestoration,
   useLocation,
   useMatches,
+  useRouteError,
   type MetaArgs,
 } from "react-router";
+import SiteErrorPage from "./components/SiteErrorPage";
 import { siteMeta } from "./lib/site-meta";
 import { trackPageview, type SiteRouteHandle } from "./lib/site-analytics";
 import { FONT_READY_SCRIPT, FONT_READY_STYLE } from "./lib/font-ready";
@@ -69,4 +72,15 @@ function usePageviews() {
 export default function Root() {
   usePageviews();
   return <Outlet />;
+}
+
+/**
+ * A page that failed, or a 404 a route throws: the site's header and a way
+ * home, in place of the framework's bare error. An unknown path is the
+ * catch-all route's (pages/NotFound.tsx), not this.
+ */
+export function ErrorBoundary() {
+  const error = useRouteError();
+  const notFound = isRouteErrorResponse(error) && error.status === 404;
+  return <SiteErrorPage heading={notFound ? "There is no page here." : "This page failed to load."} />;
 }

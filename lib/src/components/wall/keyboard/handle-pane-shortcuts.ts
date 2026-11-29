@@ -2,24 +2,30 @@ import { acknowledgeSession, dismissSessionAlert, toggleSessionTodo } from '../.
 import { hasTerminal } from 'dor/commands/types';
 import { surfaceKindFromParams } from '../browser-surface';
 import { isWorkspaceSelection } from '../wall-types';
-import { ARROW_OPPOSITES, isArrowKey, type NavHistoryRef, type WallKeyboardCtx } from './types';
+import type { ContextMode } from '../wall-context';
+import { ARROW_OPPOSITES, commandKey, isArrowKey, type NavHistoryRef, type WallKeyboardCtx } from './types';
 
-/** Open the terminal context revealed from the pane header's bottom-left
- *  corner. Browser-surface panes carry no `data-pane-header-for`, so the lookup
- *  misses and the caller's key is a consumed no-op — the spec'd behavior for
- *  surfaces with no header context menu. */
-function openHeaderContext(ctx: WallKeyboardCtx, id: string): void {
+/** Open the terminal context in `mode`, revealed from the pane header's
+ *  bottom-left corner. Browser-surface panes carry no `data-pane-header-for`, so
+ *  the lookup misses and the caller's key is a consumed no-op — the spec'd
+ *  behavior for surfaces with no header context menu. */
+function openHeaderContext(ctx: WallKeyboardCtx, id: string, mode: ContextMode): void {
   const header = document.querySelector<HTMLElement>(`[data-pane-header-for="${CSS.escape(id)}"]`);
   if (!header) return;
   const rect = header.getBoundingClientRect();
-  ctx.openTerminalContext(id, { x: rect.left, y: rect.bottom });
+  ctx.openTerminalContext(id, { origin: { x: rect.left, y: rect.bottom }, mode });
 }
+
+/** The command keys that open the terminal context, each in its mode. */
+const CONTEXT_OPEN_KEYS: Readonly<Record<string, ContextMode>> = { '?': 'properties', '!': 'aux' };
+/** Bindings Option or AltGr may print on non-US keyboards. */
+const SYMBOL_KEYS = ['|', '%', '"', ...Object.keys(CONTEXT_OPEN_KEYS)];
 
 /** Keep aligned with the pane handlers below. Workspace selections consume
  *  these keys; an omitted key returns unhandled without dispatching a pane action,
  *  and a printable one raises the stray-key prompt.
  *  Pinned by the independent key list in handle-pane-navigation.test.ts. */
-export const PANE_VERB_KEYS: ReadonlySet<string> = new Set(['Enter', '|', '%', '-', '"', 'k', 'x', ',', 'm', 'd', 't', 'a', 'z', '>']);
+export const PANE_VERB_KEYS: ReadonlySet<string> = new Set(['Enter', '|', '%', '-', '"', 'k', 'x', ',', 'm', 'd', 't', 'a', 'z', ...Object.keys(CONTEXT_OPEN_KEYS)]);
 
 /** Command-mode shortcuts acting on the selected pane or Door. The binding
  *  table is `docs/specs/shortcuts.md`; the behavior is `docs/specs/layout.md`. */
@@ -30,11 +36,12 @@ export function handlePaneShortcuts(
 ): boolean {
   // Option and AltGr can print the symbol bindings on non-US keyboards.
   // Plain host chords still do not become pane actions; Cmd/Ctrl arrows are explicit.
-  const printedSymbol = e.altKey && ['|', '%', '"', '>'].includes(e.key);
+  const printedSymbol = e.altKey && SYMBOL_KEYS.includes(e.key);
   if ((e.altKey && !printedSymbol) || ((e.metaKey || (e.ctrlKey && !printedSymbol)) && !isArrowKey(e.key))) return false;
   const sid = ctx.selectedIdRef.current;
+  const key = commandKey(e);
   // Reopen acts on the Window, so it answers whatever is selected.
-  if (e.key === 'u') {
+  if (key === 'u') {
     e.preventDefault();
     e.stopPropagation();
     ctx.reopenClosed();
@@ -42,7 +49,7 @@ export function handlePaneShortcuts(
   }
   // Workspace chrome never dispatches pane verbs.
   if (isWorkspaceSelection(ctx.selectedTypeRef.current)) {
-    if (!PANE_VERB_KEYS.has(e.key) && !(isArrowKey(e.key) && (e.metaKey || e.ctrlKey))) return false;
+    if (!PANE_VERB_KEYS.has(key) && !(isArrowKey(key) && (e.metaKey || e.ctrlKey))) return false;
     e.preventDefault();
     e.stopPropagation();
     return true;
@@ -50,7 +57,7 @@ export function handlePaneShortcuts(
 
   // Entering passthrough, from a pane or through its Door, is a human gesture
   // that acknowledges the Session (`docs/specs/alert.md` -> Engagement).
-  if (e.key === 'Enter' && sid) {
+  if (key === 'Enter' && sid) {
     e.preventDefault();
     e.stopPropagation();
     if (ctx.selectedTypeRef.current === 'door') {
@@ -64,26 +71,26 @@ export function handlePaneShortcuts(
     return true;
   }
 
-  if (e.key === '|' || e.key === '%') {
+  if (key === '|' || key === '%') {
     e.preventDefault();
     e.stopPropagation();
     ctx.wallActionsRef.current.onSplitH(sid, 'keyboard');
     return true;
   }
 
-  if (e.key === '-' || e.key === '"') {
+  if (key === '-' || key === '"') {
     e.preventDefault();
     e.stopPropagation();
     ctx.wallActionsRef.current.onSplitV(sid, 'keyboard');
     return true;
   }
 
-  if (isArrowKey(e.key) && (e.metaKey || e.ctrlKey)) {
+  if (isArrowKey(key) && (e.metaKey || e.ctrlKey)) {
     e.preventDefault();
     e.stopPropagation();
     if (!sid || ctx.selectedTypeRef.current !== 'pane') return true;
 
-    const dir = e.key;
+    const dir = key;
     const hist = navHistory.current;
     let targetId: string | null = null;
     if (hist && hist.at === sid && ARROW_OPPOSITES[dir] === hist.direction && ctx.nav.hasPane(hist.fromId)) {
@@ -106,14 +113,14 @@ export function handlePaneShortcuts(
     return true;
   }
 
-  if ((e.key === 'k' || e.key === 'x') && sid) {
+  if ((key === 'k' || key === 'x') && sid) {
     e.preventDefault();
     e.stopPropagation();
     ctx.requestKill(sid);
     return true;
   }
 
-  if (e.key === ',' && sid) {
+  if (key === ',' && sid) {
     e.preventDefault();
     e.stopPropagation();
     // Only a visible terminal or Tool header mounts the rename editor. Setting the
@@ -123,7 +130,7 @@ export function handlePaneShortcuts(
     return true;
   }
 
-  if ((e.key === 'm' || e.key === 'd') && sid) {
+  if ((key === 'm' || key === 'd') && sid) {
     e.preventDefault();
     e.stopPropagation();
     if (ctx.selectedTypeRef.current === 'door') {
@@ -135,32 +142,33 @@ export function handlePaneShortcuts(
     return true;
   }
 
-  if (e.key === 't' && sid && ctx.selectedTypeRef.current === 'pane') {
+  if (key === 't' && sid && ctx.selectedTypeRef.current === 'pane') {
     e.preventDefault();
     e.stopPropagation();
     toggleSessionTodo(sid);
     return true;
   }
 
-  if (e.key === 'a' && sid && ctx.selectedTypeRef.current === 'pane') {
+  if (key === 'a' && sid && ctx.selectedTypeRef.current === 'pane') {
     e.preventDefault();
     e.stopPropagation();
     dismissSessionAlert(sid);
-    openHeaderContext(ctx, sid);
+    openHeaderContext(ctx, sid, 'properties');
     return true;
   }
 
-  if (e.key === 'z' && sid) {
+  if (key === 'z' && sid) {
     e.preventDefault();
     e.stopPropagation();
     ctx.wallActionsRef.current.onZoom(sid);
     return true;
   }
 
-  if (e.key === '>' && sid && ctx.selectedTypeRef.current === 'pane') {
+  const contextMode = CONTEXT_OPEN_KEYS[key];
+  if (contextMode && sid && ctx.selectedTypeRef.current === 'pane') {
     e.preventDefault();
     e.stopPropagation();
-    openHeaderContext(ctx, sid);
+    openHeaderContext(ctx, sid, contextMode);
     return true;
   }
 

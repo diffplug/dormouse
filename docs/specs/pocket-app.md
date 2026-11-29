@@ -5,11 +5,10 @@
 
 ## The seam: the remote session is a platform adapter
 
-`lib` renders every Dormouse surface through a `PlatformAdapter`, whose PTY core — `requestInit`/`onPtyList` resume path included — maps one-to-one onto the remote-api v1 terminal protocol:
+`lib` renders every Dormouse surface through a `PlatformAdapter`, whose PTY core maps one-to-one onto the remote-api v1 terminal protocol:
 
 | PlatformAdapter          | remote-api                              |
 | ------------------------ | --------------------------------------- |
-| `onPtyList`              | `directory.snapshot`                    |
 | attach semantics         | `surface.attach` (attach-is-the-resize) |
 | `onPtyData`              | `terminal.data`, both projections        |
 | `writePty`               | `terminal.write`, minus renderer replies |
@@ -24,7 +23,7 @@ Pocket is:
 
 **Scanning is the only way in** — no setup password, no typed credential; the code on the computer's screen is both account setup and pairing.
 
-**A QR the native camera opened is origin bootstrap only.** The `#pair?` fragment is erased before the first render, and on any later `hashchange`, parsed or not; nothing is retained, no call is made, the token is not spent, and the auth screen asks for a scan from inside Pocket. **An installed iOS Pocket can never receive a scanned hash** — Camera opens Safari, a different partition. (rationale)
+**A QR the native camera opened is origin bootstrap only.** The `#pair?` fragment is erased before the first render, and on any later `hashchange`, parsed or not; nothing is retained, no call is made, the token is not spent, and the first screen asks for a scan from inside Pocket. **An installed iOS Pocket can never receive a scanned hash** — Camera opens Safari, a different partition. (rationale)
 
 **Must parse scanned or pasted text with `parsePairingInvitationUrl`, never navigate** ([relay.md](./relay.md) owns the grammar; rationale). **Must keep invitations in memory only, clearing them on every terminal outcome.** **Must discard parses finishing after Cancel or teardown.**
 
@@ -35,18 +34,20 @@ flowchart TD
   T{session token?}
   T -- no --> U{prior passkey use?}
   U -- no --> G["setup({ setupToken }), which signs in"]
-  U -- yes --> I[signin]
+  U -- yes --> B[POST /api/setup/begin]
+  B -- "code's account holds none of this browser's passkeys" --> G
+  B -- holds one --> I[signin]
   I -- 404 --> G
   I -- ok --> R[POST /api/setup/retire]
   T -- yes --> R
   R -- session expired --> U
-  R & I & G -- fails --> X[abort]
+  R & B & I & G -- fails --> X[abort]
   R --> P[pair]
   G --> P
   P -- approved --> C[connect]
 ```
 
-**A phone registering nothing spends its code at `POST /api/setup/retire`**, preventing later registration with a photographed QR. **An expired Relay session returns to sign-in with its code**, unspent by the session gate. **Only a sign-in refused 404 falls back to registering** (rationale). Pairing follows [remote-security-model.md](./remote-security-model.md) → Pairing, and **the two digits appear before the outcome and remain until it arrives**. **Must close the relay socket on cancellation and suppress ceremony failures, including rejections**, except expired sessions and unavailable passkeys still return to sign-in. (rationale) **A refused token is reported, never folded away**: `SETUP_TOKEN_INVALID_ERROR` becomes `SetupTokenInvalidError`, whose recovery is a new code on the computer.
+**A phone registering nothing spends its code at `POST /api/setup/retire`**, preventing later registration with a photographed QR. **An expired Relay session returns to sign-in with its code**, unspent by the session gate. **A returning browser registers when `setupBegin`'s `existingCredentialIds` hold none of its passkeys** (a second Hosted account's code). **Otherwise only a sign-in refused 404 falls back to registering** (rationale). **A retire refused for a code `setupBegin` accepts under another account is `SetupCodeOtherAccountError`**: sign out, not a new code. Pairing follows [remote-security-model.md](./remote-security-model.md) → Pairing, and **the two digits appear before the outcome and remain until it arrives**. **Must close the relay socket on cancellation and suppress ceremony failures, including rejections**, except expired sessions and unavailable passkeys still return to sign-in. (rationale) **A refused token is reported, never folded away**: `SETUP_TOKEN_INVALID_ERROR` becomes `SetupTokenInvalidError`, whose recovery is a new code on the computer.
 
 **Runtimes are gated, not degraded**: `probeNoiseSupport` runs before sign-in, setup, pairing, or connection; `false` renders a fixed upgrade requirement instead.
 
@@ -62,13 +63,12 @@ flowchart TD
 * **Must settle fire-and-forget PTY failures and release subscriptions that arrive after disposal**; a disposed adapter never restarts or delivers events.
 * **Must serialize attachment transitions**, completing stale detaches before another attachment to the same surface starts.
 * **Must close an authorized connection when `hello` or adapter initialization fails, or the wall's current attachment fails; report on the Burrows list.**
-* **`PtyInfo.alive` is `entry.alive`, never derived from `entry.exitCode`** — the latter is the last command's shell-integration status.
 * **An absent `terminal.closed` exit code maps to `-1`, not `0`** — the local path's sentinel.
 * **Exited surfaces stay in the directory** with `alive:false`, so the wall filters them out of selectable sessions and the active-pane default.
 
 **The pinned record picks a row's primary action.** The Burrows view lists the `KnownBurrowV1` records (no record, no row), stamped online from `GET /api/burrows`, offering Connect alone or **Pair again** alone. **Nothing asks the Burrow**: only an authenticated `pairing-required` outcome moves a row, dropping local authorization without discarding the pin (rationale).
 
-**A record of the signed-in account the Relay's list no longer names is removed**, marked only off a `GET /api/burrows` that succeeded; a listed offline Burrow, and another account's record, keep the offline row. **Must bind removal checks to the account that started the list read.** Its row reads `BURROW_REMOVED_COPY` for the deployment Pocket read (`docs/specs/remote-network.md` -> "Anywhere") and offers **Forget** alone, which is Remove. **A Connect answered `BURROW_UNAVAILABLE_MESSAGE` re-reads the list**, showing that copy instead where the Burrow is gone; a failed re-read keeps the original.
+**A record of the signed-in account the Relay's list no longer names is removed**, marked only off a `GET /api/burrows` that succeeded; a listed offline Burrow, and another account's record, keep the offline row. **Must bind removal checks to the account that started the list read.** Its row reads `BURROW_REMOVED_COPY` for the deployment Pocket read (`docs/specs/remote-network.md` -> "Anywhere") and offers **Forget** alone, which is Remove without its question. **Remove asks first**: only the computer can undo it. **A Connect answered `BURROW_UNAVAILABLE_MESSAGE` re-reads the list**, showing that copy instead where the Burrow is gone; a failed re-read keeps the original.
 
 Source of truth: `PlatformAdapter` in `lib/src/lib/platform/types.ts`; `App` in `lib/src/remote/pocket-app/App.tsx`; `takePairingHash` in `lib/src/remote/pocket-app/pair-link.ts`; `PocketClient` in `lib/src/remote/client/pocket-client.ts`; `RemotePtyAdapter` in `lib/src/remote/client/remote-adapter.ts`.
 

@@ -1,8 +1,9 @@
 /**
- * The shared token bucket. Its two consumers — the Burrow's crypto budget
- * (`lib/src/remote/burrow/burrow-runtime.ts`) and the Relay's Burrow-enrollment
- * admission (`relay/src/app.ts`) — pin their own wiring; what this file pins
- * is the refill arithmetic both rely on.
+ * The shared token bucket. Its consumers — the Burrow's crypto budgets
+ * (`lib/src/remote/burrow/burrow-runtime.ts`,
+ * `lib/src/remote/burrow/one-time-runtime.ts`) and the Relay's
+ * Burrow-enrollment admission (`relay/src/app.ts`) — pin their own wiring;
+ * what this file pins is the refill arithmetic they all rely on.
  */
 
 import { test } from 'node:test';
@@ -30,12 +31,14 @@ test('the bucket admits one burst, then refills one token per interval', () => {
   assert.equal(bucket.take(), 1_000);
 });
 
-test('a backwards clock refills nothing', () => {
+test('a backwards clock refills nothing, and costs at most one interval', () => {
   const clock = makeClock();
   const bucket = new TokenBucket({ capacity: 1, refillIntervalMs: 1_000, now: clock.now });
   assert.equal(bucket.take(), null);
   clock.advance(-10_000);
   assert.equal(bucket.take(), 1_000);
+  clock.advance(1_000);
+  assert.equal(bucket.take(), null);
 });
 
 test('a bucket that would never refuse is refused at construction', () => {

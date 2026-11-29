@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// @vitest-environment-options {"url":"https://hosted.example.test/login?signin"}
+// @vitest-environment-options {"url":"https://hosted.example.test/login"}
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -12,6 +12,7 @@ import { presentedLines } from "../server/disclosure";
 import { CHECKOUT_CLOSED, ENROLLMENT_POLL_INTERVAL_S, PRICE_CHANGED, TERMS_VERSION, VOICE_DAILY_CAP, termsArchiveUrl } from "../server/policy-constants";
 import { NOT_ENTITLED_ERROR } from "../../remote-lib-common/src/remote/wire.ts";
 import { MODEL_WITHDRAWAL_FORM, WITHDRAWAL_STATEMENT } from "../../website/src/lib/hosted-withdrawal";
+import { FOUNDING_LADDER } from "../../website/src/lib/hosted-pricing";
 
 vi.mock("./api", async (original) => ({
   ...await original<typeof import("./api")>(),
@@ -44,7 +45,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   vi.setSystemTime(NOW);
   vi.resetAllMocks();
-  history.replaceState(null, "", "/login?signin");
+  history.replaceState(null, "", "/login");
   sessionStorage.clear();
   localStorage.clear();
   vi.mocked(api.getSession).mockResolvedValue(null);
@@ -184,6 +185,25 @@ it("lists each computer by the name it enrolled under, else its short id, and ea
   ]);
 });
 
+it("an account without a plan sees its computers and passkeys only while it has some", async () => {
+  vi.mocked(api.getSession).mockResolvedValue(login());
+  vi.mocked(api.getHostedVoice).mockResolvedValue({ entitled: false, on: false });
+  await mount(null);
+  const sections = () => [...container.querySelectorAll("section[aria-labelledby]")].map((section) => section.getAttribute("aria-labelledby"));
+  expect(sections()).not.toContain("computers");
+  expect(sections()).not.toContain("passkeys");
+  expect(container.textContent).toContain("Natural Voice and remote control are not available yet.");
+
+  const enrolledAt = new Date(NOW).toISOString();
+  vi.mocked(api.getComputers).mockResolvedValue([{ burrowId: "kept-computer-id", label: "studio", enrolledAt }]);
+  vi.mocked(api.getPasskeys).mockResolvedValue([{ credentialId: "one", label: "iPhone", createdAt: enrolledAt, burrowId: null }]);
+  await act(async () => root.unmount());
+  root = createRoot(container);
+  await mount(null);
+  expect(sections()).toEqual(expect.arrayContaining(["computers", "passkeys"]));
+  expect(container.querySelector("section[aria-labelledby=computers] button")?.textContent).toBe("Remove");
+});
+
 it("an approval that completes after a newer link opened keeps the newer code", async () => {
   vi.mocked(api.getSession).mockResolvedValue(login());
   let resolve!: () => void;
@@ -201,6 +221,24 @@ it("an approval that completes after a newer link opened keeps the newer code", 
   vi.mocked(api.approveEnrollment).mockResolvedValue();
   await approve();
   expect(api.approveEnrollment).toHaveBeenLastCalledWith("9PRW-H3NC", undefined, "47");
+});
+
+describe("a rate-limited code send", () => {
+  beforeEach(async () => {
+    vi.mocked(api.post).mockRejectedValue(new api.RateLimitedError("Too many attempts. Wait a minute before trying again."));
+    await mount(null);
+    await input("email", "member@example.com");
+    await submit();
+  });
+  it("asks the user to wait, without offering to retry a connection", () => {
+    expect(container.querySelector("[role=alert]")?.textContent).toContain("Too many attempts.");
+    expect(container.textContent).not.toContain("Retry connection");
+  });
+  it("drops the error once the user switches to a code they already have", async () => {
+    await click("I already have a code");
+    expect(container.querySelector("#code")).not.toBeNull();
+    expect(container.textContent).not.toContain("Too many attempts.");
+  });
 });
 
 describe("Natural Voice confirmation", () => {
@@ -250,20 +288,61 @@ describe("an account with no plan", () => {
     expect(container.querySelector("#confirm-digits")).toBeNull();
     expect(noPlanShown()).toBe(true);
     expect(button("Don’t approve").disabled).toBe(false);
-    const plans = container.querySelector<HTMLAnchorElement>('a[href="https://dormouse.sh/hosted/?ref=hosted-no-plan#pricing"]')!;
-    // In another tab, so this one keeps the code that lives only in memory.
-    expect(plans.target).toBe("_blank");
-    // Natural Voice has no self-hosted equivalent; a Relay does.
-    expect(container.querySelectorAll('a[href="https://dormouse.sh/self-host/"]').length).toBe(purpose === "remote" ? 2 : 0);
+    // The Hosted page's three cards; Free is self-hosting, in another tab, so
+    // this one keeps the code that lives only in memory.
+    expect(buyButton("Hosted monthly")).not.toBeNull();
+    expect(buyButton("Founding")).not.toBeNull();
+    const selfHost = [...container.querySelectorAll<HTMLAnchorElement>("a")].find((a) => a.textContent === "Self-host")!;
+    expect(selfHost.href).toBe("https://dormouse.sh/self-host/");
+    expect(selfHost.target).toBe("_blank");
   });
 
-  it("offers a lapsed founder the list price, never founding", async () => {
+  it("never offers a lapsed founder founding", async () => {
     vi.mocked(api.getHostedVoice).mockResolvedValue({ entitled: false, on: false });
     vi.mocked(api.getBilling).mockResolvedValue({ ...NO_PLAN, founding: null, foundingLapsed: true });
     await mount(ENROLLMENT);
     expect(noPlanShown()).toBe(true);
-    expect(container.textContent).not.toContain("Founding price");
-    expect(container.textContent).toContain("$100/year");
+    expect(buyButton("Hosted monthly")).not.toBeNull();
+    expect(buyButton("Founding")).toBeNull();
+  });
+
+  it("tells a lapsed founder why a card's checkout is at the list price", async () => {
+    vi.mocked(api.getHostedVoice).mockResolvedValue({ entitled: false, on: false });
+    vi.mocked(api.getBilling).mockResolvedValue({ ...NO_PLAN, founding: null, foundingLapsed: true });
+    await mount(ENROLLMENT);
+    await act(async () => buyButton("Hosted monthly")!.click());
+    expect(container.querySelector('input[name="plan"]')).toBeNull();
+    expect(text()).toContain("subscribing again is at the list price");
+  });
+
+  it("offers founding at the server's open cohort, the price checkout charges", async () => {
+    vi.mocked(api.getHostedVoice).mockResolvedValue({ entitled: false, on: false });
+    vi.mocked(api.getBilling).mockResolvedValue({ ...NO_PLAN, founding: { cohort: 1, seatsLeft: 3 } });
+    await mount(ENROLLMENT);
+    expect(text()).toContain(`3 of 100 seats left at $${FOUNDING_LADDER[1]}`);
+  });
+
+  it("buys a plan from its card, carrying the no-plan ref", async () => {
+    vi.mocked(api.getHostedVoice).mockResolvedValue({ entitled: false, on: false });
+    vi.mocked(api.getBilling).mockResolvedValue(NO_PLAN);
+    await mount(ENROLLMENT);
+    await act(async () => buyButton("Hosted monthly")!.click());
+    // The card chose: checkout names that plan alone, with no others to pick.
+    expect(container.querySelector('input[name="plan"]')).toBeNull();
+    expect(text()).toContain("Hosted monthly$10/month");
+    await tick("agree-terms");
+    await tick("agree-renewal");
+    await click("Continue to payment");
+    expect(api.startCheckout).toHaveBeenCalledWith("monthly", 10, "hosted-no-plan");
+    await click("Back to the plans");
+    expect(buyButton("Founding")).not.toBeNull();
+  });
+
+  it("says checkout is closed when a card's button is pressed before it opens", async () => {
+    vi.mocked(api.getHostedVoice).mockResolvedValue({ entitled: false, on: false });
+    await mount(ENROLLMENT);
+    await act(async () => buyButton("Founding")!.click());
+    expect(text()).toContain(CHECKOUT_CLOSED);
   });
 
   it("is told when the approval is refused for want of a plan", async () => {
@@ -345,6 +424,7 @@ const FOUNDING: BillingSummary = {
   consent: { termsVersion: TERMS_VERSION, consentedAt: "2026-10-21T12:00:00Z" },
 };
 const text = () => container.textContent!;
+const buyButton = (plan: string) => container.querySelector<HTMLButtonElement>(`button[aria-label="Buy ${plan}"]`);
 
 describe("checkout", () => {
   const heading = () => container.querySelector("h1")?.textContent;
@@ -564,14 +644,6 @@ describe("the plan section", () => {
     // The page reads the plan again, with the name gone.
     expect(text()).toContain("You left the founders row.");
     expect(text()).not.toContain("Leave the founders row");
-  });
-
-  it("sends an account with no plan, enrolling, to checkout in another tab once it is open", async () => {
-    vi.mocked(api.getHostedVoice).mockResolvedValue({ entitled: false, on: false });
-    vi.mocked(api.getBilling).mockResolvedValue(NO_PLAN);
-    await mount(ENROLLMENT);
-    const plans = container.querySelector<HTMLAnchorElement>('a[href="/checkout?ref=hosted-no-plan"]')!;
-    expect(plans.target).toBe("_blank");
   });
 });
 

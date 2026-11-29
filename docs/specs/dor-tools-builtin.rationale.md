@@ -24,7 +24,7 @@ MDXEditor parses with `micromark-extension-mdx-md`, which disables CommonMark's 
 
 MDXEditor 4.3 parses `<!-- … -->` and discards it, and trims and re-serializes the whole document on export; without the comment node and style detection, saving a typical README after a one-word edit deleted its comments and rewrote every `-` bullet as `*` (measured 2026-10).
 
-Issue #1254 (2026-10) exposed unconditional bracket escaping, literal angle brackets changing spelling across rich/source imports, and blank lines inserted after every heading. Serializer options keep simple labels and per-heading spacing without retaining a parallel source tree, while entity-encoding text brackets survives MDX JSX parsing. Code and HTML still use their own serializers. MDXEditor also leaves its initial-normalization flag set after a failed import; treating source changes as edits after that failure permits repair and save.
+Issue #1254 (2026-10) exposed unconditional bracket escaping, literal angle brackets changing spelling across rich/source imports, and blank lines inserted after every heading. Serializer options keep simple labels and per-heading spacing without retaining a parallel source tree, while entity-encoding a text `<` survives MDX JSX parsing; a `>` cannot start JSX, and encoding it rewrote every `->` citation in this repository's specs. MDXEditor's always-loaded `==highlight==` serializer escapes every `=`, which broke `$a = b$` math and TOML front matter. Code and HTML still use their own serializers. MDXEditor also leaves its initial-normalization flag set after a failed import; treating source changes as edits after that failure permits repair and save.
 
 Image sizes live in the document because GitHub shows an `<img>` without a `width` pixel for pixel: a Retina screenshot shown here at its recorded scale but left unsized in the file came out twice as large on GitHub. Writing the width on paste keeps the two renderings alike (2026-10).
 
@@ -44,7 +44,7 @@ Each page POST is its own connection, so two can arrive out of order. In a live 
 
 ## Editing files
 
-Monaco 0.57 vendors DOMPurify 3.4.15 inside its ESM sources, so overriding its npm dependency would leave the viewer's sanitizer unchanged. The 0.58.0-dev prereleases from 20261103 on vendor 3.4.17 as well as declaring it, fixing the five DOMPurify alerts tracked in #1574; this is a temporary pin until a stable Monaco release contains that fix (verified from the published tarballs, 2026-11).
+Monaco 0.57 vendors DOMPurify 3.4.15 inside its ESM sources, so overriding its npm dependency would leave the viewer's sanitizer unchanged. The 0.58.0 prereleases (the dev builds from 20261103 on, and 0.58.0-rc.2) vendor 3.4.17 as well as declaring it, fixing the five DOMPurify alerts tracked in #1574; this is a temporary pin until a stable Monaco release contains that fix (verified from the published tarballs, 2026-11).
 
 Windows tests in 2026-10 (Node 22.22.3) showed an atomic Node rename failing with EPERM while the raw grant retained a descriptor. A protected owner-only document also acquired its parent directory's broader DACL after the ordinary rename path. Native replacement succeeded with the original grant still open and retained the document ACL. [Microsoft's ReplaceFileW contract](https://learn.microsoft.com/windows/win32/api/winbase/nf-winbase-replacefilew) records the metadata and ACL merge; ignoring merge errors would weaken the permission guarantee.
 

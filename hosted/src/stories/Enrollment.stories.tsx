@@ -23,12 +23,17 @@ export const NoPlan: Story = {
   },
 };
 export const NoPlanVoice: Story = { args: { ...Voice.args, noPlan: true } };
-/** Billing open: the plans link opens checkout on this origin, in another tab. */
+/** Billing open: a card's buy button opens checkout for its plan on this page. */
 export const NoPlanCheckoutOpen: Story = {
   args: { noPlan: true, billing: NO_PLAN },
   play: async ({ canvasElement }) => {
     const canvas = await settledFrame(canvasElement);
-    await expect(canvas.getByRole("link", { name: "See Hosted plans" })).toHaveAttribute("href", "/checkout?ref=hosted-no-plan");
+    // Pressed directly: the button unmounts as it is pressed, which the
+    // instrumented focus of a user click cannot follow across the frame.
+    canvas.getByRole("button", { name: "Buy Founding" }).click();
+    // The card chose, so checkout names Founding alone.
+    await expect(await canvas.findByRole("button", { name: "Continue to payment" })).toBeDisabled();
+    await expect(canvas.queryByRole("radio")).toBeNull();
   },
 };
 export const InvalidLink: Story = { args: { enrolling: { code: null } } };

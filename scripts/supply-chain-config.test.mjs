@@ -5,7 +5,7 @@ import { readRepoFile } from './lint-kit.mjs';
 
 // The mechanical bullets of docs/specs/security-supply-chain.md ->
 // "Bundled runtime" and "Cooldown and alerts", read off the files that carry
-// them, and the Stripe SDK's update gate (hosted/README.md -> "Move the
+// them, the Tauri crate's cargo cooldown, and the Stripe SDK's update gate (hosted/README.md -> "Move the
 // Stripe API version"). Each case below plants one violation in an in-memory copy and requires
 // `check` to report it, so a rule here that stops judging goes red.
 
@@ -16,13 +16,15 @@ const real = () => ({
   release: readRepoFile('.github/workflows/release.yml'),
   ci: readRepoFile('.github/workflows/ci.yml'),
   zizmor: readRepoFile('.github/zizmor-requirements.txt'),
+  cargo: readRepoFile('standalone/src-tauri/.cargo/config.toml'),
 });
 
 const PGSTENCIL = ['pgstencil', '@pgstencil/*'];
 const PGSTENCIL_RULE = ['pgstencil', '@pgstencil/**'];
 const MANAGERS = ['npm', 'cargo', 'github-actions'];
-/** Hosted's packages whose update moves the Stripe API version the webhook accepts. */
-const STRIPE_PINNED = ['stripe', '@pgstencil/stripe'];
+/** Hosted's package updates that move the Stripe API major release the webhook endpoint must be at:
+ * a stripe major. Its minors and patches stay within one major release, which the webhook accepts. */
+const STRIPE_GATED = { stripe: ['major'] };
 const UPDATE_TYPES = ['patch', 'minor', 'major'];
 
 /** Whether Renovate's `packageRules`, applied in order, leave an npm update of
@@ -91,13 +93,18 @@ function check(files) {
   for (const manager of renovate.enabledManagers ?? []) {
     for (const key of ['includePaths', 'ignorePaths']) if (renovate[manager]?.[key] !== undefined) fail(`Renovate limits ${manager} with ${key}`);
   }
-  for (const name of STRIPE_PINNED) {
-    const ungated = UPDATE_TYPES.filter((update) => !needsApproval(renovate, name, update));
+  for (const [name, updates] of Object.entries(STRIPE_GATED)) {
+    const ungated = updates.filter((update) => !needsApproval(renovate, name, update));
     if (ungated.length) fail(`Renovate updates ${name} in hosted without dashboard approval (${ungated.join(', ')})`);
   }
   const alerts = renovate.vulnerabilityAlerts;
   if (!alerts || !hasCooldown(alerts.minimumReleaseAge)) fail('Renovate vulnerabilityAlerts does not set a whole-day cooldown explicitly');
   if (alerts?.enabled !== true || !Array.isArray(alerts.schedule) || alerts.schedule.length !== 0) fail('Renovate vulnerabilityAlerts must be enabled without a schedule');
+
+  // The key must sit in the `[registry]` table for cargo to read it.
+  const registry = files.cargo.match(/^\[registry\]\s*\n((?:(?!\[).*\n?)*)/m)?.[1] ?? '';
+  const cargoAge = registry.match(/^global-min-publish-age\s*=\s*"([^"]*)"\s*$/m)?.[1];
+  if (!hasCooldown(cargoAge)) fail(`standalone/src-tauri/.cargo/config.toml registry.global-min-publish-age is ${cargoAge}, not whole days`);
 
   const pkg = JSON.parse(files.pkg);
   if (!/^\d+\.\d+\.\d+$/.test(pkg.devEngines?.runtime?.version ?? '') || pkg.devEngines?.runtime?.name !== 'node') {
@@ -140,6 +147,9 @@ for (const [name, mutate, expected] of [
   ['the pnpm cooldown shortened', text('workspace', 'minimumReleaseAge: 1440', 'minimumReleaseAge: 60'), 'minimumReleaseAge is 60'],
   ['the pnpm cooldown removed', text('workspace', 'minimumReleaseAge: 1440\n', ''), 'minimumReleaseAge is undefined'],
   ['another package exempted from the pnpm cooldown', text('workspace', '  - pgstencil\n', '  - pgstencil\n  - lodash\n'), 'also exempts lodash'],
+  ['the cargo cooldown shortened', text('cargo', '"1 day"', '"12 hours"'), 'global-min-publish-age is 12 hours'],
+  ['the cargo cooldown removed', text('cargo', 'global-min-publish-age = "1 day"\n', ''), 'global-min-publish-age is undefined'],
+  ['the cargo cooldown outside [registry]', text('cargo', '[registry]\n', '[registries.crates-io]\n'), 'global-min-publish-age is undefined'],
   ['a Renovate rule drops the cooldown for everything', json('renovate', (r) => r.packageRules.push({ matchManagers: ['npm'], minimumReleaseAge: null })), 'drops the cooldown'],
   ['a Renovate rule drops the cooldown for another package', json('renovate', (r) => r.packageRules.push({ matchManagers: ['npm'], matchPackageNames: ['pgstencil', 'left-pad'], minimumReleaseAge: null })), 'drops the cooldown'],
   ['cargo disabled in Renovate', json('renovate', (r) => { r.enabledManagers = r.enabledManagers.filter((m) => m !== 'cargo'); }), 'does not enable cargo'],
@@ -173,9 +183,8 @@ for (const [name, mutate, expected] of [
   ['zizmor by range', (files) => { files.zizmor = files.zizmor.replace(/zizmor==[\d.]+/, 'zizmor>=1.30'); }, 'does not pin zizmor exactly'],
   ['zizmor installed without hashes', text('ci', '--require-hashes ', ''), 'does not install zizmor'],
   ['actionlint unverified', text('ci', 'sha256sum -c', 'true'), 'actionlint at an exact version'],
-  ['the Stripe gate removed', json('renovate', (r) => { r.packageRules = r.packageRules.filter((x) => !x.matchPackageNames?.includes('stripe')); }), 'updates stripe in hosted without dashboard approval (patch, minor)'],
-  ['the Stripe gate limited to majors', json('renovate', (r) => { r.packageRules.find((x) => x.matchPackageNames?.includes('stripe')).matchUpdateTypes = ['major']; }), 'updates @pgstencil/stripe in hosted without dashboard approval (patch, minor)'],
-  ['a later rule lifts the Stripe gate', json('renovate', (r) => { r.packageRules.push({ matchManagers: ['npm'], matchPackageNames: ['@pgstencil/**'], dependencyDashboardApproval: false }); }), 'updates @pgstencil/stripe in hosted without dashboard approval (patch, minor, major)'],
+  ['every major gate removed', json('renovate', (r) => { r.packageRules = r.packageRules.filter((x) => x.dependencyDashboardApproval !== true); }), 'updates stripe in hosted without dashboard approval (major)'],
+  ['a later rule lifts the Stripe gate', json('renovate', (r) => { r.packageRules.push({ matchManagers: ['npm'], matchPackageNames: ['stripe'], dependencyDashboardApproval: false }); }), 'updates stripe in hosted without dashboard approval (major)'],
 ]) {
   test(`reports: ${name}`, () => {
     const files = real();

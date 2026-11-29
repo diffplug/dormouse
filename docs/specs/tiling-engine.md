@@ -72,7 +72,7 @@ Drags use pointer events only, never HTML5 DnD, so they are drivable from CDP. *
 
 A pane drag starts on a leaf's header, and **never while zoomed or during a sash drag**. The press has already run the header's click path, so a drag begins from passthrough on that pane (rationale). Drops surface as proposals the Wall commits: drag start moves selection onto the dragged pane, a candidate drop `move`s it, and a release below the wall minimizes it with its token. Escape, pointer cancellation, a real window blur (`docs/specs/layout.md` → Corner cases #2), or a release on nothing cancels, and a Door stays. **Must shield every `<iframe>` from the pointer during a pane, Door, sash, or Workspace tab drag**, so Tool and browser panes drag and resize like terminals (`shieldFrames` in `lib/src/lib/frame-shield.ts`). **Must delegate Workspace-strip pane drops to `docs/specs/layout.md` → Moving Surfaces between Workspaces** before local hit-testing.
 
-A Door drag-out yields no swap. Its drop inserts the Surface at the hit-tested position — **the token is not consulted, because the user chose the position**.
+A Door drag-out **never starts while zoomed** and yields no swap. Its drop inserts the Surface at the hit-tested position — **the token is not consulted, because the user chose the position**.
 
 Source of truth: `createDragController` in `lib/src/components/wall/lath-drag-controller.ts`.
 
@@ -95,7 +95,7 @@ flowchart TD
   NO --> AL
 ```
 
-- A leaf removed from a two-child split whose survivor is a single leaf always degrades to neighbor (50/50), since the collapse erases the fingerprinted parent. A root-leaf removal reaches only fallback.
+- A two-child split's lone-leaf survivor keeps exact, at its weight, while it is the root or its parent crosses the token's edge; else neighbor. A root-leaf removal reaches only fallback.
 - A survivor that is a split subtree keeps exact, so `A | (B over C)` restores beside the whole `B/C` column rather than inside it — including after that subtree flattened into its grandparent; a changed group degrades to neighbor.
 - **Must reject malformed restore tokens without changing the tree.** **Must ignore a Door token naming another Surface.** Reattach fallback: [layout.md](layout.md#reattach-click-door-entermd-on-door-or-drag-out).
 - **Must supply a live `fallbackRef` when the exact and neighbor tiers fail in a nonempty tree.**
@@ -104,14 +104,14 @@ Source of truth: `RestoreToken` / `restore` in `lib/src/lib/lath/ops.ts`.
 
 ## Parked leaves
 
-A parked leaf is mounted by the adapter but absent from the split tree: its DOM survives while it lays out nothing, paints nothing, and takes no input. It exists for Surfaces whose state lives in the DOM — an `<iframe>`'s document, a screencast canvas — where a plain remove turns reattach into a reload. A parked leaf still carries a token: parking decides whether DOM survives, the token where it lands.
+A parked leaf is mounted by the adapter but absent from the split tree: its DOM survives while it lays out nothing, paints nothing, and takes no pointer input. It exists for Surfaces whose state lives in the DOM — an `<iframe>`'s document, a screencast canvas — where a plain remove turns reattach into a reload. A parked leaf still carries a token: parking decides whether DOM survives, the token where it lands.
 
 - **Every minimize doors, whatever the Surface kind; only a park also keeps the DOM.** **Must park browser and Tool Surfaces** (`shouldParkOnMinimize`), unlike terminals, whose persistent xterm instance remounts without replay ([glossary.md → View](glossary.md#view)). A Surface may also be born as a Door (`dor split` / `dor ensure` targeting another Door), with no pane to detach.
 - **Parking must be one commit**: an id absent from both the tree and the parked set for even one render unmounts the leaf and loses its DOM state, so every re-admitting op unparks in the same commit.
 - **One `leafMeta` map holds every leaf the Wall owns**, laid out or Doored, so **no Door record carries a metadata copy that can go stale**: title and params writes reach a Doored leaf by the same path as a visible one, and every reader goes through `lath.getMeta(id)` (rationale).
-- **A parked leaf keeps its last rect** and renders there hidden and inert, so the guest never sees a zero-extent viewport (rationale).
-- **Parked is a visibility signal**: it reaches the body as `PaneProps.parked` ([Pane props contract](#pane-props-contract)), so a minimized `agent-browser-screencast` releases viewer resources while keeping its daemon session.
-- **Never evict parked browser or Tool DOM to enforce a count limit** — retention is unbounded until reattach or Surface destruction (rationale). Parking covers minimized browser and Tool Surfaces only: a hidden Workspace parks nothing (`docs/specs/layout.md` → Workspace lifecycle).
+- **A parked leaf keeps its last rect**, hidden, never zero-extent to its guest (rationale). **Must never let a parked leaf's page keep the keyboard** or select its Surface: focus landing there returns to the Wall (rationale).
+- **Parked is a visibility signal**, reaching the body as `PaneProps.parked` ([Pane props contract](#pane-props-contract)).
+- **Never evict parked browser or Tool DOM to enforce a count limit** — retention is unbounded until reattach or Surface destruction (rationale). A hidden Workspace parks nothing (`docs/specs/layout.md` → Workspace lifecycle).
 
 Source of truth: `minimizePane` in `lib/src/components/Wall.tsx`; `doorLeaf` in `lib/src/components/wall/lath-wall-store.ts`.
 

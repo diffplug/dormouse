@@ -8,10 +8,12 @@ import { mintSurfaceId, resetSurfaceIdPool } from '../surface-ids';
 
 const terminalStateStoreMocks = vi.hoisted(() => ({
   applyTerminalSemanticEvents: vi.fn(),
+  applyLiveTerminalSemanticEvents: vi.fn(),
 }));
 
 vi.mock('../terminal-state-store', () => ({
   applyTerminalSemanticEvents: terminalStateStoreMocks.applyTerminalSemanticEvents,
+  applyLiveTerminalSemanticEvents: terminalStateStoreMocks.applyLiveTerminalSemanticEvents,
 }));
 
 const terminalThemeMocks = vi.hoisted(() => ({
@@ -39,6 +41,7 @@ import { HOST_MESSAGE_TOKEN_FIELD, HOST_MESSAGE_TOKEN_GLOBAL } from '../vscode-m
 import { VSCodeAdapter } from './vscode-adapter';
 import { MANAGED_VOICE_GLOBAL } from '../vscode-managed-voice-global';
 import { BROWSER_REQUEST_TIMEOUT_MS } from './browser-automation';
+import { PTY_ACK_BATCH_CHARS } from '../pty-flow';
 
 /** Stand-in for the per-boot token the extension host injects at webview boot. */
 const BURROW_TOKEN = 'test-host-message-token';
@@ -110,6 +113,17 @@ describe('VSCodeAdapter PTY exit handling', () => {
     adapter.killPty('pane-1');
 
     expect(postMessage).toHaveBeenCalledWith({ type: 'pty:kill', id: 'pane-1' });
+  });
+
+  // docs/specs/transport.md -> "Output flow control".
+  it('acknowledges a chunk to the extension host once the terminal that took it has parsed it', () => {
+    const adapter = new VSCodeAdapter();
+    let parsed: (() => void) | undefined;
+    adapter.onPtyData((_detail, claim) => { parsed = claim!(); });
+    windowTarget.dispatchEvent(hostMessage({ type: 'pty:data', id: 'pane-1', data: 'x'.repeat(PTY_ACK_BATCH_CHARS) }));
+    expect(postMessage).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'pty:ack' }));
+    parsed!();
+    expect(postMessage).toHaveBeenCalledWith({ type: 'pty:ack', id: 'pane-1', chars: PTY_ACK_BATCH_CHARS });
   });
 
   it('pushes resolved theme colors to the extension host on init and on theme change', () => {
@@ -297,8 +311,8 @@ describe('VSCodeAdapter PTY exit handling', () => {
     windowTarget.dispatchEvent(hostMessage({ type: 'terminal:semanticEvents', id: 'pane-1', events }));
     void adapter;
 
-    expect(terminalStateStoreMocks.applyTerminalSemanticEvents).toHaveBeenCalledTimes(1);
-    expect(terminalStateStoreMocks.applyTerminalSemanticEvents).toHaveBeenCalledWith('pane-1', events);
+    expect(terminalStateStoreMocks.applyLiveTerminalSemanticEvents).toHaveBeenCalledTimes(1);
+    expect(terminalStateStoreMocks.applyLiveTerminalSemanticEvents).toHaveBeenCalledWith('pane-1', events);
   });
 
   it('counts a remote Client\'s input as touching the Session', () => {
@@ -336,8 +350,8 @@ describe('VSCodeAdapter PTY exit handling', () => {
     new VSCodeAdapter();
     windowTarget.dispatchEvent(hostMessage(wirePayload));
 
-    expect(terminalStateStoreMocks.applyTerminalSemanticEvents).toHaveBeenCalledTimes(1);
-    expect(terminalStateStoreMocks.applyTerminalSemanticEvents).toHaveBeenCalledWith('pane-1', hostEvents);
+    expect(terminalStateStoreMocks.applyLiveTerminalSemanticEvents).toHaveBeenCalledTimes(1);
+    expect(terminalStateStoreMocks.applyLiveTerminalSemanticEvents).toHaveBeenCalledWith('pane-1', hostEvents);
   });
 
   it('forwards shell replacement requests from the extension host', () => {
@@ -435,7 +449,7 @@ describe('VSCodeAdapter PTY exit handling', () => {
       expect(replays).toEqual([]);
       expect(exits).toEqual([]);
       expect(lists).toEqual([]);
-      expect(terminalStateStoreMocks.applyTerminalSemanticEvents).not.toHaveBeenCalled();
+      expect(terminalStateStoreMocks.applyLiveTerminalSemanticEvents).not.toHaveBeenCalled();
     });
 
     it('rejects a wrong token as firmly as a missing one', () => {
@@ -451,15 +465,17 @@ describe('VSCodeAdapter PTY exit handling', () => {
     it('guards request/response replies too, so a forged reply cannot beat the real one', async () => {
       const adapter = new VSCodeAdapter();
       const pending = adapter.getCwd('pane-1');
+      // The request leaves once the microtask other saves may join has drained.
+      await Promise.resolve();
 
       const [request] = postMessage.mock.calls[0] as [{ requestId: string }];
 
       // A forged reply matching type and requestId, racing ahead of the host's.
       windowTarget.dispatchEvent(forgedMessage({
-        type: 'pty:cwd', id: 'pane-1', cwd: '/attacker', requestId: request.requestId,
+        type: 'pty:cwds', cwds: { 'pane-1': '/attacker' }, requestId: request.requestId,
       }));
       windowTarget.dispatchEvent(hostMessage({
-        type: 'pty:cwd', id: 'pane-1', cwd: '/real/project', requestId: request.requestId,
+        type: 'pty:cwds', cwds: { 'pane-1': '/real/project' }, requestId: request.requestId,
       }));
 
       expect(await pending).toBe('/real/project');
@@ -594,15 +610,6 @@ describe('VSCodeAdapter remote host link', () => {
     expect(postMessage).toHaveBeenCalledWith({ type: 'peer:notify' });
   });
 
-  it('rejects what is still in flight when the webview shuts down', async () => {
-    // The extension host cleans up the PTYs, but nothing there will ever answer
-    // a command this webview is still holding.
-    const adapter = new VSCodeAdapter();
-    const pending = adapter.burrow.command('status');
-    adapter.shutdown();
-    await expect(pending).rejects.toThrow('burrow bridge closed');
-  });
-
   it('ignores an unauthenticated result, so framed content cannot settle a command', async () => {
     const adapter = new VSCodeAdapter();
     vi.useFakeTimers();
@@ -675,7 +682,7 @@ describe('VSCodeAdapter port deadline', () => {
     const request = postMessage.mock.calls.at(-1)![0];
     await vi.advanceTimersByTimeAsync(7500);
     const ports = [{ address: '127.0.0.1', port: 5173, pid: 1 }];
-    windowTarget.dispatchEvent(hostMessage({ type: 'pty:openPorts', requestId: request.requestId, ports }));
+    windowTarget.dispatchEvent(hostMessage({ type: 'pty:openPortsMany', requestId: request.requestId, ports: { 'pane-1': ports } }));
     expect(await answer).toEqual(ports);
   });
 
@@ -701,6 +708,8 @@ describe('VSCodeAdapter cwd probes', () => {
     vi.useFakeTimers();
     const adapter = new VSCodeAdapter();
     const answer = adapter.getCwds(['pane-1', 'pane-2']);
+    // The request leaves once the microtask other saves may join has drained.
+    await Promise.resolve();
     expect(postMessage).toHaveBeenCalledTimes(1);
     const request = postMessage.mock.calls.at(-1)![0];
     expect(request).toMatchObject({ type: 'pty:getCwds', ids: ['pane-1', 'pane-2'] });

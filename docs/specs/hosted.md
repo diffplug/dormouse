@@ -19,15 +19,15 @@ Every Worker but `dormouse-frames` answers `/api/health` and, but `dormouse-try`
 
 **Must keep serving `/account` on the account origin**: every desktop since v1.2.0 opens it by a hard-coded path.
 
-**Must run committed Better Auth migrations before deploying code that needs them, never during a Worker request.** Postgres is reached through an uncached Hyperdrive binding, one per Worker that binds one.
+**Must run committed Better Auth migrations before deploying code that needs them, never during a Worker request.**
 
-**Must grant `dormouse_relay` and `dormouse_voice` only what `hosted/server/runtime-roles.sql` lists, never default privileges**, so a new table needs a grant there; each reaches only its Worker's tables and the entitlement's user columns and `owner_access` view, the relay inserts approved voice tokens ("Managed voice"), and both add to the daily counts ("Metrics"). **Must bind each production Worker to its own Hyperdrive connecting as its role**: account `dormouse_app`, relay `dormouse_relay`, voice `dormouse_voice` (`PRODUCTION` in `hosted/scripts/production.mjs`).
+**Must grant `dormouse_relay` and `dormouse_voice` only what `hosted/server/runtime-roles.sql` lists, never default privileges**, so a new table needs a grant there. **Must bind each production Worker to its own uncached Hyperdrive connecting as its role**: account `dormouse_app`, relay `dormouse_relay`, voice `dormouse_voice` (`PRODUCTION` in `hosted/scripts/production.mjs`).
 
-**Must install released core, auth, and stripe packages from npm and commit their lockfile integrity hashes.** The installed packages' `dist/provenance.json` must name the same clean pgstencil commit; no runtime import depends on a sibling checkout. The auth and billing migrations remain owned by their packages; Dormouse's own tables migrate from `hosted/server/dormouse-migrations/`. **Never read `pgstencil_billing.accounts` or `checkouts`, or restate its access rule**: `@pgstencil/stripe`'s helpers and `owner_access` view answer those. **Never edit a merged migration**: a migrated database never reruns one, so append the next number (pinned by `hosted/server/tests/migrations.test.ts`).
+The pgstencil packages (core, auth, stripe) install from npm: `docs/specs/security-hosted.md` -> "Deployment boundary". The auth and billing migrations are owned by their packages; Dormouse's own tables migrate from `hosted/server/dormouse-migrations/`. **Never read `pgstencil_billing.accounts` or `checkouts`, or restate its access rule**: `@pgstencil/stripe`'s helpers and `owner_access` view answer those. **Never edit a merged migration**: a migrated database never reruns one, so append the next number (pinned by `hosted/server/tests/migrations.test.ts`).
 
 **Must declare every required peer dependency of the installed packages in `hosted/package.json`'s `dependencies`**, so they share Hosted's copy and Renovate updates them. **Never put an optional peer (pgstencil's tooling) in `dependencies`.**
 
-Source of truth: `WORKERS` in `hosted/scripts/workers.mjs`; `workerApp` in `hosted/server/worker-app.ts`; `verifyPackages` in `hosted/scripts/production.mjs`; `hosted/server/runtime-roles.sql`. Pinned by `hosted/server/tests/boundary.test.ts` and `hosted/server/tests/runtime-roles.test.ts`.
+Source of truth: `WORKERS` in `hosted/scripts/workers.mjs`; `workerApp` in `hosted/server/worker-app.ts`; `hosted/server/runtime-roles.sql`. Pinned by `hosted/server/tests/boundary.test.ts` and `hosted/server/tests/runtime-roles.test.ts`.
 
 ## Identity and login
 
@@ -37,23 +37,21 @@ Source of truth: `WORKERS` in `hosted/scripts/workers.mjs`; `workerApp` in `host
 
 **May create provider-only accounts without verified email.** Public email is null; pgstencil's internal placeholder is never a delivery address. Email-code login remains an access path to an account's canonical verified mailbox. No merge, email adoption, unlink, or account-recovery interface exists.
 
-**Must identify accounts by immutable user ID, never email.** Provider-only accounts keep their identity when a provider subsequently supplies email. Exceptions: `ADMIN_EMAIL` ("Entitlement") and `SIGN_IN_ALLOWLIST` (below).
+**Must identify accounts by immutable user ID, never email.** Provider-only accounts keep their identity when a provider subsequently supplies email. Exception: `ADMIN_EMAIL` ("Entitlement").
 
-**Must sign in only `SIGN_IN_ALLOWLIST`'s verified emails, in production, until launch.** A request naming another email is refused before a code is sent or an account created; on any read but a provider callback or the CSRF challenge, a login whose user is not a listed verified email has all its user's logins deleted before the auth handler answers. Signed out, the frontend shows its pre-launch notice instead of the sign-in form unless the URL carries `?signin` or a failed callback's `?error`, the page is `/checkout`, `/billing`, or `/closed`, or the account lookup failed. The test entry runs without the gate; previews and local development keep it off. Ends at launch (Future item 4).
-
-**Must enable providers explicitly in `OAUTH_PROVIDERS`.** The allowed set is GitHub, Google, Microsoft, and Apple. Missing paired credentials or unknown names fail closed; unused credentials enable nothing. Email uses Postmark in production and local capture in development.
+**Must enable providers explicitly in `OAUTH_PROVIDERS`.** Checks: `docs/specs/security-hosted.md` -> "Account boundary". Email uses Postmark in production and local capture in development.
 
 **Must discard provider tokens after identity verification and omit login tokens from browser JSON.** Cookies and upstream identity verification follow the packed adapter. Cookie reads: `docs/specs/security-hosted.md` -> "Origin boundary".
 
-Source of truth: `hosted/server/providers.js`; `authPolicy` / `providerBindings` in `hosted/server/policy.ts`; `prelaunchAuth` in `hosted/server/prelaunch.ts`.
+Source of truth: `hosted/server/providers.js`; `authPolicy` / `providerBindings` in `hosted/server/policy.ts`.
 
 ## Interface
 
 **Must link the account footer to the public Hosted privacy policy and terms.**
 
-**Must show configured sign-in methods only.** Login tokens never enter browser storage, and only public identity fields render, without provider images or external assets. **`/checkout` keeps only its plan and ref in `sessionStorage`, for ten minutes**, so they survive a provider's sign-in, which returns to `/account`.
+**Must show configured sign-in methods only.** Only public identity fields render. **`/checkout` keeps only its plan and ref in `sessionStorage`, for ten minutes**, so they survive a provider's sign-in, which returns to `/account`.
 
-**Must be built from the dormouse.sh reference pages' own design** (`lib/src/site/`), never a copy of it: their theme and picker, offered without the theme store, the site's Ubuntu faces served from Hosted's own origin, and the site header. It loads no marketing scripts or analytics.
+**Must be built from the dormouse.sh reference pages' own design** (`lib/src/site/`), never a copy of it: their theme and picker, offered without the theme store, the site's Ubuntu faces served from Hosted's own origin, and the site header.
 
 Source of truth: `App` in `hosted/src/App.tsx`; `takeCheckout` in `hosted/src/billing.ts`; `useDocsThemedBody` in `lib/src/site/docs-paint.ts`.
 
@@ -71,7 +69,7 @@ Source of truth: `termsRoutes` in `hosted/server/terms.ts`; `TERMS_VERSION` and 
 
 ## Entitlement
 
-**Must read the entitlement (`docs/specs/pricing.md` -> "Checkout and entitlement") on the server, per request, through one SQL predicate over the account's `"user"` row**, resolved with each bearer ("Relay").
+**Must read the entitlement (`docs/specs/pricing.md` -> "Checkout and entitlement") on the server, per request, through one SQL predicate over the account's `"user"` row**, in the query that resolves each bearer.
 
 - **Must entitle an account only while `@pgstencil/stripe`'s `owner_access` view grants it access**, by the database's clock: exactly one current subscription, `active` before its period end plus `RENEWAL_GRACE` (rationale) or `trialing` before its trial end, never a failed renewal. **Never entitle it while a payment dispute is open** ("Billing").
 - **Must entitle `ADMIN_EMAIL` as a standing comp** while it is the account's verified email, one of the exceptions to "never email" ("Identity and login"); nothing else may key on an address.
@@ -84,7 +82,7 @@ The account Worker bills through `@pgstencil/stripe` (`docs/specs/pricing.md` ->
 
 | Route | Credential | Success |
 |---|---|---|
-| `GET /api/billing` | login cookie | 200 `{ plan, price, active, until, renews, entitled, suspended, founding, foundingLapsed, founder, consent, withdrawal, withdrawn }`; `plan` names a subscription Stripe still holds; closed, 200 `{ closed: true }` |
+| `GET /api/billing` | login cookie | 200 `BillingSummary`, or `BillingClosed` while closed (`hosted/server/billing-summary.ts`) |
 | `POST /api/billing/checkout` | login cookie, exact `Origin`, JSON `{ plan, ref?, terms, autoRenew, price }` | 200 `{ url }` of Stripe Checkout |
 | `POST /api/billing/confirm` | login cookie, exact `Origin`, JSON `{ checkout }` | 200, the `GET` body |
 | `POST /api/billing/portal` | login cookie, exact `Origin` | 200 `{ url }` of the customer portal |
@@ -96,22 +94,21 @@ The account Worker bills through `@pgstencil/stripe` (`docs/specs/pricing.md` ->
 
 Errors are JSON `{ message }`. The cookie routes need no entitlement, answer 401 without a login, and cap a body at 4 KiB.
 
-- **Must keep billing closed without all five bindings**: the secrets `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET`, and the vars `STRIPE_PRICE_MONTHLY`, `STRIPE_PRICE_YEARLY`, and `STRIPE_PRICES_FOUNDING` (cohort order); closed, every cookie route past the login gate but `GET` and leaving the founders row answers 409 `CHECKOUT_CLOSED`, the webhook and the cohort read 503 `CHECKOUT_CLOSED`, and the resync reads nothing. **Must refuse a founding list whose length differs from `FOUNDING_LADDER`**, or a malformed or repeated Price. Live mode follows the key's prefix.
+- **Must keep billing closed without all five bindings**: the secrets `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET`, and the vars `STRIPE_PRICE_MONTHLY`, `STRIPE_PRICE_YEARLY`, and `STRIPE_PRICES_FOUNDING` (cohort order); closed, every cookie route past the login gate but `GET` and leaving the founders row answers 409 `CHECKOUT_CLOSED`, the webhook and the cohort read 503 `CHECKOUT_CLOSED`, and the resync reads nothing. **Must refuse a founding list whose length differs from `FOUNDING_LADDER`**, or a malformed or repeated Price. Live mode follows the key's prefix. Production preflight requires both secrets.
 - **Never offer a trial or Managed Payments; must enable Stripe Tax on every Checkout.**
 - **Never take a Price, customer, owner, quantity, or return URL from a request**: checkout takes a plan name and a `ref`, normalized as `checkoutRef` does; the owner is the login, its email only once verified (else Checkout asks), and Stripe returns to `/billing`. A checkout open for another plan is expired first (`replace`); a held subscription refuses another with 409.
 - **Must start a checkout only after agreement to `TERMS_VERSION` and to automatic renewal at the `price` the page showed, recorded in `dormouse_checkout_consents` before its URL is answered**; another version answers 409 `TERMS_CHANGED`, and a checkout whose Price `priceCatalog` does not price at `price` is refused (`expectPrice`) with 409 `PRICE_CHANGED`. `GET` shows the latest while a subscription is held.
 - **Never answer a checkout URL until Stripe holds its Price at the catalog's amount**, in USD, at the plan's interval, in this deployment's mode (`stripeHoldsPrice`, once per Price and isolate); the catalog's amounts are the published prices, not Stripe's. Otherwise, or when Stripe cannot say, the checkout is expired and the route answers 503 `CHECKOUT_UNAVAILABLE`.
-- **Must record with the consent what it was given to, derived on the server and never from the request**: `shownUsd`, the catalog's amount for its Price; `voiceDailyCap`, `VOICE_DAILY_CAP`; and `presentedText`, every statement the page makes for that plan and price (`presentedLines` in `hosted/server/disclosure.ts`, which the page renders). `termsVersion` names the terms' own text ("Terms acceptance").
+- **Must record with the consent what it was given to, derived on the server and never from the request**: `shownUsd`, the catalog's amount for its Price; `voiceDailyCap`, `VOICE_DAILY_CAP`; and `presentedText`, the page's disclosure lines for that plan and price (`presentedLines` in `hosted/server/disclosure.ts`, which the page renders). `termsVersion` names the terms' own text ("Terms acceptance").
 - **Must add or rename a founders-row name (`dormouse_founders`) only while `subscribedSql` holds on the founding Prices** (else 409) and `isFounderName` accepts it; leaving always works, a rename keeps `shownSince`. Checks: `docs/specs/security-hosted.md` -> "Account boundary".
-- **Must verify the webhook's signature over the raw body before any write** and answer 2xx only once `webhook()` has committed, any other failure 503, which Stripe retries. **Must move its accepted API version only by `hosted/README.md` -> "Move the Stripe API version"**, which a test pins (rationale).
-- **Must end at once the subscription a fully refunded charge or a lost dispute's charge paid for**, found through its invoice, while it is the owner's current one: `billing.end` with reason `refund`, after the commit and on every delivery until ended. A partial refund ends nothing, nor does a charge for an earlier subscription or none, which is logged for the operator. **Never end a subscription for a refunded charge whose newest refund Stripe lists carries the metadata `KEEP_SUBSCRIPTION` = `true`**, the operator's correction (`hosted/README.md` -> "Refund by hand"), read from Stripe on every delivery since the event embeds no refunds; a lost dispute ignores it.
+- **Must verify the webhook's signature over the raw body before any write** and answer 2xx only once `webhook()` has committed, any other failure 503, which Stripe retries. **Must move its endpoint's Stripe API major release only by `hosted/README.md` -> "Move the Stripe API version"**, which a test pins; a `stripe` minor or patch release is routine (rationale).
+- **Must end at once the subscription a fully refunded charge or a lost dispute's charge paid for**, found through its invoice, while it is the owner's current one: `billing.end` with reason `refund`, after the commit and on every delivery until ended. A partial refund ends nothing, nor does a charge for an earlier subscription or none; production keeps no log of either. **Never end a subscription for a refunded charge whose newest refund Stripe lists carries the metadata `KEEP_SUBSCRIPTION` = `true`**, the operator's correction (`hosted/README.md` -> "Refund by hand"), read from Stripe on every delivery since the event embeds no refunds; a lost dispute ignores it.
 - **Must offer the online withdrawal only from the held subscription while `withdrawalOffer` holds**, once per subscription; else withdraw answers 409 `WITHDRAWAL_CLOSED`. A withdrawal (`dormouse_withdrawals`) is recorded with its acknowledgement, a `withdrawal` notice, then settled: its subscription ended at once (reason `withdrawal`), every paid invoice payment refunded in full, stamped once done; the cron retries every unsettled one, however old, least recently tried first, and fails while one does (`hosted/README.md` -> "Refund by hand"). **Never stamp a withdrawal or closure settled while a payment it refunds was paid outside Stripe, or the refunds Stripe lists for it as `succeeded` fall short of it**, whatever a create answered. Checks: `docs/specs/security-hosted.md` -> "Account boundary".
 - **Must suspend, never end, on an open dispute**, by its current status read from Stripe, not the event (`dormouse_billing_disputes`, which outlives the account); closing in the account's favor restores it.
 - **Must offer founding at the last ladder step bought at while its purchases net of those ended within `REFUND_DAYS` are short of `FOUNDING_COHORT_SIZE`, else the next**, counting seats left the same way; an earlier step never reopens. Past the last step, founding checkout answers 409.
 - **Never open a founding checkout for an account `foundingLapsed` answers true**, the rule `docs/specs/pricing.md` -> "Checkout and entitlement" states: it answers 409 `PRICE_CHANGED`, so a stale page rereads, and `GET` answers `founding` null beside it.
 - **Must answer `/api/hosted/*` without resolving a login**, each answer reused for `COHORT_CACHE_MS` per isolate; `total` counts founding purchases net of refunds. The site's Worker forwards it from `dormouse.sh` to this origin, so the 421 gate needs no exception. What it answers and fetches: `docs/specs/security-hosted.md` -> "Account boundary".
 - **Must resync, from the account's Cron Trigger, a bounded batch of stale owners** (`reconcileStale`), finish a bounded batch of unsettled withdrawals and closure refunds, reread the least recently checked open disputes from Stripe as their webhook would, and run the notices ("Billing notices"); a failure fails the invocation after every one was tried ("Billing alert").
-- **Must grant the account's role the `pgstencil_billing` schema from `runtime-roles.sql`**, additively: the package's migration creates it.
 
 Source of truth: `billingSetup`, `withBilling`, `stripeHoldsPrice`, `foundingLapsed`, `resyncBilling`, and `END_REASONS` in `hosted/server/billing.ts`; `billingRoutes` and `disputeAction` in `hosted/server/billing-routes.ts`; `withdrawalOffer` and `recordWithdrawal` in `hosted/server/withdrawal.ts`; `cohortRoutes` in `hosted/server/cohort-routes.ts`; `forwardHosted` in `website/public/_worker.js`.
 
@@ -124,14 +121,14 @@ Each notice is a `dormouse_billing_notices` row, recorded before it is sent and 
 | `renewal` (yearly and founding, doubling as their annual reminder) | 30 days before the renewal | the subscription is `active` and renews then |
 | `annual` (monthly) | 30 days before each renewal ending a year since its start | the same |
 | `price_change` | 21 days before the first renewal on or after the change's `effectiveAt` | the same, on the old Price, over 8 days ahead |
-| `dispute_suspended` | a dispute opens a suspension | the dispute is open, for 30 days |
-| `dispute_restored` | it closes in the account's favor, no other open | 30 days |
+| `dispute_suspended` | a dispute opens a suspension | the owner subscribed and the dispute open, 30 days |
+| `dispute_restored` | it closes in the account's favor, no other open | the owner subscribed, 30 days |
 | `withdrawal` (its acknowledgement) | a withdrawal is recorded, in the same statement | until sent; the cron fails once one is a day overdue |
 | `purchase` (its confirmation) | a checkout completes, one per subscription | until sent |
 
 - **Must send every notice to the Stripe customer's email**, never the sign-in email, so a provider-only account gets them.
 - **Must record a dispute's or a purchase's notice in the webhook's transaction** and send it after the commit; a failed send never fails the event.
-- **Must fill a purchase's notice from its checkout's consent** ("Billing"), never the current price or terms.
+- **Must fill a purchase's notice's plan, price, and terms version from its checkout's consent** ("Billing"); its other lines restate today's disclosure.
 - **A price change is an operator's `dormouse_price_changes` row** (`hosted/README.md`); both its Prices grant the plan once inserted. **Never act on one naming a founding Price or another plan's**, or whose Prices Stripe does not hold at its amounts, in USD, at the plan's interval.
 - **Must move a subscription to the new Price, without proration, only after its notice was sent at least 7 days before the renewal it names**, while Stripe still renews it then on the old Price; a later notice waits for the next renewal. Checks: `docs/specs/security-hosted.md` -> "Account boundary".
 - **Must state in a renewal notice or annual reminder the price its renewal charges**: a price change's new Price once its notice for that renewal went, or can still go, at least 7 days ahead.
@@ -162,7 +159,7 @@ Errors are JSON `{ message }`; it needs no entitlement and works with billing cl
 - **Never answer a checkout URL for an account gone or under a hold younger than `CLOSING_HOLD_MINUTES`**: checked once it opened, the checkout is expired (409 `ACCOUNT_CLOSING`).
 - **Must end, and refund as closing does, a subscription the webhook finds current for an owner with no `"user"` row**, recorded unsettled on its closure first; a failed end fails the event.
 - **Must then refund what closing owes** (`docs/specs/pricing.md` -> "Checkout and entitlement"): a first payment while `purchaseStanding` counts the end a refund, a yearly or founding renewal paid within `REFUND_DAYS` of it. The closure is stamped settled once done, as a withdrawal is ("Billing").
-- **Must land a closed account on `/closed` on this origin**, signed out and without the pre-launch notice; a login there goes to `/account`. What it says: `docs/specs/pricing.md` -> "Checkout and entitlement".
+- **Must land a closed account on `/closed` on this origin**, signed out; a login there goes to `/account`. What it says: `docs/specs/pricing.md` -> "Checkout and entitlement".
 
 Source of truth: `closureRoutes`, `accountClosing`, and `endAfterClosure` in `hosted/server/closure.ts`; `CloseAccount` and `AccountClosed` in `hosted/src/Closure.tsx`.
 
@@ -188,7 +185,7 @@ Errors are JSON `{ message }`. Cookie routes answer 401 without a login and admi
 
 **Never name a token, or list computers, on the account page.** It says whether Natural Voice is on, and turning it off asks first.
 
-**Must keep managed voice and remote control independent.** Voice approval mints only a voice token, remote enrollment only a Burrow; turning either off preserves the other. The relay's role may insert only the voice token's owner and hash. Client controls and disclosure: `docs/specs/alert.md` -> "Settings dialog".
+**Must keep managed voice and remote control independent.** Voice approval mints only a voice token, remote enrollment only a Burrow; turning either off preserves the other. Client controls and disclosure: `docs/specs/alert.md` -> "Settings dialog".
 
 **Speak must answer in this order:**
 
@@ -199,7 +196,7 @@ Errors are JSON `{ message }`. Cookie routes answer 401 without a login and admi
 5. 429 once the owner's UTC-day counter reaches 500. The atomic increment precedes the upstream call, so failed upstream attempts count.
 6. 502 when ElevenLabs throws or answers non-2xx.
 
-**Never log the text or forward an upstream body or status.** The upstream URL, model, and format (`mp3_44100_128`, so 200 characters stay under a shipped desktop's `MAX_AUDIO_BYTES`) are fixed in code; no binding or request field redirects them. `ELEVENLABS_API_KEY` is the voice Worker's secret, which production preflight requires there.
+Speak asks ElevenLabs for `mp3_44100_128`, so 200 characters stay under a shipped desktop's `MAX_AUDIO_BYTES`. Logging, forwarding, and the fixed upstream: `docs/specs/security-hosted.md` -> "Account boundary".
 
 **Must delete ElevenLabs speech history, which keeps each generation's text, from the production voice Worker only**: one pass shortly after each successful speak, and a Cron Trigger every 5 minutes for what that missed. No retention bound is guaranteed (rationale).
 
@@ -225,7 +222,7 @@ The relay Worker serves the self-host Relay's HTTP API to many accounts: the pat
 
 | Route | On Hosted |
 |---|---|
-| `POST /api/setup/begin`, `/finish` | The passkey joins the account owning the token's Burrow, recorded as that Burrow's: `accountId` is its user ID, `existingCredentialIds` its passkeys; 409 at `MAX_PASSKEYS_PER_ACCOUNT`, naming the account page; `finish`'s session counts toward `MAX_SESSIONS_PER_ACCOUNT` as sign-in's does |
+| `POST /api/setup/begin`, `/finish` | The passkey joins the account owning the token's Burrow, recorded as that Burrow's: `accountId` is its user ID, `existingCredentialIds` its passkeys, `accountEmail` its email ([security.md](./security.md) → "What is not defended"); 409 at `MAX_PASSKEYS_PER_ACCOUNT`, naming the account page; `finish`'s session counts toward `MAX_SESSIONS_PER_ACCOUNT` as sign-in's does |
 | `POST /api/setup/retire` | Spends only a token one of the session's account's Burrows minted |
 | `POST /api/signin/finish` | The asserted credential's account; `accountId` is its user ID. 401 `NOT_ENTITLED_ERROR`, and no session, for an account not entitled |
 | `POST /api/reauth/begin`, `/finish` | Only the session's account's credentials and nonces |
@@ -243,7 +240,6 @@ The relay Worker serves the self-host Relay's HTTP API to many accounts: the pat
 A session-gated route answers a session of an account no longer entitled with the expired session's 401 `UNAUTHORIZED_ERROR`, so Pocket returns to sign-in.
 
 - **Must keep the Relay's state in Postgres** (`hosted/server/dormouse-migrations/002_relay.sql`), sessions, challenges, and nonces included, where the self-host Relay holds them in memory.
-- **Must resolve each bearer and its owner's entitlement in one query**, the socket upgrades' query-parameter token included. The entitlement: "Entitlement".
 - **Must cap every table a caller grows, keyed by whoever grows it**, as `docs/specs/relay.md` -> "Guardrails" does: setup tokens and setup challenges per Burrow (`MAX_TOKENS_PER_BURROW`), presence nonces per session (`MAX_PENDING_REAUTH_NONCES_PER_SESSION`), and sessions per account (`MAX_SESSIONS_PER_ACCOUNT`), each evicting its key's own oldest; passkeys per account are refused at the cap (rationale). A capped write prunes, trims, and evicts only its own key's rows.
 - **Must sweep every Relay table's expired rows from the relay's hourly Cron Trigger** (rationale); sign-in challenges, minted unauthenticated and flat, are bounded by it and the per-address limit.
 - **Must answer 429 with `Retry-After` past the per-address limit on `signin/*` (`RELAY_SIGNIN_LIMIT`) and `setup/begin`/`finish` (`RELAY_SETUP_LIMIT`)**, before the body limit and any database read: 30 a minute, a ceremony's two routes sharing one budget (rationale).
@@ -253,7 +249,7 @@ A session-gated route answers a session of an account no longer entitled with th
 
 - **Must keep subscriptions in Postgres** (`hosted/server/dormouse-migrations/003_relay_push.sql`), keyed `(burrowId, deliveryId)`, every field bounded as self-host bounds it, deleted with their Burrow. **Must read the addresses a delivery moves off, drop rows, and prune 404/410 among the account's rows only.**
 - **Must cap subscriptions at `MAX_PUSH_SUBSCRIPTIONS_PER_BURROW` and `MAX_PUSH_SUBSCRIPTIONS_PER_ACCOUNT`** in place of self-host's file total, evicting the oldest `subscribedAt`, never the row just written (rationale). A subscribe racing its Burrow's removal answers 404.
-- **Must register and fetch only a known Web Push service's endpoint** (`knownPushEndpoint`) in place of the self-host DNS guard: `https:` on the default port, no credentials, at most `MAX_PUSH_ENDPOINT_LENGTH`, and host `fcm.googleapis.com` or `updates.push.services.mozilla.com`, or one under `.push.apple.com` or `.notify.windows.com` (rationale). **Never follow a redirect**: a 3xx is `failed`. A refusal's log keeps at most 1 KiB of its body.
+- **Must register and fetch only a known Web Push service's endpoint** (`knownPushEndpoint`) in place of the self-host DNS guard (rationale); a redirect is never followed, so a 3xx is `failed`.
 - **Must send through `webPushRequest`** (`remote-lib-common/src/remote/web-push.ts`), WebCrypto with no `web-push`: RFC 8291 `aes128gcm` and an RFC 8292 VAPID JWT whose `sub` is the relay's `APP_ORIGIN`, each delivery bounded by `PUSH_SEND_DEADLINE_MS`. **Never hold a Postgres connection across a push service's fetch.**
 - **Push is disabled, not half-working**: without both `RELAY_VAPID_PUBLIC_KEY` and `RELAY_VAPID_PRIVATE_KEY`, with malformed keys (including noncanonical base64url), with a private key that does not sign for its public point, or without an https, non-loopback `APP_ORIGIN` for the subject, the config route answers `null` and subscribe and send 503. The pair is a relay Worker secret; previews derive theirs ("PR previews"), and the dev loop has none.
 
@@ -263,7 +259,7 @@ Source of truth: `relayApiRoutes` in `hosted/server/relay-api.ts`; `pocketRoutes
 
 ## Relay sockets
 
-The relay Worker serves `GET /ws/burrow` and `GET /ws/client` at the self-host paths, token in `WS_TOKEN_PARAM`, and routes them by `docs/specs/relay.md` -> "Routing", every rule, through the same frame layer and bounds. Only the differences; `docs/specs/security-hosted.md` -> "Relay boundary" holds the checks.
+The relay Worker serves `GET /ws/burrow` and `GET /ws/client` at the self-host paths, authenticated by `docs/specs/relay.md` -> "HTTP API", and routes them by `docs/specs/relay.md` -> "Routing", every rule but the unsent-bytes bound, through the same frame layer and bounds. Only the differences; `docs/specs/security-hosted.md` -> "Relay boundary" holds the checks.
 
 | Route | Admitted | Refused |
 |---|---|---|
@@ -315,8 +311,6 @@ sequenceDiagram
   end
 ```
 
-The pre-launch sign-in gate is "Identity and login".
-
 Begin refuses an absent or mismatched origin with `ORIGIN_MISMATCH_ERROR`. The verification link points to the account's `/enroll` page, with the user code in its fragment and voice purpose in its query. `redeemed` names the Burrow whose answer was lost; 409 names the account page at the abuse ceiling `MAX_BURROWS_PER_ACCOUNT` (`docs/specs/pricing.md` -> "Checkout and entitlement").
 
 - **Never write from begin.** The device code is 32 bytes, the bearer shape, which a Burrow holds opaque: its expiry in its leading bytes, then random bytes, then the tag `signEnrollDeviceCode` writes. The tag and the user code (`enrollUserCode`) are under `RELAY_ENROLL_SECRET` for remote enrollment, or that secret suffixed with `:voice` for managed voice (rationale). The confirmation digits are `enrollConfirmDigits` of the user code under `RELAY_ENROLL_SECRET`; the link carries the user code, never the digits.
@@ -337,7 +331,7 @@ Begin refuses an absent or mismatched origin with `ORIGIN_MISMATCH_ERROR`. The v
 | `GET /api/relay/passkeys` | login cookie, same-origin fetch | 200 `{ passkeys }`, each with the enrolled Burrow whose setup token registered it, or none |
 | `DELETE /api/relay/passkeys/:credentialId` | login cookie, exact `Origin` | 204; 404 for another account's or an unknown ID |
 
-Errors are the managed-voice cookie routes' ("Managed voice"), except that their 403 carries `NOT_ENTITLED_ERROR`.
+Errors are the managed-voice cookie routes' ("Managed voice"): the list and remove routes admit an account without a plan, and the two enrollment routes refuse it 403 `NOT_ENTITLED_ERROR`.
 
 - **Must refuse approval from a login older than `LOGIN_FRESH_AGE_MS`**, 403 `RECENT_LOGIN_REQUIRED`, failing closed when the login's `createdAt` is missing or unparsable; the voice routes require no recent login.
 - **Must count every approval attempt** against `RELAY_APPROVE_LIMIT` (10 a minute per account) before reading the body: 429 with `Retry-After` past it.
@@ -346,7 +340,7 @@ Errors are the managed-voice cookie routes' ("Managed voice"), except that their
 - **Must remove a passkey by deleting its row**, every session it signed in cascading, so it signs in to nothing again, **then close their sockets and nudge the account's Burrows** ("Relay sockets"), each of which revokes its pairings with that passkey, one offline at its next connection (`docs/specs/remote-security-model.md` -> "Relay-named revocation"); every session names the passkey that signed it in, its `"credentialId"` `NOT NULL`.
 - **Must take the `/enroll` fragment before render and erase it from history, and hold the code in memory only**: through email sign-in and back, never into storage. Provider sign-in leaves the page, so the user opens the link again.
 - **Must preserve newer enrollments when earlier approvals complete.**
-- **Never offer the digits to an account the server says is unentitled**, and never conclude that from a failed read; the page offers another account instead.
+- **Never offer the digits to an account the server says is unentitled**, and never conclude that from a failed read; the page offers the plan cards (`docs/specs/pricing.md` -> "Plan cards") and another account instead.
 
 **Must bind every approval to its purpose, defaulting omitted purpose to remote control.** Voice approvals use a distinct code derivation and scope. Voice clients require begin to acknowledge their purpose before displaying or polling a code. Voice redemption atomically marks the approval and mints a token, without a Burrow or its cap; later polls report it spent. A remote poll cannot redeem a voice approval, or vice versa. Both purposes share the digits, approval gates, and expiry.
 
@@ -354,7 +348,7 @@ Source of truth: `relayApiRoutes` in `hosted/server/relay-api.ts`; `relayAccount
 
 ## Metrics
 
-Hosted's Workers count what they serve in aggregate daily rows; no page or desktop sends any.
+Hosted's Workers count what they serve in aggregate daily rows; no page or desktop sends Hosted any.
 
 | Event | Labels | Counted when |
 |---|---|---|
@@ -371,7 +365,7 @@ Hosted's Workers count what they serve in aggregate daily rows; no page or deskt
 | `subscription.canceled` | plan | the webhook processes a purchase's end, unless refunded |
 | `subscription.refunded` | plan | that end's recorded reason was `refund`, or it came within `REFUND_DAYS` |
 
-- **Never count a label off its event's list** (`METRIC_LABELS`): the write throws, and the table's CHECK refuses it. **Must replace that CHECK in a migration when the list gains a label.** Row contents and readers: `docs/specs/security-hosted.md` -> "Account boundary".
+- Row contents and readers: `docs/specs/security-hosted.md` -> "Account boundary".
 - **Never fail or delay the request a metric counts**: the write is unawaited, kept alive by `waitUntil`, and only logs failure. The webhook's counts commit in its transaction under a savepoint of their own, so a redelivery never counts twice and a failed count rolls back alone.
 - Rows are kept forever (rationale). The database's UTC clock dates every row and the account Worker's `/admin/metrics` "today".
 
@@ -385,9 +379,9 @@ Source of truth: `hosted/server/metric-labels.ts`; `recordMetric` and `authMetri
 
 **Must isolate test stacks from development and concurrent runs, remove containers and volumes on teardown, and reap abandoned stacks only after their owner exits.**
 
-**Must keep production, test, and preview databases and credentials separate.** The development and preview entries are email-only.
+**Must keep production, test, and preview databases and credentials separate.** The development and preview entries are email-only. **Never let a `db:*` script fall back to the development database**: each refuses an unset or empty `DATABASE_URL`.
 
-Source of truth: `allowedDevRequest` in `hosted/server/dev-host-guard.ts`; `hosted/server/dev.ts`; `accountRoutes` and `accountCron` in `hosted/server/account-routes.ts`; `build` in `hosted/package.json`; `hosted/scripts/test-databases.mjs`. Pinned by `hosted/server/tests/boundary.test.ts`.
+Source of truth: `allowedDevRequest` in `hosted/server/dev-host-guard.ts`; `hosted/server/dev.ts`; `accountRoutes` and `accountCron` in `hosted/server/account-routes.ts`; `build` and `db:*` in `hosted/package.json`; `hosted/pgstencil.json`; `hosted/scripts/test-databases.mjs`. Pinned by `hosted/server/tests/boundary.test.ts` and `hosted/scripts/db-scripts.test.mjs`.
 
 ## PR previews
 
@@ -401,13 +395,21 @@ Source of truth: `allowedDevRequest` in `hosted/server/dev-host-guard.ts`; `host
 
 Source of truth: `.github/workflows/hosted-preview.yml`; `previewConfig` / `previewSecrets` / `sweep` in `hosted/scripts/preview.mjs`; `hosted/server/preview-worker.ts`. Pinned by `hosted/scripts/preview.test.mjs`.
 
+## Desktop compatibility
+
+**Must serve every desktop release from the floor in `hosted/desktop-compat.json` onward**: each route, header, field, frame, and one-time link version a shipped Burrow uses (`docs/specs/one-time.md` -> "Links from older builds"). **Never raise the floor except by a reviewed edit of that file.** The desktop side: `docs/specs/deploy.md` -> "Release checklist".
+
+**Must pass the desktop compatibility gate before every production deploy**: each `vX.Y.Z` tag's own `BurrowService`, floor to newest, enrolls, holds the relay socket, and pairs and answers a current Client against this revision's relay Worker over real sockets.
+
+Source of truth: `hosted/scripts/desktop-builds.mjs`; `hosted/server/tests/desktop-compat.gate.ts`.
+
 ## Production releases
 
-**Must deploy only manually selected main revisions after Hosted tests/build and accepted clean package provenance.** `productionConfig` holds each config to its Worker's pinned name, origin, and lone custom domain, and the relay's `ACCOUNT_ORIGIN` and `TRY_ORIGIN` to those Workers' origins; `preflight`, before the backup, checks each Worker's Hyperdrive and its own secret names (`docs/specs/security-hosted.md` -> "Deployment boundary") — names only. **Must back up, encrypt, decrypt, and restore-test before applying migrations**, uploading only the encrypted archive. **Must deploy frames, try, relay, voice, then account, stopping at a failure**; the try Worker must pass its revision check and `oneTimePageSmoke` before the relay deploys, and the relay its revision check, `/api/ready`, push config, and `oneTimeSmoke` before the next deploy (rationale). Production has no public candidate URL.
+**Must deploy only manually selected main revisions after Hosted tests/build, the desktop compatibility gate ("Desktop compatibility"), and accepted clean package provenance**, every run, once a reviewer approves the `hosted-production` environment. `productionConfig` holds each config to its Worker's pinned name, origin, and lone custom domain, and the relay's `ACCOUNT_ORIGIN` and `TRY_ORIGIN` to those Workers' origins; `preflight`, before the backup, checks each Worker's Hyperdrive and its own secret names (`docs/specs/security-hosted.md` -> "Deployment boundary") — names only. **Must back up, encrypt, decrypt, and restore-test before applying migrations**, uploading only the encrypted archive. **Must deploy frames, try, relay, voice, then account, stopping at a failure**; the try Worker must pass its revision check and `oneTimePageSmoke` before the relay deploys, and the relay its revision check, `/api/ready`, push config, and `oneTimeSmoke` before the next deploy (rationale). Production has no public candidate URL.
 
 **Must only append Durable Object migrations**: a deployed tag is never edited or removed, and Cloudflare refuses a rollback across one, so each is a rollback floor. A try deploy restarts every room, dropping links still waiting or mid-handshake, and a relay deploy every relay socket, which its end reconnects; a session already on its direct path never touches Hosted. Live verification checks every Worker once the account has deployed.
 
-**Never replay a smoke's POST after a transport failure.** Production repeats only the relay, voice, and try smokes (rationale).
+**Never replay a smoke's POST after a transport failure.** Production repeats only the frames, relay, voice, and try smokes (rationale).
 
 **Must record an immutable annotated hosted/YYYY-MM-DD tag only after live verification**, naming the deployed commit and verification run and attempt; retries are idempotent and redeployments get new tags. Code rollback never reverses migrations.
 
@@ -418,6 +420,5 @@ Source of truth: `.github/workflows/hosted-production.yml`; `hosted/scripts/prod
 **Scope: hosted-launch** — in order:
 
 1. Deploy the configured providers and pass real production acceptance. pgstencil includes the Microsoft fix; personal and work/school callbacks need acceptance.
-2. Add per-browser login listing/revocation, sign-out-everywhere, and account recovery before broad paid use. Revisit the fixed 24-hour login lifetime for daily voice use.
+2. Add per-browser login listing/revocation, sign-out-everywhere, and account recovery. Revisit the fixed 24-hour login lifetime for daily voice use.
 3. Managed voice for every member: per-account quotas, usage accounting, spending bounds beyond the fixed daily cap, and explicit text/redaction disclosure.
-4. Open sign-in: delete `hosted/server/prelaunch.ts` and the frontend's pre-launch notice.

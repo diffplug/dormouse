@@ -26,6 +26,8 @@ The harness:
 
 Port and session overrides are documented in `docs/specs/standalone.md` → "Standalone browser-dev harness".
 
+The harness simulates one window: Workspace transfer, tear-out, quit voting, and cross-window `dor` routing run only in Tauri (`pnpm dev:standalone`). To QC a Tool, follow `docs/testing/dor-tool-qc.md`, which drives the harness with a real-process fixture.
+
 ## Freshness
 
 Close only the browser session your test owns when you need a fresh page:
@@ -62,7 +64,7 @@ agent-browser --session <outer-session> screenshot /private/tmp/dormouse.png
 
 `dor` commands (`dor agent-browser open`, `dor split`, …) must be **typed into the Dormouse terminal under test** (the xterm — see *Typing into xterm* and *Submitting (Enter)* below), exactly as a user would. Do **not** run the staged `dor` (or `node .../dor.js`) from your own shell, even if you point it at the harness's `DORMOUSE_CONTROL_SOCKET`/`DORMOUSE_CONTROL_TOKEN`. Two ways it breaks:
 
-- **Wrong instance.** Your dev shell is often itself running *inside the installed Dormouse*, so it inherits that app's `DORMOUSE_SURFACE_ID`, `DORMOUSE_CONTROL_SOCKET`, and `DORMOUSE_CONTROL_TOKEN`. A bare `dor` then drives (or errors against) the **installed** app, not the harness — e.g. `Warning: could not open the Dormouse browser surface: surface '<stale-id>' was not found`.
+- **Wrong instance.** Your dev shell is often itself running *inside the installed Dormouse*, so it inherits that app's `DORMOUSE_SURFACE_ID`, `DORMOUSE_CONTROL_SOCKET`, and `DORMOUSE_CONTROL_TOKEN`. A bare `dor` then drives (or errors against) the **installed** app, not the harness — e.g. exit 4 with `Error: the agent-browser command succeeded, but Dormouse could not open its browser Surface: surface '<stale-id>' was not found`.
 - **Wrong / missing caller surface.** `dor` resolves its target from `DORMOUSE_SURFACE_ID` (the pane it runs in), then the focused surface. Typed into the xterm, that variable is the harness pane, so surface targeting *and the split-vs-replace behavior match real usage*: `dor agent-browser open` **splits** next to a **touched** terminal but **replaces** an **untouched** one (`createContentSurface`'s `replaceUntouchedShell`). Any input into a terminal touches it, so a user who typed the command gets a split — but an externally-run `dor` leaves the terminal untouched (and has no caller pane), so you get a replace and the flow no longer matches what the user sees.
 
 So to reproduce a user flow faithfully: `keyboard inserttext` the `dor …` line into the xterm, submit it with the synthetic Enter, then watch the harness log / DOM for the result.
@@ -101,7 +103,7 @@ agent-browser --session <outer-session> eval '(()=>{var ta=document.querySelecto
 The screencast canvas forwards real pointer events to the nested page, and the nested page viewport is **1:1 with the canvas intrinsic size**, so mapping is just an offset:
 
 1. Get the outer canvas box: `agent-browser --session <outer-session> eval '(()=>{var c=document.querySelector("canvas");var r=c.getBoundingClientRect();return JSON.stringify({x:r.x,y:r.y,iw:c.width,ih:c.height})})()'`
-2. Find the link's center in the **nested** session DOM (the real page): `agent-browser --session dormouse.1.default eval '(()=>{var a=[...document.querySelectorAll("a")].find(x=>/github\.com/i.test(x.href));var r=a.getBoundingClientRect();return JSON.stringify({cx:r.x+r.width/2,cy:r.y+r.height/2})})()'`
+2. Find the link's center in the **nested** session DOM (the real page): `agent-browser --session dormouse_1_default eval '(()=>{var a=[...document.querySelectorAll("a")].find(x=>/github\.com/i.test(x.href));var r=a.getBoundingClientRect();return JSON.stringify({cx:r.x+r.width/2,cy:r.y+r.height/2})})()'`
 3. Outer click point = `canvas.x + nested.cx`, `canvas.y + nested.cy`. Click with move → down → up, and **dwell ~0.1–0.2s between down and up** — a too-fast click on an *idle* (quiet) daemon does not register:
 
 ```sh
@@ -109,7 +111,7 @@ agent-browser --session <outer-session> mouse move <X> <Y>
 agent-browser --session <outer-session> mouse down ; sleep 0.12 ; agent-browser --session <outer-session> mouse up
 ```
 
-Confirm the click landed against the **real** daemon, not just the panel: `agent-browser --session dormouse.1.default tab list`.
+Confirm the click landed against the **real** daemon, not just the panel: `agent-browser --session dormouse_1_default tab list`.
 
 ## Timing Pattern
 

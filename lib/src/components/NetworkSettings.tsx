@@ -30,7 +30,6 @@ import {
 } from '../remote/burrow/network-policy-store';
 import {
   ALLOWED_NETWORK_REACH,
-  MAX_ALLOWED_NETWORKS,
   burrowUsesStun,
   checksForUpdates,
   holdsToAllowedNetworks,
@@ -96,20 +95,12 @@ function useSave() {
 }
 
 /**
- * The policy choosing `level` makes. **Local networks chosen with no prefix of
- * this machine's `lan` interfaces allowed first adds every one**, never a VPN
- * or virtual one, beside whatever the list holds; the service never fills them in.
+ * The change choosing `level` makes, or none when it is already the level. It
+ * keeps `allowed` as it is: Local networks allows no network until its switch
+ * is turned on, since an interface's name cannot tell a VPN from a LAN.
  */
-export function policyForLevel(network: NetworkPolicyResult, level: NetworkLevel): NetworkPolicy {
-  const { policy, interfaces } = network;
-  const lan = [...new Set(interfaces.filter((item) => item.kind === 'lan').flatMap((item) => item.prefixes))];
-  if (!holdsToAllowedNetworks(level) || lan.some((cidr) => policy.allowed.includes(cidr))) return { ...policy, level };
-  return { ...policy, level, allowed: [...policy.allowed, ...lan].slice(0, MAX_ALLOWED_NETWORKS) };
-}
-
-/** The change choosing `level` makes, or none when it is already the level. */
 const chooseLevel = (level: NetworkLevel): NetworkChange => (network) =>
-  network.policy.level === level ? null : policyForLevel(network, level);
+  network.policy.level === level ? null : { ...network.policy, level };
 
 interface LevelChoice {
   level: NetworkLevel;
@@ -419,14 +410,11 @@ function AllowedNetworks({ network }: { network: NetworkPolicyResult }) {
     save(({ policy: latest }) => ({ ...latest, allowed: next(latest.allowed) }));
   const add = (cidrs: string[]) => save(({ policy: latest }) => withAllowedNetworks(latest, cidrs));
   const remove = (cidr: string) => change((now) => now.filter((other) => other !== cidr));
-  // Off keeps a range another switch reading On still needs.
+  // Off removes every range of its interface, one another interface shares
+  // included, so the switch always reads Off after; the other then reads as
+  // partly allowed. Two interfaces on one LAN report the same ranges.
   const switchOff = (item: NetworkInterfaceInfo) =>
-    change((now) => {
-      const kept = new Set(
-        interfaces.filter((other) => other !== item && allOn(other, now)).flatMap((other) => other.prefixes),
-      );
-      return now.filter((cidr) => !item.prefixes.includes(cidr) || kept.has(cidr));
-    });
+    change((now) => now.filter((cidr) => !item.prefixes.includes(cidr)));
   const range = draft.trim().toLowerCase();
   // Browser panes read the list under every level; phones only under Local networks.
   const phones = holdsToAllowedNetworks(network.policy.level);
@@ -436,7 +424,7 @@ function AllowedNetworks({ network }: { network: NetworkPolicyResult }) {
       <div id="network-allowed-label" className={LABEL}>Allowed networks</div>
       <div className={HINT}>
         {phones
-          ? 'A phone connects only when both ends of its connection are on one of these, and browser panes preview pages on them.'
+          ? 'A phone connects only when both ends of its connection are on one of these, and iframe panes preview pages on them.'
           : 'Browser panes preview pages on these networks. Under Local networks only, phones connect over them too.'}{' '}
         {ALLOWED_NETWORK_REACH}
       </div>
@@ -468,7 +456,10 @@ function AllowedNetworks({ network }: { network: NetworkPolicyResult }) {
               >
                 Remove
               </button>}
-              name={owner ? `Part of ${owner.label} · ${owner.id}` : 'Added range · not connected now'}
+              // No interface lists it as its own, which says nothing about
+              // being connected: this compares strings, not ranges, and a
+              // typed supernet can hold a connected interface's range.
+              name={owner ? `Part of ${owner.label} · ${owner.id}` : 'Added range'}
               prefixes={[cidr]}
             />
           );

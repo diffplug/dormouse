@@ -28,6 +28,7 @@ import { type LeafMeta, LATH_LAYOUT_OPTS } from './lath-wall-store';
 import { nowMs, type LathWallEngine } from './lath-wall-engine';
 import { type DragController, type DragPreview, createDragController } from './lath-drag-controller';
 import { shieldFrames } from '../../lib/frame-shield';
+import { isEditableTarget, isTerminalInputProxy } from '../../lib/dom';
 import { subscribeDragCancel } from '../../lib/drag-cancel';
 import { LathDropPreview } from './LathDropPreview';
 import { TerminalPanel } from './TerminalPanel';
@@ -233,7 +234,7 @@ const LathLeaf = memo(function LathLeaf({
   onHeaderPointerDown: (e: ReactPointerEvent<HTMLDivElement>) => void;
   onLeafFocused?: (id: string) => void;
 }) {
-  // A parked leaf paints nothing and takes no input, but KEEPS its rect: sizing it
+  // A parked leaf paints nothing and takes no pointer input, but KEEPS its rect: sizing it
   // to zero (or `display: none`) would report a 0×0 viewport to the guest document
   // and make it reflow on the way out and back. `opacity`/`boxShadow`/`pointerEvents`
   // are restated because `applyFrames` may have written them imperatively — React
@@ -258,7 +259,13 @@ const LathLeaf = memo(function LathLeaf({
       className="lath-leaf"
       style={style}
       ref={registerEl}
-      onFocusCapture={() => onLeafFocused?.(id)}
+      onFocusCapture={(event) => {
+        // A text field of ours (a rename or URL editor) is focused by a gesture
+        // that already chose what to select; adopting it would hand focus to
+        // the pane body and blur the editor shut.
+        if (isEditableTarget(event.target) && !isTerminalInputProxy(event.target)) return;
+        onLeafFocused?.(id);
+      }}
     >
       <LathLeafContent
         id={id}
@@ -310,7 +317,7 @@ export function LathHost({
   workspaceDrag?: SurfaceWorkspaceDrag;
   componentsOverride?: LathComponentsOverride;
 }) {
-  const { mounted: terminalContext } = useContext(TerminalContextContext);
+  const { mounted: terminalContext, mode: contextMode, focusRequest } = useContext(TerminalContextContext);
   const contextPreferences = useRef(new Map<string, ContextSide>());
   const store = lath.store;
   const animator = lath.animator;
@@ -556,7 +563,6 @@ export function LathHost({
   useEffect(() => {
     if (externalDrag) dragController.beginExternal(externalDrag.id, externalDrag.startX, externalDrag.startY);
     else dragController.endExternal();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [externalDragId]);
 
   // Swallow the one click the browser synthesizes after a real drag (so a drop over a
@@ -613,7 +619,7 @@ export function LathHost({
         el.style.pointerEvents = animator.isDying(id) ? 'none' : '';
       }
       // Inside the paint, before `pump` calls `notifyFrames`, so the selection ring
-      // measures the Terminal Context helper where it was just painted.
+      // measures the Terminal Context panel where it was just painted.
       lath.placeContext(paint);
     },
     [animator, lath, dragController],
@@ -658,7 +664,6 @@ export function LathHost({
     // its last preview size, so neither a ResizeObserver event nor a settlement change
     // would fire — including a final pointermove whose rAF never ran before pointerup.
     pump(true);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [snapshot.tree, snapshot.zoomedId]);
 
   // A container resize re-lays out instantly (snap) — tweening every resize frame
@@ -668,7 +673,6 @@ export function LathHost({
     const { targets, layers } = presentationTargets(snapshot.tree, rectRef.current, snapshot.zoomedId);
     animator.retarget(targets, nowMs(), undefined, { snap: true, layers });
     pump();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [size.width, size.height]);
 
   // After EVERY React commit, re-assert the animator frames while unsettled — a
@@ -792,7 +796,7 @@ export function LathHost({
       })}
 
       {contextSource && (
-        <TerminalContextOverlay key={terminalContext!.id} context={terminalContext!}
+        <TerminalContextOverlay key={terminalContext!.id} context={terminalContext!} mode={contextMode} focusRequest={focusRequest}
           title={contextMeta?.title} tool={isToolParams(contextMeta?.params)} preview={isPreviewSlotParams(contextMeta?.params)} params={contextMeta?.params}
           lath={lath} wall={rect} source={contextSource}
           multiPane={!snapshot.zoomedId && frames.size > 1} preferences={contextPreferences.current} />

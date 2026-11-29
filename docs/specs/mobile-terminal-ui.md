@@ -59,7 +59,7 @@ Source of truth: `EdgeScrollMotion` / `scrollMobileTerminal` in `lib/src/lib/mob
 
 ## Gesture mode
 
-Touching the pane content away from either edge opens the radial menu (the rose), offset from the touch so the thumb never covers it. Drag distance from its center decides everything, in the order `RADIUS_FADE_START` < `RADIUS_HIGHLIGHT` < `RADIUS_SELECT`: root groups fade by alignment with the drag only past the first, the second previews the closest compass direction, and crossing the third (the drawn circle) selects it. **Reduced-motion users see the menu's opening animation (labels and select circle appearing) at its final state immediately.**
+Touching the pane content away from either edge opens the radial menu (the rose), offset from the touch so the thumb never covers it. **Never while composing.** Drag distance from its center decides everything, in the order `RADIUS_FADE_START` < `RADIUS_HIGHLIGHT` < `RADIUS_SELECT`: root groups fade by alignment with the drag only past the first, the second previews the closest compass direction, and crossing the third (the drawn circle) selects it. **Reduced-motion users see the menu's opening animation (labels and select circle appearing) at its final state immediately.**
 
 Source of truth: the `RADIUS_*` constants in `lib/src/lib/mobile-gesture-menu.ts`; `MobileGestureRadialMenu` in `lib/src/components/MobileGestureRadialMenu.tsx`.
 
@@ -94,7 +94,7 @@ Source of truth: `MobileTerminalUi` and `Composer` in `lib/src/components/Mobile
 
 ## Physical keyboard
 
-**While the composer is closed, no gesture confirmation is open, and the terminal is showing, a physical keyboard types straight into the terminal.** **Must leave to the page** a key aimed at a focused field or control, a Command or Option chord, the `Ctrl (+Shift) + V` paste chord, and IME composition. A soft keyboard opens only for a focused field, so it never reaches this path.
+**While the composer is closed, no gesture confirmation is open, and the terminal is showing, a physical keyboard types straight into the terminal.** **Must leave to the page** a key aimed at a focused field or control, a Command or Option chord, the `Ctrl (+Shift) + V` paste chord, and IME composition. A soft keyboard opens only for a focused field, so it never reaches this path. **Never take the page's keys or pastes while the composition is inert.**
 
 Source of truth: `hardwareKeySequence` and `isHardwareKeyTarget` in `lib/src/components/MobileTerminalUi.tsx`.
 

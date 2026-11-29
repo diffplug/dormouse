@@ -249,7 +249,6 @@ describe('AgentBrowserScreenModal', () => {
     const registration = registerStubScreen('browser-transient', {
       snapshot: {
         ...STUB_SCREEN,
-        state: 'SCALED',
         renderMode: 'agent-browser-screencast',
         syncEngaged: true,
       },
@@ -273,7 +272,7 @@ describe('AgentBrowserScreenModal', () => {
       .find((button) => button.textContent === 'Apply');
     act(() => apply?.click());
     expect(controller!.actions.engageSync).toHaveBeenCalledOnce();
-    expect(controller!.actions.applyViewport).not.toHaveBeenCalled();
+    expect(controller!.actions.applyViewportSetting).not.toHaveBeenCalled();
 
     registration.dispose();
   });

@@ -134,6 +134,32 @@ describe('the delivery scheduler', () => {
     vi.advanceTimersByTime(10 * PUSH_MS);
     expect(delivered).toEqual([]);
   });
+
+  // A failed placement makes a promoted Session an aux terminal again, and the next
+  // placement promotes it, its ring still the same episode.
+  it('delivers an episode once, though a demotion and a promotion show it again', () => {
+    ring();
+    vi.advanceTimersByTime(PUSH_MS);
+    expect(sinks()).toEqual(['speech', 'push']);
+
+    manager.setAux(PANE, true);
+    manager.setAux(PANE, false);
+    expect(manager.getState(PANE).status).toBe('ALERT_RINGING');
+    vi.advanceTimersByTime(10 * PUSH_MS);
+    expect(sinks()).toEqual(['speech', 'push']);
+  });
+
+  it('silences what a demotion to aux terminal leaves pending, and never delivers it on promotion', () => {
+    ring();
+    vi.advanceTimersByTime(SPEAK_MS / 2);
+    manager.setAux(PANE, true);
+    vi.advanceTimersByTime(PUSH_MS);
+    expect(delivered).toEqual([]);
+
+    manager.setAux(PANE, false);
+    vi.advanceTimersByTime(10 * PUSH_MS);
+    expect(delivered).toEqual([]);
+  });
 });
 
 describe('published Sessions', () => {

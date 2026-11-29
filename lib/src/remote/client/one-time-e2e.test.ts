@@ -71,6 +71,7 @@ import { clearSizeHold, getSizeHolds } from '../../lib/size-hold-store';
 import { registry, type TerminalEntry } from '../../lib/terminal-store';
 import { installPeerSurfaceResponder } from '../burrow/peer-surfaces';
 import { takeBackSize } from '../burrow/take-back';
+import { FRESH_TERMINAL_MODES, FRESH_XTERM_MODES } from '../test-terminal-modes';
 
 const ORIGIN = 'https://hosted.example';
 const START = 1_700_000_000_000;
@@ -100,6 +101,7 @@ class OnePaneProvider implements BurrowSurfaceProvider {
     ptyId: PTY_ID,
     cols: 80,
     rows: 24,
+    modes: FRESH_TERMINAL_MODES,
     resize: async (cols, rows) => ({ cols, rows }),
     release: () => {},
   };
@@ -178,12 +180,12 @@ function makeRuntime(
   return runtime;
 }
 
-/** A phone as the page builds one, on the room's origin. */
-function makePhone(): OneTimeClient {
+/** A phone as the page builds one, on the room's origin, its clock `skewMs` ahead of the laptop's. */
+function makePhone(skewMs = 0): OneTimeClient {
   const phone = new OneTimeClient({
     wsOrigin: 'wss://hosted.example',
     createWebSocket: (url) => rendezvous.createClientSocket(url),
-    now: clock.now,
+    now: () => clock.now() + skewMs,
     setTimer: clock.setTimer,
     visibility: VISIBLE,
     createDirectPeer: () => network.createOfferer(),
@@ -193,7 +195,7 @@ function makePhone(): OneTimeClient {
 }
 
 /** Open the runtime and read its link back the way the phone page does. */
-const openLink = (): Promise<OneTimeLink> => openOneTimeLink(runtime, ORIGIN, clock.now);
+const openLink = (): Promise<OneTimeLink> => openOneTimeLink(runtime, ORIGIN);
 
 /** Tap Connect, and wait for the laptop's approval modal with the digits the phone shows. */
 async function tapConnect(phone: OneTimeClient, link: OneTimeLink): Promise<{
@@ -249,9 +251,10 @@ describe('one-time connection, end to end', () => {
     expect(snapshots[0]).toEqual([ENTRY]);
     const echoed: string[] = [];
     const attached = await phone.attach(SURFACE_ID, 80, 24, {
+      onAttached: () => {},
       onData: (event) => void echoed.push(utf8Decode(fromBase64Url(event.bytes))),
     });
-    expect(attached.result).toEqual({ cols: 80, rows: 24 });
+    expect(attached.result).toEqual({ cols: 80, rows: 24, modes: FRESH_TERMINAL_MODES });
     await phone.write(SURFACE_ID, toBase64Url(utf8Encode('ls\r')));
     expect(provider.writes).toEqual([[PTY_ID, 'ls\r']]);
     await settleUntil(() => echoed.includes('ls\r'));
@@ -420,15 +423,27 @@ describe('one-time connection, end to end', () => {
     expect(oneTimeEndReason(runtime)).toBe('direct-failed');
   });
 
-  it('says the link expired, whether the phone taps late or the laptop confirms late', async () => {
+  // The expiry is the laptop's clock; the phone's may run an hour ahead of it.
+  it('connects from a phone whose clock reads the link as an hour expired', async () => {
+    makeRuntime({ network: { opening: 'manual' } });
+    const link = await openLink();
+    const phone = makePhone(link.expiry * 1000 + 60 * 60 * 1000 - clock.now());
+    const { result, approval, shown } = await tapConnect(phone, link);
+    approval.approve(shown);
+    await settleUntil(() => network.offererChannel !== null);
+    network.openChannels();
+    expect(await result).toEqual({ ok: true, burrowLabel: BURROW_LABEL });
+  });
+
+  it('refuses a link the laptop has ended on the room’s word, and says expired when the laptop confirms late', async () => {
     makeRuntime();
     const late = await openLink();
     clock.advance(late.expiry * 1000 + 1 - clock.now());
+    // The phone tries; the laptop ended the link at its expiry and left the room.
     expect(await makePhone().connectOnce(late, PHONE_LABEL, () => {})).toEqual({
       ok: false,
-      message: ONE_TIME_LINK_EXPIRED_MESSAGE,
+      message: ONE_TIME_LINK_USED_MESSAGE,
     });
-    expect(rendezvous.room().client).toBeNull();
 
     makeRuntime();
     const link = await openLink();
@@ -489,6 +504,7 @@ describe('size authority across a one-time connection, end to end', () => {
     listeners = new Map();
     commandSeq = 0;
     terminal = {
+      ...FRESH_XTERM_MODES,
       cols: 80,
       rows: 24,
       resize: vi.fn((cols: number, rows: number) => {
@@ -556,7 +572,7 @@ describe('size authority across a one-time connection, end to end', () => {
   async function attachedPhone(): Promise<{ phone: OneTimeClient; ended: string[] }> {
     const waiting = (await command('oneTimeOpen')) as OneTimeState;
     if (waiting.status !== 'waiting') throw new Error(`expected waiting, got ${waiting.status}`);
-    const link = await parseOneTimeLinkUrl(waiting.url, ORIGIN, clock.now());
+    const link = await parseOneTimeLinkUrl(waiting.url, ORIGIN);
     if (!link) throw new Error('the phone could not read the link');
     const phone = makePhone();
     const ended: string[] = [];
@@ -581,8 +597,8 @@ describe('size authority across a one-time connection, end to end', () => {
     expect((await result).ok).toBe(true);
     await settleUntil(() => oneTimeState()?.status === 'connected');
 
-    const attached = await phone.attach(SURFACE_ID, 51, 14, { onData: () => {} });
-    expect(attached.result).toEqual({ cols: 51, rows: 14 });
+    const attached = await phone.attach(SURFACE_ID, 51, 14, { onAttached: () => {}, onData: () => {} });
+    expect(attached.result).toEqual({ cols: 51, rows: 14, modes: FRESH_TERMINAL_MODES });
     return { phone, ended };
   }
 
@@ -642,7 +658,7 @@ describe('size authority across a one-time connection, end to end', () => {
   it('gives the pane back when the phone detaches, and when it attaches another', async () => {
     registry.set('surface:2', { terminal: { ...terminal, resize: vi.fn() } } as unknown as TerminalEntry);
     const { phone } = await attachedPhone();
-    await phone.attach('surface:2', 51, 14, { onData: () => {} });
+    await phone.attach('surface:2', 51, 14, { onAttached: () => {}, onData: () => {} });
     await settleUntil(() => getSizeHolds(SURFACE_ID).length === 0);
     expect(getSizeHolds('surface:2')).toMatchObject([{ label: PHONE_LABEL }]);
 

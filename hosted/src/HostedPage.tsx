@@ -1,6 +1,7 @@
 import { useEffect, useRef, type Dispatch, type FormEvent, type RefObject, type SetStateAction } from "react";
 import { CheckIcon } from "@phosphor-icons/react";
 import { DOOR_SHAPE_CLASS } from "dormouse-lib/components/design";
+import { HOSTED_REFS, type HostedRef } from "dormouse-lib/lib/hosted-links";
 import {
   ACCENT_TEXT_CLASS,
   CARD_BASE_CLASS,
@@ -40,10 +41,6 @@ import { WithdrawalAcknowledgement, WithdrawalFunction } from "./Withdrawal";
 import type { Enrollment } from "./enrollment";
 import type { Notice, PageError } from "./settle";
 
-/** MailerLite's own page for the "Dormouse signup" form: double opt-in, into the "Dormouse" group. */
-export const SUBSCRIBE_URL = "https://preview.mailerlite.io/forms/2773191/203349323128243736/share";
-const SELF_HOST_URL = "https://dormouse.sh/self-host/";
-
 const ROW_CLASS = `flex min-h-14 items-center justify-between gap-4 py-1.5 ${DASHED_ROW_CLASS}`;
 const DETAIL_CLASS = `block text-sm ${MUTED_TEXT_CLASS}`;
 const FOOTNOTE_CLASS = `mt-10 text-sm ${MUTED_TEXT_CLASS}`;
@@ -54,20 +51,6 @@ function computerName(burrowId: string, computers: Computer[] | null): string {
 }
 /** A computer's id in the shape the app draws a minimized Pane: a door. */
 const DOOR_CLASS = `${DOOR_SHAPE_CLASS} ml-1.5 inline-flex items-center justify-center border-b border-[var(--color-text)]/30 bg-[var(--color-text)]/[0.12] px-2.5`;
-
-/** The free alternative to a plan, for remote control only: Natural Voice has
- * no self-hosted equivalent. */
-function SelfHostLine() {
-  return (
-    <>
-      Rather run your own Relay for free? See{" "}
-      <a className={LINK_CLASS} href={SELF_HOST_URL} target="_blank" rel="noopener">
-        how to self-host
-      </a>
-      .
-    </>
-  );
-}
 
 /** A state already in words, ticked as the plan cards tick theirs. */
 function Ticked({ children }: { children: string }) {
@@ -91,7 +74,7 @@ export interface HostedPageProps {
   checkoutPlan?: Plan | null;
   /** Back from Stripe with a checkout this page just confirmed. */
   confirmed?: boolean;
-  purchase?: (plan: Plan, price: number) => void;
+  purchase?: (plan: Plan, price: number, ref?: HostedRef) => void;
   manageBilling?: () => void;
   saveFounder?: (shown: boolean, name: string) => void;
   /** Leaves checkout or billing for the account page. */
@@ -116,7 +99,6 @@ export interface HostedPageProps {
   email: string;
   code: string;
   enterCode: boolean;
-  comingSoon: boolean;
   fresh: boolean | null;
   /** The docs pages' theme control. Off in story frames, whose theme the
    * control (which paints the top-level document) cannot reach. */
@@ -132,7 +114,7 @@ export interface HostedPageProps {
   submit: (event: FormEvent) => void;
   setEmail: Dispatch<SetStateAction<string>>;
   setCode: Dispatch<SetStateAction<string>>;
-  setEnterCode: Dispatch<SetStateAction<boolean>>;
+  haveCode: () => void;
   sendCode: () => Promise<void>;
   noteContinued: () => void;
   social: (provider: Provider, linking: boolean) => Promise<void>;
@@ -147,8 +129,8 @@ export function HostedPage({
   closeAccount = async () => {},
   session, enabled, accounts, hostedVoice, turnOffDialog, computers, passkeys,
   enrolling, noPlan, loading, busy, error, notice, email, code, enterCode,
-  comingSoon, fresh, themeControl = false, act, refresh, approve, signOut, clearEnrollment, turnOffVoice,
-  removeOne, removeKey, submit, setEmail, setCode, setEnterCode, changeEmail,
+  fresh, themeControl = false, act, refresh, approve, signOut, clearEnrollment, turnOffVoice,
+  removeOne, removeKey, submit, setEmail, setCode, haveCode, changeEmail,
   sendCode, noteContinued, social,
 }: HostedPageProps) {
   const codeInput = useRef<HTMLInputElement>(null);
@@ -157,6 +139,9 @@ export function HostedPage({
   }, [enterCode]);
   // A lapsed account still sees, and may turn off, a Natural Voice left on.
   const voiceShown = !!hostedVoice && (hostedVoice.entitled || hostedVoice.on);
+  // And one without a plan still sees, and may remove, what it enrolled.
+  const shownComputers = computers && (!noPlan || computers.length > 0) ? computers : null;
+  const shownPasskeys = passkeys && (!noPlan || passkeys.length > 0) ? passkeys : null;
   const summary = billing !== null && billing !== "closed" ? billing : null;
   const founders = summary && (
     <FoundersOptIn billing={summary} defaultName={session?.user.name ?? ""} busy={busy} onSave={saveFounder} />
@@ -179,6 +164,32 @@ export function HostedPage({
       </>
     );
 
+  /**
+   * Checkout for `plan`, or why it cannot show. With `ref`, overriding the one
+   * this load arrived with, the plan was picked on a card.
+   */
+  const checkoutFor = (plan: Plan | null, ref?: HostedRef) =>
+    !summary ? (
+      billingUnread
+    ) : summary.plan ? (
+      <>
+        <p className={HELP_CLASS}>This account already has {PLAN_NAMES[summary.plan]}.</p>
+        <ManageBilling busy={busy} onManage={manageBilling} />
+      </>
+    ) : (
+      // A new founding step asks for agreement again, both boxes unticked.
+      <Checkout
+        key={summary.founding?.cohort ?? "closed"}
+        billing={summary}
+        plan={plan}
+        picked={!!ref}
+        busy={busy}
+        onPurchase={ref ? (chosen, price) => purchase(chosen, price, ref) : purchase}
+      />
+    );
+  // An account with no plan, sent to approve a computer, is offered the plans.
+  const offering = !!(enrolling?.code && session && noPlan);
+
   if (view === "closed")
     return (
       <HostedShell themeControl={themeControl}>
@@ -187,11 +198,10 @@ export function HostedPage({
     );
 
   return (
-    <HostedShell themeControl={themeControl}>
+    // The plan cards sit side by side, as on the Hosted page.
+    <HostedShell themeControl={themeControl} mainWidth={offering ? "max-w-4xl" : undefined}>
         <h1 className={`mb-3 text-balance leading-tight ${PAGE_TITLE_CLASS}`}>
-          {comingSoon
-            ? "Coming soon"
-            : enrolling
+          {enrolling
             ? enrolling.purpose === "voice"
               ? "Turn on Natural Voice"
               : "Enroll remote control"
@@ -208,16 +218,14 @@ export function HostedPage({
               : "Sign in to Dormouse Hosted"}
         </h1>
         <p className={`mb-10 ${PAGE_INTRO_CLASS}`}>
-          {comingSoon
-            ? "Get an email when it opens."
-            : enrolling
+          {enrolling
             ? !enrolling.code
               ? "This link cannot be approved."
               : session
                 ? noPlan
                   ? enrolling.purpose === "voice"
                     ? "Dormouse asked to turn on Natural Voice, but this account has no Hosted plan yet."
-                    : <>Dormouse asked to enroll remote control, but this account has no Hosted plan yet. <SelfHostLine /></>
+                    : "Dormouse asked to enroll remote control, but this account has no Hosted plan yet."
                   : enrolling.purpose === "voice"
                     ? "Dormouse asked to turn on Natural Voice with this account."
                     : "Dormouse asked to enroll remote control with this account."
@@ -238,23 +246,21 @@ export function HostedPage({
         </p>
         {loading ? (
           <p role="status">Checking your account…</p>
-        ) : comingSoon ? (
-          <a className={PRIMARY_CLASS} href={SUBSCRIBE_URL}>
-            Join the email list
-          </a>
         ) : (
           <>
             {error && (
               <div className={`mb-6 [overflow-wrap:anywhere] ${STATUS_BAD_TEXT_CLASS}`} role="alert">
                 <p>{error.message}</p>
-                <button
-                  type="button"
-                  className={TEXT_BUTTON_CLASS}
-                  disabled={!!busy}
-                  onClick={() => void act("retry", refresh)}
-                >
-                  Retry connection
-                </button>
+                {!error.wait && (
+                  <button
+                    type="button"
+                    className={TEXT_BUTTON_CLASS}
+                    disabled={!!busy}
+                    onClick={() => void act("retry", refresh)}
+                  >
+                    Retry connection
+                  </button>
+                )}
               </div>
             )}
             {notice && (
@@ -272,12 +278,7 @@ export function HostedPage({
                 {enrolling.code ? (
                   noPlan ? (
                     <>
-                      <NoPlanOffer purpose={enrolling.purpose} checkoutOpen={!!summary} foundingLapsed={summary?.foundingLapsed} />
-                      {enrolling.purpose !== "voice" && (
-                        <p className={`mt-6 ${MUTED_TEXT_CLASS}`}>
-                          <SelfHostLine />
-                        </p>
-                      )}
+                      <NoPlanOffer billing={summary} checkout={(plan) => checkoutFor(plan, HOSTED_REFS.hostedNoPlan)} />
                       <p className={`mt-8 mb-2 ${MUTED_TEXT_CLASS}`}>
                         Subscribed with another account? Sign in with it; this
                         code stays on this page.
@@ -334,17 +335,7 @@ export function HostedPage({
               </section>
             ) : session && view === "checkout" ? (
               <section aria-label="Checkout">
-                {!summary ? (
-                  billingUnread
-                ) : summary.plan ? (
-                  <>
-                    <p className={HELP_CLASS}>This account already has {PLAN_NAMES[summary.plan]}.</p>
-                    <ManageBilling busy={busy} onManage={manageBilling} />
-                  </>
-                ) : (
-                  // A new founding step asks for agreement again, both boxes unticked.
-                  <Checkout key={summary.founding?.cohort ?? "closed"} billing={summary} plan={checkoutPlan} busy={busy} onPurchase={purchase} />
-                )}
+                {checkoutFor(checkoutPlan)}
                 {backToAccount}
               </section>
             ) : session && view === "billing" ? (
@@ -354,6 +345,12 @@ export function HostedPage({
                   billingUnread
                 ) : summary.plan ? (
                   <>
+                    {/* Checkout from `/enroll` lands here without its code. */}
+                    {confirmed && (
+                      <p className={HELP_CLASS}>Buying to approve a computer? Open the link from Dormouse on it again.</p>
+                    )}
+                    {/* A founder's one choice, ahead of the plan's details. */}
+                    <div className="mb-6 empty:hidden">{founders}</div>
                     <PlanConfirmation billing={{ ...summary, plan: summary.plan }} busy={busy} onManage={manageBilling} />
                     {summary.withdrawal && (
                       <WithdrawalFunction offer={summary.withdrawal} plan={summary.plan} busy={busy} onWithdraw={withdraw} />
@@ -363,9 +360,9 @@ export function HostedPage({
                   <>
                     <p className={HELP_CLASS}>This account has no plan.</p>
                     <ChoosePlan />
+                    {founders}
                   </>
                 )}
-                {founders}
                 {backToAccount}
               </section>
             ) : session ? (
@@ -499,7 +496,7 @@ export function HostedPage({
                     </dialog>
                   </section>
                 )}
-                {computers && (
+                {shownComputers && (
                   <section aria-labelledby="computers" className={SECTION_CLASS}>
                     <h2 id="computers" className={HEADING_CLASS}>Computers</h2>
                     <p className={HELP_CLASS}>
@@ -507,14 +504,14 @@ export function HostedPage({
                       once paired by two digits typed at that computer. Remote control
                       is in admin-only testing.
                     </p>
-                    {computers.length === 0 && (
+                    {shownComputers.length === 0 && (
                       <p className={HELP_CLASS}>
                         No computers yet. To enroll one, open Dormouse on that
                         computer and go to Settings → Network → Phones →
                         Hosted Relay → Enroll remote control.
                       </p>
                     )}
-                    {computers.map((computer) => (
+                    {shownComputers.map((computer) => (
                       <div className={ROW_CLASS} key={computer.burrowId}>
                         <span className="min-w-0 wrap-anywhere">
                           {computer.label ?? "Computer"}
@@ -537,7 +534,7 @@ export function HostedPage({
                     ))}
                   </section>
                 )}
-                {passkeys && (
+                {shownPasskeys && (
                   <section aria-labelledby="passkeys" className={SECTION_CLASS}>
                     <h2 id="passkeys" className={HEADING_CLASS}>Passkeys</h2>
                     <p className={HELP_CLASS}>
@@ -546,10 +543,10 @@ export function HostedPage({
                       recognize: that phone can no longer sign in, and each of
                       your computers unpairs it the next time it is online.
                     </p>
-                    {passkeys.length === 0 && (
+                    {shownPasskeys.length === 0 && (
                       <p className={HELP_CLASS}>No passkeys yet.</p>
                     )}
-                    {passkeys.map((passkey) => (
+                    {shownPasskeys.map((passkey) => (
                       <div className={ROW_CLASS} key={passkey.credentialId}>
                         <span>
                           {passkey.label || "Unnamed passkey"}
@@ -588,11 +585,11 @@ export function HostedPage({
                 <section aria-labelledby="close" className={SECTION_CLASS}>
                   <CloseAccount billing={billing} fresh={!!fresh} busy={busy} onClose={closeAccount} />
                 </section>
-                {!(voiceShown && computers) && (
+                {!(voiceShown && shownComputers) && (
                   <p className={FOOTNOTE_CLASS}>
                     {voiceShown
                       ? "Remote control is"
-                      : computers
+                      : shownComputers
                         ? "Natural Voice is"
                         : "Natural Voice and remote control are"}{" "}
                     not available yet.
@@ -674,7 +671,7 @@ export function HostedPage({
                         onClick={(event) => {
                           const field = event.currentTarget.form?.elements.namedItem("email");
                           if ((field as HTMLInputElement | null)?.reportValidity())
-                            setEnterCode(true);
+                            haveCode();
                         }}
                       >
                         I already have a code

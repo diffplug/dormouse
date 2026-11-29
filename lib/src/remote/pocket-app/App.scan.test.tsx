@@ -18,6 +18,7 @@ import {
   generateNoiseKeyPair,
   toBase64Url,
   type PairingInvitation,
+  type SetupBeginResponse,
 } from 'remote-lib-common';
 
 import App, {
@@ -41,6 +42,7 @@ import {
   BURROW_UNAVAILABLE_MESSAGE,
   PAIRING_DENIAL_MESSAGES,
   SETUP_CODE_DEAD_MESSAGE,
+  SETUP_CODE_OTHER_ACCOUNT_MESSAGE,
   RelayRefusalError,
   SessionExpiredError,
   SetupTokenInvalidError,
@@ -69,7 +71,10 @@ const fake = vi.hoisted(() => ({
   hasPriorUse: false,
   sessionToken: null as string | null,
   accountId: 'owner' as string | null,
-  setup: vi.fn<(credential: { setupToken: string }, label: string) => Promise<unknown>>(),
+  setup: vi.fn<(credential: { setupToken: string; begin?: unknown }, label: string) => Promise<unknown>>(),
+  beginSetup: vi.fn<(token: string) => Promise<SetupBeginResponse>>(),
+  /** Whether the code's account holds a passkey this browser has used. */
+  holdsCodeAccountCredential: true as boolean,
   signin: vi.fn<() => Promise<unknown>>(),
   signOut: vi.fn<() => void>(),
   getPushConfig: vi.fn<() => Promise<string | null>>(),
@@ -141,7 +146,10 @@ vi.mock('../client/pocket-client', async (importOriginal) => ({
     };
     close = () => fake.clientClose();
     openSocket = async () => undefined;
-    setup = (credential: { setupToken: string }, label: string) => fake.setup(credential, label);
+    setup = (credential: { setupToken: string; begin?: unknown }, label: string) =>
+      fake.setup(credential, label);
+    beginSetup = (token: string) => fake.beginSetup(token);
+    holdsAnyCredential = () => fake.holdsCodeAccountCredential;
     signin = () => fake.signin();
     signOut = () => fake.signOut();
     retireSetupToken = (token: string) => fake.retireSetupToken(token);
@@ -188,6 +196,21 @@ vi.mock('../../lib/terminal-registry', () => ({
 }));
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+
+/** What `setupBegin` answers for a code minted under the signed-in account. */
+const OWNER_BEGIN: SetupBeginResponse = {
+  challenge: 'challenge',
+  rpId: 'localhost',
+  accountId: 'owner',
+  existingCredentialIds: ['cred-1'],
+};
+
+/** The same, for a code minted under a second Hosted account. */
+const OTHER_BEGIN: SetupBeginResponse = {
+  ...OWNER_BEGIN,
+  accountId: 'other',
+  existingCredentialIds: ['cred-other'],
+};
 
 /** The label Pocket sends from an installed app; see `deviceLabel`. */
 const DEVICE_LABEL = PAIRING_DEVICE_LABELS[0];
@@ -243,6 +266,8 @@ beforeEach(() => {
     fake.sessionToken = 'tok';
     return {};
   });
+  fake.beginSetup.mockReset().mockResolvedValue(OWNER_BEGIN);
+  fake.holdsCodeAccountCredential = true;
   fake.signin.mockReset().mockImplementation(async () => {
     fake.sessionToken = 'tok';
     return {};
@@ -516,6 +541,72 @@ describe('a phone that is already signed in', () => {
     expect(fake.pair).not.toHaveBeenCalled();
   });
 
+  it('says the code is another account’s when its retirement is refused but it is live', async () => {
+    const { url, invitation } = await invitationUrl();
+    fake.hasPriorUse = true;
+    fake.retireSetupToken.mockRejectedValue(new SetupTokenInvalidError());
+    fake.beginSetup.mockResolvedValue(OTHER_BEGIN);
+    await boot();
+
+    await click(container, 'Sign in with passkey');
+    await pasteCode(url);
+
+    expect(fake.beginSetup).toHaveBeenCalledWith(invitation.setupToken);
+    expect(alertText(container)).toBe(SETUP_CODE_OTHER_ACCOUNT_MESSAGE);
+    expect(fake.setup).not.toHaveBeenCalled();
+    expect(fake.pair).not.toHaveBeenCalled();
+  });
+
+  it('keeps the dead-code message when the refused code is dead to the peek too', async () => {
+    const { url } = await invitationUrl();
+    fake.hasPriorUse = true;
+    fake.retireSetupToken.mockRejectedValue(new SetupTokenInvalidError());
+    fake.beginSetup.mockRejectedValue(new SetupTokenInvalidError());
+    await boot();
+
+    await click(container, 'Sign in with passkey');
+    await pasteCode(url);
+
+    expect(alertText(container)).toBe(SETUP_CODE_DEAD_MESSAGE);
+  });
+
+  it('registers, without signing in, when the code’s account holds none of this browser’s passkeys', async () => {
+    // A Pocket used with account A, signed out, scanning a code from a
+    // computer enrolled under account B: signing in could only reach A, under
+    // which B's code cannot be spent.
+    const { url, invitation } = await invitationUrl();
+    fake.hasPriorUse = true;
+    fake.beginSetup.mockResolvedValue(OTHER_BEGIN);
+    fake.holdsCodeAccountCredential = false;
+    fake.pair.mockResolvedValue({ ok: true, record: await knownBurrow(invitation.burrowId) });
+    await boot();
+
+    await pasteCode(url);
+
+    expect(fake.signin).not.toHaveBeenCalled();
+    // The peek's challenge is the one the registration answers.
+    expect(fake.beginSetup).toHaveBeenCalledOnce();
+    expect(fake.setup).toHaveBeenCalledWith(
+      { setupToken: invitation.setupToken, begin: OTHER_BEGIN },
+      DEVICE_LABEL,
+    );
+    expect(fake.retireSetupToken).not.toHaveBeenCalled();
+    expect(fake.pair).toHaveBeenCalledOnce();
+  });
+
+  it('asks for no passkey when a signed-out scan’s code is dead', async () => {
+    const { url } = await invitationUrl();
+    fake.hasPriorUse = true;
+    fake.beginSetup.mockRejectedValue(new SetupTokenInvalidError());
+    await boot();
+
+    await pasteCode(url);
+
+    expect(alertText(container)).toBe(SETUP_CODE_DEAD_MESSAGE);
+    expect(fake.signin).not.toHaveBeenCalled();
+    expect(fake.setup).not.toHaveBeenCalled();
+  });
+
   it('registers when the Relay has never heard of the credential this browser holds', async () => {
     // `setup` caches the passkey before `setupFinish`, so a first run whose
     // `finish` never reached the Relay leaves a browser that reads as
@@ -721,6 +812,8 @@ describe('the Burrows list', () => {
     const note = container.querySelector(`[title="${TRANSPORT_PATH_LABELS.relay.title} ` +
       `${TRANSPORT_RELAY_CAUSES.declined}"]`);
     expect(note?.textContent).toBe(TRANSPORT_PATH_LABELS.relay.label);
+    // A phone shows no hover text, so the reason is on the screen as well.
+    expect(container.textContent).toContain(TRANSPORT_RELAY_CAUSES.declined);
 
     act(() => fake.onTransportPath?.('direct', null));
     await settle();
@@ -729,6 +822,7 @@ describe('the Burrows list', () => {
     expect(container.textContent).not.toContain(TRANSPORT_PATH_LABELS.relay.label);
     // Nothing left to explain: the hover text is the path alone.
     expect(container.querySelector(`[title="${TRANSPORT_PATH_LABELS.direct.title}"]`)).not.toBeNull();
+    expect(container.textContent).not.toContain(TRANSPORT_RELAY_CAUSES.declined);
   });
 
   /**
@@ -767,6 +861,13 @@ describe('the Burrows list', () => {
     await click(container, 'Sign in with passkey');
 
     await click(container, 'Remove');
+    expect(fake.forgetBurrow).not.toHaveBeenCalled();
+    act(() =>
+      [...container.querySelector('[role="group"]')!.querySelectorAll('button')]
+        .find((b) => b.textContent === 'Remove')!
+        .click(),
+    );
+    await settle();
 
     expect(fake.forgetBurrow).toHaveBeenCalledWith('burrow-1');
     expect(container.textContent).toContain(BURROWS_EMPTY);
@@ -992,6 +1093,24 @@ it('leads with the camera-bootstrap copy when the fragment brought us here', asy
   // Nothing was spent: the run has no token, and no Relay call was made.
   expect(fake.setup).not.toHaveBeenCalled();
   expect(fake.retireSetupToken).not.toHaveBeenCalled();
+});
+
+it('says the camera code went unused on the list a kept session lands on', async () => {
+  // A phone already paired with one computer is who scans a second.
+  fake.hasPriorUse = true;
+  fake.sessionToken = 'stored';
+  fake.listKnownBurrows.mockResolvedValue([await knownBurrow('burrow-1')]);
+  fake.listBurrows.mockResolvedValue([{ burrowId: 'burrow-1', label: 'x', online: true }]);
+  await boot({ arrivedByCamera: true });
+
+  expect(rowFor(container, 'First laptop')).not.toBeNull();
+  expect(container.textContent).toContain(CAMERA_BOOTSTRAP_MESSAGE);
+
+  // Moot once the scan it asks for has been opened here.
+  await click(container, SCAN_LABEL);
+  await click(container, 'Cancel');
+  expect(rowFor(container, 'First laptop')).not.toBeNull();
+  expect(container.textContent).not.toContain(CAMERA_BOOTSTRAP_MESSAGE);
 });
 
 describe('the deployment read', () => {

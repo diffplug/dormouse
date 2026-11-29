@@ -1,14 +1,17 @@
+import { deliverPtyInput } from '../../lib/src/lib/platform/pty-input-delivery';
+import type { PtyInputEvent } from '../../dor/src/input-events';
 import { BROWSER_PROVIDER_IDS } from 'dor-lib-common/browser-providers';
 import type { BrowserRequest, BrowserResult } from '../../lib/src/lib/platform/browser-automation';
 import { applyLiveToolEvents } from '../../lib/src/lib/tool-events';
 import { offerProgramCopy } from '../../lib/src/lib/mouse-selection';
 import type { TerminalContextRequest, TerminalContextInfo } from '../../lib/src/lib/terminal-context-types';
-import { installWorkspaceRegistry, type WorkspaceRegistrySnapshot } from "./workspace-registry";
+import { installWorkspaceRegistry } from "./workspace-registry";
 import type {
   IframeProxyResult,
   OpenPort,
   PlatformAdapter,
   PtyDataDetail,
+  PtyDataHandler,
   PtyListDetail,
   PtyMarkedDetail,
   PtyReplayDetail,
@@ -39,13 +42,14 @@ import { normalizeExternalUri } from "dormouse-lib/lib/external-links";
 import { managedVoicePortForBuild } from "./managed-voice-port";
 import type { PersistedWindow } from "dormouse-lib/lib/session-types";
 import { claimRecoveryCommands, windowStateSlot } from "./window-recovery";
-import { coalesceCwds } from "./coalesce-cwds";
+import { coalesceCwds } from "dormouse-lib/lib/platform/coalesce-cwds";
 import { nativeClipboardWriter } from "./native-clipboard";
 import type { TerminalProtocolEvent } from "dormouse-lib/lib/terminal-protocol";
 import { getTerminalTheme, onTerminalThemeChange } from "dormouse-lib/lib/terminal-theme";
 import { parseReplay } from "dormouse-lib/lib/platform/replay-parse";
+import { PtyDataDispatch } from "dormouse-lib/lib/pty-flow";
 import type { TerminalSemanticEvent } from "dormouse-lib/lib/terminal-state";
-import { applyTerminalSemanticEvents } from "dormouse-lib/lib/terminal-state-store";
+import { applyLiveTerminalSemanticEvents } from "dormouse-lib/lib/terminal-state-store";
 import { markSessionTouched } from "dormouse-lib/lib/terminal-store";
 import type { DorControlCancelPayload, DorControlRequestPayload } from "dor/protocol";
 import {
@@ -53,6 +57,7 @@ import {
   dispatchDorControlRequest,
 } from "dormouse-lib/lib/platform/dor-control-dispatch";
 import { BrowserSidecarHost } from "./browser-sidecar-host";
+import { currentWindowLabel, MAIN_WINDOW_LABEL } from "./window-label";
 import { IframeLeaseOrder } from '../../lib/src/lib/platform/iframe-lease-order';
 
 const errMessage = (err: unknown): string => err instanceof Error ? err.message : String(err);
@@ -63,17 +68,18 @@ export interface BrowserSidecarAdapter extends AlertClientMethods {}
 export class BrowserSidecarAdapter implements PlatformAdapter {
   readonly offersLabs = true;
   readonly reapsTools = true;
-  private dataHandlers = new Set<(detail: PtyDataDetail) => void>();
+  private readonly ptyData = new PtyDataDispatch((id, chars) => this.acknowledgePtyData(id, chars));
   private exitHandlers = new Set<(detail: { id: string; exitCode: number }) => void>();
   private listHandlers = new Set<(detail: PtyListDetail) => void>();
   private replayHandlers = new Set<(detail: PtyReplayDetail) => void>();
   private markedHandlers = new Set<(detail: PtyMarkedDetail) => void>();
-  private unlistenHost: (() => void) | null = null;
-  private unlistenReconnect: (() => void) | null = null;
-  private unlistenRegistry: (() => void) | null = null;
-  private onRegistrySnapshot: ((snapshot: WorkspaceRegistrySnapshot) => void) | null = null;
   private static STATE_KEY = 'dormouse.browser-sidecar.session';
-  private windowSlot = windowStateSlot(localStorage, BrowserSidecarAdapter.STATE_KEY, 'browser-sidecar');
+  /** One `PersistedWindow` per label; `main` keeps the bare key, so a
+   *  single-page run restores what it always did. */
+  private static stateKey(label: string): string {
+    return label === MAIN_WINDOW_LABEL ? BrowserSidecarAdapter.STATE_KEY : `${BrowserSidecarAdapter.STATE_KEY}.${label}`;
+  }
+  private windowSlot = windowStateSlot(localStorage, BrowserSidecarAdapter.stateKey(currentWindowLabel()), 'browser-sidecar');
   // Remote-host bridge, identical in shape to TauriAdapter's — the dev harness
   // forwards the same `burrow:*` messages over its own transport.
   private readonly burrowClient = createBurrowLinkClient({
@@ -85,7 +91,7 @@ export class BrowserSidecarAdapter implements PlatformAdapter {
   readonly burrow: BurrowLink = this.burrowClient.link;
 
   // The sidecar's alerts, through the same client TauriAdapter uses; the dev
-  // host stamps this page's one fixed window label on each command.
+  // host stamps this page's `?window=` label on each command.
   private readonly alerts = createAlertClient((payload: AlertCommand) => {
     this.host.send("alert_command", { payload });
   });
@@ -112,12 +118,12 @@ export class BrowserSidecarAdapter implements PlatformAdapter {
     await this.host.init();
     // As TauriAdapter: a reloaded page's leases go before this page takes any.
     this.leaseOrder.reset = this.host.invoke("iframe_release_proxy", { lease: null }).catch(() => {});
-    this.unlistenHost = this.host.onEvent(({ event, data }) => this.handleHostEvent(event, data));
+    this.host.onEvent(({ event, data }) => this.handleHostEvent(event, data));
     // The SSE stream is the only way the alerts' events reach this adapter,
     // and whatever the sidecar sent while it was down is lost: `sync` has the
     // sidecar re-send this window's Sessions' state and both stores, and
     // managed voice asks for its status again.
-    this.unlistenReconnect = this.host.onReconnect(() => {
+    this.host.onReconnect(() => {
       this.alerts.sync();
       this.managedVoice?.refresh();
     });
@@ -125,13 +131,14 @@ export class BrowserSidecarAdapter implements PlatformAdapter {
     this.alerts.hello();
     this.managedVoice?.refresh();
     this.installConsoleForwarder();
-    this.unlistenRegistry = await installWorkspaceRegistry({
+    // The harness's focus order, which a `dor` request naming nothing goes
+    // to, as Rust's focus events feed its own.
+    const focused = () => { if (document.visibilityState === "visible") this.host.send("window_focused"); };
+    window.addEventListener("focus", focused);
+    document.addEventListener("visibilitychange", focused);
+    if (document.hasFocus()) focused();
+    await installWorkspaceRegistry({
       invoke: (cmd, args) => this.host.invoke(cmd, args),
-      // Through the one host subscription above, not a second one.
-      onSnapshot: (handler) => {
-        this.onRegistrySnapshot = handler;
-        return () => { this.onRegistrySnapshot = null; };
-      },
     }, this.windowSlot.read());
     // Started, not awaited — see TauriAdapter.
     this.recoveryReady = claimRecoveryCommands(
@@ -139,19 +146,6 @@ export class BrowserSidecarAdapter implements PlatformAdapter {
       this.windowSlot.read(),
       'browser-sidecar',
     ).then((commands) => { this.recoveryCommands = commands; });
-  }
-
-  shutdown(): void {
-    this.alerts.dispose();
-    this.unlistenHost?.();
-    this.unlistenHost = null;
-    this.unlistenReconnect?.();
-    this.unlistenReconnect = null;
-    this.unlistenRegistry?.();
-    this.unlistenRegistry = null;
-    // The sidecar stays: every window shares it.
-    this.burrowClient.dispose();
-    this.host.close();
   }
 
   private sendBurrowCommand(command: BurrowCommand): void {
@@ -177,7 +171,11 @@ export class BrowserSidecarAdapter implements PlatformAdapter {
 
   /** See TauriAdapter: `userInput` rides the write itself. */
   writePty(id: string, data: string, options?: WritePtyOptions): void {
-    this.host.send("pty_write", { id, data, paced: options?.paced, userInput: options?.userInput, launch: options?.launch });
+    this.host.send("pty_write", { id, data, userInput: options?.userInput, launch: options?.launch });
+  }
+
+  sendPtyInput(id: string, events: readonly PtyInputEvent[], signal?: AbortSignal): Promise<void> {
+    return deliverPtyInput(inputId => this.host.invoke<{ delivered?: boolean; error?: string }>('pty_send_input', { id, events, inputId }), inputId => this.host.send('pty_cancel_input', { id, inputId }), signal);
   }
 
   resizePty(id: string, cols: number, rows: number): void {
@@ -189,7 +187,7 @@ export class BrowserSidecarAdapter implements PlatformAdapter {
   }
 
   async getCwd(id: string): Promise<string | null> {
-    try { return await this.host.invoke("pty_get_cwd", { id }); } catch { return null; }
+    return (await this.getCwds([id]))[id] ?? null;
   }
 
   /** See TauriAdapter: one round trip, one process scan, for the whole save —
@@ -218,7 +216,7 @@ export class BrowserSidecarAdapter implements PlatformAdapter {
   // quit last wrote (docs/specs/standalone.md -> "Agent recovery").
 
   async getOpenPorts(id: string): Promise<OpenPort[]> {
-    try { return await this.host.invoke("pty_get_open_ports", { id }); } catch { return []; }
+    return (await this.getOpenPortsMany([id]))[id] ?? [];
   }
 
   /** See TauriAdapter: one round trip, one process scan, for a whole listing. */
@@ -289,14 +287,9 @@ export class BrowserSidecarAdapter implements PlatformAdapter {
     if (normalized) window.open(normalized, "_blank", "noopener,noreferrer");
   }
 
-  // No `onFilesDropped`: the optional member is a capability probe for adapters
-  // with a native (non-DOM) drag-drop source (PlatformAdapter in
-  // dormouse-lib/lib/platform/types). This harness runs in a plain browser tab,
-  // where a drop yields `File` objects and no host paths, so there is nothing to
-  // report. Implementing it would claim the capability and never fire.
-
-  onPtyData(handler: (detail: PtyDataDetail) => void): void { this.dataHandlers.add(handler); }
-  offPtyData(handler: (detail: PtyDataDetail) => void): void { this.dataHandlers.delete(handler); }
+  onPtyData(handler: PtyDataHandler): void { this.ptyData.add(handler); }
+  offPtyData(handler: PtyDataHandler): void { this.ptyData.delete(handler); }
+  acknowledgePtyData(id: string, chars: number): void { this.host.send("pty_ack", { id, chars }); }
   onPtyExit(handler: (detail: { id: string; exitCode: number }) => void): void { this.exitHandlers.add(handler); }
   offPtyExit(handler: (detail: { id: string; exitCode: number }) => void): void { this.exitHandlers.delete(handler); }
   requestInit(requestId?: string): void {
@@ -334,24 +327,19 @@ export class BrowserSidecarAdapter implements PlatformAdapter {
   readonly managedVoice = managedVoicePortForBuild((cmd, args) => this.host.invoke(cmd, args));
 
   private handleHostEvent(event: string, data: unknown): void {
-    if (event === "dormouse://workspaces") {
-      this.onRegistrySnapshot?.(data as WorkspaceRegistrySnapshot);
-      return;
-    }
     if (this.alerts.onEvent(event, data)) return;
     if (event === "voice:status") {
       this.managedVoice?.receiveStatus(data);
     } else if (event === "pty:data") {
       // Already parsed by the sidecar, which owns the PTY; its events arrive as
       // the two messages below (docs/specs/terminal-escapes.md).
-      const payload = data as PtyDataDetail;
-      for (const handler of this.dataHandlers) handler(payload);
+      this.ptyData.deliver(data as PtyDataDetail);
     } else if (event === "terminal:toolEvents") {
       const payload = data as { id: string; events: TerminalProtocolEvent[] };
       applyLiveToolEvents(payload.id, payload.events);
     } else if (event === "terminal:semanticEvents") {
       const { id, events } = data as { id: string; events: TerminalSemanticEvent[] };
-      applyTerminalSemanticEvents(id, events);
+      applyLiveTerminalSemanticEvents(id, events);
     } else if (event === "terminal:clipboardOffer") {
       const { id, text } = data as { id: string; text: string };
       offerProgramCopy(id, text);

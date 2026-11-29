@@ -511,7 +511,7 @@ function RelayChoices({ status }: { status: BurrowConsoleStatus }) {
   // error live here, above both views: a begin refused after the clear still
   // has somewhere to say so.
   const enrollAgain = useBusyAction();
-  const onEnrollAgain = () => void enrollAgain.run(() => reenrollBurrow(status.suggestedLabel));
+  const onEnrollAgain = () => void enrollAgain.run(() => reenrollBurrow(status.label ?? status.suggestedLabel));
   // Above both views because the log outlives an enrollment: a machine that
   // never enrolled still logs its one-time connections.
   const access = useAccessRecords(status.burrowId);
@@ -778,13 +778,11 @@ export function DisconnectConfirm({
   busy,
   run,
   onDone,
-  label = 'Disconnect',
   warning = 'Paired phones will need to pair again.',
 }: {
   busy: boolean;
   run: (action: () => Promise<void>) => Promise<boolean>;
   onDone: () => void;
-  label?: string;
   warning?: string;
 }) {
   return (
@@ -801,7 +799,7 @@ export function DisconnectConfirm({
           })
         }
       >
-        {label}
+        Disconnect
       </button>
       <button type="button" disabled={busy} className={modalActionButton()} onClick={onDone}>
         Cancel

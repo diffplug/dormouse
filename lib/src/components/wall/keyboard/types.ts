@@ -1,7 +1,7 @@
 import type { Dispatch, RefObject, SetStateAction } from 'react';
 import type { ConfirmKill } from '../../KillConfirm';
 import type { DoorAfterRestoreAction, DooredItem, WallEvent, WallMode, WallSelectionKind } from '../wall-types';
-import type { WallActions } from '../wall-context';
+import type { ContextMode, WallActions } from '../wall-context';
 import type { WorkspaceId } from '../../../lib/session-types';
 
 /** The navigation/query seam the keyboard handlers read, backed by the Lath engine
@@ -46,9 +46,10 @@ export interface WallKeyboardCtx {
   enterPassthrough: (id: string) => void;
   enterCommandMode: () => void;
   minimizePane: (id: string) => void;
-  /** Open the terminal context for a pane, revealed from `origin`
-   *  (`.terminal-context-enter` in `lib/src/theme.css`). */
-  openTerminalContext: (id: string, origin: { x: number; y: number }) => void;
+  /** Open the terminal context for a pane from a command key, in `mode`, revealed from
+   *  `origin` (`.terminal-context-enter` in `lib/src/wall.css`); the terminal mode takes
+   *  the keyboard into it in passthrough. */
+  openTerminalContext: (id: string, options: { origin: { x: number; y: number }; mode: ContextMode }) => void;
   /** The kill gesture: `requestKill` in `lib/src/components/Wall.tsx` decides
    *  between reattach, immediate closure, and the confirm overlay. */
   requestKill: (id: string) => void;
@@ -80,4 +81,11 @@ export type ArrowKey = keyof typeof ARROW_OPPOSITES;
 
 export function isArrowKey(key: string): key is ArrowKey {
   return key in ARROW_OPPOSITES;
+}
+
+/** The key a command-mode verb matches. Caps Lock alone turns a letter into
+ *  its lowercase verb; Shift+letter stays its own, unbound key. */
+export function commandKey(e: KeyboardEvent): string {
+  const capsLock = e.getModifierState?.('CapsLock') === true;
+  return capsLock && !e.shiftKey && /^[A-Z]$/.test(e.key) ? e.key.toLowerCase() : e.key;
 }

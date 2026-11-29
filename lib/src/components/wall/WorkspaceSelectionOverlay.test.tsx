@@ -21,7 +21,7 @@ import {
   type PaneElementsState,
 } from './wall-context';
 import type { WallMode, WallSelectionKind } from './wall-types';
-import type { ContextHelper } from './lath-wall-engine';
+import type { ContextPanel } from './lath-wall-engine';
 import { cfg } from '../../cfg';
 import { ringPerimeter } from '../../lib/ring-geometry';
 import type { RingFrame } from '../../lib/rect-tween';
@@ -61,7 +61,7 @@ function paneCtx(elements: Map<string, HTMLElement>): PaneElementsState {
   return { elements, version: 0, bumpVersion: () => {} };
 }
 
-function Harness({ selectedId, selectedType = 'pane', mode, store, panes, doors = new Map(), active = true, subscribeFrames = null, contextHelper }: {
+function Harness({ selectedId, selectedType = 'pane', mode, store, panes, doors = new Map(), active = true, subscribeFrames = null, contextPanel }: {
   selectedId: string | null;
   selectedType?: WallSelectionKind;
   mode: WallMode;
@@ -70,7 +70,7 @@ function Harness({ selectedId, selectedType = 'pane', mode, store, panes, doors 
   doors?: Map<string, HTMLElement>;
   active?: boolean;
   subscribeFrames?: ((cb: (settled: boolean) => void) => () => void) | null;
-  contextHelper?: () => ContextHelper | null;
+  contextPanel?: () => ContextPanel | null;
 }) {
   return (
     <PaneElementsContext.Provider value={paneCtx(panes)}>
@@ -83,7 +83,7 @@ function Harness({ selectedId, selectedType = 'pane', mode, store, panes, doors 
             selectedType={selectedType}
             mode={mode}
             active={active}
-            contextHelper={contextHelper}
+            contextPanel={contextPanel}
           />
         </WindowFocusedContext.Provider>
       </DoorElementsContext.Provider>
@@ -339,7 +339,7 @@ describe('SelectionRing settled render', () => {
   // jsdom applies no stylesheet, so the gate is pinned where it lives. It must
   // outrank the inline `animation` and leave the dash in place.
   it('holds the ants still under reduced motion', async () => {
-    const css = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), '../../index.css'), 'utf8');
+    const css = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), '../../wall.css'), 'utf8');
     expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\) \{\s*\[data-ring='outline'\] \{ animation: none !important; \}/);
 
     const store = makeStore();
@@ -358,7 +358,8 @@ describe('SelectionRing settled render', () => {
     const path = container.querySelector('[data-ring="outline"]') as SVGPathElement;
     expect(path.style.animation).toBe('');
 
-    const marching = `marching-ants ${cfg.marchingAnts.cycleDuration}s linear infinite`;
+    // jsdom serializes the shorthand with the name last.
+    const marching = `${cfg.marchingAnts.cycleDuration}s linear infinite marching-ants`;
     await act(async () => root.render(<Harness selectedId="a" mode="command" store={store} panes={panes} />));
     expect(container.querySelector('[data-ring="outline"]')).toBe(path);
     expect(path.style.animation).toBe(marching);
@@ -523,7 +524,7 @@ describe('SelectionRing motion smear', () => {
   });
 });
 
-it('animates the source/helper union on opening, side changes and interrupted close, tracking same-side resizes 1:1', async () => {
+it('animates the source/aux terminal union on opening, side changes and interrupted close, tracking same-side resizes 1:1', async () => {
   const store = makeStore();
   const source = document.createElement('div');
   const element = document.createElement('div');
@@ -531,12 +532,12 @@ it('animates the source/helper union on opening, side changes and interrupted cl
   stubRect(source, { left: 0, top: 0, width: 500, height: 600 });
   stubRect(element, { left: 484, top: 0, width: 400, height: 300 });
   const panes = new Map([['a', source]]);
-  // LathHost's paint: publish the placed helper, then notify frames.
-  let helper: ContextHelper | null = null;
+  // LathHost's paint: publish the placed aux terminal, then notify frames.
+  let aux: ContextPanel | null = null;
   const frames = new Set<(settled: boolean) => void>();
   const subscribeFrames = (cb: (settled: boolean) => void) => { frames.add(cb); return () => { frames.delete(cb); }; };
-  const paint = (next: ContextHelper | null) => act(async () => { helper = next; for (const cb of frames) cb(true); });
-  const harness = (mode: WallMode) => <Harness selectedId="a" mode={mode} store={store} panes={panes} subscribeFrames={subscribeFrames} contextHelper={() => helper} />;
+  const paint = (next: ContextPanel | null) => act(async () => { aux = next; for (const cb of frames) cb(true); });
+  const harness = (mode: WallMode) => <Harness selectedId="a" mode={mode} store={store} panes={panes} subscribeFrames={subscribeFrames} contextPanel={() => aux} />;
   try {
     await act(async () => root.render(harness('passthrough')));
     const sourceBounds = ringRect();

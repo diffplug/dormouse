@@ -1,3 +1,4 @@
+import { userEvent } from 'storybook/test';
 import { useEffect } from 'react';
 import type { Meta, StoryObj } from '@storybook/react';
 import {
@@ -14,7 +15,8 @@ import { noopActions } from './story-wall';
 import type { ActivityNotification, SessionStatus } from '../lib/alert-manager';
 import { summarizeCommandLine, type SetTerminalUserTitleResult } from '../lib/terminal-registry';
 import { commandWatchKey, cwdFromOsc633 } from '../lib/terminal-state';
-import { flattenScenario, SCENARIO_SHELL_PROMPT } from '../lib/platform';
+import { SCENARIO_SHELL_PROMPT } from '../lib/platform';
+import { flattenScenario } from './fake-scenarios';
 import { removeMouseSelectionState, setMouseReporting, setOverride } from '../lib/mouse-selection';
 import { recordToolDirty, resetToolDirty } from '../lib/tool-dirty-store';
 import { resetTodoSpotlight, spotlightTodo } from '../lib/todo-spotlight';
@@ -29,7 +31,7 @@ function actionsRejecting(reason: 'empty' | 'reserved'): WallActions {
 }
 
 const LONG_TITLE = 'my-extremely-long-running-background-process-with-a-very-descriptive-name';
-// Where the fake helper terminal opens, so the context finds the two directories
+// Where the fake aux terminal opens, so the context finds the two directories
 // comparable instead of warning that one never reported.
 const PANE_CWD = cwdFromOsc633('/home/demo/projects/dormouse', 0);
 
@@ -252,12 +254,14 @@ async function submitReservedRename() {
     `[data-renaming-input-for="${SESSION_ID}"]`,
     'rename input',
   );
-  input.value = '<idle>';
-  input.dispatchEvent(new KeyboardEvent('keydown', {
-    key: 'Enter',
-    bubbles: true,
-    cancelable: true,
-  }));
+  // Typed, not assigned: an editor nobody changed never submits, and React
+  // hears a change only from real input events. The selection is restated
+  // because `type` clicks first, which drops the select-all the editor applies
+  // on mount, and the name would be appended to the seed.
+  await userEvent.type(input, '<idle>{Enter}', {
+    initialSelectionStart: 0,
+    initialSelectionEnd: input.value.length,
+  });
   await requireElement('[data-testid="illegal-rename-warning"]', 'illegal-rename warning');
 }
 

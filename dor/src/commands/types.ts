@@ -1,3 +1,4 @@
+import type { SendInputEvent } from '../input-events.js';
 import type {
   Command as StricliCommand,
   CommandContext,
@@ -77,6 +78,9 @@ export interface Surface {
   exitCode?: number;
   /** Running command label; `null` when idle or not a terminal Surface. */
   command: string | null;
+  /** The running command's line as the shell reported it, which
+   *  `dor list --command` matches; omitted when there is none. */
+  commandLine?: string;
   /** Target URL of a browser Surface; `null` for terminal Surfaces. */
   url: string | null;
   /** An alert is ringing. Browser Surfaces never ring. */
@@ -131,6 +135,12 @@ export type ListScope = 'workspace' | 'all';
  *  ownership (`docs/specs/dor-cli.md` → "Handle Model"). */
 export interface WorkspaceScopedRequest {
   workspace?: string;
+}
+
+/** A Surface-producing request's `--focus`, always sent: only the webview's
+ *  own requests omit it (`docs/specs/dor-cli.md` → "Focus intent"). */
+export interface FocusIntentRequest {
+  focus: boolean;
 }
 
 /** The parsed `--workspace <ref>` flag behind it (`workspaceFlag` in
@@ -189,7 +199,6 @@ export interface ListWorkspacesResponse {
 export interface NewWorkspaceRequest {
   /** Defaults host-side to the next `Workspace N`. */
   name?: string;
-  window?: string;
 }
 
 export interface RenameWorkspaceRequest {
@@ -197,29 +206,25 @@ export interface RenameWorkspaceRequest {
   /** The name to keep; omitted with `auto`, which hands it back to auto-naming. */
   name?: string;
   auto?: true;
-  window?: string;
 }
 
 export interface CloseWorkspaceRequest {
   workspace: string;
   /** Close even though the Workspace holds touched or running Surfaces. */
   force: boolean;
-  window?: string;
 }
 
 /** Pin a Workspace right, or unpin it. */
 export interface PinWorkspaceRequest {
   workspace: string;
   pinned: boolean;
-  window?: string;
 }
 
 export interface SwitchWorkspaceRequest {
   workspace: string;
-  window?: string;
 }
 
-/** Move a Workspace: to another Window (`toWindow`, a label or `new` for a
+/** Move a Workspace: to another Window (`toWindow`, `window:<label>` or `new` for a
  *  torn-out one), to a strip position (`index`, 0-based), or both. */
 export interface MoveWorkspaceRequest {
   workspace: string;
@@ -229,7 +234,6 @@ export interface MoveWorkspaceRequest {
    *  document cannot leave its webview); the host refuses such a move unless
    *  the caller passed this. */
   dangerouslyDestroyIframePageState: boolean;
-  window?: string;
 }
 
 /** The answer every mutating Workspace verb gives: what it did, and the
@@ -252,7 +256,7 @@ export type ReopenResponse = { status: 'reopened' } & (
   | { kind: 'window' }
 );
 
-export interface SplitSurfaceRequest extends WorkspaceScopedRequest {
+export interface SplitSurfaceRequest extends WorkspaceScopedRequest, FocusIntentRequest {
   /** The invoking directory, where the new Session starts; `surface` is placement only. */
   cwd?: string;
   /** Raw argv for the initial command; the host quotes it for the target shell. */
@@ -260,14 +264,17 @@ export interface SplitSurfaceRequest extends WorkspaceScopedRequest {
   direction: SplitDirection;
   minimized: boolean;
   surface?: string;
-  /** Leave focus on the caller instead of moving it to the new surface. The CLI
-   *  sets it for every split except a bare `dor split` (no `--`, no command): a
-   *  `--` tail (`dor split -- <command>` or an empty `dor split --`) and an
-   *  initial command both leave focus put. The host honors it as sent. */
-  focusNeutral: boolean;
 }
 
+/** What the reply can prove about the launched command, independent of the
+ * Surface's creation/reuse `status`. `ended` observes the command ending, not a
+ * successful exit or service readiness; for `superseded`, it means the replaced
+ * request is settled. JSON output spells it `command_state`. */
+export type CommandState = 'unconfirmed' | 'running' | 'awaiting_approval' | 'queued' | 'ended';
+
 export interface SplitSurfaceResponse {
+  /** Split never waits for an initial command to start. */
+  commandState: 'unconfirmed';
   status: 'created';
   surfaceId: string;
   direction: ResolvedSplitDirection;
@@ -275,7 +282,7 @@ export interface SplitSurfaceResponse {
   command?: string;
 }
 
-export interface EnsureSurfaceRequest extends WorkspaceScopedRequest {
+export interface EnsureSurfaceRequest extends WorkspaceScopedRequest, FocusIntentRequest {
   /** Raw argv for the command; the host quotes it for the target shell. */
   command: string[];
   minimized: boolean;
@@ -287,6 +294,8 @@ export interface EnsureSurfaceRequest extends WorkspaceScopedRequest {
 }
 
 export interface EnsureSurfaceResponse {
+  /** ensure runs no approval gate. */
+  commandState: Exclude<CommandState, 'awaiting_approval'>;
   status: 'created' | 'existing' | 'restarted';
   surfaceId: string;
   command: string;
@@ -302,7 +311,7 @@ export interface EnsureSurfaceResponse {
  * file, so a caller cannot hand the host a command while claiming the file
  * authorized it (`docs/specs/dor-tool.md` -> Trust).
  */
-export interface ToolSurfaceRequest extends WorkspaceScopedRequest {
+export interface ToolSurfaceRequest extends WorkspaceScopedRequest, FocusIntentRequest {
   /** Local-file dispatch (`dor open`). */
   file?: string;
   tool?: string;
@@ -324,6 +333,7 @@ export interface ToolSurfaceRequest extends WorkspaceScopedRequest {
 }
 
 export interface ToolSurfaceResponse {
+  commandState: CommandState;
   /**
    * `existing` is a key match on a live tool: the redundant spawn never
    * started. `adopted` is a key match on a Tool the host had stopped — reaped
@@ -436,8 +446,7 @@ export interface OpenHandlersResponse {
 
 export interface SendSurfaceRequest extends WorkspaceScopedRequest {
   surface: string;
-  input: string;
-  inputCount: number;
+  events: SendInputEvent[];
 }
 
 export interface SendSurfaceResponse {
@@ -514,7 +523,8 @@ export interface MoveSurfaceResponse {
   workspaceId: string;
 }
 
-export interface IframeSurfaceRequest extends WorkspaceScopedRequest {
+/** `surface.iframe`'s, and `surface.webview`'s. */
+export interface IframeSurfaceRequest extends WorkspaceScopedRequest, FocusIntentRequest {
   minimized: boolean;
   surface?: string;
   url: string;
@@ -545,7 +555,7 @@ export interface ResolveOpenTargetResponse {
  *  handle, or a managed `--key`, which only the answering Workspace can
  *  namespace (`docs/specs/dor-browser.md` → Managed identity). Never both — a
  *  key names no Surface, and a Surface's session was minted long ago. */
-export type ResolveBrowserRequest = WorkspaceScopedRequest & { provider: BrowserAutomationProvider } & (
+export type ResolveBrowserRequest = WorkspaceScopedRequest & { provider: BrowserAutomationProvider; from?: string } & (
   | {
     /** A Surface handle (surface:N, surface:self, surface:focused,
      *  title:<title>) naming the browser Surface to drive. */
@@ -578,10 +588,14 @@ export interface ResolveBrowserResponse {
 
 /** After a browser command succeeds: open or reuse the Surface bound to its
  *  session. The binding fields are what the command ran with. */
-export interface BrowserSurfaceRequest extends WorkspaceScopedRequest {
+export interface BrowserSurfaceRequest extends WorkspaceScopedRequest, FocusIntentRequest {
+  from?: string;
   provider: BrowserAutomationProvider;
   /** Managed workspace-scoped key; absent when attaching via raw --session. */
   key?: string;
+  /** The `--surface` handle the session was resolved from; routes the bind
+   *  to the Workspace holding it. */
+  surface?: string;
   session: string;
   /** The directory the command ran in. */
   cwd?: string;
@@ -591,7 +605,6 @@ export interface BrowserSurfaceRequest extends WorkspaceScopedRequest {
   /** agent-browser only: the stream port `dor agent-browser` read itself after the
    * command; the Surface streams from it instead of asking the host. */
   wsPort?: number;
-  minimized?: boolean;
   initialViewport?: BrowserViewportSetting;
 }
 
@@ -651,6 +664,7 @@ export interface ControlClient {
   moveSurface(request: MoveSurfaceRequest): Promise<MoveSurfaceResponse>;
   killSurface(request: KillSurfaceRequest): Promise<KillSurfaceResponse>;
   iframeSurface(request: IframeSurfaceRequest): Promise<IframeSurfaceResponse>;
+  webviewSurface(request: IframeSurfaceRequest): Promise<IframeSurfaceResponse>;
   resolveOpenTarget(request: ResolveOpenTargetRequest): Promise<ResolveOpenTargetResponse>;
   listWorkspaces(request: ListWorkspacesRequest): Promise<ListWorkspacesResponse>;
   newWorkspace(request: NewWorkspaceRequest): Promise<WorkspaceMutationResponse>;
@@ -706,6 +720,8 @@ export interface CliHost {
   homedir(): string;
   /** This platform's `path.resolve` of `path` against `base`. */
   resolvePath(base: string, path: string): string;
+  /** Whether `path` is an existing directory. */
+  isDirectory(path: string): boolean;
   connect(endpoint: ControlEndpoint): ControlClient;
   /** Streams the files under `cwd` for `dor open`'s picker. */
   listFiles(cwd: string, options: { onFiles: (paths: string[]) => void; signal: AbortSignal; home?: string }): Promise<{ truncated: boolean }>;
@@ -735,6 +751,9 @@ export interface CliOptions {
   env?: CliEnv;
   client?: ControlClient;
   readStdin?: () => Promise<string>;
+  /** Whether `dor`'s stdin is a terminal, which a forwarded native command
+   *  inherits. Unset reads as not. */
+  stdinIsTTY?: boolean;
   terminal?: PickerTerminal;
   versionMetadata?: VersionMetadata;
   execAgentBrowser?: BrowserExec;
@@ -756,11 +775,14 @@ export interface DorCommandContext extends CommandContext {
   readonly process: StricliProcess;
   readonly options: CliOptions;
   /** The raw argv after the command name, as `cli-core.ts` saw it before stricli
-   *  parsed it. stricli consumes `--` and leaves no trace in the parsed
-   *  positionals, so this is the only way a command can tell `dor split --`
-   *  (empty tail) from a bare `dor split`, or a named `dor tool` from an
-   *  anonymous one. */
+   *  parsed it. stricli consumes `--` and groups repeated flags by name, so this
+   *  is the only way a command can tell a named `dor tool` from an anonymous
+   *  one, or keep `dor send`'s `--text` and `--key` events in argv order. */
   readonly commandArgs: readonly string[];
+  /** Records the failure `--json` prints. A failure stricli reports (a returned
+   *  or thrown error, a parse error) is recorded already; a command that exits
+   *  nonzero without one (`dor await`, a picker cancel) reports its own. */
+  readonly reportFailure: (failure: import('./errors.js').CliFailure) => void;
 }
 
 export interface Command {
@@ -768,7 +790,7 @@ export interface Command {
   command: StricliCommand<DorCommandContext>;
   helpPatches?: readonly HelpPatch[];
   /** Argv validation that must run *before* stricli parses (e.g. the `--` command
-   *  tail in `dor ensure`, or `dor send`'s input-flag ordering). Defined next to
+   *  tail in `dor ensure`, or `dor send`'s removed `--raw`). Defined next to
    *  the command's flags so the check and the flag list can't drift apart; `cli-core.ts`
    *  dispatches it generically. Receives argv with the command name already
    *  stripped, and is skipped for help invocations. */

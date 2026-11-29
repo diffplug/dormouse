@@ -6,10 +6,11 @@ import {
   focusSession,
   getOrCreateTerminal,
   mountElement,
+  mountRenderer,
   refitSession,
   unmountElement,
 } from '../lib/terminal-registry';
-import { flattenScenario, SCENARIO_LS_OUTPUT } from '../lib/platform';
+import { flattenScenario, SCENARIO_LS_OUTPUT } from './fake-scenarios';
 import {
   getMouseSelectionState,
   setHintToken,
@@ -42,7 +43,10 @@ function SelectionOverlayStory({
     getOrCreateTerminal(id);
     mountElement(id, terminalHost);
 
-    const observer = new ResizeObserver(() => refitSession(id));
+    const observer = new ResizeObserver(() => {
+      refitSession(id);
+      mountRenderer(id, terminalHost);
+    });
     observer.observe(terminalHost);
 
     return () => {

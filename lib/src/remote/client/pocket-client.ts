@@ -290,6 +290,25 @@ export const SETUP_CODE_DEAD_MESSAGE =
   'That setup code has expired. Show a new one on the computer and scan it again.';
 
 /**
+ * Shown when a signed-in phone scans a live code minted by a computer enrolled
+ * under a different Hosted account: the session can only spend its own
+ * account's codes, and signing out lets the scan register a passkey there.
+ */
+export const SETUP_CODE_OTHER_ACCOUNT_MESSAGE =
+  'This computer is on another Hosted account. Sign out to pair it.';
+
+/**
+ * The Relay refused to retire a scanned code under this session, and the code
+ * is live but belongs to another account ({@link SETUP_CODE_OTHER_ACCOUNT_MESSAGE}).
+ */
+export class SetupCodeOtherAccountError extends Error {
+  constructor() {
+    super(SETUP_CODE_OTHER_ACCOUNT_MESSAGE);
+    this.name = 'SetupCodeOtherAccountError';
+  }
+}
+
+/**
  * The Relay refused the `setupToken` off a scanned code
  * ({@link SETUP_TOKEN_INVALID_ERROR}). Its own class for the reason
  * {@link SessionExpiredError} is: the UI must react rather than report — drop
@@ -358,8 +377,10 @@ export const CONNECTION_DENIAL_MESSAGES: Record<ConnectionDenialCode, string> = 
   'presence-rejected': 'The computer could not verify your passkey. Sign in again and try Connect.',
   'protocol-rejected': 'The computer refused this connection.',
   'burrow-busy': 'The computer is already handling as many phones as it can. Try again shortly.',
-  'burrow-error': 'The computer could not finish the connection.',
 };
+
+/** Shown for a connection outcome this phone cannot read. */
+const UNREADABLE_CONNECTION_OUTCOME_MESSAGE = 'The computer could not finish the connection.';
 
 /**
  * Shown when the Relay's `begin` names a presence challenge other than the one
@@ -379,6 +400,17 @@ export const PRESENCE_CHALLENGE_MISMATCH_MESSAGE =
  */
 export const BURROW_UNAVAILABLE_MESSAGE =
   'The computer did not answer. Check that it is awake and connected, then try again.';
+
+/**
+ * How long an account request may go unanswered before it fails. Pocket holds
+ * every control while one is out, so a request that stalls rather than fails
+ * (a captive portal, a dead cell) would otherwise hold them until the browser
+ * gave up on it.
+ */
+export const POCKET_API_TIMEOUT_MS = 15_000;
+
+export const RELAY_NO_ANSWER_MESSAGE =
+  'The Relay did not answer. Check this phone’s connection, then try again.';
 
 /** Fixed local-read recovery copy: browser errors can contain private details. */
 export const CONNECTION_RECORD_UNREADABLE_MESSAGE =
@@ -461,7 +493,7 @@ export class PocketClient {
     return this.#core.establishedRoute?.burrowId ?? null;
   }
 
-  /** See {@link ClientSessionCore.transportPath}. */
+  /** See {@link ClientSessionCore.transportPath}. For tests: the app hears it from {@link setOnTransportChanged}. */
   get transportPath(): DirectPath {
     return this.#core.transportPath;
   }
@@ -525,8 +557,11 @@ export class PocketClient {
    * off a scanned setup code. The Relay's acknowledgement carries a session, so
    * this also signs in.
    */
-  async setup({ setupToken }: { setupToken: string }, label: string): Promise<SetupFinishResponse> {
-    const begin = await this.#setupApi<SetupBeginResponse>(API_ROUTES.setupBegin, { setupToken });
+  async setup(
+    { setupToken, begin: begun }: { setupToken: string; begin?: SetupBeginResponse | undefined },
+    label: string,
+  ): Promise<SetupFinishResponse> {
+    const begin = begun ?? (await this.beginSetup(setupToken));
     // Excluded from the Relay's list, not this browser's: a retry — after a
     // refusal, or on a device that stored nothing — must not silently mint a
     // duplicate of a credential the account already holds, while an orphan the
@@ -538,6 +573,7 @@ export class PocketClient {
         begin.rpId,
         begin.accountId,
         begin.existingCredentialIds,
+        begin.accountEmail,
       );
     } catch (err) {
       // Translated at this seam, not inside the browser wrapper, so every
@@ -581,6 +617,29 @@ export class PocketClient {
       expiresAt: finish.expiresAt,
     });
     return finish;
+  }
+
+  /**
+   * Start a registration with a scanned setup token, which also says which
+   * account minted it and which passkeys that account holds. Pass the answer
+   * to {@link setup} to register with it. Throws {@link SetupTokenInvalidError}
+   * for a dead code.
+   */
+  async beginSetup(setupToken: string): Promise<SetupBeginResponse> {
+    return this.#setupApi<SetupBeginResponse>(API_ROUTES.setupBegin, { setupToken });
+  }
+
+  /**
+   * Whether this browser has signed in or registered with any of `credentialIds`
+   * — false for a passkey on another account, or one the Relay never got.
+   */
+  holdsAnyCredential(credentialIds: readonly string[]): boolean {
+    try {
+      const held = new Set(this.#storage.knownCredentialIds());
+      return credentialIds.some((id) => held.has(id));
+    } catch {
+      return false;
+    }
   }
 
   /**
@@ -1043,7 +1102,7 @@ export class PocketClient {
       return this.#connectionUnavailable(err);
     }
     if (!isConnectionOutcomeV1(outcome)) {
-      return { ok: false, message: CONNECTION_DENIAL_MESSAGES['burrow-error'], pairingRequired: false };
+      return { ok: false, message: UNREADABLE_CONNECTION_OUTCOME_MESSAGE, pairingRequired: false };
     }
     if (outcome.ok) {
       // After the outcome and never before: `establish` builds the direct
@@ -1186,7 +1245,7 @@ export class PocketClient {
     this.#core.unsubscribe(subId);
   }
 
-  /** See {@link ClientSessionCore.sendKeepalive}. */
+  /** See {@link ClientSessionCore.sendKeepalive}. For tests: the session arms its own keepalives. */
   sendKeepalive(): void {
     this.#core.sendKeepalive();
   }
@@ -1386,12 +1445,28 @@ export class PocketClient {
 
   async #api<T>(route: string, body?: unknown, init?: ApiInit): Promise<T> {
     const method = init?.method ?? 'POST';
-    const response = await this.#fetch(`${this.#baseUrl}${route}`, {
-      method,
-      headers: { 'content-type': 'application/json', ...(init?.headers ?? {}) },
-      ...(method === 'GET' || method === 'DELETE' ? {} : { body: JSON.stringify(body ?? {}) }),
-    });
-    const parsed = (await response.json().catch(() => ({}))) as T & { error?: string };
+    const controller = new AbortController();
+    const cancelTimeout = this.#setTimer(
+      () => controller.abort(new Error(RELAY_NO_ANSWER_MESSAGE)),
+      POCKET_API_TIMEOUT_MS,
+    );
+    let response: Response;
+    let parsed: T & { error?: string };
+    // The deadline covers the body too: a Relay can send headers and stall.
+    try {
+      response = await this.#fetch(`${this.#baseUrl}${route}`, {
+        method,
+        headers: { 'content-type': 'application/json', ...(init?.headers ?? {}) },
+        ...(method === 'GET' || method === 'DELETE' ? {} : { body: JSON.stringify(body ?? {}) }),
+        signal: controller.signal,
+      });
+      parsed = (await response.json().catch(() => {
+        if (controller.signal.aborted) throw controller.signal.reason;
+        return {};
+      })) as T & { error?: string };
+    } finally {
+      cancelTimeout();
+    }
     // Only the session gate's 401 means "sign in again" — a refused setup token
     // answers 401 too, and bouncing the user to sign-in for that would be a
     // worse bug than the one this fixes.
@@ -1606,24 +1681,6 @@ function parseStoredSession(raw: string | null): PocketSession | null {
     // Unparseable is malformed.
   }
   return null;
-}
-
-/**
- * The legacy per-Burrow markers, removed once per page life.
- *
- * `dormouse-pocket:paired:*` was the local guess the pre-end-to-end Burrows view
- * offered a button from; the `KnownBurrowV1` records replaced it, and a marker
- * left behind is a claim about authorization that nothing checks. Best-effort,
- * like every other touch of this storage.
- */
-export function purgeLegacyPairedMarkers(): void {
-  // Collected before removing: mutating while enumerating by index skips keys.
-  const stale = keysWithPrefix('dormouse-pocket:paired:');
-  try {
-    for (const key of stale) globalThis.localStorage.removeItem(key);
-  } catch {
-    // Blocked or absent storage holds no markers to remove.
-  }
 }
 
 /**

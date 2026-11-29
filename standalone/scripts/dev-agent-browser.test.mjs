@@ -28,9 +28,12 @@ async function fixture(t) {
     const { createInterface } = require('node:readline');
     createInterface({ input: process.stdin }).on('line', line => {
       const { event, data } = JSON.parse(line);
-      if (event === 'alert:command' || event === 'pty:input') console.error('SIDECAR_LINE ' + line);
-      if (event === 'pty:getCwd') console.log(JSON.stringify({
-        event: 'pty:cwd', data: { requestId: data.requestId, cwd: process.env.VITE_DORMOUSE_BROWSER_DEV_HOST || process.cwd() }
+      if (event === 'alert:command' || event === 'pty:input' || event === 'pty:requestInit' || event === 'pty:cancelInput') console.error('SIDECAR_LINE ' + line);
+      // pty-core reports an exit for a PTY it killed; a resize stands in for
+      // one ending on its own.
+      if (event === 'pty:kill' || event === 'pty:resize') console.log(JSON.stringify({ event: 'pty:exit', data: { id: data.id, exitCode: 0 } }));
+      if (event === 'pty:getCwds') console.log(JSON.stringify({
+        event: 'pty:cwds', data: { requestId: data.requestId, cwds: { test: process.env.VITE_DORMOUSE_BROWSER_DEV_HOST || process.cwd() } }
       }));
     });
   `);
@@ -96,7 +99,7 @@ async function fixture(t) {
   };
 }
 
-async function invoke(run, token = run.token, origin = run.app, cmd = 'pty_get_cwd', args = { id: 'test' }) {
+async function invoke(run, token = run.token, origin = run.app, cmd = 'pty_get_cwds', args = { ids: ['test'] }) {
   return fetch(`${run.bridge}/__dormouse_dev_host/invoke?t=${token}`, {
     method: 'POST', headers: { 'content-type': 'application/json', origin },
     body: JSON.stringify({ cmd, args }),
@@ -104,12 +107,49 @@ async function invoke(run, token = run.token, origin = run.app, cmd = 'pty_get_c
   });
 }
 
-async function send(run, cmd, args) {
-  return fetch(`${run.bridge}/__dormouse_dev_host/send?t=${run.token}`, {
+async function send(run, cmd, args, window = 'main') {
+  return fetch(`${run.bridge}/__dormouse_dev_host/send?t=${run.token}&window=${window}`, {
     method: 'POST', headers: { 'content-type': 'application/json', origin: run.app },
     body: JSON.stringify({ cmd, args }),
     signal: AbortSignal.timeout(5000),
   });
+}
+
+/** The page's event stream: everything read so far, and a wait for a pattern in it. */
+async function events(t, run, window = 'main') {
+  const controller = new AbortController();
+  t.after(() => controller.abort());
+  const response = await fetch(`${run.bridge}/__dormouse_dev_host/events?t=${run.token}&window=${window}`, {
+    headers: { origin: run.app }, signal: controller.signal,
+  });
+  assert.equal(response.status, 200);
+  const stream = { text: '' };
+  const waiters = new Set();
+  (async () => {
+    const decoder = new TextDecoder();
+    try {
+      for await (const chunk of response.body) {
+        stream.text += decoder.decode(chunk, { stream: true });
+        for (const check of [...waiters]) check();
+      }
+    } catch { /* aborted at the end of the test */ }
+  })();
+  stream.wait = (pattern, ms = 10000) => new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      waiters.delete(check);
+      reject(new Error(`no ${pattern} in ${JSON.stringify(stream.text)}`));
+    }, ms);
+    const check = () => {
+      const match = pattern.exec(stream.text);
+      if (!match) return;
+      clearTimeout(timer);
+      waiters.delete(check);
+      resolve(match);
+    };
+    waiters.add(check);
+    check();
+  });
+  return stream;
 }
 
 async function assertClosed(run) {
@@ -167,7 +207,7 @@ test('parallel worktrees own ports, browser identities and bridges; stopping one
     const response = await invoke(run);
     assert.equal(response.status, 200);
     assert.equal(response.headers.get('access-control-allow-origin'), run.app);
-    assert.deepEqual(await response.json(), { ok: true, result: path.join(dir, 'standalone/sidecar') });
+    assert.deepEqual(await response.json(), { ok: true, result: { test: path.join(dir, 'standalone/sidecar') } });
     assert.equal((await invoke(run, other.token)).status, 404);
     assert.equal((await invoke(run, run.token, other.app)).headers.get('access-control-allow-origin'), run.app);
   }
@@ -198,6 +238,53 @@ test('stamps its one window on alert commands and carries userInput and launch o
   assert.equal((await send(run, 'pty_write', { id: 'p1', data: 'view\r', launch: true })).status, 200);
   assert.deepEqual(await line(/SIDECAR_LINE (\{"event":"pty:input".*"launch".*\})/), {
     event: 'pty:input', data: { id: 'p1', data: 'view\r', launch: true },
+  });
+});
+
+// The page cancels paced input through `send` (`BrowserSidecarAdapter.sendPtyInput`).
+test('forwards a paced-input cancel the page sends', { timeout: 60000 }, async t => {
+  const run = await (await fixture(t)).start().ready();
+  assert.equal((await send(run, 'pty_cancel_input', { id: 'p1', inputId: 'in-1' })).status, 200);
+  assert.deepEqual(JSON.parse((await run.wait(/SIDECAR_LINE (\{"event":"pty:cancelInput".*\})/))[1]), {
+    event: 'pty:cancelInput', data: { id: 'p1', inputId: 'in-1' },
+  });
+});
+
+// As Rust's `pty_kill` forgets the owner, so the exit pty-core reports for a
+// killed PTY reaches no window; a later spawn of the same id owns it again.
+test('a PTY the page killed delivers no exit, until a spawn reuses its id', { timeout: 60000 }, async t => {
+  const run = await (await fixture(t)).start().ready();
+  const stream = await events(t, run);
+  await stream.wait(/dev:connected/);
+  assert.equal((await send(run, 'pty_spawn', { id: 'live' })).status, 200);
+  assert.equal((await send(run, 'pty_kill', { id: 'killed' })).status, 200);
+  assert.equal((await send(run, 'pty_resize', { id: 'live', cols: 80, rows: 24 })).status, 200);
+  await stream.wait(/"event":"pty:exit","data":\{"id":"live"/);
+  assert.doesNotMatch(stream.text, /"id":"killed"/);
+  assert.equal((await send(run, 'pty_spawn', { id: 'killed' })).status, 200);
+  assert.equal((await send(run, 'pty_resize', { id: 'killed', cols: 80, rows: 24 })).status, 200);
+  await stream.wait(/"event":"pty:exit","data":\{"id":"killed"/);
+});
+
+// Each `?window=` page is one window, as Rust routes them: a PTY's traffic
+// reaches only the window that spawned it, and a boot list names only its own.
+test('routes each PTY to the window that spawned it, and scopes the boot list', { timeout: 60000 }, async t => {
+  const run = await (await fixture(t)).start().ready();
+  const main = await events(t, run, 'main');
+  const ws1 = await events(t, run, 'ws-1');
+  await main.wait(/dev:connected/);
+  await ws1.wait(/dev:connected/);
+  assert.equal((await send(run, 'pty_spawn', { id: 'in-main' }, 'main')).status, 200);
+  assert.equal((await send(run, 'pty_spawn', { id: 'in-ws1' }, 'ws-1')).status, 200);
+  assert.equal((await send(run, 'pty_resize', { id: 'in-ws1', cols: 80, rows: 24 })).status, 200);
+  assert.equal((await send(run, 'pty_resize', { id: 'in-main', cols: 80, rows: 24 })).status, 200);
+  await main.wait(/"event":"pty:exit","data":{"id":"in-main"/);
+  await ws1.wait(/"event":"pty:exit","data":{"id":"in-ws1"/);
+  assert.doesNotMatch(main.text, /in-ws1/);
+  assert.doesNotMatch(ws1.text, /in-main/);
+  assert.equal((await send(run, 'pty_request_init', { requestId: 'r1' }, 'ws-1')).status, 200);
+  assert.deepEqual(JSON.parse((await run.wait(/SIDECAR_LINE ({"event":"pty:requestInit".*})/))[1]), {
+    event: 'pty:requestInit', data: { forWindow: 'ws-1', ids: ['in-ws1'], requestId: 'r1' },
   });
 });
 
@@ -306,15 +393,13 @@ test('registry seeds reservations above restored IDs, reading id numbers as Rust
       .map(({ suffix, number }) => ({ id: `workspace:${suffix}`, number })),
     ...idCases.unnumbered.map(id => ({ id, number: null })),
   ];
-  await command(run, 'workspace_report', { entries: cases.map(({ id }) => ({ id, name: id, active: false })) });
-  const registry = await command(run, 'workspace_registry');
-  assert.deepEqual(registry.windows[0].workspaces.map(({ id }) => id), cases.map(({ id }) => id));
+  await command(run, 'workspace_report', { entries: cases.map(({ id }) => ({ id, name: id })) });
   const highest = Math.max(...cases.map(({ number }) => number ?? 0));
   assert.deepEqual(await command(run, 'workspace_reserve_ids', { count: 1 }), [`workspace:${highest + 1}`]);
-  await command(run, 'workspace_report', { entries: [{ id: 'workspace:400', name: 'Restored', active: true }] });
+  await command(run, 'workspace_report', { entries: [{ id: 'workspace:400', name: 'Restored' }] });
   assert.deepEqual(await command(run, 'workspace_reserve_ids', { count: 2 }), ['workspace:401', 'workspace:402']);
   // Repeated/lower restored reports never wind the process counter backwards.
-  await command(run, 'workspace_report', { entries: [{ id: 'workspace:400', name: 'Restored', active: true }] });
+  await command(run, 'workspace_report', { entries: [{ id: 'workspace:400', name: 'Restored' }] });
   assert.deepEqual(await command(run, 'workspace_reserve_ids', { count: 1 }), ['workspace:403']);
   // Surface ids stay above the floor the page restored, and never wind back.
   assert.deepEqual(await command(run, 'surface_reserve_ids', { count: 2, floor: 0 }), ['surface:1', 'surface:2']);
@@ -336,7 +421,7 @@ test('a restart never re-mints an id an earlier run handed out', async t => {
   const first = await f.start().ready();
   assert.deepEqual(await command(first, 'surface_reserve_ids', { count: 2, floor: 0 }), ['surface:1', 'surface:2']);
   assert.deepEqual(await command(first, 'workspace_reserve_ids', { count: 1 }), ['workspace:2']);
-  await command(first, 'workspace_report', { entries: [{ id: 'workspace:9', name: 'Gone later', active: true }] });
+  await command(first, 'workspace_report', { entries: [{ id: 'workspace:9', name: 'Gone later' }] });
   await first.stop();
   // The page restored nothing above surface:1: surface:2 was killed before the restart.
   const second = await f.start().ready();

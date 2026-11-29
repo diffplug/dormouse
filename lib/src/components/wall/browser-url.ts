@@ -24,13 +24,13 @@ export function hostPathDisplay(rawUrl: string, includeSearch = false): string {
     const path = parsed.pathname === '/' ? '' : parsed.pathname;
     return `${parsed.host}${path}${includeSearch ? parsed.search : ''}` || rawUrl;
   } catch {
-    return rawUrl || '';
+    return rawUrl;
   }
 }
 
 /** A tab's display label for the browser tab strip and surface title: its
  *  trimmed page title, falling back to the URL's host+path, then 'untitled'. */
-export function tabDisplayTitle(tab: AgentBrowserTab): string {
+export function tabDisplayTitle(tab: Pick<AgentBrowserTab, 'title' | 'url'>): string {
   const title = tab.title?.trim();
   if (title) return title;
   return hostPathDisplay(tab.url) || 'untitled';
@@ -43,7 +43,7 @@ export function pathDisplay(rawUrl: string): string {
   try {
     return new URL(rawUrl).pathname || '/';
   } catch {
-    return rawUrl || '';
+    return rawUrl;
   }
 }
 

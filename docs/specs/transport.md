@@ -45,18 +45,35 @@ Source of truth: `gracefulKill` in `standalone/sidecar/pty-core.js`.
 
 **Both Node-resident hosts (VS Code's extension host, standalone's sidecar) keep a bounded, in-memory-only scrollback per PTY that survives natural, signal-driven, and graceful exit; only an explicit kill (`kill` / `killAll`), a spawn reusing the id, or host-process exit releases it** (rationale). Each host's bound: `docs/specs/vscode.md` → Webview hosting, `docs/specs/standalone.md` → "Rust ↔ sidecar bridge". Stream positions follow Universal invariants.
 
+### Output flow control
+
+The renderer acknowledges the live output it parsed; the host pauses a PTY its renderer lags, so while it acknowledges, nothing between node-pty and xterm holds over twice the high watermark (rationale). **Must count UTF-16 code units of the `data` sent as `pty:data`**, so after the parse; scrollback, received counts, parse, and alerts sit before the pause.
+
+- **Must acknowledge every char of live `pty:data` exactly once**: from xterm's write callback once parsed, in batches; at once when no terminal took it or xterm refused it; never from a timer, nor a replay.
+- **Never leave parsing to timers while the page is hidden or they starve**: each arrival parses a slice (rationale).
+- **Standalone's Rust acknowledges each `pty:data` it drops** (mid-transfer or ownerless).
+- **Must pause a PTY whose unacknowledged output passes the high watermark, and resume it at or below the low one**.
+- **Must let a PTY paused a watchdog period unacknowledged one high watermark further**, every bound alike, its debt kept; acknowledgements pay the allowance off (rationale).
+- **Must forgive what a renderer owes, and resume, when it can no longer pay or need not**: a `requestInit` (its ids; every one when it names none), a transfer mark, a spawn over the id, a VS Code view leaving its PTYs running, the recovery capture's interrupt. A kill drops the count. **Must clamp it at zero**, so a stale acknowledgement owes nothing.
+- **Must resume a paused PTY once its process is gone, and before stopping it**, so node-pty reads its tail (rationale). **On macOS, must read a paused PTY once a peek, below twice the high watermark**: an exit over 1 KB unread keeps 1 KB. **Must deliver input to a paused PTY**: POSIX's line discipline reaches the blocked program; ConPTY reads none while output is blocked, so on Windows input resumes it for a grace, below the same ceiling (rationale).
+- **Only the local owning renderer exerts backpressure**: Pocket's and the fake adapter's `acknowledgePtyData` are no-ops. Its pauses slow every viewer, Clients too.
+
+Source of truth: `PtyDataDispatch` in `lib/src/lib/pty-flow.ts`; `parseOnArrival` in `lib/src/lib/parse-on-arrival.ts`; `createPtyFlowControl` in `lib/src/host/pty-flow-host.ts`; `pause` in `standalone/sidecar/pty-core.js`; `dropped_output_ack` in `standalone/src-tauri/src/lib.rs`.
+
 ### Paced input
 
-`writePty(id, data, { paced: true })` delivers input the way a person types it; every host carries the flag to `pty-core.write`. `surface.send` (`dor send`) is the only paced writer — every other write is one burst.
+`sendPtyInput` carries local automation’s input events to the PTY owner and acknowledges delivery. Remote adapters do not expose this local control operation. **Never block host async workers while awaiting input delivery.**
 
 - **Must write paced text in runs of at most 256 UTF-8 bytes, 10 ms apart** (rationale).
-- **Must hold a key until 100 ms after the paced text before it**, even when a later request sends the key (rationale). A key is one escape sequence, DEL, or a C0 control other than tab and line feed; tab and line feed are text.
-- **Never split a code point or an escape sequence across writes.**
-- **Must queue any write that arrives while paced input is pending**, so input keeps its order.
-- **Must discard pending paced input when its PTY exits, is killed, or is respawned, and on any lone `^C`** — typed, `interrupt`, or the `dor send --key ctrl-c` that `dor/skill.md` teaches — which is then written at once.
+- **Must hold a key until 100 ms after the paced text before it**, even when a later request sends the key (rationale). Events keep their kind: a named Tab is a key; a tab in text is text.
+- **Never split a code point within text or a named key across writes.**
+- **Must queue each event batch atomically and queue any other write that arrives while input is pending**, so batches cannot interleave.
+- **Must acknowledge a batch only after its last successful PTY write, and reject it on write failure or cancellation**, including partial delivery. **Never retry a batch automatically.**
+- **Must cancel only that request’s remaining events when its caller disconnects**, leaving other batches and human input queued.
+- **Must discard pending paced input when its PTY exits, is killed, or is respawned, and on a lone interrupt key** — human `^C`, `interrupt`, or a single named Ctrl-C event — which is then written at once. A Ctrl-C inside a larger event batch stays ordered.
 - **Never pace in the webview**; the PTY owner paces (rationale).
 
-Source of truth: `pacedInputSegments` and `write` in `standalone/sidecar/pty-core.js`, pinned by `standalone/sidecar/pty-core.test.js`.
+Source of truth: `sendInput` and `write` in `standalone/sidecar/pty-core.js`, pinned by `standalone/sidecar/pty-core.test.js`.
 
 ### iTerm2 identity
 
@@ -123,8 +140,8 @@ Source of truth: `REPLAY_MODE_RESET` in `lib/src/lib/terminal-report-filter.ts`.
 A Workspace can move from one webview to another with its Sessions still running (`docs/specs/standalone.md` → Transfer). It is a resume, not a restore:
 
 - **Release, never dispose, and only once the target has adopted the Workspace.** The source detaches its half of each Session and **never kills the PTY**. **Never reachable from a webview unmount** — a reload or a StrictMode double-mount would strand every PTY the window still owns (rationale). A move the target never took leaves the Workspace exactly as it was.
-- **Split at a mark stamped in the stream, then suppress until the replay.** The host routes an id's output to the source until its `pty:marked` line — behind every `pty:data` already sent, ahead of every later one — and drops it from there until the target's replay reaches it. The source serializes its buffer at the mark as the arrival's content; the target writes it, then the since-mark replay: no duplicate or lost bytes at the seam, and the source xterm's retained screen and scrollback survive beyond the host's bounded tail (output already trimmed from xterm is not recovered). **An id the host never marked is serialized anyway and replayed whole.** Suppression fails open after a bound (rationale); the message sequence and hand-back are `docs/specs/standalone.md` → "Arrival queue".
-- **Must include retained, naturally exited buffers in explicit marked requests**, with `alive: false` and their exit code, replaying their since-mark tail; ordinary discovery stays live-only.
+- **Split at a mark stamped in the stream, then suppress until the replay.** The host routes an id's output to the source until its `pty:marked` line — behind every `pty:data` already sent, ahead of every later one — and drops it from there until the target's replay reaches it. The source serializes its buffer at the mark as the arrival's content; the target writes it, then the since-mark replay: no duplicate or lost bytes at the seam, and the source xterm's retained screen and scrollback survive beyond the host's bounded tail (output already trimmed from xterm is not recovered). **An id the host never marked is serialized anyway and replayed whole.** The message sequence and hand-back are `docs/specs/standalone.md` → "Arrival queue".
+- **Must list retained, naturally exited buffers among named ids**, `alive: false` with their exit code, replaying since the mark or whole; discovery naming none stays live-only.
 - **Ask for exactly the moving ids, at their marks.** `pty:requestInit` names them, and a marked id replays only its output since the mark. **Omitted ids are not empty ids**: a computed set that came out empty is a no-op, never every PTY in the process.
 - **Must preserve an app's modes across a transfer**, beyond the serializer's: SGR mouse encodings, kitty flags and stack, win32-input-mode, color-scheme reports, cursor style (rationale). **May drop** inactive alternate-screen kitty state, tab stops, G0 charset, saved cursor.
 - What else travels: Tools `docs/specs/dor-tool.md` → Persistence and hosts, alerts `docs/specs/alert.md` → Live Workspace transfer, semantic state `docs/specs/terminal-state.md` → Core Model.
@@ -150,11 +167,10 @@ Source of truth: the message schema in `vscode-ext/src/message-types.ts` (`Webvi
 | Direction | Message | Contract |
 | --- | --- | --- |
 | Webview → host | `dormouse:openExternal` | Open a user-confirmed external URI from an OSC 8 hyperlink; revalidation: `docs/specs/mouse-and-clipboard.md` -> "OSC 8 hyperlinks". |
-| Webview → host | `pty:getOpenPorts` | TCP listening ports of a PTY's shell **and all of its descendant subprocesses**, answered with `pty:openPorts`. On Windows these include programs a Git Bash shell ran across MSYS execs, and processes in a running WSL distro whose environment carries the pane's `DORMOUSE_SURFACE_ID` (rationale). |
-| Host → webview | `pty:openPorts` | De-duplicated by `(family, address, port)`; empty when the PTY is gone or enumeration fails. |
-| Webview → host | `pty:getOpenPortsMany` | `ids`, answered by `pty:openPortsMany` from one scan. |
-| Host → webview | `pty:openPortsMany` | `[]` for an id with no live PTY. |
+| Webview → host | `pty:getOpenPortsMany` | `ids`, answered by `pty:openPortsMany` from one scan: TCP listening ports of each PTY's shell **and all of its descendant subprocesses**. On Windows these include programs a Git Bash shell ran across MSYS execs, and processes in a running WSL distro whose environment carries the pane's `DORMOUSE_SURFACE_ID` (rationale). |
+| Host → webview | `pty:openPortsMany` | De-duplicated by `(family, address, port)`; `[]` for an id with no live PTY or when enumeration fails. |
 | Host → webview | `pty:data` | PTY output after state-driving supported OSCs are parsed/stripped; `OSC 8` and ImageAddon's inline-image `OSC 1337` forms are preserved for xterm.js, routed only to the owning router. |
+| Webview → host | `pty:ack` / `pty_ack` (standalone) | `{ id, chars }` ("Output flow control"). |
 | Host → webview | `terminal:semanticEvents` | Normalized CWD / prompt-command / title events the owner's parser derived, in stream order. |
 | Host → webview | `terminal:toolEvents` | Ordered Tool announcements, state, admitted `open` requests, and command-start resets (`docs/specs/dor-tool.md` → OSC 367). |
 | Webview → host | `pty:input` / `pty_write` | `launch`: a command line the host types to run; the owner arms its OSC 367 `open` latch before writing (`docs/specs/dor-tool.md` → OSC 367). |
@@ -193,10 +209,10 @@ Source of truth: `ManagedVoicePort` in `lib/src/lib/platform/managed-voice-types
 
 ## Surface ids
 
-**Must mint every Surface id as `surface:<n>` off one host counter** — standalone's Rust for every window, the VS Code extension host for every window of the install, else the page alone — handed to the webview in blocks so a Wall mints synchronously. Each reservation names a floor, the highest `surface:<n>` the webview restored, and every number it returns is above it. A helper's id is minted at its birth. The id is the `dor` handle (`docs/specs/dor-cli.md` → Handle Model); beyond its number, it is opaque.
+**Must mint every Surface id as `surface:<n>` off one host counter** — standalone's Rust for every window, the VS Code extension host for every window of the install, else the page alone — handed to the webview in blocks so a Wall mints synchronously. Each reservation names a floor, the highest `surface:<n>` the webview restored, and every number it returns is above it. An aux terminal's id is minted at its birth. The id is the `dor` handle (`docs/specs/dor-cli.md` → Handle Model); beyond its number, it is opaque.
 
 - **A host must persist its counter's high-water mark before handing out a number at or above it**, so no number is reused across launches, **and never past the block it hands out**, so a relaunch skips only the ids a webview held unused at exit; where each host keeps it: `docs/specs/standalone.md` → "Workspace registry", `docs/specs/vscode.md` → "Surface id minting".
-- **Never hand out a number while the counter's file cannot be read or another version wrote it, and never overwrite another version's**; a file this version cannot parse is overwritten from what the host still knows (rationale).
+- **Never hand out a number while the counter's file cannot be read**; a file this version cannot parse, another version's included, is overwritten from what the host still knows (rationale).
 - **Must allow creation when a reservation fails**, minting `surface:<uuid>`.
 
 Carriers: the `boot_reserve_ids` and `surface_reserve_ids` invokes (standalone); `surface:reserveIds` → `surface:reservedIds` (VS Code). Source of truth: `lib/src/lib/surface-ids.ts`.
@@ -227,7 +243,7 @@ Carriers: the `boot_reserve_ids` and `surface_reserve_ids` invokes (standalone);
 
 **Must keep recovery commands outside `PersistedPane`.** Capture, records, and execution follow `docs/compatible-agents.md`.
 
-Source of truth: `PersistedSession` in `lib/src/lib/session-types.ts`; `lib/src/lib/window-session-aggregator.ts`; `saveSession` in `lib/src/lib/session-save.ts`; `restoreSession` in `lib/src/lib/session-restore.ts`; `standalone/src/coalesce-cwds.ts`.
+Source of truth: `PersistedSession` in `lib/src/lib/session-types.ts`; `lib/src/lib/window-session-aggregator.ts`; `saveSession` in `lib/src/lib/session-save.ts`; `restoreSession` in `lib/src/lib/session-restore.ts`; `lib/src/lib/platform/coalesce-cwds.ts`.
 
 ## Persistence policy
 
@@ -237,11 +253,9 @@ Source of truth: `PersistedSession` in `lib/src/lib/session-types.ts`; `lib/src/
 
 ### Retiring the transcripts already on disk
 
-**Must remove legacy transcript bytes from disk** (rationale). **No writer accepts a transcript-bearing Session shape.**
+**Must remove legacy transcript-bearing snapshots from disk** (rationale). **No writer accepts a transcript-bearing Session shape.**
 
 - **Never parse a transcript-bearing blob**: it is of an older format (Persisted session types). Standalone deletes such a snapshot at boot (`docs/specs/standalone.md` → Persistence); VS Code deletes such a `workspaceState` blob at activation (`discardUnreadableSessionState` in `vscode-ext/src/session-state.ts`), and a panel's first save overwrites its `setState` blob.
-- **Standalone sweeps orphaned session temp files at boot**, the only path that can retire a transcript a crash left in one, and **never touches a live snapshot**. `sweep_orphan_session_temps` in `standalone/src-tauri/src/lib.rs`.
-- **Debug standalone must atomically remove obsolete pane `scrollback` from recognized legacy-root snapshots**, preserving other fields and leaving malformed snapshots untouched. `scrub_legacy_session_transcripts` in `standalone/src-tauri/src/lib.rs`.
 
 ### The governing rule
 
@@ -267,7 +281,7 @@ Standalone's per-window record: `docs/specs/standalone.md` -> "Persistence". "Re
 ## Universal invariants
 
 - **A position in a pane's output is a received count, not a buffer length.** The bounded buffer evicts from the front, so its length goes flat while output keeps flowing (rationale). Anything marking a point in the stream, or watching a pane for growth, reads the monotonic received count and slices since it, clamped to what the buffer still holds.
-- **Never report the exit of a PTY replaced under its id**; a killed one still reports.
+- **Never report the exit of a PTY replaced under its id**; `pty-core` still reports a killed one.
 - **A spawn that fails still reports an exit.** `pty-core.spawn` answers a node-pty failure with `error` *and* `exit`; `error` reaches no webview (rationale).
 - **Teardown acks are correlated by request id, never by message type alone.** For `interrupt` and the graceful kill the pty-host echoes `requestId` on `interruptDone` / `gracefulKillDone` and the caller compares it — a timed-out call's ack still arrives afterwards (rationale).
 - **An omitted interrupt target list is not an empty one.** `pty-core.interrupt(ids)` broadcasts to every live PTY only when `ids` is *omitted*; an empty array is a no-op (rationale).
@@ -277,19 +291,29 @@ Standalone's per-window record: `docs/specs/standalone.md` -> "Persistence". "Re
 
 Source of truth: `sliceSince` in `lib/src/host/replay-buffer.ts`; `answerForIds` in `standalone/sidecar/pty-core.js`.
 
+## Port scan destinations
+
+**Must preserve each discovered listener's bind address and derive a wildcard's numeric loopback destination before filtering the socket table to the requested process trees.** A specific listener on that destination shadows the wildcard even when its process is outside Dormouse. Linux and WSL include unowned socket-table rows in this check without returning them as owned ports.
+
+- **Must try an IPv6 wildcard's IPv6 loopback first, then IPv4 loopback**, excluding a candidate shadowed by a specific listener and excluding the IPv4 fallback when a separate IPv4 wildcard owns it. An IPv6-only socket may refuse the fallback; selection does not prove reachability or reserve ownership after the scan.
+- **Must try only IPv4 loopback for an IPv4 wildcard.**
+- **Must report no destination when all candidates are shadowed**, retaining the listener in port listings but excluding it from browser URL selection.
+
+Source of truth: `OpenPort` in `lib/src/lib/platform/types.ts`; `getOpenPortsForPids` in `standalone/sidecar/pty-core.js`.
+
 ## Port scan deadlines
 
 **Never queue a port request behind another scan**, so each request's own budget holds (rationale).
 
-**Must budget port requests for both serial scans and an IPC margin per hop**: `2 × OPEN_PORT_TIMEOUT_MS + count × OPEN_PORT_TIMEOUT_PER_ID_MS + hops × OPEN_PORT_ROUND_TRIP_MARGIN_MS`. VS Code's child request uses one hop; its webview request uses two. Tauri's sidecar request uses one. **Must share the Windows socket-scan allowance across `Get-NetTCPConnection` and its `netstat` fallback**, starting none after exhaustion. **Must run Git Bash's MSYS `ps` beside the process-table read, and the WSL scan beside the socket scan within its allowance**, never as another serial step. The constants are mirrored across TypeScript, the sidecar, and Rust, pinned by `lib/src/lib/mirrored-constants.test.ts`.
+**Must budget port requests for both serial scans and an IPC margin per hop**: `2 × OPEN_PORT_TIMEOUT_MS + count × OPEN_PORT_TIMEOUT_PER_ID_MS + hops × OPEN_PORT_ROUND_TRIP_MARGIN_MS`. VS Code's child request uses one hop; its webview request uses two. Tauri's sidecar request uses one. **Must read Windows' process and socket tables in one PowerShell start**, with Git Bash's MSYS `ps` beside it; the `netstat` fallback and the WSL scan follow within the same deadline, starting none after exhaustion (rationale). The constants are mirrored across TypeScript, the sidecar, and Rust, pinned by `lib/src/lib/mirrored-constants.test.ts`.
 
 Source of truth: `openPortRequestTimeoutMs` in `lib/src/lib/platform/types.ts`; `open_ports_many_timeout` in `standalone/src-tauri/src/lib.rs`; `createPortScanner` in `standalone/sidecar/port-scanner.js`.
 
-## Auxiliary helper metadata
+## Aux terminal metadata
 
-**Must carry helper parent identity in live PTY metadata**, validating that the parent is owned and is not itself a helper. Promotion clears that association without restarting the PTY. Reconnect restores helper entries as helpers, outside the primary layout and its orphan-pane recovery; a missing parent recovers its helper as an ordinary Pane. Helper scrollback and editor buffers are never written to a Session snapshot.
+**Must carry aux terminal parent identity in live PTY metadata**, validating that the parent is owned and is not itself an aux terminal. Promotion clears that association without restarting the PTY. Reconnect restores aux terminal entries as aux terminals, outside the primary layout and its orphan-pane recovery; a missing parent recovers its aux terminal as an ordinary Pane. Aux terminal scrollback and editor buffers are never written to a Session snapshot.
 
-**Must expose terminal context operations through correlated host requests**, reporting errors and timeouts: each adapter forwards every `TerminalContextRequest` to its PTY host and answers on the same correlation. The VS Code router checks Workspace ownership for per-terminal operations and helper parent metadata. Directory opening follows `docs/specs/security-local.md` → Terminal context directory actions, and inspection failure `docs/specs/terminal-context.md` → Helper lifecycle.
+**Must expose terminal context operations through correlated host requests**, reporting errors and timeouts: each adapter forwards every `TerminalContextRequest` to its PTY host and answers on the same correlation. The VS Code router checks Workspace ownership for per-terminal operations and aux terminal parent metadata. Directory opening follows `docs/specs/security-local.md` → Terminal context directory actions, and inspection failure `docs/specs/terminal-context.md` → Aux terminal lifecycle.
 
 Source of truth: `TerminalContextRequest` in `lib/src/lib/terminal-context-types.ts`; `PtyInfo` in `lib/src/lib/platform/types.ts`; `resumeOrRestore` in `lib/src/lib/reconnect.ts`; `context` in `standalone/sidecar/pty-core.js`; `attachRouter` in `vscode-ext/src/message-router.ts`.
 

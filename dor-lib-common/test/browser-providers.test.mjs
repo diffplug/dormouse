@@ -3,19 +3,19 @@ import assert from 'node:assert/strict';
 import { BROWSER_PROVIDER_IDS, BROWSER_PROVIDERS, isAllowedAgentBrowserBinary, isAllowedPlaywrightBinary, parseRenderMode, parseStreamPort, renderModeFor, sessionForKey } from '../dist/browser-providers.js';
 
 test('sessionForKey namespaces a key under the workspace', () => {
-  assert.equal(sessionForKey('default'), 'dormouse.1.default');
-  assert.equal(sessionForKey('gui-abc'), 'dormouse.1.gui-abc');
+  assert.equal(sessionForKey('default'), 'dormouse_1_default');
+  assert.equal(sessionForKey('gui-abc'), 'dormouse_1_gui-abc');
   // A Workspace id's colon is scrubbed: Windows forbids it in the socket path.
-  assert.equal(sessionForKey('default', 'workspace:3'), 'dormouse.workspace-3.default');
-  assert.equal(sessionForKey('tool.surface:7'), 'dormouse.1.tool.surface-7');
+  assert.equal(sessionForKey('default', 'workspace:3'), 'dormouse_workspace-3_default');
+  assert.equal(sessionForKey('tool.surface:7'), 'dormouse_1_tool-surface-7');
 });
 
 test('sessionForKey scrubs the key like the scope: a session name is a socket path', () => {
   // The key crosses the control socket from any client, not only `dor` (which
   // rejects this shape itself), so it cannot be allowed to escape the socket dir.
-  assert.equal(sessionForKey('../../../tmp/x', 'ws/1'), 'dormouse.ws-1...-..-..-tmp-x');
+  assert.equal(sessionForKey('../../../tmp/x', 'ws/1'), 'dormouse_ws-1_---------tmp-x');
   // A valid key is unchanged.
-  assert.equal(sessionForKey('a.b_c-D9', 'ws'), 'dormouse.ws.a.b_c-D9');
+  assert.equal(sessionForKey('a.b_c-D9', 'ws'), 'dormouse_ws_a-b_c-D9');
 });
 
 test('parseRenderMode decodes every automated mode and renderModeFor inverts it', () => {
@@ -38,7 +38,7 @@ test('parseRenderMode reads anything else as the embed, inherited names included
 test('each provider refuses a session name its CLI would read as an option or a path', () => {
   for (const provider of BROWSER_PROVIDER_IDS) {
     const { isSessionName } = BROWSER_PROVIDERS[provider];
-    assert.equal(isSessionName('dormouse.1.default'), true, provider);
+    assert.equal(isSessionName('dormouse_1_default'), true, provider);
     for (const bad of ['../../tmp/evil', 'a/b', 'a\\b', 'a\nb', 'a\u0085b', '', 7]) {
       assert.equal(isSessionName(bad), false, `${provider} ${JSON.stringify(bad)}`);
     }

@@ -8,7 +8,7 @@ import {
   ITERM2_DEVICE_ATTRIBUTES_RESPONSE,
   TerminalProtocolParser,
 } from './terminal-protocol';
-import { commandWatchKey, createTerminalPaneState, deriveHeader, reduceTerminalState, type TerminalSemanticEvent } from './terminal-state';
+import { MAX_CWD_LENGTH, commandWatchKey, createTerminalPaneState, deriveHeader, reduceTerminalState, type TerminalSemanticEvent } from './terminal-state';
 
 describe('TerminalProtocolParser', () => {
   it('parses and strips standalone terminal bells', () => {
@@ -153,6 +153,34 @@ describe('TerminalProtocolParser', () => {
         title: { title: 'Build', source: 'osc99', updatedAt: expect.any(Number) },
       },
     ]);
+  });
+
+  it.each(['0', '1'])('sanitizes pending OSC 99 chunks before completion (encoding %s)', (encoding) => {
+    const parser = new TerminalProtocolParser();
+    const chunk = (part: string, value: string, done = '0') => parser.process(
+      '\x1b]99;i=pending:p=' + part + ':e=' + encoding + ':d=' + done + ';'
+      + (encoding === '1' ? btoa(value) : value) + '\x07',
+    );
+    expect(chunk('title', 'Build\x01\t').events).toEqual([]);
+    expect(chunk('body', 'Finished\x7f ').events).toEqual([]);
+    const pending = parser['osc99Pending'].get('pending')!;
+    expect(pending.title).toBe('Build ');
+    expect(pending.body).toBe('Finished  ');
+    expect(chunk('title', 'successfully').events).toEqual([]);
+    expect(chunk('body', 'today', '1').events).toEqual([{
+      kind: 'notification', notification: { source: 'OSC 99', title: 'Build successfully', body: 'Finished today' },
+    }]);
+    expect(parser['osc99Pending'].size).toBe(0);
+  });
+
+  it('bounds sanitized pending OSC 99 text without splitting code points', () => {
+    const parser = new TerminalProtocolParser();
+    for (const [part, limit] of [['title', 2048], ['body', 16384]] as const) {
+      parser.process('\x1b]99;i=pending:p=' + part + ':d=0;' + '😀'.repeat(limit + 10) + '\x01\x07');
+      const held = parser['osc99Pending'].get('pending')![part];
+      expect(Array.from(held)).toHaveLength(limit);
+      expect(held).toBe('😀'.repeat(limit));
+    }
   });
 
   it('responds to OSC 99 support queries with title and body support', () => {
@@ -817,6 +845,39 @@ describe('TerminalProtocolParser', () => {
         },
       },
     ]);
+  });
+
+  it('puts an OSC 1337 CurrentDir on the host its last RemoteHost names', () => {
+    const cwdOf = (parser: TerminalProtocolParser, data: string) => {
+      const result = parser.process(data);
+      expect(result.visibleData).toBe('');
+      const event = result.events.find((e) => e.kind === 'semantic' && e.event.type === 'cwd');
+      return event?.kind === 'semantic' && event.event.type === 'cwd' ? event.event.cwd : undefined;
+    };
+    // This machine, by its own or short name, stays a local directory.
+    for (const named of ['me@mac-mini', 'me@Mac-Mini.lan', 'mac-mini']) {
+      const local = cwdOf(new TerminalProtocolParser(undefined, 'mac-mini'), `\x1b]1337;RemoteHost=${named}\x07\x1b]1337;CurrentDir=/Users/me/app\x07`);
+      expect(local?.isRemote, named).toBe(false);
+      expect(local?.host, named).toBeUndefined();
+    }
+    // Another machine is remote, remembered across chunks until the next report.
+    const parser = new TerminalProtocolParser(undefined, 'mac-mini');
+    expect(cwdOf(parser, '\x1b]1337;RemoteHost=me@prod\x07')).toBeUndefined();
+    const remote = cwdOf(parser, '\x1b]1337;CurrentDir=/srv\x07');
+    expect(remote?.isRemote).toBe(true);
+    expect(remote?.host).toBe('prod');
+    expect(remote?.path).toBe('/srv');
+    expect(cwdOf(parser, '\x1b]1337;RemoteHost=me@mac-mini\x07\x1b]1337;CurrentDir=/repo\x07')?.isRemote).toBe(false);
+  });
+
+  it('bounds and strips the remembered OSC 1337 host before any CurrentDir report', () => {
+    const parser = new TerminalProtocolParser();
+    const host = 'p\x00\x01\x7f\x80rod'.repeat(MAX_CWD_LENGTH);
+    parser.process(`\x1b]1337;RemoteHost=user@${host}\x07`);
+    // Inspect retention itself: the downstream CWD sanitizer could hide a leak.
+    expect(parser['remoteHost']).toBe('prod'.repeat(MAX_CWD_LENGTH / 4));
+    parser.process('\x1b]1337;RemoteHost=user@next\x07');
+    expect(parser['remoteHost']).toBe('next');
   });
 
   it('responds to iTerm2 extended device attribute queries', () => {

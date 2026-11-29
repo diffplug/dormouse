@@ -3,6 +3,7 @@ import { createElement } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { networkPolicyResult, type NetworkLevel } from 'dormouse-lib/remote/network-policy';
+import type { BuildStamp } from 'dormouse-lib/lib/build-info';
 
 // --- Mocks ---
 
@@ -16,6 +17,8 @@ const mocks = vi.hoisted(() => ({
   burrowCommand: vi.fn(),
   /** The webview's baked mode, which gates every check. */
   relayMode: 'hosted' as 'hosted' | 'self-host',
+  /** The build stamp, whose version and officialness name the check. */
+  stamp: null as BuildStamp | null,
   platform: null as {
     requestAppRestart?: () => Promise<boolean>;
     burrow?: { command: (cmd: string) => Promise<unknown> };
@@ -45,6 +48,10 @@ vi.mock('dormouse-lib/lib/platform', () => ({
   PLATFORM_STRING: 'Windows',
   IS_WINDOWS: true,
   getPlatformOrNull: () => mocks.platform,
+}));
+
+vi.mock('dormouse-lib/lib/build-info', () => ({
+  readBuildStamp: () => mocks.stamp,
 }));
 
 vi.mock('dormouse-lib/host/relay-origin', () => ({
@@ -84,6 +91,7 @@ import {
   openUrl,
   buildDebugReport,
   useUpdateState,
+  hasApprovedUpdate,
   hasPendingUpdate,
   installPendingUpdate,
   restartToUpdate,
@@ -116,6 +124,7 @@ describe('updater', () => {
     mocks.shellOpen.mockResolvedValue(undefined);
     mocks.invoke.mockResolvedValue('');
     mocks.relayMode = 'hosted';
+    mocks.stamp = null;
     mocks.burrowCommand.mockImplementation(async (cmd: string) =>
       cmd === 'networkPolicy' ? CHECKS_ON : null,
     );
@@ -141,6 +150,19 @@ describe('updater', () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(readBannerState()).toEqual({ status: 'downloaded', version: update.version });
     expect(hasPendingUpdate()).toBe(true);
+  });
+
+  it('counts an approved update as held while its download is still running', async () => {
+    const update = makeUpdate();
+    update.download.mockImplementation(() => new Promise<void>(() => {}));
+    mocks.check.mockResolvedValueOnce(update);
+    checkNow();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(hasApprovedUpdate()).toBe(false);
+    approveUpdate();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(hasPendingUpdate()).toBe(false);
+    expect(hasApprovedUpdate()).toBe(true);
   });
 
   it('keeps a dismissal while an empty manual check reads the app version', async () => {
@@ -343,6 +365,31 @@ describe('updater', () => {
   });
 
   describe('update check', () => {
+    const stamp = (official: boolean) =>
+      ({ version: '2.0.0', commit: 'd080b4f5', commitsSinceVersion: official ? 0 : 538, dirty: !official, official, host: 'standalone' as const });
+
+    it.each([
+      ['an official build by its version', stamp(true), { headers: { 'Dormouse-Build': '2.0.0' } }],
+      ['any other build as modified, with no commit', stamp(false), { headers: { 'Dormouse-Build': 'modified-2.0.0' } }],
+      ['nothing without a stamp', null, undefined],
+    ])('names %s', async (_case, buildStamp, options) => {
+      mocks.stamp = buildStamp;
+      checkNow();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(mocks.check).toHaveBeenCalledWith(options);
+    });
+
+    it('sends the download no build label', async () => {
+      mocks.stamp = stamp(true);
+      const update = makeUpdate();
+      mocks.check.mockResolvedValue(update);
+      checkNow();
+      await vi.advanceTimersByTimeAsync(0);
+      approveUpdate();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(update.download).toHaveBeenCalledWith(undefined, { headers: {} });
+    });
+
     it('handles a failed app-version lookup without an unhandled rejection', async () => {
       mocks.getVersion.mockRejectedValueOnce(new Error('version unavailable'));
 

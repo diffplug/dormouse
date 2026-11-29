@@ -1,6 +1,7 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PlatformAdapter, PtyInfo } from './platform/types';
 import type { PersistedSession } from './session-types';
+import type { TerminalContextInfo } from './terminal-context-types';
 
 const terminalRegistryMocks = vi.hoisted(() => ({
   restoreBrowserSurfaceTodo: vi.fn(),
@@ -18,9 +19,11 @@ vi.mock('./terminal-registry', () => ({
 
 import { collectLivePtys, resumeOrRestore, resumeOrRestoreFrom } from './reconnect';
 import { mintSurfaceId, resetSurfaceIdPool } from './surface-ids';
-import { getHelper, forgetHelper } from './helper-terminal';
+import { getAux, forgetAux } from './aux-terminal';
 import { setPlatform } from './platform';
 import type { LathNode } from './lath/model';
+import { parseReplay, setReplayLocalHost } from './platform/replay-parse';
+import { getInheritableCwd, removeTerminalPaneState } from './terminal-state-store';
 import { persistableLeafMeta, toolLeafMeta } from '../components/wall/lath-wall-engine';
 import { toolReapBlocker } from '../components/wall/tool-reaper';
 
@@ -43,7 +46,6 @@ function createPlatform(ptys: PtyInfo[], savedState: PersistedSession | null): P
 
   return {
     init: async () => {},
-    shutdown: () => {},
     getAvailableShells: vi.fn(async () => []),
     spawnPty: vi.fn(),
     writePty: vi.fn(),
@@ -54,6 +56,7 @@ function createPlatform(ptys: PtyInfo[], savedState: PersistedSession | null): P
     readClipboardImageAsFilePath: vi.fn(async () => null),
     onPtyData: vi.fn(),
     offPtyData: vi.fn(),
+    acknowledgePtyData: vi.fn(),
     onPtyExit: vi.fn(),
     offPtyExit: vi.fn(),
     requestInit: vi.fn(() => {
@@ -107,15 +110,15 @@ describe('resumeOrRestore', () => {
     expect(platform.spawnPty).not.toHaveBeenCalled();
   });
 
-  it('restores helpers outside the primary layout', async () => {
+  it('restores aux terminals outside the primary layout', async () => {
     const layout = lathLayoutFor('parent');
-    const helper = { parentId: 'parent' };
-    const result = await resumeOrRestore(createPlatform([{ id: 'parent', alive: true }, { id: 'helper', alive: true, helper }], {
+    const aux = { parentId: 'parent' };
+    const result = await resumeOrRestore(createPlatform([{ id: 'parent', alive: true }, { id: 'aux', alive: true, aux }], {
       version: 4, lathLayout: layout, panes: [{ id: 'parent', title: 'Parent', cwd: null, untouched: false }],
     }));
     expect(result.paneIds).toEqual(['parent']); expect(result.lathLayout).toEqual(layout);
-    expect(terminalRegistryMocks.resumeTerminal).toHaveBeenCalledWith('helper', 'helper-replay', { alive: true, exitCode: undefined, helper });
-    expect(getHelper('parent')).toBeDefined(); forgetHelper('parent');
+    expect(terminalRegistryMocks.resumeTerminal).toHaveBeenCalledWith('aux', 'aux-replay', { alive: true, exitCode: undefined, aux });
+    expect(getAux('parent')).toBeDefined(); forgetAux('parent');
   });
 
   it('restores saved visible layout and minimized doors for matching live PTYs', async () => {
@@ -474,33 +477,33 @@ describe('resumeOrRestoreFrom', () => {
     expect(terminalRegistryMocks.resumeTerminal).toHaveBeenCalledWith('b1', 'b1-replay', expect.anything());
   });
 
-  it('keeps a helper with the Workspace that holds its source', async () => {
-    const helper = { parentId: 'a1' };
+  it('keeps an aux terminal with the Workspace that holds its source', async () => {
+    const aux = { parentId: 'a1' };
     const { platform, live: collected } = await live([
       { id: 'a1', alive: true },
-      { id: 'a-helper', alive: true, helper },
+      { id: 'a-aux', alive: true, aux },
       { id: 'b1', alive: true },
     ]);
 
     const a = resumeOrRestoreFrom(platform, collected, {
       savedSession: savedFor('a1'),
-      ptyIds: new Set(['a1', 'a-helper']),
+      ptyIds: new Set(['a1', 'a-aux']),
     });
     expect(a.paneIds).toEqual(['a1']);
-    expect(getHelper('a1')).toBeDefined();
-    forgetHelper('a1');
+    expect(getAux('a1')).toBeDefined();
+    forgetAux('a1');
 
-    // The same helper handed to a Workspace WITHOUT its source is an ordinary
+    // The same aux terminal handed to a Workspace WITHOUT its source is an ordinary
     // pane there: `ptyById` is the slice, so the parent lookup misses and the
-    // orphan is adopted rather than restored as a helper.
+    // orphan is adopted rather than restored as an aux terminal.
     vi.clearAllMocks();
     setPlatform(platform);
     const b = resumeOrRestoreFrom(platform, collected, {
       savedSession: null,
-      ptyIds: new Set(['b1', 'a-helper']),
+      ptyIds: new Set(['b1', 'a-aux']),
     });
-    expect(b.paneIds).toEqual(['a-helper', 'b1']);
-    expect(getHelper('a1')).toBeUndefined();
+    expect(b.paneIds).toEqual(['a-aux', 'b1']);
+    expect(getAux('a1')).toBeUndefined();
   });
 
   it('claims a live PTY no saved Workspace names for the plan that asks', async () => {
@@ -738,6 +741,36 @@ describe('collectLivePtys addressing', () => {
     const collected = await collectLivePtys(platform, { timeoutMs: 1000 });
     expect(collected.ptys.map((pty) => pty.id)).toEqual(['a']);
     expect(collected.timedOut).toBe(false);
+  });
+});
+
+describe('a boot replay naming this machine', () => {
+  afterEach(() => {
+    removeTerminalPaneState('fish');
+    setReplayLocalHost(undefined);
+  });
+
+  it('is parsed with the host\'s name, which the collection learns first', async () => {
+    const saved: PersistedSession = { version: 4, panes: [{ id: 'fish', title: 'fish', cwd: null, untouched: false }] };
+    const platform = createPlatform([{ id: 'fish', alive: true }], saved);
+    // The host answers its name a little late, as a real round trip does.
+    platform.terminalContext = vi.fn(() => new Promise<TerminalContextInfo>((resolve) => setTimeout(() => resolve({ home: '/home/me', hostname: 'mac-mini' }), 20)));
+    const replay = new Set<(detail: { id: string; data: string }) => void>();
+    const lists = new Set<(detail: { ptys: PtyInfo[] }) => void>();
+    platform.onPtyList = (handler) => { lists.add(handler); };
+    platform.offPtyList = (handler) => { lists.delete(handler); };
+    platform.onPtyReplay = (handler) => { replay.add(handler); };
+    platform.offPtyReplay = (handler) => { replay.delete(handler); };
+    // As an adapter does: each replay is parsed the moment it lands.
+    platform.requestInit = vi.fn(() => {
+      for (const handler of lists) handler({ ptys: [{ id: 'fish', alive: true }] });
+      const data = parseReplay('fish', '\x1b]7;file://mac-mini/Users/me/repo\x07$ ');
+      for (const handler of replay) handler({ id: 'fish', data });
+    });
+
+    await resumeOrRestore(platform);
+
+    expect(getInheritableCwd('fish')).toBe('/Users/me/repo');
   });
 });
 

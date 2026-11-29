@@ -19,7 +19,7 @@ Source of truth: `create_release` in `scripts/sign-and-deploy.sh`; `publish-vsco
 
 ## Release checklist
 
-**Must ship a desktop release that carries, or changes, the one-time link version only after Hosted production serves that version** — its rendezvous routes and its `/connect/` page on `HOSTED_ONE_TIME_ORIGIN` (`docs/specs/one-time.md` -> "Link"): run `.github/workflows/hosted-production.yml` first and confirm its live verification passed, `oneTimeSmoke` included. **Hosted must never stop serving a link version a shipped Burrow emits**, the relay's redirect for a link at its old origin included (`docs/specs/one-time.md` -> "Links from older builds").
+**Must ship a desktop release that needs anything Hosted production does not yet serve only after it does** (`docs/specs/hosted.md` -> "Desktop compatibility"): run `.github/workflows/hosted-production.yml` first and confirm its live verification passed, `oneTimeSmoke` included for a new one-time link version (`docs/specs/one-time.md` -> "Link").
 
 A release that changes remote control or Hosted runs the red team first (`docs/specs/security-audit.md` -> "Red team").
 
@@ -171,13 +171,15 @@ Config lives in [tauri.conf.json](../../standalone/src-tauri/tauri.conf.json) (`
 
 ### Update manifest (`standalone-latest.json`)
 
-`sign_updates` writes it after signing to `website/public/standalone-latest.json`, served via Cloudflare Pages from `dormouse.sh/standalone-latest.json` (the `plugins.updater.endpoints` entry) — giving request analytics on every update check.
+`sign_updates` writes it after signing to `website/public/standalone-latest.json`, served via Cloudflare Pages from `dormouse.sh/standalone-latest.json` (the `plugins.updater.endpoints` entry).
+
+**Every check must name its build in a `Dormouse-Build` header and nothing more**: the stamp's version (§Build stamp) for an official build, `modified-<version>` for any other, none without a stamp. **Never send it with the download**, which goes to GitHub. The site's Worker counts it (`docs/specs/website-docs.md` -> "Visit analytics"), and Privacy's description changes in the same edit.
 
 Shape: `version`, `notes`, `pub_date`, and a `platforms` map keyed `darwin-aarch64` / `windows-x86_64` / `linux-x86_64`, each with `url` and `signature` (that bundle's `.sig`, verbatim). **The script fails rather than emit a platform with an empty signature.**
 
 Manifest URLs carry the version in the *path* (`/v0.1.0/`) while the *filenames* stay stable. **The homepage's download buttons read their URLs from this same committed manifest**, so a release is only downloadable once step 7 has deployed it (`website/src/pages/Home.tsx`).
 
-Source of truth: `sign_updates` in `scripts/sign-and-deploy.sh`; `plugins.updater` in `standalone/src-tauri/tauri.conf.json`.
+Source of truth: `sign_updates` in `scripts/sign-and-deploy.sh`; `plugins.updater` in `standalone/src-tauri/tauri.conf.json`; `checkForUpdate` in `standalone/src/updater.ts`.
 
 ## Changelog
 
@@ -191,9 +193,9 @@ Source of truth: `create_release` in `scripts/sign-and-deploy.sh`; `website/scri
 
 **Must host `https://blyg.dormouse.sh/` with the checksum-pinned, unmodified Blygger Studio Worker.** Its Cloudflare D1 database and R2 bucket hold content; Git records deployment configuration and the upstream release checksum. Operator setup, updates and token renewal are in `deploy/blyg/README.md`.
 
-**Must publish only stable, public GitHub releases with a matching `CHANGELOG.md` entry**, oldest first when backfilling. Versions without a public GitHub release remain unpublished. Studio records the Blyg publication time; the entry text retains the original release date.
+**Must publish only stable, public GitHub releases with a matching `CHANGELOG.md` entry**, oldest first. **Must limit a version-selected recovery to that eligible release**, leaving other posts untouched. Studio records the Blyg publication time; the entry text retains the original release date.
 
-**Must retain one Studio item per release, pin every published revision, and leave unchanged content at its existing revision.** A correction uses the same item. An interrupted run resumes its matching draft or completes the current pin; conflicting drafts, duplicate release identities and withdrawn items require operator resolution. **Never edit release text in Studio**; change `CHANGELOG.md` and synchronize it. Avoid simultaneous manual and automated publication; Actions serializes its runs.
+**Must retain one Studio item per release, pin every published revision, and leave unchanged content at its existing revision.** **Must reconcile every cursor page before writing and guard each mutation of an existing item with its last accepted private revision**; an expired cursor or revision conflict stops the run for fresh reconciliation. An interrupted run resumes its matching draft or completes the current pin; conflicting drafts, duplicate release identities and withdrawn items require operator resolution. **Never edit release text in Studio**; change `CHANGELOG.md` and synchronize it. Avoid simultaneous manual and automated publication; Actions serializes its runs.
 
 **Must receive Webmentions independently of the publisher.** Studio owns verification and moderation. A publishing-token expiry stops synchronization without affecting the public site or receiver. Credential placement follows `docs/specs/security-ci.md` -> "Automated Maintainer (tend)".
 
@@ -217,7 +219,7 @@ Source of truth: `syncPublications` in `scripts/publish-blyg.mjs`; `.github/work
 
 ## Hosted account releases
 
-See `docs/specs/hosted.md` -> "Production releases" for the Hosted pipeline and `hosted/README.md` for provisioning and operator commands. A desktop release waits on Hosted for the one-time link version ([Release checklist](#release-checklist)).
+See `docs/specs/hosted.md` -> "Production releases" for the Hosted pipeline and `hosted/README.md` for provisioning and operator commands. [Release checklist](#release-checklist) owns when a desktop release waits on Hosted.
 
 ## Future
 

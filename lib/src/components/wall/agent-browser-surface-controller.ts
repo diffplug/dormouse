@@ -17,7 +17,7 @@ import {
 } from '../../lib/platform/browser-automation';
 import { isAllowedBinaryFor } from '../../lib/agent-browser-binary';
 import { getPlatform, IS_MAC } from '../../lib/platform';
-import { defaultBrowserViewportConfig, isBrowserViewportSetting, resolveBrowserViewport, type BrowserViewportSetting } from 'dor-lib-common/browser-viewports';
+import { BUILTIN_BROWSER_VIEWPORTS, defaultBrowserViewportConfig, isBrowserViewportSetting, resolveBrowserViewport, type BrowserViewportSetting } from 'dor-lib-common/browser-viewports';
 import { readTextFromClipboard } from '../../lib/clipboard';
 import { msSince } from '../../lib/elapsed';
 import { isSeenObserved, type SurfaceSightObserved } from '../../lib/surface-sight';
@@ -30,7 +30,6 @@ import {
   type ScreenActions,
   type ScreenRegistration,
   type ScreenSnapshot,
-  type ScreenState,
   openAgentBrowserScreenModal,
 } from './agent-browser-screen';
 import { hostPathDisplay, tabDisplayTitle } from './browser-url';
@@ -46,10 +45,11 @@ import {
   surfaceProvider,
   type BrowserHandle,
 } from './browser-automation';
-import { agentBrowserSessionFromParams, isToolParams, viewportFromMeasurement } from './browser-surface';
+import { agentBrowserSessionFromParams, isToolParams, resolveRenderMode, viewportFromMeasurement } from './browser-surface';
 import {
   EDIT_OPS,
   SPECIAL_KEYS,
+  macEditingCommand,
   modifiers,
   virtualKeyCode,
 } from './agent-browser-input';
@@ -149,7 +149,6 @@ export interface AgentBrowserSurfaceParams {
   key?: string;
   binaryPath?: string;
   url?: string;
-  syncEngaged?: boolean;
   browserViewport?: BrowserViewportSetting;
 }
 
@@ -275,7 +274,6 @@ export class AgentBrowserSurfaceController {
   private initialStream: number | undefined;
   private paramsUrl: string | undefined;
   private paramsKey: string | null;
-  private paramsSyncEngaged: boolean | undefined;
   private browserViewport: BrowserViewportSetting;
   private paramsViewportExplicit: boolean;
 
@@ -339,11 +337,11 @@ export class AgentBrowserSurfaceController {
   // observer below).
   private resizeTimer: ReturnType<typeof setTimeout> | undefined;
 
-  // --- cached pane size (avoid per-frame forced layout) ---
-  // computeScreenSnapshot() runs on EVERY non-duplicate stream frame (~20Hz);
-  // reading the pane's size there forces layout each time. A ResizeObserver
-  // active for the whole attach duration keeps the pane's content-box size
-  // cached. null ⇒ no attached view — treat as 0×0. The size syncToPane sends
+  // --- cached pane size ---
+  // A ResizeObserver active for the whole attach duration keeps the pane's
+  // content-box size cached, for the launch's initial viewport, the pane-sync
+  // viewport, and getMeasuredPaneSize (which falls back to lastPaneSize, the
+  // last non-empty one). null ⇒ no attached view. The size syncToPane sends
   // stays a live read.
   // The same observer also drives sync-to-pane (debounced), so there is one
   // observer on the pane, not two.
@@ -411,7 +409,6 @@ export class AgentBrowserSurfaceController {
     this.binaryPath = allowedBinaryPath(params.binaryPath, this.provider);
     this.paramsUrl = params.url;
     this.paramsKey = params.key ?? null;
-    this.paramsSyncEngaged = params.syncEngaged;
     this.latestRestorableUrl = isBrowsableUrl(params.url) ? params.url : undefined;
     // Headedness is derived from the canonical renderMode; an unset mode (a
     // direct mount in tests) is not popped out.
@@ -419,8 +416,8 @@ export class AgentBrowserSurfaceController {
     // A fresh Surface starts fixed; explicit pane-sync survives restoration.
     this.browserViewport = isBrowserViewportSetting(params.browserViewport)
       ? params.browserViewport
-      : params.syncEngaged === true ? { mode: 'pane-sync' } : { mode: 'fixed', width: 1440, height: 900 };
-    this.paramsViewportExplicit = isBrowserViewportSetting(params.browserViewport) || params.syncEngaged === true;
+      : { mode: 'fixed', ...BUILTIN_BROWSER_VIEWPORTS.desktop };
+    this.paramsViewportExplicit = isBrowserViewportSetting(params.browserViewport);
     this.syncEngaged = this.browserViewport.mode === 'pane-sync';
     this.chrome = { url: '', displayUrl: '', title: null, key: this.paramsKey };
 
@@ -439,8 +436,14 @@ export class AgentBrowserSurfaceController {
         this.setBrowserViewport({ mode: 'pane-sync' });
         this.syncToPane();
       },
-      applyViewport: (width, height, dpr) => this.fixViewport({ width, height, dpr }),
-      applyViewportSetting: (setting) => this.applyViewportSetting(setting),
+      // The Display modal's. A Fixed size picked while a screencast is not
+      // yet live is the pending intent, run once it is; `dor`'s sizing calls
+      // the method itself, which fails fast, since it measures right after.
+      applyViewportSetting: (setting) => {
+        if (setting.mode !== 'fixed' || this.headed || this.driver()) return this.applyViewportSetting(setting);
+        this.fixViewport(setting);
+        return Promise.resolve();
+      },
       openModal: () => openAgentBrowserScreenModal(this.id),
       setRenderMode: (mode, opts) => this.setRenderMode(mode, opts),
     };
@@ -608,7 +611,7 @@ export class AgentBrowserSurfaceController {
     const el = this.sink?.viewport;
     if (!el) { this.paneSize = null; return; }
     // Seed synchronously (ResizeObserver's first callback is async, and the test
-    // stub never fires) so the first frame reads a real size, not 0×0.
+    // stub never fires) so a launch right after attach reads a real size.
     this.refreshPaneSize();
     // Read in the observer's callback, where layout is already done.
     const observer = new ResizeObserver(() => {
@@ -637,8 +640,8 @@ export class AgentBrowserSurfaceController {
     const token = {};
     this.attachToken = token;
     this.sink = sink;
-    // Seed + observe the pane size cache before ensureStarted so the first
-    // computeScreenSnapshot reads a real size.
+    // Seed + observe the pane size cache before ensureStarted so the launch's
+    // initial viewport reads a real size.
     this.setupPaneSizeObserver();
     this.ensureStarted();
     // Flush param writes / title buffered while detached.
@@ -718,7 +721,6 @@ export class AgentBrowserSurfaceController {
       this.paramsKey = params.key ?? null;
       this.recomputeChrome();
     }
-    if (params.syncEngaged !== undefined) this.paramsSyncEngaged = params.syncEngaged;
     if (isBrowserViewportSetting(params.browserViewport)) {
       this.browserViewport = params.browserViewport;
       this.paramsViewportExplicit = true;
@@ -1250,11 +1252,6 @@ export class AgentBrowserSurfaceController {
   private setSyncEngaged(syncEngaged: boolean): void {
     if (this.syncEngaged === syncEngaged) return;
     this.syncEngaged = syncEngaged;
-    // Persist so it round-trips through the persisted layout; skip no-ops.
-    if (this.paramsSyncEngaged !== syncEngaged) {
-      this.paramsSyncEngaged = syncEngaged;
-      this.writeParams({ syncEngaged });
-    }
     // Reflect the flip in the indicator immediately.
     this.publishScreen();
   }
@@ -1431,23 +1428,17 @@ export class AgentBrowserSurfaceController {
     }
   }
 
-  // --- screen indicator (SYNCED/SCALED) + sync-to-pane ---
+  // --- screen snapshot + sync-to-pane ---
 
   private computeScreenSnapshot(): ScreenSnapshot {
-    // Read the cached pane size (updated by the ResizeObserver)
-    // rather than forcing layout on every frame. null ⇒ no attached view ⇒ 0×0.
-    const pane = this.paneSize;
     const displayDpr = window.devicePixelRatio || 1;
     const device = this.device;
-    const paneCss = { w: pane?.w ?? 0, h: pane?.h ?? 0 };
     // Frames never show the ratio: report the one the browser measures
     // (Playwright's poll, which keeps its own ratio), else the one this Surface
     // fixed, else the one it would sync to.
     const viewport = { w: device.width, h: device.height, dpr: this.status?.devicePixelRatio ?? this.fixedDpr ?? displayDpr };
-    // SYNCED only on the host's word that the browser is at this pane's size.
-    const state: ScreenState = this.syncEngaged && this.hostSynced ? 'SYNCED' : 'SCALED';
     const renderMode = this.renderMode();
-    return { state, viewport, paneCss, displayDpr, syncEngaged: this.syncEngaged, renderMode };
+    return { viewport, syncEngaged: this.syncEngaged, renderMode };
   }
 
   // Publish to the registry only when something the header/modal cares about
@@ -1457,15 +1448,11 @@ export class AgentBrowserSurfaceController {
     const prev = this.lastPublishedScreen;
     const changed =
       !prev ||
-      prev.state !== next.state ||
       prev.viewport.w !== next.viewport.w ||
       prev.viewport.h !== next.viewport.h ||
       prev.viewport.dpr !== next.viewport.dpr ||
-      prev.displayDpr !== next.displayDpr ||
       prev.syncEngaged !== next.syncEngaged ||
-      prev.renderMode !== next.renderMode ||
-      prev.paneCss.w !== next.paneCss.w ||
-      prev.paneCss.h !== next.paneCss.h;
+      prev.renderMode !== next.renderMode;
     if (changed) {
       this.lastPublishedScreen = next;
       this.registration?.update(next);
@@ -1479,8 +1466,7 @@ export class AgentBrowserSurfaceController {
    * missed — and never from a popped-out window, which is its own size.
    */
   private syncToPane(): void {
-    // A host that cannot drive the provider (the web demo) sizes nothing; the
-    // surface just reads SCALED.
+    // A host that cannot drive the provider (the web demo) sizes nothing.
     if (!this.syncEngaged || this.headed || !this.hosted || this.phase.k !== 'live') return;
     const el = this.sink?.viewport;
     if (!el) return;
@@ -1603,8 +1589,8 @@ export class AgentBrowserSurfaceController {
 
   // --- the daemon gate ---
 
-  /** The browser to drive, only while `live`: every command, edit and capture
-   *  takes it from here, and what is asked outside it waits as the pending
+  /** The browser to drive, only while `live`: every command and edit takes it
+   *  from here, and what is asked outside it waits as the pending
    *  intent. The host refuses whatever would reach a browser mid-launch or
    *  mid-close, or a daemon that is gone, so this gate orders the Surface's
    *  own intents rather than guarding the daemon (docs/specs/dor-browser.md →
@@ -1616,7 +1602,7 @@ export class AgentBrowserSurfaceController {
 
   /** The bound session's browser, whatever the phase: for what the gate does
    *  not cover — a launch, attach or relaunch, the stream URL, a close.
-   *  Rebuilt only when the binding changes: captures take it per frame. */
+   *  Rebuilt only when the binding changes. */
   private handle(): BrowserHandle | null {
     const { session, cwd, binaryPath } = this;
     const cached = this.handleCache;
@@ -1680,6 +1666,7 @@ export class AgentBrowserSurfaceController {
     // Under ctrl/cmd the key is a shortcut, not text — sending text would make
     // e.g. cmd-A insert an "a" instead of acting as a chord.
     const wantsText = eventType === 'keyDown' && !e.ctrlKey && !e.metaKey;
+    const command = eventType === 'keyDown' && IS_MAC ? macEditingCommand(e) : undefined;
     this.send({
       type: 'input_keyboard',
       eventType,
@@ -1691,6 +1678,7 @@ export class AgentBrowserSurfaceController {
       text: wantsText ? info?.text ?? (e.key.length === 1 ? e.key : '') : '',
       windowsVirtualKeyCode: virtualKeyCode(e.key, e.code),
       modifiers: modifiers(e),
+      ...(command ? { commands: [command] } : {}),
     });
   }
 
@@ -1933,14 +1921,17 @@ function closeBrowserSessionFromParams(params: unknown): Promise<void> {
 }
 
 /**
- * A kill or a swap away from an automated renderer: surface lifetime and browser
- * lifetime are bound (docs/specs/dor-browser.md → "Placement And Lifetime"), so
- * close its session and release its controller. The controller closes what it
- * holds or its launch names, after any of that session's work still in flight;
- * `params` covers a session no controller holds. Resolves once the host
- * answered every close. No-op for other surface types.
+ * A kill or a swap away from an automated renderer or a pane webview: surface
+ * lifetime and browser lifetime are bound (docs/specs/dor-browser.md →
+ * "Placement And Lifetime"), so close its session and release its controller,
+ * or destroy its native view. The controller closes what it holds or its
+ * launch names, after any of that session's work still in flight; `params`
+ * covers a session no controller holds. Resolves once the host answered every
+ * close. No-op for other surface types.
  */
 export function closeBrowserSurface(id: string, params: unknown): Promise<void> {
+  // Its panel only hides a pane webview.
+  if (resolveRenderMode(params) === 'webview') getPlatform().paneWebview?.close(id);
   const controller = registry.get(id);
   registry.delete(id);
   const closed = controller?.close();

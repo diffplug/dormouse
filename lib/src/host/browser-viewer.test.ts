@@ -402,6 +402,13 @@ describe('parseViewerInput', () => {
       .toEqual({ type: 'input_mouse', eventType: 'mouseWheel', x: 1, y: 2, button: 'none', buttons: 31, clickCount: 3, modifiers: 15, deltaX: 0, deltaY: 5 });
     expect(parseViewerInput(JSON.stringify({ type: 'input_keyboard', eventType: 'keyDown', key: 'a', code: 'c'.repeat(200), text: 't'.repeat(2000), windowsVirtualKeyCode: 65.5, modifiers: 16 })))
       .toEqual({ type: 'input_keyboard', eventType: 'keyDown', key: 'a', code: 'c'.repeat(100), text: 't'.repeat(1000), windowsVirtualKeyCode: 0, modifiers: 0 });
+    const key = { type: 'input_keyboard', eventType: 'keyDown', key: 'z', code: 'KeyZ', text: '', windowsVirtualKeyCode: 90, modifiers: 4 };
+    expect(parseViewerInput(JSON.stringify({ ...key, commands: ['undo'] }))).toEqual({ ...key, commands: ['undo'] });
+    // Only a keyDown's listed commands, and at most four, reach a browser.
+    for (const commands of [['insertText'], ['undo', 'paste'], Array(5).fill('undo'), [], 'undo']) {
+      expect(parseViewerInput(JSON.stringify({ ...key, commands })), JSON.stringify(commands)).toEqual(key);
+    }
+    expect(parseViewerInput(JSON.stringify({ ...key, eventType: 'keyUp', commands: ['undo'] }))).toEqual({ ...key, eventType: 'keyUp' });
     const sync = { type: 'sync', width: 800, height: 600, dpr: 2, engagement: '0f5c-e1' };
     expect(parseViewerInput(JSON.stringify({ ...sync, extra: 'x' }))).toEqual(sync);
     for (const refused of [

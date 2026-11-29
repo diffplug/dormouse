@@ -18,6 +18,7 @@ import { listen } from "@tauri-apps/api/event";
 import { ALERT_EVENTS } from "dormouse-lib/host/alert-protocol";
 import type { AlertStateDetail, PlatformAdapter, PtyDataDetail } from "dormouse-lib/lib/platform/types";
 import { getTerminalPaneState } from "dormouse-lib/lib/terminal-state-store";
+import { PTY_ACK_BATCH_CHARS } from "dormouse-lib/lib/pty-flow";
 import { BrowserSidecarAdapter } from "./browser-sidecar-adapter";
 import { BrowserSidecarHost } from "./browser-sidecar-host";
 import { TauriAdapter } from "./tauri-adapter";
@@ -150,7 +151,24 @@ describe.each([
       { id: "t1", data: "pre\x1b]1337;File=inline=1:AAAA\x07post", textData: "prepost" },
       { id: "t1", data: "\x1b]11;?\x07" },
     ]);
+    // No answer to the query went back; only each chunk's acknowledgement,
+    // at once, since no terminal took it.
+    expect(sent()).toEqual([
+      ["pty_ack", { id: "t1", chars: seen[0].data.length }],
+      ["pty_ack", { id: "t1", chars: seen[1].data.length }],
+    ]);
+  });
+
+  // docs/specs/transport.md -> "Output flow control".
+  it("acknowledges a terminal's chunk once it is parsed, a batch per message", async () => {
+    const { adapter, deliver, sent } = await open();
+    const parsed: Array<() => void> = [];
+    adapter.onPtyData((_detail, claim) => void parsed.push(claim!()));
+    deliver("pty:data", { id: "t1", data: "x".repeat(PTY_ACK_BATCH_CHARS - 1) });
+    deliver("pty:data", { id: "t1", data: "yz" });
     expect(sent()).toEqual([]);
+    for (const done of parsed) done();
+    expect(sent()).toEqual([["pty_ack", { id: "t1", chars: PTY_ACK_BATCH_CHARS + 1 }]]);
   });
 
   // A page in a browser pane can `postMessage` this window, and in VS Code the
@@ -208,9 +226,9 @@ describe.each([
     adapter.writePty("typed", "y", { userInput: true });
     adapter.writePty("typed", "view\r", { launch: true });
     expect(sent()).toEqual([
-      ["pty_write", { id: "typed", data: "\x1b[I", paced: undefined, userInput: undefined, launch: undefined }],
-      ["pty_write", { id: "typed", data: "y", paced: undefined, userInput: true, launch: undefined }],
-      ["pty_write", { id: "typed", data: "view\r", paced: undefined, userInput: undefined, launch: true }],
+      ["pty_write", { id: "typed", data: "\x1b[I", userInput: undefined, launch: undefined }],
+      ["pty_write", { id: "typed", data: "y", userInput: true, launch: undefined }],
+      ["pty_write", { id: "typed", data: "view\r", userInput: undefined, launch: true }],
     ]);
   });
 
@@ -237,15 +255,6 @@ describe.each([
     const ringing = { id: "p", status: "ALERT_RINGING", todo: true } as unknown as AlertStateDetail;
     deliver("alert:state", ringing);
     expect(states).toEqual([ringing]);
-  });
-
-  it("settles what it parked when it shuts down", async () => {
-    const { adapter, sent } = await open();
-    const handle = adapter.alertAwait("p", { until: "quiet", timeoutMs: 600_000 });
-    adapter.shutdown();
-    await expect(handle.promise).resolves.toMatchObject({ kind: "cancelled" });
-    // Every window shares the sidecar; one page's shutdown never ends it.
-    expect(sent().map(([cmd]) => cmd)).not.toContain("kill_sidecar_now");
   });
 
   it("pushes the resolved theme so the sidecar can answer a colour query", async () => {

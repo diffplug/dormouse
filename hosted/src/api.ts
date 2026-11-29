@@ -34,6 +34,8 @@ async function request(
   if (response.status >= 500) throw new Error(unavailable);
   return response;
 }
+/** A 429: trying again before its window passes is refused again. */
+export class RateLimitedError extends Error {}
 async function json<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await request(
     path,
@@ -42,7 +44,7 @@ async function json<T>(path: string, init?: RequestInit): Promise<T> {
   );
   if (!response.ok) {
     if (response.status === 429)
-      throw new Error("Too many attempts. Wait a minute before trying again.");
+      throw new RateLimitedError("Too many attempts. Wait a minute before trying again.");
     throw new Error(
       "That did not work. Check your details and try again. If connecting a provider, sign in again first.",
     );
@@ -148,7 +150,7 @@ async function refused(response: Response): Promise<Error> {
   } | null;
   return typeof body?.message === "string" ? new Error(body.message) : failed();
 }
-/** Null when the server says this account may not use the Hosted Relay. */
+/** Null when the server refuses this page the read: no login. */
 export async function getComputers(): Promise<Computer[] | null> {
   const response = await relay("/burrows");
   if (response.status === 401 || response.status === 403) return null;
@@ -169,7 +171,7 @@ export interface Passkey {
   /** The enrolled computer whose setup code registered it, or null once removed. */
   burrowId: string | null;
 }
-/** Null when the server says this account may not use the Hosted Relay. */
+/** Null when the server refuses this page the read: no login. */
 export async function getPasskeys(): Promise<Passkey[] | null> {
   const response = await relay("/passkeys");
   if (response.status === 401 || response.status === 403) return null;

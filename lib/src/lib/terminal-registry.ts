@@ -1,5 +1,4 @@
 export type { SessionStatus } from './alert-manager';
-export type { TodoState } from './alert-manager';
 export type { AlertRingState, AlertSpeechState } from './alert-speech-state';
 export type { ActivityState } from './session-activity-store';
 export type {
@@ -39,6 +38,7 @@ export {
   getSessionInputVersion,
   isUntouched,
   mountElement,
+  mountRenderer,
   writeUserInput,
   refitSession,
   registerSurfaceFocusHandle,
@@ -111,9 +111,7 @@ export {
   cwdFromOsc7,
   cwdFromOsc9_9,
   cwdFromProcessPath,
-  buildAppTitleResolver,
   deriveHeader,
-  groupTerminalPanes,
   resolveDisplayPrimary,
   summarizeCommandLine,
   UNNAMED_PANEL_TITLE,
