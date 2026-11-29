@@ -18,7 +18,12 @@ stdout:
       "url": null,
       "ringing": false,
       "todo": false,
-      "awaited": false
+      "awaited": false,
+      "program": {
+        "state": "working",
+        "kind": null,
+        "progress": 75
+      }
     },
     {
       "id": "surface:2",
@@ -37,7 +42,8 @@ stdout:
       "url": null,
       "ringing": false,
       "todo": true,
-      "awaited": true
+      "awaited": true,
+      "program": null
     },
     {
       "id": "surface:3",
@@ -55,7 +61,8 @@ stdout:
       "url": "http://localhost:5173/",
       "ringing": false,
       "todo": false,
-      "awaited": false
+      "awaited": false,
+      "program": null
     },
     {
       "id": "surface:4",
@@ -73,7 +80,12 @@ stdout:
       "url": null,
       "ringing": true,
       "todo": false,
-      "awaited": false
+      "awaited": false,
+      "program": {
+        "state": "blocked",
+        "kind": "permission",
+        "progress": null
+      }
     }
   ],
   "caller_surface_id": "surface:2",

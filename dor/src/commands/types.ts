@@ -90,6 +90,11 @@ export interface Surface {
   /** At least one `dor await` is parked on this Surface. Never persisted — a
    *  wait cannot outlive the process blocking on it. */
   awaited: boolean;
+  /** The Session's program status (`docs/specs/alert.md` → Program status):
+   *  what its program reports over `OSC 7501`, or `working` inferred from
+   *  `OSC 9;4` progress or a known agent's output; `null` with none of those,
+   *  and on browser Surfaces. An older host omits it, which reads as `null`. */
+  program: SurfaceProgram | null;
   /** The Workspace's preview slot (`dor open --preview`); omitted otherwise. */
   preview?: boolean;
   /** A named Tool's declared identity; omitted on other Surfaces and on an
@@ -105,6 +110,15 @@ export interface Surface {
    *  listing, where rows from several Workspaces share one list — every row of
    *  one carries it ({@link GroupedSurface}). */
   workspaceId?: string;
+}
+
+/** A Surface's program status as `dor list` shows it: the one state the host
+ *  projects from the Session's records, the kind when `blocked`, and the
+ *  percentage when `working` and one was given. */
+export interface SurfaceProgram {
+  state: 'blocked' | 'error' | 'done' | 'working';
+  kind: 'permission' | 'question' | 'auth' | null;
+  progress: number | null;
 }
 
 /** The `dormouse.yml` that declared a Tool (`docs/specs/dor-tool.md` ->
@@ -461,10 +475,12 @@ export interface ReadSurfaceResponse {
 
 /** How much evidence of completion a `dor await` caller will accept
  *  (`docs/specs/alert.md` → Await). */
-export type AwaitUntil = 'quiet' | 'exit';
+export type AwaitUntil = 'rest' | 'exit';
 
-/** Why a resolved await stopped waiting. */
-export type AwaitCause = 'quiet' | 'exit' | 'bell' | 'idle';
+/** Why a resolved await stopped waiting: a program-status record's state
+ *  (`blocked`, `done`, `error`), work stopping or never starting (`idle`), the
+ *  foreground command exiting (`exit`), or a notification (`bell`). */
+export type AwaitCause = 'blocked' | 'done' | 'error' | 'idle' | 'exit' | 'bell';
 
 /** How an await ended. `cancelled` never reaches a client: it only happens once
  *  the client is already gone, and nothing it responds with could be delivered. */

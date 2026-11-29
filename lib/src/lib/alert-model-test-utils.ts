@@ -5,24 +5,24 @@
  * of `docs/specs/alert.md` -> "State machines" and to the invariants its rules
  * state. Nothing here models the alert logic: the diagrams are the oracle.
  *
- * - **Reading.** `read` maps the manager onto each diagram's state names. What
- *   `AlertState` does not show (Hold, Acknowledged, the input windows, Quiet
- *   vs Candidate, Active vs Ending, Seen vs Unseen) it reads from the manager's
- *   private fields by element access, which `tsc` type-checks: a renamed field
- *   fails the build, never the reading. An await's Grace vs Parked and a
- *   delivery's Pending vs Spent live in closures, so those instances are read
- *   as the set of both, and the diagram's exact triggers tell them apart.
+ * - **Reading.** `read` maps the manager onto each diagram's state names, and
+ *   reads what the invariants need besides. What `AlertState` does not show
+ *   (Hold, the echo window, the tracker, the reporting latch, Seen vs Unseen)
+ *   it reads from the manager's private fields by element access, which `tsc`
+ *   type-checks: a renamed field fails the build, never the reading. An
+ *   await's Grace vs Parked and a delivery's Pending vs Spent live in
+ *   closures, so those instances are read as the set of both, and the
+ *   diagram's exact triggers tell them apart.
  * - **Binding.** `BINDINGS` gives every drawn edge, by its exact text, the
  *   predicate saying its trigger happened in a step, in the words of the spec's
- *   Terms list (input, gesture, verb, output, work, withdraw, reset, command
- *   boundary). A diagram edit changes a key, which fails the binding check
- *   until the table follows it.
+ *   Terms list (gesture, verb, withdraw, command boundary). A
+ *   diagram edit changes a key, which fails the binding check until the table
+ *   follows it.
  * - **Checking.** `ModelTracker` (soundness and coverage) and `INVARIANTS`
  *   after every step; `runAlertModel` replays a list, `generateAlertModel`
  *   draws one from a seed.
  */
 import { vi } from 'vitest';
-import { cfg } from '../cfg';
 import {
   AlertManager,
   DEFAULT_ALERT_STATE,
@@ -37,7 +37,7 @@ import {
 import { createAlertDeliveryScheduler, type AlertDeliveryScheduler } from './alert-delivery-scheduler';
 import type { AlertSink } from './alert-delivery-model';
 import { DEFAULT_ALERT_SETTINGS, type AlertSettings } from './alert-settings-model';
-import { watchRuleFor } from './terminal-state';
+import { attentionRecord, type BlockedKind, type ProgramPhase, type ProgramRecord, type ProgramState } from './program-status';
 import type { DiagramMachine } from './mermaid-state-diagram-test-utils';
 import { ModelTracker, mulberry32, pickWeighted, type MachineBinding } from './state-model-test-utils';
 
@@ -47,6 +47,9 @@ export const T = 'surface:2';
 const VIEWER_IDS = ['V1', 'V2'] as const;
 type ViewerId = typeof VIEWER_IDS[number];
 const LABEL = 'pane label';
+/** The record ids the generator reports under. */
+const RECORD_IDS = ['', 'a', 'a/b'] as const;
+type RecordId = typeof RECORD_IDS[number];
 
 // ---------------------------------------------------------------------------
 // Events: everything the alert layer accepts, one manager call (or two) each.
@@ -56,21 +59,26 @@ export type AlertModelEvent =
   | { k: 'settings'; speak: boolean; push: boolean; speakDelayMs: number; pushDelayMs: number }
   /** A painting output chunk. */
   | { k: 'output' }
-  /** A keystroke: a gesture with input, and input. */
+  /** A keystroke: a gesture with input. */
   | { k: 'key' }
-  /** A wheel tick sent as a mouse report: a gesture with input, not input. */
+  /** A wheel tick sent as a mouse report: a gesture with input. */
   | { k: 'wheel' }
-  /** A program's write (`dor send`, a launch): input, no gesture. */
-  | { k: 'send' }
-  /** A terminal reply: neither. */
-  | { k: 'reply' }
+  /** A write no human made (`dor send`, a launch, a terminal reply): no gesture. */
+  | { k: 'write' }
   | { k: 'start'; line: string }
   | { k: 'finish'; code: number }
   | { k: 'prompt' }
   /** PTY exit. */
   | { k: 'exit'; code: number }
+  /** A legacy report: `BEL`, `OSC 9`, `OSC 777`. */
   | { k: 'report'; source: 'OSC 9' | 'OSC 777' | 'BEL' }
   | { k: 'progress'; state: ProtocolProgressState; percent: number | null }
+  /** An `OSC 7501` report setting the record `id`. */
+  | { k: 'status'; id: RecordId; state: ProgramState; kind: BlockedKind | null; msg: string | null }
+  /** `OSC 7501` `state=clear`, of `id`'s subtree, or of everything with no id. */
+  | { k: 'clear'; id: RecordId | null }
+  /** RIS. */
+  | { k: 'ris' }
   | { k: 'present'; viewer: ViewerId; focus: 'S' | 'T' | null }
   | { k: 'idle'; viewer: ViewerId }
   | { k: 'leave'; viewer: ViewerId }
@@ -84,7 +92,6 @@ export type AlertModelEvent =
   | { k: 'pill' }
   /** `t`. */
   | { k: 't' }
-  | { k: 'rule'; key: string; on: boolean }
   | { k: 'await'; until: AwaitUntil; timeoutMs: number }
   /** Cancel the nth await parked so far (`dor` hung up, the realm reaped it). */
   | { k: 'cancel'; nth: number }
@@ -193,10 +200,9 @@ class World {
         this.scheduler.setDefaults(this.settings);
         return;
       case 'output': return manager.onData(S);
-      case 'key': return manager.onWrite(S, 'x', { userInput: true });
-      case 'wheel': return manager.onWrite(S, '\x1b[<64;10;10M', { userInput: true });
-      case 'send': return manager.onWrite(S, '\r');
-      case 'reply': return manager.onWrite(S, '\x1b[?1;2c');
+      case 'key':
+      case 'wheel': return manager.onWrite(S, { userInput: true });
+      case 'write': return manager.onWrite(S);
       case 'start':
         return manager.applyTerminalSemanticEvents(S, [
           { type: 'commandLine', commandLine: event.line },
@@ -207,6 +213,13 @@ class World {
       case 'exit': return manager.onExit(S, event.code);
       case 'report': return manager.notifyFromProtocol(S, REPORTS[event.source]);
       case 'progress': return manager.updateProtocolProgress(S, { state: event.state, percent: event.percent });
+      case 'status':
+        return manager.applyProgramReport(S, {
+          op: 'set',
+          record: { id: event.id, state: event.state, kind: event.kind, progress: null, app: null, title: null, msg: event.msg },
+        });
+      case 'clear': return manager.applyProgramReport(S, event.id === null ? { op: 'clearAll' } : { op: 'clear', id: event.id });
+      case 'ris': return manager.terminalReset(S);
       case 'present':
         this.reports.set(event.viewer, { present: true, focus: focusId(event.focus) });
         return manager.setViewer(event.viewer, { present: true, focusId: focusId(event.focus) });
@@ -225,7 +238,6 @@ class World {
       case 'dismiss': return manager.dismissAlert(S);
       case 'pill': return manager.clearTodo(S);
       case 't': return manager.toggleTodo(S);
-      case 'rule': return manager.setCommandWatched(event.key, event.on);
       case 'await': {
         const record: AwaitRecord = {
           n: this.awaits.length, until: event.until, timeoutMs: event.timeoutMs,
@@ -276,16 +288,13 @@ function focusId(focus: 'S' | 'T' | null): string | null {
 // Reading: the manager mapped onto each diagram's state names.
 
 /** The machines a Session's entry holds, and so starts over with. */
-const ENTRY_MACHINES = ['Echo', 'Work', 'Detector', 'Progress', 'Command', 'Ring', 'Hold', 'Todo', 'Acked'] as const;
+const ENTRY_MACHINES = ['Command', 'Ring', 'Hold', 'Todo'] as const;
 type EntryMachine = typeof ENTRY_MACHINES[number];
 
-/** What a ring or a hold holds: its sources (`watching:<key>` for that one) and its detail. */
+/** What a ring or a hold holds: its sources and the detail it shows. */
 interface Latch {
   episode: string | null;
   sources: string[];
-  watchingKey: string | null;
-  /** Work arrived since `watching` joined (`docs/specs/alert.md` -> Await). */
-  workSince: boolean | null;
   detail: ActivityNotification;
 }
 
@@ -300,24 +309,23 @@ export interface Snap {
   engaged: boolean;
   /** Each entry machine's state; empty without an entry. */
   state: Partial<Record<EntryMachine, string>>;
+  records: readonly ProgramRecord[];
+  /** `phase` as the manager derives it; null without an entry. */
+  phase: ProgramPhase;
   ring: Latch | null;
   held: Latch | null;
-  /** The running command's watch key, if any. */
-  watchKey: string | null;
+  /** The foreground command names a coding agent. */
+  agent: boolean;
+  reporting: boolean;
+  /** A progress cycle stands. */
+  cycle: boolean;
+  trackerBusy: boolean;
   todo: boolean;
   /** The TODO's own detail (the ring shows its own). */
   todoDetail: ActivityNotification | null;
   echoUntil: number;
-  workExpectedAt: number;
-  ackedUntil: number;
-  /** The detector's last counted chunk, null without candidate history. */
-  lastOutputAt: number | null;
   published: AlertState;
-  rules: string[];
 }
-
-/** Candidate history counts this long after its last chunk (`QuiesceDetector.onData`). */
-const CANDIDATE_TTL_MS = cfg.alert.busyCandidateGap + cfg.alert.busyConfirmGap;
 
 function read(world: World): Snap {
   const { manager } = world;
@@ -327,26 +335,16 @@ function read(world: World): Snap {
   const state: Partial<Record<EntryMachine, string>> = {};
   let ring: Latch | null = null;
   let held: Latch | null = null;
+  const records = entry?.records.list() ?? [];
   if (entry) {
-    const detector = entry.detector;
-    const status = detector['status'];
-    const last = detector['lastOutputAt'];
-    state.Echo = now < entry.echoUntil ? 'EchoOpen' : 'EchoShut';
-    state.Work = now - detector['lastWorkExpectedAt'] <= cfg.alert.workStartWindow ? 'WorkOpen' : 'WorkShut';
-    state.Detector = status !== 'NOTHING_TO_SHOW' ? status
-      : detector['firstOutputAt'] !== null && last !== null && now - last <= CANDIDATE_TTL_MS ? 'Candidate' : 'Quiet';
-    state.Progress = entry.progress === null ? 'NoCycle' : entry.progress.end === null ? 'Active' : 'Ending';
     state.Command = entry.commandExitWatch === null ? 'NoCommand' : entry.commandExitWatch.seen ? 'Seen' : 'Unseen';
     state.Ring = entry.ring === null ? 'NoRing' : 'Ringing';
     state.Hold = entry.held === null ? 'NoHold' : entry.leaveGrace !== null ? 'Leaving' : 'Held';
     state.Todo = entry.todo ? 'On' : 'Off';
-    state.Acked = now < entry.ackedUntil ? 'Yes' : 'Fresh';
-    const latch = (from: NonNullable<typeof entry.ring> | NonNullable<typeof entry.held>, episode: string | null): Latch => ({
+    const latch = (from: NonNullable<typeof entry.held>, episode: string | null): Latch => ({
       episode,
-      sources: [...from.sources, ...(from.watching ? [`watching:${from.watching.key}`] : [])].sort(),
-      watchingKey: from.watching?.key ?? null,
-      workSince: from.watching?.workSince ?? null,
-      detail: from.detail,
+      sources: [...from.sources].sort(),
+      detail: manager['latchDetail'](entry, from),
     });
     if (entry.ring) ring = latch(entry.ring, entry.ring.episode.id);
     if (entry.held) held = latch(entry.held, null);
@@ -359,17 +357,18 @@ function read(world: World): Snap {
     viewers,
     engaged: !world.disposed && manager.isEngaged(S),
     state,
+    records,
+    phase: entry ? manager['phaseOf'](entry) : null,
     ring,
     held,
-    watchKey: entry?.commandExitWatch?.watchKey ?? null,
+    agent: entry?.commandExitWatch?.agent ?? false,
+    reporting: entry?.reporting ?? false,
+    cycle: entry?.progress != null,
+    trackerBusy: entry?.tracker.busy ?? false,
     todo: entry?.todo ?? false,
     todoDetail: entry?.notification ?? null,
     echoUntil: entry?.echoUntil ?? 0,
-    workExpectedAt: entry ? entry.detector['lastWorkExpectedAt'] : -Infinity,
-    ackedUntil: entry?.ackedUntil ?? 0,
-    lastOutputAt: entry ? entry.detector['lastOutputAt'] : null,
     published: world.disposed ? DEFAULT_ALERT_STATE : manager.getState(S),
-    rules: world.disposed ? [] : manager.getWatchedCommands(),
   };
 }
 
@@ -396,52 +395,41 @@ const is = (step: Step, ...kinds: Kind[]): boolean => kinds.includes(step.ev.k);
 const time = (s: Step) => is(s, 'wait', 'tick');
 /** A command boundary: a command start or finish, a prompt, or PTY exit. */
 const boundary = (s: Step) => is(s, 'start', 'finish', 'prompt', 'exit');
-/** Input: a PTY write but a terminal reply or a mouse report. */
-const input = (s: Step) => is(s, 'key', 'send');
 /** An acknowledging gesture, with input or without (Engagement). */
 const gesture = (s: Step) => is(s, 'key', 'wheel', 'click');
 const gestureWithInput = (s: Step) => is(s, 'key', 'wheel');
 /** A user verb that acts: an aux terminal's gestures and TODO controls do not
  *  (`docs/specs/alert.md` -> Pane Header). */
 const verb = (s: Step) => s.ev.k === 'dismiss' || (is(s, 'key', 'wheel', 'click', 'pill', 't') && !s.pre.aux);
-const activeProgress = (s: Step) => s.ev.k === 'progress' && !s.pre.aux && isActiveProgress(s.ev);
-const endProgress = (s: Step) => s.ev.k === 'progress' && !s.pre.aux && !isActiveProgress(s.ev);
+const endProgress = (s: Step) => s.ev.k === 'progress' && !isActiveProgress(s.ev);
 function isActiveProgress(ev: Of<'progress'>): boolean {
   return ev.state === 'warning' || ev.state === 'indeterminate' || (ev.state === 'normal' && ev.percent !== 100);
 }
-/** Output: a painting chunk outside an Open echo window that, while the
- *  detector is quiet with no candidate, also falls inside an Open work-start window. */
-const output = (s: Step) => s.ev.k === 'output' && s.pre.state.Echo === 'EchoShut'
-  && !(s.pre.state.Detector === 'Quiet' && s.pre.state.Work === 'WorkShut');
-/** Work: output, or an active progress update. */
-const work = (s: Step) => output(s) || activeProgress(s);
-/** Watched: a rule covers the running command's watch key. */
-const watched = (snap: Snap) => watchRuleFor(new Set(snap.rules), snap.watchKey) !== null;
-/** A settle: the detector fell quiet from waiting for silence, no cycle holding it back. */
-const settled = (s: Step) => time(s) && s.pre.state.Progress === 'NoCycle'
-  && (s.pre.state.Detector === 'BUSY' || s.pre.state.Detector === 'MIGHT_NEED_ATTENTION') && s.post.state.Detector === 'Quiet';
-/** A cycle's end counted: a report, unless a gesture with input settled it inside its echo window. */
-const progressReport = (s: Step) => (time(s) || boundary(s)) && s.pre.state.Progress === 'Ending' && s.post.state.Progress !== 'Ending';
+/** An `OSC 7501` report of any kind. */
+const programReport = (s: Step) => is(s, 'status', 'clear');
+/** Gated: the foreground command names a coding agent and the Session is not reporting. */
+const gated = (snap: Snap) => snap.agent && !snap.reporting;
+const isAttention = (state: ProgramState) => state === 'blocked' || state === 'done' || state === 'error';
+const attentionOf = (snap: Snap) => attentionRecord(snap.records);
+/** A report landing a record in an attention state: a `status` completion. */
+const statusNews = (s: Step) => s.ev.k === 'status' && isAttention(s.ev.state);
+const recordsChanged = (s: Step) => JSON.stringify(s.pre.records) !== JSON.stringify(s.post.records);
+const blockedDetail = (detail: ActivityNotification | null | undefined) => detail?.status?.state === 'blocked';
 /** Held sources going back to Dispatch: an idle lapse, or the leave grace with no viewer present. */
 const escalated = (s: Step) => (s.ev.k === 'idle' && s.pre.state.Hold === 'Held')
   || (time(s) && s.pre.state.Hold === 'Leaving' && s.post.viewers.size === 0);
-/** A completion Dispatch may ring or hold, past the aux terminal gate: a settle
- *  while watched, a command finish from Seen, or a report
+/** A completion Dispatch may ring or hold, past the aux terminal gate: a
+ *  status, a command finish from Seen, or a report while not reporting
  *  (`docs/specs/alert.md` -> Completion events); or a held source going back
  *  to Dispatch, which passes that gate and goes on at Engaged?. */
 const completion = (s: Step) => !s.pre.aux && (escalated(s)
-  || (settled(s) && watched(s.pre))
+  || statusNews(s)
   || (is(s, 'finish', 'prompt', 'exit') && s.pre.state.Command === 'Seen')
-  || s.ev.k === 'report' || progressReport(s));
+  || (s.ev.k === 'report' && !s.pre.reporting));
 const awaitsSettledNow = (s: Step) => s.world.awaits.filter((record) => record.settledStep === s.index);
-/** Withdraw: an await consumes a source, an await claims a settle, or a rule stops covering `watching`'s key. */
+/** Withdraw: an await consumes a source, or no attention record remains while `status` is one. */
 const withdraw = (s: Step) => (s.ev.k === 'await' && s.world.awaits[s.world.awaits.length - 1]?.outcome?.kind === 'resolved')
-  || (time(s) && awaitsSettledNow(s).some((record) => record.outcome?.kind === 'resolved' && record.outcome.cause === 'quiet'))
-  || (s.ev.k === 'rule' && !s.ev.on);
-const hadWatching = (snap: Snap) => snap.ring?.watchingKey != null || snap.held?.watchingKey != null;
-const progressEnded = (s: Step) => s.pre.state.Progress !== undefined && s.pre.state.Progress !== 'NoCycle' && s.post.state.Progress === 'NoCycle';
-/** Reset: a command boundary, a cycle's end, a host interrupt, or a verb or await answering a `watching` source. */
-const reset = (s: Step) => boundary(s) || progressEnded(s) || is(s, 'interrupt') || ((verb(s) || is(s, 'await')) && hadWatching(s.pre));
+  || ((programReport(s) || boundary(s) || is(s, 'ris')) && attentionOf(s.post) === null);
 const ringOpened = (s: Step) => s.post.ring !== null && s.post.ring.episode !== s.pre.ring?.episode;
 const engagedAgain = (s: Step) => !s.pre.engaged && s.post.engaged;
 /** Engagement left Engaged this step, by `lapse`. */
@@ -454,7 +442,7 @@ function disengaged(s: Step, lapse: 'idle' | 'leave' | 'focus'): boolean {
 /** Hold: a completion dispatched while Engaged (an escalation goes back to Dispatch disengaged). */
 const hold = (s: Step) => completion(s) && !escalated(s) && (s.pre.engaged || s.post.engaged);
 const sameDetail = (a: ActivityNotification | null, b: ActivityNotification | null) =>
-  a === b || (a !== null && b !== null && a.source === b.source && a.title === b.title && a.body === b.body);
+  a === b || (a !== null && b !== null && JSON.stringify(a) === JSON.stringify(b));
 /** The latch changed its sources or detail, staying the same latch. */
 function latchMoved(s: Step, which: 'ring' | 'held'): boolean {
   const before = s.pre[which];
@@ -469,6 +457,8 @@ const lastFocuserMoved = (s: Step) => {
   const viewer = viewerOfEvent(s);
   return viewer !== null && focusedS(s, viewer);
 };
+const phaseBecameWorking = (s: Step) => s.pre.phase !== 'working' && s.post.phase === 'working';
+const workStopped = (s: Step) => s.pre.phase === 'working' && s.post.entry !== null && s.post.phase === null;
 
 // Await and Delivery instances.
 
@@ -479,29 +469,32 @@ const invalidTimeout = (ms: number) => !Number.isFinite(ms) || ms <= 0 || ms > M
 /** The arrival fails at once: an invalid request, an aux terminal, a removed Session. */
 const failsOnArrival = (s: Step) => invalidTimeout(s.await!.timeoutMs) || s.pre.aux || s.pre.retired;
 /**
- * The causes a latched source offers an await arriving now: a report always
- * (`bell`), `exit` only with nothing running, `watching` only under `quiet`
- * with no work since it joined (`docs/specs/alert.md` -> Await).
+ * The causes a latched source offers an await arriving now: under `rest` a
+ * `status` its most urgent record's state and a report `bell`; `exit` only
+ * with nothing running (`docs/specs/alert.md` -> Await).
  */
 function offeredCauses(snap: Snap, until: AwaitUntil): Set<string> {
   const causes = new Set<string>();
   for (const latch of [snap.ring, snap.held]) {
     if (!latch) continue;
-    if (until === 'quiet' && latch.sources.includes('report')) causes.add('bell');
+    if (until === 'rest' && latch.sources.includes('status')) causes.add(attentionOf(snap)!.state);
+    if (until === 'rest' && latch.sources.includes('report')) causes.add('bell');
     if (latch.sources.includes('exit') && (snap.state.Command ?? 'NoCommand') === 'NoCommand') causes.add('exit');
-    if (until === 'quiet' && latch.watchingKey !== null && latch.workSince === false) causes.add('quiet');
   }
   return causes;
 }
+/** The attention state an arrival under `rest` resolves on with nothing latched. */
+const standingCause = (snap: Snap, until: AwaitUntil) => until === 'rest' ? attentionOf(snap)?.state ?? null : null;
 /** The step could hand an await this cause (`docs/specs/alert.md` -> Await). */
 function claimFits(s: Step): boolean {
   const outcome = s.await?.outcome;
-  if (outcome?.kind !== 'resolved' || outcome.cause === 'idle') return false;
+  if (outcome?.kind !== 'resolved') return false;
   if (s.await!.until === 'exit' && outcome.cause !== 'exit') return false;
   switch (outcome.cause) {
     case 'exit': return is(s, 'finish', 'prompt', 'exit');
-    case 'quiet': return time(s);
-    case 'bell': return time(s) || boundary(s) || gestureWithInput(s) || s.ev.k === 'report';
+    case 'bell': return s.ev.k === 'report';
+    case 'blocked': case 'done': case 'error': return statusNews(s);
+    case 'idle': return workStopped(s) && s.ev.k !== 'exit' && !(programReport(s) && !s.pre.reporting);
   }
 }
 
@@ -549,55 +542,6 @@ export const BINDINGS: Readonly<Record<string, MachineBinding<Step>>> = {
       'Engagement: Engaged --> NotEngaged: focus moves on — its last focusing viewer, still Present, focuses elsewhere': (s) => s.ev.k === 'present' && s.ev.focus !== 'S' && lastFocuserMoved(s),
     },
   },
-  Echo: {
-    accept: {
-      'Echo: [*] --> EchoShut': always,
-      'Echo: EchoShut --> EchoOpen: a gesture with input': gestureWithInput,
-      'Echo: EchoOpen --> EchoOpen: a gesture with input, restarting it': (s) => gestureWithInput(s) && s.post.echoUntil > s.pre.echoUntil,
-      'Echo: EchoOpen --> EchoShut: echo window elapses': (s) => time(s) && s.post.now >= s.pre.echoUntil,
-    },
-  },
-  Work: {
-    accept: {
-      'Work: [*] --> WorkShut': always,
-      'Work: WorkShut --> WorkOpen: input, or an active progress update': (s) => input(s) || activeProgress(s),
-      'Work: WorkOpen --> WorkOpen: input or an active progress update, restarting it': (s) => (input(s) || activeProgress(s)) && s.post.workExpectedAt > s.pre.workExpectedAt,
-      'Work: WorkOpen --> WorkShut: work-start window elapses': (s) => time(s) && s.post.now - s.pre.workExpectedAt > cfg.alert.workStartWindow,
-    },
-  },
-  Detector: {
-    accept: {
-      'Detector: [*] --> Quiet': always,
-      'Detector: Quiet --> Candidate: output': output,
-      'Detector: Candidate --> Candidate: output within the candidate gap': output,
-      'Detector: Candidate --> MIGHT_BE_BUSY: a second chunk, once the candidate gap has passed': (s) => output(s) || time(s),
-      'Detector: Candidate --> Quiet: candidate history expires, or reset': (s) =>
-        (time(s) && s.pre.lastOutputAt !== null && s.post.now - s.pre.lastOutputAt > CANDIDATE_TTL_MS) || reset(s),
-      'Detector: MIGHT_BE_BUSY --> BUSY: output': output,
-      'Detector: MIGHT_BE_BUSY --> Candidate: no output for the confirm gap, the last chunk a new candidate': time,
-      'Detector: MIGHT_BE_BUSY --> Quiet: reset': reset,
-      'Detector: BUSY --> BUSY: output': output,
-      'Detector: BUSY --> MIGHT_NEED_ATTENTION: silence': time,
-      'Detector: BUSY --> Quiet: reset': reset,
-      'Detector: MIGHT_NEED_ATTENTION --> BUSY: output': output,
-      'Detector: MIGHT_NEED_ATTENTION --> Quiet: more silence — a settle, unless the progress cycle is Active or Ending': time,
-      'Detector: MIGHT_NEED_ATTENTION --> Quiet: reset': reset,
-    },
-  },
-  Progress: {
-    accept: {
-      'Progress: [*] --> NoCycle': always,
-      'Progress: NoCycle --> Active: normal below 100, warning, or indeterminate': activeProgress,
-      'Progress: Active --> Active: another of those': activeProgress,
-      'Progress: Active --> Ending: normal 100, clear, or error': endProgress,
-      'Progress: Active --> NoCycle: command boundary or host interrupt': (s) => boundary(s) || is(s, 'interrupt'),
-      'Progress: Ending --> Active: normal below 100, warning, or indeterminate': activeProgress,
-      'Progress: Ending --> Ending: normal 100, clear, or error, the first end standing': endProgress,
-      'Progress: Ending --> NoCycle: the end grace elapses, a gesture with input, or a command boundary — a reset, then a report': (s) => time(s) || (gestureWithInput(s) && !s.pre.aux) || boundary(s),
-      'Progress: Ending --> NoCycle: host interrupt': (s) => is(s, 'interrupt'),
-      'Progress: NoCycle --> NoCycle: normal 100, clear, or error': endProgress,
-    },
-  },
   Command: {
     accept: {
       'Command: [*] --> NoCommand': always,
@@ -614,7 +558,7 @@ export const BINDINGS: Readonly<Record<string, MachineBinding<Step>>> = {
     accept: {
       'Ring: [*] --> NoRing': always,
       'Ring: NoRing --> Ringing: ring — an episode opens': completion,
-      'Ring: Ringing --> Ringing: ring, detail only if richer, or withdraw leaving other sources': (s) => (completion(s) || withdraw(s)) && latchMoved(s, 'ring'),
+      'Ring: Ringing --> Ringing: ring, detail only if richer, a record change, or withdraw leaving other sources': (s) => (completion(s) || withdraw(s) || recordsChanged(s)) && latchMoved(s, 'ring'),
       'Ring: Ringing --> NoRing: a verb — the episode ends': verb,
       'Ring: Ringing --> NoRing: withdraw of its last source — the episode ends': withdraw,
     },
@@ -623,13 +567,13 @@ export const BINDINGS: Readonly<Record<string, MachineBinding<Step>>> = {
     accept: {
       'Hold: [*] --> NoHold': always,
       'Hold: NoHold --> Held: hold': hold,
-      'Hold: Held --> Held: hold, detail only if richer, or withdraw leaving other sources': (s) => (hold(s) || withdraw(s)) && latchMoved(s, 'held'),
+      'Hold: Held --> Held: hold, detail only if richer, a record change, or withdraw leaving other sources': (s) => (hold(s) || withdraw(s) || recordsChanged(s)) && latchMoved(s, 'held'),
       'Hold: Held --> NoHold: Engagement idle — each source back to Dispatch': (s) => disengaged(s, 'idle'),
       'Hold: Held --> NoHold: Engagement focus moves on, or a verb': (s) => disengaged(s, 'focus') || verb(s),
       'Hold: Held --> NoHold: withdraw of its last source': withdraw,
       'Hold: Held --> Leaving: Engagement leave': (s) => disengaged(s, 'leave'),
       'Hold: Leaving --> Held: Engaged again': engagedAgain,
-      'Hold: Leaving --> Leaving: withdraw leaving other sources': (s) => withdraw(s) && latchMoved(s, 'held'),
+      'Hold: Leaving --> Leaving: a record change, or withdraw leaving other sources': (s) => (withdraw(s) || recordsChanged(s)) && latchMoved(s, 'held'),
       'Hold: Leaving --> NoHold: the leave grace elapses with no viewer Present — each source back to Dispatch': (s) => time(s) && s.post.viewers.size === 0,
       'Hold: Leaving --> NoHold: the leave grace elapses with a viewer Present, a verb, or withdraw of its last source': (s) => (time(s) && s.post.viewers.size > 0) || verb(s) || withdraw(s),
     },
@@ -638,20 +582,11 @@ export const BINDINGS: Readonly<Record<string, MachineBinding<Step>>> = {
     accept: {
       'Todo: [*] --> Off': always,
       'Todo: [*] --> On: restored': (s) => s.ev.k === 'respawn' && s.ev.seed === 'todo',
-      'Todo: Off --> On: hold, t, or a gesture without input or dismiss while Ringing': (s) => hold(s) || (s.ev.k === 't' && !s.pre.aux)
-        || (s.pre.state.Ring === 'Ringing' && ((s.ev.k === 'click' && !s.pre.aux) || s.ev.k === 'dismiss')),
-      "Todo: On --> On: hold or receipt, detail only if richer, or a gesture without input or dismiss while Ringing, taking the ring's detail": (s) => completion(s)
+      'Todo: Off --> On: t, or a hold or a gesture without input or dismiss while Ringing, neither on a blocked detail': (s) => hold(s) || recordsChanged(s)
+        || (s.ev.k === 't' && !s.pre.aux) || (s.pre.state.Ring === 'Ringing' && ((s.ev.k === 'click' && !s.pre.aux) || s.ev.k === 'dismiss')),
+      "Todo: On --> On: hold, detail only if richer, or a gesture without input or dismiss while Ringing, taking the ring's detail — neither on a blocked detail": (s) => completion(s) || recordsChanged(s)
         || (s.pre.state.Ring === 'Ringing' && ((s.ev.k === 'click' && !s.pre.aux) || s.ev.k === 'dismiss')),
       'Todo: On --> Off: a gesture with input, the pill, or t': (s) => is(s, 'key', 'wheel', 'pill', 't') && !s.pre.aux,
-    },
-  },
-  Acked: {
-    accept: {
-      'Acked: [*] --> Fresh': always,
-      'Acked: Fresh --> Yes: a verb while Ringing, Held, or Leaving': (s) => verb(s)
-        && (s.pre.state.Ring === 'Ringing' || s.pre.state.Hold === 'Held' || s.pre.state.Hold === 'Leaving'),
-      'Acked: Yes --> Fresh: work, ring, a command start, or three minutes': (s) => work(s) || ringOpened(s) || s.ev.k === 'start'
-        || (time(s) && s.post.now >= s.pre.ackedUntil),
     },
   },
   Delivery: {
@@ -678,19 +613,24 @@ export const BINDINGS: Readonly<Record<string, MachineBinding<Step>>> = {
       'Await: arrive --> Failed: the Session already removed — died': (s) => arriving(s) && outcomeIs(s, 'died') && s.pre.retired,
       'Await: arrive --> Resolved: Ringing, else a hold, with a source it accepts — withdraw it': (s) => arriving(s) && !failsOnArrival(s)
         && s.await!.outcome?.kind === 'resolved' && offeredCauses(s.pre, s.await!.until).has(s.await!.outcome.cause),
-      'Await: arrive --> Parked: Seen or Unseen': (s) => arriving(s) && !failsOnArrival(s) && offeredCauses(s.pre, s.await!.until).size === 0
-        && (s.pre.state.Command === 'Seen' || s.pre.state.Command === 'Unseen'),
-      'Await: arrive --> Grace: NoCommand': (s) => arriving(s) && !failsOnArrival(s) && offeredCauses(s.pre, s.await!.until).size === 0
-        && (s.pre.state.Command ?? 'NoCommand') === 'NoCommand',
-      'Await: Grace --> Parked: a command start, or work under quiet': (s) => !arriving(s) && (s.ev.k === 'start' || (s.await!.until === 'quiet' && work(s))),
+      'Await: arrive --> Resolved: under rest, an attention record standing — its state': (s) => arriving(s) && !failsOnArrival(s)
+        && offeredCauses(s.pre, s.await!.until).size === 0 && s.await!.outcome?.kind === 'resolved'
+        && s.await!.outcome.cause === standingCause(s.pre, s.await!.until),
+      'Await: arrive --> Parked: Seen or Unseen, or phase Working under rest': (s) => arriving(s) && !failsOnArrival(s)
+        && offeredCauses(s.pre, s.await!.until).size === 0 && standingCause(s.pre, s.await!.until) === null
+        && (s.pre.state.Command === 'Seen' || s.pre.state.Command === 'Unseen' || (s.await!.until === 'rest' && s.pre.phase === 'working')),
+      'Await: arrive --> Grace: otherwise': (s) => arriving(s) && !failsOnArrival(s)
+        && offeredCauses(s.pre, s.await!.until).size === 0 && standingCause(s.pre, s.await!.until) === null,
+      'Await: Grace --> Parked: a command start, or phase becoming Working under rest': (s) => !arriving(s)
+        && (s.ev.k === 'start' || (s.await!.until === 'rest' && phaseBecameWorking(s))),
       'Await: Grace --> Resolved: grace elapses — idle': (s) => settledNow(s) && time(s) && s.await!.outcome?.kind === 'resolved' && s.await!.outcome.cause === 'idle',
       'Await: Grace --> Resolved: claimed': (s) => settledNow(s) && claimFits(s),
       'Await: Parked --> Resolved: claimed': (s) => settledNow(s) && claimFits(s),
       'Await: Grace --> Failed: the ceiling — timeout, PTY exit or removal — died, a cancel, its realm ending, or disposal — cancelled': (s) => settledNow(s) && failedFits(s),
       'Await: Parked --> Failed: the ceiling — timeout, PTY exit or removal — died, a cancel, its realm ending, or disposal — cancelled': (s) => settledNow(s) && failedFits(s),
     },
-    // Grace and Parked read alike; a command start or work under quiet must move it.
-    exact: new Set(['Await: Grace --> Parked: a command start, or work under quiet']),
+    // Grace and Parked read alike; a command start or work under rest must move it.
+    exact: new Set(['Await: Grace --> Parked: a command start, or phase becoming Working under rest']),
   },
 };
 
@@ -712,15 +652,15 @@ export const NOT_DRIVEN: Readonly<Record<string, string>> = {
 // Invariants the rules state, checked after every step.
 
 const RANK: Record<ActivityNotification['source'], number> = {
-  // `docs/specs/alert.md` -> Clearing And TODO: a text report > COMMAND_EXIT > OSC 9;4 > WATCHING > BEL.
-  'OSC 9': 4, 'OSC 99': 4, 'OSC 777': 4, COMMAND_EXIT: 3, 'OSC 9;4': 2, WATCHING: 1, BEL: 0,
+  // `docs/specs/alert.md` -> Clearing And TODO: OSC 7501 > a text report > COMMAND_EXIT > BEL.
+  'OSC 7501': 5, 'OSC 9': 4, 'OSC 99': 4, 'OSC 777': 4, COMMAND_EXIT: 3, BEL: 0,
 };
 
 const ringing = (state: AlertState) => state.status === 'ALERT_RINGING';
 /** What a realm reads of a state (`docs/specs/alert.md` -> Public State). */
 const realmView = (state: AlertState) => JSON.stringify([
-  ringing(state), state.episode?.id ?? null, state.todo, state.awaited,
-  state.notification && [state.notification.source, state.notification.title, state.notification.body],
+  ringing(state), state.episode?.id ?? null, state.todo, state.awaited, state.notification,
+  state.phase, state.progress, state.records,
 ]);
 const totalSources = (snap: Snap) => (snap.ring?.sources.length ?? 0) + (snap.held?.sources.length ?? 0);
 
@@ -738,12 +678,9 @@ export const INVARIANTS: readonly Invariant[] = [
       const { post } = s;
       if (!post.entry || post.aux) return null;
       const { state, published } = post;
-      const detector = state.Detector === 'Quiet' || state.Detector === 'Candidate' ? 'NOTHING_TO_SHOW' : state.Detector;
       const expected = state.Ring === 'Ringing' ? 'ALERT_RINGING'
-        : state.Progress !== 'NoCycle' ? 'OSC_NOTIF_BUSY'
-          : published.watchingEnabled ? detector
-            : state.Command === 'Seen' && !post.engaged ? 'COMMAND_EXIT_ARMED'
-              : 'WATCHING_DISABLED';
+        : state.Command === 'Seen' && !post.engaged ? 'COMMAND_EXIT_ARMED'
+          : 'IDLE';
       return published.status === expected ? null : `status ${published.status}, the ladder gives ${expected}`;
     },
   },
@@ -768,41 +705,75 @@ export const INVARIANTS: readonly Invariant[] = [
     },
   },
   {
+    key: 'Program status: phase is blocked over working, working from a record, or from a cycle or the busy tracker while not reporting',
+    check({ post }) {
+      if (!post.entry) return null;
+      const expected = post.records.some((record) => record.state === 'blocked') ? 'blocked'
+        : post.records.some((record) => record.state === 'working') || (!post.reporting && (post.cycle || (gated(post) && post.trackerBusy))) ? 'working'
+          : null;
+      return post.phase === expected ? null : `phase ${post.phase}, the rule gives ${expected}`;
+    },
+  },
+  {
+    key: 'Program status: status is a source only while an attention record stands',
+    check: ({ post }) => [post.ring, post.held].some((latch) => latch?.sources.includes('status')) && attentionOf(post) === null
+      ? 'status latched with no attention record' : null,
+  },
+  {
+    key: 'Program status: while reporting, a legacy report or 9;4 raises nothing',
+    check(s) {
+      if (!is(s, 'report', 'progress') || !s.pre.reporting) return null;
+      if (ringOpened(s) || totalSources(s.pre) !== totalSources(s.post)) return 'a legacy report latched';
+      if (s.pre.todo !== s.post.todo || !sameDetail(s.pre.todoDetail, s.post.todoDetail)) return 'a legacy report changed the TODO';
+      if (awaitsSettledNow(s).length > 0) return 'a legacy report settled an await';
+      if (s.pre.cycle !== s.post.cycle) return 'a 9;4 update moved the cycle';
+      return null;
+    },
+  },
+  {
+    key: 'Program status: a blocked detail never sets TODO',
+    check: (s) => !is(s, 't', 'respawn') && !s.pre.todo && s.post.todo && blockedDetail(s.post.todoDetail)
+      ? `${s.ev.k} set a TODO on a blocked detail` : null,
+  },
+  {
+    key: 'Program status: a progress cycle\'s end raises nothing',
+    check: (s) => endProgress(s) && (ringOpened(s) || totalSources(s.pre) !== totalSources(s.post)) ? 'a cycle\'s end latched' : null,
+  },
+  {
     key: 'Completion events: a claimed event never rings, sets TODO, or stores a notification',
     check(s) {
       // Only where the step dispatched one completion: a report, or one timer.
-      if (!is(s, 'report', 'tick')) return null;
-      if (!awaitsSettledNow(s).some((record) => record.outcome?.kind === 'resolved' && record.outcome.cause !== 'idle')) return null;
+      // A tick runs every timer due at that instant, so one that also ran the
+      // leave grace sent held sources back to Dispatch, which offers them to
+      // no await: what they ring was never claimed.
+      if (!is(s, 'report', 'status', 'tick') || escalated(s)) return null;
+      if (!awaitsSettledNow(s).some((record) => record.outcome?.kind === 'resolved')) return null;
       if (ringOpened(s)) return 'a claimed completion opened a ring';
       if (s.pre.todo !== s.post.todo || !sameDetail(s.pre.todoDetail, s.post.todoDetail)) return 'a claimed completion changed the TODO';
       return null;
     },
   },
   {
-    key: 'Completion events: a hold sets TODO at once',
-    check: ({ post }) => post.held !== null && !post.todo ? 'a hold with TODO off' : null,
-  },
-  {
-    key: 'Clearing And TODO: never summon twice for an acknowledged state',
-    check: (s) => s.ev.k === 'report' && s.pre.state.Acked === 'Yes' && ringOpened(s) ? 'a report rang while acknowledged' : null,
+    key: 'Completion events: a hold sets TODO at once, unless its detail is blocked',
+    check: ({ post }) => post.held !== null && !post.todo && !blockedDetail(post.held.detail) ? 'a hold with TODO off' : null,
   },
   {
     key: 'Clearing And TODO: a withdrawal never acknowledges, and leaves TODO as it stood',
     check(s) {
-      if (!(s.ev.k === 'await' || (s.ev.k === 'rule' && !s.ev.on))) return null;
-      if (s.pre.state.Acked === 'Fresh' && s.post.state.Acked === 'Yes') return 'a withdrawal acknowledged';
+      if (s.ev.k !== 'await') return null;
       if (s.pre.entry && (s.pre.todo !== s.post.todo || !sameDetail(s.pre.todoDetail, s.post.todoDetail))) return 'a withdrawal changed the TODO';
       return null;
     },
   },
   {
-    key: 'Await: consuming withdraws exactly the one source it resolved on',
+    key: 'Await: consuming withdraws exactly the one source it resolved on, and a standing record none',
     check(s) {
       if (s.ev.k !== 'await') return null;
       const record = s.world.awaits[s.world.awaits.length - 1];
-      if (record.outcome?.kind !== 'resolved') return null;
+      if (record.outcome?.kind !== 'resolved' || failsOnArrival({ ...s, await: record })) return null;
       const gone = totalSources(s.pre) - totalSources(s.post);
-      return gone === 1 ? null : `${gone} sources withdrawn`;
+      const latched = offeredCauses(s.pre, record.until).size > 0;
+      return gone === (latched ? 1 : 0) ? null : `${gone} sources withdrawn`;
     },
   },
   {
@@ -821,31 +792,15 @@ export const INVARIANTS: readonly Invariant[] = [
       ? 'disposal settled an await otherwise' : s.ev.k === 'dispose' && s.world.awaits.some((record) => record.outcome === null) ? 'an await still parked' : null,
   },
   {
-    key: 'WATCHING Track: every command boundary resets the detector',
-    check: (s) => boundary(s) && s.post.entry && s.post.state.Detector !== 'Quiet' ? `detector ${s.post.state.Detector} after a boundary` : null,
+    key: 'Output tracker: every command boundary resets the tracker',
+    check: (s) => boundary(s) && s.post.trackerBusy ? 'tracker busy after a boundary' : null,
   },
   {
-    key: 'WATCHING Track: never reset the detector for engagement alone',
-    check: (s) => is(s, 'present', 'idle', 'leave', 'realmEnd') && s.pre.entry === s.post.entry && s.pre.state.Detector !== s.post.state.Detector
-      ? `detector ${s.pre.state.Detector} -> ${s.post.state.Detector} on engagement` : null,
+    key: 'Output tracker: never busy while not gated',
+    check: ({ post }) => post.trackerBusy && !gated(post) ? 'tracker busy while not gated' : null,
   },
   {
-    key: 'WATCHING Track: a verb or await answering a watching source resets the detector',
-    check: (s) => (verb(s) || s.ev.k === 'await') && hadWatching(s.pre) && !hadWatching(s.post) && s.post.state.Detector !== 'Quiet'
-      ? `detector ${s.post.state.Detector}` : null,
-  },
-  {
-    key: 'WATCHING Track: a latched watching source is covered by a rule',
-    check(s) {
-      const rules = new Set(s.post.rules);
-      for (const latch of [s.post.ring, s.post.held]) {
-        if (latch?.watchingKey != null && watchRuleFor(rules, latch.watchingKey) === null) return `watching:${latch.watchingKey} with no rule`;
-      }
-      return null;
-    },
-  },
-  {
-    key: 'WATCHING Track: a retired id stays retired',
+    key: 'Public State: a retired id stays retired',
     check: (s) => s.pre.retired && !is(s, 'respawn', 'dispose') && s.post.entry !== null ? `revived by ${s.ev.k}` : null,
   },
   {
@@ -853,12 +808,12 @@ export const INVARIANTS: readonly Invariant[] = [
     check: (s) => s.ev.k === 'remove' && (s.post.entry !== null || realmView(s.post.published) !== realmView(DEFAULT_ALERT_STATE)) ? 'state survived removal' : null,
   },
   {
-    key: 'Public State: a restore never recreates a ring, a cycle, or a command-exit arm',
+    key: 'Public State: a restore never recreates a ring, a cycle, a record, or a command-exit arm',
     check(s) {
       if (s.ev.k !== 'respawn') return null;
       const { state } = s.post;
-      if ((state.Ring ?? 'NoRing') !== 'NoRing' || (state.Progress ?? 'NoCycle') !== 'NoCycle' || (state.Command ?? 'NoCommand') !== 'NoCommand') {
-        return `restored ${state.Ring}/${state.Progress}/${state.Command}`;
+      if ((state.Ring ?? 'NoRing') !== 'NoRing' || s.post.cycle || (state.Command ?? 'NoCommand') !== 'NoCommand' || s.post.records.length > 0) {
+        return `restored ${state.Ring}/cycle ${s.post.cycle}/${state.Command}/${s.post.records.length} records`;
       }
       return s.post.todo === (s.ev.seed === 'todo') ? null : 'TODO is not the restored one';
     },
@@ -873,7 +828,7 @@ export const INVARIANTS: readonly Invariant[] = [
   },
   {
     key: 'Engagement: user input opens the echo window',
-    check: (s) => gestureWithInput(s) && s.post.entry && s.post.state.Echo !== 'EchoOpen' ? 'echo window shut after input' : null,
+    check: (s) => gestureWithInput(s) && s.post.entry && s.post.now >= s.post.echoUntil ? 'echo window shut after input' : null,
   },
   {
     key: 'Engagement: acknowledging never creates an entry',
@@ -883,15 +838,17 @@ export const INVARIANTS: readonly Invariant[] = [
     key: 'Terminal reports: a progress cycle never changes the ring, and the ring never changes it',
     check(s) {
       if (s.ev.k === 'progress' && s.pre.ring !== null && s.post.ring?.episode !== s.pre.ring.episode) return 'a progress update ended a ring';
-      if (is(s, 'click', 'dismiss', 'pill', 't') && s.pre.entry === s.post.entry && s.pre.state.Progress !== s.post.state.Progress) return `${s.ev.k} moved the cycle`;
+      if (is(s, 'click', 'dismiss', 'pill', 't') && s.pre.entry === s.post.entry && s.pre.cycle !== s.post.cycle) return `${s.ev.k} moved the cycle`;
       return null;
     },
   },
   {
-    key: 'Clearing And TODO: a ring shows its own detail, joined only by one as rich',
+    key: 'Clearing And TODO: a ring shows its own detail, joined only by one as rich, status deriving its own',
     check(s) {
       const { pre, post } = s;
       if (pre.ring === null || post.ring === null || pre.ring.episode !== post.ring.episode) return null;
+      // `status` leaving reveals what the other sources brought.
+      if (pre.ring.sources.includes('status') && !post.ring.sources.includes('status')) return null;
       return RANK[post.ring.detail.source] >= RANK[pre.ring.detail.source] ? null
         : `${pre.ring.detail.source} replaced by ${post.ring.detail.source}`;
     },
@@ -922,8 +879,9 @@ export const INVARIANTS: readonly Invariant[] = [
       ? 'a push titled otherwise' : null,
   },
   {
-    key: 'Command-exit Track: a command merely ending never clears the ring',
+    key: 'Command-exit Track: a command merely ending never withdraws exit or report',
     check: (s) => is(s, 'finish', 'prompt', 'exit') && s.pre.ring !== null && s.post.ring?.episode !== s.pre.ring.episode
+      && s.pre.ring.sources.some((source) => source !== 'status')
       ? 'a command end cleared the ring' : null,
   },
 ];
@@ -1098,11 +1056,11 @@ export function runAlertModel(suite: ModelSuite, events: readonly AlertModelEven
 // ---------------------------------------------------------------------------
 // Generation: weighted toward sequences that make sense, nonsense allowed.
 
-const COMMANDS = ['claude', 'pnpm test', 'make', 'ls'] as const;
-const RULE_KEYS = ['claude', 'pnpm', 'make'] as const;
+const COMMANDS = ['claude', 'codex', 'pnpm test', 'make', 'ls'] as const;
 const WAITS = [8, 300, 760, 1_000, 1_600, 2_000, 3_000, 5_100, 15_000, 180_100] as const;
 const VALID_TIMEOUTS = [4_000, 30_000, 600_000] as const;
 const INVALID_TIMEOUTS = [0, -5, Number.NaN, MAX_AWAIT_TIMEOUT_MS + 1] as const;
+const STATES: readonly ProgramState[] = ['idle', 'working', 'blocked', 'done', 'error'];
 
 export interface GenerateOptions {
   length: number;
@@ -1110,41 +1068,66 @@ export interface GenerateOptions {
   without?: ReadonlySet<Kind>;
 }
 
+function status(id: RecordId, state: ProgramState, msg: string | null = null): Of<'status'> {
+  return { k: 'status', id, state, kind: state === 'blocked' ? 'permission' : null, msg };
+}
+
+/** Sustained output, the tracker's busy: a chunk every 200 ms for 1.2 s. */
+function sustained(): AlertModelEvent[] {
+  return Array.from({ length: 13 }, (_, i) => (i % 2 === 0 ? { k: 'output' } : { k: 'wait', ms: 200 }));
+}
+
 /** Short scripts that reach deep states uniform draws rarely do. */
 const SCRIPTS: ReadonlyArray<readonly [(rng: () => number) => AlertModelEvent[], number]> = [
-  // A run of work: BUSY, then quiet.
-  [() => [{ k: 'send' }, { k: 'output' }, { k: 'wait', ms: 1_600 }, { k: 'output' }, { k: 'output' }], 3],
-  [() => [{ k: 'wait', ms: 2_000 }, { k: 'wait', ms: 3_000 }], 2],
-  // A watched turn that settles.
-  [(rng) => {
-    const line = pick(rng, ['claude', 'pnpm test'] as const);
-    return [
-      { k: 'rule', key: line === 'claude' ? 'claude' : 'pnpm', on: true }, { k: 'start', line },
-      { k: 'send' }, { k: 'output' }, { k: 'wait', ms: 1_600 }, { k: 'output' }, { k: 'output' },
-      { k: 'wait', ms: 2_000 }, { k: 'wait', ms: 3_000 },
-    ];
-  }, 3],
-  // A progress cycle that ends.
-  [() => [{ k: 'progress', state: 'normal', percent: 10 }, { k: 'output' }, { k: 'progress', state: 'normal', percent: 100 }, { k: 'tick' }], 2],
+  // A coding agent paints for a while, then falls quiet, starts reporting, or ends.
+  [(rng) => [{ k: 'start', line: pick(rng, ['claude', 'codex'] as const) }, ...sustained(), pick(rng, [
+    { k: 'wait', ms: 2_000 }, status('', 'idle'), status('', 'working'), { k: 'finish', code: 0 }, { k: 'exit', code: 0 },
+  ] as const)], 3],
+  // A Claude-like turn: idle, working, blocked with a message, working, done.
+  [(rng) => [
+    { k: 'start', line: 'claude' }, status('', 'idle'), status('', 'working'), { k: 'wait', ms: 1_000 },
+    status('', 'blocked', pick(rng, [null, 'approve Bash'] as const)), status('', 'working'), status('', 'done'),
+  ], 3],
+  // Records under a parent, cleared by subtree or whole.
+  [(rng) => [status('a', 'working'), status('a/b', pick(rng, STATES)), { k: 'clear', id: pick(rng, ['a', null] as const) }], 2],
+  // Two records, one blocked over another's attention.
+  [(rng) => [status('a', pick(rng, ['done', 'error'] as const)), status('', 'blocked'), status('', pick(rng, ['working', 'idle'] as const))], 2],
+  // A hold whose viewer leaves while a record changes, then the grace runs out.
+  [(rng) => [
+    { k: 'present', viewer: 'V1', focus: 'S' }, status('a', 'done'), { k: 'leave', viewer: 'V1' },
+    status(pick(rng, ['', 'a/b'] as const), pick(rng, ['error', 'blocked', 'idle'] as const)), { k: 'wait', ms: 1_000 },
+  ], 2],
+  // A blocked hold, then work and done.
+  [() => [{ k: 'present', viewer: 'V1', focus: 'S' }, status('', 'blocked'), status('', 'working'), status('', 'done'), { k: 'idle', viewer: 'V1' }], 1.5],
+  // An await under rest on work that stops, or one arriving on a standing record.
+  [(rng) => [status('', 'working'), { k: 'await', until: 'rest', timeoutMs: 30_000 }, status('', pick(rng, ['idle', 'done', 'blocked'] as const))], 2],
+  [(rng) => [status('', pick(rng, ['done', 'error', 'blocked'] as const)), { k: 'click' }, { k: 'await', until: 'rest', timeoutMs: 30_000 }], 1.5],
+  [() => [{ k: 'await', until: 'rest', timeoutMs: 30_000 }, status('', 'working'), { k: 'wait', ms: 3_000 }, status('', 'idle')], 1.5],
+  // A progress cycle that ends, or a boundary or a report ending it.
+  [(rng) => [{ k: 'progress', state: 'normal', percent: 10 }, { k: 'output' }, pick(rng, [
+    { k: 'progress', state: 'normal', percent: 100 }, { k: 'interrupt' }, { k: 'prompt' }, status('', 'working'),
+  ] as const)], 2],
+  // Reporting, then a boundary or RIS, then a legacy report.
+  [(rng) => [status('', pick(rng, STATES)), pick(rng, [{ k: 'ris' }, { k: 'finish', code: 0 }, { k: 'start', line: 'ls' }] as const), { k: 'report', source: 'OSC 9' }], 2],
   // An engaged command, then the user walks away.
   [(rng) => [{ k: 'present', viewer: 'V1', focus: 'S' }, { k: 'start', line: pick(rng, COMMANDS) }, { k: 'present', viewer: 'V1', focus: 'T' }], 2],
   // A completion while engaged, then a lapse.
   [(rng) => [
-    { k: 'present', viewer: 'V1', focus: 'S' }, { k: 'report', source: 'OSC 9' },
+    { k: 'present', viewer: 'V1', focus: 'S' }, pick(rng, [{ k: 'report', source: 'OSC 9' }, status('', 'done')] as const),
     pick(rng, [{ k: 'idle', viewer: 'V1' }, { k: 'leave', viewer: 'V1' }, { k: 'present', viewer: 'V1', focus: 'T' }] as const),
     { k: 'wait', ms: 1_000 },
   ], 2],
   // A hold of two sources whose viewer leaves, then an await or a return inside the leave grace.
   [(rng) => [
-    { k: 'rule', key: 'claude', on: true }, { k: 'present', viewer: 'V1', focus: 'S' }, { k: 'start', line: 'claude' },
-    { k: 'send' }, { k: 'output' }, { k: 'wait', ms: 1_600 }, { k: 'output' }, { k: 'output' },
-    { k: 'wait', ms: 2_000 }, { k: 'wait', ms: 3_000 }, { k: 'report', source: 'OSC 9' }, { k: 'leave', viewer: 'V1' },
-    pick(rng, [{ k: 'await', until: 'quiet', timeoutMs: 30_000 }, { k: 'present', viewer: 'V1', focus: 'S' }, { k: 'click' }] as const),
+    { k: 'present', viewer: 'V1', focus: 'S' }, { k: 'report', source: 'OSC 9' }, { k: 'start', line: 'make' }, { k: 'finish', code: 1 },
+    { k: 'leave', viewer: 'V1' },
+    pick(rng, [{ k: 'await', until: 'rest', timeoutMs: 30_000 }, { k: 'present', viewer: 'V1', focus: 'S' }, { k: 'click' }] as const),
   ], 1],
-  // A cycle's end the host interrupts.
-  [() => [{ k: 'progress', state: 'normal', percent: 10 }, { k: 'progress', state: 'normal', percent: 100 }, { k: 'interrupt' }], 0.5],
   // A ring, then a verb or an await.
-  [(rng) => [{ k: 'report', source: pick(rng, ['OSC 9', 'BEL', 'OSC 777'] as const) }, pick(rng, [{ k: 'click' }, { k: 'dismiss' }, { k: 'key' }, { k: 'await', until: 'quiet', timeoutMs: 30_000 }] as const)], 2],
+  [(rng) => [
+    pick(rng, [{ k: 'report', source: 'OSC 9' }, { k: 'report', source: 'BEL' }, status('', 'done')] as const),
+    pick(rng, [{ k: 'click' }, { k: 'dismiss' }, { k: 'key' }, { k: 'await', until: 'rest', timeoutMs: 30_000 }] as const),
+  ], 2],
 ];
 
 function pick<T>(rng: () => number, values: readonly T[]): T {
@@ -1163,18 +1146,20 @@ function draw(rng: () => number, snap: Snap, world: World, without: ReadonlySet<
     ['tick', 8, () => ({ k: 'tick' })],
     ['key', 4, () => ({ k: 'key' })],
     ['wheel', 1, () => ({ k: 'wheel' })],
-    ['send', 5, () => ({ k: 'send' })],
-    ['reply', 1, () => ({ k: 'reply' })],
+    ['write', 3, () => ({ k: 'write' })],
     ['start', running ? 1 : 5, () => ({ k: 'start', line: pick(rng, COMMANDS) })],
     ['finish', running ? 6 : 1, () => ({ k: 'finish', code: pick(rng, [0, 1]) })],
     ['prompt', running ? 2 : 1, () => ({ k: 'prompt' })],
     ['exit', 0.6, () => ({ k: 'exit', code: 0 })],
     ['report', 4, () => ({ k: 'report', source: pick(rng, ['OSC 9', 'OSC 777', 'BEL'] as const) })],
-    ['progress', 5, () => pick(rng, [
+    ['progress', 4, () => pick(rng, [
       { k: 'progress', state: 'normal', percent: 30 }, { k: 'progress', state: 'warning', percent: 50 },
       { k: 'progress', state: 'indeterminate', percent: null }, { k: 'progress', state: 'normal', percent: 100 },
       { k: 'progress', state: 'clear', percent: null }, { k: 'progress', state: 'error', percent: null },
     ] as const)],
+    ['status', 9, () => status(pick(rng, RECORD_IDS), pick(rng, STATES), pick(rng, [null, null, 'one', 'two'] as const))],
+    ['clear', 1.5, () => ({ k: 'clear', id: pick(rng, [null, '', 'a', 'a/b'] as const) })],
+    ['ris', 0.6, () => ({ k: 'ris' })],
     ['present', 6, () => ({ k: 'present', viewer, focus: pick(rng, ['S', 'S', 'T', null] as const) })],
     ['idle', holding ? 4 : 2, () => ({ k: 'idle', viewer })],
     ['leave', holding ? 4 : 2, () => ({ k: 'leave', viewer })],
@@ -1183,9 +1168,8 @@ function draw(rng: () => number, snap: Snap, world: World, without: ReadonlySet<
     ['dismiss', ringing || holding ? 3 : 1, () => ({ k: 'dismiss' })],
     ['pill', 1, () => ({ k: 'pill' })],
     ['t', 1, () => ({ k: 't' })],
-    ['rule', 2, () => ({ k: 'rule', key: pick(rng, RULE_KEYS), on: rng() < 0.6 })],
     ['await', ringing || holding ? 5 : 2.5, () => ({
-      k: 'await', until: rng() < 0.7 ? 'quiet' : 'exit',
+      k: 'await', until: rng() < 0.7 ? 'rest' : 'exit',
       timeoutMs: rng() < 0.12 ? pick(rng, INVALID_TIMEOUTS) : pick(rng, VALID_TIMEOUTS),
     })],
     ['cancel', world.awaits.some((record) => record.outcome === null) ? 1.5 : 0,
@@ -1218,4 +1202,3 @@ export function generateAlertModel(suite: ModelSuite, seed: number, options: Gen
     return queue.shift() ?? draw(rng, snap, world, without);
   });
 }
-

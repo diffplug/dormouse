@@ -20,9 +20,9 @@ Soft as a mouse, sharp as a tmux. Split, drag, zoom, and minimize panes with the
 
 <!-- TODO: image of a ringing pane beside a pane showing a TODO pill -->
 
-A pane rings when its program asks for you (`BEL`, `OSC 9`, `OSC 99`, `OSC 777`), or when a command you started finishes while you're away — no setup. Coding agents are watched by default, so their pane rings when they go quiet; right-click any pane to watch its command too.
+A pane rings when its program asks for you (`BEL`, `OSC 9`, `OSC 99`, `OSC 777`), or when a command you started finishes while you're away — no setup. An agent that reports its status over `OSC 7501` shows a spinner beside the pane title while it works and a blocked mark while it waits on you, and rings when it is blocked, finished, or failed.
 
-Look at a ring without typing and it becomes a **TODO**; type into the pane to clear both. Rings also show on the VS Code tab, and can be spoken aloud. Command-exit alerts and watching use shell integration (`OSC 633` / `OSC 133`), which Dormouse sets up for zsh, bash, PowerShell, and WSL.
+Look at a ring without typing and it becomes a **TODO**; type into the pane to clear both. Rings also show on the VS Code tab, and can be spoken aloud. Command-exit alerts use shell integration (`OSC 633` / `OSC 133`), which Dormouse sets up for zsh, bash, PowerShell, and WSL.
 
 ## Push notifications you can self-host
 
@@ -84,7 +84,7 @@ The [shortcut reference](https://github.com/diffplug/dormouse/blob/main/docs/spe
 
 ## Coding agents
 
-[Claude Code, Codex, GitHub Copilot, Antigravity, Warp, and Cursor](https://dormouse.sh/compatible-agents) are watched by default, and resume their conversations after VS Code reloads. Every terminal has the `dor` CLI on its `PATH`, so agents can open panes, run a dev server exactly once, and drive browser panes: see the [`dor` reference](https://dormouse.sh/dor) and the [agent skill](https://dormouse.sh/agent-skill).
+[Claude Code, Codex, GitHub Copilot, Antigravity, Warp, and Cursor](https://dormouse.sh/compatible-agents) resume their conversations after VS Code reloads. Every terminal has the `dor` CLI on its `PATH`, so agents can open panes, run a dev server exactly once, and drive browser panes: see the [`dor` reference](https://dormouse.sh/dor) and the [agent skill](https://dormouse.sh/agent-skill).
 
 ## Dormouse Hosted
 

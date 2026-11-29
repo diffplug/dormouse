@@ -2120,7 +2120,7 @@ export function useDorControl({
       const target = requireTerminalSurface(params.surface, detail);
       if (!target) return;
       const until = params.until;
-      if (until !== 'quiet' && until !== 'exit') {
+      if (until !== 'rest' && until !== 'exit') {
         detail.respond({ ok: false, error: `invalid await condition '${String(until)}'` });
         return;
       }

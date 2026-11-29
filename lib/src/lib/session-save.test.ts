@@ -49,15 +49,12 @@ function createPlatform(savedState: PersistedSession | null): PlatformAdapter {
     onRequestSessionFlush: () => {},
     offRequestSessionFlush: () => {},
     notifySessionFlushComplete: () => {},
-    alertSetWatchedCommands: () => {},
-    alertSetCommandWatched: () => {},
     alertDismiss: () => {},
     alertEngagement: () => {},
     alertAcknowledge: () => {},
     alertToggleTodo: () => {},
     alertClearTodo: () => {},
     onAlertState: () => {},
-    onWatchedCommands: () => {},
     getOpenPorts: vi.fn(async () => []),
     getOpenPortsMany: vi.fn(async () => ({})),
     alertPublishSettings: vi.fn(),
@@ -76,8 +73,7 @@ describe('saveSession', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     terminalRegistryMocks.getActivity.mockReturnValue({
-      status: 'WATCHING_DISABLED',
-      watchingEnabled: false,
+      status: 'IDLE',
       todo: false,
       notification: null,
     });
@@ -92,7 +88,7 @@ describe('saveSession', () => {
       panes: [{ id: 'pane-a', title: 'Pane A', cwd: null, untouched: false, alert: null }],
     });
 
-    terminalRegistryMocks.getLivePersistedAlertState.mockReturnValue({ status: 'NOTHING_TO_SHOW', todo: true });
+    terminalRegistryMocks.getLivePersistedAlertState.mockReturnValue({ status: 'IDLE', todo: true });
 
     await saveSession(platform, [{ id: 'pane-a', title: 'Pane A' }]);
 
@@ -102,7 +98,7 @@ describe('saveSession', () => {
       panes: [
         expect.objectContaining({
           id: 'pane-a',
-          alert: { status: 'NOTHING_TO_SHOW', todo: true },
+          alert: { status: 'IDLE', todo: true },
         }),
       ],
     });
@@ -381,8 +377,7 @@ describe('saveSession', () => {
     // the projection dropping every field `docs/specs/alert.md` -> Public State
     // keeps off disk.
     terminalRegistryMocks.getActivity.mockReturnValue({
-      status: 'WATCHING_DISABLED',
-      watchingEnabled: false,
+      status: 'IDLE',
       todo: true,
       notification: null,
       awaited: false,
@@ -395,7 +390,7 @@ describe('saveSession', () => {
 
     const saved = vi.mocked(platform.saveState).mock.calls[0]![0] as PersistedSession;
     expect(saved.panes.find((p) => p.id === 'pane-web')!.alert).toEqual({
-      status: 'WATCHING_DISABLED',
+      status: 'IDLE',
       todo: true,
       notification: null,
     });

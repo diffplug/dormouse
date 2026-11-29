@@ -1,4 +1,3 @@
-import { cfg } from "dormouse-lib/cfg";
 import { BOLD, CLEAR_LINE, DIM, RESET, fg } from "dormouse-lib/lib/ansi";
 import type { InteractiveProgram, SendOutput } from "./tutorial-shell";
 
@@ -6,7 +5,7 @@ import type { InteractiveProgram, SendOutput } from "./tutorial-shell";
  * The pretend programs the Alerts section has the user run in an ordinary
  * playground shell (docs/specs/tutorial.md -> Fake shell behavior), so a pane
  * rings for the reasons a real one would: a program asking for the user, a
- * watched command going quiet, a command finishing.
+ * program reporting its own status, a command finishing.
  */
 
 const SPINNER = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
@@ -14,9 +13,9 @@ const FRAME_MS = 100;
 /** The names `startAlertProgram` runs, for the shell to complete and suggest. */
 export const ALERT_PROGRAMS = ["agent", "build"] as const;
 
-/** One `agent` turn: past the detector's BUSY confirmation, which a WATCHING
- *  settle needs, with margin, and short enough to wait through. */
-export const AGENT_TURN_MS = cfg.alert.busyCandidateGap + cfg.alert.busyConfirmGap + 2_000;
+/** One `agent` turn: long enough to see its working spinner, short enough to
+ *  wait through. */
+export const AGENT_TURN_MS = 4_000;
 /** How long `build` runs before it exits. */
 export const BUILD_MS = 8_000;
 /** What a terminal sends for `Ctrl-C`; both programs quit on it. */
@@ -25,7 +24,12 @@ const EXIT_INTERRUPTED = 130;
 const AGENT_PROMPT = `${fg(36)}>${RESET} `;
 /** The question `agent` stops to ask, and the notification it sends with it. */
 const AGENT_QUESTION = "Allow edit to README.md?";
+/** What `agent --status` reports while it waits on that question. */
+const AGENT_BLOCKED_MSG = "approve Edit: README.md";
 const FIRST_TASK = "tidy up README.md";
+
+/** An `OSC 7501` program status report (docs/specs/terminal-escapes.md). */
+const status = (pairs: string) => `\x1b]7501;${pairs}\x1b\\`;
 
 /** Key sequences are not text, so neither program types them. */
 const KEY_SEQUENCE = /\x1b(?:\[[0-?]*[ -/]*[@-~]|O.|.)?/g;
@@ -41,10 +45,12 @@ type AgentPhase = "working" | "asking" | "idle";
 
 /**
  * `agent` — a pretend coding agent. It works on a task for one turn, then asks
- * permission and sends an `OSC 9` notification, as a real agent does when it
- * needs the user; `agent --quiet` just stops when done, sending nothing, and
- * rings only because `agent` is watched by default (Cursor's CLI). Typing a
- * request at its `>` prompt starts another turn.
+ * permission and sends an `OSC 9` notification, as an agent that does not
+ * report its status does when it needs the user; its spinner is inferred from
+ * output, `agent` being a known agent command (Cursor's CLI). `agent --status`
+ * instead reports each state over `OSC 7501`: working, blocked on the
+ * question, done once answered, cleared on quit. Typing a request at its `>`
+ * prompt starts another turn.
  */
 export class AgentProgram implements InteractiveProgram {
   private phase: AgentPhase = "idle";
@@ -53,19 +59,20 @@ export class AgentProgram implements InteractiveProgram {
 
   constructor(
     private readonly send: SendOutput,
-    private readonly quiet: boolean,
+    private readonly reports: boolean,
     private readonly onExit: (exitCode?: number) => void,
   ) {}
 
   start(): void {
-    const mode = this.quiet ? "never asks, just stops" : "asks when it needs you";
-    this.send(`${BOLD}agent${RESET} ${DIM}— a pretend coding agent that ${mode}. Ctrl-C quits.${RESET}\r\n\r\n`);
+    const how = this.reports ? " and reports its status" : "";
+    this.send(`${BOLD}agent${RESET} ${DIM}— a pretend coding agent that asks when it needs you${how}. Ctrl-C quits.${RESET}\r\n\r\n`);
     this.work(FIRST_TASK);
   }
 
   handleInput(data: string): void {
     for (const ch of data.replace(KEY_SEQUENCE, "")) {
       if (ch === INTERRUPT) {
+        if (this.reports) this.send(status("state=clear"));
         interrupt(this, this.send, this.onExit);
         return;
       }
@@ -84,6 +91,7 @@ export class AgentProgram implements InteractiveProgram {
     // Its `OSC 9` question became the pane's title, as a real agent's does
     // (docs/specs/terminal-state.md); working retitles it.
     this.send("\x1b]2;agent\x07");
+    if (this.reports) this.send(status("state=working"));
     const startedAt = Date.now();
     let frame = 0;
     this.timer = setInterval(() => {
@@ -95,13 +103,11 @@ export class AgentProgram implements InteractiveProgram {
       }
       this.dispose();
       this.send(`\r${CLEAR_LINE}`);
-      if (this.quiet) {
-        this.send(`${fg(32)}✓${RESET} Done: ${task}.\r\n\r\n`);
-        this.idle();
-      } else {
-        this.phase = "asking";
-        this.send(`I'd like to edit README.md.\r\n${BOLD}${AGENT_QUESTION}${RESET} [y/n] \x1b]9;agent: ${AGENT_QUESTION}\x07`);
-      }
+      this.phase = "asking";
+      const ask = this.reports
+        ? status(`state=blocked:kind=permission:msg=${btoa(AGENT_BLOCKED_MSG)}`)
+        : `\x1b]9;agent: ${AGENT_QUESTION}\x07`;
+      this.send(`I'd like to edit README.md.\r\n${BOLD}${AGENT_QUESTION}${RESET} [y/n] ${ask}`);
     }, FRAME_MS);
   }
 
@@ -110,6 +116,7 @@ export class AgentProgram implements InteractiveProgram {
     if (key === "y") this.send(`y\r\n${fg(32)}✓${RESET} Edited README.md.\r\n\r\n`);
     else if (key === "n") this.send("n\r\nOK, I left README.md alone.\r\n\r\n");
     else return;
+    if (this.reports) this.send(status("state=done"));
     this.idle();
   }
 
@@ -179,7 +186,7 @@ export function startAlertProgram(
   send: SendOutput,
   onExit: (exitCode?: number) => void,
 ): InteractiveProgram | null {
-  if (name === "agent") return new AgentProgram(send, args.includes("--quiet"), onExit);
+  if (name === "agent") return new AgentProgram(send, args.includes("--status"), onExit);
   if (name === "build") return new BuildProgram(send, onExit);
   return null;
 }

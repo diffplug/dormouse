@@ -12,12 +12,10 @@ import {
   ModalFrame,
   OVERLAY_MAX_HEIGHT,
   SETTINGS_SECTION,
-  Shortcut,
   UNDER_SWITCH_INDENT,
 } from './design';
 import { ThemePicker } from './ThemePicker';
 import { ShellPicker } from './ShellPicker';
-import { WatchedCommandList } from './WatchedCommandList';
 import { NetworkPhones, NetworkSettings, NetworkUpdates } from './NetworkSettings';
 import { hostOf, useNetworkPolicy } from './remote-control-shared';
 import { PushTestButton, SpeakTestButton } from './AlarmTestButtons';
@@ -34,10 +32,8 @@ import {
   getAlertSettings,
   getPushDevices,
   refreshPushDevicesNow,
-  getWatchedCommandsSnapshot,
   subscribeToAlertSettings,
   subscribeToPushDevices,
-  subscribeToWatchedCommands,
   updateAlertSettings,
   type PushDevicesState,
 } from '../lib/terminal-registry';
@@ -118,7 +114,7 @@ function describeRefusal(status: BurrowConsoleStatus, remoteControlBelow: boolea
 
 const TOPICS = [
   { id: 'general', label: 'General', icon: GearIcon, groups: ['theme', 'shell'] },
-  { id: 'notifications', label: 'Notifications', icon: BellIcon, groups: ['speech', 'push', 'watcher', 'inactivity'] },
+  { id: 'notifications', label: 'Notifications', icon: BellIcon, groups: ['speech', 'push', 'inactivity'] },
   { id: 'network', label: 'Network', icon: GlobeIcon, groups: ['network', 'phones', 'updates'] },
   { id: 'labs', label: 'Labs', icon: FlaskIcon, groups: ['delayedKill'] },
   { id: 'about', label: 'About', icon: InfoIcon, groups: ['about'] },
@@ -189,7 +185,6 @@ function TopicSection({ id, hidden, children }: { id: TopicId; hidden: boolean; 
 
 /** App-global settings, opened at `initialTopic` (the top by default). */
 export function SettingsDialog({ onClose, initialTopic }: { onClose: () => void; initialTopic?: TopicId }) {
-  const watched = useSyncExternalStore(subscribeToWatchedCommands, getWatchedCommandsSnapshot);
   const settings = useSyncExternalStore(subscribeToAlertSettings, getAlertSettings);
   const shellState = useSyncExternalStore(subscribeToShells, getShellsSnapshot);
   const delayedKill = useSyncExternalStore(subscribeToLabsSettings, getDelayedKillSetting);
@@ -465,21 +460,6 @@ export function SettingsDialog({ onClose, initialTopic }: { onClose: () => void;
               <div data-setting="push" hidden={!matches('push')}>
                 <AlarmSettingsSection sink="push" onShowNetwork={showNetwork} />
               </div>
-              <section data-setting="watcher" hidden={!matches('watcher')} className={SETTINGS_SECTION}>
-                <div className="text-sm text-foreground">
-                  Animation watcher enabled for commands that start with:
-                </div>
-                {watched.length > 0 ? (
-                  <div className="mt-1.5">
-                    <WatchedCommandList />
-                  </div>
-                ) : (
-                  <div className="mt-1.5 text-sm leading-relaxed text-muted">
-                    Nothing yet. Start a command, then press <Shortcut>a</Shortcut> in its tab and
-                    turn on <em>Watch all …</em> to alert on every tab running it.
-                  </div>
-                )}
-              </section>
               <section data-setting="inactivity" hidden={!matches('inactivity')} className={SETTINGS_SECTION}>
                 <SecondsField
                   label="Inactivity timeout:"

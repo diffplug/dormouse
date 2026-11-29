@@ -7,10 +7,11 @@ import { placeTerminalContext, type ContextSide } from '../components/wall/termi
 import { TerminalContextView } from '../components/wall/TerminalContextView';
 import { contextHostStyle } from '../components/wall/TerminalContextOverlay';
 import type { ContextMode } from '../components/wall/wall-context';
+import type { ProgramRecord } from '../lib/program-status';
 
 // Sample terminal output with the shared context presentation.
 // Local state switches fixtures and opens visual detail treatments.
-type Scenario = 'fresh' | 'noPorts' | 'userInput' | 'editor' | 'differentDirectory' | 'multiplePorts' | 'notification' | 'exited' | 'scanFailed' | 'launchPending' | 'launchFailed';
+type Scenario = 'fresh' | 'noPorts' | 'userInput' | 'editor' | 'differentDirectory' | 'multiplePorts' | 'notification' | 'exited' | 'scanFailed' | 'launchPending' | 'launchFailed' | 'programStatus';
 const SCENARIOS: { id: Scenario; label: string }[] = [
   { id: 'fresh', label: 'Common case' },
   { id: 'noPorts', label: 'No ports' },
@@ -19,12 +20,22 @@ const SCENARIOS: { id: Scenario; label: string }[] = [
   { id: 'differentDirectory', label: 'Different directory' },
   { id: 'multiplePorts', label: 'Multiple ports' },
   { id: 'notification', label: 'Notification' },
+  { id: 'programStatus', label: 'Program status' },
   { id: 'exited', label: 'Aux exited' },
   { id: 'scanFailed', label: 'Scan failed' },
   { id: 'launchPending', label: 'Opening browser' },
   { id: 'launchFailed', label: 'Browser launch failed' },
 ];
 const PARENT_DIR = '~/projects/dormouse';
+const BLOCKED_MSG = 'approve Bash: pnpm test';
+const record = (fields: Partial<ProgramRecord> & Pick<ProgramRecord, 'id' | 'state'>): ProgramRecord =>
+  ({ kind: null, progress: null, app: null, title: null, msg: null, ...fields });
+/** An agent blocked at its root while a background shell and a subagent work, one giving a percentage. */
+const PROGRAM_RECORDS = [
+  record({ id: '', state: 'blocked', kind: 'permission', msg: BLOCKED_MSG }),
+  record({ id: 'shell-1', state: 'working', title: 'Run the test suite', progress: 40 }),
+  record({ id: 'agent-1', state: 'working', app: 'subagent', title: 'Survey the alert specs' }),
+];
 const AUX_DIR = '~/projects/dormouse-fix';
 
 function Prompt({ children, directory = PARENT_DIR }: { children?: ReactNode; directory?: string }) {
@@ -90,7 +101,6 @@ function ContextPrototype({ scenario, initialMode, initialDetail = null, paneWid
   const [mode, setMode] = useState(initialMode);
   const bounds = { x: 0, y: 0, width: paneWidth, height: paneHeight };
   const placement = placeTerminalContext(bounds, bounds, false, side);
-  const [watching, setWatching] = useState(false);
   const [todo, setTodo] = useState(scenario === 'notification');
   const ports = (scenario === 'multiplePorts' ? [5173, 6006, 9229] : [5173]).map(port => ({ port, host: 'localhost', url: `http://localhost:${port}/`, processName: port === 5173 ? 'vite' : port === 6006 ? 'storybook' : 'node inspector' }));
   return <div className="relative overflow-hidden rounded-lg bg-terminal-bg font-mono text-sm text-terminal-fg" style={{ width: paneWidth, height: paneHeight }}>
@@ -100,14 +110,16 @@ function ContextPrototype({ scenario, initialMode, initialDetail = null, paneWid
       <TerminalContextView mode={mode} onModeChange={setMode} shortcuts={shortcuts} placement={{ ...placement, onChange: setSide }} surfaceId="surface:3" cwd={PARENT_DIR} auxCwd={AUX_DIR} mismatch={scenario === 'differentDirectory'}
         titleSources={[{ source: 'User override', value: 'Not set' }, { source: 'OSC 2', value: 'pnpm dev', note: 'Used' }, { source: 'OSC 0', value: 'zsh', note: 'Not used' }, { source: 'Command', value: 'pnpm dev', note: 'Fallback' }]}
         scan={scenario === 'scanFailed' ? { status: 'failed' } : { status: 'loaded', entries: scenario === 'noPorts' ? [] : ports }}
-        watchRule="pnpm" watching={watching} todo={todo} notification={scenario === 'notification' ? { title: 'Tests complete', body: '341 passed, 0 failed' } : null}
+        todo={todo} notification={scenario === 'notification' ? { title: 'Tests complete', body: '341 passed, 0 failed' }
+          : scenario === 'programStatus' ? { title: null, body: BLOCKED_MSG, status: { state: 'blocked', kind: 'permission' } } : null}
+        records={scenario === 'programStatus' ? PROGRAM_RECORDS : []} commandTitle="claude"
         exited={scenario === 'exited'}
         explorerLabel="Reveal in Finder" canExplore browserProviders={bothProviders ? ['agent-browser', 'playwright'] : ['agent-browser']} canIframe initialDetail={initialDetail}
         onClose={() => {}} onCopyId={() => {}} onCopyPath={() => {}} onExplore={() => {}} onPort={() => {
           if (scenario === 'launchPending') return new Promise<void>(() => {});
           if (scenario === 'launchFailed') throw new Error("agent-browser binary not found ('agent-browser' was not found)");
         }}
-        onWatch={() => setWatching(!watching)} onTodo={() => setTodo(!todo)} onReset={async () => {}} onPromote={async () => {}}>
+        onTodo={() => setTodo(!todo)} onReset={async () => {}} onPromote={async () => {}}>
         <div className="h-full overflow-auto px-3 py-2" style={{ fontSize: 13, lineHeight: '20px', whiteSpace: 'pre-wrap' }}><TerminalOutput scenario={scenario} /></div>
       </TerminalContextView>
     </div>
@@ -155,15 +167,17 @@ const meta = {
       }
     }
     // These snapshots must actually expose the state named in the story.
-    if (['noPorts', 'multiplePorts', 'notification', 'scanFailed'].includes(args.initialScenario ?? 'fresh')) {
-      const target = args.initialScenario === 'notification' ? within(canvasElement).getByText('Tests complete', { exact: true }) : canvasElement.querySelector<HTMLElement>('[data-context-ports]')!;
+    if (['noPorts', 'multiplePorts', 'notification', 'scanFailed', 'programStatus'].includes(args.initialScenario ?? 'fresh')) {
+      const target = args.initialScenario === 'notification' ? within(canvasElement).getByText('Tests complete', { exact: true })
+        : args.initialScenario === 'programStatus' ? canvasElement.querySelector<HTMLElement>('[data-context-status]')!
+          : canvasElement.querySelector<HTMLElement>('[data-context-ports]')!;
       target.scrollIntoView({ block: 'nearest' });
       await expect(target).toBeVisible();
     }
     const panel = canvasElement.querySelector<HTMLElement>('[data-terminal-context]')!;
     const bounds = panel.getBoundingClientRect();
     // The header, Dir, Ports, notification, and aux header rows each stay on one line at every width.
-    for (const row of panel.querySelectorAll<HTMLElement>('[data-context-title], [data-context-dir], [data-context-ports], [data-context-notification], [data-context-aux-bar]')) {
+    for (const row of panel.querySelectorAll<HTMLElement>('[data-context-title], [data-context-dir], [data-context-ports], [data-context-notification], [data-context-status] [role="listitem"], [data-context-aux-bar]')) {
       expect(row.getBoundingClientRect().height).toBeLessThanOrEqual(28);
       expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth);
     }
@@ -200,6 +214,8 @@ export const NoPorts: Story = { args: { initialScenario: 'noPorts' } };
 export const DifferentDirectory: Story = { args: { initialScenario: 'differentDirectory', initialMode: 'aux' } };
 export const MultiplePorts: Story = { args: { initialScenario: 'multiplePorts' } };
 export const Notification: Story = { args: { initialScenario: 'notification' } };
+export const ProgramStatus: Story = { args: { initialScenario: 'programStatus' } };
+export const ProgramStatusNarrow: Story = { args: { initialScenario: 'programStatus', paneWidth: 380, paneHeight: 520 } };
 export const AuxExited: Story = { args: { initialScenario: 'exited', initialMode: 'aux' } };
 export const PortScanFailed: Story = { args: { initialScenario: 'scanFailed' } };
 export const TitleSources: Story = { args: { initialDetail: 'title' } };

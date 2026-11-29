@@ -182,14 +182,14 @@ Source of truth: the message schema in `vscode-ext/src/message-types.ts` (`Webvi
 
 **Each PTY owner runs one alert host** (`createAlertHost`) beside its parse, fed regardless of webview visibility and outliving every webview (rationale). **Each webview is a realm of it, ended when the webview re-initializes or goes away**; what an ended realm settles: `docs/specs/alert.md` → Await.
 
-**Every `alert*` verb is one `alert:command { command }` to the host** — in standalone the `alert_command` invoke, stamped with its window (`docs/specs/standalone.md` → "Alerts") — and **every answer one of the `alert:*` events, named and shaped alike in both hosts** (`AlertCommand` / `AlertEvents` in `lib/src/host/alert-protocol.ts`). **The host revalidates every command**, the settings blob that becomes its timers included (`normalizeAlertSettings`). An await's messages are `docs/specs/alert.md` → Await. **`sync` re-sends only the realm its named Sessions' `alert:state` and both stores' snapshots, ending nothing.**
+**Every `alert*` verb is one `alert:command { command }` to the host** — in standalone the `alert_command` invoke, stamped with its window (`docs/specs/standalone.md` → "Alerts") — and **every answer one of the `alert:*` events, named and shaped alike in both hosts** (`AlertCommand` / `AlertEvents` in `lib/src/host/alert-protocol.ts`). **The host revalidates every command**, the settings blob that becomes its timers included (`normalizeAlertSettings`). An await's messages are `docs/specs/alert.md` → Await. **`sync` re-sends only the realm its named Sessions' `alert:state` and the settings snapshot, ending nothing.**
 
-**Two app-global stores relay on one pattern**: WATCHING rules (`initializeWatchedCommands`, `setCommandWatched` → host; `alert:watchedCommands` → webview) and alarm settings (`initializeSettings`, `updateSettings` → host; `alert:settings` → webview; `docs/specs/alert.md` → Alarm settings).
+**One app-global store relays host-authoritatively**: alarm settings (`initializeSettings`, `updateSettings` → host; `alert:settings` → webview; `docs/specs/alert.md` → Alarm settings).
 
-- **A host accepts only the first `initialize*` seed of its lifetime**, the renderer's persisted copy.
-- A mutation replaces the host's copy: `setCommandWatched` adds or removes one bare command key without touching unrelated rules; `updateSettings` sends the whole blob, renderer-only fields included.
+- **A host accepts only the first `initializeSettings` seed of its lifetime**, the renderer's persisted copy.
+- `updateSettings` replaces the host's copy with the whole blob, renderer-only fields included.
 - **The host broadcasts a canonical snapshot, and every renderer replaces and persists its local mirror from it.** **A host sends no snapshot before the first seed**, so a `sync` never pushes defaults over a renderer's persisted copy.
-- **Never add a third app-global store on this pattern** — a third collapses them into one keyed channel with a host-side key→normalizer registry (rationale).
+- **A second app-global store may take this pattern; never a third** — a third collapses them into one keyed channel with a host-side key→normalizer registry (rationale).
 
 OSC parsing and stripping for those rows: `docs/specs/terminal-escapes.md` → "Parsing location".
 
@@ -285,7 +285,7 @@ Standalone's per-window record: `docs/specs/standalone.md` -> "Persistence". "Re
 - **A spawn that fails still reports an exit.** `pty-core.spawn` answers a node-pty failure with `error` *and* `exit`; `error` reaches no webview (rationale).
 - **Teardown acks are correlated by request id, never by message type alone.** For `interrupt` and the graceful kill the pty-host echoes `requestId` on `interruptDone` / `gracefulKillDone` and the caller compares it — a timed-out call's ack still arrives afterwards (rationale).
 - **An omitted interrupt target list is not an empty one.** `pty-core.interrupt(ids)` broadcasts to every live PTY only when `ids` is *omitted*; an empty array is a no-op (rationale).
-- **Replay filtering does not re-fire alerts**, quiesce-detector events, or protocol notifications (`docs/specs/terminal-escapes.md` → "`pty:data` strip semantics").
+- **Replay filtering does not re-fire alerts**, program status, or protocol notifications (`docs/specs/terminal-escapes.md` → "`pty:data` strip semantics").
 - **Never run a synchronous subprocess on a PTY host's event loop** (the Tauri sidecar, VS Code's pty-host); `/proc` reads and small state files are exempt (rationale). Pinned by `standalone/sidecar/no-sync-subprocess.test.js`.
 - **Must discard a probe's answer for a PTY replaced or exited mid-probe.**
 

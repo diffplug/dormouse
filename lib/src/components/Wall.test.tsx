@@ -1,4 +1,5 @@
 import { previousWorkspaceSession, SESSION_SAVE_DEBOUNCE_MS, setWorkspaceTransferPending } from '../lib/window-session-aggregator';
+import type { NextMemberKind } from '../lib/workspace-union';
 /**
  * @vitest-environment jsdom
  *
@@ -1080,20 +1081,20 @@ describe('Wall on the Lath engine', () => {
     const ceilingError = 'timeoutMs must be a positive number no greater than 86400000';
 
     let noCeiling: AwaitResult | undefined;
-    await act(async () => { noCeiling = await request({ surface: 'surface:1', until: 'quiet' }); });
+    await act(async () => { noCeiling = await request({ surface: 'surface:1', until: 'rest' }); });
     expect(noCeiling).toEqual({ ok: false, error: ceilingError });
 
     // Above the 24h cap the ceiling would overflow `setTimeout`'s signed 32-bit
     // delay and fire at once, so it is refused rather than silently instant.
     let hugeCeiling: AwaitResult | undefined;
-    await act(async () => { hugeCeiling = await request({ surface: 'surface:1', until: 'quiet', timeoutMs: 3_000_000_000 }); });
+    await act(async () => { hugeCeiling = await request({ surface: 'surface:1', until: 'rest', timeoutMs: 3_000_000_000 }); });
     expect(hugeCeiling).toEqual({ ok: false, error: ceilingError });
 
     // A real park against the fake adapter's AlertManager. Nothing is running, so
     // the 5ms ceiling beats the 2s grace window and the host reports `timeout` —
     // with its own measurement of the wait, which the handler passes through.
     let timedOut: AwaitResult | undefined;
-    await act(async () => { timedOut = await request({ surface: 'surface:1', until: 'quiet', timeoutMs: 5 }); });
+    await act(async () => { timedOut = await request({ surface: 'surface:1', until: 'rest', timeoutMs: 5 }); });
     expect(timedOut?.ok).toBe(true);
     expect(timedOut?.result).toMatchObject({
       outcome: 'timeout',
@@ -1112,7 +1113,7 @@ describe('Wall on the Lath engine', () => {
     await act(async () => {
       window.dispatchEvent(new CustomEvent('dormouse:control-request', { detail: {
         method: SURFACE_CONTROL_METHODS.await,
-        params: { surface: 'surface:1', until: 'quiet', timeoutMs: 60_000 },
+        params: { surface: 'surface:1', until: 'rest', timeoutMs: 60_000 },
         signal: AbortSignal.abort(),
         respond,
       } }));
@@ -5030,7 +5031,8 @@ describe('Wall on the Lath engine', () => {
     expect(getWallHandle(DEFAULT_WORKSPACE_ID)).toBeNull();
   });
 
-  /** docs/specs/layout.md -> "Workspace tabs": what a tab's TODO pill does, and
+  /** docs/specs/layout.md -> "Workspace tabs": what a tab's TODO pill (and
+   *  blocked mark) does, and
    *  the destination its tooltip names before each click. */
   it('enters each TODO member in turn as a click on it would, reattaching a Door, never clearing a TODO', async () => {
     const onEvent = vi.fn();
@@ -5059,7 +5061,7 @@ describe('Wall on the Lath engine', () => {
     />));
     await flush();
     const handle = getWallHandle(DEFAULT_WORKSPACE_ID)!;
-    expect(handle.peekNextTodo()).toBeNull();
+    expect(handle.peekNextMember('todo')).toBeNull();
     expect(handle.surfaceIds()).toEqual(['surface:a', 'surface:b', 'surface:browser-a', 'surface:door-a']);
     setTerminalActivity('surface:b', { todo: true });
     setTerminalActivity('surface:door-a', { todo: true });
@@ -5077,9 +5079,9 @@ describe('Wall on the Lath engine', () => {
       const focus = vi.spyOn(terminalRegistry, 'focusSession');
       const last = (type: string) => onEvent.mock.calls.filter(([event]) => event.type === type).at(-1)?.[0];
       const selection = () => last('selectionChange');
-      const next = async () => {
+      const next = async (kind: NextMemberKind = 'todo') => {
         let found: string | null = null;
-        await act(async () => { found = handle.enterNextTodo(); });
+        await act(async () => { found = handle.enterNextMember(kind); });
         await flush();
         await flushFrame();
         return found;
@@ -5093,19 +5095,19 @@ describe('Wall on the Lath engine', () => {
       };
 
       // The peek names what the click then enters, as its header or Door shows it.
-      expect(handle.peekNextTodo()).toBe('deploy watcher');
+      expect(handle.peekNextMember('todo')).toBe('deploy watcher');
       expect(container.querySelector('[data-pane-title-for="surface:b"]')!.textContent).toContain('deploy watcher');
       expect(await next()).toBe('surface:b');
       entered('surface:b');
       expect(container.querySelector('[data-session-id="surface:b"][data-focused="true"]')).not.toBeNull();
       // From a passthrough pane the next is the one after it.
-      expect(handle.peekNextTodo()).toBe('example.com');
+      expect(handle.peekNextMember('todo')).toBe('example.com');
       expect(await next()).toBe('surface:browser-a');
       // Its acknowledgement has no host entry to reach: the TODO stays.
       entered('surface:browser-a');
       // A Door is reattached into passthrough, as its click does.
       // An idle terminal is `<idle>` on screen, so in the tooltip too.
-      expect(handle.peekNextTodo()).toBe('<idle>');
+      expect(handle.peekNextMember('todo')).toBe('<idle>');
       expect(container.querySelector('[data-door-id="surface:door-a"]')!.textContent).toContain('<idle>');
       expect(await next()).toBe('surface:door-a');
       entered('surface:door-a');
@@ -5126,12 +5128,18 @@ describe('Wall on the Lath engine', () => {
       terminalRegistry.clearLocalSurfaceActivity('surface:browser-a');
       const before = onEvent.mock.calls.length;
       acknowledge.mockClear();
-      expect(handle.peekNextTodo()).toBeNull();
+      expect(handle.peekNextMember('todo')).toBeNull();
       expect(await next()).toBeNull();
       expect(onEvent.mock.calls.slice(before)).toEqual([]);
       expect(acknowledge).not.toHaveBeenCalled();
+
+      // The blocked mark's kind: a blocked member, entered the same way.
+      setTerminalActivity('surface:a', { phase: 'blocked' });
+      expect(await next('blocked')).toBe('surface:a');
+      entered('surface:a');
     } finally {
       terminalRegistry.clearLocalSurfaceActivity('surface:browser-a');
+      resetTerminalPaneState('surface:a');
       resetTerminalPaneState('surface:b');
     }
   });

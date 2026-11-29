@@ -95,23 +95,21 @@ describe('FakePtyAdapter', () => {
 
   it('counts only output that paints as the program working', () => {
     const { adapter } = createAdapter();
-    const alertEvents: { status: string }[] = [];
+    const alertEvents: { phase: string | null }[] = [];
     adapter.onAlertState((detail) => alertEvents.push(detail));
     adapter.spawnPty('t1');
-    adapter.writePty('t1', 'make\r');
-    adapter.sendOutput('t1', 'working');
-    vi.advanceTimersByTime(1_600);
-    adapter.sendOutput('t1', 'still working');
-    adapter.sendOutput('t1', 'more');
-    adapter.sendOutput('t1', '\x1b]9;Build finished\x07');
-    adapter.alertDismiss('t1');
+    adapter.sendOutput('t1', '\x1b]633;E;claude\x07\x1b]633;C\x07');
+    for (let elapsed = 0; elapsed < 1_200; elapsed += 100) {
+      vi.advanceTimersByTime(100);
+      adapter.sendOutput('t1', 'working');
+    }
+    expect(alertEvents.at(-1)).toMatchObject({ phase: 'working' });
+    // Polling the cursor is not the program working.
     for (let elapsed = 0; elapsed < 10_000; elapsed += 200) {
       vi.advanceTimersByTime(200);
       adapter.sendOutput('t1', '\x1b[?6n');
     }
-    // Polling is not news, so the repeat describes what the user dismissed.
-    adapter.sendOutput('t1', '\x1b]9;Build finished\x07');
-    expect(alertEvents.at(-1)).toMatchObject({ status: 'WATCHING_DISABLED', todo: true });
+    expect(alertEvents.at(-1)).toMatchObject({ phase: null });
   });
 
   it('renders chrome output without counting it as the program working', () => {
@@ -137,7 +135,7 @@ describe('FakePtyAdapter', () => {
     const { adapter } = createAdapter();
     adapter.spawnPty('t1');
     adapter.sendOutput('t1', '\x1b]633;E;./build.sh\x07\x1b]633;C\x07');
-    const handle = adapter.alertAwait('t1', { until: 'quiet', timeoutMs: 600_000 });
+    const handle = adapter.alertAwait('t1', { until: 'rest', timeoutMs: 600_000 });
 
     // A precmd hook reports after the shell's finish, in the same read.
     adapter.sendOutput('t1', '\x1b]633;D;0\x07\x1b]777;notify;Command completed;./build.sh\x1b\\');

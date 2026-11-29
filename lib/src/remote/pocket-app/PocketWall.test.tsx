@@ -16,7 +16,7 @@ const fake = vi.hoisted(() => ({
   select: undefined as ((id: string) => void) | undefined,
 }));
 vi.mock('../../lib/terminal-registry', () => ({
-  DEFAULT_ACTIVITY_STATE: { status: 'WATCHING_DISABLED', episode: null, todo: false },
+  DEFAULT_ACTIVITY_STATE: { status: 'IDLE', episode: null, todo: false },
   getActivitySnapshot: () => fake.activity,
   getTerminalPaneStateSnapshot: () => fake.panes,
   subscribeToActivity: () => () => {},

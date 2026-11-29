@@ -144,8 +144,6 @@ const MEMBERS = {
   onRequestSessionFlush: ['FVTHR', 'tauri-adapter.test.ts "fans a requestId out to handlers"'],
   offRequestSessionFlush: ['FVTHR', 'tauri-adapter.test.ts "stops fanning out to a removed handler"'],
   notifySessionFlushComplete: ['FVTHR', 'tauri-adapter.test.ts "fans a requestId out to handlers"'],
-  alertSetWatchedCommands: ['FVTHR', ALERT_VERB],
-  alertSetCommandWatched: ['FVTHR', ALERT_VERB],
   alertPublishSettings: ['FVTHR', ALERT_VERB],
   alertDismiss: ['FVTHR', ALERT_VERB],
   alertEngagement: ['FVTHR', ALERT_VERB],
@@ -156,7 +154,6 @@ const MEMBERS = {
   alertSilenceRun: ['FVTH-', ALERT_VERB],
   alertAwait: ['FVTHR', ALERT_VERB],
   onAlertState: ['FVTHR', ['replay']],
-  onWatchedCommands: ['FVTHR', 'alert-client.test.ts'],
   onAlertSettings: ['FVTHR', 'alert-client.test.ts'],
   onAlertSpeak: ['FVTHR', 'alert-client.test.ts'],
   saveState: ['FVTHR', ['state']],
@@ -449,8 +446,6 @@ const CASES: Record<CaseId, ContractCase> = {
     needs: ['sent'],
     async observe(h) {
       const a = h.adapter;
-      a.alertSetWatchedCommands(['npm']);
-      a.alertSetCommandWatched('make', true);
       a.alertPublishSettings(DEFAULT_ALERT_SETTINGS, { seed: false });
       a.alertDismiss('p');
       a.alertEngagement({ present: true, focusId: 'p' });
@@ -462,7 +457,7 @@ const CASES: Record<CaseId, ContractCase> = {
       a.alertAwait('p', { until: 'exit', timeoutMs: 1000 }).cancel();
       return sentOf(h, 'alert').map(({ command }) => (command as { op: string }).op);
     },
-    expect: ['initializeWatchedCommands', 'setCommandWatched', 'updateSettings', 'dismiss', 'engagement', 'sessions',
+    expect: ['updateSettings', 'dismiss', 'engagement', 'sessions',
       'acknowledge', 'toggleTodo', 'clearTodo', 'silenceRun', 'await', 'awaitCancel'],
   },
   'cwds-shared': {

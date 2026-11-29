@@ -104,7 +104,7 @@ export interface PtyWriteTarget {
  */
 export function alertedPty(alerts: AlertManager, pty: PtyWriteTarget) {
   const write = (id: string, data: string, options: { userInput?: boolean } = {}): void => {
-    alerts.onWrite(id, data, options);
+    alerts.onWrite(id, options);
     pty.write(id, data);
   };
   return {
