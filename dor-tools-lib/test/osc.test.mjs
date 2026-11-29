@@ -270,6 +270,15 @@ describe('save', () => {
     }
   });
 
+  test('applies the reply limit in UTF-8 bytes including the JSON envelope', () => {
+    const prefix = '{"v":1,"dirty":false,"pad":"';
+    const suffix = '"}';
+    const room = TOOL_SAVE_REPLY_LIMIT - prefix.length - suffix.length;
+    const pad = 'é'.repeat(Math.floor(room / 2)) + 'x'.repeat(room % 2);
+    assert.deepEqual(parseToolSaveReply(prefix + pad + suffix), { dirty: false });
+    assert.equal(parseToolSaveReply(prefix + pad + 'x' + suffix), null);
+  });
+
   test('the reply encoder refuses what the host would refuse', () => {
     for (const dirty of ['false', 0, null, undefined]) assert.throws(() => toolSaveReply({ dirty }), TypeError);
     assert.throws(() => toolSaveReply({ dirty: true, error: 3 }), TypeError);
