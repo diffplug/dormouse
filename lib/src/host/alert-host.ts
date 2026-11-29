@@ -1,7 +1,6 @@
 import { AlertManager, type AwaitHandle, type Engagement } from '../lib/alert-manager';
 import { createAlertDeliveryScheduler } from '../lib/alert-delivery-scheduler';
 import { AlertSettingsHost } from '../lib/alert-settings-host';
-import { WatchedCommandHost } from '../lib/watched-command-host';
 import type { PersistedAlertState } from '../lib/session-types';
 import type { AlertSettings } from '../lib/alert-settings-model';
 import type { AlertAwaitResult, AlertSpeak } from './alert-protocol';
@@ -9,8 +8,8 @@ import type { AlertAwaitResult, AlertSpeak } from './alert-protocol';
 /**
  * The host role of the alerts, run beside the PTYs by both hosts: VS Code's
  * extension host (`vscode-ext/src/message-router.ts`) and standalone's sidecar
- * (`lib/src/host/remote/sidecar-entry.ts`). One `AlertManager`, the two
- * app-global stores bound to it, and every renderer realm one of its viewers,
+ * (`lib/src/host/remote/sidecar-entry.ts`). One `AlertManager`, the alarm
+ * settings store, and every renderer realm one of its viewers,
  * driving it with `AlertCommand`s (`lib/src/host/alert-protocol.ts`), and the
  * scheduler that decides when a ring is spoken or pushed. How state,
  * snapshots and speech reach the realms is each host's own.
@@ -23,8 +22,6 @@ export interface AlertRealm {
   /** `sync`: re-send this realm the state of these Sessions, the ones it
    *  shows, each the host has state for. */
   resendStates(ids: readonly string[]): void;
-  /** `sync`: the WATCHING rule set's snapshot, to this realm alone. */
-  resendWatchedCommands(names: string[]): void;
   /** `sync`: the alarm settings' snapshot, to this realm alone. */
   resendSettings(settings: AlertSettings): void;
 }
@@ -39,7 +36,6 @@ export interface AlertHostOptions {
 
 export interface AlertHost {
   readonly manager: AlertManager;
-  readonly watched: WatchedCommandHost;
   readonly settings: AlertSettingsHost;
   /** Each due spoken alarm, for the realm showing its Session to speak. */
   onSpeak(listener: (speak: AlertSpeak) => void): () => void;
@@ -72,7 +68,6 @@ const isId = (value: unknown): value is string => typeof value === 'string' && v
 
 export function createAlertHost(options: AlertHostOptions): AlertHost {
   const manager = new AlertManager();
-  const watched = new WatchedCommandHost(manager);
   const settings = new AlertSettingsHost();
   const speakers = new Set<(speak: AlertSpeak) => void>();
   const delivery = createAlertDeliveryScheduler({
@@ -89,7 +84,7 @@ export function createAlertHost(options: AlertHostOptions): AlertHost {
     let awaits = parked.get(realmId);
     // A repeated id would owe two answers to one caller; the first keeps it.
     if (!isId(awaitId) || awaits?.has(awaitId)) return;
-    if (!isId(id) || (until !== 'quiet' && until !== 'exit')) {
+    if (!isId(id) || (until !== 'rest' && until !== 'exit')) {
       realm.answer({ awaitId, outcome: { kind: 'cancelled', waitedMs: 0 } });
       return;
     }
@@ -126,7 +121,6 @@ export function createAlertHost(options: AlertHostOptions): AlertHost {
 
   return {
     manager,
-    watched,
     settings,
 
     onSpeak(listener) {
@@ -145,20 +139,8 @@ export function createAlertHost(options: AlertHostOptions): AlertHost {
         // realm's copies are intact.
         case 'sync':
           realm.resendStates(Array.isArray(message.ids) ? message.ids.filter(isId) : []);
-          watched.publish((names) => realm.resendWatchedCommands(names));
           settings.publish((value) => realm.resendSettings(value));
           return;
-        case 'initializeWatchedCommands':
-          // Only the first realm's offer is taken; every later one is answered
-          // with what the host already holds.
-          watched.initialize(Array.isArray(message.names) ? message.names.filter(isId) : []);
-          return;
-        case 'setCommandWatched': {
-          const name = typeof message.name === 'string' ? message.name.trim() : '';
-          if (!name || typeof message.watched !== 'boolean') return;
-          watched.setCommandWatched(name, message.watched);
-          return;
-        }
         // Revalidated by `normalizeAlertSettings`: a renderer must never install
         // a NaN or an absurd timer (`docs/specs/transport.md`).
         case 'initializeSettings':

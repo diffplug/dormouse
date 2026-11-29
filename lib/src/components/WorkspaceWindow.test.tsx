@@ -646,7 +646,7 @@ describe('WorkspaceWindow', () => {
         session: {
           version: 4,
           doors: [],
-          panes: [{ id: 'surface:a', title: 'Pane A', cwd: '/retained', untouched: false, alert: { status: 'NOTHING_TO_SHOW', todo: true } }],
+          panes: [{ id: 'surface:a', title: 'Pane A', cwd: '/retained', untouched: false, alert: { status: 'IDLE', todo: true } }],
         },
       }],
       activeWorkspaceId: first,
@@ -656,7 +656,7 @@ describe('WorkspaceWindow', () => {
     await act(async () => { await getWallHandle(first)!.flushPersistence(); });
 
     const saved = previousWorkspaceSession(first)!.panes.find((pane) => pane.id === 'surface:a');
-    expect(saved).toMatchObject({ cwd: '/retained', alert: { status: 'NOTHING_TO_SHOW', todo: true } });
+    expect(saved).toMatchObject({ cwd: '/retained', alert: { status: 'IDLE', todo: true } });
   });
 
   it('leaves no persisted record behind a closed Workspace', async () => {

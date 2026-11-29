@@ -396,8 +396,6 @@ export class RemotePtyAdapter implements PlatformAdapter {
 
   // Alerts are Burrow-authoritative (surfaced via the directory snapshot), so the
   // phone-side alert controls are inert.
-  alertSetWatchedCommands(): void {}
-  alertSetCommandWatched(): void {}
   alertPublishSettings(): void {}
   alertDismiss(): void {}
   alertEngagement(): void {}
@@ -414,7 +412,6 @@ export class RemotePtyAdapter implements PlatformAdapter {
     return { promise: Promise.resolve<AwaitOutcome>({ kind: 'cancelled', waitedMs: 0 }), cancel: () => {} };
   }
   onAlertState(): void {}
-  onWatchedCommands(): void {}
   onAlertSettings(): void {}
   onAlertSpeak(): () => void {
     return () => {};

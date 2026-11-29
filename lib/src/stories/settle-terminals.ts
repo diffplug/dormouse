@@ -56,7 +56,7 @@ export async function settleTerminalContext(opts?: { timeoutMs?: number }): Prom
 /**
  * Hold until the preview's primed-state decorator has applied.
  *
- * Priming (activity status, TODO, notification, WATCHING rules) lands two rAFs
+ * Priming (activity status, TODO, notification, program status) lands two rAFs
  * after mount, so a play function driving the header on a fixed timer can act on
  * the pre-primed DOM: focusing a TODO pill that has not rendered yet, or opening
  * a dialog whose content — and the one-shot viewport clamp measured from it —

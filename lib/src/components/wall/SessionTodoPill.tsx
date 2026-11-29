@@ -1,11 +1,13 @@
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
-import { HEADER_PILL_CLASS, POPUP_SURFACE_CLASS } from '../design';
+import { HEADER_PILL_CLASS, POPUP_SURFACE_CLASS, PRESS_SHRINK_CLASS } from '../design';
 import { TodoSpotlight, useTodoPillContent } from '../TodoPillBody';
 import { clearSessionTodo } from '../../lib/terminal-registry';
 import type { ActivityState } from '../../lib/session-activity-store';
 import { clampOverlayPosition, insetOverlayBounds, overlayViewportBounds } from '../../lib/ui-geometry';
 import { TerminalContextContext } from './wall-context';
+import type { ActivityNotification } from '../../lib/alert-manager';
+import { notificationHeading } from '../ProgramStatusSlot';
 
 const TODO_PREVIEW_GAP = 6;
 
@@ -13,11 +15,12 @@ const TODO_PREVIEW_GAP = 6;
  * A Session's TODO pill, on every Pane
  * header whose Surface has a Session: a terminal's, and a serving Tool's.
  * `shown` is the header tier's say; the pill still flourishes away on its own.
+ * `blocked`: the header shows its blocked mark, which the pill gives way to.
  */
-export function SessionTodoPill({ id, activity, shown }: { id: string; activity: ActivityState; shown: boolean }) {
+export function SessionTodoPill({ id, activity, shown, blocked = false }: { id: string; activity: ActivityState; shown: boolean; blocked?: boolean }) {
   const context = useContext(TerminalContextContext);
   const [previewRect, setPreviewRect] = useState<DOMRect | null>(null);
-  const pill = useTodoPillContent(activity.todo);
+  const pill = useTodoPillContent(activity.todo, blocked);
   const preview = formatNotificationPreview(activity.notification);
   const previewId = `todo-notification-preview-${id}`;
 
@@ -38,7 +41,7 @@ export function SessionTodoPill({ id, activity, shown }: { id: string; activity:
           type="button"
           data-session-todo-for={id}
           data-flourishing={pill.flourishing ? 'true' : 'false'}
-          className={`todo-pill-shell relative ${HEADER_PILL_CLASS}`}
+          className={`todo-pill-shell relative ${HEADER_PILL_CLASS} ${PRESS_SHRINK_CLASS}`}
           aria-label={preview ? `Dismiss TODO: ${preview}` : 'Dismiss TODO'}
           aria-describedby={previewRect && activity.notification ? previewId : undefined}
           aria-hidden={pill.flourishing ? true : undefined}
@@ -71,9 +74,10 @@ function TodoNotificationPreview({
   anchorRect,
 }: {
   id: string;
-  notification: { title: string | null; body: string | null };
+  notification: ActivityNotification;
   anchorRect: DOMRect;
 }) {
+  const heading = notificationHeading(notification);
   const ref = useRef<HTMLDivElement>(null);
   const [style, setStyle] = useState<CSSProperties>({
     position: 'fixed',
@@ -103,8 +107,8 @@ function TodoNotificationPreview({
       className={`${POPUP_SURFACE_CLASS} max-w-80 px-2.5 py-2 text-sm leading-snug`}
       style={style}
     >
-      {notification.title && (
-        <div className="font-medium break-words">{notification.title}</div>
+      {heading && (
+        <div className="font-medium break-words">{heading}</div>
       )}
       {notification.body && (
         <div
@@ -124,9 +128,9 @@ function TodoNotificationPreview({
   );
 }
 
-function formatNotificationPreview(notification: { title: string | null; body: string | null } | null): string | undefined {
+function formatNotificationPreview(notification: ActivityNotification | null): string | undefined {
   if (!notification) return undefined;
-  const parts = [notification.title, notification.body].filter((part): part is string => !!part);
+  const parts = [notificationHeading(notification), notification.body].filter((part): part is string => !!part);
   if (parts.length === 0) return undefined;
   const preview = parts.join('\n');
   return preview.length > 512 ? `${preview.slice(0, 509)}...` : preview;

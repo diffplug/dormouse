@@ -281,7 +281,7 @@ function MobileWallHeader({
           type={onTodoClear ? 'button' : undefined}
           data-session-todo-for={session.id}
           data-flourishing={todoPill.flourishing ? 'true' : 'false'}
-          className={clsx('todo-pill-shell', HEADER_PILL_CLASS, !showKillButton && 'mr-2')}
+          className={clsx('todo-pill-shell transition-colors', HEADER_PILL_CLASS, !showKillButton && 'mr-2')}
           aria-label={onTodoClear ? 'Dismiss TODO' : 'TODO'}
           aria-hidden={todoPill.flourishing ? true : undefined}
           onClick={onTodoClear ? (event) => {

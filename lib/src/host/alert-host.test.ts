@@ -16,8 +16,7 @@ let host: AlertHost;
 /** Every await outcome, by the realm it was answered to. */
 let answers: Array<{ realm: string } & AlertAwaitResult>;
 /** Each realm's `sync` answer: the Session ids re-sent, and the store snapshots. */
-let resent: Array<{ realm: string; ids?: readonly string[]; names?: string[]; settings?: unknown }>;
-let watched: string[][];
+let resent: Array<{ realm: string; ids?: readonly string[]; settings?: unknown }>;
 let settings: Array<Record<string, unknown>>;
 let spoken: AlertSpeak[];
 let pushed: Array<[string, string]>;
@@ -26,7 +25,6 @@ function realmFor(name: string): AlertRealm {
   return {
     answer: (result) => void answers.push({ realm: name, ...result }),
     resendStates: (ids) => void resent.push({ realm: name, ids }),
-    resendWatchedCommands: (names) => void resent.push({ realm: name, names }),
     resendSettings: (value) => void resent.push({ realm: name, settings: value }),
   };
 }
@@ -41,49 +39,13 @@ beforeEach(() => {
   host.onSpeak((speak) => void spoken.push(speak));
   answers = [];
   resent = [];
-  watched = [];
   settings = [];
-  host.watched.subscribe((names) => void watched.push(names));
   host.settings.subscribe((value) => void settings.push(value as unknown as Record<string, unknown>));
 });
 
 afterEach(() => {
   host.dispose();
   vi.useRealTimers();
-});
-
-describe('the WATCHING rule set', () => {
-  it('takes the first realm\'s seed, corrects every later one, and watches with it', () => {
-    from('main', { op: 'initializeWatchedCommands', names: ['npm test'] });
-    expect(watched.at(-1)).toEqual(['npm test']);
-
-    // A second realm offering its own persisted copy is answered with the
-    // canonical set, not allowed to replace it.
-    const before = watched.length;
-    from('ws-2', { op: 'initializeWatchedCommands', names: ['cargo build'] });
-    expect(watched.slice(before)).toEqual([['npm test']]);
-    expect(host.manager.getWatchedCommands()).toEqual(['npm test']);
-  });
-
-  it('applies an edit as a delta, so a stale realm cannot drop other rules', () => {
-    from('main', { op: 'initializeWatchedCommands', names: ['npm test'] });
-    from('ws-2', { op: 'setCommandWatched', name: ' cargo build ', watched: true });
-    expect(watched.at(-1)).toEqual(['cargo build', 'npm test']);
-
-    from('main', { op: 'setCommandWatched', name: 'npm test', watched: false });
-    expect(watched.at(-1)).toEqual(['cargo build']);
-  });
-
-  it('ignores a malformed edit rather than installing it', () => {
-    from('main', { op: 'initializeWatchedCommands', names: ['npm test', 42, null, ''] });
-    expect(watched.at(-1)).toEqual(['npm test']);
-    const before = watched.length;
-    from('main', { op: 'setCommandWatched', name: 7, watched: 'yes' });
-    from('main', { op: 'setCommandWatched', name: '  ', watched: true });
-    from('main', { op: 'nonsense' });
-    from('main', null);
-    expect(watched).toHaveLength(before);
-  });
 });
 
 describe('the alarm settings', () => {
@@ -110,7 +72,7 @@ describe('the alarm settings', () => {
 it('carries each verb a realm sends to the one manager', () => {
   host.manager.notifyFromProtocol('pty-1', REPORT);
   from('main', { op: 'dismiss', id: 'pty-1' });
-  expect(host.manager.getState('pty-1')).toMatchObject({ status: 'WATCHING_DISABLED', todo: true });
+  expect(host.manager.getState('pty-1')).toMatchObject({ status: 'IDLE', todo: true });
   from('main', { op: 'clearTodo', id: 'pty-1' });
   expect(host.manager.getState('pty-1').todo).toBe(false);
   from('main', { op: 'toggleTodo', id: 'pty-1' });
@@ -118,7 +80,7 @@ it('carries each verb a realm sends to the one manager', () => {
 
   host.manager.notifyFromProtocol('pty-2', REPORT);
   from('main', { op: 'acknowledge', id: 'pty-2' });
-  expect(host.manager.getState('pty-2')).toMatchObject({ status: 'WATCHING_DISABLED', todo: true });
+  expect(host.manager.getState('pty-2')).toMatchObject({ status: 'IDLE', todo: true });
 
   // Nothing to act on without a Session.
   from('main', { op: 'toggleTodo', id: '' });
@@ -129,31 +91,27 @@ it('starts a respawned Session over, from the persisted state it was spawned wit
   host.manager.notifyFromProtocol('pty-1', REPORT);
   host.respawn('pty-1', { status: 'ALERT_RINGING', todo: true, notification: REPORT });
   // A seed restores the reminder, never the ring.
-  expect(host.manager.getState('pty-1')).toMatchObject({ status: 'WATCHING_DISABLED', todo: true, notification: REPORT });
+  expect(host.manager.getState('pty-1')).toMatchObject({ status: 'IDLE', todo: true, notification: REPORT });
 
   host.manager.notifyFromProtocol('pty-2', REPORT);
   host.respawn('pty-2');
-  expect(host.manager.getState('pty-2')).toMatchObject({ status: 'WATCHING_DISABLED', todo: false });
+  expect(host.manager.getState('pty-2')).toMatchObject({ status: 'IDLE', todo: false });
   // No tombstone: the new generation's output is its own Session's.
-  host.manager.onData('pty-2');
+  host.manager.applyProgramReport('pty-2', { op: 'set', record: { id: '', state: 'working', kind: null, progress: null, app: null, title: null, msg: null } });
   expect(host.manager.has('pty-2')).toBe(true);
 });
 
-it('re-sends the asking realm its own Sessions and both stores on sync, to it alone, ending nothing', () => {
-  from('main', { op: 'initializeWatchedCommands', names: ['npm test'] });
+it('re-sends the asking realm its own Sessions and the settings on sync, to it alone, ending nothing', () => {
   from('main', { op: 'initializeSettings', settings: DEFAULT_ALERT_SETTINGS });
   from('main', { op: 'engagement', state: { present: true, focusId: 'pty-a' } });
-  watched = [];
   settings = [];
 
   from('main', { op: 'sync', ids: ['pty-a', 42, ''] });
   expect(resent).toEqual([
     { realm: 'main', ids: ['pty-a'] },
-    { realm: 'main', names: ['npm test'] },
     { realm: 'main', settings: DEFAULT_ALERT_SETTINGS },
   ]);
   // No broadcast: every other realm's copies are intact.
-  expect(watched).toEqual([]);
   expect(settings).toEqual([]);
   expect(host.manager.viewerIds()).toEqual(['main']);
 
@@ -200,7 +158,7 @@ describe('realms', () => {
   });
 
   it('answers once when the manager settles an await its realm\'s end already answered', async () => {
-    from('main', { op: 'await', awaitId: 'await-1', id: 'pty-1', until: 'quiet', timeoutMs: 600_000 });
+    from('main', { op: 'await', awaitId: 'await-1', id: 'pty-1', until: 'rest', timeoutMs: 600_000 });
     host.endRealm('main');
     await Promise.resolve();
     await Promise.resolve();
@@ -211,7 +169,6 @@ describe('realms', () => {
     host.handle('main', { op: 'await', awaitId: 'await-1', id: 'pty-1', until: 'exit', timeoutMs: 600_000 }, {
       answer: () => { throw new Error('webview disposed'); },
       resendStates: () => {},
-      resendWatchedCommands: () => {},
       resendSettings: () => {},
     });
     from('main', { op: 'await', awaitId: 'await-2', id: 'pty-2', until: 'exit', timeoutMs: 600_000 });
@@ -224,7 +181,7 @@ describe('realms', () => {
     engaged('main', 'pty-a');
     engaged('ws-2', 'pty-b');
     // A realm known only by what it parked.
-    from('ws-3', { op: 'await', awaitId: 'await-ws3', id: 'pty-c', until: 'quiet', timeoutMs: 600_000 });
+    from('ws-3', { op: 'await', awaitId: 'await-ws3', id: 'pty-c', until: 'rest', timeoutMs: 600_000 });
 
     host.retainRealms(['main']);
     expect(answers).toEqual([{ realm: 'ws-3', awaitId: 'await-ws3', outcome: expect.objectContaining({ kind: 'cancelled' }) }]);
@@ -289,7 +246,7 @@ describe('delivery', () => {
 
 describe('awaits', () => {
   it('answers each await once, to the realm that parked it', async () => {
-    from('ws-2', { op: 'await', awaitId: 'await-1', id: 'pty-1', until: 'quiet', timeoutMs: 600_000 });
+    from('ws-2', { op: 'await', awaitId: 'await-1', id: 'pty-1', until: 'rest', timeoutMs: 600_000 });
     expect(host.manager.getState('pty-1').awaited).toBe(true);
 
     host.manager.notifyFromProtocol('pty-1', REPORT);

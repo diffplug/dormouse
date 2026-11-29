@@ -196,16 +196,16 @@ describe('VSCodeAdapter PTY exit handling', () => {
     const states: unknown[] = [];
     adapter.onAlertState((detail) => void states.push(detail));
 
-    const handle = adapter.alertAwait('pane-1', { until: 'quiet', timeoutMs: 600_000 });
+    const handle = adapter.alertAwait('pane-1', { until: 'rest', timeoutMs: 600_000 });
     const [request] = postMessage.mock.calls[0] as [{ type: string; command: { op: string; awaitId: string } }];
-    expect(request).toMatchObject({ type: 'alert:command', command: { op: 'await', id: 'pane-1', until: 'quiet' } });
+    expect(request).toMatchObject({ type: 'alert:command', command: { op: 'await', id: 'pane-1', until: 'rest' } });
 
     windowTarget.dispatchEvent(hostMessage({
       type: 'alert:awaitResult',
       awaitId: request.command.awaitId,
-      outcome: { kind: 'resolved', cause: 'quiet', waitedMs: 12_345 },
+      outcome: { kind: 'resolved', cause: 'done', waitedMs: 12_345 },
     }));
-    expect(await handle.promise).toEqual({ kind: 'resolved', cause: 'quiet', waitedMs: 12_345 });
+    expect(await handle.promise).toEqual({ kind: 'resolved', cause: 'done', waitedMs: 12_345 });
 
     // Handed over without the envelope: neither the type nor the host token.
     windowTarget.dispatchEvent(hostMessage({ type: 'alert:state', id: 'pane-1', status: 'ALERT_RINGING', todo: true }));

@@ -487,7 +487,6 @@ export function createSidecarHost(options: SidecarHostOptions): SidecarHost {
   const stops = [
     // It names its Session, so Rust routes it to the window showing it.
     alertHost.onSpeak((speak) => sendAlert('alert:speak', speak)),
-    alertHost.watched.subscribe((names) => sendAlert('alert:watchedCommands', { names })),
     alertHost.settings.subscribe((settings) => sendAlert('alert:settings', { settings })),
     alerts.onStateChange(publishState),
   ];
@@ -510,7 +509,6 @@ export function createSidecarHost(options: SidecarHostOptions): SidecarHost {
   const realmOf = (window: string): AlertRealm => ({
     answer: (result) => sendAlert('alert:awaitResult', { ...result, forWindow: window }),
     resendStates: (ids) => publish(ids),
-    resendWatchedCommands: (names) => sendAlert('alert:watchedCommands', { names, forWindow: window }),
     resendSettings: (settings) => sendAlert('alert:settings', { settings, forWindow: window }),
   });
 

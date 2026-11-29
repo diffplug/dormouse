@@ -565,7 +565,7 @@ describe('await requests', () => {
     const disposable = router.attachRouter(webview.channel);
     try {
       ptys.callbacks!.onData('pty-ordered', '\x1b]633;E;./build.sh\x07\x1b]633;C\x07');
-      alert(webview, { op: 'await', awaitId: 'await-ordered', id: 'pty-ordered', until: 'quiet', timeoutMs: 600_000 });
+      alert(webview, { op: 'await', awaitId: 'await-ordered', id: 'pty-ordered', until: 'rest', timeoutMs: 600_000 });
 
       // A precmd hook reports after the shell's finish, in the same read.
       ptys.callbacks!.onData('pty-ordered', '\x1b]633;D;0\x07\x1b]777;notify;Command completed;./build.sh\x1b\\');
@@ -596,7 +596,7 @@ describe('await requests', () => {
   it('still answers an await it cancels on the way out', async () => {
     const webview = fakeWebview();
     const disposable = router.attachRouter(webview.channel);
-    alert(webview, { op: 'await', awaitId: 'await-3', id: 'pty-3', until: 'quiet', timeoutMs: 600_000 });
+    alert(webview, { op: 'await', awaitId: 'await-3', id: 'pty-3', until: 'rest', timeoutMs: 600_000 });
 
     // `handle.cancel()`'s outcome lands a microtask later, after the router has
     // stopped posting — so dispose answers synchronously instead. Without that
@@ -648,7 +648,7 @@ describe('engagement viewers', () => {
       ptys.callbacks!.onData('pty-ack', REPORT);
       expect(status('pty-ack')).toBe('ALERT_RINGING');
       alert(webview, { op: 'acknowledge', id: 'pty-ack' });
-      expect(router.getAlertStates().get('pty-ack')).toMatchObject({ status: 'WATCHING_DISABLED', todo: true });
+      expect(router.getAlertStates().get('pty-ack')).toMatchObject({ status: 'IDLE', todo: true });
     } finally {
       disposable.dispose();
     }
@@ -663,7 +663,7 @@ describe('engagement viewers', () => {
       ptys.onWrite = (id) => void atWrite.push(status(id));
       webview.send({ type: 'pty:input', id: 'pty-typed', data: '\x1b[I' });
       webview.send({ type: 'pty:input', id: 'pty-typed', data: 'y', userInput: true });
-      expect(atWrite).toEqual(['ALERT_RINGING', 'WATCHING_DISABLED']);
+      expect(atWrite).toEqual(['ALERT_RINGING', 'IDLE']);
       expect(router.getAlertStates().get('pty-typed')?.todo).toBe(false);
     } finally {
       disposable.dispose();
@@ -681,17 +681,16 @@ describe('engagement viewers', () => {
     // A phone's tap in tmux reaches the PTY, acknowledging nothing, as the desktop's does.
     deps.writePty('pty-remote', '\x1b[<0;10;5M');
     deps.writePty('pty-remote', 'y');
-    expect(atWrite).toEqual(['ALERT_RINGING', 'WATCHING_DISABLED']);
+    expect(atWrite).toEqual(['ALERT_RINGING', 'IDLE']);
     expect(router.getAlertStates().get('pty-remote')?.todo).toBe(false);
   });
 
-  it('answers a sync with its own Sessions named and both stores, to that webview alone', () => {
+  it('answers a sync with its own Sessions named and the settings, to that webview alone', () => {
     const asking = fakeWebview();
     const other = fakeWebview();
     const first = router.attachRouter(asking.channel);
     const second = router.attachRouter(other.channel);
     try {
-      alert(asking, { op: 'initializeWatchedCommands', names: ['make'] });
       alert(asking, { op: 'initializeSettings', settings: {} as never });
       asking.send({ type: 'pty:spawn', id: 'pty-mine', options: { cwd: '/repo' } });
       other.send({ type: 'pty:spawn', id: 'pty-theirs', options: { cwd: '/repo' } });
@@ -701,7 +700,6 @@ describe('engagement viewers', () => {
       alert(asking, { op: 'sync', ids: ['pty-mine', 'pty-theirs'] });
       expect(asking.posted.map((message) => [message.type, (message as { id?: string }).id])).toEqual([
         ['alert:state', 'pty-mine'],
-        ['alert:watchedCommands', undefined],
         ['alert:settings', undefined],
       ]);
       expect(other.posted).toEqual([]);
@@ -962,8 +960,8 @@ it('replays the whole retained history to every router that adopts a PTY', () =>
 
 /**
  * A Session's alert state follows its PTY here, whoever asked
- * (docs/specs/alert.md): started over, and seeded, at the spawn; given the
- * work-start window at each input; removed at the kill.
+ * (docs/specs/alert.md): started over, and seeded, at the spawn; removed at
+ * the kill.
  */
 describe('alert state follows the PTY', () => {
   it('spawns a cold-restored pane with its persisted TODO, and tells its webview', () => {
@@ -978,31 +976,10 @@ describe('alert state follows the PTY', () => {
         options: { cwd: '/repo', alert: { status: 'ALERT_RINGING', todo: true, notification: null } },
       });
       // The reminder, never the ring: the previous generation's state is gone.
-      expect(router.getAlertStates().get('restored')).toMatchObject({ status: 'WATCHING_DISABLED', todo: true, notification: null });
+      expect(router.getAlertStates().get('restored')).toMatchObject({ status: 'IDLE', todo: true, notification: null });
       expect(webview.posted.filter((message) => message.type === 'alert:state').at(-1)).toMatchObject({ id: 'restored', todo: true });
     } finally {
       disposable.dispose();
-    }
-  });
-
-  it('lets a write start work: output after it makes the next report news', () => {
-    vi.useFakeTimers();
-    const webview = fakeWebview();
-    const disposable = router.attachRouter(webview.channel);
-    try {
-      webview.send({ type: 'pty:spawn', id: 'pty-sent', options: { cwd: '/repo' } });
-      ptys.callbacks!.onData('pty-sent', REPORT);
-      alert(webview, { op: 'dismiss', id: 'pty-sent' });
-      webview.send({ type: 'pty:input', id: 'pty-sent', data: 'hi\r' });
-      for (let t = 0; t < 2_000; t += 100) {
-        vi.advanceTimersByTime(100);
-        ptys.callbacks!.onData('pty-sent', 'frame');
-      }
-      ptys.callbacks!.onData('pty-sent', REPORT);
-      expect(router.getAlertStates().get('pty-sent')?.status).toBe('ALERT_RINGING');
-    } finally {
-      disposable.dispose();
-      vi.useRealTimers();
     }
   });
 

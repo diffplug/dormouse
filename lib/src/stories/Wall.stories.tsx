@@ -216,7 +216,7 @@ export const MultipleRingingSessions: Story = {
         todo: true,
       },
       'surface:3': {
-        status: 'NOTHING_TO_SHOW',
+        status: 'IDLE',
         todo: false,
       },
     }),

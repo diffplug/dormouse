@@ -6,7 +6,7 @@ import type { SessionStatus } from './alert-manager';
 import type { WorkspaceMeta } from './workspace-store';
 import { hasShellInputControls } from 'dor/commands/shell-quote';
 import type { ToolOrigin } from 'dor/commands/types';
-import { ACTIVITY_NOTIFICATION_SOURCES, type ActivityNotification } from './alert-manager';
+import { normalizeActivityNotification, type ActivityNotification } from './alert-manager';
 
 /** Only TODO/detail restore; `status` is diagnostic and never resurrects a ring. */
 export interface PersistedAlertState {
@@ -65,11 +65,10 @@ export interface PersistedPane {
  * no one has looked at is written as the TODO a look would have left.
  */
 export function toPersistedAlertState(state: PersistedAlertState): PersistedAlertState {
-  return {
-    status: state.status,
-    todo: state.todo || state.status === 'ALERT_RINGING',
-    notification: state.notification ?? null,
-  };
+  // A blocked record is never a TODO (`docs/specs/alert.md` -> Program status); a live
+  // ring always has its detail, so one without is a saved blocked ring read back.
+  const todo = state.todo || (state.status === 'ALERT_RINGING' && !!state.notification && state.notification.status?.state !== 'blocked');
+  return { status: state.status, todo, notification: todo ? state.notification ?? null : null };
 }
 
 /** Shared browser-pane projection for renderer saves and VS Code host refresh. */
@@ -187,9 +186,9 @@ function normalizePersistedAlert(alert: PersistedAlertState): PersistedAlertStat
 function isActivityNotificationShape(value: unknown): boolean {
   if (!isRecord(value)) return false;
   return (
-    (ACTIVITY_NOTIFICATION_SOURCES as readonly string[]).includes(value.source as string) &&
     (typeof value.title === 'string' || value.title === null) &&
-    (typeof value.body === 'string' || value.body === null)
+    (typeof value.body === 'string' || value.body === null) &&
+    normalizeActivityNotification(value) !== null
   );
 }
 

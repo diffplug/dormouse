@@ -345,7 +345,7 @@ export class TutorialShell {
   }
 
   private showPrompt(): void {
-    // Real command boundaries: WATCHING is keyed on the running command
+    // Real command boundaries: the alert layer keys on the running command
     // (docs/specs/tutorial.md → "Fake shell behavior").
     this.sendOutput(OSC_PROMPT_START + (this.place ? oscCwd(this.place.cwd) : '') + this.prompt() + OSC_PROMPT_END);
     this.promptShown = true;

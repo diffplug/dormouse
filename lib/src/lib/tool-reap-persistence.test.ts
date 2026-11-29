@@ -35,7 +35,7 @@ function session(panes: PersistedPane[]): PersistedSession {
 const reapedPane: PersistedPane = {
   id: 'tool', title: 'Viewer', cwd: '/repo', untouched: false, surfaceType: 'tool', command: 'viewer --serve',
   tool: { render: 'iframe', port: 'announced', reaped: true },
-  alert: { status: 'NOTHING_TO_SHOW', todo: true, notification: null },
+  alert: { status: 'IDLE', todo: true, notification: null },
 };
 
 beforeEach(() => {

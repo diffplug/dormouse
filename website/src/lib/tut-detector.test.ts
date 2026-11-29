@@ -5,12 +5,8 @@ import { DESKTOP_SECTIONS } from "./tut-items";
 import { TutDetector } from "./tut-detector";
 import { TutorialState } from "./tutorial-state";
 
-function activity(
-  status: ActivityState["status"],
-  todo = false,
-  watchingEnabled = status !== "WATCHING_DISABLED",
-): ActivityState {
-  return { episode: null, status, watchingEnabled, todo, notification: null, awaited: false };
+function activity(status: ActivityState["status"], todo = false): ActivityState {
+  return { episode: null, status, todo, notification: null, awaited: false, phase: null, progress: null, records: [] };
 }
 
 type Source = NonNullable<ActivityState["notification"]>["source"];
@@ -216,30 +212,26 @@ describe("TutDetector", () => {
     ["OSC 9", "al-notif"],
     ["BEL", "al-notif"],
     ["COMMAND_EXIT", "al-cmd-exit"],
-    ["WATCHING", "al-watch"],
+    ["OSC 7501", "al-status"],
   ] as const)("credits a ring whose detail is %s as %s", (source, item) => {
     const { state, setPane } = makeDetectorHarness();
 
-    setPane(activity("NOTHING_TO_SHOW"));
-    // Deferred behind output: an episode, but not yet ringing.
-    setPane({ ...ringing(source), status: "BUSY" });
+    setPane(activity("IDLE"));
+    // An episode not yet ringing credits nothing.
+    setPane({ ...ringing(source), status: "COMMAND_EXIT_ARMED" });
     expect(state.isComplete(item)).toBe(false);
 
     setPane(ringing(source));
     expect(state.isComplete(item)).toBe(true);
   });
 
-  it("credits al-todo-auto when a look turns a ring into a TODO, never when output defers it", () => {
+  it("credits al-todo-auto when a look turns a ring into a TODO", () => {
     const { state, setPane } = makeDetectorHarness();
     const ring = { ...ringing("OSC 9"), todo: true };
 
-    setPane(activity("NOTHING_TO_SHOW"));
+    setPane(activity("IDLE"));
     setPane(ring);
-    setPane({ ...ring, status: "BUSY" });
-    expect(state.isComplete("al-todo-auto")).toBe(false);
-
-    setPane(ring);
-    setPane({ ...ring, status: "NOTHING_TO_SHOW", episode: null });
+    setPane({ ...ring, status: "IDLE", episode: null });
     expect(state.isComplete("al-todo-auto")).toBe(true);
     expect(state.isComplete("al-held")).toBe(false);
     expect(state.isComplete("al-todo-manual")).toBe(false);
@@ -247,22 +239,32 @@ describe("TutDetector", () => {
 
   it("credits al-held for a TODO a completion leaves, and al-todo-manual for one with no detail", () => {
     const { state, setActivitySnapshot } = makeDetectorHarness();
-    const held = { ...activity("NOTHING_TO_SHOW", true), notification: { source: "OSC 9", title: null, body: "Allow?" } } as const;
+    const held = { ...activity("IDLE", true), notification: { source: "OSC 9", title: null, body: "Allow?" } } as const;
 
-    setActivitySnapshot(new Map([["pane-a", activity("NOTHING_TO_SHOW")], ["pane-b", activity("NOTHING_TO_SHOW")]]));
-    setActivitySnapshot(new Map([["pane-a", held], ["pane-b", activity("NOTHING_TO_SHOW")]]));
+    setActivitySnapshot(new Map([["pane-a", activity("IDLE")], ["pane-b", activity("IDLE")]]));
+    setActivitySnapshot(new Map([["pane-a", held], ["pane-b", activity("IDLE")]]));
     expect(state.isComplete("al-held")).toBe(true);
     expect(state.isComplete("al-todo-manual")).toBe(false);
 
-    setActivitySnapshot(new Map([["pane-a", held], ["pane-b", activity("NOTHING_TO_SHOW", true)]]));
+    setActivitySnapshot(new Map([["pane-a", held], ["pane-b", activity("IDLE", true)]]));
     expect(state.isComplete("al-todo-manual")).toBe(true);
+  });
+
+  it("credits al-status, not al-held, for a held status the user was looking at", () => {
+    const { state, setPane } = makeDetectorHarness();
+    const status = { source: "OSC 7501", title: null, body: null, status: { state: "done", kind: null } } as const;
+
+    setPane(activity("IDLE"));
+    setPane({ ...activity("IDLE", true), notification: status });
+    expect(state.isComplete("al-status")).toBe(true);
+    expect(state.isComplete("al-held")).toBe(false);
   });
 
   it("credits al-todo-clear when a TODO goes", () => {
     const { state, setPane } = makeDetectorHarness();
 
-    setPane(activity("NOTHING_TO_SHOW", true));
-    setPane(activity("NOTHING_TO_SHOW", false));
+    setPane(activity("IDLE", true));
+    setPane(activity("IDLE", false));
     expect(state.isComplete("al-todo-clear")).toBe(true);
   });
 

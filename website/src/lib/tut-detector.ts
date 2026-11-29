@@ -20,9 +20,9 @@ interface SpeechStoreModule {
   isSpeechOn: () => boolean;
 }
 
-/** Notification sources a program emits for itself, as opposed to the ones
- *  Dormouse synthesizes for a command exit (`docs/specs/alert.md`). */
-const TERMINAL_REPORT_SOURCES = new Set(["BEL", "OSC 9", "OSC 9;4", "OSC 99", "OSC 777"]);
+/** Notification sources a program sends for itself without reporting its
+ *  status, as opposed to `OSC 7501` and a command exit (`docs/specs/alert.md`). */
+const TERMINAL_REPORT_SOURCES = new Set(["BEL", "OSC 9", "OSC 99", "OSC 777"]);
 
 interface MouseSelectionModule {
   subscribeToMouseSelection: (listener: () => void) => () => void;
@@ -232,7 +232,7 @@ export class TutDetector {
       // First time we see an id (e.g. a pane added after start()), record
       // its state without firing any transitions — we have no "before" to
       // compare against, so treating undefined as a transition from
-      // WATCHING_DISABLED / todo=false would falsely credit work the user
+      // IDLE / todo=false would falsely credit work the user
       // didn't do (e.g. al-todo-manual when restored state has todo=true).
       if (!prev) {
         this.prevActivity.set(id, { ...current });
@@ -246,17 +246,18 @@ export class TutDetector {
       // pane already ringing when first seen (a restore) credits nothing.
       if (ringing && !wasRinging && source) {
         if (source === "COMMAND_EXIT") this.state.markComplete("al-cmd-exit");
-        else if (source === "WATCHING") this.state.markComplete("al-watch");
+        else if (source === "OSC 7501") this.state.markComplete("al-status");
         else if (TERMINAL_REPORT_SOURCES.has(source)) this.state.markComplete("al-notif");
       }
-      // A look turns a ring into a TODO: the ring gone, not merely deferred.
+      // A look turns a ring into a TODO.
       if (wasRinging && !ringing && current.todo && current.episode === null) {
         this.state.markComplete("al-todo-auto");
       }
       if (!prev.todo && current.todo && !ringing && !wasRinging) {
         // A completion on the pane the user is looking at is held as a TODO
-        // carrying its detail; one added by hand carries none.
-        this.state.markComplete(source ? "al-held" : "al-todo-manual");
+        // carrying its detail; one added by hand carries none. A status held
+        // there (an answered `agent --status` finishing) is that item's own.
+        this.state.markComplete(source === "OSC 7501" ? "al-status" : source ? "al-held" : "al-todo-manual");
       }
       if (prev.todo && !current.todo) {
         this.state.markComplete("al-todo-clear");

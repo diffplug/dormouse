@@ -2,8 +2,8 @@ import { cfg } from '../cfg';
 
 /**
  * The app-global alarm settings, their defaults, and their validation
- * (`docs/specs/alert.md` -> Alarm settings). Like the WATCHING rule set they are
- * a property of the app, not of a Session.
+ * (`docs/specs/alert.md` -> Alarm settings): a property of the app, not of a
+ * Session.
  *
  * Platform-free on purpose: this is what a *host* runs — the VS Code extension
  * host and the standalone sidecar both revalidate a renderer's blob through
