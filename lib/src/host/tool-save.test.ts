@@ -174,7 +174,7 @@ describe('requestToolSave', () => {
     const { port, seen } = await tool(json(200, { v: 1, dirty: false }));
     const wsl = listener(port, '127.0.0.1', { wslDistro: 'Ubuntu' });
     for (const scan of [owning(wsl), owning(listener(port), wsl)]) {
-      expect(await requestToolSave({ id: 's', port, path: '/save' }, { ...scan, getSaveEndpoint: offering(port) })).toEqual({ saved: false, error: expect.stringContaining('WSL') });
+      expect(await requestToolSave({ id: 's', port, path: '/save' }, scan)).toEqual({ saved: false, error: expect.stringContaining('WSL') });
     }
     expect(seen).toEqual([]);
   });

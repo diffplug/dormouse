@@ -42,15 +42,16 @@ export async function requestToolSave(value: unknown, deps: ToolSaveDeps): Promi
   try { ports = (await deps.openPortsMany([id]))[id] ?? []; } catch { /* no listener */ }
   if (deps.getSaveEndpoint(id) !== endpoint) return changed();
   if (ports.some(entry => entry.port === port && entry.wslDistro !== undefined)) {
-    return failed('The host cannot verify the Tool’s WSL listener on Windows loopback.');
+    return failed('The host cannot verify the Tool\'s WSL listener on Windows loopback.');
   }
   const listener = listenerUrlsByPort(ports).find((entry) => entry.port === port);
   const host = listener && LOOPBACK[listener.host];
   if (!listener || !host) return failed(`The Tool is no longer serving on port ${port}.`);
   let answer;
   try {
-    const url = new URL(endpoint.path, `http://${listener.host}:${endpoint.port}`);
-    answer = await post(host, port, url.pathname + url.search, deps.timeoutMs ?? TOOL_SAVE_TIMEOUT_MS);
+    // Percent-encodes what the path rule admits but HTTP does not; drops a fragment.
+    const { pathname, search } = new URL(path, listener.url);
+    answer = await post(host, port, pathname + search, deps.timeoutMs ?? TOOL_SAVE_TIMEOUT_MS);
   } catch {
     return failed('The Tool save request could not be constructed.');
   }

@@ -1813,7 +1813,7 @@ fn tool_control(
     Ok(response.get("result").cloned().unwrap_or(JsonValue::Null))
 }
 
-/// `TOOL_SAVE_BRIDGE_TIMEOUT_MS` in lib/src/lib/platform/tool-types.ts.
+/// With `open_ports_many_timeout(1)`, `TOOL_SAVE_BRIDGE_TIMEOUT_MS` in lib/src/lib/platform/tool-types.ts.
 const TOOL_SAVE_EXCHANGE_AND_IPC: Duration = Duration::from_secs(20);
 
 // Asks a Tool's own server to save, in the sidecar (shared

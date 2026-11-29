@@ -21,8 +21,9 @@ export class ToolLaunchLatch {
   #line: string | null = null;
   #running = false;
 
+  /** Set by the launched run's announcements; reset at each start. */
   #saveEndpoint: ToolSaveEndpoint | null = null;
-  get saveEndpoint() { return this.#saveEndpoint; }
+  get saveEndpoint() { return this.#running ? this.#saveEndpoint : null; }
 
   /** The host typed `typed` into this PTY, its Enter included or not. */
   arm(typed: string): void {
@@ -30,7 +31,6 @@ export class ToolLaunchLatch {
     // A line the shell staged before this write is not the typed one's.
     this.#line = null;
     this.#running = false;
-    this.#saveEndpoint = null;
   }
 
   /** `events` without the `open` requests the launched run did not make,
@@ -57,7 +57,6 @@ export class ToolLaunchLatch {
         case 'commandFinish':
         case 'promptStart':
         case 'promptEnd':
-          this.#saveEndpoint = null;
           this.#running = false;
           this.#line = null;
           break;

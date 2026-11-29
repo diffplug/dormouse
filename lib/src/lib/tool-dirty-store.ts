@@ -27,7 +27,7 @@ export function getToolDirtySnapshot(): ReadonlyMap<string, boolean> {
 
 export function recordToolDirty(id: string, value: boolean | null): void {
   if (value === true) dirtyRevisions.set(id, ++revision);
-  else dirtyRevisions.delete(id);
+  else if (value === null) dirtyRevisions.delete(id);
   if (getToolDirty(id) === value) return;
   if (value === null) dirty.delete(id);
   else dirty.set(id, value);
