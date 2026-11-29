@@ -37,9 +37,11 @@ Source of truth: `runFileViewer` in `dor-tools-builtin/src/file-viewer.ts`; `fil
 
 **Must preserve document permissions on replacement.** Drafts sit beside the document (POSIX `0600`, then the document's mode; Windows inherits the directory ACL), and on Windows the replaced original is backed up there too. **Must keep the draft and backup when replacement is unconfirmed** and report their location: failure can mean partial replacement or a commit before its reply. (rationale)
 
-**Must report dirty state immediately to the containing iframe and in order through OSC 367** (`docs/specs/dor-tool.md` → Unsaved changes), and answer the host's iframe save channel (`docs/specs/dor-tool.md` → Closing unsaved Tools).
+**Must report dirty state immediately to the containing iframe and in order through OSC 367** (`docs/specs/dor-tool.md` → Unsaved changes), and answer the iframe save channel for a host that cannot send the save request (`docs/specs/dor-tool.md` → Closing unsaved Tools).
 
-Source of truth: `saveText` / `StorePath` in `dor-tools-builtin/src/editor-routes.ts`; `replaceEditable` in `dor-tools-builtin/src/editable-file.ts`; `dor-tools-builtin/viewer/editor.ts`. Tests: `dor-tools-builtin/test/atomic-save.test.mjs`.
+**Must announce `save` only for an editable document and answer the host's save request through its pages**, which hold the edits (rationale): each page its Node viewer marks, never the playground's, keeps one save poll open, saves when asked, and reports the outcome on its next poll. **Must reply clean only when every page asked ends clean**, a page connecting mid-request included, else dirty with the first error; **and an error, never clean, when no page connects within a short grace or one asked misses the host's deadline** (`TOOL_SAVE_TIMEOUT_MS`).
+
+Source of truth: `saveText` / `StorePath` in `dor-tools-builtin/src/editor-routes.ts`; `replaceEditable` in `dor-tools-builtin/src/editable-file.ts`; `hostSaves` in `dor-tools-builtin/src/host-save.ts`; `documentSession` in `dor-tools-builtin/viewer/document-session.ts`; `dor-tools-builtin/viewer/editor.ts`. Tests: `dor-tools-builtin/test/atomic-save.test.mjs`.
 
 ## Markdown editor
 
