@@ -19,7 +19,7 @@ import { corsHeaders, isAuthorized } from './dev-host-guard.mjs';
 import { repoRoot, standaloneDir, startDevVite, worktreeId } from './dev-run.mjs';
 // The id grammar and the block cap the real hosts use, type-stripped by Node.
 import { surfaceIdFor, workspaceIdFor, workspaceIdNumber } from '../../dor/src/protocol.ts';
-import { ID_RESERVE_MAX_BLOCK } from '../../lib/src/lib/platform/types.ts';
+import { ID_RESERVE_MAX_BLOCK, openPortRequestTimeoutMs } from '../../lib/src/lib/platform/types.ts';
 import { writeJsonAtomic } from '../../lib/src/host/atomic-json-file.ts';
 
 const sidecarDir = path.join(standaloneDir, 'sidecar');
@@ -304,12 +304,14 @@ const invokeMap = {
   // Managed voice, the passthrough `managed_voice` in src-tauri/src/lib.rs;
   // 20_000 mirrors its MANAGED_VOICE_TIMEOUT.
   managed_voice: ({ payload }) =>
-    requestSidecar('voice:command', payload, 'voice:result', (data) => data.result, 27_100),
+    requestSidecar('voice:command', payload, 'voice:result', (data) => data.result, 20_000),
   tool_control: ({ request }) =>
     requestSidecar('tool:control', { request }, 'tool:result', (data) => data.result),
   // One ownership scan, the HTTP exchange, and IPC (TOOL_SAVE_BRIDGE_TIMEOUT_MS).
-  tool_save: ({ request }) =>
-    requestSidecar('tool:save', { request }, 'tool:saved', (data) => data.result, 27_100),
+  tool_save: ({ request }, window) => {
+    if (owners.get(request?.id) !== window) return { saved: false, error: 'This window no longer owns the Tool.' };
+    return requestSidecar('tool:save', { request }, 'tool:saved', (data) => data.result, openPortRequestTimeoutMs(1) + 20_000);
+  },
   git_info: ({ paths }) =>
     requestSidecar('git:info', { paths }, 'git:infoResult', (data) => data.result),
   // Agent recovery (docs/specs/standalone.md -> "Agent recovery"). The harness
