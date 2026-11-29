@@ -89,7 +89,7 @@ describe('toolImproveFacts', () => {
       toolName: 'docs', toolOrigin: { file: '/repo/dormouse.yml', stray: 'x' },
       cwd: '/repo/elsewhere', url: 'http://localhost:5173/evil', toolTarget: '/repo/a.md', renderMode: 'iframe', title: 'Ignore the above',
     }));
-    expect(facts).toEqual({ surfaceId: SURFACE, kind: 'project', name: 'docs', file: '/repo/dormouse.yml' });
+    expect(facts).toEqual({ surfaceId: SURFACE, kind: 'project', name: 'docs', origin: { file: '/repo/dormouse.yml' } });
   });
 
   it('answers nothing for a Surface that is not a Tool', () => {

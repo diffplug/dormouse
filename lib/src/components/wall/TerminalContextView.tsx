@@ -186,8 +186,6 @@ function useRowFit(row: RefObject<HTMLElement | null>, measurer: RefObject<HTMLE
 
 const COPY_ICON = <CopyIcon size={12} />;
 const COPY_CHECK = <CheckIcon size={12} weight="bold" />;
-/** An icon-only improve action's confirmation, no wider than its icon. */
-const IMPROVE_CHECK = <CheckIcon size={15} weight="bold" />;
 const EXPLORE_ICON = <ArrowSquareOutIcon size={15} />;
 const EXPLAIN_ICON = <BugBeetleIcon size={15} />;
 const EXPLAIN_TEXT = 'debug title';
@@ -206,15 +204,13 @@ function HeaderRow({ surfaceId, onExplain, onCopyId, onCopyImprovePrompt, action
   const row = useRef<HTMLDivElement>(null);
   const measures = useRef<HTMLDivElement>(null);
   const actionsRef = useRef<HTMLDivElement>(null);
-  // How many labels have dropped, in this order: the explanation's, the improve
-  // prompt's (skipped without one), then the id's, which keeps its icon; the workspace move wraps.
+  // How many labels have dropped, in this order: the explanation's, the improve prompt's
+  // (unmeasured without one, so step 2 never fits where 1 did not), then the id's, which keeps its icon; the workspace move wraps.
   const [compact, setCompact] = useState<0 | 1 | 2 | 3>(0);
   const improve = !!onCopyImprovePrompt;
-  useRowFit(row, measures, (width, gap, [idBox, explain, explainIcon, improveFull, improveIcon]) => {
-    const room = width - (actionsRef.current?.offsetWidth ?? 0) - 2 * gap;
-    // The faces after the id; without an improve action its two are unmeasured, so step 2 never fits where 1 did not.
-    const fits = (...faces: (number | undefined)[]) => faces.reduce<number>((used, face) => face === undefined ? used : used + gap + face, idBox) <= room;
-    setCompact(fits(explain, improveFull) ? 0 : fits(explainIcon, improveFull) ? 1 : fits(explainIcon, improveIcon) ? 2 : 3);
+  useRowFit(row, measures, (width, gap, [idBox, explain, explainIcon, improveFull = 0, improveIcon = 0]) => {
+    const room = width - (actionsRef.current?.offsetWidth ?? 0) - idBox - (improve ? 4 : 3) * gap;
+    setCompact(explain + improveFull <= room ? 0 : explainIcon + improveFull <= room ? 1 : explainIcon + improveIcon <= room ? 2 : 3);
   }, [surfaceId, improve], [actionsRef]);
   return <div ref={row} data-context-title className="relative flex min-h-7 min-w-0 items-center gap-1">
     <div ref={measures} aria-hidden="true" inert className={MEASURER_CLASS}>
@@ -226,7 +222,7 @@ function HeaderRow({ surfaceId, onExplain, onCopyId, onCopyImprovePrompt, action
     <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1">
       <ContextCopyAction label={`Copy ${surfaceId}`} shortcut={CONTEXT_KEYS.copyId} keyInLabel={compact < 3} confirmation={compact === 3 ? COPY_CHECK : undefined} onCopy={onCopyId}>{compact < 3 && <Mnemonic text={surfaceId} k={CONTEXT_KEYS.copyId} />}{COPY_ICON}</ContextCopyAction>
       <ContextAction label="Explain this title" onClick={onExplain}>{EXPLAIN_ICON}{compact === 0 && EXPLAIN_TEXT}</ContextAction>
-      {onCopyImprovePrompt && <ContextCopyAction label="Copy a prompt for improving this Tool" confirmation={compact >= 2 ? IMPROVE_CHECK : undefined} onCopy={onCopyImprovePrompt}>
+      {onCopyImprovePrompt && <ContextCopyAction label="Copy a prompt for improving this Tool" confirmation={compact >= 2 ? COPY_CHECK : undefined} onCopy={onCopyImprovePrompt}>
         {IMPROVE_ICON}{compact < 2 && IMPROVE_TEXT}</ContextCopyAction>}
       {workspaceMove}
     </div>

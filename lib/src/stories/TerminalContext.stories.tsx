@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import type { Meta, StoryObj } from '@storybook/react';
-import { expect, within, userEvent, waitFor } from 'storybook/test';
+import { expect, within, userEvent } from 'storybook/test';
 import { FrameCornersIcon, XIcon } from '@phosphor-icons/react';
 import { PANE_HEADER_HEIGHT_PX } from '../components/design';
 import { placeTerminalContext, type ContextSide } from '../components/wall/terminal-context-placement';
@@ -189,19 +189,6 @@ const meta = {
       const properties = panel.querySelector<HTMLElement>('[data-context-properties]')!;
       expect(properties.scrollHeight).toBeLessThanOrEqual(properties.clientHeight + 1);
       expect(bounds.height).toBeLessThan(args.paneHeight ?? 680);
-      // Only a Tool's properties offer the improve prompt, which confirms its copy in place.
-      const improve = within(panel).queryByRole('button', { name: 'Copy a prompt for improving this Tool' });
-      await expect(!!improve).toBe(!!args.tool);
-      if (improve) {
-        const face = improve.getBoundingClientRect().width;
-        await userEvent.click(improve);
-        const status = within(improve).getByRole('status');
-        await expect(status.querySelector('svg')).not.toBeNull();
-        expect(improve.getBoundingClientRect().width).toBe(face);
-        // Snapshot the resting face, not the confirmation.
-        improve.blur();
-        await waitFor(() => expect(status).toBeEmptyDOMElement(), { timeout: 3000 });
-      }
     }
   },
 } satisfies Meta<typeof TerminalContextStory>;

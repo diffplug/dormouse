@@ -23,7 +23,6 @@ import type {
   SurfaceKind,
   SurfacePort,
   SurfaceView,
-  ToolOrigin,
   WorkspaceRow,
   WorkspaceScopedFlags,
 } from './types.js';
@@ -439,21 +438,13 @@ function renderSurfaceJson(
     ...(surface.preview ? { preview: true } : {}),
     ...(surface.toolName !== undefined ? { tool_name: surface.toolName } : {}),
     ...(surface.toolScope !== undefined ? { tool_scope: surface.toolScope } : {}),
-    ...(surface.toolOrigin ? { tool_origin: toolOriginJson(surface.toolOrigin) } : {}),
+    ...(surface.toolOrigin ? { tool_origin: { file: surface.toolOrigin.file, entry: surface.toolOrigin.entry, imported_by: surface.toolOrigin.importedBy } } : {}),
     ...(includePorts && hasTerminal(surface.kind)
       ? { ports: (surface.ports ?? []).map(renderPortJson) }
       : {}),
     // Only a cross-Workspace listing carries it; within one Workspace the
     // top-level `workspace_id` already says which.
     ...(surface.workspaceId ? { workspace_id: surface.workspaceId } : {}),
-  };
-}
-
-function toolOriginJson(origin: ToolOrigin): Record<string, unknown> {
-  return {
-    file: origin.file,
-    ...(origin.entry !== undefined ? { entry: origin.entry } : {}),
-    ...(origin.importedBy !== undefined ? { imported_by: origin.importedBy } : {}),
   };
 }
 

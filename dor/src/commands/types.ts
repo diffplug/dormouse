@@ -107,9 +107,8 @@ export interface Surface {
   workspaceId?: string;
 }
 
-/** The `dormouse.yml` that declared a Tool (`docs/specs/dor-tool.md` ->
- *  Persistence and hosts), and for an imported user Tool the user file that
- *  imports it. */
+/** The `dormouse.yml` that declared a Tool, and for an imported user Tool the
+ *  user file that imports it. */
 export interface ToolOrigin {
   /** Absolute path of the declaring file, as the host's lookup answered it:
    *  for an import, the imported file. */

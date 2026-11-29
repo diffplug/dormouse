@@ -2,7 +2,7 @@
 import { act } from 'react';
 import { paneWebviewsOccluded } from '../../lib/pane-webview-occlusion';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { contextTeeth, teethSlots, TerminalContextView, type TerminalContextViewProps } from './TerminalContextView';
 import { TERMINAL_CONTEXT_TEETH_PX } from '../design';
 import { TerminalPaneHeader } from './TerminalPaneHeader';
@@ -47,6 +47,7 @@ afterEach(() => { if (vi.isFakeTimers()) act(() => { vi.advanceTimersByTime(20);
 const render = () => act(() => root.render(<TerminalContextView {...props} />));
 const button = (label: string) => container.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!;
 const click = async (label: string) => { await act(async () => button(label).click()); };
+const IMPROVE = 'Copy a prompt for improving this Tool';
 
 it('shows static context and initial details together when layout animation is disabled', () => {
   cfg.layout.animate = false;
@@ -146,7 +147,7 @@ it('moves trailing actions into the dropdown on resize and dispatches hidden act
   } finally { client.mockRestore(); offset.mockRestore(); vi.unstubAllGlobals(); }
 });
 
-it('drops the title explanation label, then compacts the Surface id, as the header narrows', () => {
+it('drops the title explanation label, then a Tool\'s improve label, then compacts the Surface id, as the header narrows', async () => {
   let width = 460;
   const observers = new Set<() => void>();
   vi.stubGlobal('ResizeObserver', class {
@@ -154,63 +155,32 @@ it('drops the title explanation label, then compacts the Surface id, as the head
     observe() {} disconnect() {} unobserve() {}
   });
   const client = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function(this: HTMLElement) { return this.hasAttribute('data-context-title') ? width : 0; });
-  // Ten pixels a character, twenty an icon: ref 110, explanation 130 or 20 bare, aux switch 140, close 20.
+  // Ten pixels a character, twenty an icon: ref 110, explanation 130 or 20 bare, improve 90 or 20 bare, aux switch 140, close 20.
   const offset = vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function(this: HTMLElement) {
     return (this.textContent?.length ?? 0) * 10 + this.querySelectorAll('svg').length * 20;
   });
-  const resize = (next: number) => act(() => { width = next; observers.forEach(notify => notify()); });
+  const faces = () => ['Copy surface:3', 'Explain this title', IMPROVE].map(label => button(label)?.textContent);
+  const narrow = (steps: [number, (string | undefined)[]][]) => {
+    for (const [next, expected] of steps) {
+      act(() => { width = next; observers.forEach(notify => notify()); });
+      expect(faces(), `at ${next}`).toEqual(expected);
+    }
+  };
   try {
     render();
-    expect(button('Explain this title').textContent).toBe('debug title');
-    expect(button('Copy surface:3').textContent).toBe('surface:3');
-    resize(340);
-    expect(button('Explain this title').textContent).toBe('');
-    expect(button('Copy surface:3').textContent).toBe('surface:3');
-    resize(280);
-    expect(button('Copy surface:3').textContent).toBe('');
-    resize(460);
-    expect(button('Explain this title').textContent).toBe('debug title');
-    expect(button('Copy surface:3').textContent).toBe('surface:3');
-  } finally { client.mockRestore(); offset.mockRestore(); vi.unstubAllGlobals(); }
-});
-
-it('drops the title explanation label, then the improve label, then compacts the Surface id, as a Tool header narrows', async () => {
-  let width = 340;
-  const observers = new Set<() => void>();
-  vi.stubGlobal('ResizeObserver', class {
-    constructor(callback: () => void) { observers.add(callback); }
-    observe() {} disconnect() {} unobserve() {}
-  });
-  const client = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function(this: HTMLElement) { return this.hasAttribute('data-context-title') ? width : 0; });
-  // As above: ref 110, explanation 130 or 20 bare, improve 90 or 20 bare, aux switch 140, close 20.
-  const offset = vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function(this: HTMLElement) {
-    return (this.textContent?.length ?? 0) * 10 + this.querySelectorAll('svg').length * 20;
-  });
-  const resize = (next: number) => act(() => { width = next; observers.forEach(notify => notify()); });
-  const faces = () => ['Copy surface:3', 'Explain this title', IMPROVE].map(label => button(label).textContent);
-  try {
-    render();
-    expect(['Copy surface:3', 'Explain this title'].map(label => button(label).textContent)).toEqual(['surface:3', '']);
+    expect(faces()).toEqual(['surface:3', 'debug title', undefined]);
+    narrow([[340, ['surface:3', '', undefined]], [280, ['', '', undefined]], [340, ['surface:3', '', undefined]]]);
     // Gaining the action re-fits the row with it measured.
     props.onCopyImprovePrompt = vi.fn(async () => {});
     render();
     expect(faces()).toEqual(['surface:3', '', '']);
-    resize(490);
-    expect(faces()).toEqual(['surface:3', 'debug title', 'improve']);
-    resize(489);
-    expect(faces()).toEqual(['surface:3', '', 'improve']);
-    resize(380);
-    expect(faces()).toEqual(['surface:3', '', 'improve']);
-    resize(379);
-    expect(faces()).toEqual(['surface:3', '', '']);
-    resize(310);
-    expect(faces()).toEqual(['surface:3', '', '']);
-    resize(309);
-    expect(faces()).toEqual(['', '', '']);
-    resize(490);
-    expect(faces()).toEqual(['surface:3', 'debug title', 'improve']);
+    narrow([
+      [490, ['surface:3', 'debug title', 'improve']], [489, ['surface:3', '', 'improve']],
+      [380, ['surface:3', '', 'improve']], [379, ['surface:3', '', '']],
+      [310, ['surface:3', '', '']], [309, ['', '', '']],
+      [490, ['surface:3', 'debug title', 'improve']], [379, ['surface:3', '', '']],
+    ]);
     // Bare, it confirms with the check alone, keeping its width.
-    resize(379);
     await click(IMPROVE);
     expect(button(IMPROVE).querySelector('[role="status"] svg')).not.toBeNull();
     expect(button(IMPROVE).textContent).toBe('');
@@ -505,8 +475,6 @@ it('uses the Tool primary terminal without creating an aux terminal or offering 
   openAux.mockRestore(); terminal.mockRestore(); focusSurface.mockRestore();
 });
 
-const IMPROVE = 'Copy a prompt for improving this Tool';
-
 it('offers the improve prompt only when given one, confirming a copy and reporting a failure', async () => {
   render();
   expect(button(IMPROVE)).toBeNull();
@@ -521,23 +489,13 @@ it('offers the improve prompt only when given one, confirming a copy and reporti
   expect(container.querySelector('[data-context-diagnostic]')?.textContent).toBe('Could not copy to clipboard');
 });
 
-describe('a Tool\'s improve prompt', () => {
+it('copies a Tool\'s improve prompt for that Surface and nothing the running Tool said', async () => {
   const id = 'improve-tool';
   const params = { surfaceType: 'tool', command: 'node server.js', toolName: 'docs', toolRender: 'iframe', toolPort: 'announced',
     toolOrigin: { file: '/work/repo/dormouse.yml' }, cwd: '/work/repo' };
-  let written: string[];
-  let fails = false;
-  beforeEach(() => {
-    written = [];
-    fails = false;
-    Object.assign(getPlatform(), { writeClipboardText: vi.fn(async (text: string) => { if (fails) throw new Error('denied'); written.push(text); }) });
-  });
-  afterEach(() => {
-    act(() => terminalRegistry.removeTerminalPaneState(id));
-    clearToolAnnounce(id);
-  });
-
-  it('copies the builder\'s text for that Surface and nothing the running Tool said', async () => {
+  const write = vi.fn(async (_text: string) => {});
+  Object.assign(getPlatform(), { writeClipboardText: write });
+  try {
     // Everything a running Tool or its page can set: an announced path and name, a title, a reported directory.
     act(() => {
       recordToolAnnounce(id, parseToolAnnounce('serve;{"port":5173,"path":"/AnnouncedPath","name":"AnnouncedName"}')!);
@@ -550,26 +508,17 @@ describe('a Tool\'s improve prompt', () => {
     await act(async () => root.render(<TerminalContext id={id} mode="properties" tool params={params} />));
     expect(container.textContent).toContain('/ReportedDirectory');
     await click(IMPROVE);
-    expect(written).toEqual([toolImprovePrompt(toolImproveFacts(id, params)!)]);
-    expect(written[0]).toContain(`\`${id}\``);
-    expect(written[0]).toContain('/work/repo/dormouse.yml');
-    for (const leaked of ['AnnouncedPath', 'AnnouncedName', 'TitleCandidate', 'ReportedDirectory', '5173']) expect(written[0]).not.toContain(leaked);
+    const [[written]] = write.mock.calls;
+    expect(written).toBe(toolImprovePrompt(toolImproveFacts(id, params)!));
+    expect(written).toContain(`\`${id}\``);
+    expect(written).toContain('/work/repo/dormouse.yml');
+    for (const leaked of ['AnnouncedPath', 'AnnouncedName', 'TitleCandidate', 'ReportedDirectory', '5173']) expect(written).not.toContain(leaked);
     await click('Explain this title');
     expect(container.querySelector('[role="dialog"]')?.textContent).toContain('TitleCandidate');
-  });
-
-  it('reports a clipboard failure in the context', async () => {
-    fails = true;
-    await act(async () => root.render(<TerminalContext id={id} mode="properties" tool params={params} />));
-    await click(IMPROVE);
-    expect(container.querySelector('[data-context-diagnostic]')?.textContent).toBe('Could not copy to clipboard');
-  });
-
-  it('is absent from a context with an aux terminal', async () => {
-    await act(async () => root.render(<TerminalContext id={id} mode="properties" params={{ surfaceType: 'terminal', command: 'node server.js' }} />));
-    expect(button(`Copy ${id}`)).not.toBeNull();
-    expect(button(IMPROVE)).toBeNull();
-  });
+  } finally {
+    act(() => terminalRegistry.removeTerminalPaneState(id));
+    clearToolAnnounce(id);
+  }
 });
 
 it('offers Keep open only for a preview slot, as a focusable button that keeps focus in the context', async () => {

@@ -5,21 +5,15 @@
  * it. Its announcements, title, page, output, and reported directory never
  * reach it.
  */
-import { printableExact } from 'dor/commands/terminal-text';
-import { isToolOrigin } from '../../lib/platform/tool-types';
-import { isToolParams } from './browser-surface';
+import type { ToolOrigin } from 'dor/commands/types';
+import { escapeControl, printableExact } from 'dor/commands/terminal-text';
+import { isToolParams, toolListIdentity } from './browser-surface';
 import { toolHandlerName } from './tool-navigation';
 
-/** The `dor skill` topic that teaches Dor Tools. */
-const TOOLS_SKILL_COMMAND = 'dor skill tools';
-const ISSUES_URL = 'https://github.com/diffplug/dormouse/issues';
-
-/** Everything the prompt may say, and nothing else. */
+/** Everything the prompt may say, and nothing else. `origin` is absent only
+ *  for a Tool restored from before origins were kept. */
 export type ToolImproveFacts = { surfaceId: string } & (
-  /** `file` is absent only for a Tool restored from before origins were kept.
-   *  An import, always a user Tool, adds `importedBy`, and `entry`, its name in
-   *  `file`, only where that differs from `name`. */
-  | { kind: 'project' | 'user'; name: string; file?: string; entry?: string; importedBy?: string }
+  | { kind: 'project' | 'user'; name: string; origin?: ToolOrigin }
   | { kind: 'builtin'; name: string }
   | { kind: 'anonymous'; command: string }
 );
@@ -28,30 +22,26 @@ export type ToolImproveFacts = { surfaceId: string } & (
  *  launch answer; null for any other Surface. */
 export function toolImproveFacts(surfaceId: string, params: unknown): ToolImproveFacts | null {
   if (!isToolParams(params)) return null;
-  const { toolName: name, toolScope: scope, toolOrigin: origin, command } = params;
-  if (typeof name !== 'string') return typeof command === 'string' ? { surfaceId, kind: 'anonymous', command } : null;
+  const { toolName: name, toolScope: kind = 'project', toolOrigin: origin } = toolListIdentity(params);
+  if (name === undefined) return typeof params.command === 'string' ? { surfaceId, kind: 'anonymous', command: params.command } : null;
   // The handler name an `open` rule and `dor open --tool` take, not the kind the params hold.
-  if (scope === 'builtin') return { surfaceId, kind: 'builtin', name: toolHandlerName(scope, name) ?? name };
-  const kind = scope === 'user' ? 'user' : 'project';
-  if (!isToolOrigin(origin)) return { surfaceId, kind, name };
-  const { file, entry, importedBy } = origin;
-  if (kind === 'project' || importedBy === undefined) return { surfaceId, kind, name, file };
-  return { surfaceId, kind, name, file, importedBy, ...(entry !== undefined ? { entry } : {}) };
+  if (kind === 'builtin') return { surfaceId, kind, name: toolHandlerName(kind, name) ?? name };
+  return { surfaceId, kind, name, origin };
 }
 
 /** Code-quoted, with every control and format character and any backtick
  *  spelled out, so one fact stays one line and one span. */
-const code = (text: string) => `\`${printableExact(text).replace(/`/g, '\\u0060')}\``;
+const code = (text: string) => `\`${printableExact(text).replace(/`/g, escapeControl)}\``;
 
 function factLines(facts: ToolImproveFacts): string[] {
   const surface = `It is running in Surface ${code(facts.surfaceId)}: read its terminal and look at its page there to judge your work.`;
-  const skill = `Run ${code(TOOLS_SKILL_COMMAND)} first: it explains how Dor Tools work, and how to see, drive, and reload this one.`;
+  const skill = 'Run `dor skill tools` first: it explains how Dor Tools work, and how to see, drive, and reload this one.';
   switch (facts.kind) {
     case 'builtin': return [
       `This is ${code(facts.name)}, a Dor Tool built into Dormouse, running in Surface ${code(facts.surfaceId)}.`,
       'It cannot be edited in place. The two ways to change it:',
-      `- Write a user Tool of my own and select it with an \`open\` rule in my user dormouse.yml. \`dor tool --list\` prints that file's path; ${code(TOOLS_SKILL_COMMAND)} explains Tools, and \`dor open --help\` open rules.`,
-      `- Or file an issue at ${ISSUES_URL}.`,
+      '- Write a user Tool of my own and select it with an `open` rule in my user dormouse.yml. `dor tool --list` prints that file\'s path; `dor skill tools` explains Tools, and `dor open --help` open rules.',
+      '- Or file an issue at https://github.com/diffplug/dormouse/issues.',
     ];
     case 'anonymous': return [
       'This is an anonymous Dor Tool running in Dormouse: no dormouse.yml declares it.',
@@ -59,15 +49,18 @@ function factLines(facts: ToolImproveFacts): string[] {
       surface,
       `Declaring it in a dormouse.yml gives it a name and a home. ${skill}`,
     ];
-    default: return [
-      `This is a Dor Tool running in Dormouse: ${code(facts.name)}, a ${facts.kind} Tool.`,
-      facts.file !== undefined
-        ? `It is declared in ${code(facts.file)} → ${code(`tools.${facts.entry ?? facts.name}`)}.`
-        : `It is declared as ${code(`tools.${facts.name}`)} in a dormouse.yml this Surface did not record; \`dor tool --list\` shows which.`,
-      ...(facts.importedBy !== undefined ? [`It is imported as ${code(facts.name)} by ${code(facts.importedBy)}.`] : []),
-      surface,
-      skill,
-    ];
+    default: {
+      const { name, origin } = facts;
+      return [
+        `This is a Dor Tool running in Dormouse: ${code(name)}, a ${facts.kind} Tool.`,
+        origin
+          ? `It is declared in ${code(origin.file)} → ${code(`tools.${origin.entry ?? name}`)}.`
+          : `It is declared as ${code(`tools.${name}`)} in a dormouse.yml this Surface did not record; \`dor tool --list\` shows which.`,
+        ...(origin?.importedBy !== undefined ? [`It is imported as ${code(name)} by ${code(origin.importedBy)}.`] : []),
+        surface,
+        skill,
+      ];
+    }
   }
 }
 
