@@ -93,3 +93,12 @@ export type ToolControlResult =
   | { status: 'browser-config'; config: BrowserViewportConfig }
   | { status: 'list'; listing: ToolListResponse }
   | { status: 'open-handlers'; handlers: OpenHandlersResponse };
+
+/** The `saveTool` request (`docs/specs/dor-tool.md` -> Closing unsaved Tools):
+ *  the Session whose Tool to save, the announced port it serves on, and its
+ *  announced `save` path. The host re-checks all three before any request. */
+export interface ToolSaveRequest { id: string; port: number; path: string }
+
+/** Saved, or why not. `dirty` is the Tool's own answer when it gave a valid
+ *  one, which the renderer records as the save channel's `saved` does. */
+export type ToolSaveResult = { saved: true } | { saved: false; error: string; dirty?: boolean };

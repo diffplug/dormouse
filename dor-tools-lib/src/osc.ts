@@ -26,6 +26,9 @@ export type ToolAnnounce = {
   port: number | null;
   /** Same-origin path/query for the discovered port; never an authority. */
   path?: string;
+  /** Same-origin path/query on the same port where the host POSTs a save
+   *  request (`toolSaveReply`); never an authority. */
+  save?: string;
   /** Reserved announced-name title candidate; currently retained but inert. */
   name: string | null;
   /** Re-key request. Never dedupes — a runtime re-key only re-labels its own
@@ -90,6 +93,7 @@ export function parseToolAnnounce(content: string): ToolAnnounce | null {
   const announce: ToolAnnounce = {
     port: readPort(record.port),
     ...(validToolServePath(record.path) ? { path: record.path } : {}),
+    ...(validToolServePath(record.save) ? { save: record.save } : {}),
     name: sanitize(record.name, NAME_LIMIT),
     key: readKey(record.key),
     dehydrate: record.dehydrate === true,
@@ -166,6 +170,9 @@ export interface ServeOptions {
   port?: number;
   /** The same-origin path to open on `port`. */
   path?: string;
+  /** The same-origin path on `port` the host POSTs a save request to. Put an
+   *  unguessable token in it: any local page can reach a loopback port. */
+  save?: string;
   /** Safe to stop: args alone restart this run, and it may emit
    *  `dehydrateSequence` on the graceful-stop signal (Ctrl+C / `SIGINT`). */
   dehydrate?: boolean;
@@ -179,9 +186,10 @@ export interface ServeOptions {
  * frame and, optionally, the same-origin path to open on it, whether the host
  * may stop it while idle, and a runtime re-key. Throws on a value the host
  * would ignore. */
-export function serveSequence({ port, path, dehydrate, persist, key }: ServeOptions): string {
+export function serveSequence({ port, path, save, dehydrate, persist, key }: ServeOptions): string {
   if (port !== undefined && readPort(port) === null) throw new RangeError(`not a TCP port: ${port}`);
   if (path !== undefined && (port === undefined || !validToolServePath(path))) throw new RangeError(`not a same-origin path: ${JSON.stringify(path)}`);
+  if (save !== undefined && (port === undefined || !validToolServePath(save))) throw new RangeError(`not a same-origin save path: ${JSON.stringify(save)}`);
   if (dehydrate !== undefined && typeof dehydrate !== 'boolean') throw new TypeError('dehydrate must be a boolean');
   if (persist !== undefined && persist !== 'respawn' && persist !== 'never') throw new RangeError(`not a persist policy: ${JSON.stringify(persist)}`);
   // The host drops a whole key on one bad element and cleans the rest, so only
@@ -190,6 +198,7 @@ export function serveSequence({ port, path, dehydrate, persist, key }: ServeOpti
   if (port === undefined && dehydrate !== true && persist === undefined && key === undefined) throw new RangeError('a serve announcement must state a port, a key, or how the Tool stops');
   return sequence('serve', {
     ...(port !== undefined ? { port } : {}), ...(path !== undefined ? { path } : {}),
+    ...(save !== undefined ? { save } : {}),
     ...(dehydrate !== undefined ? { dehydrate } : {}), ...(persist !== undefined ? { persist } : {}),
     ...(key !== undefined ? { key } : {}), v: 1,
   });
@@ -255,6 +264,40 @@ function escapeC1(raw: string): string {
  * means start from args alone, never fail. */
 export function readDehydrated<T = unknown>(value: string | undefined): T | null {
   return typeof value === 'string' ? dehydratedState(`dehydrate;${value}`) as T | null : null;
+}
+
+/** The body the host POSTs, as `application/json`, to a Tool's announced
+ *  `save` path on its serving port. */
+export const TOOL_SAVE_REQUEST = { v: 1 } as const;
+
+/** The longest reply body, in UTF-8 bytes, a host reads; a longer one is not
+ *  a save reply. */
+export const TOOL_SAVE_REPLY_LIMIT = 4096;
+const SAVE_ERROR_LIMIT = 1000;
+
+/** A Tool's answer to the save request, sent with a 2xx status. Saved only
+ *  when `dirty` is false and there is no `error`. */
+export interface ToolSaveReply { dirty: boolean; error?: string }
+
+/** Parse a save reply body, sanitizing its error text for display; null for
+ *  anything else, another version included — never throws. */
+export function parseToolSaveReply(body: string): ToolSaveReply | null {
+  if (typeof body !== 'string' || body.length > TOOL_SAVE_REPLY_LIMIT) return null;
+  let record: unknown;
+  try { record = JSON.parse(body); } catch { return null; }
+  if (!isRecord(record) || record.v !== 1 || typeof record.dirty !== 'boolean'
+    || (record.error !== undefined && typeof record.error !== 'string')) return null;
+  return { dirty: record.dirty, ...(typeof record.error === 'string' ? { error: sanitizeText(record.error, SAVE_ERROR_LIMIT) ?? 'Save failed.' } : {}) };
+}
+
+/** The reply body a Tool answers the save request with. Throws on a value the
+ *  host would refuse. */
+export function toolSaveReply({ dirty, error }: ToolSaveReply): string {
+  if (typeof dirty !== 'boolean') throw new TypeError('dirty must be a boolean');
+  if (error !== undefined && typeof error !== 'string') throw new TypeError('error must be a string');
+  const body = JSON.stringify({ v: 1, dirty, ...(error === undefined ? {} : { error }) });
+  if (new TextEncoder().encode(body).length > TOOL_SAVE_REPLY_LIMIT) throw new RangeError('save reply exceeds its size limit');
+  return body;
 }
 
 function sequence(verb: string, payload: object, encode: (raw: string) => string = raw => raw): string {
