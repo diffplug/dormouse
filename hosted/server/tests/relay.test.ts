@@ -698,6 +698,26 @@ test("another account's session sees, proves with, and retires none of this acco
   expect(await f.mint(laptopB.token)).toMatchObject({ status: 403, json: { error: NOT_ENTITLED_ERROR } });
 });
 
+test("setup/begin names the passkey by the account's email only once it is verified", async ({ onTestFinished }) => {
+  const f = await fixture();
+  onTestFinished(f.close);
+  // A provider-only account, entitled by a subscription: its email is pgstencil's unverified placeholder.
+  const owner = await f.account(`${randomUUID()}@identity.pgstencil.invalid`, false);
+  await f.sql(`INSERT INTO pgstencil_billing.accounts (owner_id, email, created_at) VALUES ($1, 'm@example.test', now())`, [owner]);
+  await f.sql(
+    `INSERT INTO pgstencil_billing.subscriptions (id, owner_id, price_id, status, period_end, cancel_at_period_end, updated_at)
+    VALUES ('sub_email', $1, 'price_monthly', 'active', now() + interval '1 day', false, now())`,
+    [owner],
+  );
+  const laptop = await f.burrow(owner);
+  const begin = () => f.setupToken(laptop.token).then((setupToken) => f.call("POST", API_ROUTES.setupBegin, { body: { setupToken } }));
+  const unverified = await begin();
+  expect(unverified.status).toBe(200);
+  expect(unverified.json).not.toHaveProperty("accountEmail");
+  await f.sql(`UPDATE "user" SET email = 'verified@example.test', "emailVerified" = true WHERE id = $1`, [owner]);
+  expect((await begin()).json).toMatchObject({ accountEmail: "verified@example.test" });
+});
+
 test("the entitlement is rechecked on every Burrow request and every setup redemption", async ({
   onTestFinished,
 }) => {
