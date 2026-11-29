@@ -4,7 +4,7 @@ Read this when you are asked to create a Dor Tool or to improve a running one. I
 
 ## What a Tool is for
 
-A Tool gives the user, an agent, or both a web UI that is pleasant to use. It may back that UI with a terminal program that is cheap in tokens for an agent, and it may build itself from source on every run, so that changing it is a matter of editing that source. A Tool has up to three faces:
+A Tool gives the {user, agent, or both} a web UI that is pleasant to use. It may back that UI with a terminal program that is cheap in tokens for an agent, and it may build itself from source on every run, so that changing it is a matter of editing that source. A Tool has up to three faces:
 
 - the page a person uses;
 - the same page as an agent drives it, through a snapshot of its accessibility tree;
@@ -17,17 +17,27 @@ A Tool is an entry under `tools:` in a `dormouse.yml`. `dor tool --list` prints 
 ```yaml
 tools:
   # Review board for this repo's fixtures. Agents: `node board.mjs --json` in this folder prints the same data as text.
+  # NOTE: this comment (the one above a tool's name) is parsed as the tool's description
+  #       and is displayed in `dor tool --list`. State the tool's high-level purpose.
   board:
     run: [node, $HERE/board.mjs, $ARGS]
-    render: agent-browser-screencast   # or iframe (the default), playwright-screencast
-    port: announced                    # the default; or auto
+      # A list may use substitutions; a string is literal shell syntax and takes no arguments.
+      #   $HERE    the directory of this dormouse.yml
+      #   $CWD     the caller's directory
+      #   $TARGET  the one local file or folder argument
+      #   $ARGS    as a whole element, all arguments; without $ARGS or $TARGET they are appended
+      # Any other $NAME is an error.
+    render: agent-browser-screencast
+      # iframe (the default), agent-browser-screencast, or playwright-screencast
+    port: announced
+      # announced (the default) frames nothing until the command announces its port with OSC 367.
+      # auto frames the one port the command opens.
     prespawn_dedupe: [board, $HERE]
+      # The Tool's identity: running it again reveals the running one instead of starting another.
+      # Put $HERE in it so each checkout gets its own.
+    # viewport: pane-sync
+      # Optional: a preset name or dimensions. An iframe Tool takes only pane-sync.
 ```
-
-- `run` is a string, which is literal shell syntax and takes no arguments, or a list, which may use substitutions. In a list, `$HERE` is the directory of the declaring `dormouse.yml`, `$CWD` the caller's directory, and `$TARGET` the one local file or folder argument; an element that is exactly `$ARGS` takes all arguments, and without `$ARGS` or `$TARGET` they are appended. Any other `$NAME` is an error.
-- `prespawn_dedupe` is the Tool's identity: running it again reveals the running one instead of starting another. Put `$HERE` in it so each checkout gets its own.
-- `viewport` takes a preset name or dimensions; an `iframe` Tool takes only `pane-sync`.
-- The comment directly above an entry is what `dor tool --list` shows the next agent. Say what the Tool is for and how an agent should use it.
 
 A Tool kept across projects can live in a clone beside the user file, ideally a git submodule, imported from it. `from` is the clone's directory, relative to the user file or absolute; `tool` names its entry if different. `$HERE` is then the clone; imports need no approval.
 
@@ -105,11 +115,9 @@ printf '\033]367;dehydrate;{"v":1,"state":{"tab":"open"}}\007'
    - A dev server with hot reload needs nothing.
    - If only the page's files changed, reload it (`dor agent-browser --surface <id> reload` for an `agent-browser-screencast` Tool).
    - If the server's code changed, restart it in place, passing its command as words (a list `run` after substitution) and the row's `cwd`:
-
      ```sh
      dor ensure --restart --cwd <cwd> -- <command words>
      ```
-
      It must print `restarted <id>`: the same Surface, still a Tool. If it prints `created`, the command did not match exactly and the new pane is a plain terminal: kill that pane and relaunch as below.
    - If you changed the entry itself (`run`, `render`, `port`), a restart retypes the old command. Relaunch: `dor kill <id> --confirm-if-read <text>`, then `dor tool <name>`, which prints a new id.
 
