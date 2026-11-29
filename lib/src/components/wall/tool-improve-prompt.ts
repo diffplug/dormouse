@@ -3,37 +3,32 @@
  * pastes it into an agent that acts with their authority, so it states only
  * what the host resolved at launch: a running Tool must have no channel into
  * it. Its announcements, title, page, output, and reported directory never
- * reach it.
+ * reach it, nor does an anonymous Tool's command, which its caller chose.
  */
 import type { ToolOrigin } from 'dor/commands/types';
 import { printableExact } from 'dor/commands/terminal-text';
 import { isToolParams, toolListIdentity } from './browser-surface';
 import { toolHandlerName } from './tool-navigation';
 
-/** Everything the prompt may say, and nothing else. An anonymous Tool's
- *  command is its caller's choice, not a lookup's answer, so it is not here. */
+/** Everything the prompt may say, and nothing else. */
 export type ToolImproveFacts = { surfaceId: string } & (
   | { kind: 'project' | 'user'; name: string; origin?: ToolOrigin }
   | { kind: 'builtin'; name: string }
   | { kind: 'anonymous' }
 );
 
-/** The facts a Tool Surface's identity params hold, all of them the host's
- *  launch answer; null for any other Surface. */
+/** The facts a Tool Surface's identity params hold; null for any other Surface. */
 export function toolImproveFacts(surfaceId: string, params: unknown): ToolImproveFacts | null {
   if (!isToolParams(params)) return null;
   const { toolName: name, toolScope: kind = 'project', toolOrigin: origin } = toolListIdentity(params);
   if (name === undefined) return { surfaceId, kind: 'anonymous' };
   // The handler name an `open` rule and `dor open --tool` take, not the kind the params hold.
   if (kind === 'builtin') return { surfaceId, kind, name: toolHandlerName(kind, name) ?? name };
-  // Only a user Tool is imported.
-  return { surfaceId, kind, name, origin: kind === 'user' || !origin ? origin : { file: origin.file } };
+  return { surfaceId, kind, name, origin };
 }
 
-/** Code-quoted with every control and format character spelled out, so one
- *  fact stays one line, and fenced as Markdown does, by one backtick more than
- *  its longest run and padded where it starts or ends with a backtick or a
- *  space, so it stays one span with its backticks as written. */
+/** A Markdown code span with every control and format character spelled out,
+ *  so one fact stays one line and one span, its backticks as written. */
 function code(text: string): string {
   const exact = printableExact(text);
   const fence = '`'.repeat(Math.max(0, ...(exact.match(/`+/g) ?? []).map(run => run.length)) + 1);

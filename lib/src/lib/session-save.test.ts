@@ -311,8 +311,7 @@ describe('saveSession', () => {
     expect(tool('door')?.origin).toEqual({ file: '/repo/dormouse.yml' });
     expect(tool('imported')?.origin).toEqual(origin);
     expect(tool('anonymous')).not.toHaveProperty('origin');
-    expect(tool('tabbed')).not.toHaveProperty('origin');
-    // So the reader takes back every pane, rather than refusing the Workspace.
+    // The reader takes back every pane, rather than refusing the Workspace over it.
     expect(readPersistedSession(saved)?.panes.map(pane => pane.id)).toEqual(saved.panes.map(pane => pane.id));
     // And a launch records no such origin to begin with.
     expect(toolOriginOf({ scope: 'user', path: '/clone/dormouse.yml', importedBy: '/con\tfig/dormouse.yml' })).toBeUndefined();

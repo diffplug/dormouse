@@ -420,7 +420,7 @@ The Tool-specific local boundaries are `docs/specs/security-local.md` → Dor To
 
 **Must persist a preview slot's mark and a Tool's target ([Declaring tools](#declaring-tools)) with its Tool metadata**, so a cold-restored slot is still the slot ([Preview slot](#preview-slot)); a persisted target containing terminal controls is rejected, as argv is.
 
-**Must persist a declared Tool's origin, the `dormouse.yml` that declared it, with its Tool metadata**, plus, for an import, the user file importing it and, where it differs, its name in the imported file. **Never record or save an origin the reader rejects** (a relative or control-bearing path, or a control-bearing or importer-less name): that Tool has none. It is the host lookup's answer, never the renderer's, a request's, or the Tool's; a retarget replaces it; built-in and anonymous Tools have none. `dor list --json` reports it with the Tool's name and scope.
+**Must persist a declared Tool's origin, the `dormouse.yml` that declared it, with its Tool metadata**, plus, for an import, the user file importing it and, where it differs, its name in the imported file. **Never record or save an origin the reader rejects** (a relative or control-bearing path, or a control-bearing or importer-less name). It is the host lookup's answer, never the renderer's, a request's, or the Tool's; a retarget replaces it; built-in and anonymous Tools have none.
 
 **Must retain resolved argv for argument-list Tools and re-quote it for the shell selected at cold restore** (rationale). Literal shell-string commands retain their saved text. Persisted argv containing terminal controls is rejected before any PTY restores.
 

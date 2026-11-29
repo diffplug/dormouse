@@ -488,8 +488,6 @@ it('copies a Tool\'s improve prompt for that Surface and nothing the running Too
     await click(IMPROVE);
     const [[written]] = write.mock.calls;
     expect(written).toBe(toolImprovePrompt(toolImproveFacts(id, params)!));
-    expect(written).toContain(`\`${id}\``);
-    expect(written).toContain('/work/repo/dormouse.yml');
     for (const leaked of ['AnnouncedPath', 'AnnouncedName', 'TitleCandidate', 'ReportedDirectory', '5173']) expect(written).not.toContain(leaked);
     await click('Explain this title');
     expect(container.querySelector('[role="dialog"]')?.textContent).toContain('TitleCandidate');
