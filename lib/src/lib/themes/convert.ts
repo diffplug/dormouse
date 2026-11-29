@@ -37,7 +37,7 @@ export const CONSUMED_VSCODE_KEYS: readonly string[] = [
   'terminal.foreground',
   // Status / dialogs
   'errorForeground',
-  // Inputs (ThemePicker dialog)
+  // Inputs
   'input.background',
   'input.border',
   // Buttons
