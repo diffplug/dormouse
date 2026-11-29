@@ -1858,13 +1858,17 @@ test('list tags the preview slot in text and JSON only', async () => {
 
 test('list reports a Tool\'s declared identity in JSON only, and nothing for a terminal', async () => {
   const tool = { ...fixtureSurfaces[1], kind: 'tool', toolName: 'docs', toolScope: 'user', toolOrigin: { file: '/home/me/.config/dormouse/dormouse.yml' } };
-  const surfaces = [fixtureSurfaces[0], tool];
+  const imported = { ...fixtureSurfaces[1], id: 'surface:3', kind: 'tool', toolName: 'prs', toolScope: 'user',
+    toolOrigin: { file: '/home/me/supertools/dormouse.yml', entry: 'pr-dashboard', importedBy: '/home/me/.config/dormouse/dormouse.yml' } };
+  const surfaces = [fixtureSurfaces[0], tool, imported];
   const text = await runCli(['list'], { client: fixtureClient(surfaces), env: listEnv });
-  assert.equal(text.stdout, (await runCli(['list'], { client: fixtureClient([fixtureSurfaces[0], { ...fixtureSurfaces[1], kind: 'tool' }]), env: listEnv })).stdout);
+  const bare = surfaces.map(({ toolName, toolScope, toolOrigin, ...surface }) => surface);
+  assert.equal(text.stdout, (await runCli(['list'], { client: fixtureClient(bare), env: listEnv })).stdout);
   const rows = JSON.parse((await runCli(['list', '--json'], { client: fixtureClient(surfaces), env: listEnv })).stdout).surfaces;
   assert.deepEqual(rows.map((row) => [row.tool_name, row.tool_scope, row.tool_origin]), [
     [undefined, undefined, undefined],
     ['docs', 'user', { file: '/home/me/.config/dormouse/dormouse.yml' }],
+    ['prs', 'user', { file: '/home/me/supertools/dormouse.yml', entry: 'pr-dashboard', imported_by: '/home/me/.config/dormouse/dormouse.yml' }],
   ]);
   assert.equal(Object.keys(rows[0]).some((field) => field.startsWith('tool_')), false);
 });
@@ -2425,7 +2429,8 @@ test('tool and open escape control and format characters in the host answer, in 
 
 test('list escapes control characters in Tool commands, titles, locations, and Workspace names', async () => {
   const evil = { ...fixtureSurfaces[0], kind: 'tool', title: 'site\u009b31m', cwd: '/work/\u007fsite', command: 'run \u001b]52;c;x\u0007 \u0085',
-    toolName: 'docs\u001b[2J', toolScope: 'project', toolOrigin: { file: '/work/\u009dsite/dormouse.yml' } };
+    toolName: 'docs\u001b[2J', toolScope: 'user',
+    toolOrigin: { file: '/work/\u009dsite/dormouse.yml', entry: 'pr\u001b]0;x\u0007', importedBy: '/home/\u0085me/dormouse.yml' } };
   const client = fixtureClient([evil]);
   client.listWorkspaces = async () => ({ workspaces: [{ ...fixtureWorkspaces[0], name: 'ws\u009d' }], windowRef: 'window:1' });
   const controls = /[\x00-\x09\x0b-\x1f\x7f-\x9f]/;
@@ -2437,7 +2442,7 @@ test('list escapes control characters in Tool commands, titles, locations, and W
   const row = JSON.parse((await runCli(['list', '--json'], { client })).stdout).surfaces[0];
   assert.equal(row.command, evil.command);
   assert.equal(row.tool_name, evil.toolName);
-  assert.deepEqual(row.tool_origin, evil.toolOrigin);
+  assert.deepEqual(row.tool_origin, { file: evil.toolOrigin.file, entry: evil.toolOrigin.entry, imported_by: evil.toolOrigin.importedBy });
 });
 
 test('workspace verbs escape control characters in the Workspace name', async () => {

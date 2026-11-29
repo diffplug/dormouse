@@ -2933,6 +2933,8 @@ describe('Wall on the Lath engine', () => {
       projectRoot: '/repo', path: '/repo/dormouse.yml', name: 'file',
       run: ['dor', '__view-file', target], key: [target],
       render: 'iframe' as const, port: 'announced' as const, warnings: [],
+      // As an import answers: the user file importing it, and its name in `path`.
+      ...(request.op !== 'open' && request.global ? { entry: 'viewer', importedBy: '/config/dormouse.yml' } : {}),
     }));
     Object.assign(fake, { toolControl });
     const ids: string[] = [];
@@ -2972,7 +2974,7 @@ describe('Wall on the Lath engine', () => {
         return [row.toolName, row.toolScope, row.toolOrigin];
       })).toEqual([
         ['file', 'project', { file: '/repo/dormouse.yml' }],
-        ['file', 'user', { file: '/repo/dormouse.yml' }],
+        ['file', 'user', { file: '/repo/dormouse.yml', entry: 'viewer', importedBy: '/config/dormouse.yml' }],
         ['file', 'builtin', undefined],
       ]);
       expect(listed.find(surface => surface.id === 'surface:a')).not.toHaveProperty('toolName');

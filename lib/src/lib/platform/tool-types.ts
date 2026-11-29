@@ -7,6 +7,7 @@
  */
 
 import type { BrowserViewportConfig, BrowserViewportSetting } from 'dor-lib-common/browser-viewports';
+import { hasShellInputControls } from 'dor/commands/shell-quote';
 import { openPortRequestTimeoutMs } from './types';
 import { isRecord } from '../is-record';
 import type { OpenHandlersRequest, OpenHandlersResponse, ToolListRequest, ToolListResponse, ToolOrigin } from 'dor/commands/types';
@@ -77,16 +78,27 @@ export type ToolLookupResult =
        *  `open` lookup's file, or a named lookup's `$TARGET`; unset for a named
        *  Tool that takes none (`docs/specs/dor-tool.md` -> Declaring tools). */
       target?: string;
-    };
+    } & Partial<Omit<ToolOrigin, 'file'>>;
 
-/** A resolved Tool's origin: the `path` its lookup answered, unless a
- *  built-in answered, which no `dormouse.yml` declares. */
-export function toolOriginOf(lookup: { scope?: ToolKeyScope; path: string }): ToolOrigin | undefined {
-  return lookup.scope === 'builtin' ? undefined : { file: lookup.path };
+/** A resolved Tool's origin: the `path` its lookup answered, and an import's
+ *  `entry` and `importedBy`, unless a built-in answered, which no
+ *  `dormouse.yml` declares, or the origin is one no reader accepts. */
+export function toolOriginOf(lookup: { scope?: ToolKeyScope; path: string; entry?: string; importedBy?: string }): ToolOrigin | undefined {
+  return lookup.scope === 'builtin' ? undefined : readToolOrigin({ file: lookup.path, entry: lookup.entry, importedBy: lookup.importedBy });
 }
 
-/** The shape every reader of an untrusted origin starts from. */
-export const isToolOrigin = (value: unknown): value is ToolOrigin => isRecord(value) && typeof value.file === 'string';
+/** Held to what a persisted target is held to, and absolute. */
+const isOriginPath = (value: unknown) => typeof value === 'string' && !hasShellInputControls(value) && /^(?:[\\/]|[A-Za-z]:[\\/])/.test(value);
+
+/** The one check of an origin. */
+export const isToolOrigin = (value: unknown): value is ToolOrigin => isRecord(value) && isOriginPath(value.file)
+  && (value.importedBy === undefined || isOriginPath(value.importedBy))
+  && (value.entry === undefined || (value.importedBy !== undefined && typeof value.entry === 'string' && !hasShellInputControls(value.entry)));
+
+/** An origin's own fields, and nothing else an untrusted record carried; none
+ *  for a value that fails the check. */
+export const readToolOrigin = (value: unknown): ToolOrigin | undefined =>
+  isToolOrigin(value) ? { file: value.file, entry: value.entry, importedBy: value.importedBy } : undefined;
 
 export type ToolControlResult =
   | ToolLookupResult

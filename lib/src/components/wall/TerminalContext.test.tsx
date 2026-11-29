@@ -13,11 +13,14 @@ import * as auxTerminals from '../../lib/aux-terminal';
 import { TerminalContextContext, WorkspaceActiveContext } from './wall-context';
 import { ensureResizeObserver, PortalAnchoredButton } from './wall-test-utils';
 import { setMouseReporting, removeMouseSelectionState } from '../../lib/mouse-selection';
-import { setPlatform } from '../../lib/platform';
+import { getPlatform, setPlatform } from '../../lib/platform';
 import { FakePtyAdapter } from '../../lib/platform/fake-adapter';
 import { rememberBrowserProvider } from './BrowserProviderSwitch';
 import { cfg } from '../../cfg';
 import { cwdFromOsc633, cwdFromOsc7, cwdFromOsc9_9 } from '../../lib/terminal-state';
+import { parseToolAnnounce } from 'dor-tools-lib/osc';
+import { clearToolAnnounce, getToolAnnounce, recordToolAnnounce } from '../../lib/tool-announce-store';
+import { toolImproveFacts, toolImprovePrompt } from './tool-improve-prompt';
 
 vi.mock('../TerminalPane', () => ({ TerminalPane: () => <textarea aria-label="Fake terminal input" /> }));
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -44,6 +47,7 @@ afterEach(() => { if (vi.isFakeTimers()) act(() => { vi.advanceTimersByTime(20);
 const render = () => act(() => root.render(<TerminalContextView {...props} />));
 const button = (label: string) => container.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!;
 const click = async (label: string) => { await act(async () => button(label).click()); };
+const IMPROVE = 'Copy a prompt for improving this Tool';
 
 it('shows static context and initial details together when layout animation is disabled', () => {
   cfg.layout.animate = false;
@@ -143,7 +147,7 @@ it('moves trailing actions into the dropdown on resize and dispatches hidden act
   } finally { client.mockRestore(); offset.mockRestore(); vi.unstubAllGlobals(); }
 });
 
-it('drops the title explanation label, then compacts the Surface id, as the header narrows', () => {
+it('drops the title explanation label, then a Tool\'s improve label, then compacts the Surface id, as the header narrows', async () => {
   let width = 460;
   const observers = new Set<() => void>();
   vi.stubGlobal('ResizeObserver', class {
@@ -151,24 +155,40 @@ it('drops the title explanation label, then compacts the Surface id, as the head
     observe() {} disconnect() {} unobserve() {}
   });
   const client = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function(this: HTMLElement) { return this.hasAttribute('data-context-title') ? width : 0; });
-  // Ten pixels a character, twenty an icon: ref 110, explanation 130 or 20 bare, aux switch 140, close 20.
+  // Ten pixels a character, twenty an icon: ref 110, explanation 130 or 20 bare, improve 140 or 20 bare, aux switch 140, close 20; gaps 10.
   const offset = vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function(this: HTMLElement) {
     return (this.textContent?.length ?? 0) * 10 + this.querySelectorAll('svg').length * 20;
   });
-  const resize = (next: number) => act(() => { width = next; observers.forEach(notify => notify()); });
+  const computed = window.getComputedStyle;
+  const style = vi.spyOn(window, 'getComputedStyle').mockImplementation((element, pseudo) =>
+    element.hasAttribute('data-context-title') ? { ...computed(element, pseudo), columnGap: '10px' } as CSSStyleDeclaration : computed(element, pseudo));
+  const faces = () => ['Copy surface:3', 'Explain this title', IMPROVE].map(label => button(label)?.textContent);
+  const narrow = (steps: [number, (string | undefined)[]][]) => {
+    for (const [next, expected] of steps) {
+      act(() => { width = next; observers.forEach(notify => notify()); });
+      expect(faces(), `at ${next}`).toEqual(expected);
+    }
+  };
   try {
     render();
-    expect(button('Explain this title').textContent).toBe('debug title');
-    expect(button('Copy surface:3').textContent).toBe('surface:3');
-    resize(340);
-    expect(button('Explain this title').textContent).toBe('');
-    expect(button('Copy surface:3').textContent).toBe('surface:3');
-    resize(280);
-    expect(button('Copy surface:3').textContent).toBe('');
-    resize(460);
-    expect(button('Explain this title').textContent).toBe('debug title');
-    expect(button('Copy surface:3').textContent).toBe('surface:3');
-  } finally { client.mockRestore(); offset.mockRestore(); vi.unstubAllGlobals(); }
+    expect(faces()).toEqual(['surface:3', 'debug title', undefined]);
+    narrow([[420, ['surface:3', 'debug title', undefined]], [419, ['surface:3', '', undefined]],
+      [310, ['surface:3', '', undefined]], [309, ['', '', undefined]], [340, ['surface:3', '', undefined]]]);
+    // Gaining the action re-fits the row with it measured.
+    props.onCopyImprovePrompt = vi.fn(async () => {});
+    render();
+    expect(faces()).toEqual(['surface:3', '', '']);
+    narrow([
+      [570, ['surface:3', 'debug title', 'improve tool']], [569, ['surface:3', '', 'improve tool']],
+      [460, ['surface:3', '', 'improve tool']], [459, ['surface:3', '', '']],
+      [340, ['surface:3', '', '']], [339, ['', '', '']],
+      [570, ['surface:3', 'debug title', 'improve tool']], [459, ['surface:3', '', '']],
+    ]);
+    // Bare, it confirms with the check alone, keeping its width.
+    await click(IMPROVE);
+    expect(button(IMPROVE).querySelector('[role="status"] svg')).not.toBeNull();
+    expect(button(IMPROVE).textContent).toBe('');
+  } finally { client.mockRestore(); offset.mockRestore(); style.mockRestore(); vi.unstubAllGlobals(); }
 });
 
 it('re-fits the title row when its aux terminal placement buttons change', () => {
@@ -431,6 +451,50 @@ it('uses the Tool primary terminal without creating an aux terminal or offering 
   expect(focusTerminal).toHaveBeenCalledOnce();
   expect(focusSurface).not.toHaveBeenCalled();
   openAux.mockRestore(); terminal.mockRestore(); focusSurface.mockRestore();
+});
+
+it('offers the improve prompt only when given one, confirming a copy and reporting a failure', async () => {
+  render();
+  expect(button(IMPROVE)).toBeNull();
+  props = { ...props, terminalRole: 'tool', onCopyImprovePrompt: vi.fn(async () => {}) };
+  render();
+  await click(IMPROVE);
+  expect(props.onCopyImprovePrompt).toHaveBeenCalledOnce();
+  expect(button(IMPROVE).querySelector('[role="status"]')?.textContent).toBe('copied');
+  props.onCopyImprovePrompt = vi.fn(async () => { throw new Error('Could not copy to clipboard'); });
+  render();
+  await click(IMPROVE);
+  expect(container.querySelector('[data-context-diagnostic]')?.textContent).toBe('Could not copy to clipboard');
+});
+
+it('copies a Tool\'s improve prompt for that Surface and nothing the running Tool said', async () => {
+  const id = 'improve-tool';
+  const params = { surfaceType: 'tool', command: 'node server.js', toolName: 'docs', toolRender: 'iframe', toolPort: 'announced',
+    toolOrigin: { file: '/work/repo/dormouse.yml' }, cwd: '/work/repo' };
+  const write = vi.fn(async (_text: string) => {});
+  Object.assign(getPlatform(), { writeClipboardText: write });
+  try {
+    // Everything a running Tool or its page can set: an announced path and name, a title, a reported directory.
+    act(() => {
+      recordToolAnnounce(id, parseToolAnnounce('serve;{"port":5173,"path":"/AnnouncedPath","name":"AnnouncedName"}')!);
+      terminalRegistry.applyTerminalSemanticEvents(id, [
+        { type: 'title', title: { title: 'TitleCandidate', source: 'osc2', updatedAt: 1 } },
+        { type: 'cwd', cwd: cwdFromOsc7('file:///ReportedDirectory')! },
+      ]);
+    });
+    expect(getToolAnnounce(id)).toMatchObject({ path: '/AnnouncedPath', name: 'AnnouncedName' });
+    await act(async () => root.render(<TerminalContext id={id} mode="properties" tool params={params} />));
+    expect(container.textContent).toContain('/ReportedDirectory');
+    await click(IMPROVE);
+    const [[written]] = write.mock.calls;
+    expect(written).toBe(toolImprovePrompt(toolImproveFacts(id, params)!));
+    for (const leaked of ['AnnouncedPath', 'AnnouncedName', 'TitleCandidate', 'ReportedDirectory', '5173']) expect(written).not.toContain(leaked);
+    await click('Explain this title');
+    expect(container.querySelector('[role="dialog"]')?.textContent).toContain('TitleCandidate');
+  } finally {
+    act(() => terminalRegistry.removeTerminalPaneState(id));
+    clearToolAnnounce(id);
+  }
 });
 
 it('offers Keep open only for a preview slot, as a focusable button that keeps focus in the context', async () => {

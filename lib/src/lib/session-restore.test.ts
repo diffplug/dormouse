@@ -375,10 +375,10 @@ it('restores the preview slot mark and open target from pane rows when its layou
   const restored = restoreSession(createPlatform({ version: 4, panes: [
     { id: 'slot', title: 'viewer', cwd: '/repo', untouched: false, surfaceType: 'tool', command: 'view /repo/a.md',
       tool: { render: 'iframe', port: 'announced', name: 'viewer', argv: ['view', '/repo/a.md'], preview: true, target: '/repo/a.md',
-        origin: { file: '/config/dormouse.yml' } } },
+        origin: { file: '/clone/dormouse.yml', entry: 'view', importedBy: '/config/dormouse.yml' } } },
   ] }));
   expect(restored?.lathLayout?.leafMeta.slot.params).toMatchObject({ toolPreview: true, toolTarget: '/repo/a.md',
-    toolOrigin: { file: '/config/dormouse.yml' } });
+    toolOrigin: { file: '/clone/dormouse.yml', entry: 'view', importedBy: '/config/dormouse.yml' } });
 });
 
 it.each(['/repo/dormouse.yml', 'C:\\repo\\dormouse.yml'])('reads a saved Tool row with the absolute origin %s', file => {
@@ -394,6 +394,10 @@ it.each([
   ['a control-bearing origin', { origin: { file: '/repo/\x9bdormouse.yml' } }],
   ['a relative origin', { origin: { file: 'repo/dormouse.yml' } }],
   ['an origin without a file', { origin: {} }],
+  ['a relative importer', { origin: { file: '/clone/dormouse.yml', importedBy: 'config/dormouse.yml' } }],
+  ['a control-bearing entry', { origin: { file: '/clone/dormouse.yml', entry: 'view\x9b', importedBy: '/config/dormouse.yml' } }],
+  ['a non-string entry', { origin: { file: '/clone/dormouse.yml', entry: 7, importedBy: '/config/dormouse.yml' } }],
+  ['an entry without an importer', { origin: { file: '/clone/dormouse.yml', entry: 'view' } }],
 ])('rejects a saved Tool row with %s before any terminal is restored', (_case, fields) => {
   const saved = { version: 4, panes: [{ id: 'slot', title: 'viewer', cwd: '/repo', untouched: false, surfaceType: 'tool', command: 'view',
     tool: { render: 'iframe', port: 'announced', ...fields } }] } as unknown as PersistedSession;
