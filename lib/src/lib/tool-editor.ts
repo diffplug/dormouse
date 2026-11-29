@@ -1,6 +1,8 @@
 import { messageOf } from './errors';
 import { readFrameMessage, type FrameMessage, type HostMessage, type ToolViewPosition } from 'dor-tools-lib/protocol';
 import { getToolDirty, recordToolDirty } from './tool-dirty-store';
+import { getToolAnnounce } from './tool-announce-store';
+import { getPlatformOrNull } from './platform/current';
 
 /** The live connection per Tool; `ready` once its frame has answered. */
 type Editor = { label: string; ready: boolean; save(): Promise<void>; view(position?: ToolViewPosition): Promise<ToolViewPosition | undefined> };
@@ -46,11 +48,32 @@ export function confirmToolEditorsClose(ids: readonly string[]): Promise<boolean
 /** Native teardown cancellation can arrive while a save is in flight. Stop
  * waiting for consent without cancelling the already requested disk write. */
 export const cancelEditorClose = (): void => finish(false);
+
+/** The announced port each serving Tool's browser frames, as its panel shows it. */
+const servingPorts = new Map<string, number>();
+export function registerToolServingPort(id: string, port: number): () => void {
+  servingPorts.set(id, port);
+  return () => { if (servingPorts.get(id) === port) servingPorts.delete(id); };
+}
+
+/** A connected editor saves over the save channel; otherwise a Tool whose live
+ *  announcement carries `save`, serving on its announced port, is asked by the
+ *  host. */
 async function saveEditor(id: string): Promise<void> {
   if (getToolDirty(id) !== true) return;
   const editor = editors.get(id);
-  if (!editor?.ready) throw new Error('Save this Tool in its own view, then try closing again.');
-  await editor.save();
+  if (editor?.ready) { await editor.save(); return; }
+  const announce = getToolAnnounce(id);
+  const platform = getPlatformOrNull();
+  if (!announce?.save || announce.port === null || servingPorts.get(id) !== announce.port || !platform?.saveTool) {
+    throw new Error('Save this Tool in its own view, then try closing again.');
+  }
+  const result = await platform.saveTool({ id, port: announce.port, path: announce.save });
+  // The Tool's own answer is its state now, ahead of its OSC report; unless
+  // the run that announced it has since ended.
+  const dirty = result.saved ? false : result.dirty;
+  if (dirty !== undefined && getToolAnnounce(id) === announce) recordToolDirty(id, dirty);
+  if (!result.saved) throw new Error(result.error);
 }
 
 /** Save `id` for a close another device asked for, answering why it did not. */

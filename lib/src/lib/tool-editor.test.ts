@@ -1,10 +1,14 @@
 /** @vitest-environment jsdom */
 import { afterEach, expect, it, vi } from 'vitest';
-import { toolEditorView, cancelEditorClose, connectToolEditor, confirmToolEditorsClose, decideEditorClose, getEditorClosePrompt } from './tool-editor';
+import { toolEditorView, cancelEditorClose, connectToolEditor, confirmToolEditorsClose, decideEditorClose, getEditorClosePrompt, registerToolServingPort, saveToolEditor } from './tool-editor';
 import { getToolDirty, recordToolDirty, resetToolDirty } from './tool-dirty-store';
+import { clearToolAnnounce, recordToolAnnounce, resetToolAnnounces } from './tool-announce-store';
+import { setPlatform } from './platform/current';
+import type { PlatformAdapter, ToolSaveRequest, ToolSaveResult } from './platform/types';
 
 let disconnect: (() => void) | undefined;
-afterEach(async () => { await decideEditorClose('cancel'); disconnect?.(); resetToolDirty(); document.body.textContent = ''; vi.restoreAllMocks(); });
+let unserve: (() => void) | undefined;
+afterEach(async () => { await decideEditorClose('cancel'); disconnect?.(); unserve?.(); resetToolDirty(); resetToolAnnounces(); document.body.textContent = ''; vi.restoreAllMocks(); });
 
 function editor() {
   const frame = document.createElement('iframe'); document.body.append(frame);
@@ -99,4 +103,107 @@ it('view replies cannot clear dirty state or settle a save, and disconnect retir
   const rejected = expect(pending).rejects.toThrow(/disconnected/);
   disconnect!(); await rejected;
   expect(toolEditorView('file')).toBeNull();
+});
+
+/** A host that answers each save request with whatever the test resolves. */
+function host() {
+  const asked: Array<{ request: ToolSaveRequest; answer(result: ToolSaveResult): void }> = [];
+  const saveTool = vi.fn((request: ToolSaveRequest) => new Promise<ToolSaveResult>((answer) => { asked.push({ request, answer }); }));
+  setPlatform({ saveTool } as unknown as PlatformAdapter);
+  return { asked, saveTool };
+}
+/** A dirty Tool serving on 5173 that announced `save` there. */
+function announcedTool(id = 'file', announce: { save?: string; port?: number } = { save: '/tok/save' }) {
+  recordToolAnnounce(id, { port: 5173, name: null, key: null, dehydrate: false, persist: null, ...announce });
+  unserve = registerToolServingPort(id, 5173);
+  recordToolDirty(id, true);
+}
+const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+it('saves an announced, serving Tool through the host and closes on its clean answer, before any OSC report', async () => {
+  const { asked } = host();
+  announcedTool();
+  const close = confirmToolEditorsClose(['file']);
+  const save = decideEditorClose('save');
+  await flush();
+  expect(asked.map(({ request }) => request)).toEqual([{ id: 'file', port: 5173, path: '/tok/save' }]);
+  asked[0].answer({ saved: true });
+  await save;
+  expect(getToolDirty('file')).toBe(false);
+  expect(await close).toBe(true);
+});
+
+it('prefers a connected editor\'s save channel over the host', async () => {
+  const { saveTool } = host();
+  const { emit, post } = editor(); emit({ kind: 'ready', dirty: true });
+  announcedTool();
+  const close = confirmToolEditorsClose(['file']);
+  const save = decideEditorClose('save');
+  emit({ kind: 'saved', request: post.mock.calls.at(-1)![0].request, dirty: false });
+  await save;
+  expect(await close).toBe(true);
+  expect(saveTool).not.toHaveBeenCalled();
+});
+
+it('keeps the old answer without a save announcement, a serving port that matches it, or a host that can ask', async () => {
+  const { saveTool } = host();
+  const OWN_VIEW = 'Save this Tool in its own view, then try closing again.';
+  announcedTool('file', {});
+  expect(await saveToolEditor('file')).toBe(OWN_VIEW);
+  unserve!();
+  announcedTool('file', { port: 6006 });
+  expect(await saveToolEditor('file')).toBe(OWN_VIEW);
+  unserve!();
+  clearToolAnnounce('file');
+  announcedTool();
+  unserve!();
+  expect(await saveToolEditor('file')).toBe(OWN_VIEW);
+  expect(saveTool).not.toHaveBeenCalled();
+  announcedTool();
+  setPlatform({} as PlatformAdapter);
+  expect(await saveToolEditor('file')).toBe(OWN_VIEW);
+});
+
+it('records the Tool\'s own dirty answer and shows its error, keeping the prompt open', async () => {
+  const { asked } = host();
+  announcedTool();
+  recordToolDirty('file', true);
+  const close = confirmToolEditorsClose(['file']);
+  const save = decideEditorClose('save');
+  await flush();
+  recordToolDirty('file', false);
+  asked[0].answer({ saved: false, error: 'Disk full', dirty: true });
+  await save;
+  expect(getToolDirty('file')).toBe(true);
+  expect(getEditorClosePrompt()?.error).toBe('Disk full');
+  await decideEditorClose('cancel'); expect(await close).toBe(false);
+});
+
+it('records nothing when the announcing run ended while it saved', async () => {
+  const { asked } = host();
+  announcedTool();
+  const saving = saveToolEditor('file');
+  await flush();
+  clearToolAnnounce('file');
+  recordToolDirty('file', null);
+  asked[0].answer({ saved: true });
+  expect(await saving).toBeNull();
+  expect(getToolDirty('file')).toBeNull();
+});
+
+it('a host answer after the prompt was cancelled cannot settle or reopen a newer prompt', async () => {
+  const { asked } = host();
+  announcedTool();
+  const first = confirmToolEditorsClose(['file']);
+  const saving = decideEditorClose('save');
+  await flush();
+  cancelEditorClose();
+  expect(await first).toBe(false);
+  const second = confirmToolEditorsClose(['file']);
+  const newer = getEditorClosePrompt();
+  asked[0].answer({ saved: false, error: 'Late failure', dirty: true });
+  await saving;
+  expect(getEditorClosePrompt()).toBe(newer);
+  await decideEditorClose('cancel');
+  expect(await second).toBe(false);
 });

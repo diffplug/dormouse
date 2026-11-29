@@ -1144,7 +1144,8 @@ it.each([true, false])('restores volatile Tool browser/dirty state (%s) without 
     leafMeta: { 'pane-a': { component: 'tool', tabComponent: 'tool', title: 'Storybook', params: stable } },
   };
   const browser = { ...stable, url: 'http://localhost:6006/edited', session: 'browser-to-keep', renderMode: 'agent-browser-screencast', toolAnnouncedPort: 6006 };
-  const announce = { port: 6006, name: null, key: null, dehydrate: false, persist: null };
+  // `save` rides with it, so Save still reaches the Tool from the new window.
+  const announce = { port: 6006, save: '/tok/save', name: null, key: null, dehydrate: false, persist: null };
   arrivals = [Object.assign(move, { tools: { 'pane-a': browser }, terminals: { 'pane-a': { serialized: '', toolAnnounce: announce, toolDirty: dirty } } })];
   const plans = await bootFromTearOut(fakePlatform());
   expect(plans?.[WORKSPACE_ID].restoredLathLayout).toMatchObject({ leafMeta: { 'pane-a': { params: browser } } });
