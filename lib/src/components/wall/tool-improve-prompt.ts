@@ -1,9 +1,9 @@
 /**
- * The prompt a Tool's Terminal Context copies for improving it
- * (`docs/specs/terminal-context.md` -> Tool context). The user pastes it into
- * an agent that acts with their authority, so it states only what the host
- * resolved at launch: a running Tool must have no channel into it. Its
- * announcements, title, page, output, and reported directory never reach it.
+ * The prompt a Tool's Terminal Context copies for improving it. The user
+ * pastes it into an agent that acts with their authority, so it states only
+ * what the host resolved at launch: a running Tool must have no channel into
+ * it. Its announcements, title, page, output, and reported directory never
+ * reach it.
  */
 import { printableExact } from 'dor/commands/terminal-text';
 import { isToolOrigin } from '../../lib/platform/tool-types';
