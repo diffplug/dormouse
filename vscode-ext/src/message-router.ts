@@ -21,6 +21,7 @@ import { dorWorkspaceRefusal } from './dor-workspace-guard';
 import { runBrowserRequest } from './agent-browser-host';
 import { createIframeProxyUrl, releaseIframeProxyLease } from './iframe-proxy-host';
 import { toolControl } from './tool-host';
+import { requestToolSave } from '../../lib/src/host/tool-save';
 import { reserveSurfaceIds } from './surface-ids';
 import { maxSurfaceIdNumber } from 'dor/protocol';
 import type { ToolHostRequest } from '../../lib/src/lib/platform/types';
@@ -711,6 +712,14 @@ export function attachRouter(
             result: { status: 'error', message: err?.message ?? String(err) },
           } satisfies ExtensionMessage),
         );
+        break;
+      case 'tool:save':
+        // `requestToolSave` never rejects.
+        requestToolSave(msg.request, {
+          getSaveEndpoint: id => ownsPty(id) ? ownerPtyStreams.get(id)?.getSaveEndpoint() ?? null : null,
+          openPortsMany: ptyManager.getOpenPortsMany,
+        })
+          .then((result) => post({ type: 'tool:saved', requestId: msg.requestId, result } satisfies ExtensionMessage));
         break;
       case 'iframe:createProxyUrl':
         createIframeProxyUrl(

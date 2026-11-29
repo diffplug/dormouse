@@ -123,7 +123,7 @@ const sidecar = (entry, external) => ({ dir: 'lib', entry: `src/host/${entry}`, 
 const extension = (entry) => ({ dir: 'vscode-ext', entry, options: nodeBundle(['vscode', 'node-pty', 'node-datachannel', 'node-datachannel/*']) });
 const page = (dir, entry, extra = {}) => ({ dir, entry, options: { ...pageBundle, ...extra } });
 export const PRODUCT_BUNDLES = [
-  ...['iframe-proxy.ts', 'browser-host.ts', 'agent-browser-host.ts', 'playwright-host.ts', 'tool-host.ts', 'git-info.ts', 'recovery.ts'].map((entry) => sidecar(entry)),
+  ...['iframe-proxy.ts', 'browser-host.ts', 'agent-browser-host.ts', 'playwright-host.ts', 'tool-host.ts', 'tool-save.ts', 'git-info.ts', 'recovery.ts'].map((entry) => sidecar(entry)),
   sidecar('remote/sidecar-entry.ts', ['node-datachannel', 'node-datachannel/*', '@node-datachannel/*']),
   extension('src/extension.ts'),
   extension('src/pty-host.js'),

@@ -169,6 +169,12 @@ const STRUCTURAL = [
   ],
   [
     LINT,
+    replace("  'lib/src/host/tool-save.ts': {\n    class: 'loopback',", "  'lib/src/host/tool-save-gone.ts': {\n    class: 'loopback',"),
+    'spells http(s) request import with no OUTBOUND_SITES entry',
+    'the Tool save request left unclassified',
+  ],
+  [
+    LINT,
     replace("class: 'guarded:managed-voice'", "class: 'guarded:somewhere'"),
     'unknown choke point in guarded:somewhere',
     'a guarded class naming no choke point',

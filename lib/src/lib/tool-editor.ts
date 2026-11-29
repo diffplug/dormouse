@@ -1,6 +1,8 @@
 import { messageOf } from './errors';
 import { readFrameMessage, type FrameMessage, type HostMessage, type ToolViewPosition } from 'dor-tools-lib/protocol';
-import { getToolDirty, recordToolDirty } from './tool-dirty-store';
+import { getToolDirty, getToolDirtyRevision, recordToolDirty } from './tool-dirty-store';
+import { getToolSaveEndpoint } from './tool-announce-store';
+import { getPlatformOrNull } from './platform/current';
 
 /** The live connection per Tool; `ready` once its frame has answered. */
 type Editor = { label: string; ready: boolean; save(): Promise<void>; view(position?: ToolViewPosition): Promise<ToolViewPosition | undefined> };
@@ -46,11 +48,26 @@ export function confirmToolEditorsClose(ids: readonly string[]): Promise<boolean
 /** Native teardown cancellation can arrive while a save is in flight. Stop
  * waiting for consent without cancelling the already requested disk write. */
 export const cancelEditorClose = (): void => finish(false);
+
+/** A connected editor saves over the save channel; otherwise a Tool whose live
+ *  announcement carries `save` is asked by the host, mounted or not. */
 async function saveEditor(id: string): Promise<void> {
   if (getToolDirty(id) !== true) return;
   const editor = editors.get(id);
-  if (!editor?.ready) throw new Error('Save this Tool in its own view, then try closing again.');
-  await editor.save();
+  if (editor?.ready) { await editor.save(); return; }
+  const endpoint = getToolSaveEndpoint(id);
+  const platform = getPlatformOrNull();
+  if (!endpoint || !platform?.saveTool) {
+    throw new Error('Save this Tool in its own view, then try closing again.');
+  }
+  const revision = getToolDirtyRevision(id);
+  const result = await platform.saveTool({ id, ...endpoint });
+  // HTTP and OSC arrive independently. A clean reply cannot acknowledge edits
+  // reported since the request began, even if the dirty bit never toggled.
+  const dirty = result.saved ? false : result.dirty;
+  const newerDirty = getToolDirty(id) === true && getToolDirtyRevision(id) !== revision;
+  if (dirty !== undefined && getToolSaveEndpoint(id) === endpoint && (dirty || !newerDirty)) recordToolDirty(id, dirty);
+  if (!result.saved) throw new Error(result.error);
 }
 
 /** Save `id` for a close another device asked for, answering why it did not. */
