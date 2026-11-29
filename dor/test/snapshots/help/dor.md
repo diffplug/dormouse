@@ -12,7 +12,7 @@ USAGE
   dor tool --list [--global] [--cwd path] [--json]
   dor open [--focus] [--json] [--minimize] [--fresh] [--from handle] [--workspace ref] [--cwd path] [--tool name] [--preview] [<path>]
   dor version [--json]
-  dor skill [--install] [--json]
+  dor skill [--install] [--json] [<topic>]
   dor send <surface> (--text value | --key name | --stdin)... [--json] [--workspace ref]
   dor send <surface> --sequence json [--json] [--workspace ref]
   dor read <surface> [--json] [--lines count] [--scrollback] [--workspace ref]
