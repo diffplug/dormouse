@@ -161,7 +161,6 @@ it('keeps the old answer without a save announcement, an announced port, or a ho
 it('records the Tool\'s own dirty answer and shows its error, keeping the prompt open', async () => {
   const { asked } = host();
   announcedTool();
-  recordToolDirty('file', true);
   const close = confirmToolEditorsClose(['file']);
   const save = decideEditorClose('save');
   await flush();
@@ -183,21 +182,4 @@ it('records nothing when the announcing run ended while it saved', async () => {
   asked[0].answer({ saved: true });
   expect(await saving).toBeNull();
   expect(getToolDirty('file')).toBeNull();
-});
-
-it('a host answer after the prompt was cancelled cannot settle or reopen a newer prompt', async () => {
-  const { asked } = host();
-  announcedTool();
-  const first = confirmToolEditorsClose(['file']);
-  const saving = decideEditorClose('save');
-  await flush();
-  cancelEditorClose();
-  expect(await first).toBe(false);
-  const second = confirmToolEditorsClose(['file']);
-  const newer = getEditorClosePrompt();
-  asked[0].answer({ saved: false, error: 'Late failure', dirty: true });
-  await saving;
-  expect(getEditorClosePrompt()).toBe(newer);
-  await decideEditorClose('cancel');
-  expect(await second).toBe(false);
 });

@@ -8,14 +8,12 @@ import { parseToolFile } from './tool-registry';
  *  host accepts, so the guide cannot drift from the parsers. */
 const guide = readFileSync(new URL('../../../dor/skill-tools.md', import.meta.url), 'utf8');
 const PORT = 5173;
-const TOKEN = 'f00dfeed';
 
 /** Every `printf '<format>'` in the guide, as the bytes `printf` writes with
- *  `$PORT` and then `$TOKEN` as its arguments. Only the escapes the guide uses
- *  are known, so a new one fails here rather than passing untested. */
+ *  `$PORT` as every argument. Only the escapes the guide uses are known, so
+ *  a new one fails here rather than passing untested. */
 const printed = [...guide.matchAll(/printf '([^']*)'/g)].map(([, format]) => {
-  const args = [String(PORT), TOKEN];
-  const bytes = format.replace(/\\033|\\007|%s/g, escape => ({ '\\033': '\x1b', '\\007': '\x07' })[escape] ?? args.shift()!);
+  const bytes = format.replace(/\\033|\\007|%s/g, escape => ({ '\\033': '\x1b', '\\007': '\x07', '%s': String(PORT) })[escape]!);
   if (bytes.includes('\\') || bytes.includes('%')) throw new Error(`unknown printf escape in ${format}`);
   return bytes;
 });
@@ -60,12 +58,8 @@ describe('the OSC 367 sequences dor skill tools prints', () => {
   });
 });
 
-describe('the save request dor skill tools describes', () => {
-  it('announces a save path carrying the token', () => {
-    expect(printed.map(bytes => sent(bytes).payload.save).filter(Boolean)).toEqual([`/${TOKEN}/save`]);
-  });
-
-  it('shows replies the host reads: one saved, one not', () => {
+describe('the save replies dor skill tools shows', () => {
+  it('are replies the host reads: one saved, one not', () => {
     const replies = [...guide.matchAll(/`(\{"v":1,"dirty":[^`]*\})`/g)].map(([, body]) => parseToolSaveReply(body));
     expect(replies).toEqual([{ dirty: false }, { dirty: true, error: 'Disk full' }]);
   });

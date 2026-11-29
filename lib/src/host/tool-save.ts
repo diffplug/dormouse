@@ -7,44 +7,22 @@
  *
  * Everything in the request comes from the webview realm, so none of it is
  * taken on trust: the path must pass the announcement's own rule, and the port
- * must be listening, now, in the Session's own process tree — the scan that
- * Tool serving selects from — at a loopback address that listener answers on.
+ * must be listening, now, in the Session's own process tree, at the loopback
+ * address Tool serving would frame.
  */
 import { request } from 'node:http';
 import { TOOL_SAVE_REPLY_LIMIT, TOOL_SAVE_REQUEST, parseToolSaveReply, validToolServePath } from 'dor-tools-lib/osc';
+import { listenerUrlsByPort } from '../components/wall/port-url';
 import type { OpenPort } from '../lib/platform/types';
-import type { ToolSaveRequest, ToolSaveResult } from '../lib/platform/tool-types';
+import { TOOL_SAVE_TIMEOUT_MS, type ToolSaveResult } from '../lib/platform/tool-types';
 
-/** As long as the save channel waits for a framed editor. */
-export const TOOL_SAVE_TIMEOUT_MS = 15_000;
-const ID_LIMIT = 256;
+/** Tool serving's bracketed host for each loopback address. */
+const LOOPBACK: Partial<Record<string, string>> = { '127.0.0.1': '127.0.0.1', '[::1]': '::1' };
 
 export interface ToolSaveDeps {
-  /** The Session's process tree's listening ports, from the host's own scan;
-   *  empty for a Session with no live PTY. */
-  listening(id: string): Promise<readonly OpenPort[]>;
+  /** The host's own scan of each Session's process tree's listening ports. */
+  openPortsMany(ids: string[]): Promise<Record<string, readonly OpenPort[]>>;
   timeoutMs?: number;
-}
-
-/** A renderer's request, or null when any field is unusable. */
-export function readToolSaveRequest(value: unknown): ToolSaveRequest | null {
-  if (typeof value !== 'object' || value === null) return null;
-  const { id, port, path } = value as Record<string, unknown>;
-  // The port is checked against the Session's scan, which only a real one matches.
-  if (typeof id !== 'string' || id.length === 0 || id.length > ID_LIMIT || typeof port !== 'number') return null;
-  return validToolServePath(path) ? { id, port, path } : null;
-}
-
-const WILDCARD_LOOPBACK: Partial<Record<string, string>> = { '0.0.0.0': '127.0.0.1', '::': '::1' };
-
-/** The loopback address `port`'s own listener answers on, IPv4 first, or null
- *  when the Session binds it nowhere on loopback. Never `localhost`, which may
- *  resolve to another process's listener; a wildcard takes the host's
- *  `connectAddress`, whose null means another listener shadows it. */
-export function loopbackAddressFor(ports: readonly OpenPort[], port: number): string | null {
-  const addresses = new Set(ports.filter((entry) => entry.protocol === 'tcp' && entry.port === port).map((entry) =>
-    entry.connectAddress !== undefined ? entry.connectAddress : WILDCARD_LOOPBACK[entry.address] ?? entry.address));
-  return addresses.has('127.0.0.1') ? '127.0.0.1' : addresses.has('::1') ? '::1' : null;
 }
 
 const failed = (error: string, dirty?: boolean): ToolSaveResult => ({ saved: false, error, ...(dirty === undefined ? {} : { dirty }) });
@@ -52,15 +30,18 @@ const failed = (error: string, dirty?: boolean): ToolSaveResult => ({ saved: fal
 /** Ask the Tool to save. Never throws: every failure is a `saved: false`
  *  naming why, which the close prompt shows. */
 export async function requestToolSave(value: unknown, deps: ToolSaveDeps): Promise<ToolSaveResult> {
-  const asked = readToolSaveRequest(value);
-  if (!asked) return failed('The Tool did not announce a usable save path.');
-  let ports: readonly OpenPort[];
-  try { ports = await deps.listening(asked.id); } catch { ports = []; }
-  const host = loopbackAddressFor(ports, asked.port);
-  if (!host) return failed(`The Tool is no longer serving on port ${asked.port}.`);
-  const answer = await post(host, asked.port, asked.path, deps.timeoutMs ?? TOOL_SAVE_TIMEOUT_MS);
+  const { id, port, path } = (typeof value === 'object' && value !== null ? value : {}) as Record<string, unknown>;
+  // The id and port are checked against the host's scan, which only real ones match.
+  if (typeof id !== 'string' || typeof port !== 'number' || !validToolServePath(path)) {
+    return failed('The Tool did not announce a usable save path.');
+  }
+  let ports: readonly OpenPort[] = [];
+  try { ports = (await deps.openPortsMany([id]))[id] ?? []; } catch { /* no listener */ }
+  const listener = listenerUrlsByPort(ports).find((entry) => entry.port === port);
+  const host = listener && LOOPBACK[listener.host];
+  if (!host) return failed(`The Tool is no longer serving on port ${port}.`);
+  const answer = await post(host, port, path, deps.timeoutMs ?? TOOL_SAVE_TIMEOUT_MS);
   if ('error' in answer) return failed(answer.error);
-  if (answer.status < 200 || answer.status > 299) return failed(`The Tool refused to save (HTTP ${answer.status}).`);
   const reply = parseToolSaveReply(answer.body);
   if (!reply) return failed('The Tool answered the save request with something other than a save reply.');
   if (reply.error !== undefined) return failed(reply.error, reply.dirty);
@@ -69,36 +50,29 @@ export async function requestToolSave(value: unknown, deps: ToolSaveDeps): Promi
 
 /** One POST with no redirect following (Node's `http` follows none), a whole-
  *  exchange deadline, and at most `TOOL_SAVE_REPLY_LIMIT` bytes read. */
-function post(host: string, port: number, path: string, timeoutMs: number): Promise<{ status: number; body: string } | { error: string }> {
+function post(host: string, port: number, path: string, timeoutMs: number): Promise<{ body: string } | { error: string }> {
   const body = JSON.stringify(TOOL_SAVE_REQUEST);
+  const signal = AbortSignal.timeout(timeoutMs);
   return new Promise((resolve) => {
-    let settled = false;
-    const settle = (answer: { status: number; body: string } | { error: string }) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      req.destroy();
-      resolve(answer);
-    };
+    const fail = (error: string) => resolve({ error: signal.aborted ? 'The Tool did not finish saving in time.' : error });
     const req = request({
-      host, port, path, method: 'POST', agent: false,
+      host, port, path, method: 'POST', agent: false, signal,
       headers: { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) },
     }, (res) => {
       const status = res.statusCode ?? 0;
       // A non-2xx status, a redirect included, fails without its body.
-      if (status < 200 || status > 299) { settle({ status, body: '' }); return; }
+      if (status < 200 || status > 299) { resolve({ error: `The Tool refused to save (HTTP ${status}).` }); req.destroy(); return; }
       const chunks: Buffer[] = [];
       let length = 0;
       res.on('data', (chunk: Buffer) => {
         length += chunk.length;
-        if (length > TOOL_SAVE_REPLY_LIMIT) { settle({ error: 'The Tool answered the save request at too great a length.' }); return; }
+        if (length > TOOL_SAVE_REPLY_LIMIT) { resolve({ error: 'The Tool answered the save request at too great a length.' }); req.destroy(); return; }
         chunks.push(chunk);
       });
-      res.on('end', () => settle({ status, body: Buffer.concat(chunks).toString('utf8') }));
-      res.on('error', () => settle({ error: 'The Tool closed the connection while answering the save request.' }));
+      res.on('end', () => resolve({ body: Buffer.concat(chunks).toString('utf8') }));
+      res.on('error', () => fail('The Tool closed the connection while answering the save request.'));
     });
-    const timer = setTimeout(() => settle({ error: 'The Tool did not finish saving in time.' }), timeoutMs);
-    req.on('error', () => settle({ error: 'The Tool could not be reached to save.' }));
+    req.on('error', () => fail('The Tool could not be reached to save.'));
     req.end(body);
   });
 }

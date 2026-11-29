@@ -50,9 +50,7 @@ export function confirmToolEditorsClose(ids: readonly string[]): Promise<boolean
 export const cancelEditorClose = (): void => finish(false);
 
 /** A connected editor saves over the save channel; otherwise a Tool whose live
- *  announcement carries `save` is asked by the host, mounted or not. The run's
- *  end clears that announcement with its dirty state, and the host checks that
- *  the Session still listens on the announced port. */
+ *  announcement carries `save` is asked by the host, mounted or not. */
 async function saveEditor(id: string): Promise<void> {
   if (getToolDirty(id) !== true) return;
   const editor = editors.get(id);

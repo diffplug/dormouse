@@ -394,7 +394,6 @@ export class VSCodeAdapter implements PlatformAdapter {
   }
 
   async saveTool(request: ToolSaveRequest): Promise<ToolSaveResult> {
-    // The extension host re-checks the port and path before it asks the Tool.
     return await this.requestResponse<ToolSaveResult>(
       'tool:save', 'tool:saved', { request }, (msg) => msg.result, TOOL_SAVE_BRIDGE_TIMEOUT_MS,
     ) ?? TOOL_SAVE_UNANSWERED;

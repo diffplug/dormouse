@@ -146,7 +146,7 @@ Host save request ids restart at 1 on a replacement connection. A completion tha
 
 The host's save request replaced "save it in its own view" for every Tool but the built-in editors (decided 2026-11). The iframe save channel reaches only a frame Dormouse connected, so it was a privilege of the built-ins, and no `*-screencast` renderer has a frame to post to. An HTTP request to the Tool's own server works under any renderer and asks nothing of a Tool that does not announce `save`. Alternatives considered:
 
-- Writing a save request to the Tool's terminal: nothing reads it, since a Tool's UI is its page and most never read stdin; reading it would need raw mode, which takes Ctrl+C away from the reaper's graceful stop ([Reaping](#reaping)); ConPTY's delivery of it was never verified; and a host write into PTY input is what `docs/specs/security-local.md` → `S124` confines to three answer families, because a shell with no reader stages it as a command line.
+- Writing a save request to the Tool's terminal: nothing reads it, since a Tool's UI is its page and most never read stdin, and a host write into PTY input is what `docs/specs/security-local.md` → `S124` confines to three answer families, because a shell with no reader stages it as a command line.
 - Sending it from the webview: the page would need CORS from the Tool, and the webview cannot see the process tree, so it could not check that the port is still the Tool's.
 
 The request goes to the loopback address the Tool's own listener holds, from the host's scan, never a fixed `127.0.0.1` or `localhost`: a Tool bound only on `::1` while another process holds `127.0.0.1` on the same port would otherwise hand that process the token, the reason framing never substitutes `localhost` either.

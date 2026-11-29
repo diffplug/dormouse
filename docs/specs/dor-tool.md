@@ -405,10 +405,10 @@ Source of truth: `parseToolState` and `stateSequence` in `dor-tools-lib/src/osc.
 Save asks the first that applies, and nothing else:
 
 1. The iframe save channel, when a connected frame has answered.
-2. The host's save request, when the live run's `serve` announced `save` with its `port` ([OSC 367](#osc-367)), on a host that runs processes (`PlatformAdapter.saveTool`): under any renderer, minimized or not, whatever its pane shows. [Run end](#run-end) retires the announcement, and the host checks the port.
+2. The host's save request, when the live run's `serve` announced `save` with its `port` ([OSC 367](#osc-367)), on a host that runs processes (`PlatformAdapter.saveTool`): under any renderer, minimized or not, whatever its pane shows.
 3. Neither: the Tool must be saved in its own UI or discarded.
 
-**Must send the save request from the host, never the webview**: a `POST` of `TOOL_SAVE_REQUEST` as `application/json` to the `save` path on that port (rationale); its network bounds are `docs/specs/security-local.md` → Dor Tool configuration. **Must count it saved only on a 2xx reply that `parseToolSaveReply` reads with `dirty: false` and no `error`**; anything else keeps the prompt with its reason. **Must record a reply's `dirty` as the Tool's unsaved state at once**, as the channel's completion is, unless the announcing run has ended.
+The host sends it as a `POST` of `TOOL_SAVE_REQUEST`, typed `application/json`, to the `save` path on that port (rationale), within `docs/specs/security-local.md` → Dor Tool configuration. **Must count it saved only on a 2xx reply that `parseToolSaveReply` reads with `dirty: false` and no `error`**; anything else keeps the prompt with its reason. **Must record a reply's `dirty` as the Tool's unsaved state at once**, as the channel's completion is, unless the announcing run has ended.
 
 The iframe save channel, connected only to a `builtin:file` or `builtin:code` frame (`docs/specs/dor-tools-builtin.md` → Editing files), binds its window, proxy origin, and a per-mount connection nonce. Save completion carries the request id and current dirty state; a timeout or disconnected editor never permits a Save closure. **Must bind each save completion to its accepted connection generation and discard it after reconnect or close**, even when a replacement connection reuses the request id or nonce (rationale). **Must ignore a save-channel message naming another `dorTool` version or malformed for its kind**; a save error reaches the prompt control-stripped and bounded.
 

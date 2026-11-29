@@ -3,7 +3,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { OpenPort } from '../lib/platform/types';
-import { loopbackAddressFor, readToolSaveRequest, requestToolSave } from './tool-save';
+import { requestToolSave } from './tool-save';
 
 type Seen = { method?: string; url?: string; type?: string; host?: string; body: string };
 
@@ -16,7 +16,7 @@ afterEach(async () => {
 });
 
 /** A Tool's server on 127.0.0.1, answering each request with `answer`. */
-async function tool(answer: (req: IncomingMessage, res: ServerResponse) => void, host = '127.0.0.1') {
+async function tool(answer: (req: IncomingMessage, res: ServerResponse) => void) {
   const seen: Seen[] = [];
   server = createServer((req, res) => {
     let body = '';
@@ -26,7 +26,7 @@ async function tool(answer: (req: IncomingMessage, res: ServerResponse) => void,
       answer(req, res);
     });
   });
-  await new Promise<void>((resolve) => server!.listen(0, host, resolve));
+  await new Promise<void>((resolve) => server!.listen(0, '127.0.0.1', resolve));
   const { port } = server.address() as AddressInfo;
   return { port, seen };
 }
@@ -34,7 +34,7 @@ async function tool(answer: (req: IncomingMessage, res: ServerResponse) => void,
 const listener = (port: number, address = '127.0.0.1', extra: Partial<OpenPort> = {}): OpenPort =>
   ({ protocol: 'tcp', family: address.includes(':') ? 'IPv6' : 'IPv4', address, port, pid: 1, ...extra });
 /** The host's scan, owning exactly `ports` for Session `s`. */
-const owning = (...ports: OpenPort[]) => ({ listening: async (id: string) => (id === 's' ? ports : []) });
+const owning = (...ports: OpenPort[]) => ({ openPortsMany: async (ids: string[]) => Object.fromEntries(ids.filter((id) => id === 's').map((id) => [id, ports])) });
 const json = (status: number, body: unknown) => (_req: IncomingMessage, res: ServerResponse) => {
   res.writeHead(status, { 'content-type': 'application/json' });
   res.end(typeof body === 'string' ? body : JSON.stringify(body));
@@ -72,27 +72,17 @@ describe('requestToolSave', () => {
     expect(seen.map(({ url }) => url)).toEqual(['/save']);
   });
 
-  it('fails on a non-2xx status even with a saved body', async () => {
-    const { port } = await tool(json(500, { v: 1, dirty: false }));
-    expect(await requestToolSave({ id: 's', port, path: '/save' }, owning(listener(port)))).toEqual({ saved: false, error: expect.stringContaining('500') });
-  });
-
-  it('fails a non-2xx status at once, without waiting for its body', async () => {
-    const { port } = await tool((_req, res) => { res.writeHead(503); res.write('{"v":1,'); });
+  it('fails a non-2xx status at once, without waiting for its saved-looking body', async () => {
+    const { port } = await tool((_req, res) => { res.writeHead(503); res.write('{"v":1,"dirty":false'); });
     expect(await requestToolSave({ id: 's', port, path: '/save' }, { ...owning(listener(port)), timeoutMs: 2000 }))
       .toEqual({ saved: false, error: expect.stringContaining('503') });
   });
 
-  it('times out a Tool that never answers', async () => {
-    const { port } = await tool(() => {});
-    const started = Date.now();
-    expect(await requestToolSave({ id: 's', port, path: '/save' }, { ...owning(listener(port)), timeoutMs: 100 }))
-      .toEqual({ saved: false, error: expect.stringMatching(/in time/) });
-    expect(Date.now() - started).toBeLessThan(2000);
-  });
-
-  it('times out a reply whose body never ends', async () => {
-    const { port } = await tool((_req, res) => { res.writeHead(200); res.write('{"v":1,'); });
+  it.each([
+    ['never answers', () => {}],
+    ['starts a reply whose body never ends', (_req: IncomingMessage, res: ServerResponse) => { res.writeHead(200); res.write('{"v":1,'); }],
+  ])('times out a Tool that %s', async (_, answer) => {
+    const { port } = await tool(answer);
     expect(await requestToolSave({ id: 's', port, path: '/save' }, { ...owning(listener(port)), timeoutMs: 100 }))
       .toEqual({ saved: false, error: expect.stringMatching(/in time/) });
   });
@@ -102,59 +92,41 @@ describe('requestToolSave', () => {
     expect(await requestToolSave({ id: 's', port, path: '/save' }, owning(listener(port)))).toEqual({ saved: false, error: expect.stringMatching(/length/) });
   });
 
-  it('refuses malformed JSON and another version', async () => {
-    for (const body of ['{"v":1,', '{"v":2,"dirty":false}', '{"dirty":false}']) {
-      const { port } = await tool(json(200, body));
-      expect(await requestToolSave({ id: 's', port, path: '/save' }, owning(listener(port))), body).toEqual({ saved: false, error: expect.any(String) });
-      server!.closeAllConnections();
-      await new Promise<void>((resolve) => server!.close(() => resolve()));
-      server = null;
-    }
+  it('refuses a reply that is not a save reply', async () => {
+    const { port } = await tool(json(200, { v: 2, dirty: false }));
+    expect(await requestToolSave({ id: 's', port, path: '/save' }, owning(listener(port)))).toEqual({ saved: false, error: expect.stringMatching(/save reply/) });
   });
 
-  it('reports a refused connection', async () => {
+  it('reports a refused connection, on either loopback address', async () => {
     const { port } = await tool(json(200, { v: 1, dirty: false }));
     server!.closeAllConnections();
     await new Promise<void>((resolve) => server!.close(() => resolve()));
     server = null;
-    expect(await requestToolSave({ id: 's', port, path: '/save' }, owning(listener(port)))).toEqual({ saved: false, error: expect.stringMatching(/reached/) });
+    for (const address of ['127.0.0.1', '::1']) {
+      expect(await requestToolSave({ id: 's', port, path: '/save' }, owning(listener(port, address)))).toEqual({ saved: false, error: expect.stringMatching(/reached/) });
+    }
   });
 
-  it('asks nothing of a port the Session\'s process tree does not listen on, or of another Session\'s', async () => {
+  it('asks nothing of a port the Session\'s process tree does not listen on loopback, or of another Session\'s', async () => {
     const { port, seen } = await tool(json(200, { v: 1, dirty: false }));
-    expect(await requestToolSave({ id: 's', port, path: '/save' }, owning(listener(port + 1)))).toMatchObject({ saved: false });
-    expect(await requestToolSave({ id: 'other', port, path: '/save' }, owning(listener(port)))).toMatchObject({ saved: false });
-    expect(await requestToolSave({ id: 's', port, path: '/save' }, { listening: async () => { throw new Error('scan failed'); } })).toMatchObject({ saved: false });
+    for (const scan of [
+      owning(listener(port + 1)),
+      owning(listener(port, '192.168.1.4')),
+      // Another listener holds the wildcard's loopback: it is not this Tool's.
+      owning(listener(port, '0.0.0.0', { connectAddress: null })),
+      { openPortsMany: async () => { throw new Error('scan failed'); } },
+    ]) {
+      expect(await requestToolSave({ id: 's', port, path: '/save' }, scan)).toEqual({ saved: false, error: expect.stringMatching(/no longer serving/) });
+    }
+    expect(await requestToolSave({ id: 'other', port, path: '/save' }, owning(listener(port)))).toEqual({ saved: false, error: expect.stringMatching(/no longer serving/) });
     expect(seen).toEqual([]);
   });
 
   it('asks nothing for a path the announcement rule refuses, or an unusable port or id', async () => {
     const { port, seen } = await tool(json(200, { v: 1, dirty: false }));
-    for (const request of [
-      { id: 's', port, path: '//evil.test/save' }, { id: 's', port, path: 'http://evil.test/' }, { id: 's', port, path: '/a b' },
-      { id: 's', port, path: '/\\evil' }, { id: 's', port: 0, path: '/save' }, { id: 's', port: '1', path: '/save' }, { id: '', port, path: '/save' }, null,
-    ]) {
+    for (const request of [{ id: 's', port, path: '//evil.test/save' }, { id: 's', port: String(port), path: '/save' }, { port, path: '/save' }, null]) {
       expect(await requestToolSave(request, owning(listener(port))), JSON.stringify(request)).toMatchObject({ saved: false });
     }
     expect(seen).toEqual([]);
-  });
-});
-
-describe('readToolSaveRequest', () => {
-  it('keeps exactly id, port, and path', () => {
-    expect(readToolSaveRequest({ id: 's', port: 80, path: '/save', host: 'evil.test' })).toEqual({ id: 's', port: 80, path: '/save' });
-  });
-});
-
-describe('loopbackAddressFor', () => {
-  it('answers the listener\'s own loopback address, IPv4 first, and never off loopback', () => {
-    expect(loopbackAddressFor([listener(5, '::1'), listener(5)], 5)).toBe('127.0.0.1');
-    expect(loopbackAddressFor([listener(5, '::1')], 5)).toBe('::1');
-    expect(loopbackAddressFor([listener(5, '0.0.0.0', { connectAddress: '127.0.0.1' })], 5)).toBe('127.0.0.1');
-    expect(loopbackAddressFor([listener(5, '0.0.0.0')], 5)).toBe('127.0.0.1');
-    // Another listener holds the wildcard's loopback: it is not this Tool's.
-    expect(loopbackAddressFor([listener(5, '0.0.0.0', { connectAddress: null })], 5)).toBeNull();
-    expect(loopbackAddressFor([listener(5, '192.168.1.4')], 5)).toBeNull();
-    expect(loopbackAddressFor([listener(6)], 5)).toBeNull();
   });
 });

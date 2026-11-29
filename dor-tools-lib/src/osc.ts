@@ -282,7 +282,7 @@ export interface ToolSaveReply { dirty: boolean; error?: string }
 /** Parse a save reply body, sanitizing its error text for display; null for
  *  anything else, another version included — never throws. */
 export function parseToolSaveReply(body: string): ToolSaveReply | null {
-  if (typeof body !== 'string' || body.length > TOOL_SAVE_REPLY_LIMIT) return null;
+  if (body.length > TOOL_SAVE_REPLY_LIMIT) return null;
   let record: unknown;
   try { record = JSON.parse(body); } catch { return null; }
   if (!isRecord(record) || record.v !== 1 || typeof record.dirty !== 'boolean'

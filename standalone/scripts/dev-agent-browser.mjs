@@ -307,9 +307,9 @@ const invokeMap = {
     requestSidecar('voice:command', payload, 'voice:result', (data) => data.result, 20_000),
   tool_control: ({ request }) =>
     requestSidecar('tool:control', { request }, 'tool:result', (data) => data.result),
-  // Past the host's own 15 s deadline (TOOL_SAVE_BRIDGE_TIMEOUT_MS).
+  // 20_000 mirrors TOOL_SAVE_BRIDGE_TIMEOUT_MS.
   tool_save: ({ request }) =>
-    requestSidecar('tool:save', { request }, 'tool:saved', (data) => data.result, 20000),
+    requestSidecar('tool:save', { request }, 'tool:saved', (data) => data.result, 20_000),
   git_info: ({ paths }) =>
     requestSidecar('git:info', { paths }, 'git:infoResult', (data) => data.result),
   // Agent recovery (docs/specs/standalone.md -> "Agent recovery"). The harness

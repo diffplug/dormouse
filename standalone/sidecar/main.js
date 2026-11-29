@@ -243,11 +243,9 @@ function handleLine(line) {
           result: await toolHost.handle(data.request),
         }));
         break;
-      // A Tool's save request: the port must be listening in that Session's own
-      // process tree, the scan Tool serving selects from.
       case 'tool:save':
         respondAsync('tool:saved', data.requestId, async () => ({
-          result: await requestToolSave(data.request, { listening: async (id) => (await mgr.openPortsFor([id]))[id] ?? [] }),
+          result: await requestToolSave(data.request, { openPortsMany: mgr.openPortsFor }),
         }));
         break;
       // Workspace auto-naming (docs/specs/layout.md -> "Workspace names").

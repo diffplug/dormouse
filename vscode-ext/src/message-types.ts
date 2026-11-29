@@ -35,7 +35,7 @@ export type WebviewMessage =
   | { type: 'iframe:createProxyUrl'; url: string; embedderOrigins: string[]; lease?: string; requestId: string }
   | { type: 'iframe:releaseProxy'; lease: string }
   | { type: 'tool:control'; request: ToolHostRequest; requestId: string }
-  // Validated host-side (`readToolSaveRequest`), so the webview's shape is not trusted here.
+  // Validated by `requestToolSave`, so the webview's shape is not trusted here.
   | { type: 'tool:save'; request: unknown; requestId: string }
   // Peer surfaces: the Burrow runs in the extension host, but the terminals
   // live in whichever webview opened them. See docs/specs/vscode.md → "Peer

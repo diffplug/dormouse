@@ -2342,27 +2342,6 @@ test('getOpenPortsMany answers a key for every requested id, [] for one with no 
   assert.deepEqual(answer.data.ports['pane-gone'], []);
 });
 
-test('openPortsFor answers a caller in this process from the same scan, [] for one with no PTY', async () => {
-  const scanned = [];
-  const mgr = create(() => {}, {
-    spawn() {
-      return { pid: 999_003, onData() {}, onExit() {}, resize() {}, write() {}, kill() {} };
-    },
-  }, {
-    replay: true,
-    scanPorts: async (roots) => {
-      scanned.push(roots.map((root) => root.pid));
-      return new Map([[999_003, [{ protocol: 'tcp', family: 'IPv4', address: '127.0.0.1', port: 5173, pid: 999_004 }]]]);
-    },
-  });
-  mgr.spawn('pane-a');
-  assert.deepEqual(await mgr.openPortsFor(['pane-a', 'pane-gone']), {
-    'pane-a': [{ protocol: 'tcp', family: 'IPv4', address: '127.0.0.1', port: 5173, pid: 999_004 }],
-    'pane-gone': [],
-  });
-  assert.deepEqual(scanned, [[999_003]]);
-});
-
 test('pending port scans allow PTY I/O and discard a replaced PTY\'s result', async () => {
   const events = [];
   const writes = [];

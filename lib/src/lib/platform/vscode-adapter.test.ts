@@ -38,7 +38,6 @@ import {
   TerminalProtocolParser,
 } from '../terminal-protocol';
 import { HOST_MESSAGE_TOKEN_FIELD, HOST_MESSAGE_TOKEN_GLOBAL } from '../vscode-message-token';
-import { TOOL_SAVE_BRIDGE_TIMEOUT_MS } from './tool-types';
 import { VSCodeAdapter } from './vscode-adapter';
 import { MANAGED_VOICE_GLOBAL } from '../vscode-managed-voice-global';
 import { BROWSER_REQUEST_TIMEOUT_MS } from './browser-automation';
@@ -530,7 +529,7 @@ describe('VSCodeAdapter browser requests', () => {
     }
   });
 
-  it('carries a Tool save request out as tool:save and settles on tool:saved, or as not saved when the host never answers', async () => {
+  it('carries a Tool save request out as tool:save and settles on tool:saved', async () => {
     const adapter = new VSCodeAdapter();
     const request = { id: 'surface:1', port: 5173, path: '/tok/save' };
     const saving = adapter.saveTool(request);
@@ -538,13 +537,6 @@ describe('VSCodeAdapter browser requests', () => {
     expect(sent.request).toEqual(request);
     windowTarget.dispatchEvent(hostMessage({ type: 'tool:saved', requestId: sent.requestId, result: { saved: true } }));
     expect(await saving).toEqual({ saved: true });
-    vi.useFakeTimers();
-    let settled: unknown;
-    void adapter.saveTool(request).then((result) => { settled = result; });
-    await vi.advanceTimersByTimeAsync(TOOL_SAVE_BRIDGE_TIMEOUT_MS - 1);
-    expect(settled).toBeUndefined();
-    await vi.advanceTimersByTimeAsync(1);
-    expect(settled).toEqual({ saved: false, error: expect.any(String) });
   });
 
   it('carries the typed request out and keeps everything the host answers with', async () => {

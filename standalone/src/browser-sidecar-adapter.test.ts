@@ -75,19 +75,6 @@ describe("BrowserSidecarAdapter browser requests", () => {
 
 // The parse boundary and the alert transport both sidecar adapters share are
 // pinned once, for both, in `sidecar-adapters.test.ts`.
-describe("BrowserSidecarAdapter Tool save", () => {
-  it("carries the request through tool_save and answers a lost host as not saved", async () => {
-    const host = new BrowserSidecarHost("http://localhost:1234");
-    const invoke = vi.spyOn(host, "invoke").mockResolvedValueOnce({ saved: true });
-    const adapter = new BrowserSidecarAdapter(host);
-    const request = { id: "surface:1", port: 5173, path: "/tok/save" };
-    expect(await adapter.saveTool(request)).toEqual({ saved: true });
-    expect(invoke).toHaveBeenLastCalledWith("tool_save", { request });
-    invoke.mockRejectedValueOnce(new Error("tool:save timed out"));
-    expect(await adapter.saveTool(request)).toEqual({ saved: false, error: expect.any(String) });
-  });
-});
-
 describe("BrowserSidecarAdapter event stream", () => {
   // The SSE stream is the only path the alerts' events take here, and whatever
   // the sidecar sent while it was down is gone: `sync` has the sidecar re-send

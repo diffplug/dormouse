@@ -719,11 +719,9 @@ export function attachRouter(
         );
         break;
       case 'tool:save':
-        // The port must be listening in that Session's own process tree, the
-        // scan Tool serving selects from; `requestToolSave` never rejects.
-        requestToolSave(msg.request, {
-          listening: async (id) => (await ptyManager.getOpenPortsMany([id]))[id] ?? [],
-        }).then((result) => post({ type: 'tool:saved', requestId: msg.requestId, result } satisfies ExtensionMessage));
+        // `requestToolSave` never rejects.
+        requestToolSave(msg.request, { openPortsMany: ptyManager.getOpenPortsMany })
+          .then((result) => post({ type: 'tool:saved', requestId: msg.requestId, result } satisfies ExtensionMessage));
         break;
       case 'iframe:createProxyUrl':
         createIframeProxyUrl(

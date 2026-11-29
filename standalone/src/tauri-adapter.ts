@@ -441,8 +441,6 @@ export class TauriAdapter implements PlatformAdapter {
   }
 
   async saveTool(request: ToolSaveRequest): Promise<ToolSaveResult> {
-    // The sidecar re-checks the port and path, then asks the Tool (shared
-    // lib/src/host/tool-save.ts).
     try {
       return (await rawInvoke<ToolSaveResult | null>("tool_save", { request })) ?? TOOL_SAVE_UNANSWERED;
     } catch {

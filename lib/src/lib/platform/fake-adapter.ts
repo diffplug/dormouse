@@ -3,7 +3,7 @@ import type { TerminalContextRequest, TerminalContextInfo } from '../terminal-co
 import type { OpenPort, PaneWebviewHost, PlatformAdapter, PtyDataHandler, PtyInfo, BurrowLink, SpawnPtyOptions, UpdatesPort, WritePtyOptions } from './types';
 import type { ManagedVoicePort } from './managed-voice-types';
 import type { IframeProxyResult } from './iframe-proxy-types';
-import type { ToolControlResult, ToolHostRequest, ToolSaveRequest, ToolSaveResult } from './tool-types';
+import type { ToolControlResult, ToolHostRequest } from './tool-types';
 import type { AlertManager } from '../alert-manager';
 import { createAlertHost, type AlertHost, type AlertRealm } from '../../host/alert-host';
 import { createAlertClient, type AlertClientMethods } from '../../host/alert-client';
@@ -112,9 +112,6 @@ export class FakePtyAdapter implements PlatformAdapter {
   // Absent unless a page installs them: the website playground answers both
   // from its in-memory filesystem (docs/specs/tutorial.md -> Playground filesystem).
   toolControl?: (request: ToolHostRequest) => Promise<ToolControlResult>;
-  /** Absent, as on the website playground, which runs no Tool server; a test
-   *  installs one to play a host. */
-  saveTool?: (request: ToolSaveRequest) => Promise<ToolSaveResult>;
   createIframeProxyUrl?: (targetUrl: string, lease?: string) => Promise<IframeProxyResult>;
   paneWebview?: PaneWebviewHost;
 

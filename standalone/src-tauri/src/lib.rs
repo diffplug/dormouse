@@ -1813,13 +1813,11 @@ fn tool_control(
     Ok(response.get("result").cloned().unwrap_or(JsonValue::Null))
 }
 
-/// Above the host's `TOOL_SAVE_TIMEOUT_MS` (lib/src/host/tool-save.ts), so its
-/// own reason arrives before this bridge gives up; the webview waits as long.
+/// `TOOL_SAVE_BRIDGE_TIMEOUT_MS` in lib/src/lib/platform/tool-types.ts.
 const TOOL_SAVE_TIMEOUT: Duration = Duration::from_secs(20);
 
-// Asks a Tool's own server to save at the path it announced, in the sidecar
-// (shared lib/src/host/tool-save.ts), which re-checks the port and path. Bridge
-// only.
+// Asks a Tool's own server to save, in the sidecar (shared
+// lib/src/host/tool-save.ts). Bridge only.
 #[tauri::command(async)]
 fn tool_save(
     state: tauri::State<'_, SidecarState>,
