@@ -621,10 +621,13 @@ describe('AlertManager in isolation', () => {
         expect(await outcome()).toMatchObject({ kind: 'resolved', cause: 'done' });
       });
 
-      it('ends at a report that leaves no record', () => {
-        const id = 'latch-off';
+      it.each([
+        ['a report that leaves no record', (manager: AlertManager, id: string) => manager.applyProgramReport(id, { op: 'clearAll' })],
+        ['RIS', (manager: AlertManager, id: string) => manager.terminalReset(id)],
+      ] as const)('ends at %s', (_label, end) => {
+        const id = `latch-off-${_label}`;
         report(manager, id, 'working');
-        manager.applyProgramReport(id, { op: 'clearAll' });
+        end(manager, id);
         manager.notifyFromProtocol(id, REPORT);
         expect(manager.getState(id).status).toBe('ALERT_RINGING');
       });
@@ -708,6 +711,14 @@ describe('AlertManager in isolation', () => {
       manager.updateProtocolProgress(id, { state: 'normal', percent: 40 });
       cross(manager, id);
       expect(manager.getState(id)).toMatchObject({ phase: null, episode: null, todo: false });
+    });
+
+    it('reporting starting ends a progress cycle, which stays ended once reporting does', () => {
+      const id = 'progress-reporting';
+      manager.updateProtocolProgress(id, { state: 'normal', percent: 40 });
+      report(manager, id, 'idle');
+      manager.applyProgramReport(id, { op: 'clearAll' });
+      expect(manager.getState(id)).toMatchObject({ phase: null, progress: null });
     });
 
     it('a progress update never takes a ring away, and a ring never ends the cycle', () => {

@@ -65,9 +65,8 @@ describe('extractStateMachines', () => {
     const machines = extractStateMachines(spec, 'docs/specs/alert.md');
     // One machine to a diagram.
     expect(machines.map((machine) => machine.id)).toEqual([
-      'Viewer', 'Engagement', 'Echo', 'Tracker', 'Progress', 'Record', 'Latch', 'Phase', 'Command',
-      'Ring', 'Hold', 'Todo', 'Delivery', 'Speech', 'Await',
+      'Viewer', 'Engagement', 'Command', 'Ring', 'Hold', 'Todo', 'Delivery', 'Speech', 'Await',
     ]);
-    expect(new Set(machines.map((machine) => machine.line)).size).toBe(15);
+    expect(new Set(machines.map((machine) => machine.line)).size).toBe(9);
   });
 });

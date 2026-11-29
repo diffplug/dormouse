@@ -1,6 +1,6 @@
 /** ms — painting output must keep coming this long to count as busy, longer than a repaint or a resize burst lasts. */
 const BUSY_AFTER_MS = 1_000;
-/** ms — the longest pause a run of output may hold before it is busy: above the longest in-turn gap recorded (575 ms), below an idle repaint's (a blinking cursor, a clock). */
+/** ms — the longest pause a run of output may hold before it is busy: above the longest in-turn gap recorded (575 ms, agents recorded 2026-11), below an idle repaint's (a blinking cursor, a clock). */
 const RUN_GAP_MS = 750;
 /** ms — silence that ends a run of output, and with it busy. */
 const QUIET_MS = 2_000;
@@ -8,8 +8,11 @@ const QUIET_MS = 2_000;
 /**
  * Whether one Session's program looks busy from its output alone: painting
  * output has kept coming for a while. Its owner keeps the echo of the user's
- * own typing out. It suits a spinner, trading a second of lag for no flicker;
- * it knows nothing about what the program is or what its quiet means.
+ * own typing out. It suits a spinner, trading a second of lag for no flicker:
+ * never busy on one chunk, so a repaint, a resize burst, or one keystroke's
+ * echo never spins it. Known limit: once busy, a slow steady repaint (a clock,
+ * a blinking cursor) holds it. It knows nothing about what the program is or
+ * what its quiet means.
  */
 export class OutputActivity {
   private isBusy = false;

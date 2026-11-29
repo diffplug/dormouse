@@ -27,22 +27,19 @@ Public `status` is a projection — first match wins:
 2. `COMMAND_EXIT_ARMED` if command-exit alerting is armed.
 3. Otherwise `IDLE`.
 
-Beside it, `phase`, `progress`, and `records` (Program status).
-
 **Must identify each unresolved summons with an `episode` id and start time**: one per Ringing stretch of the Ring (Completion events → State machines).
 
 **Must send realms only changes to ringing, `episode`, `todo`, `notification`, `awaited`, `phase`, `progress`, or `records`** (rationale).
 
 **Persist only** `todo` and the sanitized `notification` (plus `status` for diagnostics):
 
-- **Must persist an unacknowledged ring as a TODO** with its detail, unless that detail is blocked, even when a host re-saves the snapshot.
-- **Never persist a blocked ring's detail**, nor a `notification` without a TODO.
+- **Must persist an unacknowledged ring as a TODO** with its detail, unless that detail is blocked; a `notification` persists only with its TODO.
 - Every spawn starts the id's alert state over; a cold restore carries those two on the pane's spawn (`SpawnPtyOptions.alert`), seeded before the PTY spawns, and a live resume keeps the host's. **Never recreate a ring, a progress cycle, a record, or a command-exit arm on restore.**
 - **Must read a notification this build cannot validate as none, keeping the pane** (rationale).
 
 **Must retain host Activity before xterm initialization and clear it on Session disposal.**
 
-**A retired id must stay retired**: a host removes the alert entry in the same turn as its kill, and **never lets anything the killed generation emits, or a control racing the kill, revive it**; only a respawn under the id does (rationale).
+**A retired id must stay retired**: a host removes the alert entry in the same turn as its kill, and nothing the killed generation emits, nor a control racing the kill, revives it; only a respawn under the id does (rationale).
 
 Source of truth: `AlertState` / `SessionStatus` in `lib/src/lib/alert-manager.ts`; `toPersistedAlertState` / `normalizePersistedAlert` in `lib/src/lib/session-types.ts`; `respawn` in `lib/src/host/alert-host.ts`.
 
@@ -82,30 +79,25 @@ Source of truth: `setViewer` / `acknowledge` in `lib/src/lib/alert-manager.ts`; 
 
 ### State machines
 
-**Must keep these diagrams the whole alert model**: every transition the code makes is an edge, so a change to one changes its diagram. They are one system: a machine's edges fire on what another emits; the overview below draws the main wires only. An edge reads trigger, then — what it emits.
+**Must keep these diagrams the whole model of dispatch, the latches, engagement, the foreground command, awaits, and delivery**: every transition those make is an edge, so a change to one changes its diagram. Records, `phase`, and its working sources are rules instead (Program status). The machines are one system, each firing on what another emits; the overview draws the main wires only. An edge reads trigger, then — what it emits.
 
 ```mermaid
 flowchart TD
   P["Viewer presence"] -- "Present, focus" --> EN["Engagement"]
-  ECHO["Echo window"] -- "gates output" --> TRK["Output tracker"]
-  REC["Records"] -- "a record, or none left" --> LAT["Reporting latch"]
-  REC -- "blocked, working" --> PH["Phase"]
-  PR["Progress cycle"] -- "Active" --> PH
-  TRK -- "Busy" --> PH
-  REC -- "status" --> DIS{{"Dispatch"}}
-  PH -- "stopped" --> DIS
+  PS["Program status"] -- "status, stopped" --> DIS{{"Dispatch"}}
+  PS -- "detail, withdraw" --> L
+  PS -- "phase" --> AW
   CMD["Foreground command"] -- "command finish, seen or unseen" --> DIS
   REP["text reports and BEL"] -- "report, unless reporting" --> DIS
   DIS -- "claimed" --> AW["Await"]
   DIS -- "ring, hold" --> L
-  REC -- "detail, withdraw" --> L
   AW -- "withdraw" --> L
   EN -- "idle, leave, focus moves on" --> L
   P -. "any viewer Present" .-> L
   EN -- "Engaged: Seen" --> CMD
   L -- "idle, or no viewer Present after a leave: held sources" --> DIS
   VB["gestures and verbs"] --> L
-  VB -- "gesture with input" --> ECHO
+  VB -- "gesture with input: echo window" --> DIS
   subgraph L["Latches"]
     RING["Ring"]
     HOLD["Hold"]
@@ -118,10 +110,6 @@ Terms:
 
 - **gesture** — an acknowledging gesture (Engagement), *with input* or *without*.
 - **verb** — a gesture, dismiss (`a`), the TODO pill, or `t` (Clearing And TODO).
-- **output** — a painting chunk outside an Open echo window (Output tracker). Any other chunk changes nothing.
-- **gated** — the output tracker's gate (Output tracker).
-- **idle**, **working**, **blocked**, **done**, **error** (Record machine) — an `OSC 7501` report of that `state` for the record's `id`; **dropped**, a `state=clear` naming it, an ancestor, or no `id`, the record cap evicting it, or a boundary or `RIS` dropping it (Program status).
-- **working source** — anything that makes `phase` `working` (Program status).
 - **blocked detail** — a ring's or hold's detail that is a `blocked` record.
 - **withdraw** — an await consumes that source, or no attention record remains while `status` is one; never an acknowledgement.
 - **command boundary** — a command start or finish, a prompt, or PTY exit.
@@ -171,104 +159,6 @@ stateDiagram-v2
     Engaged --> NotEngaged: idle — its last focusing viewer goes idle
     Engaged --> NotEngaged: leave — its last focusing viewer leaves
     Engaged --> NotEngaged: focus moves on — its last focusing viewer, still Present, focuses elsewhere
-  }
-```
-
-```mermaid
-stateDiagram-v2
-  state "Echo window" as Echo {
-    state "Shut" as EchoShut
-    state "Open" as EchoOpen
-    [*] --> EchoShut
-    EchoShut --> EchoOpen: a gesture with input
-    EchoOpen --> EchoOpen: a gesture with input, restarting it
-    EchoOpen --> EchoShut: echo window elapses
-  }
-```
-
-```mermaid
-stateDiagram-v2
-  state "Output tracker" as Tracker {
-    [*] --> Quiet
-    Quiet --> Busy: output while gated, kept up without a pause past the busy delay
-    Busy --> Busy: output
-    Busy --> Quiet: silence
-    Busy --> Quiet: a command boundary, a host interrupt, or reporting starts
-  }
-```
-
-```mermaid
-stateDiagram-v2
-  state "Progress cycle (OSC 9;4)" as Progress {
-    [*] --> NoCycle
-    NoCycle --> Active: normal below 100, warning, or indeterminate, while not reporting
-    Active --> Active: another of those
-    Active --> NoCycle: normal 100, clear, or error
-    Active --> NoCycle: a command boundary, a host interrupt, or reporting starts
-  }
-```
-
-Each record, by `id`:
-
-```mermaid
-stateDiagram-v2
-  state "Record" as Record {
-    [*] --> Absent
-    Absent --> Idle: idle
-    Absent --> Working: working
-    Absent --> Blocked: blocked — status
-    Absent --> Done: done — status
-    Absent --> Error: error — status
-    Idle --> Working: working
-    Working --> Idle: idle
-    Idle --> Blocked: blocked — status
-    Idle --> Done: done — status
-    Idle --> Error: error — status
-    Working --> Blocked: blocked — status
-    Working --> Done: done — status
-    Working --> Error: error — status
-    Blocked --> Idle: idle
-    Blocked --> Working: working
-    Blocked --> Blocked: blocked, another kind or msg — status
-    Blocked --> Done: done — status
-    Blocked --> Error: error — status
-    Done --> Idle: idle
-    Done --> Working: working
-    Done --> Done: done, another msg — status
-    Done --> Blocked: blocked — status
-    Done --> Error: error — status
-    Error --> Idle: idle
-    Error --> Working: working
-    Error --> Error: error, another msg — status
-    Error --> Blocked: blocked — status
-    Error --> Done: done — status
-    Idle --> Absent: dropped
-    Working --> Absent: dropped
-    Blocked --> Absent: dropped
-    Done --> Absent: dropped
-    Error --> Absent: dropped
-  }
-```
-
-```mermaid
-stateDiagram-v2
-  state "Reporting latch" as Latch {
-    [*] --> NotReporting
-    NotReporting --> Reporting: a report leaving any record standing
-    Reporting --> NotReporting: a command boundary, RIS, or a report leaving no record
-  }
-```
-
-```mermaid
-stateDiagram-v2
-  state "Phase" as Phase {
-    [*] --> None
-    None --> Working: a working source starts
-    None --> Blocked: a record goes blocked
-    Working --> Blocked: a record goes blocked
-    Blocked --> Working: no record blocked, a working source standing
-    Blocked --> None: no record blocked, no working source
-    Working --> None: no working source left — stopped, unless an attention record stands, reporting starts over inferred work, or the PTY exits
   }
 ```
 
@@ -375,7 +265,7 @@ stateDiagram-v2
   }
 ```
 
-- **A hold must set TODO at once**, unless its detail is blocked (Program status), and as soon as it stops showing a blocked record; a forgotten hold keeps its TODO (rationale).
+- **A hold must set TODO at once**, unless its detail is blocked (Program status); a forgotten hold keeps its TODO (rationale).
 
 Source of truth: `dispatchCompletion` in `lib/src/lib/alert-manager.ts`. Pinned by `lib/src/lib/alert-engagement.test.ts`.
 
@@ -392,9 +282,9 @@ An await parks on one Session until it finishes what it is doing, then reports w
 
 - **Never narrow `rest` to stopped work, nor widen `exit` past the exit** (rationale).
 
-An await that finds nothing running or working, and sees neither start within its grace window, resolves `idle`: a resolution, not a failure (the Await machine; rationale). Absent shell integration "is a command running" is unanswerable, so an `exit` await there falls back to the grace window and resolves `idle` rather than erroring.
+Grace elapsing resolves `idle`, a resolution, not a failure (rationale). Absent shell integration "is a command running" is unanswerable, so an `exit` await there resolves `idle` the same way rather than erroring.
 
-**Must resolve an arrival under `rest` on a standing attention record at once**, its `cause` the most urgent one's state, withdrawing nothing (rationale).
+**An arrival under `rest` on standing attention records must resolve on the most urgent one's state**, withdrawing nothing (rationale).
 
 **Resolution must consume only the source it resolved on**, its `cause` from that source: `report` → `bell`, `exit` → `exit`; a claimed `status` gives its record's state, a claimed `stopped` `idle`.
 
@@ -441,46 +331,38 @@ Source of truth: `awaitCompletion` in `lib/src/lib/alert-manager.ts`; `AlertComm
 
 ## Program status
 
-A program reports its own state over `OSC 7501` (syntax and limits: `docs/specs/terminal-escapes.md` → Supported OSCs), as the Record, Reporting latch, and Phase machines draw.
+A program reports its own state over `OSC 7501`, whose grammar, limits, and refusals are the protocol's (`docs/specs/terminal-escapes.md` → Supported OSCs). A Session keeps its reports as records keyed by `id` path, published root (`''`) first, then in the order first reported.
 
-- **Must keep a Session's reports as records keyed by `id` path**, the root `''` (no `id`) first, then in report order. Each report replaces its record whole; `state=clear` removes its subtree, every record with no `id`; an unknown `state` is ignored.
 - **Must hold at most 64 records**, evicting the least recently reported.
-- **A report identical to its standing record must change nothing** (rationale).
-- **Must check the sequence length limit first**, the probe included.
-- **Must refuse a report whole when its decoded text holds a control character, its base64 is bad, or it is over a limit**, in any occurrence of a repeated key; a malformed pair alone is skipped.
-- **Must remove direction controls (`\p{Bidi_Control}`) from a `title` or `msg` and cut it to 256 code points** before comparing the report with its record.
-- **Must drop records at every command boundary and `RIS`** (a terminal reset), `done` and `error` surviving all but a command start and `RIS`.
-- **Must answer the probe** (`OSC 7501 ; ?`), an aux terminal included.
-- Known limit: in a shell without command boundaries, a killed program's `working` record stands until PTY exit or `reset`.
+- **A report identical to its standing record must publish and dispatch nothing** (rationale), though it counts as reported for eviction.
+- **Must drop records at every command boundary and `RIS`** (a terminal reset), `done` and `error` surviving all but a command start and `RIS`. Known limit: in a shell without command boundaries, a killed program's `working` record stands until PTY exit or `reset`.
 
-**While reporting** (the Reporting latch), **`BEL`, `OSC 9`, `OSC 99`, and `OSC 777` must raise nothing** — no ring, hold, TODO, notification, or await claim — and `OSC 9;4` is ignored (rationale); Pane labels still read `OSC 9`.
+A Session is *reporting* from a report that leaves it a record until a command boundary, `RIS`, or a report that leaves it none. **While reporting, `BEL`, `OSC 9`, `OSC 99`, and `OSC 777` must raise nothing** — no ring, hold, TODO, notification, or await claim — and `OSC 9;4` is ignored (rationale); Pane labels still read `OSC 9`.
 
-`phase` is `blocked` while any record is, else `working` while any record is, a progress cycle is Active, or the output tracker is Busy, else null. While `working`, `progress` is the percentage of the first `working` record giving one, else the cycle's, else null.
+`phase` is `blocked` while any record is, else `working` while any record is, a progress cycle is Active, or the output tracker is Busy, else null. While `working`, `progress` is the percentage of the first `working` record giving one, else the cycle's, else null. **A command boundary, a host interrupt, or reporting starting must end the cycle and reset the tracker.**
 
 A record `blocked`, `done`, or `error` is an *attention record*; urgency runs blocked, error, done.
 
-- **A report that lands a record in an attention state with a `(state, kind, msg)` it did not have must dispatch a `status` completion.** Its detail is an `OSC 7501` notification: `body` the `msg`, `title` null, and `status` the state and kind, from which UI picks a fixed phrase.
+- **A report that lands a record in an attention state with a `(state, kind, msg)` it did not have must dispatch a `status` completion**, its detail an `OSC 7501` notification: `body` the `msg`, `title` null, `status` the state and kind.
 - **While `status` is a source of the ring or the hold, its detail must be the most urgent attention record**, re-derived on every record change.
-- **A blocked detail must never set TODO**, neither a hold's at once nor a look at the ring, and leaves a standing TODO as it is (rationale).
-- **`stopped` must reach only an await**, unclaimed dropped; the Phase machine emits it.
+- **A blocked detail must never set TODO**, neither a hold's nor a look at the ring's, and leaves a standing TODO as it is; a hold sets its TODO once it shows something else (rationale).
+- **`phase` leaving `working` for null with no attention record standing must send `stopped` only to an await**, unclaimed dropped; reporting starting over inferred work, or the PTY exiting, sends none.
 
 ### Output tracker
 
 - **Must feed only `phase`**, and through `stopped` an await: never a ring, hold, TODO, or notification (rationale).
-- **Must turn Busy only on painting output kept up without a pause, never on one chunk** (rationale). Known limit: once Busy, a slow steady repaint holds it.
-- **Must count output only while gated**: the foreground command's key names a `CODING_AGENTS` command and the Session is not reporting (rationale).
-- **Must derive the key only from the shell-reported command line through `commandWatchKey`**, never the display title or keystroke fallback (`docs/specs/terminal-state.md` → Shell-integration injection; rationale); a shell that reports none never runs the tracker. **Never route the keystroke fallback into the `AlertManager`** (rationale).
-- **Must count only output that changes the screen**: a chunk of only queries, mode and color changes, or cursor motion is not output (rationale), nor are theme changes, remounts, DOM reparenting, or selection.
+- **Must count output only while gated**: the foreground command's key names a `CODING_AGENTS` command and the Session is not reporting (rationale). **Must derive the key only from the shell-reported command line through `commandWatchKey`**, never the display title, and **never route the keystroke fallback into the `AlertManager`** (`docs/specs/terminal-state.md` → Shell-integration injection; rationale); a shell that reports no command line never runs the tracker.
+- **Must count only output that paints** (`outputPaints`): never a chunk of only queries, mode and color changes, or cursor motion, nor theme changes, remounts, DOM reparenting, or selection (rationale).
 
 Source of truth: `ProgramRecord` / `createProgramRecords` in `lib/src/lib/program-status.ts`; `OutputActivity` in `lib/src/lib/output-activity.ts`; the `OSC 7501` grammar in `lib/src/lib/terminal-protocol.ts`; `commandWatchKey` in `lib/src/lib/terminal-state.ts`; `CODING_AGENTS` in `lib/src/lib/coding-agents.ts`; `outputPaints` in `lib/src/lib/terminal-controls.ts`.
 
 ## Terminal reports
 
-**Must apply a parse batch's reports, terminal resets, and command boundaries in stream order, timestamping its semantic events once** for both the `AlertManager` and the terminal-state store, at the host's parse site in both hosts, judging `phase` and publishing once per batch.
+**Must apply a parse batch's reports, terminal resets, and command boundaries in stream order, timestamping its semantic events once** for both the `AlertManager` and the terminal-state store, at the host's parse site in both hosts.
 
 Sequence syntax lives in `docs/specs/terminal-escapes.md`; what each means here, outside reporting (Program status):
 
-- Standalone `BEL` — stripped from visible output and creates `TERMINAL_BELL_NOTIFICATION`. **Must drop the generic bells only beside a text-bearing notification in the same parse batch, never for a progress event** (rationale). Multiple bells in one batch collapse to one notification, the last.
+- Standalone `BEL` — stripped from visible output and creates `TERMINAL_BELL_NOTIFICATION`. **Must drop the generic bells only beside a text-bearing notification in the same parse batch, never for a progress event** (rationale). Multiple bells in one batch collapse to one notification.
 - `OSC 9` — the message becomes the body, title null. Empty sanitized messages are ignored. A number, alone or before `;`, is a ConEmu subcommand (`9;12`, a bare `9;9`) yielding neither notification nor title — except `9;4` below and `9;9;<cwd>` (`docs/specs/terminal-state.md`).
 - `OSC 777` — only the `notify` subcommand is supported; unsupported subcommands and empty sanitized notifications are ignored.
 - `OSC 99` (kitty) — chunked notifications keyed by `i`; completion rings once if the sanitized title or body is nonempty. Management payloads (`p=?`, `p=close`, `p=alive`) contribute no content.
@@ -508,13 +390,13 @@ Source of truth: `dispatchCompletion` in `lib/src/lib/alert-manager.ts`; `resolv
 
 ## Clearing And TODO
 
-`todo` is a boolean reminder. **A ring must never set it**: a look at a ring without typing turns it into a TODO carrying the ring's detail, a completion the user was already looking at is one at once (Completion events), and dealing with it — typing, the pill — clears it (rationale). `notification` is the unresolved ring's detail, unless blocked over a TODO, else the TODO's.
+`todo` is a boolean reminder. **A ring must never set it**; only a hold (Completion events) and the verbs below do (rationale). `notification` is the unresolved ring's detail, unless blocked over a TODO, else the TODO's.
 
 Detail follows one richness order: `OSC 7501` > a text report (`OSC 9`, `OSC 99`, `OSC 777`) > `COMMAND_EXIT` > `BEL`. A new ring shows its own detail; a source joining an active ring or a hold replaces the detail only at an equal or higher rank (rationale), `status` deriving its own (Program status).
 
 | Verb | Effect |
 |---|---|
-| acknowledge without input (Engagement), or dismiss (`a`, Pane Header) | clears the ring, leaving `todo` on with its detail, unless that detail is blocked (Program status); with nothing ringing or held, no change |
+| acknowledge without input (Engagement), or dismiss (`a`, Pane Header) | clears the ring, leaving `todo` on with its detail; with nothing ringing or held, no change |
 | acknowledge with input — any keystroke, wheel tick, paste, or drop — or clear TODO (a Pane header's pill click) | clears the ring; `todo` off, notification dropped, even if already off (rationale) |
 | toggle TODO (`t`) | clears the ring; `todo` flips, on keeping the ring's detail, off dropping the notification |
 | an await consumes a source (Await) | withdraws that source |
@@ -636,7 +518,7 @@ Source of truth: `SettingsDialog` in `lib/src/components/SettingsDialog.tsx`; `M
 
 **Must keep the projection display-only:** it never enters the Activity machine or fires its own ring. A Surface with no activity entry contributes nothing. **Callers must include minimized (`Doored`) Surfaces.**
 
-**Must project every Workspace, active or not.** The Activity store spans the whole Window, so what scopes it to one Workspace is the membership each mounted Wall publishes — panes ∪ doors, on every layout commit.
+**Must project every Workspace, active or not**, each scoped by the membership its mounted Wall publishes — panes ∪ doors, on every layout commit.
 
 **Must retain TODO and attention by Surface id across a Workspace move and republish membership on both sides**, without replaying notifications on remount. GUI focus acknowledges without input; CLI movement alone does not acknowledge.
 
@@ -644,8 +526,8 @@ Source of truth: `computeWorkspaceUnion` in `lib/src/lib/workspace-union.ts`; `s
 
 Where it surfaces is host-specific:
 
-- VS Code reflects the terminal portion onto native chrome — `docs/specs/vscode.md`, which also owns why browser-surface TODO stays webview-local.
-- Standalone: **Only a hidden Workspace's tab may wear the alarm inset while ringing**, the visible one's panes already ringing.
+- VS Code reflects the terminal portion onto native chrome (`docs/specs/vscode.md`).
+- Standalone: **Only a hidden Workspace's tab may wear the alarm inset while ringing.**
 
 ## UI Contract
 
@@ -654,30 +536,30 @@ Where it surfaces is host-specific:
 - **`a` on the selected Pane in command mode must dismiss a ringing Session and open the terminal context, whatever the status.**
 - The mobile composition dismisses by acknowledgement alone — a tap, leaving a TODO, or a keystroke, clearing it (`docs/specs/mobile-terminal-ui.md`). In Pocket only the keystroke reaches the host, as a Client's write (Engagement); a Client cannot dismiss yet (`docs/specs/remote-api.md` → Future).
 
-**Must show `phase` in the status slot** (`docs/specs/layout.md` → Pane header) of the pane header, the Door, and the Workspace tab (the union's) — the working or blocked indicator, nothing while null; done and failed show only as the ring, then the TODO pill. The fail glyph (`docs/specs/terminal-state.md` → Header Derivation) also shows while any record is `error`, and while `blocked` the first blocked record's `msg` replaces the secondary label.
+**Must show `phase` in the status slot** (`docs/specs/layout.md` → Pane header) of the pane header, the Door, and the Workspace tab (the union's), nothing while null; `done` and `error` take no indicator, showing as the ring, then the TODO pill. The fail glyph (`docs/specs/terminal-state.md` → Header Derivation) also shows while any record is `error`, and while `blocked` the first blocked record's `msg` replaces the secondary label.
 
-**A notification carrying `status` must lead with its fixed phrase wherever its detail shows** (terminal context, TODO preview), its `body` following as plain text.
+**A notification carrying `status` must lead with its fixed phrase wherever its detail shows** (terminal context, TODO preview), its `body` following.
 
-**Must keep context alert controls scoped to the source**, with TODO, notification detail, and a Status list of every record, shown only while there is one: its `title`, else its own or nearest ancestor's `app`, else the command's title; the working or blocked indicator; its `msg`; and its blocked kind or percentage. **Must suppress aux terminal alerting until promotion, including after exit**: no completion dispatch (await, ring, TODO, speech, push), protocol report, acknowledgement, or TODO control, and only the default state published. An aux terminal still tracks its command, records, progress cycle, and output tracker, so promotion publishes their state; it never replays a suppressed event (rationale).
+**Must keep context alert controls scoped to the source**: TODO, notification detail, and while there are records, a list of them. **Must suppress aux terminal alerting until promotion, including after exit**: no completion dispatch (await, ring, TODO, speech, push), protocol report, acknowledgement, or TODO control, and only the default state published. An aux terminal still tracks its command, records, progress cycle, and output tracker, and answers the `OSC 7501` probe, so promotion publishes their state; it never replays a suppressed event (rationale).
 
-**Must wear the alarm treatment on every ringing terminal Pane**, labelled only once the speech sink acts. Its look and motion — one arrival burst per episode, never replayed by a remount — live at `AlertRingIndicator` and `useAlertRingBurst`; its layering: `docs/specs/layout.md` → Alarm overlay.
+**Must wear the alarm treatment on every ringing terminal Pane**, labelled only once the speech sink acts, its arrival burst once per episode, never replayed by a remount (`AlertRingIndicator`, `useAlertRingBurst`; layering: `docs/specs/layout.md` → Alarm overlay).
 
 Source of truth: `ProgramStatusSlot` in `lib/src/components/ProgramStatusSlot.tsx`; `TerminalContext` in `lib/src/components/wall/TerminalContext.tsx`; `setAux` in `lib/src/lib/alert-manager.ts`; `lib/src/components/TodoPillBody.tsx`; `AlertRingIndicator` in `lib/src/components/wall/AlertRingIndicator.tsx`; `useAlertRingBurst` in `lib/src/components/alert-ring.tsx`.
 
 ### Door
 
-A Door is display-only for alert state. It shows `phase` (Pane Header), the TODO pill while `todo`, the alarm inset while ringing, and the speech state while one is set — `SPEAKING` displacing the TODO pill for its utterance, `SPOKEN` sitting beside it until the ring clears. Its look: `Door` in `lib/src/components/Door.tsx`.
+A Door is display-only for alert state. It shows the TODO pill while `todo`, the alarm inset while ringing, and the speech state while one is set — `SPEAKING` displacing the TODO pill for its utterance, `SPOKEN` sitting beside it until the ring clears. Its look: `Door` in `lib/src/components/Door.tsx`.
 
 ## Text And Security
 
 Notification text is untrusted terminal output.
 
 - **Must treat all text as plain text**: never interpret ANSI, OSC, HTML, Markdown, URLs, paths, or emoji shortcodes as markup.
-- **Must sanitize at protocol-parse time** (`sanitizeText` in `lib/src/lib/terminal-protocol.ts`), bounded and control-stripped like every retained value (`docs/specs/terminal-state.md` → "Supported OSC Inputs"); every notification stored from a live PTY has been through that pass, `OSC 7501` text refused instead (Program status). `normalizeActivityNotification` in `lib/src/lib/alert-manager.ts` is only a shape check on top, so the cold-restore path (`seed`) re-accepts a persisted blob without re-applying the cap or the control strip (rationale).
+- **Must sanitize at protocol-parse time** (`sanitizeText` in `lib/src/lib/terminal-protocol.ts`), bounded and control-stripped like every retained value (`docs/specs/terminal-state.md` → "Supported OSC Inputs"); every notification stored from a live PTY has been through that pass, `OSC 7501` text instead refused on a control character and stripped of direction controls (`\p{Bidi_Control}`). `normalizeActivityNotification` in `lib/src/lib/alert-manager.ts` is only a shape check on top, so the cold-restore path (`seed`) re-accepts a persisted blob without re-applying the cap or the control strip (rationale).
 - Keep only one `ActivityNotification` rather than unbounded history, and cap/expire incomplete OSC 99 parser state.
 - **Never** execute commands, open URLs, copy to clipboard, read files, focus outside Dormouse, or render protocol-supplied icons/buttons/actions.
-- Wherever notification text appears in visible UI or accessible labels, it is plain text, and layout must tolerate long text, CJK, RTL, combining marks, and emoji without pushing fixed controls out of bounds. Sanitized terminal-supplied `OSC 0` / `OSC 2` / `OSC 9` text also participates in normal Pane-label derivation, and that label may reach the opt-in speech and push channels — each after its own second pass, since the two fail in different ways (`toSpokenText` under Spoken alarms, `toPushText` under Push notifications).
-- **Never make an `OSC 7501` `title` a Pane-title candidate**; record text shows only as status (UI Contract).
+- Wherever notification text appears in visible UI or accessible labels, layout must tolerate long text, CJK, RTL, combining marks, and emoji without pushing fixed controls out of bounds. Sanitized terminal-supplied `OSC 0` / `OSC 2` / `OSC 9` text also participates in normal Pane-label derivation, and that label may reach the opt-in speech and push channels, each after its own second pass (`toSpokenText` under Spoken alarms, `toPushText` under Push notifications).
+- **Never make an `OSC 7501` `title` a Pane-title candidate.**
 
 Ringing must not rely on color alone.
 
