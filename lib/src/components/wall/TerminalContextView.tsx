@@ -1,5 +1,5 @@
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type DependencyList, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
-import { ArrowCounterClockwiseIcon, ArrowLineUpIcon, ArrowSquareOutIcon, BellIcon, BugBeetleIcon, CaretDownIcon, CheckIcon, CircleNotchIcon, CopyIcon, FolderSimpleIcon, InfoIcon, PlugIcon, PushPinIcon, TerminalIcon, WarningIcon, XIcon } from '@phosphor-icons/react';
+import { ArrowCounterClockwiseIcon, ArrowLineUpIcon, ArrowSquareOutIcon, BellIcon, BugBeetleIcon, CaretDownIcon, CheckIcon, CircleNotchIcon, CopyIcon, FolderSimpleIcon, InfoIcon, PlugIcon, PushPinIcon, TerminalIcon, WarningIcon, WrenchIcon, XIcon } from '@phosphor-icons/react';
 import { ELEVATED_PANE_SHADOW, OnOffSwitch, POPUP_SURFACE_CLASS, SUBTLE_ACTION_COLOR_CLASS, SUBTLE_ACTION_INTERACTION_CLASS, SUBTLE_ACTION_REST_COLOR_CLASS, SUBTLE_ACTION_WRAPPER_INTERACTION_CLASS, TERMINAL_CONTEXT_SURFACE_CLASS, TERMINAL_CONTEXT_EXIT_MS, TERMINAL_CONTEXT_TEETH_PX, TERMINAL_SELECTION_BORDER_RADIUS } from '../design';
 import { stepFocus } from '../focus-step';
 import { activateContextKey, CONTEXT_KEYS, ContextKeysContext, contextKey, contextKeyModifiersOk, KeyHint, Mnemonic, openPicker, PORT_ACTION_KEYS } from './context-keys';
@@ -46,6 +46,8 @@ function portActions(provider: BrowserAutomationProvider, providers: readonly Br
 const DETAILS = {
   title: { label: 'Title sources', heading: 'Why this title?' },
   reset: { label: 'Reset aux terminal', heading: 'Reset aux terminal?' },
+  // Prototype: only stories open it, through `improvePanel`.
+  improve: { label: 'Improve this Tool', heading: 'Improve this Tool' },
 } as const;
 type Detail = keyof typeof DETAILS;
 export interface TerminalContextViewProps {
@@ -82,11 +84,15 @@ export interface TerminalContextViewProps {
   onClose(): void; onCopyId: Action; onCopyPath: Action; onExplore: Action;
   onTodo(): void; onPort(entry: PortUrlEntry, mode: PortMode): void | Promise<void>;
   onReset: Action; onPromote: Action;
+  /** Present only for a Tool: copy a prompt for improving it. */
+  onCopyImprovePrompt?: Action;
   /** Whether Reset asks first; under Labs it makes the old aux terminal a pending kill instead. Default true. */
   resetAsks?: boolean;
   /** Present only while the source is a preview slot: keep it open. */
   onKeepPreview?(): void;
   initialDetail?: Detail | null;
+  /** Prototype, set only by stories: the improve detail's content (`ToolImprovePanel`). */
+  improvePanel?: ReactNode;
 }
 
 /** A context action's box, shared with the port row's off-screen measurements. */
@@ -113,7 +119,7 @@ const actionText = (label: string) => label.charAt(0).toLowerCase() + label.slic
 const COPIED = <><CheckIcon size={14} weight="bold" />copied</>;
 
 /** `confirmation` replaces the face on a successful copy; an unlabeled button confirms with the check alone. */
-function ContextCopyAction({ children, label, onCopy, confirmation = COPIED, shortcut, keyInLabel }: { children: ReactNode; label: string; onCopy: () => Promise<boolean>; confirmation?: ReactNode; shortcut?: string; keyInLabel?: boolean }) {
+export function ContextCopyAction({ children, label, onCopy, confirmation = COPIED, shortcut, keyInLabel }: { children: ReactNode; label: string; onCopy: () => Promise<boolean>; confirmation?: ReactNode; shortcut?: string; keyInLabel?: boolean }) {
   const [confirmed, setConfirmed] = useState(0);
   useEffect(() => {
     if (!confirmed) return;
@@ -129,7 +135,7 @@ function ContextCopyAction({ children, label, onCopy, confirmation = COPIED, sho
 }
 
 /** `children`, covered by `status` while it is set without giving up their width. */
-function ActionFace({ status, children }: { status: ReactNode; children: ReactNode }) {
+export function ActionFace({ status, children }: { status: ReactNode; children: ReactNode }) {
   return <span className="grid">
     <span className={`col-start-1 row-start-1 inline-flex items-center justify-center gap-1.5 ${status ? 'invisible' : ''}`}>{children}</span>
     <span role="status" className="col-start-1 row-start-1 inline-flex items-center justify-center gap-1.5">{status}</span>
@@ -193,34 +199,44 @@ const COPY_CHECK = <CheckIcon size={12} weight="bold" />;
 const EXPLORE_ICON = <ArrowSquareOutIcon size={15} />;
 const EXPLAIN_ICON = <BugBeetleIcon size={15} />;
 const EXPLAIN_TEXT = 'debug title';
+const IMPROVE_ICON = <WrenchIcon size={15} />;
+const IMPROVE_TEXT = 'improve tool';
 /** Muted marks leading the directory and port rows in place of a label column. */
 const FOLDER_ICON = <FolderSimpleIcon size={14} className="shrink-0 text-muted" />;
 const PORT_ICON = <PlugIcon size={14} className="shrink-0 text-muted" />;
 const BELL_ICON = <BellIcon size={14} className="shrink-0 text-muted" />;
 
-/** The copyable Surface id, the title explanation, the workspace move, then `actions`. */
-function HeaderRow({ surfaceId, onExplain, onCopyId, actions, workspaceMove }: {
+/** The copyable Surface id, the title explanation, a Tool's improve prompt, the workspace move, then `actions`. */
+function HeaderRow({ surfaceId, onExplain, onCopyId, onCopyImprovePrompt, onImprove, actions, workspaceMove }: {
   surfaceId: string; actions: ReactNode; workspaceMove?: ReactNode;
-  onExplain(): void; onCopyId(): Promise<boolean>;
+  onExplain(): void; onCopyId(): Promise<boolean>; onCopyImprovePrompt?(): Promise<boolean>;
+  /** Prototype: opens the improve detail in place of the copy. */
+  onImprove?(): void;
 }) {
   const row = useRef<HTMLDivElement>(null);
   const measures = useRef<HTMLDivElement>(null);
   const actionsRef = useRef<HTMLDivElement>(null);
-  const [compact, setCompact] = useState<0 | 1 | 2>(0);
-  // The explanation drops its label, then the id drops to its icon; the workspace move wraps.
-  useRowFit(row, measures, (width, gap, [idBox, explain, explainIcon]) => {
-    const room = width - (actionsRef.current?.offsetWidth ?? 0) - 2 * gap;
-    setCompact(idBox + explain + gap <= room ? 0 : idBox + explainIcon + gap <= room ? 1 : 2);
-  }, [surfaceId], [actionsRef]);
+  // How many labels have dropped, in this order: the explanation's, the improve prompt's
+  // (unmeasured without one, so step 2 never fits where 1 did not), then the id's, which keeps its icon; the workspace move wraps.
+  const [compact, setCompact] = useState<0 | 1 | 2 | 3>(0);
+  const improve = !!onCopyImprovePrompt;
+  useRowFit(row, measures, (width, gap, [idBox, explain, explainIcon, improveFull = 0, improveIcon = 0]) => {
+    const room = width - (actionsRef.current?.offsetWidth ?? 0) - idBox - (improve ? 3 : 2) * gap;
+    setCompact(explain + improveFull <= room ? 0 : explainIcon + improveFull <= room ? 1 : explainIcon + improveIcon <= room ? 2 : 3);
+  }, [surfaceId, improve], [actionsRef]);
   return <div ref={row} data-context-title className="relative flex min-h-7 min-w-0 items-center gap-1">
     <div ref={measures} aria-hidden="true" inert className={MEASURER_CLASS}>
       <span className={ACTION_BOX_CLASS}><Mnemonic text={surfaceId} k={CONTEXT_KEYS.copyId} />{COPY_ICON}</span>
       <span className={ACTION_BOX_CLASS}>{EXPLAIN_ICON}{EXPLAIN_TEXT}</span>
       <span className={ACTION_BOX_CLASS}>{EXPLAIN_ICON}</span>
+      {improve && <><span className={ACTION_BOX_CLASS}>{IMPROVE_ICON}{IMPROVE_TEXT}</span><span className={ACTION_BOX_CLASS}>{IMPROVE_ICON}</span></>}
     </div>
     <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1">
-      <ContextCopyAction label={`Copy ${surfaceId}`} shortcut={CONTEXT_KEYS.copyId} keyInLabel={compact < 2} confirmation={compact === 2 ? COPY_CHECK : undefined} onCopy={onCopyId}>{compact < 2 && <Mnemonic text={surfaceId} k={CONTEXT_KEYS.copyId} />}{COPY_ICON}</ContextCopyAction>
+      <ContextCopyAction label={`Copy ${surfaceId}`} shortcut={CONTEXT_KEYS.copyId} keyInLabel={compact < 3} confirmation={compact === 3 ? COPY_CHECK : undefined} onCopy={onCopyId}>{compact < 3 && <Mnemonic text={surfaceId} k={CONTEXT_KEYS.copyId} />}{COPY_ICON}</ContextCopyAction>
       <ContextAction label="Explain this title" onClick={onExplain}>{EXPLAIN_ICON}{compact === 0 && EXPLAIN_TEXT}</ContextAction>
+      {onCopyImprovePrompt && onImprove && <ContextAction label="Improve this Tool" onClick={onImprove}>{IMPROVE_ICON}{compact < 2 && IMPROVE_TEXT}</ContextAction>}
+      {onCopyImprovePrompt && !onImprove && <ContextCopyAction label="Copy a prompt for improving this Tool" confirmation={compact >= 2 ? COPY_CHECK : undefined} onCopy={onCopyImprovePrompt}>
+        {IMPROVE_ICON}{compact < 2 && IMPROVE_TEXT}</ContextCopyAction>}
       {workspaceMove}
     </div>
     <div ref={actionsRef} data-context-header-actions className="flex shrink-0 items-center gap-0.5 self-start">{actions}</div>
@@ -393,6 +409,8 @@ const SURFACE_STYLE = { '--context-exit-duration': `${TERMINAL_CONTEXT_EXIT_MS}m
 const WIDE_LABEL_CLASS = 'hidden @[34rem]:inline';
 /** A detail dialog's room in the properties panel, which is otherwise only as tall as its rows. */
 const DETAIL_MIN_HEIGHT_PX = 240;
+/** Prototype: the improve detail asks for this much, and shrinks to what the context has. */
+const IMPROVE_DETAIL_HEIGHT_PX = 760;
 
 const SIDE_NAME: Record<ContextSide, 'Left' | 'Right' | 'Top' | 'Bottom'> = { left: 'Left', right: 'Right', top: 'Top', bottom: 'Bottom' };
 /** Past `ELEVATED_PANE_SHADOW`'s reach, so the teeth's clip keeps the halo on the other three sides. */
@@ -548,7 +566,7 @@ export function TerminalContextView(p: TerminalContextViewProps) {
       if ((event.target as HTMLElement).closest('[data-aux-terminal], [data-context-terminal]') && !detail) return;
       if (detail && event.key === 'Tab') {
         event.preventDefault();
-        stepFocus(Array.from(detailRoot.current?.querySelectorAll<HTMLElement>('button:not(:disabled)') ?? []), event.shiftKey ? -1 : 1);
+        stepFocus(Array.from(detailRoot.current?.querySelectorAll<HTMLElement>('button:not(:disabled)') ?? []).filter(button => button.tabIndex >= 0), event.shiftKey ? -1 : 1);
       }
       if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); if (detail) setDetail(null); else close(); return; }
       // A list or field keeps its own keys; Escape above still closes.
@@ -560,10 +578,11 @@ export function TerminalContextView(p: TerminalContextViewProps) {
     }}>
     <ContextKeysContext.Provider value={keysLive}>
     <div ref={panel} className={`${TERMINAL_CONTEXT_SURFACE_CLASS} ${properties ? 'relative min-h-0' : 'absolute inset-0'} flex flex-col overflow-hidden`}
-      style={{ boxShadow: ELEVATED_PANE_SHADOW, clipPath: shape?.clip, ...teeth && { [`border${SIDE_NAME[teeth]}Width`]: 0 }, ...properties && detail && { minHeight: DETAIL_MIN_HEIGHT_PX } }}>
+      style={{ boxShadow: ELEVATED_PANE_SHADOW, clipPath: shape?.clip, ...teeth && { [`border${SIDE_NAME[teeth]}Width`]: 0 }, ...properties && detail && (detail === 'improve' ? { height: IMPROVE_DETAIL_HEIGHT_PX } : { minHeight: DETAIL_MIN_HEIGHT_PX }) }}>
     <div ref={content} className="terminal-context-content flex min-h-0 flex-1 flex-col">
       {properties ? <div data-context-properties className="@container min-h-0 overflow-auto pb-1" style={{ paddingLeft: 8 + reach('left'), paddingRight: 4 + reach('right'), paddingTop: reach('top'), paddingBottom: 4 + reach('bottom') }}>
-        <HeaderRow workspaceMove={p.workspaceMove} surfaceId={p.surfaceId} onExplain={() => setDetail('title')} onCopyId={() => attempt(p.onCopyId)} actions={<>
+        <HeaderRow workspaceMove={p.workspaceMove} surfaceId={p.surfaceId} onExplain={() => setDetail('title')} onCopyId={() => attempt(p.onCopyId)}
+          onCopyImprovePrompt={p.onCopyImprovePrompt && (() => attempt(p.onCopyImprovePrompt!))} onImprove={p.improvePanel ? () => setDetail('improve') : undefined} actions={<>
           {keepOpen}
           {p.navigation}
           <ContextAction label={`Show ${terminalName.toLowerCase()} terminal`} shortcut={CONTEXT_KEYS.aux} onClick={showAux}><TerminalIcon size={15} /><span className={WIDE_LABEL_CLASS}>{terminalName.toLowerCase()} terminal</span></ContextAction>
@@ -622,9 +641,9 @@ export function TerminalContextView(p: TerminalContextViewProps) {
           <div className="min-h-16 flex-1 bg-terminal-bg text-terminal-fg">{p.children}</div>
         </div>
       </>}
-    {detail && <div className="absolute inset-0 z-10 bg-app-bg/35" onClick={() => setDetail(null)}><div ref={detailRoot} role="dialog" aria-modal="true" aria-label={DETAILS[detail].label} className={`${POPUP_SURFACE_CLASS} absolute inset-x-3 top-3 max-h-[calc(100%-1.5rem)] overflow-auto p-4`} onClick={e => e.stopPropagation()}>
-      <div className="mb-3 flex items-center justify-between font-semibold"><span>{DETAILS[detail].heading}</span><ContextAction label="Close details" onClick={() => setDetail(null)} muted><XIcon size={14} /></ContextAction></div>
-      {detail === 'title' ? <div className="grid grid-cols-[8rem_1fr_auto] gap-x-3 gap-y-2">{p.titleSources.map((source, index) => <div className="contents" key={index}><span className="text-muted">{source.source}</span><span>{source.value}</span><span className="text-muted">{source.note}</span></div>)}</div> : <><p>Discard this aux terminal, including scrollback, unfinished input, and any running program? Unsaved edits will be lost.</p><p className="mb-4 mt-2 text-muted">A fresh aux terminal starts in the parent's current directory.</p><div className="flex justify-end gap-2"><ContextAction label="Keep aux terminal" onClick={() => setDetail(null)}>Keep aux terminal</ContextAction><ContextAction label="Discard and reset" busy={busy} onClick={() => void submit(p.onReset)}>Discard and reset</ContextAction></div></>}
+    {detail && <div className="absolute inset-0 z-10 bg-app-bg/35" onClick={() => setDetail(null)}><div ref={detailRoot} role="dialog" aria-modal="true" aria-label={DETAILS[detail].label} className={`${POPUP_SURFACE_CLASS} absolute inset-x-3 top-3 max-h-[calc(100%-1.5rem)] overflow-auto p-4${detail === 'improve' ? ' flex flex-col' : ''}`} onClick={e => e.stopPropagation()}>
+      <div className="mb-3 flex shrink-0 items-center justify-between font-semibold"><span>{DETAILS[detail].heading}</span><ContextAction label="Close details" onClick={() => setDetail(null)} muted><XIcon size={14} /></ContextAction></div>
+      {detail === 'improve' ? p.improvePanel : detail === 'title' ? <div className="grid grid-cols-[8rem_1fr_auto] gap-x-3 gap-y-2">{p.titleSources.map((source, index) => <div className="contents" key={index}><span className="text-muted">{source.source}</span><span>{source.value}</span><span className="text-muted">{source.note}</span></div>)}</div> : <><p>Discard this aux terminal, including scrollback, unfinished input, and any running program? Unsaved edits will be lost.</p><p className="mb-4 mt-2 text-muted">A fresh aux terminal starts in the parent's current directory.</p><div className="flex justify-end gap-2"><ContextAction label="Keep aux terminal" onClick={() => setDetail(null)}>Keep aux terminal</ContextAction><ContextAction label="Discard and reset" busy={busy} onClick={() => void submit(p.onReset)}>Discard and reset</ContextAction></div></>}
       {error && <ContextDiagnostic className="mt-2 text-error">{error}</ContextDiagnostic>}
     </div></div>}
     </div>

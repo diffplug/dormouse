@@ -51,7 +51,9 @@ Source of truth: `TerminalContextView` in `lib/src/components/wall/TerminalConte
 
 **Must mount only one terminal view for the Tool at a time**, moving its retained xterm between the full pane and context without disposing the Session. Context keystrokes, including terminal clipboard chords, belong to that terminal and never reach the browser underneath. Closing context preserves both processes and browser state.
 
-Source of truth: `TerminalContext` in `lib/src/components/wall/TerminalContext.tsx`; `TerminalContextView` in `lib/src/components/wall/TerminalContextView.tsx`; `ToolPanel` in `lib/src/components/wall/ToolPanel.tsx`. Tests: `lib/src/components/wall/TerminalContext.test.tsx`, `lib/src/components/Wall.test.tsx`.
+**Never put Tool-emitted, page-supplied, or caller-chosen text in a Tool context's improve prompt** (announced serve path or name, page title or URL, terminal output, title candidates, the reported directory, an anonymous Tool's command): it carries only a host lookup's answer (`docs/specs/dor-tool.md` → Persistence and hosts), since the user hands it to an agent with their authority.
+
+Source of truth: `TerminalContext` in `lib/src/components/wall/TerminalContext.tsx`; `TerminalContextView` in `lib/src/components/wall/TerminalContextView.tsx`; `ToolPanel` in `lib/src/components/wall/ToolPanel.tsx`; `toolImprovePrompt` in `lib/src/components/wall/tool-improve-prompt.ts`. Tests: `lib/src/components/wall/TerminalContext.test.tsx`, `lib/src/components/Wall.test.tsx`.
 
 ## Future
 

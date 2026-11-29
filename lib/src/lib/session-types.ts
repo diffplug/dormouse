@@ -218,15 +218,9 @@ function isPersistedToolMetadataShape(value: unknown): boolean {
     (value.key === undefined || (Array.isArray(value.key) && value.key.every((part) => typeof part === 'string'))) &&
     (value.preview === undefined || value.preview === true) &&
     (value.target === undefined || (typeof value.target === 'string' && !hasShellInputControls(value.target))) &&
-    (value.origin === undefined || isPersistedToolOrigin(value.origin)) &&
+    (value.origin === undefined || isToolOrigin(value.origin)) &&
     (value.reaped === undefined || value.reaped === true)
   );
-}
-
-/** An origin is held to what a target is held to, and must be absolute. */
-function isPersistedToolOrigin(value: unknown): value is ToolOrigin {
-  return isToolOrigin(value) && !hasShellInputControls(value.file)
-    && /^(?:[\\/]|[A-Za-z]:[\\/])/.test(value.file);
 }
 
 /** Typed into a terminal after quoting: controls cannot be made safe by quotes. */

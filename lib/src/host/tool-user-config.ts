@@ -18,7 +18,9 @@ export function userToolConfigPath(): string {
 export interface UserToolEntry extends ToolEntry {
   readonly path: string;
   readonly dir: string;
-  readonly imported: boolean;
+  /** An import's lookup fields: the user file importing it, and its name in
+   *  `path` (its `tool:`) where that differs from its own. */
+  readonly imported?: { readonly importedBy: string; readonly entry?: string };
 }
 
 /** An import that did not resolve. It fails only its own lookup and the opens
@@ -64,7 +66,7 @@ async function resolveToolImports(file: ToolFile, path: string): Promise<UserToo
   const warnings = [...file.warnings];
   file.names.forEach((name, index) => {
     const result = imported[index];
-    if (!result) tools.set(name, { ...file.tools.get(name)!, path, dir: file.dir, imported: false });
+    if (!result) tools.set(name, { ...file.tools.get(name)!, path, dir: file.dir });
     else if ('reason' in result) broken.set(name, result);
     else {
       tools.set(name, result.entry);
@@ -94,7 +96,8 @@ async function readImportedTool(
     const entry = file.tools.get(spec.tool);
     if (!entry) return broken(path, `${path}: no Tool '${spec.tool}' (declares: ${[...file.tools.keys()].join(', ') || 'none'})`);
     return {
-      entry: { ...entry, name: spec.name, description: spec.description ?? entry.description, path, dir, imported: true },
+      entry: { ...entry, name: spec.name, description: spec.description ?? entry.description, path, dir,
+        imported: { importedBy: userPath, ...(spec.tool !== spec.name ? { entry: spec.tool } : {}) } },
       // Only its own lint: the file's other entries are not the user's.
       warnings: file.warnings.filter(warning => warning.startsWith(`${path}: tools.${spec.tool}: `)),
     };
@@ -118,7 +121,8 @@ export async function readUserBrowserConfig(path: string): Promise<BrowserConfig
   }
 }
 
-/** The `ok` result for a user Tool: no trust gate. */
+/** The `ok` result for a user Tool: no trust gate. An import's adds its
+ *  `imported` fields. */
 export async function resolveUserTool(
   file: UserToolFile, entry: UserToolEntry, cwd: string, args: readonly string[],
   browserConfig: BrowserViewportConfig = mergeBrowserConfig(file.browser),
@@ -126,5 +130,5 @@ export async function resolveUserTool(
   const input = await resolveToolInput(entry, { cwd, here: entry.dir, args });
   return { status: 'ok', projectRoot: entry.dir, path: entry.path, name: entry.name, scope: 'user',
     ...input, render: entry.render, port: entry.port,
-    viewport: toolViewport(entry.render, entry.viewport, browserConfig), warnings: [...file.warnings] };
+    viewport: toolViewport(entry.render, entry.viewport, browserConfig), warnings: [...file.warnings], ...entry.imported };
 }

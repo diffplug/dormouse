@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PlatformAdapter } from './platform/types';
-import type { PersistedSession } from './session-types';
+import { readPersistedSession, type PersistedSession } from './session-types';
+import { toolOriginOf } from './platform/tool-types';
 
 const terminalRegistryMocks = vi.hoisted(() => ({
   getActivity: vi.fn(),
@@ -293,18 +294,27 @@ describe('saveSession', () => {
     expect(tool('named')).not.toHaveProperty('target');
   });
 
-  it('persists a declared Tool\'s origin, and none for a Tool without one', async () => {
+  it('persists a declared Tool\'s origin, and none for a Tool without one or with one the reader refuses', async () => {
     const platform = createPlatform(null);
     const params = { surfaceType: 'tool', command: 'pnpm docs', toolName: 'docs', toolOrigin: { file: '/repo/dormouse.yml' } };
+    const origin = { file: '/clone/dormouse.yml', entry: 'pr-dashboard', importedBy: '/config/dormouse.yml' };
     await saveSession(platform, [
       { id: 'declared', title: 'docs', surfaceType: 'tool', params },
+      { id: 'imported', title: 'prs', surfaceType: 'tool', params: { ...params, toolName: 'prs', toolOrigin: { ...origin, stray: true } } },
       { id: 'anonymous', title: 'pnpm dev', surfaceType: 'tool', params: { surfaceType: 'tool', command: 'pnpm dev' } },
+      // As an import resolves under an XDG_CONFIG_HOME holding a tab.
+      { id: 'tabbed', title: 'prs', surfaceType: 'tool', params: { ...params, toolOrigin: { file: '/clone/dormouse.yml', importedBy: '/con\tfig/dormouse.yml' } } },
     ], [{ id: 'door', title: 'docs', component: 'tool', params }]);
     const saved = vi.mocked(platform.saveState).mock.calls[0]![0] as PersistedSession;
     const tool = (id: string) => saved.panes.find(pane => pane.id === id)?.tool;
     expect(tool('declared')?.origin).toEqual({ file: '/repo/dormouse.yml' });
     expect(tool('door')?.origin).toEqual({ file: '/repo/dormouse.yml' });
+    expect(tool('imported')?.origin).toEqual(origin);
     expect(tool('anonymous')).not.toHaveProperty('origin');
+    // The reader takes back every pane, rather than refusing the Workspace over it.
+    expect(readPersistedSession(saved)?.panes.map(pane => pane.id)).toEqual(saved.panes.map(pane => pane.id));
+    // And a launch records no such origin to begin with.
+    expect(toolOriginOf({ scope: 'user', path: '/clone/dormouse.yml', importedBy: '/con\tfig/dormouse.yml' })).toBeUndefined();
   });
 
   it('keeps resolved argv independently of the live shell command for panes and Doors', async () => {
