@@ -2,8 +2,8 @@ import { clsx } from 'clsx';
 import { CircleNotchIcon, WarningOctagonIcon } from '@phosphor-icons/react';
 import { programStatusPhrase, type BlockedKind, type ProgramAttention, type ProgramPhase } from '../lib/program-status';
 
-/** Phosphor draws its octagon across 208 of a 256 box, so 24px puts the outline at the TODO pill's 20px height. */
-const BLOCKED_ICON_PX = 24;
+/** Phosphor draws its octagon across 208 of a 256 box, so 22px puts the outline just inside the TODO pill's 20px height. */
+const BLOCKED_ICON_PX = 22;
 
 /** The name assistive tech hears for `phase`, which the glyph alone never carries. */
 export function programPhaseLabel(phase: Exclude<ProgramPhase, null>, kind: BlockedKind | null = null): string {
@@ -21,7 +21,7 @@ export function ProgramStatusSlot({ phase, kind = null, className }: { phase: Pr
   return phase === 'working'
     ? <CircleNotchIcon {...props} size={12} weight="bold" className={clsx('shrink-0 animate-spin motion-reduce:animate-none', className)} />
     // The negative margin gives it the spinner's 12px in layout, so a taller mark never moves the text beside it.
-    : <WarningOctagonIcon {...props} size={BLOCKED_ICON_PX} className={clsx('-my-1.5 shrink-0', className)} />;
+    : <WarningOctagonIcon {...props} size={BLOCKED_ICON_PX} className={clsx('-my-[5px] shrink-0', className)} />;
 }
 
 /** A notification's first line: a program's status leads with its fixed phrase, never the program's text. */
