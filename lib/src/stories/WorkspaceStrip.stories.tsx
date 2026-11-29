@@ -112,17 +112,21 @@ export const Indicators: Story = {
   play: () => waitForPrimedState(),
 };
 
-/** The union's program status after each name: blocked over working, the TODO pill
- *  in its own place (`docs/specs/alert.md` → Workspace union). The blocked mark
- *  is its own button, on the active tab too: hover it to see it grow and the
- *  blocked member its click enters, press it to see it shrink and fade. */
+/** The union's program status after each name: blocked over working. While any
+ *  member is blocked the blocked mark has the TODO pill's place, so `Review`,
+ *  blocked with a TODO on another member, shows only the octagon; working
+ *  leaves the pill beside the spinner (`Docs`; `docs/specs/alert.md` → UI
+ *  Contract). The blocked mark is its own button, on the active tab too: hover
+ *  it to see it grow and the blocked member its click enters, press it to see it
+ *  shrink and fade. */
 export const ProgramStatus: Story = {
-  args: { blockedLabels: { 1: ['claude'], 2: ['claude', 'codex'] }, todoLabels: { 2: 'vim notes.md' } },
+  args: { blockedLabels: { 1: ['claude'], 2: ['claude', 'codex'] }, todoLabels: { 2: 'vim notes.md', 3: 'pnpm dev' } },
   parameters: {
     primedWorkspaces: primed(['Builds', 'Agents', 'Review', 'Docs'], 2, {
       0: ['surface:1'],
       1: ['surface:2', 'surface:3'],
       2: ['surface:4', 'surface:5', 'surface:6'],
+      3: ['surface:7'],
     }),
     primedSessionState: {
       byId: {
@@ -131,8 +135,10 @@ export const ProgramStatus: Story = {
         'surface:2': { phase: 'working' },
         'surface:3': { phase: 'blocked' },
         'surface:4': { phase: 'blocked' },
+        // The TODO stands, unseen while its Workspace is blocked.
         'surface:5': { todo: true },
         'surface:6': { phase: 'blocked' },
+        'surface:7': { phase: 'working', todo: true },
       },
     },
   },
@@ -146,6 +152,8 @@ export const ProgramStatus: Story = {
     await waitFor(() => expect(mark.title).toBe('Next blocked: codex'));
     mark.blur();
     expect(document.querySelector(`[data-workspace-tab-blocked="${ws(0)}"]`)).toBeNull();
+    expect(document.querySelector(`[data-workspace-tab-todo="${ws(2)}"]`)).toBeNull();
+    await requireElement(`[data-workspace-tab-todo="${ws(3)}"]`, 'working tab\'s TODO pill');
   },
 };
 

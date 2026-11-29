@@ -514,8 +514,6 @@ Source of truth: `SettingsDialog` in `lib/src/components/SettingsDialog.tsx`; `M
 
 **Must key the hidden tab's arrival burst on `ringingSince`**, held only for that ringing interval and only while the tab is hidden, so no later member, acknowledged member, or Workspace switch replays it (rationale).
 
-**The tab's TODO pill must enter a blocked member first, its blocked mark only blocked ones** (`docs/specs/layout.md` → Workspace tabs).
-
 **Must keep the projection display-only:** it never enters the Activity machine or rings. A Surface with no activity entry contributes nothing. **Callers must include minimized (`Doored`) Surfaces.**
 
 **Must project every Workspace, active or not**, each scoped by the membership its mounted Wall publishes — panes ∪ doors, on every layout commit.
@@ -536,7 +534,7 @@ Where it surfaces is host-specific:
 - **`a` on the selected Pane in command mode must dismiss a ringing Session and open the terminal context, whatever the status.**
 - The mobile composition dismisses by acknowledgement alone — a tap, leaving a TODO, or a keystroke, clearing it (`docs/specs/mobile-terminal-ui.md`). In Pocket only the keystroke reaches the host, as a Client's write (Engagement); a Client cannot dismiss yet (`docs/specs/remote-api.md` → Future).
 
-**Must show `phase` in the status slot** (`docs/specs/layout.md` → Pane header) of the pane header, the Door, and the Workspace tab (the union's), nothing while null; `done` and `error` take no indicator, showing as the ring, then the TODO pill. The fail glyph (`docs/specs/terminal-state.md` → Header Derivation) also shows while any record is `error`, and while `blocked` the first blocked record's `msg` replaces the secondary label.
+**Must show `phase` in the status slot** (`docs/specs/layout.md` → Pane header) of the pane header, the Door, and the Workspace tab (the union's), nothing while null; `done` and `error` take no indicator, showing as the ring, then the TODO pill. **Must hide the TODO pill wherever the slot shows `blocked`**; `todo` stands, the pill returning uncleared. The fail glyph (`docs/specs/terminal-state.md` → Header Derivation) also shows while any record is `error`, and while `blocked` the first blocked record's `msg` replaces the secondary label.
 
 **A notification carrying `status` must lead with its fixed phrase wherever its detail shows** (terminal context, TODO preview), its `body` following.
 
@@ -548,7 +546,7 @@ Source of truth: `ProgramStatusSlot` in `lib/src/components/ProgramStatusSlot.ts
 
 ### Door
 
-A Door is display-only for alert state. It shows the TODO pill while `todo`, the alarm inset while ringing, and the speech state while one is set — `SPEAKING` displacing the TODO pill for its utterance, `SPOKEN` sitting beside it until the ring clears. Its look: `Door` in `lib/src/components/Door.tsx`.
+A Door is display-only for alert state. It shows the TODO pill while `todo` unless blocked (Pane Header), the alarm inset while ringing, and the speech state while one is set — `SPEAKING` displacing the TODO pill for its utterance, `SPOKEN` beside it until the ring clears. Its look: `Door` in `lib/src/components/Door.tsx`.
 
 ## Text And Security
 

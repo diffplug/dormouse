@@ -400,7 +400,10 @@ const WorkspaceTab = memo(function WorkspaceTab({
   onPress: (id: WorkspaceId, event: ReactPointerEvent<HTMLElement>) => void;
   wasDragged: () => boolean;
 }) {
-  const todoPill = useTodoPillContent(union.todo);
+  const blocked = union.phase === 'blocked';
+  // The blocked mark has the pill's place while any member is blocked, whichever
+  // member holds the TODO; the TODO itself stands.
+  const todoPill = useTodoPillContent(union.todo, blocked);
   const showClose = active && !pinned;
   // A floor for when the strip squeezes the tab, never above its natural width:
   // the name in `ch` (the tab is monospace) plus the least padding around it.
@@ -415,9 +418,8 @@ const WorkspaceTab = memo(function WorkspaceTab({
     union.ringingSince === null ? null : { startedAt: union.ringingSince },
   );
   const named = [name, pinned && 'pinned', union.phase && programPhaseLabel(union.phase)].filter(Boolean).join(', ');
-  const label = (showAlarmInset || showTodoPill) && union.count > 0
+  const label = (showAlarmInset || union.todo) && union.count > 0
     ? `${named}, ${union.count} needing attention` : named;
-  const blocked = union.phase === 'blocked';
   const nextTodoButton = useNextMemberButton(id, name, 'todo', onEnterNext, onPeekNext, wasDragged);
   const nextBlockedButton = useNextMemberButton(id, name, 'blocked', onEnterNext, onPeekNext, wasDragged);
 
@@ -517,7 +519,7 @@ const WorkspaceTab = memo(function WorkspaceTab({
                 // margin, so neither the name nor what follows moves.
                 'group/blocked flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded',
                 'focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-1 focus-visible:outline-current',
-                showTodoPill || showClose ? 'mr-1' : 'mr-2.5',
+                showClose ? 'mr-1' : 'mr-2.5',
               )}
               {...nextBlockedButton}
             >

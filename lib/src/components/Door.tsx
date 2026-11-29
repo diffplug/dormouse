@@ -68,7 +68,7 @@ export function Door({
 }: DoorProps) {
   const row = alertRingRow(status, speechState);
   const burst = useAlertRingBurst(row, episode);
-  const todoPill = useTodoPillContent(todo);
+  const todoPill = useTodoPillContent(todo, phase === 'blocked');
   const speaking = row === 'speaking';
   const spoken = row === 'spoken';
   // Unlabelled or `SPOKEN`, the alarm edge is one inset ring; only the unlabelled

@@ -11,7 +11,7 @@ import { ensureResizeObserver } from './wall/wall-test-utils';
 import { installFakeFrames } from './motion-test-utils';
 import { requestWorkspaceClose, requestWorkspaceRename, workspaceCloseConfirmation } from './wall/workspace-lifecycle';
 import { resetWorkspaceSurfaces, setWorkspaceSurfaces } from '../lib/workspace-surfaces';
-import { clearTerminalActivity, setTerminalActivity } from '../lib/terminal-registry';
+import { clearTerminalActivity, getActivitySnapshot, setTerminalActivity } from '../lib/terminal-registry';
 import { createAlertEpisode } from '../lib/alert-episode';
 import { getTodoSpotlight, resetTodoSpotlight } from '../lib/todo-spotlight';
 import { resetWindowSessionAggregator, setWorkspaceTransferPending } from '../lib/window-session-aggregator';
@@ -411,6 +411,33 @@ describe('WorkspaceStrip', () => {
       expect(glyph).toContain(token);
     }
     expect(mark.className.split(/\s+/).filter((token) => /scale|opacity|bg-/.test(token))).toEqual([]);
+  });
+
+  it('hides the TODO pill while any member is blocked, the TODO standing, and shows it again without a flourish', async () => {
+    const first = getWorkspacesSnapshot().workspaces[0].id;
+    setWorkspaceSurfaces(first, ['pane-a', 'pane-b']);
+    setTerminalActivity('pane-a', { todo: true });
+    await render();
+    expect(todoPill(first)).not.toBeNull();
+
+    // The block is another member's: the tab still yields the pill's place.
+    await act(async () => { setTerminalActivity('pane-b', { phase: 'blocked' }); });
+    expect(todoPill(first)).toBeNull();
+    expect(blockedMark(first)).not.toBeNull();
+    expect(getActivitySnapshot().get('pane-a')?.todo).toBe(true);
+    expect(activateButton(first).getAttribute('aria-label')).toBe('Workspace 1, Blocked, 2 needing attention');
+
+    await act(async () => { setTerminalActivity('pane-b', { phase: 'working' }); });
+    expect(blockedMark(first)).toBeNull();
+    expect(todoPill(first)!.dataset.flourishing).toBe('false');
+    // Working beside a TODO shows both.
+    expect(tabFor(first).querySelector('[aria-label="working"]')).not.toBeNull();
+
+    // A TODO cleared while blocked leaves nothing to flourish once unblocked.
+    await act(async () => { setTerminalActivity('pane-b', { phase: 'blocked' }); });
+    await act(async () => { setTerminalActivity('pane-a', {}); });
+    await act(async () => { setTerminalActivity('pane-b', {}); });
+    expect(todoPill(first)).toBeNull();
   });
 
   it('enters the next blocked member from the blocked mark, never renaming or spotlighting', async () => {

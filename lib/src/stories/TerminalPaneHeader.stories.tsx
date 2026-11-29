@@ -523,8 +523,10 @@ export const BlockedWithoutMessage: Story = {
   parameters: primedPane({ status: 'IDLE', ...claude, phase: 'blocked', records: [programRecord({ state: 'blocked', kind: 'question' })] }),
 };
 
-/** A long blocked message truncates as the label it replaces does, before any control moves. */
-export const BlockedLongMessageNarrow: Story = {
+/** Blocked over a standing TODO, ringing: only the octagon shows, the pill
+ *  returning once the block ends (`docs/specs/alert.md` → UI Contract). The long
+ *  blocked message truncates as the label it replaces does, before any control moves. */
+export const BlockedOverTodoLongMessageNarrow: Story = {
   args: { width: 300 },
   parameters: primedPane({ status: 'ALERT_RINGING', todo: true, ...claude, phase: 'blocked', records: [programRecord({ state: 'blocked', kind: 'question', msg: 'answer: Do you prefer red or blue, and should the legend sit above or below the chart? (Red · Blue)' })] }),
   play: assertPaneActions(PANE_ACTIONS),

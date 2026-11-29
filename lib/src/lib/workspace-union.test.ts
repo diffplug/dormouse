@@ -106,14 +106,6 @@ describe('nextTodoMember', () => {
     expect(nextTodoMember(order, 'b', activity({ c: { status: 'ALERT_RINGING' } }))).toBeNull();
     expect(nextTodoMember([], null, todos)).toBeNull();
   });
-
-  it('enters another blocked member before any TODO, and a blocked selection last', () => {
-    const states = activity({ a: { todo: true }, b: { phase: 'blocked' }, c: { todo: true } });
-    expect(nextTodoMember(['a', 'b', 'c'], null, states)).toBe('b');
-    expect(nextTodoMember(['a', 'b', 'c'], 'c', states)).toBe('b');
-    expect(nextTodoMember(['a', 'b', 'c'], 'b', states)).toBe('c');
-    expect(nextTodoMember(['a', 'b', 'c'], 'b', activity({ b: { phase: 'blocked' } }))).toBe('b');
-  });
 });
 
 describe('nextTodoMember for the blocked mark', () => {

@@ -11,7 +11,7 @@ import { doubleClick, ensureResizeObserver, stubResizeObserver, stubWallActions 
 import { FakePtyAdapter } from '../../lib/platform/fake-adapter';
 import { setPlatform } from '../../lib/platform';
 import { setNativeFieldValue } from '../../lib/dom';
-import { clearTerminalActivity, removeTerminalPaneState, setTerminalActivity } from '../../lib/terminal-registry';
+import { clearTerminalActivity, getActivitySnapshot, removeTerminalPaneState, setTerminalActivity } from '../../lib/terminal-registry';
 import { createAlertEpisode } from '../../lib/alert-episode';
 import { recordToolDirty, resetToolDirty } from '../../lib/tool-dirty-store';
 import type { ProgramRecord } from '../../lib/program-status';
@@ -93,6 +93,28 @@ describe('TerminalPaneHeader — program status', () => {
 
     act(() => { setTerminalActivity('term-1', { phase: 'working', records: [record({ state: 'working' })] }); });
     expect(title().textContent).not.toContain('approve Bash: ls');
+  });
+
+  it('gives a blocked Session\'s TODO pill way to the blocked mark, the TODO standing, and shows it again without a flourish', () => {
+    const pill = () => container.querySelector<HTMLButtonElement>('[data-session-todo-for="term-1"]');
+    renderHeader(stubActions(), null);
+    act(() => { setTerminalActivity('term-1', { todo: true, phase: 'working', records: [record({ state: 'working' })] }); });
+    // Working beside a TODO shows both.
+    expect(pill()).not.toBeNull();
+
+    act(() => { setTerminalActivity('term-1', { todo: true, phase: 'blocked', records: [record({ state: 'blocked', kind: 'permission' })] }); });
+    expect(pill()).toBeNull();
+    expect(title().querySelector('[aria-label="Needs permission"]')).not.toBeNull();
+    expect(getActivitySnapshot().get('term-1')?.todo).toBe(true);
+
+    act(() => { setTerminalActivity('term-1', { todo: true, phase: null }); });
+    expect(pill()!.dataset.flourishing).toBe('false');
+
+    // A TODO cleared while blocked leaves nothing to flourish once unblocked.
+    act(() => { setTerminalActivity('term-1', { todo: true, phase: 'blocked', records: [record({ state: 'blocked' })] }); });
+    act(() => { setTerminalActivity('term-1', { phase: 'blocked', records: [record({ state: 'blocked' })] }); });
+    act(() => { setTerminalActivity('term-1', {}); });
+    expect(pill()).toBeNull();
   });
 
   it('shows the failed-command cross for an error record, with no status icon', () => {

@@ -173,7 +173,7 @@ export function TerminalPaneHeader({ id, title, params, terminalContext = false 
             )}
           </span>
         )}
-        <SessionTodoPill id={id} activity={activity} shown={compactOrWider} />
+        <SessionTodoPill id={id} activity={activity} shown={compactOrWider} blocked={activity.phase === 'blocked'} />
       </div>
       {!rename.renaming && (
         <>

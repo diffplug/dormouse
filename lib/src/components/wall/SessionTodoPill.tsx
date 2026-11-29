@@ -15,11 +15,12 @@ const TODO_PREVIEW_GAP = 6;
  * A Session's TODO pill, on every Pane
  * header whose Surface has a Session: a terminal's, and a serving Tool's.
  * `shown` is the header tier's say; the pill still flourishes away on its own.
+ * `blocked`: the header shows its blocked mark, which the pill gives way to.
  */
-export function SessionTodoPill({ id, activity, shown }: { id: string; activity: ActivityState; shown: boolean }) {
+export function SessionTodoPill({ id, activity, shown, blocked = false }: { id: string; activity: ActivityState; shown: boolean; blocked?: boolean }) {
   const context = useContext(TerminalContextContext);
   const [previewRect, setPreviewRect] = useState<DOMRect | null>(null);
-  const pill = useTodoPillContent(activity.todo);
+  const pill = useTodoPillContent(activity.todo, blocked);
   const preview = formatNotificationPreview(activity.notification);
   const previewId = `todo-notification-preview-${id}`;
 

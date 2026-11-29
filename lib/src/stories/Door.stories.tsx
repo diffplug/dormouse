@@ -77,8 +77,10 @@ export const PreviewSlot: Story = { args: { title: 'README.md', preview: true } 
 /** Program status after the title (`docs/specs/alert.md` -> UI Contract). */
 export const Working: Story = { args: { title: 'claude', phase: 'working' } };
 export const Blocked: Story = { args: { title: 'claude', phase: 'blocked', blockedKind: 'permission' } };
-/** A TODO from an earlier turn, standing while the program now waits on the user. */
-export const BlockedWithTodo: Story = { args: { title: 'claude', phase: 'blocked', blockedKind: 'permission', todo: true } };
+/** A TODO from an earlier turn stands while the program waits on the user, but
+ *  only the octagon shows: the pill returns once the block ends
+ *  (`docs/specs/alert.md` → UI Contract). */
+export const BlockedOverTodo: Story = { args: { title: 'claude', phase: 'blocked', blockedKind: 'permission', todo: true } };
 export const LongTitleBlockedRinging: Story = {
   args: {
     title: 'my-extremely-long-running-background-process-with-a-very-descriptive-name',

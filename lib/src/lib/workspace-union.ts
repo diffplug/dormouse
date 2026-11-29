@@ -60,14 +60,12 @@ export function computeWorkspaceUnion(
 export type NextMemberKind = 'todo' | 'blocked';
 
 /**
- * The member a Workspace tab's TODO pill enters next: another blocked member
- * first, else one with `todo === true`, else `current` if it is blocked — the
- * first after `current` in `order`, wrapping; from the start when `current` is
- * null or not a member; null when no member is either. Skipping a blocked
- * `current` keeps the pill moving, since entering a blocked member clears
- * nothing. `order` is the Wall's member order (`WallHandle.surfaceIds`). Reads
- * only — it never touches a TODO. With `blocked`, the blocked mark's: only
- * a blocked member, `current` last.
+ * The member a Workspace tab's control enters next: with `todo` (its TODO
+ * pill) one with `todo === true`, with `blocked` (its blocked mark) one whose
+ * phase is — the first after `current` in `order`, wrapping, `current` itself
+ * last; from the start when `current` is null or not a member; null when no
+ * member is. `order` is the Wall's member order (`WallHandle.surfaceIds`).
+ * Reads only — it never touches a TODO.
  */
 export function nextTodoMember(
   order: readonly string[],
@@ -76,17 +74,10 @@ export function nextTodoMember(
   kind: NextMemberKind = 'todo',
 ): string | null {
   const start = current === null ? -1 : order.indexOf(current);
-  const next = (wanted: (state: ActivityState) => boolean, steps = order.length): string | null => {
-    for (let step = 1; step <= steps; step++) {
-      const id = order[(start + step) % order.length];
-      const state = activity.get(id);
-      if (state && wanted(state)) return id;
-    }
-    return null;
-  };
-  const blocked = (state: ActivityState) => state.phase === 'blocked';
-  if (kind === 'blocked') return next(blocked);
-  return next(blocked, start === -1 ? order.length : order.length - 1)
-    ?? next((state) => state.todo === true)
-    ?? next(blocked);
+  for (let step = 1; step <= order.length; step++) {
+    const id = order[(start + step) % order.length];
+    const state = activity.get(id);
+    if (state && (kind === 'todo' ? state.todo === true : state.phase === 'blocked')) return id;
+  }
+  return null;
 }
