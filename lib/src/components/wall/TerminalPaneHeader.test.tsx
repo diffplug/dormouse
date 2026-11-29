@@ -12,6 +12,7 @@ import { FakePtyAdapter } from '../../lib/platform/fake-adapter';
 import { setPlatform } from '../../lib/platform';
 import { setNativeFieldValue } from '../../lib/dom';
 import { clearTerminalActivity, getActivitySnapshot, removeTerminalPaneState, setTerminalActivity } from '../../lib/terminal-registry';
+import { PRESS_SHRINK_CLASS } from '../design';
 import { createAlertEpisode } from '../../lib/alert-episode';
 import { recordToolDirty, resetToolDirty } from '../../lib/tool-dirty-store';
 import type { ProgramRecord } from '../../lib/program-status';
@@ -101,6 +102,7 @@ describe('TerminalPaneHeader — program status', () => {
     act(() => { setTerminalActivity('term-1', { todo: true, phase: 'working', records: [record({ state: 'working' })] }); });
     // Working beside a TODO shows both.
     expect(pill()).not.toBeNull();
+    expect(pill()!.className).toContain(PRESS_SHRINK_CLASS);
 
     act(() => { setTerminalActivity('term-1', { todo: true, phase: 'blocked', records: [record({ state: 'blocked', kind: 'permission' })] }); });
     expect(pill()).toBeNull();

@@ -12,6 +12,7 @@ import { installFakeFrames } from './motion-test-utils';
 import { requestWorkspaceClose, requestWorkspaceRename, workspaceCloseConfirmation } from './wall/workspace-lifecycle';
 import { resetWorkspaceSurfaces, setWorkspaceSurfaces } from '../lib/workspace-surfaces';
 import { clearTerminalActivity, getActivitySnapshot, setTerminalActivity } from '../lib/terminal-registry';
+import { PRESS_SHRINK_CLASS } from './design';
 import { createAlertEpisode } from '../lib/alert-episode';
 import { getTodoSpotlight, resetTodoSpotlight } from '../lib/todo-spotlight';
 import { resetWindowSessionAggregator, setWorkspaceTransferPending } from '../lib/window-session-aggregator';
@@ -330,10 +331,12 @@ describe('WorkspaceStrip', () => {
     await render();
 
     const pill = todoPill(first)!.className.split(/\s+/);
-    for (const token of ['rounded', 'text-xs', 'font-semibold', 'transition-colors', 'hover:bg-current/10',
+    for (const token of ['rounded', 'text-xs', 'font-semibold', 'hover:bg-current/10',
       'active:bg-current/20', 'cursor-pointer', 'focus-visible:outline', 'focus-visible:outline-current']) {
       expect(pill).toContain(token);
     }
+    // The press shrinks it as it does the blocked mark: a transform, outside layout.
+    expect(todoPill(first)!.className).toContain(PRESS_SHRINK_CLASS);
     expect(pill.filter((token) => /(^|:)border/.test(token))).toEqual([]);
     // Nothing that changes the pill's size with its state, which would move the tab.
     expect(pill.filter((token) => /^(hover|active|focus-visible):(p[xytrbl]?|m[xytrbl]?|text|font)-/.test(token))).toEqual([]);
@@ -403,14 +406,13 @@ describe('WorkspaceStrip', () => {
     await act(async () => { mark.focus(); });
     expect(mark.title).toBe('Next blocked: claude');
 
-    // It grows on hover and focus and shrinks and fades under the press, its
-    // glyph alone, so its box and everything beside it stay put.
-    const glyph = mark.querySelector('svg')!.getAttribute('class')!.split(/\s+/);
-    for (const token of ['group-hover/blocked:scale-115', 'group-focus-visible/blocked:scale-115',
-      'group-active/blocked:scale-90', 'group-active/blocked:opacity-70', 'motion-reduce:transition-none']) {
-      expect(glyph).toContain(token);
-    }
-    expect(mark.className.split(/\s+/).filter((token) => /scale|opacity|bg-/.test(token))).toEqual([]);
+    // Hover only dims it; only the press resizes it, with the TODO pill's own
+    // press, and the glyph carries none of its own.
+    const tokens = mark.className.split(/\s+/);
+    expect(mark.className).toContain(PRESS_SHRINK_CLASS);
+    expect(tokens).toContain('hover:opacity-70');
+    expect(tokens.filter((token) => token.includes(':scale-'))).toEqual(['active:scale-90']);
+    expect(mark.querySelector('svg')!.getAttribute('class')).not.toMatch(/scale|opacity/);
   });
 
   it('hides the TODO pill while any member is blocked, the TODO standing, and shows it again without a flourish', async () => {
@@ -419,6 +421,7 @@ describe('WorkspaceStrip', () => {
     setTerminalActivity('pane-a', { todo: true });
     await render();
     expect(todoPill(first)).not.toBeNull();
+    expect(todoPill(first)!.className).toContain(PRESS_SHRINK_CLASS);
 
     // The block is another member's: the tab still yields the pill's place.
     await act(async () => { setTerminalActivity('pane-b', { phase: 'blocked' }); });

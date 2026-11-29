@@ -1,6 +1,6 @@
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
-import { HEADER_PILL_CLASS, POPUP_SURFACE_CLASS } from '../design';
+import { HEADER_PILL_CLASS, POPUP_SURFACE_CLASS, PRESS_SHRINK_CLASS } from '../design';
 import { TodoSpotlight, useTodoPillContent } from '../TodoPillBody';
 import { clearSessionTodo } from '../../lib/terminal-registry';
 import type { ActivityState } from '../../lib/session-activity-store';
@@ -41,7 +41,7 @@ export function SessionTodoPill({ id, activity, shown, blocked = false }: { id: 
           type="button"
           data-session-todo-for={id}
           data-flourishing={pill.flourishing ? 'true' : 'false'}
-          className={`todo-pill-shell relative ${HEADER_PILL_CLASS}`}
+          className={`todo-pill-shell relative ${HEADER_PILL_CLASS} ${PRESS_SHRINK_CLASS}`}
           aria-label={preview ? `Dismiss TODO: ${preview}` : 'Dismiss TODO'}
           aria-describedby={previewRect && activity.notification ? previewId : undefined}
           aria-hidden={pill.flourishing ? true : undefined}

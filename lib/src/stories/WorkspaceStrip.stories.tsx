@@ -117,8 +117,8 @@ export const Indicators: Story = {
  *  blocked with a TODO on another member, shows only the octagon; working
  *  leaves the pill beside the spinner (`Docs`; `docs/specs/alert.md` → UI
  *  Contract). The blocked mark is its own button, on the active tab too: hover
- *  it to see it grow and the blocked member its click enters, press it to see it
- *  shrink and fade. */
+ *  it to see it dim and the blocked member its click enters, press it to see it
+ *  shrink as the TODO pill does. */
 export const ProgramStatus: Story = {
   args: { blockedLabels: { 1: ['claude'], 2: ['claude', 'codex'] }, todoLabels: { 2: 'vim notes.md', 3: 'pnpm dev' } },
   parameters: {
