@@ -276,6 +276,8 @@ test('routes each PTY to the window that spawned it, and scopes the boot list', 
   await ws1.wait(/dev:connected/);
   assert.equal((await send(run, 'pty_spawn', { id: 'in-main' }, 'main')).status, 200);
   assert.equal((await send(run, 'pty_spawn', { id: 'in-ws1' }, 'ws-1')).status, 200);
+  const otherTool = await command(run, 'tool_save', { request: { id: 'in-ws1', port: 5173, path: '/save' } });
+  assert.deepEqual(otherTool, { saved: false, error: 'This window no longer owns the Tool.' });
   assert.equal((await send(run, 'pty_resize', { id: 'in-ws1', cols: 80, rows: 24 })).status, 200);
   assert.equal((await send(run, 'pty_resize', { id: 'in-main', cols: 80, rows: 24 })).status, 200);
   await main.wait(/"event":"pty:exit","data":{"id":"in-main"/);

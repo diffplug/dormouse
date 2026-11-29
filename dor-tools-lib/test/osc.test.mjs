@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { dehydrateSequence, DEHYDRATE_ENV, openSequence, parseToolAnnounce, parseToolDehydrate, parseToolOpen, parseToolState, readDehydrated, serveSequence, stateSequence, TOOL_PAYLOAD_LIMIT } from '../dist/osc.js';
+import { dehydrateSequence, DEHYDRATE_ENV, openSequence, parseToolAnnounce, parseToolDehydrate, parseToolOpen, parseToolSaveReply, parseToolState, readDehydrated, serveSequence, stateSequence, TOOL_PAYLOAD_LIMIT, TOOL_SAVE_REPLY_LIMIT, toolSaveReply } from '../dist/osc.js';
 
 const serve = payload => `serve;${JSON.stringify(payload)}`;
 /** What a host's parser receives: the sequence without `ESC ] 367 ;` and its terminator. */
@@ -238,4 +238,50 @@ test('navigation is additive to legacy open and cannot be a preview', () => {
     assert.equal(parseToolOpen(`open;${JSON.stringify({ v: 1, path: '/a', ...extra })}`), null);
     assert.throws(() => openSequence({ path: '/a', ...extra }));
   }
+});
+
+describe('save', () => {
+  test('a serve save path is read under the path rule, and a bad one is dropped while the announcement stands', () => {
+    assert.equal(parseToolAnnounce(serve({ port: 6006, save: '/9f2c/save?x=1' }))?.save, '/9f2c/save?x=1');
+    for (const save of ['//evil.test/save', '/a b', 7]) {
+      const announce = parseToolAnnounce(serve({ port: 6006, path: '/view', save }));
+      assert.deepEqual(announce, { port: 6006, path: '/view', name: null, key: null, dehydrate: false, persist: null }, JSON.stringify(save));
+    }
+  });
+
+  test('serveSequence writes a save path the parser reads back, and refuses one it would drop or one without a port', () => {
+    assert.equal(parseToolAnnounce(content(serveSequence({ port: 6006, save: '/tok/save' })))?.save, '/tok/save');
+    for (const save of ['relative', '//evil.test/', '/a b']) assert.throws(() => serveSequence({ port: 1, save }), RangeError);
+    assert.throws(() => serveSequence({ save: '/tok/save', dehydrate: true }), RangeError);
+  });
+
+  test('a reply round-trips, and its error text is control-stripped and bounded', () => {
+    assert.deepEqual(parseToolSaveReply(toolSaveReply({ dirty: false })), { dirty: false });
+    assert.deepEqual(parseToolSaveReply(toolSaveReply({ dirty: true })), { dirty: true });
+    assert.deepEqual(parseToolSaveReply(toolSaveReply({ dirty: true, error: 'disk\x1b]0;x\x07 full' })), { dirty: true, error: 'disk ]0;x full' });
+    assert.equal(parseToolSaveReply(JSON.stringify({ v: 1, dirty: true, error: 'e'.repeat(2000) }))?.error.length, 1000);
+    assert.equal(parseToolSaveReply(JSON.stringify({ v: 1, dirty: false, error: '\x07' }))?.error, 'Save failed.');
+  });
+
+  test('refuses another version, a missing or non-boolean dirty, a non-string error, malformed JSON, or an oversized body', () => {
+    for (const body of ['{"v":2,"dirty":false}', '{"dirty":false}', '{"v":"1","dirty":false}', '{"v":1}', '{"v":1,"dirty":"false"}',
+      '{"v":1,"dirty":false,"error":3}', '[1]', 'null', 'not json', '', JSON.stringify({ v: 1, dirty: false, pad: 'x'.repeat(TOOL_SAVE_REPLY_LIMIT) })]) {
+      assert.equal(parseToolSaveReply(body), null, body.slice(0, 40));
+    }
+  });
+
+  test('applies the reply limit in UTF-8 bytes including the JSON envelope', () => {
+    const prefix = '{"v":1,"dirty":false,"pad":"';
+    const suffix = '"}';
+    const room = TOOL_SAVE_REPLY_LIMIT - prefix.length - suffix.length;
+    const pad = 'é'.repeat(Math.floor(room / 2)) + 'x'.repeat(room % 2);
+    assert.deepEqual(parseToolSaveReply(prefix + pad + suffix), { dirty: false });
+    assert.equal(parseToolSaveReply(prefix + pad + 'x' + suffix), null);
+  });
+
+  test('the reply encoder refuses what the host would refuse', () => {
+    for (const dirty of ['false', 0, null, undefined]) assert.throws(() => toolSaveReply({ dirty }), TypeError);
+    assert.throws(() => toolSaveReply({ dirty: true, error: 3 }), TypeError);
+    assert.throws(() => toolSaveReply({ dirty: true, error: 'é'.repeat(TOOL_SAVE_REPLY_LIMIT / 2) }), RangeError);
+  });
 });

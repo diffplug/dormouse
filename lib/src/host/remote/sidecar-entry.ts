@@ -18,6 +18,7 @@ import { createAlertHost, type AlertRealm } from '../alert-host';
 import type { AlertEvents } from '../alert-protocol';
 import { bakedRelay } from '../relay-origin';
 import { createManagedVoiceHost, fileManagedVoiceStore } from '../managed-voice-host';
+import type { ToolSaveEndpoint } from '../../lib/tool-save-endpoint';
 import { alertedPty, createOwnerPtyStream, type OwnerPtyStream } from '../owner-pty';
 import { createPtyFlowControl, type PtyFlowControl } from '../pty-flow-host';
 import type {
@@ -57,6 +58,7 @@ export interface SidecarSurfaceBridgeOptions {
 }
 
 export interface SidecarSurfaceBridge {
+  getSaveEndpoint(id: string): ToolSaveEndpoint | null;
   provider: BurrowSurfaceProvider;
   /** An `answer` command: contributes to the ask it names, on behalf of the
    *  window `from`. The host stamps that label onto every command it forwards;
@@ -372,6 +374,8 @@ export function createSidecarSurfaceBridge(
       for (const sink of stream.sinks.keys()) sink.onExit(exitCode);
     },
 
+    getSaveEndpoint: id => streams.get(id)?.parsed.getSaveEndpoint() ?? null,
+
     onPtyLaunch(id, typed) {
       ownerStream(id).parsed.armLaunch(typed);
     },
@@ -438,6 +442,7 @@ export interface SidecarHostOptions {
 }
 
 export interface SidecarHost {
+  getSaveEndpoint(id: string): ToolSaveEndpoint | null;
   /** The app's one `AlertManager` (`docs/specs/standalone.md` → "Alerts").
    *  `pty-core` reports each aux terminal decision to it. */
   readonly alerts: AlertManager;
@@ -690,6 +695,7 @@ export function createSidecarHost(options: SidecarHostOptions): SidecarHost {
       }
     },
 
+    getSaveEndpoint: bridge.getSaveEndpoint,
     onPtyEvent: bridge.onPtyEvent,
 
     saveBeforeExit: () => service.saveRevocations(),

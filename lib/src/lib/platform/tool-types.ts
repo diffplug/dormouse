@@ -8,6 +8,7 @@
 
 import type { BrowserViewportConfig, BrowserViewportSetting } from 'dor-lib-common/browser-viewports';
 import { hasShellInputControls } from 'dor/commands/shell-quote';
+import { openPortRequestTimeoutMs } from './types';
 import { isRecord } from '../is-record';
 import type { OpenHandlersRequest, OpenHandlersResponse, ToolListRequest, ToolListResponse, ToolOrigin } from 'dor/commands/types';
 
@@ -105,3 +106,19 @@ export type ToolControlResult =
   | { status: 'browser-config'; config: BrowserViewportConfig }
   | { status: 'list'; listing: ToolListResponse }
   | { status: 'open-handlers'; handlers: OpenHandlersResponse };
+
+/** The `saveTool` request: the Session whose Tool to save, the port it
+ *  announced, and its announced `save` path. The host re-checks all three before any request. */
+export interface ToolSaveRequest { id: string; port: number; path: string }
+
+/** Saved, or why not. `dirty` is the Tool's own answer when it gave a valid
+ *  one, which the renderer records as the save channel's `saved` does. */
+export type ToolSaveResult = { saved: true } | { saved: false; error: string; dirty?: boolean };
+
+/** The host's whole-exchange deadline for a Tool's save reply, as long as the
+ *  save channel waits for a framed editor. */
+export const TOOL_SAVE_TIMEOUT_MS = 15_000;
+/** How long a webview waits for the host's save answer, so the host's reason
+ *  arrives first. Standalone's Rust bridge waits as long (`open_ports_many_timeout` plus the exchange and IPC). */
+export const TOOL_SAVE_BRIDGE_TIMEOUT_MS = openPortRequestTimeoutMs(1) + TOOL_SAVE_TIMEOUT_MS + 5_000;
+export const TOOL_SAVE_UNANSWERED: ToolSaveResult = { saved: false, error: 'The host did not answer the save request.' };

@@ -41,6 +41,7 @@ standalone/sidecar/agent-browser-host.cjs
 standalone/sidecar/playwright-host.cjs
 standalone/sidecar/burrow.cjs
 standalone/sidecar/tool-host.cjs
+standalone/sidecar/tool-save.cjs
 standalone/sidecar/git-info.cjs
 standalone/sidecar/node_modules/
 standalone/node_modules/

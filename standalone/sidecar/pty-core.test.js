@@ -2287,7 +2287,7 @@ test('getOpenPortsForPids (win32) follows Git Bash across MSYS execs and finds W
   const ports = await getOpenPortsForPids(roots, { platform: 'win32', env: WINDOWS_ENV, execFile, fsModule });
 
   assert.deepEqual(ports.get(100), [{ protocol: 'tcp', family: 'IPv6', address: '::', connectAddress: '::1', port: 3000, pid: 302, processName: 'node.exe' }]);
-  assert.deepEqual(ports.get(500), [{ protocol: 'tcp', family: 'IPv4', address: '127.0.0.1', port: 8080, pid: 2609, processName: 'python3' }]);
+  assert.deepEqual(ports.get(500), [{ protocol: 'tcp', family: 'IPv4', address: '127.0.0.1', port: 8080, pid: 2609, processName: 'python3', wslDistro: 'Ubuntu' }]);
   // Only the Surface that runs wsl.exe is looked for in the distro.
   assert.equal(scripts.length, 1);
   assert.match(scripts[0], /DORMOUSE_SURFACE_ID=\(surface:wsl\)/);
