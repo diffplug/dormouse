@@ -119,7 +119,9 @@ export function Door({
       >
         <ToolDirtyIndicator dirty={toolDirty} />
         {browserDisplay && <BrowserDisplayIcon mode={browserDisplay} size={12} />}
-        <span className="flex min-w-0 flex-1 items-center gap-1">
+        {/* Centered, as the button's own text-align centered the title before it
+            gained a status slot: a short title in a min-width Door sits mid-Door. */}
+        <span className="flex min-w-0 flex-1 items-center justify-center gap-1">
           <span className={clsx('min-w-0 truncate', preview && PREVIEW_LABEL_CLASS)}>{title}</span>
           <ProgramStatusSlot phase={phase} kind={blockedKind} />
         </span>
