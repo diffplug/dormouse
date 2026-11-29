@@ -210,8 +210,9 @@ export function relayApiRoutes(app: Hono<{ Bindings: RelayEnv }>) {
     return database(c, async (db) => {
       const {
         rows: [minter],
-      } = await db.query<OwnerRow & { burrowId: string; credentialIds: string[]; email: string }>(
-        `SELECT t."burrowId", b."userId", u.email, ${OWNER_COLUMNS},
+      } = await db.query<OwnerRow & { burrowId: string; credentialIds: string[]; email: string | null }>(
+        // Only a verified address: a provider-only account's email is pgstencil's placeholder.
+        `SELECT t."burrowId", b."userId", CASE WHEN u."emailVerified" IS TRUE THEN u.email END AS email, ${OWNER_COLUMNS},
           ARRAY(
             SELECT p."credentialId" FROM dormouse_relay_passkeys p
             WHERE p."userId" = b."userId" ORDER BY p."createdAt", p."credentialId"
@@ -236,7 +237,7 @@ export function relayApiRoutes(app: Hono<{ Bindings: RelayEnv }>) {
         rpId: rpIdOf(c.env),
         accountId: minter.userId,
         existingCredentialIds: minter.credentialIds,
-        accountEmail: minter.email,
+        ...(minter.email ? { accountEmail: minter.email } : {}),
       };
       return c.json(res);
     });

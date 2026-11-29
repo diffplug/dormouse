@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, readdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, posix, win32 } from 'node:path';
+import { join, posix, resolve, win32 } from 'node:path';
 import { request } from 'node:http';
 import { afterEach, beforeEach, test } from 'node:test';
 import { startFileViewer } from '../dist/file-viewer.js';
@@ -86,6 +86,24 @@ test('serves images at or under the document folder, sandboxed, and nothing else
   assert.equal((await send(notes, route(notes, 'images/img/a%20b.png'))).status, 404);
 });
 
+test('serves an image named by an absolute path only when its realpath is at or under the document folder', { skip: process.platform === 'win32' }, async () => {
+  const viewer = await start();
+  const at = path => send(viewer, route(viewer, `images/${path.split('/').map(encodeURIComponent).join('/')}?v=1`));
+  const image = await at(join(docs, 'img', 'a b.png'));
+  assert.equal(image.status, 200);
+  assert.ok(image.body.equals(PNG));
+  assert.match(image.headers['content-security-policy'], /^sandbox;/);
+  // Another spelling of the document's folder resolves into it.
+  await symlink(docs, join(root, 'docs-alias'));
+  assert.equal((await at(join(root, 'docs-alias', 'img', 'a b.png'))).status, 200);
+  await symlink(join(root, 'outside.png'), join(docs, 'escape.png'));
+  for (const path of [join(root, 'outside.png'), join(docs, 'escape.png'), `${docs}/../outside.png`, join(docs, 'secret.txt'), `/${join(docs, 'img', 'a b.png')}`, `${docs}/img/a\x07.png`]) {
+    assert.equal((await at(path)).status, 404, path);
+  }
+  const notes = await start('notes.txt', 'plain');
+  assert.equal((await send(notes, route(notes, `images/${encodeURIComponent(join(docs, 'img', 'a b.png'))}`))).status, 404);
+});
+
 test('never follows an image symlink, or a folder link, to a share', { skip: process.platform === 'win32' }, async () => {
   // POSIX reads `//<docs>/img` as `<docs>/img`, inside the grant, so only the
   // refusal keeps these from being served or renamed.
@@ -113,9 +131,15 @@ test('pasted images become new files beside the document, checked against their 
   assert.match(name, /^image-\d{8}-\d{6}(-\d+)?\.png$/);
   assert.ok((await readFile(join(docs, name))).equals(PNG));
   for (const origin of ['', 'null', 'https://elsewhere.test']) assert.equal((await paste(viewer, 'image/png', PNG, origin)).status, 403);
-  assert.equal((await paste(viewer, 'image/svg+xml', Buffer.from('<svg/>'))).status, 415);
+  const svg = Buffer.from('\uFEFF<?xml version="1.0"?>\n<!-- made by hand -->\n<!DOCTYPE svg [<!ENTITY a "<b>">]>\n<svg xmlns="http://www.w3.org/2000/svg"/>');
+  const pastedSvg = await paste(viewer, 'image/svg+xml', svg);
+  assert.equal(pastedSvg.status, 200, pastedSvg.body.toString());
+  assert.deepEqual(JSON.parse(pastedSvg.body).width, null);
+  assert.match(JSON.parse(pastedSvg.body).name, /\.svg$/);
+  for (const markup of ['<html><svg/></html>', '<!-- <svg> -->', '<?xml version="1.0"?><svgx/>', '<!-- unclosed <svg/>'])
+    assert.match((await paste(viewer, 'image/svg+xml', Buffer.from(markup))).body.toString(), /not a valid SVG image/, markup);
   assert.equal((await paste(viewer, 'image/png', JPEG)).status, 415);
-  assert.match((await paste(viewer, 'image/jpeg', PNG)).body.toString(), /not a JPEG image/);
+  assert.match((await paste(viewer, 'image/jpeg', PNG)).body.toString(), /not a valid JPEG image/);
   assert.equal((await paste(viewer, 'constructor', PNG)).status, 415);
   // A CORS-safelisted type is one a foreign page could send unpreflighted.
   for (const type of ['text/plain', 'application/x-www-form-urlencoded', 'multipart/form-data']) assert.equal((await paste(viewer, type, PNG)).status, 415, type);
@@ -168,6 +192,15 @@ test('image renames stay in their folder, keep an image name, and never replace 
   assert.ok((await readFile(join(docs, 'img', 'diagram.png'))).equals(PNG));
   assert.equal((await rename(viewer, 'img/diagram.png', 'img/Diagram.png')).status, 200);
   assert.ok((await readdir(join(docs, 'img'))).includes('Diagram.png'));
+  // An absolute path renames when its folder's realpath is at or under the document's.
+  await symlink(docs, join(root, 'docs-alias'));
+  assert.equal((await rename(viewer, join(root, 'docs-alias', 'img', 'Diagram.png'), join(root, 'docs-alias', 'img', 'abs.png'))).status, 200);
+  assert.ok((await readdir(join(docs, 'img'))).includes('abs.png'));
+  assert.equal((await rename(viewer, join(docs, 'img', 'abs.png'), join(docs, 'abs.png'))).status, 400);
+  assert.equal((await rename(viewer, join(root, 'outside.png'), join(root, 'moved.png'))).status, 404);
+  assert.equal((await rename(viewer, join(docs, 'secret.txt'), join(docs, 'secret.png'))).status, 404);
+  assert.equal((await rename(viewer, join(docs, 'img', 'abs.png'), join(docs, 'img', 'notes.txt'))).status, 404);
+  assert.deepEqual(await readdir(root).then(names => names.sort()), ['docs', 'docs-alias', 'outside.png']);
 });
 
 test('on Windows an image rename never names a drive or an alternate data stream', { skip: process.platform !== 'win32' }, async () => {
@@ -194,7 +227,12 @@ test('navigation emits a resolved open request without granting the destination 
   assert.equal((await open('#top', 'other')).status, 200);
   assert.equal(opened.at(-1).path, join(docs, 'links.md'));
   assert.equal(opened.at(-1).disposition, 'other');
-  for (const href of ['/absolute.md', 'file:///absolute.md', 'https://example.test', 'bad%00.md']) assert.equal((await open(href)).status, 400);
+  // An absolute path opens as written, wherever it is: a relative one may reach anywhere with `..` too.
+  assert.equal((await open('/absolute%20doc.md#x')).status, 200);
+  assert.deepEqual(opened.at(-1), { path: resolve('/absolute doc.md'), preview: false, disposition: 'current', fragment: 'x' });
+  // A drive path names nothing on POSIX; it never resolves as a relative one.
+  if (process.platform !== 'win32') assert.match((await open('C:/docs/a.md')).body.toString(), /Not a path on this computer/);
+  for (const href of ['//host/absolute.md', 'file:///absolute.md', 'https://example.test', 'bad%00.md']) assert.equal((await open(href)).status, 400);
   assert.equal((await open('a.md', 'fresh')).status, 400);
   assert.equal((await open('a.md', 'current', { origin: 'https://elsewhere.test' })).status, 403);
   assert.equal((await open('a.md', 'current', { type: 'text/plain' })).status, 415);
@@ -204,7 +242,7 @@ test('navigation emits a resolved open request without granting the destination 
     assert.equal((await open('img/a%20%25%23%3F.png', disposition)).status, 200);
     assert.deepEqual(opened.at(-1), { path: join(docs, 'img', 'a %#?.png'), preview: false, disposition, fragment: undefined });
   }
-  assert.equal(opened.length, 4);
+  assert.equal(opened.length, 5);
 });
 
 // The finding inputs: CommonMark indented code, which MDXEditor reads as Markdown.

@@ -75,6 +75,7 @@ body .mdxeditor-toolbar button{padding:2px}
 .prose img{max-width:100%}
 /* A block image, so its wrapper, and the frame inset in it, hug it with no line gap below. */
 .prose [data-editor-block-type=image] img{display:block}
+.prose [data-fill-column]{width:100%}
 /* A selected image: our frame and corner handles (image-resize.tsx), in place of MDXEditor's outline. */
 .prose [data-editor-block-type=image]:has(.md-image-frame:not([hidden])) img{outline:none}
 .md-image-frame{position:absolute;inset:0;z-index:2;pointer-events:none;outline:1px solid var(--vscode-focusBorder,Highlight)}

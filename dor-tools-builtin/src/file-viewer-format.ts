@@ -101,6 +101,9 @@ export function defaultBuiltin(folder: boolean): BuiltinHandler {
 
 /** C0, DEL, and C1 controls. */
 export const CONTROLS = /[\x00-\x1f\x7f-\x9f]/;
+/** A Windows drive's absolute path, `C:\…` or `C:/…`: its `C:` is no URL
+ * scheme, and its `\` separates. */
+export const DRIVE = /^[A-Za-z]:[\\/]/;
 
 /** The title naming a viewer's canonical `target`, `/` or `\` separated: its
  * basename, or the whole path for a filesystem root. Controls are stripped,
