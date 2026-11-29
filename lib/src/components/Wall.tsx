@@ -69,7 +69,7 @@ import { hasBrowser, hasTerminal } from 'dor/commands/types';
 import { compareSurfaceIds, maxSurfaceIdNumber } from 'dor/protocol';
 import { DEFAULT_WORKSPACE_ID, type WorkspaceId } from '../lib/session-types';
 import { clearWorkspaceSurfaces, setWorkspaceSurfaces } from '../lib/workspace-surfaces';
-import { nextTodoMember } from '../lib/workspace-union';
+import { nextTodoMember, type NextMemberKind } from '../lib/workspace-union';
 import { deriveDisplayedSurfaceLabel } from '../lib/session-label';
 import { getWorkspace, getWorkspacesSnapshot, setActiveWorkspace, subscribeToWorkspaces } from '../lib/workspace-store';
 import { awaitWallEmpty } from './wall/close-all';
@@ -1840,9 +1840,9 @@ export function Wall({
     focusSession(id, focused && modeRef.current === 'passthrough');
   }, [nav]);
 
-  /** What a tab's TODO pill enters next. A selected Workspace tab is no
-   *  member, so the search starts from the top. */
-  const nextTodo = () => nextTodoMember(memberSurfaceIds(), selectedIdRef.current, getActivitySnapshot());
+  /** What a tab's TODO pill or blocked mark enters next. A selected Workspace
+   *  tab is no member, so the search starts from the top. */
+  const nextOf = (kind: NextMemberKind) => nextTodoMember(memberSurfaceIds(), selectedIdRef.current, getActivitySnapshot(), kind);
 
   // The methods close over current state, so they are rebuilt each render and
   // assigned INTO one stable object: the registry holds that object, so a
@@ -1949,15 +1949,15 @@ export function Wall({
     },
     enterCommandMode,
     selectWorkspaceTab: () => { enterCommandMode(); selectWorkspace(effectiveWorkspaceId); },
-    enterNextTodo: () => {
-      const next = nextTodo();
+    enterNextMember: (kind) => {
+      const next = nextOf(kind);
       // Exactly the gesture a click on it is — a pane body's or a Door's — so
       // it acknowledges as that click does (`docs/specs/alert.md` -> Engagement).
       if (next !== null) wallActionsRef.current.onFocusPane(next);
       return next;
     },
-    peekNextTodo: () => {
-      const next = nextTodo();
+    peekNextMember: (kind) => {
+      const next = nextOf(kind);
       if (next === null) return null;
       const meta = lath.getMeta(next);
       return meta ? deriveDisplayedSurfaceLabel(surfaceKindFromParams(meta.params), next, persistedPanelTitle(meta.title)) : null;

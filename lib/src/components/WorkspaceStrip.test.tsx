@@ -65,6 +65,10 @@ function todoPill(id: string): HTMLButtonElement | null {
   return tabFor(id).querySelector<HTMLButtonElement>('[data-workspace-tab-todo]');
 }
 
+function blockedMark(id: string): HTMLButtonElement | null {
+  return tabFor(id).querySelector<HTMLButtonElement>('[data-workspace-tab-blocked]');
+}
+
 async function render(node = <WorkspaceStrip />): Promise<void> {
   await act(async () => root.render(node));
 }
@@ -277,7 +281,7 @@ describe('WorkspaceStrip', () => {
     await act(async () => { createWorkspace({ id: 'workspace:2' }); });
     setWorkspaceSurfaces(first, ['pane-a']);
     setTerminalActivity('pane-a', { todo: true });
-    const handle = stubHandle(first, { enterNextTodo: vi.fn(() => 'pane-a'), enterCommandMode: vi.fn() });
+    const handle = stubHandle(first, { enterNextMember: vi.fn(() => 'pane-a'), enterCommandMode: vi.fn() });
     await render();
 
     const pill = todoPill(first)!;
@@ -288,11 +292,12 @@ describe('WorkspaceStrip', () => {
 
     await act(async () => { pill.click(); });
     expect(getActiveWorkspaceId()).toBe(first);
-    expect(handle.enterNextTodo).toHaveBeenCalledTimes(1);
+    expect(handle.enterNextMember).toHaveBeenCalledTimes(1);
+    expect(handle.enterNextMember).toHaveBeenCalledWith('todo');
     expect(handle.enterCommandMode).not.toHaveBeenCalled();
     // On the visible tab it moves on to the next TODO, where the tab renames.
     await act(async () => { todoPill(first)!.click(); });
-    expect(handle.enterNextTodo).toHaveBeenCalledTimes(2);
+    expect(handle.enterNextMember).toHaveBeenCalledTimes(2);
     expect(getWorkspaceUiSnapshot().renamingId).toBeNull();
   });
 
@@ -302,7 +307,7 @@ describe('WorkspaceStrip', () => {
     await act(async () => { createWorkspace({ id: 'workspace:2' }); });
     setWorkspaceSurfaces(first, ['pane-a']);
     setTerminalActivity('pane-a', { todo: true });
-    const handle = stubHandle(first, { enterNextTodo: () => null, enterCommandMode: vi.fn() });
+    const handle = stubHandle(first, { enterNextMember: () => null, enterCommandMode: vi.fn() });
     await render();
 
     await act(async () => { todoPill(first)!.click(); });
@@ -341,7 +346,7 @@ describe('WorkspaceStrip', () => {
     await act(async () => { createWorkspace({ id: 'workspace:2' }); });
     setWorkspaceSurfaces(first, ['pane-a']);
     setTerminalActivity('pane-a', { todo: true });
-    stubHandle(first, { enterNextTodo: () => 'pane-a' });
+    stubHandle(first, { enterNextMember: () => 'pane-a' });
     await render();
 
     await act(async () => { todoPill(first)!.click(); });
@@ -355,7 +360,7 @@ describe('WorkspaceStrip', () => {
     await act(async () => { createWorkspace({ id: 'workspace:2' }); });
     setWorkspaceSurfaces(first, ['pane-a']);
     setTerminalActivity('pane-a', { todo: true });
-    const handle = stubHandle(first, { enterNextTodo: vi.fn(() => 'pane-a') });
+    const handle = stubHandle(first, { enterNextMember: vi.fn(() => 'pane-a') });
     await render();
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(
       { left: 0, right: 100, width: 100, top: 0, bottom: 24, height: 24, x: 0, y: 0, toJSON: () => ({}) } as DOMRect,
@@ -370,10 +375,83 @@ describe('WorkspaceStrip', () => {
       window.dispatchEvent(pointer('pointerup', { clientX: 90, clientY: 12 }));
       todoPill(first)!.click();
     });
-    expect(handle.enterNextTodo).not.toHaveBeenCalled();
+    expect(handle.enterNextMember).not.toHaveBeenCalled();
     expect(getActiveWorkspaceId()).toBe('workspace:2');
     await act(async () => { todoPill(first)!.click(); });
-    expect(handle.enterNextTodo).toHaveBeenCalledTimes(1);
+    expect(handle.enterNextMember).toHaveBeenCalledTimes(1);
+  });
+
+  /** The blocked mark is its own button, as the pill is; the spinner stays a
+   *  mark inside the tab's button. */
+  it('makes the blocked mark its own button beside the name, and only while blocked', async () => {
+    const first = getWorkspacesSnapshot().workspaces[0].id;
+    setWorkspaceSurfaces(first, ['pane-a']);
+    setTerminalActivity('pane-a', { phase: 'working' });
+    stubHandle(first, { peekNextMember: (kind) => (kind === 'blocked' ? 'claude' : null) });
+    await render();
+    expect(blockedMark(first)).toBeNull();
+    expect(activateButton(first).querySelector('[aria-label="working"]')).not.toBeNull();
+
+    await act(async () => { setTerminalActivity('pane-a', { phase: 'blocked' }); });
+    const mark = blockedMark(first)!;
+    expect(mark.tagName).toBe('BUTTON');
+    expect(activateButton(first).contains(mark)).toBe(false);
+    expect(activateButton(first).nextElementSibling).toBe(mark);
+    expect(mark.querySelector('[aria-label="Blocked"]')).not.toBeNull();
+    expect(mark.getAttribute('aria-label')).toBe('Next blocked in Workspace 1');
+    expect(mark.title).toBe('Next blocked in Workspace 1');
+    await act(async () => { mark.focus(); });
+    expect(mark.title).toBe('Next blocked: claude');
+
+    // It grows on hover and focus and shrinks and fades under the press, its
+    // glyph alone, so its box and everything beside it stay put.
+    const glyph = mark.querySelector('svg')!.getAttribute('class')!.split(/\s+/);
+    for (const token of ['group-hover/blocked:scale-115', 'group-focus-visible/blocked:scale-115',
+      'group-active/blocked:scale-90', 'group-active/blocked:opacity-70', 'motion-reduce:transition-none']) {
+      expect(glyph).toContain(token);
+    }
+    expect(mark.className.split(/\s+/).filter((token) => /scale|opacity|bg-/.test(token))).toEqual([]);
+  });
+
+  it('enters the next blocked member from the blocked mark, never renaming or spotlighting', async () => {
+    const first = getWorkspacesSnapshot().workspaces[0].id;
+    await act(async () => { createWorkspace({ id: 'workspace:2' }); });
+    setWorkspaceSurfaces(first, ['pane-a']);
+    setTerminalActivity('pane-a', { phase: 'blocked' });
+    const handle = stubHandle(first, { enterNextMember: vi.fn(() => 'pane-a'), enterCommandMode: vi.fn() });
+    await render();
+
+    await act(async () => { blockedMark(first)!.click(); });
+    expect(getActiveWorkspaceId()).toBe(first);
+    expect(handle.enterNextMember).toHaveBeenCalledWith('blocked');
+    expect(handle.enterCommandMode).not.toHaveBeenCalled();
+    await act(async () => { blockedMark(first)!.click(); });
+    expect(handle.enterNextMember).toHaveBeenCalledTimes(2);
+    expect(getWorkspaceUiSnapshot().renamingId).toBeNull();
+    expect(getTodoSpotlight()).toBeNull();
+  });
+
+  it('ignores the click a drag from the blocked mark ends with', async () => {
+    const first = getWorkspacesSnapshot().workspaces[0].id;
+    await act(async () => { createWorkspace({ id: 'workspace:2' }); });
+    setWorkspaceSurfaces(first, ['pane-a']);
+    setTerminalActivity('pane-a', { phase: 'blocked' });
+    const handle = stubHandle(first, { enterNextMember: vi.fn(() => 'pane-a') });
+    await render();
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(
+      { left: 0, right: 100, width: 100, top: 0, bottom: 24, height: 24, x: 0, y: 0, toJSON: () => ({}) } as DOMRect,
+    );
+    Object.defineProperty(tabFor(first), 'setPointerCapture', { configurable: true, value: () => {} });
+    Object.defineProperty(tabFor(first), 'releasePointerCapture', { configurable: true, value: () => {} });
+
+    await act(async () => { blockedMark(first)!.dispatchEvent(pointer('pointerdown', { button: 0, clientX: 50, clientY: 12 })); });
+    await act(async () => { window.dispatchEvent(pointer('pointermove', { clientX: 90, clientY: 12 })); });
+    await act(async () => {
+      window.dispatchEvent(pointer('pointerup', { clientX: 90, clientY: 12 }));
+      blockedMark(first)!.click();
+    });
+    expect(handle.enterNextMember).not.toHaveBeenCalled();
+    expect(getActiveWorkspaceId()).toBe('workspace:2');
   });
 
   it('renames the active tab on click, holding the chrome keyboard lease while the editor is open', async () => {

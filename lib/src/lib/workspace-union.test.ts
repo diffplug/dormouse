@@ -115,3 +115,22 @@ describe('nextTodoMember', () => {
     expect(nextTodoMember(['a', 'b', 'c'], 'b', activity({ b: { phase: 'blocked' } }))).toBe('b');
   });
 });
+
+describe('nextTodoMember for the blocked mark', () => {
+  const order = ['a', 'b', 'c', 'd'];
+  const states = activity({ a: { todo: true }, b: { phase: 'blocked' }, c: { status: 'ALERT_RINGING' }, d: { phase: 'blocked', todo: true } });
+
+  it('cycles the blocked members after the selection, wrapping, a TODO or a ring aside', () => {
+    expect(nextTodoMember(order, null, states, 'blocked')).toBe('b');
+    expect(nextTodoMember(order, 'gone', states, 'blocked')).toBe('b');
+    expect(nextTodoMember(order, 'a', states, 'blocked')).toBe('b');
+    expect(nextTodoMember(order, 'b', states, 'blocked')).toBe('d');
+    expect(nextTodoMember(order, 'd', states, 'blocked')).toBe('b');
+  });
+
+  it('enters the only blocked member again, and finds none when no member is blocked', () => {
+    expect(nextTodoMember(order, 'b', activity({ b: { phase: 'blocked' } }), 'blocked')).toBe('b');
+    expect(nextTodoMember(order, 'a', activity({ a: { todo: true }, c: { status: 'ALERT_RINGING', phase: 'working' } }), 'blocked')).toBeNull();
+    expect(nextTodoMember([], null, states, 'blocked')).toBeNull();
+  });
+});

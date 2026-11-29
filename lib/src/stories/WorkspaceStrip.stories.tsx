@@ -2,7 +2,7 @@ import { setWorkspaceMoveError } from '../lib/workspace-ui-store';
 import { useEffect } from 'react';
 import type { Meta, StoryObj } from '@storybook/react';
 import { workspaceIdFor } from 'dor/protocol';
-import { expect } from 'storybook/test';
+import { expect, waitFor } from 'storybook/test';
 import { flushSync } from 'react-dom';
 import { cfg } from '../cfg';
 import { renameWorkspace } from '../lib/workspace-store';
@@ -29,31 +29,37 @@ function primed(names: string[], activeIndex: number, membership?: Record<number
 /** The Workspace model comes from `parameters.primedWorkspaces`, which the
  *  preview decorator writes before first render (the strip reads the store on
  *  its first) and clears after. */
-function StripStory({ width = 640, busyIndex, todoLabels, tearsOut = false }: {
+function StripStory({ width = 640, busyIndex, todoLabels, blockedLabels, tearsOut = false }: {
   width?: number | string;
   busyIndex?: number;
   /** Stands in for a host with windows, which offers Move to new window. */
   tearsOut?: boolean;
   /** By position: what a Workspace's TODO pill says its click selects. */
   todoLabels?: Record<number, string>;
+  /** By position: the blocked members its blocked mark cycles, in turn. */
+  blockedLabels?: Record<number, string[]>;
 }) {
   // Stand-ins for mounted Walls: the close flow asks one about running work, and
   // a TODO pill asks where its click lands. `closeAll` never resolves: the story
   // is the confirmation, not what follows it.
   useEffect(() => {
-    const indices = new Set([...(busyIndex === undefined ? [] : [busyIndex]), ...Object.keys(todoLabels ?? {}).map(Number)]);
+    const indices = new Set([busyIndex, ...Object.keys({ ...todoLabels, ...blockedLabels }).map(Number)]
+      .filter((index) => index !== undefined));
     const releases = [...indices].map((index) => {
-      const label = todoLabels?.[index];
+      const label = todoLabels?.[index] ?? null;
+      const blocked = blockedLabels?.[index] ?? [];
+      let turn = 0;
       return registerWallHandle(stubWallHandle(ws(index), {
         ...(index === busyIndex ? {
           needsCloseConfirmation: () => true,
           closeAll: () => new Promise<null>(() => {}),
         } : {}),
-        ...(label === undefined ? {} : { peekNextTodo: () => label }),
+        peekNextMember: (kind) => (kind === 'todo' ? label : blocked[turn % blocked.length] ?? null),
+        enterNextMember: (kind) => (kind === 'blocked' && blocked.length ? blocked[turn++ % blocked.length] : null),
       }));
     });
     return () => releases.forEach((release) => release());
-  }, [busyIndex, todoLabels]);
+  }, [busyIndex, todoLabels, blockedLabels]);
 
   return (
     <div className="bg-app-bg text-app-fg flex h-[30px] items-end" style={{ width }}>
@@ -107,13 +113,16 @@ export const Indicators: Story = {
 };
 
 /** The union's program status after each name: blocked over working, the TODO pill
- *  in its own place (`docs/specs/alert.md` → Workspace union). */
+ *  in its own place (`docs/specs/alert.md` → Workspace union). The blocked mark
+ *  is its own button, on the active tab too: hover it to see it grow and the
+ *  blocked member its click enters, press it to see it shrink and fade. */
 export const ProgramStatus: Story = {
+  args: { blockedLabels: { 1: ['claude'], 2: ['claude', 'codex'] }, todoLabels: { 2: 'vim notes.md' } },
   parameters: {
-    primedWorkspaces: primed(['Builds', 'Agents', 'Review', 'Docs'], 3, {
+    primedWorkspaces: primed(['Builds', 'Agents', 'Review', 'Docs'], 2, {
       0: ['surface:1'],
       1: ['surface:2', 'surface:3'],
-      2: ['surface:4', 'surface:5'],
+      2: ['surface:4', 'surface:5', 'surface:6'],
     }),
     primedSessionState: {
       byId: {
@@ -123,10 +132,21 @@ export const ProgramStatus: Story = {
         'surface:3': { phase: 'blocked' },
         'surface:4': { phase: 'blocked' },
         'surface:5': { todo: true },
+        'surface:6': { phase: 'blocked' },
       },
     },
   },
-  play: () => waitForPrimedState(),
+  play: async () => {
+    await waitForPrimedState();
+    // The active tab's mark names the blocked member a click enters, then the next.
+    const mark = await requireElement<HTMLButtonElement>(`[data-workspace-tab-blocked="${ws(2)}"]`, 'active blocked mark');
+    mark.focus();
+    await waitFor(() => expect(mark.title).toBe('Next blocked: claude'));
+    mark.click();
+    await waitFor(() => expect(mark.title).toBe('Next blocked: codex'));
+    mark.blur();
+    expect(document.querySelector(`[data-workspace-tab-blocked="${ws(0)}"]`)).toBeNull();
+  },
 };
 
 export const Renaming: Story = {

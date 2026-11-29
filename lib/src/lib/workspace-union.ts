@@ -55,6 +55,10 @@ export function computeWorkspaceUnion(
   return { ringing, todo, phase, count, ringingSince };
 }
 
+/** What a Workspace tab's control enters: its TODO pill `todo`, its blocked
+ *  mark `blocked`. */
+export type NextMemberKind = 'todo' | 'blocked';
+
 /**
  * The member a Workspace tab's TODO pill enters next: another blocked member
  * first, else one with `todo === true`, else `current` if it is blocked — the
@@ -62,12 +66,14 @@ export function computeWorkspaceUnion(
  * null or not a member; null when no member is either. Skipping a blocked
  * `current` keeps the pill moving, since entering a blocked member clears
  * nothing. `order` is the Wall's member order (`WallHandle.surfaceIds`). Reads
- * only — it never touches a TODO.
+ * only — it never touches a TODO. With `blocked`, the blocked mark's: only
+ * a blocked member, `current` last.
  */
 export function nextTodoMember(
   order: readonly string[],
   current: string | null,
   activity: Map<string, ActivityState>,
+  kind: NextMemberKind = 'todo',
 ): string | null {
   const start = current === null ? -1 : order.indexOf(current);
   const next = (wanted: (state: ActivityState) => boolean, steps = order.length): string | null => {
@@ -79,6 +85,7 @@ export function nextTodoMember(
     return null;
   };
   const blocked = (state: ActivityState) => state.phase === 'blocked';
+  if (kind === 'blocked') return next(blocked);
   return next(blocked, start === -1 ? order.length : order.length - 1)
     ?? next((state) => state.todo === true)
     ?? next(blocked);

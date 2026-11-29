@@ -63,7 +63,7 @@ A Session is engaged while some present viewer focuses it.
 | Gesture | Acknowledges |
 |---|---|
 | typing into the pane (CSI/SS3 key encodings included), a reported wheel tick, a paste, the mobile input bar or a gesture key, a remote Client's write | with input |
-| a Pane body or header click, zoom or unzoom, the dev-server chip, a Workspace tab's TODO pill on the member it enters, entering passthrough by keyboard, a Door click or `Enter`, a mobile tap | without input |
+| a Pane body or header click, zoom or unzoom, the dev-server chip, a Workspace tab's TODO pill or blocked mark on the member it enters, entering passthrough by keyboard, a Door click or `Enter`, a mobile tap | without input |
 | a terminal reply, a hover or button report, `d` reattach, a spawn, split, or promotion, a `dor` reveal, an embed focusing itself, DOM focus alone | nothing (rationale) |
 
 - **Must write all human-originated PTY input through `writeUserInput`**, the mobile input bar's included: it carries `userInput`, and the host acknowledges it with input before the bytes reach the PTY, in the one message (rationale).
@@ -514,9 +514,9 @@ Source of truth: `SettingsDialog` in `lib/src/components/SettingsDialog.tsx`; `M
 
 **Must key the hidden tab's arrival burst on `ringingSince`**, held only for that ringing interval and only while the tab is hidden, so no later member, acknowledged member, or Workspace switch replays it (rationale).
 
-**The tab's TODO pill must enter a blocked member first** (`docs/specs/layout.md` → Workspace tabs).
+**The tab's TODO pill must enter a blocked member first, its blocked mark only blocked ones** (`docs/specs/layout.md` → Workspace tabs).
 
-**Must keep the projection display-only:** it never enters the Activity machine or fires its own ring. A Surface with no activity entry contributes nothing. **Callers must include minimized (`Doored`) Surfaces.**
+**Must keep the projection display-only:** it never enters the Activity machine or rings. A Surface with no activity entry contributes nothing. **Callers must include minimized (`Doored`) Surfaces.**
 
 **Must project every Workspace, active or not**, each scoped by the membership its mounted Wall publishes — panes ∪ doors, on every layout commit.
 

@@ -27,7 +27,7 @@ import { enterWorkspace, isWorkspaceCloseInFlight, nameWorkspace, requestWorkspa
 import { isWorkspaceTransferPending } from '../lib/window-session-aggregator';
 import { getActivitySnapshot, subscribeToActivity } from '../lib/terminal-registry';
 import { getWorkspaceSurfacesSnapshot, subscribeToWorkspaceSurfaces } from '../lib/workspace-surfaces';
-import { computeWorkspaceUnion, type WorkspaceUnion } from '../lib/workspace-union';
+import { computeWorkspaceUnion, type NextMemberKind, type WorkspaceUnion } from '../lib/workspace-union';
 import { spotlightTodo } from '../lib/todo-spotlight';
 import {
   getWorkspaceUiSnapshot,
@@ -113,20 +113,20 @@ export function WorkspaceStrip({
     setActiveWorkspace(id);
   }, []);
 
-  // The TODO pill's click: activation entering the next member owing a TODO as
-  // a click on it would — or plain activation in command mode when none does
-  // any more, never a rename — and a spotlight on the pill it landed on
-  // (`docs/specs/layout.md` → "Workspace tabs").
-  const enterNextTodo = useCallback((id: WorkspaceId) => {
-    const target = getWallHandle(id)?.enterNextTodo() ?? null;
+  // The TODO pill's or blocked mark's click: activation entering the next
+  // member of its kind as a click on it would — or plain activation in command
+  // mode when none is any more, never a rename — and, from the pill, a
+  // spotlight on the pill it landed on (`docs/specs/layout.md` → "Workspace tabs").
+  const enterNext = useCallback((id: WorkspaceId, kind: NextMemberKind) => {
+    const target = getWallHandle(id)?.enterNextMember(kind) ?? null;
     if (target === null) {
       activate(id);
       return;
     }
     setActiveWorkspace(id);
-    spotlightTodo(target);
+    if (kind === 'todo') spotlightTodo(target);
   }, [activate]);
-  const peekNextTodo = useCallback((id: WorkspaceId) => getWallHandle(id)?.peekNextTodo() ?? null, []);
+  const peekNext = useCallback((id: WorkspaceId, kind: NextMemberKind) => getWallHandle(id)?.peekNextMember(kind) ?? null, []);
 
   // Activation changes the close button and therefore the intrinsic tab width.
   // Reveal it after layout, including activation through a shortcut or create.
@@ -235,8 +235,8 @@ export function WorkspaceStrip({
         dragging={draggingId === workspace.id}
         registerElement={registerElement}
         onActivate={activate}
-        onEnterNextTodo={enterNextTodo}
-        onPeekNextTodo={peekNextTodo}
+        onEnterNext={enterNext}
+        onPeekNext={peekNext}
         onStartRename={requestWorkspaceRename}
         onFinishRename={finishRename}
         onCancelRename={cancelRename}
@@ -325,6 +325,34 @@ const TAB_NAME_PADDING_PX = 20;
 /** The `×`'s box, which the rename editor keeps as slack. */
 const TAB_CLOSE_SLOT_CLASS = 'flex h-full shrink-0 items-center pl-0.5 pr-2';
 
+/** A tab's TODO pill or blocked mark: its name, tooltip, and click. Where it
+ *  lands depends on the Wall's selection, which renders nothing here, so the
+ *  tooltip is read as the pointer or focus arrives and after each click moves
+ *  it on. */
+function useNextMemberButton(
+  id: WorkspaceId,
+  name: string,
+  kind: NextMemberKind,
+  onEnterNext: (id: WorkspaceId, kind: NextMemberKind) => void,
+  onPeekNext: (id: WorkspaceId, kind: NextMemberKind) => string | null,
+  wasDragged: () => boolean,
+) {
+  const [target, setTarget] = useState<string | null>(null);
+  const noun = kind === 'todo' ? 'TODO' : 'blocked';
+  const peek = () => setTarget(onPeekNext(id, kind));
+  return {
+    'aria-label': `Next ${noun} in ${name}`,
+    title: target === null ? `Next ${noun} in ${name}` : `Next ${noun}: ${target}`,
+    onMouseEnter: peek,
+    onFocus: peek,
+    onClick: () => {
+      if (wasDragged()) return;
+      onEnterNext(id, kind);
+      peek();
+    },
+  };
+}
+
 /** Memoized: every callback below is stable and takes the Workspace id, so a tab
  *  re-renders only when its own name, state, or union changes. */
 const WorkspaceTab = memo(function WorkspaceTab({
@@ -338,8 +366,8 @@ const WorkspaceTab = memo(function WorkspaceTab({
   dragging,
   registerElement,
   onActivate,
-  onEnterNextTodo,
-  onPeekNextTodo,
+  onEnterNext,
+  onPeekNext,
   onStartRename,
   onFinishRename,
   onCancelRename,
@@ -359,9 +387,9 @@ const WorkspaceTab = memo(function WorkspaceTab({
   dragging: boolean;
   registerElement: (element: HTMLElement | null) => (() => void) | undefined;
   onActivate: (id: WorkspaceId) => void;
-  onEnterNextTodo: (id: WorkspaceId) => void;
-  /** The label of the Surface the pill's click would enter, or null. */
-  onPeekNextTodo: (id: WorkspaceId) => string | null;
+  onEnterNext: (id: WorkspaceId, kind: NextMemberKind) => void;
+  /** The label of the Surface the pill's or blocked mark's click would enter, or null. */
+  onPeekNext: (id: WorkspaceId, kind: NextMemberKind) => string | null;
   onStartRename: (id: WorkspaceId) => void;
   onFinishRename: (id: WorkspaceId, value: string) => void;
   onCancelRename: () => void;
@@ -389,12 +417,9 @@ const WorkspaceTab = memo(function WorkspaceTab({
   const named = [name, pinned && 'pinned', union.phase && programPhaseLabel(union.phase)].filter(Boolean).join(', ');
   const label = (showAlarmInset || showTodoPill) && union.count > 0
     ? `${named}, ${union.count} needing attention` : named;
-  // The pill's destination depends on the Wall's selection, which renders
-  // nothing here, so it is read as the pointer or focus arrives and after each
-  // click moves it on.
-  const [todoTarget, setTodoTarget] = useState<string | null>(null);
-  const peekTodoTarget = () => setTodoTarget(onPeekNextTodo(id));
-  const todoTitle = todoTarget === null ? `Next TODO in ${name}` : `Next TODO: ${todoTarget}`;
+  const blocked = union.phase === 'blocked';
+  const nextTodoButton = useNextMemberButton(id, name, 'todo', onEnterNext, onPeekNext, wasDragged);
+  const nextBlockedButton = useNextMemberButton(id, name, 'blocked', onEnterNext, onPeekNext, wasDragged);
 
   return (
     <div
@@ -465,7 +490,7 @@ const WorkspaceTab = memo(function WorkspaceTab({
             type="button"
             className={clsx(
               'flex h-full min-w-0 flex-1 items-center overflow-hidden pl-2.5 text-left',
-              showTodoPill || showClose ? 'pr-1' : 'pr-2.5',
+              blocked || showTodoPill || showClose ? 'pr-1' : 'pr-2.5',
             )}
             aria-label={label}
             title={label}
@@ -478,10 +503,36 @@ const WorkspaceTab = memo(function WorkspaceTab({
             }}
           >
             <span className={clsx('min-w-0 truncate', nameIsAuto && AUTO_NAME_CLASS)}>{name}</span>
-            <ProgramStatusSlot phase={union.phase} className="ml-1" />
+            {union.phase === 'working' && <ProgramStatusSlot phase="working" className="ml-1" />}
           </button>
-          {/* A sibling of the tab's button, never inside it: its own click
-              target, reached by the keyboard as one. */}
+          {/* This and the pill are siblings of the tab's button, never inside
+              it: each its own click target, reached by the keyboard as one. */}
+          {blocked && (
+            <button
+              type="button"
+              data-workspace-tab-blocked={id}
+              className={clsx(
+                // Where the slot sat inside the name button: its `ml-1` is now
+                // that button's `pr-1`, and that button's right padding this
+                // margin, so neither the name nor what follows moves.
+                'group/blocked flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded',
+                'focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-1 focus-visible:outline-current',
+                showTodoPill || showClose ? 'mr-1' : 'mr-2.5',
+              )}
+              {...nextBlockedButton}
+            >
+              {/* Only the glyph scales, so the outline stays inside the tab and
+                  nothing beside it moves; the 16px octagon still fits its box. */}
+              <ProgramStatusSlot
+                phase="blocked"
+                className={clsx(
+                  'transition-[scale,opacity] duration-150 ease-out motion-reduce:transition-none',
+                  'group-hover/blocked:scale-115 group-focus-visible/blocked:scale-115',
+                  'group-active/blocked:scale-90 group-active/blocked:opacity-70',
+                )}
+              />
+            </button>
+          )}
           {showTodoPill && (
             <button
               type="button"
@@ -498,15 +549,7 @@ const WorkspaceTab = memo(function WorkspaceTab({
                 !showClose && 'mr-1.5',
               )}
               data-flourishing={todoPill.flourishing ? 'true' : 'false'}
-              aria-label={`Next TODO in ${name}`}
-              title={todoTitle}
-              onMouseEnter={peekTodoTarget}
-              onFocus={peekTodoTarget}
-              onClick={() => {
-                if (wasDragged()) return;
-                onEnterNextTodo(id);
-                peekTodoTarget();
-              }}
+              {...nextTodoButton}
             >
               {todoPill.body}
             </button>
