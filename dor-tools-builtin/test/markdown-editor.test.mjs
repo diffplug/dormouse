@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, readdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, posix, win32 } from 'node:path';
+import { join, posix, resolve, win32 } from 'node:path';
 import { request } from 'node:http';
 import { afterEach, beforeEach, test } from 'node:test';
 import { startFileViewer } from '../dist/file-viewer.js';
@@ -219,7 +219,12 @@ test('navigation emits a resolved open request without granting the destination 
   assert.equal((await open('#top', 'other')).status, 200);
   assert.equal(opened.at(-1).path, join(docs, 'links.md'));
   assert.equal(opened.at(-1).disposition, 'other');
-  for (const href of ['/absolute.md', 'file:///absolute.md', 'https://example.test', 'bad%00.md']) assert.equal((await open(href)).status, 400);
+  // An absolute path opens as written, wherever it is: a relative one may reach anywhere with `..` too.
+  assert.equal((await open('/absolute%20doc.md#x')).status, 200);
+  assert.deepEqual(opened.at(-1), { path: resolve('/absolute doc.md'), preview: false, disposition: 'current', fragment: 'x' });
+  // A drive path names nothing on POSIX; it never resolves as a relative one.
+  if (process.platform !== 'win32') assert.match((await open('C:/docs/a.md')).body.toString(), /Not a path on this computer/);
+  for (const href of ['//host/absolute.md', 'file:///absolute.md', 'https://example.test', 'bad%00.md']) assert.equal((await open(href)).status, 400);
   assert.equal((await open('a.md', 'fresh')).status, 400);
   assert.equal((await open('a.md', 'current', { origin: 'https://elsewhere.test' })).status, 403);
   assert.equal((await open('a.md', 'current', { type: 'text/plain' })).status, 415);
@@ -229,7 +234,7 @@ test('navigation emits a resolved open request without granting the destination 
     assert.equal((await open('img/a%20%25%23%3F.png', disposition)).status, 200);
     assert.deepEqual(opened.at(-1), { path: join(docs, 'img', 'a %#?.png'), preview: false, disposition, fragment: undefined });
   }
-  assert.equal(opened.length, 4);
+  assert.equal(opened.length, 5);
 });
 
 // The finding inputs: CommonMark indented code, which MDXEditor reads as Markdown.

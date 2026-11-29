@@ -1,7 +1,7 @@
 import type { FileHandle } from 'node:fs/promises';
 import { localRealpath } from 'dor-lib-common/local-path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { basename, dirname, relative, resolve, sep } from 'node:path';
+import { basename, dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { openSequence, stateSequence, type ToolOpen } from 'dor-tools-lib/osc';
 import { editableImageType, fileViewerFormat, type FileFormat } from './file-viewer-format.js';
 import { announceViewer, contentType, HttpError, isInsideRoot, openRegularFile, pathSegments, readBody, reply, startCapabilityViewer } from './viewer-server.js';
@@ -11,7 +11,7 @@ import { openImage } from './markdown-images.js';
 import { readUpTo } from './editable-file.js';
 import { editorStore } from './editor-store.js';
 import { viewerAsset } from './viewer-assets.js';
-import { IMAGE_CSP } from './image-format.js';
+import { IMAGE_CSP, isAbsoluteLocalPath } from './image-format.js';
 import { EDITABILITY_HEAD, imageEditability } from './image-editability.js';
 
 const ASSET_LIMIT = 256;
@@ -155,6 +155,8 @@ export async function startFileViewer(input: string, { onDirty = () => {}, onOpe
     const editable = !!kind;
     const editor = kind && editorRoutes({ kind, file: storePath(target), name: basename(target), store: editorStore(root), onDirty,
       openLink: (link, disposition) => {
+        // On POSIX a drive's `C:/…` is no absolute path, and must not resolve as a relative one.
+        if (isAbsoluteLocalPath(link.path) && !isAbsolute(link.path)) throw new Error('Not a path on this computer.');
         const open = { path: link.path ? resolve(root, link.path) : target, preview: false, disposition, fragment: link.fragment };
         openSequence(open); // Bound and validate before handing even a test callback the request.
         onOpen(open);

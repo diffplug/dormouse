@@ -293,7 +293,7 @@ export function editorRoutes({ kind, file, name, store, onDirty, openLink }: {
       if (kind === 'markdown' && route === 'open' && openLink) {
         const data = await jsonBody(request, 8192);
         const link = typeof data?.href === 'string' ? markdownLink(data.href) : null;
-        if (!link || (data?.disposition !== 'current' && data?.disposition !== 'other')) throw new HttpError(400, 'Not a supported relative document link.');
+        if (!link || (data?.disposition !== 'current' && data?.disposition !== 'other')) throw new HttpError(400, 'Not a supported document link.');
         try { openLink(link, data.disposition); }
         catch (error) { throw new HttpError(400, error instanceof Error ? error.message : 'Cannot open this link.'); }
         return json({ status: 'sent' });
