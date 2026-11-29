@@ -365,7 +365,7 @@ function StatusList({ records, commandTitle }: { records: readonly ProgramRecord
       const tag = record.state === 'blocked' ? record.kind : record.state === 'working' && record.progress !== null ? `${record.progress}%` : null;
       return <div key={record.id} role="listitem" className="col-span-4 grid h-6 grid-cols-subgrid items-center">
         <span className="max-w-[24ch] truncate font-semibold">{record.title ?? programApp(records, record) ?? commandTitle}</span>
-        <span className="flex w-3"><ProgramStatusSlot phase={phase} kind={record.kind} /></span>
+        <span className="flex w-6 justify-center"><ProgramStatusSlot phase={phase} kind={record.kind} /></span>
         <span className="truncate text-muted" title={record.msg ?? undefined}>{record.msg}</span>
         <span className="text-xs text-muted">{tag}</span>
       </div>;
