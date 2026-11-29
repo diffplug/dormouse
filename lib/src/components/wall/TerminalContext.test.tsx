@@ -35,8 +35,8 @@ beforeEach(() => {
   setPlatform(new FakePtyAdapter()); ensureResizeObserver();
   container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container);
   props = { mode: 'properties', onModeChange: vi.fn(), surfaceId: 'surface:3', cwd: '~/repo', titleSources: [{ source: 'OSC 2', value: 'pnpm dev', note: 'Used' }], scan: { status: 'loaded', entries: [port(5173)] },
-    watchRule: 'pnpm', watching: false, todo: false, explorerLabel: 'Reveal in Finder', canExplore: true, browserProviders: ['agent-browser', 'playwright'], canIframe: true,
-    onClose: vi.fn(), onCopyId: vi.fn(), onCopyPath: vi.fn(), onExplore: vi.fn(), onWatch: vi.fn(), onTodo: vi.fn(), onPort: vi.fn(), onReset: vi.fn(async () => {}), onPromote: vi.fn(async () => {}),
+    todo: false, explorerLabel: 'Reveal in Finder', canExplore: true, browserProviders: ['agent-browser', 'playwright'], canIframe: true,
+    onClose: vi.fn(), onCopyId: vi.fn(), onCopyPath: vi.fn(), onExplore: vi.fn(), onTodo: vi.fn(), onPort: vi.fn(), onReset: vi.fn(async () => {}), onPromote: vi.fn(async () => {}),
     children: <div data-aux-terminal="aux"><textarea aria-label="Aux terminal input" /></div> };
 });
 // jsdom runs focus fixup on an interval it starts on whichever clock is current;
@@ -392,32 +392,6 @@ it('shares header and uncaptured body entry points; captured mouse has no Shift 
 });
 
 
-it('offers the rule covering the running script, else that script\'s own key', async () => {
-  const clearRules = () => act(() => { for (const name of terminalRegistry.getWatchedCommandsSnapshot()) terminalRegistry.setCommandWatched(name, false); });
-  clearRules();
-  const open = vi.spyOn(auxTerminals, 'openAux').mockResolvedValue({ id: 'aux', parentId: 'watch-row' });
-  terminalRegistry.applyTerminalSemanticEvents('watch-row', [
-    { type: 'commandLine', commandLine: 'cd web && pnpm run dev' },
-    { type: 'commandStart', source: 'osc633_boundaries' },
-  ]);
-  const watchSwitch = () => container.querySelector<HTMLButtonElement>('[role="switch"][aria-label^="Watch all"]');
-  try {
-    act(() => terminalRegistry.setCommandWatched('pnpm', true));
-    await act(async () => root.render(<TerminalContext id="watch-row" mode="properties" />));
-    // A bare runner rule already covers `pnpm dev`, so the row names — and turns off — that rule.
-    expect(watchSwitch()?.getAttribute('aria-label')).toBe('Watch all pnpm commands on');
-    await act(async () => watchSwitch()!.click());
-    expect(terminalRegistry.getWatchedCommandsSnapshot()).toEqual([]);
-    expect(watchSwitch()?.getAttribute('aria-label')).toBe('Watch all pnpm dev commands off');
-    await act(async () => watchSwitch()!.click());
-    expect(terminalRegistry.getWatchedCommandsSnapshot()).toEqual(['pnpm dev']);
-  } finally {
-    open.mockRestore();
-    clearRules();
-    terminalRegistry.removeTerminalPaneState('watch-row');
-  }
-});
-
 it('never offers Explore for a share or device path, however the terminal reported it', async () => {
   const open = vi.spyOn(auxTerminals, 'openAux').mockResolvedValue({ id: 'aux', parentId: 'unc-row' });
   const unavailable = () => container.querySelector('[aria-label="Directory unavailable on this host"]');
@@ -651,11 +625,8 @@ it('labels and answers the properties\' keys only when asked, in the label where
   expect(button('Explain this title').textContent).toBe('debug title');
   const alerts = container.querySelector('[data-context-alerts]')!.textContent;
   expect(alerts).toContain('[T]ODO');
-  expect(alerts).toContain('w[a]tch pnpm');
   press('t');
   expect(props.onTodo).toHaveBeenCalledOnce();
-  press('a');
-  expect(props.onWatch).toHaveBeenCalledOnce();
   press('d');
   expect(container.querySelector('[role="dialog"]')).toBeNull();
   press('ArrowDown');

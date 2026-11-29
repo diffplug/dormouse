@@ -750,7 +750,7 @@ describe('MobileTerminalUi session list', () => {
     const container = renderSessions([
       { id: 'a', title: 'ringing-active', active: true, status: 'ALERT_RINGING', episode: EPISODE },
       { id: 'b', title: 'ringing-idle', status: 'ALERT_RINGING', episode: EPISODE },
-      { id: 'c', title: 'quiet', status: 'BUSY', episode: null },
+      { id: 'c', title: 'quiet', status: 'IDLE', episode: null },
     ]);
 
     expect(inset(container, 'ringing-active')).toBe('header-active');

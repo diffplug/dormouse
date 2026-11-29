@@ -112,7 +112,7 @@ describe('mobile acknowledge', () => {
       expect(getActivity(PANE)).toMatchObject({ status: 'ALERT_RINGING' });
       // A little jitter is still a tap.
       act(() => { screen.dispatchEvent(pointerEvent('pointerup', { clientX: 11, clientY: 12 })); });
-      expect(getActivity(PANE)).toMatchObject({ status: 'WATCHING_DISABLED', todo: true });
+      expect(getActivity(PANE)).toMatchObject({ status: 'IDLE', todo: true });
     },
   );
 
@@ -135,6 +135,6 @@ describe('mobile acknowledge', () => {
     act(() => {
       document.body.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
     });
-    expect(getActivity(PANE)).toMatchObject({ status: 'WATCHING_DISABLED', todo: false });
+    expect(getActivity(PANE)).toMatchObject({ status: 'IDLE', todo: false });
   });
 });

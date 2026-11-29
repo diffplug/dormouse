@@ -12,11 +12,16 @@ export function truncateText(input: string, limit: number): string {
   return Array.from(input).slice(0, limit).join('');
 }
 
-/** Collapse control characters and runs of whitespace, trim, then clamp.
- *  Returns null when nothing survives. */
+/** Unicode direction controls (embeddings, overrides, isolates, marks): removed
+ *  from text UI shows, so none can reorder how a filename or command reads. */
+export const DIRECTION_CONTROLS = /\p{Bidi_Control}/gu;
+
+/** Collapse control characters and runs of whitespace, drop direction controls,
+ *  trim, then clamp. Returns null when nothing survives. */
 export function sanitizeText(input: string, limit: number): string | null {
   const collapsed = input
     .replace(/[\x00-\x1f\x7f-\x9f]+/g, ' ')
+    .replace(DIRECTION_CONTROLS, '')
     .replace(/\s+/g, ' ')
     .trim();
   if (!collapsed) return null;

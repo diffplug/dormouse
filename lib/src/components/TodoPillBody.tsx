@@ -22,8 +22,10 @@ export const TODO_PILL_BODY: ReactNode = (
  * Returns `visible: false` when the pill should not render at all.
  * Returns `flourishing: true` briefly after a TODO clears so the
  * caller can set `data-flourishing="true"` on its pill shell.
+ * `blocked`: the blocked mark has the pill's place, so it shows nothing; a
+ * TODO cleared meanwhile, or a flourish under way, never flourishes later.
  */
-export function useTodoPillContent(todo: boolean): {
+export function useTodoPillContent(todo: boolean, blocked = false): {
   visible: boolean;
   flourishing: boolean;
   body: ReactNode;
@@ -35,15 +37,15 @@ export function useTodoPillContent(todo: boolean): {
   useEffect(() => {
     const prev = prevRef.current;
     prevRef.current = todo;
-    if (prev && !todo) {
+    if (blocked || (prev && !todo)) {
       if (timerRef.current !== null) clearTimeout(timerRef.current);
-      setFlourishing(true);
-      timerRef.current = setTimeout(() => {
+      timerRef.current = blocked ? null : setTimeout(() => {
         setFlourishing(false);
         timerRef.current = null;
       }, FLOURISH_MS);
+      setFlourishing(!blocked);
     }
-  }, [todo]);
+  }, [todo, blocked]);
 
   useEffect(
     () => () => {
@@ -52,7 +54,7 @@ export function useTodoPillContent(todo: boolean): {
     [],
   );
 
-  const visible = todo || flourishing;
+  const visible = !blocked && (todo || flourishing);
 
   return { visible, flourishing, body: visible ? TODO_PILL_BODY : null };
 }

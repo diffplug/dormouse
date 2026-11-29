@@ -49,6 +49,7 @@ const fixtureSurfaces = [
     ringing: false,
     todo: false,
     awaited: false,
+    program: { state: 'working', kind: null, progress: 75 },
   },
   {
     id: 'surface:2',
@@ -65,6 +66,7 @@ const fixtureSurfaces = [
     ringing: false,
     todo: true,
     awaited: true,
+    program: null,
   },
   {
     id: 'surface:3',
@@ -80,6 +82,7 @@ const fixtureSurfaces = [
     ringing: false,
     todo: false,
     awaited: false,
+    program: null,
   },
   {
     id: 'surface:4',
@@ -95,6 +98,7 @@ const fixtureSurfaces = [
     ringing: true,
     todo: false,
     awaited: false,
+    program: { state: 'blocked', kind: 'permission', progress: null },
   },
 ];
 
@@ -994,28 +998,31 @@ test('read invalid lines output', async () => {
 });
 
 test('await prints the bare cause on stdout and the narrative on stderr', async () => {
-  const result = await runCli(['await', 'surface:1', '--until', 'quiet'], {
-    client: awaitClient({ outcome: 'resolved', cause: 'quiet', waitedMs: 615_000 }),
+  const result = await runCli(['await', 'surface:1', '--until', 'rest'], {
+    client: awaitClient({ outcome: 'resolved', cause: 'done', waitedMs: 615_000 }),
   });
-  // The whole point of the split: `CAUSE=$(dor await ...)` captures `quiet`, and
+  // The whole point of the split: `CAUSE=$(dor await ...)` captures `done`, and
   // nothing else, however chatty stderr gets.
-  assert.equal(result.stdout, 'quiet\n');
-  assert.equal(result.stderr, 'quiet: output stopped after 10m 15s\n');
+  assert.equal(result.stdout, 'done\n');
+  assert.equal(result.stderr, 'done: program finished after 10m 15s\n');
   assert.equal(result.exitCode, 0);
   await snapshot('await-text', result);
 });
 
 test('await json output', async () => {
-  await snapshot('await-json', await runCli(['await', 'surface:3', '--until', 'quiet', '--json'], {
-    client: awaitClient({ outcome: 'resolved', cause: 'quiet', waitedMs: 615_000 }),
+  await snapshot('await-json', await runCli(['await', 'surface:3', '--until', 'rest', '--json'], {
+    client: awaitClient({ outcome: 'resolved', cause: 'done', waitedMs: 615_000 }),
   }));
 });
 
 test('await narrates every cause', async () => {
   const cases = [
+    ['rest', { outcome: 'resolved', cause: 'blocked', waitedMs: 242_000 }, 'blocked: program asked for an answer after 4m 02s\n'],
+    ['rest', { outcome: 'resolved', cause: 'done', waitedMs: 45_000 }, 'done: program finished after 45s\n'],
+    ['rest', { outcome: 'resolved', cause: 'error', waitedMs: 45_000 }, 'error: program failed after 45s\n'],
     ['exit', { outcome: 'resolved', cause: 'exit', waitedMs: 182_000 }, 'exit: command exited after 3m 02s\n'],
-    ['quiet', { outcome: 'resolved', cause: 'bell', waitedMs: 45_000 }, 'bell: surface rang after 45s\n'],
-    ['quiet', { outcome: 'resolved', cause: 'idle', waitedMs: 2_000 }, 'idle: no output within 2s, nothing was running\n'],
+    ['rest', { outcome: 'resolved', cause: 'bell', waitedMs: 45_000 }, 'bell: surface rang after 45s\n'],
+    ['rest', { outcome: 'resolved', cause: 'idle', waitedMs: 2_000 }, 'idle: no work in progress after 2s\n'],
     ['exit', { outcome: 'resolved', cause: 'idle', waitedMs: 2_000 }, 'idle: no command started within 2s\n'],
   ];
   for (const [until, outcome, stderr] of cases) {
@@ -1029,15 +1036,15 @@ test('await narrates every cause', async () => {
 test('await formats durations', async () => {
   const cases = [[0, '0s'], [59_999, '59s'], [60_000, '1m 00s'], [615_000, '10m 15s']];
   for (const [waitedMs, rendered] of cases) {
-    const result = await runCli(['await', 'surface:1', '--until', 'quiet'], {
-      client: awaitClient({ outcome: 'resolved', cause: 'quiet', waitedMs }),
+    const result = await runCli(['await', 'surface:1', '--until', 'rest'], {
+      client: awaitClient({ outcome: 'resolved', cause: 'done', waitedMs }),
     });
-    assert.equal(result.stderr, `quiet: output stopped after ${rendered}\n`);
+    assert.equal(result.stderr, `done: program finished after ${rendered}\n`);
   }
 });
 
 test('await times out with exit 2 and an empty stdout', async () => {
-  const timedOut = await runCli(['await', 'surface:5', '--until', 'quiet'], {
+  const timedOut = await runCli(['await', 'surface:5', '--until', 'rest'], {
     client: awaitClient({ outcome: 'timeout', waitedMs: 600_000 }),
   });
   assert.equal(timedOut.exitCode, 2);
@@ -1051,7 +1058,7 @@ test('await times out with exit 2 and an empty stdout', async () => {
   }));
 
   // JSON failures carry a machine-readable verdict as well as exit status.
-  await snapshot('await-timeout-json', await runCli(['await', 'surface:5', '--until', 'quiet', '--json'], {
+  await snapshot('await-timeout-json', await runCli(['await', 'surface:5', '--until', 'rest', '--json'], {
     client: awaitClient({ outcome: 'timeout', waitedMs: 600_000 }),
   }));
 });
@@ -1066,16 +1073,20 @@ test('await reports a dead surface with exit 3', async () => {
 });
 
 test('await sends the request to the host', async () => {
-  const client = awaitClient({ outcome: 'resolved', cause: 'quiet', waitedMs: 0 });
+  const client = awaitClient({ outcome: 'resolved', cause: 'done', waitedMs: 0 });
   await runCli(['await', 'surface:2', '--until', 'exit'], { client });
   assert.deepEqual(client.requests, [{
     method: 'awaitSurface',
     request: { surface: 'surface:2', until: 'exit', timeoutMs: 600_000 },
   }]);
 
-  const custom = awaitClient({ outcome: 'resolved', cause: 'quiet', waitedMs: 0 });
-  await runCli(['await', 'surface:2', '--until', 'quiet', '--timeout', '30'], { client: custom });
+  const custom = awaitClient({ outcome: 'resolved', cause: 'done', waitedMs: 0 });
+  await runCli(['await', 'surface:2', '--until', 'rest', '--timeout', '30'], { client: custom });
   assert.equal(custom.requests[0].request.timeoutMs, 30_000);
+
+  const legacy = awaitClient({ outcome: 'resolved', cause: 'done', waitedMs: 0 });
+  await runCli(['await', 'surface:2', '--until', 'quiet'], { client: legacy });
+  assert.equal(legacy.requests[0].request.until, 'rest');
 });
 
 test('await requires a valid --until', async () => {
@@ -1084,21 +1095,21 @@ test('await requires a valid --until', async () => {
 });
 
 test('await rejects a non-positive --timeout', async () => {
-  await snapshot('await-invalid-timeout', await runCli(['await', 'surface:1', '--until', 'quiet', '--timeout', '0'], {
+  await snapshot('await-invalid-timeout', await runCli(['await', 'surface:1', '--until', 'rest', '--timeout', '0'], {
     client: awaitClient({}),
   }));
 });
 
 test('await accepts at most a 24-hour --timeout', async () => {
-  const acceptedClient = awaitClient({ outcome: 'resolved', cause: 'quiet', waitedMs: 0 });
-  const accepted = await runCli(['await', 'surface:1', '--until', 'quiet', '--timeout', '86400'], {
+  const acceptedClient = awaitClient({ outcome: 'resolved', cause: 'done', waitedMs: 0 });
+  const accepted = await runCli(['await', 'surface:1', '--until', 'rest', '--timeout', '86400'], {
     client: acceptedClient,
   });
   assert.equal(accepted.exitCode, 0);
   assert.equal(acceptedClient.requests[0].request.timeoutMs, 86_400_000);
 
   const rejectedClient = awaitClient({});
-  const rejected = await runCli(['await', 'surface:1', '--until', 'quiet', '--timeout', '86401'], {
+  const rejected = await runCli(['await', 'surface:1', '--until', 'rest', '--timeout', '86401'], {
     client: rejectedClient,
   });
   assert.equal(rejected.exitCode, 1);
@@ -1810,6 +1821,29 @@ test('list tags an awaited surface after its todo', async () => {
     surfaces.map((surface) => [surface.id, surface.awaited]),
     [['surface:1', false], ['surface:2', true], ['surface:3', false], ['surface:4', false]],
   );
+});
+
+test('list tags what each program reports between its attention tags and [awaited]', async () => {
+  // The list snapshots cover `[blocked: <kind>]` and `[working <n>%]`.
+  const cases = [
+    [{ state: 'blocked', kind: null, progress: null }, '[blocked]'],
+    [{ state: 'error', kind: null, progress: null }, '[error]'],
+    [{ state: 'done', kind: null, progress: null }, '[done]'],
+    [{ state: 'working', kind: null, progress: null }, '[working]'],
+  ];
+  for (const [program, tag] of cases) {
+    const surfaces = [{ ...fixtureSurfaces[1], ringing: true, program }];
+    const text = await runCli(['list'], { client: fixtureClient(surfaces), env: listEnv });
+    assert.ok(text.stdout.trimEnd().endsWith(`[ringing]  [todo]  ${tag}  [awaited]`), text.stdout);
+  }
+});
+
+test('list reads a row an older host sent without program as reporting nothing', async () => {
+  const { program: _omitted, ...older } = fixtureSurfaces[0];
+  const text = await runCli(['list'], { client: fixtureClient([older]), env: listEnv });
+  assert.doesNotMatch(text.stdout, /\[(working|blocked|done|error)/);
+  const json = await runCli(['list', '--json'], { client: fixtureClient([older]), env: listEnv });
+  assert.equal(JSON.parse(json.stdout).surfaces[0].program, null);
 });
 
 test('list tags the preview slot in text and JSON only', async () => {

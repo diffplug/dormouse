@@ -188,12 +188,9 @@ function handleLine(line) {
       case 'pty:cancelInput': mgr.cancelSendInput(data.id, data.inputId); break;
       case 'pty:sendInput':
         void respondAsync('pty:inputDone', data.requestId, async () => {
-          // Preserve automation's activity tracking and resume paused ConPTY
-          // before the first write, as the ordinary input path does.
+          // Resume paused ConPTY before the first write, as the ordinary
+          // input path does.
           host.inputWritten(data.id);
-          for (const event of Array.isArray(data.events) ? data.events : []) {
-            if (typeof event?.data === 'string') host.alerts.onWrite(data.id, event.data);
-          }
           await mgr.sendInput(data.id, data.events, data.inputId);
           return { delivered: true };
         });

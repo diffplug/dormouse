@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakePtyAdapter } from "dormouse-lib/lib/platform/fake-adapter";
-import { DEFAULT_WATCHED_COMMANDS } from "dormouse-lib/lib/coding-agents";
 import type { AlertStateDetail } from "dormouse-lib/lib/platform/types";
 import { AGENT_TURN_MS, BUILD_MS, startAlertProgram } from "./alert-programs";
 import { TutorialShell } from "./tutorial-shell";
@@ -15,8 +14,6 @@ const PANE = "pane";
 const OTHER = "tutorial";
 /** One `agent` turn, plus a frame for its last write. */
 const TURN_MS = AGENT_TURN_MS + 200;
-/** Long enough for a quiet screen to settle. */
-const QUIET_MS = 5_100;
 
 let adapter: FakePtyAdapter;
 let shell: TutorialShell;
@@ -54,10 +51,12 @@ const lookAt = (id: string) => adapter.alertEngagement({ present: true, focusId:
 const screen = () => output.join("");
 
 describe("alert programs", () => {
-  it("agent rings with its question as it asks, while the user is elsewhere", () => {
+  it("agent shows an inferred spinner, then rings with its question while the user is elsewhere", () => {
     lookAt(OTHER);
     type("agent\r");
-    vi.advanceTimersByTime(TURN_MS);
+    vi.advanceTimersByTime(2_000);
+    expect(latest).toMatchObject({ phase: "working" });
+    vi.advanceTimersByTime(TURN_MS - 2_000);
     expect(screen()).toContain("\x1b]9;agent: Allow edit to README.md?\x07");
     expect(latest).toMatchObject({ status: "ALERT_RINGING", notification: { source: "OSC 9" } });
   });
@@ -65,17 +64,28 @@ describe("alert programs", () => {
   it("agent leaves a TODO, not a ring, when the user is watching its pane", () => {
     lookAt(PANE);
     type("agent\r");
-    vi.advanceTimersByTime(TURN_MS + QUIET_MS);
-    expect(latest).toMatchObject({ status: "WATCHING_DISABLED", todo: true, notification: { source: "OSC 9" } });
+    vi.advanceTimersByTime(TURN_MS);
+    expect(latest).toMatchObject({ status: "IDLE", todo: true, notification: { source: "OSC 9" } });
   });
 
-  it("agent --quiet sends nothing and rings through the default agent rule", () => {
-    adapter.alertSetWatchedCommands([...DEFAULT_WATCHED_COMMANDS]);
+  it("agent --status reports working, then rings blocked on its question, then reports done", () => {
     lookAt(OTHER);
-    type("agent --quiet\r");
-    vi.advanceTimersByTime(TURN_MS + QUIET_MS);
+    type("agent --status\r");
+    vi.advanceTimersByTime(200);
+    expect(latest).toMatchObject({ phase: "working" });
+    vi.advanceTimersByTime(TURN_MS);
     expect(screen()).not.toContain("\x1b]9;");
-    expect(latest).toMatchObject({ status: "ALERT_RINGING", notification: { source: "WATCHING" } });
+    expect(latest).toMatchObject({
+      status: "ALERT_RINGING",
+      phase: "blocked",
+      todo: false,
+      notification: { source: "OSC 7501", body: "approve Edit: README.md", status: { state: "blocked", kind: "permission" } },
+    });
+    lookAt(PANE);
+    type("y");
+    expect(latest).toMatchObject({ phase: null, todo: true, notification: { source: "OSC 7501", status: { state: "done", kind: null } } });
+    type("\x03");
+    expect(latest).toMatchObject({ records: [] });
   });
 
   it("build rings on exit when the user started it and then looked away", () => {

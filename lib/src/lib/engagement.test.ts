@@ -27,7 +27,7 @@ afterEach(() => {
 });
 
 describe('engagement reporter', () => {
-  it('holds a watched settle while the user only moves the mouse, and rings once they stop', () => {
+  it('holds a program\'s done while the user only moves the mouse, and rings once they stop', () => {
     const states: string[] = [];
     let todo = false;
     platform.onAlertState((state) => {
@@ -35,19 +35,20 @@ describe('engagement reporter', () => {
       states.push(state.status);
       todo = state.todo;
     });
-    platform.alertSetWatchedCommands(['claude']);
     platform.setScenario('pane-a', { name: 'none', chunks: [] });
     platform.spawnPty('pane-a');
     publishEngagementFocus(wall, 'pane-a');
     window.dispatchEvent(new Event('keydown'));
     platform.writePty('pane-a', '\r', { userInput: true });
     platform.sendOutput('pane-a', '\x1b]633;E;claude\x07\x1b]633;C\x07');
-    // Claude works for three seconds and goes quiet; the user reads along,
+    // Claude works for three seconds and reports done; the user reads along,
     // moving the mouse now and then but never typing.
+    platform.sendOutput('pane-a', '\x1b]7501;state=working\x1b\\');
     for (let t = 0; t < 3_000; t += 100) {
       vi.advanceTimersByTime(100);
       platform.sendOutput('pane-a', 'thinking…');
     }
+    platform.sendOutput('pane-a', '\x1b]7501;state=done\x1b\\');
     for (let t = 0; t < 60_000; t += 5_000) {
       vi.advanceTimersByTime(5_000);
       window.dispatchEvent(new Event('pointermove'));

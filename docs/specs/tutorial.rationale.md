@@ -26,7 +26,7 @@
 
 **Why the Alerts section runs real commands.** It used to teach tutorial-only keys: `s`, `n`, and `x` reported fake commands onto the changelog and `ascii-splash` panes. A `Build finished` notification rang the changelog viewer, the `longtask` reported on `ascii-splash` could never go quiet because that pane animates forever, and one ring ticked unrelated items (2026-10-08). Running `agent` and `build` in a pane the user split teaches the real habit — start work, look elsewhere, get summoned — and each ring has the cause its item names.
 
-**Why `build` stays unwatched and `agent --quiet` leans on the default rule.** WATCHING and a command exit both raise the ring, so a watched `build` would blur which one rang. `agent` is a default rule (Cursor's CLI), so the quiet agent shows WATCHING with no setup, which is how a user first meets it.
+**Why `agent` reports its status only behind a flag.** A blocked report never leaves a TODO, and while a program reports its `OSC 9` raises nothing, so the look, answer, and stay-in-the-pane steps need the agent that only notifies. Being `agent` (Cursor's CLI) it still gets the inferred spinner. `agent --status` then shows what a reporting agent adds: a blocked mark that stays until answered instead of turning into a TODO.
 
 **Why shell integration is mandatory rather than nice-to-have.** A playground pane emitting no `OSC 633` would report "No command running" for every alert — including the pane hosting the tutorial itself, leaving the alert section with nothing to demonstrate. Reporting them also makes every playground pane OSC-driven, which is what keeps `docs/specs/terminal-state.md`'s keystroke fallback from engaging there.
 
@@ -34,6 +34,6 @@
 
 **Why `move` is emitted from two call sites.** The Cmd/Ctrl-Arrow swap and the center-drop swap are separate code paths producing the same user-visible result; emitting from only one would make an event consumer — the tutorial detector first among them — credit the item for a keyboard swap but not a drag.
 
-**What `sendOutput` is for.** It is the playground shells' output path: bytes go through the real parser, so the alert programs' `OSC 633` and `OSC 9` reach the Activity layer as a real PTY's would.
+**What `sendOutput` is for.** It is the playground shells' output path: bytes go through the real parser, so the alert programs' `OSC 633`, `OSC 9`, and `OSC 7501` reach the Activity layer as a real PTY's would.
 
 **Why a theme change is a tutorial item.** Picking a theme needs no command-mode vocabulary; the picker remains operable through ordinary keyboard focus. Comparing consecutive theme ids also keeps the achievement repeatable after progress is reset.

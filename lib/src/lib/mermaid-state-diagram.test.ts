@@ -63,11 +63,10 @@ describe('extractStateMachines', () => {
   it("reads every machine of the alert spec's declared model", () => {
     const spec = readFileSync(resolve(here, '../../../docs/specs/alert.md'), 'utf8');
     const machines = extractStateMachines(spec, 'docs/specs/alert.md');
-    // Thirteen diagrams; Input windows holds two machines.
+    // One machine to a diagram.
     expect(machines.map((machine) => machine.id)).toEqual([
-      'Viewer', 'Engagement', 'Echo', 'Work', 'Detector', 'Progress', 'Command',
-      'Ring', 'Hold', 'Todo', 'Acked', 'Delivery', 'Speech', 'Await',
+      'Viewer', 'Engagement', 'Command', 'Ring', 'Hold', 'Todo', 'Delivery', 'Speech', 'Await',
     ]);
-    expect(new Set(machines.map((machine) => machine.line)).size).toBe(13);
+    expect(new Set(machines.map((machine) => machine.line)).size).toBe(9);
   });
 });

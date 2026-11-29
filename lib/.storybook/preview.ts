@@ -13,12 +13,10 @@ import {
   getActivitySnapshot,
   getTerminalInstance,
   getTerminalPaneStateSnapshot,
-  getWatchedCommandsSnapshot,
   setTerminalActivity,
   removeTerminalPaneState,
   resetPushDevices,
   resetTerminalPaneState,
-  setCommandWatched,
   setPushDevices,
   type ActivityState,
   type AlertSettings,
@@ -127,6 +125,9 @@ if (visualSnapshot) {
   const snapshotStyles = document.createElement('style');
   snapshotStyles.textContent =
     '*, *::before, *::after { transition-duration: 0s !important; transition-delay: 0s !important; }' +
+    // A spinner (the status slot's, the context's "opening…") is captured at
+    // whatever angle the frame lands on; at rest it is upright.
+    '.animate-spin { animation: none !important; }' +
     // xterm's custom scrollbar auto-reveals after input, focus, or resize and
     // fades on a timer. Its visibility at capture time says nothing about the
     // story. Hide only its paint; retain the scrollable element and its layout.
@@ -155,16 +156,6 @@ const FIRST_STORYBOOK_THEME = Object.keys(VSCODE_THEMES)[0] ?? '';
 const DEFAULT_STORYBOOK_THEME = VSCODE_THEMES[PREFERRED_STORYBOOK_THEME]
   ? PREFERRED_STORYBOOK_THEME
   : FIRST_STORYBOOK_THEME;
-
-/**
- * Replace the WATCHING rule set (`docs/specs/alert.md`). The set is app-global
- * and persists to localStorage, so a story that sets a rule would otherwise leak
- * it into every story that runs after it — always clear before applying.
- */
-function applyWatchedCommands(names: readonly string[]): void {
-  for (const existing of getWatchedCommandsSnapshot()) setCommandWatched(existing, false);
-  for (const name of names) setCommandWatched(name, true);
-}
 
 function setStylePropertyIfChanged(
   style: CSSStyleDeclaration,
@@ -308,9 +299,6 @@ const preview: Preview = {
             byId?: Record<string, Partial<TerminalPaneState>>;
           }
         | undefined;
-      const primedWatchedCommands = context.parameters?.primedWatchedCommands as
-        | readonly string[]
-        | undefined;
       const primedAlertSettings = context.parameters?.primedAlertSettings as
         | Partial<AlertSettings>
         | undefined;
@@ -425,7 +413,6 @@ const preview: Preview = {
         delete document.documentElement.dataset.storyPrimed;
 
         const applyPrimedState = () => {
-          applyWatchedCommands(primedWatchedCommands ?? []);
           // Alarm settings (`docs/specs/alert.md` -> Alarm settings) leak between
           // stories the same way the rule set above does. No merge needed:
           // applyAlertSettingsFromHost normalizes, so a partial — or undefined —
@@ -494,7 +481,6 @@ const preview: Preview = {
           window.cancelAnimationFrame(raf);
           window.clearTimeout(timer);
           delete document.documentElement.dataset.storyPrimed;
-          applyWatchedCommands([]);
           applyAlertSettingsFromHost(undefined);
           resetPushDevices();
           clearAllAlertSpeechStates();
@@ -511,7 +497,7 @@ const preview: Preview = {
           resetWorkspaceSurfaces();
           resetWorkspaceUi();
         };
-      }, [platform, primedSessionState, primedTerminalState, primedWatchedCommands, primedAlertSettings, primedPushDevices, primedAlertSpeech]);
+      }, [platform, primedSessionState, primedTerminalState, primedAlertSettings, primedPushDevices, primedAlertSpeech]);
 
       return createElement(Story);
     },

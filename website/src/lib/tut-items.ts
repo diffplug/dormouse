@@ -40,7 +40,7 @@ const ALERT_ITEM_IDS = [
   "al-todo-clear",
   "al-held",
   "al-cmd-exit",
-  "al-watch",
+  "al-status",
   "al-todo-manual",
   "al-speak",
 ] as const;
@@ -290,7 +290,7 @@ export const DESKTOP_SECTIONS: readonly Section[] = [
       {
         id: 'al-notif',
         title: 'Run `agent`, then come back here',
-        hint: 'Split off a new pane (the split button in any pane header, or `|` in command mode), run `agent` in it, then click back into this pane. When it needs you, its pane rings: no setup, the program asked. Dormouse waits for its screen to settle first.',
+        hint: 'Split off a new pane (the split button in any pane header, or `|` in command mode), run `agent` in it, then click back into this pane. A spinner follows its title while it works, and when it needs you, its pane rings: no setup, the program asked.',
       },
       {
         id: 'al-todo-auto',
@@ -313,9 +313,9 @@ export const DESKTOP_SECTIONS: readonly Section[] = [
         hint: 'A command you started rings when it finishes after you looked away. No rule needed.',
       },
       {
-        id: 'al-watch',
-        title: 'An agent that never asks',
-        hint: 'Run `agent --quiet` and come back here. It sends nothing, yet its pane rings once it goes quiet: Dormouse watches `agent`, `claude`, `codex`, and other coding agents out of the box. To watch any other command, right-click its pane header (or select it and press `a`).',
+        id: 'al-status',
+        title: 'An agent that reports its status',
+        hint: 'Run `agent --status` and come back here. It reports its own state over `OSC 7501`, so Dormouse shows what it says: a spinner while it works, then a blocked mark and a ring when it stops to ask. A blocked pane leaves no TODO; the mark stays until you answer.',
       },
       {
         id: 'al-todo-manual',

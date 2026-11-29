@@ -74,8 +74,8 @@ export function getInheritableCwd(id: string): string | undefined {
 
 /**
  * The `commandWatchKey` of the pane's foreground command, or null when the pane
- * is at a prompt (or its shell reported no command line) — the key the WATCHING
- * rule set is stored under (`docs/specs/alert.md`).
+ * is at a prompt (or its shell reported no command line): the name the copy
+ * editor gives the program.
  */
 export function getRunningCommandWatchKey(id: string): string | null {
   const raw = paneStates.get(id)?.currentCommand?.rawCommandLine;

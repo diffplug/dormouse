@@ -5,7 +5,7 @@ import { Shortcut } from '../design';
  *  a keyboard opening in command mode (`docs/specs/layout.md` → Header context menu). */
 export const CONTEXT_KEYS = {
   copyId: 's', move: 'w', copyPath: 'c', explore: 'r', port: 'p', more: '+',
-  watch: 'a', todo: 't', aux: '!', keepOpen: 'k', back: '[', forward: ']', close: 'Escape',
+  todo: 't', aux: '!', keepOpen: 'k', back: '[', forward: ']', close: 'Escape',
   left: 'ArrowLeft', right: 'ArrowRight', top: 'ArrowUp', bottom: 'ArrowDown',
 } as const;
 /** Symbol keys a layout may print only under Option or AltGr: `[` is Option+5 on a German Mac and AltGr+8 on Windows,

@@ -182,9 +182,17 @@ export const paneHeader = tv({
 // tiny label legible. Shared so both pill sites stay in sync.
 export const TODO_PILL_TRACKING_CLASS = 'tracking-[0.08em]';
 
-// A header's bordered pill button in its own foreground: the TODO pill and the
-// preview slot's mark.
-export const HEADER_PILL_CLASS = `shrink-0 rounded border border-current px-1.5 py-px text-xs font-semibold ${TODO_PILL_TRACKING_CLASS} transition-colors hover:bg-current/10 focus:outline-none`;
+// A header's bordered pill in its own foreground: the TODO pill. Its transition
+// is the caller's: `transition-colors`, or PRESS_SHRINK_CLASS on a button.
+export const HEADER_PILL_CLASS = `shrink-0 rounded border border-current px-1.5 py-px text-xs font-semibold ${TODO_PILL_TRACKING_CLASS} hover:bg-current/10 focus:outline-none`;
+
+// The press shared by the Pane header's and Workspace tab's TODO pills and the
+// tab's blocked mark: a shrink, with the transition for their washes and dimming
+// (an element takes one `transition-*`). `scale` composes with the flourish's
+// `transform` and never reaches layout, so nothing beside the mark moves.
+// Reduced motion keeps the shrink, untweened.
+export const PRESS_SHRINK_CLASS =
+  'transition-[color,background-color,border-color,opacity,scale] duration-150 ease-out motion-reduce:transition-none active:scale-90';
 
 // Letter-spacing for the alarm overlay's `SPEAKING` / `SPOKEN` labels — wider
 // tracking keeps the small all-caps label legible over the wash.

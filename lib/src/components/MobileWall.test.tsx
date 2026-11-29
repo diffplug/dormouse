@@ -23,7 +23,7 @@ const registry = vi.hoisted(() => ({
 
 vi.mock('../lib/terminal-registry', () => ({
   ...registry,
-  DEFAULT_ACTIVITY_STATE: { status: 'WATCHING_DISABLED', episode: null, todo: false },
+  DEFAULT_ACTIVITY_STATE: { status: 'IDLE', episode: null, todo: false },
 }));
 
 vi.mock('./TerminalPane', () => ({
@@ -136,7 +136,7 @@ describe('MobileWall', () => {
   });
 
   it('still lets a local header clear its TODO', () => {
-    registry.activitySnapshot.set('pane-a', { status: 'WATCHING_DISABLED', episode: null, todo: true });
+    registry.activitySnapshot.set('pane-a', { status: 'IDLE', episode: null, todo: true });
     try {
       renderWall();
       const pill = container.querySelector<HTMLButtonElement>('button[aria-label="Dismiss TODO"]');

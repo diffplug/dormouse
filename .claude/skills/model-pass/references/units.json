@@ -90,8 +90,8 @@
     {
       "unit": "alert",
       "rules": [
-        "^lib/src/lib/(?:alert\\-manager|alert\\-manager\\-test\\-utils|alert\\-delivery\\-scheduler|alert\\-delivery|alert\\-delivery\\-model|alert\\-delivery\\-policy|alert\\-settings\\-model|alert\\-settings|alert\\-settings\\-host|alert\\-speech|alert\\-speech\\-state|alert\\-episode|speech\\-queue|speech\\-engine|speech\\-synthesis\\-test\\-utils|managed\\-voice\\-engine|alarm\\-upsell|quiesce\\-detector|watched\\-commands|watched\\-command\\-host|presence|engagement|todo\\-spotlight|push\\-devices|ring\\-geometry)(?:[.-][A-Za-z0-9.-]*)?\\.(?:tsx?|mjs|js|css)$",
-        "^lib/src/components/(?:alert\\-ring|AlarmTestButtons|AlarmSettingsControls|WorkspaceAlarmSettings|AlarmUpsellLine|WatchedCommandList|TodoPillBody|ManagedVoiceSection)(?:[.-][A-Za-z0-9.-]*)?\\.(?:tsx?|mjs|js|css)$",
+        "^lib/src/lib/(?:alert\\-manager|alert\\-manager\\-test\\-utils|alert\\-delivery\\-scheduler|alert\\-delivery|alert\\-delivery\\-model|alert\\-delivery\\-policy|alert\\-settings\\-model|alert\\-settings|alert\\-settings\\-host|alert\\-speech|alert\\-speech\\-state|alert\\-episode|speech\\-queue|speech\\-engine|speech\\-synthesis\\-test\\-utils|managed\\-voice\\-engine|alarm\\-upsell|program\\-status|output\\-activity|presence|engagement|todo\\-spotlight|push\\-devices|ring\\-geometry)(?:[.-][A-Za-z0-9.-]*)?\\.(?:tsx?|mjs|js|css)$",
+        "^lib/src/components/(?:alert\\-ring|AlarmTestButtons|AlarmSettingsControls|WorkspaceAlarmSettings|AlarmUpsellLine|TodoPillBody|ManagedVoiceSection)(?:[.-][A-Za-z0-9.-]*)?\\.(?:tsx?|mjs|js|css)$",
         "^lib/src/components/wall/(?:AlertRingIndicator|SessionTodoPill|use\\-alert\\-delivery|use\\-workspace\\-alert\\-policy|use\\-engagement\\-focus)(?:[.-][A-Za-z0-9.-]*)?\\.(?:tsx?|mjs|js|css)$",
         "^lib/src/host/(?:alert\\-host|alert\\-client|alert\\-protocol|managed\\-voice\\-host)(?:[.-][A-Za-z0-9.-]*)?\\.(?:tsx?|mjs|js|css)$"
       ],
@@ -101,14 +101,14 @@
         "docs/specs/alert.rationale.md",
         "docs/specs/terminal-escapes.md"
       ],
-      "what": "the Activity layer: `alert-manager.ts` (1,454 lines), delivery scheduling and policy, alert settings, speech (local engine, speech queue, managed voice engine and its host), quiesce detection, watched commands, presence and engagement, TODO spotlight, push devices, the alert ring and TODO pill components, and the host-side alert protocol (`alert-host.ts`, `alert-client.ts`, `alert-protocol.ts`, `managed-voice-host.ts`).",
+      "what": "the Activity layer: `alert-manager.ts` (1,167 lines), program status records, delivery scheduling and policy, alert settings, speech (local engine, speech queue, managed voice engine and its host), the output-activity tracker, presence and engagement, TODO spotlight, push devices, the alert ring and TODO pill components, and the host-side alert protocol (`alert-host.ts`, `alert-client.ts`, `alert-protocol.ts`, `managed-voice-host.ts`).",
       "read": "**Specs you own** (read first, in the snapshot): `docs/specs/alert.md` + `docs/specs/alert.rationale.md`. The maintainer treats the state-machine diagrams in `alert.md` as the **complete model**: every transition the code makes must be an edge in a diagram, and every edge must exist in code. Check both directions, edge by edge, and list each mismatch as its own finding. Also read the notification-protocol rows in `docs/specs/terminal-escapes.md`.",
       "focus": [
         "The attention model and TODO lifecycle: transitions that can strand a session ringing forever, drop a completion the user never saw, or ring for output the user was watching. `attend()` historically conflated acknowledgement, presence, and focus; check what is left of that.",
         "Notification protocols and their sanitization rules: terminal output is attacker-controlled, so trace every byte from an OSC notification to the DOM, to speech text, to push payloads, and to OS notifications.",
-        "Timers: the delivery scheduler, quiesce detector, speech queue, and presence each own timers. Find ones that are never cleared on session kill, Workspace close, or unmount, and work done per PTY chunk.",
+        "Timers: the delivery scheduler, output-activity tracker, speech queue, and presence each own timers. Find ones that are never cleared on session kill, Workspace close, or unmount, and work done per PTY chunk.",
         "Speech: queue ordering, cancellation, a managed-voice failure falling back (or not), token and error handling in `managed-voice-host.ts`, audio that keeps playing after the alert is dismissed.",
-        "Watched commands and `await` (the `dor await` absorb path): alerts absorbed that the user should have received, or delivered twice.",
+        "Program status records and `await` (the `dor await` absorb path): alerts absorbed that the user should have received, or delivered twice.",
         "Push devices: stale device records, payload contents.",
         "The Workspace union projection: a Workspace tab showing a state none of its sessions hold.",
         "Dead code: settings nothing reads, alert tracks or states no transition reaches, the retired bell."
@@ -237,7 +237,7 @@
         "Reply discipline: every request gets exactly one reply on every path, including thrown errors, a surface killed mid-request, a Workspace closed mid-request, and a client that disconnects while waiting. Find hung requests and double replies.",
         "Handle resolution: `surface:N`, `surface:self`, `surface:focused`, `title:<exact>`, `workspace:<n>`, `workspace-name:<name>`, `window:<label>`. Look for a stale or reused id retargeting a destructive verb (`kill`, `send`), aux terminals leaking into listings or matching, and Workspace scoping mistakes (`--workspace`, `--all`).",
         "`ensure`: the command + cwd identity key, matching against live commands, `--restart` keeping layout place, races between two simultaneous `ensure` calls creating duplicates.",
-        "`await`: `--until quiet` and `--until exit` semantics, waiter cleanup on kill or disconnect, alert absorption, timeouts.",
+        "`await`: `--until rest` and `--until exit` semantics, waiter cleanup on kill or disconnect, alert absorption, timeouts.",
         "`send`: text, key, stdin, and sequence modes; pacing; what happens to a queue when the target dies.",
         "`kill --confirm-if-read`: what text is compared and whether it can match the wrong thing.",
         "`move`, `reopen`, `workspace` verbs, and `app restart`.",
@@ -1298,7 +1298,7 @@
       "focusHeading": "**Trace each of these paths hop by hop and report what each hop costs, where work is repeated, and where growth is unbounded:**",
       "numbered": true,
       "focus": [
-        "**PTY output to pixels on the desktop app**: node-pty → `standalone/sidecar/pty-core.js` → stdio to Rust (`standalone/src-tauri/src/lib.rs`, `routing.rs`) → Tauri event → `standalone/src/tauri-adapter.ts` → `lib/src/lib/processed-pty-stream.ts`, `terminal-protocol.ts`, `terminal-state.ts`, the alert layer's quiesce detection → xterm.js `write`. Count copies, encodings (base64? JSON string escaping of binary?), allocations, and per-chunk passes over the data. A `cat` of a large file or a build log is the stress case: what stops the webview from being flooded, and what does a hidden or minimized pane cost?",
+        "**PTY output to pixels on the desktop app**: node-pty → `standalone/sidecar/pty-core.js` → stdio to Rust (`standalone/src-tauri/src/lib.rs`, `routing.rs`) → Tauri event → `standalone/src/tauri-adapter.ts` → `lib/src/lib/processed-pty-stream.ts`, `terminal-protocol.ts`, `terminal-state.ts`, the alert layer's program-status records → xterm.js `write`. Count copies, encodings (base64? JSON string escaping of binary?), allocations, and per-chunk passes over the data. A `cat` of a large file or a build log is the stress case: what stops the webview from being flooded, and what does a hidden or minimized pane cost?",
         "**The same path in VS Code**: `vscode-ext/src/pty-host.js` → `pty-manager.ts` → `message-router.ts` → `postMessage` → the VS Code adapter in `lib/src/lib/platform/`.",
         "**Keystroke to PTY**, both hosts: per-key work, and anything that scales with the number of panes.",
         "**React render cost**: which stores do `Wall.tsx`, the pane headers, the `WorkspaceStrip`, and the `Baseboard` subscribe to, and what re-renders when one terminal's title, cwd, alert state, or output changes? Look for a context value rebuilt every render, selectors that return new objects, and a whole-Wall render per PTY chunk.",

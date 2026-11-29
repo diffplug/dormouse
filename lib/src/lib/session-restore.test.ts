@@ -46,15 +46,12 @@ function createPlatform(
     onRequestSessionFlush: vi.fn(),
     offRequestSessionFlush: vi.fn(),
     notifySessionFlushComplete: vi.fn(),
-    alertSetWatchedCommands: vi.fn(),
-    alertSetCommandWatched: vi.fn(),
     alertDismiss: vi.fn(),
     alertEngagement: vi.fn(),
     alertAcknowledge: vi.fn(),
     alertToggleTodo: vi.fn(),
     alertClearTodo: vi.fn(),
     onAlertState: vi.fn(),
-    onWatchedCommands: vi.fn(),
     getOpenPorts: vi.fn(async () => []),
     getOpenPortsMany: vi.fn(async () => ({})),
     alertPublishSettings: vi.fn(),
@@ -318,7 +315,7 @@ describe('restoreSession', () => {
           cwd: null,
           untouched: false,
           surfaceType: 'browser',
-          alert: { status: 'WATCHING_DISABLED', todo: true, notification: null },
+          alert: { status: 'IDLE', todo: true, notification: null },
         },
       ],
     };
@@ -414,7 +411,7 @@ describe('restoreSession alert seeding', () => {
     vi.clearAllMocks();
   });
 
-  const alert = { status: 'WATCHING_DISABLED' as const, todo: true, notification: null };
+  const alert = { status: 'IDLE' as const, todo: true, notification: null };
 
   /** What each restored terminal's spawn will carry as its persisted alert. */
   const spawnedAlerts = () => terminalRegistryMocks.restoreTerminal.mock.calls

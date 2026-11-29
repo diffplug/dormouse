@@ -42,14 +42,6 @@ function contentsButton(body: Body, name: string) {
   return within(body.getByRole('navigation', { name: 'Settings topics' })).getByRole('button', { name });
 }
 
-/** Notifications, scrolled on to its animation watcher, which sits below speech and push. */
-async function showWatcher({ canvasElement }: { canvasElement: HTMLElement }) {
-  await selectTopic('Notifications')({ canvasElement });
-  const watcher = canvasElement.ownerDocument.body.querySelector<HTMLElement>('[data-setting="watcher"]')!;
-  const content = watcher.closest<HTMLElement>('#settings-content')!;
-  content.scrollTo({ top: content.scrollTop + watcher.getBoundingClientRect().top - content.getBoundingClientRect().top - TOPIC_GAP_PX, behavior: 'instant' });
-}
-
 function selectTopic(name: string) {
   return async ({ canvasElement }: { canvasElement: HTMLElement }) => {
     const body = dialog(canvasElement);
@@ -87,23 +79,17 @@ const meta: Meta<typeof DialogStory> = {
 export default meta;
 type Story = StoryObj<typeof DialogStory>;
 
-/**
- * A fresh install: no rules yet, speech off. The empty state has to explain how
- * rules get created, because they cannot be added from this dialog — WATCHING is
- * keyed on a running command, so `a` in that tab is the only way in.
- */
+/** A fresh install: speech off. */
 export const Default: Story = {
   parameters: {
-    primedWatchedCommands: [],
     primedAlertSettings: {},
   },
 };
 
-/** The mockup's case: rules accumulated, defaults otherwise. */
+/** The Notifications topic at its defaults. */
 export const WithRules: Story = {
-  play: showWatcher,
+  play: selectTopic('Notifications'),
   parameters: {
-    primedWatchedCommands: ['claude', 'codex'],
     primedAlertSettings: {},
   },
 };
@@ -112,7 +98,6 @@ export const WithRules: Story = {
 export const PushManyDevices: Story = {
   play: selectTopic('Notifications'),
   parameters: {
-    primedWatchedCommands: ['claude'],
     primedAlertSettings: { pushEnabled: true },
     primedPushDevices: {
       status: 'ready',
@@ -132,7 +117,6 @@ export const PushManyDevices: Story = {
 export const PushNoDevices: Story = {
   play: selectTopic('Notifications'),
   parameters: {
-    primedWatchedCommands: ['claude'],
     primedAlertSettings: { pushEnabled: true },
     primedPushDevices: { status: 'ready', devices: [] },
   },
@@ -143,7 +127,6 @@ export const PushNoDevices: Story = {
 export const PushNoBurrow: Story = {
   play: selectTopic('Notifications'),
   parameters: {
-    primedWatchedCommands: ['claude'],
     primedAlertSettings: { pushEnabled: true },
     primedPushDevices: { status: 'no-burrow', devices: [] },
   },
@@ -157,7 +140,6 @@ export const PushNoBurrow: Story = {
  */
 export const PushNotEnrolled: Story = {
   parameters: {
-    primedWatchedCommands: ['claude'],
     primedAlertSettings: { pushEnabled: true },
     primedPushDevices: { status: 'no-burrow', devices: [] },
     primedBurrow: { status: UNENROLLED_STATUS },
@@ -180,7 +162,6 @@ function hostedEnrolled(connection: BurrowConsoleStatus['connection']): BurrowCo
  */
 export const PushNotEntitled: Story = {
   parameters: {
-    primedWatchedCommands: ['claude'],
     primedAlertSettings: { pushEnabled: true },
     primedPushDevices: { status: 'no-burrow', devices: [] },
     primedBurrow: { status: hostedEnrolled('not-entitled') },
@@ -196,7 +177,6 @@ export const PushNotEntitled: Story = {
 /** This computer was removed from its Hosted account: enrolling again, below, is the way back. */
 export const PushRemoved: Story = {
   parameters: {
-    primedWatchedCommands: ['claude'],
     primedAlertSettings: { pushEnabled: true },
     primedPushDevices: { status: 'no-burrow', devices: [] },
     primedBurrow: { status: hostedEnrolled('removed') },
@@ -210,7 +190,6 @@ export const PushRemoved: Story = {
 /** The self-host Relay refused: the line names it, and never Hosted. */
 export const PushSelfHostRemoved: Story = {
   parameters: {
-    primedWatchedCommands: ['claude'],
     primedAlertSettings: { pushEnabled: true },
     primedPushDevices: { status: 'no-burrow', devices: [] },
     primedBurrow: { status: enrolledStatus({ connection: 'removed' }) },
@@ -229,7 +208,6 @@ export const PushSelfHostRemoved: Story = {
 export const OpensAtNetwork: Story = {
   args: { initialTopic: 'network' },
   parameters: {
-    primedWatchedCommands: ['claude'],
     primedAlertSettings: { pushEnabled: true },
     primedPushDevices: { status: 'no-burrow', devices: [] },
     primedBurrow: { status: UNENROLLED_STATUS },
@@ -268,36 +246,12 @@ export const OpensAtNetwork: Story = {
 export const CustomTimings: Story = {
   play: selectTopic('Notifications'),
   parameters: {
-    primedWatchedCommands: ['claude'],
     primedAlertSettings: {
       inactivityTimeoutMs: 45_000,
       speakEnabled: true,
       speakDelayMs: 5_000,
       pushDelayMs: 90_000,
     },
-  },
-};
-
-/**
- * A realistic accumulated rule set next to a long command name. A watch key is
- * a basename or `<runner> <script>`, so it is normally short, but nothing
- * enforces that — a pathological name must truncate instead of widening the
- * dialog.
- */
-export const ManyRules: Story = {
-  play: showWatcher,
-  parameters: {
-    primedWatchedCommands: [
-      'cargo',
-      'claude',
-      'codex',
-      'docker',
-      'pnpm',
-      'pytest',
-      'really-long-generated-integration-test-runner-name.sh',
-      'tsc',
-    ],
-    primedAlertSettings: { speakEnabled: true },
   },
 };
 
@@ -320,7 +274,6 @@ function openPickerMenu(name: RegExp) {
  */
 export const ThemeMenuOpen: Story = {
   parameters: {
-    primedWatchedCommands: [],
     primedAlertSettings: {},
   },
   play: openPickerMenu(/^Theme:/),
@@ -333,7 +286,6 @@ export const ThemeMenuOpen: Story = {
  */
 export const ThemeMenuOpenWithInstalledThemes: Story = {
   parameters: {
-    primedWatchedCommands: [],
     primedAlertSettings: {},
     primedInstalledThemes: Array.from({ length: 10 }, (_, index): DormouseTheme => ({
       id: `storybook.installed-${index}`,
@@ -359,7 +311,6 @@ export const ThemeMenuOpenWithInstalledThemes: Story = {
 export const HostOwnsTheme: Story = {
   parameters: {
     hostOwnsTheme: true,
-    primedWatchedCommands: ['claude'],
     primedAlertSettings: {},
   },
 };
@@ -381,7 +332,6 @@ const DEFAULT_SHELLS = [
 export const ShellRow: Story = {
   parameters: {
     primedShells: DEFAULT_SHELLS,
-    primedWatchedCommands: ['claude'],
     primedAlertSettings: {},
   },
   play: async ({ canvasElement }) => {
@@ -406,7 +356,6 @@ export const ShellRowDark: Story = {
 export const ShellMenuOpen: Story = {
   parameters: {
     primedShells: DEFAULT_SHELLS,
-    primedWatchedCommands: [],
     primedAlertSettings: {},
   },
   play: openPickerMenu(/^Shell:/),
@@ -420,7 +369,6 @@ export const HostOwnsShells: Story = {
   parameters: {
     hostOwnsShells: true,
     primedShells: DEFAULT_SHELLS,
-    primedWatchedCommands: ['claude'],
     primedAlertSettings: {},
   },
 };
@@ -437,7 +385,6 @@ export const HostOwnsShells: Story = {
 export const WithRemoteControl: Story = {
   parameters: {
     primedBurrow: { status: enrolledStatus({ pairedClients: 1 }) },
-    primedWatchedCommands: ['claude'],
     primedAlertSettings: { pushEnabled: true },
   },
   play: async ({ canvasElement }) => {
@@ -478,7 +425,6 @@ export const NotificationsUnderNothing: Story = {
       network: networkPolicyResult(nothingPolicy(), 'hosted', []),
     },
     primedManagedVoice: { configured: true },
-    primedWatchedCommands: ['claude'],
     primedAlertSettings: { pushEnabled: true, speakEnabled: true },
   },
   play: async ({ canvasElement }) => {
@@ -490,12 +436,6 @@ export const NotificationsUnderNothing: Story = {
     await userEvent.click(link!);
     await waitForTopicScroll(body.getByRole('region', { name: 'Network' }));
   },
-};
-
-/** No rules yet: the watcher explains how one is made. */
-export const WatcherEmpty: Story = {
-  ...Default,
-  play: showWatcher,
 };
 
 export const Notifications: Story = {

@@ -162,9 +162,9 @@ A **Session** is the tuple of its `SessionId` plus one state per layer (I1).
 
 ### Activity
 
-Transition rules in `docs/specs/alert.md`; the union is `SessionStatus` in `lib/src/lib/alert-manager.ts` (its quiesce half in `quiesce-detector.ts`):
+Transition rules in `docs/specs/alert.md`; the union is `SessionStatus` in `lib/src/lib/alert-manager.ts`:
 
-`WATCHING_DISABLED` · `NOTHING_TO_SHOW` · `MIGHT_BE_BUSY` · `BUSY` · `OSC_NOTIF_BUSY` · `COMMAND_EXIT_ARMED` · `MIGHT_NEED_ATTENTION` · `ALERT_RINGING`
+`ALERT_RINGING` · `COMMAND_EXIT_ARMED` · `IDLE`
 
 **Only terminal Sessions run this machine** ([Panes and Surfaces](#panes-and-surfaces)).
 
