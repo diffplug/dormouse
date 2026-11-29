@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useLayoutEffect, useState } from 'react';
 import type { Meta, StoryObj } from '@storybook/react';
 import { expect, fn, within } from 'storybook/test';
 import { FrameCornersIcon, XIcon } from '@phosphor-icons/react';
@@ -52,7 +52,15 @@ function panel(fixture: Fixture, approach: ToolImproveApproach | undefined, call
 }
 
 /** The context over a Tool pane, the improve detail open. */
-function ImproveInContext({ fixture, approach, paneWidth = 900, paneHeight = 900, ...callbacks }: Callbacks & { fixture: Fixture; approach?: ToolImproveApproach; paneWidth?: number; paneHeight?: number }) {
+function ImproveInContext({ fixture, approach, paneWidth: widest = 900, paneHeight = 900, ...callbacks }: Callbacks & { fixture: Fixture; approach?: ToolImproveApproach; paneWidth?: number; paneHeight?: number }) {
+  // No wider than the canvas less the page's `p-5`, so a narrow Storybook pane never scrolls the story sideways.
+  const [paneWidth, setPaneWidth] = useState(widest);
+  useLayoutEffect(() => {
+    const fit = () => setPaneWidth(Math.min(widest, window.innerWidth - 40));
+    fit();
+    window.addEventListener('resize', fit);
+    return () => window.removeEventListener('resize', fit);
+  }, [widest]);
   const [side, setSide] = useState<ContextSide | undefined>();
   const [mode, setMode] = useState<ContextMode>('properties');
   const bounds = { x: 0, y: 0, width: paneWidth, height: paneHeight };
