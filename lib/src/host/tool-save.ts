@@ -37,6 +37,9 @@ export async function requestToolSave(value: unknown, deps: ToolSaveDeps): Promi
   }
   let ports: readonly OpenPort[] = [];
   try { ports = (await deps.openPortsMany([id]))[id] ?? []; } catch { /* no listener */ }
+  if (ports.some(entry => entry.port === port && entry.wslDistro !== undefined)) {
+    return failed('The host cannot verify the Tool’s WSL listener on Windows loopback.');
+  }
   const listener = listenerUrlsByPort(ports).find((entry) => entry.port === port);
   const host = listener && LOOPBACK[listener.host];
   if (!listener || !host) return failed(`The Tool is no longer serving on port ${port}.`);

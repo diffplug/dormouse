@@ -1351,7 +1351,7 @@ module.exports.withConnectAddresses = withConnectAddresses;
 function dedupeListeningPorts(ports) {
   const seen = new Map();
   for (const entry of ports) {
-    const key = `${entry.family}|${entry.address}|${entry.port}`;
+    const key = `${entry.wslDistro ?? ''}|${entry.family}|${entry.address}|${entry.port}`;
     if (!seen.has(key)) seen.set(key, entry);
   }
   return [...seen.values()].sort((a, b) => a.port - b.port || a.address.localeCompare(b.address));
@@ -1462,7 +1462,7 @@ async function wslListeningPorts(surfaceIds, runtime, remaining) {
     const script = wslPortScript(surfaceIds);
     const scans = await Promise.all(distros.map((distro) =>
       runTextLenient(runtime, wsl, ['-d', distro, '-e', 'sh', '-c', script], options(remaining()))));
-    return scans.flatMap(parseWslPortScan);
+    return scans.flatMap((output, i) => parseWslPortScan(output).map((port) => ({ ...port, wslDistro: distros[i] })));
   } catch {
     return [];
   }

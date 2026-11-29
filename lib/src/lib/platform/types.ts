@@ -73,6 +73,8 @@ export interface OpenPort {
   port: number;
   pid: number;
   processName?: string;
+  /** A WSL listener belongs to the distro's network namespace. */
+  wslDistro?: string;
   /** Numeric loopback destination for a wildcard bind, checked against the
    * host's other listeners; null means every candidate is shadowed. */
   connectAddress?: string | null;
