@@ -18,14 +18,16 @@ beforeEach(() => {
 const send = data => {
   for (const fn of listeners.message) fn({ source: parent, origin: 'http://host', data: { dorTool: 1, connection: 'c', ...data } });
 };
-async function reply(kind = 'saved') {
+/** What `find` returns once it returns something, failing as `what` if it never does. */
+async function until(find, what) {
   for (let i = 0; i < 100; i++) {
-    const reply = posted.find(m => m.kind === kind);
-    if (reply) return reply;
+    const found = find();
+    if (found) return found;
     await setImmediate();
   }
-  assert.fail(`host ${kind} request did not answer`);
+  assert.fail(what);
 }
+const reply = (kind = 'saved') => until(() => posted.find(m => m.kind === kind), `host ${kind} request did not answer`);
 function session(save, position, read, afterApply) {
   const held = { text: '' }, errors = [], writes = [];
   const doc = documentSession({
@@ -134,7 +136,7 @@ for (const answer of ['cancel', 'discard']) {
     let close;
     let shown = 0;
     const dialog = { returnValue: '', addEventListener: (_name, fn) => { close = fn; }, showModal: () => { shown++; } };
-    globalThis.document = { getElementById: () => dialog };
+    globalThis.document = { getElementById: () => dialog, querySelector: () => null };
     const { doc, edit, held } = session();
     await doc.load();
     edit('unsaved');
@@ -170,4 +172,85 @@ test('a document whose first load fails reports clean, since it holds no edit', 
     assert.deepEqual(errors, ['This editor supports UTF-8 text.']);
     assert.deepEqual(requests, [['state', { dirty: false }]]);
   } finally { globalThis.fetch = fetch; }
+});
+
+/** A page served by a viewer that answers host saves, or (`marked: false`)
+ * one that does not, as the playground serves it; `polls` holds each poll,
+ * which stays open until the test answers it. Call `restore` once the page's
+ * last poll is open. */
+async function hostSavePage(marked, save) {
+  const polls = [], requests = [];
+  const fetch = globalThis.fetch, document = globalThis.document;
+  globalThis.document = { querySelector: selector => marked && selector === 'meta[name="dor-host-save"]' ? {} : null };
+  globalThis.fetch = (url, init) => {
+    requests.push(url);
+    if (url !== 'save-poll') return fetch(url, init);
+    return new Promise((answer, fail) => polls.push({ body: JSON.parse(init.body), answer: value => answer({ ok: true, json: async () => value }), fail: () => fail(new TypeError('Failed to fetch')) }));
+  };
+  const restore = () => { globalThis.fetch = fetch; globalThis.document = document; };
+  const page = session(save);
+  await page.doc.load();
+  return { ...page, polls, requests, restore };
+}
+const nextPoll = (polls, count) => until(() => polls[count - 1], `poll ${count} was not sent`);
+
+test('a page its viewer marks saves when its poll asks, and its next poll reports the outcome', async () => {
+  const { edit, writes, polls, restore } = await hostSavePage(true);
+  edit('unsaved');
+  assert.deepEqual((await nextPoll(polls, 1)).body, {});
+  polls[0].answer({ save: 7 });
+  assert.deepEqual((await nextPoll(polls, 2)).body, { saved: 7, dirty: false });
+  assert.deepEqual(writes, [['unsaved', 'v1']]);
+  restore();
+});
+
+test('a failed page save reports its error and dirty state to the viewer', async () => {
+  const { edit, polls, restore } = await hostSavePage(true, () => { throw new Error('The file changed on disk.'); });
+  edit('unsaved');
+  (await nextPoll(polls, 1)).answer({ save: 1 });
+  assert.deepEqual((await nextPoll(polls, 2)).body, { saved: 1, error: 'The file changed on disk.', dirty: true });
+  restore();
+});
+
+test('a page its viewer does not mark never polls', async () => {
+  const { requests, restore } = await hostSavePage(false);
+  for (let i = 0; i < 10; i++) await setImmediate();
+  restore();
+  assert.equal(requests.includes('save-poll'), false);
+});
+
+/** Fails `polls[count - 1]` and checks the page polls again `delay` ms later, not sooner. */
+async function retriedAfter(t, polls, count, delay) {
+  polls[count - 1].fail();
+  for (let i = 0; i < 10; i++) await setImmediate();
+  t.mock.timers.tick(delay - 1);
+  for (let i = 0; i < 10; i++) await setImmediate();
+  assert.equal(polls.length, count, `no retry before ${delay} ms`);
+  t.mock.timers.tick(1);
+  return nextPoll(polls, count + 1);
+}
+
+test('a failed poll is retried after a delay that doubles to 10 s and resets on success', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { polls, restore } = await hostSavePage(true);
+  await nextPoll(polls, 1);
+  let count = 1;
+  for (const delay of [1000, 2000, 4000, 8000, 10000, 10000]) await retriedAfter(t, polls, count++, delay);
+  polls[count - 1].answer({});
+  await nextPoll(polls, ++count);
+  await retriedAfter(t, polls, count, 1000);
+  restore();
+});
+
+test('an outcome the page owes survives a failed poll', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { edit, polls, restore } = await hostSavePage(true);
+  edit('unsaved');
+  (await nextPoll(polls, 1)).answer({ save: 3 });
+  const owed = (await nextPoll(polls, 2)).body;
+  assert.deepEqual(owed, { saved: 3, dirty: false });
+  assert.deepEqual((await retriedAfter(t, polls, 2, 1000)).body, owed);
+  polls[2].answer({});
+  assert.deepEqual((await nextPoll(polls, 4)).body, {}, 'delivered once, then dropped');
+  restore();
 });

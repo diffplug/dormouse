@@ -1,5 +1,6 @@
 import { connectToolFrame } from 'dor-tools-lib/frame';
 import type { ToolViewAccess } from 'dor-tools-lib/protocol';
+import { HOST_SAVE_META, SAVE_POLL_ROUTE } from '../src/host-save';
 
 /** What the page shows: whether a document is loaded, has unsaved edits, or is saving. */
 export interface DocumentState { loaded: boolean; dirty: boolean; saving: boolean }
@@ -108,8 +109,27 @@ export function documentSession<Mark, Content = string, Loaded = Content>(editor
   const fail = (reason: unknown) => view.fail(message(reason));
   const dirty = () => !!saved && !editor.holds(saved.mark);
   const current = () => editor.mark ? editor.mark() : editor.snapshot().mark;
-  // The host's close prompt saves through this channel (docs/specs/dor-tool.md -> Closing unsaved Tools).
+  // The iframe save channel, for a host that cannot send the save request.
   const host = connectToolFrame({ view: position, dirty: () => saved ? !!shown?.dirty : undefined, save: write });
+  // Where the viewer marks the page, it answers the host's save request
+  // through this page: one poll open at a time, the next carrying the outcome.
+  if (globalThis.document?.querySelector(`meta[name="${HOST_SAVE_META}"]`)) void (async () => {
+    let outcome = {}, retry = 0;
+    for (;;) {
+      let answer: { save?: unknown } | null;
+      try { answer = await request(SAVE_POLL_ROUTE, outcome); retry = 0; }
+      catch {
+        // Retry what the page outlives (a sleep, a proxy restart, a dropped
+        // tunnel), keeping the outcome owed.
+        retry = Math.min(retry * 2 || 1000, 10_000);
+        await new Promise(resume => setTimeout(resume, retry));
+        continue;
+      }
+      const save = answer?.save;
+      outcome = typeof save !== 'number' ? {}
+        : { saved: save, ...await write().then(() => ({}), reason => ({ error: message(reason) })), dirty: dirty() };
+    }
+  })();
 
   function report() {
     const state = { loaded: !!saved, dirty: dirty(), saving: saving !== null };

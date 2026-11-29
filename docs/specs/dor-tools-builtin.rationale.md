@@ -54,6 +54,12 @@ Microsoft documents ReplaceFile failures that have already moved the original or
 
 The Windows draft inherits its directory's ACL, so a protected document in a more broadly readable directory exposes its unsaved draft to that directory's readers until replacement merges the document's ACL. An owner-only stage was tried and dropped (2026-10): creating it needed a PowerShell `Add-Type` P/Invoke to `CreateDirectoryW`, which compiled C# and spawned PowerShell a second time on every save, failed under Constrained Language Mode, and protected draft bytes only in that rare configuration.
 
+The host's save request reaches the viewer process, but unsaved edits live only in a page's memory, and every other route is page-initiated, so the page holds a long-poll the viewer answers with a save request (2026-11). A request that completes passes the iframe proxy and the phone's frame tunnel as any other does; SSE and a WebSocket were rejected because a stream can be buffered on either path, and both need more code at each end. A page re-polls a few milliseconds after each answer, so a request that finds no poll open waits a short grace, and a page that connects mid-request is asked rather than missed. A page between polls when every asked page has already answered is still missed; it would need a page registry with liveness to close, which is more than answering correctly has needed so far.
+
+A failed poll is retried with backoff because the iframe channel it replaces is `postMessage`, which survives a laptop sleep, a proxy restart, or a dropped phone tunnel; a page that stopped polling would answer "not connected" until a reload discarded its edits (2026-11). A Tool that exited under a screencast renderer, whose tab outlives it, costs one request per 10 s.
+
+The playground serves the same pages from an in-page viewer with no server process to hold a request, so only a page its Node viewer marks polls.
+
 ## Document links
 
 Lexical 0.48 formats a bare Markdown filename such as `b.md` as `https://b.md` in the live anchor, while retaining the original URL in its node. The viewer preserves validated document references in that rendering step so ordinary clicks and the link dialog agree (innerdogfood, 2026-10).

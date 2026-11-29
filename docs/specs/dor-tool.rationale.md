@@ -149,6 +149,8 @@ The host's save request replaced "save it in its own view" for every Tool but th
 - Writing a save request to the Tool's terminal: nothing reads it, since a Tool's UI is its page and most never read stdin, and a host write into PTY input is what `docs/specs/security-local.md` → `S124` confines to three answer families, because a shell with no reader stages it as a command line.
 - Sending it from the webview: the page would need CORS from the Tool, and the webview cannot see the process tree, so it could not check that the port is still the Tool's.
 
+The built-in editors answer the request too (2026-11), so it comes first and the iframe save channel serves only a host without `saveTool` (the website playground, the Pocket Client's own adapter). A connected frame asked first would keep a built-in on a path no `*-screencast` renderer, unmounted Door, or native webview pane can take.
+
 The request goes to the loopback address the Tool's own listener holds, from the host's scan, never a fixed `127.0.0.1` or `localhost`: a Tool bound only on `::1` while another process holds `127.0.0.1` on the same port would otherwise hand that process the token, the reason framing never substitutes `localhost` either.
 
 Windows and a NAT-mode WSL distro can have different listeners at the same loopback address and port. A WSL scan alone cannot identify the recipient of a Windows POST.

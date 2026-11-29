@@ -69,13 +69,15 @@ export interface CapabilityViewer { port: number; prefix: string; close(): Promi
 
 /** A loopback listener whose every URL sits under a fresh 256-bit capability
  * `prefix`: `allowsFileViewerRequest` gates each request before `route` sees it.
+ * `hostSave` admits the host's save request (`allowsFileViewerRequest`).
  * The scaffold answers a refused request 403, a route's `HttpError` with its
  * status, and any other failure 500 `unavailable`; `chunked` answers those
  * without Content-Length, as the file viewer does. `release` runs once the
  * server has closed. */
-export async function startCapabilityViewer({ csp, post = false, chunked = false, unavailable, release, route }: {
+export async function startCapabilityViewer({ csp, post = false, hostSave = false, chunked = false, unavailable, release, route }: {
   csp: string;
   post?: boolean;
+  hostSave?: boolean;
   chunked?: boolean;
   unavailable: string;
   release?: () => Promise<void>;
@@ -92,7 +94,7 @@ export async function startCapabilityViewer({ csp, post = false, chunked = false
     for (const [name, value] of Object.entries(viewerHeaders(csp))) res.setHeader(name, value);
     // The iframe proxy must retain this policy on every MIME type.
     res.setHeader('X-Dormouse-Preserve-CSP', '1');
-    if (!allowsFileViewerRequest(req, port, prefix, { post })) { answer(res, 403); return; }
+    if (!allowsFileViewerRequest(req, port, prefix, { post, hostSave })) { answer(res, 403); return; }
     route(req, res, prefix).catch(error => {
       if (res.headersSent) res.destroy();
       else if (error instanceof HttpError) answer(res, error.status, error.message);
@@ -116,7 +118,7 @@ export async function startCapabilityViewer({ csp, post = false, chunked = false
  * `dehydrate`, the viewer declares itself safe to stop and writes that
  * sequence on the way out (docs/specs/dor-tool.md -> Reaping). */
 export function announceViewer(
-  viewer: { port: number; path: string; close(): Promise<void> },
+  viewer: { port: number; path: string; save?: string; close(): Promise<void> },
   target: string,
   { dehydrate }: { dehydrate?: () => string | null } = {},
 ): string {

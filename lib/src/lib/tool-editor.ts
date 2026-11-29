@@ -49,15 +49,15 @@ export function confirmToolEditorsClose(ids: readonly string[]): Promise<boolean
  * waiting for consent without cancelling the already requested disk write. */
 export const cancelEditorClose = (): void => finish(false);
 
-/** A connected editor saves over the save channel; otherwise a Tool whose live
- *  announcement carries `save` is asked by the host, mounted or not. */
+/** A Tool whose live announcement carries `save` is asked by the host,
+ *  mounted or not; otherwise a connected editor saves over the save channel. */
 async function saveEditor(id: string): Promise<void> {
   if (getToolDirty(id) !== true) return;
-  const editor = editors.get(id);
-  if (editor?.ready) { await editor.save(); return; }
   const endpoint = getToolSaveEndpoint(id);
   const platform = getPlatformOrNull();
   if (!endpoint || !platform?.saveTool) {
+    const editor = editors.get(id);
+    if (editor?.ready) { await editor.save(); return; }
     throw new Error('Save this Tool in its own view, then try closing again.');
   }
   const revision = getToolDirtyRevision(id);
