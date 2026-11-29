@@ -15,7 +15,7 @@ import { toolImproveFacts, type ToolImproveApproach } from '../components/wall/t
 // Wall writes them at launch; the panel reads them through `toolImproveFacts`.
 
 const SURFACE = 'surface:12';
-const tool = (params: Record<string, unknown>): Record<string, unknown> => ({ surfaceType: 'tool', toolRender: 'agent-browser-screencast', toolPort: 'auto', cwd: '/Users/me/projects/dormouse', ...params });
+const tool = (params: Record<string, unknown>): Record<string, unknown> => ({ surfaceType: 'tool', toolRender: 'agent-browser-screencast', toolPort: 'auto', cwd: '/Users/me/projects/dormouse', toolCwd: '/Users/me/projects/dormouse', ...params });
 const REVIEW_DIR = '/Users/me/projects/dormouse.dor-tool-improve/.claude/worktrees/tool-improve-prompt';
 const REVIEW_TARGET = `${REVIEW_DIR}/lib/src/stories/__fixtures__/terminal-context/scrollback-with-wide-glyphs-and-osc-8-links.json`;
 const REVIEW_ARGV = ['node', `${REVIEW_DIR}/tools/fixture-review/server.mjs`, '--theme', 'system', '--layout', 'side-by-side', '--watch', REVIEW_TARGET];
@@ -23,12 +23,12 @@ const REVIEW_ARGV = ['node', `${REVIEW_DIR}/tools/fixture-review/server.mjs`, '-
 const FIXTURES = {
   project: tool({ command: 'pnpm storybook', toolName: 'storybook', toolKey: ['storybook', 'storybook', '/Users/me/projects/dormouse'], toolOrigin: { file: '/Users/me/projects/dormouse/dormouse.yml' } }),
   user: tool({
-    command: 'node /Users/me/.config/dormouse/notes/serve.mjs', toolArgv: ['node', '/Users/me/.config/dormouse/notes/serve.mjs'], toolName: 'notes', toolScope: 'user',
+    command: 'node /Users/me/.config/dormouse/notes/serve.mjs', toolArgv: ['node', '/Users/me/.config/dormouse/notes/serve.mjs'], toolName: 'notes', toolScope: 'user', toolCwd: '/Users/me/notes',
     toolOrigin: { file: '/Users/me/.config/dormouse/dormouse.yml' },
   }),
   imported: tool({
     command: 'pnpm --dir /Users/me/.config/dormouse/supertools dashboard --repo diffplug/dormouse',
-    toolArgv: ['pnpm', '--dir', '/Users/me/.config/dormouse/supertools', 'dashboard', '--repo', 'diffplug/dormouse'], toolName: 'prs', toolScope: 'user',
+    toolArgv: ['pnpm', '--dir', '/Users/me/.config/dormouse/supertools', 'dashboard', '--repo', 'diffplug/dormouse'], toolInputs: ['--repo', 'diffplug/dormouse'], toolName: 'prs', toolScope: 'user',
     toolOrigin: { file: '/Users/me/.config/dormouse/supertools/dormouse.yml', entry: 'pr-dashboard', importedBy: '/Users/me/.config/dormouse/dormouse.yml' },
   }),
   anonymous: tool({ command: 'python3 -m http.server 0', toolArgv: ['python3', '-m', 'http.server', '0'], toolRender: 'iframe' }),
@@ -37,7 +37,7 @@ const FIXTURES = {
     toolRender: 'iframe', toolPort: 'announced', toolTarget: '/Users/me/projects/dormouse/README.md',
   }),
   onFile: tool({
-    command: REVIEW_ARGV.join(' '), toolArgv: REVIEW_ARGV, toolName: 'fixture-review', toolTarget: REVIEW_TARGET,
+    command: REVIEW_ARGV.join(' '), toolArgv: REVIEW_ARGV, toolInputs: [REVIEW_TARGET], toolCwd: `${REVIEW_DIR}/lib`, toolName: 'fixture-review', toolTarget: REVIEW_TARGET,
     toolOrigin: { file: `${REVIEW_DIR}/dormouse.yml` },
   }),
 };

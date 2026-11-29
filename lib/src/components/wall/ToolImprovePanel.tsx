@@ -139,7 +139,7 @@ export function ToolImprovePanel({ facts, initialApproach = 'modify', home, onCo
   const imported = origin?.importedBy !== undefined;
   // A column no taller than the dialog that holds it: the facts keep their height, and only the prompt scrolls.
   return <div data-tool-improve className="@container flex min-h-0 min-w-0 flex-col gap-2">
-    <dl className="grid min-w-0 shrink-0 grid-cols-[minmax(0,1fr)] @[26rem]:grid-cols-[6rem_minmax(0,1fr)] @[26rem]:gap-x-3">
+    <dl className="grid min-w-0 shrink-0 grid-cols-[minmax(0,1fr)] @[26rem]:grid-cols-[7.5rem_minmax(0,1fr)] @[26rem]:gap-x-3">
       <Label>Tool</Label>
       <dd className="flex min-h-6 min-w-0 items-center gap-1.5">
         {name !== undefined && <span className="min-w-0 truncate font-semibold" title={printableExact(name)}>{printableExact(name)}</span>}
@@ -167,7 +167,7 @@ export function ToolImprovePanel({ facts, initialApproach = 'modify', home, onCo
           : facts.kind === 'anonymous' ? 'No dormouse.yml declares it.' : 'Not recorded for this run.'}</dd>}
 
       {launch && (launch.argv || launch.command) && <>
-        <Label>Launched as</Label>
+        <Label>Launch command</Label>
         <dd className="min-w-0">
           <Copyable label="Copy the command" onCopy={copy(launch.command ?? launch.argv!.join(' '))}>
             {launch.argv
@@ -177,6 +177,11 @@ export function ToolImprovePanel({ facts, initialApproach = 'modify', home, onCo
               : <code className="block [overflow-wrap:anywhere]">{printableExact(launch.command!)}</code>}
           </Copyable>
         </dd>
+      </>}
+
+      {launch?.cwd && <>
+        <Label>Launch cwd</Label>
+        <dd className="min-w-0"><Copyable label="Copy the directory it was launched from" onCopy={copy(launch.cwd)}><MiddlePath path={launch.cwd} home={home} /></Copyable></dd>
       </>}
 
       <Label>Approach</Label>

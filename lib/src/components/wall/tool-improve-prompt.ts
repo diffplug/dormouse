@@ -8,6 +8,7 @@
  * shows them.
  */
 import type { ToolOrigin } from 'dor/commands/types';
+import { quotePosixArg } from 'dor/commands/shell-quote';
 import { printableExact } from 'dor/commands/terminal-text';
 import { isToolCommandArgv } from '../../lib/session-types';
 import { isToolParams, toolListIdentity } from './browser-surface';
@@ -15,8 +16,9 @@ import { toolHandlerName } from './tool-navigation';
 
 /** What the Tool was started with, as the launch resolved it: the argument list of
  *  a list `run` after substitution, the command the host typed (for a string `run`,
- *  the entry's literal shell text), and the canonical file or folder it was opened on. */
-export type ToolLaunchFacts = { argv?: readonly string[]; command?: string; target?: string };
+ *  the entry's literal shell text), the canonical file or folder it was opened on,
+ *  the directory it was launched from, and the arguments its caller passed. */
+export type ToolLaunchFacts = { argv?: readonly string[]; command?: string; target?: string; cwd?: string; inputs?: readonly string[] };
 
 /** Everything the prompt may say, and nothing else. */
 export type ToolImproveFacts = { surfaceId: string; launch?: ToolLaunchFacts } & (
@@ -49,6 +51,9 @@ function launchFacts(params: Record<string, unknown>): ToolLaunchFacts | undefin
     ...(isToolCommandArgv(params.toolArgv) ? { argv: [...params.toolArgv] } : {}),
     ...(typeof params.command === 'string' && params.command ? { command: params.command } : {}),
     ...(typeof params.toolTarget === 'string' && params.toolTarget ? { target: params.toolTarget } : {}),
+    // Prototype: no launch records these two yet; the stories' fixtures carry them.
+    ...(typeof params.toolCwd === 'string' && params.toolCwd ? { cwd: params.toolCwd } : {}),
+    ...(isToolCommandArgv(params.toolInputs) ? { inputs: [...params.toolInputs] } : {}),
   };
   return Object.keys(facts).length ? facts : undefined;
 }
@@ -66,7 +71,7 @@ function launchLines(launch: ToolLaunchFacts | undefined): string[] {
   if (!launch) return [];
   const started = launch.argv ? `It was started as ${launch.argv.map(code).join(' ')}, one code span per argument.`
     : launch.command ? `It was started as ${code(launch.command)}.` : null;
-  return started ? [started] : [];
+  return [...(started ? [started] : []), ...(launch.cwd ? [`It was started in ${code(launch.cwd)}.`] : [])];
 }
 
 /** Every prompt opens with it: the guide says how Dor Tools work, and how to see, drive, and reload this one. */
@@ -105,41 +110,30 @@ function factLines(facts: ToolImproveFacts, approach: ToolImproveApproach): stri
   }
 }
 
-const CONFIRM = '2. Look at the copy\'s terminal and page, and confirm it shows the problem I describe below. If it does not, stop and tell me what you see.';
+/** The one command that starts a second copy as this one was started, or null where
+ *  nothing recorded says how. A named Tool goes back through its entry, so the copy has
+ *  its renderer and port strategy and picks up an edit to the entry: `--fresh` past its
+ *  key, `--global` for the user file. An anonymous one repeats its command, and never dedupes. */
+function reproduceCommand(facts: ToolImproveFacts): string | null {
+  const { argv, cwd, inputs = [], target } = facts.launch ?? {};
+  const at = cwd ? ['--cwd', cwd] : [];
+  const words = facts.kind === 'builtin' ? target && ['dor', 'open', '--fresh', '--tool', facts.name, target]
+    : facts.kind === 'anonymous' ? argv && ['dor', 'tool', ...at, '--', ...argv]
+      : ['dor', 'tool', '--fresh', ...(facts.kind === 'user' ? ['--global'] : []), ...at, facts.name, ...(inputs.some(input => input.startsWith('-')) ? ['--'] : []), ...inputs];
+  return words ? words.map(quotePosixArg).join(' ') : null;
+}
 
-/** Steps that recreate the user's situation in a second copy, using only what `dor`
- *  offers today: `--fresh` past a key, `--global` for the user file, `--cwd` for the
- *  directory it started in, and an anonymous launch, which never dedupes. */
 function reproduceLines(facts: ToolImproveFacts): string[] {
-  const { argv, target } = facts.launch ?? {};
   const keep = `leave the one in Surface ${code(facts.surfaceId)} as it is`;
-  const lead = `Before changing anything, reproduce my situation in a second copy of this Tool, and ${keep}:`;
-  const prints = 'it prints the copy\'s Surface id.';
-  const dir = 'DIR the `cwd` that `dor list --json` shows for it';
-  const fix = '3. Then change the Tool, restart or relaunch the copy as `dor skill tools` explains, and show me the fix in the copy.';
-  if (facts.kind === 'builtin') {
-    if (!target) return [`Before changing anything, tell me how to reproduce my problem, and ${keep}: nothing records what it was opened on, so no command starts a second copy of it.`];
-    return [
-      lead,
-      `1. Open the same file in a second copy with \`dor open --fresh --tool NAME FILE\`, NAME being ${code(facts.name)} and FILE ${code(target)}. \`--fresh\` opens another copy although this one is open; ${prints}`,
-      CONFIRM,
-      '3. Then write the change as a user Tool of my own, and show me the fix by opening the same file in it the same way, NAME being your Tool\'s. If the fix belongs in Dormouse instead, put these steps in the issue.',
-    ];
-  }
-  if (facts.kind === 'anonymous') {
-    const args = argv ? 'ARGS the arguments above, each quoted for your shell' : 'ARGS the command `dor list --json` shows for it';
-    return [lead, `1. Start the copy with \`dor tool --cwd DIR -- ARGS\`, ${dir} and ${args}. An anonymous Tool has no identity, so this always starts another; ${prints}`, CONFIRM, fix];
-  }
-  const user = facts.kind === 'user';
-  const imported = facts.origin?.entry !== undefined ? ' (its name in my user file, not its entry in the file it is imported from)' : '';
-  const inputs = target ? { form: ' FILE', give: `, and FILE ${code(target)}` }
-    : argv ? { form: ' INPUTS', give: ', and INPUTS the inputs it was given: the arguments above that its entry\'s `run` list does not supply itself, each quoted for your shell' }
-      : { form: '', give: ' (its `run` is a string, which takes no inputs)' };
+  const command = reproduceCommand(facts);
+  if (!command) return [`Before changing anything, tell me how to reproduce my problem, and ${keep}: nothing records how it was started, so no command starts a second copy of it.`];
+  const builtin = facts.kind === 'builtin';
   return [
-    lead,
-    `1. Start the copy with \`dor tool --fresh${user ? ' --global' : ''} --cwd DIR NAME${inputs.form}\`, NAME being ${code(facts.name)}${imported}, ${dir}${inputs.give}. \`--fresh\` starts another copy although this one is running${user ? ', and `--global` finds it in my user file even where a project Tool has the same name' : ''}; ${prints}`,
-    CONFIRM,
-    fix,
+    `Before changing anything, reproduce my situation in a second copy of this Tool, and ${keep}:`,
+    `1. Start the copy with ${code(command)}, which prints its Surface id.${facts.kind === 'anonymous' ? '' : ' Keep `--fresh`: without it the command reveals the running one instead.'}`,
+    '2. Look at the copy\'s terminal and page, and confirm it shows the problem I describe below. If it does not, stop and tell me what you see.',
+    builtin ? '3. Then write the change as a user Tool of my own, and show me the fix by opening the same file in it. If the fix belongs in Dormouse instead, put these steps in the issue.'
+      : '3. Then change the Tool, restart or relaunch the copy as `dor skill tools` explains, and show me the fix in the copy.',
   ];
 }
 
