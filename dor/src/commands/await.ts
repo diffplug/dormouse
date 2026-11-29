@@ -223,6 +223,8 @@ function formatDuration(waitedMs: number): string {
 }
 
 function parseUntil(input: string): AwaitUntil {
+  // `quiet` is the 2.0.0 name for `rest`; scripts and taught agents still send it.
+  if (input === 'quiet') return 'rest';
   if (input === 'rest' || input === 'exit') return input;
   throw new SyntaxError(`invalid --until '${input}' (expected rest or exit)`);
 }

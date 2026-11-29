@@ -201,6 +201,7 @@ Where `stricli` cannot express a shape, a command may declare narrow, snapshot-t
 - `ensure` against an unintegrated shell other than `cmd.exe` times out and closes the temporary Surface.
 - `list` **owns every Workspace read**.
 - Every command exits 1 on a usage or target error; besides 0, only `await` (2, 3; help) and the browser providers ([Browser Surface Addressing](#browser-surface-addressing)) use others. `await` prints no terminal text (rationale).
+- **`await --until quiet` must keep parsing as `rest`**, its name in 2.0.0.
 
 `list --json` carries Host identity and runtime paths but **never the control socket**. **Consumers must gate on `has_terminal` / `has_browser`, not `kind`**, the capability vocabulary commands also use in target errors.
 

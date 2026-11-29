@@ -1048,6 +1048,10 @@ test('await sends the request to the host', async () => {
   const custom = awaitClient({ outcome: 'resolved', cause: 'done', waitedMs: 0 });
   await runCli(['await', 'surface:2', '--until', 'rest', '--timeout', '30'], { client: custom });
   assert.equal(custom.requests[0].request.timeoutMs, 30_000);
+
+  const legacy = awaitClient({ outcome: 'resolved', cause: 'done', waitedMs: 0 });
+  await runCli(['await', 'surface:2', '--until', 'quiet'], { client: legacy });
+  assert.equal(legacy.requests[0].request.until, 'rest');
 });
 
 test('await requires a valid --until', async () => {
