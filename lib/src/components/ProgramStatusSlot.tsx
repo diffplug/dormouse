@@ -14,10 +14,10 @@ export function programPhaseLabel(phase: Exclude<ProgramPhase, null>, kind: Bloc
  */
 export function ProgramStatusSlot({ phase, kind = null, className }: { phase: ProgramPhase; kind?: BlockedKind | null; className?: string }) {
   if (phase === null) return null;
-  const props = { role: 'img', 'aria-label': programPhaseLabel(phase, kind), size: 12 } as const;
+  const props = { role: 'img', 'aria-label': programPhaseLabel(phase, kind) } as const;
   return phase === 'working'
-    ? <CircleNotchIcon {...props} weight="bold" className={clsx('shrink-0 animate-spin motion-reduce:animate-none', className)} />
-    : <WarningOctagonIcon {...props} weight="fill" className={clsx('shrink-0', className)} />;
+    ? <CircleNotchIcon {...props} size={12} weight="bold" className={clsx('shrink-0 animate-spin motion-reduce:animate-none', className)} />
+    : <WarningOctagonIcon {...props} size={15} weight="fill" className={clsx('shrink-0', className)} />;
 }
 
 /** A notification's first line: a program's status leads with its fixed phrase, never the program's text. */
