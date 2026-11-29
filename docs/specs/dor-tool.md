@@ -1,7 +1,7 @@
 # Dor Tools
 
 > - See `docs/specs/glossary.md` for Surface / Session / Pane / Door vocabulary.
-> - Owns tool designation, configuration, trust workflow, serving, naming, and command lifecycle. Browser chrome belongs to `docs/specs/dor-browser.md`; helpers belong to `docs/specs/terminal-context.md`; the built-in Tools themselves to `docs/specs/dor-tools-builtin.md`; the integration library to `docs/specs/dor-tools-lib.md`; the audited local boundaries to `docs/specs/security-local.md` → Dor Tool configuration.
+> - Owns tool designation, configuration, trust workflow, serving, naming, and command lifecycle. Browser chrome belongs to `docs/specs/dor-browser.md`; aux terminals belong to `docs/specs/terminal-context.md`; the built-in Tools themselves to `docs/specs/dor-tools-builtin.md`; the integration library to `docs/specs/dor-tools-lib.md`; the audited local boundaries to `docs/specs/security-local.md` → Dor Tool configuration.
 
 ## Availability
 
@@ -73,7 +73,7 @@ A repo-local named Tool runs only after a recorded grant; anonymous command invo
 3. A grant comes only from the approval controls in Dormouse chrome. The prompt names the proposed command and is not itself executable terminal content (rationale).
 4. **Must require `trust-recorded` before re-resolving the named entry**, staging the resolved command, renderer, port strategy, key, and target before exposing its terminal. A rejected grant keeps the approval with its error; a failed re-resolution keeps it with its error and no PTY, offering Retry (lookup only) and Close (permission kept). A closed approval never starts later or shows a stale error.
 5. **Must recheck the resolved key before launching an approved Tool**, honoring its original `--fresh` intent. A now-redundant approval closes before the match is revealed or restarted; a failed closure retains the approval and sends no command.
-6. **Must close a declined approval through the ordinary close coordinator and record no denial**; a helper refusal may retain the pane (rationale).
+6. **Must close a declined approval through the ordinary close coordinator and record no denial**; an aux terminal's refusal may retain the pane (rationale).
 7. **Must record each grant as its own atomically written file** under the host's state directory, so hosts sharing one never lock or merge; a host that supplies no state directory keeps grants in memory for that process only, never inventing a location the user cannot find to revoke.
 8. **Never content-hash grants or re-prompt solely because the config changed** (rationale).
 
@@ -130,7 +130,7 @@ Source of truth: `ToolPanel` in `lib/src/components/wall/ToolPanel.tsx`.
 
 A Tool is designated for one run of its command, not for the life of its Surface.
 
-**Must turn a Tool whose designated run ended into a plain terminal in place**: the user's Ctrl+C or quit, a crash, a failed boot, a suspend (the shell's prompt is the only signal; a resumed run is an ordinary terminal's, its announcements inert as [OSC 367](#osc-367) has them). Keep the Session id, Surface id, scrollback, and a user rename; retire the browser, announcements, and unsaved state ([Serving](#serving)); drop a preview mark. Only a finished run ends it: the designated command's, including one that starts and finishes in one output chunk, or any command once a host replacement has lapsed; booting, pending approval, and a takeover waiting for its prompt have ended nothing. It then persists as a terminal, keyed reuse never matches it, and Terminal Context gives it a helper (`docs/specs/terminal-context.md` → Tool context). (rationale)
+**Must turn a Tool whose designated run ended into a plain terminal in place**: the user's Ctrl+C or quit, a crash, a failed boot, a suspend (the shell's prompt is the only signal; a resumed run is an ordinary terminal's, its announcements inert as [OSC 367](#osc-367) has them). Keep the Session id, Surface id, scrollback, and a user rename; retire the browser, announcements, and unsaved state ([Serving](#serving)); drop a preview mark. Only a finished run ends it: the designated command's, including one that starts and finishes in one output chunk, or any command once a host replacement has lapsed; booting, pending approval, and a takeover waiting for its prompt have ended nothing. It then persists as a terminal, keyed reuse never matches it, and Terminal Context gives it an aux terminal (`docs/specs/terminal-context.md` → Tool context). (rationale)
 
 **Must keep the designation while the host replaces a run**: an in-place restart (idle keyed match, `dor ensure --restart`, approval match), a preview retarget with its kept or restored retypes ([Preview slot](#preview-slot)), and a reap's stop until rehydrate ([Reaping](#reaping)). One host hold both exempts the end here and silences its command-exit alert (`docs/specs/alert.md` → Command-exit Track). A replacement the host gives up on ends the run; so does a rehydrate's failed run (Error tier).
 
@@ -142,7 +142,7 @@ Source of truth: `useToolRunEnd` in `lib/src/components/wall/use-tool-run-end.ts
 
 A reap stops an idle Tool's Session, shell included; rehydrate starts it again in the same Surface, which keeps its leaf, Tool metadata, scrollback, rename, and alert, and reads as an exited Session meanwhile.
 
-**Must reap only a Tool whose running designated command declared itself safe to stop** with `dehydrate: true` in the run's latest `serve` ([OSC 367](#osc-367)): its args alone restart it, and a payload only adds fidelity. Clean or unreported state never qualifies (rationale). **Never reap a Tool** that reports unsaved changes, announced `persist: "never"`, is a marked preview slot or popped out, awaits approval or document navigation, has an auxiliary helper, is a pending kill (`docs/specs/reopen.md`), or belongs to a closing or transferring Workspace (rationale). **Never reap a Tool that took over its caller's shell** ([Take-over](#take-over)); a cold-restored one has its own shell (rationale).
+**Must reap only a Tool whose running designated command declared itself safe to stop** with `dehydrate: true` in the run's latest `serve` ([OSC 367](#osc-367)): its args alone restart it, and a payload only adds fidelity. Clean or unreported state never qualifies (rationale). **Never reap a Tool** that reports unsaved changes, announced `persist: "never"`, is a marked preview slot or popped out, awaits approval or document navigation, has an aux terminal, is a pending kill (`docs/specs/reopen.md`), or belongs to a closing or transferring Workspace (rationale). **Never reap a Tool that took over its caller's shell** ([Take-over](#take-over)); a cold-restored one has its own shell (rationale).
 
 **Must reap only after 30 minutes continuously out of sight and without PTY output** — Doored, in an inactive Workspace, or in a hidden webview (rationale): never on the minimize or switch itself, and never for memory pressure. The stop:
 
@@ -199,10 +199,10 @@ flowchart TD
   K -- yes --> M[existing or adopted]
   K -- no --> T{take-over holds?}
   T -- yes --> TO[run in caller: takeover]
-  T -- no --> SP[split, focus-neutral: created]
+  T -- no --> SP[split: created]
 ```
 
-**Must retain `dor tool` and `dor open` as Surface-producing commands on every supported host**, never routing them to a native editor (rationale). Generated help owns syntax and response types own shape.
+**Must retain `dor tool` and `dor open` as Surface-producing commands on every supported host**, never routing them to a native editor (rationale). Generated help owns syntax and response types own shape. CLI focus and acknowledgements follow `docs/specs/dor-cli.md` → "Focus intent" and "Command state".
 
 **Must answer `dor tool --list` from the files `dor tool <name>` resolves from the same directory, executing nothing.** A project lists without a grant and reports whether it has one. Each entry carries the comment block directly above it as its description, and a user Tool hidden by a same-named project Tool is `shadowed`. A malformed file fails the listing as it fails lookup. Bare, `dor tool` picks or lists one ([Choosing a Tool](#choosing-a-tool)).
 
@@ -278,11 +278,11 @@ Source of truth: `surface.tool` in `lib/src/components/wall/use-dor-control.ts`;
 flowchart TD
   Q{--preview?}
   Q -- yes --> P1{pinned Tool with resolved key?}
-  P1 -- yes --> EX1[reveal, focus-neutral: existing]
+  P1 -- yes --> EX1[reveal: existing]
   P1 -- no --> P2{slot?}
   P2 -- no --> NEW[new slot: created]
   P2 -- yes --> P3{slot shows same Tool and target?}
-  P3 -- running --> EX2[reveal, focus-neutral: existing]
+  P3 -- running --> EX2[reveal: existing]
   P3 -- not running --> RR[re-run: adopted]
   P3 -- no --> P4{asked from slot's Session?}
   P4 -- yes --> PIN[pin slot, new slot: created]
@@ -299,10 +299,10 @@ flowchart TD
   A4 -- no --> RTP[retarget, pin: retargeted]
 ```
 
-- **Must retarget in place**: interrupt the slot's command with Ctrl+C, then type the new Tool's command, quoted for the slot's shell, in the slot's directory, retaining the Session id, Surface id, terminal, and a user rename; the new Tool may differ. The old command's browser, announcements, and unsaved state retire at once ([Serving](#serving)); a Door slot reattaches focus-neutrally. Slot Tools should exit on Ctrl+C (`less -K`, `glow`).
+- **Must retarget in place**: interrupt the slot's command with Ctrl+C, then type the new Tool's command, quoted for the slot's shell, in the slot's directory, retaining the Session id, Surface id, terminal, and a user rename; the new Tool may differ. The old command's browser, announcements, and unsaved state retire at once ([Serving](#serving)); a Door slot reattaches. Slot Tools should exit on Ctrl+C (`less -K`, `glow`).
 - **Must pin a slot whose occupant outlives a short grace after the interrupt** and place the launch as if there were no slot (rationale); a slot pinned meanwhile gets its previous command typed again, and the launch is placed likewise unless superseded.
 - **Must let the newest preview in a Workspace supersede older ones** not yet past lookup or interrupt, which answer `superseded` with the slot's handle, or an error while there is no slot (rationale). A kept slot, or a run an abandoned retarget interrupted and nothing replaced, gets its command typed again when its prompt comes late (rationale). **Never retype a Surface the user has typed into since the interrupt**, one a newer command or retarget has taken, or one going away with its Workspace.
-- **Never let a preview take over its caller or become a Door.** A new slot splits focus-neutrally from `--surface` when given, else from the slot pinned last while it is a visible pane of the Workspace, else from the caller (rationale). `--preview` rejects `--fresh` and `--minimize`.
+- **Never let a preview take over its caller or become a Door.** A new slot splits from `--from` when given, else from the slot pinned last while it is a visible pane of the Workspace, else from the caller (rationale). `--preview` rejects `--fresh` and `--minimize`.
 - **Must exclude a marked slot from keyed dedupe.** It keeps its key, which counts once pinned, so pinning only clears the mark.
 - **Must pin at once when the slot's Tool reports unsaved changes** ([Unsaved changes](#unsaved-changes)); clean and unreported state never pin. A double-click on its Pane header, or Keep open in its terminal context, pins too (`docs/specs/layout.md` → Pane header). **Never pin on keyboard input or focus** (rationale).
 - **Must pin without restarting when a launch without `--preview` resolves the slot's running Tool and target.**
@@ -320,7 +320,7 @@ Source of truth: `beginPreviewSwitch` in `lib/src/components/wall/use-dor-contro
 **Must open a local `file:` `OSC 8` link as a `dor open` from the Session showing it**: a click previews, a double-click's second click pins, and later clicks of that burst do nothing (rationale). The request carries the URL ([Declaring tools](#declaring-tools)) and the Session's local CWD, else the target's directory.
 
 - **Must send a link to the confirmation dialog unless its display text names its target**: trimmed, with at most one trailing `ls -F` classifier removed, the text equals the decoded path or a whole-component suffix of it, case-sensitively — `x/README.md` names `/x/README.md`, `EADME.md` does not (rationale). A host that is not a plain name, or a control character in the decoded path, sends it there too. The dialog belongs to `docs/specs/mouse-and-clipboard.md` -> "OSC 8 hyperlinks".
-- **Must ask in the external-link dialog before a link's resolved target opens as a page that runs its own script**, as [Document navigation](#document-navigation) does; a cancel opens nothing further, and a double-click's pin replaces its preview's question (rationale).
+- **Must ask in the external-link dialog before a link's resolved target opens as a page that runs its own script**, as [Document navigation](#document-navigation) does, including a dialog fallback's selected viewer; a cancel opens nothing further, and a double-click's pin replaces its preview's question (rationale).
 - **Must fall back to the dialog when the open fails**, a superseded preview or a declined question excepted — its status, or its error while there is no slot. A double-click's pin never reopens the dialog its failed preview opened. A host without Tool operations sends every link to the dialog.
 - **Must open a confirmed `file:` link as a pinned `dor open` from its originating Session**, with the CWD captured at the click, never through the system URL opener; a closed source or a host without Tool operations reports an error.
 - **Must offer it the `tool.openHandlers` answer as [Choosing a file](#choosing-a-file) does.**
@@ -330,7 +330,7 @@ Source of truth: `activateTerminalLink` in `lib/src/lib/terminal-link-activation
 
 ## Take-over
 
-**Must run a standalone `dor tool` or `dor open` invocation in its calling pane when every takeover condition holds**, after the earlier rungs of [CLI](#cli) (rationale). Helper callers follow `docs/specs/dor-cli.md` → Helper callers and targets.
+**Must run a standalone `dor tool` or `dor open` invocation in its calling pane when every takeover condition holds**, after the earlier rungs of [CLI](#cli) (rationale). Aux terminal callers follow `docs/specs/dor-cli.md` → Aux callers and targets.
 
 | Condition | Required state |
 | --- | --- |
@@ -338,8 +338,8 @@ Source of truth: `activateTerminalLink` in `lib/src/lib/terminal-link-activation
 | Caller | Visible pane of the active Workspace; integrated plain terminal (not an existing Tool); not closing or dying |
 | Command line | OSC 633 reports the invocation alone; compound shell syntax rejects takeover |
 | Directory | Resolved Tool CWD equals the caller's reported CWD |
-| Placement | Neither `--surface` nor `--minimize` supplied |
-| Helper | No existing auxiliary helper; preserve it by splitting |
+| Placement | Neither `--from` nor `--minimize` supplied |
+| Aux terminal | No existing aux terminal; preserve it by splitting |
 | Quoting | A cmd or PowerShell caller's argv has a Windows-portable form |
 
 A taken-over Surface is a Tool for one run ([Run end](#run-end)), in the caller's own shell ([Reaping](#reaping)): once that run ends, a later invocation from its prompt takes the plain terminal over afresh.
@@ -360,7 +360,7 @@ sequenceDiagram
 
 **Must answer `takeover` before waiting for the calling shell's prompt**: the answer promises placement, not command startup.
 
-- **Must leave the caller unchanged on prompt timeout or cancellation**, rechecking transfer/closing state, pane membership, CWD, kind, and helper presence after the wait. **Must complete an accepted takeover after switching Workspaces** without changing the active Workspace (rationale).
+- **Must leave the caller unchanged on prompt timeout or cancellation**, rechecking transfer/closing state, pane membership, CWD, kind, and aux terminal presence after the wait. **Must complete an accepted takeover after switching Workspaces** without changing the active Workspace (rationale).
 - **Must retain the Session id, Surface id, scrollback, and any user rename** through the transformation.
 - **Must report an error when the caller is its own keyed match and that match is not running**, instead of reporting a misleading `existing` result.
 - **May interleave user keystrokes arriving between the prompt and command injection.**

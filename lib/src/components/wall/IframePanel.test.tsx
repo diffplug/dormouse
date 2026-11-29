@@ -4,13 +4,16 @@
 import { act, StrictMode, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { FakePtyAdapter, setPlatform } from '../../lib/platform';
+import { FakePtyAdapter, getPlatform, setPlatform } from '../../lib/platform';
 import type { PlatformAdapter } from '../../lib/platform/types';
 import type { PaneProps } from './pane-props';
+import { runInNewContext } from 'node:vm';
+import { iframeShim } from '../../host/iframe-proxy-rewrite';
 import { IframePanel } from './IframePanel';
 import { getAgentBrowserScreenController } from './agent-browser-screen';
 import { PaneWriteContext, WallActionsContext, type PaneWriteActions, type WallActions } from './wall-context';
-import { installBrowserHost, stubWallActions as stubActions } from './wall-test-utils';
+import { installBrowserHost, installPaneWebview, stubWallActions as stubActions } from './wall-test-utils';
+import { rememberBrowserProvider } from './BrowserProviderSwitch';
 import { confirmToolEditorsClose, decideEditorClose, getEditorClosePrompt } from '../../lib/tool-editor';
 import { resetToolDirty } from '../../lib/tool-dirty-store';
 import type { BurrowLink } from '../../lib/platform/types';
@@ -328,6 +331,8 @@ describe('IframePanel', () => {
         origin: PROXY, data: { __dormouse: 'location', url: PROXY + path, loaded: true },
       }));
     });
+    // Each resolved frame first reports the document it loaded.
+    await observe('/app');
     await observe('/other?q=1#part');
     const original = container.querySelector('iframe');
     setTitle.mockClear();
@@ -336,6 +341,7 @@ describe('IframePanel', () => {
     expect(container.querySelector('iframe')!.src).toBe(PROXY + '/other?q=1#part');
     expect(container.querySelector('iframe')).not.toBe(original);
     expect(setTitle).not.toHaveBeenCalled();
+    await observe('/other?q=1#part');
 
     await observe('/third');
     await act(async () => chrome().chromeActions.back());
@@ -345,6 +351,97 @@ describe('IframePanel', () => {
     await act(async () => chrome().chromeActions.back());
     await act(async () => chrome().chromeActions.back());
     expect(chrome().chrome().url).toBe('http://example.test/app');
+  });
+
+  it('replaces an entry with where the server redirected it, so Back reaches the page before', async () => {
+    const { platform } = installBrowserHost();
+    platform.createIframeProxyUrl = vi.fn<CreateIframeProxyUrl>(async (url) => ({ ok: true as const, url: url.replace('http://example.test', PROXY) }));
+    await renderPanel(stubActions(), paneProps('iframe-redirect'), vi.fn());
+    const chrome = () => getAgentBrowserScreenController('iframe-redirect')!;
+    const loaded = async (path: string) => act(async () => {
+      window.dispatchEvent(new MessageEvent('message', {
+        origin: PROXY, data: { __dormouse: 'location', url: PROXY + path, loaded: true },
+      }));
+    });
+    await loaded('/app');
+    await act(async () => chrome().chromeActions.navigate('http://example.test/docs'));
+    // The server answers /docs with a redirect to /docs/.
+    await loaded('/docs/');
+    expect(chrome().chrome().url).toBe('http://example.test/docs/');
+    await act(async () => chrome().chromeActions.back());
+    expect(chrome().chrome().url).toBe('http://example.test/app');
+  });
+
+  describe('a page moving through its own history', () => {
+    const render = async (id: string) => {
+      const { platform } = installBrowserHost();
+      platform.createIframeProxyUrl = vi.fn<CreateIframeProxyUrl>(async (url) => ({ ok: true as const, url: url.replace('http://example.test', PROXY) }));
+      await renderPanel(stubActions(), paneProps(id), vi.fn());
+      const chrome = () => getAgentBrowserScreenController(id)!;
+      const report = async (path: string, extra: Record<string, unknown>) => act(async () => {
+        window.dispatchEvent(new MessageEvent('message', { origin: PROXY, data: { __dormouse: 'location', url: PROXY + path, ...extra } }));
+      });
+      const url = () => chrome().chrome().url.replace('http://example.test', '');
+      const back = async () => act(async () => chrome().chromeActions.back());
+      const forward = async () => act(async () => chrome().chromeActions.forward());
+      await report('/app', { loaded: true });
+      return { report, url, back, forward };
+    };
+
+    it('replaces the current entry on a replaceState report', async () => {
+      const { report, url, back } = await render('iframe-replace');
+      await report('/a', { nav: 'push' });
+      await report('/a?page=2', { nav: 'replace' });
+      expect(url()).toBe('/a?page=2');
+      await back();
+      expect(url()).toBe('/app');
+      await back();
+      expect(url()).toBe('/app');
+    });
+
+    // The page's own Back to an earlier document loads it anew; its shim's
+    // load report, run here as the shipped shim, says it was a traversal.
+    it('moves back when the page loads an earlier entry by traversal', async () => {
+      const { report, url, forward } = await render('iframe-traverse-load');
+      await report('/a', { nav: 'push' });
+      await act(async () => {
+        runInNewContext(iframeShim('http://app.test'), {
+          window: { parent: { postMessage(data: unknown, target: string) {
+            if (target === PROXY) window.dispatchEvent(new MessageEvent('message', { origin: PROXY, data }));
+          } } },
+          location: { origin: PROXY, href: `${PROXY}/app` },
+          document: { readyState: 'complete', documentElement: null, body: null, hasFocus: () => false },
+          history: {},
+          performance: { getEntriesByType: () => [{ type: 'back_forward' }] },
+          addEventListener: () => {},
+          setTimeout: (run: () => void) => { run(); return 0; },
+          URL,
+        });
+      });
+      expect(url()).toBe('/app');
+      await forward();
+      expect(url()).toBe('/a');
+    });
+
+    it('moves to the entry a popstate names and keeps Forward', async () => {
+      const { report, url, back, forward } = await render('iframe-traverse');
+      await report('/a', { nav: 'push' });
+      await report('/b', { nav: 'push' });
+      await report('/a', { nav: 'traverse' });
+      expect(url()).toBe('/a');
+      await forward();
+      expect(url()).toBe('/b');
+      await back();
+      await back();
+      expect(url()).toBe('/app');
+    });
+
+    it('keeps the latest 50 entries', async () => {
+      const { report, url, back } = await render('iframe-cap');
+      for (let i = 1; i <= 50; i++) await report(`/p${i}`, { nav: 'push' });
+      for (let i = 0; i < 50; i++) await back();
+      expect(url()).toBe('/p1');
+    });
   });
 
   it('reloads a raw frame even when its URL is unchanged', async () => {
@@ -563,7 +660,7 @@ describe('iframe failures offer a way out', () => {
       expect(banner()?.textContent).toContain('Dormouse can’t follow this page');
 
       await act(async () => { button('Open in agent-browser')!.click(); });
-      expect(onSwapRenderMode).toHaveBeenCalledWith('iframe-uninstrumented', 'agent-browser-screencast');
+      expect(onSwapRenderMode).toHaveBeenCalledWith('iframe-uninstrumented', 'agent-browser-screencast', { mode: 'pane-sync' });
 
       const resolved = vi.mocked(platform.createIframeProxyUrl).mock.calls.length;
       await act(async () => { button('Reload')!.click(); });
@@ -652,7 +749,27 @@ describe('iframe failures offer a way out', () => {
     expect(container.textContent).toContain('Can’t frame this URL — the embedded view frames http:// pages only.');
     expect(container.textContent).toContain('dor agent-browser open https://example.com/');
     await act(async () => { button('Open in agent-browser')!.click(); });
-    expect(onSwapRenderMode).toHaveBeenCalledWith('iframe-https', 'agent-browser-screencast');
+    expect(onSwapRenderMode).toHaveBeenCalledWith('iframe-https', 'agent-browser-screencast', { mode: 'pane-sync' });
+
+    // The remembered provider is the one offered.
+    rememberBrowserProvider('playwright');
+    try {
+      await act(async () => { root.render(<></>); });
+      await act(async () => {
+        root.render(
+          <PaneWriteContext.Provider value={{ updateParams: () => {}, setTitle: () => {} }}>
+            <WallActionsContext.Provider value={stubActions({ onSwapRenderMode })}>
+              <IframePanel id="iframe-https-pw" title="t" params={{ url: 'https://example.com/' }} />
+            </WallActionsContext.Provider>
+          </PaneWriteContext.Provider>,
+        );
+      });
+      expect(container.textContent).toContain('dor playwright open https://example.com/');
+      await act(async () => { button('Open in playwright')!.click(); });
+      expect(onSwapRenderMode).toHaveBeenLastCalledWith('iframe-https-pw', 'playwright-screencast', { mode: 'pane-sync' });
+    } finally {
+      rememberBrowserProvider('agent-browser');
+    }
 
     // A host that cannot launch one keeps only the command.
     proxyPlatform({ ok: false, reason: 'scheme' }, false);
@@ -668,6 +785,36 @@ describe('iframe failures offer a way out', () => {
     });
     expect(button('Open in agent-browser')).toBeUndefined();
     expect(container.textContent).toContain('dor agent-browser open https://example.com/');
+  });
+
+  it('offers the webview, and names dor webview, on an unproxyable url where the host has pane webviews', async () => {
+    const onSwapRenderMode = vi.fn();
+    installPaneWebview(proxyPlatform({ ok: false, reason: 'scheme', detail: 'the embedded view frames http:// pages only' }));
+    await act(async () => {
+      root.render(
+        <PaneWriteContext.Provider value={{ updateParams: () => {}, setTitle: () => {} }}>
+          <WallActionsContext.Provider value={stubActions({ onSwapRenderMode })}>
+            <IframePanel id="iframe-https" title="t" params={{ url: 'https://example.com/' }} />
+          </WallActionsContext.Provider>
+        </PaneWriteContext.Provider>,
+      );
+    });
+    expect(container.textContent).toContain('or run dor webview https://example.com/');
+    expect(button('Open in agent-browser')).toBeUndefined();
+    await act(async () => { button('Open in webview')!.click(); });
+    expect(onSwapRenderMode).toHaveBeenCalledExactlyOnceWith('iframe-https', 'webview');
+  });
+
+  it('holds a new-tab prompt back while its pane is out of sight', async () => {
+    proxyPlatform();
+    const props = paneProps('iframe-parked');
+    await renderPanel(stubActions(), { ...props, parked: true });
+    await act(async () => {
+      window.dispatchEvent(new MessageEvent('message', { origin: PROXY, data: { __dormouse: 'open-window', url: `${PROXY}/docs` } }));
+    });
+    expect(button('Open in new pane')).toBeUndefined();
+    await renderPanel(stubActions(), props);
+    expect(button('Open in new pane')).toBeDefined();
   });
 
   it('opens a new https:// tab in agent-browser instead of an iframe that would refuse it', async () => {
@@ -688,6 +835,14 @@ describe('iframe failures offer a way out', () => {
     await openWindow(`${PROXY}/docs`);
     await act(async () => { button('Open in new pane')!.click(); });
     expect(onOpenBrowserPane).toHaveBeenLastCalledWith('iframe-newtab', 'http://example.test/docs');
+
+    // Where the host has pane webviews, the Wall opens it in one.
+    installPaneWebview(getPlatform());
+    await openWindow('https://accounts.example/login');
+    expect(button('Open in agent-browser')).toBeUndefined();
+    expect(container.textContent).toContain('It is an https:// page, and the embedded view frames http:// pages only.');
+    await act(async () => { button('Open in webview')!.click(); });
+    expect(onOpenBrowserPane).toHaveBeenLastCalledWith('iframe-newtab', 'https://accounts.example/login');
   });
 });
 
@@ -782,8 +937,9 @@ describe('external origins', () => {
   }
 
   /** A pane under {@link policyHost}, whose param writes land back in its props. */
-  async function renderGated(url: string, actions: WallActions = stubActions(), policy: NetworkPolicy = { level: 'nothing', allowed: ['10.8.0.0/24'], autoUpdate: false }) {
+  async function renderGated(url: string, actions: WallActions = stubActions(), policy: NetworkPolicy = { level: 'nothing', allowed: ['10.8.0.0/24'], autoUpdate: false }, webviews = false) {
     const platform = installBrowserHost().platform;
+    if (webviews) installPaneWebview(platform);
     const host = policyHost(platform, policy);
     const openExternal = vi.fn();
     platform.openExternal = openExternal;
@@ -875,6 +1031,15 @@ describe('external origins', () => {
     expect(container.textContent).toContain('Website on the internet');
     expect(Array.from(container.querySelectorAll('button')).map((b) => b.textContent?.trim()))
       .toEqual(['Open in agent-browser', 'Open in browser', 'Cancel']);
+  });
+
+  it('offers the webview first where the host has pane webviews', async () => {
+    const onSwapRenderMode = vi.fn();
+    await renderGated(`${EXTERNAL}/guide`, stubActions({ onSwapRenderMode }), undefined, true);
+    expect(Array.from(container.querySelectorAll('button')).map((b) => b.textContent?.trim()))
+      .toEqual(['Open in webview', 'Open in agent-browser', 'Open in browser', 'Cancel']);
+    await act(async () => { button('Open in webview')!.click(); });
+    expect(onSwapRenderMode).toHaveBeenCalledExactlyOnceWith('iframe-external', 'webview');
   });
 
   it('offers no Allow for a private network this computer is not on, naming Settings instead', async () => {

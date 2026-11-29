@@ -1,3 +1,4 @@
+import type { PtyInputEvent } from '../../dor/src/input-events';
 import type { BrowserResult } from '../../lib/src/lib/platform/browser-automation';
 import type { TerminalContextRequest, TerminalContextInfo } from '../../lib/src/lib/terminal-context-types';
 import type { TerminalSemanticEvent } from '../../lib/src/lib/terminal-state';
@@ -13,12 +14,15 @@ import type { ManagedVoiceStatus } from '../../lib/src/lib/platform/managed-voic
 export type WebviewMessage =
   | { type: 'pty:context'; request: TerminalContextRequest; requestId: string }
   | { type: 'pty:spawn'; id: string; options?: SpawnPtyOptions }
-  | { type: 'pty:input'; id: string; data: string; paced?: boolean; userInput?: true; launch?: true }
+  | { type: 'pty:cancelInput'; id: string; inputId: string }
+  | { type: 'pty:sendInput'; id: string; inputId: string; events: PtyInputEvent[]; requestId: string }
+  | { type: 'pty:input'; id: string; data: string; userInput?: true; launch?: true }
   | { type: 'pty:resize'; id: string; cols: number; rows: number }
+  // The webview parsed `chars` of the id's live output (docs/specs/transport.md
+  // -> "Output flow control"). `chars` is validated host-side.
+  | { type: 'pty:ack'; id: string; chars: number }
   | { type: 'pty:kill'; id: string }
-  | { type: 'pty:getCwd'; id: string; requestId?: string }
   | { type: 'pty:getCwds'; ids: string[]; requestId?: string }
-  | { type: 'pty:getOpenPorts'; id: string; requestId?: string }
   | { type: 'pty:getOpenPortsMany'; ids: string[]; requestId?: string }
   | { type: 'surface:reserveIds'; count: number; floor: number; requestId: string }
   | { type: 'clipboard:readFiles'; requestId: string }
@@ -52,6 +56,7 @@ export type WebviewMessage =
 
 // Messages from extension host → webview
 export type ExtensionMessage =
+  | { type: 'pty:inputDone'; requestId: string; delivered?: true; error?: string }
   | { type: 'pty:contextResult'; result: TerminalContextInfo; requestId: string }
   // `textData` is the chunk with string-control payloads removed, for the
   // prompt heuristic. Omitted when it would equal `data` — the common case —
@@ -67,9 +72,7 @@ export type ExtensionMessage =
   | { type: 'terminal:clientInput'; id: string }
   | { type: 'pty:list'; ptys: PtyInfo[] }
   | { type: 'pty:replay'; id: string; data: string }
-  | { type: 'pty:cwd'; id: string; cwd: string | null; requestId?: string }
   | { type: 'pty:cwds'; cwds: Record<string, string | null>; requestId?: string }
-  | { type: 'pty:openPorts'; id: string; ports: OpenPort[]; requestId?: string }
   | { type: 'pty:openPortsMany'; ports: Record<string, OpenPort[]>; requestId?: string }
   | { type: 'surface:reservedIds'; ids: string[]; requestId: string }
   | { type: 'clipboard:files'; paths: string[] | null; requestId: string }

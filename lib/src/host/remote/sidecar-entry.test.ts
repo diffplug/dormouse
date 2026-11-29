@@ -26,6 +26,7 @@ import { createAlertClient } from '../alert-client';
 import type { AlertStateDetail } from '../../lib/platform/types';
 import { DEFAULT_MANAGED_VOICE_ID, MANAGED_VOICES } from '../../lib/platform/managed-voice-types';
 import { openSequence } from 'dor-tools-lib/osc';
+import { PTY_HIGH_WATERMARK_CHARS, PTY_LOW_WATERMARK_CHARS } from '../../lib/pty-flow';
 
 // A stock Hosted build: the test runner bakes no define, which reads as self-host.
 vi.mock('../relay-origin', async (importOriginal) => {
@@ -728,7 +729,7 @@ describe('the sidecar host', () => {
   let out: Array<{ event: string; data: unknown }>;
   /** Each PTY-manager call, with the Session's alert state as the call landed. */
   let calls: Array<{ op: string; args: unknown[]; state?: Pick<AlertState, 'status' | 'todo'> }>;
-  /** Run inside `mgr.spawn`, as `pty-core` reports a helper decision there. */
+  /** Run inside `mgr.spawn`, as `pty-core` reports an aux terminal decision there. */
   let duringSpawn: ((id: string) => void) | null;
 
   const stateOf = (id: unknown) => {
@@ -761,6 +762,9 @@ describe('the sidecar host', () => {
         resize: record('resize', true),
         kill: record('kill'),
         list: record('list'),
+        mark: record('mark'),
+        pause: record('pause'),
+        resume: record('resume'),
         hasPty: () => true,
       },
     });
@@ -795,20 +799,20 @@ describe('the sidecar host', () => {
     ]);
   });
 
-  it('keeps a helper `pty-core` reports at its spawn inert', () => {
-    duringSpawn = (id) => host.alerts.setHelper(id, true);
-    host.handleCommand('pty:spawn', { id: 'helper-1', options: { helper: { parentId: 'pty-1' } } });
-    host.alerts.notifyFromProtocol('helper-1', REPORT);
-    expect(states('helper-1')).toEqual([]);
+  it('keeps an aux terminal `pty-core` reports at its spawn inert', () => {
+    duringSpawn = (id) => host.alerts.setAux(id, true);
+    host.handleCommand('pty:spawn', { id: 'aux-1', options: { aux: { parentId: 'pty-1' } } });
+    host.alerts.notifyFromProtocol('aux-1', REPORT);
+    expect(states('aux-1')).toEqual([]);
   });
 
   it('acknowledges human input before its write, and nothing else that is written', () => {
     host.alerts.notifyFromProtocol('pty-1', REPORT);
-    host.handleCommand('pty:input', { id: 'pty-1', data: '\x1b[I', paced: true });
+    host.handleCommand('pty:input', { id: 'pty-1', data: '\x1b[I' });
     host.handleCommand('pty:input', { id: 'pty-1', data: 'y', userInput: true });
     expect(calls).toEqual([
-      { op: 'write', args: ['pty-1', '\x1b[I', { paced: true }], state: { status: 'ALERT_RINGING', todo: false } },
-      { op: 'write', args: ['pty-1', 'y', undefined], state: { status: 'WATCHING_DISABLED', todo: false } },
+      { op: 'write', args: ['pty-1', '\x1b[I'], state: { status: 'ALERT_RINGING', todo: false } },
+      { op: 'write', args: ['pty-1', 'y'], state: { status: 'WATCHING_DISABLED', todo: false } },
     ]);
   });
 
@@ -824,7 +828,7 @@ describe('the sidecar host', () => {
     host.handleCommand('pty:input', { id: 'pty-1', data: 'view /a\r', userInput: true });
     host.onPtyEvent('data', { id: 'pty-1', data: `\x1b]633;D;0\x07${start}${open('/typed')}` });
     host.handleCommand('pty:input', { id: 'pty-1', data: 'view /a\r', launch: true });
-    expect(calls.at(-1)).toMatchObject({ op: 'write', args: ['pty-1', 'view /a\r', undefined] });
+    expect(calls.at(-1)).toMatchObject({ op: 'write', args: ['pty-1', 'view /a\r'] });
     host.onPtyEvent('data', { id: 'pty-1', data: `\x1b]633;D;0\x07${start}${open('/launched')}` });
     host.onPtyEvent('data', { id: 'pty-1', data: `\x1b]633;D;0\x07${start}${open('/after')}` });
     expect(opens()).toEqual(['/launched']);
@@ -835,7 +839,7 @@ describe('the sidecar host', () => {
     try {
       host.alerts.notifyFromProtocol('pty-1', REPORT);
       host.alerts.dismissAlert('pty-1');
-      host.handleCommand('pty:input', { id: 'pty-1', data: 'hi\r', paced: true });
+      host.handleCommand('pty:input', { id: 'pty-1', data: 'hi\r' });
       for (let t = 0; t < 2_000; t += 100) {
         vi.advanceTimersByTime(100);
         host.onPtyEvent('data', { id: 'pty-1', data: 'frame' });
@@ -878,12 +882,12 @@ describe('the sidecar host', () => {
   it('answers a window collecting its PTYs with their state, behind the list', () => {
     host.alerts.notifyFromProtocol('pty-1', REPORT);
     host.alerts.toggleTodo('pty-2');
-    host.alerts.setHelper('helper-1', true);
-    host.alerts.onData('helper-1');
+    host.alerts.setAux('aux-1', true);
+    host.alerts.onData('aux-1');
     out = [];
 
-    host.handleCommand('pty:requestInit', { ids: ['pty-1', 'never-seen', 'helper-1'], forWindow: 'main', requestId: 'r1' });
-    expect(calls.map((call) => [call.op, call.args])).toEqual([['list', [['pty-1', 'never-seen', 'helper-1'], 'main', 'r1', undefined]]]);
+    host.handleCommand('pty:requestInit', { ids: ['pty-1', 'never-seen', 'aux-1'], forWindow: 'main', requestId: 'r1' });
+    expect(calls.map((call) => [call.op, call.args])).toEqual([['list', [['pty-1', 'never-seen', 'aux-1'], 'main', 'r1', undefined]]]);
     expect(out.map((line) => (line.data as { id: string }).id)).toEqual(['pty-1']);
 
     out = [];
@@ -1033,8 +1037,96 @@ describe('the sidecar host', () => {
     }
   });
 
+  describe('output flow control', () => {
+    const flowCalls = () => calls
+      .filter(({ op }) => ['pause', 'resume', 'list', 'mark', 'spawn', 'kill'].includes(op))
+      .map(({ op, args }) => `${op} ${String(args[0])}`);
+    /** Past the high watermark in one chunk, through the real parse. */
+    const flood = (id = 'pty-1') => host.onPtyEvent('data', { id, data: 'x'.repeat(PTY_HIGH_WATERMARK_CHARS + 1) });
+
+    it('pauses a PTY whose window has not parsed past the high watermark, and resumes it as it acknowledges', () => {
+      flood();
+      flood('pty-2');
+      expect(flowCalls()).toEqual(['pause pty-1', 'pause pty-2']);
+      host.handleCommand('pty:ack', { id: 'pty-1', chars: PTY_HIGH_WATERMARK_CHARS + 1 - PTY_LOW_WATERMARK_CHARS - 1 });
+      expect(flowCalls()).toEqual(['pause pty-1', 'pause pty-2']);
+      host.handleCommand('pty:ack', { id: 'pty-1', chars: 1 });
+      expect(flowCalls()).toEqual(['pause pty-1', 'pause pty-2', 'resume pty-1']);
+    });
+
+    it('counts what reached the window as `pty:data`, after the parse strips its OSCs', () => {
+      host.onPtyEvent('data', { id: 'pty-1', data: `\x1b]633;A\x07${'x'.repeat(PTY_HIGH_WATERMARK_CHARS)}` });
+      const sent = out.filter((line) => line.event === 'pty:data').map((line) => (line.data as { data: string }).data);
+      expect(sent.join('').length).toBe(PTY_HIGH_WATERMARK_CHARS);
+      expect(flowCalls()).toEqual([]);
+    });
+
+    it('forgives and resumes when the window re-asks, a transfer marks, a spawn replaces the PTY, or the quit captures', () => {
+      flood();
+      host.handleCommand('pty:requestInit', { ids: ['pty-1'], forWindow: 'main' });
+      flood();
+      host.handleCommand('pty:mark', { ids: ['pty-1'], requestId: 'mark-1' });
+      flood();
+      host.handleCommand('pty:spawn', { id: 'pty-1', options: {} });
+      flood();
+      host.resetPtyFlow(['pty-1']);
+      expect(flowCalls()).toEqual([
+        'pause pty-1', 'resume pty-1', 'list pty-1',
+        'pause pty-1', 'resume pty-1', 'mark pty-1',
+        'pause pty-1', 'resume pty-1', 'spawn pty-1',
+        'pause pty-1', 'resume pty-1',
+      ]);
+    });
+
+    it('forgives every PTY on a request that names none, as `list` reads it', () => {
+      flood();
+      flood('pty-2');
+      host.handleCommand('pty:requestInit', { requestId: 'boot' });
+      expect(flowCalls()).toEqual(['pause pty-1', 'pause pty-2', 'resume pty-1', 'resume pty-2', 'list undefined']);
+    });
+
+    it('on Windows, lets any write through to a paused PTY by resuming it first', () => {
+      const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
+      Object.defineProperty(process, 'platform', { value: 'win32' });
+      let windows: SidecarHost;
+      try {
+        windows = createSidecarHost({
+          send: (event, data) => void out.push({ event, data }),
+          mgr: {
+            spawn: record('spawn'), setParentWindow: record('setParentWindow'), write: record('write'),
+            resize: record('resize'), kill: record('kill'), list: record('list'), mark: record('mark'),
+            pause: record('pause'), resume: record('resume'), hasPty: () => true,
+          },
+        });
+      } finally {
+        Object.defineProperty(process, 'platform', platform);
+      }
+      try {
+        windows.onPtyEvent('data', { id: 'pty-1', data: 'x'.repeat(PTY_HIGH_WATERMARK_CHARS + 1) });
+        windows.handleCommand('pty:input', { id: 'pty-1', data: '\x03' });
+        // A paced slice `pty-core` writes later, the grace long gone, resumes it again.
+        windows.onPtyEvent('data', { id: 'pty-2', data: 'x'.repeat(PTY_HIGH_WATERMARK_CHARS + 1) });
+        windows.inputWritten('pty-2');
+        expect(calls.filter(({ op }) => ['pause', 'resume', 'write'].includes(op)).map(({ op, args }) => `${op} ${String(args[0])}`))
+          .toEqual(['pause pty-1', 'resume pty-1', 'write pty-1', 'pause pty-2', 'resume pty-2']);
+      } finally {
+        windows.dispose();
+      }
+    });
+
+    it('drops a killed or reaped PTY’s count without resuming it', () => {
+      flood();
+      flood('pty-2');
+      host.handleCommand('pty:kill', { id: 'pty-1' });
+      host.handleCommand('pty:reap', { ids: ['pty-2'] });
+      host.handleCommand('pty:ack', { id: 'pty-1', chars: PTY_HIGH_WATERMARK_CHARS });
+      host.handleCommand('pty:requestInit', { ids: ['pty-1', 'pty-2'] });
+      expect(flowCalls()).toEqual(['pause pty-1', 'pause pty-2', 'kill pty-1', 'kill pty-2', 'list pty-1,pty-2']);
+    });
+  });
+
   it('leaves every other command to main.js', () => {
-    expect(host.handleCommand('pty:getCwd', { id: 'pty-1' })).toBe(false);
+    expect(host.handleCommand('pty:getCwds', { ids: ['pty-1'] })).toBe(false);
     expect(calls).toEqual([]);
   });
 });

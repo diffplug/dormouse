@@ -293,6 +293,17 @@ describe('MobileTerminalUi physical keyboard', () => {
     expect(onSendInput.mock.calls).toEqual([['a'], ['\r'], ['\x1b[A'], ['\t'], ['😀'], ['\x03']]);
   });
 
+  it('leaves keys and pastes to the page while inert', () => {
+    const onSendInput = vi.fn();
+    const onPaste = vi.fn();
+    const { container } = renderUi({ onSendInput, onPaste });
+    container.setAttribute('inert', '');
+    expect(keydown(document.body, { key: ' ' }).defaultPrevented).toBe(false);
+    expect(nativePaste(document.body, 'page text').defaultPrevented).toBe(false);
+    expect(onSendInput).not.toHaveBeenCalled();
+    expect(onPaste).not.toHaveBeenCalled();
+  });
+
   it('sends the arrows, Home and End in their application form while the program set DECCKM', () => {
     const onSendInput = vi.fn();
     const modes = { applicationCursorKeysMode: true };
@@ -304,6 +315,17 @@ describe('MobileTerminalUi physical keyboard', () => {
     expect(onSendInput.mock.calls).toEqual([
       ['\x1bOA'], ['\x1bOB'], ['\x1bOC'], ['\x1bOD'], ['\x1bOH'], ['\x1bOF'], ['\x1b[5~'], ['\x1b[A'],
     ]);
+  });
+
+  it('sends Shift+Enter in its kitty form only while the program has kitty flags pushed', () => {
+    const onSendInput = vi.fn();
+    const kittyKeyboard = { flags: 1 };
+    vi.spyOn(registry, 'getTerminalInstance').mockReturnValue({ modes: {}, _core: { coreService: { kittyKeyboard } } } as unknown as Terminal);
+    renderUi({ onSendInput, sessions: [{ id: 'pane-a', title: 'claude', active: true, episode: null }] });
+    keydown(document.body, { key: 'Enter', shiftKey: true });
+    kittyKeyboard.flags = 0;
+    keydown(document.body, { key: 'Enter', shiftKey: true });
+    expect(onSendInput.mock.calls).toEqual([['\x1b[13;2u'], ['\r']]);
   });
 
   it('leaves named keys, Command chords, and IME composition to the page', () => {
@@ -347,6 +369,25 @@ describe('MobileTerminalUi physical keyboard', () => {
     });
     expect(container.querySelector('[data-mobile-gesture-dialog]')).not.toBeNull();
     expect(keydown(document.body, { key: 'Enter' }).defaultPrevented).toBe(false);
+    expect(onSendInput).not.toHaveBeenCalled();
+  });
+
+  it('opens no rose while the composer covers the top of the panned terminal', () => {
+    const onSendInput = vi.fn();
+    const { container, terminal, typeButton, field } = renderUi({ onSendInput });
+    const begin = vi.spyOn(gestureMenu, 'beginMobileGesture');
+    vi.spyOn(gestureMenu, 'finishMobileGesture').mockReturnValue({
+      state: gestureMenu.MOBILE_GESTURE_IDLE_STATE,
+      action: { kind: 'confirm', confirmation: 'ctrlC', action: { kind: 'input', input: 'ctrlC' } },
+    });
+    act(() => typeButton.click());
+    act(() => {
+      terminal.dispatchEvent(pointerEvent('pointerdown'));
+      terminal.dispatchEvent(pointerEvent('pointerup'));
+    });
+    expect(begin).not.toHaveBeenCalled();
+    expect(container.querySelector('[data-mobile-gesture-dialog]')).toBeNull();
+    expect(field()).not.toBeNull();
     expect(onSendInput).not.toHaveBeenCalled();
   });
 
@@ -848,7 +889,7 @@ describe('MobileTerminalUi edge scroll', () => {
     expect(scrollLines.mock.calls).toEqual([[2]]);
   });
 
-  it.each(['touch', 'second finger', 'session', 'mode', 'disabled', 'unmount', 'hidden', 'boundary', 'missing terminal'])('stops a running coast on %s', (stop) => {
+  it.each(['touch', 'second finger', 'session', 'mode', 'browser', 'unmount', 'hidden', 'boundary', 'missing terminal'])('stops a running coast on %s', (stop) => {
     startClock();
     const { pointer, scrollLines, props, renderWith, viewport } = setup();
     flick(pointer);
@@ -858,7 +899,7 @@ describe('MobileTerminalUi edge scroll', () => {
     if (stop === 'second finger') pointer('pointerdown', 100, 200, { pointerId: 8, isPrimary: false });
     if (stop === 'session') renderWith({ ...props, sessions: [{ id: 'other', title: 'other', active: true, episode: null }] });
     if (stop === 'mode') renderWith({ ...props, activeTouchMode: 'selection' });
-    if (stop === 'disabled') renderWith({ ...props, interactive: false });
+    if (stop === 'browser') renderWith({ ...props, browserShown: true });
     if (stop === 'unmount') act(() => roots.pop()!.unmount());
     if (stop === 'hidden') {
       vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
@@ -954,7 +995,7 @@ describe('MobileTerminalUi edge scroll', () => {
   });
 
   it.each<Partial<MobileTerminalUiProps>>([
-    { interactive: false },
+    { browserShown: true },
     { activeTouchMode: 'selection' },
     { sessions: [{ id: 'other', title: 'other', active: true, episode: null }] },
   ])('cancels an edge drag when its context changes: %j', (change) => {

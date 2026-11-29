@@ -1,5 +1,5 @@
 import { recordToolDirty } from './tool-dirty-store';
-import { helperMayBeBusy, registry } from './terminal-store';
+import { auxMayBeBusy, registry } from './terminal-store';
 import {
   commandWatchKey,
   createTerminalPaneState,
@@ -19,7 +19,7 @@ import {
   type PromptSubmitState,
 } from './terminal-command-input';
 import { derivePromptShape, extractCommand, type PromptShape } from './terminal-prompt-shape';
-import { stripTerminalControlsBothWays, TerminalControlStreamFilter } from './terminal-controls';
+import { removeStringControls, stripTerminalControlsBothWays } from './terminal-controls';
 
 const paneStates = new Map<string, TerminalPaneState>();
 const promptSubmitStates = new Map<string, PromptSubmitState>();
@@ -101,7 +101,7 @@ function countRunning(scope: ReadonlySet<string> | null, except: string | null |
   for (const [id, state] of paneStates) {
     if ((scope && !scope.has(id)) || id === except) continue;
     const entry = registry.get(id);
-    if (state.activity.kind === 'running' || (entry?.helper && helperMayBeBusy(entry))) count++;
+    if (state.activity.kind === 'running' || (entry?.aux && auxMayBeBusy(entry))) count++;
   }
   return count;
 }
@@ -186,6 +186,15 @@ export function applyTerminalSemanticEvents(
   notifyTerminalPaneStateListeners(id);
 }
 
+/** A host's live semantic events, which may still be in flight when the
+ *  webview tears a Session down (kill and removal share a turn): a Session no
+ *  longer registered takes none, or its state would come back as a ghost
+ *  every header and the quit count read. Replay and seeding apply before a
+ *  Session registers, so they call {@link applyTerminalSemanticEvents}. */
+export function applyLiveTerminalSemanticEvents(id: string, events: TerminalSemanticEvent[]): void {
+  if (registry.has(id)) applyTerminalSemanticEvents(id, events);
+}
+
 // Reads the cursor's full rendered logical line (`prompt + command`) from the
 // terminal buffer at submit time. The store strips the prompt off the front
 // using the learned prompt shape.
@@ -248,7 +257,9 @@ export function seedLaunchedCommand(id: string, command: string, cwdPath?: strin
  * (`docs/specs/terminal-state.md`).
  */
 export function recordTerminalOutput(id: string, output: string): void {
-  if (!output) return;
+  // An OSC-driven pane never reads a learned shape, and leaves that state only
+  // through `clearPaneScratch`, which drops the shape too.
+  if (!output || oscDrivenPanes.has(id)) return;
 
   let filter = promptAltScreenFilters.get(id);
   if (!filter) {
@@ -292,7 +303,7 @@ export function seedPromptShapeFromScrollback(id: string, scrollback: string): v
   // bounded tail rather than the live stream: the prompt is in the last few
   // hundred characters, and 64 KiB is ample runway to resync the control state
   // before the 1024 the result is cut to.
-  const text = new TerminalControlStreamFilter().process(scrollback.slice(-65_536));
+  const text = removeStringControls(scrollback.slice(-65_536));
   const filter = new PromptAltScreenFilter();
   const visible = filter.process(text);
   promptAltScreenFilters.set(id, filter);

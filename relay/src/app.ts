@@ -107,7 +107,7 @@ import type {
 
 import { invalidateEnrollOffer, redeemEnrollToken } from './enroll-token.js';
 import { RelayHub } from './relay.js';
-import type { ClientConn, BurrowConn } from './relay.js';
+import type { ClientConn, BurrowConn, RelaySocket } from './relay.js';
 import { secretEquals } from './secrets.js';
 import { SetupTokenIssuer } from './setup-token.js';
 import {
@@ -252,24 +252,21 @@ class EnrollmentOfferNotInvalidated extends Error {}
 /**
  * How many live sign-in sessions one account may hold; a sign-in past it ends
  * that account's oldest. Each takes a passkey assertion, and a person signs in
- * from a handful of devices, each again when its 12 hours run out.
+ * from a handful of devices, each again when its 12 hours run out. This Relay
+ * has one account, so it bounds the whole store.
  */
 export const MAX_SESSIONS_PER_ACCOUNT = 32;
-/** How many live sign-in sessions the store holds in all, oldest ended first. */
-export const MAX_SESSIONS = 256;
 
 /**
  * In-memory session store. Exposed on the created app so the `/ws/client` path
  * can validate a raw `token` query param, and the `requireSession` middleware a
  * `Bearer` header, against one shared source of truth.
  *
- * Every session carries the same TTL, so insertion order is expiry order, in
- * the whole map and in each account's set alike: the oldest is always first.
+ * Every session carries the same TTL, so insertion order is expiry order: the
+ * oldest is always first.
  */
 export class SessionStore {
   readonly #sessions = new Map<string, Session>();
-  /** Each account's tokens, oldest first. */
-  readonly #byAccount = new Map<string, Set<string>>();
   readonly #now: () => number;
 
   constructor(now: () => number) {
@@ -285,15 +282,10 @@ export class SessionStore {
   mint(accountId: string): { token: string; session: Session } {
     const now = this.#now();
     this.#sweepExpired(now);
-    const own = this.#byAccount.get(accountId);
-    while (own !== undefined && own.size >= MAX_SESSIONS_PER_ACCOUNT) this.#forget(own.values().next().value!);
-    while (this.#sessions.size >= MAX_SESSIONS) this.#forget(this.#sessions.keys().next().value!);
+    while (this.#sessions.size >= MAX_SESSIONS_PER_ACCOUNT) this.#sessions.delete(this.#sessions.keys().next().value!);
     const token = toBase64Url(randomBytes(32));
     const session: Session = { accountId, expiresAt: now + RELAY_SESSION_TTL_MS };
     this.#sessions.set(token, session);
-    const tokens = this.#byAccount.get(accountId) ?? new Set<string>();
-    tokens.add(token);
-    this.#byAccount.set(accountId, tokens);
     return { token, session };
   }
 
@@ -302,7 +294,7 @@ export class SessionStore {
     const session = this.#sessions.get(token);
     if (!session) return null;
     if (this.#now() >= session.expiresAt) {
-      this.#forget(token);
+      this.#sessions.delete(token);
       return null;
     }
     return session;
@@ -311,17 +303,8 @@ export class SessionStore {
   #sweepExpired(now: number): void {
     for (const [token, session] of this.#sessions) {
       if (now < session.expiresAt) break;
-      this.#forget(token);
+      this.#sessions.delete(token);
     }
-  }
-
-  #forget(token: string): void {
-    const session = this.#sessions.get(token);
-    if (session === undefined) return;
-    this.#sessions.delete(token);
-    const tokens = this.#byAccount.get(session.accountId);
-    tokens?.delete(token);
-    if (tokens?.size === 0) this.#byAccount.delete(session.accountId);
   }
 }
 
@@ -435,8 +418,9 @@ type UpgradeListener = (request: IncomingMessage, socket: Duplex, head: Buffer) 
  * socket with no `'error'` listener, which the adapter never adds before `ws`
  * takes the socket — and never on one it refuses — so a peer reset would be an
  * unhandled `'error'`. Both close only that socket here. The adapter's
- * `injectWebSocket` only calls `server.on('upgrade', …)`, so a facade carrying
- * that one method is all it is handed.
+ * `injectWebSocket` calls only `server.on('upgrade', …)`, and its listener only
+ * `server.listenerCount('upgrade')` (to answer a non-WebSocket upgrade 400 when
+ * it is the sole listener), so a facade carrying those two is all it is handed.
  */
 function guardUpgrades(inject: NodeWebSocket['injectWebSocket']): NodeWebSocket['injectWebSocket'] {
   return (server) => {
@@ -450,6 +434,7 @@ function guardUpgrades(inject: NodeWebSocket['injectWebSocket']): NodeWebSocket[
         });
         return facade;
       },
+      listenerCount: (event: 'upgrade') => (server as Server).listenerCount(event),
     };
     inject(facade as unknown as Server);
   };
@@ -497,6 +482,25 @@ export interface CreatedApp {
 interface PingableSocket {
   ping(): void;
   on(event: 'pong' | 'message', listener: () => void): void;
+}
+
+/**
+ * `ws` as the hub routes through it, with the buffered byte count of the `ws`
+ * socket beneath, which `WSContext` does not pass through.
+ */
+function relaySocket(ws: {
+  raw?: unknown;
+  send: (data: string) => void;
+  close: (code?: number, reason?: string) => void;
+}): RelaySocket {
+  const raw = ws.raw as { readonly bufferedAmount: number };
+  return {
+    send: (data) => ws.send(data),
+    close: (code, reason) => ws.close(code, reason),
+    get bufferedAmount() {
+      return raw.bufferedAmount;
+    },
+  };
 }
 
 export function createApp(config: AppConfig): CreatedApp {
@@ -1288,8 +1292,8 @@ export function createApp(config: AppConfig): CreatedApp {
   }
 
   // --- The relay: one burrow socket per burrowId, many client sockets ------
-  // Auth rides the `token` query param (browsers cannot set WS headers). A bad
-  // token short-circuits with 401 here, so `injectWebSocket` never upgrades it.
+  // Node Burrows send a bearer header; browser Clients use the token query.
+  // A bad token short-circuits with 401 before `injectWebSocket` upgrades it.
 
   // The first frame of every Burrow socket while UV is demanded (RelayPolicyFrame).
   const burrowPolicy: RelayPolicyFrame | undefined = config.requireUserVerification
@@ -1298,7 +1302,8 @@ export function createApp(config: AppConfig): CreatedApp {
   app.get(
     WS_ROUTES.burrow,
     async (c, next) => {
-      const token = c.req.query(WS_TOKEN_PARAM);
+      const token = c.req.query(WS_TOKEN_PARAM) === undefined
+        ? parseBearer(c.req.header('Authorization')) : null;
       const burrow = token ? await burrowStore.findByToken(token) : undefined;
       if (!burrow) return c.json({ error: UNKNOWN_BURROW_TOKEN_ERROR }, 401);
       c.set('burrow', burrow);
@@ -1313,7 +1318,7 @@ export function createApp(config: AppConfig): CreatedApp {
         onOpen: (_evt, ws) => {
           // On every connect, so a flag set after this Burrow enrolled still
           // reaches it (relay.md).
-          conn = hub.registerBurrow(burrow.burrowId, ws, burrowPolicy);
+          conn = hub.registerBurrow(burrow.burrowId, relaySocket(ws), burrowPolicy);
           const registered = conn;
           unwatch = watchLiveness(ws, () => hub.unregisterBurrow(registered));
         },
@@ -1351,7 +1356,7 @@ export function createApp(config: AppConfig): CreatedApp {
           }
           // The session rides along so the sweep can re-check it: this gate
           // runs once and the socket outlives it by up to twelve hours.
-          const registered = hub.registerClient(ws, session);
+          const registered = hub.registerClient(relaySocket(ws), session);
           if (!registered) {
             ws.close(WS_CLOSE_TRY_AGAIN_LATER, 'too many client sockets');
             return;

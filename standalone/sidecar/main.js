@@ -86,9 +86,10 @@ const mgr = create((event, data) => {
   if (event !== 'data') send(`pty:${event}`, data);
   // `sliceSince` comes from the shared bundle above rather than living in
   // pty-core, so this host and the VS Code extension host read their replay
-  // buffers through one implementation. Each helper decision pty-core makes
-  // reaches the alerts, which keep a helper inert (docs/specs/alert.md).
-}, nodePty, { replay: true, sliceSince, onHelper: (id, helper) => host.alerts.setHelper(id, helper), canonicalDirectory: canonicalLocalDirectory, resolveBinary: resolveBinaryPath });
+  // buffers through one implementation. Each aux terminal decision pty-core makes
+  // reaches the alerts, which keep an aux terminal inert (docs/specs/alert.md), and
+  // each paced slice it writes reaches the flow control, as every write does.
+}, nodePty, { replay: true, sliceSince, onAux: (id, aux) => host.alerts.setAux(id, aux), onInputWritten: (id) => host.inputWritten(id), canonicalDirectory: canonicalLocalDirectory, resolveBinary: resolveBinaryPath });
 
 const host = createSidecarHost({
   send,
@@ -116,7 +117,7 @@ delete process.env.DORMOUSE_CONTROL_SOCKET;
 
 const dorControl = createDorControlServer({
   token: dorControlToken,
-  getHelperParentId: mgr.getHelperParentId,
+  getAuxParentId: mgr.getAuxParentId,
   send,
 });
 
@@ -179,15 +180,26 @@ function handleLine(line) {
     // shared host takes the same event for the Burrow and the alerts.
     if (event === 'burrow:windows' && Array.isArray(data?.labels)) retainIframeProxyOwners(data.labels.filter((label) => typeof label === 'string'));
     // The PTY lifecycle and I/O, the alerts and the Burrow. Offered every line
-    // before the switch below: the host owns the PTY commands the alerts must
-    // see, every alert, Burrow and managed-voice command, and the theme push.
+    // before the switch below: the host owns the PTY commands the alerts or
+    // the output flow control must see, every alert, Burrow and managed-voice
+    // command, and the theme push.
     if (host.handleCommand(event, data)) return;
     switch (event) {
-      case 'pty:mark': mgr.mark(data?.ids, data?.requestId); break;
+      case 'pty:cancelInput': mgr.cancelSendInput(data.id, data.inputId); break;
+      case 'pty:sendInput':
+        void respondAsync('pty:inputDone', data.requestId, async () => {
+          // Preserve automation's activity tracking and resume paused ConPTY
+          // before the first write, as the ordinary input path does.
+          host.inputWritten(data.id);
+          for (const event of Array.isArray(data.events) ? data.events : []) {
+            if (typeof event?.data === 'string') host.alerts.onWrite(data.id, event.data);
+          }
+          await mgr.sendInput(data.id, data.events, data.inputId);
+          return { delivered: true };
+        });
+        break;
       case 'pty:context': mgr.context(data, data.requestId); break;
-      case 'pty:getCwd':  mgr.getCwd(data.id, data.requestId); break;
       case 'pty:getCwds': mgr.getCwds(data.ids, data.requestId); break;
-      case 'pty:getOpenPorts': mgr.getOpenPorts(data.id, data.requestId); break;
       case 'pty:getOpenPortsMany': mgr.getOpenPortsMany(data.ids, data.requestId); break;
       case 'pty:getShells':  mgr.getShells(data.requestId); break;
       // Quit teardown, first step: press ^C, detect each agent's resume
@@ -202,8 +214,11 @@ function handleLine(line) {
             liveIds: () => mgr.liveIds(),
             resize: (id, cols, rows) => mgr.resize(id, cols, rows),
             // One press, and the caller decides about any more: `mgr.interrupt`
-            // writes synchronously, so the ack is immediate.
-            interrupt: async (ids) => { mgr.interrupt(ids); },
+            // writes synchronously, so the ack is immediate. The capture reads
+            // what each agent prints here, so no window's backlog may hold
+            // its PTY paused (docs/specs/transport.md -> "Output flow control").
+            interrupt: async (ids) => { host.resetPtyFlow(ids); mgr.interrupt(ids); },
+            silenceRun: (id) => host.alerts.silenceRun(id),
             receivedChars: (id) => mgr.receivedChars(id),
             outputSince: (id, mark) => mgr.outputSince(id, mark),
             onCommand: (id, command) => recovery.record(id, command),

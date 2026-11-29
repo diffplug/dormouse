@@ -34,7 +34,7 @@ import { recordToolAnnounce, resetToolAnnounces } from '../../lib/tool-announce-
 import { PREVIEW_READY_FALLBACK_MS, resetPreviewTransitions } from '../../lib/preview-transition-store';
 import { PREVIEW_INTERRUPT_GRACE_MS, PREVIEW_OUTPUT_QUIET_MS, PROMPT_RETURN_TIMEOUT_MS } from './use-dor-control';
 import { setDevServerResolution } from './agent-browser-ports';
-import * as helpers from '../../lib/helper-terminal';
+import * as auxTerminals from '../../lib/aux-terminal';
 import { decideEditorClose, getEditorClosePrompt } from '../../lib/tool-editor';
 import { setWorkspaceTransferPending } from '../../lib/window-session-aggregator';
 
@@ -538,8 +538,8 @@ describe('dor open --preview', () => {
 
   it('keeps a slot whose command outlives its interrupt\'s grace, previewing beside it without holding the queue', async () => {
     await mountSlot({ slot: { holdInterrupt: true } });
-    // Only the host's state polls run on the test's clock.
-    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    // Only the host's state polls, and the clock they read, run on the test's clock.
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
     try {
       const respond = await request({ file: 'b.md', preview: true });
       await waitUntil(() => typed['surface:slot'].length === 1);
@@ -567,11 +567,11 @@ describe('dor open --preview', () => {
 
   it('leaves one marked slot when a preview arrives during the slot\'s close and the close is refused', async () => {
     await mountSlot();
-    // Running helper work refuses the close, once the held inspection answers.
-    const helper: helpers.HelperTerminal = { id: 'surface:helper-slot', parentId: 'surface:slot' };
-    vi.spyOn(helpers, 'getHelper').mockImplementation(id => id === 'surface:slot' ? helper : undefined);
+    // Running aux terminal work refuses the close, once the held inspection answers.
+    const aux: auxTerminals.AuxTerminal = { id: 'surface:aux-slot', parentId: 'surface:slot' };
+    vi.spyOn(auxTerminals, 'getAux').mockImplementation(id => id === 'surface:slot' ? aux : undefined);
     const inspection = Promise.withResolvers<boolean>();
-    vi.spyOn(helpers, 'helperHasWork').mockReturnValue(inspection.promise);
+    vi.spyOn(auxTerminals, 'auxHasWork').mockReturnValue(inspection.promise);
     let kill!: ReturnType<typeof vi.fn>;
     await act(async () => { kill = dispatch(SURFACE_CONTROL_METHODS.kill, { surface: 'surface:slot', confirmation: { mode: 'dangerously' } }); });
     const result = await answer(await request({ file: 'b.md', preview: true }));
@@ -604,9 +604,9 @@ describe('a prompt after the interrupt\'s grace', () => {
 
   /** Preview b.md into a slot whose viewer is still running when the grace
    *  runs out: the slot is kept and b.md created beside it, whose command has
-   *  reported, freeing the launch queue. Only the host's state polls run on
-   *  the test's clock unless `clock` fakes more. */
-  async function outliveGrace(clock: Parameters<typeof vi.useFakeTimers>[0] = { toFake: ['setInterval', 'clearInterval'] }) {
+   *  reported, freeing the launch queue. Only the host's state polls and the
+   *  clock they read run on the test's clock unless `clock` fakes more. */
+  async function outliveGrace(clock: Parameters<typeof vi.useFakeTimers>[0] = { toFake: ['setInterval', 'clearInterval', 'Date'] }) {
     await mountSlot({ slot: { holdInterrupt: true } });
     vi.useFakeTimers(clock);
     const respond = await request({ file: 'b.md', preview: true });
@@ -650,7 +650,7 @@ describe('a prompt after the interrupt\'s grace', () => {
     shell('surface:a', null);
     shell('surface:slot', 'view /repo/a.md', { holdInterrupt: true });
     shell('surface:kept', 'view /repo/b.md');
-    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
     const first = await request({ file: 'c.md', preview: true });
     const second = await request({ file: 'b.md', preview: true });
     expect(await answer(first)).toMatchObject({ status: 'superseded', surfaceId: 'surface:slot' });
@@ -1016,6 +1016,37 @@ describe('a terminal link', () => {
     expect(container.querySelectorAll('[data-lath-leaf]')).toHaveLength(2);
   });
 
+  it.each(['labelled', 'failed preview'])('asks again for the resolved script target after a %s fallback', async (fallback) => {
+    await mountSlot();
+    let first = true;
+    fake.toolControl = vi.fn(async request => {
+      if (request.op === 'open-handlers') return {
+        status: 'open-handlers' as const,
+        handlers: { handlers: [{ tool: 'viewer', description: 'view', reason: 'open rule' }], config: '/config/dormouse.yml' },
+      };
+      if (fallback === 'failed preview' && first) {
+        first = false;
+        throw new Error('Preview unavailable');
+      }
+      // The host resolves a harmless-looking symlink to a page with scripts.
+      return openLookup('/elsewhere/private page.html');
+    });
+    const uri = 'file:///repo/notes.txt';
+    await act(async () => activateTerminalLink('surface:a', { detail: 1 }, uri, fallback === 'labelled' ? '[Notes]' : 'notes.txt'));
+    await waitUntil(() => getExternalLinkConfirmationSnapshot()?.uri === uri);
+    await waitUntil(() => !dialogButton('Open file').disabled);
+    await act(async () => openFileButton().click());
+    await waitUntil(() => getExternalLinkConfirmationSnapshot()?.uri === '/elsewhere/private page.html');
+    expect(document.body.textContent).toContain('runs its own scripts');
+    expect(typed['surface:a']).toEqual([]);
+    expect(typed['surface:slot']).toEqual([]);
+    await act(async () => dialogButton('Cancel').click());
+    await flush();
+    expect(typed['surface:a']).toEqual([]);
+    expect(typed['surface:slot']).toEqual([]);
+    expect(await paramsOf('surface:slot')).toMatchObject({ toolTarget: '/repo/a.md' });
+  });
+
   it('reports a closed source instead of opening next to an unrelated terminal', async () => {
     await mountSlot();
     fake.toolControl = vi.fn(async () => ({ status: 'open-handlers' as const, handlers: { handlers: [], config: '/config/dormouse.yml' } }));
@@ -1290,6 +1321,23 @@ describe('a switching slot', () => {
 });
 
 describe('Tool document navigation', () => {
+  it('reports ended when an in-place destination finishes during injection', async () => {
+    await mountSlot();
+    fake.setInputHandler('surface:slot', data => {
+      typed['surface:slot'].push(data);
+      if (data === '\x03') returnToPrompt('surface:slot');
+      else if (data.endsWith('\r')) {
+        reportRunning('surface:slot', data.slice(0, -1));
+        terminalRegistry.applyTerminalSemanticEvents('surface:slot', [
+          { type: 'commandFinish', exitCode: 0 }, { type: 'promptStart' },
+        ]);
+      }
+    });
+    expect(await answer(await request({ file: '/repo/b.md', disposition: 'current' }, 'surface:slot')))
+      .toMatchObject({ status: 'retargeted', commandState: 'ended', surfaceId: 'surface:slot', command: 'view /repo/b.md', cwd: '/repo' });
+    expect(typed['surface:slot']).toEqual(['\x03', 'view /repo/b.md\r']);
+  });
+
   it('still navigates when the Markdown page cannot supply its reading position', async () => {
     installHost();
     await mountWall([{ id: 'surface:slot', params: viewerParams('a.md', { toolScope: 'builtin', toolName: 'file' }) }]);

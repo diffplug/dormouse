@@ -1,3 +1,5 @@
+import { deliverPtyInput } from '../../lib/src/lib/platform/pty-input-delivery';
+import type { PtyInputEvent } from '../../dor/src/input-events';
 import { BROWSER_PROVIDER_IDS } from 'dor-lib-common/browser-providers';
 import type { BrowserRequest, BrowserResult } from '../../lib/src/lib/platform/browser-automation';
 import { applyLiveToolEvents } from '../../lib/src/lib/tool-events';
@@ -6,13 +8,17 @@ import type { TerminalContextRequest, TerminalContextInfo } from '../../lib/src/
 import { invoke as rawInvoke } from "@tauri-apps/api/core";
 import { IframeLeaseOrder } from '../../lib/src/lib/platform/iframe-lease-order';
 import { open } from "@tauri-apps/plugin-shell";
-import { coalesceCwds } from "./coalesce-cwds";
+import { coalesceCwds } from "dormouse-lib/lib/platform/coalesce-cwds";
 import { nativeClipboardWriter } from "./native-clipboard";
 import type {
   IframeProxyResult,
   OpenPort,
+  PaneWebviewEvent,
+  PaneWebviewHost,
+  PaneWebviewPage,
   PlatformAdapter,
   PtyDataDetail,
+  PtyDataHandler,
   PtyInfo,
   PtyListDetail,
   PtyMarkedDetail,
@@ -22,6 +28,7 @@ import type {
   ToolControlResult,
   ToolHostRequest,
   SessionFlushRequest,
+  SurfaceArrival,
   SpawnPtyOptions,
   WritePtyOptions,
 } from "dormouse-lib/lib/platform/types";
@@ -47,15 +54,14 @@ import type { PersistedWindow } from "dormouse-lib/lib/session-types";
 import { TauriSessionStore } from "./tauri-session-store";
 import { claimRecoveryCommands, windowStateSlot } from "./window-recovery";
 import { listenToWindow } from "./window-label";
-import { installWorkspaceRegistry, type WorkspaceRegistrySnapshot } from "./workspace-registry";
+import { installWorkspaceRegistry } from "./workspace-registry";
 import { withTimeout } from "./with-timeout";
 import type { TerminalProtocolEvent } from "dormouse-lib/lib/terminal-protocol";
 import { getTerminalTheme, onTerminalThemeChange } from "dormouse-lib/lib/terminal-theme";
 import { parseReplay } from "dormouse-lib/lib/platform/replay-parse";
+import { PtyDataDispatch } from "dormouse-lib/lib/pty-flow";
 import type { TerminalSemanticEvent } from "dormouse-lib/lib/terminal-state";
-import {
-  applyTerminalSemanticEvents,
-} from "dormouse-lib/lib/terminal-state-store";
+import { applyLiveTerminalSemanticEvents } from "dormouse-lib/lib/terminal-state-store";
 import { markSessionTouched } from "dormouse-lib/lib/terminal-store";
 import type { DorControlCancelPayload, DorControlRequestPayload } from "dor/protocol";
 import {
@@ -90,13 +96,11 @@ export interface TauriAdapter extends AlertClientMethods {}
 export class TauriAdapter implements PlatformAdapter {
   readonly offersLabs = true;
   readonly reapsTools = true;
-  private dataHandlers = new Set<(detail: PtyDataDetail) => void>();
+  private readonly ptyData = new PtyDataDispatch((id, chars) => this.acknowledgePtyData(id, chars));
   private exitHandlers = new Set<(detail: { id: string; exitCode: number }) => void>();
   private listHandlers = new Set<(detail: PtyListDetail) => void>();
   private replayHandlers = new Set<(detail: PtyReplayDetail) => void>();
   private markedHandlers = new Set<(detail: PtyMarkedDetail) => void>();
-  private filesDroppedHandlers = new Set<(paths: string[]) => void>();
-  private unlistenFns: Array<() => void> = [];
   private static STATE_KEY = 'dormouse.session';
   private sessionStore = new TauriSessionStore();
   private windowSlot = windowStateSlot(this.sessionStore, TauriAdapter.STATE_KEY, 'tauri-adapter');
@@ -150,20 +154,18 @@ export class TauriAdapter implements PlatformAdapter {
     // leases it never released; this page holds none yet. Every lease this
     // page takes waits on it, so the release reaches the sidecar first.
     this.leaseOrder.reset = rawInvoke("iframe_release_proxy", { lease: null }).catch(() => {});
-    const replayExits = new Map<string, number>();
-    const replayKey = (id: string, requestId?: string) => JSON.stringify([requestId, id]);
+    // Before the first render, which picks a `webview` Surface's renderer by it.
+    const paneWebviewReady = this.initPaneWebview();
     // Registered together rather than one await after another: every `listen`
     // is an independent round trip to Rust, and serializing them puts the whole
     // set in front of the first paint.
-    this.unlistenFns.push(...(await Promise.all([
+    await Promise.all([
       // Already parsed by the sidecar, which owns the PTY: the pair arrives as
       // it is, and its events arrive as the two messages below
       // (docs/specs/terminal-escapes.md → "Parsing location").
       listenToWindow<PtyDataDetail>("pty:data", (event) => {
         const { id, data, textData } = event.payload;
-        for (const handler of this.dataHandlers) {
-          handler({ id, data, textData });
-        }
+        this.ptyData.deliver({ id, data, textData });
       }),
 
       // The Tool half of the sidecar's parse; its reports stayed with the
@@ -173,7 +175,7 @@ export class TauriAdapter implements PlatformAdapter {
       }),
 
       listenToWindow<{ id: string; events: TerminalSemanticEvent[] }>("terminal:semanticEvents", (event) => {
-        applyTerminalSemanticEvents(event.payload.id, event.payload.events);
+        applyLiveTerminalSemanticEvents(event.payload.id, event.payload.events);
       }),
 
       // An OSC 52 write, offered to the copy editor; never the clipboard.
@@ -193,11 +195,6 @@ export class TauriAdapter implements PlatformAdapter {
       }),
 
       listenToWindow<{ ptys: PtyInfo[]; requestId?: string }>("pty:list", (event) => {
-        for (const pty of event.payload.ptys) {
-          const key = replayKey(pty.id, event.payload.requestId);
-          if (!pty.alive) replayExits.set(key, pty.exitCode ?? -1);
-          else replayExits.delete(key);
-        }
         for (const handler of this.listHandlers) {
           handler(event.payload);
         }
@@ -209,15 +206,6 @@ export class TauriAdapter implements PlatformAdapter {
         // them (docs/specs/standalone.md → "Routing").
         const { id, data, requestId } = event.payload;
         const visibleData = parseReplay(id, data);
-        // A listed exited buffer can contain a command-start with no finish.
-        // Apply its exit after rebuilding the replay's command state, for
-        // either target adoption or source hand-back.
-        const key = replayKey(id, requestId);
-        const exitCode = replayExits.get(key);
-        if (exitCode !== undefined) {
-          replayExits.delete(key);
-          applyTerminalSemanticEvents(id, [{ type: 'commandFinish', exitCode }]);
-        }
         for (const handler of this.replayHandlers) {
           handler({ id, data: visibleData, requestId });
         }
@@ -225,13 +213,6 @@ export class TauriAdapter implements PlatformAdapter {
 
       listenToWindow<PtyMarkedDetail>("pty:marked", (event) => {
         for (const handler of this.markedHandlers) handler(event.payload);
-      }),
-
-      // Inert while dragDropEnabled=false in tauri.conf.json. See diffplug/dormouse#38 and tauri-apps/tauri#14373.
-      listenToWindow<{ paths: string[] }>("dormouse://files-dropped", (event) => {
-        const paths = event.payload.paths ?? [];
-        if (paths.length === 0) return;
-        for (const handler of this.filesDroppedHandlers) handler(paths);
       }),
 
       listenToWindow<BurrowResult>(BURROW_RESULT_EVENT, (event) => {
@@ -275,7 +256,13 @@ export class TauriAdapter implements PlatformAdapter {
         listenToWindow<unknown>(name, (event) => void this.alerts.onEvent(name, event.payload))),
 
       listenToWindow<unknown>("voice:status", (event) => this.managedVoice?.receiveStatus(event.payload)),
-    ])));
+
+      listenToWindow<PaneWebviewEvent>("dormouse://pane-webview", (event) => {
+        for (const listener of this.paneWebviewListeners) listener(event.payload);
+      }),
+
+      paneWebviewReady,
+    ]);
     this.managedVoice?.refresh();
     // This realm is new, whether the window just opened or reloaded: the
     // engagement and awaits of the one before it are gone (same label).
@@ -284,11 +271,9 @@ export class TauriAdapter implements PlatformAdapter {
     await this.hydrateSessionStore();
     // Before restore too: a fresh Window mints its first Workspace id from
     // the block this reserves (docs/specs/standalone.md → "Workspace registry").
-    this.unlistenFns.push(await installWorkspaceRegistry({
+    await installWorkspaceRegistry({
       invoke: (cmd, args) => rawInvoke(cmd, args),
-      onSnapshot: (handler) =>
-        listenToWindow<WorkspaceRegistrySnapshot>("dormouse://workspaces", (event) => handler(event.payload)),
-    }, this.windowSlot.read()));
+    }, this.windowSlot.read());
   }
 
   // Seed the session cache from the Rust file store before restore reads it
@@ -314,17 +299,6 @@ export class TauriAdapter implements PlatformAdapter {
     ).then((commands) => { this.recoveryCommands = commands; });
   }
 
-  shutdown(): void {
-    this.alerts.dispose();
-    for (const unlisten of this.unlistenFns) {
-      unlisten();
-    }
-    this.unlistenFns = [];
-    // Nothing will answer what is outstanding once this window stops
-    // listening. The sidecar stays: every window shares it.
-    this.burrowClient.dispose();
-  }
-
   async getAvailableShells(): Promise<{ name: string; path: string; args?: string[] }[]> {
     try {
       return await rawInvoke<{ name: string; path: string; args?: string[] }[]>("get_available_shells");
@@ -344,7 +318,11 @@ export class TauriAdapter implements PlatformAdapter {
   /** `userInput` rides the write itself: the sidecar acknowledges it and opens
    *  the echo window before writing (docs/specs/alert.md → Engagement). */
   writePty(id: string, data: string, options?: WritePtyOptions): void {
-    invoke("pty_write", { id, data, paced: options?.paced, userInput: options?.userInput, launch: options?.launch });
+    invoke("pty_write", { id, data, userInput: options?.userInput, launch: options?.launch });
+  }
+
+  sendPtyInput(id: string, events: readonly PtyInputEvent[], signal?: AbortSignal): Promise<void> {
+    return deliverPtyInput(inputId => rawInvoke<{ delivered?: boolean; error?: string }>('pty_send_input', { id, events, inputId }), inputId => invoke('pty_cancel_input', { id, inputId }), signal);
   }
 
   resizePty(id: string, cols: number, rows: number): void {
@@ -383,9 +361,7 @@ export class TauriAdapter implements PlatformAdapter {
   }
 
   async getCwd(id: string): Promise<string | null> {
-    try {
-      return await rawInvoke<string | null>("pty_get_cwd", { id });
-    } catch { return null; }
+    return (await this.getCwds([id]))[id] ?? null;
   }
 
   /** One sidecar round trip, and one process scan inside it, for every pane a
@@ -420,14 +396,12 @@ export class TauriAdapter implements PlatformAdapter {
   }
 
   async getOpenPorts(id: string): Promise<OpenPort[]> {
-    try {
-      return await rawInvoke<OpenPort[]>("pty_get_open_ports", { id });
-    } catch { return []; }
+    return (await this.getOpenPortsMany([id]))[id] ?? [];
   }
 
   /** Every terminal of a listing in one round trip, so a `dor list --ports` that
    *  spans Workspaces costs the sidecar one process scan rather than one per
-   *  terminal. Fails soft to no ports, exactly as the per-id call does. */
+   *  terminal. Fails soft to no ports. */
   async getOpenPortsMany(ids: string[]): Promise<Record<string, OpenPort[]>> {
     try {
       return await rawInvoke<Record<string, OpenPort[]>>("pty_get_open_ports_many", { ids });
@@ -493,6 +467,59 @@ export class TauriAdapter implements PlatformAdapter {
     this.leaseOrder.release(lease, () => void rawInvoke("iframe_release_proxy", { lease }).catch(() => {}));
   }
 
+  // --- pane webviews (docs/specs/webview-pane.md) ---
+
+  paneWebview?: PaneWebviewHost;
+  private readonly paneWebviewListeners = new Set<(event: PaneWebviewEvent) => void>();
+
+  /** Offer pane webviews where the host builds them, once a page this one
+   *  replaced (a reload) has had every view it left destroyed. */
+  private async initPaneWebview(): Promise<void> {
+    try {
+      if (!await rawInvoke<boolean>("pane_webview_supported")) return;
+      await rawInvoke("pane_webview_reset");
+    } catch (err) {
+      console.error("[tauri-adapter] pane webviews unavailable:", err);
+      return;
+    }
+    // One view's commands go out one at a time: WebView2 delivers invokes
+    // sent together out of order, and a hide that overtook its show would
+    // leave the view up, as an open that overtook a close would lose it. A
+    // still is no part of that order, so that hiding never waits on one.
+    const last = new Map<string, Promise<void>>();
+    const inOrder = <T>(id: string, cmd: string, args: Record<string, unknown>): Promise<T> => {
+      const answer = (last.get(id) ?? Promise.resolve()).then(() => rawInvoke<T>(cmd, args));
+      const done = answer.then(() => {}, () => {});
+      last.set(id, done);
+      void done.then(() => { if (last.get(id) === done) last.delete(id); });
+      return answer;
+    };
+    const send = (id: string, cmd: string, args: Record<string, unknown>): void => {
+      inOrder(id, cmd, args).catch((err) => console.error(`[tauri-adapter] ${cmd} failed:`, err));
+    };
+    this.paneWebview = {
+      open: async (id, url) => {
+        try {
+          return { ok: true, page: await inOrder<PaneWebviewPage>(id, "pane_webview_open", { id, url }) };
+        } catch (err) {
+          return { ok: false, error: errMessage(err) };
+        }
+      },
+      place: (id, rect) => send(id, "pane_webview_place", { id, rect }),
+      navigate: (id, url) => send(id, "pane_webview_navigate", { id, url }),
+      history: (id, dir) => send(id, "pane_webview_history", { id, dir }),
+      focus: (id) => send(id, "pane_webview_focus", { id }),
+      blur: (id) => send(id, "pane_webview_focus", { id: null, from: id }),
+      close: (id) => send(id, "pane_webview_close", { id }),
+      answer: (id, accept, text) => send(id, "pane_webview_answer", { id, accept, text }),
+      snapshot: (id) => rawInvoke<string>("pane_webview_snapshot", { id }).catch(() => null),
+      onEvent: (listener) => {
+        this.paneWebviewListeners.add(listener);
+        return () => { this.paneWebviewListeners.delete(listener); };
+      },
+    };
+  }
+
   // --- browser automation (docs/specs/dor-browser.md → "Browser Host").
   // One Rust command forwards every request to the sidecar's shared host;
   // frames reach the webview over the host's viewer socket, never this IPC. ---
@@ -507,25 +534,28 @@ export class TauriAdapter implements PlatformAdapter {
     }
   }
 
-  openExternal(uri: string): void {
+  // The shell plugin's `open` scope (`plugins.shell.open` in tauri.conf.json)
+  // admits only web, `mailto:`, and `tel:` links.
+  readonly opensOtherApps = false as const;
+
+  openExternal(uri: string): Promise<string | undefined> {
     const normalized = normalizeExternalUri(uri);
-    if (!normalized) return;
-    open(normalized).catch((err) =>
-      console.error("[tauri-adapter] openExternal failed:", err),
-    );
+    if (!normalized) return Promise.resolve("Dormouse does not open this link.");
+    return open(normalized).then(() => undefined, errMessage);
   }
 
-  onFilesDropped(handler: (paths: string[]) => void): () => void {
-    this.filesDroppedHandlers.add(handler);
-    return () => { this.filesDroppedHandlers.delete(handler); };
+  onPtyData(handler: PtyDataHandler): void {
+    this.ptyData.add(handler);
   }
 
-  onPtyData(handler: (detail: PtyDataDetail) => void): void {
-    this.dataHandlers.add(handler);
+  offPtyData(handler: PtyDataHandler): void {
+    this.ptyData.delete(handler);
   }
 
-  offPtyData(handler: (detail: PtyDataDetail) => void): void {
-    this.dataHandlers.delete(handler);
+  /** One `pty_ack` per batch the dispatch collects; Rust forwards it as `pty:ack`
+   *  (docs/specs/transport.md -> "Output flow control"). */
+  acknowledgePtyData(id: string, chars: number): void {
+    invoke("pty_ack", { id, chars });
   }
 
   onPtyExit(handler: (detail: { id: string; exitCode: number }) => void): void {
@@ -579,12 +609,12 @@ export class TauriAdapter implements PlatformAdapter {
    *  adopted the Workspace, rejected with the host's reason when it was handed
    *  back. Imported on use: `workspace-move` pulls the whole move protocol in,
    *  which a window that never moves anything need not load. */
-  async transferWorkspace(workspaceId: string, toWindow: string, options: { index?: number } = {}): Promise<void> {
+  async transferWorkspace(workspaceId: string, toWindow: string, options: { index?: number; surfaceArrival?: SurfaceArrival } = {}): Promise<void> {
     const { tearOutWorkspace, transferWorkspaceTo } = await import("./workspace-move");
     // A torn-out window has one tab, so an index names no slot there.
     const outcome = toWindow === "new"
       ? await tearOutWorkspace(workspaceId, { x: 0, y: 0 })
-      : await transferWorkspaceTo(workspaceId, toWindow, undefined, options.index);
+      : await transferWorkspaceTo(workspaceId, toWindow, undefined, options.index, [], options.surfaceArrival);
     if (!outcome.moved) throw new Error(outcome.reason);
   }
 
@@ -658,7 +688,7 @@ export class TauriAdapter implements PlatformAdapter {
   getState(): unknown { return null; }
 
   /** The aggregator's writer: one `PersistedWindow` per window
-   *  (`docs/specs/transport.md` -> "Persisted session"). */
+   *  (`docs/specs/transport.md` -> "Persisted session types"). */
   saveWindowState(snapshot: PersistedWindow): void {
     this.windowSlot.write(snapshot);
   }

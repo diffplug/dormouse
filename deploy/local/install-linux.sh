@@ -32,8 +32,6 @@ set -euo pipefail
 
 LABEL="dormouse-relay"
 UNIT="$LABEL.service"
-# What UNIT was before the Relay rename; stopped once, never migrated.
-RETIRED_UNIT="dormouse-server.service"
 INSTALL_ROOT="${XDG_DATA_HOME:-$HOME/.local/share}/dormouse-relay"
 LOG_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/dormouse-relay/logs"
 UNIT_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
@@ -342,12 +340,13 @@ printf '%sDormouse selfhost Relay — Linux installer%s\n' "$C_BLD" "$C_OFF"
 # (production:true / dev:false), which would make every later pnpm command in
 # this checkout try `pnpm install --production` and strip the developer's
 # devDependencies — so the snapshot is restored unconditionally, even on a
-# failed install. The probe temporaries are here too so that a `die` anywhere
-# between staging and the switch cannot leak them.
+# failed install. The runtime-path file and the probe temporaries are here too
+# so that a `die` anywhere between building and the switch cannot leak them.
 TS_STATUS_JSON=""
 TS_PREFS_JSON=""
 WS_STATE="$REPO_ROOT/node_modules/.pnpm-workspace-state-v1.json"
 WS_STATE_BACKUP=""
+EXECPATH_FILE=""
 PROBE_STATE=""
 PROBE_LOG=""
 restore_workspace_state() {
@@ -359,7 +358,7 @@ restore_workspace_state() {
 }
 cleanup() {
   restore_workspace_state
-  rm -f "$TS_STATUS_JSON" "$TS_PREFS_JSON" "$PROBE_LOG"
+  rm -f "$TS_STATUS_JSON" "$TS_PREFS_JSON" "$EXECPATH_FILE" "$PROBE_LOG"
   [ -n "$PROBE_STATE" ] && rm -rf "$PROBE_STATE"
   return 0
 }
@@ -419,8 +418,7 @@ else
   # read probe prints "No serve config" and exits 0. The role itself is the thing
   # to check, and `debug prefs` is where tailscaled exposes it. The read still
   # runs first: a denial *there* means something broader than the operator role
-  # is wrong. A node with no Serve configuration exits nonzero too, so only a
-  # refusal is fatal.
+  # is wrong. A nonzero exit can have other causes, so only a refusal is fatal.
   if [ "$TEST_MODE" != "1" ]; then
     if ! SERVE_PROBE="$(ts serve status 2>&1)"; then
       ts_denied "$SERVE_PROBE" && die_needs_operator "\`tailscale serve status\` was refused for this user" "$SERVE_PROBE"
@@ -577,7 +575,6 @@ EXECPATH_FILE="$(mktemp_file execpath)"
 pnpm exec node -e 'require("fs").writeFileSync(process.argv[1], process.execPath)' "$EXECPATH_FILE" >/dev/null 2>&1 \
   || die "could not resolve the pinned Node runtime via pnpm exec."
 NODE_BIN="$(cat "$EXECPATH_FILE")"
-rm -f "$EXECPATH_FILE"
 [ -x "$NODE_BIN" ] || die "resolved Node runtime is not executable: $NODE_BIN"
 HTTP_NODE="$NODE_BIN"
 
@@ -912,11 +909,12 @@ release_field() {
 }
 
 # $1 = path, $2 = expected octal mode, $3 = label. Asserts both legs of
-# "reachable only by the installing user" from a single stat.
+# "reachable only by the installing user" from a single stat. Compare numeric
+# uids so ownership does not depend on directory-service name resolution.
 owner_only() {
   local out mode owner me
-  me="$(id -un)"
-  out="$(stat -c '%a %U' "$1" 2>/dev/null || true)"
+  me="$(id -u)"
+  out="$(stat -c '%a %u' "$1" 2>/dev/null || true)"
   if [ -z "$out" ]; then
     fail "$3 is missing: $1"
     return
@@ -924,9 +922,9 @@ owner_only() {
   mode="${out%% *}"
   owner="${out#* }"
   if [ "$mode" = "$2" ] && [ "$owner" = "$me" ]; then
-    pass "$3 is mode 0$2, owned by $me"
+    pass "$3 is mode 0$2, owned by uid $me"
   else
-    fail "$3 is mode 0$mode owned by $owner — expected mode 0$2 owned by $me"
+    fail "$3 is mode 0$mode owned by uid $owner — expected mode 0$2 owned by uid $me"
   fi
 }
 
@@ -1548,27 +1546,6 @@ fi
 ok "candidate generated its setup password in owner-only state"
 probe_cleanup
 
-# ----------------------------------------------------------- switch release --
-
-step "Switching to the new release"
-
-OLD_RELEASE=""
-if [ -L "$CURRENT_LINK" ]; then
-  OLD_RELEASE="$(readlink "$CURRENT_LINK")"
-fi
-
-if [ -n "$OLD_RELEASE" ]; then
-  atomic_symlink "$OLD_RELEASE" "$PREVIOUS_LINK" "$STAGE/runtime/node"
-  detail "previous -> $(basename "$OLD_RELEASE")"
-fi
-atomic_symlink "$STAGE" "$CURRENT_LINK" "$STAGE/runtime/node"
-
-# Prove the switch actually landed: a silently unmoved `current` is exactly the
-# failure this step exists to prevent.
-SWITCHED_TO="$(readlink "$CURRENT_LINK" 2>/dev/null || echo "")"
-[ "$SWITCHED_TO" = "$STAGE" ] || die "current did not advance to $RELEASE_ID (points at '${SWITCHED_TO:-nothing}')."
-ok "current -> $RELEASE_ID"
-
 # ------------------------------------------------------------ systemd unit --
 
 write_unit() {
@@ -1602,6 +1579,33 @@ UNIT_EOF
       || die "the generated unit failed systemd-analyze verify: $UNIT_FILE"
   fi
 }
+
+# Before `current` moves, so a unit that fails verify leaves the running
+# release untouched rather than switched with nothing to roll it back.
+step "Installing the systemd user service"
+write_unit
+ok "wrote $UNIT_FILE"
+
+# ----------------------------------------------------------- switch release --
+
+step "Switching to the new release"
+
+OLD_RELEASE=""
+if [ -L "$CURRENT_LINK" ]; then
+  OLD_RELEASE="$(readlink "$CURRENT_LINK")"
+fi
+
+if [ -n "$OLD_RELEASE" ]; then
+  atomic_symlink "$OLD_RELEASE" "$PREVIOUS_LINK" "$STAGE/runtime/node"
+  detail "previous -> $(basename "$OLD_RELEASE")"
+fi
+atomic_symlink "$STAGE" "$CURRENT_LINK" "$STAGE/runtime/node"
+
+# Prove the switch actually landed: a silently unmoved `current` is exactly the
+# failure this step exists to prevent.
+SWITCHED_TO="$(readlink "$CURRENT_LINK" 2>/dev/null || echo "")"
+[ "$SWITCHED_TO" = "$STAGE" ] || die "current did not advance to $RELEASE_ID (points at '${SWITCHED_TO:-nothing}')."
+ok "current -> $RELEASE_ID"
 
 rollback_release() {
   warn "restoring the previous release"
@@ -1652,25 +1656,23 @@ rollback_release() {
   return 1
 }
 
-step "Installing the systemd user service"
-write_unit
-ok "wrote $UNIT_FILE"
-
+step "Starting the systemd user service"
 if [ "$TEST_MODE" = "1" ]; then
   warn "test mode: skipping systemctl daemon-reload/enable/restart"
 else
-  # The pre-rename unit, if this machine ever ran one. It still holds $PORT and
-  # would race ours for it, so it is stopped before we start. Best-effort:
-  # absent is the ordinary case.
-  if systemctl --user cat "$RETIRED_UNIT" >/dev/null 2>&1; then
-    systemctl --user disable --now "$RETIRED_UNIT" >/dev/null 2>&1 || true
-    rm -f "${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/$RETIRED_UNIT"
-    detail "stopped the retired $RETIRED_UNIT"
+  # `current` has already moved, so every failure from here restores it.
+  if ! systemctl --user daemon-reload; then
+    rollback_release || true
+    die "systemctl --user daemon-reload failed. Rollback was attempted."
   fi
-
-  systemctl --user daemon-reload || die "systemctl --user daemon-reload failed."
-  systemctl --user enable "$UNIT" >/dev/null 2>&1 || die "systemctl --user enable $UNIT failed."
-  systemctl --user restart "$UNIT" || die "systemctl --user restart $UNIT failed. Inspect: journalctl --user -u $UNIT -n 50"
+  if ! systemctl --user enable "$UNIT" >/dev/null 2>&1; then
+    rollback_release || true
+    die "systemctl --user enable $UNIT failed. Rollback was attempted."
+  fi
+  if ! systemctl --user restart "$UNIT"; then
+    rollback_release || true
+    die "systemctl --user restart $UNIT failed. Rollback was attempted. Inspect: journalctl --user -u $UNIT -n 50"
+  fi
   ok "unit enabled and started"
 
   if [ "$WANT_LINGER" = "1" ] && ! loginctl enable-linger "$USER" 2>/dev/null; then

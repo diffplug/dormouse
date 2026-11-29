@@ -147,8 +147,23 @@ function samePath(a: string, b: string): boolean {
   return process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b;
 }
 
+/** Whether a registry entry's `playwrightLib` names `install`'s library. It is
+ *  resolved the way `libraryPath` was, because Windows spells one directory
+ *  several ways (case, an 8.3 name) and the JavaScript realpath keeps the one it
+ *  was given. */
+export function isInstallLibrary(install: PlaywrightInstall, playwrightLib: unknown): boolean {
+  if (typeof playwrightLib !== 'string') return false;
+  const real = localRealpathOrUndefined(playwrightLib);
+  return real !== undefined && samePath(real, install.libraryPath);
+}
+
 export function playwrightWorkspace(cwd: string): string | undefined {
-  let dir = realpathSync(cwd);
+  // A removed directory is searched from its nearest remaining ancestor: a
+  // workspace above it still scopes its sessions.
+  let dir: string | undefined;
+  for (let at = path.resolve(cwd); dir === undefined; at = path.dirname(at)) {
+    try { dir = realpathSync(at); } catch { if (path.dirname(at) === at) return undefined; }
+  }
   for (let i = 0; i < 10; i++) {
     if (existsSync(path.join(dir, '.playwright'))) return dir;
     const parent = path.dirname(dir);

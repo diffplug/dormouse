@@ -56,7 +56,6 @@ export function AgentBrowserPanel({ id, params: rawParams, parked, renderMode: r
   const binaryPath = params?.binaryPath;
   const url = params?.url;
   const key = params?.key;
-  const syncEngaged = params?.syncEngaged;
   const cwd = params?.cwd;
   // poppedOut is derived from the canonical renderMode the shell passes; fall
   // back to resolving it from params for a direct mount (tests).
@@ -76,7 +75,6 @@ export function AgentBrowserPanel({ id, params: rawParams, parked, renderMode: r
     () => acquireAgentBrowserSurfaceController(id, { ...params, renderMode: seededMode }),
     // Later param changes flow through updateParams below (acquire is
     // get-or-create and ignores params when the controller already exists).
-    // eslint-disable-next-line react-hooks/exhaustive-deps
     [id, provider, generation],
   );
 
@@ -112,8 +110,8 @@ export function AgentBrowserPanel({ id, params: rawParams, parked, renderMode: r
   // one the host reported for a native launch (`followParamsHeadedness`).
   useEffect(() => {
     if (controller.released) setGeneration((current) => current + 1);
-    else controller.updateParams({ session, launchSession, binaryPath, url, syncEngaged, key, cwd, renderMode: seededMode });
-  }, [controller, session, launchSession, binaryPath, url, syncEngaged, key, cwd, seededMode]);
+    else controller.updateParams({ session, launchSession, binaryPath, url, key, cwd, renderMode: seededMode });
+  }, [controller, session, launchSession, binaryPath, url, key, cwd, seededMode]);
 
   // Lend the controller this view's live DOM bindings. Last attach wins; the
   // detach is identity-guarded inside the controller so a stale StrictMode
@@ -128,8 +126,8 @@ export function AgentBrowserPanel({ id, params: rawParams, parked, renderMode: r
       updateParameters: (next) => paneWrite.updateParams(id, next),
       setTitle: (nextTitle) => paneWrite.setTitle(id, nextTitle),
       requestRenderSwap: (mode, swapViewport) => {
-        // The iframe renderer is single-frame: only the active tab survives.
-        // Warn + require a typed confirm when other tabs would be closed.
+        // A swap to another provider keeps only the active tab. Warn + require
+        // a typed confirm when other tabs would be closed.
         if (controller.snapshot().tabs.length >= 2) setPendingRenderSwap({ mode, viewport: swapViewport });
         else swapRenderMode(mode, swapViewport);
       },
@@ -139,7 +137,6 @@ export function AgentBrowserPanel({ id, params: rawParams, parked, renderMode: r
     // The sink closes over `paneWrite` + `id`, both stable for a mounted pane
     // (Wall memoizes paneWrite; id never changes), so this still binds once per
     // controller — preserving the sink's identity stability.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [controller, paneWrite, id]);
 
   // Feed effective on-screen visibility (foreground window, not a parked leaf,
@@ -313,6 +310,9 @@ export function AgentBrowserPanel({ id, params: rawParams, parked, renderMode: r
       e.preventDefault();
       const point = toDevice(e);
       if (!point) return;
+      // A delta scales as `toDevice` scales a position, so the page under the
+      // pointer moves on screen as far as the hand did.
+      const scale = (controller.getDeviceSize().width || canvas.width) / canvas.getBoundingClientRect().width;
       controller.send({
         type: 'input_mouse',
         eventType: 'mouseWheel',
@@ -320,8 +320,8 @@ export function AgentBrowserPanel({ id, params: rawParams, parked, renderMode: r
         y: point.y,
         button: 'none',
         clickCount: 0,
-        deltaX: e.deltaX,
-        deltaY: e.deltaY,
+        deltaX: e.deltaX * scale,
+        deltaY: e.deltaY * scale,
         modifiers: modifiers(e),
       });
     };

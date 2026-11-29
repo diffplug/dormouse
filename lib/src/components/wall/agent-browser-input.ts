@@ -3,6 +3,7 @@
  * panel so the mapping (especially the windows-virtual-key table, which has a
  * nasty `.`=VK_DELETE footgun) is independently testable.
  */
+import type { ViewerKeyCommand } from '../../lib/platform/browser-automation';
 
 // `text` is what makes typing land; windowsVirtualKeyCode is what makes
 // non-text keys and modifier chords act. Keyed by KeyboardEvent.key.
@@ -68,6 +69,25 @@ export function virtualKeyCode(key: string, code: string): number {
 
 // Cmd/Ctrl + these map to native editing ops the stream input path can't do.
 export const EDIT_OPS = { a: 'selectAll', c: 'copy', x: 'cut' } as const;
+
+// Cmd chords macOS Chromium runs only as editor commands; plain, then with Shift.
+// Option chords and Shift-extended arrows act from the key event itself.
+const MAC_CMD_COMMANDS: Record<string, [ViewerKeyCommand, ViewerKeyCommand?]> = {
+  z: ['undo', 'redo'],
+  ArrowLeft: ['moveToBeginningOfLine', 'moveToBeginningOfLineAndModifySelection'],
+  ArrowRight: ['moveToEndOfLine', 'moveToEndOfLineAndModifySelection'],
+  ArrowUp: ['moveToBeginningOfDocument', 'moveToBeginningOfDocumentAndModifySelection'],
+  ArrowDown: ['moveToEndOfDocument', 'moveToEndOfDocumentAndModifySelection'],
+  Backspace: ['deleteToBeginningOfLine'],
+  Delete: ['deleteToEndOfLine'],
+};
+
+/** The editor command a macOS Cmd chord stands for, if any. */
+export function macEditingCommand(e: { key: string; altKey: boolean; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean }): ViewerKeyCommand | undefined {
+  if (!e.metaKey || e.ctrlKey || e.altKey) return undefined;
+  const pair = MAC_CMD_COMMANDS[e.key.length === 1 ? e.key.toLowerCase() : e.key];
+  return pair?.[e.shiftKey ? 1 : 0];
+}
 
 export const MOUSE_BUTTONS: Record<number, string> = { 0: 'left', 1: 'middle', 2: 'right' };
 export const MOUSE_BUTTON_MASKS: Record<number, number> = { 0: 1, 1: 4, 2: 2 };

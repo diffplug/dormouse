@@ -10,6 +10,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { TerminalModes } from 'remote-lib-common';
 import { FakePtyAdapter, setPlatform, type PlatformAdapter } from '../../lib/platform';
 import { setTerminalActivity, clearTerminalActivity } from '../../lib/session-activity-store';
 import { createAlertEpisode } from '../../lib/alert-episode';
@@ -28,6 +29,7 @@ import { resetWorkspaceSurfaces, setWorkspaceSurfaces } from '../../lib/workspac
 import { registerAgentBrowserScreen, type ScreenRegistration } from '../../components/wall/agent-browser-screen';
 import { installPeerSurfaceResponder } from './peer-surfaces';
 import { takeBackSize } from './take-back';
+import { FRESH_TERMINAL_MODES, FRESH_XTERM_MODES } from '../test-terminal-modes';
 
 interface Responder {
   (params: unknown): unknown[];
@@ -92,6 +94,7 @@ class ServicePlatform {
 /** A pane in this webview's registry, with a terminal that records resizes. */
 function registerSurface(surfaceId: string, cols = 80, rows = 24) {
   const terminal = {
+    ...FRESH_XTERM_MODES,
     cols,
     rows,
     resize: vi.fn((nextCols: number, nextRows: number) => {
@@ -133,14 +136,14 @@ describe('surface responder', () => {
     expect(platform.answer('surfaceOp', { surfaceId: 'elsewhere', op: 'attach' })).toEqual([]);
   });
 
-  it('denies helper discovery and direct attachment until promotion', () => {
-    const terminal = registerSurface('helper');
-    registry.get('helper')!.helper = { parentId: 'parent' };
+  it('denies aux terminal discovery and direct attachment until promotion', () => {
+    const terminal = registerSurface('aux');
+    registry.get('aux')!.aux = { parentId: 'parent' };
     expect(platform.answer('directory', {})).toEqual([]);
-    expect(platform.answer('surfaceOp', { surfaceId: 'helper', op: 'attach', cols: 100, rows: 30 })).toEqual([]);
+    expect(platform.answer('surfaceOp', { surfaceId: 'aux', op: 'attach', cols: 100, rows: 30 })).toEqual([]);
     expect(terminal.resize).not.toHaveBeenCalled();
-    registry.get('helper')!.helper = undefined;
-    expect(platform.answer('surfaceOp', { surfaceId: 'helper', op: 'resolve' })).toEqual([{ ptyId: 'helper', cols: 80, rows: 24 }]);
+    registry.get('aux')!.aux = undefined;
+    expect(platform.answer('surfaceOp', { surfaceId: 'aux', op: 'resolve' })).toEqual([{ ptyId: 'aux', cols: 80, rows: 24, modes: FRESH_TERMINAL_MODES }]);
   });
 
   it('resolves ownership without resizing the live xterm', () => {
@@ -148,7 +151,7 @@ describe('surface responder', () => {
 
     expect(platform.answer('surfaceOp', {
       surfaceId: 'surface:1', op: 'resolve', cols: 100, rows: 30,
-    })).toEqual([{ ptyId: 'surface:1', cols: 80, rows: 24 }]);
+    })).toEqual([{ ptyId: 'surface:1', cols: 80, rows: 24, modes: FRESH_TERMINAL_MODES }]);
     expect(terminal.resize).not.toHaveBeenCalled();
   });
 
@@ -162,7 +165,19 @@ describe('surface responder', () => {
     // Through the xterm, not the PTY: otherwise the owning pane's own view
     // drifts from the size the phone set.
     expect(terminal.resize).toHaveBeenCalledWith(100, 30);
-    expect(results).toEqual([{ ptyId: 'surface:1', cols: 100, rows: 30 }]);
+    expect(results).toEqual([{ ptyId: 'surface:1', cols: 100, rows: 30, modes: FRESH_TERMINAL_MODES }]);
+  });
+
+  it('answers an attach with the modes the pane\'s program set', () => {
+    const terminal = registerSurface('surface:1');
+    terminal.modes = { ...terminal.modes, mouseTrackingMode: 'drag', bracketedPasteMode: true };
+
+    const [result] = platform.answer('surfaceOp', {
+      surfaceId: 'surface:1', op: 'attach', cols: 80, rows: 24,
+    }) as Array<{ modes: TerminalModes }>;
+
+    expect(result!.modes.mouseTracking).toBe('drag');
+    expect(result!.modes.bracketedPaste).toBe(true);
   });
 
   it('treats a later resize exactly like the attach', () => {
@@ -174,14 +189,14 @@ describe('surface responder', () => {
     });
 
     expect(terminal.resize).toHaveBeenLastCalledWith(120, 40);
-    expect(results).toEqual([{ ptyId: 'surface:1', cols: 120, rows: 40 }]);
+    expect(results).toEqual([{ ptyId: 'surface:1', cols: 120, rows: 40, modes: FRESH_TERMINAL_MODES }]);
   });
 
   it('clamps a size the client asked for, and keeps the current one when it asks for none', () => {
     const terminal = registerSurface('surface:1', 80, 24);
 
     expect(platform.answer('surfaceOp', { surfaceId: 'surface:1', op: 'attach' })).toEqual([
-      { ptyId: 'surface:1', cols: 80, rows: 24 },
+      { ptyId: 'surface:1', cols: 80, rows: 24, modes: FRESH_TERMINAL_MODES },
     ]);
     expect(terminal.resize).not.toHaveBeenCalled();
 
@@ -352,12 +367,12 @@ describe('embedded pages', () => {
     for (const registration of registrations.splice(0)) registration.dispose();
   });
 
-  function registerPage(id: string, url: string, renderMode: 'iframe' | 'agent-browser-screencast' = 'iframe') {
+  function registerPage(id: string, url: string, renderMode: 'iframe' | 'webview' | 'agent-browser-screencast' = 'iframe') {
     const registration = registerAgentBrowserScreen(id, {
       snapshot: {
-        state: 'SYNCED', renderMode, viewport: { w: 0, h: 0, dpr: 1 }, paneCss: { w: 0, h: 0 }, displayDpr: 1, syncEngaged: false,
+        renderMode, viewport: { w: 0, h: 0, dpr: 1 }, syncEngaged: false,
       },
-      actions: { engageSync() {}, applyViewport() {}, openModal() {} },
+      actions: { engageSync() {}, openModal() {} },
       chrome: { url, displayUrl: url, title: 'Page', key: null },
       chromeActions: { navigate() {}, back() {}, forward() {}, reload() {} },
       hostCapable: false,
@@ -375,6 +390,14 @@ describe('embedded pages', () => {
     expect(platform.answer('browserOp', { surfaceId: 'surface:3' })).toEqual([]);
     expect(platform.answer('browserOp', { surfaceId: 'surface:4' })).toEqual([]);
     expect(platform.answer('browserOp', { surfaceId: 'surface:9' })).toEqual([]);
+  });
+
+  it('answers the http: page a pane webview shows, as one a Client frames', () => {
+    registerPage('surface:5', 'http://localhost:5175/app', 'webview');
+    registerPage('surface:6', 'https://example.com/', 'webview');
+    expect(platform.answer('browserOp', { surfaceId: 'surface:5' }))
+      .toEqual([{ render: 'iframe', url: 'http://localhost:5175/app', title: 'Page' }]);
+    expect(platform.answer('browserOp', { surfaceId: 'surface:6' })).toEqual([]);
   });
 
   it('lists a browser Surface as its own entry and a serving Tool\'s page on its terminal', () => {

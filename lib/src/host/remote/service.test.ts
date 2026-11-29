@@ -60,6 +60,7 @@ vi.mock('../../remote/burrow/enrollment', async (importOriginal) => {
 import {
   API_ROUTES,
   MAX_PENDING_PAIRINGS,
+  MAX_RELAY_TO_BURROW_FRAME_LENGTH,
   NOT_ENTITLED_ERROR,
   ONE_TIME_WS_ROUTES,
   ORIGIN_MISMATCH_ERROR,
@@ -96,6 +97,7 @@ import type { DirectPathPolicy, DirectPeering } from '../../remote/direct/direct
 import { PASSKEY_QUERY_RETRY_MS, PASSKEY_QUERY_SPACING_MS } from '../../remote/burrow/passkey-sync';
 import { FakeDirectNetwork } from '../../remote/direct/test-fake-peer';
 import { FakeSocket } from '../../remote/test-fake-socket';
+import { FRESH_TERMINAL_MODES } from '../../remote/test-terminal-modes';
 import {
   createTestAuthenticator,
   flushUntil,
@@ -214,14 +216,9 @@ const INTERFACES: NetworkInterfaceInfo[] = [
   { id: 'en0', label: 'Local network', kind: 'lan', prefixes: [LAN] },
 ];
 
-/**
- * A durable store whose contents a test can seed and read back — not
- * `createEphemeralBurrowStateStore`, whose whole point is `persistent: false`,
- * which is what the adopt cases turn on.
- */
+/** A store whose contents a test can seed and read back. */
 function memoryStore(seed: Seed = {}): MemoryStore {
   const store: MemoryStore = {
-    persistent: true,
     enrollment: seed.enrollment ?? null,
     acl: seed.acl ?? {},
     network: seed.network ?? null,
@@ -608,6 +605,7 @@ describe('status', () => {
       connection: 'connected',
       pairedClients: 1,
       suggestedLabel: `${hostname()} (VS Code)`,
+      label: ENROLLMENT.label,
       offer: false,
       hostedEnrollment: null,
       accountOrigin: null,
@@ -846,6 +844,47 @@ describe('enrollOffer', () => {
 });
 
 describe('start', () => {
+  it('sends the enrolled bearer as a header through the default host socket', async () => {
+    const { WebSocketServer } = await import('ws');
+    const server = new WebSocketServer({ host: '127.0.0.1', port: 0 });
+    await new Promise((resolve) => server.on('listening', resolve));
+    const { port } = server.address() as { port: number };
+    const origin = 'http://127.0.0.1:' + port;
+    const upgrades: Array<{ url?: string; authorization?: string; origin?: string }> = [];
+    server.on('connection', (_socket, request) => upgrades.push({
+      url: request.url, authorization: request.headers.authorization, origin: request.headers.origin,
+    }));
+    try {
+      createService({ enrollment: { ...ENROLLMENT, relayUrl: origin, origin } }, {
+        relay: { origin, mode: 'self-host' }, createWebSocket: undefined,
+      });
+      await service.start();
+      await vi.waitFor(() => expect(upgrades).toEqual([{
+        url: '/ws/burrow', authorization: 'Bearer ' + ENROLLMENT.burrowToken, origin: undefined,
+      }]));
+    } finally {
+      service.dispose();
+      await new Promise((resolve) => server.close(resolve));
+    }
+  });
+
+  it('retries a start whose store read failed before answering status', async () => {
+    // A store that refuses one read (a locked keychain, a busy file) leaves the
+    // enrollment unread, not absent: "not enrolled" would offer an enrollment
+    // that overwrites it.
+    createService({ enrollment: ENROLLMENT });
+    const seeded = store.loadEnrollment;
+    store.loadEnrollment = async () => {
+      throw new Error('EBUSY: resource busy or locked');
+    };
+    await expect(service.start()).rejects.toThrow('EBUSY');
+
+    expect((await command('status')).error).toContain('EBUSY');
+    store.loadEnrollment = seeded;
+    expect((await command('status')).result).toMatchObject({ enrolled: true, burrowId: ENROLLMENT.burrowId });
+    expect(sockets).toHaveLength(1);
+  });
+
   it('keeps a Burrow whose Noise static halves disagree down, loudly, touching nothing', async () => {
     // A corrupt or hand-edited state file: starting would present an identity
     // every paired Client reads as changed (docs/specs/remote-security-model.md
@@ -2201,6 +2240,26 @@ describe('paired devices and revocation', () => {
     expect(entries[0]!.at).toBe(ACCESS_LOG_MAX_REFUSALS + 1);
     expect(entries.at(-1)!.event).toBe('revoked');
   });
+
+  it('never overwrites an access log it could not read', async () => {
+    const seeded = [{ at: 1, event: 'ended' as const, device: BROWSER }];
+    createService({ enrollment: ENROLLMENT, network: NOTHING, acl: { [BURROW_ID]: [PHONE] }, accessLog: seeded });
+    const readable = store.loadAccessLog;
+    store.loadAccessLog = async () => {
+      throw new Error('EACCES: permission denied');
+    };
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    await service.start();
+    await command('revokeDevice', { id: phoneId });
+    await vi.waitFor(() => expect(warn).toHaveBeenCalledWith('[burrow] could not read the access log', expect.anything()));
+    warn.mockRestore();
+    expect(store.accessLog).toEqual(seeded);
+
+    // Read again next time, not remembered as empty.
+    store.loadAccessLog = readable;
+    const { entries } = (await command('accessLog')).result as AccessLogResult;
+    expect(entries).toEqual(seeded);
+  });
 });
 
 describe('Relay-named revocation', () => {
@@ -2725,6 +2784,7 @@ describe('one-time connection', () => {
             ptyId: 'pty-1',
             cols: 51,
             rows: 14,
+            modes: FRESH_TERMINAL_MODES,
             resize: async (cols, rows) => ({ cols, rows }),
             release: () => void released.push(hold),
           };
@@ -2955,9 +3015,9 @@ describe('one-time connection', () => {
     expect(sent).toHaveLength(before);
   });
 
-  it('opens the rendezvous with no Origin header, over Node’s own WebSocket', async () => {
+  it('opens the rendezvous with no Origin header, over the default socket', async () => {
     // The Burrow route refuses any Origin, so that no browser page can mint a
-    // room; the default factory is the global the sidecar runs on.
+    // room; the default factory is the one both hosts run on.
     const { WebSocketServer } = await import('ws');
     const server = new WebSocketServer({ host: '127.0.0.1', port: 0 });
     await new Promise((resolve) => server.on('listening', resolve));
@@ -2974,6 +3034,29 @@ describe('one-time connection', () => {
       createHostedService(undefined, { relay: { origin, mode: 'hosted' }, createWebSocket: undefined });
       expect(await open()).toMatchObject({ status: 'waiting' });
       expect(upgrades).toEqual([{ url: ONE_TIME_WS_ROUTES.burrow, origin: undefined }]);
+    } finally {
+      service.dispose();
+      await new Promise((resolve) => server.close(resolve));
+    }
+  });
+
+  it('closes the default socket on an oversized frame, before buffering it', async () => {
+    // Node's global WebSocket takes no `maxPayload`, so on it a hostile relay
+    // could make the process holding every PTY buffer a frame of any size.
+    const { WebSocketServer } = await import('ws');
+    const server = new WebSocketServer({ host: '127.0.0.1', port: 0 });
+    await new Promise((resolve) => server.on('listening', resolve));
+    const { port } = server.address() as { port: number };
+    const closes: number[] = [];
+    server.on('connection', (socket) => {
+      socket.on('close', (code) => closes.push(code));
+      socket.send('x'.repeat(MAX_RELAY_TO_BURROW_FRAME_LENGTH + 1));
+    });
+    try {
+      const origin = `http://127.0.0.1:${port}`;
+      createHostedService(undefined, { relay: { origin, mode: 'hosted' }, createWebSocket: undefined });
+      void command('oneTimeOpen');
+      await vi.waitFor(() => expect(closes).toEqual([1009]));
     } finally {
       service.dispose();
       await new Promise((resolve) => server.close(resolve));
@@ -3171,7 +3254,7 @@ describe('network policy', () => {
     createHostedService({ enrollment: ENROLLMENT, network: LOCAL_ON }, { createDirectPeer: answererTo('192.168.1.3', handed) });
     await service.start();
     expect(sockets).toHaveLength(1);
-    expect(socketUrls[0]).toMatch(/^wss:\/\/relay\.dormouse\.sh\/ws\/burrow\?/);
+    expect(socketUrls[0]).toMatch(/^wss:\/\/relay\.dormouse\.sh\/ws\/burrow$/);
     expect((await command('status')).result).toMatchObject({ enrolled: true, connection: 'connecting' });
     const { createPeer, pathPolicy } = handedTransport.directPeering!;
     expect(pathPolicy).toBeDefined();
@@ -3656,7 +3739,7 @@ describe('Hosted enrollment', () => {
     // Local networks runs the persistent Burrow on the enrollment's own Relay,
     // and polling is over.
     expect(sockets).toHaveLength(1);
-    expect(socketUrls[0]).toMatch(/^wss:\/\/relay\.dormouse\.sh\/ws\/burrow\?/);
+    expect(socketUrls[0]).toMatch(/^wss:\/\/relay\.dormouse\.sh\/ws\/burrow$/);
     await vi.advanceTimersByTimeAsync(INTERVAL_S * 3000);
     expect(pollRequests()).toHaveLength(2);
   });
@@ -3984,6 +4067,21 @@ describe('Hosted enrollment', () => {
   it('is refused on an enrolled machine, before any request', async () => {
     hosted({ enrollment: ENROLLMENT });
     await service.start();
+    expect((await command('beginHostedEnrollment', { label: 'x' })).error).toContain(
+      `already enrolled as Burrow ${BURROW_ID}`,
+    );
+    expect(requests).toEqual([]);
+  });
+
+  it('is refused on an enrolled machine whose start could not read the store', async () => {
+    hosted({ enrollment: ENROLLMENT });
+    const seeded = store.loadEnrollment;
+    store.loadEnrollment = async () => {
+      store.loadEnrollment = seeded;
+      throw new Error('the keychain is locked');
+    };
+    await expect(service.start()).rejects.toThrow('locked');
+
     expect((await command('beginHostedEnrollment', { label: 'x' })).error).toContain(
       `already enrolled as Burrow ${BURROW_ID}`,
     );

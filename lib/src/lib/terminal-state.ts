@@ -89,10 +89,6 @@ export interface DirectoryDisplayOptions {
   homePath?: string;
 }
 
-export interface HeaderOptions extends DirectoryDisplayOptions {
-  appTitleForPane?: (pane: TerminalPaneState) => string | null | undefined;
-}
-
 export interface DerivedHeader {
   primary: string;
   secondary?: string;
@@ -100,14 +96,6 @@ export interface DerivedHeader {
   // exited non-zero. The header uses this to color the glyph red without having
   // to re-parse it back out of the title string.
   lastCommandFailed?: boolean;
-}
-
-export type TerminalGroupingMode = 'none' | 'directory' | 'command' | 'status';
-
-export interface TerminalGroup {
-  key: string;
-  label: string;
-  panes: TerminalPaneState[];
 }
 
 export interface TerminalNotificationTitleLike {
@@ -235,7 +223,24 @@ function sameActivity(a: ShellActivity, b: ShellActivity): boolean {
   return true;
 }
 
-export function cwdFromOsc7(rawUriInput: string, now = Date.now()): CwdState | null {
+/** Whether `host` names the machine called `own`, both lowercased: the empty
+ *  host, `own` itself, or either one's first label (`mac` for `mac.lan`). */
+export function namesMachine(host: string, own: string): boolean {
+  if (host === '') return true;
+  const short = (value: string) => value.split('.')[0];
+  return host === own || host === short(own) || short(host) === own;
+}
+
+/** The host an escape names, bounded, or undefined when it names none or
+ *  names this machine (`localHost`, when known). */
+function reportedHost(named: string | undefined, localHost: string | undefined): string | undefined {
+  const host = named === undefined ? undefined : boundedCwdValue(named) || undefined;
+  return host && localHost && namesMachine(host.toLowerCase(), localHost.toLowerCase()) ? undefined : host;
+}
+
+/** `localHost` is this machine's hostname, when known: a URI naming it is a
+ *  local directory, its host dropped. */
+export function cwdFromOsc7(rawUriInput: string, now = Date.now(), localHost?: string): CwdState | null {
   // Bounded before the URL parse and the percent-decode, not after: every value
   // below is retained per Session (see `boundedCwdValue`).
   const rawUri = boundedCwdValue(rawUriInput);
@@ -251,7 +256,7 @@ export function cwdFromOsc7(rawUriInput: string, now = Date.now()): CwdState | n
   // Bounded the same way `decodedPath` is. The host is retained, rendered, and
   // part of `cwdIdentity`, so it is sanitized where it is built rather than on
   // the URL parser rejecting every control character a host could decode to.
-  const host = boundedCwdValue(fileUriHost(rawUri, parsed.hostname)) || undefined;
+  const host = reportedHost(fileUriHost(rawUri, parsed.hostname), localHost);
   return {
     uri: rawUri,
     path: decodedPath,
@@ -286,8 +291,18 @@ export function cwdFromOsc633(rawPath: string, now = Date.now()): CwdState | nul
   return cwdFromDecodedPath(rawPath, 'osc633', now);
 }
 
-export function cwdFromOsc1337(rawPath: string, now = Date.now()): CwdState | null {
-  return cwdFromDecodedPath(rawPath, 'osc1337', now);
+/** `remoteHost` is the host of the shell's last `RemoteHost=` report: a
+ *  directory on another machine than `localHost` is remote, as for OSC 7. */
+export function cwdFromOsc1337(
+  rawPath: string,
+  now = Date.now(),
+  remoteHost?: string,
+  localHost?: string,
+): CwdState | null {
+  const cwd = cwdFromDecodedPath(rawPath, 'osc1337', now);
+  const host = reportedHost(remoteHost, localHost);
+  if (!cwd || !host) return cwd;
+  return { ...cwd, host, isRemote: cwd.isRemote || isRemoteFileHost(host) };
 }
 
 export function cwdFromProcessPath(rawPath: string, now = Date.now()): CwdState | null {
@@ -306,10 +321,10 @@ export function processCwdMayReplace(source: CwdSource | undefined): boolean {
   return source === undefined || source === 'process' || source === 'manual';
 }
 
+/** The scheme is left out: `file:///x` and a plain `/x` are one directory. */
 export function cwdIdentity(cwd: CwdState): string {
-  const scheme = cwd.scheme ?? 'path';
   const host = cwd.host ?? '';
-  return `${scheme}|${host}|${cwd.pathKind}|${cwd.path}`;
+  return `${host}|${cwd.pathKind}|${cwd.path}`;
 }
 
 export function cwdDisplay(cwd: CwdState, options: DirectoryDisplayOptions = {}): string {
@@ -481,7 +496,12 @@ export function surfaceRunsCommand(
 }
 
 export function deriveFallbackCommandTitle(state?: TerminalPaneState | null): string {
-  return latestTerminalTitleCandidate(state)?.title.trim() || DEFAULT_COMMAND_TITLE;
+  const candidate = latestTerminalTitleCandidate(state);
+  // A title from before the last command finished is that command's, and a
+  // shell's own name or path names no command.
+  const finishedAt = state?.lastCommand?.finishedAt;
+  const fresh = candidate && (finishedAt === undefined || candidate.updatedAt > finishedAt);
+  return (fresh && meaningfulTerminalTitle(candidate.title)) || DEFAULT_COMMAND_TITLE;
 }
 
 export function resolveDisplayPrimary(
@@ -498,10 +518,10 @@ export function resolveDisplayPrimary(
 export function deriveHeader(
   pane: TerminalPaneState,
   visiblePanes: TerminalPaneState[],
-  options: HeaderOptions = {},
+  options: DirectoryDisplayOptions = {},
 ): DerivedHeader {
-  const primary = headerPrimary(pane, options);
-  const samePrimary = visiblePanes.filter((candidate) => headerPrimary(candidate, options).text === primary.text);
+  const primary = headerPrimary(pane);
+  const samePrimary = visiblePanes.filter((candidate) => headerPrimary(candidate).text === primary.text);
   const cwd = effectiveCwd(pane);
   let secondary: string | undefined;
 
@@ -525,20 +545,9 @@ export function deriveHeader(
  *  `secondary`/`lastCommandFailed` use `deriveHeader` directly. */
 export function deriveSurfaceLabel(
   pane: TerminalPaneState,
-  appTitleForPane: HeaderOptions['appTitleForPane'],
   fallbackTitle: string | null | undefined,
 ): string {
-  return resolveDisplayPrimary(deriveHeader(pane, [], { appTitleForPane }).primary, fallbackTitle);
-}
-
-export function notificationDisplayTitle(
-  notification: TerminalNotificationTitleLike | null | undefined,
-): string | null {
-  if (notification?.source === 'OSC 9') {
-    const body = notification.body?.trim();
-    if (body) return body;
-  }
-  return null;
+  return resolveDisplayPrimary(deriveHeader(pane, []).primary, fallbackTitle);
 }
 
 export function terminalTitleFromNotification(
@@ -547,7 +556,7 @@ export function terminalTitleFromNotification(
 ): TerminalTitle | null {
   if (!notification) return null;
   if (notification.source === 'OSC 9') {
-    const title = notificationDisplayTitle(notification);
+    const title = notification.body?.trim();
     return title ? { title, source: 'osc9', updatedAt } : null;
   }
   if (notification.source === 'OSC 99') {
@@ -561,25 +570,11 @@ export function terminalTitleFromNotification(
   return null;
 }
 
-export function buildAppTitleResolver(
-  terminalStates: Map<string, TerminalPaneState>,
-  activityStates: Map<string, { notification?: TerminalNotificationTitleLike | null }>,
-): (pane: TerminalPaneState) => string | null {
-  const titlesByPane = new WeakMap<TerminalPaneState, string>();
-  for (const [id, pane] of terminalStates) {
-    const title = notificationDisplayTitle(activityStates.get(id)?.notification);
-    if (title) titlesByPane.set(pane, title);
-  }
-  return (pane) => titlesByPane.get(pane) ?? null;
-}
-
 /** Explanation uses the same winning-title functions as headerPrimary. */
-export function explainTerminalTitle(pane: TerminalPaneState, options: HeaderOptions = {}): { source: string; value: string; note: string }[] {
+export function explainTerminalTitle(pane: TerminalPaneState): { source: string; value: string; note: string }[] {
   const user = titleCandidateForSource(pane, 'user')?.title.trim();
   const command = pane.currentCommand ?? pane.lastCommand;
-  const app = options.appTitleForPane?.(pane)?.trim();
-  const appWins = !user && !!command && !!app && isAppTitleFreshFor(pane, command);
-  const terminal = !user && !appWins && command ? terminalTitleForCommand(pane, command) : null;
+  const terminal = !user && command ? terminalTitleForCommand(pane, command) : null;
   const winner = terminal && command ? (command.finishedAt !== undefined && command.finalTerminalTitle && meaningfulTerminalTitle(command.finalTerminalTitle.title) ? command.finalTerminalTitle : findInRunTerminalTitle(pane, command)) : null;
   const candidates = titleCandidatesForDisplay(pane);
   const rows = candidates.map(candidate => ({
@@ -589,9 +584,8 @@ export function explainTerminalTitle(pane: TerminalPaneState, options: HeaderOpt
   if (winner && !candidates.some(candidate => candidate.source === winner.source && candidate.updatedAt === winner.updatedAt)) {
     rows.push({ source: `${titleSourceLabel(winner.source)} (command)`, value: winner.title, note: 'Used by command title' });
   }
-  if (appWins) rows.push({ source: 'Notification', value: app!, note: 'Used' });
-  if (command) rows.push({ source: 'Command', value: command.displayCommand, note: !user && !appWins && !terminal ? 'Used' : 'Fallback' });
-  rows.push({ source: 'Result', value: headerPrimary(pane, options).text, note: pane.currentCommand ? 'Running' : 'Idle' });
+  if (command) rows.push({ source: 'Command', value: command.displayCommand, note: !user && !terminal ? 'Used' : 'Fallback' });
+  rows.push({ source: 'Result', value: headerPrimary(pane).text, note: pane.currentCommand ? 'Running' : 'Idle' });
   return rows;
 }
 
@@ -615,52 +609,6 @@ export function titleSourceLabel(source: TerminalTitleSource): string {
       return 'OSC 777';
     case 'user':
       return 'user';
-  }
-}
-
-export function groupTerminalPanes(
-  panes: TerminalPaneState[],
-  mode: TerminalGroupingMode,
-  options: DirectoryDisplayOptions = {},
-): TerminalGroup[] {
-  if (mode === 'none') {
-    return [{ key: 'all', label: 'All', panes }];
-  }
-
-  if (mode === 'directory') {
-    const cwds = panes.map(effectiveCwd).filter((cwd): cwd is CwdState => !!cwd);
-    const labels = shortestUniqueCwdLabels(cwds, options);
-    return groupBy(panes, (pane) => {
-      const cwd = effectiveCwd(pane);
-      if (!cwd) return { key: 'unknown', label: DEFAULT_DIRECTORY_LABEL };
-      const key = cwdIdentity(cwd);
-      return { key, label: labels.get(key) ?? cwdDisplay(cwd, options) };
-    });
-  }
-
-  if (mode === 'command') {
-    return groupBy(panes, (pane) => {
-      const label = pane.currentCommand?.displayCommand ?? idleLabel(pane);
-      return { key: label, label };
-    });
-  }
-
-  return groupBy(panes, (pane) => {
-    const status = statusBucket(pane.activity.kind);
-    return { key: status, label: status };
-  });
-}
-
-function statusBucket(kind: ShellActivity['kind']): 'unknown' | 'idle' | 'running' | 'finished' {
-  switch (kind) {
-    case 'running':
-      return 'running';
-    case 'finished':
-      return 'finished';
-    case 'unknown':
-      return 'unknown';
-    default:
-      return 'idle';
   }
 }
 
@@ -752,7 +700,7 @@ export const MAX_CWD_LENGTH = 4096;
  * contain runs of spaces, and this value is compared against real filesystem
  * paths.
  */
-function boundedCwdValue(value: string): string {
+export function boundedCwdValue(value: string): string {
   const stripped = value.replace(/[\x00-\x1f\x7f-\x9f]+/g, '');
   return stripped.length <= MAX_CWD_LENGTH
     ? stripped
@@ -1415,12 +1363,12 @@ function truncateCommandTitle(title: string): string {
   return `${Array.from(title).slice(0, COMMAND_TITLE_LIMIT - 3).join('').trimEnd()}...`;
 }
 
-function headerPrimary(pane: TerminalPaneState, options: HeaderOptions): { text: string; failed: boolean } {
+function headerPrimary(pane: TerminalPaneState): { text: string; failed: boolean } {
   const userTitle = titleCandidateForSource(pane, 'user')?.title.trim();
   if (userTitle) return { text: userTitle, failed: false };
-  if (pane.currentCommand) return { text: commandHeaderLabel(pane, pane.currentCommand, options), failed: false };
+  if (pane.currentCommand) return { text: commandHeaderLabel(pane, pane.currentCommand), failed: false };
   if (pane.lastCommand) {
-    const idle = `${DEFAULT_IDLE_TITLE} ${commandHeaderLabel(pane, pane.lastCommand, options)}`;
+    const idle = `${DEFAULT_IDLE_TITLE} ${commandHeaderLabel(pane, pane.lastCommand)}`;
     const failed = lastCommandFailed(pane.lastCommand);
     return { text: failed ? `${idle} ${COMMAND_FAIL_GLYPH}` : idle, failed };
   }
@@ -1433,34 +1381,10 @@ function lastCommandFailed(command: CommandRun): boolean {
   return typeof command.exitCode === 'number' && command.exitCode !== 0;
 }
 
-function commandHeaderLabel(pane: TerminalPaneState, command: CommandRun, options: HeaderOptions): string {
-  const appTitle = options.appTitleForPane?.(pane)?.trim();
-  if (appTitle && isAppTitleFreshFor(pane, command)) return appTitle;
+function commandHeaderLabel(pane: TerminalPaneState, command: CommandRun): string {
   const terminalTitle = terminalTitleForCommand(pane, command);
   if (terminalTitle) return terminalTitle;
   return command.displayCommand;
-}
-
-// appTitleForPane is sourced from the alert manager's current OSC 9 notification.
-// The protocol parser populates titleCandidates.osc9 from the same OSC 9 stream,
-// so when both exist they share a timestamp. Use the candidate to apply the same
-// staleness rule we apply in terminalTitleForCommand: an OSC 9 emitted before the
-// command started (or — for finished commands — after it ended) must not override
-// the command's own label. If no osc9 candidate exists (e.g. notification was
-// injected without going through the parser), trust the appTitle to preserve
-// legacy behaviour.
-function isAppTitleFreshFor(pane: TerminalPaneState, command: CommandRun): boolean {
-  const osc9 = pane.titleCandidates.osc9;
-  if (!osc9) return true;
-  if (osc9.updatedAt < command.startedAt) return false;
-  if (command.finishedAt !== undefined && osc9.updatedAt > command.finishedAt) return false;
-  return true;
-}
-
-function idleLabel(pane: TerminalPaneState): string {
-  const userTitle = titleCandidateForSource(pane, 'user')?.title.trim();
-  if (userTitle) return userTitle;
-  return DEFAULT_IDLE_TITLE;
 }
 
 const HEADER_APP_TITLE_SOURCES: TerminalTitleSource[] = ['osc0', 'osc2', 'osc9'];
@@ -1482,7 +1406,11 @@ function isGenericProcessTitle(title: string): boolean {
   // Basename, not program name: the suffix is the evidence this test is looking
   // for, so stripping it would leave every `.exe` title indistinguishable.
   const basename = commandBasename(trimmed);
-  if (/\s/.test(basename)) return false; // carries arguments/description → meaningful
+  // Only a title that is one name or path can be bare. A path may hold spaces
+  // (`C:\Program Files\…\pwsh.exe`) but then starts as one; `vim ~/src/fish`
+  // has its space before the path and carries arguments.
+  const wholePath = /^(?:[A-Za-z]:[\\/]|\\\\|[/~])/.test(trimmed) || !/\s/.test(trimmed.split(/[\\/]/)[0]);
+  if (!wholePath || /\s/.test(basename)) return false; // carries arguments/description → meaningful
   if (WINDOWS_EXECUTABLE_SUFFIX.test(basename)) return true; // bare executable path
   return GENERIC_PROCESS_TITLE_NAMES.has(basename.toLowerCase()); // bare shell/interpreter name
 }
@@ -1529,23 +1457,6 @@ function findInRunTerminalTitle(pane: TerminalPaneState, command: CommandRun): T
  *  shell's cwd (`docs/specs/terminal-state.md`). */
 export function effectiveCwd(pane: TerminalPaneState): CwdState | null {
   return pane.currentCommand?.cwdAtStart ?? pane.cwd;
-}
-
-function groupBy(
-  panes: TerminalPaneState[],
-  keyForPane: (pane: TerminalPaneState) => { key: string; label: string },
-): TerminalGroup[] {
-  const groups = new Map<string, TerminalGroup>();
-  for (const pane of panes) {
-    const { key, label } = keyForPane(pane);
-    const existing = groups.get(key);
-    if (existing) {
-      existing.panes.push(pane);
-    } else {
-      groups.set(key, { key, label, panes: [pane] });
-    }
-  }
-  return [...groups.values()];
 }
 
 function latestTerminalTitleCandidate(state: TerminalPaneState | null | undefined): TerminalTitle | null {

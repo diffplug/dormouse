@@ -171,20 +171,6 @@ describe('held completions', () => {
     expect(manager.getState(PANE)).toMatchObject({ status: 'WATCHING_DISABLED', todo: true, notification: PERMISSION });
   });
 
-  it('keeps a report that rang during the grace over the older one the grace then rings', () => {
-    const OLD: ActivityNotification = { source: 'OSC 9', title: 'Old request', body: null };
-    const NEW: ActivityNotification = { source: 'OSC 9', title: 'New request', body: null };
-    manager.onData(PANE);
-    engage(manager, PANE);
-    manager.notifyFromProtocol(PANE, OLD);
-
-    leave(manager);
-    vi.advanceTimersByTime(cfg.alert.leaveGrace / 2);
-    manager.notifyFromProtocol(PANE, NEW);
-    vi.advanceTimersByTime(cfg.alert.leaveGrace);
-    expect(manager.getState(PANE)).toMatchObject({ status: 'ALERT_RINGING', notification: NEW });
-  });
-
   it('keeps the TODO a receipt updated during the grace over the older hold the grace then delivers', () => {
     const OLD: ActivityNotification = { source: 'OSC 9', title: 'Old request', body: null };
     const NEW: ActivityNotification = { source: 'OSC 9', title: 'New request', body: null };
@@ -272,6 +258,40 @@ describe('held completions', () => {
     expect(manager.getState(PANE)).toMatchObject({ status: 'NOTHING_TO_SHOW', todo: true });
   });
 
+  it('counts a click while the holding viewer is leaving as answering the hold, so a follow-up report never summons', () => {
+    manager.onData(PANE);
+    engage(manager, PANE);
+    manager.notifyFromProtocol(PANE, PERMISSION);
+    leave(manager);
+    manager.acknowledge(PANE, { input: false });
+
+    manager.notifyFromProtocol(PANE, { source: 'OSC 99', title: 'Claude Code', body: 'Claude is waiting for your input' });
+    vi.advanceTimersByTime(cfg.alert.leaveGrace);
+    expect(ringing(PANE)).toBe(false);
+    expect(manager.getState(PANE).todo).toBe(true);
+  });
+
+  it.each([
+    ['report', 'quiet', 'bell', (id: string) => manager.notifyFromProtocol(id, PERMISSION)],
+    ['exit', 'exit', 'exit', (id: string) => { runCommand(manager, id, 'pnpm build'); finishCommand(manager, id, 0, { promptStart: true }); }],
+  ] as const)('lets an await arriving after a held %s consume it, keeping the TODO the hold set', async (_kind, until, cause, complete) => {
+    manager.onData(PANE);
+    engage(manager, PANE);
+    complete(PANE);
+
+    let outcome: AwaitOutcome | undefined;
+    void manager.awaitCompletion(PANE, { until, timeoutMs: 600_000 }).promise.then((value) => { outcome = value; });
+    await Promise.resolve();
+    expect(outcome?.kind).toBe('resolved');
+    expect(outcome?.kind === 'resolved' && outcome.cause).toBe(cause);
+    expect(manager.getState(PANE).todo).toBe(true);
+
+    // Consumed, so nothing is left to ring when the user goes idle.
+    goIdle(manager, PANE);
+    vi.advanceTimersByTime(5_000);
+    expect(ringing(PANE)).toBe(false);
+  });
+
   it('rings a held settle on idle though watched work resumed, without losing it', () => {
     engage(manager, PANE);
     watchedTurn(PANE);
@@ -295,7 +315,7 @@ describe('viewers', () => {
     expect(ringing('p2')).toBe(false);
   });
 
-  it('derives the command-exit arm from engagement, publishing each edge', () => {
+  it('derives the command-exit arm from engagement, publishing none of its edges', () => {
     const statuses: string[] = [];
     manager.onStateChange((id, state) => { if (id === PANE) statuses.push(state.status); });
     engage(manager, PANE);
@@ -306,7 +326,8 @@ describe('viewers', () => {
     expect(manager.getState(PANE).status).toBe('COMMAND_EXIT_ARMED');
     engage(manager, PANE);
     expect(manager.getState(PANE).status).toBe('WATCHING_DISABLED');
-    expect(statuses).toEqual(['WATCHING_DISABLED', 'COMMAND_EXIT_ARMED', 'WATCHING_DISABLED']);
+    // No realm reads the arm, so its edges send nothing.
+    expect(statuses).toEqual(['WATCHING_DISABLED']);
   });
 
   it('counts an acknowledgement as seeing the running command', () => {
@@ -360,6 +381,14 @@ describe('echo window', () => {
     await Promise.resolve();
     expect(outcome).toBeUndefined();
     handle.cancel();
+  });
+
+  it('opens on the first keystroke into a Session that has printed nothing yet', () => {
+    press(manager, PANE);
+    vi.advanceTimersByTime(5);
+    manager.notifyFromProtocol(PANE, BELL);
+    expect(ringing(PANE)).toBe(false);
+    expect(manager.getState(PANE)).toMatchObject({ todo: false, notification: null });
   });
 
   it('counts output once the window has passed', () => {
@@ -421,7 +450,7 @@ describe('the work-start gate', () => {
   it('hears each write before it reaches the PTY', () => {
     const order: string[] = [];
     vi.spyOn(manager, 'onWrite').mockImplementation((_id, data) => void order.push(`alerts ${data}`));
-    alertedPty(manager, { write: (_id, data) => void order.push(`pty ${data}`) }).write(PANE, 'hi\r', { paced: true });
+    alertedPty(manager, { write: (_id, data) => void order.push(`pty ${data}`) }).write(PANE, 'hi\r');
     expect(order).toEqual(['alerts hi\r', 'pty hi\r']);
   });
 
@@ -442,7 +471,7 @@ describe('the work-start gate', () => {
     vi.advanceTimersByTime(10_000);
     expect(ringing(PANE)).toBe(false);
 
-    pty().write(PANE, 'hi\r', { paced: true });
+    pty().write(PANE, 'hi\r');
     output(PANE, 3_000);
     vi.advanceTimersByTime(5_000);
     expect(manager.getState(PANE)).toMatchObject({

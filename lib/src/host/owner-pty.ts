@@ -28,6 +28,8 @@ export interface OwnerPtyStreamOptions {
   /** The host's one manager (`lib/src/host/alert-host.ts`). */
   alerts: AlertManager;
   colorProvider: TerminalColorProvider;
+  /** This machine's hostname (`ProcessedPtyStreamOptions.localHost`). */
+  localHost?: string;
   /** The Tool announcements, state, admitted `open` requests and command-start
    *  resets of one parse, in stream order, for the renderer that holds the Tool
    *  stores. */
@@ -66,6 +68,7 @@ export function createOwnerPtyStream(id: string, options: OwnerPtyStreamOptions)
   let chrome = false;
   const stream = createProcessedPtyStream({
     colorProvider: options.colorProvider,
+    localHost: options.localHost,
     onEvents(events) {
       const semanticEvents = applyTerminalEvents(options.alerts, id, events);
       const toolEvents = collectTerminalToolEvents(launch.admit(events));
@@ -90,7 +93,7 @@ export function createOwnerPtyStream(id: string, options: OwnerPtyStreamOptions)
 
 /** The slice of a host's PTY manager that input reaches. */
 export interface PtyWriteTarget {
-  write(id: string, data: string, options?: { paced?: boolean }): void;
+  write(id: string, data: string): void;
 }
 
 /**
@@ -100,9 +103,9 @@ export interface PtyWriteTarget {
  * (`docs/specs/alert.md` → Engagement).
  */
 export function alertedPty(alerts: AlertManager, pty: PtyWriteTarget) {
-  const write = (id: string, data: string, options: { paced?: boolean; userInput?: boolean } = {}): void => {
+  const write = (id: string, data: string, options: { userInput?: boolean } = {}): void => {
     alerts.onWrite(id, data, options);
-    pty.write(id, data, options.paced ? { paced: true } : undefined);
+    pty.write(id, data);
   };
   return {
     write,

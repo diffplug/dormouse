@@ -3,47 +3,18 @@
  * → "Display Modal And Render Swaps").
  *
  * One surface, swappable renderer: it reads the canonical `renderMode` and mounts
- * the matching child — `IframePanel` for `iframe`, `AgentBrowserPanel` for
- * either automated provider's screencast or popout modes. The two children stay separate components (their
+ * the matching child — `IframePanel` for `iframe` (and `webview` on a host
+ * without pane webviews), `WebviewPanel` for `webview`, `AgentBrowserPanel` for
+ * either automated provider's screencast or popout modes. The children stay separate components (their
  * input models differ — CDP `input_*` messages vs native DOM); the shell only owns
  * the renderer choice. The browser chrome each child registers is keyed by
  * `api.id`, so the shared header/modal are unaffected by which child is mounted.
  */
-import type { RenderMode } from './agent-browser-screen';
-import { resolveRenderMode, type LaunchFallback } from './browser-surface';
-import type { BrowserViewportSetting } from 'dor-lib-common/browser-viewports';
+import { rendersInIframe, resolveRenderMode } from './browser-surface';
 import type { PaneProps } from './pane-props';
 import { AgentBrowserPanel } from './AgentBrowserPanel';
 import { IframePanel } from './IframePanel';
-
-/** Canonical persisted state for a browser surface. `renderMode` + `url` are the
- *  single source of truth across swaps; automation bindings ride flat and are
- *  present only for automation modes. */
-export type BrowserPanelParams = {
-  surfaceType?: string;
-  renderMode?: RenderMode;
-  url?: string;
-  cwd?: string;
-  nativeIdentity?: string;
-  /** Bound once the browser is up; absent while the Surface's controller
-   *  launches it (docs/specs/dor-browser.md → "Browser Connection"). */
-  session?: string;
-  /** With no `session`, the one the launch opens `url` in: a Tool's own, or
-   *  the previous provider's when a failed swap restores it. */
-  launchSession?: string;
-  key?: string;
-  binaryPath?: string;
-  syncEngaged?: boolean;
-  browserViewport?: BrowserViewportSetting;
-  launchFallback?: LaunchFallback;
-  /** Set only on a Surface the pane context menu opened for a port, as
-   *  `<sourceSurfaceId>:<port>:<iframe|agent|playwright>`, `agent` being
-   *  agent-browser's. Reuse looks a Surface up by it,
-   *  so a second "open this port" reveals the pane the first one made rather
-   *  than stacking another (`docs/specs/dor-browser.md` → Pane Context Menu
-   *  Connect). */
-  contextPortKey?: string;
-};
+import { WebviewPanel } from './WebviewPanel';
 
 export function BrowserPanel(props: PaneProps & {
   /** Once it has painted its first document or frame. */
@@ -52,9 +23,11 @@ export function BrowserPanel(props: PaneProps & {
   const renderMode = resolveRenderMode(props.params);
   return (
     <div className="relative h-full w-full">
-      {renderMode === 'iframe'
+      {rendersInIframe(props.params)
         ? <IframePanel {...props} />
-        : <AgentBrowserPanel {...props} renderMode={renderMode} />}
+        : renderMode === 'webview'
+          ? <WebviewPanel {...props} />
+          : <AgentBrowserPanel {...props} renderMode={renderMode} />}
     </div>
   );
 }

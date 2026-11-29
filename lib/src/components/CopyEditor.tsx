@@ -15,6 +15,7 @@ import { duplicateFormats, editorFormats, editorRendering, flipCopyBreak, format
 import { placeCopyEditor, selectionBand, type CopyEditorSide } from '../lib/copy-editor-placement';
 import { copySelection } from '../lib/copy-selection';
 import { setPortalAnchor } from '../lib/dom';
+import { useOccludePaneWebviews } from '../lib/pane-webview-occlusion';
 import { getTerminalOverlayDims } from '../lib/terminal-registry';
 import { getRunningCommandWatchKey } from '../lib/terminal-state-store';
 import { overlayViewportBounds, subscribeOverlayViewport } from '../lib/ui-geometry';
@@ -143,6 +144,7 @@ const OpenCopyEditor = memo(function OpenCopyEditor({ terminalId, selection, edi
   copyState: CopyState;
   programCopy: string | null;
 }) {
+  useOccludePaneWebviews(true);
   const touchUi = useContext(TouchUiContext);
   const zoomedId = useContext(ZoomedIdContext);
   const workspaceId = useContext(WorkspaceIdContext);
@@ -307,7 +309,9 @@ const OpenCopyEditor = memo(function OpenCopyEditor({ terminalId, selection, edi
     for (const unsubscribe of unsubscribes) signal.addEventListener('abort', unsubscribe);
     window.addEventListener('mousedown', (ev) => {
       const target = ev.target as HTMLElement | null;
-      if (!target?.closest(`[data-copy-editor-for="${terminalId}"]`)) setSelection(terminalId, null);
+      // A modal over the pane (the copy-failure report) keeps the selection
+      // it asks the user to retry.
+      if (!target?.closest(`[data-copy-editor-for="${terminalId}"], [aria-modal="true"]`)) setSelection(terminalId, null);
     }, { capture: true, signal });
     return () => controller.abort();
   }, [recompute, subscribeLayoutFrames, terminalId]);

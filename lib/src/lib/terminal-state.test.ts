@@ -20,9 +20,6 @@ import {
   deriveHeader,
   explainTerminalTitle,
   deriveSurfaceLabel,
-  buildAppTitleResolver,
-  groupTerminalPanes,
-  notificationDisplayTitle,
   reduceTerminalState,
   shortestUniqueCwdLabels,
   summarizeCommandLine,
@@ -116,6 +113,34 @@ describe('terminal CWD normalization', () => {
     expect(osc7.uri).toHaveLength(MAX_CWD_LENGTH);
   });
 
+  it('reads an OSC 7 naming this machine, by its own or short name, as a local directory', () => {
+    for (const [uri, local] of [
+      ['file://mac-mini/repo', 'mac-mini'],
+      ['file://Mac-Mini/repo', 'mac-mini.lan'],
+      ['file://mac-mini.lan/repo', 'mac-mini'],
+      ['file://mac-mini.lan/repo', 'Mac-Mini.lan'],
+    ]) {
+      const cwd = cwdFromOsc7(uri, 100, local)!;
+      expect(cwd.isRemote, `${uri} on ${local}`).toBe(false);
+      expect(cwd.host, `${uri} on ${local}`).toBeUndefined();
+      expect(cwd.path).toBe('/repo');
+    }
+    // Another machine, or no name to compare with, stays remote.
+    for (const local of ['build-box', 'mac-mini2', undefined]) {
+      expect(cwdFromOsc7('file://mac-mini/repo', 100, local)).toMatchObject({ isRemote: true, host: 'mac-mini' });
+    }
+    // A share is remote whatever names the host; empty and `localhost` are as before.
+    expect(cwdFromOsc7('file://mac-mini//server/share', 100, 'mac-mini')?.isRemote).toBe(true);
+    expect(cwdFromOsc7('file:///repo', 100, 'mac-mini')).toMatchObject({ isRemote: false, host: undefined });
+    expect(cwdFromOsc7('file://localhost/repo', 100, 'mac-mini')).toMatchObject({ isRemote: false, host: 'localhost' });
+  });
+
+  it('gives an OSC 7 directory on this machine and the same reported path one identity', () => {
+    expect(cwdIdentity(cwdFromOsc7('file://mac-mini/x', 100, 'mac-mini')!)).toBe(cwdIdentity(cwdFromOsc633('/x', 100)!));
+    expect(cwdIdentity(cwdFromOsc7('file:///x', 100)!)).toBe(cwdIdentity(cwdFromOsc633('/x', 100)!));
+    expect(cwdIdentity(cwdFromOsc7('file://build-box/x', 100, 'mac-mini')!)).not.toBe(cwdIdentity(cwdFromOsc633('/x', 100)!));
+  });
+
   it('builds shortest unique labels without losing remote hosts', () => {
     const local = cwd('/Users/me/app', 'localhost');
     const remote = cwd('/Users/me/app', 'prod-box');
@@ -189,8 +214,9 @@ describe('terminal command state reducer', () => {
       createId: () => 'cmd-2',
     });
 
+    // The shell's own name names no command.
     expect(state.currentCommand).toMatchObject({
-      displayCommand: 'zsh',
+      displayCommand: 'shell',
       source: 'osc133_boundaries',
     });
 
@@ -202,6 +228,18 @@ describe('terminal command state reducer', () => {
 
     state = reduceTerminalState(state, { type: 'promptStart' });
     expect(state.activity).toEqual({ kind: 'prompt' });
+  });
+
+  it('names a bare OSC 133 command by a title set since the last command finished, else shell', () => {
+    const start = (state: ReturnType<typeof createTerminalPaneState>) =>
+      reduceTerminalState(state, { type: 'commandStart', source: 'osc133_boundaries' }, { now: () => 9, createId: () => 'next' }).currentCommand?.displayCommand;
+    let state = createTerminalPaneState();
+    state = reduceTerminalState(state, { type: 'commandStart', source: 'osc133_boundaries' }, { now: () => 1, createId: () => 'vim' });
+    state = reduceTerminalState(state, { type: 'title', title: { title: 'README.md - VIM', source: 'osc2', updatedAt: 2 } });
+    state = reduceTerminalState(state, { type: 'commandFinish', exitCode: 0, finishedAt: 3 });
+    expect(start(state)).toBe('shell');
+    expect(start(reduceTerminalState(state, { type: 'title', title: { title: 'make test', source: 'osc0', updatedAt: 4 } }))).toBe('make test');
+    expect(start(reduceTerminalState(state, { type: 'title', title: { title: 'C:\\WINDOWS\\system32\\cmd.exe', source: 'osc0', updatedAt: 4 } }))).toBe('shell');
   });
 
   it('stores latest title candidates by source channel', () => {
@@ -620,11 +658,11 @@ describe('header and grouping derivation', () => {
   it('deriveSurfaceLabel composes deriveHeader + resolveDisplayPrimary for one pane', () => {
     // A real command label wins; the fallback title is ignored.
     const running = runningPane('/repo/app', 'pnpm test --watch');
-    expect(deriveSurfaceLabel(running, () => null, 'door title')).toBe('pnpm test --watch');
+    expect(deriveSurfaceLabel(running, 'door title')).toBe('pnpm test --watch');
     // An idle pane stays <idle> (resolveDisplayPrimary substitutes the fallback
     // only for the generic command title, not for idle).
     const idle = createTerminalPaneState();
-    expect(deriveSurfaceLabel(idle, () => null, 'door title')).toBe(DEFAULT_IDLE_TITLE);
+    expect(deriveSurfaceLabel(idle, 'door title')).toBe(DEFAULT_IDLE_TITLE);
   });
 
   it('lets fresh app-sent terminal titles override running command labels', () => {
@@ -644,7 +682,7 @@ describe('header and grouping derivation', () => {
       { type: 'title', title: { title: 'README.md', source: 'osc2', updatedAt: 2 } },
     );
 
-    expect(deriveSurfaceLabel(pane, () => null, null)).toBe('README.md');
+    expect(deriveSurfaceLabel(pane, null)).toBe('README.md');
   });
 
   it('keeps the command when ConPTY broadcasts a child process path as the title', () => {
@@ -669,6 +707,15 @@ describe('header and grouping derivation', () => {
     );
 
     expect(deriveHeader(pane, [pane])).toEqual({ primary: 'pnpm dev:website' });
+  });
+
+  it('keeps a title that carries arguments, even when it ends in a shell\'s name', () => {
+    for (const title of ['vim ~/src/fish', 'user@host: ~/src/bash', 'ssh box /bin/zsh']) {
+      const pane = reduceTerminalState(runningPane('/repo/app', 'pnpm dev'), { type: 'title', title: { title, source: 'osc0', updatedAt: 2 } });
+      expect(deriveHeader(pane, [pane]).primary).toBe(title);
+    }
+    const pwsh = reduceTerminalState(runningPane('/repo/app', 'pnpm dev'), { type: 'title', title: { title: 'C:\\Program Files\\PowerShell\\7\\pwsh.exe', source: 'osc0', updatedAt: 2 } });
+    expect(deriveHeader(pwsh, [pwsh]).primary).toBe('pnpm dev');
   });
 
   it('keeps the command when the title is a bare shell name', () => {
@@ -702,38 +749,6 @@ describe('header and grouping derivation', () => {
     expect(titleCandidatesForDisplay(pane).map((candidate) => candidate.source)).toEqual(['osc0', 'user']);
   });
 
-  it('lets legacy OSC 9 message text override derived command labels', () => {
-    const pane = runningPane('/repo/app', 'npm run build');
-    const terminalStates = new Map([['pane', pane]]);
-    const activityStates = new Map([
-      ['pane', { notification: { source: 'OSC 9', title: null, body: 'Build finished' } }],
-    ]);
-
-    expect(notificationDisplayTitle(activityStates.get('pane')?.notification)).toBe('Build finished');
-    expect(deriveHeader(pane, [pane], {
-      appTitleForPane: buildAppTitleResolver(terminalStates, activityStates),
-    })).toEqual({
-      primary: 'Build finished',
-    });
-  });
-
-  it('ignores stale OSC 9 notifications emitted before the current command', () => {
-    const pane = reduceTerminalState(
-      runningPane('/repo/app', 'npm run build'),
-      { type: 'title', title: { title: 'Build finished', source: 'osc9', updatedAt: 0 } },
-    );
-    const terminalStates = new Map([['pane', pane]]);
-    const activityStates = new Map([
-      ['pane', { notification: { source: 'OSC 9', title: null, body: 'Build finished' } }],
-    ]);
-
-    expect(deriveHeader(pane, [pane], {
-      appTitleForPane: buildAppTitleResolver(terminalStates, activityStates),
-    })).toEqual({
-      primary: 'npm run build',
-    });
-  });
-
   it.each(['osc99', 'osc777'] as const)('keeps %s diagnostics out of command-start fallbacks', (source) => {
     const pane = createTerminalPaneState({
       titleCandidates: { [source]: { title: 'Finished tests', source, updatedAt: 1 } },
@@ -744,8 +759,6 @@ describe('header and grouping derivation', () => {
   });
 
   it('does not use rich notification titles as tab title overrides', () => {
-    expect(notificationDisplayTitle({ source: 'OSC 777', title: 'Tests', body: '341 passed' })).toBeNull();
-    expect(notificationDisplayTitle({ source: 'OSC 99', title: 'Build', body: 'Finished successfully' })).toBeNull();
     expect(terminalTitleFromNotification({ source: 'OSC 777', title: 'Tests', body: '341 passed' }, 2)).toEqual({
       title: 'Tests',
       source: 'osc777',
@@ -819,20 +832,6 @@ describe('header and grouping derivation', () => {
 
     expect(deriveHeader(local, [local, remote]).secondary).toBe('localhost:app');
     expect(deriveHeader(remote, [local, remote]).secondary).toBe('prod-box:app');
-  });
-
-  it('groups by directory, command, and status', () => {
-    const running = runningPane('/repo/app', 'npm run dev');
-    const idle = createTerminalPaneState({ cwd: cwdFromManualPath('/repo/api', 1)! });
-    const finished = reduceTerminalState(running, { type: 'commandFinish', exitCode: 0 }, { now: () => 2 });
-
-    expect(groupTerminalPanes([running, idle], 'directory').map((group) => group.label)).toEqual(['app', 'api']);
-    expect(groupTerminalPanes([running, idle], 'command').map((group) => group.label)).toEqual(['npm run dev', DEFAULT_IDLE_TITLE]);
-    expect(groupTerminalPanes([running, idle, finished], 'status').map((group) => group.key)).toEqual([
-      'running',
-      'unknown',
-      'finished',
-    ]);
   });
 });
 

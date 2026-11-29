@@ -1,6 +1,6 @@
 {
-  "deployedAt": "2026-10-08",
-  "studioVersion": "0.36.1",
+  "deployedAt": "2026-11-16T06:00:18.021810+00:00",
+  "studioVersion": "0.61.0",
   "initialWorkerVersion": "a444cea0-f883-41a7-8b66-2b34bc8dd22c",
   "publicUrl": "https://blyg.dormouse.sh/",
   "verified": {
@@ -11,7 +11,22 @@
     "anonymousSettings": 401,
     "webmentionAdvertised": true,
     "ownerLogin": true,
-    "publishedReleases": 16,
-    "pinnedRevisions": 16
+    "publishedReleases": 18,
+    "pinnedRevisions": 34,
+    "existingRevisionsPreserved": 33,
+    "importedDatesInspected": 0,
+    "importedDatesRepaired": 0
+  },
+  "protocolVersion": "0.4",
+  "privateApiVersion": "5.10.0",
+  "workerVersion": "9aa0db05-eff7-451c-ab4e-5e118afc831e",
+  "lastMigration": "0046_background.sql",
+  "verifiedAt": "2026-11-16T06:14:55.876784+00:00",
+  "publication": {
+    "version": "2.0.0",
+    "url": "https://blyg.dormouse.sh/t/5nnnjjwyk1259w1ae32jwwpfb3/",
+    "revision": 1,
+    "workflowRun": "https://github.com/diffplug/dormouse/actions/runs/43815296964",
+    "tokenExpiresAt": "2026-12-16T06:05:54+00:00"
   }
 }

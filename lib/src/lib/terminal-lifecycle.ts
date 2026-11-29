@@ -12,8 +12,9 @@ import { TerminalWebglRenderer } from './terminal-webgl';
 import { shellCommandKind, type ShellCommandKind } from 'dor/commands/shell-quote';
 import { getPlatform, IS_MAC, IS_WINDOWS, PLATFORM_STRING } from './platform';
 import { isMacSelectAll } from './select-all';
-import type { PtyDataDetail } from './platform/types';
-import type { HelperIdentity } from './terminal-context-types';
+import { parseOnArrival } from './parse-on-arrival';
+import type { PtyDataHandler } from './platform/types';
+import type { AuxIdentity } from './terminal-context-types';
 import type { PersistedAlertState } from './session-types';
 import { DIM, RESET } from './ansi';
 import { cfg } from '../cfg';
@@ -230,12 +231,26 @@ function createXtermHost(id: string, grid?: TerminalGrid): { terminal: Terminal;
 /** PTY data/exit listeners. Returns the unsubscribe pair. */
 function wirePtyEvents(id: string, terminal: Terminal): () => void {
   const platform = getPlatform();
-  const handleData = (detail: PtyDataDetail) => {
-    if (detail.id === id) {
-      // The parser already told us which bytes are text; `textData` is omitted
-      // when it would equal `data`.
-      recordTerminalOutput(id, detail.textData ?? detail.data);
-      terminal.write(detail.data);
+  let reportedDiscard = false;
+  const write = parseOnArrival(terminal);
+  const handleData: PtyDataHandler = (detail, claim) => {
+    if (detail.id !== id) return;
+    // The parser already told us which bytes are text; `textData` is omitted
+    // when it would equal `data`.
+    recordTerminalOutput(id, detail.textData ?? detail.data);
+    // Acknowledged from the write callback, once xterm has parsed the chunk,
+    // so the host paces its PTY to the parse.
+    const parsed = claim?.();
+    try {
+      write(detail.data, parsed);
+    } catch (error) {
+      // xterm discards a chunk once 50M chars wait unparsed. The host's flow
+      // control keeps it far below that; a host without it (Pocket) can reach
+      // it. The throw must not escape into the adapter's dispatch, and the
+      // discarded chunk is still acknowledged, or its PTY would stay paused.
+      if (!reportedDiscard) console.error(`[terminal] ${id} dropped output:`, error);
+      reportedDiscard = true;
+      parsed?.();
     }
   };
   const handleExit = (detail: { id: string; exitCode: number }) => {
@@ -317,7 +332,7 @@ function wireXtermHandlers(
   };
 }
 
-interface TerminalEntryOptions { shell?: string; untouched?: boolean; helper?: HelperIdentity; grid?: TerminalGrid }
+interface TerminalEntryOptions { shell?: string; untouched?: boolean; aux?: AuxIdentity; grid?: TerminalGrid }
 
 function setupTerminalEntry(id: string, options: TerminalEntryOptions = {}): TerminalEntry {
   const { terminal, fit, serialize, element } = createXtermHost(id, options.grid);
@@ -346,7 +361,7 @@ function setupTerminalEntry(id: string, options: TerminalEntryOptions = {}): Ter
   };
 
   const entry: TerminalEntry = {
-    helper: options.helper,
+    aux: options.aux,
     shellKind: shellCommandKind(options.shell, PLATFORM_STRING),
     terminal,
     fit,
@@ -398,9 +413,14 @@ const INTEGRATION_TYPE_TIMEOUT_MS = 8_000;
 // command. The ensure handler kills the surface and errors in that case, so a
 // shell with no integration (e.g. cmd.exe) never half-runs an untrackable
 // command.
-function typeCommandWhenPromptReady(id: string, command: string, requireIntegration: boolean): void {
-  const timeoutMs = requireIntegration ? INTEGRATION_TYPE_TIMEOUT_MS : LAUNCH_PROMPT_TIMEOUT_MS;
-  let elapsed = 0;
+function typeCommandWhenPromptReady(
+  id: string,
+  command: string,
+  requireIntegration: boolean,
+  timeoutMs = requireIntegration ? INTEGRATION_TYPE_TIMEOUT_MS : LAUNCH_PROMPT_TIMEOUT_MS,
+): void {
+  // By the clock, as `dor`'s host waits are: throttled timers tick slower.
+  const deadline = Date.now() + timeoutMs;
   const timer = setInterval(() => {
     // A gone shell can't run anything. `exited` also covers a spawn that failed
     // outright (pty-core answers a spawn error with an exit), where the seeded
@@ -421,7 +441,7 @@ function typeCommandWhenPromptReady(id: string, command: string, requireIntegrat
     if (ready) {
       clearInterval(timer);
       type();
-    } else if ((elapsed += LAUNCH_PROMPT_POLL_MS) >= timeoutMs) {
+    } else if (Date.now() >= deadline) {
       clearInterval(timer);
       // Best effort for split; drop for ensure (the handler kills + errors).
       if (!requireIntegration) type();
@@ -446,7 +466,7 @@ export function getOrCreateTerminal(id: string): TerminalEntry {
   const shellOpts = pendingShellOpts.get(id);
   pendingShellOpts.delete(id);
   const entry = setupTerminalEntry(id, {
-    helper: shellOpts?.helper,
+    aux: shellOpts?.aux,
     shell: shellOpts?.shell,
     untouched: shellOpts?.untouched ?? true,
   });
@@ -460,7 +480,7 @@ export function getOrCreateTerminal(id: string): TerminalEntry {
     shell: shellOpts?.shell,
     args: shellOpts?.args,
     cwd: shellOpts?.cwd,
-    helper: shellOpts?.helper,
+    aux: shellOpts?.aux,
   });
   if (shellOpts?.command) {
     seedLaunchedCommand(id, shellOpts.command, shellOpts.cwd);
@@ -484,7 +504,7 @@ export function resumeTerminal(
 
   const entry = setupTerminalEntry(id, {
     grid: exitInfo?.grid,
-    helper: exitInfo?.helper,
+    aux: exitInfo?.aux,
     shell: exitInfo?.shell,
     untouched: exitInfo?.untouched ?? false,
   });
@@ -553,7 +573,10 @@ function spawnEntryPty(id: string, entry: TerminalEntry, spawn: SpawnSeed): void
  *  keystrokes in. */
 function launchCommand(id: string, command: string, cwd: string | null | undefined, requireIntegration: boolean): void {
   seedLaunchedCommand(id, command, cwd ?? undefined);
-  typeCommandWhenPromptReady(id, command, requireIntegration);
+  // A restored or rehydrated Tool has no handler to drop it as `dor ensure`
+  // does: it waits for integration as long as its shell lives, since a
+  // restore spawns every shell at once and a slow profile can pass 8 s.
+  typeCommandWhenPromptReady(id, command, requireIntegration, requireIntegration ? Infinity : undefined);
 }
 
 // A cold restore never replays a transcript — scrollback is not persisted
@@ -643,14 +666,24 @@ export function rehydrateTerminal(id: string, opts: Omit<SpawnSeed, 'cwd'> & { c
   launchCommand(id, opts.command, opts.cwd, true);
 }
 
-/** Reveal a Session's element in `container`. The caller owns fitting: only it knows
- *  whether the container's geometry has settled (`docs/specs/layout.md` -> Animations). */
+/** Reveal a Session's element in `container`, on xterm's DOM renderer. The caller owns
+ *  fitting and then `mountRenderer`: only it knows whether the container's geometry has
+ *  settled (`docs/specs/layout.md` -> Animations). */
 export function mountElement(id: string, container: HTMLElement): void {
   const entry = registry.get(id);
   if (!entry) return;
   container.appendChild(entry.element);
   // The renderer owns only this mount's GPU resources; xterm state survives it.
-  (entry.webglRenderer ??= new TerminalWebglRenderer(entry.terminal, entry.element)).mount();
+  entry.webglRenderer ??= new TerminalWebglRenderer(entry.terminal, entry.element);
+}
+
+/** Acquire the GPU renderer of the Session mounted in `container`, after its pane's
+ *  first fit to settled geometry (`docs/specs/layout.md` -> Renderer). A caller from an
+ *  older mount is a no-op. */
+export function mountRenderer(id: string, container: HTMLElement): void {
+  const entry = registry.get(id);
+  if (!entry || entry.element.parentElement !== container) return;
+  entry.webglRenderer?.mount();
 }
 
 /**
@@ -676,33 +709,33 @@ export function flushTerminal(id: string): Promise<void> {
   return new Promise<void>((resolve) => entry.terminal.write('', resolve));
 }
 
-/** Where a hidden helper's xterm element waits between reveals: still in the
+/** Where a hidden aux terminal's xterm element waits between reveals: still in the
  *  document, preserving its DOM state and scrollback. */
-let helperParking: HTMLElement | null = null;
+let auxParking: HTMLElement | null = null;
 
-/** Park a helper Session's element out of sight without terminating anything;
+/** Park an aux terminal Session's element out of sight without terminating anything;
  *  the next `mountElement` reveals the same element. */
 export function parkElement(id: string): void {
   const entry = registry.get(id);
   if (!entry) return;
   entry.webglRenderer?.unmount();
   // Revalidated, not just cached: a host that replaces the body (a docs iframe,
-  // a test teardown) would otherwise park every helper in a detached subtree.
-  if (!helperParking?.isConnected) {
-    helperParking = document.createElement('div');
-    helperParking.hidden = true;
-    document.body.appendChild(helperParking);
+  // a test teardown) would otherwise park every aux terminal in a detached subtree.
+  if (!auxParking?.isConnected) {
+    auxParking = document.createElement('div');
+    auxParking.hidden = true;
+    document.body.appendChild(auxParking);
   }
-  helperParking.appendChild(entry.element);
+  auxParking.appendChild(entry.element);
 }
 
 /** Detach a Session's element from its pane. With `container`, only when it is
  *  still mounted there: cleanup from an older mount cannot detach a newer one.
- *  A helper's element is parked rather than removed. */
+ *  An aux terminal's element is parked rather than removed. */
 export function unmountElement(id: string, container?: HTMLElement): void {
   const entry = registry.get(id);
   if (!entry || (container && entry.element.parentElement !== container)) return;
-  if (entry.helper) parkElement(id);
+  if (entry.aux) parkElement(id);
   else {
     entry.webglRenderer?.unmount();
     entry.element.remove();
@@ -824,9 +857,9 @@ export function getSessionInputVersion(id: string): number {
 }
 
 /**
- * Write human-originated input — a keystroke, a paste, a file drop, the mobile
- * input bar — so every path acknowledges alike (`docs/specs/alert.md` ->
- * Engagement): the host acknowledges it with input as it writes it.
+ * Write human-originated input — a keystroke, a paste, the mobile input bar —
+ * so every path acknowledges alike (`docs/specs/alert.md` -> Engagement): the
+ * host acknowledges it with input as it writes it.
  */
 export function writeUserInput(id: string, data: string): void {
   // Typing, a paste, or Pocket's input bar ends a finalized selection — the

@@ -50,7 +50,7 @@
       "focus": [
         "Moving a Surface between Workspaces: the id must stay stable, the PTY must survive, alerts and TODO state must follow, dirty or pending Tools and iframes must be refused or handled as the spec says. Look for a path where a move drops or duplicates a surface, or leaves it in two Workspaces.",
         "Closing or killing a Workspace that holds running work, the active Workspace, or the last Workspace; what `--force` paths skip; what Reopen restores.",
-        "Workspace ids: `workspace:<n>` counters must be durable and never reused. Name collisions (`workspace:<name>`, a Workspace literally named `new`).",
+        "Workspace ids: `workspace:<n>` counters must be durable and never reused. Name collisions (`workspace-name:<name>`, a numeric name, a Workspace literally named `new`).",
         "Strip drag-reorder and tab tweens: cancel paths, stale indices after a concurrent change, listeners and animation frames left behind.",
         "Auto-naming: when it runs, what it reads, and whether it can overwrite a user's rename.",
         "The window session aggregator (standalone has several windows): ordering, a window closing mid-aggregate, work repeated per change.",
@@ -65,18 +65,16 @@
         "^lib/src/lib/(?:session\\-types|session\\-save|session\\-restore|session\\-remap|session\\-dirty|session\\-label|session\\-activity\\-store|reopen\\-stack|pending\\-kills|terminal\\-lifecycle|terminal\\-registry|terminal\\-store|terminal\\-transfer|id\\-pool|surface\\-ids|reconnect|local\\-json\\-store|resume\\-patterns|coding\\-agents|ref\\-count|settle\\-within|throttle|terminal\\-webgl|xterm\\-options|xterm\\-test\\-mock|test\\-local\\-storage|errors|is\\-record|elapsed)(?:[.-][A-Za-z0-9.-]*)?\\.(?:tsx?|mjs|js|css)$",
         "^lib/src/components/(?:PendingKillOverlay|TerminalPane)(?:[.-][A-Za-z0-9.-]*)?\\.(?:tsx?|mjs|js|css)$",
         "^lib/src/components/wall/(?:TerminalPanel)(?:[.-][A-Za-z0-9.-]*)?\\.(?:tsx?|mjs|js|css)$",
-        "^lib/src/host/(?:recovery\\-capture|recovery\\-store|recovery|owner\\-pty|atomic\\-json\\-file)(?:[.-][A-Za-z0-9.-]*)?\\.(?:tsx?|mjs|js|css)$",
-        "^canopy/"
+        "^lib/src/host/(?:recovery\\-capture|recovery\\-store|recovery|owner\\-pty|atomic\\-json\\-file|pty\\-flow\\-host)(?:[.-][A-Za-z0-9.-]*)?\\.(?:tsx?|mjs|js|css)$"
       ],
       "tests": null,
       "specs": [
         "docs/specs/layout.md",
         "docs/specs/reopen.md",
-        "docs/specs/transport.md",
-        "docs/specs/webgl-text.md"
+        "docs/specs/transport.md"
       ],
-      "what": "session persistence and restore, terminal lifecycle and registry, id pools, reconnect, Reopen and the close paths, pending (delayed) kills, the host-side recovery capture and store, atomic JSON files, and the small `canopy/` WebGL lab.",
-      "read": "**Specs you own** (read first, in the snapshot): the session-lifecycle and persistence-recovery sections of `docs/specs/layout.md`, all of `docs/specs/reopen.md` + rationale, the persisted-session types and reconnection parts of `docs/specs/transport.md`, `docs/compatible-agents.md` + `docs/compatible-agents.rationale.md` (the hidden recovery contract: shutdown capture, detection, single-use records, cold-restore execution), and `docs/specs/webgl-text.md` for `canopy/` and `terminal-webgl.ts`. Report spec-vs-code disagreements in both directions.",
+      "what": "session persistence and restore, terminal lifecycle and registry, id pools, reconnect, Reopen and the close paths, pending (delayed) kills, the host-side recovery capture and store, atomic JSON files, and the WebGL renderer lifecycle.",
+      "read": "**Specs you own** (read first, in the snapshot): the session-lifecycle and persistence-recovery sections of `docs/specs/layout.md`, all of `docs/specs/reopen.md` + rationale, the persisted-session types and reconnection parts of `docs/specs/transport.md`, `docs/compatible-agents.md` + `docs/compatible-agents.rationale.md` (the hidden recovery contract: shutdown capture, detection, single-use records, cold-restore execution), and the \"Renderer\" section of `docs/specs/layout.md` for `terminal-webgl.ts`. Report spec-vs-code disagreements in both directions.",
       "focus": [
         "Save → restore round trips: what is lost, malformed or truncated persisted data, older shapes, a restore that meets missing PTYs, and writes that race a quit. Persisted formats have reached early users, so treat format changes as `Sure-fix: no`.",
         "Id pools and surface ids: counters must be durable and never reused, including across a crash between allocating and saving.",
@@ -119,7 +117,7 @@
     {
       "unit": "termstate",
       "rules": [
-        "^lib/src/lib/(?:terminal\\-state|terminal\\-state\\-store|terminal\\-protocol|processed\\-pty\\-stream|terminal\\-report\\-filter|osc\\-sanitize|keyboard\\-protocol\\-arbiter|terminal\\-prompt\\-shape|terminal\\-command\\-input|helper\\-terminal|terminal\\-context\\-types|shell\\-store|shell\\-defaults|shell\\-escape|posix\\-escape|terminal\\-buffer\\-read|buffer\\-cells|ansi|terminal\\-controls)(?:[.-][A-Za-z0-9.-]*)?\\.(?:tsx?|mjs|js|css)$",
+        "^lib/src/lib/(?:terminal\\-state|terminal\\-state\\-store|terminal\\-protocol|processed\\-pty\\-stream|terminal\\-report\\-filter|osc\\-sanitize|keyboard\\-protocol\\-arbiter|terminal\\-prompt\\-shape|terminal\\-command\\-input|aux\\-terminal|terminal\\-context\\-types|shell\\-store|shell\\-defaults|shell\\-escape|posix\\-escape|terminal\\-buffer\\-read|buffer\\-cells|ansi|terminal\\-controls)(?:[.-][A-Za-z0-9.-]*)?\\.(?:tsx?|mjs|js|css)$",
         "^lib/src/components/wall/(?:TerminalContextView|TerminalContext|TerminalContextOverlay|terminal\\-context\\-placement)(?:[.-][A-Za-z0-9.-]*)?\\.(?:tsx?|mjs|js|css)$",
         "^lib/src/host/(?:git\\-info|git\\-remote\\-url|git\\-upstream|git\\-cli|local\\-directory)(?:[.-][A-Za-z0-9.-]*)?\\.(?:tsx?|mjs|js|css)$"
       ],
@@ -129,7 +127,7 @@
         "docs/specs/terminal-context.md",
         "docs/specs/terminal-escapes.md"
       ],
-      "what": "per-Session semantic state: `terminal-state.ts` (1,609 lines), its store, `terminal-protocol.ts` (1,091 lines), the processed PTY stream, the report filter, OSC sanitization, the keyboard-protocol arbiter, prompt and command lifecycle, shell store and escaping, the helper terminal and unified terminal context views, and the host-side git info helpers.",
+      "what": "per-Session semantic state: `terminal-state.ts` (1,609 lines), its store, `terminal-protocol.ts` (1,091 lines), the processed PTY stream, the report filter, OSC sanitization, the keyboard-protocol arbiter, prompt and command lifecycle, shell store and escaping, the aux terminal and unified terminal context views, and the host-side git info helpers.",
       "read": "**Specs you own** (read first, in the snapshot): `docs/specs/terminal-state.md`, `docs/specs/terminal-context.md`, `docs/specs/terminal-escapes.md`, each with its `.rationale.md`. `terminal-escapes.md` is a registry: every sequence the code parses, answers, or ignores must have a row, and every row must match code. Check both directions and list each mismatch.",
       "focus": [
         "Parsing across chunk boundaries: an OSC, CSI, DCS, or APC split between two PTY chunks, an unterminated sequence that grows a buffer without bound, ST vs BEL terminators, 8-bit C1 controls, invalid UTF-8.",
@@ -137,7 +135,7 @@
         "`terminal-report-filter.ts`: replies to queries (DA, DSR, color queries, XTVERSION, kitty keyboard) must never let program output inject keyboard input, and must not be answered twice (once by xterm.js and once by Dormouse).",
         "`keyboard-protocol-arbiter.ts`: push/pop balance, state after a program crashes without popping, state across reconnect.",
         "Prompt and command lifecycle (OSC 133/633 and friends): states that get stuck, command text mis-attributed, title and header derivation and grouping keys.",
-        "The helper terminal: lifecycle, promotion, source closure, as `terminal-context.md` states them.",
+        "The aux terminal: lifecycle, promotion, source closure, as `terminal-context.md` states them.",
         "Host git helpers: how often git is spawned (per cwd change? per render?), timeouts, a cwd that is deleted, huge repos, paths with spaces or newlines.",
         "Per-chunk cost: regexes that can backtrack on long lines, repeated string concatenation of large buffers, state recomputed for every chunk.",
         "Dead code: parsed fields nothing reads, protocol branches no shell integration script emits (compare with `standalone/sidecar/shell-integration/`)."
@@ -237,7 +235,7 @@
       "focus": [
         "The method table: every method the CLI can send has a handler, and every handler has a CLI caller. List methods on one side only.",
         "Reply discipline: every request gets exactly one reply on every path, including thrown errors, a surface killed mid-request, a Workspace closed mid-request, and a client that disconnects while waiting. Find hung requests and double replies.",
-        "Handle resolution: `surface:N`, `surface:self`, `surface:focused`, `title:<exact>`, `workspace:<n>`, `workspace:<name>`. Look for a stale or reused id retargeting a destructive verb (`kill`, `send`), helper terminals leaking into listings or matching, and Workspace scoping mistakes (`--workspace`, `--all`).",
+        "Handle resolution: `surface:N`, `surface:self`, `surface:focused`, `title:<exact>`, `workspace:<n>`, `workspace-name:<name>`, `window:<label>`. Look for a stale or reused id retargeting a destructive verb (`kill`, `send`), aux terminals leaking into listings or matching, and Workspace scoping mistakes (`--workspace`, `--all`).",
         "`ensure`: the command + cwd identity key, matching against live commands, `--restart` keeping layout place, races between two simultaneous `ensure` calls creating duplicates.",
         "`await`: `--until quiet` and `--until exit` semantics, waiter cleanup on kill or disconnect, alert absorption, timeouts.",
         "`send`: text, key, stdin, and sequence modes; pacing; what happens to a queue when the target dies.",
@@ -538,7 +536,7 @@
       "tests": null,
       "specs": [],
       "what": "Storybook and visual testing: the stories in `lib/src/stories/` (about 8,300 lines), the Hosted stories in `hosted/src/stories/` (including the \"emails\" folder: house rule is that every email the product sends has a story there), the Storybook configuration in `lib/.storybook/`, and `lib/vitest.argos.config.ts` (Argos visual tests run the stories and their `play` functions in Chromium and WebKit).",
-      "read": "**Read first** (in the snapshot): `TESTING_AND_MODIFICATION_GUIDE.md` for how stories are used as tests, `.github/workflows/argos.yml`, and `DESIGN.md` for what the components are meant to look like.",
+      "read": "**Read first** (in the snapshot): the header comments of `lib/.storybook/snapshot-clock.ts` and `hosted/src/stories/fixtures.tsx` for how stories are used as tests, `.github/workflows/argos.yml`, and `DESIGN.md` for what the components are meant to look like.",
       "focus": [
         "Stale stories: a story for a component that no longer exists or has been renamed, args and props the component no longer accepts (TypeScript may not catch a loosely typed story), mock data in a shape the real stores no longer produce, a story that renders an error boundary or an empty frame.",
         "Coverage gaps that matter: components in `lib/src/components/` with user-visible states (error, empty, loading, disabled, long text, narrow width) and no story. List components with no story at all, most important first. For Hosted, list every email the server sends (`hosted/server/notices.ts`, `notice-message.ts`, `billing-alert-message.ts`, and any other sender) and say which have no story.",
@@ -547,8 +545,7 @@
         "The Storybook config: `main.ts` globs that miss story files or match none, addons configured and unused, the Tauri stubs and window mock against what the components now import, `preview.ts` runtime imports that defeat build caching or pull the whole app into every story, themes listed against the themes that exist.",
         "`vitest.argos.config.ts` and the Argos workflow: which stories are captured, in which browsers and viewports, what is excluded and why.",
         "The helper modules (`settle-terminals.ts`, `story-selection.ts`, `PhoneFrame.tsx`, the Hosted `fixtures.tsx`, `HostedFrame.tsx`, `EmailFrame.tsx`): correctness and dead exports.",
-        "Duplicated story setup that should be one decorator.",
-        "Canopy's Storybook (`canopy/.storybook/`) is the `session` unit's; skip it."
+        "Duplicated story setup that should be one decorator."
       ]
     },
     {
@@ -655,7 +652,7 @@
     {
       "unit": "hosted-server-a",
       "rules": [
-        "^hosted/server/(relay-[a-z-]+|one-time[a-z-]*|socket-room|pocket|frame-origin|frame-worker|try-worker|relay-worker|account-gate|account-app|account-auth|account-routes|worker-app|worker|headers|bindings|db|migrations|runtime-roles|providers|dev|dev-host-guard|policy|policy-constants|prelaunch|workers-runtime\\.d|preview-[a-z-]+)\\.(ts|js|sql)$",
+        "^hosted/server/(relay-[a-z-]+|one-time[a-z-]*|socket-room|pocket|frame-origin|frame-worker|try-worker|relay-worker|account-gate|account-app|account-auth|account-routes|worker-app|worker|headers|bindings|db|migrations|runtime-roles|providers|dev|dev-host-guard|policy|policy-constants|workers-runtime\\.d|preview-[a-z-]+)\\.(ts|js|sql)$",
         "^hosted/server/tests/(relay|relay-room|relay-push|one-time|pocket|workers|boundary|runtime-roles|frame-origin|enrollment|policy|migrations|artifacts)\\.test\\.ts$",
         "^hosted/server/tests/(raw-socket|relay-room-entry|bundle|worker-roles|worker-entry|one-time-entry|one-time-limits|rate-limit|oauth-server)\\.ts$",
         "^hosted/server/runtime-roles\\.sql$",
@@ -667,7 +664,7 @@
         "docs/specs/security-hosted.md",
         "docs/specs/one-time.md"
       ],
-      "what": "Hosted's relay, one-time, and account-plumbing Workers in `hosted/server/`: `relay-api.ts` (834 lines), `relay-room.ts` (the per-account Durable Object), `relay-push.ts`, relay auth, account, sockets, and rows, the one-time room and routes, the Pocket and frame-origin Workers, the account gate and app, headers, bindings, the database layer, migrations runner, runtime roles (`runtime-roles.sql`), policy, prelaunch, dev helpers, and the preview Workers. The billing, voice, notices, withdrawal, closure, and metrics modules belong to `hosted-server-b`.",
+      "what": "Hosted's relay, one-time, and account-plumbing Workers in `hosted/server/`: `relay-api.ts` (834 lines), `relay-room.ts` (the per-account Durable Object), `relay-push.ts`, relay auth, account, sockets, and rows, the one-time room and routes, the Pocket and frame-origin Workers, the account gate and app, headers, bindings, the database layer, migrations runner, runtime roles (`runtime-roles.sql`), policy, dev helpers, and the preview Workers. The billing, voice, notices, withdrawal, closure, and metrics modules belong to `hosted-server-b`.",
       "read": "**Specs you own** (read first, in the snapshot): `docs/specs/hosted.md` + rationale (login and linking policy, account-scoped Relay and enrollment, Worker deployment, local development), `docs/specs/security-hosted.md` + rationale (account origin, identity, deployment checks, with `FAIL IF` lines), and the Hosted rendezvous sections of `docs/specs/one-time.md`. The origin split is: `hosted.dormouse.sh` = account and Better Auth; `relay.` = account-scoped Relay, Pocket, and the one-time Burrow route; `try.` = one-time page and client route; `voice.` = voice. Report spec-vs-code disagreements in both directions.",
       "focus": [
         "Per-Worker route tables: every route's authentication, account scoping, `Origin` and CSRF checks, and which origin it is served from. Find a route served from the wrong Worker, an account-scoped object reachable with another account's id, and a WebSocket upgrade that skips a check its HTTP sibling makes.",
@@ -752,7 +749,7 @@
         "`kill`: `--confirm-if-read` (the four-non-whitespace-character minimum, what screen text is compared) and `--confirm-dangerously`.",
         "`ensure` and `split`: cwd resolution, `--restart`, the missing `--` case (a bare `dor split` steals focus: is that still true and still documented?).",
         "`await`: timeouts, exit codes, what is printed.",
-        "`list`: filters ANDed together, `--port`/`--ports`, `--json` shape stability, the `(you)` and `*` markers, helper terminals excluded.",
+        "`list`: filters ANDed together, `--port`/`--ports`, `--json` shape stability, the `(you)` and `*` markers, aux terminals excluded.",
         "`browser-cli.ts`, `agent-browser.ts`, `playwright.ts`: identity flags (`--key`, `--surface`, `--session`) mutual exclusion, argument pass-through to the native CLI (injection, flag collisions), navigation targets (`:port`, `host:port`, `surface:N`), `dor-embed-size`.",
         "`open`, `open-picker.ts`, `fuzzy.ts`, `file-list.ts`: path handling (relative, `~`, spaces, symlinks, WSL and Windows paths, a URL passed where a path is required), the picker's cost on a huge directory.",
         "`app restart`, `move`, `reopen`, `workspace`: destructive verbs and their guards.",
@@ -1177,11 +1174,11 @@
       "tests": null,
       "specs": [
         "docs/specs/website-docs.md",
-        "docs/specs/webgl-text.md",
+        "docs/specs/layout.md",
         "docs/specs/security-local.md"
       ],
       "what": "the repository's own lints and their self-tests in `scripts/`: `spec-lint.mjs` (809 lines) with `spec-md.mjs`, its self-test, and `spec-word-budgets.json`; `e2e-lint.mjs` (940) and its self-test; `outbound-lint.mjs` (765) and its self-test; `public-docs-lint.mjs` (671); `loopback-lint.mjs` and its self-test; `xterm-lint.mjs` and `xterm-bump.mjs`; `lint-kit.mjs`; the Markdown tooling (`md-unwrap.mjs`, `md-merge.mjs`, `setup-git.mjs`); `prose-audit.mjs`; `docs-surfaces.mjs`; the isolation test. `deploy-lint`, `ps1-cmdlet-lint`, `workflow-lint`, and the security-audit scripts belong to other units.",
-      "read": "**Specs you own** (read first, in the snapshot): the \"Specs\", \"Spec lifecycle\", and \"Markdown\" sections of `AGENTS.md` (they state what each lint enforces and the conventions `spec-lint` checks: its header comment lists the checks), `docs/prose-audit.md`, `docs/specs/website-docs.md` for `public-docs-lint`, `docs/specs/webgl-text.md` for `xterm-lint`, and the sections of `docs/specs/security-local.md` and `security-remote.md` that the loopback, outbound, and e2e lints name. Report disagreements between what a document says a lint enforces and what it enforces.",
+      "read": "**Specs you own** (read first, in the snapshot): the \"Specs\", \"Spec lifecycle\", and \"Markdown\" sections of `AGENTS.md` (they state what each lint enforces and the conventions `spec-lint` checks: its header comment lists the checks), `docs/prose-audit.md`, `docs/specs/website-docs.md` for `public-docs-lint`, `docs/specs/layout.md` -> \"Renderer\" for `xterm-lint`, and the sections of `docs/specs/security-local.md` and `security-remote.md` that the loopback, outbound, and e2e lints name. Report disagreements between what a document says a lint enforces and what it enforces.",
       "before": [
         "**The central question for each lint: can it pass while the thing it guards is broken?** A lint that silently checks nothing is worse than no lint."
       ],
@@ -1219,14 +1216,13 @@
       ],
       "tests": null,
       "specs": [],
-      "what": "the repository's top-level documents and configuration: `README.md`, `AGENTS.md`, `TESTING_AND_MODIFICATION_GUIDE.md`, `SECURITY.md`, `LICENSE`, `docs/compatible-agents.md` + rationale (the public half), `docs/prose-audit.md`, `docs/testing/`, the four walkthroughs in `docs/stories/`, the registries `docs/specs/glossary.md` and `docs/specs/shortcuts.md`, `docs/specs/security.md` + rationale, the root `package.json`, `pnpm-workspace.yaml`, `tsconfig.workspace-sources.json`, `dormouse.yml`, `.gitignore`, `.gitattributes`, `.git-blame-ignore-revs`, and the project's Claude configuration under `.claude/` (skills, settings, output style). Skip `pnpm-lock.yaml` (the `x-deps` unit covers it). Every other spec is owned by a feature reviewer.",
+      "what": "the repository's top-level documents and configuration: `README.md`, `AGENTS.md`, `SECURITY.md`, `LICENSE`, `docs/compatible-agents.md` + rationale (the public half), `docs/prose-audit.md`, `docs/testing/`, the four walkthroughs in `docs/stories/`, the registries `docs/specs/glossary.md` and `docs/specs/shortcuts.md`, `docs/specs/security.md` + rationale, the root `package.json`, `pnpm-workspace.yaml`, `tsconfig.workspace-sources.json`, `dormouse.yml`, `.gitignore`, `.gitattributes`, `.git-blame-ignore-revs`, and the project's Claude configuration under `.claude/` (skills, settings, output style). Skip `pnpm-lock.yaml` (the `x-deps` unit covers it). Every other spec is owned by a feature reviewer.",
       "read": null,
       "before": [
         "**Your job is cross-document truth.** These files tell a new contributor, an AI agent, and a prospective user what the project is and how to work on it. Every statement in them is a claim to check against the repository."
       ],
       "focus": [
         "`AGENTS.md`, line by line: the Setup commands exist and work as described; the Architecture bullets match the directories (every top-level package is listed, nothing listed is gone, each description is still true, including the sub-paths it names); the spec index lists every file in `docs/specs/` and nothing that does not exist, and each one-line description still matches that spec's own front matter and headings; the lint table matches the scripts (names, `pnpm` script names, what each enforces, the count \"Eight sibling lints … Seven enforce …\"); the statements about which self-tests `pnpm test` runs match `package.json`.",
-        "`TESTING_AND_MODIFICATION_GUIDE.md`: every command, path, section number other files cite (the audit skill cites \"§8\"), and harness description.",
         "`README.md`: what the product is, install and build steps, links, badges, and license statements against `LICENSE` and each `package.json` `license` field (the root says FSL-1.1-MIT; `dor-tools-lib` is MIT; check every package and the VS Code extension's own `LICENSE`).",
         "`SECURITY.md` and `docs/specs/security.md`: the published guarantees and known gaps. Each guarantee row points at a domain spec section: check the pointers resolve and the summary matches what that section says. Contact details are consistent everywhere (the support address is `support@dormouse.sh`).",
         "The glossary: terms the code and other specs use with a different meaning, terms defined and used nowhere, invariants I1–I10 cited by number elsewhere with the wrong content.",
@@ -1243,7 +1239,7 @@
     {
       "unit": "x-dead",
       "what": "a tool-driven, whole-repository hunt for code that is no longer needed. The per-feature reviewers read the code by hand; your job is the mechanical sweep they cannot do: build the import graph and report what nothing reaches. Work in the live checkout `{{CHECKOUT}}` (it has `node_modules`), strictly read-only; put scripts and their output under `SP/probes/x-dead/`.",
-      "focusHeading": "**Produce, for every workspace package** (`lib`, `standalone`, `standalone/sidecar`, `vscode-ext`, `website`, `relay`, `hosted`, `dor`, `dor-lib-common`, `dor-tools-builtin`, `dor-tools-lib`, `remote-lib-common`, `canopy`) **and for `scripts/`:**",
+      "focusHeading": "**Produce, for every workspace package** (`lib`, `standalone`, `standalone/sidecar`, `vscode-ext`, `website`, `relay`, `hosted`, `dor`, `dor-lib-common`, `dor-tools-builtin`, `dor-tools-lib`, `remote-lib-common`) **and for `scripts/`:**",
       "numbered": true,
       "focus": [
         "**Unreachable files**: source files no entrypoint reaches. Entrypoints include each `package.json`'s `main`/`exports`/`bin`/scripts, every Vite, esbuild, vitest, Storybook, wrangler, and Tauri config, HTML files, service-worker and Worker entries, `scripts/` invoked from any `package.json` or any workflow in `.github/workflows/`, and dynamic `import()`/`require()`/`new Worker(new URL(...))`/`fork()` strings. A file reached only from tests or stories is its own class (\"test-only\").",
@@ -1261,13 +1257,13 @@
       "unit": "x-deps",
       "what": "dependency hygiene across the pnpm workspace and the Rust crate. Read from the snapshot; use the live checkout `{{CHECKOUT}}` for read-only commands (`pnpm why`, `pnpm ls`, reading `node_modules`); put scripts under `SP/probes/x-deps/`. Never run `pnpm install`, `add`, `update`, or `dedupe`, and never touch the lockfile.",
       "read": "**Specs to read first** (in the snapshot): `docs/specs/security-supply-chain.md` + rationale (disclosure of everything that reaches a user's machine, the bundled runtime pin, dependency cooldown), and the comments in `pnpm-workspace.yaml`.",
-      "focusHeading": "**Answer each of these with evidence, per package** (`lib`, `standalone`, `standalone/sidecar`, `vscode-ext`, `website`, `relay`, `hosted`, `dor`, `dor-lib-common`, `dor-tools-builtin`, `dor-tools-lib`, `remote-lib-common`, `canopy`, and the root):",
+      "focusHeading": "**Answer each of these with evidence, per package** (`lib`, `standalone`, `standalone/sidecar`, `vscode-ext`, `website`, `relay`, `hosted`, `dor`, `dor-lib-common`, `dor-tools-builtin`, `dor-tools-lib`, `remote-lib-common`, and the root):",
       "numbered": true,
       "focus": [
         "**Declared but unused**: every `dependencies`/`devDependencies`/`optionalDependencies`/`peerDependencies` entry that no source file, config, script, or CLI invocation uses. Search imports, `require`, config plugin strings, `package.json` scripts (binaries), Vite/esbuild externals, and type-only uses (`@types/*`).",
         "**Used but undeclared** (phantom dependencies that resolve only through hoisting or another package).",
         "**Misplaced**: a runtime import of a `devDependency` in code that ships unbundled, or a build-only tool in `dependencies` (this matters for the dependency disclosure: `website/scripts/generate-deps.js` publishes the production dependency list, so a misplaced entry is a false disclosure in either direction).",
-        "**Version skew**: one package required at different versions or ranges across workspace packages (React, xterm, TypeScript, Vite, vitest, hono, zod, and so on). Check the `@xterm/*` lockstep rule in `docs/specs/webgl-text.md`.",
+        "**Version skew**: one package required at different versions or ranges across workspace packages (React, xterm, TypeScript, Vite, vitest, hono, zod, and so on). Check the `@xterm/*` lockstep rule in `docs/specs/layout.md` -> \"Renderer\".",
         "**Overrides and allowances** in `pnpm-workspace.yaml`: for each `overrides` entry, each `peerDependencyRules.allowedVersions` entry, and each `allowBuilds` entry, is it still needed today? The comments state the removal condition for each: evaluate the condition against the current lockfile (`pnpm why <pkg>` helps) and report entries whose condition is now met, and entries naming packages that are no longer installed.",
         "**Duplicates in the lockfile** for heavy libraries (several copies of the same major version) that a single range would collapse.",
         "**Rust**: every crate and feature in `standalone/src-tauri/Cargo.toml` against `use`/path references in `standalone/src-tauri/src/` and `build.rs`; target-specific dependencies used on the wrong `cfg`; features enabled and unused.",
@@ -1287,7 +1283,7 @@
         "**Tests that never run.** Enumerate every test-shaped file in the repo (`*.test.*`, `*.spec.*`, `*-selftest.mjs`, `*.smoketest.*`, files under `test/` or `tests/`, Rust `#[test]`/`tests/`). For each, name the command that runs it, and whether that command is reachable from the root `pnpm test` and from a job in `.github/workflows/ci.yml` (or another workflow). List files matched by no runner glob, runners invoked by nothing, and suites CI runs that `pnpm test` does not (and the reverse). `AGENTS.md` states which lints and self-tests `pnpm test` runs: check each claim against `package.json`.",
         "**Skipped and hollow tests.** Every `skip`, `todo`, `only`, platform-conditional skip, and early `return` that makes a test vacuous; tests with no assertion; every skipped file and test a root `pnpm test` run reports, each with its reason.",
         "**Type-check coverage.** For each package, which command type-checks it in CI and locally, and which source files no tsconfig `include` covers (a past finding: `tsc -p tsconfig.json` in `lib` checks nothing because of project references; CI is said to run `tsc -b` in `lib` and `tsc --noEmit` in `standalone`). List source files that are never type-checked, and `// @ts-ignore`/`@ts-expect-error`/`as any` clusters that hide real errors.",
-        "**Script and workflow references.** Every path, script name, pnpm filter, and package name referenced from any `package.json` script, any workflow file, `dormouse.yml`, `AGENTS.md`, `TESTING_AND_MODIFICATION_GUIDE.md`, and `README.md` must exist. List dangling references and scripts defined but never invoked by anything (a human-run script should be documented somewhere: say where).",
+        "**Script and workflow references.** Every path, script name, pnpm filter, and package name referenced from any `package.json` script, any workflow file, `dormouse.yml`, `AGENTS.md`, and `README.md` must exist. List dangling references and scripts defined but never invoked by anything (a human-run script should be documented somewhere: say where).",
         "**Lint self-tests.** `AGENTS.md` says a lint rule without a self-test case \"is not enforced\". For `deploy-lint`, `e2e-lint`, `loopback-lint`, `outbound-lint`, `spec-lint`, `workflow-lint`, and `ps1-cmdlet-lint`, compare the rules each lint implements with the cases its self-test mutates, and list rules with no mutation case. Also check which self-tests the root `pnpm test` actually runs versus only the `lint:*` scripts.",
         "**Config drift.** Vitest, Vite, tsconfig, and Storybook configs with options that reference missing files or have no effect; duplicated config that has drifted between packages; Node, pnpm, Rust toolchain, and action versions pinned in more than one place that disagree (`package.json` `devEngines`, workflow `node-version`, `.nvmrc`-style files, `rust-toolchain`, Tauri config).",
         "**Build outputs and ignores.** Tracked files that are build outputs or generated (and whether a check keeps them fresh), `.gitignore` entries for things that no longer exist, generated files with no generator."

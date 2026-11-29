@@ -105,8 +105,8 @@
  *      wherever it moves, and a retired ID never comes back. Every `S<n>` the
  *      prompts in .github/audit/ cite names a live rule.
  *
- * scripts/spec-lint-selftest.mjs plants one defect per finding check and
- * requires this lint to go red.
+ * scripts/spec-lint-selftest.mjs plants a defect for each finding check, though
+ * not for every message a check prints, and requires this lint to go red.
  */
 import { readdirSync, existsSync, statSync, writeFileSync } from 'node:fs';
 import { join, dirname, normalize } from 'node:path';
@@ -120,7 +120,7 @@ const SPECS_DIR = 'docs/specs';
 
 const TOP_LEVEL_DIRS = [
   'lib/', 'standalone/', 'vscode-ext/', 'website/', 'relay/', 'hosted/',
-  'remote-lib-common/', 'dor/', 'dor-lib-common/', 'dor-tools-builtin/', 'dor-tools-lib/', 'canopy/', 'docs/',
+  'remote-lib-common/', 'dor/', 'dor-lib-common/', 'dor-tools-builtin/', 'dor-tools-lib/', 'docs/',
   'scripts/', 'deploy/', '.github/', '.claude/', '.vscode/',
   // Plus every top-level directory git tracks, so a new one (`.config/`) is
   // checked without anyone remembering to list it; the listed ones stay

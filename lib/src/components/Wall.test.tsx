@@ -1,12 +1,12 @@
-import { previousWorkspaceSession, setWorkspaceTransferPending } from '../lib/window-session-aggregator';
+import { previousWorkspaceSession, SESSION_SAVE_DEBOUNCE_MS, setWorkspaceTransferPending } from '../lib/window-session-aggregator';
 /**
  * @vitest-environment jsdom
  *
  * Integration smoke for the Wall on the Lath engine: it renders panes through
  * LathHost, splits/kills through the engine, and persists the Lath layout on save.
  * jsdom has no real layout, so this asserts structure (leaf count, save shape), not
- * geometry — the Wall on Lath live acceptance list in
- * TESTING_AND_MODIFICATION_GUIDE.md (§5) is the live gate.
+ * geometry, which the play tests in `lib/src/stories/Wall.stories.tsx` check in a
+ * real browser.
  */
 import { act, type ReactElement } from 'react';
 import { type Root } from 'react-dom/client';
@@ -16,13 +16,13 @@ import { SURFACE_CONTROL_METHODS } from 'dor/protocol';
 import { sessionForKey } from 'dor-lib-common/browser-providers';
 import { _resetRunHoldsForTesting, holdForHostInterrupt, releaseRunHold } from '../lib/tool-run-hold';
 import { Wall } from './Wall';
-import * as helpers from '../lib/helper-terminal';
+import * as auxTerminals from '../lib/aux-terminal';
 import { answerClientClose } from '../remote/burrow/client-close';
 import * as browserSurface from './wall/browser-surface';
 import * as lathWallEngine from './wall/lath-wall-engine';
 import { TERMINAL_CLOSE_REFUSAL } from './wall/close-for-client';
 import * as agentBrowserScreen from './wall/agent-browser-screen';
-import { getAgentBrowserScreenController } from './wall/agent-browser-screen';
+import { getAgentBrowserScreenController, type RenderMode } from './wall/agent-browser-screen';
 import { disposeAllAgentBrowserSurfaceControllers, getAgentBrowserSurfaceController } from './wall/agent-browser-surface-controller';
 import * as browserAutomation from './wall/browser-automation';
 import { setDevServerResolution } from './wall/agent-browser-ports';
@@ -33,10 +33,10 @@ import type { BrowserRequest, BrowserResult } from '../lib/platform/browser-auto
 import type { PersistedSession } from '../lib/session-types';
 import * as terminalRegistry from '../lib/terminal-registry';
 import { UNNAMED_PANEL_TITLE } from '../lib/terminal-registry';
-import { pendingShellOpts, registry, type TerminalEntry } from '../lib/terminal-store';
+import { markSessionTouched, pendingShellOpts, registry, type TerminalEntry } from '../lib/terminal-store';
 import { createTerminalPaneState, type TerminalPaneState } from '../lib/terminal-state';
 import { getWallHandle, listWallHandles, registerWallHandle, stubWallHandle } from './wall/wall-handles';
-import { installBrowserHost, mountWallHarness, reportRunning, waitUntil, type WallHarness } from './wall/wall-test-utils';
+import { installBrowserHost, installPaneWebview, mountWallHarness, reportRunning, waitUntil, type WallHarness } from './wall/wall-test-utils';
 import { DEFAULT_WORKSPACE_ID } from '../lib/session-types';
 import { clearTerminalActivity, setTerminalActivity } from '../lib/session-activity-store';
 import { createAlertEpisode } from '../lib/alert-episode';
@@ -44,6 +44,7 @@ import { resetTerminalPaneState, setTerminalUserTitle } from '../lib/terminal-st
 import { recordToolDirty, resetToolDirty } from '../lib/tool-dirty-store';
 import { cancelEditorClose, getEditorClosePrompt, UNSAVED_TOOL_REFUSAL } from '../lib/tool-editor';
 import { setWindowLabel } from '../lib/workspace-store';
+import { clearExternalLinkConfirmation, requestExternalLinkConfirmation } from '../lib/external-link-confirmation';
 import { installSurfaceIdPool, resetSurfaceIdPool } from '../lib/surface-ids';
 import { cfg } from '../cfg';
 import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
@@ -157,17 +158,17 @@ describe('Wall on the Lath engine', () => {
 
   describe('a close a remote Client asked for', () => {
     const TOOL_ID = 'surface:tool-door';
-    /** A Tool whose helper's inspection waits to be told: by default the second, the close's own. */
-    async function toolInHelperWait(consent: Parameters<typeof answerClientClose>[0], waitOn: 'first' | 'last' = 'last') {
+    /** A Tool whose aux terminal's inspection waits to be told: by default the second, the close's own. */
+    async function toolInAuxWait(consent: Parameters<typeof answerClientClose>[0], waitOn: 'first' | 'last' = 'last') {
       await act(async () => root.render(<Wall initialPaneIds={['surface:a']} initialDoors={[{
         id: TOOL_ID, title: 'storybook', component: 'tool', tabComponent: 'tool',
         params: { surfaceType: 'tool', command: 'pnpm storybook', cwd: '/repo', toolName: 'storybook', toolRender: 'iframe', toolPort: 'announced' },
       }]} />));
       await flush();
-      const helper: helpers.HelperTerminal = { id: 'surface:helper', parentId: TOOL_ID };
-      vi.spyOn(helpers, 'getHelper').mockImplementation((id) => (id === TOOL_ID ? helper : undefined));
+      const aux: auxTerminals.AuxTerminal = { id: 'surface:aux', parentId: TOOL_ID };
+      vi.spyOn(auxTerminals, 'getAux').mockImplementation((id) => (id === TOOL_ID ? aux : undefined));
       let inspected!: (busy: boolean) => void;
-      const inspection = vi.spyOn(helpers, 'helperHasWork').mockResolvedValue(false);
+      const inspection = vi.spyOn(auxTerminals, 'auxHasWork').mockResolvedValue(false);
       if (waitOn === 'last') inspection.mockResolvedValueOnce(false);
       inspection.mockImplementationOnce(() => new Promise((resolve) => { inspected = resolve; }));
       const answer = answerClientClose(consent);
@@ -184,7 +185,7 @@ describe('Wall on the Lath engine', () => {
     });
 
     it('keeps edits made after it read the Tool clean', async () => {
-      const { answer, release } = await toolInHelperWait({ surfaceId: TOOL_ID, confirmed: true });
+      const { answer, release } = await toolInAuxWait({ surfaceId: TOOL_ID, confirmed: true });
       await act(async () => { recordToolDirty(TOOL_ID, true); });
       await release();
       expect(await answer).toEqual([{ outcome: 'refused', message: UNSAVED_TOOL_REFUSAL }]);
@@ -193,14 +194,14 @@ describe('Wall on the Lath engine', () => {
 
     it('closes through a discard, which answered those edits', async () => {
       await act(async () => { recordToolDirty(TOOL_ID, true); });
-      const { answer, release } = await toolInHelperWait({ surfaceId: TOOL_ID, confirmed: true, unsaved: 'discard' });
+      const { answer, release } = await toolInAuxWait({ surfaceId: TOOL_ID, confirmed: true, unsaved: 'discard' });
       await release();
       expect(await answer).toEqual([{ outcome: 'closed' }]);
       expect(stillThere()).toBe(false);
     });
 
     it('refuses a Tool that became a terminal during the wait', async () => {
-      const { answer, release } = await toolInHelperWait({ surfaceId: TOOL_ID, confirmed: true });
+      const { answer, release } = await toolInAuxWait({ surfaceId: TOOL_ID, confirmed: true });
       const original = browserSurface.surfaceKindFromParams;
       vi.spyOn(browserSurface, 'surfaceKindFromParams').mockImplementation((params) => (
         (params as { toolName?: string } | undefined)?.toolName ? 'terminal' : original(params)
@@ -211,7 +212,7 @@ describe('Wall on the Lath engine', () => {
     });
 
     it('reports closed for a Tool the computer closed during its wait, never a terminal', async () => {
-      const { answer, release } = await toolInHelperWait({ surfaceId: TOOL_ID }, 'first');
+      const { answer, release } = await toolInAuxWait({ surfaceId: TOOL_ID }, 'first');
       expect((await dispatchKill(TOOL_ID))?.ok).toBe(true);
       expect(stillThere()).toBe(false);
       await release();
@@ -265,6 +266,10 @@ describe('Wall on the Lath engine', () => {
       expect(container.querySelector('[data-terminal-context]')).toBeNull();
     } finally {
       window.matchMedia = originalMatchMedia;
+      // Closing the focused menu made jsdom start its rendering interval on the
+      // fake clock; run one frame so it settles, or it strands every later
+      // requestAnimationFrame in this file.
+      await act(async () => vi.advanceTimersByTime(20));
       vi.useRealTimers();
     }
   });
@@ -283,6 +288,86 @@ describe('Wall on the Lath engine', () => {
     } finally {
       focus.mockRestore();
     }
+  });
+
+  it('focuses only the pane left in passthrough when two are entered within one frame', async () => {
+    await act(async () => root.render(<Wall initialPaneIds={['surface:a', 'surface:b']} initialMode="command" />));
+    await flush();
+    const focus = vi.spyOn(terminalRegistry, 'focusSession');
+    try {
+      const press = (id: string) => container.querySelector(`[data-session-id="${id}"]`)!
+        .dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+      await act(async () => {
+        press('surface:a');
+        press('surface:b');
+      });
+      await flushFrame();
+      const focused = focus.mock.calls.filter(([, on, target]) => on && target === undefined).map(([id]) => id);
+      expect(focused).toEqual(['surface:b']);
+    } finally {
+      focus.mockRestore();
+    }
+  });
+
+  it.each(['Enter', 'Escape'])('gives the passthrough terminal the keyboard back after %s closes its rename', async (key) => {
+    await act(async () => root.render(<Wall initialPaneIds={['surface:a']} initialMode="passthrough" />));
+    await flush();
+    const focus = vi.spyOn(terminalRegistry, 'focusSession');
+    try {
+      await act(async () => { container.querySelector<HTMLElement>('[data-pane-title-for="surface:a"]')!.click(); });
+      const input = container.querySelector<HTMLInputElement>('[data-renaming-input-for="surface:a"]')!;
+      expect(input).not.toBeNull();
+      focus.mockClear();
+      await act(async () => { input.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })); });
+      expect(container.querySelector('[data-renaming-input-for="surface:a"]')).toBeNull();
+      await flushFrame();
+      expect(focus).toHaveBeenCalledWith('surface:a', true);
+    } finally {
+      focus.mockRestore();
+    }
+  });
+
+  it.each([false, true])('gives the passthrough terminal the keyboard back after the last dialog closes (another field focused: %s)', async (elsewhere) => {
+    await act(async () => root.render(<Wall initialPaneIds={['surface:a']} initialMode="passthrough" />));
+    await flush();
+    const focus = vi.spyOn(terminalRegistry, 'focusSession');
+    const field = document.body.appendChild(document.createElement('input'));
+    try {
+      await act(async () => { requestExternalLinkConfirmation('https://example.com/'); });
+      expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+      focus.mockClear();
+      await act(async () => {
+        clearExternalLinkConfirmation();
+        if (elsewhere) field.focus();
+      });
+      expect(document.querySelector('[role="dialog"]')).toBeNull();
+      await flushFrame();
+      expect(focus.mock.calls.some(([id, focused]) => id === 'surface:a' && focused)).toBe(!elsewhere);
+    } finally {
+      field.remove();
+      focus.mockRestore();
+    }
+  });
+
+  it('lists a running terminal with the command line its shell reported', async () => {
+    await act(async () => {
+      root.render(<Wall initialPaneIds={['surface:a']} initialMode="command" />);
+    });
+    await flush();
+    vi.spyOn(terminalRegistry, 'getTerminalPaneStateSnapshot').mockReturnValue(new Map([['surface:a', createTerminalPaneState({
+      currentCommand: {
+        id: 'run-1', rawCommandLine: 'npm run dev --host', displayCommand: 'npm run dev', cwdAtStart: null, startedAt: 0, source: 'osc633_E',
+      },
+    })]]));
+    let response: { result?: { surfaces: Array<{ command: string | null; commandLine?: string }> } } | undefined;
+    await act(async () => {
+      window.dispatchEvent(new CustomEvent('dormouse:control-request', {
+        detail: { method: SURFACE_CONTROL_METHODS.list, params: {}, respond: (r: typeof response) => { response = r; } },
+      }));
+    });
+    await flush();
+    expect(response?.result?.surfaces[0]?.command).toBe('npm run dev');
+    expect(response?.result?.surfaces[0]?.commandLine).toBe('npm run dev --host');
   });
 
   it('cancels an ensure restart before a late prompt can relaunch its command', async () => {
@@ -363,6 +448,67 @@ describe('Wall on the Lath engine', () => {
     });
     expect(respond).toHaveBeenCalledWith({ ok: false, error: "surface 'surface:a' restart was cancelled" });
     expect(writeSpy.mock.calls).toEqual([['surface:a', '\x03']]);
+  });
+
+  it('answers a second ensure for the same command with the Surface the first is still launching', async () => {
+    await act(async () => {
+      root.render(<Wall initialPaneIds={['surface:a']} initialMode="command" />);
+    });
+    await flush();
+    vi.spyOn(terminalRegistry, 'isPaneOscDriven').mockReturnValue(true);
+    vi.spyOn(terminalRegistry, 'getDefaultShellOpts').mockReturnValue({ shell: '/bin/bash' });
+    const ensure = async () => {
+      let response: { ok: boolean; result?: { status: string; surfaceId: string } } | undefined;
+      await act(async () => {
+        window.dispatchEvent(new CustomEvent('dormouse:control-request', {
+          detail: {
+            method: SURFACE_CONTROL_METHODS.ensure,
+            params: { command: ['pnpm', 'dev'], cwd: '/repo', surface: 'surface:a' },
+            respond: (r: typeof response) => { response = r; },
+          },
+        }));
+      });
+      await waitUntil(() => response !== undefined);
+      return response!;
+    };
+    const first = await ensure();
+    expect(first.result?.status).toBe('created');
+    // The new shell is at its first prompt; the command has not been typed yet.
+    const second = await ensure();
+    expect(second.result?.status).toBe('existing');
+    expect(second.result?.surfaceId).toBe(first.result?.surfaceId);
+    expect(leafCount()).toBe(2);
+  });
+
+  it('fails an unintegrated ensure once its wall-clock ceiling passes, however few ticks ran', async () => {
+    await act(async () => {
+      root.render(<Wall initialPaneIds={['surface:a']} initialMode="command" />);
+    });
+    await flush();
+    vi.spyOn(terminalRegistry, 'isPaneOscDriven').mockReturnValue(false);
+    vi.spyOn(terminalRegistry, 'getDefaultShellOpts').mockReturnValue({ shell: '/bin/bash' });
+    const respond = vi.fn();
+    vi.useFakeTimers();
+    try {
+      await act(async () => {
+        window.dispatchEvent(new CustomEvent('dormouse:control-request', {
+          detail: {
+            method: SURFACE_CONTROL_METHODS.ensure,
+            params: { command: ['pnpm', 'dev'], cwd: '/repo', surface: 'surface:a' },
+            respond,
+          },
+        }));
+      });
+      // A hidden webview's timers run about once a second: the clock moves on
+      // while the poll ticks only twice.
+      vi.setSystemTime(Date.now() + 8_000);
+      await act(async () => { await vi.advanceTimersByTimeAsync(200); });
+      expect(respond).toHaveBeenCalledTimes(1);
+      expect(respond.mock.calls[0][0].ok).toBe(false);
+      expect(respond.mock.calls[0][0].error).toMatch(/requires OSC 633 shell integration/);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('removes an unintegrated ensure split as soon as its client cancels', async () => {
@@ -453,6 +599,22 @@ describe('Wall on the Lath engine', () => {
     expect(saveState).toHaveBeenCalledWith(expect.objectContaining({ panes: [expect.objectContaining({ id: 'surface:a' })] }));
   });
 
+  it('saves a Session\'s first input at once, not on the heartbeat', async () => {
+    await act(async () => root.render(<Wall initialPaneIds={['surface:a']} initialMode="command" />));
+    await flush();
+    await act(async () => { await getWallHandle(DEFAULT_WORKSPACE_ID)!.flushPersistence(); });
+    registry.set('surface:a', { untouched: true, terminal: { focus() {}, blur() {} } } as unknown as TerminalEntry);
+    try {
+      const saveState = vi.spyOn(fake, 'saveState');
+      await act(async () => { markSessionTouched('surface:a'); });
+      await act(async () => { await new Promise(resolve => setTimeout(resolve, SESSION_SAVE_DEBOUNCE_MS + 200)); });
+      const saved = saveState.mock.calls.at(-1)?.[0] as { panes?: { id: string; untouched: boolean }[] } | undefined;
+      expect(saved?.panes?.find(pane => pane.id === 'surface:a')?.untouched).toBe(false);
+    } finally {
+      registry.delete('surface:a');
+    }
+  });
+
   it('saves on pagehide while a probing save is still waiting on its CWD answer', async () => {
     await act(async () => root.render(<Wall initialPaneIds={['surface:a', 'surface:b']} initialMode="command" />));
     await flush();
@@ -520,13 +682,13 @@ describe('Wall on the Lath engine', () => {
     } finally { setWorkspaceTransferPending(DEFAULT_WORKSPACE_ID, false); }
   });
 
-  it('refuses a close whose helper inspection finishes after a transfer starts', async () => {
+  it('refuses a close whose aux terminal inspection finishes after a transfer starts', async () => {
     await act(async () => root.render(<Wall initialPaneIds={['surface:a']} initialMode="command" />));
     await flush();
-    const helper: helpers.HelperTerminal = { id: 'surface:helper-a', parentId: 'surface:a' };
-    vi.spyOn(helpers, 'getHelper').mockReturnValue(helper);
+    const aux: auxTerminals.AuxTerminal = { id: 'surface:aux-a', parentId: 'surface:a' };
+    vi.spyOn(auxTerminals, 'getAux').mockReturnValue(aux);
     let inspected!: (busy: boolean) => void;
-    vi.spyOn(helpers, 'helperHasWork').mockImplementationOnce(() => new Promise(resolve => { inspected = resolve; }));
+    vi.spyOn(auxTerminals, 'auxHasWork').mockImplementationOnce(() => new Promise(resolve => { inspected = resolve; }));
     const handle = getWallHandle(DEFAULT_WORKSPACE_ID)!;
     const respond = vi.fn();
     handle.handleDorControl({ requestId: 'kill', method: SURFACE_CONTROL_METHODS.kill,
@@ -687,7 +849,7 @@ describe('Wall on the Lath engine', () => {
       window.dispatchEvent(new CustomEvent('dormouse:control-request', {
         detail: {
           method: SURFACE_CONTROL_METHODS.browser,
-          params: { provider: 'agent-browser', session: 'dormouse.1.gate', binaryPath: '/usr/bin/curl' },
+          params: { provider: 'agent-browser', session: 'dormouse_1_gate', binaryPath: '/usr/bin/curl' },
           respond: (r: typeof response) => { response = r; },
         },
       }));
@@ -698,7 +860,7 @@ describe('Wall on the Lath engine', () => {
     expect(response?.ok).toBe(true);
     expect(response?.error).toBeUndefined();
     expect(response?.result?.surfaceId).toBeTruthy();
-    expect(requests('attach')[0]).toEqual({ provider: 'agent-browser', binding: { session: 'dormouse.1.gate' }, op: 'attach' });
+    expect(requests('attach')[0]).toEqual({ provider: 'agent-browser', binding: { session: 'dormouse_1_gate' }, op: 'attach' });
   });
 
   it('streams from a port `dor agent-browser` read itself, asking the host nothing; a Playwright port is the host\'s to report', async () => {
@@ -724,8 +886,8 @@ describe('Wall on the Lath engine', () => {
     expect(requests('attach')).toEqual([]);
     expect(browser).toHaveBeenCalledWith(expect.objectContaining({ op: 'view', stream: 61218 }));
 
-    expect((await bind({ provider: 'playwright', session: 'dormouse.pw.x', cwd: '/project', wsPort: 61219 }))?.ok).toBe(false);
-    expect(requests('attach')).toEqual([{ provider: 'playwright', binding: { session: 'dormouse.pw.x', cwd: '/project' }, op: 'attach' }]);
+    expect((await bind({ provider: 'playwright', session: 'dormouse_pw_x', cwd: '/project', wsPort: 61219 }))?.ok).toBe(false);
+    expect(requests('attach')).toEqual([{ provider: 'playwright', binding: { session: 'dormouse_pw_x', cwd: '/project' }, op: 'attach' }]);
   });
 
   it('reports the measured browser viewport and persists an explicit fixed size', async () => {
@@ -863,6 +1025,34 @@ describe('Wall on the Lath engine', () => {
     }
   });
 
+  it('places an iframe from a minimized caller beside the focused Surface', async () => {
+    await act(async () => {
+      root.render(<Wall initialPaneIds={['surface:a', 'surface:b']} initialMode="command" />);
+    });
+    await flush();
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>('[data-lath-leaf="surface:a"] [aria-label="Minimize"]')!.click();
+    });
+    await flush();
+
+    let response: { ok: boolean; error?: string; result?: { status: string } } | undefined;
+    await act(async () => {
+      window.dispatchEvent(new CustomEvent('dormouse:control-request', {
+        detail: {
+          method: SURFACE_CONTROL_METHODS.iframe,
+          params: { url: 'http://localhost:5173/' },
+          surfaceId: 'surface:a',
+          respond: (r: typeof response) => { response = r; },
+        },
+      }));
+    });
+    await flush();
+
+    expect(response?.error).toBeUndefined();
+    expect(response?.ok).toBe(true);
+    expect(container.querySelector('[data-lath-leaf="surface:b"]')).not.toBeNull();
+  });
+
   it('validates a dor await and parks it on the host alert manager', async () => {
     await act(async () => {
       root.render(<Wall initialPaneIds={['surface:1']} initialMode="command" />);
@@ -987,6 +1177,85 @@ describe('Wall on the Lath engine', () => {
     }
   });
 
+  it('never selects a parked browser surface whose page takes focus', async () => {
+    const onEvent = vi.fn();
+    await act(async () => {
+      root.render(<Wall initialPaneIds={['surface:a']} initialMode="command" onEvent={onEvent} />);
+    });
+    await flush();
+    const untouchedSpy = vi.spyOn(terminalRegistry, 'isUntouched').mockImplementation((id) => id === 'surface:a');
+
+    try {
+      const surfaceId = (await dispatchIframe('http://localhost:5173/')).id;
+      const leaf = container.querySelector<HTMLElement>(`[data-lath-leaf="${surfaceId}"]`)!;
+      await act(async () => { leaf.querySelector<HTMLElement>('[aria-label="Minimize"]')!.click(); });
+      await flush();
+      expect(leaf.dataset.lathParked).toBe('');
+      onEvent.mockClear();
+
+      await act(async () => {
+        leaf.querySelector('iframe')!.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+      });
+      const selectedParked = onEvent.mock.calls.some(([event]) => event.type === 'selectionChange' && event.id === surfaceId);
+      expect(selectedParked).toBe(false);
+    } finally {
+      untouchedSpy.mockRestore();
+    }
+  });
+
+  it.each(['passthrough', 'command'] as const)('takes the keyboard back from a parked page that focuses itself, in %s', async (mode) => {
+    await act(async () => { root.render(<Wall initialPaneIds={['surface:a']} initialMode="command" />); });
+    await flush();
+    const untouchedSpy = vi.spyOn(terminalRegistry, 'isUntouched').mockReturnValue(false);
+    const focus = vi.spyOn(terminalRegistry, 'focusSession');
+    try {
+      const surfaceId = (await dispatchIframe('http://localhost:5173/')).id;
+      const leaf = container.querySelector<HTMLElement>(`[data-lath-leaf="${surfaceId}"]`)!;
+      await act(async () => { leaf.querySelector<HTMLElement>('[aria-label="Minimize"]')!.click(); });
+      await flush();
+      expect(leaf.dataset.lathParked).toBe('');
+      // Minimizing leaves command mode on the Door; a click on the terminal enters passthrough.
+      if (mode === 'passthrough') {
+        await act(async () => { container.querySelector('[data-session-id="surface:a"]')!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true })); });
+        await flushFrame();
+      }
+      focus.mockClear();
+
+      const frame = leaf.querySelector('iframe')!;
+      frame.focus();
+      await act(async () => { window.dispatchEvent(new FocusEvent('blur')); });
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+      expect(document.activeElement).toBe(document.body);
+      await flushFrame();
+      expect(focus.mock.calls.some(([id, focused]) => id === 'surface:a' && focused)).toBe(mode === 'passthrough');
+    } finally {
+      focus.mockRestore();
+      untouchedSpy.mockRestore();
+    }
+  });
+
+  it('leaves a restored page the focus its restore gave it', async () => {
+    await act(async () => { root.render(<Wall initialPaneIds={['surface:a']} initialMode="command" />); });
+    await flush();
+    const untouchedSpy = vi.spyOn(terminalRegistry, 'isUntouched').mockReturnValue(false);
+    try {
+      const surfaceId = (await dispatchIframe('http://localhost:5173/')).id;
+      const leaf = container.querySelector<HTMLElement>(`[data-lath-leaf="${surfaceId}"]`)!;
+      await act(async () => { leaf.querySelector<HTMLElement>('[aria-label="Minimize"]')!.click(); });
+      await flush();
+      await act(async () => { container.querySelector<HTMLElement>(`[data-door-id="${surfaceId}"] button`)!.click(); });
+      await flushFrame();
+      expect(leaf.hasAttribute('data-lath-parked')).toBe(false);
+      const frame = leaf.querySelector('iframe')!;
+      expect(document.activeElement).toBe(frame);
+      await act(async () => { window.dispatchEvent(new FocusEvent('blur')); });
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 300)); });
+      expect(document.activeElement).toBe(frame);
+    } finally {
+      untouchedSpy.mockRestore();
+    }
+  });
+
   it.each(['playwright', 'agent-browser'] as const)('never binds a %s key to a session a Surface in another Workspace still holds', async (provider) => {
     const { requests } = hostBrowsers({ attach: async () => ({ ok: true, stream: 4555 }) });
     const untouchedSpy = vi.spyOn(terminalRegistry, 'isUntouched').mockReturnValue(false);
@@ -1017,7 +1286,7 @@ describe('Wall on the Lath engine', () => {
       // The same command here opens a browser of its own, so neither pane's
       // close ends the other's.
       const again = (await control(SURFACE_CONTROL_METHODS.resolveBrowser, { provider, key: 'foo', proposed: { cwd: '/project' } }))?.result?.binding;
-      expect(again?.session).toBe(`${first!.session}.2`);
+      expect(again?.session).toBe(`${first!.session}_2`);
       expect(requests('attach')).toHaveLength(1);
     } finally {
       disposers.forEach((dispose) => dispose());
@@ -1059,9 +1328,9 @@ describe('Wall on the Lath engine', () => {
   });
 
   async function openPortContext(provider = 'agent-browser') {
-    // The mocked TerminalPane registers no terminal, so a real helper would
+    // The mocked TerminalPane registers no terminal, so a real aux terminal would
     // report its parent closed — an alert the context shows ahead of a port error.
-    vi.spyOn(helpers, 'openHelper').mockResolvedValue({ id: 'surface:context-helper', parentId: 'surface:a' });
+    vi.spyOn(auxTerminals, 'openAux').mockResolvedValue({ id: 'surface:context-aux', parentId: 'surface:a' });
     if (!fake.hasPty('surface:a')) fake.spawnPty('surface:a');
     fake.setOpenPorts('surface:a', [{ protocol: 'tcp', family: 'IPv4', address: '127.0.0.1', port: 5173, pid: 100, processName: 'vite' }]);
     await act(async () => {
@@ -1466,6 +1735,138 @@ describe('Wall on the Lath engine', () => {
     expect(await dispatchResolveBrowser('surface:ab-pane', 'playwright')).toMatchObject({ ok: true, result: { binding: { session: 'pw-1' } } });
   });
 
+  const webviewLayout = (renderMode: string, url = 'https://example.com/') => ({
+    version: 1 as const,
+    tree: { root: { kind: 'leaf' as const, id: 'surface:web' } },
+    leafMeta: {
+      'surface:web': { component: 'browser', tabComponent: 'surface', title: 'example.com', params: { surfaceType: 'browser', renderMode, url } },
+    },
+  });
+  const swapWeb = async (mode: RenderMode) => {
+    await act(async () => { getAgentBrowserScreenController('surface:web')?.actions.setRenderMode?.(mode); });
+    await flush();
+  };
+
+  it('swaps an iframe to the webview at its page and back, destroying the view only on the way out', async () => {
+    const pane = installPaneWebview(fake);
+    await act(async () => root.render(<Wall restoredLathLayout={webviewLayout('iframe', 'http://localhost:5173/')} initialMode="command" />));
+    await flush();
+
+    await swapWeb('webview');
+    expect(leafIds()).toEqual(['surface:web']);
+    expect(container.querySelector('iframe')).toBeNull();
+    expect(pane.of('open').at(-1)).toEqual(['open', 'surface:web', 'http://localhost:5173/']);
+    expect(pane.of('close')).toEqual([]);
+
+    await swapWeb('iframe');
+    expect(container.querySelector('iframe')).not.toBeNull();
+    expect(pane.of('close')).toEqual([['close', 'surface:web']]);
+  });
+
+  it('destroys a pane webview on a swap to an automated browser', async () => {
+    const { requests } = hostBrowsers({ launch: async () => ({ ok: true, session: 'ab-1', stream: 4321 }) });
+    const pane = installPaneWebview(fake);
+    await act(async () => root.render(<Wall restoredLathLayout={webviewLayout('webview')} initialMode="command" />));
+    await flush();
+
+    await swapWeb('agent-browser-screencast');
+    expect(pane.of('close')).toEqual([['close', 'surface:web']]);
+    expect(requests('launch')).toEqual([expect.objectContaining({ url: 'https://example.com/' })]);
+  });
+
+  it('destroys a pane webview with its Surface on a kill', async () => {
+    const pane = installPaneWebview(fake);
+    await act(async () => root.render(<Wall restoredLathLayout={webviewLayout('webview')} initialMode="command" />));
+    await flush();
+
+    expect((await dispatchKill('surface:web'))?.ok).toBe(true);
+    expect(pane.of('close')).toEqual([['close', 'surface:web']]);
+  });
+
+  it('opens a pane webview\'s new-window target as a pane webview', async () => {
+    const pane = installPaneWebview(fake);
+    await act(async () => root.render(<Wall restoredLathLayout={webviewLayout('webview')} initialMode="command" />));
+    await flush();
+
+    act(() => pane.emit({ id: 'surface:web', kind: 'open-window', url: 'https://example.com/popup' }));
+    const open = [...container.querySelectorAll('button')].find((button) => button.textContent === 'Open in new pane')!;
+    await act(async () => { open.click(); });
+    await flush();
+    expect(leafIds()).toHaveLength(2);
+    expect(pane.of('open').at(-1)).toEqual(['open', expect.not.stringMatching(/^surface:web$/), 'https://example.com/popup']);
+  });
+
+  /** One control request, its response. */
+  const controlRequest = async (method: string, params: Record<string, unknown>) => {
+    let response: { ok: boolean; error?: string; result?: Record<string, unknown> } | undefined;
+    await act(async () => {
+      window.dispatchEvent(new CustomEvent('dormouse:control-request', {
+        detail: { method, params, respond: (r: typeof response) => { response = r; } },
+      }));
+    });
+    await flush();
+    return response;
+  };
+
+  it('opens dor webview as a webview Surface, which dor lists as webview and neither drives nor sizes', async () => {
+    const pane = installPaneWebview(fake);
+    await act(async () => root.render(<Wall initialPaneIds={['surface:a']} initialMode="command" />));
+    await flush();
+
+    const opened = await controlRequest(SURFACE_CONTROL_METHODS.webview, { url: 'https://example.com/login', focus: false });
+    expect(opened).toMatchObject({ ok: true, result: { status: 'created', url: 'https://example.com/login', minimized: false } });
+    const id = opened!.result!.surfaceId as string;
+    expect(pane.of('open').at(-1)).toEqual(['open', id, 'https://example.com/login']);
+
+    const listed = await controlRequest(SURFACE_CONTROL_METHODS.list, {});
+    expect((listed!.result!.surfaces as Array<{ id: string }>).find((surface) => surface.id === id))
+      .toMatchObject({ kind: 'browser', renderMode: 'webview' });
+
+    const refusal = (provider: string) => `surface '${id}' is not ${provider} rendered (render_mode: webview) — a webview cannot be driven; open its page with dor agent-browser open https://example.com/login`;
+    expect(await dispatchResolveBrowser(id)).toEqual({ ok: false, error: refusal('agent-browser') });
+    expect(await controlRequest(SURFACE_CONTROL_METHODS.browserViewport, { provider: 'playwright', surface: id }))
+      .toEqual({ ok: false, error: refusal('playwright') });
+  });
+
+  it('refuses dor webview before any pane opens where the host has no pane webviews, naming what shows the page', async () => {
+    await act(async () => root.render(<Wall initialPaneIds={['surface:a']} initialMode="command" />));
+    await flush();
+
+    expect(await controlRequest(SURFACE_CONTROL_METHODS.webview, { url: 'http://localhost:5173/' }))
+      .toEqual({ ok: false, error: 'this host has no webview panes — open it with dor iframe http://localhost:5173/' });
+    expect(await controlRequest(SURFACE_CONTROL_METHODS.webview, { url: 'https://example.com/' }))
+      .toEqual({ ok: false, error: 'this host has no webview panes — open it with dor agent-browser open https://example.com/' });
+    installPaneWebview(fake);
+    expect(await controlRequest(SURFACE_CONTROL_METHODS.webview, { url: 'javascript:alert(1)' }))
+      .toEqual({ ok: false, error: 'url must be an http:// or https:// URL' });
+    expect(leafIds()).toEqual(['surface:a']);
+  });
+
+  it('opens a new https:// tab from an iframe as a pane webview where the host has them', async () => {
+    const { requests } = hostBrowsers();
+    const pane = installPaneWebview(fake);
+    (fake as PlatformAdapter).createIframeProxyUrl = vi.fn(async () => ({ ok: true as const, url: 'http://127.0.0.1:61234/' }));
+    const untouchedSpy = vi.spyOn(terminalRegistry, 'isUntouched').mockReturnValue(false);
+    try {
+      await act(async () => root.render(<Wall initialPaneIds={['surface:a']} initialMode="command" />));
+      await flush();
+      await dispatchIframe('http://localhost:5173/');
+      const before = leafIds();
+      await act(async () => {
+        window.dispatchEvent(new MessageEvent('message', { origin: 'http://127.0.0.1:61234', data: { __dormouse: 'open-window', url: 'https://accounts.example/login' } }));
+      });
+      const button = Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find((b) => b.textContent === 'Open in webview')!;
+      await act(async () => { button.click(); });
+      await flush();
+
+      const [tab] = leafIds().filter((id) => !before.includes(id));
+      expect(pane.of('open').at(-1)).toEqual(['open', tab, 'https://accounts.example/login']);
+      expect(requests('launch')).toEqual([]);
+    } finally {
+      untouchedSpy.mockRestore();
+    }
+  });
+
   it('answers dor with the same id after an iframe → agent-browser swap', async () => {
     const untouchedSpy = vi.spyOn(terminalRegistry, 'isUntouched').mockReturnValue(false);
     hostBrowsers({ launch: async () => ({ ok: true, session: 'surface:swapped', stream: 4321 }) });
@@ -1546,6 +1947,8 @@ describe('Wall on the Lath engine', () => {
       expect(container.querySelector('[data-lath-leaf="surface:new-tab"]')).toBeNull();
       expect(container.querySelector('[data-lath-leaf="surface:swapped"]')).not.toBeNull();
       expect(getAgentBrowserScreenController('surface:swapped')?.snapshot().renderMode).toBe('iframe');
+      // The reason outlives the panel the fallback replaced.
+      expect(container.querySelector('.shell-spawn-notice')?.textContent).toContain('agent-browser binary not found');
     } finally {
       untouchedSpy.mockRestore();
     }
@@ -1579,13 +1982,13 @@ describe('Wall on the Lath engine', () => {
       expect(container.querySelector(`[data-door-id="${iframeId}"]`)).not.toBeNull();
 
       await act(async () => {
-        resolveOpen({ ok: true, session: 'dormouse.1.gui-minimized', stream: 4321, binaryPath: '/usr/bin/agent-browser' });
+        resolveOpen({ ok: true, session: 'dormouse_1_gui-minimized', stream: 4321, binaryPath: '/usr/bin/agent-browser' });
         await openResult;
       });
       await flush();
 
-      expect(await dispatchResolveBrowser(iframeId)).toMatchObject({ ok: true, result: { binding: { session: 'dormouse.1.gui-minimized' }, fresh: false } });
-      expect(requests('close').filter((request) => request.binding.session === 'dormouse.1.gui-minimized')).toEqual([]);
+      expect(await dispatchResolveBrowser(iframeId)).toMatchObject({ ok: true, result: { binding: { session: 'dormouse_1_gui-minimized' }, fresh: false } });
+      expect(requests('close').filter((request) => request.binding.session === 'dormouse_1_gui-minimized')).toEqual([]);
     } finally {
       untouchedSpy.mockRestore();
     }
@@ -1797,7 +2200,7 @@ describe('Wall on the Lath engine', () => {
       await act(async () => { controller()?.actions.setRenderMode?.('playwright-screencast'); });
       await flush();
       expect(requests('launch')).toEqual([expect.objectContaining({
-        provider: 'playwright', binding: { session: 'dormouse.1.tool.surface-tool-a', cwd: '/repo' }, op: 'launch', url: 'http://localhost:6006/', headed: false,
+        provider: 'playwright', binding: { session: 'dormouse_1_tool-surface-tool-a', cwd: '/repo' }, op: 'launch', url: 'http://localhost:6006/', headed: false,
       })]);
     } finally {
       offered.mockRestore();
@@ -1834,7 +2237,7 @@ describe('Wall on the Lath engine', () => {
       await act(async () => { getAgentBrowserScreenController('surface:tool-a')?.actions.setRenderMode?.('agent-browser-screencast'); });
       await flush();
       expect(requests('launch')).toEqual([expect.objectContaining({
-        provider: 'agent-browser', binding: { session: 'dormouse.1.tool.surface-tool-a', cwd: '/repo' }, op: 'launch', url: 'http://localhost:6006/', headed: false,
+        provider: 'agent-browser', binding: { session: 'dormouse_1_tool-surface-tool-a', cwd: '/repo' }, op: 'launch', url: 'http://localhost:6006/', headed: false,
       })]);
       expect(getAgentBrowserScreenController('surface:tool-a')?.snapshot().renderMode).toBe('iframe');
     } finally {
@@ -1850,7 +2253,7 @@ describe('Wall on the Lath engine', () => {
     const { requests } = hostBrowsers({
       launch: async (request) => request.provider === 'playwright'
         ? { ok: true, session: 'gui-pw', stream: 4322 }
-        : { ok: true, session: 'dormouse.1.gui-a1b2c3', stream: 4321 },
+        : { ok: true, session: 'dormouse_1_gui-a1b2c3', stream: 4321 },
     });
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
@@ -1902,10 +2305,10 @@ describe('Wall on the Lath engine', () => {
 
       // An ab-rendered surface bound to a GUI-minted session — the name no
       // `--key` can produce, which is the point of addressing by handle.
-      const abId = await dispatchAgentBrowser({ session: 'dormouse.1.gui-a1b2c3', surface: 'surface:a' });
+      const abId = await dispatchAgentBrowser({ session: 'dormouse_1_gui-a1b2c3', surface: 'surface:a' });
       const iframeId = (await dispatchIframe('http://localhost:5173/')).id;
 
-      expect(await dispatchResolveBrowser(abId)).toMatchObject({ ok: true, result: { binding: { session: 'dormouse.1.gui-a1b2c3' }, fresh: false, headed: false } });
+      expect(await dispatchResolveBrowser(abId)).toMatchObject({ ok: true, result: { binding: { session: 'dormouse_1_gui-a1b2c3' }, fresh: false, headed: false } });
       // A parked ab surface keeps its daemon session, so a minimized target resolves.
       await act(async () => {
         container.querySelector<HTMLButtonElement>(`[data-lath-leaf="${abId}"] [aria-label="Minimize"]`)!.click();
@@ -1929,19 +2332,19 @@ describe('Wall on the Lath engine', () => {
       // mints a scope of its own: two webviews' `--key default` are two
       // browsers, and a Wall mounted afresh is another scope again.
       const keyed = await dispatchResolveAgentBrowserKey('storybook') as { ok: boolean; result: { binding: { session: string } } };
-      expect(keyed.result.binding.session).toMatch(/^dormouse\.w[0-9a-f]{8}\.storybook$/);
+      expect(keyed.result.binding.session).toMatch(/^dormouse_w[0-9a-f]{8}_storybook$/);
       expect(await dispatchResolveAgentBrowserKey('storybook')).toEqual(keyed);
       await act(async () => {
         root.render(<Wall key="remounted" initialPaneIds={['surface:a']} initialMode="command" />);
       });
       await flush();
       const remounted = await dispatchResolveAgentBrowserKey('storybook') as { ok: boolean; result: { binding: { session: string } } };
-      expect(remounted.result.binding.session).toMatch(/^dormouse\.w[0-9a-f]{8}\.storybook$/);
+      expect(remounted.result.binding.session).toMatch(/^dormouse_w[0-9a-f]{8}_storybook$/);
       expect(remounted.result.binding.session).not.toBe(keyed.result.binding.session);
 
       // A key a Surface holds keeps the session it was bound to — a pane saved
       // under the old bare-Wall name included — through the merged pair.
-      await dispatchAgentBrowser({ key: 'app', session: 'dormouse.1.app', surface: 'surface:a' });
+      await dispatchAgentBrowser({ key: 'app', session: 'dormouse_1_app', surface: 'surface:a' });
       let resolved: unknown;
       await act(async () => {
         window.dispatchEvent(new CustomEvent('dormouse:control-request', {
@@ -1953,7 +2356,7 @@ describe('Wall on the Lath engine', () => {
         }));
       });
       await flush();
-      expect(resolved).toEqual({ ok: true, result: { binding: { session: 'dormouse.1.app' }, fresh: false, headed: false } });
+      expect(resolved).toEqual({ ok: true, result: { binding: { session: 'dormouse_1_app' }, fresh: false, headed: false } });
     } finally {
       untouchedSpy.mockRestore();
     }
@@ -2443,7 +2846,7 @@ describe('Wall on the Lath engine', () => {
   it.each([
     { line: 'dor open a.md', explicitSurface: false, status: 'takeover' },
     { line: 'claude', explicitSurface: false, status: 'created' },
-    { line: 'dor open --surface surface:self a.md', explicitSurface: true, status: 'created' },
+    { line: 'dor open --from surface:self a.md', explicitSurface: true, status: 'created' },
   ])('dispatches open through the user host with $status placement for $line', async ({ line, explicitSurface, status }) => {
     const controller = new AbortController();
     let toolId: string | undefined;
@@ -2746,7 +3149,7 @@ describe('Wall on the Lath engine', () => {
         method: SURFACE_CONTROL_METHODS.tool, surfaceId: 'surface:a', params: { name: 'storybook', cwd: '/repo' }, signal: controller.signal, respond: first,
       } })));
       await flush();
-      expect(first).toHaveBeenCalledWith(expect.objectContaining({ result: expect.objectContaining({ status: 'created' }) }));
+      expect(first).toHaveBeenCalledWith(expect.objectContaining({ result: expect.objectContaining({ status: 'created', commandState: 'unconfirmed' }) }));
       const second = vi.fn();
       await act(async () => window.dispatchEvent(new CustomEvent('dormouse:control-request', { detail: {
         method: SURFACE_CONTROL_METHODS.tool, surfaceId: 'surface:a', params: { name: finishesBeforeWait ? 'probe' : 'storybook', cwd: '/repo' }, signal: controller.signal, respond: second,
@@ -3184,7 +3587,7 @@ describe('Wall on the Lath engine', () => {
 
     expect(response).toMatchObject({
       ok: true,
-      result: { status: 'pending', surfaceId: toolId, minimized: false },
+      result: { status: 'pending', commandState: 'awaiting_approval', surfaceId: toolId, minimized: false },
     });
     expect(container.querySelector(`[data-door-id="${toolId}"]`)).toBeNull();
     expect(container.querySelector(`[data-lath-leaf="${toolId}"]`)).not.toBeNull();
@@ -3235,7 +3638,7 @@ describe('Wall on the Lath engine', () => {
         act(() => finish(command));
       }
       await waitUntil(() => respond.mock.calls.length > 0);
-      expect(respond).toHaveBeenCalledWith(expect.objectContaining({ ok: true, result: expect.objectContaining({ status: 'adopted', surfaceId: id }) }));
+      expect(respond).toHaveBeenCalledWith(expect.objectContaining({ ok: true, result: expect.objectContaining({ status: 'adopted', commandState: 'ended', surfaceId: id }) }));
       expect(typed).toEqual(['\x03', `${command}\r`]);
       expect(terminalRegistry.getTerminalPaneState(id).currentCommand).toBeNull();
       expect(terminalRegistry.getTerminalPaneState(id).lastCommand!.id).not.toBe(oldRun);
@@ -3247,7 +3650,14 @@ describe('Wall on the Lath engine', () => {
     }
   });
 
-  it('reports a reused minimized tool as visible after reattaching it', async () => {
+  // docs/specs/dor-cli.md -> "Focus intent": a CLI request focuses only with
+  // --focus, even typed alone at the caller's prompt; the webview's own
+  // requests, which send no focus, keep focusing what they reveal.
+  it.each([
+    { line: 'dor tool storybook', focus: false, focused: false },
+    { line: 'claude', focus: true, focused: true },
+    { line: 'claude', focus: undefined, focused: true },
+  ])('reveals a minimized Tool from $line with focus $focus: focused $focused', async ({ line, focus, focused }) => {
     const toolId = 'surface:tool-door';
     terminalRegistry.applyTerminalSemanticEvents(toolId, [
       // The match runs in its own directory, not the caller's: the response has
@@ -3284,19 +3694,22 @@ describe('Wall on the Lath engine', () => {
       });
       await flush();
       expect(container.querySelector(`[data-door-id="${toolId}"]`)).not.toBeNull();
+      reportRunning('surface:a', line);
 
       let response: { ok: boolean; result?: { status: string; surfaceId: string; minimized: boolean; cwd: string } } | undefined;
       await act(async () => {
         window.dispatchEvent(new CustomEvent('dormouse:control-request', {
           detail: {
             method: SURFACE_CONTROL_METHODS.tool,
-            params: { name: 'storybook', cwd: '/repo', minimized: false, fresh: false },
+            surfaceId: 'surface:a',
+            params: { name: 'storybook', cwd: '/repo', minimized: false, fresh: false, ...(focus === undefined ? {} : { focus }) },
             respond: (result: typeof response) => { response = result; },
           },
         }));
       });
       await flush();
 
+      expect(container.querySelector(`[data-lath-leaf="${toolId}"] [data-focused="true"]`) !== null).toBe(focused);
       expect(response).toMatchObject({
         ok: true,
         result: { status: 'existing', surfaceId: toolId, minimized: false, cwd: '/repo/packages/ui' },
@@ -3304,7 +3717,10 @@ describe('Wall on the Lath engine', () => {
       expect(container.querySelector(`[data-door-id="${toolId}"]`)).toBeNull();
       expect(container.querySelector(`[data-lath-leaf="${toolId}"]`)).not.toBeNull();
     } finally {
-      act(() => terminalRegistry.removeTerminalPaneState(toolId));
+      act(() => {
+        terminalRegistry.removeTerminalPaneState(toolId);
+        terminalRegistry.removeTerminalPaneState('surface:a');
+      });
     }
   });
 
@@ -3312,7 +3728,7 @@ describe('Wall on the Lath engine', () => {
   // than splitting (docs/specs/dor-tool.md -> Take-over). The handshake is the
   // point — `dor` is the pane's foreground process when the host answers, so the
   // command may only be typed once its own shell is back at a prompt.
-  it.each(['cancelled', 'helper opened', 'cwd changed'] as const)('abandons takeover if the caller becomes %s while returning to its prompt', async (change) => {
+  it.each(['cancelled', 'aux terminal opened', 'cwd changed'] as const)('abandons takeover if the caller becomes %s while returning to its prompt', async (change) => {
     const controller = new AbortController();
     const typed: string[] = [];
     try {
@@ -3328,9 +3744,9 @@ describe('Wall on the Lath engine', () => {
         params: { command: ['pnpm', 'dev'], cwd: '/repo' }, signal: controller.signal, respond,
       } })));
       await waitUntil(() => respond.mock.calls.length > 0);
-      expect(respond).toHaveBeenCalledWith(expect.objectContaining({ result: expect.objectContaining({ status: 'takeover' }) }));
+      expect(respond).toHaveBeenCalledWith(expect.objectContaining({ result: expect.objectContaining({ status: 'takeover', commandState: 'queued' }) }));
       if (change === 'cancelled') controller.abort();
-      if (change === 'helper opened') vi.spyOn(helpers, 'getHelper').mockImplementation(id => id === 'surface:a' ? { id: 'surface:helper-a', parentId: 'surface:a' } : undefined);
+      if (change === 'aux terminal opened') vi.spyOn(auxTerminals, 'getAux').mockImplementation(id => id === 'surface:a' ? { id: 'surface:aux-a', parentId: 'surface:a' } : undefined);
       if (change === 'cwd changed') terminalRegistry.applyTerminalSemanticEvents('surface:a', [{ type: 'cwd', cwd: terminalRegistry.cwdFromOsc633('/elsewhere')! }]);
       act(() => promptBack('surface:a'));
       await act(async () => { await new Promise(resolve => setTimeout(resolve, 150)); });
@@ -3345,18 +3761,38 @@ describe('Wall on the Lath engine', () => {
     }
   });
 
-  it('writes dor send input paced', async () => {
+  it('preserves dor send event kinds through the adapter', async () => {
     await act(async () => root.render(<Wall initialPaneIds={['surface:4']} />));
     await flush();
-    const write = vi.spyOn(fake, 'writePty');
+    let delivered!: () => void;
+    const write = vi.spyOn(fake, 'sendPtyInput').mockImplementation(() => new Promise(resolve => { delivered = resolve; }));
     const respond = vi.fn();
     await act(async () => window.dispatchEvent(new CustomEvent('dormouse:control-request', { detail: {
-      method: SURFACE_CONTROL_METHODS.send, params: { surface: 'surface:4', input: '/simplify\r', inputCount: 2 }, respond,
+      method: SURFACE_CONTROL_METHODS.send, params: { surface: 'surface:4', events: [{ text: '/simplify' }, { key: 'enter' }] }, respond,
     } })));
-    expect(write.mock.calls).toEqual([['surface:4', '/simplify\r', { paced: true }]]);
+    expect(write.mock.calls).toEqual([['surface:4', [{ kind: 'text', data: '/simplify' }, { kind: 'key', data: '\r' }], undefined]]);
+    expect(respond).not.toHaveBeenCalled();
+    await act(async () => delivered());
     expect(respond).toHaveBeenCalledWith({
       ok: true, result: { status: 'sent', surfaceId: 'surface:4', inputCount: 2 },
     });
+  });
+
+  it('refuses dor send to a Session whose shell exited, writing nothing', async () => {
+    registry.set('surface:4', { exited: true } as unknown as TerminalEntry);
+    try {
+      await act(async () => root.render(<Wall initialPaneIds={['surface:4']} />));
+      await flush();
+      const write = vi.spyOn(fake, 'writePty');
+      const respond = vi.fn();
+      await act(async () => window.dispatchEvent(new CustomEvent('dormouse:control-request', { detail: {
+        method: SURFACE_CONTROL_METHODS.send, params: { surface: 'surface:4', events: [{ text: 'ls' }, { key: 'enter' }] }, respond,
+      } })));
+      expect(write).not.toHaveBeenCalled();
+      expect(respond).toHaveBeenCalledWith({ ok: false, error: "surface 'surface:4' has no running shell" });
+    } finally {
+      registry.delete('surface:4');
+    }
   });
 
   it('counts dor send as input, so a kill of the shell it reached confirms', async () => {
@@ -3365,7 +3801,7 @@ describe('Wall on the Lath engine', () => {
       await act(async () => root.render(<Wall initialPaneIds={['surface:a', 'surface:b']} initialMode="command" />));
       await flush();
       await act(async () => window.dispatchEvent(new CustomEvent('dormouse:control-request', { detail: {
-        method: SURFACE_CONTROL_METHODS.send, params: { surface: 'surface:a', input: 'export X=1\r' }, respond: vi.fn(),
+        method: SURFACE_CONTROL_METHODS.send, params: { surface: 'surface:a', events: [{ text: 'export X=1' }, { key: 'enter' }] }, respond: vi.fn(),
       } })));
       await act(async () => {
         container.querySelector<HTMLButtonElement>('[data-lath-leaf="surface:a"] button[aria-label="Kill"]')!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
@@ -3542,7 +3978,7 @@ describe('Wall on the Lath engine', () => {
         method: SURFACE_CONTROL_METHODS.tool, surfaceId: id, params: { name: 'storybook', cwd: '/repo' }, signal: controller.signal, respond: first,
       } })));
       await waitUntil(() => first.mock.calls.length > 0);
-      expect(first).toHaveBeenCalledWith(expect.objectContaining({ result: expect.objectContaining({ status: 'takeover' }) }));
+      expect(first).toHaveBeenCalledWith(expect.objectContaining({ result: expect.objectContaining({ status: 'takeover', commandState: 'queued' }) }));
       act(() => terminalRegistry.applyTerminalSemanticEvents(id, [{ type: 'commandFinish', exitCode: 0 }, { type: 'promptStart' }]));
       await waitUntil(() => typed.length > 0);
       const previousRun = terminalRegistry.getTerminalPaneState(id).lastCommand!.id;
@@ -3573,8 +4009,8 @@ describe('Wall on the Lath engine', () => {
     }
   });
 
-  it.each(['agent', 'helper'] as const)('splits instead of taking over a caller with an existing %s', async (reason) => {
-    if (reason === 'helper') vi.spyOn(helpers, 'getHelper').mockImplementation(id => id === 'surface:a' ? { id: 'surface:helper-a', parentId: 'surface:a' } : undefined);
+  it.each(['agent', 'aux'] as const)('splits instead of taking over a caller with an existing %s', async (reason) => {
+    if (reason === 'aux') vi.spyOn(auxTerminals, 'getAux').mockImplementation(id => id === 'surface:a' ? { id: 'surface:aux-a', parentId: 'surface:a' } : undefined);
     const typed: string[] = [];
     const controller = new AbortController();
     (fake as FakePtyAdapter & Pick<PlatformAdapter, 'toolControl'>).toolControl = vi.fn(async () => okToolLookup(null));
@@ -3828,19 +4264,20 @@ describe('Wall on the Lath engine', () => {
   const focusOf = (id: string): string | null =>
     container.querySelector(`[data-session-id="${id}"]`)?.getAttribute('data-focused') ?? null;
 
-  async function dispatchSplit(params: Record<string, unknown>): Promise<string> {
+  async function dispatchSplit(params: Record<string, unknown>, surfaceId?: string): Promise<string> {
     let response: { ok: boolean; result?: { surfaceId?: string } } | undefined;
     await act(async () => {
       window.dispatchEvent(new CustomEvent('dormouse:control-request', {
         detail: {
           method: SURFACE_CONTROL_METHODS.split,
+          ...(surfaceId === undefined ? {} : { surfaceId }),
           params,
           respond: (r: typeof response) => { response = r; },
         },
       }));
     });
     await flush();
-    expect(response?.ok).toBe(true);
+    expect(response?.ok, JSON.stringify(response)).toBe(true);
     return response!.result!.surfaceId!;
   }
 
@@ -4013,7 +4450,7 @@ describe('Wall on the Lath engine', () => {
     });
   });
 
-  it('dor split transfers focus to the new surface (passthrough)', async () => {
+  it('dor split --focus transfers focus to the new surface (passthrough)', async () => {
     await act(async () => {
       root.render(<Wall initialPaneIds={['surface:a']} initialMode="passthrough" />);
     });
@@ -4021,11 +4458,31 @@ describe('Wall on the Lath engine', () => {
     // The seeded pane starts focused (passthrough + selected).
     expect(focusOf('surface:a')).toBe('true');
 
-    const newId = await dispatchSplit({ direction: 'right' });
+    const newId = await dispatchSplit({ direction: 'right', focus: true });
 
     // Focus moves to the freshly split surface; the caller is no longer focused.
     expect(focusOf(newId)).toBe('true');
     expect(focusOf('surface:a')).toBe('false');
+  });
+
+  // docs/specs/dor-cli.md -> "Focus intent": only --focus, never the caller's line.
+  it.each([
+    { line: 'dor split', params: { focus: false }, focused: false },
+    { line: 'dor split -- pnpm dev', params: { command: ['pnpm', 'dev'], focus: false }, focused: false },
+    { line: 'claude', params: { focus: true }, focused: true },
+  ])('dor split from $line with $params focuses the new surface: $focused', async ({ line, params, focused }) => {
+    await act(async () => {
+      root.render(<Wall initialPaneIds={['surface:a']} initialMode="passthrough" />);
+    });
+    await flush();
+    reportRunning('surface:a', line);
+    try {
+      const newId = await dispatchSplit({ direction: 'right', ...params }, 'surface:a');
+      expect(focusOf('surface:a')).toBe(focused ? 'false' : 'true');
+      expect(focusOf(newId)).toBe(focused ? 'true' : 'false');
+    } finally {
+      act(() => terminalRegistry.removeTerminalPaneState('surface:a'));
+    }
   });
 
   it('a split mints its id from the host pool', async () => {
@@ -4048,14 +4505,124 @@ describe('Wall on the Lath engine', () => {
     await flush();
     expect(focusOf('surface:a')).toBe('true');
 
-    // The CLI marks a `-- <command>` split focus-neutral (it always sends
-    // focusNeutral when `--` or a command is present).
-    const newId = await dispatchSplit({ direction: 'right', command: ['echo', 'hi'], focusNeutral: true });
+    // Explicit false preserves focus regardless of the initial command.
+    const newId = await dispatchSplit({ direction: 'right', command: ['echo', 'hi'], focus: false });
 
     // The initial command runs in the background: the caller keeps focus and the
     // new surface is not focused.
     expect(focusOf('surface:a')).toBe('true');
     expect(focusOf(newId)).toBe('false');
+  });
+
+  it.each(['agent-browser', 'playwright'] as const)('focuses the %s Surface, created or reused, only with --focus', async provider => {
+    hostBrowsers();
+    const onEvent = vi.fn();
+    const selected = () => onEvent.mock.calls.filter(([event]) => event.type === 'selectionChange').at(-1)?.[0]?.id;
+    vi.spyOn(terminalRegistry, 'isUntouched').mockReturnValue(false);
+    await act(async () => { root.render(<Wall initialPaneIds={['surface:a']} initialMode="passthrough" onEvent={onEvent} />); });
+    await flush();
+    const invoke = async (focus: boolean) => {
+      let response: { ok: boolean; result?: { surfaceId: string; minimized: boolean } } | undefined;
+      await act(async () => {
+        window.dispatchEvent(new CustomEvent('dormouse:control-request', { detail: {
+          method: SURFACE_CONTROL_METHODS.browser, surfaceId: 'surface:a',
+          params: { provider, session: 'focus-review', focus },
+          respond: (result: typeof response) => { response = result; },
+        } }));
+      });
+      await flush();
+      expect(response?.ok).toBe(true);
+      return response!.result!;
+    };
+    try {
+      // Typed alone at the caller's prompt, neither creation nor reuse focuses.
+      reportRunning('surface:a', `dor ${provider} open :5173`);
+      const { surfaceId: browserId } = await invoke(false);
+      expect(focusOf('surface:a')).toBe('true');
+      await invoke(false);
+      expect(focusOf('surface:a')).toBe('true');
+      await invoke(true);
+      expect(selected()).toBe(browserId);
+      await act(async () => { container.querySelector<HTMLElement>(`[data-lath-leaf="${browserId}"] [aria-label="Minimize"]`)!.click(); });
+      await flush();
+      await act(async () => { getWallHandle(DEFAULT_WORKSPACE_ID)!.focusSurface('surface:a', false); });
+      await flush();
+      expect((await invoke(false)).minimized).toBe(true);
+      expect(focusOf('surface:a')).toBe('true');
+      expect((await invoke(true)).minimized).toBe(false);
+      expect(selected()).toBe(browserId);
+    } finally { act(() => terminalRegistry.removeTerminalPaneState('surface:a')); }
+  });
+
+  it('uses browser --from as placement and refuses an unavailable reference before attaching', async () => {
+    const { requests } = hostBrowsers();
+    await act(async () => { root.render(<Wall initialPaneIds={['surface:a', 'surface:b']} initialMode="command" />); });
+    await flush();
+    const untouched = vi.spyOn(terminalRegistry, 'isUntouched').mockImplementation(id => id === 'surface:b');
+    try {
+      const failed = await dispatchAgentBrowserResponse({ session: 'placement', from: 'surface:missing' });
+      expect(failed?.ok).toBe(false);
+      expect(requests('attach')).toEqual([]);
+      const id = await dispatchAgentBrowser({ session: 'placement', from: 'surface:b' });
+      expect(container.querySelector('[data-lath-leaf="surface:a"]')).not.toBeNull();
+      expect(container.querySelector('[data-lath-leaf="surface:b"]')).toBeNull();
+      expect(container.querySelector(`[data-lath-leaf="${id}"]`)).not.toBeNull();
+    } finally { untouched.mockRestore(); }
+  });
+
+  it('ignores a minimized or stale browser --from when the browser already has a Surface', async () => {
+    const { requests } = hostBrowsers();
+    vi.spyOn(terminalRegistry, 'isUntouched').mockReturnValue(false);
+    await act(async () => { root.render(<Wall initialPaneIds={['surface:a', 'surface:b']} initialMode="command" />); });
+    await flush();
+    const bySession = await dispatchAgentBrowser({ session: 'placed', from: 'surface:b' });
+    const byKey = await dispatchAgentBrowser({ key: 'docs', session: 'dormouse.test.docs', from: 'surface:b' });
+    // The agent's own terminal goes to the Door row, so its `--from surface:self` names no visible Surface.
+    await act(async () => { container.querySelector<HTMLElement>('[data-lath-leaf="surface:b"] [aria-label="Minimize"]')!.click(); });
+    await flush();
+    expect(container.querySelector('[data-door-id="surface:b"]')).not.toBeNull();
+    const attaches = requests('attach').length;
+    for (const from of ['surface:b', 'surface:missing']) {
+      expect(await dispatchAgentBrowserResponse({ session: 'placed', from })).toMatchObject({ ok: true, result: { status: 'existing', surfaceId: bySession } });
+      expect(await dispatchAgentBrowserResponse({ key: 'docs', session: 'dormouse.test.docs', from })).toMatchObject({ ok: true, result: { status: 'existing', surfaceId: byKey } });
+    }
+    expect(requests('attach').length).toBeGreaterThan(attaches);
+    // A browser it would create still refuses the reference before attaching.
+    const before = requests('attach').length;
+    expect(await dispatchAgentBrowserResponse({ session: 'unplaced', from: 'surface:b' })).toMatchObject({ ok: false });
+    expect(requests('attach')).toHaveLength(before);
+  });
+
+  it('refuses browser --from on resolution only for a binding command that finds no Surface, and never on diagnostics or viewport', async () => {
+    hostBrowsers();
+    vi.spyOn(terminalRegistry, 'isUntouched').mockReturnValue(false);
+    await act(async () => { root.render(<Wall initialPaneIds={['surface:a', 'surface:b']} initialMode="command" />); });
+    await flush();
+    const control = async (method: string, params: Record<string, unknown>) => {
+      let response: { ok: boolean; result?: { binding?: { session: string }; surfaceId?: string }; error?: string } | undefined;
+      await act(async () => {
+        window.dispatchEvent(new CustomEvent('dormouse:control-request', { detail: {
+          method, params: { provider: 'agent-browser', key: 'docs', ...params }, respond: (r: typeof response) => { response = r; },
+        } }));
+      });
+      await flush();
+      return response;
+    };
+    const resolve = (params: Record<string, unknown>) => control(SURFACE_CONTROL_METHODS.resolveBrowser, params);
+    // No Surface holds the key: a command that may bind would place one, so it is refused before the provider runs.
+    expect(await resolve({ from: 'surface:missing', proposed: { cwd: '/repo' } })).toMatchObject({ ok: false });
+    // An informational command places nothing.
+    expect(await resolve({ from: 'surface:missing' })).toMatchObject({ ok: true });
+    const session = (await resolve({ from: 'surface:b', proposed: { cwd: '/repo' } }))?.result?.binding?.session;
+    expect(session).toEqual(expect.any(String));
+    const id = await dispatchAgentBrowser({ key: 'docs', session, cwd: '/repo', from: 'surface:b' });
+    await act(async () => { container.querySelector<HTMLElement>('[data-lath-leaf="surface:b"] [aria-label="Minimize"]')!.click(); });
+    await flush();
+    for (const from of ['surface:b', 'surface:missing']) {
+      expect(await resolve({ from, proposed: { cwd: '/repo' } })).toMatchObject({ ok: true, result: { binding: { session } } });
+      expect(await control(SURFACE_CONTROL_METHODS.browserDiagnostics, { from })).toMatchObject({ ok: true, result: { surfaceId: id } });
+      expect(await control(SURFACE_CONTROL_METHODS.browserViewport, { from })).toMatchObject({ ok: true });
+    }
   });
 
   it('keeps dor agent-browser focus-neutral but enters passthrough for a user port activation', async () => {
@@ -4154,9 +4721,8 @@ describe('Wall on the Lath engine', () => {
     await flush();
     expect(focusOf('surface:a')).toBe('true');
 
-    // No command, but focusNeutral marks the `--` tail: a blank terminal that
-    // does not grab the user's keystrokes (unlike a bare `dor split`).
-    const newId = await dispatchSplit({ direction: 'right', focusNeutral: true });
+    // A blank split also preserves focus.
+    const newId = await dispatchSplit({ direction: 'right', focus: false });
 
     expect(focusOf('surface:a')).toBe('true');
     expect(focusOf(newId)).toBe('false');
@@ -4243,19 +4809,19 @@ describe('Wall on the Lath engine', () => {
     }
   });
 
-  /** pane-a is an untouched shell owning a helper whose own entry is `helperEntry`. */
-  function untouchedShellWithHelper(helperEntry: Partial<TerminalEntry>): () => void {
+  /** pane-a is an untouched shell owning an aux terminal whose own entry is `auxEntry`. */
+  function untouchedShellWithAux(auxEntry: Partial<TerminalEntry>): () => void {
     registry.set('surface:a', { untouched: true, terminal: { focus() {}, blur() {} } } as unknown as TerminalEntry);
-    registry.set('surface:helper-a', helperEntry as TerminalEntry);
-    const helper: helpers.HelperTerminal = { id: 'surface:helper-a', parentId: 'surface:a' };
-    vi.spyOn(helpers, 'getHelper').mockImplementation(id => id === 'surface:a' ? helper : undefined);
-    vi.spyOn(helpers, 'helperHasWork').mockResolvedValue(false);
-    vi.spyOn(helpers, 'closeHelperParent').mockImplementation(() => {});
-    return () => { registry.delete('surface:a'); registry.delete('surface:helper-a'); };
+    registry.set('surface:aux-a', auxEntry as TerminalEntry);
+    const aux: auxTerminals.AuxTerminal = { id: 'surface:aux-a', parentId: 'surface:a' };
+    vi.spyOn(auxTerminals, 'getAux').mockImplementation(id => id === 'surface:a' ? aux : undefined);
+    vi.spyOn(auxTerminals, 'auxHasWork').mockResolvedValue(false);
+    vi.spyOn(auxTerminals, 'closeAuxParent').mockImplementation(() => {});
+    return () => { registry.delete('surface:a'); registry.delete('surface:aux-a'); };
   }
 
-  it('confirms killing an untouched shell whose helper holds user input', async () => {
-    const cleanup = untouchedShellWithHelper({ untouched: false, helperBusy: false });
+  it('confirms killing an untouched shell whose aux terminal holds user input', async () => {
+    const cleanup = untouchedShellWithAux({ untouched: false, auxBusy: false });
     try {
       await act(async () => root.render(<Wall initialPaneIds={['surface:a', 'surface:b']} initialMode="command" />));
       await flush();
@@ -4270,8 +4836,29 @@ describe('Wall on the Lath engine', () => {
     }
   });
 
-  it('closes a Workspace whose only shell is untouched, with an idle untouched helper, without confirming', async () => {
-    const cleanup = untouchedShellWithHelper({ untouched: true, helperBusy: false });
+  it('reveals an aux terminal with running work when it blocks its source closing', async () => {
+    const cleanup = untouchedShellWithAux({ untouched: false, auxBusy: true });
+    // The context reads the source's cursor to choose its side.
+    Object.assign(registry.get('surface:a')!.terminal, { rows: 24, buffer: { active: { baseY: 0, cursorY: 0, viewportY: 0 } } });
+    vi.spyOn(auxTerminals, 'auxHasWork').mockResolvedValue(true);
+    vi.spyOn(auxTerminals, 'openAux').mockResolvedValue({ id: 'surface:aux-a', parentId: 'surface:a' });
+    try {
+      await act(async () => root.render(<Wall initialPaneIds={['surface:a', 'surface:b']} initialMode="command" />));
+      await flush();
+      await act(async () => {
+        container.querySelector<HTMLButtonElement>('[data-lath-leaf="surface:a"] button[aria-label="Kill"]')!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      });
+      await flush();
+      const context = container.querySelector<HTMLElement>('[data-terminal-context]')!;
+      expect(context.dataset.contextMode).toBe('aux');
+      expect(context.textContent).toContain('The aux terminal has running work');
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('closes a Workspace whose only shell is untouched, with an idle untouched aux terminal, without confirming', async () => {
+    const cleanup = untouchedShellWithAux({ untouched: true, auxBusy: false });
     try {
       await act(async () => root.render(<Wall initialPaneIds={['surface:a']} initialMode="command" />));
       await flush();
@@ -4343,13 +4930,13 @@ describe('Wall on the Lath engine', () => {
     expect(container.querySelector('[data-focused="true"]')).toBeNull();
   });
 
-  it('drops a kill gesture whose Helper inspection outlives the pane', async () => {
+  it('drops a kill gesture whose aux terminal inspection outlives the pane', async () => {
     vi.spyOn(terminalRegistry, 'isUntouched').mockReturnValue(false);
-    const helper: helpers.HelperTerminal = { id: 'surface:helper-a', parentId: 'surface:a' };
-    vi.spyOn(helpers, 'getHelper').mockImplementation(id => id === 'surface:a' ? helper : undefined);
-    vi.spyOn(helpers, 'closeHelperParent').mockImplementation(() => {});
+    const aux: auxTerminals.AuxTerminal = { id: 'surface:aux-a', parentId: 'surface:a' };
+    vi.spyOn(auxTerminals, 'getAux').mockImplementation(id => id === 'surface:a' ? aux : undefined);
+    vi.spyOn(auxTerminals, 'closeAuxParent').mockImplementation(() => {});
     const inspections: Array<(busy: boolean) => void> = [];
-    vi.spyOn(helpers, 'helperHasWork').mockImplementation(() => new Promise<boolean>(resolve => { inspections.push(resolve); }));
+    vi.spyOn(auxTerminals, 'auxHasWork').mockImplementation(() => new Promise<boolean>(resolve => { inspections.push(resolve); }));
     await act(async () => root.render(<Wall initialPaneIds={['surface:a', 'surface:b']} initialMode="command" />));
     await flush();
     await act(async () => {
@@ -4560,7 +5147,7 @@ describe('Wall on the Lath engine', () => {
         window.dispatchEvent(new CustomEvent('dormouse:control-request', {
           detail: {
             method: SURFACE_CONTROL_METHODS.browser,
-            params: { provider: 'playwright', session: 'dormouse.pw.abc', cwd: '/tmp/project' },
+            params: { provider: 'playwright', session: 'dormouse_pw_abc', cwd: '/tmp/project' },
             respond: (r: typeof created) => { created = r; },
           },
         }));
@@ -4572,7 +5159,7 @@ describe('Wall on the Lath engine', () => {
         error: `surface '${pwId}' is not agent-browser rendered (render_mode: playwright-screencast) — drive it with dor playwright --surface ${pwId}`,
       });
 
-      const abId = await dispatchAgentBrowser({ session: 'dormouse.1.default', wsPort: 4321 });
+      const abId = await dispatchAgentBrowser({ session: 'dormouse_1_default', wsPort: 4321 });
       let resolved: unknown;
       await act(async () => {
         window.dispatchEvent(new CustomEvent('dormouse:control-request', {
@@ -4593,7 +5180,7 @@ describe('Wall on the Lath engine', () => {
     }
   });
 
-  it('refuses an https:// surface.iframe on a host that proxies, naming dor agent-browser open', async () => {
+  it('refuses an https:// surface.iframe on a host that proxies, naming dor webview where the host has it, else dor agent-browser open', async () => {
     const respond = async (url: string) => {
       let response: { ok: boolean; error?: string } | undefined;
       await act(async () => {
@@ -4615,6 +5202,12 @@ describe('Wall on the Lath engine', () => {
       error: 'the embedded view frames http:// pages only — open it with dor agent-browser open https://example.com/',
     });
     expect((await respond('http://localhost:5173/'))?.ok).toBe(true);
+    // A host with pane webviews names the command that shows it to a human.
+    installPaneWebview(fake);
+    expect(await respond('https://example.com/')).toEqual({
+      ok: false,
+      error: 'the embedded view frames http:// pages only — open it with dor webview https://example.com/',
+    });
   });
 
   it('opens a new https:// tab from an iframe as an agent-browser pane bound to its launch', async () => {
@@ -4644,9 +5237,9 @@ describe('Wall on the Lath engine', () => {
       })]);
       // The pane is there at once; `dor agent-browser --surface` has nothing to drive until the launch names it.
       expect(await dispatchResolveBrowser(tab)).toMatchObject({ ok: false });
-      await act(async () => { launches[0]({ ok: true, session: 'dormouse.1.gui-abc', stream: 4321 }); });
+      await act(async () => { launches[0]({ ok: true, session: 'dormouse_1_gui-abc', stream: 4321 }); });
       await flush();
-      expect(await dispatchResolveBrowser(tab)).toMatchObject({ ok: true, result: { binding: { session: 'dormouse.1.gui-abc' } } });
+      expect(await dispatchResolveBrowser(tab)).toMatchObject({ ok: true, result: { binding: { session: 'dormouse_1_gui-abc' } } });
 
       // Nor can it be swapped back into an iframe that would refuse it.
       const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -5075,7 +5668,7 @@ describe('engagement', () => {
         window.dispatchEvent(new CustomEvent('dormouse:control-request', {
           detail: {
             method: SURFACE_CONTROL_METHODS.tool,
-            params: { name: 'storybook', cwd: '/repo', minimized: false, fresh: false },
+            params: { name: 'storybook', cwd: '/repo', minimized: false, fresh: false, focus: true },
             respond: () => {},
           },
         }));
@@ -5111,11 +5704,11 @@ it('recedes every other pane while a context is open and restores them as it exi
   }
 });
 
-it('moves a retained helper without resizing or replacing its source, and remembers the manual side', async () => {
-  const retained: helpers.HelperTerminal = { id: 'surface:placement-helper', parentId: 'surface:placement-source' };
-  vi.spyOn(helpers, 'getHelper').mockImplementation(id => id === 'surface:placement-source' ? retained : undefined);
-  const openHelper = vi.spyOn(helpers, 'openHelper').mockResolvedValue(retained);
-  await act(async () => root.render(<Wall initialPaneIds={['surface:placement-source']} />));
+it('moves a retained aux terminal without resizing or replacing its source, and remembers the manual side for the terminal', async () => {
+  const retained: auxTerminals.AuxTerminal = { id: 'surface:placement-aux', parentId: 'surface:placement-source' };
+  vi.spyOn(auxTerminals, 'getAux').mockImplementation(id => id === 'surface:placement-source' ? retained : undefined);
+  const openAux = vi.spyOn(auxTerminals, 'openAux').mockResolvedValue(retained);
+  await act(async () => root.render(<Wall initialPaneIds={['surface:placement-source']} initialMode="command" />));
   await flush();
   const source = container.querySelector<HTMLElement>('[data-lath-leaf="surface:placement-source"]')!;
   const sourceStyle = source.getAttribute('style');
@@ -5125,22 +5718,95 @@ it('moves a retained helper without resizing or replacing its source, and rememb
   };
   await open();
   const menu = container.querySelector<HTMLElement>('[data-terminal-context]')!;
-  const terminal = menu.querySelector('[data-helper-terminal]');
+  // Right-click opens properties; the aux terminal waits for its first showing.
+  expect(menu.dataset.contextMode).toBe('properties');
+  expect(openAux).not.toHaveBeenCalled();
+  await act(async () => menu.querySelector<HTMLButtonElement>('[aria-label="Show aux terminal"]')!.click());
+  await flush();
+  expect(menu.dataset.contextMode).toBe('aux');
+  const terminal = menu.querySelector('[data-aux-terminal]');
   expect(terminal).not.toBeNull();
-  act(() => menu.querySelector<HTMLButtonElement>('[aria-label="Place helper at bottom"]')!.click());
+  act(() => menu.querySelector<HTMLButtonElement>('[aria-label="Place context at bottom"]')!.click());
   expect(menu.dataset.contextSide).toBe('bottom');
-  expect(menu.querySelector('[data-helper-terminal]')).toBe(terminal);
-  expect(openHelper).toHaveBeenCalledTimes(1);
+  expect(menu.querySelector('[data-aux-terminal]')).toBe(terminal);
+  expect(openAux).toHaveBeenCalledTimes(1);
   expect(source.getAttribute('style')).toBe(sourceStyle);
   expect(container.querySelector('[data-lath-leaf="surface:placement-source"]')).toBe(source);
   act(() => menu.querySelector<HTMLButtonElement>('[aria-label="Close terminal context"]')!.click());
   await flush();
+  const context = () => container.querySelector<HTMLElement>('[data-terminal-context]')!;
+  const close = async () => {
+    act(() => context().querySelector<HTMLButtonElement>('[aria-label="Close terminal context"]')!.click());
+    await flush();
+  };
+  // Properties never open below, the remembered side notwithstanding.
   await open();
-  expect(container.querySelector<HTMLElement>('[data-terminal-context]')!.dataset.contextSide).toBe('bottom');
-  act(() => container.querySelector<HTMLButtonElement>('[aria-label="Place helper at top"]')!.click());
-  expect(container.querySelector<HTMLElement>('[data-terminal-context]')!.dataset.contextSide).toBe('top');
+  expect(context().dataset.contextMode).toBe('properties');
+  expect(context().dataset.contextSide).toBe('top');
+  await close();
+  // The terminal, opened as itself, goes where it was put.
+  await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: '!', bubbles: true, cancelable: true })); });
+  await flush();
+  expect(context().dataset.contextMode).toBe('aux');
+  expect(context().dataset.contextSide).toBe('bottom');
 });
 
+
+it('labels the properties\' keys for `?` only, and takes `!` into the aux terminal, focus there meaning passthrough', async () => {
+  const aux: auxTerminals.AuxTerminal = { id: 'surface:keys-aux', parentId: 'surface:keys' };
+  vi.spyOn(auxTerminals, 'getAux').mockImplementation(id => id === 'surface:keys' ? aux : undefined);
+  vi.spyOn(auxTerminals, 'openAux').mockResolvedValue(aux);
+  const focus = vi.spyOn(terminalRegistry, 'focusSession');
+  const onEvent = vi.fn();
+  await act(async () => root.render(<Wall initialPaneIds={['surface:keys']} initialMode="command" onEvent={onEvent} />));
+  await flush();
+  const context = () => container.querySelector<HTMLElement>('[data-terminal-context]');
+  const key = (init: KeyboardEventInit, target: EventTarget = window) => act(async () => { target.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init })); });
+  const close = async () => {
+    await act(async () => context()!.querySelector<HTMLButtonElement>('[aria-label="Close terminal context"]')!.click());
+    await flush();
+    await flushFrame();
+  };
+  const modes = () => onEvent.mock.calls.filter(([event]) => event.type === 'modeChange').map(([event]) => event.mode);
+  const opens = () => onEvent.mock.calls.filter(([event]) => event.type === 'contextOpen').map(([event]) => event);
+
+  await key({ key: '?' });
+  await flush();
+  expect(context()!.dataset.contextMode).toBe('properties');
+  expect(context()!.textContent).toContain('[s]');
+  await close();
+  // A right-click opening has no keys.
+  act(() => container.querySelector('[data-pane-header-for="surface:keys"]')!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })));
+  await flush();
+  expect(context()!.dataset.contextMode).toBe('properties');
+  expect(context()!.textContent).not.toContain('[s]');
+  await close();
+
+  focus.mockClear();
+  await key({ key: '!' });
+  await flush();
+  await flushFrame();
+  expect(context()!.dataset.contextMode).toBe('aux');
+  // Each opening tells the embedder, in the mode it opened on.
+  expect(opens()).toEqual([
+    { type: 'contextOpen', id: 'surface:keys', mode: 'properties' },
+    { type: 'contextOpen', id: 'surface:keys', mode: 'properties' },
+    { type: 'contextOpen', id: 'surface:keys', mode: 'aux' },
+  ]);
+  // The aux terminal takes the keyboard, which is passthrough; the source takes none.
+  expect(focus).toHaveBeenCalledWith('surface:keys-aux', true);
+  const terminal = context()!.querySelector('[data-aux-terminal]')!;
+  await act(async () => { terminal.dispatchEvent(new FocusEvent('focusin', { bubbles: true })); });
+  await flushFrame();
+  expect(modes().at(-1)).toBe('passthrough');
+  expect(focus).not.toHaveBeenCalledWith('surface:keys', true);
+
+  // The mode-exit gesture leaves the terminal for the context's controls.
+  await key({ key: 'Meta', location: 1, metaKey: true }, terminal);
+  await key({ key: 'Meta', location: 2, metaKey: true }, terminal);
+  expect(modes().at(-1)).toBe('command');
+  expect(document.activeElement).toBe(context());
+});
 
 it.each(['Shift', 'Meta'])('cancels an interrupted %s leader without leaving passthrough', async modifier => {
   await act(async () => root.render(<Wall initialPaneIds={['surface:a']} initialMode="passthrough" />));
@@ -5161,11 +5827,11 @@ it.each(['Shift', 'Meta'])('cancels an interrupted %s leader without leaving pas
   expect(container.querySelector('[data-session-id="surface:a"]')?.getAttribute('data-focused')).toBe('false');
 });
 
-describe('dor from helper terminals', () => {
-  async function issue(method: string, params: Record<string, unknown> = {}, helperParentId = 'surface:a') {
+describe('dor from aux terminals', () => {
+  async function issue(method: string, params: Record<string, unknown> = {}, auxParentId = 'surface:a') {
     const respond = vi.fn();
     await act(async () => dispatchDorControlRequest({
-      requestId: `helper-${method}`, surfaceId: 'surface:helper-a', helperParentId, method, params,
+      requestId: `aux-${method}`, surfaceId: 'surface:aux-a', auxParentId, method, params,
     }, respond));
     await flush();
     return respond;
@@ -5173,25 +5839,25 @@ describe('dor from helper terminals', () => {
   const expectStatus = (respond: ReturnType<typeof vi.fn>, status: string, extra = {}) =>
     expect(respond).toHaveBeenCalledWith(expect.objectContaining({ result: expect.objectContaining({ status, ...extra }) }));
 
-  it('splits from the source using the helper directory, while helpers remain absent from discovery', async () => {
+  it("splits from the source using the aux terminal's directory, while aux terminals remain absent from discovery", async () => {
     await act(async () => root.render(<Wall initialPaneIds={['surface:a', 'surface:b']} />));
     terminalRegistry.seedTerminalManualCwd('surface:a', '/source');
-    const response = await issue('surface.split', { direction: 'right', cwd: '/helper', focusNeutral: true });
+    const response = await issue('surface.split', { direction: 'right', cwd: '/aux', focus: false });
     const created = response.mock.calls[0][0].result.surfaceId;
-    expect(pendingShellOpts.get(created)?.cwd).toBe('/helper');
+    expect(pendingShellOpts.get(created)?.cwd).toBe('/aux');
     expect(leafCount()).toBe(3);
     const listed = await issue('surface.list');
     expect(listed.mock.calls[0][0].result.surfaces.map((s: { id: string }) => s.id))
       .toEqual(expect.arrayContaining(['surface:a', 'surface:b', created]));
-    expect(listed.mock.calls[0][0].result.surfaces.some((s: { id: string }) => s.id === 'surface:helper-a')).toBe(false);
+    expect(listed.mock.calls[0][0].result.surfaces.some((s: { id: string }) => s.id === 'surface:aux-a')).toBe(false);
   });
 
-  it('names the helper source when it is hidden instead of placing beside focus', async () => {
+  it("names the aux terminal's source when it is hidden instead of placing beside focus", async () => {
     await act(async () => root.render(<Wall initialPaneIds={['surface:a', 'surface:b']} />));
     act(() => container.querySelector<HTMLButtonElement>('[data-lath-leaf="surface:a"] [aria-label="Minimize"]')!.click());
     await flush();
     const response = await issue('surface.iframe', { url: 'http://localhost:8080' });
-    expect(response).toHaveBeenCalledWith({ ok: false, error: 'The helper source Surface is not available for placement' });
+    expect(response).toHaveBeenCalledWith({ ok: false, error: "The aux terminal's source Surface is not available for placement" });
     expect(leafCount()).toBe(1);
   });
 
@@ -5213,7 +5879,7 @@ describe('dor from helper terminals', () => {
   it.each(['agent-browser', 'playwright'] as const)('creates and reuses a %s browser without replacing the source', async provider => {
     hostBrowsers();
     await act(async () => root.render(<Wall initialPaneIds={['surface:a']} />));
-    const params = { provider, key: 'helper-browser', session: 'helper-browser', cwd: '/helper',
+    const params = { provider, key: 'aux-browser', session: 'aux-browser', cwd: '/aux',
       initialViewport: { mode: 'fixed', width: 800, height: 600, deviceScaleFactor: 1 } };
     const response = await issue('surface.browser', params);
     await waitUntil(() => response.mock.calls.length > 0);
@@ -5225,7 +5891,7 @@ describe('dor from helper terminals', () => {
   });
 
   it.each(['surface.read', 'surface.send', 'surface.await', 'surface.kill', 'surface.move', 'surface.resolveOpen', 'surface.resolveBrowser', 'surface.split'])(
-    'rejects explicit helper self for %s before the handler can act', async method => {
+    'rejects explicit aux terminal self for %s before the handler can act', async method => {
       await act(async () => root.render(<Wall initialPaneIds={['surface:a']} />));
       const response = await issue(method, { surface: 'surface:self' });
       expect(response).toHaveBeenCalledWith({ ok: false, error: expect.stringContaining('not public Surface targets') });
@@ -5233,39 +5899,39 @@ describe('dor from helper terminals', () => {
     },
   );
 
-  it.each(['tool', 'open', 'preview'] as const)('places a new %s in a separate pane, even if the helper was promoted before lookup finished', async verb => {
+  it.each(['tool', 'open', 'preview'] as const)('places a new %s in a separate pane, even if the aux terminal was promoted before lookup finished', async verb => {
     // The origin was captured while auxiliary. By dispatch its Session is a
     // primary leaf, with a naked invocation eligible for takeover otherwise.
     Object.assign(fake, { toolControl: vi.fn(async () => okToolLookup(null)) });
     const controller = new AbortController();
-    await act(async () => root.render(<Wall initialPaneIds={['surface:a', 'surface:helper-a']} />));
-    terminalRegistry.seedTerminalManualCwd('surface:helper-a', '/repo');
-    reportRunning('surface:helper-a', verb === 'tool' ? 'dor tool storybook' : 'dor open README.md');
+    await act(async () => root.render(<Wall initialPaneIds={['surface:a', 'surface:aux-a']} />));
+    terminalRegistry.seedTerminalManualCwd('surface:aux-a', '/repo');
+    reportRunning('surface:aux-a', verb === 'tool' ? 'dor tool storybook' : 'dor open README.md');
     const response = vi.fn();
     await act(async () => window.dispatchEvent(new CustomEvent('dormouse:control-request', { detail: {
-      requestId: 'helper-tool', method: 'surface.tool', surfaceId: 'surface:helper-a', helperParentId: 'surface:a',
+      requestId: 'aux-tool', method: 'surface.tool', surfaceId: 'surface:aux-a', auxParentId: 'surface:a',
       params: { cwd: '/repo', ...(verb === 'tool' ? { name: 'storybook' } : { file: '/repo/README.md', preview: verb === 'preview' }) },
       signal: controller.signal, respond: response,
     } })));
     await flush();
     const created = Array.from(container.querySelectorAll('[data-lath-leaf]')).map(el => el.getAttribute('data-lath-leaf')!)
-      .find(id => id !== 'surface:a' && id !== 'surface:helper-a');
+      .find(id => id !== 'surface:a' && id !== 'surface:aux-a');
     try {
       expect(created).toBeDefined();
       act(() => promptBack(created!));
       await waitUntil(() => response.mock.calls.length > 0);
       expectStatus(response, 'created', { surfaceId: created });
-      expect(container.querySelector('[data-session-id="surface:helper-a"]')).not.toBeNull();
+      expect(container.querySelector('[data-session-id="surface:aux-a"]')).not.toBeNull();
     } finally { await act(async () => { controller.abort(); }); }
   });
 
-  it('reuses an ordinary ensure match from a helper', async () => {
+  it('reuses an ordinary ensure match from an aux terminal', async () => {
     await act(async () => root.render(<Wall initialPaneIds={['surface:a']} />));
     act(() => {
-      terminalRegistry.applyTerminalSemanticEvents('surface:a', [{ type: 'cwd', cwd: terminalRegistry.cwdFromOsc633('/helper')! }]);
+      terminalRegistry.applyTerminalSemanticEvents('surface:a', [{ type: 'cwd', cwd: terminalRegistry.cwdFromOsc633('/aux')! }]);
       reportRunning('surface:a', 'pnpm dev');
     });
-    const response = await issue('surface.ensure', { command: ['pnpm', 'dev'], cwd: '/helper' });
+    const response = await issue('surface.ensure', { command: ['pnpm', 'dev'], cwd: '/aux' });
     expect(response).toHaveBeenCalledWith(expect.objectContaining({ result: expect.objectContaining({ status: 'existing', surfaceId: 'surface:a' }) }));
     expect(leafCount()).toBe(1);
   });
@@ -5277,7 +5943,7 @@ it('starts a split in the invoking directory, inheriting its reference only with
   for (const [cwd, expected] of [['/invoked', '/invoked'], [undefined, '/source']] as const) {
     const respond = vi.fn();
     await act(async () => dispatchDorControlRequest({ requestId: `split-${expected}`, surfaceId: 'surface:a',
-      method: 'surface.split', params: { direction: 'right', cwd, surface: 'surface:a', focusNeutral: true } }, respond));
+      method: 'surface.split', params: { direction: 'right', cwd, surface: 'surface:a', focus: false } }, respond));
     await flush();
     expect(pendingShellOpts.get(respond.mock.calls[0][0].result.surfaceId)?.cwd).toBe(expected);
   }

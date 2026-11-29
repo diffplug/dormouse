@@ -21,13 +21,15 @@ const {
   withConnectAddresses,
   parseNetTcpConnections,
   parseNetstatListening,
+  parseWindowsPortScan,
+  WINDOWS_PORT_SCAN_SCRIPT,
   getListeningPortsForPids,
   shellHasWork,
   getOpenPortsForPids,
   openPortScanTimeoutMs,
   OPEN_PORT_TIMEOUT_MS,
   OPEN_PORT_TIMEOUT_PER_ID_MS,
-  pacedInputSegments,
+  pacedTextRuns,
   DEHYDRATE_LIMIT,
   WSL_CLI_ENV,
 } = require('./pty-core');
@@ -53,6 +55,34 @@ test('resolveSpawnConfig uses POSIX shell and home defaults', () => {
   assert.equal(config.env.LC_TERMINAL_VERSION, '3.6.6');
   assert.equal(config.env.COLORTERM, 'truecolor');
   assert.deepEqual(config.shellArgs, ['-l']);
+});
+
+test('resolveSpawnConfig gives a localeless macOS pane the system locale in UTF-8', () => {
+  const locales = new Set(['/usr/share/locale/zh_CN.UTF-8', '/usr/share/locale/en_US.UTF-8']);
+  const fsModule = {
+    statSync(p) {
+      if (!locales.has(p)) throw new Error('ENOENT');
+      return { isDirectory: () => true };
+    },
+  };
+  const lang = (env, appleLocale, platform = 'darwin') => resolveSpawnConfig(undefined, {
+    platform,
+    env: { SHELL: '/bin/bash', ...env },
+    appleLocale,
+    fsModule,
+    osModule: { homedir: () => '/Users/tester', tmpdir: () => '/tmp' },
+  }).env.LANG;
+
+  assert.equal(lang({}, 'zh-Hans_CN'), 'zh_CN.UTF-8');
+  assert.equal(lang({}, 'en_US@rg=gbzzzz'), 'en_US.UTF-8');
+  // A language and region the system has no locale for, or no answer yet.
+  assert.equal(lang({}, 'en_DE'), 'en_US.UTF-8');
+  assert.equal(lang({}, null), 'en_US.UTF-8');
+  // A locale the user set is theirs.
+  assert.equal(lang({ LANG: 'de_DE.UTF-8' }, 'zh-Hans_CN'), 'de_DE.UTF-8');
+  assert.equal(lang({ LC_ALL: 'C' }, 'zh-Hans_CN'), undefined);
+  assert.equal(lang({ LC_CTYPE: 'UTF-8' }, 'zh-Hans_CN'), undefined);
+  assert.equal(lang({}, 'zh-Hans_CN', 'linux'), undefined);
 });
 
 test('resolveSpawnConfig prepends dor CLI bin and injects surface id', () => {
@@ -165,7 +195,10 @@ test('Windows panes carry dor context through WSL and back without translating p
       fsModule: { statSync() { throw new Error('ENOENT'); } },
     });
     const entries = config.env.WSLENV.split(':');
-    assert.deepEqual(entries, ['USER_FILES/lp', 'USER_FLAG/u', ...WSL_CLI_ENV]);
+    assert.deepEqual(entries, ['USER_FILES/lp', 'USER_FLAG/u',
+      'DORMOUSE_NODE', 'DORMOUSE_CLI_JS', 'DORMOUSE_SURFACE_ID', 'DORMOUSE_HOST', 'DORMOUSE_CONTROL_SOCKET', 'DORMOUSE_CONTROL_TOKEN',
+      // The terminal identity every pane carries, which the distro's programs read too.
+      'TERM_PROGRAM', 'TERM_PROGRAM_VERSION', 'LC_TERMINAL', 'LC_TERMINAL_VERSION', 'COLORTERM']);
     for (const key of ['DORMOUSE_NODE', 'DORMOUSE_CLI_JS', 'DORMOUSE_CONTROL_SOCKET', 'DORMOUSE_CONTROL_TOKEN']) {
       assert.equal(config.env[key], env[key]);
     }
@@ -179,10 +212,21 @@ test('Windows panes carry dor context through WSL and back without translating p
 test('WSLENV merges an inherited entry of any casing and leaves the launcher entries to dor/bin/dor', () => {
   const config = resolveSpawnConfig({}, {
     platform: 'win32',
-    env: { WslEnv: 'USER_FLAG/u:PWD/pw:ELECTRON_RUN_AS_NODE/w' },
+    env: { WslEnv: 'USER_FLAG/u:PWD/pw:ELECTRON_RUN_AS_NODE/w:TERM_PROGRAM/u' },
   });
   assert.equal(config.env.WslEnv, undefined);
-  assert.deepEqual(config.env.WSLENV.split(':'), ['USER_FLAG/u', ...WSL_CLI_ENV]);
+  assert.deepEqual(config.env.WSLENV.split(':'), ['USER_FLAG/u', 'DORMOUSE_SURFACE_ID', 'TERM_PROGRAM', 'TERM_PROGRAM_VERSION', 'LC_TERMINAL', 'LC_TERMINAL_VERSION', 'COLORTERM']);
+});
+
+test('WSLENV lists no name the pane lacks, which WSL would set empty in the distro', () => {
+  const spawn = (options, env) => resolveSpawnConfig(options, { platform: 'win32', env }).env;
+  const plain = spawn({ shell: 'C:\\Windows\\System32\\wsl.exe', surfaceId: 'surface:1' }, { DORMOUSE_DEHYDRATE: 'inherited', WSLENV: 'DORMOUSE_DEHYDRATE' });
+  assert.equal(plain.DORMOUSE_DEHYDRATE, undefined);
+  for (const name of plain.WSLENV.split(':')) assert.ok(Object.hasOwn(plain, name), `${name} is listed but unset`);
+  assert.ok(!plain.WSLENV.split(':').includes('DORMOUSE_DEHYDRATE'));
+  // A rehydrated pane has the payload, so it crosses.
+  const rehydrated = spawn({ surfaceId: 'surface:2', dehydrate: '{"v":1}' }, {});
+  assert.ok(rehydrated.WSLENV.split(':').includes('DORMOUSE_DEHYDRATE'));
 });
 
 test('WSLENV forwards every DORMOUSE_* variable the dor CLI reads', () => {
@@ -721,36 +765,18 @@ for (const retire of ['exit', 'kill', 'killAll', 'replace']) {
   });
 }
 
-test('pacedInputSegments splits text by UTF-8 bytes and keeps keys whole', () => {
-  const segments = pacedInputSegments(`${'a'.repeat(255)}é\tline\n😀\r\x1b[B\x1bOP\x1bx\x7f\x03\x1b[1`);
-  assert.deepEqual(segments, [
-    { data: 'a'.repeat(255), key: false }, // é would be byte 257
-    { data: 'é\tline\n😀', key: false },
-    { data: '\r', key: true },
-    { data: '\x1b[B', key: true },
-    { data: '\x1bOP', key: true },
-    { data: '\x1bx', key: true },
-    { data: '\x7f', key: true },
-    { data: '\x03', key: true },
-    { data: '\x1b[1', key: true },
+test('pacedTextRuns splits text by UTF-8 bytes and never cuts a code point or reads a key', () => {
+  assert.deepEqual(pacedTextRuns(`${'a'.repeat(255)}é\tline\n😀\r\x1b[B\x7f\x03`), [
+    'a'.repeat(255), // é would be byte 257
+    'é\tline\n😀\r\x1b[B\x7f\x03',
   ]);
-  assert.deepEqual(pacedInputSegments('\x1b[200~hi\x1b[201~'), [
-    { data: '\x1b[200~', key: true },
-    { data: 'hi', key: false },
-    { data: '\x1b[201~', key: true },
-  ]);
-  assert.deepEqual(pacedInputSegments('😀'.repeat(65)).map(({ data }) => data), ['😀'.repeat(64), '😀']);
-  assert.deepEqual(pacedInputSegments('\x1b'), [{ data: '\x1b', key: true }]);
-  assert.deepEqual(pacedInputSegments('\x1b[1\ra'), [
-    { data: '\x1b[1', key: true },
-    { data: '\r', key: true },
-    { data: 'a', key: false },
-  ]);
+  assert.deepEqual(pacedTextRuns('😀'.repeat(65)), ['😀'.repeat(64), '😀']);
+  assert.deepEqual(pacedTextRuns(''), []);
 });
 
-test('paced input writes bounded text runs apart and settles before a key', (t) => {
+test('paced input writes bounded text runs apart and settles before a key', async (t) => {
   const { mgr, writes } = ptyHarness(t);
-  mgr.write('pane-1', `${'a'.repeat(600)}\r`, { paced: true });
+  const sent = mgr.sendInput('pane-1', [{ kind: 'text', data: 'a'.repeat(600) }, { kind: 'key', data: '\r' }]);
   assert.deepEqual(writes, ['a'.repeat(256)]);
   t.mock.timers.tick(10);
   t.mock.timers.tick(10);
@@ -758,64 +784,48 @@ test('paced input writes bounded text runs apart and settles before a key', (t) 
   t.mock.timers.tick(99);
   assert.equal(writes.length, 3);
   t.mock.timers.tick(1);
+  await sent;
   assert.equal(writes.at(-1), '\r');
 });
 
-test('input written during a pace joins it in order', (t) => {
+test('input written during a pace joins it in order', async (t) => {
   const { mgr, writes } = ptyHarness(t);
-  mgr.write('pane-1', 'b'.repeat(300), { paced: true });
+  const sent = mgr.sendInput('pane-1', [{ kind: 'text', data: 'b'.repeat(300) }]);
   mgr.write('pane-1', 'typed');
   assert.deepEqual(writes, ['b'.repeat(256)]);
   t.mock.timers.tick(10);
+  await sent;
   assert.deepEqual(writes, ['b'.repeat(256), 'b'.repeat(44), 'typed']);
   mgr.write('pane-1', 'free');
   assert.equal(writes.at(-1), 'free');
 });
 
-test('a PTY that throws mid-drain drops the rest instead of throwing from the timer', (t) => {
+test('a PTY that throws mid-drain drops the rest instead of throwing from the timer', async (t) => {
   const { mgr, writes, dead } = ptyHarness(t);
-  mgr.write('pane-1', `${'f'.repeat(300)}\r`, { paced: true });
+  const sent = assert.rejects(mgr.sendInput('pane-1', [{ kind: 'text', data: 'f'.repeat(300) }, { kind: 'key', data: '\r' }]), /cancelled/);
   assert.deepEqual(writes, ['f'.repeat(256)]);
   dead.add(1);
   t.mock.timers.tick(1000);
+  await sent;
   assert.deepEqual(writes, ['f'.repeat(256)]);
   dead.delete(1);
   mgr.write('pane-1', 'after');
   assert.deepEqual(writes, ['f'.repeat(256), 'after'], 'the dropped queue leaves later input unblocked');
 });
 
-test('a key sent by a later paced write still settles after earlier text', (t) => {
+test('a key sent by a later request still settles after earlier text', async (t) => {
   const { mgr, writes } = ptyHarness(t);
-  mgr.write('pane-1', 'prompt', { paced: true });
+  await mgr.sendInput('pane-1', [{ kind: 'text', data: 'prompt' }]);
   t.mock.timers.tick(50);
-  mgr.write('pane-1', '\r', { paced: true });
+  const key = mgr.sendInput('pane-1', [{ kind: 'key', data: '\r' }]);
   assert.deepEqual(writes, ['prompt']);
   t.mock.timers.tick(50);
+  await key;
   assert.deepEqual(writes, ['prompt', '\r']);
   t.mock.timers.tick(1000);
-  mgr.write('pane-1', 'next', { paced: true });
+  await mgr.sendInput('pane-1', [{ kind: 'text', data: 'next' }]);
   assert.equal(writes.at(-1), 'next');
 });
-
-for (const retire of ['exit', 'kill', 'killAll', 'replace', 'interrupt', 'typed ^C', 'dor send --key ctrl-c']) {
-  test(`pending paced input is discarded on ${retire}`, (t) => {
-    const { mgr, writes, exits } = ptyHarness(t);
-    mgr.write('pane-1', `${'c'.repeat(300)}\r`, { paced: true });
-    if (retire === 'exit') exits[0]({ exitCode: 0 });
-    else if (retire === 'replace') mgr.spawn('pane-1');
-    else if (retire === 'interrupt') mgr.interrupt(['pane-1']);
-    else if (retire === 'typed ^C') mgr.write('pane-1', '\x03');
-    else if (retire === 'dor send --key ctrl-c') mgr.write('pane-1', '\x03', { paced: true });
-    else mgr[retire]('pane-1');
-    t.mock.timers.tick(1000);
-    if (retire === 'replace') mgr.write('pane-1', '\r', { paced: true });
-    assert.deepEqual(writes, [
-      'c'.repeat(256),
-      ...(retire.includes('^C') || retire.includes('ctrl-c') || retire === 'interrupt' ? ['\x03'] : []),
-      ...(retire === 'replace' ? ['2:\r'] : []),
-    ]);
-  });
-}
 
 test('create forwards PTY data and observes natural exit', () => {
   const events = [];
@@ -1347,6 +1357,27 @@ test('resolveSpawnConfig injects pwsh integration via -NoExit -Command dot-sourc
   assert.deepEqual(config.shellArgs, ['-NoExit', '-Command', `. '${script}'`]);
 });
 
+test('resolveSpawnConfig injects pwsh as the login shell on macOS and Linux, keeping -l first', () => {
+  for (const platform of ['darwin', 'linux']) {
+    const config = resolveSpawnConfig(undefined, {
+      platform,
+      env: { SHELL: '/usr/local/bin/pwsh', HOME: '/home/tester', DORMOUSE_SHELL_INTEGRATION_DIR: '/opt/dormouse/shell-integration' },
+      osModule: { homedir: () => '/home/tester', tmpdir: () => '/tmp/fallback' },
+      fsModule: integrationFsModule,
+    });
+    // pwsh honors -l only as its first argument.
+    assert.deepEqual(config.shellArgs, ['-l', '-NoExit', '-Command', ". '/opt/dormouse/shell-integration/pwsh/shellIntegration.ps1'"], platform);
+  }
+  const explicit = (args) => resolveSpawnConfig({ args }, {
+    platform: 'linux',
+    env: { SHELL: '/usr/bin/pwsh', HOME: '/home/tester', DORMOUSE_SHELL_INTEGRATION_DIR: '/opt/d' },
+    osModule: { homedir: () => '/home/tester', tmpdir: () => '/tmp' },
+    fsModule: integrationFsModule,
+  }).shellArgs;
+  assert.deepEqual(explicit(['-Login', '-NoExit', '-NoLogo']), ['-Login', '-NoExit', '-NoLogo', '-Command', ". '/opt/d/pwsh/shellIntegration.ps1'"]);
+  assert.deepEqual(explicit(['-l', '-Command', 'Get-Process']), ['-l', '-Command', 'Get-Process']);
+});
+
 test('resolveSpawnConfig injects Windows PowerShell (powershell.exe) too', () => {
   const integrationDir = 'C:\\Program Files\\Dormouse\\shell-integration';
   const config = resolveSpawnConfig(
@@ -1488,6 +1519,7 @@ test('resolveSpawnConfig injects WSL bash integration via a sh -c detector', () 
 
   // -d Ubuntu is preserved; the detector execs bash with our init-file (referenced
   // by its /mnt path, single-quoted so the "Program Files" space survives).
+  // `-e`, never `--`: the distro's default shell would expand the detector first.
   const detector =
     'u=$(whoami 2>/dev/null); '
     + 'login=$(grep "^$u:" /etc/passwd 2>/dev/null | cut -d: -f7); '
@@ -1496,7 +1528,7 @@ test('resolveSpawnConfig injects WSL bash integration via a sh -c detector', () 
     + "*) exec bash --init-file "
     + "'/mnt/c/Program Files/Dormouse/shell-integration/bash/shellIntegration.bash' -i;; esac; fi; "
     + 'exec "${login:-/bin/sh}" -l';
-  assert.deepEqual(config.shellArgs, ['-d', 'Ubuntu', '--', 'sh', '-c', detector]);
+  assert.deepEqual(config.shellArgs, ['-d', 'Ubuntu', '-e', 'sh', '-c', detector]);
 });
 
 // The integration scripts live under the user's profile directory, and a
@@ -1518,16 +1550,39 @@ test('resolveSpawnConfig quotes an apostrophe in the integration path for PowerS
   assert.deepEqual(pwsh('O\u2019Brien'), ['-NoExit', '-Command',
     ". 'C:\\Users\\O\u2019\u2019Brien\\AppData\\Local\\Dormouse Terminal\\shell-integration\\pwsh\\shellIntegration.ps1'"]);
 
-  const wsl = resolveSpawnConfig(
-    { shell: 'C:\\Windows\\System32\\wsl.exe', args: ['-d', 'Ubuntu'] },
-    runtime("C:\\Users\\O'Brien\\AppData\\Local\\Dormouse Terminal\\shell-integration"),
-  ).shellArgs;
-  const detector = wsl[wsl.length - 1];
+  const detector = apostropheWslDetector();
   assert.ok(detector.includes(
     "exec bash --init-file '/mnt/c/Users/O'\\''Brien/AppData/Local/Dormouse Terminal/shell-integration/bash/shellIntegration.bash' -i;;",
   ), detector);
-  // The detector is one sh program, so it must still parse.
-  const parsed = spawnSync('sh', ['-n', '-c', detector], { encoding: 'utf8' });
+});
+
+function apostropheWslDetector() {
+  const wsl = resolveSpawnConfig(
+    { shell: 'C:\\Windows\\System32\\wsl.exe', args: ['-d', 'Ubuntu'] },
+    {
+      platform: 'win32',
+      env: { USERPROFILE: 'C:\\Users\\tester', DORMOUSE_SHELL_INTEGRATION_DIR: "C:\\Users\\O'Brien\\AppData\\Local\\Dormouse Terminal\\shell-integration" },
+      osModule: { homedir: () => 'C:\\Users\\tester', tmpdir: () => 'C:\\Temp' },
+      fsModule: integrationFsModule,
+    },
+  ).shellArgs;
+  return wsl[wsl.length - 1];
+}
+
+// An `sh` to parse with: PATH's, else Git for Windows' copy, since Windows has
+// none of its own.
+const SH = (() => {
+  if (!spawnSync('sh', ['-c', ':']).error) return 'sh';
+  if (process.platform !== 'win32') return null;
+  const roots = [process.env.ProgramFiles, process.env['ProgramFiles(x86)']].filter(Boolean);
+  return roots.flatMap((root) => ['usr\\bin\\sh.exe', 'bin\\sh.exe'].map((rel) => path.win32.join(root, 'Git', rel)))
+    .find((candidate) => require('node:fs').existsSync(candidate)) ?? null;
+})();
+
+test('the WSL detector with an apostrophe in its path is still one sh program', {
+  skip: SH ? false : 'no sh on PATH or under Git for Windows',
+}, () => {
+  const parsed = spawnSync(SH, ['-n', '-c', apostropheWslDetector()], { encoding: 'utf8' });
   assert.equal(parsed.status, 0, parsed.stderr);
 });
 
@@ -1541,7 +1596,7 @@ test('resolveSpawnConfig starts a WSL shell in its Linux directory, which Window
   const wsl = (cwd) => resolveSpawnConfig({ shell: 'C:\\Windows\\System32\\wsl.exe', args: ['-d', 'Ubuntu'], cwd }, runtime);
   const config = wsl('/home/me/projects/app');
   // Integration still recognizes the launch; the distro resolves the directory.
-  assert.deepEqual(config.shellArgs.slice(0, 6), ['--cd', '/home/me/projects/app', '-d', 'Ubuntu', '--', 'sh']);
+  assert.deepEqual(config.shellArgs.slice(0, 6), ['--cd', '/home/me/projects/app', '-d', 'Ubuntu', '-e', 'sh']);
   assert.equal(config.cwd, 'C:\\Users\\tester');
   assert.equal(config.cwdWarning, null);
   // A Windows directory is still the PTY's own, with no `--cd`.
@@ -2054,6 +2109,15 @@ const WINDOWS_ENV = { SystemRoot: 'D:\\Win' };
 const POWERSHELL = 'D:\\Win\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
 const NETSTAT = 'D:\\Win\\System32\\netstat.exe';
 
+/** What `WINDOWS_PORT_SCAN_SCRIPT` prints: each query's JSON behind its tag,
+ *  and no line for one that failed (`undefined`). */
+function windowsTables(processes, sockets) {
+  return [
+    processes === undefined ? null : `P${JSON.stringify(processes)}`,
+    sockets === undefined ? null : `S${JSON.stringify(sockets)}`,
+  ].filter((line) => line !== null).join('\r\n') + '\r\n';
+}
+
 test('getListeningPortsForPids (win32) prefers Get-NetTCPConnection', async () => {
   const execFile = (cmd, args) => {
     assert.equal(cmd, POWERSHELL);
@@ -2090,25 +2154,20 @@ test('Windows port subprocesses share the socket budget, including netstat fallb
   const timeouts = [];
   const execFile = (cmd, args, options) => {
     timeouts.push(options.timeout);
-    const script = args.at(-1);
-    if (script.includes('ParentProcessId')) {
+    if (cmd === POWERSHELL) {
+      assert.equal(args.at(-1), WINDOWS_PORT_SCAN_SCRIPT);
       now += OPEN_PORT_TIMEOUT_MS;
-      return JSON.stringify([{ ProcessId: 4242, ParentProcessId: 1, Name: 'node.exe' }]);
-    }
-    // The process table above already named every pid.
-    if (script.includes('Win32_Process')) assert.fail('second process query');
-    if (script.includes('Get-NetTCPConnection')) {
-      now += 1000;
-      throw new Error('cmdlet failed');
+      // The process table answered; the cmdlet printed nothing.
+      return windowsTables([{ ProcessId: 4242, ParentProcessId: 1, Name: 'node.exe' }], undefined);
     }
     assert.equal(cmd, NETSTAT);
     now += 500;
     return '  TCP    0.0.0.0:3000   0.0.0.0:0   LISTENING   4242\n';
   };
   const result = await getOpenPortsForPids([{ pid: 4242 }], { platform: 'win32', env: WINDOWS_ENV, execFile, now: () => now });
-  const budget = openPortScanTimeoutMs(1);
-  assert.deepEqual(timeouts, [OPEN_PORT_TIMEOUT_MS, budget, budget - 1000]);
-  assert.equal(now, OPEN_PORT_TIMEOUT_MS + 1500);
+  const budget = OPEN_PORT_TIMEOUT_MS + openPortScanTimeoutMs(1);
+  assert.deepEqual(timeouts, [budget, budget - OPEN_PORT_TIMEOUT_MS]);
+  assert.equal(now, OPEN_PORT_TIMEOUT_MS + 500);
   assert.equal(result.get(4242)[0].processName, 'node.exe');
 });
 
@@ -2187,17 +2246,15 @@ test('getOpenPortsForPids (win32) follows Git Bash across MSYS execs and finds W
   const scripts = [];
   const execFile = (cmd, args) => {
     const script = args[args.length - 1];
-    if (cmd === POWERSHELL && script.includes('Win32_Process')) {
-      return JSON.stringify([
+    if (cmd === POWERSHELL) {
+      return windowsTables([
         [100, 1, 'bash.exe'], [101, 100, 'bash.exe'],
         // `node` exec'd through winpty: its MSYS parent's Windows process is gone.
         [300, 299, 'winpty.exe'], [301, 300, 'winpty-agent.exe'], [302, 301, 'node.exe'],
         [500, 1, 'powershell.exe'], [501, 500, 'wsl.exe'],
         [900, 1, 'node.exe'],
-      ].map(([ProcessId, ParentProcessId, Name]) => ({ ProcessId, ParentProcessId, Name })));
-    }
-    if (cmd === POWERSHELL && script.includes('Get-NetTCPConnection')) {
-      return JSON.stringify([{ LocalAddress: '::', LocalPort: 3000, OwningProcess: 302 }, { LocalAddress: '::', LocalPort: 9000, OwningProcess: 900 }]);
+      ].map(([ProcessId, ParentProcessId, Name]) => ({ ProcessId, ParentProcessId, Name })),
+      [{ LocalAddress: '::', LocalPort: 3000, OwningProcess: 302 }, { LocalAddress: '::', LocalPort: 9000, OwningProcess: 900 }]);
     }
     if (cmd === MSYS_PS) {
       return [
@@ -2236,19 +2293,35 @@ test('getOpenPortsForPids (win32) follows Git Bash across MSYS execs and finds W
   assert.match(scripts[0], /DORMOUSE_SURFACE_ID=\(surface:wsl\)/);
 });
 
-test('getOpenPortsForPids (win32) runs neither extra read for a shell that needs none', async () => {
+test('getOpenPortsForPids (win32) starts PowerShell once, and neither extra read for a shell that needs none', async () => {
   const spawns = [];
-  const execFile = (cmd, args) => {
+  const execFile = (cmd) => {
     spawns.push(cmd);
-    const script = args[args.length - 1];
-    if (script.includes('Win32_Process')) return JSON.stringify([{ ProcessId: 100, ParentProcessId: 1, Name: 'cmd.exe' }]);
-    if (script.includes('Get-NetTCPConnection')) return '[]';
+    if (cmd === POWERSHELL) {
+      return windowsTables([{ ProcessId: 100, ParentProcessId: 1, Name: 'cmd.exe' }, { ProcessId: 101, ParentProcessId: 100, Name: 'node.exe' }],
+        { LocalAddress: '127.0.0.1', LocalPort: 3000, OwningProcess: 101 });
+    }
     throw new Error(`unexpected spawn: ${cmd}`);
   };
-  await getOpenPortsForPids([{ pid: 100, shell: 'D:\\Win\\System32\\cmd.exe', surfaceId: 'surface:1' }], {
+  const ports = await getOpenPortsForPids([{ pid: 100, shell: 'D:\\Win\\System32\\cmd.exe', surfaceId: 'surface:1' }], {
     platform: 'win32', env: WINDOWS_ENV, execFile,
   });
-  assert.deepEqual(spawns, [POWERSHELL, POWERSHELL]);
+  assert.deepEqual(spawns, [POWERSHELL]);
+  assert.deepEqual(ports.get(100), [{ protocol: 'tcp', family: 'IPv4', address: '127.0.0.1', port: 3000, pid: 101, processName: 'node.exe' }]);
+});
+
+test('parseWindowsPortScan keeps each answer when the other query failed', () => {
+  const processes = [{ ProcessId: 4242, ParentProcessId: 1, Name: 'node.exe' }];
+  const socket = { LocalAddress: '::', LocalPort: 3000, OwningProcess: 4242 };
+  assert.deepEqual(parseWindowsPortScan(windowsTables(processes, socket)), {
+    pairs: [[4242, 1, 'node.exe']],
+    sockets: [{ protocol: 'tcp', family: 'IPv6', address: '::', port: 3000, pid: 4242 }],
+  });
+  assert.deepEqual(parseWindowsPortScan(windowsTables(undefined, [socket])).pairs, null);
+  assert.deepEqual(parseWindowsPortScan(windowsTables(processes, undefined)).sockets, null);
+  // A tag with nothing behind it, as a query whose pipeline was empty prints.
+  assert.deepEqual(parseWindowsPortScan('P\r\nS\r\n'), { pairs: null, sockets: null });
+  assert.deepEqual(parseWindowsPortScan(''), { pairs: null, sockets: null });
 });
 
 test('getOpenPortsMany answers a key for every requested id, [] for one with no PTY', async () => {
@@ -2269,33 +2342,31 @@ test('getOpenPortsMany answers a key for every requested id, [] for one with no 
   assert.deepEqual(answer.data.ports['pane-gone'], []);
 });
 
-for (const many of [false, true]) {
-  test(`pending ${many ? 'batched' : 'single'} port scans allow PTY I/O and discard a replaced PTY's result`, async () => {
-    const events = [];
-    const writes = [];
-    let finishScan, output;
-    const manager = create((event, data) => events.push({ event, data }), {
-      spawn() {
-        return { pid: 42, onData(fn) { output = fn; }, onExit() {}, resize() {},
-          write(data) { writes.push(data); }, kill() {} };
-      },
-    }, { scanPorts: () => new Promise((resolve) => { finishScan = resolve; }) });
-    manager.spawn('pane');
-    const scan = many ? manager.getOpenPortsMany(['pane'], 'request') : manager.getOpenPorts('pane', 'request');
-    manager.write('pane', 'typed');
-    output('echo');
-    assert.deepEqual(writes, ['typed']);
-    assert.ok(events.some(({ event, data }) => event === 'data' && data.data === 'echo'));
-    manager.kill('pane');
-    manager.spawn('pane'); // Same pid too: object identity must fence the answer.
-    finishScan(new Map([[42, [{ port: 1234 }]]]));
-    await scan;
-    const answer = events.find(({ event }) => event === (many ? 'openPortsMany' : 'openPorts'));
-    assert.equal(answer.data.requestId, 'request');
-    assert.deepEqual(many ? answer.data.ports.pane : answer.data.ports, []);
-    manager.killAll();
-  });
-}
+test('pending port scans allow PTY I/O and discard a replaced PTY\'s result', async () => {
+  const events = [];
+  const writes = [];
+  let finishScan, output;
+  const manager = create((event, data) => events.push({ event, data }), {
+    spawn() {
+      return { pid: 42, onData(fn) { output = fn; }, onExit() {}, resize() {},
+        write(data) { writes.push(data); }, kill() {} };
+    },
+  }, { scanPorts: () => new Promise((resolve) => { finishScan = resolve; }) });
+  manager.spawn('pane');
+  const scan = manager.getOpenPortsMany(['pane'], 'request');
+  manager.write('pane', 'typed');
+  output('echo');
+  assert.deepEqual(writes, ['typed']);
+  assert.ok(events.some(({ event, data }) => event === 'data' && data.data === 'echo'));
+  manager.kill('pane');
+  manager.spawn('pane'); // Same pid too: object identity must fence the answer.
+  finishScan(new Map([[42, [{ port: 1234 }]]]));
+  await scan;
+  const answer = events.find(({ event }) => event === 'openPortsMany');
+  assert.equal(answer.data.requestId, 'request');
+  assert.deepEqual(answer.data.ports.pane, []);
+  manager.killAll();
+});
 
 // The clamping arithmetic itself lives in lib/src/host/replay-buffer.ts and is
 // tested there; what belongs here is the buffer accounting this file owns and
@@ -2510,9 +2581,12 @@ test('setParentWindow hands node-pty the HWND bytes and never lets a refusal esc
 function fakePtyModule() {
   const listeners = new Map();
   const killed = [];
+  /** Every pause, resume and kill, in order, as `[id, call]`. */
+  const calls = [];
   return {
     listeners,
     killed,
+    calls,
     module: {
       spawn(shell, args, opts) {
         const id = opts?.env?.DORMOUSE_SURFACE_ID;
@@ -2524,12 +2598,78 @@ function fakePtyModule() {
           onExit(handler) { handlers.exit = handler; },
           resize() {},
           write() {},
-          kill(signal) { killed.push([id, signal]); },
+          pause() { calls.push([id, 'pause']); },
+          resume() { calls.push([id, 'resume']); },
+          kill(signal) { killed.push([id, signal]); calls.push([id, 'kill']); },
         };
       },
     },
   };
 }
+
+// Output flow control (docs/specs/transport.md -> "Output flow control"): the
+// host decides; pty-core pauses the generation it names and makes sure a
+// paused one still exits and still stops.
+test('pause and resume reach the current generation once each', () => {
+  const pty = fakePtyModule();
+  const mgr = create(() => {}, pty.module, { processAlive: () => true });
+  mgr.spawn('a');
+  mgr.pause('a');
+  mgr.pause('a');
+  mgr.resume('a');
+  mgr.resume('a');
+  mgr.pause('gone');
+  assert.deepEqual(pty.calls, [['a', 'pause'], ['a', 'resume']]);
+  mgr.killAll();
+});
+
+test('a paused PTY whose process has gone is resumed, so node-pty reads its tail and reports the exit, and never paused again', async () => {
+  const pty = fakePtyModule();
+  let alive = true;
+  const mgr = create(() => {}, pty.module, { processAlive: () => alive });
+  mgr.spawn('a');
+  mgr.pause('a');
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  assert.deepEqual(pty.calls, [['a', 'pause']]);
+  alive = false;
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  assert.deepEqual(pty.calls, [['a', 'pause'], ['a', 'resume']]);
+  mgr.pause('a');
+  assert.deepEqual(pty.calls, [['a', 'pause'], ['a', 'resume']]);
+  mgr.killAll();
+});
+
+test('each slice of paced input is reported as it is written, not when it was asked for', async () => {
+  const pty = fakePtyModule();
+  const written = [];
+  const mgr = create(() => {}, pty.module, { onInputWritten: (id) => written.push([id, Date.now()]) });
+  mgr.spawn('a');
+  const asked = Date.now();
+  await mgr.sendInput('a', [{ kind: 'text', data: 'x'.repeat(600) }]);
+  // 600 bytes in runs of 256: three slices, 10 ms apart.
+  assert.equal(written.length, 3);
+  assert.ok(written[2][1] - asked >= 15, `the last slice reported ${written[2][1] - asked} ms after the write`);
+  mgr.killAll();
+});
+
+test('every stop resumes a paused PTY first, since node-pty finishes its teardown by reading', () => {
+  const pty = fakePtyModule();
+  const mgr = create(() => {}, pty.module, { platform: 'linux', processAlive: () => true });
+  mgr.spawn('a');
+  mgr.pause('a');
+  mgr.kill('a');
+  // A spawn over a paused live generation stops the old one the same way;
+  // the new one starts unpaused.
+  mgr.spawn('b');
+  mgr.pause('b');
+  mgr.spawn('b');
+  mgr.pause('b');
+  assert.deepEqual(pty.calls, [
+    ['a', 'pause'], ['a', 'resume'], ['a', 'kill'],
+    ['b', 'pause'], ['b', 'resume'], ['b', 'kill'], ['b', 'pause'],
+  ]);
+  mgr.killAll();
+});
 
 test('list(ids) lists and replays only those ids, naming the window that asked', () => {
   const events = [];
@@ -2657,7 +2797,7 @@ test('a mark is ordered in the stream and a since-mark replay is exactly the rem
   assert.equal(events.filter((entry) => entry.event === 'replay').at(-1).data.data, 'onetwothree');
 });
 
-test('marked requests recover exited buffers without reviving or discovering the PTY', () => {
+test('a window\'s own ids list and replay its exited buffers; discovery does not', () => {
   const events = [];
   const pty = fakePtyModule();
   const mgr = create((event, data) => events.push({ event, data }), pty.module, {
@@ -2678,6 +2818,11 @@ test('marked requests recover exited buffers without reviving or discovering the
   mgr.list(['a'], 'main', 'handback-1', { a: 6 });
   assert.deepEqual(events[0].data.ptys.map(({ id, alive, exitCode }) => ({ id, alive, exitCode })), [{ id: 'a', alive: false, exitCode: 7 }]);
   assert.deepEqual(events[1], { event: 'replay', data: { id: 'a', data: 'after', forWindow: 'main', requestId: 'handback-1' } });
+  // A reload's boot names the window's ids with no marks: the whole buffer.
+  events.length = 0;
+  mgr.list(['a'], 'main', 'boot');
+  assert.deepEqual(events[0].data.ptys.map(({ id, alive, exitCode }) => ({ id, alive, exitCode })), [{ id: 'a', alive: false, exitCode: 7 }]);
+  assert.deepEqual(events[1], { event: 'replay', data: { id: 'a', data: 'beforeafter', forWindow: 'main', requestId: 'boot' } });
   mgr.kill('a');
   events.length = 0;
   mgr.list(['a'], 'main', 'after-kill', { a: 6 });
@@ -2783,3 +2928,87 @@ test('PTY owner streams only the current generation and stops the one a spawn di
   mgr.killAll();
 });
 
+test('send receipt waits for the final PTY write and keeps batches together', async t => {
+  const { mgr, writes } = ptyHarness(t);
+  let delivered = false;
+  const first = mgr.sendInput('pane-1', [{ kind: 'text', data: 'x'.repeat(300) }, { kind: 'key', data: '\r' }]).then(() => { delivered = true; });
+  const second = mgr.sendInput('pane-1', [{ kind: 'text', data: 'next' }]);
+  mgr.write('pane-1', 'human');
+  await Promise.resolve();
+  assert.equal(delivered, false);
+  assert.deepEqual(writes, ['x'.repeat(256)]);
+  t.mock.timers.tick(10);
+  t.mock.timers.tick(99);
+  assert.equal(delivered, false);
+  t.mock.timers.tick(1);
+  await first;
+  assert.deepEqual(writes, ['x'.repeat(256), 'x'.repeat(44), '\r']);
+  t.mock.timers.tick(10);
+  await second;
+  assert.deepEqual(writes.slice(-2), ['next', 'human']);
+});
+
+test('named Tab settles as a key while a literal tab stays text', async t => {
+  const { mgr, writes } = ptyHarness(t);
+  const sent = mgr.sendInput('pane-1', [{ kind: 'text', data: 'a\t' }, { kind: 'key', data: '\t' }]);
+  assert.deepEqual(writes, ['a\t']);
+  t.mock.timers.tick(99);
+  assert.deepEqual(writes, ['a\t']);
+  t.mock.timers.tick(1);
+  await sent;
+  assert.deepEqual(writes, ['a\t', '\t']);
+});
+
+for (const retire of ['exit', 'kill', 'killAll', 'replace', 'interrupt', 'typed ^C', 'dor send --key ctrl-c', 'write failure']) {
+  test(`pending send input fails after partial delivery on ${retire}`, async (t) => {
+    const { mgr, writes, exits, dead } = ptyHarness(t);
+    const sent = mgr.sendInput('pane-1', [{ kind: 'text', data: 'c'.repeat(300) }, { kind: 'key', data: '\r' }]);
+    const rejected = assert.rejects(sent, /cancelled.*some input may have been delivered/);
+    if (retire === 'exit') exits[0]({ exitCode: 0 });
+    else if (retire === 'replace') mgr.spawn('pane-1');
+    else if (retire === 'interrupt') mgr.interrupt(['pane-1']);
+    else if (retire === 'typed ^C') mgr.write('pane-1', '\x03');
+    else if (retire === 'dor send --key ctrl-c') await mgr.sendInput('pane-1', [{ kind: 'key', data: '\x03' }]);
+    else if (retire === 'write failure') dead.add(1);
+    else mgr[retire]('pane-1');
+    t.mock.timers.tick(1000);
+    if (retire === 'replace') await mgr.sendInput('pane-1', [{ kind: 'key', data: '\r' }]);
+    assert.deepEqual(writes, [
+      'c'.repeat(256),
+      ...(retire.includes('^C') || retire.includes('ctrl-c') || retire === 'interrupt' ? ['\x03'] : []),
+      ...(retire === 'replace' ? ['2:\r'] : []),
+    ]);
+    await rejected;
+  });
+}
+
+test('ctrl-c inside a batch remains ordered and does not cancel its tail', async t => {
+  const { mgr, writes } = ptyHarness(t);
+  const sent = mgr.sendInput('pane-1', [{ kind: 'text', data: 'hello' }, { kind: 'key', data: '\x03' }, { kind: 'text', data: 'after' }]);
+  t.mock.timers.tick(100);
+  t.mock.timers.tick(10);
+  await sent;
+  assert.deepEqual(writes, ['hello', '\x03', 'after']);
+});
+
+test('invalid send batches and missing PTYs fail before writing', async t => {
+  const { mgr, writes } = ptyHarness(t);
+  await assert.rejects(mgr.sendInput('pane-1', [{ kind: 'text', data: 'first' }, { kind: 'invalid', data: 'last' }]), /invalid/);
+  await assert.rejects(mgr.sendInput('absent', [{ kind: 'text', data: 'first' }]), /not running/);
+  assert.deepEqual(writes, []);
+});
+
+test('disconnect cancels only its own remaining batch, including a cancellation arriving first', async t => {
+  const { mgr, writes } = ptyHarness(t);
+  const first = mgr.sendInput('pane-1', [{ kind: 'text', data: 'a'.repeat(300) }], 'first');
+  const cancelled = assert.rejects(first, /cancelled/);
+  const second = mgr.sendInput('pane-1', [{ kind: 'text', data: 'second' }], 'second');
+  mgr.write('pane-1', 'human');
+  mgr.cancelSendInput('pane-1', 'first');
+  t.mock.timers.tick(10);
+  await Promise.all([cancelled, second]);
+  assert.deepEqual(writes, ['a'.repeat(256), 'second', 'human']);
+  mgr.cancelSendInput('pane-1', 'before');
+  await assert.rejects(mgr.sendInput('pane-1', [{ kind: 'text', data: 'never' }], 'before'), /cancelled before/);
+  assert.equal(writes.includes('never'), false);
+});

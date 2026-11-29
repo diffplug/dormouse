@@ -12,6 +12,7 @@ import { base64UrlLength, fromBase64Url, isExactBase64Url } from './bytes.js';
 import { isLinkScheme, parseLinkFragment, type LinkUrlShape } from './link-url.js';
 import { NOISE_KEY_LENGTH } from './noise.js';
 import { e2eOneTimePrologue } from './noise-transport.js';
+import { MAX_PAIRING_ORIGIN_LENGTH } from './pairing-invitation.js';
 import { getWebCrypto, type WebCryptoLike } from './webcrypto.js';
 
 /** The E2E wire version the fragment leads with. Any other value is rejected, never negotiated. */
@@ -67,11 +68,15 @@ export const ONE_TIME_FRAGMENT_LENGTH =
 export const ONE_TIME_LINK_MAX_LENGTH = 256;
 
 /**
- * The longest relay origin a desktop build may bake: everything else in a
- * one-time link is fixed, so a longer origin mints links no phone can scan.
+ * The longest relay origin a desktop build may bake: the shorter of what a
+ * pairing QR and a one-time link fit, everything else in each being fixed, so
+ * no build bakes an origin it mints codes no phone can scan for. The pairing
+ * QR's is the shorter, and the one a self-host build is held to.
  */
-export const MAX_RELAY_ORIGIN_LENGTH =
-  ONE_TIME_LINK_MAX_LENGTH - ONE_TIME_PAGE_PATH.length - ONE_TIME_HASH_PREFIX.length - ONE_TIME_FRAGMENT_LENGTH;
+export const MAX_RELAY_ORIGIN_LENGTH = Math.min(
+  MAX_PAIRING_ORIGIN_LENGTH,
+  ONE_TIME_LINK_MAX_LENGTH - ONE_TIME_PAGE_PATH.length - ONE_TIME_HASH_PREFIX.length - ONE_TIME_FRAGMENT_LENGTH,
+);
 
 /**
  * Whether a desktop build may bake `origin` (`docs/specs/relay.md` → "Relay
@@ -135,8 +140,8 @@ export function oneTimeLinkPrologue(
 }
 
 /**
- * Whether a link is past its expiry at `nowMs`. The expiry second itself is
- * still live, and the parser refuses on exactly this rule.
+ * Whether a link is past its expiry at `nowMs`, on the clock that wrote it. The
+ * expiry second itself is still live.
  */
 export function oneTimeLinkExpired(link: Pick<OneTimeLink, 'expiry'>, nowMs: number): boolean {
   return link.expiry * 1000 < nowMs;
@@ -168,17 +173,16 @@ export function formatOneTimeLinkUrl(origin: string, link: OneTimeLink): string 
  *
  * **Returns the complete link or `null` — never a partial parse**, with
  * `parsePairingInvitationUrl`'s discipline: the length cap precedes URL
- * parsing, the structural checks precede the per-field alphabets, the expiry
- * precedes the key, and the X25519 import runs last. The URL around the
+ * parsing, the structural checks precede the per-field alphabets, the expiry's
+ * shape precedes the key, and the X25519 import runs last. The URL around the
  * fragment is {@link parseLinkFragment}'s, `appOrigin` compared exactly.
  *
- * A caller that must tell an expired link from a wrong one parses at `now = 0`
- * and asks {@link oneTimeLinkExpired}.
+ * **Never refuses on the expiry's value**: the phone's clock is not the one
+ * that wrote it, and the Burrow and the room refuse a dead link on theirs.
  */
 export async function parseOneTimeLinkUrl(
   text: unknown,
   appOrigin: string,
-  now: number = Date.now(),
   crypto: WebCryptoLike = getWebCrypto(),
 ): Promise<OneTimeLink | null> {
   const fragment = parseLinkFragment(text, appOrigin, ONE_TIME_LINK_SHAPE);
@@ -191,9 +195,6 @@ export async function parseOneTimeLinkUrl(
   if (!EXPIRY_PATTERN.test(expiryText)) return null;
   const expiry = Number(expiryText);
   if (expiry > MAX_UINT32) return null;
-  // Advisory on the phone — the Burrow checks its own copy at the attempt — but
-  // a dead link should fail here rather than after the Connect tap.
-  if (oneTimeLinkExpired({ expiry }, now)) return null;
 
   let ephPub: Uint8Array;
   try {

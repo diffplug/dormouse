@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react';
 import { bakedRelayMode } from 'dormouse-lib/host/relay-origin';
+import { readBuildStamp } from 'dormouse-lib/lib/build-info';
 import { normalizeExternalUri } from 'dormouse-lib/lib/external-links';
 import { isRecord } from 'dormouse-lib/lib/is-record';
 import { loadJson, saveJson } from 'dormouse-lib/lib/local-json-store';
@@ -32,7 +33,8 @@ export function openUrl(url: string, context: string): void {
 async function checkForUpdate(): Promise<Update | null> {
   if (BROWSER_DEV_HOST) return null;
   const { check } = await import('@tauri-apps/plugin-updater');
-  return check();
+  const stamp = readBuildStamp();
+  return check(stamp ? { headers: { 'Dormouse-Build': stamp.official ? stamp.version : `modified-${stamp.version}` } } : undefined);
 }
 
 async function getAppVersion(): Promise<string> {
@@ -481,7 +483,9 @@ async function downloadApprovedUpdate(): Promise<void> {
 
   downloadPromise = (async () => {
     try {
-      await update.download();
+      // The plugin reuses the check's headers unless given its own; the
+      // build label is for dormouse.sh only, never the GitHub download.
+      await update.download(undefined, { headers: {} });
       availableUpdate = null;
       pendingUpdate = update;
       // Honor a dismissal that arrived during the download — install still
@@ -524,6 +528,12 @@ export function _resetForTesting(): void {
 // Called by the quit orchestrator (standalone/src/quit.ts) as the final
 // teardown step, strictly *after* the final session save has landed. Exiting
 // the process is quit_proceed's job in Rust, which runs after this returns.
+
+/** Whether the user approved an update this webview holds, downloading or
+ *  downloaded: closing `main` throws either away. */
+export function hasApprovedUpdate(): boolean {
+  return approvedUpdate() !== null;
+}
 
 /** Whether an approved, downloaded update is waiting to install at quit. */
 export function hasPendingUpdate(): boolean {

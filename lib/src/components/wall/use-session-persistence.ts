@@ -1,9 +1,9 @@
 import { DEFAULT_WORKSPACE_ID, readPersistedSession } from '../../lib/session-types';
 import { useCallback, useEffect, useRef, type RefObject } from 'react';
-import { pasteFilePaths } from '../../lib/clipboard';
 import { getPlatform } from '../../lib/platform';
 import { assemblePersistedSession, buildPersistedSession, cwdSurfaceIds, saveSession, type SaveOptions } from '../../lib/session-save';
 import { createSessionDirtyTracker } from '../../lib/session-dirty';
+import { subscribeToSessionTouched } from '../../lib/terminal-store';
 import { previousWorkspaceSession, publishWorkspaceSession, workspaceSessionRevision, SESSION_SAVE_DEBOUNCE_MS } from '../../lib/window-session-aggregator';
 import { getWorkspace, setWorkspaceAlertDelivery, subscribeToWorkspaces, hasWorkspace } from '../../lib/workspace-store';
 import {
@@ -15,7 +15,7 @@ import {
 import { surfaceKindFromParams } from './browser-surface';
 import { persistableLeafMeta } from './lath-wall-engine';
 import type { LathWallEngine } from './lath-wall-engine';
-import type { DooredItem, WallSelectionKind } from './wall-types';
+import type { DooredItem } from './wall-types';
 import type { PersistedDoor, PersistedSession, WorkspaceId } from '../../lib/session-types';
 import type { SessionFlushRequest } from '../../lib/platform/types';
 
@@ -37,9 +37,6 @@ export function useSessionPersistence({
   lath,
   doors,
   doorsRef,
-  selectedIdRef,
-  selectedTypeRef,
-  activeRef,
   ownsSurface,
   workspaceId,
 }: {
@@ -53,10 +50,6 @@ export function useSessionPersistence({
   // the only signal — it keeps a future setDoors-only path from going unpersisted.
   doors: DooredItem[];
   doorsRef: RefObject<DooredItem[]>;
-  selectedIdRef: RefObject<string | null>;
-  selectedTypeRef: RefObject<WallSelectionKind>;
-  /** Only the visible Workspace receives user-originated native drops. */
-  activeRef: RefObject<boolean>;
   /** Whether a Surface belongs to this Wall — panes AND Doors. The adapter fans
    *  every Session's traffic to every mounted Wall, so this is what keeps one
    *  Workspace from persisting on another's keystroke. Must be stable: the
@@ -237,8 +230,8 @@ export function useSessionPersistence({
     const { markDirty, isDirty } = trackerRef.current;
 
     // Both PTY triggers are ownership-filtered over MEMBERS, panes and Doors
-    // alike: a minimized Session's `untouched` flip rides the pty echo of the
-    // keystroke, so filtering on visible panes would never persist it.
+    // alike: a minimized Session's output changes its record too, so
+    // filtering on visible panes would never persist it.
     const handlePtyData = (detail: { id: string }) => {
       if (ownsSurface(detail.id)) markDirty();
     };
@@ -276,10 +269,11 @@ export function useSessionPersistence({
     }) : () => {};
 
     // Content inputs mark dirty but never schedule — the heartbeat persists them
-    // (docs/specs/layout.md → "Session persistence"). An untouched flip has no
-    // store of its own to report it (the registry mutates silently), which is
-    // why the pty echo above is what marks it.
+    // (docs/specs/layout.md → "Session persistence").
     platform.onPtyData(handlePtyData);
+    // Except a Session's first input: until saved, a restore would bring it
+    // back untouched, to be closed or replaced unasked.
+    const unsubTouched = subscribeToSessionTouched((id) => { if (ownsSurface(id)) scheduleSessionSave(); });
     // Keyed like the PTY triggers: both stores are Window-global, so an
     // unfiltered listener would rebuild every idle Workspace's record — a
     // `getCwd` per pane — whenever any Workspace changed. A notification with no
@@ -296,28 +290,16 @@ export function useSessionPersistence({
     if (ownsHostFlush) platform.onRequestSessionFlush(handleSessionFlushRequest);
     window.addEventListener('pagehide', handlePageHide);
 
-    // Never fires in Tauri standalone today: `dragDropEnabled: false` keeps the
-    // native drop handler from ever emitting
-    // (docs/specs/mouse-and-clipboard.md -> "8.7 Drag-to-Paste").
-    // See diffplug/dormouse#38 and tauri-apps/tauri#14373.
-    const unsubFilesDropped = platform.onFilesDropped?.((paths) => {
-      if (!activeRef.current || paths.length === 0) return;
-      const sid = selectedTypeRef.current === 'pane' ? selectedIdRef.current : null;
-      if (!sid) return;
-      if (!ownsSurface(sid)) return;
-      pasteFilePaths(sid, paths);
-    });
-
     return () => {
       if (sessionSaveTimerRef.current) {
         clearTimeout(sessionSaveTimerRef.current);
         sessionSaveTimerRef.current = null;
       }
       window.removeEventListener('pagehide', handlePageHide);
-      unsubFilesDropped?.();
       if (ownsHostFlush) platform.offRequestSessionFlush(handleSessionFlushRequest);
       platform.offPtyExit(handlePtyExit);
       platform.offPtyData(handlePtyData);
+      unsubTouched();
       unsubActivity();
       unsubPaneState();
       unsubscribeStore();
@@ -339,12 +321,8 @@ export function useSessionPersistence({
     doSave,
     flushSessionSave,
     ownsSurface,
-    ownsHostFlush,
     persistSessionNow,
     scheduleSessionSave,
-    selectedIdRef,
-    selectedTypeRef,
-    activeRef,
   ]);
 
   return { flush: flushSessionSave, serialize, serializeNow, serializeReported };

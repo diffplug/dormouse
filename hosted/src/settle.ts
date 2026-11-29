@@ -1,4 +1,4 @@
-import type { ApprovalState, Computer, HostedVoice } from "./api";
+import { RateLimitedError, type ApprovalState, type Computer, type HostedVoice } from "./api";
 
 /** The part of the account page's state a change finished elsewhere shows in. */
 export interface AccountState {
@@ -59,17 +59,6 @@ export function approvalShows(
     !!after.computers?.some((computer) => !known.has(computer.burrowId));
 }
 
-/** What the latest account lookup found: none yet, a failure, or the login. */
-export type Lookup = "pending" | "failed" | "signed-in" | "signed-out";
-
-/**
- * Whether the pre-launch notice replaces the sign-in form: only while the
- * latest lookup succeeded and found no login, never on a lookup that failed
- * or has not answered, whatever error the page shows or has cleared.
- */
-export const preLaunchNotice = (lookup: Lookup, signInOpen: boolean) =>
-  lookup === "signed-out" && !signInOpen;
-
 /** A failed read of the account: the next successful read clears its error. */
 export class ReadFailed extends Error {}
 
@@ -79,10 +68,14 @@ export const asRead = <T>(read: Promise<T>): Promise<T> =>
     throw new ReadFailed(pageError(error).message);
   });
 
-/** An error the page shows; `read` when a failed read of the account caused it. */
+/**
+ * An error the page shows; `read` when a failed read of the account caused it,
+ * `wait` when a rate limit did, so retrying now would be refused again.
+ */
 export interface PageError {
   message: string;
   read: boolean;
+  wait?: true;
 }
 
 /** The page's error for one an action or a read threw. */
@@ -93,6 +86,7 @@ export function pageError(error: unknown): PageError {
         ? error.message
         : "Something went wrong. Please try again.",
     read: error instanceof ReadFailed,
+    ...(error instanceof RateLimitedError ? { wait: true as const } : {}),
   };
 }
 

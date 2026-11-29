@@ -4,7 +4,9 @@
 
 ## Supported OSC Inputs
 
-**Why a non-Windows path on `osc9_9` is `unknown`, not `posix`.** The channel is a Windows-ism (Windows Terminal, ConEmu), so a lone `/foo` on it is no evidence of a POSIX shell; guessing `posix` would collide two genuinely different locations on the `scheme|host|pathKind|path` grouping key.
+**Why a non-Windows path on `osc9_9` is `unknown`, not `posix`.** The channel is a Windows-ism (Windows Terminal, ConEmu), so a lone `/foo` on it is no evidence of a POSIX shell; guessing `posix` would collide two genuinely different locations on the `host|pathKind|path` grouping key.
+
+**Why an OSC 7 host can be local.** fish reports its directory only by OSC 7, with the machine's hostname, on every prompt (`__fish_update_cwd_osc`, captured from fish 4.9.3, 2026-11), and oh-my-zsh's `omz_termsupport_cwd` writes `file://$HOST$PWD`; a foreign OSC 7 also follows Dormouse's own `633;P` report, so it wins. Read as remote, such a pane's splits opened in the default directory, its directory was not persisted, and its Workspace was never named from git. The scheme left the grouping key for the same reason: `file:///x` and `/x` are one directory. The owner's parse takes the name from the OS and the webview's replay parse from the host's `terminalContext` `home` answer, which each replay collection waits for first, at most 500 ms, since a boot parses every replay before any window mounts; a collection that times out, and the fake adapter and Pocket, which give no name, read every named host as remote, as before. iTerm2's shell integration sends `1337;RemoteHost=user@host` before each `CurrentDir=` on local shells too, so that host is judged by the same rule: read as remote, every local pane using it would have lost the same things; ignored, an ssh pane's directory was tried on this machine.
 
 **Why `osc9_9` drops quotes.** Microsoft's new-tab-same-directory prompt quotes the path, and Windows Terminal and ConEmu strip one pair; keeping them made every split and restore look for a directory named with quotes.
 
@@ -50,7 +52,7 @@ Native path payloads are not URLs: decoding `%20` or trimming edge spaces change
 
 **Why the shape is pre-seeded from replay.** On resume over a live PTY the shell will not re-emit its prompt, leaving the first command no shape to strip against — untitled until the next prompt. The replay ends at whatever was on screen: an idle prompt teaches a shape, anything else no-ops.
 
-**Why synthesis is scoped to `user_input` while shape learning is not.** Shape learning is harmless for every shell and useful the moment integration is lost, but synthesizing finish/start transitions for a shell that emits its own boundaries would fight the authentic ones.
+**Why synthesis is scoped to `user_input` while shape learning is not.** Shape learning is harmless for a shell without integration; an OSC-driven pane never reads a shape, so it learns none (about 15 µs per output chunk, measured 2026-11). Synthesizing finish/start transitions for a shell that emits its own boundaries would fight the authentic ones.
 
 **Why alt-screen spans are dropped.** Fullscreen TUIs (vim, lazygit, less) render into the alt buffer, so a `$` painted there is the program's, not the user's prompt. The previous stateless scan ran after truncation: once enough output displaced the enter marker, a TUI could falsely end the command. `keeps long chunked alternate-screen output out of the prompt heuristic` in `lib/src/lib/terminal-state-store.test.ts` reproduces that failure.
 
@@ -61,8 +63,6 @@ Native path payloads are not URLs: decoding `%20` or trimming edge spaces change
 **Why `isPaneOscDriven()` is exposed.** `dor ensure --restart` can only match a surface whose shell re-reports its command, so it must know whether this pane's command state came from real OSC boundaries or the heuristic.
 
 ## Header Derivation
-
-**Why an absent `osc9` candidate makes the app title trustworthy.** The alert manager's `OSC 9` text and the pane's `osc9` candidate come off the same stream, so when both exist they share a timestamp and the staleness window applies. One with no matching candidate was injected without going through the parser and has no timestamp to judge; trusting it preserves the behavior that predates the staleness rule.
 
 **Why app-sent titles are filtered.** Under Windows ConPTY the console title is relayed for every child process whether or not it chose one, so an `OSC 0`/`OSC 2` title is frequently just the child's image path (`C:\WINDOWS\system32\cmd.exe`, which pnpm's script shell broadcasts) — no command information, so letting it through replaces a correctly detected command label with noise. A title carrying arguments or prose did come from a program that chose it.
 

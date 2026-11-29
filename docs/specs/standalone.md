@@ -18,11 +18,13 @@ flowchart LR
   P -- /ws/burrow --> X[(Relay)]
 ```
 
-**Shared host logic runs in the sidecar**, on the same `lib/src/host/` modules the VS Code host runs, so the two hosts cannot drift. Rust keeps the bridge, OS-integration edges (window events, menu, file drop, dock icon, logging), the session file store, multi-window state (§Windows), and the quit flow.
+**Shared host logic runs in the sidecar**, on the same `lib/src/host/` modules the VS Code host runs, so the two hosts cannot drift. Rust keeps the bridge, OS-integration edges (window events, menu, dock icon, logging), the session file store, multi-window state (§Windows), pane webviews, and the quit flow.
 
 ## Boot sequence
 
 **Must display fatal bootstrap errors with a reload action**, for both Tauri and the browser harness, instead of leaving a blank window.
+
+**On Windows and Linux a second launch must raise `main` and exit before `setup`**; on macOS LaunchServices raises the app, and only `open -n` or the bare binary starts another (rationale).
 
 Source of truth: `bootstrap` in `standalone/src/main.tsx`, whose comments carry the step order and why.
 
@@ -42,11 +44,11 @@ Source of truth: `standalone/src-tauri/src/lib.rs` (`SidecarState`, the `#[tauri
 
 The Burrow — relay socket, enrollment, ACL, pairing ceremony, remote-api v1 — runs **in the sidecar**, never the webview (`docs/specs/relay.md` → "Burrow side"): the same `BurrowService` the VS Code extension host runs, bundled to `sidecar/burrow.cjs`.
 
-**State.** Rust creates the app-data directory owner-only and passes it as `DORMOUSE_STATE_DIR` (§Persistence); `FileBurrowStateStore` keeps enrollment and ACL there as **one** `burrow.json`, so a write is one atomic rename (rationale), with the network policy beside it (`docs/specs/remote-network.md` → "Policy"). `burrowToken` is a bearer credential and **never enters a webview realm**. Against the shared store contract (`docs/specs/relay.md` → "Burrow side"):
+**State.** In `DORMOUSE_STATE_DIR` (§Persistence), `FileBurrowStateStore` keeps enrollment and ACL as **one** `burrow.json`, so a write is one atomic rename (rationale), with the network policy beside it (`docs/specs/remote-network.md` → "Policy"). `burrowToken` is a bearer credential and **never enters a webview realm**. Against the shared store contract (`docs/specs/relay.md` → "Burrow side"):
 
 - **Reads fail closed.** Only `ENOENT` and an unparseable file answer empty — but the network policy's unparseable file reads as Nothing (`docs/specs/remote-network.md` → "Policy"). Any other read error is neither answered nor memoized: the load rejects, taking the save behind it (rationale).
 - **The in-memory view advances only after the rename succeeds.**
-- **`persistent` is declared, never inferred.** With no state directory (Rust passes an empty value) the store holds both values in memory, warns once, and reports `persistent: false`. The browser harness is not this case: its per-run temp directory makes a dev enrollment live and die with the run.
+- **With no state directory** (Rust passes an empty value) **the store holds both values in memory** and warns once. The browser harness is not this case: its per-run temp directory makes a dev enrollment live and die with the run.
 
 **The direct path.** The sidecar answers a `direct-offer` (`docs/specs/remote-api.md` → Transport → "Direct path") over `node-datachannel`. **A sidecar package's transitive dependencies do not ship** — the bundle copies `standalone/sidecar/node_modules` alone — so the addon, its platform packages and `detect-libc` are declared in `standalone/sidecar/package.json` directly, and **every entry it declares stays `external` to `burrow.cjs`**, since the addon resolves its `.node` beside its own `__dirname`. Source of truth: `assertNothingInlined` in `standalone/scripts/build-sidecar-proxy.mjs`.
 
@@ -108,8 +110,8 @@ Source of truth: the `.menu(...)` builder in `standalone/src-tauri/src/lib.rs`.
 
 The app replaces Tauri's default menu; its Reopen Closed item is `docs/specs/reopen.md` → "Reopen verb". **Must keep the macOS fullscreen item**: it and its Ctrl+Cmd+F are the only exit from native fullscreen when AppKit does not reveal the traffic lights.
 
-- **Must keep the Edit submenu on macOS**, Tool iframes' only clipboard path (rationale).
-- **Must cancel the keydown of any chord the page handles**, so the menu item skips it (rationale): `docs/specs/mouse-and-clipboard.md` §3.9, §8.2, §8.9.
+- **Must keep the Edit submenu on macOS**, Tool iframes' and pane webviews' only clipboard path (rationale).
+- **Must cancel the keydown of any chord the app webview handles**, so the menu item skips it (rationale): `docs/specs/mouse-and-clipboard.md` §3.9, §8.2, §8.9.
 - **Never add an Edit submenu on Windows or Linux** (rationale).
 
 ## Siri affordance
@@ -126,22 +128,23 @@ Source of truth: `install` in `standalone/src-tauri/src/macos_siri_affordance.rs
 
 **Every new window is cloned from `app.windows[0]`**, window settings and CSP included. **Never let Tauri add a nonce to the CSP's `style-src`** (`dangerousDisableAssetCspModification`; rationale).
 
-**Never let a window's webview throttle or suspend in the background**: `app.windows[0]` sets `"backgroundThrottling": "disabled"` (macOS 14+; a no-op on Windows and Linux; rationale).
+**Never let a window's app webview throttle or suspend in the background**: `app.windows[0]` sets `"backgroundThrottling": "disabled"` (macOS 14+; a no-op on Windows and Linux; rationale).
 
 **Capabilities are split**: `default.json` covers `main` and the `ws-*` glob, and `main-only.json` scopes `updater:default`, `core:app:allow-version`, and `core:resources:allow-close` (an update handle's release) to `main`, which structurally enforces that the install runs in the window the walk tears down last (`docs/specs/auto-update.md`). `standalone/scripts/tauri-conf.test.mjs` pins these.
 
 ### Workspace registry
 
-**Rust holds the union of every window's Workspaces**, since each webview's store (`lib/src/lib/workspace-store.ts`) sees only its own. Each window reports its list on every change, and the union is broadcast as `dormouse://workspaces` with a monotonic `revision`; a webview drops a snapshot behind the one it holds.
+**Rust holds the union of every window's Workspaces**, since each webview's store (`lib/src/lib/workspace-store.ts`) sees only its own. Each window reports its ids and names on every change.
 
 - **Must mint numbered ids only in Rust**, `workspace:<n>` off one counter, handed to a webview in blocks (`workspace_reserve_ids`; at boot `boot_reserve_ids`, the Surface block in the same write) so a create mints synchronously; an id never renumbers and never collides across windows. Window labels and Surface ids (`surface_reserve_ids`; `docs/specs/transport.md` → "Surface ids") come off app-wide counters of their own.
 - **Must persist the Workspace and window counters as the Surface counter persists** (`docs/specs/transport.md` → "Surface ids"), all three high-water marks in `<state root>/ids.json`. **Must hand out a window label even when the write fails**, from memory (rationale).
 - **Must allow boot and Workspace creation when reservation fails**, using `workspace:<uuid>` ids, and **retain those ids for their lifetime**, even after reservation recovers (`docs/specs/dor-cli.md` → "Handle Model").
 - **Must seed every counter at boot without ever lowering it**, above its persisted mark and every id a snapshot or retained arrival-journal record names; a window's report raises the Workspace counter too. **Never mint `workspace:1`**: it is a bare Wall's only Workspace.
 - **A `dor` request naming a Workspace or Window routes to the window holding it** (§Routing). A target the registry cannot place — one no window reports, or a name two windows carry — falls through to the caller's window, which refuses a name duplicated there and otherwise resolves its own. **A target routes as a number only when it reads as `NUMERIC_WORKSPACE_REF`** (`dor/src/protocol.ts`); `007` and `0` are names.
+- **Must broadcast the union, `main` first then by label number, on every report and window loss** (`dormouse://workspace-registry`); a webview pulls it once (`workspace_registry`) for what it missed booting, and lists every other window's for the Surface move picker (`docs/specs/layout.md` → Moving Surfaces between Workspaces).
 - **Must read an id's number identically in Rust and `dor/src/protocol.ts`**, which the webview and browser harness use: `dor/test/id-cases.json` holds the shared cases.
 
-Source of truth: `standalone/src-tauri/src/workspaces.rs`; `standalone/src-tauri/src/ids.rs`; `installWorkspaceRegistry` in `standalone/src/workspace-registry.ts`.
+Source of truth: `standalone/src-tauri/src/workspaces.rs`; `standalone/src-tauri/src/ids.rs`; `installWorkspaceRegistry` in `standalone/src/workspace-registry.ts`; `followOtherWindows` in `standalone/src/workspace-move.ts`.
 
 ### Routing
 
@@ -162,7 +165,7 @@ Source of truth: `standalone/src-tauri/src/workspaces.rs`; `standalone/src-tauri
 | everything else | — | every window |
 
 - **Ownership is minted only in `pty_spawn`**, dropped by `pty_kill` or the window going away, and reassigned by a transfer. **Never dropped by an exit, nor does an exit end a transfer's marking phase** (rationale). Minting clears any suppression left under that id. `pty_kill` drops the owner before the sidecar removes the Session's alert entry, so the removal's state reaches no window.
-- **A PTY event no window owns is dropped, and the shell is reaped** (rationale). `Destroyed` sends `pty:reap` for whatever the departing window still owned; the sidecar removes their alert entries and kills them: shells can ignore the graceful stop (`docs/specs/transport.md` -> "Graceful shutdown"). **The quit teardown's `pty:gracefulKill` removes no entry**: windows still show those PTYs.
+- **A PTY event no window owns is dropped, and the shell is reaped** (rationale). `Destroyed` sends `pty:reap` for whatever the departing window still owned; the sidecar removes their alert entries and kills them. **The quit teardown's `pty:gracefulKill` removes no entry**: windows still show those PTYs.
 - **A `dor` request naming a Surface no window owns is answered with an error**, never handed to a sibling.
 - **`pty_request_init`, `pty_graceful_kill` and `capture_agent_recovery` target the invoking window's own PTYs and take no ids**: a window tearing down must never touch a sibling's terminals. Each also excludes what an arrival claims (§Arrival queue).
 - **Every webview listener names its own window**: Tauri delivers an `emit_to` event to any listener with the default `Any` target (rationale). `listenToWindow` in `standalone/src/window-label.ts` is the only caller of the event API, pinned by `standalone/scripts/window-listeners.test.mjs`.
@@ -173,7 +176,7 @@ Source of truth: `route` in `standalone/src-tauri/src/routing.rs`; `dispatch_sid
 
 **Boot reopens every window `sessions/` names**, `main` first then each `ws-<n>` in numeric order, capped at `MAX_RESTORED_WINDOWS` with the excess logged and left on disk. **An unreadable snapshot still opens its window**, booting fresh. **A session naming no `main` relaunches with a fresh, empty one**.
 
-**Geometry is a sibling of the snapshot**, `sessions/<label>.geometry.json`, written through the same atomic writer and re-applied at boot. No `tauri-plugin-window-state` (rationale).
+**Geometry is a sibling of the snapshot**, `sessions/<label>.geometry.json`, written through the same atomic writer and re-applied at boot, a maximized one over its unmaximized box. No `tauri-plugin-window-state` (rationale).
 
 **Every window has a minimum size**, set in `standalone/src-tauri/tauri.conf.json` and cloned to every later window. **A restored box is raised to it and re-centered on the primary display unless a minimum-size patch is visible** (rationale).
 
@@ -181,23 +184,23 @@ Source of truth: `note_geometry` / `restore_windows` / `fit_geometry` in `standa
 
 ### What a window's `Destroyed` settles
 
-**Must clear label-keyed ownership, registry, geometry, and close state in the `Destroyed` arm**, when Tauri has removed the window from `webview_windows()` (rationale), and send the remaining live labels to the sidecar. **Must remove incoming arrivals from the reap before killing orphaned PTYs**; the source still holds those Sessions. **Must defer every approved exit until every hand-back worker has completed**, on every exit path, and **force it after `QUIT_PHASE_TIMEOUT_MS`**, logging the timeout, so a stalled disk operation cannot trap the app.
+**Must clear label-keyed ownership, registry, geometry, and close state in the `Destroyed` arm**, when Tauri has removed the window from `webview_windows()` (rationale), and send the remaining live labels to the sidecar. **Must remove incoming arrivals from the reap before killing orphaned PTYs**; the source still holds those Sessions.
 
-Source of truth: `CleanupGate` in `standalone/src-tauri/src/quit_state.rs`; `WindowEvent::Destroyed` in `standalone/src-tauri/src/lib.rs`.
+Source of truth: `WindowEvent::Destroyed` in `standalone/src-tauri/src/lib.rs`.
 
 ### Per-window close
 
-**Closing a window with siblings alive ends that window alone**; only the last window's close is the quit, and on macOS too.
+**Closing a window with siblings alive, not closing, ends that window alone**; only the last window's close is the quit, on macOS too.
 
 1. Rust prevents the close and emits `dormouse://window-close-requested`.
-2. The webview acks; a watchdog closes the window anyway if that listener is dead.
+2. The webview acks; failing that, a watchdog destroys the window, **keeping its snapshot**.
 3. It asks when any of *its own* Workspaces' closes would (`docs/specs/reopen.md` → "Workspaces and windows"), and hands Rust a reopen record when it asked nothing.
 4. It removes its snapshot, kills its PTYs, and calls back `close_window`.
 
 - **Must attempt to remove the blob, geometry and temp sibling included, before killing this Window's PTYs** (`docs/specs/transport.md` → "The governing rule"). A removal failure is logged and the close proceeds.
 - **It runs no agent-recovery capture**: nothing resumes; Reopen rebuilds.
 - **It confirms on a pending download as well**: the download lives in this webview, so nothing else can install it (`docs/specs/auto-update.md`).
-- **Must refuse every later save for a closing label, geometry included, for the process lifetime**, whichever path ends the close, the webview's or the ack timeout's; no label is reused within a process.
+- **Must refuse every later save for a label whose close removed its snapshot, geometry included, for the process lifetime**; no label is reused within a process.
 
 **The ack and confirm gates are one shared flow with the quit** (`createTeardownFlow` in `standalone/src/teardown-flow.ts`): a quit votes and waits its turn in the walk, a close tears down at once.
 
@@ -221,8 +224,9 @@ A Workspace moves between windows without ending anything (`docs/specs/transport
 
 - **A window whose last Workspace left closes itself**, with no confirmation and no kill.
 - **Must collapse the source only after `workspace-departed` confirms adoption, before committing its release and removing its tab or closing its Window.** `standalone/src/workspace-move.test.ts` pins this order.
-- **Must preserve membership and helper ownership from preparation through settlement**: refuse Surface creation, closure, Reopen, renderer changes, Break, and helper creation, Reset, or Promote. Unfinished promotion refuses preparation.
-- **A pane's helper Session travels with it**, directly after its source, which lets the target's resume re-parent it; nothing else in the payload names it.
+- **Must preserve membership and aux terminal ownership from preparation through settlement**: refuse Surface creation, closure, Reopen, renderer changes, Break, and aux terminal creation, Reset, or Promote. Unfinished promotion refuses preparation.
+- **A carrier — a payload naming `surfaceArrival` — mounts in the background and, after `adopt_done`, moves its Surface into the Workspace it names.**
+- **A pane's aux terminal Session travels with it**, directly after its source, which lets the target's resume re-parent it; nothing else in the payload names it.
 - **A Workspace that comes back must mount from the record it brought**, never the plan it first booted with.
 
 Source of truth: `prepareWorkspaceTransfer` in `lib/src/components/wall/workspace-transfer.ts`, `standalone/src/workspace-move.ts`, `transfer_workspace` in `standalone/src-tauri/src/lib.rs`.
@@ -272,7 +276,6 @@ sequenceDiagram
 - **An arrival unadopted after `ARRIVAL_MAX` is handed back** by a watchdog armed at `begin_arrival`, retiring only the record it was armed for.
 - **A hand-back replays what the marked ids missed** (rationale): each marked id stays suppressed until its since-mark replay lands in the source's existing xterm; an id never stamped goes straight back. **Must retain source cuts from `pty:marked` through target replay and natural exit until settlement, and discard them on explicit kill.** **Must apply a handed-back PTY's exit status after its replay**, leaving its pane dead with no running command.
 - **`take_arrivals` does not consume**; the record settles at `adopt_done` or `adopt_failed`. **Never run two arrival drains in one window at once** (rationale).
-- **`AWAITING_REPLAY_MAX` fails open only for suppressions no arrival claims** (rationale).
 - **`begin_arrival` journals the arrival in `sessions/arrivals.json` before ownership moves**, never in either window's snapshot (rationale); **a failed write refuses the move with nothing changed**. **Must retain the record until both snapshots reflect the outcome** — marked settled at adoption, its durable destination reversed on hand-back — and **tombstone settled arrivals into a deliberately closed Window until both snapshots omit them**; failed writes are logged and block nothing live.
 - **A record left at boot merges into its recorded destination before `restore_windows`**, so the Workspace restores once, with fresh shells. **Must retain a failed merge's record for retry, roll back the target if trimming the source fails, and preserve a settled arrival's newer target record.**
 
@@ -280,7 +283,7 @@ Source of truth: `Arrival` in `standalone/src-tauri/src/routing.rs`; `begin_arri
 
 ### Dragging a Workspace between windows
 
-**A pointer captured on a strip tab keeps delivering `pointermove` and `pointerup` outside the window**, so the gesture stays the webview's and Rust is only asked which window is under the cursor (`window_at_cursor`; rationale). **The release transfers there, or tears out when the cursor is over no window or over this window outside its own strip.**
+**A pointer captured on a strip tab keeps delivering `pointermove` and `pointerup` outside the window**, so the gesture stays the webview's and Rust is only asked which window is under the cursor (`window_at_cursor`; rationale). **The release transfers there, or tears out with the cursor over no window or this window outside its strip, never a window's only Workspace.**
 
 **Among windows containing the cursor the most recently focused wins** — the OS exposes no z-order. **The target decides the drop index** (`docs/specs/layout.md` → "Workspace tabs").
 
@@ -302,9 +305,9 @@ Source of truth: `standalone/src-tauri/src/console_parent.rs`; `pty_spawn` / `se
 
 **One `PersistedWindow` per window, every Workspace in it**, restored on the next launch (`docs/specs/transport.md` → "The governing rule"). The Window collector's writer is `TauriAdapter.saveWindowState`; `getWindowState` is the boot reader. Collector and cwd probes: `docs/specs/transport.md` → "Persisted session types".
 
-**Boot restores per Workspace off one live-PTY list.** Reload and relaunch are the same path: nothing wires `shutdown()` to `beforeunload`, so a reload's PTYs partition by saved pane id, while a relaunch's list is empty and every Workspace cold-restores at its saved cwds. **A live PTY no saved Workspace names goes to the active Workspace**, except a helper, which goes to the Workspace holding its source.
+**Boot restores per Workspace off one live-PTY list.** Reload and relaunch are the same path: no `beforeunload` handler kills a PTY, so a reload's PTYs partition by saved pane id, while a relaunch's list is empty and every Workspace cold-restores at its saved cwds. **A live PTY no saved Workspace names goes to the active Workspace**, except an aux terminal, which goes to the Workspace holding its source.
 
-**Nothing is deleted at boot but orphaned session temp files, what the arrival merge settles, and another format's state** (`docs/specs/transport.md` → "Retiring the transcripts already on disk"). **Before the arrival merge, boot must delete each snapshot of another `PersistedWindow.version`, with its temp and geometry, and each arrival record holding another `PersistedSession.version`** (`docs/specs/transport.md` → "Persisted session types").
+**Nothing is deleted at boot but what the arrival merge settles and another format's state** (`docs/specs/transport.md` → "Retiring the transcripts already on disk"). **Before the arrival merge, boot must delete each snapshot of another `PersistedWindow.version`, with its temp and geometry, and each arrival record holding another `PersistedSession.version`** (`docs/specs/transport.md` → "Persisted session types").
 
 **Never back the session blob with WebKit `localStorage`** — a WAL that grows without bound (rationale). The blob rides the `SessionKeyValueStore` seam over the Rust-backed `standalone/src/tauri-session-store.ts`. Theme selection still persists on `localStorage` (`docs/specs/theme.md`).
 
@@ -330,13 +333,13 @@ Source of truth: `standalone/src-tauri/src/console_parent.rs`; `pty_spawn` / `se
 - **Window identity is implicit**: each command keys by the invoking window's label, so the frontend stays window-agnostic.
 - Only §Per-window close, the boot merge (§Arrival queue), the discard above, and a failed Reopen delete a snapshot.
 
-**Must use `<app_data_dir>/dev` as the debug state root and `<app_data_dir>` for release builds** (rationale), and **keep Burrow state directly under the identifier's `app_data_dir`**. **Rust passes the sidecar its two directories by environment**, each created owner-only first and empty when it could not be: `DORMOUSE_STATE_DIR` (the Burrow store, `app_data_dir`) and `DORMOUSE_RECOVERY_DIR` (the state root, so a dev run's record cannot reach the installed app). The browser-dev harness sets both to its per-run temp directory.
+**Must keep all state in `dormouse_data_dir`**: `app_local_data_dir`, on Windows its `state` folder, never Roaming nor around WebView2's `EBWebView` (rationale). Windows pane webviews keep their profile in `pane-webview` beside both, outside `state`'s owner-only restriction. **Must root debug state at `<data dir>/dev`, release state at the data directory** (rationale), Burrow state directly under it. **Rust passes the sidecar its two directories by environment**, each created owner-only first and empty when it could not be: `DORMOUSE_STATE_DIR` (the Burrow store, the data directory) and `DORMOUSE_RECOVERY_DIR` (the state root; rationale). The browser-dev harness sets both to its per-run temp directory.
 
 **The session store is owner-only before any bytes are written** (`docs/specs/security-local.md` -> "Persisted state"; rationale). **Must abort a snapshot save if either permission change fails**, preserving the previous snapshot. **Must withhold a state directory whose restriction fails**, logging a `WARNING` naming the path; the Burrow store and recovery record then stay in memory.
 
 **Must await the store pipeline before exiting**, under the quit timeout (§Quit flow; rationale).
 
-Source of truth: `windowStateSlot` in `standalone/src/window-recovery.ts`; `restoreWindowOrFresh` in `standalone/src/window-restore.ts`; `TauriSessionStore` in `standalone/src/tauri-session-store.ts`; `discard_other_formats` / `state_root_from` / `prepare_owner_only_dir` in `standalone/src-tauri/src/lib.rs`.
+Source of truth: `windowStateSlot` in `standalone/src/window-recovery.ts`; `restoreWindowOrFresh` in `standalone/src/window-restore.ts`; `TauriSessionStore` in `standalone/src/tauri-session-store.ts`; `discard_other_formats` / `dormouse_data_dir` / `state_root_from` / `prepare_owner_only_dir` in `standalone/src-tauri/src/lib.rs`.
 
 ### Agent recovery
 
@@ -355,13 +358,13 @@ Tool close consent: `docs/specs/dor-tool.md` → Closing unsaved Tools.
 
 Source of truth: `QuitMachine` in `standalone/src-tauri/src/quit_state.rs`; `standalone/src/quit.ts` (the webview orchestrator).
 
-**Must intercept every quit trigger in Rust** and run the webview teardown before exiting (rationale).
+**Must intercept every quit trigger in Rust but Windows session end and POSIX signals**, and run the webview teardown first (rationale).
 
 **Every window votes before any window is torn down** (rationale); the walk then tears them down one at a time.
 
 - **A cancel is refused once the walk starts**, and **the walk tears `main` down last**.
 - **A window that leaves outside the flow is forgotten**, its vote never waited on. **A flow that runs out of windows exits.**
-- **A quit keeps every window's snapshot on disk** — the whole difference from a per-window close. A quit mid-transfer restores the Workspace at most once: from the target once it has published it, or from a source handed it back; a source torn down before its target adopts leaves it in no snapshot (§Arrival queue).
+- **A quit keeps every window's snapshot on disk.** A quit mid-transfer restores the Workspace at most once: from the target once it has published it, or from a source handed it back; a source torn down before its target adopts leaves it in no snapshot (§Arrival queue).
 
 ### Trigger interception
 
@@ -370,12 +373,12 @@ Every trigger funnels into `request_quit(app)`:
 | Arm | Fired by | Guard |
 |---|---|---|
 | `WindowEvent::CloseRequested` | the window close button | `api.prevent_close()` unless approved; refused outright while the walk runs. Only the **last** window's close is a quit (§Per-window close) |
-| `RunEvent::ExitRequested` | a window-level exit request | `api.prevent_exit()` unless approved and cleared by the cleanup gate (§What a window's `Destroyed` settles); its `code` is ignored |
+| `RunEvent::ExitRequested` | a window-level exit request | `api.prevent_exit()` unless approved; its `code` is ignored |
 | the app menu's Quit item | the menu and its `Cmd+Q` | a **custom** `MenuItem`, never `PredefinedMenuItem::quit` (macOS; rationale) |
-| `applicationShouldTerminate:` | the Dock's Quit, `osascript`, logout, restart | spliced onto tao's live delegate class at `Ready`, holding it (`NSTerminateLater`) and starting the flow; after approval, `NSTerminateNow` once the cleanup gate clears (macOS; rationale) |
+| `applicationShouldTerminate:` | the Dock's Quit, `osascript`, logout, restart | spliced onto tao's live delegate class at `Ready`, holding it (`NSTerminateLater`) and starting the flow; after approval, `NSTerminateNow` (macOS; rationale) |
 | the `quit_restart` command | the update notice (`docs/specs/auto-update.md`), `dor app restart` | `request_quit` with the restart intent (§Restart) |
 
-**Never refuse an OS terminate**; that aborts the whole logout (rationale). **Must answer a held terminate on every exit and on `quit_cancel`**, or the app hangs.
+**Never refuse an OS terminate** (rationale). **Must answer a held terminate on every exit and on `quit_cancel`**, or the app hangs.
 
 Source of truth: `standalone/src-tauri/src/macos_terminate.rs`.
 
@@ -393,11 +396,11 @@ A **watchdog** thread keeps quit bounded against a dead or wedged webview:
 
 | Phase | State | Budget |
 |---|---|---|
-| 1 — ack | some window has not acked | short; a listener is dead ⇒ log and `app.exit(0)` |
+| 1 — ack | some window has not acked | **past §UI watchdog's threshold**, like the close's (rationale); then log and `app.exit(0)` |
 | 2 — voting | acked, no window walking yet | **none** — a window may be waiting on a human, who must never be force-quit; only approval or a `seq` bump ends it |
 | 3 — walking | one window tearing down | `QUIT_PHASE_TIMEOUT_MS` per phase, refreshed by `quit_progress` and by the walk advancing; no progress ⇒ log and exit |
 
-**Phase 3's budget must exceed the webview's teardown ceiling and the install phase's sidecar-kill cap** (`docs/specs/auto-update.md` → "Sidecar teardown on Windows"); `lib/src/lib/mirrored-constants.test.ts` pins the ceiling, nothing pins the install phase. Watchdog exits also pass the cleanup gate.
+**Phase 3's budget must exceed the webview's teardown ceiling and the install phase's sidecar-kill cap** (`docs/specs/auto-update.md` → "Sidecar teardown on Windows"); `lib/src/lib/mirrored-constants.test.ts` pins the ceiling, nothing pins the install phase.
 
 **Must use the Workspace typed-letter confirmation for window close and quit**, naming every Workspace in the window, hidden ones included. It opens for running Sessions; an all-idle quit proceeds without a prompt. The letter rule is `docs/specs/layout.md` → Workspaces.
 
@@ -433,10 +436,6 @@ A restart is a quit that relaunches: the same vote, confirmation and teardown, w
 - A Windows quit holding an update relaunches by its installer instead (`docs/specs/auto-update.md` → "Platform behavior at quit").
 
 Source of truth: `quit_restart` in `standalone/src-tauri/src/lib.rs`; `QuitIntent` in `standalone/src-tauri/src/quit_state.rs`.
-
-## File drop
-
-Behavior: `docs/specs/mouse-and-clipboard.md` (§8.7 Drag-to-Paste).
 
 ## Logging
 
@@ -478,7 +477,7 @@ Source of truth: `standalone/package.json`, `standalone/src-tauri/tauri.conf.jso
 - **Must prepend the wrapper's Node directory to PATH without setting binary overrides.** Runtime requirements: `docs/specs/security-supply-chain.md` → "Bundled runtime".
 - **The sidecar bundle and the webview bake `DORMOUSE_RELAY_ORIGIN`** (`docs/specs/relay.md` → "Relay origin"); the webview CSP has no relay sources (`standalone/scripts/tauri-conf.test.mjs`).
 - **A self-host `tauri build` overlays no updater endpoint and no updater artifacts**, so the binary cannot reach `dormouse.sh` and needs no signing key. Pinned by `standalone/scripts/dev-standalone.test.mjs`.
-- **Must keep each Tauri JS binding (`@tauri-apps/api`, `@tauri-apps/plugin-*`) on its crate's major.minor**: `tauri build` and `tauri dev` reject a mismatch and CI runs neither, so Renovate's `tauri` group moves the npm and cargo halves in one PR. Pinned by `standalone/scripts/tauri-lockstep.test.mjs`.
+- **Must keep each Tauri JS binding (`@tauri-apps/api`, `@tauri-apps/plugin-*`) on its crate's major.minor**: `tauri build` and `tauri dev` reject a mismatch and CI runs neither, so Renovate's `tauri` group moves the npm and cargo halves in one PR, with `wry`, the one copy `tauri-runtime-wry` links. Pinned by `standalone/scripts/tauri-lockstep.test.mjs`.
 - The bundle ships the whole sidecar via the `../sidecar/**/*` resources glob, including node-pty's prebuilds + bundled ConPTY and the shell-integration scripts (`docs/specs/theme.md` -> "OSC color queries on Windows require the bundled ConPTY", `docs/specs/terminal-state.md` -> "Shell-integration injection").
 - **Must start native dev with Vite on an OS-assigned loopback port** (`DORMOUSE_BROWSER_DEV_VITE_PORT` may pin it) **and key the Tauri identifier to the canonical worktree path**, so parallel worktrees and the installed app never share a port or app data.
 - **Never stop another process to free a port**: an occupied pinned port fails, and Windows pre-dev cleanup touches only sidecars executing from this worktree's default debug directory, never a listener by port.
@@ -496,7 +495,7 @@ The bridge is a transport shim over the same sidecar protocol, not a second PTY 
 
 **The bridge is authenticated**: its gates are `docs/specs/security-local.md` -> "Loopback Listeners". The token is per-run, attached by `BrowserSidecarHost.url()` alone, and **never the `dor` control-API `controlToken`** (rationale); **the CORS origin is never `*`** (rationale). **A CORS preflight is the one carve-out**: `OPTIONS` answers `204` with the CORS headers before the token check.
 
-The harness **may omit** native-only desktop chrome but **must preserve** every `PlatformAdapter` contract the app uses, the sidecar's alerts included (stamped with the one label it simulates, `main`), so a rule that holds only across the host boundary is exercised. It **must mirror** standalone's Session-persistence answer — one `PersistedWindow` per window in `localStorage`, its id counters persisted per worktree (`docs/specs/transport.md` → "Surface ids"), and the same agent-recovery claim against a per-run temp state directory — and never captures (§Agent recovery). **Tauri APIs must not be required at static module-evaluation time** when `VITE_DORMOUSE_BROWSER_DEV_HOST` is set.
+The harness **may omit** native-only desktop chrome and pane webviews but **must preserve** every `PlatformAdapter` contract the app uses, the sidecar's alerts included, so a rule that holds only across the host boundary is exercised. **Each page is the window its `?window=` names** (`main` by default, or `ws-<n>`): the bridge stamps that label as Rust does and routes lines per §Routing, without Workspace transfers. **Never reap a page's PTYs when its stream drops**: a reload resumes them. It **must mirror** standalone's Session-persistence answer — one `PersistedWindow` per window in `localStorage`, its id counters persisted per worktree (`docs/specs/transport.md` → "Surface ids"), and the same agent-recovery claim against a per-run temp state directory — and never captures (§Agent recovery). **Tauri APIs must not be required at static module-evaluation time** when `VITE_DORMOUSE_BROWSER_DEV_HOST` is set.
 
 Source of truth: `standalone/scripts/dev-agent-browser.mjs`; `standalone/src/browser-sidecar-adapter.ts`.
 

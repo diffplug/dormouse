@@ -1,7 +1,8 @@
 import { useEffect, type RefObject } from 'react';
+import { useOccludePaneWebviews } from '../../lib/pane-webview-occlusion';
 
 /**
- * The pane-header popovers' shared dismissal contract (docs/specs/layout.md):
+ * The pane-header popovers' shared dismissal:
  * any window `pointerdown` (an overlay that should survive its own clicks stops
  * propagation on its root), Escape, `resize`, or capture-phase `scroll` —
  * except scrolls originating inside `overlayRef` itself, which never dismiss:
@@ -13,6 +14,7 @@ export function useDismissOverlay(
   onClose: () => void,
   overlayRef: RefObject<HTMLElement | null>,
 ): void {
+  useOccludePaneWebviews(true);
   useEffect(() => {
     const close = () => onClose();
     const closeOnKey = (event: KeyboardEvent) => {

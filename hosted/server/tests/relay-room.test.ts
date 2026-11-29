@@ -6,6 +6,7 @@ import { Miniflare, Response as WorkerResponse } from "miniflare";
 import { createTestContext } from "pgstencil/testing";
 import { queryDatabase } from "pgstencil/postgres";
 import { workerDatabases } from "./worker-roles";
+import { entitledAccount } from "./accounts";
 import {
   API_ROUTES,
   MAX_PASSKEY_QUERY_IDS,
@@ -175,16 +176,7 @@ async function call(
   return { status: response.status, json: (text ? JSON.parse(text) : null) as Record<string, any> };
 }
 
-/** A user row made the one entitled account: `ADMIN_EMAIL` is unique, so whoever held it moves. */
-async function entitled() {
-  const id = randomUUID();
-  await sql(`UPDATE "user" SET email = id || '@example.test' WHERE email = $1`, [ADMIN_EMAIL]);
-  await sql(`INSERT INTO "user" (id, name, email, "emailVerified") VALUES ($1, $1, $2, true)`, [
-    id,
-    ADMIN_EMAIL,
-  ]);
-  return id;
-}
+const entitled = () => entitledAccount(context.database.url);
 
 /** An enrolled Burrow row, as the device-code poll writes one. */
 async function burrowRow(userId: string) {
@@ -223,7 +215,8 @@ async function signedIn(burrowToken: string) {
   return { authenticator, sessionToken: signed.json.sessionToken as string };
 }
 
-const burrowUrl = (token: string) => `${wsBase}${WS_ROUTES.burrow}?${WS_TOKEN_PARAM}=${token}`;
+const burrowUrl = () => `${wsBase}${WS_ROUTES.burrow}`;
+const burrowHeaders = (token: string) => ({ Authorization: `Bearer ${token}` });
 const clientUrl = (token: string) => `${wsBase}${WS_ROUTES.client}?${WS_TOKEN_PARAM}=${token}`;
 
 type FrameSocket = ReturnType<typeof openFrameSocket>;
@@ -243,6 +236,14 @@ function closeAll() {
   opened.clear();
 }
 
+/** A Burrow's next frame but a sweep's nudge, whose order against a teardown is the row reads'. */
+async function routed(burrow: FrameSocket) {
+  for (;;) {
+    const frame = await burrow.take();
+    if (frame.t !== "passkeys-changed") return frame;
+  }
+}
+
 /** An entitled account, signed in, with the parity driver over its sockets. */
 async function account() {
   const userId = await entitled();
@@ -258,9 +259,9 @@ async function account() {
     driver: {
       async connectBurrow() {
         const row = await burrowRow(userId);
-        return { ...row, socket: await open(burrowUrl(row.burrowToken)) };
+        return { ...row, socket: await open(burrowUrl(), { headers: burrowHeaders(row.burrowToken) }) };
       },
-      reconnectBurrow: (burrowToken: string) => open(burrowUrl(burrowToken)),
+      reconnectBurrow: (burrowToken: string) => open(burrowUrl(), { headers: burrowHeaders(burrowToken) }),
       openClient,
       async connectClient() {
         const ws = openClient();
@@ -352,14 +353,18 @@ test("each upgrade resolves its token and Origin first, and hands the object onl
     return { status: response.status, json: await response.json() };
   };
   // A Burrow socket carries no Origin: a browser page always sends one.
-  expect(await refusal(burrowUrl(burrowToken), POCKET.headers)).toEqual({
+  expect(await refusal(burrowUrl(), { ...POCKET.headers, ...burrowHeaders(burrowToken) })).toEqual({
     status: 403,
     json: { error: "forbidden" },
   });
   for (const token of ["", "short", randomSecret()])
-    expect(await refusal(`${origin}${WS_ROUTES.burrow}?${WS_TOKEN_PARAM}=${token}`), token).toEqual({
+    expect(await refusal(burrowUrl(), burrowHeaders(token)), token).toEqual({
       status: 401,
       json: { error: UNKNOWN_BURROW_TOKEN_ERROR },
+    });
+  for (const headers of [{}, burrowHeaders(burrowToken)])
+    expect(await refusal(burrowUrl() + '?token=' + burrowToken, headers)).toEqual({
+      status: 401, json: { error: UNKNOWN_BURROW_TOKEN_ERROR },
     });
   // A Client socket carries exactly this origin: no other page's, and not none.
   for (const headers of [{}, { origin: ORIGINS.account }, { origin: `${origin}.evil.test` }] as Record<
@@ -379,8 +384,8 @@ test("each upgrade resolves its token and Origin first, and hands the object onl
   // Admitted, the object hears the account and the Burrow or the session's
   // expiry and token hash, and not one of the caller's headers or its token.
   const before = (await (await owner.room()).probe()).upgrades.length;
-  await open(burrowUrl(burrowToken), {
-    headers: { cookie: "a=b", authorization: "Bearer x", "cf-connecting-ip": "203.0.113.9" },
+  await open(burrowUrl(), {
+    headers: { cookie: "a=b", ...burrowHeaders(burrowToken), "cf-connecting-ip": "203.0.113.9" },
   });
   await open(clientUrl(owner.sessionToken), { headers: { ...POCKET.headers, cookie: "a=b" } });
   const { upgrades, storage } = await (await owner.room()).probe();
@@ -400,7 +405,7 @@ test("each upgrade resolves its token and Origin first, and hands the object onl
 
   // A de-entitled owner opens neither socket; Pocket reads the 401 as expiry.
   await entitled();
-  expect(await refusal(burrowUrl(burrowToken))).toEqual({
+  expect(await refusal(burrowUrl(), burrowHeaders(burrowToken))).toEqual({
     status: 403,
     json: { error: NOT_ENTITLED_ERROR },
   });
@@ -455,7 +460,7 @@ test("routing survives hibernation: across a binding, a replacement, and a pendi
   expect(await second.take(3000)).toEqual({ t: "client-gone", clientId: bound.clientId });
   // The Client of the other session, swept by the same alarm: still routed.
   client.send(e2eClientFrame(first.burrowId, { step: "transport" }));
-  expect(await second.take()).toMatchObject({ step: "transport" });
+  expect(await routed(second)).toMatchObject({ step: "transport" });
 });
 
 test("the alarm is the earliest Client expiry or sweep, at most an hour off; a close leaves it, and the alarm re-arms or clears", async ({
@@ -609,13 +614,6 @@ test("removing a passkey closes its sessions' Client sockets at once; the sweep 
   };
   const removed = await bound(owner.sessionToken);
   const kept = await bound((await signedIn((await burrowRow(owner.userId)).burrowToken)).sessionToken);
-  /** The next frame but a sweep's nudge, whose order against a teardown is the row reads'. */
-  const routed = async () => {
-    for (;;) {
-      const frame = await burrow.take();
-      if (frame.t !== "passkeys-changed") return frame;
-    }
-  };
   const unauthorized = async (ws: FrameSocket) => {
     const closed = await ws.closed;
     return [closed.code, closed.reason];
@@ -643,13 +641,13 @@ test("removing a passkey closes its sessions' Client sockets at once; the sweep 
   expect(await unauthorized(removed.ws)).toEqual([WS_CLOSE_UNAUTHORIZED, WS_CLOSE_UNAUTHORIZED_REASON]);
   expect(await burrow.take()).toEqual({ t: "client-gone", clientId: removed.clientId });
   kept.ws.send(e2eClientFrame(burrowId, { step: "transport" }));
-  expect(await routed()).toMatchObject({ step: "transport", clientId: kept.clientId });
+  expect(await routed(burrow)).toMatchObject({ step: "transport", clientId: kept.clientId });
 
   // Its session deleted with no RPC, as an eviction at the session cap is.
   await sql(`DELETE FROM dormouse_relay_sessions WHERE "userId" = $1`, [owner.userId]);
   await room.fire();
   expect(await unauthorized(kept.ws)).toEqual([WS_CLOSE_UNAUTHORIZED, WS_CLOSE_UNAUTHORIZED_REASON]);
-  expect(await routed()).toEqual({ t: "client-gone", clientId: kept.clientId });
+  expect(await routed(burrow)).toEqual({ t: "client-gone", clientId: kept.clientId });
 
   // The owner loses the entitlement: a Client of a session still live goes too.
   const third = await bound((await signedIn((await burrowRow(owner.userId)).burrowToken)).sessionToken);

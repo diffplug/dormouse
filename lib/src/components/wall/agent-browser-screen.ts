@@ -4,8 +4,6 @@ import { useSyncExternalStore } from 'react';
 import { parseRenderMode, type BrowserAutomationProvider, type SurfaceRenderMode } from 'dor-lib-common/browser-providers';
 import type { BrowserViewportSetting } from 'dor-lib-common/browser-viewports';
 
-export type ScreenState = 'SYNCED' | 'SCALED';
-
 /** Canonical renderer values, one per provider presentation plus the embed
  *  (`dor-lib-common/src/browser-providers.ts`); defaulting belongs to
  *  `resolveRenderMode`. */
@@ -19,30 +17,30 @@ export type BrowserView = 'resize' | 'fixed' | 'popout';
 export const BROWSER_VIEWS: readonly BrowserView[] = ['resize', 'fixed', 'popout'];
 
 /** Capability-first browser display identity shared by pane chrome, the Display
- *  modal, and minimized Doors: a provider's view, or the embed. The automated
- *  modes always carry the robot; the second glyph describes the view. */
-export type BrowserDisplayMode = 'iframe' | `${ProviderAlias}-${BrowserView}`;
+ *  modal, and minimized Doors: a provider's view, the embed, or the native
+ *  webview. The automated modes always carry the robot; the second glyph
+ *  describes the view. */
+export type BrowserDisplayMode = 'iframe' | 'webview' | `${ProviderAlias}-${BrowserView}`;
 
 /** `provider`'s display mode for `view`. */
 export function displayModeFor(provider: BrowserAutomationProvider, view: BrowserView): BrowserDisplayMode {
   return `${provider}-${view}`;
 }
 
-/** The view a display mode presents, or the embed. */
-export function displayView(mode: BrowserDisplayMode): BrowserView | 'iframe' {
-  return mode === 'iframe' ? 'iframe' : mode.slice(mode.lastIndexOf('-') + 1) as BrowserView;
+/** The view a display mode presents, or an undriven renderer. */
+export function displayView(mode: BrowserDisplayMode): BrowserView | 'iframe' | 'webview' {
+  return mode === 'iframe' || mode === 'webview' ? mode : mode.slice(mode.lastIndexOf('-') + 1) as BrowserView;
 }
 
 export function browserDisplayMode(
   snapshot: Pick<ScreenSnapshot, 'renderMode' | 'syncEngaged'>,
 ): BrowserDisplayMode {
-  const { provider, presentation } = parseRenderMode(snapshot.renderMode);
-  if (provider === null) return 'iframe';
-  return displayModeFor(provider, presentation === 'popout' ? 'popout' : snapshot.syncEngaged ? 'resize' : 'fixed');
+  const parsed = parseRenderMode(snapshot.renderMode);
+  if (parsed.provider === null) return parsed.presentation;
+  return displayModeFor(parsed.provider, parsed.presentation === 'popout' ? 'popout' : snapshot.syncEngaged ? 'resize' : 'fixed');
 }
 
 export interface ScreenSnapshot {
-  state: ScreenState;
   /** The surface's current render backend, always supplied — only persisted
    *  params can lack one, and `resolveRenderMode` is the single place that
    *  answers for those. Together with `syncEngaged`, drives the surface's
@@ -50,18 +48,12 @@ export interface ScreenSnapshot {
   renderMode: RenderMode;
   /** The browser's live CSS viewport + inferred device pixel ratio. */
   viewport: { w: number; h: number; dpr: number };
-  /** The pane's CSS pixel size (the canvas render area). */
-  paneCss: { w: number; h: number };
-  /** The Dormouse window's device pixel ratio. */
-  displayDpr: number;
   syncEngaged: boolean;
 }
 
 export interface ScreenActions {
   /** Follow the pane pixel-for-pixel (Dormouse-side behavior, not native). */
   engageSync(): void;
-  /** Issue native `set viewport <w> <h> <dpr>`. */
-  applyViewport(w: number, h: number, dpr: number): void;
   applyViewportSetting?(setting: BrowserViewportSetting): Promise<void>;
   /** Open the screen modal for this surface. */
   openModal(): void;
@@ -298,7 +290,7 @@ export function useAgentBrowserScreenController(id: string): ScreenController | 
 
 const NO_SUBSCRIBE = () => () => {};
 
-/** A controller's live snapshot (SYNCED/SCALED + dims), or null. Re-renders on
+/** A controller's live snapshot (render mode, sync, viewport), or null. Re-renders on
  *  every published snapshot for that controller. */
 export function useAgentBrowserScreenSnapshot(controller: ScreenController | null): ScreenSnapshot | null {
   return useSyncExternalStore(
@@ -308,7 +300,7 @@ export function useAgentBrowserScreenSnapshot(controller: ScreenController | nul
 }
 
 /** A controller's display identity alone, or null: re-renders only when it
- *  changes, never for the pane size every resize frame republishes. */
+ *  changes, never for a viewport change the snapshot also publishes. */
 export function useAgentBrowserDisplayMode(controller: ScreenController | null): BrowserDisplayMode | null {
   return useSyncExternalStore(
     controller ? controller.subscribe : NO_SUBSCRIBE,

@@ -10,12 +10,13 @@ import { flushSync } from 'react-dom';
 import { type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SURFACE_CONTROL_METHODS, WINDOW_CONTROL_METHODS } from 'dor/protocol';
-import { moveSurface } from './wall/surface-move';
+import { adoptSurfaceArrival, moveSurface, requestSurfaceMoveToWindow } from './wall/surface-move';
+import { MoveWorkspaceAction } from './wall/MoveWorkspaceAction';
+import { setOtherWindowWorkspaces } from '../lib/other-window-workspaces';
 import { recordToolDirty, resetToolDirty } from '../lib/tool-dirty-store';
 import { browserLeafMeta, toolLeafMeta } from './wall/lath-wall-engine';
 import { leafTree } from '../lib/lath/model';
 import { WorkspaceWindow } from './WorkspaceWindow';
-import * as clipboard from '../lib/clipboard';
 import { WorkspaceStrip } from './WorkspaceStrip';
 import * as workspaceStore from '../lib/workspace-store';
 import * as workspaceMotion from './workspace-motion';
@@ -23,7 +24,7 @@ import * as uiGeometry from '../lib/ui-geometry';
 import { LATH_MOTION_MS } from '../lib/lath/animator';
 import { closeWorkspaceWithSurfaces, requestWorkspaceClose } from './wall/workspace-lifecycle';
 import * as terminalRegistry from '../lib/terminal-registry';
-import * as helperTerminal from '../lib/helper-terminal';
+import * as auxTerminal from '../lib/aux-terminal';
 import { setPlatform } from '../lib/platform';
 import { FakePtyAdapter } from '../lib/platform/fake-adapter';
 import { getActivitySnapshot, setTerminalActivity } from '../lib/terminal-registry';
@@ -112,33 +113,6 @@ async function render(node = <WorkspaceWindow initialPaneIds={['surface:a']} />)
 }
 
 describe('WorkspaceWindow', () => {
-  it('routes native file drops only to the active Workspace selected pane', async () => {
-    const first = getActiveWorkspaceId();
-    createWorkspace({ id: 'workspace:2', activate: false });
-    const listeners = new Set<(paths: string[]) => void>();
-    Object.assign(fake, {
-      onFilesDropped: (handler: (paths: string[]) => void) => {
-        listeners.add(handler);
-        return () => { listeners.delete(handler); };
-      },
-    });
-    const paste = vi.spyOn(clipboard, 'pasteFilePaths').mockImplementation(() => {});
-    await render();
-    expect(listeners.size).toBe(2);
-    const drop = () => { for (const listener of listeners) listener(['C:/work/example.txt']); };
-    await act(async () => { drop(); });
-    expect(paste.mock.calls).toEqual([['surface:a', ['C:/work/example.txt']]]);
-    paste.mockClear();
-    await act(async () => { setActiveWorkspace('workspace:2'); });
-    const [secondPane] = leafIdsIn('workspace:2');
-    await act(async () => { drop(); });
-    expect(paste.mock.calls).toEqual([[secondPane, ['C:/work/example.txt']]]);
-    paste.mockClear();
-    await act(async () => { setActiveWorkspace(first); });
-    await act(async () => { drop(); });
-    expect(paste.mock.calls).toEqual([['surface:a', ['C:/work/example.txt']]]);
-  });
-
   it('clicking + enters the new terminal in passthrough and moves keyboard focus off the button', async () => {
     const first = getActiveWorkspaceId();
     await render(<><WorkspaceStrip /><WorkspaceWindow initialPaneIds={['surface:a']} /></>);
@@ -792,6 +766,49 @@ describe('WorkspaceWindow', () => {
     expect(handle.surfaceIds()).toEqual([]);
   });
 
+  // One browser, one Surface, across the window (docs/specs/dor-browser.md →
+  // "Managed identity"): a raw `--session` names no key to steer it.
+  it('answers a surface.browser for a session another Workspace shows with that Surface, creating none', async () => {
+    const first = getWorkspacesSnapshot().workspaces[0].id;
+    const browser = vi.fn(async () => ({ ok: true, stream: 4321, headed: false }));
+    Object.assign(fake, { browserProviders: ['agent-browser', 'playwright'], browser });
+    await render();
+    await act(async () => { createWorkspace({ id: 'workspace:2' }); });
+    await flush();
+    const bind = async (workspaceId: string, extra: Record<string, unknown> = {}) => {
+      const handle = getWallHandle(workspaceId)!;
+      const respond = vi.fn();
+      await act(async () => {
+        await handle.handleDorControl({
+          requestId: `bind-${workspaceId}`,
+          method: SURFACE_CONTROL_METHODS.browser,
+          surfaceId: handle.surfaceIds()[0],
+          params: { provider: 'playwright', session: 'shared', cwd: '/repo', ...extra },
+          respond,
+        });
+      });
+      await flush();
+      return respond.mock.calls[0]?.[0] as { ok: boolean; result: { status: string; surfaceId: string } };
+    };
+
+    const created = await bind('workspace:2');
+    expect(created.ok).toBe(true);
+    expect(created.result.status).toBe('created');
+    expect(getWallHandle('workspace:2')!.surfaceIds()).toContain(created.result.surfaceId);
+    const before = getWallHandle(first)!.surfaceIds().length;
+
+    const again = await bind(first);
+    expect(again.ok).toBe(true);
+    expect(again.result.status).toBe('existing');
+    expect(again.result.surfaceId).toBe(created.result.surfaceId);
+    expect(getWallHandle(first)!.surfaceIds()).toHaveLength(before);
+
+    // A `--from` here routes the request here; the holder answers it without placing anything.
+    const placed = await bind(first, { from: getWallHandle(first)!.surfaceIds()[0] });
+    expect(placed).toMatchObject({ ok: true, result: { status: 'existing', surfaceId: created.result.surfaceId } });
+    expect(getWallHandle(first)!.surfaceIds()).toHaveLength(before);
+  });
+
   it('names each Workspace its own agent-browser session for the same --key', async () => {
     const first = getWorkspacesSnapshot().workspaces[0].id;
     await render();
@@ -816,8 +833,8 @@ describe('WorkspaceWindow', () => {
     // name carries the Workspace's id, its colon scrubbed: a session name is a
     // socket path.
     expect(first).toBe('workspace:1');
-    expect(sessionFor(first)).toBe('dormouse.workspace-1.default');
-    expect(sessionFor('workspace:2')).toBe('dormouse.workspace-2.default');
+    expect(sessionFor(first)).toBe('dormouse_workspace-1_default');
+    expect(sessionFor('workspace:2')).toBe('dormouse_workspace-2_default');
   });
 
   it('keeps a hidden Workspace out of the window keyboard: its kill confirm outlives an Escape next door', async () => {
@@ -1014,7 +1031,7 @@ describe('Surface moves between Workspaces', () => {
     const kill = vi.spyOn(fake, 'killPty');
     const acknowledge = vi.spyOn(fake, 'alertAcknowledge');
     let result;
-    await act(async () => { result = await moveSurface('surface:3', request({ workspace: 'new' })); });
+    await act(async () => { result = await moveSurface('surface:3', request({ workspace: 'workspace-name:new' })); });
     expect(result).toMatchObject({ surfaceId: 'surface:3', workspaceId: 'workspace:2' });
     expect(getWallHandle(source)!.surfaceIds()).toEqual(['surface:b']);
     expect(getWallHandle('workspace:2')!.surfaceIds()).toEqual(['pane-x', 'surface:3']);
@@ -1226,6 +1243,16 @@ describe('Surface moves between Workspaces', () => {
     expect(getWallHandle('workspace:2')!.ownsSurface('frame')).toBe(true);
   });
 
+  it('drops a browser\'s key as it leaves its Workspace, keeping its session', async () => {
+    const source = getActiveWorkspaceId();
+    createWorkspace({ id: 'workspace:2', activate: false });
+    const meta = browserLeafMeta('default', { surfaceType: 'browser', renderMode: 'iframe', url: 'http://localhost:3000/', session: 'dormouse_workspace-1_default', key: 'default' });
+    await render(<><WorkspaceStrip /><WorkspaceWindow initialPlans={{ [source]: { restoredLathLayout: { version: 1, tree: leafTree('web'), leafMeta: { web: meta } } }, 'workspace:2': { initialPaneIds: ['pane-x'] } }} /></>);
+    const prepared = getWallHandle(source)!.prepareSurfaceMove('web');
+    expect(prepared.meta.params?.key).toBeUndefined();
+    expect(prepared.meta.params?.session).toBe('dormouse_workspace-1_default');
+  });
+
   /** A source holding only a plain iframe, beside two terminal Workspaces. */
   async function iframeWalls() {
     const source = getActiveWorkspaceId();
@@ -1355,6 +1382,64 @@ describe('Surface moves between Workspaces', () => {
     await act(async () => { settleConfirmation(getWorkspaceUiSnapshot().confirmation!, false); expect(await pending).toBeNull(); });
     expect(getWallHandle(source)!.ownsSurface('frame')).toBe(true);
   });
+  describe('into another Window', () => {
+    const arrival = (source: string) => ({ surfaceId: 'surface:a', workspaceId: 'workspace:9', from: source });
+    afterEach(() => setOtherWindowWorkspaces([]));
+
+    it('lists other Windows under their own headers and carries the Surface there in a background Workspace', async () => {
+      const transferWorkspace = vi.fn(async () => {});
+      Object.assign(fake, { transferWorkspace });
+      setOtherWindowWorkspaces([{ window: 'ws-2', workspaces: [{ id: 'workspace:9', name: 'far' }] }]);
+      const source = await twoWalls();
+      await act(async () => { root.render(<><WorkspaceStrip /><WorkspaceWindow initialPlans={{ [source]: { initialPaneIds: ['surface:a', 'surface:b'] }, 'workspace:2': { initialPaneIds: ['pane-x'] } }} /><MoveWorkspaceAction id="surface:a" sourceId={source} /></>); });
+      const select = container.querySelector<HTMLSelectElement>('select[aria-label="Move to workspace"]')!;
+      expect([...select.querySelectorAll('optgroup')].map(group => group.label)).toEqual(['This window', 'window:ws-2']);
+      await act(async () => {
+        select.value = 'ws-2 workspace:9';
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+      });
+      await flush();
+      const hop = (transferWorkspace.mock.calls[0] as unknown[])[0] as string;
+      expect(transferWorkspace).toHaveBeenCalledWith(hop, 'ws-2', { surfaceArrival: arrival(source) });
+      expect(getWallHandle(hop)!.surfaceIds()).toEqual(['surface:a']);
+      // Nothing follows the hop: the destination Window activates its own.
+      expect(getActiveWorkspaceId()).toBe(source);
+    });
+
+    it('returns the Surface to its source when the transfer is handed back', async () => {
+      Object.assign(fake, { transferWorkspace: vi.fn(async () => { throw new Error('target closed'); }) });
+      const source = await twoWalls();
+      await act(async () => { requestSurfaceMoveToWindow('surface:a', 'ws-2', 'workspace:9'); });
+      await flush();
+      expect(getWallHandle(source)!.surfaceIds()).toContain('surface:a');
+      expect(getWorkspacesSnapshot().workspaces.map(workspace => workspace.id)).toEqual([source, 'workspace:2']);
+      expect(getWorkspaceUiSnapshot().moveError).toEqual({ id: source, reason: 'target closed' });
+    });
+
+    it('takes a sole Surface, and the destination Window moves it on into the picked Workspace', async () => {
+      const transferWorkspace = vi.fn(async () => {});
+      Object.assign(fake, { transferWorkspace });
+      const source = await twoWalls(['surface:a']);
+      await act(async () => { requestSurfaceMoveToWindow('surface:a', 'ws-2', 'workspace:9'); });
+      await flush();
+      const hop = (transferWorkspace.mock.calls[0] as unknown[])[0] as string;
+      expect(getWorkspacesSnapshot().workspaces.map(workspace => workspace.id)).toEqual(['workspace:2', hop]);
+      // The destination's leg, played here with workspace:2 as the destination.
+      await act(async () => { await adoptSurfaceArrival({ ...arrival(source), workspaceId: 'workspace:2' }, hop); });
+      expect(getWallHandle('workspace:2')!.surfaceIds()).toEqual(['pane-x', 'surface:a']);
+      expect(getWorkspacesSnapshot().workspaces.map(workspace => workspace.id)).toEqual(['workspace:2']);
+      expect(getActiveWorkspaceId()).toBe('workspace:2');
+    });
+
+    it('leaves an arrival it cannot move on in its carrier, shown with the reason', async () => {
+      const source = await twoWalls(['surface:a']);
+      await act(async () => { setActiveWorkspace('workspace:2'); });
+      await act(async () => { await adoptSurfaceArrival(arrival('workspace:7'), source); });
+      expect(getWallHandle(source)!.surfaceIds()).toEqual(['surface:a']);
+      expect(getActiveWorkspaceId()).toBe(source);
+      expect(getWorkspaceUiSnapshot().moveError?.id).toBe(source);
+    });
+  });
 });
 
 describe('Reopen a closed Workspace', () => {
@@ -1463,10 +1548,10 @@ describe('Labs: a Workspace close that would ask, kept pending', () => {
     expect(getPendingKills().map(kill => [kill.kind, kill.id, kill.title])).toEqual([['workspace', 'workspace:2', 'build']]);
     const listed = await new Promise<{ ok: boolean; error?: string }>(resolve => {
       act(() => { window.dispatchEvent(new CustomEvent('dormouse:control-request', { detail: {
-        method: SURFACE_CONTROL_METHODS.list, params: { workspace: 'build' }, respond: resolve,
+        method: SURFACE_CONTROL_METHODS.list, params: { workspace: 'workspace-name:build' }, respond: resolve,
       } })); });
     });
-    expect(listed).toEqual({ ok: false, error: "workspace 'build' is a pending kill" });
+    expect(listed).toEqual({ ok: false, error: "workspace 'workspace-name:build' is a pending kill" });
   });
 
   it('refuses dor commands into its hidden Wall, by a member\'s id or from a member', async () => {
@@ -1492,6 +1577,20 @@ describe('Labs: a Workspace close that would ask, kept pending', () => {
     expect(leafIdsIn('workspace:2')).toEqual(leaves);
   });
 
+  it('selects the restored Workspace\'s tab', async () => {
+    createWorkspace({ id: 'workspace:2', name: 'build', activate: false });
+    createWorkspace({ id: 'workspace:3', activate: false });
+    const onEvent = vi.fn();
+    await render(<><WorkspaceStrip /><WorkspaceWindow initialPaneIds={['surface:a']} onEvent={onEvent} /></>);
+    await act(async () => { requestWorkspaceClose('workspace:2'); });
+    await flush();
+    onEvent.mockClear();
+    await act(async () => { restorePendingKill(pendingKillKey('workspace', 'workspace:2')); });
+    await flush();
+    const selections = onEvent.mock.calls.map(([event]) => event).filter((event) => event.type === 'selectionChange');
+    expect(selections.at(-1)).toEqual({ type: 'selectionChange', id: 'workspace:2', kind: 'workspace' });
+  });
+
   it('brings a pending Workspace back first when restoring a Surface pended inside it', async () => {
     const first = getActiveWorkspaceId();
     createWorkspace({ id: 'workspace:2', name: 'build' });
@@ -1511,9 +1610,9 @@ describe('Labs: a Workspace close that would ask, kept pending', () => {
     expect(leafIdsIn('workspace:2')).toContain(leaf);
   });
 
-  it('asks as before, pending nothing, when a member\'s helper runs a command', async () => {
-    vi.spyOn(helperTerminal, 'getHelper').mockImplementation(id => /^surface:/.test(id) ? { id: 'surface:helper', parentId: id } : undefined);
-    vi.spyOn(helperTerminal, 'helperHasWork').mockResolvedValue(true);
+  it('asks as before, pending nothing, when a member\'s aux terminal runs a command', async () => {
+    vi.spyOn(auxTerminal, 'getAux').mockImplementation(id => /^surface:/.test(id) ? { id: 'surface:aux', parentId: id } : undefined);
+    vi.spyOn(auxTerminal, 'auxHasWork').mockResolvedValue(true);
     createWorkspace({ id: 'workspace:2', name: 'build', activate: false });
     await render(<><WorkspaceStrip /><WorkspaceWindow initialPaneIds={['surface:a']} /></>);
     await act(async () => { requestWorkspaceClose('workspace:2'); });
@@ -1548,7 +1647,7 @@ describe('Labs: a Workspace close that would ask, kept pending', () => {
     const drain = finalizePendingKills(undefined, { teardown }).then(() => { drained = true; });
     await act(async () => { await Promise.resolve(); });
     expect(drained).toBe(false);
-    await act(async () => { answer('helper has work'); await drain; });
+    await act(async () => { answer('aux terminal has work'); await drain; });
     await flush();
     expect(getWorkspacesSnapshot().workspaces.map(ws => ws.id)).toEqual(
       teardown ? [first, 'workspace:3'] : [first, 'workspace:2', 'workspace:3'],

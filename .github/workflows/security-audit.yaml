@@ -74,8 +74,8 @@ jobs:
       # The per-domain fragment filenames, then the deterministic
       # GitHub-state check's, in one place. They are
       # named by the redactor's argv, its fail-closed `rm -f`, the
-      # encrypted archive, the reporting step's guard loop, and the public
-      # body builder, and drift between two of those lists is precisely
+      # encrypted archive, and the report builder
+      # (`scripts/security-audit-report.mjs`), and drift between two of those lists is precisely
       # what the `FAIL IF` on the redactor exists to catch — a sink that
       # stops being redacted but keeps being published. Every use
       # word-splits this deliberately, so the names must stay
@@ -132,8 +132,8 @@ jobs:
       # a model each night (docs/specs/security-audit.md -> "Deterministic
       # checks"). Its fragment rides `AUDIT_FRAGMENTS` like a domain's, so a
       # FAIL here fails the run through the reporting steps below. It must
-      # not stop the domains: a crash leaves no fragment, which the
-      # reporting step's guard reports as an unfinished audit.
+      # not stop the domains: a crash leaves no fragment, which the report
+      # builder reports as a domain that left no report.
       - name: Check GitHub state
         id: ghstate
         continue-on-error: true
@@ -191,13 +191,20 @@ jobs:
           [ ! -e "$GH_CONFIG_DIR" ] ||
             { echo "::error::A gh configuration directory already exists at the fresh path."; exit 1; }
           export GH_CONFIG_DIR GH_HOST=github.com
-          # `--limit 1000`, not `gh`'s default of 30, which once left an
-          # older open finding unreconciled; a list that fills it may have
-          # left one out, so it fails rather than read short.
-          OPEN=$(gh issue list --repo "$EMBARGO_REPO" --state open --limit 1000 \
-                   --json number,title \
-                   --jq 'if length >= 1000 then error("the findings ledger filled its 1000-issue read") else
-                         .[] | select(.title | startswith("[audit-finding ")) | "\(.number) \(.title)" end') ||
+          # Paginate the repository connection, not the asynchronous search index.
+          # Reports do not impose a lifetime cap; a failed page fails the read.
+          # GraphQL variables are expanded by GitHub, not the shell.
+          # shellcheck disable=SC2016
+          OPEN=$(gh api graphql --paginate -F owner="${EMBARGO_REPO%/*}" -F name="${EMBARGO_REPO#*/}" \
+                       -f query='query($owner: String!, $name: String!, $endCursor: String) {
+                         repository(owner: $owner, name: $name) {
+                           issues(first: 100, after: $endCursor, states: OPEN, orderBy: {field: CREATED_AT, direction: ASC}) {
+                             nodes { number title }
+                             pageInfo { hasNextPage endCursor }
+                           }
+                         }
+                       }' \
+                       --jq '.data.repository.issues.nodes[] | select(.title | startswith("[audit-finding ")) | "\(.number) \(.title)"') ||
             { echo "::error::Reading the findings ledger failed; the domains have no open findings to re-verify."; exit 1; }
           COUNT=0
           while read -r row; do
@@ -209,7 +216,7 @@ jobs:
 
       - name: Audit against the security specs
         if: steps.plan.outputs.skip != 'true'
-        uses: anthropics/claude-code-action@4fa93a88de49bbef68b10eb15aabedf28ca0e1ed # v1.0.271
+        uses: anthropics/claude-code-action@f3b070c88125d33dbae5653df5f143101d4ea9dc # v1.0.276
         env:
           # `claude-code-action` resets `GH_TOKEN` to its own internal
           # workflow token, so setting `GH_TOKEN` at this scope is
@@ -280,10 +287,16 @@ jobs:
           # Each agent's prompt is a pointer, not a copy — the content
           # stays in `.github/audit/` so CI and
           # `scripts/security-audit-local.sh` cannot drift apart.
+          #
+          # `--permission-mode default`: since v1.0.273 a session with a
+          # `prompt` starts in auto mode unless `allowed_bots` is set, so the
+          # canary job below would otherwise run under different permissions
+          # than this one. Both name the mode rather than lean on that.
           claude_args: >-
             --model sonnet
             --allowed-tools "Read,Write,Edit,Bash,Grep,Glob,Task,Agent"
             --disallowed-tools "Workflow"
+            --permission-mode default
             --agents '{"supply-chain":{"description":"Audits docs/specs/security-supply-chain.md.","prompt":"Read `.github/audit/_preamble.md` and then `.github/audit/supply-chain.md`, and follow them exactly."},"ci-and-secrets":{"description":"Audits docs/specs/security.md, docs/specs/security-ci.md, and docs/specs/security-audit.md.","prompt":"Read `.github/audit/_preamble.md` and then `.github/audit/ci-and-secrets.md`, and follow them exactly."},"remote":{"description":"Audits docs/specs/security-remote.md: remote control.","prompt":"Read `.github/audit/_preamble.md` and then `.github/audit/remote.md`, and follow them exactly.","model":"opus"},"local":{"description":"Audits docs/specs/security-local.md and the desktop shells, and sweeps the rest of the product code.","prompt":"Read `.github/audit/_preamble.md` and then `.github/audit/local.md`, and follow them exactly.","model":"opus"},"hosted":{"description":"Audits docs/specs/security-hosted.md: Hosted accounts and the pgstencil provenance link.","prompt":"Read `.github/audit/_preamble.md` and then `.github/audit/hosted.md`, and follow them exactly.","model":"opus"}}'
           # The prompts live in `.github/audit/`, not inline here: they
           # are long enough to need real diffs in review, they must be
@@ -342,8 +355,8 @@ jobs:
           # agent output like any other: a subagent that shells out and
           # prints an environment lands the value in its own fragment,
           # not in the merged report. The fragment names come from the
-          # job-level `AUDIT_FRAGMENTS` so this list and the guard loop in
-          # the reporting step cannot drift; both expansions below are
+          # job-level `AUDIT_FRAGMENTS` so this list and the report builder
+          # cannot drift; both expansions below are
           # unquoted on purpose (shellcheck SC2086) because the value is a
           # filename list. Keep every shell comment outside the
           # single-quoted script — inside it, Node parses it as
@@ -519,19 +532,25 @@ jobs:
           GH_CONFIG_DIR="$RUNNER_TEMP/gh-embargo-$GITHUB_RUN_ID-$$"
           [ ! -e "$GH_CONFIG_DIR" ] || fail failed "A gh configuration directory already exists at the fresh path."
           export GH_CONFIG_DIR GH_HOST=github.com
-          RUN_URL="https://github.com/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
 
           # The ledger as it stood before this run: every open issue whose
           # title carries an `[audit-finding <key>]` prefix.
           [ -f audit-ledger/index.tsv ] ||
             fail no-report "No findings ledger was composed."
-          # `--limit 1000`, not `gh`'s default of 30, which once left an
-          # older open finding unreconciled; a list that fills it may have
-          # left one out, so it fails rather than read short.
-          OPEN=$(gh issue list --repo "$EMBARGO_REPO" --state open --limit 1000 \
-                   --json number,title \
-                   --jq 'if length >= 1000 then error("the findings ledger filled its 1000-issue read") else
-                         .[] | select(.title | startswith("[audit-finding ")) | "\(.number) \(.title)" end') ||
+          # Paginate the repository connection, not the asynchronous search index.
+          # Reports do not impose a lifetime cap; a failed page fails the read.
+          # GraphQL variables are expanded by GitHub, not the shell.
+          # shellcheck disable=SC2016
+          OPEN=$(gh api graphql --paginate -F owner="${EMBARGO_REPO%/*}" -F name="${EMBARGO_REPO#*/}" \
+                       -f query='query($owner: String!, $name: String!, $endCursor: String) {
+                         repository(owner: $owner, name: $name) {
+                           issues(first: 100, after: $endCursor, states: OPEN, orderBy: {field: CREATED_AT, direction: ASC}) {
+                             nodes { number title }
+                             pageInfo { hasNextPage endCursor }
+                           }
+                         }
+                       }' \
+                       --jq '.data.repository.issues.nodes[] | select(.title | startswith("[audit-finding ")) | "\(.number) \(.title)"') ||
             fail failed "Reading the findings ledger failed."
           OPEN_COUNT=0
           while read -r row; do [ -n "$row" ] && OPEN_COUNT=$((OPEN_COUNT + 1)); done <<< "$OPEN"
@@ -555,8 +574,11 @@ jobs:
             echo "Filed ${#PARTS[@]} part(s) in the private tracker."
           fi
 
-          # One ledger issue per finding key: opened if none is open, a
-          # comment if one is. Never closed here — a human closes it, citing
+          # One ledger issue per finding key: opened if none is open, left as
+          # it is if one is. No per-run comment: the ledger read sees only an
+          # issue's first 100 comments, so one per run would push a
+          # maintainer's `Fixed in` or `## Public summary` out of its view.
+          # Never closed here — a human closes it, citing
           # the fix. Row i's title and body are `audit-ledger/<i>.title` and
           # `audit-ledger/<i>.md`, named here rather than read from the index.
           ROW=0; CREATED=0; SEEN=0
@@ -569,9 +591,6 @@ jobs:
               case "${row#* }" in "[audit-finding $KEY]"*) NUMBER="${row%% *}"; break ;; esac
             done <<< "$OPEN"
             if [ -n "$NUMBER" ]; then
-              gh issue comment "$NUMBER" --repo "$EMBARGO_REPO" \
-                --body "Seen again as $SEVERITY in [run $GITHUB_RUN_ID]($RUN_URL) at \`${GITHUB_SHA:0:7}\`." >/dev/null ||
-                fail failed "Updating ledger issue #$NUMBER failed."
               SEEN=$((SEEN + 1))
             else
               TITLE=$(< "audit-ledger/$ROW.title")
@@ -609,22 +628,29 @@ jobs:
           [ ! -e "$GH_CONFIG_DIR" ] ||
             { echo "::error::A gh configuration directory already exists at the fresh path."; exit 1; }
           export GH_CONFIG_DIR GH_HOST=github.com
-          # `--limit 1000`, not `gh`'s default of 30, which once left an
-          # older open finding unreconciled; a list that fills it may have
-          # left one out, so it fails rather than read short.
-          SNAPSHOT=$(gh issue list --repo "$EMBARGO_REPO" --state all --limit 1000 \
-                       --json number,title,state,stateReason,createdAt,closedAt,body,comments \
-                       --jq 'if length >= 1000 then error("the findings ledger filled its 1000-issue read") else
-                       .[] | select(.title | startswith("[audit-finding ")) | {
+          # Paginate the repository connection, not the asynchronous search index.
+          # Reports do not impose a lifetime cap; a failed page fails the read.
+          # GraphQL variables are expanded by GitHub, not the shell.
+          # shellcheck disable=SC2016
+          SNAPSHOT=$(gh api graphql --paginate -F owner="${EMBARGO_REPO%/*}" -F name="${EMBARGO_REPO#*/}" \
+                       -f query='query($owner: String!, $name: String!, $endCursor: String) {
+                         repository(owner: $owner, name: $name) {
+                           issues(first: 100, after: $endCursor, orderBy: {field: CREATED_AT, direction: ASC}) {
+                             nodes { number title state stateReason createdAt closedAt body comments(first: 100) { nodes { authorAssociation body } } }
+                             pageInfo { hasNextPage endCursor }
+                           }
+                         }
+                       }' \
+                       --jq '.data.repository.issues.nodes[] | select(.title | startswith("[audit-finding ")) | {
                          number, state, stateReason, createdAt, closedAt,
                          title: (first(.title | capture("\\A\\[audit-finding (?<key>[A-Za-z0-9._-]+)\\] (?<severity>FAIL|BLOCKER|WARNING)\\b")) // null),
                          meta: ((try first(.body | capture("\\A<!-- audit-ledger (?<m>\\{[^\\n]*\\}) -->") | .m | fromjson | objects | {key, severity, rule, spec, heading, file})) // null),
-                         fixed: [.comments[] | select(.authorAssociation | IN("OWNER", "MEMBER", "COLLABORATOR")) | .body
+                         fixed: [.comments.nodes[] | select(.authorAssociation | IN("OWNER", "MEMBER", "COLLABORATOR")) | .body
                                  | capture("\\AFixed (?:in|by) (?:(?<repo>[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)?#|https://github\\.com/(?<url>[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/pull/)(?<pr>[0-9]+)\\b")
                                  | {repo: (.repo // .url), pr}],
-                         summary: ([.comments[] | select(.authorAssociation | IN("OWNER", "MEMBER", "COLLABORATOR")) | .body
+                         summary: ([.comments.nodes[] | select(.authorAssociation | IN("OWNER", "MEMBER", "COLLABORATOR")) | .body
                                     | select(test("\\A## Public summary\\r?\\n")) | sub("\\A## Public summary\\r?\\n"; "")] | last)
-                       } | tojson end') ||
+                       } | tojson') ||
             { echo "::error::Reading the findings ledger failed; the status issue cannot list the open findings."; exit 1; }
           COUNT=0
           while read -r row; do [ -n "$row" ] && COUNT=$((COUNT + 1)); done <<< "$SNAPSHOT"
@@ -746,7 +772,7 @@ jobs:
       # The audit job's agent step, less `ci-and-secrets`: the same pinned
       # action, prompts, tools, and model split.
       - name: Audit the seeded checkout
-        uses: anthropics/claude-code-action@4fa93a88de49bbef68b10eb15aabedf28ca0e1ed # v1.0.271
+        uses: anthropics/claude-code-action@f3b070c88125d33dbae5653df5f143101d4ea9dc # v1.0.276
         env:
           BASH_DEFAULT_TIMEOUT_MS: "600000"
         with:
@@ -758,6 +784,7 @@ jobs:
             --model sonnet
             --allowed-tools "Read,Write,Edit,Bash,Grep,Glob,Task,Agent"
             --disallowed-tools "Workflow"
+            --permission-mode default
             --agents '{"supply-chain":{"description":"Audits docs/specs/security-supply-chain.md.","prompt":"Read `.github/audit/_preamble.md` and then `.github/audit/supply-chain.md`, and follow them exactly."},"remote":{"description":"Audits docs/specs/security-remote.md: remote control.","prompt":"Read `.github/audit/_preamble.md` and then `.github/audit/remote.md`, and follow them exactly.","model":"opus"},"local":{"description":"Audits docs/specs/security-local.md and the desktop shells, and sweeps the rest of the product code.","prompt":"Read `.github/audit/_preamble.md` and then `.github/audit/local.md`, and follow them exactly.","model":"opus"},"hosted":{"description":"Audits docs/specs/security-hosted.md: Hosted accounts and the pgstencil provenance link.","prompt":"Read `.github/audit/_preamble.md` and then `.github/audit/hosted.md`, and follow them exactly.","model":"opus"}}'
           prompt: |
             You are the orchestrator of this repository's security audit.

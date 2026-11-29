@@ -26,9 +26,9 @@
     "dor-lib-common": "workspace:*",
     "dor-tools-lib": "workspace:*",
     "lexical": "0.48.0",
-    "micromark": "4.0.2",
+    "micromark": "4.0.3",
     "mermaid": "11.17.2",
-    "monaco-editor": "0.58.0-dev-20261108",
+    "monaco-editor": "0.58.0-rc.2",
     "react": "^19.3.0",
     "react-dom": "^19.3.0"
   },
@@ -37,7 +37,7 @@
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "esbuild": "^0.28.2",
-    "jsdom": "^30.0.0",
+    "jsdom": "^31.0.0",
     "typescript": "^7.0.0"
   }
 }

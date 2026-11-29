@@ -55,7 +55,7 @@ After authorization the same Noise session may move off the Relay onto a WebRTC 
 
 **Every byte on the channel is a Noise transport message of the promoted session**: one message per channel frame, raw bytes, the same two `CipherState`s and counters. **Every inbound frame is bounded at `NOISE_MAX_MESSAGE_LENGTH` before decryption**, and a frame over it — or a non-binary message — disposes the session. (rationale)
 
-**The channel is reliable, ordered, and labelled `DIRECT_CHANNEL_LABEL`, and one whose association reports a per-message limit under `NOISE_MAX_MESSAGE_LENGTH` is refused** — all checked before the open is reported, so a refusal is a channel failure, and an answerer refusing before it has answered declines. An unreported limit is not treated as small. **Two gaps are accepted**: a Burrow's polyfill rebuilds every incoming channel with its own defaults, so the offerer's reliability flags never reach the check and there only the label is load-bearing; and the limit is the *remote's* advertised one, so where the two ends disagree a peer that has already switched loses the session. (rationale)
+**The channel is reliable, ordered, and labelled `DIRECT_CHANNEL_LABEL`, and one whose association reports a per-message limit under `NOISE_MAX_MESSAGE_LENGTH` is refused** — all checked before the open is reported, so a refusal is a channel failure. An unreported limit is not treated as small. **Two gaps are accepted**: a Burrow's polyfill rebuilds every incoming channel with its own defaults, so the offerer's reliability flags never reach the check and there only the label is load-bearing; and the limit is the *remote's* advertised one, so where the two ends disagree a peer that has already switched loses the session. (rationale)
 
 **A sender bounds its own queue, in order**, at `MAX_DIRECT_PENDING_FRAMES` / `MAX_DIRECT_PENDING_BYTES` — the pair a receiver's hold uses — and overflow disposes the session.
 
@@ -103,7 +103,7 @@ Requests are correlated by `requestId`, events by `subId` (`RemoteRequest`, `Rem
 
 ### Hello
 
-First exchange on the control channel; establishes version and viewer kind (`HelloParams` / `HelloResult`), and returns the flat `grants` ([Input authority](#input-authority-and-multiple-viewers)). **The Burrow does not *gate* other methods on it** — authorization already happened at connect time, so skipping hello grants nothing.
+First exchange on the control channel (`HelloParams` / `HelloResult`). In v1 only `capabilities` is read: the Burrow ignores `protocolVersion` and `viewer`, answers version 1 and the flat `grants` ([Input authority](#input-authority-and-multiple-viewers)), which no Client reads. **The Burrow does not *gate* other methods on it** — authorization already happened at connect time, so skipping hello grants nothing.
 
 **`capabilities.frames` decides what the directory names**: the Burrow lists browser entries and `browser` fields only to a session whose latest hello declared it, re-listing when a hello changes that. `HelloResult.frames` says the Burrow serves the tunnel.
 
@@ -111,7 +111,7 @@ Reserved: further `capabilities` fields (screencast formats, window support) lan
 
 ## Directory (the phone's picker)
 
-**Must list registered terminal Surfaces, excluding helper Sessions.** A Tool remains listed through its terminal even while showing its browser capability. **Must list an embedded page — an `http:` page on this machine the iframe renderer shows, for a browser Surface or a serving Tool — as `browser`**, on the browser Surface's own `type: 'browser'` entry or on the Tool's terminal entry, read off the chrome both renderers register. `directory.watch` subscribes without attaching; `DirectoryEntry` / `DirectorySnapshot` own the payload. Thumbnails are staged ([Future](#future)).
+**Must list registered terminal Surfaces, excluding aux terminal Sessions.** A Tool remains listed through its terminal even while showing its browser capability. **Must list an embedded page — an `http:` page on this machine the iframe renderer or a pane webview shows, for a browser Surface or a serving Tool — as `browser`**, on the browser Surface's own `type: 'browser'` entry or on the Tool's terminal entry, read off the chrome every renderer registers. `directory.watch` subscribes without attaching; `DirectoryEntry` / `DirectorySnapshot` own the payload. Thumbnails are staged ([Future](#future)).
 
 **Must list every Workspace's terminals, hidden ones included; `workspace` names an entry's Workspace only where its `ref`, the Workspace id, is unique across the Burrow's Windows** (standalone; VS Code sends none; rationale). **Entries arrive in each Window's strip order** (rationale); `active` marks the Workspace that Window shows. **A Client must list entries without `workspace` as before.**
 
@@ -139,23 +139,26 @@ Source of truth: `RemoteApiSession` in `lib/src/remote/burrow/remote-api.ts`, `l
 
 Replicated, not screencast: the client renders its own xterm from the same data the burrow UI consumes. **That is the *processed* stream** — Dormouse-owned sequences parsed, stripped, and answered at the Burrow; renderer-owned ones remain, and every renderer parses them for itself ([terminal-escapes.md](./terminal-escapes.md)).
 
-**The Burrow discards terminal reports arriving from a remote session** — the owner's xterm is the sole reply authority for renderer-owned queries (device attributes, DSR/CPR, window ops, XTSMGRAPHICS, cell size, kitty graphics responses). **A mirror renders and may take size authority, but never answers.** (rationale) Only a chunk wholly made of report shapes is discarded, so keystrokes and pastes never are (`inputIsReplayTerminalReport` in `lib/src/lib/terminal-report-filter.ts`).
+**The Burrow discards terminal reports arriving from a remote session** — the owner's xterm is the sole reply authority for renderer-owned queries (device attributes, DSR/CPR, window ops, XTSMGRAPHICS, cell size, kitty graphics responses). **A mirror renders and may take size authority, but never answers.** (rationale) Only a chunk wholly made of report shapes is discarded, so keystrokes and pastes are not, except a modified F3 (`CSI 1;<mod>R`), which is a cursor report byte for byte (`inputIsReplayTerminalReport` in `lib/src/lib/terminal-report-filter.ts`).
 
 **The unit of processed output is a projection pair, never a bare string.** `terminal.data` carries `bytes` — the renderer projection — and `text`, the same chunk with string-control payloads removed; **`text` omitted means identical to `bytes`, present is authoritative, empty included** (rationale). Additive on protocol-v1. The same pair crosses every Burrow seam as `ProcessedPtyChunk` and arrives as `PtyDataDetail`, so a Client's text consumers read what the Burrow's own do.
 
 **One `terminal.data` never approaches the 1 MiB application-message cap**: the owner bounds what it feeds the parser, so **both** projections plus their framing stay inside `MAX_APP_MESSAGE_LENGTH` without a rechunker on this path ([terminal-escapes.md](./terminal-escapes.md) → "Parsing location"). **A message over the cap is dropped, not truncated**, so that bound is all that keeps a Client from losing a chunk mid-stream.
 
+**An attachment's reads may join into one `terminal.data`, never reorder**: bytes unchanged, ahead of anything sent later, one chunk or well under the cap (rationale).
+
 Source of truth: `TerminalDataEvent` in `remote-lib-common/src/remote/wire.ts`, `ProcessedPtyChunk` in `lib/src/lib/processed-pty-stream.ts`, `PtyDataDetail` in `lib/src/lib/platform/types.ts`.
 
 #### Attach is the resize
 
-**Attach carries the client's dimensions, and there is no snapshot transfer** (rationale):
+**Attach carries the client's dimensions, returning the program's modes, never a snapshot** (rationale):
 
 1. Client attaches with `{ cols, rows }`.
 2. Burrow resizes through the owning xterm's resize path (last-attach-wins); the resulting `SIGWINCH` repaint is what fills the client's screen. (rationale)
 3. **If the requested size equals the current size**, the Burrow requests an owner-managed **PTY-only** repaint, the xterm staying at the requested size.
+4. The reply carries the program's modes as the owner's terminal holds them (`TerminalModes`). **A Client must put its terminal into every one, the defaults included, before the attachment's first `terminal.data`**: the repaint never sends them again.
 
-Source of truth: `resize` in `standalone/sidecar/pty-core.js`, shared by both hosts.
+Source of truth: `resize` in `standalone/sidecar/pty-core.js`, shared by both hosts; `readTerminalModes` and `terminalModesReplay` in `lib/src/lib/terminal-modes.ts`.
 
 **Normal-screen history does not regenerate on resize** and is absent from the shipped protocol (see [Future](#future): in-flight replay, then semantic scrollback).
 
@@ -194,7 +197,7 @@ Source of truth: `lib/src/remote/burrow/peer-surfaces.ts` (the owner's half), `t
 `surface.close` closes a Tool or an embedded page as the person at the Burrow would: Client→Burrow, on a session whose hello declared `capabilities.frames`. The Burrow's window decides, and what it needs of the person comes back for the Client to ask.
 
 - **Must close only a Tool or an embedded page, refusing a terminal whatever consent came**, the owning Wall judging by the Surface's kind.
-- **Must decide in the kill gesture's order, with its refusals and prompts in their words** (`docs/specs/reopen.md` -> "The rule", `docs/specs/layout.md` -> "Kill confirmation", `docs/specs/dor-tool.md` -> "Closing unsaved Tools"): a transfer or a helper's running work refuses, a close that must confirm answers `confirm`, unsaved edits answer `unsaved`, and anything else closes. Consent answers a prompt and skips no refusal.
+- **Must decide in the kill gesture's order, with its refusals and prompts in their words** (`docs/specs/reopen.md` -> "The rule", `docs/specs/layout.md` -> "Kill confirmation", `docs/specs/dor-tool.md` -> "Closing unsaved Tools"): a transfer or an aux terminal's running work refuses, a close that must confirm answers `confirm`, unsaved edits answer `unsaved`, and anything else closes. Consent answers a prompt and skips no refusal.
 - **A close must reach one window's copy**, and close nothing when no owner answers (`docs/specs/vscode.md` -> "Peer surfaces").
 - **Must leave a reopen record as the gesture does**, and log `closed` in the access log.
 - **A Client must ask about its own copy's unsaved edits first, and hold that page still until the close ends**, since the Burrow cannot see them: a frame is its own document.
@@ -206,7 +209,7 @@ Source of truth: `SurfaceCloseParams` in `remote-lib-common/src/remote/wire.ts`;
 
 ## Frames
 
-A Client shows an embedded page by framing it at an origin of its own, the *frame origin*, and carrying every request that page makes over this session. The Burrow answers each through a lease on the iframe proxy a local pane frames (`docs/specs/dor-browser.md` -> "Iframe Renderer"), so the proxy's upstream pinning, header rewriting, shim, and error pages apply unchanged. A frame is its own document: nothing the Burrow's pane holds — scroll, form state, a Tool's unsaved edits — crosses.
+A Client shows an embedded page by framing it at an origin of its own, the *frame origin*, and carrying every request that page makes over this session. The Burrow answers each through a lease on the iframe proxy, as a local iframe pane frames it, whatever the laptop renders it with (`docs/specs/dor-browser.md` -> "Iframe Renderer"), so the proxy's upstream pinning, header rewriting, shim, and error pages apply unchanged. A frame is its own document: nothing the Burrow's pane holds — scroll, form state, a pane webview's sign-ins, a Tool's unsaved edits — crosses.
 
 - **Must open a frame only at the page its surface embeds when asked**, never at a URL the Client names; the Client's page then requests any path on that grant's one upstream. **Must refuse a `frame.open` whose `pageOrigin` is no longer that page's origin**: the frame origin holds the storage of the page the Client named, and another page must not inherit it (rationale).
 - **Must open a frame only once the direct path carries both directions**, refusing `frame.open` before then and on a session that stays relayed (rationale). The switch is one-way, so a frame never outlives its path. A relayed session's directory still lists its pages, so a Client can say why they do not open.
@@ -379,7 +382,7 @@ surface.split    surface.ensure    surface.send
 surface.kill     surface.read      surface.focus
 ```
 
-These are the methods the dor CLI speaks today; the remote API reuses their request/response shapes so one Burrow handler dispatches both.
+All but `surface.focus`, which is new, are methods the dor CLI speaks today; the remote API reuses their request/response shapes so one Burrow handler dispatches both.
 
 **Window lease.** A VR session may request `window.lease { windowRef }`, declaring itself that Window's primary display. Sizing needs no lease — last-attach-wins already hands VR the panes it displays — so the lease is presentational: that Window tethers wholesale instead of pane by pane, and panes created in it while the lease is held open tethered to the leaseholder. One lease per Window; the Burrow user can always reclaim it locally. Phones never need it.
 
@@ -395,7 +398,7 @@ Browser surfaces can produce audio; VR will want it (spatial, per-panel).
 
 ### QoS hardening (phone-first, orthogonal to the stages above)
 
-* Terminal output is already coalesced burrow-side; the remote stream should add a per-session byte budget with tail-drop + resync (an implicit re-attach: repaint via resize) rather than unbounded buffering on a bad link.
+* A terminal burst the direct path cannot drain ends the session; the remote stream should add a per-session byte budget with tail-drop + resync (an implicit re-attach: repaint via resize) rather than unbounded buffering on a bad link.
 * Detach on backgrounding: when the phone app/PWA loses visibility, the client detaches streams but keeps the control channel; reattach is one message.
 
 ### Open questions

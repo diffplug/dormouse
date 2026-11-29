@@ -27,19 +27,20 @@ import type {
   ControlClient,
   ParseResult,
 } from './types.js';
-import { callerWorkingDirectory, errorMessage, fail, requireControlClient, workspaceParam } from './shared.js';
+import { BROWSER_UNBOUND_EXIT, callerWorkingDirectory, errorMessage, fail, requireControlClient, workspaceParam, workspaceRefParser } from './shared.js';
 import { inferredHttpUrl, isSpecialOpenTarget, isSurfaceOpenTarget, resolveSurfaceOpenTarget } from './open-target.js';
 import { callerWslDistro, linuxPathText, windowsPathArgs, type PathArgs } from './wsl-paths.js';
 
-const KEY_PATTERN = /^[A-Za-z0-9._-]+$/;
+const KEY_PATTERN = /^[A-Za-z0-9_-]+$/;
 
 /** The three identity flags dor intercepts, in the order they are reported when
  *  more than one is given. */
 const IDENTITY_FLAGS = ['--key', '--session', '--surface'] as const;
 
 /** Every flag dor takes out of the forwarded argv: the identities plus the
- *  container, which names a Workspace rather than a browser. */
-const INTERCEPTED_FLAGS = [...IDENTITY_FLAGS, '--workspace'] as const;
+ *  container and the placement reference, which name a Workspace and a
+ *  neighbor rather than a browser. */
+const INTERCEPTED_FLAGS = [...IDENTITY_FLAGS, '--workspace', '--from'] as const;
 type InterceptedFlag = (typeof INTERCEPTED_FLAGS)[number];
 
 /** How the browser was named: a raw session known CLI-side, a managed `--key`
@@ -47,7 +48,7 @@ type InterceptedFlag = (typeof INTERCEPTED_FLAGS)[number];
  *  resolves — exactly one of the three, by construction. `key` rides along only
  *  when it named the session: a raw or surface-addressed session may be
  *  GUI-minted, which no key names. */
-export type ResolvedSessionFlags = { rest: string[]; workspace?: string } & (
+export type ResolvedSessionFlags = { rest: string[]; workspace?: string; focus?: boolean; from?: string } & (
   | { session: string; key?: undefined; surface?: undefined }
   | { key: string; session?: undefined; surface?: undefined }
   | { surface: string; session?: undefined; key?: undefined }
@@ -59,9 +60,24 @@ export function extractSessionFlags(
 ): ParseResult<ResolvedSessionFlags> {
   const values = new Map<InterceptedFlag, string>();
   const rest: string[] = [];
+  let focus: boolean | undefined;
 
   for (let index = 0; index < args.length; index += 1) {
     const arg = args[index] ?? '';
+    // The providers take their options after the command, so dor's are read
+    // anywhere until a bare `--`; it and the rest forward verbatim.
+    if (arg === '--') {
+      rest.push(...args.slice(index));
+      break;
+    }
+    // The one boolean: `--focus`, or `--focus=true|false`, never a separate value.
+    if (arg === '--focus' || arg.startsWith('--focus=')) {
+      const value = arg === '--focus' ? 'true' : arg.slice('--focus='.length);
+      if (value !== 'true' && value !== 'false') return { ok: false, message: `--focus takes true or false, not '${value}'` };
+      if (focus !== undefined) return { ok: false, message: '--focus may be given only once' };
+      focus = value === 'true';
+      continue;
+    }
     const spells = (name: string) => arg === name || arg.startsWith(`${name}=`);
     const flag = INTERCEPTED_FLAGS.find(spells) ?? (sessionAliases.some(spells) ? '--session' : undefined);
     if (!flag) {
@@ -76,7 +92,7 @@ export function extractSessionFlags(
       value = args[index + 1];
       index += 1;
     }
-    if (!value || value.startsWith('-')) {
+    if (value === undefined || value === '') {
       return { ok: false, message: `${flag} requires a value` };
     }
     // As stricli refuses a repeated flag: which one wins is never a question.
@@ -99,9 +115,15 @@ export function extractSessionFlags(
     return { ok: false, message: `--key must match ${KEY_PATTERN} (it becomes part of ${sessionNoun})` };
   }
 
-  const workspace = workspaceParam(values.get('--workspace'));
+  const workspaceValue = values.get('--workspace');
+  if (workspaceValue !== undefined) {
+    try { workspaceRefParser(workspaceValue); }
+    catch (error) { return { ok: false, message: errorMessage(error) }; }
+  }
+  const workspace = { ...workspaceParam(values.get('--workspace')), ...(values.has('--from') ? { from: values.get('--from')! } : {}), ...(focus === undefined ? {} : { focus }) };
 
   const surface = values.get('--surface');
+  if (surface !== undefined && values.has('--from')) return { ok: false, message: '--from and --surface are mutually exclusive' };
   if (surface !== undefined) return { ok: true, value: { surface, rest, ...workspace } };
 
   const session = values.get('--session');
@@ -155,8 +177,8 @@ export async function resolveOpenTargetArgs(
     const client = requireControlClient(options);
     if (client instanceof Error) return { ok: false, message: client.message };
     const resolved = await resolveSurfaceOpenTarget(raw, client, workspace);
-    if (!resolved.ok) return resolved;
-    url = resolved.value;
+    if (resolved instanceof Error) return { ok: false, message: resolved.message };
+    url = resolved;
   } else {
     // A schemeless :port / host:port needs no host round trip. isSpecialOpenTarget
     // matched a non-surface target, so inference here always succeeds; leave argv
@@ -213,12 +235,16 @@ export interface BrowserCliDescriptor {
   projectScoped: boolean;
   /** The guidance printed when the binary is not installed. */
   missingBinaryMessage(binary: string): string;
+  /** The warning a fresh browser's command prints for this `--version`
+   *  output, or '' when the CLI meets the provider's floor. */
+  versionWarning?(versionOutput: string): string;
   /** Where a WSL caller's Linux paths are translated for the Windows CLI. */
   paths: PathArgs;
   /** A test's stand-in for the spawn. */
   exec(options: CliOptions): BrowserExec | undefined;
-  /** The argv that reads the session's stream port once a command has
-   *  succeeded — the browser exists then, so asking starts none — under the
+  /** The argv that reads the session's stream port once a command that may
+   *  bind has succeeded — the browser exists then, so asking starts none
+   *  (verbs that never start one belong in `noBind`) — under the
    *  caller's own environment; the port it prints is handed over with the
    *  bind. Absent when the host reports the port. */
   streamStatus?(session: string, headed?: boolean): string[];
@@ -346,30 +372,49 @@ function playwrightDestination(args: string[]): { blank: string[]; goto: string[
   return { blank, goto };
 }
 
-/** First command after known options; never mistake a flag value for a verb. */
-function nativeCommandIndex(provider: BrowserAutomationProvider, args: string[]): number | undefined {
-  if (provider === 'playwright') {
-    for (let i = 0; i < args.length; i += 1) {
-      const arg = args[i] ?? '';
-      if (!arg.startsWith('-')) return i;
-      const [name] = arg.split('=', 1);
-      if (PLAYWRIGHT_OPEN_VALUE_FLAGS.has(name)) { if (!arg.includes('=')) i += 1; continue; }
-      if (!PLAYWRIGHT_OPEN_BOOLEAN_FLAGS.has(name)) return undefined;
-    }
-    return undefined;
-  }
+/** Native forms that wait on the terminal or never exit. The passthrough prints
+ *  a command's output only once it exits, so through `dor` each would sit
+ *  silent; they are refused instead. `blocks` sees the args after the command. */
+const BLOCKING_FORMS: readonly {
+  provider: BrowserAutomationProvider;
+  command: string;
+  form: string;
+  blocks(args: string[], stdinIsTTY: boolean): boolean;
+}[] = [
+  // A REPL only with no message and a terminal on stdin; piped input runs once.
+  // Read past options as the command itself is found, so the two never
+  // disagree; an unknown option leaves the message's position unknown.
+  { provider: 'agent-browser', command: 'chat', form: 'chat', blocks: (args, tty) => tty && firstPositional('agent-browser', args) === undefined },
+  // An MCP stdio server: its replies are its stdout, and it serves until stdin closes.
+  { provider: 'agent-browser', command: 'mcp', form: 'mcp', blocks: () => true },
+  // `--port` makes the dashboard a blocking HTTP server whose URL is its output.
+  { provider: 'playwright', command: 'show', form: 'show --port', blocks: (args) => args.some((arg) => arg === '--port' || arg.startsWith('--port=')) },
+];
+
+/**
+ * The first positional of `args` after known options, never a flag's value:
+ * `undefined` when there is none, `null` when an unknown option leaves its
+ * position unknown. agent-browser's booleans may carry an explicit `true` or
+ * `false`; Playwright's never do.
+ */
+function firstPositional(provider: BrowserAutomationProvider, args: string[]): number | null | undefined {
+  const playwright = provider === 'playwright';
+  const valueFlags = playwright ? PLAYWRIGHT_OPEN_VALUE_FLAGS : AGENT_BROWSER_VALUE_FLAGS;
+  const booleanFlags = playwright ? PLAYWRIGHT_OPEN_BOOLEAN_FLAGS : AGENT_BROWSER_BOOLEAN_FLAGS;
   for (let i = 0; i < args.length; i += 1) {
     const arg = args[i] ?? '';
     if (!arg.startsWith('-')) return i;
     const [name] = arg.split('=', 1);
-    if (AGENT_BROWSER_VALUE_FLAGS.has(name)) { if (!arg.includes('=')) i += 1; continue; }
-    if (AGENT_BROWSER_BOOLEAN_FLAGS.has(name)) {
-      if (args[i + 1] === 'true' || args[i + 1] === 'false') i += 1;
-      continue;
-    }
-    return undefined;
+    if (valueFlags.has(name)) { if (!arg.includes('=')) i += 1; continue; }
+    if (!booleanFlags.has(name)) return null;
+    if (!playwright && (args[i + 1] === 'true' || args[i + 1] === 'false')) i += 1;
   }
   return undefined;
+}
+
+/** First command after known options; never mistake a flag value for a verb. */
+function nativeCommandIndex(provider: BrowserAutomationProvider, args: string[]): number | undefined {
+  return firstPositional(provider, args) ?? undefined;
 }
 
 function nativeCommand(provider: BrowserAutomationProvider, args: string[]): string | undefined {
@@ -387,14 +432,26 @@ export async function runBrowserCli(d: BrowserCliDescriptor, args: string[], opt
   if (!parsed.ok) return fail(parsed.message);
   const flags = parsed.value;
 
+  // A `--` before the provider's command hides that command from dor, so no
+  // pane would bind (playwright-cli accepts the `--`; agent-browser refuses it).
+  const delimiter = flags.rest.indexOf('--');
+  if (delimiter >= 0 && firstPositional(d.provider, flags.rest.slice(0, delimiter)) === undefined) {
+    return fail(`put -- after the ${d.provider} command, before the values it protects: dor ${d.provider} fill ${d.provider === 'playwright' ? 'e1' : '@e1'} -- --focus`);
+  }
+
   if (flags.rest[0] === 'dor-embed-size') return runEmbedSize(d.provider, flags, options);
   if (flags.rest[0] === 'dor-diagnostics') return runDiagnostics(d.provider, flags, options);
 
   const command = nativeCommand(d.provider, flags.rest);
-  const informational = flags.rest.some((arg) => d.informational.has(arg));
+  // After the `--`, a `--help` is a value the command carries, not a request for help.
+  const informational = (delimiter < 0 ? flags.rest : flags.rest.slice(0, delimiter)).some((arg) => d.informational.has(arg));
   const mayBind = command !== undefined && !d.noBind.has(command) && !informational;
 
   const spec = BROWSER_PROVIDERS[d.provider];
+  // A matched command has an index, so the slice starts after it.
+  const blocking = informational ? undefined : BLOCKING_FORMS.find((row) => row.provider === d.provider && row.command === command
+    && row.blocks(flags.rest.slice(nativeCommandIndex(d.provider, flags.rest)! + 1), options.stdinIsTTY === true));
+  if (blocking) return fail(`dor ${d.provider} ${blocking.form} would show nothing until it exits; run ${spec.defaultBin} ${blocking.form} directly.`);
   const env = options.env ?? {};
   // An empty override is unset, as for the host.
   const defaultBinary = env[spec.binEnv] || spec.defaultBin;
@@ -490,7 +547,9 @@ export async function runBrowserCli(d: BrowserCliDescriptor, args: string[], opt
       if (blank.exitCode !== 0) return fail(`Could not prepare the agent-browser viewport before navigation: ${blank.stderr.trim() || `agent-browser exited ${blank.exitCode}`}`);
       let dpr = launchViewport.dpr;
       if (dpr === undefined) {
-        const ratio = await run([...sessionArgs, ...nativeLaunchOptions, 'eval', 'window.devicePixelRatio']);
+        // Boundaries the user turned on in agent-browser's env or config would
+        // wrap the number in marker lines; the flag overrides both.
+        const ratio = await run([...sessionArgs, ...nativeLaunchOptions, '--content-boundaries', 'false', 'eval', 'window.devicePixelRatio']);
         dpr = ratio.exitCode === 0 ? parseNativeDpr(ratio.stdout) : undefined;
         if (dpr === undefined) return fail('Could not measure agent-browser DPR before navigation');
       }
@@ -509,7 +568,9 @@ export async function runBrowserCli(d: BrowserCliDescriptor, args: string[], opt
       const blank = await run([...sessionArgs, ...navigation.blank], launchEnv);
       if (blank.exitCode !== 0) return fail(`Could not prepare the playwright viewport before navigation: ${blank.stderr.trim() || `playwright exited ${blank.exitCode}`}`);
       const preparedSurface = await client.browserSurface({
-        provider: d.provider, key: flags.key, session: binding.session, cwd: cwd ?? callerCwd,
+        ...(flags.from !== undefined ? { from: flags.from } : {}),
+        focus: flags.focus === true,
+        provider: d.provider, key: flags.key, ...surfaceParam(flags.surface), session: binding.session, cwd: cwd ?? callerCwd,
         ...(binaryPath ? { binaryPath } : {}), ...(fresh && initialViewport ? { initialViewport } : {}),
         ...workspaceParam(flags.workspace),
       });
@@ -537,7 +598,13 @@ export async function runBrowserCli(d: BrowserCliDescriptor, args: string[], opt
   } catch (error) {
     return isMissingBinaryError(error) ? missing() : fail(errorMessage(error));
   }
-  result.stderr = replacedPin + result.stderr;
+  // Once per new browser, so no later command pays for the extra spawn.
+  let outdated = '';
+  if (fresh === true && d.versionWarning) {
+    const version = await run(['--version']).catch(() => undefined);
+    if (version?.exitCode === 0) outdated = d.versionWarning(version.stdout);
+  }
+  result.stderr = replacedPin + outdated + result.stderr;
   if (distro !== undefined && command !== undefined && d.paths.verbs.has(command)) {
     result.stdout = linuxPathText(result.stdout, distro);
     result.stderr = linuxPathText(result.stderr, distro);
@@ -550,8 +617,11 @@ export async function runBrowserCli(d: BrowserCliDescriptor, args: string[], opt
       const statusArgs = d.streamStatus?.(binding.session, mode);
       const wsPort = statusArgs === undefined ? undefined : parseStreamPort((await run([...statusArgs, ...nativeLaunchOptions])).stdout);
       await client.browserSurface({
+        ...(flags.from !== undefined ? { from: flags.from } : {}),
+        focus: flags.focus === true,
         provider: d.provider,
         key: flags.key,
+        ...surfaceParam(flags.surface),
         session: binding.session,
         cwd: cwd ?? callerCwd,
         ...(binaryPath ? { binaryPath } : {}),
@@ -560,10 +630,17 @@ export async function runBrowserCli(d: BrowserCliDescriptor, args: string[], opt
         ...workspaceParam(flags.workspace),
       });
     } catch (error) {
-      result.stderr += `Warning: could not open the Dormouse browser surface: ${errorMessage(error)}\n`;
+      result.exitCode = BROWSER_UNBOUND_EXIT;
+      result.stderr += `Error: the ${d.provider} command succeeded, but Dormouse could not open its browser Surface: ${errorMessage(error)}. The command already ran; do not repeat it blindly.\n`;
     }
   }
   return result;
+}
+
+/** A `--surface` handle rides the bind so the Workspace that holds that
+ *  Surface answers it and reuses its pane, as it answered the resolve. */
+function surfaceParam(surface: string | undefined): { surface?: string } {
+  return surface === undefined ? {} : { surface };
 }
 
 function parseEmbedSize(rest: string[]): ParseResult<{ setting?: BrowserViewportRequest['setting']; json: boolean }> {
@@ -633,9 +710,9 @@ async function runEmbedSize(provider: BrowserAutomationProvider, flags: Resolved
 }
 
 /** The one identity flag `flags` carries, as a request names it. */
-function identityOf(flags: ResolvedSessionFlags): BrowserIdentity {
-  if (flags.key !== undefined) return { key: flags.key };
-  return flags.surface !== undefined ? { surface: flags.surface } : { session: flags.session! };
+function identityOf(flags: ResolvedSessionFlags): BrowserIdentity & { from?: string } {
+  if (flags.key !== undefined) return { ...(flags.from !== undefined ? { from: flags.from } : {}), key: flags.key };
+  return { ...(flags.from !== undefined ? { from: flags.from } : {}), ...(flags.surface !== undefined ? { surface: flags.surface } : { session: flags.session! }) };
 }
 
 /** `dor-diagnostics`: the webview's and the host's record of the browser
@@ -692,6 +769,7 @@ async function resolveBinding(
   }
   try {
     const response = await client.resolveBrowser({
+      ...(flags.from !== undefined ? { from: flags.from } : {}),
       provider: d.provider,
       ...(flags.key === undefined ? { surface: flags.surface } : { key: flags.key, ...(proposed ? { proposed } : {}) }),
       ...workspaceParam(flags.workspace),

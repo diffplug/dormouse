@@ -8,10 +8,10 @@
 //! seeded above every id on disk — so an id never renumbers and never collides
 //! across windows.
 //!
-//! Pure over its own state, like `routing`; `lib.rs` holds the lock and emits.
+//! Pure over its own state, like `routing`; `lib.rs` holds the lock.
 
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value as JsonValue};
+use serde_json::Value as JsonValue;
 use std::collections::HashMap;
 
 /// One Workspace as its window reported it.
@@ -20,15 +20,10 @@ use std::collections::HashMap;
 pub struct Entry {
     pub id: String,
     pub name: String,
-    #[serde(default)]
-    pub active: bool,
 }
 
 #[derive(Debug, Default)]
 pub struct Registry {
-    /// Bumped on every change a window reports; the snapshot carries it so a
-    /// webview drops one that arrives behind a newer one.
-    pub revision: u64,
     /// Window label → its Workspaces in strip order.
     pub windows: HashMap<String, Vec<Entry>>,
 }
@@ -48,37 +43,47 @@ pub fn snapshot_ids(snapshot: &JsonValue) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// Record what `label` holds now. Returns whether anything changed, which is
-/// when the caller broadcasts.
-pub fn report(registry: &mut Registry, label: &str, entries: Vec<Entry>) -> bool {
-    if registry.windows.get(label) == Some(&entries) {
-        return false;
-    }
+/// Record what `label` holds now.
+pub fn report(registry: &mut Registry, label: &str, entries: Vec<Entry>) {
     registry.windows.insert(label.to_string(), entries);
-    registry.revision += 1;
-    true
 }
 
 /// A window is gone, and with it everything it held.
-pub fn forget_window(registry: &mut Registry, label: &str) -> bool {
-    if registry.windows.remove(label).is_none() {
-        return false;
-    }
-    registry.revision += 1;
-    true
+pub fn forget_window(registry: &mut Registry, label: &str) {
+    registry.windows.remove(label);
 }
 
-/// What a `dor` target names: the Workspace id it spells, prefix restored,
-/// and the name it reads as unless it reads as a number. Mirrors
-/// `parseWorkspaceRef` in `dor/src/protocol.ts`, `NUMERIC_WORKSPACE_REF` included:
-/// a number is a digit run with no leading zero, so a Workspace named "007"
-/// stays a name rather than routing as `workspace:7`.
+/// One window's Workspaces, as every window's move picker lists them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct WindowEntries {
+    pub window: String,
+    pub workspaces: Vec<Entry>,
+}
+
+/// Every window's Workspaces, `main` first and then by label number, so each
+/// webview lists its siblings in one order.
+pub fn union(registry: &Registry) -> Vec<WindowEntries> {
+    let mut windows: Vec<WindowEntries> = registry
+        .windows
+        .iter()
+        .map(|(label, entries)| WindowEntries { window: label.clone(), workspaces: entries.clone() })
+        .collect();
+    windows.sort_by_key(|entries| {
+        let label = entries.window.as_str();
+        (label != crate::routing::MAIN_LABEL, crate::routing::ws_index(label).unwrap_or(u64::MAX))
+    });
+    windows
+}
+
+/// Prefixes select exactly one interpretation, matching the CLI and webview.
 fn parse_target(target: &str) -> (String, Option<&str>) {
-    let prefix = crate::ids::Kind::Workspace.prefix();
-    let trimmed = target.trim();
-    let bare = trimmed.strip_prefix(prefix).unwrap_or(trimmed).trim();
-    let numeric = !bare.is_empty() && !bare.starts_with('0') && bare.bytes().all(|b| b.is_ascii_digit());
-    (format!("{prefix}{bare}"), (!numeric).then_some(bare))
+    if let Some(name) = target.strip_prefix("workspace-name:") {
+        return (String::new(), (!name.is_empty()).then_some(name));
+    }
+    let id = target.strip_prefix("workspace:")
+        .filter(|id| !id.is_empty() && !id.chars().any(|c| c.is_whitespace() || c == '\u{feff}'))
+        .map(|_| target.to_string()).unwrap_or_default();
+    (id, None)
 }
 
 /// The window holding the Workspace a `dor` target names, or `None` when no
@@ -102,34 +107,26 @@ pub fn window_of<'a>(registry: &'a Registry, target: &str) -> Option<&'a str> {
     holders.next().is_none().then_some(first)
 }
 
-/// What every webview receives after a change, ordered by label so the strip
-/// menus and `dor list` agree across windows.
-pub fn snapshot(registry: &Registry) -> JsonValue {
-    let mut labels: Vec<&String> = registry.windows.keys().collect();
-    labels.sort();
-    json!({
-        "revision": registry.revision,
-        "windows": labels.iter().map(|label| json!({
-            "label": label,
-            "workspaces": registry.windows[*label].iter().map(|entry| json!({
-                "id": entry.id,
-                "name": entry.name,
-                "active": entry.active,
-            })).collect::<Vec<_>>(),
-        })).collect::<Vec<_>>(),
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
-    fn entry(id: &str, name: &str, active: bool) -> Entry {
+    fn entry(id: &str, name: &str) -> Entry {
         Entry {
             id: id.to_string(),
             name: name.to_string(),
-            active,
         }
+    }
+
+    #[test]
+    fn the_union_lists_main_first_then_by_label_number() {
+        let mut registry = Registry::default();
+        for label in ["ws-10", "ws-2", "main"] {
+            report(&mut registry, label, vec![entry(&format!("workspace:{label}"), "n")]);
+        }
+        let order: Vec<_> = union(&registry).into_iter().map(|entries| entries.window).collect();
+        assert_eq!(order, vec!["main", "ws-2", "ws-10"]);
     }
 
     #[test]
@@ -141,17 +138,12 @@ mod tests {
     }
 
     #[test]
-    fn a_report_bumps_the_revision_only_when_something_changed() {
+    fn a_closed_window_routes_nothing() {
         let mut registry = Registry::default();
-        assert!(report(&mut registry, "main", vec![entry("workspace:2", "A", true)]));
-        assert_eq!(registry.revision, 1);
-        assert!(!report(&mut registry, "main", vec![entry("workspace:2", "A", true)]));
-        assert_eq!(registry.revision, 1);
-        assert!(report(&mut registry, "main", vec![entry("workspace:2", "B", true)]));
-        assert_eq!(registry.revision, 2);
-        assert!(forget_window(&mut registry, "main"));
-        assert!(!forget_window(&mut registry, "main"));
-        assert_eq!(registry.revision, 3);
+        report(&mut registry, "ws-2", vec![entry("workspace:2", "A")]);
+        assert_eq!(window_of(&registry, "workspace:2"), Some("ws-2"));
+        forget_window(&mut registry, "ws-2");
+        assert_eq!(window_of(&registry, "workspace:2"), None);
     }
 
     #[test]
@@ -160,21 +152,21 @@ mod tests {
         report(
             &mut registry,
             "main",
-            vec![entry("workspace:2", "Build", true), entry("workspace:5", "Docs", false)],
+            vec![entry("workspace:2", "Build"), entry("workspace:5", "Docs")],
         );
         report(
             &mut registry,
             "ws-2",
-            vec![entry("workspace:3", "Build", true)],
+            vec![entry("workspace:3", "Build")],
         );
         assert_eq!(window_of(&registry, "workspace:5"), Some("main"));
-        assert_eq!(window_of(&registry, " 3 "), Some("ws-2"));
-        assert_eq!(window_of(&registry, "Docs"), Some("main"));
-        assert_eq!(window_of(&registry, "workspace:Docs"), Some("main"));
+        assert_eq!(window_of(&registry, "workspace:3"), Some("ws-2"));
+        assert_eq!(window_of(&registry, "workspace-name:Docs"), Some("main"));
+        assert_eq!(window_of(&registry, "workspace:Docs"), None);
         // A name two windows use names nothing here: it falls through to the
         // caller's window, which refuses a duplicate of its own and otherwise
         // resolves its own, so a local Workspace wins.
-        assert_eq!(window_of(&registry, "Build"), None);
+        assert_eq!(window_of(&registry, "workspace-name:Build"), None);
         assert_eq!(window_of(&registry, "workspace:9"), None);
         assert_eq!(window_of(&registry, "nope"), None);
     }
@@ -182,44 +174,40 @@ mod tests {
     #[test]
     fn an_exact_id_routes_before_a_name_and_never_as_a_position() {
         let mut registry = Registry::default();
-        report(&mut registry, "main", vec![entry("workspace:abc", "2", true), entry("workspace:def", "2", false)]);
-        report(&mut registry, "ws-2", vec![entry("workspace:2", "abc", true)]);
+        report(&mut registry, "main", vec![entry("workspace:abc", "2"), entry("workspace:def", "2")]);
+        report(&mut registry, "ws-2", vec![entry("workspace:2", "abc")]);
         assert_eq!(window_of(&registry, "workspace:abc"), Some("main"));
-        assert_eq!(window_of(&registry, "def"), Some("main"));
+        assert_eq!(window_of(&registry, "workspace:def"), Some("main"));
         assert_eq!(window_of(&registry, "workspace:2"), Some("ws-2"));
         // The retired spelling names nothing.
         assert_eq!(window_of(&registry, "workspace-2"), None);
     }
 
     #[test]
-    fn a_number_with_a_leading_zero_is_a_name() {
+    fn explicit_names_can_be_numeric() {
         let mut registry = Registry::default();
         report(
             &mut registry,
             "main",
-            vec![entry("workspace:7", "Build", true), entry("workspace:8", "0", false)],
+            vec![entry("workspace:7", "Build"), entry("workspace:8", "0")],
         );
-        report(&mut registry, "ws-2", vec![entry("workspace:9", "007", true)]);
-        // `NUMERIC_WORKSPACE_REF` reads neither as a number, so each routes to
-        // the window holding the Workspace so named, never to `workspace:7`.
-        assert_eq!(window_of(&registry, "007"), Some("ws-2"));
-        assert_eq!(window_of(&registry, "workspace:007"), Some("ws-2"));
-        assert_eq!(window_of(&registry, "0"), Some("main"));
+        report(&mut registry, "ws-2", vec![entry("workspace:9", "007")]);
+        // Names are exact strings, including digits and leading zeroes.
+        assert_eq!(window_of(&registry, "workspace-name:007"), Some("ws-2"));
+        assert_eq!(window_of(&registry, "workspace:007"), None);
+        assert_eq!(window_of(&registry, "workspace-name:0"), Some("main"));
         assert_eq!(window_of(&registry, "+7"), None);
-        assert_eq!(window_of(&registry, "7"), Some("main"));
+        assert_eq!(window_of(&registry, "workspace:7"), Some("main"));
+    }
+    #[test]
+    fn workspace_ref_grammar_matches_the_cli() {
+        let cases: JsonValue = serde_json::from_str(include_str!("../../../dor/test/reference-cases.json")).unwrap();
+        for case in cases["workspaces"].as_array().unwrap() {
+            let input = case["input"].as_str().unwrap();
+            let (id, name) = parse_target(input);
+            assert_eq!(id, case["id"].as_str().unwrap(), "id: {input:?}");
+            assert_eq!(name.unwrap_or(""), case["name"].as_str().unwrap(), "name: {input:?}");
+        }
     }
 
-    #[test]
-    fn the_snapshot_orders_windows_by_label_and_carries_ids() {
-        let mut registry = Registry::default();
-        report(&mut registry, "ws-2", vec![entry("workspace:3", "B", true)]);
-        report(&mut registry, "main", vec![entry("workspace:2", "A", true)]);
-        let snapshot = snapshot(&registry);
-        assert_eq!(snapshot["revision"], 2);
-        assert_eq!(snapshot["windows"][0]["label"], "main");
-        assert_eq!(snapshot["windows"][0]["workspaces"][0]["id"], "workspace:2");
-        assert!(snapshot["windows"][0]["workspaces"][0].get("ref").is_none());
-        assert_eq!(snapshot["windows"][1]["label"], "ws-2");
-        assert_eq!(snapshot["windows"][1]["workspaces"][0]["active"], true);
-    }
 }

@@ -34,7 +34,7 @@ describe("desktop playground layout", () => {
     }
   });
 
-  it("is one vertical split with one horizontal split on the right", () => {
+  it("puts the tutorial beside changelog over ascii-splash", () => {
     expect(validate(DESKTOP_PLAYGROUND_LAYOUT.tree)).toEqual([]);
 
     const frames = layout(DESKTOP_PLAYGROUND_LAYOUT.tree, WALL, OPTS);
@@ -43,11 +43,10 @@ describe("desktop playground layout", () => {
     const splash = frames.get(PANE_SPLASH)!;
 
     expect(main).toMatchObject({ x: 0, y: 0, height: WALL.height });
-    expect(boxed.x).toBe(splash.x);
-    expect(boxed.width).toBe(splash.width);
-    expect(boxed.y).toBe(0);
-    expect(splash.y).toBe(boxed.height + OPTS.gap);
-    expect(boxed.height + OPTS.gap + splash.height).toBe(WALL.height);
     expect(main.width + OPTS.gap + boxed.width).toBe(WALL.width);
+    expect(boxed.y).toBe(0);
+    expect(splash.x).toBe(boxed.x);
+    expect(splash.width).toBe(boxed.width);
+    expect(boxed.height + OPTS.gap + splash.height).toBe(WALL.height);
   });
 });

@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map as JsonMap, Value as JsonValue};
 mod ids;
 mod log_tail;
+mod pane_webview;
 mod panic_policy;
 mod quit_state;
 mod routing;
@@ -14,7 +15,7 @@ mod workspaces;
 mod macos_terminate;
 #[cfg(target_os = "macos")]
 mod macos_siri_affordance;
-use quit_state::{ArrivalQueue, CleanupGate, CloseMachine, QuitAction, QuitIntent, QuitMachine};
+use quit_state::{ArrivalQueue, CloseMachine, QuitAction, QuitIntent, QuitMachine};
 use routing::{Route, RouteView};
 use std::{
     collections::{HashMap, HashSet},
@@ -24,14 +25,14 @@ use std::{
     io::{BufRead, BufReader, Write},
     path::{Path, PathBuf},
     process::Stdio,
-    sync::atomic::{AtomicU64, AtomicUsize, Ordering},
+    sync::atomic::{AtomicBool, AtomicU64, Ordering},
     sync::mpsc,
     sync::{Arc, Mutex, MutexGuard, OnceLock},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use tauri::{
     menu::{Menu, PredefinedMenuItem, Submenu},
-    AppHandle, DragDropEvent, Emitter, Manager, RunEvent, WebviewWindowBuilder, WindowEvent,
+    AppHandle, Emitter, Manager, RunEvent, WebviewWindowBuilder, WindowEvent,
 };
 #[cfg(target_os = "macos")]
 use tauri::menu::MenuItem;
@@ -70,6 +71,9 @@ type SharedChild = Arc<Mutex<Box<dyn ChildWrapper + Send + Sync>>>;
 struct SidecarState {
     tx: SidecarSender,
     pending_requests: PendingRequests,
+    /// Set by the reaper, under the `pending_requests` lock, once the sidecar
+    /// has exited; nothing restarts it.
+    exited: Arc<AtomicBool>,
     next_request_id: AtomicU64,
     child: SharedChild,
 }
@@ -97,8 +101,8 @@ struct RoutingState {
     /// transfer.
     owners: HashMap<String, String>,
     /// Ids whose output is suppressed until the replay their new owner is about
-    /// to be sent has been emitted, each with the instant it began.
-    awaiting_replay: HashMap<String, Instant>,
+    /// to be sent has been emitted.
+    awaiting_replay: HashSet<String>,
     /// dor requestId -> the window handling it, so a cancel reaches the window
     /// holding the subscription, watch or completion claim it releases.
     dor_targets: HashMap<String, String>,
@@ -114,7 +118,7 @@ impl RoutingState {
     fn mark_transfer(&mut self, id: &str, mark: u64) {
         if self.marking.remove(id).is_some() {
             self.transfer_marks.insert(id.to_string(), mark);
-            self.awaiting_replay.insert(id.to_string(), Instant::now());
+            self.awaiting_replay.insert(id.to_string());
         }
     }
 
@@ -133,19 +137,15 @@ impl RoutingState {
 #[derive(Default)]
 struct WindowState {
     routing: Mutex<RoutingState>,
-    /// `awaiting_replay.len()`, readable without the lock. Nothing is
-    /// transferring in the steady state, and this is what lets a chunk skip the
-    /// sweep and the `Instant::now()` it needs.
-    suppressed: AtomicUsize,
     /// Window labels, most recently focused first.
     focus_order: Mutex<Vec<String>>,
     /// Every Workspace in flight, from the source's invoke until its target
     /// adopts it or dies (`routing::Arrival`), and the teardown requests
     /// deferred behind them (`ArrivalQueue`). Pulled, never pushed.
     ///
-    /// **Never take this lock while holding `routing`.** `dispatch_sidecar_event`
-    /// reads it before it takes `routing`, so the two are only ever acquired in
-    /// that order.
+    /// **Never take this lock while holding `routing`.**
+    /// `journal_and_open_arrival` takes `routing` while holding it, so the two
+    /// are only ever acquired in that order.
     arrivals: Mutex<ArrivalQueue>,
     /// The window currently showing a cross-window drop caret, so the previous
     /// one can be told to clear it.
@@ -184,8 +184,6 @@ enum IdsFile {
     Unread(PathBuf),
     /// Adopted, or absent on disk: every reservation writes here.
     Adopted(PathBuf),
-    /// Another version wrote it (`ids::LoadError`): never overwritten.
-    OtherVersion,
 }
 
 /// Read the counters' file at `path` into `counters`, logging what keeps it
@@ -199,17 +197,10 @@ fn adopt_ids_file(path: PathBuf, counters: &Mutex<ids::Counters>) -> IdsFile {
             return IdsFile::Unread(path);
         }
     };
-    match guard(counters).load(&contents) {
-        Ok(()) => IdsFile::Adopted(path),
-        Err(e @ ids::LoadError::OtherVersion(_)) => {
-            append_log(format!("[ids] WARNING: {e}; handing out no Workspace or Surface ids, and leaving it alone"));
-            IdsFile::OtherVersion
-        }
-        Err(e) => {
-            append_log(format!("[ids] WARNING: {e}; overwriting it from the disk scan"));
-            IdsFile::Adopted(path)
-        }
+    if let Err(e) = guard(counters).load(&contents) {
+        append_log(format!("[ids] WARNING: {e}; overwriting it from the disk scan"));
     }
+    IdsFile::Adopted(path)
 }
 
 /// What Reopen rebuilds a closed window from: the snapshot its webview left,
@@ -260,7 +251,7 @@ impl WindowState {
         }
         let path = match &*file {
             IdsFile::Adopted(path) => Some(path),
-            IdsFile::Absent | IdsFile::Unread(_) | IdsFile::OtherVersion => None,
+            IdsFile::Absent | IdsFile::Unread(_) => None,
         };
         let labels_only = |kind: ids::Kind| kind == ids::Kind::Window;
         let (blocks, contents) = {
@@ -312,14 +303,12 @@ impl WindowState {
     ///
     /// Clears any suppression left under this id. A spawn reusing an id whose
     /// transfer never completed would otherwise start life silenced, with no
-    /// replay coming to lift it — the sweep's 5 s of a dead pane.
+    /// replay coming to lift it.
     fn mint(&self, id: &str, label: &str) {
         let mut routing = guard(&self.routing);
         routing.owners.insert(id.to_string(), label.to_string());
         routing.transfer_marks.remove(id);
         routing.awaiting_replay.remove(id);
-        self.suppressed
-            .store(routing.awaiting_replay.len(), Ordering::Relaxed);
     }
 
     /// Refuse every later `save_session` and geometry write for `label` (a
@@ -344,7 +333,6 @@ impl WindowState {
             routing.transfer_marks.remove(id);
             routing.marking.insert(id.clone(), source.to_string());
         }
-        self.suppressed.store(routing.awaiting_replay.len(), Ordering::Relaxed);
     }
 
     /// Give every id back to `source` that no kill dropped — an exited one too,
@@ -361,10 +349,9 @@ impl WindowState {
             // A kill drops the owner and the transfer records alike.
             if !transferring && !routing.owners.contains_key(id) { continue; }
             routing.owners.insert(id.clone(), source.to_string());
-            if mark.is_some() { routing.awaiting_replay.insert(id.clone(), Instant::now()); }
+            if mark.is_some() { routing.awaiting_replay.insert(id.clone()); }
             else { routing.awaiting_replay.remove(id); }
         }
-        self.suppressed.store(routing.awaiting_replay.len(), Ordering::Relaxed);
         JsonValue::Object(marks)
     }
 
@@ -377,7 +364,6 @@ impl WindowState {
         routing.transfer_marks.remove(id);
         routing.awaiting_replay.remove(id);
         routing.marking.remove(id);
-        self.suppressed.store(routing.awaiting_replay.len(), Ordering::Relaxed);
     }
 
     /// The PTY exited on its own. **Ownership stays until the Session is
@@ -389,7 +375,6 @@ impl WindowState {
     fn exited_pty(&self, id: &str) {
         let mut routing = guard(&self.routing);
         routing.awaiting_replay.remove(id);
-        self.suppressed.store(routing.awaiting_replay.len(), Ordering::Relaxed);
     }
 
     /// Drop any suppression on `ids`, leaving ownership alone. What settles an
@@ -402,8 +387,6 @@ impl WindowState {
             routing.transfer_marks.remove(id);
             routing.marking.remove(id);
         }
-        self.suppressed
-            .store(routing.awaiting_replay.len(), Ordering::Relaxed);
     }
 
     /// Forget a window: its ownership, its outstanding `dor` requests, its
@@ -433,8 +416,6 @@ impl WindowState {
             // Its answers can never arrive, so neither can the cancels that
             // would have retired them.
             routing.dor_targets.retain(|_, target| target != label);
-            self.suppressed
-                .store(routing.awaiting_replay.len(), Ordering::Relaxed);
             owned
         };
         guard(&self.focus_order).retain(|entry| entry != label);
@@ -493,16 +474,7 @@ fn dispatch_sidecar_event(app: &AppHandle, event: &str, data: JsonValue) {
         return;
     };
 
-    let mut released: Vec<String> = Vec::new();
     let delivery = {
-        // Before the routing lock, never inside it (§`arrivals`). Nothing is
-        // transferring in the steady state, so this second acquisition is paid
-        // only while something is.
-        let arriving = if state.suppressed.load(Ordering::Relaxed) > 0 {
-            routing::arrival_ids(&guard(&state.arrivals))
-        } else {
-            HashSet::new()
-        };
         // Only a `dor` request consults the registry; a PTY chunk never pays
         // for the lock. Taken before the routing lock and released with it.
         let registry_guard = (event == "dor:controlRequest").then(|| guard(&state.registry));
@@ -510,19 +482,7 @@ fn dispatch_sidecar_event(app: &AppHandle, event: &str, data: JsonValue) {
             Some(registry) => registry,
             None => &EMPTY_REGISTRY,
         };
-        let mut routing = guard(&state.routing);
-        if state.suppressed.load(Ordering::Relaxed) > 0 {
-            released = routing::sweep_awaiting(
-                &mut routing.awaiting_replay,
-                Instant::now(),
-                routing::AWAITING_REPLAY_MAX,
-                &arriving,
-            );
-            if !released.is_empty() {
-                state.suppressed.store(routing.awaiting_replay.len(), Ordering::Relaxed);
-            }
-        }
-
+        let routing = guard(&state.routing);
         match routing::route(event, &data, &routing.view(registry)) {
             Route::Drop => Delivery::Nowhere,
             Route::Broadcast => Delivery::Broadcast,
@@ -545,7 +505,13 @@ fn dispatch_sidecar_event(app: &AppHandle, event: &str, data: JsonValue) {
 
     let mut delivered: Option<&str> = None;
     match &delivery {
-        Delivery::Nowhere => {}
+        Delivery::Nowhere => {
+            if let (Some(line), Some(sidecar)) =
+                (dropped_output_ack(event, &data), app.try_state::<SidecarState>())
+            {
+                send_to_sidecar(&sidecar, line);
+            }
+        }
         Delivery::Broadcast => {
             let _ = app.emit(event, &data);
         }
@@ -588,19 +554,12 @@ fn dispatch_sidecar_event(app: &AppHandle, event: &str, data: JsonValue) {
                 let mut routing = guard(&state.routing);
                 if let Some(mark) = data.get("mark").and_then(JsonValue::as_u64) {
                     routing.mark_transfer(id, mark);
-                    state
-                        .suppressed
-                        .store(routing.awaiting_replay.len(), Ordering::Relaxed);
                 }
             }
         }
         "pty:replay" => {
             if let Some(id) = id() {
-                let mut routing = guard(&state.routing);
-                routing.awaiting_replay.remove(id);
-                state
-                    .suppressed
-                    .store(routing.awaiting_replay.len(), Ordering::Relaxed);
+                guard(&state.routing).awaiting_replay.remove(id);
             }
         }
         "dor:controlRequest" => {
@@ -637,14 +596,6 @@ fn dispatch_sidecar_event(app: &AppHandle, event: &str, data: JsonValue) {
         }
         _ => {}
     }
-
-    // Logged outside the lock: a chatty log write must never sit in front of the
-    // next PTY chunk's routing decision.
-    for id in released {
-        append_log(format!(
-            "[window] suppression for {id} expired with no arrival claiming it; releasing"
-        ));
-    }
 }
 
 /// Tell the sidecar's Burrow which webviews will answer an ask
@@ -664,44 +615,21 @@ fn send_window_labels(app: &AppHandle) {
 
 // ── Quit interception ─────────────────────────────────────────────────────────
 //
-// Every quit trigger funnels through `request_quit`, which asks each window's
-// orchestrator (standalone/src/quit.ts) to vote, then walks them one at a time.
+// Every intercepted quit trigger funnels through `request_quit`, which asks
+// each window's orchestrator (standalone/src/quit.ts) to vote, then walks them
+// one at a time. Windows session end and POSIX signals are not intercepted.
 // Protocol + watchdog phases: docs/specs/standalone.md §Quit flow.
 #[derive(Default)]
 struct QuitState {
     machine: Mutex<QuitMachine>,
     close: Mutex<CloseMachine>,
-    cleanup: Mutex<CleanupGate>,
-}
-
-fn exit_after_cleanup(app: &AppHandle) -> bool {
-    let Some(state) = app.try_state::<QuitState>() else { return true; };
-    let (exit, start_watchdog) = {
-        let mut gate = guard(&state.cleanup);
-        let was_waiting = gate.exit_requested;
-        let exit = gate.request_exit();
-        (exit, !exit && !was_waiting)
-    };
-    if start_watchdog {
-        let app = app.clone();
-        tauri::async_runtime::spawn_blocking(move || {
-            std::thread::sleep(Duration::from_millis(QUIT_PHASE_TIMEOUT_MS));
-            let force = app.try_state::<QuitState>()
-                .is_some_and(|state| guard(&state.cleanup).force_if_waiting());
-            if force {
-                append_log("[quit] hand-back cleanup timed out; forcing exit");
-                if let Some(state) = app.try_state::<QuitState>() {
-                    guard(&state.machine).approved = true;
-                }
-                app.exit(0);
-            }
-        });
-    }
-    exit
 }
 
 // Phase 1: no ack within this window ⇒ a webview listener is dead — exit.
-const QUIT_ACK_TIMEOUT_MS: u64 = 2_000;
+// The ack needs only the page's main thread to run once, so this waits past
+// the UI watchdog's hang threshold: a page that watchdog would still call
+// busy must not lose its confirmation, capture and final save.
+const QUIT_ACK_TIMEOUT_MS: u64 = ui_watchdog::HANG_AFTER.as_millis() as u64 + 1_000;
 // Phase 3: per-phase budget once teardown is running. Each reported phase (the
 // pending-kill drain, the capture and save, the install) refreshes it, so it
 // bounds a single stalled phase, not the sum of all teardown work. Sits above
@@ -711,8 +639,9 @@ const QUIT_ACK_TIMEOUT_MS: u64 = 2_000;
 // ~5s cap, which the Windows install phase awaits under one refresh.
 const QUIT_PHASE_TIMEOUT_MS: u64 = 14_000;
 const QUIT_POLL_STEP_MS: u64 = 500;
-// A per-window close whose webview never acks: its listener is dead, so close it.
-const CLOSE_ACK_TIMEOUT_MS: u64 = 2_000;
+// A per-window close whose webview never acks: its listener is dead, so
+// destroy the window. The same bound as the quit's, for the same reason.
+const CLOSE_ACK_TIMEOUT_MS: u64 = QUIT_ACK_TIMEOUT_MS;
 
 fn quit_approved(app: &AppHandle) -> bool {
     app.try_state::<QuitState>()
@@ -763,7 +692,6 @@ fn apply_quit_actions(app: &AppHandle, actions: Vec<QuitAction>) {
                 }
             }
             QuitAction::Exit => {
-                if !exit_after_cleanup(app) { continue; }
                 if let Some(state) = app.try_state::<QuitState>() {
                     guard(&state.machine).approved = true;
                 }
@@ -796,11 +724,34 @@ fn redrive_deferred_teardown(app: &AppHandle) {
 
 /// Only the last window's close is a quit (§Per-window close).
 fn request_close_or_quit(app: &AppHandle, label: &str) {
-    if app.webview_windows().len() > 1 {
-        request_window_close(app, label);
-    } else {
+    let last = match (app.try_state::<QuitState>(), app.try_state::<WindowState>()) {
+        (Some(quit), Some(windows)) => {
+            // Lock order: close machine, then closing.
+            let close = guard(&quit.close);
+            is_last_window(&window_labels(app), &close, &guard(&windows.closing), label)
+        }
+        _ => app.webview_windows().len() <= 1,
+    };
+    if last {
         request_quit(app, QuitIntent::default());
+    } else {
+        request_window_close(app, label);
     }
+}
+
+/// Whether closing `label` would leave no window open. A sibling whose own
+/// close is already in flight still counts in `webview_windows()` until its
+/// `Destroyed`, but is going away: counting it would let two overlapping
+/// closes each remove their snapshot, and the app exit with none on disk.
+fn is_last_window(
+    labels: &[String],
+    close: &CloseMachine,
+    closing: &HashSet<String>,
+    label: &str,
+) -> bool {
+    labels
+        .iter()
+        .all(|other| other == label || close.active(other) || closing.contains(other))
 }
 
 /// Start (or join) a quit with `intent` (docs/specs/standalone.md -> "Restart").
@@ -931,15 +882,18 @@ fn request_window_close(app: &AppHandle, label: &str) {
         }
         drop(close);
         append_log(format!(
-            "[window] {label} never acked its close; closing it anyway"
+            "[window] {label} never acked its close; destroying it and keeping its snapshot"
         ));
-        finish_window_close(&app, &label);
+        // Nothing confirmed a deliberate close, so the window ends as a quit
+        // ends it: its snapshot stays on disk for the next launch to restore.
+        if let Some(window) = app.get_webview_window(&label) {
+            let _ = window.destroy();
+        }
     });
 }
 
 /// The last step of a per-window close: take the window's snapshot off disk and
-/// destroy it. Called from `close_window`, and from the ack watchdog when the
-/// webview never answered.
+/// destroy it. Called from `close_window`.
 ///
 /// The rest — forgetting its PTYs, telling the quit machine, telling the
 /// sidecar's Burrow — happens in the `Destroyed` arm, which is the first moment
@@ -948,8 +902,8 @@ fn finish_window_close(app: &AppHandle, label: &str) {
     append_log(format!("[window] closing {label} and removing its snapshot"));
     if let Some(state) = app.try_state::<WindowState>() {
         // Before the removal, not after: a save already in flight from this
-        // webview would otherwise put the snapshot back. Reached from the
-        // watchdog too, where the webview never called `remove_window_session`.
+        // webview would otherwise put the snapshot back. A window whose last
+        // Workspace moved away never called `remove_window_session`.
         state.begin_closing(label);
     }
     if let Some(state) = app.try_state::<QuitState>() {
@@ -967,8 +921,8 @@ fn finish_window_close(app: &AppHandle, label: &str) {
 
 /// Kill the PTYs a window left behind, and drop their Sessions' alert entries
 /// with them: no window will ever show those Sessions again. A kill, not the
-/// graceful stop: an interactive shell ignores that one's POSIX signal, and
-/// nothing owns these PTYs to send another.
+/// graceful stop: no window is left to wait for that stop's acknowledgement,
+/// and one still tearing down owns its PTYs through `pty_graceful_kill`.
 ///
 /// Reached whenever a window goes away still owning shells — the close
 /// ack-timeout path ran no teardown at all, and a teardown that overran its
@@ -1197,14 +1151,14 @@ fn read_log_tail(path: &Path, max_bytes: usize) -> Result<String, String> {
 
 #[derive(Serialize, Deserialize, Clone)]
 struct PtySpawnOptions {
-    helper: Option<JsonValue>,
+    aux: Option<JsonValue>,
     cols: Option<u16>,
     rows: Option<u16>,
     cwd: Option<String>,
     shell: Option<String>,
     args: Option<Vec<String>>,
     /// A cold restore's persisted alert state, seeded by the sidecar's
-    /// AlertManager behind the spawn. Opaque here, like `helper`.
+    /// AlertManager behind the spawn. Opaque here, like `aux`.
     alert: Option<JsonValue>,
     /// A rehydrated Tool's `DORMOUSE_DEHYDRATE` value; the PTY core bounds it
     /// (docs/specs/dor-tool.md -> Reaping). Opaque here.
@@ -1243,22 +1197,56 @@ fn sidecar_line(event: &str, data: impl Serialize) -> String {
     serde_json::to_string(&Line { event, data }).expect("a sidecar line is plain JSON")
 }
 
-fn request_from_sidecar(
-    state: &SidecarState,
-    event: &str,
-    data: JsonValue,
-) -> Result<JsonValue, String> {
-    request_from_sidecar_timeout(state, event, data, Duration::from_secs(1))
+/// The waiter for `request_id`'s answer, or `None` once the sidecar has exited:
+/// nothing will ever answer, so the caller fails at once instead of waiting out
+/// its timeout.
+fn register_request(
+    pending: &PendingRequests,
+    exited: &AtomicBool,
+    request_id: &str,
+) -> Option<mpsc::Receiver<JsonValue>> {
+    let mut pending = guard(pending);
+    if exited.load(Ordering::SeqCst) {
+        return None;
+    }
+    let (tx, rx) = mpsc::channel();
+    pending.insert(request_id.to_string(), tx);
+    Some(rx)
 }
 
-/// INVARIANT: every `#[tauri::command]` that reaches these two blocking helpers
+/// The sidecar is gone: fail every request waiting on it, and every later one
+/// (`register_request`). Under the map's lock, so no request slips in between.
+fn sidecar_exited(pending: &PendingRequests, exited: &AtomicBool) {
+    let mut pending = guard(pending);
+    exited.store(true, Ordering::SeqCst);
+    pending.clear();
+}
+
+/// Tell every pane its PTY is gone with the sidecar that ran it, so each shows
+/// an exit notice instead of freezing. Not during a quit: the teardown's own
+/// sidecar kill ends shells that the windows are already saving or closing.
+fn deliver_sidecar_exit(app: &AppHandle) {
+    if quit_approved(app) || quit_walking(app) {
+        return;
+    }
+    let Some(windows) = app.try_state::<WindowState>() else {
+        return;
+    };
+    let ids: Vec<String> = guard(&windows.routing).owners.keys().cloned().collect();
+    for id in ids {
+        dispatch_sidecar_event(app, "pty:exit", serde_json::json!({ "id": id, "exitCode": -1 }));
+    }
+}
+
+/// INVARIANT: every `#[tauri::command]` that reaches this blocking helper
 /// must be declared `#[tauri::command(async)]` (or be an `async fn`). Tauri runs
 /// a plain sync command on the **main thread**, where the `recv_timeout` below
 /// stops the webview from painting for the whole round trip — up to
 /// `BROWSER_REQUEST_TIMEOUT` (40s) for a hung browser host, and a visible ~3s
 /// freeze on a cold `agent-browser open`, which is long enough to look like a
 /// pane that never appeared. `(async)` moves the same blocking body onto a
-/// runtime worker, so the UI keeps rendering while the sidecar works.
+/// runtime worker, so the UI keeps rendering while the sidecar works. Long
+/// delivery waits such as `pty_send_input` must use the blocking pool instead.
 
 fn request_from_sidecar_timeout(
     state: &SidecarState,
@@ -1270,12 +1258,9 @@ fn request_from_sidecar_timeout(
         "req-{}",
         state.next_request_id.fetch_add(1, Ordering::Relaxed)
     );
-    let (tx, rx) = mpsc::channel();
-    state
-        .pending_requests
-        .lock()
-        .map_err(|_| "failed to lock pending request map".to_string())?
-        .insert(request_id.clone(), tx);
+    let Some(rx) = register_request(&state.pending_requests, &state.exited, &request_id) else {
+        return Err(format!("sidecar exited before responding to {event}"));
+    };
 
     let mut payload = match data {
         JsonValue::Object(map) => map,
@@ -1385,15 +1370,29 @@ fn start_console_parent_recovery(app: &AppHandle) {
 fn start_console_parent_recovery(_app: &AppHandle) {}
 
 #[tauri::command]
+async fn pty_send_input(app: AppHandle, id: String, events: JsonValue, input_id: String) -> Result<JsonValue, String> {
+    // A queued batch can take hours to deliver. Waiting on a runtime worker
+    // would starve unrelated commands, including the command that cancels it.
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<SidecarState>();
+        request_from_sidecar_timeout(&state, "pty:sendInput", serde_json::json!({ "id": id, "events": events, "inputId": input_id }), Duration::from_secs(24 * 60 * 60))
+    }).await.map_err(|error| format!("PTY input wait failed: {error}"))?
+}
+
+#[tauri::command]
+fn pty_cancel_input(state: tauri::State<'_, SidecarState>, id: String, input_id: String) {
+    send_to_sidecar(&state, sidecar_line("pty:cancelInput", serde_json::json!({ "id": id, "inputId": input_id })));
+}
+
+#[tauri::command]
 fn pty_write(
     state: tauri::State<'_, SidecarState>,
     id: String,
     data: String,
-    paced: Option<bool>,
     user_input: Option<bool>,
     launch: Option<bool>,
 ) {
-    send_to_sidecar(&state, pty_input_message(&id, &data, paced, user_input, launch));
+    send_to_sidecar(&state, pty_input_message(&id, &data, user_input, launch));
 }
 
 /// One `pty:input` line. **Human input carries `userInput` on the write itself**,
@@ -1405,7 +1404,6 @@ fn pty_write(
 fn pty_input_message(
     id: &str,
     data: &str,
-    paced: Option<bool>,
     user_input: Option<bool>,
     launch: Option<bool>,
 ) -> String {
@@ -1414,8 +1412,6 @@ fn pty_input_message(
     struct PtyInput<'a> {
         id: &'a str,
         data: &'a str,
-        #[serde(skip_serializing_if = "std::ops::Not::not")]
-        paced: bool,
         #[serde(skip_serializing_if = "std::ops::Not::not")]
         user_input: bool,
         #[serde(skip_serializing_if = "std::ops::Not::not")]
@@ -1426,7 +1422,6 @@ fn pty_input_message(
         PtyInput {
             id,
             data,
-            paced: paced == Some(true),
             user_input: user_input == Some(true),
             launch: launch == Some(true),
         },
@@ -1453,6 +1448,30 @@ fn stamped_message(label: &str, event: &str, mut payload: JsonValue) -> String {
 fn pty_resize(state: tauri::State<'_, SidecarState>, id: String, cols: u16, rows: u16) {
     let msg = sidecar_line("pty:resize", serde_json::json!({ "id": id, "cols": cols, "rows": rows }));
     send_to_sidecar(&state, msg);
+}
+
+/// A window parsed `chars` of `id`'s live output (docs/specs/transport.md ->
+/// "Output flow control"); the sidecar decides whether that resumes the PTY.
+#[tauri::command]
+fn pty_ack(state: tauri::State<'_, SidecarState>, id: String, chars: u64) {
+    send_to_sidecar(&state, pty_ack_line(&id, chars));
+}
+
+fn pty_ack_line(id: &str, chars: u64) -> String {
+    sidecar_line("pty:ack", serde_json::json!({ "id": id, "chars": chars }))
+}
+
+/// A `pty:data` no window will parse — mid-transfer, or owned by none — is
+/// acknowledged here on its renderer's behalf: the sidecar counted it as sent,
+/// and nothing else would ever pay it back. Counted in UTF-16 code units, the
+/// unit the sidecar sent it in.
+fn dropped_output_ack(event: &str, data: &JsonValue) -> Option<String> {
+    if event != "pty:data" {
+        return None;
+    }
+    let id = data.get("id")?.as_str()?;
+    let chars = data.get("data")?.as_str()?.encode_utf16().count() as u64;
+    (chars > 0).then(|| pty_ack_line(id, chars))
 }
 
 // The webview's resolved terminal colors, so the sidecar's parser can answer
@@ -1549,17 +1568,6 @@ fn pty_context(state: tauri::State<'_, SidecarState>, request: JsonValue) -> Res
     request_from_sidecar_timeout(&state, "pty:context", request, Duration::from_secs(10))
 }
 
-#[tauri::command(async)]
-fn pty_get_cwd(
-    state: tauri::State<'_, SidecarState>,
-    id: String,
-) -> Result<Option<String>, String> {
-    let response = request_from_sidecar(&state, "pty:getCwd", serde_json::json!({ "id": id }))?;
-    Ok(response
-        .get("cwd")
-        .and_then(|cwd| cwd.as_str().map(String::from)))
-}
-
 /// Every id's cwd in one sidecar round trip. A save probes each terminal pane,
 /// and the sidecar resolves N pids with one process scan rather than N spawns
 /// (docs/specs/transport.md -> "Persisted session").
@@ -1591,30 +1599,13 @@ const OPEN_PORT_TIMEOUT_PER_ID_MS: u64 = 100;
 // Mirrors platform/types.ts; pinned by mirrored-constants.test.ts.
 const OPEN_PORT_ROUND_TRIP_MARGIN_MS: u64 = 1000;
 
-/// Budget for either port command over `count` ids, plus `OPEN_PORT_ROUND_TRIP_MARGIN_MS` for IPC. The sidecar runs two
+/// Budget for the port command over `count` ids, plus `OPEN_PORT_ROUND_TRIP_MARGIN_MS` for IPC. The sidecar runs two
 /// scans serially: the process table under `OPEN_PORT_TIMEOUT_MS`, then one
 /// socket scan under that cap plus `OPEN_PORT_TIMEOUT_PER_ID_MS` per id
 /// (`getOpenPortsForPids` in `standalone/sidecar/pty-core.js`) — so the whole
 /// Window is not held to one terminal's budget, and the reply outlasts both.
 fn open_ports_many_timeout(count: usize) -> Duration {
     Duration::from_millis(2 * OPEN_PORT_TIMEOUT_MS + OPEN_PORT_TIMEOUT_PER_ID_MS * count as u64 + OPEN_PORT_ROUND_TRIP_MARGIN_MS)
-}
-
-#[tauri::command(async)]
-fn pty_get_open_ports(
-    state: tauri::State<'_, SidecarState>,
-    id: String,
-) -> Result<JsonValue, String> {
-    let response = request_from_sidecar_timeout(
-        &state,
-        "pty:getOpenPorts",
-        serde_json::json!({ "id": id }),
-        open_ports_many_timeout(1),
-    )?;
-    Ok(response
-        .get("ports")
-        .cloned()
-        .unwrap_or_else(|| JsonValue::Array(Vec::new())))
 }
 
 /// Every id's listening ports in one sidecar round trip, for a listing that spans
@@ -2120,16 +2111,37 @@ fn read_update_log() -> Result<String, String> {
 // so the frontend stays window-agnostic and a second window (`ws-2`, …) persists
 // to its own file without ever rewriting the first window's blob.
 
-fn app_data_dir(app: &AppHandle) -> Result<PathBuf, String> {
+/// The folder Windows keeps Dormouse's state in, inside Tauri's local app-data
+/// directory. Tauri hands that directory itself to WebView2, which keeps its
+/// `EBWebView` profile there, and the owner-only lock on Dormouse's state must
+/// never reach WebView2's.
+const WINDOWS_STATE_DIR: &str = "state";
+
+/// Where all of Dormouse's own state lives, and the one place that answers it:
+/// the Burrow's files directly, and the state root below them. Tauri's local
+/// app-data directory, never Windows' Roaming profile, which a domain can copy
+/// to every computer the person signs in to, carrying the Burrow's identity
+/// with it. On macOS and Linux Tauri's app-data and local app-data directories
+/// are one folder.
+fn dormouse_data_dir(app: &AppHandle) -> Result<PathBuf, String> {
     app.path()
-        .app_data_dir()
-        .map_err(|e| format!("app_data_dir unavailable: {e}"))
+        .app_local_data_dir()
+        .map(|dir| data_dir_in(dir, cfg!(windows)))
+        .map_err(|e| format!("app_local_data_dir unavailable: {e}"))
+}
+
+fn data_dir_in(app_local_data: PathBuf, windows: bool) -> PathBuf {
+    if windows {
+        app_local_data.join(WINDOWS_STATE_DIR)
+    } else {
+        app_local_data
+    }
 }
 
 /// Per-build window and recovery state. The supported dev wrapper already uses
 /// a worktree-specific identifier; this subtree also protects raw `tauri dev`
 /// launches that retain the installed identifier. Burrow stores stay at the
-/// identifier's app-data root, not shared across different identifiers.
+/// data directory's root, not shared across different identifiers.
 fn state_root_from(app_data: PathBuf) -> PathBuf {
     if cfg!(debug_assertions) {
         app_data.join("dev")
@@ -2139,7 +2151,7 @@ fn state_root_from(app_data: PathBuf) -> PathBuf {
 }
 
 fn state_root(app: &AppHandle) -> Result<PathBuf, String> {
-    Ok(state_root_from(app_data_dir(app)?))
+    Ok(state_root_from(dormouse_data_dir(app)?))
 }
 
 fn sessions_dir(app: &AppHandle) -> Result<PathBuf, String> {
@@ -2375,7 +2387,7 @@ fn write_file_with_permissions(
     // Atomic replace: write a sibling temp file, fsync it, then rename over the
     // target so a crash mid-write can never truncate the previous good copy.
     // Every failure below takes the temp file with it, so only a crash — never a
-    // returned error — can leave one behind for the boot sweep to find.
+    // returned error — can leave one behind.
     let written = (|| -> Result<(), String> {
         let mut f = File::create(&tmp).map_err(|e| format!("open temp: {e}"))?;
         // Before any bytes land: the rename below preserves the temp file's
@@ -2435,117 +2447,6 @@ async fn save_session(window: tauri::Window, state: String) -> Result<(), String
     retire_saved_arrivals(&dir)
 }
 
-/// The suffix `write_file_atomically` leaves on a session snapshot's temp
-/// sibling. Pinned against the real writer by
-/// `session_temp_suffix_matches_what_the_writer_leaves`, so changing the
-/// convention cannot leave the sweep below looking for a name nothing makes.
-const SESSION_TEMP_SUFFIX: &str = ".json.tmp";
-
-/// Delete every orphaned temp write in the sessions directory, at boot.
-///
-/// The writer removes its own temp on every error path, so what remains here is
-/// a hard crash's: a kill between the temp write and the rename leaves a file
-/// `load_session` cannot see and nothing else will ever overwrite, and one an
-/// older build left may carry a transcript. Deleting is the point: those bytes
-/// have to leave the disk (docs/specs/transport.md -> "Retiring the transcripts
-/// already on disk"). Never touches a snapshot: `discard_other_formats` deletes
-/// one of another format, and the window that owns a current one rewrites it.
-fn sweep_orphan_session_temps(dir: &Path) -> Result<(), String> {
-    let suffix = SESSION_TEMP_SUFFIX;
-    let entries = match std::fs::read_dir(dir) {
-        Ok(entries) => entries,
-        // No sessions directory yet (a first launch) is the desired end state.
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-        Err(e) => return Err(format!("read sessions dir {}: {e}", dir.display())),
-    };
-    let mut first_error = None;
-    for entry in entries.flatten() {
-        let name = entry.file_name();
-        let Some(name) = name.to_str() else { continue };
-        if !name.ends_with(suffix) {
-            continue;
-        }
-        match std::fs::remove_file(entry.path()) {
-            Ok(()) => {}
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            Err(e) if first_error.is_none() => {
-                first_error = Some(format!(
-                    "remove orphaned session temp {}: {e}",
-                    entry.path().display()
-                ));
-            }
-            Err(_) => {}
-        }
-    }
-    first_error.map_or(Ok(()), Err)
-}
-
-/// Retire only the known pane transcript field, preserving all other state.
-fn strip_legacy_scrollback(value: &mut JsonValue) -> Result<bool, String> {
-    if value.get("version").and_then(JsonValue::as_u64) == Some(1) {
-        if let Some(workspaces) = value.get_mut("workspaces").and_then(JsonValue::as_array_mut) {
-            let mut changed = false;
-            for workspace in workspaces {
-                changed |= strip_legacy_scrollback(workspace.get_mut("session").ok_or("Workspace has no Session")?)?;
-            }
-            return Ok(changed);
-        }
-    }
-    if value.get("version").and_then(JsonValue::as_u64) != Some(3) { return Ok(false); }
-    let panes = value.get_mut("panes").and_then(JsonValue::as_array_mut).ok_or("Session has no panes array")?;
-    let mut changed = false;
-    for pane in panes {
-        let pane = pane.as_object_mut().ok_or("Session pane is not an object")?;
-        if !pane.get("id").is_some_and(JsonValue::is_string) { return Err("Session pane has no id".into()); }
-        changed |= pane.remove("scrollback").is_some();
-    }
-    Ok(changed)
-}
-
-fn scrub_legacy_session_transcripts(dir: &Path) -> Vec<String> {
-    let entries = match std::fs::read_dir(dir) {
-        Ok(entries) => entries,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Vec::new(),
-        Err(e) => return vec![format!("read legacy sessions {}: {e}", dir.display())],
-    };
-    let mut errors = Vec::new();
-    for entry in entries {
-        let entry = match entry {
-            Ok(entry) => entry,
-            Err(e) => { errors.push(format!("read legacy session entry: {e}")); continue; }
-        };
-        let name = entry.file_name();
-        let Some(name) = name.to_str() else { continue };
-        if !name.ends_with(".json") || name.ends_with(".geometry.json") || name == "arrivals.json" { continue; }
-        let path = entry.path();
-        let scrub = || -> Result<(), String> {
-            let contents = std::fs::read_to_string(&path).map_err(|e| e.to_string())?;
-            let mut value: JsonValue = serde_json::from_str(&contents).map_err(|e| e.to_string())?;
-            if strip_legacy_scrollback(&mut value)? {
-                write_file_atomically(&path, &serde_json::to_string(&value).map_err(|e| e.to_string())?)?;
-            }
-            Ok(())
-        };
-        if let Err(e) = scrub() { errors.push(format!("scrub legacy session {}: {e}", path.display())); }
-    }
-    errors
-}
-
-/// Sweeps orphaned temps in each root; `discard_other_formats` and each window
-/// own the active root's snapshots. Only debug builds have an abandoned root
-/// requiring targeted migration; never delete its layouts.
-fn sweep_session_roots(app_data: &Path) -> Vec<String> {
-    let root = state_root_from(app_data.to_path_buf());
-    let mut errors = Vec::new();
-    if let Err(e) = sweep_orphan_session_temps(&root.join("sessions")) { errors.push(e); }
-    if root != app_data {
-        let legacy = app_data.join("sessions");
-        if let Err(e) = sweep_orphan_session_temps(&legacy) { errors.push(e); }
-        errors.extend(scrub_legacy_session_transcripts(&legacy));
-    }
-    errors
-}
-
 /// Delete everything a window leaves on disk: its snapshot, any temp write, and
 /// its geometry sibling. A per-window close is deliberate, so unlike a quit it
 /// takes the window off the next launch's restore list
@@ -2580,6 +2481,29 @@ struct WindowGeometry {
     y: f64,
     width: f64,
     height: f64,
+}
+
+/// What `<label>.geometry.json` holds. A maximized window keeps the box it had
+/// before it was maximized, so restoring it down after a relaunch lands where
+/// it was rather than on a screen-sized normal window.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
+struct SavedGeometry {
+    #[serde(flatten)]
+    rect: WindowGeometry,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    maximized: bool,
+}
+
+/// The file a flush writes. The platform reports only the maximized box while
+/// a window is maximized, so the box comes from the file the last flush of the
+/// window wrote, which is the last one it had while not maximized. With no
+/// such file the maximized box is all there is.
+fn geometry_to_save(live: WindowGeometry, maximized: bool, on_disk: Option<SavedGeometry>) -> SavedGeometry {
+    let rect = match on_disk {
+        Some(on_disk) if maximized => on_disk.rect,
+        _ => live,
+    };
+    SavedGeometry { rect, maximized }
 }
 
 /// Moves and resizes arrive per frame while a window is dragged; write at most
@@ -2711,7 +2635,7 @@ fn write_open_window_geometry(windows: Option<&WindowState>, dir: &Path, label: 
     Ok(true)
 }
 
-fn read_geometry(dir: &Path, label: &str) -> Option<WindowGeometry> {
+fn read_geometry(dir: &Path, label: &str) -> Option<SavedGeometry> {
     let raw = std::fs::read_to_string(geometry_path(dir, label)).ok()?;
     serde_json::from_str(&raw).ok()
 }
@@ -2739,8 +2663,34 @@ fn fit_geometry(saved: WindowGeometry, min: (f64, f64), monitors: &[WindowGeomet
     fit
 }
 
-/// Every connected display in logical coordinates, the primary first.
-fn monitor_rects(app: &AppHandle) -> Vec<WindowGeometry> {
+/// The physical box a saved box came from, on a platform whose displays each
+/// have their own logical space (Windows). The box was saved as physical ÷ the
+/// scale of the display it sat on, and `monitors` measures each display in
+/// its own scale, so the box scales back by the scale of the display it
+/// overlaps most there. `None` when it overlaps none.
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+fn physical_box(saved: WindowGeometry, monitors: &[(WindowGeometry, f64)]) -> Option<CachedRect> {
+    let overlap = |m: &WindowGeometry| {
+        let w = (saved.x + saved.width).min(m.x + m.width) - saved.x.max(m.x);
+        let h = (saved.y + saved.height).min(m.y + m.height) - saved.y.max(m.y);
+        if w > 0.0 && h > 0.0 { w * h } else { 0.0 }
+    };
+    let (_, scale) = monitors
+        .iter()
+        .map(|(m, scale)| (overlap(m) * scale * scale, *scale))
+        .filter(|(area, _)| *area > 0.0)
+        .max_by(|a, b| a.0.total_cmp(&b.0))?;
+    let physical = |v: f64| (v * scale).round();
+    Some(CachedRect {
+        origin: (physical(saved.x) as i32, physical(saved.y) as i32),
+        size: (physical(saved.width) as u32, physical(saved.height) as u32),
+        scale,
+    })
+}
+
+/// Every connected display in logical coordinates with its scale factor, the
+/// primary first.
+fn monitor_rects(app: &AppHandle) -> Vec<(WindowGeometry, f64)> {
     let primary = app.primary_monitor().ok().flatten();
     let mut monitors = app.available_monitors().unwrap_or_default();
     if let Some(primary) = &primary {
@@ -2752,12 +2702,13 @@ fn monitor_rects(app: &AppHandle) -> Vec<WindowGeometry> {
         .iter()
         .map(|m| {
             let scale = m.scale_factor();
-            WindowGeometry {
+            let rect = WindowGeometry {
                 x: f64::from(m.position().x) / scale,
                 y: f64::from(m.position().y) / scale,
                 width: f64::from(m.size().width) / scale,
                 height: f64::from(m.size().height) / scale,
-            }
+            };
+            (rect, scale)
         })
         .collect()
 }
@@ -2820,13 +2771,14 @@ fn note_geometry(app: &AppHandle, label: &str, origin: Option<(i32, i32)>, size:
             let Some(window) = app.get_webview_window(&label) else {
                 continue;
             };
-            // Both platform reads happen here, before the lock: this thread is
+            // Every platform read happens here, before the lock: this thread is
             // not the main one, so each of them parks on the event loop
             // (`GeometryState`). A minimized window reports a nonsense box on
             // some platforms; keep the last real one instead.
             if window.is_minimized().unwrap_or(false) {
                 continue;
             }
+            let maximized = window.is_maximized().unwrap_or(false);
             // Refreshed here, and only here: the drag hit test reads the cache
             // between flushes, and a `Moved` is what follows a window crossing
             // onto a display with a different scale factor.
@@ -2834,7 +2786,8 @@ fn note_geometry(app: &AppHandle, label: &str, origin: Option<(i32, i32)>, size:
             let Some(rect) = state.refresh_rect(&label, scale) else {
                 continue;
             };
-            let Ok(json) = serde_json::to_string(&rect.to_logical()) else {
+            let saved = geometry_to_save(rect.to_logical(), maximized, read_geometry(&dir, &label));
+            let Ok(json) = serde_json::to_string(&saved) else {
                 continue;
             };
             let windows = app.try_state::<WindowState>();
@@ -2868,11 +2821,34 @@ fn restore_windows(app: &AppHandle, dir: &Path, labels: &[String]) {
         first.and_then(|w| w.min_height).unwrap_or(0.0),
     );
     let monitors = monitor_rects(app);
-    let saved_box = |label: &str| read_geometry(dir, label).map(|saved| fit_geometry(saved, min, &monitors));
+    let logical: Vec<WindowGeometry> = monitors.iter().map(|(rect, _)| *rect).collect();
+    let saved_box = |label: &str| {
+        read_geometry(dir, label).map(|saved| SavedGeometry { rect: fit_geometry(saved.rect, min, &logical), ..saved })
+    };
+    // Maximized after the box is in place, so restoring down returns to it.
     if let Some(window) = app.get_webview_window(routing::MAIN_LABEL) {
-        if let Some(geometry) = saved_box(routing::MAIN_LABEL) {
-            let _ = window.set_position(tauri::LogicalPosition::new(geometry.x, geometry.y));
-            let _ = window.set_size(tauri::LogicalSize::new(geometry.width, geometry.height));
+        if let Some(saved) = saved_box(routing::MAIN_LABEL) {
+            let geometry = saved.rect;
+            // Windows scales a logical position by the display `main` is on
+            // now, not the one the box was saved on, so place it in physical
+            // pixels; a box on no display leaves it where the config put it.
+            // A later window needs none of this: tao's creation path tries the
+            // scale of each display.
+            #[cfg(target_os = "windows")]
+            {
+                if let Some(rect) = physical_box(geometry, &monitors) {
+                    let _ = window.set_position(tauri::PhysicalPosition::new(rect.origin.0, rect.origin.1));
+                    let _ = window.set_size(tauri::PhysicalSize::new(rect.size.0, rect.size.1));
+                }
+            }
+            #[cfg(not(target_os = "windows"))]
+            {
+                let _ = window.set_position(tauri::LogicalPosition::new(geometry.x, geometry.y));
+                let _ = window.set_size(tauri::LogicalSize::new(geometry.width, geometry.height));
+            }
+            if saved.maximized {
+                let _ = window.maximize();
+            }
         }
     }
     let mut opened = 1usize;
@@ -2886,9 +2862,15 @@ fn restore_windows(app: &AppHandle, dir: &Path, labels: &[String]) {
         }
         // An unreadable snapshot still opens its window: the webview boots
         // fresh, which is a window the user can use rather than one they lost.
-        if let Err(err) = build_window(app, label, saved_box(label)) {
+        let saved = saved_box(label);
+        if let Err(err) = build_window(app, label, saved.map(|saved| saved.rect)) {
             append_log(format!("[window] {err}"));
             continue;
+        }
+        if saved.is_some_and(|saved| saved.maximized) {
+            if let Some(window) = app.get_webview_window(label) {
+                let _ = window.maximize();
+            }
         }
         opened += 1;
     }
@@ -3831,8 +3813,8 @@ fn boot_reserve_ids(windows: tauri::State<'_, WindowState>, workspaces: u64, sur
     BootIds { workspaces: ids.next().unwrap_or_default(), surfaces: ids.next().unwrap_or_default() }
 }
 
-/// A window's Workspace list, as it stands. Broadcast to every window when it
-/// changed: the strip's move menu and `dor` routing read the union.
+/// A window's Workspace list, as it stands: `dor` routing reads the union,
+/// and every window's move picker is sent it.
 #[tauri::command]
 fn workspace_report(
     app: AppHandle,
@@ -3844,22 +3826,23 @@ fn workspace_report(
     // build, say) must never be minted again.
     let above = ids::seed_next(ids::Kind::Workspace, entries.iter().map(|entry| entry.id.as_str()));
     guard(&windows.ids).seed(ids::Kind::Workspace, above);
-    let changed = workspaces::report(&mut guard(&windows.registry), window.label(), entries);
-    if changed {
-        broadcast_registry(&app, &windows);
-    }
+    change_registry(&app, &windows, |registry| workspaces::report(registry, window.label(), entries));
 }
 
-/// The registry as it stands, for a webview that booted after the last
-/// broadcast.
+/// Change the registry, then broadcast every window's Workspaces; a webview's
+/// pull (`workspace_registry`) covers the broadcasts it missed while booting.
+fn change_registry(app: &AppHandle, windows: &WindowState, change: impl FnOnce(&mut workspaces::Registry)) {
+    let union = {
+        let mut registry = guard(&windows.registry);
+        change(&mut registry);
+        workspaces::union(&registry)
+    };
+    let _ = app.emit("dormouse://workspace-registry", union);
+}
+
 #[tauri::command]
-fn workspace_registry(windows: tauri::State<'_, WindowState>) -> JsonValue {
-    workspaces::snapshot(&guard(&windows.registry))
-}
-
-fn broadcast_registry(app: &AppHandle, windows: &WindowState) {
-    let snapshot = workspaces::snapshot(&guard(&windows.registry));
-    let _ = app.emit("dormouse://workspaces", snapshot);
+fn workspace_registry(windows: tauri::State<'_, WindowState>) -> Vec<workspaces::WindowEntries> {
+    workspaces::union(&guard(&windows.registry))
 }
 
 /// Every Workspace in flight into this window, oldest first.
@@ -4031,6 +4014,18 @@ fn kill_sidecar_now(state: tauri::State<'_, SidecarState>) -> Result<(), String>
 #[tauri::command]
 fn quit_ack(window: tauri::Window, state: tauri::State<'_, QuitState>) {
     guard(&state.machine).ack(window.label());
+}
+
+// This window is asking the user about a quit. Bring it forward: the trigger
+// may have come from another window, the Dock or the OS, and every other window
+// shows only a waiting notice, so a minimized or buried asker looks like a hang.
+#[tauri::command]
+fn quit_raise(window: tauri::Window, state: tauri::State<'_, QuitState>) {
+    if guard(&state.machine).phase != quit_state::QuitPhase::Voting {
+        return;
+    }
+    let _ = window.unminimize();
+    let _ = window.set_focus();
 }
 
 // This window is ready to be torn down: its confirmation is done. The last vote
@@ -4415,10 +4410,10 @@ fn resolve_dor_cli_paths(sidecar_path: &Path, manifest_dir: &Path) -> DorCliPath
 // hands the sidecar a directory that exists; if it can't be made or locked, the
 // sidecar is told nothing and keeps that state in memory rather than not at all.
 fn burrow_state_dir(app: &AppHandle) -> Option<String> {
-    let dir = match app.path().app_data_dir() {
+    let dir = match dormouse_data_dir(app) {
         Ok(dir) => dir,
         Err(e) => {
-            append_log(format!("[sidecar] app_data_dir unavailable: {e}"));
+            append_log(format!("[sidecar] {e}"));
             return None;
         }
     };
@@ -4559,7 +4554,9 @@ fn start_sidecar(app: &AppHandle) -> Result<SidecarState, String> {
     };
 
     let handle = app.clone();
+    let reaper_app = app.clone();
     let pending_requests: PendingRequests = Arc::new(Mutex::new(HashMap::new()));
+    let exited = Arc::new(AtomicBool::new(false));
     let pending_requests_for_task = Arc::clone(&pending_requests);
 
     std::thread::spawn(move || {
@@ -4636,6 +4633,7 @@ fn start_sidecar(app: &AppHandle) -> Result<SidecarState, String> {
     // making them wait the full timeout when the sidecar has already died.
     let child_for_reaper = Arc::clone(&child);
     let pending_for_reaper = Arc::clone(&pending_requests);
+    let exited_for_reaper = Arc::clone(&exited);
     std::thread::spawn(move || {
         loop {
             let status = match child_for_reaper.lock() {
@@ -4645,9 +4643,8 @@ fn start_sidecar(app: &AppHandle) -> Result<SidecarState, String> {
             match status {
                 Ok(Some(status)) => {
                     append_log(format!("[sidecar] exited (status: {status})"));
-                    if let Ok(mut pending) = pending_for_reaper.lock() {
-                        pending.clear();
-                    }
+                    sidecar_exited(&pending_for_reaper, &exited_for_reaper);
+                    deliver_sidecar_exit(&reaper_app);
                     return;
                 }
                 Ok(None) => std::thread::sleep(Duration::from_millis(250)),
@@ -4662,6 +4659,7 @@ fn start_sidecar(app: &AppHandle) -> Result<SidecarState, String> {
     Ok(SidecarState {
         tx,
         pending_requests,
+        exited,
         next_request_id: AtomicU64::new(0),
         child,
     })
@@ -4679,9 +4677,34 @@ const QUIT_MENU_ITEM_ID: &str = "dormouse-quit";
 /// Linux `Ctrl+Shift+T` would take a key programs read as `Ctrl+T`.
 const REOPEN_MENU_ITEM_ID: &str = "dormouse-reopen-closed";
 
+/// A second launch's hand-off: bring the running app forward instead.
+#[cfg(not(target_os = "macos"))]
+fn raise_existing_window(app: &AppHandle) {
+    let window = app
+        .get_webview_window(routing::MAIN_LABEL)
+        .or_else(|| app.webview_windows().into_values().next());
+    if let Some(window) = window {
+        let _ = window.unminimize();
+        let _ = window.set_focus();
+    }
+}
+
 pub fn run() {
     panic_policy::abort_on_panic();
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    // First, before any other plugin or `setup` touches the state root: a
+    // second process for this identifier would sweep, merge and write the
+    // same `sessions/`, `ids.json` and `burrow.json` as this one. It hands off
+    // to the running app and exits. The lock is released in
+    // `cleanup_before_exit`, which the relaunch in `RunEvent::Exit` runs before
+    // it starts the successor. Windows and Linux only: there the lock is the
+    // user's own (a session mutex, a per-user D-Bus name), while the macOS lock
+    // is a socket at a fixed path in the shared `/tmp`, which another user could
+    // hold to take a launch's argv and turn it away. macOS LaunchServices
+    // already raises the running app for an ordinary launch.
+    #[cfg(not(target_os = "macos"))]
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| raise_existing_window(app)));
+    builder
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         // Replace Tauri's default menu (docs/specs/standalone.md -> Application menu).
@@ -4792,19 +4815,6 @@ pub fn run() {
         .on_window_event(|window, event| {
             let app = window.app_handle();
             match event {
-                // Inert while tauri.conf.json sets dragDropEnabled=false. Nothing
-                // needs the flag off any more — Lath's pane drag is pointer-based —
-                // so flipping it is a deliberate, separate change
-                // (docs/specs/mouse-and-clipboard.md -> "8.7 Drag-to-Paste").
-                // See diffplug/dormouse#38 and tauri-apps/tauri#14373.
-                WindowEvent::DragDrop(DragDropEvent::Drop { paths, .. }) => {
-                    let payload: Vec<String> = paths
-                        .iter()
-                        .map(|p| p.to_string_lossy().into_owned())
-                        .collect();
-                    // `emit` broadcasts to every window; the drop belongs to this one.
-                    let _ = app.emit_to(window.label(), "dormouse://files-dropped", serde_json::json!({ "paths": payload }));
-                }
                 // Focus order is the drag hit test's z-order stand-in and the
                 // fallback owner for a `dor` request naming no Surface.
                 WindowEvent::Focused(true) => {
@@ -4848,9 +4858,10 @@ pub fn run() {
                 }
                 // The window is gone: clear its label-keyed state here, after
                 // Tauri removes it from `webview_windows()`. Journal hand-backs
-                // run off-thread behind the approved-exit gate.
+                // run off-thread.
                 WindowEvent::Destroyed => {
                     let label = window.label().to_string();
+                    pane_webview::forget_window(app, &label);
                     if let Some(watchdog) = app.try_state::<UiWatchdog>() {
                         guard(&watchdog).forget(&label);
                     }
@@ -4859,29 +4870,17 @@ pub fn run() {
                         // returned arrivals need the blocking journal worker.
                         let (lost, orphaned) = state.drop_window(&label);
                         reap_orphaned_ptys(app, &label, orphaned);
-                        let changed = workspaces::forget_window(&mut guard(&state.registry), &label);
-                        if changed { broadcast_registry(app, &state); }
+                        change_registry(app, &state, |registry| workspaces::forget_window(registry, &label));
                         lost
                     } else { Vec::new() };
                     if !lost.is_empty() {
-                        if let Some(state) = app.try_state::<QuitState>() {
-                            guard(&state.cleanup).begin();
-                        }
-                        let cleanup_app = app.clone();
+                        let hand_back_app = app.clone();
                         tauri::async_runtime::spawn_blocking(move || {
-                            if let Some(state) = cleanup_app.try_state::<WindowState>() {
+                            if let Some(state) = hand_back_app.try_state::<WindowState>() {
                                 for arrival in lost {
-                                    hand_back_arrival(&cleanup_app, &state, &arrival,
+                                    hand_back_arrival(&hand_back_app, &state, &arrival,
                                         "the target window closed mid-arrival");
                                 }
-                            }
-                            let finish_app = cleanup_app.clone();
-                            if let Err(err) = cleanup_app.run_on_main_thread(move || {
-                                let exit = finish_app.try_state::<QuitState>()
-                                    .is_some_and(|state| guard(&state.cleanup).finish());
-                                if exit { apply_quit_actions(&finish_app, vec![QuitAction::Exit]); }
-                            }) {
-                                append_log(format!("[quit] could not complete hand-back cleanup: {err}"));
                             }
                         });
                     }
@@ -4939,18 +4938,10 @@ pub fn run() {
             start_ui_watchdog(app.handle());
             start_console_parent_recovery(app.handle());
 
-            // A crash between a snapshot's temp write and its rename leaves a
-            // file nothing will ever read or overwrite; one written before
-            // Dormouse stopped storing transcripts carries one
-            // (docs/specs/standalone.md §Persistence). Never fatal.
-            match app_data_dir(app.handle()) {
-                Ok(dir) => {
-                    for e in sweep_session_roots(&dir) {
-                        append_log(format!("[session] {e}"));
-                    }
-                }
-                Err(e) => append_log(format!("[session] {e}")),
-            }
+            // A pasted image outlives a quit inside its cleanup timer.
+            std::thread::spawn(|| {
+                clipboard_read::sweep_stale_drops(&env::temp_dir(), SystemTime::now());
+            });
 
             // On non-macOS, remove native decorations for a fully custom title bar.
             // macOS uses titleBarStyle "Overlay" from config instead, which preserves
@@ -5008,13 +4999,14 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             pty_spawn,
             pty_write,
+            pty_send_input,
+            pty_cancel_input,
             pty_resize,
+            pty_ack,
             pty_theme_colors,
             pty_kill,
-            pty_get_cwd,
             pty_get_cwds,
             pty_context,
-            pty_get_open_ports,
             pty_get_open_ports_many,
             pty_graceful_kill,
             capture_agent_recovery,
@@ -5030,6 +5022,7 @@ pub fn run() {
             alert_command,
             kill_sidecar_now,
             quit_ack,
+            quit_raise,
             quit_vote,
             quit_progress,
             quit_cancel,
@@ -5066,6 +5059,16 @@ pub fn run() {
             save_session,
             browser_request,
             ui_watchdog_arm,
+            pane_webview::pane_webview_supported,
+            pane_webview::pane_webview_open,
+            pane_webview::pane_webview_place,
+            pane_webview::pane_webview_navigate,
+            pane_webview::pane_webview_history,
+            pane_webview::pane_webview_focus,
+            pane_webview::pane_webview_close,
+            pane_webview::pane_webview_reset,
+            pane_webview::pane_webview_answer,
+            pane_webview::pane_webview_snapshot,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Dormouse")
@@ -5076,6 +5079,7 @@ pub fn run() {
                 // The delegate exists by now, which is what this splices onto.
                 macos_terminate::install(app);
                 macos_siri_affordance::install(app);
+                pane_webview::install(app);
             }
             // A window-level exit request (§Trigger interception). The flow's own
             // app.exit(0) re-enters here with approved=true and passes; `code`
@@ -5085,13 +5089,14 @@ pub fn run() {
                 if !quit_approved(app) {
                     api.prevent_exit();
                     request_quit(app, QuitIntent::default());
-                } else if !exit_after_cleanup(app) || answer_held_terminate(app, true) {
+                } else if answer_held_terminate(app, true) {
                     api.prevent_exit();
                 }
             }
             // Harmless after teardown: the PTY map is already empty, so the
             // sidecar killAll no-ops. Still the backstop for any unclean exit.
             RunEvent::Exit => {
+                pane_webview::close_all(app);
                 if let Some(state) = app.try_state::<SidecarState>() {
                     append_log("[app] exit — shutting down sidecar");
                     shutdown_sidecar_and_wait(&state);
@@ -5111,22 +5116,21 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::{
-        arrivals_path, discard_other_formats, find_node_binary, forget_arrival_on_disk, geometry_path,
+        arrivals_path, data_dir_in, discard_other_formats, find_node_binary, forget_arrival_on_disk, geometry_path,
         open_ports_many_timeout, read_arrivals_from,
         read_session_from, record_arrival_on_disk, record_workspace_id,
         resolve_dor_cli_paths, resolve_sidecar_path, restore_arrivals, session_file_name,
         session_file_names, state_root_from, strip_windows_verbatim_prefix,
-        sweep_orphan_session_temps, temp_write_path,
+        temp_write_path,
         write_session_to, JsonValue, OPEN_PORT_TIMEOUT_MS,
-        OPEN_PORT_TIMEOUT_PER_ID_MS, OPEN_PORT_ROUND_TRIP_MARGIN_MS, SESSION_TEMP_SUFFIX,
-        SESSION_VERSION, WINDOW_VERSION,
+        OPEN_PORT_TIMEOUT_PER_ID_MS, OPEN_PORT_ROUND_TRIP_MARGIN_MS,
+        SESSION_VERSION, WINDOWS_STATE_DIR, WINDOW_VERSION,
     };
     use super::routing;
     use super::guard;
     use std::collections::HashSet;
     use std::fs;
     use std::path::{Path, PathBuf};
-    use std::sync::atomic::Ordering;
     use std::time::{SystemTime, UNIX_EPOCH};
 
     /// A Window-wide port listing is budgeted for its batch: both of the
@@ -5191,6 +5195,29 @@ mod tests {
         assert_eq!(fit_geometry(on_above, min, &[primary]), g(239.5, 0.0, 961.0, 1050.0));
         // No monitor list means no opinion on the position.
         assert_eq!(fit_geometry(on_above, min, &[]), on_above);
+    }
+
+    /// Windows gives each display its own logical space, so `main`'s saved box
+    /// goes back to physical pixels by the scale of the display it was on, not
+    /// the primary's (§Boot and geometry).
+    #[test]
+    fn a_saved_box_returns_to_physical_pixels_by_its_own_displays_scale() {
+        use super::{physical_box, CachedRect, WindowGeometry as G};
+        // A 2880x1800 panel at 150% as primary, a 1920x1080 monitor at 100%
+        // to its right: physical x 2880..4800.
+        let monitors = [
+            (G { x: 0.0, y: 0.0, width: 1920.0, height: 1200.0 }, 1.5),
+            (G { x: 2880.0, y: 0.0, width: 1920.0, height: 1080.0 }, 1.0),
+        ];
+        // Saved on the secondary at physical (3400, 100).
+        let on_secondary = CachedRect { origin: (3400, 100), size: (1200, 800), scale: 1.0 };
+        assert_eq!(physical_box(on_secondary.to_logical(), &monitors), Some(on_secondary));
+        // Saved on the primary at physical (300, 150).
+        let on_primary = CachedRect { origin: (300, 150), size: (1500, 900), scale: 1.5 };
+        assert_eq!(physical_box(on_primary.to_logical(), &monitors), Some(on_primary));
+        // On no display: no position, so `main` stays where the config put it.
+        assert_eq!(physical_box(G { x: 9000.0, y: 0.0, width: 800.0, height: 600.0 }, &monitors), None);
+        assert_eq!(physical_box(on_secondary.to_logical(), &[]), None);
     }
 
     // RAII guard so a failing assert doesn't leak the temp dir.
@@ -5424,7 +5451,7 @@ mod tests {
         assert_eq!(windows.hand_back(&lost[0].terminal_ids, "main")["t1"], 42);
         let routing = guard(&windows.routing);
         assert_eq!(routing.owners.get("t1").map(String::as_str), Some("main"));
-        assert!(routing.awaiting_replay.contains_key("t1"));
+        assert!(routing.awaiting_replay.contains("t1"));
         assert_eq!(routing.owners.get("t2").map(String::as_str), Some("main"));
         assert!(!routing.owners.contains_key("t3"));
     }
@@ -5442,7 +5469,7 @@ mod tests {
         assert!(!routing.transfer_marks.contains_key("t1"));
         // The source shows the exited pane again, behind the replay of its cut.
         assert_eq!(routing.owners.get("t1").map(String::as_str), Some("main"));
-        assert!(routing.awaiting_replay.contains_key("t1"));
+        assert!(routing.awaiting_replay.contains("t1"));
     }
 
     /// An exit between a transfer's invoke and its mark belongs to the source,
@@ -5508,16 +5535,47 @@ mod tests {
     #[test]
     fn user_input_rides_the_write_it_describes() {
         assert_eq!(
-            parse_line(&super::pty_input_message("t1", "y", None, Some(true), None)),
+            parse_line(&super::pty_input_message("t1", "y", Some(true), None)),
             serde_json::json!({ "event": "pty:input", "data": { "id": "t1", "data": "y", "userInput": true } })
         );
         assert_eq!(
-            parse_line(&super::pty_input_message("t1", "\x1b[I", Some(true), Some(false), Some(false))),
-            serde_json::json!({ "event": "pty:input", "data": { "id": "t1", "data": "\x1b[I", "paced": true } })
+            parse_line(&super::pty_input_message("t1", "\x1b[I", Some(false), Some(false))),
+            serde_json::json!({ "event": "pty:input", "data": { "id": "t1", "data": "\x1b[I" } })
         );
         assert_eq!(
-            parse_line(&super::pty_input_message("t1", "view\r", None, None, Some(true))),
+            parse_line(&super::pty_input_message("t1", "view\r", None, Some(true))),
             serde_json::json!({ "event": "pty:input", "data": { "id": "t1", "data": "view\r", "launch": true } })
+        );
+    }
+
+    /// Every `pty:data` the routing drops is acknowledged to the sidecar, or
+    /// the PTY it came from stays paused on output no window ever saw. The
+    /// dispatch needs a running app, so its wiring is read from the source.
+    #[test]
+    fn dispatch_acknowledges_every_dropped_chunk() {
+        let src = include_str!("lib.rs").split("#[cfg(test)]").next().unwrap();
+        let dispatch = src.split("fn dispatch_sidecar_event(").nth(1).unwrap().split("\n}").next().unwrap();
+        let nowhere = dispatch.split("Delivery::Nowhere =>").nth(1).expect("a Nowhere arm").split("Delivery::Broadcast =>").next().unwrap();
+        let ack = nowhere.find("dropped_output_ack(event, &data)").expect("the drop is acknowledged");
+        assert!(nowhere[ack..].contains("send_to_sidecar(&sidecar, line)"));
+    }
+
+    /// Output no window will parse is acknowledged on its behalf, in the
+    /// sidecar's own unit, a JS string's length: UTF-16 code units.
+    #[test]
+    fn dropped_output_is_acknowledged_in_utf16_code_units() {
+        let chunk = serde_json::json!({ "id": "t1", "data": "a😀é\r\n" });
+        assert_eq!(
+            parse_line(&super::dropped_output_ack("pty:data", &chunk).unwrap()),
+            serde_json::json!({ "event": "pty:ack", "data": { "id": "t1", "chars": 6 } })
+        );
+        // Only output owes anything, and only a nonempty chunk.
+        assert_eq!(super::dropped_output_ack("terminal:semanticEvents", &chunk), None);
+        assert_eq!(super::dropped_output_ack("pty:data", &serde_json::json!({ "id": "t1", "data": "" })), None);
+        assert_eq!(super::dropped_output_ack("pty:data", &serde_json::json!({ "data": "x" })), None);
+        assert_eq!(
+            parse_line(&super::pty_ack_line("t1", 5000)),
+            serde_json::json!({ "event": "pty:ack", "data": { "id": "t1", "chars": 5000 } })
         );
     }
 
@@ -5626,7 +5684,7 @@ mod tests {
         let mut state = super::RoutingState::default();
         state.marking.insert("t1".to_string(), "main".to_string());
         state.mark_transfer("t1", 42);
-        assert!(state.awaiting_replay.contains_key("t1"));
+        assert!(state.awaiting_replay.contains("t1"));
         assert_eq!(state.transfer_marks.get("t1"), Some(&42));
         state.awaiting_replay.remove("t1"); // what the target's replay lifts
         assert_eq!(state.transfer_marks.get("t1"), Some(&42));
@@ -5732,6 +5790,40 @@ mod tests {
         assert!(read_arrivals_from(dir.path()).unwrap().is_empty());
     }
 
+    /// A request made after the sidecar died fails at once rather than
+    /// waiting out its timeout for an answer nothing will send.
+    #[test]
+    fn requests_fail_at_once_after_the_sidecar_exits() {
+        let pending: super::PendingRequests = Default::default();
+        let exited = std::sync::atomic::AtomicBool::new(false);
+        let waiting = super::register_request(&pending, &exited, "req-0").expect("sidecar alive");
+        super::sidecar_exited(&pending, &exited);
+        assert!(matches!(
+            waiting.recv_timeout(std::time::Duration::from_secs(5)),
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected)
+        ));
+        assert!(super::register_request(&pending, &exited, "req-1").is_none());
+        assert!(guard(&pending).is_empty());
+    }
+
+    /// Two overlapping closes: the second is the quit, so one window's
+    /// snapshot survives on disk (docs/specs/standalone.md -> "Per-window close").
+    #[test]
+    fn a_close_beside_only_closing_siblings_is_the_quit() {
+        let labels = ["main".to_string(), "ws-2".to_string(), "ws-3".to_string()];
+        let mut close = super::CloseMachine::default();
+        let mut closing = HashSet::new();
+        assert!(!super::is_last_window(&labels, &close, &closing, "main"));
+        close.request("ws-2");
+        assert!(!super::is_last_window(&labels, &close, &closing, "main"));
+        closing.insert("ws-3".to_string());
+        assert!(super::is_last_window(&labels, &close, &closing, "main"));
+        // A sibling whose close the user declined is open again.
+        close.clear("ws-2");
+        assert!(!super::is_last_window(&labels, &close, &closing, "main"));
+        assert!(super::is_last_window(&labels[..1], &close, &closing, "main"));
+    }
+
     #[test]
     fn transfers_cannot_change_membership_after_close_or_quit_confirmation_begins() {
         let mut arrivals = super::ArrivalQueue::default();
@@ -5766,14 +5858,9 @@ mod tests {
     }
 
     #[test]
-    fn every_approved_exit_path_checks_cleanup() {
+    fn every_exit_path_answers_a_held_terminate() {
         let source = include_str!("lib.rs").split("#[cfg(test)]").next().unwrap();
-        let action = source.split("QuitAction::Exit => {").nth(1).unwrap().split("app.exit(0)").next().unwrap();
-        assert!(action.contains("!exit_after_cleanup(app)"));
         let event = source.split("RunEvent::ExitRequested { api, .. } => {").nth(1).unwrap().split("RunEvent::Exit =>").next().unwrap();
-        assert!(event.contains("!exit_after_cleanup(app)"));
-        let gate = source.split("fn exit_after_cleanup").nth(1).unwrap().split("\n}").next().unwrap();
-        assert!(gate.contains("if start_watchdog") && gate.contains("force_if_waiting") && gate.contains("QUIT_PHASE_TIMEOUT_MS"));
         // A held OS terminate must be answered on every exit (all pass through
         // this arm) and on cancel; refusing one aborts a logout outright
         // (docs/specs/standalone.md -> "Trigger interception").
@@ -5782,11 +5869,29 @@ mod tests {
         assert!(cancel.contains("answer_held_terminate(&app, false)"));
         let macos = include_str!("macos_terminate.rs");
         let delegate = macos.split("fn should_terminate(").nth(1).unwrap().split("\n}").next().unwrap();
-        assert!(delegate.contains("exit_after_cleanup(app)") && delegate.contains("TerminateLater"));
+        assert!(delegate.contains("TerminateLater"));
         assert!(!delegate.contains("TerminateCancel"));
         // An OS terminate never relaunches (docs/specs/standalone.md -> "Restart").
         assert!(delegate.contains("forget_restart(app)"));
         assert!(macos.split("pub fn answer_held(").nth(1).unwrap().split("\n}").next().unwrap().contains("forget_restart(app)"));
+    }
+
+    /// A second launch is turned away before any other plugin or `setup` runs,
+    /// and a relaunch frees the single-instance lock before its successor
+    /// starts, or the successor would hand off to this exiting process.
+    #[test]
+    fn the_single_instance_lock_is_first_and_freed_before_a_relaunch() {
+        // A Windows checkout has CRLF line endings; the cfg line is matched in its LF form.
+        let source = include_str!("lib.rs").replace("\r\n", "\n");
+        let source = source.split("#[cfg(test)]").next().unwrap();
+        let builder = source.split("pub fn run() {").nth(1).unwrap();
+        let first = builder.find(".plugin(").unwrap();
+        // Split so the outbound lint, which counts registrations in this file, skips it.
+        assert!(builder[first..].starts_with(concat!(".plugin(", "tauri_plugin_single_instance::init(")));
+        // Off on macOS, where its lock would be a socket in the shared `/tmp`.
+        assert!(builder[..first].trim_end().ends_with("#[cfg(not(target_os = \"macos\"))]\n    let builder = builder"));
+        let exit = source.split("RunEvent::Exit => {").nth(1).unwrap().split("_ => {}").next().unwrap();
+        assert!(exit.find("app.cleanup_before_exit()").unwrap() < exit.find("tauri::process::restart(").unwrap());
     }
 
     /// docs/specs/standalone.md -> "Restart".
@@ -5799,6 +5904,17 @@ mod tests {
         let relaunch = exit.find("tauri::process::restart(").unwrap();
         assert!(shutdown < relaunch);
         assert!(exit.contains("relaunch_requested(app)"));
+    }
+
+    /// A window's pane webviews end with it, and at exit every one goes
+    /// before the sidecar.
+    #[test]
+    fn pane_webviews_end_with_their_window_and_the_app() {
+        let source = include_str!("lib.rs").split("#[cfg(test)]").next().unwrap();
+        let destroyed = source.split("WindowEvent::Destroyed => {").nth(1).unwrap().split("_ => {}").next().unwrap();
+        assert!(destroyed.contains("pane_webview::forget_window(app, &label)"));
+        let exit = source.split("RunEvent::Exit => {").nth(1).unwrap().split("_ => {}").next().unwrap();
+        assert!(exit.find("pane_webview::close_all(app)").unwrap() < exit.find("shutdown_sidecar_and_wait(").unwrap());
     }
 
     #[test]
@@ -5909,20 +6025,6 @@ mod tests {
         assert_eq!(windows.reserve_ids(Kind::Surface, 1, 0), 11..12);
     }
 
-    #[test]
-    fn another_versions_file_is_never_overwritten_nor_handed_out_past() {
-        use super::ids::Kind;
-        let root = TempDir::new("ids-other-version");
-        let theirs = r#"{"version":2,"surface":900,"workspace":90,"window":9}"#;
-        fs::write(root.path().join("ids.json"), theirs).unwrap();
-        let windows = boot_ids(root.path());
-        assert!(windows.reserve_id_strings(Kind::Surface, 8, 0).is_empty());
-        let boot = boot_reserve_ids_on(&windows);
-        assert!(boot.0.is_empty() && boot.1.is_empty());
-        assert_eq!(super::next_window_label(&windows), "ws-1");
-        assert_eq!(fs::read_to_string(root.path().join("ids.json")).unwrap(), theirs);
-    }
-
     #[cfg(unix)]
     #[test]
     fn a_file_it_cannot_read_hands_out_nothing_until_it_reads() {
@@ -5949,14 +6051,6 @@ mod tests {
         assert_eq!(windows.reserve_ids(Kind::Surface, 2, 0), 1..3);
         let file: JsonValue = serde_json::from_str(&fs::read_to_string(root.path().join("ids.json")).unwrap()).unwrap();
         assert_eq!((file["version"].as_u64(), file["surface"].as_u64()), (Some(1), Some(3)));
-    }
-
-    /// `boot_reserve_ids`'s two blocks, as ids.
-    fn boot_reserve_ids_on(windows: &super::WindowState) -> (Vec<String>, Vec<String>) {
-        use super::ids::Kind;
-        let blocks = windows.reserve_blocks(&[(Kind::Workspace, 4, 0), (Kind::Surface, 8, 0)]);
-        let spell = |kind: Kind, block: &std::ops::Range<u64>| block.clone().map(|n| kind.id(n)).collect::<Vec<_>>();
-        (spell(Kind::Workspace, &blocks[0]), spell(Kind::Surface, &blocks[1]))
     }
 
     #[test]
@@ -6467,7 +6561,7 @@ mod tests {
                 Some("previous")
             );
             // The writer cleans up after itself, so a returned error never
-            // leaves the boot sweep anything to find.
+            // leaves a temp behind.
             assert!(!dir.path().join("main.json.tmp").exists());
         }
     }
@@ -6823,6 +6917,40 @@ mod tests {
         assert_eq!((hit.label.as_str(), hit.x, hit.y), ("ws-2", 700.0, 400.0));
     }
 
+    /// A maximized window saves the box it had before it was maximized, and
+    /// the flag that maximizes it again at boot (§Boot and geometry).
+    #[test]
+    fn a_maximized_window_keeps_its_normal_box_and_its_flag() {
+        use super::{geometry_to_save, read_geometry, SavedGeometry, WindowGeometry as G};
+        let normal = G { x: 200.0, y: 100.0, width: 900.0, height: 600.0 };
+        let maximized_box = G { x: -8.0, y: -8.0, width: 1936.0, height: 1056.0 };
+
+        // Not maximized: the live box, flag off and left out of the file.
+        let saved = geometry_to_save(normal, false, None);
+        assert_eq!(saved, SavedGeometry { rect: normal, maximized: false });
+        let json = serde_json::to_string(&saved).unwrap();
+        assert!(!json.contains("maximized"));
+
+        // Maximized: the normal box the last write left, plus the flag, and it
+        // stays that box across later maximized writes.
+        let saved = geometry_to_save(maximized_box, true, Some(saved));
+        assert_eq!(saved, SavedGeometry { rect: normal, maximized: true });
+        let saved = geometry_to_save(maximized_box, true, Some(saved));
+        assert_eq!(saved, SavedGeometry { rect: normal, maximized: true });
+        // Restored down: the live box again, flag off.
+        let moved = G { x: 300.0, ..normal };
+        assert_eq!(geometry_to_save(moved, false, Some(saved)), SavedGeometry { rect: moved, maximized: false });
+        // Maximized with nothing written before: the maximized box is all there is.
+        assert_eq!(geometry_to_save(maximized_box, true, None), SavedGeometry { rect: maximized_box, maximized: true });
+
+        // Round trip through the file; one written without the flag reads as not maximized.
+        let dir = TempDir::new("geometry-maximized");
+        fs::write(super::geometry_path(dir.path(), "ws-2"), serde_json::to_string(&saved).unwrap()).unwrap();
+        assert_eq!(read_geometry(dir.path(), "ws-2"), Some(saved));
+        fs::write(super::geometry_path(dir.path(), "ws-3"), r#"{"x":1,"y":2,"width":300,"height":400}"#).unwrap();
+        assert_eq!(read_geometry(dir.path(), "ws-3").map(|saved| saved.maximized), Some(false));
+    }
+
     /// The debounce thread's own bookkeeping. The dirty set and the flush slot
     /// move together, so a `Moved` arriving as the thread drains either rides
     /// the drain it is racing or schedules the next one — never neither, which
@@ -6883,7 +7011,7 @@ mod tests {
     /// label is refused — including one already in flight from the webview that
     /// is going away (docs/specs/standalone.md -> "Per-window close"). Both close
     /// paths set it: the webview's own `remove_window_session`, and
-    /// `finish_window_close` for the ack-timeout path where it never ran.
+    /// `finish_window_close` for a window whose last Workspace moved away.
     #[test]
     fn a_closed_window_refuses_saves_for_the_process_lifetime() {
         let state = super::WindowState::default();
@@ -6921,37 +7049,29 @@ mod tests {
     fn queue_test_suppression(state: &super::WindowState, id: &str) {
         state.mint(id, "main");
         state.begin_transfer(&[id.to_string()], "main", "ws-2");
-        let mut routing = guard(&state.routing);
-        routing.mark_transfer(id, 42);
-        state.suppressed.store(routing.awaiting_replay.len(), Ordering::Relaxed);
+        guard(&state.routing).mark_transfer(id, 42);
     }
 
     /// A spawn reusing a transferring id must not inherit its suppression: no
-    /// replay is coming for the new PTY, so it would paint nothing until the
-    /// fail-open sweep (`routing::AWAITING_REPLAY_MAX`).
+    /// replay is coming for the new PTY, so it would paint nothing.
     #[test]
     fn minting_a_pty_clears_a_stale_transfer_suppression() {
         let state = super::WindowState::default();
         queue_test_suppression(&state, "pane-a");
-        assert_eq!(state.suppressed.load(Ordering::Relaxed), 1);
+        assert!(guard(&state.routing).awaiting_replay.contains("pane-a"));
 
         state.mint("pane-a", "main");
         assert!(guard(&state.routing).awaiting_replay.is_empty());
-        assert_eq!(state.suppressed.load(Ordering::Relaxed), 0);
         assert_eq!(state.owned_by("main"), vec!["pane-a".to_string()]);
     }
 
-    /// Every way out of a suppression lifts it and republishes the count the
-    /// hot path reads: an id left in `awaiting_replay` stays silent until the
-    /// sweep, and a stale count sends every chunk through the sweep.
+    /// Every way out of a suppression lifts it: an id left in `awaiting_replay`
+    /// stays silent.
     #[test]
     fn every_way_out_of_a_suppression_lifts_it() {
         let state = super::WindowState::default();
         let ids = ["pane-a".to_string()];
-        let lifted = || {
-            guard(&state.routing).awaiting_replay.is_empty()
-                && state.suppressed.load(Ordering::Relaxed) == 0
-        };
+        let lifted = || guard(&state.routing).awaiting_replay.is_empty();
 
         queue_test_suppression(&state, "pane-a");
         state.clear_suppression(&ids);
@@ -6968,56 +7088,16 @@ mod tests {
         assert!(lifted());
     }
 
+    /// On Windows the state is one folder inside the local app-data directory,
+    /// which never holds the `EBWebView` profile WebView2 keeps beside it, so
+    /// the owner-only lock cannot reach it; elsewhere it is that directory.
     #[test]
-    fn sweep_orphan_session_temps_removes_only_temps() {
-        let dir = TempDir::new("sessions-sweep");
-        write_session_to(dir.path(), "main", r#"{"v":1,"who":"main"}"#).unwrap();
-        write_session_to(dir.path(), "win-2", r#"{"v":1,"who":"win-2"}"#).unwrap();
-        // What a crash between the temp write and the rename leaves behind. A
-        // pre-persistence one carries a transcript, and the point of the sweep is
-        // that those bytes leave the disk.
-        fs::write(dir.path().join("main.json.tmp"), b"legacy transcript").unwrap();
-        fs::write(dir.path().join("win-2.json.tmp"), b"legacy transcript").unwrap();
-        // Not ours: a sibling store's file must survive untouched.
-        fs::write(dir.path().join("notes.txt"), b"keep me").unwrap();
-
-        sweep_orphan_session_temps(dir.path()).unwrap();
-
-        assert!(!dir.path().join("main.json.tmp").exists());
-        assert!(!dir.path().join("win-2.json.tmp").exists());
-        // Every live snapshot is left exactly as it was — the window that owns
-        // one rewrites it itself.
-        assert_eq!(
-            read_session_from(dir.path(), "main").unwrap().as_deref(),
-            Some(r#"{"v":1,"who":"main"}"#),
-        );
-        assert_eq!(
-            read_session_from(dir.path(), "win-2").unwrap().as_deref(),
-            Some(r#"{"v":1,"who":"win-2"}"#),
-        );
-        assert!(dir.path().join("notes.txt").exists());
-    }
-
-    #[test]
-    fn sweeping_an_absent_sessions_directory_succeeds() {
-        // A first launch has no sessions directory yet; that is the desired end
-        // state, not an error.
-        let dir = TempDir::new("sessions-sweep-missing");
-        assert!(sweep_orphan_session_temps(&dir.path().join("nope")).is_ok());
-    }
-
-    /// The sweep's constant against the name the writer actually leaves, so the
-    /// two can never drift.
-    #[test]
-    fn session_temp_suffix_matches_what_the_writer_leaves() {
-        assert_eq!(
-            temp_write_path(Path::new(&session_file_name("main")))
-                .file_name()
-                .unwrap()
-                .to_str()
-                .unwrap(),
-            format!("main{SESSION_TEMP_SUFFIX}"),
-        );
+    fn windows_state_is_one_folder_of_the_local_app_dir_and_others_use_it_whole() {
+        let local = PathBuf::from("/local/sh.dormouse.standalone");
+        let windows = data_dir_in(local.clone(), true);
+        assert_eq!(windows, local.join(WINDOWS_STATE_DIR));
+        assert!(!local.join("EBWebView").starts_with(&windows));
+        assert_eq!(data_dir_in(local.clone(), false), local);
     }
 
     /// Raw debug launches retain the production identifier; the dev wrapper
@@ -7031,47 +7111,6 @@ mod tests {
         } else {
             assert_eq!(root, app_data);
         }
-    }
-
-    #[cfg(debug_assertions)]
-    #[test]
-    fn debug_sweep_retires_legacy_transcripts_without_changing_other_state() {
-        let dir = TempDir::new("legacy-root-transcripts");
-        let legacy = dir.path().join("sessions");
-        let active = state_root_from(dir.path().to_path_buf()).join("sessions");
-        let session = serde_json::json!({"version": 3, "panes": [{"id": "p", "cwd": "/work", "scrollback": "secret", "resumeCommand": "kept"}], "layout": {"scrollback": "unrelated"}});
-        let window = serde_json::json!({"version": 1, "workspaces": [{"id": "w", "name": "build", "session": session}], "activeWorkspaceId": "w", "extra": true});
-        write_session_to(&legacy, "main", &session.to_string()).unwrap();
-        write_session_to(&legacy, "ws-2", &window.to_string()).unwrap();
-        write_session_to(&active, "main", &session.to_string()).unwrap();
-        fs::write(legacy.join("main.json.tmp"), "secret").unwrap();
-        fs::write(active.join("main.json.tmp"), "secret").unwrap();
-        fs::write(legacy.join("main.geometry.json"), "geometry").unwrap();
-        assert!(super::sweep_session_roots(dir.path()).is_empty());
-        let mut expected_session = session.clone();
-        expected_session["panes"][0].as_object_mut().unwrap().remove("scrollback");
-        let mut expected_window = window.clone();
-        expected_window["workspaces"][0]["session"] = expected_session.clone();
-        let read = |dir: &Path, label| serde_json::from_str::<JsonValue>(&read_session_from(dir, label).unwrap().unwrap()).unwrap();
-        assert_eq!(read(&legacy, "main"), expected_session);
-        assert_eq!(read(&legacy, "ws-2"), expected_window);
-        assert_eq!(read(&active, "main"), session);
-        assert!(!legacy.join("main.json.tmp").exists());
-        assert!(!active.join("main.json.tmp").exists());
-        assert_eq!(fs::read_to_string(legacy.join("main.geometry.json")).unwrap(), "geometry");
-    }
-
-    #[test]
-    fn legacy_transcript_scrub_preserves_malformed_snapshots() {
-        let dir = TempDir::new("legacy-malformed");
-        let malformed = "{ invalid json";
-        let malformed_panes = r#"{"version":3,"panes":[{"id":"p","scrollback":"secret"},null]}"#;
-        fs::write(dir.path().join("main.json"), malformed).unwrap();
-        fs::write(dir.path().join("ws-2.json"), malformed_panes).unwrap();
-        let errors = super::scrub_legacy_session_transcripts(dir.path());
-        assert_eq!(errors.len(), 2);
-        assert_eq!(fs::read_to_string(dir.path().join("main.json")).unwrap(), malformed);
-        assert_eq!(fs::read_to_string(dir.path().join("ws-2.json")).unwrap(), malformed_panes);
     }
 
     #[test]
@@ -7115,14 +7154,6 @@ mod tests {
         }
         assert!(offenders.is_empty(), "these open a window without send_window_labels: {offenders:?}");
         assert!(src.contains("restore_windows(app.handle()"), "setup must still restore windows itself");
-    }
-
-    #[test]
-    fn a_file_drop_reaches_only_its_own_window() {
-        let src = include_str!("lib.rs").split("#[cfg(test)]").next().unwrap();
-        let arm = src.split("WindowEvent::DragDrop(DragDropEvent::Drop").nth(1).unwrap()
-            .split("WindowEvent::").next().unwrap();
-        assert!(arm.contains("emit_to(window.label(), \"dormouse://files-dropped\""), "{arm}");
     }
 
     #[test]
@@ -7170,6 +7201,30 @@ mod tests {
     // whole round trip — up to 10s on a clipboard image paste. Three clipboard
     // commands once slipped through the async port; this scans the source so the
     // omission can't silently recur.
+    /// A page the UI watchdog still calls busy is not dead: neither ack
+    /// watchdog may skip the confirmation before that watchdog would act.
+    #[test]
+    fn ack_watchdogs_wait_past_the_ui_hang_threshold() {
+        let hang = super::ui_watchdog::HANG_AFTER.as_millis() as u64;
+        assert!(super::QUIT_ACK_TIMEOUT_MS > hang);
+        assert!(super::CLOSE_ACK_TIMEOUT_MS > hang);
+    }
+
+    /// An unacknowledged close confirmed nothing, so its watchdog destroys the
+    /// window without the snapshot removal a deliberate close performs.
+    #[test]
+    fn an_unacknowledged_close_keeps_the_snapshot() {
+        // A Windows checkout has CRLF line endings; the function's end is found by its LF form.
+        let src = include_str!("lib.rs").replace("\r\n", "\n");
+        let src = src.split("#[cfg(test)]").next().unwrap();
+        let body = src.split("fn request_window_close(").nth(1).unwrap()
+            .split("\n}\n").next().unwrap();
+        for removal in ["finish_window_close", "close_window_snapshot", "remove_session_from", "begin_closing"] {
+            assert!(!body.contains(removal), "the ack watchdog must not call {removal}");
+        }
+        assert!(body.contains("window.destroy()"));
+    }
+
     #[test]
     fn blocking_commands_run_off_the_main_thread() {
         let src = include_str!("lib.rs").split("#[cfg(test)]").next().unwrap();

@@ -17,20 +17,26 @@ import { TutRunner } from "../lib/tut-runner";
 import { POCKET_TUTORIAL_PROFILE } from "../lib/tut-items";
 import { ChangelogRunner } from "../lib/changelog-runner";
 import { startAlertProgram } from "../lib/alert-programs";
+import { lazyProgram } from "../lib/lazy-program";
 import { useRestoredTheme } from "dormouse-lib/lib/themes";
 import { HOSTED_REFS, withHostedRef } from "dormouse-lib/lib/hosted-links";
+import { hideYoutubeCaptions } from "../lib/youtube";
+import { MusicVideoFrame } from "./MusicVideoFrame";
 
-import { WEBSITE_DEFAULT_THEME_ID } from "../lib/website-theme";
+import { DOCS_THEME_ID } from "dormouse-lib/site/docs-theme";
 
 type FakePtyAdapter = import("dormouse-lib/lib/platform/fake-adapter").FakePtyAdapter;
 type MobileGestureInputId = import("dormouse-lib/lib/mobile-gesture-menu").MobileGestureInputId;
 
 const POCKET_TUTORIAL_PANE = "pocket-tut";
 const POCKET_CHANGELOG_PANE = "pocket-changelog";
+const POCKET_VIDEO_PANE = "pocket-video";
 const POCKET_SESSIONS: MobileWallSession[] = [
   { id: POCKET_TUTORIAL_PANE, title: "tutorial" },
+  { id: POCKET_VIDEO_PANE, title: "music video", kind: "browser", browserDisplay: "iframe" },
   { id: POCKET_CHANGELOG_PANE, title: "changelog" },
 ];
+const POCKET_TERMINAL_SESSIONS = POCKET_SESSIONS.filter((session) => session.kind !== "browser");
 const POCKET_AUTOSTART_COMMANDS = new Map<string, string>([
   [POCKET_TUTORIAL_PANE, "tutorial"],
   [POCKET_CHANGELOG_PANE, "changelog"],
@@ -39,14 +45,8 @@ const POCKET_AUTOSTART_COMMANDS = new Map<string, string>([
 const GITHUB_URL = "https://github.com/diffplug/dormouse";
 const POCKET_NOTIFY_URL = withHostedRef("/hosted/", HOSTED_REFS.tutorial, "remote-control");
 
-export function PocketTerminalExperience({
-  interactive,
-  fillViewport = false,
-}: {
-  interactive: boolean;
-  fillViewport?: boolean;
-}) {
-  useRestoredTheme(WEBSITE_DEFAULT_THEME_ID);
+export function PocketTerminalExperience() {
+  useRestoredTheme(DOCS_THEME_ID);
   useMobileFontSize(true);
   const [terminalReady, setTerminalReady] = useState(false);
   const adapterRef = useRef<FakePtyAdapter | null>(null);
@@ -62,6 +62,7 @@ export function PocketTerminalExperience({
   const [view, setView] = useState<MobileTerminalView>("terminal");
   const tutorialShown = activePaneId === POCKET_TUTORIAL_PANE && view === "terminal";
   const tutorialShownRef = useRef(tutorialShown);
+  const videoShown = activePaneId === POCKET_VIDEO_PANE;
   const sessionItems = useMobileWallSessionItems(POCKET_SESSIONS, activePaneId);
   const mouseStates = useSyncExternalStore(
     subscribeToMouseSelection,
@@ -122,14 +123,16 @@ export function PocketTerminalExperience({
     let stopCompletionTracking: (() => void) | null = null;
 
     async function loadWall() {
-      const platform = await import("dormouse-lib/lib/platform");
-      const registry = await import("dormouse-lib/lib/terminal-registry");
-      const mouseSelection = await import("dormouse-lib/lib/mouse-selection");
-      const themes = await import("dormouse-lib/lib/themes");
-      const terminalTheme = await import("dormouse-lib/lib/terminal-theme");
-      const scenarios = await import("dormouse-lib/lib/platform/fake-scenarios");
-      const asciiSplash = await import("../lib/ascii-splash-runner");
-      await import("dormouse-lib/index.css");
+      // In parallel: one at a time, each waited out a round trip.
+      const [platform, registry, mouseSelection, themes, terminalTheme, scenarios] = await Promise.all([
+        import("dormouse-lib/lib/platform"),
+        import("dormouse-lib/lib/terminal-registry"),
+        import("dormouse-lib/lib/mouse-selection"),
+        import("dormouse-lib/lib/themes"),
+        import("dormouse-lib/lib/terminal-theme"),
+        import("dormouse-lib/lib/platform/fake-scenarios"),
+        import("dormouse-lib/index.css"),
+      ]);
       if (cancelled) return;
 
       const adapter = platform.initPlatform("fake");
@@ -138,7 +141,7 @@ export function PocketTerminalExperience({
       registry.initAlertStateReceiver();
       adapterRef.current = adapter;
       adapter.setDefaultScenario(scenarios.SCENARIO_SHELL_PROMPT);
-      for (const session of POCKET_SESSIONS) {
+      for (const session of POCKET_TERMINAL_SESSIONS) {
         adapter.setScenario(session.id, { name: "none", chunks: [] });
       }
 
@@ -176,12 +179,13 @@ export function PocketTerminalExperience({
             return runner;
           }
           if (name === "ascii-splash" || name === "splash") {
-            return new asciiSplash.AsciiSplashRunner({
+            // Its patterns are a large module, so it loads when first run.
+            return lazyProgram(() => import("../lib/ascii-splash-runner").then(({ AsciiSplashRunner }) => new AsciiSplashRunner({
               adapter,
               terminalId,
               args,
               onExit,
-            });
+            })), onExit);
           }
           if (name === "changelog") {
             return new ChangelogRunner({ adapter, terminalId, onExit });
@@ -190,13 +194,13 @@ export function PocketTerminalExperience({
         },
       );
       shellRegistryRef.current = shellRegistry;
-      for (const session of POCKET_SESSIONS) shellRegistry.ensureShell(session.id);
+      for (const session of POCKET_TERMINAL_SESSIONS) shellRegistry.ensureShell(session.id);
 
       spawnUnsubRef.current = adapter.onPtySpawn(({ id }) => {
         shellRegistry.ensureShell(id);
         tryAutoStart(id);
       });
-      for (const session of POCKET_SESSIONS) {
+      for (const session of POCKET_TERMINAL_SESSIONS) {
         if (adapter.hasPty(session.id)) tryAutoStart(session.id);
       }
 
@@ -221,6 +225,9 @@ export function PocketTerminalExperience({
     };
   }, [getPocketTouchMode, handleNotifyPocket, handleOpenGithub, subscribeToPocketTouchMode, tryAutoStart]);
 
+  // The music video burns in its own captions.
+  useEffect(() => hideYoutubeCaptions(), []);
+
   useEffect(() => {
     tutorialShownRef.current = tutorialShown;
     tutorialRunnerRef.current?.setShown(tutorialShown);
@@ -230,7 +237,7 @@ export function PocketTerminalExperience({
   // touch mode and that pane's own reporting, so a pane the user switched away
   // from would otherwise be left stuck in a stale override.
   useEffect(() => {
-    for (const session of POCKET_SESSIONS) {
+    for (const session of POCKET_TERMINAL_SESSIONS) {
       const reporting = mouseStates.get(session.id)?.mouseReporting ?? "none";
       setMouseOverride(session.id, paneMouseOverride(touchMode, reporting));
     }
@@ -250,11 +257,13 @@ export function PocketTerminalExperience({
             activeSessionId={activePaneId}
             onActiveSessionChange={setActivePaneId}
             onShowSessions={() => setView("sessions")}
+            browser={<MusicVideoFrame visible={videoShown && view === "terminal"} />}
+            browserShown={videoShown}
           />
         ) : null
       }
-      interactive={interactive}
-      fillViewport={fillViewport}
+      browserShown={videoShown}
+      fillViewport
       activeTouchMode={touchMode}
       onTouchModeChange={handleTouchModeChange}
       activeView={view}

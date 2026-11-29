@@ -1,5 +1,6 @@
 import { EventEmitter } from 'node:events';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { PTY_HIGH_WATERMARK_CHARS, PTY_LOW_WATERMARK_CHARS } from '../../lib/src/lib/pty-flow';
 
 const mocks = vi.hoisted(() => ({ fork: vi.fn() }));
 vi.mock('child_process', () => ({ fork: mocks.fork }));
@@ -28,6 +29,34 @@ describe('PTY manager lifetime and buffers', () => {
     vi.clearAllMocks();
   });
 
+  it('waits for the matching send receipt, resumes flow, and forwards cancellation', async () => {
+    const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
+    Object.defineProperty(process, 'platform', { value: 'win32' });
+    let started: Awaited<ReturnType<typeof startManager>>;
+    try { started = await startManager(); }
+    finally { Object.defineProperty(process, 'platform', platform); }
+    const { manager, child } = started;
+    manager.sentOutput('pane-a', PTY_HIGH_WATERMARK_CHARS + 1);
+    const events = [{ kind: 'text' as const, data: 'hello' }];
+    let done = false;
+    const sent = manager.sendInput('pane-a', events, 'batch-1').then(() => { done = true; });
+    const request = child.send.mock.calls.at(-1)![0];
+    expect(request).toMatchObject({ type: 'sendInput', id: 'pane-a', events, inputId: 'batch-1' });
+    expect(child.send.mock.calls.at(-2)![0]).toEqual({ type: 'resume', id: 'pane-a' });
+    child.emit('message', { type: 'inputDone', requestId: 'wrong', delivered: true });
+    await Promise.resolve();
+    expect(done).toBe(false);
+    child.emit('message', { type: 'inputDone', requestId: request.requestId, delivered: true });
+    await sent;
+    const failed = manager.sendInput('pane-a', events, 'batch-2');
+    const rejection = expect(failed).rejects.toThrow('PTY died');
+    const second = child.send.mock.calls.at(-1)![0];
+    manager.cancelSendInput('pane-a', 'batch-2');
+    expect(child.send.mock.calls.at(-1)![0]).toEqual({ type: 'cancelInput', id: 'pane-a', inputId: 'batch-2' });
+    child.emit('message', { type: 'inputDone', requestId: second.requestId, error: 'PTY died' });
+    await rejection;
+  });
+
   it('forks the pty host in the extension’s own directory, never the inherited cwd', async () => {
     await startManager();
     expect(mocks.fork.mock.calls[0]![2]).toMatchObject({ cwd: '/extension' });
@@ -37,11 +66,11 @@ describe('PTY manager lifetime and buffers', () => {
     vi.useFakeTimers();
     try {
       const { manager, child } = await startManager();
-      const answer = manager.getOpenPorts('pane-a');
+      const answer = manager.getOpenPortsMany(['pane-a']);
       const request = child.send.mock.calls.at(-1)![0];
       await vi.advanceTimersByTimeAsync(6500);
-      const ports = [{ address: '127.0.0.1', port: 5173, pid: 1 }];
-      child.emit('message', { type: 'openPortsMany', ports: { 'pane-a': ports }, requestId: request.requestId });
+      const ports = { 'pane-a': [{ address: '127.0.0.1', port: 5173, pid: 1 }] };
+      child.emit('message', { type: 'openPortsMany', ports, requestId: request.requestId });
       expect(await answer).toEqual(ports);
     } finally { vi.useRealTimers(); }
   });
@@ -175,6 +204,22 @@ describe('PTY manager lifetime and buffers', () => {
     expect(onExit.mock.calls).toEqual([['pane-a', 1], ['pane-b', 1]]);
   });
 
+  it('retires a child whose channel closed before its exit, when a send forks the replacement', async () => {
+    const { manager, child } = await startManager();
+    const onExit = vi.fn();
+    manager.addCallbacks({ onData: vi.fn(), onExit });
+    const replacement = new FakeChild();
+    mocks.fork.mockReturnValue(replacement);
+    // Node reports the IPC channel closing apart from, and often before, the exit.
+    child.connected = false;
+    manager.write('pane-a', 'x');
+    child.emit('exit', 1);
+
+    expect(mocks.fork).toHaveBeenCalledTimes(2);
+    expect(manager.getPtyStatus('pane-a')?.alive).toBe(false);
+    expect(onExit.mock.calls).toEqual([['pane-a', 1]]);
+  });
+
   it('ignores a retired child’s late output and exit after a replacement starts', async () => {
     const { manager, child } = await startManager();
     manager.killAll();
@@ -190,5 +235,75 @@ describe('PTY manager lifetime and buffers', () => {
     expect(manager.getPtyStatus('pane-new')).toEqual({ alive: true, exitCode: undefined });
     expect(manager.getScrollback('pane-new')).toBe('new');
     expect(replacement.send).toHaveBeenCalledWith(expect.objectContaining({ type: 'spawn', id: 'pane-new' }));
+  });
+});
+
+// docs/specs/transport.md -> "Output flow control": counted here, where the
+// webview's share is posted; carried out in the child, where node-pty runs.
+describe('output flow control', () => {
+  beforeEach(() => {
+    vi.resetModules();
+    vi.clearAllMocks();
+  });
+
+  const flowCalls = (child: FakeChild) => child.send.mock.calls
+    .map(([msg]) => msg)
+    .filter((msg) => msg.type === 'pause' || msg.type === 'resume' || msg.type === 'spawn' || msg.type === 'kill' || msg.type === 'interrupt')
+    .map((msg) => `${msg.type} ${msg.id ?? msg.ids}`);
+
+  it('pauses the child’s PTY once its webview owes past the high watermark, and resumes it as it acknowledges', async () => {
+    const { manager, child } = await startManager();
+    manager.sentOutput('pane-a', PTY_HIGH_WATERMARK_CHARS);
+    manager.sentOutput('pane-a', 1);
+    manager.sentOutput('pane-a', 1);
+    manager.acknowledgeOutput('pane-a', PTY_HIGH_WATERMARK_CHARS + 2 - PTY_LOW_WATERMARK_CHARS);
+    expect(flowCalls(child)).toEqual(['spawn pane-a', 'pause pane-a', 'resume pane-a']);
+  });
+
+  it('forgives and resumes at a respawn, a webview reset and the capture’s interrupt; forgets a killed PTY', async () => {
+    const { manager, child } = await startManager();
+    manager.sentOutput('pane-a', PTY_HIGH_WATERMARK_CHARS + 1);
+    manager.spawn('pane-a');
+    manager.sentOutput('pane-a', PTY_HIGH_WATERMARK_CHARS + 1);
+    manager.resetOutputFlow(['pane-a']);
+    manager.sentOutput('pane-a', PTY_HIGH_WATERMARK_CHARS + 1);
+    void manager.interrupt(['pane-a']);
+    manager.sentOutput('pane-a', PTY_HIGH_WATERMARK_CHARS + 1);
+    manager.kill('pane-a');
+    manager.acknowledgeOutput('pane-a', PTY_HIGH_WATERMARK_CHARS + 1);
+    expect(flowCalls(child)).toEqual([
+      'spawn pane-a',
+      'pause pane-a', 'resume pane-a', 'spawn pane-a',
+      'pause pane-a', 'resume pane-a',
+      'pause pane-a', 'resume pane-a', 'interrupt pane-a',
+      'pause pane-a', 'kill pane-a',
+    ]);
+  });
+
+  it('on Windows, resumes a paused PTY before writing input to it', async () => {
+    const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
+    Object.defineProperty(process, 'platform', { value: 'win32' });
+    let started: Awaited<ReturnType<typeof startManager>>;
+    try {
+      started = await startManager();
+    } finally {
+      Object.defineProperty(process, 'platform', platform);
+    }
+    const { manager, child } = started;
+    manager.sentOutput('pane-a', PTY_HIGH_WATERMARK_CHARS + 1);
+    manager.write('pane-a', '\x03');
+    expect(child.send.mock.calls.map(([msg]) => msg.type)).toEqual(['spawn', 'pause', 'resume', 'input']);
+    // A paced slice the child writes after the grace resumes it again.
+    manager.spawn('pane-b');
+    manager.sentOutput('pane-b', PTY_HIGH_WATERMARK_CHARS + 1);
+    child.emit('message', { type: 'inputWritten', id: 'pane-b' });
+    expect(child.send.mock.calls.map(([msg]) => `${msg.type} ${msg.id}`).slice(-3)).toEqual(['spawn pane-b', 'pause pane-b', 'resume pane-b']);
+  });
+
+  it('never forks a child just to pause a PTY in one that is gone', async () => {
+    const { manager, child } = await startManager();
+    child.emit('exit', 1);
+    manager.sentOutput('pane-a', PTY_HIGH_WATERMARK_CHARS + 1);
+    expect(mocks.fork).toHaveBeenCalledTimes(1);
   });
 });

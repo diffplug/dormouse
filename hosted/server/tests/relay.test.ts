@@ -687,8 +687,12 @@ test("another account's session sees, proves with, and retires none of this acco
   await f.entitle(a);
   expect((await finish(sessionA.sessionToken)).status).toBe(200);
   const begun = await f.call("POST", API_ROUTES.setupBegin, { body: { setupToken: code } });
-  // Only A's own credentials are excluded, never B's.
-  expect(begun.json).toMatchObject({ accountId: a, existingCredentialIds: [phoneA.credentialId] });
+  // Only A's own credentials are excluded, never B's, and the passkey is named by A's email.
+  expect(begun.json).toMatchObject({
+    accountId: a,
+    existingCredentialIds: [phoneA.credentialId],
+    accountEmail: ADMIN_EMAIL,
+  });
 
   // B's Burrow mints nothing for an account that is not entitled.
   expect(await f.mint(laptopB.token)).toMatchObject({ status: 403, json: { error: NOT_ENTITLED_ERROR } });

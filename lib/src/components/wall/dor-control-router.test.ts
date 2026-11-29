@@ -2,6 +2,7 @@
  * @vitest-environment jsdom
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { SURFACE_CONTROL_METHODS } from 'dor/protocol';
 import { registry, type TerminalEntry } from '../../lib/terminal-store';
 import { installDorControlRouter, resolveDorControlRoute } from './dor-control-router';
 import { _resetPendingKillsForTesting, addPendingKill } from '../../lib/pending-kills';
@@ -66,65 +67,65 @@ describe('dor control routing', () => {
     expect(resolveDorControlRoute(request({ surfaceId: 'pane-a' }))).toEqual({ kind: 'handle', handle: owner });
   });
 
-  it('passes the actual helper id to app restart', async () => {
+  it('passes the actual aux terminal id to app restart', async () => {
     const previous = getPlatformOrNull();
     const restart = vi.fn(async () => true);
     setPlatform({ requestAppRestart: restart } as unknown as PlatformAdapter);
     try {
-      const detail = dispatch(request({ method: 'app.restart', surfaceId: 'helper', helperParentId: 'parent' }));
+      const detail = dispatch(request({ method: 'app.restart', surfaceId: 'aux', auxParentId: 'parent' }));
       await Promise.resolve();
-      expect(restart).toHaveBeenCalledExactlyOnceWith('helper');
+      expect(restart).toHaveBeenCalledExactlyOnceWith('aux');
       expect(detail.respond).toHaveBeenCalledWith({ ok: true, result: { relaunch: true } });
     } finally { setPlatform(previous!); }
   });
 
-  it('routes helper callers through their source, lending only its placement', () => {
+  it('routes aux terminal callers through their source, lending only its placement', () => {
     const first = getWorkspacesSnapshot().workspaces[0].id;
     const owner = handleFor(first, ['parent']);
     handleFor(createWorkspace({ id: 'other' }).id, ['other-pane']);
-    const detail = request({ surfaceId: 'helper', helperParentId: 'parent' });
+    const detail = request({ surfaceId: 'aux', auxParentId: 'parent' });
     expect(resolveDorControlRoute(detail)).toEqual({ kind: 'handle', handle: owner });
     dispatch(detail);
     expect(owner.handleDorControl).toHaveBeenCalledWith(expect.objectContaining({
-      surfaceId: undefined, helperParentId: 'parent', placementSurfaceId: 'parent',
+      surfaceId: undefined, auxParentId: 'parent', placementSurfaceId: 'parent',
     }));
   });
 
-  it('keeps helper origin, without a placement, when explicitly routed to another Workspace', () => {
+  it('keeps aux terminal origin, without a placement, when explicitly routed to another Workspace', () => {
     const target = handleFor(getWorkspacesSnapshot().workspaces[0].id, ['destination']);
-    const detail = dispatch(request({ surfaceId: 'foreign-helper', helperParentId: 'foreign-parent',
+    const detail = dispatch(request({ surfaceId: 'foreign-aux', auxParentId: 'foreign-parent',
       params: { workspace: 'workspace:1' } }));
     expect(target.handleDorControl).toHaveBeenCalledWith(expect.objectContaining({
-      surfaceId: undefined, helperParentId: 'foreign-parent', placementSurfaceId: undefined,
+      surfaceId: undefined, auxParentId: 'foreign-parent', placementSurfaceId: undefined,
     }));
     const self = dispatch(request({ ...detail, method: 'surface.kill', params: { workspace: 'workspace:1', surface: 'surface:self' } }));
     expect(self.respond).toHaveBeenCalledWith({ ok: false, error: expect.stringContaining('not public Surface targets') });
     expect(target.handleDorControl).toHaveBeenCalledTimes(1);
   });
 
-  it('waits for a helper source to register, then refuses rather than using the active Workspace', async () => {
+  it("waits for an aux terminal's source to register, then refuses rather than using the active Workspace", async () => {
     vi.useFakeTimers();
     try {
       const unrelated = handleFor(getWorkspacesSnapshot().workspaces[0].id, ['unrelated']);
-      const late = dispatch(request({ surfaceId: 'helper', helperParentId: 'late' }));
+      const late = dispatch(request({ surfaceId: 'aux', auxParentId: 'late' }));
       const owner = handleFor(createWorkspace({ id: 'workspace:late', activate: false }).id, ['late']);
       await vi.advanceTimersByTimeAsync(0);
       expect(owner.handleDorControl).toHaveBeenCalledTimes(1);
-      const gone = dispatch(request({ surfaceId: 'helper', helperParentId: 'gone' }));
+      const gone = dispatch(request({ surfaceId: 'aux', auxParentId: 'gone' }));
       await vi.advanceTimersByTimeAsync(10);
-      expect(gone.respond).toHaveBeenCalledWith({ ok: false, error: 'The helper source Surface is no longer available' });
+      expect(gone.respond).toHaveBeenCalledWith({ ok: false, error: "The aux terminal's source Surface is no longer available" });
       expect(late.respond).not.toHaveBeenCalled();
       expect(unrelated.handleDorControl).not.toHaveBeenCalled();
     } finally { vi.useRealTimers(); }
   });
 
-  it('captures in-process helper identity from the registry without aliasing self', () => {
+  it('captures in-process aux terminal identity from the registry without aliasing self', () => {
     const owner = handleFor(getWorkspacesSnapshot().workspaces[0].id, ['parent']);
-    registry.set('surface:9', { helper: { parentId: 'parent' } } as TerminalEntry);
+    registry.set('surface:9', { aux: { parentId: 'parent' } } as TerminalEntry);
     try {
       dispatch(request({ surfaceId: 'surface:9' }));
       expect(owner.handleDorControl).toHaveBeenCalledWith(expect.objectContaining({
-        surfaceId: undefined, helperParentId: 'parent', placementSurfaceId: 'parent',
+        surfaceId: undefined, auxParentId: 'parent', placementSurfaceId: 'parent',
       }));
       for (const surface of ['surface:9', 'surface:self']) {
         const detail = dispatch(request({ surfaceId: 'surface:9', params: { surface } }));
@@ -134,15 +135,15 @@ describe('dor control routing', () => {
     } finally { registry.delete('surface:9'); }
   });
 
-  it('refuses a request a pending helper makes, though it names its open parent', () => {
+  it('refuses a request a pending aux terminal makes, though it names its open parent', () => {
     const first = getWorkspacesSnapshot().workspaces[0].id;
     handleFor(first, ['pane-a']);
     addPendingKill(
-      { kind: 'helper', id: 'helper-1', workspaceId: first, surfaceId: 'pane-a', title: 'helper', label: 'Helper' },
+      { kind: 'aux', id: 'aux-1', workspaceId: first, surfaceId: 'pane-a', title: 'aux', label: 'Aux terminal' },
       { restore: () => true, finalize: () => {} },
     );
-    expect(resolveDorControlRoute(request({ method: 'surface.split', surfaceId: 'helper-1', helperParentId: 'pane-a' } as Partial<DorControlRequest>)))
-      .toEqual({ kind: 'error', message: "surface 'helper-1' is a pending kill" });
+    expect(resolveDorControlRoute(request({ method: 'surface.split', surfaceId: 'aux-1', auxParentId: 'pane-a' } as Partial<DorControlRequest>)))
+      .toEqual({ kind: 'error', message: "surface 'aux-1' is a pending kill" });
   });
 
   it('falls back to the active Workspace for an unknown caller', () => {
@@ -162,7 +163,7 @@ describe('dor control routing', () => {
     createWorkspace({ id: 'workspace:2' });
     const target = handleFor('workspace:2');
     handleFor(first, ['pane-a']);
-    for (const value of ['workspace:2', '2']) {
+    for (const value of ['workspace:2']) {
       expect(resolveDorControlRoute(request({ surfaceId: 'pane-a', params: { workspace: value } })))
         .toEqual({ kind: 'handle', handle: target });
     }
@@ -173,16 +174,16 @@ describe('dor control routing', () => {
     createWorkspace({ id: 'workspace:2', name: 'build' });
     const target = handleFor('workspace:2');
     handleFor(first, ['pane-a']);
-    for (const value of ['workspace:build', 'build']) {
+    for (const value of ['workspace-name:build']) {
       expect(resolveDorControlRoute(request({ surfaceId: 'pane-a', params: { workspace: value } })))
         .toEqual({ kind: 'handle', handle: target });
     }
     createWorkspace({ id: 'workspace:3', name: 'build' });
     handleFor('workspace:3');
-    expect(resolveDorControlRoute(request({ params: { workspace: 'build' } })))
+    expect(resolveDorControlRoute(request({ params: { workspace: 'workspace-name:build' } })))
       .toEqual({
         kind: 'error',
-        message: 'workspace target \'build\' matched multiple Workspaces: workspace:2 "build", workspace:3 "build"',
+        message: 'workspace target \'workspace-name:build\' matched multiple Workspaces: workspace:2 "build", workspace:3 "build"',
       });
   });
 
@@ -207,6 +208,18 @@ describe('dor control routing', () => {
     }
   });
 
+  it('routes browser placement before resolving the managed key', () => {
+    const first = getWorkspacesSnapshot().workspaces[0].id;
+    createWorkspace({ id: 'workspace:2' });
+    handleFor(first, ['surface:1']);
+    const owner = handleFor('workspace:2', ['surface:2']);
+    for (const method of [SURFACE_CONTROL_METHODS.resolveBrowser, SURFACE_CONTROL_METHODS.browser]) {
+      expect(resolveDorControlRoute(request({ method, surfaceId: 'surface:1', params: { from: 'surface:2', key: 'app' } })))
+        .toEqual({ kind: 'handle', handle: owner });
+      expect(resolveDorControlRoute(request({ method, params: { from: 'surface:2', surface: 'surface:1' } }))).toMatchObject({ kind: 'error' });
+    }
+  });
+
   it('answers the container verbs and --all at the Window, with no Wall involved', () => {
     handleFor(getWorkspacesSnapshot().workspaces[0].id, ['pane-a']);
     for (const method of ['workspace.list', 'workspace.new', 'workspace.close']) {
@@ -228,9 +241,9 @@ describe('dor control routing', () => {
       .toEqual({ kind: 'error', message: "unknown workspace target 'workspace:9'" });
     expect(resolveDorControlRoute(request({ params: { window: 'window:2' } })))
       .toEqual({ kind: 'error', message: "unknown window target 'window:2'" });
-    // A Window that never names itself is `window:1`, in both spellings.
+    // A Window that never names itself is `window:1`; a bare label is refused.
     expect(resolveDorControlRoute(request({ params: { window: 'window:1' } })).kind).toBe('handle');
-    expect(resolveDorControlRoute(request({ params: { window: '1' } })).kind).toBe('handle');
+    expect(resolveDorControlRoute(request({ params: { window: '1' } })).kind).toBe('error');
   });
 
   it('answers to the label the host gave it, and to no other Window', () => {
@@ -240,7 +253,7 @@ describe('dor control routing', () => {
     setWindowLabel('ws-3');
     expect(currentWindowRef()).toBe('window:ws-3');
     expect(resolveDorControlRoute(request({ params: { window: 'window:ws-3' } })).kind).toBe('handle');
-    expect(resolveDorControlRoute(request({ params: { window: 'ws-3' } })).kind).toBe('handle');
+    expect(resolveDorControlRoute(request({ params: { window: 'ws-3' } })).kind).toBe('error');
     // Another Window's ref is not this Window's to act on — including the one
     // this Window answered to before it was named.
     expect(resolveDorControlRoute(request({ params: { window: 'window:main' } })))
@@ -339,7 +352,7 @@ describe('dor control routing', () => {
       // `dor workspace new build && dor split --workspace build`: the Workspace
       // is in the store, its Wall is one effect away.
       createWorkspace({ id: 'workspace:2', name: 'build', activate: false });
-      const detail = request({ surfaceId: 'pane-a', params: { workspace: 'build' } });
+      const detail = request({ surfaceId: 'pane-a', params: { workspace: 'workspace-name:build' } });
       window.dispatchEvent(new CustomEvent('dormouse:control-request', { detail }));
       expect(detail.respond).not.toHaveBeenCalled();
       const target = handleFor('workspace:2');
@@ -350,10 +363,10 @@ describe('dor control routing', () => {
       // One that never registers is answered — not left as "no such Workspace",
       // which it is not, and not left unanswered, which blocks the caller.
       createWorkspace({ id: 'workspace:3', name: 'agents', activate: false });
-      const never = request({ params: { workspace: 'agents' } });
+      const never = request({ params: { workspace: 'workspace-name:agents' } });
       window.dispatchEvent(new CustomEvent('dormouse:control-request', { detail: never }));
       await vi.advanceTimersByTimeAsync(10);
-      expect(never.respond).toHaveBeenCalledWith({ ok: false, error: "workspace 'agents' is still mounting" });
+      expect(never.respond).toHaveBeenCalledWith({ ok: false, error: "workspace 'workspace-name:agents' is still mounting" });
       release();
     } finally {
       vi.useRealTimers();
@@ -392,7 +405,7 @@ describe('dor control routing', () => {
     // `dor split --workspace build` from pane-a: the caller belongs to another
     // Workspace, so the answering Wall is handed no caller and falls back to
     // its own focused Surface.
-    const foreign = request({ surfaceId: 'pane-a', params: { workspace: 'build' } });
+    const foreign = request({ surfaceId: 'pane-a', params: { workspace: 'workspace-name:build' } });
     window.dispatchEvent(new CustomEvent('dormouse:control-request', { detail: foreign }));
     expect(target.handleDorControl).toHaveBeenCalledWith({ ...foreign, surfaceId: undefined });
 

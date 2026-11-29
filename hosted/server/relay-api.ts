@@ -103,7 +103,7 @@ export const MAX_SETUP_CHALLENGES_PER_BURROW = MAX_TOKENS_PER_BURROW;
 const DEVICE_CODE_EXPIRY_BYTES = 4;
 
 /** A table a caller grows, capped per `owner` value. */
-export interface Capped {
+interface Capped {
   table: string;
   pk: string;
   owner: string;
@@ -210,8 +210,8 @@ export function relayApiRoutes(app: Hono<{ Bindings: RelayEnv }>) {
     return database(c, async (db) => {
       const {
         rows: [minter],
-      } = await db.query<OwnerRow & { burrowId: string; credentialIds: string[] }>(
-        `SELECT t."burrowId", b."userId", ${OWNER_COLUMNS},
+      } = await db.query<OwnerRow & { burrowId: string; credentialIds: string[]; email: string }>(
+        `SELECT t."burrowId", b."userId", u.email, ${OWNER_COLUMNS},
           ARRAY(
             SELECT p."credentialId" FROM dormouse_relay_passkeys p
             WHERE p."userId" = b."userId" ORDER BY p."createdAt", p."credentialId"
@@ -236,6 +236,7 @@ export function relayApiRoutes(app: Hono<{ Bindings: RelayEnv }>) {
         rpId: rpIdOf(c.env),
         accountId: minter.userId,
         existingCredentialIds: minter.credentialIds,
+        accountEmail: minter.email,
       };
       return c.json(res);
     });
