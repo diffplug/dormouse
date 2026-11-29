@@ -20,7 +20,8 @@ export function ProgramStatusSlot({ phase, kind = null, className }: { phase: Pr
   const props = { role: 'img', 'aria-label': programPhaseLabel(phase, kind) } as const;
   return phase === 'working'
     ? <CircleNotchIcon {...props} size={12} weight="bold" className={clsx('shrink-0 animate-spin motion-reduce:animate-none', className)} />
-    : <WarningOctagonIcon {...props} size={BLOCKED_ICON_PX} className={clsx('shrink-0', className)} />;
+    // The negative margin gives it the spinner's 12px in layout, so a taller mark never moves the text beside it.
+    : <WarningOctagonIcon {...props} size={BLOCKED_ICON_PX} className={clsx('-my-1.5 shrink-0', className)} />;
 }
 
 /** A notification's first line: a program's status leads with its fixed phrase, never the program's text. */
