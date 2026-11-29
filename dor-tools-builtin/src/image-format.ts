@@ -22,6 +22,10 @@ export const ABSOLUTE_IMAGE_ROUTE = 'image-at';
 /** Whether `path` is spelled as an absolute local path: `/…` (not a `//`
  * network path) or a Windows drive's `C:\…` or `C:/…`. */
 export const isAbsoluteLocalPath = (path: string): boolean => /^(?:\/(?!\/)|[A-Za-z]:[\\/])/.test(path);
+/** Where a document image path's file name starts: after its last `/`, or,
+ * in a Windows drive path, its last `/` or `\`. */
+export const nameStart = (path: string): number =>
+  (/^[A-Za-z]:[\\/]/.test(path) ? Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) : path.lastIndexOf('/')) + 1;
 // An image the Markdown editor shows can be opened directly; it never runs as a document there.
 export const IMAGE_CSP = "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'";
 

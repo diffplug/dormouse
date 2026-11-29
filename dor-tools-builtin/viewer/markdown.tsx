@@ -16,7 +16,7 @@ import {
 } from '@mdxeditor/editor';
 import '@mdxeditor/editor/style.css';
 import { checked, documentSession, loadingState, request, stateLabel, textSource, type DocumentSource, type DocumentState } from './document-session';
-import { absoluteImagePath, handOffImageEdits, imageSources, imageUrl, ImagesPanel, isSvgPath, localImagePath, openableImage, pathRoute, svgStatesWidth } from './images-panel';
+import { handOffImageEdits, imagePath, imageSources, imageUrl, ImagesPanel, isSvgPath, openableImage, pathRoute, svgStatesWidth } from './images-panel';
 import { ImageResizeHandles } from './image-resize';
 import { commentsPlugin } from './markdown-comments';
 import { markdownFormat } from './markdown-format';
@@ -208,10 +208,10 @@ function ImageChrome(props: ImageChromeProps) {
   const [editor, setEditor] = useState<LexicalEditor | null>(null);
   useEffect(() => setEditor(getNearestEditorFromDOMNode(ref.current)), []);
   const src = editor && nodeSource(editor, props.nodeKey);
-  const local = src === null ? null : localImagePath(src);
+  const file = src === null ? null : imagePath(src);
   // The document path it opens as, when it opens as a document (`openableImage`).
-  const path = openableImage(local) ? local : null;
-  const svg = src !== null && isSvgPath(local ?? absoluteImagePath(src));
+  const path = openableImage(file) ? file : null;
+  const svg = isSvgPath(file);
   // The images list follows the root editor's own image nodes; a table cell's,
   // whose editor comes and goes with its table, it follows from here.
   useEffect(() => {

@@ -1,6 +1,6 @@
 import { constants } from 'node:fs';
 import { copyFile, link, lstat, open, rename, unlink, type FileHandle } from 'node:fs/promises';
-import { basename, dirname, isAbsolute, join } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { localRealpath } from 'dor-lib-common/local-path';
 import { fileViewerFormat } from './file-viewer-format.js';
 import { isImage } from './image-format.js';
@@ -23,6 +23,17 @@ export async function openImage(root: string, target: string[] | string): Promis
   if (!isInsideRoot(root, canonical) || !isImage(canonical)) throw new HttpError(404);
   const file = await openRegularFile(canonical).catch(() => { throw new HttpError(404); });
   return { file, mime: fileViewerFormat(canonical)!.mime };
+}
+
+/** The segments under `root` naming the absolute `path`: its folder by
+ * `localRealpath`, its name as spelled, so a symlink is renamed, not its
+ * target; 404 unless that folder is at or under `root`. */
+export async function locateImage(root: string, path: string): Promise<string[]> {
+  if (!isAbsolute(path)) throw new HttpError(404);
+  const folder = await localRealpath(dirname(path)).then(local => local.path, () => { throw new HttpError(404); });
+  if (!isInsideRoot(root, folder)) throw new HttpError(404);
+  const inside = relative(root, folder);
+  return [...(inside ? inside.split(sep) : []), basename(path)];
 }
 
 /** Writes `name` in `root` exclusively; false when it exists. */

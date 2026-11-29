@@ -193,6 +193,15 @@ test('image renames stay in their folder, keep an image name, and never replace 
   assert.ok((await readFile(join(docs, 'img', 'diagram.png'))).equals(PNG));
   assert.equal((await rename(viewer, 'img/diagram.png', 'img/Diagram.png')).status, 200);
   assert.ok((await readdir(join(docs, 'img'))).includes('Diagram.png'));
+  // An absolute path renames when its folder's realpath is at or under the document's.
+  await symlink(docs, join(root, 'docs-alias'));
+  assert.equal((await rename(viewer, join(root, 'docs-alias', 'img', 'Diagram.png'), join(root, 'docs-alias', 'img', 'abs.png'))).status, 200);
+  assert.ok((await readdir(join(docs, 'img'))).includes('abs.png'));
+  assert.equal((await rename(viewer, join(docs, 'img', 'abs.png'), join(docs, 'abs.png'))).status, 400);
+  assert.equal((await rename(viewer, join(root, 'outside.png'), join(root, 'moved.png'))).status, 404);
+  assert.equal((await rename(viewer, join(docs, 'secret.txt'), join(docs, 'secret.png'))).status, 404);
+  assert.equal((await rename(viewer, join(docs, 'img', 'abs.png'), join(docs, 'img', 'notes.txt'))).status, 404);
+  assert.deepEqual(await readdir(root).then(names => names.sort()), ['docs', 'docs-alias', 'outside.png']);
 });
 
 test('on Windows an image rename never names a drive or an alternate data stream', { skip: process.platform !== 'win32' }, async () => {

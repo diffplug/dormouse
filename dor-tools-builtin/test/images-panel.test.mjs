@@ -3,14 +3,14 @@ import { mkdtemp, mkdir, readdir, realpath, rm, writeFile } from 'node:fs/promis
 import { createRequire } from 'node:module';
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { test } from 'node:test';
 import { startFileViewer } from '../dist/file-viewer.js';
 import { JSDOM } from 'jsdom';
 import { keydown, load } from './bundle.mjs';
 
-const { imageUrl, localImagePath, openableImage, openVerb, renamedSource, renameKey, svgStatesWidth } = await load('../viewer/images-panel.tsx', { platform: 'node' });
+const { imagePath, imageUrl, localImagePath, openableImage, openVerb, renamedSource, renameKey, svgStatesWidth } = await load('../viewer/images-panel.tsx', { platform: 'node' });
 
 // The parser and serializer versions the installed editor saves with.
 const editor = createRequire(createRequire(new URL('../viewer/markdown.tsx', import.meta.url)).resolve('@mdxeditor/editor'));
@@ -34,6 +34,9 @@ function rename(viewer, from, to) {
 
 test('PNG and JPEG open to edit and SVG to view; an SVG fills the column unless its root states an absolute width', () => {
   assert.deepEqual(['a.png', 'b/c.JPG', 'd.svg', 'e.gif', null].map(openableImage), [true, true, true, false, false]);
+  assert.deepEqual(['img/a.png', '/docs/a%20b.png?x', 'C:\\docs\\a.png', '../a.png', '//host/a.png', 'https://x.test/a.png'].map(imagePath),
+    ['img/a.png', '/docs/a b.png', 'C:\\docs\\a.png', null, null, null]);
+  assert.equal(renamedSource('C:\\docs\\a.png', 'b.png', 'C:\\docs\\b.png'), 'C:\\docs\\b.png');
   assert.deepEqual(['a.png', 'd.svg'].map(openVerb), ['Edit', 'Open']);
   globalThis.DOMParser = new JSDOM().window.DOMParser;
   try {
@@ -63,24 +66,27 @@ test('a renamed image is written as a link that reads back as its new file', { s
       ['img/shot.png', 'shot (2).png', '![a](<img/shot (2).png>)'],
       ['img/a%20b.png', 'shot (2).png', '![a](img/shot%20\\(2\\).png)'],
       ['img/shot.png', 'plain.png', '![a](img/plain.png)'],
+      // Named by absolute paths, which the server locates under the document's folder.
+      [`${root}/img/shot.png`, 'shot (2).png', `![a](<${root}/img/shot (2).png>)`],
+      [`${root}/img/a%20b.png`, 'plain.png', `![a](${root}/img/plain.png)`],
     ]) {
-      const path = localImagePath(src), folder = path.slice(0, path.lastIndexOf('/') + 1);
+      const path = imagePath(src), folder = path.slice(0, path.lastIndexOf('/') + 1);
       for (const entry of await readdir(join(root, 'img'))) await rm(join(root, 'img', entry));
       await rm(join(root, 'shot.png'), { force: true });
-      await writeFile(join(root, path), PNG);
+      await writeFile(resolve(root, path), PNG);
       const doc = `# Doc\n\n![a](${src})\n`;
       await writeFile(join(root, 'doc.md'), doc);
       const viewer = await startFileViewer(join(root, 'doc.md'));
       try {
         assert.equal(await rename(viewer, path, folder + name), 200, name);
       } finally { await viewer.close(); }
-      assert.ok((await readdir(join(root, folder || '.'))).includes(name), `${name} on disk`);
+      assert.ok((await readdir(resolve(root, folder || '.'))).includes(name), `${name} on disk`);
 
       const tree = fromMarkdown(doc);
       tree.children[1].children[0].url = renamedSource(src, name, folder + name);
       const saved = toMarkdown(tree, markdownFormat(doc));
       assert.equal(saved, doc.replace(`![a](${src})`, line), `${src} → ${name}`);
-      assert.equal(localImagePath(fromMarkdown(saved).children[1].children[0].url), folder + name, `${line} reads back`);
+      assert.equal(imagePath(fromMarkdown(saved).children[1].children[0].url), folder + name, `${line} reads back`);
     }
   } finally { await rm(root, { recursive: true, force: true }); }
 });

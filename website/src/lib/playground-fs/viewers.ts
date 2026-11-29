@@ -219,6 +219,11 @@ export class PlaygroundViewers {
         fs.rename(source, target);
         return true;
       },
+      locate: async (path) => {
+        const resolved = fs.resolve(root, path);
+        if (!resolved || !isInside(root, parentOf(resolved))) throw new HttpError(404);
+        return resolved.slice(root === "/" ? 1 : root.length + 1).split("/");
+      },
     };
   }
 

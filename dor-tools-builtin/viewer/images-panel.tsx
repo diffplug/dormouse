@@ -2,7 +2,7 @@ import { useState, type KeyboardEvent } from 'react';
 import { $getRoot, $isElementNode, getNearestEditorFromDOMNode, type LexicalEditor, type LexicalNode } from 'lexical';
 import { $isImageNode, $isTableNode, ImageNode, NESTED_EDITOR_UPDATED_COMMAND, type TableNode } from '@mdxeditor/editor';
 import { editableImageType, fileViewerFormat } from '../src/file-viewer-format';
-import { ABSOLUTE_IMAGE_ROUTE, IMAGES_ROUTE, isAbsoluteLocalPath } from '../src/image-format';
+import { ABSOLUTE_IMAGE_ROUTE, IMAGES_ROUTE, isAbsoluteLocalPath, nameStart } from '../src/image-format';
 import { isComposingKey } from './composing';
 import { message, request } from './document-session';
 
@@ -24,7 +24,11 @@ export function absoluteImagePath(src: string): string | null {
   try { return decodeURIComponent(src.split(/[?#]/, 1)[0]); } catch { return null; }
 }
 
-/** Whether `path`, a `localImagePath` or `absoluteImagePath`, names an SVG. */
+/** The local file a document image's `src` names: its `localImagePath` or
+ * its `absoluteImagePath`; null for a URL or a path leaving the folder. */
+export const imagePath = (src: string): string | null => localImagePath(src) ?? absoluteImagePath(src);
+
+/** Whether `path`, an `imagePath`, names an SVG. */
 export const isSvgPath = (path: string | null): boolean => !!path && fileViewerFormat(path)?.mime === 'image/svg+xml';
 
 /** Whether SVG markup `text`'s root element states an absolute width. */
@@ -33,14 +37,14 @@ export function svgStatesWidth(text: string): boolean {
   return !!width && !width.endsWith('%');
 }
 
-/** Whether `path`, a `localImagePath`, opens as a document: a PNG or JPEG in
+/** Whether `path`, an `imagePath`, opens as a document: a PNG or JPEG in
  * the image editor, an SVG in its viewer. */
 export const openableImage = (path: string | null): path is string => !!path && (!!editableImageType(path) || isSvgPath(path));
 
 /** What opening `path`, an `openableImage`, does: edit a PNG or JPEG, open an SVG. */
 export const openVerb = (path: string) => isSvgPath(path) ? 'Open' : 'Edit';
 
-/** `path`, a `localImagePath`, as it is spelled after a viewer route. */
+/** `path`, an `imagePath`, as it is spelled in a document link or after a viewer route. */
 export const pathRoute = (path: string) => path.split('/').map(encodeURIComponent).join('/');
 
 /** A fresh URL per document load also invalidates the browser's live-image cache. */
@@ -94,13 +98,13 @@ export function handOffImageEdits(editor: LexicalEditor, key: string): () => voi
 
 /** The image sources in the document `root` edits, its table cells'
  * included, in order: the first spelling of each local file
- * (`localImagePath`), and each other source once. */
+ * (`imagePath`), and each other source once. */
 export function imageSources(root: LexicalEditor): string[] {
   const found = new Map<string, string>();
   const read = (editor: LexicalEditor) => editor.getEditorState().read(() => {
     for (const node of $imagesAndTables()) {
       if ($isImageNode(node)) {
-        const src = node.getSrc(), file = localImagePath(src) ?? src;
+        const src = node.getSrc(), file = imagePath(src) ?? src;
         if (!found.has(file)) found.set(file, src);
       } else nestedEditors(editor.getElementByKey(node.getKey())).forEach(read);
     }
@@ -115,18 +119,18 @@ export function imageSources(root: LexicalEditor): string[] {
  * `?` or `%` in it). */
 export function renamedSource(src: string, name: string, path: string): string {
   const base = src.split(/[?#]/, 1)[0];
-  const folder = base.slice(0, base.lastIndexOf('/') + 1);
+  const folder = base.slice(0, nameStart(base));
   const raw = folder + name;
-  return /%[\da-f]{2}/i.test(base.slice(folder.length)) || localImagePath(raw) !== path ? folder + encodeURIComponent(name) : raw;
+  return /%[\da-f]{2}/i.test(base.slice(folder.length)) || imagePath(raw) !== path ? folder + encodeURIComponent(name) : raw;
 }
 
-/** Points every source in the document `root` edits that names `from`, a
- * `localImagePath`, however it is spelled, at the file renamed to `to`. */
+/** Points every source in the document `root` edits that names `from`, an
+ * `imagePath`, however it is spelled, at the file renamed to `to`. */
 export function renameImageSources(root: LexicalEditor, from: string, to: string): void {
-  const name = to.slice(to.lastIndexOf('/') + 1);
+  const name = to.slice(nameStart(to));
   updateImages(root, node => {
     const src = node.getSrc();
-    if (localImagePath(src) === from) node.setSrc(renamedSource(src, name, to));
+    if (imagePath(src) === from) node.setSrc(renamedSource(src, name, to));
   });
 }
 
@@ -139,10 +143,10 @@ export function renameKey(event: KeyboardEvent, commit: () => void, revert: () =
 }
 
 function ImageRow({ src, editor, generation, onEdit }: { src: string; editor: LexicalEditor; generation: number; onEdit(path: string): void }) {
-  const path = localImagePath(src);
+  const path = imagePath(src);
   const openable = openableImage(path) ? path : null;
-  const name = path?.split('/').pop() ?? src;
-  const folder = path?.slice(0, -name.length) ?? '';
+  const name = path === null ? src : path.slice(nameStart(path));
+  const folder = path === null ? '' : path.slice(0, nameStart(path));
   const [draft, setDraft] = useState(name);
   const [state, setState] = useState<{ busy?: boolean; error?: string }>({});
   async function commit() {

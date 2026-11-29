@@ -254,6 +254,12 @@ describe("PlaygroundViewers", () => {
     expect(await viewer.handle(post("rename", { from: "a.png", to: "shot.png" }))).toMatchObject({ status: 200 });
     expect(fs.kind(`${PLAYGROUND_CWD}/a.png`)).toBeNull();
     expect(fs.bytes(`${PLAYGROUND_CWD}/shot.png`)).toEqual(PNG);
+    // An absolute path renames when it resolves under the document's folder.
+    expect(await viewer.handle(post("rename", { from: `${PLAYGROUND_CWD}/shot.png`, to: `${PLAYGROUND_CWD}/abs.png` }))).toMatchObject({ status: 200 });
+    expect(fs.bytes(`${PLAYGROUND_CWD}/abs.png`)).toEqual(PNG);
+    fs.write(`${parentOf(PLAYGROUND_CWD)}/outside.png`, PNG);
+    expect(await viewer.handle(post("rename", { from: `${PLAYGROUND_CWD}/../outside.png`, to: `${PLAYGROUND_CWD}/../moved.png` }))).toMatchObject({ status: 404 });
+    expect(fs.kind(`${parentOf(PLAYGROUND_CWD)}/outside.png`)).toBe("file");
   });
 
   it("opens a PNG in the image editor, which saves over it, and refuses other binary formats", async () => {

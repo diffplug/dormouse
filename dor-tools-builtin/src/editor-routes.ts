@@ -7,7 +7,7 @@ import { CONTROLS, editableImageType, type FileFormat } from './file-viewer-form
 import type { Editability } from './image-editability.js';
 import { defaultDisplayWidth } from './image-resolution.js';
 import {
-  ABSOLUTE_IMAGE_ROUTE, checkImageSave, IMAGE_BOUND, IMAGE_CSP, IMAGES_ROUTE, isAbsoluteLocalPath, isImage, PASTE_ATTEMPTS, PASTE_BOUND,
+  ABSOLUTE_IMAGE_ROUTE, checkImageSave, IMAGE_BOUND, IMAGE_CSP, IMAGES_ROUTE, isAbsoluteLocalPath, isImage, nameStart, PASTE_ATTEMPTS, PASTE_BOUND,
   PASTE_EXHAUSTED_MESSAGE, pastedImageExtension, pastedImageName, type SizeBound, VERSION_HEADER,
 } from './image-format.js';
 import { parse, postprocess, preprocess } from 'micromark';
@@ -41,6 +41,10 @@ export interface EditorStore {
   /** Moves the file at `from` to `to`, both under the document's folder in
    * one directory, never replacing another file; false when `to` is taken. */
   rename(from: string[], to: string[]): Promise<boolean>;
+  /** The segments under the document's folder that name the absolute `path`:
+   * its folder by realpath, its name as spelled; 404 unless that folder is at
+   * or under the document's. */
+  locate(path: string): Promise<string[]>;
 }
 
 /** One request to an editor, after its route was percent-decoded and passed `pathSegments`. */
@@ -74,6 +78,14 @@ function imageSegments(route: string): string[] {
   const segments = pathSegments(route, { strict: true });
   if (!segments || !isImage(route)) throw new HttpError(404);
   return segments;
+}
+
+/** The segments under the document's folder of the image `path` names,
+ * relative to that folder or absolute; else 404. */
+async function imageAt(store: EditorStore, path: string): Promise<string[]> {
+  if (!isAbsoluteLocalPath(path)) return imageSegments(path);
+  if (CONTROLS.test(path) || !isImage(path)) throw new HttpError(404);
+  return store.locate(path);
 }
 
 /** The image segments of the Markdown editor's `images/` route, which each
@@ -307,12 +319,13 @@ export function editorRoutes({ kind, file, name, store, onDirty, openLink }: {
       if (kind === 'markdown' && route === 'rename') {
         const data = await jsonBody(request, 64 * 1024);
         if (typeof data?.from !== 'string' || typeof data?.to !== 'string') throw new HttpError(400);
-        const from = imageSegments(data.from);
-        const to = imageSegments(data.to);
+        const name = data.to.slice(nameStart(data.to));
         // Within its own directory, and never to a hidden name.
-        if (from.slice(0, -1).join('/') !== to.slice(0, -1).join('/') || to[to.length - 1].startsWith('.')) {
+        if (data.to.slice(0, nameStart(data.to)) !== data.from.slice(0, nameStart(data.from)) || name.startsWith('.')) {
           throw new HttpError(400, 'Choose a new image name in the same folder.');
         }
+        const from = await imageAt(store, data.from);
+        const to = [...from.slice(0, -1), ...imageSegments(name)];
         if (!await store.rename(from, to)) throw new HttpError(409, `${to[to.length - 1]} already exists.`);
         return json({});
       }
