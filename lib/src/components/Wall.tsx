@@ -20,6 +20,7 @@ import { registerClientCloser, type ClientCloseConsent } from '../remote/burrow/
 import { closeForClient } from './wall/close-for-client';
 import { isToolDirty } from './ToolDirtyIndicator';
 import { AgentBrowserScreenModalHost } from './AgentBrowserScreenModalHost';
+import { ToolImproveModalHost } from './wall/ToolImproveModal';
 // Lazy so the Burrow stack (relay/WebSocket/enrollment + the
 // window.dormouseBurrow console hook) loads only where `enableBurrow` is set.
 const RemotePairingModalHost = lazy(() =>
@@ -272,6 +273,9 @@ export function Wall({
   activeRef.current = active;
   const [terminalContext, setTerminalContext] = useState<TerminalContextState | null>(null);
   const [contextView, setContextView] = useState<ContextView>({ mode: 'properties' });
+  /** The Tool whose improve modal is open. */
+  const [improving, setImproving] = useState<string | null>(null);
+  const closeImprove = useCallback(() => setImproving(null), []);
   const focusRequests = useRef(0);
   const terminalContextRef = useRef(terminalContext);
   terminalContextRef.current = terminalContext;
@@ -2028,12 +2032,14 @@ export function Wall({
     direction: 'right' | 'below',
     splitDirection: 'horizontal' | 'vertical',
     source: 'keyboard' | 'mouse' = 'mouse',
+    /** Where its shell starts; by default the reference pane's directory. */
+    cwd?: string,
   ) => {
     if (transferRefusal(id ?? selectedIdRef.current ?? undefined)) return;
     const newId = mintSurfaceId();
     const ref = id && nav.hasPane(id) ? id : null;
     // Carry the currently selected shell into every manual split.
-    stageDefaultShell(newId, ref ? getInheritableCwd(ref) : undefined);
+    stageDefaultShell(newId, cwd ?? (ref ? getInheritableCwd(ref) : undefined));
     const panes = lath.listPanes();
     const refId = ref ?? (panes.length > 0 ? panes[panes.length - 1].id : null);
     const edge: Edge = direction === 'right' ? 'right' : 'bottom';
@@ -2465,6 +2471,7 @@ export function Wall({
       enterPassthrough(aux.id);
     },
     openPort: openContextPort,
+    improve: setImproving,
   }), [contextSourceId, terminalContext, contextView, lath, nav, enterPassthrough, openContextPort, cancelContextPortLaunches, fireEvent]);
 
   const wallActionsRef = useRef(wallActions);
@@ -2655,6 +2662,8 @@ export function Wall({
                 <ExternalLinkModalHost />
                 <ToolEditorCloseModalHost />
                 <AgentBrowserScreenModalHost />
+                {improving && <ToolImproveModalHost id={improving} lath={lath} onClose={closeImprove}
+                  onOpenTerminal={directory => { closeImprove(); addSplitPanel(improving, 'right', 'horizontal', 'mouse', directory); }} />}
                 {enableBurrow ? (
                   <Suspense fallback={null}>
                     <RemotePairingModalHost />

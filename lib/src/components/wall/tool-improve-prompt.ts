@@ -1,24 +1,23 @@
 /**
- * The prompt a Tool's Terminal Context copies for improving it. The user
- * pastes it into an agent that acts with their authority, so it states only
- * what the host resolved at launch: a running Tool must have no channel into
- * it. Its announcements, title, page, output, and reported directory never
- * reach it. The launch arguments may, but only where a caller asks for them
- * (`launch`): the copied prompt still omits them, the improve panel prototype
- * shows them.
+ * The prompt the improve panel copies for improving a Tool. The user pastes it
+ * into an agent that acts with their authority, so it states only what the
+ * host recorded: a running Tool must have no channel into it. Its
+ * announcements, title, page, output, and reported directory never reach it,
+ * and neither does a launch they chose (`ToolLaunch`).
  */
 import type { ToolOrigin } from 'dor/commands/types';
 import { quotePosixArg } from 'dor/commands/shell-quote';
 import { printableExact } from 'dor/commands/terminal-text';
+import { readToolLaunch, type ToolLaunch } from '../../lib/platform/tool-types';
 import { isToolCommandArgv } from '../../lib/session-types';
 import { isToolParams, toolListIdentity } from './browser-surface';
 import { toolHandlerName } from './tool-navigation';
 
-/** What the Tool was started with, as the launch resolved it: the argument list of
- *  a list `run` after substitution, the command the host typed (for a string `run`,
- *  the entry's literal shell text), the canonical file or folder it was opened on,
- *  the directory it was launched from, and the arguments its caller passed. */
-export type ToolLaunchFacts = { argv?: readonly string[]; command?: string; target?: string; cwd?: string; inputs?: readonly string[] };
+/** What a `dor` caller started the Tool with, as the launch resolved it: the
+ *  argument list of a list `run` after substitution, the command the host typed
+ *  (for a string `run`, the entry's literal shell text), the canonical file or
+ *  folder it was opened on, and what the caller passed. */
+export type ToolLaunchFacts = ToolLaunch & { argv?: readonly string[]; command?: string; target?: string };
 
 /** Everything the prompt may say, and nothing else. */
 export type ToolImproveFacts = { surfaceId: string; launch?: ToolLaunchFacts } & (
@@ -31,31 +30,28 @@ export type ToolImproveFacts = { surfaceId: string; launch?: ToolLaunchFacts } &
  *  user's situation in a second copy. */
 export type ToolImproveApproach = 'modify' | 'reproduce';
 
-/** The facts a Tool Surface's identity params hold; null for any other Surface.
- *  `launch` adds the launch arguments and target. */
-export function toolImproveFacts(surfaceId: string, params: unknown, { launch = false }: { launch?: boolean } = {}): ToolImproveFacts | null {
+/** The facts a Tool Surface's identity params hold; null for any other Surface. */
+export function toolImproveFacts(surfaceId: string, params: unknown): ToolImproveFacts | null {
   if (!isToolParams(params)) return null;
   const { toolName: name, toolScope: kind = 'project', toolOrigin: origin } = toolListIdentity(params);
-  const launched = launch ? launchFacts(params) : undefined;
-  const base = { surfaceId, ...(launched ? { launch: launched } : {}) };
+  const launch = launchFacts(params);
+  const base = { surfaceId, ...(launch ? { launch } : {}) };
   if (name === undefined) return { ...base, kind: 'anonymous' };
   // The handler name an `open` rule and `dor open --tool` take, not the kind the params hold.
   if (kind === 'builtin') return { ...base, kind, name: toolHandlerName(kind, name) ?? name };
   return { ...base, kind, name, origin };
 }
 
-/** Only the launch's identity params (`ToolIdentityParams`), which the Wall writes from
- *  the host's lookup or the caller's argv; never a field the running Tool can change. */
+/** The launch's identity params (`ToolIdentityParams`), only where a `dor`
+ *  caller launched it: elsewhere a page or a Tool's output chose them. */
 function launchFacts(params: Record<string, unknown>): ToolLaunchFacts | undefined {
-  const facts: ToolLaunchFacts = {
+  const launch = readToolLaunch(params.toolLaunch);
+  return launch && {
+    ...launch,
     ...(isToolCommandArgv(params.toolArgv) ? { argv: [...params.toolArgv] } : {}),
     ...(typeof params.command === 'string' && params.command ? { command: params.command } : {}),
     ...(typeof params.toolTarget === 'string' && params.toolTarget ? { target: params.toolTarget } : {}),
-    // Prototype: no launch records these two yet; the stories' fixtures carry them.
-    ...(typeof params.toolCwd === 'string' && params.toolCwd ? { cwd: params.toolCwd } : {}),
-    ...(isToolCommandArgv(params.toolInputs) ? { inputs: [...params.toolInputs] } : {}),
   };
-  return Object.keys(facts).length ? facts : undefined;
 }
 
 /** A Markdown code span with every control and format character spelled out,
@@ -71,7 +67,7 @@ function launchLines(launch: ToolLaunchFacts | undefined): string[] {
   if (!launch) return [];
   const started = launch.argv ? `It was started as ${launch.argv.map(code).join(' ')}, one code span per argument.`
     : launch.command ? `It was started as ${code(launch.command)}.` : null;
-  return [...(started ? [started] : []), ...(launch.cwd ? [`It was started in ${code(launch.cwd)}.`] : [])];
+  return [...(started ? [started] : []), `It was started in ${code(launch.cwd)}.`];
 }
 
 /** Every prompt opens with it: the guide says how Dor Tools work, and how to see, drive, and reload this one. */
@@ -115,11 +111,12 @@ function factLines(facts: ToolImproveFacts, approach: ToolImproveApproach): stri
  *  its renderer and port strategy and picks up an edit to the entry: `--fresh` past its
  *  key, `--global` for the user file. An anonymous one repeats its command, and never dedupes. */
 function reproduceCommand(facts: ToolImproveFacts): string | null {
-  const { argv, cwd, inputs = [], target } = facts.launch ?? {};
-  const at = cwd ? ['--cwd', cwd] : [];
+  if (!facts.launch) return null;
+  const { argv, cwd, args = [], target } = facts.launch;
+  const at = ['--cwd', cwd];
   const words = facts.kind === 'builtin' ? target && ['dor', 'open', '--fresh', '--tool', facts.name, target]
     : facts.kind === 'anonymous' ? argv && ['dor', 'tool', ...at, '--', ...argv]
-      : ['dor', 'tool', '--fresh', ...(facts.kind === 'user' ? ['--global'] : []), ...at, facts.name, ...(inputs.some(input => input.startsWith('-')) ? ['--'] : []), ...inputs];
+      : ['dor', 'tool', '--fresh', ...(facts.kind === 'user' ? ['--global'] : []), ...at, facts.name, ...(args.some(arg => arg.startsWith('-')) ? ['--'] : []), ...args];
   return words ? words.map(quotePosixArg).join(' ') : null;
 }
 

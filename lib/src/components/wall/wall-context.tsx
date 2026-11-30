@@ -227,4 +227,6 @@ export const TerminalContextContext = createContext<{
   open(id: string, options?: TerminalContextOpenOptions): void; close(): void;
   promote(id: string): Promise<void>;
   openPort(id: string, entry: PortUrlEntry, mode: PortMode): Promise<void>;
-}>({ id: null, mounted: null, mode: 'properties', setMode: () => {}, terminalFocused: () => {}, open: () => {}, close: () => {}, promote: async () => {}, openPort: async () => {} });
+  /** Open the improve modal for Tool `id`. */
+  improve(id: string): void;
+}>({ id: null, mounted: null, mode: 'properties', setMode: () => {}, terminalFocused: () => {}, open: () => {}, close: () => {}, promote: async () => {}, openPort: async () => {}, improve: () => {} });

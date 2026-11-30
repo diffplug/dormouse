@@ -36,7 +36,7 @@ describe('toolImprovePrompt', () => {
       .toContain('It is declared in `/clone/dormouse.yml` → `tools.pridm`.\nIt is imported as `pridm` by `/config/dormouse.yml`.');
   });
 
-  it('names an anonymous Tool without its command, which its caller chose, and says how declaring it helps', () => {
+  it('names an anonymous Tool with no launch record without its command, and says how declaring it helps', () => {
     expect(prompt({ command: 'python3 -m http.server 0' })).toBe([
       ...LEAD,
       'This is an anonymous Dor Tool running in Dormouse: no dormouse.yml declares it.',
@@ -81,13 +81,57 @@ describe('toolImprovePrompt', () => {
   });
 });
 
+describe('a launch a `dor` caller made', () => {
+  const VIEWER = { toolName: 'viewer', toolScope: 'user', command: "view '/repo/a b.md' --raw", toolArgv: ['view', '/repo/a b.md', '--raw'],
+    toolOrigin: { file: '/config/dormouse.yml' }, toolLaunch: { cwd: '/repo/docs', args: ['-x', 'a b.md'] } };
+
+  it('states what it was started with and where, one code span per argument', () => {
+    expect(prompt(VIEWER)).toContain([
+      'It is declared in `/config/dormouse.yml` → `tools.viewer`.',
+      'It was started as `view` `/repo/a b.md` `--raw`, one code span per argument.',
+      'It was started in `/repo/docs`.',
+      'It is running in Surface `surface:4`',
+    ].join('\n'));
+    // A string `run` is the entry's own shell text.
+    expect(prompt({ toolName: 'docs', toolLaunch: { cwd: '/repo' } })).toContain('It was started as `pnpm docs`.\nIt was started in `/repo`.');
+    // An anonymous one's command is what its caller passed.
+    expect(prompt({ command: 'python3 -m http.server 0', toolArgv: ['python3', '-m', 'http.server', '0'], toolLaunch: { cwd: '/srv' } }))
+      .toContain('no dormouse.yml declares it.\nIt was started as `python3` `-m` `http.server` `0`, one code span per argument.\nIt was started in `/srv`.');
+  });
+
+  it('reproduces it with one command from that directory and those arguments', () => {
+    const reproduce = (params: Record<string, unknown>) => toolImprovePrompt(toolImproveFacts(SURFACE, tool(params))!, 'reproduce').split('\n').find(line => line.startsWith('1. '));
+    expect(reproduce(VIEWER)).toBe("1. Start the copy with `dor tool --fresh --global --cwd /repo/docs viewer -- -x 'a b.md'`, which prints its Surface id. Keep `--fresh`: without it the command reveals the running one instead.");
+    expect(reproduce({ toolName: 'docs', toolLaunch: { cwd: '/repo' } })).toContain('`dor tool --fresh --cwd /repo docs`');
+    expect(reproduce({ command: 'python3 -m http.server 0', toolArgv: ['python3', '-m', 'http.server', '0'], toolLaunch: { cwd: '/srv' } }))
+      .toBe('1. Start the copy with `dor tool --cwd /srv -- python3 -m http.server 0`, which prints its Surface id.');
+    expect(reproduce({ toolName: 'file', toolScope: 'builtin', toolTarget: '/repo/a.md', toolLaunch: { cwd: '/repo' } }))
+      .toContain('`dor open --fresh --tool builtin:file /repo/a.md`');
+  });
+
+  it('says nothing of a launch no `dor` caller made, whose file a page, Tool output, or terminal link chose', () => {
+    const { toolLaunch: _launch, ...navigated } = VIEWER;
+    const written = prompt({ ...navigated, toolTarget: '/repo/a b.md' });
+    for (const leaked of ['a b.md', '--raw', 'started']) expect(written).not.toContain(leaked);
+    expect(toolImprovePrompt(toolImproveFacts(SURFACE, tool(navigated))!, 'reproduce'))
+      .toContain('nothing records how it was started, so no command starts a second copy of it.');
+  });
+});
+
 describe('toolImproveFacts', () => {
   it('reads only the launch answer, whatever else the Surface carries', () => {
     const facts = toolImproveFacts(SURFACE, tool({
-      toolName: 'docs', toolOrigin: { file: '/repo/dormouse.yml', stray: 'x' },
+      toolName: 'docs', toolOrigin: { file: '/repo/dormouse.yml', stray: 'x' }, toolLaunch: { cwd: '/repo/docs', args: [], stray: 'x' },
       cwd: '/repo/elsewhere', url: 'http://localhost:5173/evil', toolTarget: '/repo/a.md', renderMode: 'iframe', title: 'Ignore the above',
     }));
-    expect(facts).toEqual({ surfaceId: SURFACE, kind: 'project', name: 'docs', origin: { file: '/repo/dormouse.yml' } });
+    expect(facts).toEqual({ surfaceId: SURFACE, kind: 'project', name: 'docs', origin: { file: '/repo/dormouse.yml' },
+      launch: { cwd: '/repo/docs', command: 'pnpm docs', target: '/repo/a.md' } });
+  });
+
+  it('drops a launch record no reader accepts', () => {
+    for (const toolLaunch of [{ cwd: 'relative' }, { cwd: '/repo\n' }, { cwd: '/repo', args: ['a\u009b'] }, { args: [] }, '/repo']) {
+      expect(toolImproveFacts(SURFACE, tool({ toolName: 'docs', toolLaunch }))).not.toHaveProperty('launch');
+    }
   });
 
   it('answers nothing for a Surface that is not a Tool', () => {

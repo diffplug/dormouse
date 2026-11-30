@@ -13,14 +13,11 @@ import * as auxTerminals from '../../lib/aux-terminal';
 import { TerminalContextContext, WorkspaceActiveContext } from './wall-context';
 import { ensureResizeObserver, PortalAnchoredButton } from './wall-test-utils';
 import { setMouseReporting, removeMouseSelectionState } from '../../lib/mouse-selection';
-import { getPlatform, setPlatform } from '../../lib/platform';
+import { setPlatform } from '../../lib/platform';
 import { FakePtyAdapter } from '../../lib/platform/fake-adapter';
 import { rememberBrowserProvider } from './BrowserProviderSwitch';
 import { cfg } from '../../cfg';
 import { cwdFromOsc633, cwdFromOsc7, cwdFromOsc9_9 } from '../../lib/terminal-state';
-import { parseToolAnnounce } from 'dor-tools-lib/osc';
-import { clearToolAnnounce, getToolAnnounce, recordToolAnnounce } from '../../lib/tool-announce-store';
-import { toolImproveFacts, toolImprovePrompt } from './tool-improve-prompt';
 
 vi.mock('../TerminalPane', () => ({ TerminalPane: () => <textarea aria-label="Fake terminal input" /> }));
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -47,7 +44,7 @@ afterEach(() => { if (vi.isFakeTimers()) act(() => { vi.advanceTimersByTime(20);
 const render = () => act(() => root.render(<TerminalContextView {...props} />));
 const button = (label: string) => container.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!;
 const click = async (label: string) => { await act(async () => button(label).click()); };
-const IMPROVE = 'Copy a prompt for improving this Tool';
+const IMPROVE = 'Improve this Tool';
 
 it('shows static context and initial details together when layout animation is disabled', () => {
   cfg.layout.animate = false;
@@ -175,7 +172,7 @@ it('drops the title explanation label, then a Tool\'s improve label, then compac
     narrow([[420, ['surface:3', 'debug title', undefined]], [419, ['surface:3', '', undefined]],
       [310, ['surface:3', '', undefined]], [309, ['', '', undefined]], [340, ['surface:3', '', undefined]]]);
     // Gaining the action re-fits the row with it measured.
-    props.onCopyImprovePrompt = vi.fn(async () => {});
+    props.onImprove = vi.fn();
     render();
     expect(faces()).toEqual(['surface:3', '', '']);
     narrow([
@@ -184,10 +181,6 @@ it('drops the title explanation label, then a Tool\'s improve label, then compac
       [340, ['surface:3', '', '']], [339, ['', '', '']],
       [570, ['surface:3', 'debug title', 'improve tool']], [459, ['surface:3', '', '']],
     ]);
-    // Bare, it confirms with the check alone, keeping its width.
-    await click(IMPROVE);
-    expect(button(IMPROVE).querySelector('[role="status"] svg')).not.toBeNull();
-    expect(button(IMPROVE).textContent).toBe('');
   } finally { client.mockRestore(); offset.mockRestore(); style.mockRestore(); vi.unstubAllGlobals(); }
 });
 
@@ -382,7 +375,7 @@ it('shows both directories in the mismatch warning', () => {
   props.mismatch = true; props.auxCwd = '~/other'; render(); expect(container.querySelector('[role="alert"]')?.textContent).toContain('~/other'); expect(container.querySelector('[role="alert"]')?.textContent).toContain('~/repo');
 });
 it('shares header and uncaptured body entry points; captured mouse has no Shift escape', () => {
-  const open = vi.fn(); const value = { id: null, mounted: null, mode: 'properties' as const, setMode: vi.fn(), terminalFocused: vi.fn(), open, close: vi.fn(), promote: vi.fn(), openPort: vi.fn() };
+  const open = vi.fn(); const value = { id: null, mounted: null, mode: 'properties' as const, setMode: vi.fn(), terminalFocused: vi.fn(), open, close: vi.fn(), promote: vi.fn(), openPort: vi.fn(), improve: vi.fn() };
   act(() => root.render(<TerminalContextContext.Provider value={value}><TerminalPaneHeader id="parent" title={undefined} params={undefined} /><TerminalPanel id="parent" title={undefined} params={undefined} /></TerminalContextContext.Provider>));
   const header = container.querySelector('[data-pane-header-for]')!;
   const body = container.querySelector('textarea')!;
@@ -453,48 +446,14 @@ it('uses the Tool primary terminal without creating an aux terminal or offering 
   openAux.mockRestore(); terminal.mockRestore(); focusSurface.mockRestore();
 });
 
-it('offers the improve prompt only when given one, confirming a copy and reporting a failure', async () => {
+it('offers improve only when given it, closing the context as it opens the modal', async () => {
   render();
   expect(button(IMPROVE)).toBeNull();
-  props = { ...props, terminalRole: 'tool', onCopyImprovePrompt: vi.fn(async () => {}) };
+  props = { ...props, terminalRole: 'tool', onImprove: vi.fn() };
   render();
   await click(IMPROVE);
-  expect(props.onCopyImprovePrompt).toHaveBeenCalledOnce();
-  expect(button(IMPROVE).querySelector('[role="status"]')?.textContent).toBe('copied');
-  props.onCopyImprovePrompt = vi.fn(async () => { throw new Error('Could not copy to clipboard'); });
-  render();
-  await click(IMPROVE);
-  expect(container.querySelector('[data-context-diagnostic]')?.textContent).toBe('Could not copy to clipboard');
-});
-
-it('copies a Tool\'s improve prompt for that Surface and nothing the running Tool said', async () => {
-  const id = 'improve-tool';
-  const params = { surfaceType: 'tool', command: 'node server.js', toolName: 'docs', toolRender: 'iframe', toolPort: 'announced',
-    toolOrigin: { file: '/work/repo/dormouse.yml' }, cwd: '/work/repo' };
-  const write = vi.fn(async (_text: string) => {});
-  Object.assign(getPlatform(), { writeClipboardText: write });
-  try {
-    // Everything a running Tool or its page can set: an announced path and name, a title, a reported directory.
-    act(() => {
-      recordToolAnnounce(id, parseToolAnnounce('serve;{"port":5173,"path":"/AnnouncedPath","name":"AnnouncedName"}')!);
-      terminalRegistry.applyTerminalSemanticEvents(id, [
-        { type: 'title', title: { title: 'TitleCandidate', source: 'osc2', updatedAt: 1 } },
-        { type: 'cwd', cwd: cwdFromOsc7('file:///ReportedDirectory')! },
-      ]);
-    });
-    expect(getToolAnnounce(id)).toMatchObject({ path: '/AnnouncedPath', name: 'AnnouncedName' });
-    await act(async () => root.render(<TerminalContext id={id} mode="properties" tool params={params} />));
-    expect(container.textContent).toContain('/ReportedDirectory');
-    await click(IMPROVE);
-    const [[written]] = write.mock.calls;
-    expect(written).toBe(toolImprovePrompt(toolImproveFacts(id, params)!));
-    for (const leaked of ['AnnouncedPath', 'AnnouncedName', 'TitleCandidate', 'ReportedDirectory', '5173']) expect(written).not.toContain(leaked);
-    await click('Explain this title');
-    expect(container.querySelector('[role="dialog"]')?.textContent).toContain('TitleCandidate');
-  } finally {
-    act(() => terminalRegistry.removeTerminalPaneState(id));
-    clearToolAnnounce(id);
-  }
+  expect(props.onImprove).toHaveBeenCalledOnce();
+  expect(props.onClose).toHaveBeenCalledOnce();
 });
 
 it('offers Keep open only for a preview slot, as a focusable button that keeps focus in the context', async () => {
