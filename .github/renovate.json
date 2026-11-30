@@ -4,7 +4,9 @@
   "minimumReleaseAge": "1 day",
   "minimumReleaseAgeBehaviour": "timestamp-required",
   "internalChecksFilter": "strict",
-  "dependencyDashboard": true,
+  "dependencyDashboard": {
+    "enabled": true
+  },
   "timezone": "America/Los_Angeles",
   "schedule": ["* * * * 1"],
   "vulnerabilityAlerts": {
