@@ -13,6 +13,11 @@ import { Facts, ModelForm, SupportLink } from "./Withdrawal";
  * The held plan's state in one sentence. A lapsed plan with `entitled` still
  * true can only be the `ADMIN_EMAIL` comp (hosted/server/entitlement.ts).
  */
+/** The plan's name and, when it has one, its price per interval. */
+export function planLabel(billing: BillingSummary & { plan: NonNullable<BillingSummary["plan"]> }): string {
+  return `${PLAN_NAMES[billing.plan]}${billing.price ? ` · ${perInterval(billing.price, planInterval(billing.plan))}` : ""}`;
+}
+
 export function planStatus(billing: BillingSummary): string {
   if (billing.suspended)
     return "Paused while a payment dispute is open. It resumes if the dispute closes in your favor.";
@@ -134,8 +139,7 @@ export function PlanSection({
       {billing.plan ? (
         <>
           <p className="mb-1">
-            {PLAN_NAMES[billing.plan]}
-            {billing.price ? ` · ${perInterval(billing.price, planInterval(billing.plan))}` : ""}
+            {planLabel({ ...billing, plan: billing.plan })}
           </p>
           <p className={HELP_CLASS}>{planStatus(billing)}</p>
           {billing.withdrawal && (
@@ -182,7 +186,7 @@ export function PlanConfirmation({
   onManage: () => void;
 }) {
   const rows: [string, ReactNode][] = [
-    ["Plan", `${PLAN_NAMES[billing.plan]}${billing.price ? ` · ${perInterval(billing.price, planInterval(billing.plan))}` : ""}`],
+    ["Plan", planLabel(billing)],
     ["Status", planStatus(billing)],
     ...(billing.consent
       ? ([

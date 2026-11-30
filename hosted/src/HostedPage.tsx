@@ -194,7 +194,7 @@ export function HostedPage({
     </>
   );
 
-  if (session && view === "account" && !enrolling && !loading)
+  if (session && view === "account" && !enrolling)
     return (
       <HostedShell themeControl={themeControl} mainWidth="max-w-[50rem]">
         <Account
@@ -229,9 +229,7 @@ export function HostedPage({
               ? confirmed && summary?.plan
                 ? "You’re subscribed"
                 : "Billing"
-            : session
-              ? "Your account"
-              : "Sign in to Dormouse Hosted"}
+            : "Sign in to Dormouse Hosted"}
         </h1>
         <p className={`mb-10 ${PAGE_INTRO_CLASS}`}>
           {enrolling
@@ -256,9 +254,7 @@ export function HostedPage({
                   ? "Thank you. This page keeps the details of your plan; come back to it any time from your account."
                   : "Your Hosted plan."
                 : "Sign in to see your plan."
-            : session
-              ? "Manage how you sign in."
-              : "One account for Dormouse’s hosted services."}
+            : "One account for Dormouse’s hosted services."}
         </p>
         {loading ? (
           <p role="status">Checking your account…</p>

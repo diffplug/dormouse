@@ -283,8 +283,8 @@ export function App({
   }, [loading]);
   useEffect(() => {
     // A link opened in the tab already on `/enroll` changes only the fragment:
-    // take its code as the first load did, without reloading. Elsewhere a
-    // fragment means nothing.
+    // take its code as the first load did, without reloading. (On `/account`
+    // the fragment names a section, which Account follows.)
     const takeLink = () => {
       const next = takeEnrollment();
       if (!next) return;

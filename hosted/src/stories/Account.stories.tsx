@@ -24,24 +24,21 @@ export const StaleLogin: Story = { args: { section: "sign-in", fresh: false },
 export const ConnectingProvider: Story = { args: { section: "sign-in", busy: "google" } };
 export const SigningOut: Story = { args: { busy: "logout" } };
 export const EmptyServices: Story = { args: { section: "remote", computers: [], passkeys: [], hostedVoice: { entitled: true, on: false } } };
-export const Populated: Story = { args: ACCOUNT };
 /** Every section at a glance, each row opening its own. */
 export const Overview: Story = { args: { ...ACCOUNT, billing: FOUNDING, hostedVoice: { entitled: true, on: true }, accounts: [{ providerId: "github" }, { providerId: "google" }] } };
 export const OverviewPhone: Story = { args: { ...Overview.args, phone: true } };
-export const RemoteControl: Story = { args: { ...ACCOUNT, section: "remote" } };
 export const RemoteControlPhone: Story = { args: { ...ACCOUNT, section: "remote", phone: true } };
 export const SignIn: Story = { args: { ...ACCOUNT, section: "sign-in" } };
-export const Phone: Story = { args: { ...ACCOUNT, phone: true } };
 export const ComputersUnavailable: Story = { args: { section: "remote", passkeys: PASSKEYS, computers: null } };
 export const PasskeysUnavailable: Story = { args: { section: "remote", computers: COMPUTERS, passkeys: null } };
 export const LongIdentity: Story = { args: {
   ...ACCOUNT,
   session: { ...SESSION, user: { ...SESSION.user, id: "account-with-a-long-immutable-identifier-for-a-provider-only-user", email: "alexandra.long-identity@example.department.example.com" } },
-  passkeys: [{ ...PASSKEYS[0], label: "Personal phone with a long descriptive passkey label" }],
 } };
 /** A hostname is one unbroken word, up to the 64 characters Hosted keeps. */
-export const LongComputerName: Story = { args: { section: "remote", 
+export const LongComputerName: Story = { args: {
   ...ACCOUNT,
+  section: "remote",
   phone: true,
   computers: [{ ...COMPUTERS[0], label: "build-agent-0042.eu-central-1.compute.internal.example (VS Code)" }, COMPUTERS[1]],
 } };

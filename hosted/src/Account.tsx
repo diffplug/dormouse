@@ -1,7 +1,8 @@
-import { useEffect, useState, type ReactNode, type RefObject } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { CaretRightIcon, CheckIcon } from "@phosphor-icons/react";
 import { DOOR_SHAPE_CLASS } from "dormouse-lib/components/design";
 import {
+  ACCENT_BORDER_CLASS,
   ACCENT_TEXT_CLASS,
   CODE_CLASS,
   DASHED_ROW_CLASS,
@@ -14,14 +15,12 @@ import {
   SECTION_CLASS,
   siteButton,
 } from "dormouse-lib/site/docs-tokens";
-import { providerNames, type Account as LinkedAccount, type Computer, type HostedVoice, type Passkey, type Provider, type Session } from "./api";
+import { providerNames, type Computer, type Provider, type Session } from "./api";
 import { RECENT_LOGIN_WINDOW } from "../server/policy-constants";
-import { PLAN_NAMES, planInterval } from "../../website/src/lib/hosted-pricing.ts";
-import type { BillingSummary } from "../server/billing-summary";
 import { BUTTON_CLASS, HEADING_CLASS, HELP_CLASS, LABEL_TEXT_CLASS, TEXT_BUTTON_CLASS } from "./classes";
-import { perInterval } from "./Checkout";
 import { CloseAccount } from "./Closure";
-import { PlanSection, planStatus } from "./Plan";
+import type { HostedPageProps } from "./HostedPage";
+import { PlanSection, planLabel, planStatus } from "./Plan";
 import { ProviderIcon } from "./ProviderIcon";
 
 const ROW_CLASS = `flex min-h-14 items-center justify-between gap-4 py-1.5 ${DASHED_ROW_CLASS}`;
@@ -47,48 +46,36 @@ function Ticked({ children }: { children: string }) {
 }
 
 /** One page of the account, named by the `/account` fragment; none is the overview. */
-export type AccountSection = "overview" | "plan" | "remote" | "voice" | "sign-in";
-const SECTION_LABELS: Record<AccountSection, string> = {
+const SECTIONS = ["overview", "plan", "remote", "voice", "sign-in"] as const;
+export type AccountSection = (typeof SECTIONS)[number];
+/** Each section's name in the nav, short enough that a phone shows every tab. */
+const LABELS: Record<AccountSection, string> = {
   overview: "Overview",
   plan: "Plan",
-  remote: "Remote control",
-  voice: "Natural Voice",
+  remote: "Remote",
+  voice: "Voice",
   "sign-in": "Sign-in",
 };
-/** The strip's labels, short enough that a phone shows every tab. */
-const SHORT_LABELS: Record<AccountSection, string> = { ...SECTION_LABELS, remote: "Remote", voice: "Voice" };
-const fromHash = (): AccountSection => {
-  const id = location.hash.slice(1);
-  return Object.hasOwn(SECTION_LABELS, id) ? (id as AccountSection) : "overview";
+const TITLES: Record<AccountSection, string> = {
+  ...LABELS,
+  overview: "Your account",
+  remote: "Remote control",
+  voice: "Natural Voice",
 };
+const fromHash = () => SECTIONS.find((each) => `#${each}` === location.hash) ?? "overview";
 
-export interface AccountProps {
-  /** The section to open on, instead of the address bar's fragment (stories). */
-  section?: AccountSection;
-  /** The page's error and notice, above whichever section shows. */
-  status: ReactNode;
-  session: Session;
-  enabled: Provider[];
-  accounts: LinkedAccount[];
-  hostedVoice: HostedVoice | null;
-  turnOffDialog: RefObject<HTMLDialogElement | null>;
-  computers: Computer[] | null;
-  passkeys: Passkey[] | null;
-  billing: BillingSummary | "closed" | null;
-  /** The founders opt-in, for the plan section. */
-  founders: ReactNode;
-  noPlan: boolean;
-  busy: string;
-  fresh: boolean | null;
-  act: (label: string, action: () => Promise<unknown>) => Promise<void>;
-  signOut: () => Promise<void>;
-  turnOffVoice: () => Promise<void>;
-  removeOne: (burrowId: string) => Promise<void>;
-  removeKey: (credentialId: string) => Promise<void>;
-  social: (provider: Provider, linking: boolean) => Promise<void>;
-  manageBilling: () => void;
-  closeAccount: () => Promise<void>;
-}
+type AccountProps = Pick<
+  HostedPageProps,
+  | "section" | "enabled" | "accounts" | "hostedVoice" | "turnOffDialog" | "computers" | "passkeys" | "noPlan" | "busy"
+  | "fresh" | "act" | "signOut" | "turnOffVoice" | "removeOne" | "removeKey" | "social"
+> &
+  Required<Pick<HostedPageProps, "billing" | "manageBilling" | "closeAccount">> & {
+    session: Session;
+    /** The page's error and notice, above whichever section shows. */
+    status: ReactNode;
+    /** The founders opt-in, for the plan section. */
+    founders: ReactNode;
+  };
 
 /**
  * The signed-in account: a rail of sections beside the one the fragment
@@ -136,16 +123,10 @@ export function Account({
   const shownPasskeys = passkeys && (!noPlan || passkeys.length > 0) ? passkeys : null;
   const summary = billing !== null && billing !== "closed" ? billing : null;
   const remoteShown = !!(shownComputers || shownPasskeys);
-  const shown: Record<AccountSection, boolean> = {
-    overview: true,
-    plan: !!summary,
-    remote: remoteShown,
-    voice: voiceShown,
-    "sign-in": true,
-  };
-  const sections = (Object.keys(SECTION_LABELS) as AccountSection[]).filter((each) => shown[each]);
+  const hidden: Partial<Record<AccountSection, boolean>> = { plan: !summary, remote: !remoteShown, voice: !voiceShown };
+  const sections = SECTIONS.filter((each) => !hidden[each]);
   // A fragment naming a section this account does not have opens the overview.
-  const section = shown[picked] ? picked : "overview";
+  const section = hidden[picked] ? "overview" : picked;
   const linked = (provider: Provider) => accounts.some((account) => account.providerId === provider);
   const methods = [
     ...(session.user.email ? ["Email code"] : []),
@@ -154,30 +135,17 @@ export function Account({
   const signedInAs = session.user.email ?? (methods.length ? `Signed in with ${methods.join(", ")}` : "Signed in");
 
   const go = (next: AccountSection) => () => setPicked(next);
-  const navLink = (each: AccountSection, className: string, label = SECTION_LABELS[each]) => (
-    <a
-      key={each}
-      href={`#${each}`}
-      onClick={go(each)}
-      aria-current={each === section ? "page" : undefined}
-      className={className}
-    >
-      {label}
+  /** An overview row: what a section holds at a glance, opening it. */
+  const glance = (each: AccountSection, value: ReactNode, detail?: ReactNode) => (
+    <a key={each} href={`#${each}`} onClick={go(each)} className={`group ${ROW_CLASS} py-3`}>
+      <span className="min-w-0">
+        <span className={`block ${LABEL_TEXT_CLASS}`}>{TITLES[each]}</span>
+        <span className="block [overflow-wrap:anywhere]">{value}</span>
+        {detail && <span className={DETAIL_CLASS}>{detail}</span>}
+      </span>
+      <CaretRightIcon size={16} className={`shrink-0 ${MUTED_TEXT_CLASS} group-hover:text-[var(--docs-accent)]`} aria-hidden="true" />
     </a>
   );
-
-  /** An overview row: what a section holds at a glance, opening it. */
-  const glance = (each: AccountSection, value: ReactNode, detail?: ReactNode) =>
-    shown[each] && (
-      <a key={each} href={`#${each}`} onClick={go(each)} className={`group ${ROW_CLASS} py-3`}>
-        <span className="min-w-0">
-          <span className={`block ${LABEL_TEXT_CLASS}`}>{SECTION_LABELS[each]}</span>
-          <span className="block [overflow-wrap:anywhere]">{value}</span>
-          {detail && <span className={DETAIL_CLASS}>{detail}</span>}
-        </span>
-        <CaretRightIcon size={16} className={`shrink-0 ${MUTED_TEXT_CLASS} group-hover:text-[var(--docs-accent)]`} aria-hidden="true" />
-      </a>
-    );
 
   const body: Record<AccountSection, () => ReactNode> = {
     overview: () => (
@@ -187,21 +155,22 @@ export function Account({
             glance(
               "plan",
               summary.plan
-                ? `${PLAN_NAMES[summary.plan]}${summary.price ? ` · ${perInterval(summary.price, planInterval(summary.plan))}` : ""}`
+                ? planLabel({ ...summary, plan: summary.plan })
                 : summary.entitled
                   ? "Included with this account (admin)"
                   : "No plan yet",
               summary.plan ? planStatus(summary) : undefined,
             )}
-          {glance(
-            "remote",
-            [
-              shownComputers && count(shownComputers.length, "computer"),
-              shownPasskeys && count(shownPasskeys.length, "passkey"),
-            ]
-              .filter(Boolean)
-              .join(" · "),
-          )}
+          {remoteShown &&
+            glance(
+              "remote",
+              [
+                shownComputers && count(shownComputers.length, "computer"),
+                shownPasskeys && count(shownPasskeys.length, "passkey"),
+              ]
+                .filter(Boolean)
+                .join(" · "),
+            )}
           {voiceShown &&
             glance(
               "voice",
@@ -392,19 +361,8 @@ export function Account({
 
   return (
     <div className="grid gap-x-12 lg:grid-cols-[11rem_minmax(0,33rem)]">
-      <nav aria-label="Account" className="hidden lg:block">
-        <div className="sticky top-28 flex flex-col gap-1 pt-3">
-          {sections.map((each) =>
-            navLink(each, `block py-1.5 font-display text-sm ${each === section ? ACCENT_TEXT_CLASS : MUTED_ACCENT_LINK_CLASS}`),
-          )}
-        </div>
-      </nav>
-      <div className="min-w-0">
-        <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-4">
-          <h1 className={`text-balance leading-tight ${PAGE_TITLE_CLASS}`}>
-            {section === "overview" ? "Your account" : SECTION_LABELS[section]}
-          </h1>
-        </div>
+      <div className="min-w-0 lg:col-start-2">
+        <h1 className={`mb-3 text-balance leading-tight ${PAGE_TITLE_CLASS}`}>{TITLES[section]}</h1>
         <div className={`mb-8 flex flex-wrap items-center gap-x-3 ${PAGE_INTRO_CLASS}`}>
           <span className="min-w-0 [overflow-wrap:anywhere]">{signedInAs}</span>
           <span aria-hidden="true" className="opacity-40">·</span>
@@ -412,21 +370,27 @@ export function Account({
             {busy === "logout" ? "Signing out…" : "Sign out"}
           </button>
         </div>
-        {/* Below the rail's breakpoint the sections run as a strip of tabs. */}
-        <nav
-          aria-label="Account sections"
-          className="-mx-6 mb-8 flex gap-5 overflow-x-auto border-b border-[var(--color-text)]/15 px-6 lg:hidden"
-        >
-          {sections.map((each) =>
-            navLink(
-              each,
-              `-mb-px shrink-0 whitespace-nowrap border-b-2 py-2.5 font-display text-sm ${
-                each === section ? `border-[var(--docs-accent)] ${ACCENT_TEXT_CLASS}` : `border-transparent ${MUTED_ACCENT_LINK_CLASS}`
-              }`,
-              SHORT_LABELS[each],
-            ),
-          )}
-        </nav>
+      </div>
+      {/* A strip of tabs under the intro; from `lg`, a rail beside the page, as the docs have. */}
+      <nav
+        aria-label="Account"
+        className="-mx-6 mb-8 flex gap-5 overflow-x-auto border-b border-[var(--color-text)]/15 px-6 lg:sticky lg:top-28 lg:col-start-1 lg:row-span-2 lg:row-start-1 lg:mx-0 lg:mb-0 lg:flex-col lg:gap-1 lg:self-start lg:border-0 lg:px-0 lg:pt-3"
+      >
+        {sections.map((each) => (
+          <a
+            key={each}
+            href={`#${each}`}
+            onClick={go(each)}
+            aria-current={each === section ? "page" : undefined}
+            className={`-mb-px shrink-0 whitespace-nowrap border-b-2 py-2.5 font-display text-sm lg:mb-0 lg:border-0 lg:py-1.5 ${
+              each === section ? `${ACCENT_BORDER_CLASS} ${ACCENT_TEXT_CLASS}` : `border-transparent ${MUTED_ACCENT_LINK_CLASS}`
+            }`}
+          >
+            {LABELS[each]}
+          </a>
+        ))}
+      </nav>
+      <div className="min-w-0 lg:col-start-2">
         {status}
         {body[section]()}
       </div>
