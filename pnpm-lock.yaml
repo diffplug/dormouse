@@ -275,8 +275,8 @@ importers:
         specifier: 4.0.3
         version: 4.0.3(supports-color@10.2.2)
       monaco-editor:
-        specifier: 0.58.0-rc.2
-        version: 0.58.0-rc.2
+        specifier: 0.58.0
+        version: 0.58.0
       react:
         specifier: ^19.3.0
         version: 19.3.1
@@ -5551,8 +5551,8 @@ packages:
     engines: {node: '>=10'}
     hasBin: true
 
-  monaco-editor@0.58.0-rc.2:
-    resolution: {integrity: sha512-0X7Rmk6aF6HJF8U+iLGx6x8pvaUaneF7sdXk7UyuDRk5rLbTumFO+J1hHhS4k6U822axCdk9MwiBolr1f8whJw==}
+  monaco-editor@0.58.0:
+    resolution: {integrity: sha512-Lj5hlfT4zdM5GSG9VxTHslWnwibGBvO6d9Mq/+9zmb1CkTZnib4+uAZUKl1zg+tMHRgY2OGax6hHKZNBtldR1g==}
 
   mri@1.2.0:
     resolution: {integrity: sha512-tzzskb3bG8LvYGFF/mDTpq3jpI6Q9wc3LEmBaghu+DdCssd1FakN7Bc0hVNmEyGq1bq3RgfkCb3cmQLpNPOroA==}
@@ -11860,7 +11860,7 @@ snapshots:
 
   mkdirp@3.0.1: {}
 
-  monaco-editor@0.58.0-rc.2:
+  monaco-editor@0.58.0:
     dependencies:
       '@vscode/diff': 0.0.2-145
       dompurify: 3.4.17
