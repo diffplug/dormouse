@@ -76,18 +76,24 @@ test('a page that never answers fails the request before the host\'s deadline', 
   assert.deepEqual(await next, { dirty: true, error: 'Disk full' });
 });
 
-test('the Tool is dirty while any page last reported dirty, heard on the first report and each change only', () => {
+test('the Tool is dirty while any page last reported dirty, heard on the first report, each change, and each dirty report', () => {
   const states = [];
   const pages = editorPages(dirty => states.push(dirty));
   const a = pageId(), b = pageId();
   pages.report(a, false);
-  assert.deepEqual(states, [false], 'the first report, clean, is heard');
-  pages.report(a, true);
-  pages.report(b, true);
-  pages.report(b, false); // b saves, or leaves
-  assert.deepEqual(states, [false, true], 'a still holds edits');
   pages.report(a, false);
-  assert.deepEqual(states, [false, true, false]);
+  assert.deepEqual(states, [false], 'the first report, clean, is heard once');
+  pages.report(a, true);
+  pages.report(b, false); // b loads the same document
+  assert.deepEqual(states, [false, true], 'a still holds edits');
+  // The host recorded the Tool clean after a save that b, gone without leaving, never answered.
+  pages.report(b, true);
+  pages.report(a, false);
+  pages.report(a, true);
+  assert.deepEqual(states, [false, true, true, true], 'a\'s new edits are heard though the Tool never read clean');
+  pages.report(a, false);
+  pages.report(b, false);
+  assert.deepEqual(states, [false, true, true, true, false]);
 });
 
 test('a report with a bad page id or a non-boolean state is refused', () => {

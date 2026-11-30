@@ -39,7 +39,7 @@ Source of truth: `runFileViewer` in `dor-tools-builtin/src/file-viewer.ts`; `fil
 
 **Must report dirty state in order through OSC 367** (`docs/specs/dor-tool.md` → Unsaved changes).
 
-**Must report a Tool dirty while any of its pages last reported dirty**; the viewer reports its first state and each change (rationale). **A page reports clean as it unloads; silence never clears its edits** (rationale). **Must deliver a page's latest state until it lands**, retrying as a poll does.
+**Must report a Tool dirty while any of its pages last reported dirty**; the viewer reports its first state, each change, and each page's dirty report (rationale). **A page reports clean as it unloads; silence never clears its edits** (rationale). **Must deliver a page's latest state until it lands**, retrying as a poll does.
 
 **Must announce `save` only for an editable document and answer the host's save request through its pages**, which hold the edits (rationale); **must retry a failed save poll while the page lives, backing off, never spinning, and keeping an owed outcome** (rationale). **Must reply clean only when every page asked ends clean**, a page connecting mid-request included, else dirty with the first error, **and an error, never clean, when no page is connected or one asked misses the host's deadline** (`TOOL_SAVE_TIMEOUT_MS`).
 

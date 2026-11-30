@@ -28,7 +28,7 @@ interface Round { reply: Promise<ToolSaveReply>; from: number; pending: Set<numb
 
 /**
  * One viewer's editor pages: the Tool is dirty while any page last reported
- * dirty, and `onDirty` hears the first report and every change. The host's
+ * dirty, and `onDirty` hears the first report, every change, and every dirty report. The host's
  * save request asks the pages to save. A page keeps one `poll` open at a time:
  * it is answered with a request to save, or empty after `HOLD_MS`, and the
  * page's next poll carries that save's outcome. The reply is clean only when
@@ -65,7 +65,9 @@ export function editorPages(onDirty: (dirty: boolean) => void) {
       if (typeof page !== 'string' || !PAGE_ID.test(page) || typeof dirty !== 'boolean') throw new HttpError(400);
       if (dirty) dirtyPages.add(page);
       else dirtyPages.delete(page);
-      if (!!dirtyPages.size !== reported) onDirty(reported = !!dirtyPages.size);
+      // A dirty report is always heard: the host records the Tool clean after its own save
+      // request, whatever a page that vanished without leaving still holds here.
+      if (dirty || !!dirtyPages.size !== reported) onDirty(reported = !!dirtyPages.size);
     },
     /** A page's poll, carrying the outcome of the save it was last asked for;
      * `closed` aborts when the page goes away. */
