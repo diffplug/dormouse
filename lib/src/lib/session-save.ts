@@ -6,7 +6,7 @@ import { browserPersistedPane, isToolCommandArgv, PERSISTED_SESSION_VERSION, rea
 import { getActivity, getInheritableCwd, getLivePersistedAlertState, getTerminalPaneState, isUntouched } from './terminal-registry';
 import { UNNAMED_PANEL_TITLE } from './terminal-state';
 import { isToolReaped } from './tool-reap-store';
-import { readToolOrigin } from './platform/tool-types';
+import { readToolLaunch, readToolOrigin } from './platform/tool-types';
 
 function previousPaneMap(previous: PersistedSession | null): Map<string, PersistedPane> {
   if (!previous) return new Map();
@@ -198,12 +198,14 @@ function toolMetadataFromParams(params: Record<string, unknown> | undefined): Pe
     : undefined;
   const argv = isToolCommandArgv(params.toolArgv) ? [...params.toolArgv] : undefined;
   const origin = readToolOrigin(params.toolOrigin);
+  const launch = readToolLaunch(params.toolLaunch);
   return {
     ...(argv ? { argv } : {}), ...(name ? { name } : {}), ...(isToolKeyScope(params.toolScope) ? { scope: params.toolScope } : {}),
     render, port, ...(key ? { key } : {}), ...(isBrowserViewportSetting(params.browserViewport) ? { viewport: params.browserViewport } : {}),
     ...(params.toolPreview === true ? { preview: true as const } : {}),
     ...(typeof params.toolTarget === 'string' ? { target: params.toolTarget } : {}),
     ...(origin ? { origin } : {}),
+    ...(launch ? { launch } : {}),
   };
 }
 

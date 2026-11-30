@@ -2899,8 +2899,9 @@ describe('Wall on the Lath engine', () => {
       // drops it: reconnect.test.ts), and it ends with the run.
       const lath = engine.mock.results[0].value as lathWallEngine.LathWallEngine;
       expect(lath.getMeta(toolId!)?.params?.toolSharesCallerShell).toBe(status === 'takeover' ? true : undefined);
-      // Either placement keeps the user file that declared the Tool.
+      // Either placement keeps the user file that declared the Tool, and the caller's directory.
       expect(lath.getMeta(toolId!)?.params?.toolOrigin).toEqual({ file: '/config/dormouse.yml' });
+      expect(lath.getMeta(toolId!)?.params?.toolLaunch).toEqual({ cwd: '/repo' });
       if (status === 'takeover') {
         await act(async () => window.dispatchEvent(new Event('pagehide')));
         await flush();
@@ -3045,8 +3046,8 @@ describe('Wall on the Lath engine', () => {
       expect(container.querySelector(`[data-session-id="${id}"]`)).not.toBeNull();
       expect(container.querySelector('[role="alert"]')).toBeNull();
       expect(pendingShellOpts.get(id!)?.command).toBe('view /repo/file.md');
-      expect((engine.mock.results[0].value as lathWallEngine.LathWallEngine).getMeta(id!)?.params?.toolOrigin)
-        .toEqual({ file: '/repo/dormouse.yml' });
+      expect((engine.mock.results[0].value as lathWallEngine.LathWallEngine).getMeta(id!)?.params).toMatchObject({
+        toolOrigin: { file: '/repo/dormouse.yml' }, toolLaunch: { cwd: '/repo', args: ['file.md'] } });
       act(() => {
         terminalRegistry.seedTerminalManualCwd(id!, '/repo');
         reportRunning(id!, 'view /repo/file.md');
@@ -6028,12 +6029,13 @@ describe('a $TARGET Tool launched by name, through the real Tool host', () => {
     expect(toolSemanticName(params)).toBe('x.md');
     expect((fake.getState() as PersistedSession).panes.find(pane => pane.id === named.surfaceId)?.tool?.target).toBe(target);
 
-    // The same Tool and file opened is the same Surface, and a fresh one has the same identity.
+    // The same Tool and file opened is the same Surface, and a fresh one has the same identity, but for what its caller passed.
     expect(await launch({ file: 'x.md', tool: 'md' })).toMatchObject({ status: 'existing', surfaceId: named.surfaceId });
     const opened = await launch({ file: 'x.md', tool: 'md', fresh: true });
     expect(opened.status).toBe('created');
     started(opened.surfaceId, opened.command);
-    expect(identityOf(await savedParams(opened.surfaceId))).toEqual(identityOf(params));
+    expect(params.toolLaunch).toEqual({ cwd: dir, args: ['./x.md'] });
+    expect(identityOf(await savedParams(opened.surfaceId))).toEqual({ ...identityOf(params), toolLaunch: { cwd: dir } });
   });
 
   it('records the target of a project Tool approved after its launch', async () => {

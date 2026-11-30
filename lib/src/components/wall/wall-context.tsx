@@ -212,7 +212,7 @@ export type ContextView = { mode: ContextMode; focusRequest?: number };
 export const contextShowsTerminal = (context: { mounted: TerminalContextState | null; mode: ContextMode }, id: string) =>
   context.mounted?.id === id && context.mode === 'aux';
 
-export const TerminalContextContext = createContext<{
+export interface TerminalContextValue {
   /** The Session holding the context's input — null while none is open or one is exiting. */
   id: string | null;
   /** The context that is rendered, an exiting one included; read only by its leaf. */
@@ -227,4 +227,10 @@ export const TerminalContextContext = createContext<{
   open(id: string, options?: TerminalContextOpenOptions): void; close(): void;
   promote(id: string): Promise<void>;
   openPort(id: string, entry: PortUrlEntry, mode: PortMode): Promise<void>;
-}>({ id: null, mounted: null, mode: 'properties', setMode: () => {}, terminalFocused: () => {}, open: () => {}, close: () => {}, promote: async () => {}, openPort: async () => {} });
+  /** Open the improve modal for Tool `id`. */
+  improve(id: string): void;
+}
+
+/** No Wall: nothing open, and every action does nothing. */
+export const NO_TERMINAL_CONTEXT: TerminalContextValue = { id: null, mounted: null, mode: 'properties', setMode: () => {}, terminalFocused: () => {}, open: () => {}, close: () => {}, promote: async () => {}, openPort: async () => {}, improve: () => {} };
+export const TerminalContextContext = createContext(NO_TERMINAL_CONTEXT);
