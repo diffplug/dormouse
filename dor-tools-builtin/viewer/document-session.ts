@@ -1,6 +1,6 @@
 import { connectToolFrame } from 'dor-tools-lib/frame';
 import type { ToolViewAccess } from 'dor-tools-lib/protocol';
-import { HOST_SAVE_META, SAVE_POLL_ROUTE } from '../src/host-save';
+import { HOST_SAVE_META, pageId, SAVE_POLL_ROUTE } from '../src/host-save';
 
 /** What the page shows: whether a document is loaded, has unsaved edits, or is saving. */
 export interface DocumentState { loaded: boolean; dirty: boolean; saving: boolean }
@@ -41,9 +41,10 @@ export async function checked(response: Response): Promise<Response> {
   return response;
 }
 
-export async function request(path: string, body?: unknown) {
+/** GETs `path`, or POSTs `body` as JSON; `keepalive` outlives the page. */
+export async function request(path: string, body?: unknown, keepalive = false) {
   const response = await fetch(path, body === undefined ? undefined : {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), keepalive,
   });
   return (await checked(response)).json();
 }
@@ -107,6 +108,9 @@ export function documentSession<Mark, Content = string, Loaded = Content>(editor
   let shown: DocumentState | undefined;
   let stateQueue = Promise.resolve();
   const fail = (reason: unknown) => view.fail(message(reason));
+  /** This page to its viewer, which tracks each page's state apart. */
+  let page = pageId();
+  const tell = (dirty: boolean) => { stateQueue = stateQueue.then(() => request('state', { page, dirty })).then(() => {}, fail); };
   const dirty = () => !!saved && !editor.holds(saved.mark);
   const current = () => editor.mark ? editor.mark() : editor.snapshot().mark;
   // The iframe save channel, for a host that cannot send the save request.
@@ -117,7 +121,7 @@ export function documentSession<Mark, Content = string, Loaded = Content>(editor
     let outcome = {}, retry = 0;
     for (;;) {
       let answer: { save?: unknown } | null;
-      try { answer = await request(SAVE_POLL_ROUTE, outcome); retry = 0; }
+      try { answer = await request(SAVE_POLL_ROUTE, { page, ...outcome }); retry = 0; }
       catch {
         // Retry what the page outlives (a sleep, a proxy restart, a dropped
         // tunnel), keeping the outcome owed.
@@ -138,7 +142,7 @@ export function documentSession<Mark, Content = string, Loaded = Content>(editor
     // Post immediately so a dirty preview is pinned before another selection.
     // Ordered OSC reports also cover automated browser renderers.
     host.report();
-    if (dirtyChanged) stateQueue = stateQueue.then(() => request('state', { dirty: state.dirty })).then(() => {}, fail);
+    if (dirtyChanged) tell(state.dirty);
   }
   function write(): Promise<void> {
     if (saving) return saving;
@@ -172,7 +176,7 @@ export function documentSession<Mark, Content = string, Loaded = Content>(editor
     })().catch(reason => {
       fail(reason);
       // Nothing loaded holds no edit: clean, so closing the page asks nothing.
-      if (!saved) stateQueue = stateQueue.then(() => request('state', { dirty: false })).then(() => {}, fail);
+      if (!saved) tell(false);
     }).finally(() => { loading = null; });
     return loading;
   }
@@ -187,6 +191,14 @@ export function documentSession<Mark, Content = string, Loaded = Content>(editor
   }, true);
   window.addEventListener('beforeunload', event => {
     if (window.parent === window && shown?.dirty) { event.preventDefault(); event.returnValue = ''; }
+  });
+  // The page tells its viewer it went, as only it can: silence never clears its
+  // edits. Restored from the back/forward cache, it returns as a new page.
+  window.addEventListener('pagehide', () => { request('state', { page, left: true }, true).catch(() => {}); });
+  window.addEventListener('pageshow', event => {
+    if (!event.persisted) return;
+    page = pageId();
+    if (shown) tell(shown.dirty);
   });
 
   return {

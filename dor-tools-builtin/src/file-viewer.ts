@@ -5,7 +5,7 @@ import { basename, dirname, isAbsolute, relative, resolve, sep } from 'node:path
 import { openSequence, stateSequence, TOOL_SAVE_REQUEST, toolSaveReply, type ToolOpen } from 'dor-tools-lib/osc';
 import { editableImageType, fileViewerFormat, type FileFormat } from './file-viewer-format.js';
 import { announceViewer, contentType, HttpError, isInsideRoot, openRegularFile, pathSegments, readBody, readJsonBody, reply, startCapabilityViewer } from './viewer-server.js';
-import { HOST_SAVE_META, HOST_SAVE_ROUTE, hostSaves, SAVE_POLL_ROUTE } from './host-save.js';
+import { editorPages, HOST_SAVE_META, HOST_SAVE_ROUTE, SAVE_POLL_ROUTE } from './host-save.js';
 import { EDITOR_CSP } from './editor-page.js';
 import { editorKind, editorRoutes, imagesRoute, storePath, TEXT_BOUND } from './editor-routes.js';
 import { openImage } from './markdown-images.js';
@@ -154,9 +154,9 @@ export async function startFileViewer(input: string, { onDirty = () => {}, onOpe
     const size = format.text ? await textSize(main.file) : (await main.file.stat()).size;
     const kind = editorKind(format, editableImageType(target) ? imageEditability(size, await head(main.file, size)) : null);
     const editable = !!kind;
-    const saves = hostSaves();
+    const pages = editorPages(onDirty);
     const store = editorStore(root);
-    const editor = kind && editorRoutes({ kind, file: storePath(target), name: basename(target), store, onDirty,
+    const editor = kind && editorRoutes({ kind, file: storePath(target), name: basename(target), store, pages,
       openLink: (link, disposition) => {
         // On POSIX a drive's `C:/…` is no absolute path, and must not resolve as a relative one.
         if (isAbsoluteLocalPath(link.path) && !isAbsolute(link.path)) throw new Error('Not a path on this computer.');
@@ -176,13 +176,13 @@ export async function startFileViewer(input: string, { onDirty = () => {}, onOpe
         // Exactly the path the guard admits without an Origin.
         if (req.method === 'POST' && req.url === `${prefix}${HOST_SAVE_ROUTE}`) {
           if ((await readJsonBody(req, 1024) as { v?: unknown } | null)?.v !== TOOL_SAVE_REQUEST.v) throw new HttpError(400);
-          reply(res, 200, toolSaveReply(await saves.request()), 'application/json');
+          reply(res, 200, toolSaveReply(await pages.request()), 'application/json');
           return;
         }
         if (req.method === 'POST' && route === SAVE_POLL_ROUTE) {
           const closed = new AbortController();
           res.on('close', () => closed.abort());
-          reply(res, 200, JSON.stringify(await saves.poll(await readJsonBody(req, 8192), closed.signal)), 'application/json');
+          reply(res, 200, JSON.stringify(await pages.poll(await readJsonBody(req, 8192), closed.signal)), 'application/json');
           return;
         }
         const answer = await editor?.({ method: req.method!, route, query: url.searchParams, contentType: contentType(req), body: bound => readBody(req, bound.limit, bound.message) });

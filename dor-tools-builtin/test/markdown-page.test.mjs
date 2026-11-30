@@ -62,7 +62,7 @@ async function open(text, { sourceError, act, userAgent } = {}) {
 test('opening a document with bare URLs and addresses is not an edit', async () => {
   const { label, posts } = await open('See https://example.com/a_b_c, `curl https://example.com/x`, www.example.com. and me@example.com.\n');
   assert.equal(label, 'Saved');
-  assert.deepEqual(posts, [{ url: 'state', body: { dirty: false } }]);
+  assert.deepEqual(posts.map(post => [post.url, post.body.dirty]), [['state', false]]);
 });
 
 test('a styled span renders through the HTML allowlist, and opening it is not an edit', async () => {
@@ -159,7 +159,7 @@ test('moving the caret in a table cell is not an edit', { timeout: 30_000 }, asy
     editor.update(() => { [...editor.getEditorState()._nodeMap.values()].find(each => each.getType() === 'text').select(0, 0); }, { discrete: true });
     await settle();
     assert.equal(label(w), 'Saved');
-    assert.deepEqual(posts, [{ url: 'state', body: { dirty: false } }]);
+    assert.deepEqual(posts.map(post => [post.url, post.body.dirty]), [['state', false]]);
   } });
 });
 

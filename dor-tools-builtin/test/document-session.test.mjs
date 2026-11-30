@@ -162,16 +162,47 @@ test('edits immediately after applying a reload are never rebased as saved', asy
 });
 
 test('a document whose first load fails reports clean, since it holds no edit', async () => {
-  const requests = [];
-  const fetch = globalThis.fetch;
-  globalThis.fetch = async (url, init) => { requests.push([url, init?.body && JSON.parse(init.body)]); return fetch(url, init); };
+  const { requests, restore } = recordRequests();
   try {
     const { doc, errors } = session(undefined, undefined, () => Promise.reject(new Error('This editor supports UTF-8 text.')));
     await doc.load();
     for (let i = 0; i < 10; i++) await setImmediate();
     assert.deepEqual(errors, ['This editor supports UTF-8 text.']);
-    assert.deepEqual(requests, [['state', { dirty: false }]]);
-  } finally { globalThis.fetch = fetch; }
+    assert.deepEqual(requests.map(([url, body]) => [url, body.dirty]), [['state', false]]);
+  } finally { restore(); }
+});
+
+/** Each request's URL, body, and `keepalive`, answered as the default `fetch` answers. */
+function recordRequests() {
+  const requests = [];
+  const fetch = globalThis.fetch;
+  globalThis.fetch = async (url, init) => { requests.push([url, init?.body && JSON.parse(init.body), init?.keepalive]); return fetch(url, init); };
+  return { requests, restore: () => { globalThis.fetch = fetch; } };
+}
+const settle = async () => { for (let i = 0; i < 10; i++) await setImmediate(); };
+
+test('a page names itself in each report, tells its viewer as it goes, and returns from the back/forward cache as a new page', async () => {
+  const { requests, restore } = recordRequests();
+  try {
+    const { doc, edit } = session();
+    await doc.load();
+    edit('unsaved');
+    await settle();
+    const [[, loaded], [, edited]] = requests;
+    assert.match(loaded.page, /^[0-9a-f]{32}$/);
+    assert.deepEqual([loaded, edited], [{ page: loaded.page, dirty: false }, { page: loaded.page, dirty: true }]);
+    for (const fn of listeners.pagehide) fn({ persisted: true });
+    assert.deepEqual(requests.at(-1), ['state', { page: loaded.page, left: true }, true], 'sent at once, outliving the page');
+    for (const fn of listeners.pageshow) fn({ persisted: false });
+    await settle();
+    assert.equal(requests.length, 3, 'a first show is no return');
+    for (const fn of listeners.pageshow) fn({ persisted: true });
+    await settle();
+    const [url, restored, keepalive] = requests.at(-1);
+    assert.deepEqual([url, restored.dirty, keepalive], ['state', true, false]);
+    assert.match(restored.page, /^[0-9a-f]{32}$/);
+    assert.notEqual(restored.page, loaded.page);
+  } finally { restore(); }
 });
 
 /** A page served by a viewer that answers host saves, or (`marked: false`)
@@ -193,13 +224,17 @@ async function hostSavePage(marked, save) {
   return { ...page, polls, requests, restore };
 }
 const nextPoll = (polls, count) => until(() => polls[count - 1], `poll ${count} was not sent`);
+/** A poll's outcome, without the page it names. */
+const outcome = ({ body: { page, ...rest } }) => rest;
 
 test('a page its viewer marks saves when its poll asks, and its next poll reports the outcome', async () => {
   const { edit, writes, polls, restore } = await hostSavePage(true);
   edit('unsaved');
-  assert.deepEqual((await nextPoll(polls, 1)).body, {});
+  const { page } = (await nextPoll(polls, 1)).body;
+  assert.deepEqual((await nextPoll(polls, 1)).body, { page }, 'each poll names its page');
+  assert.match(page, /^[0-9a-f]{32}$/);
   polls[0].answer({ save: 7 });
-  assert.deepEqual((await nextPoll(polls, 2)).body, { saved: 7, dirty: false });
+  assert.deepEqual((await nextPoll(polls, 2)).body, { page, saved: 7, dirty: false });
   assert.deepEqual(writes, [['unsaved', 'v1']]);
   restore();
 });
@@ -208,7 +243,7 @@ test('a failed page save reports its error and dirty state to the viewer', async
   const { edit, polls, restore } = await hostSavePage(true, () => { throw new Error('The file changed on disk.'); });
   edit('unsaved');
   (await nextPoll(polls, 1)).answer({ save: 1 });
-  assert.deepEqual((await nextPoll(polls, 2)).body, { saved: 1, error: 'The file changed on disk.', dirty: true });
+  assert.deepEqual(outcome(await nextPoll(polls, 2)), { saved: 1, error: 'The file changed on disk.', dirty: true });
   restore();
 });
 
@@ -248,9 +283,9 @@ test('an outcome the page owes survives a failed poll', async t => {
   edit('unsaved');
   (await nextPoll(polls, 1)).answer({ save: 3 });
   const owed = (await nextPoll(polls, 2)).body;
-  assert.deepEqual(owed, { saved: 3, dirty: false });
+  assert.deepEqual(outcome({ body: owed }), { saved: 3, dirty: false });
   assert.deepEqual((await retriedAfter(t, polls, 2, 1000)).body, owed);
   polls[2].answer({});
-  assert.deepEqual((await nextPoll(polls, 4)).body, {}, 'delivered once, then dropped');
+  assert.deepEqual(outcome(await nextPoll(polls, 4)), {}, 'delivered once, then dropped');
   restore();
 });

@@ -13,6 +13,7 @@ import {
 import { ERROR_CSP, errorViewerPage } from "dor-tools-builtin/error-viewer-page";
 import { builtinHandler, editableImageType, fileViewerFormat, VIEW_ERROR_ARGV, viewerTitle } from "dor-tools-builtin/file-viewer-format";
 import { FOLDER_BODY_LIMIT, FOLDER_CSP, folderViewerPage } from "dor-tools-builtin/folder-viewer-page";
+import { editorPages } from "dor-tools-builtin/host-save";
 import { imageEditability } from "dor-tools-builtin/image-editability";
 import { IMAGE_CSP, type SizeBound } from "dor-tools-builtin/image-format";
 import { HttpError, mediaType, parseJsonBody, pathSegments, viewerHeaders } from "dor-tools-builtin/viewer-http";
@@ -114,7 +115,7 @@ export class PlaygroundViewers {
     const root = parentOf(target);
     const routes = editorRoutes({
       kind: editor, file: storePath(target), name: viewerTitle(target), store: this.store(root),
-      onDirty: (dirty) => this.write(terminalId, stateSequence({ dirty })),
+      pages: editorPages((dirty) => this.write(terminalId, stateSequence({ dirty }))),
       openLink: (link, disposition) => {
         const path = link.path ? this.fs.resolve(root, link.path) : target;
         if (path === null) throw new HttpError(400, "Invalid document path");

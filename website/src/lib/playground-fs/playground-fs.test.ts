@@ -18,6 +18,8 @@ const README = `${PLAYGROUND_CWD}/README.md`;
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
 const PNG_EDITED = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 4, 5, 6, 7]);
 const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 9]);
+/** An editor page's id, as `pageId` mints them. */
+const PAGE = "0123456789abcdef0123456789abcdef";
 /** A PNG header declaring 9000 × 9000 pixels, past the image editor's bound. */
 const HUGE_PNG = new Uint8Array([...PNG.subarray(0, 8), 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 0x23, 0x28, 0, 0, 0x23, 0x28, 8, 6, 0, 0, 0]);
 const sha256 = (data: string | Uint8Array) => createHash("sha256").update(data).digest("hex");
@@ -191,7 +193,7 @@ describe("PlaygroundViewers", () => {
     expect(await viewer.handle(post("save", { text: "# stale", version }))).toMatchObject({ status: 409 });
     expect(fs.data(README)).toEqual(encode("# saved"));
     expect(await viewer.handle(post("save", { text: 1, version }))).toMatchObject({ status: 400 });
-    expect((await viewer.handle(post("state", { dirty: true })))!.status).toBe(200);
+    expect((await viewer.handle(post("state", { page: PAGE, dirty: true })))!.status).toBe(200);
     expect(writes).toEqual([["t1", stateSequence({ dirty: true })]]);
   });
 
@@ -276,7 +278,7 @@ describe("PlaygroundViewers", () => {
     expect(await viewer.handle(upload("save", PNG_EDITED, "image/png", `?version=${sha256(PNG)}`))).toMatchObject({ status: 200 });
     expect(fs.bytes(`${PLAYGROUND_CWD}/shot.png`)).toEqual(PNG_EDITED);
     expect(await viewer.handle(upload("image", PNG, "image/png"))).toMatchObject({ status: 404 });
-    expect((await viewer.handle(post("state", { dirty: false })))!.status).toBe(200);
+    expect((await viewer.handle(post("state", { page: PAGE, dirty: false })))!.status).toBe(200);
     expect(writes).toEqual([["t1", stateSequence({ dirty: false })]]);
     expect(() => open("__view-file", ["anim.gif"], PLAYGROUND_CWD)).toThrow("PNG and JPEG files the image editor opens");
     fs.write(`${PLAYGROUND_CWD}/huge.png`, HUGE_PNG);
