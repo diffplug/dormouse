@@ -208,10 +208,11 @@ export async function startFileViewer(input: string, { onDirty = () => {}, onOpe
 }
 
 /** The `dor __view-file <file>` entry, and `__view-code`'s: starts the viewer, which outlives the
- * call, and returns its title and OSC 367 announcement for the caller to print. */
+ * call, and returns its title and OSC 367 announcement for the caller to print.
+ * It is safe to stop: its file is its whole state, so it writes no payload. */
 export async function runFileViewer(file: string, formatOf: (path: string) => FileFormat | null): Promise<string> {
   const viewer = await startFileViewer(file, { formatOf, onDirty: dirty => { process.stdout.write(stateSequence({ dirty })); }, onOpen: open => { process.stdout.write(openSequence(open)); } });
   // An editor reports its own state once loaded; a view of anything else
   // cannot change, so it is clean from the start (docs/specs/dor-tools-builtin.md).
-  return announceViewer(viewer, viewer.target) + (viewer.editable ? '' : stateSequence({ dirty: false }));
+  return announceViewer(viewer, viewer.target, { dehydrate: () => null }) + (viewer.editable ? '' : stateSequence({ dirty: false }));
 }
