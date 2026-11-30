@@ -146,7 +146,7 @@ The high-rate `[ab-panel]` viewer-socket console diagnostics are **off by defaul
 localStorage.setItem('dormouse.flags.abDebugLogs', 'true'); // then reload
 ```
 
-The connection's always-on `debugSnapshot()` ring is unaffected.
+The always-on debug ring that `dor agent-browser dor-diagnostics` prints is unaffected.
 
 In the harness terminal, correlate (with the flag on):
 
@@ -186,8 +186,8 @@ pnpm --filter dormouse-standalone build
 After changing webview/lib code under `lib/src` (e.g. the agent-browser connection, panel, or controller), run from `lib/`:
 
 ```sh
-npx tsc -b                                  # tsconfig.json is a references root: `-p` checks nothing
-npx vitest run src/components/wall          # whole wall suite, or the specific *.test.ts
+pnpm exec tsc -b                            # tsconfig.json is a references root: `-p` checks nothing
+pnpm exec vitest run src/components/wall    # whole wall suite, or the specific *.test.ts
 ```
 
 `lib/src` is served to the standalone app directly via a Vite alias (`dormouse-lib` → `lib/src`), so these changes hot-reload — re-open the outer session to pick them up, no sidecar rebuild needed. (Only host-side code bundled into the sidecar, e.g. `agent-browser-host.ts`, needs a sidecar rebuild + restart.)
