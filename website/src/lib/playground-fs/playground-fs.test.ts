@@ -6,7 +6,7 @@ import { IMAGE_BOUND, IMAGE_CSP, VERSION_HEADER } from "dor-tools-builtin/image-
 import { stateSequence } from "dor-tools-lib/osc";
 import { parseToolFile } from "dormouse-lib/host/tool-registry";
 import { createPlaygroundFs, PLAYGROUND_CWD, SNAPSHOT_FILES } from "./snapshot";
-import { respond, type RelayMessage } from "./sw-relay";
+import { CLOSED_MESSAGE, respond, type RelayMessage } from "./sw-relay";
 import { playgroundIframeUrl, playgroundToolControl } from "./tool-control";
 import { listenerUrlsByPort } from "dormouse-lib/components/wall/port-url";
 import { YOUTUBE_MUSIC_VIDEO, youtubeEmbedUrl } from "../youtube";
@@ -383,6 +383,28 @@ describe("the window side of the viewer relay", () => {
       expect(await ask(get("images/missing.png"))).toMatchObject({ status: 404 });
     } finally {
       vi.useRealTimers();
+    }
+  });
+
+  it("drops a save poll the worker reports closed, so the host's next Save is not handed to a page that went away", async () => {
+    const viewers = new PlaygroundViewers(createPlaygroundFs(), () => {}, "https://dormouse.sh");
+    const viewer = viewers.open("t1", "__view-file", [README], "/");
+    if (viewer instanceof Error) throw viewer;
+    const { port1, port2 } = new MessageChannel();
+    const answer = new Promise<ViewerResponse | null>((resolve) => { port2.onmessage = ({ data }) => resolve(data); });
+    try {
+      const message: RelayMessage = { type: "playground-fs-request", token: viewer.token, ...post("save-poll", {}) };
+      const polling = respond(viewers, message, port1);
+      port2.postMessage(CLOSED_MESSAGE);
+      await polling;
+      expect(JSON.parse(await text(await answer))).toEqual({});
+      // No page is polling now: the request fails after its 1 s grace, not the 10 s round.
+      const started = Date.now();
+      expect(await viewers.hostRequest({ id: "t1", port: 1, path: viewer.save! }))
+        .toMatchObject({ saved: false, error: "The editor is not connected." });
+      expect(Date.now() - started).toBeLessThan(5000);
+    } finally {
+      port1.close(); port2.close();
     }
   });
 });

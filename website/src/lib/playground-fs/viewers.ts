@@ -36,6 +36,8 @@ export interface ViewerRequest {
   contentType: string;
   /** The request body; empty for a GET. A `Blob` crosses to every window by reference. */
   body: Blob;
+  /** Aborts when the page that sent it goes away. */
+  closed?: AbortSignal;
 }
 
 /** The answer the service worker turns into a `Response`. */
@@ -172,10 +174,10 @@ export class PlaygroundViewers {
   }
 
   /** The editor's own routes (`editorRoutes`), then the Markdown editor's images. */
-  private async editorRoute(viewer: Extract<Viewer, { kind: "editor" }>, { method, route, search, contentType, body }: ViewerRequest): Promise<Reply> {
+  private async editorRoute(viewer: Extract<Viewer, { kind: "editor" }>, { method, route, search, contentType, body, closed }: ViewerRequest): Promise<Reply> {
     const request: EditorRequest = {
       method, route, query: new URLSearchParams(search), contentType: mediaType(contentType),
-      body: (bound: SizeBound) => bodyBytes(body, bound.limit, bound.message),
+      body: (bound: SizeBound) => bodyBytes(body, bound.limit, bound.message), closed,
     };
     const answer = await viewer.routes(request);
     if (answer) {
