@@ -322,7 +322,7 @@ importers:
         version: 0.5.2(hono@4.13.23)(kysely@0.29.9)(pg@8.23.1)(pgstencil@0.5.2(kysely@0.29.9)(node-pg-migrate@9.0.0(pg@8.23.1))(testcontainers@12.2.2(supports-color@10.2.2)))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2)
       '@pgstencil/stripe':
         specifier: ^0.5.2
-        version: 0.5.2(kysely@0.29.9)(pgstencil@0.5.2(kysely@0.29.9)(node-pg-migrate@9.0.0(pg@8.23.1))(testcontainers@12.2.2(supports-color@10.2.2)))(stripe@23.1.0(@types/node@24.19.4))
+        version: 0.5.2(kysely@0.29.9)(pgstencil@0.5.2(kysely@0.29.9)(node-pg-migrate@9.0.0(pg@8.23.1))(testcontainers@12.2.2(supports-color@10.2.2)))(stripe@23.2.0(@types/node@24.19.4))
       '@phosphor-icons/react':
         specifier: ^2.1.10
         version: 2.1.10(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -349,7 +349,7 @@ importers:
         version: link:../remote-lib-common
       stripe:
         specifier: ^23.1.0
-        version: 23.1.0(@types/node@24.19.4)
+        version: 23.2.0(@types/node@24.19.4)
     devDependencies:
       '@hono/node-server':
         specifier: ^2.0.10
@@ -6389,8 +6389,8 @@ packages:
     resolution: {integrity: sha512-SlyRoSkdh1dYP0PzclLE7r0M9sgbFKKMFXpFRUMNuKhQSbC6VQIGzq3E0qsfvGJaUFJPGv6Ws1NZ/haTAjfbMA==}
     engines: {node: '>=12'}
 
-  stripe@23.1.0:
-    resolution: {integrity: sha512-fVUfMSfTPoukfoV//MUKAx2+YxyKmYaYtnAL9VkfnHfaPNQylFdWZMD+zgUFerI8rjbaiER8Vzj2XEUQ2AhAsQ==}
+  stripe@23.2.0:
+    resolution: {integrity: sha512-0W0J4yA9qFO2rnF61v8Y62OiO2SmAR+Cv04VJaFUMpCxiq8lG5bxEYbeSMSpMDR9ofFZGd+Z/iUIgSFbOolmUw==}
     engines: {node: '>=20'}
     peerDependencies:
       '@types/node': '>=20'
@@ -8766,11 +8766,11 @@ snapshots:
       - vitest
       - vue
 
-  '@pgstencil/stripe@0.5.2(kysely@0.29.9)(pgstencil@0.5.2(kysely@0.29.9)(node-pg-migrate@9.0.0(pg@8.23.1))(testcontainers@12.2.2(supports-color@10.2.2)))(stripe@23.1.0(@types/node@24.19.4))':
+  '@pgstencil/stripe@0.5.2(kysely@0.29.9)(pgstencil@0.5.2(kysely@0.29.9)(node-pg-migrate@9.0.0(pg@8.23.1))(testcontainers@12.2.2(supports-color@10.2.2)))(stripe@23.2.0(@types/node@24.19.4))':
     dependencies:
       kysely: 0.29.9
       pgstencil: 0.5.2(kysely@0.29.9)(node-pg-migrate@9.0.0(pg@8.23.1))(testcontainers@12.2.2(supports-color@10.2.2))
-      stripe: 23.1.0(@types/node@24.19.4)
+      stripe: 23.2.0(@types/node@24.19.4)
 
   '@phosphor-icons/react@2.1.10(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:
@@ -12648,7 +12648,7 @@ snapshots:
   strip-indent@4.1.1:
     optional: true
 
-  stripe@23.1.0(@types/node@24.19.4):
+  stripe@23.2.0(@types/node@24.19.4):
     optionalDependencies:
       '@types/node': 24.19.4
 
