@@ -6,6 +6,7 @@ import { createTestContext } from "pgstencil/testing";
 import { queryDatabase, withClient } from "pgstencil/postgres";
 import {
   API_ROUTES,
+  MAX_PASSKEYS_PER_ACCOUNT,
   MAX_PENDING_REAUTH_NONCES_PER_SESSION,
   MAX_PUSH_QUERY_DELIVERY_IDS,
   MAX_PUSH_SUBSCRIPTIONS_PER_ACCOUNT,
@@ -48,7 +49,6 @@ import { migrations } from "../migrations";
 import { ENROLLMENT_POLL_INTERVAL_S, ENROLLMENT_TTL_MS } from "../policy-constants";
 import {
   MAX_BURROWS_PER_ACCOUNT,
-  MAX_PASSKEYS_PER_ACCOUNT,
   MAX_SESSIONS_PER_ACCOUNT,
   MAX_SETUP_CHALLENGES_PER_BURROW,
   SESSIONS,

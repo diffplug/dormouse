@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import {
   E2E_ID_BYTE_LENGTH,
   MAX_ENROLLED_BURROWS,
+  MAX_PASSKEYS_PER_ACCOUNT,
   MAX_PUSH_SUBSCRIPTIONS_PER_ACCOUNT,
   MAX_PUSH_SUBSCRIPTIONS_PER_BURROW,
   RELAY_BEARER_BYTE_LENGTH,
@@ -40,6 +41,14 @@ export class DuplicateCredentialError extends Error {
   constructor(credentialId: string) {
     super(`credential ${credentialId} is already registered`);
     this.name = 'DuplicateCredentialError';
+  }
+}
+
+/** Thrown by {@link AccountStore.appendPasskey} when {@link MAX_PASSKEYS_PER_ACCOUNT} is reached. */
+export class PasskeyLimitReachedError extends Error {
+  constructor() {
+    super(`this account already has ${MAX_PASSKEYS_PER_ACCOUNT} passkeys`);
+    this.name = 'PasskeyLimitReachedError';
   }
 }
 
@@ -317,8 +326,10 @@ export class AccountStore extends JsonFileStore {
 
   /**
    * Append a passkey to the account, creating the account on first
-   * registration. Rejects with {@link DuplicateCredentialError} if the
-   * credential id already exists. Runs under the mutex.
+   * registration. Rejects with {@link PasskeyLimitReachedError} on a full
+   * account and {@link DuplicateCredentialError} if the credential id already
+   * exists. Runs under the mutex, so two concurrent finishes cannot both pass
+   * the cap.
    */
   appendPasskey(passkey: Omit<StoredPasskey, 'createdAt'>): Promise<Account> {
     return this.mutate(async () => {
@@ -326,6 +337,7 @@ export class AccountStore extends JsonFileStore {
         accountId: SELFHOST_ACCOUNT_ID,
         passkeys: [],
       };
+      if (account.passkeys.length >= MAX_PASSKEYS_PER_ACCOUNT) throw new PasskeyLimitReachedError();
       if (account.passkeys.some((p) => p.credentialId === passkey.credentialId)) {
         throw new DuplicateCredentialError(passkey.credentialId);
       }
