@@ -31,7 +31,7 @@ import { getAgentBrowserScreenController } from './wall/agent-browser-screen';
 import { BROWSER_PROVIDER_GUI, hostBrowserProviders, hostSupportsBrowser, providerUnavailable } from './wall/browser-automation';
 import { preferredBrowserProvider } from './wall/BrowserProviderSwitch';
 import { parseRenderMode, renderModeFor, type BrowserAutomationProvider } from 'dor-lib-common/browser-providers';
-import { isToolRender, toolOriginOf } from '../lib/platform/tool-types';
+import { isToolRender, readToolLaunch, toolOriginOf } from '../lib/platform/tool-types';
 import { acquireAgentBrowserSurfaceController, closeBrowserSurface, getAgentBrowserSurfaceController, requestBrowserRenderMode } from './wall/agent-browser-surface-controller';
 import { KILL_CONFIRM_MS, KILL_SHAKE_MS, KillConfirmOverlay, randomKillChar, type ConfirmKill } from './KillConfirm';
 import { StrayKeyModal } from './StrayKeyPrompt';
@@ -1799,6 +1799,8 @@ export function Wall({
           ...(key ? { toolKey: key } : {}),
           ...(resolved.target !== undefined ? { toolTarget: resolved.target } : {}),
           toolOrigin: toolOriginOf(resolved),
+          // Only a `dor tool` caller's launch waits on approval.
+          toolLaunch: readToolLaunch({ cwd, args: pending.args }),
         });
         // Hand the leaf its command only now. The approval marker stays in place
         // until after this write, so TerminalPanel cannot consume default options

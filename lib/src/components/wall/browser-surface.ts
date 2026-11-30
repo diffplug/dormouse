@@ -10,7 +10,7 @@ import {
   type RenderMode,
 } from './agent-browser-screen';
 import type { BrowserBinding, Surface, SurfaceKind, ToolOrigin } from 'dor/commands/types';
-import { isToolKeyScope, readToolOrigin, type ToolKeyScope, type ToolRender } from '../../lib/platform/tool-types';
+import { isToolKeyScope, readToolOrigin, type ToolKeyScope, type ToolLaunch, type ToolRender } from '../../lib/platform/tool-types';
 import { parseRenderMode, renderModeFor, sessionForKey } from 'dor-lib-common/browser-providers';
 import { isBrowserViewportSetting, type BrowserViewportSetting } from 'dor-lib-common/browser-viewports';
 import type { BrowserAutomationProvider } from '../../lib/platform/browser-automation';
@@ -83,12 +83,13 @@ export interface ToolIdentityParams {
   toolTarget?: string;
   /** The host lookup's answer, never the renderer's or the Tool's. */
   toolOrigin?: ToolOrigin;
+  toolLaunch?: ToolLaunch;
 }
 
 // Keyed by the interface, so an identity param added there fails to compile until it is listed here.
 const TOOL_IDENTITY_KEYS: Record<keyof ToolIdentityParams, true> = {
   command: true, toolArgv: true, toolName: true, toolScope: true, toolRender: true,
-  toolPort: true, toolKey: true, browserViewport: true, toolTarget: true, toolOrigin: true,
+  toolPort: true, toolKey: true, browserViewport: true, toolTarget: true, toolOrigin: true, toolLaunch: true,
 };
 export const TOOL_IDENTITY_PARAMS: ReadonlySet<string> = new Set(Object.keys(TOOL_IDENTITY_KEYS));
 

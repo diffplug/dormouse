@@ -317,6 +317,25 @@ describe('saveSession', () => {
     expect(toolOriginOf({ scope: 'user', path: '/clone/dormouse.yml', importedBy: '/con\tfig/dormouse.yml' })).toBeUndefined();
   });
 
+  it('persists what a Tool\'s `dor` caller passed, its empty arguments dropped, and none the reader refuses', async () => {
+    const platform = createPlatform(null);
+    const params = { surfaceType: 'tool', command: 'view a.md', toolName: 'viewer', toolLaunch: { cwd: '/repo/docs', args: ['a.md'] } };
+    await saveSession(platform, [
+      { id: 'launched', title: 'viewer', surfaceType: 'tool', params },
+      { id: 'bare', title: 'viewer', surfaceType: 'tool', params: { ...params, toolLaunch: { cwd: '/repo', args: [] } } },
+      { id: 'tabbed', title: 'viewer', surfaceType: 'tool', params: { ...params, toolLaunch: { cwd: '/re\tpo' } } },
+      { id: 'navigated', title: 'viewer', surfaceType: 'tool', params: { surfaceType: 'tool', command: 'view b.md', toolName: 'viewer' } },
+    ], [{ id: 'door', title: 'viewer', component: 'tool', params }]);
+    const saved = vi.mocked(platform.saveState).mock.calls[0]![0] as PersistedSession;
+    const tool = (id: string) => saved.panes.find(pane => pane.id === id)?.tool;
+    expect(tool('launched')?.launch).toEqual({ cwd: '/repo/docs', args: ['a.md'] });
+    expect(tool('door')?.launch).toEqual({ cwd: '/repo/docs', args: ['a.md'] });
+    expect(tool('bare')?.launch).toEqual({ cwd: '/repo' });
+    expect(tool('tabbed')).not.toHaveProperty('launch');
+    expect(tool('navigated')).not.toHaveProperty('launch');
+    expect(readPersistedSession(saved)?.panes.map(pane => pane.id)).toEqual(saved.panes.map(pane => pane.id));
+  });
+
   it('keeps resolved argv independently of the live shell command for panes and Doors', async () => {
     const platform = createPlatform(null);
     const toolArgv = ['program path', "it's.txt", '$(literal)'];

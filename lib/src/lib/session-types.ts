@@ -1,6 +1,6 @@
 import { normalizeAlertDeliveryOverrides, type AlertDeliveryOverrides } from './alert-delivery-model';
 import { isRecord } from './is-record';
-import { isToolKeyScope, isToolOrigin, isToolRender, type ToolKeyScope, type ToolRender } from './platform/tool-types';
+import { isToolKeyScope, isToolLaunch, isToolOrigin, isToolRender, type ToolKeyScope, type ToolLaunch, type ToolRender } from './platform/tool-types';
 import { isBrowserViewportSetting, type BrowserViewportSetting } from 'dor-lib-common/browser-viewports';
 import type { SessionStatus } from './alert-manager';
 import type { WorkspaceMeta } from './workspace-store';
@@ -36,6 +36,8 @@ export interface PersistedToolMetadata {
   target?: string;
   /** The `dormouse.yml` that declared a project or user Tool. */
   origin?: ToolOrigin;
+  /** What its `dor` caller passed. */
+  launch?: ToolLaunch;
   /** Stopped while idle: restored with no process, started when shown
    *  (`docs/specs/dor-tool.md` -> Reaping). */
   reaped?: true;
@@ -219,6 +221,7 @@ function isPersistedToolMetadataShape(value: unknown): boolean {
     (value.preview === undefined || value.preview === true) &&
     (value.target === undefined || (typeof value.target === 'string' && !hasShellInputControls(value.target))) &&
     (value.origin === undefined || isToolOrigin(value.origin)) &&
+    (value.launch === undefined || isToolLaunch(value.launch)) &&
     (value.reaped === undefined || value.reaped === true)
   );
 }
