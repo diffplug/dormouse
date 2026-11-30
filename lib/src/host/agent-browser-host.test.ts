@@ -783,7 +783,7 @@ describe('agent-browser host viewer', () => {
     expect([...viewer.frames.find((f) => f.kind === 'crisp')!.jpeg]).toEqual([0xff, 0xd8, 0x99]);
   });
 
-  it("paints the frame a daemon screenshot sends at the last trusted size, its metadata's device pixels never reaching sync", async () => {
+  it("paints the frame a daemon screenshot sends at the last trusted size, and a capped frame at its status viewport", async () => {
     running(session);
     const daemon = await fakeServer();
     writeState(session, 'stream', daemon.port);
@@ -797,13 +797,18 @@ describe('agent-browser host viewer', () => {
       bytes.set([0xff, 0xd8, 0xff, 0xc0, 0x00, 0x11, 0x08, 0x02, 0x58, 0x03, 0x20], 0);
       return bytes.toString('base64');
     };
+    daemon.send({ type: 'status', connected: true, screencasting: true, viewportWidth: 800, viewportHeight: 600 });
     daemon.send({ type: 'frame', data: jpeg(1), metadata: { deviceWidth: 800, deviceHeight: 600 } });
     // agent-browser 0.45.0 names a DPR-2 viewport in device pixels on the frame a `screenshot` emits.
     daemon.send({ type: 'frame', data: jpeg(2), metadata: { deviceWidth: 1600, deviceHeight: 1200 } });
-    await vi.waitFor(() => expect(viewer.frames.filter((f) => f.kind === 'provisional')).toHaveLength(2));
+    // A frame capped by `AGENT_BROWSER_STREAM_MAX_WIDTH` names the viewport its status reports.
+    daemon.send({ type: 'status', connected: true, screencasting: true, viewportWidth: 1600, viewportHeight: 1200 });
+    daemon.send({ type: 'frame', data: jpeg(3), metadata: { deviceWidth: 1600, deviceHeight: 1200 } });
+    await vi.waitFor(() => expect(viewer.frames.filter((f) => f.kind === 'provisional')).toHaveLength(3));
     expect(viewer.frames.filter((f) => f.kind === 'provisional').map((f) => [f.jpeg[11], f.size, f.windowWidth])).toEqual([
       [1, { width: 800, height: 600 }, 800],
       [2, { width: 800, height: 600 }, 800],
+      [3, { width: 1600, height: 1200 }, 1600],
     ]);
   });
 

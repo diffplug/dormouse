@@ -115,15 +115,18 @@ function keyPairTextInputs(text: string): Extract<ViewerInput, { type: 'input_ke
 }
 
 /** The viewport's CSS size a stream frame's metadata carries, when whole and
- *  trustworthy. Never wider than the frame's own image: the frame the daemon
- *  sends while it takes a `screenshot` names the viewport in device pixels
- *  over a CSS-resolution image (rationale). */
-function frameSize(metadata: { deviceWidth?: unknown; deviceHeight?: unknown } | undefined, jpeg: Uint8Array): { width: number; height: number } | undefined {
+ *  trustworthy. Metadata wider than the frame's own image holds only where
+ *  the stream's last `status` names that width: a capped frame
+ *  (`AGENT_BROWSER_STREAM_MAX_WIDTH`) does, while the frame the daemon sends
+ *  while it takes a `screenshot` names the viewport in device pixels
+ *  (rationale). */
+function frameSize(metadata: { deviceWidth?: unknown; deviceHeight?: unknown } | undefined, jpeg: Uint8Array, reportedWidth: number | undefined): { width: number; height: number } | undefined {
   const width = metadata?.deviceWidth;
   const height = metadata?.deviceHeight;
   if (!(typeof width === 'number' && width > 0 && typeof height === 'number' && height > 0)) return undefined;
   const imageWidth = jpegWidth(jpeg);
-  return imageWidth !== undefined && width > imageWidth + 1 ? undefined : { width, height };
+  const widerThanImage = imageWidth !== undefined && width > imageWidth + 1;
+  return widerThanImage && (reportedWidth === undefined || Math.abs(width - reportedWidth) > 1) ? undefined : { width, height };
 }
 
 /** A JPEG's pixel width, from its frame header; undefined for anything else. */
@@ -827,7 +830,7 @@ export function createAgentBrowserProvider(deps: AgentBrowserProviderDeps = {}):
         if (headed || lastFrame?.equals(data)) return;
         lastFrame = data;
         const jpeg = Buffer.from(message.data, 'base64');
-        const size = frameSize(message.metadata, jpeg);
+        const size = frameSize(message.metadata, jpeg, status?.viewportWidth);
         // A frame whose size is untrustworthy paints at the last trusted one.
         if (size) frameViewport = size;
         sink.frame(jpeg, frameViewport, frameViewport && Math.max(frameViewport.width, CHROME_MIN_WINDOW_WIDTH));
