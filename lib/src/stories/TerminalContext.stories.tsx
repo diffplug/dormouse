@@ -109,7 +109,7 @@ function ContextPrototype({ scenario, initialMode, initialDetail = null, paneWid
     <pre className="m-0 p-3 leading-6 text-muted">{'~/projects/dormouse ❯ pnpm dev\n\n  VITE ready\n  ➜  Local: http://localhost:5173/'}</pre>
     <div className="absolute flex flex-col" style={contextHostStyle(placement, mode)}>
       <TerminalContextView mode={mode} onModeChange={setMode} shortcuts={shortcuts} placement={{ ...placement, onChange: setSide }} surfaceId="surface:3" cwd={PARENT_DIR} auxCwd={AUX_DIR} mismatch={scenario === 'differentDirectory'}
-        {...tool && { terminalRole: 'tool', runningCommand: 'pnpm dev', onCopyImprovePrompt: () => {} }}
+        {...tool && { terminalRole: 'tool', runningCommand: 'pnpm dev', onImprove: () => {} }}
         titleSources={[{ source: 'User override', value: 'Not set' }, { source: 'OSC 2', value: 'pnpm dev', note: 'Used' }, { source: 'OSC 0', value: 'zsh', note: 'Not used' }, { source: 'Command', value: 'pnpm dev', note: 'Fallback' }]}
         scan={scenario === 'scanFailed' ? { status: 'failed' } : { status: 'loaded', entries: scenario === 'noPorts' ? [] : ports }}
         todo={todo} notification={scenario === 'notification' ? { title: 'Tests complete', body: '341 passed, 0 failed' }

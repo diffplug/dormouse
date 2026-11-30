@@ -265,7 +265,7 @@ describe('dor open --preview', () => {
     expect(await listRow('surface:a')).not.toHaveProperty('preview');
     const state = await saved();
     expect(state.lathLayout.leafMeta[result.surfaceId].params).toMatchObject({ toolPreview: true, toolTarget: '/repo/a.md' });
-    expect(state.panes.find(pane => pane.id === result.surfaceId)?.tool).toMatchObject({ preview: true, target: '/repo/a.md' });
+    expect(state.panes.find(pane => pane.id === result.surfaceId)?.tool).toMatchObject({ preview: true, target: '/repo/a.md', launch: { cwd: '/repo' } });
   });
 
   it('retargets the slot in place, keeping its Session, id, and a default title up to date', async () => {
@@ -284,7 +284,7 @@ describe('dor open --preview', () => {
     await waitUntil(() => terminalRegistry.getTerminalPaneState('surface:slot').currentCommand?.rawCommandLine === 'view /repo/b.md');
     expect(await paramsOf('surface:slot')).toMatchObject({
       command: 'view /repo/b.md', toolArgv: ['view', '/repo/b.md'], toolKey: ['viewer', '/repo/b.md'],
-      toolTarget: '/repo/b.md', toolPreview: true, cwd: '/repo',
+      toolTarget: '/repo/b.md', toolPreview: true, cwd: '/repo', toolLaunch: { cwd: '/repo/docs' },
     });
     expect(await listRow('surface:slot')).toBeDefined();
   });
@@ -926,7 +926,10 @@ describe('an OSC 367 open', () => {
   it('previews a running Tool\'s select as its Session\'s dor open, and replay never opens again', async () => {
     const toolControl = await mountFolder();
     await emit('folder', open('/repo/docs/a.md', true));
-    expect(await createdSlot()).toMatchObject({ toolPreview: true, toolTarget: '/repo/docs/a.md' });
+    const created = await createdSlot();
+    expect(created).toMatchObject({ toolPreview: true, toolTarget: '/repo/docs/a.md' });
+    // Its output chose the file: no `dor` caller launched it.
+    expect(created).not.toHaveProperty('toolLaunch');
     expect(toolControl.mock.calls.map(([request]) => request)).toEqual([
       { op: 'open', target: '/repo/docs/a.md', cwd: '/repo', tool: undefined, preview: true },
     ]);
@@ -1340,12 +1343,14 @@ describe('Tool document navigation', () => {
 
   it('still navigates when the Markdown page cannot supply its reading position', async () => {
     installHost();
-    await mountWall([{ id: 'surface:slot', params: viewerParams('a.md', { toolScope: 'builtin', toolName: 'file' }) }]);
+    await mountWall([{ id: 'surface:slot', params: viewerParams('a.md', { toolScope: 'builtin', toolName: 'file', toolLaunch: { cwd: '/repo' } }) }]);
     shell('surface:a', null); shell('surface:slot', 'view /repo/a.md');
     // No connected editor: reading the position rejects, as on the terminal face.
     expect(await answer(await request({ file: '/repo/b.md', disposition: 'current' }, 'surface:slot')))
       .toMatchObject({ status: 'retargeted', surfaceId: 'surface:slot' });
     expect((await paramsOf('surface:slot'))?.toolTarget).toBe('/repo/b.md');
+    // The page chose the file: no `dor` caller launched it.
+    expect(await paramsOf('surface:slot')).not.toHaveProperty('toolLaunch');
   });
 
   it('pins an in-place visit and traverses Back/Forward without persisting its history', async () => {
@@ -1474,6 +1479,8 @@ describe('a terminal link to a page that runs its own script', () => {
     act(() => dialogButton('Open file').click());
     expect(await answer(respond)).toMatchObject({ surfaceId: 'surface:slot' });
     expect((await paramsOf('surface:slot'))?.toolTarget).toBe('/elsewhere/diagram.svg');
+    // The output named the file, and its directory is the one the shell reports.
+    expect(await paramsOf('surface:slot')).not.toHaveProperty('toolLaunch');
   });
 
   it('asks of the resolved target, not the name printed', async () => {

@@ -425,6 +425,8 @@ The Tool-specific local boundaries are `docs/specs/security-local.md` → Dor To
 
 **Must persist a preview slot's mark and a Tool's target ([Declaring tools](#declaring-tools)) with its Tool metadata**, so a cold-restored slot is still the slot ([Preview slot](#preview-slot)); a persisted target containing terminal controls is rejected, as argv is.
 
+**Must persist a `dor` caller's launch with its Tool metadata**: the directory `dor tool` or `dor open` resolved and ran it from (`--cwd`, else the caller's), and a named Tool's arguments. **Never record one for an open a page, an OSC 367 `open`, or a terminal link asked for, nor take it from the Surface's or a shell's directory** (rationale). One with a relative directory or terminal controls is never saved, and a persisted one is rejected, as argv is.
+
 **Must persist a declared Tool's origin, the `dormouse.yml` that declared it, with its Tool metadata**, plus, for an import, the user file importing it and, where it differs, its name in the imported file. **Never record or save an origin the reader rejects** (a relative or control-bearing path, or a control-bearing or importer-less name). It is the host lookup's answer, never the renderer's, a request's, or the Tool's; a retarget replaces it; built-in and anonymous Tools have none.
 
 **Must retain resolved argv for argument-list Tools and re-quote it for the shell selected at cold restore** (rationale). Literal shell-string commands retain their saved text. Persisted argv containing terminal controls is rejected before any PTY restores.

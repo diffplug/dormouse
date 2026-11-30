@@ -23,7 +23,7 @@ import { hasBrowser, hasTerminal, NAVIGATION_CANCELLED_ERROR, PREVIEW_SUPERSEDED
 import { MAX_AWAIT_TIMEOUT_MS } from '../../lib/alert-manager';
 import { pendingSurfaceRefusal } from '../../lib/pending-kills';
 import type { OpenPort, PtyDataDetail } from '../../lib/platform/types';
-import { toolOriginOf, type ToolKeyScope, type ToolRender } from '../../lib/platform/tool-types';
+import { readToolLaunch, toolOriginOf, type ToolKeyScope, type ToolRender } from '../../lib/platform/tool-types';
 import { buildShellCommandForKind, buildWindowsPortableCommand, hasShellInputControls, shellCommandKind } from 'dor/commands/shell-quote';
 import {
   getDefaultShellOpts,
@@ -1579,6 +1579,10 @@ export function useDorControl({
           }
         }
 
+        // What a `dor` caller passed. A page, a Tool's output, or a terminal
+        // link chose the others' file, and their directory is the one a shell
+        // reports or the file's own.
+        const launch = documentLink || detail.oscOpen || detail.terminalLink ? undefined : readToolLaunch({ cwd, args: toolArgs });
         const identity: ToolIdentityParams = {
           command,
           ...(typeof toolRun === 'string' ? {} : { toolArgv: [...toolRun] }),
@@ -1590,6 +1594,7 @@ export function useDorControl({
           ...(toolName ? { toolName } : {}),
           ...(openTarget !== undefined ? { toolTarget: openTarget } : {}),
           ...(origin ? { toolOrigin: origin } : {}),
+          ...(launch ? { toolLaunch: launch } : {}),
         };
         const toolParams = { surfaceType: 'tool', cwd, ...identity };
 

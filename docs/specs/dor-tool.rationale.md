@@ -124,6 +124,8 @@ An accepted takeover has already answered the CLI and promised its placement. Sw
 
 A Tool may take over a PowerShell Session even while the selected default is Bash, and the selected default may change before restart. Its already-quoted command string cannot safely move between those shells. Retaining resolved argv preserves literal filenames and lets cold restore quote for its actual shell without retaining an obsolete shell executable.
 
+The launch record is its own field because no existing one equals it in every case. A preview retarget and a document navigation keep the leaf's `cwd`, so the slot's directory stays its first launch's; a cold restore from pane rows takes `cwd` from the PTY probe or, failing that, the shell's OSC 7 report, which the Tool controls; and an OSC 367 `open` or a terminal link sends the shell-reported directory as its `cwd`. Those opens name a file the page or the output chose, so their argv and target are withheld from the improve prompt too.
+
 A derived URL or browser daemon binding belongs to one execution. Reusing it after cold restore can connect a Tool to another process that obtained the old port. The saved command and declaration metadata are sufficient to start again and discover the new endpoint.
 
 A Workspace transfer carries the live browser binding separately from its durable record. The arrival record can reach disk while the windows coordinate, whereas the content channel stays in memory; reusing the saved-record projection alone would reopen a Tool browser and lose its current page state. Pending approvals and unfinished browser startup still own asynchronous work in the source window, so the move waits for the user to resolve the approval or retry after startup.

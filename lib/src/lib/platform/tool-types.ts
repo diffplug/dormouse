@@ -88,18 +88,33 @@ export function toolOriginOf(lookup: { scope?: ToolKeyScope; path: string; entry
   return lookup.scope === 'builtin' ? undefined : readToolOrigin({ file: lookup.path, entry: lookup.entry, importedBy: lookup.importedBy });
 }
 
-/** Held to what a persisted target is held to, and absolute. */
-const isOriginPath = (value: unknown) => typeof value === 'string' && !hasShellInputControls(value) && /^(?:[\\/]|[A-Za-z]:[\\/])/.test(value);
+/** Held to what a persisted target is held to. */
+const isRecordedText = (value: unknown): value is string => typeof value === 'string' && !hasShellInputControls(value);
+/** Recorded text that is an absolute path. */
+const isRecordedPath = (value: unknown) => isRecordedText(value) && /^(?:[\\/]|[A-Za-z]:[\\/])/.test(value);
 
 /** The one check of an origin. */
-export const isToolOrigin = (value: unknown): value is ToolOrigin => isRecord(value) && isOriginPath(value.file)
-  && (value.importedBy === undefined || isOriginPath(value.importedBy))
-  && (value.entry === undefined || (value.importedBy !== undefined && typeof value.entry === 'string' && !hasShellInputControls(value.entry)));
+export const isToolOrigin = (value: unknown): value is ToolOrigin => isRecord(value) && isRecordedPath(value.file)
+  && (value.importedBy === undefined || isRecordedPath(value.importedBy))
+  && (value.entry === undefined || (value.importedBy !== undefined && isRecordedText(value.entry)));
 
 /** An origin's own fields, and nothing else an untrusted record carried; none
  *  for a value that fails the check. */
 export const readToolOrigin = (value: unknown): ToolOrigin | undefined =>
   isToolOrigin(value) ? { file: value.file, entry: value.entry, importedBy: value.importedBy } : undefined;
+
+/** What a `dor tool` or `dor open` caller passed: the directory it resolved the
+ *  Tool from and ran it in, and the arguments after a named Tool's name. A
+ *  launch that Tool output, a page, or a terminal link asked for has none. */
+export interface ToolLaunch { cwd: string; args?: string[] }
+
+/** The one check of a launch record. */
+export const isToolLaunch = (value: unknown): value is ToolLaunch => isRecord(value) && isRecordedPath(value.cwd)
+  && (value.args === undefined || (Array.isArray(value.args) && value.args.every(isRecordedText)));
+
+/** A launch record's own fields, its empty arguments dropped; none for a value that fails the check. */
+export const readToolLaunch = (value: unknown): ToolLaunch | undefined =>
+  isToolLaunch(value) ? { cwd: value.cwd, ...(value.args?.length ? { args: [...value.args] } : {}) } : undefined;
 
 export type ToolControlResult =
   | ToolLookupResult
