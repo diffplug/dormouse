@@ -182,7 +182,7 @@ Source of truth: `lib/src/components/wall/agent-browser-surface-controller.ts` (
 - **Must send state only on change, and current state to a connecting socket**, except `sync`, which answers each size sent, and agent-browser's `url`, a commit edge sent even when unchanged, since a reload commits the same URL (rationale).
 - **Must report a browser that goes on its own as `status { connected: false }` before its socket closes**, ending a headless pane and auto-reverting a headed one seen connected; a headed browser left with no page is gone after a grace (rationale). A launch or close of the browser ends every socket on it.
 - A headed socket carries no frames. Others paint changed stream frames provisionally, replaced by a host device-resolution capture once the page rests (rationale). **Must spend one host-wide capture budget across all sockets**, with every provider's capture bounded (rationale).
-- **Must carry the viewport's CSS size on every frame, and on a provisional one the CSS width of the window it shows**: a stream frame shows the browser's whole window with the viewport at its top left, and a provisional paint draws only the viewport's part (rationale).
+- **Must carry the viewport's CSS size and the CSS width of the window on every frame**: a stream frame, and real Chrome's capture, shows the browser's whole window with the viewport at its top left, and the pane draws only the viewport's part (rationale).
 
 A headed agent-browser window is followed over its browser's CDP, held host-side (rationale): its pages, and the shown page's viewport and ratio, which replace the daemon's own in `status` (rationale). **Must bound every upstream dial.**
 
@@ -247,7 +247,7 @@ Source of truth: `createAgentBrowserProvider` in `lib/src/host/agent-browser-hos
 
 **Must kill every CLI call a launch waits on at its deadline, and bound every other but `open`**, whose end could take its browser down. A viewer disconnect leaves the CLI browser alive; a browser that disconnects on its own is reported gone to its viewers.
 
-**Must drop a screencast frame byte-identical to the last**, still acknowledging it, and pace acknowledgements (rationale). **Must write a page's viewport only through Playwright's own `setViewportSize`**, never a CDP metrics override from the host's session (rationale). **Must widen the page's window after each viewport write by the shortfall a capture measured on the browser's first** (rationale). **Must warn, never refuse, below playwright-cli 0.1.24**, once per new browser, as agent-browser does; **must delete the widening once 0.1.24 is six months old (2027-05-10)** (rationale).
+**Must drop a screencast frame byte-identical to the last**, still acknowledging it, and pace acknowledgements (rationale). **Must write a page's viewport only through Playwright's own `setViewportSize`**, never a CDP metrics override from the host's session (rationale). **Must add new-headless Chrome's frame to the page's window after a viewport write that left the window at the viewport's height** (rationale). **Must warn, never refuse, below playwright-cli 0.1.24**, once per new browser, as agent-browser does; **must delete the widening once 0.1.24 is six months old (2027-05-10)** (rationale).
 
 Source of truth: `createPlaywrightProvider` in `lib/src/host/playwright-host.ts`; `PLAYWRIGHT_MIN_VERSION` in `dor/src/commands/playwright.ts`; `resolvePlaywrightInstall` in `lib/src/host/playwright-install.ts`; `followParamsHeadedness` in `lib/src/components/wall/agent-browser-surface-controller.ts`.
 
