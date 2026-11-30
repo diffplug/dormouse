@@ -1,25 +1,30 @@
 import { useLayoutEffect } from 'react';
 import type { Meta, StoryObj } from '@storybook/react';
 import { ToolEditorCloseModalHost } from '../components/ToolEditorCloseModalHost';
-import { cancelEditorClose, confirmToolEditorsClose, connectToolEditor, decideEditorClose } from '../lib/tool-editor';
+import { registerWallHandle, stubWallHandle } from '../components/wall/wall-handles';
+import { DEFAULT_WORKSPACE_ID } from '../lib/session-types';
+import { cancelEditorClose, confirmToolEditorsClose, decideEditorClose } from '../lib/tool-editor';
 import { clearToolDirty, recordToolDirty } from '../lib/tool-dirty-store';
 import { requireElement } from './settle-terminals';
 
 /**
  * The desktop "Save changes?" prompt a close of a dirty Tool raises, primed
- * through the stores the close path uses. Each editor is connected to a frame
- * that never answers, so a Save fails as an unready editor's does.
+ * through the stores the close path uses. Each Tool's Wall names it by its
+ * target, and no editor or host answers, so a Save fails as an unready one's does.
  */
 function EditorClosePrompt({ labels, saveFailed }: { labels: string[]; saveFailed?: boolean }) {
   useLayoutEffect(() => {
     const ids = labels.map((_, index) => `story-tool-${index}`);
-    const disconnects = ids.map((id, index) => connectToolEditor(id, labels[index], document.createElement('iframe'), 'null'));
+    const unregister = registerWallHandle(stubWallHandle(DEFAULT_WORKSPACE_ID, {
+      ownsSurface: id => ids.includes(id),
+      surfaceMeta: id => ({ component: 'tool', tabComponent: 'tool', title: 'file', params: { toolTarget: labels[ids.indexOf(id)] } }),
+    }));
     for (const id of ids) recordToolDirty(id, true);
     void confirmToolEditorsClose(ids);
     if (saveFailed) void decideEditorClose('save');
     return () => {
       cancelEditorClose();
-      for (const disconnect of disconnects) disconnect();
+      unregister();
       for (const id of ids) clearToolDirty(id);
     };
   }, [labels, saveFailed]);

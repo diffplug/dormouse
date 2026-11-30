@@ -408,6 +408,8 @@ Save asks the first that applies, and nothing else:
 2. The iframe save channel, when a connected frame has answered.
 3. Neither: the Tool must be saved in its own UI or discarded.
 
+**Must name each Tool in the prompt by its Surface's `toolTarget`, else its title**, as the Wall holds them, under any renderer, mounted or minimized; a Client's `unsaved` answer carries the same label.
+
 The host sends a `POST` of `TOOL_SAVE_REQUEST`, typed `application/json`, to the URL-encoded path and query on that port, never from Windows to a listener inside WSL (rationale), within `docs/specs/security-local.md` → Dor Tool configuration. **Must count it saved only on a 2xx reply that `parseToolSaveReply` reads with `dirty: false` and no `error`**; anything else keeps the prompt with its reason. **Must record the reply's `dirty` at once, only for the run and save endpoint asked**, which an equivalent re-announcement keeps, and never let a clean reply clear a dirty report received during the request (rationale). The bridge deadline covers port discovery, the HTTP exchange, and IPC.
 
 The iframe save channel, connected only to a `builtin:file` or `builtin:code` frame (`docs/specs/dor-tools-builtin.md` → Editing files), binds its window, proxy origin, and a per-mount connection nonce. Save completion carries the request id and current dirty state; a timeout or disconnected editor never permits a Save closure. **Must bind each save completion to its accepted connection generation and discard it after reconnect or close**, even when a replacement connection reuses the request id or nonce (rationale). **Must ignore a save-channel message naming another `dorTool` version or malformed for its kind**; a save error reaches the prompt control-stripped and bounded.

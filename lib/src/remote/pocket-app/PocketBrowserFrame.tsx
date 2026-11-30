@@ -70,9 +70,6 @@ export function PocketBrowserFrame({
   const [loaded, setLoaded] = useState(false);
   const [ended, setEnded] = useState<MobileBrowserStatus | null>(null);
   const pageRef = useRef<HTMLIFrameElement | null>(null);
-  // Read at the connect: a new title is no reason to reconnect the editor.
-  const titleRef = useRef(title);
-  titleRef.current = title;
 
   useEffect(() => {
     if (!direct) return;
@@ -134,7 +131,7 @@ export function PocketBrowserFrame({
     const page = pageRef.current;
     if (!isTool || !joined || !opened || !page) return;
     const stopTheme = connectIframeTheme(page, opened.origin);
-    const stopEditor = connectToolEditor(surfaceId, titleRef.current, page, opened.origin);
+    const stopEditor = connectToolEditor(surfaceId, page, opened.origin);
     return () => {
       stopTheme();
       stopEditor();

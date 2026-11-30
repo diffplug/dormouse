@@ -210,7 +210,7 @@ export function PocketWall({ adapter, browsers, onError, persist = true, session
               return next;
             });
           }}
-          onBrowserClose={browsers ? closeSurface : undefined}
+          onBrowserClose={browsers ? (id) => closeSurface(id, attachableEntries.find((entry) => entry.surfaceId === id)?.title ?? 'Unsaved Tool') : undefined}
           // Sorted, since `kept` is newest first and moving an iframe in the DOM
           // reloads its page, unsaved edits and all.
           browser={browsers && frames ? [...kept].sort().map((id) => {

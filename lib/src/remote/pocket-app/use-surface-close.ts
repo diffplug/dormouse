@@ -10,7 +10,7 @@ import type { MobileCloseDialogState } from '../../components/MobileCloseDialog'
 import { randomKillChar } from '../../components/KillConfirm';
 import { messageOf } from '../../lib/errors';
 import { getToolDirty } from '../../lib/tool-dirty-store';
-import { saveToolEditor, toolEditorLabel } from '../../lib/tool-editor';
+import { saveToolEditor } from '../../lib/tool-editor';
 
 export interface SurfaceCloseSession {
   request<T = unknown>(method: string, params?: unknown): Promise<T>;
@@ -20,7 +20,8 @@ export interface SurfaceCloseSession {
 const MAX_ANSWERS = 3;
 
 export function useSurfaceClose(session: SurfaceCloseSession | null): {
-  close: (surfaceId: string) => void;
+  /** `title` names the phone's own unsaved copy, if it has one. */
+  close: (surfaceId: string, title: string) => void;
   dialog: MobileCloseDialogState | null;
   /** The Surface being closed, whose page takes no edits the question was not about. */
   closing: string | null;
@@ -29,7 +30,7 @@ export function useSurfaceClose(session: SurfaceCloseSession | null): {
   const closing = useRef(false);
   const [closingId, setClosingId] = useState<string | null>(null);
 
-  const close = useCallback((surfaceId: string) => {
+  const close = useCallback((surfaceId: string, title: string) => {
     if (!session || closing.current) return;
     closing.current = true;
     setClosingId(surfaceId);
@@ -52,7 +53,7 @@ export function useSurfaceClose(session: SurfaceCloseSession | null): {
     const ownEdits = () => ask<boolean>((answer) => {
       const dialog = (saving: boolean, error?: string): MobileCloseDialogState => ({
         kind: 'unsaved',
-        labels: [toolEditorLabel(surfaceId)],
+        labels: [title],
         saving,
         error,
         onSave: () => {

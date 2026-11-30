@@ -17,7 +17,7 @@ let closingId: string | null;
 
 function Harness({ session }: { session: SurfaceCloseSession }) {
   const result = useSurfaceClose(session);
-  close = result.close;
+  close = (id) => result.close(id, 'phone-copy.md');
   closingId = result.closing;
   return result.dialog ? <MobileCloseDialog state={result.dialog} /> : null;
 }
@@ -120,7 +120,7 @@ describe('useSurfaceClose', () => {
   it('asks about the phone\'s own unsaved edits first, which the computer cannot see', async () => {
     const frame = document.createElement('iframe');
     document.body.append(frame);
-    const disconnect = connectToolEditor('surface:1', 'phone-copy.md', frame, 'https://frame.example');
+    const disconnect = connectToolEditor('surface:1', frame, 'https://frame.example');
     recordToolDirty('surface:1', true);
     const { session, asked } = sessionAnswering({ outcome: 'closed' });
     await start(session);
@@ -156,7 +156,7 @@ describe('useSurfaceClose', () => {
     const frame = document.createElement('iframe');
     document.body.append(frame);
     const posted = vi.spyOn(frame.contentWindow!, 'postMessage').mockImplementation(() => {});
-    const disconnect = connectToolEditor('surface:1', 'phone-copy.md', frame, window.location.origin);
+    const disconnect = connectToolEditor('surface:1', frame, window.location.origin);
     const { connection } = posted.mock.calls[0]![0] as { connection: string };
     await act(async () => window.dispatchEvent(new MessageEvent('message', {
       source: frame.contentWindow,

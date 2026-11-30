@@ -25,6 +25,6 @@ Source of truth: `dor-tools-lib/src/` (a module per entry point); `dor-tools-lib
 **Scope: dor-tools-lib** — what remains before publishing 1.0, in order.
 
 - **New host capabilities**, each carrying its wire, library, and host halves: Tool preferences the host stores, Pane header buttons, and the like.
-- **Retire the iframe save channel**, `protocol` and `frame` with it, once reading position, the prompt's labels, and Pocket's own save have another way (`docs/specs/dor-tool.md` → Closing unsaved Tools).
+- **Retire the iframe save channel**, `protocol` and `frame` with it, once reading position and Pocket's own save have another way (`docs/specs/dor-tool.md` → Closing unsaved Tools).
 - **Theme through the library.** A `frame` subscription to the host's iframe theme (`docs/specs/theme.md` → Tool iframe themes), which today reaches Tools only through the proxy shim.
 - **Publish.** A host-neutral protocol reference inside the package, the OSC 367 collision sweep (`docs/specs/dor-tool.md` → Open questions), and npm trusted publishing.

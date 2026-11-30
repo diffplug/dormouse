@@ -1937,6 +1937,7 @@ export function Wall({
 
     surfaceIds: memberSurfaceIds,
     ownsSurface,
+    surfaceMeta: (id) => lath.getMeta(id),
     iframeSurfaceIds,
     browserSessions,
     // A shell whose Session has not spawned yet has nothing to lose.

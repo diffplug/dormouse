@@ -13,7 +13,7 @@ afterEach(async () => { await decideEditorClose('cancel'); disconnect?.(); reset
 function editor() {
   const frame = document.createElement('iframe'); document.body.append(frame);
   const post = vi.spyOn(frame.contentWindow!, 'postMessage');
-  disconnect = connectToolEditor('file', 'example.ts', frame, 'http://localhost:4000');
+  disconnect = connectToolEditor('file', frame, 'http://localhost:4000');
   const connection = post.mock.calls[0][0].connection;
   const emit = (data: Record<string, unknown>, origin = 'http://localhost:4000') => window.dispatchEvent(new MessageEvent('message', {
     source: frame.contentWindow, origin, data: { dorTool: 1, connection, ...data },

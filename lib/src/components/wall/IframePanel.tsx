@@ -307,10 +307,12 @@ export function IframePanel({ id, title, params, parked, onReady }: PaneProps & 
     if (!isTool || resolution.kind !== 'proxied' || !iframeRef.current) return;
     return connectIframeTheme(iframeRef.current, resolution.origin);
   }, [isTool, resolution]);
+  // `title` reconnects too: an in-frame navigation retitles the pane, and its
+  // fresh connection id rejects the old page's late reports.
   useEffect(() => {
     if (!isTool || !builtinHandler('kind', params.toolName)?.editor || toolScopeFromParams(params) !== 'builtin'
       || resolution.kind !== 'proxied' || !iframeRef.current) return;
-    return connectToolEditor(id, String(params.toolTarget ?? title), iframeRef.current, resolution.origin);
+    return connectToolEditor(id, iframeRef.current, resolution.origin);
   }, [id, isTool, params?.toolName, params?.toolScope, params?.toolTarget, title, resolution]);
   useEffect(() => {
     if (!sourceUrl) {

@@ -49,6 +49,8 @@ export interface WallHandle {
   /** The Wall's member Surfaces: visible panes ∪ Doors. */
   surfaceIds(): string[];
   ownsSurface(id: string): boolean;
+  /** Member `id`'s meta, a Door's included. */
+  surfaceMeta(id: string): LeafMeta | undefined;
   /** Member Surfaces rendered as plain iframes, Doored ones included: the page
    *  state a move between Windows destroys (`docs/specs/layout.md` →
    *  Workspaces). Agent-browser Surfaces are not among them — their session
@@ -151,6 +153,7 @@ export function stubWallHandle(workspaceId: WorkspaceId, overrides: Partial<Wall
     serializeReported: () => ({ version: PERSISTED_SESSION_VERSION, panes: [] }),
     surfaceIds: () => [],
     ownsSurface: () => false,
+    surfaceMeta: () => undefined,
     iframeSurfaceIds: () => [],
     browserSessions: () => [],
     needsCloseConfirmation: () => false,

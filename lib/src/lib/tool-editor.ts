@@ -3,9 +3,10 @@ import { readFrameMessage, type FrameMessage, type HostMessage, type ToolViewPos
 import { getToolDirty, getToolDirtyRevision, recordToolDirty } from './tool-dirty-store';
 import { getToolSaveEndpoint } from './tool-announce-store';
 import { getPlatformOrNull } from './platform/current';
+import { wallHandleOwning } from '../components/wall/wall-handles';
 
 /** The live connection per Tool; `ready` once its frame has answered. */
-type Editor = { label: string; ready: boolean; save(): Promise<void>; view(position?: ToolViewPosition): Promise<ToolViewPosition | undefined> };
+type Editor = { ready: boolean; save(): Promise<void>; view(position?: ToolViewPosition): Promise<ToolViewPosition | undefined> };
 const editors = new Map<string, Editor>();
 export function toolEditorView(id: string, position?: ToolViewPosition): Promise<ToolViewPosition | undefined> | null {
   const editor = editors.get(id);
@@ -40,7 +41,7 @@ export function confirmToolEditorsClose(ids: readonly string[]): Promise<boolean
   const dirty = ids.filter(id => getToolDirty(id) === true);
   if (!dirty.length) return Promise.resolve(true);
   if (prompt) return Promise.resolve(false);
-  prompt = { items: dirty.map(id => ({ id, label: editors.get(id)?.label ?? 'Unsaved Tool' })), saving: false };
+  prompt = { items: dirty.map(id => ({ id, label: toolEditorLabel(id) })), saving: false };
   const result = new Promise<boolean>(resolve => { settle = resolve; });
   emit();
   return result;
@@ -80,8 +81,12 @@ export async function saveToolEditor(id: string): Promise<string | null> {
   }
 }
 
-/** The label a prompt names `id` by. */
-export const toolEditorLabel = (id: string): string => editors.get(id)?.label ?? 'Unsaved Tool';
+/** The label a prompt names `id` by: its target, else its title, as its Wall
+ *  holds them, whatever renders it and whether or not it is mounted. */
+export function toolEditorLabel(id: string): string {
+  const meta = wallHandleOwning(id)?.surfaceMeta(id);
+  return meta ? String(meta.params?.toolTarget ?? meta.title) : 'Unsaved Tool';
+}
 
 export async function decideEditorClose(choice: 'save' | 'discard' | 'cancel'): Promise<void> {
   const current = prompt;
@@ -107,13 +112,13 @@ export async function decideEditorClose(choice: 'save' | 'discard' | 'cancel'): 
 /** Connect only the built-in editor's own frame and origin over the save
  * channel (`dor-tools-lib/protocol`). A per-mount nonce rejects late reports
  * after navigation or a preview retarget. */
-export function connectToolEditor(id: string, label: string, frame: HTMLIFrameElement, origin: string): () => void {
+export function connectToolEditor(id: string, frame: HTMLIFrameElement, origin: string): () => void {
   const connection = crypto.randomUUID();
   let nextRequest = 0;
   const pending = new Map<string, { kind: 'saved' | 'view'; resolve(message: FrameMessage): void; reject(error: Error): void; timer: ReturnType<typeof setTimeout> }>();
   const send = (message: HostMessage) => frame.contentWindow?.postMessage(message, origin);
   const connect = () => send({ dorTool: 1, kind: 'connect', connection });
-  const editor: Editor = { label, ready: false, view: position => new Promise((resolve, reject) => {
+  const editor: Editor = { ready: false, view: position => new Promise((resolve, reject) => {
     const request = String(++nextRequest);
     const timer = setTimeout(() => { pending.delete(request); reject(new Error('The editor did not answer the reading-position request.')); }, 10000);
     pending.set(request, { kind: 'view', resolve: message => resolve(message.kind === 'view' ? message.position : undefined), reject, timer });

@@ -43,7 +43,7 @@ import { clearTerminalActivity, setTerminalActivity } from '../lib/session-activ
 import { createAlertEpisode } from '../lib/alert-episode';
 import { resetTerminalPaneState, setTerminalUserTitle } from '../lib/terminal-state-store';
 import { recordToolDirty, resetToolDirty } from '../lib/tool-dirty-store';
-import { cancelEditorClose, getEditorClosePrompt, UNSAVED_TOOL_REFUSAL } from '../lib/tool-editor';
+import { cancelEditorClose, confirmToolEditorsClose, getEditorClosePrompt, UNSAVED_TOOL_REFUSAL } from '../lib/tool-editor';
 import { setWindowLabel } from '../lib/workspace-store';
 import { clearExternalLinkConfirmation, requestExternalLinkConfirmation } from '../lib/external-link-confirmation';
 import { installSurfaceIdPool, resetSurfaceIdPool } from '../lib/surface-ids';
@@ -155,6 +155,25 @@ describe('Wall on the Lath engine', () => {
     // A command close refuses a dirty Tool rather than raising the prompt.
     expect(await dispatchKill('surface:tool-door')).toEqual({ ok: false, error: UNSAVED_TOOL_REFUSAL });
     expect(getEditorClosePrompt()).toBeNull();
+  });
+
+  it('names a dirty Tool in the close prompt by its target, else its title, with no frame mounted', async () => {
+    await act(async () => root.render(<Wall initialPaneIds={['surface:a']} initialDoors={[{
+      id: 'surface:file-door', title: 'file', component: 'tool', tabComponent: 'tool',
+      params: { surfaceType: 'tool', command: 'dor __view-file /repo/notes.md', cwd: '/repo', toolScope: 'builtin', toolName: 'file', toolTarget: '/repo/notes.md' },
+    }, {
+      id: 'surface:tool-door', title: 'storybook', component: 'tool', tabComponent: 'tool',
+      params: { surfaceType: 'tool', command: 'pnpm storybook', cwd: '/repo', toolName: 'storybook', toolRender: 'iframe', toolPort: 'announced' },
+    }]} />));
+    await flush();
+    await act(async () => {
+      recordToolDirty('surface:file-door', true);
+      recordToolDirty('surface:tool-door', true);
+    });
+    const close = confirmToolEditorsClose(['surface:file-door', 'surface:tool-door']);
+    expect(getEditorClosePrompt()?.items.map((item) => item.label)).toEqual(['/repo/notes.md', 'storybook']);
+    cancelEditorClose();
+    expect(await close).toBe(false);
   });
 
   describe('a close a remote Client asked for', () => {
