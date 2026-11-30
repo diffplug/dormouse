@@ -4,6 +4,7 @@ import { registry, type TerminalEntry } from '../../lib/terminal-store';
 import { applyTerminalSemanticEvents, removeTerminalPaneState } from '../../lib/terminal-state-store';
 import { recordToolAnnounce, resetToolAnnounces } from '../../lib/tool-announce-store';
 import { recordToolDirty, resetToolDirty } from '../../lib/tool-dirty-store';
+import { markToolReaped, resetToolReaps } from '../../lib/tool-reap-store';
 import { closeKind } from './close-kind';
 
 const SHELL = undefined;
@@ -24,6 +25,7 @@ afterEach(() => {
   removeTerminalPaneState('pane');
   resetToolDirty();
   resetToolAnnounces();
+  resetToolReaps();
 });
 
 describe('closeKind', () => {
@@ -118,6 +120,13 @@ describe('closeKind reopenable kinds', () => {
     running(user);
     change();
     expect(closeKind('pane', user)).toBe('confirm');
+  });
+
+  it('reopens a reaped Tool, which vouched before it was stopped and runs nothing', () => {
+    running(user);
+    applyTerminalSemanticEvents('pane', [{ type: 'commandFinish', exitCode: 0 }]);
+    markToolReaped('pane', { payload: null, cwd: null, alert: null });
+    expect(closeKind('pane', user)).toBe('reopenable');
   });
 
   it('confirms a declared Tool that took over its caller\'s shell, which is the user\'s own', () => {

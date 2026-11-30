@@ -2,6 +2,7 @@ import { getAux } from '../../lib/aux-terminal';
 import { getTerminalPaneState, isUntouched } from '../../lib/terminal-registry';
 import { auxMayBeBusy, registry } from '../../lib/terminal-store';
 import { isAgentBrowserParams, isToolParams, surfaceKindFromParams } from './browser-surface';
+import { isToolReaped } from '../../lib/tool-reap-store';
 import { toolRunUnvouched } from './tool-reaper';
 
 /**
@@ -31,9 +32,10 @@ function isTrivialShell(id: string): boolean {
 /**
  * A Tool whose run vouches that its args alone restart it, whatever its name
  * or scope, in a shell it was given: a take-over's shell is the user's own.
+ * A reaped Tool vouched before it was stopped, and runs nothing now.
  */
 function isReopenableTool(id: string, params: unknown): boolean {
-  return isToolParams(params) && params.toolSharesCallerShell !== true && toolRunUnvouched(id, params) === null;
+  return isToolParams(params) && params.toolSharesCallerShell !== true && (isToolReaped(id) || toolRunUnvouched(id, params) === null);
 }
 
 export function closeKind(id: string, params: unknown): CloseKind {

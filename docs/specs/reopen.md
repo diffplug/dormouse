@@ -19,7 +19,7 @@ Source of truth: `closeKind` in `lib/src/components/wall/close-kind.ts`; `reques
 | Surface at close | Reopen rebuilds | Lost | Confirms? |
 |---|---|---|---|
 | Trivial close ([The rule](#the-rule)) | Nothing: no record | Nothing | No |
-| A Tool whose designated command runs, declared safe to stop (`docs/specs/dor-tool.md` → "Reaping"), reporting no unsaved changes | Its command, run again from its args | What its page or process held | No |
+| A Tool whose designated command runs or was reaped, declared safe to stop (`docs/specs/dor-tool.md` → "Reaping"), reporting no unsaved changes | Its command, run again from its args | What its page or process held | No |
 | `iframe` or `webview` browser | Same URL, reloaded | Live page state | No |
 | Touched or running shell, agent-browser / playwright, any other Tool | — | — | Yes |
 
