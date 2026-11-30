@@ -87,6 +87,9 @@ test('keyParser carries a paste and a cut-off sequence across chunks', () => {
   assert.deepEqual(parse('\x1b[2'), []);
   assert.deepEqual(parse('00~x'), [{ kind: 'text', text: 'x' }]);
   assert.deepEqual(parse('\x1b[201~'), []);
+  // Only the cut-off sequence is held, not keys before it in the same chunk.
+  assert.deepEqual(parse('\x1bqhi\x1b['), [{ kind: 'text', text: 'hi' }]);
+  assert.deepEqual(parse('B'), [{ kind: 'down' }]);
   // A lone ESC ending a chunk is still Escape.
   assert.deepEqual(parse('\x1b'), [{ kind: 'cancel' }]);
 });

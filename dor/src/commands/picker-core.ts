@@ -170,7 +170,7 @@ export const parseKeys = (chunk: string): Key[] => keyParser()(chunk);
 
 /** An ESC that may be a sequence the next read completes: `ESC [` with only
  *  parameters after it, or `ESC O`. */
-const UNFINISHED_SEQUENCE = /\x1b(?:\[[0-9;<]*|O)$/;
+const UNFINISHED_SEQUENCE = /^\x1b(?:\[[0-9;<]*|O)$/;
 
 /** The longest end of `text` that begins `PASTE_END`. */
 function pasteEndPrefix(text: string): number {
