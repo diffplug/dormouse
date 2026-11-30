@@ -146,7 +146,7 @@ The reader's editor theme is the ground (`useDocsThemedBody` adds `docs-themed` 
 
 - The docs theme as ground, picked in the shared theme control with the theme store off.
 - Ubuntu Sans Mono display over Ubuntu Mono body, weight 400 only, bundled from `@fontsource`.
-- One 33rem column; hairline section rules; dashed checklist rows.
+- One 33rem column; the signed-in account adds the docs' left rail of its sections; hairline section rules; dashed checklist rows.
 - Outlined controls in the display face, 44px minimum, fields at 16px.
 - The computer id drawn as the app's door.
 
@@ -194,7 +194,7 @@ Every color is a shared variable from `lib/src/site/site.css`, repainted per the
 
 ## Layout
 
-A full-height shell (`min-h-svh`) offsets the fixed `SiteHeader` (`pt-16 md:pt-20`) and stacks main and footer. Main is one column capped at 33rem with 1.5rem gutters, 3rem above and 4rem below. The heading sits 0.75rem over the intro, which holds 2.5rem beneath it. Sections after the first take `SECTION_CLASS`; the enrollment, sign-in form, and provider blocks skip it. Provider sign-in buttons stack full width with a 0.5rem gap, above a rule reading "or" and the email form. Long ids, emails, and errors wrap anywhere rather than truncate; `body` holds at 280px.
+A full-height shell (`min-h-svh`) offsets the fixed `SiteHeader` (`pt-16 md:pt-20`) and stacks main and footer. Main is one column capped at 33rem with 1.5rem gutters, 3rem above and 4rem below. The heading sits 0.75rem over the intro, which holds 2.5rem beneath it. Sections after the first take `SECTION_CLASS`; the enrollment, sign-in form, and provider blocks skip it. Provider sign-in buttons stack full width with a 0.5rem gap, above a rule reading "or" and the email form. The signed-in account (`hosted/src/Account.tsx`) is one section at a time, named by the `/account` fragment (none is the overview): from `lg` an 11rem rail of section links sits left of the 33rem column, as the docs pages' rail does, and below `lg` the same links run as an underlined strip of tabs, with shorter labels, under the intro. The heading is the section's name, and the intro is the account's email with Sign out beside it. Long ids, emails, and errors wrap anywhere rather than truncate; `body` holds at 280px.
 
 The header passes `title="Hosted"` beside the wordmark, absolute dormouse.sh links, and `DOCS_HEADER_STYLE`. Playground and Download set `hideOnMobile`, so below `md` only Docs and GitHub remain, leaving room for "Hosted"; the nav steps its own type down at `sm` and 360px.
 
@@ -219,6 +219,7 @@ Controls and fields carry `rounded-md`; notices and the dialog `rounded-xl` from
 - **Notice:** `CARD_CLASS` with `role="status"`; the failed variant is `CARD_BASE_CLASS` edged and lettered in the bad color. Errors outside a notice are plain bad text with `role="alert"` and an inline retry.
 - **Checklist rows:** sign-in methods, computers, and passkeys as 56px rows split by `DASHED_ROW_CLASS`, name left and its state or action right. State is a drawn accent check (Phosphor `CheckIcon`, bold) plus muted words (Available, Connected).
 - **Computer id:** the id's first eight characters in the door, beside a muted enrollment date.
+- **Overview rows:** each section the account has, as a dashed row linking to it: muted name, its state in a line, an optional muted detail, and a caret that takes the accent on hover.
 - **Account details:** a definition list with muted display-face terms; the account id in `CODE_CLASS`.
 - **Dialog:** native modal at `max-w-lg` holding `PANEL_CLASS`, muted prose, actions end-aligned with the accent action right of Cancel.
 - **Confirm digits:** a two-character numeric field at 4ch and 72px in the confirm-digits role, sharing the field's edge and focus, above help text and the full-width Approve.

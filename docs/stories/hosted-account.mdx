@@ -28,9 +28,13 @@ A rejected code leaves the form available to correct and retry.
 
 ## Check the account and connect a provider
 
-After sign-in, the account identifies the current login and which providers are connected. Connecting another provider starts from here. Signing in through a different provider alone does not connect it to this account.
+After sign-in, the account opens on its overview: the login's email beside Sign out, and one row per section, each with its state at a glance. A row, or the rail beside it, opens that section; the address bar names it (`/account#sign-in`), so a reload or a link lands there too.
 
-<Canvas of={Account.Ordinary} />
+<Canvas of={Account.Overview} />
+
+The Sign-in section shows which providers are connected, and connecting another starts from here. Signing in through a different provider alone does not connect it to this account.
+
+<Canvas of={Account.SignIn} />
 
 An older login disables provider connection and asks for a fresh sign-in. Return to the account after signing in again, then start the connection there.
 
@@ -38,9 +42,9 @@ An older login disables provider connection and asks for a fresh sign-in. Return
 
 ## Manage the services attached to this account
 
-Once services are in use, the account brings their controls together. Review the full page on a phone as well: the footer and lower passkey rows should remain reachable. This example uses a real 390px page, independent of the surrounding Storybook width.
+Once services are in use, each has its own section: Plan, Remote control, and Natural Voice. On a phone the rail becomes a strip of tabs under the email; review it there as well, where the footer and lower passkey rows should remain reachable. This example uses a real 390px page, independent of the surrounding Storybook width.
 
-<Canvas of={Account.Phone} />
+<Canvas of={Account.RemoteControlPhone} />
 
 Continue with the [remote-control walkthrough](?path=/docs/hosted-remote-control-walkthrough--docs) or [Natural Voice walkthrough](?path=/docs/hosted-natural-voice-walkthrough--docs) to see how the app brings someone here and what happens when they return.
 
