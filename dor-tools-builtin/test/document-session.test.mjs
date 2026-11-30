@@ -156,7 +156,7 @@ function recordRequests() {
 }
 const settle = async () => { for (let i = 0; i < 10; i++) await setImmediate(); };
 
-test('a page names itself in each report, tells its viewer as it goes, and returns from the back/forward cache as a new page', async () => {
+test('a page names itself in each report, reports clean as it goes, and reports again from the back/forward cache', async () => {
   const { requests, restore } = recordRequests();
   try {
     const { doc, edit } = session();
@@ -164,19 +164,17 @@ test('a page names itself in each report, tells its viewer as it goes, and retur
     edit('unsaved');
     await settle();
     const [[, loaded], [, edited]] = requests;
-    assert.match(loaded.page, /^[0-9a-f]{32}$/);
-    assert.deepEqual([loaded, edited], [{ page: loaded.page, dirty: false }, { page: loaded.page, dirty: true }]);
+    const { page } = loaded;
+    assert.match(page, /^[0-9a-f]{32}$/);
+    assert.deepEqual([loaded, edited], [{ page, dirty: false }, { page, dirty: true }]);
     for (const fn of listeners.pagehide) fn({ persisted: true });
-    assert.deepEqual(requests.at(-1), ['state', { page: loaded.page, left: true }, true], 'sent at once, outliving the page');
+    assert.deepEqual(requests.at(-1), ['state', { page, dirty: false }, true], 'sent at once, outliving the page');
     for (const fn of listeners.pageshow) fn({ persisted: false });
     await settle();
     assert.equal(requests.length, 3, 'a first show is no return');
     for (const fn of listeners.pageshow) fn({ persisted: true });
     await settle();
-    const [url, restored, keepalive] = requests.at(-1);
-    assert.deepEqual([url, restored.dirty, keepalive], ['state', true, false]);
-    assert.match(restored.page, /^[0-9a-f]{32}$/);
-    assert.notEqual(restored.page, loaded.page);
+    assert.deepEqual(requests.at(-1), ['state', { page, dirty: true }, false]);
   } finally { restore(); }
 });
 
@@ -223,17 +221,13 @@ async function hostSavePage(save) {
   return { ...page, polls, restore };
 }
 const nextPoll = (polls, count) => until(() => polls[count - 1], `poll ${count} was not sent`);
-/** A poll's outcome, without the page it names. */
-const outcome = ({ body: { page, ...rest } }) => rest;
 
 test('a page saves when its poll asks, and its next poll reports the outcome', async () => {
   const { edit, writes, polls, restore } = await hostSavePage();
   edit('unsaved');
-  const { page } = (await nextPoll(polls, 1)).body;
-  assert.deepEqual((await nextPoll(polls, 1)).body, { page }, 'each poll names its page');
-  assert.match(page, /^[0-9a-f]{32}$/);
+  assert.deepEqual((await nextPoll(polls, 1)).body, {});
   polls[0].answer({ save: 7 });
-  assert.deepEqual((await nextPoll(polls, 2)).body, { page, saved: 7, dirty: false });
+  assert.deepEqual((await nextPoll(polls, 2)).body, { saved: 7, dirty: false });
   assert.deepEqual(writes, [['unsaved', 'v1']]);
   restore();
 });
@@ -247,7 +241,7 @@ test('edits made during a host save remain dirty, and its outcome says so', asyn
   await settle();
   edit('newer edit');
   finish({ version: 'v2' });
-  assert.deepEqual(outcome(await nextPoll(polls, 2)), { saved: 1, dirty: true });
+  assert.deepEqual((await nextPoll(polls, 2)).body, { saved: 1, dirty: true });
   restore();
 });
 
@@ -255,7 +249,7 @@ test('a failed page save reports its error and dirty state to the viewer', async
   const { edit, polls, restore } = await hostSavePage(() => { throw new Error('The file changed on disk.'); });
   edit('unsaved');
   (await nextPoll(polls, 1)).answer({ save: 1 });
-  assert.deepEqual(outcome(await nextPoll(polls, 2)), { saved: 1, error: 'The file changed on disk.', dirty: true });
+  assert.deepEqual((await nextPoll(polls, 2)).body, { saved: 1, error: 'The file changed on disk.', dirty: true });
   restore();
 });
 
@@ -288,9 +282,9 @@ test('an outcome the page owes survives a failed poll', async t => {
   edit('unsaved');
   (await nextPoll(polls, 1)).answer({ save: 3 });
   const owed = (await nextPoll(polls, 2)).body;
-  assert.deepEqual(outcome({ body: owed }), { saved: 3, dirty: false });
+  assert.deepEqual(owed, { saved: 3, dirty: false });
   assert.deepEqual((await retriedAfter(t, polls, 2, 1000)).body, owed);
   polls[2].answer({});
-  assert.deepEqual(outcome(await nextPoll(polls, 4)), {}, 'delivered once, then dropped');
+  assert.deepEqual((await nextPoll(polls, 4)).body, {}, 'delivered once, then dropped');
   restore();
 });

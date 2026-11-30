@@ -187,19 +187,18 @@ describe("PlaygroundViewers", () => {
     const viewer = open("__view-file", [README]);
     expect(viewer.save).toBe(`/playground-fs/${viewer.token}/host-save`);
     const ask = (path = viewer.save!, id = "t1") => viewers.hostRequest({ id, port: 1, path });
-    expect(await ask()).toEqual({ saved: true });
     await viewer.handle(post("state", { page: PAGE, dirty: true }));
     for (const refused of [ask(viewer.save!, "t2"), ask("/playground-fs/nope/host-save"), ask(`/playground-fs/${viewer.token}/view`)]) {
       expect(await refused).toEqual({ saved: false, error: "The Tool no longer offers this save endpoint." });
     }
     // The page's poll is asked to save, saves as it would, and reports the outcome.
     const saving = ask();
-    const poll = JSON.parse(await text(await viewer.handle(post("save-poll", { page: PAGE }))));
+    const poll = JSON.parse(await text(await viewer.handle(post("save-poll", {}))));
     expect(poll).toEqual({ save: expect.any(Number) });
     const { version } = JSON.parse(await text(await viewer.handle(get("source"))));
     expect((await viewer.handle(post("save", { text: "# saved", version })))!.status).toBe(200);
     await viewer.handle(post("state", { page: PAGE, dirty: false }));
-    void viewer.handle(post("save-poll", { page: PAGE, saved: poll.save, dirty: false }));
+    void viewer.handle(post("save-poll", { saved: poll.save, dirty: false }));
     expect(await saving).toEqual({ saved: true });
     expect(fs.data(README)).toEqual(encode("# saved"));
   });

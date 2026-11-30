@@ -121,12 +121,11 @@ export function documentSession<Mark, Content = string, Loaded = Content>(editor
   let shown: DocumentState | undefined;
   const fail = (reason: unknown) => view.fail(message(reason));
   /** This page to its viewer, which tracks each page's state apart. */
-  let page = pageId();
+  const page = pageId();
   /** The state the viewer should hold, and its delivery while one is under way. */
   let told = false, telling: Promise<void> | null = null;
   /** Delivers the page's latest state until it lands, one report at a time,
-   * showing no error for a failure it recovers from: the viewer never clears a
-   * page on silence, so a lost report would stick. */
+   * showing no error for a failure it recovers from: a lost report would stick. */
   const tell = (dirty: boolean) => {
     told = dirty;
     telling ??= (async () => {
@@ -144,7 +143,7 @@ export function documentSession<Mark, Content = string, Loaded = Content>(editor
     let outcome = {};
     for (;;) {
       // A failed poll keeps the outcome owed.
-      const answer: { save?: unknown } | null = await untilSent(() => request(SAVE_POLL_ROUTE, { page, ...outcome }));
+      const answer: { save?: unknown } | null = await untilSent(() => request(SAVE_POLL_ROUTE, outcome));
       const save = answer?.save;
       outcome = typeof save !== 'number' ? {}
         : { saved: save, ...await write().then(() => ({}), reason => ({ error: message(reason) })), dirty: dirty() };
@@ -205,14 +204,10 @@ export function documentSession<Mark, Content = string, Loaded = Content>(editor
   window.addEventListener('beforeunload', event => {
     if (window.parent === window && shown?.dirty) { event.preventDefault(); event.returnValue = ''; }
   });
-  // The page tells its viewer it went, as only it can: silence never clears its
-  // edits. Restored from the back/forward cache, it returns as a new page.
-  window.addEventListener('pagehide', () => { request('state', { page, left: true }, true).catch(() => {}); });
-  window.addEventListener('pageshow', event => {
-    if (!event.persisted) return;
-    page = pageId();
-    if (shown) tell(shown.dirty);
-  });
+  // A page's clean report as it leaves is what clears its edits from the Tool;
+  // silence does not. Restored from the back/forward cache, it reports again.
+  window.addEventListener('pagehide', () => { request('state', { page, dirty: false }, true).catch(() => {}); });
+  window.addEventListener('pageshow', event => { if (event.persisted && shown) tell(shown.dirty); });
 
   return {
     dirty: () => !!shown?.dirty,

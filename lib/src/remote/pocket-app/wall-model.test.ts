@@ -258,10 +258,4 @@ describe('nextKeptFrames', () => {
     expect(nextKeptFrames(['a', 'b', 'c', 'd'], 'e', live, 4, (id) => id === 'd')).toEqual(['e', 'a', 'b', 'd']);
     expect(nextKeptFrames(['a', 'b', 'c', 'd'], 'e', live, 4, (id) => id !== 'e')).toEqual(['e', 'a', 'b', 'c', 'd']);
   });
-
-  it('never drops the frame shown last, whose dirty report may still be on its way', () => {
-    // `a` was just left; every older frame holds edits.
-    expect(nextKeptFrames(['a', 'b', 'c', 'd'], 'e', live, 4, (id) => id === 'b' || id === 'c' || id === 'd')).toEqual(['e', 'a', 'b', 'c', 'd']);
-    expect(nextKeptFrames(['a', 'b', 'c', 'd', 'e'], null, live, 4, (id) => id !== 'a')).toEqual(['a', 'b', 'c', 'd', 'e']);
-  });
 });

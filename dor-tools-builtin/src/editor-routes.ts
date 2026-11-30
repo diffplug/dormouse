@@ -328,7 +328,7 @@ export function editorRoutes({ kind, file, name, store, pages, openLink }: {
       // JSON escapes a byte as at most six (`\u00XX`).
       const data = await jsonBody(request, TEXT_BOUND.limit * 6 + 1024);
       if (route === 'state') {
-        pages.report(data?.page, data?.left === true ? 'left' : data?.dirty);
+        pages.report(data?.page, data?.dirty);
         return json({});
       }
       if (typeof data?.text !== 'string' || typeof data?.version !== 'string') throw new HttpError(400);

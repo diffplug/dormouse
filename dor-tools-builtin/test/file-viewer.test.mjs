@@ -85,18 +85,16 @@ test('an editable viewer announces save; a view-only file and the folder viewer 
 
 test('the host\'s save request reaches the page through its poll, and only the host and the page can reach either', async () => {
   const viewer = await start('notes.txt', 'text\n');
-  assert.equal((await post(viewer, 'state', { page: PAGE, dirty: true })).status, 200);
-  const poll = post(viewer, 'save-poll', { page: PAGE });
+  const poll = post(viewer, 'save-poll', {});
   await setImmediate();
   const host = post(viewer, 'host-save', { v: 1 }, '');
   assert.deepEqual(JSON.parse((await poll).body), { save: 1 });
   // The reporting poll stays open until the viewer closes.
-  post(viewer, 'save-poll', { page: PAGE, saved: 1, dirty: false }).catch(() => {});
+  post(viewer, 'save-poll', { saved: 1, dirty: false }).catch(() => {});
   assert.deepEqual(await host, { status: 200, body: '{"v":1,"dirty":false}' });
-  assert.equal((await post(viewer, 'save-poll', {})).status, 400, 'a poll names its page');
   for (const origin of ['', 'null', 'https://elsewhere.test']) {
-    assert.equal((await post(viewer, 'save-poll', { page: PAGE }, origin)).status, 403, `poll with Origin ${origin}`);
-    assert.equal((await post(viewer, 'state', { page: PAGE, left: true }, origin)).status, 403, `leave with Origin ${origin}`);
+    assert.equal((await post(viewer, 'save-poll', {}, origin)).status, 403, `poll with Origin ${origin}`);
+    assert.equal((await post(viewer, 'state', { page: PAGE, dirty: false }, origin)).status, 403, `state with Origin ${origin}`);
   }
   for (const origin of [`http://127.0.0.1:${viewer.port}`, 'null', 'https://elsewhere.test']) {
     assert.equal((await post(viewer, 'host-save', { v: 1 }, origin)).status, 403, `host save with Origin ${origin}`);
