@@ -121,7 +121,10 @@ class DorViewer extends DorProgram {
       // Reported before the announcement, whose scan must already find it.
       const port = nextPort++;
       adapter.setOpenPorts(terminalId, [{ protocol: "tcp", family: "IPv4", address: "127.0.0.1", port, pid: 1, processName: "dor" }]);
-      adapter.sendOutput(terminalId, viewerAnnouncement({ port, path: viewer.path, save: viewer.save }, viewer.target));
+      // Declared safe to stop as the Node viewers declare it, so a clean one
+      // closes without asking; the error page, like its Node twin, does not.
+      const dehydrate = this.verb !== VIEW_ERROR_ARGV;
+      adapter.sendOutput(terminalId, viewerAnnouncement({ port, path: viewer.path, save: viewer.save }, viewer.target, { dehydrate }));
     }, (error: unknown) => this.finish(1, errorText(error)));
   }
 
