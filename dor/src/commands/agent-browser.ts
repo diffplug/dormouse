@@ -12,7 +12,7 @@ import {
 } from 'dor-lib-common/browser-providers';
 import type { BrowserCliDescriptor } from './browser-cli.js';
 import type { Command, DorCommandContext } from './types.js';
-import { browserExitHelp, diagnosticsHelp, focusFlag, focusHelp, stringParser, workspaceFlag } from './shared.js';
+import { browserExitHelp, diagnosticsHelp, focusFlag, focusHelp, releaseBelow, stringParser, workspaceFlag } from './shared.js';
 
 const INSTALL_HINT = BROWSER_PROVIDERS['agent-browser'].installHint;
 const INSTALL_DOCS = 'https://agent-browser.dev';
@@ -42,20 +42,11 @@ function missingBinaryMessage(binary: string): string {
  *  (docs/specs/dor-browser.md -> "agent-browser"). */
 export const AGENT_BROWSER_MIN_VERSION = '0.27.0';
 
-function versionParts(text: string): number[] | undefined {
-  const match = /\b(\d+)\.(\d+)\.(\d+)\b/.exec(text);
-  return match ? match.slice(1).map(Number) : undefined;
-}
-
 /** A warning when `agent-browser --version` names a release below the floor;
  *  '' at or above it, or when the output names no version. */
 export function agentBrowserVersionWarning(versionOutput: string): string {
-  const found = versionParts(versionOutput);
-  const floor = versionParts(AGENT_BROWSER_MIN_VERSION)!;
-  if (!found) return '';
-  const index = found.findIndex((part, i) => part !== floor[i]);
-  if (index < 0 || found[index] > floor[index]) return '';
-  return `Warning: agent-browser ${found.join('.')} is older than ${AGENT_BROWSER_MIN_VERSION}, the oldest version Dormouse supports; parts of its browser pane may not work. Update it with: agent-browser upgrade\n`;
+  const found = releaseBelow(versionOutput, AGENT_BROWSER_MIN_VERSION);
+  return found ? `Warning: agent-browser ${found} is older than ${AGENT_BROWSER_MIN_VERSION}, the oldest version Dormouse supports; parts of its browser pane may not work. Update it with: agent-browser upgrade\n` : '';
 }
 
 export const agentBrowserCommand: Command = {

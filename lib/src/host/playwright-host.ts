@@ -90,6 +90,9 @@ type Viewer = Binding & {
   queue: Promise<void>;
   queued: number;
   headed: boolean;
+  /** How much larger than its viewport a headless window must be for the
+   *  page to paint whole, measured on the first viewport write. */
+  windowInset?: ViewportSize;
   /** The last state published per message type, replayed to each viewer that connects. */
   sent: Map<ViewerState['type'], { json: string; message: ViewerState }>;
 };
@@ -270,6 +273,33 @@ export function createPlaywrightProvider(deps: { log?(text: string): void } = {}
       for (const { sink, headed } of v.subscribers) if (!headed) sink.frame(jpeg, v.viewport, windowWidth);
     });
     await cdp.send('Page.startScreencast', { format: 'jpeg', quality: 70 });
+  }
+  /** Below Playwright 1.66, `setViewportSize` sizes a headless Chrome window
+   *  to the viewport, whose own frame then leaves the page painted short
+   *  (rationale): widen it by the shortfall a capture measures, once per
+   *  browser, which is none where Playwright already did. */
+  async function fitWindow(v: Viewer, page: Page, size: ViewportSize) {
+    const cdp = await control(v, page);
+    if (!v.windowInset) {
+      const [{ data }, measured] = await Promise.all([
+        cdp.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false }),
+        page.evaluate(() => ({ width: innerWidth, height: innerHeight, dpr: devicePixelRatio })).then(measuredViewport),
+      ]);
+      const png = Buffer.from(data, 'base64');
+      v.windowInset = { width: 0, height: 0 };
+      // A PNG's IHDR chunk leads with its width and height; anything else measures nothing.
+      if (png.length >= 24 && png.toString('latin1', 12, 16) === 'IHDR') {
+        const [width, height] = [png.readUInt32BE(16), png.readUInt32BE(20)];
+        // A capture is in CSS or device pixels, as the context gives it.
+        const dpr = measured?.devicePixelRatio ?? 1;
+        const scale = Math.abs(width - size.width * dpr) < Math.abs(width - size.width) ? dpr : 1;
+        v.windowInset = { width: Math.max(0, size.width - Math.round(width / scale)), height: Math.max(0, size.height - Math.round(height / scale)) };
+      }
+    }
+    const inset = v.windowInset;
+    if (!inset.width && !inset.height) return;
+    const { windowId } = await cdp.send('Browser.getWindowForTarget');
+    await cdp.send('Browser.setWindowBounds', { windowId, bounds: { width: size.width + inset.width, height: size.height + inset.height } });
   }
   function schedule(v: Viewer) {
     if (v.disposed || !v.subscribers.size || v.timer) return;
@@ -490,6 +520,8 @@ export function createPlaywrightProvider(deps: { log?(text: string): void } = {}
           // ratio: a CDP metrics override from this connection would be a
           // second writer Chrome re-applies on every navigation (rationale).
           await page.setViewportSize({ width: act.width, height: act.height });
+          // The page is sized either way: a window left short only crops it.
+          await fitWindow(v, page, act).catch(log);
           if (v.page === page) v.viewport = { width: act.width, height: act.height };
           // Landed: the next poll measures it, begun after (`refreshNow`).
           return { ok: true };

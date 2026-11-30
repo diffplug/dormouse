@@ -3,7 +3,7 @@ import { buildCommand } from '@stricli/core';
 import { BROWSER_PROVIDERS, PLAYWRIGHT_BIN_ENV, type BrowserAutomationProvider } from 'dor-lib-common/browser-providers';
 import type { BrowserCliDescriptor } from './browser-cli.js';
 import type { Command, DorCommandContext } from './types.js';
-import { browserExitHelp, diagnosticsHelp, focusFlag, focusHelp, stringParser, workspaceFlag } from './shared.js';
+import { browserExitHelp, diagnosticsHelp, focusFlag, focusHelp, releaseBelow, stringParser, workspaceFlag } from './shared.js';
 
 export const playwrightCommand: Command = {
   name: 'playwright' satisfies BrowserAutomationProvider,
@@ -77,6 +77,17 @@ Examples:
   }),
 };
 
+/** The first release whose Playwright sizes a headless Chrome window to paint
+ *  its whole viewport (docs/specs/dor-browser.md -> "Playwright"). */
+export const PLAYWRIGHT_MIN_VERSION = '0.1.24';
+
+/** A warning when `playwright-cli --version` names a release below the floor;
+ *  '' at or above it, or when the output names no version. */
+export function playwrightVersionWarning(versionOutput: string): string {
+  const found = releaseBelow(versionOutput, PLAYWRIGHT_MIN_VERSION);
+  return found ? `Warning: playwright-cli ${found} is older than ${PLAYWRIGHT_MIN_VERSION}; Dormouse works around its short browser pane for now. Update it with: ${BROWSER_PROVIDERS.playwright.installHint}@latest\n` : '';
+}
+
 export const PLAYWRIGHT: BrowserCliDescriptor = {
   provider: 'playwright',
   sessionNoun: 'a playwright session name',
@@ -90,6 +101,7 @@ export const PLAYWRIGHT: BrowserCliDescriptor = {
   // A Playwright session lives in its CLI project scope: every command runs in
   // the binding's directory, with the executable that first opened it.
   projectScoped: true,
+  versionWarning: playwrightVersionWarning,
   missingBinaryMessage: (binary) => `playwright-cli is not installed (looked for '${binary}').\n\nInstall it with: ${BROWSER_PROVIDERS.playwright.installHint}\nOr set ${PLAYWRIGHT_BIN_ENV} to its full path.`,
   paths: {
     verbs: new Set(['screenshot', 'pdf', 'upload', 'drop', 'state-load', 'state-save', 'video-start', 'video-stop',

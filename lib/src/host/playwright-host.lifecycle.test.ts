@@ -85,10 +85,31 @@ test('concurrent captures join one, a concurrent control shares its CDP attachme
   expect([first, second]).toEqual([true, true]);
   expect(sized.ok).toBe(true);
   expect(attach).toHaveBeenCalledTimes(1);
-  expect(cdp.send.mock.calls.filter(([method]) => method === 'Page.captureScreenshot')).toHaveLength(1);
+  // The viewport write's own measurement is a PNG.
+  expect(cdp.send.mock.calls.filter(([method, params]) => method === 'Page.captureScreenshot' && params.format === 'jpeg')).toHaveLength(1);
   expect((await pw({ op: 'close' })).ok).toBe(true);
   expect(cdp.detach).toHaveBeenCalledTimes(1);
   expect(browser.close).toHaveBeenCalledTimes(1);
+});
+
+test('a headless window whose page paints short is widened by the shortfall its first write measures, on every write', async () => {
+  page.setViewportSize = vi.fn(async () => {});
+  // Playwright below 1.66 on Chrome: the window is the viewport, the paint 87 px short of it,
+  // captured here at the page's DPR of 2.
+  page.evaluate = async () => ({ width: 640, height: 480, dpr: 2 });
+  const png = Buffer.alloc(24);
+  png.write('IHDR', 12, 'latin1');
+  png.writeUInt32BE(640 * 2, 16);
+  png.writeUInt32BE((480 - 87) * 2, 20);
+  cdp.send.mockImplementation(async (method: string) =>
+    method === 'Page.captureScreenshot' ? { data: png.toString('base64') } : method === 'Browser.getWindowForTarget' ? { windowId: 7 } : {});
+  expect((await pw({ op: 'viewport', width: 640, height: 480 })).ok).toBe(true);
+  expect((await pw({ op: 'viewport', width: 900, height: 600 })).ok).toBe(true);
+  expect(cdp.send.mock.calls.filter(([method]) => method === 'Page.captureScreenshot')).toHaveLength(1);
+  expect(cdp.send.mock.calls.filter(([method]) => method === 'Browser.setWindowBounds').map(([, params]) => params)).toEqual([
+    { windowId: 7, bounds: { width: 640, height: 567 } },
+    { windowId: 7, bounds: { width: 900, height: 687 } },
+  ]);
 });
 
 test('a CDP capture that never answers fails at its bound, and the next starts afresh', async () => {

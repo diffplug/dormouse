@@ -247,9 +247,9 @@ Source of truth: `createAgentBrowserProvider` in `lib/src/host/agent-browser-hos
 
 **Must kill every CLI call a launch waits on at its deadline, and bound every other but `open`**, whose end could take its browser down. A viewer disconnect leaves the CLI browser alive; a browser that disconnects on its own is reported gone to its viewers.
 
-**Must drop a screencast frame byte-identical to the last**, still acknowledging it, and pace acknowledgements (rationale). **Must write a page's viewport only through Playwright's own `setViewportSize`**, never a CDP metrics override from the host's session (rationale).
+**Must drop a screencast frame byte-identical to the last**, still acknowledging it, and pace acknowledgements (rationale). **Must write a page's viewport only through Playwright's own `setViewportSize`**, never a CDP metrics override from the host's session (rationale). **Must widen the page's window after each viewport write by the shortfall a capture measured on the browser's first** (rationale). **Must warn, never refuse, below playwright-cli 0.1.24**, once per new browser, as agent-browser does; **must delete the widening once 0.1.24 is six months old (2027-05-10)** (rationale).
 
-Source of truth: `createPlaywrightProvider` in `lib/src/host/playwright-host.ts`; `resolvePlaywrightInstall` in `lib/src/host/playwright-install.ts`; `followParamsHeadedness` in `lib/src/components/wall/agent-browser-surface-controller.ts`.
+Source of truth: `createPlaywrightProvider` in `lib/src/host/playwright-host.ts`; `PLAYWRIGHT_MIN_VERSION` in `dor/src/commands/playwright.ts`; `resolvePlaywrightInstall` in `lib/src/host/playwright-install.ts`; `followParamsHeadedness` in `lib/src/components/wall/agent-browser-surface-controller.ts`.
 
 ## Iframe Renderer
 

@@ -243,3 +243,14 @@ export function commandStateHelp(states: ReadonlyArray<readonly [CommandState, s
   return `command_state, the [tag] in text output, says what the reply proves about the command; status says how the Surface was found or made. Neither promises a successful exit or a ready service: check readiness separately. It is one of:
 ${states.map(([state, meaning]) => `  ${state.padEnd(width)}${meaning}`).join('\n')}`;
 }
+
+/** The release a CLI's `--version` output names, when it is below `floor`;
+ *  undefined at or above it, or when the output names none. */
+export function releaseBelow(versionOutput: string, floor: string): string | undefined {
+  const parts = (text: string) => /\b(\d+)\.(\d+)\.(\d+)\b/.exec(text)?.slice(1).map(Number);
+  const found = parts(versionOutput);
+  const min = parts(floor)!;
+  if (!found) return undefined;
+  const index = found.findIndex((part, i) => part !== min[i]);
+  return index >= 0 && found[index] < min[index] ? found.join('.') : undefined;
+}

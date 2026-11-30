@@ -130,3 +130,30 @@ test('native -s is read anywhere, and consumes a help-looking value', async () =
     assert.deepEqual(calls.find(c => c[0] === 'exec')[2], ['--session=--help', 'snapshot']);
   }
 });
+
+/** A fresh or reused browser's `dor playwright snapshot`, on a CLI whose `--version` prints `version`. */
+async function versionRun({ fresh, version }) {
+  const { calls, options } = fixture();
+  const resolve = options.client.resolveBrowser;
+  options.client.resolveBrowser = async request => ({ ...await resolve(request), fresh });
+  options.execPlaywright = async (_binary, args) => {
+    calls.push(args);
+    return { exitCode: 0, stdout: args[0] === '--version' ? `${version}\n` : '', stderr: '' };
+  };
+  return { calls, result: await runCli(['playwright', 'snapshot'], options) };
+}
+
+test('a fresh browser on a playwright-cli below 0.1.24 warns and still runs', async () => {
+  const { result } = await versionRun({ fresh: true, version: '0.1.21' });
+  assert.equal(result.exitCode, 0);
+  assert.match(result.stderr, /^Warning: playwright-cli 0\.1\.21 is older than 0\.1\.24; .*npm i -g @playwright\/cli@latest\n/);
+});
+
+test('a playwright-cli at or above 0.1.24 prints no warning, nor does a reused browser ask', async () => {
+  for (const version of ['0.1.24', '0.1.25', '0.2.0']) {
+    assert.equal((await versionRun({ fresh: true, version })).result.stderr, '', version);
+  }
+  const { calls, result } = await versionRun({ fresh: false, version: '0.1.21' });
+  assert.equal(result.stderr, '');
+  assert.ok(!calls.some((args) => args.includes('--version')));
+});
