@@ -41,8 +41,8 @@ describe('browserWebAuthn.registerPasskey', () => {
 
     const { user } = (create.mock.calls[0] as unknown as [{ publicKey: PublicKeyCredentialCreationOptions }])[0]
       .publicKey;
-    expect(user.name).toBe('a@example.test (Dormouse.sh)');
-    expect(user.displayName).toBe('a@example.test (Dormouse.sh)');
+    expect(user.name).toBe('a@example.test');
+    expect(user.displayName).toBe('a@example.test');
     expect(utf8Decode(new Uint8Array(user.id as ArrayBuffer))).toBe('user-123');
   });
 });
