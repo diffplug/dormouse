@@ -1525,10 +1525,10 @@ const POCKET_SHELL_CACHE_CONTROL = 'no-cache';
 
 /**
  * The Pocket build comes in two kinds. Vite content-hashes what it emits into
- * `assets/`, while `public/` passes through unhashed to the root (`sw.js`, the
- * manifest, the icons) alongside the generated `index.html`. Only a name that
- * carries the hash is immutable, so an unhashed file under `assets/` is
- * revalidated like the rest.
+ * `assets/`, while the root holds unhashed names: `public/`'s manifest and
+ * icons, the `sw.js` that `lib/vite.sw.config.ts` emits, and the generated
+ * `index.html`. Only a name that carries the hash is immutable, so an
+ * unhashed file under `assets/` is revalidated like the rest.
  *
  * Revalidating the unhashed half is the load-bearing part: `emptyOutDir`
  * deletes the previous build's hashed assets, so a heuristically cached
