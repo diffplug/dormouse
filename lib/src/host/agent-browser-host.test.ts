@@ -783,6 +783,30 @@ describe('agent-browser host viewer', () => {
     expect([...viewer.frames.find((f) => f.kind === 'crisp')!.jpeg]).toEqual([0xff, 0xd8, 0x99]);
   });
 
+  it("paints the frame a daemon screenshot sends at the last trusted size, its metadata's device pixels never reaching sync", async () => {
+    running(session);
+    const daemon = await fakeServer();
+    writeState(session, 'stream', daemon.port);
+    const viewer = await view(daemon.port);
+    await daemon.connected();
+    viewer.send({ type: 'input_mouse', eventType: 'mouseMoved', x: 1, y: 1 });
+    await vi.waitFor(() => expect(daemon.received).toHaveLength(1));
+    // A baseline JPEG's start and frame header, 600 high by 800 wide.
+    const jpeg = (fill: number) => {
+      const bytes = Buffer.alloc(13_000, fill);
+      bytes.set([0xff, 0xd8, 0xff, 0xc0, 0x00, 0x11, 0x08, 0x02, 0x58, 0x03, 0x20], 0);
+      return bytes.toString('base64');
+    };
+    daemon.send({ type: 'frame', data: jpeg(1), metadata: { deviceWidth: 800, deviceHeight: 600 } });
+    // agent-browser 0.45.0 names a DPR-2 viewport in device pixels on the frame a `screenshot` emits.
+    daemon.send({ type: 'frame', data: jpeg(2), metadata: { deviceWidth: 1600, deviceHeight: 1200 } });
+    await vi.waitFor(() => expect(viewer.frames.filter((f) => f.kind === 'provisional')).toHaveLength(2));
+    expect(viewer.frames.filter((f) => f.kind === 'provisional').map((f) => [f.jpeg[11], f.size, f.windowWidth])).toEqual([
+      [1, { width: 800, height: 600 }, 800],
+      [2, { width: 800, height: 600 }, 800],
+    ]);
+  });
+
   it('ignores a stream message that is the JSON text null', async () => {
     // `null` parses; reading its `type` would throw inside the socket handler,
     // which is an uncaught exception in the host process.
