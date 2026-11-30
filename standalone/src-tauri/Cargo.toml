@@ -52,7 +52,7 @@ windows = { version = "0.62", features = [
 ] }
 # The pane webviews (pane_webview.rs), on the wry and webview2-com
 # tauri-runtime-wry already links: one copy of each.
-wry = { version = "0.57", default-features = false }
+wry = { version = "0.58", default-features = false }
 webview2-com = "0.39"
 
 [target.'cfg(not(target_os = "macos"))'.dependencies]
@@ -62,7 +62,7 @@ tauri-plugin-single-instance = "2"
 [target.'cfg(target_os = "linux")'.dependencies]
 # Native clipboard reads (clipboard_linux.rs). The GTK tao already links and
 # initializes, at the version Cargo.lock resolves for it, so it adds no package.
-gtk = "0.18.2"
+gtk = "0.19.0"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
@@ -71,7 +71,7 @@ objc2-app-kit = { version = "0.3", default-features = false, features = ["NSAppl
 objc2-foundation = { version = "0.3", default-features = false, features = ["NSData", "NSDictionary", "NSError", "NSProcessInfo", "NSString", "NSURL", "NSValue"] }
 # The pane webviews (pane_webview.rs), on the wry tauri-runtime-wry already
 # links: standalone/scripts/tauri-lockstep.test.mjs keeps it one copy.
-wry = { version = "0.57", default-features = false }
+wry = { version = "0.58", default-features = false }
 # Pane webview snapshots and page dialogs, on the copy wry links.
 objc2-web-kit = { version = "0.3", default-features = false, features = ["WKFrameInfo", "WKPreferences", "WKSecurityOrigin", "WKSnapshotConfiguration", "WKUIDelegate", "WKWebView", "WKWebViewConfiguration", "block2", "objc2-app-kit"] }
 
