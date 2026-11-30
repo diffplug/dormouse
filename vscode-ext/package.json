@@ -113,17 +113,17 @@
     "dogfood": "node ../scripts/dogfood-vscode.mjs"
   },
   "dependencies": {
-    "node-datachannel": "0.33.6",
+    "node-datachannel": "0.33.7",
     "node-pty": "1.2.0-beta.18",
     "ws": "^8.21.3"
   },
   "optionalDependencies": {
-    "@node-datachannel/darwin-arm64": "0.33.6",
-    "@node-datachannel/darwin-x64": "0.33.6",
-    "@node-datachannel/linux-arm64-gnu": "0.33.6",
-    "@node-datachannel/linux-x64-gnu": "0.33.6",
-    "@node-datachannel/win32-arm64-msvc": "0.33.6",
-    "@node-datachannel/win32-x64-msvc": "0.33.6"
+    "@node-datachannel/darwin-arm64": "0.33.7",
+    "@node-datachannel/darwin-x64": "0.33.7",
+    "@node-datachannel/linux-arm64-gnu": "0.33.7",
+    "@node-datachannel/linux-x64-gnu": "0.33.7",
+    "@node-datachannel/win32-arm64-msvc": "0.33.7",
+    "@node-datachannel/win32-x64-msvc": "0.33.7"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.0",
