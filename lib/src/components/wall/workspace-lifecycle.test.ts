@@ -31,8 +31,7 @@ import {
   setActiveWorkspace,
   setWorkspacePinned,
 } from '../../lib/workspace-store';
-import { getToolDirty, recordToolDirty, resetToolDirty } from '../../lib/tool-dirty-store';
-import { recordToolAnnounce, resetToolAnnounces } from '../../lib/tool-announce-store';
+import { recordToolDirty, resetToolDirty } from '../../lib/tool-dirty-store';
 import { cancelEditorClose, decideEditorClose, getEditorClosePrompt, UNSAVED_TOOL_REFUSAL } from '../../lib/tool-editor';
 
 function handleFor(workspaceId: string, overrides: Partial<WallHandle> = {}): WallHandle {
@@ -65,23 +64,6 @@ describe('closeWorkspaceWithSurfaces', () => {
     expect(closeAll).toHaveBeenCalled();
     expect(ids()).toHaveLength(1);
     expect(ids()).not.toContain(only);
-  });
-
-  it('asks every member that announced state once, before its question, and refuses one that answers dirty', async () => {
-    const [only] = ids();
-    const closeAll = vi.fn(async () => null);
-    handleFor(only, { closeAll, surfaceIds: () => ['a', 'b'], dirtyToolIds: () => ['a', 'b'].filter(id => getToolDirty(id) === true) });
-    const saveTool = vi.fn(async ({ id }: { id: string; kind: string }) => id === 'a' ? { saved: false as const, error: 'unsaved', dirty: true } : { saved: true as const });
-    setPlatform(Object.assign(new FakePtyAdapter(), { saveTool }));
-    for (const id of ['a', 'b']) {
-      recordToolAnnounce(id, { port: 5173, save: '/t/save', state: '/t/state', name: null, key: null, dehydrate: false, persist: null });
-      recordToolDirty(id, false);
-    }
-    try {
-      expect(await closeWorkspaceWithSurfaces(only, 'silent')).toBe(UNSAVED_TOOL_REFUSAL);
-      expect(saveTool.mock.calls.map(([request]) => [request.id, request.kind])).toEqual([['a', 'state'], ['b', 'state']]);
-      expect(closeAll).not.toHaveBeenCalled();
-    } finally { resetToolAnnounces(); }
   });
 
   it('asks once for every dirty Tool before closing any Surface; a command close refuses', async () => {

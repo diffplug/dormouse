@@ -5,7 +5,7 @@ import { basename, dirname, isAbsolute, relative, resolve, sep } from 'node:path
 import { openSequence, stateSequence, TOOL_SAVE_REQUEST, toolSaveReply, type ToolOpen } from 'dor-tools-lib/osc';
 import { editableImageType, fileViewerFormat, type FileFormat } from './file-viewer-format.js';
 import { announceViewer, contentType, HttpError, isInsideRoot, openRegularFile, pathSegments, readBody, readJsonBody, reply, startCapabilityViewer } from './viewer-server.js';
-import { editorPages, HOST_SAVE_ROUTE, HOST_STATE_ROUTE, hostPaths } from './host-save.js';
+import { editorPages, HOST_SAVE_ROUTE } from './host-save.js';
 import { EDITOR_CSP } from './editor-page.js';
 import { editorKind, editorRoutes, imagesRoute, storePath, TEXT_BOUND } from './editor-routes.js';
 import { openImage } from './markdown-images.js';
@@ -99,7 +99,7 @@ async function stream(req: IncomingMessage, res: ServerResponse, resource: Resou
  *
  * `formatOf` is the handler's (`BuiltinHandler.format`): `builtin:code`'s
  * serves every textual format as source. */
-export async function startFileViewer(input: string, { onDirty = () => {}, onOpen = () => {}, formatOf = fileViewerFormat }: { onDirty?: (dirty: boolean) => void; onOpen?: (open: ToolOpen) => void; formatOf?: (path: string) => FileFormat | null } = {}): Promise<{ port: number; path: string; save?: string; state?: string; target: string; editable: boolean; close(): Promise<void> }> {
+export async function startFileViewer(input: string, { onDirty = () => {}, onOpen = () => {}, formatOf = fileViewerFormat }: { onDirty?: (dirty: boolean) => void; onOpen?: (open: ToolOpen) => void; formatOf?: (path: string) => FileFormat | null } = {}): Promise<{ port: number; path: string; save?: string; target: string; editable: boolean; close(): Promise<void> }> {
   const { path: target } = await localRealpath(input);
   const format = formatOf(target);
   if (!format) throw new Error('unsupported file format; configure a user Tool association');
@@ -173,11 +173,10 @@ export async function startFileViewer(input: string, { onDirty = () => {}, onOpe
         catch { throw new HttpError(400); }
         // A granted file's exact key cannot traverse, whatever its name holds.
         if (!resources.has(route) && !pathSegments(route)) throw new HttpError(403);
-        // Exactly the paths the guard admits without an Origin.
-        const fromHost = req.url === `${prefix}${HOST_SAVE_ROUTE}` ? 'save' : req.url === `${prefix}${HOST_STATE_ROUTE}` ? 'state' : null;
-        if (req.method === 'POST' && fromHost) {
+        // Exactly the path the guard admits without an Origin.
+        if (req.method === 'POST' && req.url === `${prefix}${HOST_SAVE_ROUTE}`) {
           if ((await readJsonBody(req, 1024) as { v?: unknown } | null)?.v !== TOOL_SAVE_REQUEST.v) throw new HttpError(400);
-          reply(res, 200, toolSaveReply(await pages.request(fromHost)), 'application/json');
+          reply(res, 200, toolSaveReply(await pages.request()), 'application/json');
           return;
         }
         const closed = new AbortController();
@@ -204,8 +203,7 @@ export async function startFileViewer(input: string, { onDirty = () => {}, onOpe
         } finally { await image.file.close(); }
       },
     });
-    return { port: viewer.port, path: `${viewer.prefix}${editable ? 'view' : `file/${encodeURIComponent(basename(target))}`}`,
-      ...editable && hostPaths(viewer.prefix), target, editable, close: viewer.close };
+    return { port: viewer.port, path: `${viewer.prefix}${editable ? 'view' : `file/${encodeURIComponent(basename(target))}`}`, save: editable ? `${viewer.prefix}${HOST_SAVE_ROUTE}` : undefined, target, editable, close: viewer.close };
   } catch (error) { await closeFiles(); throw error; }
 }
 

@@ -3,10 +3,6 @@ import { HttpError } from './viewer-http.js';
 
 /** The route a viewer announces as its `save` path, under its capability prefix. */
 export const HOST_SAVE_ROUTE = 'host-save';
-/** The route a viewer announces as its `state` path, which only reports. */
-export const HOST_STATE_ROUTE = 'host-state';
-/** The paths a viewer whose URLs sit under `prefix` announces as `save` and `state`. */
-export const hostPaths = (prefix: string) => ({ save: `${prefix}${HOST_SAVE_ROUTE}`, state: `${prefix}${HOST_STATE_ROUTE}` });
 /** The route a page polls to be asked to save. */
 export const SAVE_POLL_ROUTE = 'save-poll';
 /** A page's id: 128 random bits, as `pageId` mints them. */
@@ -81,10 +77,8 @@ export function editorPages(onDirty: (dirty: boolean) => void) {
   const settle = () => { if (round && ![...pages.values()].some(page => page.ask !== undefined)) round.finish(); };
 
   return {
-    /** The host's request at its `kind`'s route. A state request reads the
-     * pages' union, never saving; a save request in flight shares itself. */
-    request(kind: 'save' | 'state' = 'save'): Promise<ToolSaveReply> {
-      if (kind === 'state') return Promise.resolve({ dirty: anyDirty() });
+    /** The host's request; a second request while one is in flight shares it. */
+    request(): Promise<ToolSaveReply> {
       if (round) return round.reply;
       if (![...pages.values()].some(page => page.dirty || page.poll)) return Promise.resolve({ dirty: false });
       let resolve!: (reply: ToolSaveReply) => void;

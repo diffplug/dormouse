@@ -4,8 +4,8 @@
  *
  * Host-parsed live events and renderer-parsed raw replay feed this store
  * through `recordToolEvents` in `./tool-events.ts`.
- * Renderer state: the save and state endpoints kept here only match a reply
- * to its run; the PTY owner's `ToolLaunchLatch` holds the ones the host POSTs to.
+ * Renderer state: the save endpoint kept here only matches a save reply to
+ * its run; the PTY owner's `ToolLaunchLatch` holds the one the host POSTs to.
  *
  * **Recording is not acting.** An announcement from an ordinary terminal lands
  * here and does nothing — only a tool-designated Session reads it, and even
@@ -13,16 +13,16 @@
  * creates surfaces.
  */
 import type { ToolAnnounce } from 'dor-tools-lib/osc';
-import { announcedEndpoints, type ToolEndpointKind, type ToolEndpoints, type ToolEndpoint } from './tool-endpoint';
+import { announcedSaveEndpoint, type ToolSaveEndpoint } from './tool-save-endpoint';
 
-const announces = new Map<string, { announce: ToolAnnounce; endpoints: ToolEndpoints }>();
+const announces = new Map<string, { announce: ToolAnnounce; saveEndpoint: ToolSaveEndpoint | null }>();
 const listeners = new Set<(id: string) => void>();
 
 /** Last-write-wins: the announcement is re-emittable, so a tool that changes
  *  its port or its name simply says so again. */
 export function recordToolAnnounce(id: string, announce: ToolAnnounce): void {
   const previous = announces.get(id);
-  announces.set(id, { announce, endpoints: announcedEndpoints(previous?.endpoints, announce) });
+  announces.set(id, { announce, saveEndpoint: announcedSaveEndpoint(previous?.saveEndpoint ?? null, announce) });
   // The serving poll retries an unchanged destination; only a new one is news.
   if ((previous?.announce.port ?? null) === announce.port && previous?.announce.path === announce.path) return;
   for (const listener of listeners) listener(id);
@@ -45,8 +45,8 @@ export function getToolAnnounce(id: string): ToolAnnounce | null {
   return announces.get(id)?.announce ?? null;
 }
 
-export function getToolEndpoint(id: string, kind: ToolEndpointKind): ToolEndpoint | null {
-  return announces.get(id)?.endpoints[kind] ?? null;
+export function getToolSaveEndpoint(id: string): ToolSaveEndpoint | null {
+  return announces.get(id)?.saveEndpoint ?? null;
 }
 
 /** Test seam. */

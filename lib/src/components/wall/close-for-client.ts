@@ -11,8 +11,6 @@ export interface CloseForClientDeps {
   transferRefusal(): string | null;
   /** Running aux terminal work, which also shows at the computer. */
   auxRefusal(): Promise<string | null>;
-  /** Asks the Tool its unsaved state first (`refreshToolsDirty`), which a report may not have delivered. */
-  refresh(): Promise<void>;
   /** The state the close leaves behind, read after the aux terminal's answer. */
   needsConfirm(): boolean;
   isDirty(): boolean;
@@ -42,7 +40,6 @@ export async function closeForClient(
   if (transferring) return { outcome: 'refused', message: transferring };
   const aux = await deps.auxRefusal();
   if (aux) return { outcome: 'refused', message: aux };
-  await deps.refresh();
   if (deps.gone()) return { outcome: 'closed' };
   if (!confirmed && deps.needsConfirm()) return { outcome: 'confirm' };
   const dirty = deps.isDirty();

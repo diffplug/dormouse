@@ -14,7 +14,7 @@ import { revealWorkspaceTab, workspaceTabElement } from './workspace-tab-element
 import { collapseWorkspace, restoreWorkspaceMotion, workspaceIsCollapsed } from './workspace-motion';
 import { ExternalLinkModalHost } from './ExternalLinkModalHost';
 import { ToolEditorCloseModalHost } from './ToolEditorCloseModalHost';
-import { confirmToolEditorsClose, refreshToolsDirty, saveToolEditor, toolEditorLabel, UNSAVED_TOOL_REFUSAL } from '../lib/tool-editor';
+import { confirmToolEditorsClose, saveToolEditor, toolEditorLabel, UNSAVED_TOOL_REFUSAL } from '../lib/tool-editor';
 import type { SurfaceCloseResult } from 'remote-lib-common';
 import { registerClientCloser, type ClientCloseConsent } from '../remote/burrow/client-close';
 import { closeForClient } from './wall/close-for-client';
@@ -723,11 +723,8 @@ export function Wall({
     try {
       const refused = await auxRefusal(id);
       if (refused) { revealRefusal(id, refused); return refused; }
-      // A Tool asked first can answer dirty though its report has not arrived.
-      const asking = editors === 'ask' ? refreshToolsDirty([id]) : null;
-      if (asking) await asking;
       if (isToolDirty(id, lath.getMeta(id)?.params)
-        && !(editors === 'ask' ? await confirmToolEditorsClose([id], false) : editors.includes(id))) return UNSAVED_TOOL_REFUSAL;
+        && !(editors === 'ask' ? await confirmToolEditorsClose([id]) : editors.includes(id))) return UNSAVED_TOOL_REFUSAL;
       const transferring = transferRefusal(id);
       if (transferring) return transferring;
       const late = stillRefused?.();
@@ -756,7 +753,6 @@ export function Wall({
         if (refused) revealRefusal(id, refused);
         return refused;
       },
-      refresh: async () => { await refreshToolsDirty([id]); },
       needsConfirm: () => closeKind(id, lath.getMeta(id)?.params) === 'confirm',
       isDirty: () => isToolDirty(id, lath.getMeta(id)?.params),
       label: () => toolEditorLabel(id),

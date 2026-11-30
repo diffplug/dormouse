@@ -13,7 +13,7 @@ import {
 import { ERROR_CSP, errorViewerPage } from "dor-tools-builtin/error-viewer-page";
 import { builtinHandler, editableImageType, fileViewerFormat, VIEW_ERROR_ARGV, viewerTitle } from "dor-tools-builtin/file-viewer-format";
 import { FOLDER_BODY_LIMIT, FOLDER_CSP, folderViewerPage } from "dor-tools-builtin/folder-viewer-page";
-import { editorPages, hostPaths, type EditorPages } from "dor-tools-builtin/host-save";
+import { editorPages, HOST_SAVE_ROUTE, type EditorPages } from "dor-tools-builtin/host-save";
 import { imageEditability } from "dor-tools-builtin/image-editability";
 import { IMAGE_CSP, type SizeBound } from "dor-tools-builtin/image-format";
 import { HttpError, mediaType, parseJsonBody, pathSegments, viewerHeaders } from "dor-tools-builtin/viewer-http";
@@ -54,7 +54,7 @@ type Viewer = { terminalId: string } & (
 const CSP: Record<Viewer["kind"], string> = { editor: EDITOR_CSP, folder: FOLDER_CSP, error: ERROR_CSP };
 
 /** A started viewer: the token its URLs carry, and what `serveSequence` announces. */
-export interface ViewerAnnouncement { token: string; path: string; save?: string; state?: string; target: string }
+export interface ViewerAnnouncement { token: string; path: string; save?: string; target: string }
 
 type Reply = EditorReply & { status: number };
 const reply = (status: number, body: string | Uint8Array, type: string): Reply => ({ status, body, type });
@@ -126,17 +126,17 @@ export class PlaygroundViewers {
     return this.add({ terminalId, kind: "editor", editor, root, routes, pages }, "view", target);
   }
 
-  /** The host's save or state request (`PlatformAdapter.saveTool`) to the editor
-   * `id` announced at `path`, answered in this window as the Node viewer answers
-   * it over HTTP: the path's token names the viewer, which must be that run's. */
-  async hostRequest({ id, path, kind }: ToolSaveRequest): Promise<ToolSaveResult> {
-    // Only the exact path announced for `kind` matches.
+  /** The host's save request (`PlatformAdapter.saveTool`) to the editor `id`
+   * announced at `path`, answered in this window as the Node viewer answers it
+   * over HTTP: the path's token names the viewer, which must be that run's. */
+  async hostRequest({ id, path }: ToolSaveRequest): Promise<ToolSaveResult> {
+    // Only the exact path announced matches.
     const token = path.slice(VIEWER_SCOPE.length).split("/", 1)[0];
     const viewer = this.viewers.get(token);
-    if (viewer?.kind !== "editor" || viewer.terminalId !== id || path !== hostPaths(`${VIEWER_SCOPE}${token}/`)[kind]) {
+    if (viewer?.kind !== "editor" || viewer.terminalId !== id || path !== `${VIEWER_SCOPE}${token}/${HOST_SAVE_ROUTE}`) {
       return { saved: false, error: "The Tool no longer offers this save endpoint." };
     }
-    const reply = await viewer.pages.request(kind);
+    const reply = await viewer.pages.request();
     // Through the wire's own reader, so an error is bounded and control-stripped as an HTTP reply's is.
     return toolSaveResult(parseToolSaveReply(toolSaveReply(reply))!);
   }
@@ -149,7 +149,7 @@ export class PlaygroundViewers {
     const token = crypto.randomUUID();
     this.viewers.set(token, viewer);
     const prefix = `${VIEWER_SCOPE}${token}/`;
-    return { token, path: `${prefix}${page}`, ...viewer.kind === "editor" && hostPaths(prefix), target };
+    return { token, path: `${prefix}${page}`, ...viewer.kind === "editor" && { save: `${prefix}${HOST_SAVE_ROUTE}` }, target };
   }
 
   /** The answer for one request to `token`'s viewer, or null when this window has none. */

@@ -13,7 +13,7 @@ import {
   type TerminalProtocolEvent,
 } from '../lib/terminal-protocol';
 import type { TerminalSemanticEvent } from '../lib/terminal-state';
-import type { ToolEndpointKind, ToolEndpoint } from '../lib/tool-endpoint';
+import type { ToolSaveEndpoint } from '../lib/tool-save-endpoint';
 import { ToolLaunchLatch } from '../lib/tool-launch-latch';
 import { outputPaints } from '../lib/terminal-controls';
 import { stripPassiveMouseReportsFromInput } from '../lib/terminal-report-filter';
@@ -52,8 +52,7 @@ export interface OwnerPtyStream extends ProcessedPtyStream {
   /** The host is typing `typed` into this PTY generation to run it: that run
    *  alone may make OSC 367 `open` requests (`ToolLaunchLatch`). */
   armLaunch(typed: string): void;
-  /** The launched run's announced `save` or `state` endpoint (`ToolLaunchLatch`). */
-  getEndpoint(kind: ToolEndpointKind): ToolEndpoint | null;
+  getSaveEndpoint(): ToolSaveEndpoint | null;
   /** Output Dormouse writes as chrome — the website tutorial's runner frames:
    *  parsed and rendered like any read, never counted as the program working. */
   writeChrome(raw: string): void;
@@ -86,7 +85,7 @@ export function createOwnerPtyStream(id: string, options: OwnerPtyStreamOptions)
     },
   });
   return Object.assign(stream, {
-    getEndpoint: (kind: ToolEndpointKind) => launch.endpoint(kind),
+    getSaveEndpoint: () => launch.saveEndpoint,
     armLaunch: (typed: string) => launch.arm(typed),
     writeChrome(raw: string) {
       chrome = true;

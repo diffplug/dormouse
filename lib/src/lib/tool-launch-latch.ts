@@ -1,9 +1,9 @@
-import { announcedEndpoints, type ToolEndpointKind, type ToolEndpoints, type ToolEndpoint } from './tool-endpoint';
+import { announcedSaveEndpoint, type ToolSaveEndpoint } from './tool-save-endpoint';
 import { isReportedCommandLine } from './osc-sanitize';
 import type { TerminalProtocolEvent } from './terminal-protocol';
 
 /**
- * Which OSC 367 opens and save and state offers the PTY owner admits
+ * Which OSC 367 opens and save offers the PTY owner admits
  * (`docs/specs/dor-tool.md` -> OSC 367): only those made during the run the
  * host itself launched there. Dormouse arms it as it types a command line into
  * the PTY (`WritePtyOptions.launch`); the next command start is that run if the
@@ -22,8 +22,8 @@ export class ToolLaunchLatch {
   #running = false;
 
   /** Set by the launched run's announcements; reset at each start. */
-  #endpoints: ToolEndpoints = { save: null, state: null };
-  endpoint(kind: ToolEndpointKind): ToolEndpoint | null { return this.#running ? this.#endpoints[kind] : null; }
+  #saveEndpoint: ToolSaveEndpoint | null = null;
+  get saveEndpoint() { return this.#running ? this.#saveEndpoint : null; }
 
   /** The host typed `typed` into this PTY, its Enter included or not. */
   arm(typed: string): void {
@@ -39,7 +39,7 @@ export class ToolLaunchLatch {
     return events.filter((event) => {
       if (event.kind === 'toolOpen') return this.#running;
       if (event.kind === 'toolAnnounce' && this.#running) {
-        this.#endpoints = announcedEndpoints(this.#endpoints, event.announce);
+        this.#saveEndpoint = announcedSaveEndpoint(this.#saveEndpoint, event.announce);
       }
       if (event.kind !== 'semantic') return true;
       switch (event.event.type) {
@@ -47,7 +47,7 @@ export class ToolLaunchLatch {
           this.#line = event.event.commandLine;
           break;
         case 'commandStart':
-          this.#endpoints = { save: null, state: null };
+          this.#saveEndpoint = null;
           this.#running = this.#launched !== null && isReportedCommandLine(this.#line, this.#launched);
           this.#launched = null;
           this.#line = null;

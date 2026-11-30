@@ -182,19 +182,18 @@ describe("PlaygroundViewers", () => {
       .toEqual({ text: SNAPSHOT_FILES["README.md"], version: sha256(SNAPSHOT_FILES["README.md"]), name: "README.md", editing: "rich" });
   });
 
-  it("answers the host's state and save requests in the window: a dirty page's Save writes the file through its poll", async () => {
+  it("answers the host's save request in the window: a dirty page's Save writes the file through its poll", async () => {
     const { fs, viewers, open } = harness();
     const viewer = open("__view-file", [README]);
-    expect([viewer.save, viewer.state]).toEqual([`/playground-fs/${viewer.token}/host-save`, `/playground-fs/${viewer.token}/host-state`]);
-    const ask = (kind: "save" | "state", path = kind === "save" ? viewer.save! : viewer.state!, id = "t1") => viewers.hostRequest({ id, port: 1, path, kind });
-    expect(await ask("state")).toEqual({ saved: true });
+    expect(viewer.save).toBe(`/playground-fs/${viewer.token}/host-save`);
+    const ask = (path = viewer.save!, id = "t1") => viewers.hostRequest({ id, port: 1, path });
+    expect(await ask()).toEqual({ saved: true });
     await viewer.handle(post("state", { page: PAGE, dirty: true }));
-    expect(await ask("state")).toEqual({ saved: false, error: "The Tool still reports unsaved changes.", dirty: true });
-    for (const refused of [ask("save", viewer.state!), ask("state", viewer.save!), ask("save", viewer.save!, "t2"), ask("save", "/playground-fs/nope/host-save")]) {
+    for (const refused of [ask(viewer.save!, "t2"), ask("/playground-fs/nope/host-save"), ask(`/playground-fs/${viewer.token}/view`)]) {
       expect(await refused).toEqual({ saved: false, error: "The Tool no longer offers this save endpoint." });
     }
     // The page's poll is asked to save, saves as it would, and reports the outcome.
-    const saving = ask("save");
+    const saving = ask();
     const poll = JSON.parse(await text(await viewer.handle(post("save-poll", { page: PAGE }))));
     expect(poll).toEqual({ save: expect.any(Number) });
     const { version } = JSON.parse(await text(await viewer.handle(get("source"))));

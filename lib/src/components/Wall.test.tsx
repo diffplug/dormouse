@@ -43,7 +43,6 @@ import { clearTerminalActivity, setTerminalActivity } from '../lib/session-activ
 import { createAlertEpisode } from '../lib/alert-episode';
 import { resetTerminalPaneState, setTerminalUserTitle } from '../lib/terminal-state-store';
 import { recordToolDirty, resetToolDirty } from '../lib/tool-dirty-store';
-import { recordToolAnnounce, resetToolAnnounces } from '../lib/tool-announce-store';
 import { cancelEditorClose, confirmToolEditorsClose, getEditorClosePrompt, UNSAVED_TOOL_REFUSAL } from '../lib/tool-editor';
 import { setWindowLabel } from '../lib/workspace-store';
 import { clearExternalLinkConfirmation, requestExternalLinkConfirmation } from '../lib/external-link-confirmation';
@@ -158,25 +157,6 @@ describe('Wall on the Lath engine', () => {
     expect(getEditorClosePrompt()).toBeNull();
   });
 
-  it('dor kill asks a Tool that announced state first, and refuses one that answers dirty', async () => {
-    const saveTool = vi.fn(async () => ({ saved: false as const, error: 'unsaved', dirty: true }));
-    Object.assign(fake, { saveTool });
-    await act(async () => root.render(<Wall initialPaneIds={['surface:a']} initialDoors={[{
-      id: 'surface:tool-door', title: 'storybook', component: 'tool', tabComponent: 'tool',
-      params: { surfaceType: 'tool', command: 'pnpm storybook', cwd: '/repo', toolName: 'storybook', toolRender: 'iframe', toolPort: 'announced' },
-    }]} />));
-    await flush();
-    await act(async () => {
-      recordToolAnnounce('surface:tool-door', { port: 5173, save: '/t/save', state: '/t/state', name: null, key: null, dehydrate: false, persist: null });
-      recordToolDirty('surface:tool-door', false);
-    });
-    try {
-      expect(await dispatchKill('surface:tool-door')).toEqual({ ok: false, error: UNSAVED_TOOL_REFUSAL });
-      expect(saveTool).toHaveBeenCalledWith({ id: 'surface:tool-door', port: 5173, path: '/t/state', kind: 'state' });
-      expect(getEditorClosePrompt()).toBeNull();
-    } finally { resetToolAnnounces(); }
-  });
-
   it('names a dirty Tool in the close prompt by its target, else its title, with no frame mounted', async () => {
     await act(async () => root.render(<Wall initialPaneIds={['surface:a']} initialDoors={[{
       id: 'surface:file-door', title: 'file', component: 'tool', tabComponent: 'tool',
@@ -222,25 +202,6 @@ describe('Wall on the Lath engine', () => {
       await flush();
       expect(await answerClientClose({ surfaceId: 'surface:a', confirmed: true, unsaved: 'discard' })).toEqual([{ outcome: 'refused', message: TERMINAL_CLOSE_REFUSAL }]);
       expect(getWallHandle(DEFAULT_WORKSPACE_ID)!.surfaceIds()).toContain('surface:a');
-    });
-
-    it('asks a Tool that announced state first, answering unsaved for edits its report has not delivered', async () => {
-      const saveTool = vi.fn(async () => ({ saved: false as const, error: 'unsaved', dirty: true }));
-      Object.assign(fake, { saveTool });
-      await act(async () => root.render(<Wall initialPaneIds={['surface:a']} initialDoors={[{
-        id: TOOL_ID, title: 'storybook', component: 'tool', tabComponent: 'tool',
-        params: { surfaceType: 'tool', command: 'pnpm storybook', cwd: '/repo', toolName: 'storybook', toolRender: 'iframe', toolPort: 'announced' },
-      }]} />));
-      await flush();
-      await act(async () => {
-        recordToolAnnounce(TOOL_ID, { port: 5173, save: '/t/save', state: '/t/state', name: null, key: null, dehydrate: false, persist: null });
-        recordToolDirty(TOOL_ID, false);
-      });
-      try {
-        expect(await answerClientClose({ surfaceId: TOOL_ID, confirmed: true })).toEqual([{ outcome: 'unsaved', label: 'storybook' }]);
-        expect(saveTool).toHaveBeenCalledWith({ id: TOOL_ID, port: 5173, path: '/t/state', kind: 'state' });
-        expect(stillThere()).toBe(true);
-      } finally { resetToolAnnounces(); }
     });
 
     it('keeps edits made after it read the Tool clean', async () => {

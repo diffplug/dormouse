@@ -15,8 +15,6 @@ import { _reopenRecordsForTesting, _resetReopenStackForTesting, popReopenRecord,
 import { DEFAULT_WORKSPACE_ID } from '../../lib/session-types';
 import * as terminalRegistry from '../../lib/terminal-registry';
 import { recordToolDirty, resetToolDirty } from '../../lib/tool-dirty-store';
-import { recordToolAnnounce, resetToolAnnounces } from '../../lib/tool-announce-store';
-import { decideEditorClose, getEditorClosePrompt } from '../../lib/tool-editor';
 import { mountWallHarness, type WallHarness } from './wall-test-utils';
 import { getWallHandle } from './wall-handles';
 import { reopenClosed } from './reopen';
@@ -170,47 +168,6 @@ describe('Reopen', () => {
     } finally {
       terminalRegistry.removeTerminalPaneState('surface:viewer');
       resetToolDirty();
-    }
-  });
-
-  it('asks a clean built-in viewer that announced state before closing it, and prompts when it answers dirty', async () => {
-    const params = { surfaceType: 'tool', command: 'dor __view-file /repo/README.md', toolArgv: ['dor', '__view-file', '/repo/README.md'], cwd: '/repo', toolScope: 'builtin', toolName: 'file', toolTarget: '/repo/README.md', toolRender: 'iframe', toolPort: 'announced' };
-    const saveTool = vi.fn(async () => ({ saved: false as const, error: 'unsaved', dirty: true }));
-    setPlatform(Object.assign(new FakePtyAdapter(), { saveTool }));
-    await act(async () => harness.root.render(<Wall
-      restoredLathLayout={{
-        version: 1,
-        tree: { root: { kind: 'split', dir: 'row', children: [
-          { node: { kind: 'leaf', id: 'surface:a' }, weight: 0.5 },
-          { node: { kind: 'leaf', id: 'surface:viewer' }, weight: 0.5 },
-        ] } },
-        leafMeta: {
-          'surface:a': { component: 'terminal', tabComponent: 'terminal', title: 'shell' },
-          'surface:viewer': { component: 'tool', tabComponent: 'tool', title: 'README.md', params },
-        },
-      }}
-      initialMode="command"
-    />));
-    await harness.flush();
-    act(() => {
-      terminalRegistry.applyTerminalSemanticEvents('surface:viewer', [{ type: 'commandLine', commandLine: params.command }, { type: 'commandStart' }]);
-      recordToolAnnounce('surface:viewer', { port: 5173, save: '/t/host-save', state: '/t/host-state', name: null, key: null, dehydrate: false, persist: null });
-      // Its edits' report is still on its way.
-      recordToolDirty('surface:viewer', false);
-    });
-    try {
-      await act(async () => {
-        harness.container.querySelector<HTMLButtonElement>('[data-lath-leaf="surface:viewer"] button[aria-label="Kill"]')!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-      });
-      await harness.flush();
-      expect(saveTool).toHaveBeenCalledWith({ id: 'surface:viewer', port: 5173, path: '/t/host-state', kind: 'state' });
-      expect(getEditorClosePrompt()?.items.map(({ id }) => id)).toEqual(['surface:viewer']);
-      expect(leafIds()).toEqual(['surface:a', 'surface:viewer']);
-      await act(async () => { await decideEditorClose('cancel'); });
-    } finally {
-      terminalRegistry.removeTerminalPaneState('surface:viewer');
-      resetToolDirty();
-      resetToolAnnounces();
     }
   });
 

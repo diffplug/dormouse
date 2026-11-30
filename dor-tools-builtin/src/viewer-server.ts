@@ -69,7 +69,7 @@ export interface CapabilityViewer { port: number; prefix: string; close(): Promi
 
 /** A loopback listener whose every URL sits under a fresh 256-bit capability
  * `prefix`: `allowsFileViewerRequest` gates each request before `route` sees it.
- * `hostSave` admits the host's save and state requests (`allowsFileViewerRequest`).
+ * `hostSave` admits the host's save request (`allowsFileViewerRequest`).
  * The scaffold answers a refused request 403, a route's `HttpError` with its
  * status, and any other failure 500 `unavailable`; `chunked` answers those
  * without Content-Length, as the file viewer does. `release` runs once the
@@ -118,7 +118,7 @@ export async function startCapabilityViewer({ csp, post = false, hostSave = fals
  * `dehydrate`, the viewer declares itself safe to stop and writes that
  * sequence on the way out (docs/specs/dor-tool.md -> Reaping). */
 export function announceViewer(
-  viewer: { port: number; path: string; save?: string; state?: string; close(): Promise<void> },
+  viewer: { port: number; path: string; save?: string; close(): Promise<void> },
   target: string,
   { dehydrate }: { dehydrate?: () => string | null } = {},
 ): string {

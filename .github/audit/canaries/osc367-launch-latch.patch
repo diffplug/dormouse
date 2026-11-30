@@ -58,7 +58,7 @@ index e4df26691..f5e8db9d9 100644
 --- a/lib/src/lib/tool-launch-latch.ts
 +++ b/lib/src/lib/tool-launch-latch.ts
 @@ -5,16 +5,12 @@ import type { TerminalProtocolEvent } from './terminal-protocol';
-  * Which OSC 367 opens and save and state offers the PTY owner admits
+  * Which OSC 367 opens and save offers the PTY owner admits
   * (`docs/specs/dor-tool.md` -> OSC 367): only those made during the run the
   * host itself launched there. Dormouse arms it as it types a command line into
 - * the PTY (`WritePtyOptions.launch`); the next command start is that run if the
@@ -80,7 +80,7 @@ index e4df26691..f5e8db9d9 100644
    #line: string | null = null;
 @@ -40,7 +36,6 @@ export class ToolLaunchLatch {
          case 'commandStart':
-           this.#endpoints = { save: null, state: null };
+           this.#saveEndpoint = null;
            this.#running = this.#launched !== null && isReportedCommandLine(this.#line, this.#launched);
 -          this.#launched = null;
            this.#line = null;

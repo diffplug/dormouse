@@ -1,7 +1,6 @@
 /** @vitest-environment jsdom */
 import { afterEach, expect, it, vi } from 'vitest';
-import { cancelEditorClose, confirmToolEditorsClose, decideEditorClose, getEditorClosePrompt, refreshToolsDirty, saveToolEditor, withToolEditorConsent } from './tool-editor';
-import { TOOL_STATE_TIMEOUT_MS } from './platform/tool-types';
+import { cancelEditorClose, confirmToolEditorsClose, decideEditorClose, getEditorClosePrompt, saveToolEditor } from './tool-editor';
 import { getToolDirty, recordToolDirty, resetToolDirty } from './tool-dirty-store';
 import { clearToolAnnounce, getToolAnnounce, recordToolAnnounce, resetToolAnnounces } from './tool-announce-store';
 import { forgetToolReports } from './tool-events';
@@ -27,7 +26,7 @@ function host() {
   return { asked, saveTool };
 }
 /** A dirty Tool that announced port 5173 and, by default, `save` there. */
-function announcedTool(id = 'file', announce: { save?: string; state?: string; port?: number | null } = { save: '/tok/save' }) {
+function announcedTool(id = 'file', announce: { save?: string; port?: number | null } = { save: '/tok/save' }) {
   recordToolAnnounce(id, { port: 5173, name: null, key: null, dehydrate: false, persist: null, ...announce });
   recordToolDirty(id, true);
 }
@@ -39,7 +38,7 @@ it('saves an announced, serving Tool through the host and closes on its clean an
   const close = confirmToolEditorsClose(['file']);
   const save = decideEditorClose('save');
   await flush();
-  expect(asked.map(({ request }) => request)).toEqual([{ id: 'file', port: 5173, path: '/tok/save', kind: 'save' }]);
+  expect(asked.map(({ request }) => request)).toEqual([{ id: 'file', port: 5173, path: '/tok/save', }]);
   asked[0].answer({ saved: true });
   await save;
   expect(getToolDirty('file')).toBe(false);
@@ -127,66 +126,4 @@ it.each(['repeated dirty', 'clean then dirty'])('keeps the close prompt open for
   expect(getEditorClosePrompt()?.error).toMatch(/New edits/);
   await decideEditorClose('cancel');
   expect(await close).toBe(false);
-});
-
-/** A Tool that announced `state`, last reported `dirty`. */
-function stateTool(dirty: boolean | null, id = 'file') {
-  recordToolAnnounce(id, { port: 5173, save: '/tok/save', state: '/tok/state', name: null, key: null, dehydrate: false, persist: null });
-  recordToolDirty(id, dirty);
-}
-
-it('a close asks a Tool that announced state first, and prompts for edits its report has not delivered', async () => {
-  const { asked } = host();
-  stateTool(false);
-  const close = confirmToolEditorsClose(['file']);
-  await flush();
-  expect(asked.map(({ request }) => request)).toEqual([{ id: 'file', port: 5173, path: '/tok/state', kind: 'state' }]);
-  expect(getEditorClosePrompt()).toBeNull();
-  asked[0].answer({ saved: false, error: 'The Tool still reports unsaved changes.', dirty: true });
-  await flush();
-  expect(getToolDirty('file')).toBe(true);
-  expect(getEditorClosePrompt()?.items.map(({ id }) => id)).toEqual(['file']);
-  await decideEditorClose('cancel'); expect(await close).toBe(false);
-
-  // A consent-gated action (a reload, a renderer change) asks as well.
-  recordToolDirty('file', false);
-  const action = vi.fn();
-  withToolEditorConsent('file', action);
-  expect(action).not.toHaveBeenCalled();
-  await flush();
-  asked[1].answer({ saved: true });
-  await flush();
-  expect(action).toHaveBeenCalledOnce();
-});
-
-it('a failed or unanswered ask keeps the state the store holds', async () => {
-  vi.useFakeTimers();
-  try {
-    const { asked } = host();
-    stateTool(false);
-    const failed = refreshToolsDirty(['file'])!;
-    asked[0].answer({ saved: false, error: 'The Tool could not be reached to save.' });
-    await failed;
-    expect(getToolDirty('file')).toBe(false);
-    const unanswered = refreshToolsDirty(['file'])!;
-    await vi.advanceTimersByTimeAsync(TOOL_STATE_TIMEOUT_MS);
-    await unanswered;
-    asked[1].answer({ saved: false, error: 'late', dirty: true });
-    await vi.advanceTimersByTimeAsync(0);
-    expect(getToolDirty('file')).toBe(false);
-    // Nothing to ask is no wait at all: no announced state, or a Tool the store holds dirty already.
-    expect(refreshToolsDirty(['other'])).toBeNull();
-    recordToolDirty('file', true);
-    expect(refreshToolsDirty(['file'])).toBeNull();
-  } finally { vi.useRealTimers(); }
-});
-
-it('a clean answer never clears the store, not even a dirty report that arrived during the ask', async () => {
-  const { asked } = host();
-  stateTool(false);
-  const refreshing = refreshToolsDirty(['file'])!;
-  recordToolDirty('file', true);
-  asked[0].answer({ saved: true });
-  await refreshing;
-  expect(getToolDirty('file')).toBe(true);
 });

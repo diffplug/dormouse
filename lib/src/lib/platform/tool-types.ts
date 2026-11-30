@@ -10,7 +10,6 @@ import type { BrowserViewportConfig, BrowserViewportSetting } from 'dor-lib-comm
 import { hasShellInputControls } from 'dor/commands/shell-quote';
 import { openPortRequestTimeoutMs } from './types';
 import { isRecord } from '../is-record';
-import type { ToolEndpointKind } from '../tool-endpoint';
 import type { ToolSaveReply } from 'dor-tools-lib/osc';
 import type { OpenHandlersRequest, OpenHandlersResponse, ToolListRequest, ToolListResponse, ToolOrigin } from 'dor/commands/types';
 
@@ -109,10 +108,9 @@ export type ToolControlResult =
   | { status: 'list'; listing: ToolListResponse }
   | { status: 'open-handlers'; handlers: OpenHandlersResponse };
 
-/** The `saveTool` request: the Session whose Tool to ask, the port it
- *  announced, and its announced path of `kind`: `save` to save, `state` only
- *  to read whether it is dirty. The host re-checks all four before any request. */
-export interface ToolSaveRequest { id: string; port: number; path: string; kind: ToolEndpointKind }
+/** The `saveTool` request: the Session whose Tool to save, the port it
+ *  announced, and its announced `save` path. The host re-checks all three before any request. */
+export interface ToolSaveRequest { id: string; port: number; path: string }
 
 /** Saved, or why not. `dirty` is the Tool's own answer when it gave a valid
  *  one, which the renderer records at once. */
@@ -124,10 +122,6 @@ export const toolSaveResult = (reply: ToolSaveReply): ToolSaveResult => reply.er
 
 /** The host's whole-exchange deadline for a Tool's save reply. */
 export const TOOL_SAVE_TIMEOUT_MS = 15_000;
-/** The renderer's whole deadline for a state request, ownership scan and IPC
- *  included, and the host's for its HTTP exchange; past it the renderer keeps
- *  the dirty state it holds (`refreshToolsDirty`). */
-export const TOOL_STATE_TIMEOUT_MS = 1_000;
 /** How long a webview waits for the host's save answer, so the host's reason
  *  arrives first. Standalone's Rust bridge waits as long (`open_ports_many_timeout` plus the exchange and IPC). */
 export const TOOL_SAVE_BRIDGE_TIMEOUT_MS = openPortRequestTimeoutMs(1) + TOOL_SAVE_TIMEOUT_MS + 5_000;

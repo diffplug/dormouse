@@ -42,7 +42,6 @@ describe('the OSC 367 sequences dor skill tools prints', () => {
         // An invalid path or save path is dropped, not refused: check each survived.
         expect(event.kind === 'toolAnnounce' ? event.announce.path : null).toBe(payload.path);
         expect(event.kind === 'toolAnnounce' ? event.announce.save : null).toBe(payload.save);
-        expect(event.kind === 'toolAnnounce' ? event.announce.state : null).toBe(payload.state);
         break;
       case 'state':
         expect(event).toEqual({ kind: 'toolState', state: { dirty: payload.dirty } });

@@ -834,18 +834,16 @@ describe('the sidecar host', () => {
     expect(opens()).toEqual(['/launched']);
   });
 
-  it('retains save and state offers only for the PTY generation that announced them', () => {
+  it('retains a save offer only for the PTY generation that announced it', () => {
     const id = 'pty-1';
-    const serve = serveSequence({ port: 8000, save: '/save', state: '/state' });
+    const serve = serveSequence({ port: 8000, save: '/save' });
     host.handleCommand('pty:input', { id, data: 'editor\r', launch: true });
     host.onPtyEvent('data', { id, data: '\x1b]633;E;editor\x07\x1b]633;C\x07' + serve });
-    expect(host.getEndpoint(id, 'save')).toEqual({ port: 8000, path: '/save' });
-    expect(host.getEndpoint(id, 'state')).toEqual({ port: 8000, path: '/state' });
+    expect(host.getSaveEndpoint(id)).toEqual({ port: 8000, path: '/save' });
     host.handleCommand('pty:spawn', { id });
-    expect(host.getEndpoint(id, 'save')).toBeNull();
-    expect(host.getEndpoint(id, 'state')).toBeNull();
+    expect(host.getSaveEndpoint(id)).toBeNull();
     host.onPtyEvent('data', { id, data: serve });
-    expect(host.getEndpoint(id, 'state')).toBeNull();
+    expect(host.getSaveEndpoint(id)).toBeNull();
   });
 
   it('removes a killed Session\'s alert state', () => {
