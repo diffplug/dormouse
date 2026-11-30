@@ -477,9 +477,10 @@ export interface PlatformAdapter {
   /** This host stops idle Tools and restarts them with `SpawnPtyOptions.dehydrate`
    *  (`docs/specs/dor-tool.md` -> Reaping). Absent where no process runs. */
   readonly reapsTools?: boolean;
-  /** Ask a Tool's own server to save, at the `save` path it announced. Never
-   *  rejects: a failure is `saved: false`. Absent on a remote Client, whose close
-   *  asks the Burrow; the website playground installs its own. */
+  /** Ask a Tool's own server to save, or only for its state, at the path it
+   *  announced for that `kind`. Never rejects: a failure is `saved: false`.
+   *  Absent on a remote Client, whose close asks the Burrow; the website
+   *  playground installs its own. */
   saveTool?(request: ToolSaveRequest): Promise<ToolSaveResult>;
 
   // The repository holding each local directory, for Workspace auto-naming

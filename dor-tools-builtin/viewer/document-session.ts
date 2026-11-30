@@ -1,6 +1,6 @@
 import { connectToolFrame } from 'dor-tools-lib/frame';
 import type { ToolViewAccess } from 'dor-tools-lib/protocol';
-import { HOST_SAVE_META, pageId, SAVE_POLL_ROUTE } from '../src/host-save';
+import { pageId, SAVE_POLL_ROUTE } from '../src/host-save';
 
 /** What the page shows: whether a document is loaded, has unsaved edits, or is saving. */
 export interface DocumentState { loaded: boolean; dirty: boolean; saving: boolean }
@@ -124,8 +124,9 @@ export function documentSession<Mark, Content = string, Loaded = Content>(editor
   let page = pageId();
   /** The state the viewer should hold, and its delivery while one is under way. */
   let told = false, telling: Promise<void> | null = null;
-  /** Delivers the page's latest state until it lands, one report at a time:
-   * the viewer never clears a page on silence, so a lost report would stick. */
+  /** Delivers the page's latest state until it lands, one report at a time,
+   * showing no error for a failure it recovers from: the viewer never clears a
+   * page on silence, so a lost report would stick. */
   const tell = (dirty: boolean) => {
     told = dirty;
     telling ??= (async () => {
@@ -137,9 +138,9 @@ export function documentSession<Mark, Content = string, Loaded = Content>(editor
   const current = () => editor.mark ? editor.mark() : editor.snapshot().mark;
   // Only a page with a reading position answers the host's frame.
   if (position) connectToolFrame(position);
-  // Where the viewer marks the page, it answers the host's save request
-  // through this page: one poll open at a time, the next carrying the outcome.
-  if (globalThis.document?.querySelector(`meta[name="${HOST_SAVE_META}"]`)) void (async () => {
+  // The viewer answers the host's save request through this page: one poll
+  // open at a time, the next carrying the outcome.
+  void (async () => {
     let outcome = {};
     for (;;) {
       // A failed poll keeps the outcome owed.

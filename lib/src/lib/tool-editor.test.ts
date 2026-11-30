@@ -159,42 +159,34 @@ it('a close asks a Tool that announced state first, and prompts for edits its re
   expect(action).toHaveBeenCalledOnce();
 });
 
-it('a failed or unanswered ask keeps the dirty state the store holds', async () => {
+it('a failed or unanswered ask keeps the state the store holds', async () => {
   vi.useFakeTimers();
   try {
     const { asked } = host();
-    stateTool(true);
+    stateTool(false);
     const failed = refreshToolsDirty(['file'])!;
     asked[0].answer({ saved: false, error: 'The Tool could not be reached to save.' });
     await failed;
-    expect(getToolDirty('file')).toBe(true);
-    recordToolDirty('file', false);
+    expect(getToolDirty('file')).toBe(false);
     const unanswered = refreshToolsDirty(['file'])!;
     await vi.advanceTimersByTimeAsync(TOOL_STATE_TIMEOUT_MS);
     await unanswered;
     asked[1].answer({ saved: false, error: 'late', dirty: true });
     await vi.advanceTimersByTimeAsync(0);
     expect(getToolDirty('file')).toBe(false);
-    // Nothing to ask is no wait at all.
+    // Nothing to ask is no wait at all: no announced state, or a Tool the store holds dirty already.
     expect(refreshToolsDirty(['other'])).toBeNull();
+    recordToolDirty('file', true);
+    expect(refreshToolsDirty(['file'])).toBeNull();
   } finally { vi.useRealTimers(); }
 });
 
-it('a clean answer never clears a dirty store: the prompt still shows', async () => {
+it('a clean answer never clears the store, not even a dirty report that arrived during the ask', async () => {
   const { asked } = host();
-  stateTool(true);
-  const close = confirmToolEditorsClose(['file']);
-  await flush();
-  asked[0].answer({ saved: true });
-  await flush();
-  expect(getToolDirty('file')).toBe(true);
-  expect(getEditorClosePrompt()?.items.map(({ id }) => id)).toEqual(['file']);
-  await decideEditorClose('cancel'); expect(await close).toBe(false);
-  // Nor one reported during the ask.
-  recordToolDirty('file', false);
+  stateTool(false);
   const refreshing = refreshToolsDirty(['file'])!;
   recordToolDirty('file', true);
-  asked[1].answer({ saved: true });
+  asked[0].answer({ saved: true });
   await refreshing;
   expect(getToolDirty('file')).toBe(true);
 });

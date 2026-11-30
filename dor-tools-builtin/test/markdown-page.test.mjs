@@ -31,6 +31,8 @@ async function open(text, { sourceError, act, userAgent } = {}) {
   const dom = new JSDOM(html, { runScripts: 'outside-only', pretendToBeVisual: true, url: 'http://127.0.0.1:1/cap/view', virtualConsole });
   const w = dom.window, posts = [], served = { text, editing: 'rich' };
   w.fetch = async (url, init) => {
+    // The save poll stays open, as the viewer holds it.
+    if (url === 'save-poll') return new Promise(() => {});
     if (init?.method === 'POST') posts.push({ url, body: JSON.parse(init.body) });
     if (url === 'source' && sourceError) return { ok: false, status: 415, text: async () => sourceError };
     const answer = url === 'source' ? { ...served, version: 'v1', name: 'doc.md' } : url === 'save' ? { version: 'v2' } : {};

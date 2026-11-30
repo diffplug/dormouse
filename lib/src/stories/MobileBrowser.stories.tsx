@@ -198,9 +198,6 @@ export const CloseConfirm: Story = {
 export const CloseUnsaved: Story = {
   args: { dialog: { kind: 'unsaved', labels: ['README.md'], onSave: noop, onDiscard: noop, onCancel: noop } },
 };
-export const CloseSaveFailed: Story = {
-  args: { dialog: { kind: 'unsaved', labels: ['README.md'], error: 'New edits arrived while saving. Save again or cancel.', onSave: noop, onDiscard: noop, onCancel: noop } },
-};
 /** The desktop's refusal, as it reads there. */
 export const CloseRefused: Story = {
   args: { dialog: { kind: 'refused', message: 'This terminal is already closing', onDismiss: noop } },

@@ -4,11 +4,11 @@ import { setImmediate } from 'node:timers/promises';
 import { load } from './bundle.mjs';
 
 // A framed page's globals: the host is the parent window, and the viewer's
-// `state` route answers every report.
+// `state` route answers every report while its save poll stays open.
 const listeners = {}, posted = [];
 const parent = { postMessage: message => posted.push(message) };
 globalThis.window = { parent, addEventListener: (type, fn) => { (listeners[type] ??= []).push(fn); } };
-globalThis.fetch = async () => ({ ok: true, json: async () => ({}) });
+globalThis.fetch = async url => url === 'save-poll' ? new Promise(() => {}) : { ok: true, json: async () => ({}) };
 const { documentSession } = await load('../viewer/document-session.ts');
 beforeEach(() => {
   for (const key of Object.keys(listeners)) delete listeners[key];
@@ -147,11 +147,11 @@ test('a document whose first load fails reports clean, since it holds no edit', 
   } finally { restore(); }
 });
 
-/** Each request's URL, body, and `keepalive`, answered as the default `fetch` answers. */
+/** Each request's URL, body, and `keepalive` but the save poll's, answered as the default `fetch` answers. */
 function recordRequests() {
   const requests = [];
   const fetch = globalThis.fetch;
-  globalThis.fetch = async (url, init) => { requests.push([url, init?.body && JSON.parse(init.body), init?.keepalive]); return fetch(url, init); };
+  globalThis.fetch = async (url, init) => { if (url !== 'save-poll') requests.push([url, init?.body && JSON.parse(init.body), init?.keepalive]); return fetch(url, init); };
   return { requests, restore: () => { globalThis.fetch = fetch; } };
 }
 const settle = async () => { for (let i = 0; i < 10; i++) await setImmediate(); };
@@ -208,30 +208,26 @@ test('a state report is retried until it lands, one at a time, carrying the page
   } finally { globalThis.fetch = fetch; }
 });
 
-/** A page served by a viewer that answers host saves, or (`marked: false`)
- * one that does not, as the playground serves it; `polls` holds each poll,
- * which stays open until the test answers it. Call `restore` once the page's
- * last poll is open. */
-async function hostSavePage(marked, save) {
-  const polls = [], requests = [];
-  const fetch = globalThis.fetch, document = globalThis.document;
-  globalThis.document = { querySelector: selector => marked && selector === 'meta[name="dor-host-save"]' ? {} : null };
+/** A page whose `polls` hold each save poll, which stays open until the test
+ * answers it. Call `restore` once the page's last poll is open. */
+async function hostSavePage(save) {
+  const polls = [];
+  const fetch = globalThis.fetch;
   globalThis.fetch = (url, init) => {
-    requests.push(url);
     if (url !== 'save-poll') return fetch(url, init);
     return new Promise((answer, fail) => polls.push({ body: JSON.parse(init.body), answer: value => answer({ ok: true, json: async () => value }), fail: () => fail(new TypeError('Failed to fetch')) }));
   };
-  const restore = () => { globalThis.fetch = fetch; globalThis.document = document; };
+  const restore = () => { globalThis.fetch = fetch; };
   const page = session(save);
   await page.doc.load();
-  return { ...page, polls, requests, restore };
+  return { ...page, polls, restore };
 }
 const nextPoll = (polls, count) => until(() => polls[count - 1], `poll ${count} was not sent`);
 /** A poll's outcome, without the page it names. */
 const outcome = ({ body: { page, ...rest } }) => rest;
 
-test('a page its viewer marks saves when its poll asks, and its next poll reports the outcome', async () => {
-  const { edit, writes, polls, restore } = await hostSavePage(true);
+test('a page saves when its poll asks, and its next poll reports the outcome', async () => {
+  const { edit, writes, polls, restore } = await hostSavePage();
   edit('unsaved');
   const { page } = (await nextPoll(polls, 1)).body;
   assert.deepEqual((await nextPoll(polls, 1)).body, { page }, 'each poll names its page');
@@ -245,7 +241,7 @@ test('a page its viewer marks saves when its poll asks, and its next poll report
 test('edits made during a host save remain dirty, and its outcome says so', async () => {
   let finish;
   const pending = new Promise(resolve => { finish = resolve; });
-  const { edit, polls, restore } = await hostSavePage(true, () => pending);
+  const { edit, polls, restore } = await hostSavePage(() => pending);
   edit('saved edit');
   (await nextPoll(polls, 1)).answer({ save: 1 });
   await settle();
@@ -256,18 +252,11 @@ test('edits made during a host save remain dirty, and its outcome says so', asyn
 });
 
 test('a failed page save reports its error and dirty state to the viewer', async () => {
-  const { edit, polls, restore } = await hostSavePage(true, () => { throw new Error('The file changed on disk.'); });
+  const { edit, polls, restore } = await hostSavePage(() => { throw new Error('The file changed on disk.'); });
   edit('unsaved');
   (await nextPoll(polls, 1)).answer({ save: 1 });
   assert.deepEqual(outcome(await nextPoll(polls, 2)), { saved: 1, error: 'The file changed on disk.', dirty: true });
   restore();
-});
-
-test('a page its viewer does not mark never polls', async () => {
-  const { requests, restore } = await hostSavePage(false);
-  for (let i = 0; i < 10; i++) await setImmediate();
-  restore();
-  assert.equal(requests.includes('save-poll'), false);
 });
 
 /** Fails `polls[count - 1]` and checks the page polls again `delay` ms later, not sooner. */
@@ -283,7 +272,7 @@ async function retriedAfter(t, polls, count, delay) {
 
 test('a failed poll is retried after a delay that doubles to 10 s and resets on success', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
-  const { polls, restore } = await hostSavePage(true);
+  const { polls, restore } = await hostSavePage();
   await nextPoll(polls, 1);
   let count = 1;
   for (const delay of [1000, 2000, 4000, 8000, 10000, 10000]) await retriedAfter(t, polls, count++, delay);
@@ -295,7 +284,7 @@ test('a failed poll is retried after a delay that doubles to 10 s and resets on 
 
 test('an outcome the page owes survives a failed poll', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
-  const { edit, polls, restore } = await hostSavePage(true);
+  const { edit, polls, restore } = await hostSavePage();
   edit('unsaved');
   (await nextPoll(polls, 1)).answer({ save: 3 });
   const owed = (await nextPoll(polls, 2)).body;

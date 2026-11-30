@@ -2,9 +2,10 @@ import { messageOf } from './errors';
 import { getToolDirty, getToolDirtyRevision, recordToolDirty } from './tool-dirty-store';
 import { getToolEndpoint } from './tool-announce-store';
 import { getPlatformOrNull } from './platform/current';
-import { TOOL_STATE_TIMEOUT_MS } from './platform/tool-types';
+import { TOOL_STATE_TIMEOUT_MS, type ToolSaveResult } from './platform/tool-types';
+import { settleAllWithin } from './settle-within';
 import type { PlatformAdapter } from './platform/types';
-import type { ToolSaveEndpoint } from './tool-save-endpoint';
+import type { ToolEndpoint } from './tool-endpoint';
 import { wallHandleOwning } from '../components/wall/wall-handles';
 
 const listeners = new Set<() => void>();
@@ -29,30 +30,25 @@ function finish(answer: boolean): void {
  *  it comes from the Tool's own record, which can lag a report still on its
  *  way, while a dirty store came from a real report that only the ordered
  *  OSC stream may clear. */
-async function askToolState(platform: PlatformAdapter, id: string, endpoint: ToolSaveEndpoint): Promise<void> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const result = await Promise.race([
-    platform.saveTool!({ id, ...endpoint, kind: 'state' }).catch(() => null),
-    new Promise<null>(resolve => { timer = setTimeout(resolve, TOOL_STATE_TIMEOUT_MS, null); }),
-  ]);
-  clearTimeout(timer);
+async function askToolState(platform: PlatformAdapter, id: string, endpoint: ToolEndpoint): Promise<void> {
+  const [result] = await settleAllWithin<ToolSaveResult | null>([platform.saveTool!({ id, ...endpoint, kind: 'state' })], TOOL_STATE_TIMEOUT_MS, null);
   if (result && !result.saved && result.dirty === true && getToolEndpoint(id, 'state') === endpoint) recordToolDirty(id, true);
 }
 
 /**
  * Before the host acts on Tools on the strength of their dirty state, asks
  * each whose launched run announced `state`, recording a dirty answer: the
- * store can lag a report still on its way. Null
- * when none can be asked, so a caller need not wait. A Tool the platform
- * cannot ask, or whose ask fails or misses `TOOL_STATE_TIMEOUT_MS`, keeps
- * the state the store holds.
+ * store can lag a report still on its way. One the store holds dirty already
+ * goes unasked. Null when none can be asked, so a caller need not wait. A
+ * Tool the platform cannot ask, or whose ask fails or misses
+ * `TOOL_STATE_TIMEOUT_MS`, keeps the state the store holds.
  */
 export function refreshToolsDirty(ids: readonly string[]): Promise<void> | null {
   const platform = getPlatformOrNull();
   if (!platform?.saveTool) return null;
   const asks = ids.flatMap(id => {
     const endpoint = getToolEndpoint(id, 'state');
-    return endpoint ? [askToolState(platform, id, endpoint)] : [];
+    return endpoint && getToolDirty(id) !== true ? [askToolState(platform, id, endpoint)] : [];
   });
   return asks.length ? Promise.all(asks).then(() => {}) : null;
 }
@@ -60,7 +56,7 @@ export function refreshToolsDirty(ids: readonly string[]): Promise<void> | null 
 export function withToolEditorConsent(id: string, action: () => void): void {
   const asking = refreshToolsDirty([id]);
   if (!asking && getToolDirty(id) !== true) { action(); return; }
-  void (asking ?? Promise.resolve()).then(() => confirmToolEditorsClose([id], false)).then(allowed => { if (allowed) action(); });
+  void (async () => { await asking; if (await confirmToolEditorsClose([id], false)) action(); })();
 }
 
 /** False cancels the destructive action. Discard is permission for that action

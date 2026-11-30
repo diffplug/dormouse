@@ -10,7 +10,7 @@ import type { BrowserViewportConfig, BrowserViewportSetting } from 'dor-lib-comm
 import { hasShellInputControls } from 'dor/commands/shell-quote';
 import { openPortRequestTimeoutMs } from './types';
 import { isRecord } from '../is-record';
-import type { ToolEndpointKind } from '../tool-save-endpoint';
+import type { ToolEndpointKind } from '../tool-endpoint';
 import type { ToolSaveReply } from 'dor-tools-lib/osc';
 import type { OpenHandlersRequest, OpenHandlersResponse, ToolListRequest, ToolListResponse, ToolOrigin } from 'dor/commands/types';
 
@@ -126,7 +126,7 @@ export const toolSaveResult = (reply: ToolSaveReply): ToolSaveResult => reply.er
 export const TOOL_SAVE_TIMEOUT_MS = 15_000;
 /** The renderer's whole deadline for a state request, ownership scan and IPC
  *  included, and the host's for its HTTP exchange; past it the renderer keeps
- *  the dirty state it holds (`refreshToolDirty`). */
+ *  the dirty state it holds (`refreshToolsDirty`). */
 export const TOOL_STATE_TIMEOUT_MS = 1_000;
 /** How long a webview waits for the host's save answer, so the host's reason
  *  arrives first. Standalone's Rust bridge waits as long (`open_ports_many_timeout` plus the exchange and IPC). */

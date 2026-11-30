@@ -5,7 +5,7 @@ import { basename, dirname, isAbsolute, relative, resolve, sep } from 'node:path
 import { openSequence, stateSequence, TOOL_SAVE_REQUEST, toolSaveReply, type ToolOpen } from 'dor-tools-lib/osc';
 import { editableImageType, fileViewerFormat, type FileFormat } from './file-viewer-format.js';
 import { announceViewer, contentType, HttpError, isInsideRoot, openRegularFile, pathSegments, readBody, readJsonBody, reply, startCapabilityViewer } from './viewer-server.js';
-import { editorPages, HOST_SAVE_ROUTE, HOST_STATE_ROUTE } from './host-save.js';
+import { editorPages, HOST_SAVE_ROUTE, HOST_STATE_ROUTE, hostPaths } from './host-save.js';
 import { EDITOR_CSP } from './editor-page.js';
 import { editorKind, editorRoutes, imagesRoute, storePath, TEXT_BOUND } from './editor-routes.js';
 import { openImage } from './markdown-images.js';
@@ -177,8 +177,7 @@ export async function startFileViewer(input: string, { onDirty = () => {}, onOpe
         const fromHost = req.url === `${prefix}${HOST_SAVE_ROUTE}` ? 'save' : req.url === `${prefix}${HOST_STATE_ROUTE}` ? 'state' : null;
         if (req.method === 'POST' && fromHost) {
           if ((await readJsonBody(req, 1024) as { v?: unknown } | null)?.v !== TOOL_SAVE_REQUEST.v) throw new HttpError(400);
-          // Asked for its state, the viewer only reports, never saving.
-          reply(res, 200, toolSaveReply(fromHost === 'state' ? { dirty: pages.dirty() } : await pages.request()), 'application/json');
+          reply(res, 200, toolSaveReply(await pages.request(fromHost)), 'application/json');
           return;
         }
         const closed = new AbortController();
@@ -206,7 +205,7 @@ export async function startFileViewer(input: string, { onDirty = () => {}, onOpe
       },
     });
     return { port: viewer.port, path: `${viewer.prefix}${editable ? 'view' : `file/${encodeURIComponent(basename(target))}`}`,
-      ...editable && { save: `${viewer.prefix}${HOST_SAVE_ROUTE}`, state: `${viewer.prefix}${HOST_STATE_ROUTE}` }, target, editable, close: viewer.close };
+      ...editable && hostPaths(viewer.prefix), target, editable, close: viewer.close };
   } catch (error) { await closeFiles(); throw error; }
 }
 

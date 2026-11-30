@@ -216,7 +216,7 @@ A framed page (`docs/specs/remote-api.md` -> "Frames") runs at a frame origin: a
 - **Must sandbox a framed page as a local pane's, and its bootstrap page no less**, so it cannot navigate Pocket away, itself or through the sibling it can script.
 - **Must keep a separate `frameOriginFor` salt per tab, in `sessionStorage`**, since a worker cannot tell whose page asked and two tabs sharing an origin would serve each other's requests; a reload keeps it, a browser's Duplicate Tab copies it, and losing it only moves frames to new origins. The one-time page holds its salt in memory alone.
 - **Must attach no terminal while a browser shows**, so a Tool on the phone holds no pane's size.
-- **Must keep up to `MAX_FRAMES_PER_SESSION` frames loaded**, dropping the oldest whose directory entry is not `dirty`, never the one shown last before the current one, whose report may still be on its way.
+- **Must keep up to `MAX_FRAMES_PER_SESSION` frames loaded**, dropping the oldest whose directory entry is not `dirty`.
 - **A page's new-window request must load in place on its own page, and open anywhere else only on a tap**, `noopener`, over `http:` and `https:` alone, since the page chose the URL.
 
 Source of truth: `frameOriginFor` in `remote-lib-common/src/remote/frame-origin.ts`, `installFrameWorker` in `lib/src/remote/frame-origin/worker.ts`, `lib/src/remote/frame-origin/bootstrap.ts`, `serveFrame` in `lib/src/remote/frame-origin/frame-bridge.ts`, `tunnelSocketShim` in `lib/src/host/iframe-proxy-rewrite.ts`, `lib/vite.frame-origin.config.ts`, `scripts/frame-origin-check/serve.mjs` (the check a real phone runs).

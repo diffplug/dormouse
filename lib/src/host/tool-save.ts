@@ -1,9 +1,9 @@
 /**
  * The host half of a Tool's save request: POST `TOOL_SAVE_REQUEST` to the
  * `save` path a Tool announced, or its `state` path to read its unsaved state,
- * on the port it announced, and read its `ToolSaveReply`. Bundled into the standalone sidecar as `tool-save.cjs` and
- * imported directly by the VS Code extension host, so the two hosts send the
- * same request.
+ * on the port it announced, and read its `ToolSaveReply`. Bundled into the
+ * standalone sidecar as `tool-save.cjs` and imported directly by the VS Code
+ * extension host, so the two hosts send the same request.
  *
  * Match the renderer's request to the PTY owner's live announcement, then
  * verify its loopback listener in the network namespace sending the POST.
@@ -11,7 +11,7 @@
 import { request } from 'node:http';
 import { TOOL_SAVE_REPLY_LIMIT, TOOL_SAVE_REQUEST, parseToolSaveReply, validToolServePath } from 'dor-tools-lib/osc';
 import { listenerUrlsByPort } from '../components/wall/port-url';
-import type { ToolEndpointKind, ToolSaveEndpoint } from '../lib/tool-save-endpoint';
+import type { ToolEndpointKind, ToolEndpoint } from '../lib/tool-endpoint';
 import type { OpenPort } from '../lib/platform/types';
 import { TOOL_SAVE_TIMEOUT_MS, TOOL_STATE_TIMEOUT_MS, toolSaveResult, type ToolSaveResult } from '../lib/platform/tool-types';
 
@@ -20,7 +20,7 @@ const LOOPBACK: Partial<Record<string, string>> = { '127.0.0.1': '127.0.0.1', '[
 
 export interface ToolSaveDeps {
   /** The live endpoint of `kind` observed by the PTY owner. Identity changes on run or endpoint replacement. */
-  getEndpoint(id: string, kind: ToolEndpointKind): ToolSaveEndpoint | null;
+  getEndpoint(id: string, kind: ToolEndpointKind): ToolEndpoint | null;
   /** The host's own scan of each Session's process tree's listening ports. */
   openPortsMany(ids: string[]): Promise<Record<string, readonly OpenPort[]>>;
   timeoutMs?: number;

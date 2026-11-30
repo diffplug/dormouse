@@ -72,10 +72,9 @@ test('editor saves require same-origin POST and a matching revision, and serve o
   assert.equal((await post(html, 'save', data)).status, 403);
 });
 
-test('an editable viewer announces save and marks its page; a view-only file and the folder viewer refuse it', async () => {
+test('an editable viewer announces save; a view-only file and the folder viewer refuse it', async () => {
   const text = await start('notes.txt', 'text\n');
   assert.equal(parseToolAnnounce(viewerAnnouncement(text, text.target).split('\x1b]367;')[1].slice(0, -1)).save, text.path.replace(/view$/, 'host-save'));
-  assert.match((await get(text)).body, /<head><meta name="dor-host-save">/);
   const html = await start('page.html', '<h1>hi</h1>');
   assert.equal(html.save, undefined);
   assert.equal((await post(html, html.path.replace(/file\/.*$/, 'host-save'), { v: 1 }, '')).status, 403);

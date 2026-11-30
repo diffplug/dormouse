@@ -13,7 +13,7 @@ import {
 import { parse, postprocess, preprocess } from 'micromark';
 import { HttpError, parseJsonBody, pathSegments } from './viewer-http.js';
 import { markdownLink } from './markdown-links.js';
-import { HOST_SAVE_META, SAVE_POLL_ROUTE, type EditorPages } from './host-save.js';
+import { SAVE_POLL_ROUTE, type EditorPages } from './host-save.js';
 
 export const TEXT_BOUND: SizeBound = { limit: 8 * 1024 * 1024, message: 'Text files are limited to 8 MiB.' };
 /** The longest Markdown text, in UTF-16 units, that `markdownEditing` parses:
@@ -337,8 +337,7 @@ export function editorRoutes({ kind, file, name, store, pages, openLink }: {
     }
     if (route === 'view') {
       const page = kind === 'image' ? imagePage : kind === 'markdown' && await opensRich(store, file) ? markdownPage : editorPage;
-      // Marks a page whose viewer answers the host's save request through its poll.
-      return { body: page(name).replace('<head>', `<head><meta name="${HOST_SAVE_META}">`), type: 'text/html; charset=utf-8' };
+      return { body: page(name), type: 'text/html; charset=utf-8' };
     }
     if (route === 'source') {
       if (imageType) return image(await store.read(file, IMAGE_BOUND), imageType);

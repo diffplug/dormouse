@@ -18,7 +18,7 @@ import { createAlertHost, type AlertRealm } from '../alert-host';
 import type { AlertEvents } from '../alert-protocol';
 import { bakedRelay } from '../relay-origin';
 import { createManagedVoiceHost, fileManagedVoiceStore } from '../managed-voice-host';
-import type { ToolEndpointKind, ToolSaveEndpoint } from '../../lib/tool-save-endpoint';
+import type { ToolEndpointKind, ToolEndpoint } from '../../lib/tool-endpoint';
 import { alertedPty, createOwnerPtyStream, type OwnerPtyStream } from '../owner-pty';
 import { createPtyFlowControl, type PtyFlowControl } from '../pty-flow-host';
 import type {
@@ -58,7 +58,7 @@ export interface SidecarSurfaceBridgeOptions {
 }
 
 export interface SidecarSurfaceBridge {
-  getEndpoint(id: string, kind: ToolEndpointKind): ToolSaveEndpoint | null;
+  getEndpoint(id: string, kind: ToolEndpointKind): ToolEndpoint | null;
   provider: BurrowSurfaceProvider;
   /** An `answer` command: contributes to the ask it names, on behalf of the
    *  window `from`. The host stamps that label onto every command it forwards;
@@ -442,7 +442,7 @@ export interface SidecarHostOptions {
 }
 
 export interface SidecarHost {
-  getEndpoint(id: string, kind: ToolEndpointKind): ToolSaveEndpoint | null;
+  getEndpoint(id: string, kind: ToolEndpointKind): ToolEndpoint | null;
   /** The app's one `AlertManager` (`docs/specs/standalone.md` → "Alerts").
    *  `pty-core` reports each aux terminal decision to it. */
   readonly alerts: AlertManager;

@@ -13,7 +13,7 @@ import {
   type TerminalProtocolEvent,
 } from '../lib/terminal-protocol';
 import type { TerminalSemanticEvent } from '../lib/terminal-state';
-import type { ToolEndpointKind, ToolSaveEndpoint } from '../lib/tool-save-endpoint';
+import type { ToolEndpointKind, ToolEndpoint } from '../lib/tool-endpoint';
 import { ToolLaunchLatch } from '../lib/tool-launch-latch';
 import { outputPaints } from '../lib/terminal-controls';
 import { stripPassiveMouseReportsFromInput } from '../lib/terminal-report-filter';
@@ -53,7 +53,7 @@ export interface OwnerPtyStream extends ProcessedPtyStream {
    *  alone may make OSC 367 `open` requests (`ToolLaunchLatch`). */
   armLaunch(typed: string): void;
   /** The launched run's announced `save` or `state` endpoint (`ToolLaunchLatch`). */
-  getEndpoint(kind: ToolEndpointKind): ToolSaveEndpoint | null;
+  getEndpoint(kind: ToolEndpointKind): ToolEndpoint | null;
   /** Output Dormouse writes as chrome — the website tutorial's runner frames:
    *  parsed and rendered like any read, never counted as the program working. */
   writeChrome(raw: string): void;

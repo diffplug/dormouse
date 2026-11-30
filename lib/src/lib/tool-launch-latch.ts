@@ -1,4 +1,4 @@
-import { announcedEndpoint, type ToolEndpointKind, type ToolSaveEndpoint } from './tool-save-endpoint';
+import { announcedEndpoints, type ToolEndpointKind, type ToolEndpoints, type ToolEndpoint } from './tool-endpoint';
 import { isReportedCommandLine } from './osc-sanitize';
 import type { TerminalProtocolEvent } from './terminal-protocol';
 
@@ -22,8 +22,8 @@ export class ToolLaunchLatch {
   #running = false;
 
   /** Set by the launched run's announcements; reset at each start. */
-  #endpoints: Record<ToolEndpointKind, ToolSaveEndpoint | null> = { save: null, state: null };
-  endpoint(kind: ToolEndpointKind): ToolSaveEndpoint | null { return this.#running ? this.#endpoints[kind] : null; }
+  #endpoints: ToolEndpoints = { save: null, state: null };
+  endpoint(kind: ToolEndpointKind): ToolEndpoint | null { return this.#running ? this.#endpoints[kind] : null; }
 
   /** The host typed `typed` into this PTY, its Enter included or not. */
   arm(typed: string): void {
@@ -39,7 +39,7 @@ export class ToolLaunchLatch {
     return events.filter((event) => {
       if (event.kind === 'toolOpen') return this.#running;
       if (event.kind === 'toolAnnounce' && this.#running) {
-        for (const kind of ['save', 'state'] as const) this.#endpoints[kind] = announcedEndpoint(this.#endpoints[kind], event.announce, kind);
+        this.#endpoints = announcedEndpoints(this.#endpoints, event.announce);
       }
       if (event.kind !== 'semantic') return true;
       switch (event.event.type) {

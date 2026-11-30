@@ -186,7 +186,6 @@ describe("PlaygroundViewers", () => {
     const { fs, viewers, open } = harness();
     const viewer = open("__view-file", [README]);
     expect([viewer.save, viewer.state]).toEqual([`/playground-fs/${viewer.token}/host-save`, `/playground-fs/${viewer.token}/host-state`]);
-    expect((await viewer.handle(get("view")))!.body).toContain('<meta name="dor-host-save">');
     const ask = (kind: "save" | "state", path = kind === "save" ? viewer.save! : viewer.state!, id = "t1") => viewers.hostRequest({ id, port: 1, path, kind });
     expect(await ask("state")).toEqual({ saved: true });
     await viewer.handle(post("state", { page: PAGE, dirty: true }));
