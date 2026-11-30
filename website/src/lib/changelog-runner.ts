@@ -81,6 +81,10 @@ export class ChangelogRunner implements InteractiveProgram {
       if (d.id !== this.terminalId) return;
       const { cols, rows } = this.size;
       if (cols === this.lastSize.cols && rows === this.lastSize.rows) return;
+      // A new height or width moves both columns' maximum offsets.
+      this.ensureSelectionVisible();
+      const maxDetail = Math.max(0, this.getDetailLines().length - this.bodyHeight());
+      this.detailOffset = Math.min(this.detailOffset, maxDetail);
       this.render();
     });
     this.render();
