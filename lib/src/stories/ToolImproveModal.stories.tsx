@@ -1,6 +1,6 @@
 import { useLayoutEffect } from 'react';
 import type { Meta, StoryObj } from '@storybook/react';
-import { expect, fn, within } from 'storybook/test';
+import { expect, fn, userEvent, within } from 'storybook/test';
 import { ToolImproveModal } from '../components/wall/ToolImproveModal';
 import { toolImproveFacts } from '../components/wall/tool-improve-prompt';
 
@@ -85,3 +85,12 @@ export const BuiltinTool: Story = { args: { fixture: 'builtin' } };
 export const OpenedOnFile: Story = { args: { fixture: 'onFile' } };
 /** A narrow window, such as a VS Code side panel. */
 export const NarrowWindow: Story = { args: { fixture: 'onFile', width: 320 } };
+/** The other approach: the prompt gains the command that starts a second copy. */
+export const ReproduceFirst: Story = {
+  args: { fixture: 'onFile' },
+  play: async () => {
+    const dialog = within(document.body).getByRole('dialog', { name: 'Improve this Tool' });
+    await userEvent.click(within(dialog).getByRole('radio', { checked: false }));
+    await expect(dialog).toHaveTextContent('dor tool --fresh');
+  },
+};
