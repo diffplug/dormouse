@@ -115,6 +115,7 @@ import {
   DuplicateCredentialError,
   BurrowLimitReachedError,
   BurrowStore,
+  PasskeyLimitReachedError,
   PushSubscriptionStore,
 } from './state.js';
 import type { StoredBurrow, StoredPushSubscription } from './state.js';
@@ -784,6 +785,10 @@ export function createApp(config: AppConfig): CreatedApp {
       } catch (err) {
         if (err instanceof DuplicateCredentialError) {
           return c.json({ error: DUPLICATE_CREDENTIAL_ERROR }, 409);
+        }
+        if (err instanceof PasskeyLimitReachedError) {
+          // Removing a row from `account.json` is how a slot is freed (Guardrails).
+          return c.json({ error: `${err.message}; remove one from account.json first` }, 409);
         }
         throw err;
       }

@@ -12,6 +12,7 @@ import {
   MALFORMED_ASSERTION_ERROR,
   MALFORMED_BINDING_ERROR,
   MALFORMED_PASSKEY_QUERY_ERROR,
+  MAX_PASSKEYS_PER_ACCOUNT,
   MAX_PENDING_REAUTH_NONCES_PER_SESSION,
   MAX_PUSH_SEND_BODY_BYTES,
   MAX_REQUEST_BODY_BYTES,
@@ -89,8 +90,6 @@ import {
  * entitlement"). The self-host Relay keeps `MAX_ENROLLED_BURROWS`.
  */
 export const MAX_BURROWS_PER_ACCOUNT = 1000;
-/** Passkeys one account may hold; a full account is refused, never evicted (rationale). */
-export const MAX_PASSKEYS_PER_ACCOUNT = 32;
 /** Live sign-in sessions one account may hold, its own oldest evicted (rationale). */
 export const MAX_SESSIONS_PER_ACCOUNT = 32;
 /** One live registration challenge per live setup token of the same Burrow (rationale). */
