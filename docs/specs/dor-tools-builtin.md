@@ -23,7 +23,7 @@ Source of truth: `dor-tools-builtin/scripts/build.mjs`; `dor/scripts/stage-built
 
 **Must require a user Tool for PDFs**, including files named `README.pdf`. (rationale)
 
-**Must retain media/HTML grant descriptors until the Tool exits.** Refresh reads those files again; replacements and dependency-graph changes require restarting. Editing follows [Editing files](#editing-files) and [Image editor](#image-editor). **Must report a view it cannot edit clean as it starts**, so closing it asks nothing (`docs/specs/reopen.md` → "Reopenable kinds"). Cold restore creates a fresh URL capability; Workspace movement keeps the live binding.
+**Must retain media/HTML grant descriptors until the Tool exits.** Refresh reads those files again; replacements and dependency-graph changes require restarting. Editing follows [Editing files](#editing-files) and [Image editor](#image-editor). **Must report a view it cannot edit clean as it starts.** **Must be safe to stop** (`docs/specs/dor-tool.md` → Reaping), `builtin:code` included, writing no `dehydrate` payload: a rehydrated or reopened viewer opens its file afresh, losing only what its page held (cursor, selection, scroll and Markdown reading position, undo history, media playback). Cold restore creates a fresh URL capability; Workspace movement keeps the live binding.
 
 Source of truth: `runFileViewer` in `dor-tools-builtin/src/file-viewer.ts`; `fileViewerFormat` in `dor-tools-builtin/src/file-viewer-format.ts`. Tests: `dor-tools-builtin/test/file-viewer.test.mjs`.
 

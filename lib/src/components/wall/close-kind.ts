@@ -1,8 +1,8 @@
 import { getAux } from '../../lib/aux-terminal';
 import { getTerminalPaneState, isUntouched } from '../../lib/terminal-registry';
 import { auxMayBeBusy, registry } from '../../lib/terminal-store';
-import { getToolDirty } from '../../lib/tool-dirty-store';
-import { isAgentBrowserParams, isToolParams, surfaceKindFromParams, toolScopeFromParams } from './browser-surface';
+import { isAgentBrowserParams, isToolParams, surfaceKindFromParams } from './browser-surface';
+import { toolRunUnvouched } from './tool-reaper';
 
 /**
  * What a user close of one Surface does, decided at the close from state
@@ -29,17 +29,11 @@ function isTrivialShell(id: string): boolean {
 }
 
 /**
- * A built-in viewer whose command still runs: a folder always, a file once it
- * has reported clean. Every other Tool — and one whose command has ended,
- * leaving its shell — confirms.
+ * A Tool whose run vouches that its args alone restart it, whatever its name
+ * or scope, in a shell it was given: a take-over's shell is the user's own.
  */
-function isReopenableBuiltin(id: string, params: unknown): boolean {
-  if (!isToolParams(params) || toolScopeFromParams(params) !== 'builtin' || !getTerminalPaneState(id).currentCommand) return false;
-  switch (params.toolName) {
-    case 'folder': return true;
-    case 'file': return getToolDirty(id) === false;
-    default: return false;
-  }
+function isReopenableTool(id: string, params: unknown): boolean {
+  return isToolParams(params) && params.toolSharesCallerShell !== true && toolRunUnvouched(id, params) === null;
 }
 
 export function closeKind(id: string, params: unknown): CloseKind {
@@ -47,6 +41,6 @@ export function closeKind(id: string, params: unknown): CloseKind {
     case 'terminal': return isTrivialShell(id) ? 'trivial' : 'confirm';
     // A closed tab reopens at its URL, reloaded.
     case 'browser': return isAgentBrowserParams(params) ? 'confirm' : 'reopenable';
-    case 'tool': return isReopenableBuiltin(id, params) ? 'reopenable' : 'confirm';
+    case 'tool': return isReopenableTool(id, params) ? 'reopenable' : 'confirm';
   }
 }

@@ -3,6 +3,9 @@ import { mkdtemp, mkdir, realpath, rm, symlink, writeFile, readFile } from 'node
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { request } from 'node:http';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { pathToFileURL } from 'node:url';
 import { afterEach, beforeEach, test } from 'node:test';
 import { setImmediate } from 'node:timers/promises';
 import { parseToolAnnounce } from 'dor-tools-lib/osc';
@@ -429,4 +432,21 @@ test('a PNG or JPEG whose header declares more pixels than the editor takes open
     assert.match(viewer.path, new RegExp(`/file/${name.replace('.', '\\.')}$`));
     assert.equal((await get(viewer, viewer.path, {}, 'HEAD')).headers['content-length'], String(bytes.length), name);
   }
+});
+
+test('a real file viewer declares itself safe to stop, and writes no payload on the way out', { timeout: 10_000 }, async () => {
+  const file = join(root, 'notes.txt');
+  await writeFile(file, 'notes');
+  const dist = name => JSON.stringify(pathToFileURL(join(import.meta.dirname, '../dist', name)).href);
+  const script = `const { runFileViewer } = await import(${dist('runtime.js')}); const { fileViewerFormat } = await import(${dist('file-viewer-format.js')});`
+    + ` process.stdout.write(await runFileViewer(${JSON.stringify(file)}, fileViewerFormat));`;
+  const child = spawn(process.execPath, ['--input-type=module', '-e', script], { stdio: ['ignore', 'pipe', 'inherit'] });
+  let output = '';
+  child.stdout.on('data', chunk => { output += chunk; });
+  const exited = once(child, 'exit');
+  while (!/\u001b]367;serve;/.test(output) && child.exitCode === null) await new Promise(resolve => setTimeout(resolve, 20));
+  child.kill();
+  await exited;
+  assert.equal(parseToolAnnounce(/\u001b]367;(serve;[^\u0007]*)\u0007/.exec(output)?.[1]).dehydrate, true, output);
+  assert.doesNotMatch(output, /367;dehydrate;/);
 });

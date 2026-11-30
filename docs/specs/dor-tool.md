@@ -164,7 +164,7 @@ A reap stops an idle Tool's Session, shell included; rehydrate starts it again i
 - **Must keep the payload in renderer memory, never on disk** (rationale). A `reaped` mark in Tool metadata persists, so a resume, cold restore, or Workspace transfer keeps the Tool reaped, to rehydrate from bare args when shown.
 - **Must refuse a Workspace transfer or Surface move while a Tool is stopping.**
 
-Standalone and VS Code reap; the website playground runs no processes and reaps nothing.
+The declaration also lets a close ask nothing (`docs/specs/reopen.md` → "Reopenable kinds"). The built-ins declare it; what each loses is `docs/specs/dor-tools-builtin.md`'s. Standalone and VS Code reap; the website playground runs no processes and reaps nothing.
 
 Source of truth: `useToolReaper` in `lib/src/components/wall/use-tool-reaper.ts`.
 

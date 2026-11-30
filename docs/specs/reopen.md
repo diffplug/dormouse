@@ -6,7 +6,7 @@
 ## The rule
 
 - **Must confirm a user close unless Reopen restores it losslessly.** Lossless is defined per kind by the [Reopenable kinds](#reopenable-kinds) table, nowhere else; a kind absent from the table confirms.
-- **Must decide at the close, from state already in memory.** Pending or unknown state (an unreported Tool dirty flag, an aux terminal whose host inspection has not answered) confirms, so the user can always tell in advance whether a close will ask.
+- **Must decide at the close, from state already in memory.** Pending or unknown state (a Tool's undeclared safety to stop, an aux terminal whose host inspection has not answered) confirms, so the user can always tell in advance whether a close will ask.
 - **Never confirm on `dor` command closes**; they keep their explicit flags (`docs/specs/dor-cli.md`) and push a record exactly like a gesture close.
 - **A trivial close leaves no trace.** It is closing an untouched shell (`docs/specs/layout.md` → "Kill confirmation") that is not running and owns no aux terminal with user input, or replacing one in place (`dor iframe`, the shell picker). **Never push a record for it**, so reopen reaches past it to the last close that mattered. Inside a Workspace or window record its Pane is kept as layout.
 
@@ -19,12 +19,11 @@ Source of truth: `closeKind` in `lib/src/components/wall/close-kind.ts`; `reques
 | Surface at close | Reopen rebuilds | Lost | Confirms? |
 |---|---|---|---|
 | Trivial close ([The rule](#the-rule)) | Nothing: no record | Nothing | No |
-| `builtin:file` (viewer or editor) running and reporting clean | Same path, same position | Cursor and scroll position | No |
-| `builtin:folder` running | Same path | Expanded subfolders | No |
+| A Tool whose designated command runs, declared safe to stop (`docs/specs/dor-tool.md` → "Reaping"), reporting no unsaved changes | Its command, run again from its args | What its page or process held | No |
 | `iframe` or `webview` browser | Same URL, reloaded | Live page state | No |
-| Touched or running shell, any other Tool (`builtin:code` included), agent-browser / playwright, a dirty or unreported Tool | — | — | Yes |
+| Touched or running shell, agent-browser / playwright, any other Tool | — | — | Yes |
 
-A read-only `builtin:file` view reports clean as it starts (`docs/specs/dor-tools-builtin.md`). Repo Tools join the table only through `docs/specs/dor-tool.md` → "Reaping", which supplies the safe-to-stop contract args alone do not.
+**Never key a Tool's row on its name or scope**, so a built-in's copy run as a user Tool closes as the bundled one does. A Tool that took over its caller's shell (`docs/specs/dor-tool.md` → "Take-over") confirms (rationale).
 
 ## The reopen record
 
