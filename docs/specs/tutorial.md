@@ -87,7 +87,7 @@ The desktop shells share one filesystem, a snapshot of the tracked files of `dor
 - **A `__view-*` entry must report its port before announcing it, and withdraw it on exit.**
 - **Must serve the real viewer pages, CSPs, and contracts on the Node viewers' routes** (`docs/specs/dor-tools-builtin.md`); a PNG or JPEG the image editor can edit opens in it, and view-only images and other non-text formats are refused. **An editor's announcement carries `save`, which `saveTool` answers in the window from that viewer's pages.**
 - **`createIframeProxyUrl` must map only a loopback URL under `/playground-fs/` to this origin, preserving path, query, and fragment, and frame only the music video's embed otherwise, for its URL or a running `npm run dev` port**, refusing others (`scheme`). The viewer pages carry the shim from `instrumentHtml`, so theme and the reading-position channel connect as behind a proxy, and are same-origin with the Wall: first-party pages over the window's own files.
-- **The `/playground-fs/` service worker must stay stateless**, relaying each viewer request as below, bodies as Blobs (rationale). It registers when the first viewer starts; without one, `__view-*` exits `1`.
+- **The `/playground-fs/` service worker must stay stateless**, relaying each viewer request as below, bodies as Blobs (rationale), and **must post `playground-fs-closed` on a save poll's channels once its page is gone**, aborting its `closed`. It registers when the first viewer starts; without one, `__view-*` exits `1`.
 
 ```mermaid
 sequenceDiagram
