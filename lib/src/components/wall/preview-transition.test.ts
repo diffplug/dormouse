@@ -5,12 +5,34 @@
  * slot); the rendered switch is pinned by `preview-slot.test.tsx`.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { snapshotScreencast } from './preview-transition';
+import { getPreviewSlotView, resetPreviewTransitions } from '../../lib/preview-transition-store';
+import { FakePtyAdapter, setPlatform } from '../../lib/platform';
+import type { PaneWebviewHost } from '../../lib/platform/types';
+import { beginSlotSwitch, snapshotScreencast } from './preview-transition';
 
 const rect = (left: number, top: number, width: number, height: number) => () => ({ left, top, width, height }) as DOMRect;
 
 afterEach(() => {
   vi.restoreAllMocks();
+  resetPreviewTransitions();
+  setPlatform(new FakePtyAdapter());
+});
+
+describe('beginSlotSwitch', () => {
+  const webviewTool = { surfaceType: 'tool', toolRender: 'webview', renderMode: 'webview', url: 'http://127.0.0.1:4000/' };
+  const ghost = () => {
+    beginSlotSwitch('slot', () => webviewTool);
+    return getPreviewSlotView('slot').transition?.ghost;
+  };
+
+  it('keeps a webview Tool\'s document where it shows in an iframe', () => {
+    expect(ghost()).toMatchObject({ kind: 'layer', params: webviewTool });
+  });
+
+  it('holds no second view of a Tool in a pane webview', () => {
+    setPlatform(Object.assign(new FakePtyAdapter(), { paneWebview: {} as PaneWebviewHost }));
+    expect(ghost()).toEqual({ kind: 'image', frame: null });
+  });
 });
 
 describe('snapshotScreencast', () => {

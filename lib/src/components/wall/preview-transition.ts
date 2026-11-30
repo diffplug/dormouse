@@ -16,7 +16,7 @@ import {
 } from '../../lib/preview-transition-store';
 import { motionIsInstant } from '../../lib/ui-geometry';
 import { getAgentBrowserSurfaceController } from './agent-browser-surface-controller';
-import { resolveRenderMode, toolFace, type ToolFace } from './browser-surface';
+import { rendersInIframe, toolFace, type ToolFace } from './browser-surface';
 
 /** Marks a Tool's browser layer, the box a screencast snapshot is placed in. */
 export const BROWSER_LAYER_ATTRIBUTE = 'data-browser-layer';
@@ -40,8 +40,9 @@ function capturePreviewGhost(id: string, params: Record<string, unknown>): Previ
   if (face === 'terminal') return { kind: 'terminal' };
   if (face !== 'browser') return null;
   // A loaded document stays painted after its server exits, and blurs across
-  // origins, so the iframe itself is kept; a screencast's session closes.
-  if (resolveRenderMode(params) === 'iframe') {
+  // origins, so the iframe itself is kept, a webview Tool's too where it shows
+  // in one; a screencast's session closes.
+  if (rendersInIframe(params)) {
     return { kind: 'layer', generation: getPreviewSlotView(id).generation, params };
   }
   const canvas = getAgentBrowserSurfaceController(id)?.frameCanvas() ?? null;
