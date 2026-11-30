@@ -19,7 +19,7 @@ import {
 import type { RenderMode } from './agent-browser-screen';
 import { ModeContext, PaneWriteContext, SelectedIdContext, WallActionsContext, WorkspaceActiveContext, ZoomedIdContext, type PaneWriteActions } from './wall-context';
 import { setHostShown } from '../../lib/host-shown';
-import { installBrowserHost, stubWallActions as stubActions } from './wall-test-utils';
+import { installBrowserHost, installPaneWebview, stubWallActions as stubActions } from './wall-test-utils';
 import { encodeViewerFrame } from '../../lib/platform/browser-automation';
 
 // Any test host counts as a Mac for the forwarder's ⌘A exemption.
@@ -36,6 +36,7 @@ type TestPanelParams = {
   stream?: number;
   url?: string;
   cwd?: string;
+  toolScope?: string;
 };
 
 const DEFAULT_PARAMS: TestPanelParams = { surfaceType: 'browser', session: 'browser-session' };
@@ -1185,5 +1186,13 @@ describe('the render modes a tool is offered (regression: PR #493 review)', () =
 
     await act(async () => { controller.actions.setRenderMode?.('iframe'); });
     expect(onSwapRenderMode).toHaveBeenCalledExactlyOnceWith('ab-tool', 'iframe');
+  });
+
+  it('offers a declared Tool the webview where the host has pane webviews, never a built-in', async () => {
+    installPaneWebview(withCapableHost().platform);
+    await renderPanel(paneProps('ab-declared', { surfaceType: 'tool', session: 's', renderMode: 'agent-browser-screencast' }));
+    expect(getAgentBrowserScreenController('ab-declared')?.renderModes).toEqual(['agent-browser-screencast', 'playwright-screencast', 'iframe', 'webview']);
+    await renderPanel(paneProps('ab-viewer', { surfaceType: 'tool', toolScope: 'builtin', session: 's', renderMode: 'agent-browser-screencast' }));
+    expect(getAgentBrowserScreenController('ab-viewer')?.renderModes).toEqual(['agent-browser-screencast', 'playwright-screencast', 'iframe']);
   });
 });

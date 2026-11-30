@@ -161,6 +161,12 @@ describe('port: announced', () => {
     expect(state.params.url).toBe('http://127.0.0.1:6006/');
   });
 
+  it('serves a webview Tool in the webview renderer', async () => {
+    recordToolAnnounce('tool-1', { port: 6006, name: null, key: null, dehydrate: false, persist: null });
+    const { state } = await run({ ...announced, toolRender: 'webview' }, [[tcp(6006)]]);
+    expect(state.params).toMatchObject({ url: 'http://127.0.0.1:6006/', renderMode: 'webview' });
+  });
+
   it('does not undo URL-bar navigation while the announcement is unchanged', async () => {
     recordToolAnnounce('tool-1', { port: 6006, name: null, key: null, dehydrate: false, persist: null });
     const { state, platform } = await run(announced, [[tcp(6006)]]);
@@ -541,7 +547,7 @@ it('ignores a scan that finishes after the command has changed', async () => {
   expect(state.params.url).toBeUndefined();
 });
 
-it.each(['iframe', 'agent-browser-screencast', 'playwright-screencast'])('does not turn a broken-off Tool into a %s browser when its scan finishes', async (toolRender) => {
+it.each(['iframe', 'webview', 'agent-browser-screencast', 'playwright-screencast'])('does not turn a broken-off Tool into a %s browser when its scan finishes', async (toolRender) => {
   const { lath, state } = toolEngine({ surfaceType: 'tool', command: 'x', toolPort: 'announced', toolRender });
   recordToolAnnounce('tool-1', { port: 6006, name: null, key: null, dehydrate: false, persist: null });
   const gate = Promise.withResolvers<OpenPort[]>();

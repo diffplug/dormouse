@@ -347,6 +347,13 @@ it('recovers Tool metadata from pane rows when its layout is unusable', () => {
   expect(restored?.lathLayout?.leafMeta.tool.params?.url).toBeUndefined();
 });
 
+it('restores a webview Tool\'s render', () => {
+  const restored = restoreSession(createPlatform({ version: 4, panes: [
+    { id: 'tool', title: 'Board', cwd: '/repo', untouched: false, surfaceType: 'tool', command: 'node board.mjs', tool: { render: 'webview', port: 'announced' } },
+  ] }));
+  expect(restored?.lathLayout?.leafMeta.tool.params).toMatchObject({ toolRender: 'webview' });
+});
+
 it.each(['absent', 'corrupt'] as const)('preserves multiple Tool kinds through engine hydration with %s geometry', geometry => {
   vi.clearAllMocks();
   const restored = restoreSession(createPlatform({

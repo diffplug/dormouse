@@ -2228,6 +2228,51 @@ describe('Wall on the Lath engine', () => {
     }
   });
 
+  it.each([
+    ['swaps a declared Tool to the webview at its page', {}, true, 'webview'],
+    ['refuses a Tool the webview where the host has no pane webviews', {}, false, 'iframe'],
+    ['refuses a built-in Tool the webview', { toolScope: 'builtin' }, true, 'iframe'],
+  ] as const)('%s', async (_name, extra, webviews, expected) => {
+    // The panel offers it here, so the Wall must refuse on its own.
+    const offered = vi.spyOn(browserAutomation, 'offeredRenderModes').mockReturnValue(['iframe', 'webview']);
+    const engine = vi.spyOn(lathWallEngine, 'createLathWallEngine');
+    const pane = webviews ? installPaneWebview(fake) : null;
+    terminalRegistry.applyTerminalSemanticEvents('surface:tool-a', [
+      { type: 'commandLine', commandLine: 'pnpm storybook' },
+      { type: 'commandStart' },
+    ]);
+    try {
+      await act(async () => {
+        root.render(<Wall
+          restoredLathLayout={{
+            version: 1,
+            tree: { root: { kind: 'leaf', id: 'surface:tool-a' } },
+            leafMeta: {
+              'surface:tool-a': {
+                component: 'tool', tabComponent: 'tool', title: 'storybook',
+                params: {
+                  surfaceType: 'tool', command: 'pnpm storybook', cwd: '/repo', toolName: 'storybook', ...extra,
+                  toolRender: 'iframe', toolPort: 'announced', renderMode: 'iframe', url: 'http://localhost:6006/',
+                },
+              },
+            },
+          }}
+          initialMode="command"
+        />);
+      });
+      await flush();
+      await act(async () => { getAgentBrowserScreenController('surface:tool-a')?.actions.setRenderMode?.('webview'); });
+      await flush();
+      const params = (engine.mock.results[0].value as lathWallEngine.LathWallEngine).getMeta('surface:tool-a')?.params;
+      expect(params).toMatchObject({ toolRender: expected, renderMode: expected, url: 'http://localhost:6006/' });
+      expect(pane?.of('open') ?? []).toEqual(expected === 'webview' ? [['open', 'surface:tool-a', 'http://localhost:6006/']] : []);
+    } finally {
+      offered.mockRestore();
+      engine.mockRestore();
+      act(() => terminalRegistry.removeTerminalPaneState('surface:tool-a'));
+    }
+  });
+
   it('gives a Tool its embed back when its swap to agent-browser cannot launch', async () => {
     const { requests } = hostBrowsers({ launch: async () => ({ ok: false, error: 'agent-browser binary not found' }) });
     terminalRegistry.applyTerminalSemanticEvents('surface:tool-a', [

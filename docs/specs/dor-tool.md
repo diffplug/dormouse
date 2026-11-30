@@ -15,6 +15,7 @@ Source of truth: `surface.tool` in `lib/src/components/wall/use-dor-control.ts`.
 
 - **Must retain the Session id, Surface id, and terminal across serving and renderer changes.**
 - **Never offer or apply a renderer swap outside a Tool's declarable `render` values** ([Declaring tools](#declaring-tools)), in the Display modal or `onSwapRenderMode` (rationale).
+- **Never offer or apply `webview` to a built-in Tool**, nor on a host without pane webviews (rationale).
 - **Must run the terminal Activity model for a Tool**, including when its browser is visible (`docs/specs/alert.md`).
 - **Never apply the untouched-shell kill or shell-replacement shortcut to a Tool**, which spawns touched; the Tools a close does not ask about are `docs/specs/reopen.md` → "Reopenable kinds".
 
@@ -46,7 +47,9 @@ Source of truth: `surfaceKindFromParams` in `lib/src/components/wall/browser-sur
 
 **Must require exactly one existing local regular file or directory when `$TARGET` appears in the run list or dedupe key**, resolving a relative path against the invocation CWD and following symlinks, never to a UNC or device path, to a canonical absolute path before substitution and reuse. **Must accept a `file:` URL only when its host is empty, `localhost`, or this machine's name** (case-insensitive, either side in its short form before the first dot); reject other URLs, missing paths, and every other file kind (fifo, socket, device). Run and key inputs are validated before approval shows. **Must record that canonical path as the Surface's target, whichever of `dor tool` and `dor open` launched it.**
 
-**Must resolve a Tool's initial viewport host-side with its declaration, including after approval.** Iframe Tools accept only `pane-sync`; automated Tools accept a preset or inline dimensions. Reuse keeps live sizing (`docs/specs/dor-browser.md` → Viewport presets).
+**May declare `render: webview` in a project or user `dormouse.yml`**, which serves the page in a pane webview (`docs/specs/webview-pane.md`); a built-in is always `iframe`. Without pane webviews it shows as an iframe Tool (`docs/specs/webview-pane.md` -> "Host capability"). In a pane webview the page gets no theme (`docs/specs/theme.md` -> "Tool iframe themes"), and its own reload or navigation asks nothing about unsaved changes (`docs/specs/webview-pane.md` -> "Page boundary").
+
+**Must resolve a Tool's initial viewport host-side with its declaration, including after approval.** Iframe and webview Tools accept only `pane-sync`; automated Tools accept a preset or inline dimensions. Reuse keeps live sizing (`docs/specs/dor-browser.md` → Viewport presets).
 
 Source of truth: `createToolHost` in `lib/src/host/tool-host.ts`; `readUserToolFile` in `lib/src/host/tool-user-config.ts`; `toolRunCommand` in `lib/src/components/wall/use-dor-control.ts`.
 

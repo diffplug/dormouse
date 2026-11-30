@@ -261,6 +261,13 @@ describe('saveSession', () => {
     });
   });
 
+  it('persists a webview Tool\'s render', async () => {
+    const platform = createPlatform(null);
+    await saveSession(platform, [{ id: 'pane-tool', title: 'board', surfaceType: 'tool', params: { surfaceType: 'tool', command: 'node board.mjs', toolRender: 'webview', toolPort: 'announced' } }]);
+    const saved = vi.mocked(platform.saveState).mock.calls[0]![0] as PersistedSession;
+    expect(saved.panes.find((pane) => pane.id === 'pane-tool')?.tool?.render).toBe('webview');
+  });
+
   // A restored title is a user title; the URL a Tool's browser layer showed
   // would pin it over the title its program announces when it runs again.
   it('persists only a user\'s rename of a Tool, pane or Door', async () => {

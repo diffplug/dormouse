@@ -8,7 +8,7 @@
   "docs/specs/deploy.md": 2350,
   "docs/specs/dor-browser.md": 6900,
   "docs/specs/dor-cli.md": 6250,
-  "docs/specs/dor-tool.md": 7500,
+  "docs/specs/dor-tool.md": 7550,
   "docs/specs/dor-tools-builtin.md": 2050,
   "docs/specs/dor-tools-lib.md": 350,
   "docs/specs/glossary.md": 2950,
@@ -42,5 +42,5 @@
   "docs/specs/tutorial.md": 1850,
   "docs/specs/vscode.md": 4550,
   "docs/specs/website-docs.md": 3400,
-  "docs/specs/webview-pane.md": 1000
+  "docs/specs/webview-pane.md": 1050
 }

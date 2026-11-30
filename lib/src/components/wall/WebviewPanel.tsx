@@ -22,6 +22,7 @@ import { subscribePaneMotion } from './pane-motion';
 import type { ChromeActions } from './agent-browser-screen';
 import { offeredRenderModes } from './browser-automation';
 import { browserSurfaceUrl, tabDisplayTitle } from './browser-url';
+import { isToolParams, toolScopeFromParams } from './browser-surface';
 import { NewTabPrompt, useUndrivenScreen } from './IframePanel';
 
 /** How long a pane's rect must hold still before its page is worth a still. */
@@ -61,7 +62,10 @@ function Still({ image }: { image: ImageBitmap }) {
   );
 }
 
-export function WebviewPanel({ id, params, parked }: PaneProps) {
+export function WebviewPanel({ id, params, parked, onReady }: PaneProps & {
+  /** Once a page has loaded. */
+  onReady?: () => void;
+}) {
   // BrowserPanel mounts this panel only on a host that has pane webviews.
   const host = getPlatform().paneWebview!;
   const actions = useContext(WallActionsContext);
@@ -111,6 +115,8 @@ export function WebviewPanel({ id, params, parked }: PaneProps) {
   const [still, setStill] = useState<ImageBitmap | null>(null);
   const pageUrlRef = useRef(page.url);
   const shownRef = useRef(false);
+  const onReadyRef = useRef(onReady);
+  onReadyRef.current = onReady;
   const takeStill = useCallback(() => {
     if (!shownRef.current) return;
     const at = pageUrlRef.current;
@@ -143,7 +149,10 @@ export function WebviewPanel({ id, params, parked }: PaneProps) {
     if (next.url || next.loading) {
       showPage(next);
       // A page nobody points at or types in still needs a still to hide behind.
-      if (!next.loading) takeStill();
+      if (!next.loading) {
+        takeStill();
+        onReadyRef.current?.();
+      }
     } else fail('Couldn’t open the page — it did not load.');
   }, [showPage, takeStill, fail]);
   // What the host last reported while the view was opening: it can be newer
@@ -299,8 +308,21 @@ export function WebviewPanel({ id, params, parked }: PaneProps) {
       else setAttempt((n) => n + 1);
     },
   }), [host, id, answer]);
-  const renderModes = useMemo(() => offeredRenderModes(false, null), []);
+  const isTool = isToolParams(params);
+  const builtin = toolScopeFromParams(params) === 'builtin';
+  const renderModes = useMemo(() => offeredRenderModes(isTool ? { builtin } : null, null), [isTool, builtin]);
   useUndrivenScreen(id, 'webview', renderModes, page.url, page.title, chromeActions);
+
+  // A Tool announcing another port or path in the same run re-points its view
+  // (`useToolServing`), which `url` alone cannot show: the view writes every
+  // page it reports there.
+  const announced = `${params?.toolAnnouncedPort}${params?.toolAnnouncedPath}`;
+  const announcedRef = useRef(announced);
+  useEffect(() => {
+    if (announcedRef.current === announced) return;
+    announcedRef.current = announced;
+    if (urlRef.current) chromeActions.navigate(urlRef.current);
+  }, [announced, chromeActions]);
 
   return (
     <div

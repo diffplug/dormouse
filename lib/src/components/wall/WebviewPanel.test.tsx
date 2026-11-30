@@ -9,6 +9,7 @@ import { focusSession } from '../../lib/terminal-registry';
 import { paneWebviewsOccluded, useOccludePaneWebviews } from '../../lib/pane-webview-occlusion';
 import { isRealBlur } from '../../lib/window-focus';
 import { setNativeFieldValue } from '../../lib/dom';
+import * as iframeTheme from '../../lib/themes/iframe-theme';
 import { BrowserPanel } from './BrowserPanel';
 import { browserDisplayModeFromParams } from './browser-surface';
 import { getAgentBrowserScreenController } from './agent-browser-screen';
@@ -79,9 +80,10 @@ interface Shown {
   passthrough?: string | null;
   actions?: WallActions;
   extra?: ReactNode;
+  onReady?: () => void;
 }
 
-async function show({ params = { surfaceType: 'browser', renderMode: 'webview', url: URL }, parked, active = true, passthrough = null, actions = stubWallActions(), extra }: Shown = {}): Promise<void> {
+async function show({ params = { surfaceType: 'browser', renderMode: 'webview', url: URL }, parked, active = true, passthrough = null, actions = stubWallActions(), extra, onReady }: Shown = {}): Promise<void> {
   await act(async () => {
     root.render(
       <StrictMode>
@@ -90,7 +92,7 @@ async function show({ params = { surfaceType: 'browser', renderMode: 'webview', 
             <PaneWriteContext.Provider value={paneWrite}>
               <WallActionsContext.Provider value={actions}>
                 <LayoutFramesContext.Provider value={subscribeLayoutFrames}>
-                  <BrowserPanel id={ID} title="example.com" params={params} parked={parked} />
+                  <BrowserPanel id={ID} title="example.com" params={params} parked={parked} onReady={onReady} />
                 </LayoutFramesContext.Provider>
                 {extra}
               </WallActionsContext.Provider>
@@ -449,6 +451,48 @@ describe('WebviewPanel', () => {
     expect(pane.of('snapshot').length).toBe(before);
     act(() => pane.emit({ id: ID, kind: 'page', url: URL, title: 'Loaded', canGoBack: false, canGoForward: false, loading: false }));
     expect(pane.of('snapshot').length).toBe(before + 1);
+  });
+
+  it('is ready once a page has loaded', async () => {
+    vi.mocked(pane.host.open).mockResolvedValue({ ok: true, page: { url: URL, title: '', canGoBack: false, canGoForward: false, loading: true } });
+    const onReady = vi.fn();
+    await show({ onReady });
+    expect(onReady).not.toHaveBeenCalled();
+    act(() => pane.emit({ id: ID, kind: 'page', url: URL, title: 'Loaded', canGoBack: false, canGoForward: false, loading: false }));
+    expect(onReady).toHaveBeenCalled();
+  });
+
+  describe('a Tool', () => {
+    const tool = { surfaceType: 'tool', renderMode: 'webview', url: 'http://127.0.0.1:6006/', toolAnnouncedPort: 6006, toolAnnouncedPath: '/' };
+
+    it('follows a port or path its run announces anew, never its own navigations', async () => {
+      await show({ params: tool });
+      act(() => pane.emit({ id: ID, kind: 'page', url: 'http://127.0.0.1:6006/other', title: '', canGoBack: true, canGoForward: false, loading: false }));
+      await show({ params: { ...tool, url: 'http://127.0.0.1:6006/other' } });
+      expect(pane.of('navigate')).toEqual([]);
+
+      await show({ params: { ...tool, url: 'http://127.0.0.1:6007/', toolAnnouncedPort: 6007 } });
+      expect(pane.of('navigate')).toEqual([['navigate', ID, 'http://127.0.0.1:6007/']]);
+      await show({ params: { ...tool, url: 'http://127.0.0.1:6007/review', toolAnnouncedPort: 6007, toolAnnouncedPath: '/review' } });
+      expect(pane.of('navigate').at(-1)).toEqual(['navigate', ID, 'http://127.0.0.1:6007/review']);
+    });
+
+    it('shows in the proxied iframe, themed as a Tool, on a host without pane webviews', async () => {
+      delete platform.paneWebview;
+      platform.createIframeProxyUrl = vi.fn(async () => ({ ok: true as const, url: 'http://127.0.0.1:61234/' }));
+      const theme = vi.spyOn(iframeTheme, 'connectIframeTheme');
+      await show({ params: tool });
+      expect(container.querySelector('iframe')?.getAttribute('src')).toBe('http://127.0.0.1:61234/');
+      expect(theme).toHaveBeenCalled();
+      expect(pane.of('open')).toEqual([]);
+    });
+
+    it('offers a declared Tool the webview, a built-in never', async () => {
+      await show({ params: tool });
+      expect(getAgentBrowserScreenController(ID)?.renderModes).toEqual(['iframe', 'webview']);
+      await show({ params: { ...tool, toolScope: 'builtin' } });
+      expect(getAgentBrowserScreenController(ID)?.renderModes).toEqual(['iframe']);
+    });
   });
 
   it('opens the view where a URL-bar entry names, when it had none', async () => {

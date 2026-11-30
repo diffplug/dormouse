@@ -290,7 +290,7 @@ export function parseToolFile(
     let viewport: BrowserViewportSelection | undefined;
     try {
       if (rawEntry.viewport !== undefined) viewport = parseViewportSelection(rawEntry.viewport, `${where}.viewport`);
-      if (render === 'iframe' && viewport !== undefined && viewport !== 'pane-sync') throw new Error(`${where}: iframe Tools require viewport: pane-sync`);
+      if ((render === 'iframe' || render === 'webview') && viewport !== undefined && viewport !== 'pane-sync') throw new Error(`${where}: ${render} Tools require viewport: pane-sync`);
     } catch (error) {
       throw new ToolFileError(error instanceof Error ? error.message : String(error));
     }

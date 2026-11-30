@@ -6,7 +6,7 @@
 
 ## Host capability
 
-A host offers the mode by setting `PlatformAdapter.paneWebview` before the first render; standalone sets it on macOS 14 and later and on Windows (rationale). **Must send one view's commands to the host one at a time, in order**, a still request aside (rationale). On Windows `open` answers before the view exists, and its page follows as events (rationale). **Must render a `webview` Surface with the iframe renderer on a host without it, keeping `renderMode` stored**, so the Surface returns to its mode on a host that has it.
+A host offers the mode by setting `PlatformAdapter.paneWebview` before the first render; standalone sets it on macOS 14 and later and on Windows (rationale). **Must send one view's commands to the host one at a time, in order**, a still request aside (rationale). On Windows `open` answers before the view exists, and its page follows as events (rationale). **Must render a `webview` Surface, browser or Tool, with the iframe renderer on a host without it, keeping `renderMode` stored**, so the Surface returns to its mode on a host that has it.
 
 Every pane webview is built with wry on the app window, in one Rust file, never through Tauri's `unstable` multiwebview (`docs/specs/security-local.md` -> "Webview panes"; rationale).
 
@@ -14,15 +14,15 @@ Source of truth: `PaneWebviewHost` in `lib/src/lib/platform/types.ts`; `initPane
 
 ## Entry points
 
-A webview pane opens from `dor webview` (`docs/specs/dor-cli.md` -> "Browser Open Target Resolution"), a render swap, a page's new-window request, and the iframe renderer's refusals (`docs/specs/dor-browser.md` -> "Iframe Renderer"). A Client frames its local `http:` page as an iframe pane's (`docs/specs/remote-api.md` -> "Frames").
+A webview pane opens from `dor webview` (`docs/specs/dor-cli.md` -> "Browser Open Target Resolution"), a render swap, a page's new-window request, the iframe renderer's refusals (`docs/specs/dor-browser.md` -> "Iframe Renderer"), and a Tool declared `render: webview` once it serves (`docs/specs/dor-tool.md` -> "Declaring tools"). A Client frames its local `http:` page as an iframe pane's (`docs/specs/remote-api.md` -> "Frames").
 
-Source of truth: `webviewCommand` in `dor/src/commands/iframe.ts`; `pageOf` in `lib/src/remote/burrow/embedded-pages.ts`.
+Source of truth: `webviewCommand` in `dor/src/commands/iframe.ts`; `useToolServing` in `lib/src/components/wall/use-tool-serving.ts`; `pageOf` in `lib/src/remote/burrow/embedded-pages.ts`.
 
 ## Lifetime
 
 **The host keys a pane webview by Surface id; a panel that mounts opens or adopts its Surface's view, and one that unmounts only hides it.** A move between Workspaces reloads nothing, and one to another window reparents the view (rationale). **Only `closeBrowserSurface`, the end of its window, a reload of that window's app webview, a first load that fails, its page's process ending, or, on Windows, its page closing itself destroys one** (rationale); on Windows a failed load shows the engine's error page, and only a view that cannot be built is destroyed.
 
-`url` in params is every top-level `http(s)` URL the host reports. A restart is a cold load there; the profile's cookies and storage survive it.
+`url` in params is every top-level `http(s)` URL the host reports. A restart is a cold load there; the profile's cookies and storage survive it. **Must navigate a Tool's view when its run announces another port or path** (`docs/specs/dor-tool.md` -> "Serving"), never on a `url` the view reported itself.
 
 Source of truth: `WebviewPanel` in `lib/src/components/wall/WebviewPanel.tsx`; `closeBrowserSurface` in `lib/src/components/wall/agent-browser-surface-controller.ts`; `forget_window` in `standalone/src-tauri/src/pane_webview.rs`.
 

@@ -97,7 +97,7 @@ import {
   retainsLivePage,
   browserUrlFromParams,
   surfaceKindFromParams,
-  isPreviewSlotParams, isToolParams, matchesToolKey, namespacedToolKey, toolFace, toolListIdentity, toolPendingFromParams,
+  isPreviewSlotParams, isToolParams, matchesToolKey, namespacedToolKey, toolFace, toolListIdentity, toolPendingFromParams, toolScopeFromParams,
 } from './wall/browser-surface';
 import { usePreviewSlotPin } from './wall/preview-slot';
 import { browserSurfaceUrl, hostPathDisplay, iframeRefusal } from './wall/browser-url';
@@ -2187,12 +2187,14 @@ export function Wall({
 
       // Tools keep their Session and current URL through renderer swaps, and
       // take only their declarable renders: anything else would be written
-      // as `toolRender` and launch nothing (docs/specs/dor-tool.md).
+      // as `toolRender` and launch nothing (docs/specs/dor-tool.md). A
+      // built-in never takes the webview.
       if (isToolParams(params)) {
         if (mode === currentRenderMode || !isToolRender(mode)) return;
         const url = browserUrlFromParams(params);
         const toolProvider = parseRenderMode(mode).provider;
         if (!url || (toolProvider && !hostSupportsBrowser(toolProvider))) return;
+        if (mode === 'webview' && (!getPlatform().paneWebview || toolScopeFromParams(params) === 'builtin')) return;
         // Consent just before the document goes; any change while asking abandons the swap.
         if (!await confirmToolEditorsClose([id]) || transferRefusal(id) || lath.getMeta(id)?.params !== params) return;
         closeBrowserSurface(id, params);

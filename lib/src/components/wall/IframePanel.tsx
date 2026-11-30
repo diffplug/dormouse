@@ -17,7 +17,7 @@ import {
   type ScreenActions,
   type ScreenRegistration,
 } from './agent-browser-screen';
-import { isToolParams } from './browser-surface';
+import { isToolParams, toolScopeFromParams } from './browser-surface';
 import { IFRAME_ALLOW, IFRAME_SANDBOX } from '../../lib/iframe-policy';
 import { connectIframeTheme } from '../../lib/themes/iframe-theme';
 import { withToolEditorConsent } from '../../lib/tool-editor';
@@ -378,7 +378,8 @@ export function IframePanel({ id, title, params, parked, onReady }: PaneProps & 
   }, [allowedKey, sourceUrl, lease]);
 
   // A Tool offers only its declarable renders, so never a pop-out.
-  const renderModes = useMemo(() => offeredRenderModes(isTool, null), [isTool]);
+  const builtin = toolScopeFromParams(params) === 'builtin';
+  const renderModes = useMemo(() => offeredRenderModes(isTool ? { builtin } : null, null), [isTool, builtin]);
   // Where a page the embed cannot show opens instead: a pane webview where
   // this Surface can take one, else the remembered provider's screencast,
   // among those it can take.

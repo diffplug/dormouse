@@ -80,10 +80,11 @@ export function hostBrowserProviders(): BrowserAutomationProvider[] {
  * modal offers (docs/specs/dor-browser.md → "Display Modal And Render Swaps").
  * A provider needs a host that can drive it, unless it is the one `current`
  * already runs, which keeps its screencast. `iframe` is always available,
- * `webview` where the host has pane webviews. A Tool takes only its declarable
- * renders (docs/specs/dor-tool.md → Declaring tools).
+ * `webview` where the host has pane webviews. A Tool (`tool`; null for a
+ * browser Surface) takes only its declarable renders, and a built-in never the
+ * webview (docs/specs/dor-tool.md → Declaring tools).
  */
-export function offeredRenderModes(isTool: boolean, current: BrowserAutomationProvider | null): RenderMode[] {
+export function offeredRenderModes(tool: { builtin: boolean } | null, current: BrowserAutomationProvider | null): RenderMode[] {
   const modes: RenderMode[] = [];
   for (const provider of BROWSER_PROVIDER_IDS) {
     const hosted = hostSupportsBrowser(provider);
@@ -92,8 +93,8 @@ export function offeredRenderModes(isTool: boolean, current: BrowserAutomationPr
     if (hosted) modes.push(renderModeFor(provider, 'popout'));
   }
   modes.push('iframe');
-  if (getPlatform().paneWebview) modes.push('webview');
-  return isTool ? modes.filter(isToolRender) : modes;
+  if (getPlatform().paneWebview && !tool?.builtin) modes.push('webview');
+  return tool ? modes.filter(isToolRender) : modes;
 }
 
 /**

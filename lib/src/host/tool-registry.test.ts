@@ -82,6 +82,11 @@ tools:
     expect(file.tools.get('harness')?.render).toBe('agent-browser-screencast');
   });
 
+  it('reads a webview renderer, which takes only a pane-sized viewport', () => {
+    expect(parse('tools:\n  t:\n    run: x\n    render: webview\n    viewport: pane-sync\n').tools.get('t')?.render).toBe('webview');
+    expect(() => parse('tools:\n  t:\n    run: x\n    render: webview\n    viewport: phone\n')).toThrow(/webview Tools require viewport: pane-sync/);
+  });
+
   it('defaults port selection to announced, so nothing guesses unless asked', () => {
     expect(parse('tools:\n  t:\n    run: x\n').tools.get('t')?.port).toBe('announced');
   });

@@ -36,35 +36,38 @@ describe('automation render modes', () => {
 });
 
 describe('offeredRenderModes', () => {
+  const TOOL = { builtin: false };
   afterEach(() => setPlatform(new FakePtyAdapter()));
 
   it('offers a provider\'s screencast and popout only where the host drives it', () => {
     installBrowserHost({}, ['agent-browser']);
-    expect(offeredRenderModes(false, null)).toEqual(['agent-browser-screencast', 'agent-browser-popout', 'iframe']);
+    expect(offeredRenderModes(null, null)).toEqual(['agent-browser-screencast', 'agent-browser-popout', 'iframe']);
     installBrowserHost({}, ['agent-browser', 'playwright']);
-    expect(offeredRenderModes(false, null)).toEqual(['agent-browser-screencast', 'agent-browser-popout', 'playwright-screencast', 'playwright-popout', 'iframe']);
+    expect(offeredRenderModes(null, null)).toEqual(['agent-browser-screencast', 'agent-browser-popout', 'playwright-screencast', 'playwright-popout', 'iframe']);
   });
 
   it('keeps the running provider\'s screencast on a host that cannot drive it', () => {
     installBrowserHost({}, ['playwright']);
-    expect(offeredRenderModes(false, 'agent-browser')).toEqual(['agent-browser-screencast', 'playwright-screencast', 'playwright-popout', 'iframe']);
+    expect(offeredRenderModes(null, 'agent-browser')).toEqual(['agent-browser-screencast', 'playwright-screencast', 'playwright-popout', 'iframe']);
     // A host with no browser request at all offers no automated renderer but that one.
     setPlatform(Object.assign(new FakePtyAdapter(), { browserProviders: ['agent-browser'] } satisfies Partial<PlatformAdapter>));
-    expect(offeredRenderModes(false, 'agent-browser')).toEqual(['agent-browser-screencast', 'iframe']);
-    expect(offeredRenderModes(false, null)).toEqual(['iframe']);
+    expect(offeredRenderModes(null, 'agent-browser')).toEqual(['agent-browser-screencast', 'iframe']);
+    expect(offeredRenderModes(null, null)).toEqual(['iframe']);
   });
 
   it('offers a Tool only its declarable renders', () => {
     installBrowserHost();
-    expect(offeredRenderModes(true, null)).toEqual(['agent-browser-screencast', 'playwright-screencast', 'iframe']);
-    expect(offeredRenderModes(true, 'agent-browser')).toEqual(['agent-browser-screencast', 'playwright-screencast', 'iframe']);
+    expect(offeredRenderModes(TOOL, null)).toEqual(['agent-browser-screencast', 'playwright-screencast', 'iframe']);
+    expect(offeredRenderModes(TOOL, 'agent-browser')).toEqual(['agent-browser-screencast', 'playwright-screencast', 'iframe']);
   });
 
-  it('offers the webview where the host has pane webviews, never to a Tool', () => {
+  it('offers the webview where the host has pane webviews, never to a built-in Tool', () => {
     const { platform } = installBrowserHost({}, []);
-    expect(offeredRenderModes(false, null)).toEqual(['iframe']);
+    expect(offeredRenderModes(null, null)).toEqual(['iframe']);
+    expect(offeredRenderModes(TOOL, null)).toEqual(['iframe']);
     installPaneWebview(platform);
-    expect(offeredRenderModes(false, null)).toEqual(['iframe', 'webview']);
-    expect(offeredRenderModes(true, null)).toEqual(['iframe']);
+    expect(offeredRenderModes(null, null)).toEqual(['iframe', 'webview']);
+    expect(offeredRenderModes(TOOL, null)).toEqual(['iframe', 'webview']);
+    expect(offeredRenderModes({ builtin: true }, null)).toEqual(['iframe']);
   });
 });

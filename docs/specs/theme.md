@@ -58,7 +58,7 @@ Source of truth: `themeBootScript()` and `ThemePaintProfile` in `lib/src/lib/the
 
 ## Tool iframe themes
 
-**Must publish the workbench's resolved `--vscode-*` variables, theme class, and `color-scheme` to proxied Tool iframes** without reloading. **Never override third-party page backgrounds, fonts, or controls**; tools consume the variables themselves. Remove previously published variables absent from the next snapshot. Ordinary browser Surfaces and uninstrumented frames receive no theme.
+**Must publish the workbench's resolved `--vscode-*` variables, theme class, and `color-scheme` to proxied Tool iframes** without reloading. **Never override third-party page backgrounds, fonts, or controls**; tools consume the variables themselves. Remove previously published variables absent from the next snapshot. Ordinary browser Surfaces, uninstrumented frames, and pane webviews receive no theme.
 
 ```mermaid
 sequenceDiagram

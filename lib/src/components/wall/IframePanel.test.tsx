@@ -878,6 +878,14 @@ describe('the render modes a tool is offered (regression: PR #493 review)', () =
     });
     expect(onSwapRenderMode).toHaveBeenCalledExactlyOnceWith('iframe-tool', 'agent-browser-screencast');
   });
+
+  it('offers a declared Tool the webview where the host has pane webviews, never a built-in', async () => {
+    installPaneWebview(installBrowserHost({}, []).platform);
+    await renderPanel(stubActions({}), { id: 'iframe-tool', title: 'storybook', params: { surfaceType: 'tool', url: 'http://localhost:6006/' } });
+    expect(getAgentBrowserScreenController('iframe-tool')?.renderModes).toEqual(['iframe', 'webview']);
+    await renderPanel(stubActions({}), { id: 'iframe-viewer', title: 'notes.md', params: { surfaceType: 'tool', toolScope: 'builtin', url: 'http://localhost:6006/' } });
+    expect(getAgentBrowserScreenController('iframe-viewer')?.renderModes).toEqual(['iframe']);
+  });
 });
 
 describe('external origins', () => {

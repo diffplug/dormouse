@@ -58,9 +58,10 @@ export function mergeBrowserConfig(...layers: (BrowserConfigLayer | undefined)[]
   return config;
 }
 
+/** An embedded Tool's page, framed or in a pane webview, is sized by its pane. */
 export function toolViewport(render: string, selection: BrowserViewportSelection | undefined, config: BrowserViewportConfig): BrowserViewportSetting {
-  if (render === 'iframe') {
-    if (selection !== undefined && selection !== 'pane-sync') throw new Error('iframe Tools require viewport: pane-sync');
+  if (render === 'iframe' || render === 'webview') {
+    if (selection !== undefined && selection !== 'pane-sync') throw new Error(`${render} Tools require viewport: pane-sync`);
     return { mode: 'pane-sync' };
   }
   return resolveBrowserViewport(config, selection);

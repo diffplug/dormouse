@@ -49,4 +49,10 @@ describe('browser viewport configuration', () => {
     expect(toolViewport('iframe', undefined, config)).toEqual({ mode: 'pane-sync' });
     expect(() => toolViewport('iframe', 'desktop', config)).toThrow(/iframe Tools/);
   });
+
+  it('sizes a webview Tool by its pane, as an iframe one', () => {
+    const config = mergeBrowserConfig(parseBrowserConfig({ default_viewport: 'desktop' }, 'user'));
+    expect(toolViewport('webview', undefined, config)).toEqual({ mode: 'pane-sync' });
+    expect(() => toolViewport('webview', 'phone', config)).toThrow(/webview Tools require viewport: pane-sync/);
+  });
 });

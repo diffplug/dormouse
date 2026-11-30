@@ -405,7 +405,7 @@ interface ToolListEntryBase {
 /** One declared Tool, as `dor tool --list` reports it. */
 export interface ResolvedToolListEntry extends ToolListEntryBase {
   run: string | string[];
-  render: 'iframe' | 'agent-browser-screencast' | 'playwright-screencast';
+  render: 'iframe' | 'webview' | 'agent-browser-screencast' | 'playwright-screencast';
   port: 'announced' | 'auto';
   /** Declares `prespawn_dedupe`, so a rerun reveals the running Tool. */
   keyed: boolean;

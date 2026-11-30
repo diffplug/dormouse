@@ -28,7 +28,8 @@ tools:
       #   $ARGS    as a whole element, all arguments; without $ARGS or $TARGET they are appended
       # Any other $NAME is an error.
     render: agent-browser-screencast
-      # iframe (the default), agent-browser-screencast, or playwright-screencast
+      # iframe (the default), webview, agent-browser-screencast, or playwright-screencast
+      # webview loads the page at its real origin in a native view on macOS 14+ and Windows, without Dormouse's theme; elsewhere it is an iframe.
     port: announced
       # announced (the default) frames nothing until the command announces its port with OSC 367.
       # auto frames the one port the command opens.
@@ -36,7 +37,7 @@ tools:
       # The Tool's identity: running it again reveals the running one instead of starting another.
       # Put $HERE in it so each checkout gets its own.
     # viewport: pane-sync
-      # Optional: a preset name or dimensions. An iframe Tool takes only pane-sync.
+      # Optional: a preset name or dimensions. An iframe or webview Tool takes only pane-sync.
 ```
 
 A Tool kept across projects can live in a clone beside the user file, ideally a git submodule, imported from it. `from` is the clone's directory, relative to the user file or absolute; `tool` names its entry if different. `$HERE` is then the clone; imports need no approval.
@@ -118,7 +119,7 @@ printf '\033]367;dehydrate;{"v":1,"state":{"tab":"open"}}\007'
 ## The loop: change, reload, look
 
 1. Read its terminal: `dor read <id>`, or `dor read <id> --scrollback --lines 200`.
-2. Look at its page. A `*-screencast` Tool is a browser you can drive: `dor agent-browser --surface <id> snapshot` for `agent-browser-screencast`, `dor playwright --surface <id> snapshot` for `playwright-screencast`. An `iframe` Tool is view-only: open its row's `url` in your own browser with `dor agent-browser --key <name> open <url>`.
+2. Look at its page. A `*-screencast` Tool is a browser you can drive: `dor agent-browser --surface <id> snapshot` for `agent-browser-screencast`, `dor playwright --surface <id> snapshot` for `playwright-screencast`. An `iframe` or `webview` Tool is view-only: open its row's `url` in your own browser with `dor agent-browser --key <name> open <url>`.
 3. After an edit:
    - A dev server with hot reload needs nothing.
    - If only the page's files changed, reload it (`dor agent-browser --surface <id> reload` for an `agent-browser-screencast` Tool).

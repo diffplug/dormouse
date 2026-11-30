@@ -271,7 +271,7 @@ export function useToolServing({
         lath.store.updateParams(leaf.id, {
           ...(leaf.params.toolRender === 'agent-browser-screencast' || leaf.params.toolRender === 'playwright-screencast'
             ? toolBrowserLaunchParams(leaf.id, leaf.params, url, leaf.params.toolRender === 'playwright-screencast' ? 'playwright' : 'agent-browser')
-            : { url, renderMode: 'iframe' }),
+            : { url, renderMode: leaf.params.toolRender === 'webview' ? 'webview' : 'iframe' }),
           toolPortConflict: undefined,
           toolAnnouncedPort: announcedPort ?? undefined,
           toolAnnouncedPath: announcedPort === null ? undefined : announcedPath,

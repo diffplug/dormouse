@@ -45,7 +45,7 @@ import {
   surfaceProvider,
   type BrowserHandle,
 } from './browser-automation';
-import { agentBrowserSessionFromParams, isToolParams, resolveRenderMode, viewportFromMeasurement } from './browser-surface';
+import { agentBrowserSessionFromParams, isToolParams, resolveRenderMode, toolScopeFromParams, viewportFromMeasurement } from './browser-surface';
 import {
   EDIT_OPS,
   SPECIAL_KEYS,
@@ -250,13 +250,13 @@ export class AgentBrowserSurfaceController {
     return hostSupportsBrowser(this.provider);
   }
   /** Gates the render modes offered; see `renderModes`. */
-  private readonly isTool: boolean;
+  private readonly tool: { builtin: boolean } | null;
   /** What `setRenderMode` accepts, fixed on first use with host capabilities.
-   *  Tools offer iframe and the declarable screencast modes of either provider,
-   *  never popout (`docs/specs/dor-tool.md` → Declaring tools). */
+   *  Tools offer only their declarable renders, never popout
+   *  (`docs/specs/dor-tool.md` → Declaring tools). */
   private renderModesCache: readonly RenderMode[] | null = null;
   private get renderModes(): readonly RenderMode[] {
-    return this.renderModesCache ??= offeredRenderModes(this.isTool, this.provider);
+    return this.renderModesCache ??= offeredRenderModes(this.tool, this.provider);
   }
 
   private phase: Phase = { k: 'idle' };
@@ -403,7 +403,7 @@ export class AgentBrowserSurfaceController {
     this.cwd = params.cwd;
     // A Surface's kind never changes over its life (a tool's capabilities come
     // and go, its identity does not), so this is safe to seed once.
-    this.isTool = isToolParams(params);
+    this.tool = isToolParams(params) ? { builtin: toolScopeFromParams(params) === 'builtin' } : null;
     this.session = params.session;
     this.launchSession = params.launchSession;
     this.binaryPath = allowedBinaryPath(params.binaryPath, this.provider);
