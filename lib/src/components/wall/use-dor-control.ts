@@ -2217,7 +2217,10 @@ export function useDorControl({
           return;
         }
       }
-      // The command receives a refusal directly, without raising a pane prompt.
+      // The command receives a refusal directly, without raising a pane prompt,
+      // for edits its Tool holds that its report may not have delivered yet.
+      const asking = refreshToolsDirty([target.id]);
+      if (asking) await asking;
       const refused = await closeSurface(target.id);
       if (refused) {
         detail.respond({ ok: false, error: refused });

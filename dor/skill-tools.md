@@ -93,7 +93,7 @@ printf '\033]367;serve;{"v":1,"port":%s,"save":"/%s/save","state":"/%s/state"}\0
 
 Dormouse then sends `POST /<token>/save` to that port on loopback, typed `application/json`, with the body `{"v":1}`. Save, then answer `200` with `{"v":1,"dirty":false}`, or with `{"v":1,"dirty":true,"error":"Disk full"}` to keep the pane open and show your reason. Answer within 15 seconds, without redirecting. Only the Tool's own run may announce `save`, and Dormouse on Windows cannot ask a Tool running inside WSL. Without `save`, the user has to save in your page or discard.
 
-The `state` path is optional. Dormouse sends the same request there before it closes, reloads, or replaces your Tool, so edits your last report has not reached it with still count: answer with your current `dirty`, never saving, within a second. Without an answer, it goes by your last report.
+The `state` path is optional. Dormouse sends the same request there before the user's close, `dor kill`, a Workspace close, a reload or renderer change, and before it replaces your Tool in a preview pane or by a document link, so edits your last report has not reached it with still count: answer with your current `dirty`, never saving, within a second. A `dirty: true` answer counts as a report; a clean one, or none, leaves your last report standing.
 
 Open a file the user picked in your Tool: in the Workspace's preview pane with `"preview":true`, otherwise as `dor open` would. The path is absolute, and only the Tool's own run may send it:
 

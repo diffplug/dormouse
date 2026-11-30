@@ -3,9 +3,9 @@ import { readFrameMessage, type FrameMessage, type HostMessage, type ToolViewPos
 import { getToolDirty, getToolDirtyRevision, recordToolDirty } from './tool-dirty-store';
 import { getToolEndpoint } from './tool-announce-store';
 import { getPlatformOrNull } from './platform/current';
-import { TOOL_STATE_TIMEOUT_MS, type ToolSaveResult } from './platform/tool-types';
+import { TOOL_STATE_TIMEOUT_MS } from './platform/tool-types';
 import type { PlatformAdapter } from './platform/types';
-import type { ToolEndpointKind, ToolSaveEndpoint } from './tool-save-endpoint';
+import type { ToolSaveEndpoint } from './tool-save-endpoint';
 import { wallHandleOwning } from '../components/wall/wall-handles';
 
 /** The live connection per Tool; `ready` once its frame has answered. */
@@ -33,30 +33,24 @@ function finish(answer: boolean): void {
   settle = null; prompt = null; emit(); resolve?.(answer);
 }
 
-/** Records a reply's `dirty`, only for the run and endpoint asked. HTTP and OSC
- *  arrive independently: a clean reply cannot acknowledge edits reported since
- *  the request began (`revision`), even if the dirty bit never toggled. */
-function recordReply(id: string, kind: ToolEndpointKind, endpoint: ToolSaveEndpoint, revision: number | undefined, result: ToolSaveResult): void {
-  const dirty = result.saved ? false : result.dirty;
-  const newerDirty = getToolDirty(id) === true && getToolDirtyRevision(id) !== revision;
-  if (dirty !== undefined && getToolEndpoint(id, kind) === endpoint && (dirty || !newerDirty)) recordToolDirty(id, dirty);
-}
-
+/** A state answer only raises the dirty bit, for the run and endpoint asked:
+ *  it comes from the Tool's own record, which can lag a report still on its
+ *  way, while a dirty store came from a real report that only the ordered
+ *  OSC stream may clear. */
 async function askToolState(platform: PlatformAdapter, id: string, endpoint: ToolSaveEndpoint): Promise<void> {
-  const revision = getToolDirtyRevision(id);
   let timer: ReturnType<typeof setTimeout> | undefined;
   const result = await Promise.race([
     platform.saveTool!({ id, ...endpoint, kind: 'state' }).catch(() => null),
     new Promise<null>(resolve => { timer = setTimeout(resolve, TOOL_STATE_TIMEOUT_MS, null); }),
   ]);
   clearTimeout(timer);
-  if (result) recordReply(id, 'state', endpoint, revision, result);
+  if (result && !result.saved && result.dirty === true && getToolEndpoint(id, 'state') === endpoint) recordToolDirty(id, true);
 }
 
 /**
  * Before the host acts on Tools on the strength of their dirty state, asks
- * each whose launched run announced `state`, recording the answers as save
- * replies are recorded: the store can lag a report still on its way. Null
+ * each whose launched run announced `state`, recording a dirty answer: the
+ * store can lag a report still on its way. Null
  * when none can be asked, so a caller need not wait. A Tool the platform
  * cannot ask, or whose ask fails or misses `TOOL_STATE_TIMEOUT_MS`, keeps
  * the state the store holds.
@@ -110,7 +104,11 @@ async function saveEditor(id: string): Promise<void> {
   }
   const revision = getToolDirtyRevision(id);
   const result = await platform.saveTool({ id, ...endpoint, kind: 'save' });
-  recordReply(id, 'save', endpoint, revision, result);
+  // HTTP and OSC arrive independently: a clean reply cannot acknowledge edits
+  // reported since the request began, even if the dirty bit never toggled.
+  const dirty = result.saved ? false : result.dirty;
+  const newerDirty = getToolDirty(id) === true && getToolDirtyRevision(id) !== revision;
+  if (dirty !== undefined && getToolEndpoint(id, 'save') === endpoint && (dirty || !newerDirty)) recordToolDirty(id, dirty);
   if (!result.saved) throw new Error(result.error);
 }
 

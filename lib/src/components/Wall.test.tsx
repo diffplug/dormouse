@@ -43,6 +43,7 @@ import { clearTerminalActivity, setTerminalActivity } from '../lib/session-activ
 import { createAlertEpisode } from '../lib/alert-episode';
 import { resetTerminalPaneState, setTerminalUserTitle } from '../lib/terminal-state-store';
 import { recordToolDirty, resetToolDirty } from '../lib/tool-dirty-store';
+import { recordToolAnnounce, resetToolAnnounces } from '../lib/tool-announce-store';
 import { cancelEditorClose, confirmToolEditorsClose, getEditorClosePrompt, UNSAVED_TOOL_REFUSAL } from '../lib/tool-editor';
 import { setWindowLabel } from '../lib/workspace-store';
 import { clearExternalLinkConfirmation, requestExternalLinkConfirmation } from '../lib/external-link-confirmation';
@@ -155,6 +156,25 @@ describe('Wall on the Lath engine', () => {
     // A command close refuses a dirty Tool rather than raising the prompt.
     expect(await dispatchKill('surface:tool-door')).toEqual({ ok: false, error: UNSAVED_TOOL_REFUSAL });
     expect(getEditorClosePrompt()).toBeNull();
+  });
+
+  it('dor kill asks a Tool that announced state first, and refuses one that answers dirty', async () => {
+    const saveTool = vi.fn(async () => ({ saved: false as const, error: 'unsaved', dirty: true }));
+    Object.assign(fake, { saveTool });
+    await act(async () => root.render(<Wall initialPaneIds={['surface:a']} initialDoors={[{
+      id: 'surface:tool-door', title: 'storybook', component: 'tool', tabComponent: 'tool',
+      params: { surfaceType: 'tool', command: 'pnpm storybook', cwd: '/repo', toolName: 'storybook', toolRender: 'iframe', toolPort: 'announced' },
+    }]} />));
+    await flush();
+    await act(async () => {
+      recordToolAnnounce('surface:tool-door', { port: 5173, save: '/t/save', state: '/t/state', name: null, key: null, dehydrate: false, persist: null });
+      recordToolDirty('surface:tool-door', false);
+    });
+    try {
+      expect(await dispatchKill('surface:tool-door')).toEqual({ ok: false, error: UNSAVED_TOOL_REFUSAL });
+      expect(saveTool).toHaveBeenCalledWith({ id: 'surface:tool-door', port: 5173, path: '/t/state', kind: 'state' });
+      expect(getEditorClosePrompt()).toBeNull();
+    } finally { resetToolAnnounces(); }
   });
 
   it('names a dirty Tool in the close prompt by its target, else its title, with no frame mounted', async () => {

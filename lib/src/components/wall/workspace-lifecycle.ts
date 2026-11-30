@@ -11,7 +11,7 @@ import { isDelayedKillEnabled } from '../../lib/labs-settings';
 import { workspaceRecord, type PersistedSession, type WorkspaceId } from '../../lib/session-types';
 import { pushReopenRecord, type WorkspaceReopenRecord } from '../../lib/reopen-stack';
 import type { WorkspaceCloseMode } from './wall-types';
-import { confirmToolEditorsClose, UNSAVED_TOOL_REFUSAL } from '../../lib/tool-editor';
+import { confirmToolEditorsClose, refreshToolsDirty, UNSAVED_TOOL_REFUSAL } from '../../lib/tool-editor';
 
 /**
  * The Workspace close and rename verbs, outside any component: the strip's
@@ -133,8 +133,11 @@ export async function closeWorkspaceWithSurfaces(
     }
     // One question for every dirty Tool, before any Surface closes; a command
     // close refuses instead (`docs/specs/dor-tool.md` → Closing unsaved Tools).
+    // Asked once, here, so no member turns dirty in the closing loop.
+    const asking = refreshToolsDirty(members);
+    if (asking) await asking;
     const editors = handle.dirtyToolIds();
-    if (editors.length && (mode === 'silent' || !await confirmToolEditorsClose(editors))) return UNSAVED_TOOL_REFUSAL;
+    if (editors.length && (mode === 'silent' || !await confirmToolEditorsClose(editors, false))) return UNSAVED_TOOL_REFUSAL;
     if (!isCurrent()) return 'Workspace close was superseded by a newer close or move';
     // Reopenable only whole: one member whose own close would ask leaves no
     // record, so the record is taken before any member closes.

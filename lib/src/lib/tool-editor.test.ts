@@ -275,12 +275,21 @@ it('a failed or unanswered ask keeps the dirty state the store holds', async () 
   } finally { vi.useRealTimers(); }
 });
 
-it('a clean answer never clears a dirty report that arrived during the ask', async () => {
+it('a clean answer never clears a dirty store: the prompt still shows', async () => {
   const { asked } = host();
-  stateTool(false);
+  stateTool(true);
+  const close = confirmToolEditorsClose(['file']);
+  await flush();
+  asked[0].answer({ saved: true });
+  await flush();
+  expect(getToolDirty('file')).toBe(true);
+  expect(getEditorClosePrompt()?.items.map(({ id }) => id)).toEqual(['file']);
+  await decideEditorClose('cancel'); expect(await close).toBe(false);
+  // Nor one reported during the ask.
+  recordToolDirty('file', false);
   const refreshing = refreshToolsDirty(['file'])!;
   recordToolDirty('file', true);
-  asked[0].answer({ saved: true });
+  asked[1].answer({ saved: true });
   await refreshing;
   expect(getToolDirty('file')).toBe(true);
 });
