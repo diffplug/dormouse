@@ -180,8 +180,8 @@ export interface ViewerFrame {
   jpeg: Uint8Array;
   /** The viewport's CSS size, when the host knows it. */
   size?: { width: number; height: number };
-  /** The CSS width a provisional frame spans, when the host knows it: the
-   *  browser's window, the viewport at its top left. */
+  /** The CSS width of the browser's window, when the host knows it, which a
+   *  frame not of the viewport's shape spans, the viewport at its top left. */
   windowWidth?: number;
 }
 
