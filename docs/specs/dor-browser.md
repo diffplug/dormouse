@@ -237,7 +237,7 @@ agent-browser alone has a per-session daemon, state files beside its socket, and
 - **Must read the stream port in `dor agent-browser` after a command that may bind** (`stream status --json`) and hand it over (rationale). **Never carry a socket directory to the host**, which kills the pid it reads there; host-side operations and captures for a session in a socket directory the host does not share are refused, while its viewer socket still streams and a close still runs.
 - **Must warn, never refuse, below the version floor**, the oldest release Dormouse is verified against: `dor agent-browser` checks once per new browser, a GUI launch never. **Never warn above it.** **Must raise the floor only to a release at least six months old, verified against a real daemon, deleting fallbacks for older releases in the same change.** **Must use a release's new features as soon as it ships**, by feature test or by version, keeping the path for older releases until the floor passes them (rationale).
 
-Source of truth: `createAgentBrowserProvider` in `lib/src/host/agent-browser-host.ts`; `streamStatus` and `AGENT_BROWSER_MIN_VERSION` in `dor/src/commands/agent-browser.ts`.
+Source of truth: `createAgentBrowserProvider` in `lib/src/host/agent-browser-host.ts`; `streamStatus` and `versionFloor` in `dor/src/commands/agent-browser.ts`.
 
 ### Playwright
 
@@ -247,9 +247,9 @@ Source of truth: `createAgentBrowserProvider` in `lib/src/host/agent-browser-hos
 
 **Must kill every CLI call a launch waits on at its deadline, and bound every other but `open`**, whose end could take its browser down. A viewer disconnect leaves the CLI browser alive; a browser that disconnects on its own is reported gone to its viewers.
 
-**Must drop a screencast frame byte-identical to the last**, still acknowledging it, and pace acknowledgements (rationale). **Must write a page's viewport only through Playwright's own `setViewportSize`**, never a CDP metrics override from the host's session (rationale). **Must add new-headless Chrome's frame to the page's window after a viewport write that left the window at the viewport's height** (rationale). **Must warn, never refuse, below playwright-cli 0.1.24**, once per new browser, as agent-browser does; **must delete the widening once 0.1.24 is six months old (2027-05-10)** (rationale).
+**Must drop a screencast frame byte-identical to the last**, still acknowledging it, and pace acknowledgements (rationale). **Must write a page's viewport only through Playwright's own `setViewportSize`**, never a CDP metrics override from the host's session (rationale). **Must add new-headless Chrome's frame to the page's window after a viewport write that left the window at the viewport's height** (rationale). **Must warn below playwright-cli 0.1.24** as [agent-browser](#agent-browser) warns below its floor (rationale).
 
-Source of truth: `createPlaywrightProvider` in `lib/src/host/playwright-host.ts`; `PLAYWRIGHT_MIN_VERSION` in `dor/src/commands/playwright.ts`; `resolvePlaywrightInstall` in `lib/src/host/playwright-install.ts`; `followParamsHeadedness` in `lib/src/components/wall/agent-browser-surface-controller.ts`.
+Source of truth: `createPlaywrightProvider` in `lib/src/host/playwright-host.ts`; `versionFloor` in `dor/src/commands/playwright.ts`; `resolvePlaywrightInstall` in `lib/src/host/playwright-install.ts`; `followParamsHeadedness` in `lib/src/components/wall/agent-browser-surface-controller.ts`.
 
 ## Iframe Renderer
 

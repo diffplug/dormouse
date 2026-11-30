@@ -250,7 +250,7 @@ export class BrowserView implements ViewerSink {
   private last: { kind: ViewerFrameKind; jpeg: Uint8Array; message: Uint8Array } | null = null;
   /** The newest stream frame withheld for a capture: painted if that capture
    *  fails, since a static page sends no further frame. */
-  private unsent: { jpeg: Uint8Array; windowWidth?: number; at: number } | null = null;
+  private unsent: { jpeg: Uint8Array; at: number } | null = null;
   private size: { width: number; height: number } | undefined;
   /** The window's CSS width the latest frame named, which a capture shows too. */
   private windowWidth: number | undefined;
@@ -334,10 +334,10 @@ export class BrowserView implements ViewerSink {
     // In motion, a frame is newer than any capture already running.
     const forInput = !this.last || !this.capturable || now <= this.provisionalUntil() || this.moving(now);
     if (forInput || this.captureOverdue(now)) {
-      this.send('provisional', jpeg, windowWidth);
+      this.send('provisional', jpeg);
       if (forInput) this.provisionalGeneration += 1;
     } else {
-      this.unsent = { jpeg, windowWidth, at: now };
+      this.unsent = { jpeg, at: now };
     }
     if (this.capturable) this.pulse();
   }
@@ -396,10 +396,10 @@ export class BrowserView implements ViewerSink {
     if (this.upstream && !this.upstream.input(message)) this.close(1008, 'Input backlog exceeded');
   }
 
-  private send(kind: ViewerFrameKind, jpeg: Uint8Array, windowWidth?: number): void {
+  private send(kind: ViewerFrameKind, jpeg: Uint8Array): void {
     if (this.socket.readyState !== WebSocket.OPEN) return;
     if (kind === 'provisional' && this.socket.bufferedAmount > FRAME_BACKLOG_BYTES) return;
-    const message = encodeViewerFrame({ kind, jpeg, ...(this.size ? { size: this.size } : {}), ...(windowWidth ? { windowWidth } : {}) });
+    const message = encodeViewerFrame({ kind, jpeg, ...(this.size ? { size: this.size } : {}), ...(this.windowWidth ? { windowWidth: this.windowWidth } : {}) });
     this.last = { kind, jpeg, message };
     this.unsent = null;
     this.stats[kind] += 1;
@@ -490,9 +490,9 @@ export class BrowserView implements ViewerSink {
         // A provisional paint landed meanwhile and is newer: keep the
         // sharpening capture owed rather than paint over it.
         if (this.provisionalGeneration !== generation) this.dirty = true;
-        else if (!(this.last?.kind === 'crisp' && sameBytes(this.last.jpeg, jpeg))) this.send('crisp', jpeg, this.windowWidth);
+        else if (!(this.last?.kind === 'crisp' && sameBytes(this.last.jpeg, jpeg))) this.send('crisp', jpeg);
       } else if (this.unsent) {
-        this.send('provisional', this.unsent.jpeg, this.unsent.windowWidth);
+        this.send('provisional', this.unsent.jpeg);
       }
       if (this.dirty) this.schedule();
     });

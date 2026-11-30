@@ -12,7 +12,7 @@ import {
 } from 'dor-lib-common/browser-providers';
 import type { BrowserCliDescriptor } from './browser-cli.js';
 import type { Command, DorCommandContext } from './types.js';
-import { browserExitHelp, diagnosticsHelp, focusFlag, focusHelp, releaseBelow, stringParser, workspaceFlag } from './shared.js';
+import { browserExitHelp, diagnosticsHelp, focusFlag, focusHelp, stringParser, workspaceFlag } from './shared.js';
 
 const INSTALL_HINT = BROWSER_PROVIDERS['agent-browser'].installHint;
 const INSTALL_DOCS = 'https://agent-browser.dev';
@@ -38,16 +38,6 @@ function missingBinaryMessage(binary: string): string {
   ].join('\n');
 }
 
-/** The oldest agent-browser release Dormouse is verified against
- *  (docs/specs/dor-browser.md -> "agent-browser"). */
-export const AGENT_BROWSER_MIN_VERSION = '0.27.0';
-
-/** A warning when `agent-browser --version` names a release below the floor;
- *  '' at or above it, or when the output names no version. */
-export function agentBrowserVersionWarning(versionOutput: string): string {
-  const found = releaseBelow(versionOutput, AGENT_BROWSER_MIN_VERSION);
-  return found ? `Warning: agent-browser ${found} is older than ${AGENT_BROWSER_MIN_VERSION}, the oldest version Dormouse supports; parts of its browser pane may not work. Update it with: agent-browser upgrade\n` : '';
-}
 
 export const agentBrowserCommand: Command = {
   name: 'agent-browser' satisfies BrowserAutomationProvider,
@@ -166,7 +156,8 @@ export const AGENT_BROWSER: BrowserCliDescriptor = {
   // caller is, with the caller's executable.
   projectScoped: false,
   missingBinaryMessage,
-  versionWarning: agentBrowserVersionWarning,
+  // The oldest release Dormouse is verified against (docs/specs/dor-browser.md -> "agent-browser").
+  versionFloor: { min: '0.27.0', note: ', the oldest version Dormouse supports; parts of its browser pane may not work', upgrade: 'agent-browser upgrade' },
   paths: {
     verbs: new Set(['screenshot', 'pdf', 'upload', 'download', 'har', 'trace', 'profiler', 'record', 'state', 'diff']),
     flags: new Set(['--profile', '--state', '--executable-path', '--extension', '--init-script', '--screenshot-dir',

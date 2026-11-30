@@ -90,9 +90,9 @@ type Viewer = Binding & {
   queue: Promise<void>;
   queued: number;
   headed: boolean;
-  /** The frame a new-headless window draws around its page (`frameInset`),
-   *  read on the first viewport write. */
-  windowInset?: ViewportSize | null;
+  /** The height of the frame new-headless Chrome draws in its window, or null
+   *  for the headless shell, which draws none (`fitWindow`). */
+  windowFrame?: number | null;
   /** The last state published per message type, replayed to each viewer that connects. */
   sent: Map<ViewerState['type'], { json: string; message: ViewerState }>;
 };
@@ -281,18 +281,14 @@ export function createPlaywrightProvider(deps: { log?(text: string): void } = {}
    *  its frame itself. */
   async function fitWindow(v: Viewer, page: Page, size: ViewportSize) {
     const cdp = await control(v, page);
-    if (v.windowInset === undefined) v.windowInset = await frameInset(cdp);
-    const inset = v.windowInset;
-    if (!inset) return;
+    if (v.windowFrame === undefined) {
+      const { product } = await cdp.send('Browser.getVersion');
+      v.windowFrame = product.startsWith('HeadlessChrome/') ? null : process.platform === 'win32' ? 90 : 87;
+    }
+    if (v.windowFrame === null) return;
     const { windowId, bounds } = await cdp.send('Browser.getWindowForTarget');
     if (bounds.height !== size.height) return;
-    await cdp.send('Browser.setWindowBounds', { windowId, bounds: { width: size.width + inset.width, height: size.height + inset.height } });
-  }
-  /** The frame new-headless Chrome draws inside its window, as Playwright 1.66
-   *  adds it; null for the headless shell, which draws none. */
-  async function frameInset(cdp: CDPSession): Promise<ViewportSize | null> {
-    const { product } = await cdp.send('Browser.getVersion');
-    return product.startsWith('HeadlessChrome/') ? null : { width: 0, height: process.platform === 'win32' ? 90 : 87 };
+    await cdp.send('Browser.setWindowBounds', { windowId, bounds: { width: size.width, height: size.height + v.windowFrame } });
   }
   function schedule(v: Viewer) {
     if (v.disposed || !v.subscribers.size || v.timer) return;
