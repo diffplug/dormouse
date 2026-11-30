@@ -2092,6 +2092,7 @@ test('the second-opinion audit runs sandboxed on its pinned model and program, a
   const exec = local.match(/codex exec [^\n]*\\\n[^\n]*/)?.[0] ?? '';
   assert.match(exec, /-m "\$CODEX_MODEL" --cyber-access-program "\$CODEX_PROGRAM"/);
   assert.match(exec, /--sandbox workspace-write /);
+  assert.match(exec, /--disable plugins --disable apps /);
   assert.doesNotMatch(local, /danger-full-access|dangerously-bypass/);
   // The release gate lists runs of security-audit.yaml alone.
   assert.doesNotMatch(release, /codex/i);

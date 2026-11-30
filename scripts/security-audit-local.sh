@@ -139,7 +139,9 @@ run_domain() {
     # verdict its lines compute only when every session finished and only
     # appended. Sandboxed to the working tree, with the network
     # `ci-and-secrets` needs for live GitHub state; a check the sandbox keeps
-    # from the operator's `gh` login comes back UNVERIFIABLE, never PASS.
+    # from the operator's `gh` login comes back UNVERIFIABLE, never PASS. The
+    # operator's Codex plugins and apps stay off: their MCP servers would hand
+    # a session reading untrusted code the operator's accounts.
     local streams stream prompt failed=0
     streams=$(node scripts/security-audit-codex.mjs streams "$domain") || return 1
     rm -f "$out"
@@ -149,7 +151,7 @@ run_domain() {
       prompt=$(node scripts/security-audit-codex.mjs prompt "$domain" "$stream") || { failed=1; continue; }
       cp "$out" "$RUNNER_TEMP/$out.before"
       if ! codex exec -m "$CODEX_MODEL" --cyber-access-program "$CODEX_PROGRAM" \
-        --sandbox workspace-write -c sandbox_workspace_write.network_access=true --ephemeral "$prompt" </dev/null; then
+        --disable plugins --disable apps --sandbox workspace-write -c sandbox_workspace_write.network_access=true --ephemeral "$prompt" </dev/null; then
         echo "==> $domain/$stream auditor process failed" >&2
         failed=1
       fi
