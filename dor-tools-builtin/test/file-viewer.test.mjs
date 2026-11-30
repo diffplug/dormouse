@@ -108,6 +108,27 @@ test('the host\'s save request reaches the page through its poll, and only the h
   assert.equal((await post(viewer, 'host-save', { v: 2 }, '')).status, 400);
 });
 
+test('the host\'s state request reads the pages\' union without saving, and only the host reaches it', async () => {
+  const viewer = await start('notes.txt', 'text\n');
+  const announce = parseToolAnnounce(viewerAnnouncement(viewer, viewer.target).split('\x1b]367;')[1].slice(0, -1));
+  assert.equal(announce.state, viewer.path.replace(/view$/, 'host-state'));
+  const state = () => post(viewer, 'host-state', { v: 1 }, '');
+  assert.deepEqual(await state(), { status: 200, body: '{"v":1,"dirty":false}' });
+  await post(viewer, 'state', { page: PAGE, dirty: true });
+  await post(viewer, 'state', { page: PAGE.replace(/^0/, '1'), dirty: false });
+  // Answered at once: no page is asked to save.
+  assert.deepEqual(await state(), { status: 200, body: '{"v":1,"dirty":true}' });
+  for (const origin of [`http://127.0.0.1:${viewer.port}`, 'null', 'https://elsewhere.test']) {
+    assert.equal((await post(viewer, 'host-state', { v: 1 }, origin)).status, 403, `state request with Origin ${origin}`);
+  }
+  assert.equal((await post(viewer, '/host-state', { v: 1 }, '')).status, 403, 'without the capability prefix');
+  assert.equal((await post(viewer, `${viewer.state}?page`, { v: 1 })).status, 404, 'only the exact path is the host\'s');
+  assert.equal((await post(viewer, 'host-state', { v: 2 }, '')).status, 400);
+  const html = await start('page.html', '<h1>hi</h1>');
+  assert.equal(html.state, undefined);
+  assert.equal((await post(html, html.path.replace(/file\/.*$/, 'host-state'), { v: 1 }, '')).status, 403, 'a view-only viewer has none');
+});
+
 const code = builtinHandler('tool', 'builtin:code');
 
 test('builtin:code opens Markdown, HTML, and SVG as source in Monaco, and refuses binary formats', async () => {

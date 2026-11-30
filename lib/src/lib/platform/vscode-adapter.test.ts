@@ -533,7 +533,7 @@ describe('VSCodeAdapter browser requests', () => {
   it('carries a Tool save request out as tool:save and settles on tool:saved', async () => {
     const adapter = new VSCodeAdapter();
     vi.useFakeTimers();
-    const request = { id: 'surface:1', port: 5173, path: '/tok/save' };
+    const request = { id: 'surface:1', port: 5173, path: '/tok/save', kind: 'save' as const };
     const saving = adapter.saveTool(request);
     const sent = postMessage.mock.calls.map(([message]) => message).find((message) => message.type === 'tool:save');
     expect(sent.request).toEqual(request);

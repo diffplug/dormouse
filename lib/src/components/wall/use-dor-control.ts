@@ -77,7 +77,7 @@ import { beginSlotSwitch } from './preview-transition';
 import { commitPreviewTransition, endPreviewTransition } from '../../lib/preview-transition-store';
 import { retireToolRun } from './use-tool-serving';
 import { validToolFragment } from 'dor-tools-lib/osc';
-import { confirmToolEditorsClose } from '../../lib/tool-editor';
+import { confirmToolEditorsClose, refreshToolsDirty } from '../../lib/tool-editor';
 import { confirmLinkOpen } from '../../lib/external-link-confirmation';
 import { directoryOf } from '../../lib/tool-open-requests';
 import { commitToolHistory, linkOpenNeedsConfirmation, hasToolView, toolHistory, toolLocation, toolNavigationPending, toolView } from './tool-navigation';
@@ -1775,16 +1775,28 @@ export function useDorControl({
           return current !== null && current.id !== interruptedSlotRuns.current.get(id)?.id;
         };
 
-        const slot = findPreviewSlot();
-        const decision = decidePreviewSlot({
-          preview: previewSignal !== null,
-          fresh: booleanParam(params.fresh),
-          callerId,
-          tool: { scope: toolScope, name: toolName, run: toolRun },
-          target: openTarget,
-          keyedMatch: () => key ? findSurfaceByParams(candidate => matchesToolKey(candidate, toolScope, key)) : null,
-          slot: slot && { id: slot.id, params: lath.getMeta(slot.id)?.params, live: commandRuns(slot.id) },
-        });
+        const decide = () => {
+          const slot = findPreviewSlot();
+          return decidePreviewSlot({
+            preview: previewSignal !== null,
+            fresh: booleanParam(params.fresh),
+            callerId,
+            tool: { scope: toolScope, name: toolName, run: toolRun },
+            target: openTarget,
+            keyedMatch: () => key ? findSurfaceByParams(candidate => matchesToolKey(candidate, toolScope, key)) : null,
+            slot: slot && { id: slot.id, params: lath.getMeta(slot.id)?.params, live: commandRuns(slot.id) },
+          });
+        };
+        let decision = decide();
+        // A retarget interrupts the slot's Tool, which may hold edits its report
+        // has not delivered: asked first, one that answers dirty is pinned
+        // (`usePreviewSlotPin`) and kept, as if its report had arrived in time.
+        const asking = decision.kind === 'retarget' ? refreshToolsDirty([decision.id]) : null;
+        if (asking) {
+          await asking;
+          if (unavailable() || answeredSuperseded()) return;
+          decision = decide();
+        }
         if (decision.kind === 'existing') {
           if (decision.pin) previewSlot.pin(decision.id);
           // A reaped match starts again (docs/specs/dor-tool.md -> Reaping).

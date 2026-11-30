@@ -3,6 +3,8 @@ import { HttpError } from './viewer-http.js';
 
 /** The route a viewer announces as its `save` path, under its capability prefix. */
 export const HOST_SAVE_ROUTE = 'host-save';
+/** The route a viewer announces as its `state` path, which only reports. */
+export const HOST_STATE_ROUTE = 'host-state';
 /** The route a page polls to be asked to save. */
 export const SAVE_POLL_ROUTE = 'save-poll';
 /** The name of the meta tag that marks a page whose viewer answers `HOST_SAVE_ROUTE`. */
@@ -79,6 +81,8 @@ export function editorPages(onDirty: (dirty: boolean) => void) {
   const settle = () => { if (round && ![...pages.values()].some(page => page.ask !== undefined)) round.finish(); };
 
   return {
+    /** Whether any page last reported dirty: the host's state request's answer. */
+    dirty: anyDirty,
     /** The host's request; a second request while one is in flight shares it. */
     request(): Promise<ToolSaveReply> {
       if (round) return round.reply;

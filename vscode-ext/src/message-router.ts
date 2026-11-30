@@ -716,7 +716,7 @@ export function attachRouter(
       case 'tool:save':
         // `requestToolSave` never rejects.
         requestToolSave(msg.request, {
-          getSaveEndpoint: id => ownsPty(id) ? ownerPtyStreams.get(id)?.getSaveEndpoint() ?? null : null,
+          getEndpoint: (id, kind) => ownsPty(id) ? ownerPtyStreams.get(id)?.getEndpoint(kind) ?? null : null,
           openPortsMany: ptyManager.getOpenPortsMany,
         })
           .then((result) => post({ type: 'tool:saved', requestId: msg.requestId, result } satisfies ExtensionMessage));

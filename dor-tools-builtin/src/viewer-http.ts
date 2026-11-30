@@ -45,9 +45,9 @@ export function pathSegments(path: string, { strict = false } = {}): string[] | 
 }
 
 /** What a `dor __view-*` entry prints for its caller: an OSC 2 title naming
- * `target` and the OSC 367 `serve` announcement, with the viewer's `save` path
- * when it has one, declaring `dehydrate` when the viewer emits its state on the
+ * `target` and the OSC 367 `serve` announcement, with the viewer's `save` and
+ * `state` paths when it has them, declaring `dehydrate` when the viewer emits its state on the
  * graceful-stop signal. */
-export function viewerAnnouncement(viewer: { port: number; path: string; save?: string }, target: string, { dehydrate = false } = {}): string {
-  return `\x1b]2;${viewerTitle(target)}\x07${serveSequence({ port: viewer.port, path: viewer.path, save: viewer.save, dehydrate: dehydrate || undefined })}`;
+export function viewerAnnouncement(viewer: { port: number; path: string; save?: string; state?: string }, target: string, { dehydrate = false } = {}): string {
+  return `\x1b]2;${viewerTitle(target)}\x07${serveSequence({ port: viewer.port, path: viewer.path, save: viewer.save, state: viewer.state, dehydrate: dehydrate || undefined })}`;
 }

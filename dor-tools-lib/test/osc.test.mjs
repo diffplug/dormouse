@@ -249,6 +249,18 @@ describe('save', () => {
     }
   });
 
+  test('a serve state path is read under the same rule, and a bad or absent one leaves the rest standing', () => {
+    assert.equal(parseToolAnnounce(serve({ port: 6006, save: '/t/save', state: '/t/state?x=1' }))?.state, '/t/state?x=1');
+    assert.equal(parseToolAnnounce(serve({ port: 6006, save: '/t/save' }))?.state, undefined);
+    for (const state of ['//evil.test/state', '/a b', 7]) {
+      const announce = parseToolAnnounce(serve({ port: 6006, save: '/t/save', state }));
+      assert.deepEqual(announce, { port: 6006, save: '/t/save', name: null, key: null, dehydrate: false, persist: null }, JSON.stringify(state));
+    }
+    assert.equal(parseToolAnnounce(content(serveSequence({ port: 6006, state: '/tok/state' })))?.state, '/tok/state');
+    for (const state of ['relative', '//evil.test/', '/a b']) assert.throws(() => serveSequence({ port: 1, state }), RangeError);
+    assert.throws(() => serveSequence({ state: '/tok/state', dehydrate: true }), RangeError);
+  });
+
   test('serveSequence writes a save path the parser reads back, and refuses one it would drop or one without a port', () => {
     assert.equal(parseToolAnnounce(content(serveSequence({ port: 6006, save: '/tok/save' })))?.save, '/tok/save');
     for (const save of ['relative', '//evil.test/', '/a b']) assert.throws(() => serveSequence({ port: 1, save }), RangeError);

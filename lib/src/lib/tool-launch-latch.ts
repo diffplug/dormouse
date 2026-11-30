@@ -1,9 +1,9 @@
-import { announcedSaveEndpoint, type ToolSaveEndpoint } from './tool-save-endpoint';
+import { announcedEndpoint, type ToolEndpointKind, type ToolSaveEndpoint } from './tool-save-endpoint';
 import { isReportedCommandLine } from './osc-sanitize';
 import type { TerminalProtocolEvent } from './terminal-protocol';
 
 /**
- * Which OSC 367 opens and save offers the PTY owner admits
+ * Which OSC 367 opens and save and state offers the PTY owner admits
  * (`docs/specs/dor-tool.md` -> OSC 367): only those made during the run the
  * host itself launched there. Dormouse arms it as it types a command line into
  * the PTY (`WritePtyOptions.launch`); the next command start is that run if the
@@ -22,8 +22,8 @@ export class ToolLaunchLatch {
   #running = false;
 
   /** Set by the launched run's announcements; reset at each start. */
-  #saveEndpoint: ToolSaveEndpoint | null = null;
-  get saveEndpoint() { return this.#running ? this.#saveEndpoint : null; }
+  #endpoints: Record<ToolEndpointKind, ToolSaveEndpoint | null> = { save: null, state: null };
+  endpoint(kind: ToolEndpointKind): ToolSaveEndpoint | null { return this.#running ? this.#endpoints[kind] : null; }
 
   /** The host typed `typed` into this PTY, its Enter included or not. */
   arm(typed: string): void {
@@ -39,7 +39,7 @@ export class ToolLaunchLatch {
     return events.filter((event) => {
       if (event.kind === 'toolOpen') return this.#running;
       if (event.kind === 'toolAnnounce' && this.#running) {
-        this.#saveEndpoint = announcedSaveEndpoint(this.#saveEndpoint, event.announce);
+        for (const kind of ['save', 'state'] as const) this.#endpoints[kind] = announcedEndpoint(this.#endpoints[kind], event.announce, kind);
       }
       if (event.kind !== 'semantic') return true;
       switch (event.event.type) {
@@ -47,7 +47,7 @@ export class ToolLaunchLatch {
           this.#line = event.event.commandLine;
           break;
         case 'commandStart':
-          this.#saveEndpoint = null;
+          this.#endpoints = { save: null, state: null };
           this.#running = this.#launched !== null && isReportedCommandLine(this.#line, this.#launched);
           this.#launched = null;
           this.#line = null;

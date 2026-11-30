@@ -1,6 +1,6 @@
 import type { IncomingMessage } from 'node:http';
 import { createHash, timingSafeEqual } from 'node:crypto';
-import { HOST_SAVE_ROUTE } from './host-save.js';
+import { HOST_SAVE_ROUTE, HOST_STATE_ROUTE } from './host-save.js';
 
 const sha256 = (value: string) => createHash('sha256').update(value).digest();
 
@@ -14,12 +14,14 @@ const sha256 = (value: string) => createHash('sha256').update(value).digest();
  * editors' save/state/save-poll, the Markdown editor's image/rename), only with an
  * `Origin` naming this listener: every browser sends one on a POST, so an
  * absent, `null`, or foreign one is a caller other than the page we served.
- * With `hostSave`, the reverse holds for `HOST_SAVE_ROUTE` alone: it takes
- * only the host's POST, which carries no `Origin`. */
+ * With `hostSave`, the reverse holds for `HOST_SAVE_ROUTE` and
+ * `HOST_STATE_ROUTE` alone: they take only the host's POST, which carries no
+ * `Origin`. */
 export function allowsFileViewerRequest(req: IncomingMessage, port: number, prefix: string, { post = false, hostSave = false } = {}): boolean {
   const origins = [`http://localhost:${port}`, `http://127.0.0.1:${port}`];
   const read = req.method === 'GET' || req.method === 'HEAD';
-  const fromHost = hostSave && req.url?.slice(prefix.length) === HOST_SAVE_ROUTE;
+  const route = req.url?.slice(prefix.length);
+  const fromHost = hostSave && (route === HOST_SAVE_ROUTE || route === HOST_STATE_ROUTE);
   return (read || (post && req.method === 'POST'))
     && origins.includes(`http://${(req.headers.host ?? '').toLowerCase()}`)
     && (read ? !req.headers.origin || origins.includes(req.headers.origin)

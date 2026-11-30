@@ -242,7 +242,7 @@ function handleLine(line) {
         break;
       case 'tool:save':
         respondAsync('tool:saved', data.requestId, async () => ({
-          result: await requestToolSave(data.request, { getSaveEndpoint: host.getSaveEndpoint, openPortsMany: mgr.openPortsFor }),
+          result: await requestToolSave(data.request, { getEndpoint: host.getEndpoint, openPortsMany: mgr.openPortsFor }),
         }));
         break;
       // Workspace auto-naming (docs/specs/layout.md -> "Workspace names").

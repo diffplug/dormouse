@@ -80,23 +80,47 @@ describe('ToolLaunchLatch', () => {
     const { latch, admitted } = pty();
     const serve = serveSequence({ port: 8000, save: '/save' });
     admitted(serve);
-    expect(latch.saveEndpoint).toBeNull();
+    expect(latch.endpoint('save')).toBeNull();
     latch.arm('view');
     admitted(start('view') + serve);
-    const first = latch.saveEndpoint;
+    const first = latch.endpoint('save');
     expect(first).toEqual({ port: 8000, path: '/save' });
     admitted(serve);
-    expect(latch.saveEndpoint).toBe(first);
+    expect(latch.endpoint('save')).toBe(first);
     admitted(serveSequence({ port: 8000 }));
-    expect(latch.saveEndpoint).toBeNull();
+    expect(latch.endpoint('save')).toBeNull();
     admitted(serve + finish + serve);
-    expect(latch.saveEndpoint).toBeNull();
+    expect(latch.endpoint('save')).toBeNull();
     latch.arm('view');
     admitted(start('view') + serve);
-    expect(latch.saveEndpoint).toEqual(first);
-    expect(latch.saveEndpoint).not.toBe(first);
+    expect(latch.endpoint('save')).toEqual(first);
+    expect(latch.endpoint('save')).not.toBe(first);
     admitted(start('next') + serve);
-    expect(latch.saveEndpoint).toBeNull();
+    expect(latch.endpoint('save')).toBeNull();
+  });
+
+  it('offers the state endpoint, apart from save, only inside the launched run', () => {
+    const { latch, admitted } = pty();
+    const serve = serveSequence({ port: 8000, save: '/save', state: '/state' });
+    admitted(serve);
+    expect(latch.endpoint('state')).toBeNull();
+    latch.arm('view');
+    admitted(start('view') + serve);
+    const first = latch.endpoint('state');
+    expect(first).toEqual({ port: 8000, path: '/state' });
+    admitted(serve);
+    expect(latch.endpoint('state')).toBe(first);
+    admitted(serve + finish);
+    expect(latch.endpoint('state')).toBeNull();
+    latch.arm('view');
+    admitted(start('view') + serve);
+    expect(latch.endpoint('state')).toEqual(first);
+    expect(latch.endpoint('state'), 'a new run\'s endpoint, though at the same address').not.toBe(first);
+    admitted(serveSequence({ port: 8000, save: '/save' }));
+    expect(latch.endpoint('state')).toBeNull();
+    expect(latch.endpoint('save')).toEqual({ port: 8000, path: '/save' });
+    admitted(start('next') + serve);
+    expect(latch.endpoint('state')).toBeNull();
   });
 
   it('passes every other event through in order', () => {

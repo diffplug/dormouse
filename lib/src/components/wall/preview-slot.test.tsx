@@ -500,6 +500,28 @@ describe('dor open --preview', () => {
     startTool(result.surfaceId, result.command);
   });
 
+  it.each([true, false])('asks a slot that announced state before interrupting it, keeping it when it answers dirty (%s)', async (dirty) => {
+    await mountSlot();
+    act(() => {
+      recordToolAnnounce('surface:slot', { port: 5173, save: '/t/save', state: '/t/state', name: null, key: null, dehydrate: false, persist: null });
+      recordToolDirty('surface:slot', false);
+    });
+    // Its edits' report is still on its way: only the ask can tell.
+    const saveTool = vi.fn(async () => dirty ? { saved: false as const, error: 'unsaved', dirty: true } : { saved: true as const });
+    Object.assign(fake, { saveTool });
+    const result = await answer(await request({ file: 'b.md', preview: true }));
+    expect(saveTool.mock.calls).toEqual([[{ id: 'surface:slot', port: 5173, path: '/t/state', kind: 'state' }]]);
+    if (dirty) {
+      expect(result.status).toBe('created');
+      expect(typed['surface:slot']).toEqual([]);
+      expect(await paramsOf('surface:slot')).not.toHaveProperty('toolPreview');
+      startTool(result.surfaceId, result.command);
+    } else {
+      expect(result).toMatchObject({ status: 'retargeted', surfaceId: 'surface:slot' });
+      expect(typed['surface:slot']).toEqual(['\x03', 'view /repo/b.md\r']);
+    }
+  });
+
   it.each([
     ['its header', keepByHeader],
     ['unsaved changes', () => act(() => recordToolDirty('surface:slot', true))],

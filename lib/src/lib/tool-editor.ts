@@ -1,8 +1,11 @@
 import { messageOf } from './errors';
 import { readFrameMessage, type FrameMessage, type HostMessage, type ToolViewPosition } from 'dor-tools-lib/protocol';
 import { getToolDirty, getToolDirtyRevision, recordToolDirty } from './tool-dirty-store';
-import { getToolSaveEndpoint } from './tool-announce-store';
+import { getToolEndpoint } from './tool-announce-store';
 import { getPlatformOrNull } from './platform/current';
+import { TOOL_STATE_TIMEOUT_MS, type ToolSaveResult } from './platform/tool-types';
+import type { PlatformAdapter } from './platform/types';
+import type { ToolEndpointKind, ToolSaveEndpoint } from './tool-save-endpoint';
 import { wallHandleOwning } from '../components/wall/wall-handles';
 
 /** The live connection per Tool; `ready` once its frame has answered. */
@@ -30,14 +33,58 @@ function finish(answer: boolean): void {
   settle = null; prompt = null; emit(); resolve?.(answer);
 }
 
+/** Records a reply's `dirty`, only for the run and endpoint asked. HTTP and OSC
+ *  arrive independently: a clean reply cannot acknowledge edits reported since
+ *  the request began (`revision`), even if the dirty bit never toggled. */
+function recordReply(id: string, kind: ToolEndpointKind, endpoint: ToolSaveEndpoint, revision: number | undefined, result: ToolSaveResult): void {
+  const dirty = result.saved ? false : result.dirty;
+  const newerDirty = getToolDirty(id) === true && getToolDirtyRevision(id) !== revision;
+  if (dirty !== undefined && getToolEndpoint(id, kind) === endpoint && (dirty || !newerDirty)) recordToolDirty(id, dirty);
+}
+
+async function askToolState(platform: PlatformAdapter, id: string, endpoint: ToolSaveEndpoint): Promise<void> {
+  const revision = getToolDirtyRevision(id);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const result = await Promise.race([
+    platform.saveTool!({ id, ...endpoint, kind: 'state' }).catch(() => null),
+    new Promise<null>(resolve => { timer = setTimeout(resolve, TOOL_STATE_TIMEOUT_MS, null); }),
+  ]);
+  clearTimeout(timer);
+  if (result) recordReply(id, 'state', endpoint, revision, result);
+}
+
+/**
+ * Before the host acts on Tools on the strength of their dirty state, asks
+ * each whose launched run announced `state`, recording the answers as save
+ * replies are recorded: the store can lag a report still on its way. Null
+ * when none can be asked, so a caller need not wait. A Tool the platform
+ * cannot ask, or whose ask fails or misses `TOOL_STATE_TIMEOUT_MS`, keeps
+ * the state the store holds.
+ */
+export function refreshToolsDirty(ids: readonly string[]): Promise<void> | null {
+  const platform = getPlatformOrNull();
+  if (!platform?.saveTool) return null;
+  const asks = ids.flatMap(id => {
+    const endpoint = getToolEndpoint(id, 'state');
+    return endpoint ? [askToolState(platform, id, endpoint)] : [];
+  });
+  return asks.length ? Promise.all(asks).then(() => {}) : null;
+}
+
 export function withToolEditorConsent(id: string, action: () => void): void {
-  if (getToolDirty(id) !== true) { action(); return; }
-  void confirmToolEditorsClose([id]).then(allowed => { if (allowed) action(); });
+  const asking = refreshToolsDirty([id]);
+  if (!asking && getToolDirty(id) !== true) { action(); return; }
+  void (asking ?? Promise.resolve()).then(() => confirmToolEditorsClose([id], false)).then(allowed => { if (allowed) action(); });
 }
 
 /** False cancels the destructive action. Discard is permission for that action
- * only: it never declares an unsaved document clean. */
-export function confirmToolEditorsClose(ids: readonly string[]): Promise<boolean> {
+ * only: it never declares an unsaved document clean. Asks the Tools first
+ * (`refreshToolsDirty`) unless the caller just did (`refresh: false`). */
+export function confirmToolEditorsClose(ids: readonly string[], refresh = true): Promise<boolean> {
+  const asking = refresh ? refreshToolsDirty(ids) : null;
+  return asking ? asking.then(() => confirmDirty(ids)) : confirmDirty(ids);
+}
+function confirmDirty(ids: readonly string[]): Promise<boolean> {
   const dirty = ids.filter(id => getToolDirty(id) === true);
   if (!dirty.length) return Promise.resolve(true);
   if (prompt) return Promise.resolve(false);
@@ -54,7 +101,7 @@ export const cancelEditorClose = (): void => finish(false);
  *  mounted or not; otherwise a connected editor saves over the save channel. */
 async function saveEditor(id: string): Promise<void> {
   if (getToolDirty(id) !== true) return;
-  const endpoint = getToolSaveEndpoint(id);
+  const endpoint = getToolEndpoint(id, 'save');
   const platform = getPlatformOrNull();
   if (!endpoint || !platform?.saveTool) {
     const editor = editors.get(id);
@@ -62,12 +109,8 @@ async function saveEditor(id: string): Promise<void> {
     throw new Error('Save this Tool in its own view, then try closing again.');
   }
   const revision = getToolDirtyRevision(id);
-  const result = await platform.saveTool({ id, ...endpoint });
-  // HTTP and OSC arrive independently. A clean reply cannot acknowledge edits
-  // reported since the request began, even if the dirty bit never toggled.
-  const dirty = result.saved ? false : result.dirty;
-  const newerDirty = getToolDirty(id) === true && getToolDirtyRevision(id) !== revision;
-  if (dirty !== undefined && getToolSaveEndpoint(id) === endpoint && (dirty || !newerDirty)) recordToolDirty(id, dirty);
+  const result = await platform.saveTool({ id, ...endpoint, kind: 'save' });
+  recordReply(id, 'save', endpoint, revision, result);
   if (!result.saved) throw new Error(result.error);
 }
 

@@ -155,6 +155,8 @@ The request goes to the loopback address the Tool's own listener holds, from the
 
 Windows and a NAT-mode WSL distro can have different listeners at the same loopback address and port. A WSL scan alone cannot identify the recipient of a Windows POST.
 
+The state ask exists because a report can lose a race with a destructive action (2026-11): edit, then at once select another file or press Back, and the interrupt can reach the Tool before its `state` OSC reaches the host; the iframe save channel won that race inside an iframe, which no `*-screencast` renderer has. Its deadline is short because the user is waiting on the action it gates: the built-in viewer answers from memory, so the ownership scan dominates (hundreds of milliseconds on a loaded Mac), and past it the host goes by the report it holds, as it did before the ask. Only paths whose action waits already (a prompt-capable close, consent, navigation, retarget) ask; a command close and a Workspace close still read the store.
+
 The reply's `dirty` is recorded at once because the Tool's `OSC 367 state` report travels the PTY stream, which can arrive after the HTTP reply; the "no newer edits" check would then read the stale `true` and refuse a save that succeeded. The streams can also arrive in reverse order. A further dirty report can describe an edit made after the write, even when it repeats the previous dirty bit.
 
 ## Run end
