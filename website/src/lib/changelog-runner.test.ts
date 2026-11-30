@@ -44,6 +44,26 @@ describe("ChangelogRunner", () => {
     expect(header).not.toContain("`");
   });
 
+  it("keeps the selection and the detail's end in view after a resize", () => {
+    const adapter = new FakePtyAdapter();
+    adapter.spawnPty("changelog", { cols: 40, rows: 14 });
+    const runner = new ChangelogRunner({ adapter, terminalId: "changelog", onExit: () => {} });
+    runner.start();
+    const state = runner as unknown as { selectedIndex: number; listOffset: number; detailOffset: number };
+
+    runner.handleInput("G"); // last release, at the bottom of an 11-row list
+    adapter.resizePty("changelog", 40, 10); // 7 rows
+    expect(state.selectedIndex).toBeLessThan(state.listOffset + 7);
+
+    runner.handleInput("g");
+    runner.handleInput("\x1b[6~".repeat(50)); // the first release's detail, scrolled to its end
+    expect(state.detailOffset).toBeGreaterThan(0);
+    adapter.resizePty("changelog", 200, 10); // wider: fewer wrapped lines
+    const end = state.detailOffset;
+    runner.handleInput("\x1b[6~"); // already at the end, so Page Down changes nothing
+    expect(state.detailOffset).toBe(end);
+  });
+
   it("exits on a bare Escape", () => {
     const { onExit, runner } = createHarness();
     runner.handleInput("\x1b");
