@@ -118,10 +118,19 @@ describe("playground dor __view-*", () => {
     expect(port).toMatchObject({ protocol: "tcp", address: "127.0.0.1" });
     const path = /"path":"([^"]+)"/.exec(output())![1];
     expect(path).toMatch(/^\/playground-fs\/[0-9a-f-]{36}\/$/);
-    expect(output()).toContain(`\x1b]2;dor-tools-lib\x07${serveSequence({ port: port.port, path })}`);
+    expect(output()).toContain(`\x1b]2;dor-tools-lib\x07${serveSequence({ port: port.port, path, dehydrate: true })}`);
     program.handleInput("\x03");
     expect(await adapter.getOpenPorts("t")).toEqual([]);
     expect(onExit).toHaveBeenCalledWith(0);
+  });
+
+  it("declares the error page unsafe to stop, as the Node one is", async () => {
+    const { adapter, program, output } = harness(["__view-error", "nope", "no such file"]);
+    program.start();
+    await Promise.resolve();
+    expect(await adapter.getOpenPorts("t")).toHaveLength(1);
+    expect(output()).toContain("\x1b]367;");
+    expect(output()).not.toContain("dehydrate");
   });
 
   it("exits with the host's error for a file it cannot show", () => {
