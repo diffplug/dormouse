@@ -134,8 +134,7 @@ export function App({
   // Confirmed once, on the first read signed in.
   const confirmingRef = useRef(confirming);
   const [confirmed, setConfirmed] = useState(false);
-  // The enrollment awaiting approval, in memory only: through sign-in and
-  // back, never into storage (docs/specs/hosted.md -> "Burrow enrollment").
+  // The enrollment awaiting approval (docs/specs/hosted.md -> "Burrow enrollment").
   const [enrolling, setEnrollingState] = useState(enrollment);
   const enrollingRef = useRef(enrolling);
   const setEnrolling = (next: Enrollment | null) => {

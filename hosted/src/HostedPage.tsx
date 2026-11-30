@@ -56,17 +56,6 @@ const DOOR_CLASS = `${DOOR_SHAPE_CLASS} ml-1.5 inline-flex items-center justify-
 // The mark sits at the button's start, so the names centre on one axis.
 const PROVIDER_BUTTON_CLASS = `${siteButton({ tone: "neutral" })} relative px-12`;
 
-/** The divider between provider sign-in and the email code. */
-function OrRule() {
-  return (
-    <div className={`my-6 flex items-center gap-3 text-sm ${MUTED_TEXT_CLASS}`} aria-hidden="true">
-      <span className="h-px flex-1 bg-[var(--color-text)]/15" />
-      or
-      <span className="h-px flex-1 bg-[var(--color-text)]/15" />
-    </div>
-  );
-}
-
 /** A state already in words, ticked as the plan cards tick theirs. */
 function Ticked({ children }: { children: string }) {
   return (
@@ -204,28 +193,6 @@ export function HostedPage({
     );
   // An account with no plan, sent to approve a computer, is offered the plans.
   const offering = !!(enrolling?.code && session && noPlan);
-
-  // Waiting for an emailed code, the page asks for that code alone; Change email goes back.
-  const signInProviders = enabled.length > 0 && !enterCode && (
-    <section aria-label="Sign in with a provider" className="flex flex-col gap-2">
-      {enabled.map((provider) => (
-        <button
-          key={provider}
-          className={PROVIDER_BUTTON_CLASS}
-          disabled={!!busy}
-          onClick={() =>
-            void act(provider, () => {
-              noteContinued();
-              return social(provider, false);
-            })
-          }
-        >
-          <ProviderIcon provider={provider} className="absolute left-4" />
-          {busy === provider ? "Opening…" : `Continue with ${providerNames[provider]}`}
-        </button>
-      ))}
-    </section>
-  );
 
   if (view === "closed")
     return (
@@ -635,8 +602,34 @@ export function HostedPage({
               </>
             ) : (
               <>
-                {signInProviders}
-                {signInProviders && <OrRule />}
+                {/* Waiting for an emailed code, the page asks for that code alone; Change email goes back. */}
+                {enabled.length > 0 && !enterCode && (
+                  <>
+                    <section aria-label="Sign in with a provider" className="flex flex-col gap-2">
+                      {enabled.map((provider) => (
+                        <button
+                          key={provider}
+                          className={PROVIDER_BUTTON_CLASS}
+                          disabled={!!busy}
+                          onClick={() =>
+                            void act(provider, () => {
+                              noteContinued();
+                              return social(provider, false);
+                            })
+                          }
+                        >
+                          <ProviderIcon provider={provider} className="absolute left-4" />
+                          {busy === provider ? "Opening…" : `Continue with ${providerNames[provider]}`}
+                        </button>
+                      ))}
+                    </section>
+                    <div className={`my-6 flex items-center gap-3 text-sm ${MUTED_TEXT_CLASS}`} aria-hidden="true">
+                      <span className="h-px flex-1 bg-[var(--color-text)]/15" />
+                      or
+                      <span className="h-px flex-1 bg-[var(--color-text)]/15" />
+                    </div>
+                  </>
+                )}
                 <form onSubmit={submit}>
                   <label htmlFor="email" className={LABEL_CLASS}>Email address</label>
                   <input

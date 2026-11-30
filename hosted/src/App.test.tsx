@@ -116,7 +116,7 @@ async function approve() {
   await submit();
 }
 
-it("email sign-in retains the enrollment and submits its code and purpose, and approving forgets the kept code", async () => {
+it("email sign-in retains the enrollment and submits its code, and approving forgets it", async () => {
   history.replaceState(null, "", "/enroll#7kqm-x4td");
   await mount(takeEnrollment());
   expect(sessionStorage.length).toBe(1);

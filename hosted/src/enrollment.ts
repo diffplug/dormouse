@@ -1,4 +1,6 @@
 import { normalizeEnrollUserCode } from "../../remote-lib-common/src/remote/enroll-code.ts";
+import { ENROLLMENT_TTL_MS } from "../server/policy-constants";
+import { forget, keep, kept } from "./kept";
 
 /** An enrollment link's user code, or null when the link carried none valid. */
 export interface Enrollment {
@@ -6,19 +8,12 @@ export interface Enrollment {
   purpose?: "remote" | "voice";
 }
 
-// Provider sign-in returns to `/account`, so the code rides this tab's storage
-// for the life of the code it names.
-export const ENROLLMENT_KEY = "dormouse-hosted-enrollment";
-export const ENROLLMENT_TTL_MS = 10 * 60_000;
+// Provider sign-in returns to `/account`, so the code and purpose are kept for
+// the code's life.
+const ENROLLMENT_KEY = "dormouse-hosted-enrollment";
 
 /** Ends the enrollment this tab was on. */
-export function forgetEnrollment() {
-  try {
-    sessionStorage.removeItem(ENROLLMENT_KEY);
-  } catch {
-    // Nothing was kept.
-  }
-}
+export const forgetEnrollment = () => forget(ENROLLMENT_KEY);
 
 /**
  * An enrollment link's user code (`docs/specs/hosted.md` -> "Burrow
@@ -31,12 +26,8 @@ export function takeEnrollment(): Enrollment | null {
   history.replaceState(null, "", pathname + search);
   const enrollment: Enrollment = { code: normalizeEnrollUserCode(hash.slice(1)),
     ...(new URLSearchParams(search).get("purpose") === "voice" ? { purpose: "voice" as const } : {}) };
-  try {
-    if (enrollment.code) sessionStorage.setItem(ENROLLMENT_KEY, JSON.stringify({ ...enrollment, at: Date.now() }));
-    else forgetEnrollment();
-  } catch {
-    // Storage blocked: provider sign-in needs the link opened again.
-  }
+  if (enrollment.code) keep(ENROLLMENT_KEY, enrollment);
+  else forgetEnrollment();
   return enrollment;
 }
 
@@ -46,18 +37,7 @@ export function takeEnrollment(): Enrollment | null {
  */
 export function keptEnrollment(): Enrollment | null {
   if (!["/account", "/login", "/enroll"].includes(location.pathname)) return null;
-  let value: unknown;
-  try {
-    value = JSON.parse(sessionStorage.getItem(ENROLLMENT_KEY) ?? "null");
-  } catch {
-    return null;
-  }
-  const { code, purpose, at } = (value ?? {}) as { code?: unknown; purpose?: unknown; at?: unknown };
-  const age = typeof at === "number" ? Date.now() - at : Infinity;
-  const kept = normalizeEnrollUserCode(code);
-  if (!(age >= 0 && age < ENROLLMENT_TTL_MS) || !kept) {
-    forgetEnrollment();
-    return null;
-  }
-  return { code: kept, ...(purpose === "voice" ? { purpose } : {}) };
+  const value = kept(ENROLLMENT_KEY, ENROLLMENT_TTL_MS);
+  const code = normalizeEnrollUserCode(value?.code);
+  return code ? { code, ...(value?.purpose === "voice" ? { purpose: "voice" as const } : {}) } : null;
 }

@@ -187,7 +187,7 @@ Every color is a shared variable from `lib/src/site/site.css`, repainted per the
 - **Body** (1rem): reading text, text buttons, and every field.
 - **Action** (display, 1rem): every `siteButton`.
 - **Label** (display, 0.875rem, muted): field labels and definition terms.
-- **Detail** (body, 0.875rem): footnotes, row details, the door, the footer, "Or continue with".
+- **Detail** (body, 0.875rem): footnotes, row details, the door, the footer, the "or" between sign-in methods.
 - **Confirm digits** (display, 40px, 0.15em tracking, centered): the two enrollment digits, sized to compare at a glance against Dormouse's.
 
 **The One Weight Rule.** Hierarchy comes from size and face, never weight: only 400 ships.
