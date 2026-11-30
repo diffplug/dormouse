@@ -235,9 +235,9 @@ export interface BrowserCliDescriptor {
   projectScoped: boolean;
   /** The guidance printed when the binary is not installed. */
   missingBinaryMessage(binary: string): string;
-  /** The warning a fresh browser's command prints for this `--version`
-   *  output, or '' when the CLI meets the provider's floor. */
-  versionWarning?(versionOutput: string): string;
+  /** The release below which a fresh browser's command warns: `note` follows
+   *  the floor in the warning, and `upgrade` is the command that updates. */
+  versionFloor?: { min: string; note: string; upgrade: string };
   /** Where a WSL caller's Linux paths are translated for the Windows CLI. */
   paths: PathArgs;
   /** A test's stand-in for the spawn. */
@@ -599,11 +599,12 @@ export async function runBrowserCli(d: BrowserCliDescriptor, args: string[], opt
     return isMissingBinaryError(error) ? missing() : fail(errorMessage(error));
   }
   // Once per new browser, so no later command pays for the extra spawn.
-  let outdated = '';
-  if (fresh === true && d.versionWarning) {
-    const version = await run(['--version']).catch(() => undefined);
-    if (version?.exitCode === 0) outdated = d.versionWarning(version.stdout);
-  }
+  const version = fresh === true && d.versionFloor ? await run(['--version']).catch(() => undefined) : undefined;
+  const found = version?.exitCode === 0 ? /\d+\.\d+\.\d+/.exec(version.stdout)?.[0] : undefined;
+  const floor = d.versionFloor;
+  const outdated = found && floor && found.localeCompare(floor.min, 'en', { numeric: true }) < 0
+    ? `Warning: ${spec.defaultBin} ${found} is older than ${floor.min}${floor.note}. Update it with: ${floor.upgrade}\n`
+    : '';
   result.stderr = replacedPin + outdated + result.stderr;
   if (distro !== undefined && command !== undefined && d.paths.verbs.has(command)) {
     result.stdout = linuxPathText(result.stdout, distro);

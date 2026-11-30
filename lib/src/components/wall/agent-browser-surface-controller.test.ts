@@ -273,7 +273,7 @@ describe('painting', () => {
     expect(`${sink.canvas.width}x${sink.canvas.height}`).toBe('50x30');
   });
 
-  it('draws only the viewport of a stream frame that shows a window wider or shorter than it', async () => {
+  it('draws only the viewport of a frame that shows a window wider or shorter than it', async () => {
     const { sink, drawImage, decode } = await paintFixture();
     const viewport = { width: 390, height: 844 };
     emitFrame(streamSocket(4321), 'crisp', 1, viewport);
@@ -290,10 +290,15 @@ describe('painting', () => {
     emitFrame(streamSocket(4321), 'provisional', 4, viewport, 500);
     await decode(390, 844);
     expect(`${sink.canvas.width}x${sink.canvas.height}`).toBe('780x1688');
-    const [, playwright, agentBrowser, viewportAlone] = drawImage.mock.calls.map((call) => call.slice(1).map((n: number) => Math.round(n)));
+    // Real Chrome's capture shows that window too, at device resolution.
+    emitFrame(streamSocket(4321), 'crisp', 5, viewport, 500);
+    await decode(1000, 1688);
+    expect(`${sink.canvas.width}x${sink.canvas.height}`).toBe('780x1688');
+    const [, playwright, agentBrowser, viewportAlone, windowCapture] = drawImage.mock.calls.map((call) => call.slice(1).map((n: number) => Math.round(n)));
     expect(playwright).toEqual([0, 0, 390, 757, 0, 0, 780, 1514]);
     expect(agentBrowser).toEqual([0, 0, 304, 658, 0, 0, 780, 1687]);
     expect(viewportAlone).toEqual([0, 0, 390, 844, 0, 0, 780, 1688]);
+    expect(windowCapture).toEqual([0, 0, 780, 1688, 0, 0, 780, 1688]);
   });
 
   it('decodes the newest frame only: one at a time, a later arrival replacing the one waiting', async () => {

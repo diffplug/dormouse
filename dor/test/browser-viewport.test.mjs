@@ -305,7 +305,7 @@ test('explicit playwright DPR is measured on a blank page before destination nav
       browserViewport: async request => { calls.push(['measure', request]); return { actual: { width: 1440, height: 900, dpr: 2 } }; },
       killSurface: async request => { calls.push(['kill', request]); return {}; },
     },
-    execPlaywright: async (_binary, args, _cwd, env) => { calls.push(['exec', args, env]); return { exitCode: 0, stdout: 'native\n', stderr: '' }; },
+    execPlaywright: async (_binary, args, _cwd, env) => { if (!args.includes('--version')) calls.push(['exec', args, env]); return { exitCode: 0, stdout: 'native\n', stderr: '' }; },
   };
   const result = await runCli(['playwright', 'open', 'http://localhost:5173'], options);
   assert.equal(result.exitCode, 0);
@@ -346,7 +346,7 @@ test('playwright device, mobile, and headed options leave viewport choice to nat
       client: { resolveBrowser: async () => ({ binding: { session: 'dormouse_1_default', cwd: process.cwd() }, fresh: true,
         initialViewport: { mode: 'fixed', width: 1440, height: 900 }, launchViewport: { width: 1440, height: 900 } }),
         browserSurface: async request => { surfaces.push(request); return {}; } },
-      execPlaywright: async (_binary, args, _cwd, env) => { calls.push([args, env]); return { exitCode: 0, stdout: '', stderr: '' }; },
+      execPlaywright: async (_binary, args, _cwd, env) => { if (!args.includes('--version')) calls.push([args, env]); return { exitCode: 0, stdout: '', stderr: '' }; },
     };
     await runCli(['playwright', 'open', 'http://localhost:5173', ...tail], options);
     assert.equal(calls.length, 1);

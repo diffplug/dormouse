@@ -97,7 +97,7 @@ Paths and shapes are `API_ROUTES` / `WS_ROUTES` and their types in `remote-lib-c
 | --- | --- | --- |
 | `GET /api/hello` | — | Fixed health response; **carries no release identity**, which the runtime file holds ("Installing it") |
 | `POST /api/setup/begin` | setup token | Registration challenge, gated exactly as `finish` is; answers the account's credential ids for a retry's `excludeCredentials` |
-| `POST /api/setup/finish` | setup token | Registers the passkey; `label` is reduced (`boundedPushText`), never refused; issues a session token as sign-in does, and none on a refusal |
+| `POST /api/setup/finish` | setup token | Registers the passkey; `label` is reduced (`boundedPushText`), never refused; issues a session token as sign-in does, and none on a refusal. `MAX_PASSKEYS_PER_ACCOUNT` is a 409 naming `account.json` |
 | `POST /api/setup/retire` | session token | Spends a live setup token, registering nothing (rationale); 204, or 401 `SETUP_TOKEN_INVALID_ERROR` |
 | `POST /api/signin/begin` | — | Sign-in challenge |
 | `POST /api/signin/finish` | — | Verifies the assertion; issues a 12-hour in-memory session token |

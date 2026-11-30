@@ -87,8 +87,10 @@ http.createServer((req, res) => {
       const report = JSON.parse(Buffer.concat(parts).toString('utf8'));
       const file = join(reports, `${Date.now()}.json`);
       writeFileSync(file, `${JSON.stringify(report, null, 2)}\n`);
-      console.log(`\n${report.standalone ? 'HOME SCREEN' : 'TAB'}  ${report.userAgent}\n${report.failed} failed; ${file}`);
-      for (const result of report.results) console.log(`${result.ok ? 'PASS' : 'FAIL'}  ${result.name}${result.detail ? ` — ${result.detail}` : ''}`);
+      // Any page can post a report, so nothing it sends reaches the terminal as a control.
+      const plain = (value) => String(value).replace(/[\0-\x1f\x7f-\x9f]/g, '?');
+      console.log(`\n${report.standalone ? 'HOME SCREEN' : 'TAB'}  ${plain(report.userAgent)}\n${plain(report.failed)} failed; ${file}`);
+      for (const result of report.results) console.log(`${result.ok ? 'PASS' : 'FAIL'}  ${plain(result.name)}${result.detail ? ` — ${plain(result.detail)}` : ''}`);
       send(res, 204, 'text/plain', '');
     });
     return;

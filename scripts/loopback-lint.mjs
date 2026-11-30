@@ -86,7 +86,7 @@ const ALLOWED = {
   'scripts/frame-origin-check/serve.mjs':
     'Unshipped frame-origin check, run by hand and in CI, serving its own test page and the built frame '
     + 'origin: three fixed files and generated content; no credential or command API. '
-    + 'Its one write takes a bounded report under a name it generates.',
+    + 'Its one write takes a bounded report under a name it generates, and it prints that report with controls replaced.',
   'scripts/dor-tool-qc/server.mjs':
     'Unshipped innerdogfood fixture serving generated test content only; no file, '
     + 'credential, or command API. Dirty/clean buttons only emit fixture state reports.',

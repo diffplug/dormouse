@@ -54,7 +54,7 @@ describe('a viewer socket', () => {
 
   it('sends the first stream frame at once, then the capture that sharpens it, and no other stream frame', async () => {
     const { socket, view, capture, captures } = makeView();
-    view.frame(jpeg(1), { width: 800, height: 600 });
+    view.frame(jpeg(1), { width: 800, height: 600 }, 800);
     expect(socket.kinds()).toEqual(['provisional 1']);
     expect(socket.frames()[0].size).toEqual({ width: 800, height: 600 });
     await vi.advanceTimersByTimeAsync(100);
@@ -71,8 +71,8 @@ describe('a viewer socket', () => {
     captures[1](jpeg(10));
     await vi.advanceTimersByTimeAsync(5000);
     expect(capture).toHaveBeenCalledTimes(2);
-    // The crisp frame carries the viewport's size too.
-    expect(socket.frames().at(-1)).toMatchObject({ kind: 'crisp', size: { width: 800, height: 600 } });
+    // The crisp frame carries the viewport's size and the window's width too.
+    expect(socket.frames().at(-1)).toMatchObject({ kind: 'crisp', size: { width: 800, height: 600 }, windowWidth: 800 });
   });
 
   it('paints the withheld stream frame when the capture it pulsed fails', async () => {
