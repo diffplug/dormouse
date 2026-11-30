@@ -114,11 +114,32 @@ function keyPairTextInputs(text: string): Extract<ViewerInput, { type: 'input_ke
   return messages;
 }
 
-/** The viewport's CSS size a stream frame's metadata carries, when whole. */
-function frameSize(metadata: { deviceWidth?: unknown; deviceHeight?: unknown } | undefined): { width: number; height: number } | undefined {
+/** The viewport's CSS size a stream frame's metadata carries, when whole and
+ *  trustworthy. Metadata wider than the frame's own image holds only where
+ *  the stream's last `status` names that width: a capped frame
+ *  (`AGENT_BROWSER_STREAM_MAX_WIDTH`) does, while the frame the daemon sends
+ *  while it takes a `screenshot` names the viewport in device pixels
+ *  (rationale). */
+function frameSize(metadata: { deviceWidth?: unknown; deviceHeight?: unknown } | undefined, jpeg: Uint8Array, reportedWidth: number | undefined): { width: number; height: number } | undefined {
   const width = metadata?.deviceWidth;
   const height = metadata?.deviceHeight;
-  return typeof width === 'number' && width > 0 && typeof height === 'number' && height > 0 ? { width, height } : undefined;
+  if (!(typeof width === 'number' && width > 0 && typeof height === 'number' && height > 0)) return undefined;
+  const imageWidth = jpegWidth(jpeg);
+  const widerThanImage = imageWidth !== undefined && width > imageWidth + 1;
+  return widerThanImage && (reportedWidth === undefined || Math.abs(width - reportedWidth) > 1) ? undefined : { width, height };
+}
+
+/** A JPEG's pixel width, from its frame header; undefined for anything else. */
+function jpegWidth(jpeg: Uint8Array): number | undefined {
+  if (jpeg[0] !== 0xff || jpeg[1] !== 0xd8) return undefined;
+  let i = 2;
+  while (i + 9 <= jpeg.length && jpeg[i] === 0xff) {
+    const marker = jpeg[i + 1];
+    // SOF0–SOF15, less DHT (C4), JPG (C8) and DAC (CC), which share the range.
+    if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) return (jpeg[i + 7] << 8) | jpeg[i + 8];
+    i += 2 + ((jpeg[i + 2] << 8) | jpeg[i + 3]);
+  }
+  return undefined;
 }
 
 /** Chrome draws no window narrower than this, in CSS pixels: a narrower
@@ -758,6 +779,7 @@ export function createAgentBrowserProvider(deps: AgentBrowserProviderDeps = {}):
     let closing = false;
     let observer: { close(): void } | null = null;
     let lastFrame: Buffer | undefined;
+    let frameViewport: { width: number; height: number } | undefined;
     // The active tab this stream last reported, from the browser's last known.
     let streamActive = screencasts.get(b.session)?.active;
     // A headed window has no screencast; `daemonAction` proves the daemon.
@@ -807,8 +829,11 @@ export function createAgentBrowserProvider(deps: AgentBrowserProviderDeps = {}):
       if (message.type === 'frame' && typeof message.data === 'string') {
         if (headed || lastFrame?.equals(data)) return;
         lastFrame = data;
-        const size = frameSize(message.metadata);
-        sink.frame(Buffer.from(message.data, 'base64'), size, size && Math.max(size.width, CHROME_MIN_WINDOW_WIDTH));
+        const jpeg = Buffer.from(message.data, 'base64');
+        const size = frameSize(message.metadata, jpeg, status?.viewportWidth);
+        // A frame whose size is untrustworthy paints at the last trusted one.
+        if (size) frameViewport = size;
+        sink.frame(jpeg, frameViewport, frameViewport && Math.max(frameViewport.width, CHROME_MIN_WINDOW_WIDTH));
         // The daemon's frames follow its `set viewport` exactly, ordered with
         // rendering: the viewport sync-to-pane judges by (rationale).
         if (size) sink.viewport(size, performance.now());
