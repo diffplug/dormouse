@@ -205,7 +205,6 @@ export function HostedPage({
   // An account with no plan, sent to approve a computer, is offered the plans.
   const offering = !!(enrolling?.code && session && noPlan);
 
-  const providersFirst = enabled.length > 0 && !enrolling;
   // Waiting for an emailed code, the page asks for that code alone; Change email goes back.
   const signInProviders = enabled.length > 0 && !enterCode && (
     <section aria-label="Sign in with a provider" className="flex flex-col gap-2">
@@ -636,10 +635,8 @@ export function HostedPage({
               </>
             ) : (
               <>
-                {/* Providers lead, as most visitors use one; an enrollment
-                    leads with email, the one way that keeps its code. */}
-                {providersFirst && signInProviders}
-                {providersFirst && signInProviders && <OrRule />}
+                {signInProviders}
+                {signInProviders && <OrRule />}
                 <form onSubmit={submit}>
                   <label htmlFor="email" className={LABEL_CLASS}>Email address</label>
                   <input
@@ -721,8 +718,6 @@ export function HostedPage({
                     )}
                   </div>
                 </form>
-                {!providersFirst && signInProviders && <OrRule />}
-                {!providersFirst && signInProviders}
                 <p className={`mt-8 ${HELP_CLASS}`}>
                   By continuing, you agree to the{" "}
                   <a

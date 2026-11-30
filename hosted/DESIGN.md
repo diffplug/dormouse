@@ -194,7 +194,7 @@ Every color is a shared variable from `lib/src/site/site.css`, repainted per the
 
 ## Layout
 
-A full-height shell (`min-h-svh`) offsets the fixed `SiteHeader` (`pt-16 md:pt-20`) and stacks main and footer. Main is one column capped at 33rem with 1.5rem gutters, 3rem above and 4rem below. The heading sits 0.75rem over the intro, which holds 2.5rem beneath it. Sections after the first take `SECTION_CLASS`; the enrollment, sign-in form, and provider blocks skip it. Provider sign-in buttons stack full width with a 0.5rem gap, above a rule reading "or" and the email form; an enrollment puts the email form first, since only it keeps the code. Long ids, emails, and errors wrap anywhere rather than truncate; `body` holds at 280px.
+A full-height shell (`min-h-svh`) offsets the fixed `SiteHeader` (`pt-16 md:pt-20`) and stacks main and footer. Main is one column capped at 33rem with 1.5rem gutters, 3rem above and 4rem below. The heading sits 0.75rem over the intro, which holds 2.5rem beneath it. Sections after the first take `SECTION_CLASS`; the enrollment, sign-in form, and provider blocks skip it. Provider sign-in buttons stack full width with a 0.5rem gap, above a rule reading "or" and the email form. Long ids, emails, and errors wrap anywhere rather than truncate; `body` holds at 280px.
 
 The header passes `title="Hosted"` beside the wordmark, absolute dormouse.sh links, and `DOCS_HEADER_STYLE`. Playground and Download set `hideOnMobile`, so below `md` only Docs and GitHub remain, leaving room for "Hosted"; the nav steps its own type down at `sm` and 360px.
 
