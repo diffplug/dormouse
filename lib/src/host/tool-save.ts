@@ -13,7 +13,7 @@ import { TOOL_SAVE_REPLY_LIMIT, TOOL_SAVE_REQUEST, parseToolSaveReply, validTool
 import { listenerUrlsByPort } from '../components/wall/port-url';
 import type { ToolSaveEndpoint } from '../lib/tool-save-endpoint';
 import type { OpenPort } from '../lib/platform/types';
-import { TOOL_SAVE_TIMEOUT_MS, type ToolSaveResult } from '../lib/platform/tool-types';
+import { TOOL_SAVE_TIMEOUT_MS, toolSaveResult, type ToolSaveResult } from '../lib/platform/tool-types';
 
 /** Tool serving's bracketed host for each loopback address. */
 const LOOPBACK: Partial<Record<string, string>> = { '127.0.0.1': '127.0.0.1', '[::1]': '::1' };
@@ -26,7 +26,7 @@ export interface ToolSaveDeps {
   timeoutMs?: number;
 }
 
-const failed = (error: string, dirty?: boolean): ToolSaveResult => ({ saved: false, error, ...(dirty === undefined ? {} : { dirty }) });
+const failed = (error: string): ToolSaveResult => ({ saved: false, error });
 
 /** Ask the Tool to save. Never throws: every failure is a `saved: false`
  *  naming why, which the close prompt shows. */
@@ -59,8 +59,7 @@ export async function requestToolSave(value: unknown, deps: ToolSaveDeps): Promi
   if ('error' in answer) return failed(answer.error);
   const reply = parseToolSaveReply(answer.body);
   if (!reply) return failed('The Tool answered the save request with something other than a save reply.');
-  if (reply.error !== undefined) return failed(reply.error, reply.dirty);
-  return reply.dirty ? failed('The Tool still reports unsaved changes.', true) : { saved: true };
+  return toolSaveResult(reply);
 }
 
 /** One POST with no redirect following (Node's `http` follows none), a whole-

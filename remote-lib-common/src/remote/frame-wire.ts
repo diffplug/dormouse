@@ -100,6 +100,8 @@ export interface DirectoryBrowser {
   url: string;
   /** The page's title, where it has reported one. */
   title?: string;
+  /** The Tool serving the page reports unsaved changes; absent, it does not. */
+  dirty?: true;
 }
 
 export interface FrameOpenParams {

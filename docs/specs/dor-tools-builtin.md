@@ -37,11 +37,13 @@ Source of truth: `runFileViewer` in `dor-tools-builtin/src/file-viewer.ts`; `fil
 
 **Must preserve document permissions on replacement.** Drafts sit beside the document (POSIX `0600`, then the document's mode; Windows inherits the directory ACL), and on Windows the replaced original is backed up there too. **Must keep the draft and backup when replacement is unconfirmed** and report their location: failure can mean partial replacement or a commit before its reply. (rationale)
 
-**Must report dirty state immediately to the containing iframe and in order through OSC 367** (`docs/specs/dor-tool.md` → Unsaved changes), and answer the iframe save channel (`docs/specs/dor-tool.md` → Closing unsaved Tools).
+**Must report dirty state in order through OSC 367** (`docs/specs/dor-tool.md` → Unsaved changes).
 
-**Must announce `save` only for an editable document and answer the host's save request through its pages**, which hold the edits, only those its Node viewer marks, never the playground's (rationale); **must retry a failed save poll while the page lives, backing off, never spinning, and keeping an owed outcome** (rationale). **Must reply clean only when every page asked ends clean**, a page connecting mid-request included, else dirty with the first error, **and an error, never clean, when no page is connected or one asked misses the host's deadline** (`TOOL_SAVE_TIMEOUT_MS`).
+**Must report a Tool dirty while any of its pages last reported dirty**; the viewer reports its first state, each change, and each page's dirty report (rationale). **A page reports clean as it unloads; silence never clears its edits** (rationale). **Must deliver a page's latest state until it lands**, retrying as a poll does.
 
-Source of truth: `saveText` / `StorePath` in `dor-tools-builtin/src/editor-routes.ts`; `replaceEditable` in `dor-tools-builtin/src/editable-file.ts`; `hostSaves` in `dor-tools-builtin/src/host-save.ts`; `documentSession` in `dor-tools-builtin/viewer/document-session.ts`; `dor-tools-builtin/viewer/editor.ts`. Tests: `dor-tools-builtin/test/atomic-save.test.mjs`.
+**Must announce `save` only for an editable document and answer the host's save request through its pages**, which hold the edits (rationale); **must retry a failed save poll while the page lives, backing off, never spinning, and keeping an owed outcome** (rationale). **Must reply clean only when every page asked ends clean**, a page connecting mid-request included, else dirty with the first error, **and an error, never clean, when no page is connected or one asked misses the host's deadline** (`TOOL_SAVE_TIMEOUT_MS`).
+
+Source of truth: `saveText` / `StorePath` in `dor-tools-builtin/src/editor-routes.ts`; `replaceEditable` in `dor-tools-builtin/src/editable-file.ts`; `editorPages` in `dor-tools-builtin/src/host-save.ts`; `documentSession` in `dor-tools-builtin/viewer/document-session.ts`; `dor-tools-builtin/viewer/editor.ts`. Tests: `dor-tools-builtin/test/atomic-save.test.mjs`.
 
 ## Markdown editor
 
@@ -66,7 +68,7 @@ Source of truth: `dor-tools-builtin/viewer/markdown.tsx`; `safeCreateDOM` in `do
 - **Must open a local image's file the same way on Edit or double-click**, with a link's context menu whose edit item opens it.
 - **Must let an enclosing link own double-click and context-menu behavior.**
 - **Must treat only a scheme-less relative reference or an absolute local path as a document link**, a relative one resolved from the opened canonical file's directory with parent references allowed, its query ignored; never a `//` network path, and on POSIX never a Windows drive path. HTTP(S)/mail links keep their handling.
-- **Must send document opens to the Tool process**, which emits OSC 367 (`docs/specs/security-local.md` → Local-file viewer); **never navigate relative to the capability URL**. The page receives only sent/error, with host failures shown by the Surface.
+- **Must send document opens to the Tool process**, which emits OSC 367 (`docs/specs/security-local.md` → Local-file viewer), **only after the page's state report lands**, so `state` prints first; **never navigate relative to the capability URL**. The page receives only sent/error, with host failures shown by the Surface.
 - **Must resolve a fragment to the rendered heading whose case-folded, punctuation-stripped, duplicate-suffixed id it names**, never writing ids into saved Markdown. Same-document fragments scroll without reloading or prompting; a missing heading reports an error while retaining the document. Back/Forward reading-state semantics belong to `docs/specs/dor-tool.md` → Document navigation.
 
 Source of truth: `dor-tools-builtin/viewer/markdown.tsx`; `markdownLink` in `dor-tools-builtin/src/markdown-links.ts`; `runFileViewer` in `dor-tools-builtin/src/file-viewer.ts`.

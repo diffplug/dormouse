@@ -75,7 +75,8 @@ Object.defineProperty(window, '__dorToolView', { value: view });
 
 function followLink(href: string, disposition: 'current' | 'other' = 'current') {
   realm?.pub(linkDialogState$, { type: 'inactive' });
-  void request('open', { href, disposition }).catch(reason => session.fail(reason));
+  // After the page's state lands, so the host reads it before the `open`.
+  void session.reported().then(() => request('open', { href, disposition })).catch(reason => session.fail(reason));
 }
 function editLink(anchor: HTMLAnchorElement) {
   const editor = getNearestEditorFromDOMNode(anchor);

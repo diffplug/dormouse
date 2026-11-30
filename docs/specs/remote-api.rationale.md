@@ -90,6 +90,8 @@ In September 2026 the former `SurfaceHandle.release` was a no-op in `createAskSu
 
 **Why the phone asks, not the laptop.** An earlier plan had a Burrow confirm a phone's destructive step on the laptop. A person closing a Tool from their phone is usually away from the laptop, so that prompt would wait for no one. A paired phone can already type `exit` into any terminal, so asking at the phone adds little authority; holding terminals out keeps the new verb as narrow as the feature needs (Ned, 2026-11-01).
 
+**Why the phone asks nothing of its own copy.** A built-in Tool's frame on the phone reaches the same viewer process as the laptop's pane, through the iframe proxy, so the viewer counts it among its pages and the Burrow's `unsaved` answer covers it (2026-11). A phone frame whose clean report on leaving never reaches the viewer — the app killed, the tunnel gone — stays dirty there until the viewer exits. A Save from the laptop asks only the pages polling, so it replies clean once they save; a later edit there is reported dirty again, and the Tool then reads dirty until the viewer exits, which errs toward asking.
+
 **Why a close has its own budget.** It answers only once it has run, and an aux terminal's inspection or an editor's save can hold that up past `ASK_BUDGET_MS`.
 
 ## Frames

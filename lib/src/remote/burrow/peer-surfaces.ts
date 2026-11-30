@@ -30,6 +30,7 @@ import { isPendingKillSession } from '../../lib/pending-kills';
 import { readTerminalModes } from '../../lib/terminal-modes';
 import { subscribeToTerminalPaneState } from '../../lib/terminal-state-store';
 import { subscribeToWorkspaces } from '../../lib/workspace-store';
+import { subscribeToToolDirty } from '../../lib/tool-dirty-store';
 import { subscribeToWorkspaceSurfaces } from '../../lib/workspace-surfaces';
 import type { SurfaceHold } from './burrow-surface-provider';
 import { collectDirectorySnapshot } from './directory-collect';
@@ -256,6 +257,8 @@ export function installPeerSurfaceResponder(): void {
     // An embedded page opening, closing, swapping renderer, or navigating —
     // what the listing names and what an open frame is re-checked against.
     const unsubscribePages = subscribeAgentBrowserScreenPages(notifyDirectory);
+    // A Tool's unsaved state, which a phone's frame eviction reads.
+    const unsubscribeDirty = subscribeToToolDirty(notifyDirectory);
     const hasDocument = typeof document !== 'undefined';
     if (hasDocument) {
       document.addEventListener('focusin', notifyDirectory);
@@ -268,6 +271,7 @@ export function installPeerSurfaceResponder(): void {
       unsubscribeWorkspaces();
       unsubscribeMembership();
       unsubscribePages();
+      unsubscribeDirty();
       if (!hasDocument) return;
       document.removeEventListener('focusin', notifyDirectory);
       document.removeEventListener('focusout', notifyDirectory);

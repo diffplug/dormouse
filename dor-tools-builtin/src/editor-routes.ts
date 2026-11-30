@@ -13,6 +13,7 @@ import {
 import { parse, postprocess, preprocess } from 'micromark';
 import { HttpError, parseJsonBody, pathSegments } from './viewer-http.js';
 import { markdownLink } from './markdown-links.js';
+import { SAVE_POLL_ROUTE, type EditorPages } from './host-save.js';
 
 export const TEXT_BOUND: SizeBound = { limit: 8 * 1024 * 1024, message: 'Text files are limited to 8 MiB.' };
 /** The longest Markdown text, in UTF-16 units, that `markdownEditing` parses:
@@ -56,6 +57,8 @@ export interface EditorRequest {
   contentType: string;
   /** The body's bytes; 413 with `bound.message` past `bound.limit`. */
   body(bound: SizeBound): Promise<Uint8Array>;
+  /** Aborts when the page goes away; a host that cannot tell leaves a poll to its hold. */
+  closed?: AbortSignal;
 }
 
 /** A 200 answer; a refusal throws `HttpError`. */
@@ -259,13 +262,14 @@ async function opensRich(store: EditorStore, file: StorePath): Promise<boolean> 
 }
 
 /** The routes of one editor over `file`, the document it opened (titled
- * `name`); null for a route it does not answer, which the caller may. */
-export function editorRoutes({ kind, file, name, store, onDirty, openLink }: {
+ * `name`), whose pages report their state to `pages`; null for a route it
+ * does not answer, which the caller may. */
+export function editorRoutes({ kind, file, name, store, pages, openLink }: {
   kind: EditorKind;
   file: StorePath;
   name: string;
   store: EditorStore;
-  onDirty(dirty: boolean): void;
+  pages: EditorPages;
   openLink?(link: { path: string; fragment?: string }, disposition: 'current' | 'other'): void;
 }): (request: EditorRequest) => Promise<EditorReply | null> {
   /** The image editor's own document's type. */
@@ -291,6 +295,7 @@ export function editorRoutes({ kind, file, name, store, onDirty, openLink }: {
   return async request => {
     const { route } = request;
     if (request.method === 'POST') {
+      if (route === SAVE_POLL_ROUTE) return json(await pages.poll(await jsonBody(request, 8192), request.closed ?? new AbortController().signal));
       if (kind === 'markdown' && route === 'open' && openLink) {
         const data = await jsonBody(request, 8192);
         const link = typeof data?.href === 'string' ? markdownLink(data.href) : null;
@@ -323,8 +328,7 @@ export function editorRoutes({ kind, file, name, store, onDirty, openLink }: {
       // JSON escapes a byte as at most six (`\u00XX`).
       const data = await jsonBody(request, TEXT_BOUND.limit * 6 + 1024);
       if (route === 'state') {
-        if (typeof data?.dirty !== 'boolean') throw new HttpError(400);
-        onDirty(data.dirty);
+        pages.report(data?.page, data?.dirty);
         return json({});
       }
       if (typeof data?.text !== 'string' || typeof data?.version !== 'string') throw new HttpError(400);

@@ -18,6 +18,7 @@ export function installPlaygroundFs(adapter: FakePtyAdapter) {
   const viewers = new PlaygroundViewers(fs, (id, data) => adapter.sendOutput(id, data), location.origin);
   adapter.toolControl = playgroundToolControl(fs);
   adapter.createIframeProxyUrl = playgroundIframeUrl;
+  adapter.saveTool = (request) => viewers.hostRequest(request);
   let relay: Promise<() => void> | undefined;
   const connect = () => relay ??= connectViewerRelay(viewers);
   return {
@@ -28,6 +29,7 @@ export function installPlaygroundFs(adapter: FakePtyAdapter) {
     dispose: () => {
       delete adapter.toolControl;
       delete adapter.createIframeProxyUrl;
+      delete adapter.saveTool;
       void relay?.then((disconnect) => disconnect(), () => {});
     },
   };

@@ -36,6 +36,8 @@ async function get(viewer, path = viewer.path, headers = {}, method = 'GET') {
     req.end();
   });
 }
+/** An editor page's id, as `pageId` mints them. */
+const PAGE = '0123456789abcdef0123456789abcdef';
 const asset = (viewer, path) => viewer.path.replace(/\/file\/.*$/, `/file/${path}`);
 
 /** POSTs `data` to an editor's `route`, or to `route` itself when it is a path. */
@@ -70,10 +72,9 @@ test('editor saves require same-origin POST and a matching revision, and serve o
   assert.equal((await post(html, 'save', data)).status, 403);
 });
 
-test('an editable viewer announces save and marks its page; a view-only file and the folder viewer refuse it', async () => {
+test('an editable viewer announces save; a view-only file and the folder viewer refuse it', async () => {
   const text = await start('notes.txt', 'text\n');
   assert.equal(parseToolAnnounce(viewerAnnouncement(text, text.target).split('\x1b]367;')[1].slice(0, -1)).save, text.path.replace(/view$/, 'host-save'));
-  assert.match((await get(text)).body, /<head><meta name="dor-host-save">/);
   const html = await start('page.html', '<h1>hi</h1>');
   assert.equal(html.save, undefined);
   assert.equal((await post(html, html.path.replace(/file\/.*$/, 'host-save'), { v: 1 }, '')).status, 403);
@@ -93,6 +94,7 @@ test('the host\'s save request reaches the page through its poll, and only the h
   assert.deepEqual(await host, { status: 200, body: '{"v":1,"dirty":false}' });
   for (const origin of ['', 'null', 'https://elsewhere.test']) {
     assert.equal((await post(viewer, 'save-poll', {}, origin)).status, 403, `poll with Origin ${origin}`);
+    assert.equal((await post(viewer, 'state', { page: PAGE, dirty: false }, origin)).status, 403, `state with Origin ${origin}`);
   }
   for (const origin of [`http://127.0.0.1:${viewer.port}`, 'null', 'https://elsewhere.test']) {
     assert.equal((await post(viewer, 'host-save', { v: 1 }, origin)).status, 403, `host save with Origin ${origin}`);
@@ -369,7 +371,8 @@ test('a PNG or JPEG opens in the image editor, which saves its bytes over the fi
   assert.ok((await readFile(join(root, 'shot.png'))).equals(edited));
   assert.equal((await get(viewer, viewer.path.replace(/view$/, 'source'))).headers['x-dor-version'], JSON.parse(saved.body).version);
   assert.equal((await postBytes(viewer, `save?version=${version}`, edited, 'image/png')).status, 409);
-  assert.equal((await post(viewer, 'state', { dirty: true })).status, 200);
+  assert.equal((await post(viewer, 'state', { dirty: true })).status, 400, 'a report names its page');
+  assert.equal((await post(viewer, 'state', { page: PAGE, dirty: true })).status, 200);
   assert.deepEqual(states, [true]);
   // The raw resource keeps its grant on the bytes it opened.
   const raw = await get(viewer, viewer.path.replace(/view$/, 'file/shot.png'));

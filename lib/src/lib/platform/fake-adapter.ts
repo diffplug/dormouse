@@ -3,7 +3,7 @@ import type { TerminalContextRequest, TerminalContextInfo } from '../terminal-co
 import type { OpenPort, PaneWebviewHost, PlatformAdapter, PtyDataHandler, PtyInfo, BurrowLink, SpawnPtyOptions, UpdatesPort, WritePtyOptions } from './types';
 import type { ManagedVoicePort } from './managed-voice-types';
 import type { IframeProxyResult } from './iframe-proxy-types';
-import type { ToolControlResult, ToolHostRequest } from './tool-types';
+import type { ToolControlResult, ToolHostRequest, ToolSaveRequest, ToolSaveResult } from './tool-types';
 import type { AlertManager } from '../alert-manager';
 import { createAlertHost, type AlertHost, type AlertRealm } from '../../host/alert-host';
 import { createAlertClient, type AlertClientMethods } from '../../host/alert-client';
@@ -108,10 +108,11 @@ export class FakePtyAdapter implements PlatformAdapter {
   updates?: UpdatesPort;
   managedVoice?: ManagedVoicePort;
 
-  // Absent unless a page installs them: the website playground answers both
+  // Absent unless a page installs them: the website playground answers them
   // from its in-memory filesystem (docs/specs/tutorial.md -> Playground filesystem).
   toolControl?: (request: ToolHostRequest) => Promise<ToolControlResult>;
   createIframeProxyUrl?: (targetUrl: string, lease?: string) => Promise<IframeProxyResult>;
+  saveTool?: (request: ToolSaveRequest) => Promise<ToolSaveResult>;
   paneWebview?: PaneWebviewHost;
 
   /** Where a due push goes. There is no Burrow here, so by default it reaches

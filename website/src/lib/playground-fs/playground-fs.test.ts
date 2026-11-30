@@ -18,6 +18,8 @@ const README = `${PLAYGROUND_CWD}/README.md`;
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
 const PNG_EDITED = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 4, 5, 6, 7]);
 const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 9]);
+/** An editor page's id, as `pageId` mints them. */
+const PAGE = "0123456789abcdef0123456789abcdef";
 /** A PNG header declaring 9000 × 9000 pixels, past the image editor's bound. */
 const HUGE_PNG = new Uint8Array([...PNG.subarray(0, 8), 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 0x23, 0x28, 0, 0, 0x23, 0x28, 8, 6, 0, 0, 0]);
 const sha256 = (data: string | Uint8Array) => createHash("sha256").update(data).digest("hex");
@@ -180,6 +182,27 @@ describe("PlaygroundViewers", () => {
       .toEqual({ text: SNAPSHOT_FILES["README.md"], version: sha256(SNAPSHOT_FILES["README.md"]), name: "README.md", editing: "rich" });
   });
 
+  it("answers the host's save request in the window: a dirty page's Save writes the file through its poll", async () => {
+    const { fs, viewers, open } = harness();
+    const viewer = open("__view-file", [README]);
+    expect(viewer.save).toBe(`/playground-fs/${viewer.token}/host-save`);
+    const ask = (path = viewer.save!, id = "t1") => viewers.hostRequest({ id, port: 1, path });
+    await viewer.handle(post("state", { page: PAGE, dirty: true }));
+    for (const refused of [ask(viewer.save!, "t2"), ask("/playground-fs/nope/host-save"), ask(`/playground-fs/${viewer.token}/view`)]) {
+      expect(await refused).toEqual({ saved: false, error: "The Tool no longer offers this save endpoint." });
+    }
+    // The page's poll is asked to save, saves as it would, and reports the outcome.
+    const saving = ask();
+    const poll = JSON.parse(await text(await viewer.handle(post("save-poll", {}))));
+    expect(poll).toEqual({ save: expect.any(Number) });
+    const { version } = JSON.parse(await text(await viewer.handle(get("source"))));
+    expect((await viewer.handle(post("save", { text: "# saved", version })))!.status).toBe(200);
+    await viewer.handle(post("state", { page: PAGE, dirty: false }));
+    void viewer.handle(post("save-poll", { saved: poll.save, dirty: false }));
+    expect(await saving).toEqual({ saved: true });
+    expect(fs.data(README)).toEqual(encode("# saved"));
+  });
+
   it("saves text over its revision, refuses a stale one, and reports dirty state to the viewer's terminal", async () => {
     const { fs, open, writes } = harness();
     const viewer = open("__view-file", [README]);
@@ -191,7 +214,7 @@ describe("PlaygroundViewers", () => {
     expect(await viewer.handle(post("save", { text: "# stale", version }))).toMatchObject({ status: 409 });
     expect(fs.data(README)).toEqual(encode("# saved"));
     expect(await viewer.handle(post("save", { text: 1, version }))).toMatchObject({ status: 400 });
-    expect((await viewer.handle(post("state", { dirty: true })))!.status).toBe(200);
+    expect((await viewer.handle(post("state", { page: PAGE, dirty: true })))!.status).toBe(200);
     expect(writes).toEqual([["t1", stateSequence({ dirty: true })]]);
   });
 
@@ -276,7 +299,7 @@ describe("PlaygroundViewers", () => {
     expect(await viewer.handle(upload("save", PNG_EDITED, "image/png", `?version=${sha256(PNG)}`))).toMatchObject({ status: 200 });
     expect(fs.bytes(`${PLAYGROUND_CWD}/shot.png`)).toEqual(PNG_EDITED);
     expect(await viewer.handle(upload("image", PNG, "image/png"))).toMatchObject({ status: 404 });
-    expect((await viewer.handle(post("state", { dirty: false })))!.status).toBe(200);
+    expect((await viewer.handle(post("state", { page: PAGE, dirty: false })))!.status).toBe(200);
     expect(writes).toEqual([["t1", stateSequence({ dirty: false })]]);
     expect(() => open("__view-file", ["anim.gif"], PLAYGROUND_CWD)).toThrow("PNG and JPEG files the image editor opens");
     fs.write(`${PLAYGROUND_CWD}/huge.png`, HUGE_PNG);

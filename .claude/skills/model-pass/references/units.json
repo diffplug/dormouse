@@ -269,7 +269,7 @@
         "Serving detection and port conflict; the terminal ↔ browser flip in both directions with a stable id; `[keyed]` re-run semantics (`existing`, `adopted`, `--fresh`).",
         "Takeover and transfer between Workspaces; dirty and pending Tools refusing a move.",
         "The reaper: it must kill only processes it owns. Find a path that kills the wrong process or leaves the Tool's children running.",
-        "The iframe save channel in `dor-tools-lib`: origin and source checks, message validation.",
+        "The reading-position channel in `dor-tools-lib`: origin and source checks, message validation.",
         "The preview slot: one reusable preview per Workspace, replace without stealing focus, transitions that strand a pane.",
         "`dor-tools-lib`: the license and dependency boundary the spec states (MIT, no runtime dependencies), its entry points, and exports nothing uses.",
         "Dead code and stores that duplicate each other (`tool-*-store.ts`)."
@@ -802,7 +802,7 @@
         "`pixels.ts` and `color.ts`: premultiplied-alpha mistakes, rounding, off-by-one at image edges, operations on huge images (memory: width × height × 4 copies per history step).",
         "`history.ts`: undo and redo correctness, memory bounds, history after a resize or crop.",
         "`controller.ts`: tool state machine (select, draw, text, crop, resize), pointer capture and cancel paths, zoom and pan coordinate math with device pixel ratio, keyboard shortcuts that collide with the terminal's or the Markdown editor's, an edit lost when the pane flips or closes.",
-        "`io.ts` and saving: save-over semantics, flatten, format preserved, a save failing halfway, the lost-update check against a file changed on disk, the save channel to the host.",
+        "`io.ts` and saving: save-over semantics, flatten, format preserved, a save failing halfway, the lost-update check against a file changed on disk, the host save request through the page's poll.",
         "Editability and resolution checks on the host: files that should be refused and are not (too large, animated, unsupported), and files refused wrongly.",
         "Performance: main-thread work on large images, the worker's use, copies between threads (transferables), redraw per pointer move.",
         "Dead code: object types, tools, or codec branches nothing reaches."
@@ -825,7 +825,7 @@
         "Saving to disk: `atomic-save.ts` and `editable-file.ts`: atomic rename, preserving permissions and line endings and a trailing newline and a BOM, a file changed on disk since it was opened (lost-update detection), a save to a read-only or deleted file, two editors on one file, encodings other than UTF-8, very large files.",
         "Markdown rendering is an XSS surface because the content is untrusted files: raw HTML, `javascript:` and `data:` links, image sources, Mermaid diagrams (script injection through diagram text, KaTeX), MDX expressions (must never evaluate), comments. `markdown-safety.ts` and the link and image resolvers: what is allowed and whether a bypass exists.",
         "Round-trip fidelity of the Markdown editor: opening and saving a file without edits must not rewrite it (list markers, tables, front matter, HTML comments, hard breaks, the repo's one-line-per-paragraph rule).",
-        "The document session and dirty state: an edit lost on reload, on Tool flip, or on close; the save channel to the host (the iframe save channel in `dor-tools-lib`).",
+        "The document session and dirty state: an edit lost on reload, on Tool flip, or on close; the state report and the host save request through the page's poll.",
         "The folder viewer: listings of huge directories, hidden files and ignore rules, names with odd characters, preview behavior.",
         "Runtime packaging: the Tools load from a separate runtime bundle (`scripts/build.mjs`, `scripts/build-viewer.mjs`, `runtime.ts`, `viewer-assets.ts`): what is in it, how big it is (Monaco, Mermaid, MDXEditor), what is lazy-loaded, and what happens when the bundle is missing or stale.",
         "Dead code: routes, formats, or viewer modules nothing reaches."

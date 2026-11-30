@@ -12,8 +12,8 @@
 | Entry point | Tool side | Host side |
 |---|---|---|
 | `osc` | an encoder per verb, throwing on a value the host would ignore; a reader for its own dehydrate payload; the save reply's encoder | a parser per verb; the save request's body and the reply's parser |
-| `protocol` | reads host messages | reads frame messages |
-| `frame` | the save/reading-state channel client | — |
+| `protocol` | the reading-position channel: reads host messages | reads frame messages |
+| `frame` | the reading-position channel client | — |
 
 - **The host (`lib`) must reach the package from source**, since no host build compiles the package first; `WORKSPACE_SOURCES` in `scripts/workspace-sources.mjs` maps it.
 - `dor-tools-builtin` speaks the protocol through it (`docs/specs/dor-tools-builtin.md` → Packaging).
@@ -25,6 +25,6 @@ Source of truth: `dor-tools-lib/src/` (a module per entry point); `dor-tools-lib
 **Scope: dor-tools-lib** — what remains before publishing 1.0, in order.
 
 - **New host capabilities**, each carrying its wire, library, and host halves: Tool preferences the host stores, Pane header buttons, and the like.
-- **Retire the iframe save channel**, `protocol` and `frame` with it, once reading position, the prompt's labels, and Pocket's own save have another way (`docs/specs/dor-tool.md` → Closing unsaved Tools).
+- **Retire the reading-position channel**, `protocol` and `frame` with it, once a host can address one page of a Tool, which webview Tools will force (`docs/specs/dor-tool.md` → Document navigation).
 - **Theme through the library.** A `frame` subscription to the host's iframe theme (`docs/specs/theme.md` → Tool iframe themes), which today reaches Tools only through the proxy shim.
 - **Publish.** A host-neutral protocol reference inside the package, the OSC 367 collision sweep (`docs/specs/dor-tool.md` → Open questions), and npm trusted publishing.

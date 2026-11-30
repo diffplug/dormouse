@@ -31,6 +31,8 @@ async function open(text, { sourceError, act, userAgent } = {}) {
   const dom = new JSDOM(html, { runScripts: 'outside-only', pretendToBeVisual: true, url: 'http://127.0.0.1:1/cap/view', virtualConsole });
   const w = dom.window, posts = [], served = { text, editing: 'rich' };
   w.fetch = async (url, init) => {
+    // The save poll stays open, as the viewer holds it.
+    if (url === 'save-poll') return new Promise(() => {});
     if (init?.method === 'POST') posts.push({ url, body: JSON.parse(init.body) });
     if (url === 'source' && sourceError) return { ok: false, status: 415, text: async () => sourceError };
     const answer = url === 'source' ? { ...served, version: 'v1', name: 'doc.md' } : url === 'save' ? { version: 'v2' } : {};
@@ -62,7 +64,7 @@ async function open(text, { sourceError, act, userAgent } = {}) {
 test('opening a document with bare URLs and addresses is not an edit', async () => {
   const { label, posts } = await open('See https://example.com/a_b_c, `curl https://example.com/x`, www.example.com. and me@example.com.\n');
   assert.equal(label, 'Saved');
-  assert.deepEqual(posts, [{ url: 'state', body: { dirty: false } }]);
+  assert.deepEqual(posts.map(post => [post.url, post.body.dirty]), [['state', false]]);
 });
 
 test('a styled span renders through the HTML allowlist, and opening it is not an edit', async () => {
@@ -159,7 +161,7 @@ test('moving the caret in a table cell is not an edit', { timeout: 30_000 }, asy
     editor.update(() => { [...editor.getEditorState()._nodeMap.values()].find(each => each.getType() === 'text').select(0, 0); }, { discrete: true });
     await settle();
     assert.equal(label(w), 'Saved');
-    assert.deepEqual(posts, [{ url: 'state', body: { dirty: false } }]);
+    assert.deepEqual(posts.map(post => [post.url, post.body.dirty]), [['state', false]]);
   } });
 });
 
@@ -335,6 +337,21 @@ test('a plain click follows a relative link, and a drag selecting its text does 
     link.dispatchEvent(new w.MouseEvent('click', { bubbles: true, cancelable: true, button: 0, detail: 1 }));
     await settle();
     assert.deepEqual(opens(), ['design.md']);
+  } });
+});
+
+test('a followed link waits for the page\'s state report to land, so the host reads it first', { timeout: 30_000 }, async () => {
+  await open('See [the design notes](design.md).\n', { act: async (w, posts) => {
+    const fetch = w.fetch, held = Promise.withResolvers();
+    w.fetch = (url, init) => url === 'state' ? held.promise.then(() => fetch(url, init)) : fetch(url, init);
+    // A report under way: the page restored from the back/forward cache tells its state again.
+    w.dispatchEvent(new w.PageTransitionEvent('pageshow', { persisted: true }));
+    w.document.querySelector('.prose a[href]').dispatchEvent(new w.MouseEvent('click', { bubbles: true, cancelable: true, button: 0, detail: 1 }));
+    await settle();
+    assert.deepEqual(posts.map(post => post.url), ['state'], 'the open waits');
+    held.resolve();
+    await settle();
+    assert.deepEqual(posts.map(post => post.url), ['state', 'state', 'open']);
   } });
 });
 

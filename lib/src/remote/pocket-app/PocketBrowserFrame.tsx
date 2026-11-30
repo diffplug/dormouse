@@ -17,7 +17,6 @@ import { messageOf } from '../../lib/errors';
 import { serveFrame } from '../frame-origin/frame-bridge';
 import { IFRAME_ALLOW, IFRAME_SANDBOX } from '../../lib/iframe-policy';
 import { connectIframeTheme } from '../../lib/themes/iframe-theme';
-import { connectToolEditor } from '../../lib/tool-editor';
 
 /** Past a slow first registration of the worker on a phone. */
 const BOOTSTRAP_TIMEOUT_MS = 20_000;
@@ -70,9 +69,6 @@ export function PocketBrowserFrame({
   const [loaded, setLoaded] = useState(false);
   const [ended, setEnded] = useState<MobileBrowserStatus | null>(null);
   const pageRef = useRef<HTMLIFrameElement | null>(null);
-  // Read at the connect: a new title is no reason to reconnect the editor.
-  const titleRef = useRef(title);
-  titleRef.current = title;
 
   useEffect(() => {
     if (!direct) return;
@@ -129,17 +125,12 @@ export function PocketBrowserFrame({
     return () => clearTimeout(timer);
   }, [joined, opened]);
 
-  // A Tool's channels, as a pane has them: its theme, and its unsaved edits.
+  // A Tool's theme, as a pane gives it.
   useEffect(() => {
     const page = pageRef.current;
     if (!isTool || !joined || !opened || !page) return;
-    const stopTheme = connectIframeTheme(page, opened.origin);
-    const stopEditor = connectToolEditor(surfaceId, titleRef.current, page, opened.origin);
-    return () => {
-      stopTheme();
-      stopEditor();
-    };
-  }, [isTool, joined, opened, surfaceId]);
+    return connectIframeTheme(page, opened.origin);
+  }, [isTool, joined, opened]);
 
   // The shim hands a new-window request to whoever frames the page, which has no
   // pane to open: its own page loads in place, and elsewhere is one tap away.
