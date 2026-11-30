@@ -40,7 +40,7 @@ Only `main` checks, so only it can hold a download, which lives in its webview's
 
 ## Sidecar teardown on Windows
 
-**Must await `kill_sidecar_now` before `install()` on Windows**, so NSIS can replace the sidecar's loaded node-pty modules and ConPTY children (rationale). Rust polls `try_wait` under a ~5 s cap; a timeout or wait error is logged and the install proceeds without confirmed exit. **Never use the job object's `wait()`**, whose completion message may already have been consumed. macOS and Linux replace open files and skip the step.
+**Must await `kill_sidecar_now` before `install()` on Windows**, so NSIS can replace the sidecar's loaded node-pty modules and ConPTY children (rationale). Rust polls job-wide `try_wait` under a ~5 s cap; a timeout or wait error is logged and the install proceeds without confirmed exit. **Never use the job object's `wait()`**, whose completion message may already have been consumed. macOS and Linux replace open files and skip the step.
 
 ## Update notice in the Baseboard
 

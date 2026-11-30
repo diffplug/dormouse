@@ -4178,6 +4178,25 @@ fn close_window(app: AppHandle, window: tauri::Window) {
     finish_window_close(&app, window.label());
 }
 
+// Whether the Node sidecar process itself has exited. On Windows the Job
+// Object's `try_wait` reports exit only once every process in the job is gone,
+// and the sidecar's descendants (the agent-browser daemon, anything a user
+// started from a shell) can outlive it, so ask the process the job wraps.
+// Only `kill_sidecar_and_wait` wants the job-wide wait: the updater needs every
+// handle on the bundled files released.
+fn sidecar_leader_try_wait(
+    child: &mut (dyn ChildWrapper + Send + Sync),
+) -> std::io::Result<Option<std::process::ExitStatus>> {
+    #[cfg(windows)]
+    {
+        child.inner_mut().try_wait()
+    }
+    #[cfg(not(windows))]
+    {
+        child.try_wait()
+    }
+}
+
 // Normal app quit should let the Node sidecar run its shutdown handler first:
 // that handler closes headed agent-browser pop-out windows before killing PTYs.
 // If the sidecar is wedged, fall back to the same hard kill path so quit remains
@@ -4197,7 +4216,7 @@ fn shutdown_sidecar_and_wait(state: &SidecarState) {
         return;
     };
     for _ in 0..MAX_POLLS {
-        match guard.try_wait() {
+        match sidecar_leader_try_wait(guard.as_mut()) {
             Ok(Some(status)) => {
                 append_log(format!(
                     "[sidecar] confirmed graceful exit (status: {status})"
@@ -4552,7 +4571,7 @@ fn start_sidecar(app: &AppHandle) -> Result<SidecarState, String> {
     });
     #[cfg(windows)]
     {
-        wrap.wrap(CreationFlags(CREATE_NO_WINDOW));
+        wrap.wrap(CreationFlags(CREATE_NO_WINDOW.0));
         wrap.wrap(JobObject);
     }
     #[cfg(unix)]
@@ -4664,7 +4683,7 @@ fn start_sidecar(app: &AppHandle) -> Result<SidecarState, String> {
     std::thread::spawn(move || {
         loop {
             let status = match child_for_reaper.lock() {
-                Ok(mut guard) => guard.try_wait(),
+                Ok(mut guard) => sidecar_leader_try_wait(guard.as_mut()),
                 Err(_) => return,
             };
             match status {
@@ -5160,6 +5179,48 @@ mod tests {
     use std::fs;
     use std::path::{Path, PathBuf};
     use std::time::{SystemTime, UNIX_EPOCH};
+
+    // The sidecar's job outlives it whenever a descendant does. The leader
+    // check must see the exit anyway; the job-wide check must not until the
+    // job is killed.
+    #[cfg(windows)]
+    #[test]
+    fn leader_exit_is_seen_while_a_descendant_holds_the_job() {
+        use super::{sidecar_leader_try_wait, ChildWrapper, CommandWrap, CreationFlags, JobObject, CREATE_NO_WINDOW};
+        use std::time::{Duration, Instant};
+
+        let poll = |child: &mut Box<dyn ChildWrapper + Send + Sync>, leader: bool| {
+            let deadline = Instant::now() + Duration::from_secs(10);
+            loop {
+                let status = if leader {
+                    sidecar_leader_try_wait(child.as_mut())
+                } else {
+                    child.try_wait()
+                };
+                let exited = status.expect("try_wait").is_some();
+                if exited || Instant::now() >= deadline {
+                    return exited;
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        };
+
+        // cmd exits at once and leaves a ping in the job for ~60 s.
+        let mut wrap = CommandWrap::with_new("cmd", |cmd| {
+            cmd.args(["/c", "start", "", "/b", "ping", "-n", "60", "127.0.0.1"]);
+            cmd.stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null());
+        });
+        wrap.wrap(CreationFlags(CREATE_NO_WINDOW.0));
+        wrap.wrap(JobObject);
+        let mut child: Box<dyn ChildWrapper + Send + Sync> = wrap.spawn().expect("spawn");
+
+        assert!(poll(&mut child, true), "leader exit not seen");
+        assert!(child.try_wait().expect("try_wait").is_none(), "job reported empty while ping lives");
+        child.start_kill().expect("start_kill");
+        assert!(poll(&mut child, false), "job not empty after kill");
+    }
 
     /// A Window-wide port listing is budgeted for its batch: both of the
     /// sidecar's serial scans, plus the per-id allowance the socket scan gets.
