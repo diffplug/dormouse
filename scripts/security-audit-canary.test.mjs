@@ -466,6 +466,7 @@ test('the local Codex canary takes a CI run\'s key, publishes with or without Cl
   stub(bin, 'codex', `
     const fs = require('node:fs');
     const args = process.argv.slice(2);
+    if (args[0] === 'mcp') { console.log(process.env.CODEX_MCP ?? '[]'); process.exit(0); }
     fs.appendFileSync(process.env.CALLS, 'codex ' + args.slice(0, -1).join(' ') + '\\n');
     const output = args[args.length - 1].match(/\\*\\*Output file:\\*\\* \\x60([^\\x60]+)\\x60/)[1];
     if (/^# Work stream \\x60qualitative\\x60 /m.test(args[args.length - 1])) fs.appendFileSync(output, '- QUALITATIVE: done — x\\n');
@@ -484,9 +485,16 @@ test('the local Codex canary takes a CI run\'s key, publishes with or without Cl
   assert.ok(result.stdout.includes(`gh workflow run codex-audit-report.yaml -R fixture/repo --ref main -f commit=${head} -f model=gpt-6-sol -f canary_run=42 -f canary_seeded=2 -f canary_caught=0 -f canary_either=1 -f canary_unfinished=0\n`), result.stdout);
   const codexCalls = calls(base).filter((c) => c.startsWith('codex '));
   assert.equal(codexCalls.length, 2 * CANARY_DOMAINS.reduce((n, d) => n + streams(repo, d).length, 0));
-  for (const c of codexCalls) assert.equal(c, 'codex exec -m gpt-6-sol --cyber-access-program daybreak_blue --sandbox workspace-write -c sandbox_workspace_write.network_access=true --ephemeral');
+  for (const c of codexCalls) assert.equal(c, 'codex exec -m gpt-6-sol --cyber-access-program daybreak_blue --disable plugins --disable apps --sandbox workspace-write -c sandbox_workspace_write.network_access=true --ephemeral');
   // One read, the run's commit, on each run; nothing filed.
   assert.deepEqual(calls(base).filter((c) => c.startsWith('gh ')), Array(3).fill('gh api repos/fixture/repo/actions/runs/42 --jq .head_sha'));
+  // An MCP server the Codex config enables refuses the run before any session.
+  const mcp = JSON.stringify([{ name: 'off', enabled: false }, { name: 'mail', enabled: true }]);
+  const refused = spawnSync('bash', ['scripts/security-audit-local.sh', '--engine', 'codex', 'canary', '3', '--key', '42'],
+    { cwd: dir, env: { ...env, CODEX_MCP: mcp }, encoding: 'utf8' });
+  assert.notEqual(refused.status, 0);
+  assert.match(refused.stderr, /enables an MCP server: mail\./);
+  assert.equal(calls(base).filter((c) => c.startsWith('codex ')).length, codexCalls.length);
 });
 
 test('a union counts each seed once, and only over the same seeds', () => {

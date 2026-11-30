@@ -96,6 +96,15 @@ if ! command -v "$ENGINE" >/dev/null 2>&1; then
   exit 1
 fi
 
+# A Codex session reads untrusted code, so it reaches no account through an
+# MCP server. `run_domain` turns off the servers plugins and apps bring; one
+# declared in the operator's config has no such switch, so none may be enabled.
+if [ "$ENGINE" = codex ]; then
+  mcp=$(codex mcp list --json | node -e 'console.log(JSON.parse(require("fs").readFileSync(0, "utf8")).filter((s) => s.enabled).map((s) => s.name).join(" "))') \
+    || { echo "error: could not list Codex's MCP servers" >&2; exit 1; }
+  [ -z "$mcp" ] || { echo "error: --engine codex refuses to run while the Codex config enables an MCP server: $mcp. Set \`enabled = false\` on each." >&2; exit 1; }
+fi
+
 for f in _preamble orchestrator supply-chain ci-and-secrets remote local hosted; do
   [ -f "$AUDIT_DIR/$f.md" ] || { echo "error: missing $AUDIT_DIR/$f.md" >&2; exit 1; }
 done
@@ -139,9 +148,8 @@ run_domain() {
     # verdict its lines compute only when every session finished and only
     # appended. Sandboxed to the working tree, with the network
     # `ci-and-secrets` needs for live GitHub state; a check the sandbox keeps
-    # from the operator's `gh` login comes back UNVERIFIABLE, never PASS. The
-    # operator's Codex plugins and apps stay off: their MCP servers would hand
-    # a session reading untrusted code the operator's accounts.
+    # from the operator's `gh` login comes back UNVERIFIABLE, never PASS.
+    # Plugins and apps stay off, for the MCP servers they bring.
     local streams stream prompt failed=0
     streams=$(node scripts/security-audit-codex.mjs streams "$domain") || return 1
     rm -f "$out"
