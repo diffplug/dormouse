@@ -48,7 +48,7 @@ import { useDocsThemedBody } from "dormouse-lib/site/docs-paint";
 import { HostedPage, type View } from "./HostedPage";
 import type { BillingSummary } from "../server/billing-summary";
 import { forgetCheckout, type CheckoutIntent } from "./billing";
-import { takeEnrollment, type Enrollment } from "./enrollment";
+import { forgetEnrollment, takeEnrollment, type Enrollment } from "./enrollment";
 import {
   afterRead,
   approvalShows,
@@ -439,6 +439,7 @@ export function App({
           };
     });
   const clearEnrollment = () => {
+    forgetEnrollment();
     setEnrolling(null);
     setError(keepRead);
     history.replaceState(null, "", session ? "/account" : "/login");

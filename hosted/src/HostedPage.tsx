@@ -739,17 +739,10 @@ export function HostedPage({
                   </a>
                   .
                 </p>
-                {enrolling && signInProviders ? (
-                  <p className={HELP_CLASS}>
-                    Signing in with a provider leaves this page. Afterwards,
-                    open the link from Dormouse again.
-                  </p>
-                ) : (
-                  <p className={HELP_CLASS}>
-                    Already have an account? Use your existing sign-in method,
-                    then connect other providers from your account.
-                  </p>
-                )}
+                <p className={HELP_CLASS}>
+                  Already have an account? Use your existing sign-in method,
+                  then connect other providers from your account.
+                </p>
                 {!enrolling && view !== "checkout" && (
                   <p className={FOOTNOTE_CLASS}>
                     Natural Voice and remote control are not available yet.
