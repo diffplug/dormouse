@@ -478,8 +478,8 @@ export interface PlatformAdapter {
    *  (`docs/specs/dor-tool.md` -> Reaping). Absent where no process runs. */
   readonly reapsTools?: boolean;
   /** Ask a Tool's own server to save, at the `save` path it announced. Never
-   *  rejects: a failure is `saved: false`. Absent where no process runs (the website
-   *  playground, a remote Client), whose close prompt keeps the save channel. */
+   *  rejects: a failure is `saved: false`. Absent on a remote Client, whose close
+   *  asks the Burrow; the website playground installs its own. */
   saveTool?(request: ToolSaveRequest): Promise<ToolSaveResult>;
 
   // The repository holding each local directory, for Workspace auto-naming

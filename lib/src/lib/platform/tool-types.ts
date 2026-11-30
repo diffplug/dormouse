@@ -115,15 +115,14 @@ export type ToolControlResult =
 export interface ToolSaveRequest { id: string; port: number; path: string; kind: ToolEndpointKind }
 
 /** Saved, or why not. `dirty` is the Tool's own answer when it gave a valid
- *  one, which the renderer records as the save channel's `saved` does. */
+ *  one, which the renderer records at once. */
 export type ToolSaveResult = { saved: true } | { saved: false; error: string; dirty?: boolean };
 
 /** A Tool's reply, as `parseToolSaveReply` read it, as the result the host answers. */
 export const toolSaveResult = (reply: ToolSaveReply): ToolSaveResult => reply.error !== undefined ? { saved: false, error: reply.error, dirty: reply.dirty }
   : reply.dirty ? { saved: false, error: 'The Tool still reports unsaved changes.', dirty: true } : { saved: true };
 
-/** The host's whole-exchange deadline for a Tool's save reply, as long as the
- *  save channel waits for a framed editor. */
+/** The host's whole-exchange deadline for a Tool's save reply. */
 export const TOOL_SAVE_TIMEOUT_MS = 15_000;
 /** The renderer's whole deadline for a state request, ownership scan and IPC
  *  included, and the host's for its HTTP exchange; past it the renderer keeps

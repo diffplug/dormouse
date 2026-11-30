@@ -1,10 +1,9 @@
-import { readToolViewPosition, type ToolViewPosition } from 'dor-tools-lib/protocol';
+import { readFrameMessage, readToolViewPosition, type HostMessage, type ToolViewPosition } from 'dor-tools-lib/protocol';
 import { SURFACE_CONTROL_METHODS } from 'dor/protocol';
 import { parseRenderMode } from 'dor-lib-common/browser-providers';
 import { builtinHandler, fileViewerFormat, runsOwnScript } from 'dor-tools-builtin/file-viewer-format';
 import { getPlatform } from '../../lib/platform';
 import { dispatchDorControlRequest } from '../../lib/platform/dor-control-dispatch';
-import { toolEditorView } from '../../lib/tool-editor';
 import { browserBindingFromParams, toolScopeFromParams } from './browser-surface';
 import type { ToolKeyScope } from '../../lib/platform/tool-types';
 
@@ -89,7 +88,7 @@ export async function toolView(id: string, params: Record<string, unknown>, posi
   if (!hasToolView(params)) return undefined;
   const { provider } = parseRenderMode(params.renderMode);
   if (!provider) {
-    const answer = toolEditorView(id, position);
+    const answer = frameView(id, position);
     if (!answer) throw new Error('The document is still loading.');
     return answer;
   }
@@ -99,4 +98,48 @@ export async function toolView(id: string, params: Record<string, unknown>, posi
   const answer = await platform.browser({ provider, binding, op: 'tool-view', ...(position === undefined ? {} : { position }) });
   if (!answer.ok) throw new Error(answer.error ?? 'Reading position unavailable.');
   return readToolViewPosition(answer.position) ?? undefined;
+}
+
+/** The live reading-position channel per Tool; `ready` once its frame has answered. */
+type View = { ready: boolean; ask(position?: ToolViewPosition): Promise<ToolViewPosition | undefined> };
+const views = new Map<string, View>();
+function frameView(id: string, position?: ToolViewPosition): Promise<ToolViewPosition | undefined> | null {
+  const view = views.get(id);
+  return view?.ready ? view.ask(position) : null;
+}
+
+/** Connect the reading-position channel (`dor-tools-lib/protocol`) to a
+ * Tool's own frame and origin. A per-mount nonce rejects a reply to another
+ * mount's request. */
+export function connectToolView(id: string, frame: HTMLIFrameElement, origin: string): () => void {
+  const connection = crypto.randomUUID();
+  let nextRequest = 0;
+  const pending = new Map<string, { resolve(position: ToolViewPosition | undefined): void; reject(error: Error): void; timer: ReturnType<typeof setTimeout> }>();
+  const send = (message: HostMessage) => frame.contentWindow?.postMessage(message, origin);
+  const connect = () => send({ dorTool: 1, kind: 'connect', connection });
+  const view: View = { ready: false, ask: position => new Promise((resolve, reject) => {
+    const request = String(++nextRequest);
+    const timer = setTimeout(() => { pending.delete(request); reject(new Error('The editor did not answer the reading-position request.')); }, 10000);
+    pending.set(request, { resolve, reject, timer });
+    send(position === undefined ? { dorTool: 1, kind: 'view-read', connection, request } : { dorTool: 1, kind: 'view-apply', connection, request, position });
+  }) };
+  views.set(id, view);
+  const receive = (event: MessageEvent) => {
+    const data = readFrameMessage(event.data);
+    if (views.get(id) !== view || event.source !== frame.contentWindow || event.origin !== origin || data?.connection !== connection) return;
+    if (data.kind === 'ready') { view.ready = true; return; }
+    const waiting = pending.get(data.request);
+    if (!waiting) return;
+    pending.delete(data.request); clearTimeout(waiting.timer);
+    if (data.error !== undefined) waiting.reject(new Error(data.error)); else waiting.resolve(data.position);
+  };
+  window.addEventListener('message', receive);
+  frame.addEventListener('load', connect);
+  connect();
+  return () => {
+    if (views.get(id) === view) views.delete(id);
+    window.removeEventListener('message', receive);
+    frame.removeEventListener('load', connect);
+    for (const item of pending.values()) { clearTimeout(item.timer); item.reject(new Error('The editor disconnected.')); }
+  };
 }

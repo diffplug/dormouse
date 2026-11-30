@@ -37,7 +37,7 @@ Source of truth: `runFileViewer` in `dor-tools-builtin/src/file-viewer.ts`; `fil
 
 **Must preserve document permissions on replacement.** Drafts sit beside the document (POSIX `0600`, then the document's mode; Windows inherits the directory ACL), and on Windows the replaced original is backed up there too. **Must keep the draft and backup when replacement is unconfirmed** and report their location: failure can mean partial replacement or a commit before its reply. (rationale)
 
-**Must report dirty state immediately to the containing iframe and in order through OSC 367** (`docs/specs/dor-tool.md` → Unsaved changes), and answer the iframe save channel (`docs/specs/dor-tool.md` → Closing unsaved Tools).
+**Must report dirty state in order through OSC 367** (`docs/specs/dor-tool.md` → Unsaved changes).
 
 **Must report a Tool dirty while any of its editor pages last reported dirty**, each page naming itself by a random id in every report and poll; the viewer reports its first state and each change (rationale). **A page leaves only by saying so as it unloads; silence never clears its edits**: one that sleeps, loses its tunnel, or crashes stays dirty until it reports again or the viewer exits. A report arriving after its page left counts for nothing; a page restored from the back/forward cache returns under a new id. **Must deliver a page's latest state until it lands**, one report at a time, retrying as a poll does; a recovered failure shows nothing. **Must refuse a page past a bounded count rather than forget another's edits.**
 

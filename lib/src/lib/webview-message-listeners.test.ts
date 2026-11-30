@@ -29,7 +29,7 @@ const WINDOW_LISTENERS: Record<string, { count: number; pinnedBy: string }> = {
   // origin and source are its own frame
   'lib/src/lib/themes/iframe-theme.ts': { count: 1, pinnedBy: 'lib/src/lib/themes/iframe-theme.test.ts' },
   // origin, source, and connection are its own frame
-  'lib/src/lib/tool-editor.ts': { count: 1, pinnedBy: 'lib/src/lib/tool-editor.test.ts' },
+  'lib/src/components/wall/tool-navigation.ts': { count: 1, pinnedBy: 'lib/src/components/wall/tool-view-channel.test.ts' },
 };
 
 /** Listeners on a socket or data channel, which no page can address. */

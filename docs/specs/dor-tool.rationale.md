@@ -140,22 +140,24 @@ The `open` gate keys on the host's own launch (2026-10, after a security audit).
 
 The reported line is still compared, as a narrowing: without it, a launch the shell swallowed would stay armed until whatever start came next, a command the user typed included. The latch fails closed: a Tool that prints a second shell-integration start (a nested integrated shell) or a prompt sequence ends its own run's opens until its next launch. One window stays: output written between the host's write and the shell's report of that start, which only a process already writing to that terminal can produce, can take the start until the shell's own report ends it.
 
-## Closing unsaved Tools
+## Document navigation
 
-Host save request ids restart at 1 on a replacement connection. A completion that reads the current frame connection can therefore acknowledge a new request after reconnect, permitting closure before the new save finishes. The accepted host object distinguishes connection generations even when a reconnect repeats its nonce.
+Reading-position request ids restart at 1 on a replacement connection, so a reply that reads only the current frame connection could answer a new request after a reconnect. The accepted host object distinguishes connection generations even when a reconnect repeats its nonce.
+
+## Closing unsaved Tools
 
 The host's save request replaced "save it in its own view" for every Tool but the built-in editors (decided 2026-11). The iframe save channel reaches only a frame Dormouse connected, so it was a privilege of the built-ins, and no `*-screencast` renderer has a frame to post to. An HTTP request to the Tool's own server works under any renderer and asks nothing of a Tool that does not announce `save`. Alternatives considered:
 
 - Writing a save request to the Tool's terminal: nothing reads it, since a Tool's UI is its page and most never read stdin, and a host write into PTY input is what `docs/specs/security-local.md` → `S124` confines to three answer families, because a shell with no reader stages it as a command line.
 - Sending it from the webview: the page would need CORS from the Tool, and the webview cannot see the process tree, so it could not check that the port is still the Tool's.
 
-The built-in editors answer the request too (2026-11), so it comes first and the iframe save channel serves only a host without `saveTool` (the website playground, the Pocket Client's own adapter). A connected frame asked first would keep a built-in on a path no `*-screencast` renderer, unmounted Door, or native webview pane can take.
+The built-in editors answer the request too (2026-11), the website playground in the window and a phone's frame through its viewer, so the iframe save channel, a privilege only a built-in frame had, was retired: it kept the built-ins on a path no `*-screencast` renderer, unmounted Door, or native webview pane can take, and hid gaps in the one every Tool has.
 
 The request goes to the loopback address the Tool's own listener holds, from the host's scan, never a fixed `127.0.0.1` or `localhost`: a Tool bound only on `::1` while another process holds `127.0.0.1` on the same port would otherwise hand that process the token, the reason framing never substitutes `localhost` either.
 
 Windows and a NAT-mode WSL distro can have different listeners at the same loopback address and port. A WSL scan alone cannot identify the recipient of a Windows POST.
 
-The state ask exists because a report can lose a race with a destructive action (2026-11): edit, then at once select another file or press Back, and the interrupt can reach the Tool before its `state` OSC reaches the host; the iframe save channel won that race inside an iframe, which no `*-screencast` renderer has. Its deadline is short because the user is waiting on the action it gates: the built-in viewer answers from memory, so the ownership scan dominates (hundreds of milliseconds on a loaded Mac), and past it the host goes by the report it holds, as it did before the ask. Only paths that already wait ask; the reaper, native teardown, and synchronous moves still read the store. A clean answer stands aside because the viewer's record can lag a report being retried, while the store's dirty came from a real report: the cost is a prompt for a Tool that just turned clean, whose Save answers clean at once.
+The state ask exists because a report can lose a race with a destructive action (2026-11): edit, then at once select another file or press Back, and the interrupt can reach the Tool before its `state` OSC reaches the host; the retired iframe save channel won that race inside an iframe, which no `*-screencast` renderer has. Its deadline is short because the user is waiting on the action it gates: the built-in viewer answers from memory, so the ownership scan dominates (hundreds of milliseconds on a loaded Mac), and past it the host goes by the report it holds, as it did before the ask. Only paths that already wait ask; the reaper, native teardown, and synchronous moves still read the store. A clean answer stands aside because the viewer's record can lag a report being retried, while the store's dirty came from a real report: the cost is a prompt for a Tool that just turned clean, whose Save answers clean at once.
 
 The reply's `dirty` is recorded at once because the Tool's `OSC 367 state` report travels the PTY stream, which can arrive after the HTTP reply; the "no newer edits" check would then read the stale `true` and refuse a save that succeeded. The streams can also arrive in reverse order. A further dirty report can describe an edit made after the write, even when it repeats the previous dirty bit.
 

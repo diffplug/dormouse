@@ -135,8 +135,8 @@ export function documentSession<Mark, Content = string, Loaded = Content>(editor
   };
   const dirty = () => !!saved && !editor.holds(saved.mark);
   const current = () => editor.mark ? editor.mark() : editor.snapshot().mark;
-  // The iframe save channel, for a host that cannot send the save request.
-  const host = connectToolFrame({ view: position, dirty: () => saved ? !!shown?.dirty : undefined, save: write });
+  // Only a page with a reading position answers the host's frame.
+  if (position) connectToolFrame(position);
   // Where the viewer marks the page, it answers the host's save request
   // through this page: one poll open at a time, the next carrying the outcome.
   if (globalThis.document?.querySelector(`meta[name="${HOST_SAVE_META}"]`)) void (async () => {
@@ -154,9 +154,6 @@ export function documentSession<Mark, Content = string, Loaded = Content>(editor
     const state = { loaded: !!saved, dirty: dirty(), saving: saving !== null };
     const dirtyChanged = state.dirty !== shown?.dirty;
     if (!shown || state.loaded !== shown.loaded || dirtyChanged || state.saving !== shown.saving) view.report(shown = state);
-    // Post immediately so a dirty preview is pinned before another selection.
-    // Ordered OSC reports also cover automated browser renderers.
-    host.report();
     if (dirtyChanged) tell(state.dirty);
   }
   function write(): Promise<void> {

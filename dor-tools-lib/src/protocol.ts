@@ -1,8 +1,8 @@
 /**
- * The iframe save channel between a Tool's framed page and its host
- * (`docs/specs/dor-tool.md` -> Closing unsaved Tools). The host opens it with
+ * The reading-position channel between a Tool's framed page and its host
+ * (`docs/specs/dor-tool.md` -> Document navigation). The host opens it with
  * `connect` under a per-mount nonce, `connection`, which every later message
- * repeats; the frame answers with its dirty state.
+ * repeats; the frame answers `ready`, then reads or applies its position.
  *
  * `dorTool` is the protocol version and the discriminant: a message naming
  * another version is not this protocol's, and both ends ignore it.
@@ -34,14 +34,12 @@ const ERROR_LIMIT = 1000;
 /** Host → frame. */
 export type HostMessage =
   | { dorTool: 1; kind: 'connect'; connection: string }
-  | { dorTool: 1; kind: 'save' | 'view-read'; connection: string; request: string }
+  | { dorTool: 1; kind: 'view-read'; connection: string; request: string }
   | { dorTool: 1; kind: 'view-apply'; connection: string; request: string; position: ToolViewPosition };
 
-/** Frame → host. Save/state messages carry dirty state; view messages cannot
- * change it. `ready` answers `connect`, `saved` settles `save`. */
+/** Frame → host. `ready` answers `connect`, `view` a read or an apply. */
 export type FrameMessage =
-  | { dorTool: 1; kind: 'ready' | 'state'; connection: string; dirty: boolean }
-  | { dorTool: 1; kind: 'saved'; connection: string; request: string; dirty: boolean; error?: string }
+  | { dorTool: 1; kind: 'ready'; connection: string }
   | { dorTool: 1; kind: 'view'; connection: string; request: string; position?: ToolViewPosition; error?: string };
 
 const token = (value: unknown, limit: number): value is string =>
@@ -52,7 +50,7 @@ export function readHostMessage(data: unknown): HostMessage | null {
   if (!isRecord(data) || data.dorTool !== DOR_TOOL_VERSION || !token(data.connection, CONNECTION_LIMIT)) return null;
   const { connection } = data;
   if (data.kind === 'connect') return { dorTool: 1, kind: 'connect', connection };
-  if ((data.kind === 'save' || data.kind === 'view-read') && token(data.request, REQUEST_LIMIT)) return { dorTool: 1, kind: data.kind, connection, request: data.request };
+  if (data.kind === 'view-read' && token(data.request, REQUEST_LIMIT)) return { dorTool: 1, kind: 'view-read', connection, request: data.request };
   const position = readToolViewPosition(data.position);
   if (data.kind === 'view-apply' && token(data.request, REQUEST_LIMIT) && position) return { dorTool: 1, kind: 'view-apply', connection, request: data.request, position };
   return null;
@@ -62,16 +60,10 @@ export function readHostMessage(data: unknown): HostMessage | null {
  * anything else — never throws. */
 export function readFrameMessage(data: unknown): FrameMessage | null {
   if (!isRecord(data) || data.dorTool !== DOR_TOOL_VERSION || !token(data.connection, CONNECTION_LIMIT)) return null;
-  if (data.kind === 'view' && token(data.request, REQUEST_LIMIT)) {
-    const position = data.position === undefined ? undefined : readToolViewPosition(data.position);
-    if (position === null) return null;
-    return { dorTool: 1, kind: 'view', connection: data.connection, request: data.request, ...(position === undefined ? {} : { position }),
-      ...(typeof data.error === 'string' ? { error: sanitizeText(data.error, ERROR_LIMIT) ?? 'Reading position unavailable.' } : {}) };
-  }
-  if (typeof data.dirty !== 'boolean') return null;
-  const { connection, dirty } = data;
-  if (data.kind === 'ready' || data.kind === 'state') return { dorTool: 1, kind: data.kind, connection, dirty };
-  if (data.kind !== 'saved' || !token(data.request, REQUEST_LIMIT)) return null;
-  const error = typeof data.error === 'string' ? sanitizeText(data.error, ERROR_LIMIT) ?? 'Save failed.' : undefined;
-  return { dorTool: 1, kind: 'saved', connection, request: data.request, dirty, ...(error === undefined ? {} : { error }) };
+  if (data.kind === 'ready') return { dorTool: 1, kind: 'ready', connection: data.connection };
+  if (data.kind !== 'view' || !token(data.request, REQUEST_LIMIT)) return null;
+  const position = data.position === undefined ? undefined : readToolViewPosition(data.position);
+  if (position === null) return null;
+  return { dorTool: 1, kind: 'view', connection: data.connection, request: data.request, ...(position === undefined ? {} : { position }),
+    ...(typeof data.error === 'string' ? { error: sanitizeText(data.error, ERROR_LIMIT) ?? 'Reading position unavailable.' } : {}) };
 }
