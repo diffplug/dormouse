@@ -13,11 +13,12 @@ import {
 import { ERROR_CSP, errorViewerPage } from "dor-tools-builtin/error-viewer-page";
 import { builtinHandler, editableImageType, fileViewerFormat, VIEW_ERROR_ARGV, viewerTitle } from "dor-tools-builtin/file-viewer-format";
 import { FOLDER_BODY_LIMIT, FOLDER_CSP, folderViewerPage } from "dor-tools-builtin/folder-viewer-page";
-import { editorPages } from "dor-tools-builtin/host-save";
+import { editorPages, HOST_SAVE_ROUTE, HOST_STATE_ROUTE, type EditorPages } from "dor-tools-builtin/host-save";
 import { imageEditability } from "dor-tools-builtin/image-editability";
 import { IMAGE_CSP, type SizeBound } from "dor-tools-builtin/image-format";
 import { HttpError, mediaType, parseJsonBody, pathSegments, viewerHeaders } from "dor-tools-builtin/viewer-http";
-import { openSequence, stateSequence } from "dor-tools-lib/osc";
+import { openSequence, parseToolSaveReply, stateSequence, toolSaveReply } from "dor-tools-lib/osc";
+import { toolSaveResult, type ToolSaveRequest, type ToolSaveResult } from "dormouse-lib/lib/platform/tool-types";
 import { instrumentHtml } from "dormouse-lib/host/iframe-proxy-rewrite";
 import { bytesOf, parentOf, type FileData, type VirtualFs } from "./vfs";
 
@@ -45,7 +46,7 @@ export interface ViewerResponse {
 }
 
 type Viewer = { terminalId: string } & (
-  | { kind: "editor"; editor: EditorKind; root: string; routes: ReturnType<typeof editorRoutes> }
+  | { kind: "editor"; editor: EditorKind; root: string; routes: ReturnType<typeof editorRoutes>; pages: EditorPages }
   | { kind: "folder"; root: string; view?: unknown }
   | { kind: "error"; target: string; message: string }
 );
@@ -53,7 +54,7 @@ type Viewer = { terminalId: string } & (
 const CSP: Record<Viewer["kind"], string> = { editor: EDITOR_CSP, folder: FOLDER_CSP, error: ERROR_CSP };
 
 /** A started viewer: the token its URLs carry, and what `serveSequence` announces. */
-export interface ViewerAnnouncement { token: string; path: string; target: string }
+export interface ViewerAnnouncement { token: string; path: string; save?: string; state?: string; target: string }
 
 type Reply = EditorReply & { status: number };
 const reply = (status: number, body: string | Uint8Array, type: string): Reply => ({ status, body, type });
@@ -113,16 +114,30 @@ export class PlaygroundViewers {
     // The HTML, media, and view-only image routes are not served here.
     if (!editor) return new Error("the playground's file viewer shows only text and the PNG and JPEG files the image editor opens");
     const root = parentOf(target);
+    const pages = editorPages((dirty) => this.write(terminalId, stateSequence({ dirty })));
     const routes = editorRoutes({
-      kind: editor, file: storePath(target), name: viewerTitle(target), store: this.store(root),
-      pages: editorPages((dirty) => this.write(terminalId, stateSequence({ dirty }))),
+      kind: editor, file: storePath(target), name: viewerTitle(target), store: this.store(root), pages,
       openLink: (link, disposition) => {
         const path = link.path ? this.fs.resolve(root, link.path) : target;
         if (path === null) throw new HttpError(400, "Invalid document path");
         this.write(terminalId, openSequence({ path, disposition, fragment: link.fragment }));
       },
     });
-    return this.add({ terminalId, kind: "editor", editor, root, routes }, "view", target);
+    return this.add({ terminalId, kind: "editor", editor, root, routes, pages }, "view", target);
+  }
+
+  /** The host's save or state request (`PlatformAdapter.saveTool`) to the editor
+   * `id` announced at `path`, answered in this window as the Node viewer answers
+   * it over HTTP: the path's token names the viewer, which must be that run's. */
+  async hostRequest({ id, path, kind }: ToolSaveRequest): Promise<ToolSaveResult> {
+    const [, token, route] = /^\/playground-fs\/([^/]+)\/(.*)$/.exec(path) ?? [];
+    const viewer = token ? this.viewers.get(token) : undefined;
+    if (viewer?.kind !== "editor" || viewer.terminalId !== id || route !== (kind === "state" ? HOST_STATE_ROUTE : HOST_SAVE_ROUTE)) {
+      return { saved: false, error: "The Tool no longer offers this save endpoint." };
+    }
+    const reply = kind === "state" ? { dirty: viewer.pages.dirty() } : await viewer.pages.request();
+    // Through the wire's own reader, so an error is bounded and control-stripped as an HTTP reply's is.
+    return toolSaveResult(parseToolSaveReply(toolSaveReply(reply))!);
   }
 
   close(token: string): void {
@@ -132,7 +147,8 @@ export class PlaygroundViewers {
   private add(viewer: Viewer, page: string, target: string): ViewerAnnouncement {
     const token = crypto.randomUUID();
     this.viewers.set(token, viewer);
-    return { token, path: `${VIEWER_SCOPE}${token}/${page}`, target };
+    const at = (route: string) => `${VIEWER_SCOPE}${token}/${route}`;
+    return { token, path: at(page), ...viewer.kind === "editor" && { save: at(HOST_SAVE_ROUTE), state: at(HOST_STATE_ROUTE) }, target };
   }
 
   /** The answer for one request to `token`'s viewer, or null when this window has none. */

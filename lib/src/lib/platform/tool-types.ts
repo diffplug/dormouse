@@ -11,6 +11,7 @@ import { hasShellInputControls } from 'dor/commands/shell-quote';
 import { openPortRequestTimeoutMs } from './types';
 import { isRecord } from '../is-record';
 import type { ToolEndpointKind } from '../tool-save-endpoint';
+import type { ToolSaveReply } from 'dor-tools-lib/osc';
 import type { OpenHandlersRequest, OpenHandlersResponse, ToolListRequest, ToolListResponse, ToolOrigin } from 'dor/commands/types';
 
 export type ToolHostRequest =
@@ -116,6 +117,10 @@ export interface ToolSaveRequest { id: string; port: number; path: string; kind:
 /** Saved, or why not. `dirty` is the Tool's own answer when it gave a valid
  *  one, which the renderer records as the save channel's `saved` does. */
 export type ToolSaveResult = { saved: true } | { saved: false; error: string; dirty?: boolean };
+
+/** A Tool's reply, as `parseToolSaveReply` read it, as the result the host answers. */
+export const toolSaveResult = (reply: ToolSaveReply): ToolSaveResult => reply.error !== undefined ? { saved: false, error: reply.error, dirty: reply.dirty }
+  : reply.dirty ? { saved: false, error: 'The Tool still reports unsaved changes.', dirty: true } : { saved: true };
 
 /** The host's whole-exchange deadline for a Tool's save reply, as long as the
  *  save channel waits for a framed editor. */

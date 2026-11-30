@@ -182,6 +182,30 @@ describe("PlaygroundViewers", () => {
       .toEqual({ text: SNAPSHOT_FILES["README.md"], version: sha256(SNAPSHOT_FILES["README.md"]), name: "README.md", editing: "rich" });
   });
 
+  it("answers the host's state and save requests in the window: a dirty page's Save writes the file through its poll", async () => {
+    const { fs, viewers, open } = harness();
+    const viewer = open("__view-file", [README]);
+    expect([viewer.save, viewer.state]).toEqual([`/playground-fs/${viewer.token}/host-save`, `/playground-fs/${viewer.token}/host-state`]);
+    expect((await viewer.handle(get("view")))!.body).toContain('<meta name="dor-host-save">');
+    const ask = (kind: "save" | "state", path = kind === "save" ? viewer.save! : viewer.state!, id = "t1") => viewers.hostRequest({ id, port: 1, path, kind });
+    expect(await ask("state")).toEqual({ saved: true });
+    await viewer.handle(post("state", { page: PAGE, dirty: true }));
+    expect(await ask("state")).toEqual({ saved: false, error: "The Tool still reports unsaved changes.", dirty: true });
+    for (const refused of [ask("save", viewer.state!), ask("state", viewer.save!), ask("save", viewer.save!, "t2"), ask("save", "/playground-fs/nope/host-save")]) {
+      expect(await refused).toEqual({ saved: false, error: "The Tool no longer offers this save endpoint." });
+    }
+    // The page's poll is asked to save, saves as it would, and reports the outcome.
+    const saving = ask("save");
+    const poll = JSON.parse(await text(await viewer.handle(post("save-poll", { page: PAGE }))));
+    expect(poll).toEqual({ save: expect.any(Number) });
+    const { version } = JSON.parse(await text(await viewer.handle(get("source"))));
+    expect((await viewer.handle(post("save", { text: "# saved", version })))!.status).toBe(200);
+    await viewer.handle(post("state", { page: PAGE, dirty: false }));
+    void viewer.handle(post("save-poll", { page: PAGE, saved: poll.save, dirty: false }));
+    expect(await saving).toEqual({ saved: true });
+    expect(fs.data(README)).toEqual(encode("# saved"));
+  });
+
   it("saves text over its revision, refuses a stale one, and reports dirty state to the viewer's terminal", async () => {
     const { fs, open, writes } = harness();
     const viewer = open("__view-file", [README]);

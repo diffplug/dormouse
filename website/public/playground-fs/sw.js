@@ -5,6 +5,9 @@
 const SCOPE = '/playground-fs/';
 const ASSETS = '/builtin-viewer/';
 const TIMEOUT_MS = 5000;
+/** A save poll's own limit, past the viewer's 20 s hold (`HOLD_MS` in
+ * dor-tools-builtin/src/host-save.ts), which answers it empty first. */
+const POLL_TIMEOUT_MS = 25000;
 
 self.addEventListener('install', () => { self.skipWaiting(); });
 self.addEventListener('activate', (event) => { event.waitUntil(self.clients.claim()); });
@@ -38,7 +41,7 @@ async function relay(request, token, rawRoute, search) {
     client.postMessage(message, [channel.port2]);
   }));
   let timer;
-  const timeout = new Promise((_, reject) => { timer = setTimeout(reject, TIMEOUT_MS); });
+  const timeout = new Promise((_, reject) => { timer = setTimeout(reject, route === 'save-poll' ? POLL_TIMEOUT_MS : TIMEOUT_MS); });
   try {
     const { status, headers, body: answer } = await Promise.race([Promise.any(asks), timeout]);
     return new Response(answer, { status, headers });

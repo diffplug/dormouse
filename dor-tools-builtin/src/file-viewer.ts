@@ -5,7 +5,7 @@ import { basename, dirname, isAbsolute, relative, resolve, sep } from 'node:path
 import { openSequence, stateSequence, TOOL_SAVE_REQUEST, toolSaveReply, type ToolOpen } from 'dor-tools-lib/osc';
 import { editableImageType, fileViewerFormat, type FileFormat } from './file-viewer-format.js';
 import { announceViewer, contentType, HttpError, isInsideRoot, openRegularFile, pathSegments, readBody, readJsonBody, reply, startCapabilityViewer } from './viewer-server.js';
-import { editorPages, HOST_SAVE_META, HOST_SAVE_ROUTE, HOST_STATE_ROUTE, SAVE_POLL_ROUTE } from './host-save.js';
+import { editorPages, HOST_SAVE_ROUTE, HOST_STATE_ROUTE } from './host-save.js';
 import { EDITOR_CSP } from './editor-page.js';
 import { editorKind, editorRoutes, imagesRoute, storePath, TEXT_BOUND } from './editor-routes.js';
 import { openImage } from './markdown-images.js';
@@ -181,17 +181,12 @@ export async function startFileViewer(input: string, { onDirty = () => {}, onOpe
           reply(res, 200, toolSaveReply(fromHost === 'state' ? { dirty: pages.dirty() } : await pages.request()), 'application/json');
           return;
         }
-        if (req.method === 'POST' && route === SAVE_POLL_ROUTE) {
-          const closed = new AbortController();
-          res.on('close', () => closed.abort());
-          reply(res, 200, JSON.stringify(await pages.poll(await readJsonBody(req, 8192), closed.signal)), 'application/json');
-          return;
-        }
-        const answer = await editor?.({ method: req.method!, route, query: url.searchParams, contentType: contentType(req), body: bound => readBody(req, bound.limit, bound.message) });
+        const closed = new AbortController();
+        res.on('close', () => closed.abort());
+        const answer = await editor?.({ method: req.method!, route, query: url.searchParams, contentType: contentType(req), body: bound => readBody(req, bound.limit, bound.message), closed: closed.signal });
         if (answer) {
           for (const [name, value] of Object.entries(answer.headers ?? {})) res.setHeader(name, value);
-          // Only this viewer's pages answer host saves: the playground serves the same pages without it.
-          reply(res, 200, route === 'view' ? String(answer.body).replace('<head>', `<head><meta name="${HOST_SAVE_META}">`) : answer.body, answer.type);
+          reply(res, 200, answer.body, answer.type);
           return;
         }
         if (editable && route.startsWith('assets/')) {

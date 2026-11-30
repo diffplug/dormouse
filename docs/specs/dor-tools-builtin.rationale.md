@@ -58,8 +58,6 @@ The host's save request reaches the viewer process, but unsaved edits live only 
 
 A failed poll is retried with backoff because the iframe channel it replaces is `postMessage`, which survives a laptop sleep, a proxy restart, or a dropped phone tunnel; a page that stopped polling could not save until a reload discarded its edits (2026-11). A Tool that exited under a screencast renderer, whose tab outlives it, costs one request per 10 s.
 
-The playground serves the same pages from an in-page viewer with no server process to hold a request, so only a page its Node viewer marks polls.
-
 ## Document links
 
 Lexical 0.48 formats a bare Markdown filename such as `b.md` as `https://b.md` in the live anchor, while retaining the original URL in its node. The viewer preserves validated document references in that rendering step so ordinary clicks and the link dialog agree (innerdogfood, 2026-10).
