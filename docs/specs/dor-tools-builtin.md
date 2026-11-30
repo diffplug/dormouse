@@ -24,7 +24,7 @@ Source of truth: `dor-tools-builtin/scripts/build.mjs`; `dor/scripts/stage-built
 
 **Must require a user Tool for PDFs**, including files named `README.pdf`. (rationale)
 
-**Must retain media/HTML grant descriptors until the Tool exits.** Refresh reads those files again; replacements and dependency-graph changes require restarting. Editing follows [Editing files](#editing-files) and [Image editor](#image-editor). **Must report a view it cannot edit clean as it starts**, so closing it asks nothing (`docs/specs/reopen.md` → "Reopenable kinds"). Cold restore creates a fresh URL capability; Workspace movement keeps the live binding.
+**Must retain media/HTML grant descriptors until the Tool exits.** Refresh reads those files again; replacements and dependency-graph changes require restarting. Editing follows [Editing files](#editing-files) and [Image editor](#image-editor). **Must report a view it cannot edit clean as it starts.** **Must be safe to stop** (`docs/specs/dor-tool.md` → Reaping), `builtin:code` included, writing no `dehydrate` payload: a rehydrated or reopened viewer opens its file afresh, losing only what its page held (cursor, selection, scroll and Markdown reading position, undo history, media playback). Cold restore creates a fresh URL capability; Workspace movement keeps the live binding.
 
 Source of truth: `runFileViewer` in `dor-tools-builtin/src/file-viewer.ts`; `fileViewerFormat` in `dor-tools-builtin/src/file-viewer-format.ts`. Tests: `dor-tools-builtin/test/file-viewer.test.mjs`.
 
@@ -117,7 +117,6 @@ Source of truth: `runErrorViewer` in `dor-tools-builtin/src/error-viewer.ts`; `V
 **Scope: builtins-as-user-tools** — what still differs for a copy run from the package's `dormouse.yml`, until it behaves as the bundled built-ins do:
 
 - Reading position, and a cross-document link's `#fragment`, reach only the bundled Markdown editor (`hasToolView` in `lib/src/components/wall/tool-navigation.ts`).
-- A copy of `folder`, and a clean copy of `file`, ask before closing; the bundled ones close without asking and reopen (`isReopenableBuiltin` in `lib/src/components/wall/close-kind.ts`).
 - A link to an HTML or SVG file opening in a copy of `code` asks for confirmation; under `builtin:code` it does not (`linkOpenNeedsConfirmation` in `lib/src/components/wall/tool-navigation.ts`).
 - A failed preview shows the bundled [Error viewer](#error-viewer), never a copy's.
 - A copy needs a `node` on `PATH` and a built `dist`; the bundled ones run on Dormouse's own Node.

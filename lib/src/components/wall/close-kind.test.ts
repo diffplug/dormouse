@@ -2,7 +2,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as auxTerminals from '../../lib/aux-terminal';
 import { registry, type TerminalEntry } from '../../lib/terminal-store';
 import { applyTerminalSemanticEvents, removeTerminalPaneState } from '../../lib/terminal-state-store';
+import { recordToolAnnounce, resetToolAnnounces } from '../../lib/tool-announce-store';
 import { recordToolDirty, resetToolDirty } from '../../lib/tool-dirty-store';
+import { markToolReaped, resetToolReaps } from '../../lib/tool-reap-store';
 import { closeKind } from './close-kind';
 
 const SHELL = undefined;
@@ -22,6 +24,8 @@ afterEach(() => {
   registry.clear();
   removeTerminalPaneState('pane');
   resetToolDirty();
+  resetToolAnnounces();
+  resetToolReaps();
 });
 
 describe('closeKind', () => {
@@ -71,7 +75,6 @@ describe('closeKind', () => {
 
 describe('closeKind reopenable kinds', () => {
   const builtin = (toolName: string) => ({ surfaceType: 'tool', command: `dor __view-${toolName} /repo/x`, toolScope: 'builtin', toolName, toolRender: 'iframe', toolPort: 'announced' });
-  const viewing = () => applyTerminalSemanticEvents('pane', [{ type: 'commandLine', commandLine: 'dor __view-file /repo/x' }, { type: 'commandStart' }]);
 
   it.each([
     ['an iframe browser', { surfaceType: 'browser', renderMode: 'iframe', url: 'http://localhost:5173/' }, 'reopenable'],
@@ -82,32 +85,53 @@ describe('closeKind reopenable kinds', () => {
     expect(closeKind('pane', params)).toBe(kind);
   });
 
-  it('reopens a running builtin:folder without asking', () => {
-    viewing();
-    expect(closeKind('pane', builtin('folder'))).toBe('reopenable');
+  // By what the Tool reports, never its name: a modified copy of a built-in
+  // run as a user Tool closes as the bundled one does.
+  const user = { surfaceType: 'tool', command: 'pnpm storybook', toolScope: 'user', toolName: 'storybook' };
+  const running = (params: { command: string }, patch: Partial<{ dehydrate: boolean; persist: 'never' }> = {}) => {
+    applyTerminalSemanticEvents('pane', [{ type: 'commandLine', commandLine: params.command }, { type: 'commandStart' }]);
+    recordToolAnnounce('pane', { port: 6006, name: null, key: null, dehydrate: true, persist: null, ...patch });
+  };
+
+  it.each([
+    ['builtin:file', builtin('file')],
+    ['builtin:folder', builtin('folder')],
+    ['builtin:code', builtin('code')],
+    ['user Tool', user],
+  ])('reopens a running %s that declared itself safe to stop, clean or unreported', (_label, params) => {
+    running(params);
+    expect(closeKind('pane', params)).toBe('reopenable');
+    recordToolDirty('pane', false);
+    expect(closeKind('pane', params)).toBe('reopenable');
   });
 
-  it('reopens a running builtin:file only once it has reported clean', () => {
-    viewing();
-    expect(closeKind('pane', builtin('file'))).toBe('confirm');
-    recordToolDirty('pane', true);
-    expect(closeKind('pane', builtin('file'))).toBe('confirm');
+  it('confirms a Tool that only reports clean, never having declared itself safe to stop', () => {
+    running(user, { dehydrate: false });
     recordToolDirty('pane', false);
-    expect(closeKind('pane', builtin('file'))).toBe('reopenable');
-  });
-
-  it('confirms a builtin whose command has ended, leaving its shell', () => {
-    recordToolDirty('pane', false);
-    expect(closeKind('pane', builtin('file'))).toBe('confirm');
-    expect(closeKind('pane', builtin('folder'))).toBe('confirm');
+    expect(closeKind('pane', user)).toBe('confirm');
   });
 
   it.each([
-    ['builtin:code', builtin('code')],
-    ['a repo Tool', { surfaceType: 'tool', command: 'pnpm storybook', toolScope: 'user', toolName: 'storybook' }],
-  ])('confirms %s, which the table leaves out', (_label, params) => {
-    viewing();
-    recordToolDirty('pane', false);
-    expect(closeKind('pane', params)).toBe('confirm');
+    ['reports unsaved changes', () => recordToolDirty('pane', true)],
+    ['announced persist: never', () => running(user, { persist: 'never' })],
+    ['ran another command in its shell', () => running({ command: 'ls' })],
+    ['ended its command, leaving its shell', () => applyTerminalSemanticEvents('pane', [{ type: 'commandFinish', exitCode: 0 }])],
+  ])('confirms a declared Tool that %s', (_label, change) => {
+    running(user);
+    change();
+    expect(closeKind('pane', user)).toBe('confirm');
+  });
+
+  it('reopens a reaped Tool, which vouched before it was stopped and runs nothing', () => {
+    running(user);
+    applyTerminalSemanticEvents('pane', [{ type: 'commandFinish', exitCode: 0 }]);
+    markToolReaped('pane', { payload: null, cwd: null, alert: null });
+    expect(closeKind('pane', user)).toBe('reopenable');
+  });
+
+  it('confirms a declared Tool that took over its caller\'s shell, which is the user\'s own', () => {
+    const takeover = { ...user, toolSharesCallerShell: true };
+    running(takeover);
+    expect(closeKind('pane', takeover)).toBe('confirm');
   });
 });
