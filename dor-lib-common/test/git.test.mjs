@@ -5,7 +5,7 @@ import { lstat, readFile, readlink } from 'node:fs/promises';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { gitConfigEntries, indexBase, localGitRepository } from '../dist/git.js';
+import { gitConfigEntries, indexBase, localGitRepository, untrustedGitEnv } from '../dist/git.js';
 import { dir, fakeFs, file, isShare, link } from './fake-fs.mjs';
 
 const win32 = path.win32;
@@ -67,6 +67,10 @@ test('with Windows semantics, refuses a repository that names a share before any
     'an excludes file on a share': { 'C:\\work\\.git\\config': file('[core]\n\texcludesFile = "\\\\\\\\host\\\\share\\\\x"\n') },
     'a work tree on a share': { 'C:\\work\\.git\\config': file('[core]\n\tworktree = //host/share\n') },
     "another user's home": { 'C:\\work\\.git\\config': file('[core]\n\texcludesFile = ~other/x\n') },
+    'an optional excludes file on a share': { 'C:\\work\\.git\\config': file('[core]\n\texcludesFile = :(optional)//host/share/x\n') },
+    "an attributes file under git's install prefix": { 'C:\\work\\.git\\config': file('[core]\n\tattributesFile = %(prefix)/x\n') },
+    // git expands no `~` in `core.worktree`.
+    'a work tree through a link named ~': { 'C:\\work\\.git\\config': file('[core]\n\tworktree = ~/wt\n'), 'C:\\work\\.git\\~': link('\\\\host\\share') },
     'an excludes file through a link to a share': { 'C:\\work\\.git\\config': file('[core]\n\texcludesFile = ignores/x\n'), 'C:\\work\\ignores': link('\\\\host\\share') },
     'a config git would refuse': { 'C:\\work\\.git\\config': file('[core\n') },
     'a legacy remote file linked to a share': { 'C:\\work\\.git\\remotes': dir, 'C:\\work\\.git\\remotes\\origin': link('\\\\host\\share\\origin') },
@@ -87,10 +91,21 @@ test('with Windows semantics, refuses a repository that names a share before any
       'C:\\work\\.git\\refs\\heads\\main': file('ref: refs/heads/other\n'),
       'C:\\work\\.git\\refs\\heads\\other': link('\\\\host\\share\\other'),
     },
+    // git takes a link to `refs/…` as a symbolic ref by its text.
+    'a branch linked by name to a ref on a share': {
+      'C:\\work\\.git\\refs\\heads': dir,
+      'C:\\work\\.git\\refs\\heads\\main': link('refs/heads/other'),
+      'C:\\work\\.git\\refs\\heads\\other': link('\\\\host\\share\\other'),
+    },
     'a reftable table linked to a share': { 'C:\\work\\.git\\reftable': dir, 'C:\\work\\.git\\reftable\\tables.list': link('\\\\host\\share\\tables.list') },
     // git passes over a candidate it judges more strictly, so it may try the next one.
     'the work tree, as a bare repository, naming a share': { 'C:\\work\\commondir': file('\\\\host\\share\\repo.git\n') },
     'a lower .git without HEAD whose objects are a share': { 'C:\\work\\src\\.git': dir, 'C:\\work\\src\\.git\\objects': link('//host/share/objects') },
+    // git takes a candidate whose `objects` and `refs` it can search, which on
+    // Windows is any file, and a `HEAD` linked to `refs/…`, even dangling.
+    'a lower .git whose objects is a file': { 'C:\\work\\src\\.git': dir, 'C:\\work\\src\\.git\\HEAD': file('ref: refs/heads/main\n'), 'C:\\work\\src\\.git\\objects': file(), 'C:\\work\\src\\.git\\refs': dir },
+    'a lower bare repository whose refs is a file': { 'C:\\work\\src\\HEAD': file('ref: refs/heads/main\n'), 'C:\\work\\src\\objects': dir, 'C:\\work\\src\\refs': file() },
+    'a lower .git whose HEAD is a dangling link': { 'C:\\work\\src\\.git': dir, 'C:\\work\\src\\.git\\HEAD': link('refs/heads/main'), 'C:\\work\\src\\.git\\objects': dir, 'C:\\work\\src\\.git\\refs': dir },
   };
   for (const [name, extra] of Object.entries(cases)) {
     const fs = windowsRepo(extra);
@@ -304,6 +319,12 @@ test('on this machine, refuses a repository naming a share that POSIX reads as l
     const excludes = planted('excludes', dir => git(dir, 'init', '-q'));
     git(excludes, 'config', 'core.excludesFile', `/${path.join(root, 'x')}`);
     dirs.push(excludes);
+    // git strips `:(optional)` before it opens the file.
+    const optional = planted('optional', dir => git(dir, 'init', '-q'));
+    git(optional, 'config', 'core.excludesFile', `:(optional)/${path.join(root, 'x')}`);
+    writeFileSync(path.join(root, 'x'), 'y\n');
+    assert.match(git(optional, 'check-ignore', '-v', 'y').toString(), /^\/\/.*:1:y\ty$/m);
+    dirs.push(optional);
     const reached = [];
     const fs = {
       lstat: (p) => { reached.push(p); return lstat(p); },
@@ -315,6 +336,39 @@ test('on this machine, refuses a repository naming a share that POSIX reads as l
     assert.equal((await localGitRepository(repo, { fs }))?.gitDir, path.join(repo, '.git'));
   } finally {
     rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('on this machine, refuses a directory git would take as a repository below the one around it', real, async () => {
+  const root = realpathSync(mkdtempSync(path.join(tmpdir(), 'local-git-')));
+  // The ceiling `untrustedGitEnv` sets for `repo`.
+  const git = (cwd, ...args) => execFileSync('git', ['-C', cwd, ...args], { stdio: 'pipe', env: { ...process.env, GIT_CEILING_DIRECTORIES: root } }).toString().trim();
+  try {
+    const repo = path.join(root, 'repo');
+    git(root, 'init', '-q', repo);
+    for (const [start, candidate] of [['nested', path.join('nested', '.git')], ['bare', 'bare']]) {
+      const dir = path.join(repo, candidate);
+      mkdirSync(path.join(dir, 'refs'), { recursive: true });
+      writeFileSync(path.join(dir, 'HEAD'), 'ref: refs/heads/main\n');
+      // git asks only that `objects` be searchable.
+      writeFileSync(path.join(dir, 'objects'), '', { mode: 0o755 });
+      assert.equal(git(path.join(repo, start), 'rev-parse', '--absolute-git-dir'), dir, start);
+      assert.equal(await localGitRepository(path.join(repo, start)), null, start);
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('untrustedGitEnv drops what would point git at another repository', () => {
+  const names = ['GIT_DIR', 'GIT_COMMON_DIR', 'GIT_WORK_TREE', 'GIT_OBJECT_DIRECTORY'];
+  const saved = names.map(name => process.env[name]);
+  for (const name of names) process.env[name] = '/elsewhere';
+  try {
+    const env = untrustedGitEnv({ gitDir: '/work/.git', commonDir: '/work/.git', workTree: '/work' });
+    for (const name of names) assert.equal(env[name], undefined, name);
+  } finally {
+    names.forEach((name, i) => { if (saved[i] === undefined) delete process.env[name]; else process.env[name] = saved[i]; });
   }
 });
 
