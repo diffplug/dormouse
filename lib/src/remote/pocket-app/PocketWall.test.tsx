@@ -214,3 +214,29 @@ it('never moves a kept page in the DOM, which would reload it', async () => {
   expect(frames()).toEqual(both);
   expect(session.subscribe).toHaveBeenCalledTimes(2);
 });
+
+it.each([true, false])('keeps a frame its directory entry says is dirty past the bound (%s)', async (dirty) => {
+  const ids = ['a', 'b', 'c', 'd', 'e', 'f'];
+  snapshot = ids.map((id) => ({ ...snapshot[0]!, surfaceId: id, paneRef: id, title: id, browser: id === 'b' && dirty ? { ...page, dirty: true as const } : page }));
+  const session = {
+    request: vi.fn(async () => ({})),
+    subscribe: vi.fn(async (_method: string, _params: unknown, _listener: unknown, subId: string) => ({ subId, result: { path: '/' } })),
+    unsubscribe: vi.fn(),
+  };
+  await act(async () => root.render(
+    <PocketWall adapter={adapter} browsers={{ ...browsers(), session, transport: { path: 'direct', cause: null } } as never} />,
+  ));
+  await settle();
+  const frames = () => [...container.querySelectorAll('iframe[title="Frame bootstrap"]')];
+  await act(async () => fake.select?.('a'));
+  await act(async () => fake.select?.('b'));
+  await settle();
+  // Sorted by id, so `b`'s is the second.
+  const b = frames()[1]!;
+  for (const id of ['c', 'd', 'e', 'f']) {
+    await act(async () => fake.select?.(id));
+    await settle();
+  }
+  expect(frames()).toHaveLength(4);
+  expect(b.isConnected).toBe(dirty);
+});

@@ -27,7 +27,6 @@ import { getTerminalInstance, refitSession, writeUserInput } from '../../lib/ter
 import { doPaste } from '../../lib/clipboard';
 import { FrameClient, type FrameSession } from '../client/frame-client';
 import type { RemotePtyAdapter } from '../client/remote-adapter';
-import { getToolDirty } from '../../lib/tool-dirty-store';
 import { frameOriginFor, MAX_FRAMES_PER_SESSION } from 'remote-lib-common';
 import { PK } from './pocket-chrome';
 import { PocketBrowserFrame, type FrameTransport } from './PocketBrowserFrame';
@@ -145,7 +144,8 @@ export function PocketWall({ adapter, browsers, onError, persist = true, session
   useEffect(() => {
     const live = new Set(attachableEntries.filter((entry) => framedPage(entry)).map((entry) => entry.surfaceId));
     const shown = browserShown ? activePaneId : null;
-    setKept((current) => nextKeptFrames(current, shown, live, MAX_FRAMES_PER_SESSION, (id) => getToolDirty(id) === true));
+    const dirty = new Set(attachableEntries.filter((entry) => entry.browser?.dirty === true).map((entry) => entry.surfaceId));
+    setKept((current) => nextKeptFrames(current, shown, live, MAX_FRAMES_PER_SESSION, (id) => dirty.has(id)));
   }, [activePaneId, attachableEntries, browserShown]);
 
   const { close: closeSurface, dialog: closeDialog, closing } = useSurfaceClose(session);
@@ -210,7 +210,7 @@ export function PocketWall({ adapter, browsers, onError, persist = true, session
               return next;
             });
           }}
-          onBrowserClose={browsers ? (id) => closeSurface(id, attachableEntries.find((entry) => entry.surfaceId === id)?.title ?? 'Unsaved Tool') : undefined}
+          onBrowserClose={browsers ? closeSurface : undefined}
           // Sorted, since `kept` is newest first and moving an iframe in the DOM
           // reloads its page, unsaved edits and all.
           browser={browsers && frames ? [...kept].sort().map((id) => {

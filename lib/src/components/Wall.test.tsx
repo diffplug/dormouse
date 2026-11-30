@@ -224,6 +224,25 @@ describe('Wall on the Lath engine', () => {
       expect(getWallHandle(DEFAULT_WORKSPACE_ID)!.surfaceIds()).toContain('surface:a');
     });
 
+    it('asks a Tool that announced state first, answering unsaved for edits its report has not delivered', async () => {
+      const saveTool = vi.fn(async () => ({ saved: false as const, error: 'unsaved', dirty: true }));
+      Object.assign(fake, { saveTool });
+      await act(async () => root.render(<Wall initialPaneIds={['surface:a']} initialDoors={[{
+        id: TOOL_ID, title: 'storybook', component: 'tool', tabComponent: 'tool',
+        params: { surfaceType: 'tool', command: 'pnpm storybook', cwd: '/repo', toolName: 'storybook', toolRender: 'iframe', toolPort: 'announced' },
+      }]} />));
+      await flush();
+      await act(async () => {
+        recordToolAnnounce(TOOL_ID, { port: 5173, save: '/t/save', state: '/t/state', name: null, key: null, dehydrate: false, persist: null });
+        recordToolDirty(TOOL_ID, false);
+      });
+      try {
+        expect(await answerClientClose({ surfaceId: TOOL_ID, confirmed: true })).toEqual([{ outcome: 'unsaved', label: 'storybook' }]);
+        expect(saveTool).toHaveBeenCalledWith({ id: TOOL_ID, port: 5173, path: '/t/state', kind: 'state' });
+        expect(stillThere()).toBe(true);
+      } finally { resetToolAnnounces(); }
+    });
+
     it('keeps edits made after it read the Tool clean', async () => {
       const { answer, release } = await toolInAuxWait({ surfaceId: TOOL_ID, confirmed: true });
       await act(async () => { recordToolDirty(TOOL_ID, true); });

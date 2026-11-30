@@ -59,8 +59,10 @@ export function pickerEntries(entries: DirectoryEntry[]): DirectoryEntry[] {
 
 /**
  * The frames to keep loaded, newest shown first: `shown` to the front, none no
- * longer listed, and past `max` the oldest with no unsaved edits goes. One left
- * over keeps the rest, and the Burrow refuses the frame past its bound.
+ * longer listed, and past `max` the oldest with no unsaved edits goes, never
+ * the one shown last before `shown`, whose edits' report may still be on its
+ * way. One left over keeps the rest, and the Burrow refuses the frame past its
+ * bound.
  */
 export function nextKeptFrames(
   current: readonly string[],
@@ -70,8 +72,9 @@ export function nextKeptFrames(
   isDirty: (id: string) => boolean,
 ): readonly string[] {
   const next = [...(shown ? [shown] : []), ...current.filter((id) => id !== shown)].filter((id) => live.has(id));
+  const left = next.find((id) => id !== shown);
   for (let index = next.length - 1; index >= 0 && next.length > max; index -= 1) {
-    if (next[index] !== shown && !isDirty(next[index])) next.splice(index, 1);
+    if (next[index] !== shown && next[index] !== left && !isDirty(next[index])) next.splice(index, 1);
   }
   return next.length === current.length && next.every((id, index) => id === current[index]) ? current : next;
 }

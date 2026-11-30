@@ -17,6 +17,7 @@ import { createAlertEpisode } from '../../lib/alert-episode';
 import { registry, type TerminalEntry } from '../../lib/terminal-store';
 import { clearSizeHold, getSizeHolds, holdSize } from '../../lib/size-hold-store';
 import { _resetPendingKillsForTesting, addPendingKill } from '../../lib/pending-kills';
+import { recordToolDirty } from '../../lib/tool-dirty-store';
 import {
   installWorkspaceIdPool,
   renameWorkspace,
@@ -432,6 +433,26 @@ describe('embedded pages', () => {
       _resetPendingKillsForTesting();
       resetWorkspaceSurfaces();
     }
+  });
+
+  it('marks a serving Tool\'s page dirty while the Tool reports unsaved changes, and tells the Burrow when that flips', async () => {
+    await armed();
+    registerSurface('surface:1');
+    registerPage('surface:1', 'http://localhost:3000/');
+    await Promise.resolve();
+    const before = platform.notified;
+    const page = () => (platform.answer('directory', {}) as Array<{ browser?: Record<string, unknown> }>)[0]!.browser;
+    try {
+      expect(page()).not.toHaveProperty('dirty');
+      recordToolDirty('surface:1', true);
+      await Promise.resolve();
+      expect(platform.notified).toBe(before + 1);
+      expect(page()).toEqual({ render: 'iframe', url: 'http://localhost:3000/', title: 'Page', dirty: true });
+      recordToolDirty('surface:1', false);
+      await Promise.resolve();
+      expect(platform.notified).toBe(before + 2);
+      expect(page()).not.toHaveProperty('dirty');
+    } finally { recordToolDirty('surface:1', null); }
   });
 
   it('tells the Burrow when a page opens or moves', async () => {

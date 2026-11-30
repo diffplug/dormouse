@@ -6,6 +6,7 @@ const deps = (overrides: Partial<CloseForClientDeps> = {}): CloseForClientDeps =
   isTerminal: () => false,
   transferRefusal: () => null,
   auxRefusal: async () => null,
+  refresh: async () => {},
   needsConfirm: () => false,
   isDirty: () => false,
   label: () => 'notes.md',
@@ -19,6 +20,13 @@ describe('closeForClient', () => {
     const d = deps();
     expect(await closeForClient({}, d)).toEqual({ outcome: 'closed' });
     expect(d.close).toHaveBeenCalledOnce();
+  });
+
+  it('asks the Tool its state before reading whether it is dirty', async () => {
+    let dirty = false;
+    const d = deps({ refresh: async () => { dirty = true; }, isDirty: () => dirty });
+    expect(await closeForClient({}, d)).toEqual({ outcome: 'unsaved', label: 'notes.md' });
+    expect(d.close).not.toHaveBeenCalled();
   });
 
   it('asks nothing about a Surface gone during the aux terminal wait', async () => {

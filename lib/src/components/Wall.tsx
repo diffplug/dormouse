@@ -756,6 +756,7 @@ export function Wall({
         if (refused) revealRefusal(id, refused);
         return refused;
       },
+      refresh: async () => { await refreshToolsDirty([id]); },
       needsConfirm: () => closeKind(id, lath.getMeta(id)?.params) === 'confirm',
       isDirty: () => isToolDirty(id, lath.getMeta(id)?.params),
       label: () => toolEditorLabel(id),
