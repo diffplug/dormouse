@@ -10,8 +10,9 @@
 - **Must keep `file-viewer-format`, the page builders (`editor-page`, `folder-viewer-page`, `error-viewer-page`) with their CSPs, and `editor-routes` with its imports free of Node runtime dependencies**: lib's renderer and host modules import the first, the website playground serves the pages and answers the editor routes (`docs/specs/tutorial.md` → Playground filesystem), and every build of lib source maps `dor-tools-builtin/*` to this package's `src`, as it maps `dor/*`. `dor-tools-builtin/test/browser-shared.test.mjs` bundles them for a browser.
 - **Must load the runtime only for valid `__view-*` invocations, in the launcher's process**; other CLI commands never load the viewer implementation.
 - **Must speak the Tool protocol through `dor-tools-lib`** (`docs/specs/dor-tools-lib.md`).
+- **Must declare `file`, `code`, and `folder` in the package's own `dormouse.yml`, each running the built `dist/main.js` on `$TARGET` as the matching `__view-*` entry does**, so a built copy runs from its folder as user Tools (`dor-tools-builtin/README.md`). Neither file is staged.
 
-Source of truth: `dor-tools-builtin/scripts/build.mjs`; `dor/scripts/stage-builtins.mjs`; `loadBuiltinViewers` in `dor/src/node-host.ts`. Tests: `dor/test/builtin-viewers.test.mjs`.
+Source of truth: `dor-tools-builtin/scripts/build.mjs`; `dor/scripts/stage-builtins.mjs`; `loadBuiltinViewers` in `dor/src/node-host.ts`; `dor-tools-builtin/dormouse.yml`; `dor-tools-builtin/src/main.ts`. Tests: `dor/test/builtin-viewers.test.mjs`; `dor-tools-builtin/test/main.test.mjs`.
 
 ## File viewer
 
@@ -110,3 +111,13 @@ Source of truth: `runFolderViewer` in `dor-tools-builtin/src/folder-viewer.ts`; 
 **Must show why an OSC 367 `open` failed** when the host runs `dor __view-error <target> <message>` in the preview slot (`docs/specs/dor-tool.md` → OSC 367): one page naming the target's basename and the message, both escaped, with no script, served by the shared capability listener and titled as in [File viewer](#file-viewer). No handler name selects it.
 
 Source of truth: `runErrorViewer` in `dor-tools-builtin/src/error-viewer.ts`; `VIEW_ERROR_ARGV` in `dor-tools-builtin/src/file-viewer-format.ts`.
+
+## Future
+
+**Scope: builtins-as-user-tools** — what still differs for a copy run from the package's `dormouse.yml`, until it behaves as the bundled built-ins do:
+
+- Reading position, and a cross-document link's `#fragment`, reach only the bundled Markdown editor (`hasToolView` in `lib/src/components/wall/tool-navigation.ts`).
+- A copy of `folder`, and a clean copy of `file`, ask before closing; the bundled ones close without asking and reopen (`isReopenableBuiltin` in `lib/src/components/wall/close-kind.ts`).
+- A link to an HTML or SVG file opening in a copy of `code` asks for confirmation; under `builtin:code` it does not (`linkOpenNeedsConfirmation` in `lib/src/components/wall/tool-navigation.ts`).
+- A failed preview shows the bundled [Error viewer](#error-viewer), never a copy's.
+- A copy needs a `node` on `PATH` and a built `dist`; the bundled ones run on Dormouse's own Node.
