@@ -926,7 +926,10 @@ describe('an OSC 367 open', () => {
   it('previews a running Tool\'s select as its Session\'s dor open, and replay never opens again', async () => {
     const toolControl = await mountFolder();
     await emit('folder', open('/repo/docs/a.md', true));
-    expect(await createdSlot()).toMatchObject({ toolPreview: true, toolTarget: '/repo/docs/a.md' });
+    const created = await createdSlot();
+    expect(created).toMatchObject({ toolPreview: true, toolTarget: '/repo/docs/a.md' });
+    // Its output chose the file: no `dor` caller launched it.
+    expect(created).not.toHaveProperty('toolLaunch');
     expect(toolControl.mock.calls.map(([request]) => request)).toEqual([
       { op: 'open', target: '/repo/docs/a.md', cwd: '/repo', tool: undefined, preview: true },
     ]);
@@ -1519,18 +1522,6 @@ describe('a terminal link to a page that runs its own script', () => {
     await mountSlot();
     await answer(await request({ file: '/elsewhere/page.html', terminalLink: true }));
     expect(getExternalLinkConfirmationSnapshot()).toBeNull();
-  });
-});
-
-describe('a Tool\'s own OSC 367 open', () => {
-  it('records no launch, whose file and directory its output chose', async () => {
-    await mountSlot();
-    await act(async () => applyLiveToolEvents('surface:slot', [{ kind: 'toolOpen', open: { path: '/repo/b.md', preview: true } }]));
-    await waitUntil(() => leafCount() === 3);
-    const created = newLeaf();
-    startTool(created, 'view /repo/b.md');
-    expect(await paramsOf(created)).toMatchObject({ toolTarget: '/repo/b.md', toolPreview: true });
-    expect(await paramsOf(created)).not.toHaveProperty('toolLaunch');
   });
 });
 

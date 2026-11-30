@@ -5,14 +5,15 @@
  * (announcements, title, URL, output, reported directory) is read here, so
  * none can reach the prompt.
  */
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode, type Ref } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode, type Ref } from 'react';
 import { CheckIcon, CopyIcon, TerminalIcon } from '@phosphor-icons/react';
 import { clsx } from 'clsx';
 import { printableExact } from 'dor/commands/terminal-text';
 import { MODAL_OVERLAY_INSET, modalActionButton, ModalCloseButton, ModalFrame, modalReviewBlock, OVERLAY_MAX_HEIGHT } from '../design';
 import { messageOf } from '../../lib/errors';
-import { writeTextToClipboard } from '../../lib/clipboard-write';
+import { writeTextOrThrow } from '../../lib/clipboard-write';
 import { getPlatform } from '../../lib/platform';
+import { formatFullPath } from '../../lib/terminal-state';
 import type { LathWallEngine } from './lath-wall-engine';
 import { useDialogKeyboardOwner } from './wall-context';
 import { ActionFace, ContextAction, ContextCopyAction } from './TerminalContextView';
@@ -41,17 +42,10 @@ function directoryOf(file: string): string {
   return cut <= 0 ? file.slice(0, cut + 1) || file : file.slice(0, cut);
 }
 
-/** `path` with the user's home directory written `~`, for display only. */
-function underHome(path: string, home: string | undefined): string {
-  if (!home || !path.startsWith(home)) return path;
-  const rest = path.slice(home.length);
-  return rest === '' || rest[0] === '/' || rest[0] === '\\' ? `~${rest}` : path;
-}
-
 /** A path that, short of room, keeps its start and its last segment and drops the middle;
  *  under `home` it shows as `~/…`, its tooltip the whole path. */
 function MiddlePath({ path, home, className }: { path: string; home?: string; className?: string }) {
-  const shown = printableExact(underHome(path, home));
+  const shown = printableExact(formatFullPath(path, home));
   const cut = Math.max(shown.lastIndexOf('/'), shown.lastIndexOf('\\'));
   const tail = cut > 0 ? shown.slice(cut) : '';
   return <span className={clsx('flex min-w-0', className)} title={printableExact(path)}>
@@ -116,7 +110,6 @@ function ApproachPicker({ approach, onApproach }: { approach: ToolImproveApproac
 
 export interface ToolImproveModalProps {
   facts: ToolImproveFacts;
-  initialApproach?: ToolImproveApproach;
   /** The user's home directory: the rows show a path under it as `~/…`, and still copy it whole. */
   home?: string;
   /** Writes `text` to the clipboard; throws when it cannot. */
@@ -126,8 +119,8 @@ export interface ToolImproveModalProps {
   onClose(): void;
 }
 
-export function ToolImproveModal({ facts, initialApproach = 'modify', home, onCopy, onOpenTerminal, onClose }: ToolImproveModalProps) {
-  const [approach, setApproach] = useState(initialApproach);
+export function ToolImproveModal({ facts, home, onCopy, onOpenTerminal, onClose }: ToolImproveModalProps) {
+  const [approach, setApproach] = useState<ToolImproveApproach>('modify');
   const [error, setError] = useState('');
   const copyPrompt = useRef<HTMLButtonElement>(null);
   const copy = (text: string) => async () => {
@@ -138,8 +131,7 @@ export function ToolImproveModal({ facts, initialApproach = 'modify', home, onCo
   const prompt = toolImprovePrompt(facts, approach);
   const name = facts.kind === 'anonymous' ? undefined : facts.name;
   const origin = facts.kind === 'project' || facts.kind === 'user' ? facts.origin : undefined;
-  const launch = facts.launch;
-  const imported = origin?.importedBy !== undefined;
+  const { launch } = facts;
   // A column no taller than the dialog: the facts keep their height, and only the prompt scrolls.
   return <ModalFrame titleId="tool-improve-title" elevation="modal" overlayClassName={MODAL_OVERLAY_INSET} initialFocusRef={copyPrompt} onEscape={onClose}
     className={`${OVERLAY_MAX_HEIGHT.modal} @container flex w-full max-w-[36rem] flex-col gap-2 overflow-y-auto text-sm`}>
@@ -166,9 +158,9 @@ export function ToolImproveModal({ facts, initialApproach = 'modify', home, onCo
           </ContextAction>}>
           <MiddlePath path={origin.file} home={home} />
         </Copyable>
-        {(imported || origin.entry !== undefined) && <div className="flex min-w-0 gap-1 text-muted">
-          <span className="shrink-0">{origin.entry !== undefined && `tools.${printableExact(origin.entry)}`}{origin.entry !== undefined && imported && ', '}{imported && 'imported by'}</span>
-          {imported && <MiddlePath path={origin.importedBy!} home={home} />}
+        {(origin.importedBy || origin.entry !== undefined) && <div className="flex min-w-0 gap-1 text-muted">
+          <span className="shrink-0">{origin.entry !== undefined && `tools.${printableExact(origin.entry)}`}{origin.entry !== undefined && origin.importedBy && ', '}{origin.importedBy && 'imported by'}</span>
+          {origin.importedBy && <MiddlePath path={origin.importedBy} home={home} />}
         </div>}
       </dd> : <dd className="min-w-0 text-muted @[26rem]:leading-6">{
         facts.kind === 'builtin' ? 'Ships with Dormouse. Change it with a user Tool of your own, or file an issue.'
@@ -206,13 +198,11 @@ export function ToolImproveModal({ facts, initialApproach = 'modify', home, onCo
   </ModalFrame>;
 }
 
-const copyToClipboard = async (text: string) => { if (!await writeTextToClipboard(text)) throw new Error('Could not copy to clipboard'); };
-
 /** The Wall's improve modal for Surface `id`, live with its params: it closes
  *  once the Surface is no longer a Tool. */
 export function ToolImproveModalHost({ id, lath, onClose, onOpenTerminal }: { id: string; lath: LathWallEngine; onClose(): void; onOpenTerminal(directory: string): void }) {
   const params = useSyncExternalStore(lath.store.subscribe, () => lath.getMeta(id)?.params);
-  const facts = useMemo(() => toolImproveFacts(id, params), [id, params]);
+  const facts = toolImproveFacts(id, params);
   const [home, setHome] = useState<string>();
   useDialogKeyboardOwner(facts !== null);
   useEffect(() => { if (!facts) onClose(); }, [facts, onClose]);
@@ -221,5 +211,5 @@ export function ToolImproveModalHost({ id, lath, onClose, onOpenTerminal }: { id
     void getPlatform().terminalContext?.({ op: 'home' }).then(info => { if (!cancelled) setHome(info.home); }).catch(() => {});
     return () => { cancelled = true; };
   }, []);
-  return facts && <ToolImproveModal facts={facts} home={home} onCopy={copyToClipboard} onOpenTerminal={onOpenTerminal} onClose={onClose} />;
+  return facts && <ToolImproveModal facts={facts} home={home} onCopy={writeTextOrThrow} onOpenTerminal={onOpenTerminal} onClose={onClose} />;
 }

@@ -10,7 +10,7 @@ import { TerminalPanel } from './TerminalPanel';
 import { canOpenDirectory, TerminalContext } from './TerminalContext';
 import * as terminalRegistry from '../../lib/terminal-registry';
 import * as auxTerminals from '../../lib/aux-terminal';
-import { TerminalContextContext, WorkspaceActiveContext } from './wall-context';
+import { NO_TERMINAL_CONTEXT, TerminalContextContext, WorkspaceActiveContext } from './wall-context';
 import { ensureResizeObserver, PortalAnchoredButton } from './wall-test-utils';
 import { setMouseReporting, removeMouseSelectionState } from '../../lib/mouse-selection';
 import { setPlatform } from '../../lib/platform';
@@ -375,7 +375,7 @@ it('shows both directories in the mismatch warning', () => {
   props.mismatch = true; props.auxCwd = '~/other'; render(); expect(container.querySelector('[role="alert"]')?.textContent).toContain('~/other'); expect(container.querySelector('[role="alert"]')?.textContent).toContain('~/repo');
 });
 it('shares header and uncaptured body entry points; captured mouse has no Shift escape', () => {
-  const open = vi.fn(); const value = { id: null, mounted: null, mode: 'properties' as const, setMode: vi.fn(), terminalFocused: vi.fn(), open, close: vi.fn(), promote: vi.fn(), openPort: vi.fn(), improve: vi.fn() };
+  const open = vi.fn(); const value = { ...NO_TERMINAL_CONTEXT, open };
   act(() => root.render(<TerminalContextContext.Provider value={value}><TerminalPaneHeader id="parent" title={undefined} params={undefined} /><TerminalPanel id="parent" title={undefined} params={undefined} /></TerminalContextContext.Provider>));
   const header = container.querySelector('[data-pane-header-for]')!;
   const body = container.querySelector('textarea')!;

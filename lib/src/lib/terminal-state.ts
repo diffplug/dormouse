@@ -706,7 +706,7 @@ function isRemoteFileHost(host: string | undefined): boolean {
   return !!host && host.toLowerCase() !== 'localhost';
 }
 
-function formatFullPath(path: string, homePath?: string): string {
+export function formatFullPath(path: string, homePath?: string): string {
   if (!homePath) return path;
   // Windows homes compare case-insensitively with either separator; a sibling
   // such as `/home/username` never abbreviates under `/home/user`.

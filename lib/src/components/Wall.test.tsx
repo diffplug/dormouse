@@ -6034,10 +6034,8 @@ describe('a $TARGET Tool launched by name, through the real Tool host', () => {
     const opened = await launch({ file: 'x.md', tool: 'md', fresh: true });
     expect(opened.status).toBe('created');
     started(opened.surfaceId, opened.command);
-    const { toolLaunch: namedLaunch, ...namedIdentity } = identityOf(params);
-    const { toolLaunch: openedLaunch, ...openedIdentity } = identityOf(await savedParams(opened.surfaceId));
-    expect(openedIdentity).toEqual(namedIdentity);
-    expect([namedLaunch, openedLaunch]).toEqual([{ cwd: dir, args: ['./x.md'] }, { cwd: dir }]);
+    expect(params.toolLaunch).toEqual({ cwd: dir, args: ['./x.md'] });
+    expect(identityOf(await savedParams(opened.surfaceId))).toEqual({ ...identityOf(params), toolLaunch: { cwd: dir } });
   });
 
   it('records the target of a project Tool approved after its launch', async () => {

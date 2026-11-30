@@ -2,33 +2,29 @@ import { useLayoutEffect } from 'react';
 import type { Meta, StoryObj } from '@storybook/react';
 import { expect, fn, within } from 'storybook/test';
 import { ToolImproveModal } from '../components/wall/ToolImproveModal';
-import { toolImproveFacts, type ToolImproveApproach } from '../components/wall/tool-improve-prompt';
+import { toolImproveFacts } from '../components/wall/tool-improve-prompt';
 
-// The modal a Tool's "improve tool" opens. Each fixture is a Tool Surface's
-// params as a `dor` launch writes them; the modal reads them through `toolImproveFacts`.
+// The modal a Tool's "improve tool" opens. Each fixture holds the identity params
+// a `dor` launch writes that `toolImproveFacts` reads.
 
 const SURFACE = 'surface:12';
-const tool = (params: Record<string, unknown>): Record<string, unknown> => ({ surfaceType: 'tool', toolRender: 'agent-browser-screencast', toolPort: 'auto', cwd: '/Users/me/projects/dormouse', toolLaunch: { cwd: '/Users/me/projects/dormouse' }, ...params });
+const tool = (params: Record<string, unknown>): Record<string, unknown> => ({ surfaceType: 'tool', toolLaunch: { cwd: '/Users/me/projects/dormouse' }, ...params });
 const REVIEW_DIR = '/Users/me/projects/dormouse.dor-tool-improve/.claude/worktrees/tool-improve-prompt';
 const REVIEW_TARGET = `${REVIEW_DIR}/lib/src/stories/__fixtures__/terminal-context/scrollback-with-wide-glyphs-and-osc-8-links.json`;
 const REVIEW_ARGV = ['node', `${REVIEW_DIR}/tools/fixture-review/server.mjs`, '--theme', 'system', '--layout', 'side-by-side', '--watch', REVIEW_TARGET];
 
 const FIXTURES = {
-  project: tool({ command: 'pnpm storybook', toolName: 'storybook', toolKey: ['storybook', 'storybook', '/Users/me/projects/dormouse'], toolOrigin: { file: '/Users/me/projects/dormouse/dormouse.yml' } }),
-  user: tool({
-    command: 'node /Users/me/.config/dormouse/notes/serve.mjs', toolArgv: ['node', '/Users/me/.config/dormouse/notes/serve.mjs'], toolName: 'notes', toolScope: 'user', toolLaunch: { cwd: '/Users/me/notes' },
-    toolOrigin: { file: '/Users/me/.config/dormouse/dormouse.yml' },
-  }),
+  project: tool({ command: 'pnpm storybook', toolName: 'storybook', toolOrigin: { file: '/Users/me/projects/dormouse/dormouse.yml' } }),
   imported: tool({
     command: 'pnpm --dir /Users/me/.config/dormouse/supertools dashboard --repo diffplug/dormouse',
     toolArgv: ['pnpm', '--dir', '/Users/me/.config/dormouse/supertools', 'dashboard', '--repo', 'diffplug/dormouse'], toolName: 'prs', toolScope: 'user',
     toolLaunch: { cwd: '/Users/me/projects/dormouse', args: ['--repo', 'diffplug/dormouse'] },
     toolOrigin: { file: '/Users/me/.config/dormouse/supertools/dormouse.yml', entry: 'pr-dashboard', importedBy: '/Users/me/.config/dormouse/dormouse.yml' },
   }),
-  anonymous: tool({ command: 'python3 -m http.server 0', toolArgv: ['python3', '-m', 'http.server', '0'], toolRender: 'iframe' }),
+  anonymous: tool({ command: 'python3 -m http.server 0', toolArgv: ['python3', '-m', 'http.server', '0'] }),
   builtin: tool({
     command: 'dor __view-file /Users/me/projects/dormouse/README.md', toolArgv: ['dor', '__view-file', '/Users/me/projects/dormouse/README.md'], toolName: 'file', toolScope: 'builtin',
-    toolRender: 'iframe', toolPort: 'announced', toolTarget: '/Users/me/projects/dormouse/README.md',
+    toolTarget: '/Users/me/projects/dormouse/README.md',
   }),
   onFile: tool({
     command: REVIEW_ARGV.join(' '), toolArgv: REVIEW_ARGV, toolLaunch: { cwd: `${REVIEW_DIR}/lib`, args: [REVIEW_TARGET] }, toolName: 'fixture-review', toolTarget: REVIEW_TARGET,
@@ -38,8 +34,8 @@ const FIXTURES = {
 type Fixture = keyof typeof FIXTURES;
 
 /** Never the real clipboard or a real pane: the owner clicks through these as actions. */
-function Improve({ fixture, approach, width, onCopy, onOpenTerminal, onClose }: {
-  fixture: Fixture; approach?: ToolImproveApproach;
+function Improve({ fixture, width, onCopy, onOpenTerminal, onClose }: {
+  fixture: Fixture;
   /** A window this narrow, which the modal's fixed overlay fills. */
   width?: number;
   onCopy(text: string): void; onOpenTerminal(directory: string): void; onClose(): void;
@@ -52,7 +48,7 @@ function Improve({ fixture, approach, width, onCopy, onOpenTerminal, onClose }: 
     return () => { Object.assign(style, { width: '', minHeight: '', transform: '' }); };
   }, [width]);
   return <main className="min-h-screen bg-app-bg">
-    <ToolImproveModal facts={toolImproveFacts(SURFACE, FIXTURES[fixture])!} initialApproach={approach} home="/Users/me" onCopy={onCopy} onOpenTerminal={onOpenTerminal} onClose={onClose} />
+    <ToolImproveModal facts={toolImproveFacts(SURFACE, FIXTURES[fixture])!} home="/Users/me" onCopy={onCopy} onOpenTerminal={onOpenTerminal} onClose={onClose} />
   </main>;
 }
 
@@ -68,8 +64,9 @@ const meta = {
     // Nothing spills sideways: every control inside the dialog, every row within its own width.
     for (const button of dialog.querySelectorAll('button')) {
       const rect = button.getBoundingClientRect();
-      expect(rect.left, button.getAttribute('aria-label') ?? button.textContent ?? '').toBeGreaterThanOrEqual(box.left);
-      expect(rect.right, button.getAttribute('aria-label') ?? button.textContent ?? '').toBeLessThanOrEqual(box.right);
+      const label = button.getAttribute('aria-label') ?? button.textContent ?? '';
+      expect(rect.left, label).toBeGreaterThanOrEqual(box.left);
+      expect(rect.right, label).toBeLessThanOrEqual(box.right);
     }
     for (const element of [dialog, ...dialog.querySelectorAll<HTMLElement>('dl, dd')]) {
       expect(element.scrollWidth).toBeLessThanOrEqual(element.clientWidth + 1);
@@ -80,13 +77,11 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const ProjectTool: Story = {};
-export const UserTool: Story = { args: { fixture: 'user' } };
 /** Imported as `prs` from the `pr-dashboard` entry in a clone beside the user file. */
 export const ImportedToolRenamed: Story = { args: { fixture: 'imported' } };
 export const AnonymousTool: Story = { args: { fixture: 'anonymous' } };
 export const BuiltinTool: Story = { args: { fixture: 'builtin' } };
 /** A `$TARGET` Tool with a long argument list and a long path. */
 export const OpenedOnFile: Story = { args: { fixture: 'onFile' } };
-export const ReproduceFirst: Story = { args: { fixture: 'onFile', approach: 'reproduce' } };
 /** A narrow window, such as a VS Code side panel. */
 export const NarrowWindow: Story = { args: { fixture: 'onFile', width: 320 } };

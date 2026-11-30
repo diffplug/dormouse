@@ -19,7 +19,6 @@ import * as lathWallEngine from './lath-wall-engine';
 import { terminalLeafMeta } from './lath-wall-engine';
 import { toolImproveFacts, toolImprovePrompt } from './tool-improve-prompt';
 import { mountWallHarness, type WallHarness } from './wall-test-utils';
-import type { LathNode } from '../../lib/lath/model';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -100,7 +99,6 @@ it('opens from the Tool\'s context in its place, and shows and copies nothing th
   expect(document.activeElement).toBe(dialogButton(/Copy prompt/));
   const shown = dialog()!.textContent!;
   for (const fact of ['viewer', TOOL, '/config/tools/dormouse.yml', '/repo/docs', 'a b.md']) expect(shown).toContain(fact);
-  for (const leaked of LEAKS) expect(shown).not.toContain(leaked);
   // Retitling itself or reporting another directory changes nothing in it.
   act(() => terminalRegistry.applyTerminalSemanticEvents(TOOL, [
     { type: 'title', title: { title: 'Retitled', source: 'osc2', updatedAt: 2 } },
@@ -112,7 +110,7 @@ it('opens from the Tool\'s context in its place, and shows and copies nothing th
   const [[written]] = write.mock.calls;
   expect(written).toBe(toolImprovePrompt(toolImproveFacts(TOOL, PARAMS)!));
   expect(written).toContain('It was started in `/repo/docs`.');
-  for (const leaked of LEAKS) expect(written).not.toContain(leaked);
+  for (const text of [shown, written]) for (const leaked of LEAKS) expect(text).not.toContain(leaked);
 
   await act(async () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })));
   expect(dialog()).toBeNull();
@@ -135,9 +133,7 @@ it('opens a plain terminal in the declaring file\'s directory beside the Tool, f
   await act(async () => dialogButton('Open a terminal in /config/tools').click());
   await harness.flush();
   expect(dialog()).toBeNull();
-  const leaves: string[] = [];
-  const walk = (node: LathNode) => { if (node.kind === 'leaf') leaves.push(node.id); else node.children.forEach(child => walk(child.node)); };
-  walk(lath.store.getSnapshot().tree.root!);
+  const leaves = lath.store.leafIds();
   expect(leaves).toHaveLength(3);
   const opened = leaves.find(id => id !== 'surface:a' && id !== TOOL)!;
   expect(leaves.indexOf(opened)).toBe(leaves.indexOf(TOOL) + 1);
@@ -151,7 +147,6 @@ it('opens a plain terminal in the declaring file\'s directory beside the Tool, f
 it('closes once its Surface is no longer a Tool, and stays closed when the Surface becomes one again', async () => {
   const lath = await mountTool();
   await openImprove();
-  expect(dialog()).not.toBeNull();
   const tool = lath.getMeta(TOOL)!;
   await act(async () => lath.store.setMeta(TOOL, terminalLeafMeta()));
   await harness.flush();

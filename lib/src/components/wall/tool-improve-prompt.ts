@@ -1,5 +1,5 @@
 /**
- * The prompt the improve panel copies for improving a Tool. The user pastes it
+ * The prompt the improve modal copies for improving a Tool. The user pastes it
  * into an agent that acts with their authority, so it states only what the
  * host recorded: a running Tool must have no channel into it. Its
  * announcements, title, page, output, and reported directory never reach it,
@@ -113,10 +113,9 @@ function factLines(facts: ToolImproveFacts, approach: ToolImproveApproach): stri
 function reproduceCommand(facts: ToolImproveFacts): string | null {
   if (!facts.launch) return null;
   const { argv, cwd, args = [], target } = facts.launch;
-  const at = ['--cwd', cwd];
   const words = facts.kind === 'builtin' ? target && ['dor', 'open', '--fresh', '--tool', facts.name, target]
-    : facts.kind === 'anonymous' ? argv && ['dor', 'tool', ...at, '--', ...argv]
-      : ['dor', 'tool', '--fresh', ...(facts.kind === 'user' ? ['--global'] : []), ...at, facts.name, ...(args.some(arg => arg.startsWith('-')) ? ['--'] : []), ...args];
+    : facts.kind === 'anonymous' ? argv && ['dor', 'tool', '--cwd', cwd, '--', ...argv]
+      : ['dor', 'tool', '--fresh', ...(facts.kind === 'user' ? ['--global'] : []), '--cwd', cwd, facts.name, ...(args.some(arg => arg.startsWith('-')) ? ['--'] : []), ...args];
   return words ? words.map(quotePosixArg).join(' ') : null;
 }
 

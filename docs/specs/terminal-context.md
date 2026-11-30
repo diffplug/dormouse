@@ -51,7 +51,7 @@ Source of truth: `TerminalContextView` in `lib/src/components/wall/TerminalConte
 
 **Must mount only one terminal view for the Tool at a time**, moving its retained xterm between the full pane and context without disposing the Session. Context keystrokes, including terminal clipboard chords, belong to that terminal and never reach the browser underneath. Closing context preserves both processes and browser state.
 
-**Never put Tool-emitted or page-supplied text in a Tool context's improve modal or the prompt it copies** (announced serve path or name, page title or URL, terminal output, title candidates, the reported directory), since the user hands the prompt to an agent with their authority: only the entry's name and kind, the Surface id, the host lookup's declaring file, and a `dor` caller's launch command, directory, and arguments (`docs/specs/dor-tool.md` → Persistence and hosts). **Must state no launch, command and target included, where no `dor` caller made one.**
+**Never put Tool-emitted or page-supplied text in a Tool's improve modal or the prompt it copies** (announced serve path or name, page title or URL, terminal output, title candidates, the reported directory), since the user hands the prompt to an agent with their authority. They carry only the entry's name and kind, the Surface id, the host lookup's declaring file, and, only where a `dor` caller launched the Tool, its command, target, directory, and arguments (`docs/specs/dor-tool.md` → Persistence and hosts).
 
 **Must make Open terminal here a plain terminal in the declaring file's directory**, split beside the Tool and focused, with nothing typed into it; a Tool without that file offers none.
 
