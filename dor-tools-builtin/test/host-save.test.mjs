@@ -38,13 +38,29 @@ test('the Tool is dirty while any page is: one page saving leaves another\'s edi
   assert.deepEqual(states, [false, true, false]);
 });
 
-test('with no dirty page a host save is clean at once, polls or none', async () => {
+test('with no page dirty or polling a host save is clean at once', async () => {
   const { pages } = viewer();
-  assert.deepEqual(await now(pages.request()), { dirty: false });
-  const poll = pages.poll({ page: A }, open());
   pages.report(A, false);
   assert.deepEqual(await now(pages.request()), { dirty: false });
-  assert.equal(await settled(poll), false, 'a clean page is not asked');
+});
+
+test('a polling page is asked though its dirty report never arrived, and the reply is its outcome', async () => {
+  const { pages, states } = viewer();
+  const poll = pages.poll({ page: A }, open());
+  const reply = pages.request();
+  assert.deepEqual(await now(poll), { save: 1 });
+  pages.poll({ page: A, saved: 1, dirty: true, error: 'Disk full' }, open());
+  assert.deepEqual(await now(reply), { dirty: true, error: 'Disk full' });
+  assert.deepEqual(states, [], 'an outcome is no state report');
+
+  // A page that starts polling during a request is asked too.
+  pages.report(B, true);
+  const second = pages.request();
+  assert.deepEqual(await now(pages.poll({ page: C }, open())), { save: 3 });
+  assert.deepEqual(await now(pages.poll({ page: B }, open())), { save: 2 });
+  pages.poll({ page: B, saved: 2, dirty: false }, open());
+  pages.poll({ page: C, saved: 3, dirty: false }, open());
+  assert.deepEqual(await now(second), { dirty: false });
 });
 
 test('a host save asks every dirty page, waiting for one between polls, and is clean only when each ends clean', async () => {

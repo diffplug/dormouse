@@ -38,10 +38,11 @@ interface Round { reply: Promise<ToolSaveReply>; from: number; result: ToolSaveR
  * dirty: `onDirty` hears the first report and every change. A page leaves only
  * by saying so; silence never clears its edits. A page keeps one `poll` open
  * at a time, answered with an ask to save or empty after `HOLD_MS`, its next
- * poll carrying that save's outcome. A host request asks every dirty page,
- * each as it next polls when none is open, and replies clean only when each
- * ends clean, else dirty with the first error, or the timeout's once one has
- * not answered within `ROUND_MS`; with no dirty page, clean at once.
+ * poll carrying that save's outcome. A host request asks every dirty page and
+ * every polling one, a dirty one between polls as it next polls, and replies
+ * clean only when each ends clean, else dirty with the first error, or the
+ * timeout's once one has not answered within `ROUND_MS`; with none to ask,
+ * clean at once.
  */
 export function editorPages(onDirty: (dirty: boolean) => void) {
   const pages = new Map<string, Page>();
@@ -67,9 +68,11 @@ export function editorPages(onDirty: (dirty: boolean) => void) {
   };
   const tidy = (id: string, page: Page) => { if (pages.get(id) === page && !page.dirty && !page.poll && page.ask === undefined) pages.delete(id); };
   const anyDirty = () => [...pages.values()].some(page => page.dirty);
-  /** Asks a dirty page to save, once per round: through its open poll, or its next. */
+  /** Asks a dirty or polling page to save, once per round: through its open
+   * poll, or its next. A polling page answers from its own state, which a
+   * report still on its way has not given the registry. */
   const ask = (page: Page) => {
-    if (!round || !page.dirty || page.ask !== undefined || (page.answered ?? 0) >= round.from) return;
+    if (!round || !(page.dirty || page.poll) || page.ask !== undefined || (page.answered ?? 0) >= round.from) return;
     page.ask = ++asks;
     page.poll?.({ save: page.ask });
   };
@@ -79,7 +82,7 @@ export function editorPages(onDirty: (dirty: boolean) => void) {
     /** The host's request; a second request while one is in flight shares it. */
     request(): Promise<ToolSaveReply> {
       if (round) return round.reply;
-      if (!anyDirty()) return Promise.resolve({ dirty: false });
+      if (![...pages.values()].some(page => page.dirty || page.poll)) return Promise.resolve({ dirty: false });
       let resolve!: (reply: ToolSaveReply) => void;
       const current: Round = round = { reply: new Promise(r => { resolve = r; }), from: asks + 1, result: { dirty: false }, finish() {
         clearTimeout(limit);
@@ -141,6 +144,7 @@ export function editorPages(onDirty: (dirty: boolean) => void) {
         page.poll = done;
         closed.addEventListener('abort', gone);
         if (closed.aborted) gone();
+        else ask(page);
       });
     },
   };

@@ -58,6 +58,16 @@ export const textSource: DocumentSource<string> = {
   save: (text, version) => request('save', { text, version }),
 };
 
+/** `send`'s answer once one succeeds: the page outlives a sleep, a proxy
+ * restart, or a dropped tunnel, so a failure waits 1 s, doubling to 10 s. */
+async function untilSent<T>(send: () => Promise<T>): Promise<T> {
+  for (let delay = 0; ;) {
+    try { return await send(); }
+    catch { delay = Math.min(delay * 2 || 1000, 10_000); }
+    await new Promise(resume => setTimeout(resume, delay));
+  }
+}
+
 export const message = (reason: unknown) => reason instanceof Error ? reason.message : String(reason);
 
 /** The status the pages show beside Save. */
@@ -94,6 +104,9 @@ export interface OpenDocument {
   rebase(): void;
   /** Shows `reason` as this document's error. */
   fail(reason: unknown): void;
+  /** Settles once the viewer holds this page's latest state: a request that
+   * makes the host act on the Tool waits for it, so `state` prints first. */
+  reported(): Promise<void>;
 }
 
 /** One built-in editor per page. Keyboard saves and the host's close prompt
@@ -106,11 +119,20 @@ export function documentSession<Mark, Content = string, Loaded = Content>(editor
   let loading: Promise<void> | null = null;
   /** As last reported; undefined before the first report. */
   let shown: DocumentState | undefined;
-  let stateQueue = Promise.resolve();
   const fail = (reason: unknown) => view.fail(message(reason));
   /** This page to its viewer, which tracks each page's state apart. */
   let page = pageId();
-  const tell = (dirty: boolean) => { stateQueue = stateQueue.then(() => request('state', { page, dirty })).then(() => {}, fail); };
+  /** The state the viewer should hold, and its delivery while one is under way. */
+  let told = false, telling: Promise<void> | null = null;
+  /** Delivers the page's latest state until it lands, one report at a time:
+   * the viewer never clears a page on silence, so a lost report would stick. */
+  const tell = (dirty: boolean) => {
+    told = dirty;
+    telling ??= (async () => {
+      // Each attempt, a retry included, sends the state as it is then.
+      for (let sent: boolean | undefined; sent !== told;) await untilSent(() => request('state', { page, dirty: sent = told }));
+    })().finally(() => { telling = null; });
+  };
   const dirty = () => !!saved && !editor.holds(saved.mark);
   const current = () => editor.mark ? editor.mark() : editor.snapshot().mark;
   // The iframe save channel, for a host that cannot send the save request.
@@ -118,17 +140,10 @@ export function documentSession<Mark, Content = string, Loaded = Content>(editor
   // Where the viewer marks the page, it answers the host's save request
   // through this page: one poll open at a time, the next carrying the outcome.
   if (globalThis.document?.querySelector(`meta[name="${HOST_SAVE_META}"]`)) void (async () => {
-    let outcome = {}, retry = 0;
+    let outcome = {};
     for (;;) {
-      let answer: { save?: unknown } | null;
-      try { answer = await request(SAVE_POLL_ROUTE, { page, ...outcome }); retry = 0; }
-      catch {
-        // Retry what the page outlives (a sleep, a proxy restart, a dropped
-        // tunnel), keeping the outcome owed.
-        retry = Math.min(retry * 2 || 1000, 10_000);
-        await new Promise(resume => setTimeout(resume, retry));
-        continue;
-      }
+      // A failed poll keeps the outcome owed.
+      const answer: { save?: unknown } | null = await untilSent(() => request(SAVE_POLL_ROUTE, { page, ...outcome }));
       const save = answer?.save;
       outcome = typeof save !== 'number' ? {}
         : { saved: save, ...await write().then(() => ({}), reason => ({ error: message(reason) })), dirty: dirty() };
@@ -214,5 +229,6 @@ export function documentSession<Mark, Content = string, Loaded = Content>(editor
       report();
     },
     fail,
+    reported: () => telling ?? Promise.resolve(),
   };
 }

@@ -205,6 +205,34 @@ test('a page names itself in each report, tells its viewer as it goes, and retur
   } finally { restore(); }
 });
 
+test('a state report is retried until it lands, one at a time, carrying the page\'s latest state', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const reports = [], fetch = globalThis.fetch;
+  globalThis.fetch = (url, init) => url !== 'state' ? fetch(url, init) : new Promise((answer, fail) => reports.push({
+    dirty: JSON.parse(init.body).dirty, answer: () => answer({ ok: true, json: async () => ({}) }), fail: () => fail(new TypeError('Failed to fetch')),
+  }));
+  try {
+    const { doc, edit, errors } = session();
+    await doc.load();
+    let reported = false;
+    void doc.reported().then(() => { reported = true; });
+    (await until(() => reports[0], 'the first report was not sent')).fail();
+    edit('unsaved');
+    edit('original'); // undone before the retry: back to clean
+    edit('unsaved again');
+    await settle();
+    assert.equal(reports.length, 1, 'nothing more while one is under way');
+    t.mock.timers.tick(1000);
+    const retried = await until(() => reports[1], 'the failed report was not retried');
+    assert.equal(retried.dirty, true, 'the retry carries the latest state');
+    retried.answer();
+    await settle();
+    assert.equal(reported, true);
+    assert.equal(reports.length, 2, 'what landed is what the page holds');
+    assert.deepEqual(errors, [], 'a failure that recovers is no document error');
+  } finally { globalThis.fetch = fetch; }
+});
+
 /** A page served by a viewer that answers host saves, or (`marked: false`)
  * one that does not, as the playground serves it; `polls` holds each poll,
  * which stays open until the test answers it. Call `restore` once the page's

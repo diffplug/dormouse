@@ -338,6 +338,21 @@ test('a plain click follows a relative link, and a drag selecting its text does 
   } });
 });
 
+test('a followed link waits for the page\'s state report to land, so the host reads it first', { timeout: 30_000 }, async () => {
+  await open('See [the design notes](design.md).\n', { act: async (w, posts) => {
+    const fetch = w.fetch, held = Promise.withResolvers();
+    w.fetch = (url, init) => url === 'state' ? held.promise.then(() => fetch(url, init)) : fetch(url, init);
+    // A report under way: the page restored from the back/forward cache tells its state again.
+    w.dispatchEvent(new w.PageTransitionEvent('pageshow', { persisted: true }));
+    w.document.querySelector('.prose a[href]').dispatchEvent(new w.MouseEvent('click', { bubbles: true, cancelable: true, button: 0, detail: 1 }));
+    await settle();
+    assert.deepEqual(posts.map(post => post.url), ['state'], 'the open waits');
+    held.resolve();
+    await settle();
+    assert.deepEqual(posts.map(post => post.url), ['state', 'state', 'open']);
+  } });
+});
+
 // What the rich editor writes must never hold indented code, which decides a
 // document under the parse bound, nor look like it could to the scan, which
 // decides one past it, or a document it saved would reopen as source.
