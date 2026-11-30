@@ -107,6 +107,9 @@ describe('a launch a `dor` caller made', () => {
       .toBe('1. Start the copy with `dor tool --cwd /srv -- python3 -m http.server 0`, which prints its Surface id.');
     expect(reproduce({ toolName: 'file', toolScope: 'builtin', toolTarget: '/repo/a.md', toolLaunch: { cwd: '/repo' } }))
       .toContain('`dor open --fresh --tool builtin:file /repo/a.md`');
+    // `dor open --tool md notes.md` records its file as the target and no arguments.
+    expect(reproduce({ toolName: 'md', toolScope: 'user', toolTarget: '/repo/my notes.md', toolLaunch: { cwd: '/repo' } }))
+      .toContain("`dor open --fresh --cwd /repo --tool md '/repo/my notes.md'`");
   });
 
   it('says nothing of a launch no `dor` caller made, whose file a page, Tool output, or terminal link chose', () => {

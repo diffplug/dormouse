@@ -109,13 +109,16 @@ function factLines(facts: ToolImproveFacts, approach: ToolImproveApproach): stri
 /** The one command that starts a second copy as this one was started, or null where
  *  nothing recorded says how. A named Tool goes back through its entry, so the copy has
  *  its renderer and port strategy and picks up an edit to the entry: `--fresh` past its
- *  key, `--global` for the user file. An anonymous one repeats its command, and never dedupes. */
+ *  key, `--global` for the user file, or `dor open` where that started it. An anonymous
+ *  one repeats its command, and never dedupes. */
 function reproduceCommand(facts: ToolImproveFacts): string | null {
   if (!facts.launch) return null;
   const { argv, cwd, args = [], target } = facts.launch;
-  const words = facts.kind === 'builtin' ? target && ['dor', 'open', '--fresh', '--tool', facts.name, target]
-    : facts.kind === 'anonymous' ? argv && ['dor', 'tool', '--cwd', cwd, '--', ...argv]
-      : ['dor', 'tool', '--fresh', ...(facts.kind === 'user' ? ['--global'] : []), '--cwd', cwd, facts.name, ...(args.some(arg => arg.startsWith('-')) ? ['--'] : []), ...args];
+  const words = facts.kind === 'anonymous' ? argv && ['dor', 'tool', '--cwd', cwd, '--', ...argv]
+    : facts.kind === 'builtin' ? target && ['dor', 'open', '--fresh', '--tool', facts.name, target]
+      // Opened on a file, which an open records as the target alone: `dor tool` would start it on none.
+      : target !== undefined && !facts.launch.args ? ['dor', 'open', '--fresh', '--cwd', cwd, '--tool', facts.name, target]
+        : ['dor', 'tool', '--fresh', ...(facts.kind === 'user' ? ['--global'] : []), '--cwd', cwd, facts.name, ...(args.some(arg => arg.startsWith('-')) ? ['--'] : []), ...args];
   return words ? words.map(quotePosixArg).join(' ') : null;
 }
 
