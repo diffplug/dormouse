@@ -1,5 +1,5 @@
 import { constants } from 'node:fs';
-import { open, readdir } from 'node:fs/promises';
+import { lstat, open, readdir } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import nodePath from 'node:path';
 import { isUncOrDevicePath } from './browser-providers.js';
@@ -100,9 +100,8 @@ export async function localGitRepository(dir: string, options: GitRepositoryOpti
 }
 
 /** What git takes at `level`: `<level>/.git`, else `<level>` as a bare
- *  repository. Both candidates are checked whichever it takes, since git
- *  judges a candidate more strictly than this does and may pass over one
- *  this takes; `untrustedGitEnv` stops it going higher. */
+ *  repository. Both candidates are checked whichever it takes, since git may
+ *  pass over one this takes; `untrustedGitEnv` stops it going higher. */
 async function repositoryAt(level: string, options: GitRepositoryOptions): Promise<LocalGitRepository | null> {
   const path = options.path ?? nodePath;
   const dotGit = await gitEntry(path.join(level, '.git'), options);
@@ -124,12 +123,14 @@ async function repositoryAt(level: string, options: GitRepositoryOptions): Promi
 
 /** `candidate`'s git and common directories when it holds `HEAD`, and
  *  `objects` and `refs` directories where its `commondir` points. Each path
- *  git reads to judge it is checked before the answer, as git reads them all. */
+ *  git reads to judge it is checked before the answer, as git reads them all.
+ *  Throws where git might take a candidate this would not: it asks only that
+ *  `objects` and `refs` be searchable, which any file is on Windows. */
 async function gitDirectory(candidate: string, options: GitRepositoryOptions): Promise<{ gitDir: string; commonDir: string } | null> {
   const path = options.path ?? nodePath;
   const gitDir = await gitEntry(candidate, options);
   if (!gitDir?.stats.isDirectory()) return null;
-  const head = await gitEntry(path.join(gitDir.path, 'HEAD'), options);
+  const head = await refEntry(path.join(gitDir.path, 'HEAD'), options);
   const commondir = await gitEntry(path.join(gitDir.path, 'commondir'), options);
   let commonDir: LocalPath | null = gitDir;
   if (commondir) {
@@ -140,7 +141,8 @@ async function gitDirectory(candidate: string, options: GitRepositoryOptions): P
   }
   const objects = await gitEntry(path.join(commonDir.path, 'objects'), options);
   const refs = await gitEntry(path.join(commonDir.path, 'refs'), options);
-  if (!head || !objects?.stats.isDirectory() || !refs?.stats.isDirectory()) return null;
+  if (!head || !objects || !refs) return null;
+  if (!objects.stats.isDirectory() || !refs.stats.isDirectory()) throw new Error('a repository git may take');
   return { gitDir: gitDir.path, commonDir: commonDir.path };
 }
 
@@ -150,10 +152,11 @@ async function gitDirectory(candidate: string, options: GitRepositoryOptions): P
  * that was not checked — it finds that repository or none — and keeps its
  * own ownership check, which a `--git-dir` would skip. A `GIT_DIR`,
  * `GIT_COMMON_DIR`, or `GIT_WORK_TREE` the host inherited is dropped for the
- * same reason.
+ * same reason, as is a `GIT_OBJECT_DIRECTORY`, which lets git take a
+ * candidate with no `objects`.
  */
 export function untrustedGitEnv(repository: LocalGitRepository): NodeJS.ProcessEnv {
-  const { GIT_DIR: _dir, GIT_COMMON_DIR: _common, GIT_WORK_TREE: _tree, ...rest } = process.env;
+  const { GIT_DIR: _dir, GIT_COMMON_DIR: _common, GIT_WORK_TREE: _tree, GIT_OBJECT_DIRECTORY: _objects, ...rest } = process.env;
   const level = repository.workTree ?? repository.gitDir;
   const above = nodePath.dirname(level);
   return above === level ? rest : { ...rest, GIT_CEILING_DIRECTORIES: above };
@@ -188,11 +191,15 @@ async function checkRepository({ gitDir, commonDir, workTree }: LocalGitReposito
     // The null device names no file, and reading it ends at once: no excludes
     // or attributes. Only its exact spelling; a link to it is still a device.
     if (key !== 'worktree' && isNullDevice(value, path.sep)) continue;
-    if (isUncOrDevicePath(value) || /^~[^/\\]/.test(value)) throw new NonLocalPathError();
-    if (key !== 'worktree' && cwdUnknown && !value.startsWith('~') && !path.isAbsolute(value)) throw new NonLocalPathError();
+    // git strips an excludes or attributes file's `:(optional)` and expands
+    // its `~/`, `~user/`, and `%(prefix)/` (`git_config_pathname`), and takes
+    // `core.worktree` as written; of those, this resolves only `~/`.
+    if (isUncOrDevicePath(value) || /^(?:~[^/\\]|%\(prefix\)\/|:\(optional\))/.test(value)) throw new NonLocalPathError();
+    const home = key !== 'worktree' && value.startsWith('~');
+    if (key !== 'worktree' && cwdUnknown && !home && !path.isAbsolute(value)) throw new NonLocalPathError();
     // `core.worktree` is relative to the git directory, the others to the work tree.
     const base = key === 'worktree' ? gitDir : workTree ?? gitDir;
-    const named = value.startsWith('~') ? path.join(options.home ?? homedir(), value.slice(1)) : path.resolve(base, value);
+    const named = home ? path.join(options.home ?? homedir(), value.slice(1)) : path.resolve(base, value);
     await gitEntry(named, options);
   }
   await checkHeadRefs(gitDir, commonDir, options);
@@ -223,7 +230,7 @@ async function checkHeadRefs(gitDir: string, commonDir: string, options: GitRepo
   const path = options.path ?? nodePath;
   let name = 'HEAD';
   for (let depth = 0; depth <= SYMREF_DEPTH; depth++) {
-    const ref = await gitEntry(path.join(PER_WORKTREE_REF.test(name) ? gitDir : commonDir, name), options);
+    const ref = await refEntry(path.join(PER_WORKTREE_REF.test(name) ? gitDir : commonDir, name), options);
     if (!ref?.stats.isFile()) return;
     const target = /^ref:\s*(.*?)\s*$/s.exec(await readFile(ref.path, GITFILE_LIMIT, options))?.[1];
     if (target === undefined) return;
@@ -326,6 +333,16 @@ export function indexBase(index: Buffer, hashLength = 20): string | null {
 async function gitEntry(input: string, options: GitRepositoryOptions): Promise<LocalPath | null> {
   const entry = await localRealpathIfExists(input, options);
   if (entry && !entry.stats.isFile() && !entry.stats.isDirectory()) throw new Error('neither a file nor a directory');
+  return entry;
+}
+
+/** A ref git reads, as `gitEntry` finds it. Throws for a link, which git takes
+ *  as a symbolic ref by its text when that names `refs/`, unfollowed and even
+ *  dangling. `input`'s directories are walked first, so `lstat` follows no
+ *  link this has not checked. */
+async function refEntry(input: string, options: GitRepositoryOptions): Promise<LocalPath | null> {
+  const entry = await gitEntry(input, options);
+  if ((await (options.fs?.lstat ?? lstat)(input).catch(() => null))?.isSymbolicLink()) throw new Error('a ref that is a link');
   return entry;
 }
 
