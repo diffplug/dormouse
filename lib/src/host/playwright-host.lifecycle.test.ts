@@ -91,6 +91,38 @@ test('concurrent captures join one, a concurrent control shares its CDP attachme
   expect(browser.close).toHaveBeenCalledTimes(1);
 });
 
+test("a new-headless Chrome window Playwright sized to the viewport gets the frame it draws, on every write", async () => {
+  page.setViewportSize = vi.fn(async () => {});
+  // Playwright below 1.66 leaves the window at the viewport, until a later
+  // one adds the frame itself.
+  let addsFrame = false;
+  cdp.send.mockImplementation(async (method: string) => {
+    if (method === 'Browser.getVersion') return { product: 'Chrome/158.0.8127.88' };
+    if (method === 'Browser.getWindowForTarget') {
+      const { width, height } = vi.mocked(page.setViewportSize).mock.lastCall![0];
+      return { windowId: 7, bounds: { width, height: height + (addsFrame ? 87 : 0) } };
+    }
+    return {};
+  });
+  expect((await pw({ op: 'viewport', width: 640, height: 480 })).ok).toBe(true);
+  expect((await pw({ op: 'viewport', width: 300, height: 600 })).ok).toBe(true);
+  addsFrame = true;
+  expect((await pw({ op: 'viewport', width: 900, height: 600 })).ok).toBe(true);
+  expect(cdp.send.mock.calls.filter(([method]) => method === 'Browser.getVersion')).toHaveLength(1);
+  expect(cdp.send.mock.calls.filter(([method]) => method === 'Browser.setWindowBounds').map(([, params]) => params)).toEqual([
+    { windowId: 7, bounds: { width: 640, height: 567 } },
+    { windowId: 7, bounds: { width: 300, height: 687 } },
+  ]);
+});
+
+test('the headless shell, which draws no frame, is never resized', async () => {
+  page.setViewportSize = vi.fn(async () => {});
+  cdp.send.mockImplementation(async (method: string) =>
+    method === 'Browser.getVersion' ? { product: 'HeadlessChrome/154.0.8037.0' } : {});
+  expect((await pw({ op: 'viewport', width: 640, height: 480 })).ok).toBe(true);
+  expect(cdp.send.mock.calls.filter(([method]) => method.startsWith('Browser.') && method !== 'Browser.getVersion')).toEqual([]);
+});
+
 test('a CDP capture that never answers fails at its bound, and the next starts afresh', async () => {
   await pw({ op: 'attach' });
   vi.useFakeTimers();
