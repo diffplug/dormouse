@@ -165,7 +165,7 @@ it("lists each computer by the name it enrolled under, else its short id, and ea
   vi.mocked(api.getSession).mockResolvedValue(login());
   const enrolledAt = new Date(NOW).toISOString();
   vi.mocked(api.getComputers).mockResolvedValue([
-    { burrowId: "named-computer-id", label: "studio (Dormouse)", enrolledAt },
+    { burrowId: "named-computer-id", label: "studio", enrolledAt },
     { burrowId: "older-computer-id", label: null, enrolledAt },
   ]);
   vi.mocked(api.getPasskeys).mockResolvedValue([
@@ -176,11 +176,11 @@ it("lists each computer by the name it enrolled under, else its short id, and ea
   const rows = (section: string) =>
     [...container.querySelectorAll(`section[aria-labelledby=${section}] > div`)].map((row) => row.querySelector("span")?.textContent);
   expect(rows("computers")).toEqual([
-    expect.stringMatching(/^studio \(Dormouse\)named-co/),
+    expect.stringMatching(/^studionamed-co/),
     expect.stringMatching(/^Computerolder-co/),
   ]);
   expect(rows("passkeys")).toEqual([
-    expect.stringMatching(/from studio \(Dormouse\)$/),
+    expect.stringMatching(/from studio$/),
     expect.stringMatching(/from Computer older-co$/),
   ]);
 });

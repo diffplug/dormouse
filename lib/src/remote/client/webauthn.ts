@@ -58,11 +58,12 @@ export function isPasskeyAlreadyRegistered(err: unknown): boolean {
 /**
  * The name a registered passkey shows in the platform's passkey manager: the
  * account's email where the Relay sent one, so one phone's passkeys for two
- * accounts read apart, else the app and the Relay it signs in to. Never the
+ * accounts read apart — bare, because every manager already lists the passkey
+ * under its site — else the app and the Relay it signs in to. Never the
  * account id, which is the credential's opaque `user.id` alone.
  */
 export function passkeyUserName(rpId: string, accountEmail?: string): string {
-  return accountEmail ? `${accountEmail} (Dormouse.sh)` : `Dormouse Pocket (${rpId})`;
+  return accountEmail ?? `Dormouse Pocket (${rpId})`;
 }
 
 /** The result of a passkey registration, ready for `POST /api/setup/finish`. */

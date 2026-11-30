@@ -433,16 +433,17 @@ const KIND_NAMES: Record<BurrowKind, string> = {
 };
 
 /**
- * The label the enrollment form starts with. Names the app as well as the
- * machine, because standalone and VS Code on one laptop are two Burrows and
- * Pocket lists them as two rows — a hostname alone would label both the same.
+ * The label the enrollment form starts with: the bare hostname for standalone,
+ * and the hostname plus "(VS Code)" for VS Code, because the two on one laptop
+ * are two Burrows and Pocket lists them as two rows.
  *
  * It is only a *suggestion*: the field is editable, so this makes the two rows
  * distinguishable by default rather than guaranteeing they stay that way.
  */
 export function suggestedBurrowLabel(kind: BurrowKind): string {
   const machine = safeHostname();
-  return machine ? `${machine} (${KIND_NAMES[kind]})` : KIND_NAMES[kind];
+  if (!machine) return KIND_NAMES[kind];
+  return kind === 'standalone' ? machine : `${machine} (${KIND_NAMES[kind]})`;
 }
 
 /**

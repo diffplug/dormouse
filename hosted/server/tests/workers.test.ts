@@ -1394,7 +1394,7 @@ test("enrollment: only a recent admin login from this origin approves, and the B
   // A code no Burrow holds is approved all the same, and expires unredeemed.
   expect((await admin.approve("ZZZZ-ZZZZ", "00")).status).toBe(204);
 
-  const enrolled = await f.poll(begun.deviceCode, "studio (Dormouse)");
+  const enrolled = await f.poll(begun.deviceCode, "studio");
   expect(enrolled.json.status).toBe("enrolled");
   const { burrowId, burrowToken } = enrolled.json.enrollment;
   const adminId = (await admin.session())!.user.id;
@@ -1403,7 +1403,7 @@ test("enrollment: only a recent admin login from this origin approves, and the B
   ).toEqual([{ userId: adminId }]);
   const listed = await admin.computers();
   expect(listed.burrows.map(({ burrowId, label }) => ({ burrowId, label }))).toEqual([
-    { burrowId, label: "studio (Dormouse)" },
+    { burrowId, label: "studio" },
   ]);
   expect(Math.abs(Date.parse(listed.burrows[0].enrolledAt) - Date.now())).toBeLessThan(60_000);
   expect((await f.burrowCall(API_ROUTES.burrowSetupToken, undefined, burrowToken)).status).toBe(200);
