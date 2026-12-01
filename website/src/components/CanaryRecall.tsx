@@ -245,7 +245,7 @@ function SeriesMarker({ series, cx, cy, r }: { series: Series; cx: number; cy: n
 /** The legend, shown once any week has a second-opinion point: identity is never color alone. */
 function RecallLegend() {
   return (
-    <ul aria-label="Lines" className={`mt-4 flex flex-wrap gap-x-4 gap-y-1 text-xs ${CARD_MUTED_TEXT_CLASS}`}>
+    <ul aria-label="Lines" className={`mt-4 flex flex-wrap gap-x-4 gap-y-1 text-sm ${CARD_MUTED_TEXT_CLASS}`}>
       {(Object.keys(SERIES) as Series[]).map((series) => (
         <li key={series} className="flex items-center gap-1.5">
           <SeriesSwatch series={series} />
@@ -267,8 +267,8 @@ function RecallGraph({ weeks }: { weeks: RecallWeek[] }) {
   ];
   const above = labelsAbove(weeks);
   return (
-    <div className="mt-4 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 text-xs">
-      <div aria-hidden="true" className={`relative my-6 h-36 w-9 font-mono ${CARD_MUTED_TEXT_CLASS}`}>
+    <div className="mt-4 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 text-sm">
+      <div aria-hidden="true" className={`relative my-6 h-36 w-10 font-mono ${CARD_MUTED_TEXT_CLASS}`}>
         {GRID.map((pct) => (
           <span key={pct} className="absolute right-0 -translate-y-1/2" style={{ top: `${100 - pct}%` }}>
             {pct}%
@@ -378,7 +378,7 @@ function RecallGraph({ weeks }: { weeks: RecallWeek[] }) {
         </ol>
       </div>
       <div />
-      <div aria-hidden="true" className={`relative h-4 font-mono ${CARD_MUTED_TEXT_CLASS}`}>
+      <div aria-hidden="true" className={`relative h-5 font-mono ${CARD_MUTED_TEXT_CLASS}`}>
         {weekTicks(weeks).map(({ start, index }) => (
           <span
             key={start}
