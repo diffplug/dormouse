@@ -197,7 +197,7 @@ export default function Hosted() {
           <FaqEntry question="What does the Hosted Relay see?">
             It connects Dormouse Pocket on your phone to your terminals, which keep running on
             your own awake, online computer. Terminal traffic is end-to-end encrypted, so the
-            Relay carries it without reading it. The Relay can see connection metadata, see
+            Relay carries it without reading it. The Relay can see connection metadata; see
             the{" "}
             <a href={SECURITY_MODEL_URL} className={LINK_CLASS} target="_blank" rel="noopener noreferrer">
               trust model

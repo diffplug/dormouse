@@ -360,9 +360,9 @@ export const VERSUS: readonly Versus[] = [
           <>
             Its browser is a <Ext href="https://github.com/manaflow-ai/cmux-v2">private fork</Ext> of Chromium (it used to
             be WebKit), which feels native and has an API agents can drive. Dormouse uses your unmodified system browser and
-            unmodified Playwright or agent-browser, so you have to choose a little between native-feel but no agent access
-            (the system browser) or accept a little bit of streaming lag with agent access (Playwright or agent-browser
-            streaming a headless browser).
+            unmodified Playwright or agent-browser, so you choose between a native feel with no agent access (the system
+            browser) and agent access with a little streaming lag (Playwright or agent-browser streaming a headless
+            browser).
           </>,
           "It makes orchestrating a fleet of remote SSH boxes easy. Dormouse has not built that yet; it assumes most of your work happens on one or two machines.",
         ],
