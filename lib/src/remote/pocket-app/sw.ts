@@ -25,6 +25,7 @@ import {
 } from 'remote-lib-common';
 
 import type { KnownBurrowStore } from '../client/pocket-db';
+import { PUSHED_PAGE_HASH, PUSHED_PAGE_KEY } from './pushed-page';
 
 /**
  * Longest title/body this sink will render. The Burrow caps the same fields
@@ -175,23 +176,34 @@ export function installPocketWorker(scope: WorkerScope, store: Pick<KnownBurrowS
     event.notification.close();
     // A pushed page opens itself, rechecked at this sink.
     const url = pushUrl(event.notification.data?.url);
-    if (url) {
+    if (url && !opensInsideApp(scope)) {
       event.waitUntil(scope.clients.openWindow(url));
       return;
     }
-    // Preserve an existing window's screen, or start the app at its root.
-    // An alarm's payload carries no Pane navigation target.
+    // Preserve an existing window's screen, or start the app at its root;
+    // an alarm's payload carries no Pane navigation target. On iOS a pushed
+    // page goes through the app, the one place that can hand it to Safari.
     event.waitUntil(
       scope.clients
         .matchAll({ type: 'window', includeUncontrolled: true })
         .then((windows) => {
           for (const client of windows) {
-            if (client.focus) return client.focus();
+            if (!client.focus) continue;
+            if (url) client.postMessage({ [PUSHED_PAGE_KEY]: url });
+            return client.focus();
           }
-          return scope.clients.openWindow('/');
+          return scope.clients.openWindow(url ? `/${PUSHED_PAGE_HASH}${encodeURIComponent(url)}` : '/');
         }),
     );
   });
+}
+
+/**
+ * An iOS Home Screen app opens every page inside itself, even one
+ * `openWindow` names; only its own page can hand one to Safari.
+ */
+function opensInsideApp(scope: WorkerScope): boolean {
+  return /iPhone|iPad|iPod/.test(scope.navigator.userAgent);
 }
 
 // ---------------------------------------------------------------------------
@@ -214,6 +226,7 @@ interface NotificationClickEventLike extends ExtendableEventLike {
 
 interface WindowClientLike {
   focus?: () => Promise<unknown>;
+  postMessage(message: unknown): void;
 }
 
 interface NotificationOptionsLike {
@@ -234,6 +247,7 @@ export interface WorkerScope {
     listener: (event: NotificationClickEventLike) => void,
   ): void;
   skipWaiting(): void;
+  readonly navigator: { readonly userAgent: string };
   readonly clients: {
     claim(): Promise<void>;
     matchAll(options: { type: 'window'; includeUncontrolled: boolean }): Promise<WindowClientLike[]>;

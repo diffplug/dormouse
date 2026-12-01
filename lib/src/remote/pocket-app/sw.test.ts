@@ -69,7 +69,7 @@ function knownBurrow(
   };
 }
 
-async function harness(): Promise<Harness> {
+async function harness(userAgent = 'Mozilla/5.0 (Linux; Android 15) Chrome/140', windows: unknown[] = []): Promise<Harness> {
   const burrowStatic = await generateNoiseKeyPair();
   const clientStatic = await generateNoiseKeyPair();
   const records = new Map<string, KnownBurrowV1>();
@@ -85,7 +85,8 @@ async function harness(): Promise<Harness> {
   const scope = {
     addEventListener: (type: string, listener: unknown) => listeners.set(type, listener),
     skipWaiting: () => undefined,
-    clients: { claim: async () => undefined, matchAll: async () => [], openWindow },
+    navigator: { userAgent },
+    clients: { claim: async () => undefined, matchAll: async () => windows, openWindow },
     registration: { showNotification },
   } as unknown as WorkerScope;
   installPocketWorker(scope, store);
@@ -299,5 +300,24 @@ describe('Push to phone', () => {
 
     await worker.click({ url: 'javascript:alert(1)' });
     expect(worker.openWindow).toHaveBeenLastCalledWith('/');
+  });
+
+  describe('on iOS, hands the page to Pocket, which alone can send it to Safari', () => {
+    const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 26_1 like Mac OS X) AppleWebKit/605.1.15';
+
+    it('in a fragment on a new window', async () => {
+      const worker = await harness(IPHONE);
+      await worker.click({ url: 'http://192.168.1.5:5173/a?b=1' });
+      expect(worker.openWindow).toHaveBeenLastCalledWith(`/#open=${encodeURIComponent('http://192.168.1.5:5173/a?b=1')}`);
+    });
+
+    it('in a message to an open window, which it focuses', async () => {
+      const window = { postMessage: vi.fn(), focus: vi.fn(async () => undefined) };
+      const worker = await harness(IPHONE, [window]);
+      await worker.click({ url: 'http://192.168.1.5:5173/' });
+      expect(window.postMessage).toHaveBeenCalledWith({ pushedPage: 'http://192.168.1.5:5173/' });
+      expect(window.focus).toHaveBeenCalled();
+      expect(worker.openWindow).not.toHaveBeenCalled();
+    });
   });
 });
