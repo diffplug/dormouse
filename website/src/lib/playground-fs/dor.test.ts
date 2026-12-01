@@ -124,16 +124,17 @@ describe("playground dor __view-*", () => {
     expect(onExit).toHaveBeenCalledWith(0);
   });
 
-  it("asks for a Markdown page's state before announcing it, and writes its position as it stops", async () => {
-    const requests = answerControl({ payload: '{"v":1,"state":{"mode":"source","top":12}}', fragment: "setup" });
+  it("takes a Markdown page's state from its first request, asking nothing, and writes its position as it stops", async () => {
+    const requests = answerControl({ payload: '{"v":1,"state":{"mode":"source","top":99}}' });
     const { program, onExit, viewers, output } = harness(["__view-file", "README.md"]);
     program.start();
     await vi.waitFor(() => expect(output()).toContain("\x1b]367;serve;"));
-    expect(requests).toMatchObject([{ surfaceId: "t", method: "surface.tool", params: { rehydrate: true } }]);
+    expect(requests).toEqual([]);
     const token = /"path":"\/playground-fs\/([^/]+)\//.exec(output())![1];
-    const request = (method: string, route: string, body?: unknown) => viewers.handle(token, {
-      method, route, search: "", contentType: "application/json", body: new Blob(body === undefined ? [] : [JSON.stringify(body)]),
+    const request = (method: string, route: string, body?: unknown, search = "") => viewers.handle(token, {
+      method, route, search, contentType: "application/json", body: new Blob(body === undefined ? [] : [JSON.stringify(body)]),
     });
+    await request("GET", "view", undefined, `?rehydrate=${encodeURIComponent('{"v":1,"state":{"mode":"source","top":12},"fragment":"setup"}')}`);
     expect(JSON.parse((await request("GET", "source"))!.body as string).reading).toEqual({ position: { mode: "source", top: 12 }, fragment: "setup" });
     await request("POST", "position", { mode: "rich-text", top: 80 });
     program.handleInput("\x03");

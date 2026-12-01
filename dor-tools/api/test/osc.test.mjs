@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { dehydrateSequence, DEHYDRATE_ENV, openSequence, parseToolAnnounce, parseToolDehydrate, parseToolOpen, parseToolSaveReply, parseToolState, readDehydrated, serveSequence, stateSequence, TOOL_PAYLOAD_LIMIT, TOOL_SAVE_REPLY_LIMIT, toolSaveReply } from '../dist/osc.js';
+import { dehydrateSequence, DEHYDRATE_ENV, openSequence, parseToolAnnounce, parseToolDehydrate, parseToolOpen, parseToolSaveReply, parseToolState, readDehydrated, REHYDRATE_PARAM, rehydrateUrl, serveSequence, stateSequence, TOOL_PAYLOAD_LIMIT, TOOL_SAVE_REPLY_LIMIT, toolSaveReply } from '../dist/osc.js';
 
 const serve = payload => `serve;${JSON.stringify(payload)}`;
 /** What a host's parser receives: the sequence without `ESC ] 367 ;` and its terminator. */
@@ -283,5 +283,27 @@ describe('save', () => {
     for (const dirty of ['false', 0, null, undefined]) assert.throws(() => toolSaveReply({ dirty }), TypeError);
     assert.throws(() => toolSaveReply({ dirty: true, error: 3 }), TypeError);
     assert.throws(() => toolSaveReply({ dirty: true, error: 'é'.repeat(TOOL_SAVE_REPLY_LIMIT / 2) }), RangeError);
+  });
+});
+
+describe('rehydrateUrl', () => {
+  const held = url => JSON.parse(new URL(url).searchParams.get(REHYDRATE_PARAM));
+  test('adds the held state and heading as one parameter, as `dor tool --rehydrate` prints them', () => {
+    const payload = '{"v":1,"state":{"mode":"source","top":12}}';
+    const url = rehydrateUrl('http://127.0.0.1:5/cap/view', { payload, fragment: 'set up' });
+    assert.match(url, /^http:\/\/127\.0\.0\.1:5\/cap\/view\?rehydrate=[^&#]+$/);
+    assert.deepEqual(held(url), { v: 1, state: { mode: 'source', top: 12 }, fragment: 'set up' });
+    assert.deepEqual(held(rehydrateUrl('http://127.0.0.1:5/', { fragment: 'h' })), { v: 1, fragment: 'h' });
+    assert.deepEqual(held(rehydrateUrl('http://127.0.0.1:5/', { payload })), { v: 1, state: { mode: 'source', top: 12 } });
+  });
+  test('appends to an existing query with &, before a hash, leaving the query as spelled', () => {
+    const url = rehydrateUrl('http://127.0.0.1:5/cap/view?a=%20b+c#top', { fragment: 'h' });
+    assert.match(url, /^http:\/\/127\.0\.0\.1:5\/cap\/view\?a=%20b\+c&rehydrate=[^&#]+#top$/);
+    assert.deepEqual(held(url), { v: 1, fragment: 'h' });
+  });
+  test('leaves the URL alone when it holds nothing usable', () => {
+    for (const held of [{}, { payload: 'not json' }, { payload: '[1]' }]) {
+      assert.equal(rehydrateUrl('http://127.0.0.1:5/x', held), 'http://127.0.0.1:5/x', JSON.stringify(held));
+    }
   });
 });

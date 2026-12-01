@@ -265,10 +265,12 @@ describe('rehydrateTool', () => {
     await vi.advanceTimersByTimeAsync(200);
   }
 
-  it('spawns a fresh shell with the payload, in the run directory, and types the command at its prompt', async () => {
+  it('spawns a fresh shell in the run directory, holds the payload for its first page load, and types the command at its prompt', async () => {
     const lath = await reaped();
     expect(rehydrateTool(lath, ID)).toEqual({ command: COMMAND, cwd: '/repo' });
-    expect(spawns.at(-1)).toMatchObject({ dehydrate: PAYLOAD, cwd: '/repo' });
+    expect(spawns.at(-1)).toMatchObject({ cwd: '/repo' });
+    expect(spawns.at(-1)?.dehydrate).toBeUndefined();
+    expect(lath.getMeta(ID)?.params?.toolRehydrate).toEqual({ payload: PAYLOAD });
     expect(registry.get(ID)?.exited).toBe(false);
     await prompt();
     expect(writes).toEqual([`${COMMAND}\r`]);
@@ -288,6 +290,7 @@ describe('rehydrateTool', () => {
     const lath = await reaped({}, null);
     rehydrateTool(lath, ID);
     expect(spawns.at(-1)?.dehydrate).toBeUndefined();
+    expect(lath.getMeta(ID)?.params?.toolRehydrate).toBeUndefined();
   });
 
   it('re-quotes an argument-list command for the shell it gets', async () => {

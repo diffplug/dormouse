@@ -20,7 +20,7 @@ import { listenerUrlsByPort } from './port-url';
 import { openPortsByTerminal } from './surface-ports';
 import { getToolAnnounce, subscribeToToolAnnounces } from '../../lib/tool-announce-store';
 import { forgetToolReports } from '../../lib/tool-events';
-import { validToolServePath } from '@dor-tools/api/osc';
+import { rehydrateUrl, validToolServePath } from '@dor-tools/api/osc';
 import { closeBrowserSurface } from './agent-browser-surface-controller';
 import type { LathWallEngine } from './lath-wall-engine';
 import type { DooredItem } from './wall-types';
@@ -48,6 +48,16 @@ type ToolLeaf = { id: string; params: Record<string, unknown> };
 function toolNameFromParams(params: Record<string, unknown>): string | null {
   const name = params.toolName;
   return typeof name === 'string' ? name : null;
+}
+
+/** The state a reap or a navigation holds for a Tool's next run, until its
+ *  first load or `dor tool --rehydrate` spends it. */
+export function toolRehydrateFromParams(params: Record<string, unknown> | undefined): { payload?: string; fragment?: string } | null {
+  const held = params?.toolRehydrate as { payload?: unknown; fragment?: unknown } | undefined;
+  if (!held || typeof held !== 'object') return null;
+  const payload = typeof held.payload === 'string' ? held.payload : undefined;
+  const fragment = typeof held.fragment === 'string' ? held.fragment : undefined;
+  return payload === undefined && fragment === undefined ? null : { payload, fragment };
 }
 
 /** Every Tool leaf this Wall owns, visible or Doored. */
@@ -267,8 +277,12 @@ export function useToolServing({
         // binds the session once it is up; until then the pane shows the
         // destination and Workspace transfer waits (docs/specs/dor-browser.md
         // -> "Browser Connection").
-        const url = new URL(announcedPath, entry.url).href;
+        // A state held for this run (a reap's payload, a navigation's entry
+        // and heading) rides its first load alone, and is spent here.
+        const held = toolRehydrateFromParams(lath.getMeta(leaf.id)?.params);
+        const url = held ? rehydrateUrl(new URL(announcedPath, entry.url).href, held) : new URL(announcedPath, entry.url).href;
         lath.store.updateParams(leaf.id, {
+          ...(held ? { toolRehydrate: undefined } : {}),
           ...(leaf.params.toolRender === 'agent-browser-screencast' || leaf.params.toolRender === 'playwright-screencast'
             ? toolBrowserLaunchParams(leaf.id, leaf.params, url, leaf.params.toolRender === 'playwright-screencast' ? 'playwright' : 'agent-browser')
             : { url, renderMode: 'iframe' }),

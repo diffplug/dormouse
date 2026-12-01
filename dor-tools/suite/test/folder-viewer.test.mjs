@@ -309,7 +309,7 @@ test('no route returns file contents', async () => {
  * `names`, or whose directories list as `listings` maps them. Each select or
  * activate it sends waits in `posts` until the test settles it; view-state
  * reports land in `states`, and `saved` answers its restore. */
-async function runPage(names, { listings = null, saved = null, listRequest = null } = {}) {
+async function runPage(names, { listings = null, saved = null, listRequest = null, href = 'http://127.0.0.1:1/cap/' } = {}) {
   class Element {
     constructor() { this.children = []; this.style = {}; this.classList = { toggle() {} }; this.handlers = {}; this.attributes = {}; }
     setAttribute(name, value) { this.attributes[name] = value; }
@@ -346,10 +346,13 @@ async function runPage(names, { listings = null, saved = null, listRequest = nul
         .then(entries => answer({ entries, truncated: false }));
   };
   // The page's own inline script; the tooltip's loads from `assets/`.
-  runInNewContext(/<script>([\s\S]*?)<\/script>/.exec(folderViewerPage(root))[1], { document, fetch, setTimeout, clearTimeout });
+  const replaced = [];
+  const history = { state: null, replaceState: (_state, _title, url) => { replaced.push(url); } };
+  runInNewContext(/<script>([\s\S]*?)<\/script>/.exec(folderViewerPage(root))[1], { document, fetch, setTimeout, clearTimeout, URL, location: { href }, history });
   await settle();
   const tree = elements.tree.handlers;
   return {
+    replaced,
     items, created, elements, states,
     visibleNames: (group = elements.tree) => group.children.map(li => li.children[0].children.at(-1).textContent),
     posts, sent: () => posts.map(post => post.sent),
@@ -474,6 +477,12 @@ test('keeps the view the page reports, as relative paths only, and serves it bac
   assert.equal((await post(viewer, 'state', reported, { Origin: 'http://evil.test' })).status, 403);
 });
 
+test('the page forgets the state its first load was handed from its address, keeping the rest', async () => {
+  const handed = await runPage(['a.txt'], { href: 'http://127.0.0.1:1/cap/?x=%20y&rehydrate=%7B%7D#top' });
+  assert.deepEqual(handed.replaced, ['http://127.0.0.1:1/cap/?x=%20y#top']);
+  assert.deepEqual((await runPage(['a.txt'], { href: 'http://127.0.0.1:1/cap/?x=1' })).replaced, []);
+});
+
 test('starts from the view a rehydrate hands it', async () => {
   const initial = readFolderViewState({ expanded: ['src'], selected: null, showIgnored: true });
   const viewer = await startFolderViewer(root, { open: async () => ({ ok: true, status: 'sent' }), initial });
@@ -526,11 +535,16 @@ test('a real viewer declares itself safe to stop, writes its view on Ctrl+C, and
   assert.ok(payload, first.output());
   assert.deepEqual(readDehydrated(payload), view);
 
-  // Rehydrated: the view it was handed; anything else it cannot read starts collapsed.
-  for (const [dehydrate, expected] of [[payload, view], ['garbage', null], ['', null]]) {
-    const next = viewerProcess(root, { DORMOUSE_DEHYDRATE: dehydrate });
+  // Rehydrated: the view its page's first request was handed; anything else
+  // it cannot read starts collapsed, and so does a later request's.
+  const handed = (path, held) => `${path}?rehydrate=${encodeURIComponent(held)}`;
+  for (const [first, expected] of [[handed, view], [path => handed(path, 'garbage'), null], [path => `${path}?rehydrate=`, null], [path => path, null]]) {
+    const next = viewerProcess(root, { DORMOUSE_DEHYDRATE: payload });
     const announced = await next.announced;
-    const state = await call({ port: announced.port, path: announced.path }, `${announced.path}state`);
+    const page = { port: announced.port, path: announced.path };
+    assert.equal((await call(page, first(announced.path, payload))).status, 200);
+    assert.equal((await call(page, handed(announced.path, payload))).status, 200);
+    const state = await call(page, `${announced.path}state`);
     assert.deepEqual(JSON.parse(state.body), expected);
     next.child.kill('SIGINT');
     await next.exited;

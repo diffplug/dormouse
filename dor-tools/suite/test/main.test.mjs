@@ -60,22 +60,23 @@ test('wrong arguments print a usage line and exit non-zero', () => {
   }
 });
 
-test('a Markdown file asks the dor on PATH for its state, and opens without one', { timeout: 20_000, skip: process.platform === 'win32' }, async () => {
+test('a Markdown file takes its state from its page, never from the dor on PATH', { timeout: 20_000, skip: process.platform === 'win32' }, async () => {
   const target = join(base, 'notes.md');
   await writeFile(target, '# Notes\n');
   const bin = join(base, 'bin');
   await mkdir(bin);
-  // Records how it was asked, and answers as `dor tool --rehydrate` does.
-  await writeFile(join(bin, 'dor'), `#!/bin/sh\nprintf '%s' "$*" > "$0.args"\nprintf '%s\\n' '{"v":1,"fragment":"setup"}'\n`);
+  // Records whether it was asked.
+  await writeFile(join(bin, 'dor'), `#!/bin/sh\nprintf '%s' "$*" > "$0.args"\nprintf '%s\\n' '{"v":1,"fragment":"asked"}'\n`);
   await chmod(join(bin, 'dor'), 0o755);
-  const reading = async ({ port, path }) => (await (await fetch(`http://127.0.0.1:${port}${path.replace(/view$/, 'source')}`)).json()).reading;
-  for (const [env, expected] of [[{ PATH: bin }, { fragment: 'setup' }], [{}, {}]]) {
-    const { child, exited, serve } = await announce(['file', target], env);
+  const url = ({ port, path }, route) => `http://127.0.0.1:${port}${path.replace(/view$/, route)}`;
+  for (const [query, expected] of [[`?rehydrate=${encodeURIComponent('{"v":1,"fragment":"setup"}')}`, { fragment: 'setup' }], ['', {}]]) {
+    const { child, exited, serve } = await announce(['file', target], { PATH: bin });
     try {
-      assert.deepEqual(await reading(serve), expected);
+      assert.equal((await fetch(url(serve, `view${query}`))).status, 200);
+      assert.deepEqual((await (await fetch(url(serve, 'source'))).json()).reading, expected);
       child.kill('SIGINT');
       await exited;
     } finally { child.kill(); }
   }
-  assert.equal(await readFile(join(bin, 'dor.args'), 'utf8'), 'tool --rehydrate');
+  await assert.rejects(readFile(join(bin, 'dor.args'), 'utf8'), { code: 'ENOENT' });
 });

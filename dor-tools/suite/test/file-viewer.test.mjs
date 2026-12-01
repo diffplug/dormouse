@@ -434,13 +434,12 @@ test('a PNG or JPEG whose header declares more pixels than the editor takes open
   }
 });
 
-/** Runs `runFileViewer` on `file` in a child, as `dor __view-file` does, with
- * `env` and an `ask` answering `asked`; resolves once it announces. */
-async function runViewer(file, { env = {}, asked } = {}) {
+/** Runs `runFileViewer` on `file` in a child, as `dor __view-file` does,
+ * with `env`; resolves once it announces. */
+async function runViewer(file, { env = {} } = {}) {
   const dist = name => JSON.stringify(pathToFileURL(join(import.meta.dirname, '../dist', name)).href);
-  const ask = asked === undefined ? '' : `, async () => ${JSON.stringify(asked)}`;
   const script = `const { runFileViewer } = await import(${dist('runtime.js')}); const { fileViewerFormat } = await import(${dist('file-viewer-format.js')});`
-    + ` process.stdout.write(await runFileViewer(${JSON.stringify(file)}, fileViewerFormat${ask}));`;
+    + ` process.stdout.write(await runFileViewer(${JSON.stringify(file)}, fileViewerFormat));`;
   const child = spawn(process.execPath, ['--input-type=module', '-e', script], { env: { ...process.env, DORMOUSE_DEHYDRATE: '', ...env }, stdio: ['ignore', 'pipe', 'inherit'] });
   const run = { child, output: '', exited: once(child, 'exit') };
   child.stdout.on('data', chunk => { run.output += chunk; });
@@ -463,25 +462,41 @@ test('a real file viewer declares itself safe to stop, and writes a payload hold
   } finally { run.child.kill(); }
 });
 
-test('a Markdown viewer hands its page what it was asked for, and writes the last position the page reported as its payload', { timeout: 10_000 }, async () => {
+/** The page's first load as a host opens it, `rehydrate` carrying `held`. */
+const handed = (path, held) => `${path}${path.includes('?') ? '&' : '?'}rehydrate=${encodeURIComponent(held)}`;
+
+test('a Markdown viewer takes its position and heading from its first page request, and writes the last position the page reported as its payload', { timeout: 10_000 }, async () => {
   const file = join(root, 'notes.md');
   await writeFile(file, '# Notes\n');
   const reading = async ({ port, path }) => JSON.parse((await get({ port }, path.replace(/view$/, 'source'))).body).reading;
-  const asked = await runViewer(file, { asked: '{"v":1,"state":{"mode":"source","top":12},"fragment":"setup"}\n' });
+  // The environment no longer reaches the built-in viewers.
+  const navigated = await runViewer(file, { env: { DORMOUSE_DEHYDRATE: '{"v":1,"state":{"mode":"source","top":999}}' } });
   let payload;
   try {
-    assert.deepEqual(await reading(asked.serve), { position: { mode: 'source', top: 12 }, fragment: 'setup' });
-    assert.equal((await post({ port: asked.serve.port, path: asked.serve.path }, 'position', { mode: 'rich-text', top: 300 })).status, 200);
-    asked.child.kill('SIGINT');
-    await asked.exited;
-    payload = payloadOf(asked.output);
+    const viewer = { port: navigated.serve.port };
+    assert.equal((await get(viewer, handed(navigated.serve.path, '{"v":1,"state":{"mode":"source","top":12},"fragment":"setup"}'))).status, 200);
+    assert.deepEqual(await reading(navigated.serve), { position: { mode: 'source', top: 12 }, fragment: 'setup' });
+    // Only the first request hands anything: a reload carrying the parameter again changes nothing.
+    assert.equal((await get(viewer, handed(navigated.serve.path, '{"v":1,"fragment":"elsewhere"}'))).status, 200);
+    assert.deepEqual(await reading(navigated.serve), { position: { mode: 'source', top: 12 }, fragment: 'setup' });
+    assert.equal((await post({ port: navigated.serve.port, path: navigated.serve.path }, 'position', { mode: 'rich-text', top: 300 })).status, 200);
+    navigated.child.kill('SIGINT');
+    await navigated.exited;
+    payload = payloadOf(navigated.output);
     assert.deepEqual(JSON.parse(payload), { v: 1, state: { mode: 'rich-text', top: 300 } });
-  } finally { asked.child.kill(); }
-  // After a reap the payload comes back in the environment, and nothing is asked.
-  const reaped = await runViewer(file, { env: { DORMOUSE_DEHYDRATE: payload }, asked: '{"v":1,"fragment":"elsewhere"}' });
+  } finally { navigated.child.kill(); }
+  // After a reap the payload comes back the same way, beside the page's own query.
+  const reaped = await runViewer(file);
   try {
+    assert.equal((await get({ port: reaped.serve.port }, handed(`${reaped.serve.path}?x=1`, payload))).status, 200);
     assert.deepEqual(await reading(reaped.serve), { position: { mode: 'rich-text', top: 300 } });
   } finally { reaped.child.kill(); }
+  // A first load without it opens at the top.
+  const plain = await runViewer(file);
+  try {
+    assert.equal((await get({ port: plain.serve.port }, plain.serve.path)).status, 200);
+    assert.deepEqual(await reading(plain.serve), {});
+  } finally { plain.child.kill(); }
 });
 
 test('a Markdown viewer keeps only a bounded position its own page reports', async () => {

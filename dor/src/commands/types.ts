@@ -767,7 +767,7 @@ export interface CliHost {
  * import fails dor's build; `loadBuiltinViewers` imports the staged
  * `builtin/runtime.js` beside `dor.js` instead. */
 export interface BuiltinViewers {
-  runFileViewer(file: string, formatOf: (path: string) => FileFormat | null, ask?: () => Promise<string | null>): Promise<string>;
+  runFileViewer(file: string, formatOf: (path: string) => FileFormat | null): Promise<string>;
   runFolderViewer(dir: string): Promise<string>;
   runErrorViewer(target: string, message: string): Promise<string>;
 }

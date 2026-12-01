@@ -13,7 +13,7 @@ import {
 import { parse, postprocess, preprocess } from 'micromark';
 import { CONTROLS, HttpError, parseJsonBody, pathSegments, SAVE_POLL_ROUTE, type SavePages } from '@dor-tools/scaffold/shared';
 import { markdownLink } from './markdown-links.js';
-import { readDehydrated, validToolFragment } from '@dor-tools/api/osc';
+import { readDehydrated, REHYDRATE_PARAM, validToolFragment } from '@dor-tools/api/osc';
 
 export const TEXT_BOUND: SizeBound = { limit: 8 * 1024 * 1024, message: 'Text files are limited to 8 MiB.' };
 /** The longest Markdown text, in UTF-16 units, that `markdownEditing` parses:
@@ -80,8 +80,9 @@ function readMarkdownPosition(value: unknown): MarkdownPosition | null {
  * heading its link named. The page's reports replace the position. */
 export interface Reading { position?: MarkdownPosition; fragment?: string }
 
-/** What a run was handed, as `DORMOUSE_DEHYDRATE` carries it or `dor tool
- * --rehydrate` prints it: a reading position, and the heading a link named. */
+/** What a run was handed, as its first page request's `rehydrate` parameter
+ * (`rehydrateParam`) carries it: a reading position, and the heading a link
+ * named. `DORMOUSE_DEHYDRATE` and `dor tool --rehydrate` spell it alike. */
 export function readReading(value: string | undefined): Reading {
   const position = readMarkdownPosition(readDehydrated(value));
   let fragment: unknown;
@@ -301,6 +302,9 @@ export function editorRoutes({ kind, file, name, store, pages, openLink, reading
   /** The image editor's own document's type. */
   const imageType = kind === 'image' ? editableImageType(file) : undefined;
   let saving = false;
+  /** Whether the page has been asked for: only its first request carries what
+   * the host handed this run (`rehydrateParam`). */
+  let viewed = false;
   /** One save at a time per editor. */
   const save = async <T>(write: () => Promise<T>): Promise<T> => {
     if (saving) throw new HttpError(409, 'Another save is in progress.');
@@ -369,6 +373,8 @@ export function editorRoutes({ kind, file, name, store, pages, openLink, reading
       return json(await save(() => saveText(store, file, text, version)));
     }
     if (route === 'view') {
+      if (!viewed && reading) Object.assign(reading, readReading(request.query.get(REHYDRATE_PARAM) ?? undefined));
+      viewed = true;
       const page = kind === 'image' ? imagePage : kind === 'markdown' && await opensRich(store, file) ? markdownPage : editorPage;
       return { body: page(name), type: 'text/html; charset=utf-8' };
     }
