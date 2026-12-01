@@ -116,20 +116,50 @@ export type Buy = { onBuy: (tier: Tier) => void; href: (tier: Tier) => string | 
 /**
  * The homepage download buttons' peek (`DownloadButton` in
  * website/src/pages/Home.tsx): on hover or focus the face tips on one top
- * corner and a dormouse looks out from behind the other. The face is painted
- * opaque in the card's own tint, so the mouse stays hidden until it peeks.
+ * corner and a dormouse looks out from behind the other. `dance` is the
+ * founding button's: the face stays level and two dormice come up, one at
+ * each corner, and dance (`dormouse-dance` in lib/src/site/site.css) while
+ * the pointer stays. The face is painted opaque in the card's own tint, so a
+ * mouse stays hidden until it peeks; all of it holds still for readers who
+ * ask for less motion.
  */
+const LIFT = "group-hover:-translate-y-4 group-focus-visible:-translate-y-4";
+// Over a level face the dancers rise further, so their heads clear the edge, not just their ears.
+const DANCE = "group-hover:-translate-y-6 group-focus-visible:-translate-y-6 group-hover:animate-[dormouse-dance_0.6s_ease-in-out_infinite] motion-reduce:group-hover:animate-none";
+const AT_LEFT = "left-3 -rotate-6 group-hover:-rotate-12 group-focus-visible:-rotate-12 motion-reduce:group-hover:-rotate-6 motion-reduce:group-focus-visible:-rotate-6";
+const AT_RIGHT = "right-3 rotate-6 group-hover:rotate-12 group-focus-visible:rotate-12 motion-reduce:group-hover:rotate-6 motion-reduce:group-focus-visible:rotate-6";
 const PEEK = {
-  left: {
-    face: "origin-top-right group-hover:-rotate-[1.5deg] group-focus-visible:-rotate-[1.5deg]",
-    mouse: "left-3 -rotate-6 group-hover:-rotate-12 group-focus-visible:-rotate-12 motion-reduce:group-hover:-rotate-6 motion-reduce:group-focus-visible:-rotate-6",
-  },
-  right: {
-    face: "origin-top-left group-hover:rotate-2 group-focus-visible:rotate-2",
-    mouse: "right-3 rotate-6 group-hover:rotate-12 group-focus-visible:rotate-12 motion-reduce:group-hover:rotate-6 motion-reduce:group-focus-visible:rotate-6",
-  },
+  left: { face: "origin-top-right group-hover:-rotate-[1.5deg] group-focus-visible:-rotate-[1.5deg]", mice: [`${AT_LEFT} ${LIFT}`] },
+  right: { face: "origin-top-left group-hover:rotate-2 group-focus-visible:rotate-2", mice: [`${AT_RIGHT} ${LIFT}`] },
+  dance: { face: "", mice: [`${AT_LEFT} ${DANCE}`, `${AT_RIGHT} ${DANCE} [animation-delay:-0.3s]`] },
 } as const;
 const PEEK_EASE = "transition-transform duration-200 ease-[cubic-bezier(0.25,1,0.5,1)] motion-reduce:transition-none";
+
+/** The class for a link or button that holds a {@link Peek}. */
+const PEEK_HOST_CLASS =
+  "group relative isolate block w-full rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--docs-accent)]";
+
+/** A button face with its dormice behind it, inside a {@link PEEK_HOST_CLASS} link or button. */
+function Peek({ peek, button, children }: { peek: keyof typeof PEEK; button: string; children: ReactNode }) {
+  return (
+    <>
+      {PEEK[peek].mice.map((mouse) => (
+        <img
+          key={mouse}
+          src={tinyIconUrl}
+          alt=""
+          aria-hidden="true"
+          className={`pointer-events-none absolute top-1.5 z-0 size-6 ${PEEK_EASE} motion-reduce:group-hover:translate-y-0 motion-reduce:group-focus-visible:translate-y-0 ${mouse}`}
+        />
+      ))}
+      <span
+        className={`relative z-10 block rounded-md bg-[color-mix(in_srgb,var(--color-text)_4%,var(--color-bg))] ${PEEK_EASE} motion-reduce:group-hover:rotate-0 motion-reduce:group-focus-visible:rotate-0 ${PEEK[peek].face}`}
+      >
+        <span className={button}>{children}</span>
+      </span>
+    </>
+  );
+}
 
 /**
  * "Buy" plus what it buys on the label a screen reader reads, since it hears
@@ -137,28 +167,13 @@ const PEEK_EASE = "transition-transform duration-200 ease-[cubic-bezier(0.25,1,0
  */
 function BuyButton({ tier, label, buy, lead = false, peek }: { tier: Tier; label: string; buy: Buy; lead?: boolean; peek: keyof typeof PEEK }) {
   const href = buy.href(tier);
-  const className = "group relative isolate block w-full rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--docs-accent)]";
-  const face = (
-    <>
-      <img
-        src={tinyIconUrl}
-        alt=""
-        aria-hidden="true"
-        className={`pointer-events-none absolute top-1.5 z-0 size-6 ${PEEK_EASE} group-hover:-translate-y-4 group-focus-visible:-translate-y-4 motion-reduce:group-hover:translate-y-0 motion-reduce:group-focus-visible:translate-y-0 ${PEEK[peek].mouse}`}
-      />
-      <span
-        className={`relative z-10 block rounded-md bg-[color-mix(in_srgb,var(--color-text)_4%,var(--color-bg))] ${PEEK_EASE} motion-reduce:group-hover:rotate-0 motion-reduce:group-focus-visible:rotate-0 ${PEEK[peek].face}`}
-      >
-        <span className={lead ? siteButton({ tone: "primary" }) : ACTION_CLASS}>{label}</span>
-      </span>
-    </>
-  );
+  const face = <Peek peek={peek} button={lead ? siteButton({ tone: "primary" }) : ACTION_CLASS}>{label}</Peek>;
   return href ? (
-    <a href={href} onClick={() => buy.onBuy(tier)} aria-label={`Buy ${tier.name}`} className={className}>
+    <a href={href} onClick={() => buy.onBuy(tier)} aria-label={`Buy ${tier.name}`} className={PEEK_HOST_CLASS}>
       {face}
     </a>
   ) : (
-    <button type="button" onClick={() => buy.onBuy(tier)} aria-label={`Buy ${tier.name}`} className={className}>
+    <button type="button" onClick={() => buy.onBuy(tier)} aria-label={`Buy ${tier.name}`} className={PEEK_HOST_CLASS}>
       {face}
     </button>
   );
@@ -361,7 +376,7 @@ function FoundingCard({ tier, cohort, buy }: { tier: Tier; cohort: Cohort; buy: 
       }
       price={<Price tier={tier} />}
       below="For as long as you stay subscribed"
-      action={<BuyButton tier={tier} label="Become a founder" buy={buy} lead peek="left" />}
+      action={<BuyButton tier={tier} label="Become a founder" buy={buy} lead peek="dance" />}
       footnote="30-day refund"
     >
       <Includes
@@ -405,9 +420,9 @@ export function PlanCards({
           to={to}
           action={
             free ? (
-              <a {...to(free.path)} className={ACTION_CLASS}>{free.label}</a>
+              <a {...to(free.path)} className={PEEK_HOST_CLASS}><Peek peek="left" button={ACTION_CLASS}>{free.label}</Peek></a>
             ) : (
-              <a href={`${sitePath("/")}#download`} className={ACTION_CLASS}>Download</a>
+              <a href={`${sitePath("/")}#download`} className={PEEK_HOST_CLASS}><Peek peek="left" button={ACTION_CLASS}>Download</Peek></a>
             )
           }
           footnote={free?.footnote ?? "Win/Mac/Linux or VS Code"}

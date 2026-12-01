@@ -144,3 +144,25 @@ body.docs-themed {
     animation: none;
   }
 }
+
+/* The founding buy button's two dormice, while the pointer stays on it: a hop
+   and a sway, on `rotate` and `transform` so the peek's own `translate`
+   (Tailwind's) still lifts them into view. The plan cards apply it on hover,
+   and never for readers who ask for less motion. */
+@keyframes dormouse-dance {
+  0%,
+  100% {
+    rotate: -14deg;
+    transform: translateY(0);
+  }
+  25% {
+    transform: translateY(-3px);
+  }
+  50% {
+    rotate: 14deg;
+    transform: translateY(0);
+  }
+  75% {
+    transform: translateY(-3px);
+  }
+}
