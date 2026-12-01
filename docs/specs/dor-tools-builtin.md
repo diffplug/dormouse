@@ -9,8 +9,8 @@
 - **Must stage the runtime and its adjacent `viewer` assets together under `dor/dist/builtin`**. Both hosts copy that tree with the CLI.
 - **Must keep `file-viewer-format`, the page builders (`editor-page`, `folder-viewer-page`, `error-viewer-page`) with their CSPs, and `editor-routes` with its imports free of Node runtime dependencies**: lib's renderer and host modules import the first, the website playground serves the pages and answers the editor routes (`docs/specs/tutorial.md` → Playground filesystem), and every build of lib source maps `dor-tools-builtin/*` to this package's `src`, as it maps `dor/*`. `dor-tools-builtin/test/browser-shared.test.mjs` bundles them for a browser.
 - **Must load the runtime only for valid `__view-*` invocations, in the launcher's process**; other CLI commands never load the viewer implementation.
-- **Must speak the Tool protocol through `dor-tools-lib`** (`docs/specs/dor-tools-lib.md`).
-- **Must declare `file`, `code`, and `folder` in the package's own `dormouse.yml`, each running the built `dist/main.js` on `$TARGET` as the matching `__view-*` entry does**, so a built copy runs from its folder as user Tools (`dor-tools-builtin/README.md`). Neither file is staged.
+- **Must speak the Tool protocol through `dor-tools-lib`** (`docs/specs/dor-tools-lib.md`), **the one workspace package it depends on** (rationale).
+- **Must declare `file`, `code`, and `folder` in the package's own `dormouse.yml`, each running the built `dist/main.js` on `$TARGET` as the matching `__view-*` entry does**, so a built copy runs from its folder as user Tools (`dor-tools-builtin/README.md`). Neither file is staged. A copy runs `dor tool --rehydrate` from an absolute `PATH` directory, never the working directory, **on Windows as the launcher does: the absolute `DORMOUSE_NODE` on `DORMOUSE_CLI_JS`, or nothing** (`docs/specs/dor-cli.md` → Bundling And PATH).
 
 Source of truth: `dor-tools-builtin/scripts/build.mjs`; `dor/scripts/stage-builtins.mjs`; `loadBuiltinViewers` in `dor/src/node-host.ts`; `dor-tools-builtin/dormouse.yml`; `dor-tools-builtin/src/main.ts`. Tests: `dor/test/builtin-viewers.test.mjs`; `dor-tools-builtin/test/main.test.mjs`.
 
@@ -98,6 +98,7 @@ Source of truth: `BUILTIN_HANDLERS` in `dor-tools-builtin/src/file-viewer-format
 `builtin:folder`, the default folder viewer (`docs/specs/dor-tool.md` → Folders), is a Tool-owned `dor` process, titled as in [File viewer](#file-viewer):
 
 - **Must list names and entry types only, lazily loading expanded directories, and never serve file contents** (rationale).
+- **Must flag what a directory's `.gitignore` files ignore, read afresh per listing** from the nearest directory at or above it holding a `.git` entry (else the root) down to it, applied as git applies them; **only a regular file of at most 64 KiB, never through a link, its lines past 1,024 characters skipped.** Unlike git, it reads no `.git/info/exclude` or global excludes file, and can flag a tracked file (rationale).
 - **Must compact a directory whose only entry is a directory into a slash-separated row**, up to 32 levels per listing; hidden/ignored entries count as siblings. Never compact through a symlink child.
 - **Must refresh expanded directories and ignore superseded results or errors**, preserving the select/activate contract through Refresh and Collapse all.
 - **Must read at most 100,000 names and retain at most 5,000 entries before following symlinks.**

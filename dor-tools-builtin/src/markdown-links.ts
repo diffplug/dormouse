@@ -1,6 +1,5 @@
 import { validToolFragment } from 'dor-tools-lib/osc';
-import { isUncOrDevicePath } from 'dor-lib-common/browser-providers';
-import { CONTROLS, DRIVE } from './file-viewer-format.js';
+import { CONTROLS, DRIVE, isUncOrDevicePath } from './file-viewer-format.js';
 
 const SCHEME = /^[a-z][a-z\d+.-]*:/i;
 

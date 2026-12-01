@@ -2796,6 +2796,15 @@
       ]
     },
     {
+      "name": "ignore",
+      "license": "MIT",
+      "author": "kael",
+      "homepage": "https://github.com/kaelzhang/node-ignore",
+      "versions": [
+        "7.0.17"
+      ]
+    },
+    {
       "name": "import-meta-resolve",
       "license": "MIT",
       "author": "Titus Wormer <tituswormer@gmail.com> (https://wooorm.com)",
