@@ -497,6 +497,36 @@ export function useContextAttempt() {
   return { error, attempt };
 }
 
+/** `select`'s choices, each numbered while it is among the first nine; a choice commits as the
+ *  native list's would, with a change event. */
+function ContextChoices({ select, root, onDone }: { select: HTMLSelectElement; root: RefObject<HTMLDivElement | null>; onDone(): void }) {
+  const [options] = useState(() => Array.from(select.options).filter(option => option.value !== ''));
+  useEffect(() => { root.current?.querySelector<HTMLElement>('button:not(:disabled)')?.focus(); }, [root]);
+  let number = 0;
+  const choose = (option: HTMLOptionElement) => {
+    onDone();
+    select.value = option.value;
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  };
+  return <div className="absolute inset-0 z-10 bg-app-bg/35" onClick={onDone}>
+    <div ref={root} role="dialog" aria-modal="true" aria-label={select.getAttribute('aria-label') ?? undefined} onClick={e => e.stopPropagation()}
+      className={`${POPUP_SURFACE_CLASS} absolute inset-x-3 top-3 flex max-h-[calc(100%-1.5rem)] flex-col overflow-auto p-1`}>
+      {options.map((option, index) => {
+        const group = option.parentElement instanceof HTMLOptGroupElement ? option.parentElement.label : null;
+        const key = !option.disabled && number < 9 ? String(++number) : undefined;
+        const heading = group && (index === 0 || options[index - 1].parentElement !== option.parentElement);
+        return <div key={index} className="contents">
+          {heading && <div className="px-2 pt-1 text-xs text-muted">{group}</div>}
+          <button type="button" data-choice-key={key} disabled={option.disabled} title={option.title || undefined} onClick={() => choose(option)}
+            className={`${ACTION_BOX_CLASS} justify-start text-left disabled:opacity-40 ${SUBTLE_ACTION_COLOR_CLASS} ${SUBTLE_ACTION_INTERACTION_CLASS}`}>
+            <span className="truncate">{option.textContent}</span><KeyHint k={key} />
+          </button>
+        </div>;
+      })}
+    </div>
+  </div>;
+}
+
 /** What a context's content draws with. */
 export interface ContextShellApi {
   /** The edge cut into teeth toward the source, if any. */
@@ -527,6 +557,11 @@ export function ContextShell({ kind, mode, closing = false, origin, placement, k
   // A hidden Workspace keeps its context open, drawing nothing.
   useOccludePaneWebviews(useContext(WorkspaceActiveContext));
   const motionClass = motionIsInstant() ? '' : closing ? 'terminal-context-exit' : 'terminal-context-enter';
+  // A list a key opened, shown in the context: WebKit opens no native picker from a key.
+  const [choosing, setChoosing] = useState<HTMLSelectElement | null>(null);
+  const choicesRoot = useRef<HTMLDivElement>(null);
+  const endChoosing = () => { setChoosing(null); surface.current?.focus({ preventScroll: true }); };
+  const layer = modal ?? (choosing ? { root: choicesRoot, close: endChoosing } : null);
   const surface = useRef<HTMLElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
@@ -565,24 +600,31 @@ export function ContextShell({ kind, mode, closing = false, origin, placement, k
     className={`${motionClass} ${closing ? 'pointer-events-none' : ''} ${properties ? 'relative flex min-h-0 flex-col' : 'absolute inset-0'} font-mono text-sm text-foreground outline-none`}
     onContextMenu={event => event.preventDefault()}
     onKeyDown={event => {
-      if (!modal && ownsKeys?.(event.target as HTMLElement)) return;
-      if (modal && event.key === 'Tab') {
+      if (!layer && ownsKeys?.(event.target as HTMLElement)) return;
+      const steps = layer && (event.key === 'Tab' ? (event.shiftKey ? -1 : 1) : choosing && event.key === 'ArrowDown' ? 1 : choosing && event.key === 'ArrowUp' ? -1 : 0);
+      if (layer && steps) {
         event.preventDefault();
-        stepFocus(Array.from(modal.root.current?.querySelectorAll<HTMLElement>('button:not(:disabled)') ?? []), event.shiftKey ? -1 : 1);
+        stepFocus(Array.from(layer.root.current?.querySelectorAll<HTMLElement>('button:not(:disabled)') ?? []), steps);
       }
-      if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); if (modal) modal.close(); else close(); return; }
+      if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); if (layer) layer.close(); else close(); return; }
+      if (choosing && !modal && contextKeyModifiersOk(event)) {
+        const choice = choicesRoot.current?.querySelector<HTMLButtonElement>(`[data-choice-key="${CSS.escape(event.key)}"]`);
+        if (choice) { event.preventDefault(); event.stopPropagation(); choice.click(); }
+        return;
+      }
       // A list or field keeps its own keys; Escape above still closes.
       if (keysLive && !modal && contextKeyModifiersOk(event) && !isEditableTarget(event.target) && !(event.target instanceof HTMLSelectElement)
-        && surface.current && activateContextKey(surface.current, event.key)) {
+        && surface.current && activateContextKey(surface.current, event.key, setChoosing)) {
         event.preventDefault();
         event.stopPropagation();
       }
     }}>
     <ContextKeysContext.Provider value={keysLive}>
     <div ref={panel} className={`${TERMINAL_CONTEXT_SURFACE_CLASS} ${properties ? 'relative min-h-0' : 'absolute inset-0'} flex flex-col overflow-hidden`}
-      style={{ boxShadow: ELEVATED_PANE_SHADOW, clipPath: shape?.clip, ...teeth && { [`border${SIDE_NAME[teeth]}Width`]: 0 }, ...minHeight && { minHeight } }}>
+      style={{ boxShadow: ELEVATED_PANE_SHADOW, clipPath: shape?.clip, ...teeth && { [`border${SIDE_NAME[teeth]}Width`]: 0 }, ...(minHeight ?? (choosing && DETAIL_MIN_HEIGHT_PX)) && { minHeight: minHeight ?? DETAIL_MIN_HEIGHT_PX } }}>
     <div ref={content} className="terminal-context-content flex min-h-0 flex-1 flex-col">
       {children({ teeth, reach, propertiesStyle, close, holdingFocus, frameActions })}
+      {choosing && <ContextChoices select={choosing} root={choicesRoot} onDone={endChoosing} />}
     </div>
     </div>
     </ContextKeysContext.Provider>

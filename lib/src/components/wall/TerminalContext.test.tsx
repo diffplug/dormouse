@@ -250,6 +250,30 @@ it('confirms the unlabeled path copy with the check alone, keeping its width', a
   expect(copy.textContent).toBe('');
 });
 
+it('shows a list its key opens inside the context, numbered, and commits a choice as the native list would', () => {
+  const press = (key: string) => act(() => { (document.activeElement ?? container).dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })); });
+  props.scan = { status: 'loaded', entries: [port(5173), port(6006), port(9229)] };
+  props.shortcuts = true;
+  render();
+  act(() => container.querySelector<HTMLElement>('[data-terminal-context]')!.focus());
+  press('p');
+  const list = () => container.querySelector('[role="dialog"][aria-label="Port"]');
+  expect([...list()!.querySelectorAll('button')].map(choice => choice.textContent)).toEqual(['localhost:5173[1]', 'localhost:6006[2]', 'localhost:9229[3]']);
+  expect(list()!.contains(document.activeElement)).toBe(true);
+  // The list holds the keys until a choice or Escape.
+  press('t');
+  expect(props.onTodo).not.toHaveBeenCalled();
+  press('2');
+  expect(list()).toBeNull();
+  expect(container.querySelector<HTMLSelectElement>('select[aria-label="Port"]')!.value).toBe('6006');
+  press('p');
+  press('Escape');
+  expect(list()).toBeNull();
+  expect(props.onClose).not.toHaveBeenCalled();
+  press('t');
+  expect(props.onTodo).toHaveBeenCalledOnce();
+});
+
 it('opens the overflow list from the keyboard rather than letting keys pick its first entry', () => {
   const client = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function(this: HTMLElement) { return this.hasAttribute('data-port-actions') ? 80 : 0; });
   const offset = vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(100);

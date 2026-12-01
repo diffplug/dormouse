@@ -48,15 +48,13 @@ export function openPicker(select: HTMLSelectElement) {
   try { select.showPicker(); } catch { /* not allowed or unsupported */ }
 }
 
-/** Activates the control `key` names inside `root`, as a click or, for a select, by opening its list.
+/** Activates the control `key` names inside `root`: a click, or for a select, `choose` with it.
  *  A marked wrapper activates the control inside it. Returns whether a control answered. */
-export function activateContextKey(root: HTMLElement, key: string): boolean {
+export function activateContextKey(root: HTMLElement, key: string, choose: (select: HTMLSelectElement) => void): boolean {
   const marked = root.querySelector<HTMLElement>(`[data-context-key="${CSS.escape(key)}"]`);
   const control = marked?.matches('button, select') ? marked : marked?.querySelector<HTMLElement>('button, select');
   if (!control || (control as HTMLButtonElement).disabled || control.getAttribute('aria-disabled') === 'true') return false;
-  if (control instanceof HTMLSelectElement) {
-    control.focus();
-    openPicker(control);
-  } else control.click();
+  if (control instanceof HTMLSelectElement) choose(control);
+  else control.click();
   return true;
 }

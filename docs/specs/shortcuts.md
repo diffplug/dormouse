@@ -81,7 +81,7 @@ Every key not claimed above forwards to the embedded page while a screencast pan
 
 ## Terminal context properties
 
-Live and labeled only when a command key opened the context, while in command mode; a focused list or field keeps its keys. Option/AltGr permits the symbol keys.
+Live and labeled only when a command key opened the context, while in command mode; a focused list or field keeps its keys. Option/AltGr permits the symbol keys. A list a key opens shows in the context: `1`–`9` choose, arrows move, `Esc` closes it.
 
 | Key | Action |
 |-----|--------|

@@ -6,6 +6,8 @@ export type ContextSide = Edge;
  *  beside it, or a covering panel's outer edge. */
 export type ContextPlacement = { rect: Rect; side: ContextSide; available: ContextSide[]; anchor: 'top' | 'bottom' };
 const SIDES: ContextSide[] = ['right', 'left', 'bottom', 'top'];
+/** The order the placement choices are offered in. */
+const OFFERED_ORDER: ContextSide[] = ['right', 'left', 'top', 'bottom'];
 /** Adjacent panels overlap the source only by their teeth, which the rect includes. */
 const OVERLAP = TERMINAL_CONTEXT_TEETH_PX;
 /** Above panels extend upward over peer headers rather than further over the source. */
@@ -41,16 +43,20 @@ export function placeTerminalContext(wall: Rect, source: Rect, multiPane: boolea
       width, height,
     } };
   }).filter(candidate => candidate.rect.width >= MIN_WIDTH && candidate.rect.height >= MIN_HEIGHT);
+  // Above and below are always on offer: where no panel fits beside the source there, the
+  // context covers that half of it, so every placement can be left the way it came.
+  const covers = (side: ContextSide | undefined) => side === 'top' || side === 'bottom';
+  const available = OFFERED_ORDER.filter(side => covers(side) || candidates.some(candidate => candidate.side === side));
   const chosen = candidates.find(candidate => candidate.side === preferred)
-    ?? candidates.reduce<typeof candidates[number] | undefined>((best, candidate) => candidate.side !== avoid && (!best || candidate.rect.width * candidate.rect.height > best.rect.width * best.rect.height) ? candidate : best, undefined);
-  if (chosen) return { ...chosen, available: candidates.map(candidate => candidate.side), anchor: chosen.side === 'top' ? 'bottom' : 'top' };
+    ?? (covers(preferred) ? undefined : candidates.reduce<typeof candidates[number] | undefined>((best, candidate) => candidate.side !== avoid && (!best || candidate.rect.width * candidate.rect.height > best.rect.width * best.rect.height) ? candidate : best, undefined));
+  if (chosen) return { ...chosen, available, anchor: chosen.side === 'top' ? 'bottom' : 'top' };
 
   // Cover the source's half on its own edges, as adjacent panels align with theirs.
   // Small sources may borrow Wall space for usable chrome.
-  const side = preferred === 'top' || preferred === 'bottom' ? preferred : fallback !== avoid ? fallback : fallback === 'top' ? 'bottom' : 'top';
+  const side = covers(preferred) ? preferred! : fallback !== avoid ? fallback : fallback === 'top' ? 'bottom' : 'top';
   const width = Math.min(wall.width, Math.max(source.width, MIN_WIDTH));
   const height = Math.min(wall.height, Math.max(source.height / 2, MIN_HEIGHT));
-  return { side, available: ['top', 'bottom'], anchor: side === 'bottom' ? 'bottom' : 'top', rect: {
+  return { side, available, anchor: side === 'bottom' ? 'bottom' : 'top', rect: {
     x: clamp(source.x, wall.x, right - width),
     y: clamp(side === 'bottom' ? source.y + source.height - height : source.y, wall.y, bottom - height),
     width, height,
