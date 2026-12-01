@@ -1,10 +1,9 @@
 import { constants } from 'node:fs';
 import { copyFile, link, lstat, open, rename, unlink, type FileHandle } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
-import { localRealpath } from './local-path.js';
 import { fileViewerFormat } from './file-viewer-format.js';
 import { isImage } from './image-format.js';
-import { HttpError, isInsideRoot, openRegularFile, resolveInside } from './viewer-server.js';
+import { HttpError, isInsideRoot, localRealpath, openRegularFile, resolveInside } from '@dor-tools/scaffold/server';
 
 /** `resolveInside`, or 404. */
 function under(root: string, segments: string[]): string {

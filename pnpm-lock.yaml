@@ -262,6 +262,19 @@ importers:
         specifier: ^7.0.0
         version: 7.0.2
 
+  dor-tools/scaffold:
+    dependencies:
+      '@dor-tools/api':
+        specifier: workspace:*
+        version: link:../api
+    devDependencies:
+      '@types/node':
+        specifier: ^24.13.6
+        version: 24.19.4
+      typescript:
+        specifier: ^7.0.0
+        version: 7.0.2
+
   dor-tools/suite:
     dependencies:
       '@codemirror/language':
@@ -279,6 +292,9 @@ importers:
       '@dor-tools/api':
         specifier: workspace:*
         version: link:../api
+      '@dor-tools/scaffold':
+        specifier: workspace:*
+        version: link:../scaffold
       ignore:
         specifier: 7.0.17
         version: 7.0.17

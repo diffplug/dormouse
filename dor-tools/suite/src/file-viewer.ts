@@ -1,14 +1,10 @@
-import { execFile } from 'node:child_process';
-import { accessSync, constants, statSync } from 'node:fs';
 import type { FileHandle } from 'node:fs/promises';
-import { localRealpath } from './local-path.js';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { basename, delimiter, dirname, isAbsolute, join, relative, resolve, sep, win32 } from 'node:path';
-import { promisify } from 'node:util';
+import { basename, dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { DEHYDRATE_ENV, dehydrateSequence, openSequence, stateSequence, TOOL_SAVE_REQUEST, toolSaveReply, type ToolOpen } from '@dor-tools/api/osc';
-import { editableImageType, fileViewerFormat, type FileFormat } from './file-viewer-format.js';
-import { announceViewer, contentType, HttpError, isInsideRoot, openRegularFile, pathSegments, readBody, readJsonBody, reply, startCapabilityViewer } from './viewer-server.js';
-import { editorPages, HOST_SAVE_ROUTE } from './host-save.js';
+import { announceTool, contentType, HttpError, isInsideRoot, localRealpath, openRegularFile, pathSegments, readBody, readJsonBody, reply, startToolServer } from '@dor-tools/scaffold/server';
+import { HOST_SAVE_ROUTE, savePages } from '@dor-tools/scaffold/shared';
+import { editableImageType, fileViewerFormat, viewerTitle, type FileFormat } from './file-viewer-format.js';
 import { EDITOR_CSP } from './editor-page.js';
 import { editorKind, editorRoutes, imagesRoute, readReading, storePath, TEXT_BOUND, type Reading } from './editor-routes.js';
 import { openImage } from './markdown-images.js';
@@ -157,7 +153,7 @@ export async function startFileViewer(input: string, { onDirty = () => {}, onOpe
     const size = format.text ? await textSize(main.file) : (await main.file.stat()).size;
     const kind = editorKind(format, editableImageType(target) ? imageEditability(size, await head(main.file, size)) : null);
     const editable = !!kind;
-    const pages = editorPages(onDirty);
+    const pages = savePages(onDirty);
     const store = editorStore(root);
     const editor = kind && editorRoutes({ kind, file: storePath(target), name: basename(target), store, pages, reading,
       openLink: (link, disposition) => {
@@ -170,7 +166,7 @@ export async function startFileViewer(input: string, { onDirty = () => {}, onOpe
         return true;
       },
     });
-    const viewer = await startCapabilityViewer({ csp: editable ? EDITOR_CSP : CSP, post: editable, hostSave: editable, chunked: true, unavailable: 'File preview unavailable', release: closeFiles,
+    const viewer = await startToolServer({ csp: editable ? EDITOR_CSP : CSP, post: editable, hostSave: editable, chunked: true, unavailable: 'File preview unavailable', release: closeFiles,
       route: async (req, res, prefix) => {
         let route: string;
         const url = new URL(req.url!, 'http://localhost');
@@ -212,39 +208,6 @@ export async function startFileViewer(input: string, { onDirty = () => {}, onOpe
   } catch (error) { await closeFiles(); throw error; }
 }
 
-function runnable(file: string): boolean {
-  try { accessSync(file, constants.X_OK); return statSync(file).isFile(); } catch { return false; }
-}
-
-/** How `rehydrateFromDor` runs `dor tool --rehydrate`, or null where it cannot.
- * On Windows, as the `dor` launcher does: the Node and script the env names, by
- * their absolute paths, never a bare name, which Windows looks up in the
- * working directory first; `ELECTRON_RUN_AS_NODE` makes VS Code's Electron run
- * as Node. Elsewhere, the `dor` launcher on `PATH`, which also translates
- * paths under WSL, found only in an absolute `PATH` directory: a relative or
- * empty entry is the working directory, where an opened folder could plant one. */
-export function rehydrateCommand(env: NodeJS.ProcessEnv, windows: boolean): { file: string; args: string[]; env: NodeJS.ProcessEnv } | null {
-  const args = ['tool', '--rehydrate'];
-  if (!windows) {
-    const file = (env.PATH ?? '').split(delimiter).filter(isAbsolute).map(dir => join(dir, 'dor')).find(runnable);
-    return file ? { file, args, env } : null;
-  }
-  const { DORMOUSE_NODE: node, DORMOUSE_CLI_JS: cli } = env;
-  if (!node || !cli || !win32.isAbsolute(node)) return null;
-  return { file: node, args: [cli, ...args], env: { ...env, ELECTRON_RUN_AS_NODE: '1' } };
-}
-
-/** What `dor tool --rehydrate` prints: how this package's own entry, run as a
- * user Tool, asks. None without a `dor`, or on any failure. */
-export async function rehydrateFromDor(): Promise<string | null> {
-  const command = rehydrateCommand(process.env, process.platform === 'win32');
-  if (!command) return null;
-  try {
-    const { stdout } = await promisify(execFile)(command.file, command.args, { env: command.env, windowsHide: true, timeout: 10_000, maxBuffer: 64 * 1024 });
-    return stdout;
-  } catch { return null; }
-}
-
 /** The `dor __view-file <file>` entry, and `__view-code`'s: starts the viewer, which outlives the
  * call, and returns its title and OSC 367 announcement for the caller to print.
  * It is safe to stop: a Markdown document's reading position is its payload,
@@ -257,6 +220,6 @@ export async function runFileViewer(file: string, formatOf: (path: string) => Fi
   // cannot change, so it is clean from the start (docs/specs/dor-tools-suite.md).
   // Every view writes a payload as it stops, so a navigation never waits for
   // one; `false` restores nothing.
-  return announceViewer(viewer, viewer.target, { dehydrate: () => dehydrateSequence(reading?.position ?? false) })
+  return announceTool(viewer, viewerTitle(viewer.target), { dehydrate: () => dehydrateSequence(reading?.position ?? false) })
     + (viewer.editable ? '' : stateSequence({ dirty: false }));
 }

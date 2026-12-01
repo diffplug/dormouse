@@ -1,5 +1,5 @@
 {
-  "AGENTS.md": 4500,
+  "AGENTS.md": 4550,
   "SECURITY.md": 200,
   "SELF_HOST.md": 4600,
   "docs/compatible-agents.md": 2350,
@@ -9,8 +9,9 @@
   "docs/specs/dor-browser.md": 7050,
   "docs/specs/dor-cli.md": 6300,
   "docs/specs/dor-tool.md": 7500,
-  "docs/specs/dor-tools-suite.md": 2350,
   "docs/specs/dor-tools-api.md": 350,
+  "docs/specs/dor-tools-scaffold.md": 300,
+  "docs/specs/dor-tools-suite.md": 2350,
   "docs/specs/glossary.md": 2950,
   "docs/specs/hosted.md": 7350,
   "docs/specs/layout.md": 7900,

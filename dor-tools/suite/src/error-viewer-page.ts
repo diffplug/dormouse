@@ -1,5 +1,5 @@
 import { viewerTitle } from './file-viewer-format.js';
-import { escapeHtml } from './viewer-http.js';
+import { escapeHtml } from '@dor-tools/scaffold/shared';
 
 export const ERROR_CSP = "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'";
 const STYLE = `

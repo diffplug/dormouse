@@ -1,7 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { CodeMirrorEditor, type CodeBlockEditorDescriptor, type CodeBlockEditorProps } from '@mdxeditor/editor';
 import { message } from './document-session';
-import { pageTheme, subscribeTheme, type PageTheme } from './page-theme';
+import { pageTheme, subscribeTheme, type PageTheme } from '@dor-tools/scaffold/page';
 
 let renders = 0;
 let mermaid: Promise<typeof import('mermaid').default> | undefined;

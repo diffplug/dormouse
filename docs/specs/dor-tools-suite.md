@@ -9,9 +9,9 @@
 - **Must stage the runtime and its adjacent `viewer` assets together under `dor/dist/builtin`**. Both hosts copy that tree with the CLI.
 - **Must keep `file-viewer-format`, the page builders (`editor-page`, `folder-viewer-page`, `error-viewer-page`) with their CSPs, and `editor-routes` with its imports free of Node runtime dependencies**: lib's renderer and host modules import the first, the website playground serves the pages and answers the editor routes (`docs/specs/tutorial.md` → Playground filesystem), and every build of lib source maps `@dor-tools/suite/*` to this package's `src`, as it maps `dor/*`. `dor-tools/suite/test/browser-shared.test.mjs` bundles them for a browser.
 - **Must load the runtime only for valid `__view-*` invocations, in the launcher's process**; other CLI commands never load the viewer implementation.
-- **Must speak the Tool protocol through `@dor-tools/api`** (`docs/specs/dor-tools-api.md`), **the one workspace package it depends on**.
+- **Must speak the Tool protocol through `@dor-tools/api` and serve through `@dor-tools/scaffold`** (`docs/specs/dor-tools-api.md`, `docs/specs/dor-tools-scaffold.md`), **its only workspace dependencies**.
 - **Must build and test with nothing outside `dor-tools/`**: no path in the folder climbs out of it, and its packages depend only on each other (rationale). `scripts/workspace-sources.test.mjs` fails otherwise.
-- **Must declare `file`, `code`, and `folder` in the package's own `dormouse.yml`, each running the built `dist/main.js` on `$TARGET` as the matching `__view-*` entry does**, so a built copy runs from its folder as user Tools (`dor-tools/suite/README.md`). Neither file is staged. A copy runs `dor tool --rehydrate` from an absolute `PATH` directory, never the working directory, **on Windows as the launcher does: the absolute `DORMOUSE_NODE` on `DORMOUSE_CLI_JS`, or nothing** (`docs/specs/dor-cli.md` → Bundling And PATH).
+- **Must declare `file`, `code`, and `folder` in the package's own `dormouse.yml`, each running the built `dist/main.js` on `$TARGET` as the matching `__view-*` entry does**, so a built copy runs from its folder as user Tools (`dor-tools/suite/README.md`), asking for its state with `rehydrateFromDor`. Neither file is staged.
 
 Source of truth: `dor-tools/suite/scripts/build.mjs`; `dor/scripts/stage-builtins.mjs`; `loadBuiltinViewers` in `dor/src/node-host.ts`; `dor-tools/suite/dormouse.yml`; `dor-tools/suite/src/main.ts`. Tests: `dor/test/builtin-viewers.test.mjs`; `dor-tools/suite/test/main.test.mjs`.
 
@@ -45,7 +45,7 @@ Source of truth: `runFileViewer` in `dor-tools/suite/src/file-viewer.ts`; `fileV
 
 **Must announce `save` only for an editable document and answer the host's save request through its pages**, which hold the edits (rationale); **must retry a failed save poll while the page lives, backing off, never spinning, and keeping an owed outcome** (rationale). **Must reply clean only when every page asked ends clean**, a page connecting mid-request included, else dirty with the first error, **and an error, never clean, when no page is connected or one asked misses the host's deadline** (`TOOL_SAVE_TIMEOUT_MS`).
 
-Source of truth: `saveText` / `StorePath` in `dor-tools/suite/src/editor-routes.ts`; `replaceEditable` in `dor-tools/suite/src/editable-file.ts`; `editorPages` in `dor-tools/suite/src/host-save.ts`; `documentSession` in `dor-tools/suite/viewer/document-session.ts`; `dor-tools/suite/viewer/editor.ts`. Tests: `dor-tools/suite/test/atomic-save.test.mjs`.
+Source of truth: `saveText` / `StorePath` in `dor-tools/suite/src/editor-routes.ts`; `replaceEditable` in `dor-tools/suite/src/editable-file.ts`; `savePages` in `dor-tools/scaffold/src/host-save.ts`; `documentSession` in `dor-tools/suite/viewer/document-session.ts`; `dor-tools/suite/viewer/editor.ts`. Tests: `dor-tools/suite/test/atomic-save.test.mjs`.
 
 ## Markdown editor
 

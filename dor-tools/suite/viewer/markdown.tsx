@@ -21,7 +21,7 @@ import { ImageResizeHandles } from './image-resize';
 import { commentsPlugin } from './markdown-comments';
 import { markdownFormat } from './markdown-format';
 import { markdownSafetyPlugin } from './markdown-safety';
-import { pageTheme, subscribeTheme } from './page-theme';
+import { pageTheme, subscribeTheme } from '@dor-tools/scaffold/page';
 import { mermaidDescriptor } from './mermaid-block';
 import { SaveButton } from './save-button';
 import { Signal } from './signal';

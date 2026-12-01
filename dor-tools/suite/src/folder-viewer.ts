@@ -3,12 +3,12 @@ import { lstat, opendir } from 'node:fs/promises';
 import type { IncomingMessage } from 'node:http';
 import { dirname, join, relative, sep } from 'node:path';
 import ignore from 'ignore';
-import { localRealpath } from './local-path.js';
 import { DEHYDRATE_ENV, dehydrateSequence, openSequence, readDehydrated, validToolOpenPath } from '@dor-tools/api/osc';
 import { byDisplayOrder, FOLDER_BODY_LIMIT, FOLDER_CSP, folderViewerPage } from './folder-viewer-page.js';
 import { viewerAsset } from './viewer-assets.js';
 import { readUpTo } from './editable-file.js';
-import { announceViewer, HttpError, isInsideRoot, openRegularFile, pathSegments, readJsonBody, reply, resolveInside, startCapabilityViewer } from './viewer-server.js';
+import { announceTool, HttpError, isInsideRoot, localRealpath, openRegularFile, pathSegments, readJsonBody, reply, resolveInside, startToolServer } from '@dor-tools/scaffold/server';
+import { viewerTitle } from './file-viewer-format.js';
 
 /** Entries one listing returns. */
 const ENTRY_LIMIT = 5000;
@@ -204,7 +204,7 @@ export async function startFolderViewer(
     return path;
   }
 
-  const viewer = await startCapabilityViewer({ csp: FOLDER_CSP, post: true, unavailable: 'Folder viewer unavailable',
+  const viewer = await startToolServer({ csp: FOLDER_CSP, post: true, unavailable: 'Folder viewer unavailable',
     route: async (req, res, prefix) => {
       const url = new URL(req.url!, 'http://localhost');
       const name = url.pathname.startsWith(prefix) ? url.pathname.slice(prefix.length) : undefined;
@@ -242,7 +242,7 @@ export async function runFolderViewer(dir: string): Promise<string> {
   // A rehydrated viewer reopens as it was; anything else starts collapsed.
   const initial = readFolderViewState(readDehydrated(process.env[DEHYDRATE_ENV]));
   const viewer = await startFolderViewer(dir, { open: oscOpen(text => process.stdout.write(text)), initial });
-  return announceViewer(viewer, viewer.root, {
+  return announceTool(viewer, viewerTitle(viewer.root), {
     dehydrate: () => {
       const view = viewer.viewState();
       return view ? folderDehydrateSequence(view) : null;

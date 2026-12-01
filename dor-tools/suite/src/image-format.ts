@@ -2,7 +2,7 @@
  * signatures, pasted names, bounds, and route names the editor pages, the
  * Node viewers, and the website playground's viewers share. Browser-safe. */
 import { DRIVE, fileViewerFormat, isUncOrDevicePath } from './file-viewer-format.js';
-import { HttpError } from './viewer-http.js';
+import { HttpError } from '@dor-tools/scaffold/shared';
 
 /** A size bound and the 413 message past it. */
 export interface SizeBound { limit: number; message: string }

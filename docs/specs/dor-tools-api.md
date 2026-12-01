@@ -14,7 +14,7 @@
 | `osc` | an encoder per verb, throwing on a value the host would ignore; a reader for its own dehydrate payload, from either delivery; the save reply's encoder | a parser per verb; the save request's body and the reply's parser |
 
 - **The host (`lib`) must reach the package from source**, since no host build compiles the package first; `WORKSPACE_SOURCES` in `scripts/workspace-sources.mjs` maps it.
-- `@dor-tools/suite` speaks the protocol through it (`docs/specs/dor-tools-suite.md` → Packaging).
+- `@dor-tools/scaffold` (`docs/specs/dor-tools-scaffold.md`) and `@dor-tools/suite` (`docs/specs/dor-tools-suite.md` → Packaging) speak the protocol through it.
 
 Source of truth: `dor-tools/api/src/` (a module per entry point); `dor-tools/api/package.json`.
 

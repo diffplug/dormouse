@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, mock, test } from 'node:test';
 import { setImmediate } from 'node:timers/promises';
-import { editorPages, pageId } from '../dist/host-save.js';
+import { pageId, savePages } from '../dist/host-save.js';
 
 beforeEach(() => mock.timers.enable({ apis: ['setTimeout'] }));
 afterEach(() => mock.timers.reset());
@@ -15,7 +15,7 @@ async function settled(promise) {
 }
 
 test('several pages: clean only when every page asked ends clean, else the first error', async () => {
-  const saves = editorPages(() => {});
+  const saves = savePages(() => {});
   const pages = [saves.poll({}, open()), saves.poll({}, open())];
   const reply = saves.request();
   assert.deepEqual(await Promise.all(pages), [{ save: 1 }, { save: 2 }]);
@@ -28,7 +28,7 @@ test('several pages: clean only when every page asked ends clean, else the first
   assert.equal(await settled(reporting), false, 'the reporting poll waits for the next request');
 
   // A page that connects during a request is asked too, and a newer edit is not clean.
-  const later = editorPages(() => {});
+  const later = savePages(() => {});
   const waiting = later.poll({}, open());
   const second = later.request();
   assert.deepEqual(await waiting, { save: 1 });
@@ -40,7 +40,7 @@ test('several pages: clean only when every page asked ends clean, else the first
 });
 
 test('no page connected is an error, after a page between polls had its chance', async () => {
-  const saves = editorPages(() => {});
+  const saves = savePages(() => {});
   const gone = new AbortController();
   saves.poll({}, gone.signal);
   gone.abort();
@@ -59,7 +59,7 @@ test('no page connected is an error, after a page between polls had its chance',
 });
 
 test('a page that never answers fails the request before the host\'s deadline', async () => {
-  const saves = editorPages(() => {});
+  const saves = savePages(() => {});
   saves.poll({}, open());
   const reply = saves.request();
   mock.timers.tick(9_999);
@@ -78,7 +78,7 @@ test('a page that never answers fails the request before the host\'s deadline', 
 
 test('the Tool is dirty while any page last reported dirty, heard on the first report, each change, and each dirty report', () => {
   const states = [];
-  const pages = editorPages(dirty => states.push(dirty));
+  const pages = savePages(dirty => states.push(dirty));
   const a = pageId(), b = pageId();
   pages.report(a, false);
   pages.report(a, false);
@@ -97,7 +97,7 @@ test('the Tool is dirty while any page last reported dirty, heard on the first r
 });
 
 test('a report with a bad page id or a non-boolean state is refused', () => {
-  const pages = editorPages(() => {});
+  const pages = savePages(() => {});
   for (const id of [undefined, 7, 'short', 'A'.repeat(32), 'a'.repeat(33)]) assert.throws(() => pages.report(id, true), { status: 400 });
   for (const dirty of [undefined, 'yes', 1]) assert.throws(() => pages.report(pageId(), dirty), { status: 400 });
 });

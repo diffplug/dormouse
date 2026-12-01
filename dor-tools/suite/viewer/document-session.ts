@@ -1,4 +1,4 @@
-import { pageId, SAVE_POLL_ROUTE } from '../src/host-save';
+import { pageId, SAVE_POLL_ROUTE } from '@dor-tools/scaffold/shared';
 
 /** What the page shows: whether a document is loaded, has unsaved edits, or is saving. */
 export interface DocumentState { loaded: boolean; dirty: boolean; saving: boolean }

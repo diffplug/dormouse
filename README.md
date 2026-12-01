@@ -65,6 +65,7 @@ pnpm lint:specs   # docs/specs conventions only
 | `hosted/` | The Hosted service's Cloudflare Workers: accounts, the Hosted Relay, one-time connections, voice |
 | `dor/` | The `dor` CLI staged onto every Dormouse terminal's `PATH` |
 | `dor-tools/api/` | The Tool integration protocol, for Tools and their hosts (MIT) |
+| `dor-tools/scaffold/` | Helpers for building a Tool on the protocol (MIT) |
 | `dor-tools/suite/` | The built-in Tools: file viewer and editors, code editor, folder (MIT) |
 | `remote-lib-common/`, `dor-lib-common/` | Shared remote-control security and wire code; shared process spawning |
 | `deploy/` | Self-host Relay installers and the Blyg changelog site |

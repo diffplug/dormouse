@@ -1,5 +1,5 @@
 import { viewerTitle } from './file-viewer-format.js';
-import { escapeHtml } from './viewer-http.js';
+import { escapeHtml } from '@dor-tools/scaffold/shared';
 
 const compare = (a: string, b: string): number => a < b ? -1 : a > b ? 1 : 0;
 type Ordered = { dir: boolean; folded: string; entry: { name: string } };

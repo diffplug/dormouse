@@ -1,3 +1,7 @@
+import { CONTROLS } from '@dor-tools/scaffold/shared';
+
+export { CONTROLS, isUncOrDevicePath } from '@dor-tools/scaffold/shared';
+
 /** Formats supported by the built-in local viewer. Unknown files need a user
  * Tool association rather than being guessed to be text. */
 const MIME: Record<string, string> = {
@@ -99,23 +103,9 @@ export function defaultBuiltin(folder: boolean): BuiltinHandler {
   return BUILTIN_HANDLERS.find(handler => handler.opens === (folder ? 'folder' : 'file'))!;
 }
 
-/** C0, DEL, and C1 controls. */
-export const CONTROLS = /[\x00-\x1f\x7f-\x9f]/;
 /** A Windows drive's absolute path, `C:\…` or `C:/…`: its `C:` is no URL
  * scheme, and its `\` separates. */
 export const DRIVE = /^[A-Za-z]:[\\/]/;
-
-/**
- * True for a path opening with two separators in either spelling: a UNC share
- * (`\\host\share`, `//host/share`) or a device path (`\\?\`, `\\.\`), which
- * Windows reaches on another machine or past its own path normalization;
- * even a `stat` of one reaches that machine. Also for the NT namespace's
- * `\??\`, in which libuv reads back a link to a device path it does not
- * rewrite as a drive or share path.
- */
-export function isUncOrDevicePath(path: string): boolean {
-  return /^(?:[\\/]{2}|[\\/]\?\?[\\/])/.test(path);
-}
 
 /** The title naming a viewer's canonical `target`, `/` or `\` separated: its
  * basename, or the whole path for a filesystem root. Controls are stripped,

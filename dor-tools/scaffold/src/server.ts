@@ -3,10 +3,14 @@ import { constants } from 'node:fs';
 import { open, type FileHandle } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import * as nodePath from 'node:path';
-import { allowsFileViewerRequest } from './file-viewer-loopback-guard.js';
-import { HttpError, mediaType, parseJsonBody, viewerAnnouncement, viewerHeaders } from './viewer-http.js';
+import { allowsToolRequest } from './loopback-guard.js';
+import { HttpError, mediaType, parseJsonBody, responseHeaders, toolAnnouncement } from './http.js';
 
-export { HttpError, pathSegments } from './viewer-http.js';
+export { HttpError, pathSegments } from './http.js';
+export { allowsToolRequest } from './loopback-guard.js';
+export * from './atomic-save.js';
+export * from './local-path.js';
+export * from './rehydrate.js';
 
 const TEXT = 'text/plain; charset=utf-8';
 
@@ -65,16 +69,16 @@ export function resolveInside(root: string, segments: string[], path: PathModule
 }
 
 
-export interface CapabilityViewer { port: number; prefix: string; close(): Promise<void> }
+export interface ToolServer { port: number; prefix: string; close(): Promise<void> }
 
 /** A loopback listener whose every URL sits under a fresh 256-bit capability
- * `prefix`: `allowsFileViewerRequest` gates each request before `route` sees it.
- * `hostSave` admits the host's save request (`allowsFileViewerRequest`).
+ * `prefix`: `allowsToolRequest` gates each request before `route` sees it.
+ * `hostSave` admits the host's save request (`allowsToolRequest`).
  * The scaffold answers a refused request 403, a route's `HttpError` with its
  * status, and any other failure 500 `unavailable`; `chunked` answers those
  * without Content-Length, as the file viewer does. `release` runs once the
  * server has closed. */
-export async function startCapabilityViewer({ csp, post = false, hostSave = false, chunked = false, unavailable, release, route }: {
+export async function startToolServer({ csp, post = false, hostSave = false, chunked = false, unavailable, release, route }: {
   csp: string;
   post?: boolean;
   hostSave?: boolean;
@@ -82,7 +86,7 @@ export async function startCapabilityViewer({ csp, post = false, hostSave = fals
   unavailable: string;
   release?: () => Promise<void>;
   route(req: IncomingMessage, res: ServerResponse, prefix: string): Promise<void>;
-}): Promise<CapabilityViewer> {
+}): Promise<ToolServer> {
   const prefix = `/${randomBytes(32).toString('hex')}/`;
   const answer = (res: ServerResponse, status: number, message = '') => {
     if (!chunked) { reply(res, status, message); return; }
@@ -91,10 +95,10 @@ export async function startCapabilityViewer({ csp, post = false, hostSave = fals
   };
   let port = 0;
   const server = createServer((req, res) => {
-    for (const [name, value] of Object.entries(viewerHeaders(csp))) res.setHeader(name, value);
+    for (const [name, value] of Object.entries(responseHeaders(csp))) res.setHeader(name, value);
     // The iframe proxy must retain this policy on every MIME type.
     res.setHeader('X-Dormouse-Preserve-CSP', '1');
-    if (!allowsFileViewerRequest(req, port, prefix, { post, hostSave })) { answer(res, 403); return; }
+    if (!allowsToolRequest(req, port, prefix, { post, hostSave })) { answer(res, 403); return; }
     route(req, res, prefix).catch(error => {
       if (res.headersSent) res.destroy();
       else if (error instanceof HttpError) answer(res, error.status, error.message);
@@ -112,14 +116,14 @@ export async function startCapabilityViewer({ csp, post = false, hostSave = fals
   };
 }
 
-/** Stops `viewer` on SIGINT or SIGTERM, and returns what the `dor __view-*`
- * entry prints for its caller: an OSC 2 title naming `target` and the OSC 367
- * `serve` announcement (docs/specs/dor-tools-suite.md -> File viewer). With
- * `dehydrate`, the viewer declares itself safe to stop and writes that
- * sequence on the way out (docs/specs/dor-tool.md -> Reaping). */
-export function announceViewer(
-  viewer: { port: number; path: string; save?: string; close(): Promise<void> },
-  target: string,
+/** Stops `tool` on SIGINT or SIGTERM, and returns what the Tool prints for
+ * its caller: an OSC 2 `title`, when it has one, and the OSC 367 `serve`
+ * announcement (`toolAnnouncement`). With `dehydrate`, the Tool declares itself
+ * safe to stop and writes that sequence on the way out
+ * (docs/specs/dor-tool.md -> Reaping). */
+export function announceTool(
+  tool: { port: number; path: string; save?: string; close(): Promise<void> },
+  title?: string,
   { dehydrate }: { dehydrate?: () => string | null } = {},
 ): string {
   const stop = () => {
@@ -128,9 +132,9 @@ export function announceViewer(
     let sequence: string | null = null;
     try { sequence = dehydrate?.() ?? null; } catch { /* restart from args */ }
     if (sequence) process.stdout.write(sequence);
-    void viewer.close().then(() => { process.exitCode = 0; });
+    void tool.close().then(() => { process.exitCode = 0; });
   };
   process.once('SIGINT', stop);
   process.once('SIGTERM', stop);
-  return viewerAnnouncement(viewer, target, { dehydrate: dehydrate !== undefined });
+  return toolAnnouncement(tool, title, { dehydrate: dehydrate !== undefined });
 }

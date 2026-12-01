@@ -7,8 +7,8 @@
 import { errorLine, printable } from "dor/commands/terminal-text";
 import { errorMessage } from "dor/commands/shared";
 import type { PickerTerminal } from "dor/commands/types";
-import { builtinHandler, VIEW_ERROR_ARGV } from "@dor-tools/suite/file-viewer-format";
-import { viewerAnnouncement } from "@dor-tools/suite/viewer-http";
+import { builtinHandler, VIEW_ERROR_ARGV, viewerTitle } from "@dor-tools/suite/file-viewer-format";
+import { toolAnnouncement } from "@dor-tools/scaffold/shared";
 import { readReading, type Reading } from "@dor-tools/suite/editor-routes";
 import { dehydrateSequence } from "@dor-tools/api/osc";
 import type { FakePtyAdapter } from "dormouse-lib/lib/platform/fake-adapter";
@@ -132,7 +132,7 @@ class DorViewer extends DorProgram {
       // Declared safe to stop as the Node viewers declare it, so a clean one
       // closes without asking; the error page, like its Node twin, does not.
       const dehydrate = this.verb !== VIEW_ERROR_ARGV;
-      adapter.sendOutput(terminalId, viewerAnnouncement({ port, path: viewer.path, save: viewer.save }, viewer.target, { dehydrate }));
+      adapter.sendOutput(terminalId, toolAnnouncement({ port, path: viewer.path, save: viewer.save }, viewerTitle(viewer.target), { dehydrate }));
     }, (error: unknown) => this.finish(1, errorText(error)));
   }
 

@@ -1,4 +1,4 @@
-import { saveFileOperations, type SaveFileOperations } from './atomic-save.js';
+import { saveFileOperations, type SaveFileOperations } from '@dor-tools/scaffold/server';
 import { readEditable, replaceEditable } from './editable-file.js';
 import type { EditorStore } from './editor-routes.js';
 import { createImage, locateImage, renameImage } from './markdown-images.js';

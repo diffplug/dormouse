@@ -1,11 +1,12 @@
 import { ERROR_CSP, errorViewerPage } from './error-viewer-page.js';
-import { announceViewer, HttpError, reply, startCapabilityViewer } from './viewer-server.js';
+import { announceTool, HttpError, reply, startToolServer } from '@dor-tools/scaffold/server';
+import { viewerTitle } from './file-viewer-format.js';
 
 /** A listener serving only that page, for the preview slot to frame when an
  * OSC 367 `open` fails (docs/specs/dor-tools-suite.md -> Error viewer). */
 export async function startErrorViewer(target: string, message: string): Promise<{ port: number; path: string; close(): Promise<void> }> {
   const page = errorViewerPage(target, message);
-  const viewer = await startCapabilityViewer({
+  const viewer = await startToolServer({
     csp: ERROR_CSP,
     unavailable: 'Error page unavailable',
     route: async (req, res, prefix) => {
@@ -20,5 +21,5 @@ export async function startErrorViewer(target: string, message: string): Promise
  * outlives the call, and returns its title and OSC 367 announcement. */
 export async function runErrorViewer(target: string, message: string): Promise<string> {
   const viewer = await startErrorViewer(target, message);
-  return announceViewer(viewer, target);
+  return announceTool(viewer, viewerTitle(target));
 }

@@ -117,6 +117,7 @@ export const SHIPPED_DIRS = [
   'dor-tools/suite/viewer/',
   'dor-lib-common/src/',
   'dor-tools/api/src/',
+  'dor-tools/scaffold/src/',
   'remote-lib-common/src/',
 ];
 

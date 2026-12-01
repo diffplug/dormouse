@@ -1,7 +1,7 @@
 import type { ToolSaveReply } from '@dor-tools/api/osc';
-import { HttpError } from './viewer-http.js';
+import { HttpError } from './http.js';
 
-/** The route a viewer announces as its `save` path, under its capability prefix. */
+/** The route a Tool announces as its `save` path, under its capability prefix. */
 export const HOST_SAVE_ROUTE = 'host-save';
 /** The route a page polls to be asked to save. */
 export const SAVE_POLL_ROUTE = 'save-poll';
@@ -27,7 +27,7 @@ export interface PollAnswer { save?: number }
 interface Round { reply: Promise<ToolSaveReply>; from: number; pending: Set<number>; result: ToolSaveReply; finish(reply: ToolSaveReply): void }
 
 /**
- * One viewer's editor pages: the Tool is dirty while any page last reported
+ * One Tool's pages: the Tool is dirty while any page last reported
  * dirty, and `onDirty` hears the first report, every change, and every dirty report. The host's
  * save request asks the pages to save. A page keeps one `poll` open at a time:
  * it is answered with a request to save, or empty after `HOLD_MS`, and the
@@ -35,7 +35,7 @@ interface Round { reply: Promise<ToolSaveReply>; from: number; pending: Set<numb
  * every page asked ends clean, and is an error when none is asked within
  * `GRACE_MS` or one has not answered within `ROUND_MS`.
  */
-export function editorPages(onDirty: (dirty: boolean) => void) {
+export function savePages(onDirty: (dirty: boolean) => void) {
   const waiting = new Set<(answer: PollAnswer) => void>();
   /** The pages that last reported dirty. */
   const dirtyPages = new Set<string>();
@@ -95,4 +95,4 @@ export function editorPages(onDirty: (dirty: boolean) => void) {
   };
 }
 
-export type EditorPages = ReturnType<typeof editorPages>;
+export type SavePages = ReturnType<typeof savePages>;
