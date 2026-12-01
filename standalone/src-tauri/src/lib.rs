@@ -4249,11 +4249,9 @@ fn shutdown_sidecar_and_wait(state: &SidecarState) {
 // loaded — surfacing as "Error opening file for writing". Releasing those
 // handles first requires the node process to be gone, not merely signalled.
 //
-// We poll `try_wait` rather than block on `wait()`: `try_wait` is idempotent
-// and can't hang, whereas the job-object `wait()` consumes a completion-port
-// message the reaper thread may already have drained (e.g. if the sidecar had
-// crashed earlier), which would block forever. The ~5s cap means a wedged
-// sidecar can't stall quit indefinitely. Must stay under `QUIT_PHASE_TIMEOUT_MS`.
+// We poll `try_wait` rather than block on `wait()`, which has no time cap: the
+// ~5s cap means a wedged sidecar can't stall quit indefinitely. Must stay under
+// `QUIT_PHASE_TIMEOUT_MS`.
 fn kill_sidecar_and_wait(child: &SharedChild) {
     // Poll for exit at this cadence, up to ~5s total (MAX_POLLS × POLL_INTERVAL).
     const POLL_INTERVAL: Duration = Duration::from_millis(20);
