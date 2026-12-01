@@ -1,61 +1,70 @@
 #!/usr/bin/env node
 /**
- * Fails when an installed package is deprecated by its registry or does not
- * support the pinned Node.js version or this platform, through
- * `pnpm audit deprecations` and `pnpm audit engines`.
+ * Fails when the lockfile resolves a deprecated package, or an installed
+ * package does not support the pinned Node.js version or this platform
+ * (`pnpm audit engines`).
  *
- * `pnpm audit deprecations` has no ignore list, and a deprecated package that
- * only a dependency can drop would hold it red forever. ALLOWED_DEPRECATIONS
- * names those, each with why it stays and what removes it. An entry the audit
- * no longer reports fails too, so the list cannot outlive its reason.
+ * Deprecations are read from the `deprecated:` field pnpm records in
+ * `pnpm-lock.yaml` when it resolves a package, not from the registry
+ * (`pnpm audit deprecations`): a version deprecated after it was resolved
+ * would otherwise turn every open PR red with no change to its diff. The
+ * PR that resolves a deprecated version is the one that fails.
+ *
+ * ALLOWED_DEPRECATIONS names deprecated packages only a dependency can drop,
+ * each with what removes it. An entry the lockfile no longer marks deprecated
+ * fails too, so the list cannot outlive its reason.
  *
  *   node scripts/pnpm-audit-health.mjs
  */
 import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 
 /** `name@version` → why it stays. */
 const ALLOWED_DEPRECATIONS = new Map([
   [
     '@secretlint/secretlint-rule-preset-recommend@10.2.2',
-    'Pulled in by @vscode/vsce and ovsx (VS Code extension publishing, never shipped). Goes when vsce moves to secretlint 14.',
-  ],
-  [
-    'node-domexception@1.0.0',
-    'Pulled in by wrangler -> cloudflare -> formdata-node (Hosted deploy tooling, never shipped). Goes when formdata-node drops it.',
+    'Pulled in by @vscode/vsce 4.1.1 (VS Code extension publishing, never shipped). vsce 4.1.2 drops it.',
   ],
 ]);
 
-function audit(kind) {
-  const result = spawnSync('pnpm', ['audit', kind, '--json'], {
-    encoding: 'utf8',
-    shell: process.platform === 'win32',
-  });
-  try {
-    return JSON.parse(result.stdout);
-  } catch {
-    console.error(`pnpm audit ${kind} printed no JSON (exit ${result.status}):\n${result.stdout}${result.stderr}`);
-    process.exit(1);
-  }
-}
-
 const problems = [];
 
-const deprecated = audit('deprecations');
-const reported = new Set();
-for (const pkg of deprecated) {
-  const key = `${pkg.name}@${pkg.version}`;
-  reported.add(key);
+/** Each `packages:` entry carrying `deprecated:`, as `name@version` → message. */
+function lockfileDeprecations() {
+  const found = new Map();
+  let key = null;
+  for (const line of readFileSync('pnpm-lock.yaml', 'utf8').split(/\r?\n/)) {
+    const entry = /^ {2}'?([^\s']+?)'?:$/.exec(line);
+    if (entry) key = entry[1];
+    else if (/^\S/.test(line)) key = null;
+    const deprecated = /^ {4}deprecated: (.*)$/.exec(line);
+    if (deprecated && key) found.set(key, deprecated[1]);
+  }
+  return found;
+}
+
+const deprecated = lockfileDeprecations();
+for (const [key, message] of deprecated) {
   if (!ALLOWED_DEPRECATIONS.has(key)) {
-    problems.push(`${key} is deprecated (via ${pkg.via.join(' > ')}): ${pkg.deprecated}`);
+    problems.push(`${key} is deprecated (pnpm why -r ${key.replace(/@[^@]+$/, '')}): ${message}`);
   }
 }
 for (const key of ALLOWED_DEPRECATIONS.keys()) {
-  if (!reported.has(key)) {
-    problems.push(`${key} is no longer reported deprecated: remove it from ALLOWED_DEPRECATIONS in scripts/pnpm-audit-health.mjs`);
+  if (!deprecated.has(key)) {
+    problems.push(`${key} is no longer a deprecated lockfile entry: remove it from ALLOWED_DEPRECATIONS in scripts/pnpm-audit-health.mjs`);
   }
 }
 
-for (const pkg of audit('engines')) {
+// One command string: Windows needs the shell to find pnpm.cmd.
+const engines = spawnSync('pnpm audit engines --json', { encoding: 'utf8', shell: true });
+let unsupported;
+try {
+  unsupported = JSON.parse(engines.stdout);
+} catch {
+  console.error(`pnpm audit engines printed no JSON (exit ${engines.status}):\n${engines.stdout}${engines.stderr}`);
+  process.exit(1);
+}
+for (const pkg of unsupported) {
   problems.push(`unsupported engine or platform: ${JSON.stringify(pkg)}`);
 }
 

@@ -58,8 +58,9 @@ jobs:
             exit 1
           fi
 
-      # pnpm's registry-backed audits: a newly deprecated dependency, or one
-      # that does not support the pinned Node.js or this platform. Known
+      # A deprecated package the lockfile resolves, or one that does not support
+      # the pinned Node.js or this platform. Read from the lockfile, not the
+      # registry, so the result changes only with the commit. Known
       # deprecations only a dependency can drop are allowlisted in the script.
       - name: No unexpected deprecated or unsupported packages
         run: node scripts/pnpm-audit-health.mjs
