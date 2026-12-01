@@ -5,13 +5,14 @@ Tools for [Dormouse](https://dormouse.sh): small programs that a Dormouse pane r
 | Package | Folder | What it is |
 |---|---|---|
 | `@dor-tools/api` | [`api/`](api/README.md) | The Tool integration protocol (OSC 367), for Tools and for the hosts that run them. No runtime dependencies. |
-| `@dor-tools/suite` | [`suite/`](suite/README.md) | The file, code, and folder Tools that Dormouse bundles as `builtin:file`, `builtin:code`, and `builtin:folder`, speaking the protocol through `api`. |
+| `@dor-tools/scaffold` | [`scaffold/`](scaffold/README.md) | Helpers for building a Tool on `api`: the loopback server under a capability URL, the save relay, the page's theme. Depends only on `api`. |
+| `@dor-tools/suite` | [`suite/`](suite/README.md) | The file, code, and folder Tools that Dormouse bundles as `builtin:file`, `builtin:code`, and `builtin:folder`, built on `scaffold`. |
 
-A third layer between them, helpers for building a Tool, is planned and not here yet.
+Each builds on the one above it.
 
 ## License
 
-[MIT](LICENSE), covering both packages.
+[MIT](LICENSE), covering every package.
 
 ## Build
 
