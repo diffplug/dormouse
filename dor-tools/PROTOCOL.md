@@ -1,6 +1,6 @@
 # The Dor Tool protocol
 
-> **Status: draft for 0.1.** This describes the protocol as 0.1 will publish it. Two names in it are not built yet and are marked where they appear: the `dortool` command (today `dor tool --rehydrate`, in Dormouse) and `DORTOOL_DEHYDRATE` (today `DORMOUSE_DEHYDRATE`).
+> **Status: draft for 0.1.** This describes the protocol as 0.1 will publish it. One part is not in `main` yet: the `rehydrate` URL parameter, which replaces an environment variable and a command (#1995).
 
 A **Dor Tool** is a command that runs in a terminal and serves a page. A **host** is a terminal that runs the command and shows its page in the same pane. [Dormouse](https://dormouse.sh) is the first host. This document is what a second host, or a Tool written without this repository's packages, needs to agree on.
 
@@ -9,11 +9,9 @@ The two sides talk over four channels, each one-way:
 | Channel | Direction | Carries |
 |---|---|---|
 | Escape sequences in the Tool's terminal output | Tool to host | everything the Tool tells the host |
-| An environment variable, set when the host starts the Tool | host to Tool | a state to restore |
+| The URL of the page's first request | host to Tool | a state to restore |
 | One HTTP request to the Tool's own port | host to Tool | "save now" |
 | The terminal's interrupt | host to Tool | "stop now" |
-
-A fifth, the `dortool` command, lets a Tool ask its host one question. Only hosts that start a Tool inside a shell that is already running need it; see [Restoring state](#restoring-state).
 
 ## What a host must do
 
@@ -122,32 +120,22 @@ A host may stop such a Tool whenever it is out of sight, and must not stop one t
 
 ### Restoring state
 
-The next run of that Tool looks for its state in this order:
+The next run of that Tool gets its state back in the URL of its page's first request. The host appends one query parameter to the path the Tool announced:
 
-1. **The environment.** A host that starts the run as a new process sets `DORTOOL_DEHYDRATE` to the payload, the same JSON object the Tool wrote. **Not built yet:** today the variable is `DORMOUSE_DEHYDRATE`.
-2. **Asking.** A host that types the Tool's command into a shell that is already running cannot set a variable for it. The Tool runs `dortool --rehydrate`, which prints one JSON line with `"v": 1` and either or both of `state` (the Tool's own payload) and `fragment` (the heading a link named), or prints nothing. It answers once.
-3. **Neither.** The Tool starts from its arguments.
+```
+http://127.0.0.1:<port><path>?rehydrate=<percent-encoded JSON>
+```
 
-A missing, malformed, or oversized state always means "start from arguments", never an error.
+The JSON is `{"v": 1, "state": ...}`, the object the Tool wrote. When a link named a heading it also has `"fragment": "..."`, and it may have a fragment with no state. A path that already has a query gets the parameter after `&`.
 
-## The `dortool` command
-
-**Not built yet:** today this is `dor tool --rehydrate`, part of Dormouse's own command.
-
-`dortool` is for a running Tool, never for a person. It has one use:
-
-| Command | Does |
-|---|---|
-| `dortool --rehydrate` | prints what the host holds for the caller's pane, a state, a heading, or both; see [Restoring state](#restoring-state) |
-
-A host that types a Tool's command into a running shell puts `dortool` on the `PATH` of every terminal it starts. A host that starts every run as a new process needs no `dortool` at all.
+- **A host sends it once**, on the first load of that run. The URL it remembers for the pane, and any reload, never carries it.
+- **A Tool reads it from that first request only**, and starts from its arguments when it is absent or unreadable. A missing, malformed, or oversized state is never an error.
+- **A host drops a state whose encoded value is over 8,192 characters**, since a longer URL may be refused. The run starts from its arguments.
+- **A state of exactly `false` means nothing was kept**, and a host sends no parameter for it. A Tool can write `false` on the interrupt to say it has nothing to restore.
+- **A Tool with no page gets nothing back.** It can still announce `dehydrate: true` and be stopped; it starts from its arguments.
 
 ## Not in 0.1
 
 - **Declaring and starting a Tool.** Each host has its own way. Dormouse reads a `dormouse.yml` and runs `dor tool <name>`; the [README](README.md) shows both. A second host may read the same file or not.
 - **Theme.** Dormouse gives a Tool's page its colors by rewriting the page as it passes through a proxy, publishing `--vscode-*` CSS variables, a body class, and a `dormouse:theme` event. None of that is protocol yet. A page should give every variable a fallback and follow `prefers-color-scheme` without one. The theme enters the protocol in 0.2.
 - **`X-Dormouse-Preserve-CSP`.** A response header that tells Dormouse's proxy to keep the page's own Content Security Policy. It goes with the theme.
-
-## Open questions
-
-- **Running `dortool` on Windows.** A program cannot safely start a `.cmd` file directly, so "a `dortool` on `PATH`" needs a second rule there: a real executable, or one variable naming the command.
