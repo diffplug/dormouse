@@ -517,8 +517,8 @@ for (const rel of allFiles.filter((f) => !rationaleFiles.includes(f))) {
 
 // --- Check 13: spec-section citations resolve, in specs and in code --------
 // `docs/specs/<name>.md -> "Heading"`, `→ Heading`, `("Heading")`, `§8.9`, or
-// (A citable root name under a directory, such as `hosted/DESIGN.md`, cites that file.)
-// `` `## Future` ``. A quoted reference may also name a bolded phrase; an
+// `` `## Future` ``. A citable root name under a directory, such as
+// `hosted/DESIGN.md`, cites that file. A quoted reference may also name a bolded phrase; an
 // unquoted one runs on into the sentence, so its prefixes are tried, and a
 // lone word must open a heading. A numbered `§` names the heading that carries
 // that number. A quoted reference may continue as a list (`"A", "B" and "C"`),
