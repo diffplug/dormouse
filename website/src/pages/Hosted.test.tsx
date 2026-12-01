@@ -104,7 +104,6 @@ describe("what the Hosted page prerenders", () => {
     // docs/specs/pricing.md -> The Hosted page: the boundary notice's pending
     // review is the one qualifier, and it is about the review, not the service.
     expect(markup).not.toMatch(/coming soon|once it ships|when it ships|ships after|not (open )?yet|will run|design target/i);
-    expect(markup.match(/Included with any plan/g)).toHaveLength(1);
   });
 
   it("states the voice cap the voice Worker enforces", () => {

@@ -359,9 +359,10 @@ export const VERSUS: readonly Versus[] = [
           "Its terminal is native Zig (Ghostty's), while Dormouse's is xterm.js, the one inside VS Code.",
           <>
             Its browser is a <Ext href="https://github.com/manaflow-ai/cmux-v2">private fork</Ext> of Chromium (it used to
-            be WebKit), which feels native and has an API agents can drive. Dormouse drives unmodified Playwright or
-            agent-browser, which feels native to your agents but can lag slightly for you. You can open the system browser
-            for no lag, but then Dormouse's layout does not manage it.
+            be WebKit), which feels native and has an API agents can drive. Dormouse uses your unmodified system browser and
+            unmodified Playwright or agent-browser, so you have to choose a little between native-feel but no agent access
+            (the system browser) or accept a little bit of streaming lag with agent access (Playwright or agent-browser
+            streaming a headless browser).
           </>,
           "It makes orchestrating a fleet of remote SSH boxes easy. Dormouse has not built that yet; it assumes most of your work happens on one or two machines.",
         ],
@@ -369,7 +370,7 @@ export const VERSUS: readonly Versus[] = [
       {
         lead: "Some reasons you might prefer Dormouse:",
         points: [
-          "It drives real, unmodified Playwright or agent-browser rather than a private browser fork.",
+          "It drives real, unmodified Playwright or agent-browser rather than a private browser fork. This allows the agents on your machine to run many headless browsers at many resolutions, and you can optionally stream them at a convenient down-sampled or up-sampled resolution when you are supervising on a given task.",
           "If you like VS Code (or one of its forks), Dormouse and all of its browser features run there.",
           "If you prefer lightweight standalone apps, the Dormouse download is about 60MB against about 320MB for cmux.",
           <>

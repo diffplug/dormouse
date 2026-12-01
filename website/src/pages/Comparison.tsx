@@ -10,7 +10,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { CheckIcon, QuestionIcon, TildeIcon, XIcon } from "@phosphor-icons/react";
 import { type MetaArgs } from "react-router";
-import DocsLayout from "../components/DocsLayout";
+import DocsLayout, { DOCS_WIDE_CLASS } from "../components/DocsLayout";
 import {
   ACCENT_BORDER_CLASS,
   ACCENT_TEXT_CLASS,
@@ -130,7 +130,7 @@ function ToolHeader({ tool, highlighted }: { tool: Tool; highlighted: boolean })
 function ComparisonTable() {
   const highlighted = (tool: Tool) => tool.id === "dormouse";
   return (
-    <div className={TABLE_WRAP_CLASS}>
+    <div className={`${TABLE_WRAP_CLASS} ${DOCS_WIDE_CLASS}`}>
       <table className={`${TABLE_CLASS} min-w-[640px] table-fixed text-sm`}>
         <colgroup>
           <col className="w-32 md:w-[24%]" />

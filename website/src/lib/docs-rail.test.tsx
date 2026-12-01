@@ -77,9 +77,9 @@ describe("every page in the rail", () => {
     }
   });
 
-  it("discloses Hosted's metadata in the Hosted Relay section", () => {
+  it("discloses Hosted's metadata in the Hosted Relay FAQ entry", () => {
     const markup = renderToStaticMarkup(<MemoryRouter><Hosted /></MemoryRouter>);
-    const relay = markup.slice(markup.indexOf('id="remote-control"'));
+    const relay = markup.slice(markup.indexOf("What does the Hosted Relay see?"));
     expect(relay).toContain("connection metadata");
     expect(relay).toContain("remote-security-model.md");
   });
@@ -103,7 +103,7 @@ describe("every page in the rail", () => {
     // The plan cards are the first thing under the title; the box is gone.
     expect(hostedMarkup).not.toContain("Dormouse is just a terminal —");
     expect(hostedMarkup.indexOf('id="pricing"')).toBeGreaterThan(-1);
-    expect(hostedMarkup.indexOf('id="pricing"')).toBeLessThan(hostedMarkup.indexOf('id="remote-control"'));
+    expect(hostedMarkup.indexOf('id="pricing"')).toBeLessThan(hostedMarkup.indexOf('id="faq"'));
   });
 
   it("names the two hosting choices", () => {

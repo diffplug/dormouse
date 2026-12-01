@@ -11,6 +11,7 @@ import Comparison, { COMPARISON_TOC } from "./Comparison";
 
 vi.mock("../components/DocsLayout", () => ({
   default: ({ children }: { children: ReactNode }) => <main>{children}</main>,
+  DOCS_WIDE_CLASS: "",
 }));
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
