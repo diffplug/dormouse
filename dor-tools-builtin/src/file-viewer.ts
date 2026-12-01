@@ -1,8 +1,9 @@
+import { execFile } from 'node:child_process';
 import type { FileHandle } from 'node:fs/promises';
-import { localRealpath } from 'dor-lib-common/local-path';
-import { resolveBinaryPath, spawnAndCapture } from 'dor-lib-common';
+import { localRealpath } from './local-path.js';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { basename, dirname, isAbsolute, relative, resolve, sep } from 'node:path';
+import { basename, dirname, isAbsolute, relative, resolve, sep, win32 } from 'node:path';
+import { promisify } from 'node:util';
 import { DEHYDRATE_ENV, dehydrateSequence, openSequence, stateSequence, TOOL_SAVE_REQUEST, toolSaveReply, type ToolOpen } from 'dor-tools-lib/osc';
 import { editableImageType, fileViewerFormat, type FileFormat } from './file-viewer-format.js';
 import { announceViewer, contentType, HttpError, isInsideRoot, openRegularFile, pathSegments, readBody, readJsonBody, reply, startCapabilityViewer } from './viewer-server.js';
@@ -210,13 +211,29 @@ export async function startFileViewer(input: string, { onDirty = () => {}, onOpe
   } catch (error) { await closeFiles(); throw error; }
 }
 
-/** What `dor tool --rehydrate` prints, from the `dor` on `PATH`: how this
- * package's own entry, run as a user Tool, asks. None without a `dor`. */
+/** How `rehydrateFromDor` runs `dor tool --rehydrate`, or null where it cannot.
+ * On Windows, as the `dor` launcher does: the Node and script the env names, by
+ * their absolute paths, never a bare name, which Windows looks up in the
+ * working directory first; `ELECTRON_RUN_AS_NODE` makes VS Code's Electron run
+ * as Node. Elsewhere, the `dor` launcher on `PATH`, which also translates
+ * paths under WSL. */
+export function rehydrateCommand(env: NodeJS.ProcessEnv, windows: boolean): { file: string; args: string[]; env: NodeJS.ProcessEnv } | null {
+  const args = ['tool', '--rehydrate'];
+  if (!windows) return { file: 'dor', args, env };
+  const { DORMOUSE_NODE: node, DORMOUSE_CLI_JS: cli } = env;
+  if (!node || !cli || !win32.isAbsolute(node)) return null;
+  return { file: node, args: [cli, ...args], env: { ...env, ELECTRON_RUN_AS_NODE: '1' } };
+}
+
+/** What `dor tool --rehydrate` prints: how this package's own entry, run as a
+ * user Tool, asks. None without a `dor`, or on any failure. */
 export async function rehydrateFromDor(): Promise<string | null> {
-  const dor = resolveBinaryPath('dor', process.env);
-  if (!dor) return null;
-  const result = await spawnAndCapture(dor, ['tool', '--rehydrate'], { timeoutMs: 10_000, maxOutputBytes: 64 * 1024 });
-  return result.ok && result.exitCode === 0 ? result.stdout : null;
+  const command = rehydrateCommand(process.env, process.platform === 'win32');
+  if (!command) return null;
+  try {
+    const { stdout } = await promisify(execFile)(command.file, command.args, { env: command.env, windowsHide: true, timeout: 10_000, maxBuffer: 64 * 1024 });
+    return stdout;
+  } catch { return null; }
 }
 
 /** The `dor __view-file <file>` entry, and `__view-code`'s: starts the viewer, which outlives the

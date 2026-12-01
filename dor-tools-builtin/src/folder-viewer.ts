@@ -2,8 +2,7 @@ import type { Dirent } from 'node:fs';
 import { opendir } from 'node:fs/promises';
 import type { IncomingMessage } from 'node:http';
 import { join } from 'node:path';
-import { UNTRUSTED_REPO_GIT_ARGS, localGitRepository, resolveBinaryPath, spawnAndCapture, untrustedGitEnv } from 'dor-lib-common';
-import { localRealpath } from 'dor-lib-common/local-path';
+import { localRealpath } from './local-path.js';
 import { DEHYDRATE_ENV, dehydrateSequence, openSequence, readDehydrated, validToolOpenPath } from 'dor-tools-lib/osc';
 import { byDisplayOrder, FOLDER_BODY_LIMIT, FOLDER_CSP, folderViewerPage } from './folder-viewer-page.js';
 import { viewerAsset } from './viewer-assets.js';
@@ -13,34 +12,17 @@ import { announceViewer, HttpError, isInsideRoot, pathSegments, readJsonBody, re
 const ENTRY_LIMIT = 5000;
 /** Names one listing reads to choose them: a bound on its memory. */
 const READ_LIMIT = 100_000;
-const GIT_TIMEOUT_MS = 5000;
-const GIT_OUTPUT_LIMIT = 4 * 1024 * 1024;
 
 export type FolderEntryKind = 'dir' | 'file' | 'other';
-export interface FolderEntry { name: string; kind: FolderEntryKind; ignored: boolean }
+export interface FolderEntry { name: string; kind: FolderEntryKind }
 export type FolderOpenResult = { ok: true; status: string } | { ok: false; error: string };
 /** Opens a canonical path inside the root: `preview` for select, pinned for activate. */
 export type FolderOpen = (path: string, preview: boolean) => Promise<FolderOpenResult>;
 
-/** The `names` in `dir` that `git` ignores. Any failure (no git, not a
- * repository `localGitRepository` accepts, a timeout) answers none: ignore
- * state only dims entries. */
-async function gitIgnored(git: string | undefined, dir: string, names: string[]): Promise<Set<string>> {
-  const repository = git && names.length ? await localGitRepository(dir) : null;
-  if (!git || !repository) return new Set();
-  // `./` keeps a leading `:` from reading as pathspec magic; git resolves each
-  // path's type itself, so dir-only patterns match.
-  const result = await spawnAndCapture(git, [...UNTRUSTED_REPO_GIT_ARGS, 'check-ignore', '-z', '--stdin'], {
-    cwd: dir, env: untrustedGitEnv(repository), input: names.map(name => `./${name}\0`).join(''), timeoutMs: GIT_TIMEOUT_MS, maxOutputBytes: GIT_OUTPUT_LIMIT,
-  });
-  // Exit 1 is git's "none ignored"; 128 is "not a repository" or a refused query.
-  return new Set(result.ok && result.exitCode === 0 ? result.stdout.split('\0').map(path => path.slice(2)) : []);
-}
-
 /** What the page shows beyond the folder itself: the dehydrate payload this
  * viewer restores from (docs/specs/dor-tool.md -> Reaping). Paths are the
  * page's own, relative to the root; one a listing no longer has is skipped. */
-export interface FolderViewState { expanded: string[]; selected: string | null; showIgnored: boolean }
+export interface FolderViewState { expanded: string[]; selected: string | null }
 
 /** Expanded directories one state keeps. */
 const VIEW_EXPANDED_LIMIT = 256;
@@ -56,7 +38,6 @@ export function readFolderViewState(value: unknown): FolderViewState | null {
   return {
     expanded: Array.isArray(record.expanded) ? record.expanded.filter(viewPath).slice(0, VIEW_EXPANDED_LIMIT) : [],
     selected: viewPath(record.selected) ? record.selected : null,
-    showIgnored: record.showIgnored !== false,
   };
 }
 
@@ -84,10 +65,6 @@ export async function startFolderViewer(
   const { path: root, stats } = await localRealpath(input);
   if (!stats.isDirectory()) throw new Error('not a directory');
   const page = folderViewerPage(root);
-  // Resolved once, at start. PATH-resolved, never the bare name, which Windows also
-  // searches for in the cwd: this process runs in the folder it lists
-  // (docs/specs/dor-cli.md -> "Spawning External Binaries").
-  const git = resolveBinaryPath('git', process.env);
 
   /** The canonical path the page-supplied POSIX path `rel` names: it must
    * exist, and be the root or inside it. Every path here resolves through
@@ -128,11 +105,9 @@ export async function startFolderViewer(
     // symlink counts as a file here), so a cut listing keeps its head.
     const kept = dirents.map(entry => ({ entry, dir: entry.isDirectory(), folded: entry.name.toLowerCase() })).sort(byDisplayOrder);
     if (kept.length > ENTRY_LIMIT) { kept.length = ENTRY_LIMIT; truncated = true; }
-    const [kinds, ignored] = await Promise.all([
-      Promise.all(kept.map(item => kindOf(dir, item.entry))), gitIgnored(git, dir, kept.map(item => item.entry.name)),
-    ]);
+    const kinds = await Promise.all(kept.map(item => kindOf(dir, item.entry)));
     const keyed = kept.map((item, i) => ({ ...item, dir: kinds[i] === 'dir', kind: kinds[i] })).sort(byDisplayOrder);
-    // Inspect at most two real entries per hop: ignored/hidden siblings still
+    // Inspect at most two real entries per hop: hidden siblings still
     // stop compaction. Never follow a symlink as a compacted child, and bound
     // both depth and concurrent directory handles for huge/generated trees.
     async function compact(name: string, kind: FolderEntryKind): Promise<string> {
@@ -160,7 +135,7 @@ export async function startFolderViewer(
     await Promise.all(Array.from({ length: Math.min(16, keyed.length) }, async () => {
       for (let i = next++; i < keyed.length; i = next++) {
         const { entry, kind } = keyed[i];
-        entries[i] = { name: await compact(entry.name, kind), kind, ignored: ignored.has(entry.name) };
+        entries[i] = { name: await compact(entry.name, kind), kind };
       }
     }));
     return { entries, truncated };

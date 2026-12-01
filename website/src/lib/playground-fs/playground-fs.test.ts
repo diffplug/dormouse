@@ -360,7 +360,7 @@ describe("PlaygroundViewers", () => {
     const empty = await viewer.handle(get("state"));
     expect(empty).toMatchObject({ status: 200 });
     expect(JSON.parse(await text(empty))).toBeNull();
-    const view = { expanded: ["src"], selected: "src/osc.ts", showIgnored: true };
+    const view = { expanded: ["src"], selected: "src/osc.ts" };
     expect(JSON.parse(await text(await viewer.handle(post("state", view))))).toEqual({ ok: true });
     expect(JSON.parse(await text(await viewer.handle(get("state"))))).toEqual(view);
   });

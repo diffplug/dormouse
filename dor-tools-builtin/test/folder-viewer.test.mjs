@@ -1,10 +1,9 @@
 import assert from 'node:assert/strict';
-import { chmod, mkdtemp, mkdir, realpath, rm, symlink, writeFile } from 'node:fs/promises';
-import { existsSync } from 'node:fs';
+import { mkdtemp, mkdir, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { request } from 'node:http';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { runInNewContext } from 'node:vm';
 import { afterEach, beforeEach, test } from 'node:test';
@@ -13,7 +12,6 @@ import { parseToolDehydrate, readDehydrated, TOOL_PAYLOAD_LIMIT } from 'dor-tool
 import { folderViewerPage } from '../dist/folder-viewer-page.js';
 
 const posixOnly = { skip: process.platform === 'win32' ? 'POSIX file names and symlinks' : false };
-const hasGit = spawnSync('git', ['--version']).status === 0;
 const CSP = "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'";
 
 let base;
@@ -65,7 +63,7 @@ async function list(viewer, dir = '') {
   const response = await call(viewer, `${viewer.path}list?dir=${encodeURIComponent(dir)}`);
   return response.status === 200 ? { ...response, ...JSON.parse(response.body) } : response;
 }
-const entry = (name, kind, ignored = false) => ({ name, kind, ignored });
+const entry = (name, kind) => ({ name, kind });
 
 test('serves its page under the capability with the viewer policy, to its own Host and Origin only', async () => {
   const viewer = await start();
@@ -78,6 +76,7 @@ test('serves its page under the capability with the viewer policy, to its own Ho
   assert.equal(page.headers['referrer-policy'], 'no-referrer');
   assert.equal(page.headers['x-content-type-options'], 'nosniff');
   assert.match(page.body, /role="tree"/);
+  assert.doesNotMatch(page.body, /ignored/i);
   assert.equal((await list(viewer)).headers['content-security-policy'], CSP);
 
   const token = viewer.path.slice(1, -1);
@@ -210,59 +209,6 @@ test('a symlink to a share lists as other, and is never followed to list, open, 
   await assert.rejects(startFolderViewer(join(root, 'share-dir'), { open: async () => ({ ok: true, status: 'sent' }) }));
 });
 
-test('runs no git in a folder whose .git names a share', { skip: !hasGit ? 'git is not installed' : posixOnly.skip }, async () => {
-  const repo = join(base, 'repo');
-  assert.equal(spawnSync('git', ['init', '-q', repo]).status, 0);
-  await writeFile(join(repo, '.git', 'info', 'exclude'), '*.log\n');
-  await files({ 'a.log': '' });
-  // git itself would take `//<base>/repo/.git` as the repository, and flag a.log.
-  await writeFile(join(root, '.git'), `gitdir: /${join(repo, '.git')}\n`);
-  assert.equal(spawnSync('git', ['check-ignore', 'a.log'], { cwd: root }).status, 0);
-  assert.deepEqual((await list(await start())).entries, [entry('.git', 'file'), entry('a.log', 'file')]);
-  // A decoy `.git` below passes the check but not git's own, so git would
-  // move up to the root's `.git`; it is never let past the decoy's folder.
-  await files({ inner: null, 'inner/.git': null, 'inner/.git/objects': null, 'inner/.git/refs': null, 'inner/.git/HEAD': 'not a ref\n', 'inner/a.log': '' });
-  assert.equal(spawnSync('git', ['check-ignore', 'a.log'], { cwd: join(root, 'inner') }).status, 0);
-  assert.deepEqual((await list(await start(), 'inner')).entries, [entry('.git', 'dir'), entry('a.log', 'file')]);
-});
-
-test('flags git-ignored entries without running the folder\'s fsmonitor', { skip: !hasGit ? 'git is not installed' : posixOnly.skip }, async () => {
-  const git = (...args) => assert.equal(spawnSync('git', args, { cwd: root }).status, 0, args.join(' '));
-  git('init', '-q', '.');
-  // `:(glob)` would read as pathspec magic and fail the whole query unless each path is `./`-prefixed.
-  await files({ '.gitignore': 'build/\ndist/\n*.log\n', build: null, 'build/out.js': '', dist: 'a file, not a dir', 'a.log': '', 'kept.log': '', 'keep.txt': '', ':(glob)b.log': '' });
-  git('add', '-f', 'kept.log');
-  const sentinel = join(base, 'fsmonitor-ran');
-  const hook = join(base, 'fsmonitor.sh');
-  await writeFile(hook, `#!/bin/sh\necho > '${sentinel}'\n`);
-  await chmod(hook, 0o755);
-  git('config', 'core.fsmonitor', hook);
-
-  const viewer = await start();
-  assert.deepEqual((await list(viewer)).entries, [
-    entry('.git', 'dir'), entry('build', 'dir', true),
-    entry('.gitignore', 'file'), entry(':(glob)b.log', 'file', true), entry('a.log', 'file', true), entry('dist', 'file'), entry('keep.txt', 'file'), entry('kept.log', 'file'),
-  ]);
-  assert.deepEqual((await list(viewer, 'build')).entries, [entry('out.js', 'file', true)]);
-  assert.equal(existsSync(sentinel), false);
-});
-
-test('a failing or missing git flags nothing ignored and never fails the listing', posixOnly, async () => {
-  await files({ 'a.log': '' });
-  const bin = join(base, 'bin');
-  await mkdir(bin);
-  // Git exits 128 on a refused query, possibly after printing some answers.
-  await writeFile(join(bin, 'git'), '#!/bin/sh\nprintf "./a.log\\0"\nexit 128\n');
-  await chmod(join(bin, 'git'), 0o755);
-  const path = process.env.PATH;
-  try {
-    for (const dirs of [bin, join(base, 'missing')]) {
-      process.env.PATH = dirs; // resolved when the viewer starts
-      assert.deepEqual((await list(await start())).entries, [entry('a.log', 'file')], dirs);
-    }
-  } finally { process.env.PATH = path; }
-});
-
 test('select and activate hand open the canonical path and reply with its result', async () => {
   await files({ sub: null, 'sub/a.txt': 'a' });
   const viewer = await start();
@@ -281,7 +227,7 @@ test('select and activate hand open the canonical path and reply with its result
   assert.deepEqual(JSON.parse((await post(failing, 'activate', { path: 'sub/a.txt' })).body), { ok: false, error: 'no Tool matches a.txt' });
 });
 
-test('compacts directory-only chains, counting hidden and ignored files as siblings', async () => {
+test('compacts directory-only chains, counting hidden files as siblings', async () => {
   await files({ 'src/main/java': null, 'src/main/java/A.java': 'class A {}',
     'with-file/child': null, 'with-file/.hidden': '',
     'empty/leaf': null, 'branch/left': null, 'branch/right': null });
@@ -323,7 +269,7 @@ async function runPage(names, { listings = null, saved = null, listRequest = nul
     scrollIntoView() {}
     closest() { return this; }
   }
-  const elements = { tree: new Element(), show: new Element(), status: new Element(), refresh: new Element(), collapse: new Element() };
+  const elements = { tree: new Element(), status: new Element(), refresh: new Element(), collapse: new Element() };
   const items = [];
   const created = [];
   const document = {
@@ -444,6 +390,7 @@ test('restores the view it is handed, parents first, selecting without a preview
     'src/lib': [entry('a.ts', 'file')],
   };
   // Children before parents, and a folder that is gone: order and absence are the page's to handle.
+  // An older build's `showIgnored` is ignored.
   const saved = { expanded: ['src/lib', 'gone', 'src'], selected: 'src/lib/a.ts', showIgnored: false };
   const page = await runPage([], { listings, saved });
   for (let i = 0; i < 6; i++) await settle();
@@ -451,7 +398,6 @@ test('restores the view it is handed, parents first, selecting without a preview
   assert.equal(expanded.length, 2);
   const selected = page.items.filter(item => item.attributes['aria-selected'] === 'true');
   assert.equal(selected.length, 1);
-  assert.equal(page.elements.show.attributes['aria-pressed'], 'false');
   // A restore is not a gesture: no preview opens.
   assert.deepEqual(page.sent(), []);
 });
@@ -461,7 +407,7 @@ test('reports its view to its process as it changes', async () => {
   const page = await runPage(['src'], { listings });
   page.click('src');
   await new Promise(resolve => setTimeout(resolve, 400));
-  assert.deepEqual(page.states.at(-1), { expanded: ['src'], selected: 'src', showIgnored: true });
+  assert.deepEqual(page.states.at(-1), { expanded: ['src'], selected: 'src' });
 });
 
 test('keeps the view the page reports, as relative paths only, and serves it back', async () => {
@@ -469,7 +415,7 @@ test('keeps the view the page reports, as relative paths only, and serves it bac
   assert.equal((await call(viewer, `${viewer.path}state`)).body, 'null');
   const reported = { expanded: ['src', '../escape', '/abs', 'a\u0007b', 'src/lib'], selected: 'src/lib/a.ts', showIgnored: false };
   assert.equal((await post(viewer, 'state', reported)).status, 200);
-  const kept = { expanded: ['src', 'src/lib'], selected: 'src/lib/a.ts', showIgnored: false };
+  const kept = { expanded: ['src', 'src/lib'], selected: 'src/lib/a.ts' };
   assert.deepEqual(viewer.viewState(), kept);
   assert.deepEqual(JSON.parse((await call(viewer, `${viewer.path}state`)).body), kept);
   // The same Origin and body rules as select and activate.
@@ -477,16 +423,19 @@ test('keeps the view the page reports, as relative paths only, and serves it bac
 });
 
 test('starts from the view a rehydrate hands it', async () => {
-  const initial = readFolderViewState({ expanded: ['src'], selected: null, showIgnored: true });
+  const initial = readFolderViewState({ expanded: ['src'], selected: null });
   const viewer = await startFolderViewer(root, { open: async () => ({ ok: true, status: 'sent' }), initial });
   viewers.push(viewer);
   assert.deepEqual(JSON.parse((await call(viewer, `${viewer.path}state`)).body), initial);
 });
 
 test('its dehydrate payload round-trips, dropping expansions until it fits the host bound', () => {
-  const state = { expanded: ['src', 'src/lib'], selected: 'README.md', showIgnored: false };
+  const state = { expanded: ['src', 'src/lib'], selected: 'README.md' };
   const content = sequence => /^\u001b]367;(.*)\u0007$/s.exec(sequence)[1];
-  assert.deepEqual(readFolderViewState(readDehydrated(parseToolDehydrate(content(folderDehydrateSequence(state))).payload)), state);
+  const restore = view => readFolderViewState(readDehydrated(parseToolDehydrate(content(folderDehydrateSequence(view))).payload));
+  assert.deepEqual(restore(state), state);
+  // An older build's payload carries `showIgnored`, which is read and dropped.
+  assert.deepEqual(restore({ ...state, showIgnored: false }), state);
   const many = { ...state, expanded: Array.from({ length: 256 }, (_, i) => `dir-${i}/${'x'.repeat(40)}`) };
   const sequence = folderDehydrateSequence(many);
   assert.ok(sequence.length <= TOOL_PAYLOAD_LIMIT + 32);
@@ -520,7 +469,7 @@ test('a real viewer declares itself safe to stop, writes its view on Ctrl+C, and
   const serve = await first.announced;
   assert.equal(serve.dehydrate, true);
   const viewer = { port: serve.port, path: serve.path };
-  const view = { expanded: ['src', 'src/lib'], selected: 'src/lib/a.ts', showIgnored: false };
+  const view = { expanded: ['src', 'src/lib'], selected: 'src/lib/a.ts' };
   assert.equal((await post(viewer, 'state', view)).status, 200);
   first.child.kill('SIGINT');
   await first.exited;

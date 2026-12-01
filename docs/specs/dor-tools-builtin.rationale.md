@@ -6,6 +6,8 @@
 
 A separate runtime bundle keeps viewer code out of ordinary CLI invocations while reusing the existing POSIX and Windows launchers, Node configuration, and Tool process lifecycle. Keeping the editor assets beside their runtime avoids depending on the build workspace after staging.
 
+The built-ins and `dor-tools-lib` are to become their own MIT repository, built on its own, so they take nothing from this repository's FSL packages: the path resolver that refuses a link to a share is a copy of `dor-lib-common`'s, and the folder viewer's git-ignore dimming was dropped (decided 2026-12-01).
+
 ## File viewer
 
 Innerdogfood QC in Chromium (2026-09) showed the native PDF plugin failing inside the normal iframe sandbox. PDFs use configured user Tools; the built-in viewer carries no PDF renderer dependency.
@@ -39,6 +41,8 @@ Mermaid 11's `mermaid.core.mjs` dynamically imports the npm KaTeX package for `$
 The page keeps `'unsafe-inline'` scripts because the host injects its iframe shim inline (`docs/specs/theme.md` → Tool iframe themes), so the CSP alone does not stop inline event handlers. MDXEditor's stock `GenericHTMLNode` copies every document attribute onto a live element, and its image export builds an `<img>` with the document's attributes in the live document, where a `srcset` loads and fires `onerror`; both ran document script in Chromium (2026-10) with the page's save and paste routes in reach.
 
 ## Folder viewer
+
+Git-ignore dimming and its Ignored button were dropped so the package needs no shared spawn or git code (decided 2026-12-01), reversing the product decision of PR #835 that showed ignored entries, dimmed, by default.
 
 A names-only folder viewer leaves file contents behind the existing one-file grant. A content-serving folder grant cannot hold descriptors for a whole tree from launch, so it would need open-per-request containment and a rewrite of the Local-file viewer checks.
 

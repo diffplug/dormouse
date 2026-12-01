@@ -23,7 +23,6 @@
     "@lexical/link": "0.48.0",
     "@lezer/highlight": "^1.2.5",
     "@mdxeditor/editor": "4.5.0",
-    "dor-lib-common": "workspace:*",
     "dor-tools-lib": "workspace:*",
     "lexical": "0.48.0",
     "micromark": "4.0.3",

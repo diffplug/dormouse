@@ -826,7 +826,7 @@
         "Markdown rendering is an XSS surface because the content is untrusted files: raw HTML, `javascript:` and `data:` links, image sources, Mermaid diagrams (script injection through diagram text, KaTeX), MDX expressions (must never evaluate), comments. `markdown-safety.ts` and the link and image resolvers: what is allowed and whether a bypass exists.",
         "Round-trip fidelity of the Markdown editor: opening and saving a file without edits must not rewrite it (list markers, tables, front matter, HTML comments, hard breaks, the repo's one-line-per-paragraph rule).",
         "The document session and dirty state: an edit lost on reload, on Tool flip, or on close; the state report and the host save request through the page's poll.",
-        "The folder viewer: listings of huge directories, hidden files and ignore rules, names with odd characters, preview behavior.",
+        "The folder viewer: listings of huge directories, hidden files, names with odd characters, preview behavior.",
         "Runtime packaging: the Tools load from a separate runtime bundle (`scripts/build.mjs`, `scripts/build-viewer.mjs`, `runtime.ts`, `viewer-assets.ts`): what is in it, how big it is (Monaco, Mermaid, MDXEditor), what is lazy-loaded, and what happens when the bundle is missing or stale.",
         "Dead code: routes, formats, or viewer modules nothing reaches."
       ]

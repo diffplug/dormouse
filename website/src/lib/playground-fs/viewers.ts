@@ -279,7 +279,7 @@ export class PlaygroundViewers {
     const entries = this.fs.list(dir);
     if (!entries) throw new HttpError(404, "not a directory");
     return json({
-      entries: entries.map(({ name, kind }) => ({ name: kind === "dir" ? this.fs.compacted(dir, name) : name, kind, ignored: false })),
+      entries: entries.map(({ name, kind }) => ({ name: kind === "dir" ? this.fs.compacted(dir, name) : name, kind })),
       truncated: false,
     });
   }

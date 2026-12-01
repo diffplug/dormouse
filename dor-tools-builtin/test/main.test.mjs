@@ -79,3 +79,16 @@ test('a Markdown file asks the dor on PATH for its state, and opens without one'
   }
   assert.equal(await readFile(join(bin, 'dor.args'), 'utf8'), 'tool --rehydrate');
 });
+
+test('on Windows, the ask runs the Node and script the env names, as Node, and nothing without them', async () => {
+  const { rehydrateCommand } = await import('../dist/file-viewer.js');
+  const env = { DORMOUSE_NODE: 'C:\\Code\\Code.exe', DORMOUSE_CLI_JS: 'C:\\dor\\dist\\dor.js', PATH: 'C:\\bin' };
+  const command = rehydrateCommand(env, true);
+  assert.equal(command.file, 'C:\\Code\\Code.exe');
+  assert.deepEqual(command.args, ['C:\\dor\\dist\\dor.js', 'tool', '--rehydrate']);
+  assert.deepEqual(command.env, { ...env, ELECTRON_RUN_AS_NODE: '1' });
+  for (const missing of [{ DORMOUSE_NODE: '' }, { DORMOUSE_CLI_JS: undefined }, { DORMOUSE_NODE: 'node' }]) {
+    assert.equal(rehydrateCommand({ ...env, ...missing }, true), null, JSON.stringify(missing));
+  }
+  assert.deepEqual(rehydrateCommand(env, false), { file: 'dor', args: ['tool', '--rehydrate'], env });
+});

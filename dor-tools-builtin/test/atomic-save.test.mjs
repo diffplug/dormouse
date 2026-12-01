@@ -25,6 +25,19 @@ test('the Windows replacement passes paths as environment data, never script tex
   assert.equal(command.env.DORMOUSE_SAVE_BACKUP,backup);
 });
 
+test('the Windows replacement finds PowerShell under SystemRoot spelled in any case', () => {
+  const saved=Object.entries(process.env).filter(([name])=>name.toUpperCase()==='SYSTEMROOT');
+  try {
+    for (const [name] of saved) delete process.env[name];
+    assert.equal(windowsReplaceCommand('a','b','c').file,'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe');
+    process.env.systemroot='D:\\Win';
+    assert.equal(windowsReplaceCommand('a','b','c').file,'D:\\Win\\System32\\WindowsPowerShell\\v1.0\\powershell.exe');
+  } finally {
+    delete process.env.systemroot;
+    for (const [name,value] of saved) process.env[name]=value;
+  }
+});
+
 const saveFiles=async()=>(await readdir(root)).filter(name=>name.startsWith('.dor-save-'));
 
 test('a native replacement sharing failure preserves the old file and retains the draft', { skip:process.platform!=='win32', timeout:15000 }, async () => {
