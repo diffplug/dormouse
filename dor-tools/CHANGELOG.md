@@ -9,3 +9,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 This folder holds `api` (the OSC 367 Tool protocol) and `suite` (the file, code, and folder Tools). Their changes are recorded here from this point on, split from Dormouse's own changelog.
 
 - Add `scaffold` (`@dor-tools/scaffold`): the capability server, save relay, and page theme every Tool needs, moved out of `suite` under Tool-neutral names.
+- A Tool now gets its `dehydrate` state back only as the `rehydrate` query parameter of its page's first request, after a reap and after a document navigation alike: the payload object, plus `"fragment"` when a link named a heading. `api` adds `REHYDRATE_PARAM`, `REHYDRATE_PARAM_LIMIT`, `rehydrateUrl`, and `withoutRehydrateParam`; `scaffold` adds `rehydrateParam` and `forgetRehydrateParam`.
+- Remove `DEHYDRATE_ENV` from `api` and `rehydrateFromDor` from `scaffold`: Dormouse no longer sets `DORMOUSE_DEHYDRATE` and no longer has `dor tool --rehydrate`. A Tool with no page gets no state back.
+- The folder Tool reopens its view after a document navigation's Back or Forward, not only after a reap.
