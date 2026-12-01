@@ -142,7 +142,7 @@ test('the folder entry titles itself, announces its port and path, then exits on
   try {
     assert.ok(output.includes('\x1b]2;root\x07'), JSON.stringify(output));
     assert.equal(viewer.v, 1);
-    assert.deepEqual(JSON.parse((await call(viewer, `${viewer.path}list?dir=`)).body).entries, [{ name: 'a.txt', kind: 'file', ignored: false }]);
+    assert.deepEqual(JSON.parse((await call(viewer, `${viewer.path}list?dir=`)).body).entries, [{ name: 'a.txt', kind: 'file' }]);
     await terminates(child, viewer);
   } finally {
     if (child.exitCode === null && child.signalCode === null) {

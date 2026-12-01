@@ -51,7 +51,7 @@ it('keeps its policy through the proxy and accepts a POST only from the framed p
   expect(page.headers['content-security-policy']).toContain("default-src 'none'");
   expect(page.headers['content-security-policy']).toContain(`frame-ancestors 'self' ${EMBEDDERS.join(' ')}`);
   expect(page.body).toContain('__dormouse');
-  expect(JSON.parse((await send(new URL('list', url).href)).body).entries).toEqual([{ name: 'a.txt', kind: 'file', ignored: false }]);
+  expect(JSON.parse((await send(new URL('list', url).href)).body).entries).toEqual([{ name: 'a.txt', kind: 'file' }]);
 
   const select = (origin?: string) => send(new URL('select', url).href, 'POST',
     { 'Content-Type': 'application/json', ...(origin ? { Origin: origin } : {}) }, JSON.stringify({ path: 'a.txt' }));
