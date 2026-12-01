@@ -533,7 +533,6 @@ test("independent logins, current-browser logout, 24-hour expiry, private cookie
   for (const attribute of ["Secure", "HttpOnly", "SameSite=Lax", "Path=/"])
     expect(cookie).toContain(attribute);
   expect(cookie).not.toContain("Domain=");
-  // The sign-in page's "Last used" hint, readable and never authenticating.
   expect(login.headers.getSetCookie()).toContainEqual(expect.stringMatching(/^__Host-pgstencil\.last_login_method=email;/));
   expect(JSON.stringify(await first.session())).not.toContain("token");
   await f.advance("2020-01-01T00:01:01Z");
