@@ -43,6 +43,11 @@ export function renderPrintableJson(payload: unknown): string {
   return renderJson(payload).replace(JSON_UNESCAPED, escapeControl);
 }
 
+/** `renderPrintableJson` on one line, unindented. */
+export function renderPrintableJsonLine(payload: unknown): string {
+  return `${JSON.stringify(payload).replace(JSON_UNESCAPED, escapeControl)}\n`;
+}
+
 /** What `dor tool` and `dor open` print for the host's answer. Its command and
  *  cwd come from repo config, so every output escapes controls and format
  *  characters. */

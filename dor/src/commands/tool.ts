@@ -5,6 +5,7 @@ import { commandError } from './errors.js';
 import type {
   Command,
   CommandState,
+  ControlClient,
   DorCommandContext,
   ParseResult,
   ToolListResponse,
@@ -28,7 +29,7 @@ import {
   writeStderr,
   writeStdout,
 } from './shared.js';
-import { approvalTag, printableExact, renderToolResponse, toolRunText, toolTags } from './terminal-text.js';
+import { approvalTag, printableExact, renderPrintableJsonLine, renderToolResponse, toolRunText, toolTags } from './terminal-text.js';
 import { runToolPicker } from './tool-picker.js';
 
 /** Every state `dor tool` reports, in help order. Only a preview, which
@@ -43,6 +44,7 @@ const TOOL_COMMAND_STATES: ReadonlyArray<readonly [CommandState, string]> = [
 
 interface ToolFlags {
   readonly list?: boolean;
+  readonly rehydrate?: boolean;
   readonly focus?: boolean;
   readonly json?: boolean;
   readonly global?: boolean;
@@ -61,7 +63,7 @@ export const TOOL_TIMEOUT_MS = 20_000;
 
 // Keep in sync with `parameters.flags`.
 const FLAGS_WITH_VALUES = new Set(['--cwd', '--from', '--workspace']);
-const BOOLEAN_FLAGS = new Set(['--focus', '--list', '--json', '--minimize', '--fresh', '--global']);
+const BOOLEAN_FLAGS = new Set(['--focus', '--list', '--rehydrate', '--json', '--minimize', '--fresh', '--global']);
 
 /** stricli's usage line, which the help replaces with one per form. */
 const STRICLI_USAGE = '  dor tool [--focus] [--global] [--json] [--minimize] [--fresh] [--from handle] [--workspace ref] [--cwd path]<TO-EOL>';
@@ -71,6 +73,7 @@ const USAGE = [
   '  dor tool [--focus] [--json] [--minimize] [--from handle] [--cwd path] [--workspace ref] -- <command>...',
   `  dor tool ${LAUNCH_FLAGS}`,
   '  dor tool --list [--global] [--cwd path] [--json]',
+  '  dor tool --rehydrate [--json]',
 ].map(line => `${line}\n`).join('');
 
 /**
@@ -147,6 +150,8 @@ ${focusHelp({ minimize: true })}
 
 Without a name or --, in an interactive terminal, a fuzzy finder lists the Tools --list would. Type to filter, ↑/↓ or the mouse to select, Enter or a double-click to run. Beside the list — or on one status line when the terminal is narrower than 100 columns — it shows the highlighted Tool's tags, file, and description. A shadowed user Tool runs as --global would run it. Esc or Ctrl+C cancels, exiting 1 silently. The other flags apply to the chosen Tool. With no Tool declared, it prints the listing instead. Without a terminal, or with --json, it prints what --list prints, unless --focus, --minimize, --fresh, --from, or --workspace asks for a launch.
 
+--rehydrate runs nothing. A Tool runs it as it starts, to read what a document navigation held for its own surface: one JSON line, {"v":1,"state":…,"fragment":"…"}, either field optional — the state the Tool wrote as its dehydrate payload when you left the page you are coming Back or Forward to, and the heading the link named. It prints nothing when none is held ({} with --json), and answers once. After the host stopped an idle Tool, the state comes in DORMOUSE_DEHYDRATE instead.
+
 ${commandStateHelp(TOOL_COMMAND_STATES)}
 
 Text output:
@@ -199,6 +204,7 @@ JSON output:
         workspace: workspaceFlag,
         cwd: { kind: 'parsed', parse: cwdParser, brief: 'Working directory for the tool file and the command.', optional: true, placeholder: 'path' },
         list: { kind: 'boolean', brief: 'List the declared Tools instead of running one.', optional: true, withNegated: false },
+        rehydrate: { kind: 'boolean', brief: "Print the state a navigation held for this Tool's run.", optional: true, withNegated: false },
       },
       positional: {
         kind: 'array',
@@ -211,6 +217,17 @@ JSON output:
 };
 
 async function runToolCommand(this: DorCommandContext, flags: ToolFlags, ...rest: string[]): Promise<void | Error> {
+  if (flags.rehydrate === true) {
+    if (this.commandArgs.some(arg => arg !== '--rehydrate' && arg !== '--json')) return new Error('--rehydrate takes only --json');
+    const client = requireControlClient(this.options);
+    if (client instanceof Error) return client;
+    try {
+      writeStdout(this, await rehydrateLine(client) ?? (flags.json === true ? '{}\n' : ''));
+      return undefined;
+    } catch (error) {
+      return commandError(error);
+    }
+  }
   const conflict = focusMinimizeConflict(flags);
   if (conflict) return conflict;
   // A listing resolves like a launch but places nothing.
@@ -270,6 +287,16 @@ async function pickTool(context: DorCommandContext, flags: ToolFlags, placing: b
     name: choice.name, args: [], global: flags.global === true || choice.shadowed,
     ...placement,
   }, false);
+}
+
+/** What a document navigation held for the caller's own run, as one line in
+ * the `DORMOUSE_DEHYDRATE` format plus the link's `fragment`; null when it
+ * holds none (docs/specs/dor-tool.md -> Document navigation). The bundled
+ * built-in viewers ask through here too. */
+export async function rehydrateLine(client: ControlClient): Promise<string | null> {
+  const { payload, fragment } = await client.toolRehydrate();
+  if (payload === undefined && fragment === undefined) return null;
+  return renderPrintableJsonLine({ ...payload === undefined ? { v: 1 } : JSON.parse(payload), ...fragment !== undefined && { fragment } });
 }
 
 /** The launch round trip `dor tool` and `dor open` share: one Tool request in,

@@ -46,7 +46,7 @@ pnpm build       # typecheck lib; build vscode extension, Pocket, frame origin, 
 - **`remote-lib-common/`** — Security primitives + remote wire contract shared by `relay`, the Burrow module in `lib`, and the Pocket app (bare ES2022 — no DOM or Node types)
 - **`dor-lib-common/`** — Cross-platform external-process spawning (`spawnAndCapture`) shared by `dor` and the `lib` host. Despite the parallel names, the two `*-lib-common` packages are unrelated: `remote-lib-common` is remote security/wire, `dor-lib-common` is spawn plumbing.
 - **`dor-tools-builtin/`** — The built-in Tools (`builtin:file` viewer and editors, `builtin:code` source editor, `builtin:folder`), loaded by `dor` from a separate runtime bundle; lib and the hosts import its pure format module.
-- **`dor-tools-lib/`** — The Tool integration protocol (OSC 367 and the reading-position channel) for Tools and their hosts; MIT, no runtime dependencies, private until 1.0.
+- **`dor-tools-lib/`** — The Tool integration protocol (OSC 367) for Tools and their hosts; MIT, no runtime dependencies, private until 1.0.
 
 **Burrow, Client, Relay** — the three remote-control roles — are defined in `docs/specs/glossary.md` -> "Roles". *Host* is reserved for the platform host, the `Host` header, hostnames, and self-hosting; *server* for HTTP servers and dev servers.
 

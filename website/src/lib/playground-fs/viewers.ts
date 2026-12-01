@@ -8,7 +8,7 @@
 import { EDITOR_CSP } from "dor-tools-builtin/editor-page";
 import {
   editorKind, editorRoutes, imagesRoute, PATH_CHANGED_MESSAGE, STALE_MESSAGE, storePath,
-  type EditorKind, type EditorReply, type EditorRequest, type EditorStore,
+  type EditorKind, type EditorReply, type EditorRequest, type EditorStore, type Reading,
 } from "dor-tools-builtin/editor-routes";
 import { ERROR_CSP, errorViewerPage } from "dor-tools-builtin/error-viewer-page";
 import { builtinHandler, editableImageType, fileViewerFormat, VIEW_ERROR_ARGV, viewerTitle } from "dor-tools-builtin/file-viewer-format";
@@ -56,7 +56,7 @@ type Viewer = { terminalId: string } & (
 const CSP: Record<Viewer["kind"], string> = { editor: EDITOR_CSP, folder: FOLDER_CSP, error: ERROR_CSP };
 
 /** A started viewer: the token its URLs carry, and what `serveSequence` announces. */
-export interface ViewerAnnouncement { token: string; path: string; save?: string; target: string }
+export interface ViewerAnnouncement { token: string; path: string; save?: string; target: string; reading?: Reading }
 
 type Reply = EditorReply & { status: number };
 const reply = (status: number, body: string | Uint8Array, type: string): Reply => ({ status, body, type });
@@ -117,15 +117,19 @@ export class PlaygroundViewers {
     if (!editor) return new Error("the playground's file viewer shows only text and the PNG and JPEG files the image editor opens");
     const root = parentOf(target);
     const pages = editorPages((dirty) => this.write(terminalId, stateSequence({ dirty })));
+    // A Markdown page's reading position, which its `dor` run asks for and writes as it stops.
+    const reading = editor === "markdown" ? {} : undefined;
     const routes = editorRoutes({
-      kind: editor, file: storePath(target), name: viewerTitle(target), store: this.store(root), pages,
+      kind: editor, file: storePath(target), name: viewerTitle(target), store: this.store(root), pages, reading,
       openLink: (link, disposition) => {
         const path = link.path ? this.fs.resolve(root, link.path) : target;
         if (path === null) throw new HttpError(400, "Invalid document path");
+        if (path === target && disposition === "current" && link.fragment) return false;
         this.write(terminalId, openSequence({ path, disposition, fragment: link.fragment }));
+        return true;
       },
     });
-    return this.add({ terminalId, kind: "editor", editor, root, routes, pages }, "view", target);
+    return { ...this.add({ terminalId, kind: "editor", editor, root, routes, pages }, "view", target), reading };
   }
 
   /** The host's save request (`PlatformAdapter.saveTool`) to the editor `id`

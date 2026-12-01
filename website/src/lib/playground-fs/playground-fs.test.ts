@@ -169,6 +169,21 @@ describe("PlaygroundViewers", () => {
     return { fs, viewers, writes, open };
   }
 
+  it("keeps a Markdown page's reading position and answers a heading in its own document without an open", async () => {
+    const { open, writes } = harness();
+    const viewer = open("__view-file", [README]);
+    viewer.reading!.fragment = "setup";
+    expect(JSON.parse(await text(await viewer.handle(get("source")))).reading).toEqual({ fragment: "setup" });
+    expect((await viewer.handle(post("position", { mode: "source", top: 30 })))!.status).toBe(200);
+    expect(viewer.reading).toEqual({ fragment: "setup", position: { mode: "source", top: 30 } });
+    for (const href of ["#setup", "README.md#setup", "./README.md#setup"]) {
+      expect(JSON.parse(await text(await viewer.handle(post("open", { href, disposition: "current" }))))).toEqual({ status: "here" });
+    }
+    expect(writes).toEqual([]);
+    expect(JSON.parse(await text(await viewer.handle(post("open", { href: "LICENSE#x", disposition: "current" }))))).toEqual({ status: "sent" });
+    expect(writes).toHaveLength(1);
+  });
+
   it("serves the editor page instrumented under the editor policy, and the file as source at its sha256", async () => {
     const { open } = harness();
     const viewer = open("__view-file", [README]);
@@ -179,7 +194,7 @@ describe("PlaygroundViewers", () => {
     expect(page.body).toContain("assets/markdown.js");
     expect(page.body).toContain("<script>");
     expect(JSON.parse(await text(await viewer.handle(get("source")))))
-      .toEqual({ text: SNAPSHOT_FILES["README.md"], version: sha256(SNAPSHOT_FILES["README.md"]), name: "README.md", editing: "rich" });
+      .toEqual({ text: SNAPSHOT_FILES["README.md"], version: sha256(SNAPSHOT_FILES["README.md"]), name: "README.md", editing: "rich", reading: {} });
   });
 
   it("answers the host's save request in the window: a dirty page's Save writes the file through its poll", async () => {
@@ -328,7 +343,7 @@ describe("PlaygroundViewers", () => {
     fs.write(`${PLAYGROUND_CWD}/src/new.ts`, "");
     const viewer = open("__view-folder", ["."], PLAYGROUND_CWD);
     const listing = JSON.parse(await text(await viewer.handle(get("list", "?dir=src"))));
-    expect(listing.entries.map((entry: { name: string }) => entry.name)).toEqual(["frame.ts", "new.ts", "osc.ts", "protocol.ts", "sanitize.ts"]);
+    expect(listing.entries.map((entry: { name: string }) => entry.name)).toEqual(["new.ts", "osc.ts", "sanitize.ts"]);
     expect((await viewer.handle(post("select", { path: "src/osc.ts" })))!.status).toBe(200);
     expect(writes[0][1]).toContain(`"path":"${PLAYGROUND_CWD}/src/osc.ts","preview":true`);
     // The same body rules as the Node folder viewer's.

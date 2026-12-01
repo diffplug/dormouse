@@ -22,7 +22,7 @@ function harness(args: string[], relay: () => Promise<unknown> = () => Promise.r
   const program = startPlaygroundDor({
     adapter, terminalId: "t", args, cwd: PLAYGROUND_CWD, fs, viewers, relay, onExit,
   });
-  return { adapter, program, onExit, output: () => output };
+  return { adapter, program, onExit, viewers, output: () => output };
 }
 
 /** Answers every control request with `result`, recording what was asked. */
@@ -121,6 +121,23 @@ describe("playground dor __view-*", () => {
     expect(output()).toContain(`\x1b]2;dor-tools-lib\x07${serveSequence({ port: port.port, path, dehydrate: true })}`);
     program.handleInput("\x03");
     expect(await adapter.getOpenPorts("t")).toEqual([]);
+    expect(onExit).toHaveBeenCalledWith(0);
+  });
+
+  it("asks for a Markdown page's state before announcing it, and writes its position as it stops", async () => {
+    const requests = answerControl({ payload: '{"v":1,"state":{"mode":"source","top":12}}', fragment: "setup" });
+    const { program, onExit, viewers, output } = harness(["__view-file", "README.md"]);
+    program.start();
+    await vi.waitFor(() => expect(output()).toContain("\x1b]367;serve;"));
+    expect(requests).toMatchObject([{ surfaceId: "t", method: "surface.tool", params: { rehydrate: true } }]);
+    const token = /"path":"\/playground-fs\/([^/]+)\//.exec(output())![1];
+    const request = (method: string, route: string, body?: unknown) => viewers.handle(token, {
+      method, route, search: "", contentType: "application/json", body: new Blob(body === undefined ? [] : [JSON.stringify(body)]),
+    });
+    expect(JSON.parse((await request("GET", "source"))!.body as string).reading).toEqual({ position: { mode: "source", top: 12 }, fragment: "setup" });
+    await request("POST", "position", { mode: "rich-text", top: 80 });
+    program.handleInput("\x03");
+    expect(output()).toContain('\x1b]367;dehydrate;{"v":1,"state":{"mode":"rich-text","top":80}}');
     expect(onExit).toHaveBeenCalledWith(0);
   });
 

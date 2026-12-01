@@ -79,7 +79,7 @@ for (const [name, source] of FIXTURES) {
 }
 
 // Every shipped package is in scope, not only the one `TARGET` sits in.
-const PACKAGE_TARGET = 'dor-tools-lib/src/protocol.ts';
+const PACKAGE_TARGET = 'dor-tools-lib/src/sanitize.ts';
 selftest.withMutationReporting(
   PACKAGE_TARGET,
   append(FIXTURES[0][1]),

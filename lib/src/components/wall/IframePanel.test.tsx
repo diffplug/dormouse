@@ -81,18 +81,6 @@ async function renderPanel(
 }
 
 describe('IframePanel', () => {
-  it.each([['/project/notes.md', true], ['/project/example.ts', false]] as const)('connects the reading-position channel only to a page that has one: %s', async (target, connects) => {
-    const platform = new FakePtyAdapter();
-    platform.createIframeProxyUrl = async () => ({ ok: true, url: 'http://localhost:4555/token/view' });
-    setPlatform(platform);
-    const iframe = await renderPanel(stubActions(), { id: 'edit', title: 'file', params: {
-      surfaceType: 'tool', toolName: 'file', toolScope: 'builtin', toolTarget: target,
-      command: `dor __view-file ${target}`, renderMode: 'iframe', url: 'http://localhost:4000/token/view',
-    } });
-    const post = vi.spyOn(iframe.contentWindow!, 'postMessage');
-    iframe.dispatchEvent(new Event('load'));
-    expect(post.mock.calls.some(([data]) => data.dorTool === 1 && data.kind === 'connect')).toBe(connects);
-  });
   // The raw fallback is the case with no proxy in front of it at all — the
   // website, Storybook, the tutorial — so it is not the trusted one. It used to
   // be framed with no sandbox and a full camera/microphone/geolocation/

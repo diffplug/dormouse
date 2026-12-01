@@ -14,6 +14,7 @@ import { parse, postprocess, preprocess } from 'micromark';
 import { HttpError, parseJsonBody, pathSegments } from './viewer-http.js';
 import { markdownLink } from './markdown-links.js';
 import { SAVE_POLL_ROUTE, type EditorPages } from './host-save.js';
+import { readDehydrated, validToolFragment } from 'dor-tools-lib/osc';
 
 export const TEXT_BOUND: SizeBound = { limit: 8 * 1024 * 1024, message: 'Text files are limited to 8 MiB.' };
 /** The longest Markdown text, in UTF-16 units, that `markdownEditing` parses:
@@ -65,6 +66,29 @@ export interface EditorRequest {
 export interface EditorReply { body: string | Uint8Array; type: string; headers?: Record<string, string> }
 
 export type EditorKind = 'text' | 'markdown' | 'image';
+
+/** A Markdown page's reading position: its editor's mode and scroll offset,
+ * which its viewer writes as the `dehydrate` payload. */
+export interface MarkdownPosition { mode: 'rich-text' | 'source'; top: number }
+
+/** A position the page reported or a run was handed, or null. */
+export function readMarkdownPosition(value: unknown): MarkdownPosition | null {
+  const { mode, top } = value && typeof value === 'object' ? value as Record<string, unknown> : {};
+  return (mode === 'rich-text' || mode === 'source') && typeof top === 'number' && Number.isFinite(top) && top >= 0 ? { mode, top } : null;
+}
+
+/** Where a Markdown page opens: the position its run was handed, else the
+ * heading its link named. The page's reports replace the position. */
+export interface Reading { position?: MarkdownPosition; fragment?: string }
+
+/** What a run was handed, as `DORMOUSE_DEHYDRATE` carries it or `dor tool
+ * --rehydrate` prints it: a reading position, and the heading a link named. */
+export function readReading(value: string | undefined): Reading {
+  const position = readMarkdownPosition(readDehydrated(value));
+  let fragment: unknown;
+  try { fragment = value && JSON.parse(value).fragment; } catch { /* none */ }
+  return { ...position && { position }, ...validToolFragment(fragment) && { fragment } };
+}
 
 /** The editor `builtin:file` or `builtin:code` opens for a file in `format`,
  * whose `imageEditability` is `image` when it is a PNG or JPEG; null when it
@@ -262,15 +286,18 @@ async function opensRich(store: EditorStore, file: StorePath): Promise<boolean> 
 }
 
 /** The routes of one editor over `file`, the document it opened (titled
- * `name`), whose pages report their state to `pages`; null for a route it
- * does not answer, which the caller may. */
-export function editorRoutes({ kind, file, name, store, pages, openLink }: {
+ * `name`), whose pages report their state to `pages` and, for Markdown, their
+ * position to `reading`; null for a route it does not answer, which the
+ * caller may. */
+export function editorRoutes({ kind, file, name, store, pages, openLink, reading }: {
   kind: EditorKind;
   file: StorePath;
   name: string;
   store: EditorStore;
   pages: EditorPages;
-  openLink?(link: { path: string; fragment?: string }, disposition: 'current' | 'other'): void;
+  /** Sends the link's `open`; false when it names a heading in this document, the page's own to scroll. */
+  openLink?(link: { path: string; fragment?: string }, disposition: 'current' | 'other'): boolean;
+  reading?: Reading;
 }): (request: EditorRequest) => Promise<EditorReply | null> {
   /** The image editor's own document's type. */
   const imageType = kind === 'image' ? editableImageType(file) : undefined;
@@ -300,9 +327,17 @@ export function editorRoutes({ kind, file, name, store, pages, openLink }: {
         const data = await jsonBody(request, 8192);
         const link = typeof data?.href === 'string' ? markdownLink(data.href) : null;
         if (!link || (data?.disposition !== 'current' && data?.disposition !== 'other')) throw new HttpError(400, 'Not a supported document link.');
-        try { openLink(link, data.disposition); }
+        let sent: boolean;
+        try { sent = openLink(link, data.disposition); }
         catch (error) { throw new HttpError(400, error instanceof Error ? error.message : 'Cannot open this link.'); }
-        return json({ status: 'sent' });
+        return json({ status: sent ? 'sent' : 'here' });
+      }
+      if (kind === 'markdown' && route === 'position') {
+        const position = readMarkdownPosition(await jsonBody(request, 1024));
+        if (!position) throw new HttpError(400);
+        // A host that never stops its viewers (the website playground) keeps none.
+        if (reading) reading.position = position;
+        return json({});
       }
       if (kind === 'markdown' && route === 'image') {
         // With the width the page inserts it at, read from the whole file, as a
@@ -344,7 +379,7 @@ export function editorRoutes({ kind, file, name, store, pages, openLink }: {
       const read = await readText(store, file);
       // A Markdown file's editor, decided again on every load: the rich page
       // goes back through `view` when the file no longer opens there.
-      return json({ ...read, name, ...kind === 'markdown' && { editing: markdownEditing(read.text) } });
+      return json({ ...read, name, ...kind === 'markdown' && { editing: markdownEditing(read.text), reading } });
     }
     return null;
   };

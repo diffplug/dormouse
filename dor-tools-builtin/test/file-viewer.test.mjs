@@ -434,19 +434,71 @@ test('a PNG or JPEG whose header declares more pixels than the editor takes open
   }
 });
 
-test('a real file viewer declares itself safe to stop, and writes no payload on the way out', { timeout: 10_000 }, async () => {
+/** Runs `runFileViewer` on `file` in a child, as `dor __view-file` does, with
+ * `env` and an `ask` answering `asked`; resolves once it announces. */
+async function runViewer(file, { env = {}, asked } = {}) {
+  const dist = name => JSON.stringify(pathToFileURL(join(import.meta.dirname, '../dist', name)).href);
+  const ask = asked === undefined ? '' : `, async () => ${JSON.stringify(asked)}`;
+  const script = `const { runFileViewer } = await import(${dist('runtime.js')}); const { fileViewerFormat } = await import(${dist('file-viewer-format.js')});`
+    + ` process.stdout.write(await runFileViewer(${JSON.stringify(file)}, fileViewerFormat${ask}));`;
+  const child = spawn(process.execPath, ['--input-type=module', '-e', script], { env: { ...process.env, DORMOUSE_DEHYDRATE: '', ...env }, stdio: ['ignore', 'pipe', 'inherit'] });
+  const run = { child, output: '', exited: once(child, 'exit') };
+  child.stdout.on('data', chunk => { run.output += chunk; });
+  while (!/\u001b]367;serve;[^\u0007]*\u0007/.test(run.output) && child.exitCode === null) await new Promise(resolve => setTimeout(resolve, 20));
+  run.serve = parseToolAnnounce(/\u001b]367;(serve;[^\u0007]*)\u0007/.exec(run.output)?.[1]);
+  return run;
+}
+const payloadOf = output => /\u001b]367;dehydrate;([^\u0007]*)\u0007/.exec(output)?.[1];
+
+test('a real file viewer declares itself safe to stop, and writes a payload holding nothing on the way out', { timeout: 10_000 }, async () => {
   const file = join(root, 'notes.txt');
   await writeFile(file, 'notes');
-  const dist = name => JSON.stringify(pathToFileURL(join(import.meta.dirname, '../dist', name)).href);
-  const script = `const { runFileViewer } = await import(${dist('runtime.js')}); const { fileViewerFormat } = await import(${dist('file-viewer-format.js')});`
-    + ` process.stdout.write(await runFileViewer(${JSON.stringify(file)}, fileViewerFormat));`;
-  const child = spawn(process.execPath, ['--input-type=module', '-e', script], { stdio: ['ignore', 'pipe', 'inherit'] });
-  let output = '';
-  child.stdout.on('data', chunk => { output += chunk; });
-  const exited = once(child, 'exit');
-  while (!/\u001b]367;serve;/.test(output) && child.exitCode === null) await new Promise(resolve => setTimeout(resolve, 20));
-  child.kill();
-  await exited;
-  assert.equal(parseToolAnnounce(/\u001b]367;(serve;[^\u0007]*)\u0007/.exec(output)?.[1]).dehydrate, true, output);
-  assert.doesNotMatch(output, /367;dehydrate;/);
+  const run = await runViewer(file);
+  try {
+    run.child.kill();
+    await run.exited;
+    assert.equal(run.serve.dehydrate, true, run.output);
+    // Written at once, so a navigation away does not wait for one.
+    assert.deepEqual(JSON.parse(payloadOf(run.output)), { v: 1, state: false });
+  } finally { run.child.kill(); }
+});
+
+test('a Markdown viewer hands its page what it was asked for, and writes the last position the page reported as its payload', { timeout: 10_000 }, async () => {
+  const file = join(root, 'notes.md');
+  await writeFile(file, '# Notes\n');
+  const reading = async ({ port, path }) => JSON.parse((await get({ port }, path.replace(/view$/, 'source'))).body).reading;
+  const asked = await runViewer(file, { asked: '{"v":1,"state":{"mode":"source","top":12},"fragment":"setup"}\n' });
+  let payload;
+  try {
+    assert.deepEqual(await reading(asked.serve), { position: { mode: 'source', top: 12 }, fragment: 'setup' });
+    assert.equal((await post({ port: asked.serve.port, path: asked.serve.path }, 'position', { mode: 'rich-text', top: 300 })).status, 200);
+    asked.child.kill('SIGINT');
+    await asked.exited;
+    payload = payloadOf(asked.output);
+    assert.deepEqual(JSON.parse(payload), { v: 1, state: { mode: 'rich-text', top: 300 } });
+  } finally { asked.child.kill(); }
+  // After a reap the payload comes back in the environment, and nothing is asked.
+  const reaped = await runViewer(file, { env: { DORMOUSE_DEHYDRATE: payload }, asked: '{"v":1,"fragment":"elsewhere"}' });
+  try {
+    assert.deepEqual(await reading(reaped.serve), { position: { mode: 'rich-text', top: 300 } });
+  } finally { reaped.child.kill(); }
+});
+
+test('a Markdown viewer keeps only a bounded position its own page reports', async () => {
+  const file = join(root, 'notes.md');
+  await writeFile(file, '# Notes\n');
+  const reading = { fragment: 'setup' };
+  const viewer = await startFileViewer(file, { reading });
+  viewers.push(viewer);
+  for (const origin of ['', 'null', 'https://elsewhere.test']) {
+    assert.equal((await post(viewer, 'position', { mode: 'source', top: 1 }, origin)).status, 403);
+  }
+  for (const bad of [{ mode: 'diff', top: 1 }, { mode: 'source', top: -1 }, { mode: 'source', top: '1' }, { mode: 'source' }, null]) {
+    assert.equal((await post(viewer, 'position', bad)).status, 400, JSON.stringify(bad));
+  }
+  assert.deepEqual(reading, { fragment: 'setup' });
+  assert.equal((await post(viewer, 'position', { mode: 'source', top: 240, extra: 1 })).status, 200);
+  assert.deepEqual(reading, { fragment: 'setup', position: { mode: 'source', top: 240 } });
+  const text = await start('notes.txt', 'text\n');
+  assert.equal((await post(text, 'position', { mode: 'source', top: 1 })).status, 404);
 });

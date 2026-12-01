@@ -43,7 +43,7 @@ const TOOL_REAP_IDLE_MS = 30 * 60_000;
 export const TOOL_STOP_GRACE_MS = 3_000;
 /** After the prompt returns: a payload parsed in the same chunk as the shell's
  *  finish can arrive in the message after it. */
-const STOP_SETTLE_MS = 100;
+export const STOP_SETTLE_MS = 100;
 
 export function toolReapIdleMs(): number {
   return toolReapIdleMsOverride() ?? TOOL_REAP_IDLE_MS;
