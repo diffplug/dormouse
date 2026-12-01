@@ -28,7 +28,7 @@ export function MoveWorkspaceAction({ id, sourceId }: { id: string; sourceId: Wo
       const why = refusal({ workspace: workspace.id });
       return <option key={workspace.id} value={workspace.id} disabled={!!why} title={why}>{workspace.id} — {workspace.name}</option>;
     })}
-    <option value="+" disabled={!!newRefusal} title={newRefusal}>New workspace</option>
+    <option value="+" data-choice-key="n" disabled={!!newRefusal} title={newRefusal}>New workspace</option>
   </>;
   return <span className={`relative ${ACTION_BOX_CLASS} ${SUBTLE_ACTION_REST_COLOR_CLASS} ${focused ? SUBTLE_ACTION_WRAPPER_INTERACTION_CLASS : ''}`}>
     <Mnemonic text="move to workspace…" k={CONTEXT_KEYS.move} /><CaretDownIcon size={10} weight="fill" />

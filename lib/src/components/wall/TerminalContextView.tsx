@@ -497,8 +497,8 @@ export function useContextAttempt() {
   return { error, attempt };
 }
 
-/** `select`'s choices, each numbered while it is among the first nine; a choice commits as the
- *  native list's would, with a change event. */
+/** `select`'s choices, each keyed by its own `data-choice-key` or else numbered while among the
+ *  first nine; a choice commits as the native list's would, with a change event. */
 function ContextChoices({ select, root, onDone }: { select: HTMLSelectElement; root: RefObject<HTMLDivElement | null>; onDone(): void }) {
   const [options] = useState(() => Array.from(select.options).filter(option => option.value !== ''));
   useEffect(() => { root.current?.querySelector<HTMLElement>('button:not(:disabled)')?.focus(); }, [root]);
@@ -513,13 +513,14 @@ function ContextChoices({ select, root, onDone }: { select: HTMLSelectElement; r
       className={`${POPUP_SURFACE_CLASS} absolute inset-x-3 top-3 flex max-h-[calc(100%-1.5rem)] flex-col overflow-auto p-1`}>
       {options.map((option, index) => {
         const group = option.parentElement instanceof HTMLOptGroupElement ? option.parentElement.label : null;
-        const key = !option.disabled && number < 9 ? String(++number) : undefined;
+        const named = option.dataset.choiceKey;
+        const key = option.disabled ? undefined : named ?? (number < 9 ? String(++number) : undefined);
         const heading = group && (index === 0 || options[index - 1].parentElement !== option.parentElement);
         return <div key={index} className="contents">
           {heading && <div className="px-2 pt-1 text-xs text-muted">{group}</div>}
           <button type="button" data-choice-key={key} disabled={option.disabled} title={option.title || undefined} onClick={() => choose(option)}
             className={`${ACTION_BOX_CLASS} justify-start text-left disabled:opacity-40 ${SUBTLE_ACTION_COLOR_CLASS} ${SUBTLE_ACTION_INTERACTION_CLASS}`}>
-            <span className="truncate">{option.textContent}</span><KeyHint k={key} />
+            {named && key ? <Mnemonic text={option.textContent ?? ''} k={key} /> : <><span className="truncate">{option.textContent}</span><KeyHint k={key} /></>}
           </button>
         </div>;
       })}

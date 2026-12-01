@@ -274,6 +274,23 @@ it('shows a list its key opens inside the context, numbered, and commits a choic
   expect(props.onTodo).toHaveBeenCalledOnce();
 });
 
+it('keys a list choice by its own letter where it names one, numbering the rest', () => {
+  const press = (key: string) => act(() => { (document.activeElement ?? container).dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })); });
+  const moved = vi.fn();
+  props.shortcuts = true;
+  props.workspaceMove = <select aria-label="Move to workspace" data-context-key="w" value="" onChange={event => moved(event.target.value)}>
+    <option value="workspace:2">workspace:2 — notes</option>
+    <option value="+" data-choice-key="n">New workspace</option>
+  </select>;
+  render();
+  act(() => container.querySelector<HTMLElement>('[data-terminal-context]')!.focus());
+  press('w');
+  const list = container.querySelector('[role="dialog"][aria-label="Move to workspace"]')!;
+  expect([...list.querySelectorAll('button')].map(choice => choice.textContent)).toEqual(['workspace:2 — notes[1]', '[N]ew workspace']);
+  press('n');
+  expect(moved).toHaveBeenCalledWith('+');
+});
+
 it('opens the overflow list from the keyboard rather than letting keys pick its first entry', () => {
   const client = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function(this: HTMLElement) { return this.hasAttribute('data-port-actions') ? 80 : 0; });
   const offset = vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(100);
