@@ -1,6 +1,6 @@
 # The Dor Tool protocol
 
-> **Status: draft for 0.1.** This describes the protocol as 0.1 will publish it. Two names in it are not built yet and are marked where they appear: the `dortool` command (today `dor tool`, in Dormouse) and `DORTOOL_DEHYDRATE` (today `DORMOUSE_DEHYDRATE`).
+> **Status: draft for 0.1.** This describes the protocol as 0.1 will publish it. Two names in it are not built yet and are marked where they appear: the `dortool` command (today `dor tool --rehydrate`, in Dormouse) and `DORTOOL_DEHYDRATE` (today `DORMOUSE_DEHYDRATE`).
 
 A **Dor Tool** is a command that runs in a terminal and serves a page. A **host** is a terminal that runs the command and shows its page in the same pane. [Dormouse](https://dormouse.sh) is the first host. This document is what a second host, or a Tool written without this repository's packages, needs to agree on.
 
@@ -131,57 +131,23 @@ A missing, malformed, or oversized state always means "start from arguments", ne
 
 ## The `dortool` command
 
-**Not built yet:** today this is `dor tool`, part of Dormouse's own command. A host puts `dortool` on the `PATH` of every terminal it starts.
+**Not built yet:** today this is `dor tool --rehydrate`, part of Dormouse's own command.
 
-| Command | For | Does |
-|---|---|---|
-| `dortool <name> [args...]` | a person or an agent | runs the Tool declared under that name |
-| `dortool --list` | a person or an agent | prints the Tools declared for the current directory |
-| `dortool --rehydrate` | a running Tool | prints what is held for the caller's pane, a state, a heading, or both; see [Restoring state](#restoring-state) |
+`dortool` is for a running Tool, never for a person. It has one use:
 
-A host may add commands and flags of its own.
-
-## Declaring a Tool
-
-A Tool is an entry under `tools:` in a `dormouse.yml`.
-
-```yaml
-tools:
-  # This project's dev server.
-  dev:
-    run: npm run dev
-    port: auto
-    prespawn_dedupe: [dev, $HERE]
-```
-
-| Key | Meaning |
+| Command | Does |
 |---|---|
-| the comment above the name | the Tool's description, shown by `dortool --list` |
-| `run` | a string is literal shell syntax and takes no arguments; a list is the command's words, with substitutions |
-| `port` | `announced` (the default) shows nothing until a `serve`; `auto` shows the one port the command opens |
-| `prespawn_dedupe` | the Tool's identity: running it again shows the pane already open |
-| `from`, `tool` | import an entry from the `dormouse.yml` in another folder, in place of `run` |
+| `dortool --rehydrate` | prints what the host holds for the caller's pane, a state, a heading, or both; see [Restoring state](#restoring-state) |
 
-Substitutions in a `run` list and in `prespawn_dedupe`:
-
-| Name | Value |
-|---|---|
-| `$HERE` | the folder of this `dormouse.yml` |
-| `$CWD` | the caller's folder |
-| `$TARGET` | the one file or folder argument, as an absolute path |
-| `$ARGS` | as a whole element, every argument; without `$ARGS` or `$TARGET`, arguments are appended |
-
-A host looks for the nearest `dormouse.yml` at or above the current folder, then the user's own (`$XDG_CONFIG_HOME/dormouse/dormouse.yml`, else `~/.config/dormouse/dormouse.yml`). A project's file runs nothing until the user has approved that project; the user's own file needs no approval, and may import.
+A host that types a Tool's command into a running shell puts `dortool` on the `PATH` of every terminal it starts. A host that starts every run as a new process needs no `dortool` at all.
 
 ## Not in 0.1
 
+- **Declaring and starting a Tool.** Each host has its own way. Dormouse reads a `dormouse.yml` and runs `dor tool <name>`; the [README](README.md) shows both. A second host may read the same file or not.
 - **Theme.** Dormouse gives a Tool's page its colors by rewriting the page as it passes through a proxy, publishing `--vscode-*` CSS variables, a body class, and a `dormouse:theme` event. None of that is protocol yet. A page should give every variable a fallback and follow `prefers-color-scheme` without one. The theme enters the protocol in 0.2.
 - **`X-Dormouse-Preserve-CSP`.** A response header that tells Dormouse's proxy to keep the page's own Content Security Policy. It goes with the theme.
-- **`render` and `viewport`** keys in `dormouse.yml`, which choose among Dormouse's ways of showing a page.
-- **`open:` rules** in `dormouse.yml`, which choose a Tool for a file.
 
 ## Open questions
 
 - **The number.** `OSC 367` has not been checked against the private ranges other terminals use. It will be before 0.1.
 - **Running `dortool` on Windows.** A program cannot safely start a `.cmd` file directly, so "a `dortool` on `PATH`" needs a second rule there: a real executable, or one variable naming the command.
-- **The file name.** `dormouse.yml` names one host. A second host would read it as it is; whether the protocol also gives it a neutral name is undecided.
