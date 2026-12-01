@@ -1,13 +1,14 @@
 import type { FileHandle } from 'node:fs/promises';
 import { localRealpath } from 'dor-lib-common/local-path';
+import { resolveBinaryPath, spawnAndCapture } from 'dor-lib-common';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { basename, dirname, isAbsolute, relative, resolve, sep } from 'node:path';
-import { openSequence, stateSequence, TOOL_SAVE_REQUEST, toolSaveReply, type ToolOpen } from 'dor-tools-lib/osc';
+import { DEHYDRATE_ENV, dehydrateSequence, openSequence, readDehydrated, stateSequence, TOOL_SAVE_REQUEST, toolSaveReply, validToolFragment, type ToolOpen } from 'dor-tools-lib/osc';
 import { editableImageType, fileViewerFormat, type FileFormat } from './file-viewer-format.js';
 import { announceViewer, contentType, HttpError, isInsideRoot, openRegularFile, pathSegments, readBody, readJsonBody, reply, startCapabilityViewer } from './viewer-server.js';
 import { editorPages, HOST_SAVE_ROUTE } from './host-save.js';
 import { EDITOR_CSP } from './editor-page.js';
-import { editorKind, editorRoutes, imagesRoute, storePath, TEXT_BOUND } from './editor-routes.js';
+import { editorKind, editorRoutes, imagesRoute, readMarkdownPosition, storePath, TEXT_BOUND, type Reading } from './editor-routes.js';
 import { openImage } from './markdown-images.js';
 import { readUpTo } from './editable-file.js';
 import { editorStore } from './editor-store.js';
@@ -99,7 +100,7 @@ async function stream(req: IncomingMessage, res: ServerResponse, resource: Resou
  *
  * `formatOf` is the handler's (`BuiltinHandler.format`): `builtin:code`'s
  * serves every textual format as source. */
-export async function startFileViewer(input: string, { onDirty = () => {}, onOpen = () => {}, formatOf = fileViewerFormat }: { onDirty?: (dirty: boolean) => void; onOpen?: (open: ToolOpen) => void; formatOf?: (path: string) => FileFormat | null } = {}): Promise<{ port: number; path: string; save?: string; target: string; editable: boolean; close(): Promise<void> }> {
+export async function startFileViewer(input: string, { onDirty = () => {}, onOpen = () => {}, formatOf = fileViewerFormat, reading }: { onDirty?: (dirty: boolean) => void; onOpen?: (open: ToolOpen) => void; formatOf?: (path: string) => FileFormat | null; reading?: Reading } = {}): Promise<{ port: number; path: string; save?: string; target: string; editable: boolean; close(): Promise<void> }> {
   const { path: target } = await localRealpath(input);
   const format = formatOf(target);
   if (!format) throw new Error('unsupported file format; configure a user Tool association');
@@ -156,7 +157,7 @@ export async function startFileViewer(input: string, { onDirty = () => {}, onOpe
     const editable = !!kind;
     const pages = editorPages(onDirty);
     const store = editorStore(root);
-    const editor = kind && editorRoutes({ kind, file: storePath(target), name: basename(target), store, pages,
+    const editor = kind && editorRoutes({ kind, file: storePath(target), name: basename(target), store, pages, reading,
       openLink: (link, disposition) => {
         // On POSIX a drive's `C:/…` is no absolute path, and must not resolve as a relative one.
         if (isAbsoluteLocalPath(link.path) && !isAbsolute(link.path)) throw new Error('Not a path on this computer.');
@@ -207,12 +208,34 @@ export async function startFileViewer(input: string, { onDirty = () => {}, onOpe
   } catch (error) { await closeFiles(); throw error; }
 }
 
+/** What a run was handed, as `DORMOUSE_DEHYDRATE` carries it or `dor tool
+ * --rehydrate` prints it: a reading position, and the heading a link named. */
+export function readReading(value: string | undefined): Reading {
+  const position = readMarkdownPosition(readDehydrated(value));
+  let fragment: unknown;
+  try { fragment = value && JSON.parse(value).fragment; } catch { /* none */ }
+  return { ...position && { position }, ...validToolFragment(fragment) && { fragment } };
+}
+
+/** What `dor tool --rehydrate` prints, from the `dor` on `PATH`: how this
+ * package's own entry, run as a user Tool, asks. None without a `dor`. */
+export async function rehydrateFromDor(): Promise<string | null> {
+  const dor = resolveBinaryPath('dor', process.env);
+  if (!dor) return null;
+  const result = await spawnAndCapture(dor, ['tool', '--rehydrate'], { timeoutMs: 10_000, maxOutputBytes: 64 * 1024 });
+  return result.ok && result.exitCode === 0 ? result.stdout : null;
+}
+
 /** The `dor __view-file <file>` entry, and `__view-code`'s: starts the viewer, which outlives the
  * call, and returns its title and OSC 367 announcement for the caller to print.
- * It is safe to stop: its file is its whole state, so it writes no payload. */
-export async function runFileViewer(file: string, formatOf: (path: string) => FileFormat | null): Promise<string> {
-  const viewer = await startFileViewer(file, { formatOf, onDirty: dirty => { process.stdout.write(stateSequence({ dirty })); }, onOpen: open => { process.stdout.write(openSequence(open)); } });
+ * It is safe to stop: a Markdown document's reading position is its payload,
+ * read back from `DORMOUSE_DEHYDRATE` after a reap, else from `ask` (`dor tool
+ * --rehydrate`) after a navigation; any other file is its whole state. */
+export async function runFileViewer(file: string, formatOf: (path: string) => FileFormat | null, ask?: () => Promise<string | null>): Promise<string> {
+  const reading = formatOf(file)?.markdown ? readReading(process.env[DEHYDRATE_ENV] || await ask?.().catch(() => null) || undefined) : undefined;
+  const viewer = await startFileViewer(file, { formatOf, reading, onDirty: dirty => { process.stdout.write(stateSequence({ dirty })); }, onOpen: open => { process.stdout.write(openSequence(open)); } });
   // An editor reports its own state once loaded; a view of anything else
   // cannot change, so it is clean from the start (docs/specs/dor-tools-builtin.md).
-  return announceViewer(viewer, viewer.target, { dehydrate: () => null }) + (viewer.editable ? '' : stateSequence({ dirty: false }));
+  return announceViewer(viewer, viewer.target, { dehydrate: () => reading?.position ? dehydrateSequence(reading.position) : null })
+    + (viewer.editable ? '' : stateSequence({ dirty: false }));
 }

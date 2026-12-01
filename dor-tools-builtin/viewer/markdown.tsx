@@ -28,8 +28,8 @@ import { Signal } from './signal';
 import { installTooltips } from './tooltip';
 import './markdown.css';
 import { MarkdownNavigation, headingFor } from './markdown-navigation';
-import { isWebLink } from '../src/markdown-links';
-import type { ToolViewAccess } from 'dor-tools-lib/protocol';
+import { isWebLink, markdownLink } from '../src/markdown-links';
+import type { Reading } from '../src/editor-routes';
 
 declare module '@mdxeditor/editor' {
   /** The command a paste or drop inserts an image node by, with the source
@@ -52,31 +52,44 @@ let loads = 0;
 
 const scroller = () => document.querySelector<HTMLElement>(realm?.getValue(viewMode$) === 'source' ? '.mdxeditor-source-editor .cm-scroller' : '.mdxeditor-root-contenteditable');
 const nextPaint = () => new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done())));
-const view: ToolViewAccess = {
-  read: () => ({ mode: realm?.getValue(viewMode$) === 'source' ? 'source' : 'rich-text', top: scroller()?.scrollTop ?? 0 }),
-  // Both transports validate the position before it arrives.
-  async apply(position) {
-    // The host retries within its deadline. Never retain an apply that could
-    // change the page after the host has abandoned this navigation.
-    if (!store.doc.loaded) throw new Error('The document is still loading.');
-    realm?.pub(viewMode$, position.mode ?? 'rich-text');
-    await nextPaint();
-    const scroll = scroller();
-    if (!scroll) throw new Error('The document is still loading.');
-    if (position.top !== undefined) scroll.scrollTop = position.top;
-    else if (position.fragment) {
-      const heading = headingFor(position.fragment);
-      if (heading) scroll.scrollTop += heading.getBoundingClientRect().top - scroll.getBoundingClientRect().top;
-      else update({ error: `Heading not found: #${position.fragment}` });
-    } else scroll.scrollTop = 0;
-  },
-};
-Object.defineProperty(window, '__dorToolView', { value: view });
+/** Scrolls to the heading `fragment` names, or shows that it is not there. */
+function scrollToHeading(fragment: string) {
+  const heading = headingFor(fragment), scroll = scroller();
+  if (heading && scroll) scroll.scrollTop += heading.getBoundingClientRect().top - scroll.getBoundingClientRect().top;
+  else update({ error: `Heading not found: #${fragment}` });
+}
+
+/** Where this page's run was handed to open, from its first load. */
+let handed: Reading | undefined;
+/** Opens the first load at what its run was handed: a reading position, else a heading. */
+async function restore() {
+  const { position, fragment } = handed ?? {};
+  if (!store.doc.loaded || (!position && !fragment)) return;
+  if (position) realm?.pub(viewMode$, position.mode);
+  await nextPaint();
+  const scroll = scroller();
+  if (!position) scrollToHeading(fragment!);
+  else if (scroll) scroll.scrollTop = position.top;
+}
+
+let positionTimer: ReturnType<typeof setTimeout> | undefined;
+/** Sends the reading position to the viewer, whose `dehydrate` payload it is. */
+function reportPosition(): Promise<void> {
+  clearTimeout(positionTimer);
+  const position = { mode: realm?.getValue(viewMode$) === 'source' ? 'source' : 'rich-text', top: scroller()?.scrollTop ?? 0 };
+  return request('position', position).then(() => {}, () => {});
+}
+const schedulePosition = () => { clearTimeout(positionTimer); positionTimer = setTimeout(() => void reportPosition(), 300); };
+// Scroll events do not bubble; either mode's scroller reaches the capture phase.
+document.addEventListener('scroll', schedulePosition, true);
 
 function followLink(href: string, disposition: 'current' | 'other' = 'current') {
   realm?.pub(linkDialogState$, { type: 'inactive' });
-  // After the page's state lands, so the host reads it before the `open`.
-  void session.reported().then(() => request('open', { href, disposition })).catch(reason => session.fail(reason));
+  // A heading in this document is the page's own to scroll: no `open`.
+  const link = disposition === 'current' ? markdownLink(href) : null;
+  if (link?.path === '' && link.fragment) { scrollToHeading(link.fragment); return; }
+  // After the page's state and position land, so the host reads both before the `open`.
+  void Promise.all([session.reported(), reportPosition()]).then(() => request('open', { href, disposition })).catch(reason => session.fail(reason));
 }
 function editLink(anchor: HTMLAnchorElement) {
   const editor = getNearestEditorFromDOMNode(anchor);
@@ -141,7 +154,8 @@ let loadedText: string | null = null;
  * a change between `view` and the first load, reaches it. */
 const markdownSource: DocumentSource<string> = {
   async load() {
-    const { text, version, name, editing } = await request('source');
+    const { text, version, name, editing, reading } = await request('source');
+    handed ??= reading ?? {};
     if (editing !== 'rich') {
       location.reload();
       return new Promise(() => {});
@@ -174,7 +188,7 @@ const session = documentSession<string>({
 }, {
   report(doc) { update({ doc }); },
   fail(error) { update({ error }); },
-}, markdownSource, view);
+}, markdownSource);
 
 /** The image node `key`'s source; null once it is gone. */
 const nodeSource = (editor: LexicalEditor, key: string): string | null =>
@@ -274,6 +288,7 @@ const capture = realmPlugin({
     // While the document is clean, source mode shows the file itself, so a
     // source edit saves the file plus that edit. Leaving it, the rich editor
     // imports that text again; its reformatting is not an edit.
+    r.sub(viewMode$, schedulePosition);
     r.sub(viewMode$, mode => {
       if (session.dirty()) return;
       if (mode === 'source' && loadedText !== null) {
@@ -412,4 +427,4 @@ installTooltips();
 const root = createRoot(document.getElementById('root')!);
 // Until a load mounts the Page, so a failed first load still shows its error.
 root.render(<ErrorBanner />);
-void session.load();
+void session.load().then(restore);

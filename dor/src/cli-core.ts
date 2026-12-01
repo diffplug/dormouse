@@ -11,7 +11,7 @@ import {
   type CommandContext,
   type StricliProcess,
 } from '@stricli/core';
-import { MissingValueError, errorLine, errorMessage, fail, renderPrintableJson } from './commands/shared.js';
+import { MissingValueError, errorLine, errorMessage, fail, renderPrintableJson, requireControlClient } from './commands/shared.js';
 import { isBrowserProvider } from 'dor-lib-common/browser-providers';
 import { builtinHandler, VIEW_ERROR_ARGV } from 'dor-tools-builtin/file-viewer-format';
 import { agentBrowserCommand } from './commands/agent-browser.js';
@@ -27,7 +27,7 @@ import { reopenCommand } from './commands/reopen.js';
 import { sendCommand } from './commands/send.js';
 import { skillCommand } from './commands/skill.js';
 import { splitCommand } from './commands/split.js';
-import { toolCommand } from './commands/tool.js';
+import { rehydrateLine, toolCommand } from './commands/tool.js';
 import { openCommand } from './commands/open.js';
 import { playwrightCommand } from './commands/playwright.js';
 import { versionCommand } from './commands/version.js';
@@ -86,10 +86,13 @@ export async function runCli(rawArgv: string[], options: CliOptions): Promise<Cl
   // built-in Tools' private entries (docs/specs/dor-tools-builtin.md). Their
   // servers outlive this call; title and announcement are the only output.
   // `builtin:folder`'s page selects and activates files with OSC 367 `open`.
+  // The file viewer asks for its state as `dor tool --rehydrate` does.
   const builtin = builtinHandler('argv', argv[0]);
   if (builtin && argv.length === 2) {
     const { runFileViewer, runFolderViewer } = await options.host.loadBuiltinViewers();
-    const stdout = builtin.opens === 'folder' ? await runFolderViewer(argv[1]) : await runFileViewer(argv[1], builtin.format);
+    const client = requireControlClient(options);
+    const ask = client instanceof Error ? undefined : () => rehydrateLine(client);
+    const stdout = builtin.opens === 'folder' ? await runFolderViewer(argv[1]) : await runFileViewer(argv[1], builtin.format, ask);
     return { stdout, stderr: '', exitCode: 0 };
   }
   // `dor __view-error <target> <message>` is the page a failed OSC 367 `open`

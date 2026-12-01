@@ -80,13 +80,15 @@ import { validToolFragment } from 'dor-tools-lib/osc';
 import { confirmToolEditorsClose } from '../../lib/tool-editor';
 import { confirmLinkOpen } from '../../lib/external-link-confirmation';
 import { directoryOf } from '../../lib/tool-open-requests';
-import { commitToolHistory, linkOpenNeedsConfirmation, hasToolView, toolHistory, toolLocation, toolNavigationPending, toolView } from './tool-navigation';
+import { commitToolHistory, linkOpenNeedsConfirmation, toolHistory, toolLocation, toolNavigationPending, type ToolRehydrate } from './tool-navigation';
 
 import { listenerUrlsByPort } from './port-url';
 import { becomeToolMeta, dorDirectionForEdge, toolLeafMeta, type LathWallEngine } from './lath-wall-engine';
 import type { WallNav } from './keyboard/types';
 import { toolCommandFromParams } from '../../lib/session-save';
-import { rehydrateTool } from './tool-reaper';
+import { rehydrateTool, STOP_SETTLE_MS } from './tool-reaper';
+import { beginToolStop, endToolStop, hasToolDehydrate } from '../../lib/tool-reap-store';
+import { getToolAnnounce } from '../../lib/tool-announce-store';
 import { VIEW_ERROR_ARGV } from 'dor-tools-builtin/file-viewer-format';
 import type { LeafMeta } from '../../lib/lath/persistence';
 import type { DooredItem } from './wall-types';
@@ -98,6 +100,7 @@ export type DorControlParams = {
   disposition?: unknown;
   fragment?: unknown;
   history?: unknown;
+  rehydrate?: unknown;
   destination?: unknown;
   focus?: unknown;
   dangerouslyDestroyIframePageState?: unknown;
@@ -1187,6 +1190,14 @@ export function useDorControl({
     }
 
     if (detail.method === SURFACE_CONTROL_METHODS.tool) {
+      // `dor tool --rehydrate`: what a navigation held for the caller's own
+      // run, answered once (docs/specs/dor-tool.md -> Document navigation).
+      if (params.rehydrate === true) {
+        const held = detail.surfaceId === undefined ? undefined : lath.getMeta(detail.surfaceId)?.params?.toolRehydrate as ToolRehydrate | undefined;
+        if (held) lath.store.updateParams(detail.surfaceId!, { toolRehydrate: undefined });
+        detail.respond({ ok: true, result: held ?? {} });
+        return;
+      }
       const documentLink = params.disposition !== undefined || params.history !== undefined;
       const sourceId = detail.surfaceId;
       const sourceMeta = sourceId ? lath.getMeta(sourceId) : undefined;
@@ -1196,7 +1207,11 @@ export function useDorControl({
       const historyIndex = params.history === 'back' ? (history?.index ?? 0) - 1
         : params.history === 'forward' ? (history?.index ?? 0) + 1 : undefined;
       const historical = historyIndex === undefined ? undefined : history?.entries[historyIndex];
-      const targetPosition = historical?.position ?? (typeof params.fragment === 'string' ? { fragment: params.fragment } : undefined);
+      // What the run this navigation starts reads back by asking.
+      const held: ToolRehydrate | undefined = documentLink && (historical?.dehydrate !== undefined || typeof params.fragment === 'string') ? {
+        ...(historical?.dehydrate !== undefined ? { payload: historical.dehydrate } : {}),
+        ...(typeof params.fragment === 'string' ? { fragment: params.fragment } : {}),
+      } : undefined;
       if (documentLink) {
         if (!sourceId || !isToolParams(sourceParams) || typeof sourceParams.toolTarget !== 'string'
           || (params.disposition !== 'current' && params.disposition !== 'other')
@@ -1307,9 +1322,6 @@ export function useDorControl({
           surface: { surfaceId: string; command: string; cwd: string; minimized: boolean },
           previousRunId?: string | null,
         ) => {
-          if (documentLink && targetPosition && hasToolView(lath.getMeta(surface.surfaceId)?.params)) {
-            lath.store.updateParams(surface.surfaceId, { toolViewRequest: { token: crypto.randomUUID(), position: targetPosition } });
-          }
           detail.respond({
           ok: true,
           result: {
@@ -1596,7 +1608,7 @@ export function useDorControl({
           ...(origin ? { toolOrigin: origin } : {}),
           ...(launch ? { toolLaunch: launch } : {}),
         };
-        const toolParams = { surfaceType: 'tool', cwd, ...identity };
+        const toolParams = { surfaceType: 'tool', cwd, ...identity, ...(held ? { toolRehydrate: held } : {}) };
 
         const callerId = detail.surfaceId;
         const callerGate = callerId === undefined ? null : readCallerGate(callerId, cwd);
@@ -1636,40 +1648,36 @@ export function useDorControl({
               || !!(slot && slot.id !== id && lath.getMeta(slot.id)?.params?.toolTarget === target);
           };
           if (placedElsewhere()) return false;
-          if (sameDocument && !traversal && params.fragment === undefined) {
+          // A heading in the document shown is the page's own to scroll.
+          if (sameDocument && !traversal) {
             respondStanding('existing', id, revealTool(id));
             return true;
           }
-          const nextCommand = sameDocument ? '' : promptToolCommand(toolRun, id);
+          const nextCommand = promptToolCommand(toolRun, id);
           if (nextCommand === null) return false;
           const current = toolLocation(source, history?.entries[history.index]?.cwd ?? stringParam(source.cwd) ?? cwd)!;
-          if (!sameDocument && !await released(confirmToolEditorsClose([id]))) {
+          if (!await released(confirmToolEditorsClose([id]))) {
             detail.respond({ ok: false, error: NAVIGATION_CANCELLED_ERROR });
             return true;
           }
           if (unavailable() || sourceChanged()) return true;
           // A launch while the prompt was open may have placed the destination.
           if (placedElsewhere()) return false;
-          // A page that cannot answer (its terminal face, a reload) still
-          // navigates, only without a position to come back to.
-          current.position = await toolView(id, source).catch(() => undefined);
-          if (unavailable() || sourceChanged()) return true;
-          // The destination entry is rewritten from live params when the
-          // Surface leaves it; only its `cwd` outlives that.
-          const nextHistory = commitToolHistory(history, current, toolLocation(toolParams, cwd)!, historyIndex);
-          if (sameDocument) {
-            // An anchor is a view change: never ask to discard edits or
-            // reload the page, even through Back/Forward.
-            lath.store.updateParams(id, { toolHistory: nextHistory });
-            if (isPreviewSlotParams(source)) previewSlot.pin(id);
-            respondStanding('existing', id, revealTool(id));
-            return true;
-          }
           const token = beginSlotSwitch(id, () => lath.getMeta(id)?.params);
           const running = getTerminalPaneState(id).currentCommand;
           const run = running ? { id: running.id, at: Date.now(), input: getSessionInputVersion(id) } : undefined;
           lateRestores.current.get(id)?.();
+          // A run that declared `dehydrate` writes its state as it stops,
+          // which the entry it leaves keeps.
+          const dehydrates = getToolAnnounce(id)?.dehydrate === true;
+          if (dehydrates) beginToolStop(id);
           const interrupted = await interruptToPrompt(id, detail.signal, PREVIEW_INTERRUPT_GRACE_MS);
+          if (dehydrates) {
+            // The payload and the shell's finish arrive in either order.
+            if (interrupted.ok && !hasToolDehydrate(id)) await new Promise(resolve => setTimeout(resolve, STOP_SETTLE_MS));
+            const payload = endToolStop(id);
+            if (payload !== null) current.dehydrate = payload;
+          }
           // `unavailable` answers the request itself, so it answers at most once.
           const gone = interrupted.ok && unavailable();
           if (!interrupted.ok || gone || !isTargetable(id)
@@ -1681,8 +1689,11 @@ export function useDorControl({
             else if (!gone && !unavailable()) detail.respond({ ok: false, error: 'The source Tool changed before navigation.' });
             return true;
           }
+          // The destination entry is rewritten from live params when the
+          // Surface leaves it; only its `cwd` outlives that.
+          const nextHistory = commitToolHistory(history, current, toolLocation(toolParams, cwd)!, historyIndex);
           retargetInPlace(id, nextCommand, token, isPreviewSlotParams(source));
-          lath.store.updateParams(id, { toolHistory: nextHistory, toolViewRequest: undefined });
+          lath.store.updateParams(id, { toolHistory: nextHistory, toolRehydrate: held });
           const previousRunId = getTerminalPaneState(id).lastCommand?.id ?? null;
           const nextCwd = runDirectory(id);
           const started = await typeToolCommand(id, nextCommand, nextCwd, detail.signal, { acceptCompletedRun: true });

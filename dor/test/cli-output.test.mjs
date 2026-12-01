@@ -2351,6 +2351,24 @@ test('tool rejects an empty command tail', async () => {
   await snapshot('tool-empty-tail', await runCli(['tool', '--'], { client: fixtureClient() }));
 });
 
+test('tool --rehydrate prints what the host held as one line, or nothing, and exits 0 either way', async () => {
+  const held = (answer) => ({ asked: 0, async toolRehydrate() { this.asked += 1; return answer; } });
+  const state = { mode: 'source', top: 40, note: 'a\u0085b' };
+  const both = held({ payload: JSON.stringify({ v: 1, state }), fragment: 'setup' });
+  const printed = await runCli(['tool', '--rehydrate'], { client: both });
+  assert.equal(printed.exitCode, 0);
+  assert.equal(both.asked, 1);
+  assert.match(printed.stdout, /^[^\n]*\n$/);
+  assert.doesNotMatch(printed.stdout, /\u0085/);
+  assert.deepEqual(JSON.parse(printed.stdout), { v: 1, state, fragment: 'setup' });
+  assert.deepEqual(await runCli(['tool', '--rehydrate'], { client: held({ fragment: 'setup' }) }), { exitCode: 0, stdout: '{"v":1,"fragment":"setup"}\n', stderr: '' });
+  assert.deepEqual(await runCli(['tool', '--rehydrate'], { client: held({}) }), { exitCode: 0, stdout: '', stderr: '' });
+  assert.deepEqual(await runCli(['tool', '--rehydrate', '--json'], { client: held({}) }), { exitCode: 0, stdout: '{}\n', stderr: '' });
+  const extra = held({});
+  for (const args of [['viewer'], ['--global'], ['--', 'x']]) assert.notEqual((await runCli(['tool', '--rehydrate', ...args], { client: extra })).exitCode, 0, args.join(' '));
+  assert.equal(extra.asked, 0);
+});
+
 test('tool --list text output groups Tools under their file with descriptions', async () => {
   await snapshot('tool-list', await runCli(['tool', '--list'], { client: fixtureClient(), env: { PWD: '/work/site' } }));
 });

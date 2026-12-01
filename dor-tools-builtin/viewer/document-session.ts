@@ -1,5 +1,3 @@
-import { connectToolFrame } from 'dor-tools-lib/frame';
-import type { ToolViewAccess } from 'dor-tools-lib/protocol';
 import { pageId, SAVE_POLL_ROUTE } from '../src/host-save';
 
 /** What the page shows: whether a document is loaded, has unsaved edits, or is saving. */
@@ -112,7 +110,7 @@ export interface OpenDocument {
 /** One built-in editor per page. Keyboard saves and the host's close prompt
  * write the same document; navigation owns replacing the page. */
 export function documentSession<Mark, Content = string, Loaded = Content>(editor: DocumentEditor<Mark, Content, Loaded>,
-  view: DocumentView, source: DocumentSource<Content, Loaded>, position?: ToolViewAccess): OpenDocument {
+  view: DocumentView, source: DocumentSource<Content, Loaded>): OpenDocument {
   let version = '';
   let saved: { mark: Mark } | undefined;
   let saving: Promise<void> | null = null;
@@ -135,8 +133,6 @@ export function documentSession<Mark, Content = string, Loaded = Content>(editor
   };
   const dirty = () => !!saved && !editor.holds(saved.mark);
   const current = () => editor.mark ? editor.mark() : editor.snapshot().mark;
-  // Only a page with a reading position answers the host's frame.
-  if (position) connectToolFrame(position);
   // The viewer answers the host's save request through this page: one poll
   // open at a time, the next carrying the outcome.
   void (async () => {

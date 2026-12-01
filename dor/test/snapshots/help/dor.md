@@ -10,6 +10,7 @@ USAGE
   dor tool [--focus] [--json] [--minimize] [--from handle] [--cwd path] [--workspace ref] -- <command>...
   dor tool [--global] [--focus] [--json] [--minimize] [--fresh] [--from handle] [--cwd path] [--workspace ref]
   dor tool --list [--global] [--cwd path] [--json]
+  dor tool --rehydrate [--json]
   dor open [--focus] [--json] [--minimize] [--fresh] [--from handle] [--workspace ref] [--cwd path] [--tool name] [--preview] [<path>]
   dor version [--json]
   dor skill [--install] [--json] [<topic>]

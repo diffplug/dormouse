@@ -144,7 +144,7 @@ The reported line is still compared, as a narrowing: without it, a launch the sh
 
 ## Document navigation
 
-Reading-position request ids restart at 1 on a replacement connection, so a reply that reads only the current frame connection could answer a new request after a reconnect. The accepted host object distinguishes connection generations even when a reconnect repeats its nonce.
+A navigation cannot hand its next run state through the environment (decided 2026-11-30): it types that run's command into the shell it interrupted, where only the `VAR=value` prefix [Reaping](#reaping) rejects could set a variable. So the run asks the host through `dor`, which every Tool's terminal already carries.
 
 ## Closing unsaved Tools
 

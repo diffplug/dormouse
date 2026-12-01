@@ -5,19 +5,14 @@ import { load } from './bundle.mjs';
 
 // A framed page's globals: the host is the parent window, and the viewer's
 // `state` route answers every report while its save poll stays open.
-const listeners = {}, posted = [];
-const parent = { postMessage: message => posted.push(message) };
-globalThis.window = { parent, addEventListener: (type, fn) => { (listeners[type] ??= []).push(fn); } };
+const listeners = {};
+globalThis.window = { parent: {}, addEventListener: (type, fn) => { (listeners[type] ??= []).push(fn); } };
 globalThis.fetch = async url => url === 'save-poll' ? new Promise(() => {}) : { ok: true, json: async () => ({}) };
 const { documentSession } = await load('../viewer/document-session.ts');
 beforeEach(() => {
   for (const key of Object.keys(listeners)) delete listeners[key];
-  posted.length = 0;
 });
 
-const send = data => {
-  for (const fn of listeners.message ?? []) fn({ source: parent, origin: 'http://host', data: { dorTool: 1, connection: 'c', ...data } });
-};
 /** What `find` returns once it returns something, failing as `what` if it never does. */
 async function until(find, what) {
   for (let i = 0; i < 100; i++) {
@@ -27,8 +22,7 @@ async function until(find, what) {
   }
   assert.fail(what);
 }
-const reply = kind => until(() => posted.find(m => m.kind === kind), `host ${kind} request did not answer`);
-function session(save, position, read, afterApply) {
+function session(save, read, afterApply) {
   const held = { text: '' }, errors = [], writes = [];
   const doc = documentSession({
     snapshot: () => ({ content: held.text, mark: held.text }),
@@ -37,7 +31,7 @@ function session(save, position, read, afterApply) {
   }, { report() {}, fail: error => errors.push(error) }, {
     load: () => read ? read() : Promise.resolve({ content: 'original', version: 'v1', name: 'doc.md' }),
     save: async (text, version) => { writes.push([text, version]); return save ? save() : { version: 'v2' }; },
-  }, position);
+  });
   const edit = text => { held.text = text; doc.changed(); };
   return { doc, errors, writes, edit, held };
 }
@@ -54,27 +48,11 @@ test('a keyboard save writes the page document at its current revision, and a se
   assert.equal(doc.dirty(), false);
 });
 
-test('only a page with a reading position answers the host\'s frame', async () => {
-  const { doc } = session();
-  await doc.load();
-  send({ kind: 'connect' });
-  assert.deepEqual(posted, []);
-});
-
-test('the host can restore and read the document position through the same session', async () => {
-  let position = { mode: 'rich-text', top: 0 };
-  const { doc } = session(undefined, { read: () => position, apply: value => { position = value; } });
-  await doc.load();
-  send({ kind: 'connect' });
-  send({ kind: 'view-apply', request: 'position', position: { mode: 'source', top: 320 } });
-  assert.deepEqual((await reply('view')).position, { mode: 'source', top: 320 });
-});
-
 for (const saveWhileLoading of [false, true]) {
   test('reload preserves edits made while disk is being read' + (saveWhileLoading ? ', even if saved' : ''), async () => {
     const gate = Promise.withResolvers();
     let reads = 0;
-    const { doc, edit, held, errors, writes } = session(undefined, undefined, () => ++reads === 1
+    const { doc, edit, held, errors, writes } = session(undefined, () => ++reads === 1
       ? Promise.resolve({ content: 'original', version: 'v1', name: 'doc.md' }) : gate.promise);
     await doc.load();
     const reloading = doc.reload();
@@ -94,7 +72,7 @@ for (const saveWhileLoading of [false, true]) {
 test('repeated reloads share one read instead of applying stale responses out of order', async () => {
   const gate = Promise.withResolvers();
   let reads = 0;
-  const { doc, held } = session(undefined, undefined, () => ++reads === 1
+  const { doc, held } = session(undefined, () => ++reads === 1
     ? Promise.resolve({ content: 'original', version: 'v1', name: 'doc.md' }) : gate.promise);
   await doc.load();
   const first = doc.reload();
@@ -127,7 +105,7 @@ for (const answer of ['cancel', 'discard']) {
 
 test('edits immediately after applying a reload are never rebased as saved', async () => {
   let applies = 0;
-  const { doc, edit, held } = session(undefined, undefined, undefined, () => {
+  const { doc, edit, held } = session(undefined, undefined, () => {
     if (++applies > 1) queueMicrotask(() => edit('edit after reload'));
   });
   await doc.load();
@@ -139,7 +117,7 @@ test('edits immediately after applying a reload are never rebased as saved', asy
 test('a document whose first load fails reports clean, since it holds no edit', async () => {
   const { requests, restore } = recordRequests();
   try {
-    const { doc, errors } = session(undefined, undefined, () => Promise.reject(new Error('This editor supports UTF-8 text.')));
+    const { doc, errors } = session(undefined, () => Promise.reject(new Error('This editor supports UTF-8 text.')));
     await doc.load();
     for (let i = 0; i < 10; i++) await setImmediate();
     assert.deepEqual(errors, ['This editor supports UTF-8 text.']);

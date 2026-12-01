@@ -44,6 +44,7 @@ import type {
   OpenHandlersResponse,
   ToolListRequest,
   ToolListResponse,
+  ToolRehydrateResponse,
   ToolSurfaceRequest,
   ToolSurfaceResponse,
 } from './commands/types.js';
@@ -93,6 +94,10 @@ export abstract class MethodControlClient implements ControlClient {
 
   toolList(request: ToolListRequest): Promise<ToolListResponse> {
     return this.request<ToolListResponse>(TOOL_CONTROL_METHODS.list, request);
+  }
+
+  toolRehydrate(): Promise<ToolRehydrateResponse> {
+    return this.request<ToolRehydrateResponse>(SURFACE_CONTROL_METHODS.tool, { rehydrate: true });
   }
 
   openHandlers(request: OpenHandlersRequest): Promise<OpenHandlersResponse> {

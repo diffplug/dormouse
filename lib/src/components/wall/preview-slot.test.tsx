@@ -30,7 +30,8 @@ import { applyLiveToolEvents } from '../../lib/tool-events';
 import { openSequence } from 'dor-tools-lib/osc';
 import { parseReplay } from '../../lib/platform/replay-parse';
 import type { LathNode } from '../../lib/lath/model';
-import { recordToolAnnounce, resetToolAnnounces } from '../../lib/tool-announce-store';
+import { getToolAnnounce, recordToolAnnounce, resetToolAnnounces } from '../../lib/tool-announce-store';
+import { isToolStopping } from '../../lib/tool-reap-store';
 import { PREVIEW_READY_FALLBACK_MS, resetPreviewTransitions } from '../../lib/preview-transition-store';
 import { PREVIEW_INTERRUPT_GRACE_MS, PREVIEW_OUTPUT_QUIET_MS, PROMPT_RETURN_TIMEOUT_MS } from './use-dor-control';
 import { setDevServerResolution } from './agent-browser-ports';
@@ -1341,16 +1342,42 @@ describe('Tool document navigation', () => {
     expect(typed['surface:slot']).toEqual(['\x03', 'view /repo/b.md\r']);
   });
 
-  it('still navigates when the Markdown page cannot supply its reading position', async () => {
+  it('records no `dor` launch for a page\'s navigation of a built-in viewer', async () => {
     installHost();
     await mountWall([{ id: 'surface:slot', params: viewerParams('a.md', { toolScope: 'builtin', toolName: 'file', toolLaunch: { cwd: '/repo' } }) }]);
     shell('surface:a', null); shell('surface:slot', 'view /repo/a.md');
-    // No connected editor: reading the position rejects, as on the terminal face.
     expect(await answer(await request({ file: '/repo/b.md', disposition: 'current' }, 'surface:slot')))
       .toMatchObject({ status: 'retargeted', surfaceId: 'surface:slot' });
     expect((await paramsOf('surface:slot'))?.toolTarget).toBe('/repo/b.md');
     // The page chose the file: no `dor` caller launched it.
     expect(await paramsOf('surface:slot')).not.toHaveProperty('toolLaunch');
+  });
+
+  it('keeps the payload a departing run writes on the entry it leaves, and holds what the next run asks for once, for its own Surface alone', async () => {
+    await mountSlot();
+    const payload = '{"v":1,"state":{"top":40}}';
+    /** Whether each Ctrl+C found the host keeping the run's payload. */
+    const keeping: boolean[] = [];
+    fake.setInputHandler('surface:slot', data => {
+      typed['surface:slot'].push(data);
+      if (data === '\x03') {
+        keeping.push(isToolStopping('surface:slot'));
+        // A run that declared `dehydrate` writes its state as it stops.
+        if (getToolAnnounce('surface:slot')?.dehydrate) applyLiveToolEvents('surface:slot', [{ kind: 'toolDehydrate', dehydrate: { payload } }]);
+        returnToPrompt('surface:slot');
+      } else if (data.endsWith('\r')) reportRunning('surface:slot', data.slice(0, -1));
+    });
+    const ask = async (caller: string) => answer(await request({ rehydrate: true }, caller));
+    act(() => recordToolAnnounce('surface:slot', { port: 4000, path: '/', name: null, key: null, dehydrate: true, persist: null }));
+    await answer(await request({ file: '/repo/b.md', disposition: 'current', fragment: 'setup' }, 'surface:slot'));
+    expect(await ask('surface:slot')).toEqual({ fragment: 'setup' });
+    // b.md's run declared nothing: no payload is waited for as it leaves.
+    await answer(await request({ history: 'back', disposition: 'current' }, 'surface:slot'));
+    expect(keeping).toEqual([true, false]);
+    expect(await paramsOf('surface:slot')).not.toHaveProperty('toolRehydrate');
+    expect(await ask('surface:a')).toEqual({});
+    expect(await ask('surface:slot')).toEqual({ payload });
+    expect(await ask('surface:slot')).toEqual({});
   });
 
   it('pins an in-place visit and traverses Back/Forward without persisting its history', async () => {

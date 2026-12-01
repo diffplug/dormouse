@@ -107,11 +107,13 @@ Let Dormouse stop the Tool after 30 minutes out of sight and quiet, and start it
 printf '\033]367;serve;{"v":1,"port":%s,"dehydrate":true}\007' "$PORT"
 ```
 
-On Ctrl+C it may write a small state just before exiting. The restarted run finds that whole JSON object in `DORMOUSE_DEHYDRATE`, and should start from its arguments when the variable is absent or unreadable:
+On Ctrl+C it may write a small state just before exiting:
 
 ```sh
 printf '\033]367;dehydrate;{"v":1,"state":{"tab":"open"}}\007'
 ```
+
+Dormouse also stops it this way when a document link in its page replaces it, and keeps the state for Back. A restarted run finds that whole JSON object in `DORMOUSE_DEHYDRATE`; otherwise it asks with `dor tool --rehydrate`, which prints the object, with a link's `"fragment"` when one was followed, or nothing. Start from the arguments when both are empty or unreadable.
 
 `"persist":"never"` in a `serve` forbids stopping it.
 

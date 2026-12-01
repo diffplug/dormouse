@@ -17,10 +17,12 @@ const page = (await build({
 })).outputFiles[0].text;
 
 /** Opens `text` (or a `source` that fails with `sourceError`), under
- * `userAgent` when given, and lets the editor settle; then runs `act` against
- * the page's window, its POSTs, and what `source` serves, which it may change.
- * `navigations` counts the page's attempts to leave, which jsdom reports. */
-async function open(text, { sourceError, act, userAgent } = {}) {
+ * `userAgent` when given, with `source` answering `reading` too, and lets the
+ * editor settle; then runs `act` against the page's window, its POSTs, and
+ * what `source` serves, which it may change. `before` runs against the window
+ * before the page does. `navigations` counts the page's attempts to leave,
+ * which jsdom reports. */
+async function open(text, { sourceError, act, userAgent, reading, before } = {}) {
   const html = markdownPage('doc.md').replace(/<script[^>]*><\/script>/, '').replace(/<link[^>]*>/, '');
   const virtualConsole = new VirtualConsole();
   let navigations = 0;
@@ -29,7 +31,7 @@ async function open(text, { sourceError, act, userAgent } = {}) {
     else console.error(error);
   });
   const dom = new JSDOM(html, { runScripts: 'outside-only', pretendToBeVisual: true, url: 'http://127.0.0.1:1/cap/view', virtualConsole });
-  const w = dom.window, posts = [], served = { text, editing: 'rich' };
+  const w = dom.window, posts = [], served = { text, editing: 'rich', reading };
   w.fetch = async (url, init) => {
     // The save poll stays open, as the viewer holds it.
     if (url === 'save-poll') return new Promise(() => {});
@@ -42,10 +44,12 @@ async function open(text, { sourceError, act, userAgent } = {}) {
     class Observer { observe() {} unobserve() {} disconnect() {} } window.ResizeObserver = Observer; window.IntersectionObserver = Observer;
     const rect = () => ({ x: 0, y: 0, top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0 });
     Range.prototype.getBoundingClientRect = rect; Range.prototype.getClientRects = () => ({ length: 0, item: () => null, [Symbol.iterator]: function* () {} });
-    Element.prototype.scrollIntoView = function () {}; document.elementFromPoint = () => null;`);
+    Element.prototype.scrollIntoView = function () {}; document.elementFromPoint = () => null;
+    Object.defineProperty(Element.prototype, 'scrollTop', { configurable: true, get() { return this.scrolled ?? 0; }, set(top) { this.scrolled = top; } });`);
   // Browsers have it; jsdom does not, and a table cell's hand-off uses it.
   w.structuredClone = value => JSON.parse(JSON.stringify(value));
   if (userAgent) Object.defineProperty(w.navigator, 'userAgent', { value: userAgent });
+  before?.(w);
   w.eval(page);
   // The editor's effects (its transforms among them) run after its first export.
   await new Promise(done => setTimeout(done, 500));
@@ -286,7 +290,7 @@ test('a save keeps a line break that ends its paragraph from writing a literal b
 
 /** The source editor's CodeMirror view, as `EditorView.findFromDOM` finds it. */
 const sourceView = w => w.document.querySelector('.mdxeditor-source-editor .cm-content')?.cmTile?.root?.view;
-const showSource = async (w, mode = 'source') => { await w.__dorToolView.apply({ mode }); await settle(); };
+const showSource = async (w, mode = 'source') => { w.document.querySelector(`[aria-label="${mode === 'source' ? 'Source mode' : 'Rich text'}"]`).click(); await settle(); };
 // The rich editor renumbers this list and rewrites the hard break.
 const REFORMATTED = '3. third\n4. fourth\n\nUse a -> b  \nnext\n';
 
@@ -340,7 +344,7 @@ test('a plain click follows a relative link, and a drag selecting its text does 
   } });
 });
 
-test('a followed link waits for the page\'s state report to land, so the host reads it first', { timeout: 30_000 }, async () => {
+test('a followed link waits for the page\'s state and position to land, so the host reads both first', { timeout: 30_000 }, async () => {
   await open('See [the design notes](design.md).\n', { act: async (w, posts) => {
     const fetch = w.fetch, held = Promise.withResolvers();
     w.fetch = (url, init) => url === 'state' ? held.promise.then(() => fetch(url, init)) : fetch(url, init);
@@ -348,10 +352,44 @@ test('a followed link waits for the page\'s state report to land, so the host re
     w.dispatchEvent(new w.PageTransitionEvent('pageshow', { persisted: true }));
     w.document.querySelector('.prose a[href]').dispatchEvent(new w.MouseEvent('click', { bubbles: true, cancelable: true, button: 0, detail: 1 }));
     await settle();
-    assert.deepEqual(posts.map(post => post.url), ['state'], 'the open waits');
+    assert.deepEqual(posts.map(post => post.url), ['state', 'position'], 'the open waits');
     held.resolve();
     await settle();
-    assert.deepEqual(posts.map(post => post.url), ['state', 'state', 'open']);
+    assert.deepEqual(posts.map(post => post.url), ['state', 'position', 'state', 'open']);
+  } });
+});
+
+/** The rich editor's scroller, whose `scrollTop` is its reading position. */
+const richScroller = w => w.document.querySelector('.mdxeditor-root-contenteditable');
+/** Places each heading `top` pixels below the scroller's own top. */
+const headingsAt = top => w => { w.HTMLHeadingElement.prototype.getBoundingClientRect = () => ({ top, bottom: top, left: 0, right: 0, x: 0, y: top, width: 0, height: 0 }); };
+
+test('a page given a position opens at it, and reports where it is as it scrolls', { timeout: 30_000 }, async () => {
+  await open('# Notes\n\nText.\n', { reading: { position: { mode: 'source', top: 120 }, fragment: 'notes' }, act: async (w, posts) => {
+    assert.ok(w.document.querySelector('.mdxeditor-source-editor'), 'in source mode');
+    assert.equal(w.document.querySelector('.mdxeditor-source-editor .cm-scroller').scrollTop, 120);
+    await showSource(w, 'rich-text');
+    richScroller(w).scrollTop = 64;
+    richScroller(w).dispatchEvent(new w.Event('scroll'));
+    await new Promise(done => setTimeout(done, 400));
+    assert.deepEqual(posts.filter(post => post.url === 'position').at(-1).body, { mode: 'rich-text', top: 64 });
+  } });
+});
+
+test('a page given only a fragment opens at that heading, or says it is not there', { timeout: 60_000 }, async () => {
+  await open('# Notes\n\n## Setup\n', { reading: { fragment: 'setup' }, before: headingsAt(300), act: async w => {
+    assert.equal(richScroller(w).scrollTop, 300);
+  } });
+  const missing = await open('# Notes\n', { reading: { fragment: 'nowhere' } });
+  assert.equal(missing.error, 'Heading not found: #nowhere');
+});
+
+test('a link to a heading in the same document scrolls to it and opens nothing', { timeout: 30_000 }, async () => {
+  await open('See [setup](#setup).\n\n## Setup\n', { before: headingsAt(500), act: async (w, posts) => {
+    w.document.querySelector('.prose a[href]').dispatchEvent(new w.MouseEvent('click', { bubbles: true, cancelable: true, button: 0, detail: 1 }));
+    await settle();
+    assert.equal(richScroller(w).scrollTop, 500);
+    assert.deepEqual(posts.filter(post => post.url === 'open'), []);
   } });
 });
 

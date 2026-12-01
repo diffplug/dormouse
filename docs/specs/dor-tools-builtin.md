@@ -24,7 +24,7 @@ Source of truth: `dor-tools-builtin/scripts/build.mjs`; `dor/scripts/stage-built
 
 **Must require a user Tool for PDFs**, including files named `README.pdf`. (rationale)
 
-**Must retain media/HTML grant descriptors until the Tool exits.** Refresh reads those files again; replacements and dependency-graph changes require restarting. Editing follows [Editing files](#editing-files) and [Image editor](#image-editor). **Must report a view it cannot edit clean as it starts.** **Must be safe to stop** (`docs/specs/dor-tool.md` → Reaping), `builtin:code` included, writing no `dehydrate` payload: a rehydrated or reopened viewer opens its file afresh, losing only what its page held (cursor, selection, scroll and Markdown reading position, undo history, media playback). Cold restore creates a fresh URL capability; Workspace movement keeps the live binding.
+**Must retain media/HTML grant descriptors until the Tool exits.** Refresh reads those files again; replacements and dependency-graph changes require restarting. Editing follows [Editing files](#editing-files) and [Image editor](#image-editor). **Must report a view it cannot edit clean as it starts.** **Must be safe to stop** (`docs/specs/dor-tool.md` → Reaping), `builtin:code` included: the [Markdown editor](#markdown-editor)'s `dehydrate` payload is its reading position, and every other view writes none. A rehydrated or reopened viewer opens its file afresh, losing what else its page held (cursor, selection, other views' scroll, undo history, media playback). Cold restore creates a fresh URL capability; Workspace movement keeps the live binding.
 
 Source of truth: `runFileViewer` in `dor-tools-builtin/src/file-viewer.ts`; `fileViewerFormat` in `dor-tools-builtin/src/file-viewer-format.ts`. Tests: `dor-tools-builtin/test/file-viewer.test.mjs`.
 
@@ -69,8 +69,9 @@ Source of truth: `dor-tools-builtin/viewer/markdown.tsx`; `safeCreateDOM` in `do
 - **Must open a local image's file the same way on Edit or double-click**, with a link's context menu whose edit item opens it.
 - **Must let an enclosing link own double-click and context-menu behavior.**
 - **Must treat only a scheme-less relative reference or an absolute local path as a document link**, a relative one resolved from the opened canonical file's directory with parent references allowed, its query ignored; never a `//` network path, and on POSIX never a Windows drive path. HTTP(S)/mail links keep their handling.
-- **Must send document opens to the Tool process**, which emits OSC 367 (`docs/specs/security-local.md` → Local-file viewer), **only after the page's state report lands**, so `state` prints first; **never navigate relative to the capability URL**. The page receives only sent/error, with host failures shown by the Surface.
-- **Must resolve a fragment to the rendered heading whose case-folded, punctuation-stripped, duplicate-suffixed id it names**, never writing ids into saved Markdown. Same-document fragments scroll without reloading or prompting; a missing heading reports an error while retaining the document. Back/Forward reading-state semantics belong to `docs/specs/dor-tool.md` → Document navigation.
+- **Must send document opens to the Tool process**, which emits OSC 367 (`docs/specs/security-local.md` → Local-file viewer), **only after the page's state and position reports land**, so `state` prints and the payload is current first; **never navigate relative to the capability URL**. The page receives only sent/error, with host failures shown by the Surface.
+- **Must resolve a fragment to the rendered heading whose case-folded, punctuation-stripped, duplicate-suffixed id it names**, never writing ids into saved Markdown. A same-document fragment scrolls in the page and sends no `open`; a missing heading reports an error while retaining the document.
+- **Must report the reading position, editor mode and scroll offset, to the process as it changes**, which keeps the last bounded report as its `dehydrate` payload. **Must open at the position its run was handed**, from `DORMOUSE_DEHYDRATE` or `dor tool --rehydrate` (`docs/specs/dor-tool.md` → Document navigation), **else at the handed fragment's heading.**
 
 Source of truth: `dor-tools-builtin/viewer/markdown.tsx`; `markdownLink` in `dor-tools-builtin/src/markdown-links.ts`; `runFileViewer` in `dor-tools-builtin/src/file-viewer.ts`.
 
@@ -116,7 +117,6 @@ Source of truth: `runErrorViewer` in `dor-tools-builtin/src/error-viewer.ts`; `V
 
 **Scope: builtins-as-user-tools** — what still differs for a copy run from the package's `dormouse.yml`, until it behaves as the bundled built-ins do:
 
-- Reading position, and a cross-document link's `#fragment`, reach only the bundled Markdown editor (`hasToolView` in `lib/src/components/wall/tool-navigation.ts`).
 - A link to an HTML or SVG file opening in a copy of `code` asks for confirmation; under `builtin:code` it does not (`linkOpenNeedsConfirmation` in `lib/src/components/wall/tool-navigation.ts`).
 - A failed preview shows the bundled [Error viewer](#error-viewer), never a copy's.
 - A copy needs a `node` on `PATH` and a built `dist`; the bundled ones run on Dormouse's own Node.

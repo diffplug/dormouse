@@ -21,7 +21,6 @@ import { isToolParams } from './browser-surface';
 import { IFRAME_ALLOW, IFRAME_SANDBOX } from '../../lib/iframe-policy';
 import { connectIframeTheme } from '../../lib/themes/iframe-theme';
 import { withToolEditorConsent } from '../../lib/tool-editor';
-import { connectToolView, hasToolView } from './tool-navigation';
 import { BROWSER_PROVIDER_GUI, offeredRenderModes } from './browser-automation';
 import { preferredBrowserProvider } from './BrowserProviderSwitch';
 import { BROWSER_PROVIDER_IDS, renderModeFor } from 'dor-lib-common/browser-providers';
@@ -307,11 +306,6 @@ export function IframePanel({ id, title, params, parked, onReady }: PaneProps & 
     if (!isTool || resolution.kind !== 'proxied' || !iframeRef.current) return;
     return connectIframeTheme(iframeRef.current, resolution.origin);
   }, [isTool, resolution]);
-  const readsPosition = isTool && hasToolView(params);
-  useEffect(() => {
-    if (!readsPosition || resolution.kind !== 'proxied' || !iframeRef.current) return;
-    return connectToolView(id, iframeRef.current, resolution.origin);
-  }, [id, readsPosition, resolution]);
   useEffect(() => {
     if (!sourceUrl) {
       setResolution({ kind: 'empty' });

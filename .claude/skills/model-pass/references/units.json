@@ -269,7 +269,7 @@
         "Serving detection and port conflict; the terminal ↔ browser flip in both directions with a stable id; `[keyed]` re-run semantics (`existing`, `adopted`, `--fresh`).",
         "Takeover and transfer between Workspaces; dirty and pending Tools refusing a move.",
         "The reaper: it must kill only processes it owns. Find a path that kills the wrong process or leaves the Tool's children running.",
-        "The reading-position channel in `dor-tools-lib`: origin and source checks, message validation.",
+        "Document navigation's hand-off of a run's state: `dor tool --rehydrate` answers once, only for the caller's own Surface, and the held state never persists.",
         "The preview slot: one reusable preview per Workspace, replace without stealing focus, transitions that strand a pane.",
         "`dor-tools-lib`: the license and dependency boundary the spec states (MIT, no runtime dependencies), its entry points, and exports nothing uses.",
         "Dead code and stores that duplicate each other (`tool-*-store.ts`)."
