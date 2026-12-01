@@ -12,8 +12,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   CloudArrowUpIcon,
-  CodeIcon,
-  SpeakerHighIcon,
 } from "@phosphor-icons/react";
 import { type MetaArgs } from "react-router";
 import DocsLayout from "../components/DocsLayout";
@@ -24,8 +22,6 @@ import {
   ACCENT_BORDER_CLASS,
   ACCENT_TEXT_CLASS,
   BODY_TEXT_CLASS,
-  CARD_CLASS,
-  CARD_MUTED_TEXT_CLASS,
   LINK_CLASS,
   MUTED_TEXT_CLASS,
   PANEL_CLASS,
@@ -71,11 +67,8 @@ export function meta({ location }: MetaArgs) {
 }
 
 export const HOSTED_TOC: TocEntry[] = [
-  { id: "voice", text: "Natural Voice", children: [] },
   { id: "remote-control", text: "The Hosted Relay", children: [] },
-  { id: "self-hosting", text: "Self-hosting stays free", children: [] },
-  { id: "account", text: "Your Hosted account", children: [] },
-  { id: "faq", text: "Questions", children: [] },
+  { id: "faq", text: "FAQ", children: [] },
 ];
 
 /**
@@ -147,7 +140,7 @@ function FaqEntry({ question, children }: { question: string; children: React.Re
   return (
     <div className="border-t border-[var(--color-text)]/15 pt-5">
       <h3 className="mb-2 font-display text-lg">{question}</h3>
-      <div className={`leading-relaxed ${MUTED_TEXT_CLASS}`}>{children}</div>
+      <p className={`leading-relaxed ${MUTED_TEXT_CLASS}`}>{children}</p>
     </div>
   );
 }
@@ -202,38 +195,6 @@ export default function Hosted() {
       </section>
 
       <section className={SECTION_CLASS}>
-        <SpeakerHighIcon
-          size={28}
-          weight="duotone"
-          className={`mb-3 ${ACCENT_TEXT_CLASS}`}
-          aria-hidden="true"
-        />
-        <AnchoredHeading id="voice" spacing="mt-0 mb-3">Natural Voice</AnchoredHeading>
-        <p className={`mb-3 font-display text-sm ${ACCENT_TEXT_CLASS}`}>Included with any plan</p>
-        <p className={`mb-4 ${BODY_TEXT_CLASS}`}>
-          Free and with no account, Dormouse speaks an unattended terminal’s name in your
-          browser or system voice. A plan swaps that for a natural
-          voice on every machine you enroll, chosen from a curated set. I hold the vendor key, so there is no second account to set
-          up or pay for.
-        </p>
-        <p className={`mb-4 leading-relaxed ${MUTED_TEXT_CLASS}`}>
-          Natural Voice sends a shortened displayed label, voice id, and authentication
-          credential to our service; ElevenLabs receives the label and voice id. Labels
-          can contain program-supplied titles, command labels, or directory names.
-          Filtering cannot remove every secret. The terminal screen and output stream
-          are not uploaded for speech. The app explains this before the first request.
-          See the{" "}
-          <a href={sitePath("/privacy") + "#voice"} className={LINK_CLASS}>voice privacy details</a>.
-        </p>
-        <p className={`leading-relaxed ${MUTED_TEXT_CLASS}`}>
-          The system voice stays, and stays the fallback: offline, past the daily fair-use
-          cap, or if my endpoint fails, Dormouse speaks in the system voice rather than
-          going silent. Natural Voice allows {VOICE_DAILY_CAP} requests per subscriber per UTC day;
-          each alarm spoken is one request, and provider failures count.
-        </p>
-      </section>
-
-      <section className={SECTION_CLASS}>
         <CloudArrowUpIcon
           size={28}
           weight="duotone"
@@ -267,53 +228,8 @@ export default function Hosted() {
         </p>
       </section>
 
-      <section className={`${CARD_CLASS} mt-10`}>
-        <CodeIcon
-          size={28}
-          weight="duotone"
-          className={`mb-3 ${ACCENT_TEXT_CLASS}`}
-          aria-hidden="true"
-        />
-        <AnchoredHeading id="self-hosting" spacing="mt-0 mb-4">
-          Self-hosting stays free
-        </AnchoredHeading>
-        <p className="mb-4 text-lg leading-relaxed">
-          Nothing that ships free is ever moved behind this page: the terminal, the{" "}
-          <a href={sitePath("/dor")} className={LINK_CLASS}>
-            dor CLI
-          </a>
-          , browser panes, alerts with your system voice, the Relay itself,
-          and Pocket over a Relay you run.
-        </p>
-        <p className={`leading-relaxed ${CARD_MUTED_TEXT_CLASS}`}>
-          The Relay stays in the repository under FSL-1.1-MIT and free for internal use.
-          Hosted is the paid convenience, not the replacement — if you would rather
-          operate it, the{" "}
-          <a href={sitePath("/self-host")} className={LINK_CLASS}>
-            self-hosting guide
-          </a>{" "}
-          is ready now.
-        </p>
-      </section>
-
       <section className="mt-14">
-        <AnchoredHeading id="account" spacing="mt-0 mb-3">Your Hosted account</AnchoredHeading>
-        <p className={`mb-4 ${BODY_TEXT_CLASS}`}>
-          Dormouse Hosted, operated by DiffPlug LLC, provides an account where you can
-          manage your sign-in methods. Use an email code or a supported identity
-          provider, and explicitly connect additional methods from your account.
-          Creating an account does not upload your terminal contents or subscribe
-          you to the email list.
-        </p>
-        <p className={BODY_TEXT_CLASS}>
-          <a href="https://hosted.dormouse.sh" className={LINK_CLASS}>Manage your Hosted account</a>.
-          Read the <a href={sitePath("/privacy")} className={LINK_CLASS}>privacy policy</a> and{" "}
-          <a href={sitePath("/terms")} className={LINK_CLASS}>terms of service</a>.
-        </p>
-      </section>
-
-      <section className="mt-14">
-        <AnchoredHeading id="faq" spacing="mt-0 mb-6">Questions</AnchoredHeading>
+        <AnchoredHeading id="faq" spacing="mt-0 mb-6">FAQ</AnchoredHeading>
         <div className="grid gap-5">
           <FaqEntry question="Refunds and cancellation?">
             Ask within 30 days of your first Hosted payment or any yearly renewal for
@@ -321,6 +237,13 @@ export default function Hosted() {
             All plans auto-renew; cancel any time to stop renewal and keep access through
             the paid period. A full refund ends access. Legal rights still apply; see the{" "}
             <a href={sitePath("/terms") + "#cancellation"} className={LINK_CLASS}>refund terms</a>.
+          </FaqEntry>
+          <FaqEntry question="Are there usage limits?">
+            Natural Voice allows {VOICE_DAILY_CAP} requests per subscriber per UTC day; each alarm
+            spoken is one request, and provider failures count. Past it, offline, or if my endpoint
+            fails, Dormouse speaks in the system voice rather than going silent. There is no device
+            limit. See the{" "}
+            <a href={sitePath("/privacy") + "#voice"} className={LINK_CLASS}>voice privacy details</a>.
           </FaqEntry>
           <FaqEntry question="What exactly does a founding price lock?">
             Your base yearly price in US dollars, for as long as the subscription stays
@@ -335,6 +258,14 @@ export default function Hosted() {
             take yourself out from your account at any time. Everyone else counts toward
             the number at the end of the row. The pictures are served from this site, so
             loading the page never asks GitHub or Google for them.
+          </FaqEntry>
+          <FaqEntry question="What is a Hosted account?">
+            An account at <a href="https://hosted.dormouse.sh" className={LINK_CLASS}>hosted.dormouse.sh</a>,
+            operated by DiffPlug LLC, where you sign in with an email code or a supported provider and
+            connect other sign-in methods. Creating one uploads none of your terminal contents and
+            subscribes you to no email list. See the{" "}
+            <a href={sitePath("/privacy")} className={LINK_CLASS}>privacy policy</a> and{" "}
+            <a href={sitePath("/terms")} className={LINK_CLASS}>terms of service</a>.
           </FaqEntry>
           <FaqEntry question="What if Dormouse Hosted shuts down?">
             We will stop renewals and refund the unused portion of prepaid subscriptions,

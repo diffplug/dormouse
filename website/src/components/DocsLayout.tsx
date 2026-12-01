@@ -38,7 +38,7 @@ function TocList({ entries, nested = false }: { entries: TocEntry[]; nested?: bo
         <li key={entry.id}>
           <a
             href={`#${entry.id}`}
-            className={`block py-0.5 text-sm ${MUTED_ACCENT_LINK_CLASS}`}
+            className={`block py-0.5 font-display text-sm ${MUTED_ACCENT_LINK_CLASS}`}
           >
             {entry.text}
           </a>
@@ -210,9 +210,13 @@ export default function DocsLayout({
 
             <div className="min-w-0">
               <h1 className={`mb-2 ${PAGE_TITLE_CLASS}`}>{heading}</h1>
-              {intro && <div className={`mb-8 ${PAGE_INTRO_CLASS}`}>{intro}</div>}
+              {intro && <div className={`mb-8 max-w-[37rem] ${PAGE_INTRO_CLASS}`}>{intro}</div>}
 
-              <main>{children}</main>
+              {/* One body size, 18px, for everything a page does not size itself; prose
+                  holds a 75-character measure, while code, tables and cards keep the column.
+                  A list inside an aside is a card's layout (a chart's points, an index's
+                  rows), not prose, so it keeps the card's width. */}
+              <main className="text-lg [&_:where(p,:is(ul,ol,dl):not(aside_*))]:max-w-[37rem]">{children}</main>
 
               {prev || next ? (
                 <nav

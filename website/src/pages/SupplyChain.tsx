@@ -303,7 +303,7 @@ function ProductSection({ product }: { product: SupplyChainProduct }) {
   return (
     <section>
       <AnchoredHeading id={product.id}>{product.title}</AnchoredHeading>
-      <p className={`text-base mb-2 ${MUTED_TEXT_CLASS}`}>{product.description}</p>
+      <p className={`mb-2 ${MUTED_TEXT_CLASS}`}>{product.description}</p>
       {product.sections.map((section) => (
         <DependencySection key={section.id} section={section} />
       ))}
@@ -315,7 +315,7 @@ export default function SupplyChain() {
   return (
     <DocsLayout activePath="/supply-chain" toc={SUPPLY_CHAIN_TOC}>
       <AnchoredHeading id="guarantees">Supply-chain guarantees</AnchoredHeading>
-      <p className={`text-base mb-2 ${MUTED_TEXT_CLASS}`}>
+      <p className={`mb-2 ${MUTED_TEXT_CLASS}`}>
         What reaches a machine, and how it gets there, is governed by these rows of the{" "}
         <a href={sitePath("/security")} className={link()}>
           security spec
@@ -337,13 +337,13 @@ export default function SupplyChain() {
           <MarkdownDocument blocks={[block as BlockNode]} />
         </div>
       ))}
-      <p className={`text-base mb-2 ${MUTED_TEXT_CLASS}`}>
+      <p className={`mb-2 ${MUTED_TEXT_CLASS}`}>
         The inventory is split by product. Every install gets the Terminal and the built-in
         Tools; the Relay only if you host one yourself; Dormouse Hosted only if you use it. A
         package an earlier section already lists is not repeated.
       </p>
 
-      <p className={`text-base mb-2 ${MUTED_TEXT_CLASS}`}>
+      <p className={`mb-2 ${MUTED_TEXT_CLASS}`}>
         Thank you to every author and contributor.
         Thanks also to{" "}
         <a

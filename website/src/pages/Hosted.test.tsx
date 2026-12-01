@@ -80,7 +80,8 @@ describe("what the Hosted page prerenders", () => {
   });
 
   it("shows Free, Hosted, and Founding, in that order", () => {
-    const order = ["Free", "Hosted", "Founding"].map((name) => markup.indexOf(`>${name}</h3>`));
+    // A plan's heading opens with its name; the lead card's carries a sparkle after it.
+    const order = ["Free", "Hosted", "Founding"].map((name) => markup.search(new RegExp(`<h3[^>]*>${name}<`)));
     expect(order.every((at) => at >= 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
     expect(markup).toContain("$0");
@@ -94,7 +95,8 @@ describe("what the Hosted page prerenders", () => {
   });
 
   it("strikes the list price the founding ladder is read against", () => {
-    expect(markup).toMatch(new RegExp(`<s [^>]*>\\$${LIST_ANNUAL}</s>`));
+    // A screen reader skips the strike, so the struck price says what it is.
+    expect(markup).toMatch(new RegExp(`<s [^>]*><span class="sr-only">regular price </span>\\$${LIST_ANNUAL}</s>`));
     expect(markup).toContain(`$${foundingTier().price}`);
   });
 
@@ -102,7 +104,7 @@ describe("what the Hosted page prerenders", () => {
     // docs/specs/pricing.md -> The Hosted page: the boundary notice's pending
     // review is the one qualifier, and it is about the review, not the service.
     expect(markup).not.toMatch(/coming soon|once it ships|when it ships|ships after|not (open )?yet|will run|design target/i);
-    expect(markup.match(/Included with any plan/g)).toHaveLength(2);
+    expect(markup.match(/Included with any plan/g)).toHaveLength(1);
   });
 
   it("states the voice cap the voice Worker enforces", () => {
@@ -122,16 +124,24 @@ describe("what the Hosted page prerenders", () => {
     expect(markup).not.toMatch(/founders? so far/);
   });
 
-  it("carries the FAQ and the free-forever promise as text, not as script", () => {
+  it("carries the FAQ as text, not as script", () => {
     for (const phrase of [
       "Refunds and cancellation?",
+      "Are there usage limits?",
       "Who appears in the founders row?",
       "What if Dormouse Hosted shuts down?",
       "Do you sell team or enterprise plans?",
-      "Self-hosting stays free",
       "FSL-1.1-MIT",
     ]) {
       expect(markup).toContain(phrase);
+    }
+  });
+
+  it("describes the account service and links its account app, privacy policy, and terms", () => {
+    // docs/specs/website-docs.md -> `/hosted`.
+    expect(markup).toContain("What is a Hosted account?");
+    for (const href of ['href="https://hosted.dormouse.sh"', 'href="/privacy/"', 'href="/terms/"']) {
+      expect(markup).toContain(href);
     }
   });
 
@@ -174,7 +184,7 @@ describe("the Hosted card's billing toggle", () => {
 describe("a visit's ref", () => {
   it("comes off the address bar on arrival, leaving the rest of the URL", async () => {
     for (const [arrived, left] of [
-      ["/hosted/?ref=settings-voice#voice", "/hosted/#voice"],
+      ["/hosted/?ref=settings-voice#pricing", "/hosted/#pricing"],
       ["/hosted/?a=1&ref=someone%40example.test", "/hosted/?a=1"],
       ["/hosted/#pricing", "/hosted/#pricing"],
     ]) {
@@ -189,7 +199,7 @@ describe("a visit's ref", () => {
 
   it("goes onto the page's one pageview, an unlisted value as other", async () => {
     for (const [arrived, ref] of [
-      ["/hosted/?ref=settings-voice#voice", "settings-voice"],
+      ["/hosted/?ref=settings-voice#pricing", "settings-voice"],
       ["/hosted/?ref=someone%40example.test", "other"],
       ["/hosted/", null],
     ]) {
@@ -212,9 +222,14 @@ const mountCohort = (body: unknown) =>
   });
 
 describe("the founding card's live half", () => {
-  it("fills in the seats left after hydration", async () => {
+  it("fills in the seats left after hydration, and draws them", async () => {
     const el = await mountCohort({ cohort: FOUNDING_COHORTS_CLOSED, seatsLeft: 73 });
-    expect(el.textContent).toContain(`73 of ${FOUNDING_COHORT_SIZE} seats left at $${foundingTier().price}`);
+    // The count reads into the price beside it, in place of the prerendered lock line.
+    expect(el.textContent).toContain(`73 of ${FOUNDING_COHORT_SIZE} seats left atregular price $${foundingTier().listPrice}$${foundingTier().price}/year`);
+    expect(el.textContent).not.toContain("Your price, locked");
+    const seats = [...(el.querySelector(`[aria-label="${FOUNDING_COHORT_SIZE - 73} of ${FOUNDING_COHORT_SIZE} seats sold"]`)?.children ?? [])];
+    expect(seats).toHaveLength(FOUNDING_COHORT_SIZE);
+    expect(seats.filter((seat) => seat.className.includes("--color-caramel"))).toHaveLength(FOUNDING_COHORT_SIZE - 73);
   });
 
   it("shows no seats for a cohort other than the one whose price it prerendered", async () => {
@@ -252,8 +267,10 @@ describe("the founding card's live half", () => {
         ],
       },
     });
-    expect(el.querySelectorAll("img")).toHaveLength(0);
-    expect(el.querySelector('[aria-label="3 founders so far"]')?.textContent).toBe("GPB");
+    // The row's own images: the buy buttons' peeking dormice are the page's.
+    const row = el.querySelector('[aria-label="3 founders so far"]')!;
+    expect(row.querySelectorAll("img")).toHaveLength(0);
+    expect(row.textContent).toBe("GPB");
   });
 
   it.each([
@@ -263,8 +280,9 @@ describe("the founding card's live half", () => {
   ])("rejects avatar paths that normalize to another origin: %j", async (avatar) => {
     expect(new URL(avatar, "https://dormouse.sh").origin).toBe("https://evil.example");
     const el = await mountCohort({ founders: { total: 1, shown: [{ name: "Ada", avatar }] } });
-    expect(el.querySelectorAll("img")).toHaveLength(0);
-    expect(el.querySelector('[aria-label="1 founder so far"]')?.textContent).toBe("A");
+    const row = el.querySelector('[aria-label="1 founder so far"]')!;
+    expect(row.querySelectorAll("img")).toHaveLength(0);
+    expect(row.textContent).toBe("A");
   });
 
   it("caps the row and folds the rest into +N", async () => {
