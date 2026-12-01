@@ -21,11 +21,7 @@ const packages = [...workspacePackages().values()];
 function owner(file) {
   return packages.filter(({ dir }) => file.startsWith(`${dir}/`)).sort((a, b) => b.dir.length - a.dir.length)[0];
 }
-/**
- * `dor-tools/` builds with nothing else from this repository, as the separate
- * repository it will become: its packages read each other as a built `dist`,
- * which a `prebuild` there names itself.
- */
+/** Exempt from the source map: it builds with nothing from outside itself. */
 const STANDALONE = 'dor-tools/';
 const hasWorkspaceDeps = (file) => !file.startsWith(STANDALONE) && workspaceDeps(owner(file)?.manifest ?? {}).length > 0;
 
@@ -106,14 +102,15 @@ test('no package.json script builds an internal package dist by name; build-work
 test(`nothing under ${STANDALONE} reaches outside it`, () => {
   const offenders = [];
   for (const file of trackedFiles().filter((f) => f.startsWith(STANDALONE))) {
-    // A run of `../` longer than the file is deep climbs out of the folder.
+    // More `../` than the file sits below the folder climbs out of it.
     const depth = file.split('/').length - 2;
     for (const [climb] of readRepoFile(file).matchAll(/(?:\.\.\/)+/g)) {
       if (climb.length / 3 > depth) offenders.push(`${file}: ${climb}`);
     }
   }
-  for (const { dir, manifest } of packages.filter(({ dir }) => dir.startsWith(STANDALONE))) {
-    offenders.push(...workspaceDeps(manifest).filter((name) => !workspacePackages().get(name).dir.startsWith(STANDALONE)).map((name) => `${dir}: depends on ${name}`));
+  const inside = packages.filter(({ dir }) => dir.startsWith(STANDALONE));
+  for (const { dir, manifest } of inside) {
+    offenders.push(...workspaceDeps(manifest).filter((name) => !inside.some((p) => p.manifest.name === name)).map((name) => `${dir}: depends on ${name}`));
   }
   assert.deepEqual(offenders, []);
 });

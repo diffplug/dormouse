@@ -15,7 +15,7 @@ A third layer between them, helpers for building a Tool, is planned and not here
 
 ## Build
 
-This folder still lives inside the Dormouse repository and installs from its root. Nothing in it reaches outside itself:
+This folder still lives inside the Dormouse repository. Nothing in it reaches outside itself, but it installs from the repository root:
 
 ```sh
 pnpm install
