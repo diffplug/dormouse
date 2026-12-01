@@ -111,6 +111,13 @@ test('Reload of a file that no longer opens rich goes back through view, and nev
 });
 
 const settle = (ms = 100) => new Promise(done => setTimeout(done, ms));
+/** Waits until `find` holds, failing as `what` if it does not within 10 s:
+ * a page's load, paint, and render take longer on a loaded CI runner. */
+async function until(find, what) {
+  for (const deadline = Date.now() + 10_000; Date.now() < deadline; await settle(20)) if (find()) return;
+  assert.fail(what);
+}
+const errorShown = w => w.document.querySelector('.error')?.textContent;
 const label = w => w.document.querySelector('.controls .state')?.textContent;
 const saves = posts => posts.filter(post => post.url === 'save').map(post => post.body.text);
 const saveKey = w => w.dispatchEvent(new w.KeyboardEvent('keydown', { key: 's', metaKey: true, bubbles: true, cancelable: true }));
@@ -366,8 +373,7 @@ const headingsAt = top => w => { w.HTMLHeadingElement.prototype.getBoundingClien
 
 test('a page given a position opens at it, and reports where it is as it scrolls', { timeout: 30_000 }, async () => {
   await open('# Notes\n\nText.\n', { reading: { position: { mode: 'source', top: 120 }, fragment: 'notes' }, act: async (w, posts) => {
-    assert.ok(w.document.querySelector('.mdxeditor-source-editor'), 'in source mode');
-    assert.equal(w.document.querySelector('.mdxeditor-source-editor .cm-scroller').scrollTop, 120);
+    await until(() => w.document.querySelector('.mdxeditor-source-editor .cm-scroller')?.scrollTop === 120, 'the page did not open at its position in source mode');
     await showSource(w, 'rich-text');
     await new Promise(done => setTimeout(done, 400));
     const reported = posts.filter(post => post.url === 'position').length;
@@ -380,9 +386,9 @@ test('a page given a position opens at it, and reports where it is as it scrolls
 
 test('a page given only a fragment opens at that heading, or says it is not there', { timeout: 60_000 }, async () => {
   await open('# Notes\n\n## Setup\n', { reading: { fragment: 'setup' }, before: headingsAt(300), act: async w => {
-    assert.equal(richScroller(w).scrollTop, 300);
+    await until(() => richScroller(w)?.scrollTop === 300, 'the page did not open at the heading');
   } });
-  const missing = await open('# Notes\n', { reading: { fragment: 'nowhere' } });
+  const missing = await open('# Notes\n', { reading: { fragment: 'nowhere' }, act: w => until(() => errorShown(w), 'the page did not say the heading is missing') });
   assert.equal(missing.error, 'Heading not found: #nowhere');
 });
 
@@ -393,10 +399,9 @@ test('a link the viewer answers as a heading in this document scrolls to it, or 
   await open('See [setup](doc.md#setup).\n\n## Setup\n', { before: headingsAt(500), act: async w => {
     here(w);
     click(w);
-    await settle();
-    assert.equal(richScroller(w).scrollTop, 500);
+    await until(() => richScroller(w).scrollTop === 500, 'the link did not scroll to the heading');
   } });
-  const missing = await open('See [elsewhere](#nowhere).\n', { act: async w => { here(w); click(w); await settle(); } });
+  const missing = await open('See [elsewhere](#nowhere).\n', { act: async w => { here(w); click(w); await until(() => errorShown(w), 'the link did not say the heading is missing'); } });
   assert.equal(missing.error, 'Heading not found: #nowhere');
 });
 
