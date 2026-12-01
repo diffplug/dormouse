@@ -373,8 +373,7 @@ const headingsAt = top => w => { w.HTMLHeadingElement.prototype.getBoundingClien
 
 test('a page given a position opens at it, and reports where it is as it scrolls', { timeout: 30_000 }, async () => {
   await open('# Notes\n\nText.\n', { reading: { position: { mode: 'source', top: 120 }, fragment: 'notes' }, act: async (w, posts) => {
-    assert.ok(w.document.querySelector('.mdxeditor-source-editor'), 'in source mode');
-    assert.equal(w.document.querySelector('.mdxeditor-source-editor .cm-scroller').scrollTop, 120);
+    await until(() => w.document.querySelector('.mdxeditor-source-editor .cm-scroller')?.scrollTop === 120, 'the page did not open at its position in source mode');
     await showSource(w, 'rich-text');
     await new Promise(done => setTimeout(done, 400));
     const reported = posts.filter(post => post.url === 'position').length;
