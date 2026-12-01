@@ -4,7 +4,7 @@
  *
  * See docs/specs/pricing.md -> Plan cards.
  */
-import { useState, type ReactNode } from "react";
+import { useState, type CSSProperties, type ReactNode } from "react";
 import { CheckIcon, SparkleIcon } from "@phosphor-icons/react";
 import {
   ACCENT_TEXT_CLASS,
@@ -128,11 +128,20 @@ const LIFT = "group-hover:-translate-y-4 group-focus-visible:-translate-y-4";
 const DANCE = "group-hover:-translate-y-6 group-focus-visible:-translate-y-6 group-hover:animate-[dormouse-dance_0.6s_ease-in-out_infinite] motion-reduce:group-hover:animate-none";
 const AT_LEFT = "left-3 -rotate-6 group-hover:-rotate-12 group-focus-visible:-rotate-12 motion-reduce:group-hover:-rotate-6 motion-reduce:group-focus-visible:-rotate-6";
 const AT_RIGHT = "right-3 rotate-6 group-hover:rotate-12 group-focus-visible:rotate-12 motion-reduce:group-hover:rotate-6 motion-reduce:group-focus-visible:rotate-6";
-const PEEK = {
-  left: { face: "origin-top-right group-hover:-rotate-[1.5deg] group-focus-visible:-rotate-[1.5deg]", mice: [`${AT_LEFT} ${LIFT}`] },
-  right: { face: "origin-top-left group-hover:rotate-2 group-focus-visible:rotate-2", mice: [`${AT_RIGHT} ${LIFT}`] },
-  dance: { face: "", mice: [`${AT_LEFT} ${DANCE}`, `${AT_RIGHT} ${DANCE} [animation-delay:-0.3s]`] },
-} as const;
+/** The founding button's chorus line: shoulder to shoulder across its top, each a beat behind its neighbour, so a wave runs along it. */
+const DANCERS = 12;
+type Mouse = { className: string; style?: CSSProperties };
+const PEEK: Record<"left" | "right" | "dance", { face: string; mice: Mouse[] }> = {
+  left: { face: "origin-top-right group-hover:-rotate-[1.5deg] group-focus-visible:-rotate-[1.5deg]", mice: [{ className: `${AT_LEFT} ${LIFT}` }] },
+  right: { face: "origin-top-left group-hover:rotate-2 group-focus-visible:rotate-2", mice: [{ className: `${AT_RIGHT} ${LIFT}` }] },
+  dance: {
+    face: "",
+    mice: Array.from({ length: DANCERS }, (_, i) => ({
+      className: DANCE,
+      style: { left: `calc(${i} * (100% - 1.5rem) / ${DANCERS - 1})`, animationDelay: `${(i - DANCERS) * 0.06}s` },
+    })),
+  },
+};
 const PEEK_EASE = "transition-transform duration-200 ease-[cubic-bezier(0.25,1,0.5,1)] motion-reduce:transition-none";
 
 /** The class for a link or button that holds a {@link Peek}. */
@@ -143,13 +152,14 @@ const PEEK_HOST_CLASS =
 function Peek({ peek, button, children }: { peek: keyof typeof PEEK; button: string; children: ReactNode }) {
   return (
     <>
-      {PEEK[peek].mice.map((mouse) => (
+      {PEEK[peek].mice.map((mouse, i) => (
         <img
-          key={mouse}
+          key={i}
           src={tinyIconUrl}
           alt=""
           aria-hidden="true"
-          className={`pointer-events-none absolute top-1.5 z-0 size-6 ${PEEK_EASE} motion-reduce:group-hover:translate-y-0 motion-reduce:group-focus-visible:translate-y-0 ${mouse}`}
+          className={`pointer-events-none absolute top-1.5 z-0 size-6 ${PEEK_EASE} motion-reduce:group-hover:translate-y-0 motion-reduce:group-focus-visible:translate-y-0 ${mouse.className}`}
+          style={mouse.style}
         />
       ))}
       <span
