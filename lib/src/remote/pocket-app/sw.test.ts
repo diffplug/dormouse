@@ -69,7 +69,7 @@ function knownBurrow(
   };
 }
 
-async function harness(): Promise<Harness> {
+async function harness(userAgent = 'Mozilla/5.0 (Linux; Android 15) Chrome/140'): Promise<Harness> {
   const burrowStatic = await generateNoiseKeyPair();
   const clientStatic = await generateNoiseKeyPair();
   const records = new Map<string, KnownBurrowV1>();
@@ -85,6 +85,7 @@ async function harness(): Promise<Harness> {
   const scope = {
     addEventListener: (type: string, listener: unknown) => listeners.set(type, listener),
     skipWaiting: () => undefined,
+    navigator: { userAgent },
     clients: { claim: async () => undefined, matchAll: async () => [], openWindow },
     registration: { showNotification },
   } as unknown as WorkerScope;
@@ -299,5 +300,15 @@ describe('Push to phone', () => {
 
     await worker.click({ url: 'javascript:alert(1)' });
     expect(worker.openWindow).toHaveBeenLastCalledWith('/');
+  });
+
+  it('hands a pushed page to Safari on iOS, opening it in place where that is refused', async () => {
+    const worker = await harness('Mozilla/5.0 (iPhone; CPU iPhone OS 26_1 like Mac OS X) AppleWebKit/605.1.15');
+    await worker.click({ url: 'http://192.168.1.5:5173/' });
+    expect(worker.openWindow).toHaveBeenLastCalledWith('x-safari-http://192.168.1.5:5173/');
+
+    worker.openWindow.mockRejectedValueOnce(new TypeError('unsupported scheme'));
+    await worker.click({ url: 'http://192.168.1.5:5173/' });
+    expect(worker.openWindow).toHaveBeenLastCalledWith('http://192.168.1.5:5173/');
   });
 });
