@@ -58,6 +58,12 @@ jobs:
             exit 1
           fi
 
+      # pnpm's registry-backed audits: a newly deprecated dependency, or one
+      # that does not support the pinned Node.js or this platform. Known
+      # deprecations only a dependency can drop are allowlisted in the script.
+      - name: No unexpected deprecated or unsupported packages
+        run: node scripts/pnpm-audit-health.mjs
+
       # zsh is not on the ubuntu runner image, and it is the default shell on
       # macOS — our primary platform. Without it, `standalone/sidecar`'s
       # shell-integration suite silently covered only bash, which is half of
