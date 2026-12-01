@@ -26,6 +26,7 @@ export interface Pending {
   id: string;
   userId: string;
   kind: Kind;
+  /** A renewal-type notice's renewal; a purchase's next renewal, while its subscription renews. */
   renewsAt: Date | null;
   priceId: string | null;
   priceChangeId: string | null;
@@ -147,12 +148,25 @@ export function noticeMessage(to: string, notice: Pending, plan: Plan | null, co
       subject = "Your Dormouse Hosted subscription confirmation";
       headline = "Thank you for subscribing";
       paragraphs = [
-        "Welcome to Dormouse Hosted. Keep this email as your record of what you agreed to.",
+        `Welcome to Dormouse Hosted. You're on the ${PLAN_NAMES[consentPlan]} plan at ${priceLine(consentPlan, shownUsd).slice(0, -1)}${on ? `, and it renews next on ${on}` : ""}.`,
+        "Here is what's included and how to turn it on, then your record of what you agreed to. Keep this email.",
+        { heading: "What's included" },
+        // The Individual plan's grants: docs/specs/pricing.md -> "The Individual plan".
+        [
+          [
+            "Hosted Relay",
+            "Dormouse Pocket on your phone, with push notifications. Enroll every computer you use, with no device limit, under Settings → Network.",
+          ],
+          ["Natural Voice", "Spoken alarms in a natural voice, on every computer you sign in on. Turn it on in Dormouse under Settings → Notifications."],
+          ...(consentPlan === "founding" ? [["Founding badge", "Shown in Dormouse."] as const] : []),
+        ],
+        { heading: "Your record" },
         [
           ["Seller", "DiffPlug LLC"],
           ["Plan", `Dormouse Hosted, ${PLAN_NAMES[consentPlan]}`],
           ["Price", priceLine(consentPlan, shownUsd)],
           ["Automatic renewal", agreed.renewal],
+          ...(on ? [["Next renewal", on] as const] : []),
           ["Terms", `Version ${termsVersion}, which you agreed to on ${UTC.format(consentedAt)}: ${termsArchiveUrl(termsVersion)}`],
           [
             "Cancel",

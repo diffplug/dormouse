@@ -1801,7 +1801,14 @@ test("a completed checkout emails what was agreed once, to the Stripe customer's
   expect(mail!.to).toEqual(["billing@example.test"]);
   const [{ at }] = await f.sql<{ at: Date }>(`SELECT "consentedAt" AS at FROM dormouse_checkout_consents`);
   const agreed = disclosure("founding", FOUNDING_LADDER[0]!);
+  const [{ periodEnd }] = await f.sql<{ periodEnd: Date }>(
+    `SELECT period_end AS "periodEnd" FROM pgstencil_billing.subscriptions WHERE id = $1`,
+    [subscription],
+  );
+  const renews = new Intl.DateTimeFormat("en-US", { dateStyle: "long", timeZone: "UTC" }).format(periodEnd);
   for (const fact of [
+    `You're on the Founding plan at $${FOUNDING_LADDER[0]} a year, plus any applicable tax, and it renews next on ${renews}.`,
+    `Next renewal: ${renews}`,
     "Seller: DiffPlug LLC",
     "Plan: Dormouse Hosted, Founding",
     `Price: $${FOUNDING_LADDER[0]} a year, plus any applicable tax.`,

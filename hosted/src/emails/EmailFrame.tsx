@@ -28,7 +28,7 @@ export function EmailFrame({ from, to, replyTo, subject, html, text, remoteConte
     ["Subject", subject],
   ];
   return (
-    <div style={{ background: "#fff", color: "#111", font: "14px/1.45 system-ui, sans-serif", maxWidth: width }}>
+    <div data-email-frame style={{ background: "#fff", color: "#111", font: "14px/1.45 system-ui, sans-serif", maxWidth: width }}>
       <dl style={{ display: "grid", gridTemplateColumns: "max-content 1fr", gap: "2px 12px", margin: 0, padding: 12, borderBottom: "1px solid #ccc" }}>
         {rows.map(([term, value]) => [
           <dt key={term} style={{ color: "#555" }}>{term}</dt>,
