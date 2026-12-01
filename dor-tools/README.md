@@ -45,11 +45,11 @@ A Tool is an entry under `tools:` in one of two files:
 | `dormouse.yml` in a project | Tools for that project | Asked once per project |
 | `~/.config/dormouse/dormouse.yml`, your user file | Your own Tools, in every project | None |
 
-A Tool you keep across projects can live in a folder of its own beside the user file, imported by name:
+A Tool you keep across projects can live in a folder of its own beside the user file. Declare it in a `dormouse.yml` in that folder, then import it into the user file by name:
 
 ```yaml
 tools:
-  # Notes board; its source is the notes-tool folder beside this file.
+  # Notes board, declared as `notes` in notes-tool/dormouse.yml beside this file.
   notes:
     from: notes-tool
 ```
