@@ -1,22 +1,11 @@
 import type { Meta, StoryObj } from "@storybook/react";
 import type { PriceCatalog } from "../../server/billing";
-import { alertMessage } from "../../server/billing-alert-message";
 import { noticeMessage, type Kind, type NoticeContext, type Pending } from "../../server/notice-message";
 import type { Plan } from "../../server/policy-constants";
-import { EmailFrame } from "./EmailFrame";
-import { signInEmail } from "./email-fixtures";
+import { emailMeta } from "./EmailFrame";
 
-/**
- * Every email Hosted sends, one representative each. A new billing notice
- * fails to compile until `EVERY_NOTICE` names its story; any other new email
- * gets a story here in the same change. `server/tests/workers.test.ts` holds
- * the sign-in story to the email actually sent.
- */
-const meta = {
-  title: "Hosted/Emails",
-  component: EmailFrame,
-  parameters: { layout: "fullscreen" },
-} satisfies Meta<typeof EmailFrame>;
+/** What a customer gets about their plan: one story per notice `Kind`. */
+const meta = { ...emailMeta, title: "Emails/Billing notices" } satisfies Meta<typeof emailMeta.component>;
 export default meta;
 type Story = StoryObj<typeof meta>;
 
@@ -77,18 +66,6 @@ export const Withdrawal = notice("withdrawal", "founding", {
   contractStartedAt: new Date("2027-03-01T17:30:00Z"),
   submittedAt: new Date("2027-03-05T09:12:00Z"),
 });
-export const SignInCode: Story = { args: signInEmail("buyer@example.test", "12345678") };
-/** To the operator, not a customer. */
-export const BillingAlert: Story = {
-  args: alertMessage(
-    [
-      { text: "Withdrawal e7a40e59-bc8d-404c-b29c-5a32b0c40bef: submitted 2027-03-05, its refund is due by 2027-03-19", overdue: true },
-      { text: "Withdrawal e7a40e59-bc8d-404c-b29c-5a32b0c40bef: paid outside Stripe, refund by hand, then mark it settled: invoice in_123 (1190 of 1190 usd)", overdue: false },
-    ],
-    new Date("2027-03-06T12:00:00Z"),
-    true,
-  ),
-};
 
 const EVERY_NOTICE = {
   purchase: Purchase,

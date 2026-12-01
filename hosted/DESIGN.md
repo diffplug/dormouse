@@ -227,6 +227,16 @@ Controls and fields carry `rounded-md`; notices and the dialog `rounded-xl` from
 - **Confirm digits:** a two-character numeric field at 4ch and 72px in the confirm-digits role, sharing the field's edge and focus, above help text and the full-width Approve.
 - **Footer:** muted tagline and three 44px links (`MUTED_ACCENT_LINK_CLASS`), plus `DocsThemeControl` with `offerStore={false}`.
 
+## Emails
+
+Every email Hosted sends sits in one MJML shell (`hosted/server/email-shell.mjml`, compiled at build time into `email-shell.generated.ts`) filled by `hosted/server/email-layout.ts`. It is the homepage, not the account pages: always dark, never themed, because a mail client offers no editor theme to follow.
+
+- **Ground and ink:** the site's black `--color-bg` and `#dedede` `--color-text`, written as literals since mail clients read no variables; muted text `#8c8c8c`, the footer rule `#262626`.
+- **Header:** only an email that welcomes or thanks (sign-in, purchase) opens with the burrow picture; the rest open with the caramel `dormouse` wordmark in Ubuntu Sans Mono. The shell compiles once per header. The picture is `website/public/email/burrow.jpg`, 1120×560 for 2× at the 512px column, linking to dormouse.sh. With images blocked its alt text stands in as the caramel wordmark.
+- **Type:** Ubuntu Sans body at 16px, Ubuntu Sans Mono for the footer and the sign-in code (the confirm-digits role: 40px, 0.15em tracking). The faces load from `https://dormouse.sh/email/`, the one origin an email requests; clients that refuse fall back to system faces.
+- **Column:** one 560px column with 24px gutters; content blocks carry their spacing inline.
+- **Blocks** (`email-layout.ts`): a title repeating the subject in the display face at 24px, paragraphs with web addresses linked and underlined, muted asides (the postal address), terms as muted display-face labels over full-width values between hairline rules, display-face section headings, and bulleted lists.
+
 ## Do's and Don'ts
 
 ### Do:
