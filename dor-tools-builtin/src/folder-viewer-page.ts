@@ -22,6 +22,7 @@ header{display:flex;align-items:center;gap:2px;min-height:32px;padding:3px 8px;b
 button{font:inherit;margin:0;border:0;border-radius:3px;padding:4px 6px;background:transparent;color:inherit;cursor:pointer;display:inline-flex;align-items:center;gap:4px}
 button:hover{background:color-mix(in srgb,currentColor 10%,transparent)}
 button:focus-visible{outline:1px solid var(--vscode-focusBorder,Highlight);outline-offset:-1px}
+button[aria-pressed=false]{opacity:.5}
 svg{width:16px;height:16px;flex:none;fill:currentColor}
 ul{margin:0;padding:0;list-style:none}
 #tree{flex:1;overflow:auto;padding:2px 0;outline:none}
@@ -33,7 +34,9 @@ ul{margin:0;padding:0;list-style:none}
 [aria-expanded="true"]>.row>.chev{transform:rotate(90deg)}
 [aria-expanded="false"]>ul{display:none}
 .name{overflow:hidden;text-overflow:ellipsis}
-.note{height:22px;opacity:.55;font-style:italic}
+.ignored>.row,.note{opacity:.55}
+.note{height:22px;font-style:italic}
+#tree.hide-ignored .ignored{display:none}
 [aria-selected="true"]>.row{background:var(--vscode-list-inactiveSelectionBackground,ButtonFace);color:var(--vscode-list-inactiveSelectionForeground,CanvasText)}
 #tree:focus [aria-selected="true"]>.row{outline:1px solid var(--vscode-focusBorder,Highlight);outline-offset:-1px;background:var(--vscode-list-activeSelectionBackground,Highlight);color:var(--vscode-list-activeSelectionForeground,HighlightText)}
 #status{padding:4px 8px;box-shadow:inset 0 1px color-mix(in srgb,currentColor 10%,transparent);font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -41,9 +44,12 @@ ul{margin:0;padding:0;list-style:none}
 `;
 
 // Plain script inside a template literal: no backslashes, backticks, or interpolation.
+// `showIgnored`: shown by default (product decision, PR #835); the button only hides ignored rows — dotfiles always list.
 const SCRIPT = `(function () {
   'use strict';
   var tree = document.getElementById('tree');
+  var show = document.getElementById('show');
+  var showIgnored = true;
   var status = document.getElementById('status');
   var root = { path: '', kind: 'dir', level: 0, parent: null, children: [], group: tree, expanded: true, loaded: false };
   var nodes = new WeakMap();
@@ -59,6 +65,14 @@ const SCRIPT = `(function () {
   function contains(ancestor, node) {
     for (var n = node; n; n = n.parent) if (n === ancestor) return true;
     return false;
+  }
+  function hidden(node) {
+    for (var n = node; n && n !== root; n = n.parent) if (n.ignored && !showIgnored) return true;
+    return false;
+  }
+  function setIgnored(node, ignored) {
+    node.ignored = ignored;
+    node.li.classList.toggle('ignored', ignored);
   }
 
   function makeNode(parent, entry) {
@@ -96,6 +110,7 @@ const SCRIPT = `(function () {
       node.group.setAttribute('role', 'group');
       li.appendChild(node.group);
     }
+    setIgnored(node, entry.ignored);
     nodes.set(li, node);
     return node;
   }
@@ -134,6 +149,7 @@ const SCRIPT = `(function () {
       var child = previous.get(key);
       if (!child) return makeNode(node, entry);
       previous.delete(key);
+      setIgnored(child, entry.ignored);
       return child;
     });
     previous.forEach(function (gone) { if (contains(gone, selected)) select(node === root ? null : node, false); });
@@ -189,7 +205,7 @@ const SCRIPT = `(function () {
 
   // The view this process writes as its dehydrate payload when it is stopped
   // while idle, and reopens from when it starts again: the expanded folders
-  // shown and the selection.
+  // shown, the selection, and the ignored-files toggle.
   function viewState() {
     var expanded = [];
     (function walk(node) {
@@ -197,7 +213,7 @@ const SCRIPT = `(function () {
         if (child.kind === 'dir' && child.expanded) { expanded.push(child.path); walk(child); }
       });
     })(root);
-    return { expanded: expanded, selected: selected ? selected.path : null };
+    return { expanded: expanded, selected: selected ? selected.path : null, showIgnored: showIgnored };
   }
   function reportState() {
     clearTimeout(stateTimer);
@@ -222,6 +238,7 @@ const SCRIPT = `(function () {
   // is listed before its children; a path the folder no longer has is skipped.
   function restore(saved) {
     if (!saved || !Array.isArray(saved.expanded)) return Promise.resolve();
+    if (saved.showIgnored === false) setShowIgnored(false);
     var levels = [];
     saved.expanded.forEach(function (path) {
       var depth = path.split('/').length;
@@ -240,7 +257,7 @@ const SCRIPT = `(function () {
     });
     return chain.then(function () {
       var node = typeof saved.selected === 'string' ? find(saved.selected) : null;
-      if (node) select(node, false);
+      if (node && !hidden(node)) select(node, false);
     });
   }
 
@@ -281,10 +298,12 @@ const SCRIPT = `(function () {
     else previewTimer = setTimeout(function () { send('select', node); }, 150);
   }
 
+  // The walk descends only through shown rows, so a child is hidden by its own flag alone.
   function rows() {
     var out = [];
     (function walk(parent) {
       parent.children.forEach(function (child) {
+        if (child.ignored && !showIgnored) return;
         out.push(child);
         if (child.expanded) walk(child);
       });
@@ -337,6 +356,14 @@ const SCRIPT = `(function () {
     event.preventDefault();
     if (next && next !== selected) select(next, 'settle');
   });
+  function setShowIgnored(value) {
+    showIgnored = value;
+    show.setAttribute('aria-pressed', String(showIgnored));
+    tree.classList.toggle('hide-ignored', !showIgnored);
+    if (selected && hidden(selected)) select(null, false);
+    reportState();
+  }
+  show.addEventListener('click', function () { setShowIgnored(!showIgnored); });
   document.getElementById('refresh').addEventListener('click', function () {
     status.textContent = '';
     refresh().catch(fail);
@@ -358,6 +385,6 @@ export function folderViewerPage(root: string): string {
   const name = escapeHtml(viewerTitle(root));
   return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${name}</title><style>${STYLE}</style><link rel="stylesheet" href="assets/tooltip.css"></head>`
     + `<body><header><span id="root" data-tip-text="${escapeHtml(root)}">${name}</span>`
-    + '<button type="button" id="collapse" aria-label="Collapse all folders" data-tip="Collapse all folders"><svg viewBox="0 0 16 16"><path d="M3 1h11l1 1v10h-1V2H3zM1 4h11l1 1v9l-1 1H1l-1-1V5zm0 1v9h11V5zm2 4V8h7v1z"/></svg></button><button type="button" id="refresh" aria-label="Refresh" data-tip="Refresh"><svg viewBox="0 0 16 16"><path d="M13 2v4H9l1.5-1.5A4.5 4.5 0 1 0 12.4 9h1A5.5 5.5 0 1 1 11.2 3.8z"/></svg></button></header>'
+    + '<button type="button" id="show" aria-pressed="true" data-tip="Show ignored files">Ignored</button><button type="button" id="collapse" aria-label="Collapse all folders" data-tip="Collapse all folders"><svg viewBox="0 0 16 16"><path d="M3 1h11l1 1v10h-1V2H3zM1 4h11l1 1v9l-1 1H1l-1-1V5zm0 1v9h11V5zm2 4V8h7v1z"/></svg></button><button type="button" id="refresh" aria-label="Refresh" data-tip="Refresh"><svg viewBox="0 0 16 16"><path d="M13 2v4H9l1.5-1.5A4.5 4.5 0 1 0 12.4 9h1A5.5 5.5 0 1 1 11.2 3.8z"/></svg></button></header>'
     + `<ul id="tree" role="tree" tabindex="0" aria-label="${name}"></ul><div id="status" role="status"></div><script>${SCRIPT}</script><script src="assets/tooltip.js"></script></body></html>`;
 }

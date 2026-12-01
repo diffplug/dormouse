@@ -63,7 +63,7 @@ async function list(viewer, dir = '') {
   const response = await call(viewer, `${viewer.path}list?dir=${encodeURIComponent(dir)}`);
   return response.status === 200 ? { ...response, ...JSON.parse(response.body) } : response;
 }
-const entry = (name, kind) => ({ name, kind });
+const entry = (name, kind, ignored = false) => ({ name, kind, ignored });
 
 test('serves its page under the capability with the viewer policy, to its own Host and Origin only', async () => {
   const viewer = await start();
@@ -76,7 +76,6 @@ test('serves its page under the capability with the viewer policy, to its own Ho
   assert.equal(page.headers['referrer-policy'], 'no-referrer');
   assert.equal(page.headers['x-content-type-options'], 'nosniff');
   assert.match(page.body, /role="tree"/);
-  assert.doesNotMatch(page.body, /ignored/i);
   assert.equal((await list(viewer)).headers['content-security-policy'], CSP);
 
   const token = viewer.path.slice(1, -1);
@@ -209,6 +208,59 @@ test('a symlink to a share lists as other, and is never followed to list, open, 
   await assert.rejects(startFolderViewer(join(root, 'share-dir'), { open: async () => ({ ok: true, status: 'sent' }) }));
 });
 
+test('flags entries its .gitignore ignores, a directory-only pattern only on a directory', async () => {
+  // A tracked file is flagged too: git's index is never read. Nothing re-includes a file under an ignored directory.
+  await files({ '.git': null, '.gitignore': 'build/\ndist/\n*.log\n', build: null, 'build/out.js': '', 'build/.gitignore': '!out.js\n', dist: 'a file, not a dir', 'a.log': '', 'kept.log': '', 'keep.txt': '', ':(glob)b.log': '' });
+  const viewer = await start();
+  assert.deepEqual((await list(viewer)).entries, [
+    entry('.git', 'dir'), entry('build', 'dir', true),
+    entry('.gitignore', 'file'), entry(':(glob)b.log', 'file', true), entry('a.log', 'file', true), entry('dist', 'file'), entry('keep.txt', 'file'), entry('kept.log', 'file', true),
+  ]);
+  assert.deepEqual((await list(viewer, 'build')).entries, [entry('.gitignore', 'file', true), entry('out.js', 'file', true)]);
+});
+
+test('reads .gitignore files from the repository root above the folder, each below its own directory', async () => {
+  const repo = join(base, 'repo');
+  root = join(repo, 'sub');
+  await mkdir(join(repo, '.git'), { recursive: true });
+  await mkdir(root);
+  await writeFile(join(repo, '.gitignore'), '*.log\n/top.txt\n');
+  await files({ 'a.log': '', 'keep.log': '', 'top.txt': '', inner: null, 'inner/.gitignore': '!keep.log\n', 'inner/keep.log': '', 'inner/other.log': '' });
+  const viewer = await start();
+  // `/top.txt` is anchored to the repository root, not to the folder.
+  assert.deepEqual((await list(viewer)).entries, [entry('inner', 'dir'), entry('a.log', 'file', true), entry('keep.log', 'file', true), entry('top.txt', 'file')]);
+  assert.deepEqual((await list(viewer, 'inner')).entries, [entry('.gitignore', 'file'), entry('keep.log', 'file'), entry('other.log', 'file', true)]);
+});
+
+test('without a .git above, starts from the folder\'s own .gitignore; a nested .git starts its own', async () => {
+  await writeFile(join(base, '.gitignore'), '*.txt\n');
+  await files({ '.gitignore': '*.log\n', 'a.log': '', 'b.txt': '', nested: null, 'nested/.git': null, 'nested/c.log': '' });
+  const viewer = await start();
+  assert.deepEqual((await list(viewer)).entries, [entry('nested', 'dir'), entry('.gitignore', 'file'), entry('a.log', 'file', true), entry('b.txt', 'file')]);
+  assert.deepEqual((await list(viewer, 'nested')).entries, [entry('.git', 'dir'), entry('c.log', 'file')]);
+});
+
+test('reads no .gitignore through a link, past 64 KiB, or a pattern line past 1,024 characters', posixOnly, async () => {
+  await writeFile(join(base, 'patterns'), '*.log\n');
+  await symlink(join(base, 'patterns'), join(root, '.gitignore'));
+  await files({ 'a.log': '', large: null, 'large/.gitignore': '*.log\n' + '#'.repeat(64 * 1024), 'large/a.log': '',
+    long: null, 'long/.gitignore': `*.log${' '.repeat(1024)}\n*.tmp\n`, 'long/a.log': '', 'long/b.tmp': '',
+    fits: null, 'fits/.gitignore': '*.log\n' + '#'.repeat(64 * 1024 - 6), 'fits/a.log': '' });
+  const viewer = await start();
+  assert.ok((await list(viewer)).entries.every(row => !row.ignored));
+  assert.deepEqual((await list(viewer, 'large')).entries, [entry('.gitignore', 'file'), entry('a.log', 'file')]);
+  assert.deepEqual((await list(viewer, 'long')).entries, [entry('.gitignore', 'file'), entry('a.log', 'file'), entry('b.tmp', 'file', true)]);
+  assert.deepEqual((await list(viewer, 'fits')).entries, [entry('.gitignore', 'file'), entry('a.log', 'file', true)]);
+});
+
+test('each listing reads .gitignore afresh, so Refresh sees an edit', async () => {
+  await files({ 'a.log': '' });
+  const viewer = await start();
+  assert.deepEqual((await list(viewer)).entries, [entry('a.log', 'file')]);
+  await files({ '.gitignore': '*.log\n' });
+  assert.deepEqual((await list(viewer)).entries, [entry('.gitignore', 'file'), entry('a.log', 'file', true)]);
+});
+
 test('select and activate hand open the canonical path and reply with its result', async () => {
   await files({ sub: null, 'sub/a.txt': 'a' });
   const viewer = await start();
@@ -227,7 +279,7 @@ test('select and activate hand open the canonical path and reply with its result
   assert.deepEqual(JSON.parse((await post(failing, 'activate', { path: 'sub/a.txt' })).body), { ok: false, error: 'no Tool matches a.txt' });
 });
 
-test('compacts directory-only chains, counting hidden files as siblings', async () => {
+test('compacts directory-only chains, counting hidden and ignored files as siblings', async () => {
   await files({ 'src/main/java': null, 'src/main/java/A.java': 'class A {}',
     'with-file/child': null, 'with-file/.hidden': '',
     'empty/leaf': null, 'branch/left': null, 'branch/right': null });
@@ -269,7 +321,7 @@ async function runPage(names, { listings = null, saved = null, listRequest = nul
     scrollIntoView() {}
     closest() { return this; }
   }
-  const elements = { tree: new Element(), status: new Element(), refresh: new Element(), collapse: new Element() };
+  const elements = { tree: new Element(), show: new Element(), status: new Element(), refresh: new Element(), collapse: new Element() };
   const items = [];
   const created = [];
   const document = {
@@ -390,7 +442,6 @@ test('restores the view it is handed, parents first, selecting without a preview
     'src/lib': [entry('a.ts', 'file')],
   };
   // Children before parents, and a folder that is gone: order and absence are the page's to handle.
-  // An older build's `showIgnored` is ignored.
   const saved = { expanded: ['src/lib', 'gone', 'src'], selected: 'src/lib/a.ts', showIgnored: false };
   const page = await runPage([], { listings, saved });
   for (let i = 0; i < 6; i++) await settle();
@@ -398,6 +449,7 @@ test('restores the view it is handed, parents first, selecting without a preview
   assert.equal(expanded.length, 2);
   const selected = page.items.filter(item => item.attributes['aria-selected'] === 'true');
   assert.equal(selected.length, 1);
+  assert.equal(page.elements.show.attributes['aria-pressed'], 'false');
   // A restore is not a gesture: no preview opens.
   assert.deepEqual(page.sent(), []);
 });
@@ -407,7 +459,7 @@ test('reports its view to its process as it changes', async () => {
   const page = await runPage(['src'], { listings });
   page.click('src');
   await new Promise(resolve => setTimeout(resolve, 400));
-  assert.deepEqual(page.states.at(-1), { expanded: ['src'], selected: 'src' });
+  assert.deepEqual(page.states.at(-1), { expanded: ['src'], selected: 'src', showIgnored: true });
 });
 
 test('keeps the view the page reports, as relative paths only, and serves it back', async () => {
@@ -415,7 +467,7 @@ test('keeps the view the page reports, as relative paths only, and serves it bac
   assert.equal((await call(viewer, `${viewer.path}state`)).body, 'null');
   const reported = { expanded: ['src', '../escape', '/abs', 'a\u0007b', 'src/lib'], selected: 'src/lib/a.ts', showIgnored: false };
   assert.equal((await post(viewer, 'state', reported)).status, 200);
-  const kept = { expanded: ['src', 'src/lib'], selected: 'src/lib/a.ts' };
+  const kept = { expanded: ['src', 'src/lib'], selected: 'src/lib/a.ts', showIgnored: false };
   assert.deepEqual(viewer.viewState(), kept);
   assert.deepEqual(JSON.parse((await call(viewer, `${viewer.path}state`)).body), kept);
   // The same Origin and body rules as select and activate.
@@ -423,19 +475,16 @@ test('keeps the view the page reports, as relative paths only, and serves it bac
 });
 
 test('starts from the view a rehydrate hands it', async () => {
-  const initial = readFolderViewState({ expanded: ['src'], selected: null });
+  const initial = readFolderViewState({ expanded: ['src'], selected: null, showIgnored: true });
   const viewer = await startFolderViewer(root, { open: async () => ({ ok: true, status: 'sent' }), initial });
   viewers.push(viewer);
   assert.deepEqual(JSON.parse((await call(viewer, `${viewer.path}state`)).body), initial);
 });
 
 test('its dehydrate payload round-trips, dropping expansions until it fits the host bound', () => {
-  const state = { expanded: ['src', 'src/lib'], selected: 'README.md' };
+  const state = { expanded: ['src', 'src/lib'], selected: 'README.md', showIgnored: false };
   const content = sequence => /^\u001b]367;(.*)\u0007$/s.exec(sequence)[1];
-  const restore = view => readFolderViewState(readDehydrated(parseToolDehydrate(content(folderDehydrateSequence(view))).payload));
-  assert.deepEqual(restore(state), state);
-  // An older build's payload carries `showIgnored`, which is read and dropped.
-  assert.deepEqual(restore({ ...state, showIgnored: false }), state);
+  assert.deepEqual(readFolderViewState(readDehydrated(parseToolDehydrate(content(folderDehydrateSequence(state))).payload)), state);
   const many = { ...state, expanded: Array.from({ length: 256 }, (_, i) => `dir-${i}/${'x'.repeat(40)}`) };
   const sequence = folderDehydrateSequence(many);
   assert.ok(sequence.length <= TOOL_PAYLOAD_LIMIT + 32);
@@ -469,7 +518,7 @@ test('a real viewer declares itself safe to stop, writes its view on Ctrl+C, and
   const serve = await first.announced;
   assert.equal(serve.dehydrate, true);
   const viewer = { port: serve.port, path: serve.path };
-  const view = { expanded: ['src', 'src/lib'], selected: 'src/lib/a.ts' };
+  const view = { expanded: ['src', 'src/lib'], selected: 'src/lib/a.ts', showIgnored: false };
   assert.equal((await post(viewer, 'state', view)).status, 200);
   first.child.kill('SIGINT');
   await first.exited;

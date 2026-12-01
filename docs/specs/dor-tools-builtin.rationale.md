@@ -6,7 +6,7 @@
 
 A separate runtime bundle keeps viewer code out of ordinary CLI invocations while reusing the existing POSIX and Windows launchers, Node configuration, and Tool process lifecycle. Keeping the editor assets beside their runtime avoids depending on the build workspace after staging.
 
-The built-ins and `dor-tools-lib` are to become their own MIT repository, built on its own, so they take nothing from this repository's FSL packages: the path resolver that refuses a link to a share is a copy of `dor-lib-common`'s, and the folder viewer's git-ignore dimming was dropped (decided 2026-12-01).
+The built-ins and `dor-tools-lib` are to become their own MIT repository, built on its own, so they take nothing from this repository's FSL packages: the path resolver that refuses a link to a share is a copy of `dor-lib-common`'s, and the folder viewer reads `.gitignore` files itself (decided 2026-12-01).
 
 ## File viewer
 
@@ -42,7 +42,7 @@ The page keeps `'unsafe-inline'` scripts because the host injects its iframe shi
 
 ## Folder viewer
 
-Git-ignore dimming and its Ignored button were dropped so the package needs no shared spawn or git code (decided 2026-12-01), reversing the product decision of PR #835 that showed ignored entries, dimmed, by default.
+Ignore state is read from `.gitignore` files in JavaScript, matched by the `ignore` package, so the package spawns nothing and needs no shared git code (decided 2026-12-01). It had run `git check-ignore` behind `dor-lib-common`'s untrusted-repository checks, which read the repository's exclude files and index too; dimming is the only effect, so those differences were accepted.
 
 A names-only folder viewer leaves file contents behind the existing one-file grant. A content-serving folder grant cannot hold descriptors for a whole tree from launch, so it would need open-per-request containment and a rewrite of the Local-file viewer checks.
 

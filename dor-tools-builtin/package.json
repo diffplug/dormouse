@@ -24,9 +24,10 @@
     "@lezer/highlight": "^1.2.5",
     "@mdxeditor/editor": "4.5.0",
     "dor-tools-lib": "workspace:*",
+    "ignore": "7.0.17",
     "lexical": "0.48.0",
-    "micromark": "4.0.3",
     "mermaid": "11.17.2",
+    "micromark": "4.0.3",
     "monaco-editor": "0.58.0",
     "react": "^19.3.0",
     "react-dom": "^19.3.0"
