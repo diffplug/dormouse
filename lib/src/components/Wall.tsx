@@ -1893,7 +1893,7 @@ export function Wall({
       if (surfaceKindFromParams(params) === 'browser') delete params.key;
       return {
         meta: { ...meta, params },
-        iframe: isIframeSurface(id), terminal: surfaceHasTerminal(id),
+        iframe: isIframeSurface(id),
         depart: () => {
           const rollback = captureMoveRollback();
           movingSurfaceRef.current = true;
@@ -1932,7 +1932,6 @@ export function Wall({
       if (acknowledge) wallActionsRef.current.onFocusPane(id);
       else enterPassthrough(id);
     },
-    showMoveNotice: (id, text) => showShellSpawnNotice(id, text, 8000),
     revealRefusal,
     showNotice: (text, id = livePaneId()) => {
       if (id) showShellSpawnNotice(id, text);

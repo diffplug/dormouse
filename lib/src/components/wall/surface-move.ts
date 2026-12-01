@@ -60,8 +60,6 @@ interface MoveLeg {
   /** Into the background Workspace a Window transfer carries: the only
    *  Surface may leave, and nothing follows it. */
   hop?: boolean;
-  /** The Workspace the notice names as the origin; null prints none. */
-  noticeFrom?: WorkspaceId | null;
 }
 
 /** One coordinator for GUI and dor. Preparation and consent change no membership;
@@ -176,9 +174,6 @@ export async function moveSurface(id: string, request: Omit<MoveSurfaceRequest, 
         setActiveWorkspace(targetId!); receiver.enterCommandMode();
       }
     });
-    const noticeFrom = leg.noticeFrom === undefined ? source.workspaceId : leg.noticeFrom;
-    // Over the pane, never into the terminal's text, where it would land in the shell's prompt.
-    if (prepared.terminal && noticeFrom) receiver.showMoveNotice(id, `Moved ${id} from ${noticeFrom} to ${targetId}.`);
     return { status: 'moved', surfaceId: id, workspaceId: targetId };
   } catch (error) {
     if (committed) throw error;
@@ -221,14 +216,14 @@ export function requestSurfaceMoveToWindow(id: string, toWindow: string, workspa
   void (async () => {
     const platform = getPlatformOrNull();
     if (!from || !platform?.transferWorkspace) throw new Error('This host has one window');
-    const moved = await moveSurface(id, { destination: { new: true }, focus: false, dangerouslyDestroyIframePageState: false }, true, { hop: true, noticeFrom: null });
+    const moved = await moveSurface(id, { destination: { new: true }, focus: false, dangerouslyDestroyIframePageState: false }, true, { hop: true });
     if (!moved) return;
     hop = moved.workspaceId;
     try {
-      await platform.transferWorkspace(hop, toWindow, { surfaceArrival: { surfaceId: id, workspaceId, from } });
+      await platform.transferWorkspace(hop, toWindow, { surfaceArrival: { surfaceId: id, workspaceId } });
     } catch (error) {
       if (hasWorkspace(from)) {
-        await moveSurface(id, { destination: { workspace: from }, focus: true, dangerouslyDestroyIframePageState: true }, true, { noticeFrom: null })
+        await moveSurface(id, { destination: { workspace: from }, focus: true, dangerouslyDestroyIframePageState: true }, true)
           .catch((back: unknown) => console.error('[surface-move] could not return the Surface to its source', back));
       } else if (hasWorkspace(hop)) setActiveWorkspace(hop);
       throw error;
@@ -244,7 +239,7 @@ export function requestSurfaceMoveToWindow(id: string, toWindow: string, workspa
 export async function adoptSurfaceArrival(arrival: SurfaceArrival, hop: WorkspaceId): Promise<void> {
   try {
     if (!await awaitWallHandle(hop)) throw new Error(mountingRefusal(hop));
-    await moveSurface(arrival.surfaceId, { destination: { workspace: arrival.workspaceId }, focus: true, dangerouslyDestroyIframePageState: true }, true, { noticeFrom: arrival.from });
+    await moveSurface(arrival.surfaceId, { destination: { workspace: arrival.workspaceId }, focus: true, dangerouslyDestroyIframePageState: true }, true);
   } catch (error) {
     if (!hasWorkspace(hop)) return;
     setActiveWorkspace(hop);

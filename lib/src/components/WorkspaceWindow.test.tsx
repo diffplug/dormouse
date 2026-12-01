@@ -1190,16 +1190,6 @@ describe('Surface moves between Workspaces', () => {
     await act(async () => { await expect(moveSurface('surface:a', request({ workspace: 'workspace:1' }))).rejects.toThrow('already in that Workspace'); });
   });
 
-  it('shows a move notice over the pane, never writing into the terminal at its prompt', async () => {
-    await twoWalls();
-    const write = vi.fn();
-    const terminal = vi.spyOn(terminalRegistry, 'getTerminalInstance').mockReturnValue({ buffer: { active: { type: 'normal' } }, write } as unknown as ReturnType<typeof terminalRegistry.getTerminalInstance>);
-    await act(async () => { await moveSurface('surface:a', request({ workspace: 'workspace:2' }, true)); });
-    expect(write).not.toHaveBeenCalled();
-    expect(container.querySelector('.shell-spawn-notice')?.textContent).toBe('Moved surface:a from workspace:1 to workspace:2.');
-    terminal.mockRestore();
-  });
-
   it('moves a Door into a pane without terminating it and keeps a nonempty source', async () => {
     const source = await twoWalls();
     // The same minimize proposal used by a header button.
@@ -1383,7 +1373,7 @@ describe('Surface moves between Workspaces', () => {
     expect(getWallHandle(source)!.ownsSurface('frame')).toBe(true);
   });
   describe('into another Window', () => {
-    const arrival = (source: string) => ({ surfaceId: 'surface:a', workspaceId: 'workspace:9', from: source });
+    const arrival = () => ({ surfaceId: 'surface:a', workspaceId: 'workspace:9' });
     afterEach(() => setOtherWindowWorkspaces([]));
 
     it('lists other Windows under their own headers and carries the Surface there in a background Workspace', async () => {
@@ -1400,7 +1390,7 @@ describe('Surface moves between Workspaces', () => {
       });
       await flush();
       const hop = (transferWorkspace.mock.calls[0] as unknown[])[0] as string;
-      expect(transferWorkspace).toHaveBeenCalledWith(hop, 'ws-2', { surfaceArrival: arrival(source) });
+      expect(transferWorkspace).toHaveBeenCalledWith(hop, 'ws-2', { surfaceArrival: arrival() });
       expect(getWallHandle(hop)!.surfaceIds()).toEqual(['surface:a']);
       // Nothing follows the hop: the destination Window activates its own.
       expect(getActiveWorkspaceId()).toBe(source);
@@ -1419,13 +1409,13 @@ describe('Surface moves between Workspaces', () => {
     it('takes a sole Surface, and the destination Window moves it on into the picked Workspace', async () => {
       const transferWorkspace = vi.fn(async () => {});
       Object.assign(fake, { transferWorkspace });
-      const source = await twoWalls(['surface:a']);
+      await twoWalls(['surface:a']);
       await act(async () => { requestSurfaceMoveToWindow('surface:a', 'ws-2', 'workspace:9'); });
       await flush();
       const hop = (transferWorkspace.mock.calls[0] as unknown[])[0] as string;
       expect(getWorkspacesSnapshot().workspaces.map(workspace => workspace.id)).toEqual(['workspace:2', hop]);
       // The destination's leg, played here with workspace:2 as the destination.
-      await act(async () => { await adoptSurfaceArrival({ ...arrival(source), workspaceId: 'workspace:2' }, hop); });
+      await act(async () => { await adoptSurfaceArrival({ ...arrival(), workspaceId: 'workspace:2' }, hop); });
       expect(getWallHandle('workspace:2')!.surfaceIds()).toEqual(['pane-x', 'surface:a']);
       expect(getWorkspacesSnapshot().workspaces.map(workspace => workspace.id)).toEqual(['workspace:2']);
       expect(getActiveWorkspaceId()).toBe('workspace:2');
@@ -1434,7 +1424,7 @@ describe('Surface moves between Workspaces', () => {
     it('leaves an arrival it cannot move on in its carrier, shown with the reason', async () => {
       const source = await twoWalls(['surface:a']);
       await act(async () => { setActiveWorkspace('workspace:2'); });
-      await act(async () => { await adoptSurfaceArrival(arrival('workspace:7'), source); });
+      await act(async () => { await adoptSurfaceArrival(arrival(), source); });
       expect(getWallHandle(source)!.surfaceIds()).toEqual(['surface:a']);
       expect(getActiveWorkspaceId()).toBe(source);
       expect(getWorkspaceUiSnapshot().moveError?.id).toBe(source);
