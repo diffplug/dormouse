@@ -103,7 +103,7 @@ describe("what the Hosted page prerenders", () => {
     // docs/specs/pricing.md -> The Hosted page: the boundary notice's pending
     // review is the one qualifier, and it is about the review, not the service.
     expect(markup).not.toMatch(/coming soon|once it ships|when it ships|ships after|not (open )?yet|will run|design target/i);
-    expect(markup.match(/Included with any plan/g)).toHaveLength(2);
+    expect(markup.match(/Included with any plan/g)).toHaveLength(1);
   });
 
   it("states the voice cap the voice Worker enforces", () => {
@@ -123,13 +123,13 @@ describe("what the Hosted page prerenders", () => {
     expect(markup).not.toMatch(/founders? so far/);
   });
 
-  it("carries the FAQ and the free-forever promise as text, not as script", () => {
+  it("carries the FAQ as text, not as script", () => {
     for (const phrase of [
       "Refunds and cancellation?",
+      "Are there usage limits?",
       "Who appears in the founders row?",
       "What if Dormouse Hosted shuts down?",
       "Do you sell team or enterprise plans?",
-      "Self-hosting stays free",
       "FSL-1.1-MIT",
     ]) {
       expect(markup).toContain(phrase);
