@@ -7,7 +7,7 @@ export const authPolicy = {
   sessionPolicy: "multiple",
   accountLinking: "explicit",
   allowMissingEmail: true,
-  rememberLoginMethod: false,
+  rememberLoginMethod: true,
   successPath: "/account",
   errorPath: "/login",
 } satisfies Partial<AuthAppOptions>;

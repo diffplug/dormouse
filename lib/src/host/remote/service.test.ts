@@ -3633,7 +3633,7 @@ describe('Hosted enrollment', () => {
 
   /** The sentence a redemption this machine could not keep ends with. */
   const stranded = (burrowId: string) =>
-    `Your account holds Burrow ${burrowId}, which this computer could not keep; remove it at https://hosted.dormouse.sh/account.`;
+    `Your account holds Burrow ${burrowId}, which this computer could not keep; remove it at https://hosted.dormouse.sh/account#remote.`;
 
   async function hostedEnrollment(): Promise<unknown> {
     return ((await command('status')).result as BurrowConsoleStatus).hostedEnrollment;
