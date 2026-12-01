@@ -56,7 +56,7 @@ const NODE_FS: LocalPathFs = { lstat, readlink, realpath };
  *  `realpath` with the walked path itself when it fails or there is none. */
 type WalkStep = ['lstat' | 'readlink' | 'realpath', string];
 
-/** The resolution, written once for the async and sync drivers below. */
+/** The resolution, driven by `localRealpath` below. */
 function* walkLocal(input: string, path: LocalPathModule): Generator<WalkStep, LocalPath, unknown> {
   if (!path.isAbsolute(input) || isUncOrDevicePath(input)) throw new NonLocalPathError();
   // `..` is resolved lexically first, as `realpath` does.

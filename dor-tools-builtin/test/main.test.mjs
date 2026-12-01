@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { chmod, mkdtemp, mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -90,5 +90,21 @@ test('on Windows, the ask runs the Node and script the env names, as Node, and n
   for (const missing of [{ DORMOUSE_NODE: '' }, { DORMOUSE_CLI_JS: undefined }, { DORMOUSE_NODE: 'node' }]) {
     assert.equal(rehydrateCommand({ ...env, ...missing }, true), null, JSON.stringify(missing));
   }
-  assert.deepEqual(rehydrateCommand(env, false), { file: 'dor', args: ['tool', '--rehydrate'], env });
+});
+
+test('elsewhere, the ask finds dor only in an absolute PATH directory, never the working directory', { skip: process.platform === 'win32' }, async () => {
+  const { rehydrateCommand } = await import('../dist/file-viewer.js');
+  const [planted, bin] = [join(base, 'planted'), join(base, 'real')];
+  for (const dir of [planted, bin]) {
+    await mkdir(dir);
+    await writeFile(join(dir, 'dor'), '#!/bin/sh\n');
+    await chmod(join(dir, 'dor'), 0o755);
+  }
+  await mkdir(join(base, 'empty'));
+  await mkdir(join(base, 'folder', 'dor'), { recursive: true }); // A directory named `dor` is no launcher.
+  // A relative entry that would reach the planted one from here, and an empty entry, both skipped.
+  const env = { PATH: [relative(process.cwd(), planted), '', '.', join(base, 'empty'), join(base, 'folder'), bin].join(':') };
+  assert.deepEqual(rehydrateCommand(env, false), { file: join(bin, 'dor'), args: ['tool', '--rehydrate'], env });
+  assert.equal(rehydrateCommand({ PATH: `${relative(process.cwd(), planted)}:` }, false), null);
+  assert.equal(rehydrateCommand({}, false), null);
 });
