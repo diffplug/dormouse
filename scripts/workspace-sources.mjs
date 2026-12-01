@@ -4,6 +4,8 @@
 // `tsconfig.workspace-sources.json` — so it never reads a `dist` that is stale
 // or missing. `scripts/workspace-sources.test.mjs` fails on a config that
 // resolves them some other way, or on a package with `exports` missing here.
+// `dor-tools/` is exempt: it builds with nothing from outside itself, so its
+// packages read each other as a `dist` that a `prebuild` there builds by name.
 //
 // What emits a `dist` of its own or runs in plain Node — the packages' `tsc`
 // builds, the `dor` CLI bundle, `relay`, each package's `node --test` suite, and

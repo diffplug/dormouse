@@ -1,15 +1,14 @@
 import { build } from 'esbuild';
 import { rm } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { workspaceSourceAliases } from '../../../scripts/workspace-sources.mjs';
 
 const absWorkingDir = fileURLToPath(new URL('../', import.meta.url));
-const alias = workspaceSourceAliases();
 
 /** Bundles the Monaco, Markdown, and image pages' assets, and the folder
  * viewer's tooltip, into `outdir`, which `viewerAsset` serves by name; the
- * website playground builds its own copy. */
-export async function buildViewerAssets(outdir) {
+ * website playground builds its own copy, with an `alias` that reads
+ * `@dor-tools/api` from source since nothing has built its `dist` there. */
+export async function buildViewerAssets(outdir, alias = {}) {
   // Chunk names carry content hashes; a stale one would still be served.
   await rm(outdir, { recursive: true, force: true });
   await Promise.all([

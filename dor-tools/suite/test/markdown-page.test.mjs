@@ -3,7 +3,6 @@ import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import { build } from 'esbuild';
 import { JSDOM, VirtualConsole } from 'jsdom';
-import { workspaceSourceAliases } from '../../../scripts/workspace-sources.mjs';
 import { markdownPage } from '../dist/editor-page.js';
 import { mayHoldIndentedCode, parsesIndentedCode } from '../dist/editor-routes.js';
 
@@ -12,7 +11,7 @@ import { mayHoldIndentedCode, parsesIndentedCode } from '../dist/editor-routes.j
 const page = (await build({
   entryPoints: [fileURLToPath(new URL('../viewer/markdown.tsx', import.meta.url))],
   bundle: true, format: 'iife', platform: 'browser', write: false, logLevel: 'silent', target: 'es2022',
-  alias: workspaceSourceAliases(), jsx: 'automatic', loader: { '.css': 'empty' },
+  jsx: 'automatic', loader: { '.css': 'empty' },
   define: { 'process.env.NODE_ENV': '"production"' }, external: ['mermaid'],
 })).outputFiles[0].text;
 

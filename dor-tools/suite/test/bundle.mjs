@@ -4,7 +4,6 @@
 import { fileURLToPath } from 'node:url';
 import { crc32 } from 'node:zlib';
 import { build } from 'esbuild';
-import { workspaceSourceAliases } from '../../../scripts/workspace-sources.mjs';
 
 /** The module at `path` (relative to this folder), bundled and imported. Its
  * `import.meta.url` is its source file's, so a worker URL resolves. A module
@@ -14,7 +13,6 @@ export async function load(path, { platform = 'neutral' } = {}) {
   const bundle = await build({
     entryPoints: [fileURLToPath(url)],
     bundle: true, format: 'esm', platform, write: false, logLevel: 'silent', loader: { '.css': 'empty' }, jsx: 'automatic',
-    alias: workspaceSourceAliases(),
     define: { 'import.meta.url': JSON.stringify(url.href) },
   });
   return import(`data:text/javascript;base64,${Buffer.from(bundle.outputFiles[0].text).toString('base64')}`);
