@@ -161,7 +161,7 @@ export async function startFolderViewer(
     if (kept.length > ENTRY_LIMIT) { kept.length = ENTRY_LIMIT; truncated = true; }
     // A symlink is no directory to a directory-only pattern, as to git.
     const [kinds, ignored] = await Promise.all([
-      Promise.all(kept.map(item => kindOf(dir, item.entry))), gitignored(root, dir, kept.map(item => ({ name: item.entry.name, dir: item.entry.isDirectory() }))),
+      Promise.all(kept.map(item => kindOf(dir, item.entry))), gitignored(root, dir, kept.map(item => ({ name: item.entry.name, dir: item.dir }))),
     ]);
     const keyed = kept.map((item, i) => ({ ...item, dir: kinds[i] === 'dir', kind: kinds[i] })).sort(byDisplayOrder);
     // Inspect at most two real entries per hop: ignored/hidden siblings still
