@@ -1818,6 +1818,37 @@ describe('Wall on the Lath engine', () => {
     expect(requests('launch')).toEqual([expect.objectContaining({ url: 'https://example.com/' })]);
   });
 
+  it('opens a browser Surface\'s context from its header and `?`, never `!`, and changes its display there', async () => {
+    const pane = installPaneWebview(fake);
+    await act(async () => root.render(<Wall restoredLathLayout={webviewLayout('webview', 'http://localhost:5173/')} initialMode="command" />));
+    await flush();
+    const context = () => container.querySelector<HTMLElement>('[data-terminal-context]');
+    const key = (name: string, target: EventTarget = window) => act(async () => { target.dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true })); });
+
+    await key('!');
+    await flush();
+    expect(context()).toBeNull();
+    await key('?');
+    await flush();
+    expect(context()!.dataset.contextKind).toBe('browser');
+    expect(context()!.textContent).toContain('[s]');
+    await key('Escape', context()!);
+    await flush();
+    await flushFrame();
+    expect(context()).toBeNull();
+
+    act(() => container.querySelector('[data-pane-header-for="surface:web"]')!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })));
+    await flush();
+    expect(context()!.dataset.contextKind).toBe('browser');
+    expect(context()!.textContent).not.toContain('[s]');
+    await act(async () => context()!.querySelector<HTMLButtonElement>('[aria-label="Open in iframe embed"]')!.click());
+    await flush();
+    await flushFrame();
+    expect(getAgentBrowserScreenController('surface:web')?.snapshot().renderMode).toBe('iframe');
+    expect(pane.of('close')).toEqual([['close', 'surface:web']]);
+    expect(context()).toBeNull();
+  });
+
   it('destroys a pane webview with its Surface on a kill', async () => {
     const pane = installPaneWebview(fake);
     await act(async () => root.render(<Wall restoredLathLayout={webviewLayout('webview')} initialMode="command" />));

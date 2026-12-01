@@ -59,6 +59,17 @@ Source of truth: `lib/src/lib/surface-sight.ts`, `useSurfaceVisibility` in `lib/
 
 Source of truth: `lib/src/components/wall/SurfacePaneHeader.tsx`, `lib/src/components/wall/browser-url.ts`.
 
+## Browser Context
+
+A browser Surface's header right-click and `?` open its context, the terminal context's frame with properties only (`docs/specs/layout.md` → Header context menu); a Tool's opens the terminal context.
+
+- **Must offer as display actions exactly what the Display modal offers, plus the system browser**, the current renderer pressed, iframe off for a page the iframe would refuse ([Iframe Renderer](#iframe-renderer)). A choice closes the context; a refused one stays, showing why.
+- **Must name the origin terminal only as the [Dev-Server Chip](#dev-server-chip) matches it**, else whether no terminal or no single one serves the page's port.
+- **Must size a screencast only with Resize with pane or a preset of the same browser configuration the Display modal reads** ([Viewport presets](#viewport-presets)); any other size opens the Display modal.
+- **Must show an automated browser's `dor` command, `--key` where it has one, else `--surface`**; an iframe or webview says agents cannot drive it.
+
+Source of truth: `BrowserContext` in `lib/src/components/wall/BrowserContext.tsx`.
+
 ## Dev-Server Chip
 
 For loopback URLs (`localhost`, `*.localhost`, `127.0.0.1`, `::1`) the header asks which terminal-backed Surface — mounted, or a minimized Door — serves the port (`PlatformAdapter.getOpenPortsMany`).

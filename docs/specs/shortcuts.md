@@ -29,7 +29,7 @@ Modifier handling: [layout.md](layout.md#keyboard-shortcuts-command-mode).
 | `,` | Rename selected item | Rename the selected terminal or Tool pane or Workspace tab; consumed no-op on browser surfaces, doors, and `+`. |
 | `a` | Alert | Dismiss the ring if any, then open the terminal context's properties. Terminal Surfaces only; doors excluded. |
 | `t` | Toggle todo | Toggle the TODO marker on the selected Surface, terminal or browser; doors excluded. |
-| `?` | Terminal context properties | Terminal panes only; consumed no-op on browser panes, inert on doors. |
+| `?` | Context properties | The terminal context on terminal panes, the browser context on browser panes; inert on doors. |
 | `!` | Terminal context terminal | Focuses the aux terminal, or a Tool's primary terminal. Terminal panes only; consumed no-op on browser panes, inert on doors. |
 
 ## Workspaces (command mode)
@@ -95,6 +95,24 @@ Live and labeled only when a command key opened the context, while in command mo
 | `!` | Show and focus the terminal |
 | `k` | Keep open (preview slot) |
 | `[` / `]` | Tool document Back / Forward |
+| `←` `→` `↑` `↓` | Place the context |
+| `Esc` | Close |
+
+## Browser context properties
+
+Live as the terminal context's are.
+
+| Key | Action |
+|-----|--------|
+| `s` / `c` / `u` | Copy the Surface id / the title / the URL |
+| `w` | Move to workspace |
+| `[` / `]` / `r` | Back / Forward / Reload |
+| `o` | Focus the origin terminal |
+| `1`–`6` | Display actions shown, in row order |
+| `+` | Show overflowed display actions |
+| `z` / `v` | Resize with pane / choose a Fixed size |
+| `a` | Copy the command that drives the browser |
+| `t` | Toggle TODO |
 | `←` `→` `↑` `↓` | Place the context |
 | `Esc` | Close |
 

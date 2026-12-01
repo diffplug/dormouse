@@ -5,7 +5,7 @@ import { stepFocus } from '../focus-step';
 import { activateContextKey, CONTEXT_KEYS, ContextKeysContext, contextKey, contextKeyModifiersOk, KeyHint, Mnemonic, openPicker, PORT_ACTION_KEYS } from './context-keys';
 import { isEditableTarget } from '../../lib/dom';
 import { useOccludePaneWebviews } from '../../lib/pane-webview-occlusion';
-import { renderModeFor, type BrowserAutomationProvider } from 'dor-lib-common/browser-providers';
+import { parseRenderMode, renderModeFor, type BrowserAutomationProvider } from 'dor-lib-common/browser-providers';
 import { AgentRobotIcon, BROWSER_DISPLAY_LABEL, BrowserDisplayIcon } from './BrowserDisplayIcon';
 import { BROWSER_PROVIDER_GUI } from './browser-automation';
 import { browserProviderSwitch, rememberBrowserProvider, useBrowserProvider } from './BrowserProviderSwitch';
@@ -147,7 +147,7 @@ const OPENING = <>{SPINNER}opening…</>;
 
 /** Drag-selectable diagnostic text. A press focuses it, so Cmd/Ctrl+C reaches
  *  `handleContextCopy` rather than the aux terminal. */
-function ContextDiagnostic({ className, children }: { className: string; children: ReactNode }) {
+export function ContextDiagnostic({ className, children }: { className: string; children: ReactNode }) {
   return <div role="alert" data-context-diagnostic tabIndex={-1} onPointerDown={event => event.currentTarget.focus({ preventScroll: true })}
     className={`select-text cursor-text outline-none ${className}`}>{children}</div>;
 }
@@ -287,16 +287,19 @@ export function closedSelectKeyDown(event: KeyboardEvent<HTMLSelectElement>): vo
   }
 }
 
-/** Measure natural action widths so overflow follows this row, not the window.
- * The native dropdown escapes the context's scroll/animation clipping and owns
+/** Where a page can show, one action per target, shared by a terminal's port row and a
+ * browser's display row. Measure natural action widths so overflow follows this row, not
+ * the window. The native dropdown escapes the context's scroll/animation clipping and owns
  * keyboard navigation; its entries are exactly the actions missing from the row. */
-function PortLaunchActions({ providers, canIframe, canWebview, onPort }: {
+export function PortLaunchActions({ providers, canIframe, canWebview, current, onPort }: {
   providers: readonly BrowserAutomationProvider[];
   canIframe: boolean;
   canWebview: boolean;
+  /** The renderer showing the page now, pressed, its provider the one first offered. */
+  current?: RenderMode;
   onPort(mode: PortMode): Promise<boolean>;
 }) {
-  const [provider, setProvider] = useBrowserProvider(providers);
+  const [provider, setProvider] = useBrowserProvider(providers, current ? parseRenderMode(current).provider : null);
   const keysLive = useContext(ContextKeysContext);
   const offer = browserProviderSwitch(providers, provider);
   const actions: PortAction[] = [
@@ -350,7 +353,7 @@ function PortLaunchActions({ providers, canIframe, canWebview, onPort }: {
     </div>
     {actions.slice(0, visible).map((action, index) => {
       const opening = pending !== null && pending === action.mode;
-      return <ContextAction key={key(action)} label={action.label} disabled={action.disabled} busy={opening} shortcut={PORT_ACTION_KEYS[index]} onClick={() => void run(action)}>
+      return <ContextAction key={key(action)} label={action.label} disabled={action.disabled} busy={opening} pressed={current !== undefined ? action.mode === current : undefined} shortcut={PORT_ACTION_KEYS[index]} onClick={() => void run(action)}>
         <ActionFace status={opening ? OPENING : null}>{action.icon}{action.text}</ActionFace>
       </ContextAction>;
     })}
@@ -480,10 +483,34 @@ function snapshotExit(surface: HTMLElement, content: HTMLElement | null) {
   surface.style.setProperty('--context-exit-content-opacity', contentOpacity);
 }
 
-export function TerminalContextView(p: TerminalContextViewProps) {
+/** What a context's content draws with. */
+export interface ContextShellApi {
+  /** The edge cut into teeth toward the source, if any. */
+  teeth?: ContextSide;
+  /** The room the teeth take on `side`, which the content pads. */
+  reach(side: ContextSide): number;
+  close(): void;
+  /** Runs `action` with focus parked on the context, for Escape and Tab, as the control that ran it leaves. */
+  holdingFocus(action: () => void): () => void;
+  /** The placement choices and the close, which end a header row. */
+  frameActions: ReactNode;
+}
+
+/** A context's frame, terminal or browser: its reveal and exit, outside-press dismissal,
+ *  teeth toward its source, placement, and keys (`docs/specs/layout.md` → Header context menu). */
+export function ContextShell({ label, kind, mode, closing = false, origin, placement, keysLive, onClose, modal, ownsKeys, minHeight, children }: {
+  label: string; kind: 'terminal' | 'browser'; mode: ContextMode; closing?: boolean; origin?: { x: number; y: number };
+  placement?: TerminalContextViewProps['placement']; keysLive: boolean; onClose(): void;
+  /** A detail dialog over the content: Tab stays in it, Escape closes it, and the context's keys rest. */
+  modal?: { root: RefObject<HTMLElement | null>; close(): void } | null;
+  /** Whether a key pressed on `target` belongs to a terminal inside the context. */
+  ownsKeys?(target: HTMLElement): boolean;
+  minHeight?: number;
+  children(api: ContextShellApi): ReactNode;
+}) {
   // A hidden Workspace keeps its context open, drawing nothing.
   useOccludePaneWebviews(useContext(WorkspaceActiveContext));
-  const motionClass = motionIsInstant() ? '' : p.closing ? 'terminal-context-exit' : 'terminal-context-enter';
+  const motionClass = motionIsInstant() ? '' : closing ? 'terminal-context-exit' : 'terminal-context-enter';
   const surface = useRef<HTMLElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
@@ -492,18 +519,61 @@ export function TerminalContextView(p: TerminalContextViewProps) {
     const element = surface.current;
     if (!element) return;
     const rect = element.getBoundingClientRect();
-    element.style.setProperty('--context-origin-x', `${p.origin ? p.origin.x - rect.left : 0}px`);
-    element.style.setProperty('--context-origin-y', `${p.origin ? p.origin.y - rect.top : 0}px`);
-  }, [p.origin]);
-  useEffect(() => { if (!p.closing) surface.current?.focus({ preventScroll: true }); }, [p.closing]);
-  const close = useCallback(() => { if (surface.current) snapshotExit(surface.current, content.current); p.onClose(); }, [p.onClose]);
+    element.style.setProperty('--context-origin-x', `${origin ? origin.x - rect.left : 0}px`);
+    element.style.setProperty('--context-origin-y', `${origin ? origin.y - rect.top : 0}px`);
+  }, [origin]);
+  useEffect(() => { if (!closing) surface.current?.focus({ preventScroll: true }); }, [closing]);
+  const close = useCallback(() => { if (surface.current) snapshotExit(surface.current, content.current); onClose(); }, [onClose]);
   useEffect(() => {
-    if (p.closing) return;
+    if (closing) return;
     // A portaled copy editor counts as where its anchor sits.
     const outside = (e: PointerEvent) => { if (!surface.current?.contains(anchoredTarget(e.target))) close(); };
     document.addEventListener('pointerdown', outside, true);
     return () => document.removeEventListener('pointerdown', outside, true);
-  }, [p.closing, close]);
+  }, [closing, close]);
+  // The edge facing the source is cut into teeth that reach over it (DESIGN.md → "Terminal Context Teeth").
+  const teeth = placement && oppositeEdge(placement.side);
+  const count = useTeethCount(panel, teeth);
+  const shape = teeth && count ? contextTeeth(teeth, count) : undefined;
+  const reach = (side: ContextSide) => (side === teeth ? DEPTH : 0);
+  const properties = mode === 'properties';
+  const holdingFocus = (action: () => void) => () => { surface.current?.focus({ preventScroll: true }); action(); };
+  const frameActions = <>
+    {placement && <div role="group" aria-label="Context placement" className="flex shrink-0 items-center gap-0.5">{placement.available.map(side =>
+      <ContextAction key={side} label={`Place context at ${side}`} pressed={placement.side === side} keepFocus shortcut={CONTEXT_KEYS[side]} onClick={() => placement.onChange(side)}><PlacementIcon side={side} /></ContextAction>)}</div>}
+    <ContextAction label={`Close ${label.toLowerCase()}`} onClick={close} muted><XIcon size={15} /><KeyHint k={CONTEXT_KEYS.close} /></ContextAction>
+  </>;
+  return <section ref={surface} aria-label={label} data-terminal-context data-context-kind={kind} data-context-mode={mode} tabIndex={-1} inert={closing} aria-hidden={closing || undefined} style={SURFACE_STYLE} data-context-side={placement?.side} data-context-teeth={teeth}
+    className={`${motionClass} ${closing ? 'pointer-events-none' : ''} ${properties ? 'relative flex min-h-0 flex-col' : 'absolute inset-0'} font-mono text-sm text-foreground outline-none`}
+    onContextMenu={event => event.preventDefault()}
+    onKeyDown={event => {
+      if (!modal && ownsKeys?.(event.target as HTMLElement)) return;
+      if (modal && event.key === 'Tab') {
+        event.preventDefault();
+        stepFocus(Array.from(modal.root.current?.querySelectorAll<HTMLElement>('button:not(:disabled)') ?? []), event.shiftKey ? -1 : 1);
+      }
+      if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); if (modal) modal.close(); else close(); return; }
+      // A list or field keeps its own keys; Escape above still closes.
+      if (keysLive && !modal && contextKeyModifiersOk(event) && !isEditableTarget(event.target) && !(event.target instanceof HTMLSelectElement)
+        && surface.current && activateContextKey(surface.current, event.key)) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    }}>
+    <ContextKeysContext.Provider value={keysLive}>
+    <div ref={panel} className={`${TERMINAL_CONTEXT_SURFACE_CLASS} ${properties ? 'relative min-h-0' : 'absolute inset-0'} flex flex-col overflow-hidden`}
+      style={{ boxShadow: ELEVATED_PANE_SHADOW, clipPath: shape?.clip, ...teeth && { [`border${SIDE_NAME[teeth]}Width`]: 0 }, ...minHeight && { minHeight } }}>
+    <div ref={content} className="terminal-context-content flex min-h-0 flex-1 flex-col">
+      {children({ teeth, reach, close, holdingFocus, frameActions })}
+    </div>
+    </div>
+    </ContextKeysContext.Provider>
+    {teeth && shape && <svg aria-hidden="true" viewBox={shape.viewBox} preserveAspectRatio="none"
+      className="pointer-events-none absolute overflow-visible" style={stripStyle(teeth)}><path d={shape.path} vectorEffect="non-scaling-stroke" className="fill-none stroke-foreground/20" /></svg>}
+  </section>;
+}
+
+export function TerminalContextView(p: TerminalContextViewProps) {
   const detailRoot = useRef<HTMLDivElement>(null);
   const [detail, setDetail] = useState(p.initialDetail ?? null);
   useEffect(() => {
@@ -532,49 +602,21 @@ export function TerminalContextView(p: TerminalContextViewProps) {
   const isTool = p.terminalRole === 'tool';
   // A Tool's command is whatever its shell reported, line breaks included.
   const statusLabel = p.exited ? 'Aux exited' : p.runningCommand !== undefined ? `Running ${p.runningCommand.replace(/\s+/g, ' ')}…` : isTool ? 'At prompt' : null;
-  const placement = p.placement;
-  // The edge facing the source is cut into teeth that reach over it (DESIGN.md → "Terminal Context Teeth").
-  const teeth = placement && oppositeEdge(placement.side);
-  const count = useTeethCount(panel, teeth);
-  const shape = teeth && count ? contextTeeth(teeth, count) : undefined;
-  const reach = (side: ContextSide) => (side === teeth ? DEPTH : 0);
   const properties = p.mode === 'properties';
-  /** Runs `action` with focus parked on the context, for Escape and Tab, as the control that ran it leaves. */
-  const holdingFocus = (action: () => void) => () => { surface.current?.focus({ preventScroll: true }); action(); };
-  // Into the terminal is into its keyboard; back to properties parks focus on the context.
-  const showAux = holdingFocus(() => p.onModeChange('aux', true));
-  const showProperties = holdingFocus(() => p.onModeChange('properties'));
-  const keysLive = !!p.shortcuts && properties && !p.closing;
-  // Shared by both modes' headers; the action leaves with the mark.
-  const keepOpen = p.onKeepPreview && <ContextAction label="Keep open" shortcut={CONTEXT_KEYS.keepOpen} onClick={holdingFocus(() => p.onKeepPreview?.())}><PushPinIcon size={15} /><span className={WIDE_LABEL_CLASS}>Keep open</span></ContextAction>;
-  const frameActions = <>
-    {placement && <div role="group" aria-label="Context placement" className="flex shrink-0 items-center gap-0.5">{placement.available.map(side =>
-      <ContextAction key={side} label={`Place context at ${side}`} pressed={placement.side === side} keepFocus shortcut={CONTEXT_KEYS[side]} onClick={() => placement.onChange(side)}><PlacementIcon side={side} /></ContextAction>)}</div>}
-    <ContextAction label="Close terminal context" onClick={close} muted><XIcon size={15} /><KeyHint k={CONTEXT_KEYS.close} /></ContextAction>
-  </>;
   const terminalName = isTool ? 'Tool' : 'Aux';
   const notification = p.notification && { heading: notificationHeading(p.notification), body: p.notification.body };
-  return <section ref={surface} aria-label="Terminal context" data-terminal-context data-context-mode={p.mode} tabIndex={-1} inert={p.closing} aria-hidden={p.closing || undefined} style={SURFACE_STYLE} data-context-side={placement?.side} data-context-teeth={teeth}
-    className={`${motionClass} ${p.closing ? 'pointer-events-none' : ''} ${properties ? 'relative flex min-h-0 flex-col' : 'absolute inset-0'} font-mono text-sm text-foreground outline-none`}
-    onContextMenu={event => event.preventDefault()}
-    onKeyDown={event => {
-      if ((event.target as HTMLElement).closest('[data-aux-terminal], [data-context-terminal]') && !detail) return;
-      if (detail && event.key === 'Tab') {
-        event.preventDefault();
-        stepFocus(Array.from(detailRoot.current?.querySelectorAll<HTMLElement>('button:not(:disabled)') ?? []), event.shiftKey ? -1 : 1);
-      }
-      if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); if (detail) setDetail(null); else close(); return; }
-      // A list or field keeps its own keys; Escape above still closes.
-      if (keysLive && !detail && contextKeyModifiersOk(event) && !isEditableTarget(event.target) && !(event.target instanceof HTMLSelectElement)
-        && surface.current && activateContextKey(surface.current, event.key)) {
-        event.preventDefault();
-        event.stopPropagation();
-      }
-    }}>
-    <ContextKeysContext.Provider value={keysLive}>
-    <div ref={panel} className={`${TERMINAL_CONTEXT_SURFACE_CLASS} ${properties ? 'relative min-h-0' : 'absolute inset-0'} flex flex-col overflow-hidden`}
-      style={{ boxShadow: ELEVATED_PANE_SHADOW, clipPath: shape?.clip, ...teeth && { [`border${SIDE_NAME[teeth]}Width`]: 0 }, ...properties && detail && { minHeight: DETAIL_MIN_HEIGHT_PX } }}>
-    <div ref={content} className="terminal-context-content flex min-h-0 flex-1 flex-col">
+  return <ContextShell label="Terminal context" kind="terminal" mode={p.mode} closing={p.closing} origin={p.origin} placement={p.placement}
+    keysLive={!!p.shortcuts && properties && !p.closing} onClose={p.onClose}
+    modal={detail ? { root: detailRoot, close: () => setDetail(null) } : null}
+    ownsKeys={target => !!target.closest('[data-aux-terminal], [data-context-terminal]')}
+    minHeight={properties && detail ? DETAIL_MIN_HEIGHT_PX : undefined}>
+    {({ teeth, reach, close, holdingFocus, frameActions }) => {
+      // Into the terminal is into its keyboard; back to properties parks focus on the context.
+      const showAux = holdingFocus(() => p.onModeChange('aux', true));
+      const showProperties = holdingFocus(() => p.onModeChange('properties'));
+      // Shared by both modes' headers; the action leaves with the mark.
+      const keepOpen = p.onKeepPreview && <ContextAction label="Keep open" shortcut={CONTEXT_KEYS.keepOpen} onClick={holdingFocus(() => p.onKeepPreview?.())}><PushPinIcon size={15} /><span className={WIDE_LABEL_CLASS}>Keep open</span></ContextAction>;
+      return <>
       {properties ? <div data-context-properties className="@container min-h-0 overflow-auto pb-1" style={{ paddingLeft: 8 + reach('left'), paddingRight: 4 + reach('right'), paddingTop: reach('top'), paddingBottom: 4 + reach('bottom') }}>
         <HeaderRow workspaceMove={p.workspaceMove} surfaceId={p.surfaceId} onExplain={() => setDetail('title')} onCopyId={() => attempt(p.onCopyId)}
           onImprove={p.onImprove && (() => { close(); p.onImprove!(); })} actions={<>
@@ -641,10 +683,7 @@ export function TerminalContextView(p: TerminalContextViewProps) {
       {detail === 'title' ? <div className="grid grid-cols-[8rem_1fr_auto] gap-x-3 gap-y-2">{p.titleSources.map((source, index) => <div className="contents" key={index}><span className="text-muted">{source.source}</span><span>{source.value}</span><span className="text-muted">{source.note}</span></div>)}</div> : <><p>Discard this aux terminal, including scrollback, unfinished input, and any running program? Unsaved edits will be lost.</p><p className="mb-4 mt-2 text-muted">A fresh aux terminal starts in the parent's current directory.</p><div className="flex justify-end gap-2"><ContextAction label="Keep aux terminal" onClick={() => setDetail(null)}>Keep aux terminal</ContextAction><ContextAction label="Discard and reset" busy={busy} onClick={() => void submit(p.onReset)}>Discard and reset</ContextAction></div></>}
       {error && <ContextDiagnostic className="mt-2 text-error">{error}</ContextDiagnostic>}
     </div></div>}
-    </div>
-    </div>
-    </ContextKeysContext.Provider>
-    {teeth && shape && <svg aria-hidden="true" viewBox={shape.viewBox} preserveAspectRatio="none"
-      className="pointer-events-none absolute overflow-visible" style={stripStyle(teeth)}><path d={shape.path} vectorEffect="non-scaling-stroke" className="fill-none stroke-foreground/20" /></svg>}
-  </section>;
+      </>;
+    }}
+  </ContextShell>;
 }

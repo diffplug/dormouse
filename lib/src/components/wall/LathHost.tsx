@@ -34,7 +34,7 @@ import { LathDropPreview } from './LathDropPreview';
 import { TerminalPanel } from './TerminalPanel';
 import { BrowserPanel } from './BrowserPanel';
 import { ToolPanel } from './ToolPanel';
-import { isPreviewSlotParams, isToolParams } from './browser-surface';
+import { isPreviewSlotParams, isToolParams, surfaceKindFromParams } from './browser-surface';
 import { ToolPaneHeader } from './ToolPaneHeader';
 import { TerminalPaneHeader } from './TerminalPaneHeader';
 import { SurfacePaneHeader } from './SurfacePaneHeader';
@@ -797,7 +797,7 @@ export function LathHost({
 
       {contextSource && (
         <TerminalContextOverlay key={terminalContext!.id} context={terminalContext!} mode={contextMode} focusRequest={focusRequest}
-          title={contextMeta?.title} tool={isToolParams(contextMeta?.params)} preview={isPreviewSlotParams(contextMeta?.params)} params={contextMeta?.params}
+          title={contextMeta?.title} tool={isToolParams(contextMeta?.params)} browser={surfaceKindFromParams(contextMeta?.params) === 'browser'} preview={isPreviewSlotParams(contextMeta?.params)} params={contextMeta?.params}
           lath={lath} wall={rect} source={contextSource}
           multiPane={!snapshot.zoomedId && frames.size > 1} preferences={contextPreferences.current} />
       )}

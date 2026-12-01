@@ -2,6 +2,7 @@ import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Rect } from '../../lib/lath/model';
 import { getTerminalInstance } from '../../lib/terminal-registry';
 import { TerminalContext } from './TerminalContext';
+import { BrowserContext } from './BrowserContext';
 import type { ContextMode, TerminalContextState } from './wall-context';
 import { nowMs, type LathWallEngine } from './lath-wall-engine';
 import { cursorHalfSide, placeTerminalContext, type ContextPlacement, type ContextSide } from './terminal-context-placement';
@@ -19,8 +20,10 @@ export function contextHostStyle({ rect: { x, y, width, height }, anchor }: Cont
 /** One stable host per opening: moving the overlay never remounts its terminal. LathHost's
  *  paint places the host from the frame it just wrote, then publishes it to the selection
  *  ring; React re-renders only when the side or the available sides change. */
-export function TerminalContextOverlay({ context, mode, focusRequest, title, tool, preview = false, params, wall, source, multiPane, lath, preferences }: {
-  context: TerminalContextState; mode: ContextMode; focusRequest?: number; title?: string; tool: boolean; preview?: boolean; params?: Record<string, unknown>; wall: Rect; source: Rect;
+export function TerminalContextOverlay({ context, mode, focusRequest, title, tool, browser = false, preview = false, params, wall, source, multiPane, lath, preferences }: {
+  context: TerminalContextState; mode: ContextMode; focusRequest?: number; title?: string; tool: boolean;
+  /** A browser Surface's source opens the browser context in its place. */
+  browser?: boolean; preview?: boolean; params?: Record<string, unknown>; wall: Rect; source: Rect;
   multiPane: boolean; lath: LathWallEngine; preferences: Map<string, ContextSide>;
 }) {
   // Covering its source, the context takes the top half, where a header click came from;
@@ -81,7 +84,10 @@ export function TerminalContextOverlay({ context, mode, focusRequest, title, too
     setManual(side);
   }, [context.id, preferences]);
   // LathHost re-renders on every commit and resize frame; the panel needs only these.
-  const panel = useMemo(() => <TerminalContext {...context} mode={mode} focusRequest={focusRequest} title={title} tool={tool} preview={preview} params={params}
-    placement={{ side: shown.side, available: shown.available, onChange }} />, [context, mode, focusRequest, title, tool, preview, params, shown, onChange]);
+  const panel = useMemo(() => {
+    const placement = { side: shown.side, available: shown.available, onChange };
+    return browser ? <BrowserContext {...context} title={title} params={params} placement={placement} />
+      : <TerminalContext {...context} mode={mode} focusRequest={focusRequest} title={title} tool={tool} preview={preview} params={params} placement={placement} />;
+  }, [context, mode, focusRequest, title, tool, browser, preview, params, shown, onChange]);
   return <div ref={host} className="absolute flex flex-col" style={{ ...initialStyle, zIndex: Z_CONTEXT }}>{panel}</div>;
 }
