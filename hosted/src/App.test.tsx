@@ -253,6 +253,21 @@ it("an approval that completes after a newer link opened keeps the newer code", 
   expect(api.approveEnrollment).toHaveBeenLastCalledWith("9PRW-H3NC", undefined, "47");
 });
 
+it("marks the configured sign-in method this browser last used", async () => {
+  vi.mocked(api.getProviders).mockResolvedValue(["github", "google"]);
+  const marked = async (method: string) => {
+    document.cookie = `__Host-pgstencil.last_login_method=${method}; path=/; secure`;
+    await act(async () => root.unmount());
+    root = createRoot(container);
+    await mount(null);
+    return [...container.querySelectorAll("button, label")].filter((each) => each.textContent?.includes("Last used")).map((each) => each.textContent);
+  };
+  expect(await marked("google")).toEqual(["Continue with GoogleLast used"]);
+  expect(await marked("email")).toEqual(["Email address · Last used"]);
+  expect(await marked("apple")).toEqual([]);
+  document.cookie = "__Host-pgstencil.last_login_method=; max-age=0; path=/; secure";
+});
+
 describe("a rate-limited code send", () => {
   beforeEach(async () => {
     vi.mocked(api.post).mockRejectedValue(new api.RateLimitedError("Too many attempts. Wait a minute before trying again."));
@@ -460,14 +475,13 @@ const buyButton = (plan: string) => container.querySelector<HTMLButtonElement>(`
 describe("checkout", () => {
   const heading = () => container.querySelector("h1")?.textContent;
 
-  it("asks a signed-out buyer to sign in, without the not-yet footnote, and keeps the plan", async () => {
+  it("asks a signed-out buyer to sign in and keeps the plan", async () => {
     history.replaceState(null, "", "/checkout");
     vi.mocked(api.getBilling).mockResolvedValue(NO_PLAN);
     await mount(null, { checkout: { plan: "yearly", ref: "settings-voice" } });
     expect(heading()).toBe("Sign in to subscribe");
     // A reload signed out still lands on checkout.
     expect(location.pathname).toBe("/checkout");
-    expect(text()).not.toContain("not available yet");
     expect(container.querySelector("#email")).not.toBeNull();
     await signIn();
     expect(location.pathname).toBe("/checkout");

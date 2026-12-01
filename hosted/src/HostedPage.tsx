@@ -34,7 +34,6 @@ import { WithdrawalAcknowledgement, WithdrawalFunction } from "./Withdrawal";
 import type { Enrollment } from "./enrollment";
 import type { Notice, PageError } from "./settle";
 
-const FOOTNOTE_CLASS = `mt-10 text-sm ${MUTED_TEXT_CLASS}`;
 // The mark sits at the button's start, so the names centre on one axis.
 const PROVIDER_BUTTON_CLASS = `${siteButton({ tone: "neutral" })} relative px-12`;
 
@@ -101,6 +100,14 @@ export interface HostedPageProps {
 
 const idle = () => {};
 
+/** The sign-in method this browser last used: pgstencil's readable hint, never an identity. */
+function lastUsed(): string | undefined {
+  const name = `${location.protocol === "https:" ? "__Host-" : ""}pgstencil.last_login_method=`;
+  return document.cookie.split("; ").find((each) => each.startsWith(name))?.slice(name.length);
+}
+
+const LAST_USED = <span className={`text-xs ${MUTED_TEXT_CLASS}`}>Last used</span>;
+
 export function HostedPage({
   view = "account", section, billing = null, checkoutPlan = null, confirmed = false,
   purchase = idle, manageBilling = idle, saveFounder = idle, leaveBilling = idle, withdraw = idle,
@@ -162,6 +169,7 @@ export function HostedPage({
     );
   // An account with no plan, sent to approve a computer, is offered the plans.
   const offering = !!(enrolling?.code && session && noPlan);
+  const last = lastUsed();
 
   /** The page's error and notice, above whatever it shows. */
   const status = (
@@ -373,6 +381,7 @@ export function HostedPage({
                         >
                           <ProviderIcon provider={provider} className="absolute left-4" />
                           {busy === provider ? "Opening…" : `Continue with ${providerNames[provider]}`}
+                          {last === provider && <span className="absolute -top-2 right-3 bg-[var(--color-bg)] px-1 leading-none">{LAST_USED}</span>}
                         </button>
                       ))}
                     </section>
@@ -384,7 +393,9 @@ export function HostedPage({
                   </>
                 )}
                 <form onSubmit={submit}>
-                  <label htmlFor="email" className={LABEL_CLASS}>Email address</label>
+                  <label htmlFor="email" className={LABEL_CLASS}>
+                    Email address{last === "email" && <> · {LAST_USED}</>}
+                  </label>
                   <input
                     id="email"
                     type="email"
@@ -489,11 +500,6 @@ export function HostedPage({
                   Already have an account? Use your existing sign-in method,
                   then connect other providers from your account.
                 </p>
-                {!enrolling && view !== "checkout" && (
-                  <p className={FOOTNOTE_CLASS}>
-                    Natural Voice and remote control are not available yet.
-                  </p>
-                )}
               </>
             )}
           </>

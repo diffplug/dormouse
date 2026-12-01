@@ -17,7 +17,7 @@
 
 Every Worker but `dormouse-frames` answers `/api/health` and, but `dormouse-try`, which holds no database, `/api/ready`, 404s anything else under its non-page prefixes (`/api`, and the relay's `/ws` and `/connect` too), `/dev/*`, or `/__test/*`, and answers a thrown request 503 under `secureHeaders`. `/api/ready` answers 200 once a query its role must be granted runs through its Hyperdrive, else a bare 503; it reads no row and has no rate limit. Origin and binding isolation: `docs/specs/security-hosted.md` -> "Origin boundary" (rationale).
 
-**Must keep serving `/account` on the account origin**: every desktop since v1.2.0 opens it by a hard-coded path.
+**Must keep serving `/account` on the account origin, and its `remote` section**: desktops open `/account` by a hard-coded path since v1.2.0, and `/account#remote` after v2.0.0.
 
 **Must run committed Better Auth migrations before deploying code that needs them, never during a Worker request.**
 

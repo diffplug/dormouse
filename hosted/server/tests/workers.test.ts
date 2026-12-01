@@ -519,7 +519,7 @@ async function fixture(
   };
 }
 
-test("independent logins, current-browser logout, 24-hour expiry and private cookies", async ({
+test("independent logins, current-browser logout, 24-hour expiry, private cookies and the last-used hint", async ({
   onTestFinished,
 }) => {
   const f = await fixture();
@@ -533,6 +533,7 @@ test("independent logins, current-browser logout, 24-hour expiry and private coo
   for (const attribute of ["Secure", "HttpOnly", "SameSite=Lax", "Path=/"])
     expect(cookie).toContain(attribute);
   expect(cookie).not.toContain("Domain=");
+  expect(login.headers.getSetCookie()).toContainEqual(expect.stringMatching(/^__Host-pgstencil\.last_login_method=email;/));
   expect(JSON.stringify(await first.session())).not.toContain("token");
   await f.advance("2020-01-01T00:01:01Z");
   await second.email("owner@example.test");

@@ -17,6 +17,14 @@ export const Light: Story = { args: { light: true } };
 export const CodeEntry: Story = { args: { email: "alex@example.com", enterCode: true, notice: { text: "Code sent. Check your inbox. It expires in 10 minutes." } } };
 export const SendingCode: Story = { args: { email: "alex@example.com", busy: "email" } };
 export const VerifyingCode: Story = { args: { email: "alex@example.com", code: "12345678", enterCode: true, busy: "verify" } };
+/** The longest provider name, marked as the one this browser last used (pgstencil's readable hint). */
+export const LastUsed: Story = {
+  args: { phone: true },
+  beforeEach: () => {
+    document.cookie = "pgstencil.last_login_method=microsoft; path=/";
+    return () => { document.cookie = "pgstencil.last_login_method=; max-age=0; path=/"; };
+  },
+};
 export const OpeningProvider: Story = { args: { busy: "github" } };
 export const SignedOut: Story = { args: { notice: { text: "Signed out of this browser. Your other devices stay signed in." } } };
 export const CallbackFailed: Story = { args: { error: { read: false, message: "Sign-in or connection was not completed. Try again, or sign in with your existing method and connect the provider from your account." } } };
