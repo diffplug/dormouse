@@ -56,7 +56,7 @@ Written once the Tool's server is listening, and again whenever a field changes.
 | `key` | array of 1 to 8 strings, each at most 512 characters | relabels the Tool's own pane; it never merges two panes |
 | `name` | string | reserved; hosts read and ignore it |
 
-- `path` and `save` are at most 2,048 characters, start with exactly one `/`, and hold no backslash, whitespace, or control character. A host ignores an invalid one and keeps the rest of the message.
+- `path` and `save` are at most 2,048 characters, start with exactly one `/`, and hold no backslash, space, or control character (C0, DEL, C1). A host ignores an invalid one and keeps the rest of the message.
 - A `serve` with no `port` is valid when it states `key`, `dehydrate`, or `persist`: a Tool with no page can still say how it stops.
 - **A host must show a port only if the Tool's own process tree is listening on it.** `serve` chooses among the Tool's ports; it never grants access to another program's.
 
@@ -77,10 +77,10 @@ Written whenever the Tool's unsaved state changes. A host starts each run not kn
 
 | Field | Type | Meaning |
 |---|---|---|
-| `path` | string | an absolute path on this machine, at most 2,048 characters, with no control character |
+| `path` | string | an absolute local path: starting with `/`, or a drive letter followed by `:\` or `:/`; at most 2,048 characters, with no control character (C0, DEL, C1) |
 | `preview` | boolean | open in the host's reusable preview pane, if it has one; default `false` |
 | `disposition` | `"current"` or `"other"` | a link between documents: replace this Tool's pane, or use another pane |
-| `fragment` | string | a heading in the target, at most 2,048 characters; needs a `disposition` |
+| `fragment` | string | a heading in the target, at most 2,048 characters, with no control character; needs a `disposition` |
 
 A `disposition` never combines with `preview`. The Tool gets no answer, so it cannot tell whether the open happened; see `DORTOOL_FEATURES` above.
 
@@ -112,10 +112,10 @@ A host may stop such a Tool whenever it is out of sight, and must not stop one t
 
 ### Restoring state
 
-The next run of that Tool gets its state back one of two ways, and looks in this order:
+The next run of that Tool looks for its state in this order:
 
 1. **The environment.** A host that starts the run as a new process sets `DORTOOL_DEHYDRATE` to the payload, the same JSON object the Tool wrote. **Not built yet:** today the variable is `DORMOUSE_DEHYDRATE`.
-2. **Asking.** A host that types the Tool's command into a shell that is already running cannot set a variable for it. The Tool runs `dortool --rehydrate`, which prints the same JSON object on one line, with a `"fragment"` field added when a link named a heading, or prints nothing. It answers once.
+2. **Asking.** A host that types the Tool's command into a shell that is already running cannot set a variable for it. The Tool runs `dortool --rehydrate`, which prints one JSON line with `"v": 1` and either or both of `state` (the Tool's own payload) and `fragment` (the heading a link named), or prints nothing. It answers once.
 3. **Neither.** The Tool starts from its arguments.
 
 A missing, malformed, or oversized state always means "start from arguments", never an error.
@@ -128,7 +128,7 @@ A missing, malformed, or oversized state always means "start from arguments", ne
 |---|---|---|
 | `dortool <name> [args...]` | a person or an agent | runs the Tool declared under that name |
 | `dortool --list` | a person or an agent | prints the Tools declared for the current directory |
-| `dortool --rehydrate` | a running Tool | prints the state held for the caller's pane; see [Restoring state](#restoring-state) |
+| `dortool --rehydrate` | a running Tool | prints what is held for the caller's pane, a state, a heading, or both; see [Restoring state](#restoring-state) |
 
 A host may add commands and flags of its own.
 
