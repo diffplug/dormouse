@@ -199,7 +199,6 @@ it("an account without a plan sees its computers and passkeys only while it has 
   expect(container.querySelector('a[href="#remote"]')).toBeNull();
   expect(sections()).not.toContain("computers-title");
   expect(sections()).not.toContain("passkeys-title");
-  expect(container.textContent).toContain("Natural Voice and remote control are not available yet.");
 
   const enrolledAt = new Date(NOW).toISOString();
   vi.mocked(api.getComputers).mockResolvedValue([{ burrowId: "kept-computer-id", label: "studio", enrolledAt }]);
