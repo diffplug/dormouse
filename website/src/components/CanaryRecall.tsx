@@ -272,15 +272,15 @@ function RecallGraph({ weeks }: { weeks: RecallWeek[] }) {
   ];
   const above = labelsAbove(weeks);
   return (
-    <div className="mt-4 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3">
-      <div aria-hidden="true" className={`relative my-8 h-44 w-12 font-mono ${CARD_MUTED_TEXT_CLASS}`}>
+    <div className="mt-4 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 text-sm">
+      <div aria-hidden="true" className={`relative my-6 h-40 w-10 font-mono ${CARD_MUTED_TEXT_CLASS}`}>
         {GRID.map((pct) => (
           <span key={pct} className="absolute right-0 -translate-y-1/2" style={{ top: `${100 - pct}%` }}>
             {pct}%
           </span>
         ))}
       </div>
-      <div className="relative my-8 h-44">
+      <div className="relative my-6 h-40">
         {GRID.map((pct) => (
           <div
             key={pct}
@@ -383,7 +383,7 @@ function RecallGraph({ weeks }: { weeks: RecallWeek[] }) {
         </ol>
       </div>
       <div />
-      <div aria-hidden="true" className={`relative h-7 font-mono ${CARD_MUTED_TEXT_CLASS}`}>
+      <div aria-hidden="true" className={`relative h-5 font-mono ${CARD_MUTED_TEXT_CLASS}`}>
         {weekTicks(weeks).map(({ start, index, label }) => (
           <span
             key={start}
@@ -421,7 +421,7 @@ export default function CanaryRecall({ snapshot }: { snapshot: CanaryRecallSnaps
       ) : (
         <p className="font-display text-xl">No canary has run in the last {windowDays} days.</p>
       )}
-      <p className={`mt-2 text-sm leading-relaxed ${CARD_MUTED_TEXT_CLASS}`}>
+      <p className={`mt-2 leading-relaxed ${CARD_MUTED_TEXT_CLASS}`}>
         A canary seeds known vulnerabilities into a throwaway copy of the repository and counts
         how many the audit reports. Summed over the canary runs of the {windowDays} days before{" "}
         {asOf}.{any ? " Each point is one week, Monday to Sunday UTC; open it for that week's runs." : ""}
@@ -432,17 +432,17 @@ export default function CanaryRecall({ snapshot }: { snapshot: CanaryRecallSnaps
       {secondOpinion ? <RecallLegend /> : null}
       {any ? <RecallGraph weeks={weeks} /> : null}
       {unfinished ? (
-        <p className={`text-sm ${CARD_MUTED_TEXT_CLASS}`}>
+        <p className={`leading-relaxed ${CARD_MUTED_TEXT_CLASS}`}>
           * A domain left no finished report, and its seeds count as missed; a hollow point marks a week where a Claude run had one.
         </p>
       ) : null}
       {snapshot.unrecorded.length > 0 ? (
-        <p className={`text-sm ${CARD_MUTED_TEXT_CLASS}`}>
+        <p className={`leading-relaxed ${CARD_MUTED_TEXT_CLASS}`}>
           A run that scored nothing left no record and adds nothing to its week; a week with only such runs is a
           dashed point on the axis.
         </p>
       ) : null}
-      <p className="mt-3 text-sm">
+      <p className="mt-3">
         <a href={runsUrl} className={LINK_CLASS} {...EXTERNAL}>
           Every audit and canary run →
         </a>

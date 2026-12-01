@@ -213,8 +213,10 @@ export default function DocsLayout({
               {intro && <div className={`mb-8 max-w-[37rem] ${PAGE_INTRO_CLASS}`}>{intro}</div>}
 
               {/* One body size, 18px, for everything a page does not size itself; prose
-                  holds a 75-character measure, while code, tables and cards keep the column. */}
-              <main className="text-lg [&_:where(p,ul,ol,dl)]:max-w-[37rem]">{children}</main>
+                  holds a 75-character measure, while code, tables and cards keep the column.
+                  A list inside an aside is a card's layout (a chart's points, an index's
+                  rows), not prose, so it keeps the card's width. */}
+              <main className="text-lg [&_:where(p,:is(ul,ol,dl):not(aside_*))]:max-w-[37rem]">{children}</main>
 
               {prev || next ? (
                 <nav
