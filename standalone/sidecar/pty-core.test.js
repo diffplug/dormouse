@@ -124,6 +124,20 @@ test('resolveSpawnConfig hands a rehydrated Tool its payload, and no other pane 
   }
 });
 
+test('resolveSpawnConfig passes only the host-issued OSC7577_TOKEN', () => {
+  const runtime = (env, platform = 'linux') => ({
+    platform,
+    env: { PATH: '/usr/bin', ...env },
+    osModule: { homedir: () => '/home/tester', tmpdir: () => '/tmp/fallback' },
+  });
+  const token = 'abcdefghijklmnopqrstuvwxyz012345';
+  // A launching terminal's token signs for that terminal, never this pane.
+  assert.equal(resolveSpawnConfig({ surfaceId: 'pane-1' }, runtime({ OSC7577_TOKEN: token })).env.OSC7577_TOKEN, undefined);
+  assert.equal(resolveSpawnConfig({ surfaceId: 'pane-1' }, runtime({ osc7577_token: token }, 'win32')).env.osc7577_token, undefined);
+  assert.equal(resolveSpawnConfig({ surfaceId: 'pane-1', env: { OSC7577_TOKEN: token } }, runtime({})).env.OSC7577_TOKEN, token);
+  assert.equal(resolveSpawnConfig({ surfaceId: 'pane-1', env: { OSC7577_TOKEN: 'short' } }, runtime({})).env.OSC7577_TOKEN, undefined);
+});
+
 test('resolveSpawnConfig keeps the sidecar storage roots out of the pane', () => {
   const config = resolveSpawnConfig(
     { surfaceId: 'pane-1' },

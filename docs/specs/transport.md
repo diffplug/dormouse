@@ -89,7 +89,7 @@ Source of truth: `sendInput` and `write` in `standalone/sidecar/pty-core.js`, pi
 
 **Must advertise the lowest iTerm2 version that unlocks every version-gated behavior Dormouse supports, and never a version adding sequences that programs would then send and Dormouse mishandles** (rationale). **Never advertise** feature-specific support before the behavior exists.
 
-**Must strip another terminal's identity, and a launching Claude Code session's markers, from the inherited environment before setting Dormouse's** (rationale). **Must drop the AppImage launcher's variables and `$APPDIR` path entries before spawning** (rationale).
+**Must strip another terminal's identity, and a launching Claude Code session's markers, from the inherited environment before setting Dormouse's** (rationale). An inherited `OSC7577_TOKEN` is stripped with them; a pane's own comes from its host (`docs/compatible-agents.md` -> "Program resume reports"). **Must drop the AppImage launcher's variables and `$APPDIR` path entries before spawning** (rationale).
 
 Source of truth: `ITERM2_COMPAT_VERSION` in `standalone/sidecar/pty-core.js` and `lib/src/lib/terminal-protocol.ts`, pinned together by `lib/src/lib/mirrored-constants.test.ts`; `FOREIGN_TERMINAL_ENV` and `withoutAppImageEnv` in `standalone/sidecar/pty-core.js`.
 

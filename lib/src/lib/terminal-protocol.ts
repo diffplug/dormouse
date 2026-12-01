@@ -39,6 +39,9 @@ export type TerminalProtocolEvent =
   | { kind: 'response'; data: string }
   /** A valid `OSC 7501` report (`parseOsc7501`). Never a title candidate. */
   | { kind: 'programStatus'; report: ProgramReport }
+  /** An `OSC 7577` report's body, unverified: only the PTY's owner holds the
+   *  token that checks it (`lib/src/host/program-resume.ts`). */
+  | { kind: 'programResume'; body: string }
   /** RIS (`ESC c`) in ground text: left in the stream for xterm.js, surfaced
    *  because a full reset removes every program status record. */
   | { kind: 'terminalReset' }
@@ -131,7 +134,7 @@ const OSC99_SUPPORT_PAYLOAD = 'o=always:p=title,body';
 const OSC99_RESPONSE_ID_RE = /^[A-Za-z0-9_+.-]{1,64}$/;
 // Every OSC id `parseOsc` claims. Anything else is xterm.js's, which is what
 // lets an unterminated one stream instead of filling `pending`.
-const OSC_CONSUMED_IDS = new Set(['0', '2', '7', '9', '10', '11', '12', '50', '52', '99', '133', '367', '633', '777', '7501']);
+const OSC_CONSUMED_IDS = new Set(['0', '2', '7', '9', '10', '11', '12', '50', '52', '99', '133', '367', '633', '777', '7501', '7577']);
 // The OSC 1337 subcommands ImageAddon owns; every other 1337 is consumed.
 const OSC1337_FORWARDED = ['File=', 'MultipartFile=', 'FilePart=', 'FileEnd', 'ReportCellSize'] as const;
 const TERMINAL_BELL_EVENT: TerminalProtocolEvent = { kind: 'notification', notification: { source: 'BEL', title: 'Terminal bell', body: null } };
@@ -339,6 +342,12 @@ export class TerminalProtocolParser {
 
   private parseOsc(content: string, sequence: string): TerminalProtocolEvent[] | null {
     if (content === '7501' || content.startsWith('7501;')) return parseOsc7501(content, sequence);
+    // Consumed whole, valid or not: a report carries a program's command line.
+    if (content === '7577') return [];
+    if (content.startsWith('7577;')) {
+      const body = content.slice('7577;'.length);
+      return body.length <= OSC7577_BODY_LIMIT ? [{ kind: 'programResume', body }] : [];
+    }
     if (content === '7' || content.startsWith('7;')) return parseOsc7(content, this.localHost);
     if (content === '9' || content.startsWith('9;')) return this.parseOsc9(content);
     if (content === '133' || content.startsWith('133;')) return parseOsc133(content);
@@ -965,6 +974,10 @@ function parseOsc52(content: string): TerminalProtocolEvent[] {
   const text = decoded === null ? null : sanitizeClipboardText(decoded);
   return text ? [{ kind: 'clipboardOffer', text }] : [];
 }
+
+/** The longest `OSC 7577` body surfaced, matching what
+ *  `lib/src/host/program-resume.ts` reads. */
+const OSC7577_BODY_LIMIT = 4096;
 
 // OSC 7501, Program Status Protocol 0.4 (superlogical.com/rex/docs/build/program-status).
 const OSC7501_SEQUENCE_LIMIT = 4096; // bytes, OSC through ST

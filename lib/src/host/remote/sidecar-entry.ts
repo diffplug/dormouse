@@ -20,6 +20,7 @@ import { bakedRelay } from '../relay-origin';
 import { createManagedVoiceHost, fileManagedVoiceStore } from '../managed-voice-host';
 import type { ToolSaveEndpoint } from '../../lib/tool-save-endpoint';
 import { alertedPty, createOwnerPtyStream, type OwnerPtyStream } from '../owner-pty';
+import { RESUME_TOKEN_ENV, type ProgramResume } from '../program-resume';
 import { createPtyFlowControl, type PtyFlowControl } from '../pty-flow-host';
 import type {
   BurrowSurfaceProvider,
@@ -55,6 +56,8 @@ export interface SidecarSurfaceBridgeOptions {
   alerts: AlertManager;
   /** Told of every `pty:data` sent; absent, nothing is counted. */
   flow?: Pick<PtyFlowControl, 'sent'>;
+  /** Verifies each PTY's `OSC 7577` reports; absent, they are dropped. */
+  programResume?: ProgramResume;
 }
 
 export interface SidecarSurfaceBridge {
@@ -184,6 +187,7 @@ export function createSidecarSurfaceBridge(
       onToolEvents: (events) => options.send('terminal:toolEvents', { id, events }),
       onSemanticEvents: (events) => options.send('terminal:semanticEvents', { id, events }),
       onClipboardOffer: (text) => options.send('terminal:clipboardOffer', { id, text }),
+      onResumeReport: (body) => options.programResume?.report(id, body),
       // Guarded because a PTY that died between the read and this write throws
       // — `pty-core`'s own `interrupt` wraps the same call — and this runs ahead
       // of the `pty:data` below. Losing the reply is survivable; losing the
@@ -363,6 +367,7 @@ export function createSidecarSurfaceBridge(
       const reported = (detail as { exitCode?: unknown }).exitCode;
       const exitCode = typeof reported === 'number' ? reported : 0;
       options.alerts.onExit(id, exitCode);
+      options.programResume?.forget(id);
       // Durable: a surface resolution may already be in flight without a sink.
       exits.set(id, exitCode);
       const stream = streams.get(id);
@@ -439,6 +444,8 @@ export interface SidecarHostOptions {
    * session is served frames (`docs/specs/remote-api.md` → "Frames").
    */
   iframeProxy?: FrameHostProxy;
+  /** Issues each spawn's `OSC7577_TOKEN` and keeps what its reports name. */
+  programResume?: ProgramResume;
 }
 
 export interface SidecarHost {
@@ -532,7 +539,7 @@ export function createSidecarHost(options: SidecarHostOptions): SidecarHost {
       mgr.write(id, data);
     },
   };
-  const bridge = createSidecarSurfaceBridge({ send, mgr: writer, alerts, flow });
+  const bridge = createSidecarSurfaceBridge({ send, mgr: writer, alerts, flow, programResume: options.programResume });
   const pty = alertedPty(alerts, writer);
 
   // Read once, here: the Burrow and managed voice take the same baked pair.
@@ -586,6 +593,13 @@ export function createSidecarHost(options: SidecarHostOptions): SidecarHost {
         case 'pty:spawn': {
           if (!isString(id)) return true;
           const { alert, ...spawnOptions } = (detail.options ?? {}) as Record<string, unknown>;
+          // The host's token, never one the webview's options name: a fresh one
+          // per generation (docs/compatible-agents.md -> "Program resume reports").
+          const resumeToken = options.programResume?.spawned(id);
+          if (resumeToken) {
+            const env = spawnOptions.env && typeof spawnOptions.env === 'object' ? spawnOptions.env : {};
+            spawnOptions.env = { ...env, [RESUME_TOKEN_ENV]: resumeToken };
+          }
           // Before the spawn: the id may be a live PTY's, and nothing the new
           // generation emits may land on the old one's parser or alert state.
           // A cold restore's persisted TODO rides the spawn.
@@ -616,6 +630,7 @@ export function createSidecarHost(options: SidecarHostOptions): SidecarHost {
         // state reaches no window.
         case 'pty:kill':
           if (isString(id)) alerts.remove(id);
+          if (isString(id)) options.programResume?.forget(id);
           mgr.kill(id as string);
           if (isString(id)) flow.forget(id);
           return true;
@@ -633,6 +648,7 @@ export function createSidecarHost(options: SidecarHostOptions): SidecarHost {
           const ids = Array.isArray(detail.ids) ? detail.ids.filter(isString) : [];
           for (const reaped of ids) {
             alerts.remove(reaped);
+            options.programResume?.forget(reaped);
             mgr.kill(reaped);
             flow.forget(reaped);
           }

@@ -5,6 +5,7 @@ import * as path from 'path';
 import * as vscode from 'vscode';
 import { randomBytes } from 'crypto';
 import { log } from './log';
+import { RESUME_TOKEN_ENV } from '../../lib/src/host/program-resume';
 import type { DorControlCancelPayload, DorControlRequestPayload, DorControlResponsePayload } from '../../dor/src/protocol';
 import type { OpenPort } from '../../lib/src/lib/platform/types';
 import { openPortRequestTimeoutMs, TERMINAL_CONTEXT_CHILD_TIMEOUT_MS } from '../../lib/src/lib/platform/types';
@@ -25,6 +26,8 @@ export interface PtySpawnOptions {
   args?: string[];
   /** A rehydrated Tool's `DORMOUSE_DEHYDRATE` (docs/specs/dor-tool.md -> Reaping). */
   dehydrate?: string;
+  /** This generation's `OSC7577_TOKEN`, from `ProgramResume.spawned`. */
+  resumeToken?: string;
 }
 
 // The pty host forwards the dor wire payloads verbatim over IPC.
@@ -424,7 +427,7 @@ export function spawn(id: string, options?: PtySpawnOptions): void {
     cwd: options?.cwd,
     shell: options?.shell,
     args: options?.args,
-    env: dorEnv,
+    env: options?.resumeToken ? { ...dorEnv, [RESUME_TOKEN_ENV]: options.resumeToken } : dorEnv,
     aux: options?.aux,
     dehydrate: options?.dehydrate,
   });

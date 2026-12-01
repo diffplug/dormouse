@@ -43,7 +43,7 @@ const { createSidecarHost } = require('./burrow.cjs');
 // Same pattern again: lib/src/host/recovery.ts is the agent-recovery capture
 // machine (shared with the VS Code extension host) plus the single-use record
 // store. See docs/specs/standalone.md -> "Agent recovery".
-const { captureAgentRecovery, createRecoveryStore, sliceSince } = require('./recovery.cjs');
+const { captureAgentRecovery, createRecoveryStore, createProgramResume, sliceSince } = require('./recovery.cjs');
 
 const browserLog = (m) => console.error(m);
 const browserHost = createBrowserHost({
@@ -72,6 +72,12 @@ const recoveryLog = { info: (m) => console.error(m), error: (m) => console.error
 // picks (dev and the installed app get different ones). Without a directory the
 // store is memory-only and says so once.
 const recovery = createRecoveryStore(process.env.DORMOUSE_RECOVERY_DIR || undefined, { log: recoveryLog });
+// Each spawn's `OSC7577_TOKEN`, and the agent command its reports name, kept in
+// the record as it changes (docs/compatible-agents.md -> "Program resume reports").
+const programResume = createProgramResume({
+  onChange: (id, command) => recovery.report(id, command),
+  log: recoveryLog,
+});
 
 const mgr = create((event, data) => {
   // Output goes through the host's parser — one per PTY, feeding the webview
@@ -99,6 +105,7 @@ const host = createSidecarHost({
   // The one proxy instance, so a remote frame's lease counts against the same
   // bound as a window's (docs/specs/remote-api.md -> Frames).
   iframeProxy: { create: createIframeProxyUrl, release: releaseIframeProxyLease, isLocal: isUpstreamOnThisMachine },
+  programResume,
 });
 
 // Dor Tools. Shares the app's state directory, so an approved repo stays
@@ -220,6 +227,7 @@ function handleLine(line) {
             receivedChars: (id) => mgr.receivedChars(id),
             outputSince: (id, mark) => mgr.outputSince(id, mark),
             onCommand: (id, command) => recovery.record(id, command),
+            reported: (id) => programResume.command(id),
             log: recoveryLog,
           }, { ids: data.ids, maxWaitMs: data.timeout });
           return { count };

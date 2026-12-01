@@ -11,8 +11,16 @@ const source = readFileSync(path.join(__dirname, 'main.js'), 'utf8');
 test('pty-core is created with the shared sliceSince, so recovery capture reads a buffer', () => {
   // Without it `outputSince` answers '' and `captureAgentRecovery` records
   // nothing, with no error anywhere (pty-core.js -> outputSince).
-  assert.match(source, /\{\s*captureAgentRecovery,\s*createRecoveryStore,\s*sliceSince\s*\}\s*=\s*require\('\.\/recovery\.cjs'\)/);
+  assert.match(source, /\{\s*captureAgentRecovery,\s*createRecoveryStore,\s*createProgramResume,\s*sliceSince\s*\}\s*=\s*require\('\.\/recovery\.cjs'\)/);
   assert.match(source, /nodePty,\s*\{\s*replay:\s*true,\s*sliceSince\b/);
+});
+
+test('OSC 7577 reports reach the record, and the capture skips a reported pane', () => {
+  // Without these the host issues no token, keeps no report, or presses a pane
+  // whose agent already said how to resume it.
+  assert.match(source, /createProgramResume\(\{\s*onChange:\s*\(id, command\) => recovery\.report\(id, command\)/);
+  assert.match(source, /createSidecarHost\(\{[^}]*\{[^}]*\},\s*programResume,\s*\}\)/);
+  assert.match(source, /reported:\s*\(id\) => programResume\.command\(id\)/);
 });
 
 test('pty-core opens a context directory and resolves a shell through the shared resolvers', () => {

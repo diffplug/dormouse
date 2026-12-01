@@ -175,6 +175,9 @@ const FOREIGN_TERMINAL_ENV = new RegExp(`^(?:${[
   'CLAUDECODE', 'CLAUDE_PID', 'CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_CODE_EXECPATH',
   'CLAUDE_CODE_SESSION_ID', 'CLAUDE_CODE_CHILD_SESSION', 'CLAUDE_CODE_SESSION_ATTENDED',
   'CLAUDE_CODE_MESSAGING_SOCKET', 'CLAUDE_CODE_MESSAGING_TOKEN',
+  // A launching terminal's Program Resume token: its reports would sign for
+  // that terminal, never this pane. The host issues each spawn its own.
+  'OSC7577_TOKEN',
 ].join('|')})$`);
 const FOREIGN_TERMINAL_ENV_WIN32 = new RegExp(FOREIGN_TERMINAL_ENV.source, 'i');
 
@@ -520,6 +523,10 @@ function resolveSpawnConfig(options, runtime = {}) {
   if (platform === 'darwin' && !childEnv.LANG && !childEnv.LC_ALL && !childEnv.LC_CTYPE) {
     childEnv.LANG = macLang(runtime.appleLocale, fsModule);
   }
+  // Only the host's token, from the spawn's own `env`: the filter above drops
+  // every `OSC7577_TOKEN`, inherited or not.
+  const resumeToken = options?.env?.OSC7577_TOKEN;
+  if (typeof resumeToken === 'string' && /^[A-Za-z0-9_-]{22,64}$/.test(resumeToken)) childEnv.OSC7577_TOKEN = resumeToken;
   const dehydrate = dehydrateEnv(options?.dehydrate);
   if (dehydrate !== null) childEnv.DORMOUSE_DEHYDRATE = dehydrate;
   // Every Windows pane, including PowerShell/cmd that later run wsl.
