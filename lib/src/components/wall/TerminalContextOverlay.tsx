@@ -42,7 +42,8 @@ export function TerminalContextOverlay({ context, mode, focusRequest, title, too
   const modeRef = useRef(mode);
   const place = (painted: Rect | undefined) => {
     const avoid = modeRef.current === 'properties' ? 'bottom' : undefined;
-    return placeTerminalContext(wall, painted ?? source, multiPane, manual ?? placed.current?.side, coverSide, avoid);
+    // A side kept on its own is one beside the source: a covered half gives way when room appears.
+    return placeTerminalContext(wall, painted ?? source, multiPane, manual ?? (placed.current?.covering ? undefined : placed.current?.side), coverSide, avoid);
   };
   // Mount geometry only: children measure the host in layout effects that run before LathHost paints.
   const [initial] = useState(() => (placed.current = place(lath.animator.framesAt(nowMs()).get(context.id)?.rect)));

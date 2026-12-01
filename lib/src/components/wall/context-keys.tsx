@@ -43,11 +43,6 @@ export function Mnemonic({ text, k }: { text: string; k: string }) {
 /** Marks the control `key` activates; the context finds it by this. */
 export const contextKey = (key: string | undefined) => (key ? { 'data-context-key': key } : {});
 
-/** Opens `select`'s list where the browser allows; focused, its own keys open it otherwise. */
-export function openPicker(select: HTMLSelectElement) {
-  try { select.showPicker(); } catch { /* not allowed or unsupported */ }
-}
-
 /** Activates the control `key` names inside `root`: a click, or for a select, `choose` with it.
  *  A marked wrapper activates the control inside it. Returns whether a control answered. */
 export function activateContextKey(root: HTMLElement, key: string, choose: (select: HTMLSelectElement) => void): boolean {

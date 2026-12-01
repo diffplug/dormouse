@@ -291,26 +291,24 @@ it('keys a list choice by its own letter where it names one, numbering the rest'
   expect(moved).toHaveBeenCalledWith('+');
 });
 
-it('opens the overflow list from the keyboard rather than letting keys pick its first entry', () => {
+it('opens a focused list from its arrow keys in the context, never letting a key pick its first entry', () => {
   const client = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function(this: HTMLElement) { return this.hasAttribute('data-port-actions') ? 80 : 0; });
   const offset = vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(100);
   try {
     render();
     const more = container.querySelector<HTMLSelectElement>('[aria-label="More browser actions"]')!;
-    const showPicker = vi.fn();
-    more.showPicker = showPicker;
     const cancels = (key: string) => {
       const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
       act(() => { more.dispatchEvent(event); });
       return event.defaultPrevented;
     };
-    expect(cancels('ArrowDown')).toBe(true);
-    expect(showPicker).toHaveBeenCalledTimes(1);
     expect(cancels('s')).toBe(true);
     expect(cancels('End')).toBe(true);
-    expect(showPicker).toHaveBeenCalledTimes(1);
+    expect(container.querySelector('[role="dialog"]')).toBeNull();
     expect(cancels(' ')).toBe(false);
     expect(cancels('Tab')).toBe(false);
+    expect(cancels('ArrowDown')).toBe(true);
+    expect(container.querySelector('[role="dialog"][aria-label="More browser actions"]')).not.toBeNull();
   } finally { client.mockRestore(); offset.mockRestore(); }
 });
 

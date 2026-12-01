@@ -74,6 +74,9 @@ describe('terminal context placement', () => {
     const below = placeTerminalContext(wall, source, true, 'bottom', 'top', 'bottom');
     expect(below).toMatchObject({ side: 'bottom', rect: { y: 386 }, available: ['top', 'bottom'] });
     expect(placeTerminalContext(wall, source, true, 'top', 'top', 'bottom')).toEqual(opened);
+    // Only a covering placement says so, so a side kept on its own can tell the two apart.
+    expect(opened.covering).toBe(true);
+    expect(below.covering).toBeUndefined();
     // Beside a column, above and below cover the source's halves.
     const column = { x: 0, y: 0, width: 596, height: 800 };
     expect(placeTerminalContext(wall, column, true).available).toEqual(['right', 'top', 'bottom']);

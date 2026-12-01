@@ -55,17 +55,12 @@ function discardWorkspace(id: WorkspaceId): void {
   dismissWorkspaceUi(id);
 }
 
-/** How one leg of a move between Windows differs from a plain move. */
-interface MoveLeg {
-  /** Into the background Workspace a Window transfer carries: the only
-   *  Surface may leave, and nothing follows it. */
-  hop?: boolean;
-}
 
 /** One coordinator for GUI and dor. Preparation and consent change no membership;
  * after the last await, departure, adoption and both records' publication run
- * in one synchronous step, reversible until both Walls finish. */
-export async function moveSurface(id: string, request: Omit<MoveSurfaceRequest, 'surface' | 'workspace'>, gui = false, leg: MoveLeg = {}): Promise<MoveSurfaceResponse | null> {
+ * in one synchronous step, reversible until both Walls finish. `hop`: the leg into the
+ * background Workspace a Window transfer carries, which the only Surface may take and nothing follows. */
+export async function moveSurface(id: string, request: Omit<MoveSurfaceRequest, 'surface' | 'workspace'>, gui = false, hop = false): Promise<MoveSurfaceResponse | null> {
   // A move still awaiting its consent is answered no and released here.
   const isCurrent = cancelPendingConfirmation();
   if (moving) throw new Error('Another Surface move is in progress');
@@ -74,7 +69,7 @@ export async function moveSurface(id: string, request: Omit<MoveSurfaceRequest, 
   const resolved = 'workspace' in destination ? resolveWorkspaceRef(destination.workspace) : null;
   if (resolved && !resolved.ok) throw new Error(resolved.message);
   let targetId = resolved?.ok ? resolved.id : null;
-  const refusal = surfaceMoveRefusal(owner, targetId ? { workspace: targetId } : { new: true }, leg.hop);
+  const refusal = surfaceMoveRefusal(owner, targetId ? { workspace: targetId } : { new: true }, hop);
   if (refusal) throw new Error(refusal);
   const source = owner!;
   const toNew = !targetId;
@@ -82,7 +77,7 @@ export async function moveSurface(id: string, request: Omit<MoveSurfaceRequest, 
   /** Rechecked after every await: either Wall may close or remount meanwhile. */
   const checkEndpoints = () => {
     if (!hasWorkspace(source.workspaceId) || getWallHandle(source.workspaceId) !== source) throw new Error('The source Surface is no longer available');
-    if (toNew && !leg.hop && source.surfaceIds().length <= 1) throw new Error('The only Surface is already in its own Workspace');
+    if (toNew && !hop && source.surfaceIds().length <= 1) throw new Error('The only Surface is already in its own Workspace');
     if (targetId && (!hasWorkspace(targetId) || !target?.canMoveSurfaces || getWallHandle(targetId) !== target)) throw new Error('The destination Workspace is unavailable');
   };
   checkEndpoints();
@@ -167,7 +162,7 @@ export async function moveSurface(id: string, request: Omit<MoveSurfaceRequest, 
     const sourceEmpty = source.surfaceIds().length === 0 && !keepSource;
     flushSync(() => {
       if (sourceEmpty) discardWorkspace(source.workspaceId);
-      if ((gui && !leg.hop) || request.focus) {
+      if ((gui && !hop) || request.focus) {
         setActiveWorkspace(targetId!);
         receiver.focusSurface(id, gui);
       } else if (sourceEmpty && activeBefore === source.workspaceId) {
@@ -216,7 +211,7 @@ export function requestSurfaceMoveToWindow(id: string, toWindow: string, workspa
   void (async () => {
     const platform = getPlatformOrNull();
     if (!from || !platform?.transferWorkspace) throw new Error('This host has one window');
-    const moved = await moveSurface(id, { destination: { new: true }, focus: false, dangerouslyDestroyIframePageState: false }, true, { hop: true });
+    const moved = await moveSurface(id, { destination: { new: true }, focus: false, dangerouslyDestroyIframePageState: false }, true, true);
     if (!moved) return;
     hop = moved.workspaceId;
     try {
