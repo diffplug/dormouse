@@ -187,11 +187,16 @@ export function labelsAbove(weeks: RecallWeek[]): boolean[] {
 }
 
 /**
- * The x axis: the first week, then each week with a point. A 30-day window
- * spans at most six weeks, and six labels fit one row at a phone's width.
+ * The x axis: the first week, then each week with a point, the month named
+ * only where it changes ("Oct 12", "19", "Nov 2"). A 30-day window spans at
+ * most six weeks, and six such labels fit one row at a phone's width.
  */
-export function weekTicks(weeks: RecallWeek[]): { start: string; index: number }[] {
-  return weeks.flatMap((week, index) => (index === 0 || weekLabel(week) !== null ? [{ start: week.start, index }] : []));
+export function weekTicks(weeks: RecallWeek[]): { start: string; index: number; label: string }[] {
+  const ticks = weeks.flatMap((week, index) => (index === 0 || weekLabel(week) !== null ? [{ start: week.start, index }] : []));
+  return ticks.map((tick, i) => ({
+    ...tick,
+    label: i > 0 && ticks[i - 1].start.slice(5, 7) === tick.start.slice(5, 7) ? String(Number(tick.start.slice(8, 10))) : dayOf(tick.start),
+  }));
 }
 
 const EXTERNAL = { target: "_blank", rel: "noopener noreferrer" } as const;
@@ -245,7 +250,7 @@ function SeriesMarker({ series, cx, cy, r }: { series: Series; cx: number; cy: n
 /** The legend, shown once any week has a second-opinion point: identity is never color alone. */
 function RecallLegend() {
   return (
-    <ul aria-label="Lines" className={`mt-4 flex flex-wrap gap-x-4 gap-y-1 text-sm ${CARD_MUTED_TEXT_CLASS}`}>
+    <ul aria-label="Lines" className={`mt-4 flex flex-wrap gap-x-5 gap-y-1 ${CARD_MUTED_TEXT_CLASS}`}>
       {(Object.keys(SERIES) as Series[]).map((series) => (
         <li key={series} className="flex items-center gap-1.5">
           <SeriesSwatch series={series} />
@@ -267,15 +272,15 @@ function RecallGraph({ weeks }: { weeks: RecallWeek[] }) {
   ];
   const above = labelsAbove(weeks);
   return (
-    <div className="mt-4 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 text-sm">
-      <div aria-hidden="true" className={`relative my-6 h-36 w-10 font-mono ${CARD_MUTED_TEXT_CLASS}`}>
+    <div className="mt-4 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3">
+      <div aria-hidden="true" className={`relative my-8 h-44 w-12 font-mono ${CARD_MUTED_TEXT_CLASS}`}>
         {GRID.map((pct) => (
           <span key={pct} className="absolute right-0 -translate-y-1/2" style={{ top: `${100 - pct}%` }}>
             {pct}%
           </span>
         ))}
       </div>
-      <div className="relative my-6 h-36">
+      <div className="relative my-8 h-44">
         {GRID.map((pct) => (
           <div
             key={pct}
@@ -378,14 +383,14 @@ function RecallGraph({ weeks }: { weeks: RecallWeek[] }) {
         </ol>
       </div>
       <div />
-      <div aria-hidden="true" className={`relative h-5 font-mono ${CARD_MUTED_TEXT_CLASS}`}>
-        {weekTicks(weeks).map(({ start, index }) => (
+      <div aria-hidden="true" className={`relative h-7 font-mono ${CARD_MUTED_TEXT_CLASS}`}>
+        {weekTicks(weeks).map(({ start, index, label }) => (
           <span
             key={start}
             className="absolute top-0 -translate-x-1/2 whitespace-nowrap"
             style={{ left: `${x(index)}%` }}
           >
-            {dayOf(start)}
+            {label}
           </span>
         ))}
       </div>
