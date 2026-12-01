@@ -24,9 +24,10 @@ export type PhoneUrlProbe = (host: string, port: number) => Promise<boolean>;
 const probeTcp: PhoneUrlProbe = (host, port) => tcpAccepts(host, port, PROBE_TIMEOUT_MS);
 
 /**
- * Where a phone can open `url`: unchanged off this machine, else one URL on
- * each of `addresses`, a refused one carrying why. Never empty: with nowhere
- * to send it, the one entry is `url` refused.
+ * Where a phone can open `url`: unchanged off this machine, else one URL per
+ * interface of `addresses`, on its first address that answers, or its first
+ * address refused with why. Never empty: with nowhere to send it, the one
+ * entry is `url` refused.
  */
 export async function phoneUrls(url: string, addresses: readonly AllowedAddress[], probe = probeTcp): Promise<PhoneUrl[]> {
   const href = pushUrl(url);
@@ -36,10 +37,15 @@ export async function phoneUrls(url: string, addresses: readonly AllowedAddress[
   if (!isLoopbackHostname(parsed.hostname) && parsed.hostname !== '0.0.0.0' && parsed.hostname !== '[::]') return [{ url: href }];
   if (addresses.length === 0) return [{ url: href, refusal: PHONE_URL_REFUSALS.noNetwork }];
   const port = Number(parsed.port) || (parsed.protocol === 'https:' ? 443 : 80);
-  return Promise.all(addresses.map(async ({ address, label }) => {
+  const probed = await Promise.all(addresses.map(async ({ id, address, label }) => {
     const target = new URL(parsed);
     target.hostname = address.includes(':') ? `[${address}]` : address;
     const answers = await probe(address, port);
-    return { url: target.href, network: label, ...(answers ? {} : { refusal: PHONE_URL_REFUSALS.loopbackOnly(target.host) }) };
+    return { id, answers, url: { url: target.href, network: label, ...(answers ? {} : { refusal: PHONE_URL_REFUSALS.loopbackOnly(target.host) }) } };
   }));
+  const ids = [...new Set(probed.map(({ id }) => id))];
+  return ids.map((id) => {
+    const own = probed.filter((entry) => entry.id === id);
+    return (own.find(({ answers }) => answers) ?? own[0]!).url;
+  });
 }

@@ -35,6 +35,17 @@ describe('phoneUrls', () => {
     expect(probes).toEqual(['192.168.1.5:5173', 'fd7a:115c:a1e0::5:5173']);
   });
 
+  it('offers one URL per network, on its first address that answers', async () => {
+    const v4 = { id: 'utun4', address: '100.101.102.103', label: 'Tailscale' };
+    const v6 = { ...TAILNET, id: 'utun4' };
+    expect(await phoneUrls('http://[::1]:5173/', [v4, v6], prober([v6.address]).probe)).toEqual([
+      { url: 'http://[fd7a:115c:a1e0::5]:5173/', network: 'Tailscale' },
+    ]);
+    expect(await phoneUrls('http://[::1]:5173/', [v4, v6], prober([]).probe)).toEqual([
+      { url: 'http://100.101.102.103:5173/', network: 'Tailscale', refusal: PHONE_URL_REFUSALS.loopbackOnly('100.101.102.103:5173') },
+    ]);
+  });
+
   it('refuses an address nothing answers on, as a server on loopback alone', async () => {
     expect(await phoneUrls('http://localhost:3000/', [WIFI], prober([]).probe)).toEqual([
       { url: 'http://192.168.1.5:3000/', network: 'Local network', refusal: PHONE_URL_REFUSALS.loopbackOnly('192.168.1.5:3000') },
