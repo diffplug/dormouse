@@ -44,6 +44,7 @@ ESC ] 367 ; <verb> ; <json> BEL
 - `<verb>` is `serve`, `state`, `open`, or `dehydrate`.
 - `<json>` is one JSON object of at most 4,096 characters, with `"v": 1`. `serve` alone may omit `v`. A host ignores a message whose `v` it does not speak.
 - A host consumes every `OSC 367` sequence, including malformed ones and verbs it does not know, shows none of it, and never replies.
+- No other terminal uses the number. The published sequence lists of xterm, iTerm2, WezTerm, ConEmu, mintty and DomTerm, and the terminfo.dev table, were read in 2026-12; none assigns `OSC 367`, and the nearest is mintty's `OSC 440`. A terminal that is not a host ignores it, as terminals do every `OSC` they do not know.
 
 Terminal output is not trusted. A file printed with `cat`, or a program on another machine, can write these bytes too. A host must act on a message only when it comes from the output of a command the host itself started as a Tool, while that command is running. It must treat every field as untrusted text: bound it, drop control characters, and never let a path name another machine.
 
@@ -149,5 +150,4 @@ A host that types a Tool's command into a running shell puts `dortool` on the `P
 
 ## Open questions
 
-- **The number.** `OSC 367` has not been checked against the private ranges other terminals use. It will be before 0.1.
 - **Running `dortool` on Windows.** A program cannot safely start a `.cmd` file directly, so "a `dortool` on `PATH`" needs a second rule there: a real executable, or one variable naming the command.
