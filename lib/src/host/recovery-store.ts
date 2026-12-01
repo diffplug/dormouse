@@ -53,6 +53,12 @@ export interface RecoveryStore {
   beginCapture(): void;
   /** Merge one detected invocation and persist immediately. */
   record(id: string, command: string): void;
+  /**
+   * A live `OSC 7577` record changed: a command to keep, or null to drop it.
+   * Persisted immediately, so a host that dies without a teardown still leaves
+   * it for the next cold start. `beginCapture` keeps reports.
+   */
+  report(id: string, command: string | null): void;
   /** Claim the commands belonging to `paneIds`, removing each as it is handed out. */
   take(paneIds: Iterable<string>): Record<string, string>;
   /** Whether a write survives this process. `false` is the no-directory store. */
@@ -73,15 +79,37 @@ export function createRecoveryStore(dir?: string, opts: { log?: RecoveryLog } = 
     log.error('[recovery] no state directory; agent recovery will not survive this process');
   }
 
-  // What this process has captured. Also the memory-only store's whole content.
+  // What this process captured at teardown, and what its programs reported live
+  // (`OSC 7577`). Together, the memory-only store's whole content; a capture
+  // wins over a report for the same id.
   let captured: Record<string, string> = noCommands();
+  const reported: Record<string, string> = noCommands();
   let clearedThisProcess = false;
-  // What is left of the record on disk, once read. `null` until the first `take`.
+  // What is left of the previous run's record, once read. `null` until this
+  // process first takes or writes.
   let unclaimed: Record<string, string> | null = null;
+
+  const current = (): Record<string, string> => Object.assign(noCommands(), reported, captured);
+
+  // Before this process first writes the name, so nothing overwrites an unclaimed record.
+  const claimPrevious = (): Record<string, string> => {
+    unclaimed ??= file ? readAndClearRecord(file, log) : current();
+    return unclaimed;
+  };
 
   const persist = (): void => {
     if (!file) return;
-    const payload: PersistedRecovery = { createdAt: Date.now(), commands: captured };
+    claimPrevious();
+    const commands = current();
+    if (Object.keys(commands).length === 0) {
+      try {
+        fs.rmSync(file, { force: true });
+      } catch (err) {
+        log.error(`[recovery] could not clear the record: ${String(err)}`);
+      }
+      return;
+    }
+    const payload: PersistedRecovery = { createdAt: Date.now(), commands };
     // Per-write name, never a fixed `${file}.tmp`: two hosts sharing this
     // directory would otherwise rename each other's half-written temp over the
     // record. The `finally` is what keeps a failed write from leaving one behind.
@@ -110,14 +138,11 @@ export function createRecoveryStore(dir?: string, opts: { log?: RecoveryLog } = 
       // must not leave the last one sitting there — otherwise a run that restores
       // nothing carries the record forward and a much later restore auto-runs a
       // week-old invocation unprompted. `record` re-creates it the moment
-      // anything is detected.
+      // anything is detected. Live reports stay: a quit captures one Window at a
+      // time, and a walk cut short must not lose a later Window's. Each leaves
+      // when its PTY dies, or when a capture finds its owner gone.
       captured = noCommands();
-      if (!file) return;
-      try {
-        fs.rmSync(file, { force: true });
-      } catch (err) {
-        log.error(`[recovery] could not clear the previous record: ${String(err)}`);
-      }
+      persist();
     },
 
     record(id: string, command: string): void {
@@ -128,19 +153,26 @@ export function createRecoveryStore(dir?: string, opts: { log?: RecoveryLog } = 
       persist();
     },
 
+    report(id: string, command: string | null): void {
+      if ((reported[id] ?? null) === command) return;
+      if (command === null) delete reported[id];
+      else reported[id] = command;
+      persist();
+    },
+
     take(paneIds: Iterable<string>): Record<string, string> {
-      unclaimed ??= file ? readAndClearRecord(file, log) : captured;
+      const remaining = claimPrevious();
       const claimed: Record<string, string> = noCommands();
       for (const id of paneIds) {
-        const command = unclaimed[id];
+        const command = remaining[id];
         if (command === undefined) continue;
         claimed[id] = command;
         // Entries leave the map as they are claimed, so no id is ever handed out
         // twice — a second container claiming its share sees only the remainder.
-        delete unclaimed[id];
+        delete remaining[id];
       }
       log.info(`[recovery] handing ${Object.keys(claimed).length} command(s) to a cold restore`
-        + ` (${Object.keys(unclaimed).length} unclaimed)`);
+        + ` (${Object.keys(remaining).length} unclaimed)`);
       return claimed;
     },
   };

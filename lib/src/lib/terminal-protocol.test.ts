@@ -1030,6 +1030,21 @@ function reduceSemanticEvents(events: TerminalSemanticEvent[]) {
   return state;
 }
 
+describe('OSC 7577', () => {
+  const parse = (text: string) => new TerminalProtocolParser().process(text);
+
+  it('surfaces the body unverified and consumes the sequence', () => {
+    const result = parse('a\x1b]7577;pid=1:time=2:clear=1:mac=00\x07b');
+    expect(result.visibleData).toBe('ab');
+    expect(result.events).toEqual([{ kind: 'programResume', body: 'pid=1:time=2:clear=1:mac=00' }]);
+  });
+
+  it('consumes an empty or oversized report without an event', () => {
+    expect(parse('a\x1b]7577\x1b\\b')).toMatchObject({ visibleData: 'ab', events: [] });
+    expect(parse(`a\x1b]7577;${'x'.repeat(4097)}\x1b\\b`)).toMatchObject({ visibleData: 'ab', events: [] });
+  });
+});
+
 describe('OSC 7501', () => {
   const b64 = (text: string) => Buffer.from(text, 'utf8').toString('base64');
   const report = (body: string, st = '\x1b\\') => new TerminalProtocolParser().process(`a\x1b]7501;${body}${st}b`);

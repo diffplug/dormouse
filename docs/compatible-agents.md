@@ -3,7 +3,7 @@
 > - See `docs/specs/glossary.md` for Surface, Session, Pane, resume, and restore vocabulary.
 > - Owns the public agent guide and shared agent capture, recovery records, detection, and cold-restore execution. Host shutdown ordering and target selection belong to `docs/specs/vscode.md` and `docs/specs/standalone.md`; program status and alerts belong to `docs/specs/alert.md`.
 
-Dormouse runs CLI agents in ordinary terminal panes. For the agents below, it can also save the conversation's resume command during an orderly shutdown and reopen that conversation on the next start.
+Dormouse runs CLI agents in ordinary terminal panes. For the agents below, it can also save the conversation's resume command, as the agent reports it or during an orderly shutdown, and reopen that conversation on the next start.
 
 ## Supported agents
 
@@ -32,6 +32,8 @@ During an orderly app shutdown or VS Code window reload, Dormouse interrupts run
 The agent restores its saved conversation. This does not automatically resubmit a prompt or restart the interrupted task. The agent must remain installed and its conversation must still be available. Its own authentication or permission prompts may appear.
 
 Recovery requires a fresh exit hint followed by a separator, such as a newline. An empty conversation may produce none. Muse produces none when shutdown catches a turn before its first output, because its exit then takes more `^C` presses than capture sends. A crash or force-quit can prevent capture, and a conversation you already exited before Dormouse shuts down is not recovered from old terminal output. In these cases, use the agent's own conversation history. Standalone window reloads keep the live terminal processes, so those conversations keep running without this recovery step.
+
+An agent that reports its resume command over `OSC 7577`, the Program Resume Protocol, needs no exit hint: Dormouse saves the command the moment the agent reports it, leaves that pane uninterrupted at shutdown, and restores it after a crash or force-quit too. Dormouse gives each terminal its own `OSC7577_TOKEN` and keeps only a report signed with it that names one of the resume commands above, without further flags. An agent that does not report is recovered from its exit hint as before.
 
 ### Agent status
 
@@ -81,10 +83,21 @@ Open a **draft pull request** with the entry, fixture, documentation, and verifi
 
 ## Recovery contract (maintainers)
 
+### Program resume reports
+
+`OSC 7577`, Program Resume Protocol rev 0.5 (superlogical.com/rex/docs/build/program-resume), read only by the host that owns the PTY; the token checks in it are `docs/specs/security-local.md` -> "Terminal output".
+
+- **Must issue every PTY spawn a fresh `OSC7577_TOKEN`** from `ProgramResume.spawned`, in the spawn's environment, and drop the previous generation's record with it.
+- **Must keep one record per Surface: the latest accepted report's agent command and its owner pid.** A report is ignored, changing nothing, when its mac fails, its `time` is more than 60 seconds off this clock, or it is older than the last one accepted from that pid. A signed report that breaks the grammar, names a `need` this host lacks, clears from the owner, or names any command `agentResumeCommand` refuses — another program, an extra flag — drops the owner's record; a report from a pid that is not running keeps nothing.
+- **Must drop the record when the PTY exits, is killed, or is reaped, or when a capture finds its owner gone**, and report every change to the recovery store at once.
+- **Never resume a report's `cwd`**: a cold restore starts in the pane's saved directory, as for a captured hint.
+
+Source of truth: `createProgramResume` in `lib/src/host/program-resume.ts`, fed by `onResumeReport` in `lib/src/host/owner-pty.ts`; pinned by `lib/src/host/program-resume.test.ts`.
+
 ### Capture
 
 - **Must use the shared `captureAgentRecovery` machine in both hosts.**
-- **Must capture before killing the target PTYs**, within the host's bounded teardown. Each host owns the target scope; interrupt every live PTY within it, regardless of recognized command, and exclude exited PTYs. (rationale)
+- **Must capture before killing the target PTYs**, within the host's bounded teardown. Each host owns the target scope; record each live PTY whose report names a command from a still-running owner without pressing it, interrupt every other live PTY within it, regardless of recognized command, and exclude exited PTYs. (rationale)
 - **Must write one `^C` into each target PTY per interrupt call, never signal it.** The shared machine alone decides every further press. Host interrupts must settle within their timeout. (rationale)
 - **Never press a pane a third time unless it asked (`Ctrl+C again`) since its latest press, nor a fourth time.** (rationale)
 - **Never finish early on quiet or replace the retry gates with a blanket second press.** (rationale)
@@ -109,7 +122,8 @@ Source of truth: `detectResumeCommand` / `normalizeResumeCommand` in `lib/src/li
 ### Recovery record
 
 - **Must keep one rebuilt invocation per Surface in a host-owned, single-use record outside the persisted Session.** The renderer save path never derives or writes it. (rationale)
-- **Must call `beginCapture` before capture can return early.** The first call per host process clears the previous record; subsequent calls merge, preserving captures from other Windows. **Each host process must have a directory of its own.** (rationale)
+- **Must call `beginCapture` before capture can return early.** The first call per host process clears the previous record but keeps live reports, so a quit cut short loses no later Window's; subsequent calls merge, preserving captures from other Windows. **Each host process must have a directory of its own.** (rationale)
+- **Must persist each live report change at once**, so a host that dies without a teardown leaves its reports for the next cold start, and claim the previous record into memory before this process first writes the name.
 - **Must persist every detection synchronously through `createRecoveryStore`**, using `recovery.json` in the host-selected directory, a temporary file with mode `0600` on Unix, and atomic rename. Windows storage permissions follow `docs/specs/security-local.md` -> "Persisted state". A failed write must not throw through teardown. Without a directory the store is memory-only.
 - **Must take the durable record off its name on the first claim, renaming it to a per-claim name, then read and remove that**, including on parse failure; never read it and then unlink it by name; if the rename fails, ignore it. After claiming, discard a record whose `createdAt` is not a finite number or is older than 7 days. Within the process, each container claims only its saved pane ids, and each entry is handed out once. (rationale)
 - **Must deliver claimed commands out of band on boot through `PlatformAdapter.getRecoveryCommands()`**; adapters whose hosts capture nothing may omit it. Only cold restore consumes these commands for execution; live resume never executes them.
@@ -118,7 +132,7 @@ Source of truth: `createRecoveryStore` in `lib/src/host/recovery-store.ts`; `Pla
 
 ### Cold restore
 
-- **Must automatically run a captured command on the next cold restore**, without a confirmation prompt, only while both detection validation and post-interrupt provenance hold. Weakening either requires restoring a confirmation gate. (rationale)
+- **Must automatically run a captured command on the next cold restore**, without a confirmation prompt, only while both detection validation and provenance hold: output after the interrupt, or a report signed with the pane's token. Weakening either requires restoring a confirmation gate. (rationale)
 - The stored invocation is revalidated with `normalizeResumeCommand` before it is typed, a rule `docs/specs/security-local.md` -> "Terminal output" owns.
 - **Must wait for the fresh shell's prompt before typing, with a best-effort write after a bounded wait if no prompt is detected.** Stop without typing if the Session disappears or exits. Command-state seeding follows `docs/specs/terminal-state.md` → Supported OSC Inputs; the passive notice follows `docs/specs/layout.md` → Agent resume on cold restore.
 
@@ -129,3 +143,22 @@ Source of truth: `restoreSession` in `lib/src/lib/session-restore.ts`; `restoreT
 **Scope: agent-startup-opt-out**
 
 If automatic agent startup becomes disruptive, expose an opt-out setting while retaining prompt-free recovery for users who enable it.
+
+**Scope: program-resume**
+
+What remains of the Program Resume Protocol, in staged order:
+
+1. Retire an agent's exit-hint capture once its released versions report natively; the registry entry stays as the allowlist reports are checked against. The shared scan goes only once every agent reports and step 2 covers a report with extra flags, which falls back to the exit hint until then.
+2. Offer, behind a confirmation, any other program's report and an agent's report carrying extra flags.
+3. Honor a report's `cwd`, skipping a record whose directory no longer exists.
+4. Track several records per pane by owner, preferring an ancestor's, as the protocol allows.
+
+Native reporting, the ledger for step 1 (checked 2026-11):
+
+| Agent | `OSC 7577` | Upstream |
+| --- | --- | --- |
+| Pi | Reports since 1.7.0, verified on Windows | — |
+| Claude Code | Requested | [anthropics/claude-code#112408](https://github.com/anthropics/claude-code/issues/112408) |
+| Codex | Requested | [openai/codex#64667](https://github.com/openai/codex/issues/64667) |
+| Antigravity | Requested | [google-antigravity/antigravity-cli#1939](https://github.com/google-antigravity/antigravity-cli/issues/1939) |
+| GitHub Copilot, Warp, Cursor, Muse | No request found | — |

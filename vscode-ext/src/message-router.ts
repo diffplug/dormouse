@@ -28,6 +28,7 @@ import type { ToolHostRequest } from '../../lib/src/lib/platform/types';
 import { askBudgetMs, silentAnswers, type AskAnswers } from '../../lib/src/host/remote/service-protocol';
 import { configurePeerLink, remoteNotifyPeerChange } from './peer-link';
 import { createProcessedPtyStreams } from './processed-pty-streams';
+import { programResume } from './session-state';
 import {
   burrowAllowedNetworks,
   burrowNetworkAllowed,
@@ -268,6 +269,7 @@ ptyManager.addCallbacks({
   onExit(id: string, exitCode: number) {
     log.info(`[alert-feed] ${id}: PTY exited`);
     alertManager.onExit(id, exitCode);
+    programResume.forget(id);
     ownerPtyStreams.delete(id);
     for (const listener of processedExitListeners) listener(id, exitCode);
   },
@@ -318,6 +320,7 @@ function getOwnerPtyStream(id: string): OwnerPtyStream {
       onToolEvents: (events) => { for (const listener of toolEventsListeners) listener(id, events); },
       onSemanticEvents: (events) => { for (const listener of semanticEventsListeners) listener(id, events); },
       onClipboardOffer: (text) => { for (const listener of clipboardOfferListeners) listener(id, text); },
+      onResumeReport: (body) => programResume.report(id, body),
       writeResponse: (response) => ptyManager.write(id, response),
       onChunk: (chunk) => { for (const listener of processedDataListeners) listener(id, chunk.data, chunk.textData); },
     });
@@ -602,7 +605,8 @@ export function attachRouter(
         if (!spawnOptions.cwd) {
           spawnOptions.cwd = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
         }
-        ptyManager.spawn(msg.id, spawnOptions);
+        // The host's token, set last so no webview option can name one.
+        ptyManager.spawn(msg.id, { ...spawnOptions, resumeToken: programResume.spawned(msg.id) });
         break;
       }
       case 'pty:cancelInput':
@@ -630,6 +634,7 @@ export function attachRouter(
         release(msg.id);
         // The Session is over: its alert state goes, as a closing panel's does.
         alertManager.remove(msg.id);
+        programResume.forget(msg.id);
         ownerPtyStreams.delete(msg.id);
         ptyManager.kill(msg.id);
         break;

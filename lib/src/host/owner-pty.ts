@@ -44,6 +44,9 @@ export interface OwnerPtyStreamOptions {
   /** An `OSC 52` write, for the renderer's copy editor to offer — never the
    *  clipboard (`docs/specs/mouse-and-clipboard.md` §4.6). */
   onClipboardOffer(text: string): void;
+  /** An unverified `OSC 7577` body, for the host's `ProgramResume`
+   *  (`lib/src/host/program-resume.ts`). Absent where nothing issues tokens. */
+  onResumeReport?(body: string): void;
   /** One chunk of visible output, for the owner's renderer. */
   onChunk(chunk: ProcessedPtyChunk): void;
 }
@@ -78,6 +81,9 @@ export function createOwnerPtyStream(id: string, options: OwnerPtyStreamOptions)
       if (semanticEvents.length > 0) options.onSemanticEvents(semanticEvents);
       for (const response of collectTerminalProtocolResponses(events)) options.writeResponse(response);
       for (const text of collectTerminalClipboardOffers(events)) options.onClipboardOffer(text);
+      if (options.onResumeReport) {
+        for (const event of events) if (event.kind === 'programResume') options.onResumeReport(event.body);
+      }
     },
     onChunk(chunk) {
       if (!chrome && outputPaints(chunk.data)) options.alerts.onData(id);
