@@ -212,8 +212,7 @@ function ShellSpawnNotice({
   return (
     <div
       key={notice.nonce}
-      // Its own width: shrink-to-fit from a centred `left` gets only the room to the right.
-      className="shell-spawn-notice pointer-events-none fixed z-[90] w-max rounded border border-border bg-surface-raised px-2.5 py-1 font-mono text-xs text-foreground shadow-md"
+      className="shell-spawn-notice pointer-events-none fixed z-[90] rounded border border-border bg-surface-raised px-2.5 py-1 font-mono text-xs text-foreground shadow-md"
       style={{
         top: rect.top + 38,
         left: rect.left + rect.width / 2,
