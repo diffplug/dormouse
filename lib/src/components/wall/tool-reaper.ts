@@ -145,9 +145,8 @@ export function rehydrateTool(lath: LathWallEngine, id: string): { command: stri
   if (!command) return null;
   const record = takeToolReap(id);
   // Serving frames only a port of the designated command (Serving).
-  if (command !== params.command || record?.payload) {
-    lath.store.updateParams(id, { command, ...(record?.payload ? { toolRehydrate: { payload: record.payload } } : {}) });
-  }
+  // Only this run's payload: one an earlier run never served is not this one's.
+  lath.store.updateParams(id, { command, toolRehydrate: record?.payload ? { payload: record.payload } : undefined });
   const fallbackCwd = typeof params.cwd === 'string' ? params.cwd : null;
   const cwd = record?.cwd ?? getTerminalPaneState(id).cwd?.path ?? fallbackCwd;
   rehydrateTerminal(id, { cwd, shell: shell?.shell, args: shell?.args, command, alert: record?.alert });

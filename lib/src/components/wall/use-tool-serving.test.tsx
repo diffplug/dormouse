@@ -159,6 +159,30 @@ describe('port: announced', () => {
     expect(state.params.toolFirstLoad).toBeUndefined();
   });
 
+  it('keeps a held state for the run that starts next, and drops it once that run ends without serving', async () => {
+    const held = { payload: '{"v":1,"state":1}' };
+    currentCommand = null;
+    const { state } = await run({ ...announced, toolRehydrate: held }, [[]]);
+    // No run yet: held for the one about to start.
+    await act(async () => { await vi.advanceTimersByTimeAsync(POLL_MS); });
+    expect(state.params.toolRehydrate).toMatchObject(held);
+    currentCommand = 'x';
+    await act(async () => { await vi.advanceTimersByTimeAsync(POLL_MS); });
+    expect(state.params.toolRehydrate).toMatchObject(held);
+    // The run that claimed it ends without ever serving a page.
+    currentCommand = null;
+    await act(async () => { await vi.advanceTimersByTimeAsync(POLL_MS); });
+    expect(state.params.toolRehydrate).toBeUndefined();
+  });
+
+  it('drops a held state when the host replaces the run that claimed it', async () => {
+    const { state } = await run({ ...announced, toolRehydrate: { fragment: 'h' } }, [[]]);
+    expect(state.params.toolRehydrate).toMatchObject({ fragment: 'h' });
+    runId += 1;
+    await act(async () => { await vi.advanceTimersByTimeAsync(POLL_MS); });
+    expect(state.params.toolRehydrate).toBeUndefined();
+  });
+
   it('opens a run with nothing held at its bare URL', async () => {
     recordToolAnnounce('tool-1', { port: 6006, path: '/cap/view', name: null, key: null, dehydrate: true, persist: null });
     const { state } = await run(announced, [[tcp(6006)]]);

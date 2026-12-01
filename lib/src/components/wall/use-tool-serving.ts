@@ -166,6 +166,13 @@ export function useToolServing({
         observedRuns.current.set(leaf.id, runId);
         const running = run !== null && isReportedCommandLine(run.rawCommandLine, leaf.params.command);
         const announce = running ? getToolAnnounce(leaf.id) : null;
+        // A held state is for the run that starts next: that run claims it, and
+        // once it is gone without serving (a Tool with no page), nothing keeps it.
+        const held = leaf.params.toolRehydrate as { run?: unknown } | undefined;
+        if (held && typeof held === 'object') {
+          if (held.run === undefined) { if (running) lath.store.updateParams(leaf.id, { toolRehydrate: { ...held, run: runId } }); }
+          else if (!running || held.run !== runId) lath.store.updateParams(leaf.id, { toolRehydrate: undefined });
+        }
 
         // A runtime re-key re-labels this Surface and nothing else — it never
         // dedupes (docs/specs/dor-tool.md -> Identity and dedupe). The
