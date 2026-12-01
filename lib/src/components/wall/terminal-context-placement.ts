@@ -28,8 +28,10 @@ export function cursorHalfSide(buffer: { baseY: number; cursorY: number; viewpor
 }
 
 /** Bounds are in Wall coordinates. Overlays may cover peers, never resize them.
- *  `avoid` is never the automatic choice; `preferred` still takes it, and it stays available. */
-export function placeTerminalContext(wall: Rect, source: Rect, multiPane: boolean, preferred?: ContextSide, fallback: ContextSide = 'top', avoid?: ContextSide): ContextPlacement {
+ *  `avoid` is never the automatic choice; `preferred` still takes it, and it stays available.
+ *  `yields`: `preferred` is a covered half kept on its own, which gives way to a side beside
+ *  the source once one fits. */
+export function placeTerminalContext(wall: Rect, source: Rect, multiPane: boolean, preferred?: ContextSide, fallback: ContextSide = 'top', avoid?: ContextSide, yields = false): ContextPlacement {
   const right = wall.x + wall.width;
   const bottom = wall.y + wall.height;
   const candidates = !multiPane ? [] : SIDES.map(side => {
@@ -49,8 +51,8 @@ export function placeTerminalContext(wall: Rect, source: Rect, multiPane: boolea
   // Above and below are always on offer: where no panel fits beside the source there, the
   // context covers that half of it, so every placement can be left the way it came.
   const available = SIDES.filter(side => coversHalf(side) || candidates.some(candidate => candidate.side === side));
-  const chosen = candidates.find(candidate => candidate.side === preferred)
-    ?? (coversHalf(preferred) ? undefined : candidates.reduce<typeof candidates[number] | undefined>((best, candidate) => candidate.side !== avoid && (!best || candidate.rect.width * candidate.rect.height > best.rect.width * best.rect.height) ? candidate : best, undefined));
+  const best = candidates.reduce<typeof candidates[number] | undefined>((best, candidate) => candidate.side !== avoid && (!best || candidate.rect.width * candidate.rect.height > best.rect.width * best.rect.height) ? candidate : best, undefined);
+  const chosen = (yields ? best : undefined) ?? candidates.find(candidate => candidate.side === preferred) ?? (coversHalf(preferred) ? undefined : best);
   if (chosen) return { ...chosen, available, anchor: chosen.side === 'top' ? 'bottom' : 'top' };
 
   // Cover the source's half on its own edges, as adjacent panels align with theirs.
