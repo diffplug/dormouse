@@ -145,7 +145,7 @@ The reader's editor theme is the ground (`useDocsThemedBody` adds `docs-themed` 
 **Key Characteristics:**
 
 - The docs theme as ground, picked in the shared theme control with the theme store off.
-- Ubuntu Sans Mono display over Ubuntu Sans body, Ubuntu Mono for code, weight 400 only, bundled from `@fontsource`.
+- Ubuntu Sans Mono display over Ubuntu Sans body, Ubuntu Mono for code, all set at 400, bundled from `@fontsource`.
 - One 33rem column; the signed-in account adds the docs' left rail of its sections; hairline section rules; dashed checklist rows.
 - Outlined controls in the display face, 44px minimum, fields at 16px.
 - The computer id drawn as the app's door.
@@ -159,7 +159,7 @@ Every color is a shared variable from `lib/src/site/site.css`, repainted per the
 ### Primary
 
 - **Docs Accent** (`--docs-accent`): links, the primary outline and its label, text buttons, the drawn check, hover borders and labels on neutral buttons, focused field borders, button focus outlines, the caret, and (at 35%) the selection, the last two set in `hosted/src/index.css`.
-- **Caramel** (`--color-caramel`): the wordmark and header nav hover, owned by `SiteHeader`; unchanged by any theme.
+- **Caramel** (`--color-caramel`): the wordmark and header nav hover, owned by `SiteHeader`, and the plan cards' founding card (its edge, glow, sparkle, and sold seats); unchanged by any theme.
 
 ### Neutral
 
@@ -240,5 +240,5 @@ Controls and fields carry `rounded-md`; notices and the dialog `rounded-xl` from
 
 - **Don't** load remote fonts, offer the theme store, or make any third-party request.
 - **Don't** add font weights, filled buttons, or shadows on page content, beyond the plan cards' founding card (shared with the website): its filled action and its caramel edge and glow (`founding-glow` in `lib/src/site/site.css`).
-- **Don't** use caramel for anything but the wordmark and header nav.
+- **Don't** use caramel for anything but the wordmark, the header nav, and the founding card.
 - **Don't** fall back to the app's `--vscode-sideBar-*` or list-selection tokens; Hosted's ground is the docs-themed editor pair.

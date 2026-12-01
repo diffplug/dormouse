@@ -9,13 +9,13 @@ import { CheckIcon, SparkleIcon } from "@phosphor-icons/react";
 import {
   ACCENT_TEXT_CLASS,
   ACTION_CLASS,
+  CARD_BASE_CLASS,
   CARD_CLASS,
   CARD_MUTED_TEXT_CLASS,
   DASHED_ROW_CLASS,
   LINK_CLASS,
   siteButton,
 } from "dormouse-lib/site/docs-tokens";
-import tinyIconUrl from "../assets/icon-tiny-dark.png";
 import type { Cohort, Founder, Founders } from "../lib/hosted-cohorts";
 import {
   FOUNDING_COHORT_SIZE,
@@ -26,6 +26,7 @@ import {
   type Tier,
 } from "../lib/hosted-pricing";
 import { POCKET_PLAYGROUND_PATH } from "../lib/playground-routing";
+import { PEEK_EASE, PEEK_MOUSE_BASE, PEEK_MOUSE_SRC, PEEK_MOUSE_TOP_LEFT, PEEK_MOUSE_TOP_RIGHT } from "./peek";
 import { sitePath } from "../lib/site-meta";
 
 /** What a plan buys, one ticked line each. */
@@ -80,7 +81,7 @@ function PlanCard({
   footnote: string;
 }) {
   return (
-    <div className={`flex flex-col ${lead ? "founding-glow rounded-xl p-5 sm:p-6" : CARD_CLASS}`}>
+    <div className={`flex flex-col ${lead ? `${CARD_BASE_CLASS} founding-glow` : CARD_CLASS}`}>
       <h3 className="flex items-center gap-2 font-display text-2xl leading-none">
         {name}
         {lead ? <SparkleIcon size={20} weight="fill" aria-hidden="true" className="text-[var(--color-caramel)]" /> : null}
@@ -114,35 +115,26 @@ function Price({ tier }: { tier: Pick<Tier, "price" | "per" | "listPrice"> }) {
 export type Buy = { onBuy: (tier: Tier) => void; href: (tier: Tier) => string | null };
 
 /**
- * The homepage download buttons' peek (`DownloadButton` in
- * website/src/pages/Home.tsx): on hover or focus the face tips on one top
- * corner and a dormouse looks out from behind the other. `dance` is the
- * founding button's: the face stays level and two dormice come up, one at
- * each corner, and dance (`dormouse-dance` in lib/src/site/site.css) while
- * the pointer stays. The face is painted opaque in the card's own tint, so a
- * mouse stays hidden until it peeks; all of it holds still for readers who
- * ask for less motion.
+ * Which dormice peek from behind a buy or download button (./peek.ts): one
+ * at a top corner, or for founding a chorus line of twelve shoulder to
+ * shoulder across the top, rising higher over a level face and dancing
+ * (`dormouse-dance` in lib/src/site/site.css) each a beat behind its
+ * neighbour, so a wave runs along it.
  */
-const LIFT = "group-hover:-translate-y-4 group-focus-visible:-translate-y-4";
-// Over a level face the dancers rise further, so their heads clear the edge, not just their ears.
-const DANCE = "group-hover:-translate-y-6 group-focus-visible:-translate-y-6 group-hover:animate-[dormouse-dance_0.6s_ease-in-out_infinite] motion-reduce:group-hover:animate-none";
-const AT_LEFT = "left-3 -rotate-6 group-hover:-rotate-12 group-focus-visible:-rotate-12 motion-reduce:group-hover:-rotate-6 motion-reduce:group-focus-visible:-rotate-6";
-const AT_RIGHT = "right-3 rotate-6 group-hover:rotate-12 group-focus-visible:rotate-12 motion-reduce:group-hover:rotate-6 motion-reduce:group-focus-visible:rotate-6";
-/** The founding button's chorus line: shoulder to shoulder across its top, each a beat behind its neighbour, so a wave runs along it. */
 const DANCERS = 12;
 type Mouse = { className: string; style?: CSSProperties };
 const PEEK: Record<"left" | "right" | "dance", { face: string; mice: Mouse[] }> = {
-  left: { face: "origin-top-right group-hover:-rotate-[1.5deg] group-focus-visible:-rotate-[1.5deg]", mice: [{ className: `${AT_LEFT} ${LIFT}` }] },
-  right: { face: "origin-top-left group-hover:rotate-2 group-focus-visible:rotate-2", mice: [{ className: `${AT_RIGHT} ${LIFT}` }] },
+  left: { face: "origin-top-right group-hover:-rotate-[1.5deg] group-focus-visible:-rotate-[1.5deg]", mice: [{ className: PEEK_MOUSE_TOP_LEFT }] },
+  right: { face: "origin-top-left group-hover:rotate-2 group-focus-visible:rotate-2", mice: [{ className: PEEK_MOUSE_TOP_RIGHT }] },
   dance: {
     face: "",
     mice: Array.from({ length: DANCERS }, (_, i) => ({
-      className: DANCE,
+      className:
+        "top-1.5 group-hover:-translate-y-6 group-focus-visible:-translate-y-6 group-hover:animate-[dormouse-dance_0.6s_ease-in-out_infinite] motion-reduce:group-hover:animate-none",
       style: { left: `calc(${i} * (100% - 1.5rem) / ${DANCERS - 1})`, animationDelay: `${(i - DANCERS) * 0.06}s` },
     })),
   },
 };
-const PEEK_EASE = "transition-transform duration-200 ease-[cubic-bezier(0.25,1,0.5,1)] motion-reduce:transition-none";
 
 /** The class for a link or button that holds a {@link Peek}. */
 const PEEK_HOST_CLASS =
@@ -155,15 +147,15 @@ function Peek({ peek, button, children }: { peek: keyof typeof PEEK; button: str
       {PEEK[peek].mice.map((mouse, i) => (
         <img
           key={i}
-          src={tinyIconUrl}
+          src={PEEK_MOUSE_SRC}
           alt=""
           aria-hidden="true"
-          className={`pointer-events-none absolute top-1.5 z-0 size-6 ${PEEK_EASE} motion-reduce:group-hover:translate-y-0 motion-reduce:group-focus-visible:translate-y-0 ${mouse.className}`}
+          className={`${PEEK_MOUSE_BASE} ${mouse.className}`}
           style={mouse.style}
         />
       ))}
       <span
-        className={`relative z-10 block rounded-md bg-[color-mix(in_srgb,var(--color-text)_4%,var(--color-bg))] ${PEEK_EASE} motion-reduce:group-hover:rotate-0 motion-reduce:group-focus-visible:rotate-0 ${PEEK[peek].face}`}
+        className={`relative z-10 block rounded-md bg-[var(--docs-card-tint)] ${PEEK_EASE} motion-reduce:group-hover:rotate-0 motion-reduce:group-focus-visible:rotate-0 ${PEEK[peek].face}`}
       >
         <span className={button}>{children}</span>
       </span>
@@ -175,9 +167,10 @@ function Peek({ peek, button, children }: { peek: keyof typeof PEEK; button: str
  * "Buy" plus what it buys on the label a screen reader reads, since it hears
  * the buttons out of their cards. A link once checkout is open.
  */
-function BuyButton({ tier, label, buy, lead = false, peek }: { tier: Tier; label: string; buy: Buy; lead?: boolean; peek: keyof typeof PEEK }) {
+function BuyButton({ tier, label, buy, peek }: { tier: Tier; label: string; buy: Buy; peek: keyof typeof PEEK }) {
   const href = buy.href(tier);
-  const face = <Peek peek={peek} button={lead ? siteButton({ tone: "primary" }) : ACTION_CLASS}>{label}</Peek>;
+  // The founding button, the one the dormice dance for, is the row's one filled action.
+  const face = <Peek peek={peek} button={peek === "dance" ? siteButton({ tone: "primary" }) : ACTION_CLASS}>{label}</Peek>;
   return href ? (
     <a href={href} onClick={() => buy.onBuy(tier)} aria-label={`Buy ${tier.name}`} className={PEEK_HOST_CLASS}>
       {face}
@@ -386,7 +379,7 @@ function FoundingCard({ tier, cohort, buy }: { tier: Tier; cohort: Cohort; buy: 
       }
       price={<Price tier={tier} />}
       below="For as long as you stay subscribed"
-      action={<BuyButton tier={tier} label="Become a founder" buy={buy} lead peek="dance" />}
+      action={<BuyButton tier={tier} label="Become a founder" buy={buy} peek="dance" />}
       footnote="30-day refund"
     >
       <Includes

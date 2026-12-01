@@ -20,6 +20,7 @@
 @source ".";
 /* The plan cards, shared with the Hosted page. */
 @source "../../website/src/components/PlanCards.tsx";
+@source "../../website/src/components/peek.ts";
 
 body {
   min-width: 280px;

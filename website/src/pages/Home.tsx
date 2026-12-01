@@ -16,7 +16,7 @@ import posterUrl from "../assets/video-climb-blink-and-stare.webp";
 import videoUrl from "../assets/video-climb-blink-and-stare.mp4";
 import copyPasteVideoUrl from "../assets/video-copy-paste.mp4";
 import visualStudioIconUrl from "../assets/visual-studio-icon.svg";
-import tinyIconUrl from "../assets/icon-tiny-dark.png";
+import { PEEK_MOUSE_BASE, PEEK_MOUSE_SRC, PEEK_MOUSE_TOP_LEFT, PEEK_MOUSE_TOP_RIGHT } from "../components/peek";
 import elevenLabsGrantsUrl from "../assets/elevenlabs-grants.png";
 import standaloneLatest from "@standalone-latest";
 import { prefersReducedMotion } from "dormouse-lib/lib/ui-geometry";
@@ -143,9 +143,6 @@ const DOWNLOAD_BUTTON_VARIANTS = {
  */
 const DOWNLOAD_GRID_CLASS = "grid gap-3 sm:grid-cols-[repeat(2,max-content)_1fr] sm:gap-x-4";
 
-const DOWNLOAD_MOUSE_BASE =
-  "pointer-events-none absolute z-0 size-6 transition-transform duration-200 ease-[cubic-bezier(0.25,1,0.5,1)] motion-reduce:transition-none motion-reduce:group-hover:translate-y-0 motion-reduce:group-focus-visible:translate-y-0";
-
 const PEEK_ROTATION_DEGREES = {
   playground: -1.5,
   compare: 2.0,
@@ -160,15 +157,15 @@ const PEEK_ROTATION_DEGREES = {
 const PEEK_MOTIONS = {
   playground: {
     faceClass: "origin-top-right",
-    mouseClass: "left-3 top-1.5 -rotate-6 group-hover:-translate-y-4 group-hover:-rotate-12 group-focus-visible:-translate-y-4 group-focus-visible:-rotate-12 motion-reduce:group-hover:-rotate-6 motion-reduce:group-focus-visible:-rotate-6",
+    mouseClass: PEEK_MOUSE_TOP_LEFT,
   },
   compare: {
     faceClass: "origin-top-left",
-    mouseClass: "right-3 top-1.5 rotate-6 group-hover:-translate-y-4 group-hover:rotate-12 group-focus-visible:-translate-y-4 group-focus-visible:rotate-12 motion-reduce:group-hover:rotate-6 motion-reduce:group-focus-visible:rotate-6",
+    mouseClass: PEEK_MOUSE_TOP_RIGHT,
   },
   marketplace: {
     faceClass: "origin-top-left",
-    mouseClass: "right-3 top-1.5 rotate-6 group-hover:-translate-y-4 group-hover:rotate-12 group-focus-visible:-translate-y-4 group-focus-visible:rotate-12 motion-reduce:group-hover:rotate-6 motion-reduce:group-focus-visible:rotate-6",
+    mouseClass: PEEK_MOUSE_TOP_RIGHT,
   },
   openVsx: {
     faceClass: "origin-bottom-right",
@@ -176,11 +173,11 @@ const PEEK_MOTIONS = {
   },
   mac: {
     faceClass: "origin-top-left",
-    mouseClass: "right-3 top-1.5 rotate-6 group-hover:-translate-y-4 group-hover:rotate-12 group-focus-visible:-translate-y-4 group-focus-visible:rotate-12 motion-reduce:group-hover:rotate-6 motion-reduce:group-focus-visible:rotate-6",
+    mouseClass: PEEK_MOUSE_TOP_RIGHT,
   },
   windows: {
     faceClass: "origin-top-right",
-    mouseClass: "left-3 top-1.5 -rotate-6 group-hover:-translate-y-4 group-hover:-rotate-12 group-focus-visible:-translate-y-4 group-focus-visible:-rotate-12 motion-reduce:group-hover:-rotate-6 motion-reduce:group-focus-visible:-rotate-6",
+    mouseClass: PEEK_MOUSE_TOP_LEFT,
   },
   linux: {
     faceClass: "origin-bottom-left",
@@ -275,10 +272,10 @@ function DownloadButton({
       style={peekStyle}
     >
       <img
-        src={tinyIconUrl}
+        src={PEEK_MOUSE_SRC}
         alt=""
         aria-hidden="true"
-        className={`${DOWNLOAD_MOUSE_BASE} ${motion.mouseClass}`}
+        className={`${PEEK_MOUSE_BASE} ${motion.mouseClass}`}
       />
       <span className={`${DOWNLOAD_BUTTON_BASE} ${motion.faceClass} group-hover:rotate-[var(--peek-rotate)] group-focus-visible:rotate-[var(--peek-rotate)] ${DOWNLOAD_BUTTON_VARIANTS[variant]} ${fill ? "h-full w-full" : "w-full sm:w-auto"}`}>
         <span

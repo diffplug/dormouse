@@ -65,6 +65,10 @@ body {
   --docs-status-good: #0dbc79;
   --docs-status-mixed: #e5e510;
   --docs-status-bad: #d55050;
+  /* `CARD_BASE_CLASS`'s 4% tint, opaque: what sits behind a card, for a
+     surface that must hide what is under it (the plan cards' button faces,
+     the founding card's padding box). */
+  --docs-card-tint: color-mix(in srgb, var(--color-text) 4%, var(--color-bg));
 }
 
 html {
@@ -116,10 +120,9 @@ body.docs-themed {
 }
 
 .founding-glow {
-  --founding-tint: color-mix(in srgb, var(--color-text) 4%, var(--color-bg));
   border: 2px solid transparent;
   background:
-    linear-gradient(var(--founding-tint), var(--founding-tint)) padding-box,
+    linear-gradient(var(--docs-card-tint), var(--docs-card-tint)) padding-box,
     conic-gradient(
         from var(--founding-glint),
         color-mix(in srgb, var(--color-caramel) 55%, transparent) 0deg 300deg,
@@ -130,7 +133,8 @@ body.docs-themed {
       )
       border-box;
   box-shadow: 0 16px 48px -20px color-mix(in srgb, var(--color-caramel) 60%, transparent);
-  animation: founding-glint 70s linear infinite;
+  /* Stepped: at about 5° a second, ten repaints a second look the same as sixty. */
+  animation: founding-glint 70s steps(720) infinite;
 }
 
 @keyframes founding-glint {

@@ -175,7 +175,7 @@ describe("the Hosted card's billing toggle", () => {
 describe("a visit's ref", () => {
   it("comes off the address bar on arrival, leaving the rest of the URL", async () => {
     for (const [arrived, left] of [
-      ["/hosted/?ref=settings-voice#voice", "/hosted/#voice"],
+      ["/hosted/?ref=settings-voice#pricing", "/hosted/#pricing"],
       ["/hosted/?a=1&ref=someone%40example.test", "/hosted/?a=1"],
       ["/hosted/#pricing", "/hosted/#pricing"],
     ]) {
@@ -190,7 +190,7 @@ describe("a visit's ref", () => {
 
   it("goes onto the page's one pageview, an unlisted value as other", async () => {
     for (const [arrived, ref] of [
-      ["/hosted/?ref=settings-voice#voice", "settings-voice"],
+      ["/hosted/?ref=settings-voice#pricing", "settings-voice"],
       ["/hosted/?ref=someone%40example.test", "other"],
       ["/hosted/", null],
     ]) {

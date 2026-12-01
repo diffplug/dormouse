@@ -108,7 +108,7 @@
     "overview": "Hosted continues the dormouse.sh reference pages it is linked from, so it is built from their design rather than the app's: `lib/src/site/` holds the Tailwind `@theme` (`site.css`), the class strings (`docs-tokens.ts`), the per-theme token painter (`docs-paint.ts`), `SiteHeader`, and `DocsThemeControl`, and the website consumes the same module. This file records only what Hosted composes from that module and what it adds; the shared token values live there and are never restated here. The [parent DESIGN.md](../DESIGN.md) Scope names Hosted as the one product surface outside the app's system.\n\nThe reader's editor theme is the ground (`useDocsThemedBody` adds `docs-themed` to `body`, remapping `--color-bg` and `--color-text` onto `--vscode-editor-*`), the site's Ubuntu faces are the type, caramel is the wordmark, and the theme's accent corrected to AA carries links and outlined actions. The visitor recognizes the site they came from, does one task in a narrow column, and leaves. Product facts from [PRODUCT.md](../PRODUCT.md) that bind here: 44px minimum targets, 16px inputs, and no request beyond Hosted's own origin.",
     "keyCharacteristics": [
       "The docs theme as ground, picked in the shared theme control with the theme store off.",
-      "Ubuntu Sans Mono display over Ubuntu Sans body, Ubuntu Mono for code, weight 400 only, bundled from `@fontsource`.",
+      "Ubuntu Sans Mono display over Ubuntu Sans body, Ubuntu Mono for code, all set at 400, bundled from `@fontsource`.",
       "One 33rem column; hairline section rules; dashed checklist rows.",
       "Outlined controls in the display face, 44px minimum, fields at 16px.",
       "The computer id drawn as the app's door."
@@ -126,7 +126,7 @@
     "donts": [
       "Don't load remote fonts, offer the theme store, or make any third-party request.",
       "Don't add font weights, filled buttons, or shadows on page content, beyond the plan cards' founding card (shared with the website): its filled action and its caramel edge and glow (`founding-glow` in `lib/src/site/site.css`).",
-      "Don't use caramel for anything but the wordmark and header nav.",
+      "Don't use caramel for anything but the wordmark, the header nav, and the founding card.",
       "Don't fall back to the app's `--vscode-sideBar-*` or list-selection tokens; Hosted's ground is the docs-themed editor pair."
     ]
   }

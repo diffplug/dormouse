@@ -195,7 +195,7 @@ export function weekTicks(weeks: RecallWeek[]): { start: string; index: number; 
   const ticks = weeks.flatMap((week, index) => (index === 0 || weekLabel(week) !== null ? [{ start: week.start, index }] : []));
   return ticks.map((tick, i) => ({
     ...tick,
-    label: i > 0 && ticks[i - 1].start.slice(5, 7) === tick.start.slice(5, 7) ? String(Number(tick.start.slice(8, 10))) : dayOf(tick.start),
+    label: i > 0 && ticks[i - 1].start.slice(5, 7) === tick.start.slice(5, 7) ? dayOf(tick.start).split(" ")[1] : dayOf(tick.start),
   }));
 }
 
