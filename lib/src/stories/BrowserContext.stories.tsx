@@ -48,7 +48,7 @@ const SURFACE_ID = 'surface:12';
 const copied = async () => true;
 
 /** Keys while the context's keys are live: the terminal context's where the meaning carries over. */
-const KEYS = { copyId: 's', move: 'w', back: '[', forward: ']', reload: 'r', copyTitle: 'c', copyUrl: 'u', served: 'p', resize: 'z', viewport: 'v', agent: 'a', todo: 't', close: 'Escape' } as const;
+const KEYS = { copyId: 's', move: 'w', back: '[', forward: ']', reload: 'r', copyTitle: 'c', copyUrl: 'u', served: 'o', resize: 'z', viewport: 'v', agent: 'a', todo: 't', close: 'Escape' } as const;
 const DISPLAY_KEYS = ['1', '2', '3', '4', '5', '6'] as const;
 
 const MARK = 'shrink-0 text-muted';
@@ -100,7 +100,7 @@ function ServedRow({ served }: { served: Fixture['served'] }) {
       : 'count' in served ? <span className="truncate text-muted">{served.count} terminals listen on this port</span>
       : <>
         <span className="min-w-0 truncate" title={`${served.label} · ${served.command} :${served.port} · ${served.surface}`}>{served.label} <span className="text-muted">{served.command} :{served.port} · {served.surface}</span></span>
-        <ContextAction label={`Focus ${served.surface}`} shortcut={KEYS.served} keyInLabel><TerminalIcon size={15} /><Mnemonic text="terminal" k={KEYS.served} /></ContextAction>
+        <ContextAction label={`Focus ${served.surface}`} shortcut={KEYS.served} keyInLabel><TerminalIcon size={15} /><Mnemonic text="origin terminal" k={KEYS.served} /></ContextAction>
       </>}
   </div>;
 }
