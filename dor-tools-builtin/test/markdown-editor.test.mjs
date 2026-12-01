@@ -224,6 +224,14 @@ test('navigation emits a resolved open request without granting the destination 
   const open = (href, disposition = 'current', options = {}) => send(viewer, route(viewer, 'open'), { body: { href, disposition }, ...options });
   assert.equal((await open('../other%20file.md?x=1#details')).status, 200);
   assert.deepEqual(opened.at(-1), { path: join(root, 'other file.md'), preview: false, disposition: 'current', fragment: 'details' });
+  // A heading in this document, however the link names it, is the page's to scroll: no open is sent.
+  for (const href of ['#top', 'links.md#top', './links.md#top', '../docs/links.md#top']) {
+    assert.deepEqual(JSON.parse((await open(href)).body.toString()), { status: 'here' }, href);
+  }
+  assert.equal(opened.length, 1);
+  // Without a heading, or into another surface, it is an ordinary open of this document.
+  assert.deepEqual(JSON.parse((await open('links.md')).body.toString()), { status: 'sent' });
+  assert.deepEqual(opened.at(-1), { path: join(docs, 'links.md'), preview: false, disposition: 'current', fragment: undefined });
   assert.equal((await open('#top', 'other')).status, 200);
   assert.equal(opened.at(-1).path, join(docs, 'links.md'));
   assert.equal(opened.at(-1).disposition, 'other');
@@ -242,7 +250,7 @@ test('navigation emits a resolved open request without granting the destination 
     assert.equal((await open('img/a%20%25%23%3F.png', disposition)).status, 200);
     assert.deepEqual(opened.at(-1), { path: join(docs, 'img', 'a %#?.png'), preview: false, disposition, fragment: undefined });
   }
-  assert.equal(opened.length, 5);
+  assert.equal(opened.length, 6);
 });
 
 // The finding inputs: CommonMark indented code, which MDXEditor reads as Markdown.

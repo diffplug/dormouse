@@ -9,6 +9,8 @@ import { errorMessage } from "dor/commands/shared";
 import type { PickerTerminal } from "dor/commands/types";
 import { builtinHandler, VIEW_ERROR_ARGV } from "dor-tools-builtin/file-viewer-format";
 import { viewerAnnouncement } from "dor-tools-builtin/viewer-http";
+import { readReading, type Reading } from "dor-tools-builtin/editor-routes";
+import { dehydrateSequence } from "dor-tools-lib/osc";
 import type { FakePtyAdapter } from "dormouse-lib/lib/platform/fake-adapter";
 import type { InteractiveProgram } from "../tutorial-shell";
 import { PlaygroundControlClient } from "./control-client";
@@ -108,6 +110,8 @@ class DorCli extends DorProgram {
  * process serving a loopback port. */
 class DorViewer extends DorProgram {
   private token: string | null = null;
+  private readonly client = new PlaygroundControlClient(this.options.terminalId);
+  private reading: Reading | undefined;
 
   constructor(options: PlaygroundDorOptions, private readonly verb: string, private readonly args: string[]) { super(options); }
 
@@ -116,7 +120,11 @@ class DorViewer extends DorProgram {
     const viewer = viewers.open(terminalId, this.verb, this.args, cwd);
     if (viewer instanceof Error) { this.finish(1, errorText(viewer)); return; }
     this.token = viewer.token;
-    relay().then(() => {
+    // A Markdown page's state, asked for as the Node viewer asks (`dor tool --rehydrate`).
+    const reading = this.reading = viewer.reading;
+    const asked = reading && import("dor/commands/tool").then(({ rehydrateLine }) => rehydrateLine(this.client))
+      .then((line) => { Object.assign(reading, readReading(line ?? undefined)); }, () => {});
+    (asked ? Promise.all([relay(), asked]) : relay()).then(() => {
       if (this.finished) return;
       // Reported before the announcement, whose scan must already find it.
       const port = nextPort++;
@@ -129,10 +137,14 @@ class DorViewer extends DorProgram {
   }
 
   handleInput(data: string): void {
-    if (data.includes("\x03")) this.finish(0);
+    if (!data.includes("\x03")) return;
+    // Its state as it stops, as the Node viewer writes it on SIGINT.
+    if (this.reading) this.options.adapter.sendOutput(this.options.terminalId, dehydrateSequence(this.reading.position ?? false));
+    this.finish(0);
   }
 
   protected cleanup(): void {
+    this.client.cancel();
     if (this.token) this.options.viewers.close(this.token);
     this.options.adapter.setOpenPorts(this.options.terminalId, []);
   }

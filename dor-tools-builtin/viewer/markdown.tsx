@@ -85,11 +85,10 @@ document.addEventListener('scroll', schedulePosition, true);
 
 function followLink(href: string, disposition: 'current' | 'other' = 'current') {
   realm?.pub(linkDialogState$, { type: 'inactive' });
-  // A heading in this document is the page's own to scroll: no `open`.
-  const link = disposition === 'current' ? markdownLink(href) : null;
-  if (link?.path === '' && link.fragment) { scrollToHeading(link.fragment); return; }
   // After the page's state and position land, so the host reads both before the `open`.
-  void Promise.all([session.reported(), reportPosition()]).then(() => request('open', { href, disposition })).catch(reason => session.fail(reason));
+  // The process sends none for a heading in this document, which is the page's own to scroll.
+  void Promise.all([session.reported(), reportPosition()]).then(() => request('open', { href, disposition }))
+    .then(({ status }) => { if (status === 'here') scrollToHeading(markdownLink(href)!.fragment!); }).catch(reason => session.fail(reason));
 }
 function editLink(anchor: HTMLAnchorElement) {
   const editor = getNearestEditorFromDOMNode(anchor);

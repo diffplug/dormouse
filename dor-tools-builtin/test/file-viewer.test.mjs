@@ -450,7 +450,7 @@ async function runViewer(file, { env = {}, asked } = {}) {
 }
 const payloadOf = output => /\u001b]367;dehydrate;([^\u0007]*)\u0007/.exec(output)?.[1];
 
-test('a real file viewer declares itself safe to stop, and writes no payload on the way out', { timeout: 10_000 }, async () => {
+test('a real file viewer declares itself safe to stop, and writes a payload holding nothing on the way out', { timeout: 10_000 }, async () => {
   const file = join(root, 'notes.txt');
   await writeFile(file, 'notes');
   const run = await runViewer(file);
@@ -458,7 +458,8 @@ test('a real file viewer declares itself safe to stop, and writes no payload on 
     run.child.kill();
     await run.exited;
     assert.equal(run.serve.dehydrate, true, run.output);
-    assert.doesNotMatch(run.output, /367;dehydrate;/);
+    // Written at once, so a navigation away does not wait for one.
+    assert.deepEqual(JSON.parse(payloadOf(run.output)), { v: 1, state: false });
   } finally { run.child.kill(); }
 });
 

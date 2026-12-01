@@ -386,13 +386,18 @@ test('a page given only a fragment opens at that heading, or says it is not ther
   assert.equal(missing.error, 'Heading not found: #nowhere');
 });
 
-test('a link to a heading in the same document scrolls to it and opens nothing', { timeout: 30_000 }, async () => {
-  await open('See [setup](#setup).\n\n## Setup\n', { before: headingsAt(500), act: async (w, posts) => {
-    w.document.querySelector('.prose a[href]').dispatchEvent(new w.MouseEvent('click', { bubbles: true, cancelable: true, button: 0, detail: 1 }));
+test('a link the viewer answers as a heading in this document scrolls to it, or says it is not there', { timeout: 60_000 }, async () => {
+  // The viewer answers `here` for a heading in its own document, and sends no OSC 367 `open`.
+  const here = w => { const fetch = w.fetch; w.fetch = (url, init) => url === 'open' ? fetch(url, init).then(() => ({ ok: true, status: 200, json: async () => ({ status: 'here' }) })) : fetch(url, init); };
+  const click = w => w.document.querySelector('.prose a[href]').dispatchEvent(new w.MouseEvent('click', { bubbles: true, cancelable: true, button: 0, detail: 1 }));
+  await open('See [setup](doc.md#setup).\n\n## Setup\n', { before: headingsAt(500), act: async w => {
+    here(w);
+    click(w);
     await settle();
     assert.equal(richScroller(w).scrollTop, 500);
-    assert.deepEqual(posts.filter(post => post.url === 'open'), []);
   } });
+  const missing = await open('See [elsewhere](#nowhere).\n', { act: async w => { here(w); click(w); await settle(); } });
+  assert.equal(missing.error, 'Heading not found: #nowhere');
 });
 
 // What the rich editor writes must never hold indented code, which decides a

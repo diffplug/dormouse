@@ -14,6 +14,7 @@ import { parse, postprocess, preprocess } from 'micromark';
 import { HttpError, parseJsonBody, pathSegments } from './viewer-http.js';
 import { markdownLink } from './markdown-links.js';
 import { SAVE_POLL_ROUTE, type EditorPages } from './host-save.js';
+import { readDehydrated, validToolFragment } from 'dor-tools-lib/osc';
 
 export const TEXT_BOUND: SizeBound = { limit: 8 * 1024 * 1024, message: 'Text files are limited to 8 MiB.' };
 /** The longest Markdown text, in UTF-16 units, that `markdownEditing` parses:
@@ -79,6 +80,15 @@ export function readMarkdownPosition(value: unknown): MarkdownPosition | null {
 /** Where a Markdown page opens: the position its run was handed, else the
  * heading its link named. The page's reports replace the position. */
 export interface Reading { position?: MarkdownPosition; fragment?: string }
+
+/** What a run was handed, as `DORMOUSE_DEHYDRATE` carries it or `dor tool
+ * --rehydrate` prints it: a reading position, and the heading a link named. */
+export function readReading(value: string | undefined): Reading {
+  const position = readMarkdownPosition(readDehydrated(value));
+  let fragment: unknown;
+  try { fragment = value && JSON.parse(value).fragment; } catch { /* none */ }
+  return { ...position && { position }, ...validToolFragment(fragment) && { fragment } };
+}
 
 /** The editor `builtin:file` or `builtin:code` opens for a file in `format`,
  * whose `imageEditability` is `image` when it is a PNG or JPEG; null when it
@@ -285,7 +295,8 @@ export function editorRoutes({ kind, file, name, store, pages, openLink, reading
   name: string;
   store: EditorStore;
   pages: EditorPages;
-  openLink?(link: { path: string; fragment?: string }, disposition: 'current' | 'other'): void;
+  /** Sends the link's `open`; false when it names a heading in this document, the page's own to scroll. */
+  openLink?(link: { path: string; fragment?: string }, disposition: 'current' | 'other'): boolean;
   reading?: Reading;
 }): (request: EditorRequest) => Promise<EditorReply | null> {
   /** The image editor's own document's type. */
@@ -316,9 +327,10 @@ export function editorRoutes({ kind, file, name, store, pages, openLink, reading
         const data = await jsonBody(request, 8192);
         const link = typeof data?.href === 'string' ? markdownLink(data.href) : null;
         if (!link || (data?.disposition !== 'current' && data?.disposition !== 'other')) throw new HttpError(400, 'Not a supported document link.');
-        try { openLink(link, data.disposition); }
+        let sent: boolean;
+        try { sent = openLink(link, data.disposition); }
         catch (error) { throw new HttpError(400, error instanceof Error ? error.message : 'Cannot open this link.'); }
-        return json({ status: 'sent' });
+        return json({ status: sent ? 'sent' : 'here' });
       }
       if (kind === 'markdown' && route === 'position') {
         const position = readMarkdownPosition(await jsonBody(request, 1024));

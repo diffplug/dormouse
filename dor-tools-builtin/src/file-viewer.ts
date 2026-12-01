@@ -3,12 +3,12 @@ import { localRealpath } from 'dor-lib-common/local-path';
 import { resolveBinaryPath, spawnAndCapture } from 'dor-lib-common';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { basename, dirname, isAbsolute, relative, resolve, sep } from 'node:path';
-import { DEHYDRATE_ENV, dehydrateSequence, openSequence, readDehydrated, stateSequence, TOOL_SAVE_REQUEST, toolSaveReply, validToolFragment, type ToolOpen } from 'dor-tools-lib/osc';
+import { DEHYDRATE_ENV, dehydrateSequence, openSequence, stateSequence, TOOL_SAVE_REQUEST, toolSaveReply, type ToolOpen } from 'dor-tools-lib/osc';
 import { editableImageType, fileViewerFormat, type FileFormat } from './file-viewer-format.js';
 import { announceViewer, contentType, HttpError, isInsideRoot, openRegularFile, pathSegments, readBody, readJsonBody, reply, startCapabilityViewer } from './viewer-server.js';
 import { editorPages, HOST_SAVE_ROUTE } from './host-save.js';
 import { EDITOR_CSP } from './editor-page.js';
-import { editorKind, editorRoutes, imagesRoute, readMarkdownPosition, storePath, TEXT_BOUND, type Reading } from './editor-routes.js';
+import { editorKind, editorRoutes, imagesRoute, readReading, storePath, TEXT_BOUND, type Reading } from './editor-routes.js';
 import { openImage } from './markdown-images.js';
 import { readUpTo } from './editable-file.js';
 import { editorStore } from './editor-store.js';
@@ -162,8 +162,10 @@ export async function startFileViewer(input: string, { onDirty = () => {}, onOpe
         // On POSIX a drive's `C:/…` is no absolute path, and must not resolve as a relative one.
         if (isAbsoluteLocalPath(link.path) && !isAbsolute(link.path)) throw new Error('Not a path on this computer.');
         const open = { path: link.path ? resolve(root, link.path) : target, preview: false, disposition, fragment: link.fragment };
+        if (open.path === target && disposition === 'current' && link.fragment) return false;
         openSequence(open); // Bound and validate before handing even a test callback the request.
         onOpen(open);
+        return true;
       },
     });
     const viewer = await startCapabilityViewer({ csp: editable ? EDITOR_CSP : CSP, post: editable, hostSave: editable, chunked: true, unavailable: 'File preview unavailable', release: closeFiles,
@@ -208,15 +210,6 @@ export async function startFileViewer(input: string, { onDirty = () => {}, onOpe
   } catch (error) { await closeFiles(); throw error; }
 }
 
-/** What a run was handed, as `DORMOUSE_DEHYDRATE` carries it or `dor tool
- * --rehydrate` prints it: a reading position, and the heading a link named. */
-function readReading(value: string | undefined): Reading {
-  const position = readMarkdownPosition(readDehydrated(value));
-  let fragment: unknown;
-  try { fragment = value && JSON.parse(value).fragment; } catch { /* none */ }
-  return { ...position && { position }, ...validToolFragment(fragment) && { fragment } };
-}
-
 /** What `dor tool --rehydrate` prints, from the `dor` on `PATH`: how this
  * package's own entry, run as a user Tool, asks. None without a `dor`. */
 export async function rehydrateFromDor(): Promise<string | null> {
@@ -236,6 +229,8 @@ export async function runFileViewer(file: string, formatOf: (path: string) => Fi
   const viewer = await startFileViewer(file, { formatOf, reading, onDirty: dirty => { process.stdout.write(stateSequence({ dirty })); }, onOpen: open => { process.stdout.write(openSequence(open)); } });
   // An editor reports its own state once loaded; a view of anything else
   // cannot change, so it is clean from the start (docs/specs/dor-tools-builtin.md).
-  return announceViewer(viewer, viewer.target, { dehydrate: () => reading?.position ? dehydrateSequence(reading.position) : null })
+  // Every view writes a payload as it stops, so a navigation never waits for
+  // one; `false` restores nothing.
+  return announceViewer(viewer, viewer.target, { dehydrate: () => dehydrateSequence(reading?.position ?? false) })
     + (viewer.editable ? '' : stateSequence({ dirty: false }));
 }
