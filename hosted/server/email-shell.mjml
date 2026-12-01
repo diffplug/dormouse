@@ -1,0 +1,50 @@
+<!--
+  The frame every email Hosted sends sits in: Kimbie Dark always (no light
+  variant), the wordmark, one column, and two slots `emailHtml` in
+  `email-layout.ts` fills at send time. After editing, run
+  `node scripts/email-shell.mjs` to regenerate `email-shell.generated.ts`;
+  `scripts/email-shell.test.mjs` fails while that file is stale.
+  Colors are Kimbie Dark's (`lib/src/lib/themes/bundled.json`) and the site's
+  caramel wordmark; no web font loads, so the faces are fallbacks.
+-->
+<mjml lang="en" dir="ltr">
+  <mj-head>
+    <mj-preview>%%PREHEADER%%</mj-preview>
+    <mj-raw>
+      <meta name="color-scheme" content="dark">
+      <meta name="supported-color-schemes" content="dark">
+    </mj-raw>
+    <mj-style>
+      :root { color-scheme: dark; supported-color-schemes: dark; }
+      a { color: #d3af86; }
+    </mj-style>
+    <mj-attributes>
+      <mj-all font-family="'Ubuntu Sans', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" />
+      <mj-text color="#d3af86" font-size="16px" line-height="1.5" padding="0" />
+      <mj-section padding="0 24px" />
+      <mj-column padding="0" />
+    </mj-attributes>
+  </mj-head>
+  <mj-body background-color="#221a0f" width="560px">
+    <mj-section padding="40px 24px 28px">
+      <mj-column>
+        <mj-text font-family="'Ubuntu Sans Mono', ui-monospace, Menlo, Consolas, monospace" font-size="20px" line-height="1.2">
+          <span style="color:#b47624">dormouse</span>&nbsp;<span style="color:#a57a4c;font-size:16px">Hosted</span>
+        </mj-text>
+      </mj-column>
+    </mj-section>
+    <mj-section>
+      <mj-column>
+        <mj-text>%%CONTENT%%</mj-text>
+      </mj-column>
+    </mj-section>
+    <mj-section padding="32px 24px 48px">
+      <mj-column>
+        <mj-divider border-color="#51412c" border-width="1px" padding="0 0 16px" />
+        <mj-text color="#a57a4c" font-size="13px">
+          <a href="https://dormouse.sh" style="color:#a57a4c">dormouse.sh</a>
+        </mj-text>
+      </mj-column>
+    </mj-section>
+  </mj-body>
+</mjml>

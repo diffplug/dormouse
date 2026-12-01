@@ -1,17 +1,21 @@
-// The text of the sign-in email, apart from the auth Worker that sends it, so
-// `hosted/src/emails/SignIn.stories.tsx` can show it. Written out rather than
-// calling pgstencil's `defaultSignInEmail`, whose module cannot load in a
-// browser; it says what that default says.
+// The sign-in email, apart from the auth Worker that sends it, so
+// `hosted/src/emails/SignIn.stories.tsx` can show it. The code is in the body
+// only: never the subject or the preview line, which show on a locked screen.
 import type { SignInEmailInput } from "@pgstencil/auth/better-auth";
-import { escapeHtml, type EmailMessage } from "pgstencil/email";
+import type { EmailMessage } from "pgstencil/email";
+import { code, emailHtml, paragraph } from "./email-layout";
 
 /** The auth Worker's `renderEmail`. */
 export function signInMessage({ email, otp, expiresInMinutes, appName, from }: SignInEmailInput): EmailMessage {
+  const expires = `It expires in ${expiresInMinutes} minutes.`;
   return {
     from,
     to: [email],
     subject: appName ? `Your ${appName} sign-in code` : "Your sign-in code",
-    text: `Your sign-in code is ${otp}. It expires in ${expiresInMinutes} minutes.`,
-    html: `<p>Your sign-in code is <strong>${escapeHtml(otp)}</strong>.</p><p>It expires in ${escapeHtml(expiresInMinutes)} minutes.</p>`,
+    text: `Your sign-in code is ${otp}. ${expires}`,
+    html: emailHtml({
+      preheader: expires,
+      content: [paragraph("Your sign-in code is"), code(otp), paragraph(expires)].join(""),
+    }),
   };
 }
