@@ -1,6 +1,6 @@
 # The Dor Tool protocol
 
-> **Status: draft for 0.1.** This describes the protocol as 0.1 will publish it. Three names in it are not built yet and are marked where they appear: the `dortool` command (today `dor tool`, in Dormouse), `DORTOOL_DEHYDRATE` (today `DORMOUSE_DEHYDRATE`), and `DORTOOL_FEATURES` (new).
+> **Status: draft for 0.1.** This describes the protocol as 0.1 will publish it. Two names in it are not built yet and are marked where they appear: the `dortool` command (today `dor tool`, in Dormouse) and `DORTOOL_DEHYDRATE` (today `DORMOUSE_DEHYDRATE`).
 
 A **Dor Tool** is a command that runs in a terminal and serves a page. A **host** is a terminal that runs the command and shows its page in the same pane. [Dormouse](https://dormouse.sh) is the first host. This document is what a second host, or a Tool written without this repository's packages, needs to agree on.
 
@@ -9,24 +9,29 @@ The two sides talk over four channels, each one-way:
 | Channel | Direction | Carries |
 |---|---|---|
 | Escape sequences in the Tool's terminal output | Tool to host | everything the Tool tells the host |
-| Environment variables, set when the host starts the Tool | host to Tool | what the host supports; a state to restore |
+| An environment variable, set when the host starts the Tool | host to Tool | a state to restore |
 | One HTTP request to the Tool's own port | host to Tool | "save now" |
 | Ctrl+C | host to Tool | "stop now" |
 
 A fifth, the `dortool` command, lets a Tool ask its host one question. Only hosts that start a Tool inside a shell that is already running need it; see [Restoring state](#restoring-state).
 
-## What a host must support
+## What a host must do
 
-A host must show the page a Tool announces with `serve`. Everything else is a feature a host may leave out, and a Tool opts into each one by sending the message that uses it.
+A Tool never asks what its host supports. It sends the messages it has a use for, and a Tool that never sends one never sees what that message brings. So the burden is on the host: **a host does everything a Tool would notice missing.**
 
-| Feature | A Tool opts in by | A host that supports it |
-|---|---|---|
-| `unsaved` | sending `state`, and announcing a `save` path | marks the pane unsaved, asks before closing it, and can ask the Tool to save |
-| `open` | sending `open` | opens the named file in whatever Tool it would use for that file |
-| `navigate` | sending `open` with a `disposition` | replaces the Tool in its own pane, keeps a history, and offers Back and Forward once there is one |
-| `dehydrate` | announcing `dehydrate: true` | may stop the Tool while it is out of sight and start it again later with its state |
+| A Tool sends | Every host |
+|---|---|
+| `serve` | shows the page |
+| `state`, and a `save` path | marks the pane unsaved, asks before closing it, and can ask the Tool to save |
+| `open` | opens the named file, however that host opens files |
+| `open` with a `disposition` | replaces the Tool in its own pane with the target, keeps a history, and offers Back and Forward once there is one |
 
-**Not built yet:** a host lists the features it supports, separated by spaces, in `DORTOOL_FEATURES`, set in every terminal it starts. A Tool that depends on a feature checks for its name and does without where it is missing: an editor whose links need `navigate` shows them as plain text. A Tool that finds no `DORTOOL_FEATURES` is not running under a host and assumes nothing.
+A host may leave out only what a Tool cannot notice:
+
+| A Tool sends | A host may |
+|---|---|
+| `dehydrate: true` | stop the Tool while it is out of sight and start it again later with its state; a host that never stops a Tool has left nothing out |
+| `open` with `preview` | reuse one preview pane; a host without one opens the file as any other |
 
 ## Messages
 
@@ -82,7 +87,7 @@ Written whenever the Tool's unsaved state changes. A host starts each run not kn
 | `disposition` | `"current"` or `"other"` | a link between documents: replace this Tool's pane, or use another pane |
 | `fragment` | string | a heading in the target, at most 2,048 characters, with no control character; needs a `disposition` |
 
-A `disposition` never combines with `preview`. The Tool gets no answer, so it cannot tell whether the open happened; see `DORTOOL_FEATURES` above.
+A `disposition` never combines with `preview`. The Tool gets no answer.
 
 ### `dehydrate`
 
