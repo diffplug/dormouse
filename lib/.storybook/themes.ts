@@ -13,9 +13,9 @@ const bundled = _bundled as unknown as DormouseTheme[];
 const EDITOR_FONT_FAMILIES = "'SF Mono', Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New'";
 
 // Liberation Mono lacks symbols such as ❯ and ⬆︎. Name their Linux fallback
-// before the generic family so both snapshot browsers use the same symbols:
-// left implicit, Vitest 5 moved Chromium's ❯ from DejaVu Sans to DejaVu Sans
-// Mono (Chromium 153, 2026-09) while WebKit kept it. The Argos job installs
+// before the generic family so the snapshot font does not drift with the
+// browser: left implicit, Vitest 5 moved Chromium's ❯ from DejaVu Sans to
+// DejaVu Sans Mono (Chromium 153, 2026-09). The Argos job installs
 // fonts-dejavu-core.
 export const SNAPSHOT_EDITOR_FONT_FAMILY = `${EDITOR_FONT_FAMILIES}, 'DejaVu Sans', monospace`;
 
