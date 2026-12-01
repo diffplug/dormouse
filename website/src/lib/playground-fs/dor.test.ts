@@ -158,7 +158,7 @@ describe("playground dor __view-*", () => {
   });
 
   it("exits when the service worker cannot start", async () => {
-    const { program, onExit, output } = harness(["__view-file", "LICENSE"], () => Promise.reject(new Error("no service worker")));
+    const { program, onExit, output } = harness(["__view-file", "package.json"], () => Promise.reject(new Error("no service worker")));
     program.start();
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(output()).toContain("Error: no service worker");

@@ -116,7 +116,7 @@ describe("playgroundToolControl", () => {
     expect(await control({ op: "open", target: "nope", cwd: PLAYGROUND_CWD })).toEqual({ status: "error", message: "no such file or folder: nope" });
     expect(await control({ op: "open", target: "src", cwd: PLAYGROUND_CWD, tool: "builtin:file" }))
       .toMatchObject({ status: "error", message: expect.stringContaining("cannot open the folder") });
-    expect(await control({ op: "open", target: "LICENSE", cwd: PLAYGROUND_CWD, tool: "mine" }))
+    expect(await control({ op: "open", target: "package.json", cwd: PLAYGROUND_CWD, tool: "mine" }))
       .toMatchObject({ status: "error", message: expect.stringContaining("no user Tool 'mine'") });
   });
 
