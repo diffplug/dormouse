@@ -1190,13 +1190,13 @@ describe('Surface moves between Workspaces', () => {
     await act(async () => { await expect(moveSurface('surface:a', request({ workspace: 'workspace:1' }))).rejects.toThrow('already in that Workspace'); });
   });
 
-  it('shows alternate-screen move notices over the pane without writing into the program display', async () => {
+  it('shows a move notice over the pane, never writing into the terminal at its prompt', async () => {
     await twoWalls();
     const write = vi.fn();
-    const terminal = vi.spyOn(terminalRegistry, 'getTerminalInstance').mockReturnValue({ buffer: { active: { type: 'alternate' } }, write } as unknown as ReturnType<typeof terminalRegistry.getTerminalInstance>);
+    const terminal = vi.spyOn(terminalRegistry, 'getTerminalInstance').mockReturnValue({ buffer: { active: { type: 'normal' } }, write } as unknown as ReturnType<typeof terminalRegistry.getTerminalInstance>);
     await act(async () => { await moveSurface('surface:a', request({ workspace: 'workspace:2' }, true)); });
     expect(write).not.toHaveBeenCalled();
-    expect(container.querySelector('.shell-spawn-notice')?.textContent).toBe('Moved surface:a from workspace:1 to workspace:2. Unscoped dor ensure can duplicate work left behind.');
+    expect(container.querySelector('.shell-spawn-notice')?.textContent).toBe('Moved surface:a from workspace:1 to workspace:2.');
     terminal.mockRestore();
   });
 

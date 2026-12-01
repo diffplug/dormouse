@@ -4,8 +4,6 @@ import { closeWorkspace, createWorkspace, generateWorkspaceId, getActiveWorkspac
 import { forgetWorkspaceSession, invalidateWorkspaceSaves, isWorkspaceTransferPending, moveRetainedSurfaceRecord, publishWorkspaceSessions, setWorkspaceTransferPending } from '../../lib/window-session-aggregator';
 import { cancelPendingConfirmation, dismissWorkspaceUi, requestConfirmation, setWorkspaceMoveError } from '../../lib/workspace-ui-store';
 import type { WorkspaceId } from '../../lib/session-types';
-import { sanitizeText } from '../../lib/osc-sanitize';
-import { getTerminalInstance } from '../../lib/terminal-registry';
 import { getPlatformOrNull } from '../../lib/platform/current';
 import type { SurfaceArrival } from '../../lib/platform/types';
 import { randomKillChar } from '../KillConfirm';
@@ -179,17 +177,8 @@ export async function moveSurface(id: string, request: Omit<MoveSurfaceRequest, 
       }
     });
     const noticeFrom = leg.noticeFrom === undefined ? source.workspaceId : leg.noticeFrom;
-    if (prepared.terminal && noticeFrom) {
-      const moved = `Moved ${id} from ${noticeFrom} to ${targetId}.`;
-      const terminal = getTerminalInstance(id);
-      if (terminal?.buffer.active.type === 'alternate') {
-        receiver.showMoveNotice(id, `${moved} Unscoped dor ensure can duplicate work left behind.`);
-      } else {
-        // Raw xterm write: keep host-minted ids from carrying controls.
-        const line = sanitizeText(moved, 500);
-        terminal?.write(`\r\n[Dormouse] ${line}\r\nUnscoped dor ensure searches here and can duplicate a server left behind.\r\n`);
-      }
-    }
+    // Over the pane, never into the terminal's text, where it would land in the shell's prompt.
+    if (prepared.terminal && noticeFrom) receiver.showMoveNotice(id, `Moved ${id} from ${noticeFrom} to ${targetId}.`);
     return { status: 'moved', surfaceId: id, workspaceId: targetId };
   } catch (error) {
     if (committed) throw error;
