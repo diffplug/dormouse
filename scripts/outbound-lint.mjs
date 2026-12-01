@@ -238,6 +238,10 @@ const OUTBOUND_SITES = {
     class: 'loopback',
     reason: 'Replays a remote session\'s frame requests and sockets against the iframe proxy grant it minted, on 127.0.0.1 only; the grant is what reaches the page.',
   },
+  'lib/src/host/remote/phone-url.ts': {
+    class: 'loopback',
+    reason: 'Opens and closes one TCP connection to this machine\'s own address on each allowed network, at a page\'s port, to tell whether a phone could load it there (phoneUrls), when a context offers Push to phone.',
+  },
   'lib/src/host/tool-save.ts': {
     class: 'loopback',
     reason: 'POSTs a Tool\'s save request to 127.0.0.1 or ::1 only, at a port its Session\'s process tree listens on (requestToolSave), when the user presses Save in the close prompt.',

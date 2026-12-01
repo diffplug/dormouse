@@ -55,6 +55,7 @@ import type { PendingPairing } from '../../remote/burrow/pairing-approval';
 import {
   loadPushDevices,
   sendPush,
+  sendUrlPush,
   PUSH_TEST_TAG,
   PUSH_TEST_TITLE,
   type AlertPushDeps,
@@ -102,6 +103,7 @@ import { directPeeringFor, narrowsPaths } from './direct-peering';
 import type { BurrowDirectPeerFactory } from './native-direct-peer';
 import type { DirectPeering } from '../../remote/direct/direct-peer';
 import { canonicalCidr, listNetworkInterfaces } from './network-interfaces';
+import { phoneUrls } from './phone-url';
 import { createSerialQueue } from './serial-queue';
 import {
   BURROW_EVENT_EVENT,
@@ -123,8 +125,11 @@ import {
   type OneTimeEvent,
   type PairingQueueEvent,
   type PairingQueueItem,
+  type PhoneUrl,
+  type PhoneUrlsParams,
   type PushDevicesResult,
   type PushSendSummary,
+  type PushUrlParams,
   type BurrowConsoleStatus,
   type SetNetworkPolicyParams,
   type SetupQrResult,
@@ -786,6 +791,10 @@ export class BurrowService {
         return this.#pushTest();
       case 'pushDevices':
         return this.#pushDevices();
+      case 'phoneUrls':
+        return this.#phoneUrls(params as PhoneUrlsParams | undefined);
+      case 'pushUrl':
+        return this.#pushUrl(params as PushUrlParams | undefined);
       case 'pairingQueue':
         return this.#queueSnapshot();
       case 'takeBack':
@@ -1797,6 +1806,19 @@ export class BurrowService {
         ? NETWORK_OFF_REFUSAL
         : 'This machine is not connected to a Dormouse Relay.',
     );
+  }
+
+  /** Where a phone can open a page, on the allowed networks as stored, none for a read that fails. */
+  async #phoneUrls(params: PhoneUrlsParams | undefined): Promise<PhoneUrl[]> {
+    if (typeof params?.url !== 'string') throw new Error('phoneUrls needs a url');
+    return phoneUrls(params.url, await this.allowedNetworks());
+  }
+
+  /** Push to phone (`docs/specs/dor-browser.md` -> "Push to phone"): like the test push, nothing swallowed. */
+  async #pushUrl(params: PushUrlParams | undefined): Promise<PushSendSummary> {
+    const deps = this.#pushDeps();
+    if (!deps) throw await this.#notConnected();
+    return sendUrlPush(deps, params?.url, params?.title);
   }
 
   async #pushDevices(): Promise<PushDevicesResult> {

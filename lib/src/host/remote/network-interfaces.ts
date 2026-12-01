@@ -191,19 +191,52 @@ export function classifyNetworkInterfaces(
   raw: NodeJS.Dict<OsAddress[]>,
 ): NetworkInterfaceInfo[] {
   const interfaces: NetworkInterfaceInfo[] = [];
-  for (const [id, addresses] of Object.entries(raw)) {
-    const offered = (addresses ?? []).filter(isOfferedAddress);
-    const tailscale = TAILSCALE_NAME.test(id) || offered.some((entry) => isTailnetV6(entry.address));
+  for (const { id, offered, tailscale, kind, label } of offeredInterfaces(raw)) {
     const prefixes = new Set<string>();
     for (const entry of offered) {
       const prefix = offeredPrefix(entry, tailscale);
       if (prefix) prefixes.add(prefix);
     }
     if (prefixes.size === 0) continue;
-    const kind = tailscale || VPN_NAME.test(id) ? 'vpn' : VIRTUAL_NAME.test(id) ? 'virtual' : 'lan';
-    interfaces.push({ id, label: tailscale ? 'Tailscale' : LABELS[kind], kind, prefixes: [...prefixes] });
+    interfaces.push({ id, label, kind, prefixes: [...prefixes] });
   }
   return interfaces;
+}
+
+/** Each interface's offered addresses, and what kind of network it is. */
+function offeredInterfaces(raw: NodeJS.Dict<OsAddress[]>) {
+  return Object.entries(raw).map(([id, addresses]) => {
+    const offered = (addresses ?? []).filter(isOfferedAddress);
+    const tailscale = TAILSCALE_NAME.test(id) || offered.some((entry) => isTailnetV6(entry.address));
+    const kind: NetworkInterfaceInfo['kind'] = tailscale || VPN_NAME.test(id) ? 'vpn' : VIRTUAL_NAME.test(id) ? 'virtual' : 'lan';
+    return { id, offered, tailscale, kind, label: tailscale ? 'Tailscale' : LABELS[kind] };
+  });
+}
+
+/** An address of this machine a phone on one of the allowed networks can reach, and its network's name. */
+export interface AllowedAddress {
+  address: string;
+  label: string;
+}
+
+/**
+ * This machine's offered addresses inside `allowed`, in interface order, IPv4
+ * before IPv6 within each. **Never throws**, like {@link listNetworkInterfaces}.
+ */
+export function allowedAddresses(
+  allowed: readonly string[],
+  raw: () => NodeJS.Dict<OsAddress[]> = networkInterfaces,
+): AllowedAddress[] {
+  const test = allowedAddressTest(allowed);
+  try {
+    return offeredInterfaces(raw()).flatMap(({ offered, label }) => offered
+      .filter((entry) => test(entry.address))
+      .sort((a, b) => isIP(a.address) - isIP(b.address))
+      .map((entry) => ({ address: entry.address, label })));
+  } catch (error) {
+    console.warn('[burrow] could not list network interfaces', error);
+    return [];
+  }
 }
 
 /**

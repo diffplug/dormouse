@@ -161,3 +161,27 @@ export function boundedPushText(
   // would ship a lone half that renders as U+FFFD on the phone.
   return Array.from(cleaned).slice(0, limit).join('').trim() || fallback;
 }
+
+/**
+ * Longest URL a push carries. With the title, body, and tag at their own caps
+ * it keeps the plaintext inside `MAX_SEALED_PUSH_PLAINTEXT_LENGTH`.
+ */
+export const MAX_PUSH_URL_LENGTH = 800;
+
+/**
+ * `value` as the `http:` or `https:` URL a push may open, serialized, or
+ * `null`. Shared like {@link boundedPushText}: the Burrow refuses before
+ * sealing, and the Pocket service worker checks again before opening it.
+ */
+export function pushUrl(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const parsed = (() => {
+    try {
+      return new URL(value);
+    } catch {
+      return null;
+    }
+  })();
+  if (parsed?.protocol !== 'http:' && parsed?.protocol !== 'https:') return null;
+  return parsed.href.length <= MAX_PUSH_URL_LENGTH ? parsed.href : null;
+}

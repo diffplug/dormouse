@@ -22,6 +22,7 @@ import {
   PUSH_SEND_DEADLINE_MS,
   boundedPushText,
   knownPairingDeviceLabel,
+  pushUrl,
   utf8Encode,
   type BurrowAclRecord,
   type PushDevicesResponse,
@@ -149,6 +150,40 @@ export async function sendPush(
   sessionId: string,
   title: string,
 ): Promise<PushSendSummary> {
+  return sendSealed(deps, {
+    title: toPushText(title),
+    body: PUSH_BODY,
+    tag: boundedPushText(sessionId, { limit: PUSH_TAG_LIMIT, fallback: 'dormouse' }),
+  });
+}
+
+/** One collapse key for every pushed page, so the latest replaces the last. */
+const URL_PUSH_TAG = 'dormouse-url';
+/** Longest page address shown as the notification's body; the push opens the whole URL. */
+const URL_BODY_LIMIT = 120;
+
+/**
+ * Push to phone (`docs/specs/dor-browser.md` -> "Push to phone"): a
+ * notification whose tap opens `url`, to the same targets as {@link sendPush}.
+ * Throws for a URL `pushUrl` refuses.
+ */
+export async function sendUrlPush(deps: AlertPushDeps, url: unknown, title: unknown): Promise<PushSendSummary> {
+  const href = pushUrl(url);
+  if (!href) throw new Error('Only an http or https URL can go to a phone.');
+  const { host, pathname } = new URL(href);
+  return sendSealed(deps, {
+    title: boundedPushText(title, { limit: PUSH_TITLE_LIMIT, fallback: 'Open this page' }),
+    body: boundedPushText(`${host}${pathname === '/' ? '' : pathname}`, { limit: URL_BODY_LIMIT, fallback: host }),
+    tag: URL_PUSH_TAG,
+    url: href,
+  });
+}
+
+/** Seal `fields` to each target's own Client static and send them through the Relay. */
+async function sendSealed(
+  deps: AlertPushDeps,
+  fields: { title: string; body: string; tag: string; url?: string },
+): Promise<PushSendSummary> {
   // Read at send time, so a revocation during the ring delay takes effect
   // (`docs/specs/alert.md` -> Push notifications owns the recipient rule).
   const all = deps.activeRecords();
@@ -163,13 +198,7 @@ export async function sendPush(
   // Bounded here, before it is sealed, because this is the last layer that can
   // read it: what the worker re-sanitizes at the sink is whatever this
   // produced.
-  const plaintext = utf8Encode(
-    JSON.stringify({
-      title: toPushText(title),
-      body: PUSH_BODY,
-      tag: boundedPushText(sessionId, { limit: PUSH_TAG_LIMIT, fallback: 'dormouse' }),
-    }),
-  );
+  const plaintext = utf8Encode(JSON.stringify(fields));
   const recipients: SealedPushRecipient[] = [];
   for (const record of records) {
     const sealed = await deps.seal(record.clientStaticPublicKey, plaintext);

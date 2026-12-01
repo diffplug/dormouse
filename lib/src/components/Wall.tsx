@@ -4,6 +4,8 @@ import { TerminalContextContext, type ContextMode, type ContextView, type Termin
 import { TERMINAL_CONTEXT_EXIT_MS } from './design';
 import { motionIsInstant } from '../lib/ui-geometry';
 import type { PortMode } from './wall/TerminalContextView';
+import { isPhoneMode, phoneModeUrl } from './wall/push-to-phone';
+import { pushUrlToPhone } from '../remote/burrow/burrow-status-store';
 import type { PortUrlEntry } from './wall/port-url';
 import { beginPromotion, cancelPromotion, closeAuxParent, finishPromotion, getAux, auxHasWork } from '../lib/aux-terminal';
 import { isAuxSession } from '../lib/terminal-store';
@@ -2333,6 +2335,7 @@ export function Wall({
         : motionIsInstant() ? null : { ...current, closing: true });
     };
     if (mode === 'system') { getPlatform().openExternal?.(entry.url); dismiss(); return; }
+    if (isPhoneMode(mode)) { await pushUrlToPhone(phoneModeUrl(mode)); dismiss(); return; }
     const generation = contextLaunchGeneration.current;
     const current = () => generation === contextLaunchGeneration.current && activeRef.current && !closingWorkspaceRef.current
       && opening === terminalContextRef.current && opening?.id === id && !opening.closing

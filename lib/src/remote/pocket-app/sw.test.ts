@@ -44,6 +44,9 @@ interface Harness {
   readonly clientStatic: NoiseKeyPair;
   readonly put: (record: KnownBurrowV1) => void;
   readonly shown: () => { title: string; body: string; tag?: string };
+  readonly options: () => { data?: { url: string }; renotify?: boolean };
+  readonly click: (data?: unknown) => Promise<void>;
+  readonly openWindow: ReturnType<typeof vi.fn>;
 }
 
 /** One paired Burrow record, with real statics so the seal is the real one. */
@@ -79,10 +82,11 @@ async function harness(): Promise<Harness> {
 
   const listeners = new Map<string, unknown>();
   const showNotification = vi.fn(async () => undefined);
+  const openWindow = vi.fn(async () => undefined);
   const scope = {
     addEventListener: (type: string, listener: unknown) => listeners.set(type, listener),
     skipWaiting: () => undefined,
-    clients: { claim: async () => undefined, matchAll: async () => [], openWindow: async () => undefined },
+    clients: { claim: async () => undefined, matchAll: async () => [], openWindow },
     registration: { showNotification },
   } as unknown as WorkerScope;
   installPocketWorker(scope, store);
@@ -100,6 +104,16 @@ async function harness(): Promise<Harness> {
       ];
       return { title, body: options.body, tag: options.tag };
     },
+    options: () => (showNotification.mock.calls.at(-1) as unknown as [string, never])[1],
+    click: async (data) => {
+      const pending: Array<Promise<unknown>> = [];
+      (listeners.get('notificationclick') as (event: unknown) => void)({
+        notification: { close: () => undefined, data },
+        waitUntil: (promise: Promise<unknown>) => void pending.push(promise),
+      });
+      await Promise.all(pending);
+    },
+    openWindow,
   };
 }
 
@@ -261,5 +275,31 @@ describe('Pocket push service worker', () => {
       deliver(worker, await sealedPayload(worker, { title: 'build finished' })),
     ).resolves.toBeUndefined();
     expect(worker.showNotification).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('Push to phone', () => {
+  it('carries a pushed page into the notification, and buzzes on a replacement', async () => {
+    const worker = await harness();
+    await deliver(worker, await sealedPayload(worker, {
+      title: 'App', body: '192.168.1.5:5173', tag: 'dormouse-url', url: 'http://192.168.1.5:5173/',
+    }));
+    expect(worker.options()).toMatchObject({ data: { url: 'http://192.168.1.5:5173/' }, renotify: true });
+  });
+
+  it('drops a URL that is not http(s) at the sink', async () => {
+    const worker = await harness();
+    await deliver(worker, await sealedPayload(worker, { title: 'App', url: 'javascript:alert(1)' }));
+    expect(worker.options().data).toBeUndefined();
+    expect(worker.options().renotify).toBeUndefined();
+  });
+
+  it('opens a pushed page on a tap, checking it again', async () => {
+    const worker = await harness();
+    await worker.click({ url: 'http://192.168.1.5:5173/' });
+    expect(worker.openWindow).toHaveBeenLastCalledWith('http://192.168.1.5:5173/');
+
+    await worker.click({ url: 'javascript:alert(1)' });
+    expect(worker.openWindow).toHaveBeenLastCalledWith('/');
   });
 });

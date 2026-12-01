@@ -20,7 +20,7 @@ export function contextKeyModifiersOk(event: { key: string; metaKey: boolean; ct
 /** A browser context's own keys; it shares `CONTEXT_KEYS` for the id, move, history, TODO, placement, and close. */
 export const BROWSER_CONTEXT_KEYS = { reload: 'r', copyTitle: 'c', copyUrl: 'u', origin: 'o', desktop: 'd', phone: 'p', resize: 'z', size: 'v', agent: 'a' } as const;
 /** The port row's launch actions, in row order; overflowed ones answer once `more` shows them. */
-export const PORT_ACTION_KEYS = ['1', '2', '3', '4', '5', '6'] as const;
+export const PORT_ACTION_KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9'] as const;
 
 const GLYPH: Record<string, string> = { ArrowLeft: '←', ArrowRight: '→', ArrowUp: '↑', ArrowDown: '↓', Escape: 'Esc' };
 

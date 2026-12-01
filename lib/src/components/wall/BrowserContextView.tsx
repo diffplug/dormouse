@@ -97,7 +97,7 @@ export function BrowserContextView(p: BrowserContextViewProps) {
         </div>
         <div data-context-display className="flex min-h-6 min-w-0 items-center gap-1">
           <EyeIcon size={14} className={MARK} />
-          <PortLaunchActions offered={p.offered} iframeRefusal={p.iframeRefusal} current={p.current} onPort={mode => attempt(async () => { await p.onDisplay(mode); close(); })} />
+          <PortLaunchActions url={p.url} offered={p.offered} iframeRefusal={p.iframeRefusal} current={p.current} onPort={mode => attempt(async () => { await p.onDisplay(mode); close(); })} />
         </div>
         {size && <SizeRow size={size} attempt={attempt} />}
         <div data-context-agent className={ROW}>

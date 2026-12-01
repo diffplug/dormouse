@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type DependencyList, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
-import { ArrowCounterClockwiseIcon, ArrowLineUpIcon, ArrowSquareOutIcon, BellIcon, BugBeetleIcon, CaretDownIcon, CheckIcon, CircleNotchIcon, CopyIcon, FolderSimpleIcon, InfoIcon, PlugIcon, PushPinIcon, TerminalIcon, WarningIcon, WrenchIcon, XIcon } from '@phosphor-icons/react';
+import { ArrowCounterClockwiseIcon, ArrowLineUpIcon, ArrowSquareOutIcon, BellIcon, BugBeetleIcon, CaretDownIcon, CheckIcon, CircleNotchIcon, CopyIcon, FolderSimpleIcon, InfoIcon, PlugIcon, PushPinIcon, TerminalIcon, VibrateIcon, WarningIcon, WrenchIcon, XIcon } from '@phosphor-icons/react';
 import { ELEVATED_PANE_SHADOW, OnOffSwitch, POPUP_SURFACE_CLASS, SUBTLE_ACTION_COLOR_CLASS, SUBTLE_ACTION_INTERACTION_CLASS, SUBTLE_ACTION_REST_COLOR_CLASS, SUBTLE_ACTION_WRAPPER_INTERACTION_CLASS, TERMINAL_CONTEXT_SURFACE_CLASS, TERMINAL_CONTEXT_EXIT_MS, TERMINAL_CONTEXT_TEETH_PX, TERMINAL_SELECTION_BORDER_RADIUS } from '../design';
 import { stepFocus } from '../focus-step';
 import { activateContextKey, CONTEXT_KEYS, ContextKeysContext, contextKey, contextKeyModifiersOk, KeyHint, Mnemonic, PORT_ACTION_KEYS } from './context-keys';
@@ -11,6 +11,8 @@ import { BROWSER_PROVIDER_GUI } from './browser-automation';
 import { browserProviderSwitch, rememberBrowserProvider, useBrowserProvider } from './BrowserProviderSwitch';
 import type { PortUrlEntry } from './port-url';
 import { displayModeFor, type RenderMode } from './agent-browser-screen';
+import { phoneMode, usePhoneUrls, type PhoneMode } from './push-to-phone';
+import type { PhoneUrl } from '../../host/remote/service-protocol';
 import { WindowFocusedContext, WorkspaceActiveContext, type ContextMode } from './wall-context';
 import { motionIsInstant } from '../../lib/ui-geometry';
 import { oppositeEdge } from '../../lib/lath/model';
@@ -21,7 +23,7 @@ import type { ActivityNotification } from '../../lib/alert-manager';
 import { programApp, type ProgramRecord } from '../../lib/program-status';
 import { notificationHeading, ProgramStatusSlot } from '../ProgramStatusSlot';
 
-export type PortMode = 'system' | RenderMode;
+export type PortMode = 'system' | RenderMode | PhoneMode;
 export type ContextScan = { status: 'scanning' | 'failed' } | { status: 'loaded'; entries: PortUrlEntry[] };
 /** Every action may fail asynchronously; the view reports the failure. */
 type Action = () => void | Promise<void>;
@@ -45,6 +47,15 @@ function portActions(provider: BrowserAutomationProvider, offered: readonly Rend
     { mode: popoutMode, icon: <BrowserDisplayIcon mode={popout} size={15} />, text: BROWSER_DISPLAY_LABEL[popout], unavailable: unavailable(popoutMode) },
   ];
   return targets.map(({ unavailable, ...target }) => ({ ...target, label: unavailable ?? `Open in ${target.text}`, disabled: !!unavailable }));
+}
+
+/** One push action per URL a phone can open the page at, each named by its network where there are several. */
+function phoneActions(urls: readonly PhoneUrl[]): PortAction[] {
+  return urls.map(({ url, network, refusal }) => ({
+    mode: phoneMode(url), icon: <VibrateIcon size={15} />,
+    text: urls.length > 1 && network ? `push to phone · ${network}` : 'push to phone',
+    label: refusal ?? `Push ${url} to your phone`, disabled: !!refusal,
+  }));
 }
 
 const DETAILS = {
@@ -310,7 +321,9 @@ export function ContextSelectAction({ face, label, shortcut, active = false, bus
  * browser's display row. Measure natural action widths so overflow follows this row, not
  * the window. The native dropdown escapes the context's scroll/animation clipping and owns
  * keyboard navigation; its entries are exactly the actions missing from the row. */
-export function PortLaunchActions({ offered, iframeRefusal = null, current, onPort }: {
+export function PortLaunchActions({ url, offered, iframeRefusal = null, current, onPort }: {
+  /** The page; a phone it can be pushed to is offered once the Burrow service answers. */
+  url: string;
   /** The renderers the page can show in; the system browser is always offered. */
   offered: readonly RenderMode[];
   /** Why the iframe cannot show this page, where it cannot. */
@@ -323,8 +336,10 @@ export function PortLaunchActions({ offered, iframeRefusal = null, current, onPo
   const [provider, setProvider] = useBrowserProvider(providers, current ? parseRenderMode(current).provider : null);
   const keysLive = useContext(ContextKeysContext);
   const offer = browserProviderSwitch(providers, provider);
+  const phone = usePhoneUrls(url);
   const actions: PortAction[] = [
     ...portActions(provider, offered, iframeRefusal),
+    ...(phone ? phoneActions(phone) : []),
     ...(offer ? [{ mode: null, label: offer.label, text: offer.label, icon: null, disabled: false }] : []),
   ];
   const root = useRef<HTMLDivElement>(null);
@@ -717,7 +732,7 @@ export function TerminalContextView(p: TerminalContextViewProps) {
                     : <span className="truncate" title={`${selected.host}:${selected.port}${selected.processName ? ` · ${selected.processName}` : ''}`}>{selected.host}:{selected.port} <span className="text-muted">{selected.processName}</span></span>}
                 </div>
                 <span className="ml-1 h-3 shrink-0 border-l border-border" />
-                <PortLaunchActions offered={p.offered} onPort={mode => attempt(() => p.onPort(selected, mode))} />
+                <PortLaunchActions url={selected.url} offered={p.offered} onPort={mode => attempt(() => p.onPort(selected, mode))} />
               </>}
             </div>
           </div>

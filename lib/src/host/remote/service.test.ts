@@ -2468,6 +2468,32 @@ describe('pushTest', () => {
   });
 });
 
+describe('pushUrl', () => {
+  it('refuses when this machine is not connected to a Relay', async () => {
+    createService();
+    expect((await command('pushUrl', { url: 'http://192.168.1.5:5173/' })).error).toContain('not connected');
+  });
+
+  it('seals the page to every authorized phone, its URL unreadable on the wire', async () => {
+    createService({ enrollment: ENROLLMENT, acl: { [BURROW_ID]: [aclRecord('device-1')] } });
+    await service.start();
+
+    const { result } = await command('pushUrl', { url: 'http://192.168.1.5:5173/app', title: 'My app' });
+    expect(result).toEqual({ targeted: 1, delivered: 1, failed: 0 });
+    const raw = String(requests.find((request) => request.url.endsWith('/api/push/send'))!.init?.body);
+    expect(raw).not.toContain('192.168.1.5');
+    expect(raw).not.toContain('My app');
+  });
+
+  it('refuses a URL that is not http(s) before sending anything', async () => {
+    createService({ enrollment: ENROLLMENT, acl: { [BURROW_ID]: [aclRecord('device-1')] } });
+    await service.start();
+
+    expect((await command('pushUrl', { url: 'javascript:alert(1)' })).error).toContain('http');
+    expect(requests.some((request) => request.url.endsWith('/api/push/send'))).toBe(false);
+  });
+});
+
 /**
  * The one-time connection, through the in-memory rendezvous and a phone driven
  * by hand — a real Noise initiator against the link, as the `/connect/` page

@@ -19,6 +19,7 @@ import {
   isE2eId,
   isSealedPushV1,
   openPush,
+  pushUrl,
   utf8Decode,
 } from 'remote-lib-common';
 
@@ -50,6 +51,8 @@ export interface PocketNotification {
   readonly body: string;
   /** Per-Session collapse key (`docs/specs/alert.md` -> Push notifications). */
   readonly tag?: string;
+  /** The page a tap opens (`docs/specs/dor-browser.md` -> "Push to phone"). */
+  readonly url?: string;
 }
 
 /**
@@ -95,7 +98,7 @@ async function openNotification(
 
   const fields: unknown = JSON.parse(utf8Decode(plaintext));
   if (!fields || typeof fields !== 'object') return null;
-  const { title, body, tag } = fields as { title?: unknown; body?: unknown; tag?: unknown };
+  const { title, body, tag, url } = fields as { title?: unknown; body?: unknown; tag?: unknown; url?: unknown };
   // Re-validated and re-bounded at the sink even though the Burrow bounded it:
   // this text is terminal-supplied, and the Relay can no longer be the second
   // pair of eyes it used to be.
@@ -108,6 +111,8 @@ async function openNotification(
     // fallback string — collapsing onto a shared literal would make unrelated
     // Sessions replace each other's notifications.
     tag: bounded(tag, '') || undefined,
+    // Checked again here, the sink that opens it: anything but http(s) opens Pocket.
+    url: pushUrl(url) ?? undefined,
   };
 }
 
@@ -115,8 +120,10 @@ async function openNotification(
 function notificationOptions(notification: PocketNotification): NotificationOptionsLike {
   return {
     body: notification.body,
-    // `renotify` is left at its default, so replacing does not buzz again.
+    // An alarm leaves `renotify` at its default, so replacing does not buzz again.
     tag: notification.tag,
+    // A pushed page buzzes even when it replaces the last one.
+    ...(notification.url ? { data: { url: notification.url }, renotify: true } : {}),
     // Renaming lib/pocket/public/icon-192.png silently breaks these outside iOS.
     icon: '/icon-192.png',
     badge: '/icon-192.png',
@@ -165,8 +172,14 @@ export function installPocketWorker(scope: WorkerScope, store: Pick<KnownBurrowS
 
   scope.addEventListener('notificationclick', (event) => {
     event.notification.close();
+    // A pushed page opens itself, rechecked at this sink.
+    const url = pushUrl(event.notification.data?.url);
+    if (url) {
+      event.waitUntil(scope.clients.openWindow(url));
+      return;
+    }
     // Preserve an existing window's screen, or start the app at its root.
-    // Push payloads contain no Pane navigation target.
+    // An alarm's payload carries no Pane navigation target.
     event.waitUntil(
       scope.clients
         .matchAll({ type: 'window', includeUncontrolled: true })
@@ -195,7 +208,7 @@ interface PushEventLike extends ExtendableEventLike {
 }
 
 interface NotificationClickEventLike extends ExtendableEventLike {
-  readonly notification: { close(): void };
+  readonly notification: { close(): void; readonly data?: { url?: unknown } | null };
 }
 
 interface WindowClientLike {
@@ -205,6 +218,8 @@ interface WindowClientLike {
 interface NotificationOptionsLike {
   body: string;
   tag?: string;
+  data?: { url: string };
+  renotify?: boolean;
   icon: string;
   badge: string;
 }

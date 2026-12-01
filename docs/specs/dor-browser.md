@@ -63,12 +63,24 @@ Source of truth: `lib/src/components/wall/SurfacePaneHeader.tsx`, `lib/src/compo
 
 A browser Surface's header right-click and `?` open its context, the terminal context's frame with properties only (`docs/specs/layout.md` → Header context menu); a Tool's opens the terminal context.
 
-- **Must offer as display actions exactly what the Display modal offers, plus the system browser**, the current renderer pressed, iframe off for a page the iframe would refuse ([Iframe Renderer](#iframe-renderer)). A choice closes the context; a refused one stays, showing why.
+- **Must offer as display actions exactly what the Display modal offers, plus the system browser and [Push to phone](#push-to-phone)**, the current renderer pressed, iframe off for a page the iframe would refuse ([Iframe Renderer](#iframe-renderer)). A choice closes the context; a refused one stays, showing why.
 - **Must name the origin terminal only as the [Dev-Server Chip](#dev-server-chip) matches it**, else that no terminal matched the page's port.
 - **Must size a screencast only with Resize with pane or a preset of the same browser configuration the Display modal reads** ([Viewport presets](#viewport-presets)); any other size opens the Display modal.
 - **Must show an automated browser's `dor` command, `--key` where it has one, else `--surface`**; an iframe or webview says agents cannot drive it.
 
 Source of truth: `BrowserContext` in `lib/src/components/wall/BrowserContext.tsx`.
+
+## Push to phone
+
+A display action of the browser context and of a terminal context's port row, offered once the Burrow service answers where a phone can open the page; a build without one offers none.
+
+- **Must send a page off this machine as it is.** **Must rewrite one served here — a loopback or wildcard host — onto each of this machine's addresses inside the allowed networks** (`docs/specs/remote-network.md` -> "Policy"), one action each, named by its network where there are several; with none, one action refused, pointing at Settings → Network.
+- **Must refuse an address on which nothing answers at the page's port**, saying to serve on `0.0.0.0`: a server listening on loopback alone. The check is one TCP connection to this machine's own address, per context opening.
+- **The push reaches the phones an alarm's does, sealed alike, the URL beside its title** (`docs/specs/alert.md` -> "Push notifications"). **Burrow and worker each accept only an `http:` or `https:` URL within `MAX_PUSH_URL_LENGTH`** (`pushUrl`), so the plaintext stays inside the seal's bound.
+- **Must open the page on a tap of its notification**, Pocket otherwise (`docs/specs/pocket-app.md` -> "Installable web app"). One collapse key serves every pushed page, and a replacement still alerts.
+- A send no phone took stays in the context, saying why; one that reached a phone closes it.
+
+Source of truth: `phoneUrls` in `lib/src/host/remote/phone-url.ts`; `sendUrlPush` in `lib/src/remote/burrow/push-delivery.ts`; `pushUrl` in `remote-lib-common/src/security/push.ts`; `PortLaunchActions` in `lib/src/components/wall/TerminalContextView.tsx`.
 
 ## Dev-Server Chip
 
