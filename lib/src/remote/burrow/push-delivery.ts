@@ -173,9 +173,13 @@ export async function sendUrlPush(deps: AlertPushDeps, url: unknown, title: unkn
   const href = pushUrl(url);
   if (!href) throw new Error(PUSH_URL_REFUSAL);
   const { host, pathname } = new URL(href);
+  const page = boundedPushText(`${host}${pathname === '/' ? '' : pathname}`, { limit: URL_BODY_LIMIT, fallback: host });
+  // The page's own title leads where it says more than its address, which the body then names.
+  const named = toPushText(title, '');
+  const titled = named !== '' && named !== page;
   return sendSealed(deps, {
-    title: toPushText(title, 'Open this page'),
-    body: boundedPushText(`${host}${pathname === '/' ? '' : pathname}`, { limit: URL_BODY_LIMIT, fallback: host }),
+    title: titled ? named : page,
+    body: titled ? `Tap to open ${page}` : 'Tap to open',
     tag: URL_PUSH_TAG,
     url: href,
   });

@@ -14,7 +14,7 @@ import {
   type NoiseKeyPair,
   type PushSendRequest,
 } from 'remote-lib-common';
-import { loadPushDevices, sendPush, toPushText, type AlertPushDeps } from './push-delivery';
+import { loadPushDevices, sendPush, sendUrlPush, toPushText, type AlertPushDeps } from './push-delivery';
 import { clearPushDevices, commitPushDevices, getPushDevices, resetPushDevices } from '../../lib/push-devices';
 
 /**
@@ -526,5 +526,27 @@ describe('push device list', () => {
     await older;
 
     expect(getPushDevices().devices).toEqual([{ label: HOME_SCREEN }]);
+  });
+});
+
+describe('sendUrlPush', () => {
+  /** The plaintext each send sealed, parsed. */
+  async function sealedFields(url: string, title: unknown): Promise<unknown> {
+    const sealed: unknown[] = [];
+    const seal = fakeSeal();
+    await sendUrlPush(deps({ seal: async (key, plaintext) => { sealed.push(JSON.parse(new TextDecoder().decode(plaintext))); return seal(key, plaintext); } }), url, title);
+    return sealed[0];
+  }
+
+  it('leads with the page title, its address in the body', async () => {
+    expect(await sealedFields('http://192.168.1.5:5173/app', 'My app')).toEqual({
+      title: 'My app', body: 'Tap to open 192.168.1.5:5173/app', tag: 'dormouse-url', url: 'http://192.168.1.5:5173/app',
+    });
+  });
+
+  it('names the address once where the title says nothing more', async () => {
+    for (const title of [undefined, '', 'example.com']) {
+      expect(await sealedFields('https://example.com/', title)).toMatchObject({ title: 'example.com', body: 'Tap to open' });
+    }
   });
 });
