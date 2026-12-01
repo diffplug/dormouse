@@ -188,7 +188,7 @@ export const STATUS_BAD_TEXT_CLASS = "text-[var(--docs-status-bad)]";
 
 /** A docs page's own title and the muted lede under it. Callers add their
  *  own flow margin. */
-export const PAGE_TITLE_CLASS = "font-display text-[clamp(1.75rem,3vw+0.5rem,2.5rem)]";
+export const PAGE_TITLE_CLASS = "font-display text-[clamp(1.75rem,3vw+0.5rem,2.25rem)]";
 export const PAGE_INTRO_CLASS = `text-lg ${MUTED_TEXT_CLASS}`;
 
 /** A top-level section after the first, set off by a hairline rule. */
@@ -229,6 +229,6 @@ export const TABLE_ROW_CLASS = "border-b border-[var(--color-text)]/10";
 /** The header row's rule is heavier than a body row's, so the head reads as a
  *  head without a second colour level doing the work. */
 export const TABLE_HEAD_ROW_CLASS = "border-b border-[var(--color-text)]/25";
-export const TH_CLASS = "py-2 pr-4 font-display font-normal whitespace-nowrap";
+export const TH_CLASS = "py-2 pr-4 font-display text-base font-normal whitespace-nowrap";
 /** A header cell of a table with weighted columns, which wraps to hold its share. */
-export const TH_WRAP_CLASS = "py-2 pr-4 font-display font-normal whitespace-normal";
+export const TH_WRAP_CLASS = "py-2 pr-4 font-display text-base font-normal whitespace-normal";

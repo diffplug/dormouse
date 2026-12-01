@@ -139,7 +139,7 @@ function CheckoutTodo({ tier, onClose }: { tier: Tier; onClose: () => void }) {
 function FaqEntry({ question, children }: { question: string; children: React.ReactNode }) {
   return (
     <div className="border-t border-[var(--color-text)]/15 pt-5">
-      <h3 className="mb-2 font-display text-lg">{question}</h3>
+      <h3 className="mb-2 font-display text-xl">{question}</h3>
       <p className={`leading-relaxed ${MUTED_TEXT_CLASS}`}>{children}</p>
     </div>
   );

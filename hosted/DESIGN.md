@@ -20,7 +20,7 @@ typography:
   display:
     # PAGE_TITLE_CLASS
     fontFamily: "var(--font-display)"
-    fontSize: "clamp(1.75rem, 3vw + 0.5rem, 2.5rem)"
+    fontSize: "clamp(1.75rem, 3vw + 0.5rem, 2.25rem)"
     fontWeight: 400
     lineHeight: 1.25
   headline:

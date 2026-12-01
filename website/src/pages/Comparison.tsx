@@ -112,7 +112,7 @@ function CellContent({ cell, highlighted }: { cell: Cell; highlighted: boolean }
 function ToolHeader({ tool, highlighted }: { tool: Tool; highlighted: boolean }) {
   return (
     // Not TH_CLASS: its `whitespace-nowrap` would run the blurb into the next column.
-    <th scope="col" className={`px-3 py-2 align-bottom font-display font-normal ${highlighted ? HIGHLIGHT_CLASS : ""}`}>
+    <th scope="col" className={`px-3 py-2 align-bottom font-display text-base font-normal ${highlighted ? HIGHLIGHT_CLASS : ""}`}>
       {tool.href ? (
         <a href={tool.href} className={LINK_CLASS} target="_blank" rel="noopener noreferrer">
           {tool.name}
@@ -151,7 +151,7 @@ function ComparisonTable() {
             <tr>
               <th
                 scope="rowgroup"
-                className={`${TH_CLASS} ${STICKY_CLASS} pt-6 pb-1 text-base ${MUTED_TEXT_CLASS}`}
+                className={`${TH_CLASS} ${STICKY_CLASS} pt-6 pb-1 ${MUTED_TEXT_CLASS}`}
               >
                 {group.title}
               </th>
