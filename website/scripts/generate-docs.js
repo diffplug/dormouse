@@ -1253,7 +1253,7 @@ export async function generateDocs() {
     cli,
     skill: {
       source: skill.source,
-      blocks: skill.blocks,
+      blocks: applyDelta(skill.blocks, [DROP_DOCUMENT_TITLE], 'dor/skill.md').blocks,
       headings: skill.headings,
       toc: buildToc(skill.headings.filter((h) => h.depth > 1)),
       references,

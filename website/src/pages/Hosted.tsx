@@ -10,9 +10,6 @@
  * See docs/specs/pricing.md -> The Hosted page.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import {
-  CloudArrowUpIcon,
-} from "@phosphor-icons/react";
 import { type MetaArgs } from "react-router";
 import DocsLayout from "../components/DocsLayout";
 import { AnchoredHeading } from "../components/MarkdownDocument";
@@ -20,13 +17,12 @@ import { NotifySignupForm } from "../components/NotifySignupForm";
 import { PlanCards, type Buy } from "../components/PlanCards";
 import {
   ACCENT_BORDER_CLASS,
+  DOCS_WIDE_CLASS,
   ACCENT_TEXT_CLASS,
-  BODY_TEXT_CLASS,
   LINK_CLASS,
   MUTED_TEXT_CLASS,
   PANEL_CLASS,
   SCROLL_MT_CLASS,
-  SECTION_CLASS,
 } from "dormouse-lib/site/docs-tokens";
 import { type TocEntry } from "../lib/docs-pages";
 import { useCohort } from "../lib/hosted-cohorts";
@@ -67,7 +63,6 @@ export function meta({ location }: MetaArgs) {
 }
 
 export const HOSTED_TOC: TocEntry[] = [
-  { id: "remote-control", text: "The Hosted Relay", children: [] },
   { id: "faq", text: "FAQ", children: [] },
 ];
 
@@ -139,7 +134,7 @@ function CheckoutTodo({ tier, onClose }: { tier: Tier; onClose: () => void }) {
 function FaqEntry({ question, children }: { question: string; children: React.ReactNode }) {
   return (
     <div className="border-t border-[var(--color-text)]/15 pt-5">
-      <h3 className="mb-2 font-display text-lg">{question}</h3>
+      <h3 className="mb-2 font-display text-xl">{question}</h3>
       <p className={`leading-relaxed ${MUTED_TEXT_CLASS}`}>{children}</p>
     </div>
   );
@@ -185,7 +180,9 @@ export default function Hosted() {
       {/* The cards open the page: no heading of their own, but `#pricing`
           stays an anchor, since the JSON-LD offers point at it. */}
       <section id="pricing" aria-label="Plans and prices" className={SCROLL_MT_CLASS}>
-        <PlanCards cohort={cohort} buy={buy} />
+        <div className={DOCS_WIDE_CLASS}>
+          <PlanCards cohort={cohort} buy={buy} />
+        </div>
 
         <p className={`mt-5 text-sm ${MUTED_TEXT_CLASS}`}>
           The founding price rises as each cohort of {FOUNDING_COHORT_SIZE} sells out, and founding
@@ -194,43 +191,19 @@ export default function Hosted() {
         </p>
       </section>
 
-      <section className={SECTION_CLASS}>
-        <CloudArrowUpIcon
-          size={28}
-          weight="duotone"
-          className={`mb-3 ${ACCENT_TEXT_CLASS}`}
-          aria-hidden="true"
-        />
-        <AnchoredHeading id="remote-control" spacing="mt-0 mb-3">
-          The Hosted Relay
-        </AnchoredHeading>
-        <p className={`mb-3 font-display text-sm ${ACCENT_TEXT_CLASS}`}>Included with any plan</p>
-        <p className={`mb-4 ${BODY_TEXT_CLASS}`}>
-          Dormouse Pocket puts your terminals on your phone. It needs a Relay to connect
-          the two, and Hosted runs it for you: enrollment of your own computers, sealed
-          push notifications, and Pocket without a tailnet. Your terminals still run on
-          your own awake, online computer. Enroll every computer you use: there is no
-          device limit and no per-device charge.
-        </p>
-        <p className={`leading-relaxed ${MUTED_TEXT_CLASS}`}>
-          Terminal traffic is end-to-end encrypted between your computer and your phone,
-          so the Relay I operate carries it without reading it. What it does see is
-          connection metadata, and the{" "}
-          <a
-            href={SECURITY_MODEL_URL}
-            className={LINK_CLASS}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            trust model
-          </a>{" "}
-          lists exactly which.
-        </p>
-      </section>
-
       <section className="mt-14">
         <AnchoredHeading id="faq" spacing="mt-0 mb-6">FAQ</AnchoredHeading>
         <div className="grid gap-5">
+          <FaqEntry question="What does the Hosted Relay see?">
+            It connects Dormouse Pocket on your phone to your terminals, which keep running on
+            your own awake, online computer. Terminal traffic is end-to-end encrypted, so the
+            Relay carries it without reading it. The Relay can see connection metadata; see
+            the{" "}
+            <a href={SECURITY_MODEL_URL} className={LINK_CLASS} target="_blank" rel="noopener noreferrer">
+              trust model
+            </a>{" "}
+            for exact details.
+          </FaqEntry>
           <FaqEntry question="Refunds and cancellation?">
             Ask within 30 days of your first Hosted payment or any yearly renewal for
             a full refund. Monthly renewals are outside that voluntary guarantee.
