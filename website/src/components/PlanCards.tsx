@@ -103,7 +103,7 @@ function Price({ tier }: { tier: Pick<Tier, "price" | "per" | "listPrice"> }) {
   return (
     <>
       {tier.listPrice ? (
-        <s className={`font-display text-2xl ${CARD_MUTED_TEXT_CLASS}`}>${tier.listPrice}</s>
+        <s className={`font-display text-2xl ${CARD_MUTED_TEXT_CLASS}`}><span className="sr-only">regular price </span>${tier.listPrice}</s>
       ) : null}
       <span className="font-display text-5xl leading-none">${tier.price}</span>
       {tier.per ? <span className={CARD_MUTED_TEXT_CLASS}>{tier.per}</span> : null}

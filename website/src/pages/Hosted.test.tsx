@@ -95,7 +95,8 @@ describe("what the Hosted page prerenders", () => {
   });
 
   it("strikes the list price the founding ladder is read against", () => {
-    expect(markup).toMatch(new RegExp(`<s [^>]*>\\$${LIST_ANNUAL}</s>`));
+    // A screen reader skips the strike, so the struck price says what it is.
+    expect(markup).toMatch(new RegExp(`<s [^>]*><span class="sr-only">regular price </span>\\$${LIST_ANNUAL}</s>`));
     expect(markup).toContain(`$${foundingTier().price}`);
   });
 
@@ -133,6 +134,14 @@ describe("what the Hosted page prerenders", () => {
       "FSL-1.1-MIT",
     ]) {
       expect(markup).toContain(phrase);
+    }
+  });
+
+  it("describes the account service and links its account app, privacy policy, and terms", () => {
+    // docs/specs/website-docs.md -> `/hosted`.
+    expect(markup).toContain("What is a Hosted account?");
+    for (const href of ['href="https://hosted.dormouse.sh"', 'href="/privacy/"', 'href="/terms/"']) {
+      expect(markup).toContain(href);
     }
   });
 
@@ -216,7 +225,7 @@ describe("the founding card's live half", () => {
   it("fills in the seats left after hydration, and draws them", async () => {
     const el = await mountCohort({ cohort: FOUNDING_COHORTS_CLOSED, seatsLeft: 73 });
     // The count reads into the price beside it, in place of the prerendered lock line.
-    expect(el.textContent).toContain(`73 of ${FOUNDING_COHORT_SIZE} seats left at$${foundingTier().listPrice}$${foundingTier().price}/year`);
+    expect(el.textContent).toContain(`73 of ${FOUNDING_COHORT_SIZE} seats left atregular price $${foundingTier().listPrice}$${foundingTier().price}/year`);
     expect(el.textContent).not.toContain("Your price, locked");
     const seats = [...(el.querySelector(`[aria-label="${FOUNDING_COHORT_SIZE - 73} of ${FOUNDING_COHORT_SIZE} seats sold"]`)?.children ?? [])];
     expect(seats).toHaveLength(FOUNDING_COHORT_SIZE);

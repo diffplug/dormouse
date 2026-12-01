@@ -259,6 +259,14 @@ export default function Hosted() {
             the number at the end of the row. The pictures are served from this site, so
             loading the page never asks GitHub or Google for them.
           </FaqEntry>
+          <FaqEntry question="What is a Hosted account?">
+            An account at <a href="https://hosted.dormouse.sh" className={LINK_CLASS}>hosted.dormouse.sh</a>,
+            operated by DiffPlug LLC, where you sign in with an email code or a supported provider and
+            connect other sign-in methods. Creating one uploads none of your terminal contents and
+            subscribes you to no email list. See the{" "}
+            <a href={sitePath("/privacy")} className={LINK_CLASS}>privacy policy</a> and{" "}
+            <a href={sitePath("/terms")} className={LINK_CLASS}>terms of service</a>.
+          </FaqEntry>
           <FaqEntry question="What if Dormouse Hosted shuts down?">
             We will stop renewals and refund the unused portion of prepaid subscriptions,
             with at least 30 days’ notice unless an urgent legal or security requirement
