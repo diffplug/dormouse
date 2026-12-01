@@ -15,6 +15,7 @@ import {
   LINK_CLASS,
   siteButton,
 } from "dormouse-lib/site/docs-tokens";
+import tinyIconUrl from "../assets/icon-tiny-dark.png";
 import type { Cohort, Founder, Founders } from "../lib/hosted-cohorts";
 import {
   FOUNDING_COHORT_SIZE,
@@ -113,24 +114,52 @@ function Price({ tier }: { tier: Pick<Tier, "price" | "per" | "listPrice"> }) {
 export type Buy = { onBuy: (tier: Tier) => void; href: (tier: Tier) => string | null };
 
 /**
+ * The homepage download buttons' peek (`DownloadButton` in
+ * website/src/pages/Home.tsx): on hover or focus the face tips on one top
+ * corner and a dormouse looks out from behind the other. The face is painted
+ * opaque in the card's own tint, so the mouse stays hidden until it peeks.
+ */
+const PEEK = {
+  left: {
+    face: "origin-top-right group-hover:-rotate-[1.5deg] group-focus-visible:-rotate-[1.5deg]",
+    mouse: "left-3 -rotate-6 group-hover:-rotate-12 group-focus-visible:-rotate-12 motion-reduce:group-hover:-rotate-6 motion-reduce:group-focus-visible:-rotate-6",
+  },
+  right: {
+    face: "origin-top-left group-hover:rotate-2 group-focus-visible:rotate-2",
+    mouse: "right-3 rotate-6 group-hover:rotate-12 group-focus-visible:rotate-12 motion-reduce:group-hover:rotate-6 motion-reduce:group-focus-visible:rotate-6",
+  },
+} as const;
+const PEEK_EASE = "transition-transform duration-200 ease-[cubic-bezier(0.25,1,0.5,1)] motion-reduce:transition-none";
+
+/**
  * "Buy" plus what it buys on the label a screen reader reads, since it hears
  * the buttons out of their cards. A link once checkout is open.
  */
-function BuyButton({ tier, label, buy, lead = false }: { tier: Tier; label: string; buy: Buy; lead?: boolean }) {
+function BuyButton({ tier, label, buy, lead = false, peek }: { tier: Tier; label: string; buy: Buy; lead?: boolean; peek: keyof typeof PEEK }) {
   const href = buy.href(tier);
-  const className = lead ? siteButton({ tone: "primary" }) : ACTION_CLASS;
+  const className = "group relative isolate block w-full rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--docs-accent)]";
+  const face = (
+    <>
+      <img
+        src={tinyIconUrl}
+        alt=""
+        aria-hidden="true"
+        className={`pointer-events-none absolute top-1.5 z-0 size-6 ${PEEK_EASE} group-hover:-translate-y-4 group-focus-visible:-translate-y-4 motion-reduce:group-hover:translate-y-0 motion-reduce:group-focus-visible:translate-y-0 ${PEEK[peek].mouse}`}
+      />
+      <span
+        className={`relative z-10 block rounded-md bg-[color-mix(in_srgb,var(--color-text)_4%,var(--color-bg))] ${PEEK_EASE} motion-reduce:group-hover:rotate-0 motion-reduce:group-focus-visible:rotate-0 ${PEEK[peek].face}`}
+      >
+        <span className={lead ? siteButton({ tone: "primary" }) : ACTION_CLASS}>{label}</span>
+      </span>
+    </>
+  );
   return href ? (
     <a href={href} onClick={() => buy.onBuy(tier)} aria-label={`Buy ${tier.name}`} className={className}>
-      {label}
+      {face}
     </a>
   ) : (
-    <button
-      type="button"
-      onClick={() => buy.onBuy(tier)}
-      aria-label={`Buy ${tier.name}`}
-      className={className}
-    >
-      {label}
+    <button type="button" onClick={() => buy.onBuy(tier)} aria-label={`Buy ${tier.name}`} className={className}>
+      {face}
     </button>
   );
 }
@@ -278,7 +307,7 @@ function HostedCard({ to, buy }: { to: SiteLink; buy: Buy }) {
           ? "Two months free against monthly"
           : `Save $${YEARLY_SAVING} by paying yearly`
       }
-      action={<BuyButton tier={tier} label="Get Hosted" buy={buy} />}
+      action={<BuyButton tier={tier} label="Get Hosted" buy={buy} peek="right" />}
       footnote="30-day refund"
     >
       <Includes
@@ -332,7 +361,7 @@ function FoundingCard({ tier, cohort, buy }: { tier: Tier; cohort: Cohort; buy: 
       }
       price={<Price tier={tier} />}
       below="For as long as you stay subscribed"
-      action={<BuyButton tier={tier} label="Become a founder" buy={buy} lead />}
+      action={<BuyButton tier={tier} label="Become a founder" buy={buy} lead peek="left" />}
       footnote="30-day refund"
     >
       <Includes

@@ -258,8 +258,10 @@ describe("the founding card's live half", () => {
         ],
       },
     });
-    expect(el.querySelectorAll("img")).toHaveLength(0);
-    expect(el.querySelector('[aria-label="3 founders so far"]')?.textContent).toBe("GPB");
+    // The row's own images: the buy buttons' peeking dormice are the page's.
+    const row = el.querySelector('[aria-label="3 founders so far"]')!;
+    expect(row.querySelectorAll("img")).toHaveLength(0);
+    expect(row.textContent).toBe("GPB");
   });
 
   it.each([
@@ -269,8 +271,9 @@ describe("the founding card's live half", () => {
   ])("rejects avatar paths that normalize to another origin: %j", async (avatar) => {
     expect(new URL(avatar, "https://dormouse.sh").origin).toBe("https://evil.example");
     const el = await mountCohort({ founders: { total: 1, shown: [{ name: "Ada", avatar }] } });
-    expect(el.querySelectorAll("img")).toHaveLength(0);
-    expect(el.querySelector('[aria-label="1 founder so far"]')?.textContent).toBe("A");
+    const row = el.querySelector('[aria-label="1 founder so far"]')!;
+    expect(row.querySelectorAll("img")).toHaveLength(0);
+    expect(row.textContent).toBe("A");
   });
 
   it("caps the row and folds the rest into +N", async () => {
