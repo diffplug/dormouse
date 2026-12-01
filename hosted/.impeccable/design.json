@@ -21,7 +21,7 @@
       "body": { "displayName": "Body", "purpose": "Reading text, text buttons, fields." },
       "action": { "displayName": "Action", "purpose": "Every siteButton." },
       "label": { "displayName": "Label", "purpose": "Field labels and definition terms." },
-      "detail": { "displayName": "Detail", "purpose": "Footnotes, row details, door, footer." },
+      "detail": { "displayName": "Detail", "purpose": "Row details, door, footer." },
       "confirm-digits": { "displayName": "Confirm Digits", "purpose": "The two enrollment digits." }
     },
     "shadows": [
