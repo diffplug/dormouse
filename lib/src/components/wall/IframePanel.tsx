@@ -548,6 +548,10 @@ export function IframePanel({ id, title, params, parked, onReady }: PaneProps & 
     requestAnimationFrame(() => onReadyRef.current?.());
   }, [onFrameLoad]);
 
+  // Where the Wall will open a new tab (`onOpenBrowserPane` decides the same way): a webview
+  // where the host has them, so only an iframe refuses.
+  const webviews = !!getPlatform().paneWebview;
+  const newTabRefusal = pendingOpenUrl ? iframeRefusal(pendingOpenUrl) : null;
   return (
     <div
       ref={elRef}
@@ -619,10 +623,8 @@ export function IframePanel({ id, title, params, parked, onReady }: PaneProps & 
       {pendingOpenUrl && seen && (
         <NewTabPrompt
           url={pendingOpenUrl}
-          // Where the Wall will open it (`onOpenBrowserPane` decides the same
-          // way): a new pane is no Tool, so it takes a webview where the host has them.
-          refusal={getPlatform().paneWebview || remedyProvider ? iframeRefusal(pendingOpenUrl) : null}
-          remedyLabel={getPlatform().paneWebview && iframeRefusal(pendingOpenUrl) ? WEBVIEW_REMEDY.label : provider.label}
+          refusal={webviews || remedyProvider ? newTabRefusal : null}
+          remedyLabel={!webviews ? provider.label : newTabRefusal ? WEBVIEW_REMEDY.label : undefined}
           onOpen={() => {
             setPendingOpenUrl(null);
             actions.onOpenBrowserPane?.(id, pendingOpenUrl);

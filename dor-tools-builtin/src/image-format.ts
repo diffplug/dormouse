@@ -1,8 +1,7 @@
 /** The image half of the editor routes (`editor-routes.ts`): the formats,
  * signatures, pasted names, bounds, and route names the editor pages, the
  * Node viewers, and the website playground's viewers share. Browser-safe. */
-import { isUncOrDevicePath } from 'dor-lib-common/browser-providers';
-import { DRIVE, fileViewerFormat } from './file-viewer-format.js';
+import { DRIVE, fileViewerFormat, isUncOrDevicePath } from './file-viewer-format.js';
 import { HttpError } from './viewer-http.js';
 
 /** A size bound and the 413 message past it. */

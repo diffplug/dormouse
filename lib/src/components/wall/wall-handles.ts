@@ -11,7 +11,6 @@ import type { NextMemberKind } from '../../lib/workspace-union';
 export interface PreparedSurfaceMove {
   meta: LeafMeta;
   iframe: boolean;
-  terminal: boolean;
   /** Detach membership, never the Session. Returns a complete Wall rollback. */
   depart(): () => void;
 }
@@ -32,7 +31,6 @@ export interface WallHandle {
    *  remain, or when `keepEmpty` says the Workspace stays (a pinned source). */
   finishSurfaceMove(options?: { keepEmpty?: boolean }): void;
   focusSurface(id: string, acknowledge: boolean): void;
-  showMoveNotice(id: string, text: string): void;
   /** A brief notice on pane `id`, else the pane the user is on: the Window's
    *  answer to a verb with nothing to act on, or one it refused. */
   showNotice(text: string, id?: string): void;
@@ -145,7 +143,6 @@ export function stubWallHandle(workspaceId: WorkspaceId, overrides: Partial<Wall
     adoptSurfaceMove: () => { throw new Error('Surface moves are unavailable'); },
     finishSurfaceMove: () => {},
     focusSurface: () => {},
-    showMoveNotice: () => {},
     showNotice: () => {},
     revealRefusal: () => {},
     reopenSurface: () => { throw new Error('Reopen is unavailable'); },

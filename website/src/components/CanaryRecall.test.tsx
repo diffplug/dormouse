@@ -191,10 +191,11 @@ describe("week labels", () => {
     expect(sides).toEqual([true, true, true, false]);
   });
 
-  it("name the first week and each week with a point", () => {
+  it("name the first week and each week with a point, the month only where it changes", () => {
     // Oct 19 and Oct 26 have no run, so no point and no name.
     expect(weekTicks(recallWeeks({ ...SNAPSHOT, asOf: "2026-10-30" }))).toEqual([
-      { start: "2026-09-21", index: 0 }, { start: "2026-09-28", index: 1 }, { start: "2026-10-05", index: 2 }, { start: "2026-10-12", index: 3 },
+      { start: "2026-09-21", index: 0, label: "Sep 21" }, { start: "2026-09-28", index: 1, label: "28" },
+      { start: "2026-10-05", index: 2, label: "Oct 5" }, { start: "2026-10-12", index: 3, label: "12" },
     ]);
   });
 });

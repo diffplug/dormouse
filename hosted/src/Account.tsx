@@ -25,7 +25,6 @@ import { ProviderIcon } from "./ProviderIcon";
 
 const ROW_CLASS = `flex min-h-14 items-center justify-between gap-4 py-1.5 ${DASHED_ROW_CLASS}`;
 const DETAIL_CLASS = `block text-sm ${MUTED_TEXT_CLASS}`;
-const FOOTNOTE_CLASS = `mt-10 text-sm ${MUTED_TEXT_CLASS}`;
 const shortId = (burrowId: string) => burrowId.slice(0, 8);
 /** The name a computer enrolled under, or its short id before it sent one. */
 function computerName(burrowId: string, computers: Computer[] | null): string {
@@ -179,12 +178,6 @@ export function Account({
             )}
           {glance("sign-in", methods.join(", ") || "Connected providers", `Account ID ${session.user.id}`)}
         </div>
-        {!(voiceShown && remoteShown) && (
-          <p className={FOOTNOTE_CLASS}>
-            {voiceShown ? "Remote control is" : remoteShown ? "Natural Voice is" : "Natural Voice and remote control are"} not
-            available yet.
-          </p>
-        )}
       </>
     ),
     plan: () =>

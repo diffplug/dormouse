@@ -32,7 +32,7 @@ beforeEach(() => {
   setPlatform(new FakePtyAdapter()); ensureResizeObserver();
   container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container);
   props = { mode: 'properties', onModeChange: vi.fn(), surfaceId: 'surface:3', cwd: '~/repo', titleSources: [{ source: 'OSC 2', value: 'pnpm dev', note: 'Used' }], scan: { status: 'loaded', entries: [port(5173)] },
-    todo: false, explorerLabel: 'Reveal in Finder', canExplore: true, browserProviders: ['agent-browser', 'playwright'], canIframe: true,
+    todo: false, explorerLabel: 'Reveal in Finder', canExplore: true, offered: ['agent-browser-screencast', 'agent-browser-popout', 'playwright-screencast', 'playwright-popout', 'iframe'],
     onClose: vi.fn(), onCopyId: vi.fn(), onCopyPath: vi.fn(), onExplore: vi.fn(), onTodo: vi.fn(), onPort: vi.fn(), onReset: vi.fn(async () => {}), onPromote: vi.fn(async () => {}),
     children: <div data-aux-terminal="aux"><textarea aria-label="Aux terminal input" /></div> };
 });
@@ -107,6 +107,12 @@ it.each(['system', 'iframe', 'agent-browser-screencast', 'agent-browser-popout']
   expect(select.parentElement?.textContent).toContain('3 ports');
   const label = { system: 'Open in system browser', iframe: 'Open in iframe embed', 'agent-browser-screencast': 'Open in agent-browser screencast', 'agent-browser-popout': 'Open in agent-browser popout' }[mode];
   await click(label); expect(props.onPort).toHaveBeenCalledWith(port(6006), mode); expect(props.onClose).not.toHaveBeenCalled();
+});
+it('leads the port actions with the native webview where the host has pane webviews', async () => {
+  props.offered = [...props.offered, 'webview']; render();
+  const faces = [...container.querySelectorAll('[data-port-actions] > button')].map(action => action.getAttribute('aria-label'));
+  expect(faces.slice(0, 2)).toEqual(['Open in native webview', 'Open in system browser']);
+  await click('Open in native webview'); expect(props.onPort).toHaveBeenCalledWith(port(5173), 'webview');
 });
 it.each(['scanning', 'failed', 'empty'] as const)('distinguishes %s ports', state => {
   props.scan = state === 'empty' ? { status: 'loaded', entries: [] } : { status: state }; render();
@@ -244,26 +250,65 @@ it('confirms the unlabeled path copy with the check alone, keeping its width', a
   expect(copy.textContent).toBe('');
 });
 
-it('opens the overflow list from the keyboard rather than letting keys pick its first entry', () => {
+it('shows a list its key opens inside the context, numbered, and commits a choice as the native list would', () => {
+  const press = (key: string) => act(() => { (document.activeElement ?? container).dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })); });
+  props.scan = { status: 'loaded', entries: [port(5173), port(6006), port(9229)] };
+  props.shortcuts = true;
+  render();
+  act(() => container.querySelector<HTMLElement>('[data-terminal-context]')!.focus());
+  press('p');
+  const list = () => container.querySelector('[role="dialog"][aria-label="Port"]');
+  expect([...list()!.querySelectorAll('button')].map(choice => choice.textContent)).toEqual(['localhost:5173[1]', 'localhost:6006[2]', 'localhost:9229[3]']);
+  expect(list()!.contains(document.activeElement)).toBe(true);
+  // The list holds the keys until a choice or Escape.
+  press('t');
+  expect(props.onTodo).not.toHaveBeenCalled();
+  press('2');
+  expect(list()).toBeNull();
+  expect(container.querySelector<HTMLSelectElement>('select[aria-label="Port"]')!.value).toBe('6006');
+  press('p');
+  press('Escape');
+  expect(list()).toBeNull();
+  expect(props.onClose).not.toHaveBeenCalled();
+  press('t');
+  expect(props.onTodo).toHaveBeenCalledOnce();
+});
+
+it('keys a list choice by its own letter where it names one, numbering the rest', () => {
+  const press = (key: string) => act(() => { (document.activeElement ?? container).dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })); });
+  const moved = vi.fn();
+  props.shortcuts = true;
+  props.workspaceMove = <select aria-label="Move to workspace" data-context-key="w" value="" onChange={event => moved(event.target.value)}>
+    <option value="workspace:2">workspace:2 — notes</option>
+    <option value="+" data-choice-key="n">New workspace</option>
+  </select>;
+  render();
+  act(() => container.querySelector<HTMLElement>('[data-terminal-context]')!.focus());
+  press('w');
+  const list = container.querySelector('[role="dialog"][aria-label="Move to workspace"]')!;
+  expect([...list.querySelectorAll('button')].map(choice => choice.textContent)).toEqual(['workspace:2 — notes[1]', '[N]ew workspace']);
+  press('n');
+  expect(moved).toHaveBeenCalledWith('+');
+});
+
+it('opens a focused list from its arrow keys in the context, never letting a key pick its first entry', () => {
   const client = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function(this: HTMLElement) { return this.hasAttribute('data-port-actions') ? 80 : 0; });
   const offset = vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(100);
   try {
     render();
     const more = container.querySelector<HTMLSelectElement>('[aria-label="More browser actions"]')!;
-    const showPicker = vi.fn();
-    more.showPicker = showPicker;
     const cancels = (key: string) => {
       const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
       act(() => { more.dispatchEvent(event); });
       return event.defaultPrevented;
     };
-    expect(cancels('ArrowDown')).toBe(true);
-    expect(showPicker).toHaveBeenCalledTimes(1);
     expect(cancels('s')).toBe(true);
     expect(cancels('End')).toBe(true);
-    expect(showPicker).toHaveBeenCalledTimes(1);
+    expect(container.querySelector('[role="dialog"]')).toBeNull();
     expect(cancels(' ')).toBe(false);
     expect(cancels('Tab')).toBe(false);
+    expect(cancels('ArrowDown')).toBe(true);
+    expect(container.querySelector('[role="dialog"][aria-label="More browser actions"]')).not.toBeNull();
   } finally { client.mockRestore(); offset.mockRestore(); }
 });
 
@@ -279,7 +324,7 @@ it('uses one pair of automated actions and remembers the selected provider on re
   expect(button('Open in playwright popout')).not.toBeNull();
 });
 it('disables unsupported host capabilities with an explanation', () => {
-  props.browserProviders = ['playwright']; props.canExplore = false; render();
+  props.offered = ['playwright-screencast', 'playwright-popout', 'iframe']; props.canExplore = false; render();
   expect(button('Open in agent-browser popout')).toBeNull();
   expect(button('switch to agent-browser')).toBeNull();
   expect(button('Open in playwright popout').disabled).toBe(false);

@@ -1,10 +1,9 @@
 import assert from 'node:assert/strict';
-import { chmod, mkdtemp, mkdir, realpath, rm, symlink, writeFile } from 'node:fs/promises';
-import { existsSync } from 'node:fs';
+import { mkdtemp, mkdir, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { request } from 'node:http';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { runInNewContext } from 'node:vm';
 import { afterEach, beforeEach, test } from 'node:test';
@@ -13,7 +12,6 @@ import { parseToolDehydrate, readDehydrated, TOOL_PAYLOAD_LIMIT } from 'dor-tool
 import { folderViewerPage } from '../dist/folder-viewer-page.js';
 
 const posixOnly = { skip: process.platform === 'win32' ? 'POSIX file names and symlinks' : false };
-const hasGit = spawnSync('git', ['--version']).status === 0;
 const CSP = "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'";
 
 let base;
@@ -210,57 +208,57 @@ test('a symlink to a share lists as other, and is never followed to list, open, 
   await assert.rejects(startFolderViewer(join(root, 'share-dir'), { open: async () => ({ ok: true, status: 'sent' }) }));
 });
 
-test('runs no git in a folder whose .git names a share', { skip: !hasGit ? 'git is not installed' : posixOnly.skip }, async () => {
-  const repo = join(base, 'repo');
-  assert.equal(spawnSync('git', ['init', '-q', repo]).status, 0);
-  await writeFile(join(repo, '.git', 'info', 'exclude'), '*.log\n');
-  await files({ 'a.log': '' });
-  // git itself would take `//<base>/repo/.git` as the repository, and flag a.log.
-  await writeFile(join(root, '.git'), `gitdir: /${join(repo, '.git')}\n`);
-  assert.equal(spawnSync('git', ['check-ignore', 'a.log'], { cwd: root }).status, 0);
-  assert.deepEqual((await list(await start())).entries, [entry('.git', 'file'), entry('a.log', 'file')]);
-  // A decoy `.git` below passes the check but not git's own, so git would
-  // move up to the root's `.git`; it is never let past the decoy's folder.
-  await files({ inner: null, 'inner/.git': null, 'inner/.git/objects': null, 'inner/.git/refs': null, 'inner/.git/HEAD': 'not a ref\n', 'inner/a.log': '' });
-  assert.equal(spawnSync('git', ['check-ignore', 'a.log'], { cwd: join(root, 'inner') }).status, 0);
-  assert.deepEqual((await list(await start(), 'inner')).entries, [entry('.git', 'dir'), entry('a.log', 'file')]);
-});
-
-test('flags git-ignored entries without running the folder\'s fsmonitor', { skip: !hasGit ? 'git is not installed' : posixOnly.skip }, async () => {
-  const git = (...args) => assert.equal(spawnSync('git', args, { cwd: root }).status, 0, args.join(' '));
-  git('init', '-q', '.');
-  // `:(glob)` would read as pathspec magic and fail the whole query unless each path is `./`-prefixed.
-  await files({ '.gitignore': 'build/\ndist/\n*.log\n', build: null, 'build/out.js': '', dist: 'a file, not a dir', 'a.log': '', 'kept.log': '', 'keep.txt': '', ':(glob)b.log': '' });
-  git('add', '-f', 'kept.log');
-  const sentinel = join(base, 'fsmonitor-ran');
-  const hook = join(base, 'fsmonitor.sh');
-  await writeFile(hook, `#!/bin/sh\necho > '${sentinel}'\n`);
-  await chmod(hook, 0o755);
-  git('config', 'core.fsmonitor', hook);
-
+test('flags entries its .gitignore ignores, a directory-only pattern only on a directory', async () => {
+  // A tracked file is flagged too: git's index is never read. Nothing re-includes a file under an ignored directory.
+  await files({ '.git': null, '.gitignore': 'build/\ndist/\n*.log\n', build: null, 'build/out.js': '', 'build/.gitignore': '!out.js\n', dist: 'a file, not a dir', 'a.log': '', 'kept.log': '', 'keep.txt': '', ':(glob)b.log': '' });
   const viewer = await start();
   assert.deepEqual((await list(viewer)).entries, [
     entry('.git', 'dir'), entry('build', 'dir', true),
-    entry('.gitignore', 'file'), entry(':(glob)b.log', 'file', true), entry('a.log', 'file', true), entry('dist', 'file'), entry('keep.txt', 'file'), entry('kept.log', 'file'),
+    entry('.gitignore', 'file'), entry(':(glob)b.log', 'file', true), entry('a.log', 'file', true), entry('dist', 'file'), entry('keep.txt', 'file'), entry('kept.log', 'file', true),
   ]);
-  assert.deepEqual((await list(viewer, 'build')).entries, [entry('out.js', 'file', true)]);
-  assert.equal(existsSync(sentinel), false);
+  assert.deepEqual((await list(viewer, 'build')).entries, [entry('.gitignore', 'file', true), entry('out.js', 'file', true)]);
 });
 
-test('a failing or missing git flags nothing ignored and never fails the listing', posixOnly, async () => {
+test('reads .gitignore files from the repository root above the folder, each below its own directory', async () => {
+  const repo = join(base, 'repo');
+  root = join(repo, 'sub');
+  await mkdir(join(repo, '.git'), { recursive: true });
+  await mkdir(root);
+  await writeFile(join(repo, '.gitignore'), '*.log\n/top.txt\n');
+  await files({ 'a.log': '', 'keep.log': '', 'top.txt': '', inner: null, 'inner/.gitignore': '!keep.log\n', 'inner/keep.log': '', 'inner/other.log': '' });
+  const viewer = await start();
+  // `/top.txt` is anchored to the repository root, not to the folder.
+  assert.deepEqual((await list(viewer)).entries, [entry('inner', 'dir'), entry('a.log', 'file', true), entry('keep.log', 'file', true), entry('top.txt', 'file')]);
+  assert.deepEqual((await list(viewer, 'inner')).entries, [entry('.gitignore', 'file'), entry('keep.log', 'file'), entry('other.log', 'file', true)]);
+});
+
+test('without a .git above, starts from the folder\'s own .gitignore; a nested .git starts its own', async () => {
+  await writeFile(join(base, '.gitignore'), '*.txt\n');
+  await files({ '.gitignore': '*.log\n', 'a.log': '', 'b.txt': '', nested: null, 'nested/.git': null, 'nested/c.log': '' });
+  const viewer = await start();
+  assert.deepEqual((await list(viewer)).entries, [entry('nested', 'dir'), entry('.gitignore', 'file'), entry('a.log', 'file', true), entry('b.txt', 'file')]);
+  assert.deepEqual((await list(viewer, 'nested')).entries, [entry('.git', 'dir'), entry('c.log', 'file')]);
+});
+
+test('reads no .gitignore through a link, past 64 KiB, or a pattern line past 1,024 characters', posixOnly, async () => {
+  await writeFile(join(base, 'patterns'), '*.log\n');
+  await symlink(join(base, 'patterns'), join(root, '.gitignore'));
+  await files({ 'a.log': '', large: null, 'large/.gitignore': '*.log\n' + '#'.repeat(64 * 1024), 'large/a.log': '',
+    long: null, 'long/.gitignore': `*.log${' '.repeat(1024)}\n*.tmp\n`, 'long/a.log': '', 'long/b.tmp': '',
+    fits: null, 'fits/.gitignore': '*.log\n' + '#'.repeat(64 * 1024 - 6), 'fits/a.log': '' });
+  const viewer = await start();
+  assert.ok((await list(viewer)).entries.every(row => !row.ignored));
+  assert.deepEqual((await list(viewer, 'large')).entries, [entry('.gitignore', 'file'), entry('a.log', 'file')]);
+  assert.deepEqual((await list(viewer, 'long')).entries, [entry('.gitignore', 'file'), entry('a.log', 'file'), entry('b.tmp', 'file', true)]);
+  assert.deepEqual((await list(viewer, 'fits')).entries, [entry('.gitignore', 'file'), entry('a.log', 'file', true)]);
+});
+
+test('each listing reads .gitignore afresh, so Refresh sees an edit', async () => {
   await files({ 'a.log': '' });
-  const bin = join(base, 'bin');
-  await mkdir(bin);
-  // Git exits 128 on a refused query, possibly after printing some answers.
-  await writeFile(join(bin, 'git'), '#!/bin/sh\nprintf "./a.log\\0"\nexit 128\n');
-  await chmod(join(bin, 'git'), 0o755);
-  const path = process.env.PATH;
-  try {
-    for (const dirs of [bin, join(base, 'missing')]) {
-      process.env.PATH = dirs; // resolved when the viewer starts
-      assert.deepEqual((await list(await start())).entries, [entry('a.log', 'file')], dirs);
-    }
-  } finally { process.env.PATH = path; }
+  const viewer = await start();
+  assert.deepEqual((await list(viewer)).entries, [entry('a.log', 'file')]);
+  await files({ '.gitignore': '*.log\n' });
+  assert.deepEqual((await list(viewer)).entries, [entry('.gitignore', 'file'), entry('a.log', 'file', true)]);
 });
 
 test('select and activate hand open the canonical path and reply with its result', async () => {

@@ -21,7 +21,7 @@
       "body": { "displayName": "Body", "purpose": "Reading text, text buttons, fields." },
       "action": { "displayName": "Action", "purpose": "Every siteButton." },
       "label": { "displayName": "Label", "purpose": "Field labels and definition terms." },
-      "detail": { "displayName": "Detail", "purpose": "Footnotes, row details, door, footer." },
+      "detail": { "displayName": "Detail", "purpose": "Row details, door, footer." },
       "confirm-digits": { "displayName": "Confirm Digits", "purpose": "The two enrollment digits." }
     },
     "shadows": [
@@ -60,7 +60,7 @@
       "refersTo": "button-text",
       "description": "LINK_CLASS at 44px: inline retry and form options.",
       "html": "<div class=\"ds-root\"><button class=\"ds-text\">I already have a code</button></div>",
-      "css": ".ds-root{--bg:var(--color-bg,#000);--accent:var(--docs-accent,#b47624);background:var(--bg);padding:16px}.ds-text{display:inline-flex;align-items:center;min-height:44px;padding:0;border:0;background:transparent;color:var(--accent);font:16px/1.5 var(--font-body,'Ubuntu Mono',ui-monospace,monospace);text-underline-offset:2px;cursor:pointer}.ds-text:hover{text-decoration:underline}.ds-text:disabled{opacity:.5}"
+      "css": ".ds-root{--bg:var(--color-bg,#000);--accent:var(--docs-accent,#b47624);background:var(--bg);padding:16px}.ds-text{display:inline-flex;align-items:center;min-height:44px;padding:0;border:0;background:transparent;color:var(--accent);font:16px/1.5 var(--font-body,'Ubuntu Sans Variable',ui-sans-serif,system-ui,sans-serif);text-underline-offset:2px;cursor:pointer}.ds-text:hover{text-decoration:underline}.ds-text:disabled{opacity:.5}"
     },
     {
       "name": "Email field",
@@ -68,7 +68,7 @@
       "refersTo": "input",
       "description": "LABEL_CLASS over a FIELD_CLASS field; focus turns the border to the accent.",
       "html": "<div class=\"ds-root\"><label class=\"ds-label\" for=\"ds-email\">Email address</label><input class=\"ds-input\" id=\"ds-email\" type=\"email\" placeholder=\"you@example.com\"></div>",
-      "css": ".ds-root{--bg:var(--color-bg,#000);--fg:var(--color-text,#dedede);--accent:var(--docs-accent,#b47624);--muted:var(--docs-text-muted,#767676);background:var(--bg);color:var(--fg);padding:16px}.ds-label{display:block;margin:0 0 8px;font:14px/1.43 var(--font-display,'Ubuntu Sans Mono',ui-monospace,monospace);color:var(--muted)}.ds-input{box-sizing:border-box;width:100%;min-height:48px;padding:12px 16px;border:1px solid color-mix(in oklab,var(--fg) 50%,transparent);border-radius:6px;background:var(--bg);color:var(--fg);font:16px/1.5 var(--font-body,'Ubuntu Mono',ui-monospace,monospace);outline:none}.ds-input::placeholder{color:var(--muted)}.ds-input:focus{border-color:var(--accent)}.ds-input:read-only{border-style:dashed}"
+      "css": ".ds-root{--bg:var(--color-bg,#000);--fg:var(--color-text,#dedede);--accent:var(--docs-accent,#b47624);--muted:var(--docs-text-muted,#767676);background:var(--bg);color:var(--fg);padding:16px}.ds-label{display:block;margin:0 0 8px;font:14px/1.43 var(--font-display,'Ubuntu Sans Mono',ui-monospace,monospace);color:var(--muted)}.ds-input{box-sizing:border-box;width:100%;min-height:48px;padding:12px 16px;border:1px solid color-mix(in oklab,var(--fg) 50%,transparent);border-radius:6px;background:var(--bg);color:var(--fg);font:16px/1.5 var(--font-body,'Ubuntu Sans Variable',ui-sans-serif,system-ui,sans-serif);outline:none}.ds-input::placeholder{color:var(--muted)}.ds-input:focus{border-color:var(--accent)}.ds-input:read-only{border-style:dashed}"
     },
     {
       "name": "Checklist row with door",
@@ -76,7 +76,7 @@
       "refersTo": "door",
       "description": "DASHED_ROW_CLASS row: the door-shaped computer id and a drawn check plus words.",
       "html": "<div class=\"ds-root\"><div class=\"ds-row\"><span>Computer <span class=\"ds-door\">3f9a21c0</span></span><span class=\"ds-status\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 256 256\" aria-hidden=\"true\"><path d=\"M232.49 80.49l-128 128a12 12 0 0 1-17 0l-56-56a12 12 0 1 1 17-17L96 183 215.51 63.51a12 12 0 0 1 17 17Z\" fill=\"currentColor\"/></svg>Connected</span></div></div>",
-      "css": ".ds-root{--bg:var(--color-bg,#000);--fg:var(--color-text,#dedede);--accent:var(--docs-accent,#b47624);--muted:var(--docs-text-muted,#767676);background:var(--bg);color:var(--fg);padding:16px}.ds-row{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:56px;padding:6px 0;border-bottom:1px dashed color-mix(in oklab,var(--fg) 15%,transparent);font:16px/1.5 var(--font-body,'Ubuntu Mono',ui-monospace,monospace)}.ds-status{display:inline-flex;align-items:center;gap:8px;color:var(--muted)}.ds-status svg{color:var(--accent)}.ds-door{display:inline-flex;align-items:center;justify-content:center;height:24px;min-width:68px;padding:0 10px;margin-left:6px;border-radius:8px 8px 0 0;border-bottom:1px solid color-mix(in oklab,var(--fg) 30%,transparent);background:color-mix(in oklab,var(--fg) 12%,transparent);font-size:14px}"
+      "css": ".ds-root{--bg:var(--color-bg,#000);--fg:var(--color-text,#dedede);--accent:var(--docs-accent,#b47624);--muted:var(--docs-text-muted,#767676);background:var(--bg);color:var(--fg);padding:16px}.ds-row{display:flex;align-items:center;justify-content:space-between;gap:16px;min-height:56px;padding:6px 0;border-bottom:1px dashed color-mix(in oklab,var(--fg) 15%,transparent);font:16px/1.5 var(--font-body,'Ubuntu Sans Variable',ui-sans-serif,system-ui,sans-serif)}.ds-status{display:inline-flex;align-items:center;gap:8px;color:var(--muted)}.ds-status svg{color:var(--accent)}.ds-door{display:inline-flex;align-items:center;justify-content:center;height:24px;min-width:68px;padding:0 10px;margin-left:6px;border-radius:8px 8px 0 0;border-bottom:1px solid color-mix(in oklab,var(--fg) 30%,transparent);background:color-mix(in oklab,var(--fg) 12%,transparent);font-size:14px}"
     },
     {
       "name": "Notice",
@@ -84,7 +84,7 @@
       "refersTo": "notice",
       "description": "CARD_CLASS status feedback in the column.",
       "html": "<div class=\"ds-root\"><p class=\"ds-notice\" role=\"status\">Code sent. Check your inbox.</p></div>",
-      "css": ".ds-root{--bg:var(--color-bg,#000);--fg:var(--color-text,#dedede);background:var(--bg);color:var(--fg);padding:16px}.ds-notice{margin:0;padding:20px;border:1px solid color-mix(in oklab,var(--fg) 15%,transparent);border-radius:12px;background:color-mix(in oklab,var(--fg) 4%,transparent);font:16px/1.5 var(--font-body,'Ubuntu Mono',ui-monospace,monospace)}@media (min-width:640px){.ds-notice{padding:24px}}"
+      "css": ".ds-root{--bg:var(--color-bg,#000);--fg:var(--color-text,#dedede);background:var(--bg);color:var(--fg);padding:16px}.ds-notice{margin:0;padding:20px;border:1px solid color-mix(in oklab,var(--fg) 15%,transparent);border-radius:12px;background:color-mix(in oklab,var(--fg) 4%,transparent);font:16px/1.5 var(--font-body,'Ubuntu Sans Variable',ui-sans-serif,system-ui,sans-serif)}@media (min-width:640px){.ds-notice{padding:24px}}"
     },
     {
       "name": "Account id",
@@ -92,7 +92,7 @@
       "refersTo": "account-id",
       "description": "CODE_CLASS inline token.",
       "html": "<div class=\"ds-root\"><code class=\"ds-code\">usr_8c1f2e7a</code></div>",
-      "css": ".ds-root{--bg:var(--color-bg,#000);--fg:var(--color-text,#dedede);--code-muted:var(--docs-code-text-muted,#909090);background:var(--bg);color:var(--fg);padding:16px;font:16px/1.5 var(--font-body,'Ubuntu Mono',ui-monospace,monospace)}.ds-code{padding:2px 6px;border-radius:4px;background:color-mix(in oklab,var(--fg) 15%,transparent);color:var(--code-muted);font-size:.9em;overflow-wrap:break-word}"
+      "css": ".ds-root{--bg:var(--color-bg,#000);--fg:var(--color-text,#dedede);--code-muted:var(--docs-code-text-muted,#909090);background:var(--bg);color:var(--fg);padding:16px;font:16px/1.5 var(--font-body,'Ubuntu Sans Variable',ui-sans-serif,system-ui,sans-serif)}.ds-code{padding:2px 6px;border-radius:4px;background:color-mix(in oklab,var(--fg) 15%,transparent);color:var(--code-muted);font-size:.9em;overflow-wrap:break-word}"
     },
     {
       "name": "Site header",
@@ -105,17 +105,17 @@
   ],
   "narrative": {
     "northStar": "The Next Page of the Docs",
-    "overview": "Hosted continues the dormouse.sh reference pages it is linked from, so it is built from their design rather than the app's: `lib/src/site/` holds the Tailwind `@theme` (`site.css`), the class strings (`docs-tokens.ts`), the per-theme token painter (`docs-paint.ts`), `SiteHeader`, and `DocsThemeControl`, and the website consumes the same module. This file records only what Hosted composes from that module and what it adds; the shared token values live there and are never restated here. The [parent DESIGN.md](../DESIGN.md) Scope names Hosted as the one product surface outside the app's system.\n\nThe reader's editor theme is the ground (`useDocsThemedBody` adds `docs-themed` to `body`, remapping `--color-bg` and `--color-text` onto `--vscode-editor-*`), the site's Ubuntu pair is the type, caramel is the wordmark, and the theme's accent corrected to AA carries links and outlined actions. The visitor recognizes the site they came from, does one task in a narrow column, and leaves. Product facts from [PRODUCT.md](../PRODUCT.md) that bind here: 44px minimum targets, 16px inputs, and no request beyond Hosted's own origin.",
+    "overview": "Hosted continues the dormouse.sh reference pages it is linked from, so it is built from their design rather than the app's: `lib/src/site/` holds the Tailwind `@theme` (`site.css`), the class strings (`docs-tokens.ts`), the per-theme token painter (`docs-paint.ts`), `SiteHeader`, and `DocsThemeControl`, and the website consumes the same module. This file records only what Hosted composes from that module and what it adds; the shared token values live there and are never restated here. The [parent DESIGN.md](../DESIGN.md) Scope names Hosted as the one product surface outside the app's system.\n\nThe reader's editor theme is the ground (`useDocsThemedBody` adds `docs-themed` to `body`, remapping `--color-bg` and `--color-text` onto `--vscode-editor-*`), the site's Ubuntu faces are the type, caramel is the wordmark, and the theme's accent corrected to AA carries links and outlined actions. The visitor recognizes the site they came from, does one task in a narrow column, and leaves. Product facts from [PRODUCT.md](../PRODUCT.md) that bind here: 44px minimum targets, 16px inputs, and no request beyond Hosted's own origin.",
     "keyCharacteristics": [
       "The docs theme as ground, picked in the shared theme control with the theme store off.",
-      "Ubuntu Sans Mono display over Ubuntu Mono body, weight 400 only, bundled from `@fontsource`.",
+      "Ubuntu Sans Mono display over Ubuntu Sans body, Ubuntu Mono for code, all set at 400, bundled from `@fontsource`.",
       "One 33rem column; hairline section rules; dashed checklist rows.",
       "Outlined controls in the display face, 44px minimum, fields at 16px.",
       "The computer id drawn as the app's door."
     ],
     "rules": [
       { "name": "The Shared Token Rule", "body": "Hosted takes every color from a `lib/src/site/` variable or class; a new color, or a new tinted container, goes into that module (with its `TINTED_DOCS_SURFACES` entry) so the website and Hosted stay one design.", "section": "colors" },
-      { "name": "The One Weight Rule", "body": "Hierarchy comes from size and face, never weight: only 400 ships.", "section": "typography" }
+      { "name": "The One Weight Rule", "body": "Hierarchy comes from size and face, never weight: only 400 is set.", "section": "typography" }
     ],
     "dos": [
       "Do compose from `lib/src/site/` and add anything reusable there, not in Hosted.",
@@ -125,8 +125,8 @@
     ],
     "donts": [
       "Don't load remote fonts, offer the theme store, or make any third-party request.",
-      "Don't add font weights, filled buttons, or shadows on page content.",
-      "Don't use caramel for anything but the wordmark and header nav.",
+      "Don't add font weights, filled buttons, or shadows on page content, beyond the plan cards' founding card (shared with the website): its filled action and its caramel edge and glow (`founding-glow` in `lib/src/site/site.css`).",
+      "Don't use caramel for anything but the wordmark, the header nav, and the founding card.",
       "Don't fall back to the app's `--vscode-sideBar-*` or list-selection tokens; Hosted's ground is the docs-themed editor pair."
     ]
   }

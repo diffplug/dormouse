@@ -1893,7 +1893,7 @@ export function Wall({
       if (surfaceKindFromParams(params) === 'browser') delete params.key;
       return {
         meta: { ...meta, params },
-        iframe: isIframeSurface(id), terminal: surfaceHasTerminal(id),
+        iframe: isIframeSurface(id),
         depart: () => {
           const rollback = captureMoveRollback();
           movingSurfaceRef.current = true;
@@ -1932,7 +1932,6 @@ export function Wall({
       if (acknowledge) wallActionsRef.current.onFocusPane(id);
       else enterPassthrough(id);
     },
-    showMoveNotice: (id, text) => showShellSpawnNotice(id, text, 8000),
     revealRefusal,
     showNotice: (text, id = livePaneId()) => {
       if (id) showShellSpawnNotice(id, text);
@@ -2267,14 +2266,13 @@ export function Wall({
     onOpenBrowserPane: (id, url) => {
       // A new-tab request from the iframe shim or a pane webview → a new
       // browser pane split next to the source (docs/specs/dor-browser.md →
-      // "Iframe Shim"): a pane webview's opens as one; an iframe's as an
-      // iframe, or, for a page the iframe would refuse, a pane webview where
-      // the host has them, else the remembered provider's screencast.
+      // "Iframe Shim"): a pane webview where the host has them; else an
+      // iframe, or, for a page the iframe would refuse, the remembered
+      // provider's screencast.
       const reference = buildDorSurfaces().find((s) => s.id === id);
       if (!reference) return;
-      const refused = iframeRefusal(url) !== null;
-      const webview = !!getPlatform().paneWebview && (refused || resolveRenderMode(nav.paneParams(id)) === 'webview');
-      const providers = !webview && refused ? hostBrowserProviders() : [];
+      const webview = !!getPlatform().paneWebview;
+      const providers = !webview && iframeRefusal(url) !== null ? hostBrowserProviders() : [];
       createContentSurface({
         minimized: false,
         // A launch that fails takes its pane with it.
@@ -2342,7 +2340,7 @@ export function Wall({
     const cancelledLaunch = () => new DOMException('Browser launch cancelled', 'AbortError');
     const provider = parseRenderMode(mode).provider;
     // Keep the persisted agent-browser suffix from before multiple providers.
-    const key = `${id}:${entry.port}:${provider === 'agent-browser' ? 'agent' : provider ?? 'iframe'}`;
+    const key = `${id}:${entry.port}:${provider === 'agent-browser' ? 'agent' : provider ?? mode}`;
     // Requests for one target run one at a time: a second waits for the first,
     // then reuses what it placed.
     const pending = contextPortLaunches.current.get(key);
@@ -2366,7 +2364,10 @@ export function Wall({
       const existing = findSurfaceByParams(params => (params as { contextPortKey?: unknown } | undefined)?.contextPortKey === key);
       if (existing) {
         revealSurface(existing.id);
-        if (mode !== 'iframe') requestBrowserRenderMode(existing.id, lath.getMeta(existing.id)?.params ?? {}, mode, { url: entry.url });
+        const chrome = getAgentBrowserScreenController(existing.id)?.chromeActions;
+        if (provider) requestBrowserRenderMode(existing.id, lath.getMeta(existing.id)?.params ?? {}, mode, { url: entry.url });
+        // An undriven renderer navigates through its chrome where mounted, as its URL bar does.
+        else if (chrome) chrome.navigate(entry.url);
         else lath.store.updateParams(existing.id, { url: entry.url });
         return;
       }
@@ -2442,9 +2443,11 @@ export function Wall({
       if (id && modeRef.current !== 'passthrough') enterPassthrough(id, { focus: false });
     },
     open: (id: string, options?: TerminalContextOpenOptions) => {
-      if (toolPendingFromParams(lath.getMeta(id)?.params) || isAuxSession(id) || isClosingSurface(id) || lath.isDying(id)) return;
-      cancelContextPortLaunches();
+      const params = lath.getMeta(id)?.params;
       const { mode = 'properties', focusTerminal, ...rest } = options ?? {};
+      // A browser Surface's context has properties only.
+      if (toolPendingFromParams(params) || isAuxSession(id) || isClosingSurface(id) || lath.isDying(id) || (mode === 'aux' && !hasTerminal(surfaceKindFromParams(params)))) return;
+      cancelContextPortLaunches();
       setTerminalContext({ id, ...rest });
       setContextView({ mode, focusRequest: focusTerminal ? ++focusRequests.current : undefined });
       fireEvent({ type: 'contextOpen', id, mode });

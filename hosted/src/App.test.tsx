@@ -199,7 +199,6 @@ it("an account without a plan sees its computers and passkeys only while it has 
   expect(container.querySelector('a[href="#remote"]')).toBeNull();
   expect(sections()).not.toContain("computers-title");
   expect(sections()).not.toContain("passkeys-title");
-  expect(container.textContent).toContain("Natural Voice and remote control are not available yet.");
 
   const enrolledAt = new Date(NOW).toISOString();
   vi.mocked(api.getComputers).mockResolvedValue([{ burrowId: "kept-computer-id", label: "studio", enrolledAt }]);
@@ -365,7 +364,8 @@ describe("an account with no plan", () => {
     vi.mocked(api.getHostedVoice).mockResolvedValue({ entitled: false, on: false });
     vi.mocked(api.getBilling).mockResolvedValue({ ...NO_PLAN, founding: { cohort: 1, seatsLeft: 3 } });
     await mount(ENROLLMENT);
-    expect(text()).toContain(`3 of 100 seats left at $${FOUNDING_LADDER[1]}`);
+    // The count reads into the price; a screen reader hears the struck one as the regular price.
+    expect(text()).toContain(`3 of 100 seats left atregular price $100$${FOUNDING_LADDER[1]}/year`);
   });
 
   it("buys a plan from its card, carrying the no-plan ref", async () => {

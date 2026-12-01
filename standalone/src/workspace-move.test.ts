@@ -651,7 +651,7 @@ describe("the target half", () => {
 
   it("keeps a Surface's carrier in the background and moves the Surface on once adopted", async () => {
     createWorkspace({ id: "ws-here", name: "Here" });
-    const surfaceArrival = { surfaceId: "pane-a", workspaceId: "ws-here", from: "ws-far" };
+    const surfaceArrival = { surfaceId: "pane-a", workspaceId: "ws-here" };
     arrivals = [{ ...payload(), surfaceArrival } as WorkspaceTransferPayload];
     const order: string[] = [];
     mocks.adoptSurfaceArrival.mockImplementation(async () => { order.push("move on"); });
