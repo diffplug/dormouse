@@ -62,6 +62,10 @@ overrides:
   "node-pg-migrate>glob@<14.0.2": 14.0.7
   "@joshwooding/vite-plugin-react-docgen-typescript>glob@<14.0.2": 14.0.7
   "@vscode/vsce>minimatch@<11.0.1": 11.0.9
+  # formdata-node 4 depends on the deprecated node-domexception; 6 has no
+  # dependencies and keeps the FormData/File/Blob/fileFromPath exports the
+  # Cloudflare SDK (under wrangler) imports.
+  "cloudflare>formdata-node@<6": 6.0.3
 minimumReleaseAgeExclude:
   - pgstencil
   - "@pgstencil/*"

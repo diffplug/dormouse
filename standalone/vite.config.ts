@@ -38,6 +38,9 @@ export default defineConfig(({ command }) => ({
     // locked and `fs.watch` throws EBUSY.
     watch: { ignored: ["**/src-tauri/**"] },
     fs: {
+      // Check every module against `allow` before any plugin loads it, not
+      // only `/@fs` requests: a page can reach this server on loopback.
+      strict: "extended",
       // Allow serving files from the source-aliased workspace packages.
       allow: [...Object.values(workspaceSourceAliases()), "."],
     },
