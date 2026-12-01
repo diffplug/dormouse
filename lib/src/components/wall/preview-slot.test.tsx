@@ -1376,6 +1376,7 @@ describe('Tool document navigation', () => {
     expect(keeping).toEqual([true, false]);
     expect(await paramsOf('surface:slot')).not.toHaveProperty('toolRehydrate');
     expect(await ask('surface:a')).toEqual({});
+    expect(await answer(await request({ rehydrate: true, surface: 'surface:slot' }))).toEqual({});
     expect(await ask('surface:slot')).toEqual({ payload });
     expect(await ask('surface:slot')).toEqual({});
   });

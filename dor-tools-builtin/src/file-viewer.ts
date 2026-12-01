@@ -210,7 +210,7 @@ export async function startFileViewer(input: string, { onDirty = () => {}, onOpe
 
 /** What a run was handed, as `DORMOUSE_DEHYDRATE` carries it or `dor tool
  * --rehydrate` prints it: a reading position, and the heading a link named. */
-export function readReading(value: string | undefined): Reading {
+function readReading(value: string | undefined): Reading {
   const position = readMarkdownPosition(readDehydrated(value));
   let fragment: unknown;
   try { fragment = value && JSON.parse(value).fragment; } catch { /* none */ }

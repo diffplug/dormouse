@@ -369,10 +369,12 @@ test('a page given a position opens at it, and reports where it is as it scrolls
     assert.ok(w.document.querySelector('.mdxeditor-source-editor'), 'in source mode');
     assert.equal(w.document.querySelector('.mdxeditor-source-editor .cm-scroller').scrollTop, 120);
     await showSource(w, 'rich-text');
+    await new Promise(done => setTimeout(done, 400));
+    const reported = posts.filter(post => post.url === 'position').length;
     richScroller(w).scrollTop = 64;
     richScroller(w).dispatchEvent(new w.Event('scroll'));
     await new Promise(done => setTimeout(done, 400));
-    assert.deepEqual(posts.filter(post => post.url === 'position').at(-1).body, { mode: 'rich-text', top: 64 });
+    assert.deepEqual(posts.filter(post => post.url === 'position').slice(reported).map(post => post.body), [{ mode: 'rich-text', top: 64 }]);
   } });
 });
 
