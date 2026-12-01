@@ -116,7 +116,7 @@ function ContextPrototype({ scenario, initialMode, initialDetail = null, paneWid
           : scenario === 'programStatus' ? { title: null, body: BLOCKED_MSG, status: { state: 'blocked', kind: 'permission' } } : null}
         records={scenario === 'programStatus' ? PROGRAM_RECORDS : []} commandTitle="claude"
         exited={scenario === 'exited'}
-        explorerLabel="Reveal in Finder" canExplore browserProviders={bothProviders ? ['agent-browser', 'playwright'] : ['agent-browser']} canIframe initialDetail={initialDetail}
+        explorerLabel="Reveal in Finder" canExplore offered={['agent-browser-screencast', 'agent-browser-popout', ...bothProviders ? ['playwright-screencast', 'playwright-popout'] as const : [], 'iframe']} initialDetail={initialDetail}
         onClose={() => {}} onCopyId={() => {}} onCopyPath={() => {}} onExplore={() => {}} onPort={() => {
           if (scenario === 'launchPending') return new Promise<void>(() => {});
           if (scenario === 'launchFailed') throw new Error("agent-browser binary not found ('agent-browser' was not found)");

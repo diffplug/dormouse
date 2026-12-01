@@ -12,37 +12,39 @@ import { placeTerminalContext, type ContextSide } from '../components/wall/termi
 // A browser Surface's context — what its header right-click and command-mode
 // `?` open — beside or over a stand-in browser pane. Each scenario is a fixture.
 
-type Fixture = Pick<BrowserContextViewProps, 'title' | 'url' | 'served' | 'display' | 'size' | 'agent' | 'todo'> & { label: string; resize?: boolean };
+type Fixture = Pick<BrowserContextViewProps, 'title' | 'url' | 'served' | 'current' | 'offered' | 'size' | 'agentCommand' | 'todo'> & { label: string; resize?: boolean };
 
 const focus = () => {};
 const PRESETS = { desktop: { width: 1440, height: 900 }, laptop: { width: 1280, height: 800 }, tablet: { width: 768, height: 1024 } };
-const sizing = (resize: boolean, preset = 'desktop'): BrowserContextViewProps['size'] => ({ resize, preset, presets: PRESETS, onResize: () => {}, onPreset: () => {}, onCustom: () => {} });
-const BOTH = ['agent-browser', 'playwright'] as const;
+const sizing = (resize: boolean, preset = 'desktop'): BrowserContextViewProps['size'] => ({ resize, preset, presets: PRESETS, onToggleResize: () => {}, onPreset: () => {}, onCustom: () => {} });
+const AUTOMATED = ['agent-browser-screencast', 'agent-browser-popout', 'playwright-screencast', 'playwright-popout'] as const;
+const ALL = [...AUTOMATED, 'iframe', 'webview'] as const;
+const NO_IFRAME = [...AUTOMATED, 'webview'] as const;
 const VITE = { label: 'pnpm dev', port: 5173, onFocus: focus };
 const FIXTURES = {
   webviewDev: { label: 'Webview · dev server', title: 'Settings · Dormouse', url: 'http://localhost:5173/settings?tab=remote', served: VITE, todo: false,
-    display: { current: 'webview', providers: BOTH, canIframe: true, canWebview: true }, agent: { renderer: 'webview' } },
+    current: 'webview', offered: ALL },
   webviewSite: { label: 'Webview · public site', title: 'Default web links to a Dormouse webview · Pull Request #1980', url: 'https://github.com/diffplug/dormouse/pull/1980/files#diff-3f9a', served: null, todo: false,
-    display: { current: 'webview', providers: BOTH, canIframe: false, canWebview: true }, agent: { renderer: 'webview' } },
+    current: 'webview', offered: NO_IFRAME },
   iframe: { label: 'Iframe · Storybook', title: 'Prototypes / Browser context · Storybook', url: 'http://localhost:6006/?path=/story/browser-context--default', served: { label: 'pnpm storybook', port: 6006, onFocus: focus }, todo: false,
-    display: { current: 'iframe', providers: BOTH, canIframe: true, canWebview: true }, agent: { renderer: 'iframe' } },
+    current: 'iframe', offered: ALL },
   agentBrowser: { label: 'agent-browser · keyed', title: 'Checkout · Dormouse', url: 'http://localhost:5173/checkout', served: VITE, todo: false, resize: true, size: sizing(true),
-    display: { current: 'agent-browser-screencast', providers: BOTH, canIframe: true, canWebview: true }, agent: { command: 'dor agent-browser --key checkout' } },
+    current: 'agent-browser-screencast', offered: ALL, agentCommand: 'dor agent-browser --key checkout' },
   playwrightFixed: { label: 'Playwright · fixed size', title: 'Pricing · Dormouse', url: 'https://dormouse.sh/pricing', served: null, todo: true, size: sizing(false, 'laptop'),
-    display: { current: 'playwright-screencast', providers: BOTH, canIframe: false, canWebview: true }, agent: { command: 'dor playwright --surface surface:12' } },
+    current: 'playwright-screencast', offered: NO_IFRAME, agentCommand: 'dor playwright --surface surface:12' },
   popout: { label: 'agent-browser · popout', title: 'Dormouse', url: 'http://localhost:5173/', served: { port: 5173 }, todo: false,
-    display: { current: 'agent-browser-popout', providers: ['agent-browser'], canIframe: true, canWebview: false }, agent: { command: 'dor agent-browser --surface surface:12' } },
+    current: 'agent-browser-popout', offered: ['agent-browser-screencast', 'agent-browser-popout', 'iframe'], agentCommand: 'dor agent-browser --surface surface:12' },
 } satisfies Record<string, Fixture>;
 type Scenario = keyof typeof FIXTURES;
 
 /** The browser pane as its header draws it, with a stand-in page. */
 function BrowserPane({ f, onContextMenu }: { f: Fixture; onContextMenu(): void }) {
-  const served = f.served && 'onFocus' in f.served ? f.served : null;
+  const served = f.served?.onFocus ? f.served : null;
   const url = new URL(f.url);
   return <div className="flex h-full flex-col overflow-hidden rounded-lg bg-terminal-bg">
     <div className="flex shrink-0 cursor-context-menu items-center gap-1.5 bg-header-active-bg px-1.5 text-xs text-header-active-fg" style={{ height: PANE_HEADER_HEIGHT_PX }}
       title="Right-click for the browser context" onContextMenu={event => { event.preventDefault(); onContextMenu(); }}>
-      <BrowserDisplayIcon mode={browserDisplayMode({ renderMode: f.display.current, syncEngaged: !!f.resize })} size={14} />
+      <BrowserDisplayIcon mode={browserDisplayMode({ renderMode: f.current, syncEngaged: !!f.resize })} size={14} />
       <ArrowLeftIcon size={14} /><ArrowRightIcon size={14} /><ArrowClockwiseIcon size={14} />
       {served && <span className="rounded px-1.5">{served.label} <span className="opacity-70">:{served.port}</span></span>}
       <span className="min-w-0 truncate font-medium">{served ? `${url.pathname}${url.search}` : `${url.host}${url.pathname}`}</span>

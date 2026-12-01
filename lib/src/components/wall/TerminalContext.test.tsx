@@ -32,7 +32,7 @@ beforeEach(() => {
   setPlatform(new FakePtyAdapter()); ensureResizeObserver();
   container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container);
   props = { mode: 'properties', onModeChange: vi.fn(), surfaceId: 'surface:3', cwd: '~/repo', titleSources: [{ source: 'OSC 2', value: 'pnpm dev', note: 'Used' }], scan: { status: 'loaded', entries: [port(5173)] },
-    todo: false, explorerLabel: 'Reveal in Finder', canExplore: true, browserProviders: ['agent-browser', 'playwright'], canIframe: true,
+    todo: false, explorerLabel: 'Reveal in Finder', canExplore: true, offered: ['agent-browser-screencast', 'agent-browser-popout', 'playwright-screencast', 'playwright-popout', 'iframe'],
     onClose: vi.fn(), onCopyId: vi.fn(), onCopyPath: vi.fn(), onExplore: vi.fn(), onTodo: vi.fn(), onPort: vi.fn(), onReset: vi.fn(async () => {}), onPromote: vi.fn(async () => {}),
     children: <div data-aux-terminal="aux"><textarea aria-label="Aux terminal input" /></div> };
 });
@@ -109,7 +109,7 @@ it.each(['system', 'iframe', 'agent-browser-screencast', 'agent-browser-popout']
   await click(label); expect(props.onPort).toHaveBeenCalledWith(port(6006), mode); expect(props.onClose).not.toHaveBeenCalled();
 });
 it('leads the port actions with the native webview where the host has pane webviews', async () => {
-  props.canWebview = true; render();
+  props.offered = [...props.offered, 'webview']; render();
   const faces = [...container.querySelectorAll('[data-port-actions] > button')].map(action => action.getAttribute('aria-label'));
   expect(faces.slice(0, 2)).toEqual(['Open in native webview', 'Open in system browser']);
   await click('Open in native webview'); expect(props.onPort).toHaveBeenCalledWith(port(5173), 'webview');
@@ -285,7 +285,7 @@ it('uses one pair of automated actions and remembers the selected provider on re
   expect(button('Open in playwright popout')).not.toBeNull();
 });
 it('disables unsupported host capabilities with an explanation', () => {
-  props.browserProviders = ['playwright']; props.canExplore = false; render();
+  props.offered = ['playwright-screencast', 'playwright-popout', 'iframe']; props.canExplore = false; render();
   expect(button('Open in agent-browser popout')).toBeNull();
   expect(button('switch to agent-browser')).toBeNull();
   expect(button('Open in playwright popout').disabled).toBe(false);

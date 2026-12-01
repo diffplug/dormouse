@@ -5,7 +5,7 @@ import { stepFocus } from '../focus-step';
 import { activateContextKey, CONTEXT_KEYS, ContextKeysContext, contextKey, contextKeyModifiersOk, KeyHint, Mnemonic, openPicker, PORT_ACTION_KEYS } from './context-keys';
 import { isEditableTarget } from '../../lib/dom';
 import { useOccludePaneWebviews } from '../../lib/pane-webview-occlusion';
-import { parseRenderMode, renderModeFor, type BrowserAutomationProvider } from 'dor-lib-common/browser-providers';
+import { BROWSER_PROVIDER_IDS, parseRenderMode, renderModeFor, type BrowserAutomationProvider } from 'dor-lib-common/browser-providers';
 import { AgentRobotIcon, BROWSER_DISPLAY_LABEL, BrowserDisplayIcon } from './BrowserDisplayIcon';
 import { BROWSER_PROVIDER_GUI } from './browser-automation';
 import { browserProviderSwitch, rememberBrowserProvider, useBrowserProvider } from './BrowserProviderSwitch';
@@ -30,15 +30,15 @@ type Action = () => void | Promise<void>;
 type PortAction = { mode: PortMode | null; label: string; text: string; icon: ReactNode; disabled: boolean };
 
 /** The launch targets for `provider`, drawn and named as the Display modal draws and names them. */
-function portActions(provider: BrowserAutomationProvider, providers: readonly BrowserAutomationProvider[], canIframe: boolean, canWebview: boolean): PortAction[] {
+function portActions(provider: BrowserAutomationProvider, offered: readonly RenderMode[]): PortAction[] {
   const { label } = BROWSER_PROVIDER_GUI[provider];
-  const automated = providers.includes(provider) ? null : `${label} unavailable on this host`;
+  const automated = offered.includes(renderModeFor(provider, 'screencast')) ? null : `${label} unavailable on this host`;
   const popout = displayModeFor(provider, 'popout');
   const targets: { mode: PortMode; icon: ReactNode; text: string; unavailable: string | null }[] = [
     // Where the host has pane webviews, a web page opens in one by default.
-    ...(canWebview ? [{ mode: 'webview' as const, icon: <BrowserDisplayIcon mode="webview" size={15} />, text: BROWSER_DISPLAY_LABEL.webview, unavailable: null }] : []),
+    ...(offered.includes('webview') ? [{ mode: 'webview' as const, icon: <BrowserDisplayIcon mode="webview" size={15} />, text: BROWSER_DISPLAY_LABEL.webview, unavailable: null }] : []),
     { mode: 'system', icon: <ArrowSquareOutIcon size={15} />, text: 'system browser', unavailable: null },
-    { mode: 'iframe', icon: <BrowserDisplayIcon mode="iframe" size={15} />, text: BROWSER_DISPLAY_LABEL.iframe, unavailable: canIframe ? null : 'Iframe unavailable on this host' },
+    { mode: 'iframe', icon: <BrowserDisplayIcon mode="iframe" size={15} />, text: BROWSER_DISPLAY_LABEL.iframe, unavailable: offered.includes('iframe') ? null : 'Iframe unavailable on this host' },
     { mode: renderModeFor(provider, 'screencast'), icon: <AgentRobotIcon size={15} />, text: `${label} screencast`, unavailable: automated },
     { mode: renderModeFor(provider, 'popout'), icon: <BrowserDisplayIcon mode={popout} size={15} />, text: BROWSER_DISPLAY_LABEL[popout], unavailable: automated },
   ];
@@ -77,11 +77,9 @@ export interface TerminalContextViewProps {
   /** The aux terminal's shell has ended. */
   exited?: boolean;
   warning?: string;
-  /** The providers this host can launch a browser with. */
-  browserProviders: readonly BrowserAutomationProvider[];
-  explorerLabel: string; canExplore: boolean; canIframe: boolean;
-  /** The host has pane webviews, so a port's page opens in one first. */
-  canWebview?: boolean;
+  /** The renderers a port's page can open in on this host. */
+  offered: readonly RenderMode[];
+  explorerLabel: string; canExplore: boolean;
   children: ReactNode;
   onClose(): void; onCopyId: Action; onCopyPath: Action; onExplore: Action;
   onTodo(): void; onPort(entry: PortUrlEntry, mode: PortMode): void | Promise<void>;
@@ -194,8 +192,8 @@ function useRowFit(row: RefObject<HTMLElement | null>, measurer: RefObject<HTMLE
   }, deps);
 }
 
-const COPY_ICON = <CopyIcon size={12} />;
-const COPY_CHECK = <CheckIcon size={12} weight="bold" />;
+export const COPY_ICON = <CopyIcon size={12} />;
+export const COPY_CHECK = <CheckIcon size={12} weight="bold" />;
 const EXPLORE_ICON = <ArrowSquareOutIcon size={15} />;
 const EXPLAIN_ICON = <BugBeetleIcon size={15} />;
 const EXPLAIN_TEXT = 'debug title';
@@ -266,7 +264,7 @@ function DirRow({ cwd, explorerLabel, canExplore, onExplore, onCopyPath }: {
 }
 
 /** A switch beside its `text`, which names the key the switch answers. */
-function KeyedSwitch({ text, shortcut, on, onToggle, label }: { text: string; shortcut: string; on: boolean; onToggle(): void; label: string }) {
+export function KeyedSwitch({ text, shortcut, on, onToggle, label }: { text: string; shortcut: string; on: boolean; onToggle(): void; label: string }) {
   return <>
     <span className="min-w-0 max-w-[18ch] truncate" title={label}><Mnemonic text={text} k={shortcut} /></span>
     {/* `contents`, so the switch keeps its own grid cell. */}
@@ -291,19 +289,19 @@ export function closedSelectKeyDown(event: KeyboardEvent<HTMLSelectElement>): vo
  * browser's display row. Measure natural action widths so overflow follows this row, not
  * the window. The native dropdown escapes the context's scroll/animation clipping and owns
  * keyboard navigation; its entries are exactly the actions missing from the row. */
-export function PortLaunchActions({ providers, canIframe, canWebview, current, onPort }: {
-  providers: readonly BrowserAutomationProvider[];
-  canIframe: boolean;
-  canWebview: boolean;
+export function PortLaunchActions({ offered, current, onPort }: {
+  /** The renderers the page can show in; the system browser is always offered. */
+  offered: readonly RenderMode[];
   /** The renderer showing the page now, pressed, its provider the one first offered. */
   current?: RenderMode;
   onPort(mode: PortMode): Promise<boolean>;
 }) {
+  const providers = BROWSER_PROVIDER_IDS.filter(provider => offered.includes(renderModeFor(provider, 'screencast')));
   const [provider, setProvider] = useBrowserProvider(providers, current ? parseRenderMode(current).provider : null);
   const keysLive = useContext(ContextKeysContext);
   const offer = browserProviderSwitch(providers, provider);
   const actions: PortAction[] = [
-    ...portActions(provider, providers, canIframe, canWebview),
+    ...portActions(provider, offered),
     ...(offer ? [{ mode: null, label: offer.label, text: offer.label, icon: null, disabled: false }] : []),
   ];
   const root = useRef<HTMLDivElement>(null);
@@ -483,12 +481,28 @@ function snapshotExit(surface: HTMLElement, content: HTMLElement | null) {
   surface.style.setProperty('--context-exit-content-opacity', contentOpacity);
 }
 
+/** A context action's failure, shown until the next attempt; a launch the context abandoned is none. */
+export function useContextAttempt() {
+  const [error, setError] = useState('');
+  const attempt = async (action: Action) => {
+    setError('');
+    try { await action(); return true; }
+    catch (e) {
+      if (!(e instanceof DOMException && e.name === 'AbortError')) setError(messageOf(e));
+      return false;
+    }
+  };
+  return { error, attempt };
+}
+
 /** What a context's content draws with. */
 export interface ContextShellApi {
   /** The edge cut into teeth toward the source, if any. */
   teeth?: ContextSide;
   /** The room the teeth take on `side`, which the content pads. */
   reach(side: ContextSide): number;
+  /** The properties' padding, clear of the teeth. */
+  propertiesStyle: CSSProperties;
   close(): void;
   /** Runs `action` with focus parked on the context, for Escape and Tab, as the control that ran it leaves. */
   holdingFocus(action: () => void): () => void;
@@ -498,8 +512,8 @@ export interface ContextShellApi {
 
 /** A context's frame, terminal or browser: its reveal and exit, outside-press dismissal,
  *  teeth toward its source, placement, and keys (`docs/specs/layout.md` → Header context menu). */
-export function ContextShell({ label, kind, mode, closing = false, origin, placement, keysLive, onClose, modal, ownsKeys, minHeight, children }: {
-  label: string; kind: 'terminal' | 'browser'; mode: ContextMode; closing?: boolean; origin?: { x: number; y: number };
+export function ContextShell({ kind, mode, closing = false, origin, placement, keysLive, onClose, modal, ownsKeys, minHeight, children }: {
+  kind: 'terminal' | 'browser'; mode: ContextMode; closing?: boolean; origin?: { x: number; y: number };
   placement?: TerminalContextViewProps['placement']; keysLive: boolean; onClose(): void;
   /** A detail dialog over the content: Tab stays in it, Escape closes it, and the context's keys rest. */
   modal?: { root: RefObject<HTMLElement | null>; close(): void } | null;
@@ -536,6 +550,8 @@ export function ContextShell({ label, kind, mode, closing = false, origin, place
   const count = useTeethCount(panel, teeth);
   const shape = teeth && count ? contextTeeth(teeth, count) : undefined;
   const reach = (side: ContextSide) => (side === teeth ? DEPTH : 0);
+  const propertiesStyle = { paddingLeft: 8 + reach('left'), paddingRight: 4 + reach('right'), paddingTop: reach('top'), paddingBottom: 4 + reach('bottom') };
+  const label = kind === 'browser' ? 'Browser context' : 'Terminal context';
   const properties = mode === 'properties';
   const holdingFocus = (action: () => void) => () => { surface.current?.focus({ preventScroll: true }); action(); };
   const frameActions = <>
@@ -564,7 +580,7 @@ export function ContextShell({ label, kind, mode, closing = false, origin, place
     <div ref={panel} className={`${TERMINAL_CONTEXT_SURFACE_CLASS} ${properties ? 'relative min-h-0' : 'absolute inset-0'} flex flex-col overflow-hidden`}
       style={{ boxShadow: ELEVATED_PANE_SHADOW, clipPath: shape?.clip, ...teeth && { [`border${SIDE_NAME[teeth]}Width`]: 0 }, ...minHeight && { minHeight } }}>
     <div ref={content} className="terminal-context-content flex min-h-0 flex-1 flex-col">
-      {children({ teeth, reach, close, holdingFocus, frameActions })}
+      {children({ teeth, reach, propertiesStyle, close, holdingFocus, frameActions })}
     </div>
     </div>
     </ContextKeysContext.Provider>
@@ -584,17 +600,9 @@ export function TerminalContextView(p: TerminalContextViewProps) {
   }, [detail]);
   const [port, setPort] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
+  const { error, attempt } = useContextAttempt();
   const entries = p.scan.status === 'loaded' ? p.scan.entries : [];
   const selected = entries.find(entry => entry.port === port) ?? entries[0];
-  const attempt = async (action: Action) => {
-    setError('');
-    try { await action(); return true; }
-    catch (e) {
-      if (!(e instanceof DOMException && e.name === 'AbortError')) setError(messageOf(e));
-      return false;
-    }
-  };
   /** A detail-dialog action: closes the dialog on success and holds the buttons meanwhile. */
   const submit = async (action: Action) => { setBusy(true); if (await attempt(action)) setDetail(null); setBusy(false); };
   const resetAsks = p.resetAsks !== false;
@@ -605,19 +613,19 @@ export function TerminalContextView(p: TerminalContextViewProps) {
   const properties = p.mode === 'properties';
   const terminalName = isTool ? 'Tool' : 'Aux';
   const notification = p.notification && { heading: notificationHeading(p.notification), body: p.notification.body };
-  return <ContextShell label="Terminal context" kind="terminal" mode={p.mode} closing={p.closing} origin={p.origin} placement={p.placement}
+  return <ContextShell kind="terminal" mode={p.mode} closing={p.closing} origin={p.origin} placement={p.placement}
     keysLive={!!p.shortcuts && properties && !p.closing} onClose={p.onClose}
     modal={detail ? { root: detailRoot, close: () => setDetail(null) } : null}
     ownsKeys={target => !!target.closest('[data-aux-terminal], [data-context-terminal]')}
     minHeight={properties && detail ? DETAIL_MIN_HEIGHT_PX : undefined}>
-    {({ teeth, reach, close, holdingFocus, frameActions }) => {
+    {({ teeth, reach, propertiesStyle, close, holdingFocus, frameActions }) => {
       // Into the terminal is into its keyboard; back to properties parks focus on the context.
       const showAux = holdingFocus(() => p.onModeChange('aux', true));
       const showProperties = holdingFocus(() => p.onModeChange('properties'));
       // Shared by both modes' headers; the action leaves with the mark.
       const keepOpen = p.onKeepPreview && <ContextAction label="Keep open" shortcut={CONTEXT_KEYS.keepOpen} onClick={holdingFocus(() => p.onKeepPreview?.())}><PushPinIcon size={15} /><span className={WIDE_LABEL_CLASS}>Keep open</span></ContextAction>;
       return <>
-      {properties ? <div data-context-properties className="@container min-h-0 overflow-auto pb-1" style={{ paddingLeft: 8 + reach('left'), paddingRight: 4 + reach('right'), paddingTop: reach('top'), paddingBottom: 4 + reach('bottom') }}>
+      {properties ? <div data-context-properties className="@container min-h-0 overflow-auto pb-1" style={propertiesStyle}>
         <HeaderRow workspaceMove={p.workspaceMove} surfaceId={p.surfaceId} onExplain={() => setDetail('title')} onCopyId={() => attempt(p.onCopyId)}
           onImprove={p.onImprove && (() => { close(); p.onImprove!(); })} actions={<>
           {keepOpen}
@@ -637,7 +645,7 @@ export function TerminalContextView(p: TerminalContextViewProps) {
                     : <span className="truncate" title={`${selected.host}:${selected.port}${selected.processName ? ` · ${selected.processName}` : ''}`}>{selected.host}:{selected.port} <span className="text-muted">{selected.processName}</span></span>}
                 </div>
                 <span className="ml-1 h-3 shrink-0 border-l border-border" />
-                <PortLaunchActions providers={p.browserProviders} canIframe={p.canIframe} canWebview={!!p.canWebview} onPort={mode => attempt(() => p.onPort(selected, mode))} />
+                <PortLaunchActions offered={p.offered} onPort={mode => attempt(() => p.onPort(selected, mode))} />
               </>}
             </div>
           </div>

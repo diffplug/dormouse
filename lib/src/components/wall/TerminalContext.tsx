@@ -14,7 +14,7 @@ import { createTerminalPaneState, cwdDisplay, DEFAULT_COMMAND_TITLE, deriveSurfa
 import { focusSession, getTerminalInstance, getActivitySnapshot, getTerminalPaneStateSnapshot, subscribeToActivity, subscribeToTerminalPaneState, toggleSessionTodo } from '../../lib/terminal-registry';
 import { writeTextOrThrow } from '../../lib/clipboard-write';
 import { listenerUrlsByPort } from './port-url';
-import { hostBrowserProviders } from './browser-automation';
+import { offeredRenderModes } from './browser-automation';
 import { ToolNavigationButtons } from './ToolNavigationButtons';
 import { isToolParams } from './browser-surface';
 
@@ -100,7 +100,7 @@ export function TerminalContext({ id, mode: contextMode, focusRequest, keyboard 
     commandTitle={(state.currentCommand ?? state.lastCommand)?.displayCommand ?? DEFAULT_COMMAND_TITLE}
     runningCommand={tool && state.currentCommand ? state.currentCommand.rawCommandLine ?? '' : undefined} exited={!!aux && registry.get(aux.id)?.exited} warning={warning}
     explorerLabel={IS_MAC ? 'Reveal in Finder' : IS_WINDOWS ? 'Open in Explorer' : 'Open folder'} canExplore={!!platform.terminalContext && !!cwd && canOpenDirectory(cwd, IS_WINDOWS)}
-    browserProviders={hostBrowserProviders()} canIframe={!!platform.createIframeProxyUrl} canWebview={!!platform.paneWebview}
+    offered={offeredRenderModes(false, null).filter(mode => mode !== 'iframe' || !!platform.createIframeProxyUrl)}
     onClose={onClose} onCopyId={() => writeTextOrThrow(id)} onCopyPath={() => writeTextOrThrow(cwd?.path ?? '')} onImprove={isToolParams(params) ? () => context.improve(id) : undefined}
     onExplore={async () => { if (platform.terminalContext && cwd) await platform.terminalContext({ op: 'openDirectory', id, path: cwd.path }); }}
     onTodo={() => toggleSessionTodo(id)}

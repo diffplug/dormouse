@@ -81,16 +81,16 @@ function PendingLinkDialog({ request }: { request: PendingExternalLink }) {
   // keyed per request
   }, []);
 
+  /** Holds the dialog busy until `opening` settles: closed on success, its failure shown. */
+  const settle = (opening: Promise<void>) => {
+    setError(undefined);
+    setBusy(true);
+    opening.then(() => { if (current()) clearExternalLinkConfirmation(); }, fail);
+  };
+
   const confirm = () => {
     if (!decision || !current() || busy) return;
-    if (webSource && selected === 0) {
-      setError(undefined);
-      setBusy(true);
-      openWebLink(decision.uri, webSource).then(() => {
-        if (current()) clearExternalLinkConfirmation();
-      }, fail);
-      return;
-    }
+    if (webSource && handlers[selected]?.tool === 'webview') return settle(openWebLink(decision.uri, webSource));
     if (source === null) {
       const platform = getPlatform();
       if (!platform.openExternal) return setError('This host cannot open external links.');
@@ -106,11 +106,7 @@ function PendingLinkDialog({ request }: { request: PendingExternalLink }) {
       return;
     }
     if (typeof source === 'string') return setError(source);
-    setError(undefined);
-    setBusy(true);
-    openFileLink(decision.uri, source, selected > 0 ? handlers[selected].tool : undefined).then(() => {
-      if (current()) clearExternalLinkConfirmation();
-    }, fail);
+    settle(openFileLink(decision.uri, source, selected > 0 ? handlers[selected].tool : undefined));
   };
 
   return (

@@ -5,11 +5,8 @@ import { isWorkspaceSelection } from '../wall-types';
 import type { ContextMode } from '../wall-context';
 import { ARROW_OPPOSITES, commandKey, isArrowKey, type NavHistoryRef, type WallKeyboardCtx } from './types';
 
-/** Open the context in `mode`, revealed from the pane header's bottom-left
- *  corner. A browser Surface has properties only, so its terminal mode, and
- *  the alert key, are consumed no-ops there. */
+/** Open the context in `mode`, revealed from the pane header's bottom-left corner. */
 function openHeaderContext(ctx: WallKeyboardCtx, id: string, mode: ContextMode): void {
-  if (mode === 'aux' && !hasTerminal(surfaceKindFromParams(ctx.nav.paneParams(id)))) return;
   const header = document.querySelector<HTMLElement>(`[data-pane-header-for="${CSS.escape(id)}"]`);
   if (!header) return;
   const rect = header.getBoundingClientRect();
@@ -153,6 +150,7 @@ export function handlePaneShortcuts(
     e.preventDefault();
     e.stopPropagation();
     dismissSessionAlert(sid);
+    // A browser Surface has no alert to explain.
     if (hasTerminal(surfaceKindFromParams(ctx.nav.paneParams(sid)))) openHeaderContext(ctx, sid, 'properties');
     return true;
   }

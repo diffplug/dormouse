@@ -2365,9 +2365,10 @@ export function Wall({
       const existing = findSurfaceByParams(params => (params as { contextPortKey?: unknown } | undefined)?.contextPortKey === key);
       if (existing) {
         revealSurface(existing.id);
+        const chrome = getAgentBrowserScreenController(existing.id)?.chromeActions;
         if (provider) requestBrowserRenderMode(existing.id, lath.getMeta(existing.id)?.params ?? {}, mode, { url: entry.url });
-        // A webview's view outlives its panel, so only its chrome navigates it.
-        else if (mode === 'webview') getAgentBrowserScreenController(existing.id)?.chromeActions.navigate(entry.url);
+        // An undriven renderer navigates through its chrome where mounted, as its URL bar does.
+        else if (chrome) chrome.navigate(entry.url);
         else lath.store.updateParams(existing.id, { url: entry.url });
         return;
       }
@@ -2443,9 +2444,11 @@ export function Wall({
       if (id && modeRef.current !== 'passthrough') enterPassthrough(id, { focus: false });
     },
     open: (id: string, options?: TerminalContextOpenOptions) => {
-      if (toolPendingFromParams(lath.getMeta(id)?.params) || isAuxSession(id) || isClosingSurface(id) || lath.isDying(id)) return;
-      cancelContextPortLaunches();
+      const params = lath.getMeta(id)?.params;
       const { mode = 'properties', focusTerminal, ...rest } = options ?? {};
+      // A browser Surface's context has properties only (docs/specs/layout.md -> Header context menu).
+      if (toolPendingFromParams(params) || isAuxSession(id) || isClosingSurface(id) || lath.isDying(id) || (mode === 'aux' && !hasTerminal(surfaceKindFromParams(params)))) return;
+      cancelContextPortLaunches();
       setTerminalContext({ id, ...rest });
       setContextView({ mode, focusRequest: focusTerminal ? ++focusRequests.current : undefined });
       fireEvent({ type: 'contextOpen', id, mode });

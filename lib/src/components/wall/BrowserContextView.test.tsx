@@ -19,8 +19,7 @@ beforeEach(() => {
   props = {
     surfaceId: 'surface:12', title: 'Settings · Dormouse', url: 'http://localhost:5173/settings', todo: false,
     served: { label: 'pnpm dev', port: 5173, onFocus: vi.fn() },
-    display: { current: 'webview', providers: ['agent-browser', 'playwright'], canIframe: true, canWebview: true },
-    agent: { renderer: 'webview' },
+    current: 'webview', offered: ['agent-browser-screencast', 'agent-browser-popout', 'playwright-screencast', 'playwright-popout', 'iframe', 'webview'],
     onClose: vi.fn(), onTodo: vi.fn(), onBack: vi.fn(), onForward: vi.fn(), onReload: vi.fn(),
     onCopy: vi.fn(async () => {}), onDisplay: vi.fn(),
   };
@@ -43,9 +42,9 @@ it('shows the page, its origin terminal, where it shows, and that agents cannot 
 });
 
 it('names the command that drives an automated browser, and says when no single terminal serves its port', () => {
-  props.agent = { command: 'dor agent-browser --key checkout' };
+  props.agentCommand = 'dor agent-browser --key checkout';
   props.served = { port: 5173 };
-  props.display = { ...props.display, current: 'agent-browser-screencast' };
+  props.current = 'agent-browser-screencast';
   render();
   expect(container.querySelector('[data-context-agent]')!.textContent).toContain('dor agent-browser --key checkout');
   expect(container.querySelector('[data-context-origin]')!.textContent).toBe('no single terminal serves :5173');
@@ -72,7 +71,7 @@ it('answers its keys from a keyboard opening: copies, TODO, origin, display, and
   expect(props.onDisplay).toHaveBeenCalledWith('system');
   expect(props.onClose).toHaveBeenCalledOnce();
   await press('o');
-  expect((props.served as { onFocus(): void }).onFocus).toHaveBeenCalledOnce();
+  expect(props.served!.onFocus).toHaveBeenCalledOnce();
 });
 
 it('keeps a failed display choice open with its reason', async () => {
@@ -84,7 +83,7 @@ it('keeps a failed display choice open with its reason', async () => {
 });
 
 it('sizes a screencast with the pane, or at a preset, and leaves any other size to the Display modal', async () => {
-  const size = { resize: false, preset: 'laptop', presets: { desktop: { width: 1440, height: 900 }, laptop: { width: 1280, height: 800 } }, onResize: vi.fn(), onPreset: vi.fn(), onCustom: vi.fn() };
+  const size = { resize: false, preset: 'laptop', presets: { desktop: { width: 1440, height: 900 }, laptop: { width: 1280, height: 800 } }, onToggleResize: vi.fn(), onPreset: vi.fn(), onCustom: vi.fn() };
   props.size = size;
   render();
   const select = container.querySelector<HTMLSelectElement>('select[aria-label="Fixed size"]')!;
@@ -94,5 +93,5 @@ it('sizes a screencast with the pane, or at a preset, and leaves any other size 
   await act(async () => { select.value = 'custom'; select.dispatchEvent(new Event('change', { bubbles: true })); });
   expect(size.onCustom).toHaveBeenCalledOnce();
   await act(async () => { container.querySelector<HTMLButtonElement>('[role="switch"][aria-label^="Resize with pane"]')!.click(); });
-  expect(size.onResize).toHaveBeenCalledWith(true);
+  expect(size.onToggleResize).toHaveBeenCalledOnce();
 });
