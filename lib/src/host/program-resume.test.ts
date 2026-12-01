@@ -3,9 +3,8 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   agentResumeCommand,
   createProgramResume,
-  createResumeToken,
-  isResumeToken,
   parseResumeReport,
+  RESUME_TOKEN_RE,
 } from './program-resume';
 
 const TOKEN = 'dummy-token-replace-me';
@@ -89,9 +88,8 @@ describe('createProgramResume', () => {
     const { resume } = setup();
     const first = resume.spawned('a');
     const second = resume.spawned('a');
-    expect(isResumeToken(first)).toBe(true);
+    expect(first).toMatch(RESUME_TOKEN_RE);
     expect(first).not.toBe(second);
-    expect(isResumeToken(createResumeToken())).toBe(true);
   });
 
   it('keeps a report signed with its own generation token only', () => {

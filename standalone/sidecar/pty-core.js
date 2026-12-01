@@ -242,6 +242,10 @@ function withoutInternalDormouseEnv(env) {
   return next;
 }
 
+// Every Program Resume token a host may issue: `RESUME_TOKEN_RE` in
+// lib/src/host/program-resume.ts, mirrored because this file loads no lib code.
+const RESUME_TOKEN_RE = /^[A-Za-z0-9_-]{22,64}$/;
+
 // `TOOL_PAYLOAD_LIMIT` in dor-tools-lib/src/osc.ts, which bounds the payload
 // the renderer captured; mirrored here because this file loads no lib code.
 const DEHYDRATE_LIMIT = 4096;
@@ -523,10 +527,8 @@ function resolveSpawnConfig(options, runtime = {}) {
   if (platform === 'darwin' && !childEnv.LANG && !childEnv.LC_ALL && !childEnv.LC_CTYPE) {
     childEnv.LANG = macLang(runtime.appleLocale, fsModule);
   }
-  // Only the host's token, from the spawn's own `env`: the filter above drops
-  // every `OSC7577_TOKEN`, inherited or not.
-  const resumeToken = options?.env?.OSC7577_TOKEN;
-  if (typeof resumeToken === 'string' && /^[A-Za-z0-9_-]{22,64}$/.test(resumeToken)) childEnv.OSC7577_TOKEN = resumeToken;
+  // The host's token for this spawn alone; the filter above drops any other.
+  if (typeof options?.resumeToken === 'string' && RESUME_TOKEN_RE.test(options.resumeToken)) childEnv.OSC7577_TOKEN = options.resumeToken;
   const dehydrate = dehydrateEnv(options?.dehydrate);
   if (dehydrate !== null) childEnv.DORMOUSE_DEHYDRATE = dehydrate;
   // Every Windows pane, including PowerShell/cmd that later run wsl.
@@ -547,6 +549,7 @@ function resolveSpawnConfig(options, runtime = {}) {
 
 module.exports.resolveSpawnConfig = resolveSpawnConfig;
 module.exports.DEHYDRATE_LIMIT = DEHYDRATE_LIMIT;
+module.exports.RESUME_TOKEN_RE = RESUME_TOKEN_RE;
 module.exports.WSL_CLI_ENV = WSL_CLI_ENV;
 module.exports.withPrependedPath = withPrependedPath;
 module.exports.withoutAppImageEnv = withoutAppImageEnv;

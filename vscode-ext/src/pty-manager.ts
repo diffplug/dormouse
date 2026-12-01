@@ -5,7 +5,6 @@ import * as path from 'path';
 import * as vscode from 'vscode';
 import { randomBytes } from 'crypto';
 import { log } from './log';
-import { RESUME_TOKEN_ENV } from '../../lib/src/host/program-resume';
 import type { DorControlCancelPayload, DorControlRequestPayload, DorControlResponsePayload } from '../../dor/src/protocol';
 import type { OpenPort } from '../../lib/src/lib/platform/types';
 import { openPortRequestTimeoutMs, TERMINAL_CONTEXT_CHILD_TIMEOUT_MS } from '../../lib/src/lib/platform/types';
@@ -427,9 +426,10 @@ export function spawn(id: string, options?: PtySpawnOptions): void {
     cwd: options?.cwd,
     shell: options?.shell,
     args: options?.args,
-    env: options?.resumeToken ? { ...dorEnv, [RESUME_TOKEN_ENV]: options.resumeToken } : dorEnv,
+    env: dorEnv,
     aux: options?.aux,
     dehydrate: options?.dehydrate,
+    resumeToken: options?.resumeToken,
   });
 }
 

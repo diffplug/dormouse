@@ -134,8 +134,10 @@ test('resolveSpawnConfig passes only the host-issued OSC7577_TOKEN', () => {
   // A launching terminal's token signs for that terminal, never this pane.
   assert.equal(resolveSpawnConfig({ surfaceId: 'pane-1' }, runtime({ OSC7577_TOKEN: token })).env.OSC7577_TOKEN, undefined);
   assert.equal(resolveSpawnConfig({ surfaceId: 'pane-1' }, runtime({ osc7577_token: token }, 'win32')).env.osc7577_token, undefined);
-  assert.equal(resolveSpawnConfig({ surfaceId: 'pane-1', env: { OSC7577_TOKEN: token } }, runtime({})).env.OSC7577_TOKEN, token);
-  assert.equal(resolveSpawnConfig({ surfaceId: 'pane-1', env: { OSC7577_TOKEN: 'short' } }, runtime({})).env.OSC7577_TOKEN, undefined);
+  assert.equal(resolveSpawnConfig({ surfaceId: 'pane-1', resumeToken: token }, runtime({})).env.OSC7577_TOKEN, token);
+  assert.equal(resolveSpawnConfig({ surfaceId: 'pane-1', resumeToken: 'short' }, runtime({})).env.OSC7577_TOKEN, undefined);
+  // Only the option: a token in the spawn's `env` is dropped like an inherited one.
+  assert.equal(resolveSpawnConfig({ surfaceId: 'pane-1', env: { OSC7577_TOKEN: token } }, runtime({})).env.OSC7577_TOKEN, undefined);
 });
 
 test('resolveSpawnConfig keeps the sidecar storage roots out of the pane', () => {

@@ -13,27 +13,21 @@
 
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { normalizeResumeCommand } from '../lib/resume-patterns';
+import { decodeReportText, OSC7501_KEY_RE, OSC7501_VALUE_RE, OSC7577_BODY_LIMIT } from '../lib/terminal-protocol';
+import type { RecoveryLog } from './recovery-capture';
 
-/** The environment variable a reporting program reads its token from. */
-export const RESUME_TOKEN_ENV = 'OSC7577_TOKEN';
+/** Every token a terminal may issue. Mirrored as `RESUME_TOKEN_RE` in
+ *  `standalone/sidecar/pty-core.js`, pinned by `mirrored-constants.test.ts`. */
+export const RESUME_TOKEN_RE = /^[A-Za-z0-9_-]{22,64}$/;
 /** How far a report's `time` may sit from this clock, in seconds. */
-export const RESUME_CLOCK_WINDOW_S = 60;
-/** The longest report body read, `7577;` excluded. */
-export const RESUME_BODY_LIMIT = 4096;
+const CLOCK_WINDOW_S = 60;
 const ARGV_LIMIT = 64;
-
-const KEY_RE = /^[a-z]+$/;
-const VALUE_RE = /^[A-Za-z0-9_.,+/=-]*$/;
 const NUMBER_RE = /^[1-9][0-9]{0,15}$/;
 const MAC_RE = /^[0-9a-f]{64}$/;
-const BASE64_RE = /^[A-Za-z0-9+/]*={0,2}$/;
-// U+0000–U+001F, U+007F, U+0080–U+009F.
-const CONTROL_RE = /[\x00-\x1f\x7f-\x9f]/;
 /** The keys this terminal implements, for a report's `need`. */
 const IMPLEMENTED = new Set(['pid', 'time', 'argv', 'cwd', 'clear', 'need', 'mac']);
-const STRICT_UTF8 = new TextDecoder('utf-8', { fatal: true });
 
-export type ResumeReport =
+type ResumeReport =
   /** No record changes: a bad or missing mac, a stale or skewed time, a truncation. */
   | { kind: 'ignored' }
   /** Signed and current but malformed: the owner's record goes. */
@@ -41,23 +35,13 @@ export type ResumeReport =
   | { kind: 'clear'; pid: number; time: number }
   | { kind: 'set'; pid: number; time: number; argv: string[] };
 
-/** A fresh token: 32 base64url characters from 24 random bytes. */
-export function createResumeToken(): string {
-  return randomBytes(24).toString('base64url');
-}
-
-/** Whether `token` is one a terminal could have issued: 22–64 of `[A-Za-z0-9_-]`. */
-export function isResumeToken(token: unknown): token is string {
-  return typeof token === 'string' && /^[A-Za-z0-9_-]{22,64}$/.test(token);
-}
-
 /**
  * One report body (what follows `7577;`), verified against `token` before any
  * other key is read. `nowS` is this clock in Unix seconds.
  */
 export function parseResumeReport(body: string, token: string, nowS: number): ResumeReport {
   const ignored: ResumeReport = { kind: 'ignored' };
-  if (body.length > RESUME_BODY_LIMIT) return ignored;
+  if (body.length > OSC7577_BODY_LIMIT) return ignored;
   const macAt = body.lastIndexOf(':mac=');
   if (macAt === -1) return ignored;
   const signed = body.slice(0, macAt);
@@ -72,7 +56,7 @@ export function parseResumeReport(body: string, token: string, nowS: number): Re
     const separator = part.indexOf('=');
     const key = separator === -1 ? '' : part.slice(0, separator);
     const value = separator === -1 ? '' : part.slice(separator + 1);
-    if (!KEY_RE.test(key) || !VALUE_RE.test(value) || pairs.has(key) || key === 'mac') {
+    if (!OSC7501_KEY_RE.test(key) || !OSC7501_VALUE_RE.test(value) || pairs.has(key) || key === 'mac') {
       malformed = true;
       continue;
     }
@@ -80,7 +64,7 @@ export function parseResumeReport(body: string, token: string, nowS: number): Re
   }
 
   const time = numberOf(pairs.get('time'));
-  if (time === null || Math.abs(nowS - time) > RESUME_CLOCK_WINDOW_S) return ignored;
+  if (time === null || Math.abs(nowS - time) > CLOCK_WINDOW_S) return ignored;
   const pid = numberOf(pairs.get('pid'));
   if (pid === null) return ignored;
   const rejected: ResumeReport = { kind: 'rejected', pid };
@@ -90,7 +74,7 @@ export function parseResumeReport(body: string, token: string, nowS: number): Re
   if (need !== undefined && need.split(',').some((key) => !IMPLEMENTED.has(key))) return rejected;
   const cwd = pairs.get('cwd');
   if (cwd !== undefined) {
-    const decoded = decodeText(cwd);
+    const decoded = decodeReportText(cwd);
     if (decoded === null || !isAbsolutePath(decoded)) return rejected;
   }
   const clear = pairs.get('clear');
@@ -102,7 +86,7 @@ export function parseResumeReport(body: string, token: string, nowS: number): Re
   if (elements.length > ARGV_LIMIT) return rejected;
   const argv: string[] = [];
   for (const element of elements) {
-    const decoded = decodeText(element);
+    const decoded = decodeReportText(element);
     if (decoded === null) return rejected;
     argv.push(decoded);
   }
@@ -131,27 +115,8 @@ function numberOf(value: string | undefined): number | null {
   return value !== undefined && NUMBER_RE.test(value) ? Number(value) : null;
 }
 
-/** Standard base64, padding optional, decoded as strict UTF-8 without controls. */
-function decodeText(encoded: string): string | null {
-  if (!BASE64_RE.test(encoded)) return null;
-  const unpadded = encoded.replace(/=+$/, '');
-  if (unpadded.length % 4 === 1) return null;
-  if (encoded.length !== unpadded.length && encoded.length % 4 !== 0) return null;
-  let text: string;
-  try {
-    text = STRICT_UTF8.decode(Buffer.from(unpadded, 'base64'));
-  } catch {
-    return null;
-  }
-  return CONTROL_RE.test(text) ? null : text;
-}
-
 function isAbsolutePath(path: string): boolean {
   return path.startsWith('/') || /^[A-Za-z]:[\\/]/.test(path) || path.startsWith('\\\\');
-}
-
-export interface ProgramResumeLog {
-  info(message: string): void;
 }
 
 export interface ProgramResumeOptions {
@@ -160,7 +125,7 @@ export interface ProgramResumeOptions {
   now?(): number;
   /** Whether `pid` still runs. Defaults to a signal-0 probe. */
   isAlive?(pid: number): boolean;
-  log?: ProgramResumeLog;
+  log?: Pick<RecoveryLog, 'info'>;
 }
 
 /** One PTY generation's token and the record its reports keep. */
@@ -168,7 +133,7 @@ interface Generation {
   token: string;
   /** The owner of the kept record, and its command. */
   record: { pid: number; command: string } | null;
-  /** The last accepted report time per pid, bounded. */
+  /** The last accepted report time per pid, bounded: the spec orders reports per pid. */
   times: Map<number, number>;
 }
 
@@ -177,7 +142,7 @@ const TIMES_LIMIT = 16;
 
 export interface ProgramResume {
   /** A new PTY generation is spawning under `id`: its fresh token, for the
-   *  child environment. Whatever the previous generation reported is gone. */
+   *  spawn's `resumeToken`. Whatever the previous generation reported is gone. */
   spawned(id: string): string;
   /** One `OSC 7577` body from `id`'s output. */
   report(id: string, body: string): void;
@@ -202,7 +167,8 @@ export function createProgramResume(options: ProgramResumeOptions): ProgramResum
     spawned(id) {
       const previous = generations.get(id);
       if (previous) drop(id, previous);
-      const token = createResumeToken();
+      // 24 random bytes as 32 base64url characters.
+      const token = randomBytes(24).toString('base64url');
       generations.set(id, { token, record: null, times: new Map() });
       return token;
     },
@@ -212,30 +178,26 @@ export function createProgramResume(options: ProgramResumeOptions): ProgramResum
       if (!generation) return;
       const report = parseResumeReport(body, generation.token, Math.floor(now() / 1000));
       if (report.kind === 'ignored') return;
-      const owns = generation.record?.pid === report.pid;
       if (report.kind === 'rejected') {
         options.log?.info(`[program-resume] ${id}: rejected a report from pid ${report.pid}`);
-        if (owns) drop(id, generation);
-        return;
+      } else {
+        const last = generation.times.get(report.pid);
+        if (last !== undefined && report.time < last) return;
+        generation.times.delete(report.pid);
+        generation.times.set(report.pid, report.time);
+        if (generation.times.size > TIMES_LIMIT) generation.times.delete(generation.times.keys().next().value!);
       }
-      const last = generation.times.get(report.pid);
-      if (last !== undefined && report.time < last) return;
-      generation.times.delete(report.pid);
-      generation.times.set(report.pid, report.time);
-      if (generation.times.size > TIMES_LIMIT) generation.times.delete(generation.times.keys().next().value!);
 
-      if (report.kind === 'clear') {
+      // What the pane keeps now: an agent command from a running owner, or
+      // nothing. A clear, a rejection, or another program drops only the
+      // owner's own record; a scraped exit hint may still supply one.
+      const command = report.kind === 'set' ? agentResumeCommand(report.argv) : null;
+      const owns = generation.record?.pid === report.pid;
+      if (command !== null && owns && generation.record!.command === command) return;
+      if (command === null || !isAlive(report.pid)) {
         if (owns) drop(id, generation);
         return;
       }
-      const command = isAlive(report.pid) ? agentResumeCommand(report.argv) : null;
-      if (command === null) {
-        // Not an agent this terminal resumes: the pane has no record, and a
-        // scraped exit hint may still supply one at shutdown.
-        if (owns) drop(id, generation);
-        return;
-      }
-      if (owns && generation.record!.command === command) return;
       generation.record = { pid: report.pid, command };
       options.log?.info(`[program-resume] ${id} -> ${command}`);
       options.onChange(id, command);

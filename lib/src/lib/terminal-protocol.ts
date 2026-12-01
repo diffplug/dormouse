@@ -975,9 +975,8 @@ function parseOsc52(content: string): TerminalProtocolEvent[] {
   return text ? [{ kind: 'clipboardOffer', text }] : [];
 }
 
-/** The longest `OSC 7577` body surfaced, matching what
- *  `lib/src/host/program-resume.ts` reads. */
-const OSC7577_BODY_LIMIT = 4096;
+/** The longest `OSC 7577` body surfaced, and all `lib/src/host/program-resume.ts` reads. */
+export const OSC7577_BODY_LIMIT = 4096;
 
 // OSC 7501, Program Status Protocol 0.4 (superlogical.com/rex/docs/build/program-status).
 const OSC7501_SEQUENCE_LIMIT = 4096; // bytes, OSC through ST
@@ -990,8 +989,9 @@ const OSC7501_SEGMENT_LIMIT = 32;
 const OSC7501_TEXT_LIMITS = { title: [256, 192], msg: [2732, 2048] } as const;
 /** Code points of `title` or `msg` kept: what UI shows, and what every realm is sent per record. */
 const OSC7501_KEPT_TEXT_LIMIT = 256;
-const OSC7501_KEY_RE = /^[a-z]+$/;
-const OSC7501_VALUE_RE = /^[A-Za-z0-9_.,+/=-]*$/;
+/** The pair grammar, which OSC 7577 shares. */
+export const OSC7501_KEY_RE = /^[a-z]+$/;
+export const OSC7501_VALUE_RE = /^[A-Za-z0-9_.,+/=-]*$/;
 const OSC7501_NAME_RE = /^[A-Za-z0-9_.+-]+$/;
 const OSC7501_STATES = new Set<string>(['idle', 'working', 'done', 'blocked', 'error', 'clear']);
 const OSC7501_KINDS = new Set<string>(['permission', 'question', 'auth']);
@@ -1002,6 +1002,20 @@ const OSC7501_CONTROL_RE = /[\x00-\x1f\x7f-\x9f]/;
 const OSC7501_PROBE_RESPONSE = '\x1b]7501;?:states=idle,working,done,blocked,error:kinds=permission,question,auth\x1b\\';
 const STRICT_UTF8_DECODER = new TextDecoder('utf-8', { fatal: true });
 const UTF8_ENCODER = new TextEncoder();
+
+/** Strict base64 decoded as strict UTF-8, or null when either fails or the
+ *  text carries a control character. */
+export function decodeReportText(encoded: string): string | null {
+  const bytes = decodeBase64Strict(encoded);
+  if (bytes === null) return null;
+  let text: string;
+  try {
+    text = STRICT_UTF8_DECODER.decode(bytes);
+  } catch {
+    return null;
+  }
+  return OSC7501_CONTROL_RE.test(text) ? null : text;
+}
 
 /**
  * `OSC 7501 ; key=value(:key=value)* ST`, a program's status report, or the

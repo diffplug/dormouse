@@ -178,19 +178,21 @@ export async function captureAgentRecovery(
   const targets = host.liveIds().filter((id) => wanted === null || wanted.has(id));
   // A reported command needs no interrupt: it is recorded first, and the pane
   // is left out of every press.
+  const liveIds: string[] = [];
   let reportedCount = 0;
-  const liveIds = targets.filter((id) => {
+  for (const id of targets) {
     const command = host.reported?.(id) ?? null;
-    if (command === null) return true;
+    if (command === null) {
+      liveIds.push(id);
+      continue;
+    }
     reportedCount++;
     log.info(`[recovery]   ${id} -> ${command} (reported)`);
     host.onCommand(id, command);
-    return false;
-  });
+  }
   if (liveIds.length === 0) {
-    if (reportedCount > 0) return reportedCount;
-    log.info('[recovery] no live PTYs to interrupt');
-    return 0;
+    if (reportedCount === 0) log.info('[recovery] no live PTYs to interrupt');
+    return reportedCount;
   }
 
   for (const id of liveIds) {

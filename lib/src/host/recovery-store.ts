@@ -83,7 +83,7 @@ export function createRecoveryStore(dir?: string, opts: { log?: RecoveryLog } = 
   // (`OSC 7577`). Together, the memory-only store's whole content; a capture
   // wins over a report for the same id.
   let captured: Record<string, string> = noCommands();
-  const reported: Record<string, string> = noCommands();
+  let reported: Record<string, string> = noCommands();
   let clearedThisProcess = false;
   // What is left of the previous run's record, once read. `null` until this
   // process first takes or writes.
@@ -91,9 +91,7 @@ export function createRecoveryStore(dir?: string, opts: { log?: RecoveryLog } = 
 
   const current = (): Record<string, string> => Object.assign(noCommands(), reported, captured);
 
-  // The previous run's record moves into memory before this process first
-  // writes the name, so a live report never overwrites what a cold start has
-  // yet to claim.
+  // Before this process first writes the name, so nothing overwrites an unclaimed record.
   const claimPrevious = (): Record<string, string> => {
     unclaimed ??= file ? readAndClearRecord(file, log) : current();
     return unclaimed;
@@ -140,11 +138,10 @@ export function createRecoveryStore(dir?: string, opts: { log?: RecoveryLog } = 
       // must not leave the last one sitting there — otherwise a run that restores
       // nothing carries the record forward and a much later restore auto-runs a
       // week-old invocation unprompted. `record` re-creates it the moment
-      // anything is detected. Live reports go too: the capture hands each one
-      // whose owner still runs back through `record`, and one whose owner exited
-      // without clearing must not outlive the teardown.
+      // anything is detected. Live reports go too; the capture re-records each
+      // one whose owner still runs.
       captured = noCommands();
-      for (const id of Object.keys(reported)) delete reported[id];
+      reported = noCommands();
       persist();
     },
 
@@ -157,13 +154,9 @@ export function createRecoveryStore(dir?: string, opts: { log?: RecoveryLog } = 
     },
 
     report(id: string, command: string | null): void {
-      if (command === null) {
-        if (!(id in reported)) return;
-        delete reported[id];
-      } else {
-        if (reported[id] === command) return;
-        reported[id] = command;
-      }
+      if ((reported[id] ?? null) === command) return;
+      if (command === null) delete reported[id];
+      else reported[id] = command;
       persist();
     },
 

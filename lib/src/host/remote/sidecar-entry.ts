@@ -20,7 +20,7 @@ import { bakedRelay } from '../relay-origin';
 import { createManagedVoiceHost, fileManagedVoiceStore } from '../managed-voice-host';
 import type { ToolSaveEndpoint } from '../../lib/tool-save-endpoint';
 import { alertedPty, createOwnerPtyStream, type OwnerPtyStream } from '../owner-pty';
-import { RESUME_TOKEN_ENV, type ProgramResume } from '../program-resume';
+import type { ProgramResume } from '../program-resume';
 import { createPtyFlowControl, type PtyFlowControl } from '../pty-flow-host';
 import type {
   BurrowSurfaceProvider,
@@ -571,6 +571,14 @@ export function createSidecarHost(options: SidecarHostOptions): SidecarHost {
     console.error(`[burrow] failed to start: ${String(error)}`);
   });
 
+  /** Kill `id` and forget everything kept for it. */
+  function dropPty(id: string): void {
+    alerts.remove(id);
+    options.programResume?.forget(id);
+    mgr.kill(id);
+    flow.forget(id);
+  }
+
   function handleBurrowCommand(data: unknown): void {
     if (!isBurrowCommand(data)) return;
     const command = data;
@@ -595,11 +603,7 @@ export function createSidecarHost(options: SidecarHostOptions): SidecarHost {
           const { alert, ...spawnOptions } = (detail.options ?? {}) as Record<string, unknown>;
           // The host's token, never one the webview's options name: a fresh one
           // per generation (docs/compatible-agents.md -> "Program resume reports").
-          const resumeToken = options.programResume?.spawned(id);
-          if (resumeToken) {
-            const env = spawnOptions.env && typeof spawnOptions.env === 'object' ? spawnOptions.env : {};
-            spawnOptions.env = { ...env, [RESUME_TOKEN_ENV]: resumeToken };
-          }
+          spawnOptions.resumeToken = options.programResume?.spawned(id);
           // Before the spawn: the id may be a live PTY's, and nothing the new
           // generation emits may land on the old one's parser or alert state.
           // A cold restore's persisted TODO rides the spawn.
@@ -629,10 +633,7 @@ export function createSidecarHost(options: SidecarHostOptions): SidecarHost {
         // Reached only after Rust dropped the id's owner, so the removal's
         // state reaches no window.
         case 'pty:kill':
-          if (isString(id)) alerts.remove(id);
-          if (isString(id)) options.programResume?.forget(id);
-          mgr.kill(id as string);
-          if (isString(id)) flow.forget(id);
+          if (isString(id)) dropPty(id);
           return true;
         // The renderer parsed this much of the id's live output, or Rust
         // dropped it unshown (docs/specs/transport.md -> "Output flow control").
@@ -646,12 +647,7 @@ export function createSidecarHost(options: SidecarHostOptions): SidecarHost {
         // own their PTYs.
         case 'pty:reap': {
           const ids = Array.isArray(detail.ids) ? detail.ids.filter(isString) : [];
-          for (const reaped of ids) {
-            alerts.remove(reaped);
-            options.programResume?.forget(reaped);
-            mgr.kill(reaped);
-            flow.forget(reaped);
-          }
+          for (const reaped of ids) dropPty(reaped);
           return true;
         }
         // One window's own PTYs, and the answer names it so the host can route
