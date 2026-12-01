@@ -364,7 +364,8 @@ describe("an account with no plan", () => {
     vi.mocked(api.getHostedVoice).mockResolvedValue({ entitled: false, on: false });
     vi.mocked(api.getBilling).mockResolvedValue({ ...NO_PLAN, founding: { cohort: 1, seatsLeft: 3 } });
     await mount(ENROLLMENT);
-    expect(text()).toContain(`3 of 100 seats left at $${FOUNDING_LADDER[1]}`);
+    // The count reads into the price: "3 of 100 seats left at $100 $60 /year".
+    expect(text()).toContain(`3 of 100 seats left at$100$${FOUNDING_LADDER[1]}/year`);
   });
 
   it("buys a plan from its card, carrying the no-plan ref", async () => {

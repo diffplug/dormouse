@@ -214,7 +214,9 @@ const mountCohort = (body: unknown) =>
 describe("the founding card's live half", () => {
   it("fills in the seats left after hydration, and draws them", async () => {
     const el = await mountCohort({ cohort: FOUNDING_COHORTS_CLOSED, seatsLeft: 73 });
-    expect(el.textContent).toContain(`73 of ${FOUNDING_COHORT_SIZE} seats left at $${foundingTier().price}`);
+    // The count reads into the price beside it, in place of the prerendered lock line.
+    expect(el.textContent).toContain(`73 of ${FOUNDING_COHORT_SIZE} seats left at$${foundingTier().listPrice}$${foundingTier().price}/year`);
+    expect(el.textContent).not.toContain("Your price, locked");
     const seats = [...(el.querySelector(`[aria-label="${FOUNDING_COHORT_SIZE - 73} of ${FOUNDING_COHORT_SIZE} seats sold"]`)?.children ?? [])];
     expect(seats).toHaveLength(FOUNDING_COHORT_SIZE);
     expect(seats.filter((seat) => seat.className.includes("--docs-accent"))).toHaveLength(FOUNDING_COHORT_SIZE - 73);

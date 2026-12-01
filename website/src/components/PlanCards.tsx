@@ -296,29 +296,23 @@ function HostedCard({ to, buy }: { to: SiteLink; buy: Buy }) {
 }
 
 /**
- * The open cohort's seats, one square each, the sold ones filled, over the
- * count in words. Live only: absent until the endpoint answers for this
- * cohort, as the count is.
+ * The open cohort's seats, one square each, the sold ones filled. Live only:
+ * absent until the endpoint answers for this cohort, as the count is.
  */
-function SeatMap({ seatsLeft, price }: { seatsLeft: number; price: number }) {
+function SeatMap({ seatsLeft }: { seatsLeft: number }) {
   const sold = FOUNDING_COHORT_SIZE - seatsLeft;
   return (
-    <div className="mt-4">
-      <p className="leading-snug text-balance">
-        <span className="font-display text-2xl">{seatsLeft}</span> of {FOUNDING_COHORT_SIZE} seats left at ${price}
-      </p>
-      <div
-        role="img"
-        aria-label={`${sold} of ${FOUNDING_COHORT_SIZE} seats sold`}
-        className="mt-3 grid grid-cols-[repeat(20,minmax(0,1fr))] gap-[3px]"
-      >
-        {Array.from({ length: FOUNDING_COHORT_SIZE }, (_, i) => (
-          <span
-            key={i}
-            className={`aspect-square rounded-[2px] ${i < sold ? "bg-[var(--docs-accent)]" : "bg-[var(--color-text)]/15"}`}
-          />
-        ))}
-      </div>
+    <div
+      role="img"
+      aria-label={`${sold} of ${FOUNDING_COHORT_SIZE} seats sold`}
+      className="mt-4 grid grid-cols-[repeat(20,minmax(0,1fr))] gap-[3px]"
+    >
+      {Array.from({ length: FOUNDING_COHORT_SIZE }, (_, i) => (
+        <span
+          key={i}
+          className={`aspect-square rounded-[2px] ${i < sold ? "bg-[var(--docs-accent)]" : "bg-[var(--color-text)]/15"}`}
+        />
+      ))}
     </div>
   );
 }
@@ -327,20 +321,27 @@ function FoundingCard({ tier, cohort, buy }: { tier: Tier; cohort: Cohort; buy: 
   return (
     <PlanCard
       name="Founding"
-      above={<p className="font-display text-lg leading-snug">Your price, locked</p>}
+      // The live count reads into the price beside it: "63 of 100 seats left at $100 $50 /year".
+      above={
+        <p className="font-display text-lg leading-snug text-balance">
+          {cohort.seatsLeft !== null
+            ? `${cohort.seatsLeft} of ${FOUNDING_COHORT_SIZE} seats left at`
+            : "Your price, locked"}
+        </p>
+      }
       price={<Price tier={tier} />}
       below="For as long as you stay subscribed"
       action={<BuyButton tier={tier} label="Become a founder" buy={buy} />}
       footnote="30-day refund"
     >
-      {cohort.seatsLeft !== null ? <SeatMap seatsLeft={cohort.seatsLeft} price={tier.price} /> : null}
-      <FoundersRow founders={cohort.founders} />
       <Includes
         items={[
           "Everything in Hosted",
           "An optional place in the founders row",
         ]}
       />
+      {cohort.seatsLeft !== null ? <SeatMap seatsLeft={cohort.seatsLeft} /> : null}
+      <FoundersRow founders={cohort.founders} />
     </PlanCard>
   );
 }
