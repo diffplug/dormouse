@@ -114,7 +114,7 @@
   },
   "dependencies": {
     "node-datachannel": "0.33.7",
-    "node-pty": "1.2.0-beta.18",
+    "node-pty": "1.2.0-beta.19",
     "ws": "^8.21.3"
   },
   "optionalDependencies": {
