@@ -9,15 +9,15 @@ import { perInterval } from "./Checkout";
 import { BUTTON_CLASS, CHECK_CLASS, HELP_CLASS, INPUT_CLASS, LABEL_CLASS } from "./classes";
 import { Facts, ModelForm, SupportLink } from "./Withdrawal";
 
-/**
- * The held plan's state in one sentence. A lapsed plan with `entitled` still
- * true can only be the `ADMIN_EMAIL` comp (hosted/server/entitlement.ts).
- */
 /** The plan's name and, when it has one, its price per interval. */
 export function planLabel(billing: BillingSummary & { plan: NonNullable<BillingSummary["plan"]> }): string {
   return `${PLAN_NAMES[billing.plan]}${billing.price ? ` · ${perInterval(billing.price, planInterval(billing.plan))}` : ""}`;
 }
 
+/**
+ * The held plan's state in one sentence. A lapsed plan with `entitled` still
+ * true can only be the `ADMIN_EMAIL` comp (hosted/server/entitlement.ts).
+ */
 export function planStatus(billing: BillingSummary): string {
   if (billing.suspended)
     return "Paused while a payment dispute is open. It resumes if the dispute closes in your favor.";
