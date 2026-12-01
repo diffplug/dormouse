@@ -1,5 +1,6 @@
 import { ERROR_CSP, errorViewerPage } from './error-viewer-page.js';
-import { announceTool, HttpError, reply, startToolServer } from '@dor-tools/scaffold/server';
+import { announceTool, reply, startToolServer } from '@dor-tools/scaffold/server';
+import { HttpError } from '@dor-tools/scaffold/shared';
 import { viewerTitle } from './file-viewer-format.js';
 
 /** A listener serving only that page, for the preview slot to frame when an

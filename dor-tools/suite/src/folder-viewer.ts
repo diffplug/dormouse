@@ -7,7 +7,8 @@ import { DEHYDRATE_ENV, dehydrateSequence, openSequence, readDehydrated, validTo
 import { byDisplayOrder, FOLDER_BODY_LIMIT, FOLDER_CSP, folderViewerPage } from './folder-viewer-page.js';
 import { viewerAsset } from './viewer-assets.js';
 import { readUpTo } from './editable-file.js';
-import { announceTool, HttpError, isInsideRoot, localRealpath, openRegularFile, pathSegments, readJsonBody, reply, resolveInside, startToolServer } from '@dor-tools/scaffold/server';
+import { announceTool, isInsideRoot, localRealpath, openRegularFile, readJsonBody, reply, resolveInside, startToolServer } from '@dor-tools/scaffold/server';
+import { HttpError, pathSegments } from '@dor-tools/scaffold/shared';
 import { viewerTitle } from './file-viewer-format.js';
 
 /** Entries one listing returns. */

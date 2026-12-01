@@ -3,7 +3,8 @@ import { copyFile, link, lstat, open, rename, unlink, type FileHandle } from 'no
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { fileViewerFormat } from './file-viewer-format.js';
 import { isImage } from './image-format.js';
-import { HttpError, isInsideRoot, localRealpath, openRegularFile, resolveInside } from '@dor-tools/scaffold/server';
+import { isInsideRoot, localRealpath, openRegularFile, resolveInside } from '@dor-tools/scaffold/server';
+import { HttpError } from '@dor-tools/scaffold/shared';
 
 /** `resolveInside`, or 404. */
 function under(root: string, segments: string[]): string {

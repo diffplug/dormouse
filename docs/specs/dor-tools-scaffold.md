@@ -5,15 +5,9 @@
 
 ## Package
 
-**Must stay MIT, depending only on `@dor-tools/api` and Node built-ins**, so a Tool embeds no FSL code or third-party install. `dor-tools/scaffold/test/boundary.test.mjs` fails on another declared dependency, a license change, or an import from elsewhere.
+**Must stay MIT, depending only on `@dor-tools/api` and Node built-ins**, so a Tool embeds no FSL code or third-party install. `dor-tools/scaffold/test/boundary.test.mjs` pins this and the browser boundary below.
 
-| Entry point | Runs in | Holds |
-|---|---|---|
-| `server` | Node | the capability listener and its guard, the announcement and stop handler, body readers, file and path helpers, atomic replace, the share-refusing path resolver, the `dor tool --rehydrate` ask |
-| `shared` | Node and a browser | HTTP errors and headers, path checks, HTML escaping, the announcement string, the save relay between the host's save request and a Tool's pages |
-| `page` | a browser | the host's iframe theme |
-
-- **Never let anything `shared` or `page` reaches import a `node:` module**: the website playground runs `shared` in a browser (`docs/specs/tutorial.md` → Playground filesystem). The boundary test walks both.
+- **Never let anything the `shared` or `page` entry point reaches import a `node:` module**: `page` runs in a browser, and the website playground runs `shared` in one (`docs/specs/tutorial.md` → Playground filesystem).
 - **Must drop C0, DEL, and C1 controls from a title before writing it into `OSC 2`**, so a file name cannot write a terminal escape.
 - **Must run `dor tool --rehydrate` only from an absolute `PATH` directory, and on Windows as the launcher does: the absolute `DORMOUSE_NODE` on `DORMOUSE_CLI_JS`, or nothing** (`docs/specs/dor-cli.md` → Bundling And PATH).
 - **`lib` and the website must read it from source** (`WORKSPACE_SOURCES` in `scripts/workspace-sources.mjs`).

@@ -2,8 +2,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
-// docs/specs/dor-tools-scaffold.md -> Package: MIT, built on `@dor-tools/api`
-// and Node alone, with `shared` and `page` safe for a browser.
+// Pins docs/specs/dor-tools-scaffold.md -> Package.
 const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
 const src = new URL('../src/', import.meta.url);
 

@@ -6,14 +6,11 @@ import * as nodePath from 'node:path';
 import { allowsToolRequest } from './loopback-guard.js';
 import { HttpError, mediaType, parseJsonBody, responseHeaders, toolAnnouncement } from './http.js';
 
-export { HttpError, pathSegments } from './http.js';
-export { allowsToolRequest } from './loopback-guard.js';
-export * from './atomic-save.js';
-export * from './local-path.js';
-export * from './rehydrate.js';
+export { saveFileOperations, type SaveFileOperations } from './atomic-save.js';
+export { localRealpath, NonLocalPathError } from './local-path.js';
+export { rehydrateFromDor } from './rehydrate.js';
 
 const TEXT = 'text/plain; charset=utf-8';
-
 
 /** Node sends no body on a HEAD response. */
 export function reply(res: ServerResponse, status: number, body: string | Uint8Array = '', type = TEXT): void {
@@ -67,7 +64,6 @@ export function resolveInside(root: string, segments: string[], path: PathModule
   const resolved = path.resolve(root, ...segments);
   return isInsideRoot(root, resolved, path) ? resolved : null;
 }
-
 
 export interface ToolServer { port: number; prefix: string; close(): Promise<void> }
 

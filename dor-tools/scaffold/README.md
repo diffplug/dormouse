@@ -9,7 +9,8 @@ Helpers for building a Dor Tool on [`@dor-tools/api`](../api/README.md): the loo
 A complete Tool, which serves one page and prints its announcement for the host:
 
 ```js
-import { announceTool, HttpError, reply, startToolServer } from '@dor-tools/scaffold/server';
+import { announceTool, reply, startToolServer } from '@dor-tools/scaffold/server';
+import { HttpError } from '@dor-tools/scaffold/shared';
 
 const tool = await startToolServer({
   csp: "default-src 'none'",

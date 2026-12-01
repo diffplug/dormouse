@@ -3,8 +3,8 @@ import { request } from 'node:http';
 import { posix, win32 } from 'node:path';
 import { test } from 'node:test';
 import { parseToolAnnounce } from '@dor-tools/api/osc';
-import { announceTool, HttpError, reply, resolveInside, startToolServer } from '@dor-tools/scaffold/server';
-import { toolAnnouncement } from '@dor-tools/scaffold/shared';
+import { announceTool, reply, resolveInside, startToolServer } from '@dor-tools/scaffold/server';
+import { HttpError, toolAnnouncement } from '@dor-tools/scaffold/shared';
 
 function get(port, path, headers = {}) {
   return new Promise((resolve, reject) => {
@@ -47,7 +47,7 @@ test('an announcement drops controls from its title, and has none without one', 
   assert.ok(toolAnnouncement(tool).startsWith('\x1b]367;serve;'));
 });
 
-test('an image path resolves under its folder, and on Windows never through a drive or stream colon', () => {
+test('a path resolves under its root, and on Windows never through a drive or stream colon', () => {
   assert.equal(resolveInside('/docs', ['img', 'a:b.png'], posix), '/docs/img/a:b.png');
   assert.equal(resolveInside('C:\\docs', ['img', 'a.png'], win32), 'C:\\docs\\img\\a.png');
   assert.equal(resolveInside('C:\\docs', ['D:a.png'], win32), null);

@@ -1,6 +1,6 @@
 import { readdir, readFile } from 'node:fs/promises';
 import { fileViewerFormat } from './file-viewer-format.js';
-import { HttpError } from '@dor-tools/scaffold/server';
+import { HttpError } from '@dor-tools/scaffold/shared';
 
 const directory = new URL('./viewer/', import.meta.url);
 let shipped: Promise<Set<string>> | undefined;

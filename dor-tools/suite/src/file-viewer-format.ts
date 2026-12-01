@@ -1,7 +1,5 @@
 import { CONTROLS } from '@dor-tools/scaffold/shared';
 
-export { CONTROLS, isUncOrDevicePath } from '@dor-tools/scaffold/shared';
-
 /** Formats supported by the built-in local viewer. Unknown files need a user
  * Tool association rather than being guessed to be text. */
 const MIME: Record<string, string> = {
