@@ -11,7 +11,7 @@ The two sides talk over four channels, each one-way:
 | Escape sequences in the Tool's terminal output | Tool to host | everything the Tool tells the host |
 | An environment variable, set when the host starts the Tool | host to Tool | a state to restore |
 | One HTTP request to the Tool's own port | host to Tool | "save now" |
-| Ctrl+C | host to Tool | "stop now" |
+| The terminal's interrupt | host to Tool | "stop now" |
 
 A fifth, the `dortool` command, lets a Tool ask its host one question. Only hosts that start a Tool inside a shell that is already running need it; see [Restoring state](#restoring-state).
 
@@ -95,7 +95,7 @@ A `disposition` never combines with `preview`. The Tool gets no answer.
 {"v": 1, "state": {"tab": "open", "scroll": 1240}}
 ```
 
-A small state the Tool writes just before it exits on Ctrl+C. `state` is any JSON value except `null`, and means nothing to the host. A host keeps only a payload written after its own Ctrl+C, and hands it back unread.
+A small state the Tool writes just before it exits on the host's interrupt. `state` is any JSON value except `null`, and means nothing to the host. A host keeps only a payload written after its own interrupt, and hands it back unread.
 
 ## Saving
 
@@ -109,7 +109,11 @@ A Tool that announced a `save` path can be saved from the host's "unsaved change
 
 ## Stopping and restoring
 
-A host stops a Tool by writing Ctrl+C to its terminal (`SIGINT`; on Windows, `CTRL_C_EVENT`).
+A host stops a Tool with the terminal's interrupt, the one a person sends by pressing Ctrl+C at a running command: the Tool's process receives `SIGINT`, or `CTRL_C_EVENT` on Windows.
+
+- **This is not the copy shortcut.** A key pressed in the Tool's page belongs to the page. A host never turns it into an interrupt, so copying in a page never stops a Tool.
+- **A Tool cannot tell the host's interrupt from a person's.** Both mean stop.
+- **A Tool with a terminal interface that reads keys itself** receives the interrupt as the byte `0x03`, with no signal. If it announced `dehydrate: true` it must treat that byte as stop, so it cannot use Ctrl+C for anything else.
 
 A Tool that announced `dehydrate: true` promises that its arguments alone start it correctly. Such a Tool may write one [`dehydrate`](#dehydrate) message before it exits. The state only adds fidelity: a scroll position, an open tab. It is never a document; unsaved work belongs to [`state` and saving](#saving).
 
