@@ -247,7 +247,7 @@ importers:
     dependencies:
       cross-spawn:
         specifier: ^7.0.6
-        version: 7.1.0
+        version: 7.1.2
     devDependencies:
       '@types/node':
         specifier: ^24.13.6
@@ -662,7 +662,7 @@ importers:
         version: 6.1.0-beta.340
       cross-spawn:
         specifier: ^7.0.6
-        version: 7.1.0
+        version: 7.1.2
       dor-lib-common:
         specifier: workspace:*
         version: link:../dor-lib-common
@@ -4434,8 +4434,8 @@ packages:
     engines: {node: '>=18'}
     hasBin: true
 
-  cross-spawn@7.1.0:
-    resolution: {integrity: sha512-/PHUIV1x/hZLpJN8KmyV2aYkT8pll4RjQ59TmhwkL/9B4HdOtlBQ2pos6iB2cfVRzpGHk3HXlRa8sdVYrPjIYw==}
+  cross-spawn@7.1.2:
+    resolution: {integrity: sha512-8BPK2r+sKWC8sDinRwLwrFMq2lXTBBwzYYEB9LiCznfMurOi4FOvQflq3XOLGG+HPdMSVpe+k/s96+AtDEOgPg==}
     engines: {node: '>= 8'}
 
   csstype@3.2.3:
@@ -10530,7 +10530,7 @@ snapshots:
     transitivePeerDependencies:
       - '@types/node'
 
-  cross-spawn@7.1.0:
+  cross-spawn@7.1.2:
     dependencies:
       path-key: 3.1.1
       shebang-command: 2.0.0
