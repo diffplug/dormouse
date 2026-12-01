@@ -147,6 +147,12 @@
       "allowedVersions": "<0.20"
     },
     {
+      "description": "standalone/src-tauri's pane webviews (pane_webview.rs) pass HWNDs, PWSTRs, and WebView2 interfaces between the windows crate and the webview2-com, wry, and tauri that link it, so the app's windows must resolve to the same line they do: a windows release ahead of webview2-com's adds a second windows-core and pane_webview.rs stops compiling on Windows (#1978). Raise this bound in the same PR that moves webview2-com onto the next windows line",
+      "matchManagers": ["cargo"],
+      "matchPackageNames": ["windows"],
+      "allowedVersions": "<0.63"
+    },
+    {
       "description": "Tauri's CLI fails `tauri build` and `tauri dev` unless each JS binding (@tauri-apps/api, @tauri-apps/plugin-*) shares a major.minor with its crate (tauri, tauri-plugin-*), and CI runs neither, so a split bump merges green and breaks the next release. Group the npm and cargo halves of the Tauri family into one PR; standalone/scripts/tauri-lockstep.test.mjs pins this grouping and the installed pairs. Must stay after the cargo group, which it overrides for the Tauri crates. wry and webview2-com ride along: the pane webviews build on the copies tauri-runtime-wry links, so a solo bump of either would add a second one",
       "matchManagers": ["npm", "cargo"],
       "matchPackageNames": ["@tauri-apps/**", "tauri", "tauri-*", "wry", "webview2-com"],
