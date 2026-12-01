@@ -432,12 +432,12 @@ export default function CanaryRecall({ snapshot }: { snapshot: CanaryRecallSnaps
       {secondOpinion ? <RecallLegend /> : null}
       {any ? <RecallGraph weeks={weeks} /> : null}
       {unfinished ? (
-        <p className={`leading-relaxed ${CARD_MUTED_TEXT_CLASS}`}>
+        <p className={`mt-4 leading-relaxed ${CARD_MUTED_TEXT_CLASS}`}>
           * A domain left no finished report, and its seeds count as missed; a hollow point marks a week where a Claude run had one.
         </p>
       ) : null}
       {snapshot.unrecorded.length > 0 ? (
-        <p className={`leading-relaxed ${CARD_MUTED_TEXT_CLASS}`}>
+        <p className={`mt-4 leading-relaxed ${CARD_MUTED_TEXT_CLASS}`}>
           A run that scored nothing left no record and adds nothing to its week; a week with only such runs is a
           dashed point on the axis.
         </p>
