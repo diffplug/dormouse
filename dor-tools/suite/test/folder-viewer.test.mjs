@@ -540,14 +540,17 @@ test('a real viewer declares itself safe to stop, writes its view on Ctrl+C, and
   const handed = (path, held) => `${path}?rehydrate=${encodeURIComponent(held)}`;
   for (const [first, expected] of [[handed, view], [path => handed(path, 'garbage'), null], [path => `${path}?rehydrate=`, null], [path => path, null]]) {
     const next = viewerProcess(root, { DORMOUSE_DEHYDRATE: payload });
-    const announced = await next.announced;
-    const page = { port: announced.port, path: announced.path };
-    assert.equal((await call(page, first(announced.path, payload))).status, 200);
-    assert.equal((await call(page, handed(announced.path, payload))).status, 200);
-    const state = await call(page, `${announced.path}state`);
-    assert.deepEqual(JSON.parse(state.body), expected);
-    next.child.kill('SIGINT');
-    await next.exited;
+    try {
+      const announced = await next.announced;
+      const page = { port: announced.port, path: announced.path };
+      assert.equal((await call(page, first(announced.path, payload))).status, 200);
+      assert.equal((await call(page, handed(announced.path, payload))).status, 200);
+      const state = await call(page, `${announced.path}state`);
+      assert.deepEqual(JSON.parse(state.body), expected);
+    } finally {
+      next.child.kill('SIGINT');
+      await next.exited;
+    }
   }
 });
 
