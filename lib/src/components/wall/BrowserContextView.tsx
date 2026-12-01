@@ -97,7 +97,7 @@ export function BrowserContextView(p: BrowserContextViewProps) {
               <ContextAction label="Focus the origin terminal" shortcut={K.origin} keyInLabel onClick={() => { close(); served.onFocus!(); }}><TerminalIcon size={15} /><Mnemonic text="origin terminal" k={K.origin} /></ContextAction>
             </>}
         </div>
-        <div data-context-display className={ROW}>
+        <div data-context-display className="flex min-h-6 min-w-0 items-center gap-1">
           <EyeIcon size={14} className={MARK} />
           <PortLaunchActions offered={p.offered} iframeRefusal={p.iframeRefusal} current={p.current} onPort={mode => attempt(async () => { await p.onDisplay(mode); close(); })} />
         </div>

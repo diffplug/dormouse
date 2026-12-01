@@ -58,7 +58,7 @@ function BrowserPane({ f, onContextMenu }: { f: Fixture; onContextMenu(): void }
   </div>;
 }
 
-function BrowserContextStory({ initialScenario = 'webviewDev', shortcuts = false, wallWidth = 1100, wallHeight = 640, split = 0.42 }: { initialScenario?: Scenario; shortcuts?: boolean; wallWidth?: number; wallHeight?: number; split?: number }) {
+function BrowserContextStory({ initialScenario = 'webviewDev', shortcuts = false, wallWidth = 1100, wallHeight = 640, split = 0.42 }: { initialScenario?: Scenario; shortcuts?: boolean; wallWidth?: number; wallHeight?: number; split?: number; expand?: boolean }) {
   const [scenario, setScenario] = useState<Scenario>(initialScenario);
   const [open, setOpen] = useState(true);
   const [side, setSide] = useState<ContextSide | undefined>();
@@ -99,9 +99,20 @@ const meta = {
   component: BrowserContextStory,
   parameters: { layout: 'fullscreen' },
   args: { initialScenario: 'webviewDev' },
-  play: async ({ canvasElement }) => {
+  play: async ({ args, canvasElement }) => {
     const panel = canvasElement.querySelector<HTMLElement>('[data-context-kind="browser"]')!;
+    // `+` shows every display action in the row, which wraps.
+    if (args.expand) {
+      panel.dispatchEvent(new KeyboardEvent('keydown', { key: '+', bubbles: true, cancelable: true }));
+      await new Promise(resolve => requestAnimationFrame(resolve));
+    }
     const bounds = panel.getBoundingClientRect();
+    // Rows stack: none overlaps the next, however many lines it takes.
+    const rows = [...panel.querySelectorAll<HTMLElement>('[data-context-properties] > .grid > *')];
+    for (const row of rows) expect(row.scrollHeight, Object.keys(row.dataset).join()).toBeLessThanOrEqual(row.clientHeight);
+    for (const [above, below] of rows.slice(1).map((row, index) => [rows[index], row])) {
+      expect(above.getBoundingClientRect().bottom, Object.keys(above.dataset).join()).toBeLessThanOrEqual(below.getBoundingClientRect().top + 0.5);
+    }
     // Every row holds one line, and no button spills out of the panel or its own box.
     for (const row of panel.querySelectorAll<HTMLElement>('[data-context-page-title], [data-context-url], [data-context-origin], [data-context-size], [data-context-agent]')) {
       expect(row.getBoundingClientRect().height).toBeLessThanOrEqual(28);
@@ -124,4 +135,6 @@ export const Keyboard: Story = { args: { shortcuts: true } };
 export const AgentBrowser: Story = { args: { initialScenario: 'agentBrowser', shortcuts: true } };
 /** A lone browser pane: the context covers its top half. */
 export const SinglePane: Story = { args: { initialScenario: 'webviewSite', split: 0 } };
+/** Every display action shown, wrapped onto more lines. */
+export const KeyboardExpanded: Story = { args: { initialScenario: 'agentBrowser', shortcuts: true, expand: true } };
 export const Narrow: Story = { args: { initialScenario: 'playwrightFixed', wallWidth: 760, split: 0.5 } };
