@@ -23,8 +23,6 @@ export interface PtySpawnOptions {
   cwd?: string;
   shell?: string;
   args?: string[];
-  /** A rehydrated Tool's `DORMOUSE_DEHYDRATE` (docs/specs/dor-tool.md -> Reaping). */
-  dehydrate?: string;
   /** This generation's `OSC7577_TOKEN`, from `ProgramResume.spawned`. */
   resumeToken?: string;
 }
@@ -428,7 +426,6 @@ export function spawn(id: string, options?: PtySpawnOptions): void {
     args: options?.args,
     env: dorEnv,
     aux: options?.aux,
-    dehydrate: options?.dehydrate,
     resumeToken: options?.resumeToken,
   });
 }

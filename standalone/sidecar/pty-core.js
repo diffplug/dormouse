@@ -230,9 +230,6 @@ function withoutInternalDormouseEnv(env) {
   // reads DORMOUSE_STATE_DIR) must never write into the running app's state.
   delete next.DORMOUSE_STATE_DIR;
   delete next.DORMOUSE_RECOVERY_DIR;
-  // One rehydrated Tool's payload, never every pane a host launched from it
-  // spawns (docs/specs/dor-tool.md -> Reaping). Set below from `dehydrate`.
-  delete next.DORMOUSE_DEHYDRATE;
   // The VS Code pty-host is Electron run as Node, which these flags make it.
   // A pane inheriting them would start every Electron program (`electron .`,
   // Cypress, an editor launched by name) as plain Node instead. Both `dor`
@@ -245,17 +242,6 @@ function withoutInternalDormouseEnv(env) {
 // Every Program Resume token a host may issue: `RESUME_TOKEN_RE` in
 // lib/src/host/program-resume.ts, mirrored because this file loads no lib code.
 const RESUME_TOKEN_RE = /^[A-Za-z0-9_-]{22,64}$/;
-
-// `TOOL_PAYLOAD_LIMIT` in dor-tools/api/src/osc.ts, which bounds the payload
-// the renderer captured; mirrored here because this file loads no lib code.
-const DEHYDRATE_LIMIT = 4096;
-
-/** The `DORMOUSE_DEHYDRATE` a rehydrating spawn may set, or null: a bounded
- *  string that can sit in an environment block. The Tool validates the rest. */
-function dehydrateEnv(value) {
-  return typeof value === 'string' && value.length > 0 && value.length <= DEHYDRATE_LIMIT && !value.includes('\0')
-    ? value : null;
-}
 
 // Win32 only. The bundled node.exe is patched to the GUI subsystem
 // (docs/specs/standalone.md -> "Windows node subsystem"), and a GUI-subsystem
@@ -301,7 +287,7 @@ const WSL_CLI_ENV = [
   'DORMOUSE_NODE', 'DORMOUSE_CLI_JS', 'DORMOUSE_SURFACE_ID',
   'DORMOUSE_HOST', 'DORMOUSE_HOST_WORKSPACE',
   'DORMOUSE_CONTROL_SOCKET', 'DORMOUSE_CONTROL_TOKEN',
-  'DORMOUSE_AGENT_BROWSER_BIN', 'DORMOUSE_PLAYWRIGHT_BIN', 'DORMOUSE_DEHYDRATE',
+  'DORMOUSE_AGENT_BROWSER_BIN', 'DORMOUSE_PLAYWRIGHT_BIN',
 ];
 // The terminal identity every pane gets (docs/specs/transport.md -> "iTerm2
 // identity"), which programs in the distro read as much as Windows ones do.
@@ -529,8 +515,6 @@ function resolveSpawnConfig(options, runtime = {}) {
   }
   // The host's token for this spawn alone; the filter above drops any other.
   if (typeof options?.resumeToken === 'string' && RESUME_TOKEN_RE.test(options.resumeToken)) childEnv.OSC7577_TOKEN = options.resumeToken;
-  const dehydrate = dehydrateEnv(options?.dehydrate);
-  if (dehydrate !== null) childEnv.DORMOUSE_DEHYDRATE = dehydrate;
   // Every Windows pane, including PowerShell/cmd that later run wsl.
   if (platform === 'win32') withWslCliEnv(childEnv);
   const integrated = applyShellIntegration(shell, childEnv, shellArgs, integrationDir, runtime);
@@ -548,7 +532,6 @@ function resolveSpawnConfig(options, runtime = {}) {
 }
 
 module.exports.resolveSpawnConfig = resolveSpawnConfig;
-module.exports.DEHYDRATE_LIMIT = DEHYDRATE_LIMIT;
 module.exports.RESUME_TOKEN_RE = RESUME_TOKEN_RE;
 module.exports.WSL_CLI_ENV = WSL_CLI_ENV;
 module.exports.withPrependedPath = withPrependedPath;

@@ -221,11 +221,8 @@ export function openSequence({ path, preview = false, disposition, fragment }: O
   return sequence('open', { v: 1, path, preview, disposition, fragment });
 }
 
-/** The environment variable a rehydrated Tool reads its payload from. */
-export const DEHYDRATE_ENV = 'DORMOUSE_DEHYDRATE';
-
 export interface ToolDehydrate {
-  /** The whole payload as the Tool emitted it: what `DEHYDRATE_ENV` carries. */
+  /** The whole payload as the Tool emitted it, which the host hands back verbatim. */
   payload: string;
 }
 
@@ -259,9 +256,9 @@ function escapeC1(raw: string): string {
   return raw.replace(/[\u007f-\u009f]/g, c => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
 }
 
-/** The state a rehydrated Tool was handed — pass `process.env.DORMOUSE_DEHYDRATE`
- * — or null for none: a missing, malformed, oversized, or unknown-version value
- * means start from args alone, never fail. */
+/** The state a rehydrated Tool's page was handed — pass its first request's
+ * `REHYDRATE_PARAM` value — or null for none: a missing, malformed,
+ * oversized, or unknown-version value means start from args alone, never fail. */
 export function readDehydrated<T = unknown>(value: string | undefined): T | null {
   return typeof value === 'string' ? dehydratedState(`dehydrate;${value}`) as T | null : null;
 }

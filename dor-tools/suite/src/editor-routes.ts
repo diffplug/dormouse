@@ -82,7 +82,7 @@ export interface Reading { position?: MarkdownPosition; fragment?: string }
 
 /** What a run was handed, as its first page request's `rehydrate` parameter
  * (`rehydrateParam`) carries it: a reading position, and the heading a link
- * named. `DORMOUSE_DEHYDRATE` and `dor tool --rehydrate` spell it alike. */
+ * named. */
 export function readReading(value: string | undefined): Reading {
   const position = readMarkdownPosition(readDehydrated(value));
   let fragment: unknown;

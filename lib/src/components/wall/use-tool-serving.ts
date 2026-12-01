@@ -50,9 +50,12 @@ function toolNameFromParams(params: Record<string, unknown>): string | null {
   return typeof name === 'string' ? name : null;
 }
 
-/** The state a reap or a navigation holds for a Tool's next run, until its
- *  first load or `dor tool --rehydrate` spends it. */
-export function toolRehydrateFromParams(params: Record<string, unknown> | undefined): { payload?: string; fragment?: string } | null {
+/** What a reap or a navigation holds for a Tool's next run (`toolRehydrate`):
+ *  the `dehydrate` payload it hands back, and the heading a link named. */
+export interface HeldToolState { payload?: string; fragment?: string }
+
+/** The state held for a Tool's next run, until that run's first serve spends it. */
+export function toolRehydrateFromParams(params: Record<string, unknown> | undefined): HeldToolState | null {
   const held = params?.toolRehydrate as { payload?: unknown; fragment?: unknown } | undefined;
   if (!held || typeof held !== 'object') return null;
   const payload = typeof held.payload === 'string' ? held.payload : undefined;

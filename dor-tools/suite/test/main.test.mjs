@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { chmod, mkdtemp, mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
@@ -18,7 +18,7 @@ afterEach(async () => { await rm(base, { recursive: true, force: true }); });
 /** Runs `main` with `args` under `env` (no `dor` on `PATH` unless it names
  * one); resolves with its output once it announces. */
 async function announce(args, env = {}) {
-  const child = spawn(process.execPath, [main, ...args], { env: { ...process.env, PATH: join(base, 'no-bin'), DORMOUSE_DEHYDRATE: '', ...env }, stdio: ['ignore', 'pipe', 'inherit'] });
+  const child = spawn(process.execPath, [main, ...args], { env: { ...process.env, PATH: join(base, 'no-bin'), ...env }, stdio: ['ignore', 'pipe', 'inherit'] });
   const exited = once(child, 'exit');
   let output = '';
   const serve = await new Promise((resolve, reject) => {
@@ -60,17 +60,12 @@ test('wrong arguments print a usage line and exit non-zero', () => {
   }
 });
 
-test('a Markdown file takes its state from its page, never from the dor on PATH', { timeout: 20_000, skip: process.platform === 'win32' }, async () => {
+test('a Markdown file takes its state from its page\'s first request', { timeout: 20_000 }, async () => {
   const target = join(base, 'notes.md');
   await writeFile(target, '# Notes\n');
-  const bin = join(base, 'bin');
-  await mkdir(bin);
-  // Records whether it was asked.
-  await writeFile(join(bin, 'dor'), `#!/bin/sh\nprintf '%s' "$*" > "$0.args"\nprintf '%s\\n' '{"v":1,"fragment":"asked"}'\n`);
-  await chmod(join(bin, 'dor'), 0o755);
   const url = ({ port, path }, route) => `http://127.0.0.1:${port}${path.replace(/view$/, route)}`;
   for (const [query, expected] of [[`?rehydrate=${encodeURIComponent('{"v":1,"fragment":"setup"}')}`, { fragment: 'setup' }], ['', {}]]) {
-    const { child, exited, serve } = await announce(['file', target], { PATH: bin });
+    const { child, exited, serve } = await announce(['file', target]);
     try {
       assert.equal((await fetch(url(serve, `view${query}`))).status, 200);
       assert.deepEqual((await (await fetch(url(serve, 'source'))).json()).reading, expected);
@@ -78,5 +73,4 @@ test('a Markdown file takes its state from its page, never from the dor on PATH'
       await exited;
     } finally { child.kill(); }
   }
-  await assert.rejects(readFile(join(bin, 'dor.args'), 'utf8'), { code: 'ENOENT' });
 });

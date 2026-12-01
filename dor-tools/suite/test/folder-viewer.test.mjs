@@ -506,7 +506,7 @@ test('its dehydrate payload round-trips, dropping expansions until it fits the h
 function viewerProcess(dir, env = {}) {
   const runtime = pathToFileURL(join(import.meta.dirname, '../dist/runtime.js')).href;
   const script = `const { runFolderViewer } = await import(${JSON.stringify(runtime)}); process.stdout.write(await runFolderViewer(${JSON.stringify(dir)}));`;
-  const child = spawn(process.execPath, ['--input-type=module', '-e', script], { env: { ...process.env, DORMOUSE_DEHYDRATE: '', ...env }, stdio: ['ignore', 'pipe', 'inherit'] });
+  const child = spawn(process.execPath, ['--input-type=module', '-e', script], { env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'inherit'] });
   let output = '';
   child.stdout.on('data', chunk => { output += chunk; });
   const exited = new Promise(resolve => child.on('exit', resolve));
@@ -539,7 +539,7 @@ test('a real viewer declares itself safe to stop, writes its view on Ctrl+C, and
   // it cannot read starts collapsed, and so does a later request's.
   const handed = (path, held) => `${path}?rehydrate=${encodeURIComponent(held)}`;
   for (const [first, expected] of [[handed, view], [path => handed(path, 'garbage'), null], [path => `${path}?rehydrate=`, null], [path => path, null]]) {
-    const next = viewerProcess(root, { DORMOUSE_DEHYDRATE: payload });
+    const next = viewerProcess(root);
     try {
       const announced = await next.announced;
       const page = { port: announced.port, path: announced.path };

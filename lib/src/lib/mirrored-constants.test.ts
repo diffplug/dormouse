@@ -15,7 +15,6 @@ import { SCAN_LABEL, SETUP_BUTTON } from '../remote/setup-copy';
 import { ITERM2_COMPAT_VERSION } from './terminal-protocol';
 import { OPEN_PORT_TIMEOUT_MS, OPEN_PORT_TIMEOUT_PER_ID_MS, openPortRequestTimeoutMs, TERMINAL_CONTEXT_CHILD_TIMEOUT_MS } from './platform/types';
 import { DEFAULT_RECOVERY_WAIT_MS } from '../host/recovery-capture';
-import { TOOL_PAYLOAD_LIMIT } from '@dor-tools/api/osc';
 import { RESUME_TOKEN_RE } from '../host/program-resume';
 
 // Pins for constants defined in more than one language/runtime, where an
@@ -45,16 +44,6 @@ describe('ITERM2_COMPAT_VERSION mirrors', () => {
     const file = 'standalone/sidecar/pty-core.js';
     const version = extract(readRepoFile(file), file, /^const ITERM2_COMPAT_VERSION = '([^']+)';$/m);
     expect(version).toBe(ITERM2_COMPAT_VERSION);
-  });
-});
-
-// docs/specs/dor-tool.md -> Reaping. The PTY core bounds the
-// `DORMOUSE_DEHYDRATE` it sets by the payload limit the renderer captured under;
-// a lower copy would silently rehydrate every large-but-valid payload from args.
-describe('dehydrate payload limit mirrors', () => {
-  it('matches the PTY core copy in standalone/sidecar/pty-core.js', () => {
-    const file = 'standalone/sidecar/pty-core.js';
-    expect(Number(extract(readRepoFile(file), file, /^const DEHYDRATE_LIMIT = (\d+);$/m))).toBe(TOOL_PAYLOAD_LIMIT);
   });
 });
 

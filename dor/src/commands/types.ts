@@ -345,14 +345,6 @@ export interface ToolSurfaceRequest extends WorkspaceScopedRequest, FocusIntentR
   preview?: boolean;
 }
 
-/** What a document navigation held for the caller's own run, answered once
- * (`dor tool --rehydrate`): the `dehydrate` payload of the history entry it
- * returns to, verbatim, and the fragment its link named. Empty when none. */
-export interface ToolRehydrateResponse {
-  payload?: string;
-  fragment?: string;
-}
-
 export interface ToolSurfaceResponse {
   commandState: CommandState;
   /**
@@ -680,7 +672,6 @@ export interface ControlClient {
   ensureSurface(request: EnsureSurfaceRequest): Promise<EnsureSurfaceResponse>;
   toolSurface(request: ToolSurfaceRequest): Promise<ToolSurfaceResponse>;
   toolList(request: ToolListRequest): Promise<ToolListResponse>;
-  toolRehydrate(): Promise<ToolRehydrateResponse>;
   openHandlers(request: OpenHandlersRequest): Promise<OpenHandlersResponse>;
   sendSurface(request: SendSurfaceRequest): Promise<SendSurfaceResponse>;
   readSurface(request: ReadSurfaceRequest): Promise<ReadSurfaceResponse>;

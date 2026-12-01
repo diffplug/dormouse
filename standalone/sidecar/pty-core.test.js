@@ -30,7 +30,6 @@ const {
   OPEN_PORT_TIMEOUT_MS,
   OPEN_PORT_TIMEOUT_PER_ID_MS,
   pacedTextRuns,
-  DEHYDRATE_LIMIT,
   WSL_CLI_ENV,
 } = require('./pty-core');
 
@@ -104,24 +103,6 @@ test('resolveSpawnConfig prepends dor CLI bin and injects surface id', () => {
   assert.equal(config.env.PATH, '/Applications/Dormouse/dor-cli/bin:/usr/bin');
   assert.equal(config.env.DORMOUSE_CLI_BIN, undefined);
   assert.equal(config.env.DORMOUSE_SURFACE_ID, 'pane-1');
-});
-
-test('resolveSpawnConfig hands a rehydrated Tool its payload, and no other pane an inherited one', () => {
-  const runtime = (env) => ({
-    platform: 'linux',
-    env: { PATH: '/usr/bin', ...env },
-    osModule: { homedir: () => '/home/tester', tmpdir: () => '/tmp/fallback' },
-  });
-  const payload = '{"v":1,"state":{"expanded":["src"]}}';
-  // A host launched from a rehydrated Tool's shell carries one: never every pane's.
-  const inherited = resolveSpawnConfig({ surfaceId: 'pane-1' }, runtime({ DORMOUSE_DEHYDRATE: payload }));
-  assert.equal(inherited.env.DORMOUSE_DEHYDRATE, undefined);
-  const rehydrated = resolveSpawnConfig({ surfaceId: 'pane-1', dehydrate: payload }, runtime({}));
-  assert.equal(rehydrated.env.DORMOUSE_DEHYDRATE, payload);
-  // Past the bound, or unable to sit in an environment block: bare args.
-  for (const dehydrate of ['x'.repeat(DEHYDRATE_LIMIT + 1), 'a\0b', '', 42]) {
-    assert.equal(resolveSpawnConfig({ surfaceId: 'pane-1', dehydrate }, runtime({})).env.DORMOUSE_DEHYDRATE, undefined);
-  }
 });
 
 test('resolveSpawnConfig passes only the host-issued OSC7577_TOKEN', () => {
@@ -236,13 +217,12 @@ test('WSLENV merges an inherited entry of any casing and leaves the launcher ent
 
 test('WSLENV lists no name the pane lacks, which WSL would set empty in the distro', () => {
   const spawn = (options, env) => resolveSpawnConfig(options, { platform: 'win32', env }).env;
-  const plain = spawn({ shell: 'C:\\Windows\\System32\\wsl.exe', surfaceId: 'surface:1' }, { DORMOUSE_DEHYDRATE: 'inherited', WSLENV: 'DORMOUSE_DEHYDRATE' });
-  assert.equal(plain.DORMOUSE_DEHYDRATE, undefined);
+  const plain = spawn({ shell: 'C:\\Windows\\System32\\wsl.exe', surfaceId: 'surface:1' }, {});
   for (const name of plain.WSLENV.split(':')) assert.ok(Object.hasOwn(plain, name), `${name} is listed but unset`);
-  assert.ok(!plain.WSLENV.split(':').includes('DORMOUSE_DEHYDRATE'));
-  // A rehydrated pane has the payload, so it crosses.
-  const rehydrated = spawn({ surfaceId: 'surface:2', dehydrate: '{"v":1}' }, {});
-  assert.ok(rehydrated.WSLENV.split(':').includes('DORMOUSE_DEHYDRATE'));
+  // A CLI variable this pane has no value for does not cross.
+  assert.ok(!plain.WSLENV.split(':').includes('DORMOUSE_HOST_WORKSPACE'));
+  const hosted = spawn({ surfaceId: 'surface:2' }, { DORMOUSE_HOST_WORKSPACE: 'w' });
+  assert.ok(hosted.WSLENV.split(':').includes('DORMOUSE_HOST_WORKSPACE'));
 });
 
 test('WSLENV forwards every DORMOUSE_* variable the dor CLI reads', () => {

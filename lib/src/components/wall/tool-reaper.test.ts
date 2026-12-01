@@ -269,7 +269,6 @@ describe('rehydrateTool', () => {
     const lath = await reaped();
     expect(rehydrateTool(lath, ID)).toEqual({ command: COMMAND, cwd: '/repo' });
     expect(spawns.at(-1)).toMatchObject({ cwd: '/repo' });
-    expect(spawns.at(-1)?.dehydrate).toBeUndefined();
     expect(lath.getMeta(ID)?.params?.toolRehydrate).toEqual({ payload: PAYLOAD });
     expect(registry.get(ID)?.exited).toBe(false);
     await prompt();
@@ -289,7 +288,6 @@ describe('rehydrateTool', () => {
   it('starts from bare args when no payload was captured', async () => {
     const lath = await reaped({}, null);
     rehydrateTool(lath, ID);
-    expect(spawns.at(-1)?.dehydrate).toBeUndefined();
     expect(lath.getMeta(ID)?.params?.toolRehydrate).toBeUndefined();
   });
 

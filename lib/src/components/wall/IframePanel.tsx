@@ -324,9 +324,13 @@ export function IframePanel({ id, title, params, parked, onReady }: PaneProps & 
       setResolution({ kind: 'error', reason: 'non-http' });
       return;
     }
+    // A Tool run's first load carries the state held for it, and only that load
+    // (docs/specs/dor-tool.md -> Serving); spent once the frame has its source.
+    const firstLoad = isTool ? toolFirstLoadUrl(paramsRef.current, sourceUrl) : null;
     const createProxy = getPlatform().createIframeProxyUrl;
     if (!createProxy) {
-      setResolution({ kind: 'raw', src: sourceUrl });
+      setResolution({ kind: 'raw', src: firstLoad ?? sourceUrl });
+      if (firstLoad) paneWrite.updateParams(id, { toolFirstLoad: undefined });
       return;
     }
     setResolution({ kind: 'resolving' });
@@ -334,9 +338,6 @@ export function IframePanel({ id, title, params, parked, onReady }: PaneProps & 
     if (lease === null) return;
     let cancelled = false;
     const askedUnder = allowedKeyRef.current;
-    // A Tool run's first load carries the state held for it, and only that load
-    // (docs/specs/dor-tool.md -> Serving); spent once the frame has its source.
-    const firstLoad = isTool ? toolFirstLoadUrl(paramsRef.current, sourceUrl) : null;
     createProxy(firstLoad ?? sourceUrl, lease).then(
       (result: IframeProxyResult) => {
         if (cancelled) return;

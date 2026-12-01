@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { dehydrateSequence, DEHYDRATE_ENV, openSequence, parseToolAnnounce, parseToolDehydrate, parseToolOpen, parseToolSaveReply, parseToolState, readDehydrated, REHYDRATE_PARAM, REHYDRATE_PARAM_LIMIT, rehydrateUrl, serveSequence, withoutRehydrateParam, stateSequence, TOOL_PAYLOAD_LIMIT, TOOL_SAVE_REPLY_LIMIT, toolSaveReply } from '../dist/osc.js';
+import { dehydrateSequence, openSequence, parseToolAnnounce, parseToolDehydrate, parseToolOpen, parseToolSaveReply, parseToolState, readDehydrated, REHYDRATE_PARAM, REHYDRATE_PARAM_LIMIT, rehydrateUrl, serveSequence, withoutRehydrateParam, stateSequence, TOOL_PAYLOAD_LIMIT, TOOL_SAVE_REPLY_LIMIT, toolSaveReply } from '../dist/osc.js';
 
 const serve = payload => `serve;${JSON.stringify(payload)}`;
 /** What a host's parser receives: the sequence without `ESC ] 367 ;` and its terminator. */
@@ -151,7 +151,6 @@ describe('dehydrate', () => {
     // The host hands the payload back verbatim: it never re-serializes the Tool's JSON.
     assert.equal(parsed.payload, JSON.stringify({ v: 1, state }));
     assert.deepEqual(readDehydrated(parsed.payload), state);
-    assert.equal(DEHYDRATE_ENV, 'DORMOUSE_DEHYDRATE');
   });
 
   test('refuses an unknown version, a missing or null state, another verb, and malformed JSON', () => {
@@ -288,7 +287,7 @@ describe('save', () => {
 
 describe('rehydrateUrl', () => {
   const held = url => JSON.parse(new URL(url).searchParams.get(REHYDRATE_PARAM));
-  test('adds the held state and heading as one parameter, as `dor tool --rehydrate` prints them', () => {
+  test('adds the held state and heading as one parameter, the payload object with the fragment beside its fields', () => {
     const payload = '{"v":1,"state":{"mode":"source","top":12}}';
     const url = rehydrateUrl('http://127.0.0.1:5/cap/view', { payload, fragment: 'set up' });
     assert.match(url, /^http:\/\/127\.0\.0\.1:5\/cap\/view\?rehydrate=[^&#]+$/);
