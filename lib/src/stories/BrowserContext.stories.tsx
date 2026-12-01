@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import type { Meta, StoryObj } from '@storybook/react';
-import { ArrowClockwiseIcon, ArrowLeftIcon, ArrowRightIcon, ArrowSquareOutIcon, ArrowsLeftRightIcon, CheckIcon, CopyIcon, FrameCornersIcon, LinkIcon, PlugIcon, TerminalIcon, XIcon } from '@phosphor-icons/react';
+import { ArrowClockwiseIcon, ArrowLeftIcon, ArrowRightIcon, ArrowSquareOutIcon, ArrowsLeftRightIcon, CheckIcon, CopyIcon, EyeIcon, FrameCornersIcon, LinkIcon, PlugIcon, SmileyXEyesIcon, TerminalIcon, TextTIcon, XIcon } from '@phosphor-icons/react';
 import { BROWSER_PROVIDERS, type BrowserAutomationProvider } from 'dor-lib-common/browser-providers';
 import { ELEVATED_PANE_SHADOW, OnOffSwitch, PANE_HEADER_HEIGHT_PX, TERMINAL_CONTEXT_SURFACE_CLASS, TERMINAL_SELECTION_BORDER_RADIUS } from '../components/design';
 import { ContextKeysContext, contextKey, KeyHint, Mnemonic } from '../components/wall/context-keys';
@@ -48,8 +48,8 @@ const SURFACE_ID = 'surface:12';
 const copied = async () => true;
 
 /** Keys while the context's keys are live: the terminal context's where the meaning carries over. */
-const KEYS = { copyId: 's', move: 'w', back: '[', forward: ']', reload: 'r', copyUrl: 'c', system: 'o', served: 'p', resize: 'z', viewport: 'v', agent: 'a', todo: 't', close: 'Escape' } as const;
-const DISPLAY_KEYS = ['1', '2', '3', '4', '5'] as const;
+const KEYS = { copyId: 's', move: 'w', back: '[', forward: ']', reload: 'r', copyTitle: 't', copyUrl: 'c', served: 'p', resize: 'z', viewport: 'v', agent: 'a', todo: 'd', close: 'Escape' } as const;
+const DISPLAY_KEYS = ['1', '2', '3', '4', '5', '6'] as const;
 
 const MARK = 'shrink-0 text-muted';
 const ROW = 'flex h-6 min-w-0 items-center gap-1';
@@ -74,18 +74,20 @@ function HeaderRow({ onClose }: { onClose(): void }) {
   </div>;
 }
 
-/** The page's title over its full URL, the URL's copy, and the hand-off to the system browser. */
+/** The page's title and URL, each with its copy. */
 function PageRows({ f, todo }: { f: Fixture; todo: ReactNode }) {
   return <>
-    <div className="flex h-6 min-w-0 items-center gap-1">
-      <span className="min-w-0 flex-1 truncate pl-1 font-semibold" title={f.title}>{f.title}</span>
+    <div data-context-page-title className={ROW}>
+      <TextTIcon size={14} className={MARK} />
+      <span className="min-w-0 truncate" title={f.title}>{f.title}</span>
+      <ContextCopyAction label="Copy title" shortcut={KEYS.copyTitle} confirmation={<CheckIcon size={12} weight="bold" />} onCopy={copied}><CopyIcon size={12} /></ContextCopyAction>
+      <span className="ml-auto" />
       {todo}
     </div>
-    <div data-context-url className="flex min-h-6 min-w-0 items-center gap-1">
+    <div data-context-url className={ROW}>
       <LinkIcon size={14} className={MARK} />
-      <span className="line-clamp-2 min-w-0 flex-1 break-all" title={f.url}>{f.url}</span>
+      <span className="min-w-0 truncate" title={f.url}>{f.url}</span>
       <ContextCopyAction label="Copy URL" shortcut={KEYS.copyUrl} confirmation={<CheckIcon size={12} weight="bold" />} onCopy={copied}><CopyIcon size={12} /></ContextCopyAction>
-      <ContextAction label="Open in system browser" shortcut={KEYS.system} keyInLabel><ArrowSquareOutIcon size={15} /><Mnemonic text="system browser" k={KEYS.system} /></ContextAction>
     </div>
   </>;
 }
@@ -103,20 +105,22 @@ function ServedRow({ served }: { served: Fixture['served'] }) {
   </div>;
 }
 
-/** The Display modal's renderer choice as a row, the current one pressed. */
+/** Where the page shows: the Display modal's renderer choice plus the system browser, as the
+ *  terminal context's port row offers them; the current one pressed. */
 function DisplayRow({ f, provider, onProvider }: { f: Fixture; provider: BrowserAutomationProvider; onProvider(next: BrowserAutomationProvider): void }) {
   const current = f.renderer === 'webview' || f.renderer === 'iframe' ? f.renderer : f.provider === provider ? f.renderer : null;
   const label = BROWSER_PROVIDERS[provider].label;
   const other: BrowserAutomationProvider = provider === 'agent-browser' ? 'playwright' : 'agent-browser';
-  const actions: { key: Renderer | 'switch'; face: ReactNode; label: string; disabled?: string }[] = [
+  const actions: { key: Renderer | 'system' | 'switch'; face: ReactNode; label: string; disabled?: string }[] = [
     { key: 'webview', face: <><BrowserDisplayIcon mode="webview" size={15} />webview</>, label: BROWSER_DISPLAY_LABEL.webview },
+    { key: 'system', face: <><ArrowSquareOutIcon size={15} />system browser</>, label: 'Open in system browser' },
     { key: 'iframe', face: <><BrowserDisplayIcon mode="iframe" size={15} />iframe</>, label: BROWSER_DISPLAY_LABEL.iframe, disabled: f.iframeRefused ? 'The embedded view frames http:// pages only' : undefined },
     { key: 'screencast', face: <><AgentRobotIcon size={15} />{label}</>, label: `${label} screencast` },
     { key: 'popout', face: <><BrowserDisplayIcon mode={displayModeFor(provider, 'popout')} size={15} />popout</>, label: `${label} popout` },
     { key: 'switch', face: <ArrowsLeftRightIcon size={15} />, label: `Use ${BROWSER_PROVIDERS[other].label} instead` },
   ];
   return <div data-context-display className="flex min-h-6 min-w-0 flex-wrap items-center gap-x-1">
-    <FrameCornersIcon size={14} className={MARK} />
+    <EyeIcon size={14} className={MARK} />
     {actions.map((action, index) => <ContextAction key={action.key} label={action.disabled ?? action.label} disabled={!!action.disabled} pressed={action.key === current}
       shortcut={DISPLAY_KEYS[index]} onClick={action.key === 'switch' ? () => onProvider(other) : undefined}>{action.face}</ContextAction>)}
   </div>;
@@ -142,7 +146,7 @@ function AgentRow({ f }: { f: Fixture }) {
   const driven = f.renderer === 'screencast' || f.renderer === 'popout';
   const command = `dor ${f.provider} ${f.key ? `--key ${f.key}` : `--surface ${SURFACE_ID}`}`;
   return <div data-context-agent className={ROW}>
-    <AgentRobotIcon size={14} className={MARK} />
+    {driven ? <AgentRobotIcon size={14} className={MARK} /> : <SmileyXEyesIcon size={14} className={MARK} />}
     {driven ? <>
       <code className="min-w-0 truncate" title={command}>{command}</code>
       <ContextCopyAction label="Copy the command that drives this browser" shortcut={KEYS.agent} keyInLabel onCopy={copied}><CopyIcon size={12} /><Mnemonic text="agent" k={KEYS.agent} /></ContextCopyAction>
