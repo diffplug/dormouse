@@ -2607,7 +2607,7 @@ test("the alert says what is overdue, and when a withdrawal's refund is due", as
   expect(overdue).toContain(`Withdrawal acknowledgement unsent after a day: withdrawal ${id}`);
   expect(text.indexOf("Overdue:")).toBeLessThan(text.indexOf("Errors:"));
   expect(text.slice(text.indexOf("Errors:"))).toContain(`Notice `);
-  expect(html).toContain("<h2>Overdue</h2>");
+  expect(html).toMatch(/<h2[^>]*>Overdue<\/h2>/);
 });
 
 test("an overdue settlement past the cron's batch is still named", async ({ onTestFinished }) => {

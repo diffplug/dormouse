@@ -18,3 +18,8 @@ export const Code: Story = {
     from: "signin@dormouse.sh",
   }),
 };
+
+/** The shell as most clients first show it: pictures and faces blocked. */
+export const CodeRemoteBlocked: Story = { args: { ...Code.args, remoteContent: "blocked" } };
+/** The shell in a phone's column. */
+export const CodePhone: Story = { args: { ...Code.args, width: 375 } };

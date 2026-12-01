@@ -3,7 +3,7 @@
 // only: never the subject or the preview line, which show on a locked screen.
 import type { SignInEmailInput } from "@pgstencil/auth/better-auth";
 import type { EmailMessage } from "pgstencil/email";
-import { code, emailHtml, paragraph } from "./email-layout";
+import { aside, code, emailHtml, paragraph } from "./email-layout";
 
 /** The auth Worker's `renderEmail`. */
 export function signInMessage({ email, otp, expiresInMinutes, appName, from }: SignInEmailInput): EmailMessage {
@@ -14,8 +14,9 @@ export function signInMessage({ email, otp, expiresInMinutes, appName, from }: S
     subject: appName ? `Your ${appName} sign-in code` : "Your sign-in code",
     text: `Your sign-in code is ${otp}. ${expires}`,
     html: emailHtml({
+      header: "banner",
       preheader: expires,
-      content: [paragraph("Your sign-in code is"), code(otp), paragraph(expires)].join(""),
+      content: [paragraph("Your sign-in code is"), code(otp), aside(expires)].join(""),
     }),
   };
 }

@@ -1,7 +1,7 @@
 // The text of each billing notice, apart from the database and mail that send
 // it, so `hosted/src/emails/BillingNotices.stories.tsx` can show what a customer gets.
 // Rules: docs/specs/hosted.md -> "Billing notices".
-import { escapeHtml, type EmailMessage } from "pgstencil/email";
+import type { EmailMessage } from "pgstencil/email";
 import { PLAN_NAMES, planInterval } from "../../website/src/lib/hosted-pricing";
 import {
   DIFFPLUG_POSTAL_ADDRESS,
@@ -13,6 +13,7 @@ import {
 } from "../../website/src/lib/hosted-withdrawal";
 import type { PriceCatalog } from "./billing";
 import { disclosure, priceLine } from "./disclosure";
+import { aside, emailHtml, paragraph, terms, title } from "./email-layout";
 import { BILLING_RETURN_PATH, isPlan, termsArchiveUrl, type Plan } from "./policy-constants";
 
 /** Who a notice is from, so a customer's reply and a sign-in code's sender stay apart. */
@@ -156,21 +157,23 @@ export function noticeMessage(to: string, notice: Pending, plan: Plan | null, co
       break;
     }
   }
-  paragraphs.push(DIFFPLUG_POSTAL_ADDRESS);
   return {
     from: NOTICE_FROM,
     to: [to],
     replyTo: SUPPORT_EMAIL,
     subject,
-    text: paragraphs
+    text: [...paragraphs, DIFFPLUG_POSTAL_ADDRESS]
       .map((block) => (typeof block === "string" ? block : block.map(([term, value]) => `${term}: ${value}`).join("\n")))
       .join("\n\n"),
-    html: `<html lang="en"><body>${paragraphs
-      .map((block) =>
-        typeof block === "string"
-          ? `<p>${escapeHtml(block)}</p>`
-          : `<dl>${block.map(([term, value]) => `<dt>${escapeHtml(term)}</dt><dd>${escapeHtml(value)}</dd>`).join("")}</dl>`,
-      )
-      .join("")}</body></html>`,
+    html: emailHtml({
+      // Only the purchase thanks; every other notice is business (hosted/DESIGN.md -> Emails).
+      header: notice.kind === "purchase" ? "banner" : "wordmark",
+      preheader: paragraphs[0] as string,
+      content: [
+        title(subject),
+        ...paragraphs.map((block) => (typeof block === "string" ? paragraph(block) : terms(block))),
+        aside(DIFFPLUG_POSTAL_ADDRESS),
+      ].join(""),
+    }),
   };
 }
