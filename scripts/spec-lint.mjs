@@ -517,6 +517,7 @@ for (const rel of allFiles.filter((f) => !rationaleFiles.includes(f))) {
 
 // --- Check 13: spec-section citations resolve, in specs and in code --------
 // `docs/specs/<name>.md -> "Heading"`, `→ Heading`, `("Heading")`, `§8.9`, or
+// (A citable root name under a directory, such as `hosted/DESIGN.md`, cites that file.)
 // `` `## Future` ``. A quoted reference may also name a bolded phrase; an
 // unquoted one runs on into the sentence, so its prefixes are tried, and a
 // lone word must open a heading. A numbered `§` names the heading that carries
@@ -525,7 +526,7 @@ for (const rel of allFiles.filter((f) => !rationaleFiles.includes(f))) {
 const CITABLE = [...new Set([...ROOT_FILES.filter((f) => f.endsWith('.md')), ...EXTERNAL_SPECS])]
   .map((f) => f.replaceAll('.', '\\.')).join('|');
 const CITATION_RE = new RegExp(
-  `(docs\\/specs\\/[a-z-]+\\.md|${CITABLE})[\`)\\]]*\\s*(?:` +
+  `(docs\\/specs\\/[a-z-]+\\.md|(?:[\\w-]+\\/)*(?:${CITABLE}))[\`)\\]]*\\s*(?:` +
   '(?:->|→)\\s*(?:"([^"]+)"|`(#{1,6}\\s[^`]+)`|([A-Z][^"`.,;:()\\n]*))' +
   '|§\\s*(\\d+(?:\\.\\d+)*|[^.,;:()\\n]+)' +
   '|\\(\\s*"([^"]+)")',
