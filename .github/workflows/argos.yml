@@ -93,7 +93,7 @@ jobs:
         working-directory: lib
 
       - name: Install browsers
-        run: pnpm exec playwright install --with-deps chromium webkit
+        run: pnpm exec playwright install --with-deps chromium
         working-directory: lib
 
       - name: Install snapshot symbol font
@@ -101,7 +101,6 @@ jobs:
         run: sudo apt-get install -y --no-install-recommends fonts-dejavu-core
 
       - name: Capture and upload screenshots
-        # One Argos build per browser: `storybook-chromium`, `storybook-webkit`.
         run: pnpm test:argos
         working-directory: lib
         env:
