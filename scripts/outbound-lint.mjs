@@ -238,9 +238,9 @@ const OUTBOUND_SITES = {
     class: 'loopback',
     reason: 'Replays a remote session\'s frame requests and sockets against the iframe proxy grant it minted, on 127.0.0.1 only; the grant is what reaches the page.',
   },
-  'lib/src/host/remote/phone-url.ts': {
+  'lib/src/host/tcp-accepts.ts': {
     class: 'loopback',
-    reason: 'Opens and closes one TCP connection to this machine\'s own address on each allowed network, at a page\'s port, to tell whether a phone could load it there (phoneUrls), when a context offers Push to phone.',
+    reason: 'Opens and closes one TCP connection to an address of this machine: agent-browser\'s CDP port on 127.0.0.1, and a page\'s port on this machine\'s own address on each allowed network, which tells Push to phone whether a phone could load it there.',
   },
   'lib/src/host/tool-save.ts': {
     class: 'loopback',

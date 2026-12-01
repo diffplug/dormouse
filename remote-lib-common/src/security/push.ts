@@ -20,6 +20,7 @@ import {
 } from './bytes.js';
 import { DELIVERY_ID_BYTE_LENGTH, DELIVERY_ID_LENGTH } from './acl.js';
 import { getWebCrypto, type WebCryptoLike } from './webcrypto.js';
+import { parseUrl } from './link-url.js';
 
 // ---------------------------------------------------------------------------
 // Delivery ids
@@ -168,20 +169,28 @@ export function boundedPushText(
  */
 export const MAX_PUSH_URL_LENGTH = 800;
 
+/** Why {@link pushUrl} refused a URL. */
+export const PUSH_URL_REFUSAL = `Only an http or https URL of up to ${MAX_PUSH_URL_LENGTH} characters can go to a phone`;
+
 /**
  * `value` as the `http:` or `https:` URL a push may open, serialized, or
  * `null`. Shared like {@link boundedPushText}: the Burrow refuses before
  * sealing, and the Pocket service worker checks again before opening it.
  */
 export function pushUrl(value: unknown): string | null {
-  if (typeof value !== 'string') return null;
-  const parsed = (() => {
-    try {
-      return new URL(value);
-    } catch {
-      return null;
-    }
-  })();
-  if (parsed?.protocol !== 'http:' && parsed?.protocol !== 'https:') return null;
+  const parsed = typeof value === 'string' ? parseUrl(value) : null;
+  if (!parsed || (parsed.protocol !== 'http:' && parsed.protocol !== 'https:')) return null;
   return parsed.href.length <= MAX_PUSH_URL_LENGTH ? parsed.href : null;
+}
+
+/**
+ * What a push seals: the Burrow builds it, bounded, and the Pocket service
+ * worker re-bounds each field it opens (`docs/specs/alert.md` -> Push
+ * notifications). `url` is a pushed page's.
+ */
+export interface PushPlaintext {
+  title: string;
+  body: string;
+  tag: string;
+  url?: string;
 }

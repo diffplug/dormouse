@@ -2469,6 +2469,21 @@ describe('pushTest', () => {
 });
 
 describe('pushUrl', () => {
+  it('offers no phone URL where no push could go: no Relay, or no paired phone', async () => {
+    createService();
+    expect((await command('phoneUrls', { url: 'https://example.com/' })).result).toEqual([]);
+    await service.dispose();
+    createService({ enrollment: ENROLLMENT, acl: { [BURROW_ID]: [] } });
+    await service.start();
+    expect((await command('phoneUrls', { url: 'https://example.com/' })).result).toEqual([]);
+  });
+
+  it('offers a page off this machine as it is once a phone is paired', async () => {
+    createService({ enrollment: ENROLLMENT, acl: { [BURROW_ID]: [aclRecord('device-1')] } });
+    await service.start();
+    expect((await command('phoneUrls', { url: 'https://example.com/' })).result).toEqual([{ url: 'https://example.com/' }]);
+  });
+
   it('refuses when this machine is not connected to a Relay', async () => {
     createService();
     expect((await command('pushUrl', { url: 'http://192.168.1.5:5173/' })).error).toContain('not connected');

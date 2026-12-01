@@ -11,8 +11,6 @@ import { iframeRefusal, loopbackPort } from './browser-url';
 import { browserUrlFromParams, resolveRenderMode } from './browser-surface';
 import { BrowserContextView, type BrowserContextSize } from './BrowserContextView';
 import { MoveWorkspaceAction } from './MoveWorkspaceAction';
-import { isPhoneMode, phoneModeUrl } from './push-to-phone';
-import { pushUrlToPhone } from '../../remote/burrow/burrow-status-store';
 import type { TerminalContextViewProps } from './TerminalContextView';
 import { ModeContext, TerminalContextContext, WallActionsContext, type TerminalContextState } from './wall-context';
 import { wallHandleOwning } from './wall-handles';
@@ -66,7 +64,6 @@ export function BrowserContext({ id, keyboard = false, closing, origin, title, p
     onBack={() => screen?.chromeActions.back()} onForward={() => screen?.chromeActions.forward()} onReload={() => screen?.chromeActions.reload()}
     onCopy={writeTextOrThrow}
     onDisplay={async mode => {
-      if (isPhoneMode(mode)) return pushUrlToPhone(phoneModeUrl(mode), chrome?.title || title);
       if (mode !== 'system') {
         if (mode !== current) screen?.actions.setRenderMode?.(mode);
         return;

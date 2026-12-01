@@ -23,6 +23,8 @@ import {
   boundedPushText,
   knownPairingDeviceLabel,
   pushUrl,
+  PUSH_URL_REFUSAL,
+  type PushPlaintext,
   utf8Encode,
   type BurrowAclRecord,
   type PushDevicesResponse,
@@ -81,8 +83,8 @@ const PUSH_SEND_MARGIN_MS = 5_000;
  * `boundedPushText` in `remote-lib-common`, shared with the worker that
  * re-bounds at the render sink; this wrapper only names the limit and fallback.
  */
-export function toPushText(label: string): string {
-  return boundedPushText(label, { limit: PUSH_TITLE_LIMIT, fallback: 'terminal' });
+export function toPushText(label: unknown, fallback = 'terminal'): string {
+  return boundedPushText(label, { limit: PUSH_TITLE_LIMIT, fallback });
 }
 
 /** A `BurrowFetchOptions`'s Relay and guarded fetch, plus the authority on who is reached. */
@@ -169,10 +171,10 @@ const URL_BODY_LIMIT = 120;
  */
 export async function sendUrlPush(deps: AlertPushDeps, url: unknown, title: unknown): Promise<PushSendSummary> {
   const href = pushUrl(url);
-  if (!href) throw new Error('Only an http or https URL can go to a phone.');
+  if (!href) throw new Error(PUSH_URL_REFUSAL);
   const { host, pathname } = new URL(href);
   return sendSealed(deps, {
-    title: boundedPushText(title, { limit: PUSH_TITLE_LIMIT, fallback: 'Open this page' }),
+    title: toPushText(title, 'Open this page'),
     body: boundedPushText(`${host}${pathname === '/' ? '' : pathname}`, { limit: URL_BODY_LIMIT, fallback: host }),
     tag: URL_PUSH_TAG,
     url: href,
@@ -182,7 +184,7 @@ export async function sendUrlPush(deps: AlertPushDeps, url: unknown, title: unkn
 /** Seal `fields` to each target's own Client static and send them through the Relay. */
 async function sendSealed(
   deps: AlertPushDeps,
-  fields: { title: string; body: string; tag: string; url?: string },
+  fields: PushPlaintext,
 ): Promise<PushSendSummary> {
   // Read at send time, so a revocation during the ring delay takes effect
   // (`docs/specs/alert.md` -> Push notifications owns the recipient rule).

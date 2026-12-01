@@ -43,8 +43,7 @@ interface Harness {
   readonly burrowStatic: NoiseKeyPair;
   readonly clientStatic: NoiseKeyPair;
   readonly put: (record: KnownBurrowV1) => void;
-  readonly shown: () => { title: string; body: string; tag?: string };
-  readonly options: () => { data?: { url: string }; renotify?: boolean };
+  readonly shown: () => { title: string; body: string; tag?: string; data?: { url: string }; renotify?: boolean };
   readonly click: (data?: unknown) => Promise<void>;
   readonly openWindow: ReturnType<typeof vi.fn>;
 }
@@ -100,11 +99,10 @@ async function harness(): Promise<Harness> {
     shown: () => {
       const [title, options] = showNotification.mock.calls.at(-1) as unknown as [
         string,
-        { body: string; tag?: string },
+        { body: string; tag?: string; data?: { url: string }; renotify?: boolean },
       ];
-      return { title, body: options.body, tag: options.tag };
+      return { title, body: options.body, tag: options.tag, data: options.data, renotify: options.renotify };
     },
-    options: () => (showNotification.mock.calls.at(-1) as unknown as [string, never])[1],
     click: async (data) => {
       const pending: Array<Promise<unknown>> = [];
       (listeners.get('notificationclick') as (event: unknown) => void)({
@@ -284,14 +282,14 @@ describe('Push to phone', () => {
     await deliver(worker, await sealedPayload(worker, {
       title: 'App', body: '192.168.1.5:5173', tag: 'dormouse-url', url: 'http://192.168.1.5:5173/',
     }));
-    expect(worker.options()).toMatchObject({ data: { url: 'http://192.168.1.5:5173/' }, renotify: true });
+    expect(worker.shown()).toMatchObject({ data: { url: 'http://192.168.1.5:5173/' }, renotify: true });
   });
 
   it('drops a URL that is not http(s) at the sink', async () => {
     const worker = await harness();
     await deliver(worker, await sealedPayload(worker, { title: 'App', url: 'javascript:alert(1)' }));
-    expect(worker.options().data).toBeUndefined();
-    expect(worker.options().renotify).toBeUndefined();
+    expect(worker.shown().data).toBeUndefined();
+    expect(worker.shown().renotify).toBeUndefined();
   });
 
   it('opens a pushed page on a tap, checking it again', async () => {

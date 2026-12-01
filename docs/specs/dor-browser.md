@@ -72,7 +72,7 @@ Source of truth: `BrowserContext` in `lib/src/components/wall/BrowserContext.tsx
 
 ## Push to phone
 
-A display action of the browser context and of a terminal context's port row, offered once the Burrow service answers where a phone can open the page; a build without one offers none.
+A display action of the browser context and of a terminal context's port row, offered once the Burrow service answers where a phone can open the page. **Must offer none where no push could go**: no Burrow service, no Relay, or no paired phone.
 
 - **Must send a page off this machine as it is.** **Must rewrite one served here — a loopback or wildcard host — onto each of this machine's addresses inside the allowed networks** (`docs/specs/remote-network.md` -> "Policy"), one action each, named by its network where there are several; with none, one action refused, pointing at Settings → Network.
 - **Must refuse an address on which nothing answers at the page's port**, saying to serve on `0.0.0.0`: a server listening on loopback alone. The check is one TCP connection to this machine's own address, per context opening.

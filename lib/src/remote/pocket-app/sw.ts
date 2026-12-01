@@ -21,6 +21,7 @@ import {
   openPush,
   pushUrl,
   utf8Decode,
+  type PushPlaintext,
 } from 'remote-lib-common';
 
 import type { KnownBurrowStore } from '../client/pocket-db';
@@ -98,7 +99,7 @@ async function openNotification(
 
   const fields: unknown = JSON.parse(utf8Decode(plaintext));
   if (!fields || typeof fields !== 'object') return null;
-  const { title, body, tag, url } = fields as { title?: unknown; body?: unknown; tag?: unknown; url?: unknown };
+  const { title, body, tag, url } = fields as { [K in keyof PushPlaintext]?: unknown };
   // Re-validated and re-bounded at the sink even though the Burrow bounded it:
   // this text is terminal-supplied, and the Relay can no longer be the second
   // pair of eyes it used to be.

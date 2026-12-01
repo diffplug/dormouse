@@ -102,7 +102,7 @@ import type { BurrowStateStore } from './burrow-state-store';
 import { directPeeringFor, narrowsPaths } from './direct-peering';
 import type { BurrowDirectPeerFactory } from './native-direct-peer';
 import type { DirectPeering } from '../../remote/direct/direct-peer';
-import { canonicalCidr, listNetworkInterfaces } from './network-interfaces';
+import { allowedAddresses, canonicalCidr, listNetworkInterfaces, readNetworkInterfaces } from './network-interfaces';
 import { phoneUrls } from './phone-url';
 import { createSerialQueue } from './serial-queue';
 import {
@@ -1808,10 +1808,14 @@ export class BurrowService {
     );
   }
 
-  /** Where a phone can open a page, on the allowed networks as stored, none for a read that fails. */
+  /**
+   * Where a phone can open a page, on the allowed networks as stored; none
+   * where no push could go, so nothing is probed for an action that can only fail.
+   */
   async #phoneUrls(params: PhoneUrlsParams | undefined): Promise<PhoneUrl[]> {
     if (typeof params?.url !== 'string') throw new Error('phoneUrls needs a url');
-    return phoneUrls(params.url, await this.allowedNetworks());
+    if (!this.#pushDeps()?.activeRecords().length) return [];
+    return phoneUrls(params.url, allowedAddresses(await this.allowedNetworks(), readNetworkInterfaces()));
   }
 
   /** Push to phone (`docs/specs/dor-browser.md` -> "Push to phone"): like the test push, nothing swallowed. */

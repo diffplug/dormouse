@@ -11,8 +11,9 @@ import { BROWSER_PROVIDER_GUI } from './browser-automation';
 import { browserProviderSwitch, rememberBrowserProvider, useBrowserProvider } from './BrowserProviderSwitch';
 import type { PortUrlEntry } from './port-url';
 import { displayModeFor, type RenderMode } from './agent-browser-screen';
-import { phoneMode, usePhoneUrls, type PhoneMode } from './push-to-phone';
+import { usePhoneUrls } from './push-to-phone';
 import type { PhoneUrl } from '../../host/remote/service-protocol';
+import { pushUrlToPhone } from '../../remote/burrow/burrow-status-store';
 import { WindowFocusedContext, WorkspaceActiveContext, type ContextMode } from './wall-context';
 import { motionIsInstant } from '../../lib/ui-geometry';
 import { oppositeEdge } from '../../lib/lath/model';
@@ -23,13 +24,13 @@ import type { ActivityNotification } from '../../lib/alert-manager';
 import { programApp, type ProgramRecord } from '../../lib/program-status';
 import { notificationHeading, ProgramStatusSlot } from '../ProgramStatusSlot';
 
-export type PortMode = 'system' | RenderMode | PhoneMode;
+export type PortMode = 'system' | RenderMode;
 export type ContextScan = { status: 'scanning' | 'failed' } | { status: 'loaded'; entries: PortUrlEntry[] };
 /** Every action may fail asynchronously; the view reports the failure. */
 type Action = () => void | Promise<void>;
 
-/** A port row entry: a launch target, or (`mode: null`) the provider switch. */
-type PortAction = { mode: PortMode | null; label: string; text: string; icon: ReactNode; disabled: boolean };
+/** A port row entry: a launch target, a page to push to a phone (`push`), or (neither) the provider switch. */
+type PortAction = { mode: PortMode | null; push?: string; label: string; text: string; icon: ReactNode; disabled: boolean };
 
 /** The launch targets for `provider`, drawn and named as the Display modal draws and names them. */
 function portActions(provider: BrowserAutomationProvider, offered: readonly RenderMode[], iframeRefusal: string | null): PortAction[] {
@@ -52,7 +53,7 @@ function portActions(provider: BrowserAutomationProvider, offered: readonly Rend
 /** One push action per URL a phone can open the page at, each named by its network where there are several. */
 function phoneActions(urls: readonly PhoneUrl[]): PortAction[] {
   return urls.map(({ url, network, refusal }) => ({
-    mode: phoneMode(url), icon: <VibrateIcon size={15} />,
+    mode: null, push: url, icon: <VibrateIcon size={15} />,
     text: urls.length > 1 && network ? `push to phone · ${network}` : 'push to phone',
     label: refusal ?? `Push ${url} to your phone`, disabled: !!refusal,
   }));
@@ -321,7 +322,7 @@ export function ContextSelectAction({ face, label, shortcut, active = false, bus
  * browser's display row. Measure natural action widths so overflow follows this row, not
  * the window. The native dropdown escapes the context's scroll/animation clipping and owns
  * keyboard navigation; its entries are exactly the actions missing from the row. */
-export function PortLaunchActions({ url, offered, iframeRefusal = null, current, onPort }: {
+export function PortLaunchActions({ url, offered, iframeRefusal = null, current, onPort, onPush }: {
   /** The page; a phone it can be pushed to is offered once the Burrow service answers. */
   url: string;
   /** The renderers the page can show in; the system browser is always offered. */
@@ -331,6 +332,7 @@ export function PortLaunchActions({ url, offered, iframeRefusal = null, current,
   /** The renderer showing the page now, pressed, its provider the one first offered. */
   current?: RenderMode;
   onPort(mode: PortMode): Promise<boolean>;
+  onPush(url: string): Promise<boolean>;
 }) {
   const providers = BROWSER_PROVIDER_IDS.filter(provider => offered.includes(renderModeFor(provider, 'screencast')));
   const [provider, setProvider] = useBrowserProvider(providers, current ? parseRenderMode(current).provider : null);
@@ -350,8 +352,9 @@ export function PortLaunchActions({ url, offered, iframeRefusal = null, current,
   const visible = keysLive && expanded ? actions.length : fitted;
   // The row never squeezes below the trigger it falls back to; the port label truncates instead.
   const [floor, setFloor] = useState(0);
-  const [pending, setPending] = useState<PortMode | null>(null);
-  const hiddenPending = pending !== null && actions.findIndex(action => action.mode === pending) >= visible;
+  const key = (action: PortAction) => action.push ?? action.mode ?? 'switch';
+  const [pending, setPending] = useState<string | null>(null);
+  const hiddenPending = pending !== null && actions.findIndex(action => key(action) === pending) >= visible;
   const labels = actions.map(action => action.text).join('|');
   // A pending action shows "opening…", so each action reserves at least that.
   useRowFit(root, measures, (width, gap, [rest, opening, ...faces]) => {
@@ -369,16 +372,17 @@ export function PortLaunchActions({ url, offered, iframeRefusal = null, current,
     }
     setFitted(count);
   }, [labels, hiddenPending]);
-  const run = async ({ mode, disabled }: PortAction) => {
-    if (pending !== null || disabled) return;
-    if (!mode) {
+  const run = async (action: PortAction) => {
+    const { mode, push } = action;
+    if (pending !== null || action.disabled) return;
+    const launch = push !== undefined ? () => onPush(push) : mode ? () => onPort(mode) : null;
+    if (!launch) {
       if (offer) { setProvider(offer.next); rememberBrowserProvider(offer.next); }
       return;
     }
-    setPending(mode);
-    try { await onPort(mode); } finally { setPending(null); }
+    setPending(key(action));
+    try { await launch(); } finally { setPending(null); }
   };
-  const key = (action: PortAction) => action.mode ?? 'switch';
   return <div ref={root} data-port-actions className={`relative flex flex-1 items-center gap-1 ${visible > fitted ? 'flex-wrap' : ''}`} style={{ minWidth: floor }}>
     <div ref={measures} aria-hidden="true" inert className={MEASURER_CLASS}>
       {/* The trigger at rest and while opening, then each action's face. */}
@@ -387,7 +391,7 @@ export function PortLaunchActions({ url, offered, iframeRefusal = null, current,
       {actions.map((action, index) => <span key={key(action)} className={ACTION_BOX_CLASS}>{action.icon}{action.text}<KeyHint k={PORT_ACTION_KEYS[index]} /></span>)}
     </div>
     {actions.slice(0, visible).map((action, index) => {
-      const opening = pending !== null && pending === action.mode;
+      const opening = pending === key(action);
       return <ContextAction key={key(action)} label={action.label} disabled={action.disabled} busy={opening} pressed={current !== undefined ? action.mode === current : undefined} shortcut={PORT_ACTION_KEYS[index]} onClick={() => void run(action)}>
         <ActionFace status={opening ? OPENING : null}>{action.icon}{action.text}</ActionFace>
       </ContextAction>;
@@ -732,7 +736,8 @@ export function TerminalContextView(p: TerminalContextViewProps) {
                     : <span className="truncate" title={`${selected.host}:${selected.port}${selected.processName ? ` · ${selected.processName}` : ''}`}>{selected.host}:{selected.port} <span className="text-muted">{selected.processName}</span></span>}
                 </div>
                 <span className="ml-1 h-3 shrink-0 border-l border-border" />
-                <PortLaunchActions url={selected.url} offered={p.offered} onPort={mode => attempt(() => p.onPort(selected, mode))} />
+                <PortLaunchActions url={selected.url} offered={p.offered} onPort={mode => attempt(() => p.onPort(selected, mode))}
+                  onPush={url => attempt(async () => { await pushUrlToPhone(url); close(); })} />
               </>}
             </div>
           </div>

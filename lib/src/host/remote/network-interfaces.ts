@@ -213,41 +213,36 @@ function offeredInterfaces(raw: NodeJS.Dict<OsAddress[]>) {
   });
 }
 
-/** An address of this machine a phone on one of the allowed networks can reach, and its network's name. */
+/** An address of this machine inside the allowed networks, its interface, and its network's name. */
 export interface AllowedAddress {
+  id: string;
   address: string;
   label: string;
 }
 
-/**
- * This machine's offered addresses inside `allowed`, in interface order, IPv4
- * before IPv6 within each. **Never throws**, like {@link listNetworkInterfaces}.
- */
-export function allowedAddresses(
-  allowed: readonly string[],
-  raw: () => NodeJS.Dict<OsAddress[]> = networkInterfaces,
-): AllowedAddress[] {
+/** `raw`'s offered addresses inside `allowed`, in interface order, IPv4 before IPv6 within each. */
+export function allowedAddresses(allowed: readonly string[], raw: NodeJS.Dict<OsAddress[]>): AllowedAddress[] {
   const test = allowedAddressTest(allowed);
-  try {
-    return offeredInterfaces(raw()).flatMap(({ offered, label }) => offered
-      .filter((entry) => test(entry.address))
-      .sort((a, b) => isIP(a.address) - isIP(b.address))
-      .map((entry) => ({ address: entry.address, label })));
-  } catch (error) {
-    console.warn('[burrow] could not list network interfaces', error);
-    return [];
-  }
+  return offeredInterfaces(raw).flatMap(({ id, offered, label }) => offered
+    .filter((entry) => test(entry.address))
+    .sort((a, b) => isIP(a.address) - isIP(b.address))
+    .map((entry) => ({ id, address: entry.address, label })));
 }
 
 /**
- * This machine's interfaces, now. **Never throws**: a platform that will not
- * list them offers none, and `networkPolicy` still answers.
+ * `os.networkInterfaces()`, now. **Never throws**: a platform that will not
+ * list them has none, and `networkPolicy` still answers.
  */
-export function listNetworkInterfaces(): NetworkInterfaceInfo[] {
+export function readNetworkInterfaces(): NodeJS.Dict<OsAddress[]> {
   try {
-    return classifyNetworkInterfaces(networkInterfaces());
+    return networkInterfaces();
   } catch (error) {
     console.warn('[burrow] could not list network interfaces', error);
-    return [];
+    return {};
   }
+}
+
+/** This machine's interfaces as the Allowed networks list offers them. */
+export function listNetworkInterfaces(): NetworkInterfaceInfo[] {
+  return classifyNetworkInterfaces(readNetworkInterfaces());
 }

@@ -450,15 +450,19 @@ export async function sendTestPush(): Promise<PushSendSummary> {
 export async function loadPhoneUrls(url: string): Promise<PhoneUrl[] | null> {
   const active = burrowLink();
   if (!active) return null;
-  const urls = (await active.command('phoneUrls', { url } satisfies PhoneUrlsParams)) as PhoneUrl[] | null;
-  return Array.isArray(urls) ? urls : null;
+  return (await active.command('phoneUrls', { url } satisfies PhoneUrlsParams)) as PhoneUrl[];
+}
+
+/** Why a push reached no phone, or `null` where one took it. */
+export function pushMissed(outcome: PushSendSummary): string | null {
+  if (outcome.targeted === 0) return 'No paired phone has push notifications turned on.';
+  return outcome.delivered === 0 ? `No phone accepted the push (${outcome.failed} failed).` : null;
 }
 
 /** Push `url` to every phone with push turned on; rejects unless one took it. */
 export async function pushUrlToPhone(url: string, title?: string): Promise<void> {
-  const outcome = (await requireBurrowLink().command('pushUrl', { url, title } satisfies PushUrlParams)) as PushSendSummary;
-  if (outcome.targeted === 0) throw new Error('No paired phone has push notifications turned on.');
-  if (outcome.delivered === 0) throw new Error(`No phone accepted the push (${outcome.failed} failed).`);
+  const missed = pushMissed((await requireBurrowLink().command('pushUrl', { url, title } satisfies PushUrlParams)) as PushSendSummary);
+  if (missed) throw new Error(missed);
 }
 
 /**
