@@ -56,9 +56,8 @@ function Includes({ items }: { items: ReactNode[] }) {
  * while the cards are a row: side by side, the three prices and the three
  * buttons each sit on one line; stacked, a reserve would be a blank gap.
  *
- * The lead card is the row's peak: in a row it stands a step above and
- * below its neighbours, padded by the same step so its lines stay level
- * with theirs, inside the caramel edge `founding-glow` draws (site.css).
+ * The lead card is the same size as the others, set apart by the caramel
+ * edge `founding-glow` draws (site.css) and a sparkle beside its name.
  */
 function PlanCard({
   name,
@@ -80,7 +79,7 @@ function PlanCard({
   footnote: string;
 }) {
   return (
-    <div className={`flex flex-col ${lead ? "founding-glow rounded-xl p-5 sm:p-6 @2xl:-my-4 @2xl:py-10" : CARD_CLASS}`}>
+    <div className={`flex flex-col ${lead ? "founding-glow rounded-xl p-5 sm:p-6" : CARD_CLASS}`}>
       <h3 className="flex items-center gap-2 font-display text-2xl leading-none">
         {name}
         {lead ? <SparkleIcon size={20} weight="fill" aria-hidden="true" className="text-[var(--color-caramel)]" /> : null}
@@ -372,8 +371,7 @@ export function PlanCards({
     site ? { href: site + sitePath(path), target: "_blank", rel: "noopener" } : { href: sitePath(path) };
   return (
     <div className="@container">
-      {/* `@2xl:py-4` is the room the lead card stands out into. */}
-      <div className={`grid gap-4 @2xl:py-4 ${founding ? "@2xl:grid-cols-3" : "@2xl:grid-cols-2"}`}>
+      <div className={`grid gap-4 ${founding ? "@2xl:grid-cols-3" : "@2xl:grid-cols-2"}`}>
         <FreeCard
           to={to}
           action={
