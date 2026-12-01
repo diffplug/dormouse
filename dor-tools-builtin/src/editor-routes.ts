@@ -69,10 +69,10 @@ export type EditorKind = 'text' | 'markdown' | 'image';
 
 /** A Markdown page's reading position: its editor's mode and scroll offset,
  * which its viewer writes as the `dehydrate` payload. */
-export interface MarkdownPosition { mode: 'rich-text' | 'source'; top: number }
+interface MarkdownPosition { mode: 'rich-text' | 'source'; top: number }
 
 /** A position the page reported or a run was handed, or null. */
-export function readMarkdownPosition(value: unknown): MarkdownPosition | null {
+function readMarkdownPosition(value: unknown): MarkdownPosition | null {
   const { mode, top } = value && typeof value === 'object' ? value as Record<string, unknown> : {};
   return (mode === 'rich-text' || mode === 'source') && typeof top === 'number' && Number.isFinite(top) && top >= 0 ? { mode, top } : null;
 }
@@ -335,7 +335,6 @@ export function editorRoutes({ kind, file, name, store, pages, openLink, reading
       if (kind === 'markdown' && route === 'position') {
         const position = readMarkdownPosition(await jsonBody(request, 1024));
         if (!position) throw new HttpError(400);
-        // A host that never stops its viewers (the website playground) keeps none.
         if (reading) reading.position = position;
         return json({});
       }
