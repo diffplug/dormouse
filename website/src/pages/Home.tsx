@@ -1033,7 +1033,7 @@ export default function Home() {
                     <span>Download started!</span>
                   </p>
                   <p className="mb-3 border-b border-[var(--color-text)]/10 pb-3 font-display text-base uppercase text-[var(--download-accent)]">{INSTALL_STEPS[installGuide].title}</p>
-                  <ol className="space-y-2 text-base">
+                  <ol className="space-y-2 text-lg">
                     {INSTALL_STEPS[installGuide].steps.map((step, i) => (
                       <li key={i} className="flex gap-2">
                         <span className="shrink-0 text-[var(--download-accent)]">{i + 1}.</span>

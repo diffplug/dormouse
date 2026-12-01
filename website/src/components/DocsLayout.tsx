@@ -212,8 +212,9 @@ export default function DocsLayout({
               <h1 className={`mb-2 ${PAGE_TITLE_CLASS}`}>{heading}</h1>
               {intro && <div className={`mb-8 max-w-[37rem] ${PAGE_INTRO_CLASS}`}>{intro}</div>}
 
-              {/* Prose holds a 75-character measure; code, tables and cards keep the column. */}
-              <main className="[&_:where(p,ul,ol,dl)]:max-w-[37rem]">{children}</main>
+              {/* One body size, 18px, for everything a page does not size itself; prose
+                  holds a 75-character measure, while code, tables and cards keep the column. */}
+              <main className="text-lg [&_:where(p,ul,ol,dl)]:max-w-[37rem]">{children}</main>
 
               {prev || next ? (
                 <nav

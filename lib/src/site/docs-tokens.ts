@@ -35,7 +35,7 @@ export const ACCENT_BORDER_CLASS = "border-[var(--docs-accent)]";
  *  (both pinned in lib/src/site/docs-accent.test.ts). */
 export const ACTION_TEXT_CLASS = "text-[var(--docs-button-text)]";
 
-const SITE_BUTTON_BASE = "inline-flex items-center justify-center rounded-md border font-display "
+const SITE_BUTTON_BASE = "inline-flex items-center justify-center rounded-md border font-display text-base "
   + "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--docs-accent)] "
   + "disabled:pointer-events-none disabled:opacity-50";
 const SITE_BUTTON_TONE = {
