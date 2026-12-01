@@ -34,7 +34,7 @@ export const paragraph = (text: string) => `<p style="margin:0 0 16px;${WRAP}">$
 /** A muted aside, such as when something expires or who is writing. */
 export const aside = (text: string) => `<p style="margin:0 0 16px;color:${MUTED};font-size:15px;${WRAP}">${rich(text)}</p>`;
 
-/** A one-time code, set as Hosted's confirm digits are (hosted/DESIGN.md -> Typography). */
+/** A one-time code, set as Hosted's enrollment confirm digits are. */
 export const code = (value: string) =>
   `<p style="margin:4px 0 24px;font-family:${DISPLAY};font-size:40px;line-height:1.1;letter-spacing:0.15em;color:#dedede">${escapeHtml(value)}</p>`;
 
@@ -53,7 +53,7 @@ export const list = (items: readonly string[]) =>
   `<ul style="margin:0 0 16px;padding-left:20px">${items.map((item) => `<li style="margin:0 0 8px;${WRAP}">${rich(item)}</li>`).join("")}</ul>`;
 
 /** Which header an email opens with: the burrow picture for one that welcomes
- * or thanks, the wordmark for the rest (hosted/DESIGN.md -> Emails). */
+ * or thanks, the wordmark for the rest. */
 export type Header = keyof typeof EMAIL_SHELLS;
 
 /** The whole HTML document: `content` (already HTML) in `header`'s shell, with

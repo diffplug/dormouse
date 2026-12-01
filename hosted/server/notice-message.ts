@@ -194,7 +194,7 @@ export function noticeMessage(to: string, notice: Pending, plan: Plan | null, co
       )
       .join("\n\n"),
     html: emailHtml({
-      // Only the purchase thanks; every other notice is business (hosted/DESIGN.md -> Emails).
+      // Only the purchase thanks; every other notice is business.
       header: notice.kind === "purchase" ? "banner" : "wordmark",
       preheader: paragraphs[0] as string,
       content: [
