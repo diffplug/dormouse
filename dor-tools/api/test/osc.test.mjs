@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { dehydrateSequence, DEHYDRATE_ENV, openSequence, parseToolAnnounce, parseToolDehydrate, parseToolOpen, parseToolSaveReply, parseToolState, readDehydrated, REHYDRATE_PARAM, rehydrateUrl, serveSequence, stateSequence, TOOL_PAYLOAD_LIMIT, TOOL_SAVE_REPLY_LIMIT, toolSaveReply } from '../dist/osc.js';
+import { dehydrateSequence, DEHYDRATE_ENV, openSequence, parseToolAnnounce, parseToolDehydrate, parseToolOpen, parseToolSaveReply, parseToolState, readDehydrated, REHYDRATE_PARAM, rehydrateUrl, serveSequence, withoutRehydrateParam, stateSequence, TOOL_PAYLOAD_LIMIT, TOOL_SAVE_REPLY_LIMIT, toolSaveReply } from '../dist/osc.js';
 
 const serve = payload => `serve;${JSON.stringify(payload)}`;
 /** What a host's parser receives: the sequence without `ESC ] 367 ;` and its terminator. */
@@ -305,5 +305,14 @@ describe('rehydrateUrl', () => {
     for (const held of [{}, { payload: 'not json' }, { payload: '[1]' }]) {
       assert.equal(rehydrateUrl('http://127.0.0.1:5/x', held), 'http://127.0.0.1:5/x', JSON.stringify(held));
     }
+  });
+});
+
+describe('withoutRehydrateParam', () => {
+  test('drops only the rehydrate parameter, keeping the rest of the query as spelled and the hash', () => {
+    assert.equal(withoutRehydrateParam('http://127.0.0.1:5/v?a=%20b+c&rehydrate=%7B%7D#top'), 'http://127.0.0.1:5/v?a=%20b+c#top');
+    assert.equal(withoutRehydrateParam('http://127.0.0.1:5/v?rehydrate=%7B%7D'), 'http://127.0.0.1:5/v');
+    for (const url of ['http://127.0.0.1:5/v?a=1', 'http://127.0.0.1:5/v#rehydrate=1', 'not a url']) assert.equal(withoutRehydrateParam(url), url);
+    assert.equal(withoutRehydrateParam(rehydrateUrl('http://127.0.0.1:5/v?a=1', { fragment: 'h' })), 'http://127.0.0.1:5/v?a=1');
   });
 });

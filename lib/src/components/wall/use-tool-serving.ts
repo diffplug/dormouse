@@ -86,6 +86,7 @@ function retireToolBrowser(lath: LathWallEngine, id: string, params: Record<stri
     toolAnnouncedPort: undefined,
     toolAnnouncedPath: undefined,
     toolPortConflict: undefined,
+    toolFirstLoad: undefined,
     session: undefined,
     launchSession: undefined,
     launchFallback: undefined,
@@ -278,11 +279,14 @@ export function useToolServing({
         // destination and Workspace transfer waits (docs/specs/dor-browser.md
         // -> "Browser Connection").
         // A state held for this run (a reap's payload, a navigation's entry
-        // and heading) rides its first load alone, and is spent here.
+        // and heading) becomes the renderer's first load of this URL alone
+        // (`toolFirstLoadUrl`), never the URL it remembers.
+        const url = new URL(announcedPath, entry.url).href;
         const held = toolRehydrateFromParams(lath.getMeta(leaf.id)?.params);
-        const url = held ? rehydrateUrl(new URL(announcedPath, entry.url).href, held) : new URL(announcedPath, entry.url).href;
+        const firstLoad = held ? rehydrateUrl(url, held) : url;
         lath.store.updateParams(leaf.id, {
           ...(held ? { toolRehydrate: undefined } : {}),
+          toolFirstLoad: firstLoad === url ? undefined : firstLoad,
           ...(leaf.params.toolRender === 'agent-browser-screencast' || leaf.params.toolRender === 'playwright-screencast'
             ? toolBrowserLaunchParams(leaf.id, leaf.params, url, leaf.params.toolRender === 'playwright-screencast' ? 'playwright' : 'agent-browser')
             : { url, renderMode: 'iframe' }),

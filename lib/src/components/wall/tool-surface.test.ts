@@ -147,6 +147,8 @@ describe('tool persistence (regression: review findings 4 and 11)', () => {
       session: 'dormouse_w_tool-p1',
       launchSession: 'dormouse_w_tool-p1',
       launchFallback: 'embed',
+      toolRehydrate: { payload: '{"v":1,"state":1}' },
+      toolFirstLoad: 'http://localhost:6006/?rehydrate=%7B%22v%22%3A1%2C%22state%22%3A1%7D',
     });
     expect(persistableLeafMeta(meta).params).toEqual({
       surfaceType: 'tool',

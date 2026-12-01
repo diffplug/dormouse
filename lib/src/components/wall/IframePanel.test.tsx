@@ -1079,3 +1079,45 @@ describe('external origins', () => {
     expect(container.querySelector('iframe')).not.toBeNull();
   });
 });
+
+describe('a Tool run\'s first load', () => {
+  const BARE = 'http://example.test/cap/view?x=1';
+  const FIRST = `${BARE}&rehydrate=${encodeURIComponent('{"v":1,"fragment":"h"}')}`;
+
+  /** A Tool panel whose param writes land in its own params, as the Wall's do. */
+  async function renderTool(id: string) {
+    const { platform } = installBrowserHost();
+    const createProxy = vi.fn<CreateIframeProxyUrl>(async (url) => ({ ok: true as const, url: url.replace('http://example.test', PROXY) }));
+    platform.createIframeProxyUrl = createProxy;
+    const written: Record<string, unknown>[] = [];
+    let current: Record<string, unknown> = { surfaceType: 'tool', command: 'x', url: BARE, toolFirstLoad: FIRST };
+    function Tool() {
+      const [params, setParams] = useState(current);
+      const paneWrite: PaneWriteActions = {
+        updateParams: (_id, patch) => { written.push(patch); setParams(prev => (current = { ...prev, ...patch })); },
+        setTitle: () => {},
+      };
+      return <PaneWriteContext.Provider value={paneWrite}><IframePanel id={id} title="viewer" params={params} /></PaneWriteContext.Provider>;
+    }
+    await act(async () => {
+      root.render(<StrictMode><WallActionsContext.Provider value={stubActions()}><Tool /></WallActionsContext.Provider></StrictMode>);
+    });
+    return { createProxy, written, params: () => current, chrome: () => getAgentBrowserScreenController(id)! };
+  }
+
+  it('opens the held state once, never in the URL it remembers, and reloads bare', async () => {
+    const { createProxy, params, chrome } = await renderTool('tool-first-load');
+    expect(new Set(createProxy.mock.calls.map(([url]) => url))).toEqual(new Set([FIRST]));
+    expect(container.querySelector('iframe')!.src).toBe(FIRST.replace('http://example.test', PROXY));
+    expect(params().toolFirstLoad).toBeUndefined();
+    expect(params().url).toBe(BARE);
+    // The page reports its address before it drops the parameter: remembered without it.
+    await act(async () => {
+      window.dispatchEvent(new MessageEvent('message', { origin: PROXY, data: { __dormouse: 'location', url: FIRST.replace('http://example.test', PROXY), loaded: true } }));
+    });
+    expect(chrome().chrome().url).toBe(BARE);
+    await act(async () => chrome().chromeActions.reload());
+    expect(createProxy.mock.calls.at(-1)![0]).toBe(BARE);
+    expect(params().url).toBe(BARE);
+  });
+});

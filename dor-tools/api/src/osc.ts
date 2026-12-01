@@ -287,6 +287,18 @@ export function rehydrateUrl(url: string, { payload, fragment }: { payload?: str
   return target.href;
 }
 
+/** `url` without `REHYDRATE_PARAM`, the rest of its query kept as spelled: the
+ *  address a host remembers, or a page shows, once the first load has read it. */
+export function withoutRehydrateParam(url: string): string {
+  let target: URL;
+  try { target = new URL(url); } catch { return url; }
+  const parts = target.search.slice(1).split('&');
+  const kept = parts.filter(part => part.split('=', 1)[0] !== REHYDRATE_PARAM);
+  if (kept.length === parts.length) return url;
+  target.search = kept.join('&');
+  return target.href;
+}
+
 /** The body the host POSTs, as `application/json`, to a Tool's announced
  *  `save` path on its serving port. */
 export const TOOL_SAVE_REQUEST = { v: 1 } as const;

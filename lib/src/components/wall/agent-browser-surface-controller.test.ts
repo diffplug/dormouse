@@ -802,6 +802,23 @@ describe('launch', () => {
     expect(sink.updateParameters).toHaveBeenCalledWith({ session: 'dormouse_1_tool-t', launchSession: undefined, launchFallback: undefined });
   });
 
+  it('opens a Tool run\'s held state on its first launch alone, and remembers the page without it', async () => {
+    const host = launchHost(async () => ({ ok: true, session: 'dormouse_1_tool-t', stream: 4321 }));
+    const first = 'http://localhost:6006/cap/view?rehydrate=%7B%22v%22%3A1%2C%22fragment%22%3A%22h%22%7D';
+    const controller = acquireAgentBrowserSurfaceController('id', {
+      surfaceType: 'tool', renderMode: 'agent-browser-screencast', url: 'http://localhost:6006/cap/view', launchSession: 'dormouse_1_tool-t', toolFirstLoad: first,
+    });
+    const sink = makeSink();
+    controller.attachView(sink);
+    await flushMicrotasks();
+    expect(host.requests('launch')).toEqual([expect.objectContaining({ op: 'launch', url: first })]);
+    expect(sink.updateParameters).toHaveBeenCalledWith(expect.objectContaining({ session: 'dormouse_1_tool-t', toolFirstLoad: undefined }));
+    // The page's address before it drops the parameter is remembered without it.
+    streamSocket(4321)?.emitMessage(JSON.stringify({ type: 'url', url: first }));
+    expect(sink.updateParameters).not.toHaveBeenCalledWith(expect.objectContaining({ url: first }));
+    expect(getAgentBrowserScreenController('id')!.chrome().url).toBe('http://localhost:6006/cap/view');
+  });
+
   it('a failed launch says why, in the pane and to whoever awaited it', async () => {
     installBrowserHost({ launch: async () => ({ ok: false }) });
     const controller = acquireAgentBrowserSurfaceController('pw', { renderMode: 'playwright-screencast', url: 'https://page.example/' });

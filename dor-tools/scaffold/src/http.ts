@@ -1,6 +1,6 @@
 /** The browser-safe half of the Tool server (`server.ts`): what the website
  * playground's virtual viewers share with it. */
-import { REHYDRATE_PARAM, serveSequence } from '@dor-tools/api/osc';
+import { REHYDRATE_PARAM, serveSequence, withoutRehydrateParam } from '@dor-tools/api/osc';
 
 /** C0, DEL, and C1 controls. */
 export const CONTROLS = /[\x00-\x1f\x7f-\x9f]/;
@@ -71,11 +71,8 @@ export function rehydrateParam(url: string): string | undefined {
  * copied link remembers no longer carries the state. Nothing outside a page. */
 export function forgetRehydrateParam(): void {
   if (typeof location === 'undefined' || typeof history === 'undefined') return;
-  const url = new URL(location.href);
-  const kept = url.search.slice(1).split('&').filter(part => part.split('=', 1)[0] !== REHYDRATE_PARAM);
-  if (kept.length === url.search.slice(1).split('&').length) return;
-  url.search = kept.join('&');
-  history.replaceState(history.state, '', url.href);
+  const url = withoutRehydrateParam(location.href);
+  if (url !== location.href) history.replaceState(history.state, '', url);
 }
 
 /** What a Tool prints for its caller: an OSC 2 `title`, when it has one, with

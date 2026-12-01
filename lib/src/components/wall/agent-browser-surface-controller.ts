@@ -45,7 +45,8 @@ import {
   surfaceProvider,
   type BrowserHandle,
 } from './browser-automation';
-import { agentBrowserSessionFromParams, isToolParams, resolveRenderMode, viewportFromMeasurement } from './browser-surface';
+import { agentBrowserSessionFromParams, isToolParams, resolveRenderMode, toolFirstLoadUrl, viewportFromMeasurement } from './browser-surface';
+import { withoutRehydrateParam } from '@dor-tools/api/osc';
 import {
   EDIT_OPS,
   SPECIAL_KEYS,
@@ -149,6 +150,8 @@ export interface AgentBrowserSurfaceParams {
   key?: string;
   binaryPath?: string;
   url?: string;
+  /** Tool only: the first open of `url`, carrying the state held for the run. */
+  toolFirstLoad?: string;
   browserViewport?: BrowserViewportSetting;
 }
 
@@ -273,6 +276,8 @@ export class AgentBrowserSurfaceController {
   /** A stream handed over before the first start, which then views it. */
   private initialStream: number | undefined;
   private paramsUrl: string | undefined;
+  /** A Tool's `toolFirstLoad` until a launch opens it. */
+  private firstLoad: unknown;
   private paramsKey: string | null;
   private browserViewport: BrowserViewportSetting;
   private paramsViewportExplicit: boolean;
@@ -408,6 +413,7 @@ export class AgentBrowserSurfaceController {
     this.launchSession = params.launchSession;
     this.binaryPath = allowedBinaryPath(params.binaryPath, this.provider);
     this.paramsUrl = params.url;
+    this.firstLoad = params.toolFirstLoad;
     this.paramsKey = params.key ?? null;
     this.latestRestorableUrl = isBrowsableUrl(params.url) ? params.url : undefined;
     // Headedness is derived from the canonical renderMode; an unset mode (a
@@ -708,6 +714,7 @@ export class AgentBrowserSurfaceController {
     if (sessionChanged) this.session = params.session;
     this.launchSession = params.launchSession;
     this.binaryPath = allowedBinaryPath(params.binaryPath, this.provider);
+    this.firstLoad = params.toolFirstLoad;
     if (params.url !== this.paramsUrl) {
       this.paramsUrl = params.url;
       if (isBrowsableUrl(params.url)) {
@@ -858,6 +865,10 @@ export class AgentBrowserSurfaceController {
    */
   private launch(): void {
     const url = this.launchUrl();
+    // A Tool run's first open carries the state held for it, and only that open
+    // (docs/specs/dor-tool.md -> Serving); spent once the browser is up.
+    const first = this.isTool ? toolFirstLoadUrl({ toolFirstLoad: this.firstLoad }, url) : null;
+    const target = first ?? url;
     const session = this.launchSession;
     const headed = this.headed;
     const binaryPath = this.binaryPath;
@@ -873,11 +884,11 @@ export class AgentBrowserSurfaceController {
     const closing = session === undefined ? undefined : closeInFlight(this.provider, session);
     const opened: Promise<BrowserResult> = !browser
       ? Promise.resolve({ ok: false, error: providerUnavailable(this.provider) })
-      : !url
+      : !target
         ? Promise.resolve({ ok: false, error: 'no page to open' })
         : !closing
-          ? this.withInitialViewport((initialViewport) => this.phase === phase ? this.bringUp((requestId) => browser.launch(url, headed, requestId, initialViewport)) : Promise.resolve({ ok: false }))
-          : closing.then(() => this.phase === phase ? this.withInitialViewport((initialViewport) => this.phase === phase ? this.bringUp((requestId) => browser.launch(url, headed, requestId, initialViewport)) : Promise.resolve({ ok: false })) : { ok: false });
+          ? this.withInitialViewport((initialViewport) => this.phase === phase ? this.bringUp((requestId) => browser.launch(target, headed, requestId, initialViewport)) : Promise.resolve({ ok: false }))
+          : closing.then(() => this.phase === phase ? this.withInitialViewport((initialViewport) => this.phase === phase ? this.bringUp((requestId) => browser.launch(target, headed, requestId, initialViewport)) : Promise.resolve({ ok: false })) : { ok: false });
     opened.catch((error: unknown): BrowserResult => ({ ok: false, error: error instanceof Error ? error.message : String(error) }))
       .then((res) => {
         if (this.phase !== phase) {
@@ -907,7 +918,9 @@ export class AgentBrowserSurfaceController {
           // The launch is done: its session and its failure policy with it.
           launchSession: undefined,
           launchFallback: undefined,
+          ...(first ? { toolFirstLoad: undefined } : {}),
         });
+        if (first) this.firstLoad = undefined;
         this.launchSession = undefined;
         this.openedByHost(url);
         if (res.stream) this.goLive(res.stream);
@@ -1122,11 +1135,11 @@ export class AgentBrowserSurfaceController {
         // command completes — for a slow page, the whole load — so record it now:
         // the header follows, and a relaunch mid-load carries the page being
         // loaded rather than the one before it.
-        this.applyStreamUrl(event.url);
+        this.applyStreamUrl(this.observedUrl(event.url));
       } else if (event.type === 'page') {
-        this.applyObservedNavigation(event.url, event.title);
+        this.applyObservedNavigation(event.url && this.observedUrl(event.url), event.title);
       } else if (event.type === 'tabs') {
-        this.setTabs(event.tabs);
+        this.setTabs(event.tabs.map((tab) => ({ ...tab, url: this.observedUrl(tab.url) })));
       } else if (event.type === 'frame') {
         this.frames.received += 1;
         this.frames.lastReceivedAt = Date.now();
@@ -1332,6 +1345,12 @@ export class AgentBrowserSurfaceController {
   }
 
   // --- canonical URL tracking ---
+
+  /** A page's address as this Surface remembers it: a Tool page's, before it
+   *  drops what its first open carried, without it. */
+  private observedUrl(url: string): string {
+    return this.isTool ? withoutRehydrateParam(url) : url;
+  }
 
   private rememberRestorableUrl(url: string | null | undefined): void {
     if (!isBrowsableUrl(url)) return;
