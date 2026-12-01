@@ -116,16 +116,6 @@ function NeighborLink({ page, rel }: { page: DocsPage | undefined; rel: "prev" |
   );
 }
 
-/**
- * A block wider than the prose column (plan cards, a many-column table) uses the
- * margins the centered column leaves. Without the rail it spreads into both, to the
- * page padding (50vw - 22.5rem is one side's spare room). Beside the rail it runs on
- * into the right one: up to 51.5rem, never closer than 1.5rem to the window's edge
- * (50vw + 10.75rem is the column's start to there).
- */
-export const DOCS_WIDE_CLASS =
-  "md:-mx-[max(0px,50vw-22.5rem)] lg:mx-0 lg:w-[min(51.5rem,50vw+10.75rem)]";
-
 export default function DocsLayout({
   activePath,
   title,
@@ -207,7 +197,7 @@ export default function DocsLayout({
         </div>
 
         <div className="mx-auto max-w-6xl px-4 pt-8 md:px-6">
-          <div className="grid gap-10 lg:grid-cols-[14rem_minmax(0,42rem)] lg:justify-center lg:gap-14">
+          <div className="grid grid-cols-[minmax(0,42rem)] justify-center gap-10 lg:grid-cols-[14rem_minmax(0,42rem)] lg:gap-14">
             <aside className="hidden lg:block" aria-hidden={navOpen ? true : undefined}>
               {/* Sticky and height-bounded so the sections below can scroll
                   while the page list stays put. */}
@@ -218,12 +208,12 @@ export default function DocsLayout({
               />
             </aside>
 
-            <div className="mx-auto w-full min-w-0 max-w-[42rem]">
+            <div className="min-w-0">
               <h1 className={`mb-2 ${PAGE_TITLE_CLASS}`}>{heading}</h1>
               {intro && <div className={`mb-8 ${PAGE_INTRO_CLASS}`}>{intro}</div>}
 
               {/* One body size, 18px, for everything a page does not size itself. The
-                  column is the prose measure, so code, tables and cards share its width. */}
+                  column is the prose measure; DOCS_WIDE_CLASS lets cards and tables run past it. */}
               <main className="text-lg">{children}</main>
 
               {prev || next ? (

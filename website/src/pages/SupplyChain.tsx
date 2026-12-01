@@ -3,14 +3,14 @@ import { tv } from "tailwind-variants";
 import cargoDeps from "../data/dependencies-cargo.json";
 import npmDeps from "../data/dependencies-npm.json";
 import runtimeDeps from "../data/dependencies-runtime.json";
-import DocsLayout, { DOCS_WIDE_CLASS } from "../components/DocsLayout";
+import DocsLayout from "../components/DocsLayout";
 import {
   LINK_CLASS,
   MUTED_TEXT_CLASS,
   TABLE_CLASS,
   TABLE_HEAD_ROW_CLASS,
   TABLE_ROW_CLASS,
-  TABLE_WRAP_CLASS,
+  WIDE_TABLE_WRAP_CLASS,
   TH_CLASS,
 } from "dormouse-lib/site/docs-tokens";
 import MarkdownDocument, { AnchoredHeading, type BlockNode } from "../components/MarkdownDocument";
@@ -69,7 +69,7 @@ function DependencyTable({
   deps: readonly DependencyRow[];
 }) {
   return (
-    <div className={`${TABLE_WRAP_CLASS} ${DOCS_WIDE_CLASS}`}>
+    <div className={WIDE_TABLE_WRAP_CLASS}>
       {/* Fixed columns: under auto layout one long version or SPDX expression
           widened its column for every row and pushed Author out of view. */}
       <table className={`${TABLE_CLASS} min-w-[760px] table-fixed text-sm`}>

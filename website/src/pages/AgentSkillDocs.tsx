@@ -60,8 +60,7 @@ export default function AgentSkillDocs() {
       </div>
 
       <MarkdownDocument
-        // The skill's own title would stand under the page's as a second, smaller one.
-        blocks={(skill.blocks as BlockNode[]).filter((block) => !(block.type === "heading" && block.depth === 1))}
+        blocks={skill.blocks as BlockNode[]}
         renderAfterHeading={(heading) => {
           const reference = references[heading.id];
           if (!reference) return null;

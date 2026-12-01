@@ -10,7 +10,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { CheckIcon, QuestionIcon, TildeIcon, XIcon } from "@phosphor-icons/react";
 import { type MetaArgs } from "react-router";
-import DocsLayout, { DOCS_WIDE_CLASS } from "../components/DocsLayout";
+import DocsLayout from "../components/DocsLayout";
 import {
   ACCENT_BORDER_CLASS,
   ACCENT_TEXT_CLASS,
@@ -28,8 +28,9 @@ import {
   TABLE_CLASS,
   TABLE_HEAD_ROW_CLASS,
   TABLE_ROW_CLASS,
-  TABLE_WRAP_CLASS,
+  WIDE_TABLE_WRAP_CLASS,
   TH_CLASS,
+  TH_TYPE_CLASS,
 } from "dormouse-lib/site/docs-tokens";
 import {
   COMPARISON,
@@ -112,7 +113,7 @@ function CellContent({ cell, highlighted }: { cell: Cell; highlighted: boolean }
 function ToolHeader({ tool, highlighted }: { tool: Tool; highlighted: boolean }) {
   return (
     // Not TH_CLASS: its `whitespace-nowrap` would run the blurb into the next column.
-    <th scope="col" className={`px-3 py-2 align-bottom font-display text-base font-normal ${highlighted ? HIGHLIGHT_CLASS : ""}`}>
+    <th scope="col" className={`px-3 py-2 align-bottom ${TH_TYPE_CLASS} ${highlighted ? HIGHLIGHT_CLASS : ""}`}>
       {tool.href ? (
         <a href={tool.href} className={LINK_CLASS} target="_blank" rel="noopener noreferrer">
           {tool.name}
@@ -130,7 +131,7 @@ function ToolHeader({ tool, highlighted }: { tool: Tool; highlighted: boolean })
 function ComparisonTable() {
   const highlighted = (tool: Tool) => tool.id === "dormouse";
   return (
-    <div className={`${TABLE_WRAP_CLASS} ${DOCS_WIDE_CLASS}`}>
+    <div className={WIDE_TABLE_WRAP_CLASS}>
       <table className={`${TABLE_CLASS} min-w-[640px] table-fixed text-sm`}>
         <colgroup>
           <col className="w-32 md:w-[24%]" />

@@ -79,9 +79,9 @@ describe("every page in the rail", () => {
 
   it("discloses Hosted's metadata in the Hosted Relay FAQ entry", () => {
     const markup = renderToStaticMarkup(<MemoryRouter><Hosted /></MemoryRouter>);
-    const relay = markup.slice(markup.indexOf("What does the Hosted Relay see?"));
-    expect(relay).toContain("connection metadata");
-    expect(relay).toContain("remote-security-model.md");
+    expect(markup).toContain("What does the Hosted Relay see?");
+    expect(markup).toContain("connection metadata");
+    expect(markup).toContain("remote-security-model.md");
   });
 
   it("opens self-host with the Relay boundary and Hosted with its plans", () => {

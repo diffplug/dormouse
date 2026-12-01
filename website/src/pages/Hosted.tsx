@@ -11,12 +11,13 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type MetaArgs } from "react-router";
-import DocsLayout, { DOCS_WIDE_CLASS } from "../components/DocsLayout";
+import DocsLayout from "../components/DocsLayout";
 import { AnchoredHeading } from "../components/MarkdownDocument";
 import { NotifySignupForm } from "../components/NotifySignupForm";
 import { PlanCards, type Buy } from "../components/PlanCards";
 import {
   ACCENT_BORDER_CLASS,
+  DOCS_WIDE_CLASS,
   ACCENT_TEXT_CLASS,
   LINK_CLASS,
   MUTED_TEXT_CLASS,
