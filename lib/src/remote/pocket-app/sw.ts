@@ -176,7 +176,7 @@ export function installPocketWorker(scope: WorkerScope, store: Pick<KnownBurrowS
     // A pushed page opens itself, rechecked at this sink.
     const url = pushUrl(event.notification.data?.url);
     if (url) {
-      event.waitUntil(openInBrowser(scope, url));
+      event.waitUntil(scope.clients.openWindow(url));
       return;
     }
     // Preserve an existing window's screen, or start the app at its root.
@@ -192,16 +192,6 @@ export function installPocketWorker(scope: WorkerScope, store: Pick<KnownBurrowS
         }),
     );
   });
-}
-
-/**
- * A Home Screen app on iOS opens every page inside itself, so there it hands
- * the page to Safari through Safari's own scheme (iOS 17+), falling back to
- * opening it here where that scheme is refused.
- */
-function openInBrowser(scope: WorkerScope, url: string): Promise<unknown> {
-  if (!/iPhone|iPad|iPod/.test(scope.navigator.userAgent)) return scope.clients.openWindow(url);
-  return scope.clients.openWindow(`x-safari-${url}`).catch(() => scope.clients.openWindow(url));
 }
 
 // ---------------------------------------------------------------------------
@@ -244,7 +234,6 @@ export interface WorkerScope {
     listener: (event: NotificationClickEventLike) => void,
   ): void;
   skipWaiting(): void;
-  readonly navigator: { readonly userAgent: string };
   readonly clients: {
     claim(): Promise<void>;
     matchAll(options: { type: 'window'; includeUncontrolled: boolean }): Promise<WindowClientLike[]>;
