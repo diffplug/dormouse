@@ -102,10 +102,10 @@ test('no package.json script builds an internal package dist by name; build-work
 test(`nothing under ${STANDALONE} reaches outside it`, () => {
   const offenders = [];
   for (const file of trackedFiles().filter((f) => f.startsWith(STANDALONE))) {
-    // More `../` than the file sits below the folder climbs out of it.
+    // More `..` than the file sits below the folder climbs out of it.
     const depth = file.split('/').length - 2;
-    for (const [climb] of readRepoFile(file).matchAll(/(?:\.\.\/)+/g)) {
-      if (climb.length / 3 > depth) offenders.push(`${file}: ${climb}`);
+    for (const [climb] of readRepoFile(file).matchAll(/(?<![\w.])\.\.(?:[/\\]\.\.)*(?![\w.])/g)) {
+      if (climb.split('..').length - 1 > depth) offenders.push(`${file}: ${climb}`);
     }
   }
   const inside = packages.filter(({ dir }) => dir.startsWith(STANDALONE));
