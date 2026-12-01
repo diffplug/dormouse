@@ -12,10 +12,9 @@ import viteConfig from './vite.config';
 
 const configDir = path.join(import.meta.dirname, '.storybook');
 
-// Argos names a screenshot by story id alone, so each browser writes its own
-// directory and uploads it as its own build; a shared root would let one
-// browser's files overwrite the other's. Chromium and WebKit stand in for Chrome
-// and Safari.
+// Each browser writes its own directory and uploads it as its own Argos build,
+// so each has its own baseline and review. Chromium and WebKit stand in for
+// Chrome and Safari.
 function storybookProject(browser: 'chromium' | 'webkit'): TestProjectInlineConfiguration {
   return {
     extends: true,
