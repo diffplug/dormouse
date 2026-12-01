@@ -3,7 +3,7 @@
  * filesystem): a host whose user `dormouse.yml` is inert, so every target
  * opens with a built-in, resolved as the hosts resolve one.
  */
-import { builtinHandler } from "dor-tools-builtin/file-viewer-format";
+import { builtinHandler } from "@dor-tools/suite/file-viewer-format";
 import { defaultBrowserViewportConfig } from "dor-lib-common/browser-viewports";
 import type { IframeProxyResult } from "dormouse-lib/lib/platform/iframe-proxy-types";
 import type { ToolControlResult, ToolHostRequest } from "dormouse-lib/lib/platform/tool-types";

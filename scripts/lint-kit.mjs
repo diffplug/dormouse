@@ -113,10 +113,10 @@ export const SHIPPED_DIRS = [
   'standalone/sidecar/',
   'vscode-ext/src/',
   'dor/src/',
-  'dor-tools-builtin/src/',
-  'dor-tools-builtin/viewer/',
+  'dor-tools/suite/src/',
+  'dor-tools/suite/viewer/',
   'dor-lib-common/src/',
-  'dor-tools-lib/src/',
+  'dor-tools/api/src/',
   'remote-lib-common/src/',
 ];
 

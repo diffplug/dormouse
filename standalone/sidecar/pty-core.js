@@ -246,7 +246,7 @@ function withoutInternalDormouseEnv(env) {
 // lib/src/host/program-resume.ts, mirrored because this file loads no lib code.
 const RESUME_TOKEN_RE = /^[A-Za-z0-9_-]{22,64}$/;
 
-// `TOOL_PAYLOAD_LIMIT` in dor-tools-lib/src/osc.ts, which bounds the payload
+// `TOOL_PAYLOAD_LIMIT` in dor-tools/api/src/osc.ts, which bounds the payload
 // the renderer captured; mirrored here because this file loads no lib code.
 const DEHYDRATE_LIMIT = 4096;
 

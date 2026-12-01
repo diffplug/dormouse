@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { FakePtyAdapter } from "dormouse-lib/lib/platform/fake-adapter";
-import { serveSequence } from "dor-tools-lib/osc";
+import { serveSequence } from "@dor-tools/api/osc";
 import { startPlaygroundDor } from "./dor";
 import { createPlaygroundFs, PLAYGROUND_CWD } from "./snapshot";
 import { PlaygroundViewers } from "./viewers";
@@ -118,7 +118,7 @@ describe("playground dor __view-*", () => {
     expect(port).toMatchObject({ protocol: "tcp", address: "127.0.0.1" });
     const path = /"path":"([^"]+)"/.exec(output())![1];
     expect(path).toMatch(/^\/playground-fs\/[0-9a-f-]{36}\/$/);
-    expect(output()).toContain(`\x1b]2;dor-tools-lib\x07${serveSequence({ port: port.port, path, dehydrate: true })}`);
+    expect(output()).toContain(`\x1b]2;dor-tools-api\x07${serveSequence({ port: port.port, path, dehydrate: true })}`);
     program.handleInput("\x03");
     expect(await adapter.getOpenPorts("t")).toEqual([]);
     expect(onExit).toHaveBeenCalledWith(0);
@@ -158,7 +158,7 @@ describe("playground dor __view-*", () => {
   });
 
   it("exits when the service worker cannot start", async () => {
-    const { program, onExit, output } = harness(["__view-file", "LICENSE"], () => Promise.reject(new Error("no service worker")));
+    const { program, onExit, output } = harness(["__view-file", "package.json"], () => Promise.reject(new Error("no service worker")));
     program.start();
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(output()).toContain("Error: no service worker");

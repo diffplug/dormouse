@@ -1,5 +1,5 @@
 import { canonicalDorVerb } from "dor/protocol";
-import { builtinHandler, fileViewerFormat } from "dor-tools-builtin/file-viewer-format";
+import { builtinHandler, fileViewerFormat } from "@dor-tools/suite/file-viewer-format";
 import { USER_CONFIG } from "./playground-fs/vfs";
 import type { ItemId } from "./tut-items";
 import type { TutorialState } from "./tutorial-state";

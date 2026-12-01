@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 // hand-picked subset of Pocket's import graph, so a new import cannot slip past.
 // The website's hosted-* modules hold the prices and notices Hosted's billing
 // imports, and its plan cards (with what they import) render on `/enroll`.
-// The exception is dor/, dor-tools-lib/, dor-tools-builtin/, and their alias
+// The exception is dor/, dor-tools/api/, dor-tools/suite/, and their alias
 // wiring (scripts/workspace-sources.mjs): lib/src imports them from source, but
 // ci.yml already builds Pocket and Hosted and runs Hosted's miniflare suite on
 // every PR, so an approval-gated preview for each CLI change catches nothing more.

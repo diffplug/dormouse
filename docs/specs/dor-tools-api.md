@@ -1,0 +1,27 @@
+# Dor Tools API
+
+> - See `docs/specs/glossary.md` for Session / Pane vocabulary.
+> - Owns `@dor-tools/api`, the MIT package that Tools and their hosts share for the Tool integration protocol: its license and dependency boundary, entry points, and consumers. The wire rules it implements belong to `docs/specs/dor-tool.md` → OSC 367, Unsaved changes, Closing unsaved Tools, and Document navigation.
+
+## Package
+
+**Must stay MIT with no runtime dependencies, importing only its own modules**, so a Tool or a third-party host can embed it without FSL code or a transitive install. `dor-tools/api/test/boundary.test.mjs` fails on a declared dependency, a license change, or an import leaving `src`.
+
+**Must remain `private` until the protocol reaches 1.0.** New host capabilities land here, in the host, and in `docs/specs/dor-tool.md` together, one per change, before the first publish; see [Future](#future).
+
+| Entry point | Tool side | Host side |
+|---|---|---|
+| `osc` | an encoder per verb, throwing on a value the host would ignore; a reader for its own dehydrate payload, from either delivery; the save reply's encoder | a parser per verb; the save request's body and the reply's parser |
+
+- **The host (`lib`) must reach the package from source**, since no host build compiles the package first; `WORKSPACE_SOURCES` in `scripts/workspace-sources.mjs` maps it.
+- `@dor-tools/suite` speaks the protocol through it (`docs/specs/dor-tools-suite.md` → Packaging).
+
+Source of truth: `dor-tools/api/src/` (a module per entry point); `dor-tools/api/package.json`.
+
+## Future
+
+**Scope: dor-tools-api** — what remains before publishing 1.0, in order.
+
+- **New host capabilities**, each carrying its wire, library, and host halves: Tool preferences the host stores, Pane header buttons, and the like.
+- **Theme through the library.** A subscription to the host's iframe theme (`docs/specs/theme.md` → Tool iframe themes), which today reaches Tools only through the proxy shim.
+- **Publish.** A host-neutral protocol reference inside the package, the OSC 367 collision sweep (`docs/specs/dor-tool.md` → Open questions), and npm trusted publishing.

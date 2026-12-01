@@ -1,8 +1,8 @@
 packages:
   - dor
   - dor-lib-common
-  - dor-tools-builtin
-  - dor-tools-lib
+  - dor-tools/api
+  - dor-tools/suite
   - hosted
   - lib
   - relay

@@ -79,7 +79,7 @@ for (const [name, source] of FIXTURES) {
 }
 
 // Every shipped package is in scope, not only the one `TARGET` sits in.
-const PACKAGE_TARGET = 'dor-tools-lib/src/sanitize.ts';
+const PACKAGE_TARGET = 'dor-tools/api/src/sanitize.ts';
 selftest.withMutationReporting(
   PACKAGE_TARGET,
   append(FIXTURES[0][1]),
@@ -220,13 +220,13 @@ const CSP = [
     'a wildcard in the VS Code webview frame-src',
   ],
   [
-    'dor-tools-builtin/src/editor-page.ts',
+    'dor-tools/suite/src/editor-page.ts',
     replace("worker-src 'self'", "worker-src 'self' https://cdn.jsdelivr.net"),
     'worker-src admits https://cdn.jsdelivr.net',
     'a CDN in a built-in viewer CSP',
   ],
   [
-    'dor-tools-builtin/src/image-format.ts',
+    'dor-tools/suite/src/image-format.ts',
     replace("img-src data:;", "img-src data: https:;"),
     'img-src admits https:',
     'https: in the image viewer CSP',
@@ -246,13 +246,13 @@ const CSP = [
     `a VS Code webview CSP with no ${name}`,
   ]),
   [
-    'dor-tools-builtin/src/editor-page.ts',
+    'dor-tools/suite/src/editor-page.ts',
     replace("; form-action 'none'", ''),
     'no form-action',
     'a built-in viewer CSP with no form-action',
   ],
   [
-    'dor-tools-builtin/src/image-format.ts',
+    'dor-tools/suite/src/image-format.ts',
     replace("; base-uri 'none'", ''),
     'no base-uri',
     'an image viewer CSP with no base-uri',

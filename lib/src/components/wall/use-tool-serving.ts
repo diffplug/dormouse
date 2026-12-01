@@ -20,7 +20,7 @@ import { listenerUrlsByPort } from './port-url';
 import { openPortsByTerminal } from './surface-ports';
 import { getToolAnnounce, subscribeToToolAnnounces } from '../../lib/tool-announce-store';
 import { forgetToolReports } from '../../lib/tool-events';
-import { validToolServePath } from 'dor-tools-lib/osc';
+import { validToolServePath } from '@dor-tools/api/osc';
 import { closeBrowserSurface } from './agent-browser-surface-controller';
 import type { LathWallEngine } from './lath-wall-engine';
 import type { DooredItem } from './wall-types';

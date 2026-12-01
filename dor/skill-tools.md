@@ -74,7 +74,7 @@ printf '\033]367;serve;{"v":1,"port":%s}\007' "$PORT"
 printf '\033]367;serve;{"v":1,"port":%s,"path":"/review?tab=open"}\007' "$PORT"
 ```
 
-Every sequence on this page is `ESC ] 367 ;`, a verb, `;`, one JSON object of at most 4,096 characters, and BEL. Write the same bytes from any language. `dor-tools-lib` encodes them but is not published yet, so a Tool outside the Dormouse repository writes them raw.
+Every sequence on this page is `ESC ] 367 ;`, a verb, `;`, one JSON object of at most 4,096 characters, and BEL. Write the same bytes from any language. `@dor-tools/api` encodes them but is not published yet, so a Tool outside the Dormouse repository writes them raw.
 
 ## Talking to the host
 

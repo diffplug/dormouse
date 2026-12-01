@@ -1,9 +1,9 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { FOLDER_BODY_LIMIT } from "dor-tools-builtin/folder-viewer-page";
-import { IMAGE_BOUND, IMAGE_CSP, VERSION_HEADER } from "dor-tools-builtin/image-format";
-import { stateSequence } from "dor-tools-lib/osc";
+import { FOLDER_BODY_LIMIT } from "@dor-tools/suite/folder-viewer-page";
+import { IMAGE_BOUND, IMAGE_CSP, VERSION_HEADER } from "@dor-tools/suite/image-format";
+import { stateSequence } from "@dor-tools/api/osc";
 import { parseToolFile } from "dormouse-lib/host/tool-registry";
 import { createPlaygroundFs, PLAYGROUND_CWD, SNAPSHOT_FILES } from "./snapshot";
 import { CLOSED_MESSAGE, respond, type RelayMessage } from "./sw-relay";
@@ -36,9 +36,9 @@ const text = async (response: ViewerResponse | null) => {
 const bytes = async (response: ViewerResponse | null) => new Uint8Array(await (response!.body as Blob).arrayBuffer());
 
 describe("the snapshot", () => {
-  it("is exactly the tracked files of dor-tools-lib", () => {
-    const tracked = execFileSync("git", ["ls-files", "dor-tools-lib"], { cwd: new URL("../../../../", import.meta.url), encoding: "utf8" })
-      .trim().split("\n").map((path) => path.slice("dor-tools-lib/".length));
+  it("is exactly the tracked files of dor-tools/api", () => {
+    const tracked = execFileSync("git", ["ls-files", "dor-tools/api"], { cwd: new URL("../../../../", import.meta.url), encoding: "utf8" })
+      .trim().split("\n").map((path) => path.slice("dor-tools/api/".length));
     expect(Object.keys(SNAPSHOT_FILES).sort()).toEqual(tracked.sort());
   });
 });
@@ -108,7 +108,7 @@ describe("playgroundToolControl", () => {
     expect(await control({ op: "open", target: "README.md", cwd: PLAYGROUND_CWD })).toMatchObject({
       status: "ok", name: "file", scope: "builtin", run: ["dor", "__view-file", README], key: [README], target: README, port: "announced",
     });
-    expect(await control({ op: "open", target: "file:///home/demo/dor-tools-lib/src", cwd: "/" }))
+    expect(await control({ op: "open", target: "file:///home/demo/dor-tools-api/src", cwd: "/" }))
       .toMatchObject({ status: "ok", name: "folder", run: ["dor", "__view-folder", `${PLAYGROUND_CWD}/src`] });
   });
 
@@ -116,7 +116,7 @@ describe("playgroundToolControl", () => {
     expect(await control({ op: "open", target: "nope", cwd: PLAYGROUND_CWD })).toEqual({ status: "error", message: "no such file or folder: nope" });
     expect(await control({ op: "open", target: "src", cwd: PLAYGROUND_CWD, tool: "builtin:file" }))
       .toMatchObject({ status: "error", message: expect.stringContaining("cannot open the folder") });
-    expect(await control({ op: "open", target: "LICENSE", cwd: PLAYGROUND_CWD, tool: "mine" }))
+    expect(await control({ op: "open", target: "package.json", cwd: PLAYGROUND_CWD, tool: "mine" }))
       .toMatchObject({ status: "error", message: expect.stringContaining("no user Tool 'mine'") });
   });
 

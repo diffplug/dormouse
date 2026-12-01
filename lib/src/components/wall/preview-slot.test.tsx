@@ -27,7 +27,7 @@ import { clearExternalLinkConfirmation, getExternalLinkConfirmationSnapshot } fr
 import { NAVIGATION_CANCELLED_ERROR } from 'dor/commands/types';
 import { activateTerminalLink } from '../../lib/terminal-link-activation';
 import { applyLiveToolEvents } from '../../lib/tool-events';
-import { openSequence } from 'dor-tools-lib/osc';
+import { openSequence } from '@dor-tools/api/osc';
 import { parseReplay } from '../../lib/platform/replay-parse';
 import type { LathNode } from '../../lib/lath/model';
 import { getToolAnnounce, recordToolAnnounce, resetToolAnnounces } from '../../lib/tool-announce-store';
