@@ -161,8 +161,8 @@ export async function sendPush(
 
 /** One collapse key for every pushed page, so the latest replaces the last. */
 const URL_PUSH_TAG = 'dormouse-url';
-/** Longest page address shown as the notification's body; the push opens the whole URL. */
-const URL_BODY_LIMIT = 120;
+/** Longest page address shown as the notification's body, the worker's own cap; the push opens the whole URL. */
+const URL_BODY_LIMIT = 200;
 
 /**
  * Push to phone (`docs/specs/dor-browser.md` -> "Push to phone"): a
@@ -172,14 +172,10 @@ const URL_BODY_LIMIT = 120;
 export async function sendUrlPush(deps: AlertPushDeps, url: unknown, title: unknown): Promise<PushSendSummary> {
   const href = pushUrl(url);
   if (!href) throw new Error(PUSH_URL_REFUSAL);
-  const { host, pathname } = new URL(href);
-  const page = boundedPushText(`${host}${pathname === '/' ? '' : pathname}`, { limit: URL_BODY_LIMIT, fallback: host });
-  // The page's own title leads where it says more than its address, which the body then names.
-  const named = toPushText(title, '');
-  const titled = named !== '' && named !== page;
+  const { hostname } = new URL(href);
   return sendSealed(deps, {
-    title: titled ? named : page,
-    body: titled ? `Tap to open ${page}` : 'Tap to open',
+    title: toPushText(title, hostname),
+    body: boundedPushText(href.replace(/^https?:\/\//, ''), { limit: URL_BODY_LIMIT, fallback: hostname }),
     tag: URL_PUSH_TAG,
     url: href,
   });

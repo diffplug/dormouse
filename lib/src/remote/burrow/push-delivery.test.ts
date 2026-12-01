@@ -538,15 +538,15 @@ describe('sendUrlPush', () => {
     return sealed[0];
   }
 
-  it('leads with the page title, its address in the body', async () => {
-    expect(await sealedFields('http://192.168.1.5:5173/app', 'My app')).toEqual({
-      title: 'My app', body: 'Tap to open 192.168.1.5:5173/app', tag: 'dormouse-url', url: 'http://192.168.1.5:5173/app',
+  it('titles it with the page title, the whole URL but its scheme in the body', async () => {
+    expect(await sealedFields('http://192.168.1.5:5173/app?q=1#top', 'My app')).toEqual({
+      title: 'My app', body: '192.168.1.5:5173/app?q=1#top', tag: 'dormouse-url', url: 'http://192.168.1.5:5173/app?q=1#top',
     });
   });
 
-  it('names the address once where the title says nothing more', async () => {
-    for (const title of [undefined, '', 'example.com']) {
-      expect(await sealedFields('https://example.com/', title)).toMatchObject({ title: 'example.com', body: 'Tap to open' });
+  it('titles a page with no title by its domain alone', async () => {
+    for (const title of [undefined, '', '  ']) {
+      expect(await sealedFields('https://example.com:8443/docs', title)).toMatchObject({ title: 'example.com', body: 'example.com:8443/docs' });
     }
   });
 });
