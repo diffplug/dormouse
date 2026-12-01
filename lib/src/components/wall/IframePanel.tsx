@@ -620,7 +620,7 @@ export function IframePanel({ id, title, params, parked, onReady }: PaneProps & 
         <NewTabPrompt
           url={pendingOpenUrl}
           // Where the Wall will open it (`onOpenBrowserPane` decides the same
-          // way): a new pane is no Tool, so it takes a webview where the host has them.
+          // way): a webview where the host has them, so only an iframe refuses.
           refusal={getPlatform().paneWebview || remedyProvider ? iframeRefusal(pendingOpenUrl) : null}
           remedyLabel={getPlatform().paneWebview && iframeRefusal(pendingOpenUrl) ? WEBVIEW_REMEDY.label : provider.label}
           onOpen={() => {

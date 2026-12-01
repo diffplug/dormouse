@@ -9,7 +9,7 @@ import {
 } from '../lib/external-link-confirmation';
 import { messageOf } from '../lib/errors';
 import { getPlatform } from '../lib/platform';
-import { fileLinkSource, fileLinkViewers, openFileLink } from './wall/confirmed-file-open';
+import { fileLinkSource, fileLinkViewers, openFileLink, openWebLink } from './wall/confirmed-file-open';
 import { useDialogKeyboardOwner } from './wall/wall-context';
 
 export function ExternalLinkModalHost() {
@@ -44,13 +44,22 @@ function forHost(request: PendingExternalLink): PendingExternalLink {
   return { ...request, decision: { status: 'blocked', scheme: d.scheme, displayUri: d.displayUri, reason } };
 }
 
+/** Where a terminal's web link opens on a host with pane webviews, the default first. */
+const WEB_LINK_HANDLERS: OpenHandler[] = [
+  { tool: 'webview', description: 'A webview pane beside the terminal', reason: 'built-in' },
+  { tool: 'system browser', description: 'The browser this computer opens links with', reason: 'built-in' },
+];
+
 function PendingLinkDialog({ request }: { request: PendingExternalLink }) {
   const [shown] = useState(() => forHost(request));
   const decision = shown.decision.status === 'openable' && shown.verdict !== 'deceptive' ? shown.decision : null;
   // A `file:` link opens through `dor open`, never the system URL opener.
   const [source] = useState(() => decision?.scheme === 'file' ? fileLinkSource(request.source) : null);
   const fileSource = typeof source === 'object' ? source : null;
-  const [handlers, setHandlers] = useState<OpenHandler[]>([]);
+  // A terminal's http(s) link opens in a webview pane where the host has them.
+  const [webSource] = useState(() => (decision?.scheme === 'http' || decision?.scheme === 'https')
+    && request.source && getPlatform().paneWebview ? request.source : null);
+  const [handlers, setHandlers] = useState<OpenHandler[]>(webSource ? WEB_LINK_HANDLERS : []);
   const [selected, setSelected] = useState(0);
   const [error, setError] = useState(typeof source === 'string' ? source : undefined);
   const [busy, setBusy] = useState(fileSource !== null);
@@ -74,6 +83,14 @@ function PendingLinkDialog({ request }: { request: PendingExternalLink }) {
 
   const confirm = () => {
     if (!decision || !current() || busy) return;
+    if (webSource && selected === 0) {
+      setError(undefined);
+      setBusy(true);
+      openWebLink(decision.uri, webSource).then(() => {
+        if (current()) clearExternalLinkConfirmation();
+      }, fail);
+      return;
+    }
     if (source === null) {
       const platform = getPlatform();
       if (!platform.openExternal) return setError('This host cannot open external links.');

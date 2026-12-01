@@ -100,7 +100,7 @@ export function TerminalContext({ id, mode: contextMode, focusRequest, keyboard 
     commandTitle={(state.currentCommand ?? state.lastCommand)?.displayCommand ?? DEFAULT_COMMAND_TITLE}
     runningCommand={tool && state.currentCommand ? state.currentCommand.rawCommandLine ?? '' : undefined} exited={!!aux && registry.get(aux.id)?.exited} warning={warning}
     explorerLabel={IS_MAC ? 'Reveal in Finder' : IS_WINDOWS ? 'Open in Explorer' : 'Open folder'} canExplore={!!platform.terminalContext && !!cwd && canOpenDirectory(cwd, IS_WINDOWS)}
-    browserProviders={hostBrowserProviders()} canIframe={!!platform.createIframeProxyUrl}
+    browserProviders={hostBrowserProviders()} canIframe={!!platform.createIframeProxyUrl} canWebview={!!platform.paneWebview}
     onClose={onClose} onCopyId={() => writeTextOrThrow(id)} onCopyPath={() => writeTextOrThrow(cwd?.path ?? '')} onImprove={isToolParams(params) ? () => context.improve(id) : undefined}
     onExplore={async () => { if (platform.terminalContext && cwd) await platform.terminalContext({ op: 'openDirectory', id, path: cwd.path }); }}
     onTodo={() => toggleSessionTodo(id)}

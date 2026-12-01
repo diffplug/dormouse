@@ -6,8 +6,8 @@ import { ExternalLinkModalHost } from './ExternalLinkModalHost';
 import type { DorControlResult } from 'dor/protocol';
 import { clearExternalLinkConfirmation, confirmLinkOpen, getExternalLinkConfirmationSnapshot, requestExternalLinkConfirmation } from '../lib/external-link-confirmation';
 
-const mocks = vi.hoisted(() => ({ open: vi.fn(), toolControl: vi.fn(), confirm: () => {}, opensOtherApps: undefined as false | undefined }));
-vi.mock('../lib/platform', () => ({ getPlatform: () => ({ openExternal: mocks.open, toolControl: mocks.toolControl, opensOtherApps: mocks.opensOtherApps }) }));
+const mocks = vi.hoisted(() => ({ open: vi.fn(), toolControl: vi.fn(), confirm: () => {}, opensOtherApps: undefined as false | undefined, paneWebview: undefined as object | undefined }));
+vi.mock('../lib/platform', () => ({ getPlatform: () => ({ openExternal: mocks.open, toolControl: mocks.toolControl, opensOtherApps: mocks.opensOtherApps, paneWebview: mocks.paneWebview }) }));
 vi.mock('./wall/wall-handles', () => ({ wallHandleOwning: () => ({}) }));
 vi.mock('./ExternalLinkModal', async (original) => {
   const real = await original<typeof import('./ExternalLinkModal')>();
@@ -28,6 +28,7 @@ let container: HTMLDivElement;
 beforeEach(() => {
   mocks.open.mockReset();
   mocks.opensOtherApps = undefined;
+  mocks.paneWebview = undefined;
   requests = [];
   window.addEventListener('dormouse:control-request', capture);
   container = document.createElement('div');
@@ -235,6 +236,44 @@ it('explains a file link with no originating terminal instead of passing it to t
   expect(alertText()).toContain('originating terminal');
   expect(mocks.open).not.toHaveBeenCalled();
   expect(requests).toHaveLength(0);
+});
+
+describe('a terminal\'s web link on a host with pane webviews', () => {
+  beforeEach(() => { mocks.paneWebview = {}; });
+
+  it('opens in a webview pane beside its terminal by default', async () => {
+    act(() => requestExternalLinkConfirmation('https://trusted.example/', '', source));
+    expect(requests).toHaveLength(0);
+    act(() => button('Open URL').click());
+    expect(requests).toEqual([expect.objectContaining({ surfaceId: 'pane-a', method: 'surface.webview', params: { url: 'https://trusted.example/', surface: 'pane-a' } })]);
+    expect(mocks.open).not.toHaveBeenCalled();
+    await answer(requests[0], { ok: false, error: 'this host has no webview panes' });
+    expect(alertText()).toBe('this host has no webview panes');
+    act(() => button('Open URL').click());
+    await answer(requests[1], { ok: true });
+    expect(getExternalLinkConfirmationSnapshot()).toBeNull();
+  });
+
+  it('opens in the system browser when chosen, or with no terminal to open beside', () => {
+    act(() => requestExternalLinkConfirmation('https://trusted.example/', '', source));
+    const select = document.body.querySelector('select')!;
+    act(() => { select.value = '1'; select.dispatchEvent(new Event('change', { bubbles: true })); });
+    act(() => button('Open URL').click());
+    expect(mocks.open).toHaveBeenCalledWith('https://trusted.example/');
+    expect(requests).toHaveLength(0);
+    act(() => clearExternalLinkConfirmation());
+    act(() => requestExternalLinkConfirmation('https://trusted.example/'));
+    expect(document.body.querySelector('select')).toBeNull();
+    act(() => button('Open URL').click());
+    expect(mocks.open).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps mailto in the system opener', () => {
+    act(() => requestExternalLinkConfirmation('mailto:me@example.com', '', source));
+    expect(document.body.querySelector('select')).toBeNull();
+    act(() => button('Open email').click());
+    expect(mocks.open).toHaveBeenCalledWith('mailto:me@example.com');
+  });
 });
 
 describe('a document link\'s confirmation', () => {

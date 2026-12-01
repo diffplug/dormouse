@@ -89,7 +89,7 @@ Live and labeled only when a command key opened the context, while in command mo
 | `w` | Move to workspace |
 | `r` | Reveal the directory |
 | `p` | Choose a port |
-| `1`–`5` | Port launch actions shown, in row order |
+| `1`–`6` | Port launch actions shown, in row order |
 | `+` | Show overflowed port actions |
 | `t` | Toggle TODO |
 | `!` | Show and focus the terminal |

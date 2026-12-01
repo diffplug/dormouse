@@ -30,11 +30,13 @@ type Action = () => void | Promise<void>;
 type PortAction = { mode: PortMode | null; label: string; text: string; icon: ReactNode; disabled: boolean };
 
 /** The launch targets for `provider`, drawn and named as the Display modal draws and names them. */
-function portActions(provider: BrowserAutomationProvider, providers: readonly BrowserAutomationProvider[], canIframe: boolean): PortAction[] {
+function portActions(provider: BrowserAutomationProvider, providers: readonly BrowserAutomationProvider[], canIframe: boolean, canWebview: boolean): PortAction[] {
   const { label } = BROWSER_PROVIDER_GUI[provider];
   const automated = providers.includes(provider) ? null : `${label} unavailable on this host`;
   const popout = displayModeFor(provider, 'popout');
   const targets: { mode: PortMode; icon: ReactNode; text: string; unavailable: string | null }[] = [
+    // Where the host has pane webviews, a web page opens in one by default.
+    ...(canWebview ? [{ mode: 'webview' as const, icon: <BrowserDisplayIcon mode="webview" size={15} />, text: BROWSER_DISPLAY_LABEL.webview, unavailable: null }] : []),
     { mode: 'system', icon: <ArrowSquareOutIcon size={15} />, text: 'system browser', unavailable: null },
     { mode: 'iframe', icon: <BrowserDisplayIcon mode="iframe" size={15} />, text: BROWSER_DISPLAY_LABEL.iframe, unavailable: canIframe ? null : 'Iframe unavailable on this host' },
     { mode: renderModeFor(provider, 'screencast'), icon: <AgentRobotIcon size={15} />, text: `${label} screencast`, unavailable: automated },
@@ -78,6 +80,8 @@ export interface TerminalContextViewProps {
   /** The providers this host can launch a browser with. */
   browserProviders: readonly BrowserAutomationProvider[];
   explorerLabel: string; canExplore: boolean; canIframe: boolean;
+  /** The host has pane webviews, so a port's page opens in one first. */
+  canWebview?: boolean;
   children: ReactNode;
   onClose(): void; onCopyId: Action; onCopyPath: Action; onExplore: Action;
   onTodo(): void; onPort(entry: PortUrlEntry, mode: PortMode): void | Promise<void>;
@@ -286,16 +290,17 @@ export function closedSelectKeyDown(event: KeyboardEvent<HTMLSelectElement>): vo
 /** Measure natural action widths so overflow follows this row, not the window.
  * The native dropdown escapes the context's scroll/animation clipping and owns
  * keyboard navigation; its entries are exactly the actions missing from the row. */
-function PortLaunchActions({ providers, canIframe, onPort }: {
+function PortLaunchActions({ providers, canIframe, canWebview, onPort }: {
   providers: readonly BrowserAutomationProvider[];
   canIframe: boolean;
+  canWebview: boolean;
   onPort(mode: PortMode): Promise<boolean>;
 }) {
   const [provider, setProvider] = useBrowserProvider(providers);
   const keysLive = useContext(ContextKeysContext);
   const offer = browserProviderSwitch(providers, provider);
   const actions: PortAction[] = [
-    ...portActions(provider, providers, canIframe),
+    ...portActions(provider, providers, canIframe, canWebview),
     ...(offer ? [{ mode: null, label: offer.label, text: offer.label, icon: null, disabled: false }] : []),
   ];
   const root = useRef<HTMLDivElement>(null);
@@ -590,7 +595,7 @@ export function TerminalContextView(p: TerminalContextViewProps) {
                     : <span className="truncate" title={`${selected.host}:${selected.port}${selected.processName ? ` · ${selected.processName}` : ''}`}>{selected.host}:{selected.port} <span className="text-muted">{selected.processName}</span></span>}
                 </div>
                 <span className="ml-1 h-3 shrink-0 border-l border-border" />
-                <PortLaunchActions providers={p.browserProviders} canIframe={p.canIframe} onPort={mode => attempt(() => p.onPort(selected, mode))} />
+                <PortLaunchActions providers={p.browserProviders} canIframe={p.canIframe} canWebview={!!p.canWebview} onPort={mode => attempt(() => p.onPort(selected, mode))} />
               </>}
             </div>
           </div>

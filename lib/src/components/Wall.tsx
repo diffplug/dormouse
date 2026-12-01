@@ -2267,14 +2267,13 @@ export function Wall({
     onOpenBrowserPane: (id, url) => {
       // A new-tab request from the iframe shim or a pane webview → a new
       // browser pane split next to the source (docs/specs/dor-browser.md →
-      // "Iframe Shim"): a pane webview's opens as one; an iframe's as an
-      // iframe, or, for a page the iframe would refuse, a pane webview where
-      // the host has them, else the remembered provider's screencast.
+      // "Iframe Shim"): a pane webview where the host has them; else an
+      // iframe, or, for a page the iframe would refuse, the remembered
+      // provider's screencast.
       const reference = buildDorSurfaces().find((s) => s.id === id);
       if (!reference) return;
-      const refused = iframeRefusal(url) !== null;
-      const webview = !!getPlatform().paneWebview && (refused || resolveRenderMode(nav.paneParams(id)) === 'webview');
-      const providers = !webview && refused ? hostBrowserProviders() : [];
+      const webview = !!getPlatform().paneWebview;
+      const providers = !webview && iframeRefusal(url) !== null ? hostBrowserProviders() : [];
       createContentSurface({
         minimized: false,
         // A launch that fails takes its pane with it.
@@ -2342,7 +2341,7 @@ export function Wall({
     const cancelledLaunch = () => new DOMException('Browser launch cancelled', 'AbortError');
     const provider = parseRenderMode(mode).provider;
     // Keep the persisted agent-browser suffix from before multiple providers.
-    const key = `${id}:${entry.port}:${provider === 'agent-browser' ? 'agent' : provider ?? 'iframe'}`;
+    const key = `${id}:${entry.port}:${provider === 'agent-browser' ? 'agent' : provider ?? mode}`;
     // Requests for one target run one at a time: a second waits for the first,
     // then reuses what it placed.
     const pending = contextPortLaunches.current.get(key);
@@ -2366,7 +2365,9 @@ export function Wall({
       const existing = findSurfaceByParams(params => (params as { contextPortKey?: unknown } | undefined)?.contextPortKey === key);
       if (existing) {
         revealSurface(existing.id);
-        if (mode !== 'iframe') requestBrowserRenderMode(existing.id, lath.getMeta(existing.id)?.params ?? {}, mode, { url: entry.url });
+        if (provider) requestBrowserRenderMode(existing.id, lath.getMeta(existing.id)?.params ?? {}, mode, { url: entry.url });
+        // A webview's view outlives its panel, so only its chrome navigates it.
+        else if (mode === 'webview') getAgentBrowserScreenController(existing.id)?.chromeActions.navigate(entry.url);
         else lath.store.updateParams(existing.id, { url: entry.url });
         return;
       }

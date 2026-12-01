@@ -18,7 +18,7 @@ export function contextKeyModifiersOk(event: { key: string; metaKey: boolean; ct
   return event.altKey ? PRINTED_SYMBOL_KEYS.has(event.key) : !event.ctrlKey;
 }
 /** The port row's launch actions, in row order; overflowed ones answer once `more` shows them. */
-export const PORT_ACTION_KEYS = ['1', '2', '3', '4', '5'] as const;
+export const PORT_ACTION_KEYS = ['1', '2', '3', '4', '5', '6'] as const;
 
 const GLYPH: Record<string, string> = { ArrowLeft: '←', ArrowRight: '→', ArrowUp: '↑', ArrowDown: '↓', Escape: 'Esc' };
 

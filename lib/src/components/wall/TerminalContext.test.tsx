@@ -108,6 +108,12 @@ it.each(['system', 'iframe', 'agent-browser-screencast', 'agent-browser-popout']
   const label = { system: 'Open in system browser', iframe: 'Open in iframe embed', 'agent-browser-screencast': 'Open in agent-browser screencast', 'agent-browser-popout': 'Open in agent-browser popout' }[mode];
   await click(label); expect(props.onPort).toHaveBeenCalledWith(port(6006), mode); expect(props.onClose).not.toHaveBeenCalled();
 });
+it('leads the port actions with the native webview where the host has pane webviews', async () => {
+  props.canWebview = true; render();
+  const faces = [...container.querySelectorAll('[data-port-actions] > button')].map(action => action.getAttribute('aria-label'));
+  expect(faces.slice(0, 2)).toEqual(['Open in native webview', 'Open in system browser']);
+  await click('Open in native webview'); expect(props.onPort).toHaveBeenCalledWith(port(5173), 'webview');
+});
 it.each(['scanning', 'failed', 'empty'] as const)('distinguishes %s ports', state => {
   props.scan = state === 'empty' ? { status: 'loaded', entries: [] } : { status: state }; render();
   expect(container.textContent).toContain(state === 'empty' ? 'No listening ports' : state === 'failed' ? 'Port scan failed' : 'Scanning ports');
