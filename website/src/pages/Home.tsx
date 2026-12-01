@@ -927,13 +927,12 @@ export default function Home() {
           <div className="order-1 md:order-2">
             <h2 className="font-display text-xl mb-6">Pretty tools for you and your agents</h2>
             <p className="text-lg leading-relaxed opacity-70 mb-4">
-              A browser and a terminal in one pane. You'll never believe how
-              hard it used to be.
+              A browser and a terminal in one pane. How was it ever so hard?
             </p>
             <p className="text-lg leading-relaxed opacity-70 mb-4">
-              5 seconds of integration work and your dev servers are now tools,
-              with folder-based deduplication so you never worry about worktree
-              complexity again.
+              5 seconds of integration work and your dev servers are now Tools,
+              with folder-based deduplication so you never look at a server
+              from the wrong worktree again.
             </p>
             <p className="text-lg leading-relaxed opacity-70 mb-4">
               5 minutes of integration work and you can make your own tools with

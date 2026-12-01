@@ -135,13 +135,13 @@ export default function VsCodeDemoWall({ scene: name }: { scene: SceneName }) {
 
 /** Where in `root` the cursor's tip goes to right-click `header`: a little way
  *  in from its left end. */
-function headerPoint(root: HTMLElement, header: HTMLElement): { x: number; y: number } {
+export function headerPoint(root: HTMLElement, header: HTMLElement): { x: number; y: number } {
   const at = offsetWithin(header, root);
   return { x: at.x + Math.min(90, header.offsetWidth / 3), y: at.y + header.offsetHeight / 2 };
 }
 
 /** A right-click where the cursor's tip is, as the reader's own would arrive. */
-function rightClick(header: HTMLElement, cursor: HTMLElement): void {
+export function rightClick(header: HTMLElement, cursor: HTMLElement): void {
   const tip = cursor.getBoundingClientRect();
   header.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, clientX: tip.left, clientY: tip.top }));
 }
@@ -174,7 +174,7 @@ async function tourContexts(root: HTMLElement, cursor: HTMLElement, tour: readon
 }
 
 /** A pointer arrow, its tip at its position. */
-function Cursor({ ref }: { ref: Ref<HTMLDivElement> }) {
+export function Cursor({ ref }: { ref: Ref<HTMLDivElement> }) {
   return (
     <div ref={ref} className="pointer-events-none absolute left-0 top-0 z-50 opacity-0 transition-opacity duration-150">
       <svg width="20" height="28" viewBox="0 0 20 28" className="drop-shadow-[0_1px_2px_rgba(0,0,0,0.5)]">

@@ -212,18 +212,27 @@ const toolParams = (url?: string) => ({
   toolName: "Dor tools",
   toolRender: "iframe",
   toolPort: "auto",
+  // Where its improve modal says it is declared and was launched.
+  toolOrigin: { file: `${CWD}/dormouse.yml` },
+  toolLaunch: { cwd: CWD },
   ...(url ? { url } : {}),
 });
 
-const toolSession = (): DemoSession => ({
+/** The serving Tool the Dor Tools demo's cursor tours. */
+export const TOOL_PAGE_ID = T.page;
+
+/** Only the serving face listens: a Tool already framing a page never
+ *  scans, but the terminal face would frame the reader's own loopback port. */
+const toolSession = (serving: boolean): DemoSession => ({
   command: "pnpm dev",
+  ...(serving ? { ports: [listening(5173, 6120)] } : {}),
   tool: true,
   data: PROMPT + "pnpm dev\r\n" + vite(5173, hmr("9:41:07 AM", "/src/panels/tablet.tsx"), hmr("9:41:22 AM", "/src/panels/mousetrap.tsx")),
 });
 
 const toolScene = (id: string, url?: string): DemoScene => ({
   workspaceId: `homepage-demo-tool-${id}`,
-  sessions: { [id]: toolSession() },
+  sessions: { [id]: toolSession(url !== undefined) },
   layout: {
     version: 1,
     tree: { root: { kind: "leaf", id } },
