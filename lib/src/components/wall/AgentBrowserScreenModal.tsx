@@ -20,7 +20,7 @@
  */
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { getPlatform } from '../../lib/platform';
-import { defaultBrowserViewportConfig, type BrowserViewportConfig, type BrowserViewportSetting } from 'dor-lib-common/browser-viewports';
+import { defaultBrowserViewportConfig, matchingBrowserViewportPreset, type BrowserViewportConfig, type BrowserViewportSetting } from 'dor-lib-common/browser-viewports';
 import { CheckIcon, XIcon } from '@phosphor-icons/react';
 import {
   MODAL_OVERLAY_INSET,
@@ -50,12 +50,6 @@ function formatDpr(value: number): string {
   return Number(value.toFixed(2)) === value ? value.toFixed(2) : String(value);
 }
 
-function matchingPreset(config: BrowserViewportConfig, setting: BrowserViewportSetting | undefined): string | undefined {
-  if (setting?.mode !== 'fixed') return undefined;
-  return Object.entries(config.viewports).find(([, size]) => size.width === setting.width
-    && size.height === setting.height && size.dpr === setting.dpr)?.[0];
-}
-
 export function AgentBrowserScreenModal({
   controller,
   label,
@@ -80,7 +74,7 @@ export function AgentBrowserScreenModal({
   // resize is landing, sync stays engaged even though the sizes differ.
   const [initialSetting] = useState(() => controller.viewportSetting?.());
   const builtins = defaultBrowserViewportConfig();
-  const initialPreset = matchingPreset(builtins, initialSetting);
+  const initialPreset = matchingBrowserViewportPreset(builtins, initialSetting);
   const initialTarget: Target = initialSetting?.mode === 'pane-sync' || initial?.syncEngaged ? 'sync'
     : 'fixed';
   // Seed the Fixed fields from the saved size, else a measured viewport that
@@ -102,7 +96,7 @@ export function AgentBrowserScreenModal({
       if (active && result.status === 'browser-config') {
         setConfig(result.config);
         if (!userEdited.current) {
-          const match = matchingPreset(result.config, initialSetting);
+          const match = matchingBrowserViewportPreset(result.config, initialSetting);
           setPreset(match ?? '');
         } else {
           setPreset('');

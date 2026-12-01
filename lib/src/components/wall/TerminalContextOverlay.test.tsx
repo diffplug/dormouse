@@ -120,6 +120,23 @@ it('covers its source from the top, except for `!`, which keeps clear of the cur
   });
 });
 
+it('keeps a covered half on switching modes, and leaves it for room beside the source only once that fits', () => {
+  const wall = { x: 0, y: 0, width: 1200, height: 800 };
+  let placer: ContextPlacer | null = null;
+  withOverlay(wall, (root, _container, lath) => {
+    const render = (mode: ContextMode, source: typeof wall, multiPane: boolean) => {
+      act(() => root.render(<TerminalContextOverlay key="switch" context={{ id: 'source', keyboard: true }} mode={mode} tool={false}
+        wall={wall} source={source} multiPane={multiPane} lath={{ ...lath, setContextPlacer: (next: ContextPlacer | null) => { placer = next; } } as LathWallEngine} preferences={new Map()} />));
+      return placer!(new Map());
+    };
+    // `!` covers the bottom half of a lone pane; properties keep it, though they avoid below.
+    expect(render('aux', wall, false)?.side).toBe('bottom');
+    expect(render('properties', wall, false)?.side).toBe('bottom');
+    // Room beside appears: the covered half gives way.
+    expect(render('properties', { ...wall, width: 596 }, true)?.side).toBe('right');
+  });
+});
+
 it('opens properties above a source with room only below, though a remembered side was below', () => {
   const source = { x: 0, y: 0, width: 1200, height: 396 };
   withOverlay(source, (root, _container, lath) => {

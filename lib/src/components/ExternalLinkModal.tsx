@@ -126,7 +126,7 @@ export function ExternalLinkModal({
           <label className="flex items-center gap-2">
             Open with
             <select
-              aria-label="File viewer"
+              aria-label="Open with"
               value={selected}
               disabled={busy}
               onChange={event => onSelect?.(Number(event.target.value))}
