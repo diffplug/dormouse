@@ -99,8 +99,8 @@ function ServedRow({ served }: { served: Fixture['served'] }) {
     {served === null ? <span className="truncate text-muted">Not served by a terminal here</span>
       : 'count' in served ? <span className="truncate text-muted">{served.count} terminals listen on this port</span>
       : <>
-        <span className="min-w-0 truncate" title={`${served.label} · ${served.command} :${served.port} · ${served.surface}`}>{served.label} <span className="text-muted">{served.command} :{served.port} · {served.surface}</span></span>
-        <ContextAction label={`Focus ${served.surface}`} shortcut={KEYS.served} keyInLabel><TerminalIcon size={15} /><Mnemonic text="origin terminal" k={KEYS.served} /></ContextAction>
+        <span className="min-w-0 truncate" title={`${served.label} · ${served.command} :${served.port}`}>{served.label} <span className="text-muted">{served.command} :{served.port}</span></span>
+        <ContextAction label="Focus the origin terminal" shortcut={KEYS.served} keyInLabel><TerminalIcon size={15} /><Mnemonic text="origin terminal" k={KEYS.served} /></ContextAction>
       </>}
   </div>;
 }
