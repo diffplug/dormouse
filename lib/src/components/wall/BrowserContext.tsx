@@ -1,6 +1,6 @@
 import { useContext, useEffect, useState, useSyncExternalStore } from 'react';
 import { parseRenderMode } from 'dor-lib-common/browser-providers';
-import { defaultBrowserViewportConfig, matchingBrowserViewportPreset, PANE_SYNC_PRESET, resolveBrowserViewport, type BrowserViewportConfig } from 'dor-lib-common/browser-viewports';
+import { defaultBrowserViewportConfig, matchingBrowserViewportPreset, resolveBrowserViewport, type BrowserViewportConfig } from 'dor-lib-common/browser-viewports';
 import { getPlatform } from '../../lib/platform';
 import { writeTextOrThrow } from '../../lib/clipboard-write';
 import { getActivity, subscribeToActivity, toggleSessionTodo } from '../../lib/terminal-registry';
@@ -49,11 +49,7 @@ export function BrowserContext({ id, keyboard = false, closing, origin, title, p
   const size: BrowserContextSize | undefined = screencast && screen?.hostCapable ? {
     resize, preset, presets: config.viewports,
     custom: setting?.mode === 'fixed' && !preset ? setting : undefined,
-    // Off keeps the last Fixed size, else the configured default, else desktop.
-    onToggleResize: () => resize
-      ? screen.actions.applyViewportSetting?.(setting?.mode === 'fixed' ? setting
-        : resolveBrowserViewport(config, config.defaultViewport === PANE_SYNC_PRESET ? 'desktop' : config.defaultViewport))
-      : screen.actions.engageSync(),
+    onResize: () => screen.actions.engageSync(),
     onPreset: name => screen.actions.applyViewportSetting?.(resolveBrowserViewport(config, name)),
     onCustom: () => { context.close(); screen.actions.openModal(); },
   } : undefined;

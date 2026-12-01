@@ -1,10 +1,12 @@
-import type { ReactNode } from 'react';
-import { ArrowClockwiseIcon, ArrowLeftIcon, ArrowRightIcon, EyeIcon, LinkIcon, PlugIcon, SmileyXEyesIcon, TerminalIcon, TextTIcon } from '@phosphor-icons/react';
+import { useContext, type ReactNode } from 'react';
+import { ArrowClockwiseIcon, ArrowLeftIcon, ArrowRightIcon, ArrowsOutSimpleIcon, CaretDownIcon, EyeIcon, LinkIcon, PlugIcon, SmileyXEyesIcon, TerminalIcon, TextTIcon } from '@phosphor-icons/react';
 import type { FixedBrowserViewport } from 'dor-lib-common/browser-viewports';
-import { BROWSER_CONTEXT_KEYS, CONTEXT_KEYS, contextKey, Mnemonic } from './context-keys';
+import { BROWSER_CONTEXT_KEYS, CONTEXT_KEYS, contextKey, KeyHint, Mnemonic } from './context-keys';
+import { SUBTLE_ACTION_REST_COLOR_CLASS, SUBTLE_ACTION_WRAPPER_INTERACTION_CLASS } from '../design';
+import { WindowFocusedContext } from './wall-context';
 import { AgentRobotIcon } from './BrowserDisplayIcon';
 import type { RenderMode } from './agent-browser-screen';
-import { ContextAction, ContextCopyAction, ContextDiagnostic, ContextShell, COPY_CHECK, COPY_ICON, KeyedSwitch, PortLaunchActions, useContextAttempt, type PortMode, type TerminalContextViewProps } from './TerminalContextView';
+import { ACTION_BOX_CLASS, closedSelectKeyDown, ContextAction, ContextCopyAction, ContextDiagnostic, ContextShell, COPY_CHECK, COPY_ICON, KeyedSwitch, PortLaunchActions, useContextAttempt, type PortMode, type TerminalContextViewProps } from './TerminalContextView';
 
 /** A screencast's viewport: Resize with pane, or a Fixed size. */
 export interface BrowserContextSize {
@@ -14,7 +16,7 @@ export interface BrowserContextSize {
   presets: Record<string, FixedBrowserViewport>;
   /** The Fixed size when no preset matches it. */
   custom?: FixedBrowserViewport;
-  onToggleResize(): void | Promise<void>;
+  onResize(): void | Promise<void>;
   onPreset(name: string): void | Promise<void>;
   /** Opens the Display modal, which edits any size. */
   onCustom(): void;
@@ -100,16 +102,7 @@ export function BrowserContextView(p: BrowserContextViewProps) {
           <EyeIcon size={14} className={MARK} />
           <PortLaunchActions offered={p.offered} current={p.current} onPort={mode => attempt(async () => { await p.onDisplay(mode); close(); })} />
         </div>
-        {size && <div data-context-size className={ROW}>
-          <span className="w-3.5 shrink-0" />
-          <KeyedSwitch text="resize with pane" shortcut={K.resize} on={size.resize} onToggle={() => void attempt(size.onToggleResize)} label="Resize with pane" />
-          {!size.resize && <select aria-label="Fixed size" {...contextKey(K.size)} value={size.preset ?? CUSTOM}
-            onChange={event => { if (event.target.value === CUSTOM) size.onCustom(); else void attempt(() => size.onPreset(event.target.value)); }}
-            className="h-6 min-w-0 flex-1 rounded border border-input-border bg-input-bg px-1 text-foreground">
-            {Object.entries(size.presets).map(([name, { width, height }]) => <option key={name} value={name}>{name} {width} × {height}</option>)}
-            <option value={CUSTOM}>{size.custom ? `${size.custom.width} × ${size.custom.height}` : 'custom…'}</option>
-          </select>}
-        </div>}
+        {size && <SizeRow size={size} attempt={attempt} />}
         <div data-context-agent className={ROW}>
           {p.agentCommand ? <>
             <AgentRobotIcon size={14} className={MARK} />
@@ -127,3 +120,30 @@ export function BrowserContextView(p: BrowserContextViewProps) {
 }
 
 const CUSTOM = 'custom';
+/** The presets offered by name, each with its key; any other size is in the list after them. */
+const NAMED_SIZES = [['desktop', BROWSER_CONTEXT_KEYS.desktop], ['phone', BROWSER_CONTEXT_KEYS.phone]] as const;
+const dimensions = ({ width, height }: FixedBrowserViewport) => `${width} × ${height}`;
+
+function SizeRow({ size, attempt }: { size: BrowserContextSize; attempt(action: () => void | Promise<void>): Promise<boolean> }) {
+  const focused = useContext(WindowFocusedContext);
+  const K = BROWSER_CONTEXT_KEYS;
+  const named = NAMED_SIZES.filter(([name]) => name in size.presets);
+  const isNamed = (name: string | undefined) => named.some(([candidate]) => candidate === name);
+  // The size shown now when no button names it: another preset, or a custom one.
+  const other = size.resize ? null : size.preset && !isNamed(size.preset) ? size.preset : size.custom ? dimensions(size.custom) : null;
+  const choose = (name: string) => void attempt(() => size.onPreset(name));
+  return <div data-context-size className={ROW}>
+    <ArrowsOutSimpleIcon size={14} className={MARK} />
+    {named.map(([name, key]) => <ContextAction key={name} label={`${name} ${dimensions(size.presets[name])}`} pressed={!size.resize && size.preset === name} shortcut={key} keyInLabel onClick={() => choose(name)}><Mnemonic text={name} k={key} /></ContextAction>)}
+    <ContextAction label="Resize with pane" pressed={size.resize} shortcut={K.resize} keyInLabel onClick={() => void attempt(size.onResize)}><Mnemonic text="resize with pane" k={K.resize} /></ContextAction>
+    <span className={`relative ${ACTION_BOX_CLASS} ${SUBTLE_ACTION_REST_COLOR_CLASS} ${focused ? SUBTLE_ACTION_WRAPPER_INTERACTION_CLASS : ''} ${other ? 'bg-current/10' : ''}`}>
+      <span className="whitespace-nowrap">{other ?? 'more…'}</span><CaretDownIcon size={10} weight="fill" /><KeyHint k={K.size} />
+      <select aria-label="Other sizes" title="Other sizes" {...contextKey(K.size)} value="" className="absolute inset-0 cursor-pointer appearance-none opacity-0"
+        onKeyDown={closedSelectKeyDown} onChange={event => { if (event.target.value === CUSTOM) size.onCustom(); else choose(event.target.value); }}>
+        <option value="">Other sizes</option>
+        {Object.entries(size.presets).filter(([name]) => !isNamed(name)).map(([name, viewport]) => <option key={name} value={name}>{name} {dimensions(viewport)}</option>)}
+        <option value={CUSTOM}>custom…</option>
+      </select>
+    </span>
+  </div>;
+}

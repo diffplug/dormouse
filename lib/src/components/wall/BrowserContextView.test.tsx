@@ -82,16 +82,21 @@ it('keeps a failed display choice open with its reason', async () => {
   expect(props.onClose).not.toHaveBeenCalled();
 });
 
-it('sizes a screencast with the pane, or at a preset, and leaves any other size to the Display modal', async () => {
-  const size = { resize: false, preset: 'laptop', presets: { desktop: { width: 1440, height: 900 }, laptop: { width: 1280, height: 800 } }, onToggleResize: vi.fn(), onPreset: vi.fn(), onCustom: vi.fn() };
+it('sizes a screencast at desktop, phone, or with the pane, the other presets in a list, and any other size in the Display modal', async () => {
+  const size = { resize: false, preset: 'laptop', presets: { desktop: { width: 1440, height: 900 }, laptop: { width: 1280, height: 800 }, phone: { width: 390, height: 844 } }, onResize: vi.fn(), onPreset: vi.fn(), onCustom: vi.fn() };
   props.size = size;
+  props.shortcuts = true;
   render();
-  const select = container.querySelector<HTMLSelectElement>('select[aria-label="Fixed size"]')!;
-  expect(select.value).toBe('laptop');
-  await act(async () => { select.value = 'desktop'; select.dispatchEvent(new Event('change', { bubbles: true })); });
-  expect(size.onPreset).toHaveBeenCalledWith('desktop');
+  const row = container.querySelector('[data-context-size]')!;
+  expect([...row.querySelectorAll('button')].map(b => [b.textContent, b.getAttribute('aria-pressed')])).toEqual([['[d]esktop', 'false'], ['[p]hone', 'false'], ['resi[z]e with pane', 'false']]);
+  // A preset without a button shows where the list opens.
+  expect(row.textContent).toContain('laptop');
+  await press('p');
+  expect(size.onPreset).toHaveBeenCalledWith('phone');
+  await press('z');
+  expect(size.onResize).toHaveBeenCalledOnce();
+  const select = row.querySelector<HTMLSelectElement>('select[aria-label="Other sizes"]')!;
+  expect([...select.options].map(option => option.value)).toEqual(['', 'laptop', 'custom']);
   await act(async () => { select.value = 'custom'; select.dispatchEvent(new Event('change', { bubbles: true })); });
   expect(size.onCustom).toHaveBeenCalledOnce();
-  await act(async () => { container.querySelector<HTMLButtonElement>('[role="switch"][aria-label^="Resize with pane"]')!.click(); });
-  expect(size.onToggleResize).toHaveBeenCalledOnce();
 });

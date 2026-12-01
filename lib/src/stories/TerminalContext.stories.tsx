@@ -142,7 +142,7 @@ function TerminalContextStory({ initialScenario = 'fresh', initialMode = 'proper
 }
 
 const meta = {
-  title: 'Prototypes/Terminal context',
+  title: 'Components/Terminal context',
   component: TerminalContextStory,
   parameters: { layout: 'fullscreen' },
   args: { initialScenario: 'fresh' },

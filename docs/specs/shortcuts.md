@@ -110,7 +110,7 @@ Live as the terminal context's are.
 | `o` | Focus the origin terminal |
 | `1`–`6` | Display actions shown, in row order |
 | `+` | Show overflowed display actions |
-| `z` / `v` | Resize with pane / choose a Fixed size |
+| `d` / `p` / `z` / `v` | Desktop / phone / Resize with pane / the other sizes |
 | `a` | Copy the command that drives the browser |
 | `t` | Toggle TODO |
 | `←` `→` `↑` `↓` | Place the context |

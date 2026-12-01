@@ -15,8 +15,8 @@ import { placeTerminalContext, type ContextSide } from '../components/wall/termi
 type Fixture = Pick<BrowserContextViewProps, 'title' | 'url' | 'served' | 'current' | 'offered' | 'size' | 'agentCommand' | 'todo'> & { label: string; resize?: boolean };
 
 const focus = () => {};
-const PRESETS = { desktop: { width: 1440, height: 900 }, laptop: { width: 1280, height: 800 }, tablet: { width: 768, height: 1024 } };
-const sizing = (resize: boolean, preset = 'desktop'): BrowserContextViewProps['size'] => ({ resize, preset, presets: PRESETS, onToggleResize: () => {}, onPreset: () => {}, onCustom: () => {} });
+const PRESETS = { desktop: { width: 1440, height: 900 }, laptop: { width: 1280, height: 800 }, tablet: { width: 768, height: 1024 }, phone: { width: 390, height: 844 } };
+const sizing = (resize: boolean, preset = 'desktop'): BrowserContextViewProps['size'] => ({ resize, preset, presets: PRESETS, onResize: () => {}, onPreset: () => {}, onCustom: () => {} });
 const AUTOMATED = ['agent-browser-screencast', 'agent-browser-popout', 'playwright-screencast', 'playwright-popout'] as const;
 const ALL = [...AUTOMATED, 'iframe', 'webview'] as const;
 const NO_IFRAME = [...AUTOMATED, 'webview'] as const;
@@ -95,7 +95,7 @@ function BrowserContextStory({ initialScenario = 'webviewDev', shortcuts = false
 }
 
 const meta = {
-  title: 'Prototypes/Browser context',
+  title: 'Components/Browser context',
   component: BrowserContextStory,
   parameters: { layout: 'fullscreen' },
   args: { initialScenario: 'webviewDev' },
