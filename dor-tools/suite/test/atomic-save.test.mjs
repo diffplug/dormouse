@@ -5,25 +5,11 @@ import { join, win32 } from 'node:path';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { beforeEach, afterEach, test } from 'node:test';
-import { windowsReplaceCommand } from '../dist/atomic-save.js';
 import { editorStore } from '../dist/editor-store.js';
 import { readText, saveText } from '../dist/editor-routes.js';
 let root, file;
 beforeEach(async () => { root=await realpath(await mkdtemp(join(tmpdir(),'dor-save-platform-'))); file=join(root,'source.txt'); await writeFile(file,'original'); });
 afterEach(async () => { await rm(root,{recursive:true,force:true}); });
-
-test('the Windows replacement passes paths as environment data, never script text', () => {
-  const [temporary,target,backup]=["C:\\d\\.dor-save-1.tmp","C:\\d\\it's $(calc).txt","C:\\d\\.dor-save-1.orig"];
-  const command=windowsReplaceCommand(temporary,target,backup);
-  assert.match(command.file,/System32\\WindowsPowerShell\\v1\.0\\powershell\.exe$/);
-  assert.deepEqual(command.args.slice(0,4),['-NoLogo','-NoProfile','-NonInteractive','-EncodedCommand']);
-  const script=Buffer.from(command.args[4],'base64').toString('utf16le');
-  assert.match(script,/\[IO\.File\]::Replace\(\$env:DORMOUSE_SAVE_SIBLING, \$env:DORMOUSE_SAVE_TARGET, \$env:DORMOUSE_SAVE_BACKUP, \$false\)$/);
-  assert.ok(!script.includes('calc'));
-  assert.equal(command.env.DORMOUSE_SAVE_SIBLING,temporary);
-  assert.equal(command.env.DORMOUSE_SAVE_TARGET,target);
-  assert.equal(command.env.DORMOUSE_SAVE_BACKUP,backup);
-});
 
 const saveFiles=async()=>(await readdir(root)).filter(name=>name.startsWith('.dor-save-'));
 

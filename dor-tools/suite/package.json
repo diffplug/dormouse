@@ -14,7 +14,7 @@
     }
   },
   "scripts": {
-    "prebuild": "pnpm --filter @dor-tools/api run build",
+    "prebuild": "pnpm --filter @dor-tools/api --filter @dor-tools/scaffold run build",
     "build": "tsc -p tsconfig.json && tsc -p tsconfig.viewer.json && node scripts/build.mjs",
     "test": "pnpm run build && node --test test/*.test.mjs"
   },
@@ -24,6 +24,7 @@
     "@lezer/highlight": "^1.2.5",
     "@mdxeditor/editor": "4.5.0",
     "@dor-tools/api": "workspace:*",
+    "@dor-tools/scaffold": "workspace:*",
     "ignore": "7.0.17",
     "lexical": "0.48.0",
     "mermaid": "11.17.2",

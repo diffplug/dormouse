@@ -6,7 +6,7 @@ const SCOPE = '/playground-fs/';
 const ASSETS = '/builtin-viewer/';
 const TIMEOUT_MS = 5000;
 /** A save poll's own limit, past the viewer's 20 s hold (`HOLD_MS` in
- * dor-tools/suite/src/host-save.ts), which answers it empty first. */
+ * dor-tools/scaffold/src/host-save.ts), which answers it empty first. */
 const POLL_TIMEOUT_MS = 25000;
 /** How often a held save poll checks that its page is still there. */
 const PAGE_CHECK_MS = 1000;

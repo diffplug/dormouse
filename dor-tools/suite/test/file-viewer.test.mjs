@@ -11,7 +11,7 @@ import { setImmediate } from 'node:timers/promises';
 import { parseToolAnnounce } from '@dor-tools/api/osc';
 import { startFileViewer } from '../dist/file-viewer.js';
 import { startFolderViewer } from '../dist/folder-viewer.js';
-import { viewerAnnouncement } from '../dist/viewer-http.js';
+import { toolAnnouncement } from '@dor-tools/scaffold/shared';
 import { builtinHandler, fileViewerFormat, viewerTitle } from '../dist/file-viewer-format.js';
 
 let root;
@@ -77,7 +77,7 @@ test('editor saves require same-origin POST and a matching revision, and serve o
 
 test('an editable viewer announces save; a view-only file and the folder viewer refuse it', async () => {
   const text = await start('notes.txt', 'text\n');
-  assert.equal(parseToolAnnounce(viewerAnnouncement(text, text.target).split('\x1b]367;')[1].slice(0, -1)).save, text.path.replace(/view$/, 'host-save'));
+  assert.equal(parseToolAnnounce(toolAnnouncement(text, viewerTitle(text.target)).split('\x1b]367;')[1].slice(0, -1)).save, text.path.replace(/view$/, 'host-save'));
   const html = await start('page.html', '<h1>hi</h1>');
   assert.equal(html.save, undefined);
   assert.equal((await post(html, html.path.replace(/file\/.*$/, 'host-save'), { v: 1 }, '')).status, 403);

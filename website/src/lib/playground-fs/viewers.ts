@@ -13,10 +13,9 @@ import {
 import { ERROR_CSP, errorViewerPage } from "@dor-tools/suite/error-viewer-page";
 import { builtinHandler, editableImageType, fileViewerFormat, VIEW_ERROR_ARGV, viewerTitle } from "@dor-tools/suite/file-viewer-format";
 import { FOLDER_BODY_LIMIT, FOLDER_CSP, folderViewerPage } from "@dor-tools/suite/folder-viewer-page";
-import { editorPages, HOST_SAVE_ROUTE, type EditorPages } from "@dor-tools/suite/host-save";
 import { imageEditability } from "@dor-tools/suite/image-editability";
 import { IMAGE_CSP, type SizeBound } from "@dor-tools/suite/image-format";
-import { HttpError, mediaType, parseJsonBody, pathSegments, viewerHeaders } from "@dor-tools/suite/viewer-http";
+import { HOST_SAVE_ROUTE, HttpError, mediaType, parseJsonBody, pathSegments, responseHeaders, savePages, type SavePages } from "@dor-tools/scaffold/shared";
 import { openSequence, parseToolSaveReply, stateSequence, toolSaveReply } from "@dor-tools/api/osc";
 import { toolSaveResult, type ToolSaveRequest, type ToolSaveResult } from "dormouse-lib/lib/platform/tool-types";
 import { instrumentHtml } from "dormouse-lib/host/iframe-proxy-rewrite";
@@ -48,7 +47,7 @@ export interface ViewerResponse {
 }
 
 type Viewer = { terminalId: string } & (
-  | { kind: "editor"; editor: EditorKind; root: string; routes: ReturnType<typeof editorRoutes>; pages: EditorPages }
+  | { kind: "editor"; editor: EditorKind; root: string; routes: ReturnType<typeof editorRoutes>; pages: SavePages }
   | { kind: "folder"; root: string; view?: unknown }
   | { kind: "error"; target: string; message: string }
 );
@@ -116,7 +115,7 @@ export class PlaygroundViewers {
     // The HTML, media, and view-only image routes are not served here.
     if (!editor) return new Error("the playground's file viewer shows only text and the PNG and JPEG files the image editor opens");
     const root = parentOf(target);
-    const pages = editorPages((dirty) => this.write(terminalId, stateSequence({ dirty })));
+    const pages = savePages((dirty) => this.write(terminalId, stateSequence({ dirty })));
     // A Markdown page's reading position, which its `dor` run asks for and writes as it stops.
     const reading = editor === "markdown" ? {} : undefined;
     const routes = editorRoutes({
@@ -174,7 +173,7 @@ export class PlaygroundViewers {
     }
     // A Blob copies the bytes once, so a stored file's bytes never leave the window.
     const body = typeof answer.body === "string" ? answer.body : new Blob([answer.body as Uint8Array<ArrayBuffer>]);
-    return { status: answer.status, body, headers: { ...viewerHeaders(CSP[viewer.kind]), "Content-Type": answer.type, ...answer.headers } };
+    return { status: answer.status, body, headers: { ...responseHeaders(CSP[viewer.kind]), "Content-Type": answer.type, ...answer.headers } };
   }
 
   /** The editor's own routes (`editorRoutes`), then the Markdown editor's images. */

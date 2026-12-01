@@ -2,6 +2,7 @@ packages:
   - dor
   - dor-lib-common
   - dor-tools/api
+  - dor-tools/scaffold
   - dor-tools/suite
   - hosted
   - lib

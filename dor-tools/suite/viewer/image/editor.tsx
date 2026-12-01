@@ -10,7 +10,7 @@ import { Icon, type IconName } from './icons';
 import type { ImageLoad, LoadedImage } from './io';
 import { contrast, fontSize } from './objects';
 import { createRaster, toHex } from './pixels';
-import { pageTheme, subscribeTheme } from '../page-theme';
+import { pageTheme, subscribeTheme } from '@dor-tools/scaffold/page';
 import './image.css';
 
 export interface ImageEditorHandle {

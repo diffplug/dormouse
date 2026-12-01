@@ -70,9 +70,10 @@ A Tool can also tell Dormouse things while it runs, by printing short escape seq
 | Package | Folder | What it is |
 |---|---|---|
 | `@dor-tools/api` | [`api/`](api/README.md) | The Tool protocol (OSC 367), for Tools and for the hosts that run them. No runtime dependencies. |
-| `@dor-tools/suite` | [`suite/`](suite/README.md) | The file, code, and folder Tools that Dormouse bundles as `builtin:file`, `builtin:code`, and `builtin:folder`. |
+| `@dor-tools/scaffold` | [`scaffold/`](scaffold/README.md) | Helpers for building a Tool on `api`: the loopback server under a capability URL, the save relay, the page's theme. Depends only on `api`. |
+| `@dor-tools/suite` | [`suite/`](suite/README.md) | The file, code, and folder Tools that Dormouse bundles as `builtin:file`, `builtin:code`, and `builtin:folder`, built on `scaffold`. |
 
-A third layer between them, helpers for building a Tool, is planned and not here yet. Neither package is published to npm yet.
+Each builds on the one above it. None is published to npm yet.
 
 ## Build
 
@@ -87,4 +88,4 @@ Each package's `test` script builds it and runs its tests.
 
 ## License
 
-[MIT](LICENSE), covering both packages.
+[MIT](LICENSE), covering every package.

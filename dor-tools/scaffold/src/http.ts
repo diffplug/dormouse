@@ -1,7 +1,21 @@
-/** The browser-safe half of the viewer servers (`viewer-server.ts`): what
- * the website playground's virtual viewers share with them. */
+/** The browser-safe half of the Tool server (`server.ts`): what the website
+ * playground's virtual viewers share with it. */
 import { serveSequence } from '@dor-tools/api/osc';
-import { CONTROLS, viewerTitle } from './file-viewer-format.js';
+
+/** C0, DEL, and C1 controls. */
+export const CONTROLS = /[\x00-\x1f\x7f-\x9f]/;
+
+/**
+ * True for a path opening with two separators in either spelling: a UNC share
+ * (`\\host\share`, `//host/share`) or a device path (`\\?\`, `\\.\`), which
+ * Windows reaches on another machine or past its own path normalization;
+ * even a `stat` of one reaches that machine. Also for the NT namespace's
+ * `\??\`, in which libuv reads back a link to a device path it does not
+ * rewrite as a drive or share path.
+ */
+export function isUncOrDevicePath(path: string): boolean {
+  return /^(?:[\\/]{2}|[\\/]\?\?[\\/])/.test(path);
+}
 
 const HTML_ESCAPES: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 
@@ -24,8 +38,8 @@ export async function parseJsonBody(type: string, limit: number, read: (limit: n
   try { return JSON.parse(new TextDecoder('utf-8', { ignoreBOM: true }).decode(bytes)); } catch { throw new HttpError(400); }
 }
 
-/** The headers every viewer response carries, under its page's `csp`. */
-export function viewerHeaders(csp: string): Record<string, string> {
+/** The headers every Tool server response carries, under its page's `csp`. */
+export function responseHeaders(csp: string): Record<string, string> {
   return {
     'Cache-Control': 'no-store',
     'Referrer-Policy': 'no-referrer',
@@ -44,10 +58,12 @@ export function pathSegments(path: string, { strict = false } = {}): string[] | 
   return refused ? null : parts;
 }
 
-/** What a `dor __view-*` entry prints for its caller: an OSC 2 title naming
- * `target` and the OSC 367 `serve` announcement, with the viewer's `save` path
- * when it has one, declaring `dehydrate` when the viewer emits its state on the
- * graceful-stop signal. */
-export function viewerAnnouncement(viewer: { port: number; path: string; save?: string }, target: string, { dehydrate = false } = {}): string {
-  return `\x1b]2;${viewerTitle(target)}\x07${serveSequence({ port: viewer.port, path: viewer.path, save: viewer.save, dehydrate: dehydrate || undefined })}`;
+/** What a Tool prints for its caller: an OSC 2 `title`, when it has one, with
+ * its controls dropped, since a file name can carry an OSC terminator, then the
+ * OSC 367 `serve` announcement, with the Tool's `save` path when it has one,
+ * declaring `dehydrate` when the Tool emits its state on the graceful-stop
+ * signal. */
+export function toolAnnouncement(tool: { port: number; path: string; save?: string }, title?: string, { dehydrate = false } = {}): string {
+  const osc2 = title === undefined ? '' : `\x1b]2;${Array.from(title).filter(c => !CONTROLS.test(c)).join('')}\x07`;
+  return `${osc2}${serveSequence({ port: tool.port, path: tool.path, save: tool.save, dehydrate: dehydrate || undefined })}`;
 }

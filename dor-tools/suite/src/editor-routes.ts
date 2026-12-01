@@ -3,7 +3,7 @@
  * files, Markdown editor, Image editor): one route table per editor kind, over
  * an `EditorStore` that owns every filesystem check. Browser-safe. */
 import { editorPage, imagePage, markdownPage } from './editor-page.js';
-import { CONTROLS, editableImageType, type FileFormat } from './file-viewer-format.js';
+import { editableImageType, type FileFormat } from './file-viewer-format.js';
 import type { Editability } from './image-editability.js';
 import { defaultDisplayWidth } from './image-resolution.js';
 import {
@@ -11,9 +11,8 @@ import {
   PASTE_EXHAUSTED_MESSAGE, pastedImageExtension, pastedImageName, type SizeBound, VERSION_HEADER,
 } from './image-format.js';
 import { parse, postprocess, preprocess } from 'micromark';
-import { HttpError, parseJsonBody, pathSegments } from './viewer-http.js';
+import { CONTROLS, HttpError, parseJsonBody, pathSegments, SAVE_POLL_ROUTE, type SavePages } from '@dor-tools/scaffold/shared';
 import { markdownLink } from './markdown-links.js';
-import { SAVE_POLL_ROUTE, type EditorPages } from './host-save.js';
 import { readDehydrated, validToolFragment } from '@dor-tools/api/osc';
 
 export const TEXT_BOUND: SizeBound = { limit: 8 * 1024 * 1024, message: 'Text files are limited to 8 MiB.' };
@@ -294,7 +293,7 @@ export function editorRoutes({ kind, file, name, store, pages, openLink, reading
   file: StorePath;
   name: string;
   store: EditorStore;
-  pages: EditorPages;
+  pages: SavePages;
   /** Sends the link's `open`; false when it names a heading in this document, the page's own to scroll. */
   openLink?(link: { path: string; fragment?: string }, disposition: 'current' | 'other'): boolean;
   reading?: Reading;

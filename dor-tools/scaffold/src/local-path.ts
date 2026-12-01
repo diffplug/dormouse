@@ -14,7 +14,7 @@
 import type { Stats } from 'node:fs';
 import { lstat, readlink, realpath } from 'node:fs/promises';
 import nodePath from 'node:path';
-import { isUncOrDevicePath } from './file-viewer-format.js';
+import { isUncOrDevicePath } from './http.js';
 
 /** Links followed before giving up, as `ELOOP` does. */
 const MAX_LINKS = 40;

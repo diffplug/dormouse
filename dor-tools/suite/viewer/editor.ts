@@ -17,7 +17,7 @@ import 'monaco-editor/languages/definitions/markdown/register';
 import 'monaco-editor/languages/definitions/ini/register';
 import 'monaco-editor/languages/definitions/dockerfile/register';
 import { documentSession, stateLabel, textSource } from './document-session';
-import { pageTheme } from './page-theme';
+import { pageTheme } from '@dor-tools/scaffold/page';
 import { installTooltips } from './tooltip';
 import './editor.css';
 

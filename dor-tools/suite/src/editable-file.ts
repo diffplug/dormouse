@@ -2,9 +2,8 @@ import { constants } from 'node:fs';
 import { open, unlink, type FileHandle } from 'node:fs/promises';
 import { createHash, randomBytes } from 'node:crypto';
 import { dirname, join } from 'node:path';
-import { localRealpath, NonLocalPathError } from './local-path.js';
-import type { SaveFileOperations } from './atomic-save.js';
-import { HttpError } from './viewer-server.js';
+import { localRealpath, NonLocalPathError, type SaveFileOperations } from '@dor-tools/scaffold/server';
+import { HttpError } from '@dor-tools/scaffold/shared';
 import { PATH_CHANGED_MESSAGE, STALE_MESSAGE } from './editor-routes.js';
 import type { SizeBound } from './image-format.js';
 

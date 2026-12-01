@@ -24,6 +24,7 @@ export const WORKSPACE_SOURCES = {
   'dor-lib-common': 'dor-lib-common/src',
   '@dor-tools/suite': 'dor-tools/suite/src',
   '@dor-tools/api': 'dor-tools/api/src',
+  '@dor-tools/scaffold': 'dor-tools/scaffold/src',
   'remote-lib-common': 'remote-lib-common/src',
 };
 

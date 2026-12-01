@@ -812,7 +812,8 @@
     {
       "unit": "builtin-a",
       "rules": [
-        "^dor-tools/suite/"
+        "^dor-tools/suite/",
+        "^dor-tools/scaffold/"
       ],
       "tests": null,
       "specs": [
