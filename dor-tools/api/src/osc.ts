@@ -269,21 +269,27 @@ export function readDehydrated<T = unknown>(value: string | undefined): T | null
 /** The query parameter a host adds to the first load of a Tool run's page
  *  when it holds a state for that run. */
 export const REHYDRATE_PARAM = 'rehydrate';
+/** The longest encoded `REHYDRATE_PARAM` value a host appends: past it the run
+ *  starts from its arguments, as a request line near Node's 16 KiB header
+ *  limit is refused. */
+export const REHYDRATE_PARAM_LIMIT = 8192;
 
 /** What a host opens for the first load of a run it holds a state for: `url`
  *  with `REHYDRATE_PARAM` carrying the JSON `{"v":1,"state":…}` (the
  *  `dehydrate` `payload` the Tool wrote), plus `"fragment"` when a link named a
  *  heading, or `{"v":1,"fragment":"…"}` alone; appended to an existing query,
  *  before any hash. `url` unchanged when it holds neither (a payload that is
- *  not a JSON object is none). */
+ *  not a JSON object is none), or the encoded value passes
+ *  `REHYDRATE_PARAM_LIMIT`. */
 export function rehydrateUrl(url: string, { payload, fragment }: { payload?: string; fragment?: string }): string {
   let record: Record<string, unknown> | null = null;
   try { const parsed: unknown = payload === undefined ? null : JSON.parse(payload); if (isRecord(parsed)) record = parsed; } catch { /* none */ }
   if (!record && fragment === undefined) return url;
   record ??= { v: 1 };
-  const value = JSON.stringify({ ...record, ...fragment !== undefined && { fragment } });
+  const value = encodeURIComponent(JSON.stringify({ ...record, ...fragment !== undefined && { fragment } }));
+  if (value.length > REHYDRATE_PARAM_LIMIT) return url;
   const target = new URL(url);
-  target.search = `${target.search ? `${target.search}&` : '?'}${REHYDRATE_PARAM}=${encodeURIComponent(value)}`;
+  target.search = `${target.search ? `${target.search}&` : '?'}${REHYDRATE_PARAM}=${value}`;
   return target.href;
 }
 

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { dehydrateSequence, DEHYDRATE_ENV, openSequence, parseToolAnnounce, parseToolDehydrate, parseToolOpen, parseToolSaveReply, parseToolState, readDehydrated, REHYDRATE_PARAM, rehydrateUrl, serveSequence, withoutRehydrateParam, stateSequence, TOOL_PAYLOAD_LIMIT, TOOL_SAVE_REPLY_LIMIT, toolSaveReply } from '../dist/osc.js';
+import { dehydrateSequence, DEHYDRATE_ENV, openSequence, parseToolAnnounce, parseToolDehydrate, parseToolOpen, parseToolSaveReply, parseToolState, readDehydrated, REHYDRATE_PARAM, REHYDRATE_PARAM_LIMIT, rehydrateUrl, serveSequence, withoutRehydrateParam, stateSequence, TOOL_PAYLOAD_LIMIT, TOOL_SAVE_REPLY_LIMIT, toolSaveReply } from '../dist/osc.js';
 
 const serve = payload => `serve;${JSON.stringify(payload)}`;
 /** What a host's parser receives: the sequence without `ESC ] 367 ;` and its terminator. */
@@ -300,6 +300,16 @@ describe('rehydrateUrl', () => {
     const url = rehydrateUrl('http://127.0.0.1:5/cap/view?a=%20b+c#top', { fragment: 'h' });
     assert.match(url, /^http:\/\/127\.0\.0\.1:5\/cap\/view\?a=%20b\+c&rehydrate=[^&#]+#top$/);
     assert.deepEqual(held(url), { v: 1, fragment: 'h' });
+  });
+  test('drops a state whose encoded value passes the limit, keeping one exactly at it', () => {
+    // `{"v":1,"state":"…"}` encodes to 40 characters around the state.
+    const at = JSON.stringify({ v: 1, state: 'a'.repeat(REHYDRATE_PARAM_LIMIT - 40) });
+    const appended = rehydrateUrl('http://127.0.0.1:5/x', { payload: at });
+    assert.equal(new URL(appended).search.length, '?rehydrate='.length + REHYDRATE_PARAM_LIMIT);
+    assert.deepEqual(held(appended), JSON.parse(at));
+    const over = JSON.stringify({ v: 1, state: 'a'.repeat(REHYDRATE_PARAM_LIMIT - 39) });
+    assert.equal(rehydrateUrl('http://127.0.0.1:5/x', { payload: over }), 'http://127.0.0.1:5/x');
+    assert.equal(REHYDRATE_PARAM_LIMIT, 8192);
   });
   test('leaves the URL alone when it holds nothing usable', () => {
     for (const held of [{}, { payload: 'not json' }, { payload: '[1]' }]) {
