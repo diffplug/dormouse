@@ -5,7 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
 import * as api from "./api";
-import type { Enrollment } from "./enrollment";
+import { takeEnrollment, type Enrollment } from "./enrollment";
 import type { BillingSummary } from "../server/billing-summary";
 import type { CheckoutIntent } from "./billing";
 import { presentedLines } from "../server/disclosure";
@@ -116,13 +116,16 @@ async function approve() {
   await submit();
 }
 
-it("email sign-in retains the enrollment and submits its code and purpose", async () => {
-  await mount(ENROLLMENT);
+it("email sign-in retains the enrollment and submits its code, and approving forgets it", async () => {
+  history.replaceState(null, "", "/enroll#7kqm-x4td");
+  await mount(takeEnrollment());
+  expect(sessionStorage.length).toBe(1);
   await signIn();
   expect(location.pathname).toBe("/enroll");
   expect(container.querySelector("h1")?.textContent).toBe("Enroll remote control");
   await approve();
-  expect(api.approveEnrollment).toHaveBeenCalledWith("7KQM-X4TD", "remote", "47");
+  // A link with no purpose leaves it for the server's default, remote control.
+  expect(api.approveEnrollment).toHaveBeenCalledWith("7KQM-X4TD", undefined, "47");
   expect(sessionStorage.length).toBe(0);
 });
 

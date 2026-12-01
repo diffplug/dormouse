@@ -32,6 +32,7 @@ import {
 import { ConfirmDigits } from "./ConfirmDigits";
 import { HostedShell } from "./HostedShell";
 import { NoPlanOffer } from "./NoPlanOffer";
+import { ProviderIcon } from "./ProviderIcon";
 import { PLAN_NAMES } from "../../website/src/lib/hosted-pricing.ts";
 import type { BillingSummary } from "../server/billing-summary";
 import { Checkout } from "./Checkout";
@@ -51,6 +52,9 @@ function computerName(burrowId: string, computers: Computer[] | null): string {
 }
 /** A computer's id in the shape the app draws a minimized Pane: a door. */
 const DOOR_CLASS = `${DOOR_SHAPE_CLASS} ml-1.5 inline-flex items-center justify-center border-b border-[var(--color-text)]/30 bg-[var(--color-text)]/[0.12] px-2.5`;
+
+// The mark sits at the button's start, so the names centre on one axis.
+const PROVIDER_BUTTON_CLASS = `${siteButton({ tone: "neutral" })} relative px-12`;
 
 /** A state already in words, ticked as the plan cards tick theirs. */
 function Ticked({ children }: { children: string }) {
@@ -394,7 +398,7 @@ export function HostedPage({
                   </p>
                   {session.user.email && (
                     <div className={ROW_CLASS}>
-                      <span>Email code</span>
+                      <span className="flex items-center gap-3"><ProviderIcon provider="email" />Email code</span>
                       <Ticked>Available</Ticked>
                     </div>
                   )}
@@ -404,7 +408,7 @@ export function HostedPage({
                     );
                     return (
                       <div className={ROW_CLASS} key={provider}>
-                        <span>{providerNames[provider]}</span>
+                        <span className="flex items-center gap-3"><ProviderIcon provider={provider} />{providerNames[provider]}</span>
                         {linked ? (
                           <Ticked>Connected</Ticked>
                         ) : (
@@ -598,6 +602,34 @@ export function HostedPage({
               </>
             ) : (
               <>
+                {/* Waiting for an emailed code, the page asks for that code alone; Change email goes back. */}
+                {enabled.length > 0 && !enterCode && (
+                  <>
+                    <section aria-label="Sign in with a provider" className="flex flex-col gap-2">
+                      {enabled.map((provider) => (
+                        <button
+                          key={provider}
+                          className={PROVIDER_BUTTON_CLASS}
+                          disabled={!!busy}
+                          onClick={() =>
+                            void act(provider, () => {
+                              noteContinued();
+                              return social(provider, false);
+                            })
+                          }
+                        >
+                          <ProviderIcon provider={provider} className="absolute left-4" />
+                          {busy === provider ? "Opening…" : `Continue with ${providerNames[provider]}`}
+                        </button>
+                      ))}
+                    </section>
+                    <div className={`my-6 flex items-center gap-3 text-sm ${MUTED_TEXT_CLASS}`} aria-hidden="true">
+                      <span className="h-px flex-1 bg-[var(--color-text)]/15" />
+                      or
+                      <span className="h-px flex-1 bg-[var(--color-text)]/15" />
+                    </div>
+                  </>
+                )}
                 <form onSubmit={submit}>
                   <label htmlFor="email" className={LABEL_CLASS}>Email address</label>
                   <input
@@ -679,32 +711,7 @@ export function HostedPage({
                     )}
                   </div>
                 </form>
-                {enabled.length > 0 && (
-                  <section
-                    aria-label="Other sign-in methods"
-                    className="mt-8 mb-6 grid grid-cols-2 gap-2"
-                  >
-                    <p className={`col-span-full mb-1 text-sm ${MUTED_TEXT_CLASS}`}>Or continue with</p>
-                    {enabled.map((provider) => (
-                      <button
-                        key={provider}
-                        className={BUTTON_CLASS}
-                        disabled={!!busy}
-                        onClick={() =>
-                          void act(provider, () => {
-                            noteContinued();
-                            return social(provider, false);
-                          })
-                        }
-                      >
-                        {busy === provider
-                          ? "Opening…"
-                          : providerNames[provider]}
-                      </button>
-                    ))}
-                  </section>
-                )}
-                <p className={HELP_CLASS}>
+                <p className={`mt-8 ${HELP_CLASS}`}>
                   By continuing, you agree to the{" "}
                   <a
                     href="https://dormouse.sh/terms/"
@@ -725,17 +732,10 @@ export function HostedPage({
                   </a>
                   .
                 </p>
-                {enrolling && enabled.length > 0 ? (
-                  <p className={HELP_CLASS}>
-                    Signing in with a provider leaves this page. Afterwards,
-                    open the link from Dormouse again.
-                  </p>
-                ) : (
-                  <p className={HELP_CLASS}>
-                    Already have an account? Use your existing sign-in method,
-                    then connect other providers from your account.
-                  </p>
-                )}
+                <p className={HELP_CLASS}>
+                  Already have an account? Use your existing sign-in method,
+                  then connect other providers from your account.
+                </p>
                 {!enrolling && view !== "checkout" && (
                   <p className={FOOTNOTE_CLASS}>
                     Natural Voice and remote control are not available yet.

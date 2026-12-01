@@ -154,7 +154,7 @@ Implementation evidence: `hosted/src/index.css`, `hosted/src/classes.ts`, `hoste
 
 ## Colors
 
-Every color is a shared variable from `lib/src/site/site.css`, repainted per theme by `docsTokensFor`; Hosted adds no color of its own.
+Every color is a shared variable from `lib/src/site/site.css`, repainted per theme by `docsTokensFor`; Hosted adds no color of its own. The one exception is the Google and Microsoft sign-in marks, drawn in their owners' colors as their brand rules require; GitHub's and Apple's take the text color.
 
 ### Primary
 
@@ -187,14 +187,14 @@ Every color is a shared variable from `lib/src/site/site.css`, repainted per the
 - **Body** (1rem): reading text, text buttons, and every field.
 - **Action** (display, 1rem): every `siteButton`.
 - **Label** (display, 0.875rem, muted): field labels and definition terms.
-- **Detail** (body, 0.875rem): footnotes, row details, the door, the footer, "Or continue with".
+- **Detail** (body, 0.875rem): footnotes, row details, the door, the footer, the "or" between sign-in methods.
 - **Confirm digits** (display, 40px, 0.15em tracking, centered): the two enrollment digits, sized to compare at a glance against Dormouse's.
 
 **The One Weight Rule.** Hierarchy comes from size and face, never weight: only 400 ships.
 
 ## Layout
 
-A full-height shell (`min-h-svh`) offsets the fixed `SiteHeader` (`pt-16 md:pt-20`) and stacks main and footer. Main is one column capped at 33rem with 1.5rem gutters, 3rem above and 4rem below. The heading sits 0.75rem over the intro, which holds 2.5rem beneath it. Sections after the first take `SECTION_CLASS`; the enrollment, sign-in form, and provider blocks skip it. Provider sign-in buttons share a two-column grid with a 0.5rem gap. Long ids, emails, and errors wrap anywhere rather than truncate; `body` holds at 280px.
+A full-height shell (`min-h-svh`) offsets the fixed `SiteHeader` (`pt-16 md:pt-20`) and stacks main and footer. Main is one column capped at 33rem with 1.5rem gutters, 3rem above and 4rem below. The heading sits 0.75rem over the intro, which holds 2.5rem beneath it. Sections after the first take `SECTION_CLASS`; the enrollment, sign-in form, and provider blocks skip it. Provider sign-in buttons stack full width with a 0.5rem gap, above a rule reading "or" and the email form. Long ids, emails, and errors wrap anywhere rather than truncate; `body` holds at 280px.
 
 The header passes `title="Hosted"` beside the wordmark, absolute dormouse.sh links, and `DOCS_HEADER_STYLE`. Playground and Download set `hideOnMobile`, so below `md` only Docs and GitHub remain, leaving room for "Hosted"; the nav steps its own type down at `sm` and 360px.
 
@@ -213,6 +213,7 @@ Controls and fields carry `rounded-md`; notices and the dialog `rounded-xl` from
 - **Site header:** shared `SiteHeader`; see Layout for what Hosted passes it.
 - **Primary button** (`PRIMARY_CLASS`, `ACTION_CLASS` plus top margin): full-width accent outline, 48px, underlined on hover; also drawn on the subscribe link. Busy actions swap the label for progress text.
 - **Secondary button** (`siteButton` neutral, fit): a 30% foreground outline, 44px; hover turns border and label to the accent. The dialog's confirming action is the accent tone at fit size. Disabled is 50% opacity.
+- **Provider button** (`siteButton` neutral, full): the provider's mark pinned at the start, "Continue with" and its name centered. The account's sign-in-method rows lead with the same mark.
 - **Text button:** `LINK_CLASS` at 44px tall, for inline retry and form options.
 - **Fields** (`INPUT_CLASS`, `LABEL_CLASS`, `HELP_CLASS` in `hosted/src/classes.ts`): a labelled `FIELD_CLASS` field, 48px, 16px text; focus turns the border to the accent.
 - **Notice:** `CARD_CLASS` with `role="status"`; the failed variant is `CARD_BASE_CLASS` edged and lettered in the bad color. Errors outside a notice are plain bad text with `role="alert"` and an inline retry.
