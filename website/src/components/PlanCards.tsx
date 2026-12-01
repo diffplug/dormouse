@@ -323,7 +323,7 @@ function FoundingCard({ tier, cohort, buy }: { tier: Tier; cohort: Cohort; buy: 
       name="Founding"
       // The live count reads into the price beside it: "63 of 100 seats left at $100 $50 /year".
       above={
-        <p className="font-display text-lg leading-snug text-balance">
+        <p className="font-display text-base leading-snug text-balance">
           {cohort.seatsLeft !== null
             ? `${cohort.seatsLeft} of ${FOUNDING_COHORT_SIZE} seats left at`
             : "Your price, locked"}
