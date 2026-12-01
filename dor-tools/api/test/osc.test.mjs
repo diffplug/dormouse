@@ -293,6 +293,9 @@ describe('rehydrateUrl', () => {
     assert.match(url, /^http:\/\/127\.0\.0\.1:5\/cap\/view\?rehydrate=[^&#]+$/);
     assert.deepEqual(held(url), { v: 1, state: { mode: 'source', top: 12 }, fragment: 'set up' });
     assert.deepEqual(held(rehydrateUrl('http://127.0.0.1:5/', { fragment: 'h' })), { v: 1, fragment: 'h' });
+    // A stop that kept nothing hands back only the heading.
+    assert.deepEqual(held(rehydrateUrl('http://127.0.0.1:5/', { payload: '{"v":1,"state":false}', fragment: 'h' })), { v: 1, fragment: 'h' });
+    assert.deepEqual(held(rehydrateUrl('http://127.0.0.1:5/', { payload: '{"v":1,"state":0}' })), { v: 1, state: 0 });
     assert.deepEqual(held(rehydrateUrl('http://127.0.0.1:5/', { payload })), { v: 1, state: { mode: 'source', top: 12 } });
   });
   test('appends to an existing query with &, before a hash, leaving the query as spelled', () => {
@@ -311,7 +314,7 @@ describe('rehydrateUrl', () => {
     assert.equal(REHYDRATE_PARAM_LIMIT, 8192);
   });
   test('leaves the URL alone when it holds nothing usable', () => {
-    for (const held of [{}, { payload: 'not json' }, { payload: '[1]' }]) {
+    for (const held of [{}, { payload: 'not json' }, { payload: '[1]' }, { payload: '{"v":1,"state":false}' }]) {
       assert.equal(rehydrateUrl('http://127.0.0.1:5/x', held), 'http://127.0.0.1:5/x', JSON.stringify(held));
     }
   });

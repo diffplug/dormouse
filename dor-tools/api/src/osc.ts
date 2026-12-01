@@ -276,11 +276,11 @@ export const REHYDRATE_PARAM_LIMIT = 8192;
  *  `dehydrate` `payload` the Tool wrote), plus `"fragment"` when a link named a
  *  heading, or `{"v":1,"fragment":"…"}` alone; appended to an existing query,
  *  before any hash. `url` unchanged when it holds neither (a payload that is
- *  not a JSON object is none), or the encoded value passes
- *  `REHYDRATE_PARAM_LIMIT`. */
+ *  not a JSON object, or whose state is `false`, a stop that kept nothing, is
+ *  none), or the encoded value passes `REHYDRATE_PARAM_LIMIT`. */
 export function rehydrateUrl(url: string, { payload, fragment }: { payload?: string; fragment?: string }): string {
   let record: Record<string, unknown> | null = null;
-  try { const parsed: unknown = payload === undefined ? null : JSON.parse(payload); if (isRecord(parsed)) record = parsed; } catch { /* none */ }
+  try { const parsed: unknown = payload === undefined ? null : JSON.parse(payload); if (isRecord(parsed) && parsed.state !== false) record = parsed; } catch { /* none */ }
   if (!record && fragment === undefined) return url;
   record ??= { v: 1 };
   const value = encodeURIComponent(JSON.stringify({ ...record, ...fragment !== undefined && { fragment } }));
