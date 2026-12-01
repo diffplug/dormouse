@@ -31,7 +31,6 @@ const {
   CHECKOUT_PAGE,
   FOUNDING_COHORTS_CLOSED,
   FOUNDING_COHORT_SIZE,
-  FOUNDING_LADDER,
   HOSTED_MONTHLY,
   HOSTED_YEARLY,
   LIST_ANNUAL,
@@ -213,22 +212,12 @@ const mountCohort = (body: unknown) =>
   });
 
 describe("the founding card's live half", () => {
-  it("fills in the seats left after hydration, with the next step's price and the seats drawn", async () => {
+  it("fills in the seats left after hydration, and draws them", async () => {
     const el = await mountCohort({ cohort: FOUNDING_COHORTS_CLOSED, seatsLeft: 73 });
-    expect(el.textContent).toContain(
-      `73 of ${FOUNDING_COHORT_SIZE} seats left at $${foundingTier().price}, then $${FOUNDING_LADDER[FOUNDING_COHORTS_CLOSED + 1]}`,
-    );
+    expect(el.textContent).toContain(`73 of ${FOUNDING_COHORT_SIZE} seats left at $${foundingTier().price}`);
     const seats = [...(el.querySelector(`[aria-label="${FOUNDING_COHORT_SIZE - 73} of ${FOUNDING_COHORT_SIZE} seats sold"]`)?.children ?? [])];
     expect(seats).toHaveLength(FOUNDING_COHORT_SIZE);
     expect(seats.filter((seat) => seat.className.includes("--docs-accent"))).toHaveLength(FOUNDING_COHORT_SIZE - 73);
-  });
-
-  it("prerenders the price ladder with today's step marked, and no seat map", () => {
-    const markup = renderToString(<Hosted />);
-    expect(markup).not.toContain("seats sold");
-    const ladder = new DOMParser().parseFromString(markup, "text/html").querySelector('[aria-label="Founding price by cohort"]')!;
-    expect(ladder.querySelector('[aria-current="step"]')?.textContent).toContain(String(foundingTier().price));
-    expect(ladder.querySelectorAll("li")).toHaveLength(FOUNDING_LADDER.length + 1);
   });
 
   it("shows no seats for a cohort other than the one whose price it prerendered", async () => {

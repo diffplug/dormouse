@@ -19,10 +19,8 @@ import {
 import type { Cohort, Founder, Founders } from "../lib/hosted-cohorts";
 import {
   FOUNDING_COHORT_SIZE,
-  FOUNDING_LADDER,
   HOSTED_MONTHLY,
   HOSTED_YEARLY,
-  LIST_ANNUAL,
   YEARLY_SAVING,
   foundingTier,
   type Tier,
@@ -302,13 +300,12 @@ function HostedCard({ to, buy }: { to: SiteLink; buy: Buy }) {
  * count in words. Live only: absent until the endpoint answers for this
  * cohort, as the count is.
  */
-function SeatMap({ seatsLeft, price, next }: { seatsLeft: number; price: number; next: number }) {
+function SeatMap({ seatsLeft, price }: { seatsLeft: number; price: number }) {
   const sold = FOUNDING_COHORT_SIZE - seatsLeft;
   return (
     <div className="mt-4">
-      <p className="leading-snug">
+      <p className="leading-snug text-balance">
         <span className="font-display text-2xl">{seatsLeft}</span> of {FOUNDING_COHORT_SIZE} seats left at ${price}
-        <span className={CARD_MUTED_TEXT_CLASS}>, then ${next}</span>
       </p>
       <div
         role="img"
@@ -326,36 +323,7 @@ function SeatMap({ seatsLeft, price, next }: { seatsLeft: number; price: number;
   );
 }
 
-/**
- * Every founding price, today's marked: the ladder climbs a step per cohort
- * and stops at list, where founding closes. Prerendered, so the card says
- * where the price is going even when the live seats cannot load.
- */
-function PriceLadder({ price }: { price: number }) {
-  return (
-    <ol aria-label="Founding price by cohort" className="mt-4 flex flex-wrap items-baseline gap-x-2 font-display text-sm">
-      {FOUNDING_LADDER.map((step, i) => (
-        <li
-          key={step}
-          aria-current={step === price ? "step" : undefined}
-          className={
-            step === price
-              ? `rounded border ${ACCENT_TEXT_CLASS} border-[var(--docs-accent)] px-1.5`
-              : step < price ? `line-through ${CARD_MUTED_TEXT_CLASS}` : CARD_MUTED_TEXT_CLASS
-          }
-        >
-          {/* The currency once, as the chart's dates name the month once, so the row fits a narrow card. */}
-          {i === 0 ? "$" : ""}
-          {step}
-        </li>
-      ))}
-      <li className={CARD_MUTED_TEXT_CLASS}>→ ${LIST_ANNUAL}</li>
-    </ol>
-  );
-}
-
 function FoundingCard({ tier, cohort, buy }: { tier: Tier; cohort: Cohort; buy: Buy }) {
-  const next = FOUNDING_LADDER[FOUNDING_LADDER.indexOf(tier.price) + 1] ?? LIST_ANNUAL;
   return (
     <PlanCard
       name="Founding"
@@ -365,8 +333,7 @@ function FoundingCard({ tier, cohort, buy }: { tier: Tier; cohort: Cohort; buy: 
       action={<BuyButton tier={tier} label="Become a founder" buy={buy} />}
       footnote="30-day refund"
     >
-      {cohort.seatsLeft !== null ? <SeatMap seatsLeft={cohort.seatsLeft} price={tier.price} next={next} /> : null}
-      <PriceLadder price={tier.price} />
+      {cohort.seatsLeft !== null ? <SeatMap seatsLeft={cohort.seatsLeft} price={tier.price} /> : null}
       <FoundersRow founders={cohort.founders} />
       <Includes
         items={[
