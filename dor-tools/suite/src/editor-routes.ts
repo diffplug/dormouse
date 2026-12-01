@@ -81,9 +81,8 @@ function readMarkdownPosition(value: unknown): MarkdownPosition | null {
 export interface Reading { position?: MarkdownPosition; fragment?: string }
 
 /** What a run was handed, as its first page request's `rehydrate` parameter
- * (`rehydrateParam`) carries it: a reading position, and the heading a link
- * named. */
-export function readReading(value: string | undefined): Reading {
+ * carries it: a reading position, and the heading a link named. */
+function readReading(value: string | null): Reading {
   const position = readMarkdownPosition(readDehydrated(value));
   let fragment: unknown;
   try { fragment = value && JSON.parse(value).fragment; } catch { /* none */ }
@@ -303,7 +302,7 @@ export function editorRoutes({ kind, file, name, store, pages, openLink, reading
   const imageType = kind === 'image' ? editableImageType(file) : undefined;
   let saving = false;
   /** Whether the page has been asked for: only its first request carries what
-   * the host handed this run (`rehydrateParam`). */
+   * the host handed this run. */
   let viewed = false;
   /** One save at a time per editor. */
   const save = async <T>(write: () => Promise<T>): Promise<T> => {
@@ -373,7 +372,7 @@ export function editorRoutes({ kind, file, name, store, pages, openLink, reading
       return json(await save(() => saveText(store, file, text, version)));
     }
     if (route === 'view') {
-      if (!viewed && reading) Object.assign(reading, readReading(request.query.get(REHYDRATE_PARAM) ?? undefined));
+      if (!viewed && reading) Object.assign(reading, readReading(request.query.get(REHYDRATE_PARAM)));
       viewed = true;
       const page = kind === 'image' ? imagePage : kind === 'markdown' && await opensRich(store, file) ? markdownPage : editorPage;
       return { body: page(name), type: 'text/html; charset=utf-8' };

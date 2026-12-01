@@ -100,7 +100,6 @@ export type DorControlParams = {
   disposition?: unknown;
   fragment?: unknown;
   history?: unknown;
-  rehydrate?: unknown;
   destination?: unknown;
   focus?: unknown;
   dangerouslyDestroyIframePageState?: unknown;

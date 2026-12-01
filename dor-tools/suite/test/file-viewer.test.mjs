@@ -440,7 +440,7 @@ async function runViewer(file) {
   const dist = name => JSON.stringify(pathToFileURL(join(import.meta.dirname, '../dist', name)).href);
   const script = `const { runFileViewer } = await import(${dist('runtime.js')}); const { fileViewerFormat } = await import(${dist('file-viewer-format.js')});`
     + ` process.stdout.write(await runFileViewer(${JSON.stringify(file)}, fileViewerFormat));`;
-  const child = spawn(process.execPath, ['--input-type=module', '-e', script], { env: process.env, stdio: ['ignore', 'pipe', 'inherit'] });
+  const child = spawn(process.execPath, ['--input-type=module', '-e', script], { stdio: ['ignore', 'pipe', 'inherit'] });
   const run = { child, output: '', exited: once(child, 'exit') };
   child.stdout.on('data', chunk => { run.output += chunk; });
   while (!/\u001b]367;serve;[^\u0007]*\u0007/.test(run.output) && child.exitCode === null) await new Promise(resolve => setTimeout(resolve, 20));

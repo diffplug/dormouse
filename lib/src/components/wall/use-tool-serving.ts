@@ -55,7 +55,7 @@ function toolNameFromParams(params: Record<string, unknown>): string | null {
 export interface HeldToolState { payload?: string; fragment?: string }
 
 /** The state held for a Tool's next run, until that run's first serve spends it. */
-export function toolRehydrateFromParams(params: Record<string, unknown> | undefined): HeldToolState | null {
+function toolRehydrateFromParams(params: Record<string, unknown> | undefined): HeldToolState | null {
   const held = params?.toolRehydrate as { payload?: unknown; fragment?: unknown } | undefined;
   if (!held || typeof held !== 'object') return null;
   const payload = typeof held.payload === 'string' ? held.payload : undefined;

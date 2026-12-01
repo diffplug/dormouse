@@ -15,10 +15,9 @@ let base;
 beforeEach(async () => { base = await realpath(await mkdtemp(join(tmpdir(), 'dor-builtin-main-'))); });
 afterEach(async () => { await rm(base, { recursive: true, force: true }); });
 
-/** Runs `main` with `args` under `env` (no `dor` on `PATH` unless it names
- * one); resolves with its output once it announces. */
-async function announce(args, env = {}) {
-  const child = spawn(process.execPath, [main, ...args], { env: { ...process.env, PATH: join(base, 'no-bin'), ...env }, stdio: ['ignore', 'pipe', 'inherit'] });
+/** Runs `main` with `args`; resolves with its output once it announces. */
+async function announce(args) {
+  const child = spawn(process.execPath, [main, ...args], { stdio: ['ignore', 'pipe', 'inherit'] });
   const exited = once(child, 'exit');
   let output = '';
   const serve = await new Promise((resolve, reject) => {
@@ -57,20 +56,5 @@ test('wrong arguments print a usage line and exit non-zero', () => {
     assert.equal(result.status, 2);
     assert.equal(result.stdout, '');
     assert.match(result.stderr, /^usage: node dist\/main\.js <file\|code\|folder> <target>\n$/);
-  }
-});
-
-test('a Markdown file takes its state from its page\'s first request', { timeout: 20_000 }, async () => {
-  const target = join(base, 'notes.md');
-  await writeFile(target, '# Notes\n');
-  const url = ({ port, path }, route) => `http://127.0.0.1:${port}${path.replace(/view$/, route)}`;
-  for (const [query, expected] of [[`?rehydrate=${encodeURIComponent('{"v":1,"fragment":"setup"}')}`, { fragment: 'setup' }], ['', {}]]) {
-    const { child, exited, serve } = await announce(['file', target]);
-    try {
-      assert.equal((await fetch(url(serve, `view${query}`))).status, 200);
-      assert.deepEqual((await (await fetch(url(serve, 'source'))).json()).reading, expected);
-      child.kill('SIGINT');
-      await exited;
-    } finally { child.kill(); }
   }
 });

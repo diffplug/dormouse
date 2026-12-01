@@ -259,7 +259,7 @@ function escapeC1(raw: string): string {
 /** The state a rehydrated Tool's page was handed — pass its first request's
  * `REHYDRATE_PARAM` value — or null for none: a missing, malformed,
  * oversized, or unknown-version value means start from args alone, never fail. */
-export function readDehydrated<T = unknown>(value: string | undefined): T | null {
+export function readDehydrated<T = unknown>(value: string | null | undefined): T | null {
   return typeof value === 'string' ? dehydratedState(`dehydrate;${value}`) as T | null : null;
 }
 

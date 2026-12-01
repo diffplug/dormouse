@@ -47,13 +47,6 @@ ul{margin:0;padding:0;list-style:none}
 // `showIgnored`: shown by default (product decision, PR #835); the button only hides ignored rows — dotfiles always list.
 const SCRIPT = `(function () {
   'use strict';
-  // The viewer read the state the host handed this run from the first load;
-  // the address forgets it, as @dor-tools/scaffold's forgetRehydrateParam does.
-  (function () {
-    var url = new URL(location.href), parts = url.search.slice(1).split('&');
-    var kept = parts.filter(function (part) { return part.split('=', 1)[0] !== 'rehydrate'; });
-    if (kept.length !== parts.length) { url.search = kept.join('&'); history.replaceState(history.state, '', url.href); }
-  })();
   var tree = document.getElementById('tree');
   var show = document.getElementById('show');
   var showIgnored = true;

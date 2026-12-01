@@ -3,12 +3,12 @@ import { lstat, opendir } from 'node:fs/promises';
 import type { IncomingMessage } from 'node:http';
 import { dirname, join, relative, sep } from 'node:path';
 import ignore from 'ignore';
-import { dehydrateSequence, openSequence, readDehydrated, validToolOpenPath } from '@dor-tools/api/osc';
+import { dehydrateSequence, openSequence, readDehydrated, REHYDRATE_PARAM, validToolOpenPath } from '@dor-tools/api/osc';
 import { byDisplayOrder, FOLDER_BODY_LIMIT, FOLDER_CSP, folderViewerPage } from './folder-viewer-page.js';
 import { viewerAsset } from './viewer-assets.js';
 import { readUpTo } from './editable-file.js';
 import { announceTool, isInsideRoot, localRealpath, openRegularFile, readJsonBody, reply, resolveInside, startToolServer } from '@dor-tools/scaffold/server';
-import { HttpError, pathSegments, rehydrateParam } from '@dor-tools/scaffold/shared';
+import { HttpError, pathSegments } from '@dor-tools/scaffold/shared';
 import { viewerTitle } from './file-viewer-format.js';
 
 /** Entries one listing returns. */
@@ -110,14 +110,13 @@ export function folderDehydrateSequence(state: FolderViewState): string {
 
 /** One Tool process lists one canonical root, a directory at a time, and never
  * serves file contents, only its page and the shipped tooltip (`assets/`):
- * select and activate hand a path to `open`. Its view starts from `initial`,
- * else from the state the host handed its page's first request
- * (`rehydrateParam`), and follows what the page reports. */
+ * select and activate hand a path to `open`. Its view starts from the state
+ * the host handed its page's first request, and follows what the page reports. */
 export async function startFolderViewer(
   input: string,
-  { open, initial = null }: { open: FolderOpen; initial?: FolderViewState | null },
+  { open }: { open: FolderOpen },
 ): Promise<{ port: number; path: string; root: string; viewState(): FolderViewState | null; close(): Promise<void> }> {
-  let view = initial;
+  let view: FolderViewState | null = null;
   /** Whether the page has been asked for: only its first request carries what the host handed this run. */
   let served = false;
   const { path: root, stats } = await localRealpath(input);
@@ -222,7 +221,7 @@ export async function startFolderViewer(
       } else if (name === 'state') {
         reply(res, 200, JSON.stringify(view), 'application/json');
       } else if (name === '') {
-        if (!served) view = readFolderViewState(readDehydrated(rehydrateParam(req.url!))) ?? view;
+        if (!served) view = readFolderViewState(readDehydrated(url.searchParams.get(REHYDRATE_PARAM))) ?? view;
         served = true;
         reply(res, 200, page, 'text/html; charset=utf-8');
       } else if (name === 'list') {

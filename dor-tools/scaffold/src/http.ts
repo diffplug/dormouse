@@ -1,6 +1,6 @@
 /** The browser-safe half of the Tool server (`server.ts`): what the website
  * playground's virtual viewers share with it. */
-import { REHYDRATE_PARAM, serveSequence, withoutRehydrateParam } from '@dor-tools/api/osc';
+import { serveSequence } from '@dor-tools/api/osc';
 
 /** C0, DEL, and C1 controls. */
 export const CONTROLS = /[\x00-\x1f\x7f-\x9f]/;
@@ -56,23 +56,6 @@ export function pathSegments(path: string, { strict = false } = {}): string[] | 
   const refused = path.includes('\\') || (strict && CONTROLS.test(path))
     || parts.some(part => part === '.' || part === '..' || (strict && part === ''));
   return refused ? null : parts;
-}
-
-/** The state a host handed this run's page in its first load's request URL
- * (`REHYDRATE_PARAM`), decoded, for `readDehydrated`; undefined when absent.
- * A Tool reads it from its first page request alone: a reload, a renderer
- * change, or a second view of the page may load the same URL again. */
-export function rehydrateParam(url: string): string | undefined {
-  try { return new URL(url, 'http://localhost').searchParams.get(REHYDRATE_PARAM) ?? undefined; } catch { return undefined; }
-}
-
-/** In a page: drops `REHYDRATE_PARAM` from its own address, keeping the rest
- * of the query as spelled, so the URL a reload, the host's renderer, or a
- * copied link remembers no longer carries the state. Nothing outside a page. */
-export function forgetRehydrateParam(): void {
-  if (typeof location === 'undefined' || typeof history === 'undefined') return;
-  const url = withoutRehydrateParam(location.href);
-  if (url !== location.href) history.replaceState(history.state, '', url);
 }
 
 /** What a Tool prints for its caller: an OSC 2 `title`, when it has one, with

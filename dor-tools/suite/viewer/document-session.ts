@@ -1,4 +1,4 @@
-import { forgetRehydrateParam, pageId, SAVE_POLL_ROUTE } from '@dor-tools/scaffold/shared';
+import { pageId, SAVE_POLL_ROUTE } from '@dor-tools/scaffold/shared';
 
 /** What the page shows: whether a document is loaded, has unsaved edits, or is saving. */
 export interface DocumentState { loaded: boolean; dirty: boolean; saving: boolean }
@@ -111,9 +111,6 @@ export interface OpenDocument {
  * write the same document; navigation owns replacing the page. */
 export function documentSession<Mark, Content = string, Loaded = Content>(editor: DocumentEditor<Mark, Content, Loaded>,
   view: DocumentView, source: DocumentSource<Content, Loaded>): OpenDocument {
-  // The viewer read what the host handed this run from the page's first
-  // request; a reload must not hand it again.
-  forgetRehydrateParam();
   let version = '';
   let saved: { mark: Mark } | undefined;
   let saving: Promise<void> | null = null;

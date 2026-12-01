@@ -150,7 +150,7 @@ The `open` gate keys on the host's own launch (2026-10, after a security audit).
 
 The reported line is still compared, as a narrowing: without it, a launch the shell swallowed would stay armed until whatever start came next, a command the user typed included. The latch fails closed: a Tool that prints a second shell-integration start (a nested integrated shell) or a prompt sequence ends its own run's opens until its next launch. One window stays: output written between the host's write and the shell's report of that start, which only a process already writing to that terminal can produce, can take the start until the shell's own report ends it.
 
-A Tool reads the parameter from its first page request alone because no host can promise one load: a second host may keep the parameter in the URL it remembers, and even this one loads twice where React mounts a view twice. The built-ins move the state into their server's memory on that request, so whichever load survives reads it from the server, and their pages drop the parameter from their own address.
+A Tool reads the parameter from its first page request alone because no host can promise one load: a second host may keep the parameter in the URL it remembers, and even this one loads twice where React mounts a view twice. The built-ins move the state into their server's memory on that request, so whichever load survives reads it from the server.
 
 ## Closing unsaved Tools
 

@@ -43,8 +43,6 @@ type BrowserParamsLike = {
   toolScope?: unknown;
   /** Tool only: the approval this Surface is waiting on before it runs. */
   toolPending?: unknown;
-  /** Tool only: the first load of `url`, carrying the state held for the run. */
-  toolFirstLoad?: unknown;
   browserViewport?: unknown;
 };
 
@@ -338,12 +336,11 @@ export function toolBrowserLaunchParams(leafId: string, params: Record<string, u
   };
 }
 
-/** What a Tool renderer opens for its first load of `url`: the URL serving
- *  committed with the state held for the run (`toolFirstLoad`), when it is for
- *  `url`; else null, and `url` alone. The renderer clears it once loaded, so
- *  `params.url` and every later load stay bare. */
-export function toolFirstLoadUrl(params: unknown, url: string | undefined): string | null {
-  const first = asParams(params).toolFirstLoad;
+/** What a Tool renderer opens for its first load of `url`: `first`, the URL
+ *  serving committed with the state held for the run (`toolFirstLoad`), when
+ *  it is for `url`; else null, and `url` alone. The renderer clears it once
+ *  loaded, so `params.url` and every later load stay bare. */
+export function toolFirstLoadUrl(first: unknown, url: string | undefined): string | null {
   return typeof first === 'string' && url !== undefined && withoutRehydrateParam(first) === url ? first : null;
 }
 

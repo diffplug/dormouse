@@ -277,7 +277,7 @@ export class AgentBrowserSurfaceController {
   private initialStream: number | undefined;
   private paramsUrl: string | undefined;
   /** A Tool's `toolFirstLoad` until a launch opens it. */
-  private firstLoad: unknown;
+  private firstLoad: string | undefined;
   private paramsKey: string | null;
   private browserViewport: BrowserViewportSetting;
   private paramsViewportExplicit: boolean;
@@ -867,7 +867,7 @@ export class AgentBrowserSurfaceController {
     const url = this.launchUrl();
     // A Tool run's first open carries the state held for it, and only that open
     // (docs/specs/dor-tool.md -> Serving); spent once the browser is up.
-    const first = this.isTool ? toolFirstLoadUrl({ toolFirstLoad: this.firstLoad }, url) : null;
+    const first = toolFirstLoadUrl(this.firstLoad, url);
     const target = first ?? url;
     const session = this.launchSession;
     const headed = this.headed;

@@ -326,7 +326,7 @@ export function IframePanel({ id, title, params, parked, onReady }: PaneProps & 
     }
     // A Tool run's first load carries the state held for it, and only that load
     // (docs/specs/dor-tool.md -> Serving); spent once the frame has its source.
-    const firstLoad = isTool ? toolFirstLoadUrl(paramsRef.current, sourceUrl) : null;
+    const firstLoad = toolFirstLoadUrl(paramsRef.current?.toolFirstLoad, sourceUrl);
     const createProxy = getPlatform().createIframeProxyUrl;
     if (!createProxy) {
       setResolution({ kind: 'raw', src: firstLoad ?? sourceUrl });
