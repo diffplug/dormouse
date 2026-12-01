@@ -1,4 +1,4 @@
-import { browserLeafMeta, terminalLeafMeta } from "dormouse-lib/components/wall/lath-wall-engine";
+import { browserLeafMeta, terminalLeafMeta, toolLeafMeta } from "dormouse-lib/components/wall/lath-wall-engine";
 import { BOLD, DIM, OSC_COMMAND_START, OSC_PROMPT_END, OSC_PROMPT_START, RESET, fg, oscCommandLine, oscCwd } from "dormouse-lib/lib/ansi";
 import type { LathPersistedLayout } from "dormouse-lib/lib/lath/persistence";
 import type { OpenPort } from "dormouse-lib/lib/platform/types";
@@ -7,12 +7,16 @@ import { wrap } from "../../lib/wrap";
 import { YOUTUBE_MUSIC_VIDEO, youtubeEmbedUrl } from "../../lib/youtube";
 
 /**
- * What each homepage VS Code demo shows: its Sessions, how the Wall lays them
+ * What each homepage Wall demo shows: its Sessions, how the Wall lays them
  * out, and the terminal contexts a cursor tours. Each terminal's output is
  * written once on spawn; nothing plays.
  */
 
-export type SceneName = "video" | "agent" | "ports";
+/** The scenes a VS Code window shows. */
+export type VsCodeSceneName = "video" | "agent" | "ports";
+/** A Tool's two faces, which the Dor Tools demo stacks. */
+export type ToolSceneName = "toolPage" | "toolTerminal";
+export type SceneName = VsCodeSceneName | ToolSceneName;
 
 export interface DemoSession {
   command: string;
@@ -24,6 +28,11 @@ export interface DemoSession {
   title?: string;
   /** Marked TODO once it spawns. */
   todo?: boolean;
+  /** A Tool's run: seeded as launched before its Wall mounts, so the Tool's
+   *  serving poll finds it running from the first tick and keeps a seeded
+   *  page framed. Its `data` is printed without shell-integration marks,
+   *  which would start a second run and retire the page. */
+  tool?: boolean;
 }
 
 export interface DemoScene {
@@ -184,4 +193,48 @@ const PORTS: DemoScene = {
   contextTour: [P.web, P.api],
 };
 
-export const SCENES: Record<SceneName, DemoScene> = { video: VIDEO, agent: AGENT, ports: PORTS };
+// --- "Dor Tools": one Tool's two faces, each its own Wall, so the homepage can
+// stack the serving page over the terminal running its dev server. ---
+
+const T = {
+  page: "surface:6",
+  terminal: "surface:7",
+};
+
+/** The page the Tool serves: the comic, from the site's `public/`, on this
+ *  origin. Named in full, since the dev server answers its directory with the
+ *  app. This module loads only in the browser, with the Walls. */
+const TOOL_PAGE_URL = new URL("/demo-tool/index.html", location.origin).href;
+
+const toolParams = (url?: string) => ({
+  surfaceType: "tool",
+  command: "pnpm dev",
+  toolName: "Dor tools",
+  toolRender: "iframe",
+  toolPort: "auto",
+  ...(url ? { url } : {}),
+});
+
+const toolSession = (): DemoSession => ({
+  command: "pnpm dev",
+  tool: true,
+  data: PROMPT + "pnpm dev\r\n" + vite(5173, hmr("9:41:07 AM", "/src/panels/tablet.tsx"), hmr("9:41:22 AM", "/src/panels/mousetrap.tsx")),
+});
+
+const toolScene = (id: string, url?: string): DemoScene => ({
+  workspaceId: `homepage-demo-tool-${id}`,
+  sessions: { [id]: toolSession() },
+  layout: {
+    version: 1,
+    tree: { root: { kind: "leaf", id } },
+    leafMeta: { [id]: toolLeafMeta("Dor tools", toolParams(url)) },
+  },
+});
+
+export const SCENES: Record<SceneName, DemoScene> = {
+  video: VIDEO,
+  agent: AGENT,
+  ports: PORTS,
+  toolPage: toolScene(T.page, TOOL_PAGE_URL),
+  toolTerminal: toolScene(T.terminal),
+};
