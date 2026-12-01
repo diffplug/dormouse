@@ -175,6 +175,9 @@ const FOREIGN_TERMINAL_ENV = new RegExp(`^(?:${[
   'CLAUDECODE', 'CLAUDE_PID', 'CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_CODE_EXECPATH',
   'CLAUDE_CODE_SESSION_ID', 'CLAUDE_CODE_CHILD_SESSION', 'CLAUDE_CODE_SESSION_ATTENDED',
   'CLAUDE_CODE_MESSAGING_SOCKET', 'CLAUDE_CODE_MESSAGING_TOKEN',
+  // A launching terminal's Program Resume token: its reports would sign for
+  // that terminal, never this pane. The host issues each spawn its own.
+  'OSC7577_TOKEN',
 ].join('|')})$`);
 const FOREIGN_TERMINAL_ENV_WIN32 = new RegExp(FOREIGN_TERMINAL_ENV.source, 'i');
 
@@ -238,6 +241,10 @@ function withoutInternalDormouseEnv(env) {
   delete next.ELECTRON_NO_ATTACH_CONSOLE;
   return next;
 }
+
+// Every Program Resume token a host may issue: `RESUME_TOKEN_RE` in
+// lib/src/host/program-resume.ts, mirrored because this file loads no lib code.
+const RESUME_TOKEN_RE = /^[A-Za-z0-9_-]{22,64}$/;
 
 // `TOOL_PAYLOAD_LIMIT` in dor-tools-lib/src/osc.ts, which bounds the payload
 // the renderer captured; mirrored here because this file loads no lib code.
@@ -520,6 +527,8 @@ function resolveSpawnConfig(options, runtime = {}) {
   if (platform === 'darwin' && !childEnv.LANG && !childEnv.LC_ALL && !childEnv.LC_CTYPE) {
     childEnv.LANG = macLang(runtime.appleLocale, fsModule);
   }
+  // The host's token for this spawn alone; the filter above drops any other.
+  if (typeof options?.resumeToken === 'string' && RESUME_TOKEN_RE.test(options.resumeToken)) childEnv.OSC7577_TOKEN = options.resumeToken;
   const dehydrate = dehydrateEnv(options?.dehydrate);
   if (dehydrate !== null) childEnv.DORMOUSE_DEHYDRATE = dehydrate;
   // Every Windows pane, including PowerShell/cmd that later run wsl.
@@ -540,6 +549,7 @@ function resolveSpawnConfig(options, runtime = {}) {
 
 module.exports.resolveSpawnConfig = resolveSpawnConfig;
 module.exports.DEHYDRATE_LIMIT = DEHYDRATE_LIMIT;
+module.exports.RESUME_TOKEN_RE = RESUME_TOKEN_RE;
 module.exports.WSL_CLI_ENV = WSL_CLI_ENV;
 module.exports.withPrependedPath = withPrependedPath;
 module.exports.withoutAppImageEnv = withoutAppImageEnv;

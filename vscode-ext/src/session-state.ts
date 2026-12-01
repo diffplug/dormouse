@@ -9,6 +9,7 @@ import {
   DEFAULT_RECOVERY_WAIT_MS,
 } from '../../lib/src/host/recovery-capture';
 import { createRecoveryStore, type RecoveryStore } from '../../lib/src/host/recovery-store';
+import { createProgramResume } from '../../lib/src/host/program-resume';
 import { log } from './log';
 
 const SESSION_STATE_KEY = 'dormouse.session';
@@ -119,6 +120,16 @@ export async function refreshSavedSessionStateFromPtys(
  * restoring its own pane ids from its own saved state.
  */
 let store: RecoveryStore | null = null;
+
+/**
+ * Each spawn's `OSC7577_TOKEN`, and the agent command its reports name, kept in
+ * this activation's record as it changes (docs/compatible-agents.md -> "Program
+ * resume reports"). No PTY spawns before activation creates the store.
+ */
+export const programResume = createProgramResume({
+  onChange: (id, command) => store?.report(id, command),
+  log: { info: (message) => log.info(message) },
+});
 function recoveryStore(context: vscode.ExtensionContext): RecoveryStore {
   store ??= createRecoveryStore(
     recoveryDirectory(context),
@@ -194,6 +205,7 @@ export async function captureAgentRecoveryCommands(
     receivedChars: (id) => ptyManager.getScrollbackReceived(id),
     outputSince: (id, mark) => ptyManager.getScrollbackSince(id, mark),
     onCommand: (id, command) => recovery.record(id, command),
+    reported: (id) => programResume.command(id),
     log: { info: (message) => log.info(message), error: (message) => log.error(message) },
   }, { maxWaitMs });
   // Nothing to write here: the store persisted every command as it was found.

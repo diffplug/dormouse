@@ -147,6 +147,22 @@ describe('captureAgentRecovery', () => {
     }
   });
 
+  it('records a reported pane without pressing it', async () => {
+    const host = Object.assign(new FakePtys(['a', 'b']).onPress('b', 1, 80, `\r\n${CODEX_HINT}\r\n`), {
+      reported: (id: string) => (id === 'a' ? CLAUDE_HINT : null),
+    });
+    expect(await captureAgentRecovery(host)).toBe(2);
+    expect(host.presses[0]).toEqual(['b']);
+    expect(host.found).toEqual({ a: CLAUDE_HINT, b: CODEX_HINT });
+  });
+
+  it('presses nothing when every pane reported', async () => {
+    const host = Object.assign(new FakePtys(['a']), { reported: () => CLAUDE_HINT });
+    expect(await captureAgentRecovery(host)).toBe(1);
+    expect(host.presses).toEqual([]);
+    expect(host.found).toEqual({ a: CLAUDE_HINT });
+  });
+
   it('does not turn an unterminated hint into a command at the capture deadline', async () => {
     const host = new FakePtys(['a']).onPress('a', 1, 20, CODEX_HINT);
     expect(await captureAgentRecovery(host, { maxWaitMs: 200 })).toBe(0);

@@ -39,6 +39,9 @@ export type TerminalProtocolEvent =
   | { kind: 'response'; data: string }
   /** A valid `OSC 7501` report (`parseOsc7501`). Never a title candidate. */
   | { kind: 'programStatus'; report: ProgramReport }
+  /** An `OSC 7577` report's body, unverified: only the PTY's owner holds the
+   *  token that checks it (`lib/src/host/program-resume.ts`). */
+  | { kind: 'programResume'; body: string }
   /** RIS (`ESC c`) in ground text: left in the stream for xterm.js, surfaced
    *  because a full reset removes every program status record. */
   | { kind: 'terminalReset' }
@@ -131,7 +134,7 @@ const OSC99_SUPPORT_PAYLOAD = 'o=always:p=title,body';
 const OSC99_RESPONSE_ID_RE = /^[A-Za-z0-9_+.-]{1,64}$/;
 // Every OSC id `parseOsc` claims. Anything else is xterm.js's, which is what
 // lets an unterminated one stream instead of filling `pending`.
-const OSC_CONSUMED_IDS = new Set(['0', '2', '7', '9', '10', '11', '12', '50', '52', '99', '133', '367', '633', '777', '7501']);
+const OSC_CONSUMED_IDS = new Set(['0', '2', '7', '9', '10', '11', '12', '50', '52', '99', '133', '367', '633', '777', '7501', '7577']);
 // The OSC 1337 subcommands ImageAddon owns; every other 1337 is consumed.
 const OSC1337_FORWARDED = ['File=', 'MultipartFile=', 'FilePart=', 'FileEnd', 'ReportCellSize'] as const;
 const TERMINAL_BELL_EVENT: TerminalProtocolEvent = { kind: 'notification', notification: { source: 'BEL', title: 'Terminal bell', body: null } };
@@ -339,6 +342,12 @@ export class TerminalProtocolParser {
 
   private parseOsc(content: string, sequence: string): TerminalProtocolEvent[] | null {
     if (content === '7501' || content.startsWith('7501;')) return parseOsc7501(content, sequence);
+    // Consumed whole, valid or not: a report carries a program's command line.
+    if (content === '7577') return [];
+    if (content.startsWith('7577;')) {
+      const body = content.slice('7577;'.length);
+      return body.length <= OSC7577_BODY_LIMIT ? [{ kind: 'programResume', body }] : [];
+    }
     if (content === '7' || content.startsWith('7;')) return parseOsc7(content, this.localHost);
     if (content === '9' || content.startsWith('9;')) return this.parseOsc9(content);
     if (content === '133' || content.startsWith('133;')) return parseOsc133(content);
@@ -966,6 +975,9 @@ function parseOsc52(content: string): TerminalProtocolEvent[] {
   return text ? [{ kind: 'clipboardOffer', text }] : [];
 }
 
+/** The longest `OSC 7577` body surfaced, and all `lib/src/host/program-resume.ts` reads. */
+export const OSC7577_BODY_LIMIT = 4096;
+
 // OSC 7501, Program Status Protocol 0.4 (superlogical.com/rex/docs/build/program-status).
 const OSC7501_SEQUENCE_LIMIT = 4096; // bytes, OSC through ST
 const OSC7501_KEY_LIMIT = 16;
@@ -977,8 +989,9 @@ const OSC7501_SEGMENT_LIMIT = 32;
 const OSC7501_TEXT_LIMITS = { title: [256, 192], msg: [2732, 2048] } as const;
 /** Code points of `title` or `msg` kept: what UI shows, and what every realm is sent per record. */
 const OSC7501_KEPT_TEXT_LIMIT = 256;
-const OSC7501_KEY_RE = /^[a-z]+$/;
-const OSC7501_VALUE_RE = /^[A-Za-z0-9_.,+/=-]*$/;
+/** The pair grammar, which OSC 7577 shares. */
+export const OSC7501_KEY_RE = /^[a-z]+$/;
+export const OSC7501_VALUE_RE = /^[A-Za-z0-9_.,+/=-]*$/;
 const OSC7501_NAME_RE = /^[A-Za-z0-9_.+-]+$/;
 const OSC7501_STATES = new Set<string>(['idle', 'working', 'done', 'blocked', 'error', 'clear']);
 const OSC7501_KINDS = new Set<string>(['permission', 'question', 'auth']);
@@ -989,6 +1002,20 @@ const OSC7501_CONTROL_RE = /[\x00-\x1f\x7f-\x9f]/;
 const OSC7501_PROBE_RESPONSE = '\x1b]7501;?:states=idle,working,done,blocked,error:kinds=permission,question,auth\x1b\\';
 const STRICT_UTF8_DECODER = new TextDecoder('utf-8', { fatal: true });
 const UTF8_ENCODER = new TextEncoder();
+
+/** Strict base64 decoded as strict UTF-8, or null when either fails, the
+ *  bytes exceed `maxBytes`, or the text carries a control character. */
+export function decodeReportText(encoded: string, maxBytes = Infinity): string | null {
+  const bytes = decodeBase64Strict(encoded);
+  if (bytes === null || bytes.length > maxBytes) return null;
+  let text: string;
+  try {
+    text = STRICT_UTF8_DECODER.decode(bytes);
+  } catch {
+    return null;
+  }
+  return OSC7501_CONTROL_RE.test(text) ? null : text;
+}
 
 /**
  * `OSC 7501 ; key=value(:key=value)* ST`, a program's status report, or the
@@ -1063,15 +1090,8 @@ function osc7501Id(raw: string): string | null {
 function osc7501Text(encoded: string, [encodedLimit, decodedLimit]: readonly [number, number]): string | null | undefined {
   if (encoded === '') return null;
   if (encoded.length > encodedLimit) return undefined;
-  const bytes = decodeBase64Strict(encoded);
-  if (bytes === null || bytes.length > decodedLimit) return undefined;
-  let text: string;
-  try {
-    text = STRICT_UTF8_DECODER.decode(bytes);
-  } catch {
-    return undefined;
-  }
-  if (OSC7501_CONTROL_RE.test(text)) return undefined;
+  const text = decodeReportText(encoded, decodedLimit);
+  if (text === null) return undefined;
   return truncateText(text.replace(DIRECTION_CONTROLS, ''), OSC7501_KEPT_TEXT_LIMIT) || null;
 }
 

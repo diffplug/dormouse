@@ -124,6 +124,9 @@ export interface RecoveryHost {
   outputSince(id: string, mark: number): string;
   /** A detected invocation, handed over the moment it is found. */
   onCommand(id: string, command: string): void;
+  /** The agent command a pane's running program reported over `OSC 7577`
+   *  (`ProgramResume.command`), or null. Such a pane is never pressed. */
+  reported?(id: string): string | null;
   now?(): number;
   sleep?(ms: number): Promise<void>;
   log?: RecoveryLog;
@@ -172,10 +175,24 @@ export async function captureAgentRecovery(
   const started = now();
 
   const wanted = options.ids ? new Set(options.ids) : null;
-  const liveIds = host.liveIds().filter((id) => wanted === null || wanted.has(id));
+  const targets = host.liveIds().filter((id) => wanted === null || wanted.has(id));
+  // A reported command needs no interrupt: it is recorded first, and the pane
+  // is left out of every press.
+  const liveIds: string[] = [];
+  let reportedCount = 0;
+  for (const id of targets) {
+    const command = host.reported?.(id) ?? null;
+    if (command === null) {
+      liveIds.push(id);
+      continue;
+    }
+    reportedCount++;
+    log.info(`[recovery]   ${id} -> ${command} (reported)`);
+    host.onCommand(id, command);
+  }
   if (liveIds.length === 0) {
-    log.info('[recovery] no live PTYs to interrupt');
-    return 0;
+    if (reportedCount === 0) log.info('[recovery] no live PTYs to interrupt');
+    return reportedCount;
   }
 
   for (const id of liveIds) {
@@ -319,5 +336,5 @@ export async function captureAgentRecovery(
     const after = host.receivedChars(id) - (startMark.get(id) ?? 0);
     log.info(`[recovery]   no hint from ${id}: +${after} bytes since interrupt, asked=${asked.has(id)}, presses=${presses.get(id)}`);
   }
-  return found;
+  return found + reportedCount;
 }
