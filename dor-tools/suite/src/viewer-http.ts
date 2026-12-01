@@ -1,6 +1,6 @@
 /** The browser-safe half of the viewer servers (`viewer-server.ts`): what
  * the website playground's virtual viewers share with them. */
-import { serveSequence } from 'dor-tools-lib/osc';
+import { serveSequence } from 'dor-tools-api/osc';
 import { CONTROLS, viewerTitle } from './file-viewer-format.js';
 
 const HTML_ESCAPES: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };

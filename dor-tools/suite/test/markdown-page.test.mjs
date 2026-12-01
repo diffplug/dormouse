@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import { build } from 'esbuild';
 import { JSDOM, VirtualConsole } from 'jsdom';
-import { workspaceSourceAliases } from '../../scripts/workspace-sources.mjs';
+import { workspaceSourceAliases } from '../../../scripts/workspace-sources.mjs';
 import { markdownPage } from '../dist/editor-page.js';
 import { mayHoldIndentedCode, parsesIndentedCode } from '../dist/editor-routes.js';
 

@@ -1,7 +1,7 @@
 /** A PNG codec in plain TypeScript, so a save keeps every pixel's straight
  * (unpremultiplied) RGBA exactly and the source's color metadata verbatim,
  * which a round trip through a 2D canvas does not
- * (docs/specs/dor-tools-builtin.md -> Image editor). It decodes every
+ * (docs/specs/dor-tools-suite.md -> Image editor). It decodes every
  * standard PNG; 16-bit samples round to 8 bits. It encodes 8-bit RGB, or RGBA
  * when any pixel is not opaque. No DOM, so Node tests load it. */
 import { ascii, isPng, latin1, PNG_SIGNATURE } from '../../src/image-format';

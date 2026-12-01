@@ -5,7 +5,7 @@
  * own writes in memory, so a page refresh drops them.
  */
 
-import { byDisplayOrder } from "dor-tools-builtin/folder-viewer-page";
+import { byDisplayOrder } from "dor-tools-suite/folder-viewer-page";
 
 export const HOME = "/home/demo";
 

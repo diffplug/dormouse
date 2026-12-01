@@ -1,5 +1,5 @@
 /** The editor routes the Node file viewer (`file-viewer.ts`) and the website
- * playground's viewers both answer (docs/specs/dor-tools-builtin.md -> Editing
+ * playground's viewers both answer (docs/specs/dor-tools-suite.md -> Editing
  * files, Markdown editor, Image editor): one route table per editor kind, over
  * an `EditorStore` that owns every filesystem check. Browser-safe. */
 import { editorPage, imagePage, markdownPage } from './editor-page.js';
@@ -14,7 +14,7 @@ import { parse, postprocess, preprocess } from 'micromark';
 import { HttpError, parseJsonBody, pathSegments } from './viewer-http.js';
 import { markdownLink } from './markdown-links.js';
 import { SAVE_POLL_ROUTE, type EditorPages } from './host-save.js';
-import { readDehydrated, validToolFragment } from 'dor-tools-lib/osc';
+import { readDehydrated, validToolFragment } from 'dor-tools-api/osc';
 
 export const TEXT_BOUND: SizeBound = { limit: 8 * 1024 * 1024, message: 'Text files are limited to 8 MiB.' };
 /** The longest Markdown text, in UTF-16 units, that `markdownEditing` parses:
@@ -263,7 +263,7 @@ export function parsesIndentedCode(text: string): boolean {
 /** Which editor a Markdown document opens in: the rich one, unless it holds an
  * indented code block (`indented`), or is too long to parse and the scan finds
  * a line that may start one (`large`), when it opens as source
- * (docs/specs/dor-tools-builtin.md -> Markdown editor). */
+ * (docs/specs/dor-tools-suite.md -> Markdown editor). */
 export function markdownEditing(text: string, findIndentedCode = parsesIndentedCode): 'rich' | 'indented' | 'large' {
   if (text.length > MARKDOWN_PARSE_BOUND) return mayHoldIndentedCode(text) ? 'large' : 'rich';
   if (lastDecided?.text === text && lastDecided.find === findIndentedCode) return lastDecided.editing;

@@ -1,7 +1,7 @@
 {
-  "name": "dor-tools-builtin",
+  "name": "dor-tools-suite",
   "version": "0.0.0",
-  "license": "FSL-1.1-MIT",
+  "license": "MIT",
   "private": true,
   "type": "module",
   "exports": {
@@ -14,7 +14,7 @@
     }
   },
   "scripts": {
-    "prebuild": "node ../scripts/build-workspace-deps.mjs",
+    "prebuild": "node ../../scripts/build-workspace-deps.mjs",
     "build": "tsc -p tsconfig.json && tsc -p tsconfig.viewer.json && node scripts/build.mjs",
     "test": "pnpm run build && node --test test/*.test.mjs"
   },
@@ -23,7 +23,7 @@
     "@lexical/link": "0.48.0",
     "@lezer/highlight": "^1.2.5",
     "@mdxeditor/editor": "4.5.0",
-    "dor-tools-lib": "workspace:*",
+    "dor-tools-api": "workspace:*",
     "ignore": "7.0.17",
     "lexical": "0.48.0",
     "mermaid": "11.17.2",

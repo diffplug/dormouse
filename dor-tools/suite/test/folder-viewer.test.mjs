@@ -8,7 +8,7 @@ import { pathToFileURL } from 'node:url';
 import { runInNewContext } from 'node:vm';
 import { afterEach, beforeEach, test } from 'node:test';
 import { folderDehydrateSequence, oscOpen, readFolderViewState, startFolderViewer } from '../dist/folder-viewer.js';
-import { parseToolDehydrate, readDehydrated, TOOL_PAYLOAD_LIMIT } from 'dor-tools-lib/osc';
+import { parseToolDehydrate, readDehydrated, TOOL_PAYLOAD_LIMIT } from 'dor-tools-api/osc';
 import { folderViewerPage } from '../dist/folder-viewer-page.js';
 
 const posixOnly = { skip: process.platform === 'win32' ? 'POSIX file names and symlinks' : false };

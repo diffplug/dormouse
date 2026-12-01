@@ -1,7 +1,7 @@
 # Dor Tools
 
 > - See `docs/specs/glossary.md` for Surface / Session / Pane / Door vocabulary.
-> - Owns tool designation, configuration, trust workflow, serving, naming, and command lifecycle. Browser chrome belongs to `docs/specs/dor-browser.md`; aux terminals belong to `docs/specs/terminal-context.md`; the built-in Tools themselves to `docs/specs/dor-tools-builtin.md`; the integration library to `docs/specs/dor-tools-lib.md`; the audited local boundaries to `docs/specs/security-local.md` → Dor Tool configuration.
+> - Owns tool designation, configuration, trust workflow, serving, naming, and command lifecycle. Browser chrome belongs to `docs/specs/dor-browser.md`; aux terminals belong to `docs/specs/terminal-context.md`; the built-in Tools themselves to `docs/specs/dor-tools-suite.md`; the integration library to `docs/specs/dor-tools-api.md`; the audited local boundaries to `docs/specs/security-local.md` → Dor Tool configuration.
 
 ## Availability
 
@@ -164,7 +164,7 @@ A reap stops an idle Tool's Session, shell included; rehydrate starts it again i
 - **Must keep the payload in renderer memory, never on disk** (rationale). A `reaped` mark in Tool metadata persists, so a resume, cold restore, or Workspace transfer keeps the Tool reaped, to rehydrate from bare args when shown.
 - **Must refuse a Workspace transfer or Surface move while a Tool is stopping.**
 
-The declaration also lets a close ask nothing (`docs/specs/reopen.md` → "Reopenable kinds"). The built-ins declare it; what each loses is `docs/specs/dor-tools-builtin.md`'s. Standalone and VS Code reap; the website playground runs no processes and reaps nothing.
+The declaration also lets a close ask nothing (`docs/specs/reopen.md` → "Reopenable kinds"). The built-ins declare it; what each loses is `docs/specs/dor-tools-suite.md`'s. Standalone and VS Code reap; the website playground runs no processes and reaps nothing.
 
 Source of truth: `useToolReaper` in `lib/src/components/wall/use-tool-reaper.ts`.
 
@@ -173,7 +173,7 @@ Source of truth: `useToolReaper` in `lib/src/components/wall/use-tool-reaper.ts`
 **Must name a serving Tool's Pane header from its params and a user rename alone**, never its port, page, or terminal output, so the name changes only with a retarget, a runtime re-key, or a rename (rationale). The first that applies:
 
 1. A user rename.
-2. Its target's name, as the built-in viewers title it (`docs/specs/dor-tools-builtin.md` → File viewer), previewed or pinned.
+2. Its target's name, as the built-in viewers title it (`docs/specs/dor-tools-suite.md` → File viewer), previewed or pinned.
 3. Its Tool name, then each dedupe-key element that adds to it, space-separated: an absolute path by its last component, an element that shows as the name skipped.
 4. An anonymous Tool's command.
 
@@ -222,7 +222,7 @@ Source of truth: `toolCommand` in `dor/src/commands/tool.ts`; `listTools` in `li
 
 **Must reject declared Tool names beginning with `builtin:` in either configuration scope**, so built-in handler names cannot be shadowed.
 
-**Must fail without fallback on an explicit unknown handler or malformed user configuration**; a built-in named for a format it cannot open reports that limitation and suggests a user Tool. Built-in identity is the canonical file path in its own scope, separate from user and project Tools. The built-in handlers `builtin:file`, `builtin:code`, and `builtin:folder` belong to `docs/specs/dor-tools-builtin.md`.
+**Must fail without fallback on an explicit unknown handler or malformed user configuration**; a built-in named for a format it cannot open reports that limitation and suggests a user Tool. Built-in identity is the canonical file path in its own scope, separate from user and project Tools. The built-in handlers `builtin:file`, `builtin:code`, and `builtin:folder` belong to `docs/specs/dor-tools-suite.md`.
 
 Source of truth: `openCommand` in `dor/src/commands/open.ts`; `resolveOpenTool` in `lib/src/host/tool-open.ts`.
 
@@ -232,7 +232,7 @@ Source of truth: `openCommand` in `dor/src/commands/open.ts`; `resolveOpenTool` 
 
 **Must open `builtin:folder` for a directory no rule matches.** **Never let `builtin:file` or `builtin:code` open a directory, or `builtin:folder` a file**: a rule naming the other kind fails the configuration, and `--tool` fails the open, naming the handler that fits.
 
-A folder viewer is any Tool that selects on single-click and activates on double-click through the [Preview slot](#preview-slot) invocations; `builtin:folder`, the default, belongs to `docs/specs/dor-tools-builtin.md` → Folder viewer.
+A folder viewer is any Tool that selects on single-click and activates on double-click through the [Preview slot](#preview-slot) invocations; `builtin:folder`, the default, belongs to `docs/specs/dor-tools-suite.md` → Folder viewer.
 
 Source of truth: `resolveOpenTool` in `lib/src/host/tool-open.ts`.
 
@@ -241,7 +241,7 @@ Source of truth: `resolveOpenTool` in `lib/src/host/tool-open.ts`.
 **Must open a fuzzy file picker for `dor open` with no path when stdin and stdout are TTYs**, else fail asking for a path. The chosen file opens as `dor open <file>` with the invocation's flags; a cancel prints nothing and exits 1.
 
 - **Must list the files under the resolved CWD as git does in a work tree** — tracked and untracked, less ignored and deleted. Outside one, a walk lists each work tree it reaches likewise and skips dot-entries, `node_modules`, and the macOS home `Library`.
-- **Must offer the highlighted file's `tool.openHandlers` answer in order**: what [Opening local files](#opening-local-files) selects, then later matching rules' `tool` and `preview`, then each built-in offered for it (`offered` in `BUILTIN_HANDLERS`, `dor-tools-builtin/src/file-viewer-format.ts`) — each once, with what it runs and the rule or built-in that offers it.
+- **Must offer the highlighted file's `tool.openHandlers` answer in order**: what [Opening local files](#opening-local-files) selects, then later matching rules' `tool` and `preview`, then each built-in offered for it (`offered` in `BUILTIN_HANDLERS`, `dor-tools/suite/src/file-viewer-format.ts`) — each once, with what it runs and the rule or built-in that offers it.
 - **Must preserve the query and selected file across terminal resizes.**
 
 Source of truth: `runFilePicker` in `dor/src/commands/open-picker.ts`; `listOpenHandlers` in `lib/src/host/tool-open.ts`.
@@ -267,7 +267,7 @@ Source of truth: `runToolPicker` in `dor/src/commands/tool-picker.ts`; `toolComm
 - **Must retain history through minimize, renderer changes, and live Workspace transfer, but never in durable saves**. Only the current document restarts after cold restore. Ending designation, Break, or closing discards history. Refuse Workspace transfer during navigation.
 - **Must dehydrate the run an in-place navigation leaves**, when it declared `dehydrate: true`: keep the last payload it emits from the navigation's Ctrl+C until its prompt, or a moment past the prompt while none has come, as [Reaping](#reaping)'s stop keeps one, on the history entry it leaves, in renderer memory alone. A run that declared nothing is not waited for.
 - **Must hold what the run a navigation starts reads back**: the destination entry's payload on Back/Forward, and the link's fragment, for a Surface the link creates too. A run asks with `dor tool --rehydrate`, which answers once, only for the caller's own Surface, in `DORMOUSE_DEHYDRATE`'s format plus `fragment` (rationale). Never in durable saves; a retarget drops what its run never asked for.
-- An `other` disposition that reveals an open Surface applies no fragment. A heading in the document shown is its page's own to scroll (`docs/specs/dor-tools-builtin.md` → "Markdown editor").
+- An `other` disposition that reveals an open Surface applies no fragment. A heading in the document shown is its page's own to scroll (`docs/specs/dor-tools-suite.md` → "Markdown editor").
 
 Source of truth: `surface.tool` in `lib/src/components/wall/use-dor-control.ts`; `commitToolHistory` in `lib/src/components/wall/tool-navigation.ts`; `rehydrateLine` in `dor/src/commands/tool.ts`.
 
@@ -384,10 +384,10 @@ Source of truth: `toolTakesOverCaller` in `lib/src/components/wall/tool-takeover
 - Reserved: **Must retain `name` as an inert parsed field**, serving the announced-name item under [Future](#future).
 - **Must act on `open` only from live output of a Tool Session's launched run**, using [Document navigation](#document-navigation) when a disposition is present, otherwise as `dor open` from that Session (`--preview` when `preview` is true), resolved from the Session's local CWD, else the target's directory. The path is absolute, with no control character; the Tool gets no answer.
 - **Must drop every `open` and `save` offer at the PTY owner's parse outside the launched run**: from the first command start after a write the host marked `launch`, if the shell reports that write's line, to the next start, finish, or prompt. Any start ends the launch. Output never begins a run; a reported line only narrows, never vouches (rationale). **Must mark `launch` only command lines the host types to run**, never user input, `dor send`, or a remote Client's write.
-- **Must show a failed legacy `open` without a disposition in the preview slot**: a preview whose lookup fails runs the built-in error viewer there instead (`docs/specs/dor-tools-builtin.md` → Error viewer), and a failed activate is sent again as a preview unless a newer `open` from that Session followed it.
+- **Must show a failed legacy `open` without a disposition in the preview slot**: a preview whose lookup fails runs the built-in error viewer there instead (`docs/specs/dor-tools-suite.md` → Error viewer), and a failed activate is sent again as a preview unless a newer `open` from that Session followed it.
 - **Never assign an OSC 367 verb beyond `serve`, `state`, `open`, and `dehydrate`**; existing title/progress protocols keep those roles.
 
-Source of truth: `dor-tools-lib/src/osc.ts`; `TerminalProtocolParser` in `lib/src/lib/terminal-protocol.ts`; `ToolLaunchLatch` in `lib/src/lib/tool-launch-latch.ts`; `applyLiveToolEvents` in `lib/src/lib/tool-events.ts`.
+Source of truth: `dor-tools/api/src/osc.ts`; `TerminalProtocolParser` in `lib/src/lib/terminal-protocol.ts`; `ToolLaunchLatch` in `lib/src/lib/tool-launch-latch.ts`; `applyLiveToolEvents` in `lib/src/lib/tool-events.ts`.
 
 ## Unsaved changes
 
@@ -399,7 +399,7 @@ Source of truth: `dor-tools-lib/src/osc.ts`; `TerminalProtocolParser` in `lib/sr
 
 **Never treat a dirty-state report as a save acknowledgement or permission to reap.** Close handling belongs to [Closing unsaved Tools](#closing-unsaved-tools).
 
-Source of truth: `parseToolState` and `stateSequence` in `dor-tools-lib/src/osc.ts`; `recordToolDirty` in `lib/src/lib/tool-dirty-store.ts`.
+Source of truth: `parseToolState` and `stateSequence` in `dor-tools/api/src/osc.ts`; `recordToolDirty` in `lib/src/lib/tool-dirty-store.ts`.
 
 ### Closing unsaved Tools
 

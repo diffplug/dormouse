@@ -1,5 +1,5 @@
 /** Corner handles that resize an image in the Markdown editor
- * (docs/specs/dor-tools-builtin.md -> Markdown editor), drawn by its image
+ * (docs/specs/dor-tools-suite.md -> Markdown editor), drawn by its image
  * chrome (`ImageChrome`) inside MDXEditor's image wrapper while the image is
  * selected. A drag keeps the image's aspect from the size it shows at, within
  * the column, and its release saves a width, and a height only when the

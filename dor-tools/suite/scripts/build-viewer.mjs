@@ -1,7 +1,7 @@
 import { build } from 'esbuild';
 import { rm } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { workspaceSourceAliases } from '../../scripts/workspace-sources.mjs';
+import { workspaceSourceAliases } from '../../../scripts/workspace-sources.mjs';
 
 const absWorkingDir = fileURLToPath(new URL('../', import.meta.url));
 const alias = workspaceSourceAliases();

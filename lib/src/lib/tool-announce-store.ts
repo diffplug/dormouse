@@ -12,7 +12,7 @@
  * then it only *selects among* the ports the scan found. Output alone never
  * creates surfaces.
  */
-import type { ToolAnnounce } from 'dor-tools-lib/osc';
+import type { ToolAnnounce } from 'dor-tools-api/osc';
 import { announcedSaveEndpoint, type ToolSaveEndpoint } from './tool-save-endpoint';
 
 const announces = new Map<string, { announce: ToolAnnounce; saveEndpoint: ToolSaveEndpoint | null }>();

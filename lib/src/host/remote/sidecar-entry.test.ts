@@ -25,7 +25,7 @@ import { REPORT } from '../../lib/alert-manager-test-utils';
 import { createAlertClient } from '../alert-client';
 import type { AlertStateDetail } from '../../lib/platform/types';
 import { DEFAULT_MANAGED_VOICE_ID, MANAGED_VOICES } from '../../lib/platform/managed-voice-types';
-import { openSequence, serveSequence } from 'dor-tools-lib/osc';
+import { openSequence, serveSequence } from 'dor-tools-api/osc';
 import { PTY_HIGH_WATERMARK_CHARS, PTY_LOW_WATERMARK_CHARS } from '../../lib/pty-flow';
 
 // A stock Hosted build: the test runner bakes no define, which reads as self-host.

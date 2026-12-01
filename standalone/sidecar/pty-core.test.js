@@ -252,7 +252,7 @@ test('WSLENV forwards every DORMOUSE_* variable the dor CLI reads', () => {
   // Set by the builtin Tools for their own PowerShell child, never read from the pane.
   const notFromPane = new Set(['DORMOUSE_SAVE_SIBLING', 'DORMOUSE_SAVE_TARGET', 'DORMOUSE_SAVE_BACKUP']);
   // dor and the packages it bundles or loads at runtime.
-  for (const dir of ['dor/src', 'dor-lib-common/src', 'dor-tools-lib/src', 'dor-tools-builtin/src']) {
+  for (const dir of ['dor/src', 'dor-lib-common/src', 'dor-tools/api/src', 'dor-tools/suite/src']) {
     for (const file of fs.readdirSync(path.join(root, dir), { recursive: true })) {
       if (!/\.tsx?$/.test(file) || /\.test\.tsx?$/.test(file)) continue;
       const source = fs.readFileSync(path.join(root, dir, file), 'utf8');

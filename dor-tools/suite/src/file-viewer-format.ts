@@ -12,7 +12,7 @@ const TEXT = new Set(['txt', 'md', 'markdown', 'mdx', 'log', 'csv', 'tsv', 'json
   'css', 'js', 'mjs', 'cjs', 'ts', 'tsx', 'jsx', 'py', 'rs', 'go', 'java', 'c', 'h', 'cpp', 'sh', 'ps1', 'sql', 'ini', 'conf']);
 
 /** The private argv verb for the page a failed OSC 367 `open` shows in the
- * preview slot (docs/specs/dor-tools-builtin.md -> Error viewer); no handler
+ * preview slot (docs/specs/dor-tools-suite.md -> Error viewer); no handler
  * name selects it. */
 export const VIEW_ERROR_ARGV = '__view-error';
 /** An `open` rule whose pattern ends in this suffix (U+1F4C1) matches only
@@ -22,7 +22,7 @@ export const FOLDER_MATCH_SUFFIX = '.📁';
 export type FileFormat = { mime: string; text: boolean; markdown?: true };
 
 /** One built-in handler. The lib host's `resolveOpenTool` and `dor`'s private
- * entries share this table through the `dor-tools-builtin/*` alias; this
+ * entries share this table through the `dor-tools-suite/*` alias; this
  * module stays free of Node APIs. */
 export interface BuiltinHandler {
   /** The name an `open` rule or `--tool` selects it by. */
@@ -33,7 +33,7 @@ export interface BuiltinHandler {
   readonly kind: string;
   /** The private `dor` argv verb that runs it on one path. */
   readonly argv: string;
-  /** Its page can hold unsaved edits (docs/specs/dor-tools-builtin.md -> Editing files). */
+  /** Its page can hold unsaved edits (docs/specs/dor-tools-suite.md -> Editing files). */
   readonly editor: boolean;
   /** How it serves a file, or null when it cannot; folders need none. */
   format(path: string): FileFormat | null;
@@ -72,7 +72,7 @@ function describeFile(path: string): string {
 export const BUILTIN_HANDLERS: readonly BuiltinHandler[] = [
   { tool: 'builtin:file', opens: 'file', kind: 'file', argv: '__view-file', editor: true,
     format: documentFormat, offered: path => documentFormat(path) !== null, describe: describeFile },
-  // Markdown, HTML, and SVG as source (docs/specs/dor-tools-builtin.md -> Code
+  // Markdown, HTML, and SVG as source (docs/specs/dor-tools-suite.md -> Code
   // editor); every other text format already opens in Monaco under builtin:file.
   { tool: 'builtin:code', opens: 'file', kind: 'code', argv: '__view-code', editor: true,
     format: codeFormat, offered: path => { const format = fileViewerFormat(path); return codeFormat(path) !== null && !!(format?.markdown || !format?.text); },
@@ -128,7 +128,7 @@ export function viewerTitle(target: string): string {
   return Array.from(title).filter(c => !CONTROLS.test(c)).join('');
 }
 
-/** Text the rich Markdown editor opens (docs/specs/dor-tools-builtin.md -> Markdown editor). */
+/** Text the rich Markdown editor opens (docs/specs/dor-tools-suite.md -> Markdown editor). */
 const MARKDOWN = new Set(['md', 'markdown']);
 
 /** The image types the image editor re-encodes; every other image is view-only. */

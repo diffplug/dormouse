@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { openSequence, serveSequence } from 'dor-tools-lib/osc';
+import { openSequence, serveSequence } from 'dor-tools-api/osc';
 import { TerminalProtocolParser } from './terminal-protocol';
 import { ToolLaunchLatch } from './tool-launch-latch';
 

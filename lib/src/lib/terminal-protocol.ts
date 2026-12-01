@@ -1,4 +1,4 @@
-import { parseToolAnnounce, parseToolDehydrate, parseToolOpen, parseToolState, type ToolAnnounce, type ToolDehydrate, type ToolOpen, type ToolState } from 'dor-tools-lib/osc';
+import { parseToolAnnounce, parseToolDehydrate, parseToolOpen, parseToolState, type ToolAnnounce, type ToolDehydrate, type ToolOpen, type ToolState } from 'dor-tools-api/osc';
 import type { ActivityNotification, ProtocolProgressUpdate } from './alert-manager';
 import { parseColor } from './css-color';
 import type { BlockedKind, ProgramReport, ProgramState } from './program-status';

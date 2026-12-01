@@ -4,7 +4,7 @@
 import { fileURLToPath } from 'node:url';
 import { crc32 } from 'node:zlib';
 import { build } from 'esbuild';
-import { workspaceSourceAliases } from '../../scripts/workspace-sources.mjs';
+import { workspaceSourceAliases } from '../../../scripts/workspace-sources.mjs';
 
 /** The module at `path` (relative to this folder), bundled and imported. Its
  * `import.meta.url` is its source file's, so a worker URL resolves. A module

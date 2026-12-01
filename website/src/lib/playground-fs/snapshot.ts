@@ -2,23 +2,23 @@ import { HOME, StockTree, USER_CONFIG, VirtualFs } from "./vfs";
 import USER_CONFIG_TEXT from "./dormouse.yml?raw";
 
 /** Where the snapshot is mounted, and every playground shell's starting directory. */
-export const PLAYGROUND_CWD = `${HOME}/dor-tools-lib`;
+export const PLAYGROUND_CWD = `${HOME}/dor-tools-api`;
 
-// The tracked files of the repo's `dor-tools-lib/`, inlined at build time;
-// `playground-fs.test.ts` pins this glob to `git ls-files dor-tools-lib`.
+// The tracked files of the repo's `dor-tools/api/`, inlined at build time;
+// `playground-fs.test.ts` pins this glob to `git ls-files dor-tools/api`.
 const FILES = import.meta.glob(
   [
-    "../../../../dor-tools-lib/**/*",
-    "!../../../../dor-tools-lib/node_modules/**",
-    "!../../../../dor-tools-lib/dist/**",
+    "../../../../dor-tools/api/**/*",
+    "!../../../../dor-tools/api/node_modules/**",
+    "!../../../../dor-tools/api/dist/**",
     "!**/*.tsbuildinfo",
   ],
   { query: "?raw", import: "default", eager: true },
 ) as Record<string, string>;
 
-const PREFIX = "../../../../dor-tools-lib/";
+const PREFIX = "../../../../dor-tools/api/";
 
-/** Snapshot path (relative to `dor-tools-lib/`) → text. */
+/** Snapshot path (relative to `dor-tools/api/`) → text. */
 export const SNAPSHOT_FILES: Record<string, string> = Object.fromEntries(
   Object.entries(FILES).map(([path, text]) => [path.slice(PREFIX.length), text]),
 );

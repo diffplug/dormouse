@@ -3,7 +3,7 @@ import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it } from 'vitest';
-import { startFileViewer } from '../../../dor-tools-builtin/src/file-viewer';
+import { startFileViewer } from '../../../dor-tools/suite/src/file-viewer';
 import { createIframeProxyUrl, releaseIframeProxyLease } from './iframe-proxy';
 
 const LEASE_OWNER = 'file-viewer-proxy-test';

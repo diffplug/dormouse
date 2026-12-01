@@ -1,6 +1,6 @@
 /** The standalone image page (`dor open shot.png`): the editor over one PNG or
  * JPEG file, saved over it as the page's document
- * (docs/specs/dor-tools-builtin.md -> Image editor). */
+ * (docs/specs/dor-tools-suite.md -> Image editor). */
 import { createRef, useSyncExternalStore } from 'react';
 import { createRoot } from 'react-dom/client';
 import { documentSession, loadingState, stateLabel, type DocumentState } from '../document-session';

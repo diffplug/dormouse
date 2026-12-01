@@ -1,6 +1,6 @@
 import { PREVIEW_SUPERSEDED_ERROR } from 'dor/commands/types';
 import { SURFACE_CONTROL_METHODS } from 'dor/protocol';
-import type { ToolOpen } from 'dor-tools-lib/osc';
+import type { ToolOpen } from 'dor-tools-api/osc';
 import { dispatchDorControlRequest } from './platform/dor-control-dispatch';
 import type { TerminalProtocolEvent } from './terminal-protocol';
 import { getInheritableCwd } from './terminal-state-store';

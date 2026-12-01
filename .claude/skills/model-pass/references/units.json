@@ -252,16 +252,16 @@
         "^lib/src/components/(?:ToolDirtyIndicator|ToolEditorCloseModalHost)(?:[.-][A-Za-z0-9.-]*)?\\.(?:tsx?|mjs|js|css)$",
         "^lib/src/lib/(?:tool\\-editor|tool\\-run\\-hold|tool\\-reap\\-store|tool\\-launch\\-latch|tool\\-announce\\-store|tool\\-open\\-requests|tool\\-dirty\\-store|tool\\-open\\-builtin|tool\\-events|preview\\-transition\\-store)(?:[.-][A-Za-z0-9.-]*)?\\.(?:tsx?|mjs|js|css)$",
         "^lib/src/host/(?:tool\\-registry|tool\\-trust|tool\\-host|tool\\-input|tool\\-open|tool\\-user\\-config|tool\\-list)(?:[.-][A-Za-z0-9.-]*)?\\.(?:tsx?|mjs|js|css)$",
-        "^dor-tools-lib/"
+        "^dor-tools/api/"
       ],
       "tests": null,
       "specs": [
         "docs/specs/dor-tool.md",
-        "docs/specs/dor-tools-lib.md",
+        "docs/specs/dor-tools-api.md",
         "docs/specs/security-local.md"
       ],
-      "what": "Dor Tools: the `tool` Surface (a terminal and a browser on one Session spine), on both sides. Webview: tool control, navigation, takeover, transfer, the reaper, serving detection, run-end, the Tool panel and header, approval, port conflict, the preview slot and its transitions. Host: the tool registry, trust, tool host, input, open rules, user config, listing. Plus the whole `dor-tools-lib/` package (the MIT Tool-protocol library).",
-      "read": "**Specs you own** (read first, in the snapshot): `docs/specs/dor-tool.md` + rationale, `docs/specs/dor-tools-lib.md`, and the Tool and trust sections of `docs/specs/security-local.md`. Report spec-vs-code disagreements in both directions.",
+      "what": "Dor Tools: the `tool` Surface (a terminal and a browser on one Session spine), on both sides. Webview: tool control, navigation, takeover, transfer, the reaper, serving detection, run-end, the Tool panel and header, approval, port conflict, the preview slot and its transitions. Host: the tool registry, trust, tool host, input, open rules, user config, listing. Plus the whole `dor-tools/api/` package (the MIT Tool-protocol library).",
+      "read": "**Specs you own** (read first, in the snapshot): `docs/specs/dor-tool.md` + rationale, `docs/specs/dor-tools-api.md`, and the Tool and trust sections of `docs/specs/security-local.md`. Report spec-vs-code disagreements in both directions.",
       "focus": [
         "Trust: a project's `dormouse.yml` must run nothing until the user approves it. What exactly is approved (path, content hash, per Tool?), what invalidates approval, and whether anything can run a project Tool between an edit and re-approval. Comments in the file describe; they never authorize.",
         "The OSC 367 contract and the launch latch: who may announce a port, when, how many times, and what a hostile program inside the terminal can make the pane do (flip to a browser of an arbitrary port or URL, steal a key, relaunch).",
@@ -271,7 +271,7 @@
         "The reaper: it must kill only processes it owns. Find a path that kills the wrong process or leaves the Tool's children running.",
         "Document navigation's hand-off of a run's state: `dor tool --rehydrate` answers once, only for the caller's own Surface, and the held state never persists.",
         "The preview slot: one reusable preview per Workspace, replace without stealing focus, transitions that strand a pane.",
-        "`dor-tools-lib`: the license and dependency boundary the spec states (MIT, no runtime dependencies), its entry points, and exports nothing uses.",
+        "`dor-tools-api`: the license and dependency boundary the spec states (MIT, no runtime dependencies), its entry points, and exports nothing uses.",
         "Dead code and stores that duplicate each other (`tool-*-store.ts`)."
       ]
     },
@@ -785,17 +785,17 @@
     {
       "unit": "builtin-b",
       "rules": [
-        "^dor-tools-builtin/viewer/image/",
-        "^dor-tools-builtin/test/image-[a-z-]+\\.test\\.mjs$",
+        "^dor-tools/suite/viewer/image/",
+        "^dor-tools/suite/test/image-[a-z-]+\\.test\\.mjs$",
         "^dor\\-tools\\-builtin/src/(?:image\\-editability|image\\-resolution|image\\-format)(?:[.-][A-Za-z0-9.-]*)?\\.(?:tsx?|mjs|js|css)$",
         "^dor\\-tools\\-builtin/viewer/(?:image\\-resize|image\\-drag|images\\-panel)(?:[.-][A-Za-z0-9.-]*)?\\.(?:tsx?|mjs|js|css)$"
       ],
       "tests": null,
       "specs": [
-        "docs/specs/dor-tools-builtin.md"
+        "docs/specs/dor-tools-suite.md"
       ],
-      "what": "the image editor inside the built-in file Tool: `dor-tools-builtin/viewer/image/` (`controller.ts` at 1,172 lines, pixels, the PNG codec and worker, JPEG, ICC, objects, history, IO, color, the editor component and view) plus `image-resize.tsx`, `image-drag.ts`, `images-panel.tsx`, and the host-side `image-editability.ts`, `image-resolution.ts`, and `image-format.ts`.",
-      "read": "**Specs you own** (read first, in the snapshot): the image sections of `docs/specs/dor-tools-builtin.md` + rationale (PNG and JPEG editing, save-over, flatten, no SVG editing). Report spec-vs-code disagreements in both directions.",
+      "what": "the image editor inside the built-in file Tool: `dor-tools/suite/viewer/image/` (`controller.ts` at 1,172 lines, pixels, the PNG codec and worker, JPEG, ICC, objects, history, IO, color, the editor component and view) plus `image-resize.tsx`, `image-drag.ts`, `images-panel.tsx`, and the host-side `image-editability.ts`, `image-resolution.ts`, and `image-format.ts`.",
+      "read": "**Specs you own** (read first, in the snapshot): the image sections of `docs/specs/dor-tools-suite.md` + rationale (PNG and JPEG editing, save-over, flatten, no SVG editing). Report spec-vs-code disagreements in both directions.",
       "focus": [
         "The PNG codec (`png.ts`, `png-worker.ts`): chunk parsing on hostile files (length fields, CRC, zlib bombs, dimensions that overflow an allocation, interlacing, every color type and bit depth, palette and tRNS, 16-bit), and encoding (filter choice, what metadata is kept or dropped: gAMA, sRGB, iCCP, pHYs, text chunks).",
         "JPEG (`jpeg.ts`) and ICC (`icc.ts`): what is decoded by the browser versus by this code, EXIF orientation, color profile handling (an image whose colors shift after an open-and-save), quality and generation loss on re-save.",
@@ -811,15 +811,15 @@
     {
       "unit": "builtin-a",
       "rules": [
-        "^dor-tools-builtin/"
+        "^dor-tools/suite/"
       ],
       "tests": null,
       "specs": [
-        "docs/specs/dor-tools-builtin.md",
+        "docs/specs/dor-tools-suite.md",
         "docs/specs/security-local.md"
       ],
-      "what": "the built-in Tools except the image editor: `dor-tools-builtin/src/` (the file viewer, folder viewer and its page, editor routes, the viewer server and HTTP helpers, editable-file and atomic save, Markdown image and link handling, the error viewer, runtime packaging) and `dor-tools-builtin/viewer/` outside `viewer/image/` (the Markdown editor on MDXEditor, document session, tooltip, navigation, comments, Mermaid blocks, Markdown safety and formatting, the text editor). The image editor belongs to `builtin-b`.",
-      "read": "**Specs you own** (read first, in the snapshot): `docs/specs/dor-tools-builtin.md` + rationale (`builtin:file`, `builtin:code`, `builtin:folder`: formats, grants, disk saves, listings, runtime packaging), and the built-in Tool rows of `docs/specs/security-local.md`. Report spec-vs-code disagreements in both directions.",
+      "what": "the built-in Tools except the image editor: `dor-tools/suite/src/` (the file viewer, folder viewer and its page, editor routes, the viewer server and HTTP helpers, editable-file and atomic save, Markdown image and link handling, the error viewer, runtime packaging) and `dor-tools/suite/viewer/` outside `viewer/image/` (the Markdown editor on MDXEditor, document session, tooltip, navigation, comments, Mermaid blocks, Markdown safety and formatting, the text editor). The image editor belongs to `builtin-b`.",
+      "read": "**Specs you own** (read first, in the snapshot): `docs/specs/dor-tools-suite.md` + rationale (`builtin:file`, `builtin:code`, `builtin:folder`: formats, grants, disk saves, listings, runtime packaging), and the built-in Tool rows of `docs/specs/security-local.md`. Report spec-vs-code disagreements in both directions.",
       "focus": [
         "The viewer server is a loopback HTTP server that reads and writes the user's files. Every route: the loopback guard and token, the grant model (which paths a viewer instance may read or write: path traversal, symlinks out of the grant, case-insensitive filesystems, Windows drive and UNC paths), `Host` and `Origin` checks against DNS rebinding and cross-origin pages, methods allowed, response headers (content type sniffing, CSP on served HTML).",
         "Saving to disk: `atomic-save.ts` and `editable-file.ts`: atomic rename, preserving permissions and line endings and a trailing newline and a BOM, a file changed on disk since it was opened (lost-update detection), a save to a read-only or deleted file, two editors on one file, encodings other than UTF-8, very large files.",
@@ -1223,7 +1223,7 @@
       ],
       "focus": [
         "`AGENTS.md`, line by line: the Setup commands exist and work as described; the Architecture bullets match the directories (every top-level package is listed, nothing listed is gone, each description is still true, including the sub-paths it names); the spec index lists every file in `docs/specs/` and nothing that does not exist, and each one-line description still matches that spec's own front matter and headings; the lint table matches the scripts (names, `pnpm` script names, what each enforces, the count \"Eight sibling lints … Seven enforce …\"); the statements about which self-tests `pnpm test` runs match `package.json`.",
-        "`README.md`: what the product is, install and build steps, links, badges, and license statements against `LICENSE` and each `package.json` `license` field (the root says FSL-1.1-MIT; `dor-tools-lib` is MIT; check every package and the VS Code extension's own `LICENSE`).",
+        "`README.md`: what the product is, install and build steps, links, badges, and license statements against `LICENSE` and each `package.json` `license` field (the root says FSL-1.1-MIT; `dor-tools/` is MIT; check every package and the VS Code extension's own `LICENSE`).",
         "`SECURITY.md` and `docs/specs/security.md`: the published guarantees and known gaps. Each guarantee row points at a domain spec section: check the pointers resolve and the summary matches what that section says. Contact details are consistent everywhere (the support address is `support@dormouse.sh`).",
         "The glossary: terms the code and other specs use with a different meaning, terms defined and used nowhere, invariants I1–I10 cited by number elsewhere with the wrong content.",
         "`shortcuts.md` against `layout.md` (the `wall-core` reviewer checks both against code; you check that the two documents agree with each other and with `vscode-ext/package.json` keybindings and `vscode-ext/README.md`).",
@@ -1239,7 +1239,7 @@
     {
       "unit": "x-dead",
       "what": "a tool-driven, whole-repository hunt for code that is no longer needed. The per-feature reviewers read the code by hand; your job is the mechanical sweep they cannot do: build the import graph and report what nothing reaches. Work in the live checkout `{{CHECKOUT}}` (it has `node_modules`), strictly read-only; put scripts and their output under `SP/probes/x-dead/`.",
-      "focusHeading": "**Produce, for every workspace package** (`lib`, `standalone`, `standalone/sidecar`, `vscode-ext`, `website`, `relay`, `hosted`, `dor`, `dor-lib-common`, `dor-tools-builtin`, `dor-tools-lib`, `remote-lib-common`) **and for `scripts/`:**",
+      "focusHeading": "**Produce, for every workspace package** (`lib`, `standalone`, `standalone/sidecar`, `vscode-ext`, `website`, `relay`, `hosted`, `dor`, `dor-lib-common`, `dor-tools-suite`, `dor-tools-api`, `remote-lib-common`) **and for `scripts/`:**",
       "numbered": true,
       "focus": [
         "**Unreachable files**: source files no entrypoint reaches. Entrypoints include each `package.json`'s `main`/`exports`/`bin`/scripts, every Vite, esbuild, vitest, Storybook, wrangler, and Tauri config, HTML files, service-worker and Worker entries, `scripts/` invoked from any `package.json` or any workflow in `.github/workflows/`, and dynamic `import()`/`require()`/`new Worker(new URL(...))`/`fork()` strings. A file reached only from tests or stories is its own class (\"test-only\").",
@@ -1257,7 +1257,7 @@
       "unit": "x-deps",
       "what": "dependency hygiene across the pnpm workspace and the Rust crate. Read from the snapshot; use the live checkout `{{CHECKOUT}}` for read-only commands (`pnpm why`, `pnpm ls`, reading `node_modules`); put scripts under `SP/probes/x-deps/`. Never run `pnpm install`, `add`, `update`, or `dedupe`, and never touch the lockfile.",
       "read": "**Specs to read first** (in the snapshot): `docs/specs/security-supply-chain.md` + rationale (disclosure of everything that reaches a user's machine, the bundled runtime pin, dependency cooldown), and the comments in `pnpm-workspace.yaml`.",
-      "focusHeading": "**Answer each of these with evidence, per package** (`lib`, `standalone`, `standalone/sidecar`, `vscode-ext`, `website`, `relay`, `hosted`, `dor`, `dor-lib-common`, `dor-tools-builtin`, `dor-tools-lib`, `remote-lib-common`, and the root):",
+      "focusHeading": "**Answer each of these with evidence, per package** (`lib`, `standalone`, `standalone/sidecar`, `vscode-ext`, `website`, `relay`, `hosted`, `dor`, `dor-lib-common`, `dor-tools-suite`, `dor-tools-api`, `remote-lib-common`, and the root):",
       "numbered": true,
       "focus": [
         "**Declared but unused**: every `dependencies`/`devDependencies`/`optionalDependencies`/`peerDependencies` entry that no source file, config, script, or CLI invocation uses. Search imports, `require`, config plugin strings, `package.json` scripts (binaries), Vite/esbuild externals, and type-only uses (`@types/*`).",
@@ -1319,11 +1319,11 @@
       "numbered": true,
       "focus": [
         "**Copied code**: run a clone detector from a scratch directory so nothing is written to the checkout (for example `pnpm dlx jscpd`, pinning an older version if the registry's minimum release age refuses the latest), or write a token-window detector yourself. Report clones of roughly 25 lines or 150 tokens and up, excluding generated files, lockfiles, snapshots, theme data, and SQL migrations. For each: both locations, whether the copies have already drifted (show the diff), and where one shared implementation should live given the package boundaries in `AGENTS.md`.",
-        "**Parallel implementations of one concept**, which a clone detector misses. Check at least these suspects, and look for more:\n   - Surface and workspace id allocation: `lib/src/lib/surface-ids.ts`, `lib/src/lib/id-pool.ts`, `vscode-ext/src/surface-ids.ts`, `standalone/src-tauri/src/ids.rs`.\n   - `scripts/stage-dor-cli.mjs` versus `standalone/scripts/stage-dor-cli.mjs`; `standalone/scripts/dev-host-guard.mjs` versus `hosted/server/dev-host-guard.ts`.\n   - `lib/src/host/remote/enroll-offer.ts` versus `remote-lib-common/src/remote/enroll-offer.ts`; `lib/src/host/relay-origin.ts` versus `scripts/relay-origin.mjs` versus `remote-lib-common/src/remote/origin.ts`.\n   - Shell quoting and escaping: `dor/src/commands/shell-quote.ts`, `lib/src/lib/shell-escape.ts`, `lib/src/lib/posix-escape.ts`, and any quoting inside the sidecar or the installers.\n   - Atomic file writes: `lib/src/host/atomic-json-file.ts`, `dor-tools-builtin/src/atomic-save.ts`, the Relay's state writes, the Rust persistence code.\n   - Loopback guards: `lib/src/host/loopback-guard.ts`, `dor-tools-builtin/src/file-viewer-loopback-guard.ts`, the dev host guards.\n   - Token buckets and rate limits; base64 and hex helpers; throttle and debounce helpers; `isRecord`-style type guards; path normalization; origin parsing; QR code generation; the processed-PTY-stream logic on the host (`vscode-ext/src/processed-pty-streams.ts`) versus the lib's.\n   - The three installers under `deploy/local/` implement one contract in bash twice and PowerShell once: shared shell functions copied between `install-macos.sh` and `install-linux.sh` that have drifted.\n   - Mirrored constants: `lib/src/lib/mirrored-constants.test.ts` exists to pin constants duplicated across packages. List constants that are duplicated and NOT pinned by it or by another test.",
+        "**Parallel implementations of one concept**, which a clone detector misses. Check at least these suspects, and look for more:\n   - Surface and workspace id allocation: `lib/src/lib/surface-ids.ts`, `lib/src/lib/id-pool.ts`, `vscode-ext/src/surface-ids.ts`, `standalone/src-tauri/src/ids.rs`.\n   - `scripts/stage-dor-cli.mjs` versus `standalone/scripts/stage-dor-cli.mjs`; `standalone/scripts/dev-host-guard.mjs` versus `hosted/server/dev-host-guard.ts`.\n   - `lib/src/host/remote/enroll-offer.ts` versus `remote-lib-common/src/remote/enroll-offer.ts`; `lib/src/host/relay-origin.ts` versus `scripts/relay-origin.mjs` versus `remote-lib-common/src/remote/origin.ts`.\n   - Shell quoting and escaping: `dor/src/commands/shell-quote.ts`, `lib/src/lib/shell-escape.ts`, `lib/src/lib/posix-escape.ts`, and any quoting inside the sidecar or the installers.\n   - Atomic file writes: `lib/src/host/atomic-json-file.ts`, `dor-tools/suite/src/atomic-save.ts`, the Relay's state writes, the Rust persistence code.\n   - Loopback guards: `lib/src/host/loopback-guard.ts`, `dor-tools/suite/src/file-viewer-loopback-guard.ts`, the dev host guards.\n   - Token buckets and rate limits; base64 and hex helpers; throttle and debounce helpers; `isRecord`-style type guards; path normalization; origin parsing; QR code generation; the processed-PTY-stream logic on the host (`vscode-ext/src/processed-pty-streams.ts`) versus the lib's.\n   - The three installers under `deploy/local/` implement one contract in bash twice and PowerShell once: shared shell functions copied between `install-macos.sh` and `install-linux.sh` that have drifted.\n   - Mirrored constants: `lib/src/lib/mirrored-constants.test.ts` exists to pin constants duplicated across packages. List constants that are duplicated and NOT pinned by it or by another test.",
         "**For each pair**, say whether the duplication is deliberate and documented (a comment, a spec line, a test that pins the two together), and if so whether the pin actually covers the parts that matter. A deliberate, pinned duplicate is not a finding."
       ],
       "notes": [
-        "Report drifted duplicates first: a behavioral difference between two copies is usually a bug in one of them, so say which is right. Mark `Sure-fix: yes` only when merging is mechanical and does not cross a package boundary the architecture forbids (for example, `remote-lib-common` is bare ES2022 with no DOM or Node types, and `dor-tools-lib` has no runtime dependencies)."
+        "Report drifted duplicates first: a behavioral difference between two copies is usually a bug in one of them, so say which is right. Mark `Sure-fix: yes` only when merging is mechanical and does not cross a package boundary the architecture forbids (for example, `remote-lib-common` is bare ES2022 with no DOM or Node types, and `dor-tools-api` has no runtime dependencies)."
       ]
     }
   ]

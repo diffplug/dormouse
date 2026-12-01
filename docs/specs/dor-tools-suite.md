@@ -5,14 +5,14 @@
 
 ## Packaging
 
-- **Must bundle the viewers and their runtime dependencies into `dist/runtime.js` in `dor-tools-builtin`**, without workspace or installed-package resolution at runtime.
+- **Must bundle the viewers and their runtime dependencies into `dist/runtime.js` in `dor-tools-suite`**, without workspace or installed-package resolution at runtime.
 - **Must stage the runtime and its adjacent `viewer` assets together under `dor/dist/builtin`**. Both hosts copy that tree with the CLI.
-- **Must keep `file-viewer-format`, the page builders (`editor-page`, `folder-viewer-page`, `error-viewer-page`) with their CSPs, and `editor-routes` with its imports free of Node runtime dependencies**: lib's renderer and host modules import the first, the website playground serves the pages and answers the editor routes (`docs/specs/tutorial.md` → Playground filesystem), and every build of lib source maps `dor-tools-builtin/*` to this package's `src`, as it maps `dor/*`. `dor-tools-builtin/test/browser-shared.test.mjs` bundles them for a browser.
+- **Must keep `file-viewer-format`, the page builders (`editor-page`, `folder-viewer-page`, `error-viewer-page`) with their CSPs, and `editor-routes` with its imports free of Node runtime dependencies**: lib's renderer and host modules import the first, the website playground serves the pages and answers the editor routes (`docs/specs/tutorial.md` → Playground filesystem), and every build of lib source maps `dor-tools-suite/*` to this package's `src`, as it maps `dor/*`. `dor-tools/suite/test/browser-shared.test.mjs` bundles them for a browser.
 - **Must load the runtime only for valid `__view-*` invocations, in the launcher's process**; other CLI commands never load the viewer implementation.
-- **Must speak the Tool protocol through `dor-tools-lib`** (`docs/specs/dor-tools-lib.md`), **the one workspace package it depends on** (rationale).
-- **Must declare `file`, `code`, and `folder` in the package's own `dormouse.yml`, each running the built `dist/main.js` on `$TARGET` as the matching `__view-*` entry does**, so a built copy runs from its folder as user Tools (`dor-tools-builtin/README.md`). Neither file is staged. A copy runs `dor tool --rehydrate` from an absolute `PATH` directory, never the working directory, **on Windows as the launcher does: the absolute `DORMOUSE_NODE` on `DORMOUSE_CLI_JS`, or nothing** (`docs/specs/dor-cli.md` → Bundling And PATH).
+- **Must speak the Tool protocol through `dor-tools-api`** (`docs/specs/dor-tools-api.md`), **the one workspace package it depends on** (rationale).
+- **Must declare `file`, `code`, and `folder` in the package's own `dormouse.yml`, each running the built `dist/main.js` on `$TARGET` as the matching `__view-*` entry does**, so a built copy runs from its folder as user Tools (`dor-tools/suite/README.md`). Neither file is staged. A copy runs `dor tool --rehydrate` from an absolute `PATH` directory, never the working directory, **on Windows as the launcher does: the absolute `DORMOUSE_NODE` on `DORMOUSE_CLI_JS`, or nothing** (`docs/specs/dor-cli.md` → Bundling And PATH).
 
-Source of truth: `dor-tools-builtin/scripts/build.mjs`; `dor/scripts/stage-builtins.mjs`; `loadBuiltinViewers` in `dor/src/node-host.ts`; `dor-tools-builtin/dormouse.yml`; `dor-tools-builtin/src/main.ts`. Tests: `dor/test/builtin-viewers.test.mjs`; `dor-tools-builtin/test/main.test.mjs`.
+Source of truth: `dor-tools/suite/scripts/build.mjs`; `dor/scripts/stage-builtins.mjs`; `loadBuiltinViewers` in `dor/src/node-host.ts`; `dor-tools/suite/dormouse.yml`; `dor-tools/suite/src/main.ts`. Tests: `dor/test/builtin-viewers.test.mjs`; `dor-tools/suite/test/main.test.mjs`.
 
 ## File viewer
 
@@ -26,7 +26,7 @@ Source of truth: `dor-tools-builtin/scripts/build.mjs`; `dor/scripts/stage-built
 
 **Must retain media/HTML grant descriptors until the Tool exits.** Refresh reads those files again; replacements and dependency-graph changes require restarting. Editing follows [Editing files](#editing-files) and [Image editor](#image-editor). **Must report a view it cannot edit clean as it starts.** **Must be safe to stop** (`docs/specs/dor-tool.md` → Reaping), `builtin:code` included: the [Markdown editor](#markdown-editor)'s `dehydrate` payload is its reading position, and every other view writes `false`, so no stop waits. A rehydrated or reopened viewer opens its file afresh, losing what else its page held (cursor, selection, other views' scroll, undo history, media playback). Cold restore creates a fresh URL capability; Workspace movement keeps the live binding.
 
-Source of truth: `runFileViewer` in `dor-tools-builtin/src/file-viewer.ts`; `fileViewerFormat` in `dor-tools-builtin/src/file-viewer-format.ts`. Tests: `dor-tools-builtin/test/file-viewer.test.mjs`.
+Source of truth: `runFileViewer` in `dor-tools/suite/src/file-viewer.ts`; `fileViewerFormat` in `dor-tools/suite/src/file-viewer-format.ts`. Tests: `dor-tools/suite/test/file-viewer.test.mjs`.
 
 ## Editing files
 
@@ -44,7 +44,7 @@ Source of truth: `runFileViewer` in `dor-tools-builtin/src/file-viewer.ts`; `fil
 
 **Must announce `save` only for an editable document and answer the host's save request through its pages**, which hold the edits (rationale); **must retry a failed save poll while the page lives, backing off, never spinning, and keeping an owed outcome** (rationale). **Must reply clean only when every page asked ends clean**, a page connecting mid-request included, else dirty with the first error, **and an error, never clean, when no page is connected or one asked misses the host's deadline** (`TOOL_SAVE_TIMEOUT_MS`).
 
-Source of truth: `saveText` / `StorePath` in `dor-tools-builtin/src/editor-routes.ts`; `replaceEditable` in `dor-tools-builtin/src/editable-file.ts`; `editorPages` in `dor-tools-builtin/src/host-save.ts`; `documentSession` in `dor-tools-builtin/viewer/document-session.ts`; `dor-tools-builtin/viewer/editor.ts`. Tests: `dor-tools-builtin/test/atomic-save.test.mjs`.
+Source of truth: `saveText` / `StorePath` in `dor-tools/suite/src/editor-routes.ts`; `replaceEditable` in `dor-tools/suite/src/editable-file.ts`; `editorPages` in `dor-tools/suite/src/host-save.ts`; `documentSession` in `dor-tools/suite/viewer/document-session.ts`; `dor-tools/suite/viewer/editor.ts`. Tests: `dor-tools/suite/test/atomic-save.test.mjs`.
 
 ## Markdown editor
 
@@ -61,7 +61,7 @@ Source of truth: `saveText` / `StorePath` in `dor-tools-builtin/src/editor-route
 - **Must show an image's current pixels after Reload**, including a file changed outside the page (rationale).
 - **Never rewrite a Markdown image's stated dimensions when its file is edited.**
 
-Source of truth: `dor-tools-builtin/viewer/markdown.tsx`; `safeCreateDOM` in `dor-tools-builtin/viewer/markdown-safety.ts`; `editorRoutes` in `dor-tools-builtin/src/editor-routes.ts`; `dor-tools-builtin/src/markdown-images.ts`. Tests: `dor-tools-builtin/test/markdown-editor.test.mjs`.
+Source of truth: `dor-tools/suite/viewer/markdown.tsx`; `safeCreateDOM` in `dor-tools/suite/viewer/markdown-safety.ts`; `editorRoutes` in `dor-tools/suite/src/editor-routes.ts`; `dor-tools/suite/src/markdown-images.ts`. Tests: `dor-tools/suite/test/markdown-editor.test.mjs`.
 
 ### Document links
 
@@ -73,7 +73,7 @@ Source of truth: `dor-tools-builtin/viewer/markdown.tsx`; `safeCreateDOM` in `do
 - **Must resolve a fragment to the rendered heading whose case-folded, punctuation-stripped, duplicate-suffixed id it names**, never writing ids into saved Markdown. A fragment in the document shown, however named, scrolls in the page, and the process sends no `open`; a missing heading reports an error while retaining the document.
 - **Must report the reading position, editor mode and scroll offset, to the process as it changes**, whose payload is the last bounded report. **Must open at the position its run was handed**, from `DORMOUSE_DEHYDRATE` or `dor tool --rehydrate` (`docs/specs/dor-tool.md` → Document navigation), **else at the handed fragment's heading.**
 
-Source of truth: `dor-tools-builtin/viewer/markdown.tsx`; `markdownLink` in `dor-tools-builtin/src/markdown-links.ts`; `runFileViewer` in `dor-tools-builtin/src/file-viewer.ts`.
+Source of truth: `dor-tools/suite/viewer/markdown.tsx`; `markdownLink` in `dor-tools/suite/src/markdown-links.ts`; `runFileViewer` in `dor-tools/suite/src/file-viewer.ts`.
 
 ## Image editor
 
@@ -83,7 +83,7 @@ Source of truth: `dor-tools-builtin/viewer/markdown.tsx`; `markdownLink` in `dor
 - **Must save the submitted bytes unchanged, within 32 MiB**, under the revision, identity, permission, and replacement rules of [Editing files](#editing-files).
 - **Must re-encode untouched PNG pixels exactly**, at 8 bits per channel, keeping the recorded resolution and the source's color metadata except a non-RGB ICC profile: verbatim in its own format, across formats only an RGB profile, converted. EXIF is dropped, pixels written upright.
 
-Source of truth: `editorRoutes` in `dor-tools-builtin/src/editor-routes.ts`; `imageEditability` in `dor-tools-builtin/src/image-editability.ts`; `decodeImage` / `encodeImage` in `dor-tools-builtin/viewer/image/io.ts`. Tests: `dor-tools-builtin/test/image-codec.test.mjs`.
+Source of truth: `editorRoutes` in `dor-tools/suite/src/editor-routes.ts`; `imageEditability` in `dor-tools/suite/src/image-editability.ts`; `decodeImage` / `encodeImage` in `dor-tools/suite/viewer/image/io.ts`. Tests: `dor-tools/suite/test/image-codec.test.mjs`.
 
 ## Code editor
 
@@ -91,7 +91,7 @@ Source of truth: `editorRoutes` in `dor-tools-builtin/src/editor-routes.ts`; `im
 
 - **Must refuse binary formats and folders**, and key apart from `builtin:file` (`name: code`).
 
-Source of truth: `BUILTIN_HANDLERS` in `dor-tools-builtin/src/file-viewer-format.ts`.
+Source of truth: `BUILTIN_HANDLERS` in `dor-tools/suite/src/file-viewer-format.ts`.
 
 ## Folder viewer
 
@@ -106,13 +106,13 @@ Source of truth: `BUILTIN_HANDLERS` in `dor-tools-builtin/src/file-viewer-format
 - **Must hold an activate until every select in flight settles**, keeping selects concurrent. (rationale)
 - **Must be safe to stop** (`docs/specs/dor-tool.md` → Reaping): the process writes the view its page reports — expanded folders, selection, ignored toggle, as root-relative paths — as its `dehydrate` payload and reopens it, skipping vanished paths, with no preview.
 
-Source of truth: `runFolderViewer` in `dor-tools-builtin/src/folder-viewer.ts`; `folderViewerPage` in `dor-tools-builtin/src/folder-viewer-page.ts`. Tests: `dor-tools-builtin/test/folder-viewer.test.mjs`.
+Source of truth: `runFolderViewer` in `dor-tools/suite/src/folder-viewer.ts`; `folderViewerPage` in `dor-tools/suite/src/folder-viewer-page.ts`. Tests: `dor-tools/suite/test/folder-viewer.test.mjs`.
 
 ## Error viewer
 
 **Must show why an OSC 367 `open` failed** when the host runs `dor __view-error <target> <message>` in the preview slot (`docs/specs/dor-tool.md` → OSC 367): one page naming the target's basename and the message, both escaped, with no script, served by the shared capability listener and titled as in [File viewer](#file-viewer). No handler name selects it.
 
-Source of truth: `runErrorViewer` in `dor-tools-builtin/src/error-viewer.ts`; `VIEW_ERROR_ARGV` in `dor-tools-builtin/src/file-viewer-format.ts`.
+Source of truth: `runErrorViewer` in `dor-tools/suite/src/error-viewer.ts`; `VIEW_ERROR_ARGV` in `dor-tools/suite/src/file-viewer-format.ts`.
 
 ## Future
 

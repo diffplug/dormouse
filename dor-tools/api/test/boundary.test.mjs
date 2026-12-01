@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
-// docs/specs/dor-tools-lib.md -> Package: MIT, with no runtime dependencies,
+// docs/specs/dor-tools-api.md -> Package: MIT, with no runtime dependencies,
 // so nothing FSL or third-party reaches a Tool or host that embeds it.
 const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
 
@@ -11,7 +11,7 @@ test('declares no runtime dependencies and the MIT license', () => {
     assert.equal(pkg[field], undefined, field);
   }
   assert.equal(pkg.license, 'MIT');
-  assert.match(readFileSync(new URL('../LICENSE', import.meta.url), 'utf8'), /^MIT License/);
+  assert.match(readFileSync(new URL('../../LICENSE', import.meta.url), 'utf8'), /^MIT License/);
 });
 
 test('its source imports only its own modules', () => {

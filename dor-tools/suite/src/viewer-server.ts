@@ -114,7 +114,7 @@ export async function startCapabilityViewer({ csp, post = false, hostSave = fals
 
 /** Stops `viewer` on SIGINT or SIGTERM, and returns what the `dor __view-*`
  * entry prints for its caller: an OSC 2 title naming `target` and the OSC 367
- * `serve` announcement (docs/specs/dor-tools-builtin.md -> File viewer). With
+ * `serve` announcement (docs/specs/dor-tools-suite.md -> File viewer). With
  * `dehydrate`, the viewer declares itself safe to stop and writes that
  * sequence on the way out (docs/specs/dor-tool.md -> Reaping). */
 export function announceViewer(

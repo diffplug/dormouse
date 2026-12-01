@@ -15,7 +15,7 @@ import { SCAN_LABEL, SETUP_BUTTON } from '../remote/setup-copy';
 import { ITERM2_COMPAT_VERSION } from './terminal-protocol';
 import { OPEN_PORT_TIMEOUT_MS, OPEN_PORT_TIMEOUT_PER_ID_MS, openPortRequestTimeoutMs, TERMINAL_CONTEXT_CHILD_TIMEOUT_MS } from './platform/types';
 import { DEFAULT_RECOVERY_WAIT_MS } from '../host/recovery-capture';
-import { TOOL_PAYLOAD_LIMIT } from 'dor-tools-lib/osc';
+import { TOOL_PAYLOAD_LIMIT } from 'dor-tools-api/osc';
 import { RESUME_TOKEN_RE } from '../host/program-resume';
 
 // Pins for constants defined in more than one language/runtime, where an

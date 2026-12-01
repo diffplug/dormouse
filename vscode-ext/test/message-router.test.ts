@@ -17,7 +17,7 @@ import type { AlertCommand } from '../../lib/src/host/alert-protocol';
 import type { PeerLinkDeps } from '../src/peer-link';
 import type { BurrowDeps } from '../src/burrow';
 import type { WebviewChannel } from '../src/webview-messaging';
-import { openSequence, serveSequence } from 'dor-tools-lib/osc';
+import { openSequence, serveSequence } from 'dor-tools-api/osc';
 import { removeDir, tempStorageDir } from './helpers';
 
 /** What `message-router.ts` hands the two modules it configures at load. */

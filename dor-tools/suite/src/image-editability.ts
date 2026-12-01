@@ -1,5 +1,5 @@
 /** Whether the image editor opens a PNG or JPEG, decided from its size and
- * the header at its head without decoding it (docs/specs/dor-tools-builtin.md
+ * the header at its head without decoding it (docs/specs/dor-tools-suite.md
  * -> Image editor). Every host and the editor page ask this one function.
  * Also the PNG, JPEG, and EXIF header readers it and the image codecs share.
  * Browser-safe. */

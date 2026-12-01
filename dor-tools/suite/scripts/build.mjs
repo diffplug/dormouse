@@ -1,6 +1,6 @@
 import { build } from 'esbuild';
 import { fileURLToPath } from 'node:url';
-import { workspaceSourceAliases } from '../../scripts/workspace-sources.mjs';
+import { workspaceSourceAliases } from '../../../scripts/workspace-sources.mjs';
 import { buildViewerAssets } from './build-viewer.mjs';
 
 // Runs after tsc: the self-contained Node runtime replaces tsc's re-export

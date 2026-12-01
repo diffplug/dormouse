@@ -5,7 +5,7 @@ import { localRealpath } from './local-path.js';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { basename, delimiter, dirname, isAbsolute, join, relative, resolve, sep, win32 } from 'node:path';
 import { promisify } from 'node:util';
-import { DEHYDRATE_ENV, dehydrateSequence, openSequence, stateSequence, TOOL_SAVE_REQUEST, toolSaveReply, type ToolOpen } from 'dor-tools-lib/osc';
+import { DEHYDRATE_ENV, dehydrateSequence, openSequence, stateSequence, TOOL_SAVE_REQUEST, toolSaveReply, type ToolOpen } from 'dor-tools-api/osc';
 import { editableImageType, fileViewerFormat, type FileFormat } from './file-viewer-format.js';
 import { announceViewer, contentType, HttpError, isInsideRoot, openRegularFile, pathSegments, readBody, readJsonBody, reply, startCapabilityViewer } from './viewer-server.js';
 import { editorPages, HOST_SAVE_ROUTE } from './host-save.js';
@@ -153,7 +153,7 @@ export async function startFileViewer(input: string, { onDirty = () => {}, onOpe
     const main = await register(target, true);
     if (!main) throw new Error('not a supported regular file');
     // Fails oversized text before announcing; a PNG or JPEG the editor leaves
-    // view-only streams (docs/specs/dor-tools-builtin.md -> Image editor).
+    // view-only streams (docs/specs/dor-tools-suite.md -> Image editor).
     const size = format.text ? await textSize(main.file) : (await main.file.stat()).size;
     const kind = editorKind(format, editableImageType(target) ? imageEditability(size, await head(main.file, size)) : null);
     const editable = !!kind;
@@ -254,7 +254,7 @@ export async function runFileViewer(file: string, formatOf: (path: string) => Fi
   const reading = formatOf(file)?.markdown ? readReading(process.env[DEHYDRATE_ENV] || await ask?.().catch(() => null) || undefined) : undefined;
   const viewer = await startFileViewer(file, { formatOf, reading, onDirty: dirty => { process.stdout.write(stateSequence({ dirty })); }, onOpen: open => { process.stdout.write(openSequence(open)); } });
   // An editor reports its own state once loaded; a view of anything else
-  // cannot change, so it is clean from the start (docs/specs/dor-tools-builtin.md).
+  // cannot change, so it is clean from the start (docs/specs/dor-tools-suite.md).
   // Every view writes a payload as it stops, so a navigation never waits for
   // one; `false` restores nothing.
   return announceViewer(viewer, viewer.target, { dehydrate: () => dehydrateSequence(reading?.position ?? false) })

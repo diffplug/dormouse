@@ -1,5 +1,5 @@
 import { SURFACE_CONTROL_METHODS } from 'dor/protocol';
-import { builtinHandler, fileViewerFormat, runsOwnScript } from 'dor-tools-builtin/file-viewer-format';
+import { builtinHandler, fileViewerFormat, runsOwnScript } from 'dor-tools-suite/file-viewer-format';
 import { dispatchDorControlRequest } from '../../lib/platform/dor-control-dispatch';
 import { toolScopeFromParams } from './browser-surface';
 import type { ToolKeyScope } from '../../lib/platform/tool-types';

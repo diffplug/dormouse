@@ -1,5 +1,5 @@
 /** The sizes the Markdown editor writes into its document for an image
- * (docs/specs/dor-tools-builtin.md -> Markdown editor): a pasted one's width,
+ * (docs/specs/dor-tools-suite.md -> Markdown editor): a pasted one's width,
  * its upright pixel width over the scale its header records, read without
  * decoding it. Browser-safe. */
 import { exifFields, jpegSegments, jpegSize, pngChunks, pngSize } from './image-editability.js';

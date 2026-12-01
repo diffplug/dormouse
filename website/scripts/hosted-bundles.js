@@ -115,7 +115,7 @@ export async function assertHostedBundlesDisclosed(disclosure, repoRoot) {
 // (standalone/scripts/build-sidecar-proxy.mjs), the extension's
 // (vscode-ext/scripts/esbuild.mjs), the webviews, Pocket, and the one-time page
 // (their Vite configs), `dor` (dor/package.json), and the built-in Tools'
-// (dor-tools-builtin/scripts/build.mjs, build-viewer.mjs). A new bundle is
+// (dor-tools/suite/scripts/build.mjs, build-viewer.mjs). A new bundle is
 // added here by hand.
 const nodeBundle = (external = []) => ({ platform: 'node', format: 'cjs', external: ['bufferutil', 'utf-8-validate', ...external] });
 const pageBundle = { platform: 'browser', format: 'esm', jsx: 'automatic', external: ['virtual:*', '@standalone-latest'] };
@@ -132,10 +132,10 @@ export const PRODUCT_BUNDLES = [
   page('standalone', 'src/main.tsx'),
   // Its build writes these two first; they hold text, not imports.
   { dir: 'dor', entry: 'src/dor.ts', options: { platform: 'node', format: 'esm', external: ['./generated-skill.js', './generated-version.js'] } },
-  { dir: 'dor-tools-builtin', entry: 'src/runtime.ts', options: { platform: 'node', format: 'esm' } },
+  { dir: 'dor-tools/suite', entry: 'src/runtime.ts', options: { platform: 'node', format: 'esm' } },
   ...['viewer/editor.ts', 'node_modules/monaco-editor/esm/vs/editor/editor.worker.js', 'viewer/image/main.tsx', 'viewer/image/png-worker.ts', 'viewer/tooltip-page.ts']
-    .map((entry) => page('dor-tools-builtin', entry)),
-  page('dor-tools-builtin', 'viewer/markdown.tsx', { splitting: true, outdir: 'out' }),
+    .map((entry) => page('dor-tools/suite', entry)),
+  page('dor-tools/suite', 'viewer/markdown.tsx', { splitting: true, outdir: 'out' }),
 ];
 
 /** Every npm release the Terminal and the built-in Tools bundle, by entry. */

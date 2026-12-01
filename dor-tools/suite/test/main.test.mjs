@@ -7,7 +7,7 @@ import { once } from 'node:events';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, test } from 'node:test';
-import { parseToolAnnounce } from 'dor-tools-lib/osc';
+import { parseToolAnnounce } from 'dor-tools-api/osc';
 
 // `dist/main.js`, which the package's `dormouse.yml` runs as a user Tool.
 const main = fileURLToPath(new URL('../dist/main.js', import.meta.url));

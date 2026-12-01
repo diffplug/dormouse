@@ -250,19 +250,19 @@ const OUTBOUND_SITES = {
     class: 'loopback',
     reason: 'The webview\'s socket to the browser viewer listener, at the loopback URL the host hands it.',
   },
-  'dor-tools-builtin/src/folder-viewer-page.ts': {
+  'dor-tools/suite/src/folder-viewer-page.ts': {
     class: 'loopback',
     reason: 'The folder viewer page\'s script fetches its own capability URL on the loopback listener that served it.',
   },
-  'dor-tools-builtin/viewer/document-session.ts': {
+  'dor-tools/suite/viewer/document-session.ts': {
     class: 'loopback',
     reason: 'The editor page fetches relative paths on the loopback viewer that served it; its CSP is connect-src \'self\'.',
   },
-  'dor-tools-builtin/viewer/markdown.tsx': {
+  'dor-tools/suite/viewer/markdown.tsx': {
     class: 'loopback',
     reason: 'The Markdown editor posts a pasted image to the relative `image` route on its own loopback viewer.',
   },
-  'dor-tools-builtin/viewer/image/io.ts': {
+  'dor-tools/suite/viewer/image/io.ts': {
     class: 'loopback',
     reason: 'The image editor loads and saves its image through relative routes on the loopback viewer that served it.',
   },
@@ -714,14 +714,14 @@ if (tauriConf.app?.withGlobalTauri) {
 
 {
   let viewerCsps = 0;
-  for (const rel of trackedFiles().filter((f) => f.startsWith('dor-tools-builtin/src/') && isShippedSource(f))) {
+  for (const rel of trackedFiles().filter((f) => f.startsWith('dor-tools/suite/src/') && isShippedSource(f))) {
     const text = readRepoFile(rel);
     for (const match of text.matchAll(/\bconst\s+(\w*CSP)\s*=\s*(['"`])((?:(?!\2).)*)\2/g)) {
       viewerCsps += 1;
       checkCsp(`${rel} ${match[1]}`, match[3]);
     }
   }
-  if (viewerCsps === 0) problems.push('dor-tools-builtin/src: found no `const *CSP = "…"` — the viewer CSPs moved and are unchecked.');
+  if (viewerCsps === 0) problems.push('dor-tools/suite/src: found no `const *CSP = "…"` — the viewer CSPs moved and are unchecked.');
 }
 
 // --- Rule 5: Tauri ------------------------------------------------------------

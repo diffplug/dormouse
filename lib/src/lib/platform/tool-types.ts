@@ -10,7 +10,7 @@ import type { BrowserViewportConfig, BrowserViewportSetting } from 'dor-lib-comm
 import { hasShellInputControls } from 'dor/commands/shell-quote';
 import { openPortRequestTimeoutMs } from './types';
 import { isRecord } from '../is-record';
-import type { ToolSaveReply } from 'dor-tools-lib/osc';
+import type { ToolSaveReply } from 'dor-tools-api/osc';
 import type { OpenHandlersRequest, OpenHandlersResponse, ToolListRequest, ToolListResponse, ToolOrigin } from 'dor/commands/types';
 
 export type ToolHostRequest =

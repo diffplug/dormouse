@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { parseToolSaveReply } from 'dor-tools-lib/osc';
+import { parseToolSaveReply } from 'dor-tools-api/osc';
 import { TerminalProtocolParser } from '../lib/terminal-protocol';
 import { parseToolFile } from './tool-registry';
 

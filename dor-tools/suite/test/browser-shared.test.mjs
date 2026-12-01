@@ -1,7 +1,7 @@
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
-import { workspaceSourceAliases } from '../../scripts/workspace-sources.mjs';
+import { workspaceSourceAliases } from '../../../scripts/workspace-sources.mjs';
 
 // The format helper also serves the renderer, which names a preview's target
 // with it, and the website playground serves the viewer pages from the page

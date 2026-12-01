@@ -5,7 +5,7 @@ import { localRealpath } from 'dor-lib-common/local-path';
 import picomatch from 'picomatch';
 import type { OpenHandler, OpenHandlersRequest, OpenHandlersResponse } from 'dor/commands/types';
 import type { ToolLookupResult } from '../lib/platform/tool-types';
-import { FOLDER_MATCH_SUFFIX, builtinHandler } from 'dor-tools-builtin/file-viewer-format';
+import { FOLDER_MATCH_SUFFIX, builtinHandler } from 'dor-tools-suite/file-viewer-format';
 import { builtinOpenResult, noUserToolMessage, offerBuiltins } from '../lib/tool-open-builtin';
 import { resolveLocalToolTarget } from './tool-input';
 import type { OpenRule } from './tool-registry';
