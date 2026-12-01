@@ -41,13 +41,13 @@ it('shows the page, its origin terminal, where it shows, and that agents cannot 
   expect(container.querySelector('[data-context-size]')).toBeNull();
 });
 
-it('names the command that drives an automated browser, and says when no single terminal serves its port', () => {
+it('names the command that drives an automated browser, and says when no terminal matched its port', () => {
   props.agentCommand = 'dor agent-browser --key checkout';
   props.served = { port: 5173 };
   props.current = 'agent-browser-screencast';
   render();
   expect(container.querySelector('[data-context-agent]')!.textContent).toContain('dor agent-browser --key checkout');
-  expect(container.querySelector('[data-context-origin]')!.textContent).toBe('no single terminal serves :5173');
+  expect(container.querySelector('[data-context-origin]')!.textContent).toBe('no terminal matched :5173');
   expect(button('Open in agent-browser screencast').getAttribute('aria-pressed')).toBe('true');
 });
 
@@ -72,6 +72,17 @@ it('answers its keys from a keyboard opening: copies, TODO, origin, display, and
   expect(props.onClose).toHaveBeenCalledOnce();
   await press('o');
   expect(props.served!.onFocus).toHaveBeenCalledOnce();
+});
+
+it('disables only what the Surface cannot take, naming why: a page the iframe refuses, a provider the host cannot pop out', () => {
+  // A restored Playwright screencast on a host without Playwright keeps only its screencast.
+  props.current = 'playwright-screencast';
+  props.offered = ['playwright-screencast', 'iframe', 'webview'];
+  props.iframeRefusal = 'the embedded view frames http:// pages only';
+  render();
+  expect(button('Open in playwright screencast').disabled).toBe(false);
+  expect(button('playwright unavailable on this host').disabled).toBe(true);
+  expect(button('the embedded view frames http:// pages only').disabled).toBe(true);
 });
 
 it('keeps a failed display choice open with its reason', async () => {

@@ -622,7 +622,7 @@ export function IframePanel({ id, title, params, parked, onReady }: PaneProps & 
           // Where the Wall will open it (`onOpenBrowserPane` decides the same
           // way): a webview where the host has them, so only an iframe refuses.
           refusal={getPlatform().paneWebview || remedyProvider ? iframeRefusal(pendingOpenUrl) : null}
-          remedyLabel={getPlatform().paneWebview && iframeRefusal(pendingOpenUrl) ? WEBVIEW_REMEDY.label : provider.label}
+          remedyLabel={!getPlatform().paneWebview ? provider.label : iframeRefusal(pendingOpenUrl) ? WEBVIEW_REMEDY.label : undefined}
           onOpen={() => {
             setPendingOpenUrl(null);
             actions.onOpenBrowserPane?.(id, pendingOpenUrl);

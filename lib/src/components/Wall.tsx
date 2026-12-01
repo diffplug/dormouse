@@ -2446,7 +2446,7 @@ export function Wall({
     open: (id: string, options?: TerminalContextOpenOptions) => {
       const params = lath.getMeta(id)?.params;
       const { mode = 'properties', focusTerminal, ...rest } = options ?? {};
-      // A browser Surface's context has properties only (docs/specs/layout.md -> Header context menu).
+      // A browser Surface's context has properties only.
       if (toolPendingFromParams(params) || isAuxSession(id) || isClosingSurface(id) || lath.isDying(id) || (mode === 'aux' && !hasTerminal(surfaceKindFromParams(params)))) return;
       cancelContextPortLaunches();
       setTerminalContext({ id, ...rest });

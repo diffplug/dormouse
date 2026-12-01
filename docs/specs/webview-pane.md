@@ -22,7 +22,7 @@ A webview pane opens from `dor webview` (`docs/specs/dor-cli.md` -> "Browser Ope
 - every page's new-tab request, a Tool's included;
 - a listening port, the port row's first action (`docs/specs/dor-browser.md` -> "Pane Context Menu Connect").
 
-Source of truth: `webviewCommand` in `dor/src/commands/iframe.ts`; `pageOf` in `lib/src/remote/burrow/embedded-pages.ts`; `PendingLinkDialog` in `lib/src/components/ExternalLinkModalHost.tsx`; `onOpenBrowserPane` and `openContextPort` in `lib/src/components/Wall.tsx`; `portActions` in `lib/src/components/wall/TerminalContextView.tsx`.
+Source of truth: `webviewCommand` in `dor/src/commands/iframe.ts`; `pageOf` in `lib/src/remote/burrow/embedded-pages.ts`; `PendingLinkDialog` in `lib/src/components/ExternalLinkModalHost.tsx`; `onOpenBrowserPane` and `openContextPort` in `lib/src/components/Wall.tsx`.
 
 ## Lifetime
 

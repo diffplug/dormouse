@@ -37,6 +37,8 @@ export interface BrowserContextViewProps {
   /** Where the page shows now, among the renderers this Surface takes. */
   current: RenderMode;
   offered: readonly RenderMode[];
+  /** Why the iframe cannot show this page, where it cannot. */
+  iframeRefusal?: string | null;
   size?: BrowserContextSize;
   /** The `dor` command that drives this browser; absent for an iframe or webview. */
   agentCommand?: string;
@@ -52,10 +54,7 @@ export interface BrowserContextViewProps {
 const MARK = 'shrink-0 text-muted';
 const ROW = 'flex h-6 min-w-0 items-center gap-1';
 
-/**
- * A browser Surface's context (`docs/specs/dor-browser.md` → Browser Context):
- * properties only, since a browser has no terminal of its own.
- */
+/** A browser Surface's context (`docs/specs/dor-browser.md` → Browser Context). */
 export function BrowserContextView(p: BrowserContextViewProps) {
   const { error, attempt } = useContextAttempt();
   const copy = (text: string) => () => attempt(() => p.onCopy(text));
@@ -92,7 +91,7 @@ export function BrowserContextView(p: BrowserContextViewProps) {
         <div data-context-origin className={ROW}>
           <PlugIcon size={14} className={MARK} />
           {!served ? <span className="truncate text-muted">not served by a terminal here</span>
-            : !served.onFocus ? <span className="truncate text-muted">no single terminal serves :{served.port}</span>
+            : !served.onFocus ? <span className="truncate text-muted">no terminal matched :{served.port}</span>
             : <>
               <span className="min-w-0 truncate" title={`${served.label} :${served.port}`}>{served.label} <span className="text-muted">:{served.port}</span></span>
               <ContextAction label="Focus the origin terminal" shortcut={K.origin} keyInLabel onClick={() => { close(); served.onFocus!(); }}><TerminalIcon size={15} /><Mnemonic text="origin terminal" k={K.origin} /></ContextAction>
@@ -100,7 +99,7 @@ export function BrowserContextView(p: BrowserContextViewProps) {
         </div>
         <div data-context-display className={ROW}>
           <EyeIcon size={14} className={MARK} />
-          <PortLaunchActions offered={p.offered} current={p.current} onPort={mode => attempt(async () => { await p.onDisplay(mode); close(); })} />
+          <PortLaunchActions offered={p.offered} iframeRefusal={p.iframeRefusal} current={p.current} onPort={mode => attempt(async () => { await p.onDisplay(mode); close(); })} />
         </div>
         {size && <SizeRow size={size} attempt={attempt} />}
         <div data-context-agent className={ROW}>

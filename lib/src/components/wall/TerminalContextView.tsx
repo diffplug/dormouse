@@ -30,17 +30,17 @@ type Action = () => void | Promise<void>;
 type PortAction = { mode: PortMode | null; label: string; text: string; icon: ReactNode; disabled: boolean };
 
 /** The launch targets for `provider`, drawn and named as the Display modal draws and names them. */
-function portActions(provider: BrowserAutomationProvider, offered: readonly RenderMode[]): PortAction[] {
+function portActions(provider: BrowserAutomationProvider, offered: readonly RenderMode[], iframeRefusal: string | null): PortAction[] {
   const { label } = BROWSER_PROVIDER_GUI[provider];
-  const automated = offered.includes(renderModeFor(provider, 'screencast')) ? null : `${label} unavailable on this host`;
+  const unavailable = (mode: RenderMode) => offered.includes(mode) ? null : `${label} unavailable on this host`;
   const popout = displayModeFor(provider, 'popout');
   const targets: { mode: PortMode; icon: ReactNode; text: string; unavailable: string | null }[] = [
     // Where the host has pane webviews, a web page opens in one by default.
     ...(offered.includes('webview') ? [{ mode: 'webview' as const, icon: <BrowserDisplayIcon mode="webview" size={15} />, text: BROWSER_DISPLAY_LABEL.webview, unavailable: null }] : []),
     { mode: 'system', icon: <ArrowSquareOutIcon size={15} />, text: 'system browser', unavailable: null },
-    { mode: 'iframe', icon: <BrowserDisplayIcon mode="iframe" size={15} />, text: BROWSER_DISPLAY_LABEL.iframe, unavailable: offered.includes('iframe') ? null : 'Iframe unavailable on this host' },
-    { mode: renderModeFor(provider, 'screencast'), icon: <AgentRobotIcon size={15} />, text: `${label} screencast`, unavailable: automated },
-    { mode: renderModeFor(provider, 'popout'), icon: <BrowserDisplayIcon mode={popout} size={15} />, text: BROWSER_DISPLAY_LABEL[popout], unavailable: automated },
+    { mode: 'iframe', icon: <BrowserDisplayIcon mode="iframe" size={15} />, text: BROWSER_DISPLAY_LABEL.iframe, unavailable: iframeRefusal ?? (offered.includes('iframe') ? null : 'Iframe unavailable on this host') },
+    { mode: renderModeFor(provider, 'screencast'), icon: <AgentRobotIcon size={15} />, text: `${label} screencast`, unavailable: unavailable(renderModeFor(provider, 'screencast')) },
+    { mode: renderModeFor(provider, 'popout'), icon: <BrowserDisplayIcon mode={popout} size={15} />, text: BROWSER_DISPLAY_LABEL[popout], unavailable: unavailable(renderModeFor(provider, 'popout')) },
   ];
   return targets.map(({ unavailable, ...target }) => ({ ...target, label: unavailable ?? `Open in ${target.text}`, disabled: !!unavailable }));
 }
@@ -289,9 +289,11 @@ export function closedSelectKeyDown(event: KeyboardEvent<HTMLSelectElement>): vo
  * browser's display row. Measure natural action widths so overflow follows this row, not
  * the window. The native dropdown escapes the context's scroll/animation clipping and owns
  * keyboard navigation; its entries are exactly the actions missing from the row. */
-export function PortLaunchActions({ offered, current, onPort }: {
+export function PortLaunchActions({ offered, iframeRefusal = null, current, onPort }: {
   /** The renderers the page can show in; the system browser is always offered. */
   offered: readonly RenderMode[];
+  /** Why the iframe cannot show this page, where it cannot. */
+  iframeRefusal?: string | null;
   /** The renderer showing the page now, pressed, its provider the one first offered. */
   current?: RenderMode;
   onPort(mode: PortMode): Promise<boolean>;
@@ -301,7 +303,7 @@ export function PortLaunchActions({ offered, current, onPort }: {
   const keysLive = useContext(ContextKeysContext);
   const offer = browserProviderSwitch(providers, provider);
   const actions: PortAction[] = [
-    ...portActions(provider, offered),
+    ...portActions(provider, offered, iframeRefusal),
     ...(offer ? [{ mode: null, label: offer.label, text: offer.label, icon: null, disabled: false }] : []),
   ];
   const root = useRef<HTMLDivElement>(null);

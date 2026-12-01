@@ -1944,6 +1944,8 @@ describe('Wall on the Lath engine', () => {
         window.dispatchEvent(new MessageEvent('message', { origin: 'http://127.0.0.1:61234', data: { __dormouse: 'open-window', url: 'http://127.0.0.1:61234/docs' } }));
       });
       const newPane = Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find((b) => b.textContent === 'Open in new pane')!;
+      // No advice to use another renderer: the tab opens in a webview.
+      expect(container.textContent).not.toContain('work better in');
       await act(async () => { newPane.click(); });
       await flush();
       const [docs] = leafIds().filter((id) => !withTab.includes(id));

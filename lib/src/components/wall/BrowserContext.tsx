@@ -53,13 +53,12 @@ export function BrowserContext({ id, keyboard = false, closing, origin, title, p
     onPreset: name => screen.actions.applyViewportSetting?.(resolveBrowserViewport(config, name)),
     onCustom: () => { context.close(); screen.actions.openModal(); },
   } : undefined;
-  const offered = (screen?.renderModes ?? []).filter(mode => mode !== 'iframe' || current === 'iframe' || iframeRefusal(url) === null);
   const source = wallHandleOwning(id);
   const key = chrome?.key;
   return <BrowserContextView surfaceId={id} title={chrome?.title || title || url} url={url} closing={closing} origin={origin} shortcuts={keyboard && wallMode === 'command'} placement={placement}
     workspaceMove={source?.canMoveSurfaces ? <MoveWorkspaceAction id={id} sourceId={source.workspaceId} /> : undefined}
     todo={todo} served={port === null ? null : match ? { port, label: match.label, onFocus: () => actions.onFocusPane(match.paneId) } : { port }}
-    current={current} offered={offered} size={size}
+    current={current} offered={screen?.renderModes ?? []} iframeRefusal={current === 'iframe' ? null : iframeRefusal(url)} size={size}
     agentCommand={provider ? `${BROWSER_PROVIDER_GUI[provider].cli} ${key ? `--key ${key}` : `--surface ${id}`}` : undefined}
     onClose={context.close} onTodo={() => toggleSessionTodo(id)}
     onBack={() => screen?.chromeActions.back()} onForward={() => screen?.chromeActions.forward()} onReload={() => screen?.chromeActions.reload()}
