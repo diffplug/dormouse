@@ -16,5 +16,10 @@ test("each header's shell keeps both slots, and only the banner carries the pict
     assert.ok(shell.includes("%%CONTENT%%"));
   }
   assert.ok(EMAIL_SHELLS.banner.includes("burrow.jpg"));
+  // dormouse.sh is the one origin an email requests (hosted/DESIGN.md -> Emails).
+  for (const shell of Object.values(EMAIL_SHELLS)) {
+    for (const [, attr, css] of shell.matchAll(/(?:src|href)="([^"]+)"|url\(([^)]+)\)/g))
+      assert.match(attr ?? css, /^https:\/\/dormouse\.sh(\/|$)/);
+  }
   assert.ok(!EMAIL_SHELLS.wordmark.includes("burrow.jpg"));
 });

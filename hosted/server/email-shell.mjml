@@ -26,7 +26,7 @@
       a { color: #dedede; }
     </mj-style>
     <mj-style inline="inline">
-      .burrow img { font-family: 'Ubuntu Sans Mono', ui-monospace, Menlo, Consolas, monospace; font-size: 20px; line-height: 1.2; color: #b47624; }
+      .burrow img { font-family: 'Ubuntu Sans Mono', ui-monospace, Menlo, Consolas, monospace; line-height: 1.2; color: #b47624; }
     </mj-style>
     <mj-attributes>
       <mj-all font-family="'Ubuntu Sans', system-ui, -apple-system, 'Segoe UI', sans-serif" />
@@ -39,7 +39,7 @@
     <!-- banner -->
     <mj-section padding="32px 24px 40px">
       <mj-column>
-        <mj-image src="https://dormouse.sh/email/burrow.jpg" href="https://dormouse.sh" alt="dormouse.sh" width="512px" height="auto" border-radius="12px" padding="0" css-class="burrow" />
+        <mj-image src="https://dormouse.sh/email/burrow.jpg" href="https://dormouse.sh" alt="dormouse.sh" width="512px" height="auto" border-radius="12px" padding="0" font-size="20px" css-class="burrow" />
       </mj-column>
     </mj-section>
     <!-- /banner -->

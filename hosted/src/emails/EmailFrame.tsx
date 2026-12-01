@@ -52,9 +52,9 @@ export function EmailFrame({ from, to, replyTo, subject, html, text, remoteConte
 const local = (html: string) => html.replaceAll("https://dormouse.sh/email/", "/email/");
 
 /** The email as a client that loads nothing remote shows it: alt text for
- * pictures, system faces for type. */
+ * pictures, system faces for type, no remote stylesheet. */
 const blocked = (html: string) =>
-  html.replace("<head>", `<head><meta http-equiv="Content-Security-Policy" content="img-src 'none'; font-src 'none'">`);
+  html.replace("<head>", `<head><meta http-equiv="Content-Security-Policy" content="img-src 'none'; font-src 'none'; style-src 'unsafe-inline'">`);
 
 /** Each email stories file spreads this and adds its title. */
 export const emailMeta = {

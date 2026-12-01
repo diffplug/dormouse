@@ -12,10 +12,11 @@ const TARGET = fileURLToPath(new URL("../server/email-shell.generated.ts", impor
 /** The headers the shell compiles with, each between its `<!-- name -->` markers. */
 const HEADERS = ["banner", "wordmark"];
 
-/** The shell's HTML with only `header`'s marked section kept. */
+/** The shell's HTML with only `header`'s marked section kept. `fonts: {}`
+ * stops MJML adding a Google Fonts link for any face it recognizes. */
 async function compile(source, header) {
   const kept = source.replace(/<!-- (\w+) -->([\s\S]*?)<!-- \/\1 -->/g, (_, name, body) => (name === header ? body : ""));
-  const { html, errors } = await mjml2html(kept, { validationLevel: "strict" });
+  const { html, errors } = await mjml2html(kept, { validationLevel: "strict", fonts: {} });
   if (errors.length) throw new Error(errors.map((error) => error.formattedMessage).join("\n"));
   return html;
 }
