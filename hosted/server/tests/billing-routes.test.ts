@@ -1811,7 +1811,7 @@ test("a completed checkout emails what was agreed once, to the Stripe customer's
     at.getUTCFullYear().toString(),
     termsArchiveUrl(TERMS_VERSION),
     agreed.cancel,
-    "Use Manage billing",
+    "Your billing page:",
     `${origin}/billing`,
     agreed.refund,
     `Limits: ${agreed.limits}`,
@@ -1909,7 +1909,7 @@ test("a renewal notice and a monthly plan's annual reminder go out once, 30 days
   const [renewal] = f.email.all();
   expect(renewal!.to).toEqual(["billing@example.test"]);
   expect(renewal!.subject).toContain(String(renewsAt.getUTCFullYear()));
-  for (const fact of ["$100", "Manage billing", `${origin}/billing`, "support@dormouse.sh"]) expect(renewal!.text).toContain(fact);
+  for (const fact of ["$100", "on your billing page", `${origin}/billing`, "support@dormouse.sh"]) expect(renewal!.text).toContain(fact);
 
   // The monthly plan's renewal that ends its first year gets the reminder; no other does.
   await f.sql(`UPDATE pgstencil_billing.subscriptions SET started_at = period_end - interval '11 months' WHERE id = $1`, [month.id]);
@@ -1988,7 +1988,7 @@ test("a price change applies only from a renewal its notice reached at least 7 d
   expect(notice).toMatchObject({ kind: "price_change", renewsAt, appliedAt: expect.any(Date) });
   expect(renewsAt.getTime() - notice!.sentAt!.getTime()).toBeGreaterThanOrEqual(PRICE_NOTICE_MIN_DAYS * DAY_MS);
   const [mail] = f.email.all();
-  for (const fact of ["from $10 to $12 a month", "Manage billing", `${origin}/billing`]) expect(mail!.text).toContain(fact);
+  for (const fact of ["from $10 to $12 a month", "on your billing page", `${origin}/billing`]) expect(mail!.text).toContain(fact);
   expect(f.moves).toEqual([{ subscription: subscription.id, price: CHANGED_PRICES.monthly, proration: "none" }]);
   expect(f.reads.prices).toBe(priceReads);
   expect(await member.summary()).toMatchObject({ plan: "monthly", price: CHANGED_USD.monthly, renews: true });
@@ -2103,7 +2103,7 @@ test("a dispute's suspension and restoration are each emailed once to the billin
   expect((await f.send({ ...opened, id: "evt_redelivered" })).status).toBe(200);
   expect((await f.send(dispute("du_won", "under_review"))).status).toBe(200);
   expect(subjects()).toEqual([[billingEmail, "Dormouse Hosted is paused during a payment dispute"]]);
-  expect(f.email.all()[0]!.text).toContain("does not limit your right to dispute a charge");
+  expect(f.email.all()[0]!.text).toContain("doesn't limit your right to dispute a charge");
 
   // Restored only once no other dispute holds the account.
   expect((await f.send(dispute("du_lost", "needs_response"))).status).toBe(200);

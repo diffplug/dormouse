@@ -8,15 +8,16 @@ import { aside, code, emailHtml, paragraph } from "./email-layout";
 /** The auth Worker's `renderEmail`. */
 export function signInMessage({ email, otp, expiresInMinutes, appName, from }: SignInEmailInput): EmailMessage {
   const expires = `It expires in ${expiresInMinutes} minutes.`;
+  const unasked = "If you didn't ask for this code, ignore this email. No one can sign in without it.";
   return {
     from,
     to: [email],
     subject: appName ? `Your ${appName} sign-in code` : "Your sign-in code",
-    text: `Your sign-in code is ${otp}. ${expires}`,
+    text: `Your sign-in code is ${otp}. ${expires}\n\n${unasked}`,
     html: emailHtml({
       header: "banner",
       preheader: expires,
-      content: [paragraph("Your sign-in code is"), code(otp), aside(expires)].join(""),
+      content: [paragraph("Your sign-in code is"), code(otp), aside(expires), aside(unasked)].join(""),
     }),
   };
 }
