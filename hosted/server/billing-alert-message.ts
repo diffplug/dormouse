@@ -1,5 +1,5 @@
 // The text of the billing alert, apart from the database and mail that send it,
-// so `hosted/src/stories/Emails.stories.tsx` can show it.
+// so `hosted/src/emails/Operator.stories.tsx` can show it.
 // Rules: docs/specs/hosted.md -> "Billing alert".
 import { escapeHtml, type EmailMessage } from "pgstencil/email";
 import { SUPPORT_EMAIL } from "../../website/src/lib/hosted-withdrawal";

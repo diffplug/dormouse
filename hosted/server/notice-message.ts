@@ -1,5 +1,5 @@
 // The text of each billing notice, apart from the database and mail that send
-// it, so `hosted/src/stories/Emails.stories.tsx` can show what a customer gets.
+// it, so `hosted/src/emails/BillingNotices.stories.tsx` can show what a customer gets.
 // Rules: docs/specs/hosted.md -> "Billing notices".
 import { escapeHtml, type EmailMessage } from "pgstencil/email";
 import { PLAN_NAMES, planInterval } from "../../website/src/lib/hosted-pricing";
