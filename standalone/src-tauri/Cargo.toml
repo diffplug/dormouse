@@ -21,7 +21,7 @@ tauri-plugin-updater = "2"
 getrandom = "0.4"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-process-wrap = { version = "10", features = ["std"] }
+process-wrap = { version = "11", features = ["std"] }
 
 [target.'cfg(unix)'.dependencies]
 # `O_NOFOLLOW` for the log file (open_log in lib.rs); std does not export it.

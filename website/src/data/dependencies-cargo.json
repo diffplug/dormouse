@@ -87,7 +87,7 @@
       "homepage": "https://github.com/watchexec/process-wrap",
       "declaredName": "process-wrap",
       "versions": [
-        "10.0.1"
+        "11.0.0"
       ]
     },
     {
@@ -578,7 +578,7 @@
       "author": "Zicklag <zicklag@katharostech.com>",
       "homepage": "https://github.com/katharostech/cfg_aliases",
       "versions": [
-        "0.2.1"
+        "0.2.2"
       ]
     },
     {
@@ -1952,7 +1952,8 @@
       "author": "Carl Lerche and nix-rust Authors",
       "homepage": "https://github.com/nix-rust/nix",
       "versions": [
-        "0.31.3"
+        "0.31.3",
+        "0.32.0"
       ]
     },
     {
