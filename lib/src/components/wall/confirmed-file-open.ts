@@ -32,10 +32,16 @@ export async function openFileLink(uri: string, source: FileLinkSource, tool: st
   await control(source, SURFACE_CONTROL_METHODS.tool, { file: uri, surface: source.surfaceId, cwd: source.cwd, ...(tool ? { tool } : {}) });
 }
 
-function control<T>(source: FileLinkSource, method: string, params: Record<string, unknown>): Promise<T> {
+/** A confirmed http(s) link, opened as the `dor webview` its originating Session would run. */
+export async function openWebLink(uri: string, source: ExternalLinkSource): Promise<void> {
+  if (!wallHandleOwning(source.surfaceId)) throw new Error('The originating terminal is no longer available.');
+  await control(source, SURFACE_CONTROL_METHODS.webview, { url: uri, surface: source.surfaceId });
+}
+
+function control<T>(source: ExternalLinkSource, method: string, params: Record<string, unknown>): Promise<T> {
   return new Promise((resolve, reject) => dispatchDorControlRequest(
     { requestId: `confirmed-link-${crypto.randomUUID()}`, surfaceId: source.surfaceId, method, params },
-    response => response.ok ? resolve(response.result as T) : reject(new Error(response.error ?? 'The file could not be opened.')),
+    response => response.ok ? resolve(response.result as T) : reject(new Error(response.error ?? 'The link could not be opened.')),
     // Confirming the printed URI chooses a viewer; the resolved file still
     // needs the terminal-link gate if that viewer would run its scripts.
     { terminalLink: method === SURFACE_CONTROL_METHODS.tool },

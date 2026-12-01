@@ -48,8 +48,6 @@ export interface SurfaceArrival {
   surfaceId: string;
   /** The destination Workspace, in the target Window. */
   workspaceId: WorkspaceId;
-  /** The source Workspace, which the moved terminal's notice names. */
-  from: WorkspaceId;
 }
 
 /** A PTY's output position, stamped in the stream by the host for a transfer

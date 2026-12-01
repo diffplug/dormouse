@@ -1376,6 +1376,30 @@ describe('Wall on the Lath engine', () => {
     resetTerminalPaneState('surface:a');
   });
 
+  it('opens a port in a pane webview, and navigates that one to the port when asked again', async () => {
+    const untouchedSpy = vi.spyOn(terminalRegistry, 'isUntouched').mockReturnValue(false);
+    const pane = installPaneWebview(fake);
+    try {
+      await act(async () => { root.render(<Wall initialPaneIds={['surface:a']} initialMode="command" />); });
+      await flush();
+      await openPortContext();
+      await act(async () => contextButton('Open in native webview').click());
+      await flush();
+      expect(leafCount()).toBe(2);
+      const [, id, url] = pane.of('open').at(-1)!;
+      expect(url).toBe('http://127.0.0.1:5173/');
+
+      await openPortContext();
+      await act(async () => contextButton('Open in native webview').click());
+      await flush();
+      expect(leafCount()).toBe(2);
+      expect(pane.of('open')).toHaveLength(1);
+      expect(pane.of('navigate')).toEqual([['navigate', id, 'http://127.0.0.1:5173/']]);
+    } finally {
+      untouchedSpy.mockRestore();
+    }
+  });
+
   it('reveals a restored context-port browser instead of opening a second', async () => {
     const untouchedSpy = vi.spyOn(terminalRegistry, 'isUntouched').mockReturnValue(false);
     const { requests } = hostBrowsers({ launch: async () => ({ ok: true, session: 'second', stream: 1 }) });
@@ -1794,6 +1818,37 @@ describe('Wall on the Lath engine', () => {
     expect(requests('launch')).toEqual([expect.objectContaining({ url: 'https://example.com/' })]);
   });
 
+  it('opens a browser Surface\'s context from its header and `?`, never `!`, and changes its display there', async () => {
+    const pane = installPaneWebview(fake);
+    await act(async () => root.render(<Wall restoredLathLayout={webviewLayout('webview', 'http://localhost:5173/')} initialMode="command" />));
+    await flush();
+    const context = () => container.querySelector<HTMLElement>('[data-terminal-context]');
+    const key = (name: string, target: EventTarget = window) => act(async () => { target.dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true })); });
+
+    await key('!');
+    await flush();
+    expect(context()).toBeNull();
+    await key('?');
+    await flush();
+    expect(context()!.dataset.contextKind).toBe('browser');
+    expect(context()!.textContent).toContain('[s]');
+    await key('Escape', context()!);
+    await flush();
+    await flushFrame();
+    expect(context()).toBeNull();
+
+    act(() => container.querySelector('[data-pane-header-for="surface:web"]')!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })));
+    await flush();
+    expect(context()!.dataset.contextKind).toBe('browser');
+    expect(context()!.textContent).not.toContain('[s]');
+    await act(async () => context()!.querySelector<HTMLButtonElement>('[aria-label="Open in iframe embed"]')!.click());
+    await flush();
+    await flushFrame();
+    expect(getAgentBrowserScreenController('surface:web')?.snapshot().renderMode).toBe('iframe');
+    expect(pane.of('close')).toEqual([['close', 'surface:web']]);
+    expect(context()).toBeNull();
+  });
+
   it('destroys a pane webview with its Surface on a kill', async () => {
     const pane = installPaneWebview(fake);
     await act(async () => root.render(<Wall restoredLathLayout={webviewLayout('webview')} initialMode="command" />));
@@ -1862,7 +1917,7 @@ describe('Wall on the Lath engine', () => {
     expect(leafIds()).toEqual(['surface:a']);
   });
 
-  it('opens a new https:// tab from an iframe as a pane webview where the host has them', async () => {
+  it('opens every new tab from an iframe as a pane webview where the host has them', async () => {
     const { requests } = hostBrowsers();
     const pane = installPaneWebview(fake);
     (fake as PlatformAdapter).createIframeProxyUrl = vi.fn(async () => ({ ok: true as const, url: 'http://127.0.0.1:61234/' }));
@@ -1882,6 +1937,19 @@ describe('Wall on the Lath engine', () => {
       const [tab] = leafIds().filter((id) => !before.includes(id));
       expect(pane.of('open').at(-1)).toEqual(['open', tab, 'https://accounts.example/login']);
       expect(requests('launch')).toEqual([]);
+
+      // An http:// page the iframe could frame opens in a webview too.
+      const withTab = leafIds();
+      await act(async () => {
+        window.dispatchEvent(new MessageEvent('message', { origin: 'http://127.0.0.1:61234', data: { __dormouse: 'open-window', url: 'http://127.0.0.1:61234/docs' } }));
+      });
+      const newPane = Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find((b) => b.textContent === 'Open in new pane')!;
+      // No advice to use another renderer: the tab opens in a webview.
+      expect(container.textContent).not.toContain('work better in');
+      await act(async () => { newPane.click(); });
+      await flush();
+      const [docs] = leafIds().filter((id) => !withTab.includes(id));
+      expect(pane.of('open').at(-1)).toEqual(['open', docs, 'http://localhost:5173/docs']);
     } finally {
       untouchedSpy.mockRestore();
     }

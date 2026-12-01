@@ -5,10 +5,7 @@ import { isWorkspaceSelection } from '../wall-types';
 import type { ContextMode } from '../wall-context';
 import { ARROW_OPPOSITES, commandKey, isArrowKey, type NavHistoryRef, type WallKeyboardCtx } from './types';
 
-/** Open the terminal context in `mode`, revealed from the pane header's
- *  bottom-left corner. Browser-surface panes carry no `data-pane-header-for`, so
- *  the lookup misses and the caller's key is a consumed no-op — the spec'd
- *  behavior for surfaces with no header context menu. */
+/** Open the context in `mode`, revealed from the pane header's bottom-left corner. */
 function openHeaderContext(ctx: WallKeyboardCtx, id: string, mode: ContextMode): void {
   const header = document.querySelector<HTMLElement>(`[data-pane-header-for="${CSS.escape(id)}"]`);
   if (!header) return;
@@ -153,7 +150,8 @@ export function handlePaneShortcuts(
     e.preventDefault();
     e.stopPropagation();
     dismissSessionAlert(sid);
-    openHeaderContext(ctx, sid, 'properties');
+    // A browser Surface has no alert to explain.
+    if (hasTerminal(surfaceKindFromParams(ctx.nav.paneParams(sid)))) openHeaderContext(ctx, sid, 'properties');
     return true;
   }
 

@@ -1,5 +1,4 @@
-/** Shape and text guards for untrusted input: terminal output and posted
- * messages. Dormouse's own OSC readers keep a copy in
+/** Shape and text guards for untrusted terminal output. Dormouse's own OSC readers keep a copy in
  * `lib/src/lib/osc-sanitize.ts`, since this package imports nothing. */
 
 /** A plain object, so arrays and `null` are rejected before any field is read. */

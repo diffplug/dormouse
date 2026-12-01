@@ -9,10 +9,6 @@ import type { ToolKeyScope } from '../../lib/platform/tool-types';
  * dispatch. `dehydrate` is the payload its run wrote as the Surface left it. */
 export interface ToolLocation { target: string; handler?: string; scope: ToolKeyScope | 'project'; cwd: string; dehydrate?: string }
 export interface ToolHistory { entries: readonly ToolLocation[]; index: number }
-/** What a navigation holds for the run it starts, until that run asks
- * (`dor tool --rehydrate`): the destination entry's payload and the link's
- * fragment. Renderer memory only, like `toolHistory`. */
-export interface ToolRehydrate { payload?: string; fragment?: string }
 
 /** In leaf params so it follows live transfers and moves. The persistence
  * projection explicitly removes it. No file contents or capability URLs. */

@@ -17,6 +17,7 @@ import type {
   ParseResult,
   EnsureSurfaceResponse,
   ToolOrigin,
+  ToolRehydrateResponse,
   ToolSurfaceResponse,
 } from 'dor/commands/types';
 import { hasBrowser, hasTerminal, NAVIGATION_CANCELLED_ERROR, PREVIEW_SUPERSEDED_ERROR } from 'dor/commands/types';
@@ -80,7 +81,7 @@ import { validToolFragment } from 'dor-tools-api/osc';
 import { confirmToolEditorsClose } from '../../lib/tool-editor';
 import { confirmLinkOpen } from '../../lib/external-link-confirmation';
 import { directoryOf } from '../../lib/tool-open-requests';
-import { commitToolHistory, linkOpenNeedsConfirmation, toolHistory, toolLocation, toolNavigationPending, type ToolRehydrate } from './tool-navigation';
+import { commitToolHistory, linkOpenNeedsConfirmation, toolHistory, toolLocation, toolNavigationPending } from './tool-navigation';
 
 import { listenerUrlsByPort } from './port-url';
 import { becomeToolMeta, dorDirectionForEdge, toolLeafMeta, type LathWallEngine } from './lath-wall-engine';
@@ -1193,7 +1194,7 @@ export function useDorControl({
       // `dor tool --rehydrate`: what a navigation held for the caller's own
       // run, answered once (docs/specs/dor-tool.md -> Document navigation).
       if (params.rehydrate === true) {
-        const held = detail.surfaceId === undefined ? undefined : lath.getMeta(detail.surfaceId)?.params?.toolRehydrate as ToolRehydrate | undefined;
+        const held = detail.surfaceId === undefined ? undefined : lath.getMeta(detail.surfaceId)?.params?.toolRehydrate as ToolRehydrateResponse | undefined;
         if (held) lath.store.updateParams(detail.surfaceId!, { toolRehydrate: undefined });
         detail.respond({ ok: true, result: held ?? {} });
         return;
@@ -1208,10 +1209,8 @@ export function useDorControl({
         : params.history === 'forward' ? (history?.index ?? 0) + 1 : undefined;
       const historical = historyIndex === undefined ? undefined : history?.entries[historyIndex];
       // What the run this navigation starts reads back by asking.
-      const held: ToolRehydrate | undefined = documentLink && (historical?.dehydrate !== undefined || typeof params.fragment === 'string') ? {
-        ...(historical?.dehydrate !== undefined ? { payload: historical.dehydrate } : {}),
-        ...(typeof params.fragment === 'string' ? { fragment: params.fragment } : {}),
-      } : undefined;
+      const fragment = typeof params.fragment === 'string' ? params.fragment : undefined;
+      const held: ToolRehydrateResponse | undefined = documentLink && (historical?.dehydrate !== undefined || fragment !== undefined) ? { payload: historical?.dehydrate, fragment } : undefined;
       if (documentLink) {
         if (!sourceId || !isToolParams(sourceParams) || typeof sourceParams.toolTarget !== 'string'
           || (params.disposition !== 'current' && params.disposition !== 'other')

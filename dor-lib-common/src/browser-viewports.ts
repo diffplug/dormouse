@@ -47,6 +47,14 @@ export function isBrowserViewportSetting(value: unknown): value is BrowserViewpo
     : v.mode === 'fixed' && isFixedBrowserViewport(v);
 }
 
+/** The preset naming `setting`'s size, and its ratio where the preset sets one (a preset
+ *  without one keeps whatever ratio the browser measures), or undefined for any other. */
+export function matchingBrowserViewportPreset(config: BrowserViewportConfig, setting: BrowserViewportSetting | undefined): string | undefined {
+  if (setting?.mode !== 'fixed') return undefined;
+  return Object.entries(config.viewports).find(([, size]) => size.width === setting.width
+    && size.height === setting.height && (size.dpr === undefined || size.dpr === setting.dpr))?.[0];
+}
+
 export function resolveBrowserViewport(config: BrowserViewportConfig, selection: BrowserViewportSelection = config.defaultViewport): BrowserViewportSetting {
   if (selection === PANE_SYNC_PRESET) return { mode: 'pane-sync' };
   const size = typeof selection === 'string' ? Object.prototype.hasOwnProperty.call(config.viewports, selection) ? config.viewports[selection] : undefined : selection;

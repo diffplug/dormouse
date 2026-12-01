@@ -103,7 +103,7 @@ describe("every page in the rail", () => {
     // The plan cards are the first thing under the title; the box is gone.
     expect(hostedMarkup).not.toContain("Dormouse is just a terminal —");
     expect(hostedMarkup.indexOf('id="pricing"')).toBeGreaterThan(-1);
-    expect(hostedMarkup.indexOf('id="pricing"')).toBeLessThan(hostedMarkup.indexOf('id="voice"'));
+    expect(hostedMarkup.indexOf('id="pricing"')).toBeLessThan(hostedMarkup.indexOf('id="remote-control"'));
   });
 
   it("names the two hosting choices", () => {

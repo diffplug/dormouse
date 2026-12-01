@@ -223,7 +223,7 @@ function Block({ node }: { node: BlockNode }): ReactNode {
     case "list": {
       const Tag = node.ordered ? "ol" : "ul";
       return (
-        <Tag start={node.ordered ? node.start : undefined} className={`mb-4 space-y-2 pl-6 text-lg ${MUTED_TEXT_CLASS} ${node.ordered ? "list-decimal" : "list-disc"}`}>
+        <Tag start={node.ordered ? node.start : undefined} className={`mb-4 space-y-2 pl-6 ${MUTED_TEXT_CLASS} ${node.ordered ? "list-decimal" : "list-disc"}`}>
           {node.items.map((item, i) => (
             <li key={i} className="leading-relaxed">
               <Blocks nodes={item.children} />

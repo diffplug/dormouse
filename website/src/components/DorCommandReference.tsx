@@ -75,10 +75,10 @@ export default function DorCommandReference({
               <tbody>
                 {group.rows.map((row, r) => (
                   <tr key={r} className={TABLE_ROW_CLASS}>
-                    <td className={`py-2 pr-4 align-top font-mono text-sm whitespace-nowrap ${ACCENT_TEXT_CLASS}`}>
+                    <td className={`py-2 pr-4 align-baseline font-mono text-[0.9em] whitespace-nowrap ${ACCENT_TEXT_CLASS}`}>
                       {row.term}
                     </td>
-                    <td className={`py-2 align-top ${MUTED_TEXT_CLASS}`}>{row.description}</td>
+                    <td className={`py-2 align-baseline ${MUTED_TEXT_CLASS}`}>{row.description}</td>
                   </tr>
                 ))}
               </tbody>

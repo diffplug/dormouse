@@ -3,7 +3,7 @@
  * which continue its reference pages. Each app imports this after
  * `@import "tailwindcss"`, so the @theme below becomes its utilities
  * (font-display, text-[var(--color-caramel)], …). Each app also imports the
- * two Ubuntu faces @theme names from its own @fontsource dependencies, so
+ * three Ubuntu faces @theme names from its own @fontsource dependencies, so
  * lib's other consumers never ship them.
  */
 
@@ -14,8 +14,13 @@
 @source "../components/theme-picker";
 @source not "../**/*.test.{ts,tsx}";
 @theme {
+  /* Headings, labels, prices and buttons stay in the terminal's own voice;
+     prose reads in Ubuntu Sans, the proportional half of the same family, so
+     inline code (`font-mono`, and `code`/`pre`/`kbd` through preflight) stands
+     out from the sentence around it. */
   --font-display: "Ubuntu Sans Mono", ui-monospace, monospace;
-  --font-body: "Ubuntu Mono", ui-monospace, monospace;
+  --font-body: "Ubuntu Sans Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Ubuntu Mono", ui-monospace, monospace;
   --color-bg: #000000;
   --color-surface: oklch(18% 0.015 60);
   --color-text: #dedede;
@@ -60,6 +65,10 @@ body {
   --docs-status-good: #0dbc79;
   --docs-status-mixed: #e5e510;
   --docs-status-bad: #d55050;
+  /* `CARD_BASE_CLASS`'s 4% tint, opaque: what sits behind a card, for a
+     surface that must hide what is under it (the plan cards' button faces,
+     the founding card's padding box). */
+  --docs-card-tint: color-mix(in srgb, var(--color-text) 4%, var(--color-bg));
 }
 
 html {
@@ -97,4 +106,67 @@ body.docs-themed {
   background: var(--color-bg);
   color: var(--color-text);
   min-height: 100dvh;
+}
+
+/* The founding plan card's edge: caramel, the wordmark's colour, with a glint
+   of light that travels round it, over a soft caramel glow. The card's own 4%
+   tint is painted opaque on the padding box, so the card text's muted tokens
+   (derived against that tint) still hold; the gradient shows only in the
+   border. Still for readers who ask for less motion. */
+@property --founding-glint {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+
+.founding-glow {
+  border: 2px solid transparent;
+  background:
+    linear-gradient(var(--docs-card-tint), var(--docs-card-tint)) padding-box,
+    conic-gradient(
+        from var(--founding-glint),
+        color-mix(in srgb, var(--color-caramel) 55%, transparent) 0deg 300deg,
+        var(--color-caramel) 320deg,
+        color-mix(in srgb, var(--color-caramel), white 60%) 335deg,
+        var(--color-caramel) 350deg,
+        color-mix(in srgb, var(--color-caramel) 55%, transparent) 360deg
+      )
+      border-box;
+  box-shadow: 0 16px 48px -20px color-mix(in srgb, var(--color-caramel) 60%, transparent);
+  /* Stepped: at about 5° a second, ten repaints a second look the same as sixty. */
+  animation: founding-glint 70s steps(720) infinite;
+}
+
+@keyframes founding-glint {
+  to {
+    --founding-glint: 360deg;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .founding-glow {
+    animation: none;
+  }
+}
+
+/* The founding buy button's two dormice, while the pointer stays on it: a hop
+   and a sway, on `rotate` and `transform` so the peek's own `translate`
+   (Tailwind's) still lifts them into view. The plan cards apply it on hover,
+   and never for readers who ask for less motion. */
+@keyframes dormouse-dance {
+  0%,
+  100% {
+    rotate: -14deg;
+    transform: translateY(0);
+  }
+  25% {
+    transform: translateY(-3px);
+  }
+  50% {
+    rotate: 14deg;
+    transform: translateY(0);
+  }
+  75% {
+    transform: translateY(-3px);
+  }
 }

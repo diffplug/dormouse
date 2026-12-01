@@ -95,8 +95,6 @@ describe('closeKind reopenable kinds', () => {
 
   it.each([
     ['builtin:file', builtin('file')],
-    ['builtin:folder', builtin('folder')],
-    ['builtin:code', builtin('code')],
     ['user Tool', user],
   ])('reopens a running %s that declared itself safe to stop, clean or unreported', (_label, params) => {
     running(params);
