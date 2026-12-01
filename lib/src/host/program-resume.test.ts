@@ -143,14 +143,15 @@ describe('createProgramResume', () => {
     expect(resume.command('a')).not.toBeNull();
   });
 
-  it('answers nothing once the owner has exited', () => {
+  it('answers nothing, and drops the record, once the owner has exited', () => {
     const alive = new Set([10]);
-    const { resume } = setup((pid) => alive.has(pid));
+    const { resume, onChange } = setup((pid) => alive.has(pid));
     const token = resume.spawned('a');
     resume.report('a', signedFor(token, `pid=10:time=${NOW}:argv=${argvOf('claude', '--resume', UUID)}`));
     expect(resume.command('a')).not.toBeNull();
     alive.delete(10);
     expect(resume.command('a')).toBeNull();
+    expect(onChange).toHaveBeenLastCalledWith('a', null);
     resume.report('a', signedFor(token, `pid=12:time=${NOW}:argv=${argvOf('claude', '--resume', UUID)}`));
     expect(resume.command('a')).toBeNull();
   });

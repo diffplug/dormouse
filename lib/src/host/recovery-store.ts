@@ -56,7 +56,7 @@ export interface RecoveryStore {
   /**
    * A live `OSC 7577` record changed: a command to keep, or null to drop it.
    * Persisted immediately, so a host that dies without a teardown still leaves
-   * it for the next cold start; the first `beginCapture` drops every report.
+   * it for the next cold start. `beginCapture` keeps reports.
    */
   report(id: string, command: string | null): void;
   /** Claim the commands belonging to `paneIds`, removing each as it is handed out. */
@@ -83,7 +83,7 @@ export function createRecoveryStore(dir?: string, opts: { log?: RecoveryLog } = 
   // (`OSC 7577`). Together, the memory-only store's whole content; a capture
   // wins over a report for the same id.
   let captured: Record<string, string> = noCommands();
-  let reported: Record<string, string> = noCommands();
+  const reported: Record<string, string> = noCommands();
   let clearedThisProcess = false;
   // What is left of the previous run's record, once read. `null` until this
   // process first takes or writes.
@@ -138,10 +138,10 @@ export function createRecoveryStore(dir?: string, opts: { log?: RecoveryLog } = 
       // must not leave the last one sitting there — otherwise a run that restores
       // nothing carries the record forward and a much later restore auto-runs a
       // week-old invocation unprompted. `record` re-creates it the moment
-      // anything is detected. Live reports go too; the capture re-records each
-      // one whose owner still runs.
+      // anything is detected. Live reports stay: a quit captures one Window at a
+      // time, and a walk cut short must not lose a later Window's. Each leaves
+      // when its PTY dies, or when a capture finds its owner gone.
       captured = noCommands();
-      reported = noCommands();
       persist();
     },
 

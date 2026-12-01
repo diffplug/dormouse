@@ -89,7 +89,7 @@ Open a **draft pull request** with the entry, fixture, documentation, and verifi
 
 - **Must issue every PTY spawn a fresh `OSC7577_TOKEN`** from `ProgramResume.spawned`, in the spawn's environment, and drop the previous generation's record with it.
 - **Must keep one record per Surface: the latest accepted report's agent command and its owner pid.** A report is ignored, changing nothing, when its mac fails, its `time` is more than 60 seconds off this clock, or it is older than the last one accepted from that pid. A signed report that breaks the grammar, names a `need` this host lacks, clears from the owner, or names any command `agentResumeCommand` refuses — another program, an extra flag — drops the owner's record; a report from a pid that is not running keeps nothing.
-- **Must drop the record when the PTY exits, is killed, or is reaped**, and report every change to the recovery store at once.
+- **Must drop the record when the PTY exits, is killed, or is reaped, or when a capture finds its owner gone**, and report every change to the recovery store at once.
 - **Never resume a report's `cwd`**: a cold restore starts in the pane's saved directory, as for a captured hint.
 
 Source of truth: `createProgramResume` in `lib/src/host/program-resume.ts`, fed by `onResumeReport` in `lib/src/host/owner-pty.ts`; pinned by `lib/src/host/program-resume.test.ts`.
@@ -122,7 +122,7 @@ Source of truth: `detectResumeCommand` / `normalizeResumeCommand` in `lib/src/li
 ### Recovery record
 
 - **Must keep one rebuilt invocation per Surface in a host-owned, single-use record outside the persisted Session.** The renderer save path never derives or writes it. (rationale)
-- **Must call `beginCapture` before capture can return early.** The first call per host process clears the previous record and every live report, which the capture records again for each owner still running; subsequent calls merge, preserving captures from other Windows. **Each host process must have a directory of its own.** (rationale)
+- **Must call `beginCapture` before capture can return early.** The first call per host process clears the previous record but keeps live reports, so a quit cut short loses no later Window's; subsequent calls merge, preserving captures from other Windows. **Each host process must have a directory of its own.** (rationale)
 - **Must persist each live report change at once**, so a host that dies without a teardown leaves its reports for the next cold start, and claim the previous record into memory before this process first writes the name.
 - **Must persist every detection synchronously through `createRecoveryStore`**, using `recovery.json` in the host-selected directory, a temporary file with mode `0600` on Unix, and atomic rename. Windows storage permissions follow `docs/specs/security-local.md` -> "Persisted state". A failed write must not throw through teardown. Without a directory the store is memory-only.
 - **Must take the durable record off its name on the first claim, renaming it to a per-claim name, then read and remove that**, including on parse failure; never read it and then unlink it by name; if the rename fails, ignore it. After claiming, discard a record whose `createdAt` is not a finite number or is older than 7 days. Within the process, each container claims only its saved pane ids, and each entry is handed out once. (rationale)

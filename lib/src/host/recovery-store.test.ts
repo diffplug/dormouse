@@ -235,16 +235,16 @@ describe('recovery store', () => {
       expect(fs.existsSync(file())).toBe(false);
     });
 
-    it('drops reports at the first beginCapture; the capture records what still runs', () => {
+    it('keeps every report through beginCapture, for a Window whose capture never comes', () => {
       const store = createRecoveryStore(dir, { log });
-      store.report('gone', 'claude --resume G');
       store.report('a', 'claude --resume A');
+      store.report('later', 'codex resume L');
       store.beginCapture();
-      expect(fs.existsSync(file())).toBe(false);
+      expect(read().commands).toEqual({ a: 'claude --resume A', later: 'codex resume L' });
       store.record('a', 'claude --resume A');
       // The exit that follows the teardown's kill clears only the report.
       store.report('a', null);
-      expect(read().commands).toEqual({ a: 'claude --resume A' });
+      expect(read().commands).toEqual({ a: 'claude --resume A', later: 'codex resume L' });
     });
   });
 

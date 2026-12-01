@@ -1003,11 +1003,11 @@ const OSC7501_PROBE_RESPONSE = '\x1b]7501;?:states=idle,working,done,blocked,err
 const STRICT_UTF8_DECODER = new TextDecoder('utf-8', { fatal: true });
 const UTF8_ENCODER = new TextEncoder();
 
-/** Strict base64 decoded as strict UTF-8, or null when either fails or the
- *  text carries a control character. */
-export function decodeReportText(encoded: string): string | null {
+/** Strict base64 decoded as strict UTF-8, or null when either fails, the
+ *  bytes exceed `maxBytes`, or the text carries a control character. */
+export function decodeReportText(encoded: string, maxBytes = Infinity): string | null {
   const bytes = decodeBase64Strict(encoded);
-  if (bytes === null) return null;
+  if (bytes === null || bytes.length > maxBytes) return null;
   let text: string;
   try {
     text = STRICT_UTF8_DECODER.decode(bytes);
@@ -1090,15 +1090,8 @@ function osc7501Id(raw: string): string | null {
 function osc7501Text(encoded: string, [encodedLimit, decodedLimit]: readonly [number, number]): string | null | undefined {
   if (encoded === '') return null;
   if (encoded.length > encodedLimit) return undefined;
-  const bytes = decodeBase64Strict(encoded);
-  if (bytes === null || bytes.length > decodedLimit) return undefined;
-  let text: string;
-  try {
-    text = STRICT_UTF8_DECODER.decode(bytes);
-  } catch {
-    return undefined;
-  }
-  if (OSC7501_CONTROL_RE.test(text)) return undefined;
+  const text = decodeReportText(encoded, decodedLimit);
+  if (text === null) return undefined;
   return truncateText(text.replace(DIRECTION_CONTROLS, ''), OSC7501_KEPT_TEXT_LIMIT) || null;
 }
 

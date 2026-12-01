@@ -148,7 +148,8 @@ export interface ProgramResume {
   report(id: string, body: string): void;
   /** `id`'s PTY exited or was closed: its record goes. */
   forget(id: string): void;
-  /** `id`'s recorded agent command while its owner still runs, else null. */
+  /** `id`'s recorded agent command while its owner still runs, else null,
+   *  dropping a record whose owner has exited. */
   command(id: string): string | null;
 }
 
@@ -211,8 +212,13 @@ export function createProgramResume(options: ProgramResumeOptions): ProgramResum
     },
 
     command(id) {
-      const record = generations.get(id)?.record;
-      return record && isAlive(record.pid) ? record.command : null;
+      const generation = generations.get(id);
+      const record = generation?.record;
+      if (!record) return null;
+      if (isAlive(record.pid)) return record.command;
+      // Exited without clearing, while its PTY lives on: never resumed.
+      drop(id, generation!);
+      return null;
     },
   };
 }
