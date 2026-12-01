@@ -91,6 +91,10 @@ async function recordContinued() {
 /** The address bar's path for each page past enrollment. */
 const VIEW_PATHS: Record<View, string> = { account: "/account", checkout: "/checkout", billing: "/billing", closed: "/closed" };
 
+/** The account section the address bar names, kept wherever the account page shows. */
+const accountSection = () =>
+  location.pathname === "/account" || location.pathname === "/login" ? location.hash : "";
+
 // How long the page re-reads for a Pending before saying it has not shown;
 // after that the focus refresh picks it up.
 const PENDING_TIMEOUT_MS = 60_000;
@@ -222,8 +226,8 @@ export function App({
       enrollingRef.current
         ? "/enroll"
         : current || viewRef.current !== "account"
-          ? VIEW_PATHS[viewRef.current]
-          : "/login",
+          ? VIEW_PATHS[viewRef.current] + accountSection()
+          : "/login" + accountSection(),
     );
     const state: AccountState = { voice, computers: enrolled, approval };
     const late = awaited.current?.late && pendingEnd(awaited.current.pending, state);
@@ -235,7 +239,7 @@ export function App({
   }, []);
   useEffect(() => {
     // An auth callback's query parameters (`?error=`) never stay in history.
-    history.replaceState(null, "", location.pathname);
+    history.replaceState(null, "", location.pathname + accountSection());
     void refresh()
       .catch((error) => setError(pageError(error)))
       .finally(() => {
@@ -279,8 +283,8 @@ export function App({
   }, [loading]);
   useEffect(() => {
     // A link opened in the tab already on `/enroll` changes only the fragment:
-    // take its code as the first load did, without reloading. Elsewhere a
-    // fragment means nothing.
+    // take its code as the first load did, without reloading. (On `/account`
+    // the fragment names a section, which Account follows.)
     const takeLink = () => {
       const next = takeEnrollment();
       if (!next) return;
