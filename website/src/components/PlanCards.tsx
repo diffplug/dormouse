@@ -5,11 +5,10 @@
  * See docs/specs/pricing.md -> Plan cards.
  */
 import { useState, type ReactNode } from "react";
-import { CheckIcon } from "@phosphor-icons/react";
+import { CheckIcon, SparkleIcon } from "@phosphor-icons/react";
 import {
   ACCENT_TEXT_CLASS,
   ACTION_CLASS,
-  CARD_ACCENT_CLASS,
   CARD_CLASS,
   CARD_MUTED_TEXT_CLASS,
   DASHED_ROW_CLASS,
@@ -57,13 +56,13 @@ function Includes({ items }: { items: ReactNode[] }) {
  * while the cards are a row: side by side, the three prices and the three
  * buttons each sit on one line; stacked, a reserve would be a blank gap.
  *
- * The accent card is the row's peak: in a row it stands a step above and
+ * The lead card is the row's peak: in a row it stands a step above and
  * below its neighbours, padded by the same step so its lines stay level
- * with theirs.
+ * with theirs, inside the caramel edge `founding-glow` draws (site.css).
  */
 function PlanCard({
   name,
-  accent = false,
+  lead = false,
   above,
   price,
   below,
@@ -72,7 +71,7 @@ function PlanCard({
   footnote,
 }: {
   name: string;
-  accent?: boolean;
+  lead?: boolean;
   above?: ReactNode;
   price: ReactNode;
   below: ReactNode;
@@ -81,8 +80,11 @@ function PlanCard({
   footnote: string;
 }) {
   return (
-    <div className={`flex flex-col ${accent ? `${CARD_ACCENT_CLASS} border-2 @2xl:-my-4 @2xl:py-10` : CARD_CLASS}`}>
-      <h3 className="font-display text-2xl leading-none">{name}</h3>
+    <div className={`flex flex-col ${lead ? "founding-glow rounded-xl p-5 sm:p-6 @2xl:-my-4 @2xl:py-10" : CARD_CLASS}`}>
+      <h3 className="flex items-center gap-2 font-display text-2xl leading-none">
+        {name}
+        {lead ? <SparkleIcon size={20} weight="fill" aria-hidden="true" className="text-[var(--color-caramel)]" /> : null}
+      </h3>
       <div className="mt-4 flex items-center @2xl:min-h-15">{above}</div>
       <p className="mt-3 flex flex-wrap items-baseline gap-x-2">{price}</p>
       <div className={`mt-1 text-sm @2xl:min-h-5 ${CARD_MUTED_TEXT_CLASS}`}>{below}</div>
@@ -270,7 +272,6 @@ function HostedCard({ to, buy }: { to: SiteLink; buy: Buy }) {
   return (
     <PlanCard
       name="Hosted"
-      accent
       above={<BillingToggle yearly={yearly} onChange={setYearly} />}
       price={<Price tier={tier} />}
       below={
@@ -278,7 +279,7 @@ function HostedCard({ to, buy }: { to: SiteLink; buy: Buy }) {
           ? "Two months free against monthly"
           : `Save $${YEARLY_SAVING} by paying yearly`
       }
-      action={<BuyButton tier={tier} label="Get Hosted" buy={buy} lead />}
+      action={<BuyButton tier={tier} label="Get Hosted" buy={buy} />}
       footnote="30-day refund"
     >
       <Includes
@@ -310,7 +311,7 @@ function SeatMap({ seatsLeft }: { seatsLeft: number }) {
       {Array.from({ length: FOUNDING_COHORT_SIZE }, (_, i) => (
         <span
           key={i}
-          className={`aspect-square rounded-[2px] ${i < sold ? "bg-[var(--docs-accent)]" : "bg-[var(--color-text)]/15"}`}
+          className={`aspect-square rounded-[2px] ${i < sold ? "bg-[var(--color-caramel)]" : "bg-[var(--color-text)]/15"}`}
         />
       ))}
     </div>
@@ -321,6 +322,7 @@ function FoundingCard({ tier, cohort, buy }: { tier: Tier; cohort: Cohort; buy: 
   return (
     <PlanCard
       name="Founding"
+      lead
       // The live count reads into the price beside it: "63 of 100 seats left at $100 $50 /year".
       above={
         <p className="font-display text-base leading-snug text-balance">
@@ -331,7 +333,7 @@ function FoundingCard({ tier, cohort, buy }: { tier: Tier; cohort: Cohort; buy: 
       }
       price={<Price tier={tier} />}
       below="For as long as you stay subscribed"
-      action={<BuyButton tier={tier} label="Become a founder" buy={buy} />}
+      action={<BuyButton tier={tier} label="Become a founder" buy={buy} lead />}
       footnote="30-day refund"
     >
       <Includes
@@ -370,7 +372,7 @@ export function PlanCards({
     site ? { href: site + sitePath(path), target: "_blank", rel: "noopener" } : { href: sitePath(path) };
   return (
     <div className="@container">
-      {/* `@2xl:py-4` is the room the accent card stands out into. */}
+      {/* `@2xl:py-4` is the room the lead card stands out into. */}
       <div className={`grid gap-4 @2xl:py-4 ${founding ? "@2xl:grid-cols-3" : "@2xl:grid-cols-2"}`}>
         <FreeCard
           to={to}

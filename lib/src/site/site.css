@@ -103,3 +103,44 @@ body.docs-themed {
   color: var(--color-text);
   min-height: 100dvh;
 }
+
+/* The founding plan card's edge: caramel, the wordmark's colour, with a glint
+   of light that travels round it, over a soft caramel glow. The card's own 4%
+   tint is painted opaque on the padding box, so the card text's muted tokens
+   (derived against that tint) still hold; the gradient shows only in the
+   border. Still for readers who ask for less motion. */
+@property --founding-glint {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+
+.founding-glow {
+  --founding-tint: color-mix(in srgb, var(--color-text) 4%, var(--color-bg));
+  border: 2px solid transparent;
+  background:
+    linear-gradient(var(--founding-tint), var(--founding-tint)) padding-box,
+    conic-gradient(
+        from var(--founding-glint),
+        color-mix(in srgb, var(--color-caramel) 55%, transparent) 0deg 300deg,
+        var(--color-caramel) 320deg,
+        color-mix(in srgb, var(--color-caramel), white 60%) 335deg,
+        var(--color-caramel) 350deg,
+        color-mix(in srgb, var(--color-caramel) 55%, transparent) 360deg
+      )
+      border-box;
+  box-shadow: 0 16px 48px -20px color-mix(in srgb, var(--color-caramel) 60%, transparent);
+  animation: founding-glint 7s linear infinite;
+}
+
+@keyframes founding-glint {
+  to {
+    --founding-glint: 360deg;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .founding-glow {
+    animation: none;
+  }
+}

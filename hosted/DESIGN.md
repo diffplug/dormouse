@@ -239,6 +239,6 @@ Controls and fields carry `rounded-md`; notices and the dialog `rounded-xl` from
 ### Don't:
 
 - **Don't** load remote fonts, offer the theme store, or make any third-party request.
-- **Don't** add font weights, filled buttons (beyond the plan cards' one lead action, shared with the website), or shadows on page content.
+- **Don't** add font weights, filled buttons, or shadows on page content, beyond the plan cards' founding card (shared with the website): its filled action and its caramel edge and glow (`founding-glow` in `lib/src/site/site.css`).
 - **Don't** use caramel for anything but the wordmark and header nav.
 - **Don't** fall back to the app's `--vscode-sideBar-*` or list-selection tokens; Hosted's ground is the docs-themed editor pair.

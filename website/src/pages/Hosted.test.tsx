@@ -80,7 +80,8 @@ describe("what the Hosted page prerenders", () => {
   });
 
   it("shows Free, Hosted, and Founding, in that order", () => {
-    const order = ["Free", "Hosted", "Founding"].map((name) => markup.indexOf(`>${name}</h3>`));
+    // A plan's heading opens with its name; the lead card's carries a sparkle after it.
+    const order = ["Free", "Hosted", "Founding"].map((name) => markup.search(new RegExp(`<h3[^>]*>${name}<`)));
     expect(order.every((at) => at >= 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
     expect(markup).toContain("$0");
@@ -219,7 +220,7 @@ describe("the founding card's live half", () => {
     expect(el.textContent).not.toContain("Your price, locked");
     const seats = [...(el.querySelector(`[aria-label="${FOUNDING_COHORT_SIZE - 73} of ${FOUNDING_COHORT_SIZE} seats sold"]`)?.children ?? [])];
     expect(seats).toHaveLength(FOUNDING_COHORT_SIZE);
-    expect(seats.filter((seat) => seat.className.includes("--docs-accent"))).toHaveLength(FOUNDING_COHORT_SIZE - 73);
+    expect(seats.filter((seat) => seat.className.includes("--color-caramel"))).toHaveLength(FOUNDING_COHORT_SIZE - 73);
   });
 
   it("shows no seats for a cohort other than the one whose price it prerendered", async () => {
