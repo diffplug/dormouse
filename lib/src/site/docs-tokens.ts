@@ -40,6 +40,9 @@ const SITE_BUTTON_BASE = "inline-flex items-center justify-center rounded-md bor
   + "disabled:pointer-events-none disabled:opacity-50";
 const SITE_BUTTON_TONE = {
   accent: `hover:underline ${ACCENT_BORDER_CLASS} ${ACCENT_TEXT_CLASS}`,
+  // The one action a view leads with: the accent outline filled with its tint,
+  // text corrected against the stronger hover tint.
+  primary: `transition-colors bg-[var(--docs-accent)]/10 hover:bg-[var(--docs-accent)]/20 ${ACCENT_BORDER_CLASS} ${ACTION_TEXT_CLASS}`,
   neutral: `border-[var(--color-text)]/30 transition-colors ${ACCENT_HOVER_BORDER_CLASS} ${ACCENT_HOVER_TEXT_CLASS}`,
 };
 const SITE_BUTTON_SIZE = {
@@ -48,7 +51,9 @@ const SITE_BUTTON_SIZE = {
 };
 
 /** The site's buttons: an outline in the accent (the call to action,
- *  underlined on hover) or in the text colour, taking the accent on hover.
+ *  underlined on hover), the same outline filled with the accent's tint (the
+ *  one action a view leads with), or an outline in the text colour, taking the
+ *  accent on hover.
  *  The variants set disjoint properties, so they compose without a merge. */
 export function siteButton({
   tone = "accent",

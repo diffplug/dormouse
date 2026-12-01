@@ -140,12 +140,12 @@ components:
 
 Hosted continues the dormouse.sh reference pages it is linked from, so it is built from their design rather than the app's: `lib/src/site/` holds the Tailwind `@theme` (`site.css`), the class strings (`docs-tokens.ts`), the per-theme token painter (`docs-paint.ts`), `SiteHeader`, and `DocsThemeControl`, and the website consumes the same module. This file records only what Hosted composes from that module and what it adds; the shared token values live there and are never restated here. The [parent DESIGN.md](../DESIGN.md) Scope names Hosted as the one product surface outside the app's system.
 
-The reader's editor theme is the ground (`useDocsThemedBody` adds `docs-themed` to `body`, remapping `--color-bg` and `--color-text` onto `--vscode-editor-*`), the site's Ubuntu pair is the type, caramel is the wordmark, and the theme's accent corrected to AA carries links and outlined actions. The visitor recognizes the site they came from, does one task in a narrow column, and leaves. Product facts from [PRODUCT.md](../PRODUCT.md) that bind here: 44px minimum targets, 16px inputs, and no request beyond Hosted's own origin.
+The reader's editor theme is the ground (`useDocsThemedBody` adds `docs-themed` to `body`, remapping `--color-bg` and `--color-text` onto `--vscode-editor-*`), the site's Ubuntu faces are the type, caramel is the wordmark, and the theme's accent corrected to AA carries links and outlined actions. The visitor recognizes the site they came from, does one task in a narrow column, and leaves. Product facts from [PRODUCT.md](../PRODUCT.md) that bind here: 44px minimum targets, 16px inputs, and no request beyond Hosted's own origin.
 
 **Key Characteristics:**
 
 - The docs theme as ground, picked in the shared theme control with the theme store off.
-- Ubuntu Sans Mono display over Ubuntu Mono body, weight 400 only, bundled from `@fontsource`.
+- Ubuntu Sans Mono display over Ubuntu Sans body, Ubuntu Mono for code, weight 400 only, bundled from `@fontsource`.
 - One 33rem column; the signed-in account adds the docs' left rail of its sections; hairline section rules; dashed checklist rows.
 - Outlined controls in the display face, 44px minimum, fields at 16px.
 - The computer id drawn as the app's door.
@@ -174,9 +174,11 @@ Every color is a shared variable from `lib/src/site/site.css`, repainted per the
 
 **Display Font:** Ubuntu Sans Mono (`--font-display`)
 
-**Body Font:** Ubuntu Mono (`--font-body`)
+**Body Font:** Ubuntu Sans (`--font-body`)
 
-**Character:** The site's own pair: the sans mono for headings, header, labels, and every button; the classic mono for reading text and fields. `hosted/src/index.css` imports only the 400 face of each from `@fontsource`, served from Hosted's origin.
+**Code Font:** Ubuntu Mono (`--font-mono`)
+
+**Character:** The site's own Ubuntu family: the sans mono for headings, header, labels, and every button; the proportional sans for reading text and fields; the classic mono for code. `hosted/src/index.css` imports the monospace faces at 400 and the sans as one variable file from `@fontsource`, served from Hosted's origin.
 
 ### Hierarchy
 
@@ -190,7 +192,7 @@ Every color is a shared variable from `lib/src/site/site.css`, repainted per the
 - **Detail** (body, 0.875rem): row details, the door, the footer, the "or" between sign-in methods.
 - **Confirm digits** (display, 40px, 0.15em tracking, centered): the two enrollment digits, sized to compare at a glance against Dormouse's.
 
-**The One Weight Rule.** Hierarchy comes from size and face, never weight: only 400 ships.
+**The One Weight Rule.** Hierarchy comes from size and face, never weight: only 400 is set.
 
 ## Layout
 
@@ -237,6 +239,6 @@ Controls and fields carry `rounded-md`; notices and the dialog `rounded-xl` from
 ### Don't:
 
 - **Don't** load remote fonts, offer the theme store, or make any third-party request.
-- **Don't** add font weights, filled buttons, or shadows on page content.
+- **Don't** add font weights, filled buttons (beyond the plan cards' one lead action, shared with the website), or shadows on page content.
 - **Don't** use caramel for anything but the wordmark and header nav.
 - **Don't** fall back to the app's `--vscode-sideBar-*` or list-selection tokens; Hosted's ground is the docs-themed editor pair.

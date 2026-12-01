@@ -14,6 +14,7 @@ import {
   CARD_MUTED_TEXT_CLASS,
   DASHED_ROW_CLASS,
   LINK_CLASS,
+  siteButton,
 } from "dormouse-lib/site/docs-tokens";
 import type { Cohort, Founder, Founders } from "../lib/hosted-cohorts";
 import {
@@ -55,6 +56,10 @@ function Includes({ items }: { items: ReactNode[] }) {
  * The slots above and below the price are reserved on every card, but only
  * while the cards are a row: side by side, the three prices and the three
  * buttons each sit on one line; stacked, a reserve would be a blank gap.
+ *
+ * The accent card is the row's peak: in a row it stands a step above and
+ * below its neighbours, padded by the same step so its lines stay level
+ * with theirs.
  */
 function PlanCard({
   name,
@@ -76,10 +81,10 @@ function PlanCard({
   footnote: string;
 }) {
   return (
-    <div className={`flex flex-col ${accent ? CARD_ACCENT_CLASS : CARD_CLASS}`}>
-      <h3 className={`font-display text-sm tracking-widest uppercase ${ACCENT_TEXT_CLASS}`}>{name}</h3>
-      <div className="mt-3 flex items-center @2xl:min-h-15">{above}</div>
-      <p className="mt-2 flex flex-wrap items-baseline gap-x-2">{price}</p>
+    <div className={`flex flex-col ${accent ? `${CARD_ACCENT_CLASS} border-2 @2xl:-my-4 @2xl:py-10` : CARD_CLASS}`}>
+      <h3 className="font-display text-2xl leading-none">{name}</h3>
+      <div className="mt-4 flex items-center @2xl:min-h-15">{above}</div>
+      <p className="mt-3 flex flex-wrap items-baseline gap-x-2">{price}</p>
       <div className={`mt-1 text-sm @2xl:min-h-5 ${CARD_MUTED_TEXT_CLASS}`}>{below}</div>
       {children}
       {/* `mt-auto` lines the three buttons up however tall the cards run. */}
@@ -95,10 +100,10 @@ function Price({ tier }: { tier: Pick<Tier, "price" | "per" | "listPrice"> }) {
   return (
     <>
       {tier.listPrice ? (
-        <s className={`font-display text-xl ${CARD_MUTED_TEXT_CLASS}`}>${tier.listPrice}</s>
+        <s className={`font-display text-2xl ${CARD_MUTED_TEXT_CLASS}`}>${tier.listPrice}</s>
       ) : null}
-      <span className="font-display text-4xl">${tier.price}</span>
-      {tier.per ? <span className={`text-sm ${CARD_MUTED_TEXT_CLASS}`}>{tier.per}</span> : null}
+      <span className="font-display text-5xl leading-none">${tier.price}</span>
+      {tier.per ? <span className={CARD_MUTED_TEXT_CLASS}>{tier.per}</span> : null}
     </>
   );
 }
@@ -110,10 +115,11 @@ export type Buy = { onBuy: (tier: Tier) => void; href: (tier: Tier) => string | 
  * "Buy" plus what it buys on the label a screen reader reads, since it hears
  * the buttons out of their cards. A link once checkout is open.
  */
-function BuyButton({ tier, label, buy }: { tier: Tier; label: string; buy: Buy }) {
+function BuyButton({ tier, label, buy, lead = false }: { tier: Tier; label: string; buy: Buy; lead?: boolean }) {
   const href = buy.href(tier);
+  const className = lead ? siteButton({ tone: "primary" }) : ACTION_CLASS;
   return href ? (
-    <a href={href} onClick={() => buy.onBuy(tier)} aria-label={`Buy ${tier.name}`} className={ACTION_CLASS}>
+    <a href={href} onClick={() => buy.onBuy(tier)} aria-label={`Buy ${tier.name}`} className={className}>
       {label}
     </a>
   ) : (
@@ -121,7 +127,7 @@ function BuyButton({ tier, label, buy }: { tier: Tier; label: string; buy: Buy }
       type="button"
       onClick={() => buy.onBuy(tier)}
       aria-label={`Buy ${tier.name}`}
-      className={ACTION_CLASS}
+      className={className}
     >
       {label}
     </button>
@@ -236,7 +242,7 @@ function FreeCard({ to, action, footnote }: { to: SiteLink; action: ReactNode; f
           </a>
         </p>
       }
-      price={<span className="font-display text-4xl">$0</span>}
+      price={<span className="font-display text-5xl leading-none">$0</span>}
       below="Forever. No account, no card."
       action={action}
       footnote={footnote}
@@ -272,7 +278,7 @@ function HostedCard({ to, buy }: { to: SiteLink; buy: Buy }) {
           ? "Two months free against monthly"
           : `Save $${YEARLY_SAVING} by paying yearly`
       }
-      action={<BuyButton tier={tier} label="Get Hosted" buy={buy} />}
+      action={<BuyButton tier={tier} label="Get Hosted" buy={buy} lead />}
       footnote="30-day refund"
     >
       <Includes
@@ -338,7 +344,8 @@ export function PlanCards({
     site ? { href: site + sitePath(path), target: "_blank", rel: "noopener" } : { href: sitePath(path) };
   return (
     <div className="@container">
-      <div className={`grid gap-4 ${founding ? "@2xl:grid-cols-3" : "@2xl:grid-cols-2"}`}>
+      {/* `@2xl:py-4` is the room the accent card stands out into. */}
+      <div className={`grid gap-4 @2xl:py-4 ${founding ? "@2xl:grid-cols-3" : "@2xl:grid-cols-2"}`}>
         <FreeCard
           to={to}
           action={

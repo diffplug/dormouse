@@ -3,7 +3,7 @@
  * which continue its reference pages. Each app imports this after
  * `@import "tailwindcss"`, so the @theme below becomes its utilities
  * (font-display, text-[var(--color-caramel)], …). Each app also imports the
- * two Ubuntu faces @theme names from its own @fontsource dependencies, so
+ * three Ubuntu faces @theme names from its own @fontsource dependencies, so
  * lib's other consumers never ship them.
  */
 
@@ -14,8 +14,13 @@
 @source "../components/theme-picker";
 @source not "../**/*.test.{ts,tsx}";
 @theme {
+  /* Headings, labels, prices and buttons stay in the terminal's own voice;
+     prose reads in Ubuntu Sans, the proportional half of the same family, so
+     inline code (`font-mono`, and `code`/`pre`/`kbd` through preflight) stands
+     out from the sentence around it. */
   --font-display: "Ubuntu Sans Mono", ui-monospace, monospace;
-  --font-body: "Ubuntu Mono", ui-monospace, monospace;
+  --font-body: "Ubuntu Sans Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Ubuntu Mono", ui-monospace, monospace;
   --color-bg: #000000;
   --color-surface: oklch(18% 0.015 60);
   --color-text: #dedede;
