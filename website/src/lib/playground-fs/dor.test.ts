@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { FakePtyAdapter } from "dormouse-lib/lib/platform/fake-adapter";
-import { serveSequence } from "dor-tools-api/osc";
+import { serveSequence } from "@dor-tools/api/osc";
 import { startPlaygroundDor } from "./dor";
 import { createPlaygroundFs, PLAYGROUND_CWD } from "./snapshot";
 import { PlaygroundViewers } from "./viewers";

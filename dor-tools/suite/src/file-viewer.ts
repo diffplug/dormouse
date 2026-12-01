@@ -5,7 +5,7 @@ import { localRealpath } from './local-path.js';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { basename, delimiter, dirname, isAbsolute, join, relative, resolve, sep, win32 } from 'node:path';
 import { promisify } from 'node:util';
-import { DEHYDRATE_ENV, dehydrateSequence, openSequence, stateSequence, TOOL_SAVE_REQUEST, toolSaveReply, type ToolOpen } from 'dor-tools-api/osc';
+import { DEHYDRATE_ENV, dehydrateSequence, openSequence, stateSequence, TOOL_SAVE_REQUEST, toolSaveReply, type ToolOpen } from '@dor-tools/api/osc';
 import { editableImageType, fileViewerFormat, type FileFormat } from './file-viewer-format.js';
 import { announceViewer, contentType, HttpError, isInsideRoot, openRegularFile, pathSegments, readBody, readJsonBody, reply, startCapabilityViewer } from './viewer-server.js';
 import { editorPages, HOST_SAVE_ROUTE } from './host-save.js';

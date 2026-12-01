@@ -24,6 +24,6 @@
   "dependencies": {
     "@stricli/core": "^1.2.7",
     "dor-lib-common": "workspace:*",
-    "dor-tools-suite": "workspace:*"
+    "@dor-tools/suite": "workspace:*"
   }
 }

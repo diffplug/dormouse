@@ -1,5 +1,5 @@
 {
-  "name": "dor-tools-suite",
+  "name": "@dor-tools/suite",
   "version": "0.0.0",
   "license": "MIT",
   "private": true,
@@ -23,7 +23,7 @@
     "@lexical/link": "0.48.0",
     "@lezer/highlight": "^1.2.5",
     "@mdxeditor/editor": "4.5.0",
-    "dor-tools-api": "workspace:*",
+    "@dor-tools/api": "workspace:*",
     "ignore": "7.0.17",
     "lexical": "0.48.0",
     "mermaid": "11.17.2",

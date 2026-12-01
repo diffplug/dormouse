@@ -1,9 +1,9 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { FOLDER_BODY_LIMIT } from "dor-tools-suite/folder-viewer-page";
-import { IMAGE_BOUND, IMAGE_CSP, VERSION_HEADER } from "dor-tools-suite/image-format";
-import { stateSequence } from "dor-tools-api/osc";
+import { FOLDER_BODY_LIMIT } from "@dor-tools/suite/folder-viewer-page";
+import { IMAGE_BOUND, IMAGE_CSP, VERSION_HEADER } from "@dor-tools/suite/image-format";
+import { stateSequence } from "@dor-tools/api/osc";
 import { parseToolFile } from "dormouse-lib/host/tool-registry";
 import { createPlaygroundFs, PLAYGROUND_CWD, SNAPSHOT_FILES } from "./snapshot";
 import { CLOSED_MESSAGE, respond, type RelayMessage } from "./sw-relay";

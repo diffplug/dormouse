@@ -7,7 +7,7 @@
  * bundle.
  */
 import { isMap, isScalar, parseDocument as parseYamlDocument, type Document } from 'yaml';
-import { builtinHandler, FOLDER_MATCH_SUFFIX } from 'dor-tools-suite/file-viewer-format';
+import { builtinHandler, FOLDER_MATCH_SUFFIX } from '@dor-tools/suite/file-viewer-format';
 import { isRecord } from '../lib/is-record';
 import { truncateText } from '../lib/osc-sanitize';
 import { CONTROL_OR_FORMAT_TEXT, hasControlOrFormatCharacters } from 'dor/commands/shell-quote';

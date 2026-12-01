@@ -7,10 +7,10 @@
 import { errorLine, printable } from "dor/commands/terminal-text";
 import { errorMessage } from "dor/commands/shared";
 import type { PickerTerminal } from "dor/commands/types";
-import { builtinHandler, VIEW_ERROR_ARGV } from "dor-tools-suite/file-viewer-format";
-import { viewerAnnouncement } from "dor-tools-suite/viewer-http";
-import { readReading, type Reading } from "dor-tools-suite/editor-routes";
-import { dehydrateSequence } from "dor-tools-api/osc";
+import { builtinHandler, VIEW_ERROR_ARGV } from "@dor-tools/suite/file-viewer-format";
+import { viewerAnnouncement } from "@dor-tools/suite/viewer-http";
+import { readReading, type Reading } from "@dor-tools/suite/editor-routes";
+import { dehydrateSequence } from "@dor-tools/api/osc";
 import type { FakePtyAdapter } from "dormouse-lib/lib/platform/fake-adapter";
 import type { InteractiveProgram } from "../tutorial-shell";
 import { PlaygroundControlClient } from "./control-client";

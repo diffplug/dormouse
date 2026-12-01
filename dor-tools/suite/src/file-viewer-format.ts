@@ -22,7 +22,7 @@ export const FOLDER_MATCH_SUFFIX = '.📁';
 export type FileFormat = { mime: string; text: boolean; markdown?: true };
 
 /** One built-in handler. The lib host's `resolveOpenTool` and `dor`'s private
- * entries share this table through the `dor-tools-suite/*` alias; this
+ * entries share this table through the `@dor-tools/suite/*` alias; this
  * module stays free of Node APIs. */
 export interface BuiltinHandler {
   /** The name an `open` rule or `--tool` selects it by. */

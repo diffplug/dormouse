@@ -10,7 +10,7 @@
 //
 // Each section is disclosed as its own table, walked in this order: a package
 // belongs to the first section that reaches it, and a root of a later section is
-// not entered from an earlier one, so `dor` -> `dor-tools-suite` leaves the
+// not entered from an earlier one, so `dor` -> `@dor-tools/suite` leaves the
 // built-in Tools' graph to its own section.
 // A section follows the optional peers pnpm supplied unless it sets
 // `optionalPeers: false`.
@@ -28,7 +28,7 @@ export const productSections = [
   {
     id: "builtinTools",
     roots: [
-      "dor-tools-suite", // Bundled into `dor`'s runtime; its viewers load only when a built-in Tool opens a file.
+      "@dor-tools/suite", // Bundled into `dor`'s runtime; its viewers load only when a built-in Tool opens a file.
     ],
   },
   {

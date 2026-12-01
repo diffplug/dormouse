@@ -1,4 +1,4 @@
-# dor-tools-suite
+# @dor-tools/suite
 
 Dormouse's built-in Tools: `builtin:file` (the local-file viewer with its text, Markdown, and image editors), `builtin:code` (the source editor), and `builtin:folder`. Dormouse bundles them. This folder's `dormouse.yml` also declares them as `file`, `code`, and `folder`, so a copy you change runs from here as your own Tools. The bundled ones stay the default, and stay reachable as `builtin:file`, `builtin:code`, and `builtin:folder`.
 
@@ -8,7 +8,7 @@ From the root of the Dormouse checkout:
 
 ```sh
 pnpm install
-pnpm --filter dor-tools-suite build
+pnpm --filter @dor-tools/suite build
 ```
 
 Each Tool runs `node dist/main.js <file|code|folder> <target>` with the `node` on your `PATH`. Rebuild after a change, then close the open Tool and open the file again.

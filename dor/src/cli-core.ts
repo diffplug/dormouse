@@ -13,7 +13,7 @@ import {
 } from '@stricli/core';
 import { MissingValueError, errorLine, errorMessage, fail, renderPrintableJson, requireControlClient } from './commands/shared.js';
 import { isBrowserProvider } from 'dor-lib-common/browser-providers';
-import { builtinHandler, VIEW_ERROR_ARGV } from 'dor-tools-suite/file-viewer-format';
+import { builtinHandler, VIEW_ERROR_ARGV } from '@dor-tools/suite/file-viewer-format';
 import { agentBrowserCommand } from './commands/agent-browser.js';
 import { appCommand } from './commands/app.js';
 import { awaitCommand } from './commands/await.js';

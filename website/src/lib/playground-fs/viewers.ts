@@ -5,19 +5,19 @@
  * the window's in-memory filesystem and reached through the `/playground-fs/`
  * service worker rather than a loopback port.
  */
-import { EDITOR_CSP } from "dor-tools-suite/editor-page";
+import { EDITOR_CSP } from "@dor-tools/suite/editor-page";
 import {
   editorKind, editorRoutes, imagesRoute, PATH_CHANGED_MESSAGE, STALE_MESSAGE, storePath,
   type EditorKind, type EditorReply, type EditorRequest, type EditorStore, type Reading,
-} from "dor-tools-suite/editor-routes";
-import { ERROR_CSP, errorViewerPage } from "dor-tools-suite/error-viewer-page";
-import { builtinHandler, editableImageType, fileViewerFormat, VIEW_ERROR_ARGV, viewerTitle } from "dor-tools-suite/file-viewer-format";
-import { FOLDER_BODY_LIMIT, FOLDER_CSP, folderViewerPage } from "dor-tools-suite/folder-viewer-page";
-import { editorPages, HOST_SAVE_ROUTE, type EditorPages } from "dor-tools-suite/host-save";
-import { imageEditability } from "dor-tools-suite/image-editability";
-import { IMAGE_CSP, type SizeBound } from "dor-tools-suite/image-format";
-import { HttpError, mediaType, parseJsonBody, pathSegments, viewerHeaders } from "dor-tools-suite/viewer-http";
-import { openSequence, parseToolSaveReply, stateSequence, toolSaveReply } from "dor-tools-api/osc";
+} from "@dor-tools/suite/editor-routes";
+import { ERROR_CSP, errorViewerPage } from "@dor-tools/suite/error-viewer-page";
+import { builtinHandler, editableImageType, fileViewerFormat, VIEW_ERROR_ARGV, viewerTitle } from "@dor-tools/suite/file-viewer-format";
+import { FOLDER_BODY_LIMIT, FOLDER_CSP, folderViewerPage } from "@dor-tools/suite/folder-viewer-page";
+import { editorPages, HOST_SAVE_ROUTE, type EditorPages } from "@dor-tools/suite/host-save";
+import { imageEditability } from "@dor-tools/suite/image-editability";
+import { IMAGE_CSP, type SizeBound } from "@dor-tools/suite/image-format";
+import { HttpError, mediaType, parseJsonBody, pathSegments, viewerHeaders } from "@dor-tools/suite/viewer-http";
+import { openSequence, parseToolSaveReply, stateSequence, toolSaveReply } from "@dor-tools/api/osc";
 import { toolSaveResult, type ToolSaveRequest, type ToolSaveResult } from "dormouse-lib/lib/platform/tool-types";
 import { instrumentHtml } from "dormouse-lib/host/iframe-proxy-rewrite";
 import { bytesOf, parentOf, type FileData, type VirtualFs } from "./vfs";

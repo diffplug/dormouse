@@ -20,8 +20,8 @@ export const WORKSPACE_SOURCES = {
   'dormouse-lib': 'lib/src',
   dor: 'dor/src',
   'dor-lib-common': 'dor-lib-common/src',
-  'dor-tools-suite': 'dor-tools/suite/src',
-  'dor-tools-api': 'dor-tools/api/src',
+  '@dor-tools/suite': 'dor-tools/suite/src',
+  '@dor-tools/api': 'dor-tools/api/src',
   'remote-lib-common': 'remote-lib-common/src',
 };
 

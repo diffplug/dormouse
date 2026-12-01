@@ -6,7 +6,7 @@ import type {
 } from '@stricli/core';
 import type { BrowserAutomationProvider, BrowserBinding, SurfaceRenderMode } from 'dor-lib-common/browser-providers';
 import type { BrowserViewportSetting } from 'dor-lib-common/browser-viewports';
-import type { FileFormat } from 'dor-tools-suite/file-viewer-format';
+import type { FileFormat } from '@dor-tools/suite/file-viewer-format';
 
 export type { BrowserAutomationProvider, BrowserBinding, SurfaceRenderMode };
 
@@ -762,7 +762,7 @@ export interface CliHost {
   skillTopics: Readonly<Record<string, string>>;
 }
 
-/** `dor-tools-suite/runtime`: each entry starts its viewer and answers its
+/** `@dor-tools/suite/runtime`: each entry starts its viewer and answers its
  * announcement. The package exports that entry as types only, so a value
  * import fails dor's build; `loadBuiltinViewers` imports the staged
  * `builtin/runtime.js` beside `dor.js` instead. */

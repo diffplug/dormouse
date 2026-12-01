@@ -6,7 +6,7 @@
 
 A separate runtime bundle keeps viewer code out of ordinary CLI invocations while reusing the existing POSIX and Windows launchers, Node configuration, and Tool process lifecycle. Keeping the editor assets beside their runtime avoids depending on the build workspace after staging.
 
-The built-ins and `dor-tools-api` are to become their own MIT repository, built on its own, so they take nothing from this repository's FSL packages: the path resolver that refuses a link to a share is a copy of `dor-lib-common`'s, and the folder viewer reads `.gitignore` files itself (decided 2026-12-01).
+The built-ins and `@dor-tools/api` are to become their own MIT repository, built on its own, so they take nothing from this repository's FSL packages: the path resolver that refuses a link to a share is a copy of `dor-lib-common`'s, and the folder viewer reads `.gitignore` files itself (decided 2026-12-01).
 
 ## File viewer
 

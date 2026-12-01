@@ -7,7 +7,7 @@
 import { act } from 'react';
 import { type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { parseToolAnnounce } from 'dor-tools-api/osc';
+import { parseToolAnnounce } from '@dor-tools/api/osc';
 import { Wall } from '../Wall';
 import { setPlatform } from '../../lib/platform';
 import { FakePtyAdapter } from '../../lib/platform/fake-adapter';

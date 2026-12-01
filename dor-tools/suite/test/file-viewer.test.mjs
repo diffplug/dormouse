@@ -8,7 +8,7 @@ import { once } from 'node:events';
 import { pathToFileURL } from 'node:url';
 import { afterEach, beforeEach, test } from 'node:test';
 import { setImmediate } from 'node:timers/promises';
-import { parseToolAnnounce } from 'dor-tools-api/osc';
+import { parseToolAnnounce } from '@dor-tools/api/osc';
 import { startFileViewer } from '../dist/file-viewer.js';
 import { startFolderViewer } from '../dist/folder-viewer.js';
 import { viewerAnnouncement } from '../dist/viewer-http.js';

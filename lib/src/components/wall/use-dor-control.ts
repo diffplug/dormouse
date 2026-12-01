@@ -77,7 +77,7 @@ import { decidePreviewSlot, retargetToolLeaf, type PreviewSlotPin } from './prev
 import { beginSlotSwitch } from './preview-transition';
 import { commitPreviewTransition, endPreviewTransition } from '../../lib/preview-transition-store';
 import { retireToolRun } from './use-tool-serving';
-import { validToolFragment } from 'dor-tools-api/osc';
+import { validToolFragment } from '@dor-tools/api/osc';
 import { confirmToolEditorsClose } from '../../lib/tool-editor';
 import { confirmLinkOpen } from '../../lib/external-link-confirmation';
 import { directoryOf } from '../../lib/tool-open-requests';
@@ -90,7 +90,7 @@ import { toolCommandFromParams } from '../../lib/session-save';
 import { rehydrateTool, STOP_SETTLE_MS } from './tool-reaper';
 import { beginToolStop, endToolStop, hasToolDehydrate } from '../../lib/tool-reap-store';
 import { getToolAnnounce } from '../../lib/tool-announce-store';
-import { VIEW_ERROR_ARGV } from 'dor-tools-suite/file-viewer-format';
+import { VIEW_ERROR_ARGV } from '@dor-tools/suite/file-viewer-format';
 import type { LeafMeta } from '../../lib/lath/persistence';
 import type { DooredItem } from './wall-types';
 

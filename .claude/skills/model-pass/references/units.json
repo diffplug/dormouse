@@ -271,7 +271,7 @@
         "The reaper: it must kill only processes it owns. Find a path that kills the wrong process or leaves the Tool's children running.",
         "Document navigation's hand-off of a run's state: `dor tool --rehydrate` answers once, only for the caller's own Surface, and the held state never persists.",
         "The preview slot: one reusable preview per Workspace, replace without stealing focus, transitions that strand a pane.",
-        "`dor-tools-api`: the license and dependency boundary the spec states (MIT, no runtime dependencies), its entry points, and exports nothing uses.",
+        "`@dor-tools/api`: the license and dependency boundary the spec states (MIT, no runtime dependencies), its entry points, and exports nothing uses.",
         "Dead code and stores that duplicate each other (`tool-*-store.ts`)."
       ]
     },
@@ -1239,7 +1239,7 @@
     {
       "unit": "x-dead",
       "what": "a tool-driven, whole-repository hunt for code that is no longer needed. The per-feature reviewers read the code by hand; your job is the mechanical sweep they cannot do: build the import graph and report what nothing reaches. Work in the live checkout `{{CHECKOUT}}` (it has `node_modules`), strictly read-only; put scripts and their output under `SP/probes/x-dead/`.",
-      "focusHeading": "**Produce, for every workspace package** (`lib`, `standalone`, `standalone/sidecar`, `vscode-ext`, `website`, `relay`, `hosted`, `dor`, `dor-lib-common`, `dor-tools-suite`, `dor-tools-api`, `remote-lib-common`) **and for `scripts/`:**",
+      "focusHeading": "**Produce, for every workspace package** (`lib`, `standalone`, `standalone/sidecar`, `vscode-ext`, `website`, `relay`, `hosted`, `dor`, `dor-lib-common`, `@dor-tools/suite`, `@dor-tools/api`, `remote-lib-common`) **and for `scripts/`:**",
       "numbered": true,
       "focus": [
         "**Unreachable files**: source files no entrypoint reaches. Entrypoints include each `package.json`'s `main`/`exports`/`bin`/scripts, every Vite, esbuild, vitest, Storybook, wrangler, and Tauri config, HTML files, service-worker and Worker entries, `scripts/` invoked from any `package.json` or any workflow in `.github/workflows/`, and dynamic `import()`/`require()`/`new Worker(new URL(...))`/`fork()` strings. A file reached only from tests or stories is its own class (\"test-only\").",
@@ -1257,7 +1257,7 @@
       "unit": "x-deps",
       "what": "dependency hygiene across the pnpm workspace and the Rust crate. Read from the snapshot; use the live checkout `{{CHECKOUT}}` for read-only commands (`pnpm why`, `pnpm ls`, reading `node_modules`); put scripts under `SP/probes/x-deps/`. Never run `pnpm install`, `add`, `update`, or `dedupe`, and never touch the lockfile.",
       "read": "**Specs to read first** (in the snapshot): `docs/specs/security-supply-chain.md` + rationale (disclosure of everything that reaches a user's machine, the bundled runtime pin, dependency cooldown), and the comments in `pnpm-workspace.yaml`.",
-      "focusHeading": "**Answer each of these with evidence, per package** (`lib`, `standalone`, `standalone/sidecar`, `vscode-ext`, `website`, `relay`, `hosted`, `dor`, `dor-lib-common`, `dor-tools-suite`, `dor-tools-api`, `remote-lib-common`, and the root):",
+      "focusHeading": "**Answer each of these with evidence, per package** (`lib`, `standalone`, `standalone/sidecar`, `vscode-ext`, `website`, `relay`, `hosted`, `dor`, `dor-lib-common`, `@dor-tools/suite`, `@dor-tools/api`, `remote-lib-common`, and the root):",
       "numbered": true,
       "focus": [
         "**Declared but unused**: every `dependencies`/`devDependencies`/`optionalDependencies`/`peerDependencies` entry that no source file, config, script, or CLI invocation uses. Search imports, `require`, config plugin strings, `package.json` scripts (binaries), Vite/esbuild externals, and type-only uses (`@types/*`).",
@@ -1323,7 +1323,7 @@
         "**For each pair**, say whether the duplication is deliberate and documented (a comment, a spec line, a test that pins the two together), and if so whether the pin actually covers the parts that matter. A deliberate, pinned duplicate is not a finding."
       ],
       "notes": [
-        "Report drifted duplicates first: a behavioral difference between two copies is usually a bug in one of them, so say which is right. Mark `Sure-fix: yes` only when merging is mechanical and does not cross a package boundary the architecture forbids (for example, `remote-lib-common` is bare ES2022 with no DOM or Node types, and `dor-tools-api` has no runtime dependencies)."
+        "Report drifted duplicates first: a behavioral difference between two copies is usually a bug in one of them, so say which is right. Mark `Sure-fix: yes` only when merging is mechanical and does not cross a package boundary the architecture forbids (for example, `remote-lib-common` is bare ES2022 with no DOM or Node types, and `@dor-tools/api` has no runtime dependencies)."
       ]
     }
   ]

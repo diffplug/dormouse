@@ -8,7 +8,7 @@ import { once } from 'node:events';
 import { after, afterEach, before, beforeEach, test } from 'node:test';
 import { stageDorCli } from '../../scripts/stage-dor-cli.mjs';
 
-// The `dor __view-*` private entries that run dor-tools-suite's viewers
+// The `dor __view-*` private entries that run @dor-tools/suite's viewers
 // (docs/specs/dor-tools-suite.md); the viewers themselves are tested there.
 // One staged CLI, outside the workspace, serves every test that leaves it intact.
 let staged;
