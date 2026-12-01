@@ -148,7 +148,17 @@ If automatic agent startup becomes disruptive, expose an opt-out setting while r
 
 What remains of the Program Resume Protocol, in staged order:
 
-1. Retire an agent's exit-hint capture once its released versions report natively; the registry entry stays as the allowlist reports are checked against.
+1. Retire an agent's exit-hint capture once its released versions report natively; the registry entry stays as the allowlist reports are checked against. The shared scan goes only once every agent reports and step 2 covers a report with extra flags, which falls back to the exit hint until then.
 2. Offer, behind a confirmation, any other program's report and an agent's report carrying extra flags.
 3. Honor a report's `cwd`, skipping a record whose directory no longer exists.
 4. Track several records per pane by owner, preferring an ancestor's, as the protocol allows.
+
+Native reporting, the ledger for step 1 (checked 2026-11):
+
+| Agent | `OSC 7577` | Upstream |
+| --- | --- | --- |
+| Pi | Reports since 1.7.0, verified on Windows | — |
+| Claude Code | Requested | [anthropics/claude-code#112408](https://github.com/anthropics/claude-code/issues/112408) |
+| Codex | Requested | [openai/codex#64667](https://github.com/openai/codex/issues/64667) |
+| Antigravity | Requested | [google-antigravity/antigravity-cli#1939](https://github.com/google-antigravity/antigravity-cli/issues/1939) |
+| GitHub Copilot, Warp, Cursor, Muse | No request found | — |
