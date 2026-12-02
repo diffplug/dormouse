@@ -1102,7 +1102,7 @@ describe('a switching slot', () => {
   /** The slot's new command serves at `port`, as a viewer announces it. */
   const serve = (port: number) => {
     fake.setOpenPorts('surface:slot', [{ protocol: 'tcp', family: 'IPv4', address: '127.0.0.1', port, pid: 1 }]);
-    act(() => recordToolAnnounce('surface:slot', { port, path: '/', name: null, key: null, dehydrate: false, persist: null }));
+    act(() => recordToolAnnounce('surface:slot', { port, path: '/', name: null, key: null, dehydrate: false }));
   };
   const runs = (line: string) => () => terminalRegistry.getTerminalPaneState('surface:slot').currentCommand?.rawCommandLine === line;
   const sleep = (ms: number) => act(async () => { await new Promise(resolve => setTimeout(resolve, ms)); });
@@ -1371,12 +1371,12 @@ describe('Tool document navigation', () => {
     /** The slot's current run serves at `port`; what its first load was handed. */
     const handed = async (port: number) => {
       fake.setOpenPorts('surface:slot', [{ protocol: 'tcp', family: 'IPv4', address: '127.0.0.1', port, pid: 1 }]);
-      act(() => recordToolAnnounce('surface:slot', { port, path: '/view', name: null, key: null, dehydrate: false, persist: null }));
+      act(() => recordToolAnnounce('surface:slot', { port, path: '/view', name: null, key: null, dehydrate: false }));
       await waitUntil(() => frame()?.src.includes(`:${port}/`) ?? false);
       const value = new URL(frame()!.src).searchParams.get('rehydrate');
       return value === null ? null : JSON.parse(value);
     };
-    act(() => recordToolAnnounce('surface:slot', { port: 4000, path: '/', name: null, key: null, dehydrate: true, persist: null }));
+    act(() => recordToolAnnounce('surface:slot', { port: 4000, path: '/', name: null, key: null, dehydrate: true }));
     await answer(await request({ file: '/repo/b.md', disposition: 'current', fragment: 'setup' }, 'surface:slot'));
     expect(await handed(4001)).toEqual({ v: 1, fragment: 'setup' });
     // b.md's run declared nothing: no payload is waited for as it leaves.

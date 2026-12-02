@@ -69,8 +69,8 @@ export function toolReapBlocker(id: string, params: Record<string, unknown> | un
 }
 
 /** Why `id`'s run does not vouch that its args alone restart it, or null when
- *  it does: its designated command runs, declared `dehydrate: true` and not
- *  `persist: "never"`, and reports no unsaved changes. A reap and a close that
+ *  it does: its designated command runs, declared `dehydrate: true` in its
+ *  latest `serve`, and reports no unsaved changes. A reap and a close that
  *  asks nothing (`closeKind`) both rest on it. */
 export function toolRunUnvouched(id: string, params: Record<string, unknown>): string | null {
   const command = toolCommandFromParams(params);
@@ -79,7 +79,6 @@ export function toolRunUnvouched(id: string, params: Record<string, unknown>): s
   if (!command || !isReportedCommandLine(getTerminalPaneState(id).currentCommand?.rawCommandLine, command)) return 'its command is not running';
   const announce = getToolAnnounce(id);
   if (announce?.dehydrate !== true) return 'it never declared itself safe to stop';
-  if (announce.persist === 'never') return 'it announced persist: never';
   if (getToolDirty(id) === true) return 'it reports unsaved changes';
   return null;
 }

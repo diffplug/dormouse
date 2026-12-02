@@ -69,7 +69,7 @@ async function mountTool(mode: 'command' | 'passthrough' = 'passthrough') {
   }} />));
   await harness.flush();
   act(() => {
-    recordToolAnnounce(TOOL, parseToolAnnounce('serve;{"port":5173,"path":"/AnnouncedPath","name":"AnnouncedName"}')!);
+    recordToolAnnounce(TOOL, parseToolAnnounce('serve;{"v":1,"port":5173,"path":"/AnnouncedPath","name":"AnnouncedName"}')!);
     terminalRegistry.applyTerminalSemanticEvents(TOOL, [
       { type: 'title', title: { title: 'TitleCandidate', source: 'osc2', updatedAt: 1 } },
       { type: 'cwd', cwd: cwdFromOsc7('file:///ReportedDirectory')! },

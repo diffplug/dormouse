@@ -27,7 +27,7 @@ function host() {
 }
 /** A dirty Tool that announced port 5173 and, by default, `save` there. */
 function announcedTool(id = 'file', announce: { save?: string; port?: number | null } = { save: '/tok/save' }) {
-  recordToolAnnounce(id, { port: 5173, name: null, key: null, dehydrate: false, persist: null, ...announce });
+  recordToolAnnounce(id, { port: 5173, name: null, key: null, dehydrate: false, ...announce });
   recordToolDirty(id, true);
 }
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -97,7 +97,7 @@ it('records nothing when the announcing run ended while it saved, even for a new
   const saving = saveToolEditor('file');
   await flush();
   forgetToolReports('file');
-  recordToolAnnounce('file', { port: 5173, save: '/tok/save', name: null, key: null, dehydrate: false, persist: null });
+  recordToolAnnounce('file', { port: 5173, save: '/tok/save', name: null, key: null, dehydrate: false });
   asked[0].answer({ saved: true });
   expect(await saving).toBeNull();
   expect(getToolDirty('file')).toBeNull();

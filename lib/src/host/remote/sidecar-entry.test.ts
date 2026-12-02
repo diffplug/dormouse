@@ -638,11 +638,11 @@ describe('the webview’s half of the parse', () => {
   });
 
   it('preserves command-start resets between forwarded Tool announcements', () => {
-    bridge.onPtyEvent('data', { id: 'pty-1', data: '\x1b]367;serve;{"port":6006}\x07\x1b]633;C\x07\x1b]367;serve;{"port":6007}\x07' });
+    bridge.onPtyEvent('data', { id: 'pty-1', data: '\x1b]367;serve;{"v":1,"port":6006}\x07\x1b]633;C\x07\x1b]367;serve;{"v":1,"port":6007}\x07' });
     expect(emitted<{ events: unknown[] }>('terminal:toolEvents')[0]?.events).toEqual([
-      { kind: 'toolAnnounce', announce: { port: 6006, name: null, key: null, dehydrate: false, persist: null } },
+      { kind: 'toolAnnounce', announce: { port: 6006, name: null, key: null, dehydrate: false } },
       { kind: 'semantic', event: { type: 'commandStart', source: 'osc633_boundaries' } },
-      { kind: 'toolAnnounce', announce: { port: 6007, name: null, key: null, dehydrate: false, persist: null } },
+      { kind: 'toolAnnounce', announce: { port: 6007, name: null, key: null, dehydrate: false } },
     ]);
   });
 

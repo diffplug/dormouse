@@ -241,9 +241,9 @@ describe('VSCodeAdapter PTY exit handling', () => {
     // In stream order: a start retires the run before it, and a report later
     // in the same batch belongs to the new run.
     windowTarget.dispatchEvent(hostMessage({ type: 'terminal:toolEvents', id: 'tool-1', events: [
-      { kind: 'toolAnnounce', announce: { port: 6005, name: null, key: null, dehydrate: false, persist: null } },
+      { kind: 'toolAnnounce', announce: { port: 6005, name: null, key: null, dehydrate: false } },
       { kind: 'semantic', event: { type: 'commandStart', source: 'osc633_boundaries' } },
-      { kind: 'toolAnnounce', announce: { port: 6006, name: null, key: null, dehydrate: false, persist: null } },
+      { kind: 'toolAnnounce', announce: { port: 6006, name: null, key: null, dehydrate: false } },
     ] }));
     expect(getToolAnnounce('tool-1')?.port).toBe(6006);
     windowTarget.dispatchEvent(hostMessage({ type: 'terminal:toolEvents', id: 'tool-1', events: [
@@ -251,12 +251,12 @@ describe('VSCodeAdapter PTY exit handling', () => {
     ] }));
     expect(getToolAnnounce('tool-1')).toBeNull();
     const repliesBeforeReplay = postMessage.mock.calls.length;
-    windowTarget.dispatchEvent(hostMessage({ type: 'pty:replay', id: 'tool-1', data: '\x1b]367;serve;{"port":6007}\x1b\\' }));
+    windowTarget.dispatchEvent(hostMessage({ type: 'pty:replay', id: 'tool-1', data: '\x1b]367;serve;{"v":1,"port":6007}\x1b\\' }));
     expect(getToolAnnounce('tool-1')?.port).toBe(6007);
     expect(postMessage.mock.calls).toHaveLength(repliesBeforeReplay);
     windowTarget.dispatchEvent(hostMessage({ type: 'pty:replay', id: 'tool-1', data: '\x1b]633;C\x07' }));
     expect(getToolAnnounce('tool-1')).toBeNull();
-    windowTarget.dispatchEvent(hostMessage({ type: 'pty:replay', id: 'tool-1', data: '\x1b]633;C\x07\x1b]367;serve;{"port":6008}\x07' }));
+    windowTarget.dispatchEvent(hostMessage({ type: 'pty:replay', id: 'tool-1', data: '\x1b]633;C\x07\x1b]367;serve;{"v":1,"port":6008}\x07' }));
     expect(getToolAnnounce('tool-1')?.port).toBe(6008);
   });
 

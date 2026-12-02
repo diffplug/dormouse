@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { dehydrateSequence, openSequence, parseToolAnnounce, parseToolDehydrate, parseToolOpen, parseToolSaveReply, parseToolState, readDehydrated, REHYDRATE_PARAM, REHYDRATE_PARAM_LIMIT, rehydrateUrl, serveSequence, withoutRehydrateParam, stateSequence, TOOL_PAYLOAD_LIMIT, TOOL_SAVE_REPLY_LIMIT, toolSaveReply } from '../dist/osc.js';
+import { dehydrateSequence, openSequence, parseToolAnnounce, parseToolDehydrate, parseToolOpen, parseToolSaveReply, parseToolState, readDehydrated, REHYDRATE_PARAM, REHYDRATE_PARAM_LIMIT, rehydrateUrl, serveSequence, withoutRehydrateParam, stateSequence, TOOL_PAYLOAD_LIMIT, TOOL_SAVE_REPLY_LIMIT, toolSaveReply, validToolFragment } from '../dist/osc.js';
 
-const serve = payload => `serve;${JSON.stringify(payload)}`;
+const serve = payload => `serve;${JSON.stringify({ v: 1, ...payload })}`;
 /** What a host's parser receives: the sequence without `ESC ] 367 ;` and its terminator. */
 const content = sequence => /^\x1b\]367;(.*)\x07$/s.exec(sequence)[1];
 
@@ -15,13 +15,13 @@ describe('parseToolAnnounce', () => {
   });
 
   test('reads a full serve payload', () => {
-    assert.deepEqual(parseToolAnnounce(serve({ port: 6006, name: 'Storybook', key: ['storybook', '/repo'], dehydrate: true, persist: 'never', v: 1 })), {
-      port: 6006, name: 'Storybook', key: ['storybook', '/repo'], dehydrate: true, persist: 'never',
+    assert.deepEqual(parseToolAnnounce(serve({ port: 6006, name: 'Storybook', key: ['storybook', '/repo'], dehydrate: true })), {
+      port: 6006, name: 'Storybook', key: ['storybook', '/repo'], dehydrate: true,
     });
   });
 
   test('defaults the reserved fields when unstated', () => {
-    assert.deepEqual(parseToolAnnounce(serve({ port: 4242 })), { port: 4242, name: null, key: null, dehydrate: false, persist: null });
+    assert.deepEqual(parseToolAnnounce(serve({ port: 4242 })), { port: 4242, name: null, key: null, dehydrate: false });
   });
 
   test('ignores every verb but serve', () => {
@@ -29,11 +29,11 @@ describe('parseToolAnnounce', () => {
     assert.equal(parseToolAnnounce('progress;{"v":1}'), null);
   });
 
-  test('refuses a serve payload naming a version it does not speak', () => {
+  test('refuses a serve payload without v: 1, as every verb does', () => {
     // A v2 `serve` may reuse a field name for something else, so it is dropped
-    // whole rather than read as v1. An omitted `v` is the shipped v1 shape.
-    assert.equal(parseToolAnnounce(serve({ port: 6006, v: 1 }))?.port, 6006);
-    assert.equal(parseToolAnnounce(serve({ port: 6006 }))?.port, 6006);
+    // whole rather than read as v1.
+    assert.equal(parseToolAnnounce('serve;{"v":1,"port":6006}')?.port, 6006);
+    assert.equal(parseToolAnnounce('serve;{"port":6006}'), null);
     for (const v of [2, 0, '1', null]) assert.equal(parseToolAnnounce(serve({ port: 6006, v })), null);
   });
 
@@ -66,13 +66,14 @@ describe('parseToolAnnounce', () => {
   });
 
   test('returns null when nothing actionable is stated', () => {
-    assert.equal(parseToolAnnounce(serve({ v: 1 })), null);
-    assert.equal(parseToolAnnounce(serve({ dehydrate: false, persist: 'sometimes' })), null);
+    assert.equal(parseToolAnnounce(serve({})), null);
+    assert.equal(parseToolAnnounce(serve({ dehydrate: 'no' })), null);
   });
 
   test('reads a reaping declaration alone as an announcement, selecting no port', () => {
-    assert.deepEqual(parseToolAnnounce(serve({ dehydrate: true, v: 1 })), { port: null, name: null, key: null, dehydrate: true, persist: null });
-    assert.deepEqual(parseToolAnnounce(serve({ persist: 'never' })), { port: null, name: null, key: null, dehydrate: false, persist: 'never' });
+    assert.deepEqual(parseToolAnnounce(serve({ dehydrate: true })), { port: null, name: null, key: null, dehydrate: true });
+    // A terminal-only Tool withdraws with `false`, which must replace the last one.
+    assert.deepEqual(parseToolAnnounce(serve({ dehydrate: false })), { port: null, name: null, key: null, dehydrate: false });
   });
 });
 
@@ -86,7 +87,7 @@ test('parseToolState reads only a v1 boolean', () => {
 });
 
 test('the encoders write what the parsers read', () => {
-  assert.deepEqual(parseToolAnnounce(content(serveSequence({ port: 6006 }))), { port: 6006, name: null, key: null, dehydrate: false, persist: null });
+  assert.deepEqual(parseToolAnnounce(content(serveSequence({ port: 6006 }))), { port: 6006, name: null, key: null, dehydrate: false });
   assert.equal(parseToolAnnounce(content(serveSequence({ port: 6006, path: '/token/view' })))?.path, '/token/view');
   for (const dirty of [true, false]) assert.deepEqual(parseToolState(content(stateSequence({ dirty }))), { dirty });
   for (const preview of [true, false]) {
@@ -133,6 +134,29 @@ test('serveSequence bounds serialized JSON after escaping a valid path', () => {
 test('openSequence bounds serialized JSON after escaping a valid path', () => {
   assert.equal(parseToolOpen(content(openSequence({ path: '/' + 'a'.repeat(2047) })))?.path.length, 2048);
   assert.throws(() => openSequence({ path: 'C:' + '\\'.repeat(2046) }), RangeError);
+});
+
+test('every wire limit counts UTF-8 bytes, alike in the encoders and the parsers', () => {
+  // 'é' is one UTF-16 unit and two UTF-8 bytes: a host in Rust or Go counts the bytes.
+  const fits = '/' + 'é'.repeat(1023) + 'a', over = '/' + 'é'.repeat(1024);
+  assert.equal(parseToolAnnounce(content(serveSequence({ port: 1, path: fits })))?.path, fits);
+  assert.equal(parseToolAnnounce(content(serveSequence({ port: 1, save: fits })))?.save, fits);
+  assert.equal(parseToolOpen(content(openSequence({ path: fits })))?.path, fits);
+  assert.ok(validToolFragment('é'.repeat(1024)));
+  assert.ok(!validToolFragment('é'.repeat(1024) + 'a'));
+  const dropped = parseToolAnnounce(serve({ port: 1, path: over, save: over }));
+  assert.equal(dropped?.path, undefined);
+  assert.equal(dropped?.save, undefined);
+  assert.equal(parseToolOpen(`open;${JSON.stringify({ v: 1, path: over })}`), null);
+  assert.throws(() => serveSequence({ port: 1, path: over }), RangeError);
+  assert.throws(() => serveSequence({ port: 1, save: over }), RangeError);
+  assert.throws(() => openSequence({ path: over }), RangeError);
+  // A payload of fewer than TOOL_PAYLOAD_LIMIT units but more bytes.
+  const key = ['é'.repeat(500), 'é'.repeat(500), 'é'.repeat(500), 'é'.repeat(500), 'é'.repeat(100)];
+  const payload = JSON.stringify({ port: 1, key, v: 1 });
+  assert.ok(payload.length < TOOL_PAYLOAD_LIMIT && new TextEncoder().encode(payload).length > TOOL_PAYLOAD_LIMIT);
+  assert.equal(parseToolAnnounce(`serve;${payload}`), null);
+  assert.throws(() => serveSequence({ port: 1, key }), RangeError);
 });
 
 test('serve paths reject C1 controls that could terminate or inject OSCs', () => {
@@ -189,17 +213,15 @@ describe('dehydrate', () => {
 });
 
 describe('serveSequence reaping options', () => {
-  test('announces dehydrate and persist beside the port, or alone', () => {
-    assert.deepEqual(parseToolAnnounce(content(serveSequence({ port: 6006, dehydrate: true }))), { port: 6006, name: null, key: null, dehydrate: true, persist: null });
-    assert.deepEqual(parseToolAnnounce(content(serveSequence({ dehydrate: true }))), { port: null, name: null, key: null, dehydrate: true, persist: null });
-    assert.equal(parseToolAnnounce(content(serveSequence({ port: 1, persist: 'never' })))?.persist, 'never');
+  test('announces dehydrate beside the port, or alone', () => {
+    assert.deepEqual(parseToolAnnounce(content(serveSequence({ port: 6006, dehydrate: true }))), { port: 6006, name: null, key: null, dehydrate: true });
+    assert.deepEqual(parseToolAnnounce(content(serveSequence({ dehydrate: true }))), { port: null, name: null, key: null, dehydrate: true });
   });
 
   test('refuses an announcement that states nothing, or a path without a port', () => {
     assert.throws(() => serveSequence({}), RangeError);
-    assert.throws(() => serveSequence({ dehydrate: false }), RangeError);
+    assert.deepEqual(parseToolAnnounce(content(serveSequence({ dehydrate: false }))), { port: null, name: null, key: null, dehydrate: false });
     assert.throws(() => serveSequence({ path: '/x', dehydrate: true }), RangeError);
-    assert.throws(() => serveSequence({ port: 1, persist: 'sometimes' }), RangeError);
   });
 });
 
@@ -207,7 +229,7 @@ describe('serveSequence runtime re-key', () => {
   test('writes a key the parser reads back unchanged, beside a port or alone', () => {
     const key = ['/repo/a.md', 'preview'];
     assert.deepEqual(parseToolAnnounce(content(serveSequence({ port: 6006, key })))?.key, key);
-    assert.deepEqual(parseToolAnnounce(content(serveSequence({ key: ['x'] }))), { port: null, name: null, key: ['x'], dehydrate: false, persist: null });
+    assert.deepEqual(parseToolAnnounce(content(serveSequence({ key: ['x'] }))), { port: null, name: null, key: ['x'], dehydrate: false });
     const most = Array.from({ length: 8 }, (_, i) => String(i));
     assert.deepEqual(parseToolAnnounce(content(serveSequence({ port: 1, key: most })))?.key, most);
     const longest = ['é'.repeat(512)];
@@ -224,8 +246,8 @@ describe('serveSequence runtime re-key', () => {
 
   test('an announcement without a key is unchanged byte for byte', () => {
     assert.equal(
-      serveSequence({ port: 6006, path: '/x', dehydrate: true, persist: 'never' }),
-      '\x1b]367;serve;{"port":6006,"path":"/x","dehydrate":true,"persist":"never","v":1}\x07',
+      serveSequence({ port: 6006, path: '/x', dehydrate: true }),
+      '\x1b]367;serve;{"port":6006,"path":"/x","dehydrate":true,"v":1}\x07',
     );
     assert.equal(serveSequence({ dehydrate: true }), '\x1b]367;serve;{"dehydrate":true,"v":1}\x07');
   });
@@ -247,7 +269,7 @@ describe('save', () => {
     assert.equal(parseToolAnnounce(serve({ port: 6006, save: '/9f2c/save?x=1' }))?.save, '/9f2c/save?x=1');
     for (const save of ['//evil.test/save', '/a b', 7]) {
       const announce = parseToolAnnounce(serve({ port: 6006, path: '/view', save }));
-      assert.deepEqual(announce, { port: 6006, path: '/view', name: null, key: null, dehydrate: false, persist: null }, JSON.stringify(save));
+      assert.deepEqual(announce, { port: 6006, path: '/view', name: null, key: null, dehydrate: false }, JSON.stringify(save));
     }
   });
 
