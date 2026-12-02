@@ -87,11 +87,11 @@ it('parses an OSC 367 open as a request the host forwards, which recording ignor
   expect(getToolAnnounce('open-only')).toBeNull();
 });
 
-it('parses an OSC 367 dehydrate as an event the host forwards whole, which recording ignores', () => {
-  const payload = JSON.stringify({ v: 1, state: { expanded: ['src'] } });
+it('parses an OSC 367 dehydrate as an event carrying its state alone, which recording ignores', () => {
+  const payload = JSON.stringify({ v: 1, state: { expanded: ['src'] }, extra: 'never forwarded' });
   const parsed = new TerminalProtocolParser().process(`before\x1b]367;dehydrate;${payload}\x07after`);
   expect(parsed.visibleData).toBe('beforeafter');
-  expect(parsed.events).toEqual([{ kind: 'toolDehydrate', dehydrate: { payload } }]);
+  expect(parsed.events).toEqual([{ kind: 'toolDehydrate', dehydrate: { state: '{"expanded":["src"]}' } }]);
   expect(collectTerminalToolEvents(parsed.events)).toEqual(parsed.events);
   recordToolEvents('dehydrate-only', parsed.events);
   expect(getToolAnnounce('dehydrate-only')).toBeNull();

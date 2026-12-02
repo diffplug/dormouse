@@ -144,7 +144,7 @@ describe('port: announced', () => {
   it('hands a held state to the run\'s first load alone, after the announced path\'s own query, and remembers the bare URL', async () => {
     const announce = { port: 6006, path: '/cap/view?theme=dark', name: null, key: null, dehydrate: true };
     recordToolAnnounce('tool-1', announce);
-    const held = { payload: '{"v":1,"state":{"mode":"source","top":12}}', fragment: 'set up' };
+    const held = { state: '{"mode":"source","top":12}', fragment: 'set up' };
     const { state } = await run({ ...announced, toolRehydrate: held }, [[tcp(6006)]]);
     expect(state.params.url).toBe('http://127.0.0.1:6006/cap/view?theme=dark');
     const first = new URL(String(state.params.toolFirstLoad));
@@ -160,7 +160,7 @@ describe('port: announced', () => {
   });
 
   it('keeps a held state for the run that starts next, and drops it once that run ends without serving', async () => {
-    const held = { payload: '{"v":1,"state":1}' };
+    const held = { state: '1' };
     currentCommand = null;
     const { state } = await run({ ...announced, toolRehydrate: held }, [[]]);
     // No run yet: held for the one about to start.

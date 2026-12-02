@@ -190,17 +190,24 @@ test('serve paths reject C1 controls that could terminate or inject OSCs', () =>
 });
 
 describe('dehydrate', () => {
-  test('round-trips a Tool state through the sequence, the host parse, and the environment', () => {
+  test('round-trips a Tool state through the sequence, the host parse, and the parameter', () => {
     const state = { expanded: ['src', 'src/lib'], selected: 'README.md' };
     const parsed = parseToolDehydrate(content(dehydrateSequence(state)));
-    assert.ok(parsed);
-    // The host hands the payload back verbatim: it never re-serializes the Tool's JSON.
-    assert.equal(parsed.payload, JSON.stringify({ v: 1, state }));
-    assert.deepEqual(readDehydrated(b64(parsed.payload)), state);
+    // The host keeps the state alone, never the rest of the Tool's message.
+    assert.deepEqual(parsed, { state: JSON.stringify(state) });
+    assert.deepEqual(parseToolDehydrate(`dehydrate;${JSON.stringify({ v: 1, state, extra: 'dropped' })}`), parsed);
+    assert.deepEqual(readDehydrated(new URL(rehydrateUrl('http://127.0.0.1:5/', parsed)).searchParams.get(REHYDRATE_PARAM)), state);
   });
 
-  test('refuses an unknown version, a missing or null state, another verb, and malformed JSON', () => {
-    for (const raw of ['{"v":2,"state":1}', '{"state":1}', '{"v":1}', '{"v":1,"state":null}', '[1]', 'not json', '']) {
+  test('a dehydrate with no state says the Tool kept nothing; false is a state like any other', () => {
+    assert.equal(dehydrateSequence(), '\x1b]367;dehydrate;{"v":1}\x07');
+    assert.deepEqual(parseToolDehydrate(content(dehydrateSequence())), {});
+    assert.deepEqual(parseToolDehydrate(content(dehydrateSequence(false))), { state: 'false' });
+    assert.equal(readDehydrated(b64('{"v":1}')), null);
+  });
+
+  test('refuses an unknown version, a null state, another verb, and malformed JSON', () => {
+    for (const raw of ['{"v":2,"state":1}', '{"state":1}', '{"v":1,"state":null}', '[1]', 'not json', '']) {
       assert.equal(parseToolDehydrate(`dehydrate;${raw}`), null, raw);
       assert.equal(readDehydrated(b64(raw)), null, raw);
     }
@@ -234,12 +241,11 @@ describe('dehydrate', () => {
     const state = { name: 'a\u009cb\u009d\u007fc' };
     const sequence = dehydrateSequence(state);
     assert.ok(!/[\u007f-\u009f]/.test(sequence), JSON.stringify(sequence));
-    assert.deepEqual(readDehydrated(b64(parseToolDehydrate(content(sequence)).payload)), state);
+    assert.deepEqual(readDehydrated(b64(JSON.stringify({ v: 1, state: JSON.parse(parseToolDehydrate(content(sequence)).state) }))), state);
   });
 
   test('the encoder refuses what the host would drop', () => {
     assert.throws(() => dehydrateSequence(null), TypeError);
-    assert.throws(() => dehydrateSequence(undefined), TypeError);
     assert.throws(() => dehydrateSequence('x'.repeat(TOOL_PAYLOAD_LIMIT)), RangeError);
     // Inside the payload limit, but past 3,072 bytes of JSON: `{"v":1,"state":"…"}` is 18 bytes around it.
     assert.throws(() => dehydrateSequence('\u65e5'.repeat(1019)), /encoded size/);
@@ -338,44 +344,47 @@ describe('save', () => {
 
 describe('rehydrateUrl', () => {
   const held = url => JSON.parse(Buffer.from(new URL(url).searchParams.get(REHYDRATE_PARAM), 'base64url').toString('utf8'));
-  test('adds the held state and heading as one parameter, the payload object with the fragment beside its fields', () => {
-    const payload = '{"v":1,"state":{"mode":"source","top":12}}';
-    const url = rehydrateUrl('http://127.0.0.1:5/cap/view', { payload, fragment: 'set up' });
-    assert.match(url, /^http:\/\/127\.0\.0\.1:5\/cap\/view\?rehydrate=[^&#]+$/);
+  test('carries exactly v, the held state, and the fragment an open named', () => {
+    const state = '{"mode":"source","top":12}';
+    const url = rehydrateUrl('http://127.0.0.1:5/cap/view', { state, fragment: 'set up' });
+    assert.match(url, /^http:\/\/127\.0\.0\.1:5\/cap\/view\?rehydrate=[A-Za-z0-9_-]+$/);
     assert.deepEqual(held(url), { v: 1, state: { mode: 'source', top: 12 }, fragment: 'set up' });
     assert.deepEqual(held(rehydrateUrl('http://127.0.0.1:5/', { fragment: 'h' })), { v: 1, fragment: 'h' });
-    // A stop that kept nothing hands back only the heading.
-    assert.deepEqual(held(rehydrateUrl('http://127.0.0.1:5/', { payload: '{"v":1,"state":false}', fragment: 'h' })), { v: 1, fragment: 'h' });
-    assert.deepEqual(held(rehydrateUrl('http://127.0.0.1:5/', { payload: '{"v":1,"state":0}' })), { v: 1, state: 0 });
-    assert.deepEqual(held(rehydrateUrl('http://127.0.0.1:5/', { payload })), { v: 1, state: { mode: 'source', top: 12 } });
+    assert.deepEqual(held(rehydrateUrl('http://127.0.0.1:5/', { state })), { v: 1, state: { mode: 'source', top: 12 } });
+    // Falsy states are states.
+    for (const value of ['false', '0', '""', '[]']) assert.deepEqual(held(rehydrateUrl('http://127.0.0.1:5/', { state: value })), { v: 1, state: JSON.parse(value) });
   });
   test('appends to an existing query with &, before a hash, leaving the query as spelled', () => {
     const url = rehydrateUrl('http://127.0.0.1:5/cap/view?a=%20b+c#top', { fragment: 'h' });
-    assert.match(url, /^http:\/\/127\.0\.0\.1:5\/cap\/view\?a=%20b\+c&rehydrate=[^&#]+#top$/);
+    assert.match(url, /^http:\/\/127\.0\.0\.1:5\/cap\/view\?a=%20b\+c&rehydrate=[A-Za-z0-9_-]+#top$/);
     assert.deepEqual(held(url), { v: 1, fragment: 'h' });
   });
   test('writes unpadded base64url of the JSON, four characters per three bytes, whatever the text', () => {
-    const payload = '{"v":1,"state":"日本語 a+b/c?"}';
-    const value = new URL(rehydrateUrl('http://127.0.0.1:5/x', { payload })).searchParams.get(REHYDRATE_PARAM);
-    assert.equal(value, b64(payload));
-    assert.match(value, /^[A-Za-z0-9_-]+$/);
-    assert.equal(value.length, Math.ceil(Buffer.byteLength(payload) * 4 / 3));
+    const state = '"日本語 a+b/c?"';
+    const value = new URL(rehydrateUrl('http://127.0.0.1:5/x', { state })).searchParams.get(REHYDRATE_PARAM);
+    const json = `{"v":1,"state":${state}}`;
+    assert.equal(value, b64(json));
+    assert.equal(value.length, Math.ceil(Buffer.byteLength(json) * 4 / 3));
   });
-  test('drops a state whose JSON passes 3,072 bytes, its value 4,096 characters, keeping one exactly at it', () => {
+  test('past 3,072 bytes of JSON, its value 4,096 characters, drops the state and keeps the fragment', () => {
     // `{"v":1,"state":"…"}` is 18 bytes around the state; 日 is three.
-    const at = JSON.stringify({ v: 1, state: 'a'.repeat(3072 - 18 - 3) + '日' });
-    assert.equal(Buffer.byteLength(at), 3072);
-    const appended = rehydrateUrl('http://127.0.0.1:5/x', { payload: at });
+    const at = JSON.stringify('a'.repeat(3072 - 18 - 3) + '日');
+    const appended = rehydrateUrl('http://127.0.0.1:5/x', { state: at });
     assert.equal(new URL(appended).search.length, '?rehydrate='.length + REHYDRATE_PARAM_LIMIT);
-    assert.deepEqual(held(appended), JSON.parse(at));
-    const over = JSON.stringify({ v: 1, state: 'a'.repeat(3072 - 18 - 2) + '日' });
-    assert.equal(rehydrateUrl('http://127.0.0.1:5/x', { payload: over }), 'http://127.0.0.1:5/x');
+    assert.deepEqual(held(appended), { v: 1, state: JSON.parse(at) });
+    const over = JSON.stringify('a'.repeat(3072 - 18 - 2) + '日');
+    assert.equal(rehydrateUrl('http://127.0.0.1:5/x', { state: over }), 'http://127.0.0.1:5/x');
+    assert.deepEqual(held(rehydrateUrl('http://127.0.0.1:5/x', { state: over, fragment: 'h' })), { v: 1, fragment: 'h' });
     assert.equal(REHYDRATE_PARAM_LIMIT, 4096);
   });
-  test('leaves the URL alone when it holds nothing usable', () => {
-    for (const held of [{}, { payload: 'not json' }, { payload: '[1]' }, { payload: '{"v":1,"state":false}' }]) {
+  test('leaves the URL alone when it holds nothing usable, or not even the fragment fits', () => {
+    for (const held of [{}, { state: 'not json' }, { state: 'null' }]) {
       assert.equal(rehydrateUrl('http://127.0.0.1:5/x', held), 'http://127.0.0.1:5/x', JSON.stringify(held));
     }
+    // A valid fragment whose every quote JSON doubles.
+    const quoted = '"'.repeat(2048);
+    assert.ok(validToolFragment(quoted));
+    assert.equal(rehydrateUrl('http://127.0.0.1:5/x', { fragment: quoted }), 'http://127.0.0.1:5/x');
   });
 });
 

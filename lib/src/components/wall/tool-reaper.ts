@@ -107,7 +107,7 @@ export async function stopTool(lath: LathWallEngine, id: string): Promise<boolea
   const state = getTerminalPaneState(id);
   const cwd = state.currentCommand?.cwdAtStart?.path ?? state.cwd?.path ?? null;
   beginToolStop(id);
-  let payload: string | null;
+  let kept: string | null;
   try {
     // The stop is the host's own doing: never a command-exit ring or a push.
     holdForHostInterrupt(id);
@@ -115,7 +115,7 @@ export async function stopTool(lath: LathWallEngine, id: string): Promise<boolea
     await waitFor(id, () => !registry.has(id) || getTerminalPaneState(id).currentCommand === null, TOOL_STOP_GRACE_MS);
     await new Promise(resolve => setTimeout(resolve, STOP_SETTLE_MS));
   } finally {
-    payload = endToolStop(id);
+    kept = endToolStop(id);
   }
   // Closed meanwhile: its closure owns the teardown, and a Session reusing
   // the id is not the one this stop interrupted.
@@ -123,7 +123,7 @@ export async function stopTool(lath: LathWallEngine, id: string): Promise<boolea
   const alert = getLivePersistedAlertState(id);
   reapTerminal(id);
   retireToolRun(lath, id);
-  markToolReaped(id, { payload, cwd, alert });
+  markToolReaped(id, { state: kept, cwd, alert });
   return true;
 }
 
@@ -144,8 +144,8 @@ export function rehydrateTool(lath: LathWallEngine, id: string): { command: stri
   if (!command) return null;
   const record = takeToolReap(id);
   // Serving frames only a port of the designated command (Serving).
-  // Only this run's payload: one an earlier run never served is not this one's.
-  lath.store.updateParams(id, { command, toolRehydrate: record?.payload ? { payload: record.payload } : undefined });
+  // Only this run's state: one an earlier run never served is not this one's.
+  lath.store.updateParams(id, { command, toolRehydrate: record?.state ? { state: record.state } : undefined });
   const fallbackCwd = typeof params.cwd === 'string' ? params.cwd : null;
   const cwd = record?.cwd ?? getTerminalPaneState(id).cwd?.path ?? fallbackCwd;
   rehydrateTerminal(id, { cwd, shell: shell?.shell, args: shell?.args, command, alert: record?.alert });

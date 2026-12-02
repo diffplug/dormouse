@@ -6,7 +6,7 @@ import type { ToolKeyScope } from '../../lib/platform/tool-types';
 
 /** `scope` picks the route that re-resolves `handler`: a project Tool by a
  * named lookup under its project's grant, a user Tool or built-in through open
- * dispatch. `dehydrate` is the payload its run wrote as the Surface left it. */
+ * dispatch. `dehydrate` is the state its run kept, as JSON, as the Surface left it. */
 export interface ToolLocation { target: string; handler?: string; scope: ToolKeyScope | 'project'; cwd: string; dehydrate?: string }
 export interface ToolHistory { entries: readonly ToolLocation[]; index: number }
 

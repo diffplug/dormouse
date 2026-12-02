@@ -457,8 +457,8 @@ test('a real file viewer declares itself safe to stop, and writes a payload hold
     run.child.kill();
     await run.exited;
     assert.equal(run.serve.dehydrate, true, run.output);
-    // Written at once, so a navigation away does not wait for one.
-    assert.deepEqual(JSON.parse(payloadOf(run.output)), { v: 1, state: false });
+    // Written at once, so a navigation away does not wait for one: it kept nothing.
+    assert.deepEqual(JSON.parse(payloadOf(run.output)), { v: 1 });
   } finally { run.child.kill(); }
 });
 

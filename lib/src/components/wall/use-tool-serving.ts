@@ -51,16 +51,16 @@ function toolNameFromParams(params: Record<string, unknown>): string | null {
 }
 
 /** What a reap or a navigation holds for a Tool's next run (`toolRehydrate`):
- *  the `dehydrate` payload it hands back, and the heading a link named. */
-export interface HeldToolState { payload?: string; fragment?: string }
+ *  the state its `dehydrate` kept, as JSON, and the heading a link named. */
+export interface HeldToolState { state?: string; fragment?: string }
 
 /** The state held for a Tool's next run, until that run's first serve spends it. */
 function toolRehydrateFromParams(params: Record<string, unknown> | undefined): HeldToolState | null {
-  const held = params?.toolRehydrate as { payload?: unknown; fragment?: unknown } | undefined;
+  const held = params?.toolRehydrate as { state?: unknown; fragment?: unknown } | undefined;
   if (!held || typeof held !== 'object') return null;
-  const payload = typeof held.payload === 'string' ? held.payload : undefined;
+  const state = typeof held.state === 'string' ? held.state : undefined;
   const fragment = typeof held.fragment === 'string' ? held.fragment : undefined;
-  return payload === undefined && fragment === undefined ? null : { payload, fragment };
+  return state === undefined && fragment === undefined ? null : { state, fragment };
 }
 
 /** Every Tool leaf this Wall owns, visible or Doored. */

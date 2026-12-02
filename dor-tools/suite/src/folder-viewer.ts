@@ -250,7 +250,8 @@ export async function runFolderViewer(dir: string): Promise<string> {
   return announceTool(viewer, viewerTitle(viewer.root), {
     dehydrate: () => {
       const view = viewer.viewState();
-      return view ? folderDehydrateSequence(view) : null;
+      // With no view reported, it says it kept nothing, so a navigation never waits.
+      return view ? folderDehydrateSequence(view) : dehydrateSequence();
     },
   });
 }

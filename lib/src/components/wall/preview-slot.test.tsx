@@ -1463,7 +1463,7 @@ describe('Tool document navigation', () => {
 
   it('keeps the payload a departing run writes on the entry it leaves, and hands the next run its state in its first page load', async () => {
     await mountSlot();
-    const payload = '{"v":1,"state":{"top":40}}';
+    const kept = { state: '{"top":40}' };
     /** Whether each Ctrl+C found the host keeping the run's payload. */
     const keeping: boolean[] = [];
     fake.setInputHandler('surface:slot', data => {
@@ -1471,7 +1471,7 @@ describe('Tool document navigation', () => {
       if (data === '\x03') {
         keeping.push(isToolStopping('surface:slot'));
         // A run that declared `dehydrate` writes its state as it stops.
-        if (getToolAnnounce('surface:slot')?.dehydrate) applyLiveToolEvents('surface:slot', [{ kind: 'toolDehydrate', dehydrate: { payload } }]);
+        if (getToolAnnounce('surface:slot')?.dehydrate) applyLiveToolEvents('surface:slot', [{ kind: 'toolDehydrate', dehydrate: kept }]);
         returnToPrompt('surface:slot');
       } else if (data.endsWith('\r')) reportRunning('surface:slot', data.slice(0, -1));
     });

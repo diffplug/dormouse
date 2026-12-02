@@ -1612,7 +1612,7 @@ export function useDorControl({
         // its first page load; the error viewer gets nothing.
         const fragment = (documentLink || detail.oscOpen) && validToolFragment(params.fragment) ? params.fragment : undefined;
         const held: HeldToolState | undefined = !errorViewer && (historical?.dehydrate !== undefined || fragment !== undefined)
-          ? { payload: historical?.dehydrate, fragment } : undefined;
+          ? { state: historical?.dehydrate, fragment } : undefined;
         const toolParams = { surfaceType: 'tool', cwd, ...identity, ...(held ? { toolRehydrate: held } : {}) };
 
         const callerId = detail.surfaceId;

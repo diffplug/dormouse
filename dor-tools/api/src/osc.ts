@@ -229,30 +229,28 @@ export function openSequence({ path, in: placement, trusted, fragment }: Pick<To
 }
 
 export interface ToolDehydrate {
-  /** The whole payload as the Tool emitted it, which the host hands back verbatim. */
-  payload: string;
+  /** The `state` the Tool wrote, as JSON, and nothing else from its message;
+   *  absent when it kept nothing (`{"v":1}`). */
+  state?: string;
 }
 
 /** Parse a `dehydrate` payload; `content` is everything after `367;`. The host
- * checks only its version and bound: the state is the Tool's own business,
- * handed back verbatim (`docs/specs/dor-tool.md` -> Reaping). */
+ * checks only its version, bound, and a present `state` not `null`: the state
+ * is the Tool's own business, handed back whole (`docs/specs/dor-tool.md` ->
+ * Reaping). */
 export function parseToolDehydrate(content: string): ToolDehydrate | null {
-  const state = dehydratedState(content);
-  return state === null ? null : { payload: content.slice('dehydrate;'.length) };
-}
-
-/** A v1 `dehydrate` payload's state, or null. */
-function dehydratedState(content: string): unknown {
   const record = parseToolPayload(content, 'dehydrate');
-  return record && record.v === 1 && record.state !== undefined ? record.state : null;
+  if (!record || record.v !== 1 || record.state === null) return null;
+  return record.state === undefined ? {} : { state: JSON.stringify(record.state) };
 }
 
 /** The `dehydrate` payload a Tool writes on the graceful-stop signal, just
  * before it exits: small JSON it reads back with `readDehydrated` when the
- * host restarts it. Never a document — the host refuses one past its limit,
- * and the Tool then restarts from its args alone. */
-export function dehydrateSequence(state: unknown): string {
-  if (state === undefined || state === null) throw new TypeError('dehydrate state must be a JSON value other than null');
+ * host restarts it, or, with no `state`, word that it kept nothing. Never a
+ * document — the host drops one past its limit, so this throws instead. */
+export function dehydrateSequence(state?: unknown): string {
+  if (state === null) throw new TypeError('dehydrate state must be a JSON value other than null');
+  if (state === undefined) return sequence('dehydrate', { v: 1 });
   // The host hands it back in a URL and drops one that encodes past its limit.
   if (rehydrateValue({ v: 1, state }).length > REHYDRATE_PARAM_LIMIT) throw new RangeError('dehydrate state exceeds its encoded size limit');
   return sequence('dehydrate', { v: 1, state }, escapeC1);
@@ -316,22 +314,24 @@ function fromBase64url(value: string): string | null {
 }
 
 /** What a host opens for the first load of a run it holds a state for: `url`
- *  with `REHYDRATE_PARAM` carrying, as `rehydrateValue` encodes it, the JSON `{"v":1,"state":…}` (the
- *  `dehydrate` `payload` the Tool wrote), plus `"fragment"` when an `open` named a
- *  heading, or `{"v":1,"fragment":"…"}` alone; appended to an existing query,
- *  before any hash. `url` unchanged when it holds neither (a payload that is
- *  not a JSON object, or whose state is `false`, a stop that kept nothing, is
- *  none), or the encoded value passes `REHYDRATE_PARAM_LIMIT`. */
-export function rehydrateUrl(url: string, { payload, fragment }: { payload?: string; fragment?: string }): string {
-  let record: Record<string, unknown> | null = null;
-  try { const parsed: unknown = payload === undefined ? null : JSON.parse(payload); if (isRecord(parsed) && parsed.state !== false) record = parsed; } catch { /* none */ }
-  if (!record && fragment === undefined) return url;
-  record ??= { v: 1 };
-  const value = rehydrateValue({ ...record, ...fragment !== undefined && { fragment } });
-  if (value.length > REHYDRATE_PARAM_LIMIT) return url;
-  const target = new URL(url);
-  target.search = `${target.search ? `${target.search}&` : '?'}${REHYDRATE_PARAM}=${value}`;
-  return target.href;
+ *  with `REHYDRATE_PARAM` appended to its query, before any hash, carrying
+ *  the object the host builds: `"v": 1`, the Tool's `state` (JSON, as
+ *  `ToolDehydrate` keeps it) when one is held, and the `fragment` an `open`
+ *  named. Past `REHYDRATE_PARAM_LIMIT` the state is dropped and the fragment
+ *  kept; `url` unchanged when nothing is held or nothing fits. */
+export function rehydrateUrl(url: string, { state, fragment }: { state?: string; fragment?: string }): string {
+  let value: unknown = null;
+  try { if (state !== undefined) value = JSON.parse(state); } catch { /* none */ }
+  const tries = [...value !== null ? [{ v: 1, state: value }] : [], { v: 1 }].map(record => fragment === undefined ? record : { ...record, fragment });
+  for (const record of tries) {
+    if (!('state' in record) && fragment === undefined) break;
+    const encoded = rehydrateValue(record);
+    if (encoded.length > REHYDRATE_PARAM_LIMIT) continue;
+    const target = new URL(url);
+    target.search = `${target.search ? `${target.search}&` : '?'}${REHYDRATE_PARAM}=${encoded}`;
+    return target.href;
+  }
+  return url;
 }
 
 /** `url` without `REHYDRATE_PARAM`, the rest of its query kept as spelled: the

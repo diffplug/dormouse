@@ -175,7 +175,16 @@ describe("playground dor __view-*", () => {
     await Promise.resolve();
     expect(await adapter.getOpenPorts("t")).toHaveLength(1);
     expect(output()).toContain("\x1b]367;");
+    program.handleInput("\x03");
     expect(output()).not.toContain("dehydrate");
+  });
+
+  it("says a folder that reported no view kept nothing as it stops", async () => {
+    const { program, output } = harness(["__view-folder", PLAYGROUND_CWD]);
+    program.start();
+    await vi.waitFor(() => expect(output()).toContain("\x1b]367;serve;"));
+    program.handleInput("\x03");
+    expect(output()).toContain('\x1b]367;dehydrate;{"v":1}\x07');
   });
 
   it("exits with the host's error for a file it cannot show", () => {
