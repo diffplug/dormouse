@@ -246,7 +246,8 @@ async function handed(id: string, port: number): Promise<unknown> {
   vi.spyOn(fake, 'getOpenPorts').mockImplementation(async scanned => scanned === id ? [{ protocol: 'tcp', family: 'IPv4', address: '127.0.0.1', port, pid: 1 }] : []);
   act(() => recordToolAnnounce(id, { port, path: '/view', name: null, key: null, dehydrate: false }));
   await waitUntil(() => frame()?.src.includes(`:${port}/`) ?? false);
-  return JSON.parse(new URL(frame()!.src).searchParams.get('rehydrate') ?? 'null');
+  const value = new URL(frame()!.src).searchParams.get('rehydrate');
+  return value === null ? null : JSON.parse(Buffer.from(value, 'base64url').toString('utf8'));
 }
 
 async function listRow(id: string) {
@@ -1475,7 +1476,7 @@ describe('Tool document navigation', () => {
 
   it('keeps the payload a departing run writes on the entry it leaves, and hands the next run its state in its first page load', async () => {
     await mountSlot();
-    const payload = '{"v":1,"state":{"top":40}}';
+    const kept = { state: '{"top":40}' };
     /** Whether each Ctrl+C found the host keeping the run's payload. */
     const keeping: boolean[] = [];
     fake.setInputHandler('surface:slot', data => {
@@ -1483,7 +1484,7 @@ describe('Tool document navigation', () => {
       if (data === '\x03') {
         keeping.push(isToolStopping('surface:slot'));
         // A run that declared `dehydrate` writes its state as it stops.
-        if (getToolAnnounce('surface:slot')?.dehydrate) applyLiveToolEvents('surface:slot', [{ kind: 'toolDehydrate', dehydrate: { payload } }]);
+        if (getToolAnnounce('surface:slot')?.dehydrate) applyLiveToolEvents('surface:slot', [{ kind: 'toolDehydrate', dehydrate: kept }]);
         returnToPrompt('surface:slot');
       } else if (data.endsWith('\r')) reportRunning('surface:slot', data.slice(0, -1));
     });

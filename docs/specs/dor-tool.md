@@ -103,7 +103,7 @@ A Tool frames a port owned by its Session's process tree while its designated co
 - **Must let a changed announced port or path override a committed conflict or browser**, but only after a matching scan; an unchanged announcement never undoes URL-bar navigation (rationale).
 - **Must stop ordinary port scans once a browser or conflict is committed**, so an unannounced port appearing after settle is not detected.
 - **Must display the browser destination at once and leave the launch to the Surface's controller** (`docs/specs/dor-browser.md` → Browser Connection), in the session the Tool has or else its own `tool.<leafId>`, falling back to the embed.
-- **Must hand a run's held state ([Reaping](#reaping), [Document navigation](#document-navigation)) to its first page load alone**: the `rehydrate` parameter ([OSC 367](#osc-367)) on the first URL serving commits, which the renderer opens once, remembering only bare URLs. **Never append a `false` state, or one past `REHYDRATE_PARAM_LIMIT` encoded.** **Must drop it once its run ends or is replaced unserved** (rationale).
+- **Must hand a run's held state ([Reaping](#reaping), [Document navigation](#document-navigation)) to its first page load alone**, as the `rehydrate` parameter ([OSC 367](#osc-367)) the renderer opens once, remembering only bare URLs. **Must drop a state past `REHYDRATE_PARAM_LIMIT`, keeping the fragment, and drop all once its run ends or is replaced unserved** (rationale).
 
 Reserved: **Must derive a Tool's URL again on cold restore**, compatible with future `prespawn_port` and `DORMOUSE_TOOL_PORT` in scope **dor-tools**; [Persistence and hosts](#persistence-and-hosts) owns the saved projection.
 
@@ -143,12 +143,12 @@ Source of truth: `useToolRunEnd` in `lib/src/components/wall/use-tool-run-end.ts
 
 A reap stops an idle Tool's Session, shell included; rehydrate starts it again in the same Surface, which keeps its leaf, Tool metadata, scrollback, rename, and alert, and reads as an exited Session meanwhile.
 
-**Must reap only a Tool whose running designated command declared itself safe to stop** with `dehydrate: true` in the run's latest `serve` ([OSC 367](#osc-367)): its args alone restart it, and a payload only adds fidelity. Clean or unreported state never qualifies (rationale). **Never reap a Tool** that reports unsaved changes, is a marked preview slot or popped out, awaits approval or document navigation, has an aux terminal, is a pending kill (`docs/specs/reopen.md`), or belongs to a closing or transferring Workspace (rationale). **Never reap a Tool that took over its caller's shell** ([Take-over](#take-over)); a cold-restored one has its own shell (rationale).
+**Must reap only a Tool whose running designated command declared itself safe to stop** with `dehydrate: true` in the run's latest `serve` ([OSC 367](#osc-367)): its args alone restart it, and a state only adds fidelity. Clean or unreported state never qualifies (rationale). **Never reap a Tool** that reports unsaved changes, is a marked preview slot or popped out, awaits approval or document navigation, has an aux terminal, is a pending kill (`docs/specs/reopen.md`), or belongs to a closing or transferring Workspace (rationale). **Never reap a Tool that took over its caller's shell** ([Take-over](#take-over)); a cold-restored one has its own shell (rationale).
 
 **Must reap only after 30 minutes continuously out of sight and without PTY output** — Doored, in an inactive Workspace, or in a hidden webview (rationale): never on the minimize or switch itself, and never for memory pressure. The stop:
 
 1. Hold the run ([Run end](#run-end)), then write Ctrl+C to the PTY, the graceful-stop signal on every platform; ConPTY delivers it as `CTRL_C_EVENT` (rationale).
-2. Keep the last `dehydrate` payload the run emits from then until the kill; none earlier counts.
+2. Keep the last `dehydrate` the run emits from then until the kill; none earlier counts.
 3. Kill the PTY at the prompt or after a grace, whichever comes first, so a hung Tool blocks nothing.
 
 **Never abandon a stop once its Ctrl+C is written**: only a close or a replacement Session cancels the kill, never input, a dirty report, or being shown, which rehydrates once the stop ends (rationale).
@@ -157,11 +157,11 @@ A reap stops an idle Tool's Session, shell included; rehydrate starts it again i
 
 | Tier | When |
 | --- | --- |
-| Dehydrated | A payload was captured, for the run's first page load ([Serving](#serving)) |
-| Bare args | No payload was captured |
+| Dehydrated | A state was kept ([Serving](#serving)) |
+| Bare args | None was kept |
 | Error | The run fails: its output stays above the prompt, never retyped, and the Surface is a plain terminal ([Run end](#run-end); rationale) |
 
-- **Must keep the payload in renderer memory, never on disk** (rationale). A `reaped` mark in Tool metadata persists, so a resume, cold restore, or Workspace transfer keeps the Tool reaped, to rehydrate from bare args when shown.
+- **Must keep the state in renderer memory, never on disk** (rationale). A `reaped` mark in Tool metadata persists, so a resume, cold restore, or Workspace transfer keeps the Tool reaped, to rehydrate from bare args when shown.
 - **Must refuse a Workspace transfer or Surface move while a Tool is stopping.**
 
 The declaration also lets a close ask nothing (`docs/specs/reopen.md` → "Reopenable kinds"). The built-ins declare it; what each loses is `docs/specs/dor-tools-suite.md`'s. The website playground runs no processes and reaps nothing.
@@ -265,8 +265,8 @@ Source of truth: `runToolPicker` in `dor/src/commands/tool-picker.ts`; `toolComm
 - **Must ask in the external-link dialog before a document link opens a page that runs its own script**, Back/Forward included, unless its `open` is `trusted` ([OSC 367](#osc-367); `docs/specs/security-local.md` -> "Terminal output"); a cancel is a navigation failure, and the document already shown never asks.
 - **Must validate the destination before interrupting the current Tool**, and keep the current location/history on lookup failure or cancelled consent. A cmd or PowerShell source opens a destination with no Windows-portable form as an ordinary `dor open`. Refuse overlapping navigation from one Surface and stale requests whose source run changed. When the interrupt or the new run fails, keep or restore the source's run, never typing over user input. Report navigation failures on the source.
 - **Must retain history through minimize, renderer changes, and live Workspace transfer, but never in durable saves**. Only the current document restarts after cold restore. Ending designation, Break, or closing discards history. Refuse Workspace transfer during navigation.
-- **Must dehydrate the run an in-place navigation leaves**, when it declared `dehydrate: true`: keep the last payload it emits from the navigation's Ctrl+C until its prompt, or a moment past the prompt while none has come, on the history entry it leaves, in renderer memory alone. A run that declared nothing is not waited for.
-- **Must hold for the run a navigation starts** the destination entry's payload on Back/Forward ([Serving](#serving)), never in durable saves. A heading in the document shown is its page's own to scroll (`docs/specs/dor-tools-suite.md` → "Markdown editor").
+- **Must dehydrate the run an in-place navigation leaves**, when it declared `dehydrate: true`: keep the last `dehydrate` it emits from the navigation's Ctrl+C until its prompt, or a moment past the prompt while none has come, on the history entry it leaves, in renderer memory alone. A run that declared nothing is not waited for.
+- **Must hold for the run a navigation starts** the destination entry's state on Back/Forward ([Serving](#serving)), never in durable saves. A heading in the document shown is its page's own to scroll (`docs/specs/dor-tools-suite.md` → "Markdown editor").
 
 Source of truth: `surface.tool` in `lib/src/components/wall/use-dor-control.ts`; `commitToolHistory` in `lib/src/components/wall/tool-navigation.ts`.
 
@@ -375,8 +375,8 @@ Source of truth: `toolTakesOverCaller` in `lib/src/components/wall/tool-takeover
 - **Must sanitize and bound the payload before retaining it**, counting every wire limit in UTF-8 bytes (rationale). The `parseTool*` functions own the field shapes and limits.
 - **Must make each encoder throw on what its parser drops**, JSON escaping included (rationale).
 - **Must reject a payload of any verb without `"v": 1`**, and **extend version 1 only by optional fields and verbs**, which a host not knowing them ignores; a message a version-1 host would misread takes `"v": 2`, and a Tool sends its version-1 form first.
-- **Must take a `dehydrate` payload only from live output during its Session's stop** ([Reaping](#reaping)) or a navigation's interrupt ([Document navigation](#document-navigation)), whole and unparsed beyond the version. Its run gets it back only in its page's first request, as the percent-encoded `rehydrate` query parameter: the payload object plus any `open`'s `"fragment"`, or `{"v":1,"fragment":"…"}` alone. **A Tool must read it from that request alone** (rationale).
-- **Must treat an optional serve `path` or `save` as a path/query on the discovered port, never as another authority.** Accept at most 2,048 bytes starting with one `/`, with no backslash, ASCII whitespace, C0/C1 control, or DEL; an invalid one is ignored, as if left out, while the rest of the announcement stands. Live binding memory includes the path; durable saves omit both.
+- **Must take a `dehydrate` payload only from live output during its Session's stop** ([Reaping](#reaping)) or a navigation's interrupt ([Document navigation](#document-navigation)), keeping its `state` alone, `{"v":1}` (none) ending the wait. The `rehydrate` parameter ([Serving](#serving)) is unpadded base64url of UTF-8 JSON, `{"v":1}` plus `"state"` when held and an `open`'s `"fragment"`, at most 4,096 characters (3,072 bytes of JSON). **A Tool must read it from its page's first request alone, anything else being nothing held** (rationale).
+- **Must treat an optional serve `path` or `save` as a path/query on the discovered port, never as another authority.** Accept at most 2,048 bytes starting with one `/`, with no backslash, ASCII whitespace, C0/C1 control, DEL, or `rehydrate` query parameter; an invalid one is ignored while the rest of the announcement stands. Live binding memory includes the path; durable saves omit both.
 - **Must forward parsed announcements, state reports, admitted open requests, and command-start resets in stream order to the owning renderer.** A start clears the previous command's announcement and unsaved state; later reports in that chunk survive.
 - **Must reconstruct announcements, state, and resets from raw replay without emitting replies or acting on an `open`**, preserving transferred announcements when since-mark replay has no command start. Ordinary terminals' announcements stay inert.
 - **Must let each `serve` replace the run's last one whole**: a field it leaves out returns to its default, but a left-out `key` stays, and one carrying only `dehydrate` announces, selecting no port. **Never move the page shown for a `serve` without `port`**; it moves only for a different `port` or `path`. `dehydrate` governs only [Reaping](#reaping), never cold restore.

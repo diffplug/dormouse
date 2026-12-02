@@ -220,7 +220,7 @@ export async function runFileViewer(file: string, formatOf: (path: string) => Fi
   // An editor reports its own state once loaded; a view of anything else
   // cannot change, so it is clean from the start (docs/specs/dor-tools-suite.md).
   // Every view writes a payload as it stops, so a navigation never waits for
-  // one; `false` restores nothing.
-  return announceTool(viewer, viewerTitle(viewer.target), { dehydrate: () => dehydrateSequence(reading?.position ?? false) })
+  // one; one with no position says it kept nothing.
+  return announceTool(viewer, viewerTitle(viewer.target), { dehydrate: () => dehydrateSequence(reading?.position) })
     + (viewer.editable ? '' : stateSequence({ dirty: false }));
 }

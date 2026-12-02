@@ -1610,8 +1610,8 @@ export function useDorControl({
         // What the run this navigation, or a Tool's own `open`, starts gets in
         // its first page load; the error viewer gets nothing.
         const fragment = (documentLink || detail.oscOpen) && validToolFragment(params.fragment) ? params.fragment : undefined;
-        const held: HeldToolState | undefined = !errorViewer && (historical?.dehydrate !== undefined || fragment !== undefined)
-          ? { payload: historical?.dehydrate, fragment } : undefined;
+        const held: HeldToolState | undefined = !errorViewer && (historical?.state !== undefined || fragment !== undefined)
+          ? { state: historical?.state, fragment } : undefined;
         const toolParams = { surfaceType: 'tool', cwd, ...identity, ...(held ? { toolRehydrate: held } : {}) };
 
         const callerId = detail.surfaceId;
@@ -1677,10 +1677,10 @@ export function useDorControl({
           if (dehydrates) beginToolStop(id);
           const interrupted = await interruptToPrompt(id, detail.signal, PREVIEW_INTERRUPT_GRACE_MS);
           if (dehydrates) {
-            // The payload and the shell's finish arrive in either order.
+            // The `dehydrate` and the shell's finish arrive in either order.
             if (interrupted.ok && !hasToolDehydrate(id)) await new Promise(resolve => setTimeout(resolve, STOP_SETTLE_MS));
-            const payload = endToolStop(id);
-            if (payload !== null) current.dehydrate = payload;
+            const kept = endToolStop(id);
+            if (kept !== null) current.state = kept;
           }
           // `unavailable` answers the request itself, so it answers at most once.
           const gone = interrupted.ok && unavailable();

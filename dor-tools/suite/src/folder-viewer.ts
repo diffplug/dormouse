@@ -3,7 +3,7 @@ import { lstat, opendir } from 'node:fs/promises';
 import type { IncomingMessage } from 'node:http';
 import { dirname, join, relative, sep } from 'node:path';
 import ignore from 'ignore';
-import { dehydrateSequence, openSequence, readDehydrated, REHYDRATE_PARAM, validToolOpenPath } from '@dor-tools/api/osc';
+import { dehydrateSequence, openSequence, readRehydrateParam, REHYDRATE_PARAM, validToolOpenPath } from '@dor-tools/api/osc';
 import { byDisplayOrder, FOLDER_BODY_LIMIT, FOLDER_CSP, folderViewerPage } from './folder-viewer-page.js';
 import { viewerAsset } from './viewer-assets.js';
 import { readUpTo } from './editable-file.js';
@@ -221,7 +221,7 @@ export async function startFolderViewer(
       } else if (name === 'state') {
         reply(res, 200, JSON.stringify(view), 'application/json');
       } else if (name === '') {
-        if (!served) view = readFolderViewState(readDehydrated(url.searchParams.get(REHYDRATE_PARAM))) ?? view;
+        if (!served) view = readFolderViewState(readRehydrateParam(url.searchParams.get(REHYDRATE_PARAM))?.state) ?? view;
         served = true;
         reply(res, 200, page, 'text/html; charset=utf-8');
       } else if (name === 'list') {
@@ -250,7 +250,8 @@ export async function runFolderViewer(dir: string): Promise<string> {
   return announceTool(viewer, viewerTitle(viewer.root), {
     dehydrate: () => {
       const view = viewer.viewState();
-      return view ? folderDehydrateSequence(view) : null;
+      // With no view reported, it says it kept nothing, so a navigation never waits.
+      return view ? folderDehydrateSequence(view) : dehydrateSequence();
     },
   });
 }

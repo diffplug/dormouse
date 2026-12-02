@@ -93,11 +93,11 @@ it.each(['preview', 'self', 'new'] as const)('reads an OSC 367 open placed in %s
   expect(open('current')).toEqual([]);
 });
 
-it('parses an OSC 367 dehydrate as an event the host forwards whole, which recording ignores', () => {
+it('parses an OSC 367 dehydrate as an event carrying its state, which recording ignores', () => {
   const payload = JSON.stringify({ v: 1, state: { expanded: ['src'] } });
   const parsed = new TerminalProtocolParser().process(`before\x1b]367;dehydrate;${payload}\x07after`);
   expect(parsed.visibleData).toBe('beforeafter');
-  expect(parsed.events).toEqual([{ kind: 'toolDehydrate', dehydrate: { payload } }]);
+  expect(parsed.events).toEqual([{ kind: 'toolDehydrate', dehydrate: { state: '{"expanded":["src"]}' } }]);
   expect(collectTerminalToolEvents(parsed.events)).toEqual(parsed.events);
   recordToolEvents('dehydrate-only', parsed.events);
   expect(getToolAnnounce('dehydrate-only')).toBeNull();
