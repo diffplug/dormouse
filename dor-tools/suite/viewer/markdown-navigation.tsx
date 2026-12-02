@@ -16,7 +16,7 @@ const documentImage = (target: EventTarget | null) =>
 
 /** Document links and embedded images share navigation and its context menu. */
 export function MarkdownNavigation({ follow, edit }: {
-  follow(href: string, placement: 'current' | 'new'): void;
+  follow(href: string, place: 'current' | 'new'): void;
   edit(anchor: HTMLAnchorElement): void;
 }) {
   /** `link` is the anchor the menu opened on; an image's menu has none. */

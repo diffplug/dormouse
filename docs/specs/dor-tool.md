@@ -381,9 +381,9 @@ Source of truth: `toolTakesOverCaller` in `lib/src/components/wall/tool-takeover
 - **Must reconstruct announcements, state, and resets from raw replay without emitting replies or acting on an `open`**, preserving transferred announcements when since-mark replay has no command start. Ordinary terminals' announcements stay inert.
 - **Must let each `serve` replace the run's last one whole**: a field it leaves out returns to its default, but a left-out `key` stays, and one carrying only `dehydrate` announces, selecting no port. **Never move the page shown for a `serve` without `port`**; it moves only for a different `port` or `path`. `dehydrate` governs only [Reaping](#reaping), never cold restore.
 - Reserved: **Must retain `name` as an inert parsed field**, serving the announced-name item under [Future](#future).
-- **Must act on `open` only from live output of a Tool Session's launched run**: an absolute path free of controls, unanswered. **Must refuse an `open` whose `in` is not `preview`, `current`, or `new` (absent: `new`), or whose `trusted` is not a boolean (absent: false)**; `fragment` rides any `in`. `trusted` claims, unverifiably, that the user picked this exact file in the Tool's page (rationale).
+- **Must act on `open` only from live output of a Tool Session's launched run**: an absolute path free of controls, unanswered. **Must refuse an `open` whose `place` is not `preview`, `current`, or `new` (absent: `new`), or whose `trusted` is not a boolean (absent: false)**; `fragment` rides any `place`. `trusted` claims, unverifiably, that the user picked this exact file in the Tool's page (rationale).
 
-| `in` | `trusted` | Opens |
+| `place` | `trusted` | Opens |
 | --- | --- | --- |
 | `preview` | true | As `dor open --preview` from that Session, resolved from its local CWD, else the target's directory; a failed lookup shows the error viewer there (`docs/specs/dor-tools-suite.md` → Error viewer) |
 | `preview` | false | The same, after the script question ([Document navigation](#document-navigation)); a decline opens nothing |

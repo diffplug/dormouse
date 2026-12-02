@@ -132,7 +132,7 @@ export type ToolOpenPlacement = typeof TOOL_OPEN_PLACEMENTS[number];
 export interface ToolOpen {
   path: string;
   /** `new` when unstated. */
-  in: ToolOpenPlacement;
+  place: ToolOpenPlacement;
   /** The user picked this exact file in the Tool's page, so the host opens it
    *  without asking first; a target that came from content (a link in a
    *  document) is not. The host cannot check it: it spares a user's own pick
@@ -150,8 +150,8 @@ export function validToolFragment(value: unknown): value is string {
 }
 
 /** Each optional `open` field is absent or valid. */
-function validOpenFields(placement: unknown, trusted: unknown, fragment: unknown): boolean {
-  return (placement === undefined || TOOL_OPEN_PLACEMENTS.includes(placement as ToolOpenPlacement))
+function validOpenFields(place: unknown, trusted: unknown, fragment: unknown): boolean {
+  return (place === undefined || TOOL_OPEN_PLACEMENTS.includes(place as ToolOpenPlacement))
     && (trusted === undefined || typeof trusted === 'boolean')
     && (fragment === undefined || validToolFragment(fragment));
 }
@@ -164,12 +164,12 @@ export function validToolOpenPath(value: unknown): value is string {
 }
 
 /** Parse an `open` request; `content` is everything after `367;`. An absent
- * `in` is `new`, an absent `trusted` false; any other value refuses the whole. */
+ * `place` is `new`, an absent `trusted` false; any other value refuses the whole. */
 export function parseToolOpen(content: string): ToolOpen | null {
   const record = parseToolPayload(content, 'open');
   if (!record || record.v !== 1 || !validToolOpenPath(record.path)) return null;
-  if (!validOpenFields(record.in, record.trusted, record.fragment)) return null;
-  return { path: record.path, in: (record.in ?? 'new') as ToolOpenPlacement, trusted: record.trusted === true,
+  if (!validOpenFields(record.place, record.trusted, record.fragment)) return null;
+  return { path: record.path, place: (record.place ?? 'new') as ToolOpenPlacement, trusted: record.trusted === true,
     ...(record.fragment === undefined ? {} : { fragment: record.fragment as string }) };
 }
 
@@ -216,14 +216,14 @@ export function stateSequence({ dirty }: ToolState): string {
 }
 
 /** The `open` request a Tool writes to show `path` in the preview pane, in
- * place of itself, or in another pane (`in`), `trusted` only for a file the
+ * place of itself, or in another pane (`place`), `trusted` only for a file the
  * user picked in its page. The host answers nothing. Throws on values it would
  * ignore. */
-export function openSequence({ path, in: placement, trusted, fragment }: Pick<ToolOpen, 'path'> & Partial<ToolOpen>): string {
+export function openSequence({ path, place, trusted, fragment }: Pick<ToolOpen, 'path'> & Partial<ToolOpen>): string {
   if (!validToolOpenPath(path)) throw new RangeError(`not an absolute path: ${JSON.stringify(path)}`);
-  if (!validOpenFields(placement, trusted, fragment)) throw new TypeError('invalid open placement, trusted, or fragment');
+  if (!validOpenFields(place, trusted, fragment)) throw new TypeError('invalid open place, trusted, or fragment');
   // JSON drops the undefined fields.
-  return sequence('open', { v: 1, path, in: placement, trusted, fragment });
+  return sequence('open', { v: 1, path, place, trusted, fragment });
 }
 
 export interface ToolDehydrate {

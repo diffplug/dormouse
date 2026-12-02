@@ -920,7 +920,7 @@ describe('an OSC 367 open', () => {
   const failure = "no Tool matches '/repo/docs/x.pdf'; add an open rule";
   /** A folder view's own pick unless `trusted` is false, as a link's would be. */
   const open = (path: string, preview: boolean, trusted = true, fragment?: string) =>
-    ({ kind: 'toolOpen' as const, open: { path, in: preview ? 'preview' as const : 'new' as const, trusted, ...(fragment ? { fragment } : {}) } });
+    ({ kind: 'toolOpen' as const, open: { path, place: preview ? 'preview' as const : 'new' as const, trusted, ...(fragment ? { fragment } : {}) } });
   /** Live output from Session `id`, as its host forwards it. */
   const emit = (id: string, ...events: ReturnType<typeof open>[]) => act(async () => applyLiveToolEvents(id, events));
 
@@ -955,7 +955,7 @@ describe('an OSC 367 open', () => {
     expect(toolControl.mock.calls.map(([request]) => request)).toEqual([
       { op: 'open', target: '/repo/docs/a.md', cwd: '/repo', tool: undefined, preview: true },
     ]);
-    act(() => { parseReplay('folder', `\x1b]367;open;${JSON.stringify({ v: 1, path: '/repo/docs/b.md', in: 'preview', trusted: true })}\x07`); });
+    act(() => { parseReplay('folder', `\x1b]367;open;${JSON.stringify({ v: 1, path: '/repo/docs/b.md', place: 'preview', trusted: true })}\x07`); });
     await flush();
     expect(toolControl).toHaveBeenCalledTimes(1);
   });
@@ -1016,8 +1016,8 @@ describe('an OSC 367 open', () => {
       shell('board', 'board');
       return toolControl;
     }
-    const send = (path: string, placement: 'current' | 'new', trusted: boolean) =>
-      act(async () => applyLiveToolEvents('board', [{ kind: 'toolOpen', open: { path, in: placement, trusted } }]));
+    const send = (path: string, place: 'current' | 'new', trusted: boolean) =>
+      act(async () => applyLiveToolEvents('board', [{ kind: 'toolOpen', open: { path, place, trusted } }]));
 
     it('opens an untrusted new open in another pane, from its own directory, after the script question', async () => {
       const toolControl = await mountBoard();
@@ -1086,7 +1086,7 @@ describe('an OSC 367 open', () => {
   /** Bytes from `id`'s PTY, through the host's own parse. */
   const output = (id: string, ...chunks: string[]) => act(async () => { for (const chunk of chunks) fake.sendOutput(id, chunk); });
   const osc = (body: string) => `\x1b]${body}\x07`;
-  const openBytes = (path: string) => openSequence({ path, in: 'preview', trusted: true });
+  const openBytes = (path: string) => openSequence({ path, place: 'preview', trusted: true });
 
   it('refuses an open after a command start the host never launched, even one reporting the Tool\'s own command', async () => {
     const toolControl = await mountFolder('cat notes.txt');
@@ -1674,7 +1674,7 @@ describe('a terminal link to a page that runs its own script', () => {
 describe('a document link to a page that runs its own script', () => {
   /** The Tool in `surface:slot` follows a document link, as its OSC 367 `open`. */
   const follow = (path: string, trusted = false) => act(async () => applyLiveToolEvents('surface:slot',
-    [{ kind: 'toolOpen', open: { path, in: 'current', trusted } }]));
+    [{ kind: 'toolOpen', open: { path, place: 'current', trusted } }]));
 
   it('waits for the user to confirm its full path in host UI, and a cancel runs nothing', async () => {
     await mountSlot();

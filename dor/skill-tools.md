@@ -95,10 +95,10 @@ printf '\033]367;serve;{"v":1,"port":%s,"save":"/%s/save"}\007' "$PORT" "$TOKEN"
 
 Dormouse then sends `POST /<token>/save` to that port on loopback, typed `application/json`, with the body `{"v":1}`. Save, then answer `200` with `{"v":1,"dirty":false}`, or with `{"v":1,"dirty":true,"error":"Disk full"}` to keep the pane open and show your reason. Answer within 15 seconds, without redirecting. Only the Tool's own run may announce `save`, and Dormouse on Windows cannot ask a Tool running inside WSL. Without `save`, the user has to save in your page or discard.
 
-Open a file from your Tool with `"in"`: `"preview"` for the Workspace's preview pane, `"current"` to replace your Tool's pane, or `"new"`, the default, for another pane. Add `"trusted":true` only when the user picked this exact file in your page; leave it out for a path from content, such as a link in a document, and Dormouse asks before opening that as a page that runs its own script. A `"fragment"` names a heading. The path is absolute, and only the Tool's own run may send it:
+Open a file from your Tool with `"place"`: `"preview"` for the Workspace's preview pane, `"current"` to replace your Tool's pane, or `"new"`, the default, for another pane. Add `"trusted":true` only when the user picked this exact file in your page; leave it out for a path from content, such as a link in a document, and Dormouse asks before opening that as a page that runs its own script. A `"fragment"` names a heading. The path is absolute, and only the Tool's own run may send it:
 
 ```sh
-printf '\033]367;open;{"v":1,"path":"/abs/notes/todo.md","in":"preview","trusted":true}\007'
+printf '\033]367;open;{"v":1,"path":"/abs/notes/todo.md","place":"preview","trusted":true}\007'
 ```
 
 A shell script can run `dor open --preview <path>` instead.

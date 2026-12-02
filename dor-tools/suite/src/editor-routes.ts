@@ -295,7 +295,7 @@ export function editorRoutes({ kind, file, name, store, pages, openLink, reading
   store: EditorStore;
   pages: SavePages;
   /** Sends the link's `open`; false when it names a heading in this document, the page's own to scroll. */
-  openLink?(link: { path: string; fragment?: string }, placement: 'current' | 'new'): boolean;
+  openLink?(link: { path: string; fragment?: string }, place: 'current' | 'new'): boolean;
   reading?: Reading;
 }): (request: EditorRequest) => Promise<EditorReply | null> {
   /** The image editor's own document's type. */
@@ -328,9 +328,9 @@ export function editorRoutes({ kind, file, name, store, pages, openLink, reading
       if (kind === 'markdown' && route === 'open' && openLink) {
         const data = await jsonBody(request, 8192);
         const link = typeof data?.href === 'string' ? markdownLink(data.href) : null;
-        if (!link || (data?.in !== 'current' && data?.in !== 'new')) throw new HttpError(400, 'Not a supported document link.');
+        if (!link || (data?.place !== 'current' && data?.place !== 'new')) throw new HttpError(400, 'Not a supported document link.');
         let sent: boolean;
-        try { sent = openLink(link, data.in); }
+        try { sent = openLink(link, data.place); }
         catch (error) { throw new HttpError(400, error instanceof Error ? error.message : 'Cannot open this link.'); }
         return json({ status: sent ? 'sent' : 'here' });
       }

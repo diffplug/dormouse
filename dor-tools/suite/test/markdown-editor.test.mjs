@@ -213,9 +213,9 @@ test('navigation emits a resolved open request without granting the destination 
   await writeFile(join(docs, 'links.md'), '# Links');
   const viewer = await startFileViewer(join(docs, 'links.md'), { onOpen: value => opened.push(value) });
   viewers.push(viewer);
-  const open = (href, placement = 'current', options = {}) => send(viewer, route(viewer, 'open'), { body: { href, in: placement }, ...options });
+  const open = (href, place = 'current', options = {}) => send(viewer, route(viewer, 'open'), { body: { href, place }, ...options });
   assert.equal((await open('../other%20file.md?x=1#details')).status, 200);
-  assert.deepEqual(opened.at(-1), { path: join(root, 'other file.md'), in: 'current', fragment: 'details' });
+  assert.deepEqual(opened.at(-1), { path: join(root, 'other file.md'), place: 'current', fragment: 'details' });
   // A heading in this document, however the link names it, is the page's to scroll: no open is sent.
   for (const href of ['#top', 'links.md#top', './links.md#top', '../docs/links.md#top']) {
     assert.deepEqual(JSON.parse((await open(href)).body.toString()), { status: 'here' }, href);
@@ -223,24 +223,24 @@ test('navigation emits a resolved open request without granting the destination 
   assert.equal(opened.length, 1);
   // Without a heading, or into another surface, it is an ordinary open of this document.
   assert.deepEqual(JSON.parse((await open('links.md')).body.toString()), { status: 'sent' });
-  assert.deepEqual(opened.at(-1), { path: join(docs, 'links.md'), in: 'current', fragment: undefined });
+  assert.deepEqual(opened.at(-1), { path: join(docs, 'links.md'), place: 'current', fragment: undefined });
   assert.equal((await open('#top', 'new')).status, 200);
   assert.equal(opened.at(-1).path, join(docs, 'links.md'));
-  assert.equal(opened.at(-1).in, 'new');
+  assert.equal(opened.at(-1).place, 'new');
   // An absolute path opens as written, wherever it is: a relative one may reach anywhere with `..` too.
   assert.equal((await open('/absolute%20doc.md#x')).status, 200);
-  assert.deepEqual(opened.at(-1), { path: resolve('/absolute doc.md'), in: 'current', fragment: 'x' });
+  assert.deepEqual(opened.at(-1), { path: resolve('/absolute doc.md'), place: 'current', fragment: 'x' });
   // A drive path names nothing on POSIX; it never resolves as a relative one.
   if (process.platform !== 'win32') assert.match((await open('C:/docs/a.md')).body.toString(), /Not a path on this computer/);
   for (const href of ['//host/absolute.md', 'file:///absolute.md', 'https://example.test', 'bad%00.md']) assert.equal((await open(href)).status, 400);
-  for (const placement of ['fresh', 'other', 'preview']) assert.equal((await open('a.md', placement)).status, 400);
+  for (const place of ['fresh', 'other', 'preview']) assert.equal((await open('a.md', place)).status, 400);
   assert.equal((await open('a.md', 'current', { origin: 'https://elsewhere.test' })).status, 403);
   assert.equal((await open('a.md', 'current', { type: 'text/plain' })).status, 415);
   assert.equal((await open('x'.repeat(9000))).status, 413);
   assert.equal((await send(viewer, route(viewer, 'file/secret.txt'))).status, 404);
-  for (const placement of ['current', 'new']) {
-    assert.equal((await open('img/a%20%25%23%3F.png', placement)).status, 200);
-    assert.deepEqual(opened.at(-1), { path: join(docs, 'img', 'a %#?.png'), in: placement, fragment: undefined });
+  for (const place of ['current', 'new']) {
+    assert.equal((await open('img/a%20%25%23%3F.png', place)).status, 200);
+    assert.deepEqual(opened.at(-1), { path: join(docs, 'img', 'a %#?.png'), place, fragment: undefined });
   }
   assert.equal(opened.length, 6);
 });

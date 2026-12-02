@@ -142,7 +142,7 @@ A Workspace transfer carries the live browser binding separately from its durabl
 
 Every wire limit counts UTF-8 bytes because a host written in Rust or Go measures bytes or code points, never JavaScript's UTF-16 units, and would disagree with a JavaScript host on any text outside ASCII (decided 2026-12).
 
-`trusted` is separate from `in` because whether to ask depends on where the path came from, not where it opens (decided 2026-12). A folder view's click names a file the user chose and saw by name; a Markdown link names whatever the document's author wrote, under any link text, `..` included. The host has no way to tell the two apart, so the Tool says which, and a Tool that lies gains nothing it lacked: its own code already runs as the user, and its page can show any content it likes.
+`trusted` is separate from `place` because whether to ask depends on where the path came from, not where it opens (decided 2026-12). A folder view's click names a file the user chose and saw by name; a Markdown link names whatever the document's author wrote, under any link text, `..` included. The host has no way to tell the two apart, so the Tool says which, and a Tool that lies gains nothing it lacked: its own code already runs as the user, and its page can show any content it likes.
 
 JSON escaping can double the source length of a valid path, so a field within its own bound can still exceed the serialized payload cap of the host. C1 OSC and ST are literal JSON characters, unlike escaped C0 controls; allowing them in a serve path inserts terminal framing into the emitted sequence.
 

@@ -90,19 +90,19 @@ test('the encoders write what the parsers read', () => {
   assert.deepEqual(parseToolAnnounce(content(serveSequence({ port: 6006 }))), { port: 6006, name: null, key: null, dehydrate: false });
   assert.equal(parseToolAnnounce(content(serveSequence({ port: 6006, path: '/token/view' })))?.path, '/token/view');
   for (const dirty of [true, false]) assert.deepEqual(parseToolState(content(stateSequence({ dirty }))), { dirty });
-  for (const placement of ['preview', 'current', 'new']) {
+  for (const place of ['preview', 'current', 'new']) {
     for (const trusted of [true, false]) {
-      const value = { path: '/repo/a b.md', in: placement, trusted, fragment: '日本語' };
+      const value = { path: '/repo/a b.md', place, trusted, fragment: '日本語' };
       assert.deepEqual(parseToolOpen(content(openSequence(value))), value);
     }
   }
-  assert.deepEqual(parseToolOpen(content(openSequence({ path: 'C:\\repo\\a.md' }))), { path: 'C:\\repo\\a.md', in: 'new', trusted: false });
+  assert.deepEqual(parseToolOpen(content(openSequence({ path: 'C:\\repo\\a.md' }))), { path: 'C:\\repo\\a.md', place: 'new', trusted: false });
 });
 
 test('parseToolOpen reads only a v1 absolute local path', () => {
   const open = payload => parseToolOpen(`open;${JSON.stringify(payload)}`);
-  assert.deepEqual(open({ v: 1, path: '/a' }), { path: '/a', in: 'new', trusted: false });
-  assert.deepEqual(open({ v: 1, path: 'D:/a', in: 'preview', trusted: true }), { path: 'D:/a', in: 'preview', trusted: true });
+  assert.deepEqual(open({ v: 1, path: '/a' }), { path: '/a', place: 'new', trusted: false });
+  assert.deepEqual(open({ v: 1, path: 'D:/a', place: 'preview', trusted: true }), { path: 'D:/a', place: 'preview', trusted: true });
   for (const payload of [{ path: '/a' }, { v: 2, path: '/a' }, { v: 1 }, { v: 1, path: 'a/b' }, { v: 1, path: 'file:///a' },
     { v: 1, path: 'C:a' }, { v: 1, path: '/a\x07b' }, { v: 1, path: '/a\u009bb' },
     { v: 1, path: `/${'a'.repeat(2048)}` }]) {
@@ -125,8 +125,8 @@ test('stateSequence rejects runtime non-boolean dirty values', () => {
   for (const dirty of ['true', 1, null, undefined]) assert.throws(() => stateSequence({ dirty }), TypeError);
 });
 
-test('open refuses any other placement, a non-boolean trusted, or a bad fragment, in the parser and the encoder', () => {
-  for (const extra of [{ in: 'other' }, { in: 'fresh' }, { in: null }, { in: 1 }, { trusted: 'true' }, { trusted: 1 }, { trusted: null },
+test('open refuses any other place, a non-boolean trusted, or a bad fragment, in the parser and the encoder', () => {
+  for (const extra of [{ place: 'other' }, { place: 'fresh' }, { place: null }, { place: 1 }, { trusted: 'true' }, { trusted: 1 }, { trusted: null },
     { fragment: 3 }, { fragment: 'bad\u009b' }]) {
     assert.equal(parseToolOpen(`open;${JSON.stringify({ v: 1, path: '/a', ...extra })}`), null, JSON.stringify(extra));
     assert.throws(() => openSequence({ path: '/a', ...extra }), TypeError, JSON.stringify(extra));
