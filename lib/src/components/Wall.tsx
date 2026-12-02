@@ -205,6 +205,7 @@ function replaceWithTerminal(lath: LathWallEngine, id: string, newId: string): v
   void closeBrowserSurface(id, lath.getMeta(id)?.params);
   lath.store.replaceLeaf(id, newId, terminalLeafMeta());
   disposeSession(id);
+  clearLocalSurfaceActivity(id);
 }
 
 function ShellSpawnNotice({

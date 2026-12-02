@@ -15,6 +15,7 @@ import { _reopenRecordsForTesting, _resetReopenStackForTesting } from '../../lib
 import { DEFAULT_WORKSPACE_ID } from '../../lib/session-types';
 import { mountWallHarness, type WallHarness } from './wall-test-utils';
 import { getWallHandle } from './wall-handles';
+import { getActivity, toggleSessionTodo } from '../../lib/terminal-registry';
 import { pendingShellOpts } from '../../lib/terminal-store';
 import { resetSurfaceIdPool } from '../../lib/surface-ids';
 import { reopenClosed } from './reopen';
@@ -128,12 +129,14 @@ describe('the interrupt gesture', () => {
 
   it('replaces a browser with a fresh terminal in its cwd, and Reopen brings the page back', async () => {
     await renderAlone({ component: 'browser', tabComponent: 'surface', params: WEB_PARAMS });
+    toggleSessionTodo('surface:x');
 
     await ctrlC(INTERRUPT_PRESSES);
     await harness.flush();
     const [terminal] = leafIds();
     expect(terminal).not.toBe('surface:x');
     expect(leafMeta(terminal).component).toBe('terminal');
+    expect(getActivity('surface:x').todo).toBe(false);
     // The mocked pane never spawns; its staged options are what it would spawn with.
     expect(pendingShellOpts.get(terminal)).toMatchObject({ cwd: '/repo/docs' });
     expect(_reopenRecordsForTesting()).toHaveLength(1);
