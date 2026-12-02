@@ -54,7 +54,6 @@ A host may leave out only what a Tool cannot notice:
 | - | - |
 | `dehydrate: true` | stop the Tool while it is out of sight and start it again later with its state; a host that never does has left nothing out |
 | `open` with `preview` | reuse one preview pane; a host without one opens the file as any other |
-| `key` | show this pane, instead of starting a second, when the same Tool is started again under that key; a host that always starts another has left nothing out |
 
 ## Messages
 
@@ -68,6 +67,7 @@ ESC ] 367 ; <verb> ; <json> BEL
 - `<json>` is one JSON object of at most 4,096 characters, with `"v": 1`. `serve` alone may omit `v`. A host ignores a message whose `v` it does not speak, and any field it does not know.
 - The sequence ends at `BEL` or at `ESC \`; a host accepts both. A Tool writes no raw control character inside it: JSON already escapes U+0000 to U+001F, and a Tool escapes U+007F to U+009F as `\u00XX` too, since one of those can end the sequence early.
 - A host consumes every `OSC 367` sequence, including malformed ones and verbs it does not know, shows none of it, and never replies.
+- **Version 1 only grows.** New optional fields and new verbs may be added, and a host ignores the ones it does not know. A message a version 1 host would misread carries `"v": 2`, and a Tool that sends one sends the version 1 form first. This document's own number, 0.1, counts its text and not the wire.
 - A host ignores a malformed message whole. `serve` is the exception: a host ignores each invalid field of one and keeps the rest.
 - No other terminal uses the number. The published sequence lists of xterm, iTerm2, WezTerm, ConEmu, mintty and DomTerm, and the terminfo.dev table, were read in 2026-12; none assigns `OSC 367`, and the nearest is mintty's `OSC 440`. A terminal that is not a host ignores it, as terminals do every `OSC` they do not know.
 
@@ -84,14 +84,12 @@ Written once the Tool's server is listening, and again whenever a field changes.
 | `save` | string | the path and query on that port for the [save request](#saving) |
 | `dehydrate` | boolean | `true`: this run can be [stopped and started again](#stopping-and-restoring) from its arguments alone |
 | `persist` | `"respawn"` or `"never"` | `"never"` forbids stopping this run while it is out of sight; `"respawn"` is the default |
-| `key` | array of 1 to 8 strings, each 1 to 512 characters | the identity this run goes by from now on, in place of the one it was started under; it never merges two panes |
 | `name` | string | reserved; hosts read and ignore it |
 
-- **Each `serve` replaces the one before it.** A `path`, `save`, `dehydrate`, or `persist` left out returns to its default, so a Tool restates them each time. A `serve` with no `port` leaves the page showing, and one with no `key` leaves the key as it was.
+- **Each `serve` replaces the one before it.** A `path`, `save`, `dehydrate`, or `persist` left out returns to its default, so a Tool restates them each time. A `serve` with no `port` leaves the page showing.
 - A changed `port` or `path` moves the page there. An unchanged one never reloads the page, or undoes where the user went in it.
 - `path` and `save` are at most 2,048 characters, start with exactly one `/`, and hold no backslash, space, or control character (C0, DEL, C1). Each needs a `port` in the same message.
-- A `key` element has no control character and no leading, trailing, or doubled whitespace. Dormouse cleans one that does, cuts it at 512 characters, and drops a key with an element that is not a string or comes out empty.
-- A `serve` with no `port` is valid when it states `key`, `dehydrate: true`, or `persist`: a Tool with no page can still say how it stops.
+- A `serve` with no `port` is valid when it states `dehydrate: true` or `persist`: a Tool with no page can still say how it stops.
 - **A host must show a port only if the Tool's own process tree is listening on it.** `serve` chooses among the Tool's ports; it never grants access to another program's.
 
 ### `state`
@@ -106,7 +104,7 @@ Written whenever the Tool's unsaved state changes. A host starts each run not kn
 
 ```json
 {"v": 1, "path": "/abs/notes/todo.md", "preview": true}
-{"v": 1, "path": "/abs/notes/other.md", "disposition": "current", "fragment": "Second heading"}
+{"v": 1, "path": "/abs/notes/other.md", "disposition": "current", "fragment": "second-heading"}
 ```
 
 | Field | Type | Meaning |
@@ -118,6 +116,7 @@ Written whenever the Tool's unsaved state changes. A host starts each run not kn
 
 - **The Tool gets no answer.** It cannot tell an `open` that worked from one the host refused or the user cancelled.
 - A host passes a `fragment` unread to the run it starts for the target, in [`rehydrate`](#restoring-state). It is lost when the host shows a pane that already has the target.
+- What a `fragment` names is the target Tool's to decide. For a Markdown heading, use the rule GitHub does, so that two Tools agree: lowercase the heading's text, drop every character but letters, digits, `_`, `-`, and spaces, turn each space into `-`, and give a repeat `-1`, `-2`, and so on.
 - For `disposition: "current"` the host checks that it can open the target, asks the user if the Tool reported `dirty: true`, and then [interrupts the Tool](#stopping-and-restoring). It stops nothing when the Tool or another pane already shows the target; it shows that pane.
 
 ### `dehydrate`
@@ -176,7 +175,7 @@ A host stops a Tool with the terminal's interrupt, the one a person sends by pre
 | to replace it, after its own `open` with `disposition: "current"`, or on Back or Forward | the user agreed, when it reported `dirty: true` |
 | to show another file in a preview pane | it did not report `dirty: true` |
 
-- **A Tool exits at once.** Dormouse gives a Tool it is replacing one second before it abandons the replacement, and a Tool out of sight three seconds before it kills it.
+- **A Tool exits within one second of the interrupt.** A host may give up on one that has not: Dormouse abandons a replacement after that second, and kills a Tool it stopped out of sight after three.
 - **This is not the copy shortcut.** A key pressed in the Tool's page belongs to the page. A host never turns it into an interrupt, so copying in a page never stops a Tool.
 - **A Tool cannot tell the host's interrupt from a person's.** Both mean stop.
 - **A Tool with a terminal interface that reads keys itself** receives the interrupt as the byte `0x03`, with no signal. If it announced `dehydrate: true` it must treat that byte as stop, so it cannot use Ctrl+C for anything else.
@@ -196,7 +195,7 @@ The JSON is the object the Tool wrote, `{"v": 1, "state": ...}`. When a link nam
 - **A host puts it on the first load of that run only, and hands a state to one run.** The URL it remembers for the pane, and any reload, never carries it. A browser may request that first URL more than once.
 - **A Tool reads it from the first request for its page only**, keeps it in its server for later requests, and starts from its arguments when it is absent or unreadable. A missing, malformed, or oversized state is never an error.
 - **A Tool treats it as untrusted**: whoever reaches the page first can write that URL.
-- **A host sends no parameter when its encoded value is over 4,096 characters**, since a server may refuse a longer URL. The state and the fragment are both lost, and the run starts from its arguments. A Tool with more to keep can write a file and put its path in the state; what that file holds is the Tool's own risk.
+- **A host sends no parameter when its encoded value is over 4,096 characters**, since a server may refuse a longer URL. The state and the fragment are both lost, and the run starts from its arguments. A Tool with more to keep can write a file and put its path in the state. Since the state is untrusted, it reads only a path it wrote itself; what that file holds is the Tool's own risk.
 - **A state of exactly `false` means nothing was kept.** A host leaves `state` out for it, and sends a parameter only if a fragment remains. A Tool can write `false` on the interrupt to say it has nothing to restore.
 - **A Tool with no page gets nothing back.** It can still announce `dehydrate: true` and be stopped; it starts from its arguments.
 
@@ -232,8 +231,8 @@ sequenceDiagram
   participant H as Host
   participant B as Tool on b.md
   Note over A: announced dehydrate true
-  Note over A: the user clicks a link to b.md, heading Second
-  A->>H: open b.md, disposition current, fragment Second
+  Note over A: the user clicks a link to b.md#second
+  A->>H: open b.md, disposition current, fragment second
   Note over H: checks it can open b.md, and asks first if a.md is unsaved
   H->>A: interrupt
   A->>H: dehydrate, with its position
@@ -254,5 +253,6 @@ sequenceDiagram
 ## Not in 0.1
 
 - **Declaring and starting a Tool.** Each host has its own way. Dormouse reads a `dormouse.yml` and runs `dor tool <name>`; the [README](README.md) shows both. A second host may read the same file or not.
+- **`key`.** A `serve` field by which a running Tool changes the identity Dormouse reuses its pane under. Identity comes from how a Tool is declared, which is not in the protocol, so neither is this.
 - **Theme.** Dormouse gives a Tool's page its colors by rewriting the page as it passes through a proxy, publishing `--vscode-*` CSS variables, a body class, and a `dormouse:theme` event. None of that is protocol yet. A page should give every variable a fallback and follow `prefers-color-scheme` without one. The theme enters the protocol in 0.2.
 - **`X-Dormouse-Preserve-CSP`.** A response header that tells Dormouse's proxy to keep the page's own Content Security Policy. It goes with the theme.
