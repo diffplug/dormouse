@@ -69,7 +69,7 @@ function knownBurrow(
   };
 }
 
-async function harness(userAgent = 'Mozilla/5.0 (Linux; Android 15) Chrome/140'): Promise<Harness> {
+async function harness(userAgent = 'Mozilla/5.0 (Linux; Android 15) Chrome/140', windows: unknown[] = []): Promise<Harness> {
   const burrowStatic = await generateNoiseKeyPair();
   const clientStatic = await generateNoiseKeyPair();
   const records = new Map<string, KnownBurrowV1>();
@@ -86,7 +86,7 @@ async function harness(userAgent = 'Mozilla/5.0 (Linux; Android 15) Chrome/140')
     addEventListener: (type: string, listener: unknown) => listeners.set(type, listener),
     skipWaiting: () => undefined,
     navigator: { userAgent },
-    clients: { claim: async () => undefined, matchAll: async () => [], openWindow },
+    clients: { claim: async () => undefined, matchAll: async () => windows, openWindow },
     registration: { showNotification },
   } as unknown as WorkerScope;
   installPocketWorker(scope, store);
@@ -302,9 +302,11 @@ describe('Push to phone', () => {
     expect(worker.openWindow).toHaveBeenLastCalledWith('/');
   });
 
-  it('on iOS, opens Pocket at a fragment naming the page, which alone can send it to Safari', async () => {
-    const worker = await harness('Mozilla/5.0 (iPhone; CPU iPhone OS 26_1 like Mac OS X) AppleWebKit/605.1.15');
+  it('on iOS, hands the page to Pocket, which alone can send it to Safari', async () => {
+    const window = { postMessage: vi.fn() };
+    const worker = await harness('Mozilla/5.0 (iPhone; CPU iPhone OS 26_1 like Mac OS X) AppleWebKit/605.1.15', [window]);
     await worker.click({ url: 'http://192.168.1.5:5173/a?b=1' });
+    expect(window.postMessage).toHaveBeenCalledWith({ pushedPage: 'http://192.168.1.5:5173/a?b=1' });
     expect(worker.openWindow).toHaveBeenLastCalledWith(`/#open=${encodeURIComponent('http://192.168.1.5:5173/a?b=1')}`);
   });
 });

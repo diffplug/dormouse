@@ -25,7 +25,7 @@ import {
 } from 'remote-lib-common';
 
 import type { KnownBurrowStore } from '../client/pocket-db';
-import { PUSHED_PAGE_HASH } from './pushed-page';
+import { PUSHED_PAGE_HASH, PUSHED_PAGE_KEY } from './pushed-page';
 
 /**
  * Longest title/body this sink will render. The Burrow caps the same fields
@@ -175,10 +175,20 @@ export function installPocketWorker(scope: WorkerScope, store: Pick<KnownBurrowS
   scope.addEventListener('notificationclick', (event) => {
     event.notification.close();
     // A pushed page opens itself, rechecked at this sink; on iOS by way of
-    // Pocket's page, the one place that can hand it to Safari.
+    // Pocket's page, the one place that can hand it to Safari. A Pocket the
+    // worker opened takes the message; a new one, the fragment. (A Pocket
+    // launched from its icon is unreachable: iOS 26 delivers it neither the
+    // click nor a message.)
     const url = pushUrl(event.notification.data?.url);
+    if (url && opensInsideApp(scope)) {
+      event.waitUntil(scope.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windows) => {
+        for (const client of windows) client.postMessage({ [PUSHED_PAGE_KEY]: url });
+        return scope.clients.openWindow(`/${PUSHED_PAGE_HASH}${encodeURIComponent(url)}`);
+      }));
+      return;
+    }
     if (url) {
-      event.waitUntil(scope.clients.openWindow(opensInsideApp(scope) ? `/${PUSHED_PAGE_HASH}${encodeURIComponent(url)}` : url));
+      event.waitUntil(scope.clients.openWindow(url));
       return;
     }
     // Preserve an existing window's screen, or start the app at its root.
@@ -198,8 +208,8 @@ export function installPocketWorker(scope: WorkerScope, store: Pick<KnownBurrowS
 
 /**
  * An iOS Home Screen app opens every page inside itself, even one
- * `openWindow` names, and ignores `focus()`; only its own page can hand one
- * to Safari, and opening it at a new fragment reaches it without a reload.
+ * `openWindow` names, and accepts an `x-safari-` URL there without opening
+ * anything; only its own page can hand one to Safari.
  */
 function opensInsideApp(scope: WorkerScope): boolean {
   return /iPhone|iPad|iPod/.test(scope.navigator.userAgent);
@@ -225,6 +235,7 @@ interface NotificationClickEventLike extends ExtendableEventLike {
 
 interface WindowClientLike {
   focus?: () => Promise<unknown>;
+  postMessage(message: unknown): void;
 }
 
 interface NotificationOptionsLike {
