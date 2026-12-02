@@ -21,7 +21,8 @@
 
 ### Plan cards
 
-- **A buy button links to the account origin's `/checkout?plan=`, carrying the visit's `ref`.**
+- **A buy button links to the account origin's `/checkout?plan=`, carrying the visit's `ref` and the reader's theme (`docs/specs/theme.md` -> "Where the user picks a theme").**
+- **`/checkout` sells the one plan its link named**; a link naming none on sale shows every card.
 - **Hosted's `/enroll` sells through the same cards to an account with no plan**, founding only as checkout sells it; a buy button opens checkout there. Stripe returns to `/billing`, so the buyer opens Dormouse's link again (`docs/specs/hosted.md` -> "Burrow enrollment").
 
 ### The founding card's live half

@@ -5,13 +5,12 @@ import { PLAN_NAMES, planInterval } from "../../website/src/lib/hosted-pricing.t
 import type { BillingSummary } from "../server/billing-summary";
 import { refundWindow } from "../server/disclosure";
 import { day } from "./billing";
-import { perInterval } from "./Checkout";
 import { BUTTON_CLASS, CHECK_CLASS, HELP_CLASS, INPUT_CLASS, LABEL_CLASS } from "./classes";
 import { Facts, ModelForm, SupportLink } from "./Withdrawal";
 
 /** The plan's name and, when it has one, its price per interval. */
 export function planLabel(billing: BillingSummary & { plan: NonNullable<BillingSummary["plan"]> }): string {
-  return `${PLAN_NAMES[billing.plan]}${billing.price ? ` · ${perInterval(billing.price, planInterval(billing.plan))}` : ""}`;
+  return `${PLAN_NAMES[billing.plan]}${billing.price ? ` · $${billing.price}/${planInterval(billing.plan)}` : ""}`;
 }
 
 /**

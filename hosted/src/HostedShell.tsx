@@ -24,6 +24,7 @@ const FOOTER_LINKS = [
 export function HostedShell({
   themeControl = false,
   mainWidth = "max-w-[33rem]",
+  mainTop = "pt-12",
   children,
 }: {
   /** The docs pages' theme control. Off in story frames, whose theme the
@@ -31,6 +32,8 @@ export function HostedShell({
   themeControl?: boolean;
   /** The main column's `max-w-*` class. */
   mainWidth?: string;
+  /** The main column's top padding. */
+  mainTop?: string;
   children: ReactNode;
 }) {
   return (
@@ -41,7 +44,7 @@ export function HostedShell({
         title="Hosted"
         style={DOCS_HEADER_STYLE}
       />
-      <main className={`mx-auto w-full ${mainWidth} flex-1 px-6 pt-12 pb-16`}>{children}</main>
+      <main className={`mx-auto w-full ${mainWidth} ${mainTop} flex-1 px-6 pb-16`}>{children}</main>
       <footer className={`flex flex-wrap items-center gap-x-7 border-t border-[var(--color-text)]/15 px-4 pt-4 pb-6 text-sm md:px-8 ${MUTED_TEXT_CLASS}`}>
         <span className="mr-auto py-2">Optional services. Your terminals run on your own computer.</span>
         {FOOTER_LINKS.map(([href, label]) => (
