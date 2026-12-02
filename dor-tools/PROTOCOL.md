@@ -1,12 +1,12 @@
 # The Dor Tool protocol
 
-> **Status: draft for 0.1.** This is the protocol as Dormouse implements it today. It is not published yet and may change before it is.
+> **Status: draft for 0.1.** This is the protocol as Dormouse implements it, with one part not merged yet: `open`'s `in` and `trusted` fields, which replace `preview` and `disposition`. It is not published and may change before it is.
 
 A **Dor Tool** is a command that runs in a terminal and serves a page. A **host** is a terminal that runs the command and shows its page in the same pane. [Dormouse](https://dormouse.sh) is the first host. This document is what a second host, or a Tool written without this repository's packages, needs to agree on.
 
 A **run** is one execution of the command, from its start to its exit. Everything a Tool tells a host holds for that run alone, and the host forgets it when the run ends.
 
-What this document says a host or a Tool does is a rule for all of them; what it says Dormouse does is that one host's choice. A length counts UTF-16 code units unless it says bytes, and a Tool that keeps to the same number of UTF-8 bytes is inside every limit.
+What this document says a host or a Tool does is a rule for all of them; what it says Dormouse does is that one host's choice. Every length is counted in UTF-8 bytes.
 
 The two sides talk over four channels. Only the save request is answered:
 
@@ -42,9 +42,9 @@ A Tool never asks what its host supports. It sends the messages it has a use for
 | - | - |
 | `serve` with a `port` | shows the page, once it has checked that the port is the Tool's |
 | `state`, and a `save` path | marks the pane unsaved, asks before closing it, and can ask the Tool to save |
-| `open` | opens the named file, however that host opens files |
-| `open` with `disposition: "current"` | replaces the Tool in its own pane with the target, keeps a history, and offers Back and Forward once there is one |
-| `open` with `disposition: "other"` | opens the target in another pane |
+| `open` | opens the named file in a pane other than the Tool's |
+| `open` with `in: "current"` | replaces the Tool in its own pane with the target, keeps a history, and offers Back and Forward once there is one |
+| `open` without `trusted: true` | asks the user before opening a file that would run script of its own |
 | `open` with a `fragment` | hands the fragment to the run it starts for the target |
 | `dehydrate`, on the host's interrupt | hands that state to the run it starts in the Tool's place |
 
@@ -53,7 +53,7 @@ A host may leave out only what a Tool cannot notice:
 | A Tool sends | A host may |
 | - | - |
 | `dehydrate: true` | stop the Tool while it is out of sight and start it again later with its state; a host that never does has left nothing out |
-| `open` with `preview` | reuse one preview pane; a host without one opens the file as any other |
+| `open` with `in: "preview"` | reuse one preview pane; a host without one opens the file as any other |
 
 ## Messages
 
@@ -64,7 +64,7 @@ ESC ] 367 ; <verb> ; <json> BEL
 ```
 
 - `<verb>` is `serve`, `state`, `open`, or `dehydrate`.
-- `<json>` is one JSON object of at most 4,096 characters, with `"v": 1`. `serve` alone may omit `v`. A host ignores a message whose `v` it does not speak, and any field it does not know.
+- `<json>` is one JSON object of at most 4,096 bytes, with `"v": 1`. A host ignores a message without it, one whose `v` it does not speak, and any field it does not know.
 - The sequence ends at `BEL` or at `ESC \`; a host accepts both. A Tool writes no raw control character inside it: JSON already escapes U+0000 to U+001F, and a Tool escapes U+007F to U+009F as `\u00XX` too, since one of those can end the sequence early.
 - A host consumes every `OSC 367` sequence, including malformed ones and verbs it does not know, shows none of it, and never replies.
 - **Version 1 only grows.** New optional fields and new verbs may be added, and a host ignores the ones it does not know. A message a version 1 host would misread carries `"v": 2`, and a Tool that sends one sends the version 1 form first. This document's own number, 0.1, counts its text and not the wire.
@@ -83,13 +83,12 @@ Written once the Tool's server is listening, and again whenever a field changes.
 | `path` | string | the path and query to open on that port; default `/` |
 | `save` | string | the path and query on that port for the [save request](#saving) |
 | `dehydrate` | boolean | `true`: this run can be [stopped and started again](#stopping-and-restoring) from its arguments alone |
-| `persist` | `"respawn"` or `"never"` | `"never"` forbids stopping this run while it is out of sight; `"respawn"` is the default |
 | `name` | string | reserved; hosts read and ignore it |
 
-- **Each `serve` replaces the one before it.** A `path`, `save`, `dehydrate`, or `persist` left out returns to its default, so a Tool restates them each time. A `serve` with no `port` leaves the page showing.
+- **Each `serve` replaces the one before it.** A `path`, `save`, or `dehydrate` left out returns to its default, so a Tool restates them each time. A `serve` with no `port` leaves the page showing.
 - A changed `port` or `path` moves the page there. An unchanged one never reloads the page, or undoes where the user went in it.
-- `path` and `save` are at most 2,048 characters, start with exactly one `/`, and hold no backslash, space, or control character (C0, DEL, C1). Each needs a `port` in the same message.
-- A `serve` with no `port` is valid when it states `dehydrate: true` or `persist`: a Tool with no page can still say how it stops.
+- `path` and `save` are at most 2,048 bytes, start with exactly one `/`, and hold no backslash, space, or control character (C0, DEL, C1). Each needs a `port` in the same message.
+- A `serve` with no `port` is valid when it states `dehydrate`, `true` or `false`: a Tool with no page can still say how it stops, and takes it back with `false`.
 - **A host must show a port only if the Tool's own process tree is listening on it.** `serve` chooses among the Tool's ports; it never grants access to another program's.
 
 ### `state`
@@ -103,21 +102,23 @@ Written whenever the Tool's unsaved state changes. A host starts each run not kn
 ### `open`
 
 ```json
-{"v": 1, "path": "/abs/notes/todo.md", "preview": true}
-{"v": 1, "path": "/abs/notes/other.md", "disposition": "current", "fragment": "second-heading"}
+{"v": 1, "path": "/abs/notes/todo.md", "in": "preview", "trusted": true}
+{"v": 1, "path": "/abs/notes/other.md", "in": "current", "fragment": "second-heading"}
 ```
 
 | Field | Type | Meaning |
 | - | - | - |
-| `path` | string | an absolute local path: starting with `/`, or a drive letter followed by `:\` or `:/`; at most 2,048 characters, with no control character (C0, DEL, C1) |
-| `preview` | boolean | open in the host's reusable preview pane, if it has one; default `false` |
-| `disposition` | `"current"` or `"other"` | a link between documents: replace this Tool's pane, or use another pane; never with `preview: true` |
-| `fragment` | string | the link's fragment, decoded: the text after `#`, naming a heading in the target; at most 2,048 characters, with no control character; needs a `disposition` |
+| `path` | string | an absolute local path: starting with `/`, or a drive letter followed by `:\` or `:/`; at most 2,048 bytes, with no control character (C0, DEL, C1) |
+| `in` | `"preview"`, `"current"`, or `"new"` | where it opens: the host's reusable preview pane, this Tool's own pane, or a pane other than this one, which may be one already showing the file; default `"new"` |
+| `trusted` | boolean | `true`: the user picked this exact file in the Tool's page; default `false` |
+| `fragment` | string | a place in the target, such as a link's fragment, decoded: the text after `#`; at most 2,048 bytes, with no control character |
 
+- **`in` says where, and `trusted` says who chose.** A Tool sets `trusted: true` only for a file the user picked directly, as in a file listing. It leaves it out for a target that came from content, such as a link in a document, whose author chose it.
+- **A host asks before it opens a target that is not trusted and would run script of its own**, such as an HTML file, and opens nothing if the user declines. It does not ask for a trusted one. A host cannot check the claim: it protects a user from content passing through an honest Tool, and is no defence against the Tool itself.
 - **The Tool gets no answer.** It cannot tell an `open` that worked from one the host refused or the user cancelled.
 - A host passes a `fragment` unread to the run it starts for the target, in [`rehydrate`](#restoring-state). It is lost when the host shows a pane that already has the target.
 - What a `fragment` names is the target Tool's to decide. For a Markdown heading, use the rule GitHub does, so that two Tools agree: lowercase the heading's text, drop every character but letters, digits, `_`, `-`, and spaces, turn each space into `-`, and give a repeat `-1`, `-2`, and so on.
-- For `disposition: "current"` the host checks that it can open the target, asks the user if the Tool reported `dirty: true`, and then [interrupts the Tool](#stopping-and-restoring). It stops nothing when the Tool or another pane already shows the target; it shows that pane.
+- For `in: "current"` the host checks that it can open the target, asks the user if the Tool reported `dirty: true`, and then [interrupts the Tool](#stopping-and-restoring). It stops nothing when the Tool or another pane already shows the target; it shows that pane.
 
 ### `dehydrate`
 
@@ -171,8 +172,8 @@ A host stops a Tool with the terminal's interrupt, the one a person sends by pre
 
 | A host interrupts a Tool | Only if |
 | - | - |
-| to stop it while it is out of sight | it announced `dehydrate: true` and not `persist: "never"`, and did not report `dirty: true` |
-| to replace it, after its own `open` with `disposition: "current"`, or on Back or Forward | the user agreed, when it reported `dirty: true` |
+| to stop it while it is out of sight | its latest `serve` says `dehydrate: true`, and it did not report `dirty: true` |
+| to replace it, after its own `open` with `in: "current"`, or on Back or Forward | the user agreed, when it reported `dirty: true` |
 | to show another file in a preview pane | it did not report `dirty: true` |
 
 - **A Tool exits within one second of the interrupt.** A host may give up on one that has not: Dormouse abandons a replacement after that second, and kills a Tool it stopped out of sight after three.
@@ -232,7 +233,7 @@ sequenceDiagram
   participant B as Tool on b.md
   Note over A: announced dehydrate true
   Note over A: the user clicks a link to b.md#second
-  A->>H: open b.md, disposition current, fragment second
+  A->>H: open b.md, in current, fragment second
   Note over H: checks it can open b.md, and asks first if a.md is unsaved
   H->>A: interrupt
   A->>H: dehydrate, with its position
