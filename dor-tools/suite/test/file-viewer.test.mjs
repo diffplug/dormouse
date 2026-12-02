@@ -463,7 +463,7 @@ test('a real file viewer declares itself safe to stop, and writes a payload hold
 });
 
 /** The page's first load as a host opens it, `rehydrate` carrying `held`. */
-const handed = (path, held) => `${path}${path.includes('?') ? '&' : '?'}rehydrate=${encodeURIComponent(held)}`;
+const handed = (path, held) => `${path}${path.includes('?') ? '&' : '?'}rehydrate=${Buffer.from(held).toString('base64url')}`;
 
 test('a Markdown viewer takes its position and heading from its first page request, and writes the last position the page reported as its payload', { timeout: 10_000 }, async () => {
   const file = join(root, 'notes.md');

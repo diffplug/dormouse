@@ -269,20 +269,54 @@ function escapeC1(raw: string): string {
  * `REHYDRATE_PARAM` value — or null for none: a missing, malformed,
  * oversized, or unknown-version value means start from args alone, never fail. */
 export function readDehydrated<T = unknown>(value: string | null | undefined): T | null {
-  return typeof value === 'string' ? dehydratedState(`dehydrate;${value}`) as T | null : null;
+  const held = readRehydrateParam(value);
+  return held && held.state !== undefined ? held.state as T : null;
+}
+
+/** What a run's page was handed in its first request's `REHYDRATE_PARAM`
+ *  value: the state and the heading an `open` named, each when present; null
+ *  for anything that is not base64url of a v1 object of that shape. */
+export function readRehydrateParam(value: string | null | undefined): { state?: unknown; fragment?: string } | null {
+  const json = typeof value === 'string' ? fromBase64url(value) : null;
+  let record: unknown;
+  try { record = json === null ? null : JSON.parse(json); } catch { return null; }
+  if (!isRecord(record) || record.v !== 1 || record.state === null
+    || (record.fragment !== undefined && !validToolFragment(record.fragment))) return null;
+  return { ...record.state !== undefined && { state: record.state }, ...record.fragment !== undefined && { fragment: record.fragment } };
 }
 
 /** The query parameter a host adds to the first load of a Tool run's page
  *  when it holds a state for that run. */
 export const REHYDRATE_PARAM = 'rehydrate';
-/** The longest encoded `REHYDRATE_PARAM` value a host appends: past it the run
- *  starts from its arguments. It keeps the request line, beside a path at its
- *  own limit, inside the 8 KB a server commonly allows one. */
+/** The longest `REHYDRATE_PARAM` value a host appends, in characters: the
+ *  base64url of 3,072 bytes of JSON. Past it the run starts from its
+ *  arguments. It keeps the request line, beside a path at its own limit,
+ *  inside the 8 KB a server commonly allows one. */
 export const REHYDRATE_PARAM_LIMIT = 4096;
-const rehydrateValue = (record: object): string => encodeURIComponent(JSON.stringify(record));
+/** The parameter's value: base64url, unpadded, of the JSON's UTF-8 bytes,
+ *  four characters for every three bytes in any language. */
+const rehydrateValue = (record: object): string => base64url(JSON.stringify(record));
+
+function base64url(text: string): string {
+  const bytes = encoder.encode(text);
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+const strictDecoder = new TextDecoder('utf-8', { fatal: true });
+/** The UTF-8 text `value` encodes as `base64url` would write it, or null:
+ *  padding, another alphabet, and trailing bits are refused. */
+function fromBase64url(value: string): string | null {
+  if (value.length > REHYDRATE_PARAM_LIMIT || !/^[A-Za-z0-9_-]*$/.test(value) || value.length % 4 === 1) return null;
+  try {
+    const text = strictDecoder.decode(Uint8Array.from(atob(value.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0)));
+    return base64url(text) === value ? text : null;
+  } catch { return null; }
+}
 
 /** What a host opens for the first load of a run it holds a state for: `url`
- *  with `REHYDRATE_PARAM` carrying the JSON `{"v":1,"state":…}` (the
+ *  with `REHYDRATE_PARAM` carrying, as `rehydrateValue` encodes it, the JSON `{"v":1,"state":…}` (the
  *  `dehydrate` `payload` the Tool wrote), plus `"fragment"` when an `open` named a
  *  heading, or `{"v":1,"fragment":"…"}` alone; appended to an existing query,
  *  before any hash. `url` unchanged when it holds neither (a payload that is

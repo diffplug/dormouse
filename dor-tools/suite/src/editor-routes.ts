@@ -13,7 +13,7 @@ import {
 import { parse, postprocess, preprocess } from 'micromark';
 import { CONTROLS, HttpError, parseJsonBody, pathSegments, SAVE_POLL_ROUTE, type SavePages } from '@dor-tools/scaffold/shared';
 import { markdownLink } from './markdown-links.js';
-import { readDehydrated, REHYDRATE_PARAM, validToolFragment } from '@dor-tools/api/osc';
+import { readRehydrateParam, REHYDRATE_PARAM } from '@dor-tools/api/osc';
 
 export const TEXT_BOUND: SizeBound = { limit: 8 * 1024 * 1024, message: 'Text files are limited to 8 MiB.' };
 /** The longest Markdown text, in UTF-16 units, that `markdownEditing` parses:
@@ -83,10 +83,9 @@ export interface Reading { position?: MarkdownPosition; fragment?: string }
 /** What a run was handed, as its first page request's `rehydrate` parameter
  * carries it: a reading position, and the heading a link named. */
 function readReading(value: string | null): Reading {
-  const position = readMarkdownPosition(readDehydrated(value));
-  let fragment: unknown;
-  try { fragment = value && JSON.parse(value).fragment; } catch { /* none */ }
-  return { ...position && { position }, ...validToolFragment(fragment) && { fragment } };
+  const held = readRehydrateParam(value);
+  const position = readMarkdownPosition(held?.state);
+  return { ...position && { position }, ...held?.fragment !== undefined && { fragment: held.fragment } };
 }
 
 /** The editor `builtin:file` or `builtin:code` opens for a file in `format`,

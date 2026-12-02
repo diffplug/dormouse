@@ -246,7 +246,8 @@ async function handed(id: string, port: number): Promise<unknown> {
   vi.spyOn(fake, 'getOpenPorts').mockImplementation(async scanned => scanned === id ? [{ protocol: 'tcp', family: 'IPv4', address: '127.0.0.1', port, pid: 1 }] : []);
   act(() => recordToolAnnounce(id, { port, path: '/view', name: null, key: null, dehydrate: false }));
   await waitUntil(() => frame()?.src.includes(`:${port}/`) ?? false);
-  return JSON.parse(new URL(frame()!.src).searchParams.get('rehydrate') ?? 'null');
+  const value = new URL(frame()!.src).searchParams.get('rehydrate');
+  return value === null ? null : JSON.parse(Buffer.from(value, 'base64url').toString('utf8'));
 }
 
 async function listRow(id: string) {

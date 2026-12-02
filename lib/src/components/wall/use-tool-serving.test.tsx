@@ -150,7 +150,7 @@ describe('port: announced', () => {
     const first = new URL(String(state.params.toolFirstLoad));
     expect(`${first.origin}${first.pathname}`).toBe('http://127.0.0.1:6006/cap/view');
     expect(first.search).toMatch(/^\?theme=dark&rehydrate=[^&]+$/);
-    expect(JSON.parse(first.searchParams.get('rehydrate')!)).toEqual({ v: 1, state: { mode: 'source', top: 12 }, fragment: 'set up' });
+    expect(JSON.parse(Buffer.from(first.searchParams.get('rehydrate')!, 'base64url').toString('utf8'))).toEqual({ v: 1, state: { mode: 'source', top: 12 }, fragment: 'set up' });
     expect(state.params.toolRehydrate).toBeUndefined();
     // A later commit in the same run (a changed path) carries nothing, and drops a first load not yet spent.
     recordToolAnnounce('tool-1', { ...announce, path: '/cap/other' });

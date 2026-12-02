@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { dehydrateSequence, openSequence, parseToolAnnounce, parseToolDehydrate, parseToolOpen, parseToolSaveReply, parseToolState, readDehydrated, REHYDRATE_PARAM, REHYDRATE_PARAM_LIMIT, rehydrateUrl, serveSequence, withoutRehydrateParam, stateSequence, TOOL_PAYLOAD_LIMIT, TOOL_SAVE_REPLY_LIMIT, toolSaveReply, validToolFragment } from '../dist/osc.js';
+import { dehydrateSequence, openSequence, parseToolAnnounce, parseToolDehydrate, parseToolOpen, parseToolSaveReply, parseToolState, readDehydrated, readRehydrateParam, REHYDRATE_PARAM, REHYDRATE_PARAM_LIMIT, rehydrateUrl, serveSequence, withoutRehydrateParam, stateSequence, TOOL_PAYLOAD_LIMIT, TOOL_SAVE_REPLY_LIMIT, toolSaveReply, validToolFragment } from '../dist/osc.js';
 
 const serve = payload => `serve;${JSON.stringify({ v: 1, ...payload })}`;
 /** What a host's parser receives: the sequence without `ESC ] 367 ;` and its terminator. */
 const content = sequence => /^\x1b\]367;(.*)\x07$/s.exec(sequence)[1];
+/** A `rehydrate` value as an independent encoder writes it: Node's base64url of the JSON's UTF-8. */
+const b64 = json => Buffer.from(json, 'utf8').toString('base64url');
 
 describe('parseToolAnnounce', () => {
   test('accepts a same-origin serve path and drops authority-changing or malformed paths', () => {
@@ -194,41 +196,56 @@ describe('dehydrate', () => {
     assert.ok(parsed);
     // The host hands the payload back verbatim: it never re-serializes the Tool's JSON.
     assert.equal(parsed.payload, JSON.stringify({ v: 1, state }));
-    assert.deepEqual(readDehydrated(parsed.payload), state);
+    assert.deepEqual(readDehydrated(b64(parsed.payload)), state);
   });
 
   test('refuses an unknown version, a missing or null state, another verb, and malformed JSON', () => {
     for (const raw of ['{"v":2,"state":1}', '{"state":1}', '{"v":1}', '{"v":1,"state":null}', '[1]', 'not json', '']) {
       assert.equal(parseToolDehydrate(`dehydrate;${raw}`), null, raw);
-      assert.equal(readDehydrated(raw), null, raw);
+      assert.equal(readDehydrated(b64(raw)), null, raw);
     }
     assert.equal(parseToolDehydrate('serve;{"v":1,"state":1}'), null);
   });
 
-  test('a missing, garbage, or oversized environment value reads as none: start from args', () => {
+  test('a missing, garbage, or oversized parameter reads as none: start from args', () => {
     assert.equal(readDehydrated(undefined), null);
-    assert.equal(readDehydrated('{"v":1,"state":'), null);
+    assert.equal(readDehydrated(b64('{"v":1,"state":')), null);
     const oversized = JSON.stringify({ v: 1, state: 'x'.repeat(TOOL_PAYLOAD_LIMIT) });
-    assert.equal(readDehydrated(oversized), null);
+    assert.equal(readDehydrated(b64(oversized)), null);
     assert.equal(parseToolDehydrate(`dehydrate;${oversized}`), null);
+  });
+
+  test('reads only unpadded base64url of UTF-8 JSON, anything else being nothing held', () => {
+    const json = '{"v":1,"state":{"t":"日本 ~?"},"fragment":"h"}';
+    assert.deepEqual(readRehydrateParam(b64(json)), { state: { t: '日本 ~?' }, fragment: 'h' });
+    const standard = Buffer.from(json).toString('base64');
+    assert.match(standard, /[+/=]/);
+    for (const value of [
+      standard, `${b64(json)}=`, // another alphabet, padding
+      b64(json).slice(0, -1) + (b64(json).at(-1) === 'A' ? 'B' : 'A'), // trailing bits that encode nothing
+      'A', b64('{"v":1') + 'A'.repeat(1), // a length no bytes encode
+      Buffer.from([0x7b, 0xff, 0x7d]).toString('base64url'), // not UTF-8
+      b64('not json'), b64('[1]'), b64('{"v":2,"state":1}'), b64('{"v":1,"state":null}'), b64('{"v":1,"fragment":"a\u0007"}'),
+      'A'.repeat(REHYDRATE_PARAM_LIMIT + 4),
+    ]) assert.equal(readRehydrateParam(value), null, value.slice(0, 60));
   });
 
   test('escapes the C1 controls JSON leaves raw, so a state string cannot end the sequence', () => {
     const state = { name: 'a\u009cb\u009d\u007fc' };
     const sequence = dehydrateSequence(state);
     assert.ok(!/[\u007f-\u009f]/.test(sequence), JSON.stringify(sequence));
-    assert.deepEqual(readDehydrated(parseToolDehydrate(content(sequence)).payload), state);
+    assert.deepEqual(readDehydrated(b64(parseToolDehydrate(content(sequence)).payload)), state);
   });
 
   test('the encoder refuses what the host would drop', () => {
     assert.throws(() => dehydrateSequence(null), TypeError);
     assert.throws(() => dehydrateSequence(undefined), TypeError);
     assert.throws(() => dehydrateSequence('x'.repeat(TOOL_PAYLOAD_LIMIT)), RangeError);
-    // Inside the payload limit, but past the parameter's once percent-encoded.
-    assert.throws(() => dehydrateSequence('\u65e5'.repeat(500)), /encoded size/);
-    assert.doesNotThrow(() => dehydrateSequence('\u65e5'.repeat(400)));
+    // Inside the payload limit, but past 3,072 bytes of JSON: `{"v":1,"state":"…"}` is 18 bytes around it.
+    assert.throws(() => dehydrateSequence('\u65e5'.repeat(1019)), /encoded size/);
+    assert.doesNotThrow(() => dehydrateSequence('\u65e5'.repeat(1018)));
     // Falsy but present states are states.
-    for (const state of [0, false, '', []]) assert.deepEqual(readDehydrated(JSON.stringify({ v: 1, state })), state);
+    for (const state of [0, false, '', []]) assert.deepEqual(readDehydrated(b64(JSON.stringify({ v: 1, state }))), state);
   });
 });
 
@@ -320,7 +337,7 @@ describe('save', () => {
 });
 
 describe('rehydrateUrl', () => {
-  const held = url => JSON.parse(new URL(url).searchParams.get(REHYDRATE_PARAM));
+  const held = url => JSON.parse(Buffer.from(new URL(url).searchParams.get(REHYDRATE_PARAM), 'base64url').toString('utf8'));
   test('adds the held state and heading as one parameter, the payload object with the fragment beside its fields', () => {
     const payload = '{"v":1,"state":{"mode":"source","top":12}}';
     const url = rehydrateUrl('http://127.0.0.1:5/cap/view', { payload, fragment: 'set up' });
@@ -337,13 +354,21 @@ describe('rehydrateUrl', () => {
     assert.match(url, /^http:\/\/127\.0\.0\.1:5\/cap\/view\?a=%20b\+c&rehydrate=[^&#]+#top$/);
     assert.deepEqual(held(url), { v: 1, fragment: 'h' });
   });
-  test('drops a state whose encoded value passes the limit, keeping one exactly at it', () => {
-    // `{"v":1,"state":"…"}` encodes to 40 characters around the state.
-    const at = JSON.stringify({ v: 1, state: 'a'.repeat(REHYDRATE_PARAM_LIMIT - 40) });
+  test('writes unpadded base64url of the JSON, four characters per three bytes, whatever the text', () => {
+    const payload = '{"v":1,"state":"日本語 a+b/c?"}';
+    const value = new URL(rehydrateUrl('http://127.0.0.1:5/x', { payload })).searchParams.get(REHYDRATE_PARAM);
+    assert.equal(value, b64(payload));
+    assert.match(value, /^[A-Za-z0-9_-]+$/);
+    assert.equal(value.length, Math.ceil(Buffer.byteLength(payload) * 4 / 3));
+  });
+  test('drops a state whose JSON passes 3,072 bytes, its value 4,096 characters, keeping one exactly at it', () => {
+    // `{"v":1,"state":"…"}` is 18 bytes around the state; 日 is three.
+    const at = JSON.stringify({ v: 1, state: 'a'.repeat(3072 - 18 - 3) + '日' });
+    assert.equal(Buffer.byteLength(at), 3072);
     const appended = rehydrateUrl('http://127.0.0.1:5/x', { payload: at });
     assert.equal(new URL(appended).search.length, '?rehydrate='.length + REHYDRATE_PARAM_LIMIT);
     assert.deepEqual(held(appended), JSON.parse(at));
-    const over = JSON.stringify({ v: 1, state: 'a'.repeat(REHYDRATE_PARAM_LIMIT - 39) });
+    const over = JSON.stringify({ v: 1, state: 'a'.repeat(3072 - 18 - 2) + '日' });
     assert.equal(rehydrateUrl('http://127.0.0.1:5/x', { payload: over }), 'http://127.0.0.1:5/x');
     assert.equal(REHYDRATE_PARAM_LIMIT, 4096);
   });
