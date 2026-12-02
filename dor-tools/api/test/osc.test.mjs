@@ -90,19 +90,22 @@ test('the encoders write what the parsers read', () => {
   assert.deepEqual(parseToolAnnounce(content(serveSequence({ port: 6006 }))), { port: 6006, name: null, key: null, dehydrate: false });
   assert.equal(parseToolAnnounce(content(serveSequence({ port: 6006, path: '/token/view' })))?.path, '/token/view');
   for (const dirty of [true, false]) assert.deepEqual(parseToolState(content(stateSequence({ dirty }))), { dirty });
-  for (const preview of [true, false]) {
-    assert.deepEqual(parseToolOpen(content(openSequence({ path: '/repo/a b.md', preview }))), { path: '/repo/a b.md', preview });
+  for (const placement of ['preview', 'current', 'new']) {
+    for (const trusted of [true, false]) {
+      const value = { path: '/repo/a b.md', in: placement, trusted, fragment: '日本語' };
+      assert.deepEqual(parseToolOpen(content(openSequence(value))), value);
+    }
   }
-  assert.deepEqual(parseToolOpen(content(openSequence({ path: 'C:\\repo\\a.md' }))), { path: 'C:\\repo\\a.md', preview: false });
+  assert.deepEqual(parseToolOpen(content(openSequence({ path: 'C:\\repo\\a.md' }))), { path: 'C:\\repo\\a.md', in: 'new', trusted: false });
 });
 
 test('parseToolOpen reads only a v1 absolute local path', () => {
   const open = payload => parseToolOpen(`open;${JSON.stringify(payload)}`);
-  assert.deepEqual(open({ v: 1, path: '/a' }), { path: '/a', preview: false });
-  assert.deepEqual(open({ v: 1, path: 'D:/a', preview: true }), { path: 'D:/a', preview: true });
+  assert.deepEqual(open({ v: 1, path: '/a' }), { path: '/a', in: 'new', trusted: false });
+  assert.deepEqual(open({ v: 1, path: 'D:/a', in: 'preview', trusted: true }), { path: 'D:/a', in: 'preview', trusted: true });
   for (const payload of [{ path: '/a' }, { v: 2, path: '/a' }, { v: 1 }, { v: 1, path: 'a/b' }, { v: 1, path: 'file:///a' },
     { v: 1, path: 'C:a' }, { v: 1, path: '/a\x07b' }, { v: 1, path: '/a\u009bb' },
-    { v: 1, path: `/${'a'.repeat(2048)}` }, { v: 1, path: '/a', preview: 'true' }]) {
+    { v: 1, path: `/${'a'.repeat(2048)}` }]) {
     assert.equal(open(payload), null, JSON.stringify(payload));
   }
   assert.equal(parseToolOpen('serve;{"v":1,"path":"/a"}'), null);
@@ -122,8 +125,12 @@ test('stateSequence rejects runtime non-boolean dirty values', () => {
   for (const dirty of ['true', 1, null, undefined]) assert.throws(() => stateSequence({ dirty }), TypeError);
 });
 
-test('openSequence rejects runtime non-boolean preview values', () => {
-  for (const preview of ['true', 1, null]) assert.throws(() => openSequence({ path: '/a', preview }), TypeError);
+test('open refuses any other placement, a non-boolean trusted, or a bad fragment, in the parser and the encoder', () => {
+  for (const extra of [{ in: 'other' }, { in: 'fresh' }, { in: null }, { in: 1 }, { trusted: 'true' }, { trusted: 1 }, { trusted: null },
+    { fragment: 3 }, { fragment: 'bad\u009b' }]) {
+    assert.equal(parseToolOpen(`open;${JSON.stringify({ v: 1, path: '/a', ...extra })}`), null, JSON.stringify(extra));
+    assert.throws(() => openSequence({ path: '/a', ...extra }), TypeError, JSON.stringify(extra));
+  }
 });
 
 test('serveSequence bounds serialized JSON after escaping a valid path', () => {
@@ -251,17 +258,6 @@ describe('serveSequence runtime re-key', () => {
     );
     assert.equal(serveSequence({ dehydrate: true }), '\x1b]367;serve;{"dehydrate":true,"v":1}\x07');
   });
-});
-
-test('navigation is additive to legacy open and cannot be a preview', () => {
-  for (const disposition of ['current', 'other']) {
-    const value = { path: '/repo/a.md', preview: false, disposition, fragment: '日本語' };
-    assert.deepEqual(parseToolOpen(content(openSequence(value))), value);
-  }
-  for (const extra of [{ disposition: 'fresh' }, { disposition: 'current', preview: true }, { fragment: 'a' }, { disposition: 'current', fragment: 'bad\u009b' }]) {
-    assert.equal(parseToolOpen(`open;${JSON.stringify({ v: 1, path: '/a', ...extra })}`), null);
-    assert.throws(() => openSequence({ path: '/a', ...extra }));
-  }
 });
 
 describe('save', () => {

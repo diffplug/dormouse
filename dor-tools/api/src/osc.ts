@@ -123,11 +123,21 @@ export function parseToolState(content: string): ToolState | null {
   return record && record.v === 1 && typeof record.dirty === 'boolean' ? { dirty: record.dirty } : null;
 }
 
+/** Where an `open` shows its target: the host's reusable preview pane, this
+ *  Tool's own pane in its place, or another pane (one already showing the
+ *  target included). */
+const TOOL_OPEN_PLACEMENTS = ['preview', 'current', 'new'] as const;
+export type ToolOpenPlacement = typeof TOOL_OPEN_PLACEMENTS[number];
+
 export interface ToolOpen {
   path: string;
-  preview: boolean;
-  /** A document link: navigate its Surface, or use ordinary open placement. */
-  disposition?: 'current' | 'other';
+  /** `new` when unstated. */
+  in: ToolOpenPlacement;
+  /** The user picked this exact file in the Tool's page, so the host opens it
+   *  without asking first; a target that came from content (a link in a
+   *  document) is not. The host cannot check it: it spares a user's own pick
+   *  a question, and bounds nothing against the Tool itself. */
+  trusted: boolean;
   /** Decoded heading, separate from the native filesystem path. */
   fragment?: string;
 }
@@ -139,10 +149,11 @@ export function validToolFragment(value: unknown): value is string {
   return typeof value === 'string' && withinBytes(value, FIELD_LIMIT) && !CONTROLS.test(value);
 }
 
-/** A disposition is `current` or `other` and never a preview; a fragment needs one. */
-function validOpenNavigation(preview: unknown, disposition: unknown, fragment: unknown): boolean {
-  if (disposition !== undefined && (preview === true || (disposition !== 'current' && disposition !== 'other'))) return false;
-  return fragment === undefined || (disposition !== undefined && validToolFragment(fragment));
+/** Each optional `open` field is absent or valid. */
+function validOpenFields(placement: unknown, trusted: unknown, fragment: unknown): boolean {
+  return (placement === undefined || TOOL_OPEN_PLACEMENTS.includes(placement as ToolOpenPlacement))
+    && (trusted === undefined || typeof trusted === 'boolean')
+    && (fragment === undefined || validToolFragment(fragment));
 }
 
 /** An absolute native path: POSIX, or a Windows drive path. Never a URL, a
@@ -152,15 +163,13 @@ export function validToolOpenPath(value: unknown): value is string {
     && (value.startsWith('/') || /^[A-Za-z]:[\\/]/.test(value)) && !CONTROLS.test(value);
 }
 
-/** Parse an `open` request; `content` is everything after `367;`. `preview`
- * defaults to false, as `dor open` does. */
+/** Parse an `open` request; `content` is everything after `367;`. An absent
+ * `in` is `new`, an absent `trusted` false; any other value refuses the whole. */
 export function parseToolOpen(content: string): ToolOpen | null {
   const record = parseToolPayload(content, 'open');
   if (!record || record.v !== 1 || !validToolOpenPath(record.path)) return null;
-  if (record.preview !== undefined && typeof record.preview !== 'boolean') return null;
-  if (!validOpenNavigation(record.preview, record.disposition, record.fragment)) return null;
-  return { path: record.path, preview: record.preview === true,
-    ...(record.disposition === undefined ? {} : { disposition: record.disposition as ToolOpen['disposition'] }),
+  if (!validOpenFields(record.in, record.trusted, record.fragment)) return null;
+  return { path: record.path, in: (record.in ?? 'new') as ToolOpenPlacement, trusted: record.trusted === true,
     ...(record.fragment === undefined ? {} : { fragment: record.fragment as string }) };
 }
 
@@ -206,15 +215,15 @@ export function stateSequence({ dirty }: ToolState): string {
   return sequence('state', { v: 1, dirty });
 }
 
-/** The `open` request a Tool writes to show `path` in the Workspace's preview
- * slot (`preview`), open it as `dor open` would, or navigate a document with
- * `disposition`. The host answers nothing. Throws on values it would ignore. */
-export function openSequence({ path, preview = false, disposition, fragment }: Omit<ToolOpen, 'preview'> & { preview?: boolean }): string {
+/** The `open` request a Tool writes to show `path` in the preview pane, in
+ * place of itself, or in another pane (`in`), `trusted` only for a file the
+ * user picked in its page. The host answers nothing. Throws on values it would
+ * ignore. */
+export function openSequence({ path, in: placement, trusted, fragment }: Pick<ToolOpen, 'path' | 'fragment'> & Partial<Pick<ToolOpen, 'in' | 'trusted'>>): string {
   if (!validToolOpenPath(path)) throw new RangeError(`not an absolute path: ${JSON.stringify(path)}`);
-  if (typeof preview !== 'boolean') throw new TypeError('preview must be a boolean');
-  if (!validOpenNavigation(preview, disposition, fragment)) throw new TypeError('invalid open disposition or fragment');
-  // JSON drops the undefined fields, keeping a plain open's legacy shape.
-  return sequence('open', { v: 1, path, preview, disposition, fragment });
+  if (!validOpenFields(placement, trusted, fragment)) throw new TypeError('invalid open placement, trusted, or fragment');
+  // JSON drops the undefined fields.
+  return sequence('open', { v: 1, path, in: placement, trusted, fragment });
 }
 
 export interface ToolDehydrate {

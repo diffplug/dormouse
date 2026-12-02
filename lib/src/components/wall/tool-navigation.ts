@@ -69,5 +69,5 @@ export function commitToolHistory(previous: ToolHistory | null, current: ToolLoc
 
 export function requestToolHistory(id: string, direction: 'back' | 'forward'): void {
   dispatchDorControlRequest({ requestId: `tool-history-${crypto.randomUUID()}`, surfaceId: id, method: SURFACE_CONTROL_METHODS.tool,
-    params: { history: direction, disposition: 'current' } }, () => {});
+    params: { history: direction, link: 'current' } }, () => {});
 }

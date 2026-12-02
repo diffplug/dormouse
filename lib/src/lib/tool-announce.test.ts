@@ -78,9 +78,9 @@ it('consumes chunked OSC 367 and forwards the announcement without a terminal re
 });
 
 it('parses an OSC 367 open as a request the host forwards, which recording ignores', () => {
-  const parsed = new TerminalProtocolParser().process(`before\x1b]367;open;${JSON.stringify({ v: 1, path: '/repo/a.md', preview: true })}\x1b\\after`);
+  const parsed = new TerminalProtocolParser().process(`before\x1b]367;open;${JSON.stringify({ v: 1, path: '/repo/a.md', in: 'preview', trusted: true })}\x1b\\after`);
   expect(parsed.visibleData).toBe('beforeafter');
-  expect(parsed.events).toEqual([{ kind: 'toolOpen', open: { path: '/repo/a.md', preview: true } }]);
+  expect(parsed.events).toEqual([{ kind: 'toolOpen', open: { path: '/repo/a.md', in: 'preview', trusted: true } }]);
   expect(collectTerminalToolEvents(parsed.events)).toEqual(parsed.events);
   expect(collectTerminalProtocolResponses(parsed.events)).toEqual([]);
   recordToolEvents('open-only', parsed.events);
