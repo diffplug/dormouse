@@ -22,7 +22,8 @@ A Tool never asks what its host supports. It sends the messages it has a use for
 | `serve` | shows the page |
 | `state`, and a `save` path | marks the pane unsaved, asks before closing it, and can ask the Tool to save |
 | `open` | opens the named file, however that host opens files |
-| `open` with a `disposition` | replaces the Tool in its own pane with the target, keeps a history, and offers Back and Forward once there is one |
+| `open` with `disposition: "current"` | replaces the Tool in its own pane with the target, keeps a history, and offers Back and Forward once there is one |
+| `open` with `disposition: "other"` | opens the target in another pane |
 
 A host may leave out only what a Tool cannot notice:
 
@@ -130,8 +131,8 @@ The JSON is `{"v": 1, "state": ...}`, the object the Tool wrote. When a link nam
 
 - **A host sends it once**, on the first load of that run. The URL it remembers for the pane, and any reload, never carries it.
 - **A Tool reads it from that first request only**, and starts from its arguments when it is absent or unreadable. A missing, malformed, or oversized state is never an error.
-- **A host drops a state whose encoded value is over 8,192 characters**, since a longer URL may be refused. The run starts from its arguments.
-- **A state of exactly `false` means nothing was kept**, and a host sends no parameter for it. A Tool can write `false` on the interrupt to say it has nothing to restore.
+- **A host sends no parameter when its encoded value is over 8,192 characters**, since a longer URL may be refused. The state and the fragment are both lost, and the run starts from its arguments.
+- **A state of exactly `false` means nothing was kept.** A host leaves `state` out for it, and sends a parameter only if a fragment remains. A Tool can write `false` on the interrupt to say it has nothing to restore.
 - **A Tool with no page gets nothing back.** It can still announce `dehydrate: true` and be stopped; it starts from its arguments.
 
 ## Not in 0.1
