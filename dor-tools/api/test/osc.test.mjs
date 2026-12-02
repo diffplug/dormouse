@@ -180,6 +180,9 @@ describe('dehydrate', () => {
     assert.throws(() => dehydrateSequence(null), TypeError);
     assert.throws(() => dehydrateSequence(undefined), TypeError);
     assert.throws(() => dehydrateSequence('x'.repeat(TOOL_PAYLOAD_LIMIT)), RangeError);
+    // Inside the payload limit, but past the parameter's once percent-encoded.
+    assert.throws(() => dehydrateSequence('\u65e5'.repeat(500)), /encoded size/);
+    assert.doesNotThrow(() => dehydrateSequence('\u65e5'.repeat(400)));
     // Falsy but present states are states.
     for (const state of [0, false, '', []]) assert.deepEqual(readDehydrated(JSON.stringify({ v: 1, state })), state);
   });
@@ -311,7 +314,7 @@ describe('rehydrateUrl', () => {
     assert.deepEqual(held(appended), JSON.parse(at));
     const over = JSON.stringify({ v: 1, state: 'a'.repeat(REHYDRATE_PARAM_LIMIT - 39) });
     assert.equal(rehydrateUrl('http://127.0.0.1:5/x', { payload: over }), 'http://127.0.0.1:5/x');
-    assert.equal(REHYDRATE_PARAM_LIMIT, 8192);
+    assert.equal(REHYDRATE_PARAM_LIMIT, 4096);
   });
   test('leaves the URL alone when it holds nothing usable', () => {
     for (const held of [{}, { payload: 'not json' }, { payload: '[1]' }, { payload: '{"v":1,"state":false}' }]) {

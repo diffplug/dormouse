@@ -246,6 +246,8 @@ function dehydratedState(content: string): unknown {
  * and the Tool then restarts from its args alone. */
 export function dehydrateSequence(state: unknown): string {
   if (state === undefined || state === null) throw new TypeError('dehydrate state must be a JSON value other than null');
+  // The host hands it back in a URL and drops one that encodes past its limit.
+  if (rehydrateValue({ v: 1, state }).length > REHYDRATE_PARAM_LIMIT) throw new RangeError('dehydrate state exceeds its encoded size limit');
   return sequence('dehydrate', { v: 1, state }, escapeC1);
 }
 
@@ -267,9 +269,10 @@ export function readDehydrated<T = unknown>(value: string | null | undefined): T
  *  when it holds a state for that run. */
 export const REHYDRATE_PARAM = 'rehydrate';
 /** The longest encoded `REHYDRATE_PARAM` value a host appends: past it the run
- *  starts from its arguments, as a request line near Node's 16 KiB header
- *  limit is refused. */
-export const REHYDRATE_PARAM_LIMIT = 8192;
+ *  starts from its arguments. It keeps the request line, beside a path at its
+ *  own limit, inside the 8 KB a server commonly allows one. */
+export const REHYDRATE_PARAM_LIMIT = 4096;
+const rehydrateValue = (record: object): string => encodeURIComponent(JSON.stringify(record));
 
 /** What a host opens for the first load of a run it holds a state for: `url`
  *  with `REHYDRATE_PARAM` carrying the JSON `{"v":1,"state":…}` (the
@@ -283,7 +286,7 @@ export function rehydrateUrl(url: string, { payload, fragment }: { payload?: str
   try { const parsed: unknown = payload === undefined ? null : JSON.parse(payload); if (isRecord(parsed) && parsed.state !== false) record = parsed; } catch { /* none */ }
   if (!record && fragment === undefined) return url;
   record ??= { v: 1 };
-  const value = encodeURIComponent(JSON.stringify({ ...record, ...fragment !== undefined && { fragment } }));
+  const value = rehydrateValue({ ...record, ...fragment !== undefined && { fragment } });
   if (value.length > REHYDRATE_PARAM_LIMIT) return url;
   const target = new URL(url);
   target.search = `${target.search ? `${target.search}&` : '?'}${REHYDRATE_PARAM}=${value}`;
