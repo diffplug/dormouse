@@ -1,6 +1,6 @@
 # The Dor Tool protocol
 
-> **Status: draft for 0.1.** This describes the protocol as 0.1 will publish it. One part is not in `main` yet: the `rehydrate` URL parameter, which replaces an environment variable and a command (#1995).
+> **Status: draft for 0.1.** This is the protocol as Dormouse implements it today. It is not published yet and may change before it is.
 
 A **Dor Tool** is a command that runs in a terminal and serves a page. A **host** is a terminal that runs the command and shows its page in the same pane. [Dormouse](https://dormouse.sh) is the first host. This document is what a second host, or a Tool written without this repository's packages, needs to agree on.
 
@@ -94,7 +94,7 @@ A `disposition` never combines with `preview`. The Tool gets no answer.
 {"v": 1, "state": {"tab": "open", "scroll": 1240}}
 ```
 
-A small state the Tool writes just before it exits on the host's interrupt. `state` is any JSON value except `null`, and means nothing to the host. A host keeps only a payload written after its own interrupt, and hands it back unread.
+A small state the Tool writes just before it exits on the host's interrupt. `state` is any JSON value except `null`, and means nothing to the host, with one exception: `false` says nothing was kept. A host keeps only a payload written after its own interrupt, and hands it back unread.
 
 ## Saving
 
