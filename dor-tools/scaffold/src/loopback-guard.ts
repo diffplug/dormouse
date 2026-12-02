@@ -8,7 +8,8 @@ const sha256 = (value: string) => createHash('sha256').update(value).digest();
  * each request. Host and Origin checks also reject rebinding and foreign scripts.
  * See docs/specs/security-local.md -> Local-file viewer. The Host/Origin rule is
  * the one `lib/src/host/loopback-guard.ts` states for every loopback listener;
- * `dor` cannot import `lib`, so it is restated here with case-insensitive Host comparison.
+ * `dor-tools` builds with nothing from outside its folder, so it is restated here with
+ * case-insensitive Host comparison.
  *
  * `post` admits the built-in viewers' POST routes (the folder's select/activate, the
  * editors' save/state/save-poll, the Markdown editor's image/rename), only with an
