@@ -7,10 +7,11 @@ import { placeTerminalContext, type ContextSide } from '../components/wall/termi
 import { TerminalContextView } from '../components/wall/TerminalContextView';
 import { contextHostStyle } from '../components/wall/TerminalContextOverlay';
 import type { ContextMode } from '../components/wall/wall-context';
+import type { ProgramRecord } from '../lib/program-status';
 
 // Sample terminal output with the shared context presentation.
 // Local state switches fixtures and opens visual detail treatments.
-type Scenario = 'fresh' | 'noPorts' | 'userInput' | 'editor' | 'differentDirectory' | 'multiplePorts' | 'notification' | 'exited' | 'scanFailed' | 'launchPending' | 'launchFailed';
+type Scenario = 'fresh' | 'noPorts' | 'userInput' | 'editor' | 'differentDirectory' | 'multiplePorts' | 'notification' | 'exited' | 'scanFailed' | 'launchPending' | 'launchFailed' | 'programStatus';
 const SCENARIOS: { id: Scenario; label: string }[] = [
   { id: 'fresh', label: 'Common case' },
   { id: 'noPorts', label: 'No ports' },
@@ -19,12 +20,22 @@ const SCENARIOS: { id: Scenario; label: string }[] = [
   { id: 'differentDirectory', label: 'Different directory' },
   { id: 'multiplePorts', label: 'Multiple ports' },
   { id: 'notification', label: 'Notification' },
+  { id: 'programStatus', label: 'Program status' },
   { id: 'exited', label: 'Aux exited' },
   { id: 'scanFailed', label: 'Scan failed' },
   { id: 'launchPending', label: 'Opening browser' },
   { id: 'launchFailed', label: 'Browser launch failed' },
 ];
 const PARENT_DIR = '~/projects/dormouse';
+const BLOCKED_MSG = 'approve Bash: pnpm test';
+const record = (fields: Partial<ProgramRecord> & Pick<ProgramRecord, 'id' | 'state'>): ProgramRecord =>
+  ({ kind: null, progress: null, app: null, title: null, msg: null, ...fields });
+/** An agent blocked at its root while a background shell and a subagent work, one giving a percentage. */
+const PROGRAM_RECORDS = [
+  record({ id: '', state: 'blocked', kind: 'permission', msg: BLOCKED_MSG }),
+  record({ id: 'shell-1', state: 'working', title: 'Run the test suite', progress: 40 }),
+  record({ id: 'agent-1', state: 'working', app: 'subagent', title: 'Survey the alert specs' }),
+];
 const AUX_DIR = '~/projects/dormouse-fix';
 
 function Prompt({ children, directory = PARENT_DIR }: { children?: ReactNode; directory?: string }) {
@@ -85,12 +96,12 @@ function TerminalOutput({ scenario }: { scenario: Scenario }) {
   return <Prompt><Cursor /></Prompt>;
 }
 
-function ContextPrototype({ scenario, initialMode, initialDetail = null, paneWidth, paneHeight, bothProviders = false, shortcuts = false }: { shortcuts?: boolean; bothProviders?: boolean; scenario: Scenario; initialMode: ContextMode; initialDetail?: 'title' | 'reset' | null; paneWidth: number; paneHeight: number }) {
+/** `tool`: a Tool's own terminal in place of an aux terminal, with its improve prompt. */
+function ContextPrototype({ scenario, initialMode, initialDetail = null, paneWidth, paneHeight, bothProviders = false, shortcuts = false, tool = false }: { shortcuts?: boolean; bothProviders?: boolean; tool?: boolean; scenario: Scenario; initialMode: ContextMode; initialDetail?: 'title' | 'reset' | null; paneWidth: number; paneHeight: number }) {
   const [side, setSide] = useState<ContextSide | undefined>();
   const [mode, setMode] = useState(initialMode);
   const bounds = { x: 0, y: 0, width: paneWidth, height: paneHeight };
   const placement = placeTerminalContext(bounds, bounds, false, side);
-  const [watching, setWatching] = useState(false);
   const [todo, setTodo] = useState(scenario === 'notification');
   const ports = (scenario === 'multiplePorts' ? [5173, 6006, 9229] : [5173]).map(port => ({ port, host: 'localhost', url: `http://localhost:${port}/`, processName: port === 5173 ? 'vite' : port === 6006 ? 'storybook' : 'node inspector' }));
   return <div className="relative overflow-hidden rounded-lg bg-terminal-bg font-mono text-sm text-terminal-fg" style={{ width: paneWidth, height: paneHeight }}>
@@ -98,23 +109,26 @@ function ContextPrototype({ scenario, initialMode, initialDetail = null, paneWid
     <pre className="m-0 p-3 leading-6 text-muted">{'~/projects/dormouse ❯ pnpm dev\n\n  VITE ready\n  ➜  Local: http://localhost:5173/'}</pre>
     <div className="absolute flex flex-col" style={contextHostStyle(placement, mode)}>
       <TerminalContextView mode={mode} onModeChange={setMode} shortcuts={shortcuts} placement={{ ...placement, onChange: setSide }} surfaceId="surface:3" cwd={PARENT_DIR} auxCwd={AUX_DIR} mismatch={scenario === 'differentDirectory'}
+        {...tool && { terminalRole: 'tool', runningCommand: 'pnpm dev', onImprove: () => {} }}
         titleSources={[{ source: 'User override', value: 'Not set' }, { source: 'OSC 2', value: 'pnpm dev', note: 'Used' }, { source: 'OSC 0', value: 'zsh', note: 'Not used' }, { source: 'Command', value: 'pnpm dev', note: 'Fallback' }]}
         scan={scenario === 'scanFailed' ? { status: 'failed' } : { status: 'loaded', entries: scenario === 'noPorts' ? [] : ports }}
-        watchRule="pnpm" watching={watching} todo={todo} notification={scenario === 'notification' ? { title: 'Tests complete', body: '341 passed, 0 failed' } : null}
+        todo={todo} notification={scenario === 'notification' ? { title: 'Tests complete', body: '341 passed, 0 failed' }
+          : scenario === 'programStatus' ? { title: null, body: BLOCKED_MSG, status: { state: 'blocked', kind: 'permission' } } : null}
+        records={scenario === 'programStatus' ? PROGRAM_RECORDS : []} commandTitle="claude"
         exited={scenario === 'exited'}
-        explorerLabel="Reveal in Finder" canExplore browserProviders={bothProviders ? ['agent-browser', 'playwright'] : ['agent-browser']} canIframe initialDetail={initialDetail}
+        explorerLabel="Reveal in Finder" canExplore offered={['agent-browser-screencast', 'agent-browser-popout', ...bothProviders ? ['playwright-screencast', 'playwright-popout'] as const : [], 'iframe']} initialDetail={initialDetail}
         onClose={() => {}} onCopyId={() => {}} onCopyPath={() => {}} onExplore={() => {}} onPort={() => {
           if (scenario === 'launchPending') return new Promise<void>(() => {});
           if (scenario === 'launchFailed') throw new Error("agent-browser binary not found ('agent-browser' was not found)");
         }}
-        onWatch={() => setWatching(!watching)} onTodo={() => setTodo(!todo)} onReset={async () => {}} onPromote={async () => {}}>
+        onTodo={() => setTodo(!todo)} onReset={async () => {}} onPromote={async () => {}}>
         <div className="h-full overflow-auto px-3 py-2" style={{ fontSize: 13, lineHeight: '20px', whiteSpace: 'pre-wrap' }}><TerminalOutput scenario={scenario} /></div>
       </TerminalContextView>
     </div>
   </div>;
 }
 
-function TerminalContextStory({ initialScenario = 'fresh', initialMode = 'properties', initialDetail = null, paneWidth = 900, paneHeight = 680, bothProviders = false, shortcuts = false }: { shortcuts?: boolean; bothProviders?: boolean; initialScenario?: Scenario; initialMode?: ContextMode; initialDetail?: 'title' | 'reset' | null; paneWidth?: number; paneHeight?: number }) {
+function TerminalContextStory({ initialScenario = 'fresh', initialMode = 'properties', initialDetail = null, paneWidth = 900, paneHeight = 680, bothProviders = false, shortcuts = false, tool = false }: { shortcuts?: boolean; bothProviders?: boolean; tool?: boolean; initialScenario?: Scenario; initialMode?: ContextMode; initialDetail?: 'title' | 'reset' | null; paneWidth?: number; paneHeight?: number }) {
   const [scenario, setScenario] = useState(initialScenario);
   return <main className="min-h-screen bg-app-bg p-5 font-mono text-sm text-foreground">
     <div className="mb-3 w-[900px]">
@@ -123,12 +137,12 @@ function TerminalContextStory({ initialScenario = 'fresh', initialMode = 'proper
         {SCENARIOS.map(item => <button key={item.id} type="button" aria-pressed={scenario === item.id} onClick={() => setScenario(item.id)} className={`rounded px-2 py-1 ${scenario === item.id ? 'bg-header-active-bg text-header-active-fg' : 'text-muted hover:bg-foreground/10'}`}>{item.label}</button>)}
       </div>
     </div>
-    <ContextPrototype key={scenario} shortcuts={shortcuts} bothProviders={bothProviders} scenario={scenario} initialMode={initialMode} initialDetail={initialDetail} paneWidth={paneWidth} paneHeight={paneHeight} />
+    <ContextPrototype key={scenario} shortcuts={shortcuts} bothProviders={bothProviders} tool={tool} scenario={scenario} initialMode={initialMode} initialDetail={initialDetail} paneWidth={paneWidth} paneHeight={paneHeight} />
   </main>;
 }
 
 const meta = {
-  title: 'Prototypes/Terminal context',
+  title: 'Components/Terminal context',
   component: TerminalContextStory,
   parameters: { layout: 'fullscreen' },
   args: { initialScenario: 'fresh' },
@@ -155,15 +169,17 @@ const meta = {
       }
     }
     // These snapshots must actually expose the state named in the story.
-    if (['noPorts', 'multiplePorts', 'notification', 'scanFailed'].includes(args.initialScenario ?? 'fresh')) {
-      const target = args.initialScenario === 'notification' ? within(canvasElement).getByText('Tests complete', { exact: true }) : canvasElement.querySelector<HTMLElement>('[data-context-ports]')!;
+    if (['noPorts', 'multiplePorts', 'notification', 'scanFailed', 'programStatus'].includes(args.initialScenario ?? 'fresh')) {
+      const target = args.initialScenario === 'notification' ? within(canvasElement).getByText('Tests complete', { exact: true })
+        : args.initialScenario === 'programStatus' ? canvasElement.querySelector<HTMLElement>('[data-context-status]')!
+          : canvasElement.querySelector<HTMLElement>('[data-context-ports]')!;
       target.scrollIntoView({ block: 'nearest' });
       await expect(target).toBeVisible();
     }
     const panel = canvasElement.querySelector<HTMLElement>('[data-terminal-context]')!;
     const bounds = panel.getBoundingClientRect();
     // The header, Dir, Ports, notification, and aux header rows each stay on one line at every width.
-    for (const row of panel.querySelectorAll<HTMLElement>('[data-context-title], [data-context-dir], [data-context-ports], [data-context-notification], [data-context-aux-bar]')) {
+    for (const row of panel.querySelectorAll<HTMLElement>('[data-context-title], [data-context-dir], [data-context-ports], [data-context-notification], [data-context-status] [role="listitem"], [data-context-aux-bar]')) {
       expect(row.getBoundingClientRect().height).toBeLessThanOrEqual(28);
       expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth);
     }
@@ -200,6 +216,8 @@ export const NoPorts: Story = { args: { initialScenario: 'noPorts' } };
 export const DifferentDirectory: Story = { args: { initialScenario: 'differentDirectory', initialMode: 'aux' } };
 export const MultiplePorts: Story = { args: { initialScenario: 'multiplePorts' } };
 export const Notification: Story = { args: { initialScenario: 'notification' } };
+export const ProgramStatus: Story = { args: { initialScenario: 'programStatus' } };
+export const ProgramStatusNarrow: Story = { args: { initialScenario: 'programStatus', paneWidth: 380, paneHeight: 520 } };
 export const AuxExited: Story = { args: { initialScenario: 'exited', initialMode: 'aux' } };
 export const PortScanFailed: Story = { args: { initialScenario: 'scanFailed' } };
 export const TitleSources: Story = { args: { initialDetail: 'title' } };
@@ -216,6 +234,10 @@ export const OpeningBrowser: Story = { args: { initialScenario: 'launchPending',
 export const BrowserLaunchFailed: Story = { args: { initialScenario: 'launchFailed', paneWidth: 480, paneHeight: 520 } };
 
 export const BrowserProviders: Story = { args: { bothProviders: true, paneWidth: 900, paneHeight: 900 } };
+
+export const ToolContext: Story = { args: { tool: true } };
+export const NarrowToolContext: Story = { args: { tool: true, paneWidth: 380, paneHeight: 520 } };
+export const MinimumWidthToolContext: Story = { args: { tool: true, paneWidth: 280, paneHeight: 620 } };
 
 /** Opened from a command key, every control carries its key. */
 export const KeyboardShortcuts: Story = { args: { shortcuts: true, initialScenario: 'multiplePorts' } };

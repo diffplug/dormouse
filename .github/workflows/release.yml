@@ -105,10 +105,17 @@ jobs:
 
       - name: Copy NSIS plugin for artifact upload (Windows)
         if: matrix.target == 'x86_64-pc-windows-msvc'
+        # The bundler caches it per version (NSIS-plugins/<name>-<version>/),
+        # so match the version rather than pin it here.
         run: |
+          shopt -s nullglob
+          dlls=("$LOCALAPPDATA"/tauri/NSIS-plugins/nsis_tauri_utils-*/Plugins/x86-unicode/nsis_tauri_utils.dll)
+          if (( ${#dlls[@]} != 1 )); then
+            echo "Expected one cached nsis_tauri_utils.dll, found ${#dlls[@]}: ${dlls[*]}" >&2
+            exit 1
+          fi
           mkdir -p standalone/src-tauri/target/${{ matrix.target }}/release/nsis/x64/plugins
-          cp "$LOCALAPPDATA/tauri/NSIS/Plugins/x86-unicode/additional/nsis_tauri_utils.dll" \
-             standalone/src-tauri/target/${{ matrix.target }}/release/nsis/x64/plugins/
+          cp "${dlls[0]}" standalone/src-tauri/target/${{ matrix.target }}/release/nsis/x64/plugins/
         shell: bash
 
       - name: Generate artifact manifest

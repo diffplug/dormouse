@@ -47,6 +47,13 @@ describe('TerminalProtocolParser', () => {
     ]);
   });
 
+  it('drops direction controls from OSC 9 and OSC 777 text', () => {
+    expect(new TerminalProtocolParser().process('\x1b]777;notify;⁦T⁩;run ‮gnp.exe‬\x07').events).toEqual([
+      { kind: 'notification', notification: { source: 'OSC 777', title: 'T', body: 'run gnp.exe' } },
+    ]);
+    expect(new TerminalProtocolParser().process('\x1b]9;‏\x07').events).toEqual([]);
+  });
+
   it('does not add terminal bell detail for the BEL terminator of a supported OSC notification', () => {
     const parser = new TerminalProtocolParser();
     const result = parser.process('\x1b]9;Build finished\x07');
@@ -1022,3 +1029,165 @@ function reduceSemanticEvents(events: TerminalSemanticEvent[]) {
   }
   return state;
 }
+
+describe('OSC 7577', () => {
+  const parse = (text: string) => new TerminalProtocolParser().process(text);
+
+  it('surfaces the body unverified and consumes the sequence', () => {
+    const result = parse('a\x1b]7577;pid=1:time=2:clear=1:mac=00\x07b');
+    expect(result.visibleData).toBe('ab');
+    expect(result.events).toEqual([{ kind: 'programResume', body: 'pid=1:time=2:clear=1:mac=00' }]);
+  });
+
+  it('consumes an empty or oversized report without an event', () => {
+    expect(parse('a\x1b]7577\x1b\\b')).toMatchObject({ visibleData: 'ab', events: [] });
+    expect(parse(`a\x1b]7577;${'x'.repeat(4097)}\x1b\\b`)).toMatchObject({ visibleData: 'ab', events: [] });
+  });
+});
+
+describe('OSC 7501', () => {
+  const b64 = (text: string) => Buffer.from(text, 'utf8').toString('base64');
+  const report = (body: string, st = '\x1b\\') => new TerminalProtocolParser().process(`a\x1b]7501;${body}${st}b`);
+  const root = { id: '', state: 'working', kind: null, progress: null, app: null, title: null, msg: null };
+
+  it('parses a root report and consumes it, under either ST', () => {
+    for (const st of ['\x1b\\', '\x07']) {
+      const result = report(`state=blocked:kind=permission:progress=10:app=claude-code:msg=${b64('approve Bash: touch hello.txt')}`, st);
+      expect(result.visibleData).toBe('ab');
+      expect(result.events).toEqual([{
+        kind: 'programStatus',
+        report: { op: 'set', record: { ...root, state: 'blocked', kind: 'permission', progress: 10, app: 'claude-code', msg: 'approve Bash: touch hello.txt' } },
+      }]);
+    }
+  });
+
+  it('parses a child report, trimming whitespace and letting a repeated key win last', () => {
+    expect(report(` state = done : id=build/test : title=${b64('Unit tests')} : state=working `).events).toEqual([{
+      kind: 'programStatus', report: { op: 'set', record: { ...root, id: 'build/test', title: 'Unit tests' } },
+    }]);
+  });
+
+  it('keeps kind only with blocked and progress only with working or blocked', () => {
+    expect(report('state=done:kind=permission:progress=50').events).toEqual([
+      { kind: 'programStatus', report: { op: 'set', record: { ...root, state: 'done' } } },
+    ]);
+    expect(report('state=blocked:kind=unknown:progress=101:app=bad!').events).toEqual([
+      { kind: 'programStatus', report: { op: 'set', record: { ...root, state: 'blocked' } } },
+    ]);
+  });
+
+  it('accepts unpadded base64', () => {
+    expect(report(`state=working:msg=${b64('hi').replace(/=+$/, '')}`).events).toEqual([
+      { kind: 'programStatus', report: { op: 'set', record: { ...root, msg: 'hi' } } },
+    ]);
+  });
+
+  it('skips a malformed pair and ignores unknown keys', () => {
+    expect(report('state=working:noequals:=x:Bad=1:app=a b:future=1').events).toEqual([
+      { kind: 'programStatus', report: { op: 'set', record: root } },
+    ]);
+  });
+
+  it.each([
+    ['no state', 'app=claude'],
+    ['an unknown state', 'state=sleeping'],
+    ['an id off its grammar', 'state=working:id=a//b'],
+    ['an empty id', 'state=working:id='],
+    ['an id pair malformed as a pair', 'state=working:id=a b'],
+    ['an id segment over 32 bytes', `state=working:id=${'a'.repeat(33)}`],
+    ['an id over 8 levels', `state=working:id=${Array(9).fill('a').join('/')}`],
+    ['an id over 128 bytes', `state=working:id=${Array(5).fill('a'.repeat(30)).join('/')}`],
+    ['a key over 16 bytes', `state=working:${'k'.repeat(17)}=1`],
+    ['an app over 32 bytes', `state=working:app=${'a'.repeat(33)}`],
+    ['invalid base64', 'state=working:msg=a-b_'],
+    ['a misplaced pad', 'state=working:msg=QQ='],
+    ['invalid UTF-8', `state=working:msg=${Buffer.from([0xc3, 0x28]).toString('base64')}`],
+    ['a newline in decoded text', `state=working:msg=${b64('one\ntwo')}`],
+    ['a tab in decoded text', `state=working:title=${b64('a\tb')}`],
+    ['a C1 control in decoded text', `state=done:msg=${b64('a\u0085b')}`],
+    ['DEL in decoded text', `state=clear:msg=${b64('a\x7f')}`],
+    ['a title over 192 decoded bytes', `state=working:title=${b64('é'.repeat(97))}`],
+    ['a msg over 2048 decoded bytes', `state=working:msg=${b64('m'.repeat(2049))}`],
+    ['a sequence over 4096 bytes', `state=working:msg=${b64('m'.repeat(2048))}:pad=${'x'.repeat(1400)}`],
+    ['an over-limit title before the one that wins', `state=working:title=${b64('é'.repeat(97))}:title=${b64('ok')}`],
+    ['bad base64 in a msg before the one that wins', `state=working:msg=a-b_:msg=${b64('ok')}`],
+    ['an over-limit app before the one that wins', `state=working:app=${'a'.repeat(33)}:app=a`],
+    ['an id off its grammar before the one that wins', `state=working:id=a//b:id=a`],
+  ])('refuses or ignores a report with %s', (_label, body) => {
+    const result = report(body);
+    expect(result.events).toEqual([]);
+    expect(result.visibleData).toBe('ab');
+  });
+
+  it('takes the largest legal free text, keeping 256 code points of it', () => {
+    expect(report(`state=working:title=${b64('t'.repeat(192))}:msg=${b64('😀'.repeat(512))}`).events).toEqual([{
+      kind: 'programStatus', report: { op: 'set', record: { ...root, title: 't'.repeat(192), msg: '😀'.repeat(256) } },
+    }]);
+  });
+
+  it('drops direction controls from kept text', () => {
+    expect(report(`state=blocked:msg=${b64('approve ‮gnp.exe‬')}:title=${b64('⁧‏؜‎‪')}`).events).toEqual([{
+      kind: 'programStatus', report: { op: 'set', record: { ...root, state: 'blocked', msg: 'approve gnp.exe' } },
+    }]);
+  });
+
+  it('checks the sequence limit before anything else, so an oversized padded probe or report costs nothing', () => {
+    expect(report(`${' '.repeat(4096)}?`).events).toEqual([]);
+    const started = performance.now();
+    expect(report(`state=idle${' \t'.repeat(32 * 1024)}x`).events).toEqual([]);
+    expect(performance.now() - started).toBeLessThan(100);
+  });
+
+  it('clears a subtree with an id and every record without one', () => {
+    expect(report('state=clear:id=build').events).toEqual([{ kind: 'programStatus', report: { op: 'clear', id: 'build' } }]);
+    expect(report('state=clear').events).toEqual([{ kind: 'programStatus', report: { op: 'clearAll' } }]);
+  });
+
+  it('answers the probe with a reply holding nothing from the program', () => {
+    for (const st of ['\x1b\\', '\x07']) {
+      const result = report('?', st);
+      expect(result.visibleData).toBe('ab');
+      expect(collectTerminalProtocolResponses(result.events)).toEqual([
+        '\x1b]7501;?:states=idle,working,done,blocked,error:kinds=permission,question,auth\x1b\\',
+      ]);
+    }
+  });
+
+  it('assembles a report split across reads', () => {
+    const parser = new TerminalProtocolParser();
+    const whole = `\x1b]7501;state=working:id=sub:msg=${b64('Syncing photos')}\x1b\\`;
+    const events = [];
+    let visible = '';
+    for (const piece of [whole.slice(0, 1), whole.slice(1, 4), whole.slice(4, 20), whole.slice(20, -1), whole.slice(-1)]) {
+      const result = parser.process(piece);
+      events.push(...result.events);
+      visible += result.visibleData;
+    }
+    expect(visible).toBe('');
+    expect(events).toEqual([{ kind: 'programStatus', report: { op: 'set', record: { ...root, id: 'sub', msg: 'Syncing photos' } } }]);
+  });
+
+  it('never offers a program title as a pane-title candidate', () => {
+    expect(collectTerminalSemanticEvents(report(`state=working:title=${b64('Agent')}`).events)).toEqual([]);
+  });
+
+  it('surfaces RIS in ground text, whole or split, and leaves it for xterm.js', () => {
+    const parser = new TerminalProtocolParser();
+    const whole = parser.process('x\x1bcy');
+    expect(whole.visibleData).toBe('x\x1bcy');
+    expect(whole.events).toEqual([{ kind: 'terminalReset' }]);
+    expect(parser.process('x\x1b').events).toEqual([]);
+    const split = parser.process('cy');
+    expect(split.visibleData).toBe('\x1bcy');
+    expect(split.events).toEqual([{ kind: 'terminalReset' }]);
+    // Inside a string control the same bytes are payload.
+    expect(parser.process('\x1bP\x9bc\x1b\\').events).toEqual([]);
+  });
+
+  it('notes bells and RIS in stream order, keeping the batch\'s last bell', () => {
+    expect(new TerminalProtocolParser().process('\x07\x1bc\x07x').events).toEqual([
+      { kind: 'terminalReset' },
+      { kind: 'notification', notification: { source: 'BEL', title: 'Terminal bell', body: null } },
+    ]);
+  });
+});

@@ -1,6 +1,7 @@
 import { getToolDirty, resetToolDirty } from '../tool-dirty-store';
 import { getToolAnnounce, resetToolAnnounces } from '../tool-announce-store';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { TOOL_SAVE_TIMEOUT_MS } from './tool-types';
 import { openPortRequestTimeoutMs, SURFACE_ID_RESERVE_WAIT_MS, TERMINAL_CONTEXT_CHILD_TIMEOUT_MS, TERMINAL_CONTEXT_TIMEOUT_MS, type PlatformAdapter } from './types';
 import { hostShown, setHostShown } from '../host-shown';
 import { registry, type TerminalEntry } from '../terminal-store';
@@ -196,16 +197,16 @@ describe('VSCodeAdapter PTY exit handling', () => {
     const states: unknown[] = [];
     adapter.onAlertState((detail) => void states.push(detail));
 
-    const handle = adapter.alertAwait('pane-1', { until: 'quiet', timeoutMs: 600_000 });
+    const handle = adapter.alertAwait('pane-1', { until: 'rest', timeoutMs: 600_000 });
     const [request] = postMessage.mock.calls[0] as [{ type: string; command: { op: string; awaitId: string } }];
-    expect(request).toMatchObject({ type: 'alert:command', command: { op: 'await', id: 'pane-1', until: 'quiet' } });
+    expect(request).toMatchObject({ type: 'alert:command', command: { op: 'await', id: 'pane-1', until: 'rest' } });
 
     windowTarget.dispatchEvent(hostMessage({
       type: 'alert:awaitResult',
       awaitId: request.command.awaitId,
-      outcome: { kind: 'resolved', cause: 'quiet', waitedMs: 12_345 },
+      outcome: { kind: 'resolved', cause: 'done', waitedMs: 12_345 },
     }));
-    expect(await handle.promise).toEqual({ kind: 'resolved', cause: 'quiet', waitedMs: 12_345 });
+    expect(await handle.promise).toEqual({ kind: 'resolved', cause: 'done', waitedMs: 12_345 });
 
     // Handed over without the envelope: neither the type nor the host token.
     windowTarget.dispatchEvent(hostMessage({ type: 'alert:state', id: 'pane-1', status: 'ALERT_RINGING', todo: true }));
@@ -527,6 +528,18 @@ describe('VSCodeAdapter browser requests', () => {
       await vi.advanceTimersByTimeAsync(1);
       expect(settled).toEqual({ ok: false, error: expect.stringMatching(/timed out/) });
     }
+  });
+
+  it('carries a Tool save request out as tool:save and settles on tool:saved', async () => {
+    const adapter = new VSCodeAdapter();
+    vi.useFakeTimers();
+    const request = { id: 'surface:1', port: 5173, path: '/tok/save' };
+    const saving = adapter.saveTool(request);
+    const sent = postMessage.mock.calls.map(([message]) => message).find((message) => message.type === 'tool:save');
+    expect(sent.request).toEqual(request);
+    await vi.advanceTimersByTimeAsync(openPortRequestTimeoutMs(1) + TOOL_SAVE_TIMEOUT_MS);
+    windowTarget.dispatchEvent(hostMessage({ type: 'tool:saved', requestId: sent.requestId, result: { saved: true } }));
+    expect(await saving).toEqual({ saved: true });
   });
 
   it('carries the typed request out and keeps everything the host answers with', async () => {

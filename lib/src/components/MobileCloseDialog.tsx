@@ -7,8 +7,6 @@ export type MobileCloseDialogState =
   | {
       kind: 'unsaved';
       labels: readonly string[];
-      saving?: boolean;
-      error?: string;
       onSave: () => void;
       onDiscard: () => void;
       onCancel: () => void;
@@ -69,11 +67,10 @@ function DialogBody({ state, firstButton }: { state: MobileCloseDialogState; fir
           <ul className="mt-2 break-words text-xs">
             {state.labels.map((label) => <li key={label}>{label}</li>)}
           </ul>
-          {state.error ? <p role="alert" className="mt-2 text-xs text-error">{state.error}</p> : null}
           <div className="mt-3 grid grid-cols-3 gap-2">
-            <button ref={firstButton} type="button" disabled={state.saving} onClick={state.onCancel} className={modalActionButton({ class: 'min-h-10' })}>Cancel</button>
-            <button type="button" disabled={state.saving} onClick={state.onDiscard} className={modalActionButton({ class: 'min-h-10' })}>Discard</button>
-            <button type="button" disabled={state.saving} onClick={state.onSave} className={modalActionButton({ tone: 'primary', class: 'min-h-10' })}>{state.saving ? 'Saving…' : 'Save'}</button>
+            <button ref={firstButton} type="button" onClick={state.onCancel} className={modalActionButton({ class: 'min-h-10' })}>Cancel</button>
+            <button type="button" onClick={state.onDiscard} className={modalActionButton({ class: 'min-h-10' })}>Discard</button>
+            <button type="button" onClick={state.onSave} className={modalActionButton({ tone: 'primary', class: 'min-h-10' })}>Save</button>
           </div>
         </>
       );

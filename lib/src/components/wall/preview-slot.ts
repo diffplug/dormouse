@@ -114,9 +114,10 @@ export function retargetToolLeaf(
   clearHoldLapse(id);
   const meta = lath.getMeta(id);
   if (!meta) return;
-  // A failed navigation's banner was about the document being replaced.
+  // A failed navigation's banner was about the document being replaced, and
+  // a held rehydrate about the run being retired.
   const kept = Object.fromEntries(Object.entries(meta.params ?? {})
-    .filter(([name]) => !TOOL_IDENTITY_PARAMS.has(name) && name !== 'toolNavigationError'));
+    .filter(([name]) => !TOOL_IDENTITY_PARAMS.has(name) && name !== 'toolNavigationError' && name !== 'toolRehydrate'));
   const next = becomeToolMeta(meta, tool.title, { ...kept, ...tool.identity });
   if (pin) pin(id, next);
   else lath.store.setMeta(id, next);

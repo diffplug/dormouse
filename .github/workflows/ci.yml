@@ -58,6 +58,13 @@ jobs:
             exit 1
           fi
 
+      # A deprecated package the lockfile resolves, or one that does not support
+      # the pinned Node.js or this platform. Read from the lockfile, not the
+      # registry, so the result changes only with the commit. Known
+      # deprecations only a dependency can drop are allowlisted in the script.
+      - name: No unexpected deprecated or unsupported packages
+        run: node scripts/pnpm-audit-health.mjs
+
       # zsh is not on the ubuntu runner image, and it is the default shell on
       # macOS — our primary platform. Without it, `standalone/sidecar`'s
       # shell-integration suite silently covered only bash, which is half of
@@ -587,8 +594,8 @@ jobs:
         if: runner.os == 'Windows'
         shell: bash
         run: |
-          pnpm --filter dor-lib-common --filter dor-tools-builtin --filter dor run build
-          node --test --test-name-pattern="reads the target of agent-browser, npm cmd-shim and pnpm shims" --test-name-pattern="a \.cmd shim started in a UNC cwd" --test-name-pattern="on a case-insensitive volume" --test-name-pattern="Windows saves preserve" --test-name-pattern="a native replacement sharing failure" --test-name-pattern="already carries an extension as itself" --test-name-pattern="a WSL caller" dor-lib-common/test/spawn.test.mjs dor-lib-common/test/local-path.test.mjs dor-tools-builtin/test/editable-file.test.mjs dor-tools-builtin/test/atomic-save.test.mjs dor/test/cli-output.test.mjs dor/test/wsl-paths.test.mjs
+          pnpm --filter dor-lib-common --filter @dor-tools/scaffold --filter @dor-tools/suite --filter dor run build
+          node --test --test-name-pattern="reads the target of agent-browser, npm cmd-shim and pnpm shims" --test-name-pattern="a \.cmd shim started in a UNC cwd" --test-name-pattern="on a case-insensitive volume" --test-name-pattern="Windows saves preserve" --test-name-pattern="a native replacement sharing failure" --test-name-pattern="already carries an extension as itself" --test-name-pattern="a WSL caller" dor-lib-common/test/spawn.test.mjs dor-lib-common/test/local-path.test.mjs dor-tools/scaffold/test/local-path.test.mjs dor-tools/suite/test/editable-file.test.mjs dor-tools/suite/test/atomic-save.test.mjs dor/test/cli-output.test.mjs dor/test/wsl-paths.test.mjs
 
       # The macOS installer's `owner_only` meets a real BSD `stat` only here.
       - name: Installer helper tests

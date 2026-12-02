@@ -396,7 +396,7 @@ describe('RemoteControlSection', () => {
 
     expect(text()).toContain('That account already has as many computers as it can enroll.');
     await act(async () => buttonLabelled('Remove one at hosted.dormouse.sh')!.click());
-    expect(openExternal).toHaveBeenCalledWith('https://hosted.dormouse.sh/account');
+    expect(openExternal).toHaveBeenCalledWith('https://hosted.dormouse.sh/account#remote');
   });
 
   it('says in fixed copy why an enrollment ended, and offers a new code or Done', async () => {
@@ -465,7 +465,7 @@ describe('RemoteControlSection', () => {
     expect(text()).toContain(HOSTED_APPROVAL_ENDED_COPY.remote['answer-lost']);
     expect(text()).toContain('Remove Burrow T7lzkkrPT8nx4m9zf90V4h from your account');
     await act(async () => buttonLabelled('Manage computers at hosted.dormouse.sh')!.click());
-    expect(openExternal).toHaveBeenCalledWith('https://hosted.dormouse.sh/account');
+    expect(openExternal).toHaveBeenCalledWith('https://hosted.dormouse.sh/account#remote');
   });
 
   it('shows an enrolled machine why a second redemption could not be kept, until dismissed', async () => {
@@ -508,7 +508,7 @@ describe('RemoteControlSection', () => {
     };
     await render();
     await act(async () => buttonLabelled('Manage computers at hosted.dormouse.sh')!.click());
-    expect(openExternal).toHaveBeenCalledWith('https://hosted.dormouse.sh/account');
+    expect(openExternal).toHaveBeenCalledWith('https://hosted.dormouse.sh/account#remote');
     await act(async () => root.unmount());
 
     // A dev Hosted build's account is where its waiting view sent the approval.
@@ -521,7 +521,7 @@ describe('RemoteControlSection', () => {
     };
     await render();
     await act(async () => buttonLabelled('Manage computers at localhost:5173')!.click());
-    expect(openExternal).toHaveBeenLastCalledWith('http://localhost:5173/account');
+    expect(openExternal).toHaveBeenLastCalledWith('http://localhost:5173/account#remote');
     await act(async () => root.unmount());
 
     root = createRoot(container);

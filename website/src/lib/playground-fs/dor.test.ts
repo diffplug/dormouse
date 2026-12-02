@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { FakePtyAdapter } from "dormouse-lib/lib/platform/fake-adapter";
-import { serveSequence } from "dor-tools-lib/osc";
+import { serveSequence } from "@dor-tools/api/osc";
 import { startPlaygroundDor } from "./dor";
 import { createPlaygroundFs, PLAYGROUND_CWD } from "./snapshot";
 import { PlaygroundViewers } from "./viewers";
@@ -22,7 +22,7 @@ function harness(args: string[], relay: () => Promise<unknown> = () => Promise.r
   const program = startPlaygroundDor({
     adapter, terminalId: "t", args, cwd: PLAYGROUND_CWD, fs, viewers, relay, onExit,
   });
-  return { adapter, program, onExit, output: () => output };
+  return { adapter, program, onExit, viewers, output: () => output };
 }
 
 /** Answers every control request with `result`, recording what was asked. */
@@ -89,6 +89,7 @@ describe("playground dor's other commands", () => {
   it("prints version and skill from the playground's host", async () => {
     expect((await ran(["--version"])).text).toMatch(/^dor \d+\.\d+\.\d+ \[playground\]\r\n$/);
     expect(JSON.parse((await ran(["skill", "--json"])).text).markdown).toContain("dor ensure");
+    expect(JSON.parse((await ran(["skill", "tools", "--json"])).text).markdown).toContain("# Writing and changing Dor Tools");
   });
 
   it("runs the real CLI's commands over the page", async () => {
@@ -117,10 +118,61 @@ describe("playground dor __view-*", () => {
     expect(port).toMatchObject({ protocol: "tcp", address: "127.0.0.1" });
     const path = /"path":"([^"]+)"/.exec(output())![1];
     expect(path).toMatch(/^\/playground-fs\/[0-9a-f-]{36}\/$/);
-    expect(output()).toContain(`\x1b]2;dor-tools-lib\x07${serveSequence({ port: port.port, path })}`);
+    expect(output()).toContain(`\x1b]2;dor-tools-api\x07${serveSequence({ port: port.port, path, dehydrate: true })}`);
     program.handleInput("\x03");
     expect(await adapter.getOpenPorts("t")).toEqual([]);
     expect(onExit).toHaveBeenCalledWith(0);
+  });
+
+  it("takes a Markdown page's state from its first request, asking nothing, and writes its position as it stops", async () => {
+    const requests = answerControl({ payload: '{"v":1,"state":{"mode":"source","top":99}}' });
+    const { program, onExit, viewers, output } = harness(["__view-file", "README.md"]);
+    program.start();
+    await vi.waitFor(() => expect(output()).toContain("\x1b]367;serve;"));
+    expect(requests).toEqual([]);
+    const token = /"path":"\/playground-fs\/([^/]+)\//.exec(output())![1];
+    const request = (method: string, route: string, body?: unknown, search = "") => viewers.handle(token, {
+      method, route, search, contentType: "application/json", body: new Blob(body === undefined ? [] : [JSON.stringify(body)]),
+    });
+    await request("GET", "view", undefined, `?rehydrate=${encodeURIComponent('{"v":1,"state":{"mode":"source","top":12},"fragment":"setup"}')}`);
+    expect(JSON.parse((await request("GET", "source"))!.body as string).reading).toEqual({ position: { mode: "source", top: 12 }, fragment: "setup" });
+    await request("POST", "position", { mode: "rich-text", top: 80 });
+    program.handleInput("\x03");
+    expect(output()).toContain('\x1b]367;dehydrate;{"v":1,"state":{"mode":"rich-text","top":80}}');
+    expect(onExit).toHaveBeenCalledWith(0);
+  });
+
+  it("writes a folder's view as it stops, and takes it back from its next run's first request alone", async () => {
+    const view = { expanded: ["src"], selected: null, showIgnored: true };
+    const started = async () => {
+      const run = harness(["__view-folder", PLAYGROUND_CWD]);
+      run.program.start();
+      await vi.waitFor(() => expect(run.output()).toContain("\x1b]367;serve;"));
+      const token = /"path":"\/playground-fs\/([^/]+)\//.exec(run.output())![1];
+      const request = (method: string, route: string, body?: unknown, search = "") => run.viewers.handle(token, {
+        method, route, search, contentType: "application/json", body: new Blob(body === undefined ? [] : [JSON.stringify(body)]),
+      });
+      return { ...run, request };
+    };
+    const first = await started();
+    await first.request("POST", "state", view);
+    first.program.handleInput("\x03");
+    const payload = /\x1b\]367;dehydrate;([^\x07]*)\x07/.exec(first.output())?.[1];
+    expect(JSON.parse(payload!)).toEqual({ v: 1, state: view });
+    const next = await started();
+    const handed = (held: string) => `?rehydrate=${encodeURIComponent(held)}`;
+    await next.request("GET", "", undefined, handed(payload!));
+    await next.request("GET", "", undefined, handed('{"v":1,"state":{"expanded":["other"]}}'));
+    expect(JSON.parse((await next.request("GET", "state"))!.body as string)).toEqual(view);
+  });
+
+  it("declares the error page unsafe to stop, as the Node one is", async () => {
+    const { adapter, program, output } = harness(["__view-error", "nope", "no such file"]);
+    program.start();
+    await Promise.resolve();
+    expect(await adapter.getOpenPorts("t")).toHaveLength(1);
+    expect(output()).toContain("\x1b]367;");
+    expect(output()).not.toContain("dehydrate");
   });
 
   it("exits with the host's error for a file it cannot show", () => {
@@ -131,7 +183,7 @@ describe("playground dor __view-*", () => {
   });
 
   it("exits when the service worker cannot start", async () => {
-    const { program, onExit, output } = harness(["__view-file", "LICENSE"], () => Promise.reject(new Error("no service worker")));
+    const { program, onExit, output } = harness(["__view-file", "package.json"], () => Promise.reject(new Error("no service worker")));
     program.start();
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(output()).toContain("Error: no service worker");

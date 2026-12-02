@@ -45,8 +45,10 @@ pnpm build       # typecheck lib; build vscode extension, Pocket, frame origin, 
 - **`dor/`** — The `dor` CLI (stricli) staged onto the `PATH` of every Dormouse-launched terminal; talks to its host over a private control socket
 - **`remote-lib-common/`** — Security primitives + remote wire contract shared by `relay`, the Burrow module in `lib`, and the Pocket app (bare ES2022 — no DOM or Node types)
 - **`dor-lib-common/`** — Cross-platform external-process spawning (`spawnAndCapture`) shared by `dor` and the `lib` host. Despite the parallel names, the two `*-lib-common` packages are unrelated: `remote-lib-common` is remote security/wire, `dor-lib-common` is spawn plumbing.
-- **`dor-tools-builtin/`** — The built-in Tools (`builtin:file` viewer and editors, `builtin:code` source editor, `builtin:folder`), loaded by `dor` from a separate runtime bundle; lib and the hosts import its pure format module.
-- **`dor-tools-lib/`** — The Tool integration protocol (OSC 367 and the iframe save channel) for Tools and their hosts; MIT, no runtime dependencies, private until 1.0.
+- **`dor-tools/`** — Dor Tools, MIT under one `LICENSE`:
+  - `api/` (`@dor-tools/api`) — The Tool integration protocol (OSC 367) for Tools and their hosts; no runtime dependencies, private until 1.0.
+  - `scaffold/` (`@dor-tools/scaffold`) — Helpers for building a Tool on `api`: the capability server, save relay, and page theme.
+  - `suite/` (`@dor-tools/suite`) — The built-in Tools (`builtin:file` viewer and editors, `builtin:code` source editor, `builtin:folder`), loaded by `dor` from a separate runtime bundle; lib and the hosts import its pure format module.
 
 **Burrow, Client, Relay** — the three remote-control roles — are defined in `docs/specs/glossary.md` -> "Roles". *Host* is reserved for the platform host, the `Host` header, hostnames, and self-hosting; *server* for HTTP servers and dev servers.
 
@@ -71,9 +73,11 @@ A spec is the accurate reference for the current code: it states the invariants 
 - **`docs/specs/theme.md`** — The two-layer CSS variable strategy, consumed-token resolver, terminal color contract, theme debugger.
 - **`docs/specs/dor-cli.md`** — The `dor` CLI on every Dormouse terminal's `PATH`: bundling and env contract, `spawnAndCapture` rules, control-socket plumbing, the Surface handle model, the command set.
 - **`docs/specs/dor-browser.md`** — The browser surface: `BrowserPanel` with swappable `renderMode`, browser chrome, the agent-browser stack, the iframe proxy and CSP boundaries.
+- **`docs/specs/webview-pane.md`** — The `webview` render mode, a native child webview showing a page at its real origin in standalone on macOS 14+ and Windows: host boundary, lifetime, visibility, keyboard.
 - **`docs/specs/dor-tool.md`** — Dor Tools: the `tool` Surface — a terminal and a browser on one Session spine — its capability-gated verbs, OSC 367 contract, designation, trust, serving, and persistence.
-- **`docs/specs/dor-tools-builtin.md`** — The built-in Tools `builtin:file` (local-file viewer with text, Markdown, and image editors), `builtin:code`, and `builtin:folder`: formats, grants, disk saves, listings, and their runtime packaging.
-- **`docs/specs/dor-tools-lib.md`** — `dor-tools-lib`, the MIT Tool-protocol package: its license and dependency boundary, entry points, consumers, and the road to publishing 1.0.
+- **`docs/specs/dor-tools-suite.md`** — The built-in Tools `builtin:file` (local-file viewer with text, Markdown, and image editors), `builtin:code`, and `builtin:folder`: formats, grants, disk saves, listings, and their runtime packaging.
+- **`docs/specs/dor-tools-api.md`** — `@dor-tools/api`, the MIT Tool-protocol package: its license and dependency boundary, entry points, consumers, and the road to publishing 1.0.
+- **`docs/specs/dor-tools-scaffold.md`** — `@dor-tools/scaffold`, the MIT helpers a Tool is built from: its dependency boundary and entry points.
 - **`docs/specs/vscode.md`** — VS Code: webview ↔ Workspace mapping, persistence ordering, CSP, the build (update policy, `engines.vscode` floor).
 - **`docs/specs/standalone.md`** — Tauri host: the Rust ↔ Node-sidecar bridge, boot sequence, AppBar, persistence, shutdown ordering, the build/dev workflow.
 - **`docs/specs/auto-update.md`** — Standalone auto-update: check → approved download → install-on-quit, the Baseboard notice, Windows sidecar teardown, per-platform quit behavior.
@@ -137,7 +141,7 @@ Eight sibling lints run in `pnpm test`. Seven enforce one invariant a spec state
 | `scripts/public-docs-lint.mjs` (`pnpm lint:public-docs`) | The public-doc contracts in `docs/specs/website-docs.md`, every inventory derived from the file that owns it. |
 | `scripts/xterm-lint.mjs` (`pnpm lint:xterm`) | The `@xterm/*` version lockstep in `docs/specs/layout.md` -> "Renderer". |
 | `scripts/loopback-lint.mjs` (`pnpm lint:loopback`) | `docs/specs/security-local.md` -> "Loopback Listeners": a loopback bind is not an access control — a new listener references a guard module or is allowlisted with a reason; and "Network policy": nothing shipped binds beyond loopback. |
-| `scripts/outbound-lint.mjs` (`pnpm lint:outbound`) | `docs/specs/security-local.md` -> "Network policy": every network primitive in shipped code is classified with a reason, guarded files take the guarded transport, and no CSP, Tauri plugin, capability, or Rust client reaches past this machine. |
+| `scripts/outbound-lint.mjs` (`pnpm lint:outbound`) | `docs/specs/security-local.md` -> "Network policy": every network primitive in shipped code is classified with a reason, guarded files take the guarded transport, and no CSP, Tauri plugin, capability, or Rust client reaches past this machine; and "Webview panes": wry only in the pane-webview file, handing a page no IPC, script, scheme, or devtools; on Windows, external schemes cancelled, SmartScreen off, no view dropped. |
 | `scripts/deploy-lint.mjs` (`pnpm lint:deploy`) | `docs/specs/security-remote.md` -> "Credentials at rest" and "Network posture (self-hosted)": the installer controls binding all three of `deploy/local/install-{macos,windows,linux}`. |
 | `scripts/workflow-lint.mjs` (`pnpm lint:workflows`) | The workflow-file `FAIL IF` lines of `docs/specs/security-ci.md`: commit-pinned actions, triggers, effective permissions, where publish and tagging credentials are read. |
 | `scripts/ps1-cmdlet-lint.mjs` (`pnpm lint:deploy`) | Every `Verb-Noun` call in `deploy/local/install-windows.ps1` uses an approved verb and a noun outside this project's vocabulary. CI's Windows leg runs only its rollback functions (`scripts/installer-windows-rollback-test.ps1`), so elsewhere this lint alone catches a misnamed cmdlet. |

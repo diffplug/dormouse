@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map as JsonMap, Value as JsonValue};
 mod ids;
 mod log_tail;
+mod pane_webview;
 mod panic_policy;
 mod quit_state;
 mod routing;
@@ -1159,9 +1160,6 @@ struct PtySpawnOptions {
     /// A cold restore's persisted alert state, seeded by the sidecar's
     /// AlertManager behind the spawn. Opaque here, like `aux`.
     alert: Option<JsonValue>,
-    /// A rehydrated Tool's `DORMOUSE_DEHYDRATE` value; the PTY core bounds it
-    /// (docs/specs/dor-tool.md -> Reaping). Opaque here.
-    dehydrate: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -1807,6 +1805,33 @@ fn tool_control(
         "tool:control",
         serde_json::json!({ "request": request }),
         Duration::from_secs(5),
+    )?;
+    sidecar_error(&response)?;
+    Ok(response.get("result").cloned().unwrap_or(JsonValue::Null))
+}
+
+/// With `open_ports_many_timeout(1)`, `TOOL_SAVE_BRIDGE_TIMEOUT_MS` in lib/src/lib/platform/tool-types.ts.
+const TOOL_SAVE_EXCHANGE_AND_IPC: Duration = Duration::from_secs(20);
+
+// Asks a Tool's own server to save, in the sidecar (shared
+// lib/src/host/tool-save.ts). Bridge only.
+#[tauri::command(async)]
+fn tool_save(
+    window: tauri::Window,
+    windows: tauri::State<'_, WindowState>,
+    state: tauri::State<'_, SidecarState>,
+    request: JsonValue,
+) -> Result<JsonValue, String> {
+    let owner = request.get("id").and_then(JsonValue::as_str)
+        .and_then(|id| guard(&windows.routing).owners.get(id).cloned());
+    if owner.as_deref() != Some(window.label()) {
+        return Ok(serde_json::json!({ "saved": false, "error": "This window no longer owns the Tool." }));
+    }
+    let response = request_from_sidecar_timeout(
+        &state,
+        "tool:save",
+        serde_json::json!({ "request": request }),
+        open_ports_many_timeout(1) + TOOL_SAVE_EXCHANGE_AND_IPC,
     )?;
     sidecar_error(&response)?;
     Ok(response.get("result").cloned().unwrap_or(JsonValue::Null))
@@ -4150,6 +4175,25 @@ fn close_window(app: AppHandle, window: tauri::Window) {
     finish_window_close(&app, window.label());
 }
 
+// Whether the Node sidecar process itself has exited. On Windows the Job
+// Object's `try_wait` reports exit only once every process in the job is gone,
+// and the sidecar's descendants (the agent-browser daemon, anything a user
+// started from a shell) can outlive it, so ask the process the job wraps.
+// Only `kill_sidecar_and_wait` wants the job-wide wait: the updater needs every
+// handle on the bundled files released.
+fn sidecar_leader_try_wait(
+    child: &mut (dyn ChildWrapper + Send + Sync),
+) -> std::io::Result<Option<std::process::ExitStatus>> {
+    #[cfg(windows)]
+    {
+        child.inner_mut().try_wait()
+    }
+    #[cfg(not(windows))]
+    {
+        child.try_wait()
+    }
+}
+
 // Normal app quit should let the Node sidecar run its shutdown handler first:
 // that handler closes headed agent-browser pop-out windows before killing PTYs.
 // If the sidecar is wedged, fall back to the same hard kill path so quit remains
@@ -4169,7 +4213,7 @@ fn shutdown_sidecar_and_wait(state: &SidecarState) {
         return;
     };
     for _ in 0..MAX_POLLS {
-        match guard.try_wait() {
+        match sidecar_leader_try_wait(guard.as_mut()) {
             Ok(Some(status)) => {
                 append_log(format!(
                     "[sidecar] confirmed graceful exit (status: {status})"
@@ -4202,11 +4246,9 @@ fn shutdown_sidecar_and_wait(state: &SidecarState) {
 // loaded — surfacing as "Error opening file for writing". Releasing those
 // handles first requires the node process to be gone, not merely signalled.
 //
-// We poll `try_wait` rather than block on `wait()`: `try_wait` is idempotent
-// and can't hang, whereas the job-object `wait()` consumes a completion-port
-// message the reaper thread may already have drained (e.g. if the sidecar had
-// crashed earlier), which would block forever. The ~5s cap means a wedged
-// sidecar can't stall quit indefinitely. Must stay under `QUIT_PHASE_TIMEOUT_MS`.
+// We poll `try_wait` rather than block on `wait()`, which has no time cap: the
+// ~5s cap means a wedged sidecar can't stall quit indefinitely. Must stay under
+// `QUIT_PHASE_TIMEOUT_MS`.
 fn kill_sidecar_and_wait(child: &SharedChild) {
     // Poll for exit at this cadence, up to ~5s total (MAX_POLLS × POLL_INTERVAL).
     const POLL_INTERVAL: Duration = Duration::from_millis(20);
@@ -4524,7 +4566,7 @@ fn start_sidecar(app: &AppHandle) -> Result<SidecarState, String> {
     });
     #[cfg(windows)]
     {
-        wrap.wrap(CreationFlags(CREATE_NO_WINDOW));
+        wrap.wrap(CreationFlags(CREATE_NO_WINDOW.0));
         wrap.wrap(JobObject);
     }
     #[cfg(unix)]
@@ -4636,7 +4678,7 @@ fn start_sidecar(app: &AppHandle) -> Result<SidecarState, String> {
     std::thread::spawn(move || {
         loop {
             let status = match child_for_reaper.lock() {
-                Ok(mut guard) => guard.try_wait(),
+                Ok(mut guard) => sidecar_leader_try_wait(guard.as_mut()),
                 Err(_) => return,
             };
             match status {
@@ -4860,6 +4902,7 @@ pub fn run() {
                 // run off-thread.
                 WindowEvent::Destroyed => {
                     let label = window.label().to_string();
+                    pane_webview::forget_window(app, &label);
                     if let Some(watchdog) = app.try_state::<UiWatchdog>() {
                         guard(&watchdog).forget(&label);
                     }
@@ -5012,6 +5055,7 @@ pub fn run() {
             iframe_create_proxy_url,
             iframe_release_proxy,
             tool_control,
+            tool_save,
             managed_voice,
             git_info,
             pty_request_init,
@@ -5057,6 +5101,16 @@ pub fn run() {
             save_session,
             browser_request,
             ui_watchdog_arm,
+            pane_webview::pane_webview_supported,
+            pane_webview::pane_webview_open,
+            pane_webview::pane_webview_place,
+            pane_webview::pane_webview_navigate,
+            pane_webview::pane_webview_history,
+            pane_webview::pane_webview_focus,
+            pane_webview::pane_webview_close,
+            pane_webview::pane_webview_reset,
+            pane_webview::pane_webview_answer,
+            pane_webview::pane_webview_snapshot,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Dormouse")
@@ -5067,6 +5121,7 @@ pub fn run() {
                 // The delegate exists by now, which is what this splices onto.
                 macos_terminate::install(app);
                 macos_siri_affordance::install(app);
+                pane_webview::install(app);
             }
             // A window-level exit request (§Trigger interception). The flow's own
             // app.exit(0) re-enters here with approved=true and passes; `code`
@@ -5083,6 +5138,7 @@ pub fn run() {
             // Harmless after teardown: the PTY map is already empty, so the
             // sidecar killAll no-ops. Still the backstop for any unclean exit.
             RunEvent::Exit => {
+                pane_webview::close_all(app);
                 if let Some(state) = app.try_state::<SidecarState>() {
                     append_log("[app] exit — shutting down sidecar");
                     shutdown_sidecar_and_wait(&state);
@@ -5118,6 +5174,48 @@ mod tests {
     use std::fs;
     use std::path::{Path, PathBuf};
     use std::time::{SystemTime, UNIX_EPOCH};
+
+    // The sidecar's job outlives it whenever a descendant does. The leader
+    // check must see the exit anyway; the job-wide check must not until the
+    // job is killed.
+    #[cfg(windows)]
+    #[test]
+    fn leader_exit_is_seen_while_a_descendant_holds_the_job() {
+        use super::{sidecar_leader_try_wait, ChildWrapper, CommandWrap, CreationFlags, JobObject, CREATE_NO_WINDOW};
+        use std::time::{Duration, Instant};
+
+        let poll = |child: &mut Box<dyn ChildWrapper + Send + Sync>, leader: bool| {
+            let deadline = Instant::now() + Duration::from_secs(10);
+            loop {
+                let status = if leader {
+                    sidecar_leader_try_wait(child.as_mut())
+                } else {
+                    child.try_wait()
+                };
+                let exited = status.expect("try_wait").is_some();
+                if exited || Instant::now() >= deadline {
+                    return exited;
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        };
+
+        // cmd exits at once and leaves a ping in the job for ~60 s.
+        let mut wrap = CommandWrap::with_new("cmd", |cmd| {
+            cmd.args(["/c", "start", "", "/b", "ping", "-n", "60", "127.0.0.1"]);
+            cmd.stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null());
+        });
+        wrap.wrap(CreationFlags(CREATE_NO_WINDOW.0));
+        wrap.wrap(JobObject);
+        let mut child: Box<dyn ChildWrapper + Send + Sync> = wrap.spawn().expect("spawn");
+
+        assert!(poll(&mut child, true), "leader exit not seen");
+        assert!(child.try_wait().expect("try_wait").is_none(), "job reported empty while ping lives");
+        child.start_kill().expect("start_kill");
+        assert!(poll(&mut child, false), "job not empty after kill");
+    }
 
     /// A Window-wide port listing is budgeted for its batch: both of the
     /// sidecar's serial scans, plus the per-id allowance the socket scan gets.
@@ -5602,16 +5700,6 @@ mod tests {
         assert!(line["data"]["options"].get("parentWindow").is_none());
     }
 
-    /// A rehydrated Tool's payload rides its spawn whole; dropping the field
-    /// here would silently rehydrate every Tool from bare args.
-    #[test]
-    fn a_spawn_carries_a_rehydrated_tools_payload_to_the_sidecar() {
-        let options: super::PtySpawnOptions =
-            serde_json::from_value(serde_json::json!({ "dehydrate": "{\"v\":1,\"state\":[1]}" })).unwrap();
-        let line = parse_line(&super::pty_spawn_message("t1", Some(&options), None));
-        assert_eq!(line["data"]["options"]["dehydrate"], "{\"v\":1,\"state\":[1]}");
-    }
-
     #[test]
     fn adoption_without_a_mark_routes_live_output_to_the_target() {
         let windows = super::WindowState::default();
@@ -5890,6 +5978,17 @@ mod tests {
         let relaunch = exit.find("tauri::process::restart(").unwrap();
         assert!(shutdown < relaunch);
         assert!(exit.contains("relaunch_requested(app)"));
+    }
+
+    /// A window's pane webviews end with it, and at exit every one goes
+    /// before the sidecar.
+    #[test]
+    fn pane_webviews_end_with_their_window_and_the_app() {
+        let source = include_str!("lib.rs").split("#[cfg(test)]").next().unwrap();
+        let destroyed = source.split("WindowEvent::Destroyed => {").nth(1).unwrap().split("_ => {}").next().unwrap();
+        assert!(destroyed.contains("pane_webview::forget_window(app, &label)"));
+        let exit = source.split("RunEvent::Exit => {").nth(1).unwrap().split("_ => {}").next().unwrap();
+        assert!(exit.find("pane_webview::close_all(app)").unwrap() < exit.find("shutdown_sidecar_and_wait(").unwrap());
     }
 
     #[test]
@@ -7152,7 +7251,8 @@ mod tests {
         let src = include_str!("lib.rs").split("#[cfg(test)]").next().unwrap();
         for command in [
             "fn capture_agent_recovery(", "fn take_recovery_commands(", "fn iframe_create_proxy_url(",
-            "fn git_info(", "fn tool_control(", "fn managed_voice(", "fn browser_request(",
+            "fn git_info(", "fn tool_control(", "fn tool_save(", "fn managed_voice(",
+            "fn browser_request(",
         ] {
             let body = src.split(command).nth(1).unwrap().split("\n}\n").next().unwrap();
             assert!(body.contains("sidecar_error(&response)"), "{command} ignores a sidecar error");

@@ -39,6 +39,9 @@ export async function writeTextToClipboard(text: string, { reportFailure = true 
   }
 }
 
+/** `writeTextToClipboard`, throwing where it fails. */
+export const writeTextOrThrow = async (text: string) => { if (!await writeTextToClipboard(text)) throw new Error('Could not copy to clipboard'); };
+
 /** Copy `text` through a one-shot `copy` listener, leaving focus where it is:
  *  moving it would blur xterm, which reports the focus change, and commit an
  *  inline rename. WebKit may fire no `copy` without a selection; then a hidden

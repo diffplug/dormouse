@@ -18,6 +18,7 @@ The guide addresses a VS Code user; the standalone app gets one section pointing
 ## Push notifications you can self-host
 ## Terminals that know their ports
 ## Browsers for you (and your agents)
+## Read the plan, see the running app
 ## Select and copy-paste like you meant
 ## Getting started
 ## Keyboard shortcuts
@@ -29,7 +30,7 @@ The guide addresses a VS Code user; the standalone app gets one section pointing
 
 Content invariants, checked by review unless a check is named:
 
-- The alert explanation matches [alert.md](alert.md): notification protocols and unattended command exit ring with zero configuration, independent of WATCHING; command exit needs `OSC 633` / `OSC 133` boundaries (`docs/specs/alert.md` → Command-exit Track), and WATCHING the reported command line (`docs/specs/alert.md` → WATCHING Track). The guide must not promise that every quiet Pane is automatically marked done after a fixed interval.
+- The alert explanation matches [alert.md](alert.md): program status (`OSC 7501`), notification protocols, and unattended command exit ring with zero configuration; command exit needs `OSC 633` / `OSC 133` boundaries (`docs/specs/alert.md` → Command-exit Track). The guide must not promise that Dormouse tells from output alone that a Pane is done.
 - Pocket is described only as shipped or explicitly in development.
 - Browser Surfaces are explained to match [dor-browser.md](dor-browser.md) without exposing persisted params, controller registries, proxy plumbing, or future renderers.
 - VS Code command names in getting started exist in `vscode-ext/package.json` (`checkVsCodeCommands`).
@@ -132,7 +133,7 @@ Source of truth: `DOCS_PAGES` in `website/src/lib/docs-pages.ts`; `DocsLayout` i
 
 **Must describe the Hosted Relay as Pocket's Relay:** terminals stay on an awake, online computer, and self-hosting remains.
 
-**Must open `/self-host` with the Relay boundary:** Dormouse needs none; a new install opens no connection on its own (`docs/specs/remote-network.md` -> "Policy"); push and a paired phone need a Relay, and a one-time connection only Hosted's rendezvous of its handshake; it links `/hosted`. `/hosted`'s Hosted Relay section discloses metadata and links the model. `website/src/lib/docs-rail.test.tsx` pins both.
+**Must open `/self-host` with the Relay boundary:** Dormouse needs none; a new install opens no connection on its own (`docs/specs/remote-network.md` -> "Policy"); push and a paired phone need a Relay, and a one-time connection only Hosted's rendezvous of its handshake; it links `/hosted`. `/hosted`'s FAQ discloses the Hosted Relay's metadata and links the model. `website/src/lib/docs-rail.test.tsx` pins both.
 
 **Must also link it from** Pocket marketing/tutorial, self-host docs, and the settings where an account has no plan (`docs/specs/alert.md` -> "Settings dialog"); `linkedFrom` owns the rest.
 
@@ -239,10 +240,6 @@ Source of truth: `buildSecurity`, `gatherGuarantees`, `SECURITY_AUDIENCES` (spec
 **Must reproduce generated output from a clean checkout.**
 
 Source of truth: `generateDocs` and `main` in `website/scripts/generate-docs.js`; scripts in `website/package.json`; generated paths in `.gitignore`.
-
-## Homepage browser proof
-
-The homepage's terminal-to-browser transcript is authored literals, not generated or tested (rationale): command *syntax* matches `dor/test/snapshots/help/`, and output uses only notation the CLI itself documents. **Must mark the block authored and untested in a source comment.**
 
 ## Root README
 

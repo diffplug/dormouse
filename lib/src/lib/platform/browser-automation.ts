@@ -7,7 +7,6 @@
 import type { BrowserAutomationProvider, BrowserBinding } from 'dor-lib-common/browser-providers';
 import type { BrowserViewportSetting } from 'dor-lib-common/browser-viewports';
 import type { AgentBrowserTab } from '../agent-browser-tab';
-import type { ToolViewPosition } from 'dor-tools-lib/protocol';
 
 export type { BrowserAutomationProvider };
 export { BROWSER_REQUEST_TIMEOUT_MS } from 'dor-lib-common/browser-providers';
@@ -45,8 +44,6 @@ export type BrowserOp =
   | { op: 'viewport'; width: number; height: number; dpr?: number; endsSync?: string }
   /** Read the active page's CSS viewport and effective device pixel ratio. */
   | { op: 'measure' }
-  /** Fixed built-in document reading-position operations, never arbitrary JS. */
-  | { op: 'tool-view'; position?: ToolViewPosition }
   /** What the host holds for the browser — its viewer sockets, their
    *  upstreams and captures, sync — and where its provider says it streams,
    *  for `dor`'s diagnostics. Answered mid-launch and mid-close too. */
@@ -60,7 +57,6 @@ export type BrowserOp =
 export type BrowserRequest = { provider: BrowserAutomationProvider; binding: BrowserRequestBinding } & BrowserOp;
 
 export interface BrowserResult {
-  position?: ToolViewPosition;
   ok: boolean;
   error?: string;
   /** `launch` / `attach`: what the browser is bound to — the session (minted
@@ -139,11 +135,34 @@ export type ViewerInput =
       deltaX?: number;
       deltaY?: number;
     }
-  | { type: 'input_keyboard'; eventType: 'keyDown' | 'keyUp'; key: string; code: string; text: string; windowsVirtualKeyCode: number; modifiers: number }
+  | {
+      type: 'input_keyboard';
+      eventType: 'keyDown' | 'keyUp';
+      key: string;
+      code: string;
+      text: string;
+      windowsVirtualKeyCode: number;
+      modifiers: number;
+      /** A keyDown's macOS editor command, carried as CDP's `commands`. */
+      commands?: ViewerKeyCommand[];
+    }
   /** A paste, inserted whole. */
   | { type: 'input_text'; text: string }
   | ViewerSyncIntent
   | { type: 'repaint' };
+
+/** The editor commands a viewer key may carry: the macOS chords Chromium runs
+ *  only as named commands. agent-browser forwards them from 0.45.0 and an
+ *  older daemon ignores them. */
+export const VIEWER_KEY_COMMANDS = [
+  'undo', 'redo',
+  'moveToBeginningOfLine', 'moveToBeginningOfLineAndModifySelection',
+  'moveToEndOfLine', 'moveToEndOfLineAndModifySelection',
+  'moveToBeginningOfDocument', 'moveToBeginningOfDocumentAndModifySelection',
+  'moveToEndOfDocument', 'moveToEndOfDocumentAndModifySelection',
+  'deleteToBeginningOfLine', 'deleteToEndOfLine',
+] as const;
+export type ViewerKeyCommand = typeof VIEWER_KEY_COMMANDS[number];
 
 /** The input a provider forwards to its browser. */
 export type ViewerBrowserInput = Exclude<ViewerInput, { type: 'repaint' | 'sync' }>;
@@ -157,8 +176,8 @@ export interface ViewerFrame {
   jpeg: Uint8Array;
   /** The viewport's CSS size, when the host knows it. */
   size?: { width: number; height: number };
-  /** The CSS width a provisional frame spans, when the host knows it: the
-   *  browser's window, the viewport at its top left. */
+  /** The CSS width of the browser's window, when the host knows it, which a
+   *  frame not of the viewport's shape spans, the viewport at its top left. */
   windowWidth?: number;
 }
 

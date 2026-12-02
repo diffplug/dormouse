@@ -1,6 +1,16 @@
 {
   "direct": [
     {
+      "name": "block2",
+      "license": "MIT",
+      "author": "Mads Marquart <mads@marquart.dk>",
+      "homepage": "https://github.com/madsmtm/objc2",
+      "declaredName": "block2",
+      "versions": [
+        "0.6.2"
+      ]
+    },
+    {
       "name": "getrandom",
       "license": "MIT OR Apache-2.0",
       "author": "The Rand Project Developers",
@@ -17,7 +27,7 @@
       "homepage": "https://gtk-rs.org/",
       "declaredName": "gtk",
       "versions": [
-        "0.18.2"
+        "0.19.0"
       ]
     },
     {
@@ -61,13 +71,23 @@
       ]
     },
     {
+      "name": "objc2-web-kit",
+      "license": "MIT OR Zlib OR Apache-2.0",
+      "author": "Mads Marquart",
+      "homepage": "https://github.com/madsmtm/objc2",
+      "declaredName": "objc2-web-kit",
+      "versions": [
+        "0.3.2"
+      ]
+    },
+    {
       "name": "process-wrap",
       "license": "MIT OR Apache-2.0",
       "author": "Félix Saparelli <felix@passcod.name>",
       "homepage": "https://github.com/watchexec/process-wrap",
       "declaredName": "process-wrap",
       "versions": [
-        "10.0.1"
+        "11.0.0"
       ]
     },
     {
@@ -97,7 +117,7 @@
       "homepage": "https://tauri.app/",
       "declaredName": "tauri",
       "versions": [
-        "2.12.5"
+        "2.13.0"
       ]
     },
     {
@@ -107,7 +127,7 @@
       "homepage": "https://tauri.app/",
       "declaredName": "tauri-build",
       "versions": [
-        "2.7.4"
+        "2.8.0"
       ]
     },
     {
@@ -141,6 +161,16 @@
       ]
     },
     {
+      "name": "webview2-com",
+      "license": "MIT",
+      "author": "Bill Avery",
+      "homepage": "https://github.com/wravery/webview2-rs",
+      "declaredName": "webview2-com",
+      "versions": [
+        "0.39.1"
+      ]
+    },
+    {
       "name": "windows",
       "license": "MIT OR Apache-2.0",
       "author": "Microsoft",
@@ -148,6 +178,16 @@
       "declaredName": "windows",
       "versions": [
         "0.62.2"
+      ]
+    },
+    {
+      "name": "wry",
+      "license": "MIT OR Apache-2.0",
+      "author": "Tauri Programme within The Commons Conservancy",
+      "homepage": "https://github.com/tauri-apps/wry",
+      "declaredName": "wry",
+      "versions": [
+        "0.58.2"
       ]
     }
   ],
@@ -302,7 +342,7 @@
       "author": "The gtk-rs Project Developers",
       "homepage": "https://gtk-rs.org/",
       "versions": [
-        "0.18.2"
+        "0.19.0"
       ]
     },
     {
@@ -311,7 +351,7 @@
       "author": "The gtk-rs Project Developers",
       "homepage": "https://gtk-rs.org/",
       "versions": [
-        "0.18.2"
+        "0.19.0"
       ]
     },
     {
@@ -347,9 +387,9 @@
       "name": "bit-set",
       "license": "MIT OR Apache-2.0",
       "author": "Alexis Beingessner <a.beingessner@gmail.com>",
-      "homepage": "https://github.com/contain-rs/bit-set",
+      "homepage": "https://github.com/contain-rs/bit-vec",
       "versions": [
-        "0.8.0"
+        "0.11.1"
       ]
     },
     {
@@ -358,7 +398,7 @@
       "author": "Alexis Beingessner <a.beingessner@gmail.com>",
       "homepage": "https://github.com/contain-rs/bit-vec",
       "versions": [
-        "0.8.0"
+        "0.10.2"
       ]
     },
     {
@@ -367,7 +407,6 @@
       "author": "The Rust Project Developers",
       "homepage": "https://github.com/bitflags/bitflags",
       "versions": [
-        "1.3.2",
         "2.11.1"
       ]
     },
@@ -377,16 +416,7 @@
       "author": "RustCrypto Developers",
       "homepage": "https://github.com/RustCrypto/utils",
       "versions": [
-        "0.10.4"
-      ]
-    },
-    {
-      "name": "block2",
-      "license": "MIT",
-      "author": "Mads Marquart <mads@marquart.dk>",
-      "homepage": "https://github.com/madsmtm/objc2",
-      "versions": [
-        "0.6.2"
+        "0.12.1"
       ]
     },
     {
@@ -467,7 +497,7 @@
       "author": "The gtk-rs Project Developers",
       "homepage": "https://gtk-rs.org/",
       "versions": [
-        "0.18.5"
+        "0.22.11"
       ]
     },
     {
@@ -476,7 +506,7 @@
       "author": "The gtk-rs Project Developers",
       "homepage": "https://gtk-rs.org/",
       "versions": [
-        "0.18.2"
+        "0.22.9"
       ]
     },
     {
@@ -494,7 +524,7 @@
       "author": "Oliver Schneider <git-spam-no-reply9815368754983@oli-obk.de>",
       "homepage": "https://github.com/oli-obk/cargo_metadata",
       "versions": [
-        "0.19.2"
+        "0.23.1"
       ]
     },
     {
@@ -512,7 +542,7 @@
       "author": "The Rust Project Developers",
       "homepage": "https://github.com/rust-lang/cargo",
       "versions": [
-        "0.1.9"
+        "0.3.3"
       ]
     },
     {
@@ -548,7 +578,7 @@
       "author": "Zicklag <zicklag@katharostech.com>",
       "homepage": "https://github.com/katharostech/cfg_aliases",
       "versions": [
-        "0.2.1"
+        "0.2.2"
       ]
     },
     {
@@ -557,7 +587,7 @@
       "author": "Embark <opensource@embark-studios.com>, Jake Shadle <jake.shadle@embark-studios.com>",
       "homepage": "https://github.com/EmbarkStudios/cfg-expr",
       "versions": [
-        "0.15.8"
+        "0.20.11"
       ]
     },
     {
@@ -594,6 +624,15 @@
       "homepage": "https://github.com/smol-rs/concurrent-queue",
       "versions": [
         "2.5.0"
+      ]
+    },
+    {
+      "name": "const-oid",
+      "license": "MIT OR Apache-2.0",
+      "author": "RustCrypto Developers",
+      "homepage": "https://github.com/RustCrypto/formats/tree/master/const-oid",
+      "versions": [
+        "0.10.3"
       ]
     },
     {
@@ -648,7 +687,7 @@
       "author": "RustCrypto Developers",
       "homepage": "https://github.com/RustCrypto/utils",
       "versions": [
-        "0.2.17"
+        "0.3.1"
       ]
     },
     {
@@ -684,7 +723,7 @@
       "author": "RustCrypto Developers",
       "homepage": "https://github.com/RustCrypto/traits",
       "versions": [
-        "0.1.7"
+        "0.2.2"
       ]
     },
     {
@@ -693,7 +732,7 @@
       "author": "Simon Sapin <simon.sapin@exyr.org>",
       "homepage": "https://github.com/servo/rust-cssparser",
       "versions": [
-        "0.37.0"
+        "0.38.0"
       ]
     },
     {
@@ -783,7 +822,7 @@
       "author": "RustCrypto Developers",
       "homepage": "https://github.com/RustCrypto/traits",
       "versions": [
-        "0.10.7"
+        "0.11.3"
       ]
     },
     {
@@ -846,7 +885,7 @@
       "author": "niklak <morgenpurple@gmail.com>, importcjj <importcjj@gmail.com>",
       "homepage": "https://github.com/niklak/dom_query",
       "versions": [
-        "0.28.0"
+        "0.30.0"
       ]
     },
     {
@@ -1188,7 +1227,7 @@
       "author": "The gtk-rs Project Developers",
       "homepage": "https://gtk-rs.org/",
       "versions": [
-        "0.18.2"
+        "0.19.0"
       ]
     },
     {
@@ -1197,7 +1236,7 @@
       "author": "The gtk-rs Project Developers",
       "homepage": "https://gtk-rs.org/",
       "versions": [
-        "0.18.5"
+        "0.22.11"
       ]
     },
     {
@@ -1206,7 +1245,7 @@
       "author": "The gtk-rs Project Developers",
       "homepage": "https://gtk-rs.org/",
       "versions": [
-        "0.18.0"
+        "0.22.9"
       ]
     },
     {
@@ -1215,7 +1254,7 @@
       "author": "The gtk-rs Project Developers",
       "homepage": "https://gtk-rs.org/",
       "versions": [
-        "0.18.2"
+        "0.19.0"
       ]
     },
     {
@@ -1224,7 +1263,7 @@
       "author": "The gtk-rs Project Developers",
       "homepage": "https://gtk-rs.org/",
       "versions": [
-        "0.18.2"
+        "0.19.0"
       ]
     },
     {
@@ -1233,7 +1272,7 @@
       "author": "The gtk-rs Project Developers",
       "homepage": "https://gtk-rs.org/",
       "versions": [
-        "0.18.2"
+        "0.19.0"
       ]
     },
     {
@@ -1242,16 +1281,7 @@
       "author": "The gtk-rs Project Developers",
       "homepage": "https://gtk-rs.org/",
       "versions": [
-        "0.18.2"
-      ]
-    },
-    {
-      "name": "generic-array",
-      "license": "MIT",
-      "author": "Bartłomiej Kamiński <fizyk20@gmail.com>, Aaron Trent <novacrazy@gmail.com>",
-      "homepage": "https://github.com/fizyk20/generic-array.git",
-      "versions": [
-        "0.14.7"
+        "0.19.0"
       ]
     },
     {
@@ -1270,7 +1300,7 @@
       "author": "The gtk-rs Project Developers",
       "homepage": "https://gtk-rs.org/",
       "versions": [
-        "0.18.4"
+        "0.22.11"
       ]
     },
     {
@@ -1279,7 +1309,7 @@
       "author": "The gtk-rs Project Developers",
       "homepage": "https://gtk-rs.org/",
       "versions": [
-        "0.18.1"
+        "0.22.11"
       ]
     },
     {
@@ -1288,7 +1318,7 @@
       "author": "The gtk-rs Project Developers",
       "homepage": "https://gtk-rs.org/",
       "versions": [
-        "0.18.5"
+        "0.22.11"
       ]
     },
     {
@@ -1297,7 +1327,7 @@
       "author": "The gtk-rs Project Developers",
       "homepage": "https://gtk-rs.org/",
       "versions": [
-        "0.18.5"
+        "0.22.11"
       ]
     },
     {
@@ -1306,7 +1336,7 @@
       "author": "The gtk-rs Project Developers",
       "homepage": "https://gtk-rs.org/",
       "versions": [
-        "0.18.1"
+        "0.22.11"
       ]
     },
     {
@@ -1324,7 +1354,7 @@
       "author": "The gtk-rs Project Developers",
       "homepage": "https://gtk-rs.org/",
       "versions": [
-        "0.18.0"
+        "0.22.9"
       ]
     },
     {
@@ -1333,7 +1363,7 @@
       "author": "The gtk-rs Project Developers",
       "homepage": "https://gtk-rs.org/",
       "versions": [
-        "0.18.2"
+        "0.19.0"
       ]
     },
     {
@@ -1342,7 +1372,7 @@
       "author": "The gtk-rs Project Developers",
       "homepage": "https://gtk-rs.org/",
       "versions": [
-        "0.18.2"
+        "0.19.0"
       ]
     },
     {
@@ -1358,10 +1388,9 @@
     {
       "name": "heck",
       "license": "MIT OR Apache-2.0",
-      "author": "Without Boats <woboats@gmail.com>",
+      "author": "The Rust Project Developers",
       "homepage": "https://github.com/withoutboats/heck",
       "versions": [
-        "0.4.1",
         "0.5.0"
       ]
     },
@@ -1389,7 +1418,7 @@
       "author": "The html5ever Project Developers",
       "homepage": "https://github.com/servo/html5ever",
       "versions": [
-        "0.39.0"
+        "0.40.1"
       ]
     },
     {
@@ -1426,6 +1455,15 @@
       "homepage": "https://github.com/seanmonstar/httparse",
       "versions": [
         "1.10.1"
+      ]
+    },
+    {
+      "name": "hybrid-array",
+      "license": "MIT OR Apache-2.0",
+      "author": "RustCrypto Developers",
+      "homepage": "https://github.com/RustCrypto/hybrid-array",
+      "versions": [
+        "0.4.15"
       ]
     },
     {
@@ -1633,7 +1671,7 @@
       "author": "The Gtk-rs Project Developers, Tauri Programme within The Commons Conservancy",
       "homepage": "https://github.com/tauri-apps/javascriptcore-rs",
       "versions": [
-        "1.1.2"
+        "2.0.0"
       ]
     },
     {
@@ -1642,7 +1680,7 @@
       "author": "The Gtk-rs Project Developers",
       "homepage": "https://github.com/tauri-apps/javascriptcore-rs",
       "versions": [
-        "1.1.1"
+        "2.0.0"
       ]
     },
     {
@@ -1698,7 +1736,7 @@
       "author": "Ivan Dubrov <dubrov.ivan@gmail.com>",
       "homepage": "https://github.com/idubrov/json-patch",
       "versions": [
-        "4.2.0"
+        "5.0.0"
       ]
     },
     {
@@ -1707,7 +1745,7 @@
       "author": "chance dinkins, André Sá de Mello <codasm@pm.me>, Oliver Wangler <oliver@wngr.de>",
       "homepage": "https://github.com/chanced/jsonptr",
       "versions": [
-        "0.7.1"
+        "0.8.2"
       ]
     },
     {
@@ -1725,7 +1763,7 @@
       "author": "Tauri Apps Contributors",
       "homepage": "https://github.com/tauri-apps/libappindicator-rs",
       "versions": [
-        "0.9.0"
+        "0.10.0"
       ]
     },
     {
@@ -1734,7 +1772,7 @@
       "author": "Tauri Apps Contributors",
       "homepage": "https://github.com/tauri-apps/libappindicator-rs",
       "versions": [
-        "0.9.0"
+        "0.10.0"
       ]
     },
     {
@@ -1752,7 +1790,7 @@
       "author": "Simonas Kazlauskas <libloading@kazlauskas.me>",
       "homepage": "https://github.com/nagisa/rust_libloading/",
       "versions": [
-        "0.7.4"
+        "0.9.1"
       ]
     },
     {
@@ -1806,7 +1844,7 @@
       "author": "The html5ever Project Developers",
       "homepage": "https://github.com/servo/html5ever",
       "versions": [
-        "0.39.0"
+        "0.40.0"
       ]
     },
     {
@@ -1869,7 +1907,7 @@
       "author": "Tauri Programme within The Commons Conservancy",
       "homepage": "https://github.com/tauri-apps/muda",
       "versions": [
-        "0.20.0"
+        "0.22.0"
       ]
     },
     {
@@ -1914,7 +1952,8 @@
       "author": "Carl Lerche and nix-rust Authors",
       "homepage": "https://github.com/nix-rust/nix",
       "versions": [
-        "0.31.3"
+        "0.31.3",
+        "0.32.0"
       ]
     },
     {
@@ -2080,15 +2119,6 @@
       ]
     },
     {
-      "name": "objc2-web-kit",
-      "license": "MIT OR Zlib OR Apache-2.0",
-      "author": "Mads Marquart",
-      "homepage": "https://github.com/madsmtm/objc2",
-      "versions": [
-        "0.3.2"
-      ]
-    },
-    {
       "name": "once_cell",
       "license": "MIT OR Apache-2.0",
       "author": "Aleksey Kladov <aleksey.kladov@gmail.com>",
@@ -2157,7 +2187,7 @@
       "author": "The gtk-rs Project Developers",
       "homepage": "https://gtk-rs.org/",
       "versions": [
-        "0.18.3"
+        "0.22.9"
       ]
     },
     {
@@ -2166,7 +2196,7 @@
       "author": "The gtk-rs Project Developers",
       "homepage": "https://gtk-rs.org/",
       "versions": [
-        "0.18.0"
+        "0.22.11"
       ]
     },
     {
@@ -2220,7 +2250,7 @@
       "author": "Steven Fackler <sfackler@gmail.com>",
       "homepage": "https://github.com/rust-phf/rust-phf",
       "versions": [
-        "0.13.1"
+        "0.14.0"
       ]
     },
     {
@@ -2229,7 +2259,7 @@
       "author": "Steven Fackler <sfackler@gmail.com>",
       "homepage": "https://github.com/rust-phf/rust-phf",
       "versions": [
-        "0.13.1"
+        "0.14.0"
       ]
     },
     {
@@ -2238,7 +2268,7 @@
       "author": "Steven Fackler <sfackler@gmail.com>",
       "homepage": "https://github.com/rust-phf/rust-phf",
       "versions": [
-        "0.13.1"
+        "0.14.0"
       ]
     },
     {
@@ -2247,7 +2277,7 @@
       "author": "Steven Fackler <sfackler@gmail.com>",
       "homepage": "https://github.com/rust-phf/rust-phf",
       "versions": [
-        "0.13.1"
+        "0.14.0"
       ]
     },
     {
@@ -2256,7 +2286,7 @@
       "author": "Steven Fackler <sfackler@gmail.com>",
       "homepage": "https://github.com/rust-phf/rust-phf",
       "versions": [
-        "0.13.1"
+        "0.14.0"
       ]
     },
     {
@@ -2283,7 +2313,7 @@
       "author": "Alex Crichton <alex@alexcrichton.com>",
       "homepage": "https://github.com/rust-lang/pkg-config-rs",
       "versions": [
-        "0.3.33"
+        "0.3.34"
       ]
     },
     {
@@ -2346,27 +2376,7 @@
       "author": "Bastian Köcher <git@kchr.de>",
       "homepage": "https://github.com/bkchr/proc-macro-crate",
       "versions": [
-        "1.3.1",
-        "2.0.2",
         "3.5.0"
-      ]
-    },
-    {
-      "name": "proc-macro-error",
-      "license": "MIT OR Apache-2.0",
-      "author": "CreepySkeleton <creepy-skeleton@yandex.ru>",
-      "homepage": "https://gitlab.com/CreepySkeleton/proc-macro-error",
-      "versions": [
-        "1.0.4"
-      ]
-    },
-    {
-      "name": "proc-macro-error-attr",
-      "license": "MIT OR Apache-2.0",
-      "author": "CreepySkeleton <creepy-skeleton@yandex.ru>",
-      "homepage": "https://gitlab.com/CreepySkeleton/proc-macro-error",
-      "versions": [
-        "1.0.4"
       ]
     },
     {
@@ -2657,7 +2667,7 @@
       "author": "The Servo Project Developers",
       "homepage": "https://github.com/servo/stylo",
       "versions": [
-        "0.38.0"
+        "0.41.0"
       ]
     },
     {
@@ -2711,7 +2721,6 @@
       "author": "toml-rs contributors",
       "homepage": "https://github.com/toml-rs/toml",
       "versions": [
-        "0.6.9",
         "1.1.1"
       ]
     },
@@ -2766,7 +2775,7 @@
       "author": "The Servo Project Developers",
       "homepage": "https://github.com/servo/stylo",
       "versions": [
-        "0.4.3"
+        "0.5.0"
       ]
     },
     {
@@ -2775,7 +2784,7 @@
       "author": "RustCrypto Developers",
       "homepage": "https://github.com/RustCrypto/hashes",
       "versions": [
-        "0.10.9"
+        "0.11.1"
       ]
     },
     {
@@ -2881,18 +2890,18 @@
       "name": "soup3",
       "license": "MIT",
       "author": "The Gtk-rs Project Developers",
-      "homepage": "https://gitlab.gnome.org/World/Rust/soup3-rs",
+      "homepage": "https://world.pages.gitlab.gnome.org/Rust/soup3-rs/",
       "versions": [
-        "0.5.0"
+        "0.9.0"
       ]
     },
     {
       "name": "soup3-sys",
       "license": "MIT",
       "author": "The Gtk-rs Project Developers",
-      "homepage": "https://gtk-rs.org",
+      "homepage": "https://world.pages.gitlab.gnome.org/Rust/soup3-rs/",
       "versions": [
-        "0.5.0"
+        "0.9.0"
       ]
     },
     {
@@ -2919,7 +2928,7 @@
       "author": "The Servo Project Developers",
       "homepage": "https://github.com/servo/string-cache",
       "versions": [
-        "0.9.0"
+        "0.11.0"
       ]
     },
     {
@@ -2928,7 +2937,7 @@
       "author": "The Servo Project Developers",
       "homepage": "https://github.com/servo/string-cache",
       "versions": [
-        "0.6.1"
+        "0.11.2"
       ]
     },
     {
@@ -2964,7 +2973,6 @@
       "author": "David Tolnay <dtolnay@gmail.com>",
       "homepage": "https://github.com/dtolnay/syn",
       "versions": [
-        "1.0.109",
         "2.0.117",
         "3.0.3"
       ]
@@ -3011,7 +3019,8 @@
       "author": "Guillaume Desmottes <guillaume.desmottes@collabora.com>, Josh Triplett <josh@joshtriplett.org>",
       "homepage": "https://github.com/gdesmott/system-deps",
       "versions": [
-        "6.2.2"
+        "7.0.8",
+        "9.0.1"
       ]
     },
     {
@@ -3020,7 +3029,7 @@
       "author": "Tauri Programme within The Commons Conservancy, The winit contributors",
       "homepage": "https://github.com/tauri-apps/tao",
       "versions": [
-        "0.37.2"
+        "0.38.0"
       ]
     },
     {
@@ -3047,7 +3056,7 @@
       "author": "Dan Gohman <sunfish@mozilla.com>",
       "homepage": "https://github.com/bytecodealliance/target-lexicon",
       "versions": [
-        "0.12.16"
+        "0.13.5"
       ]
     },
     {
@@ -3056,7 +3065,7 @@
       "author": "Tauri Programme within The Commons Conservancy",
       "homepage": "https://tauri.app/",
       "versions": [
-        "2.7.4"
+        "2.8.0"
       ]
     },
     {
@@ -3065,7 +3074,7 @@
       "author": "Tauri Programme within The Commons Conservancy",
       "homepage": "https://tauri.app/",
       "versions": [
-        "2.7.4"
+        "2.8.0"
       ]
     },
     {
@@ -3074,7 +3083,7 @@
       "author": "Tauri Programme within The Commons Conservancy",
       "homepage": "https://tauri.app/",
       "versions": [
-        "2.7.1"
+        "2.8.0"
       ]
     },
     {
@@ -3083,7 +3092,7 @@
       "author": "Tauri Programme within The Commons Conservancy",
       "homepage": "https://tauri.app/",
       "versions": [
-        "2.12.2"
+        "2.13.0"
       ]
     },
     {
@@ -3092,7 +3101,7 @@
       "author": "Tauri Programme within The Commons Conservancy",
       "homepage": "https://tauri.app/",
       "versions": [
-        "2.12.3"
+        "2.13.0"
       ]
     },
     {
@@ -3101,7 +3110,7 @@
       "author": "Tauri Programme within The Commons Conservancy",
       "homepage": "https://tauri.app/",
       "versions": [
-        "2.10.2"
+        "2.11.0"
       ]
     },
     {
@@ -3110,7 +3119,7 @@
       "author": "Tauri Programme within The Commons Conservancy, Max Resch <resch.max@gmail.com>",
       "homepage": "https://github.com/tauri-apps/winres",
       "versions": [
-        "0.3.6"
+        "0.3.7"
       ]
     },
     {
@@ -3235,31 +3244,27 @@
     {
       "name": "toml",
       "license": "MIT OR Apache-2.0",
-      "author": "Alex Crichton <alex@alexcrichton.com>",
+      "author": "toml-rs contributors",
       "homepage": "https://github.com/toml-rs/toml",
       "versions": [
-        "0.8.2",
         "1.1.2+spec-1.1.0"
       ]
     },
     {
       "name": "toml_datetime",
       "license": "MIT OR Apache-2.0",
-      "author": "Alex Crichton <alex@alexcrichton.com>",
+      "author": "toml-rs contributors",
       "homepage": "https://github.com/toml-rs/toml",
       "versions": [
-        "0.6.3",
         "1.1.1+spec-1.1.0"
       ]
     },
     {
       "name": "toml_edit",
       "license": "MIT OR Apache-2.0",
-      "author": "Andronik Ordian <write@reusable.software>, Ed Page <eopage@gmail.com>",
+      "author": "toml-rs contributors",
       "homepage": "https://github.com/toml-rs/toml",
       "versions": [
-        "0.19.15",
-        "0.20.2",
         "0.25.11+spec-1.1.0"
       ]
     },
@@ -3350,7 +3355,7 @@
       "author": "Tauri Programme within The Commons Conservancy",
       "homepage": "https://github.com/tauri-apps/tray-icon",
       "versions": [
-        "0.25.1"
+        "0.27.0"
       ]
     },
     {
@@ -3602,7 +3607,7 @@
       "author": "The html5ever Project Developers",
       "homepage": "https://github.com/servo/html5ever",
       "versions": [
-        "0.2.4"
+        "0.3.0"
       ]
     },
     {
@@ -3629,7 +3634,7 @@
       "author": "Antoni Boucher, The Gtk-rs Project Developers",
       "homepage": "https://github.com/tauri-apps/webkit2gtk-rs",
       "versions": [
-        "2.0.2"
+        "3.0.0"
       ]
     },
     {
@@ -3638,7 +3643,7 @@
       "author": "Antoni Boucher",
       "homepage": "https://github.com/tauri-apps/webkit2gtk-rs",
       "versions": [
-        "2.0.2"
+        "3.0.0"
       ]
     },
     {
@@ -3648,15 +3653,6 @@
       "homepage": "https://github.com/rustls/webpki-roots",
       "versions": [
         "1.0.7"
-      ]
-    },
-    {
-      "name": "webview2-com",
-      "license": "MIT",
-      "author": "Bill Avery",
-      "homepage": "https://github.com/wravery/webview2-rs",
-      "versions": [
-        "0.39.1"
       ]
     },
     {
@@ -3947,7 +3943,6 @@
       "author": "Ed Page and nom contributors",
       "homepage": "https://github.com/winnow-rs/winnow",
       "versions": [
-        "0.5.40",
         "1.0.3"
       ]
     },
@@ -3976,15 +3971,6 @@
       "homepage": "https://github.com/unicode-org/icu4x",
       "versions": [
         "0.6.3"
-      ]
-    },
-    {
-      "name": "wry",
-      "license": "MIT OR Apache-2.0",
-      "author": "Tauri Programme within The Commons Conservancy",
-      "homepage": "https://github.com/tauri-apps/wry",
-      "versions": [
-        "0.57.0"
       ]
     },
     {

@@ -80,7 +80,7 @@ describe('AlertRingIndicator', () => {
 
   it('drops the whole treatment when the ring clears', () => {
     ring();
-    act(() => setTerminalActivity('pty-1', { status: 'NOTHING_TO_SHOW' }));
+    act(() => setTerminalActivity('pty-1', { status: 'IDLE' }));
     expect(container.querySelector('[data-alert-ring-state]')).toBeNull();
   });
 

@@ -339,7 +339,7 @@ describe('SelectionRing settled render', () => {
   // jsdom applies no stylesheet, so the gate is pinned where it lives. It must
   // outrank the inline `animation` and leave the dash in place.
   it('holds the ants still under reduced motion', async () => {
-    const css = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), '../../index.css'), 'utf8');
+    const css = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), '../../wall.css'), 'utf8');
     expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\) \{\s*\[data-ring='outline'\] \{ animation: none !important; \}/);
 
     const store = makeStore();
@@ -358,7 +358,8 @@ describe('SelectionRing settled render', () => {
     const path = container.querySelector('[data-ring="outline"]') as SVGPathElement;
     expect(path.style.animation).toBe('');
 
-    const marching = `marching-ants ${cfg.marchingAnts.cycleDuration}s linear infinite`;
+    // jsdom serializes the shorthand with the name last.
+    const marching = `${cfg.marchingAnts.cycleDuration}s linear infinite marching-ants`;
     await act(async () => root.render(<Harness selectedId="a" mode="command" store={store} panes={panes} />));
     expect(container.querySelector('[data-ring="outline"]')).toBe(path);
     expect(path.style.animation).toBe(marching);

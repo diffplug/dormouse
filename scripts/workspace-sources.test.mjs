@@ -21,7 +21,9 @@ const packages = [...workspacePackages().values()];
 function owner(file) {
   return packages.filter(({ dir }) => file.startsWith(`${dir}/`)).sort((a, b) => b.dir.length - a.dir.length)[0];
 }
-const hasWorkspaceDeps = (file) => workspaceDeps(owner(file)?.manifest ?? {}).length > 0;
+/** Exempt from the source map: it builds with nothing from outside itself. */
+const STANDALONE = 'dor-tools/';
+const hasWorkspaceDeps = (file) => !file.startsWith(STANDALONE) && workspaceDeps(owner(file)?.manifest ?? {}).length > 0;
 
 /** tsconfig is JSONC: drop comments outside strings, then trailing commas. */
 function readJsonc(file) {
@@ -87,6 +89,7 @@ test('no package.json script builds an internal package dist by name; build-work
   const distPackages = packages.filter(({ manifest }) => manifest.exports).map(({ manifest }) => manifest.name);
   const offenders = [];
   for (const { dir, manifest } of [...packages, { dir: '.', manifest: JSON.parse(readRepoFile('package.json')) }]) {
+    if (dir.startsWith(STANDALONE)) continue;
     for (const [script, command] of Object.entries(manifest.scripts ?? {})) {
       for (const name of distPackages) {
         if (new RegExp(`(--filter|-F)[ =]${name}(\\s|$).*\\bbuild\\b`).test(command)) offenders.push(`${dir}: ${script} builds ${name}`);
@@ -94,6 +97,22 @@ test('no package.json script builds an internal package dist by name; build-work
     }
   }
   assert.deepEqual(offenders, [], 'call `node ../scripts/build-workspace-deps.mjs` instead');
+});
+
+test(`nothing under ${STANDALONE} reaches outside it`, () => {
+  const offenders = [];
+  for (const file of trackedFiles().filter((f) => f.startsWith(STANDALONE))) {
+    // More `..` than the file sits below the folder climbs out of it.
+    const depth = file.split('/').length - 2;
+    for (const [climb] of readRepoFile(file).matchAll(/(?<![\w.])\.\.(?:[/\\]\.\.)*(?![\w.])/g)) {
+      if (climb.split('..').length - 1 > depth) offenders.push(`${file}: ${climb}`);
+    }
+  }
+  const inside = packages.filter(({ dir }) => dir.startsWith(STANDALONE));
+  for (const { dir, manifest } of inside) {
+    offenders.push(...workspaceDeps(manifest).filter((name) => !inside.some((p) => p.manifest.name === name)).map((name) => `${dir}: depends on ${name}`));
+  }
+  assert.deepEqual(offenders, []);
 });
 
 // pnpm skips `pre<name>` (and `post<name>`) when the body of `<name>` contains

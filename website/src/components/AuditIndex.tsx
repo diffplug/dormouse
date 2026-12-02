@@ -31,7 +31,7 @@ export default function AuditIndex({ index }: { index: AuditIndexData }) {
           audited checks in {plural(sections, "section")} of {plural(specs.length, "spec")}
         </span>
       </p>
-      <p className={`mt-2 text-sm leading-relaxed ${CARD_MUTED_TEXT_CLASS}`}>
+      <p className={`mt-2 leading-relaxed ${CARD_MUTED_TEXT_CLASS}`}>
         Each row is one domain of the nightly audit, with the specs it owns. Open one for its sections, each linked to
         its checks on GitHub.
       </p>

@@ -1631,6 +1631,7 @@ function stubCodex(dir) {
   stub(dir, 'codex', `
     const fs = require('node:fs');
     const argv = process.argv.slice(2);
+    if (argv[0] === 'mcp') { console.log('[]'); process.exit(0); }
     const prompt = argv[argv.length - 1];
     const [, stream, domain] = prompt.match(/^# Work stream \x60([\\w-]+)\x60 of the \x60([\\w-]+)\x60 domain$/m);
     const output = prompt.match(/\\*\\*Output file:\\*\\* \x60([^\x60]+)\x60/)[1];
@@ -2092,6 +2093,7 @@ test('the second-opinion audit runs sandboxed on its pinned model and program, a
   const exec = local.match(/codex exec [^\n]*\\\n[^\n]*/)?.[0] ?? '';
   assert.match(exec, /-m "\$CODEX_MODEL" --cyber-access-program "\$CODEX_PROGRAM"/);
   assert.match(exec, /--sandbox workspace-write /);
+  assert.match(exec, /--disable plugins --disable apps /);
   assert.doesNotMatch(local, /danger-full-access|dangerously-bypass/);
   // The release gate lists runs of security-audit.yaml alone.
   assert.doesNotMatch(release, /codex/i);

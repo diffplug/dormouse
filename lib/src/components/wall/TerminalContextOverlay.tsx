@@ -2,6 +2,8 @@ import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Rect } from '../../lib/lath/model';
 import { getTerminalInstance } from '../../lib/terminal-registry';
 import { TerminalContext } from './TerminalContext';
+import { BrowserContext } from './BrowserContext';
+import { surfaceKindFromParams } from './browser-surface';
 import type { ContextMode, TerminalContextState } from './wall-context';
 import { nowMs, type LathWallEngine } from './lath-wall-engine';
 import { cursorHalfSide, placeTerminalContext, type ContextPlacement, type ContextSide } from './terminal-context-placement';
@@ -40,7 +42,8 @@ export function TerminalContextOverlay({ context, mode, focusRequest, title, too
   const modeRef = useRef(mode);
   const place = (painted: Rect | undefined) => {
     const avoid = modeRef.current === 'properties' ? 'bottom' : undefined;
-    return placeTerminalContext(wall, painted ?? source, multiPane, manual ?? placed.current?.side, coverSide, avoid);
+    // A covered half kept on its own gives way when room beside the source appears.
+    return placeTerminalContext(wall, painted ?? source, multiPane, manual ?? placed.current?.side, coverSide, avoid, manual === undefined && !!placed.current?.covering);
   };
   // Mount geometry only: children measure the host in layout effects that run before LathHost paints.
   const [initial] = useState(() => (placed.current = place(lath.animator.framesAt(nowMs()).get(context.id)?.rect)));
@@ -81,7 +84,10 @@ export function TerminalContextOverlay({ context, mode, focusRequest, title, too
     setManual(side);
   }, [context.id, preferences]);
   // LathHost re-renders on every commit and resize frame; the panel needs only these.
-  const panel = useMemo(() => <TerminalContext {...context} mode={mode} focusRequest={focusRequest} title={title} tool={tool} preview={preview} params={params}
-    placement={{ side: shown.side, available: shown.available, onChange }} />, [context, mode, focusRequest, title, tool, preview, params, shown, onChange]);
+  const panel = useMemo(() => {
+    const placement = { side: shown.side, available: shown.available, onChange };
+    return surfaceKindFromParams(params) === 'browser' ? <BrowserContext {...context} title={title} params={params} placement={placement} />
+      : <TerminalContext {...context} mode={mode} focusRequest={focusRequest} title={title} tool={tool} preview={preview} params={params} placement={placement} />;
+  }, [context, mode, focusRequest, title, tool, preview, params, shown, onChange]);
   return <div ref={host} className="absolute flex flex-col" style={{ ...initialStyle, zIndex: Z_CONTEXT }}>{panel}</div>;
 }

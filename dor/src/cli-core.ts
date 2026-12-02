@@ -13,12 +13,12 @@ import {
 } from '@stricli/core';
 import { MissingValueError, errorLine, errorMessage, fail, renderPrintableJson } from './commands/shared.js';
 import { isBrowserProvider } from 'dor-lib-common/browser-providers';
-import { builtinHandler, VIEW_ERROR_ARGV } from 'dor-tools-builtin/file-viewer-format';
+import { builtinHandler, VIEW_ERROR_ARGV } from '@dor-tools/suite/file-viewer-format';
 import { agentBrowserCommand } from './commands/agent-browser.js';
 import { appCommand } from './commands/app.js';
 import { awaitCommand } from './commands/await.js';
 import { ensureCommand } from './commands/ensure.js';
-import { iframeCommand } from './commands/iframe.js';
+import { iframeCommand, webviewCommand } from './commands/iframe.js';
 import { moveCommand } from './commands/move.js';
 import { killCommand } from './commands/kill.js';
 import { listCommand } from './commands/list.js';
@@ -57,6 +57,7 @@ const COMMANDS = [
   reopenCommand,
   moveCommand,
   iframeCommand,
+  webviewCommand,
   agentBrowserCommand,
   playwrightCommand,
   listCommand,
@@ -82,7 +83,7 @@ export async function runCli(rawArgv: string[], options: CliOptions): Promise<Cl
     return options.host.runBrowserCli(argv[0], argv.slice(1), options);
   }
   // `dor __view-file <file>` and the other `BUILTIN_HANDLERS` verbs are the
-  // built-in Tools' private entries (docs/specs/dor-tools-builtin.md). Their
+  // built-in Tools' private entries (docs/specs/dor-tools-suite.md). Their
   // servers outlive this call; title and announcement are the only output.
   // `builtin:folder`'s page selects and activates files with OSC 367 `open`.
   const builtin = builtinHandler('argv', argv[0]);

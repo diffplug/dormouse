@@ -78,7 +78,7 @@ jobs:
         run: git fetch origin '+refs/heads/*:refs/remotes/origin/*'
 
       - name: Install uv
-        uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
 
       - name: Audit workflow file changes
         env:
@@ -564,7 +564,7 @@ jobs:
             cat "$REPORT"
           } > "$BODY"
 
-          # Same truncation as security-audit.yaml; `$REPORT` grows a section per
+          # The clamp helper security-audit.yaml also uses; `$REPORT` grows a section per
           # unexplained commit. `node` is preinstalled and the script has no
           # dependencies, so this job needs no setup-node.
           node scripts/clamp-issue-body.mjs "$BODY" \

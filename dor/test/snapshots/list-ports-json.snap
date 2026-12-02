@@ -19,6 +19,11 @@ stdout:
       "ringing": false,
       "todo": false,
       "awaited": false,
+      "program": {
+        "state": "working",
+        "kind": null,
+        "progress": 75
+      },
       "ports": [
         {
           "family": "IPv4",
@@ -47,6 +52,7 @@ stdout:
       "ringing": false,
       "todo": true,
       "awaited": true,
+      "program": null,
       "ports": []
     },
     {
@@ -65,7 +71,8 @@ stdout:
       "url": "http://localhost:5173/",
       "ringing": false,
       "todo": false,
-      "awaited": false
+      "awaited": false,
+      "program": null
     },
     {
       "id": "surface:4",
@@ -84,6 +91,11 @@ stdout:
       "ringing": true,
       "todo": false,
       "awaited": false,
+      "program": {
+        "state": "blocked",
+        "kind": "permission",
+        "progress": null
+      },
       "ports": [
         {
           "family": "IPv6",

@@ -14,6 +14,7 @@ import { FakePtyAdapter } from '../../lib/platform/fake-adapter';
 import { _reopenRecordsForTesting, _resetReopenStackForTesting, popReopenRecord, pushReopenRecord, type SurfaceReopenRecord } from '../../lib/reopen-stack';
 import { DEFAULT_WORKSPACE_ID } from '../../lib/session-types';
 import * as terminalRegistry from '../../lib/terminal-registry';
+import { recordToolAnnounce, resetToolAnnounces } from '../../lib/tool-announce-store';
 import { recordToolDirty, resetToolDirty } from '../../lib/tool-dirty-store';
 import { mountWallHarness, type WallHarness } from './wall-test-utils';
 import { getWallHandle } from './wall-handles';
@@ -133,7 +134,7 @@ describe('Reopen', () => {
     expect(_reopenRecordsForTesting()).toHaveLength(0);
   });
 
-  it('closes a clean built-in viewer at once, and reopens it running the same command', async () => {
+  it('closes a clean viewer that declared itself safe to stop at once, and reopens it running the same command', async () => {
     const params = { surfaceType: 'tool', command: 'dor __view-file /repo/README.md', toolArgv: ['dor', '__view-file', '/repo/README.md'], cwd: '/repo', toolScope: 'builtin', toolName: 'file', toolRender: 'iframe', toolPort: 'announced' };
     const restore = vi.spyOn(terminalRegistry, 'restoreTerminal').mockImplementation(() => ({}) as ReturnType<typeof terminalRegistry.restoreTerminal>);
     await act(async () => harness.root.render(<Wall
@@ -154,6 +155,7 @@ describe('Reopen', () => {
     act(() => {
       terminalRegistry.applyTerminalSemanticEvents('surface:viewer', [{ type: 'commandLine', commandLine: params.command }, { type: 'commandStart' }]);
       recordToolDirty('surface:viewer', false);
+      recordToolAnnounce('surface:viewer', { port: null, name: null, key: null, dehydrate: true, persist: null });
     });
     try {
       await act(async () => {
@@ -168,6 +170,7 @@ describe('Reopen', () => {
     } finally {
       terminalRegistry.removeTerminalPaneState('surface:viewer');
       resetToolDirty();
+      resetToolAnnounces();
     }
   });
 
@@ -253,6 +256,7 @@ describe('Reopen', () => {
     act(() => {
       terminalRegistry.applyTerminalSemanticEvents('surface:slot', [{ type: 'commandLine', commandLine: params.command }, { type: 'commandStart' }]);
       recordToolDirty('surface:slot', false);
+      recordToolAnnounce('surface:slot', { port: null, name: null, key: null, dehydrate: true, persist: null });
     });
     try {
       await control(SURFACE_CONTROL_METHODS.kill, { surface: 'surface:slot', confirmation: { mode: 'dangerously' } });
@@ -261,6 +265,7 @@ describe('Reopen', () => {
     } finally {
       terminalRegistry.removeTerminalPaneState('surface:slot');
       resetToolDirty();
+      resetToolAnnounces();
     }
   });
 

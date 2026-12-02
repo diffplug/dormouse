@@ -38,6 +38,7 @@ export {
   getSessionInputVersion,
   isUntouched,
   mountElement,
+  mountRenderer,
   writeUserInput,
   refitSession,
   registerSurfaceFocusHandle,
@@ -56,13 +57,6 @@ export {
 export { markSessionTouched } from './terminal-store';
 
 export { setDefaultShellOpts, getDefaultShellOpts } from './shell-defaults';
-
-export {
-  getRunningCommandWatchRule,
-  getWatchedCommandsSnapshot,
-  setCommandWatched,
-  subscribeToWatchedCommands,
-} from './watched-commands';
 
 export {
   applyAlertSettingsFromHost,

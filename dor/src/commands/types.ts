@@ -6,7 +6,7 @@ import type {
 } from '@stricli/core';
 import type { BrowserAutomationProvider, BrowserBinding, SurfaceRenderMode } from 'dor-lib-common/browser-providers';
 import type { BrowserViewportSetting } from 'dor-lib-common/browser-viewports';
-import type { FileFormat } from 'dor-tools-builtin/file-viewer-format';
+import type { FileFormat } from '@dor-tools/suite/file-viewer-format';
 
 export type { BrowserAutomationProvider, BrowserBinding, SurfaceRenderMode };
 
@@ -90,6 +90,11 @@ export interface Surface {
   /** At least one `dor await` is parked on this Surface. Never persisted — a
    *  wait cannot outlive the process blocking on it. */
   awaited: boolean;
+  /** The Session's program status (`docs/specs/alert.md` → Program status):
+   *  what its program reports over `OSC 7501`, or `working` inferred from
+   *  `OSC 9;4` progress or a known agent's output; `null` with none of those,
+   *  and on browser Surfaces. An older host omits it, which reads as `null`. */
+  program: SurfaceProgram | null;
   /** The Workspace's preview slot (`dor open --preview`); omitted otherwise. */
   preview?: boolean;
   /** A named Tool's declared identity; omitted on other Surfaces and on an
@@ -107,11 +112,27 @@ export interface Surface {
   workspaceId?: string;
 }
 
-/** The `dormouse.yml` that declared a Tool (`docs/specs/dor-tool.md` ->
- *  Persistence and hosts). An object so later fields can join `file`. */
+/** A Surface's program status as `dor list` shows it: the one state the host
+ *  projects from the Session's records, the kind when `blocked`, and the
+ *  percentage when `working` and one was given. */
+export interface SurfaceProgram {
+  state: 'blocked' | 'error' | 'done' | 'working';
+  kind: 'permission' | 'question' | 'auth' | null;
+  progress: number | null;
+}
+
+/** The `dormouse.yml` that declared a Tool, and for an imported user Tool the
+ *  user file that imports it. */
 export interface ToolOrigin {
-  /** Absolute path of the declaring file, as the host's lookup answered it. */
+  /** Absolute path of the declaring file, as the host's lookup answered it:
+   *  for an import, the imported file. */
   file: string;
+  /** An import's name in `file`, present only when it differs from the
+   *  Tool's own name. */
+  entry?: string;
+  /** Absolute path of the user `dormouse.yml` whose entry imports it; only
+   *  an import has one. */
+  importedBy?: string;
 }
 
 /** A row of a cross-Workspace listing (`dor list --all`): every row says which
@@ -461,10 +482,12 @@ export interface ReadSurfaceResponse {
 
 /** How much evidence of completion a `dor await` caller will accept
  *  (`docs/specs/alert.md` → Await). */
-export type AwaitUntil = 'quiet' | 'exit';
+export type AwaitUntil = 'rest' | 'exit';
 
-/** Why a resolved await stopped waiting. */
-export type AwaitCause = 'quiet' | 'exit' | 'bell' | 'idle';
+/** Why a resolved await stopped waiting: a program-status record's state
+ *  (`blocked`, `done`, `error`), work stopping or never starting (`idle`), the
+ *  foreground command exiting (`exit`), or a notification (`bell`). */
+export type AwaitCause = 'blocked' | 'done' | 'error' | 'idle' | 'exit' | 'bell';
 
 /** How an await ended. `cancelled` never reaches a client: it only happens once
  *  the client is already gone, and nothing it responds with could be delivered. */
@@ -515,6 +538,7 @@ export interface MoveSurfaceResponse {
   workspaceId: string;
 }
 
+/** `surface.iframe`'s, and `surface.webview`'s. */
 export interface IframeSurfaceRequest extends WorkspaceScopedRequest, FocusIntentRequest {
   minimized: boolean;
   surface?: string;
@@ -655,6 +679,7 @@ export interface ControlClient {
   moveSurface(request: MoveSurfaceRequest): Promise<MoveSurfaceResponse>;
   killSurface(request: KillSurfaceRequest): Promise<KillSurfaceResponse>;
   iframeSurface(request: IframeSurfaceRequest): Promise<IframeSurfaceResponse>;
+  webviewSurface(request: IframeSurfaceRequest): Promise<IframeSurfaceResponse>;
   resolveOpenTarget(request: ResolveOpenTargetRequest): Promise<ResolveOpenTargetResponse>;
   listWorkspaces(request: ListWorkspacesRequest): Promise<ListWorkspacesResponse>;
   newWorkspace(request: NewWorkspaceRequest): Promise<WorkspaceMutationResponse>;
@@ -724,9 +749,11 @@ export interface CliHost {
   loadBuiltinViewers(): Promise<BuiltinViewers>;
   versionMetadata: VersionMetadata;
   skillMarkdown: string;
+  /** `dor skill <topic>`'s documents, by topic. */
+  skillTopics: Readonly<Record<string, string>>;
 }
 
-/** `dor-tools-builtin/runtime`: each entry starts its viewer and answers its
+/** `@dor-tools/suite/runtime`: each entry starts its viewer and answers its
  * announcement. The package exports that entry as types only, so a value
  * import fails dor's build; `loadBuiltinViewers` imports the staged
  * `builtin/runtime.js` beside `dor.js` instead. */

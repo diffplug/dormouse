@@ -1,7 +1,7 @@
 // The text of each billing notice, apart from the database and mail that send
-// it, so `hosted/src/stories/Emails.stories.tsx` can show what a customer gets.
+// it, so `hosted/src/emails/BillingNotices.stories.tsx` can show what a customer gets.
 // Rules: docs/specs/hosted.md -> "Billing notices".
-import { escapeHtml, type EmailMessage } from "pgstencil/email";
+import type { EmailMessage } from "pgstencil/email";
 import { PLAN_NAMES, planInterval } from "../../website/src/lib/hosted-pricing";
 import {
   DIFFPLUG_POSTAL_ADDRESS,
@@ -13,6 +13,7 @@ import {
 } from "../../website/src/lib/hosted-withdrawal";
 import type { PriceCatalog } from "./billing";
 import { disclosure, priceLine } from "./disclosure";
+import { aside, emailHtml, heading, paragraph, terms, title } from "./email-layout";
 import { BILLING_RETURN_PATH, isPlan, termsArchiveUrl, type Plan } from "./policy-constants";
 
 /** Who a notice is from, so a customer's reply and a sign-in code's sender stay apart. */
@@ -25,6 +26,7 @@ export interface Pending {
   id: string;
   userId: string;
   kind: Kind;
+  /** A renewal-type notice's renewal; a purchase's next renewal, while its subscription renews. */
   renewsAt: Date | null;
   priceId: string | null;
   priceChangeId: string | null;
@@ -51,8 +53,8 @@ const DAY = new Intl.DateTimeFormat("en-US", { dateStyle: "long", timeZone: "UTC
 const UTC = new Intl.DateTimeFormat("en-GB", { dateStyle: "long", timeStyle: "long", timeZone: "UTC" });
 const UTC_DAY = new Intl.DateTimeFormat("en-GB", { dateStyle: "long", timeZone: "UTC" });
 
-/** A paragraph, or a list of terms and their values. */
-type Block = string | readonly (readonly [string, string])[];
+/** A paragraph, a list of terms and their values, or a section heading. */
+type Block = string | readonly (readonly [string, string])[] | { heading: string };
 
 /** The email for notice `notice`, to the billing email `to`. */
 export function noticeMessage(to: string, notice: Pending, plan: Plan | null, context: NoticeContext): EmailMessage {
@@ -61,35 +63,42 @@ export function noticeMessage(to: string, notice: Pending, plan: Plan | null, co
   const interval = plan ? planInterval(plan) : null;
   const usd = notice.priceId ? (context.catalog.prices.get(notice.priceId)?.usd ?? null) : null;
   const on = notice.renewsAt ? DAY.format(notice.renewsAt) : "";
-  const cancel = `To stop it renewing, cancel before ${on} in Manage billing on your billing page: ${billingPage}. You keep Hosted until ${on}. If you cannot sign in, email ${SUPPORT_EMAIL} and we will cancel it for you.`;
-  const yearlyRefund = `Ask within 30 days of a yearly renewal payment and we refund it in full, including tax.`;
-  const help = `Questions: ${SUPPORT_EMAIL}.`;
+  // Every notice is sent with Reply-To `SUPPORT_EMAIL`, so a reply reaches support.
+  const cantSignIn = `If you can't sign in, reply to this email (${SUPPORT_EMAIL}) and we'll cancel it for you.`;
+  const cancelIn = `cancel before ${on} on your billing page: ${billingPage}. You keep Hosted until ${on}. ${cantSignIn}`;
+  const yearlyRefund = "Changed your mind? Ask within 30 days of the renewal payment for a full refund, including tax.";
+  const help = "Questions? Reply to this email.";
   let subject: string;
+  /** A short line above the text, so the subject is not said twice. */
+  let headline: string;
   let paragraphs: Block[];
   switch (notice.kind) {
     case "renewal":
       subject = `Your Dormouse Hosted subscription renews on ${on}`;
+      headline = `Renews ${on}`;
       paragraphs = [
         `Your ${name} subscription renews automatically on ${on}${usd ? `, for another year at $${usd} plus any applicable tax, charged to your payment method on file` : ", for another year"}.`,
-        cancel,
+        `To stop it renewing, ${cancelIn}`,
         yearlyRefund,
         help,
       ];
       break;
     case "annual":
-      subject = "Your yearly reminder about your Dormouse Hosted subscription";
+      subject = "Reminder: your Dormouse Hosted subscription renews every month";
+      headline = "Renews every month";
       paragraphs = [
         `This is your yearly reminder that your ${name} subscription renews automatically every month${usd ? ` at $${usd} plus any applicable tax, charged to your payment method on file` : ""}, until you cancel. Your next renewal is on ${on}.`,
-        `To cancel, use Manage billing on your billing page: ${billingPage}. You keep Hosted until the end of the month you paid for. If you cannot sign in, email ${SUPPORT_EMAIL} and we will cancel it for you.`,
+        `To cancel, use your billing page: ${billingPage}. You keep Hosted until the end of the month you paid for. ${cantSignIn}`,
         help,
       ];
       break;
     case "price_change": {
       const change = context.catalog.usable.find((candidate) => candidate.id === notice.priceChangeId)!;
       subject = `Your Dormouse Hosted price changes on ${on}`;
+      headline = `New price from ${on}`;
       paragraphs = [
         `The price of your ${name} subscription changes from $${change.fromUsd} to $${change.toUsd} a ${interval}, plus any applicable tax, starting with your renewal on ${on}. Nothing changes before then.`,
-        `If you do not want to pay the new price, ${cancel.charAt(0).toLowerCase()}${cancel.slice(1)}`,
+        `If you'd rather not pay the new price, ${cancelIn}`,
         ...(interval === "year" ? [yearlyRefund] : []),
         help,
       ];
@@ -97,23 +106,26 @@ export function noticeMessage(to: string, notice: Pending, plan: Plan | null, co
     }
     case "dispute_suspended":
       subject = "Dormouse Hosted is paused during a payment dispute";
+      headline = "Paused during a payment dispute";
       paragraphs = [
-        "A payment for your Dormouse Hosted subscription is being disputed with your bank or card provider. While the dispute is open, we have paused the paid features it covers, Natural Voice and the Hosted Relay. Your subscription is not cancelled, and Dormouse keeps working, with spoken alarms in your system voice.",
-        "If the disputed payment is restored, or the pause was a mistake, we restore your remaining paid access and any founding price you held. If the payment is finally reversed, we may end the access it paid for and stop future renewals.",
-        `This does not limit your right to dispute a charge, or any refund or remedy owed to you. To reach us about the dispute, email ${SUPPORT_EMAIL}.`,
+        "A payment for your Dormouse Hosted subscription is being disputed with your bank or card provider. While the dispute is open, we've paused the paid features it covers, Natural Voice and the Hosted Relay. Your subscription isn't cancelled, and Dormouse keeps working, with spoken alarms in your system voice.",
+        "If the disputed payment is restored, or the pause was a mistake, we'll restore your remaining paid access and any founding price you held. If the payment is finally reversed, we may end the access it paid for and stop future renewals.",
+        "This doesn't limit your right to dispute a charge, or any refund or remedy owed to you. To reach us about the dispute, reply to this email.",
       ];
       break;
     case "dispute_restored":
       subject = "Your Dormouse Hosted access is restored";
+      headline = "Access restored";
       paragraphs = [
-        "The payment dispute on your Dormouse Hosted subscription has closed with the payment in place, and we have restored your paid access. Your subscription continues as before, including any founding price you held.",
-        `This does not limit any refund or remedy owed to you. ${help}`,
+        "The payment dispute on your Dormouse Hosted subscription has closed with the payment in place, and we've restored your paid access. Your subscription continues as before, including any founding price you held.",
+        `This doesn't limit any refund or remedy owed to you. ${help}`,
       ];
       break;
     case "withdrawal": {
       // The durable acknowledgement docs/specs/pricing.md -> "Checkout and entitlement" requires.
       const contract = isPlan(notice.withdrawalPlan) ? PLAN_NAMES[notice.withdrawalPlan] : notice.withdrawalPlan;
       subject = "We received your withdrawal from Dormouse Hosted";
+      headline = "Withdrawal received";
       paragraphs = [
         "DiffPlug LLC received your withdrawal from your Dormouse Hosted subscription contract.",
         [
@@ -122,8 +134,8 @@ export function noticeMessage(to: string, notice: Pending, plan: Plan | null, co
           ["Contract", `Dormouse Hosted, ${contract}, ordered on ${UTC_DAY.format(notice.contractStartedAt!)}`],
           ["Reference", notice.withdrawalId!],
         ],
-        "Your subscription ends with this withdrawal and will not renew. We refund every payment you made for it in full, including tax, to your original payment method within 14 days of your withdrawal, with no deduction. Your bank or card provider decides when the credit appears.",
-        `Keep this email as your record. Questions: ${SUPPORT_EMAIL}.`,
+        "Your subscription ends with this withdrawal and won't renew. We refund every payment you made for it in full, including tax, to your original payment method within 14 days of your withdrawal, with no deduction. Your bank or card provider decides when the credit appears.",
+        `Keep this email as your record. ${help}`,
       ];
       break;
     }
@@ -134,43 +146,64 @@ export function noticeMessage(to: string, notice: Pending, plan: Plan | null, co
         throw new Error(`Notice ${notice.id}: its checkout recorded no consent to confirm`);
       const agreed = disclosure(consentPlan, shownUsd);
       subject = "Your Dormouse Hosted subscription confirmation";
+      headline = "Thank you for subscribing";
       paragraphs = [
-        "Thank you for subscribing to Dormouse Hosted. Keep this email as your record of what you agreed to.",
+        `Welcome to Dormouse Hosted. You're on the ${PLAN_NAMES[consentPlan]} plan at ${priceLine(consentPlan, shownUsd).slice(0, -1)}${on ? `, and it renews next on ${on}` : ""}.`,
+        "Here is what's included and how to turn it on, then your record of what you agreed to. Keep this email.",
+        { heading: "What's included" },
+        // The Individual plan's grants: docs/specs/pricing.md -> "The Individual plan".
+        [
+          [
+            "Hosted Relay",
+            "Dormouse Pocket on your phone, with push notifications. Enroll every computer you use, with no device limit, under Settings → Network.",
+          ],
+          ["Natural Voice", "Spoken alarms in a natural voice, on every computer you sign in on. Turn it on in Dormouse under Settings → Notifications."],
+          ...(consentPlan === "founding" ? [["Founding badge", "Shown in Dormouse."] as const] : []),
+        ],
+        { heading: "Your record" },
         [
           ["Seller", "DiffPlug LLC"],
           ["Plan", `Dormouse Hosted, ${PLAN_NAMES[consentPlan]}`],
           ["Price", priceLine(consentPlan, shownUsd)],
           ["Automatic renewal", agreed.renewal],
+          ...(on ? [["Next renewal", on] as const] : []),
           ["Terms", `Version ${termsVersion}, which you agreed to on ${UTC.format(consentedAt)}: ${termsArchiveUrl(termsVersion)}`],
           [
             "Cancel",
-            `${agreed.cancel} Use Manage billing on your billing page: ${billingPage}. If you cannot sign in, email ${SUPPORT_EMAIL} and we will cancel it for you.`,
+            `${agreed.cancel} Your billing page: ${billingPage}. ${cantSignIn}`,
           ],
-          ["Refunds", `${agreed.refund} Email ${SUPPORT_EMAIL} to ask.`],
+          ["Refunds", `${agreed.refund} Reply to this email to ask.`],
           ["Limits", agreed.limits],
         ],
         `${WITHDRAWAL_RIGHT} Your billing page: ${billingPage}.`,
-        `Model withdrawal form. ${MODEL_FORM_INTRO} ${MODEL_WITHDRAWAL_FORM}`,
+        { heading: "Model withdrawal form" },
+        `${MODEL_FORM_INTRO} ${MODEL_WITHDRAWAL_FORM}`,
         help,
       ];
       break;
     }
   }
-  paragraphs.push(DIFFPLUG_POSTAL_ADDRESS);
   return {
     from: NOTICE_FROM,
     to: [to],
     replyTo: SUPPORT_EMAIL,
     subject,
-    text: paragraphs
-      .map((block) => (typeof block === "string" ? block : block.map(([term, value]) => `${term}: ${value}`).join("\n")))
-      .join("\n\n"),
-    html: `<html lang="en"><body>${paragraphs
+    text: [headline, ...paragraphs, DIFFPLUG_POSTAL_ADDRESS]
       .map((block) =>
-        typeof block === "string"
-          ? `<p>${escapeHtml(block)}</p>`
-          : `<dl>${block.map(([term, value]) => `<dt>${escapeHtml(term)}</dt><dd>${escapeHtml(value)}</dd>`).join("")}</dl>`,
+        typeof block === "string" ? block : "heading" in block ? block.heading : block.map(([term, value]) => `${term}: ${value}`).join("\n"),
       )
-      .join("")}</body></html>`,
+      .join("\n\n"),
+    html: emailHtml({
+      // Only the purchase thanks; every other notice is business.
+      header: notice.kind === "purchase" ? "banner" : "wordmark",
+      preheader: paragraphs[0] as string,
+      content: [
+        title(headline),
+        ...paragraphs.map((block) =>
+          typeof block === "string" ? paragraph(block) : "heading" in block ? heading(block.heading) : terms(block),
+        ),
+        aside(DIFFPLUG_POSTAL_ADDRESS),
+      ].join(""),
+    }),
   };
 }

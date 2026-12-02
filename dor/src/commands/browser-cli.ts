@@ -31,7 +31,7 @@ import { BROWSER_UNBOUND_EXIT, callerWorkingDirectory, errorMessage, fail, requi
 import { inferredHttpUrl, isSpecialOpenTarget, isSurfaceOpenTarget, resolveSurfaceOpenTarget } from './open-target.js';
 import { callerWslDistro, linuxPathText, windowsPathArgs, type PathArgs } from './wsl-paths.js';
 
-const KEY_PATTERN = /^[A-Za-z0-9._-]+$/;
+const KEY_PATTERN = /^[A-Za-z0-9_-]+$/;
 
 /** The three identity flags dor intercepts, in the order they are reported when
  *  more than one is given. */
@@ -235,6 +235,9 @@ export interface BrowserCliDescriptor {
   projectScoped: boolean;
   /** The guidance printed when the binary is not installed. */
   missingBinaryMessage(binary: string): string;
+  /** The release below which a fresh browser's command warns: `note` follows
+   *  the floor in the warning, and `upgrade` is the command that updates. */
+  versionFloor?: { min: string; note: string; upgrade: string };
   /** Where a WSL caller's Linux paths are translated for the Windows CLI. */
   paths: PathArgs;
   /** A test's stand-in for the spawn. */
@@ -595,7 +598,14 @@ export async function runBrowserCli(d: BrowserCliDescriptor, args: string[], opt
   } catch (error) {
     return isMissingBinaryError(error) ? missing() : fail(errorMessage(error));
   }
-  result.stderr = replacedPin + result.stderr;
+  // Once per new browser, so no later command pays for the extra spawn.
+  const version = fresh === true && d.versionFloor ? await run(['--version']).catch(() => undefined) : undefined;
+  const found = version?.exitCode === 0 ? /\d+\.\d+\.\d+/.exec(version.stdout)?.[0] : undefined;
+  const floor = d.versionFloor;
+  const outdated = found && floor && found.localeCompare(floor.min, 'en', { numeric: true }) < 0
+    ? `Warning: ${spec.defaultBin} ${found} is older than ${floor.min}${floor.note}. Update it with: ${floor.upgrade}\n`
+    : '';
+  result.stderr = replacedPin + outdated + result.stderr;
   if (distro !== undefined && command !== undefined && d.paths.verbs.has(command)) {
     result.stdout = linuxPathText(result.stdout, distro);
     result.stderr = linuxPathText(result.stderr, distro);

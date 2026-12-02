@@ -29,23 +29,25 @@ Pane drag scopes: `docs/specs/tiling-engine.md` → "Hierarchical drag and drop"
 
 Every Pane header ends with the pane-action group: zoom/unzoom, minimize, kill.
 
+**Must place the status slot right after the title, before the fail glyph**, in Pane headers, Doors, and Workspace tabs, so status never moves the title (contents: `docs/specs/alert.md` → Pane Header).
+
 The label is the `DerivedHeader` (`docs/specs/terminal-state.md`). Click renames, except on a preview slot, whose label is drag area; right-click opens the terminal context ([Header context menu](#header-context-menu)).
 
 Source of truth: `TerminalPaneHeader` in `lib/src/components/wall/TerminalPaneHeader.tsx`; `SurfacePaneHeader` in `lib/src/components/wall/SurfacePaneHeader.tsx`; `ToolPaneHeader` in `lib/src/components/wall/ToolPaneHeader.tsx`.
 
 #### Header context menu
 
-**Must open the terminal context from terminal header, body, and command-mode `a`, `?`, and `!` entry points.** Browser-only Surfaces and Doors have no context.
+**Must open the terminal context from terminal header, body, and command-mode `a`, `?`, and `!` entry points.** **Must open a browser Surface's context from its header and `?`**, properties only, so `a` and `!` are consumed no-ops there (`docs/specs/dor-browser.md` → Browser Context). Doors have no context.
 
 **Must show the context in one of two modes, each offering the other**: properties (the Surface id, directory, and port rows) or the terminal (the aux terminal, or a Tool's primary terminal). **Must open on properties, except from `!` and a Tool's Terminal Context button, which open on the terminal**, and a refused source closure, which reveals the aux terminal there (`docs/specs/terminal-context.md` → Promotion and source closure). A Tool's context displays its primary terminal (`docs/specs/terminal-context.md` → Tool context); application mouse ownership: `docs/specs/mouse-and-clipboard.md` → Terminal context input.
 
 **Must render one context per Wall in a stable Wall-level overlay**, anchored to the invoking source and following its painted bounds without resizing panes or remounting the aux terminal. An outside pointer press or explicit close dismisses it; its copy editors count as inside.
 
-**Must choose placement on opening and retain its side while usable. Never reposition in response to terminal output.** It goes beside the source where a usable candidate fits, else over the source's top half, or from `!`, its half opposite its visible terminal cursor; minimized panes do not count, and zoom uses single-pane placement. **Must remember a manual side choice per source for the mounted Wall's lifetime**, never on disk; an unavailable choice falls back automatically. **Never place properties below their source on their own**, a remembered choice included; a terminal below switched to properties keeps its side.
+**Must choose placement on opening and retain its side while usable. Never reposition in response to terminal output.** It goes beside the source where a usable candidate fits, else over the source's top half, or from `!`, its half opposite its visible terminal cursor; minimized panes do not count, and zoom uses single-pane placement. **Must always offer above and below**, covering that half of the source where no panel fits beside it, so every move can be undone. **Must remember a manual side choice per source for the mounted Wall's lifetime**, never on disk; an unavailable choice falls back automatically. **Never place properties below their source on their own**, a remembered choice included; a terminal below switched to properties keeps its side.
 
-**Must keep port actions on one line, overflowing into a dropdown that launches an action only on a choice from its open list.**
+**Must keep port and display actions on one line, overflowing into a dropdown that launches an action only on a choice from its open list.**
 
-**Must focus context controls on opening; choosing the terminal, by `!` or the properties' switch, focuses it once shown.** **Must label and answer the properties' keys only for an opening from a command key, while in command mode** (`docs/specs/shortcuts.md` → Terminal context properties). Explicit entry into the aux terminal's xterm gives it terminal keys, Escape there included. Escape from controls closes the innermost disclosure, then the context. Terminal clipboard routing uses the focused aux terminal rather than the selected source.
+**Must focus context controls on opening; choosing the terminal, by `!` or the properties' switch, focuses it once shown.** **Must show a list a key opens inside the context, its first nine choices numbered**, never the native picker, which WebKit does not open from a key. **Must label and answer the properties' keys only for an opening from a command key, while in command mode** (`docs/specs/shortcuts.md` → Terminal context properties, Browser context properties). Explicit entry into the aux terminal's xterm gives it terminal keys, Escape there included. Escape from controls closes the innermost disclosure, then the context. Terminal clipboard routing uses the focused aux terminal rather than the selected source.
 
 **Must promote by adopting the aux terminal Session into a new split beside the source**, preserving identity and focusing it. Aux terminal lifetime and source closure: `docs/specs/terminal-context.md`.
 
@@ -112,7 +114,7 @@ Source of truth: `lib/src/components/Baseboard.tsx`.
 
 - Middle-click may close an inactive tab.
 - **Must activate inactive tabs in command mode on click; clicking the active tab renames without changing mode.**
-- **Must make a tab's TODO pill (`docs/specs/alert.md` → Workspace union) its own button, beside the tab's and never inside it.** Its click activates the Workspace and enters the next member with a TODO after the current selection — panes in tree pre-order, then Doors in baseboard order — wrapping. It enters that member as a click on it would, unlike the tab's click: passthrough, reattaching a Door (rationale). With no TODO left it only activates in command mode, never renaming. Its tooltip names the Surface a click enters as its header or Door shows it; that Surface plays the landing spotlight (`spotlightTodo` in `lib/src/lib/todo-spotlight.ts`).
+- **Must make a tab's TODO pill and blocked mark (`docs/specs/alert.md` → Workspace union) each its own button, beside the tab's and never inside it.** Its click activates the Workspace and enters the next member with a TODO after the current selection — panes in tree pre-order, then Doors in baseboard order — wrapping. It enters that member as a click on it would, unlike the tab's click: passthrough, reattaching a Door (rationale). With none left it only activates in command mode, never renaming. Its tooltip names the Surface a click enters as its header or Door shows it; that Surface plays the landing spotlight (`spotlightTodo` in `lib/src/lib/todo-spotlight.ts`). The blocked mark does the same for blocked members alone, without the spotlight.
 - **Must enter the Workspace `+` creates in passthrough, keyboard focus included, after mount, unless the user has switched away.** Deactivation restores a Wall's chrome selection to its last live pane. External removal of the highlighted Workspace selects a live pane.
 - **Must route command-mode `x` / `k` on a highlighted Workspace tab through the tab's `×` close action**, including inactive tabs.
 - **Must reveal a Workspace in command mode before a user close or its confirmation.** Successful user closure selects the next Workspace tab in command mode (previous at the end). Command closures stay focus-neutral.
@@ -197,9 +199,9 @@ Wall starts in `command` mode. Embedders may pass `initialMode="passthrough"` wh
 
 ### Mode switching
 
-Enter passthrough mode: clicking any pane body or header; `Enter` or `z` on a selected pane; creating a terminal through a manual split (`|` / `%` / `-` / `"`, a header split button) or a host New Terminal action; clicking or pressing `Enter` on a door (restoring the session first); clicking a Workspace tab's TODO pill ([Workspace tabs](#workspace-tabs)); a context terminal taking focus, by any route, leaving the source unfocused.
+Enter passthrough mode: clicking any pane body or header; `Enter` or `z` on a selected pane; creating a terminal through a manual split (`|` / `%` / `-` / `"`, a header split button) or a host New Terminal action; clicking or pressing `Enter` on a door (restoring the session first); clicking a Workspace tab's TODO pill or blocked mark ([Workspace tabs](#workspace-tabs)); a context terminal taking focus, by any route, leaving the source unfocused.
 
-Enter command mode: Left Cmd, then Right Cmd in quick succession — or the same left-then-right gesture with Shift — detected even while xterm holds DOM focus. From a context terminal it moves focus to the context's controls.
+Enter command mode: Left Cmd, then Right Cmd in quick succession — or the same left-then-right gesture with Shift — detected even while xterm or a pane webview holds focus. From a context terminal it moves focus to the context's controls.
 
 - Left Cmd then Right Shift does not trigger, and **both modifiers must stay live on every platform** (rationale).
 - **Must consume every bare Meta/Shift press outside the terminal context in this detector**, so no later handler mistakes it for a command key.
@@ -230,7 +232,7 @@ flowchart TD
   R -- no --> KC["kill confirmation → stray-key prompt"]
   KC --> DL{"dialog lease held?"}
   DL -- no --> W["Workspace shortcuts → pane shortcuts → pane navigation → stray key"]
-  M["iframe shim leader message, accepted by IframePanel"] --> MA{"passthrough?"}
+  M["iframe shim or pane webview leader, accepted by its panel"] --> MA{"passthrough?"}
   MA -- yes --> CM["command mode"]
 ```
 
@@ -292,7 +294,7 @@ Source of truth: `lib/src/lib/rect-tween.ts`; `lib/src/lib/ring-geometry.ts`.
 
 #### Directional motion smear
 
-**Must smear each travelling edge by its own perpendicular analytic velocity**, with no smear when settled, under reduced motion, or around a source/aux terminal union, **separate from the crisp, unbroken outline**. **Never use an SVG `feGaussianBlur` here** (rationale).
+**Must smear each travelling edge by its own perpendicular analytic velocity**, with no smear when settled, under reduced motion, or around a source/context panel union, **separate from the crisp, unbroken outline**. **Never use an SVG `feGaussianBlur` here** (rationale).
 
 Source of truth: `writeSmear` in `lib/src/components/wall/WorkspaceSelectionOverlay.tsx`.
 
@@ -369,12 +371,13 @@ On cold restore, a terminal pane with a host-captured recovery invocation runs i
 
 **Must use `@xterm/addon-webgl` for mounted terminals when available**, falling back to xterm's DOM renderer on unsupported WebGL, activation failure, or context-budget eviction; `cfg.terminal.webglRenderer` disables it (rationale). **Must report the active renderer as `data-renderer="webgl"|"dom"`** on the persistent terminal host.
 
-- **Must acquire GPU resources at mount, never at Session creation, and release them on unmount/minimize, Workspace deactivation, aux terminal parking, and Session disposal** (rationale), never letting a release failure abort teardown. The xterm, grid, buffers, PTY, and other addons survive the release, and a reattach loads a fresh addon without resizing the terminal.
+- **Must acquire GPU resources only once the mounted pane's geometry has settled and its first fit has run (a pane under a size hold acquires them without that fit; [Animations](#animations)), never at Session creation, and release them on unmount/minimize, Workspace deactivation, aux terminal parking, and Session disposal** (rationale), never letting a release failure abort teardown. The xterm, grid, buffers, PTY, and other addons survive the release, and a reattach loads a fresh addon without resizing the terminal.
+- **Must fit a mounted pane from a task of its own, never inside an animation-frame callback** (rationale).
 - **Must attempt WebGL at most once per mount**: failure or context loss stays on DOM until the next remount (re-arming: [Future](#re-arming-the-webgl-renderer-after-context-loss)).
 - **Must preserve the addon's shared atlas cache** across compatible mounted terminals (rationale).
 - **Every `@xterm/*` pin must be exact, every addon's core peer must equal `^<core pin>`, and each `standalone` pin must equal `lib`'s**: the packages share a repo but carry independent beta counters (rationale). `scripts/xterm-lint.mjs` owns the check list; `pnpm bump:xterm` writes the newest coherent set.
 
-Source of truth: `TerminalWebglRenderer` in `lib/src/lib/terminal-webgl.ts`; `scripts/xterm-lint.mjs`; `scripts/xterm-bump.mjs`.
+Source of truth: `TerminalPane` in `lib/src/components/TerminalPane.tsx`; `TerminalWebglRenderer` in `lib/src/lib/terminal-webgl.ts`; `scripts/xterm-lint.mjs`; `scripts/xterm-bump.mjs`.
 
 ### Inline graphics
 
@@ -463,7 +466,7 @@ A store commit that empties the tree (last pane killed or minimized) spawns one 
 
 > Numbers are cited from other specs and code: never renumber; leave a retired one retired.
 
-- #2 — A focused iframe surface is not a window blur: it blurs the window while `document.hasFocus()` stays true, so presence ends (`docs/specs/alert.md` → Engagement), and a pane or sash drag cancels, only on a real blur. Source of truth: `isRealBlur` in `lib/src/lib/window-focus.ts`.
+- #2 — A focused iframe surface, which blurs the window while `document.hasFocus()` stays true, or a focused pane webview is no window blur, so presence ends (`docs/specs/alert.md` → Engagement), and a pane or sash drag cancels, only on a real blur. Source of truth: `isRealBlur` in `lib/src/lib/window-focus.ts`.
 - #6 — Focus-neutral surface creation (a CLI creation `docs/specs/dor-cli.md` → "Focus intent" leaves unfocused): the create never re-parents the caller's subtree, steals activation, or selects. The one exception: `dor iframe` / `dor agent-browser` replacing the pane the user is *currently selected on* moves selection to the replacement, else it would dangle on the removed leaf; any other pane, or a door selection, is left untouched. Any completed teardown preserves the caller's live selection.
 
 ## Future

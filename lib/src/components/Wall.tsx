@@ -7,6 +7,7 @@ import type { PortMode } from './wall/TerminalContextView';
 import type { PortUrlEntry } from './wall/port-url';
 import { beginPromotion, cancelPromotion, closeAuxParent, finishPromotion, getAux, auxHasWork } from '../lib/aux-terminal';
 import { isAuxSession } from '../lib/terminal-store';
+import { programSummary } from '../lib/program-status';
 import { useRef, useState, useEffect, useCallback, useMemo, useSyncExternalStore, lazy, Suspense, type ReactNode } from 'react';
 import { Baseboard } from './Baseboard';
 import { revealWorkspaceTab, workspaceTabElement } from './workspace-tab-elements';
@@ -19,6 +20,7 @@ import { registerClientCloser, type ClientCloseConsent } from '../remote/burrow/
 import { closeForClient } from './wall/close-for-client';
 import { isToolDirty } from './ToolDirtyIndicator';
 import { AgentBrowserScreenModalHost } from './AgentBrowserScreenModalHost';
+import { ToolImproveModalHost } from './wall/ToolImproveModal';
 // Lazy so the Burrow stack (relay/WebSocket/enrollment + the
 // window.dormouseBurrow console hook) loads only where `enableBurrow` is set.
 const RemotePairingModalHost = lazy(() =>
@@ -30,7 +32,7 @@ import { getAgentBrowserScreenController } from './wall/agent-browser-screen';
 import { BROWSER_PROVIDER_GUI, hostBrowserProviders, hostSupportsBrowser, providerUnavailable } from './wall/browser-automation';
 import { preferredBrowserProvider } from './wall/BrowserProviderSwitch';
 import { parseRenderMode, renderModeFor, type BrowserAutomationProvider } from 'dor-lib-common/browser-providers';
-import { isToolRender, toolOriginOf } from '../lib/platform/tool-types';
+import { isToolRender, readToolLaunch, toolOriginOf } from '../lib/platform/tool-types';
 import { acquireAgentBrowserSurfaceController, closeBrowserSurface, getAgentBrowserSurfaceController, requestBrowserRenderMode } from './wall/agent-browser-surface-controller';
 import { KILL_CONFIRM_MS, KILL_SHAKE_MS, KillConfirmOverlay, randomKillChar, type ConfirmKill } from './KillConfirm';
 import { StrayKeyModal } from './StrayKeyPrompt';
@@ -68,7 +70,7 @@ import { hasBrowser, hasTerminal } from 'dor/commands/types';
 import { compareSurfaceIds, maxSurfaceIdNumber } from 'dor/protocol';
 import { DEFAULT_WORKSPACE_ID, type WorkspaceId } from '../lib/session-types';
 import { clearWorkspaceSurfaces, setWorkspaceSurfaces } from '../lib/workspace-surfaces';
-import { nextTodoMember } from '../lib/workspace-union';
+import { nextTodoMember, type NextMemberKind } from '../lib/workspace-union';
 import { deriveDisplayedSurfaceLabel } from '../lib/session-label';
 import { getWorkspace, getWorkspacesSnapshot, setActiveWorkspace, subscribeToWorkspaces } from '../lib/workspace-store';
 import { awaitWallEmpty } from './wall/close-all';
@@ -271,6 +273,9 @@ export function Wall({
   activeRef.current = active;
   const [terminalContext, setTerminalContext] = useState<TerminalContextState | null>(null);
   const [contextView, setContextView] = useState<ContextView>({ mode: 'properties' });
+  /** The Tool whose improve modal is open. */
+  const [improving, setImproving] = useState<string | null>(null);
+  const closeImprove = useCallback(() => setImproving(null), []);
   const focusRequests = useRef(0);
   const terminalContextRef = useRef(terminalContext);
   terminalContextRef.current = terminalContext;
@@ -822,8 +827,13 @@ export function Wall({
     selectPane(id);
     modeRef.current = 'passthrough';
     setMode('passthrough');
-    // Defer focus so it happens after the mousedown/click event finishes.
-    if (focus) requestAnimationFrame(() => focusSession(id, true));
+    // Defer focus so it happens after the mousedown/click event finishes. A
+    // pane that lost passthrough in that frame must not take focus back: the
+    // focus it took would be adopted as a selection, and two panes entered in
+    // one frame would trade it forever.
+    if (focus) requestAnimationFrame(() => {
+      if (modeRef.current === 'passthrough' && selectedIdRef.current === id) focusSession(id, true);
+    });
   }, [selectPane]);
 
   /** Put a Door on the Baseboard at `index` (clamped), selecting it in command
@@ -1376,6 +1386,7 @@ export function Wall({
         ringing: activity?.status === 'ALERT_RINGING',
         todo: activity?.todo === true,
         awaited: activity?.awaited === true,
+        program: activity ? programSummary(activity.records, activity.phase, activity.progress) : null,
         ...(isPreviewSlotParams(source.params) ? { preview: true } : {}),
         ...toolListIdentity(source.params),
       };
@@ -1792,6 +1803,8 @@ export function Wall({
           ...(key ? { toolKey: key } : {}),
           ...(resolved.target !== undefined ? { toolTarget: resolved.target } : {}),
           toolOrigin: toolOriginOf(resolved),
+          // Only a `dor tool` caller's launch waits on approval.
+          toolLaunch: readToolLaunch({ cwd, args: pending.args }),
         });
         // Hand the leaf its command only now. The approval marker stays in place
         // until after this write, so TerminalPanel cannot consume default options
@@ -1833,9 +1846,9 @@ export function Wall({
     focusSession(id, focused && modeRef.current === 'passthrough');
   }, [nav]);
 
-  /** What a tab's TODO pill enters next. A selected Workspace tab is no
-   *  member, so the search starts from the top. */
-  const nextTodo = () => nextTodoMember(memberSurfaceIds(), selectedIdRef.current, getActivitySnapshot());
+  /** What a tab's TODO pill or blocked mark enters next. A selected Workspace
+   *  tab is no member, so the search starts from the top. */
+  const nextOf = (kind: NextMemberKind) => nextTodoMember(memberSurfaceIds(), selectedIdRef.current, getActivitySnapshot(), kind);
 
   // The methods close over current state, so they are rebuilt each render and
   // assigned INTO one stable object: the registry holds that object, so a
@@ -1880,7 +1893,7 @@ export function Wall({
       if (surfaceKindFromParams(params) === 'browser') delete params.key;
       return {
         meta: { ...meta, params },
-        iframe: isIframeSurface(id), terminal: surfaceHasTerminal(id),
+        iframe: isIframeSurface(id),
         depart: () => {
           const rollback = captureMoveRollback();
           movingSurfaceRef.current = true;
@@ -1919,7 +1932,6 @@ export function Wall({
       if (acknowledge) wallActionsRef.current.onFocusPane(id);
       else enterPassthrough(id);
     },
-    showMoveNotice: (id, text) => showShellSpawnNotice(id, text, 8000),
     revealRefusal,
     showNotice: (text, id = livePaneId()) => {
       if (id) showShellSpawnNotice(id, text);
@@ -1930,6 +1942,7 @@ export function Wall({
 
     surfaceIds: memberSurfaceIds,
     ownsSurface,
+    surfaceMeta: (id) => lath.getMeta(id),
     iframeSurfaceIds,
     browserSessions,
     // A shell whose Session has not spawned yet has nothing to lose.
@@ -1942,15 +1955,15 @@ export function Wall({
     },
     enterCommandMode,
     selectWorkspaceTab: () => { enterCommandMode(); selectWorkspace(effectiveWorkspaceId); },
-    enterNextTodo: () => {
-      const next = nextTodo();
+    enterNextMember: (kind) => {
+      const next = nextOf(kind);
       // Exactly the gesture a click on it is — a pane body's or a Door's — so
       // it acknowledges as that click does (`docs/specs/alert.md` -> Engagement).
       if (next !== null) wallActionsRef.current.onFocusPane(next);
       return next;
     },
-    peekNextTodo: () => {
-      const next = nextTodo();
+    peekNextMember: (kind) => {
+      const next = nextOf(kind);
       if (next === null) return null;
       const meta = lath.getMeta(next);
       return meta ? deriveDisplayedSurfaceLabel(surfaceKindFromParams(meta.params), next, persistedPanelTitle(meta.title)) : null;
@@ -2019,12 +2032,14 @@ export function Wall({
     direction: 'right' | 'below',
     splitDirection: 'horizontal' | 'vertical',
     source: 'keyboard' | 'mouse' = 'mouse',
+    /** Where its shell starts; by default the reference pane's directory. */
+    cwd?: string,
   ) => {
     if (transferRefusal(id ?? selectedIdRef.current ?? undefined)) return;
     const newId = mintSurfaceId();
     const ref = id && nav.hasPane(id) ? id : null;
     // Carry the currently selected shell into every manual split.
-    stageDefaultShell(newId, ref ? getInheritableCwd(ref) : undefined);
+    stageDefaultShell(newId, cwd ?? (ref ? getInheritableCwd(ref) : undefined));
     const panes = lath.listPanes();
     const refId = ref ?? (panes.length > 0 ? panes[panes.length - 1].id : null);
     const edge: Edge = direction === 'right' ? 'right' : 'bottom';
@@ -2187,6 +2202,15 @@ export function Wall({
         return;
       }
 
+      // Any other renderer → the native webview, at the page on screen.
+      if (mode === 'webview') {
+        const url = browserSurfaceUrl(shownUrl ?? '');
+        if (currentRenderMode === 'webview' || !url || !getPlatform().paneWebview) return;
+        swapBrowserRenderer(id, params, { surfaceType: 'browser', renderMode: 'webview', url });
+        selectPane(id);
+        return;
+      }
+
       // agent-browser → iframe: frame the active tab's URL; the swap closes
       // the now-unneeded headless browser. Webview-only.
       if (currentRenderMode !== 'iframe' && mode === 'iframe') {
@@ -2240,18 +2264,21 @@ export function Wall({
       }
     },
     onOpenBrowserPane: (id, url) => {
-      // A new-tab request from the iframe shim → a new browser pane split next
-      // to the source (docs/specs/dor-browser.md → "Iframe Shim"): an iframe,
-      // or the remembered provider's screencast for a page the iframe would refuse.
+      // A new-tab request from the iframe shim or a pane webview → a new
+      // browser pane split next to the source (docs/specs/dor-browser.md →
+      // "Iframe Shim"): a pane webview where the host has them; else an
+      // iframe, or, for a page the iframe would refuse, the remembered
+      // provider's screencast.
       const reference = buildDorSurfaces().find((s) => s.id === id);
       if (!reference) return;
-      const providers = iframeRefusal(url) ? hostBrowserProviders() : [];
+      const webview = !!getPlatform().paneWebview;
+      const providers = !webview && iframeRefusal(url) !== null ? hostBrowserProviders() : [];
       createContentSurface({
         minimized: false,
         // A launch that fails takes its pane with it.
         params: providers.length
           ? { surfaceType: 'browser', renderMode: renderModeFor(preferredBrowserProvider(providers), 'screencast'), url, launchFallback: 'close' satisfies LaunchFallback }
-          : { surfaceType: 'browser', renderMode: 'iframe', url },
+          : { surfaceType: 'browser', renderMode: webview ? 'webview' : 'iframe', url },
         reference,
         title: hostPathDisplay(url, true),
       });
@@ -2313,7 +2340,7 @@ export function Wall({
     const cancelledLaunch = () => new DOMException('Browser launch cancelled', 'AbortError');
     const provider = parseRenderMode(mode).provider;
     // Keep the persisted agent-browser suffix from before multiple providers.
-    const key = `${id}:${entry.port}:${provider === 'agent-browser' ? 'agent' : provider ?? 'iframe'}`;
+    const key = `${id}:${entry.port}:${provider === 'agent-browser' ? 'agent' : provider ?? mode}`;
     // Requests for one target run one at a time: a second waits for the first,
     // then reuses what it placed.
     const pending = contextPortLaunches.current.get(key);
@@ -2337,7 +2364,10 @@ export function Wall({
       const existing = findSurfaceByParams(params => (params as { contextPortKey?: unknown } | undefined)?.contextPortKey === key);
       if (existing) {
         revealSurface(existing.id);
-        if (mode !== 'iframe') requestBrowserRenderMode(existing.id, lath.getMeta(existing.id)?.params ?? {}, mode, { url: entry.url });
+        const chrome = getAgentBrowserScreenController(existing.id)?.chromeActions;
+        if (provider) requestBrowserRenderMode(existing.id, lath.getMeta(existing.id)?.params ?? {}, mode, { url: entry.url });
+        // An undriven renderer navigates through its chrome where mounted, as its URL bar does.
+        else if (chrome) chrome.navigate(entry.url);
         else lath.store.updateParams(existing.id, { url: entry.url });
         return;
       }
@@ -2413,11 +2443,14 @@ export function Wall({
       if (id && modeRef.current !== 'passthrough') enterPassthrough(id, { focus: false });
     },
     open: (id: string, options?: TerminalContextOpenOptions) => {
-      if (toolPendingFromParams(lath.getMeta(id)?.params) || isAuxSession(id) || isClosingSurface(id) || lath.isDying(id)) return;
-      cancelContextPortLaunches();
+      const params = lath.getMeta(id)?.params;
       const { mode = 'properties', focusTerminal, ...rest } = options ?? {};
+      // A browser Surface's context has properties only.
+      if (toolPendingFromParams(params) || isAuxSession(id) || isClosingSurface(id) || lath.isDying(id) || (mode === 'aux' && !hasTerminal(surfaceKindFromParams(params)))) return;
+      cancelContextPortLaunches();
       setTerminalContext({ id, ...rest });
       setContextView({ mode, focusRequest: focusTerminal ? ++focusRequests.current : undefined });
+      fireEvent({ type: 'contextOpen', id, mode });
     },
     close: () => {
       cancelContextPortLaunches();
@@ -2442,7 +2475,8 @@ export function Wall({
       enterPassthrough(aux.id);
     },
     openPort: openContextPort,
-  }), [contextSourceId, terminalContext, contextView, lath, nav, enterPassthrough, openContextPort, cancelContextPortLaunches]);
+    improve: setImproving,
+  }), [contextSourceId, terminalContext, contextView, lath, nav, enterPassthrough, openContextPort, cancelContextPortLaunches, fireEvent]);
 
   const wallActionsRef = useRef(wallActions);
   wallActionsRef.current = wallActions;
@@ -2632,6 +2666,8 @@ export function Wall({
                 <ExternalLinkModalHost />
                 <ToolEditorCloseModalHost />
                 <AgentBrowserScreenModalHost />
+                {improving && <ToolImproveModalHost id={improving} lath={lath} onClose={closeImprove}
+                  onOpenTerminal={directory => { closeImprove(); addSplitPanel(improving, 'right', 'horizontal', 'mouse', directory); }} />}
                 {enableBurrow ? (
                   <Suspense fallback={null}>
                     <RemotePairingModalHost />

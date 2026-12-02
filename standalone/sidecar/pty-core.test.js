@@ -30,7 +30,6 @@ const {
   OPEN_PORT_TIMEOUT_MS,
   OPEN_PORT_TIMEOUT_PER_ID_MS,
   pacedTextRuns,
-  DEHYDRATE_LIMIT,
   WSL_CLI_ENV,
 } = require('./pty-core');
 
@@ -106,22 +105,20 @@ test('resolveSpawnConfig prepends dor CLI bin and injects surface id', () => {
   assert.equal(config.env.DORMOUSE_SURFACE_ID, 'pane-1');
 });
 
-test('resolveSpawnConfig hands a rehydrated Tool its payload, and no other pane an inherited one', () => {
-  const runtime = (env) => ({
-    platform: 'linux',
+test('resolveSpawnConfig passes only the host-issued OSC7577_TOKEN', () => {
+  const runtime = (env, platform = 'linux') => ({
+    platform,
     env: { PATH: '/usr/bin', ...env },
     osModule: { homedir: () => '/home/tester', tmpdir: () => '/tmp/fallback' },
   });
-  const payload = '{"v":1,"state":{"expanded":["src"]}}';
-  // A host launched from a rehydrated Tool's shell carries one: never every pane's.
-  const inherited = resolveSpawnConfig({ surfaceId: 'pane-1' }, runtime({ DORMOUSE_DEHYDRATE: payload }));
-  assert.equal(inherited.env.DORMOUSE_DEHYDRATE, undefined);
-  const rehydrated = resolveSpawnConfig({ surfaceId: 'pane-1', dehydrate: payload }, runtime({}));
-  assert.equal(rehydrated.env.DORMOUSE_DEHYDRATE, payload);
-  // Past the bound, or unable to sit in an environment block: bare args.
-  for (const dehydrate of ['x'.repeat(DEHYDRATE_LIMIT + 1), 'a\0b', '', 42]) {
-    assert.equal(resolveSpawnConfig({ surfaceId: 'pane-1', dehydrate }, runtime({})).env.DORMOUSE_DEHYDRATE, undefined);
-  }
+  const token = 'abcdefghijklmnopqrstuvwxyz012345';
+  // A launching terminal's token signs for that terminal, never this pane.
+  assert.equal(resolveSpawnConfig({ surfaceId: 'pane-1' }, runtime({ OSC7577_TOKEN: token })).env.OSC7577_TOKEN, undefined);
+  assert.equal(resolveSpawnConfig({ surfaceId: 'pane-1' }, runtime({ osc7577_token: token }, 'win32')).env.osc7577_token, undefined);
+  assert.equal(resolveSpawnConfig({ surfaceId: 'pane-1', resumeToken: token }, runtime({})).env.OSC7577_TOKEN, token);
+  assert.equal(resolveSpawnConfig({ surfaceId: 'pane-1', resumeToken: 'short' }, runtime({})).env.OSC7577_TOKEN, undefined);
+  // Only the option: a token in the spawn's `env` is dropped like an inherited one.
+  assert.equal(resolveSpawnConfig({ surfaceId: 'pane-1', env: { OSC7577_TOKEN: token } }, runtime({})).env.OSC7577_TOKEN, undefined);
 });
 
 test('resolveSpawnConfig keeps the sidecar storage roots out of the pane', () => {
@@ -220,13 +217,12 @@ test('WSLENV merges an inherited entry of any casing and leaves the launcher ent
 
 test('WSLENV lists no name the pane lacks, which WSL would set empty in the distro', () => {
   const spawn = (options, env) => resolveSpawnConfig(options, { platform: 'win32', env }).env;
-  const plain = spawn({ shell: 'C:\\Windows\\System32\\wsl.exe', surfaceId: 'surface:1' }, { DORMOUSE_DEHYDRATE: 'inherited', WSLENV: 'DORMOUSE_DEHYDRATE' });
-  assert.equal(plain.DORMOUSE_DEHYDRATE, undefined);
+  const plain = spawn({ shell: 'C:\\Windows\\System32\\wsl.exe', surfaceId: 'surface:1' }, {});
   for (const name of plain.WSLENV.split(':')) assert.ok(Object.hasOwn(plain, name), `${name} is listed but unset`);
-  assert.ok(!plain.WSLENV.split(':').includes('DORMOUSE_DEHYDRATE'));
-  // A rehydrated pane has the payload, so it crosses.
-  const rehydrated = spawn({ surfaceId: 'surface:2', dehydrate: '{"v":1}' }, {});
-  assert.ok(rehydrated.WSLENV.split(':').includes('DORMOUSE_DEHYDRATE'));
+  // A CLI variable this pane has no value for does not cross.
+  assert.ok(!plain.WSLENV.split(':').includes('DORMOUSE_HOST_WORKSPACE'));
+  const hosted = spawn({ surfaceId: 'surface:2' }, { DORMOUSE_HOST_WORKSPACE: 'w' });
+  assert.ok(hosted.WSLENV.split(':').includes('DORMOUSE_HOST_WORKSPACE'));
 });
 
 test('WSLENV forwards every DORMOUSE_* variable the dor CLI reads', () => {
@@ -236,7 +232,7 @@ test('WSLENV forwards every DORMOUSE_* variable the dor CLI reads', () => {
   // Set by the builtin Tools for their own PowerShell child, never read from the pane.
   const notFromPane = new Set(['DORMOUSE_SAVE_SIBLING', 'DORMOUSE_SAVE_TARGET', 'DORMOUSE_SAVE_BACKUP']);
   // dor and the packages it bundles or loads at runtime.
-  for (const dir of ['dor/src', 'dor-lib-common/src', 'dor-tools-lib/src', 'dor-tools-builtin/src']) {
+  for (const dir of ['dor/src', 'dor-lib-common/src', 'dor-tools/api/src', 'dor-tools/scaffold/src', 'dor-tools/suite/src']) {
     for (const file of fs.readdirSync(path.join(root, dir), { recursive: true })) {
       if (!/\.tsx?$/.test(file) || /\.test\.tsx?$/.test(file)) continue;
       const source = fs.readFileSync(path.join(root, dir, file), 'utf8');
@@ -2287,7 +2283,7 @@ test('getOpenPortsForPids (win32) follows Git Bash across MSYS execs and finds W
   const ports = await getOpenPortsForPids(roots, { platform: 'win32', env: WINDOWS_ENV, execFile, fsModule });
 
   assert.deepEqual(ports.get(100), [{ protocol: 'tcp', family: 'IPv6', address: '::', connectAddress: '::1', port: 3000, pid: 302, processName: 'node.exe' }]);
-  assert.deepEqual(ports.get(500), [{ protocol: 'tcp', family: 'IPv4', address: '127.0.0.1', port: 8080, pid: 2609, processName: 'python3' }]);
+  assert.deepEqual(ports.get(500), [{ protocol: 'tcp', family: 'IPv4', address: '127.0.0.1', port: 8080, pid: 2609, processName: 'python3', wslDistro: 'Ubuntu' }]);
   // Only the Surface that runs wsl.exe is looked for in the distro.
   assert.equal(scripts.length, 1);
   assert.match(scripts[0], /DORMOUSE_SURFACE_ID=\(surface:wsl\)/);

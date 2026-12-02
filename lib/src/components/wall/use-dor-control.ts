@@ -23,7 +23,7 @@ import { hasBrowser, hasTerminal, NAVIGATION_CANCELLED_ERROR, PREVIEW_SUPERSEDED
 import { MAX_AWAIT_TIMEOUT_MS } from '../../lib/alert-manager';
 import { pendingSurfaceRefusal } from '../../lib/pending-kills';
 import type { OpenPort, PtyDataDetail } from '../../lib/platform/types';
-import { toolOriginOf, type ToolKeyScope, type ToolRender } from '../../lib/platform/tool-types';
+import { readToolLaunch, toolOriginOf, type ToolKeyScope, type ToolRender } from '../../lib/platform/tool-types';
 import { buildShellCommandForKind, buildWindowsPortableCommand, hasShellInputControls, shellCommandKind } from 'dor/commands/shell-quote';
 import {
   getDefaultShellOpts,
@@ -75,19 +75,21 @@ import {
 import { decidePreviewSlot, retargetToolLeaf, type PreviewSlotPin } from './preview-slot';
 import { beginSlotSwitch } from './preview-transition';
 import { commitPreviewTransition, endPreviewTransition } from '../../lib/preview-transition-store';
-import { retireToolRun } from './use-tool-serving';
-import { validToolFragment } from 'dor-tools-lib/osc';
+import { retireToolRun, type HeldToolState } from './use-tool-serving';
+import { validToolFragment } from '@dor-tools/api/osc';
 import { confirmToolEditorsClose } from '../../lib/tool-editor';
 import { confirmLinkOpen } from '../../lib/external-link-confirmation';
 import { directoryOf } from '../../lib/tool-open-requests';
-import { commitToolHistory, linkOpenNeedsConfirmation, hasToolView, toolHistory, toolLocation, toolNavigationPending, toolView } from './tool-navigation';
+import { commitToolHistory, linkOpenNeedsConfirmation, toolHistory, toolLocation, toolNavigationPending } from './tool-navigation';
 
 import { listenerUrlsByPort } from './port-url';
 import { becomeToolMeta, dorDirectionForEdge, toolLeafMeta, type LathWallEngine } from './lath-wall-engine';
 import type { WallNav } from './keyboard/types';
 import { toolCommandFromParams } from '../../lib/session-save';
-import { rehydrateTool } from './tool-reaper';
-import { VIEW_ERROR_ARGV } from 'dor-tools-builtin/file-viewer-format';
+import { rehydrateTool, STOP_SETTLE_MS } from './tool-reaper';
+import { beginToolStop, endToolStop, hasToolDehydrate } from '../../lib/tool-reap-store';
+import { getToolAnnounce } from '../../lib/tool-announce-store';
+import { VIEW_ERROR_ARGV } from '@dor-tools/suite/file-viewer-format';
 import type { LeafMeta } from '../../lib/lath/persistence';
 import type { DooredItem } from './wall-types';
 
@@ -455,6 +457,7 @@ const CREATING_CONTROL_METHODS = new Set<string>([
   SURFACE_CONTROL_METHODS.split,
   SURFACE_CONTROL_METHODS.ensure,
   SURFACE_CONTROL_METHODS.iframe,
+  SURFACE_CONTROL_METHODS.webview,
   SURFACE_CONTROL_METHODS.browser,
 ]);
 
@@ -802,8 +805,8 @@ export function useDorControl({
     return target;
   }, [requireListedSurface]);
 
-  // Past the browser gate, web verbs stay renderMode-gated: an `iframe`
-  // renderer is a browser with nothing to drive (docs/specs/glossary.md →
+  // Past the browser gate, web verbs stay renderMode-gated: an `iframe` or
+  // `webview` renderer is a browser with nothing to drive (docs/specs/glossary.md →
   // Panes and Surfaces). Whether `provider` renders `target`, else false once
   // the caller is answered.
   const requireProvider = useCallback((
@@ -816,7 +819,7 @@ export function useDorControl({
     // Name the command that does work on it, so the caller's next try lands.
     const remedy = rendering
       ? `drive it with ${BROWSER_PROVIDER_GUI[rendering].cli} --surface ${target.id}`
-      : `an iframe cannot be driven; open its page with dor agent-browser open ${browserUrlFromParams(lath.getMeta(target.id)?.params) ?? '<url>'}`;
+      : `${target.renderMode === 'webview' ? 'a webview' : 'an iframe'} cannot be driven; open its page with dor agent-browser open ${browserUrlFromParams(lath.getMeta(target.id)?.params) ?? '<url>'}`;
     detail.respond({
       ok: false,
       error: `surface '${target.id}' is not ${provider} rendered (render_mode: ${target.renderMode}) — ${remedy}`,
@@ -1195,7 +1198,9 @@ export function useDorControl({
       const historyIndex = params.history === 'back' ? (history?.index ?? 0) - 1
         : params.history === 'forward' ? (history?.index ?? 0) + 1 : undefined;
       const historical = historyIndex === undefined ? undefined : history?.entries[historyIndex];
-      const targetPosition = historical?.position ?? (typeof params.fragment === 'string' ? { fragment: params.fragment } : undefined);
+      // What the run this navigation starts gets in its first page load.
+      const fragment = typeof params.fragment === 'string' ? params.fragment : undefined;
+      const held: HeldToolState | undefined = documentLink && (historical?.dehydrate !== undefined || fragment !== undefined) ? { payload: historical?.dehydrate, fragment } : undefined;
       if (documentLink) {
         if (!sourceId || !isToolParams(sourceParams) || typeof sourceParams.toolTarget !== 'string'
           || (params.disposition !== 'current' && params.disposition !== 'other')
@@ -1306,9 +1311,6 @@ export function useDorControl({
           surface: { surfaceId: string; command: string; cwd: string; minimized: boolean },
           previousRunId?: string | null,
         ) => {
-          if (documentLink && targetPosition && hasToolView(lath.getMeta(surface.surfaceId)?.params)) {
-            lath.store.updateParams(surface.surfaceId, { toolViewRequest: { token: crypto.randomUUID(), position: targetPosition } });
-          }
           detail.respond({
           ok: true,
           result: {
@@ -1578,6 +1580,10 @@ export function useDorControl({
           }
         }
 
+        // What a `dor` caller passed. A page, a Tool's output, or a terminal
+        // link chose the others' file, and their directory is the one a shell
+        // reports or the file's own.
+        const launch = documentLink || detail.oscOpen || detail.terminalLink ? undefined : readToolLaunch({ cwd, args: toolArgs });
         const identity: ToolIdentityParams = {
           command,
           ...(typeof toolRun === 'string' ? {} : { toolArgv: [...toolRun] }),
@@ -1589,8 +1595,9 @@ export function useDorControl({
           ...(toolName ? { toolName } : {}),
           ...(openTarget !== undefined ? { toolTarget: openTarget } : {}),
           ...(origin ? { toolOrigin: origin } : {}),
+          ...(launch ? { toolLaunch: launch } : {}),
         };
-        const toolParams = { surfaceType: 'tool', cwd, ...identity };
+        const toolParams = { surfaceType: 'tool', cwd, ...identity, ...(held ? { toolRehydrate: held } : {}) };
 
         const callerId = detail.surfaceId;
         const callerGate = callerId === undefined ? null : readCallerGate(callerId, cwd);
@@ -1630,40 +1637,36 @@ export function useDorControl({
               || !!(slot && slot.id !== id && lath.getMeta(slot.id)?.params?.toolTarget === target);
           };
           if (placedElsewhere()) return false;
-          if (sameDocument && !traversal && params.fragment === undefined) {
+          // A heading in the document shown is the page's own to scroll.
+          if (sameDocument && !traversal) {
             respondStanding('existing', id, revealTool(id));
             return true;
           }
-          const nextCommand = sameDocument ? '' : promptToolCommand(toolRun, id);
+          const nextCommand = promptToolCommand(toolRun, id);
           if (nextCommand === null) return false;
           const current = toolLocation(source, history?.entries[history.index]?.cwd ?? stringParam(source.cwd) ?? cwd)!;
-          if (!sameDocument && !await released(confirmToolEditorsClose([id]))) {
+          if (!await released(confirmToolEditorsClose([id]))) {
             detail.respond({ ok: false, error: NAVIGATION_CANCELLED_ERROR });
             return true;
           }
           if (unavailable() || sourceChanged()) return true;
           // A launch while the prompt was open may have placed the destination.
           if (placedElsewhere()) return false;
-          // A page that cannot answer (its terminal face, a reload) still
-          // navigates, only without a position to come back to.
-          current.position = await toolView(id, source).catch(() => undefined);
-          if (unavailable() || sourceChanged()) return true;
-          // The destination entry is rewritten from live params when the
-          // Surface leaves it; only its `cwd` outlives that.
-          const nextHistory = commitToolHistory(history, current, toolLocation(toolParams, cwd)!, historyIndex);
-          if (sameDocument) {
-            // An anchor is a view change: never ask to discard edits or
-            // reload the page, even through Back/Forward.
-            lath.store.updateParams(id, { toolHistory: nextHistory });
-            if (isPreviewSlotParams(source)) previewSlot.pin(id);
-            respondStanding('existing', id, revealTool(id));
-            return true;
-          }
           const token = beginSlotSwitch(id, () => lath.getMeta(id)?.params);
           const running = getTerminalPaneState(id).currentCommand;
           const run = running ? { id: running.id, at: Date.now(), input: getSessionInputVersion(id) } : undefined;
           lateRestores.current.get(id)?.();
+          // A run that declared `dehydrate` writes its state as it stops,
+          // which the entry it leaves keeps.
+          const dehydrates = getToolAnnounce(id)?.dehydrate === true;
+          if (dehydrates) beginToolStop(id);
           const interrupted = await interruptToPrompt(id, detail.signal, PREVIEW_INTERRUPT_GRACE_MS);
+          if (dehydrates) {
+            // The payload and the shell's finish arrive in either order.
+            if (interrupted.ok && !hasToolDehydrate(id)) await new Promise(resolve => setTimeout(resolve, STOP_SETTLE_MS));
+            const payload = endToolStop(id);
+            if (payload !== null) current.dehydrate = payload;
+          }
           // `unavailable` answers the request itself, so it answers at most once.
           const gone = interrupted.ok && unavailable();
           if (!interrupted.ok || gone || !isTargetable(id)
@@ -1675,8 +1678,11 @@ export function useDorControl({
             else if (!gone && !unavailable()) detail.respond({ ok: false, error: 'The source Tool changed before navigation.' });
             return true;
           }
+          // The destination entry is rewritten from live params when the
+          // Surface leaves it; only its `cwd` outlives that.
+          const nextHistory = commitToolHistory(history, current, toolLocation(toolParams, cwd)!, historyIndex);
           retargetInPlace(id, nextCommand, token, isPreviewSlotParams(source));
-          lath.store.updateParams(id, { toolHistory: nextHistory, toolViewRequest: undefined });
+          lath.store.updateParams(id, { toolHistory: nextHistory, toolRehydrate: held });
           const previousRunId = getTerminalPaneState(id).lastCommand?.id ?? null;
           const nextCwd = runDirectory(id);
           const started = await typeToolCommand(id, nextCommand, nextCwd, detail.signal, { acceptCompletedRun: true });
@@ -2119,7 +2125,7 @@ export function useDorControl({
       const target = requireTerminalSurface(params.surface, detail);
       if (!target) return;
       const until = params.until;
-      if (until !== 'quiet' && until !== 'exit') {
+      if (until !== 'rest' && until !== 'exit') {
         detail.respond({ ok: false, error: `invalid await condition '${String(until)}'` });
         return;
       }
@@ -2220,7 +2226,10 @@ export function useDorControl({
       return;
     }
 
-    if (detail.method === SURFACE_CONTROL_METHODS.iframe) {
+    // `dor iframe` and `dor webview`: one URL in a new browser pane, each
+    // refused before any pane opens where its renderer cannot show the page.
+    if (detail.method === SURFACE_CONTROL_METHODS.iframe || detail.method === SURFACE_CONTROL_METHODS.webview) {
+      const renderMode = detail.method === SURFACE_CONTROL_METHODS.iframe ? 'iframe' : 'webview';
       const raw = stringParam(params.url);
       if (!raw) {
         detail.respond({ ok: false, error: 'url is required' });
@@ -2234,10 +2243,15 @@ export function useDorControl({
         detail.respond({ ok: false, error: 'url must be an http:// or https:// URL' });
         return;
       }
-      // Refused here, where the caller can act on it, not in the pane.
-      const refusal = iframeRefusal(url);
+      // Refused here, where the caller can act on it, not in the pane, naming
+      // the command that shows it here.
+      const webviews = !!getPlatform().paneWebview;
+      const refusal = renderMode === 'iframe' ? iframeRefusal(url) : webviews ? null : 'this host has no webview panes';
       if (refusal) {
-        detail.respond({ ok: false, error: `${refusal} — open it with dor agent-browser open ${url}` });
+        const remedy = renderMode === 'iframe'
+          ? (webviews ? 'dor webview' : 'dor agent-browser open')
+          : (new URL(url).protocol === 'http:' ? 'dor iframe' : 'dor agent-browser open');
+        detail.respond({ ok: false, error: `${refusal} — open it with ${remedy} ${url}` });
         return;
       }
       const target = resolvePlacement(resolveVisibleSurface);
@@ -2247,7 +2261,7 @@ export function useDorControl({
       }
       const result = createContentSurface({
         minimized: booleanParam(params.minimized),
-        params: { surfaceType: 'browser', renderMode: 'iframe', url },
+        params: { surfaceType: 'browser', renderMode, url },
         reference: target.value,
         preserveSource: !!detail.auxParentId,
         title: hostPathDisplay(url, true),

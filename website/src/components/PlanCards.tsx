@@ -4,16 +4,17 @@
  *
  * See docs/specs/pricing.md -> Plan cards.
  */
-import { useState, type ReactNode } from "react";
-import { CheckIcon } from "@phosphor-icons/react";
+import { useState, type CSSProperties, type ReactNode } from "react";
+import { CheckIcon, SparkleIcon } from "@phosphor-icons/react";
 import {
   ACCENT_TEXT_CLASS,
   ACTION_CLASS,
-  CARD_ACCENT_CLASS,
+  CARD_BASE_CLASS,
   CARD_CLASS,
   CARD_MUTED_TEXT_CLASS,
   DASHED_ROW_CLASS,
   LINK_CLASS,
+  siteButton,
 } from "dormouse-lib/site/docs-tokens";
 import type { Cohort, Founder, Founders } from "../lib/hosted-cohorts";
 import {
@@ -25,6 +26,7 @@ import {
   type Tier,
 } from "../lib/hosted-pricing";
 import { POCKET_PLAYGROUND_PATH } from "../lib/playground-routing";
+import { PEEK_EASE, PEEK_MOUSE_BASE, PEEK_MOUSE_SRC, PEEK_MOUSE_TOP_LEFT, PEEK_MOUSE_TOP_RIGHT } from "./peek";
 import { sitePath } from "../lib/site-meta";
 
 /** What a plan buys, one ticked line each. */
@@ -55,10 +57,13 @@ function Includes({ items }: { items: ReactNode[] }) {
  * The slots above and below the price are reserved on every card, but only
  * while the cards are a row: side by side, the three prices and the three
  * buttons each sit on one line; stacked, a reserve would be a blank gap.
+ *
+ * The lead card is the same size as the others, set apart by the caramel
+ * edge `founding-glow` draws (site.css) and a sparkle beside its name.
  */
 function PlanCard({
   name,
-  accent = false,
+  lead = false,
   above,
   price,
   below,
@@ -67,7 +72,7 @@ function PlanCard({
   footnote,
 }: {
   name: string;
-  accent?: boolean;
+  lead?: boolean;
   above?: ReactNode;
   price: ReactNode;
   below: ReactNode;
@@ -76,10 +81,13 @@ function PlanCard({
   footnote: string;
 }) {
   return (
-    <div className={`flex flex-col ${accent ? CARD_ACCENT_CLASS : CARD_CLASS}`}>
-      <h3 className={`font-display text-sm tracking-widest uppercase ${ACCENT_TEXT_CLASS}`}>{name}</h3>
-      <div className="mt-3 flex items-center @2xl:min-h-15">{above}</div>
-      <p className="mt-2 flex flex-wrap items-baseline gap-x-2">{price}</p>
+    <div className={`flex flex-col ${lead ? `${CARD_BASE_CLASS} founding-glow` : CARD_CLASS}`}>
+      <h3 className="flex items-center gap-2 font-display text-2xl leading-none">
+        {name}
+        {lead ? <SparkleIcon size={20} weight="fill" aria-hidden="true" className="text-[var(--color-caramel)]" /> : null}
+      </h3>
+      <div className="mt-4 flex items-center @2xl:min-h-15">{above}</div>
+      <p className="mt-3 flex flex-wrap items-baseline gap-x-2">{price}</p>
       <div className={`mt-1 text-sm @2xl:min-h-5 ${CARD_MUTED_TEXT_CLASS}`}>{below}</div>
       {children}
       {/* `mt-auto` lines the three buttons up however tall the cards run. */}
@@ -95,10 +103,10 @@ function Price({ tier }: { tier: Pick<Tier, "price" | "per" | "listPrice"> }) {
   return (
     <>
       {tier.listPrice ? (
-        <s className={`font-display text-xl ${CARD_MUTED_TEXT_CLASS}`}>${tier.listPrice}</s>
+        <s className={`font-display text-2xl ${CARD_MUTED_TEXT_CLASS}`}><span className="sr-only">regular price </span>${tier.listPrice}</s>
       ) : null}
-      <span className="font-display text-4xl">${tier.price}</span>
-      {tier.per ? <span className={`text-sm ${CARD_MUTED_TEXT_CLASS}`}>{tier.per}</span> : null}
+      <span className="font-display text-5xl leading-none">${tier.price}</span>
+      {tier.per ? <span className={CARD_MUTED_TEXT_CLASS}>{tier.per}</span> : null}
     </>
   );
 }
@@ -107,23 +115,69 @@ function Price({ tier }: { tier: Pick<Tier, "price" | "per" | "listPrice"> }) {
 export type Buy = { onBuy: (tier: Tier) => void; href: (tier: Tier) => string | null };
 
 /**
+ * Which dormice peek from behind a buy or download button (./peek.ts): one
+ * at a top corner, or for founding a chorus line of twelve shoulder to
+ * shoulder across the top, rising higher over a level face and dancing
+ * (`dormouse-dance` in lib/src/site/site.css) each a beat behind its
+ * neighbour, so a wave runs along it.
+ */
+const DANCERS = 12;
+type Mouse = { className: string; style?: CSSProperties };
+const PEEK: Record<"left" | "right" | "dance", { face: string; mice: Mouse[] }> = {
+  left: { face: "origin-top-right group-hover:-rotate-[1.5deg] group-focus-visible:-rotate-[1.5deg]", mice: [{ className: PEEK_MOUSE_TOP_LEFT }] },
+  right: { face: "origin-top-left group-hover:rotate-2 group-focus-visible:rotate-2", mice: [{ className: PEEK_MOUSE_TOP_RIGHT }] },
+  dance: {
+    face: "",
+    mice: Array.from({ length: DANCERS }, (_, i) => ({
+      className:
+        "top-1.5 group-hover:-translate-y-6 group-focus-visible:-translate-y-6 group-hover:animate-[dormouse-dance_0.6s_ease-in-out_infinite] motion-reduce:group-hover:animate-none",
+      style: { left: `calc(${i} * (100% - 1.5rem) / ${DANCERS - 1})`, animationDelay: `${(i - DANCERS) * 0.06}s` },
+    })),
+  },
+};
+
+/** The class for a link or button that holds a {@link Peek}. */
+const PEEK_HOST_CLASS =
+  "group relative isolate block w-full rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--docs-accent)]";
+
+/** A button face with its dormice behind it, inside a {@link PEEK_HOST_CLASS} link or button. */
+function Peek({ peek, button, children }: { peek: keyof typeof PEEK; button: string; children: ReactNode }) {
+  return (
+    <>
+      {PEEK[peek].mice.map((mouse, i) => (
+        <img
+          key={i}
+          src={PEEK_MOUSE_SRC}
+          alt=""
+          aria-hidden="true"
+          className={`${PEEK_MOUSE_BASE} ${mouse.className}`}
+          style={mouse.style}
+        />
+      ))}
+      <span
+        className={`relative z-10 block rounded-md bg-[var(--docs-card-tint)] ${PEEK_EASE} motion-reduce:group-hover:rotate-0 motion-reduce:group-focus-visible:rotate-0 ${PEEK[peek].face}`}
+      >
+        <span className={button}>{children}</span>
+      </span>
+    </>
+  );
+}
+
+/**
  * "Buy" plus what it buys on the label a screen reader reads, since it hears
  * the buttons out of their cards. A link once checkout is open.
  */
-function BuyButton({ tier, label, buy }: { tier: Tier; label: string; buy: Buy }) {
+function BuyButton({ tier, label, buy, peek }: { tier: Tier; label: string; buy: Buy; peek: keyof typeof PEEK }) {
   const href = buy.href(tier);
+  // The founding button, the one the dormice dance for, is the row's one filled action.
+  const face = <Peek peek={peek} button={peek === "dance" ? siteButton({ tone: "primary" }) : ACTION_CLASS}>{label}</Peek>;
   return href ? (
-    <a href={href} onClick={() => buy.onBuy(tier)} aria-label={`Buy ${tier.name}`} className={ACTION_CLASS}>
-      {label}
+    <a href={href} onClick={() => buy.onBuy(tier)} aria-label={`Buy ${tier.name}`} className={PEEK_HOST_CLASS}>
+      {face}
     </a>
   ) : (
-    <button
-      type="button"
-      onClick={() => buy.onBuy(tier)}
-      aria-label={`Buy ${tier.name}`}
-      className={ACTION_CLASS}
-    >
-      {label}
+    <button type="button" onClick={() => buy.onBuy(tier)} aria-label={`Buy ${tier.name}`} className={PEEK_HOST_CLASS}>
+      {face}
     </button>
   );
 }
@@ -236,7 +290,7 @@ function FreeCard({ to, action, footnote }: { to: SiteLink; action: ReactNode; f
           </a>
         </p>
       }
-      price={<span className="font-display text-4xl">$0</span>}
+      price={<span className="font-display text-5xl leading-none">$0</span>}
       below="Forever. No account, no card."
       action={action}
       footnote={footnote}
@@ -264,7 +318,6 @@ function HostedCard({ to, buy }: { to: SiteLink; buy: Buy }) {
   return (
     <PlanCard
       name="Hosted"
-      accent
       above={<BillingToggle yearly={yearly} onChange={setYearly} />}
       price={<Price tier={tier} />}
       below={
@@ -272,7 +325,7 @@ function HostedCard({ to, buy }: { to: SiteLink; buy: Buy }) {
           ? "Two months free against monthly"
           : `Save $${YEARLY_SAVING} by paying yearly`
       }
-      action={<BuyButton tier={tier} label="Get Hosted" buy={buy} />}
+      action={<BuyButton tier={tier} label="Get Hosted" buy={buy} peek="right" />}
       footnote="30-day refund"
     >
       <Includes
@@ -289,27 +342,54 @@ function HostedCard({ to, buy }: { to: SiteLink; buy: Buy }) {
   );
 }
 
+/**
+ * The open cohort's seats, one square each, the sold ones filled. Live only:
+ * absent until the endpoint answers for this cohort, as the count is.
+ */
+function SeatMap({ seatsLeft }: { seatsLeft: number }) {
+  const sold = FOUNDING_COHORT_SIZE - seatsLeft;
+  return (
+    <div
+      role="img"
+      aria-label={`${sold} of ${FOUNDING_COHORT_SIZE} seats sold`}
+      className="mt-4 grid grid-cols-[repeat(20,minmax(0,1fr))] gap-[3px]"
+    >
+      {Array.from({ length: FOUNDING_COHORT_SIZE }, (_, i) => (
+        <span
+          key={i}
+          className={`aspect-square rounded-[2px] ${i < sold ? "bg-[var(--color-caramel)]" : "bg-[var(--color-text)]/15"}`}
+        />
+      ))}
+    </div>
+  );
+}
+
 function FoundingCard({ tier, cohort, buy }: { tier: Tier; cohort: Cohort; buy: Buy }) {
   return (
     <PlanCard
       name="Founding"
-      above={<p className="font-display text-lg leading-snug">Your price, locked</p>}
-      price={<Price tier={tier} />}
-      below={
-        cohort.seatsLeft !== null
-          ? `${cohort.seatsLeft} of ${FOUNDING_COHORT_SIZE} seats left at $${tier.price}`
-          : null
+      lead
+      // The live count reads into the price beside it: "63 of 100 seats left at $100 $50 /year".
+      above={
+        <p className="font-display text-base leading-snug text-balance">
+          {cohort.seatsLeft !== null
+            ? `${cohort.seatsLeft} of ${FOUNDING_COHORT_SIZE} seats left at`
+            : "Your price, locked"}
+        </p>
       }
-      action={<BuyButton tier={tier} label="Become a founder" buy={buy} />}
+      price={<Price tier={tier} />}
+      below="For as long as you stay subscribed"
+      action={<BuyButton tier={tier} label="Become a founder" buy={buy} peek="dance" />}
       footnote="30-day refund"
     >
-      <FoundersRow founders={cohort.founders} />
       <Includes
         items={[
           "Everything in Hosted",
           "An optional place in the founders row",
         ]}
       />
+      {cohort.seatsLeft !== null ? <SeatMap seatsLeft={cohort.seatsLeft} /> : null}
+      <FoundersRow founders={cohort.founders} />
     </PlanCard>
   );
 }
@@ -343,9 +423,9 @@ export function PlanCards({
           to={to}
           action={
             free ? (
-              <a {...to(free.path)} className={ACTION_CLASS}>{free.label}</a>
+              <a {...to(free.path)} className={PEEK_HOST_CLASS}><Peek peek="left" button={ACTION_CLASS}>{free.label}</Peek></a>
             ) : (
-              <a href={`${sitePath("/")}#download`} className={ACTION_CLASS}>Download</a>
+              <a href={`${sitePath("/")}#download`} className={PEEK_HOST_CLASS}><Peek peek="left" button={ACTION_CLASS}>Download</Peek></a>
             )
           }
           footnote={free?.footnote ?? "Win/Mac/Linux or VS Code"}

@@ -28,13 +28,19 @@ const DOR_OPEN_ITEM_IDS = [
   "op-handler",
 ] as const;
 
+const PORTS_ITEM_IDS = [
+  "pb-context",
+  "pb-dev",
+  "pb-ports",
+] as const;
+
 const ALERT_ITEM_IDS = [
   "al-notif",
   "al-todo-auto",
   "al-todo-clear",
   "al-held",
   "al-cmd-exit",
-  "al-watch",
+  "al-status",
   "al-todo-manual",
   "al-speak",
 ] as const;
@@ -51,6 +57,7 @@ export const ITEM_IDS = [
   ...GESTURE_ITEM_IDS,
   ...KEYBOARD_ITEM_IDS,
   ...DOR_OPEN_ITEM_IDS,
+  ...PORTS_ITEM_IDS,
   ...ALERT_ITEM_IDS,
   ...COPY_ITEM_IDS,
 ] as const;
@@ -251,13 +258,39 @@ export const DESKTOP_SECTIONS: readonly Section[] = [
     prose: ['On your own machine `dor open` works in any Dormouse terminal, and the `open` rules in your config hand files to your own Tools.'],
   },
   {
+    id: 'ports',
+    title: 'Ports and browsers',
+    items: [
+      {
+        id: 'pb-context',
+        title: 'Open a pane\'s properties',
+        hint: 'Right-click a terminal\'s header, or select it in command mode and press `?`. Properties show the pane\'s id, its directory, and the ports it listens on.',
+      },
+      {
+        id: 'pb-dev',
+        title: 'Run `npm run dev` in two panes',
+        hint: 'Split off two new panes and run `npm run dev` in each. The second finds port 5173 taken and listens on 5174 instead.',
+      },
+      {
+        id: 'pb-ports',
+        title: 'Find each server\'s port',
+        hint: 'Open the properties of each `npm run dev` pane. Each lists its own port, with buttons that open it in a browser pane beside it.',
+      },
+    ],
+    prose: [
+      'Dormouse has three kinds of browser pane. The playground\'s servers are pretend and it has no browser to drive, so opening one of their ports shows the music video instead.',
+      '`iframe` is built in. It shows the page itself, with no lag, through a proxy on your machine. It shows `http://` pages only, an agent can neither read nor drive it, and a page\'s service worker does not run.',
+      '`agent-browser` and `playwright` drive a Chromium you install yourself, through the `agent-browser` or `@playwright/cli` command. The pane shows its screencast, a step behind the page. Your agents read and drive the same browser, and it opens any page, `https://` included. Pop it out into its own window to use it directly: popping out or back in carries over only the URL, not logins, cookies, or other tabs.',
+    ],
+  },
+  {
     id: 'alert',
     title: 'Alerts and attention',
     items: [
       {
         id: 'al-notif',
         title: 'Run `agent`, then come back here',
-        hint: 'Split off a new pane (the split button in any pane header, or `|` in command mode), run `agent` in it, then click back into this pane. When it needs you, its pane rings: no setup, the program asked. Dormouse waits for its screen to settle first.',
+        hint: 'Split off a new pane (the split button in any pane header, or `|` in command mode), run `agent` in it, then click back into this pane. A spinner follows its title while it works, and when it needs you, its pane rings: no setup, the program asked.',
       },
       {
         id: 'al-todo-auto',
@@ -280,9 +313,9 @@ export const DESKTOP_SECTIONS: readonly Section[] = [
         hint: 'A command you started rings when it finishes after you looked away. No rule needed.',
       },
       {
-        id: 'al-watch',
-        title: 'An agent that never asks',
-        hint: 'Run `agent --quiet` and come back here. It sends nothing, yet its pane rings once it goes quiet: Dormouse watches `agent`, `claude`, `codex`, and other coding agents out of the box. To watch any other command, right-click its pane header (or select it and press `a`).',
+        id: 'al-status',
+        title: 'An agent that reports its status',
+        hint: 'Run `agent --status` and come back here. It reports its own state over `OSC 7501`, so Dormouse shows what it says: a spinner while it works, then a blocked mark and a ring when it stops to ask. A blocked pane leaves no TODO; the mark stays until you answer.',
       },
       {
         id: 'al-todo-manual',

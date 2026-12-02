@@ -38,6 +38,7 @@ function missingBinaryMessage(binary: string): string {
   ].join('\n');
 }
 
+
 export const agentBrowserCommand: Command = {
   name: 'agent-browser' satisfies BrowserAutomationProvider,
   helpPatches: [
@@ -57,7 +58,7 @@ export const agentBrowserCommand: Command = {
 
 dor intercepts exactly three mutually exclusive identity flags:
   --key <name>       Managed, workspace-scoped browser identity (default "default").
-                     Maps to agent-browser session dormouse.<workspace>.<name>,
+                     Maps to agent-browser session dormouse_<workspace>_<name>,
                      so the same key in another Workspace is another browser.
   --session <name>   Attach to a raw agent-browser session by its literal name.
   --surface <handle> Drive the browser Surface a handle names (surface:N,
@@ -155,6 +156,8 @@ export const AGENT_BROWSER: BrowserCliDescriptor = {
   // caller is, with the caller's executable.
   projectScoped: false,
   missingBinaryMessage,
+  // The oldest release Dormouse is verified against (docs/specs/dor-browser.md -> "agent-browser").
+  versionFloor: { min: '0.27.0', note: ', the oldest version Dormouse supports; parts of its browser pane may not work', upgrade: 'agent-browser upgrade' },
   paths: {
     verbs: new Set(['screenshot', 'pdf', 'upload', 'download', 'har', 'trace', 'profiler', 'record', 'state', 'diff']),
     flags: new Set(['--profile', '--state', '--executable-path', '--extension', '--init-script', '--screenshot-dir',

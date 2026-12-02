@@ -51,7 +51,7 @@ it('renders the smear transform origin without a React DOM-property warning', as
   const corners = [...container.querySelectorAll<SVGPathElement>('[data-piece]')]
     .filter((el) => isRingCorner(el.dataset.piece as RingPiece));
   expect(corners).toHaveLength(4);
-  expect(corners.map((el) => el.style.transformOrigin)).toEqual(['0 0', '0 0', '0 0', '0 0']);
+  expect(corners.map((el) => el.style.transformOrigin)).toEqual(['0px 0px', '0px 0px', '0px 0px', '0px 0px']);
 
   await act(async () => root.unmount());
   container.remove();

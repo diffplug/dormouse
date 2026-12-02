@@ -22,8 +22,9 @@ const real = () => ({
 const PGSTENCIL = ['pgstencil', '@pgstencil/*'];
 const PGSTENCIL_RULE = ['pgstencil', '@pgstencil/**'];
 const MANAGERS = ['npm', 'cargo', 'github-actions'];
-/** Hosted's packages whose update moves the Stripe API version the webhook accepts. */
-const STRIPE_PINNED = ['stripe', '@pgstencil/stripe'];
+/** Hosted's package updates that move the Stripe API major release the webhook endpoint must be at:
+ * a stripe major. Its minors and patches stay within one major release, which the webhook accepts. */
+const STRIPE_GATED = { stripe: ['major'] };
 const UPDATE_TYPES = ['patch', 'minor', 'major'];
 
 /** Whether Renovate's `packageRules`, applied in order, leave an npm update of
@@ -92,8 +93,8 @@ function check(files) {
   for (const manager of renovate.enabledManagers ?? []) {
     for (const key of ['includePaths', 'ignorePaths']) if (renovate[manager]?.[key] !== undefined) fail(`Renovate limits ${manager} with ${key}`);
   }
-  for (const name of STRIPE_PINNED) {
-    const ungated = UPDATE_TYPES.filter((update) => !needsApproval(renovate, name, update));
+  for (const [name, updates] of Object.entries(STRIPE_GATED)) {
+    const ungated = updates.filter((update) => !needsApproval(renovate, name, update));
     if (ungated.length) fail(`Renovate updates ${name} in hosted without dashboard approval (${ungated.join(', ')})`);
   }
   const alerts = renovate.vulnerabilityAlerts;
@@ -182,9 +183,8 @@ for (const [name, mutate, expected] of [
   ['zizmor by range', (files) => { files.zizmor = files.zizmor.replace(/zizmor==[\d.]+/, 'zizmor>=1.30'); }, 'does not pin zizmor exactly'],
   ['zizmor installed without hashes', text('ci', '--require-hashes ', ''), 'does not install zizmor'],
   ['actionlint unverified', text('ci', 'sha256sum -c', 'true'), 'actionlint at an exact version'],
-  ['the Stripe gate removed', json('renovate', (r) => { r.packageRules = r.packageRules.filter((x) => !x.matchPackageNames?.includes('stripe')); }), 'updates stripe in hosted without dashboard approval (patch, minor)'],
-  ['the Stripe gate limited to majors', json('renovate', (r) => { r.packageRules.find((x) => x.matchPackageNames?.includes('stripe')).matchUpdateTypes = ['major']; }), 'updates @pgstencil/stripe in hosted without dashboard approval (patch, minor)'],
-  ['a later rule lifts the Stripe gate', json('renovate', (r) => { r.packageRules.push({ matchManagers: ['npm'], matchPackageNames: ['@pgstencil/**'], dependencyDashboardApproval: false }); }), 'updates @pgstencil/stripe in hosted without dashboard approval (patch, minor, major)'],
+  ['every major gate removed', json('renovate', (r) => { r.packageRules = r.packageRules.filter((x) => x.dependencyDashboardApproval !== true); }), 'updates stripe in hosted without dashboard approval (major)'],
+  ['a later rule lifts the Stripe gate', json('renovate', (r) => { r.packageRules.push({ matchManagers: ['npm'], matchPackageNames: ['stripe'], dependencyDashboardApproval: false }); }), 'updates stripe in hosted without dashboard approval (major)'],
 ]) {
   test(`reports: ${name}`, () => {
     const files = real();

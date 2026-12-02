@@ -146,7 +146,7 @@ export const MixedDoorStates: Story = {
   },
   parameters: withState(mixedDoorStateItems, {
     'surface:1': {
-      status: 'NOTHING_TO_SHOW',
+      status: 'IDLE',
 
       todo: false,
     },
@@ -156,7 +156,7 @@ export const MixedDoorStates: Story = {
       todo: false,
     },
     'surface:3': {
-      status: 'WATCHING_DISABLED',
+      status: 'IDLE',
 
       todo: true,
     },
@@ -174,7 +174,7 @@ export const OverflowWithRingingDoor: Story = {
   },
   parameters: withState(overflowWithRingingDoorItems, {
     'surface:2': {
-      status: 'NOTHING_TO_SHOW',
+      status: 'IDLE',
 
       todo: false,
     },
@@ -184,7 +184,7 @@ export const OverflowWithRingingDoor: Story = {
       todo: false,
     },
     'surface:7': {
-      status: 'WATCHING_DISABLED',
+      status: 'IDLE',
 
       todo: true,
     },

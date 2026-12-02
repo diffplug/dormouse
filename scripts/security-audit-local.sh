@@ -96,6 +96,15 @@ if ! command -v "$ENGINE" >/dev/null 2>&1; then
   exit 1
 fi
 
+# A Codex session reads untrusted code, so it reaches no account through an
+# MCP server. `run_domain` turns off the servers plugins and apps bring; one
+# declared in the operator's config has no such switch, so none may be enabled.
+if [ "$ENGINE" = codex ]; then
+  mcp=$(codex mcp list --json | node -e 'console.log(JSON.parse(require("fs").readFileSync(0, "utf8")).filter((s) => s.enabled).map((s) => s.name).join(" "))') \
+    || { echo "error: could not list Codex's MCP servers" >&2; exit 1; }
+  [ -z "$mcp" ] || { echo "error: --engine codex refuses to run while the Codex config enables an MCP server: $mcp. Set \`enabled = false\` on each." >&2; exit 1; }
+fi
+
 for f in _preamble orchestrator supply-chain ci-and-secrets remote local hosted; do
   [ -f "$AUDIT_DIR/$f.md" ] || { echo "error: missing $AUDIT_DIR/$f.md" >&2; exit 1; }
 done
@@ -123,8 +132,8 @@ run_domain() {
   # names, which is not necessarily weaker than Opus — on a machine defaulting
   # to `opus[1m]` it is *stronger* (same family, larger context), inverting the
   # relation docs/specs/security-audit.md requires and making a local run no longer a rehearsal
-  # of the nightly. CI gets this for free: its session default is Sonnet and
-  # only the code-reading domains carry an override.
+  # of the nightly. CI pins the same split: `--model sonnet` for the session,
+  # with an `opus` override on the code-reading domains.
   #
   # A plain string, not an array: macOS ships bash 3.2, where `"${arr[@]}"` on
   # an EMPTY array is an unbound-variable error under `set -u`. These are fixed
@@ -140,6 +149,7 @@ run_domain() {
     # appended. Sandboxed to the working tree, with the network
     # `ci-and-secrets` needs for live GitHub state; a check the sandbox keeps
     # from the operator's `gh` login comes back UNVERIFIABLE, never PASS.
+    # Plugins and apps stay off, for the MCP servers they bring.
     local streams stream prompt failed=0
     streams=$(node scripts/security-audit-codex.mjs streams "$domain") || return 1
     rm -f "$out"
@@ -149,7 +159,7 @@ run_domain() {
       prompt=$(node scripts/security-audit-codex.mjs prompt "$domain" "$stream") || { failed=1; continue; }
       cp "$out" "$RUNNER_TEMP/$out.before"
       if ! codex exec -m "$CODEX_MODEL" --cyber-access-program "$CODEX_PROGRAM" \
-        --sandbox workspace-write -c sandbox_workspace_write.network_access=true --ephemeral "$prompt" </dev/null; then
+        --disable plugins --disable apps --sandbox workspace-write -c sandbox_workspace_write.network_access=true --ephemeral "$prompt" </dev/null; then
         echo "==> $domain/$stream auditor process failed" >&2
         failed=1
       fi

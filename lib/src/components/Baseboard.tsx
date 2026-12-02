@@ -36,6 +36,7 @@ import {
   updateAlertSettings,
 } from '../lib/terminal-registry';
 import { deriveDisplayedSurfaceLabel } from '../lib/session-label';
+import { blockedRecord } from '../lib/program-status';
 import { subscribeToNetworkPolicy } from '../remote/burrow/network-policy-store';
 import { takeAlarmUpsell, type AlarmUpsell } from '../lib/alarm-upsell';
 
@@ -344,6 +345,8 @@ export function Baseboard({ items, onReattach, notice, onDoorDragStart }: Basebo
       status: activity.status,
       todo: activity.todo,
       speechState: speechStates.get(item.id),
+      phase: activity.phase,
+      blockedKind: blockedRecord(activity.records)?.kind,
       episode: activity.episode ?? null,
     };
   };

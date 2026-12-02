@@ -31,7 +31,7 @@ for (const provider of ['agent-browser', 'playwright']) {
     const result = await runCli([provider, 'open', 'http://localhost:5173'], {
       env: { PWD: process.cwd() },
       client: {
-        resolveBrowser: async () => ({ binding: { session: 'dormouse.1.default', cwd: process.cwd() }, fresh: true,
+        resolveBrowser: async () => ({ binding: { session: 'dormouse_1_default', cwd: process.cwd() }, fresh: true,
           initialViewport: { mode: 'fixed', width: 390, height: 844, dpr: 2 },
           launchViewport: { width: 390, height: 844, dpr: 2 } }),
         browserSurface: async () => ({ surfaceId: 'surface:2', status: 'created' }),

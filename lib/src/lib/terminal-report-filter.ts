@@ -62,17 +62,6 @@ export function stripPassiveMouseReportsFromInput(data: string): string {
   return data.replace(MOUSE_REPORT_TOKENS, (report) => (isWheelReport(report) ? report : ''));
 }
 
-/**
- * Input a program may start work on: anything but mouse reports and, unless a
- * human typed it, terminal replies — a focus report among them — read as the
- * renderer reads them. A wheel tick is the user's input but asks for no work.
- */
-export function inputCanStartWork(data: string, { userInput = false }: { userInput?: boolean } = {}): boolean {
-  // Both start with ESC; checking first keeps a large paste off the regexes.
-  if (data.length > 0 && data.charCodeAt(0) !== 0x1b) return true;
-  return (userInput || !inputIsReplayTerminalReport(data)) && stripMouseReportsFromInput(data).length > 0;
-}
-
 // Baseline for a dead Session's terminal only; a live process still owns its modes. The
 // mouse-encoding resets are parser-only (`terminal.modes` does not expose them).
 // See docs/specs/transport.md §Replay-time mode-reset tail (Dormouse-emitted).

@@ -1,8 +1,8 @@
 /**
  * The shared sanitizer for untrusted OSC payload text — OSC 9/99/777
  * notifications and the shell-reported command line, all arbitrary process
- * output that reaches UI (`docs/specs/alert.md` -> notification protocols,
- * `docs/specs/terminal-state.md` -> "Supported OSC Inputs"). The OSC 367 parsers in dor-tools-lib carry
+ * output that reaches UI (`docs/specs/alert.md` -> "Terminal reports",
+ * `docs/specs/terminal-state.md` -> "Supported OSC Inputs"). The OSC 367 parsers in @dor-tools/api carry
  * their own copy of `sanitizeText`, since that package imports nothing.
  */
 
@@ -12,11 +12,16 @@ export function truncateText(input: string, limit: number): string {
   return Array.from(input).slice(0, limit).join('');
 }
 
-/** Collapse control characters and runs of whitespace, trim, then clamp.
- *  Returns null when nothing survives. */
+/** Unicode direction controls (embeddings, overrides, isolates, marks): removed
+ *  from text UI shows, so none can reorder how a filename or command reads. */
+export const DIRECTION_CONTROLS = /\p{Bidi_Control}/gu;
+
+/** Collapse control characters and runs of whitespace, drop direction controls,
+ *  trim, then clamp. Returns null when nothing survives. */
 export function sanitizeText(input: string, limit: number): string | null {
   const collapsed = input
     .replace(/[\x00-\x1f\x7f-\x9f]+/g, ' ')
+    .replace(DIRECTION_CONTROLS, '')
     .replace(/\s+/g, ' ')
     .trim();
   if (!collapsed) return null;
@@ -36,7 +41,12 @@ export function sanitizeCommandLine(input: string, limit: number): string | null
   return truncateText(collapsed, limit);
 }
 
-/** The cap on a shell-reported command line, in code points. */
+/** The cap on a shell-reported command line (`OSC 633 ; E`, `OSC 133 ; C`), in
+ *  code points. Bounded and sanitized like every other value that comes off the
+ *  wire and is then *retained*: it is re-tokenized on every header derivation
+ *  and is the key `dor ensure --restart` matches on, and its decoding actively
+ *  re-introduces control characters that the emit-side escaping had removed
+ *  (`docs/specs/terminal-state.md` → Shell-integration injection). */
 export const COMMAND_LINE_LIMIT = 2048;
 
 /** Whether a shell-reported command line is the command `typed`. The report

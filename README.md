@@ -13,7 +13,7 @@ A multitasking terminal for VS Code and the desktop — a real tiling layout, tm
 ## Documentation
 
 - [CLI reference](https://dormouse.sh/dor) — every `dor` command
-- [Compatible agents](https://dormouse.sh/compatible-agents) — conversation recovery, watching, and contributing an agent integration
+- [Compatible agents](https://dormouse.sh/compatible-agents) — conversation recovery, agent status, and contributing an agent integration
 - [Agent skill](https://dormouse.sh/agent-skill) — the operating guide Dormouse bundles for coding agents
 - [Self-host](https://dormouse.sh/self-host) — run the coordinating Relay on your own tailnet
 - [Hosted](https://dormouse.sh/hosted/?ref=readme) — the Hosted Relay and Natural Voice, from $10 a month
@@ -21,12 +21,13 @@ A multitasking terminal for VS Code and the desktop — a real tiling layout, tm
 
 ## Features
 
-- **Alerts when something needs you.** Terminal notification protocols (`BEL`, `OSC 9/9;4/99/777`) and unattended command exits alert with no setup; supported agents are watched by default when no watch list has been saved, and you can watch other command names to be alerted when they go quiet.
+- **Alerts when something needs you.** Agents that report their own state over `OSC 7501` show when they are working or blocked on you and alert when they finish, fail, or need an answer; terminal notifications (`BEL`, `OSC 9/99/777`) and unattended command exits alert too, all with no setup.
 - **tmux-style keybindings.** Tap Left then Right Shift (or ⌘) for command mode, where tmux's split, kill, and arrow-key navigation keys (`%` `"` `x` `←` `→`) work as you expect.
 - **Full mouse support.** Click to split, drag to resize, scroll to navigate. Or stay on the keyboard.
 - **Copy-paste that works.** Click and drag selects text the way you'd expect, even in mouse-aware TUIs that normally swallow it as escape codes.
 - **Minimize to doors.** Minimize a terminal to a compact status indicator. It keeps running and keeps reporting whether its task needs attention.
 - **Browser panes.** Put a browser in the tiling layout next to the terminal serving it, drivable by you or your agents.
+- **Read the plan, see the running app.** `dor open` shows a local file or folder in a pane: Markdown in an editor that draws its tables and Mermaid diagrams, PNG and JPEG in an image editor to mark up, redact, or crop, and source in a code editor. `dor tool <name>` runs a dev server declared in your project's `dormouse.yml` in one pane: its terminal until it serves a port, then that page.
 - **Dual distribution.** Standalone desktop app (Mac/Windows/Linux) or VS Code extension.
 
 ## Development
@@ -63,8 +64,9 @@ pnpm lint:specs   # docs/specs conventions only
 | `relay/` | Selfhost coordinating Relay for remote control |
 | `hosted/` | The Hosted service's Cloudflare Workers: accounts, the Hosted Relay, one-time connections, voice |
 | `dor/` | The `dor` CLI staged onto every Dormouse terminal's `PATH` |
-| `dor-tools-builtin/` | The built-in Tools: file viewer and editors, code editor, folder |
-| `dor-tools-lib/` | The Tool integration protocol, for Tools and their hosts (MIT) |
+| `dor-tools/api/` | The Tool integration protocol, for Tools and their hosts (MIT) |
+| `dor-tools/scaffold/` | Helpers for building a Tool on the protocol (MIT) |
+| `dor-tools/suite/` | The built-in Tools: file viewer and editors, code editor, folder (MIT) |
 | `remote-lib-common/`, `dor-lib-common/` | Shared remote-control security and wire code; shared process spawning |
 | `deploy/` | Self-host Relay installers and the Blyg changelog site |
 | `docs/specs/` | Internal specs — the reference for how everything actually behaves |
@@ -77,6 +79,6 @@ This project was built with a combination of Claude, Codex, and Devin. We make h
 
 [FSL-1.1-MIT](LICENSE) — Copyright 2026 DiffPlug LLC
 
-`dor-tools-lib/` is [MIT](dor-tools-lib/LICENSE).
+`dor-tools/` is [MIT](dor-tools/LICENSE).
 
 [Supply chain](https://dormouse.sh/supply-chain)

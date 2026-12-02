@@ -223,7 +223,7 @@ describe('SurfacePaneHeader — browser chrome', () => {
       openPopup();
       expect(popup()!.style.top).toBe('208px');
       expect(popup()!.style.left).toBe('12px');
-      expect(popup()!.style.maxWidth).toBe('calc(100vw - 24px)');
+      expect(popup()!.style.maxWidth).toBe('calc(-24px + 100vw)');
       act(() => inPopup('[role="button"]')!.click());
       const input = inPopup('input')!;
       expect(document.activeElement).toBe(input);

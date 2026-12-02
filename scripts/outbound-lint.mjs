@@ -37,7 +37,14 @@
  *      opener plugin or HTTP client crate in `[dependencies]`; `updater:` permissions only in
  *      `main-only.json`; no capability with a `remote` scope; no
  *      `withGlobalTauri`. The updater's endpoint and key are pinned by
- *      `standalone/scripts/updater-trust-root.test.mjs`.
+ *      `standalone/scripts/updater-trust-root.test.mjs`. A pane webview — the
+ *      user's own browser pane, which the policy does not gate — is wry in
+ *      `PANE_WEBVIEW` alone, handed no IPC, script, scheme, or devtools, every
+ *      builder chain saying `with_devtools(false)`; its WebView2 half cancels
+ *      every external scheme, drops "Save as" from the page menu, turns
+ *      SmartScreen off in its browser args and settings, and leaks every view
+ *      it builds rather than ever dropping one;
+ *      and no `unstable` feature, Tauri's multiwebview, in `Cargo.toml`.
  *
  * Listeners — the other half of "phones can't reach it" — are
  * `scripts/loopback-lint.mjs`'s: a loopback bind must reference a guard, and a
@@ -218,6 +225,10 @@ const OUTBOUND_SITES = {
     class: 'user:printed-link',
     reason: 'A help-text example URL; dor never requests it.',
   },
+  'lib/src/components/wall/tool-improve-prompt.ts': {
+    class: 'user:printed-link',
+    reason: 'The improve prompt a Tool\'s context copies on a click names the issue tracker for the agent reading it; Dormouse never requests it.',
+  },
   // --- loopback ---
   'lib/src/host/agent-browser-host.ts': {
     class: 'loopback',
@@ -227,6 +238,10 @@ const OUTBOUND_SITES = {
     class: 'loopback',
     reason: 'Replays a remote session\'s frame requests and sockets against the iframe proxy grant it minted, on 127.0.0.1 only; the grant is what reaches the page.',
   },
+  'lib/src/host/tool-save.ts': {
+    class: 'loopback',
+    reason: 'POSTs a Tool\'s save request to 127.0.0.1 or ::1 only, at a port its Session\'s process tree listens on (requestToolSave), when the user presses Save in the close prompt.',
+  },
   'lib/src/host/browser-viewer.ts': {
     class: 'loopback',
     reason: 'The browser viewer\'s loopback WebSocketServer (noServer, upgraded from its own guarded listener); it dials nothing.',
@@ -235,19 +250,19 @@ const OUTBOUND_SITES = {
     class: 'loopback',
     reason: 'The webview\'s socket to the browser viewer listener, at the loopback URL the host hands it.',
   },
-  'dor-tools-builtin/src/folder-viewer-page.ts': {
+  'dor-tools/suite/src/folder-viewer-page.ts': {
     class: 'loopback',
     reason: 'The folder viewer page\'s script fetches its own capability URL on the loopback listener that served it.',
   },
-  'dor-tools-builtin/viewer/document-session.ts': {
+  'dor-tools/suite/viewer/document-session.ts': {
     class: 'loopback',
     reason: 'The editor page fetches relative paths on the loopback viewer that served it; its CSP is connect-src \'self\'.',
   },
-  'dor-tools-builtin/viewer/markdown.tsx': {
+  'dor-tools/suite/viewer/markdown.tsx': {
     class: 'loopback',
     reason: 'The Markdown editor posts a pasted image to the relative `image` route on its own loopback viewer.',
   },
-  'dor-tools-builtin/viewer/image/io.ts': {
+  'dor-tools/suite/viewer/image/io.ts': {
     class: 'loopback',
     reason: 'The image editor loads and saves its image through relative routes on the loopback viewer that served it.',
   },
@@ -339,6 +354,10 @@ const REMOTE_LITERALS = {
     hosts: ['example.com'],
     reason: 'Printed help example.',
   },
+  'lib/src/components/wall/tool-improve-prompt.ts': {
+    hosts: ['github.com'],
+    reason: 'The issue tracker link in copied prompt text.',
+  },
 };
 
 /** Where the global transport may be named in a `guarded:` file: where the choke point builds its guard. */
@@ -350,6 +369,9 @@ const GUARD_BUILDERS = new Set([
 /** The only file that may construct the Burrow's runtimes. */
 const RUNTIME_OWNER = 'lib/src/host/remote/service.ts';
 
+
+/** The one file that builds a pane webview (docs/specs/webview-pane.md). */
+const PANE_WEBVIEW = 'standalone/src-tauri/src/pane_webview.rs';
 
 const CHOKES = new Set(['burrow-service', 'managed-voice', 'updater']);
 const PLAIN_CLASSES = new Set(['loopback', 'local-ipc', 'phone', 'dev-only']);
@@ -692,14 +714,14 @@ if (tauriConf.app?.withGlobalTauri) {
 
 {
   let viewerCsps = 0;
-  for (const rel of trackedFiles().filter((f) => f.startsWith('dor-tools-builtin/src/') && isShippedSource(f))) {
+  for (const rel of trackedFiles().filter((f) => f.startsWith('dor-tools/suite/src/') && isShippedSource(f))) {
     const text = readRepoFile(rel);
     for (const match of text.matchAll(/\bconst\s+(\w*CSP)\s*=\s*(['"`])((?:(?!\2).)*)\2/g)) {
       viewerCsps += 1;
       checkCsp(`${rel} ${match[1]}`, match[3]);
     }
   }
-  if (viewerCsps === 0) problems.push('dor-tools-builtin/src: found no `const *CSP = "…"` — the viewer CSPs moved and are unchecked.');
+  if (viewerCsps === 0) problems.push('dor-tools/suite/src: found no `const *CSP = "…"` — the viewer CSPs moved and are unchecked.');
 }
 
 // --- Rule 5: Tauri ------------------------------------------------------------
@@ -710,12 +732,79 @@ if (tauriConf.app?.withGlobalTauri) {
   if (JSON.stringify(plugins) !== JSON.stringify(expected)) {
     problems.push(`${rel}: registers plugins ${JSON.stringify(plugins)}; exactly ${JSON.stringify(expected)} are allowed.`);
   }
+  const WRY = /\bwry\s*::/;
   for (const file of trackedFiles().filter((f) => f.startsWith('standalone/src-tauri/src/') && f.endsWith('.rs'))) {
     const code = stripComments(readRepoFile(file));
     const hit = /\b(?:reqwest|ureq|hyper|TcpStream|TcpListener|UdpSocket|ToSocketAddrs)\b/.exec(code);
     if (hit) problems.push(`${file}:${lineOf(code, hit.index)}: names ${hit[0]}; the Rust host opens no socket of its own.`);
+    const wry = file === PANE_WEBVIEW ? null : WRY.exec(code);
+    if (wry) problems.push(`${file}:${lineOf(code, wry.index)}: builds with wry outside ${PANE_WEBVIEW}, which alone holds a pane webview to its page boundary.`);
+  }
+  const pane = existsSync(join(repoRoot, PANE_WEBVIEW)) ? stripComments(readRepoFile(PANE_WEBVIEW)) : '';
+  if (!WRY.test(pane)) problems.push(`${PANE_WEBVIEW}: builds no wry webview — the pane-webview rules are checking nothing.`);
+  const bridge = /\.with_(?:ipc_handler|initialization_script|custom_protocol|asynchronous_custom_protocol)|\.with_devtools\s*\((?!\s*false\s*\))/.exec(pane);
+  if (bridge) {
+    problems.push(
+      `${PANE_WEBVIEW}:${lineOf(pane, bridge.index)}: ${bridge[0]} hands a pane webview's page a way into Dormouse.\n`
+      + '      A pane webview loads the internet at its real origin; it gets no IPC, script,\n'
+      + '      scheme, or devtools (docs/specs/webview-pane.md -> "Page boundary").',
+    );
+  }
+  // Absent is not off: wry turns devtools on in a debug build, so every builder
+  // chain must say `with_devtools(false)` before it builds.
+  const SPEC = 'docs/specs/security-local.md -> "Webview panes"';
+  const builders = [...pane.matchAll(/\bWebViewBuilder\s*::\s*new(?:_with_web_context)?\s*\(/g)];
+  if (pane && builders.length === 0) problems.push(`${PANE_WEBVIEW}: found no \`WebViewBuilder::new\` — the devtools rule is checking nothing.`);
+  for (const builder of builders) {
+    const end = /\.build(?:_as_child)?\s*\(/g;
+    end.lastIndex = builder.index;
+    const stop = end.exec(pane);
+    if (!stop || !/\.with_devtools\s*\(\s*false\s*\)/.test(pane.slice(builder.index, stop.index))) {
+      problems.push(`${PANE_WEBVIEW}:${lineOf(pane, builder.index)}: a builder chain without .with_devtools(false) gets devtools in a debug build (${SPEC}).`);
+    }
+  }
+  // The Windows module, to the end of the file: WebView2's own controls.
+  const windows = /#\[cfg\(windows\)\]\s*mod\s+imp\b/.exec(pane);
+  if (pane && !windows) problems.push(`${PANE_WEBVIEW}: found no \`#[cfg(windows)] mod imp\` — the WebView2 rules are checking nothing.`);
+  const win = windows ? pane.slice(windows.index) : '';
+  const at = (index) => `${PANE_WEBVIEW}:${lineOf(pane, windows.index + index)}`;
+  if (windows) {
+    // The argument list of `add_LaunchingExternalUriScheme(`, parentheses balanced.
+    const launch = /\badd_LaunchingExternalUriScheme\s*\(/.exec(win);
+    let handler = '';
+    if (launch) {
+      let depth = 1;
+      let i = launch.index + launch[0].length;
+      for (; i < win.length && depth > 0; i += 1) depth += win[i] === '(' ? 1 : win[i] === ')' ? -1 : 0;
+      handler = win.slice(launch.index, i);
+    }
+    if (!/\bSetCancel\s*\(\s*true\s*\)/.test(handler)) {
+      problems.push(`${launch ? at(launch.index) : PANE_WEBVIEW}: no LaunchingExternalUriScheme handler that calls SetCancel(true); WebView2 would hand mailto: and the like to another app (${SPEC}).`);
+    }
+    if (!/\.with_additional_browser_args\s*\(\s*"[^"]*--disable-features=[\w,]*\bmsSmartScreenProtection\b/.test(win)) {
+      problems.push(`${PANE_WEBVIEW}: the Windows builder's browser args do not disable msSmartScreenProtection; SmartScreen sends every visited URL to Microsoft (${SPEC}).`);
+    }
+    if (!/\bSetIsReputationCheckingRequired\s*\(\s*false\s*\)/.test(win)) {
+      problems.push(`${PANE_WEBVIEW}: no SetIsReputationCheckingRequired(false); SmartScreen sends every visited URL to Microsoft (${SPEC}).`);
+    }
+    // The download handler never hears the engine's own "Save as".
+    if (!/==\s*"saveAs"\s*\{\s*\w+\.RemoveValueAtIndex\s*\(/.test(win)) {
+      problems.push(`${PANE_WEBVIEW}: the Windows context menu keeps "Save as", which writes the page to disk past the download handler (${SPEC}).`);
+    }
+    // wry's `Drop` for a child WebView2 removes the app webview's own subclass,
+    // so each Windows pane view leaks one reference and is closed by hand.
+    const builds = [...win.matchAll(/\bWebViewBuilder\s*::\s*new(?:_with_web_context)?\s*\(/g)].length;
+    const leaks = [...win.matchAll(/\bmem\s*::\s*forget\s*\(\s*Rc\s*::\s*clone\s*\(\s*&\s*\w+\s*\)\s*\)/g)].length;
+    if (leaks < builds) {
+      problems.push(`${PANE_WEBVIEW}: the Windows module builds ${builds} view(s) but leaks ${leaks} with std::mem::forget(Rc::clone(&view)); a dropped pane view unhooks the app webview (${SPEC}).`);
+    }
+    const unleak = /\bRc\s*::\s*(?:try_unwrap|into_inner)\b|\bdrop\s*\(\s*[\w.&*\s]*view/i.exec(win);
+    if (unleak) problems.push(`${at(unleak.index)}: ${unleak[0]} drops a Windows pane view, which unhooks the app webview (${SPEC}).`);
   }
   const cargo = readRepoFile('standalone/src-tauri/Cargo.toml');
+  if (/["/]unstable"/.test(cargo.replace(/#.*$/gm, ''))) {
+    problems.push('standalone/src-tauri/Cargo.toml: enables an `unstable` feature; Tauri\'s multiwebview builds the app webview as a child, whose page never sees a menu chord (docs/specs/webview-pane.md -> "Host capability").');
+  }
   // Every crate a non-dev, non-build dependency table pulls in, under each
   // spelling Cargo accepts: a bare or quoted key (dotted keys included), a
   // `[dependencies.<name>]` table, and the real crate behind `package = "…"`.

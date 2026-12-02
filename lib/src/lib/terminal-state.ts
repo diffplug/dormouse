@@ -382,7 +382,8 @@ export function summarizeCommandLine(raw: string): string {
 }
 
 /**
- * WATCHING's canonical lexical key, using only the shell-reported raw line.
+ * A command line's canonical lexical key, using only the shell-reported raw
+ * line: what the output tracker's gate and the copy editor name a program by.
  * Take the last command of a list and its first pipeline stage, ignoring
  * grouping, compound-command grammar (POSIX and fish), loop headers, and case
  * patterns. A closing segment contributes no command, including its
@@ -394,43 +395,27 @@ export function summarizeCommandLine(raw: string): string {
  * argv[0] to its basename without a launcher suffix. Script runners key as
  * `<runner> <script>` after their flags/shared run verb; an invalid script key
  * falls back to the bare runner. Empty or invalid program names return null.
- * Every returned key passes isWatchKey. The helper tables/functions below own
- * accepted wrapper flags, runner flags, and shell grammar; tests pin these in
- * terminal-state.test.ts -> WATCHING key. Cross-module eligibility and matching
- * rules remain in docs/specs/alert.md -> WATCHING Track.
+ * The helper tables/functions below own accepted wrapper flags, runner flags,
+ * and shell grammar; tests pin these in terminal-state.test.ts.
  */
 export function commandWatchKey(raw: string): string | null {
   const commands = listCommands(tokenizeCommand(raw.trim()));
   const words = commands[commands.length - 1] ?? [];
   const pipe = words.indexOf('|');
-  return watchKeyOfCommand(pipe === -1 ? words : words.slice(0, pipe));
+  return commandKeyOf(pipe === -1 ? words : words.slice(0, pipe));
 }
 
 /**
- * Whether `name` is a WATCHING key some command line can produce: a bare
+ * Whether `name` is a key some command line can produce: a bare
  * program name, or exactly `<runner> <script>`. Neither part holds a path
  * separator, and the program never starts with a Windows drive prefix or ends
  * in a launcher suffix — `commandProgramName` strips those. A script may look
  * like a drive prefix (`npm run b:dev`).
  */
-export function isWatchKey(name: string): boolean {
+function isCommandKey(name: string): boolean {
   const parts = name.split(' ');
   if (parts.length > 2 || parts.some((part) => !part || /[\\/\s]/.test(part))) return false;
   return !/^[A-Za-z]:/.test(parts[0]!) && !WINDOWS_EXECUTABLE_SUFFIX.test(parts[0]!);
-}
-
-/**
- * The rule in `rules` that covers `key`, or null: the key itself, else — for a
- * `<runner> <script>` key — a bare rule on its runner, which keeps matching
- * every script of that runner. The only matcher: WATCHING, rule-removal
- * silencing, and the terminal context's row all ask here, so they agree.
- */
-export function watchRuleFor(rules: ReadonlySet<string>, key: string | null): string | null {
-  if (key === null) return null;
-  if (rules.has(key)) return key;
-  const space = key.indexOf(' ');
-  const runner = space === -1 ? null : key.slice(0, space);
-  return runner !== null && rules.has(runner) ? runner : null;
 }
 
 /**
@@ -721,7 +706,7 @@ function isRemoteFileHost(host: string | undefined): boolean {
   return !!host && host.toLowerCase() !== 'localhost';
 }
 
-function formatFullPath(path: string, homePath?: string): string {
+export function formatFullPath(path: string, homePath?: string): string {
   if (!homePath) return path;
   // Windows homes compare case-insensitively with either separator; a sibling
   // such as `/home/username` never abbreviates under `/home/user`.
@@ -1278,8 +1263,8 @@ function withoutRedirections(words: readonly string[]): string[] {
   return kept;
 }
 
-/** One simple command's watch key: redirections, wrappers and assignments skipped, runners keyed by script. */
-function watchKeyOfCommand(command: readonly string[]): string | null {
+/** One simple command's key: redirections, wrappers and assignments skipped, runners keyed by script. */
+function commandKeyOf(command: readonly string[]): string | null {
   const words = withoutRedirections(command);
   let index = 0;
   let packageSpec = false;
@@ -1293,11 +1278,11 @@ function watchKeyOfCommand(command: readonly string[]): string | null {
   // `claude@latest`, but not a scope's leading `@`.
   if (packageSpec) program = program.replace(/^(.+?)@[^@]*$/, '$1');
   // A name with a space in it would read back as `<runner> <script>`.
-  if (program.includes(' ') || !isWatchKey(program)) return null;
+  if (program.includes(' ') || !isCommandKey(program)) return null;
   const runner = SCRIPT_RUNNERS.get(program);
   if (!runner) return program;
   const script = runnerScript(words, index + 1, runner);
-  return script !== null && isWatchKey(`${program} ${script}`) ? `${program} ${script}` : program;
+  return script !== null && isCommandKey(`${program} ${script}`) ? `${program} ${script}` : program;
 }
 
 /** The first word after a runner's own flags (and its shared verb): its script or target. */
@@ -1334,13 +1319,13 @@ const WINDOWS_EXECUTABLE_SUFFIX = /\.(?:exe|cmd|bat|com|ps1)$/i;
 /**
  * argv[0] reduced to the one name a program answers to: no path, no launcher
  * suffix. The single answer to "which program is this", so the header, the
- * WATCHING rule row and the terminal context cannot disagree about it.
+ * command key and the terminal context cannot disagree about it.
  *
  * `C:\tools\claude.exe`, `npm.cmd` and `build.ps1` are `claude`, `npm` and
  * `build`: `.exe` / `.cmd` is how one program spells itself when PATHEXT
  * resolves it, so keeping the suffix would leave `npm` and `npm.cmd` as two
- * WATCHING rules for one program. Accepted: `foo.bat` and `foo.exe` in one
- * directory cannot be watched separately.
+ * keys for one program. Accepted: `foo.bat` and `foo.exe` in one directory
+ * share a key.
  */
 export function commandProgramName(command: string): string {
   return commandBasename(command).replace(WINDOWS_EXECUTABLE_SUFFIX, '');

@@ -45,10 +45,12 @@ import {
   surfaceProvider,
   type BrowserHandle,
 } from './browser-automation';
-import { agentBrowserSessionFromParams, isToolParams, viewportFromMeasurement } from './browser-surface';
+import { agentBrowserSessionFromParams, isToolParams, resolveRenderMode, toolFirstLoadUrl, viewportFromMeasurement } from './browser-surface';
+import { withoutRehydrateParam } from '@dor-tools/api/osc';
 import {
   EDIT_OPS,
   SPECIAL_KEYS,
+  macEditingCommand,
   modifiers,
   virtualKeyCode,
 } from './agent-browser-input';
@@ -148,6 +150,8 @@ export interface AgentBrowserSurfaceParams {
   key?: string;
   binaryPath?: string;
   url?: string;
+  /** Tool only: the first open of `url`, carrying the state held for the run. */
+  toolFirstLoad?: string;
   browserViewport?: BrowserViewportSetting;
 }
 
@@ -272,6 +276,8 @@ export class AgentBrowserSurfaceController {
   /** A stream handed over before the first start, which then views it. */
   private initialStream: number | undefined;
   private paramsUrl: string | undefined;
+  /** A Tool's `toolFirstLoad` until a launch opens it. */
+  private firstLoad: string | undefined;
   private paramsKey: string | null;
   private browserViewport: BrowserViewportSetting;
   private paramsViewportExplicit: boolean;
@@ -336,11 +342,11 @@ export class AgentBrowserSurfaceController {
   // observer below).
   private resizeTimer: ReturnType<typeof setTimeout> | undefined;
 
-  // --- cached pane size (avoid per-frame forced layout) ---
-  // computeScreenSnapshot() runs on EVERY non-duplicate stream frame (~20Hz);
-  // reading the pane's size there forces layout each time. A ResizeObserver
-  // active for the whole attach duration keeps the pane's content-box size
-  // cached. null ⇒ no attached view — treat as 0×0. The size syncToPane sends
+  // --- cached pane size ---
+  // A ResizeObserver active for the whole attach duration keeps the pane's
+  // content-box size cached, for the launch's initial viewport, the pane-sync
+  // viewport, and getMeasuredPaneSize (which falls back to lastPaneSize, the
+  // last non-empty one). null ⇒ no attached view. The size syncToPane sends
   // stays a live read.
   // The same observer also drives sync-to-pane (debounced), so there is one
   // observer on the pane, not two.
@@ -407,6 +413,7 @@ export class AgentBrowserSurfaceController {
     this.launchSession = params.launchSession;
     this.binaryPath = allowedBinaryPath(params.binaryPath, this.provider);
     this.paramsUrl = params.url;
+    this.firstLoad = params.toolFirstLoad;
     this.paramsKey = params.key ?? null;
     this.latestRestorableUrl = isBrowsableUrl(params.url) ? params.url : undefined;
     // Headedness is derived from the canonical renderMode; an unset mode (a
@@ -610,7 +617,7 @@ export class AgentBrowserSurfaceController {
     const el = this.sink?.viewport;
     if (!el) { this.paneSize = null; return; }
     // Seed synchronously (ResizeObserver's first callback is async, and the test
-    // stub never fires) so the first frame reads a real size, not 0×0.
+    // stub never fires) so a launch right after attach reads a real size.
     this.refreshPaneSize();
     // Read in the observer's callback, where layout is already done.
     const observer = new ResizeObserver(() => {
@@ -639,8 +646,8 @@ export class AgentBrowserSurfaceController {
     const token = {};
     this.attachToken = token;
     this.sink = sink;
-    // Seed + observe the pane size cache before ensureStarted so the first
-    // computeScreenSnapshot reads a real size.
+    // Seed + observe the pane size cache before ensureStarted so the launch's
+    // initial viewport reads a real size.
     this.setupPaneSizeObserver();
     this.ensureStarted();
     // Flush param writes / title buffered while detached.
@@ -707,6 +714,7 @@ export class AgentBrowserSurfaceController {
     if (sessionChanged) this.session = params.session;
     this.launchSession = params.launchSession;
     this.binaryPath = allowedBinaryPath(params.binaryPath, this.provider);
+    this.firstLoad = params.toolFirstLoad;
     if (params.url !== this.paramsUrl) {
       this.paramsUrl = params.url;
       if (isBrowsableUrl(params.url)) {
@@ -857,6 +865,10 @@ export class AgentBrowserSurfaceController {
    */
   private launch(): void {
     const url = this.launchUrl();
+    // A Tool run's first open carries the state held for it, and only that open
+    // (docs/specs/dor-tool.md -> Serving); spent once the browser is up.
+    const first = toolFirstLoadUrl(this.firstLoad, url);
+    const target = first ?? url;
     const session = this.launchSession;
     const headed = this.headed;
     const binaryPath = this.binaryPath;
@@ -872,11 +884,11 @@ export class AgentBrowserSurfaceController {
     const closing = session === undefined ? undefined : closeInFlight(this.provider, session);
     const opened: Promise<BrowserResult> = !browser
       ? Promise.resolve({ ok: false, error: providerUnavailable(this.provider) })
-      : !url
+      : !target
         ? Promise.resolve({ ok: false, error: 'no page to open' })
         : !closing
-          ? this.withInitialViewport((initialViewport) => this.phase === phase ? this.bringUp((requestId) => browser.launch(url, headed, requestId, initialViewport)) : Promise.resolve({ ok: false }))
-          : closing.then(() => this.phase === phase ? this.withInitialViewport((initialViewport) => this.phase === phase ? this.bringUp((requestId) => browser.launch(url, headed, requestId, initialViewport)) : Promise.resolve({ ok: false })) : { ok: false });
+          ? this.withInitialViewport((initialViewport) => this.phase === phase ? this.bringUp((requestId) => browser.launch(target, headed, requestId, initialViewport)) : Promise.resolve({ ok: false }))
+          : closing.then(() => this.phase === phase ? this.withInitialViewport((initialViewport) => this.phase === phase ? this.bringUp((requestId) => browser.launch(target, headed, requestId, initialViewport)) : Promise.resolve({ ok: false })) : { ok: false });
     opened.catch((error: unknown): BrowserResult => ({ ok: false, error: error instanceof Error ? error.message : String(error) }))
       .then((res) => {
         if (this.phase !== phase) {
@@ -906,7 +918,9 @@ export class AgentBrowserSurfaceController {
           // The launch is done: its session and its failure policy with it.
           launchSession: undefined,
           launchFallback: undefined,
+          ...(first ? { toolFirstLoad: undefined } : {}),
         });
+        if (first) this.firstLoad = undefined;
         this.launchSession = undefined;
         this.openedByHost(url);
         if (res.stream) this.goLive(res.stream);
@@ -1121,11 +1135,11 @@ export class AgentBrowserSurfaceController {
         // command completes — for a slow page, the whole load — so record it now:
         // the header follows, and a relaunch mid-load carries the page being
         // loaded rather than the one before it.
-        this.applyStreamUrl(event.url);
+        this.applyStreamUrl(this.observedUrl(event.url));
       } else if (event.type === 'page') {
-        this.applyObservedNavigation(event.url, event.title);
+        this.applyObservedNavigation(event.url && this.observedUrl(event.url), event.title);
       } else if (event.type === 'tabs') {
-        this.setTabs(event.tabs);
+        this.setTabs(event.tabs.map((tab) => ({ ...tab, url: this.observedUrl(tab.url) })));
       } else if (event.type === 'frame') {
         this.frames.received += 1;
         this.frames.lastReceivedAt = Date.now();
@@ -1182,21 +1196,20 @@ export class AgentBrowserSurfaceController {
   }
 
   /**
-   * Draw the viewport `bitmap` shows over the canvas. A crisp frame is the
-   * viewport alone, at device resolution, and sizes the canvas; a provisional
-   * one is drawn scaled into a canvas of the viewport's shape rather than
-   * resizing it, so switching between the two never reallocates the backing
-   * store or relayouts the pane. A provisional frame not of the viewport's
-   * shape shows the window, the viewport at its top left: only that part is
-   * drawn, and where the frame falls short of the viewport, the last paint
-   * stays (rationale). One of the viewport's shape is the viewport alone,
-   * whatever window width the host guessed.
+   * Draw the viewport `bitmap` shows over the canvas. A crisp frame, at device
+   * resolution, sizes the canvas; a provisional one is drawn scaled into a
+   * canvas of the viewport's shape rather than resizing it, so switching
+   * between the two never reallocates the backing store or relayouts the
+   * pane. A frame not of the viewport's shape shows the window, the viewport
+   * at its top left: only that part is drawn, and where the frame falls short
+   * of the viewport, the last paint stays (rationale). One of the viewport's
+   * shape is the viewport alone, whatever window width the host guessed.
    */
   private paintBitmap(canvas: HTMLCanvasElement, bitmap: ImageBitmap, frame: ViewerFrame): void {
     // The viewport in this frame's pixels, and the part of it the frame holds.
     let whole = { width: bitmap.width, height: bitmap.height };
     let part = whole;
-    if (frame.kind === 'provisional' && frame.size && frame.windowWidth
+    if (frame.size && frame.windowWidth
       && Math.abs(bitmap.width / bitmap.height - frame.size.width / frame.size.height) >= 0.01) {
       const scale = bitmap.width / frame.windowWidth;
       whole = { width: frame.size.width * scale, height: frame.size.height * scale };
@@ -1332,6 +1345,12 @@ export class AgentBrowserSurfaceController {
   }
 
   // --- canonical URL tracking ---
+
+  /** A page's address as this Surface remembers it: a Tool page's, before it
+   *  drops what its first open carried, without it. */
+  private observedUrl(url: string): string {
+    return this.isTool ? withoutRehydrateParam(url) : url;
+  }
 
   private rememberRestorableUrl(url: string | null | undefined): void {
     if (!isBrowsableUrl(url)) return;
@@ -1588,8 +1607,8 @@ export class AgentBrowserSurfaceController {
 
   // --- the daemon gate ---
 
-  /** The browser to drive, only while `live`: every command, edit and capture
-   *  takes it from here, and what is asked outside it waits as the pending
+  /** The browser to drive, only while `live`: every command and edit takes it
+   *  from here, and what is asked outside it waits as the pending
    *  intent. The host refuses whatever would reach a browser mid-launch or
    *  mid-close, or a daemon that is gone, so this gate orders the Surface's
    *  own intents rather than guarding the daemon (docs/specs/dor-browser.md →
@@ -1601,7 +1620,7 @@ export class AgentBrowserSurfaceController {
 
   /** The bound session's browser, whatever the phase: for what the gate does
    *  not cover — a launch, attach or relaunch, the stream URL, a close.
-   *  Rebuilt only when the binding changes: captures take it per frame. */
+   *  Rebuilt only when the binding changes. */
   private handle(): BrowserHandle | null {
     const { session, cwd, binaryPath } = this;
     const cached = this.handleCache;
@@ -1665,6 +1684,7 @@ export class AgentBrowserSurfaceController {
     // Under ctrl/cmd the key is a shortcut, not text — sending text would make
     // e.g. cmd-A insert an "a" instead of acting as a chord.
     const wantsText = eventType === 'keyDown' && !e.ctrlKey && !e.metaKey;
+    const command = eventType === 'keyDown' && IS_MAC ? macEditingCommand(e) : undefined;
     this.send({
       type: 'input_keyboard',
       eventType,
@@ -1676,6 +1696,7 @@ export class AgentBrowserSurfaceController {
       text: wantsText ? info?.text ?? (e.key.length === 1 ? e.key : '') : '',
       windowsVirtualKeyCode: virtualKeyCode(e.key, e.code),
       modifiers: modifiers(e),
+      ...(command ? { commands: [command] } : {}),
     });
   }
 
@@ -1918,14 +1939,17 @@ function closeBrowserSessionFromParams(params: unknown): Promise<void> {
 }
 
 /**
- * A kill or a swap away from an automated renderer: surface lifetime and browser
- * lifetime are bound (docs/specs/dor-browser.md → "Placement And Lifetime"), so
- * close its session and release its controller. The controller closes what it
- * holds or its launch names, after any of that session's work still in flight;
- * `params` covers a session no controller holds. Resolves once the host
- * answered every close. No-op for other surface types.
+ * A kill or a swap away from an automated renderer or a pane webview: surface
+ * lifetime and browser lifetime are bound (docs/specs/dor-browser.md →
+ * "Placement And Lifetime"), so close its session and release its controller,
+ * or destroy its native view. The controller closes what it holds or its
+ * launch names, after any of that session's work still in flight; `params`
+ * covers a session no controller holds. Resolves once the host answered every
+ * close. No-op for other surface types.
  */
 export function closeBrowserSurface(id: string, params: unknown): Promise<void> {
+  // Its panel only hides a pane webview.
+  if (resolveRenderMode(params) === 'webview') getPlatform().paneWebview?.close(id);
   const controller = registry.get(id);
   registry.delete(id);
   const closed = controller?.close();

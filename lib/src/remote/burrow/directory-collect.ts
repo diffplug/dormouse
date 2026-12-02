@@ -19,6 +19,7 @@ import { isAuxSession, registry } from '../../lib/terminal-store';
 import { getWorkspacesSnapshot, workspaceIdsSpanWindows } from '../../lib/workspace-store';
 import { getWorkspaceSurfacesSnapshot } from '../../lib/workspace-surfaces';
 import { pendingKillSessionIds } from '../../lib/pending-kills';
+import { getToolDirty } from '../../lib/tool-dirty-store';
 import {
   buildDirectorySnapshot,
   type DirectoryBrowserInput,
@@ -89,7 +90,8 @@ export function collectDirectorySnapshot(): DirectoryEntry[] {
       pane,
       ringing: activity?.status === 'ALERT_RINGING',
       hasTODO: activity?.todo === true,
-      ...(pages.has(id) ? { browser: pages.get(id)! } : {}),
+      // A Tool's page: what this computer knows of its edits, the phone's page among them.
+      ...(pages.has(id) ? { browser: { ...pages.get(id)!, ...(getToolDirty(id) === true ? { dirty: true } : {}) } } : {}),
     };
   });
 
@@ -99,8 +101,8 @@ export function collectDirectorySnapshot(): DirectoryEntry[] {
       paneRef: id,
       surfaceId: id,
       title: browser.title ?? browser.url,
-      // No Client reads `focused` yet (remote-api.md → "Directory"), and a
-      // browser Surface has no registry element to test it against.
+      // No Client reads `focused` yet, and a browser Surface has no registry
+      // element to test it against.
       focused: false,
       hasTODO: activityStates.get(id)?.todo === true,
       browser,

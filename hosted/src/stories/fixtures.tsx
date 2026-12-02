@@ -20,7 +20,7 @@ export const SESSION: Session = {
   session: { createdAt: "2026-10-21T12:00:00Z", expiresAt: "2026-10-22T12:00:00Z" },
 };
 export const COMPUTERS: Computer[] = [
-  { burrowId: "studio01-workstation", label: "studio (Dormouse)", enrolledAt: "2026-10-20T12:00:00Z" },
+  { burrowId: "studio01-workstation", label: "studio", enrolledAt: "2026-10-20T12:00:00Z" },
   { burrowId: "laptop02-notebook", label: null, enrolledAt: "2026-10-21T12:00:00Z" },
 ];
 export const PASSKEYS: Passkey[] = [
@@ -78,7 +78,7 @@ function HostedStory({ phone, light, ...args }: HostedStoryArgs) {
     sendCode={idle} noteContinued={nothing} social={idle}
     {...args}
     email={email} code={code} enterCode={enterCode}
-    setEmail={setEmail} setCode={setCode} setEnterCode={setEnterCode} turnOffDialog={turnOffDialog}
+    setEmail={setEmail} setCode={setCode} haveCode={() => setEnterCode(true)} turnOffDialog={turnOffDialog}
     changeEmail={() => { setEnterCode(false); setCode(""); }}
   /></HostedFrame>;
 }

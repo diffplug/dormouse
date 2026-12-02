@@ -23,9 +23,9 @@ on:
       # unrelated `lib/**` PR and being accepted as that PR's. Not on
       # `pull_request`, where every dependency PR would bill a full run.
       - 'pnpm-lock.yaml'
-      # `lib/.storybook/main.ts` resolves these five to source through the map in
+      # `lib/.storybook/main.ts` resolves these six to source through the map in
       # `scripts/workspace-sources.mjs`, putting them in the story dependency
-      # graph exactly as `lib/src` is: `Wall` reaches all five, and
+      # graph exactly as `lib/src` is: `Wall` reaches all six, and
       # `PocketWall.stories.tsx` imports `remote-lib-common` directly. Push-only
       # like the lockfile; they nearly always change alongside `lib/**`, so the
       # marginal build count is close to zero.
@@ -33,8 +33,9 @@ on:
       - 'dor/**'
       - 'remote-lib-common/**'
       - 'dor-lib-common/**'
-      - 'dor-tools-builtin/**'
-      - 'dor-tools-lib/**'
+      - 'dor-tools/suite/**'
+      - 'dor-tools/api/**'
+      - 'dor-tools/scaffold/**'
   pull_request:
     types: [opened, synchronize, reopened]
     paths:
@@ -93,7 +94,7 @@ jobs:
         working-directory: lib
 
       - name: Install browsers
-        run: pnpm exec playwright install --with-deps chromium webkit
+        run: pnpm exec playwright install --with-deps chromium
         working-directory: lib
 
       - name: Install snapshot symbol font
@@ -101,7 +102,6 @@ jobs:
         run: sudo apt-get install -y --no-install-recommends fonts-dejavu-core
 
       - name: Capture and upload screenshots
-        # One Argos build per browser: `storybook-chromium`, `storybook-webkit`.
         run: pnpm test:argos
         working-directory: lib
         env:

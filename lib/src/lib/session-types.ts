@@ -1,12 +1,12 @@
 import { normalizeAlertDeliveryOverrides, type AlertDeliveryOverrides } from './alert-delivery-model';
 import { isRecord } from './is-record';
-import { isToolKeyScope, isToolOrigin, isToolRender, type ToolKeyScope, type ToolRender } from './platform/tool-types';
+import { isToolKeyScope, isToolLaunch, isToolOrigin, isToolRender, type ToolKeyScope, type ToolLaunch, type ToolRender } from './platform/tool-types';
 import { isBrowserViewportSetting, type BrowserViewportSetting } from 'dor-lib-common/browser-viewports';
 import type { SessionStatus } from './alert-manager';
 import type { WorkspaceMeta } from './workspace-store';
 import { hasShellInputControls } from 'dor/commands/shell-quote';
 import type { ToolOrigin } from 'dor/commands/types';
-import { ACTIVITY_NOTIFICATION_SOURCES, type ActivityNotification } from './alert-manager';
+import { normalizeActivityNotification, type ActivityNotification } from './alert-manager';
 
 /** Only TODO/detail restore; `status` is diagnostic and never resurrects a ring. */
 export interface PersistedAlertState {
@@ -36,6 +36,8 @@ export interface PersistedToolMetadata {
   target?: string;
   /** The `dormouse.yml` that declared a project or user Tool. */
   origin?: ToolOrigin;
+  /** What its `dor` caller passed. */
+  launch?: ToolLaunch;
   /** Stopped while idle: restored with no process, started when shown
    *  (`docs/specs/dor-tool.md` -> Reaping). */
   reaped?: true;
@@ -65,11 +67,10 @@ export interface PersistedPane {
  * no one has looked at is written as the TODO a look would have left.
  */
 export function toPersistedAlertState(state: PersistedAlertState): PersistedAlertState {
-  return {
-    status: state.status,
-    todo: state.todo || state.status === 'ALERT_RINGING',
-    notification: state.notification ?? null,
-  };
+  // A blocked record is never a TODO (`docs/specs/alert.md` -> Program status); a live
+  // ring always has its detail, so one without is a saved blocked ring read back.
+  const todo = state.todo || (state.status === 'ALERT_RINGING' && !!state.notification && state.notification.status?.state !== 'blocked');
+  return { status: state.status, todo, notification: todo ? state.notification ?? null : null };
 }
 
 /** Shared browser-pane projection for renderer saves and VS Code host refresh. */
@@ -187,9 +188,9 @@ function normalizePersistedAlert(alert: PersistedAlertState): PersistedAlertStat
 function isActivityNotificationShape(value: unknown): boolean {
   if (!isRecord(value)) return false;
   return (
-    (ACTIVITY_NOTIFICATION_SOURCES as readonly string[]).includes(value.source as string) &&
     (typeof value.title === 'string' || value.title === null) &&
-    (typeof value.body === 'string' || value.body === null)
+    (typeof value.body === 'string' || value.body === null) &&
+    normalizeActivityNotification(value) !== null
   );
 }
 
@@ -219,15 +220,10 @@ function isPersistedToolMetadataShape(value: unknown): boolean {
     (value.key === undefined || (Array.isArray(value.key) && value.key.every((part) => typeof part === 'string'))) &&
     (value.preview === undefined || value.preview === true) &&
     (value.target === undefined || (typeof value.target === 'string' && !hasShellInputControls(value.target))) &&
-    (value.origin === undefined || isPersistedToolOrigin(value.origin)) &&
+    (value.origin === undefined || isToolOrigin(value.origin)) &&
+    (value.launch === undefined || isToolLaunch(value.launch)) &&
     (value.reaped === undefined || value.reaped === true)
   );
-}
-
-/** An origin is held to what a target is held to, and must be absolute. */
-function isPersistedToolOrigin(value: unknown): value is ToolOrigin {
-  return isToolOrigin(value) && !hasShellInputControls(value.file)
-    && /^(?:[\\/]|[A-Za-z]:[\\/])/.test(value.file);
 }
 
 /** Typed into a terminal after quoting: controls cannot be made safe by quotes. */

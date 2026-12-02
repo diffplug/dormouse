@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { runCli } from '../dist/cli.js';
 import { fuzzyMatch, Ranker } from '../dist/commands/fuzzy.js';
 import { runFilePicker } from '../dist/commands/open-picker.js';
-import { parseKeys } from '../dist/commands/picker-core.js';
+import { keyParser, parseKeys } from '../dist/commands/picker-core.js';
 import { fakeTerminal, until } from './fake-terminal.mjs';
 import { listFiles } from '../dist/commands/file-list.js';
 import { execFileSync } from 'node:child_process';
@@ -73,6 +73,25 @@ test('parseKeys decodes keys, mouse, paste, and a lone escape', () => {
   assert.deepEqual(parseKeys('\x1b[5~\x1b[6~\x7f\x15\x17'), [
     { kind: 'pageUp' }, { kind: 'pageDown' }, { kind: 'backspace' }, { kind: 'clear' }, { kind: 'word' },
   ]);
+});
+
+test('keyParser carries a paste and a cut-off sequence across chunks', () => {
+  const parse = keyParser();
+  assert.deepEqual(parse('\x1b[200~one\n'), [{ kind: 'text', text: 'one ' }]);
+  // Inside the paste, a newline is text, never Enter.
+  assert.deepEqual(parse('two\nthree\x1b[20'), [{ kind: 'text', text: 'two three' }]);
+  assert.deepEqual(parse('1~\r'), [{ kind: 'enter' }]);
+  // A sequence cut at the chunk's end joins the next chunk instead of reading as Escape.
+  assert.deepEqual(parse('\x1b['), []);
+  assert.deepEqual(parse('A'), [{ kind: 'up' }]);
+  assert.deepEqual(parse('\x1b[2'), []);
+  assert.deepEqual(parse('00~x'), [{ kind: 'text', text: 'x' }]);
+  assert.deepEqual(parse('\x1b[201~'), []);
+  // Only the cut-off sequence is held, not keys before it in the same chunk.
+  assert.deepEqual(parse('\x1bqhi\x1b['), [{ kind: 'text', text: 'hi' }]);
+  assert.deepEqual(parse('B'), [{ kind: 'down' }]);
+  // A lone ESC ending a chunk is still Escape.
+  assert.deepEqual(parse('\x1b'), [{ kind: 'cancel' }]);
 });
 
 const HANDLERS = [

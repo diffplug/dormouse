@@ -14,6 +14,8 @@ import {
   toolPendingFromParams,
 } from './browser-surface';
 import { persistableLeafMeta, shouldParkOnMinimize, toolLeafMeta } from './lath-wall-engine';
+import { FakePtyAdapter, setPlatform } from '../../lib/platform';
+import { installPaneWebview } from './wall-test-utils';
 
 const booting = { surfaceType: 'tool', command: 'pnpm storybook', cwd: '/repo' };
 const serving = { ...booting, url: 'http://localhost:6006/', renderMode: 'iframe' };
@@ -142,9 +144,11 @@ describe('tool persistence (regression: review findings 4 and 11)', () => {
       toolPortConflict: [6006, 6007],
       url: 'http://localhost:6006/',
       renderMode: 'agent-browser-screencast',
-      session: 'dormouse.w.tool.p1',
-      launchSession: 'dormouse.w.tool.p1',
+      session: 'dormouse_w_tool-p1',
+      launchSession: 'dormouse_w_tool-p1',
       launchFallback: 'embed',
+      toolRehydrate: { payload: '{"v":1,"state":1}' },
+      toolFirstLoad: 'http://localhost:6006/?rehydrate=%7B%22v%22%3A1%2C%22state%22%3A1%7D',
     });
     expect(persistableLeafMeta(meta).params).toEqual({
       surfaceType: 'tool',
@@ -234,5 +238,14 @@ describe('retainsLivePage', () => {
     expect(retainsLivePage({ surfaceType: 'tool', renderMode: 'iframe' })).toBe(false);
     expect(retainsLivePage({ surfaceType: 'browser', renderMode: 'agent-browser-screencast' })).toBe(false);
     expect(retainsLivePage({ surfaceType: 'terminal' })).toBe(false);
+  });
+
+  it('is a webview only where the iframe renderer stands in for it', () => {
+    const webview = { surfaceType: 'browser', renderMode: 'webview', url: 'https://example.com/' };
+    const platform = new FakePtyAdapter();
+    setPlatform(platform);
+    expect(retainsLivePage(webview)).toBe(true);
+    installPaneWebview(platform);
+    expect(retainsLivePage(webview)).toBe(false);
   });
 });

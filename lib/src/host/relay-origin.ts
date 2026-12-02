@@ -43,8 +43,8 @@ export const HOSTED_ACCOUNT_ORIGIN = 'https://hosted.dormouse.sh';
  */
 export const HOSTED_ONE_TIME_ORIGIN = 'https://try.dormouse.sh';
 
-/** The account page that lists its enrolled computers, with Remove. */
-export const ACCOUNT_PAGE_PATH = '/account';
+/** The account section that lists its enrolled computers, with Remove. */
+export const ACCOUNT_PAGE_PATH = '/account#remote';
 
 /**
  * `hosted`: the default origin, or a dev build's `DORMOUSE_RELAY_IS_HOSTED=1`.

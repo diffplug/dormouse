@@ -5,7 +5,7 @@ import { sitePath } from "../lib/site-meta";
 /**
  * The Relay boundary `/self-host` opens with: Dormouse needs no server, and
  * the remote features that do need one make no requests until it exists.
- * `/hosted` opens with its plan cards instead, and its Hosted Relay section
+ * `/hosted` opens with its plan cards instead, and its Hosted Relay FAQ entry
  * carries the hosted half (docs/specs/website-docs.md -> `/hosted`).
  */
 export function HostingRequirementNotice() {
@@ -27,7 +27,7 @@ export function HostingRequirementNotice() {
       </p>
       <p className="mt-4 text-sm">
         Prefer not to run it?{" "}
-        <a href={withHostedRef(sitePath("/hosted"), HOSTED_REFS.selfHost, "remote-control")} className={LINK_CLASS}>
+        <a href={withHostedRef(sitePath("/hosted"), HOSTED_REFS.selfHost, "pricing")} className={LINK_CLASS}>
           See Dormouse Hosted →
         </a>
       </p>

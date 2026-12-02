@@ -3,10 +3,10 @@ stdout:
 {
   "workspace_id": "workspace:1",
   "surface_id": "surface:3",
-  "cause": "quiet",
+  "cause": "done",
   "waited_ms": 615000,
-  "detail": "output stopped after 10m 15s"
+  "detail": "program finished after 10m 15s"
 }
 
 stderr:
-quiet: output stopped after 10m 15s
+done: program finished after 10m 15s

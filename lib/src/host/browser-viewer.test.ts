@@ -54,7 +54,7 @@ describe('a viewer socket', () => {
 
   it('sends the first stream frame at once, then the capture that sharpens it, and no other stream frame', async () => {
     const { socket, view, capture, captures } = makeView();
-    view.frame(jpeg(1), { width: 800, height: 600 });
+    view.frame(jpeg(1), { width: 800, height: 600 }, 800);
     expect(socket.kinds()).toEqual(['provisional 1']);
     expect(socket.frames()[0].size).toEqual({ width: 800, height: 600 });
     await vi.advanceTimersByTimeAsync(100);
@@ -71,8 +71,8 @@ describe('a viewer socket', () => {
     captures[1](jpeg(10));
     await vi.advanceTimersByTimeAsync(5000);
     expect(capture).toHaveBeenCalledTimes(2);
-    // The crisp frame carries the viewport's size too.
-    expect(socket.frames().at(-1)).toMatchObject({ kind: 'crisp', size: { width: 800, height: 600 } });
+    // The crisp frame carries the viewport's size and the window's width too.
+    expect(socket.frames().at(-1)).toMatchObject({ kind: 'crisp', size: { width: 800, height: 600 }, windowWidth: 800 });
   });
 
   it('paints the withheld stream frame when the capture it pulsed fails', async () => {
@@ -402,6 +402,13 @@ describe('parseViewerInput', () => {
       .toEqual({ type: 'input_mouse', eventType: 'mouseWheel', x: 1, y: 2, button: 'none', buttons: 31, clickCount: 3, modifiers: 15, deltaX: 0, deltaY: 5 });
     expect(parseViewerInput(JSON.stringify({ type: 'input_keyboard', eventType: 'keyDown', key: 'a', code: 'c'.repeat(200), text: 't'.repeat(2000), windowsVirtualKeyCode: 65.5, modifiers: 16 })))
       .toEqual({ type: 'input_keyboard', eventType: 'keyDown', key: 'a', code: 'c'.repeat(100), text: 't'.repeat(1000), windowsVirtualKeyCode: 0, modifiers: 0 });
+    const key = { type: 'input_keyboard', eventType: 'keyDown', key: 'z', code: 'KeyZ', text: '', windowsVirtualKeyCode: 90, modifiers: 4 };
+    expect(parseViewerInput(JSON.stringify({ ...key, commands: ['undo'] }))).toEqual({ ...key, commands: ['undo'] });
+    // Only a keyDown's listed commands, and at most four, reach a browser.
+    for (const commands of [['insertText'], ['undo', 'paste'], Array(5).fill('undo'), [], 'undo']) {
+      expect(parseViewerInput(JSON.stringify({ ...key, commands })), JSON.stringify(commands)).toEqual(key);
+    }
+    expect(parseViewerInput(JSON.stringify({ ...key, eventType: 'keyUp', commands: ['undo'] }))).toEqual({ ...key, eventType: 'keyUp' });
     const sync = { type: 'sync', width: 800, height: 600, dpr: 2, engagement: '0f5c-e1' };
     expect(parseViewerInput(JSON.stringify({ ...sync, extra: 'x' }))).toEqual(sync);
     for (const refused of [

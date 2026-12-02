@@ -6,11 +6,11 @@ import type { WorkspaceId } from '../../lib/session-types';
 import type { SaveOptions } from '../../lib/session-save';
 import type { PreparedWorkspaceTransfer } from './workspace-transfer';
 import type { DorControlRequest } from './use-dor-control';
+import type { NextMemberKind } from '../../lib/workspace-union';
 
 export interface PreparedSurfaceMove {
   meta: LeafMeta;
   iframe: boolean;
-  terminal: boolean;
   /** Detach membership, never the Session. Returns a complete Wall rollback. */
   depart(): () => void;
 }
@@ -31,7 +31,6 @@ export interface WallHandle {
    *  remain, or when `keepEmpty` says the Workspace stays (a pinned source). */
   finishSurfaceMove(options?: { keepEmpty?: boolean }): void;
   focusSurface(id: string, acknowledge: boolean): void;
-  showMoveNotice(id: string, text: string): void;
   /** A brief notice on pane `id`, else the pane the user is on: the Window's
    *  answer to a verb with nothing to act on, or one it refused. */
   showNotice(text: string, id?: string): void;
@@ -48,6 +47,8 @@ export interface WallHandle {
   /** The Wall's member Surfaces: visible panes ∪ Doors. */
   surfaceIds(): string[];
   ownsSurface(id: string): boolean;
+  /** Member `id`'s meta, a Door's included. */
+  surfaceMeta(id: string): LeafMeta | undefined;
   /** Member Surfaces rendered as plain iframes, Doored ones included: the page
    *  state a move between Windows destroys (`docs/specs/layout.md` →
    *  Workspaces). Agent-browser Surfaces are not among them — their session
@@ -66,15 +67,16 @@ export interface WallHandle {
   enterSelectedPane(): void;
   enterCommandMode(): void;
   selectWorkspaceTab(): void;
-  /** Enter `nextTodoMember` after the current selection as a click on it
-   *  would — passthrough on a pane, a Door reattached into passthrough, both
-   *  acknowledging without input — answering the member it entered. Null,
-   *  changing nothing, when no member has a TODO. Never clears a TODO
+  /** Enter the next member of `kind` (`NextMemberKind`) after the current
+   *  selection as a click on it would — passthrough on a pane, a Door
+   *  reattached into passthrough, both acknowledging without input —
+   *  answering the member it entered. Null,
+   *  changing nothing, when no member is of that kind. Never clears a TODO
    *  (`docs/specs/layout.md` → "Workspace tabs"). */
-  enterNextTodo(): string | null;
+  enterNextMember(kind: NextMemberKind): string | null;
   /** The label, as its Door and pane header show it, of the member
-   *  `enterNextTodo` would enter now, for the tab pill's tooltip. Reads only. */
-  peekNextTodo(): string | null;
+   *  `enterNextMember` would enter now, for the tab control's tooltip. Reads only. */
+  peekNextMember(kind: NextMemberKind): string | null;
   /** Persist now. `probeCwd: false` skips the cwd re-read (`SessionFlushRequest`). */
   flushPersistence(options?: SaveOptions): Promise<void>;
   /** Build what another Window needs to take this Workspace, without touching
@@ -141,7 +143,6 @@ export function stubWallHandle(workspaceId: WorkspaceId, overrides: Partial<Wall
     adoptSurfaceMove: () => { throw new Error('Surface moves are unavailable'); },
     finishSurfaceMove: () => {},
     focusSurface: () => {},
-    showMoveNotice: () => {},
     showNotice: () => {},
     revealRefusal: () => {},
     reopenSurface: () => { throw new Error('Reopen is unavailable'); },
@@ -149,6 +150,7 @@ export function stubWallHandle(workspaceId: WorkspaceId, overrides: Partial<Wall
     serializeReported: () => ({ version: PERSISTED_SESSION_VERSION, panes: [] }),
     surfaceIds: () => [],
     ownsSurface: () => false,
+    surfaceMeta: () => undefined,
     iframeSurfaceIds: () => [],
     browserSessions: () => [],
     needsCloseConfirmation: () => false,
@@ -156,8 +158,8 @@ export function stubWallHandle(workspaceId: WorkspaceId, overrides: Partial<Wall
     enterSelectedPane: () => {},
     enterCommandMode: () => {},
     selectWorkspaceTab: () => {},
-    enterNextTodo: () => null,
-    peekNextTodo: () => null,
+    enterNextMember: () => null,
+    peekNextMember: () => null,
     flushPersistence: async () => {},
     prepareWorkspaceTransfer: async () => ({
       payload: {

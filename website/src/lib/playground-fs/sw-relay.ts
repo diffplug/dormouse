@@ -1,10 +1,13 @@
 import { VIEWER_SCOPE, type PlaygroundViewers, type ViewerRequest, type ViewerResponse } from "./viewers";
 
 /** What `public/playground-fs/sw.js` posts to every top-level window. */
-export interface RelayMessage extends ViewerRequest {
+export interface RelayMessage extends Omit<ViewerRequest, "closed"> {
   type: "playground-fs-request";
   token: string;
 }
+
+/** What the worker posts on a request's channel once the page that sent it is gone. */
+export const CLOSED_MESSAGE = "playground-fs-closed";
 
 /**
  * Registers the `/playground-fs/` service worker (`public/playground-fs/sw.js`)
@@ -43,14 +46,18 @@ function activated(registration: ServiceWorkerRegistration): Promise<void> {
 }
 
 /** Answers one relayed request on `port`; null (no answer) when this window
- * holds no such viewer, or answering failed. */
+ * holds no such viewer, or answering failed. The request's `closed` aborts
+ * when the worker reports its page gone on `port`. */
 export async function respond(viewers: PlaygroundViewers, request: RelayMessage, port: MessagePort): Promise<void> {
+  const closed = new AbortController();
+  port.onmessage = ({ data }) => { if (data === CLOSED_MESSAGE) closed.abort(); };
   let response: ViewerResponse | null;
   try {
-    response = await viewers.handle(request.token, request);
+    response = await viewers.handle(request.token, { ...request, closed: closed.signal });
   } catch (error) {
     console.error("playground viewer request failed", error);
     response = null;
   }
+  port.onmessage = null;
   port.postMessage(response);
 }

@@ -651,7 +651,7 @@ describe("the target half", () => {
 
   it("keeps a Surface's carrier in the background and moves the Surface on once adopted", async () => {
     createWorkspace({ id: "ws-here", name: "Here" });
-    const surfaceArrival = { surfaceId: "pane-a", workspaceId: "ws-here", from: "ws-far" };
+    const surfaceArrival = { surfaceId: "pane-a", workspaceId: "ws-here" };
     arrivals = [{ ...payload(), surfaceArrival } as WorkspaceTransferPayload];
     const order: string[] = [];
     mocks.adoptSurfaceArrival.mockImplementation(async () => { order.push("move on"); });
@@ -688,7 +688,7 @@ describe("the target half", () => {
     const spawn = vi.spyOn(platform, "spawnPty");
     const kill = vi.spyOn(platform, "killPty");
     arrivals = [payload()];
-    arrivals[0].workspace.session.panes[0].alert = { status: "WATCHING_DISABLED", todo: true, notification: null };
+    arrivals[0].workspace.session.panes[0].alert = { status: "IDLE", todo: true, notification: null };
     initWorkspaceMoves(platform);
     await settle();
     expect(getWorkspaceBootPlan(WORKSPACE_ID)?.initialPaneIds).toEqual(["pane-a"]);

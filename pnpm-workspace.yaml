@@ -1,8 +1,9 @@
 packages:
   - dor
   - dor-lib-common
-  - dor-tools-builtin
-  - dor-tools-lib
+  - dor-tools/api
+  - dor-tools/scaffold
+  - dor-tools/suite
   - hosted
   - lib
   - relay
@@ -58,10 +59,14 @@ overrides:
   # (minimatch pattern amplification). Glob 14 also brings patched minimatch.
   # Keep these scoped to the affected consumers and vulnerable declared ranges;
   # an upstream dependency removal or fixed-only range makes its entry inactive.
-  "archiver-utils>glob@<14.0.2": 14.0.6
-  "node-pg-migrate>glob@<14.0.2": 14.0.6
-  "@joshwooding/vite-plugin-react-docgen-typescript>glob@<14.0.2": 14.0.6
-  "@vscode/vsce>minimatch@<11.0.1": 11.0.8
+  "archiver-utils>glob@<14.0.2": 14.0.7
+  "node-pg-migrate>glob@<14.0.2": 14.0.7
+  "@joshwooding/vite-plugin-react-docgen-typescript>glob@<14.0.2": 14.0.7
+  "@vscode/vsce>minimatch@<11.0.1": 11.0.9
+  # formdata-node 4 depends on the deprecated node-domexception; 6 has no
+  # dependencies and keeps the FormData/File/Blob/fileFromPath exports the
+  # Cloudflare SDK (under wrangler) imports.
+  "cloudflare>formdata-node@<6": 6.0.3
 minimumReleaseAgeExclude:
   - pgstencil
   - "@pgstencil/*"

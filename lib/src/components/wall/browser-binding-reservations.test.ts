@@ -59,11 +59,11 @@ test('a key never mints a session a Surface in the Window, or another key\'s res
   // The pane first bound to `app` left for another Workspace, still bound.
   const held = new Set([base]);
   const binding = registry.resolve('playwright', 'app', 'ws', { cwd: '/project' }, (session) => held.has(session));
-  expect(binding.session).toBe(`${base}.2`);
+  expect(binding.session).toBe(`${base}_2`);
   // Deterministic: the key resolves to it again, and its reservation keeps the
   // name from the next key that would number onto it.
   expect(registry.resolve('playwright', 'app', 'ws', { cwd: '/project' }, (session) => held.has(session))).toEqual(binding);
-  expect(registry.resolve('playwright', 'app.2', 'ws', { cwd: '/project' }, (session) => held.has(session)).session).toBe(`${base}.2.2`);
+  expect(registry.resolve('playwright', 'app_2', 'ws', { cwd: '/project' }, (session) => held.has(session)).session).toBe(`${base}_2_2`);
   // Another provider's session of that name is another browser.
   expect(registry.resolve('agent-browser', 'app', 'ws', { cwd: '/project' }).session).toBe(base);
 });

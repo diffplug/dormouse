@@ -28,8 +28,6 @@ const WINDOW_LISTENERS: Record<string, { count: number; pinnedBy: string }> = {
   'lib/src/lib/platform/vscode-adapter.ts': { count: 2, pinnedBy: 'lib/src/lib/platform/vscode-adapter.test.ts' },
   // origin and source are its own frame
   'lib/src/lib/themes/iframe-theme.ts': { count: 1, pinnedBy: 'lib/src/lib/themes/iframe-theme.test.ts' },
-  // origin, source, and connection are its own frame
-  'lib/src/lib/tool-editor.ts': { count: 1, pinnedBy: 'lib/src/lib/tool-editor.test.ts' },
 };
 
 /** Listeners on a socket or data channel, which no page can address. */

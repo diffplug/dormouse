@@ -29,6 +29,7 @@ import { triggerDevServerRescan, useDevServerMatch } from './agent-browser-ports
 import {
   ModeContext,
   SelectedIdContext,
+  TerminalContextContext,
   WallActionsContext,
   WindowFocusedContext,
   ZoomedIdContext,
@@ -54,6 +55,7 @@ export function SurfacePaneHeader({ id, title, parked }: PaneProps) {
   const windowFocused = useContext(WindowFocusedContext);
   const zoomed = useContext(ZoomedIdContext) === id;
   const actions = useContext(WallActionsContext);
+  const context = useContext(TerminalContextContext);
   const isActiveHeader = mode === 'passthrough' && selectedId === id && windowFocused;
 
   // Presence of a screen controller for this pane is exactly what marks it a
@@ -251,8 +253,17 @@ export function SurfacePaneHeader({ id, title, parked }: PaneProps) {
   return (
     <div
       ref={headerRef}
+      data-pane-header-for={id}
       className={paneHeader({ state: isActiveHeader ? 'active' : 'inactive', class: inline ? undefined : 'gap-0.5 px-1' })}
       onMouseDown={() => actions.onClickPanel(id)}
+      onContextMenu={(e) => {
+        // The whole header opens the browser context, as `?` does; the URL editor keeps
+        // its own menu, and the portaled controls popover is not the header.
+        if (!headerRef.current?.contains(e.target as Node) || (e.target as HTMLElement).closest('input')) return;
+        e.preventDefault();
+        e.stopPropagation();
+        context.open(id, { origin: { x: e.clientX, y: e.clientY } });
+      }}
     >
       {inline ? renderBrowserControls(inline) : (
         <button ref={overflowRef} type="button" aria-label={overflowLabel}

@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { act } from 'react';
+import { paneWebviewsOccluded } from '../../lib/pane-webview-occlusion';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { contextTeeth, teethSlots, TerminalContextView, type TerminalContextViewProps } from './TerminalContextView';
@@ -9,7 +10,7 @@ import { TerminalPanel } from './TerminalPanel';
 import { canOpenDirectory, TerminalContext } from './TerminalContext';
 import * as terminalRegistry from '../../lib/terminal-registry';
 import * as auxTerminals from '../../lib/aux-terminal';
-import { TerminalContextContext, WorkspaceActiveContext } from './wall-context';
+import { NO_TERMINAL_CONTEXT, TerminalContextContext, WorkspaceActiveContext } from './wall-context';
 import { ensureResizeObserver, PortalAnchoredButton } from './wall-test-utils';
 import { setMouseReporting, removeMouseSelectionState } from '../../lib/mouse-selection';
 import { setPlatform } from '../../lib/platform';
@@ -31,14 +32,19 @@ beforeEach(() => {
   setPlatform(new FakePtyAdapter()); ensureResizeObserver();
   container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container);
   props = { mode: 'properties', onModeChange: vi.fn(), surfaceId: 'surface:3', cwd: '~/repo', titleSources: [{ source: 'OSC 2', value: 'pnpm dev', note: 'Used' }], scan: { status: 'loaded', entries: [port(5173)] },
-    watchRule: 'pnpm', watching: false, todo: false, explorerLabel: 'Reveal in Finder', canExplore: true, browserProviders: ['agent-browser', 'playwright'], canIframe: true,
-    onClose: vi.fn(), onCopyId: vi.fn(), onCopyPath: vi.fn(), onExplore: vi.fn(), onWatch: vi.fn(), onTodo: vi.fn(), onPort: vi.fn(), onReset: vi.fn(async () => {}), onPromote: vi.fn(async () => {}),
+    todo: false, explorerLabel: 'Reveal in Finder', canExplore: true, offered: ['agent-browser-screencast', 'agent-browser-popout', 'playwright-screencast', 'playwright-popout', 'iframe'],
+    onClose: vi.fn(), onCopyId: vi.fn(), onCopyPath: vi.fn(), onExplore: vi.fn(), onTodo: vi.fn(), onPort: vi.fn(), onReset: vi.fn(async () => {}), onPromote: vi.fn(async () => {}),
     children: <div data-aux-terminal="aux"><textarea aria-label="Aux terminal input" /></div> };
 });
-afterEach(() => { act(() => root.unmount()); container.remove(); removeMouseSelectionState('parent'); cfg.layout.animate = previousAnimate; vi.useRealTimers(); });
+// jsdom runs focus fixup on an interval it starts on whichever clock is current;
+// one started on the fake clock never runs once real timers return, stranding
+// every later requestAnimationFrame in this file. So run a frame before
+// restoring real timers, and unmount (which can blur a focused control) after.
+afterEach(() => { if (vi.isFakeTimers()) act(() => { vi.advanceTimersByTime(20); }); vi.useRealTimers(); act(() => root.unmount()); container.remove(); removeMouseSelectionState('parent'); cfg.layout.animate = previousAnimate; });
 const render = () => act(() => root.render(<TerminalContextView {...props} />));
 const button = (label: string) => container.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!;
 const click = async (label: string) => { await act(async () => button(label).click()); };
+const IMPROVE = 'Improve this Tool';
 
 it('shows static context and initial details together when layout animation is disabled', () => {
   cfg.layout.animate = false;
@@ -102,6 +108,12 @@ it.each(['system', 'iframe', 'agent-browser-screencast', 'agent-browser-popout']
   const label = { system: 'Open in system browser', iframe: 'Open in iframe embed', 'agent-browser-screencast': 'Open in agent-browser screencast', 'agent-browser-popout': 'Open in agent-browser popout' }[mode];
   await click(label); expect(props.onPort).toHaveBeenCalledWith(port(6006), mode); expect(props.onClose).not.toHaveBeenCalled();
 });
+it('leads the port actions with the native webview where the host has pane webviews', async () => {
+  props.offered = [...props.offered, 'webview']; render();
+  const faces = [...container.querySelectorAll('[data-port-actions] > button')].map(action => action.getAttribute('aria-label'));
+  expect(faces.slice(0, 2)).toEqual(['Open in native webview', 'Open in system browser']);
+  await click('Open in native webview'); expect(props.onPort).toHaveBeenCalledWith(port(5173), 'webview');
+});
 it.each(['scanning', 'failed', 'empty'] as const)('distinguishes %s ports', state => {
   props.scan = state === 'empty' ? { status: 'loaded', entries: [] } : { status: state }; render();
   expect(container.textContent).toContain(state === 'empty' ? 'No listening ports' : state === 'failed' ? 'Port scan failed' : 'Scanning ports');
@@ -138,7 +150,7 @@ it('moves trailing actions into the dropdown on resize and dispatches hidden act
   } finally { client.mockRestore(); offset.mockRestore(); vi.unstubAllGlobals(); }
 });
 
-it('drops the title explanation label, then compacts the Surface id, as the header narrows', () => {
+it('drops the title explanation label, then a Tool\'s improve label, then compacts the Surface id, as the header narrows', async () => {
   let width = 460;
   const observers = new Set<() => void>();
   vi.stubGlobal('ResizeObserver', class {
@@ -146,24 +158,36 @@ it('drops the title explanation label, then compacts the Surface id, as the head
     observe() {} disconnect() {} unobserve() {}
   });
   const client = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function(this: HTMLElement) { return this.hasAttribute('data-context-title') ? width : 0; });
-  // Ten pixels a character, twenty an icon: ref 110, explanation 130 or 20 bare, aux switch 140, close 20.
+  // Ten pixels a character, twenty an icon: ref 110, explanation 130 or 20 bare, improve 140 or 20 bare, aux switch 140, close 20; gaps 10.
   const offset = vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function(this: HTMLElement) {
     return (this.textContent?.length ?? 0) * 10 + this.querySelectorAll('svg').length * 20;
   });
-  const resize = (next: number) => act(() => { width = next; observers.forEach(notify => notify()); });
+  const computed = window.getComputedStyle;
+  const style = vi.spyOn(window, 'getComputedStyle').mockImplementation((element, pseudo) =>
+    element.hasAttribute('data-context-title') ? { ...computed(element, pseudo), columnGap: '10px' } as CSSStyleDeclaration : computed(element, pseudo));
+  const faces = () => ['Copy surface:3', 'Explain this title', IMPROVE].map(label => button(label)?.textContent);
+  const narrow = (steps: [number, (string | undefined)[]][]) => {
+    for (const [next, expected] of steps) {
+      act(() => { width = next; observers.forEach(notify => notify()); });
+      expect(faces(), `at ${next}`).toEqual(expected);
+    }
+  };
   try {
     render();
-    expect(button('Explain this title').textContent).toBe('debug title');
-    expect(button('Copy surface:3').textContent).toBe('surface:3');
-    resize(340);
-    expect(button('Explain this title').textContent).toBe('');
-    expect(button('Copy surface:3').textContent).toBe('surface:3');
-    resize(280);
-    expect(button('Copy surface:3').textContent).toBe('');
-    resize(460);
-    expect(button('Explain this title').textContent).toBe('debug title');
-    expect(button('Copy surface:3').textContent).toBe('surface:3');
-  } finally { client.mockRestore(); offset.mockRestore(); vi.unstubAllGlobals(); }
+    expect(faces()).toEqual(['surface:3', 'debug title', undefined]);
+    narrow([[420, ['surface:3', 'debug title', undefined]], [419, ['surface:3', '', undefined]],
+      [310, ['surface:3', '', undefined]], [309, ['', '', undefined]], [340, ['surface:3', '', undefined]]]);
+    // Gaining the action re-fits the row with it measured.
+    props.onImprove = vi.fn();
+    render();
+    expect(faces()).toEqual(['surface:3', '', '']);
+    narrow([
+      [570, ['surface:3', 'debug title', 'improve tool']], [569, ['surface:3', '', 'improve tool']],
+      [460, ['surface:3', '', 'improve tool']], [459, ['surface:3', '', '']],
+      [340, ['surface:3', '', '']], [339, ['', '', '']],
+      [570, ['surface:3', 'debug title', 'improve tool']], [459, ['surface:3', '', '']],
+    ]);
+  } finally { client.mockRestore(); offset.mockRestore(); style.mockRestore(); vi.unstubAllGlobals(); }
 });
 
 it('re-fits the title row when its aux terminal placement buttons change', () => {
@@ -226,26 +250,65 @@ it('confirms the unlabeled path copy with the check alone, keeping its width', a
   expect(copy.textContent).toBe('');
 });
 
-it('opens the overflow list from the keyboard rather than letting keys pick its first entry', () => {
+it('shows a list its key opens inside the context, numbered, and commits a choice as the native list would', () => {
+  const press = (key: string) => act(() => { (document.activeElement ?? container).dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })); });
+  props.scan = { status: 'loaded', entries: [port(5173), port(6006), port(9229)] };
+  props.shortcuts = true;
+  render();
+  act(() => container.querySelector<HTMLElement>('[data-terminal-context]')!.focus());
+  press('p');
+  const list = () => container.querySelector('[role="dialog"][aria-label="Port"]');
+  expect([...list()!.querySelectorAll('button')].map(choice => choice.textContent)).toEqual(['localhost:5173[1]', 'localhost:6006[2]', 'localhost:9229[3]']);
+  expect(list()!.contains(document.activeElement)).toBe(true);
+  // The list holds the keys until a choice or Escape.
+  press('t');
+  expect(props.onTodo).not.toHaveBeenCalled();
+  press('2');
+  expect(list()).toBeNull();
+  expect(container.querySelector<HTMLSelectElement>('select[aria-label="Port"]')!.value).toBe('6006');
+  press('p');
+  press('Escape');
+  expect(list()).toBeNull();
+  expect(props.onClose).not.toHaveBeenCalled();
+  press('t');
+  expect(props.onTodo).toHaveBeenCalledOnce();
+});
+
+it('keys a list choice by its own letter where it names one, numbering the rest', () => {
+  const press = (key: string) => act(() => { (document.activeElement ?? container).dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })); });
+  const moved = vi.fn();
+  props.shortcuts = true;
+  props.workspaceMove = <select aria-label="Move to workspace" data-context-key="w" value="" onChange={event => moved(event.target.value)}>
+    <option value="workspace:2">workspace:2 — notes</option>
+    <option value="+" data-choice-key="n">New workspace</option>
+  </select>;
+  render();
+  act(() => container.querySelector<HTMLElement>('[data-terminal-context]')!.focus());
+  press('w');
+  const list = container.querySelector('[role="dialog"][aria-label="Move to workspace"]')!;
+  expect([...list.querySelectorAll('button')].map(choice => choice.textContent)).toEqual(['workspace:2 — notes[1]', '[N]ew workspace']);
+  press('n');
+  expect(moved).toHaveBeenCalledWith('+');
+});
+
+it('opens a focused list from its arrow keys in the context, never letting a key pick its first entry', () => {
   const client = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function(this: HTMLElement) { return this.hasAttribute('data-port-actions') ? 80 : 0; });
   const offset = vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(100);
   try {
     render();
     const more = container.querySelector<HTMLSelectElement>('[aria-label="More browser actions"]')!;
-    const showPicker = vi.fn();
-    more.showPicker = showPicker;
     const cancels = (key: string) => {
       const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
       act(() => { more.dispatchEvent(event); });
       return event.defaultPrevented;
     };
-    expect(cancels('ArrowDown')).toBe(true);
-    expect(showPicker).toHaveBeenCalledTimes(1);
     expect(cancels('s')).toBe(true);
     expect(cancels('End')).toBe(true);
-    expect(showPicker).toHaveBeenCalledTimes(1);
+    expect(container.querySelector('[role="dialog"]')).toBeNull();
     expect(cancels(' ')).toBe(false);
     expect(cancels('Tab')).toBe(false);
+    expect(cancels('ArrowDown')).toBe(true);
+    expect(container.querySelector('[role="dialog"][aria-label="More browser actions"]')).not.toBeNull();
   } finally { client.mockRestore(); offset.mockRestore(); }
 });
 
@@ -261,7 +324,7 @@ it('uses one pair of automated actions and remembers the selected provider on re
   expect(button('Open in playwright popout')).not.toBeNull();
 });
 it('disables unsupported host capabilities with an explanation', () => {
-  props.browserProviders = ['playwright']; props.canExplore = false; render();
+  props.offered = ['playwright-screencast', 'playwright-popout', 'iframe']; props.canExplore = false; render();
   expect(button('Open in agent-browser popout')).toBeNull();
   expect(button('switch to agent-browser')).toBeNull();
   expect(button('Open in playwright popout').disabled).toBe(false);
@@ -357,7 +420,7 @@ it('shows both directories in the mismatch warning', () => {
   props.mismatch = true; props.auxCwd = '~/other'; render(); expect(container.querySelector('[role="alert"]')?.textContent).toContain('~/other'); expect(container.querySelector('[role="alert"]')?.textContent).toContain('~/repo');
 });
 it('shares header and uncaptured body entry points; captured mouse has no Shift escape', () => {
-  const open = vi.fn(); const value = { id: null, mounted: null, mode: 'properties' as const, setMode: vi.fn(), terminalFocused: vi.fn(), open, close: vi.fn(), promote: vi.fn(), openPort: vi.fn() };
+  const open = vi.fn(); const value = { ...NO_TERMINAL_CONTEXT, open };
   act(() => root.render(<TerminalContextContext.Provider value={value}><TerminalPaneHeader id="parent" title={undefined} params={undefined} /><TerminalPanel id="parent" title={undefined} params={undefined} /></TerminalContextContext.Provider>));
   const header = container.querySelector('[data-pane-header-for]')!;
   const body = container.querySelector('textarea')!;
@@ -370,32 +433,6 @@ it('shares header and uncaptured body entry points; captured mouse has no Shift 
   rightClick(header); expect(open).toHaveBeenCalledTimes(3);
 });
 
-
-it('offers the rule covering the running script, else that script\'s own key', async () => {
-  const clearRules = () => act(() => { for (const name of terminalRegistry.getWatchedCommandsSnapshot()) terminalRegistry.setCommandWatched(name, false); });
-  clearRules();
-  const open = vi.spyOn(auxTerminals, 'openAux').mockResolvedValue({ id: 'aux', parentId: 'watch-row' });
-  terminalRegistry.applyTerminalSemanticEvents('watch-row', [
-    { type: 'commandLine', commandLine: 'cd web && pnpm run dev' },
-    { type: 'commandStart', source: 'osc633_boundaries' },
-  ]);
-  const watchSwitch = () => container.querySelector<HTMLButtonElement>('[role="switch"][aria-label^="Watch all"]');
-  try {
-    act(() => terminalRegistry.setCommandWatched('pnpm', true));
-    await act(async () => root.render(<TerminalContext id="watch-row" mode="properties" />));
-    // A bare runner rule already covers `pnpm dev`, so the row names — and turns off — that rule.
-    expect(watchSwitch()?.getAttribute('aria-label')).toBe('Watch all pnpm commands on');
-    await act(async () => watchSwitch()!.click());
-    expect(terminalRegistry.getWatchedCommandsSnapshot()).toEqual([]);
-    expect(watchSwitch()?.getAttribute('aria-label')).toBe('Watch all pnpm dev commands off');
-    await act(async () => watchSwitch()!.click());
-    expect(terminalRegistry.getWatchedCommandsSnapshot()).toEqual(['pnpm dev']);
-  } finally {
-    open.mockRestore();
-    clearRules();
-    terminalRegistry.removeTerminalPaneState('watch-row');
-  }
-});
 
 it('never offers Explore for a share or device path, however the terminal reported it', async () => {
   const open = vi.spyOn(auxTerminals, 'openAux').mockResolvedValue({ id: 'aux', parentId: 'unc-row' });
@@ -452,6 +489,16 @@ it('uses the Tool primary terminal without creating an aux terminal or offering 
   expect(focusTerminal).toHaveBeenCalledOnce();
   expect(focusSurface).not.toHaveBeenCalled();
   openAux.mockRestore(); terminal.mockRestore(); focusSurface.mockRestore();
+});
+
+it('offers improve only when given it, closing the context as it opens the modal', async () => {
+  render();
+  expect(button(IMPROVE)).toBeNull();
+  props = { ...props, terminalRole: 'tool', onImprove: vi.fn() };
+  render();
+  await click(IMPROVE);
+  expect(props.onImprove).toHaveBeenCalledOnce();
+  expect(props.onClose).toHaveBeenCalledOnce();
 });
 
 it('offers Keep open only for a preview slot, as a focusable button that keeps focus in the context', async () => {
@@ -584,11 +631,8 @@ it('labels and answers the properties\' keys only when asked, in the label where
   expect(button('Explain this title').textContent).toBe('debug title');
   const alerts = container.querySelector('[data-context-alerts]')!.textContent;
   expect(alerts).toContain('[T]ODO');
-  expect(alerts).toContain('w[a]tch pnpm');
   press('t');
   expect(props.onTodo).toHaveBeenCalledOnce();
-  press('a');
-  expect(props.onWatch).toHaveBeenCalledOnce();
   press('d');
   expect(container.querySelector('[role="dialog"]')).toBeNull();
   press('ArrowDown');
@@ -606,6 +650,23 @@ it('labels and answers the properties\' keys only when asked, in the label where
   props.mode = 'aux';
   render();
   expect(container.textContent).not.toContain('[');
+});
+
+it('answers a symbol key printed under Option or AltGr, and no other modified key', () => {
+  const press = (key: string, mods: Partial<Pick<KeyboardEventInit, 'altKey' | 'ctrlKey' | 'metaKey'>>) => act(() => container.querySelector('[data-terminal-context]')!.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...mods })));
+  props.shortcuts = true;
+  render();
+  press('t', { altKey: true });
+  press('t', { ctrlKey: true, altKey: true });
+  press('!', { ctrlKey: true });
+  press('!', { metaKey: true, altKey: true });
+  expect(props.onTodo).not.toHaveBeenCalled();
+  expect(props.onModeChange).not.toHaveBeenCalled();
+  // AltGr reports Ctrl+Alt on Windows; Option alone on a Mac.
+  press('!', { ctrlKey: true, altKey: true });
+  expect(props.onModeChange).toHaveBeenCalledTimes(1);
+  press('!', { altKey: true });
+  expect(props.onModeChange).toHaveBeenCalledTimes(2);
 });
 
 it('shows the overflowed port actions in the row on `+`, and only then answers their keys', async () => {
@@ -685,6 +746,20 @@ it('pauses its aux terminal while its Workspace is out of view, and resumes when
   }
 });
 
+
+it('hides every pane webview while it shows, but not from a Workspace out of view', async () => {
+  const open = vi.spyOn(auxTerminals, 'openAux').mockResolvedValue({ id: 'aux', parentId: 'hidden-source' });
+  const show = (active: boolean) => act(async () => root.render(<WorkspaceActiveContext.Provider value={active}><TerminalContext id="hidden-source" mode="aux" /></WorkspaceActiveContext.Provider>));
+  try {
+    await show(true);
+    expect(paneWebviewsOccluded()).toBe(true);
+    await show(false);
+    expect(paneWebviewsOccluded()).toBe(false);
+  } finally {
+    await act(async () => root.render(<></>));
+    open.mockRestore();
+  }
+});
 
 it('offers a Windows file manager a POSIX directory only where it names a drive', () => {
   const at = (path: string, pathKind: 'posix' | 'windows' = 'posix') => ({ path, pathKind, isRemote: false, source: 'osc7' as const, updatedAt: 0 });

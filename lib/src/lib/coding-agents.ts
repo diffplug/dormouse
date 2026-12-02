@@ -10,21 +10,16 @@ export interface CodingAgent {
    *  invocation names no conversation (Codex 0.160 also prints `codex resume and
    *  select <thread>`). `opaque` accepts any id-shaped token instead. */
   id?: 'opaque';
-  watchByDefault: boolean;
 }
 
 export const CODING_AGENTS: readonly CodingAgent[] = [
-  { name: 'Claude Code', commands: ['claude'], resume: '--resume', watchByDefault: true },
-  { name: 'Codex', commands: ['codex'], resume: 'resume', watchByDefault: true },
-  { name: 'Pi', commands: ['pi'], resume: '--session', watchByDefault: false },
-  { name: 'GitHub Copilot', commands: ['copilot'], resume: '--resume', watchByDefault: true },
-  { name: 'Antigravity', commands: ['agy'], resume: '--conversation', watchByDefault: true },
-  { name: 'Warp', commands: ['warp'], resume: '--resume', watchByDefault: true },
-  { name: 'Cursor', commands: ['agent', 'cursor-agent'], resume: '--resume', watchByDefault: true },
-  { name: 'Muse', commands: ['muse'], resume: 'resume', watchByDefault: false },
+  { name: 'Claude Code', commands: ['claude'], resume: '--resume' },
+  { name: 'Codex', commands: ['codex'], resume: 'resume' },
+  { name: 'Pi', commands: ['pi'], resume: '--session' },
+  { name: 'GitHub Copilot', commands: ['copilot'], resume: '--resume' },
+  { name: 'Antigravity', commands: ['agy'], resume: '--conversation' },
+  { name: 'Warp', commands: ['warp'], resume: '--resume' },
+  { name: 'Cursor', commands: ['agent', 'cursor-agent'], resume: '--resume' },
+  { name: 'Muse', commands: ['muse'], resume: 'resume' },
 ];
 
-export const DEFAULT_WATCHED_COMMANDS: readonly string[] = CODING_AGENTS
-  .filter((agent) => agent.watchByDefault)
-  .flatMap((agent) => agent.commands)
-  .sort();

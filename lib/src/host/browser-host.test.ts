@@ -103,25 +103,25 @@ describe('createBrowserHost', () => {
   it('finishes a close of a session before a launch into it begins', async () => {
     const fake = fakeProvider();
     const host = createBrowserHost({ writeClipboardText: vi.fn(), providers: { 'agent-browser': () => fake.provider } });
-    const session = { session: 'dormouse.1.default' };
-    fake.gate('close dormouse.1.default');
+    const session = { session: 'dormouse_1_default' };
+    fake.gate('close dormouse_1_default');
     const closing = host.request({ provider: 'agent-browser', binding: session, op: 'close' });
     // A failed swap reopening the browser it had just closed.
     const launching = host.request({ provider: 'agent-browser', binding: session, op: 'launch', url: 'http://localhost:5173/', headed: false });
     await flush();
-    expect(fake.calls).toEqual(['close dormouse.1.default']);
-    fake.release('close dormouse.1.default');
+    expect(fake.calls).toEqual(['close dormouse_1_default']);
+    fake.release('close dormouse_1_default');
     expect(await closing).toEqual({ ok: true });
-    expect(await launching).toMatchObject({ ok: true, session: 'dormouse.1.default', stream: 4321 });
-    expect(fake.calls).toEqual(['close dormouse.1.default', 'stop dormouse.1.default', 'open dormouse.1.default http://localhost:5173/']);
+    expect(await launching).toMatchObject({ ok: true, session: 'dormouse_1_default', stream: 4321 });
+    expect(fake.calls).toEqual(['close dormouse_1_default', 'stop dormouse_1_default', 'open dormouse_1_default http://localhost:5173/']);
   });
 
   it('closes a browser after the launch of it still running, superseding one sent before the close that has not begun', async () => {
     const fake = fakeProvider();
     const host = createBrowserHost({ writeClipboardText: vi.fn(), providers: { 'agent-browser': () => fake.provider } });
-    const tool = { provider: 'agent-browser', binding: { session: 'dormouse.1.tool.t' } } as const;
+    const tool = { provider: 'agent-browser', binding: { session: 'dormouse_1_tool-t' } } as const;
     const launch = { ...tool, op: 'launch', url: 'http://localhost:6006/', headed: false } as const;
-    fake.gate('stop dormouse.1.tool.t');
+    fake.gate('stop dormouse_1_tool-t');
     // A Tool's browser still coming up when its Surface closes; the next
     // Surface to launch the name is closed too before its turn comes, and a
     // third launches it after both closes.
@@ -131,15 +131,15 @@ describe('createBrowserHost', () => {
     const superseded = host.request(launch);
     closes.push(host.request({ ...tool, op: 'close' }));
     const third = host.request(launch);
-    fake.release('stop dormouse.1.tool.t');
+    fake.release('stop dormouse_1_tool-t');
     expect(await first).toMatchObject({ ok: true, stream: 4321 });
     expect(await superseded).toEqual({ ok: false, error: 'the browser was closed' });
     expect(await Promise.all(closes)).toEqual([{ ok: true }, { ok: true }]);
     expect(await third).toMatchObject({ ok: true, stream: 4321 });
     expect(fake.calls).toEqual([
-      'stop dormouse.1.tool.t', 'open dormouse.1.tool.t http://localhost:6006/',
-      'close dormouse.1.tool.t', 'close dormouse.1.tool.t',
-      'stop dormouse.1.tool.t', 'open dormouse.1.tool.t http://localhost:6006/',
+      'stop dormouse_1_tool-t', 'open dormouse_1_tool-t http://localhost:6006/',
+      'close dormouse_1_tool-t', 'close dormouse_1_tool-t',
+      'stop dormouse_1_tool-t', 'open dormouse_1_tool-t http://localhost:6006/',
     ]);
   });
 
@@ -871,28 +871,4 @@ describe('launch environment', () => {
       expect(launchEnv).toHaveBeenCalledTimes(2);
     } finally { await host.close(); }
   });
-});
-
-
-it('Tool reading positions use fixed code, validated data, and reject stale provider replies', async () => {
-  const fake = fakeProvider();
-  const evaluate = vi.fn(async (_binding: unknown, _script: string) => ({ top: 42, mode: 'source', extra: 'discard' }));
-  fake.provider.evaluate = evaluate;
-  const host = createBrowserHost({ writeClipboardText: vi.fn(), providers: { 'agent-browser': () => fake.provider } });
-  const browser = { provider: 'agent-browser', binding: { session: 'tool-view' } } as const;
-  try {
-    expect(await host.request({ ...browser, op: 'tool-view' })).toEqual({ ok: true, position: { top: 42, mode: 'source' } });
-    expect(await host.request({ ...browser, op: 'tool-view', position: { top: -1 } })).toMatchObject({ ok: false });
-    expect(evaluate).toHaveBeenCalledTimes(1);
-    const fragment = 'heading";alert(1)';
-    await host.request({ ...browser, op: 'tool-view', position: { fragment } });
-    expect(evaluate.mock.calls[1][1]).toContain(JSON.stringify({ fragment }));
-    let finish!: (value: unknown) => void;
-    fake.provider.evaluate = () => new Promise(resolve => { finish = resolve; });
-    const pending = host.request({ ...browser, op: 'tool-view' });
-    await flush();
-    await host.request({ ...browser, op: 'close' });
-    finish({ top: 5 });
-    expect(await pending).toMatchObject({ ok: false });
-  } finally { await host.close(); }
 });

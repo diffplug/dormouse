@@ -17,7 +17,7 @@
 
 Every Worker but `dormouse-frames` answers `/api/health` and, but `dormouse-try`, which holds no database, `/api/ready`, 404s anything else under its non-page prefixes (`/api`, and the relay's `/ws` and `/connect` too), `/dev/*`, or `/__test/*`, and answers a thrown request 503 under `secureHeaders`. `/api/ready` answers 200 once a query its role must be granted runs through its Hyperdrive, else a bare 503; it reads no row and has no rate limit. Origin and binding isolation: `docs/specs/security-hosted.md` -> "Origin boundary" (rationale).
 
-**Must keep serving `/account` on the account origin**: every desktop since v1.2.0 opens it by a hard-coded path.
+**Must keep serving `/account` on the account origin, and its `remote` section**: desktops open `/account` by a hard-coded path since v1.2.0, and `/account#remote` after v2.0.0.
 
 **Must run committed Better Auth migrations before deploying code that needs them, never during a Worker request.**
 
@@ -101,7 +101,7 @@ Errors are JSON `{ message }`. The cookie routes need no entitlement, answer 401
 - **Never answer a checkout URL until Stripe holds its Price at the catalog's amount**, in USD, at the plan's interval, in this deployment's mode (`stripeHoldsPrice`, once per Price and isolate); the catalog's amounts are the published prices, not Stripe's. Otherwise, or when Stripe cannot say, the checkout is expired and the route answers 503 `CHECKOUT_UNAVAILABLE`.
 - **Must record with the consent what it was given to, derived on the server and never from the request**: `shownUsd`, the catalog's amount for its Price; `voiceDailyCap`, `VOICE_DAILY_CAP`; and `presentedText`, the page's disclosure lines for that plan and price (`presentedLines` in `hosted/server/disclosure.ts`, which the page renders). `termsVersion` names the terms' own text ("Terms acceptance").
 - **Must add or rename a founders-row name (`dormouse_founders`) only while `subscribedSql` holds on the founding Prices** (else 409) and `isFounderName` accepts it; leaving always works, a rename keeps `shownSince`. Checks: `docs/specs/security-hosted.md` -> "Account boundary".
-- **Must verify the webhook's signature over the raw body before any write** and answer 2xx only once `webhook()` has committed, any other failure 503, which Stripe retries. **Must move its accepted API version only by `hosted/README.md` -> "Move the Stripe API version"**, which a test pins (rationale).
+- **Must verify the webhook's signature over the raw body before any write** and answer 2xx only once `webhook()` has committed, any other failure 503, which Stripe retries. **Must move its endpoint's Stripe API major release only by `hosted/README.md` -> "Move the Stripe API version"**, which a test pins; a `stripe` minor or patch release is routine (rationale).
 - **Must end at once the subscription a fully refunded charge or a lost dispute's charge paid for**, found through its invoice, while it is the owner's current one: `billing.end` with reason `refund`, after the commit and on every delivery until ended. A partial refund ends nothing, nor does a charge for an earlier subscription or none; production keeps no log of either. **Never end a subscription for a refunded charge whose newest refund Stripe lists carries the metadata `KEEP_SUBSCRIPTION` = `true`**, the operator's correction (`hosted/README.md` -> "Refund by hand"), read from Stripe on every delivery since the event embeds no refunds; a lost dispute ignores it.
 - **Must offer the online withdrawal only from the held subscription while `withdrawalOffer` holds**, once per subscription; else withdraw answers 409 `WITHDRAWAL_CLOSED`. A withdrawal (`dormouse_withdrawals`) is recorded with its acknowledgement, a `withdrawal` notice, then settled: its subscription ended at once (reason `withdrawal`), every paid invoice payment refunded in full, stamped once done; the cron retries every unsettled one, however old, least recently tried first, and fails while one does (`hosted/README.md` -> "Refund by hand"). **Never stamp a withdrawal or closure settled while a payment it refunds was paid outside Stripe, or the refunds Stripe lists for it as `succeeded` fall short of it**, whatever a create answered. Checks: `docs/specs/security-hosted.md` -> "Account boundary".
 - **Must suspend, never end, on an open dispute**, by its current status read from Stripe, not the event (`dormouse_billing_disputes`, which outlives the account); closing in the account's favor restores it.
@@ -222,7 +222,7 @@ The relay Worker serves the self-host Relay's HTTP API to many accounts: the pat
 
 | Route | On Hosted |
 |---|---|
-| `POST /api/setup/begin`, `/finish` | The passkey joins the account owning the token's Burrow, recorded as that Burrow's: `accountId` is its user ID, `existingCredentialIds` its passkeys; 409 at `MAX_PASSKEYS_PER_ACCOUNT`, naming the account page; `finish`'s session counts toward `MAX_SESSIONS_PER_ACCOUNT` as sign-in's does |
+| `POST /api/setup/begin`, `/finish` | The passkey joins the account owning the token's Burrow, recorded as that Burrow's: `accountId` is its user ID, `existingCredentialIds` its passkeys, `accountEmail` its verified email, absent without one ([security.md](./security.md) → "What is not defended"); 409 at `MAX_PASSKEYS_PER_ACCOUNT`, naming the account page; `finish`'s session counts toward `MAX_SESSIONS_PER_ACCOUNT` as sign-in's does |
 | `POST /api/setup/retire` | Spends only a token one of the session's account's Burrows minted |
 | `POST /api/signin/finish` | The asserted credential's account; `accountId` is its user ID. 401 `NOT_ENTITLED_ERROR`, and no session, for an account not entitled |
 | `POST /api/reauth/begin`, `/finish` | Only the session's account's credentials and nonces |
@@ -338,7 +338,7 @@ Errors are the managed-voice cookie routes' ("Managed voice"): the list and remo
 - **Must answer a malformed code or digits 400**, the code forgiving case, spaces, and dashes, and a second approval of a live code 409 `ALREADY_APPROVED`, whichever account sends it: a live approval never moves. An expired one is replaced.
 - **Must remove by deleting the Burrow's row**, its setup tokens and setup challenges cascading, so its token authenticates nothing on any relay route, **then close its live socket** ("Relay sockets"). **Never remove a passkey with its Burrow**: it is left with no Burrow (rationale).
 - **Must remove a passkey by deleting its row**, every session it signed in cascading, so it signs in to nothing again, **then close their sockets and nudge the account's Burrows** ("Relay sockets"), each of which revokes its pairings with that passkey, one offline at its next connection (`docs/specs/remote-security-model.md` -> "Relay-named revocation"); every session names the passkey that signed it in, its `"credentialId"` `NOT NULL`.
-- **Must take the `/enroll` fragment before render and erase it from history, and hold the code in memory only**: through email sign-in and back, never into storage. Provider sign-in leaves the page, so the user opens the link again.
+- **Must take the `/enroll` fragment before render and erase it from history; only the code and purpose may enter storage, in `sessionStorage`, for ten minutes**, so they survive a provider's sign-in, and approving or dismissing it removes them.
 - **Must preserve newer enrollments when earlier approvals complete.**
 - **Never offer the digits to an account the server says is unentitled**, and never conclude that from a failed read; the page offers the plan cards (`docs/specs/pricing.md` -> "Plan cards") and another account instead.
 
@@ -409,7 +409,7 @@ Source of truth: `hosted/scripts/desktop-builds.mjs`; `hosted/server/tests/deskt
 
 **Must only append Durable Object migrations**: a deployed tag is never edited or removed, and Cloudflare refuses a rollback across one, so each is a rollback floor. A try deploy restarts every room, dropping links still waiting or mid-handshake, and a relay deploy every relay socket, which its end reconnects; a session already on its direct path never touches Hosted. Live verification checks every Worker once the account has deployed.
 
-**Never replay a smoke's POST after a transport failure.** Production repeats only the relay, voice, and try smokes (rationale).
+**Never replay a smoke's POST after a transport failure.** Production repeats only the frames, relay, voice, and try smokes (rationale).
 
 **Must record an immutable annotated hosted/YYYY-MM-DD tag only after live verification**, naming the deployed commit and verification run and attempt; retries are idempotent and redeployments get new tags. Code rollback never reverses migrations.
 

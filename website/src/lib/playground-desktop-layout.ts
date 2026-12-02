@@ -16,8 +16,8 @@ export const DESKTOP_PANES: readonly DesktopPaneSpec[] = [
   { id: PANE_SPLASH, command: "ascii-splash", title: "ascii-splash" },
 ];
 
-/** Deterministic L-shape for the desktop tutorial: one vertical divider, then
- * one horizontal divider in the right-hand column. A route-owned seed avoids
+/** Deterministic L-shape for the desktop tutorial: the tutorial beside a
+ * column of `changelog` over `ascii-splash`. A route-owned seed avoids
  * depending on geometry that is not available during Wall's synchronous fresh
  * multi-pane seed. */
 export const DESKTOP_PLAYGROUND_LAYOUT: LathPersistedLayout = {
@@ -42,12 +42,13 @@ export const DESKTOP_PLAYGROUND_LAYOUT: LathPersistedLayout = {
       ],
     },
   },
-  // Spelled out rather than built with the lib's `terminalLeafMeta`: this module is
-  // imported eagerly by the route, while PlaygroundDesktop deliberately defers the
-  // whole lib (Wall, terminal-registry, platform) behind dynamic imports. Reaching
-  // into `lath-wall-engine` for these three fields would put a static edge into the
-  // subsystem the page is code-splitting away. `playground-desktop-layout.test.ts`
-  // pins the shape against the real engine instead.
+  // Spelled out rather than built with the lib's `terminalLeafMeta`: this module
+  // is imported eagerly by the route, while PlaygroundDesktop deliberately defers
+  // the whole lib (Wall, terminal-registry, platform) behind dynamic imports.
+  // Reaching into `lath-wall-engine` for these fields would put a static edge into
+  // the subsystem the page is code-splitting away.
+  // `playground-desktop-layout.test.ts` pins the shape against the real engine
+  // instead.
   leafMeta: Object.fromEntries(
     DESKTOP_PANES.map((pane) => [
       pane.id,

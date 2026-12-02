@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PlatformAdapter } from './platform/types';
-import type { PersistedSession } from './session-types';
+import { readPersistedSession, type PersistedSession } from './session-types';
+import { toolOriginOf } from './platform/tool-types';
 
 const terminalRegistryMocks = vi.hoisted(() => ({
   getActivity: vi.fn(),
@@ -49,15 +50,12 @@ function createPlatform(savedState: PersistedSession | null): PlatformAdapter {
     onRequestSessionFlush: () => {},
     offRequestSessionFlush: () => {},
     notifySessionFlushComplete: () => {},
-    alertSetWatchedCommands: () => {},
-    alertSetCommandWatched: () => {},
     alertDismiss: () => {},
     alertEngagement: () => {},
     alertAcknowledge: () => {},
     alertToggleTodo: () => {},
     alertClearTodo: () => {},
     onAlertState: () => {},
-    onWatchedCommands: () => {},
     getOpenPorts: vi.fn(async () => []),
     getOpenPortsMany: vi.fn(async () => ({})),
     alertPublishSettings: vi.fn(),
@@ -76,8 +74,7 @@ describe('saveSession', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     terminalRegistryMocks.getActivity.mockReturnValue({
-      status: 'WATCHING_DISABLED',
-      watchingEnabled: false,
+      status: 'IDLE',
       todo: false,
       notification: null,
     });
@@ -92,7 +89,7 @@ describe('saveSession', () => {
       panes: [{ id: 'pane-a', title: 'Pane A', cwd: null, untouched: false, alert: null }],
     });
 
-    terminalRegistryMocks.getLivePersistedAlertState.mockReturnValue({ status: 'NOTHING_TO_SHOW', todo: true });
+    terminalRegistryMocks.getLivePersistedAlertState.mockReturnValue({ status: 'IDLE', todo: true });
 
     await saveSession(platform, [{ id: 'pane-a', title: 'Pane A' }]);
 
@@ -102,7 +99,7 @@ describe('saveSession', () => {
       panes: [
         expect.objectContaining({
           id: 'pane-a',
-          alert: { status: 'NOTHING_TO_SHOW', todo: true },
+          alert: { status: 'IDLE', todo: true },
         }),
       ],
     });
@@ -247,7 +244,7 @@ describe('saveSession', () => {
         toolKey: ['storybook', '/repo'],
         // Derived state must stay in the Lath projection, never this row.
         url: 'http://localhost:6006/',
-        session: 'dormouse.1.tool',
+        session: 'dormouse_1_tool',
       },
     }]);
 
@@ -297,18 +294,31 @@ describe('saveSession', () => {
     expect(tool('named')).not.toHaveProperty('target');
   });
 
-  it('persists a declared Tool\'s origin, and none for a Tool without one', async () => {
+  it('persists a declared Tool\'s origin and its `dor` caller\'s launch, and none for a Tool without one or with one the reader refuses', async () => {
     const platform = createPlatform(null);
-    const params = { surfaceType: 'tool', command: 'pnpm docs', toolName: 'docs', toolOrigin: { file: '/repo/dormouse.yml' } };
+    const launch = { cwd: '/repo/docs', args: ['a.md'] };
+    const params = { surfaceType: 'tool', command: 'pnpm docs', toolName: 'docs', toolOrigin: { file: '/repo/dormouse.yml' }, toolLaunch: launch };
+    const origin = { file: '/clone/dormouse.yml', entry: 'pr-dashboard', importedBy: '/config/dormouse.yml' };
     await saveSession(platform, [
       { id: 'declared', title: 'docs', surfaceType: 'tool', params },
+      { id: 'imported', title: 'prs', surfaceType: 'tool', params: { ...params, toolName: 'prs', toolOrigin: { ...origin, stray: true } } },
       { id: 'anonymous', title: 'pnpm dev', surfaceType: 'tool', params: { surfaceType: 'tool', command: 'pnpm dev' } },
+      { id: 'bare', title: 'docs', surfaceType: 'tool', params: { ...params, toolLaunch: { cwd: '/repo', args: [] } } },
+      // As an import resolves under an XDG_CONFIG_HOME holding a tab.
+      { id: 'tabbed', title: 'prs', surfaceType: 'tool', params: { ...params, toolOrigin: { file: '/clone/dormouse.yml', importedBy: '/con\tfig/dormouse.yml' }, toolLaunch: { cwd: '/re\tpo' } } },
     ], [{ id: 'door', title: 'docs', component: 'tool', params }]);
     const saved = vi.mocked(platform.saveState).mock.calls[0]![0] as PersistedSession;
     const tool = (id: string) => saved.panes.find(pane => pane.id === id)?.tool;
-    expect(tool('declared')?.origin).toEqual({ file: '/repo/dormouse.yml' });
-    expect(tool('door')?.origin).toEqual({ file: '/repo/dormouse.yml' });
+    for (const id of ['declared', 'door']) expect(tool(id)).toMatchObject({ origin: { file: '/repo/dormouse.yml' }, launch });
+    expect(tool('imported')?.origin).toEqual(origin);
+    expect(tool('bare')?.launch).toEqual({ cwd: '/repo' });
     expect(tool('anonymous')).not.toHaveProperty('origin');
+    expect(tool('anonymous')).not.toHaveProperty('launch');
+    expect(tool('tabbed')).not.toHaveProperty('launch');
+    // The reader takes back every pane, rather than refusing the Workspace over it.
+    expect(readPersistedSession(saved)?.panes.map(pane => pane.id)).toEqual(saved.panes.map(pane => pane.id));
+    // And a launch records no such origin to begin with.
+    expect(toolOriginOf({ scope: 'user', path: '/clone/dormouse.yml', importedBy: '/con\tfig/dormouse.yml' })).toBeUndefined();
   });
 
   it('keeps resolved argv independently of the live shell command for panes and Doors', async () => {
@@ -381,8 +391,7 @@ describe('saveSession', () => {
     // the projection dropping every field `docs/specs/alert.md` -> Public State
     // keeps off disk.
     terminalRegistryMocks.getActivity.mockReturnValue({
-      status: 'WATCHING_DISABLED',
-      watchingEnabled: false,
+      status: 'IDLE',
       todo: true,
       notification: null,
       awaited: false,
@@ -395,7 +404,7 @@ describe('saveSession', () => {
 
     const saved = vi.mocked(platform.saveState).mock.calls[0]![0] as PersistedSession;
     expect(saved.panes.find((p) => p.id === 'pane-web')!.alert).toEqual({
-      status: 'WATCHING_DISABLED',
+      status: 'IDLE',
       todo: true,
       notification: null,
     });

@@ -9,11 +9,11 @@ import type { ShellEntry } from '../shell-defaults';
 // Defined in its own dependency-free file so the Node proxy in lib/src/host can
 // share it without pulling this browser-typed module into a Node tsconfig.
 import type { IframeNetworkOffer, IframeProxyResult } from './iframe-proxy-types';
-import type { ToolControlResult, ToolHostRequest } from './tool-types';
+import type { ToolControlResult, ToolHostRequest, ToolSaveRequest, ToolSaveResult } from './tool-types';
 import type { ManagedVoicePort } from './managed-voice-types';
 import type { GitInfoResult } from './git-types';
 
-export type { ToolControlResult, ToolHostRequest } from './tool-types';
+export type { ToolControlResult, ToolHostRequest, ToolSaveRequest, ToolSaveResult } from './tool-types';
 export type { GitInfoResult } from './git-types';
 import type { PersistedAlertState, PersistedWindow, WorkspaceId } from '../session-types';
 import { TERMINAL_CONTEXT_CHILD_TIMEOUT_MS } from 'dor-lib-common/terminal-context';
@@ -48,8 +48,6 @@ export interface SurfaceArrival {
   surfaceId: string;
   /** The destination Workspace, in the target Window. */
   workspaceId: WorkspaceId;
-  /** The source Workspace, which the moved terminal's notice names. */
-  from: WorkspaceId;
 }
 
 /** A PTY's output position, stamped in the stream by the host for a transfer
@@ -73,6 +71,8 @@ export interface OpenPort {
   port: number;
   pid: number;
   processName?: string;
+  /** A WSL listener belongs to the distro's network namespace. */
+  wslDistro?: string;
   /** Numeric loopback destination for a wildcard bind, checked against the
    * host's other listeners; null means every candidate is shadowed. */
   connectAddress?: string | null;
@@ -217,9 +217,6 @@ export interface SpawnPtyOptions {
   args?: string[];
   aux?: AuxIdentity;
   alert?: PersistedAlertState;
-  /** A rehydrated Tool's `DORMOUSE_DEHYDRATE`, set on this spawn alone
-   *  (`docs/specs/dor-tool.md` -> Reaping). */
-  dehydrate?: string;
 }
 
 export interface WritePtyOptions {
@@ -230,6 +227,63 @@ export interface WritePtyOptions {
    *  `open` from that run alone (`docs/specs/dor-tool.md` -> OSC 367). Never
    *  set for anything a user, `dor send`, or a remote Client types. */
   launch?: true;
+}
+
+/** A pane webview's page as its host reports it. */
+export interface PaneWebviewPage {
+  url: string;
+  title: string;
+  canGoBack: boolean;
+  canGoForward: boolean;
+  loading: boolean;
+}
+
+/** What a host reports about one Surface's pane webview. `leader`,
+ *  `pointerdown`, and `focus` come from the host's own observation of native
+ *  input, never from the page, which can neither forge nor block them. */
+export type PaneWebviewEvent =
+  | ({ id: string; kind: 'page' } & PaneWebviewPage)
+  | { id: string; kind: 'leader' }
+  | { id: string; kind: 'pointerdown' }
+  /** The pointer left the shown view: the app webview hears no move over it. */
+  | { id: string; kind: 'pointerleave' }
+  | { id: string; kind: 'focus'; focused: boolean }
+  | { id: string; kind: 'open-window'; url: string }
+  /** The page started a download, which the host refused. */
+  | { id: string; kind: 'download-refused' }
+  /** The page's process ended, leaving the view blank. */
+  | { id: string; kind: 'crashed' }
+  /** The page called `window.close()`, which leaves the view blank on Windows. */
+  | { id: string; kind: 'closed' }
+  /** The page's alert, confirm, or prompt, waiting on `answer`: `origin` is
+   *  the asking frame's host, and `text` a prompt's default. */
+  | { id: string; kind: 'dialog'; dialog: 'alert' | 'confirm' | 'prompt'; message: string; origin: string; text?: string };
+
+/**
+ * The native views a host renders `webview` Surfaces with
+ * (`docs/specs/webview-pane.md`), keyed by Surface id. Only `close` and the
+ * end of the window destroy one.
+ */
+export interface PaneWebviewHost {
+  /** Create `id`'s view hidden at `url`, or adopt the one that exists without
+   *  navigating it. */
+  open(id: string, url: string): Promise<{ ok: true; page: PaneWebviewPage } | { ok: false; error: string }>;
+  /** Show the view at `rect`, CSS pixels from the window content's top-left,
+   *  or hide it with `null`. */
+  place(id: string, rect: { x: number; y: number; width: number; height: number } | null): void;
+  navigate(id: string, url: string): void;
+  history(id: string, dir: 'back' | 'forward' | 'reload'): void;
+  /** Give the keyboard to `id`'s view. */
+  focus(id: string): void;
+  /** Return the keyboard to the app webview, if `id`'s view holds it. */
+  blur(id: string): void;
+  close(id: string): void;
+  /** Answer the view's pending dialog: `accept` is OK, and `text` what a prompt returns. */
+  answer(id: string, accept: boolean, text?: string): void;
+  /** A still of the view's current rendering as an image URL, or null on any failure. */
+  snapshot(id: string): Promise<string | null>;
+  /** Hear every view's events; returns the unsubscribe. */
+  onEvent(listener: (event: PaneWebviewEvent) => void): () => void;
 }
 
 export interface PlatformAdapter {
@@ -323,7 +377,7 @@ export interface PlatformAdapter {
   /**
    * Resolves once `getRecoveryCommands` can be read. The claim is a host round
    * trip, so an adapter starts it during `init()` and the boot awaits it only on
-   * the branch that cold-restores (`standalone/src/main.tsx`). Absent means
+   * the branch that cold-restores (`standalone/src/window-restore.ts`). Absent means
    * `getRecoveryCommands` is already answerable.
    */
   recoveryReady?: Promise<void>;
@@ -403,6 +457,10 @@ export interface PlatformAdapter {
   createIframeProxyUrl?(targetUrl: string, lease?: string): Promise<IframeProxyResult>;
   releaseIframeProxy?(lease: string): void;
 
+  // The `webview` render mode's native views. Absent where the host cannot
+  // build one, where a `webview` Surface renders with the iframe renderer.
+  paneWebview?: PaneWebviewHost;
+
   // Dor Tools (see docs/specs/dor-tool.md). Two operations behind one method:
   // resolve a tool name against the nearest dormouse.yml, and record a trust
   // decision a human made in Dormouse's own chrome. Both need a filesystem, so
@@ -411,9 +469,13 @@ export interface PlatformAdapter {
   // answers `open` from its in-memory filesystem. `dor tool -- <command>`
   // needs none of it and works everywhere.
   toolControl?(request: ToolHostRequest): Promise<ToolControlResult>;
-  /** This host stops idle Tools and restarts them with `SpawnPtyOptions.dehydrate`
+  /** This host stops idle Tools and restarts them in a fresh shell
    *  (`docs/specs/dor-tool.md` -> Reaping). Absent where no process runs. */
   readonly reapsTools?: boolean;
+  /** Ask a Tool's own server to save, at the `save` path it announced. Never
+   *  rejects: a failure is `saved: false`. Absent on a remote Client, whose
+   *  close asks the Burrow; the website playground installs its own. */
+  saveTool?(request: ToolSaveRequest): Promise<ToolSaveResult>;
 
   // The repository holding each local directory, for Workspace auto-naming
   // (docs/specs/layout.md → "Workspace names"). Absent on a host with no local
@@ -469,12 +531,7 @@ export interface PlatformAdapter {
   notifySessionFlushComplete(requestId: string): void;
 
   // Alert management: a Session's alert state follows its PTY — `writePty`'s
-  // `userInput` acknowledges, any write but a terminal reply lets output start
-  // work, a kill removes it.
-  /** Offer persisted WATCHING rules as the host's startup seed. */
-  alertSetWatchedCommands(names: string[]): void;
-  /** Mutate one bare-command WATCHING rule without replacing unrelated rules. */
-  alertSetCommandWatched(name: string, watched: boolean): void;
+  // `userInput` acknowledges, a kill removes it.
   /**
    * Push alarm settings to the host. `seed: true` offers them as the startup
    * seed, which a multi-webview host accepts only once; `seed: false` is a user
@@ -515,8 +572,6 @@ export interface PlatformAdapter {
   // in a `Set` and re-registration is idempotent. Add the pair back if a
   // caller ever needs to unsubscribe.
   onAlertState(handler: (detail: AlertStateDetail) => void): void;
-  /** Receive the host's canonical WATCHING rule snapshot. */
-  onWatchedCommands(handler: (names: string[]) => void): void;
   /** Receive the host's canonical alarm settings. */
   onAlertSettings(handler: (settings: AlertSettings) => void): void;
   /** Receive each spoken alarm the host scheduled, to speak. */

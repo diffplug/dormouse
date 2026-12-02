@@ -12,7 +12,7 @@
 | Left ⇧ → Right ⇧ (less than 500 ms) | Enter command mode | Independent of the ⌘ track; the gesture for keyboards with no right ⌘. |
 | `Enter` (command) | Enter passthrough or activate | Focus the selected pane or reattach a door; Workspace targets follow the table below. |
 
-A focused cross-origin iframe surface swallows the gesture; the proxy shim detects it in-frame and re-posts it to the Wall (`docs/specs/dor-browser.md`).
+An iframe's proxy shim (`docs/specs/dor-browser.md`) and a pane webview's host (`docs/specs/webview-pane.md`) detect the gesture where the Wall cannot.
 
 ## Pane actions (command mode)
 
@@ -29,7 +29,7 @@ Modifier handling: [layout.md](layout.md#keyboard-shortcuts-command-mode).
 | `,` | Rename selected item | Rename the selected terminal or Tool pane or Workspace tab; consumed no-op on browser surfaces, doors, and `+`. |
 | `a` | Alert | Dismiss the ring if any, then open the terminal context's properties. Terminal Surfaces only; doors excluded. |
 | `t` | Toggle todo | Toggle the TODO marker on the selected Surface, terminal or browser; doors excluded. |
-| `?` | Terminal context properties | Terminal panes only; consumed no-op on browser panes, inert on doors. |
+| `?` | Context properties | The terminal context on terminal panes, the browser context on browser panes; inert on doors. |
 | `!` | Terminal context terminal | Focuses the aux terminal, or a Tool's primary terminal. Terminal panes only; consumed no-op on browser panes, inert on doors. |
 
 ## Workspaces (command mode)
@@ -76,11 +76,12 @@ Every key not claimed above forwards to the embedded page while a screencast pan
 |-----|--------|-------------|
 | `⌘V` (macOS) / `Ctrl+V` (others) | Paste into page | Inserts the *local* clipboard as text through the host. On macOS, `Ctrl+V` goes to the page. |
 | `⌘` (macOS) / `Ctrl` (others) + `a` / `c` / `x` | Select all / copy / cut | Routed through the host's `edit` operation. On macOS, `Ctrl` + these keys goes to the page. |
+| `⌘=` / `⌘-` / `⌘0` (macOS) / `Ctrl` + those keys or the wheel (Windows), `webview` surface | Zoom in / out / actual size | Zooms the page in the pane webview that holds the keyboard (`docs/specs/webview-pane.md` -> "Keyboard and pointer"). |
 | `c` / `Esc` (render-swap warning) | Continue / cancel | Confirm dropping the non-active tabs when swapping a multi-tab screencast surface to the `iframe` renderer. |
 
 ## Terminal context properties
 
-Live and labeled only when a command key opened the context, while in command mode; a focused list or field keeps its keys.
+Live and labeled only when a command key opened the context, while in command mode; a focused list or field keeps its keys. Option/AltGr permits the symbol keys. A list a key opens shows in the context: `1`–`9` choose, `n` a new workspace, arrows move, `Esc` closes it.
 
 | Key | Action |
 |-----|--------|
@@ -88,12 +89,30 @@ Live and labeled only when a command key opened the context, while in command mo
 | `w` | Move to workspace |
 | `r` | Reveal the directory |
 | `p` | Choose a port |
-| `1`–`5` | Port launch actions shown, in row order |
+| `1`–`6` | Port launch actions shown, in row order |
 | `+` | Show overflowed port actions |
-| `a` / `t` | Toggle Watch / TODO |
+| `t` | Toggle TODO |
 | `!` | Show and focus the terminal |
 | `k` | Keep open (preview slot) |
 | `[` / `]` | Tool document Back / Forward |
+| `←` `→` `↑` `↓` | Place the context |
+| `Esc` | Close |
+
+## Browser context properties
+
+Live as the terminal context's are.
+
+| Key | Action |
+|-----|--------|
+| `s` / `c` / `u` | Copy the Surface id / the title / the URL |
+| `w` | Move to workspace |
+| `[` / `]` / `r` | Back / Forward / Reload |
+| `o` | Focus the origin terminal |
+| `1`–`6` | Display actions shown, in row order |
+| `+` | Show overflowed display actions |
+| `d` / `p` / `z` / `v` | Desktop / phone / Resize with pane / the other sizes |
+| `a` | Copy the command that drives the browser |
+| `t` | Toggle TODO |
 | `←` `→` `↑` `↓` | Place the context |
 | `Esc` | Close |
 

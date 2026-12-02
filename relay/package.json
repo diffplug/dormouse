@@ -17,7 +17,7 @@
     "@hono/node-ws": "^1.3.1",
     "hono": "^4.13.8",
     "remote-lib-common": "workspace:*",
-    "web-push": "^3.6.7"
+    "web-push": "^4.0.0"
   },
   "devDependencies": {
     "@types/node": "^24.13.6",

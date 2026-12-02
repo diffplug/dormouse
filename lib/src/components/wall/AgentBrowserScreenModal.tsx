@@ -5,7 +5,8 @@
  *
  *   - Render — swap the backend in place, preserving the target: each
  *     provider's screencast and popout (relaunch headed as a native OS
- *     window), or `iframe embed`. Each lists its agent/URL/feel trade-offs.
+ *     window), `iframe embed`, or `native webview`. Each lists its
+ *     agent/URL/feel trade-offs.
  *     Offered only when the controller wires `setRenderMode`, listing only
  *     the modes the controller declares in `renderModes`.
  *   - Resolution — the screencast viewport: *Resize with pane* (linked to the
@@ -19,7 +20,7 @@
  */
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { getPlatform } from '../../lib/platform';
-import { defaultBrowserViewportConfig, type BrowserViewportConfig, type BrowserViewportSetting } from 'dor-lib-common/browser-viewports';
+import { defaultBrowserViewportConfig, matchingBrowserViewportPreset, type BrowserViewportConfig, type BrowserViewportSetting } from 'dor-lib-common/browser-viewports';
 import { CheckIcon, XIcon } from '@phosphor-icons/react';
 import {
   MODAL_OVERLAY_INSET,
@@ -49,12 +50,6 @@ function formatDpr(value: number): string {
   return Number(value.toFixed(2)) === value ? value.toFixed(2) : String(value);
 }
 
-function matchingPreset(config: BrowserViewportConfig, setting: BrowserViewportSetting | undefined): string | undefined {
-  if (setting?.mode !== 'fixed') return undefined;
-  return Object.entries(config.viewports).find(([, size]) => size.width === setting.width
-    && size.height === setting.height && size.dpr === setting.dpr)?.[0];
-}
-
 export function AgentBrowserScreenModal({
   controller,
   label,
@@ -79,7 +74,7 @@ export function AgentBrowserScreenModal({
   // resize is landing, sync stays engaged even though the sizes differ.
   const [initialSetting] = useState(() => controller.viewportSetting?.());
   const builtins = defaultBrowserViewportConfig();
-  const initialPreset = matchingPreset(builtins, initialSetting);
+  const initialPreset = matchingBrowserViewportPreset(builtins, initialSetting);
   const initialTarget: Target = initialSetting?.mode === 'pane-sync' || initial?.syncEngaged ? 'sync'
     : 'fixed';
   // Seed the Fixed fields from the saved size, else a measured viewport that
@@ -101,7 +96,7 @@ export function AgentBrowserScreenModal({
       if (active && result.status === 'browser-config') {
         setConfig(result.config);
         if (!userEdited.current) {
-          const match = matchingPreset(result.config, initialSetting);
+          const match = matchingBrowserViewportPreset(result.config, initialSetting);
           setPreset(match ?? '');
         } else {
           setPreset('');
@@ -149,7 +144,7 @@ export function AgentBrowserScreenModal({
   // Only Apply remembers the provider; Cancel leaves the preference alone.
   const chooseProvider = (value: typeof provider) => {
     setChosenProvider(value);
-    if (selected.presentation !== 'iframe') {
+    if (selected.provider !== null) {
       const next = renderModeFor(value, selected.presentation);
       setRenderMode(offered(next) ? next : renderModeFor(value, 'screencast'));
     }
@@ -306,6 +301,15 @@ export function AgentBrowserScreenModal({
             label={BROWSER_DISPLAY_LABEL.iframe}
             features={[[false, 'agents cannot read/write'], [false, 'http only'], [false, 'no logins/cookies'], [true, 'native human experience']]}
             disabledReason={embedRefusal ?? undefined}
+          />
+        )}
+        {offered('webview') && (
+          <RenderOption
+            checked={renderMode === 'webview'}
+            onSelect={() => setRenderMode('webview')}
+            icon={<BrowserDisplayIcon mode="webview" size={14} className="text-muted" />}
+            label={BROWSER_DISPLAY_LABEL.webview}
+            features={[[false, 'agents cannot read/write'], [true, 'http and https'], [true, 'logins/cookies'], [true, 'native human experience']]}
           />
         )}
       </div>

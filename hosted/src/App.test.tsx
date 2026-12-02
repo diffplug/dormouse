@@ -5,7 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
 import * as api from "./api";
-import type { Enrollment } from "./enrollment";
+import { takeEnrollment, type Enrollment } from "./enrollment";
 import type { BillingSummary } from "../server/billing-summary";
 import type { CheckoutIntent } from "./billing";
 import { presentedLines } from "../server/disclosure";
@@ -116,13 +116,16 @@ async function approve() {
   await submit();
 }
 
-it("email sign-in retains the enrollment and submits its code and purpose", async () => {
-  await mount(ENROLLMENT);
+it("email sign-in retains the enrollment and submits its code, and approving forgets it", async () => {
+  history.replaceState(null, "", "/enroll#7kqm-x4td");
+  await mount(takeEnrollment());
+  expect(sessionStorage.length).toBe(1);
   await signIn();
   expect(location.pathname).toBe("/enroll");
   expect(container.querySelector("h1")?.textContent).toBe("Enroll remote control");
   await approve();
-  expect(api.approveEnrollment).toHaveBeenCalledWith("7KQM-X4TD", "remote", "47");
+  // A link with no purpose leaves it for the server's default, remote control.
+  expect(api.approveEnrollment).toHaveBeenCalledWith("7KQM-X4TD", undefined, "47");
   expect(sessionStorage.length).toBe(0);
 });
 
@@ -165,22 +168,23 @@ it("lists each computer by the name it enrolled under, else its short id, and ea
   vi.mocked(api.getSession).mockResolvedValue(login());
   const enrolledAt = new Date(NOW).toISOString();
   vi.mocked(api.getComputers).mockResolvedValue([
-    { burrowId: "named-computer-id", label: "studio (Dormouse)", enrolledAt },
+    { burrowId: "named-computer-id", label: "studio", enrolledAt },
     { burrowId: "older-computer-id", label: null, enrolledAt },
   ]);
   vi.mocked(api.getPasskeys).mockResolvedValue([
     { credentialId: "one", label: "iPhone", createdAt: enrolledAt, burrowId: "named-computer-id" },
     { credentialId: "two", label: "iPad", createdAt: enrolledAt, burrowId: "older-computer-id" },
   ]);
+  history.replaceState(null, "", "/account#remote");
   await mount(null);
   const rows = (section: string) =>
-    [...container.querySelectorAll(`section[aria-labelledby=${section}] > div`)].map((row) => row.querySelector("span")?.textContent);
+    [...container.querySelectorAll(`section[aria-labelledby=${section}-title] > div`)].map((row) => row.querySelector("span")?.textContent);
   expect(rows("computers")).toEqual([
-    expect.stringMatching(/^studio \(Dormouse\)named-co/),
+    expect.stringMatching(/^studionamed-co/),
     expect.stringMatching(/^Computerolder-co/),
   ]);
   expect(rows("passkeys")).toEqual([
-    expect.stringMatching(/from studio \(Dormouse\)$/),
+    expect.stringMatching(/from studio$/),
     expect.stringMatching(/from Computer older-co$/),
   ]);
 });
@@ -188,11 +192,13 @@ it("lists each computer by the name it enrolled under, else its short id, and ea
 it("an account without a plan sees its computers and passkeys only while it has some", async () => {
   vi.mocked(api.getSession).mockResolvedValue(login());
   vi.mocked(api.getHostedVoice).mockResolvedValue({ entitled: false, on: false });
+  history.replaceState(null, "", "/account#remote");
   await mount(null);
   const sections = () => [...container.querySelectorAll("section[aria-labelledby]")].map((section) => section.getAttribute("aria-labelledby"));
-  expect(sections()).not.toContain("computers");
-  expect(sections()).not.toContain("passkeys");
-  expect(container.textContent).toContain("Natural Voice and remote control are not available yet.");
+  // A section the account does not have opens the overview, which does not offer it.
+  expect(container.querySelector('a[href="#remote"]')).toBeNull();
+  expect(sections()).not.toContain("computers-title");
+  expect(sections()).not.toContain("passkeys-title");
 
   const enrolledAt = new Date(NOW).toISOString();
   vi.mocked(api.getComputers).mockResolvedValue([{ burrowId: "kept-computer-id", label: "studio", enrolledAt }]);
@@ -200,8 +206,31 @@ it("an account without a plan sees its computers and passkeys only while it has 
   await act(async () => root.unmount());
   root = createRoot(container);
   await mount(null);
-  expect(sections()).toEqual(expect.arrayContaining(["computers", "passkeys"]));
-  expect(container.querySelector("section[aria-labelledby=computers] button")?.textContent).toBe("Remove");
+  expect(sections()).toEqual(expect.arrayContaining(["computers-title", "passkeys-title"]));
+  expect(container.querySelector("section[aria-labelledby=computers-title] button")?.textContent).toBe("Remove");
+});
+
+it("opens the section the fragment names, keeps it through a read, and follows a link to another", async () => {
+  vi.mocked(api.getSession).mockResolvedValue(login());
+  history.replaceState(null, "", "/account#sign-in");
+  await mount(null);
+  expect(container.querySelector("h1")?.textContent).toBe("Sign-in");
+  await act(async () => {
+    window.dispatchEvent(new Event("focus"));
+    await vi.advanceTimersByTimeAsync(0);
+  });
+  expect(location.pathname + location.hash).toBe("/account#sign-in");
+  await act(async () => {
+    history.replaceState(null, "", "/account#remote");
+    window.dispatchEvent(new HashChangeEvent("hashchange"));
+  });
+  expect(container.querySelector("h1")?.textContent).toBe("Remote control");
+  // A name every object inherits is no section.
+  await act(async () => {
+    history.replaceState(null, "", "/account#constructor");
+    window.dispatchEvent(new HashChangeEvent("hashchange"));
+  });
+  expect(container.querySelector("h1")?.textContent).toBe("Your account");
 });
 
 it("an approval that completes after a newer link opened keeps the newer code", async () => {
@@ -223,10 +252,44 @@ it("an approval that completes after a newer link opened keeps the newer code", 
   expect(api.approveEnrollment).toHaveBeenLastCalledWith("9PRW-H3NC", undefined, "47");
 });
 
+it("marks the configured sign-in method this browser last used", async () => {
+  vi.mocked(api.getProviders).mockResolvedValue(["github", "google"]);
+  const marked = async (method: string) => {
+    document.cookie = `__Host-pgstencil.last_login_method=${method}; path=/; secure`;
+    await act(async () => root.unmount());
+    root = createRoot(container);
+    await mount(null);
+    return [...container.querySelectorAll("button, label")].filter((each) => each.textContent?.includes("Last used")).map((each) => each.textContent);
+  };
+  expect(await marked("google")).toEqual(["Continue with GoogleLast used"]);
+  expect(await marked("email")).toEqual(["Email address · Last used"]);
+  expect(await marked("apple")).toEqual([]);
+  document.cookie = "__Host-pgstencil.last_login_method=; max-age=0; path=/; secure";
+});
+
+describe("a rate-limited code send", () => {
+  beforeEach(async () => {
+    vi.mocked(api.post).mockRejectedValue(new api.RateLimitedError("Too many attempts. Wait a minute before trying again."));
+    await mount(null);
+    await input("email", "member@example.com");
+    await submit();
+  });
+  it("asks the user to wait, without offering to retry a connection", () => {
+    expect(container.querySelector("[role=alert]")?.textContent).toContain("Too many attempts.");
+    expect(container.textContent).not.toContain("Retry connection");
+  });
+  it("drops the error once the user switches to a code they already have", async () => {
+    await click("I already have a code");
+    expect(container.querySelector("#code")).not.toBeNull();
+    expect(container.textContent).not.toContain("Too many attempts.");
+  });
+});
+
 describe("Natural Voice confirmation", () => {
   beforeEach(() => {
     vi.mocked(api.getSession).mockResolvedValue(login());
     vi.mocked(api.getHostedVoice).mockResolvedValue({ entitled: true, on: true });
+    history.replaceState(null, "", "/account#voice");
   });
   it("cancels without changing the account", async () => {
     await mount(null);
@@ -288,11 +351,21 @@ describe("an account with no plan", () => {
     expect(buyButton("Founding")).toBeNull();
   });
 
+  it("tells a lapsed founder why a card's checkout is at the list price", async () => {
+    vi.mocked(api.getHostedVoice).mockResolvedValue({ entitled: false, on: false });
+    vi.mocked(api.getBilling).mockResolvedValue({ ...NO_PLAN, founding: null, foundingLapsed: true });
+    await mount(ENROLLMENT);
+    await act(async () => buyButton("Hosted monthly")!.click());
+    expect(container.querySelector('input[name="plan"]')).toBeNull();
+    expect(text()).toContain("subscribing again is at the list price");
+  });
+
   it("offers founding at the server's open cohort, the price checkout charges", async () => {
     vi.mocked(api.getHostedVoice).mockResolvedValue({ entitled: false, on: false });
     vi.mocked(api.getBilling).mockResolvedValue({ ...NO_PLAN, founding: { cohort: 1, seatsLeft: 3 } });
     await mount(ENROLLMENT);
-    expect(text()).toContain(`3 of 100 seats left at $${FOUNDING_LADDER[1]}`);
+    // The count reads into the price; a screen reader hears the struck one as the regular price.
+    expect(text()).toContain(`3 of 100 seats left atregular price $100$${FOUNDING_LADDER[1]}/year`);
   });
 
   it("buys a plan from its card, carrying the no-plan ref", async () => {
@@ -300,7 +373,9 @@ describe("an account with no plan", () => {
     vi.mocked(api.getBilling).mockResolvedValue(NO_PLAN);
     await mount(ENROLLMENT);
     await act(async () => buyButton("Hosted monthly")!.click());
-    expect(container.querySelector<HTMLInputElement>('input[value="monthly"]')!.checked).toBe(true);
+    // The card chose: checkout names that plan alone, with no others to pick.
+    expect(container.querySelector('input[name="plan"]')).toBeNull();
+    expect(text()).toContain("Hosted monthly$10/month");
     await tick("agree-terms");
     await tick("agree-renewal");
     await click("Continue to payment");
@@ -400,14 +475,13 @@ const buyButton = (plan: string) => container.querySelector<HTMLButtonElement>(`
 describe("checkout", () => {
   const heading = () => container.querySelector("h1")?.textContent;
 
-  it("asks a signed-out buyer to sign in, without the not-yet footnote, and keeps the plan", async () => {
+  it("asks a signed-out buyer to sign in and keeps the plan", async () => {
     history.replaceState(null, "", "/checkout");
     vi.mocked(api.getBilling).mockResolvedValue(NO_PLAN);
     await mount(null, { checkout: { plan: "yearly", ref: "settings-voice" } });
     expect(heading()).toBe("Sign in to subscribe");
     // A reload signed out still lands on checkout.
     expect(location.pathname).toBe("/checkout");
-    expect(text()).not.toContain("not available yet");
     expect(container.querySelector("#email")).not.toBeNull();
     await signIn();
     expect(location.pathname).toBe("/checkout");
@@ -585,11 +659,13 @@ describe("billing", () => {
 describe("the plan section", () => {
   beforeEach(() => {
     vi.mocked(api.getSession).mockResolvedValue(login());
+    history.replaceState(null, "", "/account#plan");
   });
 
   it("is absent while checkout is closed", async () => {
     await mount(null);
-    expect(container.querySelector("#plan")).toBeNull();
+    expect(container.querySelector('a[href="#plan"]')).toBeNull();
+    expect(container.querySelector("h1")?.textContent).toBe("Your account");
   });
 
   it.each([
@@ -598,7 +674,7 @@ describe("the plan section", () => {
   ])("keeps Manage billing for a payment that failed, entitled %s", async (entitled, copy) => {
     vi.mocked(api.getBilling).mockResolvedValue({ ...FOUNDING, active: false, entitled, founder: { offered: false, name: null } });
     await mount(null);
-    expect(container.querySelector("#plan")).not.toBeNull();
+    expect(container.querySelector("h1")?.textContent).toBe("Plan");
     expect(text()).toContain(copy);
     await click("Manage billing");
     expect(api.openPortal).toHaveBeenCalled();
@@ -681,6 +757,7 @@ describe("withdrawal and closure", () => {
   });
 
   it("explains what closing does to the plan before closing, then confirms it signed out", async () => {
+    history.replaceState(null, "", "/account#sign-in");
     const { origin } = location;
     vi.mocked(api.getBilling).mockResolvedValue(WITHDRAWABLE);
     vi.mocked(api.closeAccount).mockResolvedValue(undefined);
@@ -725,6 +802,7 @@ describe("withdrawal and closure", () => {
   });
 
   it("needs a recent login, and a plan it could read, to close", async () => {
+    history.replaceState(null, "", "/account#sign-in");
     vi.mocked(api.getSession).mockResolvedValue(login(60 * 60 * 1000));
     vi.mocked(api.getBilling).mockResolvedValue(WITHDRAWABLE);
     await mount(null);

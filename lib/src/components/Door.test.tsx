@@ -118,6 +118,28 @@ describe('Door alarm state', () => {
   });
 });
 
+describe('Door program status', () => {
+  it('gives a blocked Door\'s TODO pill way to the blocked mark, and shows it again without a flourish', () => {
+    const render = (props: { todo?: boolean; phase?: 'working' | 'blocked' | null }) =>
+      act(() => root.render(<Door title="claude" episode={null} {...props} />));
+    const pill = () => container.querySelector<HTMLElement>('.todo-pill-shell');
+
+    // Working beside a TODO shows both.
+    render({ todo: true, phase: 'working' });
+    expect(pill()).not.toBeNull();
+    render({ todo: true, phase: 'blocked' });
+    expect(pill()).toBeNull();
+    expect(container.querySelector('[aria-label="Blocked"]')).not.toBeNull();
+    render({ todo: true, phase: null });
+    expect(pill()?.dataset.flourishing).toBe('false');
+
+    // A TODO cleared while blocked leaves nothing to flourish once unblocked.
+    render({ todo: true, phase: 'blocked' });
+    render({ todo: false, phase: 'blocked' });
+    render({ todo: false, phase: null });
+    expect(pill()).toBeNull();
+  });
+});
 
 describe('Door unsaved changes', () => {
   it.each(['speaking', 'spoken'] as const)('keeps the dirty dot beside %s state', speechState => {

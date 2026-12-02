@@ -38,7 +38,7 @@ function TocList({ entries, nested = false }: { entries: TocEntry[]; nested?: bo
         <li key={entry.id}>
           <a
             href={`#${entry.id}`}
-            className={`block py-0.5 text-sm ${MUTED_ACCENT_LINK_CLASS}`}
+            className={`block py-0.5 font-display text-sm ${MUTED_ACCENT_LINK_CLASS}`}
           >
             {entry.text}
           </a>
@@ -197,7 +197,7 @@ export default function DocsLayout({
         </div>
 
         <div className="mx-auto max-w-6xl px-4 pt-8 md:px-6">
-          <div className="grid gap-10 lg:grid-cols-[14rem_1fr] lg:gap-14">
+          <div className="grid grid-cols-[minmax(0,42rem)] justify-center gap-10 lg:grid-cols-[14rem_minmax(0,42rem)] lg:gap-14">
             <aside className="hidden lg:block" aria-hidden={navOpen ? true : undefined}>
               {/* Sticky and height-bounded so the sections below can scroll
                   while the page list stays put. */}
@@ -212,7 +212,9 @@ export default function DocsLayout({
               <h1 className={`mb-2 ${PAGE_TITLE_CLASS}`}>{heading}</h1>
               {intro && <div className={`mb-8 ${PAGE_INTRO_CLASS}`}>{intro}</div>}
 
-              <main>{children}</main>
+              {/* One body size, 18px, for everything a page does not size itself. The
+                  column is the prose measure; DOCS_WIDE_CLASS lets cards and tables run past it. */}
+              <main className="text-lg">{children}</main>
 
               {prev || next ? (
                 <nav

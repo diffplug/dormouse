@@ -63,7 +63,7 @@ function extract(tag, dirs, tree) {
 }
 
 /** Each workspace package's own `node_modules`, and the root's, where a bundle finds third-party packages. */
-const NODE_PATHS = [...new Set(Object.values(WORKSPACE_SOURCES).map((dir) => dir.split("/")[0])), "."].map((dir) =>
+const NODE_PATHS = [...new Set(Object.values(WORKSPACE_SOURCES).map((dir) => path.dirname(dir))), "."].map((dir) =>
   path.join(root, dir, "node_modules"),
 );
 

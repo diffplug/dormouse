@@ -15,7 +15,7 @@ import SiteErrorPage from "./components/SiteErrorPage";
 import { siteMeta } from "./lib/site-meta";
 import { trackPageview, type SiteRouteHandle } from "./lib/site-analytics";
 import { FONT_READY_SCRIPT, FONT_READY_STYLE } from "./lib/font-ready";
-import bodyFont from "@fontsource/ubuntu-mono/files/ubuntu-mono-latin-400-normal.woff2?url";
+import bodyFont from "@fontsource-variable/ubuntu-sans/files/ubuntu-sans-latin-wght-normal.woff2?url";
 import displayFont from "@fontsource/ubuntu-sans-mono/files/ubuntu-sans-mono-latin-400-normal.woff2?url";
 
 /**

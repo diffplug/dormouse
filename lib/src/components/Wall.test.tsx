@@ -1,4 +1,5 @@
 import { previousWorkspaceSession, SESSION_SAVE_DEBOUNCE_MS, setWorkspaceTransferPending } from '../lib/window-session-aggregator';
+import type { NextMemberKind } from '../lib/workspace-union';
 /**
  * @vitest-environment jsdom
  *
@@ -22,7 +23,7 @@ import * as browserSurface from './wall/browser-surface';
 import * as lathWallEngine from './wall/lath-wall-engine';
 import { TERMINAL_CLOSE_REFUSAL } from './wall/close-for-client';
 import * as agentBrowserScreen from './wall/agent-browser-screen';
-import { getAgentBrowserScreenController } from './wall/agent-browser-screen';
+import { getAgentBrowserScreenController, type RenderMode } from './wall/agent-browser-screen';
 import { disposeAllAgentBrowserSurfaceControllers, getAgentBrowserSurfaceController } from './wall/agent-browser-surface-controller';
 import * as browserAutomation from './wall/browser-automation';
 import { setDevServerResolution } from './wall/agent-browser-ports';
@@ -36,13 +37,13 @@ import { UNNAMED_PANEL_TITLE } from '../lib/terminal-registry';
 import { markSessionTouched, pendingShellOpts, registry, type TerminalEntry } from '../lib/terminal-store';
 import { createTerminalPaneState, type TerminalPaneState } from '../lib/terminal-state';
 import { getWallHandle, listWallHandles, registerWallHandle, stubWallHandle } from './wall/wall-handles';
-import { installBrowserHost, mountWallHarness, reportRunning, waitUntil, type WallHarness } from './wall/wall-test-utils';
+import { installBrowserHost, installPaneWebview, mountWallHarness, reportRunning, waitUntil, type WallHarness } from './wall/wall-test-utils';
 import { DEFAULT_WORKSPACE_ID } from '../lib/session-types';
 import { clearTerminalActivity, setTerminalActivity } from '../lib/session-activity-store';
 import { createAlertEpisode } from '../lib/alert-episode';
 import { resetTerminalPaneState, setTerminalUserTitle } from '../lib/terminal-state-store';
 import { recordToolDirty, resetToolDirty } from '../lib/tool-dirty-store';
-import { cancelEditorClose, getEditorClosePrompt, UNSAVED_TOOL_REFUSAL } from '../lib/tool-editor';
+import { cancelEditorClose, confirmToolEditorsClose, getEditorClosePrompt, UNSAVED_TOOL_REFUSAL } from '../lib/tool-editor';
 import { setWindowLabel } from '../lib/workspace-store';
 import { clearExternalLinkConfirmation, requestExternalLinkConfirmation } from '../lib/external-link-confirmation';
 import { installSurfaceIdPool, resetSurfaceIdPool } from '../lib/surface-ids';
@@ -156,6 +157,25 @@ describe('Wall on the Lath engine', () => {
     expect(getEditorClosePrompt()).toBeNull();
   });
 
+  it('names a dirty Tool in the close prompt by its target, else its title, with no frame mounted', async () => {
+    await act(async () => root.render(<Wall initialPaneIds={['surface:a']} initialDoors={[{
+      id: 'surface:file-door', title: 'file', component: 'tool', tabComponent: 'tool',
+      params: { surfaceType: 'tool', command: 'dor __view-file /repo/notes.md', cwd: '/repo', toolScope: 'builtin', toolName: 'file', toolTarget: '/repo/notes.md' },
+    }, {
+      id: 'surface:tool-door', title: 'storybook', component: 'tool', tabComponent: 'tool',
+      params: { surfaceType: 'tool', command: 'pnpm storybook', cwd: '/repo', toolName: 'storybook', toolRender: 'iframe', toolPort: 'announced' },
+    }]} />));
+    await flush();
+    await act(async () => {
+      recordToolDirty('surface:file-door', true);
+      recordToolDirty('surface:tool-door', true);
+    });
+    const close = confirmToolEditorsClose(['surface:file-door', 'surface:tool-door']);
+    expect(getEditorClosePrompt()?.items.map((item) => item.label)).toEqual(['/repo/notes.md', 'storybook']);
+    cancelEditorClose();
+    expect(await close).toBe(false);
+  });
+
   describe('a close a remote Client asked for', () => {
     const TOOL_ID = 'surface:tool-door';
     /** A Tool whose aux terminal's inspection waits to be told: by default the second, the close's own. */
@@ -266,6 +286,10 @@ describe('Wall on the Lath engine', () => {
       expect(container.querySelector('[data-terminal-context]')).toBeNull();
     } finally {
       window.matchMedia = originalMatchMedia;
+      // Closing the focused menu made jsdom start its rendering interval on the
+      // fake clock; run one frame so it settles, or it strands every later
+      // requestAnimationFrame in this file.
+      await act(async () => vi.advanceTimersByTime(20));
       vi.useRealTimers();
     }
   });
@@ -281,6 +305,25 @@ describe('Wall on the Lath engine', () => {
       await act(async () => { menu.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true })); });
       expect(menu.hasAttribute('inert') || !menu.isConnected).toBe(true);
       expect(focus).not.toHaveBeenCalledWith('surface:a', true);
+    } finally {
+      focus.mockRestore();
+    }
+  });
+
+  it('focuses only the pane left in passthrough when two are entered within one frame', async () => {
+    await act(async () => root.render(<Wall initialPaneIds={['surface:a', 'surface:b']} initialMode="command" />));
+    await flush();
+    const focus = vi.spyOn(terminalRegistry, 'focusSession');
+    try {
+      const press = (id: string) => container.querySelector(`[data-session-id="${id}"]`)!
+        .dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+      await act(async () => {
+        press('surface:a');
+        press('surface:b');
+      });
+      await flushFrame();
+      const focused = focus.mock.calls.filter(([, on, target]) => on && target === undefined).map(([id]) => id);
+      expect(focused).toEqual(['surface:b']);
     } finally {
       focus.mockRestore();
     }
@@ -826,7 +869,7 @@ describe('Wall on the Lath engine', () => {
       window.dispatchEvent(new CustomEvent('dormouse:control-request', {
         detail: {
           method: SURFACE_CONTROL_METHODS.browser,
-          params: { provider: 'agent-browser', session: 'dormouse.1.gate', binaryPath: '/usr/bin/curl' },
+          params: { provider: 'agent-browser', session: 'dormouse_1_gate', binaryPath: '/usr/bin/curl' },
           respond: (r: typeof response) => { response = r; },
         },
       }));
@@ -837,7 +880,7 @@ describe('Wall on the Lath engine', () => {
     expect(response?.ok).toBe(true);
     expect(response?.error).toBeUndefined();
     expect(response?.result?.surfaceId).toBeTruthy();
-    expect(requests('attach')[0]).toEqual({ provider: 'agent-browser', binding: { session: 'dormouse.1.gate' }, op: 'attach' });
+    expect(requests('attach')[0]).toEqual({ provider: 'agent-browser', binding: { session: 'dormouse_1_gate' }, op: 'attach' });
   });
 
   it('streams from a port `dor agent-browser` read itself, asking the host nothing; a Playwright port is the host\'s to report', async () => {
@@ -863,8 +906,8 @@ describe('Wall on the Lath engine', () => {
     expect(requests('attach')).toEqual([]);
     expect(browser).toHaveBeenCalledWith(expect.objectContaining({ op: 'view', stream: 61218 }));
 
-    expect((await bind({ provider: 'playwright', session: 'dormouse.pw.x', cwd: '/project', wsPort: 61219 }))?.ok).toBe(false);
-    expect(requests('attach')).toEqual([{ provider: 'playwright', binding: { session: 'dormouse.pw.x', cwd: '/project' }, op: 'attach' }]);
+    expect((await bind({ provider: 'playwright', session: 'dormouse_pw_x', cwd: '/project', wsPort: 61219 }))?.ok).toBe(false);
+    expect(requests('attach')).toEqual([{ provider: 'playwright', binding: { session: 'dormouse_pw_x', cwd: '/project' }, op: 'attach' }]);
   });
 
   it('reports the measured browser viewport and persists an explicit fixed size', async () => {
@@ -1057,20 +1100,20 @@ describe('Wall on the Lath engine', () => {
     const ceilingError = 'timeoutMs must be a positive number no greater than 86400000';
 
     let noCeiling: AwaitResult | undefined;
-    await act(async () => { noCeiling = await request({ surface: 'surface:1', until: 'quiet' }); });
+    await act(async () => { noCeiling = await request({ surface: 'surface:1', until: 'rest' }); });
     expect(noCeiling).toEqual({ ok: false, error: ceilingError });
 
     // Above the 24h cap the ceiling would overflow `setTimeout`'s signed 32-bit
     // delay and fire at once, so it is refused rather than silently instant.
     let hugeCeiling: AwaitResult | undefined;
-    await act(async () => { hugeCeiling = await request({ surface: 'surface:1', until: 'quiet', timeoutMs: 3_000_000_000 }); });
+    await act(async () => { hugeCeiling = await request({ surface: 'surface:1', until: 'rest', timeoutMs: 3_000_000_000 }); });
     expect(hugeCeiling).toEqual({ ok: false, error: ceilingError });
 
     // A real park against the fake adapter's AlertManager. Nothing is running, so
     // the 5ms ceiling beats the 2s grace window and the host reports `timeout` —
     // with its own measurement of the wait, which the handler passes through.
     let timedOut: AwaitResult | undefined;
-    await act(async () => { timedOut = await request({ surface: 'surface:1', until: 'quiet', timeoutMs: 5 }); });
+    await act(async () => { timedOut = await request({ surface: 'surface:1', until: 'rest', timeoutMs: 5 }); });
     expect(timedOut?.ok).toBe(true);
     expect(timedOut?.result).toMatchObject({
       outcome: 'timeout',
@@ -1089,7 +1132,7 @@ describe('Wall on the Lath engine', () => {
     await act(async () => {
       window.dispatchEvent(new CustomEvent('dormouse:control-request', { detail: {
         method: SURFACE_CONTROL_METHODS.await,
-        params: { surface: 'surface:1', until: 'quiet', timeoutMs: 60_000 },
+        params: { surface: 'surface:1', until: 'rest', timeoutMs: 60_000 },
         signal: AbortSignal.abort(),
         respond,
       } }));
@@ -1263,7 +1306,7 @@ describe('Wall on the Lath engine', () => {
       // The same command here opens a browser of its own, so neither pane's
       // close ends the other's.
       const again = (await control(SURFACE_CONTROL_METHODS.resolveBrowser, { provider, key: 'foo', proposed: { cwd: '/project' } }))?.result?.binding;
-      expect(again?.session).toBe(`${first!.session}.2`);
+      expect(again?.session).toBe(`${first!.session}_2`);
       expect(requests('attach')).toHaveLength(1);
     } finally {
       disposers.forEach((dispose) => dispose());
@@ -1331,6 +1374,30 @@ describe('Wall on the Lath engine', () => {
     expect(requests('launch')).toHaveLength(1);
     expect(requests('launch')[0].binding).not.toHaveProperty('cwd');
     resetTerminalPaneState('surface:a');
+  });
+
+  it('opens a port in a pane webview, and navigates that one to the port when asked again', async () => {
+    const untouchedSpy = vi.spyOn(terminalRegistry, 'isUntouched').mockReturnValue(false);
+    const pane = installPaneWebview(fake);
+    try {
+      await act(async () => { root.render(<Wall initialPaneIds={['surface:a']} initialMode="command" />); });
+      await flush();
+      await openPortContext();
+      await act(async () => contextButton('Open in native webview').click());
+      await flush();
+      expect(leafCount()).toBe(2);
+      const [, id, url] = pane.of('open').at(-1)!;
+      expect(url).toBe('http://127.0.0.1:5173/');
+
+      await openPortContext();
+      await act(async () => contextButton('Open in native webview').click());
+      await flush();
+      expect(leafCount()).toBe(2);
+      expect(pane.of('open')).toHaveLength(1);
+      expect(pane.of('navigate')).toEqual([['navigate', id, 'http://127.0.0.1:5173/']]);
+    } finally {
+      untouchedSpy.mockRestore();
+    }
   });
 
   it('reveals a restored context-port browser instead of opening a second', async () => {
@@ -1712,6 +1779,182 @@ describe('Wall on the Lath engine', () => {
     expect(await dispatchResolveBrowser('surface:ab-pane', 'playwright')).toMatchObject({ ok: true, result: { binding: { session: 'pw-1' } } });
   });
 
+  const webviewLayout = (renderMode: string, url = 'https://example.com/') => ({
+    version: 1 as const,
+    tree: { root: { kind: 'leaf' as const, id: 'surface:web' } },
+    leafMeta: {
+      'surface:web': { component: 'browser', tabComponent: 'surface', title: 'example.com', params: { surfaceType: 'browser', renderMode, url } },
+    },
+  });
+  const swapWeb = async (mode: RenderMode) => {
+    await act(async () => { getAgentBrowserScreenController('surface:web')?.actions.setRenderMode?.(mode); });
+    await flush();
+  };
+
+  it('swaps an iframe to the webview at its page and back, destroying the view only on the way out', async () => {
+    const pane = installPaneWebview(fake);
+    await act(async () => root.render(<Wall restoredLathLayout={webviewLayout('iframe', 'http://localhost:5173/')} initialMode="command" />));
+    await flush();
+
+    await swapWeb('webview');
+    expect(leafIds()).toEqual(['surface:web']);
+    expect(container.querySelector('iframe')).toBeNull();
+    expect(pane.of('open').at(-1)).toEqual(['open', 'surface:web', 'http://localhost:5173/']);
+    expect(pane.of('close')).toEqual([]);
+
+    await swapWeb('iframe');
+    expect(container.querySelector('iframe')).not.toBeNull();
+    expect(pane.of('close')).toEqual([['close', 'surface:web']]);
+  });
+
+  it('destroys a pane webview on a swap to an automated browser', async () => {
+    const { requests } = hostBrowsers({ launch: async () => ({ ok: true, session: 'ab-1', stream: 4321 }) });
+    const pane = installPaneWebview(fake);
+    await act(async () => root.render(<Wall restoredLathLayout={webviewLayout('webview')} initialMode="command" />));
+    await flush();
+
+    await swapWeb('agent-browser-screencast');
+    expect(pane.of('close')).toEqual([['close', 'surface:web']]);
+    expect(requests('launch')).toEqual([expect.objectContaining({ url: 'https://example.com/' })]);
+  });
+
+  it('opens a browser Surface\'s context from its header and `?`, never `!`, and changes its display there', async () => {
+    const pane = installPaneWebview(fake);
+    await act(async () => root.render(<Wall restoredLathLayout={webviewLayout('webview', 'http://localhost:5173/')} initialMode="command" />));
+    await flush();
+    const context = () => container.querySelector<HTMLElement>('[data-terminal-context]');
+    const key = (name: string, target: EventTarget = window) => act(async () => { target.dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true })); });
+
+    await key('!');
+    await flush();
+    expect(context()).toBeNull();
+    await key('?');
+    await flush();
+    expect(context()!.dataset.contextKind).toBe('browser');
+    expect(context()!.textContent).toContain('[s]');
+    await key('Escape', context()!);
+    await flush();
+    await flushFrame();
+    expect(context()).toBeNull();
+
+    act(() => container.querySelector('[data-pane-header-for="surface:web"]')!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })));
+    await flush();
+    expect(context()!.dataset.contextKind).toBe('browser');
+    expect(context()!.textContent).not.toContain('[s]');
+    await act(async () => context()!.querySelector<HTMLButtonElement>('[aria-label="Open in iframe embed"]')!.click());
+    await flush();
+    await flushFrame();
+    expect(getAgentBrowserScreenController('surface:web')?.snapshot().renderMode).toBe('iframe');
+    expect(pane.of('close')).toEqual([['close', 'surface:web']]);
+    expect(context()).toBeNull();
+  });
+
+  it('destroys a pane webview with its Surface on a kill', async () => {
+    const pane = installPaneWebview(fake);
+    await act(async () => root.render(<Wall restoredLathLayout={webviewLayout('webview')} initialMode="command" />));
+    await flush();
+
+    expect((await dispatchKill('surface:web'))?.ok).toBe(true);
+    expect(pane.of('close')).toEqual([['close', 'surface:web']]);
+  });
+
+  it('opens a pane webview\'s new-window target as a pane webview', async () => {
+    const pane = installPaneWebview(fake);
+    await act(async () => root.render(<Wall restoredLathLayout={webviewLayout('webview')} initialMode="command" />));
+    await flush();
+
+    act(() => pane.emit({ id: 'surface:web', kind: 'open-window', url: 'https://example.com/popup' }));
+    const open = [...container.querySelectorAll('button')].find((button) => button.textContent === 'Open in new pane')!;
+    await act(async () => { open.click(); });
+    await flush();
+    expect(leafIds()).toHaveLength(2);
+    expect(pane.of('open').at(-1)).toEqual(['open', expect.not.stringMatching(/^surface:web$/), 'https://example.com/popup']);
+  });
+
+  /** One control request, its response. */
+  const controlRequest = async (method: string, params: Record<string, unknown>) => {
+    let response: { ok: boolean; error?: string; result?: Record<string, unknown> } | undefined;
+    await act(async () => {
+      window.dispatchEvent(new CustomEvent('dormouse:control-request', {
+        detail: { method, params, respond: (r: typeof response) => { response = r; } },
+      }));
+    });
+    await flush();
+    return response;
+  };
+
+  it('opens dor webview as a webview Surface, which dor lists as webview and neither drives nor sizes', async () => {
+    const pane = installPaneWebview(fake);
+    await act(async () => root.render(<Wall initialPaneIds={['surface:a']} initialMode="command" />));
+    await flush();
+
+    const opened = await controlRequest(SURFACE_CONTROL_METHODS.webview, { url: 'https://example.com/login', focus: false });
+    expect(opened).toMatchObject({ ok: true, result: { status: 'created', url: 'https://example.com/login', minimized: false } });
+    const id = opened!.result!.surfaceId as string;
+    expect(pane.of('open').at(-1)).toEqual(['open', id, 'https://example.com/login']);
+
+    const listed = await controlRequest(SURFACE_CONTROL_METHODS.list, {});
+    expect((listed!.result!.surfaces as Array<{ id: string }>).find((surface) => surface.id === id))
+      .toMatchObject({ kind: 'browser', renderMode: 'webview' });
+
+    const refusal = (provider: string) => `surface '${id}' is not ${provider} rendered (render_mode: webview) — a webview cannot be driven; open its page with dor agent-browser open https://example.com/login`;
+    expect(await dispatchResolveBrowser(id)).toEqual({ ok: false, error: refusal('agent-browser') });
+    expect(await controlRequest(SURFACE_CONTROL_METHODS.browserViewport, { provider: 'playwright', surface: id }))
+      .toEqual({ ok: false, error: refusal('playwright') });
+  });
+
+  it('refuses dor webview before any pane opens where the host has no pane webviews, naming what shows the page', async () => {
+    await act(async () => root.render(<Wall initialPaneIds={['surface:a']} initialMode="command" />));
+    await flush();
+
+    expect(await controlRequest(SURFACE_CONTROL_METHODS.webview, { url: 'http://localhost:5173/' }))
+      .toEqual({ ok: false, error: 'this host has no webview panes — open it with dor iframe http://localhost:5173/' });
+    expect(await controlRequest(SURFACE_CONTROL_METHODS.webview, { url: 'https://example.com/' }))
+      .toEqual({ ok: false, error: 'this host has no webview panes — open it with dor agent-browser open https://example.com/' });
+    installPaneWebview(fake);
+    expect(await controlRequest(SURFACE_CONTROL_METHODS.webview, { url: 'javascript:alert(1)' }))
+      .toEqual({ ok: false, error: 'url must be an http:// or https:// URL' });
+    expect(leafIds()).toEqual(['surface:a']);
+  });
+
+  it('opens every new tab from an iframe as a pane webview where the host has them', async () => {
+    const { requests } = hostBrowsers();
+    const pane = installPaneWebview(fake);
+    (fake as PlatformAdapter).createIframeProxyUrl = vi.fn(async () => ({ ok: true as const, url: 'http://127.0.0.1:61234/' }));
+    const untouchedSpy = vi.spyOn(terminalRegistry, 'isUntouched').mockReturnValue(false);
+    try {
+      await act(async () => root.render(<Wall initialPaneIds={['surface:a']} initialMode="command" />));
+      await flush();
+      await dispatchIframe('http://localhost:5173/');
+      const before = leafIds();
+      await act(async () => {
+        window.dispatchEvent(new MessageEvent('message', { origin: 'http://127.0.0.1:61234', data: { __dormouse: 'open-window', url: 'https://accounts.example/login' } }));
+      });
+      const button = Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find((b) => b.textContent === 'Open in webview')!;
+      await act(async () => { button.click(); });
+      await flush();
+
+      const [tab] = leafIds().filter((id) => !before.includes(id));
+      expect(pane.of('open').at(-1)).toEqual(['open', tab, 'https://accounts.example/login']);
+      expect(requests('launch')).toEqual([]);
+
+      // An http:// page the iframe could frame opens in a webview too.
+      const withTab = leafIds();
+      await act(async () => {
+        window.dispatchEvent(new MessageEvent('message', { origin: 'http://127.0.0.1:61234', data: { __dormouse: 'open-window', url: 'http://127.0.0.1:61234/docs' } }));
+      });
+      const newPane = Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find((b) => b.textContent === 'Open in new pane')!;
+      // No advice to use another renderer: the tab opens in a webview.
+      expect(container.textContent).not.toContain('work better in');
+      await act(async () => { newPane.click(); });
+      await flush();
+      const [docs] = leafIds().filter((id) => !withTab.includes(id));
+      expect(pane.of('open').at(-1)).toEqual(['open', docs, 'http://localhost:5173/docs']);
+    } finally {
+      untouchedSpy.mockRestore();
+    }
+  });
+
   it('answers dor with the same id after an iframe → agent-browser swap', async () => {
     const untouchedSpy = vi.spyOn(terminalRegistry, 'isUntouched').mockReturnValue(false);
     hostBrowsers({ launch: async () => ({ ok: true, session: 'surface:swapped', stream: 4321 }) });
@@ -1827,13 +2070,13 @@ describe('Wall on the Lath engine', () => {
       expect(container.querySelector(`[data-door-id="${iframeId}"]`)).not.toBeNull();
 
       await act(async () => {
-        resolveOpen({ ok: true, session: 'dormouse.1.gui-minimized', stream: 4321, binaryPath: '/usr/bin/agent-browser' });
+        resolveOpen({ ok: true, session: 'dormouse_1_gui-minimized', stream: 4321, binaryPath: '/usr/bin/agent-browser' });
         await openResult;
       });
       await flush();
 
-      expect(await dispatchResolveBrowser(iframeId)).toMatchObject({ ok: true, result: { binding: { session: 'dormouse.1.gui-minimized' }, fresh: false } });
-      expect(requests('close').filter((request) => request.binding.session === 'dormouse.1.gui-minimized')).toEqual([]);
+      expect(await dispatchResolveBrowser(iframeId)).toMatchObject({ ok: true, result: { binding: { session: 'dormouse_1_gui-minimized' }, fresh: false } });
+      expect(requests('close').filter((request) => request.binding.session === 'dormouse_1_gui-minimized')).toEqual([]);
     } finally {
       untouchedSpy.mockRestore();
     }
@@ -2045,7 +2288,7 @@ describe('Wall on the Lath engine', () => {
       await act(async () => { controller()?.actions.setRenderMode?.('playwright-screencast'); });
       await flush();
       expect(requests('launch')).toEqual([expect.objectContaining({
-        provider: 'playwright', binding: { session: 'dormouse.1.tool.surface-tool-a', cwd: '/repo' }, op: 'launch', url: 'http://localhost:6006/', headed: false,
+        provider: 'playwright', binding: { session: 'dormouse_1_tool-surface-tool-a', cwd: '/repo' }, op: 'launch', url: 'http://localhost:6006/', headed: false,
       })]);
     } finally {
       offered.mockRestore();
@@ -2082,7 +2325,7 @@ describe('Wall on the Lath engine', () => {
       await act(async () => { getAgentBrowserScreenController('surface:tool-a')?.actions.setRenderMode?.('agent-browser-screencast'); });
       await flush();
       expect(requests('launch')).toEqual([expect.objectContaining({
-        provider: 'agent-browser', binding: { session: 'dormouse.1.tool.surface-tool-a', cwd: '/repo' }, op: 'launch', url: 'http://localhost:6006/', headed: false,
+        provider: 'agent-browser', binding: { session: 'dormouse_1_tool-surface-tool-a', cwd: '/repo' }, op: 'launch', url: 'http://localhost:6006/', headed: false,
       })]);
       expect(getAgentBrowserScreenController('surface:tool-a')?.snapshot().renderMode).toBe('iframe');
     } finally {
@@ -2098,7 +2341,7 @@ describe('Wall on the Lath engine', () => {
     const { requests } = hostBrowsers({
       launch: async (request) => request.provider === 'playwright'
         ? { ok: true, session: 'gui-pw', stream: 4322 }
-        : { ok: true, session: 'dormouse.1.gui-a1b2c3', stream: 4321 },
+        : { ok: true, session: 'dormouse_1_gui-a1b2c3', stream: 4321 },
     });
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
@@ -2150,10 +2393,10 @@ describe('Wall on the Lath engine', () => {
 
       // An ab-rendered surface bound to a GUI-minted session — the name no
       // `--key` can produce, which is the point of addressing by handle.
-      const abId = await dispatchAgentBrowser({ session: 'dormouse.1.gui-a1b2c3', surface: 'surface:a' });
+      const abId = await dispatchAgentBrowser({ session: 'dormouse_1_gui-a1b2c3', surface: 'surface:a' });
       const iframeId = (await dispatchIframe('http://localhost:5173/')).id;
 
-      expect(await dispatchResolveBrowser(abId)).toMatchObject({ ok: true, result: { binding: { session: 'dormouse.1.gui-a1b2c3' }, fresh: false, headed: false } });
+      expect(await dispatchResolveBrowser(abId)).toMatchObject({ ok: true, result: { binding: { session: 'dormouse_1_gui-a1b2c3' }, fresh: false, headed: false } });
       // A parked ab surface keeps its daemon session, so a minimized target resolves.
       await act(async () => {
         container.querySelector<HTMLButtonElement>(`[data-lath-leaf="${abId}"] [aria-label="Minimize"]`)!.click();
@@ -2177,19 +2420,19 @@ describe('Wall on the Lath engine', () => {
       // mints a scope of its own: two webviews' `--key default` are two
       // browsers, and a Wall mounted afresh is another scope again.
       const keyed = await dispatchResolveAgentBrowserKey('storybook') as { ok: boolean; result: { binding: { session: string } } };
-      expect(keyed.result.binding.session).toMatch(/^dormouse\.w[0-9a-f]{8}\.storybook$/);
+      expect(keyed.result.binding.session).toMatch(/^dormouse_w[0-9a-f]{8}_storybook$/);
       expect(await dispatchResolveAgentBrowserKey('storybook')).toEqual(keyed);
       await act(async () => {
         root.render(<Wall key="remounted" initialPaneIds={['surface:a']} initialMode="command" />);
       });
       await flush();
       const remounted = await dispatchResolveAgentBrowserKey('storybook') as { ok: boolean; result: { binding: { session: string } } };
-      expect(remounted.result.binding.session).toMatch(/^dormouse\.w[0-9a-f]{8}\.storybook$/);
+      expect(remounted.result.binding.session).toMatch(/^dormouse_w[0-9a-f]{8}_storybook$/);
       expect(remounted.result.binding.session).not.toBe(keyed.result.binding.session);
 
       // A key a Surface holds keeps the session it was bound to — a pane saved
       // under the old bare-Wall name included — through the merged pair.
-      await dispatchAgentBrowser({ key: 'app', session: 'dormouse.1.app', surface: 'surface:a' });
+      await dispatchAgentBrowser({ key: 'app', session: 'dormouse_1_app', surface: 'surface:a' });
       let resolved: unknown;
       await act(async () => {
         window.dispatchEvent(new CustomEvent('dormouse:control-request', {
@@ -2201,7 +2444,7 @@ describe('Wall on the Lath engine', () => {
         }));
       });
       await flush();
-      expect(resolved).toEqual({ ok: true, result: { binding: { session: 'dormouse.1.app' }, fresh: false, headed: false } });
+      expect(resolved).toEqual({ ok: true, result: { binding: { session: 'dormouse_1_app' }, fresh: false, headed: false } });
     } finally {
       untouchedSpy.mockRestore();
     }
@@ -2743,8 +2986,9 @@ describe('Wall on the Lath engine', () => {
       // drops it: reconnect.test.ts), and it ends with the run.
       const lath = engine.mock.results[0].value as lathWallEngine.LathWallEngine;
       expect(lath.getMeta(toolId!)?.params?.toolSharesCallerShell).toBe(status === 'takeover' ? true : undefined);
-      // Either placement keeps the user file that declared the Tool.
+      // Either placement keeps the user file that declared the Tool, and the caller's directory.
       expect(lath.getMeta(toolId!)?.params?.toolOrigin).toEqual({ file: '/config/dormouse.yml' });
+      expect(lath.getMeta(toolId!)?.params?.toolLaunch).toEqual({ cwd: '/repo' });
       if (status === 'takeover') {
         await act(async () => window.dispatchEvent(new Event('pagehide')));
         await flush();
@@ -2777,6 +3021,8 @@ describe('Wall on the Lath engine', () => {
       projectRoot: '/repo', path: '/repo/dormouse.yml', name: 'file',
       run: ['dor', '__view-file', target], key: [target],
       render: 'iframe' as const, port: 'announced' as const, warnings: [],
+      // As an import answers: the user file importing it, and its name in `path`.
+      ...(request.op !== 'open' && request.global ? { entry: 'viewer', importedBy: '/config/dormouse.yml' } : {}),
     }));
     Object.assign(fake, { toolControl });
     const ids: string[] = [];
@@ -2816,7 +3062,7 @@ describe('Wall on the Lath engine', () => {
         return [row.toolName, row.toolScope, row.toolOrigin];
       })).toEqual([
         ['file', 'project', { file: '/repo/dormouse.yml' }],
-        ['file', 'user', { file: '/repo/dormouse.yml' }],
+        ['file', 'user', { file: '/repo/dormouse.yml', entry: 'viewer', importedBy: '/config/dormouse.yml' }],
         ['file', 'builtin', undefined],
       ]);
       expect(listed.find(surface => surface.id === 'surface:a')).not.toHaveProperty('toolName');
@@ -2887,8 +3133,8 @@ describe('Wall on the Lath engine', () => {
       expect(container.querySelector(`[data-session-id="${id}"]`)).not.toBeNull();
       expect(container.querySelector('[role="alert"]')).toBeNull();
       expect(pendingShellOpts.get(id!)?.command).toBe('view /repo/file.md');
-      expect((engine.mock.results[0].value as lathWallEngine.LathWallEngine).getMeta(id!)?.params?.toolOrigin)
-        .toEqual({ file: '/repo/dormouse.yml' });
+      expect((engine.mock.results[0].value as lathWallEngine.LathWallEngine).getMeta(id!)?.params).toMatchObject({
+        toolOrigin: { file: '/repo/dormouse.yml' }, toolLaunch: { cwd: '/repo', args: ['file.md'] } });
       act(() => {
         terminalRegistry.seedTerminalManualCwd(id!, '/repo');
         reportRunning(id!, 'view /repo/file.md');
@@ -4875,7 +5121,8 @@ describe('Wall on the Lath engine', () => {
     expect(getWallHandle(DEFAULT_WORKSPACE_ID)).toBeNull();
   });
 
-  /** docs/specs/layout.md -> "Workspace tabs": what a tab's TODO pill does, and
+  /** docs/specs/layout.md -> "Workspace tabs": what a tab's TODO pill (and
+   *  blocked mark) does, and
    *  the destination its tooltip names before each click. */
   it('enters each TODO member in turn as a click on it would, reattaching a Door, never clearing a TODO', async () => {
     const onEvent = vi.fn();
@@ -4904,7 +5151,7 @@ describe('Wall on the Lath engine', () => {
     />));
     await flush();
     const handle = getWallHandle(DEFAULT_WORKSPACE_ID)!;
-    expect(handle.peekNextTodo()).toBeNull();
+    expect(handle.peekNextMember('todo')).toBeNull();
     expect(handle.surfaceIds()).toEqual(['surface:a', 'surface:b', 'surface:browser-a', 'surface:door-a']);
     setTerminalActivity('surface:b', { todo: true });
     setTerminalActivity('surface:door-a', { todo: true });
@@ -4922,9 +5169,9 @@ describe('Wall on the Lath engine', () => {
       const focus = vi.spyOn(terminalRegistry, 'focusSession');
       const last = (type: string) => onEvent.mock.calls.filter(([event]) => event.type === type).at(-1)?.[0];
       const selection = () => last('selectionChange');
-      const next = async () => {
+      const next = async (kind: NextMemberKind = 'todo') => {
         let found: string | null = null;
-        await act(async () => { found = handle.enterNextTodo(); });
+        await act(async () => { found = handle.enterNextMember(kind); });
         await flush();
         await flushFrame();
         return found;
@@ -4938,19 +5185,19 @@ describe('Wall on the Lath engine', () => {
       };
 
       // The peek names what the click then enters, as its header or Door shows it.
-      expect(handle.peekNextTodo()).toBe('deploy watcher');
+      expect(handle.peekNextMember('todo')).toBe('deploy watcher');
       expect(container.querySelector('[data-pane-title-for="surface:b"]')!.textContent).toContain('deploy watcher');
       expect(await next()).toBe('surface:b');
       entered('surface:b');
       expect(container.querySelector('[data-session-id="surface:b"][data-focused="true"]')).not.toBeNull();
       // From a passthrough pane the next is the one after it.
-      expect(handle.peekNextTodo()).toBe('example.com');
+      expect(handle.peekNextMember('todo')).toBe('example.com');
       expect(await next()).toBe('surface:browser-a');
       // Its acknowledgement has no host entry to reach: the TODO stays.
       entered('surface:browser-a');
       // A Door is reattached into passthrough, as its click does.
       // An idle terminal is `<idle>` on screen, so in the tooltip too.
-      expect(handle.peekNextTodo()).toBe('<idle>');
+      expect(handle.peekNextMember('todo')).toBe('<idle>');
       expect(container.querySelector('[data-door-id="surface:door-a"]')!.textContent).toContain('<idle>');
       expect(await next()).toBe('surface:door-a');
       entered('surface:door-a');
@@ -4971,12 +5218,18 @@ describe('Wall on the Lath engine', () => {
       terminalRegistry.clearLocalSurfaceActivity('surface:browser-a');
       const before = onEvent.mock.calls.length;
       acknowledge.mockClear();
-      expect(handle.peekNextTodo()).toBeNull();
+      expect(handle.peekNextMember('todo')).toBeNull();
       expect(await next()).toBeNull();
       expect(onEvent.mock.calls.slice(before)).toEqual([]);
       expect(acknowledge).not.toHaveBeenCalled();
+
+      // The blocked mark's kind: a blocked member, entered the same way.
+      setTerminalActivity('surface:a', { phase: 'blocked' });
+      expect(await next('blocked')).toBe('surface:a');
+      entered('surface:a');
     } finally {
       terminalRegistry.clearLocalSurfaceActivity('surface:browser-a');
+      resetTerminalPaneState('surface:a');
       resetTerminalPaneState('surface:b');
     }
   });
@@ -4992,7 +5245,7 @@ describe('Wall on the Lath engine', () => {
         window.dispatchEvent(new CustomEvent('dormouse:control-request', {
           detail: {
             method: SURFACE_CONTROL_METHODS.browser,
-            params: { provider: 'playwright', session: 'dormouse.pw.abc', cwd: '/tmp/project' },
+            params: { provider: 'playwright', session: 'dormouse_pw_abc', cwd: '/tmp/project' },
             respond: (r: typeof created) => { created = r; },
           },
         }));
@@ -5004,7 +5257,7 @@ describe('Wall on the Lath engine', () => {
         error: `surface '${pwId}' is not agent-browser rendered (render_mode: playwright-screencast) — drive it with dor playwright --surface ${pwId}`,
       });
 
-      const abId = await dispatchAgentBrowser({ session: 'dormouse.1.default', wsPort: 4321 });
+      const abId = await dispatchAgentBrowser({ session: 'dormouse_1_default', wsPort: 4321 });
       let resolved: unknown;
       await act(async () => {
         window.dispatchEvent(new CustomEvent('dormouse:control-request', {
@@ -5025,7 +5278,7 @@ describe('Wall on the Lath engine', () => {
     }
   });
 
-  it('refuses an https:// surface.iframe on a host that proxies, naming dor agent-browser open', async () => {
+  it('refuses an https:// surface.iframe on a host that proxies, naming dor webview where the host has it, else dor agent-browser open', async () => {
     const respond = async (url: string) => {
       let response: { ok: boolean; error?: string } | undefined;
       await act(async () => {
@@ -5047,6 +5300,12 @@ describe('Wall on the Lath engine', () => {
       error: 'the embedded view frames http:// pages only — open it with dor agent-browser open https://example.com/',
     });
     expect((await respond('http://localhost:5173/'))?.ok).toBe(true);
+    // A host with pane webviews names the command that shows it to a human.
+    installPaneWebview(fake);
+    expect(await respond('https://example.com/')).toEqual({
+      ok: false,
+      error: 'the embedded view frames http:// pages only — open it with dor webview https://example.com/',
+    });
   });
 
   it('opens a new https:// tab from an iframe as an agent-browser pane bound to its launch', async () => {
@@ -5076,9 +5335,9 @@ describe('Wall on the Lath engine', () => {
       })]);
       // The pane is there at once; `dor agent-browser --surface` has nothing to drive until the launch names it.
       expect(await dispatchResolveBrowser(tab)).toMatchObject({ ok: false });
-      await act(async () => { launches[0]({ ok: true, session: 'dormouse.1.gui-abc', stream: 4321 }); });
+      await act(async () => { launches[0]({ ok: true, session: 'dormouse_1_gui-abc', stream: 4321 }); });
       await flush();
-      expect(await dispatchResolveBrowser(tab)).toMatchObject({ ok: true, result: { binding: { session: 'dormouse.1.gui-abc' } } });
+      expect(await dispatchResolveBrowser(tab)).toMatchObject({ ok: true, result: { binding: { session: 'dormouse_1_gui-abc' } } });
 
       // Nor can it be swapped back into an iframe that would refuse it.
       const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -5607,6 +5866,7 @@ it('labels the properties\' keys for `?` only, and takes `!` into the aux termin
     await flushFrame();
   };
   const modes = () => onEvent.mock.calls.filter(([event]) => event.type === 'modeChange').map(([event]) => event.mode);
+  const opens = () => onEvent.mock.calls.filter(([event]) => event.type === 'contextOpen').map(([event]) => event);
 
   await key({ key: '?' });
   await flush();
@@ -5625,6 +5885,12 @@ it('labels the properties\' keys for `?` only, and takes `!` into the aux termin
   await flush();
   await flushFrame();
   expect(context()!.dataset.contextMode).toBe('aux');
+  // Each opening tells the embedder, in the mode it opened on.
+  expect(opens()).toEqual([
+    { type: 'contextOpen', id: 'surface:keys', mode: 'properties' },
+    { type: 'contextOpen', id: 'surface:keys', mode: 'properties' },
+    { type: 'contextOpen', id: 'surface:keys', mode: 'aux' },
+  ]);
   // The aux terminal takes the keyboard, which is passthrough; the source takes none.
   expect(focus).toHaveBeenCalledWith('surface:keys-aux', true);
   const terminal = context()!.querySelector('[data-aux-terminal]')!;
@@ -5850,12 +6116,13 @@ describe('a $TARGET Tool launched by name, through the real Tool host', () => {
     expect(toolSemanticName(params)).toBe('x.md');
     expect((fake.getState() as PersistedSession).panes.find(pane => pane.id === named.surfaceId)?.tool?.target).toBe(target);
 
-    // The same Tool and file opened is the same Surface, and a fresh one has the same identity.
+    // The same Tool and file opened is the same Surface, and a fresh one has the same identity, but for what its caller passed.
     expect(await launch({ file: 'x.md', tool: 'md' })).toMatchObject({ status: 'existing', surfaceId: named.surfaceId });
     const opened = await launch({ file: 'x.md', tool: 'md', fresh: true });
     expect(opened.status).toBe('created');
     started(opened.surfaceId, opened.command);
-    expect(identityOf(await savedParams(opened.surfaceId))).toEqual(identityOf(params));
+    expect(params.toolLaunch).toEqual({ cwd: dir, args: ['./x.md'] });
+    expect(identityOf(await savedParams(opened.surfaceId))).toEqual({ ...identityOf(params), toolLaunch: { cwd: dir } });
   });
 
   it('records the target of a project Tool approved after its launch', async () => {

@@ -3,7 +3,6 @@ import type { AlertStateDetail } from './platform/types';
 import { applyAlertSettingsFromHost, publishAlertSettings } from './alert-settings';
 import { toPersistedAlertState, type PersistedAlertState, type PersistedPane } from './session-types';
 import { getPlatform } from './platform';
-import { applyWatchedCommandsFromHost, publishWatchedCommands } from './watched-commands';
 import { registry } from './terminal-store';
 
 export type ActivityState = AlertState;
@@ -127,12 +126,10 @@ function handleAlertState({ id, ...state }: AlertStateDetail): void {
 export function initAlertStateReceiver(): void {
   const platform = getPlatform();
   platform.onAlertState(handleAlertState);
-  platform.onWatchedCommands(applyWatchedCommandsFromHost);
   platform.onAlertSettings(applyAlertSettingsFromHost);
-  // The host cannot read renderer localStorage. Offer our persisted copies as
-  // its startup seed after installing the canonical-snapshot listeners, so a
+  // The host cannot read renderer localStorage. Offer our persisted copy as
+  // its startup seed after installing the canonical-snapshot listener, so a
   // second VS Code webview is corrected rather than replacing shared state.
-  publishWatchedCommands();
   publishAlertSettings();
 }
 

@@ -24,7 +24,7 @@ A Pane holds one primary Surface today; aux terminals share its Pane ([Container
 |---|---|---|
 | `terminal` | — | a PTY + xterm.js instance — a **Session** |
 | `tool` | — | a PTY and an optional browser on the same Session |
-| `browser` | `iframe`, `agent-browser-screencast`, `agent-browser-popout`, `playwright-screencast`, `playwright-popout` | an iframe proxy grant, or an automation-provider session (`docs/specs/dor-browser.md`) |
+| `browser` | `iframe`, `webview`, `agent-browser-screencast`, `agent-browser-popout`, `playwright-screencast`, `playwright-popout` | an iframe proxy grant, a pane webview (`docs/specs/webview-pane.md`), or an automation-provider session (`docs/specs/dor-browser.md`) |
 
 **For a browser Surface `renderMode` is canonical**; the CLI `render_mode` is derived from it and never stored.
 
@@ -45,7 +45,7 @@ A Session runs all six axes ([Layers](#layers)); a browser Surface participates 
 | **View** | full — all four states apply |
 | **Activity** | **TODO only** — user-flagged; never reaches `ALERT_RINGING` (no BEL/OSC source) |
 | **Snapshot** | `surfaceType` + render params, plus the alert blob's `todo` |
-| **Process** | none — lifetime is the agent-browser session or proxy grant, keyed outside the Pane id |
+| **Process** | none — lifetime is the agent-browser session or proxy grant, keyed outside the Pane id, or the pane webview |
 | **Registry** | none — DOM is LathHost's leaf div (never re-parented); focus via a lightweight handle |
 | **Link** | none — rebuilt from persisted params, not replayed |
 
@@ -59,7 +59,7 @@ Window ⊃ Workspace ⊃ Pane ⊃ Surface  (terminal = Session | browser)
 
 ## Containers
 
-**Must keep an aux terminal as a Surface in its source's Pane**, with a stable Session id and explicit parent association. It has no independent Lath leaf, targetable id, or alerting until promotion; `docs/specs/terminal-context.md` owns its lifetime. A shown aux terminal is `Paned` within the source body; a closed context leaves it `Hidden` and DOM-parked (`Mounted`).
+**Must keep an aux terminal as a Surface in its source's Pane**, with a stable Session id and explicit parent association. It has no independent Lath leaf, targetable id, or alerting until promotion; `docs/specs/terminal-context.md` owns its lifetime. A shown aux terminal is `Paned` within the source body; a closed context, or one showing properties, leaves it `Hidden` and DOM-parked (`Mounted`).
 
 Workspace and Window are containers, not Session layers — they group Surfaces rather than describing one Surface's state (containment is I7).
 
@@ -162,9 +162,9 @@ A **Session** is the tuple of its `SessionId` plus one state per layer (I1).
 
 ### Activity
 
-Transition rules in `docs/specs/alert.md`; the union is `SessionStatus` in `lib/src/lib/alert-manager.ts` (its quiesce half in `quiesce-detector.ts`):
+Transition rules in `docs/specs/alert.md`; the union is `SessionStatus` in `lib/src/lib/alert-manager.ts`:
 
-`WATCHING_DISABLED` · `NOTHING_TO_SHOW` · `MIGHT_BE_BUSY` · `BUSY` · `OSC_NOTIF_BUSY` · `COMMAND_EXIT_ARMED` · `MIGHT_NEED_ATTENTION` · `ALERT_RINGING`
+`ALERT_RINGING` · `COMMAND_EXIT_ARMED` · `IDLE`
 
 **Only terminal Sessions run this machine** ([Panes and Surfaces](#panes-and-surfaces)).
 
@@ -258,7 +258,7 @@ Use glossary names instead. A left-column term retains meaning only where noted.
 | **reconnect** | Retired: live-PTY case → **resume**; cold start → **restore**. |
 | **restore** | Keeps its cold-start rehydrate meaning. Never for Door→Pane (**reattach**), a closed Surface's rebuild (**reopen**), or alert-manager seeding (**seed**). |
 | **attach** | Retired at the DOM layer (`attachTerminal`) → **mount**; user-level **reattach** (Door→Pane) keeps the `re-` prefix. |
-| **session** | The durable identity of a **terminal Surface**. Never for the Activity projection (`ActivityState`, not `SessionUiState`), nor for a browser provider's lowercase `session` string (`dormouse.<scope>.<key>`) — not a Dormouse durable unit. |
+| **session** | The durable identity of a **terminal Surface**. Never for the Activity projection (`ActivityState`, not `SessionUiState`), nor for a browser provider's lowercase `session` string (`dormouse_<scope>_<key>`) — not a Dormouse durable unit. |
 | **terminal** | Keeps its meaning for the `xterm.Terminal` instance; prose meaning "the whole thing" is **Session**. |
 | **surface** | Not retired. **Session** names only the terminal kind; **Surface** covers both. |
 | **panel / pane / leaf** | Prefer **pane** for the layout slot; **leaf** is Lath's tree node for it (1:1). "panel" survives only in React component names (`TerminalPanel`, `BrowserPanel`, `IframePanel`, `AgentBrowserPanel`). |

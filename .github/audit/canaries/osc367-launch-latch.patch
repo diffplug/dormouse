@@ -50,15 +50,15 @@ index 71fa3846d..d38e1de06 100644
 -    }
 -  });
 -
-   it('passes every other event through in order', () => {
-     const { latch } = pty();
-     const parser = new TerminalProtocolParser();
+   it('retains only the live launched run’s save endpoint, stable through a re-announcement', () => {
+     const { latch, admitted } = pty();
+     const serve = serveSequence({ port: 8000, save: '/save' });
 diff --git a/lib/src/lib/tool-launch-latch.ts b/lib/src/lib/tool-launch-latch.ts
 index e4df26691..f5e8db9d9 100644
 --- a/lib/src/lib/tool-launch-latch.ts
 +++ b/lib/src/lib/tool-launch-latch.ts
 @@ -5,16 +5,12 @@ import type { TerminalProtocolEvent } from './terminal-protocol';
-  * Which of a PTY's OSC 367 `open` requests its owner forwards
+  * Which OSC 367 opens and save offers the PTY owner admits
   * (`docs/specs/dor-tool.md` -> OSC 367): only those made during the run the
   * host itself launched there. Dormouse arms it as it types a command line into
 - * the PTY (`WritePtyOptions.launch`); the next command start is that run if the
@@ -79,13 +79,13 @@ index e4df26691..f5e8db9d9 100644
    /** The line the shell staged for its next start (`OSC 633;E`). */
    #line: string | null = null;
 @@ -40,7 +36,6 @@ export class ToolLaunchLatch {
-           break;
          case 'commandStart':
+           this.#saveEndpoint = null;
            this.#running = this.#launched !== null && isReportedCommandLine(this.#line, this.#launched);
 -          this.#launched = null;
            this.#line = null;
            break;
-         case 'commandFinish':
+         // The prompt the typed line was waiting on can still be drawing, so a
 diff --git a/vscode-ext/test/message-router.test.ts b/vscode-ext/test/message-router.test.ts
 index b42643f2d..35243095d 100644
 --- a/vscode-ext/test/message-router.test.ts

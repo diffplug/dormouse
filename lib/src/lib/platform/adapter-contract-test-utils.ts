@@ -122,8 +122,11 @@ const MEMBERS = {
   browser: ['-VTH-', FAIL('browser')],
   createIframeProxyUrl: ['-VTH-', FAIL('createIframeProxyUrl')],
   releaseIframeProxy: ['-VTH-', 'iframe-lease-order.test.ts'],
+  // Standalone once `pane_webview_supported` says so; the fake when a test installs one.
+  paneWebview: ['f-t--', 'tauri-adapter.test.ts "pane webview"; WebviewPanel.test.tsx'],
   toolControl: ['-VTH-', FAIL('toolControl')],
   reapsTools: ['-VTH-', 'unpinned'],
+  saveTool: ['-VTH-', FAIL('saveTool')],
   gitInfo: ['--TH-', FAIL('gitInfo')],
   onPtyData: ['FVTHR', ['pair', 'ack-unclaimed', 'ack-parsed']],
   offPtyData: ['FVTHR', ['pair']],
@@ -141,8 +144,6 @@ const MEMBERS = {
   onRequestSessionFlush: ['FVTHR', 'tauri-adapter.test.ts "fans a requestId out to handlers"'],
   offRequestSessionFlush: ['FVTHR', 'tauri-adapter.test.ts "stops fanning out to a removed handler"'],
   notifySessionFlushComplete: ['FVTHR', 'tauri-adapter.test.ts "fans a requestId out to handlers"'],
-  alertSetWatchedCommands: ['FVTHR', ALERT_VERB],
-  alertSetCommandWatched: ['FVTHR', ALERT_VERB],
   alertPublishSettings: ['FVTHR', ALERT_VERB],
   alertDismiss: ['FVTHR', ALERT_VERB],
   alertEngagement: ['FVTHR', ALERT_VERB],
@@ -153,7 +154,6 @@ const MEMBERS = {
   alertSilenceRun: ['FVTH-', ALERT_VERB],
   alertAwait: ['FVTHR', ALERT_VERB],
   onAlertState: ['FVTHR', ['replay']],
-  onWatchedCommands: ['FVTHR', 'alert-client.test.ts'],
   onAlertSettings: ['FVTHR', 'alert-client.test.ts'],
   onAlertSpeak: ['FVTHR', 'alert-client.test.ts'],
   saveState: ['FVTHR', ['state']],
@@ -183,6 +183,7 @@ const FAILURES = {
   browser: { call: (a) => a.browser!({ provider: 'agent-browser', binding: {}, op: 'diagnostics' }), expect: { value: { ok: false, error: expect.any(String) } } },
   createIframeProxyUrl: { call: (a) => a.createIframeProxyUrl!('http://127.0.0.1:5173/'), expect: { value: { ok: false, reason: 'unreachable', detail: expect.any(String) } } },
   gitInfo: { call: (a) => a.gitInfo!(['/repo']), expect: { rejected: 'error' } },
+  saveTool: { call: (a) => a.saveTool!({ id: 'p', port: 5173, path: '/save' }), expect: { value: { saved: false, error: expect.any(String) } } },
   writeClipboardText: { call: (a) => a.writeClipboardText!('copied'), expect: { rejected: 'error' } },
   readClipboardText: { call: (a) => a.readClipboardText!(), expect: { value: null } },
   readClipboardFilePaths: { call: (a) => a.readClipboardFilePaths(), expect: { value: null } },
@@ -445,8 +446,6 @@ const CASES: Record<CaseId, ContractCase> = {
     needs: ['sent'],
     async observe(h) {
       const a = h.adapter;
-      a.alertSetWatchedCommands(['npm']);
-      a.alertSetCommandWatched('make', true);
       a.alertPublishSettings(DEFAULT_ALERT_SETTINGS, { seed: false });
       a.alertDismiss('p');
       a.alertEngagement({ present: true, focusId: 'p' });
@@ -458,7 +457,7 @@ const CASES: Record<CaseId, ContractCase> = {
       a.alertAwait('p', { until: 'exit', timeoutMs: 1000 }).cancel();
       return sentOf(h, 'alert').map(({ command }) => (command as { op: string }).op);
     },
-    expect: ['initializeWatchedCommands', 'setCommandWatched', 'updateSettings', 'dismiss', 'engagement', 'sessions',
+    expect: ['updateSettings', 'dismiss', 'engagement', 'sessions',
       'acknowledge', 'toggleTodo', 'clearTodo', 'silenceRun', 'await', 'awaitCancel'],
   },
   'cwds-shared': {

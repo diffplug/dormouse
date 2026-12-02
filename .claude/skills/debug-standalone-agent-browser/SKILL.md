@@ -103,7 +103,7 @@ agent-browser --session <outer-session> eval '(()=>{var ta=document.querySelecto
 The screencast canvas forwards real pointer events to the nested page, and the nested page viewport is **1:1 with the canvas intrinsic size**, so mapping is just an offset:
 
 1. Get the outer canvas box: `agent-browser --session <outer-session> eval '(()=>{var c=document.querySelector("canvas");var r=c.getBoundingClientRect();return JSON.stringify({x:r.x,y:r.y,iw:c.width,ih:c.height})})()'`
-2. Find the link's center in the **nested** session DOM (the real page): `agent-browser --session dormouse.1.default eval '(()=>{var a=[...document.querySelectorAll("a")].find(x=>/github\.com/i.test(x.href));var r=a.getBoundingClientRect();return JSON.stringify({cx:r.x+r.width/2,cy:r.y+r.height/2})})()'`
+2. Find the link's center in the **nested** session DOM (the real page): `agent-browser --session dormouse_1_default eval '(()=>{var a=[...document.querySelectorAll("a")].find(x=>/github\.com/i.test(x.href));var r=a.getBoundingClientRect();return JSON.stringify({cx:r.x+r.width/2,cy:r.y+r.height/2})})()'`
 3. Outer click point = `canvas.x + nested.cx`, `canvas.y + nested.cy`. Click with move → down → up, and **dwell ~0.1–0.2s between down and up** — a too-fast click on an *idle* (quiet) daemon does not register:
 
 ```sh
@@ -111,7 +111,7 @@ agent-browser --session <outer-session> mouse move <X> <Y>
 agent-browser --session <outer-session> mouse down ; sleep 0.12 ; agent-browser --session <outer-session> mouse up
 ```
 
-Confirm the click landed against the **real** daemon, not just the panel: `agent-browser --session dormouse.1.default tab list`.
+Confirm the click landed against the **real** daemon, not just the panel: `agent-browser --session dormouse_1_default tab list`.
 
 ## Timing Pattern
 
@@ -146,7 +146,7 @@ The high-rate `[ab-panel]` viewer-socket console diagnostics are **off by defaul
 localStorage.setItem('dormouse.flags.abDebugLogs', 'true'); // then reload
 ```
 
-The connection's always-on `debugSnapshot()` ring is unaffected.
+The always-on debug ring that `dor agent-browser dor-diagnostics` prints is unaffected.
 
 In the harness terminal, correlate (with the flag on):
 
@@ -186,8 +186,8 @@ pnpm --filter dormouse-standalone build
 After changing webview/lib code under `lib/src` (e.g. the agent-browser connection, panel, or controller), run from `lib/`:
 
 ```sh
-npx tsc -b                                  # tsconfig.json is a references root: `-p` checks nothing
-npx vitest run src/components/wall          # whole wall suite, or the specific *.test.ts
+pnpm exec tsc -b                            # tsconfig.json is a references root: `-p` checks nothing
+pnpm exec vitest run src/components/wall    # whole wall suite, or the specific *.test.ts
 ```
 
 `lib/src` is served to the standalone app directly via a Vite alias (`dormouse-lib` → `lib/src`), so these changes hot-reload — re-open the outer session to pick them up, no sidecar rebuild needed. (Only host-side code bundled into the sidecar, e.g. `agent-browser-host.ts`, needs a sidecar rebuild + restart.)

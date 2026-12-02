@@ -1,22 +1,23 @@
 /**
  * The desktop playground's stand-in for the built-in viewer processes
  * (docs/specs/tutorial.md -> Playground filesystem): the same pages and routes
- * `dor-tools-builtin/src/{file,folder,error}-viewer.ts` serve, answered from
+ * `dor-tools/suite/src/{file,folder,error}-viewer.ts` serve, answered from
  * the window's in-memory filesystem and reached through the `/playground-fs/`
  * service worker rather than a loopback port.
  */
-import { EDITOR_CSP } from "dor-tools-builtin/editor-page";
+import { EDITOR_CSP } from "@dor-tools/suite/editor-page";
 import {
   editorKind, editorRoutes, imagesRoute, PATH_CHANGED_MESSAGE, STALE_MESSAGE, storePath,
-  type EditorKind, type EditorReply, type EditorRequest, type EditorStore,
-} from "dor-tools-builtin/editor-routes";
-import { ERROR_CSP, errorViewerPage } from "dor-tools-builtin/error-viewer-page";
-import { builtinHandler, editableImageType, fileViewerFormat, VIEW_ERROR_ARGV, viewerTitle } from "dor-tools-builtin/file-viewer-format";
-import { FOLDER_BODY_LIMIT, FOLDER_CSP, folderViewerPage } from "dor-tools-builtin/folder-viewer-page";
-import { imageEditability } from "dor-tools-builtin/image-editability";
-import { IMAGE_CSP, type SizeBound } from "dor-tools-builtin/image-format";
-import { HttpError, mediaType, parseJsonBody, pathSegments, viewerHeaders } from "dor-tools-builtin/viewer-http";
-import { openSequence, stateSequence } from "dor-tools-lib/osc";
+  type EditorKind, type EditorReply, type EditorRequest, type EditorStore, type Reading,
+} from "@dor-tools/suite/editor-routes";
+import { ERROR_CSP, errorViewerPage } from "@dor-tools/suite/error-viewer-page";
+import { builtinHandler, editableImageType, fileViewerFormat, VIEW_ERROR_ARGV, viewerTitle } from "@dor-tools/suite/file-viewer-format";
+import { FOLDER_BODY_LIMIT, FOLDER_CSP, folderViewerPage } from "@dor-tools/suite/folder-viewer-page";
+import { imageEditability } from "@dor-tools/suite/image-editability";
+import { IMAGE_CSP, type SizeBound } from "@dor-tools/suite/image-format";
+import { HOST_SAVE_ROUTE, HttpError, mediaType, parseJsonBody, pathSegments, responseHeaders, savePages, type SavePages } from "@dor-tools/scaffold/shared";
+import { openSequence, parseToolSaveReply, readDehydrated, REHYDRATE_PARAM, stateSequence, toolSaveReply } from "@dor-tools/api/osc";
+import { toolSaveResult, type ToolSaveRequest, type ToolSaveResult } from "dormouse-lib/lib/platform/tool-types";
 import { instrumentHtml } from "dormouse-lib/host/iframe-proxy-rewrite";
 import { bytesOf, parentOf, type FileData, type VirtualFs } from "./vfs";
 
@@ -34,6 +35,8 @@ export interface ViewerRequest {
   contentType: string;
   /** The request body; empty for a GET. A `Blob` crosses to every window by reference. */
   body: Blob;
+  /** Aborts when the page that sent it goes away. */
+  closed?: AbortSignal;
 }
 
 /** The answer the service worker turns into a `Response`. */
@@ -44,15 +47,15 @@ export interface ViewerResponse {
 }
 
 type Viewer = { terminalId: string } & (
-  | { kind: "editor"; editor: EditorKind; root: string; routes: ReturnType<typeof editorRoutes> }
-  | { kind: "folder"; root: string; view?: unknown }
+  | { kind: "editor"; editor: EditorKind; root: string; routes: ReturnType<typeof editorRoutes>; pages: SavePages }
+  | { kind: "folder"; root: string; view?: unknown; served?: boolean }
   | { kind: "error"; target: string; message: string }
 );
 
 const CSP: Record<Viewer["kind"], string> = { editor: EDITOR_CSP, folder: FOLDER_CSP, error: ERROR_CSP };
 
 /** A started viewer: the token its URLs carry, and what `serveSequence` announces. */
-export interface ViewerAnnouncement { token: string; path: string; target: string }
+export interface ViewerAnnouncement { token: string; path: string; save?: string; target: string; reading?: Reading }
 
 type Reply = EditorReply & { status: number };
 const reply = (status: number, body: string | Uint8Array, type: string): Reply => ({ status, body, type });
@@ -112,16 +115,41 @@ export class PlaygroundViewers {
     // The HTML, media, and view-only image routes are not served here.
     if (!editor) return new Error("the playground's file viewer shows only text and the PNG and JPEG files the image editor opens");
     const root = parentOf(target);
+    const pages = savePages((dirty) => this.write(terminalId, stateSequence({ dirty })));
+    // A Markdown page's reading position, which its `dor` run asks for and writes as it stops.
+    const reading = editor === "markdown" ? {} : undefined;
     const routes = editorRoutes({
-      kind: editor, file: storePath(target), name: viewerTitle(target), store: this.store(root),
-      onDirty: (dirty) => this.write(terminalId, stateSequence({ dirty })),
+      kind: editor, file: storePath(target), name: viewerTitle(target), store: this.store(root), pages, reading,
       openLink: (link, disposition) => {
         const path = link.path ? this.fs.resolve(root, link.path) : target;
         if (path === null) throw new HttpError(400, "Invalid document path");
+        if (path === target && disposition === "current" && link.fragment) return false;
         this.write(terminalId, openSequence({ path, disposition, fragment: link.fragment }));
+        return true;
       },
     });
-    return this.add({ terminalId, kind: "editor", editor, root, routes }, "view", target);
+    return { ...this.add({ terminalId, kind: "editor", editor, root, routes, pages }, "view", target), reading };
+  }
+
+  /** The host's save request (`PlatformAdapter.saveTool`) to the editor `id`
+   * announced at `path`, answered in this window as the Node viewer answers it
+   * over HTTP: the path's token names the viewer, which must be that run's. */
+  async hostRequest({ id, path }: ToolSaveRequest): Promise<ToolSaveResult> {
+    // Only the exact path announced matches.
+    const token = path.slice(VIEWER_SCOPE.length).split("/", 1)[0];
+    const viewer = this.viewers.get(token);
+    if (viewer?.kind !== "editor" || viewer.terminalId !== id || path !== `${VIEWER_SCOPE}${token}/${HOST_SAVE_ROUTE}`) {
+      return { saved: false, error: "The Tool no longer offers this save endpoint." };
+    }
+    const reply = await viewer.pages.request();
+    // Through the wire's own reader, so an error is bounded and control-stripped as an HTTP reply's is.
+    return toolSaveResult(parseToolSaveReply(toolSaveReply(reply))!);
+  }
+
+  /** A folder viewer's view as its page last reported it, which its run writes as it stops. */
+  folderView(token: string): unknown {
+    const viewer = this.viewers.get(token);
+    return viewer?.kind === "folder" ? viewer.view : undefined;
   }
 
   close(token: string): void {
@@ -131,7 +159,8 @@ export class PlaygroundViewers {
   private add(viewer: Viewer, page: string, target: string): ViewerAnnouncement {
     const token = crypto.randomUUID();
     this.viewers.set(token, viewer);
-    return { token, path: `${VIEWER_SCOPE}${token}/${page}`, target };
+    const prefix = `${VIEWER_SCOPE}${token}/`;
+    return { token, path: `${prefix}${page}`, ...viewer.kind === "editor" && { save: `${prefix}${HOST_SAVE_ROUTE}` }, target };
   }
 
   /** The answer for one request to `token`'s viewer, or null when this window has none. */
@@ -150,21 +179,21 @@ export class PlaygroundViewers {
     }
     // A Blob copies the bytes once, so a stored file's bytes never leave the window.
     const body = typeof answer.body === "string" ? answer.body : new Blob([answer.body as Uint8Array<ArrayBuffer>]);
-    return { status: answer.status, body, headers: { ...viewerHeaders(CSP[viewer.kind]), "Content-Type": answer.type, ...answer.headers } };
+    return { status: answer.status, body, headers: { ...responseHeaders(CSP[viewer.kind]), "Content-Type": answer.type, ...answer.headers } };
   }
 
   /** The editor's own routes (`editorRoutes`), then the Markdown editor's images. */
-  private async editorRoute(viewer: Extract<Viewer, { kind: "editor" }>, { method, route, search, contentType, body }: ViewerRequest): Promise<Reply> {
+  private async editorRoute(viewer: Extract<Viewer, { kind: "editor" }>, { method, route, search, contentType, body, closed }: ViewerRequest): Promise<Reply> {
     const request: EditorRequest = {
       method, route, query: new URLSearchParams(search), contentType: mediaType(contentType),
-      body: (bound: SizeBound) => bodyBytes(body, bound.limit, bound.message),
+      body: (bound: SizeBound) => bodyBytes(body, bound.limit, bound.message), closed,
     };
     const answer = await viewer.routes(request);
     if (answer) {
       const { body } = answer;
       return { status: 200, ...answer, body: typeof body === "string" && answer.type.startsWith("text/html") ? instrumentHtml(body, this.embedderOrigin) : body };
     }
-    const segments = imagesRoute(viewer.editor, route);
+    const segments = await imagesRoute(viewer.editor, route, this.store(viewer.root));
     if (!segments) throw new HttpError(404);
     const path = [viewer.root, ...segments].join("/");
     const bytes = this.fs.bytes(path);
@@ -215,6 +244,11 @@ export class PlaygroundViewers {
         fs.rename(source, target);
         return true;
       },
+      locate: async (path) => {
+        const resolved = fs.resolve(root, path), inside = root === "/" ? "/" : `${root}/`;
+        if (!resolved?.startsWith(inside)) throw new HttpError(404);
+        return resolved.slice(inside.length).split("/");
+      },
     };
   }
 
@@ -232,8 +266,9 @@ export class PlaygroundViewers {
     if (method === "POST") {
       if (route !== "select" && route !== "activate" && route !== "state") throw new HttpError(404);
       const data = await parseJsonBody(mediaType(contentType), FOLDER_BODY_LIMIT, (limit) => bodyBytes(body, limit));
-      // The page's view, kept only to hand back to it after a reload: nothing
-      // here dehydrates it, so it needs none of the Node viewer's path checks.
+      // The page's view, handed back to it after a reload, and its run's payload
+      // as it stops; the page skips a path it no longer lists, as the Node
+      // viewer's restore does.
       if (route === "state") {
         if (data && typeof data === "object" && !Array.isArray(data)) viewer.view = data;
         return json({ ok: true });
@@ -243,7 +278,13 @@ export class PlaygroundViewers {
       this.write(viewer.terminalId, openSequence({ path: this.inside(viewer.root, path), preview: route === "select" }));
       return json({ ok: true, status: "sent" });
     }
-    if (route === "") return html(instrumentHtml(folderViewerPage(viewer.root), this.embedderOrigin));
+    if (route === "") {
+      // The view the host held for this run, from the page's first request alone.
+      const handed = viewer.served ? null : readDehydrated(new URLSearchParams(search).get(REHYDRATE_PARAM));
+      if (handed && typeof handed === "object" && !Array.isArray(handed)) viewer.view = handed;
+      viewer.served = true;
+      return html(instrumentHtml(folderViewerPage(viewer.root), this.embedderOrigin));
+    }
     if (route === "state") return json(viewer.view ?? null);
     if (route !== "list") throw new HttpError(404);
     const dir = this.inside(viewer.root, new URLSearchParams(search).get("dir") ?? "");

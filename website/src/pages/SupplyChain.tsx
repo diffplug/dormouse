@@ -10,7 +10,7 @@ import {
   TABLE_CLASS,
   TABLE_HEAD_ROW_CLASS,
   TABLE_ROW_CLASS,
-  TABLE_WRAP_CLASS,
+  WIDE_TABLE_WRAP_CLASS,
   TH_CLASS,
 } from "dormouse-lib/site/docs-tokens";
 import MarkdownDocument, { AnchoredHeading, type BlockNode } from "../components/MarkdownDocument";
@@ -69,7 +69,7 @@ function DependencyTable({
   deps: readonly DependencyRow[];
 }) {
   return (
-    <div className={TABLE_WRAP_CLASS}>
+    <div className={WIDE_TABLE_WRAP_CLASS}>
       {/* Fixed columns: under auto layout one long version or SPDX expression
           widened its column for every row and pushed Author out of view. */}
       <table className={`${TABLE_CLASS} min-w-[760px] table-fixed text-sm`}>
@@ -237,7 +237,7 @@ const PRODUCTS: readonly SupplyChainProduct[] = [
     id: "hosted",
     title: "Dormouse Hosted",
     description:
-      "Only if you use Dormouse Hosted, and none of it is installed on your computer. relay.dormouse.sh serves Pocket to your phone — Pocket, which you may install to the Home Screen, keeps the phone's pairing keys — and its Worker routes your Hosted sessions. try.dormouse.sh serves the one-time connection page, and with the relay carries the one-time handshake. hosted.dormouse.sh serves your account page, and voice.dormouse.sh runs Natural Voice. All four Workers run on Cloudflare. Pocket and the one-time page are built from the Terminal's code, so their packages are listed under the Terminal. The Workers and the account page share one package, so this lists every package its runtime dependencies reach, which is more than any one Worker bundles, except optional add-ons such as test frameworks that a dependency supports but no Hosted code loads.",
+      "Only if you use Dormouse Hosted, and none of it is installed on your computer. relay.dormouse.sh serves Pocket to your phone — Pocket, which you may install to the Home Screen, keeps the phone's pairing keys — and its Worker routes your Hosted sessions. try.dormouse.sh serves the one-time connection page, and with the relay carries the one-time handshake. hosted.dormouse.sh serves your account page, voice.dormouse.sh runs Natural Voice, and a fifth Worker serves each Tool's frame origin under dormouseusercontent.com. All five Workers run on Cloudflare. Pocket and the one-time page are built from the Terminal's code, so their packages are listed under the Terminal. The Workers and the account page share one package, so this lists every package its runtime dependencies reach, which is more than any one Worker bundles, except optional add-ons such as test frameworks that a dependency supports but no Hosted code loads.",
     summary: { count: npmDeps.hosted.length, detail: "npm packages" },
     sections: [
       {
@@ -303,7 +303,7 @@ function ProductSection({ product }: { product: SupplyChainProduct }) {
   return (
     <section>
       <AnchoredHeading id={product.id}>{product.title}</AnchoredHeading>
-      <p className={`text-base mb-2 ${MUTED_TEXT_CLASS}`}>{product.description}</p>
+      <p className={`mb-2 ${MUTED_TEXT_CLASS}`}>{product.description}</p>
       {product.sections.map((section) => (
         <DependencySection key={section.id} section={section} />
       ))}
@@ -315,7 +315,7 @@ export default function SupplyChain() {
   return (
     <DocsLayout activePath="/supply-chain" toc={SUPPLY_CHAIN_TOC}>
       <AnchoredHeading id="guarantees">Supply-chain guarantees</AnchoredHeading>
-      <p className={`text-base mb-2 ${MUTED_TEXT_CLASS}`}>
+      <p className={`mb-2 ${MUTED_TEXT_CLASS}`}>
         What reaches a machine, and how it gets there, is governed by these rows of the{" "}
         <a href={sitePath("/security")} className={link()}>
           security spec
@@ -337,13 +337,13 @@ export default function SupplyChain() {
           <MarkdownDocument blocks={[block as BlockNode]} />
         </div>
       ))}
-      <p className={`text-base mb-2 ${MUTED_TEXT_CLASS}`}>
+      <p className={`mb-2 ${MUTED_TEXT_CLASS}`}>
         The inventory is split by product. Every install gets the Terminal and the built-in
         Tools; the Relay only if you host one yourself; Dormouse Hosted only if you use it. A
         package an earlier section already lists is not repeated.
       </p>
 
-      <p className={`text-base mb-2 ${MUTED_TEXT_CLASS}`}>
+      <p className={`mb-2 ${MUTED_TEXT_CLASS}`}>
         Thank you to every author and contributor.
         Thanks also to{" "}
         <a

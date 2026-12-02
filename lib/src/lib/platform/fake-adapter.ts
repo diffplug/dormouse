@@ -1,9 +1,9 @@
 import type { PtyInputEvent } from '../../../../dor/src/input-events';
 import type { TerminalContextRequest, TerminalContextInfo } from '../terminal-context-types';
-import type { OpenPort, PlatformAdapter, PtyDataHandler, PtyInfo, BurrowLink, SpawnPtyOptions, UpdatesPort, WritePtyOptions } from './types';
+import type { OpenPort, PaneWebviewHost, PlatformAdapter, PtyDataHandler, PtyInfo, BurrowLink, SpawnPtyOptions, UpdatesPort, WritePtyOptions } from './types';
 import type { ManagedVoicePort } from './managed-voice-types';
 import type { IframeProxyResult } from './iframe-proxy-types';
-import type { ToolControlResult, ToolHostRequest } from './tool-types';
+import type { ToolControlResult, ToolHostRequest, ToolSaveRequest, ToolSaveResult } from './tool-types';
 import type { AlertManager } from '../alert-manager';
 import { createAlertHost, type AlertHost, type AlertRealm } from '../../host/alert-host';
 import { createAlertClient, type AlertClientMethods } from '../../host/alert-client';
@@ -80,7 +80,6 @@ export class FakePtyAdapter implements PlatformAdapter {
         if (this.alertManager.has(id)) this.alerts.onEvent('alert:state', { id, ...this.alertManager.getState(id) });
       }
     },
-    resendWatchedCommands: (names) => void this.alerts.onEvent('alert:watchedCommands', { names }),
     resendSettings: (settings) => void this.alerts.onEvent('alert:settings', { settings }),
   };
 
@@ -109,11 +108,12 @@ export class FakePtyAdapter implements PlatformAdapter {
   updates?: UpdatesPort;
   managedVoice?: ManagedVoicePort;
 
-  // Absent unless a page installs them: the website playground answers both
+  // Absent unless a page installs them: the website playground answers them
   // from its in-memory filesystem (docs/specs/tutorial.md -> Playground filesystem).
   toolControl?: (request: ToolHostRequest) => Promise<ToolControlResult>;
   createIframeProxyUrl?: (targetUrl: string, lease?: string) => Promise<IframeProxyResult>;
-
+  saveTool?: (request: ToolSaveRequest) => Promise<ToolSaveResult>;
+  paneWebview?: PaneWebviewHost;
 
   /** Where a due push goes. There is no Burrow here, so by default it reaches
    *  no phone; a test sets this to see what would have been sent. */
@@ -129,7 +129,6 @@ export class FakePtyAdapter implements PlatformAdapter {
     const stops = [
       host.onSpeak((speak) => void this.alerts.onEvent('alert:speak', speak)),
       host.manager.onStateChange((id, state) => void this.alerts.onEvent('alert:state', { id, ...state })),
-      host.watched.subscribe((names) => void this.alerts.onEvent('alert:watchedCommands', { names })),
       host.settings.subscribe((settings) => void this.alerts.onEvent('alert:settings', { settings })),
     ];
     this.alertHost = host;
@@ -271,7 +270,7 @@ export class FakePtyAdapter implements PlatformAdapter {
   }
 
   writePty(id: string, data: string, options?: WritePtyOptions): void {
-    this.alertManager.onWrite(id, data, options);
+    this.alertManager.onWrite(id, options);
     if (!this.terminals.has(id)) return;
     if (options?.launch) this.ownerStream(id).armLaunch(data);
     // Only echo if no scenario is actively playing

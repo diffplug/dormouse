@@ -43,7 +43,7 @@ const TOOL_REAP_IDLE_MS = 30 * 60_000;
 export const TOOL_STOP_GRACE_MS = 3_000;
 /** After the prompt returns: a payload parsed in the same chunk as the shell's
  *  finish can arrive in the message after it. */
-const STOP_SETTLE_MS = 100;
+export const STOP_SETTLE_MS = 100;
 
 export function toolReapIdleMs(): number {
   return toolReapIdleMsOverride() ?? TOOL_REAP_IDLE_MS;
@@ -65,6 +65,14 @@ export function toolReapBlocker(id: string, params: Record<string, unknown> | un
   if (parseRenderMode(params.renderMode).presentation === 'popout') return 'its browser is popped out';
   const entry = registry.get(id);
   if (!entry || entry.exited) return 'no live Session';
+  return toolRunUnvouched(id, params) ?? (getAux(id) ? 'it has an aux terminal' : null);
+}
+
+/** Why `id`'s run does not vouch that its args alone restart it, or null when
+ *  it does: its designated command runs, declared `dehydrate: true` and not
+ *  `persist: "never"`, and reports no unsaved changes. A reap and a close that
+ *  asks nothing (`closeKind`) both rest on it. */
+export function toolRunUnvouched(id: string, params: Record<string, unknown>): string | null {
   const command = toolCommandFromParams(params);
   // Only the designated command's own declaration counts: another command
   // typed into the Tool's shell is not what a rehydrate would start.
@@ -73,7 +81,6 @@ export function toolReapBlocker(id: string, params: Record<string, unknown> | un
   if (announce?.dehydrate !== true) return 'it never declared itself safe to stop';
   if (announce.persist === 'never') return 'it announced persist: never';
   if (getToolDirty(id) === true) return 'it reports unsaved changes';
-  if (getAux(id)) return 'it has an aux terminal';
   return null;
 }
 
@@ -123,8 +130,8 @@ export async function stopTool(lath: LathWallEngine, id: string): Promise<boolea
 
 /**
  * Start a reaped Tool again in a fresh shell: its saved command, argv
- * re-quoted for the shell it gets, with the payload in `DORMOUSE_DEHYDRATE`.
- * Answers the
+ * re-quoted for the shell it gets, with the payload held for its first page
+ * load (`toolRehydrate`, which serving spends). Answers the
  * command and directory it started, or null when `id` is not reaped or has no
  * command to start.
  */
@@ -138,9 +145,10 @@ export function rehydrateTool(lath: LathWallEngine, id: string): { command: stri
   if (!command) return null;
   const record = takeToolReap(id);
   // Serving frames only a port of the designated command (Serving).
-  if (command !== params.command) lath.store.updateParams(id, { command });
+  // Only this run's payload: one an earlier run never served is not this one's.
+  lath.store.updateParams(id, { command, toolRehydrate: record?.payload ? { payload: record.payload } : undefined });
   const fallbackCwd = typeof params.cwd === 'string' ? params.cwd : null;
   const cwd = record?.cwd ?? getTerminalPaneState(id).cwd?.path ?? fallbackCwd;
-  rehydrateTerminal(id, { cwd, shell: shell?.shell, args: shell?.args, command, dehydrate: record?.payload, alert: record?.alert });
+  rehydrateTerminal(id, { cwd, shell: shell?.shell, args: shell?.args, command, alert: record?.alert });
   return { command, cwd: getTerminalPaneState(id).cwd?.path ?? cwd ?? '' };
 }

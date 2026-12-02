@@ -21,12 +21,14 @@ import { dorWorkspaceRefusal } from './dor-workspace-guard';
 import { runBrowserRequest } from './agent-browser-host';
 import { createIframeProxyUrl, releaseIframeProxyLease } from './iframe-proxy-host';
 import { toolControl } from './tool-host';
+import { requestToolSave } from '../../lib/src/host/tool-save';
 import { reserveSurfaceIds } from './surface-ids';
 import { maxSurfaceIdNumber } from 'dor/protocol';
 import type { ToolHostRequest } from '../../lib/src/lib/platform/types';
 import { askBudgetMs, silentAnswers, type AskAnswers } from '../../lib/src/host/remote/service-protocol';
 import { configurePeerLink, remoteNotifyPeerChange } from './peer-link';
 import { createProcessedPtyStreams } from './processed-pty-streams';
+import { programResume } from './session-state';
 import {
   burrowAllowedNetworks,
   burrowNetworkAllowed,
@@ -239,12 +241,12 @@ const toolEventsListeners = new Set<(id: string, events: TerminalProtocolEvent[]
 const clipboardOfferListeners = new Set<(id: string, text: string) => void>();
 const clientInputListeners = new Set<(id: string) => void>();
 
-export function onProcessedPtyData(listener: ProcessedDataListener): () => void {
+function onProcessedPtyData(listener: ProcessedDataListener): () => void {
   processedDataListeners.add(listener);
   return () => { processedDataListeners.delete(listener); };
 }
 
-export function onProcessedPtyExit(listener: ProcessedExitListener): () => void {
+function onProcessedPtyExit(listener: ProcessedExitListener): () => void {
   processedExitListeners.add(listener);
   return () => { processedExitListeners.delete(listener); };
 }
@@ -267,6 +269,7 @@ ptyManager.addCallbacks({
   onExit(id: string, exitCode: number) {
     log.info(`[alert-feed] ${id}: PTY exited`);
     alertManager.onExit(id, exitCode);
+    programResume.forget(id);
     ownerPtyStreams.delete(id);
     for (const listener of processedExitListeners) listener(id, exitCode);
   },
@@ -317,6 +320,7 @@ function getOwnerPtyStream(id: string): OwnerPtyStream {
       onToolEvents: (events) => { for (const listener of toolEventsListeners) listener(id, events); },
       onSemanticEvents: (events) => { for (const listener of semanticEventsListeners) listener(id, events); },
       onClipboardOffer: (text) => { for (const listener of clipboardOfferListeners) listener(id, text); },
+      onResumeReport: (body) => programResume.report(id, body),
       writeResponse: (response) => ptyManager.write(id, response),
       onChunk: (chunk) => { for (const listener of processedDataListeners) listener(id, chunk.data, chunk.textData); },
     });
@@ -411,9 +415,6 @@ export function attachRouter(
   // Webview-facing subscriptions — only active when the webview has live content.
   // Subscribed on dormouse:init, unsubscribed when webview content is gone.
   let disconnectWebview: (() => void) | null = null;
-  const removeWatchedCommandListener = alertHost.watched.subscribe((names) => {
-    void post({ type: 'alert:watchedCommands', names } satisfies ExtensionMessage);
-  });
   const removeAlertSettingsListener = alertHost.settings.subscribe((settings) => {
     void post({ type: 'alert:settings', settings } satisfies ExtensionMessage);
   });
@@ -426,7 +427,6 @@ export function attachRouter(
         if (ownedPtyIds.has(id)) post({ type: 'alert:state', id, ...alertManager.getState(id) } satisfies ExtensionMessage);
       }
     },
-    resendWatchedCommands: (names) => void post({ type: 'alert:watchedCommands', names } satisfies ExtensionMessage),
     resendSettings: (settings) => void post({ type: 'alert:settings', settings } satisfies ExtensionMessage),
   };
 
@@ -605,14 +605,14 @@ export function attachRouter(
         if (!spawnOptions.cwd) {
           spawnOptions.cwd = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
         }
-        ptyManager.spawn(msg.id, spawnOptions);
+        // The host's token, set last so no webview option can name one.
+        ptyManager.spawn(msg.id, { ...spawnOptions, resumeToken: programResume.spawned(msg.id) });
         break;
       }
       case 'pty:cancelInput':
         ptyManager.cancelSendInput(msg.id, msg.inputId);
         break;
       case 'pty:sendInput':
-        for (const event of msg.events) alertManager.onWrite(msg.id, event.data);
         void ptyManager.sendInput(msg.id, msg.events, msg.inputId).then(
           () => post({ type: 'pty:inputDone', requestId: msg.requestId, delivered: true } satisfies ExtensionMessage),
           error => post({ type: 'pty:inputDone', requestId: msg.requestId, error: String(error?.message ?? error) } satisfies ExtensionMessage),
@@ -634,6 +634,7 @@ export function attachRouter(
         release(msg.id);
         // The Session is over: its alert state goes, as a closing panel's does.
         alertManager.remove(msg.id);
+        programResume.forget(msg.id);
         ownerPtyStreams.delete(msg.id);
         ptyManager.kill(msg.id);
         break;
@@ -716,6 +717,14 @@ export function attachRouter(
             result: { status: 'error', message: err?.message ?? String(err) },
           } satisfies ExtensionMessage),
         );
+        break;
+      case 'tool:save':
+        // `requestToolSave` never rejects.
+        requestToolSave(msg.request, {
+          getSaveEndpoint: id => ownsPty(id) ? ownerPtyStreams.get(id)?.getSaveEndpoint() ?? null : null,
+          openPortsMany: ptyManager.getOpenPortsMany,
+        })
+          .then((result) => post({ type: 'tool:saved', requestId: msg.requestId, result } satisfies ExtensionMessage));
         break;
       case 'iframe:createProxyUrl':
         createIframeProxyUrl(
@@ -914,7 +923,6 @@ export function attachRouter(
       alertHost.endRealm(routerId);
       releaseIframeProxyLease(routerId);
       shownDisposable?.dispose();
-      removeWatchedCommandListener();
       removeAlertSettingsListener();
       resolveAllFlushRequests();
       disconnectWebview?.();

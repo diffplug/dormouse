@@ -513,6 +513,13 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+describe('suggestedBurrowLabel', () => {
+  it('names standalone by the bare hostname and marks VS Code, so one laptop lists two rows', () => {
+    expect(suggestedBurrowLabel('standalone')).toBe(hostname());
+    expect(suggestedBurrowLabel('vscode')).toBe(`${hostname()} (VS Code)`);
+  });
+});
+
 describe('status', () => {
   it('reports a Burrow that has not been enrolled', async () => {
     createService();
@@ -3626,7 +3633,7 @@ describe('Hosted enrollment', () => {
 
   /** The sentence a redemption this machine could not keep ends with. */
   const stranded = (burrowId: string) =>
-    `Your account holds Burrow ${burrowId}, which this computer could not keep; remove it at https://hosted.dormouse.sh/account.`;
+    `Your account holds Burrow ${burrowId}, which this computer could not keep; remove it at https://hosted.dormouse.sh/account#remote.`;
 
   async function hostedEnrollment(): Promise<unknown> {
     return ((await command('status')).result as BurrowConsoleStatus).hostedEnrollment;

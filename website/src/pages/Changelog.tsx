@@ -121,10 +121,10 @@ function ChangelogListItem({ item }: { item: ChangelogItem }) {
 function ReleaseSection({ section }: { section: ChangelogSection }) {
   return (
     <section className="mt-5">
-      <h3 className={`mb-2 font-display text-base ${ACCENT_TEXT_CLASS}`}>
+      <h3 className="mb-2 font-display text-xl">
         {section.title}
       </h3>
-      <ul className={`ml-5 list-disc space-y-2 text-base leading-relaxed ${MUTED_TEXT_CLASS}`}>
+      <ul className={`ml-5 list-disc space-y-2 leading-relaxed ${MUTED_TEXT_CLASS}`}>
         {section.items.map((item) => (
           <ChangelogListItem key={item.text} item={item} />
         ))}

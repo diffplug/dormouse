@@ -18,6 +18,8 @@ const updateSnapshots = process.env.UPDATE_SNAPSHOTS === '1';
 
 // The markdown the prebuild codegen inlines into the CLI; `dor skill` must print it verbatim.
 const skillMarkdown = await readFile(join(__dirname, '..', 'skill.md'), 'utf8');
+// Likewise each topic: `dor skill <topic>` prints `dor/skill-<topic>.md`.
+const skillToolsMarkdown = await readFile(join(__dirname, '..', 'skill-tools.md'), 'utf8');
 
 // Run against a throwaway directory, cleaned up after. The skill --install
 // tests pass it to the CLI as its PWD; the agent-browser PATH-resolution test
@@ -47,6 +49,7 @@ const fixtureSurfaces = [
     ringing: false,
     todo: false,
     awaited: false,
+    program: { state: 'working', kind: null, progress: 75 },
   },
   {
     id: 'surface:2',
@@ -63,6 +66,7 @@ const fixtureSurfaces = [
     ringing: false,
     todo: true,
     awaited: true,
+    program: null,
   },
   {
     id: 'surface:3',
@@ -78,6 +82,7 @@ const fixtureSurfaces = [
     ringing: false,
     todo: false,
     awaited: false,
+    program: null,
   },
   {
     id: 'surface:4',
@@ -93,6 +98,7 @@ const fixtureSurfaces = [
     ringing: true,
     todo: false,
     awaited: false,
+    program: { state: 'blocked', kind: 'permission', progress: null },
   },
 ];
 
@@ -266,6 +272,10 @@ function fixtureClient(surfacesFixture = fixtureSurfaces) {
         minimized: request.minimized,
       };
     },
+    async webviewSurface(request) {
+      this.requests.push({ method: 'webviewSurface', request });
+      return { status: 'created', surfaceId: 'surface:3', url: request.url, minimized: request.minimized };
+    },
     async browserSurface(request) {
       this.requests.push({ method: 'browserSurface', request });
       return {
@@ -288,12 +298,12 @@ function fixtureClient(surfacesFixture = fixtureSurfaces) {
           request.workspace === `workspace-name:${row.name}` || request.workspace === row.id
         ));
         // `sessionForKey` scrubs the id's colon: a session name is a socket path.
-        return { binding: { session: `dormouse.${workspace ? workspace.id.replace(':', '-') : '1'}.${request.key}`, ...request.proposed } };
+        return { binding: { session: `dormouse_${workspace ? workspace.id.replace(':', '-') : '1'}_${request.key}`, ...request.proposed } };
       }
       if (request.surface === 'surface:1') {
         throw new Error("surface 'surface:1' has no browser (kind: terminal)");
       }
-      return { binding: { session: 'dormouse.1.gui-a1b2c3' } };
+      return { binding: { session: 'dormouse_1_gui-a1b2c3' } };
     },
     async listWorkspaces(request) {
       this.requests.push({ method: 'listWorkspaces', request });
@@ -500,7 +510,7 @@ test('split sends command argv to the host', async () => {
 });
 
 test('Surface-producing commands always send focus, true only with --focus', async () => {
-  for (const args of [['split'], ['split', '--'], ['split', '--', 'echo', 'hi'], ['ensure', '--', 'echo', 'hi'], ['iframe', ':5173'], ['tool', '--', 'echo'], ['open', 'a.md']]) {
+  for (const args of [['split'], ['split', '--'], ['split', '--', 'echo', 'hi'], ['ensure', '--', 'echo', 'hi'], ['iframe', ':5173'], ['webview', ':5173'], ['tool', '--', 'echo'], ['open', 'a.md']]) {
     // Absent, it is sent false: only the webview's own requests omit it.
     const unstated = fixtureClient();
     const result = await runCli(args, { client: unstated });
@@ -719,6 +729,39 @@ test('skill --json wraps the markdown', async () => {
   assert.equal(result.exitCode, 0);
   assert.equal(result.stderr, '');
   assert.equal(JSON.parse(result.stdout).markdown, skillMarkdown);
+});
+
+test('skill tools prints the bundled Tools guide verbatim', async () => {
+  const result = await runCli(['skill', 'tools']);
+  assert.equal(result.exitCode, 0);
+  assert.equal(result.stderr, '');
+  assert.equal(result.stdout, skillToolsMarkdown);
+});
+
+test('skill tools --json wraps the guide', async () => {
+  const result = await runCli(['skill', 'tools', '--json']);
+  assert.equal(result.exitCode, 0);
+  assert.equal(result.stderr, '');
+  assert.equal(JSON.parse(result.stdout).markdown, skillToolsMarkdown);
+});
+
+test('skill refuses an unknown topic, naming the known ones', async () => {
+  // `constructor` too: a topic is an own entry, never an inherited property.
+  for (const topic of ['tool', 'constructor']) {
+    const result = await runCli(['skill', topic]);
+    assert.equal(result.exitCode, 1);
+    assert.equal(result.stdout, '');
+    assert.match(result.stderr, new RegExp(`unknown skill topic '${topic}' \\(known: tools\\)`));
+  }
+});
+
+test('skill --install takes no topic', async () => {
+  await withTempDir('dor-skill-', async (dir) => {
+    const result = await runCli(['skill', '--install', 'tools'], { env: { PWD: dir } });
+    assert.equal(result.exitCode, 1);
+    assert.match(result.stderr, /--install takes no topic/);
+    assert.equal(existsSync(join(dir, 'AGENTS.md')), false);
+  });
 });
 
 test('skill --install creates AGENTS.md when neither file exists', async () => {
@@ -955,28 +998,31 @@ test('read invalid lines output', async () => {
 });
 
 test('await prints the bare cause on stdout and the narrative on stderr', async () => {
-  const result = await runCli(['await', 'surface:1', '--until', 'quiet'], {
-    client: awaitClient({ outcome: 'resolved', cause: 'quiet', waitedMs: 615_000 }),
+  const result = await runCli(['await', 'surface:1', '--until', 'rest'], {
+    client: awaitClient({ outcome: 'resolved', cause: 'done', waitedMs: 615_000 }),
   });
-  // The whole point of the split: `CAUSE=$(dor await ...)` captures `quiet`, and
+  // The whole point of the split: `CAUSE=$(dor await ...)` captures `done`, and
   // nothing else, however chatty stderr gets.
-  assert.equal(result.stdout, 'quiet\n');
-  assert.equal(result.stderr, 'quiet: output stopped after 10m 15s\n');
+  assert.equal(result.stdout, 'done\n');
+  assert.equal(result.stderr, 'done: program finished after 10m 15s\n');
   assert.equal(result.exitCode, 0);
   await snapshot('await-text', result);
 });
 
 test('await json output', async () => {
-  await snapshot('await-json', await runCli(['await', 'surface:3', '--until', 'quiet', '--json'], {
-    client: awaitClient({ outcome: 'resolved', cause: 'quiet', waitedMs: 615_000 }),
+  await snapshot('await-json', await runCli(['await', 'surface:3', '--until', 'rest', '--json'], {
+    client: awaitClient({ outcome: 'resolved', cause: 'done', waitedMs: 615_000 }),
   }));
 });
 
 test('await narrates every cause', async () => {
   const cases = [
+    ['rest', { outcome: 'resolved', cause: 'blocked', waitedMs: 242_000 }, 'blocked: program asked for an answer after 4m 02s\n'],
+    ['rest', { outcome: 'resolved', cause: 'done', waitedMs: 45_000 }, 'done: program finished after 45s\n'],
+    ['rest', { outcome: 'resolved', cause: 'error', waitedMs: 45_000 }, 'error: program failed after 45s\n'],
     ['exit', { outcome: 'resolved', cause: 'exit', waitedMs: 182_000 }, 'exit: command exited after 3m 02s\n'],
-    ['quiet', { outcome: 'resolved', cause: 'bell', waitedMs: 45_000 }, 'bell: surface rang after 45s\n'],
-    ['quiet', { outcome: 'resolved', cause: 'idle', waitedMs: 2_000 }, 'idle: no output within 2s, nothing was running\n'],
+    ['rest', { outcome: 'resolved', cause: 'bell', waitedMs: 45_000 }, 'bell: surface rang after 45s\n'],
+    ['rest', { outcome: 'resolved', cause: 'idle', waitedMs: 2_000 }, 'idle: no work in progress after 2s\n'],
     ['exit', { outcome: 'resolved', cause: 'idle', waitedMs: 2_000 }, 'idle: no command started within 2s\n'],
   ];
   for (const [until, outcome, stderr] of cases) {
@@ -990,15 +1036,15 @@ test('await narrates every cause', async () => {
 test('await formats durations', async () => {
   const cases = [[0, '0s'], [59_999, '59s'], [60_000, '1m 00s'], [615_000, '10m 15s']];
   for (const [waitedMs, rendered] of cases) {
-    const result = await runCli(['await', 'surface:1', '--until', 'quiet'], {
-      client: awaitClient({ outcome: 'resolved', cause: 'quiet', waitedMs }),
+    const result = await runCli(['await', 'surface:1', '--until', 'rest'], {
+      client: awaitClient({ outcome: 'resolved', cause: 'done', waitedMs }),
     });
-    assert.equal(result.stderr, `quiet: output stopped after ${rendered}\n`);
+    assert.equal(result.stderr, `done: program finished after ${rendered}\n`);
   }
 });
 
 test('await times out with exit 2 and an empty stdout', async () => {
-  const timedOut = await runCli(['await', 'surface:5', '--until', 'quiet'], {
+  const timedOut = await runCli(['await', 'surface:5', '--until', 'rest'], {
     client: awaitClient({ outcome: 'timeout', waitedMs: 600_000 }),
   });
   assert.equal(timedOut.exitCode, 2);
@@ -1012,7 +1058,7 @@ test('await times out with exit 2 and an empty stdout', async () => {
   }));
 
   // JSON failures carry a machine-readable verdict as well as exit status.
-  await snapshot('await-timeout-json', await runCli(['await', 'surface:5', '--until', 'quiet', '--json'], {
+  await snapshot('await-timeout-json', await runCli(['await', 'surface:5', '--until', 'rest', '--json'], {
     client: awaitClient({ outcome: 'timeout', waitedMs: 600_000 }),
   }));
 });
@@ -1027,16 +1073,20 @@ test('await reports a dead surface with exit 3', async () => {
 });
 
 test('await sends the request to the host', async () => {
-  const client = awaitClient({ outcome: 'resolved', cause: 'quiet', waitedMs: 0 });
+  const client = awaitClient({ outcome: 'resolved', cause: 'done', waitedMs: 0 });
   await runCli(['await', 'surface:2', '--until', 'exit'], { client });
   assert.deepEqual(client.requests, [{
     method: 'awaitSurface',
     request: { surface: 'surface:2', until: 'exit', timeoutMs: 600_000 },
   }]);
 
-  const custom = awaitClient({ outcome: 'resolved', cause: 'quiet', waitedMs: 0 });
-  await runCli(['await', 'surface:2', '--until', 'quiet', '--timeout', '30'], { client: custom });
+  const custom = awaitClient({ outcome: 'resolved', cause: 'done', waitedMs: 0 });
+  await runCli(['await', 'surface:2', '--until', 'rest', '--timeout', '30'], { client: custom });
   assert.equal(custom.requests[0].request.timeoutMs, 30_000);
+
+  const legacy = awaitClient({ outcome: 'resolved', cause: 'done', waitedMs: 0 });
+  await runCli(['await', 'surface:2', '--until', 'quiet'], { client: legacy });
+  assert.equal(legacy.requests[0].request.until, 'rest');
 });
 
 test('await requires a valid --until', async () => {
@@ -1045,21 +1095,21 @@ test('await requires a valid --until', async () => {
 });
 
 test('await rejects a non-positive --timeout', async () => {
-  await snapshot('await-invalid-timeout', await runCli(['await', 'surface:1', '--until', 'quiet', '--timeout', '0'], {
+  await snapshot('await-invalid-timeout', await runCli(['await', 'surface:1', '--until', 'rest', '--timeout', '0'], {
     client: awaitClient({}),
   }));
 });
 
 test('await accepts at most a 24-hour --timeout', async () => {
-  const acceptedClient = awaitClient({ outcome: 'resolved', cause: 'quiet', waitedMs: 0 });
-  const accepted = await runCli(['await', 'surface:1', '--until', 'quiet', '--timeout', '86400'], {
+  const acceptedClient = awaitClient({ outcome: 'resolved', cause: 'done', waitedMs: 0 });
+  const accepted = await runCli(['await', 'surface:1', '--until', 'rest', '--timeout', '86400'], {
     client: acceptedClient,
   });
   assert.equal(accepted.exitCode, 0);
   assert.equal(acceptedClient.requests[0].request.timeoutMs, 86_400_000);
 
   const rejectedClient = awaitClient({});
-  const rejected = await runCli(['await', 'surface:1', '--until', 'quiet', '--timeout', '86401'], {
+  const rejected = await runCli(['await', 'surface:1', '--until', 'rest', '--timeout', '86401'], {
     client: rejectedClient,
   });
   assert.equal(rejected.exitCode, 1);
@@ -1186,6 +1236,35 @@ test('iframe honors an explicit https scheme (no downgrade to http)', async () =
   assert.equal(client.requests[0].request.url, 'https://example.com:8080/');
 });
 
+test('webview sends the request to the host as surface.webview, https included, and prints as iframe does', async () => {
+  const client = fixtureClient();
+  const result = await runCli(['webview', '--minimize', '--from', 'surface:1', 'https://example.com/login?next=1'], { client });
+  assert.equal(result.exitCode, 0, result.stderr);
+  assert.equal(result.stdout, 'created surface:3  [minimized]  "https://example.com/login?next=1"\n');
+  assert.deepEqual(client.requests, [{
+    method: 'webviewSurface',
+    request: { minimized: true, focus: false, surface: 'surface:1', url: 'https://example.com/login?next=1' },
+  }]);
+  const json = await runCli(['webview', '--json', 'localhost:5173'], { client: fixtureClient() });
+  assert.deepEqual(JSON.parse(json.stdout), { status: 'created', surface_id: 'surface:3', url: 'http://localhost:5173/', minimized: false });
+});
+
+test('webview takes iframe\'s targets: a schemeless host:port is http, a surface handle its port, anything else refused', async () => {
+  const client = fixtureClient();
+  await runCli(['webview', 'box.tailnet.ts.net:3000'], { client });
+  await runCli(['webview', 'surface:1'], { client });
+  assert.deepEqual(client.requests, [
+    { method: 'webviewSurface', request: { focus: false, minimized: false, surface: undefined, url: 'http://box.tailnet.ts.net:3000/' } },
+    { method: 'resolveOpenTarget', request: { surface: 'surface:1' } },
+    { method: 'webviewSurface', request: { focus: false, minimized: false, surface: undefined, url: 'http://localhost:5173/' } },
+  ]);
+  const refused = fixtureClient();
+  const result = await runCli(['webview', 'ftp://localhost:5173'], { client: refused });
+  assert.equal(result.exitCode, 1);
+  assert.match(result.stderr, /http:\/\/ or https:\/\//);
+  assert.deepEqual(refused.requests, []);
+});
+
 test('iframe surfaces a zero-port resolution error to stderr with exit 1', async () => {
   const result = await runCli(['iframe', 'surface:2'], { client: fixtureClient() });
   assert.equal(result.exitCode, 1);
@@ -1234,14 +1313,14 @@ test('agent-browser resolves --key to a namespaced session and opens a surface',
   // The command made the daemon, so `dor agent-browser` asks it for its stream port — under
   // its own socket directory and CLI — and hands that over.
   assert.deepEqual(ab.calls, [
-    ['agent-browser', '--session', 'dormouse.1.storybook', 'open', 'http://localhost:6006'],
-    ['agent-browser', '--session', 'dormouse.1.storybook', 'stream', 'status', '--json'],
+    ['agent-browser', '--session', 'dormouse_1_storybook', 'open', 'http://localhost:6006'],
+    ['agent-browser', '--session', 'dormouse_1_storybook', 'stream', 'status', '--json'],
   ]);
   assert.deepEqual(client.requests, [
     // The host names the session, because only the Workspace that will hold the
     // browser can namespace a key.
     { method: 'resolveBrowser', request: { provider: 'agent-browser', key: 'storybook', proposed: proposedHere } },
-    { method: 'browserSurface', request: { focus: false, provider: 'agent-browser', key: 'storybook', session: 'dormouse.1.storybook', cwd: process.cwd(), wsPort: 61141 } },
+    { method: 'browserSurface', request: { focus: false, provider: 'agent-browser', key: 'storybook', session: 'dormouse_1_storybook', cwd: process.cwd(), wsPort: 61141 } },
   ]);
 });
 
@@ -1251,16 +1330,16 @@ test('agent-browser --key in another Workspace drives that Workspace own session
   await runCli(['agent-browser', '--workspace', 'workspace-name:build', '--key', 'default', 'open', 'http://localhost:6006'], { client, execAgentBrowser: ab.exec });
   // The same key in another Workspace is another browser: the session name is
   // namespaced by the Workspace's stable id, so nothing here can reach the
-  // first Workspace's `dormouse.1.default`.
+  // first Workspace's `dormouse_1_default`.
   assert.deepEqual(ab.calls, [
-    ['agent-browser', '--session', 'dormouse.workspace-2.default', 'open', 'http://localhost:6006'],
-    ['agent-browser', '--session', 'dormouse.workspace-2.default', 'stream', 'status', '--json'],
+    ['agent-browser', '--session', 'dormouse_workspace-2_default', 'open', 'http://localhost:6006'],
+    ['agent-browser', '--session', 'dormouse_workspace-2_default', 'stream', 'status', '--json'],
   ]);
   assert.deepEqual(client.requests, [
     { method: 'resolveBrowser', request: { provider: 'agent-browser', key: 'default', proposed: proposedHere, workspace: 'workspace-name:build' } },
     {
       method: 'browserSurface',
-      request: { focus: false, provider: 'agent-browser', key: 'default', session: 'dormouse.workspace-2.default', cwd: process.cwd(), wsPort: 61141, workspace: 'workspace-name:build' },
+      request: { focus: false, provider: 'agent-browser', key: 'default', session: 'dormouse_workspace-2_default', cwd: process.cwd(), wsPort: 61141, workspace: 'workspace-name:build' },
     },
   ]);
 });
@@ -1269,8 +1348,8 @@ test('agent-browser defaults to --key default', async () => {
   const ab = fakeAgentBrowser();
   const client = fixtureClient();
   await runCli(['agent-browser', 'open', 'http://localhost:5173'], { client, execAgentBrowser: ab.exec });
-  assert.equal(ab.calls[0][2], 'dormouse.1.default');
-  assert.deepEqual(client.requests[1].request, { focus: false, provider: 'agent-browser', key: 'default', session: 'dormouse.1.default', cwd: process.cwd(), wsPort: 61141 });
+  assert.equal(ab.calls[0][2], 'dormouse_1_default');
+  assert.deepEqual(client.requests[1].request, { focus: false, provider: 'agent-browser', key: 'default', session: 'dormouse_1_default', cwd: process.cwd(), wsPort: 61141 });
 });
 
 test('agent-browser raw --session skips key namespacing', async () => {
@@ -1292,8 +1371,8 @@ test('agent-browser --workspace names the Workspace and never reaches the binary
   // Intercepted like the identity flags: the browser opens in `build`, the
   // handle resolves there, and agent-browser sees neither the flag nor its value.
   assert.deepEqual(ab.calls, [
-    ['agent-browser', '--session', 'dormouse.workspace-2.default', 'open', 'http://localhost:5173/'],
-    ['agent-browser', '--session', 'dormouse.workspace-2.default', 'stream', 'status', '--json'],
+    ['agent-browser', '--session', 'dormouse_workspace-2_default', 'open', 'http://localhost:5173/'],
+    ['agent-browser', '--session', 'dormouse_workspace-2_default', 'stream', 'status', '--json'],
   ]);
   // Every host round trip the run makes names it: the session namespace, the
   // handle resolution, and the surface the browser lands in.
@@ -1310,8 +1389,8 @@ test('agent-browser open resolves a surface handle to a URL before forwarding', 
   await runCli(['agent-browser', 'open', 'surface:1'], { client, execAgentBrowser: ab.exec });
   // The surface handle is resolved via the host, then the URL is forwarded.
   assert.deepEqual(ab.calls, [
-    ['agent-browser', '--session', 'dormouse.1.default', 'open', 'http://localhost:5173/'],
-    ['agent-browser', '--session', 'dormouse.1.default', 'stream', 'status', '--json'],
+    ['agent-browser', '--session', 'dormouse_1_default', 'open', 'http://localhost:5173/'],
+    ['agent-browser', '--session', 'dormouse_1_default', 'stream', 'status', '--json'],
   ]);
   assert.deepEqual(client.requests[1], { method: 'resolveOpenTarget', request: { surface: 'surface:1' } });
 });
@@ -1354,7 +1433,7 @@ test('agent-browser open resolves a surface target behind a flag', async () => {
   const ab = fakeAgentBrowser();
   const client = fixtureClient();
   await runCli(['agent-browser', 'open', '--headed', 'surface:1'], { client, execAgentBrowser: ab.exec });
-  assert.deepEqual(ab.calls[0], ['agent-browser', '--session', 'dormouse.1.default', 'open', '--headed', 'http://localhost:5173/']);
+  assert.deepEqual(ab.calls[0], ['agent-browser', '--session', 'dormouse_1_default', 'open', '--headed', 'http://localhost:5173/']);
 });
 
 test('agent-browser leaves a plain open URL untouched', async () => {
@@ -1378,7 +1457,7 @@ test('agent-browser close skips surface management', async () => {
   const ab = fakeAgentBrowser();
   const client = fixtureClient();
   await runCli(['agent-browser', 'close'], { client, execAgentBrowser: ab.exec });
-  assert.deepEqual(ab.calls, [['agent-browser', '--session', 'dormouse.1.default', 'close']]);
+  assert.deepEqual(ab.calls, [['agent-browser', '--session', 'dormouse_1_default', 'close']]);
   assert.equal(surfaceRequest(client), undefined);
 });
 
@@ -1386,7 +1465,7 @@ test('agent-browser skills runs alone, without a stream probe or a surface', asy
   const ab = fakeAgentBrowser();
   const client = fixtureClient();
   await runCli(['agent-browser', 'skills', 'get', 'core'], { client, execAgentBrowser: ab.exec });
-  assert.deepEqual(ab.calls, [['agent-browser', '--session', 'dormouse.1.default', 'skills', 'get', 'core']]);
+  assert.deepEqual(ab.calls, [['agent-browser', '--session', 'dormouse_1_default', 'skills', 'get', 'core']]);
   assert.equal(surfaceRequest(client), undefined);
 });
 
@@ -1395,7 +1474,7 @@ test('agent-browser without a control endpoint stays a pure passthrough', async 
   const result = await runCli(['agent-browser', 'open', 'http://localhost:5173'], { execAgentBrowser: ab.exec });
   assert.equal(result.exitCode, 0);
   assert.equal(result.stderr, '');
-  assert.deepEqual(ab.calls, [['agent-browser', '--session', 'dormouse.1.default', 'open', 'http://localhost:5173']]);
+  assert.deepEqual(ab.calls, [['agent-browser', '--session', 'dormouse_1_default', 'open', 'http://localhost:5173']]);
 });
 
 test('agent-browser forwards child exit code and skips surface on failure', async () => {
@@ -1418,13 +1497,13 @@ test('agent-browser --surface drives the session the host says the surface is bo
     request: { provider: 'agent-browser', surface: 'surface:3' },
   });
   assert.deepEqual(ab.calls, [
-    ['agent-browser', '--session', 'dormouse.1.gui-a1b2c3', 'click', '@e3'],
-    ['agent-browser', '--session', 'dormouse.1.gui-a1b2c3', 'stream', 'status', '--json'],
+    ['agent-browser', '--session', 'dormouse_1_gui-a1b2c3', 'click', '@e3'],
+    ['agent-browser', '--session', 'dormouse_1_gui-a1b2c3', 'stream', 'status', '--json'],
   ]);
   // No `key`: a surface-addressed session is not necessarily a managed one.
   assert.deepEqual(client.requests[1], {
     method: 'browserSurface',
-    request: { focus: false, provider: 'agent-browser', key: undefined, surface: 'surface:3', session: 'dormouse.1.gui-a1b2c3', cwd: process.cwd(), wsPort: 61141 },
+    request: { focus: false, provider: 'agent-browser', key: undefined, surface: 'surface:3', session: 'dormouse_1_gui-a1b2c3', cwd: process.cwd(), wsPort: 61141 },
   });
 });
 
@@ -1433,7 +1512,7 @@ test('agent-browser --surface accepts --surface=handle and resolves an open targ
   const client = fixtureClient();
   await runCli(['agent-browser', '--surface=surface:3', 'open', ':5173'], { client, execAgentBrowser: ab.exec });
   assert.deepEqual(ab.calls[0], [
-    'agent-browser', '--session', 'dormouse.1.gui-a1b2c3', 'open', 'http://localhost:5173/',
+    'agent-browser', '--session', 'dormouse_1_gui-a1b2c3', 'open', 'http://localhost:5173/',
   ]);
 });
 
@@ -1744,6 +1823,29 @@ test('list tags an awaited surface after its todo', async () => {
   );
 });
 
+test('list tags what each program reports between its attention tags and [awaited]', async () => {
+  // The list snapshots cover `[blocked: <kind>]` and `[working <n>%]`.
+  const cases = [
+    [{ state: 'blocked', kind: null, progress: null }, '[blocked]'],
+    [{ state: 'error', kind: null, progress: null }, '[error]'],
+    [{ state: 'done', kind: null, progress: null }, '[done]'],
+    [{ state: 'working', kind: null, progress: null }, '[working]'],
+  ];
+  for (const [program, tag] of cases) {
+    const surfaces = [{ ...fixtureSurfaces[1], ringing: true, program }];
+    const text = await runCli(['list'], { client: fixtureClient(surfaces), env: listEnv });
+    assert.ok(text.stdout.trimEnd().endsWith(`[ringing]  [todo]  ${tag}  [awaited]`), text.stdout);
+  }
+});
+
+test('list reads a row an older host sent without program as reporting nothing', async () => {
+  const { program: _omitted, ...older } = fixtureSurfaces[0];
+  const text = await runCli(['list'], { client: fixtureClient([older]), env: listEnv });
+  assert.doesNotMatch(text.stdout, /\[(working|blocked|done|error)/);
+  const json = await runCli(['list', '--json'], { client: fixtureClient([older]), env: listEnv });
+  assert.equal(JSON.parse(json.stdout).surfaces[0].program, null);
+});
+
 test('list tags the preview slot in text and JSON only', async () => {
   const surfaces = [fixtureSurfaces[0], { ...fixtureSurfaces[1], kind: 'tool', todo: false, awaited: false, preview: true }];
   const text = await runCli(['list'], { client: fixtureClient(surfaces), env: listEnv });
@@ -1756,13 +1858,17 @@ test('list tags the preview slot in text and JSON only', async () => {
 
 test('list reports a Tool\'s declared identity in JSON only, and nothing for a terminal', async () => {
   const tool = { ...fixtureSurfaces[1], kind: 'tool', toolName: 'docs', toolScope: 'user', toolOrigin: { file: '/home/me/.config/dormouse/dormouse.yml' } };
-  const surfaces = [fixtureSurfaces[0], tool];
+  const imported = { ...fixtureSurfaces[1], id: 'surface:3', kind: 'tool', toolName: 'prs', toolScope: 'user',
+    toolOrigin: { file: '/home/me/supertools/dormouse.yml', entry: 'pr-dashboard', importedBy: '/home/me/.config/dormouse/dormouse.yml' } };
+  const surfaces = [fixtureSurfaces[0], tool, imported];
   const text = await runCli(['list'], { client: fixtureClient(surfaces), env: listEnv });
-  assert.equal(text.stdout, (await runCli(['list'], { client: fixtureClient([fixtureSurfaces[0], { ...fixtureSurfaces[1], kind: 'tool' }]), env: listEnv })).stdout);
+  const bare = surfaces.map(({ toolName, toolScope, toolOrigin, ...surface }) => surface);
+  assert.equal(text.stdout, (await runCli(['list'], { client: fixtureClient(bare), env: listEnv })).stdout);
   const rows = JSON.parse((await runCli(['list', '--json'], { client: fixtureClient(surfaces), env: listEnv })).stdout).surfaces;
   assert.deepEqual(rows.map((row) => [row.tool_name, row.tool_scope, row.tool_origin]), [
     [undefined, undefined, undefined],
     ['docs', 'user', { file: '/home/me/.config/dormouse/dormouse.yml' }],
+    ['prs', 'user', { file: '/home/me/supertools/dormouse.yml', entry: 'pr-dashboard', imported_by: '/home/me/.config/dormouse/dormouse.yml' }],
   ]);
   assert.equal(Object.keys(rows[0]).some((field) => field.startsWith('tool_')), false);
 });
@@ -1960,6 +2066,7 @@ test('every action command forwards --workspace to the host', async () => {
     [['read', 'surface:1', '--workspace', 'workspace-name:build'], 'readSurface'],
     [['kill', 'surface:1', '--confirm-dangerously', '--workspace', 'workspace-name:build'], 'killSurface'],
     [['iframe', 'http://localhost:5173', '--workspace', 'workspace-name:build'], 'iframeSurface'],
+    [['webview', 'https://example.com/', '--workspace', 'workspace-name:build'], 'webviewSurface'],
   ];
   for (const [argv, method] of calls) {
     const client = fixtureClient();
@@ -2322,7 +2429,8 @@ test('tool and open escape control and format characters in the host answer, in 
 
 test('list escapes control characters in Tool commands, titles, locations, and Workspace names', async () => {
   const evil = { ...fixtureSurfaces[0], kind: 'tool', title: 'site\u009b31m', cwd: '/work/\u007fsite', command: 'run \u001b]52;c;x\u0007 \u0085',
-    toolName: 'docs\u001b[2J', toolScope: 'project', toolOrigin: { file: '/work/\u009dsite/dormouse.yml' } };
+    toolName: 'docs\u001b[2J', toolScope: 'user',
+    toolOrigin: { file: '/work/\u009dsite/dormouse.yml', entry: 'pr\u001b]0;x\u0007', importedBy: '/home/\u0085me/dormouse.yml' } };
   const client = fixtureClient([evil]);
   client.listWorkspaces = async () => ({ workspaces: [{ ...fixtureWorkspaces[0], name: 'ws\u009d' }], windowRef: 'window:1' });
   const controls = /[\x00-\x09\x0b-\x1f\x7f-\x9f]/;
@@ -2334,7 +2442,7 @@ test('list escapes control characters in Tool commands, titles, locations, and W
   const row = JSON.parse((await runCli(['list', '--json'], { client })).stdout).surfaces[0];
   assert.equal(row.command, evil.command);
   assert.equal(row.tool_name, evil.toolName);
-  assert.deepEqual(row.tool_origin, evil.toolOrigin);
+  assert.deepEqual(row.tool_origin, { file: evil.toolOrigin.file, entry: evil.toolOrigin.entry, imported_by: evil.toolOrigin.importedBy });
 });
 
 test('workspace verbs escape control characters in the Workspace name', async () => {
@@ -2481,7 +2589,7 @@ test('browser providers read Dormouse options anywhere, as the native CLIs read 
   const client = fixtureClient();
   const result = await runCli(['agent-browser', 'open', ':5173', '--headed', '--key', 'app'], { client, execAgentBrowser: ab.exec });
   assert.equal(result.exitCode, 0, result.stderr);
-  assert.deepEqual(ab.calls[0], ['agent-browser', '--session', 'dormouse.1.app', 'open', 'http://localhost:5173/', '--headed']);
+  assert.deepEqual(ab.calls[0], ['agent-browser', '--session', 'dormouse_1_app', 'open', 'http://localhost:5173/', '--headed']);
   assert.equal(client.requests[0].request.key, 'app');
   assert.deepEqual(extractSessionFlags(['snapshot', '-i', '--workspace=workspace-name:build', '--session', 'raw'], { sessionNoun: 'session' }), {
     ok: true, value: { session: 'raw', rest: ['snapshot', '-i'], workspace: 'workspace-name:build' },
@@ -2507,7 +2615,7 @@ test('only a lone --help is Dormouse help; any other goes to the provider', asyn
   for (const argv of [['agent-browser', 'open', '--help'], ['agent-browser', 'snapshot', '--', '--help']]) {
     const native = fakeAgentBrowser();
     await runCli(argv, { execAgentBrowser: native.exec, env: {} });
-    assert.deepEqual(native.calls[0], ['agent-browser', '--session', 'dormouse.1.default', ...argv.slice(1)]);
+    assert.deepEqual(native.calls[0], ['agent-browser', '--session', 'dormouse_1_default', ...argv.slice(1)]);
   }
 });
 
@@ -2666,7 +2774,7 @@ test('agent-browser exits 4 when its successful command cannot bind a pane', asy
 });
 
 test('creation uses --from and rejects the old --surface spelling before host calls', async () => {
-  for (const args of [['split'], ['ensure', '--', 'echo'], ['tool', '--', 'echo'], ['open', 'a.md'], ['iframe', ':5173']]) {
+  for (const args of [['split'], ['ensure', '--', 'echo'], ['tool', '--', 'echo'], ['open', 'a.md'], ['iframe', ':5173'], ['webview', ':5173']]) {
     const client = fixtureClient();
     const result = await runCli([args[0], '--from', 'surface:8', ...args.slice(1)], { client });
     assert.equal(result.exitCode, 0, result.stderr);

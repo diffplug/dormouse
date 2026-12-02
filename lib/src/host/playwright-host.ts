@@ -90,6 +90,9 @@ type Viewer = Binding & {
   queue: Promise<void>;
   queued: number;
   headed: boolean;
+  /** The height of the frame new-headless Chrome draws in its window, or null
+   *  for the headless shell, which draws none (`fitWindow`). */
+  windowFrame?: number | null;
   /** The last state published per message type, replayed to each viewer that connects. */
   sent: Map<ViewerState['type'], { json: string; message: ViewerState }>;
 };
@@ -271,6 +274,22 @@ export function createPlaywrightProvider(deps: { log?(text: string): void } = {}
     });
     await cdp.send('Page.startScreencast', { format: 'jpeg', quality: 70 });
   }
+  /** Below Playwright 1.66, `setViewportSize` sizes a new-headless Chrome
+   *  window to the viewport alone, so the window's own frame leaves the page
+   *  painted short (rationale): add the frame, as Playwright 1.66 does, where
+   *  it left the window's height at the viewport's. A headed window it gives
+   *  its frame itself. */
+  async function fitWindow(v: Viewer, page: Page, size: ViewportSize) {
+    const cdp = await control(v, page);
+    if (v.windowFrame === undefined) {
+      const { product } = await cdp.send('Browser.getVersion');
+      v.windowFrame = product.startsWith('HeadlessChrome/') ? null : process.platform === 'win32' ? 90 : 87;
+    }
+    if (v.windowFrame === null) return;
+    const { windowId, bounds } = await cdp.send('Browser.getWindowForTarget');
+    if (bounds.height !== size.height) return;
+    await cdp.send('Browser.setWindowBounds', { windowId, bounds: { width: size.width, height: size.height + v.windowFrame } });
+  }
   function schedule(v: Viewer) {
     if (v.disposed || !v.subscribers.size || v.timer) return;
     v.timer = setTimeout(() => {
@@ -306,8 +325,8 @@ export function createPlaywrightProvider(deps: { log?(text: string): void } = {}
       const { eventType: type, x, y, button, buttons, modifiers, clickCount, deltaX, deltaY } = data;
       await cdp.send('Input.dispatchMouseEvent', { type, x, y, button, buttons, modifiers, clickCount, ...(type === 'mouseWheel' ? { deltaX, deltaY } : {}) });
     } else if (data.type === 'input_keyboard') {
-      const { eventType: type, key, code, text, windowsVirtualKeyCode, modifiers } = data;
-      await cdp.send('Input.dispatchKeyEvent', { type, key, code, text, windowsVirtualKeyCode, modifiers });
+      const { eventType: type, key, code, text, windowsVirtualKeyCode, modifiers, commands } = data;
+      await cdp.send('Input.dispatchKeyEvent', { type, key, code, text, windowsVirtualKeyCode, modifiers, ...(commands ? { commands } : {}) });
     } else {
       // A paste arrives as text, not a key pair per character (`viewerTextInputs`).
       await cdp.send('Input.insertText', { text: data.text });
@@ -490,6 +509,8 @@ export function createPlaywrightProvider(deps: { log?(text: string): void } = {}
           // ratio: a CDP metrics override from this connection would be a
           // second writer Chrome re-applies on every navigation (rationale).
           await page.setViewportSize({ width: act.width, height: act.height });
+          // The page is sized either way: a window left short only crops it.
+          await fitWindow(v, page, act).catch(log);
           if (v.page === page) v.viewport = { width: act.width, height: act.height };
           // Landed: the next poll measures it, begun after (`refreshNow`).
           return { ok: true };

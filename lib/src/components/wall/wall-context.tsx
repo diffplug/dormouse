@@ -204,15 +204,15 @@ export interface TerminalContextOpenOptions {
  *  held apart (`ContextView`), so switching never makes a new opening. */
 export type TerminalContextState = { id: string; closing?: boolean } & Omit<TerminalContextOpenOptions, 'mode' | 'focusTerminal'>;
 
-/** What the context shows, and whether the terminal should take the keyboard once it shows. */
-/** `focusRequest`: each new one focuses the terminal once it shows. */
+/** What the context shows, and whether the terminal should take the keyboard
+ *  once it shows: each new `focusRequest` focuses the terminal once it shows. */
 export type ContextView = { mode: ContextMode; focusRequest?: number };
 
 /** Whether the context mounted for `id` shows its terminal, which then belongs to it. */
 export const contextShowsTerminal = (context: { mounted: TerminalContextState | null; mode: ContextMode }, id: string) =>
   context.mounted?.id === id && context.mode === 'aux';
 
-export const TerminalContextContext = createContext<{
+export interface TerminalContextValue {
   /** The Session holding the context's input — null while none is open or one is exiting. */
   id: string | null;
   /** The context that is rendered, an exiting one included; read only by its leaf. */
@@ -227,4 +227,10 @@ export const TerminalContextContext = createContext<{
   open(id: string, options?: TerminalContextOpenOptions): void; close(): void;
   promote(id: string): Promise<void>;
   openPort(id: string, entry: PortUrlEntry, mode: PortMode): Promise<void>;
-}>({ id: null, mounted: null, mode: 'properties', setMode: () => {}, terminalFocused: () => {}, open: () => {}, close: () => {}, promote: async () => {}, openPort: async () => {} });
+  /** Open the improve modal for Tool `id`. */
+  improve(id: string): void;
+}
+
+/** No Wall: nothing open, and every action does nothing. */
+export const NO_TERMINAL_CONTEXT: TerminalContextValue = { id: null, mounted: null, mode: 'properties', setMode: () => {}, terminalFocused: () => {}, open: () => {}, close: () => {}, promote: async () => {}, openPort: async () => {}, improve: () => {} };
+export const TerminalContextContext = createContext(NO_TERMINAL_CONTEXT);

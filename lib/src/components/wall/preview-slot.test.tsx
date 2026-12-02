@@ -27,10 +27,11 @@ import { clearExternalLinkConfirmation, getExternalLinkConfirmationSnapshot } fr
 import { NAVIGATION_CANCELLED_ERROR } from 'dor/commands/types';
 import { activateTerminalLink } from '../../lib/terminal-link-activation';
 import { applyLiveToolEvents } from '../../lib/tool-events';
-import { openSequence } from 'dor-tools-lib/osc';
+import { openSequence } from '@dor-tools/api/osc';
 import { parseReplay } from '../../lib/platform/replay-parse';
 import type { LathNode } from '../../lib/lath/model';
-import { recordToolAnnounce, resetToolAnnounces } from '../../lib/tool-announce-store';
+import { getToolAnnounce, recordToolAnnounce, resetToolAnnounces } from '../../lib/tool-announce-store';
+import { isToolStopping } from '../../lib/tool-reap-store';
 import { PREVIEW_READY_FALLBACK_MS, resetPreviewTransitions } from '../../lib/preview-transition-store';
 import { PREVIEW_INTERRUPT_GRACE_MS, PREVIEW_OUTPUT_QUIET_MS, PROMPT_RETURN_TIMEOUT_MS } from './use-dor-control';
 import { setDevServerResolution } from './agent-browser-ports';
@@ -265,7 +266,7 @@ describe('dor open --preview', () => {
     expect(await listRow('surface:a')).not.toHaveProperty('preview');
     const state = await saved();
     expect(state.lathLayout.leafMeta[result.surfaceId].params).toMatchObject({ toolPreview: true, toolTarget: '/repo/a.md' });
-    expect(state.panes.find(pane => pane.id === result.surfaceId)?.tool).toMatchObject({ preview: true, target: '/repo/a.md' });
+    expect(state.panes.find(pane => pane.id === result.surfaceId)?.tool).toMatchObject({ preview: true, target: '/repo/a.md', launch: { cwd: '/repo' } });
   });
 
   it('retargets the slot in place, keeping its Session, id, and a default title up to date', async () => {
@@ -284,7 +285,7 @@ describe('dor open --preview', () => {
     await waitUntil(() => terminalRegistry.getTerminalPaneState('surface:slot').currentCommand?.rawCommandLine === 'view /repo/b.md');
     expect(await paramsOf('surface:slot')).toMatchObject({
       command: 'view /repo/b.md', toolArgv: ['view', '/repo/b.md'], toolKey: ['viewer', '/repo/b.md'],
-      toolTarget: '/repo/b.md', toolPreview: true, cwd: '/repo',
+      toolTarget: '/repo/b.md', toolPreview: true, cwd: '/repo', toolLaunch: { cwd: '/repo/docs' },
     });
     expect(await listRow('surface:slot')).toBeDefined();
   });
@@ -926,7 +927,10 @@ describe('an OSC 367 open', () => {
   it('previews a running Tool\'s select as its Session\'s dor open, and replay never opens again', async () => {
     const toolControl = await mountFolder();
     await emit('folder', open('/repo/docs/a.md', true));
-    expect(await createdSlot()).toMatchObject({ toolPreview: true, toolTarget: '/repo/docs/a.md' });
+    const created = await createdSlot();
+    expect(created).toMatchObject({ toolPreview: true, toolTarget: '/repo/docs/a.md' });
+    // Its output chose the file: no `dor` caller launched it.
+    expect(created).not.toHaveProperty('toolLaunch');
     expect(toolControl.mock.calls.map(([request]) => request)).toEqual([
       { op: 'open', target: '/repo/docs/a.md', cwd: '/repo', tool: undefined, preview: true },
     ]);
@@ -1338,14 +1342,50 @@ describe('Tool document navigation', () => {
     expect(typed['surface:slot']).toEqual(['\x03', 'view /repo/b.md\r']);
   });
 
-  it('still navigates when the Markdown page cannot supply its reading position', async () => {
+  it('records no `dor` launch for a page\'s navigation of a built-in viewer', async () => {
     installHost();
-    await mountWall([{ id: 'surface:slot', params: viewerParams('a.md', { toolScope: 'builtin', toolName: 'file' }) }]);
+    await mountWall([{ id: 'surface:slot', params: viewerParams('a.md', { toolScope: 'builtin', toolName: 'file', toolLaunch: { cwd: '/repo' } }) }]);
     shell('surface:a', null); shell('surface:slot', 'view /repo/a.md');
-    // No connected editor: reading the position rejects, as on the terminal face.
     expect(await answer(await request({ file: '/repo/b.md', disposition: 'current' }, 'surface:slot')))
       .toMatchObject({ status: 'retargeted', surfaceId: 'surface:slot' });
     expect((await paramsOf('surface:slot'))?.toolTarget).toBe('/repo/b.md');
+    // The page chose the file: no `dor` caller launched it.
+    expect(await paramsOf('surface:slot')).not.toHaveProperty('toolLaunch');
+  });
+
+  it('keeps the payload a departing run writes on the entry it leaves, and hands the next run its state in its first page load', async () => {
+    await mountSlot();
+    const payload = '{"v":1,"state":{"top":40}}';
+    /** Whether each Ctrl+C found the host keeping the run's payload. */
+    const keeping: boolean[] = [];
+    fake.setInputHandler('surface:slot', data => {
+      typed['surface:slot'].push(data);
+      if (data === '\x03') {
+        keeping.push(isToolStopping('surface:slot'));
+        // A run that declared `dehydrate` writes its state as it stops.
+        if (getToolAnnounce('surface:slot')?.dehydrate) applyLiveToolEvents('surface:slot', [{ kind: 'toolDehydrate', dehydrate: { payload } }]);
+        returnToPrompt('surface:slot');
+      } else if (data.endsWith('\r')) reportRunning('surface:slot', data.slice(0, -1));
+    });
+    const frame = () => Array.from(container.querySelectorAll<HTMLIFrameElement>('[data-lath-leaf="surface:slot"] iframe')).at(-1);
+    /** The slot's current run serves at `port`; what its first load was handed. */
+    const handed = async (port: number) => {
+      fake.setOpenPorts('surface:slot', [{ protocol: 'tcp', family: 'IPv4', address: '127.0.0.1', port, pid: 1 }]);
+      act(() => recordToolAnnounce('surface:slot', { port, path: '/view', name: null, key: null, dehydrate: false, persist: null }));
+      await waitUntil(() => frame()?.src.includes(`:${port}/`) ?? false);
+      const value = new URL(frame()!.src).searchParams.get('rehydrate');
+      return value === null ? null : JSON.parse(value);
+    };
+    act(() => recordToolAnnounce('surface:slot', { port: 4000, path: '/', name: null, key: null, dehydrate: true, persist: null }));
+    await answer(await request({ file: '/repo/b.md', disposition: 'current', fragment: 'setup' }, 'surface:slot'));
+    expect(await handed(4001)).toEqual({ v: 1, fragment: 'setup' });
+    // b.md's run declared nothing: no payload is waited for as it leaves.
+    await answer(await request({ history: 'back', disposition: 'current' }, 'surface:slot'));
+    expect(keeping).toEqual([true, false]);
+    expect(await handed(4002)).toEqual({ v: 1, state: { top: 40 } });
+    // A navigation that holds nothing hands nothing.
+    await answer(await request({ history: 'forward', disposition: 'current' }, 'surface:slot'));
+    expect(await handed(4003)).toBeNull();
   });
 
   it('pins an in-place visit and traverses Back/Forward without persisting its history', async () => {
@@ -1474,6 +1514,8 @@ describe('a terminal link to a page that runs its own script', () => {
     act(() => dialogButton('Open file').click());
     expect(await answer(respond)).toMatchObject({ surfaceId: 'surface:slot' });
     expect((await paramsOf('surface:slot'))?.toolTarget).toBe('/elsewhere/diagram.svg');
+    // The output named the file, and its directory is the one the shell reports.
+    expect(await paramsOf('surface:slot')).not.toHaveProperty('toolLaunch');
   });
 
   it('asks of the resolved target, not the name printed', async () => {
