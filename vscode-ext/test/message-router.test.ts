@@ -250,14 +250,14 @@ it('forwards a parse\'s Tool events in stream order only to the PTY owner', () =
     owner.send({ type: 'dormouse:init' });
     other.send({ type: 'dormouse:init' });
     owner.send({ type: 'pty:spawn', id: 'tool-epoch', options: { cwd: '/repo' } });
-    ptys.callbacks!.onData('tool-epoch', '\x1b]367;state;{"v":1,"dirty":true}\x07\x1b]633;C\x07\x1b]367;serve;{"port":6007}\x07\x1b]633;D;0\x07');
+    ptys.callbacks!.onData('tool-epoch', '\x1b]367;state;{"v":1,"dirty":true}\x07\x1b]633;C\x07\x1b]367;serve;{"v":1,"port":6007}\x07\x1b]633;D;0\x07');
     expect(owner.posted.filter(message => message.type === 'terminal:toolEvents')).toEqual([{
       type: 'terminal:toolEvents',
       id: 'tool-epoch',
       events: [
         { kind: 'toolState', state: { dirty: true } },
         { kind: 'semantic', event: { type: 'commandStart', source: 'osc633_boundaries' } },
-        { kind: 'toolAnnounce', announce: { port: 6007, name: null, key: null, dehydrate: false, persist: null } },
+        { kind: 'toolAnnounce', announce: { port: 6007, name: null, key: null, dehydrate: false } },
       ],
     }]);
     expect(other.posted.filter(message => message.type === 'terminal:toolEvents')).toEqual([]);

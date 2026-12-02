@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { modalActionButton } from './design';
 import { speakTestUtterance } from '../lib/alert-speech';
 import { getPlatform } from '../lib/platform';
-import { sendTestPush } from '../remote/burrow/burrow-status-store';
+import { pushMissed, sendTestPush } from '../remote/burrow/burrow-status-store';
 
 /**
  * "Try it now" controls for the two alarm sinks
@@ -106,14 +106,10 @@ export function PushTestButton() {
           setBusy(true);
           void sendTestPush()
             .then((outcome) => {
-              if (outcome.targeted === 0) {
-                // Not a failure: the Burrow is fine, nothing has opted in yet.
-                show(
-                  'No paired phone has push notifications turned on, so there was nowhere to send it.',
-                  'ok',
-                );
-              } else if (outcome.delivered === 0) {
-                show(`No phone accepted the push (${outcome.failed} failed).`, 'bad');
+              const missed = pushMissed(outcome);
+              if (missed) {
+                // No phone opted in is not a failure: the Burrow is fine.
+                show(missed, outcome.targeted === 0 ? 'ok' : 'bad');
               } else {
                 // One noun across every outcome: the mixed case is the one a
                 // reader has to count, so it may not be the one with none.

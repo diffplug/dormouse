@@ -40,6 +40,8 @@ function makeCtx(workspaceId: string | undefined) {
     openTerminalContext: vi.fn(),
     requestKill: vi.fn(),
     reopenClosed: vi.fn(),
+    pressInterrupt: vi.fn(),
+    clearInterrupt: vi.fn(),
     acceptKill: vi.fn(),
     rejectKill: vi.fn(),
     strayKeyRef,

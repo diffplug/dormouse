@@ -60,7 +60,7 @@ The September 2026 integration reuses Terminal Context for the Tool's primary te
 
 ## Reaping
 
-Clean or unreported state cannot mean "safe to stop" (decided 2026-10-03). Most Tools report no `state` at all, and a viewer that reports clean can still hold what no args restore: a REPL's variables, a tree's expansion, a half-run job. Reaping such a Tool would lose work while its pane looked intact. The Tool is the only party that knows, so it opts in, and `dehydrate: true` is the opt-in: a stateless Tool announces it and emits nothing, and its args are its whole state. `persist: "never"` lets a run that opted in withdraw for a stretch (a long job) by announcing again, since announcements are last-write-wins.
+Clean or unreported state cannot mean "safe to stop" (decided 2026-10-03). Most Tools report no `state` at all, and a viewer that reports clean can still hold what no args restore: a REPL's variables, a tree's expansion, a half-run job. Reaping such a Tool would lose work while its pane looked intact. The Tool is the only party that knows, so it opts in, and `dehydrate: true` is the opt-in: a stateless Tool announces it and emits nothing, and its args are its whole state. A run that opted in withdraws for a stretch (a long job) by announcing again with `dehydrate: false`, or, when it has a port, without `dehydrate`. A separate `persist: "never"` veto did the same until 2026-12, when it was removed as a second way to say one thing.
 
 Ctrl+C is the graceful-stop signal because it is the one stop every host can already deliver. SIGTERM to the PTY leader reaches the shell, which an interactive shell ignores; node-pty exposes neither the foreground process group nor the master fd to signal it; Windows has no SIGTERM for console programs. Writing `\x03` to the PTY makes the line discipline (or ConPTY's `CTRL_C_EVENT`) deliver an interrupt to the foreground job, which Node surfaces as `SIGINT` on both. The preview slot's retarget already relies on it (Preview slot). Unverified on a Windows machine as of 2026-10-03.
 
@@ -139,6 +139,8 @@ A derived URL or browser daemon binding belongs to one execution. Reusing it aft
 A Workspace transfer carries the live browser binding separately from its durable record. The arrival record can reach disk while the windows coordinate, whereas the content channel stays in memory; reusing the saved-record projection alone would reopen a Tool browser and lose its current page state. Pending approvals and unfinished browser startup still own asynchronous work in the source window, so the move waits for the user to resolve the approval or retry after startup.
 
 ## OSC 367
+
+Every wire limit counts UTF-8 bytes because a host written in Rust or Go measures bytes or code points, never JavaScript's UTF-16 units, and would disagree with a JavaScript host on any text outside ASCII (decided 2026-12).
 
 JSON escaping can double the source length of a valid path, so a field within its own bound can still exceed the serialized payload cap of the host. C1 OSC and ST are literal JSON characters, unlike escaped C0 controls; allowing them in a serve path inserts terminal framing into the emitted sequence.
 

@@ -74,7 +74,9 @@ printf '\033]367;serve;{"v":1,"port":%s}\007' "$PORT"
 printf '\033]367;serve;{"v":1,"port":%s,"path":"/review?tab=open"}\007' "$PORT"
 ```
 
-Every sequence on this page is `ESC ] 367 ;`, a verb, `;`, one JSON object of at most 4,096 characters, and BEL. Write the same bytes from any language. `@dor-tools/api` encodes them but is not published yet, so a Tool outside the Dormouse repository writes them raw.
+Each `serve` replaces the last whole, so restate every field you want kept, `save` and `dehydrate` included; one without `port` leaves the page where it is.
+
+Every sequence on this page is `ESC ] 367 ;`, a verb, `;`, one JSON object of at most 4,096 UTF-8 bytes, and BEL. Write the same bytes from any language. `@dor-tools/api` encodes them but is not published yet, so a Tool outside the Dormouse repository writes them raw.
 
 ## Talking to the host
 
@@ -107,15 +109,13 @@ Let Dormouse stop the Tool after 30 minutes out of sight and quiet, and start it
 printf '\033]367;serve;{"v":1,"port":%s,"dehydrate":true}\007' "$PORT"
 ```
 
-On Ctrl+C it may write a small state just before exiting:
+To keep it from being stopped for a while, announce again without `dehydrate`, or with `"dehydrate":false` alone when the Tool has no port. On Ctrl+C it may write a small state just before exiting:
 
 ```sh
 printf '\033]367;dehydrate;{"v":1,"state":{"tab":"open"}}\007'
 ```
 
 Dormouse also stops it this way when a document link in its page replaces it, and keeps the state for Back. A restarted run gets that whole JSON object, with a link's `"fragment"` when one was followed, as the `rehydrate` query parameter of its page's first request, and only that one: read it there, and start from the arguments when it is absent or unreadable. A Tool with no page gets nothing back. Keep the state small: one that passes 4,096 characters once percent-encoded is dropped. A Tool with more to keep can write a file and put its path in the state.
-
-`"persist":"never"` in a `serve` forbids stopping it.
 
 ## The loop: change, reload, look
 

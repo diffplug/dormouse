@@ -37,7 +37,7 @@ export interface LinkUrlShape {
  * type is inferred: this package compiles with `"types": []`, where `URL` is a
  * value without a global type name.
  */
-function parseUrl(text: string) {
+export function parseUrl(text: string) {
   try {
     return new URL(text);
   } catch {

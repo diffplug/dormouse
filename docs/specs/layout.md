@@ -213,7 +213,7 @@ Source of truth: `useWallKeyboard` in `lib/src/components/wall/use-wall-keyboard
 
 `docs/specs/shortcuts.md` tables every binding; this section owns the dispatch behavior behind it.
 
-**Must leave Cmd/Ctrl/Alt chords unhandled except swaps and printed symbols** ([Spatial navigation](#spatial-navigation)): Shift permits the symbol bindings; a letter verb matches its capital only under Caps Lock without Shift; Option/AltGr permits `|`, `%`, `"`, `?`, `!`.
+**Must leave Cmd/Ctrl/Alt chords unhandled except swaps, printed symbols, and the [Interrupt gesture](#interrupt-gesture)** ([Spatial navigation](#spatial-navigation)): Shift permits the symbol bindings; a letter verb matches its capital only under Caps Lock without Shift; Option/AltGr permits `|`, `%`, `"`, `?`, `!`.
 
 **Must use `,` to rename the selected terminal pane or Workspace tab in command mode**, without activating an inactive Workspace.
 
@@ -231,7 +231,7 @@ flowchart TD
   P -- no --> R{"pane rename or chrome lease?"}
   R -- no --> KC["kill confirmation → stray-key prompt"]
   KC --> DL{"dialog lease held?"}
-  DL -- no --> W["Workspace shortcuts → pane shortcuts → pane navigation → stray key"]
+  DL -- no --> W["interrupt gesture → Workspace shortcuts → pane shortcuts → pane navigation → stray key"]
   M["iframe shim or pane webview leader, accepted by its panel"] --> MA{"passthrough?"}
   MA -- yes --> CM["command mode"]
 ```
@@ -274,6 +274,23 @@ Dirty Tool close consent: `docs/specs/dor-tool.md` → Closing unsaved Tools.
 A newly spawned shell starts `untouched: true`; the first user-originated PTY input flips it to false, resume and restore seed the persisted value, and **missing snapshot data must default to touched**, keeping close confirmation conservative. Counted: printable keys, Enter, control keys, keyboard CSI such as arrows/history, paste, forwarded mouse reports, `dor send` input, and a Client's input, which the host owning the PTY reports to the webview as `terminal:clientInput`. Not counted: replay-shaped terminal reports and mouse reports removed by an override.
 
 Source of truth: `requestKill` in `lib/src/components/Wall.tsx`; `wireXtermHandlers` in `lib/src/lib/terminal-lifecycle.ts` (untouched input gate).
+
+### Interrupt gesture
+
+Command-mode `Ctrl+C`, without Shift, Meta, or Alt and on every platform, charges an interrupt on the selected pane; on a Door or Workspace chrome it is consumed and does nothing.
+
+- **Must fire on the second press on one pane within a second of the first.** Held repeats never count ([Keyboard shortcuts (command mode)](#keyboard-shortcuts-command-mode)). Any other key but a bare modifier, a mode or selection change, a kill confirmation, or the lapse drops the charge.
+- **Must act by the Surface's kind when it fires, then enter passthrough on the terminal it leaves:**
+
+| Kind | Effect |
+|---|---|
+| Terminal | Writes `^C` as user input. |
+| Tool | Ends the designation at once, after its unsaved-changes consent (`docs/specs/dor-tool.md` → Run end), then writes `^C` as user input with no host hold. |
+| Browser | Replaced in place by a new terminal Surface (I10), in the browser's cwd when it carries one; Reopen gets the record its close would leave (`docs/specs/reopen.md` → Reopenable kinds). |
+
+- **Never route it through the kill confirmation or a Labs pending kill**: the charge is its confirmation.
+
+Source of truth: `handleInterrupt` in `lib/src/components/wall/keyboard/handle-interrupt.ts`; `interruptSurface` in `lib/src/components/Wall.tsx`.
 
 ## Selection overlay
 

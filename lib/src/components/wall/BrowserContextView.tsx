@@ -1,8 +1,9 @@
 import type { ReactNode } from 'react';
-import { ArrowClockwiseIcon, ArrowLeftIcon, ArrowRightIcon, ArrowsOutSimpleIcon, CaretDownIcon, EyeIcon, LinkIcon, PlugIcon, SmileyXEyesIcon, TerminalIcon, TextTIcon } from '@phosphor-icons/react';
+import { ArrowClockwiseIcon, ArrowLeftIcon, ArrowRightIcon, ArrowsOutSimpleIcon, BrowserIcon, CaretDownIcon, LinkIcon, PlugIcon, SmileyXEyesIcon, TerminalIcon, TextTIcon } from '@phosphor-icons/react';
 import type { FixedBrowserViewport } from 'dor-lib-common/browser-viewports';
 import { BROWSER_CONTEXT_KEYS, CONTEXT_KEYS, KeyHint, Mnemonic } from './context-keys';
 import { AgentRobotIcon } from './BrowserDisplayIcon';
+import { pushUrlToPhone } from '../../remote/burrow/burrow-status-store';
 import type { RenderMode } from './agent-browser-screen';
 import { ContextAction, ContextCopyAction, ContextDiagnostic, ContextSelectAction, ContextShell, COPY_CHECK, COPY_ICON, KeyedSwitch, PortLaunchActions, useContextAttempt, type PortMode, type TerminalContextViewProps } from './TerminalContextView';
 
@@ -96,8 +97,9 @@ export function BrowserContextView(p: BrowserContextViewProps) {
             </>}
         </div>
         <div data-context-display className="flex min-h-6 min-w-0 items-center gap-1">
-          <EyeIcon size={14} className={MARK} />
-          <PortLaunchActions offered={p.offered} iframeRefusal={p.iframeRefusal} current={p.current} onPort={mode => attempt(async () => { await p.onDisplay(mode); close(); })} />
+          <BrowserIcon size={14} className={MARK} />
+          <PortLaunchActions url={p.url} offered={p.offered} iframeRefusal={p.iframeRefusal} current={p.current} onPort={mode => attempt(async () => { await p.onDisplay(mode); close(); })}
+            onPush={url => attempt(async () => { await pushUrlToPhone(url, p.title); close(); })} />
         </div>
         {size && <SizeRow size={size} attempt={attempt} />}
         <div data-context-agent className={ROW}>
