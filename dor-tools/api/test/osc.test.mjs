@@ -15,13 +15,13 @@ describe('parseToolAnnounce', () => {
   });
 
   test('reads a full serve payload', () => {
-    assert.deepEqual(parseToolAnnounce(serve({ port: 6006, name: 'Storybook', key: ['storybook', '/repo'], dehydrate: true, persist: 'never', v: 1 })), {
-      port: 6006, name: 'Storybook', key: ['storybook', '/repo'], dehydrate: true, persist: 'never',
+    assert.deepEqual(parseToolAnnounce(serve({ port: 6006, name: 'Storybook', key: ['storybook', '/repo'], dehydrate: true, v: 1 })), {
+      port: 6006, name: 'Storybook', key: ['storybook', '/repo'], dehydrate: true,
     });
   });
 
   test('defaults the reserved fields when unstated', () => {
-    assert.deepEqual(parseToolAnnounce(serve({ port: 4242 })), { port: 4242, name: null, key: null, dehydrate: false, persist: null });
+    assert.deepEqual(parseToolAnnounce(serve({ port: 4242 })), { port: 4242, name: null, key: null, dehydrate: false });
   });
 
   test('ignores every verb but serve', () => {
@@ -67,12 +67,12 @@ describe('parseToolAnnounce', () => {
 
   test('returns null when nothing actionable is stated', () => {
     assert.equal(parseToolAnnounce(serve({ v: 1 })), null);
-    assert.equal(parseToolAnnounce(serve({ dehydrate: false, persist: 'sometimes' })), null);
+    // `persist` is not a field: a serve carrying only it states nothing.
+    assert.equal(parseToolAnnounce(serve({ dehydrate: false, persist: 'never' })), null);
   });
 
   test('reads a reaping declaration alone as an announcement, selecting no port', () => {
-    assert.deepEqual(parseToolAnnounce(serve({ dehydrate: true, v: 1 })), { port: null, name: null, key: null, dehydrate: true, persist: null });
-    assert.deepEqual(parseToolAnnounce(serve({ persist: 'never' })), { port: null, name: null, key: null, dehydrate: false, persist: 'never' });
+    assert.deepEqual(parseToolAnnounce(serve({ dehydrate: true, v: 1 })), { port: null, name: null, key: null, dehydrate: true });
   });
 });
 
@@ -86,7 +86,7 @@ test('parseToolState reads only a v1 boolean', () => {
 });
 
 test('the encoders write what the parsers read', () => {
-  assert.deepEqual(parseToolAnnounce(content(serveSequence({ port: 6006 }))), { port: 6006, name: null, key: null, dehydrate: false, persist: null });
+  assert.deepEqual(parseToolAnnounce(content(serveSequence({ port: 6006 }))), { port: 6006, name: null, key: null, dehydrate: false });
   assert.equal(parseToolAnnounce(content(serveSequence({ port: 6006, path: '/token/view' })))?.path, '/token/view');
   for (const dirty of [true, false]) assert.deepEqual(parseToolState(content(stateSequence({ dirty }))), { dirty });
   for (const preview of [true, false]) {
@@ -212,17 +212,15 @@ describe('dehydrate', () => {
 });
 
 describe('serveSequence reaping options', () => {
-  test('announces dehydrate and persist beside the port, or alone', () => {
-    assert.deepEqual(parseToolAnnounce(content(serveSequence({ port: 6006, dehydrate: true }))), { port: 6006, name: null, key: null, dehydrate: true, persist: null });
-    assert.deepEqual(parseToolAnnounce(content(serveSequence({ dehydrate: true }))), { port: null, name: null, key: null, dehydrate: true, persist: null });
-    assert.equal(parseToolAnnounce(content(serveSequence({ port: 1, persist: 'never' })))?.persist, 'never');
+  test('announces dehydrate beside the port, or alone', () => {
+    assert.deepEqual(parseToolAnnounce(content(serveSequence({ port: 6006, dehydrate: true }))), { port: 6006, name: null, key: null, dehydrate: true });
+    assert.deepEqual(parseToolAnnounce(content(serveSequence({ dehydrate: true }))), { port: null, name: null, key: null, dehydrate: true });
   });
 
   test('refuses an announcement that states nothing, or a path without a port', () => {
     assert.throws(() => serveSequence({}), RangeError);
     assert.throws(() => serveSequence({ dehydrate: false }), RangeError);
     assert.throws(() => serveSequence({ path: '/x', dehydrate: true }), RangeError);
-    assert.throws(() => serveSequence({ port: 1, persist: 'sometimes' }), RangeError);
   });
 });
 
@@ -230,7 +228,7 @@ describe('serveSequence runtime re-key', () => {
   test('writes a key the parser reads back unchanged, beside a port or alone', () => {
     const key = ['/repo/a.md', 'preview'];
     assert.deepEqual(parseToolAnnounce(content(serveSequence({ port: 6006, key })))?.key, key);
-    assert.deepEqual(parseToolAnnounce(content(serveSequence({ key: ['x'] }))), { port: null, name: null, key: ['x'], dehydrate: false, persist: null });
+    assert.deepEqual(parseToolAnnounce(content(serveSequence({ key: ['x'] }))), { port: null, name: null, key: ['x'], dehydrate: false });
     const most = Array.from({ length: 8 }, (_, i) => String(i));
     assert.deepEqual(parseToolAnnounce(content(serveSequence({ port: 1, key: most })))?.key, most);
     const longest = ['é'.repeat(512)];
@@ -247,8 +245,8 @@ describe('serveSequence runtime re-key', () => {
 
   test('an announcement without a key is unchanged byte for byte', () => {
     assert.equal(
-      serveSequence({ port: 6006, path: '/x', dehydrate: true, persist: 'never' }),
-      '\x1b]367;serve;{"port":6006,"path":"/x","dehydrate":true,"persist":"never","v":1}\x07',
+      serveSequence({ port: 6006, path: '/x', dehydrate: true }),
+      '\x1b]367;serve;{"port":6006,"path":"/x","dehydrate":true,"v":1}\x07',
     );
     assert.equal(serveSequence({ dehydrate: true }), '\x1b]367;serve;{"dehydrate":true,"v":1}\x07');
   });
@@ -270,7 +268,7 @@ describe('save', () => {
     assert.equal(parseToolAnnounce(serve({ port: 6006, save: '/9f2c/save?x=1' }))?.save, '/9f2c/save?x=1');
     for (const save of ['//evil.test/save', '/a b', 7]) {
       const announce = parseToolAnnounce(serve({ port: 6006, path: '/view', save }));
-      assert.deepEqual(announce, { port: 6006, path: '/view', name: null, key: null, dehydrate: false, persist: null }, JSON.stringify(save));
+      assert.deepEqual(announce, { port: 6006, path: '/view', name: null, key: null, dehydrate: false }, JSON.stringify(save));
     }
   });
 

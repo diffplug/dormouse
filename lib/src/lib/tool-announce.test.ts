@@ -72,7 +72,7 @@ it('consumes chunked OSC 367 and forwards the announcement without a terminal re
   const parsed = parser.process('6006}\x1b\\after');
   expect(parsed.visibleData).toBe('after');
   expect(collectTerminalToolEvents(parsed.events)).toEqual([
-    { kind: 'toolAnnounce', announce: { port: 6006, name: null, key: null, dehydrate: false, persist: null } },
+    { kind: 'toolAnnounce', announce: { port: 6006, name: null, key: null, dehydrate: false } },
   ]);
   expect(collectTerminalProtocolResponses(parsed.events)).toEqual([]);
 });

@@ -257,7 +257,7 @@ it('forwards a parse\'s Tool events in stream order only to the PTY owner', () =
       events: [
         { kind: 'toolState', state: { dirty: true } },
         { kind: 'semantic', event: { type: 'commandStart', source: 'osc633_boundaries' } },
-        { kind: 'toolAnnounce', announce: { port: 6007, name: null, key: null, dehydrate: false, persist: null } },
+        { kind: 'toolAnnounce', announce: { port: 6007, name: null, key: null, dehydrate: false } },
       ],
     }]);
     expect(other.posted.filter(message => message.type === 'terminal:toolEvents')).toEqual([]);

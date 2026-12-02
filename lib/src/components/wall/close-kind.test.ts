@@ -88,9 +88,9 @@ describe('closeKind reopenable kinds', () => {
   // By what the Tool reports, never its name: a modified copy of a built-in
   // run as a user Tool closes as the bundled one does.
   const user = { surfaceType: 'tool', command: 'pnpm storybook', toolScope: 'user', toolName: 'storybook' };
-  const running = (params: { command: string }, patch: Partial<{ dehydrate: boolean; persist: 'never' }> = {}) => {
+  const running = (params: { command: string }, patch: Partial<{ dehydrate: boolean }> = {}) => {
     applyTerminalSemanticEvents('pane', [{ type: 'commandLine', commandLine: params.command }, { type: 'commandStart' }]);
-    recordToolAnnounce('pane', { port: 6006, name: null, key: null, dehydrate: true, persist: null, ...patch });
+    recordToolAnnounce('pane', { port: 6006, name: null, key: null, dehydrate: true, ...patch });
   };
 
   it.each([
@@ -111,7 +111,7 @@ describe('closeKind reopenable kinds', () => {
 
   it.each([
     ['reports unsaved changes', () => recordToolDirty('pane', true)],
-    ['announced persist: never', () => running(user, { persist: 'never' })],
+    ['announced again without dehydrate', () => running(user, { dehydrate: false })],
     ['ran another command in its shell', () => running({ command: 'ls' })],
     ['ended its command, leaving its shell', () => applyTerminalSemanticEvents('pane', [{ type: 'commandFinish', exitCode: 0 }])],
   ])('confirms a declared Tool that %s', (_label, change) => {

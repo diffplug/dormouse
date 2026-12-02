@@ -241,9 +241,9 @@ describe('VSCodeAdapter PTY exit handling', () => {
     // In stream order: a start retires the run before it, and a report later
     // in the same batch belongs to the new run.
     windowTarget.dispatchEvent(hostMessage({ type: 'terminal:toolEvents', id: 'tool-1', events: [
-      { kind: 'toolAnnounce', announce: { port: 6005, name: null, key: null, dehydrate: false, persist: null } },
+      { kind: 'toolAnnounce', announce: { port: 6005, name: null, key: null, dehydrate: false } },
       { kind: 'semantic', event: { type: 'commandStart', source: 'osc633_boundaries' } },
-      { kind: 'toolAnnounce', announce: { port: 6006, name: null, key: null, dehydrate: false, persist: null } },
+      { kind: 'toolAnnounce', announce: { port: 6006, name: null, key: null, dehydrate: false } },
     ] }));
     expect(getToolAnnounce('tool-1')?.port).toBe(6006);
     windowTarget.dispatchEvent(hostMessage({ type: 'terminal:toolEvents', id: 'tool-1', events: [

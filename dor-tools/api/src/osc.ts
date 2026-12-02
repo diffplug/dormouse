@@ -50,8 +50,6 @@ export type ToolAnnounce = {
    *  the graceful-stop signal it may emit a `dehydrate` payload for fidelity
    *  (`docs/specs/dor-tool.md` -> Reaping). */
   dehydrate: boolean;
-  /** `never` vetoes reaping this run; `respawn` is the default. */
-  persist: 'respawn' | 'never' | null;
 };
 
 function sanitize(value: unknown, limit: number): string | null {
@@ -108,12 +106,10 @@ export function parseToolAnnounce(content: string): ToolAnnounce | null {
     name: sanitize(record.name, NAME_LIMIT),
     key: readKey(record.key),
     dehydrate: record.dehydrate === true,
-    persist: record.persist === 'never' ? 'never' : record.persist === 'respawn' ? 'respawn' : null,
   };
   // An announcement that says nothing actionable is not an announcement. A
   // reaping declaration alone is actionable: a terminal-only Tool has no port.
-  if (announce.port === null && announce.name === null && announce.key === null
-    && !announce.dehydrate && announce.persist === null) return null;
+  if (announce.port === null && announce.name === null && announce.key === null && !announce.dehydrate) return null;
   return announce;
 }
 
@@ -185,8 +181,6 @@ export interface ServeOptions {
   /** Safe to stop: args alone restart this run, and it may emit
    *  `dehydrateSequence` on the graceful-stop signal (Ctrl+C / `SIGINT`). */
   dehydrate?: boolean;
-  /** `never` vetoes reaping this run. */
-  persist?: 'respawn' | 'never';
   /** Re-key this run's own Surface; never dedupes (`ToolAnnounce.key`). */
   key?: string[];
 }
@@ -195,20 +189,19 @@ export interface ServeOptions {
  * frame and, optionally, the same-origin path to open on it, whether the host
  * may stop it while idle, and a runtime re-key. Throws on a value the host
  * would ignore. */
-export function serveSequence({ port, path, save, dehydrate, persist, key }: ServeOptions): string {
+export function serveSequence({ port, path, save, dehydrate, key }: ServeOptions): string {
   if (port !== undefined && readPort(port) === null) throw new RangeError(`not a TCP port: ${port}`);
   if (path !== undefined && (port === undefined || !validToolServePath(path))) throw new RangeError(`not a same-origin path: ${JSON.stringify(path)}`);
   if (save !== undefined && (port === undefined || !validToolServePath(save))) throw new RangeError(`not a same-origin save path: ${JSON.stringify(save)}`);
   if (dehydrate !== undefined && typeof dehydrate !== 'boolean') throw new TypeError('dehydrate must be a boolean');
-  if (persist !== undefined && persist !== 'respawn' && persist !== 'never') throw new RangeError(`not a persist policy: ${JSON.stringify(persist)}`);
   // The host drops a whole key on one bad element and cleans the rest, so only
   // a key it reads back unchanged is written.
   if (key !== undefined && readKey(key)?.every((element, i) => element === key[i]) !== true) throw new RangeError(`not a Tool key: ${JSON.stringify(key)}`);
-  if (port === undefined && dehydrate !== true && persist === undefined && key === undefined) throw new RangeError('a serve announcement must state a port, a key, or how the Tool stops');
+  if (port === undefined && dehydrate !== true && key === undefined) throw new RangeError('a serve announcement must state a port, a key, or how the Tool stops');
   return sequence('serve', {
     ...(port !== undefined ? { port } : {}), ...(path !== undefined ? { path } : {}),
     ...(save !== undefined ? { save } : {}),
-    ...(dehydrate !== undefined ? { dehydrate } : {}), ...(persist !== undefined ? { persist } : {}),
+    ...(dehydrate !== undefined ? { dehydrate } : {}),
     ...(key !== undefined ? { key } : {}), v: 1,
   });
 }

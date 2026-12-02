@@ -37,8 +37,8 @@ let writes: string[];
 let spawns: Array<SpawnPtyOptions | undefined>;
 let kills: string[];
 
-const announce = (patch: Partial<{ dehydrate: boolean; persist: 'never' | 'respawn' | null }> = {}) =>
-  recordToolAnnounce(ID, { port: 6006, name: null, key: null, dehydrate: true, persist: null, ...patch });
+const announce = (patch: Partial<{ dehydrate: boolean }> = {}) =>
+  recordToolAnnounce(ID, { port: 6006, name: null, key: null, dehydrate: true, ...patch });
 
 function startRun(command = COMMAND): void {
   applyTerminalSemanticEvents(ID, [
@@ -105,13 +105,15 @@ describe('toolReapBlocker', () => {
     expect(toolReapBlocker(ID, lath.getMeta(ID)?.params)).toMatch(/never declared/);
   });
 
-  it('refuses unsaved changes and persist: never even when dehydrate is declared', () => {
+  it('refuses unsaved changes even when dehydrate is declared, and a run that withdrew it by announcing again', () => {
     const lath = servingTool();
     recordToolDirty(ID, true);
     expect(toolReapBlocker(ID, lath.getMeta(ID)?.params)).toMatch(/unsaved/);
     recordToolDirty(ID, null);
-    announce({ persist: 'never' });
-    expect(toolReapBlocker(ID, lath.getMeta(ID)?.params)).toMatch(/persist: never/);
+    expect(toolReapBlocker(ID, lath.getMeta(ID)?.params)).toBeNull();
+    // Each `serve` replaces the last: one without `dehydrate` withdraws it.
+    announce({ dehydrate: false });
+    expect(toolReapBlocker(ID, lath.getMeta(ID)?.params)).toMatch(/never declared/);
   });
 
   it('refuses a Tool that took over its caller, however safe it declared itself: the shell is the user\'s', () => {

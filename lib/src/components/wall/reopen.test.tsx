@@ -155,7 +155,7 @@ describe('Reopen', () => {
     act(() => {
       terminalRegistry.applyTerminalSemanticEvents('surface:viewer', [{ type: 'commandLine', commandLine: params.command }, { type: 'commandStart' }]);
       recordToolDirty('surface:viewer', false);
-      recordToolAnnounce('surface:viewer', { port: null, name: null, key: null, dehydrate: true, persist: null });
+      recordToolAnnounce('surface:viewer', { port: null, name: null, key: null, dehydrate: true });
     });
     try {
       await act(async () => {
@@ -256,7 +256,7 @@ describe('Reopen', () => {
     act(() => {
       terminalRegistry.applyTerminalSemanticEvents('surface:slot', [{ type: 'commandLine', commandLine: params.command }, { type: 'commandStart' }]);
       recordToolDirty('surface:slot', false);
-      recordToolAnnounce('surface:slot', { port: null, name: null, key: null, dehydrate: true, persist: null });
+      recordToolAnnounce('surface:slot', { port: null, name: null, key: null, dehydrate: true });
     });
     try {
       await control(SURFACE_CONTROL_METHODS.kill, { surface: 'surface:slot', confirmation: { mode: 'dangerously' } });
