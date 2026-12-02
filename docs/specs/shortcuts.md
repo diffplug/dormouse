@@ -25,6 +25,7 @@ Modifier handling: [layout.md](layout.md#keyboard-shortcuts-command-mode).
 | `z` | Zoom and focus | Zooms the selected pane and enters passthrough. |
 | `m` or `d` | Minimize / reattach | Stays in command mode, unlike `Enter` on a door. |
 | `k` or `x` | Kill | Kills the selected pane or door behind a random-letter prompt; a reopenable or trivial close skips it. |
+| `Ctrl+C` ×2 | Interrupt | Interrupts a terminal; a Tool becomes its terminal, interrupted; a browser becomes a fresh terminal. Then passthrough. Not `Ctrl+Shift+C`. |
 | `u` | Reopen | Reopens the last closed Surface, Workspace, or window, whatever is selected; macOS `⌘⇧T` works in both modes. |
 | `,` | Rename selected item | Rename the selected terminal or Tool pane or Workspace tab; consumed no-op on browser surfaces, doors, and `+`. |
 | `a` | Alert | Dismiss the ring if any, then open the terminal context's properties. Terminal Surfaces only; doors excluded. |

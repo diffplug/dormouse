@@ -26,6 +26,7 @@ function makeCtx(): WallKeyboardCtx {
   return {
     activeRef: { current: true },
     modeRef: { current: 'passthrough' },
+    clearInterrupt: () => {},
   } as unknown as WallKeyboardCtx;
 }
 
