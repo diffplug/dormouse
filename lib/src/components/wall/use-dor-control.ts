@@ -1202,10 +1202,6 @@ export function useDorControl({
       const historyIndex = params.history === 'back' ? (history?.index ?? 0) - 1
         : params.history === 'forward' ? (history?.index ?? 0) + 1 : undefined;
       const historical = historyIndex === undefined ? undefined : history?.entries[historyIndex];
-      // What the run this navigation, or a Tool's own `open`, starts gets in
-      // its first page load.
-      const fragment = (documentLink || detail.oscOpen) && validToolFragment(params.fragment) ? params.fragment : undefined;
-      const held: HeldToolState | undefined = historical?.dehydrate !== undefined || fragment !== undefined ? { payload: historical?.dehydrate, fragment } : undefined;
       if (documentLink) {
         if (!sourceId || !isToolParams(sourceParams) || typeof sourceParams.toolTarget !== 'string'
           || (params.link !== 'current' && params.link !== 'new')
@@ -1608,7 +1604,12 @@ export function useDorControl({
           ...(origin ? { toolOrigin: origin } : {}),
           ...(launch ? { toolLaunch: launch } : {}),
         };
-        const toolParams = { surfaceType: 'tool', cwd, ...identity, ...(held && !errorViewer ? { toolRehydrate: held } : {}) };
+        // What the run this navigation, or a Tool's own `open`, starts gets in
+        // its first page load; the error viewer gets nothing.
+        const fragment = (documentLink || detail.oscOpen) && validToolFragment(params.fragment) ? params.fragment : undefined;
+        const held: HeldToolState | undefined = !errorViewer && (historical?.dehydrate !== undefined || fragment !== undefined)
+          ? { payload: historical?.dehydrate, fragment } : undefined;
+        const toolParams = { surfaceType: 'tool', cwd, ...identity, ...(held ? { toolRehydrate: held } : {}) };
 
         const callerId = detail.surfaceId;
         const callerGate = callerId === undefined ? null : readCallerGate(callerId, cwd);
@@ -1774,7 +1775,7 @@ export function useDorControl({
           // Quoted for the slot's shell; the caller's directory is not the slot's.
           const slotCommand = toolRunCommand(toolRun, slotId);
           retargetInPlace(slotId, slotCommand, slotSwitch?.id === slotId ? slotSwitch.token : null, pin);
-          if (held && !errorViewer) lath.store.updateParams(slotId, { toolRehydrate: held });
+          if (held) lath.store.updateParams(slotId, { toolRehydrate: held });
           const visible = revealTool(slotId, true);
           const slotCwd = runDirectory(slotId);
           const started = typeToolCommand(slotId, slotCommand, slotCwd, detail.signal);

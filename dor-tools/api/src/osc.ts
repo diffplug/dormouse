@@ -219,7 +219,7 @@ export function stateSequence({ dirty }: ToolState): string {
  * place of itself, or in another pane (`in`), `trusted` only for a file the
  * user picked in its page. The host answers nothing. Throws on values it would
  * ignore. */
-export function openSequence({ path, in: placement, trusted, fragment }: Pick<ToolOpen, 'path' | 'fragment'> & Partial<Pick<ToolOpen, 'in' | 'trusted'>>): string {
+export function openSequence({ path, in: placement, trusted, fragment }: Pick<ToolOpen, 'path'> & Partial<ToolOpen>): string {
   if (!validToolOpenPath(path)) throw new RangeError(`not an absolute path: ${JSON.stringify(path)}`);
   if (!validOpenFields(placement, trusted, fragment)) throw new TypeError('invalid open placement, trusted, or fragment');
   // JSON drops the undefined fields.
@@ -281,7 +281,7 @@ const rehydrateValue = (record: object): string => encodeURIComponent(JSON.strin
 
 /** What a host opens for the first load of a run it holds a state for: `url`
  *  with `REHYDRATE_PARAM` carrying the JSON `{"v":1,"state":…}` (the
- *  `dehydrate` `payload` the Tool wrote), plus `"fragment"` when a link named a
+ *  `dehydrate` `payload` the Tool wrote), plus `"fragment"` when an `open` named a
  *  heading, or `{"v":1,"fragment":"…"}` alone; appended to an existing query,
  *  before any hash. `url` unchanged when it holds neither (a payload that is
  *  not a JSON object, or whose state is `false`, a stop that kept nothing, is

@@ -28,12 +28,11 @@ function dispatchToolOpen(id: string, { path, in: placement, trusted, fragment }
   if (placement === 'current' || (placement === 'new' && !trusted)) {
     return requestOpen(id, { file: path, link: placement, fragment }, trusted);
   }
-  const preview = placement === 'preview';
-  const open = (asPreview: boolean, settled?: (failed: boolean) => void) =>
-    requestOpen(id, { file: path, preview: asPreview, fragment, cwd: getInheritableCwd(id) ?? directoryOf(path) }, trusted, settled);
-  open(preview, (failed) => {
+  const open = (preview: boolean, settled?: (failed: boolean) => void) =>
+    requestOpen(id, { file: path, preview, fragment, cwd: getInheritableCwd(id) ?? directoryOf(path) }, trusted, settled);
+  open(placement === 'preview', (failed) => {
     // A failed activate shows its failure in the slot as a failed select does.
-    if (failed && !preview && newest.get(id) === sequence) open(true);
+    if (failed && placement === 'new' && newest.get(id) === sequence) open(true);
   });
 }
 

@@ -230,6 +230,25 @@ async function leafOrder(): Promise<string[]> {
   return ids;
 }
 
+/** Wait for the slot to show `target`. */
+async function untilTarget(target: string): Promise<void> {
+  for (let tries = 0; tries < 100; tries++) {
+    if ((await paramsOf('surface:slot'))?.toolTarget === target) return;
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)); });
+  }
+  expect((await paramsOf('surface:slot'))?.toolTarget).toBe(target);
+}
+
+/** `id`'s run serves at `port`; what its first page load was handed. */
+async function handed(id: string, port: number): Promise<unknown> {
+  const frame = () => Array.from(container.querySelectorAll<HTMLIFrameElement>(`[data-lath-leaf="${id}"] iframe`)).at(-1);
+  // A Surface the Wall created has no PTY in the fake's own table.
+  vi.spyOn(fake, 'getOpenPorts').mockImplementation(async scanned => scanned === id ? [{ protocol: 'tcp', family: 'IPv4', address: '127.0.0.1', port, pid: 1 }] : []);
+  act(() => recordToolAnnounce(id, { port, path: '/view', name: null, key: null, dehydrate: false }));
+  await waitUntil(() => frame()?.src.includes(`:${port}/`) ?? false);
+  return JSON.parse(new URL(frame()!.src).searchParams.get('rehydrate') ?? 'null');
+}
+
 async function listRow(id: string) {
   let respond!: ReturnType<typeof vi.fn>;
   await act(async () => { respond = dispatch(SURFACE_CONTROL_METHODS.list, {}); });
@@ -916,13 +935,6 @@ describe('an OSC 367 open', () => {
     shell('folder', running);
     return toolControl;
   }
-  /** Wait for `id`'s params to satisfy `check`. */
-  async function untilParams(id: string, check: (params: Record<string, unknown> | undefined) => boolean): Promise<void> {
-    for (let tries = 0; tries < 100 && !check(await paramsOf(id)); tries++) {
-      await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)); });
-    }
-    expect(check(await paramsOf(id))).toBe(true);
-  }
   /** The slot the requests created beside the folder viewer, its command
    *  then observed running, which releases the launch lock. */
   async function createdSlot(): Promise<Record<string, unknown> | undefined> {
@@ -1002,16 +1014,6 @@ describe('an OSC 367 open', () => {
     expect(getExternalLinkConfirmationSnapshot()).toBeNull();
   });
 
-  /** `id`'s run serves at `port`; what its first page load was handed. */
-  async function handed(id: string, port: number): Promise<unknown> {
-    const frame = () => Array.from(container.querySelectorAll<HTMLIFrameElement>(`[data-lath-leaf="${id}"] iframe`)).at(-1);
-    // A Surface the Wall created has no PTY in the fake's own table.
-    vi.spyOn(fake, 'getOpenPorts').mockImplementation(async scanned => scanned === id ? [{ protocol: 'tcp', family: 'IPv4', address: '127.0.0.1', port, pid: 1 }] : []);
-    act(() => recordToolAnnounce(id, { port, path: '/view', name: null, key: null, dehydrate: false }));
-    await waitUntil(() => frame()?.src.includes(`:${port}/`) ?? false);
-    return JSON.parse(new URL(frame()!.src).searchParams.get('rehydrate') ?? 'null');
-  }
-
   it('carries a preview\'s fragment to the run of the slot it creates', async () => {
     await mountFolder();
     await emit('folder', open('/repo/docs/a.md', true, true, 'setup'));
@@ -1026,7 +1028,7 @@ describe('an OSC 367 open', () => {
     shell('folder', folder.command);
     shell('surface:slot', 'view /repo/a.md');
     await emit('folder', open('/repo/docs/b.md', true, true, 'usage'));
-    await untilParams('surface:slot', params => params?.toolTarget === '/repo/docs/b.md');
+    await untilTarget('/repo/docs/b.md');
     expect(await handed('surface:slot', 4002)).toEqual({ v: 1, fragment: 'usage' });
   });
 
@@ -1442,25 +1444,16 @@ describe('Tool document navigation', () => {
         returnToPrompt('surface:slot');
       } else if (data.endsWith('\r')) reportRunning('surface:slot', data.slice(0, -1));
     });
-    const frame = () => Array.from(container.querySelectorAll<HTMLIFrameElement>('[data-lath-leaf="surface:slot"] iframe')).at(-1);
-    /** The slot's current run serves at `port`; what its first load was handed. */
-    const handed = async (port: number) => {
-      fake.setOpenPorts('surface:slot', [{ protocol: 'tcp', family: 'IPv4', address: '127.0.0.1', port, pid: 1 }]);
-      act(() => recordToolAnnounce('surface:slot', { port, path: '/view', name: null, key: null, dehydrate: false }));
-      await waitUntil(() => frame()?.src.includes(`:${port}/`) ?? false);
-      const value = new URL(frame()!.src).searchParams.get('rehydrate');
-      return value === null ? null : JSON.parse(value);
-    };
     act(() => recordToolAnnounce('surface:slot', { port: 4000, path: '/', name: null, key: null, dehydrate: true }));
     await answer(await request({ file: '/repo/b.md', link: 'current', fragment: 'setup' }, 'surface:slot'));
-    expect(await handed(4001)).toEqual({ v: 1, fragment: 'setup' });
+    expect(await handed('surface:slot', 4001)).toEqual({ v: 1, fragment: 'setup' });
     // b.md's run declared nothing: no payload is waited for as it leaves.
     await answer(await request({ history: 'back', link: 'current' }, 'surface:slot'));
     expect(keeping).toEqual([true, false]);
-    expect(await handed(4002)).toEqual({ v: 1, state: { top: 40 } });
+    expect(await handed('surface:slot', 4002)).toEqual({ v: 1, state: { top: 40 } });
     // A navigation that holds nothing hands nothing.
     await answer(await request({ history: 'forward', link: 'current' }, 'surface:slot'));
-    expect(await handed(4003)).toBeNull();
+    expect(await handed('surface:slot', 4003)).toBeNull();
   });
 
   it('pins an in-place visit and traverses Back/Forward without persisting its history', async () => {
@@ -1639,14 +1632,6 @@ describe('a document link to a page that runs its own script', () => {
   /** The Tool in `surface:slot` follows a document link, as its OSC 367 `open`. */
   const follow = (path: string, trusted = false) => act(async () => applyLiveToolEvents('surface:slot',
     [{ kind: 'toolOpen', open: { path, in: 'current', trusted } }]));
-  /** Wait for the slot to show `target`. */
-  async function untilTarget(target: string): Promise<void> {
-    for (let tries = 0; tries < 100; tries++) {
-      if ((await paramsOf('surface:slot'))?.toolTarget === target) return;
-      await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)); });
-    }
-    expect((await paramsOf('surface:slot'))?.toolTarget).toBe(target);
-  }
 
   it('waits for the user to confirm its full path in host UI, and a cancel runs nothing', async () => {
     await mountSlot();
