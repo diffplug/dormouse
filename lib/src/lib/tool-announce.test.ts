@@ -3,7 +3,7 @@ import { collectTerminalToolEvents, collectTerminalProtocolResponses, TerminalPr
 import { getToolAnnounce, resetToolAnnounces } from './tool-announce-store';
 import { recordToolEvents } from './tool-events';
 
-const serve = (payload: unknown) => `serve;${JSON.stringify(payload)}`;
+const serve = (payload: object) => `serve;${JSON.stringify({ v: 1, ...payload })}`;
 
 describe('OSC 367 at the PTY boundary', () => {
   // A live or replayed parse records the whole batch; the sidecar forwards its Tool events.
@@ -12,11 +12,11 @@ describe('OSC 367 at the PTY boundary', () => {
       const events = new TerminalProtocolParser().process(data).events;
       recordToolEvents('epoch', mode === 'forwarded' ? collectTerminalToolEvents(events) : events);
     };
-    const oldServe = '\x1b]367;serve;{"port":6006,"key":["old"]}\x07';
+    const oldServe = '\x1b]367;serve;{"v":1,"port":6006,"key":["old"]}\x07';
     const start = '\x1b]633;C\x07';
     record(oldServe + start);
     expect(getToolAnnounce('epoch')).toBeNull();
-    record(oldServe + start + '\x1b]367;serve;{"port":6007}\x07');
+    record(oldServe + start + '\x1b]367;serve;{"v":1,"port":6007}\x07');
     expect(getToolAnnounce('epoch')?.port).toBe(6007);
     record('since-mark replay without a command boundary');
     expect(getToolAnnounce('epoch')?.port).toBe(6007);
@@ -68,7 +68,7 @@ describe('OSC 367 at the PTY boundary', () => {
 
 it('consumes chunked OSC 367 and forwards the announcement without a terminal reply', () => {
   const parser = new TerminalProtocolParser();
-  expect(parser.process('before\x1b]367;serve;{"port":').visibleData).toBe('before');
+  expect(parser.process('before\x1b]367;serve;{"v":1,"port":').visibleData).toBe('before');
   const parsed = parser.process('6006}\x1b\\after');
   expect(parsed.visibleData).toBe('after');
   expect(collectTerminalToolEvents(parsed.events)).toEqual([

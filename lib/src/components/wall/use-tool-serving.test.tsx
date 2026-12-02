@@ -351,7 +351,7 @@ describe('an announcement scans at once', () => {
 
   it('waits for the rest of the chunk, whose command start can retire the announcement', async () => {
     const { state, platform } = await run(announced, [[tcp(6006)]]);
-    recordToolEvents('tool-1', new TerminalProtocolParser().process('\x1b]367;serve;{"port":6006}\x07\x1b]633;C\x07').events);
+    recordToolEvents('tool-1', new TerminalProtocolParser().process('\x1b]367;serve;{"v":1,"port":6006}\x07\x1b]633;C\x07').events);
     await act(async () => {});
     expect(platform.getOpenPorts).not.toHaveBeenCalled();
     expect(state.params.url).toBeUndefined();
@@ -666,7 +666,7 @@ it('keeps a fresh same-chunk announcement emitted before the restart is polled',
   recordToolAnnounce('tool-1', { port: 6006, name: null, key: null, dehydrate: false });
   const { state, platform } = await run({ surfaceType: 'tool', command: 'x', toolPort: 'announced' }, [[tcp(6006)]]);
   runId += 1;
-  recordToolEvents('tool-1', new TerminalProtocolParser().process('\x1b]633;C\x07\x1b]367;serve;{"port":6007}\x07').events);
+  recordToolEvents('tool-1', new TerminalProtocolParser().process('\x1b]633;C\x07\x1b]367;serve;{"v":1,"port":6007}\x07').events);
   platform.getOpenPorts = vi.fn(async () => [tcp(6007)]);
   await act(async () => { await vi.advanceTimersByTimeAsync(POLL_MS * 2); });
   expect(state.params.url).toBe('http://127.0.0.1:6007/');

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { dehydrateSequence, openSequence, parseToolAnnounce, parseToolDehydrate, parseToolOpen, parseToolSaveReply, parseToolState, readDehydrated, REHYDRATE_PARAM, REHYDRATE_PARAM_LIMIT, rehydrateUrl, serveSequence, withoutRehydrateParam, stateSequence, TOOL_PAYLOAD_LIMIT, TOOL_SAVE_REPLY_LIMIT, toolSaveReply, validToolFragment } from '../dist/osc.js';
 
-const serve = payload => `serve;${JSON.stringify(payload)}`;
+const serve = payload => `serve;${JSON.stringify({ v: 1, ...payload })}`;
 /** What a host's parser receives: the sequence without `ESC ] 367 ;` and its terminator. */
 const content = sequence => /^\x1b\]367;(.*)\x07$/s.exec(sequence)[1];
 
@@ -29,11 +29,11 @@ describe('parseToolAnnounce', () => {
     assert.equal(parseToolAnnounce('progress;{"v":1}'), null);
   });
 
-  test('refuses a serve payload naming a version it does not speak', () => {
+  test('refuses a serve payload without v: 1, as every verb does', () => {
     // A v2 `serve` may reuse a field name for something else, so it is dropped
-    // whole rather than read as v1. An omitted `v` is the shipped v1 shape.
-    assert.equal(parseToolAnnounce(serve({ port: 6006, v: 1 }))?.port, 6006);
-    assert.equal(parseToolAnnounce(serve({ port: 6006 }))?.port, 6006);
+    // whole rather than read as v1.
+    assert.equal(parseToolAnnounce('serve;{"v":1,"port":6006}')?.port, 6006);
+    assert.equal(parseToolAnnounce('serve;{"port":6006}'), null);
     for (const v of [2, 0, '1', null]) assert.equal(parseToolAnnounce(serve({ port: 6006, v })), null);
   });
 
