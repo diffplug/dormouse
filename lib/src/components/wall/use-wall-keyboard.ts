@@ -65,6 +65,13 @@ export function useWallKeyboard(ctx: WallKeyboardCtx): void {
     // window listeners (the mouse router's Alt tracking) still see it.
     const onKeyUp = (e: KeyboardEvent) => {
       if (consumedKeys.delete(e.code)) e.stopPropagation();
+      // Firefox on Windows and Linux focuses its menu bar when a bare Alt is
+      // released, unless the page cancels the release; the gesture's second
+      // key would then never reach the page. Only the keyup is cancelled: a
+      // cancelled keydown would be recorded as consumed and hide the release
+      // from xterm.
+      const gesture = getLeaderGesture();
+      if (e.code === gesture.first || e.code === gesture.second) e.preventDefault();
     };
 
     const dispatch = (e: KeyboardEvent, c: WallKeyboardCtx) => {
