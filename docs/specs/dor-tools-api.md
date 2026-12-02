@@ -24,4 +24,4 @@ Source of truth: `dor-tools/api/src/` (a module per entry point); `dor-tools/api
 
 - **New host capabilities**, each carrying its wire, library, and host halves: Tool preferences the host stores, Pane header buttons, and the like.
 - **Theme through the library.** A subscription to the host's iframe theme (`docs/specs/theme.md` → Tool iframe themes), which today reaches Tools only through the proxy shim.
-- **Publish.** A host-neutral protocol reference inside the package, the OSC 367 collision sweep (`docs/specs/dor-tool.md` → Open questions), and npm trusted publishing; 0.1.0 was published by hand.
+- **Publish.** A host-neutral protocol reference inside the package, and the OSC 367 collision sweep (`docs/specs/dor-tool.md` → Open questions).
