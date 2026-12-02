@@ -9,7 +9,7 @@
  *
  * See docs/specs/pricing.md -> The Hosted page.
  */
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { type MetaArgs } from "react-router";
 import DocsLayout from "../components/DocsLayout";
 import { AnchoredHeading } from "../components/MarkdownDocument";
@@ -21,6 +21,7 @@ import {
   SCROLL_MT_CLASS,
 } from "dormouse-lib/site/docs-tokens";
 import { type TocEntry } from "../lib/docs-pages";
+import { getAppliedThemeSnapshot, subscribeToActiveTheme } from "dormouse-lib/lib/themes/apply";
 import { useCohort } from "../lib/hosted-cohorts";
 import {
   FOUNDING_COHORT_SIZE,
@@ -69,16 +70,20 @@ function FaqEntry({ question, children }: { question: string; children: React.Re
   );
 }
 
+const appliedThemeId = () => getAppliedThemeSnapshot()?.theme.id ?? null;
+
 export default function Hosted() {
   const cohort = useCohort();
   // The visit's ref, which checkout carries on to Stripe.
   const [ref, setRef] = useState<HostedRef | "other" | null>(null);
+  // Checkout goes on in the theme the reader sees here.
+  const theme = useSyncExternalStore(subscribeToActiveTheme, appliedThemeId, () => null);
   const buy = useMemo<Buy>(
     () => ({
       onBuy: (tier) => trackEvent({ name: "hosted plan clicked", plan: tier.id }),
-      href: (tier) => checkoutUrl(tier, ref),
+      href: (tier) => checkoutUrl(tier, ref, theme),
     }),
-    [ref],
+    [ref, theme],
   );
 
   // Off the address bar on arrival, and onto this visit's pageview and checkout links.

@@ -9,7 +9,7 @@
  *
  * See docs/specs/pricing.md -> Published prices and -> The Hosted page.
  */
-import { HOSTED_REF_PARAM, type HostedRef } from "dormouse-lib/lib/hosted-links";
+import { HOSTED_REF_PARAM, HOSTED_THEME_PARAM, type HostedRef } from "dormouse-lib/lib/hosted-links";
 
 /**
  * List prices, which the founding ladder climbs toward and is struck against.
@@ -115,11 +115,12 @@ export function tiersOnSale(): Tier[] {
 /** The account app's checkout, which signs the buyer in before it shows the plan. */
 export const CHECKOUT_PAGE = "https://hosted.dormouse.sh/checkout";
 
-/** Where `tier`'s buy button goes, carrying the visit's `ref`. */
-export function checkoutUrl(tier: Tier, ref: HostedRef | "other" | null): string {
+/** Where `tier`'s buy button goes, carrying the visit's `ref` and the page's theme. */
+export function checkoutUrl(tier: Tier, ref: HostedRef | "other" | null, themeId: string | null): string {
   const url = new URL(CHECKOUT_PAGE);
   url.searchParams.set("plan", tier.id);
   if (ref) url.searchParams.set(HOSTED_REF_PARAM, ref);
+  if (themeId) url.searchParams.set(HOSTED_THEME_PARAM, themeId);
   return url.href;
 }
 

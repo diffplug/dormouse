@@ -18,6 +18,8 @@ vi.mock("../../../hosted/server/policy-constants", async (importOriginal) => ({
 }));
 
 const { default: Hosted } = await import("./Hosted");
+const { applyTheme } = await import("dormouse-lib/lib/themes/apply");
+const { getBundledThemes } = await import("dormouse-lib/lib/themes/store");
 const { COHORT_ENDPOINT, MAX_SHOWN_FOUNDERS } = await import("../lib/hosted-cohorts");
 const {
   CHECKOUT_PAGE,
@@ -313,5 +315,14 @@ describe("the buy buttons", () => {
       yearly.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     });
     expect(el.querySelector('a[aria-label="Buy Hosted yearly"]')?.getAttribute("href")).toBe(`${CHECKOUT_PAGE}?plan=yearly`);
+  });
+
+  it("carry the reader's theme, which checkout's origin cannot read", async () => {
+    const el = await mount(async () => new Response("{}", { status: 404 }));
+    const [dark, light] = ["dark", "light"].map((type) => getBundledThemes().find((theme) => theme.type === type)!);
+    for (const theme of [dark!, light!]) {
+      act(() => applyTheme(theme));
+      for (const link of buyLinks(el)) expect(new URL(link.href).searchParams.get("theme")).toBe(theme.id);
+    }
   });
 });

@@ -33,7 +33,7 @@ export const NoPlanCheckoutOpen: Story = {
     canvas.getByRole("button", { name: "Buy Founding" }).click();
     // The card chose, so checkout names Founding alone.
     await expect(await canvas.findByRole("button", { name: "Continue to payment" })).toBeDisabled();
-    await expect(canvas.queryByRole("radio")).toBeNull();
+    await expect(canvas.queryByRole("button", { name: /^Buy / })).toBeNull();
   },
 };
 export const InvalidLink: Story = { args: { enrolling: { code: null } } };
