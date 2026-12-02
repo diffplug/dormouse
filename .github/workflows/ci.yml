@@ -231,6 +231,30 @@ jobs:
   # `scripts/workflow-lint.mjs`, which runs in `test:checks` above. Both tools
   # sit outside the lockfile, so each is pinned exactly and verified by hash
   # (docs/specs/security-supply-chain.md -> "Cooldown and alerts").
+  # Temporary, while `dor-tools/` is a submodule. A pull request can pin any
+  # commit GitHub will serve through that repository's URL, a fork's included,
+  # and the diff shows only one changed hash. So only the owner's pull requests
+  # may move the pin or edit `.gitmodules`. Compares the merge commit with the
+  # base it merges into, so a branch behind `main` does not count as a move.
+  submodule-pin:
+    name: Submodule pin
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Only the owner's pull requests move the dor-tools pin
+        env:
+          AUTHOR: ${{ github.event.pull_request.user.login }}
+        run: |
+          set -euo pipefail
+          if git diff --quiet HEAD^1 HEAD -- dor-tools .gitmodules; then exit 0; fi
+          [ "$AUTHOR" = nedtwigg ] || { echo "::error::This pull request moves the dor-tools pin or edits .gitmodules, and was not opened by nedtwigg."; exit 1; }
+
   workflow-lint:
     name: Workflow Lint
     runs-on: ubuntu-latest
