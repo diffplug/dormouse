@@ -354,8 +354,6 @@ Source of truth: `createDorControlServer` in `standalone/sidecar/dor-control-ser
 
 **The router answers `tool.list` (`dor tool --list` and its bare picker) and `tool.openHandlers` (the `dor open` picker) first**, like `app.*` ([Handle Model](#handle-model)).
 
-**`dor tool --rehydrate` places nothing**: the caller's own Wall answers its `surface.tool` request before any launch rule (`docs/specs/dor-tool.md` → Document navigation). It prints the held record on one line, escaped as `--json` output is, or nothing, exiting 0 either way.
-
 Source of truth: `toolCommand` in `dor/src/commands/tool.ts`; `openCommand` in `dor/src/commands/open.ts`; `handleToolControl` in `lib/src/components/wall/tool-control.ts`.
 
 ## Future

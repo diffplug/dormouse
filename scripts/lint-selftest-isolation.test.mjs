@@ -18,6 +18,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 
 import { gitPaths, repoRoot } from './lint-kit.mjs';
+import { submodulePaths } from './submodules.mjs';
 
 const SELFTESTS = readdirSync(join(repoRoot, 'scripts'))
   .filter((name) => name.endsWith('-lint-selftest.mjs'))
@@ -30,12 +31,19 @@ function snapshot() {
     const stat = lstatSync(join(repoRoot, rel), { throwIfNoEntry: false });
     files.set(rel, stat ? `${stat.size} bytes, ctime ${stat.ctimeMs}` : 'missing');
   }
-  // Untracked and ignored paths too, so a planted file or a backup is seen.
-  const status = execFileSync('git', ['status', '--porcelain=v1', '-z', '--untracked-files=all', '--ignored=matching'], {
-    cwd: repoRoot,
-    encoding: 'utf8',
-  });
-  return { files, status: status.split('\0').filter(Boolean) };
+  // Untracked and ignored paths too, so a planted file or a backup is seen;
+  // the checkout's own status shows a submodule as one line, so each submodule
+  // reports its own.
+  const status = ['.', ...submodulePaths()].flatMap((dir) =>
+    execFileSync('git', ['status', '--porcelain=v1', '-z', '--untracked-files=all', '--ignored=matching'], {
+      cwd: join(repoRoot, dir),
+      encoding: 'utf8',
+    })
+      .split('\0')
+      .filter(Boolean)
+      .map((line) => `${dir}: ${line}`),
+  );
+  return { files, status };
 }
 
 function changes(before, after) {

@@ -27,6 +27,8 @@ const config: StorybookConfig = {
     },
   ],
   framework: '@storybook/react-vite',
+  // The pictures and faces the Hosted emails load from dormouse.sh (`hosted/src/emails/EmailFrame.tsx`).
+  staticDirs: [{ from: '../../website/public/email', to: '/email' }],
   viteFinal: (config) => {
     const stub = path.resolve(here, 'tauri-stub.ts');
     const windowMock = path.resolve(here, 'tauri-window-mock.ts');

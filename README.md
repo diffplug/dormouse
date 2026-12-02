@@ -22,7 +22,7 @@ A multitasking terminal for VS Code and the desktop — a real tiling layout, tm
 ## Features
 
 - **Alerts when something needs you.** Agents that report their own state over `OSC 7501` show when they are working or blocked on you and alert when they finish, fail, or need an answer; terminal notifications (`BEL`, `OSC 9/99/777`) and unattended command exits alert too, all with no setup.
-- **tmux-style keybindings.** Tap Left then Right Shift (or ⌘) for command mode, where tmux's split, kill, and arrow-key navigation keys (`%` `"` `x` `←` `→`) work as you expect.
+- **tmux-style keybindings.** Tap Left then Right Alt (or ⌘) for command mode, where tmux's split, kill, and arrow-key navigation keys (`%` `"` `x` `←` `→`) work as you expect.
 - **Full mouse support.** Click to split, drag to resize, scroll to navigate. Or stay on the keyboard.
 - **Copy-paste that works.** Click and drag selects text the way you'd expect, even in mouse-aware TUIs that normally swallow it as escape codes.
 - **Minimize to doors.** Minimize a terminal to a compact status indicator. It keeps running and keeps reporting whether its task needs attention.
@@ -39,6 +39,7 @@ The terminal is currently hosted by `node-pty`, but we plan on switching to a Ru
 ### Quickstart
 
 ```sh
+git submodule update --init  # dor-tools/; again when a pull moves its pin
 pnpm install
 pnpm dev:website    # vite hotreload at http://localhost:5173
 pnpm dev:standalone # tauri hotreload
@@ -65,6 +66,7 @@ pnpm lint:specs   # docs/specs conventions only
 | `hosted/` | The Hosted service's Cloudflare Workers: accounts, the Hosted Relay, one-time connections, voice |
 | `dor/` | The `dor` CLI staged onto every Dormouse terminal's `PATH` |
 | `dor-tools/api/` | The Tool integration protocol, for Tools and their hosts (MIT) |
+| `dor-tools/scaffold/` | Helpers for building a Tool on the protocol (MIT) |
 | `dor-tools/suite/` | The built-in Tools: file viewer and editors, code editor, folder (MIT) |
 | `remote-lib-common/`, `dor-lib-common/` | Shared remote-control security and wire code; shared process spawning |
 | `deploy/` | Self-host Relay installers and the Blyg changelog site |
@@ -78,6 +80,6 @@ This project was built with a combination of Claude, Codex, and Devin. We make h
 
 [FSL-1.1-MIT](LICENSE) — Copyright 2026 DiffPlug LLC
 
-`dor-tools/` is [MIT](dor-tools/LICENSE).
+`dor-tools/` is the submodule [`diffplug/dor-tools`](https://github.com/diffplug/dor-tools), [MIT](https://github.com/diffplug/dor-tools/blob/main/LICENSE).
 
 [Supply chain](https://dormouse.sh/supply-chain)

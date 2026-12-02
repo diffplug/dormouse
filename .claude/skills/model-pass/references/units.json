@@ -269,7 +269,7 @@
         "Serving detection and port conflict; the terminal ↔ browser flip in both directions with a stable id; `[keyed]` re-run semantics (`existing`, `adopted`, `--fresh`).",
         "Takeover and transfer between Workspaces; dirty and pending Tools refusing a move.",
         "The reaper: it must kill only processes it owns. Find a path that kills the wrong process or leaves the Tool's children running.",
-        "Document navigation's hand-off of a run's state: `dor tool --rehydrate` answers once, only for the caller's own Surface, and the held state never persists.",
+        "The hand-off of a run's state: the `rehydrate` parameter reaches only the first load of the run it was held for, never the URL a renderer remembers or anything saved, and a run that never loads a page does not keep it.",
         "The preview slot: one reusable preview per Workspace, replace without stealing focus, transitions that strand a pane.",
         "`@dor-tools/api`: the license and dependency boundary the spec states (MIT, no runtime dependencies), its entry points, and exports nothing uses.",
         "Dead code and stores that duplicate each other (`tool-*-store.ts`)."
@@ -531,20 +531,21 @@
         "^lib/src/stories/",
         "^lib/\\.storybook/",
         "^hosted/src/stories/",
+        "^hosted/src/emails/",
         "^lib/vitest\\.argos\\.config\\.ts$"
       ],
       "tests": null,
       "specs": [],
-      "what": "Storybook and visual testing: the stories in `lib/src/stories/` (about 8,300 lines), the Hosted stories in `hosted/src/stories/` (including the \"emails\" folder: house rule is that every email the product sends has a story there), the Storybook configuration in `lib/.storybook/`, and `lib/vitest.argos.config.ts` (Argos visual tests run the stories and their `play` functions in Chromium and WebKit).",
+      "what": "Storybook and visual testing: the stories in `lib/src/stories/` (about 8,300 lines), the Hosted stories in `hosted/src/stories/`, the email stories in `hosted/src/emails/` (the Storybook \"Emails\" section: house rule is that every email the product sends has a story there), the Storybook configuration in `lib/.storybook/`, and `lib/vitest.argos.config.ts` (Argos visual tests run the stories and their `play` functions in Chromium and WebKit).",
       "read": "**Read first** (in the snapshot): the header comments of `lib/.storybook/snapshot-clock.ts` and `hosted/src/stories/fixtures.tsx` for how stories are used as tests, `.github/workflows/argos.yml`, and `DESIGN.md` for what the components are meant to look like.",
       "focus": [
         "Stale stories: a story for a component that no longer exists or has been renamed, args and props the component no longer accepts (TypeScript may not catch a loosely typed story), mock data in a shape the real stores no longer produce, a story that renders an error boundary or an empty frame.",
-        "Coverage gaps that matter: components in `lib/src/components/` with user-visible states (error, empty, loading, disabled, long text, narrow width) and no story. List components with no story at all, most important first. For Hosted, list every email the server sends (`hosted/server/notices.ts`, `notice-message.ts`, `billing-alert-message.ts`, and any other sender) and say which have no story.",
+        "Coverage gaps that matter: components in `lib/src/components/` with user-visible states (error, empty, loading, disabled, long text, narrow width) and no story. List components with no story at all, most important first. For Hosted, list every email the server sends (`hosted/server/notices.ts`, `notice-message.ts`, `billing-alert-message.ts`, `sign-in-message.ts`, and any other sender) and say which have no story.",
         "`play` functions: ones that can pass without checking anything, that depend on timing (`setTimeout`, animation) and will flake in Argos, that swallow exceptions (Storybook can hide a `play` failure), and ones whose assertions no longer match the component.",
         "Snapshot stability: stories that render the current time, random ids, animations, or fonts that load late, without the snapshot clock or settle helpers (`lib/.storybook/snapshot-clock.ts`, `lib/src/stories/settle-terminals.ts`).",
         "The Storybook config: `main.ts` globs that miss story files or match none, addons configured and unused, the Tauri stubs and window mock against what the components now import, `preview.ts` runtime imports that defeat build caching or pull the whole app into every story, themes listed against the themes that exist.",
         "`vitest.argos.config.ts` and the Argos workflow: which stories are captured, in which browsers and viewports, what is excluded and why.",
-        "The helper modules (`settle-terminals.ts`, `story-selection.ts`, `PhoneFrame.tsx`, the Hosted `fixtures.tsx`, `HostedFrame.tsx`, `EmailFrame.tsx`): correctness and dead exports.",
+        "The helper modules (`settle-terminals.ts`, `story-selection.ts`, `PhoneFrame.tsx`, the Hosted `fixtures.tsx`, `HostedFrame.tsx`, `hosted/src/emails/EmailFrame.tsx`): correctness and dead exports.",
         "Duplicated story setup that should be one decorator."
       ]
     },
@@ -811,7 +812,8 @@
     {
       "unit": "builtin-a",
       "rules": [
-        "^dor-tools/suite/"
+        "^dor-tools/suite/",
+        "^dor-tools/scaffold/"
       ],
       "tests": null,
       "specs": [

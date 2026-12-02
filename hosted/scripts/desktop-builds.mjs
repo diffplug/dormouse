@@ -72,6 +72,9 @@ function buildRelease(tag) {
   const tree = path.join(OUT, "src", tag);
   rmSync(tree, { recursive: true, force: true });
   mkdirSync(tree, { recursive: true });
+  // From the tag that made `dor-tools/` a submodule on, `ls-tree` lists nothing
+  // under it, so its packages alias to empty directories. The Burrow service
+  // imports none of them; one that did would fail to resolve, not build stale.
   extract(tag, Object.values(WORKSPACE_SOURCES), tree);
   const entry = path.join(tree, "desktop-compat-entry.ts");
   writeFileSync(

@@ -29,6 +29,12 @@ pub struct Rect {
     height: f64,
 }
 
+/// The command-mode gesture to watch a focused view's keys for, on every view.
+#[tauri::command]
+pub fn pane_webview_leader_gesture(gesture: LeaderGesture) {
+    *leader_gesture() = Some(gesture);
+}
+
 #[tauri::command]
 pub fn pane_webview_supported() -> bool {
     imp::supported()
@@ -113,31 +119,59 @@ fn may_load(url: &str) -> bool {
     matches!(scheme(url).as_deref(), Some("http" | "https" | "about" | "blob" | "data"))
 }
 
-#[cfg(any(target_os = "macos", windows))]
-#[derive(Clone, Copy, Debug, PartialEq)]
+/// A key as `KeyboardEvent.code` names it: the modifiers a gesture may use,
+/// and every other key.
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
+#[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
 enum Key {
-    LeftMeta,
-    RightMeta,
-    LeftShift,
-    RightShift,
+    MetaLeft,
+    MetaRight,
+    AltLeft,
+    AltRight,
+    ControlLeft,
+    ControlRight,
+    ShiftLeft,
+    ShiftRight,
+    #[serde(skip)]
     Other,
 }
 
-/// `dualTap` in lib/src/lib/dual-tap.ts, which this must match: true when
-/// `key` completes left-then-right Meta, or Shift, under 500 ms apart.
+/// `LeaderGesture` in lib/src/lib/dual-tap.ts: the app sends it whole.
+#[derive(Clone, Copy, Deserialize)]
+#[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
+pub struct LeaderGesture {
+    first: Key,
+    second: Key,
+}
+
+/// The app's gesture, which it sends at boot and on each change; none matches
+/// until then, as in the iframe shim.
+static LEADER_GESTURE: std::sync::Mutex<Option<LeaderGesture>> = std::sync::Mutex::new(None);
+
+fn leader_gesture() -> std::sync::MutexGuard<'static, Option<LeaderGesture>> {
+    LEADER_GESTURE.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// The gesture's first key, while it is pending: when it went down, and
+/// whether AltGr's left Control has come since.
 #[cfg(any(target_os = "macos", windows))]
-fn dual_tap(left: &mut Option<(Key, f64)>, key: Key, now_ms: f64) -> bool {
-    let previous = left.take();
-    let pair = match key {
-        Key::LeftMeta | Key::LeftShift => {
-            *left = Some((key, now_ms));
-            return false;
-        }
-        Key::RightMeta => Key::LeftMeta,
-        Key::RightShift => Key::LeftShift,
-        Key::Other => return false,
-    };
-    previous.is_some_and(|(key, time)| key == pair && now_ms - time < 500.0)
+type Pending = Option<(f64, bool)>;
+
+/// `dualTap` in lib/src/lib/dual-tap.ts, which this must match.
+#[cfg(any(target_os = "macos", windows))]
+fn dual_tap(gesture: Option<LeaderGesture>, pending: &mut Pending, key: Key, now_ms: f64) -> bool {
+    let previous = pending.take();
+    let Some(gesture) = gesture else { return false };
+    let alt_gr_control = key == Key::ControlLeft && gesture.second == Key::AltRight && gesture.first != Key::ControlLeft;
+    if let (true, Some((time, false))) = (alt_gr_control, previous) {
+        *pending = Some((time, true));
+        return false;
+    }
+    if key == gesture.first {
+        *pending = Some((now_ms, false));
+        return false;
+    }
+    key == gesture.second && previous.is_some_and(|(time, _)| now_ms - time < 500.0)
 }
 
 #[cfg(any(target_os = "macos", windows))]
@@ -168,32 +202,54 @@ mod tests {
 
     /// The cases of lib/src/lib/dual-tap.test.ts: each press with its ms
     /// since the previous one.
-    fn leaders(presses: &[(Key, f64)]) -> usize {
-        let (mut left, mut now) = (None, 1000.0);
+    fn leaders(gesture: LeaderGesture, presses: &[(Key, f64)]) -> usize {
+        let (mut pending, mut now) = (None, 1000.0);
         presses
             .iter()
             .filter(|(key, ms)| {
                 now += ms;
-                dual_tap(&mut left, *key, now)
+                dual_tap(Some(gesture), &mut pending, *key, now)
             })
             .count()
     }
 
     #[test]
     fn dual_tap_matches_the_webview_gesture() {
-        let cases: &[(&str, &[(Key, f64)], usize)] = &[
-            ("left-then-right Meta", &[(LeftMeta, 0.0), (RightMeta, 200.0)], 1),
-            ("left-then-right Shift", &[(LeftShift, 0.0), (RightShift, 100.0)], 1),
-            ("the right press at 500ms (exclusive)", &[(LeftMeta, 0.0), (RightMeta, 500.0)], 0),
-            ("right-then-left", &[(RightMeta, 0.0), (LeftMeta, 100.0)], 0),
-            ("left Meta then right Shift", &[(LeftMeta, 0.0), (RightShift, 100.0)], 0),
-            ("the other modifier between the taps", &[(LeftShift, 0.0), (LeftMeta, 50.0), (RightShift, 50.0)], 0),
-            ("another key between the taps", &[(LeftShift, 0.0), (Other, 50.0), (Other, 50.0), (RightShift, 50.0)], 0),
-            ("a third right press after a completed gesture", &[(LeftMeta, 0.0), (RightMeta, 100.0), (RightMeta, 100.0)], 1),
-        ];
-        for (name, presses, want) in cases {
-            assert_eq!(leaders(presses), *want, "{name}");
+        const fn gesture(first: Key, second: Key) -> LeaderGesture {
+            LeaderGesture { first, second }
         }
+        const ALT: LeaderGesture = gesture(AltLeft, AltRight);
+        const META: LeaderGesture = gesture(MetaLeft, MetaRight);
+        let cases: &[(&str, LeaderGesture, &[(Key, f64)], usize)] = &[
+            ("left-then-right Alt", ALT, &[(AltLeft, 0.0), (AltRight, 100.0)], 1),
+            ("left-then-right Meta", META, &[(MetaLeft, 0.0), (MetaRight, 200.0)], 1),
+            ("a gesture set right-then-left", gesture(ShiftRight, ShiftLeft), &[(ShiftRight, 0.0), (ShiftLeft, 100.0)], 1),
+            ("keys the gesture does not name", ALT, &[(MetaLeft, 0.0), (MetaRight, 100.0)], 0),
+            ("the second press at 500ms (exclusive)", ALT, &[(AltLeft, 0.0), (AltRight, 500.0)], 0),
+            ("second-then-first", ALT, &[(AltRight, 0.0), (AltLeft, 100.0)], 0),
+            ("another modifier between the taps", ALT, &[(AltLeft, 0.0), (MetaLeft, 50.0), (AltRight, 50.0)], 0),
+            ("another key between the taps", ALT, &[(AltLeft, 0.0), (Other, 50.0), (Other, 50.0), (AltRight, 50.0)], 0),
+            ("a third press after a completed gesture", ALT, &[(AltLeft, 0.0), (AltRight, 100.0), (AltRight, 100.0)], 1),
+            ("left Alt, then AltGr with its left Control", ALT, &[(AltLeft, 0.0), (ControlLeft, 100.0), (AltRight, 0.0)], 1),
+            ("AltGr after 500ms, timed from the left Alt", ALT, &[(AltLeft, 0.0), (ControlLeft, 450.0), (AltRight, 50.0)], 0),
+            ("left Control with no first key before it", ALT, &[(ControlLeft, 0.0), (AltRight, 100.0)], 0),
+            ("two left Controls after the first key", ALT, &[(AltLeft, 0.0), (ControlLeft, 50.0), (ControlLeft, 10.0), (AltRight, 10.0)], 0),
+            ("a right Control after the first key", ALT, &[(AltLeft, 0.0), (ControlRight, 50.0), (AltRight, 50.0)], 0),
+            ("left Control when the second key is not AltRight", META, &[(MetaLeft, 0.0), (ControlLeft, 50.0), (MetaRight, 50.0)], 0),
+            ("left Control as the first key", gesture(ControlLeft, AltRight), &[(ControlLeft, 0.0), (AltRight, 100.0)], 1),
+        ];
+        for (name, gesture, presses, want) in cases {
+            assert_eq!(leaders(*gesture, presses), *want, "{name}");
+        }
+        // Before the app sends its gesture, nothing completes one.
+        assert!(!dual_tap(None, &mut Some((1000.0, false)), MetaRight, 1100.0));
+    }
+
+    #[test]
+    fn the_gesture_arrives_as_the_app_names_its_keys() {
+        let gesture: LeaderGesture = serde_json::from_str(r#"{"first":"ControlLeft","second":"AltRight"}"#).unwrap();
+        assert_eq!((gesture.first, gesture.second), (ControlLeft, AltRight));
+        assert!(serde_json::from_str::<LeaderGesture>(r#"{"first":"Other","second":"AltRight"}"#).is_err());
     }
 
     #[test]
@@ -847,7 +903,7 @@ mod imp {
 
     /// `over` is the id and owner of the shown view the pointer was last over.
     fn on_event(
-        app: &AppHandle, event: &NSEvent, mtm: MainThreadMarker, left: &Cell<Option<(Key, f64)>>,
+        app: &AppHandle, event: &NSEvent, mtm: MainThreadMarker, left: &Cell<Pending>,
         over: &Cell<Option<(String, String)>>, zoom_at: &Cell<f64>,
     ) {
         let Some(window) = event.window(mtm) else { return };
@@ -898,7 +954,7 @@ mod imp {
         let flags = event.modifierFlags().bits() as u64;
         let Some(key) = pressed(kind == NSEventType::FlagsChanged, event.keyCode(), flags) else { return };
         let mut state = left.take();
-        if dual_tap(&mut state, key, event.timestamp() * 1000.0) {
+        if dual_tap(*leader_gesture(), &mut state, key, event.timestamp() * 1000.0) {
             emit(app, &owner, &id, "leader", json!({}));
         }
         left.set(state);
@@ -917,21 +973,21 @@ mod imp {
 
     /// What a key event presses, or `None` for a modifier's release, which
     /// raises no `keydown`. The masks are IOKit's device-dependent bits, set
-    /// while that one key is down, so releasing one Shift with the other held
+    /// while that one key is down, so releasing one Option with the other held
     /// is still a release.
     fn pressed(flags_changed: bool, key_code: u16, flags: u64) -> Option<Key> {
         if !flags_changed {
             return Some(Key::Other);
         }
         let (key, mask) = match key_code {
-            55 => (Key::LeftMeta, 0x8),
-            54 => (Key::RightMeta, 0x10),
-            56 => (Key::LeftShift, 0x2),
-            60 => (Key::RightShift, 0x4),
-            59 => (Key::Other, 0x1),
-            62 => (Key::Other, 0x2000),
-            58 => (Key::Other, 0x20),
-            61 => (Key::Other, 0x40),
+            55 => (Key::MetaLeft, 0x8),
+            54 => (Key::MetaRight, 0x10),
+            58 => (Key::AltLeft, 0x20),
+            61 => (Key::AltRight, 0x40),
+            56 => (Key::ShiftLeft, 0x2),
+            60 => (Key::ShiftRight, 0x4),
+            59 => (Key::ControlLeft, 0x1),
+            62 => (Key::ControlRight, 0x2000),
             _ => return Some(Key::Other),
         };
         (flags & mask != 0).then_some(key)
@@ -1018,12 +1074,17 @@ mod imp {
 
         #[test]
         fn only_presses_count() {
-            assert_eq!(pressed(true, 55, 0x8), Some(LeftMeta));
-            assert_eq!(pressed(true, 54, 0x10), Some(RightMeta));
-            // Releasing left Shift while right Shift is held.
-            assert_eq!(pressed(true, 56, 0x4), None);
+            assert_eq!(pressed(true, 55, 0x8), Some(MetaLeft));
+            assert_eq!(pressed(true, 54, 0x10), Some(MetaRight));
+            assert_eq!(pressed(true, 58, 0x20), Some(AltLeft));
+            assert_eq!(pressed(true, 61, 0x40), Some(AltRight));
+            // Releasing left Option while right Option is held.
+            assert_eq!(pressed(true, 58, 0x40), None);
+            assert_eq!(pressed(true, 56, 0x2), Some(ShiftLeft));
+            assert_eq!(pressed(true, 60, 0x4), Some(ShiftRight));
+            assert_eq!(pressed(true, 62, 0x2000), Some(ControlRight));
             assert_eq!(pressed(true, 59, 0), None);
-            assert_eq!(pressed(true, 59, 0x1), Some(Other));
+            assert_eq!(pressed(true, 59, 0x1), Some(ControlLeft));
             assert_eq!(pressed(false, 0, 0), Some(Other));
         }
     }
@@ -1086,6 +1147,7 @@ mod imp {
     /// `RAWKEYBOARD.Flags` bits and the overrun code (winuser.h, ntddkbd.h).
     const RI_KEY_BREAK: u16 = 0x1;
     const RI_KEY_E0: u16 = 0x2;
+    const RI_KEY_E1: u16 = 0x4;
     const KEYBOARD_OVERRUN_MAKE_CODE: u16 = 0xFF;
     /// A snapshot's longest side in pixels: a full high-DPI pane would be
     /// megabytes of base64 for a stand-in.
@@ -1147,7 +1209,7 @@ mod imp {
         static APP: OnceCell<AppHandle> = const { OnceCell::new() };
         /// The pane that held the keyboard when its window went inactive.
         static RESUME: Cell<Option<String>> = const { Cell::new(None) };
-        static LEFT: Cell<Option<(Key, f64)>> = const { Cell::new(None) };
+        static LEFT: Cell<Pending> = const { Cell::new(None) };
         /// The shown pane the pointer was last over.
         static OVER: Cell<Option<String>> = const { Cell::new(None) };
         static POINTER_TIMER: Cell<usize> = const { Cell::new(0) };
@@ -1923,7 +1985,7 @@ mod imp {
     }
 
     /// No key reaches a window of this process while a webview has the
-    /// keyboard, and the page sees the leader's Shift taps too late to stop
+    /// keyboard, and the page sees the leader's taps too late to stop
     /// them. tao registers keyboard Raw Input without `RIDEV_INPUTSINK`, which
     /// delivers every key while this process is in front and none otherwise:
     /// observe it on tao's target window.
@@ -2004,7 +2066,7 @@ mod imp {
         let Some(key) = pressed(keyboard.MakeCode, keyboard.Flags) else { return };
         let now = EPOCH.get_or_init(Instant::now).elapsed().as_secs_f64() * 1000.0;
         let mut left = LEFT.take();
-        let leader = dual_tap(&mut left, key, now);
+        let leader = dual_tap(*leader_gesture(), &mut left, key, now);
         LEFT.set(left);
         if leader {
             tell(&owner, &id, "leader", json!({}));
@@ -2050,11 +2112,16 @@ mod imp {
         let e0 = flags & RI_KEY_E0 != 0;
         match (make_code, e0) {
             (KEYBOARD_OVERRUN_MAKE_CODE, _) => None,
-            (0x2A, false) => Some(Key::LeftShift),
-            (0x36, false) => Some(Key::RightShift),
+            // E1 1D is the start of Pause, not a Control.
+            (0x1D, false) if flags & RI_KEY_E1 == 0 => Some(Key::ControlLeft),
+            (0x1D, true) => Some(Key::ControlRight),
+            (0x38, false) => Some(Key::AltLeft),
+            (0x38, true) => Some(Key::AltRight),
+            (0x2A, false) => Some(Key::ShiftLeft),
+            (0x36, false) => Some(Key::ShiftRight),
             (0x2A | 0x36, true) => None,
-            (0x5B, true) => Some(Key::LeftMeta),
-            (0x5C, true) => Some(Key::RightMeta),
+            (0x5B, true) => Some(Key::MetaLeft),
+            (0x5C, true) => Some(Key::MetaRight),
             _ => Some(Key::Other),
         }
     }
@@ -2069,17 +2136,22 @@ mod imp {
 
         #[test]
         fn only_presses_count() {
-            assert_eq!(pressed(0x2A, 0), Some(LeftShift));
-            assert_eq!(pressed(0x36, 0), Some(RightShift));
-            assert_eq!(pressed(0x5B, RI_KEY_E0), Some(LeftMeta));
-            assert_eq!(pressed(0x5C, RI_KEY_E0), Some(RightMeta));
-            assert_eq!(pressed(0x2A, RI_KEY_BREAK), None);
+            assert_eq!(pressed(0x38, 0), Some(AltLeft));
+            assert_eq!(pressed(0x38, RI_KEY_E0), Some(AltRight));
+            assert_eq!(pressed(0x2A, 0), Some(ShiftLeft));
+            assert_eq!(pressed(0x36, 0), Some(ShiftRight));
+            assert_eq!(pressed(0x5B, RI_KEY_E0), Some(MetaLeft));
+            assert_eq!(pressed(0x5C, RI_KEY_E0), Some(MetaRight));
+            assert_eq!(pressed(0x38, RI_KEY_BREAK), None);
+            assert_eq!(pressed(0x1D, 0), Some(ControlLeft));
+            assert_eq!(pressed(0x1D, RI_KEY_E0), Some(ControlRight));
+            assert_eq!(pressed(0x1D, RI_KEY_E1), Some(Other));
             assert_eq!(pressed(0x5C, RI_KEY_E0 | RI_KEY_BREAK), None);
             // The fake Shifts around an extended key, such as an arrow with Num Lock on.
             assert_eq!(pressed(0x2A, RI_KEY_E0), None);
             assert_eq!(pressed(0x36, RI_KEY_E0), None);
             assert_eq!(pressed(KEYBOARD_OVERRUN_MAKE_CODE, 0), None);
-            // `A`, and the Shift-like codes without their E0.
+            // `A`, and the Windows-key codes without their E0.
             assert_eq!(pressed(0x1E, 0), Some(Other));
             assert_eq!(pressed(0x5B, 0), Some(Other));
         }

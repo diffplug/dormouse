@@ -32,16 +32,6 @@ function Global:__dormouse_633_osc([string]$body) {
 	return "$($Global:__dormouse_633_esc)]633;$body$($Global:__dormouse_633_bel)"
 }
 
-# A rehydrated Tool's payload belongs to its first command alone
-# (docs/specs/dor-tool.md -> Reaping); no later command inherits it. Ignore,
-# not SilentlyContinue: every later prompt finds it gone, and SilentlyContinue
-# still records that in the user's $Error.
-function Global:__dormouse_633_clear_dehydrate {
-	Remove-Item Env:DORMOUSE_DEHYDRATE -ErrorAction Ignore
-	# WSL sets every name WSLENV lists in the distro, a missing one as empty.
-	if ($env:WSLENV) { $env:WSLENV = (@($env:WSLENV -split ':') | Where-Object { ($_ -split '/')[0] -ne 'DORMOUSE_DEHYDRATE' }) -join ':' }
-}
-
 # Preserve the user's prompt so we can chain to it. `$function:prompt` is the
 # prompt as it stands after the profile ran; if the user defined none, this is
 # PowerShell's built-in default.
@@ -155,7 +145,6 @@ function Global:prompt() {
 		if ($Global:__dormouse_633_command_running) {
 			$result += __dormouse_633_osc "D;$exitCode"
 			$Global:__dormouse_633_command_running = $false
-			__dormouse_633_clear_dehydrate
 		}
 	} else {
 		# No PSReadLine: report the whole previous command (E/C/D) from history,
@@ -167,7 +156,6 @@ function Global:prompt() {
 			$result += __dormouse_633_osc "E;$(__dormouse_633_escape $lastHistory.CommandLine)"
 			$result += __dormouse_633_osc 'C'
 			$result += __dormouse_633_osc "D;$exitCode"
-			__dormouse_633_clear_dehydrate
 		}
 		# Clear the -1 sentinel on every render (history ids start at 1, so 0 never
 		# matches a real command) so the first real command is reported next prompt.

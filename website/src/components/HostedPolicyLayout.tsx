@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import SiteHeader, { STATIC_PAGE_HEADER_STYLE } from "./SiteHeader";
-import { BODY_TEXT_CLASS, LINK_CLASS, MUTED_TEXT_CLASS } from "dormouse-lib/site/docs-tokens";
+import { BODY_TEXT_CLASS, LINK_CLASS, MUTED_TEXT_CLASS, PAGE_TITLE_CLASS } from "dormouse-lib/site/docs-tokens";
 import { sitePath } from "../lib/site-meta";
 
 export type PolicySection = { id: string; title: string; body: ReactNode };
@@ -15,7 +15,7 @@ export function PolicyText({ title, applicability, sections }: PolicyPage) {
   return (
     <>
       <p className={`mb-3 font-display text-sm ${MUTED_TEXT_CLASS}`}>Dormouse Hosted</p>
-      <h1 className="mb-4 font-display text-[clamp(1.75rem,3vw+0.5rem,2.5rem)]">{title}</h1>
+      <h1 className={`mb-4 ${PAGE_TITLE_CLASS}`}>{title}</h1>
       <p className={`mb-12 ${MUTED_TEXT_CLASS}`}>Last updated <time dateTime="2026-11-15">November 15, 2026</time>. {applicability}</p>
       {sections.map(({ id, title, body }) => (
         <section key={id} aria-labelledby={id} className="mb-10">
@@ -30,7 +30,7 @@ export function PolicyText({ title, applicability, sections }: PolicyPage) {
 export default function HostedPolicyLayout({ path, ...page }: PolicyPage & { path: string }) {
   return (
     <>
-      <SiteHeader activePath={path} style={STATIC_PAGE_HEADER_STYLE} prelaunch />
+      <SiteHeader activePath={path} style={STATIC_PAGE_HEADER_STYLE} />
       <div className="min-h-screen bg-[var(--color-bg)] px-4 pt-28 pb-12 text-[var(--color-text)] md:px-6 md:pt-36">
         <main className="mx-auto max-w-3xl">
           <PolicyText {...page} />

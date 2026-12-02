@@ -1,7 +1,7 @@
 import { clsx } from 'clsx';
 import { tv, type VariantProps } from 'tailwind-variants';
 import { XIcon } from '@phosphor-icons/react';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { ComponentProps, CSSProperties, HTMLAttributes, ReactNode, RefObject } from 'react';
 import { stepFocus } from './focus-step';
@@ -643,6 +643,14 @@ export function portalToBody(node: ReactNode): ReactNode {
   return typeof document === 'undefined' ? node : createPortal(node, document.body);
 }
 
+/**
+ * Where a `ModalOverlay` mounts in place of `document.body`. A picture of the
+ * app inside a page that is not the app (the homepage's Dor Tool demo) passes
+ * its own inert box, which must contain fixed descendants (a transform does),
+ * and its modals then take no keyboard: no initial focus, no Tab or Escape trap.
+ */
+export const ModalContainerContext = createContext<HTMLElement | null>(null);
+
 export function ModalOverlay({
   children,
   targetElement,
@@ -679,6 +687,8 @@ export function ModalOverlay({
       {children}
     </div>
   );
+  const container = useContext(ModalContainerContext);
+  if (container) return createPortal(overlay, container);
   // Over the selection ring (docs/specs/layout.md -> "Selection overlay").
   return portalToBody(overlay);
 }
@@ -735,7 +745,7 @@ export function ModalFrame({
 }: ModalFrameProps) {
   const surfaceRef = useRef<HTMLDivElement>(null);
   const startedOnBackdrop = useRef(false);
-  useModalFocusTrap(surfaceRef, { initialFocusRef, onEscape });
+  useModalFocusTrap(surfaceRef, { initialFocusRef, onEscape, disabled: useContext(ModalContainerContext) !== null });
 
   return (
     <ModalOverlay
@@ -813,16 +823,19 @@ function useModalFocusTrap<TModal extends HTMLElement, TInitial extends HTMLElem
   {
     initialFocusRef,
     onEscape,
+    disabled = false,
   }: {
     initialFocusRef?: RefObject<TInitial | null>;
     onEscape?: () => void;
+    disabled?: boolean;
   } = {},
 ): void {
   useEffect(() => {
-    initialFocusRef?.current?.focus();
-  }, [initialFocusRef]);
+    if (!disabled) initialFocusRef?.current?.focus();
+  }, [initialFocusRef, disabled]);
 
   useEffect(() => {
+    if (disabled) return;
     const handleKeyDown = (event: KeyboardEvent) => {
       const modal = modalRef.current;
       if (!modal) return;
@@ -861,7 +874,7 @@ function useModalFocusTrap<TModal extends HTMLElement, TInitial extends HTMLElem
 
     window.addEventListener('keydown', handleKeyDown, true);
     return () => window.removeEventListener('keydown', handleKeyDown, true);
-  }, [modalRef, onEscape]);
+  }, [modalRef, onEscape, disabled]);
 }
 
 // Chrome buttons: icon-only and labeled triggers used in the standalone app

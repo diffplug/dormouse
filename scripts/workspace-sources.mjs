@@ -14,6 +14,7 @@
 
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { assertSubmodulesCheckedOut } from './submodules.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -24,6 +25,7 @@ export const WORKSPACE_SOURCES = {
   'dor-lib-common': 'dor-lib-common/src',
   '@dor-tools/suite': 'dor-tools/suite/src',
   '@dor-tools/api': 'dor-tools/api/src',
+  '@dor-tools/scaffold': 'dor-tools/scaffold/src',
   'remote-lib-common': 'remote-lib-common/src',
 };
 
@@ -32,5 +34,7 @@ export const WORKSPACE_SOURCES = {
  * name and every `name/…` subpath, and a directory resolves to its `index.ts`.
  */
 export function workspaceSourceAliases() {
+  // An alias into an empty submodule fails later, as an unresolved import.
+  assertSubmodulesCheckedOut();
   return Object.fromEntries(Object.entries(WORKSPACE_SOURCES).map(([name, dir]) => [name, path.join(root, dir)]));
 }

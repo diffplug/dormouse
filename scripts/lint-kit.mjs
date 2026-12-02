@@ -14,6 +14,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { assertSubmodulesCheckedOut, submodulePaths } from './submodules.mjs';
 
 /**
  * The repo root, resolved from this file's own location rather than by shelling
@@ -63,15 +64,39 @@ export function tempDir(t, prefix) {
   return dir;
 }
 
-/** NUL-separated repo-relative paths from `git ls-files` with `args`, in the checkout. */
-export function gitPaths(...args) {
+function lsFiles(cwd, args) {
   return execFileSync('git', ['ls-files', '-z', ...args], {
-    cwd: repoRoot,
+    cwd,
     encoding: 'utf8',
     maxBuffer: 64 * 1024 * 1024,
   })
     .split('\0')
     .filter(Boolean);
+}
+
+/**
+ * Repo-relative paths from `git ls-files` with `args`, in the checkout, every
+ * submodule's files included: plain `ls-files` lists a submodule as one path,
+ * so a lint would pass on files it never read, and for the same reason an
+ * unchecked-out submodule throws.
+ */
+export function gitPaths(...args) {
+  assertSubmodulesCheckedOut();
+  return lsFiles(repoRoot, ['--recurse-submodules', ...args]);
+}
+
+/**
+ * Untracked files git does not ignore, in the checkout and in each submodule:
+ * `--recurse-submodules` lists only the index, so each submodule is asked
+ * itself.
+ */
+export function untrackedPaths() {
+  assertSubmodulesCheckedOut();
+  const own = ['--others', '--exclude-standard'];
+  return [
+    ...lsFiles(repoRoot, own),
+    ...submodulePaths().flatMap((dir) => lsFiles(join(repoRoot, dir), own).map((rel) => `${dir}/${rel}`)),
+  ];
 }
 
 /** The NUL-separated file list a sandbox's processes read in place of `git ls-files`. */
@@ -117,6 +142,7 @@ export const SHIPPED_DIRS = [
   'dor-tools/suite/viewer/',
   'dor-lib-common/src/',
   'dor-tools/api/src/',
+  'dor-tools/scaffold/src/',
   'remote-lib-common/src/',
 ];
 
@@ -213,7 +239,7 @@ function makeSandbox() {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), `${SANDBOX_PREFIX}${process.pid}-`)));
   const root = join(dir, 'repo');
   const files = trackedFiles();
-  for (const rel of [...files, ...gitPaths('--others', '--exclude-standard')]) {
+  for (const rel of [...files, ...untrackedPaths()]) {
     const from = join(repoRoot, rel);
     // Deleted in the working tree, so absent to the lint as well. A link is
     // copied as the file it reaches, so nothing in the copy leads back out.

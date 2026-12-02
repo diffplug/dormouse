@@ -25,6 +25,10 @@ const ALLOWED_DEPRECATIONS = new Map([
     '@secretlint/secretlint-rule-preset-recommend@10.2.2',
     'Pulled in by @vscode/vsce 4.1.1 (VS Code extension publishing, never shipped). vsce 4.1.2 drops it.',
   ],
+  [
+    'whatwg-encoding@3.1.1',
+    'Pulled in by mjml 5.4.1 (hosted devDependency compiling the email shell, never shipped) through juice, cheerio, and encoding-sniffer 0.2.1. A cheerio on encoding-sniffer 1.x drops it.',
+  ],
 ]);
 
 const problems = [];

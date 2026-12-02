@@ -1,4 +1,5 @@
 import { inferVscodeThemeKind } from './vscode-color-resolver';
+import { onIframeRequest } from '../iframe-request';
 
 const WEBVIEW_THEME_CLASS = {
   light: 'vscode-light', dark: 'vscode-dark', hcLight: 'vscode-high-contrast-light', hcDark: 'vscode-high-contrast',
@@ -24,18 +25,15 @@ export function connectIframeTheme(frame: HTMLIFrameElement, origin: string): ()
   const schedule = () => {
     if (!queued) queued = requestAnimationFrame(() => { queued = 0; send(); });
   };
-  const receive = (event: MessageEvent) => {
-    if (event.origin === origin && event.source === frame.contentWindow && event.data?.__dormouse === 'theme-request') send();
-  };
   const observer = new MutationObserver(schedule);
   for (const target of [document.body, document.documentElement]) {
     observer.observe(target, { attributes: true, attributeFilter: ['class', 'style'] });
   }
-  window.addEventListener('message', receive);
+  const stopAnswering = onIframeRequest(frame, origin, 'theme-request', send);
   send();
   return () => {
     observer.disconnect();
     cancelAnimationFrame(queued);
-    window.removeEventListener('message', receive);
+    stopAnswering();
   };
 }

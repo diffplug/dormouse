@@ -2,13 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { commitToolHistory, linkOpenNeedsConfirmation, toolHistory } from './tool-navigation';
 import { directoryOf } from '../../lib/tool-open-requests';
 
-const location = (target: string, dehydrate?: string) => ({ target, cwd: '/repo', handler: 'builtin:file', scope: 'builtin' as const, ...(dehydrate ? { dehydrate } : {}) });
+const location = (target: string, state?: string) => ({ target, cwd: '/repo', handler: 'builtin:file', scope: 'builtin' as const, ...(state ? { state } : {}) });
 describe('Tool document history', () => {
-  it('keeps the payload of the entry left, traverses locally, and drops the forward branch on a new visit', () => {
-    const a = location('/repo/a.md', '{"v":1,"state":1}'), b = location('/repo/b.md'), c = location('/repo/c.png');
+  it('keeps the state of the entry left, traverses locally, and drops the forward branch on a new visit', () => {
+    const a = location('/repo/a.md', '1'), b = location('/repo/b.md'), c = location('/repo/c.png');
     const ab = commitToolHistory(null, a, b);
-    const back = commitToolHistory(ab, { ...b, dehydrate: '{"v":1,"state":2}' }, a, 0);
-    expect(back.entries[1].dehydrate).toBe('{"v":1,"state":2}');
+    const back = commitToolHistory(ab, { ...b, state: '2' }, a, 0);
+    expect(back.entries[1].state).toBe('2');
     const branch = commitToolHistory(back, a, c);
     expect(branch).toEqual({ entries: [a, c], index: 1 });
     expect(ab.entries[1]).toEqual(b);

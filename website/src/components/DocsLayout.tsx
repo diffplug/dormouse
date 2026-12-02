@@ -152,7 +152,7 @@ export default function DocsLayout({
   return (
     <>
       <ThemeBootScript profile={DOCS_PAINT_PROFILE} />
-      <SiteHeader activePath={activePath} style={DOCS_HEADER_STYLE} prelaunch />
+      <SiteHeader activePath={activePath} style={DOCS_HEADER_STYLE} />
 
       <div className="min-h-screen bg-[var(--color-bg)] pt-16 pb-16 text-[var(--color-text)] md:pt-20">
         {/* Narrow screens get the rail on demand: the docs are a small part of
@@ -197,7 +197,7 @@ export default function DocsLayout({
         </div>
 
         <div className="mx-auto max-w-6xl px-4 pt-8 md:px-6">
-          <div className="grid gap-10 lg:grid-cols-[14rem_1fr] lg:gap-14">
+          <div className="grid grid-cols-[minmax(0,42rem)] justify-center gap-10 lg:grid-cols-[14rem_minmax(0,42rem)] lg:gap-14">
             <aside className="hidden lg:block" aria-hidden={navOpen ? true : undefined}>
               {/* Sticky and height-bounded so the sections below can scroll
                   while the page list stays put. */}
@@ -210,13 +210,11 @@ export default function DocsLayout({
 
             <div className="min-w-0">
               <h1 className={`mb-2 ${PAGE_TITLE_CLASS}`}>{heading}</h1>
-              {intro && <div className={`mb-8 max-w-[37rem] ${PAGE_INTRO_CLASS}`}>{intro}</div>}
+              {intro && <div className={`mb-8 ${PAGE_INTRO_CLASS}`}>{intro}</div>}
 
-              {/* One body size, 18px, for everything a page does not size itself; prose
-                  holds a 75-character measure, while code, tables and cards keep the column.
-                  A list inside an aside is a card's layout (a chart's points, an index's
-                  rows), not prose, so it keeps the card's width. */}
-              <main className="text-lg [&_:where(p,:is(ul,ol,dl):not(aside_*))]:max-w-[37rem]">{children}</main>
+              {/* One body size, 18px, for everything a page does not size itself. The
+                  column is the prose measure; DOCS_WIDE_CLASS lets cards and tables run past it. */}
+              <main className="text-lg">{children}</main>
 
               {prev || next ? (
                 <nav

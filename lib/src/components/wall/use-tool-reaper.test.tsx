@@ -104,7 +104,7 @@ describe('useToolReaper', () => {
   });
 
   it('rehydrates a reaped Tool the moment it is reattached or its Workspace shown', () => {
-    markToolReaped(ID, { payload: null, cwd: null, alert: null });
+    markToolReaped(ID, { state: null, cwd: null, alert: null });
     render([door], false);
     expect(reaper.rehydrateTool).not.toHaveBeenCalled();
     render([door], true);
@@ -116,7 +116,7 @@ describe('useToolReaper', () => {
   it('starts a Tool shown while it was stopping as soon as the stop ends', async () => {
     let finish!: () => void;
     reaper.stopTool.mockImplementationOnce(() => new Promise<boolean>((resolve) => {
-      finish = () => { markToolReaped(ID, { payload: null, cwd: null, alert: null }); resolve(true); };
+      finish = () => { markToolReaped(ID, { state: null, cwd: null, alert: null }); resolve(true); };
     }));
     render([door]);
     act(() => { vi.advanceTimersByTime(IDLE_MS); });
@@ -149,7 +149,7 @@ describe('useToolReaper', () => {
   });
 
   it('never rehydrates into a closing or transferring Workspace', () => {
-    markToolReaped(ID, { payload: null, cwd: null, alert: null });
+    markToolReaped(ID, { state: null, cwd: null, alert: null });
     paused = true;
     render([]);
     expect(reaper.rehydrateTool).not.toHaveBeenCalled();

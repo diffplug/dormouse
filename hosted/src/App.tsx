@@ -47,7 +47,7 @@ import {
 import { useDocsThemedBody } from "dormouse-lib/site/docs-paint";
 import { HostedPage, type View } from "./HostedPage";
 import type { BillingSummary } from "../server/billing-summary";
-import { forgetCheckout, type CheckoutIntent } from "./billing";
+import { forgetCheckout, keepCheckout, type CheckoutIntent } from "./billing";
 import { forgetEnrollment, takeEnrollment, type Enrollment } from "./enrollment";
 import {
   afterRead,
@@ -134,6 +134,12 @@ export function App({
   const setView = (next: View) => {
     viewRef.current = next;
     setViewState(next);
+  };
+  const [checkoutPlan, setCheckoutPlan] = useState(checkout?.plan ?? null);
+  const choosePlan = (plan: Plan | null) => {
+    setCheckoutPlan(plan);
+    // Sign-in comes back to the plan now chosen.
+    keepCheckout({ plan, ref: checkout?.ref ?? null });
   };
   // Confirmed once, on the first read signed in.
   const confirmingRef = useRef(confirming);
@@ -517,7 +523,7 @@ export function App({
   };
 
   return <HostedPage
-    view={view} billing={billing} checkoutPlan={checkout?.plan ?? null} confirmed={confirmed}
+    view={view} billing={billing} checkoutPlan={checkoutPlan} choosePlan={choosePlan} confirmed={confirmed}
     purchase={purchase} manageBilling={manageBilling} saveFounder={saveFounder} leaveBilling={leaveBilling}
     withdraw={withdraw} closeAccount={closeAccount}
     session={session} enabled={enabled} accounts={accounts} hostedVoice={hostedVoice}

@@ -41,7 +41,7 @@ function DesktopPocketPlaygroundPage() {
           </p>
           <p className="mb-4 text-lg leading-relaxed opacity-70">
             Run your own Relay, or{" "}
-            <a href={withHostedRef(sitePath("/hosted"), HOSTED_REFS.pocketPlayground, "remote-control")} className={SITE_LINK_CLASS}>
+            <a href={withHostedRef(sitePath("/hosted"), HOSTED_REFS.pocketPlayground, "pricing")} className={SITE_LINK_CLASS}>
               use the Hosted Relay
             </a>{" "}
             and let me run it for you. Your terminal still runs on your awake, online

@@ -22,6 +22,7 @@ import {
   TH_CLASS,
   TH_WRAP_CLASS,
   TABLE_WRAP_CLASS,
+  WIDE_TABLE_WRAP_CLASS,
 } from "dormouse-lib/site/docs-tokens";
 
 export type InlineNode =
@@ -236,7 +237,7 @@ function Block({ node }: { node: BlockNode }): ReactNode {
       const weights = columnWeights?.(node.header.map(textOf));
       const total = weights?.reduce((sum, weight) => sum + weight, 0) ?? 0;
       return (
-        <div className={`mb-6 ${TABLE_WRAP_CLASS}`}>
+        <div className={`mb-6 ${node.header.length > 2 ? WIDE_TABLE_WRAP_CLASS : TABLE_WRAP_CLASS}`}>
           {/* Weighted columns hold their share: fixed layout, a floor below which the table scrolls in its box, and headers that wrap. */}
           <table className={weights ? `${TABLE_CLASS} table-fixed min-w-[40rem]` : TABLE_CLASS}>
             {weights ? (

@@ -188,7 +188,7 @@ export const STATUS_BAD_TEXT_CLASS = "text-[var(--docs-status-bad)]";
 
 /** A docs page's own title and the muted lede under it. Callers add their
  *  own flow margin. */
-export const PAGE_TITLE_CLASS = "font-display text-[clamp(1.75rem,3vw+0.5rem,2.5rem)]";
+export const PAGE_TITLE_CLASS = "font-display text-[clamp(1.75rem,3vw+0.5rem,2.25rem)]";
 export const PAGE_INTRO_CLASS = `text-lg ${MUTED_TEXT_CLASS}`;
 
 /** A top-level section after the first, set off by a hairline rule. */
@@ -224,11 +224,26 @@ export const PRE_CLASS =
  *  table wider than the column scrolls inside its own box rather than pushing
  *  the page sideways on a phone. */
 export const TABLE_WRAP_CLASS = "overflow-x-auto";
+/**
+ * A block wider than the docs prose column (plan cards, a table of three or more
+ * columns) uses the margins DocsLayout's centered column leaves. Without the rail it
+ * spreads into both, to the page padding (50vw - 22.5rem is one side's spare room).
+ * Beside the rail it runs on into the right one: up to 51.5rem, never closer than
+ * 1.5rem to the window's edge (50vw + 10.75rem is the column's start to there).
+ * The numbers follow DocsLayout's grid: 14rem rail, 3.5rem gap, 42rem column.
+ */
+export const DOCS_WIDE_CLASS =
+  "md:-mx-[max(0px,50vw-22.5rem)] lg:mx-0 lg:w-[min(51.5rem,50vw+10.75rem)]";
+/** Hosted's column for the plan cards: the 51.5rem `DOCS_WIDE_CLASS` gives them
+ *  on the Hosted page, plus its own 1.5rem gutters, so a card keeps its size. */
+export const CARDS_WIDTH_CLASS = "max-w-[54.5rem]";
+export const WIDE_TABLE_WRAP_CLASS = `${TABLE_WRAP_CLASS} ${DOCS_WIDE_CLASS}`;
 export const TABLE_CLASS = "w-full border-collapse text-left";
 export const TABLE_ROW_CLASS = "border-b border-[var(--color-text)]/10";
 /** The header row's rule is heavier than a body row's, so the head reads as a
  *  head without a second colour level doing the work. */
 export const TABLE_HEAD_ROW_CLASS = "border-b border-[var(--color-text)]/25";
-export const TH_CLASS = "py-2 pr-4 font-display font-normal whitespace-nowrap";
+export const TH_TYPE_CLASS = "font-display text-base font-normal";
+export const TH_CLASS = `py-2 pr-4 ${TH_TYPE_CLASS} whitespace-nowrap`;
 /** A header cell of a table with weighted columns, which wraps to hold its share. */
-export const TH_WRAP_CLASS = "py-2 pr-4 font-display font-normal whitespace-normal";
+export const TH_WRAP_CLASS = `py-2 pr-4 ${TH_TYPE_CLASS} whitespace-normal`;

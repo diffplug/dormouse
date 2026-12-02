@@ -7,9 +7,9 @@
 import { errorLine, printable } from "dor/commands/terminal-text";
 import { errorMessage } from "dor/commands/shared";
 import type { PickerTerminal } from "dor/commands/types";
-import { builtinHandler, VIEW_ERROR_ARGV } from "@dor-tools/suite/file-viewer-format";
-import { viewerAnnouncement } from "@dor-tools/suite/viewer-http";
-import { readReading, type Reading } from "@dor-tools/suite/editor-routes";
+import { builtinHandler, VIEW_ERROR_ARGV, viewerTitle } from "@dor-tools/suite/file-viewer-format";
+import { toolAnnouncement } from "@dor-tools/scaffold/shared";
+import type { Reading } from "@dor-tools/suite/editor-routes";
 import { dehydrateSequence } from "@dor-tools/api/osc";
 import type { FakePtyAdapter } from "dormouse-lib/lib/platform/fake-adapter";
 import type { InteractiveProgram } from "../tutorial-shell";
@@ -110,7 +110,6 @@ class DorCli extends DorProgram {
  * process serving a loopback port. */
 class DorViewer extends DorProgram {
   private token: string | null = null;
-  private readonly client = new PlaygroundControlClient(this.options.terminalId);
   private reading: Reading | undefined;
 
   constructor(options: PlaygroundDorOptions, private readonly verb: string, private readonly args: string[]) { super(options); }
@@ -120,11 +119,9 @@ class DorViewer extends DorProgram {
     const viewer = viewers.open(terminalId, this.verb, this.args, cwd);
     if (viewer instanceof Error) { this.finish(1, errorText(viewer)); return; }
     this.token = viewer.token;
-    // A Markdown page's state, asked for as the Node viewer asks (`dor tool --rehydrate`).
-    const reading = this.reading = viewer.reading;
-    const asked = reading && import("dor/commands/tool").then(({ rehydrateLine }) => rehydrateLine(this.client))
-      .then((line) => { Object.assign(reading, readReading(line ?? undefined)); }, () => {});
-    (asked ? Promise.all([relay(), asked]) : relay()).then(() => {
+    // A Markdown page's state, which its page's first request hands it, as the Node viewer's does.
+    this.reading = viewer.reading;
+    relay().then(() => {
       if (this.finished) return;
       // Reported before the announcement, whose scan must already find it.
       const port = nextPort++;
@@ -132,19 +129,23 @@ class DorViewer extends DorProgram {
       // Declared safe to stop as the Node viewers declare it, so a clean one
       // closes without asking; the error page, like its Node twin, does not.
       const dehydrate = this.verb !== VIEW_ERROR_ARGV;
-      adapter.sendOutput(terminalId, viewerAnnouncement({ port, path: viewer.path, save: viewer.save }, viewer.target, { dehydrate }));
+      adapter.sendOutput(terminalId, toolAnnouncement({ port, path: viewer.path, save: viewer.save }, viewerTitle(viewer.target), { dehydrate }));
     }, (error: unknown) => this.finish(1, errorText(error)));
   }
 
   handleInput(data: string): void {
     if (!data.includes("\x03")) return;
-    // Its state as it stops, as the Node viewer writes it on SIGINT.
-    if (this.reading) this.options.adapter.sendOutput(this.options.terminalId, dehydrateSequence(this.reading.position ?? false));
+    // Its state as it stops, as the Node viewer writes it on SIGINT, or word
+    // that it kept nothing; the error page, like its Node twin, writes none.
+    const view = this.token === null ? undefined : this.options.viewers.folderView(this.token);
+    const state = this.reading ? this.reading.position : view ?? undefined;
+    try {
+      if (this.verb !== VIEW_ERROR_ARGV) this.options.adapter.sendOutput(this.options.terminalId, dehydrateSequence(state));
+    } catch { /* past the host's bound: restart from args */ }
     this.finish(0);
   }
 
   protected cleanup(): void {
-    this.client.cancel();
     if (this.token) this.options.viewers.close(this.token);
     this.options.adapter.setOpenPorts(this.options.terminalId, []);
   }

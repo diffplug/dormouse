@@ -47,10 +47,10 @@ describe('the OSC 367 sequences dor skill tools prints', () => {
         expect(event).toEqual({ kind: 'toolState', state: { dirty: payload.dirty } });
         break;
       case 'open':
-        expect(event).toEqual({ kind: 'toolOpen', open: { path: payload.path, preview: payload.preview === true } });
+        expect(event).toEqual({ kind: 'toolOpen', open: { path: payload.path, place: payload.place ?? 'new', trusted: payload.trusted === true } });
         break;
       case 'dehydrate':
-        expect(event).toEqual({ kind: 'toolDehydrate', dehydrate: { payload: JSON.stringify(payload) } });
+        expect(event).toEqual({ kind: 'toolDehydrate', dehydrate: payload.state === undefined ? {} : { state: JSON.stringify(payload.state) } });
         break;
       default:
         throw new Error(`unexpected verb ${verb}`);

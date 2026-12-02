@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { gitPaths } from './lint-kit.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 
@@ -11,7 +11,7 @@ const ROOT = fileURLToPath(new URL('..', import.meta.url));
 // so `argv[1] === fileURLToPath(import.meta.url)` and its variants silently skip
 // main, and exit 0, when the script is reached through a symlink.
 test('every entrypoint check compares real paths', () => {
-  const files = execFileSync('git', ['ls-files', '*.mjs', '*.js', '*.cjs', '*.ts'], { cwd: ROOT, encoding: 'utf8' }).trim().split('\n');
+  const files = gitPaths('*.mjs', '*.js', '*.cjs', '*.ts');
   const unsafe = [];
   for (const file of files) {
     const text = readFileSync(`${ROOT}/${file}`, 'utf8');

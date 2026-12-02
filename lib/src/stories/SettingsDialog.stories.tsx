@@ -9,6 +9,7 @@ import { enrolledStatus, SELF_HOST_UNENROLLED_STATUS, UNENROLLED_STATUS } from '
 import type { BuildStamp } from '../lib/build-info';
 import type { BurrowConsoleStatus } from '../host/remote/service-protocol';
 import { networkPolicyResult, nothingPolicy } from '../remote/network-policy';
+import { _resetCommandModeGestureForTesting, setCommandModeGestureSetting } from '../lib/command-mode-gesture';
 
 /** The dialog renders into `document.body`, outside `canvasElement`
  *  (docs/specs/layout.md → "Selection overlay"), so play queries scope to the
@@ -647,5 +648,27 @@ export const AboutPlayground: Story = {
   play: async ({ canvasElement }) => {
     await aboutShows(/Web playground/)({ canvasElement });
     await expect(dialog(canvasElement).getByRole('button', { name: 'Download Dormouse' })).toBeVisible();
+  },
+};
+
+/**
+ * Command mode set to the user's own keys: the switch off, the two pickers
+ * live, and neither offering the key the other holds. `Default` shows the
+ * platform default greyed out.
+ */
+export const CommandModeCustom: Story = {
+  parameters: {
+    primedAlertSettings: {},
+  },
+  beforeEach: () => {
+    setCommandModeGestureSetting({ useDefault: false, custom: { first: 'ControlLeft', second: 'ControlRight' } });
+    return _resetCommandModeGestureForTesting;
+  },
+  play: async ({ canvasElement }) => {
+    const body = dialog(canvasElement);
+    const first = body.getByRole('combobox', { name: 'First key' }) as HTMLSelectElement;
+    await expect(first).toBeEnabled();
+    await expect(first.value).toBe('ControlLeft');
+    await expect([...first.options].filter((option) => option.disabled).map((option) => option.value)).toEqual(['ControlRight']);
   },
 };

@@ -35,6 +35,8 @@ import { parseRenderMode, renderModeFor, type BrowserAutomationProvider } from '
 import { isToolRender, readToolLaunch, toolOriginOf } from '../lib/platform/tool-types';
 import { acquireAgentBrowserSurfaceController, closeBrowserSurface, getAgentBrowserSurfaceController, requestBrowserRenderMode } from './wall/agent-browser-surface-controller';
 import { KILL_CONFIRM_MS, KILL_SHAKE_MS, KillConfirmOverlay, randomKillChar, type ConfirmKill } from './KillConfirm';
+import { INTERRUPT_PRESSES, INTERRUPT_WINDOW_MS, InterruptChargeModal } from './InterruptCharge';
+import { stringParam } from './wall/dor-control-shared';
 import { StrayKeyModal } from './StrayKeyPrompt';
 import { resolvePaneElement } from './wall/resolve-pane-element';
 import { messageOf } from '../lib/errors';
@@ -53,6 +55,7 @@ import {
   getTerminalInstance,
   setTerminalUserTitle,
   UNNAMED_PANEL_TITLE,
+  writeUserInput,
 } from '../lib/terminal-registry';
 import {
   createTerminalPaneState,
@@ -193,6 +196,16 @@ function surfaceRenderModeFromParams(params: unknown): DorSurfaceRenderMode | nu
 function stageDefaultShell(id: string, cwd: string | undefined): void {
   const defaults = getDefaultShellOpts();
   if (defaults?.shell || cwd) setPendingShellOpts(id, { shell: defaults?.shell, args: defaults?.args, cwd });
+}
+
+/** Put a fresh terminal `newId` in `id`'s slot, atomically (no transient
+ *  add/remove), and tear `id` down as a kill does. */
+function replaceWithTerminal(lath: LathWallEngine, id: string, newId: string): void {
+  closeAuxParent(id);
+  void closeBrowserSurface(id, lath.getMeta(id)?.params);
+  lath.store.replaceLeaf(id, newId, terminalLeafMeta());
+  disposeSession(id);
+  clearLocalSurfaceActivity(id);
 }
 
 function ShellSpawnNotice({
@@ -355,6 +368,11 @@ export function Wall({
 
   // UI state
   const [confirmKill, setConfirmKill] = useState<ConfirmKill | null>(null);
+  // Presses of the interrupt gesture on the selected pane (docs/specs/layout.md
+  // -> "Interrupt gesture"). The ref leads the state, as the stray key's does.
+  const [interruptCount, setInterruptCountState] = useState(0);
+  const interruptCountRef = useRef(0);
+  const interruptLapseRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // The key that raised the stray-key prompt. The ref leads the state so the
   // next key of the same burst already finds the prompt up.
   const [strayKey, setStrayKey] = useState<string | null>(null);
@@ -451,7 +469,16 @@ export function Wall({
     if (!confirmKill && shakeTimerRef.current) clearTimeout(shakeTimerRef.current);
   }, [confirmKill]);
 
+  /** Each press restarts the window; the charge lapses with it. */
+  const setInterruptCount = useCallback((count: number) => {
+    interruptCountRef.current = count;
+    setInterruptCountState(count);
+    if (interruptLapseRef.current) clearTimeout(interruptLapseRef.current);
+    interruptLapseRef.current = count ? setTimeout(() => setInterruptCount(0), INTERRUPT_WINDOW_MS) : null;
+  }, []);
+
   useEffect(() => () => {
+    if (interruptLapseRef.current) clearTimeout(interruptLapseRef.current);
     if (shakeTimerRef.current) clearTimeout(shakeTimerRef.current);
     if (confirmTimerRef.current) clearTimeout(confirmTimerRef.current);
     if (shellSpawnNoticeTimerRef.current) clearTimeout(shellSpawnNoticeTimerRef.current);
@@ -482,7 +509,11 @@ export function Wall({
   useEffect(() => { onEventRef.current?.({ type: 'selectionChange', id: selectedId, kind: selectedType }); }, [selectedId, selectedType]);
   // The prompt answers for the selection and mode it was raised in; a click
   // elsewhere, a mode change, or a kill prompt takes it down.
-  useEffect(dismissStrayKey, [dismissStrayKey, mode, selectedId, selectedType, active, confirmKill]);
+  // So does an interrupt charge.
+  useEffect(() => {
+    dismissStrayKey();
+    setInterruptCount(0);
+  }, [dismissStrayKey, setInterruptCount, mode, selectedId, selectedType, active, confirmKill]);
 
   // --- Aux terminals ---
 
@@ -585,6 +616,12 @@ export function Wall({
     if (id) showShellSpawnNotice(id, reason);
     return reason;
   }, [effectiveWorkspaceId, showShellSpawnNotice]);
+
+  /** A dirty Tool's consent just before its document goes, and nothing changed
+   *  while asking (`docs/specs/dor-tool.md` -> Closing unsaved Tools). */
+  const consentDocumentGone = useCallback(async (id: string, params: unknown): Promise<boolean> => (
+    await confirmToolEditorsClose([id]) && !transferRefusal(id) && lath.getMeta(id)?.params === params
+  ), [lath, transferRefusal]);
 
   /** Why the aux terminal's running work (or a failed inspection) blocks closing its
    *  source, or null when the source may close
@@ -1210,10 +1247,7 @@ export function Wall({
         if (afterRestore === 'confirm-kill') {
           setConfirmKill({ id: item.id, char: randomKillChar() });
         } else if (typeof afterRestore === 'object' && afterRestore.type === 'replace-terminal') {
-          // Atomic identity swap in place — no transient add/remove.
-          closeAuxParent(item.id);
-          lath.store.replaceLeaf(item.id, afterRestore.newId, terminalLeafMeta());
-          disposeSession(item.id);
+          replaceWithTerminal(lath, item.id, afterRestore.newId);
           selectPane(afterRestore.newId);
           if (afterRestore.announce) {
             showShellSpawnNotice(afterRestore.newId, `Switched to ${afterRestore.shellName}`);
@@ -1643,8 +1677,7 @@ export function Wall({
       const shellName = detail.name?.trim() || 'terminal';
 
       if (shouldReplaceUntouched) {
-        lath.store.replaceLeaf(selectedPaneId!, newId, terminalLeafMeta());
-        disposeSession(selectedPaneId!);
+        replaceWithTerminal(lath, selectedPaneId!, newId);
         selectPane(newId);
         if (detail.announce) {
           showShellSpawnNotice(newId, `Switched to ${shellName}`);
@@ -2192,8 +2225,7 @@ export function Wall({
         const url = browserUrlFromParams(params);
         const toolProvider = parseRenderMode(mode).provider;
         if (!url || (toolProvider && !hostSupportsBrowser(toolProvider))) return;
-        // Consent just before the document goes; any change while asking abandons the swap.
-        if (!await confirmToolEditorsClose([id]) || transferRefusal(id) || lath.getMeta(id)?.params !== params) return;
+        if (!await consentDocumentGone(id, params)) return;
         closeBrowserSurface(id, params);
         // The Tool's browser launches itself, in the Tool's own session.
         lath.store.updateParams(id, toolProvider
@@ -2406,8 +2438,7 @@ export function Wall({
     // host has it — as an ordinary browser Surface beside it.
     const params = lath.getMeta(id)?.params;
     if (!isToolParams(params) || toolFace(params) === 'pending-approval') return;
-    // Consent just before the document goes; any change while asking abandons the Break.
-    if (!await confirmToolEditorsClose([id]) || transferRefusal(id) || lath.getMeta(id)?.params !== params) return;
+    if (!await consentDocumentGone(id, params)) return;
     // Only an http(s) page reopens, as a swap judges it; a transient or error
     // page on screen falls back to the Tool's own URL.
     const shownUrl = browserSurfaceUrl(getAgentBrowserScreenController(id)?.chrome().url ?? '') ?? browserUrlFromParams(params);
@@ -2429,6 +2460,34 @@ export function Wall({
       title: hostPathDisplay(shownUrl, true),
     });
     if (created.ok) enterPassthrough(created.value.id);
+  };
+
+  /** The interrupt gesture, charged (docs/specs/layout.md -> "Interrupt gesture"). */
+  const interruptSurface = async (id: string) => {
+    if (transferRefusal(id) || !nav.hasPane(id) || lath.isDying(id)) return;
+    const params = lath.getMeta(id)?.params;
+    if (surfaceKindFromParams(params) === 'browser') {
+      // A new Surface takes the slot (I10); the page records as its close would.
+      if (closeKindOf(id) === 'reopenable') pushSurfaceRecordRef.current(id);
+      const newId = mintSurfaceId();
+      stageDefaultShell(newId, stringParam(lath.getMeta(id)?.params?.cwd));
+      replaceWithTerminal(lath, id, newId);
+      enterPassthrough(newId);
+      return;
+    }
+    if (isToolParams(params)) {
+      if (!await consentDocumentGone(id, params)) return;
+      if (terminalContextRef.current?.id === id) setTerminalContext(null);
+      endToolDesignation(lath, id);
+    }
+    // Unheld, so a Tool's run ends as at the user's own Ctrl+C.
+    writeUserInput(id, '\x03');
+    enterPassthrough(id);
+  };
+  const pressInterrupt = (id: string) => {
+    const count = interruptCountRef.current + 1;
+    setInterruptCount(count < INTERRUPT_PRESSES ? count : 0);
+    if (count >= INTERRUPT_PRESSES) void interruptSurface(id);
   };
 
   const contextActions = useMemo(() => ({
@@ -2513,6 +2572,9 @@ export function Wall({
     openTerminalContext: (id, { mode, origin }) => contextActions.open(id, { origin, mode, keyboard: true, focusTerminal: mode === 'aux' }),
     requestKill,
     reopenClosed: () => { void reopenClosed({ gesture: true }); },
+    pressInterrupt,
+    // Every key reaches this, passthrough included: no update unless charged.
+    clearInterrupt: () => { if (interruptCountRef.current) setInterruptCount(0); },
     acceptKill,
     rejectKill,
     strayKeyRef,
@@ -2635,6 +2697,14 @@ export function Wall({
                 confirmKill={confirmKill}
                 paneElements={paneElements}
                 onCancel={() => rejectKill()}
+              />
+            )}
+
+            {active && interruptCount > 0 && selectedId && (
+              <InterruptChargeModal
+                count={interruptCount}
+                kind={surfaceKindFromParams(lath.getMeta(selectedId)?.params)}
+                targetElement={resolvePaneElement(paneElements.get(selectedId))}
               />
             )}
 

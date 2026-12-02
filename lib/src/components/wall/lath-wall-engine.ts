@@ -152,6 +152,7 @@ export function persistableLeafMeta(meta: LeafMeta): LeafMeta {
     toolNavigating: _toolNavigating,
     toolNavigationError: _toolNavigationError,
     toolRehydrate: _toolRehydrate,
+    toolFirstLoad: _toolFirstLoad,
     ...rest
   } = meta.params;
   return { ...meta, params: rest };

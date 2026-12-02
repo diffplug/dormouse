@@ -5,7 +5,7 @@ import USER_CONFIG_TEXT from "./dormouse.yml?raw";
 export const PLAYGROUND_CWD = `${HOME}/dor-tools-api`;
 
 // The tracked files of the repo's `dor-tools/api/`, inlined at build time;
-// `playground-fs.test.ts` pins this glob to `git ls-files dor-tools/api`.
+// `playground-fs.test.ts` pins this glob to `git ls-files --recurse-submodules dor-tools/api`.
 const FILES = import.meta.glob(
   [
     "../../../../dor-tools/api/**/*",

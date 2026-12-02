@@ -296,6 +296,15 @@ run_canary() {
   tree=$(mktemp -d)
   stash=$(mktemp -d)
   git archive "$commit" | tar -x -C "$tree"
+  # `git archive` leaves a submodule an empty directory: add each at the commit
+  # `$commit` pins, from this clone's own checkout of it.
+  local type sha path
+  while read -r _ type sha path; do
+    [ "$type" = commit ] || continue
+    git -C "$path" cat-file -e "$sha^{commit}" 2>/dev/null ||
+      { echo "error: $path does not have $sha, which $commit pins; run: git submodule update --init" >&2; return 1; }
+    git -C "$path" archive --prefix="$path/" "$sha" | tar -x -C "$tree"
+  done < <(git ls-tree -r "$commit")
   echo "==> canary: seeding $count in $tree ($commit)"
   (cd "$tree" && node scripts/security-audit-canary.mjs seed --key "$key" --count "$count" --stash "$stash" &&
     pnpm install --frozen-lockfile >/dev/null)

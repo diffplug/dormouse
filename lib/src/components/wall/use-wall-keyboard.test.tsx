@@ -6,6 +6,7 @@ import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { useWallKeyboard } from './use-wall-keyboard';
 import type { WallKeyboardCtx } from './keyboard/types';
+import { getLeaderGesture } from '../../lib/command-mode-gesture';
 
 vi.mock('./keyboard/handle-editable-clipboard', () => ({ handleEditableClipboard: () => false }));
 
@@ -26,6 +27,7 @@ function makeCtx(): WallKeyboardCtx {
   return {
     activeRef: { current: true },
     modeRef: { current: 'passthrough' },
+    clearInterrupt: () => {},
   } as unknown as WallKeyboardCtx;
 }
 
@@ -88,6 +90,16 @@ describe('useWallKeyboard keyup', () => {
     press('keydown', 'x', 'KeyX');
     press('keyup', 'x', 'KeyX');
     expect(released).toEqual(['KeyC', 'KeyX']);
+  });
+
+  // Firefox on Windows and Linux opens its menu bar on an uncancelled bare Alt release.
+  it("cancels a gesture key's release but still passes it to the terminal", () => {
+    const { first } = getLeaderGesture();
+    press('keydown', 'Alt', first);
+    expect(press('keyup', 'Alt', first)).toBe(false);
+    press('keydown', 'x', 'KeyX');
+    expect(press('keyup', 'x', 'KeyX')).toBe(true);
+    expect(released).toEqual([first, 'KeyX']);
   });
 });
 

@@ -1,7 +1,6 @@
 import { test, expect, vi } from "vitest";
 import { Hono } from "hono";
 import { digest } from "../token-digest";
-import { signInEmail } from "../../src/stories/email-fixtures";
 import { fileURLToPath } from "node:url";
 import {
   Miniflare,
@@ -15,6 +14,8 @@ import { previewMigrations } from "../preview-migrations";
 import { postgresInbox } from "../preview-inbox";
 import { smoke } from "../../scripts/preview-smoke.mjs";
 import { providerIds } from "../providers.js";
+import { authPolicy } from "../policy";
+import { signInMessage } from "../sign-in-message";
 import {
   betterAuthCredentials,
   endpointPaths,
@@ -370,8 +371,14 @@ async function fixture(
       ).toBe(200);
       const message = await context.email.next();
       const otp = message.text.match(/\b\d{8}\b/)![0];
-      const { subject, text, html } = signInEmail(address, otp);
-      expect(message).toMatchObject({ subject, text, html });
+      // The sign-in story renders this same message from `signInMessage`.
+      expect(message).toMatchObject(signInMessage({
+        email: address,
+        otp,
+        expiresInMinutes: 10,
+        appName: authPolicy.appName,
+        from: bindings.EMAIL_FROM,
+      }));
       const result = await post("sign-in/email-otp", {
         email: address,
         otp,

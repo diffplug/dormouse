@@ -9,35 +9,26 @@
  *
  * See docs/specs/pricing.md -> The Hosted page.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import {
-  CloudArrowUpIcon,
-} from "@phosphor-icons/react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { type MetaArgs } from "react-router";
 import DocsLayout from "../components/DocsLayout";
 import { AnchoredHeading } from "../components/MarkdownDocument";
-import { NotifySignupForm } from "../components/NotifySignupForm";
 import { PlanCards, type Buy } from "../components/PlanCards";
 import {
-  ACCENT_BORDER_CLASS,
-  ACCENT_TEXT_CLASS,
-  BODY_TEXT_CLASS,
+  DOCS_WIDE_CLASS,
   LINK_CLASS,
   MUTED_TEXT_CLASS,
-  PANEL_CLASS,
   SCROLL_MT_CLASS,
-  SECTION_CLASS,
 } from "dormouse-lib/site/docs-tokens";
 import { type TocEntry } from "../lib/docs-pages";
+import { getAppliedThemeSnapshot, subscribeToActiveTheme } from "dormouse-lib/lib/themes/apply";
 import { useCohort } from "../lib/hosted-cohorts";
 import {
-  CHECKOUT_OPEN,
   FOUNDING_COHORT_SIZE,
   LIST_ANNUAL,
   LIST_MONTHLY,
   checkoutUrl,
   pricingJsonLd,
-  type Tier,
 } from "../lib/hosted-pricing";
 import { canonicalUrl, siteMeta, sitePath } from "../lib/site-meta";
 import { takeVisitRef } from "../lib/hosted-ref";
@@ -67,99 +58,32 @@ export function meta({ location }: MetaArgs) {
 }
 
 export const HOSTED_TOC: TocEntry[] = [
-  { id: "remote-control", text: "The Hosted Relay", children: [] },
   { id: "faq", text: "FAQ", children: [] },
 ];
-
-/**
- * What a buy button does while checkout is closed (`CHECKOUT_OPEN`).
- *
- * Deliberately loud about being unfinished: the prices are real and the plan
- * is specified, but purchase is a later stage,
- * and a button that quietly did nothing would read as a bug.
- */
-function CheckoutTodo({ tier, onClose }: { tier: Tier; onClose: () => void }) {
-  const panel = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    panel.current?.focus();
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [onClose]);
-
-  return (
-    <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 p-4 sm:items-center"
-      onClick={onClose}
-    >
-      <div
-        ref={panel}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="checkout-todo-title"
-        tabIndex={-1}
-        className={PANEL_CLASS}
-        onClick={(event) => event.stopPropagation()}
-      >
-        <p className={`font-display text-sm tracking-wide ${ACCENT_TEXT_CLASS}`}>TODO</p>
-        <h2 id="checkout-todo-title" className="mt-1 font-display text-2xl">
-          Checkout is not wired up yet
-        </h2>
-        <p className={`mt-4 leading-relaxed ${MUTED_TEXT_CLASS}`}>
-          {tier.name} is priced and specified, but nothing here takes payment: purchase
-          is the next stage of work. You have not been
-          charged, and no seat has been taken.
-        </p>
-        <p className={`mt-4 leading-relaxed ${MUTED_TEXT_CLASS}`}>
-          Want to hear when it opens? Join Dormouse’s email list and I’ll tell you.
-        </p>
-        <div className="mt-4">
-          <NotifySignupForm
-            buttonLabel="Email me when it opens"
-            emailId="hosted-notify-email"
-            announcement="Dormouse Hosted checkout"
-            variant="docs"
-          />
-        </div>
-        <button
-          type="button"
-          onClick={onClose}
-          className={`mt-6 inline-flex min-h-12 items-center rounded-md border px-5 py-3 font-display focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--docs-accent)] ${ACCENT_BORDER_CLASS} ${ACCENT_TEXT_CLASS}`}
-        >
-          Close
-        </button>
-      </div>
-    </div>
-  );
-}
 
 function FaqEntry({ question, children }: { question: string; children: React.ReactNode }) {
   return (
     <div className="border-t border-[var(--color-text)]/15 pt-5">
-      <h3 className="mb-2 font-display text-lg">{question}</h3>
+      <h3 className="mb-2 font-display text-xl">{question}</h3>
       <p className={`leading-relaxed ${MUTED_TEXT_CLASS}`}>{children}</p>
     </div>
   );
 }
 
+const appliedThemeId = () => getAppliedThemeSnapshot()?.theme.id ?? null;
+
 export default function Hosted() {
   const cohort = useCohort();
-  const [checkoutTodo, setCheckoutTodo] = useState<Tier | null>(null);
   // The visit's ref, which checkout carries on to Stripe.
   const [ref, setRef] = useState<HostedRef | "other" | null>(null);
-  const closeTodo = useCallback(() => setCheckoutTodo(null), []);
+  // Checkout goes on in the theme the reader sees here.
+  const theme = useSyncExternalStore(subscribeToActiveTheme, appliedThemeId, () => null);
   const buy = useMemo<Buy>(
     () => ({
-      onBuy: (tier) => {
-        trackEvent({ name: "hosted plan clicked", plan: tier.id });
-        if (!CHECKOUT_OPEN) setCheckoutTodo(tier);
-      },
-      href: (tier) => (CHECKOUT_OPEN ? checkoutUrl(tier, ref) : null),
+      onBuy: (tier) => trackEvent({ name: "hosted plan clicked", plan: tier.id }),
+      href: (tier) => checkoutUrl(tier, ref, theme),
     }),
-    [ref],
+    [ref, theme],
   );
 
   // Off the address bar on arrival, and onto this visit's pageview and checkout links.
@@ -179,13 +103,15 @@ export default function Hosted() {
           page can quote them without running the counters. */}
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: pricingJsonLd(canonicalUrl(PAGE_PATH), CHECKOUT_OPEN) }}
+        dangerouslySetInnerHTML={{ __html: pricingJsonLd(canonicalUrl(PAGE_PATH)) }}
       />
 
       {/* The cards open the page: no heading of their own, but `#pricing`
           stays an anchor, since the JSON-LD offers point at it. */}
       <section id="pricing" aria-label="Plans and prices" className={SCROLL_MT_CLASS}>
-        <PlanCards cohort={cohort} buy={buy} />
+        <div className={DOCS_WIDE_CLASS}>
+          <PlanCards cohort={cohort} buy={buy} />
+        </div>
 
         <p className={`mt-5 text-sm ${MUTED_TEXT_CLASS}`}>
           The founding price rises as each cohort of {FOUNDING_COHORT_SIZE} sells out, and founding
@@ -194,43 +120,19 @@ export default function Hosted() {
         </p>
       </section>
 
-      <section className={SECTION_CLASS}>
-        <CloudArrowUpIcon
-          size={28}
-          weight="duotone"
-          className={`mb-3 ${ACCENT_TEXT_CLASS}`}
-          aria-hidden="true"
-        />
-        <AnchoredHeading id="remote-control" spacing="mt-0 mb-3">
-          The Hosted Relay
-        </AnchoredHeading>
-        <p className={`mb-3 font-display text-sm ${ACCENT_TEXT_CLASS}`}>Included with any plan</p>
-        <p className={`mb-4 ${BODY_TEXT_CLASS}`}>
-          Dormouse Pocket puts your terminals on your phone. It needs a Relay to connect
-          the two, and Hosted runs it for you: enrollment of your own computers, sealed
-          push notifications, and Pocket without a tailnet. Your terminals still run on
-          your own awake, online computer. Enroll every computer you use: there is no
-          device limit and no per-device charge.
-        </p>
-        <p className={`leading-relaxed ${MUTED_TEXT_CLASS}`}>
-          Terminal traffic is end-to-end encrypted between your computer and your phone,
-          so the Relay I operate carries it without reading it. What it does see is
-          connection metadata, and the{" "}
-          <a
-            href={SECURITY_MODEL_URL}
-            className={LINK_CLASS}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            trust model
-          </a>{" "}
-          lists exactly which.
-        </p>
-      </section>
-
       <section className="mt-14">
         <AnchoredHeading id="faq" spacing="mt-0 mb-6">FAQ</AnchoredHeading>
         <div className="grid gap-5">
+          <FaqEntry question="What does the Hosted Relay see?">
+            It connects Dormouse Pocket on your phone to your terminals, which keep running on
+            your own awake, online computer. Terminal traffic is end-to-end encrypted, so the
+            Relay carries it without reading it. The Relay can see connection metadata; see
+            the{" "}
+            <a href={SECURITY_MODEL_URL} className={LINK_CLASS} target="_blank" rel="noopener noreferrer">
+              trust model
+            </a>{" "}
+            for exact details.
+          </FaqEntry>
           <FaqEntry question="Refunds and cancellation?">
             Ask within 30 days of your first Hosted payment or any yearly renewal for
             a full refund. Monthly renewals are outside that voluntary guarantee.
@@ -285,8 +187,6 @@ export default function Hosted() {
           </FaqEntry>
         </div>
       </section>
-
-      {checkoutTodo ? <CheckoutTodo tier={checkoutTodo} onClose={closeTodo} /> : null}
     </DocsLayout>
   );
 }

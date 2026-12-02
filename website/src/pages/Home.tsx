@@ -22,6 +22,7 @@ import standaloneLatest from "@standalone-latest";
 import { prefersReducedMotion } from "dormouse-lib/lib/ui-geometry";
 import { SITE_CODE_CLASS, SITE_LINK_CLASS } from "../components/site-tokens";
 import { loadPocketDemo, PocketDemoPhone } from "../components/pocket-demo/PocketDemoPhone";
+import { DorToolDemo } from "../components/dor-tool-demo/DorToolDemo";
 import { loadVsCodeDemoWall, VsCodeDemoWindow } from "../components/vscode-demo/VsCodeDemoWindow";
 import { sitePath } from "../lib/site-meta";
 import { HOSTED_REFS, withHostedRef } from "dormouse-lib/lib/hosted-links";
@@ -768,7 +769,7 @@ export default function Home() {
     <div className="hero-paint-gate">
       <style>{HERO_GATE_STYLE}</style>
       <script dangerouslySetInnerHTML={{ __html: HERO_GATE_SCRIPT }} />
-      <SiteHeader ref={headerRef} brandRef={headerBrandRef} brandVisible={false} prelaunch />
+      <SiteHeader ref={headerRef} brandRef={headerBrandRef} brandVisible={false} />
 
       {/* ── Fixed video layer — bottom-anchored, scrubs for the full runway ── */}
       <video
@@ -920,10 +921,35 @@ export default function Home() {
           <VsCodeDemoWindow tab="ports" otherTab="Login.tsx" aspect={0.8} minWidth={740} />
         </section>
 
-        {/* 4. Selection and copy/paste — video left, text right (text first on a phone) */}
-        <section className={`mx-auto max-w-5xl px-4 md:px-6 ${SECTION_PY} grid md:grid-cols-[3fr_2fr] gap-8 md:gap-12 items-start`}>
-          <FeatureVideo src={copyPasteVideoUrl} className="order-2 md:order-1" />
+        {/* 4. Dor Tools — the Tool unstacking left, text right (text first on a phone) */}
+        <section id="tools" className={`mx-auto max-w-5xl px-4 md:px-6 ${SECTION_PY} grid md:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] gap-8 md:gap-12 items-center`}>
+          <DorToolDemo className="order-2 md:order-1" />
           <div className="order-1 md:order-2">
+            <h2 className="font-display text-xl mb-6">Pretty tools for you and your agents</h2>
+            <p className="text-lg leading-relaxed opacity-70 mb-4">
+              A browser and a terminal in one pane. How was it ever so hard?
+            </p>
+            <p className="text-lg leading-relaxed opacity-70 mb-4">
+              5 seconds of integration work and your dev servers are now Tools,
+              with folder-based deduplication so you never look at a server
+              from the wrong worktree again.
+            </p>
+            <p className="text-lg leading-relaxed opacity-70 mb-4">
+              5 minutes of integration work and you can make your own tools with
+              navigation, save, dehydration, etc. One click and you have a coding
+              agent ready to improve the tool you were in the middle of using.
+            </p>
+            <p className="text-lg leading-relaxed opacity-70">
+              Commit the tools to your project repo, keep them as global personal
+              tools, or anything in-between.
+            </p>
+          </div>
+        </section>
+
+        {/* 5. Selection and copy/paste — text left, video right */}
+        <section className={`mx-auto max-w-5xl px-4 md:px-6 ${SECTION_PY} grid md:grid-cols-[2fr_3fr] gap-8 md:gap-12 items-start`}>
+          <FeatureVideo src={copyPasteVideoUrl} className="order-2" />
+          <div className="order-1">
             <h2 className="font-display text-xl mb-6">Select and copy-paste like you meant</h2>
             <p className="text-lg leading-relaxed opacity-70">
               Click and drag in a "mouse conformant" terminal doesn't select

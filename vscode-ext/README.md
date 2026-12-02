@@ -87,7 +87,7 @@ When a TUI grabs the mouse, one click in the pane header takes it back. Every se
 
 ## Keyboard shortcuts
 
-Tap **Left Shift, then Right Shift** (Left ⌘, then Right ⌘ on a Mac) for command mode; press `Enter` or click a pane to go back to typing.
+Tap **Left Alt, then Right Alt** (Left ⌘, then Right ⌘ on a Mac) for command mode; press `Enter` or click a pane to go back to typing.
 
 | Key | Action |
 | --- | --- |

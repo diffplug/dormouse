@@ -17,9 +17,11 @@ import {
   type ScreenActions,
   type ScreenRegistration,
 } from './agent-browser-screen';
-import { isToolParams } from './browser-surface';
+import { isToolParams, toolFirstLoadUrl } from './browser-surface';
+import { withoutRehydrateParam } from '@dor-tools/api/osc';
 import { IFRAME_ALLOW, IFRAME_SANDBOX } from '../../lib/iframe-policy';
 import { connectIframeTheme } from '../../lib/themes/iframe-theme';
+import { connectIframeLeaderGesture } from '../../lib/iframe-leader-gesture';
 import { withToolEditorConsent } from '../../lib/tool-editor';
 import { BROWSER_PROVIDER_GUI, offeredRenderModes } from './browser-automation';
 import { preferredBrowserProvider } from './BrowserProviderSwitch';
@@ -190,6 +192,8 @@ export function IframePanel({ id, title, params, parked, onReady }: PaneProps & 
   const framedUrl = browserSurfaceUrl(rawUrl);
   const sourceUrl = framedUrl ?? rawUrl;
   const isTool = isToolParams(params);
+  const paramsRef = useRef(params);
+  paramsRef.current = params;
   const [liveUrl, setLiveUrl] = useState(sourceUrl);
   // A new-tab/window request from the proxy shim, pending the user's choice to
   // open it as a new pane (docs/specs/dor-browser.md → "Iframe Shim").
@@ -307,6 +311,10 @@ export function IframePanel({ id, title, params, parked, onReady }: PaneProps & 
     return connectIframeTheme(iframeRef.current, resolution.origin);
   }, [isTool, resolution]);
   useEffect(() => {
+    if (resolution.kind !== 'proxied' || !iframeRef.current) return;
+    return connectIframeLeaderGesture(iframeRef.current, resolution.origin);
+  }, [resolution]);
+  useEffect(() => {
     if (!sourceUrl) {
       setResolution({ kind: 'empty' });
       return;
@@ -321,9 +329,13 @@ export function IframePanel({ id, title, params, parked, onReady }: PaneProps & 
       setResolution({ kind: 'error', reason: 'non-http' });
       return;
     }
+    // A Tool run's first load carries the state held for it, and only that load
+    // (docs/specs/dor-tool.md -> Serving); spent once the frame has its source.
+    const firstLoad = toolFirstLoadUrl(paramsRef.current?.toolFirstLoad, sourceUrl);
     const createProxy = getPlatform().createIframeProxyUrl;
     if (!createProxy) {
-      setResolution({ kind: 'raw', src: sourceUrl });
+      setResolution({ kind: 'raw', src: firstLoad ?? sourceUrl });
+      if (firstLoad) paneWrite.updateParams(id, { toolFirstLoad: undefined });
       return;
     }
     setResolution({ kind: 'resolving' });
@@ -331,12 +343,15 @@ export function IframePanel({ id, title, params, parked, onReady }: PaneProps & 
     if (lease === null) return;
     let cancelled = false;
     const askedUnder = allowedKeyRef.current;
-    createProxy(sourceUrl, lease).then(
+    createProxy(firstLoad ?? sourceUrl, lease).then(
       (result: IframeProxyResult) => {
         if (cancelled) return;
         // The host may have read the networks before the change: ask again under the new ones.
         if (askedUnder !== null && allowedKeyRef.current !== askedUnder) setReloadNonce((n) => n + 1);
-        else setResolution(resolutionOf(sourceUrl, result));
+        else {
+          setResolution(resolutionOf(sourceUrl, result));
+          if (firstLoad) paneWrite.updateParams(id, { toolFirstLoad: undefined });
+        }
       },
       () => {
         if (!cancelled) setResolution({ kind: 'error', reason: 'unreachable' });
@@ -468,8 +483,10 @@ export function IframePanel({ id, title, params, parked, onReady }: PaneProps & 
       if (data?.__dormouse === 'location') {
         // Only a location on the proxy origin is the shim reporting its own
         // document; a clicked link's href can name anywhere.
-        const nextUrl = upstreamUrlFromFrameLocation(data.url, liveUrl || sourceUrl, proxyOrigin);
-        if (!nextUrl) return;
+        const reported = upstreamUrlFromFrameLocation(data.url, liveUrl || sourceUrl, proxyOrigin);
+        if (!reported) return;
+        // A Tool page's address before it drops what its first load carried.
+        const nextUrl = isTool ? withoutRehydrateParam(reported) : reported;
         // Only a load report vouches for the document that just loaded: a
         // clicked link's report comes from the page being left.
         const firstLoad = data.loaded === true && lastShimReportRef.current === Number.NEGATIVE_INFINITY;
@@ -481,7 +498,7 @@ export function IframePanel({ id, title, params, parked, onReady }: PaneProps & 
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [id, proxyOrigin, actions, liveUrl, sourceUrl, observeFrameUrl, observeFrameLoad, followRedirect]);
+  }, [id, isTool, proxyOrigin, actions, liveUrl, sourceUrl, observeFrameUrl, observeFrameLoad, followRedirect]);
 
   // Raw fallback frames have no injected shim, but focusing a cross-origin
   // iframe still blurs the parent window while the document itself remains

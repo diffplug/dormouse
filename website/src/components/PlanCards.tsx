@@ -1,6 +1,7 @@
 /**
  * The plan cards: Free, then Hosted, then Founding, as `/hosted#pricing`
- * shows them and Hosted's `/enroll` sells them to an account with no plan.
+ * shows them and Hosted sells them, and the one a buyer chose, which stays
+ * beside Hosted's checkout.
  *
  * See docs/specs/pricing.md -> Plan cards.
  */
@@ -70,6 +71,7 @@ function PlanCard({
   children,
   action,
   footnote,
+  condensed = false,
 }: {
   name: string;
   lead?: boolean;
@@ -79,6 +81,8 @@ function PlanCard({
   children: ReactNode;
   action: ReactNode;
   footnote: string;
+  /** While stacked, only the plan's name and price, and its action. */
+  condensed?: boolean;
 }) {
   return (
     <div className={`flex flex-col ${lead ? `${CARD_BASE_CLASS} founding-glow` : CARD_CLASS}`}>
@@ -89,7 +93,7 @@ function PlanCard({
       <div className="mt-4 flex items-center @2xl:min-h-15">{above}</div>
       <p className="mt-3 flex flex-wrap items-baseline gap-x-2">{price}</p>
       <div className={`mt-1 text-sm @2xl:min-h-5 ${CARD_MUTED_TEXT_CLASS}`}>{below}</div>
-      {children}
+      <div className={condensed ? "hidden @2xl:block" : undefined}>{children}</div>
       {/* `mt-auto` lines the three buttons up however tall the cards run. */}
       <div className="mt-auto pt-5">
         {action}
@@ -165,7 +169,7 @@ function Peek({ peek, button, children }: { peek: keyof typeof PEEK; button: str
 
 /**
  * "Buy" plus what it buys on the label a screen reader reads, since it hears
- * the buttons out of their cards. A link once checkout is open.
+ * the buttons out of their cards. A link where `buy` has an `href` for it.
  */
 function BuyButton({ tier, label, buy, peek }: { tier: Tier; label: string; buy: Buy; peek: keyof typeof PEEK }) {
   const href = buy.href(tier);
@@ -182,7 +186,7 @@ function BuyButton({ tier, label, buy, peek }: { tier: Tier; label: string; buy:
   );
 }
 
-function BillingToggle({ yearly, onChange }: { yearly: boolean; onChange: (yearly: boolean) => void }) {
+function BillingToggle({ yearly, onChange, disabled }: { yearly: boolean; onChange: (yearly: boolean) => void; disabled?: boolean }) {
   const options = [
     { label: "Monthly", value: false },
     { label: "Yearly", value: true },
@@ -198,6 +202,7 @@ function BillingToggle({ yearly, onChange }: { yearly: boolean; onChange: (yearl
           key={label}
           type="button"
           aria-pressed={yearly === value}
+          disabled={disabled}
           onClick={() => onChange(value)}
           className={`min-h-9 rounded-md px-4 font-display focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--docs-accent)] ${
             yearly === value ? "bg-[var(--color-text)]/15" : CARD_MUTED_TEXT_CLASS
@@ -310,22 +315,29 @@ function FreeCard({ to, action, footnote }: { to: SiteLink; action: ReactNode; f
   );
 }
 
-function HostedCard({ to, buy }: { to: SiteLink; buy: Buy }) {
-  // Monthly is the prerendered default: it is the reference price every other
-  // number on the page is read against.
-  const [yearly, setYearly] = useState(false);
-  const tier = yearly ? HOSTED_YEARLY : HOSTED_MONTHLY;
+const hostedTier = (yearly: boolean) => (yearly ? HOSTED_YEARLY : HOSTED_MONTHLY);
+
+/** What either paid card takes: the action under it, and whether it is the chosen one. */
+type PaidCard = { action: ReactNode; condensed?: boolean };
+
+function HostedCard({ to, yearly, onYearly, disabled, action, condensed }: PaidCard & {
+  to: SiteLink;
+  yearly: boolean;
+  onYearly: (yearly: boolean) => void;
+  disabled?: boolean;
+}) {
   return (
     <PlanCard
       name="Hosted"
-      above={<BillingToggle yearly={yearly} onChange={setYearly} />}
-      price={<Price tier={tier} />}
+      condensed={condensed}
+      above={<BillingToggle yearly={yearly} onChange={onYearly} disabled={disabled} />}
+      price={<Price tier={hostedTier(yearly)} />}
       below={
         yearly
           ? "Two months free against monthly"
           : `Save $${YEARLY_SAVING} by paying yearly`
       }
-      action={<BuyButton tier={tier} label="Get Hosted" buy={buy} peek="right" />}
+      action={action}
       footnote="30-day refund"
     >
       <Includes
@@ -364,11 +376,12 @@ function SeatMap({ seatsLeft }: { seatsLeft: number }) {
   );
 }
 
-function FoundingCard({ tier, cohort, buy }: { tier: Tier; cohort: Cohort; buy: Buy }) {
+function FoundingCard({ tier, cohort, action, condensed }: PaidCard & { tier: Tier; cohort: Cohort }) {
   return (
     <PlanCard
       name="Founding"
       lead
+      condensed={condensed}
       // The live count reads into the price beside it: "63 of 100 seats left at $100 $50 /year".
       above={
         <p className="font-display text-base leading-snug text-balance">
@@ -379,7 +392,7 @@ function FoundingCard({ tier, cohort, buy }: { tier: Tier; cohort: Cohort; buy: 
       }
       price={<Price tier={tier} />}
       below="For as long as you stay subscribed"
-      action={<BuyButton tier={tier} label="Become a founder" buy={buy} peek="dance" />}
+      action={action}
       footnote="30-day refund"
     >
       <Includes
@@ -394,9 +407,23 @@ function FoundingCard({ tier, cohort, buy }: { tier: Tier; cohort: Cohort; buy: 
   );
 }
 
+/** The card a buyer chose, and what stands beside it. */
+export type Chosen = {
+  tier: Tier;
+  /** The Hosted card's billing period, toggled. */
+  onToggle: (plan: "monthly" | "yearly") => void;
+  /** Back to the row. */
+  onChange: () => void;
+  disabled?: boolean;
+  /** The steps to buying it. */
+  steps: ReactNode;
+};
+
 /**
  * Free, then Hosted, then Founding: side by side once their container is
- * `@2xl`, stacked in the same order below it.
+ * `@2xl`, stacked in the same order below it. With one `chosen`, that card
+ * alone, the same size as in the row of three, and its steps in the other
+ * two's place, or under it once stacked.
  */
 export function PlanCards({
   cohort,
@@ -404,6 +431,7 @@ export function PlanCards({
   founding = foundingTier(),
   free,
   site = "",
+  chosen,
 }: {
   cohort: Cohort;
   buy: Buy;
@@ -413,9 +441,51 @@ export function PlanCards({
   free?: { label: string; path: string; footnote: string };
   /** The site's origin, for cards shown on another one. */
   site?: string;
+  chosen?: Chosen | null;
 }) {
   const to: SiteLink = (path) =>
     site ? { href: site + sitePath(path), target: "_blank", rel: "noopener" } : { href: sitePath(path) };
+  // Monthly is the prerendered default: it is the reference price every other
+  // number on the page is read against.
+  const [toggled, setYearly] = useState(chosen?.tier.id === "yearly");
+  const yearly = chosen && chosen.tier.id !== "founding" ? chosen.tier.id === "yearly" : toggled;
+  const change = chosen && (
+    <button type="button" className={siteButton({ tone: "neutral" })} disabled={chosen.disabled} onClick={chosen.onChange}>
+      Change plan
+    </button>
+  );
+  const hosted = (
+    <HostedCard
+      to={to}
+      yearly={yearly}
+      onYearly={(next) => {
+        setYearly(next);
+        chosen?.onToggle(next ? "yearly" : "monthly");
+      }}
+      condensed={!!chosen}
+      disabled={chosen?.disabled}
+      action={change ?? <BuyButton tier={hostedTier(yearly)} label="Get Hosted" buy={buy} peek="right" />}
+    />
+  );
+  const foundingCard = founding && (
+    <FoundingCard
+      tier={founding}
+      cohort={cohort}
+      condensed={!!chosen}
+      action={change ?? <BuyButton tier={founding} label="Become a founder" buy={buy} peek="dance" />}
+    />
+  );
+  if (chosen)
+    return (
+      <div className="@container">
+        <div className="grid gap-x-4 gap-y-8 @2xl:grid-cols-3">
+          <div className="@2xl:sticky @2xl:top-24 @2xl:self-start">
+            {chosen.tier.id === "founding" ? foundingCard : hosted}
+          </div>
+          <div className="@2xl:col-span-2 @2xl:pl-6">{chosen.steps}</div>
+        </div>
+      </div>
+    );
   return (
     <div className="@container">
       <div className={`grid gap-4 ${founding ? "@2xl:grid-cols-3" : "@2xl:grid-cols-2"}`}>
@@ -430,8 +500,8 @@ export function PlanCards({
           }
           footnote={free?.footnote ?? "Win/Mac/Linux or VS Code"}
         />
-        <HostedCard to={to} buy={buy} />
-        {founding && <FoundingCard tier={founding} cohort={cohort} buy={buy} />}
+        {hosted}
+        {foundingCard}
       </div>
     </div>
   );

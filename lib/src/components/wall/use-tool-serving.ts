@@ -20,7 +20,7 @@ import { listenerUrlsByPort } from './port-url';
 import { openPortsByTerminal } from './surface-ports';
 import { getToolAnnounce, subscribeToToolAnnounces } from '../../lib/tool-announce-store';
 import { forgetToolReports } from '../../lib/tool-events';
-import { validToolServePath } from '@dor-tools/api/osc';
+import { rehydrateUrl, validToolServePath } from '@dor-tools/api/osc';
 import { closeBrowserSurface } from './agent-browser-surface-controller';
 import type { LathWallEngine } from './lath-wall-engine';
 import type { DooredItem } from './wall-types';
@@ -50,6 +50,19 @@ function toolNameFromParams(params: Record<string, unknown>): string | null {
   return typeof name === 'string' ? name : null;
 }
 
+/** What a reap or a navigation holds for a Tool's next run (`toolRehydrate`):
+ *  the state its `dehydrate` kept, as JSON, and the heading a link named. */
+export interface HeldToolState { state?: string; fragment?: string }
+
+/** The state held for a Tool's next run, until that run's first serve spends it. */
+function toolRehydrateFromParams(params: Record<string, unknown> | undefined): HeldToolState | null {
+  const held = params?.toolRehydrate as { state?: unknown; fragment?: unknown } | undefined;
+  if (!held || typeof held !== 'object') return null;
+  const state = typeof held.state === 'string' ? held.state : undefined;
+  const fragment = typeof held.fragment === 'string' ? held.fragment : undefined;
+  return state === undefined && fragment === undefined ? null : { state, fragment };
+}
+
 /** Every Tool leaf this Wall owns, visible or Doored. */
 export function toolLeaves(lath: LathWallEngine, doors: readonly DooredItem[]): ToolLeaf[] {
   const leaves: ToolLeaf[] = [];
@@ -76,6 +89,7 @@ function retireToolBrowser(lath: LathWallEngine, id: string, params: Record<stri
     toolAnnouncedPort: undefined,
     toolAnnouncedPath: undefined,
     toolPortConflict: undefined,
+    toolFirstLoad: undefined,
     session: undefined,
     launchSession: undefined,
     launchFallback: undefined,
@@ -152,6 +166,13 @@ export function useToolServing({
         observedRuns.current.set(leaf.id, runId);
         const running = run !== null && isReportedCommandLine(run.rawCommandLine, leaf.params.command);
         const announce = running ? getToolAnnounce(leaf.id) : null;
+        // A held state is for the run that starts next: that run claims it, and
+        // once it is gone without serving (a Tool with no page), nothing keeps it.
+        const held = leaf.params.toolRehydrate as { run?: unknown } | undefined;
+        if (held && typeof held === 'object') {
+          if (held.run === undefined) { if (running) lath.store.updateParams(leaf.id, { toolRehydrate: { ...held, run: runId } }); }
+          else if (!running || held.run !== runId) lath.store.updateParams(leaf.id, { toolRehydrate: undefined });
+        }
 
         // A runtime re-key re-labels this Surface and nothing else — it never
         // dedupes (docs/specs/dor-tool.md -> Identity and dedupe). The
@@ -267,8 +288,15 @@ export function useToolServing({
         // binds the session once it is up; until then the pane shows the
         // destination and Workspace transfer waits (docs/specs/dor-browser.md
         // -> "Browser Connection").
+        // A state held for this run (a reap's state, a navigation's entry
+        // and heading) becomes the renderer's first load of this URL alone
+        // (`toolFirstLoadUrl`), never the URL it remembers.
         const url = new URL(announcedPath, entry.url).href;
+        const held = toolRehydrateFromParams(lath.getMeta(leaf.id)?.params);
+        const firstLoad = held ? rehydrateUrl(url, held) : url;
         lath.store.updateParams(leaf.id, {
+          ...(held ? { toolRehydrate: undefined } : {}),
+          toolFirstLoad: firstLoad === url ? undefined : firstLoad,
           ...(leaf.params.toolRender === 'agent-browser-screencast' || leaf.params.toolRender === 'playwright-screencast'
             ? toolBrowserLaunchParams(leaf.id, leaf.params, url, leaf.params.toolRender === 'playwright-screencast' ? 'playwright' : 'agent-browser')
             : { url, renderMode: 'iframe' }),
