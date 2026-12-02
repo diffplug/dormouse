@@ -30,10 +30,12 @@ describe('handleDualTap', () => {
     expect(enterCommandMode).toHaveBeenCalledTimes(1);
   });
 
-  it('consumes Meta and Shift but ignores other keys', () => {
+  it('consumes Meta and Alt but ignores other keys', () => {
     const { ctx } = makeCtx('passthrough');
     expect(handleDualTap(keydown('Meta'), ctx, false)).toBe(true);
-    expect(handleDualTap(keydown('Shift'), ctx, false)).toBe(true);
+    expect(handleDualTap(keydown('Alt'), ctx, false)).toBe(true);
+    expect(handleDualTap(keydown('AltGraph'), ctx, false)).toBe(true);
+    expect(handleDualTap(keydown('Shift'), ctx, false)).toBe(false);
     expect(handleDualTap(keydown('a'), ctx, false)).toBe(false);
     expect(handleDualTap(keydown('Enter'), ctx, false)).toBe(false);
   });

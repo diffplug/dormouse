@@ -44,7 +44,7 @@ async function expectCount(count: () => number, want: number, what: string) {
 }
 
 /**
- * Return to command mode with the leader chord — left Shift then right Shift
+ * Return to command mode with the leader chord — left Alt then right Alt
  * within 500ms (`lib/dual-tap.ts`).
  *
  * Required between splits: a split is an intent to use the new terminal, so
@@ -54,7 +54,7 @@ async function expectCount(count: () => number, want: number, what: string) {
  */
 function enterCommandMode() {
   for (const location of [1, 2]) {
-    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Shift', location, bubbles: true }));
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Alt', location, bubbles: true }));
   }
 }
 

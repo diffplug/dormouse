@@ -112,7 +112,7 @@ export function frameAncestorsCsp(embedderOrigins: string[]): string {
 // three pane-level kinds through its same-origin proxy parents until the outer
 // document reaches the app; its document-level location stays inside the outer
 // frame:
-//   - `leader`: the reserved dual-tap ⌘/⇧ chord, detected by the Wall's own
+//   - `leader`: the reserved dual-tap ⌘/⌥ chord, detected by the Wall's own
 //     `dualTap` embedded as source, so the global chord keeps working with the
 //     frame focused.
 //   - `pointerdown`: a click landed in the frame. A cross-origin click reaches

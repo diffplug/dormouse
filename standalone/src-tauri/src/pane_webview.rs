@@ -118,26 +118,35 @@ fn may_load(url: &str) -> bool {
 enum Key {
     LeftMeta,
     RightMeta,
-    LeftShift,
-    RightShift,
+    LeftAlt,
+    RightAlt,
+    LeftCtrl,
     Other,
 }
 
 /// `dualTap` in lib/src/lib/dual-tap.ts, which this must match: true when
-/// `key` completes left-then-right Meta, or Shift, under 500 ms apart.
+/// `key` completes left-then-right Meta, or Alt, under 500 ms apart. A pending
+/// `LeftCtrl` is a left Alt followed by the left Control an AltGr layout sends
+/// just before its AltGr (the right Alt key), at the Alt's time.
 #[cfg(any(target_os = "macos", windows))]
 fn dual_tap(left: &mut Option<(Key, f64)>, key: Key, now_ms: f64) -> bool {
     let previous = left.take();
     let pair = match key {
-        Key::LeftMeta | Key::LeftShift => {
+        Key::LeftCtrl => {
+            if let Some((Key::LeftAlt, time)) = previous {
+                *left = Some((Key::LeftCtrl, time));
+            }
+            return false;
+        }
+        Key::LeftMeta | Key::LeftAlt => {
             *left = Some((key, now_ms));
             return false;
         }
         Key::RightMeta => Key::LeftMeta,
-        Key::RightShift => Key::LeftShift,
+        Key::RightAlt => Key::LeftAlt,
         Key::Other => return false,
     };
-    previous.is_some_and(|(key, time)| key == pair && now_ms - time < 500.0)
+    previous.is_some_and(|(key, time)| (key == pair || (pair == Key::LeftAlt && key == Key::LeftCtrl)) && now_ms - time < 500.0)
 }
 
 #[cfg(any(target_os = "macos", windows))]
@@ -183,12 +192,17 @@ mod tests {
     fn dual_tap_matches_the_webview_gesture() {
         let cases: &[(&str, &[(Key, f64)], usize)] = &[
             ("left-then-right Meta", &[(LeftMeta, 0.0), (RightMeta, 200.0)], 1),
-            ("left-then-right Shift", &[(LeftShift, 0.0), (RightShift, 100.0)], 1),
+            ("left-then-right Alt", &[(LeftAlt, 0.0), (RightAlt, 100.0)], 1),
             ("the right press at 500ms (exclusive)", &[(LeftMeta, 0.0), (RightMeta, 500.0)], 0),
             ("right-then-left", &[(RightMeta, 0.0), (LeftMeta, 100.0)], 0),
-            ("left Meta then right Shift", &[(LeftMeta, 0.0), (RightShift, 100.0)], 0),
-            ("the other modifier between the taps", &[(LeftShift, 0.0), (LeftMeta, 50.0), (RightShift, 50.0)], 0),
-            ("another key between the taps", &[(LeftShift, 0.0), (Other, 50.0), (Other, 50.0), (RightShift, 50.0)], 0),
+            ("left Meta then right Alt", &[(LeftMeta, 0.0), (RightAlt, 100.0)], 0),
+            ("the other modifier between the taps", &[(LeftAlt, 0.0), (LeftMeta, 50.0), (RightAlt, 50.0)], 0),
+            ("another key between the taps", &[(LeftAlt, 0.0), (Other, 50.0), (Other, 50.0), (RightAlt, 50.0)], 0),
+            ("left Alt, then AltGr with its left Control", &[(LeftAlt, 0.0), (LeftCtrl, 100.0), (RightAlt, 0.0)], 1),
+            ("AltGr after 500ms, timed from the left Alt", &[(LeftAlt, 0.0), (LeftCtrl, 450.0), (RightAlt, 50.0)], 0),
+            ("left Control with no left Alt before it", &[(LeftCtrl, 0.0), (RightAlt, 100.0)], 0),
+            ("left Control after a left Meta", &[(LeftMeta, 0.0), (LeftCtrl, 50.0), (RightMeta, 50.0)], 0),
+            ("two left Controls after a left Alt", &[(LeftAlt, 0.0), (LeftCtrl, 50.0), (LeftCtrl, 10.0), (RightAlt, 10.0)], 0),
             ("a third right press after a completed gesture", &[(LeftMeta, 0.0), (RightMeta, 100.0), (RightMeta, 100.0)], 1),
         ];
         for (name, presses, want) in cases {
@@ -917,7 +931,7 @@ mod imp {
 
     /// What a key event presses, or `None` for a modifier's release, which
     /// raises no `keydown`. The masks are IOKit's device-dependent bits, set
-    /// while that one key is down, so releasing one Shift with the other held
+    /// while that one key is down, so releasing one Option with the other held
     /// is still a release.
     fn pressed(flags_changed: bool, key_code: u16, flags: u64) -> Option<Key> {
         if !flags_changed {
@@ -926,12 +940,12 @@ mod imp {
         let (key, mask) = match key_code {
             55 => (Key::LeftMeta, 0x8),
             54 => (Key::RightMeta, 0x10),
-            56 => (Key::LeftShift, 0x2),
-            60 => (Key::RightShift, 0x4),
-            59 => (Key::Other, 0x1),
+            58 => (Key::LeftAlt, 0x20),
+            61 => (Key::RightAlt, 0x40),
+            56 => (Key::Other, 0x2),
+            60 => (Key::Other, 0x4),
+            59 => (Key::LeftCtrl, 0x1),
             62 => (Key::Other, 0x2000),
-            58 => (Key::Other, 0x20),
-            61 => (Key::Other, 0x40),
             _ => return Some(Key::Other),
         };
         (flags & mask != 0).then_some(key)
@@ -1020,10 +1034,13 @@ mod imp {
         fn only_presses_count() {
             assert_eq!(pressed(true, 55, 0x8), Some(LeftMeta));
             assert_eq!(pressed(true, 54, 0x10), Some(RightMeta));
-            // Releasing left Shift while right Shift is held.
-            assert_eq!(pressed(true, 56, 0x4), None);
+            assert_eq!(pressed(true, 58, 0x20), Some(LeftAlt));
+            assert_eq!(pressed(true, 61, 0x40), Some(RightAlt));
+            // Releasing left Option while right Option is held.
+            assert_eq!(pressed(true, 58, 0x40), None);
+            assert_eq!(pressed(true, 56, 0x2), Some(Other));
             assert_eq!(pressed(true, 59, 0), None);
-            assert_eq!(pressed(true, 59, 0x1), Some(Other));
+            assert_eq!(pressed(true, 59, 0x1), Some(LeftCtrl));
             assert_eq!(pressed(false, 0, 0), Some(Other));
         }
     }
@@ -1086,6 +1103,7 @@ mod imp {
     /// `RAWKEYBOARD.Flags` bits and the overrun code (winuser.h, ntddkbd.h).
     const RI_KEY_BREAK: u16 = 0x1;
     const RI_KEY_E0: u16 = 0x2;
+    const RI_KEY_E1: u16 = 0x4;
     const KEYBOARD_OVERRUN_MAKE_CODE: u16 = 0xFF;
     /// A snapshot's longest side in pixels: a full high-DPI pane would be
     /// megabytes of base64 for a stand-in.
@@ -1923,7 +1941,7 @@ mod imp {
     }
 
     /// No key reaches a window of this process while a webview has the
-    /// keyboard, and the page sees the leader's Shift taps too late to stop
+    /// keyboard, and the page sees the leader's taps too late to stop
     /// them. tao registers keyboard Raw Input without `RIDEV_INPUTSINK`, which
     /// delivers every key while this process is in front and none otherwise:
     /// observe it on tao's target window.
@@ -2050,8 +2068,10 @@ mod imp {
         let e0 = flags & RI_KEY_E0 != 0;
         match (make_code, e0) {
             (KEYBOARD_OVERRUN_MAKE_CODE, _) => None,
-            (0x2A, false) => Some(Key::LeftShift),
-            (0x36, false) => Some(Key::RightShift),
+            // E1 1D is the start of Pause, not a Control.
+            (0x1D, false) if flags & RI_KEY_E1 == 0 => Some(Key::LeftCtrl),
+            (0x38, false) => Some(Key::LeftAlt),
+            (0x38, true) => Some(Key::RightAlt),
             (0x2A | 0x36, true) => None,
             (0x5B, true) => Some(Key::LeftMeta),
             (0x5C, true) => Some(Key::RightMeta),
@@ -2069,17 +2089,22 @@ mod imp {
 
         #[test]
         fn only_presses_count() {
-            assert_eq!(pressed(0x2A, 0), Some(LeftShift));
-            assert_eq!(pressed(0x36, 0), Some(RightShift));
+            assert_eq!(pressed(0x38, 0), Some(LeftAlt));
+            assert_eq!(pressed(0x38, RI_KEY_E0), Some(RightAlt));
+            assert_eq!(pressed(0x2A, 0), Some(Other));
+            assert_eq!(pressed(0x36, 0), Some(Other));
             assert_eq!(pressed(0x5B, RI_KEY_E0), Some(LeftMeta));
             assert_eq!(pressed(0x5C, RI_KEY_E0), Some(RightMeta));
-            assert_eq!(pressed(0x2A, RI_KEY_BREAK), None);
+            assert_eq!(pressed(0x38, RI_KEY_BREAK), None);
+            assert_eq!(pressed(0x1D, 0), Some(LeftCtrl));
+            assert_eq!(pressed(0x1D, RI_KEY_E0), Some(Other));
+            assert_eq!(pressed(0x1D, RI_KEY_E1), Some(Other));
             assert_eq!(pressed(0x5C, RI_KEY_E0 | RI_KEY_BREAK), None);
             // The fake Shifts around an extended key, such as an arrow with Num Lock on.
             assert_eq!(pressed(0x2A, RI_KEY_E0), None);
             assert_eq!(pressed(0x36, RI_KEY_E0), None);
             assert_eq!(pressed(KEYBOARD_OVERRUN_MAKE_CODE, 0), None);
-            // `A`, and the Shift-like codes without their E0.
+            // `A`, and the Windows-key codes without their E0.
             assert_eq!(pressed(0x1E, 0), Some(Other));
             assert_eq!(pressed(0x5B, 0), Some(Other));
         }

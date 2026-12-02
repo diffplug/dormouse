@@ -52,7 +52,9 @@ xterm.js paints only its own rendered surface, and integer row fitting leaves a 
 
 ## Mode switching
 
-**Why both gesture modifiers stay live everywhere.** Keyboards with no right Meta key are common on Windows and Linux laptops, so the Shift track is the only available gesture there. Keeping both live on every platform avoids a platform switch inside the detector and leaves macOS users a fallback when a hand is already on Shift.
+**Why both gesture modifiers stay live everywhere.** Keyboards with no right Meta key are common on Windows and Linux laptops, and Windows takes the Windows key's taps for Start, so the Alt track is the only usable gesture there. Keeping both live on every platform avoids a platform switch inside the detector and leaves macOS users a fallback when a hand is already on Option.
+
+**Why Alt, not Shift.** The second track was Shift until 2026-12: left-then-right Shift fired by accident in ordinary typing (a capital, a pause, a capital typed with the other hand). Alt is rarely tapped alone. A Mac's Option keys arrive in Windows over Microsoft Remote Desktop as left and right Alt (scan `0x38`, the right one extended), and Cmd as the Windows keys (measured 2026-12). AltGr is a chord modifier, inert when tapped alone, so it can stand in as the right Alt on layouts that have it. Windows sends a left Control just before AltGr, so one left Control after the left Alt keeps the gesture pending.
 
 ## Split cwd inheritance
 

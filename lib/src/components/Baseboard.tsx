@@ -247,7 +247,7 @@ export function Baseboard({ items, onReattach, notice, onDoorDragStart }: Basebo
 
   const shortcutHint = IS_MAC
     ? 'LCmd → RCmd to enter command mode'
-    : 'LShift → RShift to enter command mode';
+    : 'LAlt → RAlt to enter command mode';
   const showHint = items.length === 0 && containerWidth > 350;
 
   // contentRect.width already excludes container padding

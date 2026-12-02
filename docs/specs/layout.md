@@ -201,11 +201,11 @@ Wall starts in `command` mode. Embedders may pass `initialMode="passthrough"` wh
 
 Enter passthrough mode: clicking any pane body or header; `Enter` or `z` on a selected pane; creating a terminal through a manual split (`|` / `%` / `-` / `"`, a header split button) or a host New Terminal action; clicking or pressing `Enter` on a door (restoring the session first); clicking a Workspace tab's TODO pill or blocked mark ([Workspace tabs](#workspace-tabs)); a context terminal taking focus, by any route, leaving the source unfocused.
 
-Enter command mode: Left Cmd, then Right Cmd in quick succession — or the same left-then-right gesture with Shift — detected even while xterm or a pane webview holds focus. From a context terminal it moves focus to the context's controls.
+Enter command mode: Left Cmd then Right Cmd, or Left Alt then Right Alt (Option; AltGr is a Right Alt) quickly, even while xterm or a pane webview holds focus. From a context terminal it moves focus to the context's controls.
 
-- Left Cmd then Right Shift does not trigger, and **both modifiers must stay live on every platform** (rationale).
-- **Must consume every bare Meta/Shift press outside the terminal context in this detector**, so no later handler mistakes it for a command key.
-- **Must cancel a pending mode-exit gesture when any other key intervenes**, the other modifier included.
+- Mixed pairs and Shift do not trigger; **both modifiers must stay live on every platform** (rationale).
+- **Must consume every bare Meta/Alt press outside the terminal context in this detector**, so no later handler mistakes it for a command key.
+- **Must cancel a pending mode-exit gesture when any other key intervenes**, the other modifier included, except one left Control after the left Alt (rationale).
 
 Source of truth: `useWallKeyboard` in `lib/src/components/wall/use-wall-keyboard.ts`.
 
