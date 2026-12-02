@@ -13,13 +13,24 @@
 
 import { isRecord, sanitizeText } from './sanitize.js';
 
-/** Cap on the whole payload before parsing. A tool's announcement is a handful
- *  of fields; anything larger is a mistake or an attack, and JSON.parse on
- *  unbounded terminal output is not something to offer. */
+/** Cap, in UTF-8 bytes, on the whole payload before parsing. A tool's
+ *  announcement is a handful of fields; anything larger is a mistake or an
+ *  attack, and JSON.parse on unbounded terminal output is not something to offer. */
 export const TOOL_PAYLOAD_LIMIT = 4096;
+/** Cap, in UTF-8 bytes, on `serve`'s `path` and `save` and `open`'s `path` and `fragment`. */
+const FIELD_LIMIT = 2048;
+// Display text, bounded in characters for what the host shows; every wire limit counts bytes.
 const NAME_LIMIT = 200;
 const KEY_ELEMENT_LIMIT = 512;
 const KEY_ELEMENTS_LIMIT = 8;
+
+const encoder = new TextEncoder();
+/** Whether `value` fits `limit` UTF-8 bytes. Every wire limit counts bytes, so
+ *  a host in any language measures it alike. A UTF-16 unit is never more than
+ *  its UTF-8 bytes, so a string past `limit` units is never encoded. */
+function withinBytes(value: string, limit: number): boolean {
+  return value.length <= limit && encoder.encode(value).length <= limit;
+}
 
 export type ToolAnnounce = {
   /** Which of the tool's ports to frame. Null when unstated. */
@@ -71,7 +82,7 @@ function readKey(value: unknown): string[] | null {
 function parseToolPayload(content: string, verb: string): Record<string, unknown> | null {
   if (!content.startsWith(`${verb};`)) return null;
   const raw = content.slice(verb.length + 1);
-  if (raw.length === 0 || raw.length > TOOL_PAYLOAD_LIMIT) return null;
+  if (raw.length === 0 || !withinBytes(raw, TOOL_PAYLOAD_LIMIT)) return null;
   try {
     const payload: unknown = JSON.parse(raw);
     return isRecord(payload) ? payload : null;
@@ -108,7 +119,7 @@ export function parseToolAnnounce(content: string): ToolAnnounce | null {
 
 /** Reject authority changes rather than trying to repair process output. */
 export function validToolServePath(value: unknown): value is string {
-  return typeof value === 'string' && value.length <= 2048 && value.startsWith('/')
+  return typeof value === 'string' && withinBytes(value, FIELD_LIMIT) && value.startsWith('/')
     && !value.startsWith('//') && !/[\\\u0000-\u0020\u007f-\u009f]/.test(value);
 }
 
@@ -135,7 +146,7 @@ export interface ToolOpen {
 const CONTROLS = /[\u0000-\u001f\u007f-\u009f]/;
 
 export function validToolFragment(value: unknown): value is string {
-  return typeof value === 'string' && value.length <= 2048 && !CONTROLS.test(value);
+  return typeof value === 'string' && withinBytes(value, FIELD_LIMIT) && !CONTROLS.test(value);
 }
 
 /** A disposition is `current` or `other` and never a preview; a fragment needs one. */
@@ -144,12 +155,10 @@ function validOpenNavigation(preview: unknown, disposition: unknown, fragment: u
   return fragment === undefined || (disposition !== undefined && validToolFragment(fragment));
 }
 
-const OPEN_PATH_LIMIT = 2048;
-
 /** An absolute native path: POSIX, or a Windows drive path. Never a URL, a
  * relative path, or one carrying a control character. */
 export function validToolOpenPath(value: unknown): value is string {
-  return typeof value === 'string' && value.length <= OPEN_PATH_LIMIT
+  return typeof value === 'string' && withinBytes(value, FIELD_LIMIT)
     && (value.startsWith('/') || /^[A-Za-z]:[\\/]/.test(value)) && !CONTROLS.test(value);
 }
 
@@ -321,7 +330,7 @@ export interface ToolSaveReply { dirty: boolean; error?: string }
 /** Parse a save reply body, sanitizing its error text for display; null for
  *  anything else, another version included — never throws. */
 export function parseToolSaveReply(body: string): ToolSaveReply | null {
-  if (body.length > TOOL_SAVE_REPLY_LIMIT || new TextEncoder().encode(body).length > TOOL_SAVE_REPLY_LIMIT) return null;
+  if (!withinBytes(body, TOOL_SAVE_REPLY_LIMIT)) return null;
   let record: unknown;
   try { record = JSON.parse(body); } catch { return null; }
   if (!isRecord(record) || record.v !== 1 || typeof record.dirty !== 'boolean'
@@ -335,7 +344,7 @@ export function toolSaveReply({ dirty, error }: ToolSaveReply): string {
   if (typeof dirty !== 'boolean') throw new TypeError('dirty must be a boolean');
   if (error !== undefined && typeof error !== 'string') throw new TypeError('error must be a string');
   const body = JSON.stringify({ v: 1, dirty, ...(error === undefined ? {} : { error }) });
-  if (new TextEncoder().encode(body).length > TOOL_SAVE_REPLY_LIMIT) throw new RangeError('save reply exceeds its size limit');
+  if (!withinBytes(body, TOOL_SAVE_REPLY_LIMIT)) throw new RangeError('save reply exceeds its size limit');
   return body;
 }
 
@@ -343,6 +352,6 @@ function sequence(verb: string, payload: object, encode: (raw: string) => string
   // JSON escaping can expand a field beyond its own bound. The host caps the
   // serialized payload before parsing, so never emit a sequence it will ignore.
   const raw = encode(JSON.stringify(payload));
-  if (raw.length > TOOL_PAYLOAD_LIMIT) throw new RangeError('Tool payload exceeds its serialized size limit');
+  if (!withinBytes(raw, TOOL_PAYLOAD_LIMIT)) throw new RangeError('Tool payload exceeds its serialized size limit');
   return `\x1b]367;${verb};${raw}\x07`;
 }

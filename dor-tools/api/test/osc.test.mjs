@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { dehydrateSequence, openSequence, parseToolAnnounce, parseToolDehydrate, parseToolOpen, parseToolSaveReply, parseToolState, readDehydrated, REHYDRATE_PARAM, REHYDRATE_PARAM_LIMIT, rehydrateUrl, serveSequence, withoutRehydrateParam, stateSequence, TOOL_PAYLOAD_LIMIT, TOOL_SAVE_REPLY_LIMIT, toolSaveReply } from '../dist/osc.js';
+import { dehydrateSequence, openSequence, parseToolAnnounce, parseToolDehydrate, parseToolOpen, parseToolSaveReply, parseToolState, readDehydrated, REHYDRATE_PARAM, REHYDRATE_PARAM_LIMIT, rehydrateUrl, serveSequence, withoutRehydrateParam, stateSequence, TOOL_PAYLOAD_LIMIT, TOOL_SAVE_REPLY_LIMIT, toolSaveReply, validToolFragment } from '../dist/osc.js';
 
 const serve = payload => `serve;${JSON.stringify(payload)}`;
 /** What a host's parser receives: the sequence without `ESC ] 367 ;` and its terminator. */
@@ -133,6 +133,29 @@ test('serveSequence bounds serialized JSON after escaping a valid path', () => {
 test('openSequence bounds serialized JSON after escaping a valid path', () => {
   assert.equal(parseToolOpen(content(openSequence({ path: '/' + 'a'.repeat(2047) })))?.path.length, 2048);
   assert.throws(() => openSequence({ path: 'C:' + '\\'.repeat(2046) }), RangeError);
+});
+
+test('every wire limit counts UTF-8 bytes, alike in the encoders and the parsers', () => {
+  // 'é' is one UTF-16 unit and two UTF-8 bytes: a host in Rust or Go counts the bytes.
+  const fits = '/' + 'é'.repeat(1023) + 'a', over = '/' + 'é'.repeat(1024);
+  assert.equal(parseToolAnnounce(content(serveSequence({ port: 1, path: fits })))?.path, fits);
+  assert.equal(parseToolAnnounce(content(serveSequence({ port: 1, save: fits })))?.save, fits);
+  assert.equal(parseToolOpen(content(openSequence({ path: fits })))?.path, fits);
+  assert.ok(validToolFragment('é'.repeat(1024)));
+  assert.ok(!validToolFragment('é'.repeat(1024) + 'a'));
+  const dropped = parseToolAnnounce(serve({ port: 1, path: over, save: over, v: 1 }));
+  assert.equal(dropped?.path, undefined);
+  assert.equal(dropped?.save, undefined);
+  assert.equal(parseToolOpen(`open;${JSON.stringify({ v: 1, path: over })}`), null);
+  assert.throws(() => serveSequence({ port: 1, path: over }), RangeError);
+  assert.throws(() => serveSequence({ port: 1, save: over }), RangeError);
+  assert.throws(() => openSequence({ path: over }), RangeError);
+  // A payload of fewer than TOOL_PAYLOAD_LIMIT units but more bytes.
+  const key = ['é'.repeat(500), 'é'.repeat(500), 'é'.repeat(500), 'é'.repeat(500), 'é'.repeat(100)];
+  const payload = JSON.stringify({ port: 1, key, v: 1 });
+  assert.ok(payload.length < TOOL_PAYLOAD_LIMIT && new TextEncoder().encode(payload).length > TOOL_PAYLOAD_LIMIT);
+  assert.equal(parseToolAnnounce(`serve;${payload}`), null);
+  assert.throws(() => serveSequence({ port: 1, key }), RangeError);
 });
 
 test('serve paths reject C1 controls that could terminate or inject OSCs', () => {
