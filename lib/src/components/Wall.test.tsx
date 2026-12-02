@@ -847,8 +847,8 @@ describe('Wall on the Lath engine', () => {
     // Manual split entered passthrough; return to command mode before splitting
     // again. The fresh pane must be surface:2, never a reused surface:1.
     await act(async () => {
-      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Shift', location: 1, bubbles: true }));
-      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Shift', location: 2, bubbles: true }));
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Alt', code: 'AltLeft', location: 1, bubbles: true }));
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Alt', code: 'AltRight', location: 2, bubbles: true }));
       window.dispatchEvent(new KeyboardEvent('keydown', { key: '|', bubbles: true }));
     });
     await flush();
@@ -2782,8 +2782,8 @@ describe('Wall on the Lath engine', () => {
     // The normal passthrough-exit gesture gives focus back to command mode; zoom
     // follows focus and begins its return to the tiled layout in the same action.
     await act(async () => {
-      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Shift', location: 1, bubbles: true }));
-      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Shift', location: 2, bubbles: true }));
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Alt', code: 'AltLeft', location: 1, bubbles: true }));
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Alt', code: 'AltRight', location: 2, bubbles: true }));
     });
     await flush();
 
@@ -4741,8 +4741,8 @@ describe('Wall on the Lath engine', () => {
       // from command mode, activating a port is an explicit focus request:
       // Browser B becomes selected in passthrough.
       await act(async () => {
-        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Shift', location: 1, bubbles: true }));
-        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Shift', location: 2, bubbles: true }));
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Alt', code: 'AltLeft', location: 1, bubbles: true }));
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Alt', code: 'AltRight', location: 2, bubbles: true }));
       });
       await flush();
 
@@ -5518,8 +5518,8 @@ describe('engagement', () => {
 
   async function commandMode(): Promise<void> {
     await act(async () => {
-      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Shift', location: 1, bubbles: true }));
-      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Shift', location: 2, bubbles: true }));
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Alt', code: 'AltLeft', location: 1, bubbles: true }));
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Alt', code: 'AltRight', location: 2, bubbles: true }));
     });
   }
 
@@ -5900,28 +5900,25 @@ it('labels the properties\' keys for `?` only, and takes `!` into the aux termin
   expect(focus).not.toHaveBeenCalledWith('surface:keys', true);
 
   // The mode-exit gesture leaves the terminal for the context's controls.
-  await key({ key: 'Meta', location: 1, metaKey: true }, terminal);
-  await key({ key: 'Meta', location: 2, metaKey: true }, terminal);
+  await key({ key: 'Alt', code: 'AltLeft', location: 1, altKey: true }, terminal);
+  await key({ key: 'Alt', code: 'AltRight', location: 2, altKey: true }, terminal);
   expect(modes().at(-1)).toBe('command');
   expect(document.activeElement).toBe(context());
 });
 
-it.each(['Shift', 'Meta'])('cancels an interrupted %s leader without leaving passthrough', async modifier => {
+it('cancels an interrupted leader without leaving passthrough', async () => {
   await act(async () => root.render(<Wall initialPaneIds={['surface:a']} initialMode="passthrough" />));
   await flush();
-  const press = (key: string, location = 0) => act(async () => {
-    (document.activeElement ?? window).dispatchEvent(new KeyboardEvent('keydown', {
-      key, location, bubbles: true, cancelable: true,
-      shiftKey: modifier === 'Shift', metaKey: modifier === 'Meta',
-    }));
+  const press = (key: string, code: string) => act(async () => {
+    (document.activeElement ?? window).dispatchEvent(new KeyboardEvent('keydown', { key, code, bubbles: true, cancelable: true }));
   });
-  await press(modifier, 1);
-  await press('I');
-  await press(modifier, 2);
+  await press('Alt', 'AltLeft');
+  await press('I', 'KeyI');
+  await press('Alt', 'AltRight');
   expect(container.querySelector('[data-session-id="surface:a"]')?.getAttribute('data-focused')).toBe('true');
   // Cancellation only drops the pending gesture; a fresh pair still works.
-  await press(modifier, 1);
-  await press(modifier, 2);
+  await press('Alt', 'AltLeft');
+  await press('Alt', 'AltRight');
   expect(container.querySelector('[data-session-id="surface:a"]')?.getAttribute('data-focused')).toBe('false');
 });
 

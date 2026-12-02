@@ -21,6 +21,7 @@ import { isToolParams, toolFirstLoadUrl } from './browser-surface';
 import { withoutRehydrateParam } from '@dor-tools/api/osc';
 import { IFRAME_ALLOW, IFRAME_SANDBOX } from '../../lib/iframe-policy';
 import { connectIframeTheme } from '../../lib/themes/iframe-theme';
+import { connectIframeLeaderGesture } from '../../lib/iframe-leader-gesture';
 import { withToolEditorConsent } from '../../lib/tool-editor';
 import { BROWSER_PROVIDER_GUI, offeredRenderModes } from './browser-automation';
 import { preferredBrowserProvider } from './BrowserProviderSwitch';
@@ -309,6 +310,10 @@ export function IframePanel({ id, title, params, parked, onReady }: PaneProps & 
     if (!isTool || resolution.kind !== 'proxied' || !iframeRef.current) return;
     return connectIframeTheme(iframeRef.current, resolution.origin);
   }, [isTool, resolution]);
+  useEffect(() => {
+    if (resolution.kind !== 'proxied' || !iframeRef.current) return;
+    return connectIframeLeaderGesture(iframeRef.current, resolution.origin);
+  }, [resolution]);
   useEffect(() => {
     if (!sourceUrl) {
       setResolution({ kind: 'empty' });

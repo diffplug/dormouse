@@ -8,8 +8,7 @@
 
 | Key | Action | Description |
 |-----|--------|-------------|
-| Left ⌘ → Right ⌘ (less than 500 ms) | Enter command mode | Only exits passthrough; inert in command mode. |
-| Left ⇧ → Right ⇧ (less than 500 ms) | Enter command mode | Independent of the ⌘ track; the gesture for keyboards with no right ⌘. |
+| The command-mode gesture: Left ⌘ → Right ⌘ on macOS, Left Alt → Right Alt elsewhere (less than 500 ms) | Enter command mode | Only exits passthrough; inert in command mode. Settings → General picks two other modifier keys. |
 | `Enter` (command) | Enter passthrough or activate | Focus the selected pane or reattach a door; Workspace targets follow the table below. |
 
 An iframe's proxy shim (`docs/specs/dor-browser.md`) and a pane webview's host (`docs/specs/webview-pane.md`) detect the gesture where the Wall cannot.
