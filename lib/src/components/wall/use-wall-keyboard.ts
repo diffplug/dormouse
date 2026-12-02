@@ -12,6 +12,7 @@ import { handlePaneNavigation } from './keyboard/handle-pane-navigation';
 import { handleWorkspaceShortcuts } from './keyboard/handle-workspace-shortcuts';
 import { handleStrayKey, handleStrayKeyPrompt } from './keyboard/handle-stray-key';
 import { dualTap, newDualTapState } from '../../lib/dual-tap';
+import { getLeaderGesture } from '../../lib/command-mode-gesture';
 import { chromeKeyboardHeld } from './chrome-keyboard-lease';
 import { isArrowKey, type NavHistoryRef, type WallKeyboardCtx } from './keyboard/types';
 
@@ -68,11 +69,12 @@ export function useWallKeyboard(ctx: WallKeyboardCtx): void {
 
     const dispatch = (e: KeyboardEvent, c: WallKeyboardCtx) => {
       // Before the context branch, so its keys cancel a pending tap too.
-      const leader = dualTap(taps, e);
+      const gesture = getLeaderGesture();
+      const leader = dualTap(gesture, taps, e);
       const context = (e.target as HTMLElement | null)?.closest?.('[data-terminal-context]');
       if (context) {
         // Only the completing press: other bare modifiers inside a context are its own.
-        if (leader && handleDualTap(e, c, leader)) return;
+        if (leader && handleDualTap(e, c, leader, gesture)) return;
         if (handleContextCopy(e)) return;
         if (handleEditableClipboard(e)) return;
         const terminalElement = (e.target as HTMLElement).closest<HTMLElement>('[data-aux-terminal], [data-context-terminal]');
@@ -85,7 +87,7 @@ export function useWallKeyboard(ctx: WallKeyboardCtx): void {
       // Any key but the next press (or its Ctrl) drops an interrupt charge,
       // whichever handler answers it.
       if (!isInterruptChord(e) && !isBareModifierKey(e)) c.clearInterrupt();
-      if (handleDualTap(e, c, leader)) return;
+      if (handleDualTap(e, c, leader, gesture)) return;
       // Before every mode/renaming gate below: a focused text field owns its
       // clipboard chords no matter what the wall is doing.
       if (handleEditableClipboard(e)) return;

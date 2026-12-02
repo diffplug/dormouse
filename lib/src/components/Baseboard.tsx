@@ -24,7 +24,6 @@ import { OneTimeIndicator } from './OneTimeIndicator';
 import { RetainedPagesIndicator } from './RetainedPagesIndicator';
 import { DoorElementsContext, SelectedIdContext, useDialogKeyboardOwner, WorkspaceActiveContext } from './wall/wall-context';
 import type { DoorChip, DooredItem } from './wall/wall-types';
-import { IS_MAC } from '../lib/platform';
 import {
   DEFAULT_ACTIVITY_STATE,
   getActivitySnapshot,
@@ -39,6 +38,7 @@ import { deriveDisplayedSurfaceLabel } from '../lib/session-label';
 import { blockedRecord } from '../lib/program-status';
 import { subscribeToNetworkPolicy } from '../remote/burrow/network-policy-store';
 import { takeAlarmUpsell, type AlarmUpsell } from '../lib/alarm-upsell';
+import { formatLeaderGesture, getLeaderGesture, subscribeToCommandModeGesture } from '../lib/command-mode-gesture';
 
 /** Shared by every baseboard-level button (DESIGN.md -> Navigation). */
 const BASEBOARD_BUTTON_BASE_CLASS = 'h-6 shrink-0 justify-center pb-px text-sm font-medium font-mono';
@@ -121,6 +121,7 @@ export function Baseboard({ items, onReattach, notice, onDoorDragStart }: Basebo
   const { workspaceId, overrides, policy: settings } = useWorkspaceAlertPolicy();
   const terminalStates = useSyncExternalStore(subscribeToTerminalPaneState, getTerminalPaneStateSnapshot);
   const dirtyTools = useSyncExternalStore(subscribeToToolDirty, getToolDirtySnapshot);
+  const leaderGesture = useSyncExternalStore(subscribeToCommandModeGesture, getLeaderGesture);
   const containerRef = useRef<HTMLDivElement>(null);
   const [containerWidth, setContainerWidth] = useState(0);
   const [startIndex, setStartIndex] = useState(0);
@@ -245,9 +246,7 @@ export function Baseboard({ items, onReattach, notice, onDoorDragStart }: Basebo
   const itemKey = useMemo(() => items.map(i => i.id).join('\0'), [items]);
   const previousItems = useRef(itemKey);
 
-  const shortcutHint = IS_MAC
-    ? 'LCmd → RCmd to enter command mode'
-    : 'LAlt → RAlt to enter command mode';
+  const shortcutHint = `${formatLeaderGesture(leaderGesture)} to enter command mode`;
   const showHint = items.length === 0 && containerWidth > 350;
 
   // contentRect.width already excludes container padding

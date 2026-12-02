@@ -322,8 +322,8 @@ describe('WorkspaceWindow', () => {
     const first = getActiveWorkspaceId();
     createWorkspace({ id: 'workspace:2', activate: false });
     await render(<><WorkspaceStrip /><WorkspaceWindow initialPaneIds={['surface:a']} /></>);
-    const press = async (key: string, location = 0) => {
-      await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key, location, bubbles: true, cancelable: true })); });
+    const press = async (key: string, code = '') => {
+      await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key, code, bubbles: true, cancelable: true })); });
       await flush();
     };
     await press('ArrowUp');
@@ -336,8 +336,8 @@ describe('WorkspaceWindow', () => {
     expect(wallFor('workspace:2').querySelector('[data-focused="true"]')).not.toBeNull();
     expect(container.querySelector('[data-workspace-rename-for]')).toBeNull();
 
-    await press('Shift', 1);
-    await press('Shift', 2);
+    await press('Alt', 'AltLeft');
+    await press('Alt', 'AltRight');
     await press('ArrowUp');
     await press('ArrowLeft');
     await press('ArrowDown');
@@ -345,8 +345,8 @@ describe('WorkspaceWindow', () => {
     await press('Enter');
     expect(wallFor('workspace:2').querySelector('[data-focused="true"]')).not.toBeNull();
 
-    await press('Shift', 1);
-    await press('Shift', 2);
+    await press('Alt', 'AltLeft');
+    await press('Alt', 'AltRight');
     await press('ArrowUp');
     await press('ArrowRight'); // +
     await press('Enter');

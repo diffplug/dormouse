@@ -7,6 +7,7 @@ import { flattenScenario, SCENARIO_LS_OUTPUT } from './fake-scenarios';
 import { getTerminalInstance, type ActivityState } from '../lib/terminal-registry';
 import { IFRAME_ALLOW, IFRAME_SANDBOX } from '../lib/iframe-policy';
 import { requireElement, settleTerminalContext, settleTerminals, waitForCondition } from './settle-terminals';
+import { getLeaderGesture } from '../lib/command-mode-gesture';
 
 const meta: Meta<typeof Wall> = {
   title: 'App/Wall',
@@ -44,8 +45,8 @@ async function expectCount(count: () => number, want: number, what: string) {
 }
 
 /**
- * Return to command mode with the leader chord — left Alt then right Alt
- * within 500ms (`lib/dual-tap.ts`).
+ * Return to command mode with the leader chord, whatever keys it is set to
+ * (`lib/dual-tap.ts`).
  *
  * Required between splits: a split is an intent to use the new terminal, so
  * `addSplitPanel` enters passthrough, and the wall ignores pane shortcuts there.
@@ -53,8 +54,9 @@ async function expectCount(count: () => number, want: number, what: string) {
  * the story quietly builds one pane fewer than it means to.
  */
 function enterCommandMode() {
-  for (const location of [1, 2]) {
-    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Alt', location, bubbles: true }));
+  const { first, second } = getLeaderGesture();
+  for (const code of [first, second]) {
+    window.dispatchEvent(new KeyboardEvent('keydown', { code, bubbles: true }));
   }
 }
 
