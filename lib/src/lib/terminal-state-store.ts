@@ -1,5 +1,5 @@
 import { recordToolDirty } from './tool-dirty-store';
-import { helperMayBeBusy, registry } from './terminal-store';
+import { auxMayBeBusy, registry } from './terminal-store';
 import {
   commandWatchKey,
   createTerminalPaneState,
@@ -19,7 +19,7 @@ import {
   type PromptSubmitState,
 } from './terminal-command-input';
 import { derivePromptShape, extractCommand, type PromptShape } from './terminal-prompt-shape';
-import { stripTerminalControlsBothWays, TerminalControlStreamFilter } from './terminal-controls';
+import { removeStringControls, stripTerminalControlsBothWays } from './terminal-controls';
 
 const paneStates = new Map<string, TerminalPaneState>();
 const promptSubmitStates = new Map<string, PromptSubmitState>();
@@ -74,8 +74,8 @@ export function getInheritableCwd(id: string): string | undefined {
 
 /**
  * The `commandWatchKey` of the pane's foreground command, or null when the pane
- * is at a prompt (or its shell reported no command line) — the key the WATCHING
- * rule set is stored under (`docs/specs/alert.md`).
+ * is at a prompt (or its shell reported no command line): the name the copy
+ * editor gives the program.
  */
 export function getRunningCommandWatchKey(id: string): string | null {
   const raw = paneStates.get(id)?.currentCommand?.rawCommandLine;
@@ -101,7 +101,7 @@ function countRunning(scope: ReadonlySet<string> | null, except: string | null |
   for (const [id, state] of paneStates) {
     if ((scope && !scope.has(id)) || id === except) continue;
     const entry = registry.get(id);
-    if (state.activity.kind === 'running' || (entry?.helper && helperMayBeBusy(entry))) count++;
+    if (state.activity.kind === 'running' || (entry?.aux && auxMayBeBusy(entry))) count++;
   }
   return count;
 }
@@ -303,7 +303,7 @@ export function seedPromptShapeFromScrollback(id: string, scrollback: string): v
   // bounded tail rather than the live stream: the prompt is in the last few
   // hundred characters, and 64 KiB is ample runway to resync the control state
   // before the 1024 the result is cut to.
-  const text = new TerminalControlStreamFilter().process(scrollback.slice(-65_536));
+  const text = removeStringControls(scrollback.slice(-65_536));
   const filter = new PromptAltScreenFilter();
   const visible = filter.process(text);
   promptAltScreenFilters.set(id, filter);

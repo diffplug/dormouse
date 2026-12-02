@@ -513,6 +513,13 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+describe('suggestedBurrowLabel', () => {
+  it('names standalone by the bare hostname and marks VS Code, so one laptop lists two rows', () => {
+    expect(suggestedBurrowLabel('standalone')).toBe(hostname());
+    expect(suggestedBurrowLabel('vscode')).toBe(`${hostname()} (VS Code)`);
+  });
+});
+
 describe('status', () => {
   it('reports a Burrow that has not been enrolled', async () => {
     createService();
@@ -844,6 +851,30 @@ describe('enrollOffer', () => {
 });
 
 describe('start', () => {
+  it('sends the enrolled bearer as a header through the default host socket', async () => {
+    const { WebSocketServer } = await import('ws');
+    const server = new WebSocketServer({ host: '127.0.0.1', port: 0 });
+    await new Promise((resolve) => server.on('listening', resolve));
+    const { port } = server.address() as { port: number };
+    const origin = 'http://127.0.0.1:' + port;
+    const upgrades: Array<{ url?: string; authorization?: string; origin?: string }> = [];
+    server.on('connection', (_socket, request) => upgrades.push({
+      url: request.url, authorization: request.headers.authorization, origin: request.headers.origin,
+    }));
+    try {
+      createService({ enrollment: { ...ENROLLMENT, relayUrl: origin, origin } }, {
+        relay: { origin, mode: 'self-host' }, createWebSocket: undefined,
+      });
+      await service.start();
+      await vi.waitFor(() => expect(upgrades).toEqual([{
+        url: '/ws/burrow', authorization: 'Bearer ' + ENROLLMENT.burrowToken, origin: undefined,
+      }]));
+    } finally {
+      service.dispose();
+      await new Promise((resolve) => server.close(resolve));
+    }
+  });
+
   it('retries a start whose store read failed before answering status', async () => {
     // A store that refuses one read (a locked keychain, a busy file) leaves the
     // enrollment unread, not absent: "not enrolled" would offer an enrollment
@@ -2437,6 +2468,47 @@ describe('pushTest', () => {
   });
 });
 
+describe('pushUrl', () => {
+  it('offers no phone URL where no push could go: no Relay, or no paired phone', async () => {
+    createService();
+    expect((await command('phoneUrls', { url: 'https://example.com/' })).result).toEqual([]);
+    await service.dispose();
+    createService({ enrollment: ENROLLMENT, acl: { [BURROW_ID]: [] } });
+    await service.start();
+    expect((await command('phoneUrls', { url: 'https://example.com/' })).result).toEqual([]);
+  });
+
+  it('offers a page off this machine as it is once a phone is paired', async () => {
+    createService({ enrollment: ENROLLMENT, acl: { [BURROW_ID]: [aclRecord('device-1')] } });
+    await service.start();
+    expect((await command('phoneUrls', { url: 'https://example.com/' })).result).toEqual([{ url: 'https://example.com/' }]);
+  });
+
+  it('refuses when this machine is not connected to a Relay', async () => {
+    createService();
+    expect((await command('pushUrl', { url: 'http://192.168.1.5:5173/' })).error).toContain('not connected');
+  });
+
+  it('seals the page to every authorized phone, its URL unreadable on the wire', async () => {
+    createService({ enrollment: ENROLLMENT, acl: { [BURROW_ID]: [aclRecord('device-1')] } });
+    await service.start();
+
+    const { result } = await command('pushUrl', { url: 'http://192.168.1.5:5173/app', title: 'My app' });
+    expect(result).toEqual({ targeted: 1, delivered: 1, failed: 0 });
+    const raw = String(requests.find((request) => request.url.endsWith('/api/push/send'))!.init?.body);
+    expect(raw).not.toContain('192.168.1.5');
+    expect(raw).not.toContain('My app');
+  });
+
+  it('refuses a URL that is not http(s) before sending anything', async () => {
+    createService({ enrollment: ENROLLMENT, acl: { [BURROW_ID]: [aclRecord('device-1')] } });
+    await service.start();
+
+    expect((await command('pushUrl', { url: 'javascript:alert(1)' })).error).toContain('http');
+    expect(requests.some((request) => request.url.endsWith('/api/push/send'))).toBe(false);
+  });
+});
+
 /**
  * The one-time connection, through the in-memory rendezvous and a phone driven
  * by hand — a real Noise initiator against the link, as the `/connect/` page
@@ -3230,7 +3302,7 @@ describe('network policy', () => {
     createHostedService({ enrollment: ENROLLMENT, network: LOCAL_ON }, { createDirectPeer: answererTo('192.168.1.3', handed) });
     await service.start();
     expect(sockets).toHaveLength(1);
-    expect(socketUrls[0]).toMatch(/^wss:\/\/relay\.dormouse\.sh\/ws\/burrow\?/);
+    expect(socketUrls[0]).toMatch(/^wss:\/\/relay\.dormouse\.sh\/ws\/burrow$/);
     expect((await command('status')).result).toMatchObject({ enrolled: true, connection: 'connecting' });
     const { createPeer, pathPolicy } = handedTransport.directPeering!;
     expect(pathPolicy).toBeDefined();
@@ -3602,7 +3674,7 @@ describe('Hosted enrollment', () => {
 
   /** The sentence a redemption this machine could not keep ends with. */
   const stranded = (burrowId: string) =>
-    `Your account holds Burrow ${burrowId}, which this computer could not keep; remove it at https://hosted.dormouse.sh/account.`;
+    `Your account holds Burrow ${burrowId}, which this computer could not keep; remove it at https://hosted.dormouse.sh/account#remote.`;
 
   async function hostedEnrollment(): Promise<unknown> {
     return ((await command('status')).result as BurrowConsoleStatus).hostedEnrollment;
@@ -3715,7 +3787,7 @@ describe('Hosted enrollment', () => {
     // Local networks runs the persistent Burrow on the enrollment's own Relay,
     // and polling is over.
     expect(sockets).toHaveLength(1);
-    expect(socketUrls[0]).toMatch(/^wss:\/\/relay\.dormouse\.sh\/ws\/burrow\?/);
+    expect(socketUrls[0]).toMatch(/^wss:\/\/relay\.dormouse\.sh\/ws\/burrow$/);
     await vi.advanceTimersByTimeAsync(INTERVAL_S * 3000);
     expect(pollRequests()).toHaveLength(2);
   });

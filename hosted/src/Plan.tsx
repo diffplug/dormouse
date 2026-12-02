@@ -6,8 +6,13 @@ import type { BillingSummary } from "../server/billing-summary";
 import { refundWindow } from "../server/disclosure";
 import { day } from "./billing";
 import { perInterval } from "./Checkout";
-import { BUTTON_CLASS, CHECK_CLASS, HEADING_CLASS, HELP_CLASS, INPUT_CLASS, LABEL_CLASS } from "./classes";
+import { BUTTON_CLASS, CHECK_CLASS, HELP_CLASS, INPUT_CLASS, LABEL_CLASS } from "./classes";
 import { Facts, ModelForm, SupportLink } from "./Withdrawal";
+
+/** The plan's name and, when it has one, its price per interval. */
+export function planLabel(billing: BillingSummary & { plan: NonNullable<BillingSummary["plan"]> }): string {
+  return `${PLAN_NAMES[billing.plan]}${billing.price ? ` · ${perInterval(billing.price, planInterval(billing.plan))}` : ""}`;
+}
 
 /**
  * The held plan's state in one sentence. A lapsed plan with `entitled` still
@@ -116,7 +121,7 @@ export function FoundersOptIn({
   );
 }
 
-/** The account page's plan section; billing closed, the page has none. */
+/** The account's Plan section, under its heading; billing closed, the account has none. */
 export function PlanSection({
   billing,
   busy,
@@ -131,12 +136,10 @@ export function PlanSection({
 }) {
   return (
     <>
-      <h2 id="plan" className={HEADING_CLASS}>Plan</h2>
       {billing.plan ? (
         <>
           <p className="mb-1">
-            {PLAN_NAMES[billing.plan]}
-            {billing.price ? ` · ${perInterval(billing.price, planInterval(billing.plan))}` : ""}
+            {planLabel({ ...billing, plan: billing.plan })}
           </p>
           <p className={HELP_CLASS}>{planStatus(billing)}</p>
           {billing.withdrawal && (
@@ -183,7 +186,7 @@ export function PlanConfirmation({
   onManage: () => void;
 }) {
   const rows: [string, ReactNode][] = [
-    ["Plan", `${PLAN_NAMES[billing.plan]}${billing.price ? ` · ${perInterval(billing.price, planInterval(billing.plan))}` : ""}`],
+    ["Plan", planLabel(billing)],
     ["Status", planStatus(billing)],
     ...(billing.consent
       ? ([

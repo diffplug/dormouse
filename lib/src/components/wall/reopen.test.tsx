@@ -14,6 +14,7 @@ import { FakePtyAdapter } from '../../lib/platform/fake-adapter';
 import { _reopenRecordsForTesting, _resetReopenStackForTesting, popReopenRecord, pushReopenRecord, type SurfaceReopenRecord } from '../../lib/reopen-stack';
 import { DEFAULT_WORKSPACE_ID } from '../../lib/session-types';
 import * as terminalRegistry from '../../lib/terminal-registry';
+import { recordToolAnnounce, resetToolAnnounces } from '../../lib/tool-announce-store';
 import { recordToolDirty, resetToolDirty } from '../../lib/tool-dirty-store';
 import { mountWallHarness, type WallHarness } from './wall-test-utils';
 import { getWallHandle } from './wall-handles';
@@ -133,7 +134,7 @@ describe('Reopen', () => {
     expect(_reopenRecordsForTesting()).toHaveLength(0);
   });
 
-  it('closes a clean built-in viewer at once, and reopens it running the same command', async () => {
+  it('closes a clean viewer that declared itself safe to stop at once, and reopens it running the same command', async () => {
     const params = { surfaceType: 'tool', command: 'dor __view-file /repo/README.md', toolArgv: ['dor', '__view-file', '/repo/README.md'], cwd: '/repo', toolScope: 'builtin', toolName: 'file', toolRender: 'iframe', toolPort: 'announced' };
     const restore = vi.spyOn(terminalRegistry, 'restoreTerminal').mockImplementation(() => ({}) as ReturnType<typeof terminalRegistry.restoreTerminal>);
     await act(async () => harness.root.render(<Wall
@@ -154,6 +155,7 @@ describe('Reopen', () => {
     act(() => {
       terminalRegistry.applyTerminalSemanticEvents('surface:viewer', [{ type: 'commandLine', commandLine: params.command }, { type: 'commandStart' }]);
       recordToolDirty('surface:viewer', false);
+      recordToolAnnounce('surface:viewer', { port: null, name: null, key: null, dehydrate: true });
     });
     try {
       await act(async () => {
@@ -168,6 +170,7 @@ describe('Reopen', () => {
     } finally {
       terminalRegistry.removeTerminalPaneState('surface:viewer');
       resetToolDirty();
+      resetToolAnnounces();
     }
   });
 
@@ -253,6 +256,7 @@ describe('Reopen', () => {
     act(() => {
       terminalRegistry.applyTerminalSemanticEvents('surface:slot', [{ type: 'commandLine', commandLine: params.command }, { type: 'commandStart' }]);
       recordToolDirty('surface:slot', false);
+      recordToolAnnounce('surface:slot', { port: null, name: null, key: null, dehydrate: true });
     });
     try {
       await control(SURFACE_CONTROL_METHODS.kill, { surface: 'surface:slot', confirmation: { mode: 'dangerously' } });
@@ -261,6 +265,7 @@ describe('Reopen', () => {
     } finally {
       terminalRegistry.removeTerminalPaneState('surface:slot');
       resetToolDirty();
+      resetToolAnnounces();
     }
   });
 
@@ -286,9 +291,9 @@ describe('Reopen', () => {
     expect(_reopenRecordsForTesting()).toHaveLength(1);
   });
 
-  it('answers a restored pending helper with the parent it went back on', async () => {
+  it('answers a restored pending aux terminal with the parent it went back on', async () => {
     await renderTerminalBesideBrowser();
-    addPendingKill({ kind: 'helper', id: 'helper-x', workspaceId: DEFAULT_WORKSPACE_ID, surfaceId: 'surface:a', title: 'shell', label: 'Helper' }, { restore: () => {}, finalize: () => {} });
+    addPendingKill({ kind: 'aux', id: 'aux-x', workspaceId: DEFAULT_WORKSPACE_ID, surfaceId: 'surface:a', title: 'shell', label: 'Aux terminal' }, { restore: () => {}, finalize: () => {} });
     try {
       expect((await control(WINDOW_CONTROL_METHODS.reopen)).result).toEqual({ status: 'reopened', kind: 'surface', surfaceId: 'surface:a' });
     } finally {
@@ -302,21 +307,21 @@ describe('Reopen', () => {
     await harness.flush();
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 2)); });
     const older = vi.fn(() => true);
-    addPendingKill({ kind: 'helper', id: 'helper-old', workspaceId: DEFAULT_WORKSPACE_ID, surfaceId: 'surface:a', title: 'shell', label: 'Helper' }, { restore: older, finalize: () => {} });
+    addPendingKill({ kind: 'aux', id: 'aux-old', workspaceId: DEFAULT_WORKSPACE_ID, surfaceId: 'surface:a', title: 'shell', label: 'Aux terminal' }, { restore: older, finalize: () => {} });
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 2)); });
-    addPendingKill({ kind: 'helper', id: 'helper-x', workspaceId: DEFAULT_WORKSPACE_ID, surfaceId: 'surface:a', title: 'shell', label: 'Helper' }, { restore: () => false, finalize: () => {} });
+    addPendingKill({ kind: 'aux', id: 'aux-x', workspaceId: DEFAULT_WORKSPACE_ID, surfaceId: 'surface:a', title: 'shell', label: 'Aux terminal' }, { restore: () => false, finalize: () => {} });
     try {
       expect((await control(WINDOW_CONTROL_METHODS.reopen)).result).toMatchObject({ kind: 'surface', surfaceId: 'surface:a' });
       expect(older).toHaveBeenCalledOnce();
       expect((await control(WINDOW_CONTROL_METHODS.reopen)).result).toMatchObject({ kind: 'surface' });
       expect(await control(WINDOW_CONTROL_METHODS.reopen)).toEqual({ ok: false, error: 'Nothing to reopen' });
-      expect(getPendingKills().map(kill => kill.id)).toEqual(['helper-x']);
+      expect(getPendingKills().map(kill => kill.id)).toEqual(['aux-x']);
     } finally {
       _resetPendingKillsForTesting();
     }
   });
 
-  it.each([false, true])('rechecks closed windows after a pending helper refuses (older local record: %s)', async (withRecord) => {
+  it.each([false, true])('rechecks closed windows after a pending aux terminal refuses (older local record: %s)', async (withRecord) => {
     await renderTerminalBesideBrowser();
     if (withRecord) {
       await control(SURFACE_CONTROL_METHODS.kill, { surface: 'surface:web', confirmation: { mode: 'dangerously' } });
@@ -328,13 +333,13 @@ describe('Reopen', () => {
     Object.assign(fake, { reopenClosedWindow });
     setPlatform(fake);
     const restore = vi.fn(() => false);
-    addPendingKill({ kind: 'helper', id: 'blocked-helper', workspaceId: DEFAULT_WORKSPACE_ID, surfaceId: 'surface:a', title: 'shell', label: 'Helper' }, { restore, finalize: () => {} });
+    addPendingKill({ kind: 'aux', id: 'blocked-aux', workspaceId: DEFAULT_WORKSPACE_ID, surfaceId: 'surface:a', title: 'shell', label: 'Aux terminal' }, { restore, finalize: () => {} });
     try {
       expect((await control(WINDOW_CONTROL_METHODS.reopen)).result).toEqual({ status: 'reopened', kind: 'window' });
       expect(restore).toHaveBeenCalledOnce();
       expect(reopenClosedWindow).toHaveBeenLastCalledWith(withRecord ? 500 : 0);
       expect(_reopenRecordsForTesting()).toHaveLength(withRecord ? 1 : 0);
-      expect(getPendingKills().map(kill => kill.id)).toEqual(['blocked-helper']);
+      expect(getPendingKills().map(kill => kill.id)).toEqual(['blocked-aux']);
     } finally {
       _resetPendingKillsForTesting();
     }

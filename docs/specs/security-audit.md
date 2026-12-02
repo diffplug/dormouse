@@ -157,7 +157,7 @@ Before the agent starts, `List open findings` writes the open titles to `audit-o
 
 - **FAIL IF** `S30` `File embargoed findings` can close, edit, or reopen an issue, comment on any issue but the per-run report it opened, or open a ledger issue for a key that already has one open (rationale).
 - **FAIL IF** `S270` two `audit` jobs of `.github/workflows/security-audit.yaml` can run at once, or a queued one be dropped: the job loses its one fixed `concurrency` group, sets `cancel-in-progress: true`, or queues with anything but `queue: max` (rationale). Pinned by `scripts/security-audit.test.mjs`.
-- **FAIL IF** `S31` a PASS's status issue reads as all clear while the ledger holds an open finding or could not be read, or a PASS whose findings were not filed or whose ledger could not be read exits zero (rationale). Pinned by `scripts/security-audit.test.mjs`.
+- **FAIL IF** `S31` a PASS's status issue reads as all clear while the ledger holds an open finding or could not be read, or a PASS whose findings were not filed or whose ledger could not be read exits zero; or a workflow ledger read uses the search index, stops before all pages, or succeeds after a failed page (rationale). Pinned by `scripts/security-audit.test.mjs`.
 - **FAIL IF** `S32` a failure's key changes with its clause letter or where its rule sits, or a finding's with its line or the words around its symbol, or an open issue with a key the run did not mint stops counting. Pinned by `scripts/security-audit.test.mjs`.
 
 ### Disclosure
@@ -237,7 +237,7 @@ Source of truth: `summarize` in `website/scripts/generate-canary-recall.js`; `Ca
 
 `.github/workflows/codex-audit-report.yaml` publishes the run from `workflow_dispatch` inputs that carry nothing a finding could be read from: the commit, the model, each domain's computed verdict, and the canary's run ID and seeded, Codex-caught, either-caught, and unfinished counts. `scripts/security-audit-public-body.mjs` checks each against its pattern and the commit against `main`, checks the counts against that canary run's own record and commit, comments once on the status issue, and writes the `codex-recall` record [Published recall](#published-recall) pairs.
 
-- **FAIL IF** `S275` `.github/workflows/codex-audit-report.yaml` can gate, file, or publish past its inputs: it holds any write permission but its one job's `issues: write`, reads a secret, interpolates an input into a script, runs on a ref but `main`, posts for anyone but an admin or anything but `codexComment`'s text, or the gate in `.github/workflows/release.yml` can select its run; or `scripts/security-audit-local.sh` runs Codex unsandboxed or on another model or program. Pinned by `scripts/security-audit.test.mjs`.
+- **FAIL IF** `S275` `.github/workflows/codex-audit-report.yaml` can gate, file, or publish past its inputs: it holds any write permission but its one job's `issues: write`, reads a secret, interpolates an input into a script, runs on a ref but `main`, posts for anyone but an admin or anything but `codexComment`'s text, or the gate in `.github/workflows/release.yml` can select its run; or `scripts/security-audit-local.sh` runs Codex unsandboxed, with plugins, apps, or a configured MCP server on, or on another model or program. Pinned by `scripts/security-audit.test.mjs`.
 
 Source of truth: `run_domain` and `write_open_findings` in `scripts/security-audit-local.sh`; `streamPrompt` in `scripts/security-audit-codex.mjs`; `publishCodex` in `scripts/security-audit-public-body.mjs`; `.github/workflows/codex-audit-report.yaml`.
 

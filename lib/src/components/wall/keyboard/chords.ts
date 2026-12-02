@@ -15,6 +15,11 @@ export function isCopyChord(e: KeyboardEvent): boolean {
 /** The copy chord as hints spell it. */
 export const COPY_CHORD_LABEL = IS_MAC ? 'Cmd+C' : 'Ctrl+C';
 
+/** A bare modifier press, such as the `Ctrl` of a coming chord. */
+export function isBareModifierKey(e: KeyboardEvent): boolean {
+  return ['Shift', 'Meta', 'Control', 'Alt'].includes(e.key);
+}
+
 /** Paste chord: either modifier on every platform, matching VS Code's terminal
  *  and the muscle memory of users coming from Linux/Windows (§8.2). */
 export function hasPasteModifier(e: KeyboardEvent): boolean {

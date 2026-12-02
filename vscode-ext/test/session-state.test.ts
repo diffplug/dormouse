@@ -5,7 +5,7 @@ import type { PersistedSession } from '../../lib/src/lib/session-types';
 
 const ptyManager = vi.hoisted(() => ({
   getBufferedPtys: vi.fn(),
-  getCwd: vi.fn(),
+  getCwds: vi.fn(),
 }));
 
 vi.mock('../src/pty-manager', () => ptyManager);
@@ -37,7 +37,7 @@ describe('VS Code session alert persistence', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     ptyManager.getBufferedPtys.mockReturnValue(new Map());
-    ptyManager.getCwd.mockResolvedValue(null);
+    ptyManager.getCwds.mockResolvedValue({});
   });
 
   it('projects live alert state before a periodic save', () => {
@@ -49,7 +49,6 @@ describe('VS Code session alert persistence', () => {
     const merged = mergeAlertStates(session, new Map([
       ['terminal-a', liveAlert({
         status: 'ALERT_RINGING',
-        watchingEnabled: true,
         todo: true,
         awaited: true,
         episode: { id: 'episode-live', startedAt: 0 },
@@ -63,12 +62,32 @@ describe('VS Code session alert persistence', () => {
     });
   });
 
+  it('keeps a saved blocked ring no TODO when a pane has no live state, and a done ring its TODO', () => {
+    const done = { source: 'OSC 7501' as const, title: null, body: null, status: { state: 'done' as const, kind: null } };
+    const blocked = { ...done, status: { state: 'blocked' as const, kind: 'permission' as const } };
+    const session: PersistedSession = {
+      version: 4,
+      panes: [
+        { id: 'blocked', title: 'Blocked', cwd: null, untouched: false },
+        { id: 'done', title: 'Done', cwd: null, untouched: false },
+      ],
+    };
+    const saved = mergeAlertStates(session, new Map([
+      ['blocked', liveAlert({ status: 'ALERT_RINGING', notification: blocked })],
+      ['done', liveAlert({ status: 'ALERT_RINGING', notification: done })],
+    ]));
+    const restored = mergeAlertStates(saved, new Map()) as PersistedSession;
+    expect(restored.panes.map((pane) => pane.alert)).toEqual([
+      { status: 'ALERT_RINGING', todo: false, notification: null },
+      { status: 'ALERT_RINGING', todo: true, notification: done },
+    ]);
+  });
+
   it('strips transient alert fields from browser and terminal fallbacks during host refresh', async () => {
     const staleAlert = {
-      status: 'NOTHING_TO_SHOW' as const,
+      status: 'IDLE' as const,
       todo: true,
       notification: null,
-      watchingEnabled: true,
       awaited: true,
       episode: { id: 'episode-stale', startedAt: 0 },
     };
@@ -84,8 +103,8 @@ describe('VS Code session alert persistence', () => {
 
     const saved = store.read() as PersistedSession;
     expect(saved.panes.map((pane) => pane.alert)).toEqual([
-      { status: 'NOTHING_TO_SHOW', todo: true, notification: null },
-      { status: 'NOTHING_TO_SHOW', todo: true, notification: null },
+      { status: 'IDLE', todo: true, notification: null },
+      { status: 'IDLE', todo: true, notification: null },
     ]);
   });
 

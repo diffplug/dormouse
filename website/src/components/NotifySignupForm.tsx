@@ -83,7 +83,7 @@ export function NotifySignupForm({
 
   if (status === "sent")
     return (
-      <p role="status" className={`text-base leading-snug ${PALETTE.accent}`}>
+      <p role="status" className={`text-lg leading-snug ${PALETTE.accent}`}>
         Check your inbox. Click the link we sent to {email} and you’re on the list.
       </p>
     );
@@ -132,11 +132,11 @@ export function NotifySignupForm({
         </div>
       </form>
       {typeof status === "object" && (
-        <p role="alert" className={`mt-3 text-base leading-snug ${PALETTE.accent}`}>
+        <p role="alert" className={`mt-3 text-lg leading-snug ${PALETTE.accent}`}>
           {status.error}
         </p>
       )}
-      <p className={`mt-3 text-base leading-snug ${PALETTE.muted}`}>
+      <p className={`mt-3 text-lg leading-snug ${PALETTE.muted}`}>
         This joins Dormouse’s email list, where I’ll announce {announcement}. You’ll get one email to
         confirm, and you can unsubscribe any time (
         <a href={sitePath("/privacy")} className={PALETTE.link}>

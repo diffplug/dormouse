@@ -29,6 +29,34 @@ describe('PTY manager lifetime and buffers', () => {
     vi.clearAllMocks();
   });
 
+  it('waits for the matching send receipt, resumes flow, and forwards cancellation', async () => {
+    const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
+    Object.defineProperty(process, 'platform', { value: 'win32' });
+    let started: Awaited<ReturnType<typeof startManager>>;
+    try { started = await startManager(); }
+    finally { Object.defineProperty(process, 'platform', platform); }
+    const { manager, child } = started;
+    manager.sentOutput('pane-a', PTY_HIGH_WATERMARK_CHARS + 1);
+    const events = [{ kind: 'text' as const, data: 'hello' }];
+    let done = false;
+    const sent = manager.sendInput('pane-a', events, 'batch-1').then(() => { done = true; });
+    const request = child.send.mock.calls.at(-1)![0];
+    expect(request).toMatchObject({ type: 'sendInput', id: 'pane-a', events, inputId: 'batch-1' });
+    expect(child.send.mock.calls.at(-2)![0]).toEqual({ type: 'resume', id: 'pane-a' });
+    child.emit('message', { type: 'inputDone', requestId: 'wrong', delivered: true });
+    await Promise.resolve();
+    expect(done).toBe(false);
+    child.emit('message', { type: 'inputDone', requestId: request.requestId, delivered: true });
+    await sent;
+    const failed = manager.sendInput('pane-a', events, 'batch-2');
+    const rejection = expect(failed).rejects.toThrow('PTY died');
+    const second = child.send.mock.calls.at(-1)![0];
+    manager.cancelSendInput('pane-a', 'batch-2');
+    expect(child.send.mock.calls.at(-1)![0]).toEqual({ type: 'cancelInput', id: 'pane-a', inputId: 'batch-2' });
+    child.emit('message', { type: 'inputDone', requestId: second.requestId, error: 'PTY died' });
+    await rejection;
+  });
+
   it('forks the pty host in the extension’s own directory, never the inherited cwd', async () => {
     await startManager();
     expect(mocks.fork.mock.calls[0]![2]).toMatchObject({ cwd: '/extension' });
@@ -38,11 +66,11 @@ describe('PTY manager lifetime and buffers', () => {
     vi.useFakeTimers();
     try {
       const { manager, child } = await startManager();
-      const answer = manager.getOpenPorts('pane-a');
+      const answer = manager.getOpenPortsMany(['pane-a']);
       const request = child.send.mock.calls.at(-1)![0];
       await vi.advanceTimersByTimeAsync(6500);
-      const ports = [{ address: '127.0.0.1', port: 5173, pid: 1 }];
-      child.emit('message', { type: 'openPortsMany', ports: { 'pane-a': ports }, requestId: request.requestId });
+      const ports = { 'pane-a': [{ address: '127.0.0.1', port: 5173, pid: 1 }] };
+      child.emit('message', { type: 'openPortsMany', ports, requestId: request.requestId });
       expect(await answer).toEqual(ports);
     } finally { vi.useRealTimers(); }
   });
@@ -174,6 +202,22 @@ describe('PTY manager lifetime and buffers', () => {
 
     expect(manager.getPtyStatus('pane-new')?.alive).toBe(true);
     expect(onExit.mock.calls).toEqual([['pane-a', 1], ['pane-b', 1]]);
+  });
+
+  it('retires a child whose channel closed before its exit, when a send forks the replacement', async () => {
+    const { manager, child } = await startManager();
+    const onExit = vi.fn();
+    manager.addCallbacks({ onData: vi.fn(), onExit });
+    const replacement = new FakeChild();
+    mocks.fork.mockReturnValue(replacement);
+    // Node reports the IPC channel closing apart from, and often before, the exit.
+    child.connected = false;
+    manager.write('pane-a', 'x');
+    child.emit('exit', 1);
+
+    expect(mocks.fork).toHaveBeenCalledTimes(2);
+    expect(manager.getPtyStatus('pane-a')?.alive).toBe(false);
+    expect(onExit.mock.calls).toEqual([['pane-a', 1]]);
   });
 
   it('ignores a retired child’s late output and exit after a replacement starts', async () => {

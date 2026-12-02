@@ -1,3 +1,4 @@
+import { validateInputEvents, encodeInputEvents } from '../../../../dor/src/input-events';
 import { moveSurface } from './surface-move';
 import { messageOf } from '../../lib/errors';
 import { clearHoldLapse, holdForHostInterrupt } from '../../lib/tool-run-hold';
@@ -14,6 +15,7 @@ import type {
   SplitDirection as DorSplitDirection,
   ResolvedSplitDirection as DorResolvedSplitDirection,
   ParseResult,
+  EnsureSurfaceResponse,
   ToolOrigin,
   ToolSurfaceResponse,
 } from 'dor/commands/types';
@@ -21,7 +23,7 @@ import { hasBrowser, hasTerminal, NAVIGATION_CANCELLED_ERROR, PREVIEW_SUPERSEDED
 import { MAX_AWAIT_TIMEOUT_MS } from '../../lib/alert-manager';
 import { pendingSurfaceRefusal } from '../../lib/pending-kills';
 import type { OpenPort, PtyDataDetail } from '../../lib/platform/types';
-import { toolOriginOf, type ToolKeyScope, type ToolRender } from '../../lib/platform/tool-types';
+import { readToolLaunch, toolOriginOf, type ToolKeyScope, type ToolRender } from '../../lib/platform/tool-types';
 import { buildShellCommandForKind, buildWindowsPortableCommand, hasShellInputControls, shellCommandKind } from 'dor/commands/shell-quote';
 import {
   getDefaultShellOpts,
@@ -37,7 +39,7 @@ import { stripTerminalControls } from '../../lib/terminal-controls';
 import { registry } from '../../lib/terminal-store';
 import { cwdPathsEqual, surfaceRunsCommand, type TerminalPaneState } from '../../lib/terminal-state';
 import { isAllowedBinaryFor } from '../../lib/agent-browser-binary';
-import { getHelper } from '../../lib/helper-terminal';
+import { getAux } from '../../lib/aux-terminal';
 import { isWorkspaceTransferPending } from '../../lib/window-session-aggregator';
 import { stringParam } from './dor-control-shared';
 import { getAgentBrowserSurfaceController, handOverBrowserStream } from './agent-browser-surface-controller';
@@ -73,19 +75,21 @@ import {
 import { decidePreviewSlot, retargetToolLeaf, type PreviewSlotPin } from './preview-slot';
 import { beginSlotSwitch } from './preview-transition';
 import { commitPreviewTransition, endPreviewTransition } from '../../lib/preview-transition-store';
-import { retireToolRun } from './use-tool-serving';
-import { validToolFragment } from 'dor-tools-lib/osc';
+import { retireToolRun, type HeldToolState } from './use-tool-serving';
+import { validToolFragment } from '@dor-tools/api/osc';
 import { confirmToolEditorsClose } from '../../lib/tool-editor';
 import { confirmLinkOpen } from '../../lib/external-link-confirmation';
 import { directoryOf } from '../../lib/tool-open-requests';
-import { commitToolHistory, linkOpenNeedsConfirmation, hasToolView, toolHistory, toolLocation, toolNavigationPending, toolView } from './tool-navigation';
+import { commitToolHistory, linkOpenNeedsConfirmation, toolHistory, toolLocation, toolNavigationPending } from './tool-navigation';
 
 import { listenerUrlsByPort } from './port-url';
 import { becomeToolMeta, dorDirectionForEdge, toolLeafMeta, type LathWallEngine } from './lath-wall-engine';
 import type { WallNav } from './keyboard/types';
 import { toolCommandFromParams } from '../../lib/session-save';
-import { rehydrateTool } from './tool-reaper';
-import { VIEW_ERROR_ARGV } from 'dor-tools-builtin/file-viewer-format';
+import { rehydrateTool, STOP_SETTLE_MS } from './tool-reaper';
+import { beginToolStop, endToolStop, hasToolDehydrate } from '../../lib/tool-reap-store';
+import { getToolAnnounce } from '../../lib/tool-announce-store';
+import { VIEW_ERROR_ARGV } from '@dor-tools/suite/file-viewer-format';
 import type { LeafMeta } from '../../lib/lath/persistence';
 import type { DooredItem } from './wall-types';
 
@@ -105,9 +109,7 @@ export type DorControlParams = {
   confirmation?: unknown;
   cwd?: unknown;
   direction?: unknown;
-  focusNeutral?: unknown;
-  input?: unknown;
-  inputCount?: unknown;
+  events?: unknown;
   key?: unknown;
   lines?: unknown;
   minimized?: unknown;
@@ -118,6 +120,7 @@ export type DorControlParams = {
   includePorts?: unknown;
   session?: unknown;
   surface?: unknown;
+  from?: unknown;
   url?: unknown;
   // Container refs arrive unvalidated like every other param; the router types
   // them before use (`dor-control-router.ts`).
@@ -158,7 +161,7 @@ export type DorControlRequest = Omit<DorControlRequestPayload, 'params'> & {
   /** A click on a terminal link, which asks before a page that runs its own
    *  script. Never set by a control-socket request. */
   terminalLink?: true;
-  /** The default placement reference when it is not the caller: a helper's
+  /** The default placement reference when it is not the caller: an aux terminal's
    *  source this Wall holds (`requestForWall` in `dor-control-shared.ts`). */
   placementSurfaceId?: string;
 };
@@ -173,6 +176,7 @@ type EnsureBrowserSurfaceResult =
 /** Reuse-or-create an automated browser surface for the session a `dor agent-browser` /
  *  `dor playwright` command just drove — the surface half of the control plane. */
 type EnsureBrowserSurface = (args: {
+  focus: boolean;
   provider: BrowserAutomationProvider;
   headed?: boolean;
   nativeIdentity: string;
@@ -207,23 +211,6 @@ function matchesTarget(
   }
 }
 
-function renderSurfaceForError(surface: DorSurface): string {
-  return `${surface.id} ${JSON.stringify(surface.title)}`;
-}
-
-// Resolve exactly one match: ok for a single hit, an ambiguity error for many,
-// null for none (each caller supplies its own not-found / fallback tail).
-function pickSingleMatch(matches: DorSurface[], resolvedTarget: string): ParseResult<DorSurface> | null {
-  if (matches.length === 1) return { ok: true, value: matches[0] };
-  if (matches.length > 1) {
-    return {
-      ok: false,
-      message: `surface target '${resolvedTarget}' matched multiple surfaces: ${matches.map(renderSurfaceForError).join(', ')}`,
-    };
-  }
-  return null;
-}
-
 function resolveSurfaceTarget(
   surfaces: DorSurface[],
   target: string | undefined,
@@ -237,8 +224,11 @@ function resolveSurfaceTarget(
   const classified = parseSurfaceTarget(resolvedTarget);
   if (classified.kind === 'invalid') return { ok: false, message: classified.message };
   const matches = surfaces.filter((surface) => matchesTarget(classified, surface, callerSurfaceId));
-  const single = pickSingleMatch(matches, resolvedTarget);
-  if (single) return single;
+  if (matches.length === 1) return { ok: true, value: matches[0] };
+  if (matches.length > 1) {
+    const listed = matches.map((surface) => `${surface.id} ${JSON.stringify(surface.title)}`).join(', ');
+    return { ok: false, message: `surface target '${resolvedTarget}' matched multiple surfaces: ${listed}` };
+  }
   // A title names a Surface the user can see; there is no falling back to
   // another one when it names none.
   if (classified.kind === 'title') {
@@ -263,12 +253,6 @@ function numberParam(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isFinite(value) ? value : undefined;
 }
 
-function limitLines(text: string, lines: number | undefined): string {
-  if (lines === undefined) return text;
-  const parts = text.split('\n');
-  return parts.slice(-lines).join('\n');
-}
-
 function readSurfaceText(surfaceId: string, lines: number | undefined, scrollback: boolean): string {
   const terminal = getTerminalInstance(surfaceId);
   if (!terminal) return '';
@@ -285,7 +269,8 @@ function readSurfaceText(surfaceId: string, lines: number | undefined, scrollbac
     collected.push(buffer.getLine(row)?.translateToString(true) ?? '');
   }
 
-  return limitLines(collected.join('\n').replace(/\n+$/, ''), lines);
+  const text = collected.join('\n').replace(/\n+$/, '');
+  return lines === undefined ? text : text.split('\n').slice(-lines).join('\n');
 }
 
 // `dor ensure --restart` blocks the CLI while we interrupt a live command and
@@ -392,6 +377,30 @@ export function waitForNewToolCommand(id: string, command: string, cwd: string, 
   COMMAND_START_TIMEOUT_MS, signal);
 }
 
+/** What the pane shows of a launched command when replying: only evidence
+ * available now. A previous completed run cannot prove a retarget/restart;
+ * compare its run id with the history observed before injection. */
+function observedCommandState(
+  newSurface: boolean, id: string, command: string, cwd: string, previousRunId?: string | null,
+): EnsureSurfaceResponse['commandState'] {
+  const state = getTerminalPaneState(id);
+  if (surfaceRunsCommand(state, command, cwd)) return 'running';
+  if (newSurface) return completedCommandMatches(state, command, cwd) ? 'ended' : 'unconfirmed';
+  if (previousRunId !== undefined && completedCommandMatches(state, command, cwd, previousRunId)) return 'ended';
+  return 'queued';
+}
+
+/** A Tool reply's command state: an approval, a takeover, and a superseded
+ * preview are settled by their status alone. */
+export function toolCommandState(
+  status: ToolSurfaceResponse['status'], id: string, command: string, cwd: string, previousRunId?: string | null,
+): ToolSurfaceResponse['commandState'] {
+  if (status === 'pending') return 'awaiting_approval';
+  if (status === 'takeover') return 'queued';
+  if (status === 'superseded') return 'ended';
+  return observedCommandState(status === 'created', id, command, cwd, previousRunId);
+}
+
 /** A terminal-only Tool is ready once its output has been quiet this long. */
 export const PREVIEW_OUTPUT_QUIET_MS = 250;
 
@@ -448,6 +457,7 @@ const CREATING_CONTROL_METHODS = new Set<string>([
   SURFACE_CONTROL_METHODS.split,
   SURFACE_CONTROL_METHODS.ensure,
   SURFACE_CONTROL_METHODS.iframe,
+  SURFACE_CONTROL_METHODS.webview,
   SURFACE_CONTROL_METHODS.browser,
 ]);
 
@@ -674,10 +684,7 @@ export function useDorControl({
   answeringWorkspaceId,
   workspaceScope,
 }: {
-  /** The Lath engine — visible-pane projection (`lath.listPanes()`), aspect-ratio
-   *  split resolution (`autoEdgeFor`), and per-leaf param writes. */
   lath: LathWallEngine;
-  /** The navigation/query seam; the handler only needs `hasPane`. */
   nav: WallNav;
   doorsRef: MutableRefObject<DooredItem[]>;
   /** The visible panes + active surface projection, shared with wallActions. */
@@ -693,15 +700,8 @@ export function useDorControl({
     cwd?: string;
     requireIntegration?: boolean;
     focusNeutral?: boolean;
-    /** Leaf metadata for the new Surface; defaults to a plain terminal. `dor
-     *  tool` passes a tool leaf, which is a shell-hosted PTY exactly like a
-     *  terminal but renders both capabilities. */
     leafMeta?: LeafMeta;
-    /** Create the leaf but stage no shell and spawn no PTY — a pane awaiting
-     *  approval (docs/specs/dor-tool.md -> Trust rule 2). */
     deferTerminal?: boolean;
-    /** Lay the leaf out even beside a Door reference, which otherwise makes
-     *  it a Door. */
     visible?: boolean;
   }) => ParseResult<{ id: string; minimized: boolean }>;
   createContentSurface: (args: {
@@ -716,7 +716,7 @@ export function useDorControl({
   isClosingSurface: (id: string) => boolean;
   /** Whether this Wall's Workspace is being closed. */
   isClosingWorkspace: () => boolean;
-  /** The user-visible closure path: helper guard, then teardown. A string means
+  /** The user-visible closure path: aux terminal guard, then teardown. A string means
    *  the closure was refused, and is why; the Surface is still here. */
   closeSurface: (id: string) => Promise<string | null>;
   /** Reveal a Surface (reattaching a Door first) and report whether it ended up
@@ -726,9 +726,7 @@ export function useDorControl({
   /** This Wall's preview slot pinning (`docs/specs/dor-tool.md` -> Preview slot). */
   previewSlot: PreviewSlotPin;
   /** This Wall's Workspace id, reported by `dor list` so a caller learns which
-   *  Workspace answered (docs/specs/dor-cli.md → "Handle Model").
-   *  The Window's own ref rides beside it, so `dor list` says which Window
-   *  answered too (`currentWindowRef`). */
+   *  Workspace answered (docs/specs/dor-cli.md → "Handle Model"). */
   answeringWorkspaceId: string;
   /** This Wall's Workspace id, which namespaces the managed browser `--key`
    *  sessions it answers for; `undefined` on a bare Wall, which mints a scope
@@ -738,10 +736,6 @@ export function useDorControl({
   /** The live surface (visible pane or minimized door) whose params match, or
    *  null. Shared with the context's port launches in Wall.tsx. */
   findSurfaceByParams: (isMatch: (params: unknown) => boolean) => { id: string; minimized: boolean } | null;
-  /** Fold a params patch onto a surface (visible pane or minimized door) — the
-   *  one write path `dor` uses to hand an existing pane its refreshed
-   *  `binaryPath`. */
-  updateSurfaceParams: (id: string, patch: Record<string, unknown>) => void;
   /** Run one `dor` request against this Wall. `dor-control-router.ts` owns the
    *  window listener that chooses which Wall's handler runs. */
   handleDorControl: (detail: DorControlRequest) => void | Promise<void>;
@@ -811,8 +805,8 @@ export function useDorControl({
     return target;
   }, [requireListedSurface]);
 
-  // Past the browser gate, web verbs stay renderMode-gated: an `iframe`
-  // renderer is a browser with nothing to drive (docs/specs/glossary.md →
+  // Past the browser gate, web verbs stay renderMode-gated: an `iframe` or
+  // `webview` renderer is a browser with nothing to drive (docs/specs/glossary.md →
   // Panes and Surfaces). Whether `provider` renders `target`, else false once
   // the caller is answered.
   const requireProvider = useCallback((
@@ -825,7 +819,7 @@ export function useDorControl({
     // Name the command that does work on it, so the caller's next try lands.
     const remedy = rendering
       ? `drive it with ${BROWSER_PROVIDER_GUI[rendering].cli} --surface ${target.id}`
-      : `an iframe cannot be driven; open its page with dor agent-browser open ${browserUrlFromParams(lath.getMeta(target.id)?.params) ?? '<url>'}`;
+      : `${target.renderMode === 'webview' ? 'a webview' : 'an iframe'} cannot be driven; open its page with dor agent-browser open ${browserUrlFromParams(lath.getMeta(target.id)?.params) ?? '<url>'}`;
     detail.respond({
       ok: false,
       error: `surface '${target.id}' is not ${provider} rendered (render_mode: ${target.renderMode}) — ${remedy}`,
@@ -855,7 +849,7 @@ export function useDorControl({
   }, [lath, requireProvider]);
 
   /** A Surface a command may still target: not mid-fade, and not mid-closure
-   *  (`closeSurface` awaits the helper guard before it tears down; a match made
+   *  (`closeSurface` awaits the aux terminal guard before it tears down; a match made
    *  meanwhile would be acted on moments before it vanishes). */
   const isTargetable = useCallback((id: string) => !lath.isDying(id) && !isClosingSurface(id), [lath, isClosingSurface]);
 
@@ -913,14 +907,6 @@ export function useDorControl({
     if (scope) return scope;
     return bareWallScope.current ??= `w${crypto.randomUUID().slice(0, 8)}`;
   }, [workspaceScope]);
-
-  // Fold a params patch onto a surface, pane or door alike — the store holds both,
-  // so there is one write path. Shared by `ensureBrowserSurface`'s reuse arm and
-  // the context's port launches in Wall.tsx. A no-op on an empty patch.
-  const updateSurfaceParams = useCallback((id: string, patch: Record<string, unknown>) => {
-    if (Object.keys(patch).length === 0) return;
-    lath.store.updateParams(id, patch);
-  }, [lath]);
 
   const browserReservations = useRef(new BrowserBindingReservations());
 
@@ -1011,6 +997,7 @@ export function useDorControl({
   }, [lath, retypeInterruptedRun, restoreOnLatePrompt]);
 
   const ensureBrowserSurface = useCallback<EnsureBrowserSurface>(({
+    focus,
     key,
     provider,
     headed,
@@ -1041,13 +1028,13 @@ export function useDorControl({
       // Reuse: hand over the stream port (OS-assigned, churns across session
       // restarts) so the pane reconnects to the live stream, and refresh the
       // resolved binary path.
-      updateSurfaceParams(existing.id, refreshedParams);
+      lath.store.updateParams(existing.id, refreshedParams);
       handOver(existing.id);
       return {
         ok: true,
         status: 'existing',
         surfaceId: existing.id,
-        minimized: existing.minimized,
+        minimized: focus ? !revealSurface(existing.id) : existing.minimized,
       };
     }
 
@@ -1068,8 +1055,7 @@ export function useDorControl({
       reference: target.value,
       preserveSource,
       title,
-      // `dor agent-browser` opens the screencast in the background; caller keeps focus.
-      focusNeutral: true,
+      focusNeutral: !focus,
     });
     if (!result.ok) return { ok: false, message: result.message };
     handOver(result.value.id);
@@ -1079,13 +1065,16 @@ export function useDorControl({
       surfaceId: result.value.id,
       minimized: false,
     };
-  }, [createContentSurface, findBrowserSurface, updateSurfaceParams, lath]);
+  }, [createContentSurface, findBrowserSurface, lath, revealSurface]);
 
-
-  // The request handler itself. The window listener that picks WHICH Wall runs it
-  // lives in `dor-control-router.ts`, so exactly one Workspace answers.
   const handleDorControl = useCallback(async (detail: DorControlRequest) => {
     const params = detail.params ?? {};
+    // Only `--focus` moves focus; the webview's own requests omit it.
+    const focus = booleanParam(params.focus);
+    if (focus && booleanParam(params.minimized)) {
+      detail.respond({ ok: false, error: '--focus and --minimize are mutually exclusive' });
+      return;
+    }
 
     // A Workspace being closed takes no new Surfaces: `closeAll` walks its
     // members, and one created behind the walk would ride the Wall's unmount out
@@ -1095,14 +1084,14 @@ export function useDorControl({
       return;
     }
 
-    // New work goes beside the target, else the caller or a helper's source,
+    // New work goes beside the target, else the caller or an aux terminal's source,
     // else focus. A source that is hidden, or disappears while lookup waits,
     // fails rather than falling back to focus, as does a closing target.
     const resolvePlacement = (resolve: typeof resolveListedSurface): ParseResult<DorSurface> => {
-      const explicit = stringParam(params.surface);
+      const explicit = stringParam(params.from) ?? stringParam(params.surface);
       const result = resolve(explicit ?? detail.placementSurfaceId, detail.surfaceId);
       if (!result.ok && explicit === undefined && detail.placementSurfaceId) {
-        return { ok: false, message: 'The helper source Surface is not available for placement' };
+        return { ok: false, message: "The aux terminal's source Surface is not available for placement" };
       }
       if (result.ok && !isTargetable(result.value.id)) {
         return { ok: false, message: 'The placement Surface is closing' };
@@ -1110,18 +1099,27 @@ export function useDorControl({
       return result;
     };
 
-    // Resolve the split reference surface across listed Surfaces. A minimized
-    // reference is valid: the Wall creates the new split as a sibling Door.
-    const resolveSplitTarget = () => {
-      const target = resolvePlacement(resolveListedSurface);
-      if (!target.ok) {
-        detail.respond({ ok: false, error: target.message });
-        return null;
-      }
-      return { target: target.value };
+    // Browser `--from` places only a Surface the request will create, so it is
+    // checked only then, before anything attaches: a reference gone stale,
+    // minimized, or in another Workspace must not fail a command whose browser
+    // already has a Surface. True once the caller is answered.
+    const refuseBrowserPlacement = (): boolean => {
+      if (params.from === undefined) return false;
+      const reference = resolvePlacement(resolveVisibleSurface);
+      if (reference.ok) return false;
+      detail.respond({ ok: false, error: reference.message });
+      return true;
     };
 
-    // The `direction: 'auto'` aspect-ratio split resolution.
+    // Resolve the split reference surface across listed Surfaces. A minimized
+    // reference is valid: the Wall creates the new split as a sibling Door.
+    const resolveSplitTarget = (): DorSurface | null => {
+      const target = resolvePlacement(resolveListedSurface);
+      if (target.ok) return target.value;
+      detail.respond({ ok: false, error: target.message });
+      return null;
+    };
+
     const autoDorDirection = (surface: DorSurface): DorResolvedSplitDirection =>
       nav.hasPane(surface.id) ? dorDirectionForEdge(lath.store.autoEdgeFor(surface.id)) : 'right';
 
@@ -1150,7 +1148,7 @@ export function useDorControl({
       const resolved = resolveSplitTarget();
       if (!resolved) return;
       const direction = directionParam === 'auto'
-        ? autoDorDirection(resolved.target)
+        ? autoDorDirection(resolved)
         : directionParam;
       const argv = stringArrayParam(params.command);
       if (argv?.some(hasShellInputControls)) {
@@ -1166,13 +1164,11 @@ export function useDorControl({
         command,
         direction,
         minimized: booleanParam(params.minimized),
-        reference: resolved.target,
-        // The invoking directory, like `dor ensure`; `--surface` only places.
+        reference: resolved,
+        // The invoking directory, like `dor ensure`; `--from` only places.
         cwd: stringParam(params.cwd),
-        // The CLI computes the focus intent — a bare `dor split` steals focus;
-        // a `--` tail or an initial command does not — and sends it as
-        // focusNeutral. Honor it.
-        focusNeutral: booleanParam(params.focusNeutral),
+        focusNeutral: !focus,
+        visible: focus,
       });
       if (!result.ok) {
         detail.respond({ ok: false, error: result.message });
@@ -1182,6 +1178,7 @@ export function useDorControl({
         ok: true,
         result: {
           status: 'created',
+          commandState: 'unconfirmed',
           surfaceId: result.value.id,
           direction,
           minimized: result.value.minimized,
@@ -1201,7 +1198,9 @@ export function useDorControl({
       const historyIndex = params.history === 'back' ? (history?.index ?? 0) - 1
         : params.history === 'forward' ? (history?.index ?? 0) + 1 : undefined;
       const historical = historyIndex === undefined ? undefined : history?.entries[historyIndex];
-      const targetPosition = historical?.position ?? (typeof params.fragment === 'string' ? { fragment: params.fragment } : undefined);
+      // What the run this navigation starts gets in its first page load.
+      const fragment = typeof params.fragment === 'string' ? params.fragment : undefined;
+      const held: HeldToolState | undefined = documentLink && (historical?.dehydrate !== undefined || fragment !== undefined) ? { payload: historical?.dehydrate, fragment } : undefined;
       if (documentLink) {
         if (!sourceId || !isToolParams(sourceParams) || typeof sourceParams.toolTarget !== 'string'
           || (params.disposition !== 'current' && params.disposition !== 'other')
@@ -1279,6 +1278,9 @@ export function useDorControl({
         const openFile = projectEntry ? undefined : historical?.target ?? stringParam(params.file);
         const toolArgs = projectEntry ? [projectEntry.target] : stringArrayParam(params.args) ?? [];
         const opening = openFile !== undefined;
+        // The webview's own requests, which alone omit `focus`, focus what they
+        // reveal unless quiet.
+        const revealTool = (id: string, quiet = false) => revealSurface(id, { focusNeutral: params.focus === undefined ? quiet : !focus });
         if (opening && (params.name !== undefined || params.command !== undefined || params.args !== undefined)) {
           detail.respond({ ok: false, error: 'open accepts a file and optional tool, not a command' });
           return;
@@ -1307,14 +1309,13 @@ export function useDorControl({
         const respondTool = (
           status: ToolSurfaceResponse['status'],
           surface: { surfaceId: string; command: string; cwd: string; minimized: boolean },
+          previousRunId?: string | null,
         ) => {
-          if (documentLink && targetPosition && hasToolView(lath.getMeta(surface.surfaceId)?.params)) {
-            lath.store.updateParams(surface.surfaceId, { toolViewRequest: { token: crypto.randomUUID(), position: targetPosition } });
-          }
           detail.respond({
           ok: true,
           result: {
             status,
+            commandState: toolCommandState(status, surface.surfaceId, surface.command, surface.cwd, previousRunId),
             surfaceId: surface.surfaceId,
             command: surface.command,
             cwd: surface.cwd,
@@ -1339,11 +1340,10 @@ export function useDorControl({
             oscDriven: isPaneOscDriven(id),
             rawCommandLine: state.currentCommand?.rawCommandLine ?? null,
             cwdMatches: cwdPathsEqual(state.cwd?.path, toolCwd),
-            helperPresent: !!getHelper(id),
+            auxPresent: !!getAux(id),
           };
         };
         const findPreviewSlot = () => findSurfaceByParams(isPreviewSlotParams);
-        /** Where a Tool Surface runs: its shell's directory, else its own. */
         const runDirectory = (id: string) =>
           getTerminalPaneState(id).cwd?.path ?? stringParam(lath.getMeta(id)?.params?.cwd) ?? cwd;
         /** Answer with a Tool Surface as it stands: by default the command its
@@ -1356,7 +1356,8 @@ export function useDorControl({
             command: toolCommandFromParams(lath.getMeta(id)?.params) ?? '',
             cwd: runDirectory(id),
           },
-        ) => respondTool(status, { surfaceId: id, ...standing, minimized: !visible });
+          previousRunId?: string | null,
+        ) => respondTool(status, { surfaceId: id, ...standing, minimized: !visible }, previousRunId);
         /** Answer a preview a newer one replaced with the slot as it stands, or
          *  report false; its own cancellation is not that. */
         const answeredSuperseded = (): boolean => {
@@ -1466,7 +1467,7 @@ export function useDorControl({
               };
               const already = booleanParam(params.fresh) ? null : findSurfaceByParams(matchesPending);
               if (already) {
-                const revealed = revealSurface(already.id);
+                const revealed = revealTool(already.id);
                 respondTool('pending', {
                   surfaceId: already.id,
                   command: pendingCommand,
@@ -1491,13 +1492,13 @@ export function useDorControl({
                 upstreamUrl: lookup.upstreamUrl,
               };
               const pending = createSplitSurface({
-                direction: autoDorDirection(pendingTarget.target),
+                direction: autoDorDirection(pendingTarget),
                 minimized: false,
                 // Beside a Door reference too.
                 visible: true,
-                reference: pendingTarget.target,
+                reference: pendingTarget,
                 cwd,
-                focusNeutral: true,
+                focusNeutral: !focus,
                 // No shell until a human approves: `createSplitSurface` would
                 // otherwise stage shell opts and, on some paths, spawn the PTY
                 // outright (docs/specs/dor-tool.md -> Trust rule 2).
@@ -1579,6 +1580,10 @@ export function useDorControl({
           }
         }
 
+        // What a `dor` caller passed. A page, a Tool's output, or a terminal
+        // link chose the others' file, and their directory is the one a shell
+        // reports or the file's own.
+        const launch = documentLink || detail.oscOpen || detail.terminalLink ? undefined : readToolLaunch({ cwd, args: toolArgs });
         const identity: ToolIdentityParams = {
           command,
           ...(typeof toolRun === 'string' ? {} : { toolArgv: [...toolRun] }),
@@ -1590,8 +1595,9 @@ export function useDorControl({
           ...(toolName ? { toolName } : {}),
           ...(openTarget !== undefined ? { toolTarget: openTarget } : {}),
           ...(origin ? { toolOrigin: origin } : {}),
+          ...(launch ? { toolLaunch: launch } : {}),
         };
-        const toolParams = { surfaceType: 'tool', cwd, ...identity };
+        const toolParams = { surfaceType: 'tool', cwd, ...identity, ...(held ? { toolRehydrate: held } : {}) };
 
         const callerId = detail.surfaceId;
         const callerGate = callerId === undefined ? null : readCallerGate(callerId, cwd);
@@ -1631,40 +1637,36 @@ export function useDorControl({
               || !!(slot && slot.id !== id && lath.getMeta(slot.id)?.params?.toolTarget === target);
           };
           if (placedElsewhere()) return false;
-          if (sameDocument && !traversal && params.fragment === undefined) {
-            respondStanding('existing', id, revealSurface(id));
+          // A heading in the document shown is the page's own to scroll.
+          if (sameDocument && !traversal) {
+            respondStanding('existing', id, revealTool(id));
             return true;
           }
-          const nextCommand = sameDocument ? '' : promptToolCommand(toolRun, id);
+          const nextCommand = promptToolCommand(toolRun, id);
           if (nextCommand === null) return false;
           const current = toolLocation(source, history?.entries[history.index]?.cwd ?? stringParam(source.cwd) ?? cwd)!;
-          if (!sameDocument && !await released(confirmToolEditorsClose([id]))) {
+          if (!await released(confirmToolEditorsClose([id]))) {
             detail.respond({ ok: false, error: NAVIGATION_CANCELLED_ERROR });
             return true;
           }
           if (unavailable() || sourceChanged()) return true;
           // A launch while the prompt was open may have placed the destination.
           if (placedElsewhere()) return false;
-          // A page that cannot answer (its terminal face, a reload) still
-          // navigates, only without a position to come back to.
-          current.position = await toolView(id, source).catch(() => undefined);
-          if (unavailable() || sourceChanged()) return true;
-          // The destination entry is rewritten from live params when the
-          // Surface leaves it; only its `cwd` outlives that.
-          const nextHistory = commitToolHistory(history, current, toolLocation(toolParams, cwd)!, historyIndex);
-          if (sameDocument) {
-            // An anchor is a view change: never ask to discard edits or
-            // reload the page, even through Back/Forward.
-            lath.store.updateParams(id, { toolHistory: nextHistory });
-            if (isPreviewSlotParams(source)) previewSlot.pin(id);
-            respondStanding('existing', id, revealSurface(id));
-            return true;
-          }
           const token = beginSlotSwitch(id, () => lath.getMeta(id)?.params);
           const running = getTerminalPaneState(id).currentCommand;
           const run = running ? { id: running.id, at: Date.now(), input: getSessionInputVersion(id) } : undefined;
           lateRestores.current.get(id)?.();
+          // A run that declared `dehydrate` writes its state as it stops,
+          // which the entry it leaves keeps.
+          const dehydrates = getToolAnnounce(id)?.dehydrate === true;
+          if (dehydrates) beginToolStop(id);
           const interrupted = await interruptToPrompt(id, detail.signal, PREVIEW_INTERRUPT_GRACE_MS);
+          if (dehydrates) {
+            // The payload and the shell's finish arrive in either order.
+            if (interrupted.ok && !hasToolDehydrate(id)) await new Promise(resolve => setTimeout(resolve, STOP_SETTLE_MS));
+            const payload = endToolStop(id);
+            if (payload !== null) current.dehydrate = payload;
+          }
           // `unavailable` answers the request itself, so it answers at most once.
           const gone = interrupted.ok && unavailable();
           if (!interrupted.ok || gone || !isTargetable(id)
@@ -1676,9 +1678,14 @@ export function useDorControl({
             else if (!gone && !unavailable()) detail.respond({ ok: false, error: 'The source Tool changed before navigation.' });
             return true;
           }
+          // The destination entry is rewritten from live params when the
+          // Surface leaves it; only its `cwd` outlives that.
+          const nextHistory = commitToolHistory(history, current, toolLocation(toolParams, cwd)!, historyIndex);
           retargetInPlace(id, nextCommand, token, isPreviewSlotParams(source));
-          lath.store.updateParams(id, { toolHistory: nextHistory, toolViewRequest: undefined });
-          const started = await typeToolCommand(id, nextCommand, runDirectory(id), detail.signal, { acceptCompletedRun: true });
+          lath.store.updateParams(id, { toolHistory: nextHistory, toolRehydrate: held });
+          const previousRunId = getTerminalPaneState(id).lastCommand?.id ?? null;
+          const nextCwd = runDirectory(id);
+          const started = await typeToolCommand(id, nextCommand, nextCwd, detail.signal, { acceptCompletedRun: true });
           if (started !== 'ready') {
             if (token !== null) endPreviewTransition(id, token);
             // Restore only into the untouched prompt we own, never into a
@@ -1692,7 +1699,9 @@ export function useDorControl({
             detail.respond({ ok: false, error: 'The destination Tool did not start.' });
             return true;
           }
-          respondStanding('retargeted', id, revealSurface(id));
+          // Run end can already have removed the Tool's params. Answer with
+          // the command we injected, not its now-plain terminal's metadata.
+          respondStanding('retargeted', id, revealTool(id), { command: nextCommand, cwd: nextCwd }, previousRunId);
           return true;
         };
         if (params.disposition === 'current' && sourceId && sourceParams && openTarget
@@ -1754,7 +1763,7 @@ export function useDorControl({
           // Quoted for the slot's shell; the caller's directory is not the slot's.
           const slotCommand = toolRunCommand(toolRun, slotId);
           retargetInPlace(slotId, slotCommand, slotSwitch?.id === slotId ? slotSwitch.token : null, pin);
-          const visible = revealSurface(slotId, { focusNeutral: true });
+          const visible = revealTool(slotId, true);
           const slotCwd = runDirectory(slotId);
           const started = typeToolCommand(slotId, slotCommand, slotCwd, detail.signal);
           respondTool(status, { surfaceId: slotId, command: slotCommand, cwd: slotCwd, minimized: !visible });
@@ -1785,7 +1794,7 @@ export function useDorControl({
           if (decision.pin) previewSlot.pin(decision.id);
           // A reaped match starts again (docs/specs/dor-tool.md -> Reaping).
           const rehydrated = rehydrateTool(lath, decision.id) !== null;
-          respondStanding(rehydrated ? 'adopted' : 'existing', decision.id, revealSurface(decision.id, { focusNeutral: decision.quiet }));
+          respondStanding(rehydrated ? 'adopted' : 'existing', decision.id, revealTool(decision.id, decision.quiet));
           return;
         }
         if (decision.kind === 'retarget') {
@@ -1853,7 +1862,8 @@ export function useDorControl({
             // the "appears to do nothing" the invariant is written against.
             // The match's own directory, not the caller's: an `adopted`
             // restart ran there, and an `existing` match is running there.
-            respondStanding(idle ? 'adopted' : 'existing', match.id, revealSurface(match.id), matched);
+            respondStanding(idle ? 'adopted' : 'existing', match.id, revealTool(match.id), matched,
+              idle || rehydrated ? matchState.lastCommand?.id ?? null : undefined);
             return;
           }
         }
@@ -1888,24 +1898,22 @@ export function useDorControl({
         // leaf that renders both capabilities.
         if (refuseCmdShell()) return;
         // A new preview slot splits from the slot pinned last while it is still
-        // a visible pane, unless `--surface` names a reference.
+        // a visible pane, unless `--from` names a reference.
         const lastPinned = previewSlot.lastPinned.current;
         const pinnedReference = previewSignal && stringParam(params.surface) === undefined && lastPinned
           && nav.hasPane(lastPinned) && isTargetable(lastPinned) ? resolveListedSurface(lastPinned, detail.surfaceId) : null;
-        const toolTarget = pinnedReference?.ok ? { target: pinnedReference.value } : resolveSplitTarget();
+        const toolTarget = pinnedReference?.ok ? pinnedReference.value : resolveSplitTarget();
         if (!toolTarget) return;
         const created = createSplitSurface({
           command,
-          direction: autoDorDirection(toolTarget.target),
+          direction: autoDorDirection(toolTarget),
           minimized: booleanParam(params.minimized),
-          reference: toolTarget.target,
+          reference: toolTarget,
           cwd,
           requireIntegration: true,
-          // Focus-neutral like `dor ensure`: a tool spawned by a script or an
-          // agent must not steal the caller's selection.
-          focusNeutral: true,
+          focusNeutral: !focus,
           // A preview slot is meant to be seen, even beside a Door reference.
-          visible: previewSignal !== null,
+          visible: previewSignal !== null || focus,
           leafMeta: toolLeafMeta(toolName ?? command, previewSignal ? { ...toolParams, toolPreview: true } : toolParams),
         });
         if (!created.ok) {
@@ -1979,30 +1987,21 @@ export function useDorControl({
       }
       const existingId = findSurfaceIdRunningCommand(command, cwd);
       if (existingId) {
-        const minimized = doorsRef.current.some((door) => door.id === existingId);
+        const minimized = focus ? !revealSurface(existingId) : doorsRef.current.some((door) => door.id === existingId);
         // A launch still on its way starts fresh already; only a running command restarts.
-        if (booleanParam(params.restart) && surfaceRunsCommand(getTerminalPaneState(existingId), command, cwd)) {
+        const restart = booleanParam(params.restart) && surfaceRunsCommand(getTerminalPaneState(existingId), command, cwd);
+        if (restart) {
           const restarted = await restartSurfaceInPlace(existingId, command, cwd, detail.signal);
           if (!restarted.ok) {
             detail.respond({ ok: false, error: `surface '${existingId}' ${restarted.message}` });
             return;
           }
-          detail.respond({
-            ok: true,
-            result: {
-              status: 'restarted',
-              surfaceId: existingId,
-              command,
-              cwd,
-              minimized,
-            },
-          });
-          return;
         }
         detail.respond({
           ok: true,
           result: {
-            status: 'existing',
+            status: restart ? 'restarted' : 'existing',
+            commandState: restart ? 'running' : observedCommandState(false, existingId, command, cwd),
             surfaceId: existingId,
             command,
             cwd,
@@ -2023,28 +2022,25 @@ export function useDorControl({
       }
       const resolved = resolveSplitTarget();
       if (!resolved) return;
-      const direction = autoDorDirection(resolved.target);
+      const direction = autoDorDirection(resolved);
       const result = createSplitSurface({
         command,
         direction,
         minimized: booleanParam(params.minimized),
-        reference: resolved.target,
+        reference: resolved,
         cwd,
         requireIntegration: true,
-        // ensure never steals focus from the caller, matched or freshly created.
-        focusNeutral: true,
+        focusNeutral: !focus,
+        visible: focus,
       });
       if (!result.ok) {
         detail.respond({ ok: false, error: result.message });
         return;
       }
       ensureLaunches.current.set(`${cwd}\0${command}`, result.value.id);
-      // ensure is only useful if the new shell reports OSC 633 — otherwise it
-      // can never be matched or restarted. A non-cmd shell can still lack
-      // integration (misconfigured, exotic); wait for the signal, and if it
-      // never arrives kill the throwaway split and fail cleanly rather than
-      // half-run an untrackable command. typeCommandWhenPromptReady drops the
-      // command in the same case, so nothing executes.
+      // A non-cmd shell can still lack integration (misconfigured, exotic):
+      // wait for the signal, and if it never arrives kill the throwaway split
+      // and fail. typeCommandWhenPromptReady drops the command then too.
       const integrated = await waitForTerminalState(
         result.value.id,
         () => isPaneOscDriven(result.value.id),
@@ -2063,6 +2059,7 @@ export function useDorControl({
         ok: true,
         result: {
           status: 'created',
+          commandState: observedCommandState(true, result.value.id, command, cwd),
           surfaceId: result.value.id,
           command,
           cwd,
@@ -2073,9 +2070,9 @@ export function useDorControl({
     }
 
     if (detail.method === SURFACE_CONTROL_METHODS.send) {
-      const input = stringParam(params.input);
-      if (input === undefined) {
-        detail.respond({ ok: false, error: 'input is required' });
+      const parsed = validateInputEvents(params.events);
+      if (!parsed.ok) {
+        detail.respond({ ok: false, error: parsed.message });
         return;
       }
       const target = requireTerminalSurface(params.surface, detail);
@@ -2089,15 +2086,16 @@ export function useDorControl({
       // Input someone chose to send: an untouched shell it reaches is no longer
       // one a close may take without asking (docs/specs/layout.md → "Kill confirmation").
       markSessionTouched(target.id);
-      getPlatform().writePty(target.id, input, { paced: true });
-      detail.respond({
-        ok: true,
-        result: {
-          status: 'sent',
-          surfaceId: target.id,
-          inputCount: typeof params.inputCount === 'number' ? params.inputCount : 1,
-        },
-      });
+      const adapter = getPlatform();
+      if (!adapter.sendPtyInput) {
+        detail.respond({ ok: false, error: 'this platform cannot acknowledge PTY input delivery' });
+        return;
+      }
+      const events = encodeInputEvents(parsed.value, getTerminalInstance(target.id)?.modes?.applicationCursorKeysMode);
+      void adapter.sendPtyInput(target.id, events, detail.signal).then(
+        () => detail.respond({ ok: true, result: { status: 'sent', surfaceId: target.id, inputCount: events.length } }),
+        error => detail.respond({ ok: false, error: String(error?.message ?? error) }),
+      );
       return;
     }
 
@@ -2127,7 +2125,7 @@ export function useDorControl({
       const target = requireTerminalSurface(params.surface, detail);
       if (!target) return;
       const until = params.until;
-      if (until !== 'quiet' && until !== 'exit') {
+      if (until !== 'rest' && until !== 'exit') {
         detail.respond({ ok: false, error: `invalid await condition '${String(until)}'` });
         return;
       }
@@ -2181,11 +2179,11 @@ export function useDorControl({
       if (!target) return;
       const destination = moveDestinationParam(params.destination);
       if (!destination) {
-        detail.respond({ ok: false, error: 'Specify exactly one destination Workspace or --new' }); return;
+        detail.respond({ ok: false, error: 'Specify exactly one destination Workspace or --new-workspace' }); return;
       }
       try {
         const result = await moveSurface(target.id, {
-          destination, focus: booleanParam(params.focus),
+          destination, focus,
           dangerouslyDestroyIframePageState: booleanParam(params.dangerouslyDestroyIframePageState),
         });
         detail.respond({ ok: true, result });
@@ -2228,7 +2226,10 @@ export function useDorControl({
       return;
     }
 
-    if (detail.method === SURFACE_CONTROL_METHODS.iframe) {
+    // `dor iframe` and `dor webview`: one URL in a new browser pane, each
+    // refused before any pane opens where its renderer cannot show the page.
+    if (detail.method === SURFACE_CONTROL_METHODS.iframe || detail.method === SURFACE_CONTROL_METHODS.webview) {
+      const renderMode = detail.method === SURFACE_CONTROL_METHODS.iframe ? 'iframe' : 'webview';
       const raw = stringParam(params.url);
       if (!raw) {
         detail.respond({ ok: false, error: 'url is required' });
@@ -2242,10 +2243,15 @@ export function useDorControl({
         detail.respond({ ok: false, error: 'url must be an http:// or https:// URL' });
         return;
       }
-      // Refused here, where the caller can act on it, not in the pane.
-      const refusal = iframeRefusal(url);
+      // Refused here, where the caller can act on it, not in the pane, naming
+      // the command that shows it here.
+      const webviews = !!getPlatform().paneWebview;
+      const refusal = renderMode === 'iframe' ? iframeRefusal(url) : webviews ? null : 'this host has no webview panes';
       if (refusal) {
-        detail.respond({ ok: false, error: `${refusal} — open it with dor agent-browser open ${url}` });
+        const remedy = renderMode === 'iframe'
+          ? (webviews ? 'dor webview' : 'dor agent-browser open')
+          : (new URL(url).protocol === 'http:' ? 'dor iframe' : 'dor agent-browser open');
+        detail.respond({ ok: false, error: `${refusal} — open it with ${remedy} ${url}` });
         return;
       }
       const target = resolvePlacement(resolveVisibleSurface);
@@ -2255,12 +2261,11 @@ export function useDorControl({
       }
       const result = createContentSurface({
         minimized: booleanParam(params.minimized),
-        params: { surfaceType: 'browser', renderMode: 'iframe', url },
+        params: { surfaceType: 'browser', renderMode, url },
         reference: target.value,
-        preserveSource: !!detail.helperParentId,
+        preserveSource: !!detail.auxParentId,
         title: hostPathDisplay(url, true),
-        // `dor iframe` opens the embed in the background; caller keeps focus.
-        focusNeutral: true,
+        focusNeutral: !focus,
       });
       if (!result.ok) {
         detail.respond({ ok: false, error: result.message });
@@ -2308,6 +2313,9 @@ export function useDorControl({
       // own session in this Workspace, its first commands pinned to one cwd
       // and executable (docs/specs/dor-browser.md → Managed identity).
       const found = findBrowserSurface(provider, { key });
+      // A command that may bind and finds no Surface creates one after it runs:
+      // refuse its placement before the provider runs, not after.
+      if (!found && params.proposed !== undefined && refuseBrowserPlacement()) return;
       const foundParams = found ? lath.getMeta(found.id)?.params as { browserViewport?: unknown; renderMode?: unknown } | undefined : undefined;
       const binding = (found ? browserBindingFromParams(foundParams) : null)
         ?? browserReservations.current.resolve(provider, key, browserKeyScope(), params.proposed,
@@ -2455,7 +2463,7 @@ export function useDorControl({
             const changed = await browser.viewport(setting.width, setting.height, setting.dpr);
             if (!changed.ok) throw new Error(changed.error ?? 'Could not resize browser viewport');
           } else throw new Error('pane-sync requires a mounted screencast pane');
-          updateSurfaceParams(targetId, { browserViewport: setting });
+          lath.store.updateParams(targetId, { browserViewport: setting });
         }
         const measured = await browser.measure();
         if (!measured.ok && setting) throw new Error(measured.error ?? 'Could not measure browser viewport');
@@ -2467,7 +2475,7 @@ export function useDorControl({
           const stored = (lath.getMeta(targetId)?.params as { browserViewport?: unknown } | undefined)?.browserViewport;
           if (!isBrowserViewportSetting(stored) || stored.mode !== 'pane-sync') {
             if (controller) controller.adoptMeasuredViewport(measured.viewport);
-            else updateSurfaceParams(targetId, { browserViewport: viewportFromMeasurement(provider, isBrowserViewportSetting(stored) ? stored : undefined, measured.viewport) });
+            else lath.store.updateParams(targetId, { browserViewport: viewportFromMeasurement(provider, isBrowserViewportSetting(stored) ? stored : undefined, measured.viewport) });
           }
         }
         const stored = (lath.getMeta(targetId)?.params as { browserViewport?: unknown } | undefined)?.browserViewport;
@@ -2523,6 +2531,9 @@ export function useDorControl({
       // The command asks only after it succeeded, so the key's session exists
       // even when no viewer can attach below (a non-Chromium Playwright).
       if (key) browserReservations.current.confirm(provider, key);
+      const shown = self?.browserSessions(provider).includes(session)
+        || findBrowserSurface(provider, key !== undefined ? { key } : { nativeIdentity: session });
+      if (!shown && refuseBrowserPlacement()) return;
       const browser = browserHandle(provider, { session, cwd, binaryPath });
       if (!browser) {
         detail.respond({ ok: false, error: providerUnavailable(provider) });
@@ -2546,6 +2557,7 @@ export function useDorControl({
         return;
       }
       const result = ensureBrowserSurface({
+        focus,
         provider,
         key,
         session,
@@ -2557,7 +2569,7 @@ export function useDorControl({
         // agent-browser's is its session; every host answer names one.
         nativeIdentity: status.nativeIdentity ?? session,
         reference: () => resolvePlacement(resolveVisibleSurface),
-        preserveSource: !!detail.helperParentId,
+        preserveSource: !!detail.auxParentId,
       });
       if (!result.ok) {
         detail.respond({ ok: false, error: result.message });
@@ -2569,7 +2581,7 @@ export function useDorControl({
         if (observed.ok && observed.viewport && (!isBrowserViewportSetting(stored) || stored.mode !== 'pane-sync')) {
           const controller = getAgentBrowserSurfaceController(result.surfaceId);
           if (controller) controller.adoptMeasuredViewport(observed.viewport);
-          else updateSurfaceParams(result.surfaceId, { browserViewport: viewportFromMeasurement(provider, isBrowserViewportSetting(stored) ? stored : undefined, observed.viewport) });
+          else lath.store.updateParams(result.surfaceId, { browserViewport: viewportFromMeasurement(provider, isBrowserViewportSetting(stored) ? stored : undefined, observed.viewport) });
         }
       }
       // Bound: later commands for the key resolve to this Surface.
@@ -2599,9 +2611,6 @@ export function useDorControl({
       } catch {
         ports = [];
       }
-      // Group every TCP listener into one openable URL per distinct port
-      // (loopback-reachable bind wins localhost; otherwise the bound
-      // LAN/Tailnet address). Shared with the pane context menu's port list.
       const entries = listenerUrlsByPort(ports);
       if (entries.length === 0) {
         detail.respond({ ok: false, error: `surface '${target.id}' is not serving any port` });
@@ -2628,5 +2637,5 @@ export function useDorControl({
     detail.respond({ ok: false, error: unsupportedControlMethodMessage(detail.method) });
   }, [beginPreviewSwitch, browserKeyScope, buildDorSurfaces, buildDorSurfaceList, closeSurface, createContentSurface, createSplitSurface, ensureBrowserSurface, findBrowserSurface, findSurfaceIdRunningCommand, findSurfaceByParams, isTargetable, revealSurface, previewSlot, restoreInterruptedRun, restoreOnLatePrompt, supersedePreviews, isClosingWorkspace, requireAutomationSession, requireBrowserSurface, requireProvider, requireListedSurface, requireTerminalSurface, resolveListedSurface, resolveVisibleSurface, lath, nav, answeringWorkspaceId, workspaceScope]);
 
-  return { findSurfaceByParams, updateSurfaceParams, handleDorControl };
+  return { findSurfaceByParams, handleDorControl };
 }

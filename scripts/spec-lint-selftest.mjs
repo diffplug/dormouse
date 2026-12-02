@@ -93,6 +93,8 @@ const CASES = [
   ['check 13: a quoted heading that wraps onto the next line and does not exist', SOURCE, `\n// ${spec('layout.md')} -> "No Such\n// Heading"\n`],
   ['check 13: an unquoted citation of a heading that does not exist', SOURCE, `\n// ${spec('layout.md')} -> No Such Heading Here.\n`],
   ['check 13: a numbered section that does not exist', SOURCE, `\n// ${spec('mouse-and-clipboard.md')} §8.99\n`],
+  // Root DESIGN.md has this heading and hosted/DESIGN.md does not, so it goes red only when the directory is read.
+  ['check 13: a heading only the root file of that name has', SOURCE, `\n// ${['hosted', 'DESIGN.md'].join('/')} -> "Chrome Button"\n`],
   ['check 13: a citation of a spec that does not exist', SOURCE, `\n// ${spec('no-such-spec.md')} -> "Heading"\n`],
   ['check 13: an unbackticked citation of a missing spec, from a spec', SPEC, `\nSee ${spec('no-such-spec.md')} -> "Heading" for more.\n`],
   ['check 14: a rule stated in a rationale file', RATIONALE, '\n**Never plant rules here.**\n'],

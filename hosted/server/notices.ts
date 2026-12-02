@@ -85,7 +85,9 @@ export async function sendNotices(
     billing.db,
     `WITH due AS (
       SELECT n.id, COALESCE(next."toPriceId", s.price_id) AS "priceId", w.plan AS "withdrawalPlan", w."contractStartedAt", w."submittedAt",
-        k.plan AS "consentPlan", k."shownUsd", k."termsVersion", k."consentedAt"
+        k.plan AS "consentPlan", k."shownUsd", k."termsVersion", k."consentedAt",
+        -- A purchase's confirmation names its next renewal while one is due.
+        CASE WHEN n.kind = 'purchase' AND s.status = 'active' AND NOT s.cancel_at_period_end THEN s.period_end END AS "nextRenewal"
       FROM public.dormouse_billing_notices n
       LEFT JOIN pgstencil_billing.subscriptions s ON s.id = n."subscriptionId"
       LEFT JOIN public.dormouse_price_changes c ON c.id = n."priceChangeId"
@@ -134,7 +136,7 @@ export async function sendNotices(
       ORDER BY n."attemptedAt" NULLS FIRST, n."createdAt", n.id LIMIT $5
       FOR UPDATE OF n SKIP LOCKED)
     UPDATE public.dormouse_billing_notices n SET "attemptedAt" = $1 FROM due WHERE n.id = due.id
-    RETURNING n.id, n."userId", n.kind, n."renewsAt", due."priceId", n."priceChangeId",
+    RETURNING n.id, n."userId", n.kind, COALESCE(n."renewsAt", due."nextRenewal") AS "renewsAt", due."priceId", n."priceChangeId",
       n."withdrawalId", due."withdrawalPlan", due."contractStartedAt", due."submittedAt",
       due."consentPlan", due."shownUsd", due."termsVersion", due."consentedAt"`,
     [

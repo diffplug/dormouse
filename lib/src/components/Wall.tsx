@@ -1,12 +1,13 @@
 import { captureToolParams } from './wall/tool-transfer';
 import { isWorkspaceTransferPending } from '../lib/window-session-aggregator';
-import { TerminalContextContext, type TerminalContextOpenOptions, type TerminalContextState } from './wall/wall-context';
+import { TerminalContextContext, type ContextMode, type ContextView, type TerminalContextOpenOptions, type TerminalContextState } from './wall/wall-context';
 import { TERMINAL_CONTEXT_EXIT_MS } from './design';
 import { motionIsInstant } from '../lib/ui-geometry';
 import type { PortMode } from './wall/TerminalContextView';
 import type { PortUrlEntry } from './wall/port-url';
-import { beginPromotion, cancelPromotion, closeHelperParent, finishPromotion, getHelper, helperHasWork } from '../lib/helper-terminal';
-import { isHelperSession } from '../lib/terminal-store';
+import { beginPromotion, cancelPromotion, closeAuxParent, finishPromotion, getAux, auxHasWork } from '../lib/aux-terminal';
+import { isAuxSession } from '../lib/terminal-store';
+import { programSummary } from '../lib/program-status';
 import { useRef, useState, useEffect, useCallback, useMemo, useSyncExternalStore, lazy, Suspense, type ReactNode } from 'react';
 import { Baseboard } from './Baseboard';
 import { revealWorkspaceTab, workspaceTabElement } from './workspace-tab-elements';
@@ -19,10 +20,9 @@ import { registerClientCloser, type ClientCloseConsent } from '../remote/burrow/
 import { closeForClient } from './wall/close-for-client';
 import { isToolDirty } from './ToolDirtyIndicator';
 import { AgentBrowserScreenModalHost } from './AgentBrowserScreenModalHost';
-// Remote-host code (relay/WebSocket/enrollment + the window.dormouseBurrow
-// console hook) is loaded and mounted only when the embedding runtime opts in
-// via `enableBurrow` — see the mount below. Lazy so it stays out of the
-// website playground and vscode webview bundles, which never enable it.
+import { ToolImproveModalHost } from './wall/ToolImproveModal';
+// Lazy so the Burrow stack (relay/WebSocket/enrollment + the
+// window.dormouseBurrow console hook) loads only where `enableBurrow` is set.
 const RemotePairingModalHost = lazy(() =>
   import('../remote/burrow/RemotePairingModalHost').then((m) => ({
     default: m.RemotePairingModalHost,
@@ -32,9 +32,11 @@ import { getAgentBrowserScreenController } from './wall/agent-browser-screen';
 import { BROWSER_PROVIDER_GUI, hostBrowserProviders, hostSupportsBrowser, providerUnavailable } from './wall/browser-automation';
 import { preferredBrowserProvider } from './wall/BrowserProviderSwitch';
 import { parseRenderMode, renderModeFor, type BrowserAutomationProvider } from 'dor-lib-common/browser-providers';
-import { isToolRender, toolOriginOf } from '../lib/platform/tool-types';
-import { acquireAgentBrowserSurfaceController, closeBrowserSurface, requestBrowserRenderMode } from './wall/agent-browser-surface-controller';
+import { isToolRender, readToolLaunch, toolOriginOf } from '../lib/platform/tool-types';
+import { acquireAgentBrowserSurfaceController, closeBrowserSurface, getAgentBrowserSurfaceController, requestBrowserRenderMode } from './wall/agent-browser-surface-controller';
 import { KILL_CONFIRM_MS, KILL_SHAKE_MS, KillConfirmOverlay, randomKillChar, type ConfirmKill } from './KillConfirm';
+import { INTERRUPT_PRESSES, INTERRUPT_WINDOW_MS, InterruptChargeModal } from './InterruptCharge';
+import { stringParam } from './wall/dor-control-shared';
 import { StrayKeyModal } from './StrayKeyPrompt';
 import { resolvePaneElement } from './wall/resolve-pane-element';
 import { messageOf } from '../lib/errors';
@@ -53,9 +55,9 @@ import {
   getTerminalInstance,
   setTerminalUserTitle,
   UNNAMED_PANEL_TITLE,
+  writeUserInput,
 } from '../lib/terminal-registry';
 import {
-  buildAppTitleResolver,
   createTerminalPaneState,
   deriveSurfaceLabel,
 } from '../lib/terminal-state';
@@ -71,7 +73,7 @@ import { hasBrowser, hasTerminal } from 'dor/commands/types';
 import { compareSurfaceIds, maxSurfaceIdNumber } from 'dor/protocol';
 import { DEFAULT_WORKSPACE_ID, type WorkspaceId } from '../lib/session-types';
 import { clearWorkspaceSurfaces, setWorkspaceSurfaces } from '../lib/workspace-surfaces';
-import { nextTodoMember } from '../lib/workspace-union';
+import { nextTodoMember, type NextMemberKind } from '../lib/workspace-union';
 import { deriveDisplayedSurfaceLabel } from '../lib/session-label';
 import { getWorkspace, getWorkspacesSnapshot, setActiveWorkspace, subscribeToWorkspaces } from '../lib/workspace-store';
 import { awaitWallEmpty } from './wall/close-all';
@@ -103,7 +105,6 @@ import {
 import { usePreviewSlotPin } from './wall/preview-slot';
 import { browserSurfaceUrl, hostPathDisplay, iframeRefusal } from './wall/browser-url';
 import { WorkspaceSelectionOverlay } from './wall/WorkspaceSelectionOverlay';
-import { getAgentBrowserSurfaceController } from './wall/agent-browser-surface-controller';
 import { surfaceWorkspaceDrag } from './wall/surface-workspace-drag';
 import { LathHost } from './wall/LathHost';
 import {
@@ -128,6 +129,7 @@ import { useDevServerPortCorrelation } from './wall/use-dev-server-ports';
 import { useAlertDelivery } from './wall/use-alert-delivery';
 import { queueToolSpawn, restartSurfaceInPlace, toolRunCommand, useDorControl, waitForNewToolCommand } from './wall/use-dor-control';
 import { useWindowFocused } from './wall/use-window-focused';
+import { watchParkedFocus } from './wall/parked-focus';
 import { useEngagementFocus } from './wall/use-engagement-focus';
 import {
   DialogKeyboardContext,
@@ -196,6 +198,16 @@ function stageDefaultShell(id: string, cwd: string | undefined): void {
   if (defaults?.shell || cwd) setPendingShellOpts(id, { shell: defaults?.shell, args: defaults?.args, cwd });
 }
 
+/** Put a fresh terminal `newId` in `id`'s slot, atomically (no transient
+ *  add/remove), and tear `id` down as a kill does. */
+function replaceWithTerminal(lath: LathWallEngine, id: string, newId: string): void {
+  closeAuxParent(id);
+  void closeBrowserSurface(id, lath.getMeta(id)?.params);
+  lath.store.replaceLeaf(id, newId, terminalLeafMeta());
+  disposeSession(id);
+  clearLocalSurfaceActivity(id);
+}
+
 function ShellSpawnNotice({
   notice,
   paneElements,
@@ -252,10 +264,8 @@ export function Wall({
    */
   dialogHost?: ReactNode;
   /**
-   * Opt in to the Burrow (the "Pocket" pairing seam). Only the
-   * standalone desktop/sidecar runtime sets this; the website playground and
-   * vscode webview leave it off so the Burrow stack and its
-   * `window.dormouseBurrow` console hook never load there.
+   * Opt in to the Burrow (the "Pocket" pairing seam). The website playground
+   * leaves it off, so the Burrow stack never loads there.
    */
   enableBurrow?: boolean;
   /**
@@ -275,6 +285,11 @@ export function Wall({
   const activeRef = useRef(active);
   activeRef.current = active;
   const [terminalContext, setTerminalContext] = useState<TerminalContextState | null>(null);
+  const [contextView, setContextView] = useState<ContextView>({ mode: 'properties' });
+  /** The Tool whose improve modal is open. */
+  const [improving, setImproving] = useState<string | null>(null);
+  const closeImprove = useCallback(() => setImproving(null), []);
+  const focusRequests = useRef(0);
   const terminalContextRef = useRef(terminalContext);
   terminalContextRef.current = terminalContext;
   const contextLaunchGeneration = useRef(0);
@@ -304,17 +319,13 @@ export function Wall({
    *  trivial close: input to either of its capabilities is input to the Tool
    *  (docs/specs/dor-tool.md → The tool capability set). */
   const closeKindOf = (id: string): CloseKind => closeKind(id, lath.getMeta(id)?.params);
-  /** A blank shell may be replaced in place; one that owns a helper is not blank. */
-  const isReplaceableShell = (id: string): boolean => closeKindOf(id) === 'trivial' && !getHelper(id);
-  const restoredLathLayoutRef = useRef(restoredLathLayout);
+  /** A blank shell may be replaced in place; one that owns an aux terminal is not blank. */
+  const isReplaceableShell = (id: string): boolean => closeKindOf(id) === 'trivial' && !getAux(id);
   // One reference-counted lease per open dialog: overlapping dialogs each hold
   // their own, so the one closing cannot release the other's suppression.
   const dialogKeyboardActiveRef = useRef(false);
   const dialogsClosedRef = useRef<() => void>(() => {});
   const [acquireDialogKeyboard] = useState(() => createDialogKeyboardCoordinator(dialogKeyboardActiveRef, () => dialogsClosedRef.current()));
-
-  // Consumed once by the Lath seed effect to restore existing sessions
-  const initialPaneIdsRef = useRef(initialPaneIds);
 
   // Mutable maps shared via context — consumers must call bumpVersion() after
   // any mutation so that dependent effects/components re-run.
@@ -357,6 +368,11 @@ export function Wall({
 
   // UI state
   const [confirmKill, setConfirmKill] = useState<ConfirmKill | null>(null);
+  // Presses of the interrupt gesture on the selected pane (docs/specs/layout.md
+  // -> "Interrupt gesture"). The ref leads the state, as the stray key's does.
+  const [interruptCount, setInterruptCountState] = useState(0);
+  const interruptCountRef = useRef(0);
+  const interruptLapseRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // The key that raised the stray-key prompt. The ref leads the state so the
   // next key of the same burst already finds the prompt up.
   const [strayKey, setStrayKey] = useState<string | null>(null);
@@ -372,7 +388,6 @@ export function Wall({
   const [renamingPaneId, setRenamingPaneId] = useState<string | null>(null);
   // Runtime Doors carry id + token only; the restored rows' metadata goes into the
   // store via the seed effect below.
-  const initialDoorsRef = useRef(initialDoors);
   const [doors, setDoors] = useState<DooredItem[]>(
     () => (initialDoors ?? []).map((door) => ({ id: door.id, token: door.token })),
   );
@@ -454,7 +469,16 @@ export function Wall({
     if (!confirmKill && shakeTimerRef.current) clearTimeout(shakeTimerRef.current);
   }, [confirmKill]);
 
+  /** Each press restarts the window; the charge lapses with it. */
+  const setInterruptCount = useCallback((count: number) => {
+    interruptCountRef.current = count;
+    setInterruptCountState(count);
+    if (interruptLapseRef.current) clearTimeout(interruptLapseRef.current);
+    interruptLapseRef.current = count ? setTimeout(() => setInterruptCount(0), INTERRUPT_WINDOW_MS) : null;
+  }, []);
+
   useEffect(() => () => {
+    if (interruptLapseRef.current) clearTimeout(interruptLapseRef.current);
     if (shakeTimerRef.current) clearTimeout(shakeTimerRef.current);
     if (confirmTimerRef.current) clearTimeout(confirmTimerRef.current);
     if (shellSpawnNoticeTimerRef.current) clearTimeout(shellSpawnNoticeTimerRef.current);
@@ -485,9 +509,13 @@ export function Wall({
   useEffect(() => { onEventRef.current?.({ type: 'selectionChange', id: selectedId, kind: selectedType }); }, [selectedId, selectedType]);
   // The prompt answers for the selection and mode it was raised in; a click
   // elsewhere, a mode change, or a kill prompt takes it down.
-  useEffect(dismissStrayKey, [dismissStrayKey, mode, selectedId, selectedType, active, confirmKill]);
+  // So does an interrupt charge.
+  useEffect(() => {
+    dismissStrayKey();
+    setInterruptCount(0);
+  }, [dismissStrayKey, setInterruptCount, mode, selectedId, selectedType, active, confirmKill]);
 
-  // --- Helpers ---
+  // --- Aux terminals ---
 
   /** Zoom belongs to the focused passthrough pane (docs/specs/layout.md → "Zoom"),
    *  so every focus transition off its owner starts the return to the tiled layout.
@@ -509,7 +537,6 @@ export function Wall({
     setSelectedType('pane');
   }, [releaseZoomExcept]);
 
-  /** Select a door in the baseboard */
   const selectDoor = useCallback((id: string) => {
     if (doorKillReturnRef.current?.id !== id) doorKillReturnRef.current = null;
     releaseZoomExcept();
@@ -547,19 +574,11 @@ export function Wall({
       && !getWorkspacesSnapshot().workspaces.some(workspace => workspace.id === selectedIdRef.current)) returnToPane();
   }), [returnToPane]);
 
-  /** Drop a Door chip from the baseboard. */
   const removeDoor = useCallback((id: string) => {
     const nextDoors = doorsRef.current.filter(d => d.id !== id);
     doorsRef.current = nextDoors;
     setDoors(nextDoors);
   }, []);
-
-  // The shared tail of both reattach paths (click-reattach + drag-out): drop the Door
-  // chip from the baseboard and select the now-restored pane.
-  const removeDoorAndSelect = useCallback((id: string) => {
-    removeDoor(id);
-    selectPane(id);
-  }, [removeDoor, selectPane]);
 
   // Swap two panes' surfaces (Cmd-Arrow): swap leaf identities — meta and registry
   // entries follow ids, so there is no companion title swap.
@@ -598,33 +617,40 @@ export function Wall({
     return reason;
   }, [effectiveWorkspaceId, showShellSpawnNotice]);
 
-  /** Why the helper's running work (or a failed inspection) blocks closing its
+  /** A dirty Tool's consent just before its document goes, and nothing changed
+   *  while asking (`docs/specs/dor-tool.md` -> Closing unsaved Tools). */
+  const consentDocumentGone = useCallback(async (id: string, params: unknown): Promise<boolean> => (
+    await confirmToolEditorsClose([id]) && !transferRefusal(id) && lath.getMeta(id)?.params === params
+  ), [lath, transferRefusal]);
+
+  /** Why the aux terminal's running work (or a failed inspection) blocks closing its
    *  source, or null when the source may close
    *  (docs/specs/terminal-context.md → Promotion and source closure). */
-  const helperRefusal = useCallback(async (id: string): Promise<string | null> => {
-    let helper = getHelper(id);
-    while (helper) {
+  const auxRefusal = useCallback(async (id: string): Promise<string | null> => {
+    let aux = getAux(id);
+    while (aux) {
       let warning: string | null = null;
       try {
-        if (await helperHasWork(helper)) warning = 'Helper has running work. Stop it in the helper, then close this terminal again.';
+        if (await auxHasWork(aux)) warning = 'The aux terminal has running work. Stop it there, then close this terminal again.';
       } catch (error) {
-        warning = `Could not inspect helper processes: ${messageOf(error)}`;
+        warning = `Could not inspect aux terminal processes: ${messageOf(error)}`;
       }
       // A reset or promotion can finish while host inspection is pending; the
       // replacement is inspected in turn.
-      if (getHelper(id) === helper) return warning;
-      helper = getHelper(id);
+      if (getAux(id) === aux) return warning;
+      aux = getAux(id);
     }
     return null;
   }, []);
 
-  /** Reveal a source whose closure its helper refused, with the reason. */
+  /** Reveal a source whose closure its aux terminal refused, with the reason. */
   const revealRefusal = useCallback((id: string, warning: string) => {
     const door = doorsRef.current.find(item => item.id === id);
     // Command mode, as `requestKill`'s own Door path: the overlay takes focus.
     if (door) handleReattachRef.current(door, { enterPassthrough: false });
     setConfirmKill(null);
     setTerminalContext({ id, warning });
+    setContextView({ mode: 'aux' });
   }, []);
 
   /** Selection after the selected Surface is killed: in command mode, the next
@@ -646,16 +672,16 @@ export function Wall({
     // DOM (and any iframe document still running inside it) with it.
     lath.store.forgetLeaf(id);
     // Dispose the session/registry entry — this stops the PTY and makes a
-    // still-armed typeCommandWhenPromptReady exit via its `!registry.has(id)`
+    // still-armed typeCommandWhenPromptReady exit via its registry-entry
     // check, so a late OSC signal can't type the command into a dead surface.
     disposeSession(id);
     clearLocalSurfaceActivity(id);
     fireEvent({ type: 'kill', id });
   }, [fireEvent, lath]);
 
-  /** Tear a Surface down after its helper guard. */
+  /** Tear a Surface down after its aux terminal guard. */
   const killPaneImmediately = useCallback((id: string): void => {
-    closeHelperParent(id);
+    closeAuxParent(id);
     setTerminalContext(current => current?.id === id ? null : current);
     // A second kill for a pane already mid-fade is a no-op (idempotent) — it must
     // not re-fire the event, re-dispose, or schedule a second removal.
@@ -705,7 +731,7 @@ export function Wall({
     fireEvent({ type: 'kill', id });
   }, [fireEvent, removeDoor, selectAfterKill, disposeDetached, lath, nav]);
 
-  /** This Wall's own pending Surfaces and helpers. */
+  /** This Wall's own pending Surfaces and aux terminals. */
   const ownPendingKill = (kill: PendingKill): boolean => isOwnPendingKill(kill, effectiveWorkspaceId);
 
   /** Make a close that would ask a pending kill instead (set below, once
@@ -719,7 +745,7 @@ export function Wall({
   const pushSurfaceRecordRef = useRef<(id: string) => void>(() => {});
 
   /**
-   * A permanent Surface closure checks helper work before teardown
+   * A permanent Surface closure checks aux terminal work before teardown
    * (`docs/specs/terminal-context.md` → "Promotion and source closure"), then a
    * dirty Tool's consent (`docs/specs/dor-tool.md` → Closing unsaved Tools): a
    * gesture passes `ask`, a Workspace close the ids it already asked about, and
@@ -736,7 +762,7 @@ export function Wall({
     if (pendingSurfaceCloses.current.has(id)) return 'This terminal is already closing';
     pendingSurfaceCloses.current.add(id);
     try {
-      const refused = await helperRefusal(id);
+      const refused = await auxRefusal(id);
       if (refused) { revealRefusal(id, refused); return refused; }
       if (isToolDirty(id, lath.getMeta(id)?.params)
         && !(editors === 'ask' ? await confirmToolEditorsClose([id]) : editors.includes(id))) return UNSAVED_TOOL_REFUSAL;
@@ -753,7 +779,7 @@ export function Wall({
       if (doorKillReturnRef.current?.id === id) doorKillReturnRef.current = null;
       pendingSurfaceCloses.current.delete(id);
     }
-  }, [killPaneImmediately, helperRefusal, revealRefusal, lath, transferRefusal]);
+  }, [killPaneImmediately, auxRefusal, revealRefusal, lath, transferRefusal]);
   const closeSurfaceRef = useRef(closeSurface);
   closeSurfaceRef.current = closeSurface;
 
@@ -763,8 +789,8 @@ export function Wall({
       gone: () => lath.getMeta(id) === undefined,
       isTerminal: () => surfaceKindFromParams(lath.getMeta(id)?.params) === 'terminal',
       transferRefusal: () => transferRefusal(id),
-      helperRefusal: async () => {
-        const refused = await helperRefusal(id);
+      auxRefusal: async () => {
+        const refused = await auxRefusal(id);
         if (refused) revealRefusal(id, refused);
         return refused;
       },
@@ -774,13 +800,13 @@ export function Wall({
       save: () => saveToolEditor(id),
       close: (discard, stillRefused) => closeSurface(id, discard ? [id] : [], stillRefused),
     });
-  }, [closeSurface, helperRefusal, lath, revealRefusal, transferRefusal]);
+  }, [closeSurface, auxRefusal, lath, revealRefusal, transferRefusal]);
 
   /**
    * The kill gesture on a Surface, from the header, the keyboard, or a Door: a
    * close that would not confirm (`closeKindOf`) runs at once, a Door's in
    * place; one that would goes pending under Labs delayed kill, else stages the
-   * confirm overlay (a Door reattaching first). A source whose helper has
+   * confirm overlay (a Door reattaching first). A source whose aux terminal has
    * running work is revealed with the reason instead, and nothing is staged.
    */
   const requestKill = useCallback((id: string) => {
@@ -800,19 +826,19 @@ export function Wall({
         else handleReattachRef.current(door, { enterPassthrough: false, afterRestore: 'confirm-kill' });
         return;
       }
-      // The helper inspection below can outlive the Surface (an exit, a `dor
+      // The aux terminal inspection below can outlive the Surface (an exit, a `dor
       // kill`); a confirm overlay for a gone pane would never clear itself.
       if (!nav.hasPane(id) || lath.isDying(id)) return;
       doorKillReturnRef.current = null;
-      // `ask`: a Tool that turns dirty during the helper check prompts rather
+      // `ask`: a Tool that turns dirty during the aux terminal check prompts rather
       // than refusing a gesture in silence.
       if (closeKindOf(id) !== 'confirm') { void closeSurface(id, 'ask'); return; }
       if (isDelayedKillEnabled()) { pendKillRef.current(id); return; }
       setConfirmKill({ id, char: randomKillChar() });
     };
-    if (!getHelper(id)) { stage(); return; }
-    void helperRefusal(id).then(refused => (refused ? revealRefusal(id, refused) : stage()));
-  }, [closeSurface, helperRefusal, revealRefusal, lath, nav, transferRefusal]);
+    if (!getAux(id)) { stage(); return; }
+    void auxRefusal(id).then(refused => (refused ? revealRefusal(id, refused) : stage()));
+  }, [closeSurface, auxRefusal, revealRefusal, lath, nav, transferRefusal]);
 
   const acceptKill = useCallback(() => {
     const ck = confirmKillRef.current;
@@ -832,15 +858,38 @@ export function Wall({
   /** Enter passthrough on the given panel. This only moves focus there: the
    *  human gestures acknowledge at their own handlers, and spawns, reveals, and
    *  embeds focusing themselves never do. */
-  const enterPassthrough = useCallback((id: string) => {
+  const enterPassthrough = useCallback((id: string, { focus = true }: { focus?: boolean } = {}) => {
     // Passthrough takes the keys a staged kill prompt waits for.
     setConfirmKill(null);
     selectPane(id);
     modeRef.current = 'passthrough';
     setMode('passthrough');
-    // Defer focus so it happens after the mousedown/click event finishes.
-    requestAnimationFrame(() => focusSession(id, true));
+    // Defer focus so it happens after the mousedown/click event finishes. A
+    // pane that lost passthrough in that frame must not take focus back: the
+    // focus it took would be adopted as a selection, and two panes entered in
+    // one frame would trade it forever.
+    if (focus) requestAnimationFrame(() => {
+      if (modeRef.current === 'passthrough' && selectedIdRef.current === id) focusSession(id, true);
+    });
   }, [selectPane]);
+
+  /** Put a Door on the Baseboard at `index` (clamped), selecting it in command
+   *  mode when asked. */
+  const insertDoorAt = useCallback((index: number, item: DooredItem, select: boolean) => {
+    const insertAt = Math.min(index, doorsRef.current.length);
+    const nextDoors = [
+      ...doorsRef.current.slice(0, insertAt),
+      item,
+      ...doorsRef.current.slice(insertAt),
+    ];
+    doorsRef.current = nextDoors;
+    setDoors(nextDoors);
+    if (select) {
+      modeRef.current = 'command';
+      setMode('command');
+      selectDoor(item.id);
+    }
+  }, [selectDoor]);
 
   /** Minimize a pane: detach the leaf (capturing its restore token) and add a Door.
    *
@@ -864,46 +913,12 @@ export function Wall({
     // The runtime Door is identity + the core restore payload only
     // (docs/specs/tiling-engine.md → "Restore tokens"); its metadata stays in the
     // store, and the persisted row is materialized from there at save time.
-    const door: DooredItem = { id, token };
-
-    const nextDoors = [...doorsRef.current, door];
-    doorsRef.current = nextDoors;
-    setDoors(nextDoors);
-
     // Keep the minimized session selected as a door so the user can track where it went.
     // A focus-neutral creation (`dor ensure --minimize`) opts out: it must leave the
     // caller's mode and selection untouched (see createSplitSurface's focusNeutral).
-    if (opts?.select !== false) {
-      modeRef.current = 'command';
-      setMode('command');
-      selectDoor(id);
-    }
-  }, [selectDoor, lath]);
+    insertDoorAt(doorsRef.current.length, { id, token }, opts?.select !== false);
+  }, [insertDoorAt, lath]);
 
-  /** Put a Door on the Baseboard at `index` (clamped), selecting it in command
-   *  mode when asked. */
-  const insertDoorAt = useCallback((index: number, item: DooredItem, select: boolean) => {
-    const insertAt = Math.min(index, doorsRef.current.length);
-    const nextDoors = [
-      ...doorsRef.current.slice(0, insertAt),
-      item,
-      ...doorsRef.current.slice(insertAt),
-    ];
-    doorsRef.current = nextDoors;
-    setDoors(nextDoors);
-    if (select) {
-      modeRef.current = 'command';
-      setMode('command');
-      selectDoor(item.id);
-    }
-  }, [selectDoor]);
-
-  const addMinimizedSplitDoor = useCallback((referenceId: string, item: DooredItem, select: boolean) => {
-    const index = doorsRef.current.findIndex((door) => door.id === referenceId);
-    insertDoorAt(index >= 0 ? index + 1 : doorsRef.current.length, item, select);
-  }, [insertDoorAt]);
-
-  /** Leave passthrough for command mode. */
   const enterCommandMode = useCallback(() => {
     // Giving keyboard focus back to the Wall ends zoom even though command-mode
     // selection remains on the pane.
@@ -912,6 +927,8 @@ export function Wall({
     setMode('command');
     const id = selectedIdRef.current;
     if (id) focusSession(id, false);
+    // Leaving a context terminal keeps the keyboard on its context's controls.
+    document.activeElement?.closest<HTMLElement>('[data-terminal-context]')?.focus({ preventScroll: true });
   }, [releaseZoomExcept]);
 
   // --- Lath seed + auto-spawn ---
@@ -930,22 +947,17 @@ export function Wall({
     // Door rows ride along so their meta lands in the store, which owns it from here
     // — the runtime `doors` state keeps only id + token.
     const { paneIds, fresh } = lath.seed(
-      restoredLathLayoutRef.current,
-      initialPaneIdsRef.current,
+      restoredLathLayout,
+      initialPaneIds,
       mintSurfaceId,
-      initialDoorsRef.current,
+      initialDoors,
     );
     // The page's own counter mints past every id this Wall boots with, as a
     // restore seeds it; a no-op once a host pool hands out the ids.
-    seedSurfaceIds(maxSurfaceIdNumber([...paneIds, ...(initialDoorsRef.current ?? []).map(door => door.id)]));
+    seedSurfaceIds(maxSurfaceIdNumber([...paneIds, ...(initialDoors ?? []).map(door => door.id)]));
     // Prime default-shell opts for the fresh path's generated ids (a no-op for
     // already-restored ids).
-    if (fresh) {
-      const defaults = getDefaultShellOpts();
-      if (defaults?.shell) {
-        for (const id of paneIds) setPendingShellOpts(id, { shell: defaults.shell, args: defaults.args });
-      }
-    }
+    if (fresh) for (const id of paneIds) stageDefaultShell(id, undefined);
     setSelectedId(paneIds[0] ?? null);
     lastPaneIdRef.current = paneIds[0] ?? null;
     // Announce the seeded panes and prime the diff set so the store subscription
@@ -1097,9 +1109,6 @@ export function Wall({
     doors,
     doorsRef,
     ownsSurface,
-    selectedIdRef,
-    selectedTypeRef,
-    activeRef,
     workspaceId,
   });
 
@@ -1133,11 +1142,11 @@ export function Wall({
 
   /**
    * Close every Surface in this Workspace, each through the same coordinator a
-   * manual close uses (helper guard → kill), in order. Resolves null once the
+   * manual close uses (aux terminal guard → kill), in order. Resolves null once the
    * Wall is empty and safe to unmount, or the first refusal's message with the
    * Workspace left open — Surfaces ahead of the refusing one already closed — and
    * the strip then reveals it so the refusal is visible. Callers refuse running
-   * helper work before this starts, so that partial close takes a refusal that
+   * aux terminal work before this starts, so that partial close takes a refusal that
    * arises mid-walk.
    */
   const closeAll = useCallback(async (editors: readonly string[] = []): Promise<string | null> => {
@@ -1159,7 +1168,7 @@ export function Wall({
       for (const id of pending) {
         attempted.add(id);
         // Re-checked per iteration: an earlier closure can take a Surface with it
-        // (a helper's source, a replaced leaf).
+        // (an aux terminal's source, a replaced leaf).
         if (!ownsSurface(id)) continue;
         const refusal = await closeSurfaceRef.current(id, editors);
         if (refusal) {
@@ -1195,7 +1204,6 @@ export function Wall({
   const restoreFromToken = useCallback((id: string, meta: LeafMeta, token: RestoreToken | undefined) => {
     // Restore through the core token (the real payload): exact tier when the
     // captured context survives, else neighbor, else fallback beside a live ref.
-    // The enter hint (from the token's edge) is derived inside `restoreLeaf`.
     const sel = selectedIdRef.current;
     const fallbackRef = sel && selectedTypeRef.current === 'pane' && lath.store.has(sel)
       ? sel
@@ -1225,7 +1233,8 @@ export function Wall({
       if (selected) selectPane(item.id);
       return;
     }
-    removeDoorAndSelect(item.id);
+    removeDoor(item.id);
+    selectPane(item.id);
     if (passthrough) {
       enterPassthrough(item.id);
     } else {
@@ -1238,10 +1247,7 @@ export function Wall({
         if (afterRestore === 'confirm-kill') {
           setConfirmKill({ id: item.id, char: randomKillChar() });
         } else if (typeof afterRestore === 'object' && afterRestore.type === 'replace-terminal') {
-          // Atomic identity swap in place — no transient add/remove.
-          closeHelperParent(item.id);
-          lath.store.replaceLeaf(item.id, afterRestore.newId, terminalLeafMeta());
-          disposeSession(item.id);
+          replaceWithTerminal(lath, item.id, afterRestore.newId);
           selectPane(afterRestore.newId);
           if (afterRestore.announce) {
             showShellSpawnNotice(afterRestore.newId, `Switched to ${afterRestore.shellName}`);
@@ -1249,7 +1255,7 @@ export function Wall({
         }
       });
     }
-  }, [selectPane, removeDoor, removeDoorAndSelect, restoreFromToken, enterPassthrough, showShellSpawnNotice, lath, nav]);
+  }, [selectPane, removeDoor, restoreFromToken, enterPassthrough, showShellSpawnNotice, lath, nav]);
   const handleReattachRef = useRef(handleReattach);
   handleReattachRef.current = handleReattach;
 
@@ -1316,7 +1322,7 @@ export function Wall({
         if (focus) enterPassthrough(id);
       },
       finalize: () => {
-        closeHelperParent(id);
+        closeAuxParent(id);
         disposeDetached(id);
       },
     });
@@ -1334,8 +1340,8 @@ export function Wall({
    *  enters passthrough in place; a minimized one reattaches on the same terms
    *  as clicking its Door chip, except that a reveal moves focus without
    *  acknowledging — `dor` reveals too, and an agent showing a pane is not the
-   *  human answering it. This is deliberately unlike `dor agent-browser`, whose
-   *  agent-initiated control path remains focus-neutral.
+   *  human answering it. `dor` browser commands reveal focus-neutrally unless
+   *  given `--focus`.
    *
    *  `focusNeutral` is a reveal nobody asked to look at — a preview slot
    *  (`docs/specs/dor-tool.md` -> Preview slot): a Door reattaches, but mode,
@@ -1368,7 +1374,6 @@ export function Wall({
     const zoomedId = lath.store.getSnapshot().zoomedId;
     const terminalStates = getTerminalPaneStateSnapshot();
     const activityStates = getActivitySnapshot();
-    const appTitleForPane = buildAppTitleResolver(terminalStates, activityStates);
 
     const sources = [
       ...panels.map((panel) => ({ id: panel.id, params: panel.params, title: panel.title, minimized: false })),
@@ -1391,7 +1396,7 @@ export function Wall({
       const activity = activityStates.get(source.id);
       const shellActivity = terminalBacked ? state.activity : null;
       const title = terminalBacked
-        ? deriveSurfaceLabel(state, appTitleForPane, source.title ?? source.id)
+        ? deriveSurfaceLabel(state, source.title ?? source.id)
         : (source.title ?? source.id);
       const view: DorSurfaceView = source.minimized
         ? 'minimized'
@@ -1415,6 +1420,7 @@ export function Wall({
         ringing: activity?.status === 'ALERT_RINGING',
         todo: activity?.todo === true,
         awaited: activity?.awaited === true,
+        program: activity ? programSummary(activity.records, activity.phase, activity.progress) : null,
         ...(isPreviewSlotParams(source.params) ? { preview: true } : {}),
         ...toolListIdentity(source.params),
       };
@@ -1455,10 +1461,9 @@ export function Wall({
      *  tool` passes a tool leaf, which is a shell-hosted PTY exactly like a
      *  terminal but renders both capabilities. */
     leafMeta?: LeafMeta;
-    // `dor ensure` and `dor split -- <command>` must never move focus: the split
-    // is created in the background, leaving the caller's selection, mode, and DOM
-    // focus intact. Under Lath every add is inherently background (nothing
-    // re-parents or activates).
+    // Leave the caller's selection, mode, and DOM focus intact: the split is
+    // created in the background. `dor` passes it unless given `--focus`. Under
+    // Lath every add is inherently background (nothing re-parents or activates).
     focusNeutral?: boolean;
     /** Create the leaf but stage no shell and spawn no PTY. `dor tool` uses it
      *  for a pane awaiting approval: nothing from the repo may run until a human
@@ -1514,8 +1519,13 @@ export function Wall({
       stageDefaultShell(newId, inheritedCwd);
     }
 
+    const edge = edgeForDorDirection(direction);
+    const splitEvent = () => onEventRef.current?.({
+      type: 'split',
+      direction: direction === 'left' || direction === 'right' ? 'horizontal' : 'vertical',
+      source: 'dor',
+    });
     if (referenceDoor) {
-      const edge = edgeForDorDirection(direction);
       // The Door's restore token, which a visible leaf is laid out from as its
       // reattach would be.
       const token: RestoreToken = {
@@ -1527,11 +1537,6 @@ export function Wall({
         index: direction === 'left' || direction === 'up' ? 0 : 1,
         fingerprint: null,
       };
-      const splitEvent = () => onEventRef.current?.({
-        type: 'split',
-        direction: direction === 'left' || direction === 'right' ? 'horizontal' : 'vertical',
-        source: 'dor',
-      });
       if (visible) {
         restoreFromToken(newId, leafMeta ?? terminalLeafMeta(), token);
         settleAddSelection(!!focusNeutral, false, newId);
@@ -1543,29 +1548,22 @@ export function Wall({
       // its meta directly, keeping the store the authority for EVERY Door
       // (docs/specs/tiling-engine.md → "Parked leaves").
       lath.store.addDoor(newId, leafMeta ?? terminalLeafMeta());
-      addMinimizedSplitDoor(referenceId, { id: newId, token }, !focusNeutral);
+      insertDoorAt(doorsRef.current.indexOf(referenceDoor) + 1, { id: newId, token }, !focusNeutral);
       splitEvent();
       return { ok: true, value: { id: newId, minimized: true } };
     }
 
-    // The split is inherently background: `dor split` (not focus-neutral) selects
-    // the new pane — in passthrough mode selection carries DOM focus, so the user
-    // types straight into it; `dor split -- <command>` and `dor ensure`
-    // (focus-neutral) leave selection put.
-    const edge = edgeForDorDirection(direction);
+    // The caller supplies focus intent independently of the initial command.
+    // In passthrough mode selection also carries DOM focus.
     lath.store.addLeaf(newId, leafMeta ?? terminalLeafMeta(), { refId: referenceId, edge });
     const selectedNew = settleAddSelection(!!focusNeutral, false, newId);
-    onEventRef.current?.({
-      type: 'split',
-      direction: direction === 'left' || direction === 'right' ? 'horizontal' : 'vertical',
-      source: 'dor',
-    });
+    splitEvent();
     if (minimized) {
       if (!deferTerminal) getOrCreateTerminal(newId);
       minimizePane(newId, { select: selectedNew });
     }
     return { ok: true, value: { id: newId, minimized } };
-  }, [addMinimizedSplitDoor, minimizePane, restoreFromToken, lath, settleAddSelection, nav, transferRefusal]);
+  }, [insertDoorAt, minimizePane, restoreFromToken, lath, settleAddSelection, nav, transferRefusal]);
 
   /**
    * Create a non-terminal content surface (iframe, agent-browser) next to a
@@ -1679,8 +1677,7 @@ export function Wall({
       const shellName = detail.name?.trim() || 'terminal';
 
       if (shouldReplaceUntouched) {
-        lath.store.replaceLeaf(selectedPaneId!, newId, terminalLeafMeta());
-        disposeSession(selectedPaneId!);
+        replaceWithTerminal(lath, selectedPaneId!, newId);
         selectPane(newId);
         if (detail.announce) {
           showShellSpawnNotice(newId, `Switched to ${shellName}`);
@@ -1704,7 +1701,6 @@ export function Wall({
       // Split beside the selected pane when it's a live pane, else `null` lets the
       // store fall back to the last leaf via autoEdge (its null-position behavior).
       const edge = selectedPaneVisible ? lath.store.autoEdgeFor(selectedPaneId!) : null;
-      // The enter hint is derived inside `addLeaf` from the edge it commits.
       lath.store.addLeaf(newId, terminalLeafMeta(), edge ? { refId: selectedPaneId!, edge } : null);
       // A host New Terminal action is an interactive spawn: put the user straight
       // into the new shell. Replacement paths above preserve their existing mode.
@@ -1725,7 +1721,7 @@ export function Wall({
   useToolReaper({ lath, doors, doorsRef, active, paused: toolsPaused });
 
   const previewSlot = usePreviewSlotPin(lath);
-  const { findSurfaceByParams, updateSurfaceParams, handleDorControl } = useDorControl({
+  const { findSurfaceByParams, handleDorControl } = useDorControl({
     lath,
     nav,
     doorsRef,
@@ -1751,7 +1747,7 @@ export function Wall({
   const resolveToolApproval = useCallback(async (id: string, choice: 'upstream' | 'folder' | 'decline' | 'retry') => {
     const meta = lath.getMeta(id);
     const initialPending = toolPendingFromParams(meta?.params);
-    if (!initialPending || closingWorkspaceRef.current || isWorkspaceTransferPending(effectiveWorkspaceId)) return;
+    if (!initialPending || toolsPaused()) return;
     let pending = initialPending;
     if (choice === 'decline') {
       // Closing writes no denial and does not revoke an already saved grant.
@@ -1760,8 +1756,7 @@ export function Wall({
     }
     if (toolApprovalsInFlightRef.current.has(id)) return;
     toolApprovalsInFlightRef.current.add(id);
-    const isCurrent = () => !closingWorkspaceRef.current
-      && !isWorkspaceTransferPending(effectiveWorkspaceId)
+    const isCurrent = () => !toolsPaused()
       && toolPendingFromParams(lath.getMeta(id)?.params) === pending
       && !lath.isDying(id) && !isClosingSurface(id);
     const showFailure = (message: string) => {
@@ -1812,9 +1807,9 @@ export function Wall({
         const key = namespacedToolKey(resolved.name, resolved.key);
         const match = !pending.fresh && key ? findSurfaceByParams(candidate => matchesToolKey(candidate, resolved.scope, key)) : null;
         if (match) {
-          // A helper refusal retains the pending pane and never restarts the match.
+          // An aux terminal's refusal retains the pending pane and never restarts the match.
           if (await closeSurface(id)) return;
-          if (closingWorkspaceRef.current || isWorkspaceTransferPending(effectiveWorkspaceId)
+          if (toolsPaused()
             || !lath.getMeta(match.id) || lath.isDying(match.id) || isClosingSurface(match.id)) return;
           const state = getTerminalPaneState(match.id);
           const rehydrated = rehydrateTool(lath, match.id);
@@ -1841,6 +1836,8 @@ export function Wall({
           ...(key ? { toolKey: key } : {}),
           ...(resolved.target !== undefined ? { toolTarget: resolved.target } : {}),
           toolOrigin: toolOriginOf(resolved),
+          // Only a `dor tool` caller's launch waits on approval.
+          toolLaunch: readToolLaunch({ cwd, args: pending.args }),
         });
         // Hand the leaf its command only now. The approval marker stays in place
         // until after this write, so TerminalPanel cannot consume default options
@@ -1870,7 +1867,7 @@ export function Wall({
     } finally {
       toolApprovalsInFlightRef.current.delete(id);
     }
-  }, [lath, closeSurface, minimizePane, effectiveWorkspaceId, findSurfaceByParams, revealSurface, showShellSpawnNotice]);
+  }, [lath, closeSurface, minimizePane, toolsPaused, findSurfaceByParams, revealSurface, showShellSpawnNotice]);
 
   // --- Workspace handle ---
 
@@ -1882,9 +1879,9 @@ export function Wall({
     focusSession(id, focused && modeRef.current === 'passthrough');
   }, [nav]);
 
-  /** What a tab's TODO pill enters next. A selected Workspace tab is no
-   *  member, so the search starts from the top. */
-  const nextTodo = () => nextTodoMember(memberSurfaceIds(), selectedIdRef.current, getActivitySnapshot());
+  /** What a tab's TODO pill or blocked mark enters next. A selected Workspace
+   *  tab is no member, so the search starts from the top. */
+  const nextOf = (kind: NextMemberKind) => nextTodoMember(memberSurfaceIds(), selectedIdRef.current, getActivitySnapshot(), kind);
 
   // The methods close over current state, so they are rebuilt each render and
   // assigned INTO one stable object: the registry holds that object, so a
@@ -1918,7 +1915,7 @@ export function Wall({
       const meta = lath.getMeta(id);
       if (!ownsSurface(id) || !meta) throw new Error('The Surface is no longer in this Workspace');
       if (closingWorkspaceRef.current || lath.isDying(id) || isClosingSurface(id)) throw new Error('The Surface is closing');
-      if (getHelper(id)?.promoting) throw new Error('Wait for helper promotion before moving this Surface');
+      if (getAux(id)?.promoting) throw new Error('Wait for aux terminal promotion before moving this Surface');
       if (isToolDirty(id, meta.params)) throw new Error('Save or discard Tool edits before moving this Surface');
       captureToolParams(lath, [id]);
       if ((meta.params?.launchSession && !meta.params?.session) || getAgentBrowserSurfaceController(id)?.snapshot().phase === 'launching') throw new Error('Wait for the browser to connect before moving this Surface');
@@ -1929,7 +1926,7 @@ export function Wall({
       if (surfaceKindFromParams(params) === 'browser') delete params.key;
       return {
         meta: { ...meta, params },
-        iframe: isIframeSurface(id), terminal: surfaceHasTerminal(id),
+        iframe: isIframeSurface(id),
         depart: () => {
           const rollback = captureMoveRollback();
           movingSurfaceRef.current = true;
@@ -1968,7 +1965,6 @@ export function Wall({
       if (acknowledge) wallActionsRef.current.onFocusPane(id);
       else enterPassthrough(id);
     },
-    showMoveNotice: (id, text) => showShellSpawnNotice(id, text, 8000),
     revealRefusal,
     showNotice: (text, id = livePaneId()) => {
       if (id) showShellSpawnNotice(id, text);
@@ -1979,6 +1975,7 @@ export function Wall({
 
     surfaceIds: memberSurfaceIds,
     ownsSurface,
+    surfaceMeta: (id) => lath.getMeta(id),
     iframeSurfaceIds,
     browserSessions,
     // A shell whose Session has not spawned yet has nothing to lose.
@@ -1991,15 +1988,15 @@ export function Wall({
     },
     enterCommandMode,
     selectWorkspaceTab: () => { enterCommandMode(); selectWorkspace(effectiveWorkspaceId); },
-    enterNextTodo: () => {
-      const next = nextTodo();
+    enterNextMember: (kind) => {
+      const next = nextOf(kind);
       // Exactly the gesture a click on it is — a pane body's or a Door's — so
       // it acknowledges as that click does (`docs/specs/alert.md` -> Engagement).
       if (next !== null) wallActionsRef.current.onFocusPane(next);
       return next;
     },
-    peekNextTodo: () => {
-      const next = nextTodo();
+    peekNextMember: (kind) => {
+      const next = nextOf(kind);
       if (next === null) return null;
       const meta = lath.getMeta(next);
       return meta ? deriveDisplayedSurfaceLabel(surfaceKindFromParams(meta.params), next, persistedPanelTitle(meta.title)) : null;
@@ -2068,16 +2065,17 @@ export function Wall({
     direction: 'right' | 'below',
     splitDirection: 'horizontal' | 'vertical',
     source: 'keyboard' | 'mouse' = 'mouse',
+    /** Where its shell starts; by default the reference pane's directory. */
+    cwd?: string,
   ) => {
     if (transferRefusal(id ?? selectedIdRef.current ?? undefined)) return;
     const newId = mintSurfaceId();
     const ref = id && nav.hasPane(id) ? id : null;
     // Carry the currently selected shell into every manual split.
-    stageDefaultShell(newId, ref ? getInheritableCwd(ref) : undefined);
+    stageDefaultShell(newId, cwd ?? (ref ? getInheritableCwd(ref) : undefined));
     const panes = lath.listPanes();
     const refId = ref ?? (panes.length > 0 ? panes[panes.length - 1].id : null);
     const edge: Edge = direction === 'right' ? 'right' : 'bottom';
-    // The enter hint is derived inside `addLeaf` from the edge it commits.
     lath.store.addLeaf(newId, terminalLeafMeta(), refId ? { refId, edge } : null);
     // Manual split is an intent to use the new terminal: select it, enter
     // passthrough, and defer DOM focus through the shared focus path.
@@ -2085,18 +2083,34 @@ export function Wall({
     onEventRef.current?.({ type: 'split', direction: splitDirection, source });
   }, [enterPassthrough, lath, nav, transferRefusal]);
 
-  /** An inline rename or the last dialog closing drops DOM focus on `<body>`,
-   *  where passthrough keys reach nothing; the selected pane's terminal takes
-   *  it back, unless the gesture that closed it focused something else. */
+  /** DOM focus left on `<body>`, where passthrough keys reach nothing: the
+   *  selected pane's terminal takes it back, unless something else already
+   *  holds focus or a dialog holds the keyboard. */
+  const returnPassthroughFocus = useCallback(() => {
+    const active = document.activeElement;
+    if (modeRef.current !== 'passthrough' || !activeRef.current || dialogKeyboardActiveRef.current) return;
+    if (active && active !== document.body) return;
+    focusSelected(true);
+  }, [focusSelected]);
+
+  /** An inline rename or the last dialog closing drops DOM focus on `<body>`;
+   *  a frame later, once the gesture that closed it has focused whatever it
+   *  meant to, the terminal takes it back. */
   const refocusPassthroughTerminal = useCallback(() => {
     if (modeRef.current !== 'passthrough') return;
-    requestAnimationFrame(() => {
-      const active = document.activeElement;
-      if (!activeRef.current || (active && active !== document.body)) return;
-      focusSelected(true);
-    });
-  }, [focusSelected]);
+    requestAnimationFrame(returnPassthroughFocus);
+  }, [returnPassthroughFocus]);
   dialogsClosedRef.current = refocusPassthroughTerminal;
+
+  // A page in a parked leaf or a hidden Workspace can still focus itself and take
+  // every key; the visible Wall takes the keyboard back while either exists, with
+  // no frame's wait, during which typed keys would reach `<body>` and be lost.
+  const hasParked = useSyncExternalStore(lath.store.subscribe, () => lath.store.getSnapshot().parked.size > 0);
+  const hasHiddenWorkspace = useSyncExternalStore(subscribeToWorkspaces, () => getWorkspacesSnapshot().workspaces.length > 1);
+  useEffect(() => {
+    if (!active || !(hasParked || hasHiddenWorkspace)) return;
+    return watchParkedFocus((id) => lath.store.getSnapshot().parked.has(id), returnPassthroughFocus);
+  }, [active, hasParked, hasHiddenWorkspace, lath, returnPassthroughFocus]);
 
   // --- Wall actions (for tab buttons) ---
 
@@ -2138,14 +2152,12 @@ export function Wall({
       lath.store.setZoomed(unzoom ? null : id);
     },
     onClickPanel: (id: string) => {
-      setConfirmKill(null);
       enterPassthrough(id);
       acknowledgeSession(id);
     },
     onEnterPanel: (id: string) => {
       // A parked (minimized) page can still take focus; it is no pane to enter.
       if (!nav.hasPane(id)) return;
-      setConfirmKill(null);
       enterPassthrough(id);
     },
     onFrameLeader: enterCommandMode,
@@ -2213,8 +2225,7 @@ export function Wall({
         const url = browserUrlFromParams(params);
         const toolProvider = parseRenderMode(mode).provider;
         if (!url || (toolProvider && !hostSupportsBrowser(toolProvider))) return;
-        // Consent just before the document goes; any change while asking abandons the swap.
-        if (!await confirmToolEditorsClose([id]) || transferRefusal(id) || lath.getMeta(id)?.params !== params) return;
+        if (!await consentDocumentGone(id, params)) return;
         closeBrowserSurface(id, params);
         // The Tool's browser launches itself, in the Tool's own session.
         lath.store.updateParams(id, toolProvider
@@ -2223,15 +2234,23 @@ export function Wall({
         return;
       }
 
+      // Any other renderer → the native webview, at the page on screen.
+      if (mode === 'webview') {
+        const url = browserSurfaceUrl(shownUrl ?? '');
+        if (currentRenderMode === 'webview' || !url || !getPlatform().paneWebview) return;
+        swapBrowserRenderer(id, params, { surfaceType: 'browser', renderMode: 'webview', url });
+        selectPane(id);
+        return;
+      }
+
       // agent-browser → iframe: frame the active tab's URL; the swap closes
       // the now-unneeded headless browser. Webview-only.
       if (currentRenderMode !== 'iframe' && mode === 'iframe') {
-        const url = shownUrl;
-        if (!url) {
+        if (!shownUrl) {
           console.warn(`[dormouse] cannot swap surface '${id}' to iframe: no URL observed yet`);
           return;
         }
-        swapBrowserRenderer(id, params, { surfaceType: 'browser', renderMode: 'iframe', url });
+        swapBrowserRenderer(id, params, { surfaceType: 'browser', renderMode: 'iframe', url: shownUrl });
         selectPane(id);
         return;
       }
@@ -2246,18 +2265,12 @@ export function Wall({
       const provider = parseRenderMode(mode).provider;
       const currentProvider = parseRenderMode(currentRenderMode).provider;
       if (currentRenderMode !== null && provider !== null && provider !== currentProvider) {
-        const chromeUrl = getAgentBrowserScreenController(id)?.chrome().url;
-        const rawUrl = (typeof chromeUrl === 'string' && chromeUrl)
-          || (browserUrlFromParams(params) ?? '');
+        const rawUrl = shownUrl ?? '';
         // The swap is the second sink params.url reaches: IframePanel refuses a
         // non-http(s) source but still holds it, and this path would hand it to
         // a real Chromium tab — which `dor agent-browser open` refuses at the CLI
         // (`normalizeConcreteOpenUrl`). Same guard, so both sinks agree.
         const cwd = typeof params?.cwd === 'string' ? params.cwd : undefined;
-        // `browserSurfaceUrl('')` is already null (normalizeNavUrl returns ''
-        // for empty input), so one branch covers both dead ends — and warning
-        // matches the ab-* -> iframe branch above, whose own no-URL refusal is
-        // the only other silent outcome of this action.
         const url = browserSurfaceUrl(rawUrl);
         if (!url) {
           const why = rawUrl ? `'${rawUrl}' is not an http(s) URL` : 'no URL observed yet';
@@ -2283,18 +2296,21 @@ export function Wall({
       }
     },
     onOpenBrowserPane: (id, url) => {
-      // A new-tab request from the iframe shim → a new browser pane split next
-      // to the source (docs/specs/dor-browser.md → "Iframe Shim"): an iframe,
-      // or the remembered provider's screencast for a page the iframe would refuse.
+      // A new-tab request from the iframe shim or a pane webview → a new
+      // browser pane split next to the source (docs/specs/dor-browser.md →
+      // "Iframe Shim"): a pane webview where the host has them; else an
+      // iframe, or, for a page the iframe would refuse, the remembered
+      // provider's screencast.
       const reference = buildDorSurfaces().find((s) => s.id === id);
       if (!reference) return;
-      const providers = iframeRefusal(url) ? hostBrowserProviders() : [];
+      const webview = !!getPlatform().paneWebview;
+      const providers = !webview && iframeRefusal(url) !== null ? hostBrowserProviders() : [];
       createContentSurface({
         minimized: false,
         // A launch that fails takes its pane with it.
         params: providers.length
           ? { surfaceType: 'browser', renderMode: renderModeFor(preferredBrowserProvider(providers), 'screencast'), url, launchFallback: 'close' satisfies LaunchFallback }
-          : { surfaceType: 'browser', renderMode: 'iframe', url },
+          : { surfaceType: 'browser', renderMode: webview ? 'webview' : 'iframe', url },
         reference,
         title: hostPathDisplay(url, true),
       });
@@ -2356,7 +2372,7 @@ export function Wall({
     const cancelledLaunch = () => new DOMException('Browser launch cancelled', 'AbortError');
     const provider = parseRenderMode(mode).provider;
     // Keep the persisted agent-browser suffix from before multiple providers.
-    const key = `${id}:${entry.port}:${provider === 'agent-browser' ? 'agent' : provider ?? 'iframe'}`;
+    const key = `${id}:${entry.port}:${provider === 'agent-browser' ? 'agent' : provider ?? mode}`;
     // Requests for one target run one at a time: a second waits for the first,
     // then reuses what it placed.
     const pending = contextPortLaunches.current.get(key);
@@ -2380,8 +2396,11 @@ export function Wall({
       const existing = findSurfaceByParams(params => (params as { contextPortKey?: unknown } | undefined)?.contextPortKey === key);
       if (existing) {
         revealSurface(existing.id);
-        if (mode !== 'iframe') requestBrowserRenderMode(existing.id, lath.getMeta(existing.id)?.params ?? {}, mode, { url: entry.url });
-        else updateSurfaceParams(existing.id, { url: entry.url });
+        const chrome = getAgentBrowserScreenController(existing.id)?.chromeActions;
+        if (provider) requestBrowserRenderMode(existing.id, lath.getMeta(existing.id)?.params ?? {}, mode, { url: entry.url });
+        // An undriven renderer navigates through its chrome where mounted, as its URL bar does.
+        else if (chrome) chrome.navigate(entry.url);
+        else lath.store.updateParams(existing.id, { url: entry.url });
         return;
       }
       if (provider && !hostSupportsBrowser(provider)) throw new Error(providerUnavailable(provider));
@@ -2410,7 +2429,7 @@ export function Wall({
     try { await operation; dismiss(); } finally {
       if (contextPortLaunches.current.get(key) === launch) contextPortLaunches.current.delete(key);
     }
-  }, [buildDorSurfaces, findSurfaceByParams, createContentSurface, enterPassthrough, revealSurface, updateSurfaceParams, lath, nav, cancelContextPortLaunches]);
+  }, [buildDorSurfaces, findSurfaceByParams, createContentSurface, enterPassthrough, revealSurface, lath, nav, cancelContextPortLaunches]);
   breakToolRef.current = async (id: string) => {
     if (transferRefusal(id)) return;
     // docs/specs/dor-tool.md -> Run end: the Tool becomes the plain
@@ -2419,8 +2438,7 @@ export function Wall({
     // host has it — as an ordinary browser Surface beside it.
     const params = lath.getMeta(id)?.params;
     if (!isToolParams(params) || toolFace(params) === 'pending-approval') return;
-    // Consent just before the document goes; any change while asking abandons the Break.
-    if (!await confirmToolEditorsClose([id]) || transferRefusal(id) || lath.getMeta(id)?.params !== params) return;
+    if (!await consentDocumentGone(id, params)) return;
     // Only an http(s) page reopens, as a swap judges it; a transient or error
     // page on screen falls back to the Tool's own URL.
     const shownUrl = browserSurfaceUrl(getAgentBrowserScreenController(id)?.chrome().url ?? '') ?? browserUrlFromParams(params);
@@ -2444,10 +2462,55 @@ export function Wall({
     if (created.ok) enterPassthrough(created.value.id);
   };
 
+  /** The interrupt gesture, charged (docs/specs/layout.md -> "Interrupt gesture"). */
+  const interruptSurface = async (id: string) => {
+    if (transferRefusal(id) || !nav.hasPane(id) || lath.isDying(id)) return;
+    const params = lath.getMeta(id)?.params;
+    if (surfaceKindFromParams(params) === 'browser') {
+      // A new Surface takes the slot (I10); the page records as its close would.
+      if (closeKindOf(id) === 'reopenable') pushSurfaceRecordRef.current(id);
+      const newId = mintSurfaceId();
+      stageDefaultShell(newId, stringParam(lath.getMeta(id)?.params?.cwd));
+      replaceWithTerminal(lath, id, newId);
+      enterPassthrough(newId);
+      return;
+    }
+    if (isToolParams(params)) {
+      if (!await consentDocumentGone(id, params)) return;
+      if (terminalContextRef.current?.id === id) setTerminalContext(null);
+      endToolDesignation(lath, id);
+    }
+    // Unheld, so a Tool's run ends as at the user's own Ctrl+C.
+    writeUserInput(id, '\x03');
+    enterPassthrough(id);
+  };
+  const pressInterrupt = (id: string) => {
+    const count = interruptCountRef.current + 1;
+    setInterruptCount(count < INTERRUPT_PRESSES ? count : 0);
+    if (count >= INTERRUPT_PRESSES) void interruptSurface(id);
+  };
+
   const contextActions = useMemo(() => ({
     id: contextSourceId,
     mounted: terminalContext,
-    open: (id: string, options?: TerminalContextOpenOptions) => { if (toolPendingFromParams(lath.getMeta(id)?.params) || isHelperSession(id) || isClosingSurface(id) || lath.isDying(id)) return; cancelContextPortLaunches(); setTerminalContext({ id, ...options }); },
+    mode: contextView.mode,
+    focusRequest: contextView.focusRequest,
+    setMode: (mode: ContextMode, focusTerminal = false) => setContextView(view => view.mode === mode && !focusTerminal ? view : { mode, focusRequest: focusTerminal ? ++focusRequests.current : undefined }),
+    terminalFocused: () => {
+      const id = terminalContextRef.current?.id;
+      // The source keeps no focus while its context holds the keyboard.
+      if (id && modeRef.current !== 'passthrough') enterPassthrough(id, { focus: false });
+    },
+    open: (id: string, options?: TerminalContextOpenOptions) => {
+      const params = lath.getMeta(id)?.params;
+      const { mode = 'properties', focusTerminal, ...rest } = options ?? {};
+      // A browser Surface's context has properties only.
+      if (toolPendingFromParams(params) || isAuxSession(id) || isClosingSurface(id) || lath.isDying(id) || (mode === 'aux' && !hasTerminal(surfaceKindFromParams(params)))) return;
+      cancelContextPortLaunches();
+      setTerminalContext({ id, ...rest });
+      setContextView({ mode, focusRequest: focusTerminal ? ++focusRequests.current : undefined });
+      fireEvent({ type: 'contextOpen', id, mode });
+    },
     close: () => {
       cancelContextPortLaunches();
       const instant = motionIsInstant();
@@ -2459,28 +2522,26 @@ export function Wall({
     },
     promote: async (id: string) => {
       if (isClosingSurface(id)) throw new Error('This terminal is closing');
-      if (!getHelper(id) || !nav.hasPane(id)) throw new Error('Helper cannot be placed beside this terminal');
-      const helper = await beginPromotion(id);
-      const placed = lath.store.addLeaf(helper.id, terminalLeafMeta(), { refId: id, edge: lath.store.autoEdgeFor(id) });
+      if (!getAux(id) || !nav.hasPane(id)) throw new Error('Aux terminal cannot be placed beside this terminal');
+      const aux = await beginPromotion(id);
+      const placed = lath.store.addLeaf(aux.id, terminalLeafMeta(), { refId: id, edge: lath.store.autoEdgeFor(id) });
       if (!placed.ok) {
         await cancelPromotion(id);
         throw new Error('Could not split the source pane');
       }
       finishPromotion(id);
       setTerminalContext(null);
-      enterPassthrough(helper.id);
+      enterPassthrough(aux.id);
     },
     openPort: openContextPort,
-  }), [contextSourceId, terminalContext, lath, nav, enterPassthrough, openContextPort, cancelContextPortLaunches]);
+    improve: setImproving,
+  }), [contextSourceId, terminalContext, contextView, lath, nav, enterPassthrough, openContextPort, cancelContextPortLaunches, fireEvent]);
 
   const wallActionsRef = useRef(wallActions);
   wallActionsRef.current = wallActions;
 
-  // Engine-directed writes for the pane props contract (docs/specs/tiling-engine.md
-  // → "Pane props contract"): route a pane/header's title / params writes to the
-  // engine's per-leaf metadata. Memoized so the sink handed to panels via context
-  // keeps a stable identity. The render-swap param writes in Wall.tsx above
-  // route through the same engine.
+  // The pane props contract's write sink: a pane or header's title and params
+  // writes (docs/specs/tiling-engine.md → "Pane props contract").
   const paneWrite = useMemo<PaneWriteActions>(() => ({
     setTitle: (id, title) => lath.store.setTitle(id, title),
     updateParams: (id, patch) => lath.store.updateParams(id, patch),
@@ -2507,9 +2568,13 @@ export function Wall({
     enterPassthrough,
     enterCommandMode,
     minimizePane,
-    openTerminalContext: (id, origin) => contextActions.open(id, { origin }),
+    // `!` means to type in the terminal: it takes the keyboard.
+    openTerminalContext: (id, { mode, origin }) => contextActions.open(id, { origin, mode, keyboard: true, focusTerminal: mode === 'aux' }),
     requestKill,
     reopenClosed: () => { void reopenClosed({ gesture: true }); },
+    pressInterrupt,
+    // Every key reaches this, passthrough included: no update unless charged.
+    clearInterrupt: () => { if (interruptCountRef.current) setInterruptCount(0); },
     acceptKill,
     rejectKill,
     strayKeyRef,
@@ -2542,11 +2607,6 @@ export function Wall({
   // and drop"). LathHost owns the gesture and hit-testing; the Wall owns the op
   // commit + selection policy. ---
 
-  // A pane drag crossed its threshold: move selection onto the dragged pane (covers
-  // "dragging while a door is selected moves selection onto the dragged pane").
-  // `selectPane` is idempotent, so no pre-check is needed — a plain header press already
-  // selected it, and re-selecting is a no-op. Passed to LathHost's `onDragStart` directly.
-
   // Drop of a pane onto a hit-tested target: commit the move (command mode unchanged),
   // then select it. A center-drop swap mirrors the Cmd-Arrow swap's `move` event so
   // tutorial/event consumers behave identically.
@@ -2557,12 +2617,6 @@ export function Wall({
     selectPane(id);
   }, [lath, fireEvent, selectPane]);
 
-  // Drop of a pane onto the baseboard zone: minimize it (captures the token + selects
-  // the door, exactly like the header minimize button).
-  const onProposeMinimize = useCallback((id: string) => {
-    minimizePane(id);
-  }, [minimizePane]);
-
   // A Door received a press in the baseboard — hand its item + press point to LathHost,
   // which starts an inactive external drag and applies the threshold.
   const onDoorDragStart = useCallback((item: DooredItem, press: { clientX: number; clientY: number }) => {
@@ -2572,7 +2626,7 @@ export function Wall({
   // Drop of a dragged-out Door: `null` (sub-threshold press, cancel, or no candidate)
   // clears the transient drag and leaves the Door where it is; a target reattaches the
   // surface at the hit-tested position. The token is NOT consulted — the user chose the
-  // spot. The enter hint (from the target edge) is derived inside `insertLeaf`.
+  // spot.
   const onExternalDrop = useCallback((target: DropTarget | null) => {
     const dd = doorDrag;
     setDoorDrag(null);
@@ -2584,8 +2638,9 @@ export function Wall({
     const meta = lath.getMeta(item.id) ?? terminalLeafMeta();
     const r = lath.store.insertLeaf(item.id, meta, target);
     if (!r.ok) return; // insert failed (unexpected) → the Door stays put
-    removeDoorAndSelect(item.id);
-  }, [doorDrag, lath, removeDoorAndSelect]);
+    removeDoor(item.id);
+    selectPane(item.id);
+  }, [doorDrag, lath, removeDoor, selectPane]);
 
   // --- Render ---
 
@@ -2615,12 +2670,12 @@ export function Wall({
                   onLeafFocused={onLeafFocused}
                   onDragStart={selectPane}
                   onProposeMove={onProposeMove}
-                  onProposeMinimize={onProposeMinimize}
+                  onProposeMinimize={minimizePane}
                   externalDrag={doorDrag ? { id: doorDrag.item.id, startX: doorDrag.startX, startY: doorDrag.startY } : null}
                   onExternalDrop={onExternalDrop}
                   workspaceDrag={workspaceId !== undefined ? surfaceWorkspaceDrag : undefined}
                 />
-                <WorkspaceSelectionOverlay lathStore={lath.store} subscribeLathFrames={lath.subscribeFrames} selectedId={terminalContext?.id ?? selectedId} selectedType={terminalContext ? 'pane' : selectedType} mode={mode} active={active} contextHelper={lath.contextHelper} />
+                <WorkspaceSelectionOverlay lathStore={lath.store} subscribeLathFrames={lath.subscribeFrames} selectedId={terminalContext?.id ?? selectedId} selectedType={terminalContext ? 'pane' : selectedType} mode={mode} active={active} contextPanel={lath.contextPanel} />
               </div>
             </div>
 
@@ -2642,6 +2697,14 @@ export function Wall({
                 confirmKill={confirmKill}
                 paneElements={paneElements}
                 onCancel={() => rejectKill()}
+              />
+            )}
+
+            {active && interruptCount > 0 && selectedId && (
+              <InterruptChargeModal
+                count={interruptCount}
+                kind={surfaceKindFromParams(lath.getMeta(selectedId)?.params)}
+                targetElement={resolvePaneElement(paneElements.get(selectedId))}
               />
             )}
 
@@ -2673,6 +2736,8 @@ export function Wall({
                 <ExternalLinkModalHost />
                 <ToolEditorCloseModalHost />
                 <AgentBrowserScreenModalHost />
+                {improving && <ToolImproveModalHost id={improving} lath={lath} onClose={closeImprove}
+                  onOpenTerminal={directory => { closeImprove(); addSplitPanel(improving, 'right', 'horizontal', 'mouse', directory); }} />}
                 {enableBurrow ? (
                   <Suspense fallback={null}>
                     <RemotePairingModalHost />

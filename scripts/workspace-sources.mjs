@@ -4,6 +4,8 @@
 // `tsconfig.workspace-sources.json` — so it never reads a `dist` that is stale
 // or missing. `scripts/workspace-sources.test.mjs` fails on a config that
 // resolves them some other way, or on a package with `exports` missing here.
+// `dor-tools/` is exempt: it builds with nothing from outside itself, so its
+// packages read each other as a `dist` that a `prebuild` there builds by name.
 //
 // What emits a `dist` of its own or runs in plain Node — the packages' `tsc`
 // builds, the `dor` CLI bundle, `relay`, each package's `node --test` suite, and
@@ -20,8 +22,9 @@ export const WORKSPACE_SOURCES = {
   'dormouse-lib': 'lib/src',
   dor: 'dor/src',
   'dor-lib-common': 'dor-lib-common/src',
-  'dor-tools-builtin': 'dor-tools-builtin/src',
-  'dor-tools-lib': 'dor-tools-lib/src',
+  '@dor-tools/suite': 'dor-tools/suite/src',
+  '@dor-tools/api': 'dor-tools/api/src',
+  '@dor-tools/scaffold': 'dor-tools/scaffold/src',
   'remote-lib-common': 'remote-lib-common/src',
 };
 

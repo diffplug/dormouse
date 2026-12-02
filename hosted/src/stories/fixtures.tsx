@@ -1,3 +1,12 @@
+/**
+ * Hosted stories render `HostedPage`, the rendering seam (`App.tsx` owns the
+ * state and handlers and passes them through), in `HostedFrame`, inside lib's
+ * shared Storybook. Snapshot them from the repo root with
+ * `pnpm --filter dormouse-lib test:argos ../hosted/src/stories`. The
+ * walkthroughs in `docs/stories/` render stories inline, which runs no `play`:
+ * one whose pictured state comes from its `play` needs `autoplay` there, unless
+ * it is an `inline: false` story, which plays in its own frame.
+ */
 import { useRef, useState } from "react";
 import { HostedPage, type HostedPageProps } from "../HostedPage";
 import { HostedFrame } from "./HostedFrame";
@@ -11,7 +20,7 @@ export const SESSION: Session = {
   session: { createdAt: "2026-10-21T12:00:00Z", expiresAt: "2026-10-22T12:00:00Z" },
 };
 export const COMPUTERS: Computer[] = [
-  { burrowId: "studio01-workstation", label: "studio (Dormouse)", enrolledAt: "2026-10-20T12:00:00Z" },
+  { burrowId: "studio01-workstation", label: "studio", enrolledAt: "2026-10-20T12:00:00Z" },
   { burrowId: "laptop02-notebook", label: null, enrolledAt: "2026-10-21T12:00:00Z" },
 ];
 export const PASSKEYS: Passkey[] = [
@@ -69,7 +78,7 @@ function HostedStory({ phone, light, ...args }: HostedStoryArgs) {
     sendCode={idle} noteContinued={nothing} social={idle}
     {...args}
     email={email} code={code} enterCode={enterCode}
-    setEmail={setEmail} setCode={setCode} setEnterCode={setEnterCode} turnOffDialog={turnOffDialog}
+    setEmail={setEmail} setCode={setCode} haveCode={() => setEnterCode(true)} turnOffDialog={turnOffDialog}
     changeEmail={() => { setEnterCode(false); setCode(""); }}
   /></HostedFrame>;
 }

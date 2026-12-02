@@ -26,7 +26,7 @@ const meta: Meta<typeof DoorStory> = {
   component: DoorStory,
   args: {
     title: 'build-server',
-    status: 'WATCHING_DISABLED',
+    status: 'IDLE',
     // Stories draw the static treatment; the arrival burst is frozen out by
     // `cfg.alert.ringingPaused` under Argos anyway.
     episode: null,
@@ -38,9 +38,11 @@ const meta: Meta<typeof DoorStory> = {
     title: { control: 'text' },
     // Only the latched ring reaches the Door; every other status draws the same
     // plain pill (`docs/specs/alert.md` -> Door).
-    status: { control: 'radio', options: ['WATCHING_DISABLED', 'ALERT_RINGING'] },
+    status: { control: 'radio', options: ['IDLE', 'ALERT_RINGING'] },
     todo: { control: 'boolean' },
     speechState: { control: 'radio', options: [undefined, 'speaking', 'spoken'] },
+    phase: { control: 'radio', options: [null, 'working', 'blocked'] },
+    blockedKind: { control: 'radio', options: [null, 'permission', 'question', 'auth'] },
     width: { control: 'number' },
     reducedMotion: { control: 'boolean' },
   },
@@ -71,3 +73,19 @@ export const DirtyTool: Story = {
 
 /** The Workspace's preview slot minimized: its label marked as the slot (`docs/specs/layout.md` -> Pane header), italic per `PREVIEW_LABEL_CLASS`. */
 export const PreviewSlot: Story = { args: { title: 'README.md', preview: true } };
+
+/** Program status after the title (`docs/specs/alert.md` -> UI Contract). */
+export const Working: Story = { args: { title: 'claude', phase: 'working' } };
+export const Blocked: Story = { args: { title: 'claude', phase: 'blocked', blockedKind: 'permission' } };
+/** A TODO from an earlier turn stands while the program waits on the user, but
+ *  only the octagon shows: the pill returns once the block ends
+ *  (`docs/specs/alert.md` → UI Contract). */
+export const BlockedOverTodo: Story = { args: { title: 'claude', phase: 'blocked', blockedKind: 'permission', todo: true } };
+export const LongTitleBlockedRinging: Story = {
+  args: {
+    title: 'my-extremely-long-running-background-process-with-a-very-descriptive-name',
+    phase: 'blocked',
+    todo: true,
+    status: 'ALERT_RINGING',
+  },
+};

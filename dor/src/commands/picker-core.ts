@@ -47,7 +47,8 @@ export function openPickerScreen(terminal: PickerTerminal, onKeys: (keys: Key[])
   let previousLines: readonly string[] = [];
   let previousSize = '';
   terminal.write(ENTER_SCREEN);
-  const stop = terminal.listen(chunk => onKeys(parseKeys(chunk)), onResize);
+  const parse = keyParser();
+  const stop = terminal.listen(chunk => onKeys(parse(chunk)), onResize);
   return {
     paint(lines, columns, rows, cursorColumn) {
       // Frames that change nothing visible stay silent, and real updates leave
@@ -164,57 +165,100 @@ const CONTROL_KEYS: Record<string, Key['kind']> = {
 const PASTE_START = `${CSI}200~`;
 const PASTE_END = `${CSI}201~`;
 
-/** Raw terminal input, one chunk at a time, as picker keys. A lone ESC ending
- *  a chunk is Escape; unknown sequences are dropped. Rows and columns of a
- *  click are 0-based. */
-export function parseKeys(chunk: string): Key[] {
-  const keys: Key[] = [];
-  let i = 0;
-  while (i < chunk.length) {
-    if (chunk.startsWith(PASTE_START, i)) {
-      const end = chunk.indexOf(PASTE_END, i);
-      const stop = end < 0 ? chunk.length : end;
-      keys.push({ kind: 'text', text: stripControls(chunk.slice(i + PASTE_START.length, stop).replace(/[\r\n\t]+/g, ' ')) });
-      i = end < 0 ? chunk.length : end + PASTE_END.length;
-      continue;
-    }
-    const char = chunk[i];
-    if (char === ESC) {
-      const mouse = /^\x1b\[<(\d+);(\d+);(\d+)([Mm])/.exec(chunk.slice(i));
-      if (mouse) {
-        const [whole, button, column, row, kind] = mouse;
-        const code = Number(button);
-        if (code === 64) keys.push({ kind: 'up' });
-        else if (code === 65) keys.push({ kind: 'down' });
-        else if (code === 0 && kind === 'M') keys.push({ kind: 'click', row: Number(row) - 1, column: Number(column) - 1 });
-        i += whole.length;
-        continue;
-      }
-      const sequence = /^\x1b(?:\[([0-9;]*)([A-Za-z~])|O([A-Za-z]))/.exec(chunk.slice(i));
-      if (sequence) {
-        const final = sequence[3] ?? (sequence[2] === '~' ? `${sequence[1].split(';')[0]}~` : sequence[2]);
-        const kind = CSI_KEYS[final];
-        if (kind) keys.push({ kind } as Key);
-        i += sequence[0].length;
-        continue;
-      }
-      if (i === chunk.length - 1) keys.push({ kind: 'cancel' });
-      // Alt+key: drop the ESC and its key.
-      i += 2;
-      continue;
-    }
-    const control = CONTROL_KEYS[char];
-    if (control) { keys.push({ kind: control } as Key); i++; continue; }
-    const codePoint = chunk.codePointAt(i)!;
-    const text = String.fromCodePoint(codePoint);
-    if (stripControls(text) === text) {
-      const last = keys[keys.length - 1];
-      if (last?.kind === 'text') last.text += text;
-      else keys.push({ kind: 'text', text });
-    }
-    i += text.length;
+/** One chunk of raw terminal input, parsed with no earlier input. */
+export const parseKeys = (chunk: string): Key[] => keyParser()(chunk);
+
+/** An ESC that may be a sequence the next read completes: `ESC [` with only
+ *  parameters after it, or `ESC O`. */
+const UNFINISHED_SEQUENCE = /^\x1b(?:\[[0-9;<]*|O)$/;
+
+/** The longest end of `text` that begins `PASTE_END`. */
+function pasteEndPrefix(text: string): number {
+  for (let length = Math.min(PASTE_END.length - 1, text.length); length > 0; length--) {
+    if (PASTE_END.startsWith(text.slice(-length))) return length;
   }
-  return keys;
+  return 0;
+}
+
+const pasteText = (text: string): Key => ({ kind: 'text', text: stripControls(text.replace(/[\r\n\t]+/g, ' ')) });
+
+/**
+ * Raw terminal input as picker keys, one stdin read at a time. A paste and an
+ * escape sequence may span reads: the parser stays inside a paste until its
+ * end marker, and holds a sequence cut off at a read's end for the next one.
+ * A lone ESC ending a read is Escape; unknown sequences are dropped. Rows and
+ * columns of a click are 0-based.
+ */
+export function keyParser(): (chunk: string) => Key[] {
+  let inPaste = false;
+  let held = '';
+  return input => {
+    const chunk = held + input;
+    held = '';
+    const keys: Key[] = [];
+    let i = 0;
+    while (i < chunk.length) {
+      if (inPaste) {
+        const end = chunk.indexOf(PASTE_END, i);
+        let stop = end;
+        if (end < 0) {
+          stop = chunk.length - pasteEndPrefix(chunk.slice(i));
+          held = chunk.slice(stop);
+        }
+        if (stop > i) keys.push(pasteText(chunk.slice(i, stop)));
+        if (end < 0) break;
+        inPaste = false;
+        i = end + PASTE_END.length;
+        continue;
+      }
+      if (chunk.startsWith(PASTE_START, i)) {
+        inPaste = true;
+        i += PASTE_START.length;
+        continue;
+      }
+      const char = chunk[i];
+      if (char === ESC) {
+        const rest = chunk.slice(i);
+        const mouse = /^\x1b\[<(\d+);(\d+);(\d+)([Mm])/.exec(rest);
+        if (mouse) {
+          const [whole, button, column, row, kind] = mouse;
+          const code = Number(button);
+          if (code === 64) keys.push({ kind: 'up' });
+          else if (code === 65) keys.push({ kind: 'down' });
+          else if (code === 0 && kind === 'M') keys.push({ kind: 'click', row: Number(row) - 1, column: Number(column) - 1 });
+          i += whole.length;
+          continue;
+        }
+        const sequence = /^\x1b(?:\[([0-9;]*)([A-Za-z~])|O([A-Za-z]))/.exec(rest);
+        if (sequence) {
+          const final = sequence[3] ?? (sequence[2] === '~' ? `${sequence[1].split(';')[0]}~` : sequence[2]);
+          const kind = CSI_KEYS[final];
+          if (kind) keys.push({ kind } as Key);
+          i += sequence[0].length;
+          continue;
+        }
+        if (UNFINISHED_SEQUENCE.test(rest)) {
+          held = rest;
+          break;
+        }
+        if (i === chunk.length - 1) keys.push({ kind: 'cancel' });
+        // Alt+key: drop the ESC and its key.
+        i += 2;
+        continue;
+      }
+      const control = CONTROL_KEYS[char];
+      if (control) { keys.push({ kind: control } as Key); i++; continue; }
+      const codePoint = chunk.codePointAt(i)!;
+      const text = String.fromCodePoint(codePoint);
+      if (stripControls(text) === text) {
+        const last = keys[keys.length - 1];
+        if (last?.kind === 'text') last.text += text;
+        else keys.push({ kind: 'text', text });
+      }
+      i += text.length;
+    }
+    return keys;
+  };
 }
 
 /** One drawn character of a list row. */

@@ -1,6 +1,7 @@
 /**
  * Per-Session reaping state (`docs/specs/dor-tool.md` -> Reaping): which Tools
- * are stopping or reaped, and what a reap kept for the rehydrate. Renderer
+ * are stopping or reaped, and what a reap kept for the rehydrate. A document
+ * navigation opens the same stop window while it interrupts its run. Renderer
  * memory only — the `dehydrate` payload never reaches disk; persistence reads
  * `isToolReaped` for the durable `reaped` mark alone.
  *
@@ -33,6 +34,11 @@ export function beginToolStop(id: string): void {
 /** A live `dehydrate` from `id`'s output; ignored unless it is stopping. */
 export function offerToolDehydrate(id: string, payload: string): void {
   if (stopping.has(id)) stopping.set(id, payload);
+}
+
+/** Whether `id`'s stop has kept a payload yet. */
+export function hasToolDehydrate(id: string): boolean {
+  return (stopping.get(id) ?? null) !== null;
 }
 
 /** Stop keeping payloads for `id`, answering the last one kept. */

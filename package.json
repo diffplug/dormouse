@@ -2,11 +2,11 @@
   "name": "dormouse-root",
   "private": true,
   "license": "FSL-1.1-MIT",
-  "packageManager": "pnpm@12.18.0",
+  "packageManager": "pnpm@12.24.0",
   "devEngines": {
     "runtime": {
       "name": "node",
-      "version": "24.22.2",
+      "version": "24.23.0",
       "onFail": "download"
     }
   },
@@ -27,12 +27,12 @@
     "lint:md": "node scripts/md-unwrap.mjs && node --test scripts/md-unwrap.test.mjs scripts/md-merge.test.mjs",
     "setup:git": "node scripts/setup-git.mjs",
     "lint:public-docs": "node scripts/public-docs-lint.mjs",
+    "audit:packages": "node scripts/pnpm-audit-health.mjs",
     "audit:prose": "node scripts/prose-audit.mjs",
     "lint:loopback": "node scripts/loopback-lint.mjs && node scripts/loopback-lint-selftest.mjs",
     "lint:outbound": "node scripts/outbound-lint.mjs && node scripts/outbound-lint-selftest.mjs",
     "lint:xterm": "node scripts/xterm-lint.mjs && node --test scripts/xterm-bump.test.mjs",
     "bump:xterm": "node scripts/xterm-bump.mjs",
-    "dev:canopy": "pnpm --filter canopy storybook",
     "dev:lib": "pnpm --filter dormouse-lib dev",
     "dev:standalone": "pnpm --filter dormouse-standalone tauri dev",
     "innerdogfood": "pnpm --filter dormouse-standalone innerdogfood",

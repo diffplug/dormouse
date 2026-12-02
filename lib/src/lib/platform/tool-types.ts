@@ -7,7 +7,10 @@
  */
 
 import type { BrowserViewportConfig, BrowserViewportSetting } from 'dor-lib-common/browser-viewports';
+import { hasShellInputControls } from 'dor/commands/shell-quote';
+import { openPortRequestTimeoutMs } from './types';
 import { isRecord } from '../is-record';
+import type { ToolSaveReply } from '@dor-tools/api/osc';
 import type { OpenHandlersRequest, OpenHandlersResponse, ToolListRequest, ToolListResponse, ToolOrigin } from 'dor/commands/types';
 
 export type ToolHostRequest =
@@ -76,16 +79,42 @@ export type ToolLookupResult =
        *  `open` lookup's file, or a named lookup's `$TARGET`; unset for a named
        *  Tool that takes none (`docs/specs/dor-tool.md` -> Declaring tools). */
       target?: string;
-    };
+    } & Partial<Omit<ToolOrigin, 'file'>>;
 
-/** A resolved Tool's origin: the `path` its lookup answered, unless a
- *  built-in answered, which no `dormouse.yml` declares. */
-export function toolOriginOf(lookup: { scope?: ToolKeyScope; path: string }): ToolOrigin | undefined {
-  return lookup.scope === 'builtin' ? undefined : { file: lookup.path };
+/** A resolved Tool's origin: the `path` its lookup answered, and an import's
+ *  `entry` and `importedBy`, unless a built-in answered, which no
+ *  `dormouse.yml` declares, or the origin is one no reader accepts. */
+export function toolOriginOf(lookup: { scope?: ToolKeyScope; path: string; entry?: string; importedBy?: string }): ToolOrigin | undefined {
+  return lookup.scope === 'builtin' ? undefined : readToolOrigin({ file: lookup.path, entry: lookup.entry, importedBy: lookup.importedBy });
 }
 
-/** The shape every reader of an untrusted origin starts from. */
-export const isToolOrigin = (value: unknown): value is ToolOrigin => isRecord(value) && typeof value.file === 'string';
+/** Held to what a persisted target is held to. */
+const isRecordedText = (value: unknown): value is string => typeof value === 'string' && !hasShellInputControls(value);
+/** Recorded text that is an absolute path. */
+const isRecordedPath = (value: unknown) => isRecordedText(value) && /^(?:[\\/]|[A-Za-z]:[\\/])/.test(value);
+
+/** The one check of an origin. */
+export const isToolOrigin = (value: unknown): value is ToolOrigin => isRecord(value) && isRecordedPath(value.file)
+  && (value.importedBy === undefined || isRecordedPath(value.importedBy))
+  && (value.entry === undefined || (value.importedBy !== undefined && isRecordedText(value.entry)));
+
+/** An origin's own fields, and nothing else an untrusted record carried; none
+ *  for a value that fails the check. */
+export const readToolOrigin = (value: unknown): ToolOrigin | undefined =>
+  isToolOrigin(value) ? { file: value.file, entry: value.entry, importedBy: value.importedBy } : undefined;
+
+/** What a `dor tool` or `dor open` caller passed: the directory it resolved the
+ *  Tool from and ran it in, and the arguments after a named Tool's name. A
+ *  launch that Tool output, a page, or a terminal link asked for has none. */
+export interface ToolLaunch { cwd: string; args?: string[] }
+
+/** The one check of a launch record. */
+export const isToolLaunch = (value: unknown): value is ToolLaunch => isRecord(value) && isRecordedPath(value.cwd)
+  && (value.args === undefined || (Array.isArray(value.args) && value.args.every(isRecordedText)));
+
+/** A launch record's own fields, its empty arguments dropped; none for a value that fails the check. */
+export const readToolLaunch = (value: unknown): ToolLaunch | undefined =>
+  isToolLaunch(value) ? { cwd: value.cwd, ...(value.args?.length ? { args: [...value.args] } : {}) } : undefined;
 
 export type ToolControlResult =
   | ToolLookupResult
@@ -93,3 +122,22 @@ export type ToolControlResult =
   | { status: 'browser-config'; config: BrowserViewportConfig }
   | { status: 'list'; listing: ToolListResponse }
   | { status: 'open-handlers'; handlers: OpenHandlersResponse };
+
+/** The `saveTool` request: the Session whose Tool to save, the port it
+ *  announced, and its announced `save` path. The host re-checks all three before any request. */
+export interface ToolSaveRequest { id: string; port: number; path: string }
+
+/** Saved, or why not. `dirty` is the Tool's own answer when it gave a valid
+ *  one, which the renderer records at once. */
+export type ToolSaveResult = { saved: true } | { saved: false; error: string; dirty?: boolean };
+
+/** A Tool's reply, as `parseToolSaveReply` read it, as the result the host answers. */
+export const toolSaveResult = (reply: ToolSaveReply): ToolSaveResult => reply.error !== undefined ? { saved: false, error: reply.error, dirty: reply.dirty }
+  : reply.dirty ? { saved: false, error: 'The Tool still reports unsaved changes.', dirty: true } : { saved: true };
+
+/** The host's whole-exchange deadline for a Tool's save reply. */
+export const TOOL_SAVE_TIMEOUT_MS = 15_000;
+/** How long a webview waits for the host's save answer, so the host's reason
+ *  arrives first. Standalone's Rust bridge waits as long (`open_ports_many_timeout` plus the exchange and IPC). */
+export const TOOL_SAVE_BRIDGE_TIMEOUT_MS = openPortRequestTimeoutMs(1) + TOOL_SAVE_TIMEOUT_MS + 5_000;
+export const TOOL_SAVE_UNANSWERED: ToolSaveResult = { saved: false, error: 'The host did not answer the save request.' };

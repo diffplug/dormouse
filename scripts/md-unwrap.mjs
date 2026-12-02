@@ -15,7 +15,7 @@
  *   3. A setext heading (text underlined by `===` / `---`). Reported; use ATX.
  *
  * Parses with the micromark/mdast family the Markdown editor in
- * dor-tools-builtin ships, plus GFM tables (so a table is not a paragraph) and
+ * @dor-tools/suite ships, plus GFM tables (so a table is not a paragraph) and
  * YAML front matter (so it is not a setext heading); `*.mdx` adds MDX's ESM and
  * JSX, whose own lines are never joined. `--fix` edits the source
  * text, never re-serializes, so nothing else in a file moves.

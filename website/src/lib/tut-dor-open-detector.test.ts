@@ -4,7 +4,7 @@ import { watchDorOpen } from "./tut-dor-open-detector";
 import { DESKTOP_SECTIONS } from "./tut-items";
 import { TutorialState } from "./tutorial-state";
 
-const CWD = "/home/demo/dor-tools-lib";
+const CWD = "/home/demo/dor-tools-api";
 let nextRun = 0;
 const run = (rawCommandLine: string, exitCode?: number): CommandRun => ({
   id: `run-${nextRun++}`, rawCommandLine, displayCommand: rawCommandLine, cwdAtStart: null, startedAt: 0, exitCode, source: "osc633_E",

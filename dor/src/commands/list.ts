@@ -11,6 +11,7 @@
  */
 
 import { buildCommand, type FlagParametersForType } from '@stricli/core';
+import { commandError } from './errors.js';
 import { cwdPathsEqual } from './cwd.js';
 import type {
   CliOptions,
@@ -21,6 +22,7 @@ import type {
   Surface,
   SurfaceKind,
   SurfacePort,
+  SurfaceProgram,
   SurfaceView,
   WorkspaceRow,
   WorkspaceScopedFlags,
@@ -28,7 +30,7 @@ import type {
 import { hasBrowser, hasTerminal, SURFACE_KINDS } from './types.js';
 import {
   callerWorkingDirectory,
-  errorMessage,
+  cwdParser,
   parsePositiveInt,
   printable,
   renderPrintableJson,
@@ -36,6 +38,7 @@ import {
   stringParser,
   workspaceFlag,
   workspaceParam,
+  windowRefParser,
   writeStdout,
 } from './shared.js';
 
@@ -54,7 +57,7 @@ interface ListFlags extends WorkspaceScopedFlags {
 
 const FULL_DESCRIPTION = `Lists every Surface in the current Workspace — terminals and browser Surfaces, including minimized ones (view "minimized").
 
-Text output prints one row per Surface: a * marks the focused Surface, then its id (surface:<n>, the handle every command takes), kind, render mode ("-" for terminals), view, location (cwd for terminals, URL for browser Surfaces), and title. Trailing tags: (you) for the calling terminal, [ringing], [todo], [awaited] while a dor await is parked on it, [preview] for the Workspace's preview slot (dor open --preview), and listening ports with --ports.
+Text output prints one row per Surface: a * marks the focused Surface, then its id (surface:<n>, the handle every command takes), kind, render mode ("-" for terminals), view, location (cwd for terminals, URL for browser Surfaces), and title. Trailing tags: (you) for the calling terminal, [ringing], [todo], its program status ([blocked: permission|question|auth] or [blocked], [error], or [done] as its program reports over OSC 7501; [working 75%] or [working] while it reports work, while OSC 9;4 progress runs, or while a known coding agent paints output), [awaited] while a dor await is parked on it, [preview] for the Workspace's preview slot (dor open --preview), and listening ports with --ports.
 
 --ports adds each terminal's listening TCP ports. Each listing costs the host one scan of its process table and listening sockets, so it is opt-in; remote sessions report none.
 
@@ -62,9 +65,9 @@ Text output prints one row per Surface: a * marks the focused Surface, then its 
 
 Filters are ANDed. --command is an exact match against the running command line reported by shell integration, which JSON rows carry as command_line (command is its short label). --cwd resolves to an absolute path like dor ensure --cwd, relative to the invoking shell's PWD when available.
 
-JSON output (--json) gives each row its id, has_terminal (a PTY), and has_browser (a browser renderer) — gate on those, not on kind, so a Surface that has both still matches — and the preview slot's row adds preview: true. A named Tool's row adds tool_name and tool_scope (project, user, or builtin), and a project or user Tool's adds tool_origin.file, the dormouse.yml that declares it. It adds top-level caller_surface_id and focused_surface_id — the calling and focused Surfaces, null when neither is in the list — plus workspace_id, window_ref, and a host block (app, workspace, cli_js_path, node_path): the identity dump dor identify used to print.
+JSON output (--json) gives each row its id, has_terminal (a PTY), and has_browser (a browser renderer) — gate on those, not on kind, so a Surface that has both still matches — and the preview slot's row adds preview: true. Each row's program is that status ({ state, kind, progress }, state one of blocked, error, done, or working), or null when it shows none. A named Tool's row adds tool_name and tool_scope (project, user, or builtin), and a project or user Tool's adds tool_origin.file, the dormouse.yml that declares it; an imported user Tool's adds tool_origin.imported_by, the user file importing it, and tool_origin.entry, its name in tool_origin.file when that differs. It adds top-level caller_surface_id and focused_surface_id — the calling and focused Surfaces, null when neither is in the list — plus workspace_id, window_ref, and a host block (app, workspace, cli_js_path, node_path): the identity dump dor identify used to print.
 
---workspace <ref> lists another Workspace instead, in this window or another: its id workspace:<n> or workspace:<name>, which resolves only when exactly one Workspace carries that name. Both are accepted bare ("2", "build"). --window <label> lists another window's Surfaces or Workspaces (window:main, ws-2).
+--workspace <ref> lists another Workspace instead, in this window or another: its id workspace:<id> or workspace-name:<name>, which resolves only when exactly one Workspace carries that name. Bare references are refused. --window <ref> lists another window's Surfaces or Workspaces (window:main, window:ws-2).
 
 --all lists every Workspace of this Window, grouped under a Workspace header — every Workspace keeps its header, including one holding nothing and one the filters emptied. Ids are unique across the groups, and a row from another Workspace is targeted by its id as it stands. Only the active Workspace's selection carries the focus marker; each JSON row adds workspace_id, and the payload adds a workspaces array plus caller_workspace_id/focused_workspace_id.
 
@@ -80,8 +83,8 @@ Text output:
     workspace:2  build        [ringing]  [attention 1]`;
 
 const LIST_USAGE = [
-  `[--workspace ref|--all] [--window label] [--kind ${SURFACE_KINDS.join('|')}] [--view paned|zoomed|minimized] [--command text] [--cwd path] [--port number] [--ports] [--json]`,
-  '--workspaces [--window label] [--json]',
+  `[--workspace ref|--all] [--window ref] [--kind ${SURFACE_KINDS.join('|')}] [--view paned|zoomed|minimized] [--command text] [--cwd path] [--port number] [--ports] [--json]`,
+  '--workspaces [--window ref] [--json]',
 ];
 
 export const listCommand: Command = {
@@ -109,12 +112,12 @@ function buildListCommand(): Command['command'] {
     },
     cwd: {
       kind: 'parsed',
-      parse: stringParser,
+      parse: cwdParser,
       brief: 'Working directory to match.',
       optional: true,
       placeholder: 'path',
     },
-    json: { kind: 'boolean', brief: 'Print JSON output.', optional: true, withNegated: false },
+    json: { kind: 'boolean', brief: 'Print a JSON result or error object.', optional: true, withNegated: false },
     kind: {
       kind: 'parsed',
       parse: parseSurfaceKind,
@@ -151,10 +154,10 @@ function buildListCommand(): Command['command'] {
     },
     window: {
       kind: 'parsed',
-      parse: stringParser,
-      brief: "Another window to list, by its label (window:main, ws-2).",
+      parse: windowRefParser,
+      brief: "Another window to list, by its window:<label> reference (window:main, window:ws-2).",
       optional: true,
-      placeholder: 'label',
+      placeholder: 'ref',
     },
   };
 
@@ -204,7 +207,7 @@ async function runListCommand(
     writeStdout(context, stdout);
     return undefined;
   } catch (error) {
-    return new Error(errorMessage(error));
+    return commandError(error);
   }
 }
 
@@ -298,6 +301,15 @@ function attentionTags(row: { ringing: boolean; todo: boolean }): string[] {
   return [...(row.ringing ? ['[ringing]'] : []), ...(row.todo ? ['[todo]'] : [])];
 }
 
+/** The program-status tag: `[blocked: permission]`, `[working 75%]`, `[done]`. */
+function programTags(program: SurfaceProgram | null): string[] {
+  if (!program) return [];
+  const { state, kind, progress } = program;
+  if (state === 'blocked' && kind) return [`[blocked: ${kind}]`];
+  if (state === 'working' && progress !== null) return [`[working ${progress}%]`];
+  return [`[${state}]`];
+}
+
 /** One text row per Surface, in response order, sharing one set of columns. */
 function surfaceRows(
   response: ListSurfacesResponse,
@@ -327,6 +339,7 @@ function surfaceRows(
     const tags = [
       ...(callerId !== undefined && surface.id === callerId ? ['(you)'] : []),
       ...attentionTags(surface),
+      ...programTags(surface.program ?? null),
       ...(surface.awaited ? ['[awaited]'] : []),
       ...(surface.preview ? ['[preview]'] : []),
       ...(includePorts && surface.ports && surface.ports.length > 0
@@ -433,10 +446,11 @@ function renderSurfaceJson(
     ringing: surface.ringing,
     todo: surface.todo,
     awaited: surface.awaited,
+    program: surface.program ?? null,
     ...(surface.preview ? { preview: true } : {}),
     ...(surface.toolName !== undefined ? { tool_name: surface.toolName } : {}),
     ...(surface.toolScope !== undefined ? { tool_scope: surface.toolScope } : {}),
-    ...(surface.toolOrigin ? { tool_origin: { file: surface.toolOrigin.file } } : {}),
+    ...(surface.toolOrigin ? { tool_origin: { file: surface.toolOrigin.file, entry: surface.toolOrigin.entry, imported_by: surface.toolOrigin.importedBy } } : {}),
     ...(includePorts && hasTerminal(surface.kind)
       ? { ports: (surface.ports ?? []).map(renderPortJson) }
       : {}),

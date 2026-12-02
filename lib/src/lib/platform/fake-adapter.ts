@@ -1,8 +1,9 @@
+import type { PtyInputEvent } from '../../../../dor/src/input-events';
 import type { TerminalContextRequest, TerminalContextInfo } from '../terminal-context-types';
-import type { OpenPort, PlatformAdapter, PtyDataHandler, PtyInfo, BurrowLink, SpawnPtyOptions, UpdatesPort, WritePtyOptions } from './types';
+import type { OpenPort, PaneWebviewHost, PlatformAdapter, PtyDataHandler, PtyInfo, BurrowLink, SpawnPtyOptions, UpdatesPort, WritePtyOptions } from './types';
 import type { ManagedVoicePort } from './managed-voice-types';
 import type { IframeProxyResult } from './iframe-proxy-types';
-import type { ToolControlResult, ToolHostRequest } from './tool-types';
+import type { ToolControlResult, ToolHostRequest, ToolSaveRequest, ToolSaveResult } from './tool-types';
 import type { AlertManager } from '../alert-manager';
 import { createAlertHost, type AlertHost, type AlertRealm } from '../../host/alert-host';
 import { createAlertClient, type AlertClientMethods } from '../../host/alert-client';
@@ -27,8 +28,8 @@ export interface FakeScenario {
   endsWithPrompt?: boolean;
 }
 
-/** `helper` marks a helper terminal's spawn, which runs the fake helper shell. */
-export interface PtySpawnDetail { id: string; helper: boolean }
+/** `aux` marks an aux terminal's spawn, which runs the fake aux terminal shell. */
+export interface PtySpawnDetail { id: string; aux: boolean }
 
 export interface FakePtySize {
   cols: number;
@@ -50,12 +51,12 @@ export class FakePtyAdapter implements PlatformAdapter {
   private resizeHandlers = new Set<(detail: FakePtyResizeDetail) => void>();
   private spawnHandlers = new Set<(detail: PtySpawnDetail) => void>();
   private terminals = new Set<string>();
-  /** The deterministic demo shell behind each helper (docs/specs/terminal-context.md). */
-  private helpers = new Map<string, { cwd: string; busy: boolean }>();
+  /** The deterministic demo shell behind each aux terminal (docs/specs/terminal-context.md). */
+  private auxTerminals = new Map<string, { cwd: string; busy: boolean }>();
   private processCwds = new Map<string, string>();
-  /** Placement stories release each helper after fitting its mounted terminal. */
-  deferHelperStartup = false;
-  private pendingHelperPrompts = new Map<string, () => void>();
+  /** Placement stories release each aux terminal after fitting its mounted terminal. */
+  deferAuxStartup = false;
+  private pendingAuxPrompts = new Map<string, () => void>();
   private terminalSizes = new Map<string, FakePtySize>();
   private activeTimers = new Map<string, ReturnType<typeof setTimeout>[]>();
   private defaultScenario: FakeScenario | null = null;
@@ -79,7 +80,6 @@ export class FakePtyAdapter implements PlatformAdapter {
         if (this.alertManager.has(id)) this.alerts.onEvent('alert:state', { id, ...this.alertManager.getState(id) });
       }
     },
-    resendWatchedCommands: (names) => void this.alerts.onEvent('alert:watchedCommands', { names }),
     resendSettings: (settings) => void this.alerts.onEvent('alert:settings', { settings }),
   };
 
@@ -108,11 +108,12 @@ export class FakePtyAdapter implements PlatformAdapter {
   updates?: UpdatesPort;
   managedVoice?: ManagedVoicePort;
 
-  // Absent unless a page installs them: the website playground answers both
+  // Absent unless a page installs them: the website playground answers them
   // from its in-memory filesystem (docs/specs/tutorial.md -> Playground filesystem).
   toolControl?: (request: ToolHostRequest) => Promise<ToolControlResult>;
   createIframeProxyUrl?: (targetUrl: string, lease?: string) => Promise<IframeProxyResult>;
-
+  saveTool?: (request: ToolSaveRequest) => Promise<ToolSaveResult>;
+  paneWebview?: PaneWebviewHost;
 
   /** Where a due push goes. There is no Burrow here, so by default it reaches
    *  no phone; a test sets this to see what would have been sent. */
@@ -128,7 +129,6 @@ export class FakePtyAdapter implements PlatformAdapter {
     const stops = [
       host.onSpeak((speak) => void this.alerts.onEvent('alert:speak', speak)),
       host.manager.onStateChange((id, state) => void this.alerts.onEvent('alert:state', { id, ...state })),
-      host.watched.subscribe((names) => void this.alerts.onEvent('alert:watchedCommands', { names })),
       host.settings.subscribe((settings) => void this.alerts.onEvent('alert:settings', { settings })),
     ];
     this.alertHost = host;
@@ -162,9 +162,9 @@ export class FakePtyAdapter implements PlatformAdapter {
     }
     this.activeTimers.clear();
     this.terminals.clear();
-    this.helpers.clear();
-    this.pendingHelperPrompts.clear();
-    this.deferHelperStartup = false;
+    this.auxTerminals.clear();
+    this.pendingAuxPrompts.clear();
+    this.deferAuxStartup = false;
     this.terminalSizes.clear();
     this.defaultScenario = null;
     this.scenarioMap.clear();
@@ -186,12 +186,16 @@ export class FakePtyAdapter implements PlatformAdapter {
   }
 
   spawnPty(id: string, options?: SpawnPtyOptions): void {
+    // A spawn over a live id stops the displaced generation: only the current
+    // one speaks for the id, so its pending output and exit never arrive.
+    this.activeTimers.get(id)?.forEach(clearTimeout);
+    this.activeTimers.delete(id);
     // A new generation starts its alert state over, from what a cold restore
     // persisted, as every host's spawn does.
     this.alertHost.respawn(id, options?.alert);
-    if (options?.helper) {
-      this.helpers.set(id, { cwd: options.cwd ?? '/home/demo/projects/dormouse', busy: false });
-      this.alertManager.setHelper(id, true);
+    if (options?.aux) {
+      this.auxTerminals.set(id, { cwd: options.cwd ?? '/home/demo/projects/dormouse', busy: false });
+      this.alertManager.setAux(id, true);
     }
     this.terminals.add(id);
     this.ownerStreams.set(id, this.createOwnerStream(id));
@@ -200,9 +204,9 @@ export class FakePtyAdapter implements PlatformAdapter {
       rows: options?.rows ?? DEFAULT_PTY_SIZE.rows,
     });
     for (const handler of this.spawnHandlers) {
-      handler({ id, helper: !!options?.helper });
+      handler({ id, aux: !!options?.aux });
     }
-    if (options?.helper) { this.startHelperShell(id); return; }
+    if (options?.aux) { this.startAuxShell(id); return; }
     const scenario = this.resolveScenario(id);
     if (scenario) {
       this.playScenario(id, scenario);
@@ -214,10 +218,10 @@ export class FakePtyAdapter implements PlatformAdapter {
       case 'home':
         return { home: '/home/demo' };
       case 'info':
-        return { busy: this.helpers.get(request.id)?.busy ?? false };
+        return { busy: this.auxTerminals.get(request.id)?.busy ?? false };
       case 'promote':
-        if (!request.restore) this.helpers.delete(request.id);
-        this.alertManager.setHelper(request.id, !!request.restore);
+        if (!request.restore) this.auxTerminals.delete(request.id);
+        this.alertManager.setAux(request.id, !!request.restore);
         return {};
       case 'openDirectory':
         // Refused, so the context shows why its button did nothing.
@@ -225,20 +229,20 @@ export class FakePtyAdapter implements PlatformAdapter {
     }
   }
 
-  private startHelperShell(id: string): void {
-    const helper = this.helpers.get(id)!;
+  private startAuxShell(id: string): void {
+    const aux = this.auxTerminals.get(id)!;
     let input = '';
-    const prompt = () => `\x1b]633;A\x07${helper.cwd} ❯ \x1b]633;B\x07`;
+    const prompt = () => `\x1b]633;A\x07${aux.cwd} ❯ \x1b]633;B\x07`;
     this.inputHandlers.set(id, data => {
-      if (data === '\x03') { helper.busy = false; input = ''; this.sendOutput(id, '^C\r\n\x1b]633;D;130\x07' + prompt()); return; }
-      if (helper.busy) return;
+      if (data === '\x03') { aux.busy = false; input = ''; this.sendOutput(id, '^C\r\n\x1b]633;D;130\x07' + prompt()); return; }
+      if (aux.busy) return;
       let output = '';
       for (const char of data) {
         if (char === '\r' || char === '\n') {
           const command = input; input = '';
           output += `\r\n\x1b]633;E;${command}\x07\x1b]633;C\x07`;
-          if (/^(sleep|nano|vim)\b/.test(command)) { helper.busy = true; output += 'Demo process running. Ctrl+C stops it.\r\n'; continue; }
-          const result = command === 'git status' ? 'On branch main\r\nnothing to commit, working tree clean' : command.startsWith('echo ') ? command.slice(5) : command === 'pwd' ? helper.cwd : command ? `Demo shell: ${command}` : '';
+          if (/^(sleep|nano|vim)\b/.test(command)) { aux.busy = true; output += 'Demo process running. Ctrl+C stops it.\r\n'; continue; }
+          const result = command === 'git status' ? 'On branch main\r\nnothing to commit, working tree clean' : command.startsWith('echo ') ? command.slice(5) : command === 'pwd' ? aux.cwd : command ? `Demo shell: ${command}` : '';
           if (result) output += result + '\r\n';
           output += '\x1b]633;D;0\x07' + prompt();
         } else if (char === '\x7f') { if (input) { input = input.slice(0, -1); output += '\b \b'; } }
@@ -247,17 +251,17 @@ export class FakePtyAdapter implements PlatformAdapter {
       if (output) this.sendOutput(id, output);
     });
     const start = () => this.sendOutput(id, prompt());
-    this.pendingHelperPrompts.set(id, start);
-    if (!this.deferHelperStartup) queueMicrotask(() => {
+    this.pendingAuxPrompts.set(id, start);
+    if (!this.deferAuxStartup) queueMicrotask(() => {
       // A killed or replaced shell cannot start a newer generation's prompt.
-      if (this.pendingHelperPrompts.get(id) === start) this.resumeHelperStartup(id);
+      if (this.pendingAuxPrompts.get(id) === start) this.resumeAuxStartup(id);
     });
   }
 
-  /** Release a deferred first prompt once; retained helpers already have one. */
-  resumeHelperStartup(id: string): void {
-    const start = this.pendingHelperPrompts.get(id);
-    this.pendingHelperPrompts.delete(id);
+  /** Release a deferred first prompt once; retained aux terminals already have one. */
+  resumeAuxStartup(id: string): void {
+    const start = this.pendingAuxPrompts.get(id);
+    this.pendingAuxPrompts.delete(id);
     start?.();
   }
 
@@ -266,7 +270,7 @@ export class FakePtyAdapter implements PlatformAdapter {
   }
 
   writePty(id: string, data: string, options?: WritePtyOptions): void {
-    this.alertManager.onWrite(id, data, options);
+    this.alertManager.onWrite(id, options);
     if (!this.terminals.has(id)) return;
     if (options?.launch) this.ownerStream(id).armLaunch(data);
     // Only echo if no scenario is actively playing
@@ -278,6 +282,12 @@ export class FakePtyAdapter implements PlatformAdapter {
       return;
     }
     this.emitPtyData(id, data);
+  }
+
+  async sendPtyInput(id: string, events: readonly PtyInputEvent[], signal?: AbortSignal): Promise<void> {
+    if (signal?.aborted) throw new Error('PTY input cancelled');
+    if (!this.terminals.has(id)) throw new Error('PTY is not running');
+    for (const event of events) this.writePty(id, event.data);
   }
 
   resizePty(id: string, cols: number, rows: number): void {
@@ -292,20 +302,24 @@ export class FakePtyAdapter implements PlatformAdapter {
   }
 
   killPty(id: string): void {
+    // Only a PTY that is running reports the exit its kill causes; an id with
+    // none stops nothing, and a host reports nothing for it.
+    const running = this.terminals.has(id);
     const timers = this.activeTimers.get(id);
     if (timers) {
       timers.forEach(clearTimeout);
       this.activeTimers.delete(id);
     }
     this.terminals.delete(id);
-    this.pendingHelperPrompts.delete(id);
+    this.pendingAuxPrompts.delete(id);
     this.terminalSizes.delete(id);
     this.inputHandlers.delete(id);
     this.ownerStreams.delete(id);
     this.openPortsMap.delete(id);
     // The Session is over, so its alert state goes with it.
     this.alertManager.remove(id);
-    this.helpers.delete(id);
+    this.auxTerminals.delete(id);
+    if (!running) return;
     for (const handler of this.exitHandlers) {
       handler({ id, exitCode: 0 });
     }
@@ -330,7 +344,7 @@ export class FakePtyAdapter implements PlatformAdapter {
     this.exitHandlers.delete(handler);
   }
 
-  async getCwd(id: string): Promise<string | null> { return this.helpers.get(id)?.cwd ?? this.processCwds.get(id) ?? null; }
+  async getCwd(id: string): Promise<string | null> { return this.auxTerminals.get(id)?.cwd ?? this.processCwds.get(id) ?? null; }
 
   /** The process directory a test wants a host read of `id` to answer. */
   setProcessCwd(id: string, cwd: string): void {
@@ -453,6 +467,9 @@ export class FakePtyAdapter implements PlatformAdapter {
     if (scenario.exitCode !== undefined) {
       const exitTimer = setTimeout(() => {
         if (!this.terminals.has(id)) return;
+        // The process is gone: a later kill of the id stops nothing and reports
+        // nothing, as a host that forgot the PTY on its exit does.
+        this.terminals.delete(id);
         this.activeTimers.delete(id);
         this.alertManager.onExit(id, scenario.exitCode ?? 0);
         for (const handler of this.exitHandlers) {

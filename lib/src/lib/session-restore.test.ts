@@ -46,15 +46,12 @@ function createPlatform(
     onRequestSessionFlush: vi.fn(),
     offRequestSessionFlush: vi.fn(),
     notifySessionFlushComplete: vi.fn(),
-    alertSetWatchedCommands: vi.fn(),
-    alertSetCommandWatched: vi.fn(),
     alertDismiss: vi.fn(),
     alertEngagement: vi.fn(),
     alertAcknowledge: vi.fn(),
     alertToggleTodo: vi.fn(),
     alertClearTodo: vi.fn(),
     onAlertState: vi.fn(),
-    onWatchedCommands: vi.fn(),
     getOpenPorts: vi.fn(async () => []),
     getOpenPortsMany: vi.fn(async () => ({})),
     alertPublishSettings: vi.fn(),
@@ -318,7 +315,7 @@ describe('restoreSession', () => {
           cwd: null,
           untouched: false,
           surfaceType: 'browser',
-          alert: { status: 'WATCHING_DISABLED', todo: true, notification: null },
+          alert: { status: 'IDLE', todo: true, notification: null },
         },
       ],
     };
@@ -378,10 +375,10 @@ it('restores the preview slot mark and open target from pane rows when its layou
   const restored = restoreSession(createPlatform({ version: 4, panes: [
     { id: 'slot', title: 'viewer', cwd: '/repo', untouched: false, surfaceType: 'tool', command: 'view /repo/a.md',
       tool: { render: 'iframe', port: 'announced', name: 'viewer', argv: ['view', '/repo/a.md'], preview: true, target: '/repo/a.md',
-        origin: { file: '/config/dormouse.yml' } } },
+        origin: { file: '/clone/dormouse.yml', entry: 'view', importedBy: '/config/dormouse.yml' }, launch: { cwd: '/repo/docs', args: ['a.md'] } } },
   ] }));
   expect(restored?.lathLayout?.leafMeta.slot.params).toMatchObject({ toolPreview: true, toolTarget: '/repo/a.md',
-    toolOrigin: { file: '/config/dormouse.yml' } });
+    toolOrigin: { file: '/clone/dormouse.yml', entry: 'view', importedBy: '/config/dormouse.yml' }, toolLaunch: { cwd: '/repo/docs', args: ['a.md'] } });
 });
 
 it.each(['/repo/dormouse.yml', 'C:\\repo\\dormouse.yml'])('reads a saved Tool row with the absolute origin %s', file => {
@@ -397,6 +394,13 @@ it.each([
   ['a control-bearing origin', { origin: { file: '/repo/\x9bdormouse.yml' } }],
   ['a relative origin', { origin: { file: 'repo/dormouse.yml' } }],
   ['an origin without a file', { origin: {} }],
+  ['a relative importer', { origin: { file: '/clone/dormouse.yml', importedBy: 'config/dormouse.yml' } }],
+  ['a control-bearing entry', { origin: { file: '/clone/dormouse.yml', entry: 'view\x9b', importedBy: '/config/dormouse.yml' } }],
+  ['a non-string entry', { origin: { file: '/clone/dormouse.yml', entry: 7, importedBy: '/config/dormouse.yml' } }],
+  ['an entry without an importer', { origin: { file: '/clone/dormouse.yml', entry: 'view' } }],
+  ['a control-bearing launch directory', { launch: { cwd: '/repo\x1b' } }],
+  ['a relative launch directory', { launch: { cwd: 'repo' } }],
+  ['a control-bearing launch argument', { launch: { cwd: '/repo', args: ['a\x9bb'] } }],
 ])('rejects a saved Tool row with %s before any terminal is restored', (_case, fields) => {
   const saved = { version: 4, panes: [{ id: 'slot', title: 'viewer', cwd: '/repo', untouched: false, surfaceType: 'tool', command: 'view',
     tool: { render: 'iframe', port: 'announced', ...fields } }] } as unknown as PersistedSession;
@@ -409,7 +413,7 @@ describe('restoreSession alert seeding', () => {
     vi.clearAllMocks();
   });
 
-  const alert = { status: 'WATCHING_DISABLED' as const, todo: true, notification: null };
+  const alert = { status: 'IDLE' as const, todo: true, notification: null };
 
   /** What each restored terminal's spawn will carry as its persisted alert. */
   const spawnedAlerts = () => terminalRegistryMocks.restoreTerminal.mock.calls

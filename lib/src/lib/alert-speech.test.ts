@@ -27,7 +27,7 @@ function setStatus(id: string, status: Exclude<SessionStatus, 'ALERT_RINGING'>):
 
 /** Open a new ring, and with it a new episode, as the host publishes one. */
 function ring(id: string, state: Partial<AlertState> = {}): void {
-  setStatus(id, 'NOTHING_TO_SHOW');
+  setStatus(id, 'IDLE');
   setTerminalActivity(id, { status: 'ALERT_RINGING', episode: createAlertEpisode(), ...state });
 }
 
@@ -151,20 +151,12 @@ describe('spoken alarms', () => {
           startedAt: 10,
           source: 'osc133_boundaries',
         },
-        // OSC 0/2 come from terminal semantic state. OSC 9 is exercised below
-        // through the alert-backed app-title resolver used by the display label.
-        titleCandidates: source === 'osc9'
-          ? {}
-          : { [source]: { title: `program title ${source}`, source, updatedAt: 20 } },
+        titleCandidates: { [source]: { title: `program title ${source}`, source, updatedAt: 20 } },
       });
     }
 
     start();
-    for (const source of sources) {
-      ring(`${source}-title`, source === 'osc9'
-        ? { notification: { source: 'OSC 9', title: null, body: 'program title osc9' } }
-        : {});
-    }
+    for (const source of sources) ring(`${source}-title`);
     due(...sources.map((source) => `${source}-title`));
 
     engine.utterances[0].onend?.();
@@ -214,7 +206,7 @@ describe('spoken alarms', () => {
     engine.utterances[0].onend?.();
 
     setTerminalActivity('pty-1', { ...getActivity('pty-1'), todo: true });
-    setStatus('another-pane', 'BUSY');
+    setStatus('another-pane', 'IDLE');
     expect(getAlertSpeechState('pty-1')).toBe('spoken');
   });
 
@@ -225,7 +217,7 @@ describe('spoken alarms', () => {
     engine.utterances[0].onstart?.();
     expect(getAlertSpeechState('pty-1')).toBe('speaking');
 
-    setStatus('pty-1', 'NOTHING_TO_SHOW');
+    setStatus('pty-1', 'IDLE');
     // The announcement exists to summon the user, who is now here — the engine
     // is silenced, not merely un-rendered.
     expect(engine.cancels).toBe(1);
@@ -240,7 +232,7 @@ describe('spoken alarms', () => {
   it('admits the next still-ringing Session when the active alarm is cut off', () => {
     ringTwoWithFirstSpeaking();
     expect(engine.spoken).toHaveLength(1);
-    setStatus('pty-1', 'NOTHING_TO_SHOW');
+    setStatus('pty-1', 'IDLE');
     expect(engine.cancels).toBe(1);
     expect(engine.spoken).toHaveLength(2);
     engine.utterances[1].onstart?.();
@@ -253,9 +245,9 @@ describe('spoken alarms', () => {
     // Resolve pty-2 while its first utterance is still queued, then ring it
     // again. The new ring waits for its own delivery rather than inheriting
     // the old queued entry when pty-1 is cut off.
-    setStatus('pty-2', 'NOTHING_TO_SHOW');
+    setStatus('pty-2', 'IDLE');
     ring('pty-2');
-    setStatus('pty-1', 'NOTHING_TO_SHOW');
+    setStatus('pty-1', 'IDLE');
 
     expect(engine.cancels).toBe(1);
     expect(engine.spoken).toHaveLength(1);
@@ -268,7 +260,7 @@ describe('spoken alarms', () => {
     ringTwoWithFirstSpeaking();
     applyAlertSettingsFromHost({ ...DEFAULT_ALERT_SETTINGS, speakEnabled: false });
 
-    setStatus('pty-1', 'NOTHING_TO_SHOW');
+    setStatus('pty-1', 'IDLE');
 
     expect(engine.cancels).toBe(1);
     expect(engine.spoken).toHaveLength(1);
@@ -278,7 +270,7 @@ describe('spoken alarms', () => {
   it('keeps a talking Pane talking when a different, queued ring is resolved', () => {
     ringTwoWithFirstSpeaking();
 
-    setStatus('pty-2', 'NOTHING_TO_SHOW');
+    setStatus('pty-2', 'IDLE');
 
     expect(engine.cancels).toBe(0);
     expect(getAlertSpeechState('pty-1')).toBe('speaking');
@@ -289,7 +281,7 @@ describe('spoken alarms', () => {
     ring('pty-1');
     due('pty-1');
 
-    setStatus('pty-1', 'NOTHING_TO_SHOW');
+    setStatus('pty-1', 'IDLE');
     engine.utterances[0].onstart?.();
     engine.utterances[0].onend?.();
     expect(getAlertSpeechState('pty-1')).toBeNull();
@@ -324,7 +316,7 @@ describe('spoken alarms', () => {
 
   it('never admits a resolved queued alarm to the speech engine', () => {
     ringTwoWithFirstSpeaking();
-    setStatus('pty-2', 'NOTHING_TO_SHOW');
+    setStatus('pty-2', 'IDLE');
     expect(engine.cancels).toBe(0);
     engine.utterances[0].onend?.();
     expect(engine.spoken).toHaveLength(1);

@@ -18,6 +18,7 @@ The guide addresses a VS Code user; the standalone app gets one section pointing
 ## Push notifications you can self-host
 ## Terminals that know their ports
 ## Browsers for you (and your agents)
+## Read the plan, see the running app
 ## Select and copy-paste like you meant
 ## Getting started
 ## Keyboard shortcuts
@@ -29,7 +30,7 @@ The guide addresses a VS Code user; the standalone app gets one section pointing
 
 Content invariants, checked by review unless a check is named:
 
-- The alert explanation matches [alert.md](alert.md): notification protocols and unattended command exit ring with zero configuration, independent of WATCHING; command exit needs `OSC 633` / `OSC 133` boundaries, and WATCHING the reported command line (`docs/specs/alert.md` → WATCHING Track). The guide must not promise that every quiet Pane is automatically marked done after a fixed interval.
+- The alert explanation matches [alert.md](alert.md): program status (`OSC 7501`), notification protocols, and unattended command exit ring with zero configuration; command exit needs `OSC 633` / `OSC 133` boundaries (`docs/specs/alert.md` → Command-exit Track). The guide must not promise that Dormouse tells from output alone that a Pane is done.
 - Pocket is described only as shipped or explicitly in development.
 - Browser Surfaces are explained to match [dor-browser.md](dor-browser.md) without exposing persisted params, controller registries, proxy plumbing, or future renderers.
 - VS Code command names in getting started exist in `vscode-ext/package.json` (`checkVsCodeCommands`).
@@ -102,7 +103,7 @@ Source of truth: `buildDocument` in `website/scripts/generate-docs.js`; `Markdow
 
 `siteMeta` in `website/src/lib/site-meta.ts` builds every page's title, description, canonical, and social cards; a page exports `meta` calling it with its own.
 
-**Never** hardcode one of those in `root.tsx`'s `<head>`, which is emitted before `<Meta />` (rationale). **Must** give every prerendered page a canonical on its own path, carrying the trailing slash the host redirects to. **Never** claim one from a route served through the SPA fallback, where the client `<Meta />` appends a second canonical (rationale); `siteMeta`'s `indexable: false` sends `robots: noindex, follow` instead. `checkPageHeadTags` and `checkSiteOrigin` pin the first two.
+**Never** hardcode one of those in `root.tsx`'s `<head>`, which is emitted before `<Meta />` (rationale). **Must** give every prerendered page but the catch-all `/404`, which stands in for every unknown path, a canonical on its own path, carrying the trailing slash the host redirects to. **Never** claim one from a route served through the SPA fallback, where the client `<Meta />` appends a second canonical (rationale); `siteMeta`'s `indexable: false` sends `robots: noindex, follow` instead. `checkPageHeadTags` and `checkSiteOrigin` pin the first two.
 
 **Every in-site link spells that served path** — `sitePath` in components, the generator's rewrites in reference prose — so no reader lands on a redirect. Exempt: `/` with its anchors, and the `/docs` entrypoint, which names no page. `checkInSiteHrefsAreServed` pins it.
 
@@ -132,7 +133,7 @@ Source of truth: `DOCS_PAGES` in `website/src/lib/docs-pages.ts`; `DocsLayout` i
 
 **Must describe the Hosted Relay as Pocket's Relay:** terminals stay on an awake, online computer, and self-hosting remains.
 
-**Must open `/self-host` with the Relay boundary:** Dormouse needs none; a new install opens no connection on its own (`docs/specs/remote-network.md` -> "Policy"); push and a paired phone need a Relay, and a one-time connection only Hosted's rendezvous of its handshake; it links `/hosted`. `/hosted`'s Hosted Relay section discloses metadata and links the model. `website/src/lib/docs-rail.test.tsx` pins both.
+**Must open `/self-host` with the Relay boundary:** Dormouse needs none; a new install opens no connection on its own (`docs/specs/remote-network.md` -> "Policy"); push and a paired phone need a Relay, and a one-time connection only Hosted's rendezvous of its handshake; it links `/hosted`. `/hosted`'s FAQ discloses the Hosted Relay's metadata and links the model. `website/src/lib/docs-rail.test.tsx` pins both.
 
 **Must also link it from** Pocket marketing/tutorial, self-host docs, and the settings where an account has no plan (`docs/specs/alert.md` -> "Settings dialog"); `linkedFrom` owns the rest.
 
@@ -154,12 +155,12 @@ Source of truth: `HostedPolicyLayout` in `website/src/components/HostedPolicyLay
 
 ## Visit analytics
 
-dormouse.sh alone counts visits, with PostHog US Cloud (`docs/specs/security-local.md` -> "Network policy").
+dormouse.sh alone counts visits and update checks, with PostHog US Cloud (`docs/specs/security-local.md` -> "Network policy").
 
 - **Must load posthog-js only on `dormouse.sh`, only at the first event, and never under Global Privacy Control or Do Not Track.**
 - **Must run `cookieless_mode: "always"` and keep nothing in cookies, `localStorage`, `sessionStorage`, or IndexedDB**; the one write is posthog-js's `localStorage` check at init, a test value it removes at once. PostHog drops every event unless the project's Settings → Project → Web analytics → Enable cookieless tracking is on.
-- **Must send only** one `$pageview` per path, the `/hosted` one carrying the visit's `ref` (`docs/specs/pricing.md` -> "The Hosted page"); `hosted plan clicked` with its `plan`; and `tutorial completed` with its `tutorial`, sent only when this visit checks the last item. **Never enable autocapture, replay, heatmaps, surveys, exception capture, feature flags, `identify`, or a remote script.**
-- **Must send to `dormouse.sh/ingest`**, never to a PostHog host. A Pages advanced-mode Worker limited to `/ingest/*` and the founders row's `/api/hosted/*` (`docs/specs/hosted.md` -> "Billing") forwards the first to PostHog's US hosts without cookies or authorization, passing the visitor's address as `X-Forwarded-For`.
+- **Must send only** one `$pageview` per path, the `/hosted` one carrying the visit's `ref` (`docs/specs/pricing.md` -> "The Hosted page"); `hosted plan clicked` with its `plan`; and `tutorial completed` with its `tutorial`, sent only when this visit checks the last item; and, from the Worker, one `update check` per manifest request, carrying only the check's version label (`docs/specs/deploy.md` -> "Update manifest"), any other header value as a fixed bucket, under one shared `distinct_id` with no person profile, GeoIP, or anything else of the request's. **Never enable autocapture, replay, heatmaps, surveys, exception capture, feature flags, `identify`, or a remote script.**
+- **The page must send to `dormouse.sh/ingest`**, never to a PostHog host. A Pages advanced-mode Worker (its paths are `website/public/_routes.json`) forwards `/ingest` to PostHog's US hosts without cookies or authorization, passing the visitor's address as `X-Forwarded-For`.
 - **Must change Privacy's analytics paragraph in the same edit as anything above** (`website/src/pages/Privacy.tsx`).
 
 Source of truth: `website/src/lib/site-analytics.ts`; `website/public/_worker.js`.
@@ -239,10 +240,6 @@ Source of truth: `buildSecurity`, `gatherGuarantees`, `SECURITY_AUDIENCES` (spec
 **Must reproduce generated output from a clean checkout.**
 
 Source of truth: `generateDocs` and `main` in `website/scripts/generate-docs.js`; scripts in `website/package.json`; generated paths in `.gitignore`.
-
-## Homepage browser proof
-
-The homepage's terminal-to-browser transcript is authored literals, not generated or tested (rationale): command *syntax* matches `dor/test/snapshots/help/`, and output uses only notation the CLI itself documents. **Must mark the block authored and untested in a source comment.**
 
 ## Root README
 

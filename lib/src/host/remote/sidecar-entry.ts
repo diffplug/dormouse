@@ -18,7 +18,9 @@ import { createAlertHost, type AlertRealm } from '../alert-host';
 import type { AlertEvents } from '../alert-protocol';
 import { bakedRelay } from '../relay-origin';
 import { createManagedVoiceHost, fileManagedVoiceStore } from '../managed-voice-host';
+import type { ToolSaveEndpoint } from '../../lib/tool-save-endpoint';
 import { alertedPty, createOwnerPtyStream, type OwnerPtyStream } from '../owner-pty';
+import type { ProgramResume } from '../program-resume';
 import { createPtyFlowControl, type PtyFlowControl } from '../pty-flow-host';
 import type {
   BurrowSurfaceProvider,
@@ -40,7 +42,7 @@ import {
 
 /** The slice of `pty-core`'s manager the Burrow drives. */
 export interface SidecarPtyManager {
-  write(id: string, data: string, options?: { paced?: boolean }): void;
+  write(id: string, data: string): void;
   resize(id: string, cols: number, rows: number, repaint?: boolean): void;
   /** Whether the current PTY generation still has a live process. */
   hasPty(id: string): boolean;
@@ -54,9 +56,12 @@ export interface SidecarSurfaceBridgeOptions {
   alerts: AlertManager;
   /** Told of every `pty:data` sent; absent, nothing is counted. */
   flow?: Pick<PtyFlowControl, 'sent'>;
+  /** Verifies each PTY's `OSC 7577` reports; absent, they are dropped. */
+  programResume?: ProgramResume;
 }
 
 export interface SidecarSurfaceBridge {
+  getSaveEndpoint(id: string): ToolSaveEndpoint | null;
   provider: BurrowSurfaceProvider;
   /** An `answer` command: contributes to the ask it names, on behalf of the
    *  window `from`. The host stamps that label onto every command it forwards;
@@ -182,6 +187,7 @@ export function createSidecarSurfaceBridge(
       onToolEvents: (events) => options.send('terminal:toolEvents', { id, events }),
       onSemanticEvents: (events) => options.send('terminal:semanticEvents', { id, events }),
       onClipboardOffer: (text) => options.send('terminal:clipboardOffer', { id, text }),
+      onResumeReport: (body) => options.programResume?.report(id, body),
       // Guarded because a PTY that died between the read and this write throws
       // — `pty-core`'s own `interrupt` wraps the same call — and this runs ahead
       // of the `pty:data` below. Losing the reply is survivable; losing the
@@ -361,6 +367,7 @@ export function createSidecarSurfaceBridge(
       const reported = (detail as { exitCode?: unknown }).exitCode;
       const exitCode = typeof reported === 'number' ? reported : 0;
       options.alerts.onExit(id, exitCode);
+      options.programResume?.forget(id);
       // Durable: a surface resolution may already be in flight without a sink.
       exits.set(id, exitCode);
       const stream = streams.get(id);
@@ -371,6 +378,8 @@ export function createSidecarSurfaceBridge(
       streams.delete(id);
       for (const sink of stream.sinks.keys()) sink.onExit(exitCode);
     },
+
+    getSaveEndpoint: id => streams.get(id)?.parsed.getSaveEndpoint() ?? null,
 
     onPtyLaunch(id, typed) {
       ownerStream(id).parsed.armLaunch(typed);
@@ -435,11 +444,14 @@ export interface SidecarHostOptions {
    * session is served frames (`docs/specs/remote-api.md` → "Frames").
    */
   iframeProxy?: FrameHostProxy;
+  /** Issues each spawn's `OSC7577_TOKEN` and keeps what its reports name. */
+  programResume?: ProgramResume;
 }
 
 export interface SidecarHost {
+  getSaveEndpoint(id: string): ToolSaveEndpoint | null;
   /** The app's one `AlertManager` (`docs/specs/standalone.md` → "Alerts").
-   *  `pty-core` reports each helper decision to it. */
+   *  `pty-core` reports each aux terminal decision to it. */
   readonly alerts: AlertManager;
   /**
    * One stdin command, if it is this module's — the PTY commands the alerts
@@ -487,7 +499,6 @@ export function createSidecarHost(options: SidecarHostOptions): SidecarHost {
   const stops = [
     // It names its Session, so Rust routes it to the window showing it.
     alertHost.onSpeak((speak) => sendAlert('alert:speak', speak)),
-    alertHost.watched.subscribe((names) => sendAlert('alert:watchedCommands', { names })),
     alertHost.settings.subscribe((settings) => sendAlert('alert:settings', { settings })),
     alerts.onStateChange(publishState),
   ];
@@ -510,7 +521,6 @@ export function createSidecarHost(options: SidecarHostOptions): SidecarHost {
   const realmOf = (window: string): AlertRealm => ({
     answer: (result) => sendAlert('alert:awaitResult', { ...result, forWindow: window }),
     resendStates: (ids) => publish(ids),
-    resendWatchedCommands: (names) => sendAlert('alert:watchedCommands', { names, forWindow: window }),
     resendSettings: (settings) => sendAlert('alert:settings', { settings, forWindow: window }),
   });
 
@@ -524,12 +534,12 @@ export function createSidecarHost(options: SidecarHostOptions): SidecarHost {
   const flow = createPtyFlowControl({ pause: (id) => mgr.pause(id), resume: (id) => mgr.resume(id) });
   const writer: SidecarHostPtyManager = {
     ...mgr,
-    write(id, data, options) {
+    write(id, data) {
       flow.input(id);
-      mgr.write(id, data, options);
+      mgr.write(id, data);
     },
   };
-  const bridge = createSidecarSurfaceBridge({ send, mgr: writer, alerts, flow });
+  const bridge = createSidecarSurfaceBridge({ send, mgr: writer, alerts, flow, programResume: options.programResume });
   const pty = alertedPty(alerts, writer);
 
   // Read once, here: the Burrow and managed voice take the same baked pair.
@@ -561,6 +571,14 @@ export function createSidecarHost(options: SidecarHostOptions): SidecarHost {
     console.error(`[burrow] failed to start: ${String(error)}`);
   });
 
+  /** Kill `id` and forget everything kept for it. */
+  function dropPty(id: string): void {
+    alerts.remove(id);
+    options.programResume?.forget(id);
+    mgr.kill(id);
+    flow.forget(id);
+  }
+
   function handleBurrowCommand(data: unknown): void {
     if (!isBurrowCommand(data)) return;
     const command = data;
@@ -583,6 +601,9 @@ export function createSidecarHost(options: SidecarHostOptions): SidecarHost {
         case 'pty:spawn': {
           if (!isString(id)) return true;
           const { alert, ...spawnOptions } = (detail.options ?? {}) as Record<string, unknown>;
+          // The host's token, never one the webview's options name: a fresh one
+          // per generation (docs/compatible-agents.md -> "Program resume reports").
+          spawnOptions.resumeToken = options.programResume?.spawned(id);
           // Before the spawn: the id may be a live PTY's, and nothing the new
           // generation emits may land on the old one's parser or alert state.
           // A cold restore's persisted TODO rides the spawn.
@@ -604,10 +625,7 @@ export function createSidecarHost(options: SidecarHostOptions): SidecarHost {
           return true;
         case 'pty:input':
           if (detail.launch === true && isString(id) && isString(detail.data)) bridge.onPtyLaunch(id, detail.data);
-          pty.write(id as string, detail.data as string, {
-            paced: detail.paced === true,
-            userInput: detail.userInput === true,
-          });
+          pty.write(id as string, detail.data as string, { userInput: detail.userInput === true });
           return true;
         case 'pty:resize':
           mgr.resize(id as string, detail.cols as number, detail.rows as number);
@@ -615,9 +633,7 @@ export function createSidecarHost(options: SidecarHostOptions): SidecarHost {
         // Reached only after Rust dropped the id's owner, so the removal's
         // state reaches no window.
         case 'pty:kill':
-          if (isString(id)) alerts.remove(id);
-          mgr.kill(id as string);
-          if (isString(id)) flow.forget(id);
+          if (isString(id)) dropPty(id);
           return true;
         // The renderer parsed this much of the id's live output, or Rust
         // dropped it unshown (docs/specs/transport.md -> "Output flow control").
@@ -631,11 +647,7 @@ export function createSidecarHost(options: SidecarHostOptions): SidecarHost {
         // own their PTYs.
         case 'pty:reap': {
           const ids = Array.isArray(detail.ids) ? detail.ids.filter(isString) : [];
-          for (const reaped of ids) {
-            alerts.remove(reaped);
-            mgr.kill(reaped);
-            flow.forget(reaped);
-          }
+          for (const reaped of ids) dropPty(reaped);
           return true;
         }
         // One window's own PTYs, and the answer names it so the host can route
@@ -695,6 +707,7 @@ export function createSidecarHost(options: SidecarHostOptions): SidecarHost {
       }
     },
 
+    getSaveEndpoint: bridge.getSaveEndpoint,
     onPtyEvent: bridge.onPtyEvent,
 
     saveBeforeExit: () => service.saveRevocations(),

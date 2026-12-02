@@ -2,7 +2,7 @@
   "name": "dormouse",
   "displayName": "Dormouse — Terminal Multiplexer",
   "description": "A persistent multitasking terminal — a real tiling layout, tmux keybindings, mouse support, browser panes your agents can drive, and alerts when a task needs you.",
-  "version": "1.3.0",
+  "version": "2.0.0",
   "publisher": "diffplug",
   "license": "FSL-1.1-MIT",
   "icon": "icon.png",
@@ -32,7 +32,10 @@
     "persistent",
     "split",
     "panes",
-    "completion"
+    "completion",
+    "markdown preview",
+    "dev server",
+    "preview"
   ],
   "activationEvents": [
     "onView:dormouse.view",
@@ -110,17 +113,17 @@
     "dogfood": "node ../scripts/dogfood-vscode.mjs"
   },
   "dependencies": {
-    "node-datachannel": "0.33.6",
+    "node-datachannel": "0.33.7",
     "node-pty": "1.2.0-beta.18",
     "ws": "^8.21.3"
   },
   "optionalDependencies": {
-    "@node-datachannel/darwin-arm64": "0.33.6",
-    "@node-datachannel/darwin-x64": "0.33.6",
-    "@node-datachannel/linux-arm64-gnu": "0.33.6",
-    "@node-datachannel/linux-x64-gnu": "0.33.6",
-    "@node-datachannel/win32-arm64-msvc": "0.33.6",
-    "@node-datachannel/win32-x64-msvc": "0.33.6"
+    "@node-datachannel/darwin-arm64": "0.33.7",
+    "@node-datachannel/darwin-x64": "0.33.7",
+    "@node-datachannel/linux-arm64-gnu": "0.33.7",
+    "@node-datachannel/linux-x64-gnu": "0.33.7",
+    "@node-datachannel/win32-arm64-msvc": "0.33.7",
+    "@node-datachannel/win32-x64-msvc": "0.33.7"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.3.0",

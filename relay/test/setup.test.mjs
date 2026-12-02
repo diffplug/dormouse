@@ -10,8 +10,10 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 
-import { API_ROUTES } from 'remote-lib-common';
+import { API_ROUTES, MAX_PASSKEYS_PER_ACCOUNT } from 'remote-lib-common';
 
 import {
   ORIGIN,
@@ -232,6 +234,30 @@ test('setup/finish rejects a duplicate credentialId', async () => {
 
   const res = await register(app, authenticator);
   assert.equal(res.status, 409);
+});
+
+test('a full account is refused, never evicted, and the code is kept', async () => {
+  // Anyone holding a Burrow token can loop setup-token -> begin -> finish, so
+  // without the cap the durable file grows, and is rewritten whole, per loop.
+  const { app, stateDir } = await freshApp();
+  const seeded = Array.from({ length: MAX_PASSKEYS_PER_ACCOUNT - 1 }, (_, i) => ({
+    credentialId: `seeded-${i}`,
+    publicKey: 'x',
+    label: '',
+    createdAt: 0,
+  }));
+  await writeFile(join(stateDir, 'account.json'), JSON.stringify({ accountId: 'owner', passkeys: seeded }));
+  assert.equal((await register(app, await newAuthenticator())).status, 200);
+
+  const { token } = await mintSetupToken(app);
+  const res = await register(app, await newAuthenticator(), { credential: { setupToken: token } });
+  assert.equal(res.status, 409);
+  assert.equal(
+    (await res.json()).error,
+    `this account already has ${MAX_PASSKEYS_PER_ACCOUNT} passkeys; remove one from account.json first`,
+  );
+  assert.equal((await readAccount(stateDir)).passkeys.length, MAX_PASSKEYS_PER_ACCOUNT);
+  assert.equal((await post(app, API_ROUTES.setupBegin, { setupToken: token })).status, 200);
 });
 
 test('setup/finish rejects an unimportable public key', async () => {

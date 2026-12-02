@@ -24,6 +24,18 @@ describe('FakePtyAdapter', () => {
     return { adapter, dataEvents, exitEvents };
   }
 
+  it('delivers ordered automation events only to a live fake PTY', async () => {
+    const { adapter } = createAdapter();
+    const input = vi.fn();
+    adapter.spawnPty('pane-a');
+    adapter.setInputHandler('pane-a', input);
+    await adapter.sendPtyInput('pane-a', [{ kind: 'text', data: 'hello' }, { kind: 'key', data: '\r' }]);
+    expect(input.mock.calls).toEqual([['hello'], ['\r']]);
+    adapter.killPty('pane-a');
+    await expect(adapter.sendPtyInput('pane-a', [{ kind: 'text', data: 'late' }])).rejects.toThrow(/not running/);
+    expect(input).toHaveBeenCalledTimes(2);
+  });
+
   // --- Core ---
 
   it('records ordered dirty reports from ordinary PTYs without inferring clean on exit', () => {
@@ -83,23 +95,21 @@ describe('FakePtyAdapter', () => {
 
   it('counts only output that paints as the program working', () => {
     const { adapter } = createAdapter();
-    const alertEvents: { status: string }[] = [];
+    const alertEvents: { phase: string | null }[] = [];
     adapter.onAlertState((detail) => alertEvents.push(detail));
     adapter.spawnPty('t1');
-    adapter.writePty('t1', 'make\r');
-    adapter.sendOutput('t1', 'working');
-    vi.advanceTimersByTime(1_600);
-    adapter.sendOutput('t1', 'still working');
-    adapter.sendOutput('t1', 'more');
-    adapter.sendOutput('t1', '\x1b]9;Build finished\x07');
-    adapter.alertDismiss('t1');
+    adapter.sendOutput('t1', '\x1b]633;E;claude\x07\x1b]633;C\x07');
+    for (let elapsed = 0; elapsed < 1_200; elapsed += 100) {
+      vi.advanceTimersByTime(100);
+      adapter.sendOutput('t1', 'working');
+    }
+    expect(alertEvents.at(-1)).toMatchObject({ phase: 'working' });
+    // Polling the cursor is not the program working.
     for (let elapsed = 0; elapsed < 10_000; elapsed += 200) {
       vi.advanceTimersByTime(200);
       adapter.sendOutput('t1', '\x1b[?6n');
     }
-    // Polling is not news, so the repeat describes what the user dismissed.
-    adapter.sendOutput('t1', '\x1b]9;Build finished\x07');
-    expect(alertEvents.at(-1)).toMatchObject({ status: 'WATCHING_DISABLED', todo: true });
+    expect(alertEvents.at(-1)).toMatchObject({ phase: null });
   });
 
   it('renders chrome output without counting it as the program working', () => {
@@ -125,7 +135,7 @@ describe('FakePtyAdapter', () => {
     const { adapter } = createAdapter();
     adapter.spawnPty('t1');
     adapter.sendOutput('t1', '\x1b]633;E;./build.sh\x07\x1b]633;C\x07');
-    const handle = adapter.alertAwait('t1', { until: 'quiet', timeoutMs: 600_000 });
+    const handle = adapter.alertAwait('t1', { until: 'rest', timeoutMs: 600_000 });
 
     // A precmd hook reports after the shell's finish, in the same read.
     adapter.sendOutput('t1', '\x1b]633;D;0\x07\x1b]777;notify;Command completed;./build.sh\x1b\\');
@@ -169,10 +179,10 @@ describe('FakePtyAdapter', () => {
     expect(exitEvents).toEqual([{ id: 't1', exitCode: 0 }]);
   });
 
-  it('killPty on non-spawned terminal fires exit without crashing', () => {
+  it('killPty on non-spawned terminal reports no exit', () => {
     const { adapter, exitEvents } = createAdapter();
     adapter.killPty('nope');
-    expect(exitEvents).toEqual([{ id: 'nope', exitCode: 0 }]);
+    expect(exitEvents).toEqual([]);
   });
 
   it('retains semantic state when its PTY exits', () => {
@@ -397,6 +407,30 @@ describe('FakePtyAdapter', () => {
     expect(exitEvents).toEqual([{ id: 't1', exitCode: 1 }]);
   });
 
+  it('a kill after the scenario exited reports nothing more', () => {
+    const { adapter, exitEvents } = createAdapter();
+    adapter.setDefaultScenario(exitScenario);
+    adapter.spawnPty('t1');
+    vi.advanceTimersByTime(150);
+
+    adapter.killPty('t1');
+
+    expect(exitEvents).toEqual([{ id: 't1', exitCode: 1 }]);
+  });
+
+  it('a spawn over a live id drops the displaced scenario\'s output and exit', () => {
+    const { adapter, dataEvents, exitEvents } = createAdapter();
+    adapter.setDefaultScenario(exitScenario);
+    adapter.spawnPty('t1');
+    adapter.setDefaultScenario(twoChunkScenario);
+    adapter.spawnPty('t1');
+
+    vi.advanceTimersByTime(10000);
+
+    expect(dataEvents.map((event) => event.data)).toEqual(['first', 'second']);
+    expect(exitEvents).toEqual([]);
+  });
+
   it('scenario without exitCode does not fire onPtyExit', () => {
     const { adapter, exitEvents } = createAdapter();
     adapter.setDefaultScenario(twoChunkScenario);
@@ -486,14 +520,12 @@ describe('FakePtyAdapter', () => {
     ]);
   });
 
-  it('re-killing a terminal fires exit again (no re-kill guard)', () => {
+  it('re-killing a terminal reports its exit once', () => {
     const { adapter, exitEvents } = createAdapter();
     adapter.spawnPty('t1');
     adapter.killPty('t1');
     adapter.killPty('t1');
 
-    // Both calls fire exit (killPty doesn't guard against re-kill),
-    // but echo is disabled after first kill
-    expect(exitEvents).toHaveLength(2);
+    expect(exitEvents).toEqual([{ id: 't1', exitCode: 0 }]);
   });
 });

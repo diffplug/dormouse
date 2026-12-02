@@ -1,7 +1,6 @@
 import { test, expect, vi } from "vitest";
 import { Hono } from "hono";
 import { digest } from "../token-digest";
-import { signInEmail } from "../../src/stories/email-fixtures";
 import { fileURLToPath } from "node:url";
 import {
   Miniflare,
@@ -15,6 +14,8 @@ import { previewMigrations } from "../preview-migrations";
 import { postgresInbox } from "../preview-inbox";
 import { smoke } from "../../scripts/preview-smoke.mjs";
 import { providerIds } from "../providers.js";
+import { authPolicy } from "../policy";
+import { signInMessage } from "../sign-in-message";
 import {
   betterAuthCredentials,
   endpointPaths,
@@ -39,7 +40,6 @@ import {
   NOT_ENTITLED_ERROR,
   WS_CLOSE_BURROW_REVOKED,
   WS_ROUTES,
-  WS_TOKEN_PARAM,
 } from "remote-lib-common";
 import { rawUpgrade } from "./raw-socket";
 import {
@@ -371,8 +371,14 @@ async function fixture(
       ).toBe(200);
       const message = await context.email.next();
       const otp = message.text.match(/\b\d{8}\b/)![0];
-      const { subject, text, html } = signInEmail(address, otp);
-      expect(message).toMatchObject({ subject, text, html });
+      // The sign-in story renders this same message from `signInMessage`.
+      expect(message).toMatchObject(signInMessage({
+        email: address,
+        otp,
+        expiresInMinutes: 10,
+        appName: authPolicy.appName,
+        from: bindings.EMAIL_FROM,
+      }));
       const result = await post("sign-in/email-otp", {
         email: address,
         otp,
@@ -475,7 +481,7 @@ async function fixture(
     worker,
     /** A relay socket's upgrade, from a Burrow: no Origin. */
     burrowSocket: (burrowToken: string) =>
-      rawUpgrade(url, `${ORIGINS.relay}${WS_ROUTES.burrow}?${WS_TOKEN_PARAM}=${burrowToken}`, {}),
+      rawUpgrade(url, `${ORIGINS.relay}${WS_ROUTES.burrow}`, { Authorization: `Bearer ${burrowToken}` }),
     provider,
     elevenLabs,
     browser,
@@ -520,7 +526,7 @@ async function fixture(
   };
 }
 
-test("independent logins, current-browser logout, 24-hour expiry and private cookies", async ({
+test("independent logins, current-browser logout, 24-hour expiry, private cookies and the last-used hint", async ({
   onTestFinished,
 }) => {
   const f = await fixture();
@@ -534,6 +540,7 @@ test("independent logins, current-browser logout, 24-hour expiry and private coo
   for (const attribute of ["Secure", "HttpOnly", "SameSite=Lax", "Path=/"])
     expect(cookie).toContain(attribute);
   expect(cookie).not.toContain("Domain=");
+  expect(login.headers.getSetCookie()).toContainEqual(expect.stringMatching(/^__Host-pgstencil\.last_login_method=email;/));
   expect(JSON.stringify(await first.session())).not.toContain("token");
   await f.advance("2020-01-01T00:01:01Z");
   await second.email("owner@example.test");
@@ -1395,7 +1402,7 @@ test("enrollment: only a recent admin login from this origin approves, and the B
   // A code no Burrow holds is approved all the same, and expires unredeemed.
   expect((await admin.approve("ZZZZ-ZZZZ", "00")).status).toBe(204);
 
-  const enrolled = await f.poll(begun.deviceCode, "studio (Dormouse)");
+  const enrolled = await f.poll(begun.deviceCode, "studio");
   expect(enrolled.json.status).toBe("enrolled");
   const { burrowId, burrowToken } = enrolled.json.enrollment;
   const adminId = (await admin.session())!.user.id;
@@ -1404,7 +1411,7 @@ test("enrollment: only a recent admin login from this origin approves, and the B
   ).toEqual([{ userId: adminId }]);
   const listed = await admin.computers();
   expect(listed.burrows.map(({ burrowId, label }) => ({ burrowId, label }))).toEqual([
-    { burrowId, label: "studio (Dormouse)" },
+    { burrowId, label: "studio" },
   ]);
   expect(Math.abs(Date.parse(listed.burrows[0].enrolledAt) - Date.now())).toBeLessThan(60_000);
   expect((await f.burrowCall(API_ROUTES.burrowSetupToken, undefined, burrowToken)).status).toBe(200);

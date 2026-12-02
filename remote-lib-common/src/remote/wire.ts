@@ -230,6 +230,13 @@ export interface SetupBeginResponse {
    * cache is empty on a fresh install and cleared again by a refused `finish`.
    */
   existingCredentialIds: string[];
+  /**
+   * The account's email, where the Relay keeps one (Hosted does, selfhost does
+   * not), so a phone holding passkeys for two accounts can tell them apart in
+   * its passkey manager. Optional both ways: a Pocket that predates it ignores
+   * it, and one reading a Relay that sends none names the passkey as before.
+   */
+  accountEmail?: string;
 }
 
 export type SetupFinishRequest = SetupCredential & {

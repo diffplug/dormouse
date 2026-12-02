@@ -21,12 +21,14 @@ import { dorWorkspaceRefusal } from './dor-workspace-guard';
 import { runBrowserRequest } from './agent-browser-host';
 import { createIframeProxyUrl, releaseIframeProxyLease } from './iframe-proxy-host';
 import { toolControl } from './tool-host';
+import { requestToolSave } from '../../lib/src/host/tool-save';
 import { reserveSurfaceIds } from './surface-ids';
 import { maxSurfaceIdNumber } from 'dor/protocol';
 import type { ToolHostRequest } from '../../lib/src/lib/platform/types';
 import { askBudgetMs, silentAnswers, type AskAnswers } from '../../lib/src/host/remote/service-protocol';
 import { configurePeerLink, remoteNotifyPeerChange } from './peer-link';
 import { createProcessedPtyStreams } from './processed-pty-streams';
+import { programResume } from './session-state';
 import {
   burrowAllowedNetworks,
   burrowNetworkAllowed,
@@ -239,12 +241,12 @@ const toolEventsListeners = new Set<(id: string, events: TerminalProtocolEvent[]
 const clipboardOfferListeners = new Set<(id: string, text: string) => void>();
 const clientInputListeners = new Set<(id: string) => void>();
 
-export function onProcessedPtyData(listener: ProcessedDataListener): () => void {
+function onProcessedPtyData(listener: ProcessedDataListener): () => void {
   processedDataListeners.add(listener);
   return () => { processedDataListeners.delete(listener); };
 }
 
-export function onProcessedPtyExit(listener: ProcessedExitListener): () => void {
+function onProcessedPtyExit(listener: ProcessedExitListener): () => void {
   processedExitListeners.add(listener);
   return () => { processedExitListeners.delete(listener); };
 }
@@ -267,6 +269,7 @@ ptyManager.addCallbacks({
   onExit(id: string, exitCode: number) {
     log.info(`[alert-feed] ${id}: PTY exited`);
     alertManager.onExit(id, exitCode);
+    programResume.forget(id);
     ownerPtyStreams.delete(id);
     for (const listener of processedExitListeners) listener(id, exitCode);
   },
@@ -317,6 +320,7 @@ function getOwnerPtyStream(id: string): OwnerPtyStream {
       onToolEvents: (events) => { for (const listener of toolEventsListeners) listener(id, events); },
       onSemanticEvents: (events) => { for (const listener of semanticEventsListeners) listener(id, events); },
       onClipboardOffer: (text) => { for (const listener of clipboardOfferListeners) listener(id, text); },
+      onResumeReport: (body) => programResume.report(id, body),
       writeResponse: (response) => ptyManager.write(id, response),
       onChunk: (chunk) => { for (const listener of processedDataListeners) listener(id, chunk.data, chunk.textData); },
     });
@@ -411,9 +415,6 @@ export function attachRouter(
   // Webview-facing subscriptions — only active when the webview has live content.
   // Subscribed on dormouse:init, unsubscribed when webview content is gone.
   let disconnectWebview: (() => void) | null = null;
-  const removeWatchedCommandListener = alertHost.watched.subscribe((names) => {
-    void post({ type: 'alert:watchedCommands', names } satisfies ExtensionMessage);
-  });
   const removeAlertSettingsListener = alertHost.settings.subscribe((settings) => {
     void post({ type: 'alert:settings', settings } satisfies ExtensionMessage);
   });
@@ -426,7 +427,6 @@ export function attachRouter(
         if (ownedPtyIds.has(id)) post({ type: 'alert:state', id, ...alertManager.getState(id) } satisfies ExtensionMessage);
       }
     },
-    resendWatchedCommands: (names) => void post({ type: 'alert:watchedCommands', names } satisfies ExtensionMessage),
     resendSettings: (settings) => void post({ type: 'alert:settings', settings } satisfies ExtensionMessage),
   };
 
@@ -495,7 +495,7 @@ export function attachRouter(
       type: 'dor:controlRequest',
       requestId: request.requestId,
       surfaceId: request.surfaceId,
-      helperParentId: request.helperParentId,
+      auxParentId: request.auxParentId,
       method: request.method,
       params: request.params ?? {},
     } satisfies ExtensionMessage).then(
@@ -581,13 +581,13 @@ export function attachRouter(
           break;
         }
         ptyManager.terminalContext(request).then(result => {
-          if (!result.error && request.op === 'promote') alertManager.setHelper(request.id, !!request.restore);
+          if (!result.error && request.op === 'promote') alertManager.setAux(request.id, !!request.restore);
           post({ type: 'pty:contextResult', requestId: msg.requestId, result });
         }, error => post({ type: 'pty:contextResult', requestId: msg.requestId, result: { error: String(error) } }));
         break;
       }
       case 'pty:spawn': {
-        if (msg.options?.helper && (!ownedPtyIds.has(msg.options.helper.parentId) || ptyManager.helperPtys.has(msg.options.helper.parentId))) {
+        if (msg.options?.aux && (!ownedPtyIds.has(msg.options.aux.parentId) || ptyManager.auxPtys.has(msg.options.aux.parentId))) {
           post({ type: 'pty:exit', id: msg.id, exitCode: 1 });
           break;
         }
@@ -599,19 +599,29 @@ export function attachRouter(
         // the parser is retired rather than let its half-read sequence splice
         // onto the new PTY's first bytes.
         alertHost.respawn(msg.id, alert);
-        if (msg.options?.helper) alertManager.setHelper(msg.id, true);
+        if (msg.options?.aux) alertManager.setAux(msg.id, true);
         processedPtyStreams.endGeneration(msg.id);
         ownerPtyStreams.delete(msg.id);
         if (!spawnOptions.cwd) {
           spawnOptions.cwd = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
         }
-        ptyManager.spawn(msg.id, spawnOptions);
+        // The host's token, set last so no webview option can name one.
+        ptyManager.spawn(msg.id, { ...spawnOptions, resumeToken: programResume.spawned(msg.id) });
         break;
       }
+      case 'pty:cancelInput':
+        ptyManager.cancelSendInput(msg.id, msg.inputId);
+        break;
+      case 'pty:sendInput':
+        void ptyManager.sendInput(msg.id, msg.events, msg.inputId).then(
+          () => post({ type: 'pty:inputDone', requestId: msg.requestId, delivered: true } satisfies ExtensionMessage),
+          error => post({ type: 'pty:inputDone', requestId: msg.requestId, error: String(error?.message ?? error) } satisfies ExtensionMessage),
+        );
+        break;
       case 'pty:input':
         // Armed before the bytes reach the shell that will report the run.
         if (msg.launch === true) getOwnerPtyStream(msg.id).armLaunch(msg.data);
-        alertedPtys.write(msg.id, msg.data, { paced: msg.paced, userInput: msg.userInput === true });
+        alertedPtys.write(msg.id, msg.data, { userInput: msg.userInput === true });
         break;
       case 'pty:resize':
         ptyManager.resize(msg.id, msg.cols, msg.rows);
@@ -624,22 +634,13 @@ export function attachRouter(
         release(msg.id);
         // The Session is over: its alert state goes, as a closing panel's does.
         alertManager.remove(msg.id);
+        programResume.forget(msg.id);
         ownerPtyStreams.delete(msg.id);
         ptyManager.kill(msg.id);
-        break;
-      case 'pty:getCwd':
-        ptyManager.getCwd(msg.id).then((cwd) => {
-          post({ type: 'pty:cwd', id: msg.id, cwd, requestId: msg.requestId } satisfies ExtensionMessage);
-        });
         break;
       case 'pty:getCwds':
         ptyManager.getCwds(msg.ids).then((cwds) => {
           post({ type: 'pty:cwds', cwds, requestId: msg.requestId } satisfies ExtensionMessage);
-        });
-        break;
-      case 'pty:getOpenPorts':
-        ptyManager.getOpenPorts(msg.id).then((ports) => {
-          post({ type: 'pty:openPorts', id: msg.id, ports, requestId: msg.requestId } satisfies ExtensionMessage);
         });
         break;
       case 'pty:getOpenPortsMany':
@@ -716,6 +717,14 @@ export function attachRouter(
             result: { status: 'error', message: err?.message ?? String(err) },
           } satisfies ExtensionMessage),
         );
+        break;
+      case 'tool:save':
+        // `requestToolSave` never rejects.
+        requestToolSave(msg.request, {
+          getSaveEndpoint: id => ownsPty(id) ? ownerPtyStreams.get(id)?.getSaveEndpoint() ?? null : null,
+          openPortsMany: ptyManager.getOpenPortsMany,
+        })
+          .then((result) => post({ type: 'tool:saved', requestId: msg.requestId, result } satisfies ExtensionMessage));
         break;
       case 'iframe:createProxyUrl':
         createIframeProxyUrl(
@@ -838,7 +847,7 @@ export function attachRouter(
           type: 'pty:list',
           ptys: Array.from(reconnectable.entries()).map(([id, info]) => ({
             id, alive: info.alive, exitCode: info.exitCode, shell: info.shell,
-            ...(ptyManager.helperPtys.has(id) ? { helper: ptyManager.helperPtys.get(id) } : {}),
+            ...(ptyManager.auxPtys.has(id) ? { aux: ptyManager.auxPtys.get(id) } : {}),
           })),
         };
         post(list);
@@ -914,7 +923,6 @@ export function attachRouter(
       alertHost.endRealm(routerId);
       releaseIframeProxyLease(routerId);
       shownDisposable?.dispose();
-      removeWatchedCommandListener();
       removeAlertSettingsListener();
       resolveAllFlushRequests();
       disconnectWebview?.();

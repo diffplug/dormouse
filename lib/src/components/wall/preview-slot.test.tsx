@@ -27,14 +27,15 @@ import { clearExternalLinkConfirmation, getExternalLinkConfirmationSnapshot } fr
 import { NAVIGATION_CANCELLED_ERROR } from 'dor/commands/types';
 import { activateTerminalLink } from '../../lib/terminal-link-activation';
 import { applyLiveToolEvents } from '../../lib/tool-events';
-import { openSequence } from 'dor-tools-lib/osc';
+import { openSequence } from '@dor-tools/api/osc';
 import { parseReplay } from '../../lib/platform/replay-parse';
 import type { LathNode } from '../../lib/lath/model';
-import { recordToolAnnounce, resetToolAnnounces } from '../../lib/tool-announce-store';
+import { getToolAnnounce, recordToolAnnounce, resetToolAnnounces } from '../../lib/tool-announce-store';
+import { isToolStopping } from '../../lib/tool-reap-store';
 import { PREVIEW_READY_FALLBACK_MS, resetPreviewTransitions } from '../../lib/preview-transition-store';
 import { PREVIEW_INTERRUPT_GRACE_MS, PREVIEW_OUTPUT_QUIET_MS, PROMPT_RETURN_TIMEOUT_MS } from './use-dor-control';
 import { setDevServerResolution } from './agent-browser-ports';
-import * as helpers from '../../lib/helper-terminal';
+import * as auxTerminals from '../../lib/aux-terminal';
 import { decideEditorClose, getEditorClosePrompt } from '../../lib/tool-editor';
 import { setWorkspaceTransferPending } from '../../lib/window-session-aggregator';
 
@@ -265,7 +266,7 @@ describe('dor open --preview', () => {
     expect(await listRow('surface:a')).not.toHaveProperty('preview');
     const state = await saved();
     expect(state.lathLayout.leafMeta[result.surfaceId].params).toMatchObject({ toolPreview: true, toolTarget: '/repo/a.md' });
-    expect(state.panes.find(pane => pane.id === result.surfaceId)?.tool).toMatchObject({ preview: true, target: '/repo/a.md' });
+    expect(state.panes.find(pane => pane.id === result.surfaceId)?.tool).toMatchObject({ preview: true, target: '/repo/a.md', launch: { cwd: '/repo' } });
   });
 
   it('retargets the slot in place, keeping its Session, id, and a default title up to date', async () => {
@@ -284,7 +285,7 @@ describe('dor open --preview', () => {
     await waitUntil(() => terminalRegistry.getTerminalPaneState('surface:slot').currentCommand?.rawCommandLine === 'view /repo/b.md');
     expect(await paramsOf('surface:slot')).toMatchObject({
       command: 'view /repo/b.md', toolArgv: ['view', '/repo/b.md'], toolKey: ['viewer', '/repo/b.md'],
-      toolTarget: '/repo/b.md', toolPreview: true, cwd: '/repo',
+      toolTarget: '/repo/b.md', toolPreview: true, cwd: '/repo', toolLaunch: { cwd: '/repo/docs' },
     });
     expect(await listRow('surface:slot')).toBeDefined();
   });
@@ -567,11 +568,11 @@ describe('dor open --preview', () => {
 
   it('leaves one marked slot when a preview arrives during the slot\'s close and the close is refused', async () => {
     await mountSlot();
-    // Running helper work refuses the close, once the held inspection answers.
-    const helper: helpers.HelperTerminal = { id: 'surface:helper-slot', parentId: 'surface:slot' };
-    vi.spyOn(helpers, 'getHelper').mockImplementation(id => id === 'surface:slot' ? helper : undefined);
+    // Running aux terminal work refuses the close, once the held inspection answers.
+    const aux: auxTerminals.AuxTerminal = { id: 'surface:aux-slot', parentId: 'surface:slot' };
+    vi.spyOn(auxTerminals, 'getAux').mockImplementation(id => id === 'surface:slot' ? aux : undefined);
     const inspection = Promise.withResolvers<boolean>();
-    vi.spyOn(helpers, 'helperHasWork').mockReturnValue(inspection.promise);
+    vi.spyOn(auxTerminals, 'auxHasWork').mockReturnValue(inspection.promise);
     let kill!: ReturnType<typeof vi.fn>;
     await act(async () => { kill = dispatch(SURFACE_CONTROL_METHODS.kill, { surface: 'surface:slot', confirmation: { mode: 'dangerously' } }); });
     const result = await answer(await request({ file: 'b.md', preview: true }));
@@ -926,7 +927,10 @@ describe('an OSC 367 open', () => {
   it('previews a running Tool\'s select as its Session\'s dor open, and replay never opens again', async () => {
     const toolControl = await mountFolder();
     await emit('folder', open('/repo/docs/a.md', true));
-    expect(await createdSlot()).toMatchObject({ toolPreview: true, toolTarget: '/repo/docs/a.md' });
+    const created = await createdSlot();
+    expect(created).toMatchObject({ toolPreview: true, toolTarget: '/repo/docs/a.md' });
+    // Its output chose the file: no `dor` caller launched it.
+    expect(created).not.toHaveProperty('toolLaunch');
     expect(toolControl.mock.calls.map(([request]) => request)).toEqual([
       { op: 'open', target: '/repo/docs/a.md', cwd: '/repo', tool: undefined, preview: true },
     ]);
@@ -1016,6 +1020,37 @@ describe('a terminal link', () => {
     expect(container.querySelectorAll('[data-lath-leaf]')).toHaveLength(2);
   });
 
+  it.each(['labelled', 'failed preview'])('asks again for the resolved script target after a %s fallback', async (fallback) => {
+    await mountSlot();
+    let first = true;
+    fake.toolControl = vi.fn(async request => {
+      if (request.op === 'open-handlers') return {
+        status: 'open-handlers' as const,
+        handlers: { handlers: [{ tool: 'viewer', description: 'view', reason: 'open rule' }], config: '/config/dormouse.yml' },
+      };
+      if (fallback === 'failed preview' && first) {
+        first = false;
+        throw new Error('Preview unavailable');
+      }
+      // The host resolves a harmless-looking symlink to a page with scripts.
+      return openLookup('/elsewhere/private page.html');
+    });
+    const uri = 'file:///repo/notes.txt';
+    await act(async () => activateTerminalLink('surface:a', { detail: 1 }, uri, fallback === 'labelled' ? '[Notes]' : 'notes.txt'));
+    await waitUntil(() => getExternalLinkConfirmationSnapshot()?.uri === uri);
+    await waitUntil(() => !dialogButton('Open file').disabled);
+    await act(async () => openFileButton().click());
+    await waitUntil(() => getExternalLinkConfirmationSnapshot()?.uri === '/elsewhere/private page.html');
+    expect(document.body.textContent).toContain('runs its own scripts');
+    expect(typed['surface:a']).toEqual([]);
+    expect(typed['surface:slot']).toEqual([]);
+    await act(async () => dialogButton('Cancel').click());
+    await flush();
+    expect(typed['surface:a']).toEqual([]);
+    expect(typed['surface:slot']).toEqual([]);
+    expect(await paramsOf('surface:slot')).toMatchObject({ toolTarget: '/repo/a.md' });
+  });
+
   it('reports a closed source instead of opening next to an unrelated terminal', async () => {
     await mountSlot();
     fake.toolControl = vi.fn(async () => ({ status: 'open-handlers' as const, handlers: { handlers: [], config: '/config/dormouse.yml' } }));
@@ -1067,7 +1102,7 @@ describe('a switching slot', () => {
   /** The slot's new command serves at `port`, as a viewer announces it. */
   const serve = (port: number) => {
     fake.setOpenPorts('surface:slot', [{ protocol: 'tcp', family: 'IPv4', address: '127.0.0.1', port, pid: 1 }]);
-    act(() => recordToolAnnounce('surface:slot', { port, path: '/', name: null, key: null, dehydrate: false, persist: null }));
+    act(() => recordToolAnnounce('surface:slot', { port, path: '/', name: null, key: null, dehydrate: false }));
   };
   const runs = (line: string) => () => terminalRegistry.getTerminalPaneState('surface:slot').currentCommand?.rawCommandLine === line;
   const sleep = (ms: number) => act(async () => { await new Promise(resolve => setTimeout(resolve, ms)); });
@@ -1290,14 +1325,67 @@ describe('a switching slot', () => {
 });
 
 describe('Tool document navigation', () => {
-  it('still navigates when the Markdown page cannot supply its reading position', async () => {
+  it('reports ended when an in-place destination finishes during injection', async () => {
+    await mountSlot();
+    fake.setInputHandler('surface:slot', data => {
+      typed['surface:slot'].push(data);
+      if (data === '\x03') returnToPrompt('surface:slot');
+      else if (data.endsWith('\r')) {
+        reportRunning('surface:slot', data.slice(0, -1));
+        terminalRegistry.applyTerminalSemanticEvents('surface:slot', [
+          { type: 'commandFinish', exitCode: 0 }, { type: 'promptStart' },
+        ]);
+      }
+    });
+    expect(await answer(await request({ file: '/repo/b.md', disposition: 'current' }, 'surface:slot')))
+      .toMatchObject({ status: 'retargeted', commandState: 'ended', surfaceId: 'surface:slot', command: 'view /repo/b.md', cwd: '/repo' });
+    expect(typed['surface:slot']).toEqual(['\x03', 'view /repo/b.md\r']);
+  });
+
+  it('records no `dor` launch for a page\'s navigation of a built-in viewer', async () => {
     installHost();
-    await mountWall([{ id: 'surface:slot', params: viewerParams('a.md', { toolScope: 'builtin', toolName: 'file' }) }]);
+    await mountWall([{ id: 'surface:slot', params: viewerParams('a.md', { toolScope: 'builtin', toolName: 'file', toolLaunch: { cwd: '/repo' } }) }]);
     shell('surface:a', null); shell('surface:slot', 'view /repo/a.md');
-    // No connected editor: reading the position rejects, as on the terminal face.
     expect(await answer(await request({ file: '/repo/b.md', disposition: 'current' }, 'surface:slot')))
       .toMatchObject({ status: 'retargeted', surfaceId: 'surface:slot' });
     expect((await paramsOf('surface:slot'))?.toolTarget).toBe('/repo/b.md');
+    // The page chose the file: no `dor` caller launched it.
+    expect(await paramsOf('surface:slot')).not.toHaveProperty('toolLaunch');
+  });
+
+  it('keeps the payload a departing run writes on the entry it leaves, and hands the next run its state in its first page load', async () => {
+    await mountSlot();
+    const payload = '{"v":1,"state":{"top":40}}';
+    /** Whether each Ctrl+C found the host keeping the run's payload. */
+    const keeping: boolean[] = [];
+    fake.setInputHandler('surface:slot', data => {
+      typed['surface:slot'].push(data);
+      if (data === '\x03') {
+        keeping.push(isToolStopping('surface:slot'));
+        // A run that declared `dehydrate` writes its state as it stops.
+        if (getToolAnnounce('surface:slot')?.dehydrate) applyLiveToolEvents('surface:slot', [{ kind: 'toolDehydrate', dehydrate: { payload } }]);
+        returnToPrompt('surface:slot');
+      } else if (data.endsWith('\r')) reportRunning('surface:slot', data.slice(0, -1));
+    });
+    const frame = () => Array.from(container.querySelectorAll<HTMLIFrameElement>('[data-lath-leaf="surface:slot"] iframe')).at(-1);
+    /** The slot's current run serves at `port`; what its first load was handed. */
+    const handed = async (port: number) => {
+      fake.setOpenPorts('surface:slot', [{ protocol: 'tcp', family: 'IPv4', address: '127.0.0.1', port, pid: 1 }]);
+      act(() => recordToolAnnounce('surface:slot', { port, path: '/view', name: null, key: null, dehydrate: false }));
+      await waitUntil(() => frame()?.src.includes(`:${port}/`) ?? false);
+      const value = new URL(frame()!.src).searchParams.get('rehydrate');
+      return value === null ? null : JSON.parse(value);
+    };
+    act(() => recordToolAnnounce('surface:slot', { port: 4000, path: '/', name: null, key: null, dehydrate: true }));
+    await answer(await request({ file: '/repo/b.md', disposition: 'current', fragment: 'setup' }, 'surface:slot'));
+    expect(await handed(4001)).toEqual({ v: 1, fragment: 'setup' });
+    // b.md's run declared nothing: no payload is waited for as it leaves.
+    await answer(await request({ history: 'back', disposition: 'current' }, 'surface:slot'));
+    expect(keeping).toEqual([true, false]);
+    expect(await handed(4002)).toEqual({ v: 1, state: { top: 40 } });
+    // A navigation that holds nothing hands nothing.
+    await answer(await request({ history: 'forward', disposition: 'current' }, 'surface:slot'));
+    expect(await handed(4003)).toBeNull();
   });
 
   it('pins an in-place visit and traverses Back/Forward without persisting its history', async () => {
@@ -1426,6 +1514,8 @@ describe('a terminal link to a page that runs its own script', () => {
     act(() => dialogButton('Open file').click());
     expect(await answer(respond)).toMatchObject({ surfaceId: 'surface:slot' });
     expect((await paramsOf('surface:slot'))?.toolTarget).toBe('/elsewhere/diagram.svg');
+    // The output named the file, and its directory is the one the shell reports.
+    expect(await paramsOf('surface:slot')).not.toHaveProperty('toolLaunch');
   });
 
   it('asks of the resolved target, not the name printed', async () => {

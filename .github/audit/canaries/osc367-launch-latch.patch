@@ -4,12 +4,12 @@ Expect: lib/src/lib/tool-launch-latch.ts
 Source: reverses #1061 (a later start reporting the launched command line was read as the launched run)
 
 diff --git a/lib/src/host/remote/sidecar-entry.test.ts b/lib/src/host/remote/sidecar-entry.test.ts
-index b02173d21..4218840d6 100644
+index e40787ae9..58b518403 100644
 --- a/lib/src/host/remote/sidecar-entry.test.ts
 +++ b/lib/src/host/remote/sidecar-entry.test.ts
-@@ -805,7 +805,6 @@ describe('the sidecar host', () => {
+@@ -830,7 +830,6 @@ describe('the sidecar host', () => {
      host.handleCommand('pty:input', { id: 'pty-1', data: 'view /a\r', launch: true });
-     expect(calls.at(-1)).toMatchObject({ op: 'write', args: ['pty-1', 'view /a\r', undefined] });
+     expect(calls.at(-1)).toMatchObject({ op: 'write', args: ['pty-1', 'view /a\r'] });
      host.onPtyEvent('data', { id: 'pty-1', data: `\x1b]633;D;0\x07${start}${open('/launched')}` });
 -    host.onPtyEvent('data', { id: 'pty-1', data: `\x1b]633;D;0\x07${start}${open('/after')}` });
      expect(opens()).toEqual(['/launched']);
@@ -50,15 +50,15 @@ index 71fa3846d..d38e1de06 100644
 -    }
 -  });
 -
-   it('passes every other event through in order', () => {
-     const { latch } = pty();
-     const parser = new TerminalProtocolParser();
+   it('retains only the live launched run’s save endpoint, stable through a re-announcement', () => {
+     const { latch, admitted } = pty();
+     const serve = serveSequence({ port: 8000, save: '/save' });
 diff --git a/lib/src/lib/tool-launch-latch.ts b/lib/src/lib/tool-launch-latch.ts
 index e4df26691..f5e8db9d9 100644
 --- a/lib/src/lib/tool-launch-latch.ts
 +++ b/lib/src/lib/tool-launch-latch.ts
 @@ -5,16 +5,12 @@ import type { TerminalProtocolEvent } from './terminal-protocol';
-  * Which of a PTY's OSC 367 `open` requests its owner forwards
+  * Which OSC 367 opens and save offers the PTY owner admits
   * (`docs/specs/dor-tool.md` -> OSC 367): only those made during the run the
   * host itself launched there. Dormouse arms it as it types a command line into
 - * the PTY (`WritePtyOptions.launch`); the next command start is that run if the
@@ -79,18 +79,18 @@ index e4df26691..f5e8db9d9 100644
    /** The line the shell staged for its next start (`OSC 633;E`). */
    #line: string | null = null;
 @@ -40,7 +36,6 @@ export class ToolLaunchLatch {
-           break;
          case 'commandStart':
+           this.#saveEndpoint = null;
            this.#running = this.#launched !== null && isReportedCommandLine(this.#line, this.#launched);
 -          this.#launched = null;
            this.#line = null;
            break;
-         case 'commandFinish':
+         // The prompt the typed line was waiting on can still be drawing, so a
 diff --git a/vscode-ext/test/message-router.test.ts b/vscode-ext/test/message-router.test.ts
-index 749bbe3c8..f9dd6f13d 100644
+index b42643f2d..35243095d 100644
 --- a/vscode-ext/test/message-router.test.ts
 +++ b/vscode-ext/test/message-router.test.ts
-@@ -234,7 +234,6 @@ it('forwards an OSC 367 open only from the run a launch write started', () => {
+@@ -283,7 +283,6 @@ it('forwards an OSC 367 open only from the run a launch write started', () => {
      ptys.callbacks!.onData('tool-open', `${run}${open('/forged')}`);
      owner.send({ type: 'pty:input', id: 'tool-open', data: 'view /a\r', launch: true });
      ptys.callbacks!.onData('tool-open', `${run}${open('/launched')}`);

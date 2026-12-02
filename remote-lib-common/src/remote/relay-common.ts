@@ -153,6 +153,12 @@ export const SETUP_TOKEN_TTL_MS = DEFAULT_PAIRING_TTL_MS;
 export const MAX_ENROLLED_BURROWS = 32;
 
 /**
+ * Passkeys one account may hold, on either Relay. A full account is refused,
+ * never evicted: evicting a passkey would sign a device out without saying so.
+ */
+export const MAX_PASSKEYS_PER_ACCOUNT = 32;
+
+/**
  * Longest passkey label a Relay will store, in code points. A device name, so
  * this is generous — and it is a bound at all because the row is durable and
  * is re-read on every sign-in and every re-auth.

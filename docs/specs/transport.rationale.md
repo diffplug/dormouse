@@ -20,7 +20,7 @@ A second close before `onExit` crashed the Node process in the native test.
 
 **Why after the parse.** The renderer can only acknowledge what it receives, the parse's `data`, and the parse strips OSCs: a raw count in `pty-core` would never be paid back. VS Code's node-pty runs in the pty-host child while its parse and `pty:data` are the extension host's, so the count lives there and the pause crosses the IPC.
 
-**Why Rust acknowledges what it drops.** After a transfer mark Rust drops an id's output until the target's replay; a suppression no arrival claims fails open after `AWAITING_REPLAY_MAX` with no `requestInit` behind it, which would have left the PTY paused on output no window ever saw.
+**Why Rust acknowledges what it drops.** No renderer parses a chunk Rust drops, so nothing else would pay it back: an ownerless id has no `requestInit` coming to forgive its debt, and neither does a suppressed id whose replay never arrives, which would leave the PTY paused on output no window ever saw.
 
 **The constants** (measured 2026-11-11, macOS 27 on Apple silicon, node-pty 1.2.0-beta.18, Node 24.22): the real `pty-core` and node-pty, the host counter, and a renderer child process parsing with real xterm over Node IPC (headless, so faster than a webview that also renders), with 0, 2 or 5 ms added each way. Median of three, MB/s of parsed output; `yes` is `y\n`, logs are 80-column lines:
 
@@ -47,6 +47,8 @@ In a real webview (the browser-dev harness, its Chrome rendering with WebGL, sam
 
 ## Paced input
 
+The old `dor send` response was emitted in the webview before the PTY queue drained, so it could report success for input later discarded on exit. A per-batch receipt makes that failure observable. Keeping event kinds also distinguishes a named Tab from a tab character in a file without interpreting the text a second time.
+
 Measured on macOS 27 with Claude Code 2.1.274 and Codex 0.154.0, 2026-09 (issue #679).
 
 **One burst splits on macOS.** While the program has not drained its tty, a pty master write stops at 1022 bytes (`TTYHOG` − 2); node-pty retries the remainder, so a 1600-byte `dor send` reached Claude Code as reads of 1022 and 578 bytes. Linux queues about 4 KB, so the same burst arrives as one read there.
@@ -55,7 +57,7 @@ Measured on macOS 27 with Claude Code 2.1.274 and Codex 0.154.0, 2026-09 (issue 
 
 **Codex turns Enter inside a burst into a newline.** 300 bytes plus CR in one write did not submit; with the CR 20 ms later it did. After 512-byte runs 10 ms apart, a 10 ms gap before CR did not submit and 50 ms did; after 256-byte runs, 20–80 ms all submitted. 100 ms leaves margin for coarse timers (about 15.6 ms on Windows) and busier programs.
 
-**Why 256 bytes and 10 ms.** Runs of that size arrived as typed text in both programs, including while Claude Code streamed a response, and 1600 bytes take about 70 ms. Timers cannot see the reader: a program that stalls for more than about 30 ms can still read several runs as one read over 800 bytes. 512-byte runs cross the threshold after one missed gap. Unpaced 256-byte writes merged into a paste. Every CR waits for the settle, so a CRLF file sent with `--stdin` pays 100 ms per line; LF is text.
+**Why 256 bytes and 10 ms.** Runs of that size arrived as typed text in both programs, including while Claude Code streamed a response, and 1600 bytes take about 70 ms. Timers cannot see the reader: a program that stalls for more than about 30 ms can still read several runs as one read over 800 bytes. 512-byte runs cross the threshold after one missed gap. Unpaced 256-byte writes merged into a paste. The removed byte-inferred pacing treated every CR as a key, so CRLF stdin paid 100 ms per line. Typed events keep literal text as text and reserve the settle interval for named keys.
 
 **Bracketed paste was rejected.** Wrapping the text delivered all of it and submitted, but Claude Code collapses a paste over 800 bytes into a placeholder and then does not recognize a leading slash command (`/context …` went to the model as plain text); the same text paced ran the command. It would also stop a shell running `--stdin` scripts line by line.
 
@@ -95,8 +97,6 @@ The earlier list of private-mode resets missed insert mode, scroll margins, and 
 
 ## Transferring a Workspace
 
-The suppression is bounded and fails open because the two failures are not symmetric: duplicated bytes are a cosmetic repeat the user can scroll past, and a permanently silenced pane is a terminal they have to kill. The host's own measurements and the ordering the guarantee rests on are `docs/specs/standalone.rationale.md` → Arrival queue.
-
 Release-without-kill is a separate verb rather than a flag on the closure path because the closure path is reachable from an unmount and this must not be. The two differ in exactly one line, and that line is the whole difference between moving a Workspace and losing it.
 
 **Why an app's modes have to travel.** An app sets them once, at startup, and has no signal that its terminal was rebuilt under it. Claude Code in a moved Workspace kept running with flags back at 0, so Shift+Enter arrived as a plain Enter and submitted the prompt until the app restarted. Kitty state replays as pushes rather than one set so that the app's later pops land where they would have, and so that the Windows arbiter, which counts only pushes and pops, turns win32-input-mode off in the arriving terminal.
@@ -113,11 +113,11 @@ Release-without-kill is a separate verb rather than a flag on the closure path b
 
 ## Surface ids
 
-**Why an unparseable counter file is overwritten, but an unreadable or other-version one is not.** Every write is atomic, so a file this version cannot parse comes only from outside damage; refusing it would leave every launch on opaque ids until someone deleted the file by hand, while overwriting it from the host's disk scan (standalone) or its own counter and the webview's floor (VS Code) risks reusing only numbers no restored Surface holds. A read that fails (a Windows virus scanner's `EBUSY`) is usually transient, and another version's file may hold a mark this build cannot read; overwriting either could lower the mark under numbers already handed out (decided 2026-10-11).
+**Why an unparseable counter file is overwritten, but an unreadable one is not.** Every write is atomic, so a file this version cannot parse comes only from outside damage or another version; refusing it would leave every launch on opaque ids until someone deleted the file by hand, while overwriting it from the host's disk scan (standalone) or its own counter and the webview's floor (VS Code) risks reusing only numbers no restored Surface holds. A read that fails (a Windows virus scanner's `EBUSY`) is usually transient, and overwriting it could lower the mark under numbers already handed out (decided 2026-10-11).
 
 ## Persisted session types
 
-**Why a reported directory is saved.** It is terminal-reported, the value splits, helpers, and Reopen already use, and it is saved only where the host's probe has no answer: every pane on Windows, where the probe resolves nothing (2026-11). A save that skips the probe (the post-kill quit flush, a Surface move) keeps the previous record first, because a shell without integration reports only its spawn directory, which would overwrite the probe's last good answer. Before, every Windows row was saved with `cwd: null`, so a relaunch opened every shell in the home directory and typed an auto-resumed agent's command there.
+**Why a reported directory is saved.** It is terminal-reported, the value splits, aux terminals, and Reopen already use, and it is saved only where the host's probe has no answer: every pane on Windows, where the probe resolves nothing (2026-11). A save that skips the probe (the post-kill quit flush, a Surface move) keeps the previous record first, because a shell without integration reports only its spawn directory, which would overwrite the probe's last good answer. Before, every Windows row was saved with `cwd: null`, so a relaunch opened every shell in the home directory and typed an auto-resumed agent's command there.
 
 **What a cwd probe costs.** On macOS `getCwd` is an `lsof` subprocess in the sidecar, on every debounced save and every 30 s heartbeat; per pane, and per Workspace in a quit flush that fans out to every Wall at once, it would be N spawns on the sidecar's only event loop.
 
@@ -125,7 +125,7 @@ Release-without-kill is a separate verb rather than a flag on the closure path b
 
 **The legacy blobs are real, not hypothetical.** Every pre-upgrade installation had a transcript-bearing snapshot in `workspaceState` or the standalone file store.
 
-**Why standalone stopped deleting every snapshot at boot.** Deleting was right only while nothing read the store: once the app restores its windows, an unconditional boot delete is a data-loss bug, not a migration; the boot delete that remains takes only another format's. What the unconditional delete uniquely covered — a `.json.tmp` no reader can see and no writer will ever overwrite — is exactly what the sweep still covers. Older debug snapshots sit outside the new subtree, and deleting them would remove layouts that may belong to an installed build, so debug startup sweeps only their orphaned temps. It once also stripped pane scrollback from them; that scrub was deleted 2026-11, since no current build reads those formats.
+**Why standalone stopped deleting every snapshot at boot.** Deleting was right only while nothing read the store: once the app restores its windows, an unconditional boot delete is a data-loss bug, not a migration; the boot delete that remains takes only another format's, with its temp. A crash-orphaned `.json.tmp` beside a current snapshot, which a transcript-era build could leave holding scrollback, was swept at boot until 2026-11, when any machine launched since held none. A current temp holds owner-only layout, a window box, or the arrivals journal, and one whose label never saves again now lingers (decided 2026-11).
 
 ## The governing rule
 
@@ -137,9 +137,11 @@ Release-without-kill is a separate verb rather than a flag on the closure path b
 
 **Why coalesce without queueing.** Independent callers (a Dev-Server Chip pass, a Tool-serving tick, `dor list --ports`, the terminal context panel) can land port requests in the same tick; one scan per microtask batch keeps that to one set of subprocesses. A queue behind the in-flight scan would make a request wait for two scans, past the per-request budget the formula grants. Budgeting the batch for its smallest request keeps each caller's own deadline true.
 
+**Why one PowerShell start.** Measured on Windows 11 with Windows PowerShell 5.1, 2026-11-10: the two queries as two starts in sequence took about 810 ms (500 + 315), as one start about 595 ms, and an empty start 155 ms, so the start dominates; one start also spawns one process where two concurrent starts would spawn two. WSL needs the process names to know which panes run `wsl.exe`, so its scan follows that start, as the socket scan once did.
+
 ## Universal invariants
 
-**Why no synchronous subprocess.** Measured on Windows, 2026-10-02: the installed 1.1.0 sidecar blocked its event loop for 1.7–2.3 seconds during PowerShell process/listener scans, and a real node-pty raw-echo probe measured 767–855 ms input delay during scans, versus 1 ms without. Tool discovery and dev-server chips request these in the background, so ordinary input waited behind decorative work; scheduling the request in webview idle time did not make the host's scan idle-safe, and batching limits subprocess work without keeping the loop free. The same blocking sat in helper busy checks (a Win32_Process scan), macOS cwd saves (`lsof` with no timeout) and WSL detection (`reg.exe`).
+**Why no synchronous subprocess.** Measured on Windows, 2026-10-02: the installed 1.1.0 sidecar blocked its event loop for 1.7–2.3 seconds during PowerShell process/listener scans, and a real node-pty raw-echo probe measured 767–855 ms input delay during scans, versus 1 ms without. Tool discovery and dev-server chips request these in the background, so ordinary input waited behind decorative work; scheduling the request in webview idle time did not make the host's scan idle-safe, and batching limits subprocess work without keeping the loop free. The same blocking sat in aux terminal busy checks (a Win32_Process scan), macOS cwd saves (`lsof` with no timeout) and WSL detection (`reg.exe`).
 
 **Async spawns over a worker.** A per-scan worker thread kept stalls at 1 ms but covered ports only, and needed its own entry file in every bundle of `pty-core.js`. Async `execFile` covers every probe; on the same machine a full port scan (~900 ms) stalled the loop at most 13–21 ms, the spawns' own cost, against 880–950 ms synchronously (2026-10-02).
 

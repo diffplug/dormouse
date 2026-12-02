@@ -12,6 +12,12 @@
 
 : ${USER_ZDOTDIR:=$HOME}
 ZDOTDIR=${USER_ZDOTDIR}
+# The compinit wrapper from .zshenv, when no system file called it.
+if [[ ${functions[compinit]-} == *DORMOUSE_ZDOTDIR* ]]; then
+  builtin unfunction compinit
+  if (( __dormouse_had_compinit )); then builtin autoload -Uz compinit; fi
+fi
+builtin unset __dormouse_had_compinit
 if [[ -f ${USER_ZDOTDIR}/.zshrc ]]; then
   builtin source ${USER_ZDOTDIR}/.zshrc
 fi
@@ -97,9 +103,6 @@ if [[ -z ${DORMOUSE_SHELL_INTEGRATION} ]]; then
     local exit_code=$?
     if [[ -z ${__dormouse_633_first_prompt} ]]; then
       builtin printf '\e]633;D;%s\a' "$exit_code"
-      # A rehydrated Tool's payload belongs to its first command alone
-      # (docs/specs/dor-tool.md -> Reaping); no later command inherits it.
-      builtin unset DORMOUSE_DEHYDRATE
     fi
     __dormouse_633_first_prompt=
     __dormouse_633_safe_cwd "$PWD"

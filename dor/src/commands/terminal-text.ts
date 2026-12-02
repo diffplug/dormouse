@@ -43,6 +43,11 @@ export function renderPrintableJson(payload: unknown): string {
   return renderJson(payload).replace(JSON_UNESCAPED, escapeControl);
 }
 
+/** `renderPrintableJson` on one line, unindented. */
+export function renderPrintableJsonLine(payload: unknown): string {
+  return `${JSON.stringify(payload).replace(JSON_UNESCAPED, escapeControl)}\n`;
+}
+
 /** What `dor tool` and `dor open` print for the host's answer. Its command and
  *  cwd come from repo config, so every output escapes controls and format
  *  characters. */
@@ -50,6 +55,7 @@ export function renderToolResponse(response: ToolSurfaceResponse, json: boolean)
   if (json) {
     return renderPrintableJson({
       status: response.status,
+      command_state: response.commandState,
       surface_id: response.surfaceId,
       command: response.command,
       cwd: response.cwd,
@@ -57,7 +63,7 @@ export function renderToolResponse(response: ToolSurfaceResponse, json: boolean)
       key: response.key,
     });
   }
-  return `${printableExact(`${response.status} ${response.surfaceId}  ${JSON.stringify(response.command)}`)}\n`;
+  return `${printableExact(`${response.status} ${response.surfaceId}  [${response.commandState}]  ${JSON.stringify(response.command)}`)}\n`;
 }
 
 /** A listed Tool's command as `dor tool --list` and its picker show it: a

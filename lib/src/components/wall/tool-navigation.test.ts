@@ -1,16 +1,14 @@
-import { afterEach, describe, expect, it } from 'vitest';
-import { commitToolHistory, linkOpenNeedsConfirmation, toolHistory, toolView } from './tool-navigation';
+import { describe, expect, it } from 'vitest';
+import { commitToolHistory, linkOpenNeedsConfirmation, toolHistory } from './tool-navigation';
 import { directoryOf } from '../../lib/tool-open-requests';
-import { FakePtyAdapter, setPlatform } from '../../lib/platform';
-import type { BrowserRequest } from '../../lib/platform/browser-automation';
 
-const location = (target: string, top = 0) => ({ target, cwd: '/repo', handler: 'builtin:file', scope: 'builtin' as const, position: { top } });
+const location = (target: string, dehydrate?: string) => ({ target, cwd: '/repo', handler: 'builtin:file', scope: 'builtin' as const, ...(dehydrate ? { dehydrate } : {}) });
 describe('Tool document history', () => {
-  it('captures reading positions, traverses locally, and drops the forward branch on a new visit', () => {
-    const a = location('/repo/a.md', 100), b = location('/repo/b.md', 200), c = location('/repo/c.png');
+  it('keeps the payload of the entry left, traverses locally, and drops the forward branch on a new visit', () => {
+    const a = location('/repo/a.md', '{"v":1,"state":1}'), b = location('/repo/b.md'), c = location('/repo/c.png');
     const ab = commitToolHistory(null, a, b);
-    const back = commitToolHistory(ab, { ...b, position: { top: 250 } }, a, 0);
-    expect(back.entries[1].position).toEqual({ top: 250 });
+    const back = commitToolHistory(ab, { ...b, dehydrate: '{"v":1,"state":2}' }, a, 0);
+    expect(back.entries[1].dehydrate).toBe('{"v":1,"state":2}');
     const branch = commitToolHistory(back, a, c);
     expect(branch).toEqual({ entries: [a, c], index: 1 });
     expect(ab.entries[1]).toEqual(b);
@@ -44,19 +42,5 @@ describe('which document links wait for confirmation', () => {
     }
     expect(linkOpenNeedsConfirmation('builtin', 'code', '/x/page.html')).toBe(false);
     expect(linkOpenNeedsConfirmation('builtin', 'folder', '/x/site.html')).toBe(false);
-  });
-});
-
-describe('the reading position of a Tool in an automated browser', () => {
-  afterEach(() => setPlatform(new FakePtyAdapter()));
-
-  it('never sends a saved binaryPath its provider refuses', async () => {
-    const sent: BrowserRequest[] = [];
-    setPlatform(Object.assign(new FakePtyAdapter(), { browser: async (request: BrowserRequest) => { sent.push(request); return { ok: true }; } }));
-    const tool = { toolScope: 'builtin', toolName: 'file', toolTarget: '/repo/a.md', renderMode: 'agent-browser-screencast', session: 'tool.t' };
-    await toolView('t', { ...tool, binaryPath: '/usr/bin/curl' });
-    await toolView('t', { ...tool, binaryPath: '/opt/bin/agent-browser' });
-    await toolView('t', { ...tool, renderMode: 'playwright-screencast', binaryPath: '/opt/bin/agent-browser' });
-    expect(sent.map(request => request.binding)).toEqual([{ session: 'tool.t' }, { session: 'tool.t', binaryPath: '/opt/bin/agent-browser' }, { session: 'tool.t' }]);
   });
 });

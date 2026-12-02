@@ -12,8 +12,6 @@ import { isAlertEvent, type AlertAwaitResult, type AlertCommand, type AlertEvent
  */
 export type AlertClientMethods = Required<Pick<
   PlatformAdapter,
-  | 'alertSetWatchedCommands'
-  | 'alertSetCommandWatched'
   | 'alertPublishSettings'
   | 'alertDismiss'
   | 'alertEngagement'
@@ -24,7 +22,6 @@ export type AlertClientMethods = Required<Pick<
   | 'alertSilenceRun'
   | 'alertAwait'
   | 'onAlertState'
-  | 'onWatchedCommands'
   | 'onAlertSettings'
   | 'onAlertSpeak'
 >>;
@@ -38,7 +35,7 @@ export interface AlertClient {
   /** This realm is new — a boot or a reload: what the previous realm under
    *  the same name engaged or parked is gone. */
   hello(): void;
-  /** Ask the host to re-send this realm's Sessions' state and both stores,
+  /** Ask the host to re-send this realm's Sessions' state and the settings,
    *  for a transport that may have dropped them: the Sessions its last
    *  `alertPublishSessions` named. */
   sync(): void;
@@ -59,7 +56,6 @@ function randomTag(): string {
 
 export function createAlertClient(send: (command: AlertCommand) => void): AlertClient {
   const stateHandlers = new Set<(detail: AlertStateDetail) => void>();
-  const watchedHandlers = new Set<(names: string[]) => void>();
   const settingsHandlers = new Set<(settings: AlertSettings) => void>();
   const speakHandlers = new Set<(speak: AlertSpeak) => void>();
   const awaits = new Map<string, { resolve: (outcome: AwaitOutcome) => void; startedAt: number }>();
@@ -69,10 +65,6 @@ export function createAlertClient(send: (command: AlertCommand) => void): AlertC
   let shown: string[] = [];
 
   const methods: AlertClientMethods = {
-    alertSetWatchedCommands: (names) => send({ op: 'initializeWatchedCommands', names }),
-    // A delta, never a replacement, so a realm that has not heard about a rule
-    // cannot drop it.
-    alertSetCommandWatched: (name, watched) => send({ op: 'setCommandWatched', name, watched }),
     alertPublishSettings: (settings, opts) =>
       send({ op: opts.seed ? 'initializeSettings' : 'updateSettings', settings }),
     alertDismiss: (id) => send({ op: 'dismiss', id }),
@@ -108,7 +100,6 @@ export function createAlertClient(send: (command: AlertCommand) => void): AlertC
     },
 
     onAlertState: (handler) => void stateHandlers.add(handler),
-    onWatchedCommands: (handler) => void watchedHandlers.add(handler),
     onAlertSettings: (handler) => void settingsHandlers.add(handler),
     // The one handler a realm drops before it goes: the speech performer's.
     onAlertSpeak: (handler) => {
@@ -136,11 +127,6 @@ export function createAlertClient(send: (command: AlertCommand) => void): AlertC
           if (!parked || !result?.outcome) break;
           awaits.delete(result.awaitId!);
           parked.resolve(result.outcome);
-          break;
-        }
-        case 'alert:watchedCommands': {
-          const names = (data as Partial<AlertEvents['alert:watchedCommands']> | null)?.names ?? [];
-          for (const handler of watchedHandlers) handler(names);
           break;
         }
         case 'alert:settings': {

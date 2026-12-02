@@ -8,6 +8,7 @@ import {
 } from "../../website/src/lib/hosted-pricing.ts";
 import type { BillingSummary } from "../server/billing-summary";
 import { isPlan, type Plan } from "../server/policy-constants";
+import { forget, keep, kept } from "./kept";
 
 /** A date as the account pages show it, in the reader's locale. */
 export const day = (iso: string) => new Date(iso).toLocaleDateString();
@@ -19,43 +20,20 @@ export interface CheckoutIntent {
   ref: HostedRef | "other" | null;
 }
 
-// Provider sign-in returns to `/account`, so the plan and ref ride this tab's
-// storage for a little while; nothing else does.
+// Provider sign-in returns to `/account`, so the plan and ref are kept; nothing
+// else of the checkout is.
 export const CHECKOUT_KEY = "dormouse-hosted-checkout";
 export const CHECKOUT_TTL_MS = 10 * 60_000;
 
-function save(intent: CheckoutIntent) {
-  try {
-    sessionStorage.setItem(CHECKOUT_KEY, JSON.stringify({ ...intent, at: Date.now() }));
-  } catch {
-    // Storage blocked: provider sign-in lands on the account page instead.
-  }
-}
-
 function stored(): CheckoutIntent | null {
-  let value: unknown;
-  try {
-    value = JSON.parse(sessionStorage.getItem(CHECKOUT_KEY) ?? "null");
-  } catch {
-    return null;
-  }
-  const { plan, ref, at } = (value ?? {}) as { plan?: unknown; ref?: unknown; at?: unknown };
-  const age = typeof at === "number" ? Date.now() - at : Infinity;
-  if (!(age >= 0 && age < CHECKOUT_TTL_MS)) {
-    forgetCheckout();
-    return null;
-  }
+  const value = kept(CHECKOUT_KEY, CHECKOUT_TTL_MS);
+  if (!value) return null;
+  const { plan, ref } = value;
   return { plan: isPlan(plan) ? plan : null, ref: isHostedRef(ref) || ref === "other" ? ref : null };
 }
 
 /** Ends the checkout this tab was on, so the account page stays the account page. */
-export function forgetCheckout() {
-  try {
-    sessionStorage.removeItem(CHECKOUT_KEY);
-  } catch {
-    // Nothing was kept.
-  }
-}
+export const forgetCheckout = () => forget(CHECKOUT_KEY);
 
 /**
  * The checkout this load continues, or null. On `/checkout` its `plan` and
@@ -67,8 +45,8 @@ export function takeCheckout(): CheckoutIntent | null {
   const { pathname, search } = location;
   if (pathname === "/checkout") {
     const params = new URLSearchParams(search);
-    const kept = !params.has("plan") && !params.has(HOSTED_REF_PARAM) && stored();
-    if (kept) return kept;
+    const resumed = !params.has("plan") && !params.has(HOSTED_REF_PARAM) && stored();
+    if (resumed) return resumed;
     const plan = params.get("plan");
     const ref = params.get(HOSTED_REF_PARAM);
     const intent: CheckoutIntent = {
@@ -76,7 +54,7 @@ export function takeCheckout(): CheckoutIntent | null {
       ref: ref === null ? null : isHostedRef(ref) ? ref : "other",
     };
     history.replaceState(null, "", pathname);
-    save(intent);
+    keep(CHECKOUT_KEY, intent);
     return intent;
   }
   return pathname === "/account" || pathname === "/login" ? stored() : null;
@@ -95,11 +73,14 @@ export function takeConfirmation(): string | null {
   return checkout || null;
 }
 
-/**
- * Each plan on sale, founding first while open, at the price checkout will
- * charge: founding at the open cohort's step, which the server reads.
- */
-export function planOffers(founding: BillingSummary["founding"]): Tier[] {
+/** Founding at the open cohort's step, which the server reads; null when not on sale to this account. */
+export function foundingOffer(founding: BillingSummary["founding"]): Tier | null {
   const step = founding && FOUNDING_LADDER[founding.cohort];
-  return [...(step ? [{ ...foundingTier(), price: step }] : []), HOSTED_YEARLY, HOSTED_MONTHLY];
+  return step ? { ...foundingTier(), price: step } : null;
+}
+
+/** Each plan on sale, founding first while open, at the price checkout will charge. */
+export function planOffers(founding: BillingSummary["founding"]): Tier[] {
+  const offer = foundingOffer(founding);
+  return [...(offer ? [offer] : []), HOSTED_YEARLY, HOSTED_MONTHLY];
 }

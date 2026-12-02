@@ -89,10 +89,6 @@ export interface DirectoryDisplayOptions {
   homePath?: string;
 }
 
-export interface HeaderOptions extends DirectoryDisplayOptions {
-  appTitleForPane?: (pane: TerminalPaneState) => string | null | undefined;
-}
-
 export interface DerivedHeader {
   primary: string;
   secondary?: string;
@@ -386,7 +382,8 @@ export function summarizeCommandLine(raw: string): string {
 }
 
 /**
- * WATCHING's canonical lexical key, using only the shell-reported raw line.
+ * A command line's canonical lexical key, using only the shell-reported raw
+ * line: what the output tracker's gate and the copy editor name a program by.
  * Take the last command of a list and its first pipeline stage, ignoring
  * grouping, compound-command grammar (POSIX and fish), loop headers, and case
  * patterns. A closing segment contributes no command, including its
@@ -398,43 +395,27 @@ export function summarizeCommandLine(raw: string): string {
  * argv[0] to its basename without a launcher suffix. Script runners key as
  * `<runner> <script>` after their flags/shared run verb; an invalid script key
  * falls back to the bare runner. Empty or invalid program names return null.
- * Every returned key passes isWatchKey. The helper tables/functions below own
- * accepted wrapper flags, runner flags, and shell grammar; tests pin these in
- * terminal-state.test.ts -> WATCHING key. Cross-module eligibility and matching
- * rules remain in docs/specs/alert.md -> WATCHING Track.
+ * The helper tables/functions below own accepted wrapper flags, runner flags,
+ * and shell grammar; tests pin these in terminal-state.test.ts.
  */
 export function commandWatchKey(raw: string): string | null {
   const commands = listCommands(tokenizeCommand(raw.trim()));
   const words = commands[commands.length - 1] ?? [];
   const pipe = words.indexOf('|');
-  return watchKeyOfCommand(pipe === -1 ? words : words.slice(0, pipe));
+  return commandKeyOf(pipe === -1 ? words : words.slice(0, pipe));
 }
 
 /**
- * Whether `name` is a WATCHING key some command line can produce: a bare
+ * Whether `name` is a key some command line can produce: a bare
  * program name, or exactly `<runner> <script>`. Neither part holds a path
  * separator, and the program never starts with a Windows drive prefix or ends
  * in a launcher suffix — `commandProgramName` strips those. A script may look
  * like a drive prefix (`npm run b:dev`).
  */
-export function isWatchKey(name: string): boolean {
+function isCommandKey(name: string): boolean {
   const parts = name.split(' ');
   if (parts.length > 2 || parts.some((part) => !part || /[\\/\s]/.test(part))) return false;
   return !/^[A-Za-z]:/.test(parts[0]!) && !WINDOWS_EXECUTABLE_SUFFIX.test(parts[0]!);
-}
-
-/**
- * The rule in `rules` that covers `key`, or null: the key itself, else — for a
- * `<runner> <script>` key — a bare rule on its runner, which keeps matching
- * every script of that runner. The only matcher: WATCHING, rule-removal
- * silencing, and the terminal context's row all ask here, so they agree.
- */
-export function watchRuleFor(rules: ReadonlySet<string>, key: string | null): string | null {
-  if (key === null) return null;
-  if (rules.has(key)) return key;
-  const space = key.indexOf(' ');
-  const runner = space === -1 ? null : key.slice(0, space);
-  return runner !== null && rules.has(runner) ? runner : null;
 }
 
 /**
@@ -522,10 +503,10 @@ export function resolveDisplayPrimary(
 export function deriveHeader(
   pane: TerminalPaneState,
   visiblePanes: TerminalPaneState[],
-  options: HeaderOptions = {},
+  options: DirectoryDisplayOptions = {},
 ): DerivedHeader {
-  const primary = headerPrimary(pane, options);
-  const samePrimary = visiblePanes.filter((candidate) => headerPrimary(candidate, options).text === primary.text);
+  const primary = headerPrimary(pane);
+  const samePrimary = visiblePanes.filter((candidate) => headerPrimary(candidate).text === primary.text);
   const cwd = effectiveCwd(pane);
   let secondary: string | undefined;
 
@@ -549,20 +530,9 @@ export function deriveHeader(
  *  `secondary`/`lastCommandFailed` use `deriveHeader` directly. */
 export function deriveSurfaceLabel(
   pane: TerminalPaneState,
-  appTitleForPane: HeaderOptions['appTitleForPane'],
   fallbackTitle: string | null | undefined,
 ): string {
-  return resolveDisplayPrimary(deriveHeader(pane, [], { appTitleForPane }).primary, fallbackTitle);
-}
-
-export function notificationDisplayTitle(
-  notification: TerminalNotificationTitleLike | null | undefined,
-): string | null {
-  if (notification?.source === 'OSC 9') {
-    const body = notification.body?.trim();
-    if (body) return body;
-  }
-  return null;
+  return resolveDisplayPrimary(deriveHeader(pane, []).primary, fallbackTitle);
 }
 
 export function terminalTitleFromNotification(
@@ -571,7 +541,7 @@ export function terminalTitleFromNotification(
 ): TerminalTitle | null {
   if (!notification) return null;
   if (notification.source === 'OSC 9') {
-    const title = notificationDisplayTitle(notification);
+    const title = notification.body?.trim();
     return title ? { title, source: 'osc9', updatedAt } : null;
   }
   if (notification.source === 'OSC 99') {
@@ -585,25 +555,11 @@ export function terminalTitleFromNotification(
   return null;
 }
 
-export function buildAppTitleResolver(
-  terminalStates: Map<string, TerminalPaneState>,
-  activityStates: Map<string, { notification?: TerminalNotificationTitleLike | null }>,
-): (pane: TerminalPaneState) => string | null {
-  const titlesByPane = new WeakMap<TerminalPaneState, string>();
-  for (const [id, pane] of terminalStates) {
-    const title = notificationDisplayTitle(activityStates.get(id)?.notification);
-    if (title) titlesByPane.set(pane, title);
-  }
-  return (pane) => titlesByPane.get(pane) ?? null;
-}
-
 /** Explanation uses the same winning-title functions as headerPrimary. */
-export function explainTerminalTitle(pane: TerminalPaneState, options: HeaderOptions = {}): { source: string; value: string; note: string }[] {
+export function explainTerminalTitle(pane: TerminalPaneState): { source: string; value: string; note: string }[] {
   const user = titleCandidateForSource(pane, 'user')?.title.trim();
   const command = pane.currentCommand ?? pane.lastCommand;
-  const app = options.appTitleForPane?.(pane)?.trim();
-  const appWins = !user && !!command && !!app && isAppTitleFreshFor(pane, command);
-  const terminal = !user && !appWins && command ? terminalTitleForCommand(pane, command) : null;
+  const terminal = !user && command ? terminalTitleForCommand(pane, command) : null;
   const winner = terminal && command ? (command.finishedAt !== undefined && command.finalTerminalTitle && meaningfulTerminalTitle(command.finalTerminalTitle.title) ? command.finalTerminalTitle : findInRunTerminalTitle(pane, command)) : null;
   const candidates = titleCandidatesForDisplay(pane);
   const rows = candidates.map(candidate => ({
@@ -613,9 +569,8 @@ export function explainTerminalTitle(pane: TerminalPaneState, options: HeaderOpt
   if (winner && !candidates.some(candidate => candidate.source === winner.source && candidate.updatedAt === winner.updatedAt)) {
     rows.push({ source: `${titleSourceLabel(winner.source)} (command)`, value: winner.title, note: 'Used by command title' });
   }
-  if (appWins) rows.push({ source: 'Notification', value: app!, note: 'Used' });
-  if (command) rows.push({ source: 'Command', value: command.displayCommand, note: !user && !appWins && !terminal ? 'Used' : 'Fallback' });
-  rows.push({ source: 'Result', value: headerPrimary(pane, options).text, note: pane.currentCommand ? 'Running' : 'Idle' });
+  if (command) rows.push({ source: 'Command', value: command.displayCommand, note: !user && !terminal ? 'Used' : 'Fallback' });
+  rows.push({ source: 'Result', value: headerPrimary(pane).text, note: pane.currentCommand ? 'Running' : 'Idle' });
   return rows;
 }
 
@@ -730,7 +685,7 @@ export const MAX_CWD_LENGTH = 4096;
  * contain runs of spaces, and this value is compared against real filesystem
  * paths.
  */
-function boundedCwdValue(value: string): string {
+export function boundedCwdValue(value: string): string {
   const stripped = value.replace(/[\x00-\x1f\x7f-\x9f]+/g, '');
   return stripped.length <= MAX_CWD_LENGTH
     ? stripped
@@ -751,7 +706,7 @@ function isRemoteFileHost(host: string | undefined): boolean {
   return !!host && host.toLowerCase() !== 'localhost';
 }
 
-function formatFullPath(path: string, homePath?: string): string {
+export function formatFullPath(path: string, homePath?: string): string {
   if (!homePath) return path;
   // Windows homes compare case-insensitively with either separator; a sibling
   // such as `/home/username` never abbreviates under `/home/user`.
@@ -1308,8 +1263,8 @@ function withoutRedirections(words: readonly string[]): string[] {
   return kept;
 }
 
-/** One simple command's watch key: redirections, wrappers and assignments skipped, runners keyed by script. */
-function watchKeyOfCommand(command: readonly string[]): string | null {
+/** One simple command's key: redirections, wrappers and assignments skipped, runners keyed by script. */
+function commandKeyOf(command: readonly string[]): string | null {
   const words = withoutRedirections(command);
   let index = 0;
   let packageSpec = false;
@@ -1323,11 +1278,11 @@ function watchKeyOfCommand(command: readonly string[]): string | null {
   // `claude@latest`, but not a scope's leading `@`.
   if (packageSpec) program = program.replace(/^(.+?)@[^@]*$/, '$1');
   // A name with a space in it would read back as `<runner> <script>`.
-  if (program.includes(' ') || !isWatchKey(program)) return null;
+  if (program.includes(' ') || !isCommandKey(program)) return null;
   const runner = SCRIPT_RUNNERS.get(program);
   if (!runner) return program;
   const script = runnerScript(words, index + 1, runner);
-  return script !== null && isWatchKey(`${program} ${script}`) ? `${program} ${script}` : program;
+  return script !== null && isCommandKey(`${program} ${script}`) ? `${program} ${script}` : program;
 }
 
 /** The first word after a runner's own flags (and its shared verb): its script or target. */
@@ -1364,13 +1319,13 @@ const WINDOWS_EXECUTABLE_SUFFIX = /\.(?:exe|cmd|bat|com|ps1)$/i;
 /**
  * argv[0] reduced to the one name a program answers to: no path, no launcher
  * suffix. The single answer to "which program is this", so the header, the
- * WATCHING rule row and the terminal context cannot disagree about it.
+ * command key and the terminal context cannot disagree about it.
  *
  * `C:\tools\claude.exe`, `npm.cmd` and `build.ps1` are `claude`, `npm` and
  * `build`: `.exe` / `.cmd` is how one program spells itself when PATHEXT
  * resolves it, so keeping the suffix would leave `npm` and `npm.cmd` as two
- * WATCHING rules for one program. Accepted: `foo.bat` and `foo.exe` in one
- * directory cannot be watched separately.
+ * keys for one program. Accepted: `foo.bat` and `foo.exe` in one directory
+ * share a key.
  */
 export function commandProgramName(command: string): string {
   return commandBasename(command).replace(WINDOWS_EXECUTABLE_SUFFIX, '');
@@ -1393,12 +1348,12 @@ function truncateCommandTitle(title: string): string {
   return `${Array.from(title).slice(0, COMMAND_TITLE_LIMIT - 3).join('').trimEnd()}...`;
 }
 
-function headerPrimary(pane: TerminalPaneState, options: HeaderOptions): { text: string; failed: boolean } {
+function headerPrimary(pane: TerminalPaneState): { text: string; failed: boolean } {
   const userTitle = titleCandidateForSource(pane, 'user')?.title.trim();
   if (userTitle) return { text: userTitle, failed: false };
-  if (pane.currentCommand) return { text: commandHeaderLabel(pane, pane.currentCommand, options), failed: false };
+  if (pane.currentCommand) return { text: commandHeaderLabel(pane, pane.currentCommand), failed: false };
   if (pane.lastCommand) {
-    const idle = `${DEFAULT_IDLE_TITLE} ${commandHeaderLabel(pane, pane.lastCommand, options)}`;
+    const idle = `${DEFAULT_IDLE_TITLE} ${commandHeaderLabel(pane, pane.lastCommand)}`;
     const failed = lastCommandFailed(pane.lastCommand);
     return { text: failed ? `${idle} ${COMMAND_FAIL_GLYPH}` : idle, failed };
   }
@@ -1411,28 +1366,10 @@ function lastCommandFailed(command: CommandRun): boolean {
   return typeof command.exitCode === 'number' && command.exitCode !== 0;
 }
 
-function commandHeaderLabel(pane: TerminalPaneState, command: CommandRun, options: HeaderOptions): string {
-  const appTitle = options.appTitleForPane?.(pane)?.trim();
-  if (appTitle && isAppTitleFreshFor(pane, command)) return appTitle;
+function commandHeaderLabel(pane: TerminalPaneState, command: CommandRun): string {
   const terminalTitle = terminalTitleForCommand(pane, command);
   if (terminalTitle) return terminalTitle;
   return command.displayCommand;
-}
-
-// appTitleForPane is sourced from the alert manager's current OSC 9 notification.
-// The protocol parser populates titleCandidates.osc9 from the same OSC 9 stream,
-// so when both exist they share a timestamp. Use the candidate to apply the same
-// staleness rule we apply in terminalTitleForCommand: an OSC 9 emitted before the
-// command started (or — for finished commands — after it ended) must not override
-// the command's own label. If no osc9 candidate exists (e.g. notification was
-// injected without going through the parser), trust the appTitle to preserve
-// legacy behaviour.
-function isAppTitleFreshFor(pane: TerminalPaneState, command: CommandRun): boolean {
-  const osc9 = pane.titleCandidates.osc9;
-  if (!osc9) return true;
-  if (osc9.updatedAt < command.startedAt) return false;
-  if (command.finishedAt !== undefined && osc9.updatedAt > command.finishedAt) return false;
-  return true;
 }
 
 const HEADER_APP_TITLE_SOURCES: TerminalTitleSource[] = ['osc0', 'osc2', 'osc9'];

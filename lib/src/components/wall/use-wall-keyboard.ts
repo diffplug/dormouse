@@ -4,12 +4,15 @@ import { handleContextCopy } from './keyboard/handle-context-copy';
 import { handleEditableClipboard } from './keyboard/handle-editable-clipboard';
 import { handleMouseSelectionKeys } from './keyboard/handle-mouse-selection-keys';
 import { handleKillConfirm } from './keyboard/handle-kill-confirm';
+import { handleInterrupt, isInterruptChord } from './keyboard/handle-interrupt';
+import { isBareModifierKey } from './keyboard/chords';
 import { cancelUiSelectAll } from './keyboard/cancel-ui-select-all';
 import { handlePaneShortcuts } from './keyboard/handle-pane-shortcuts';
 import { handlePaneNavigation } from './keyboard/handle-pane-navigation';
 import { handleWorkspaceShortcuts } from './keyboard/handle-workspace-shortcuts';
 import { handleStrayKey, handleStrayKeyPrompt } from './keyboard/handle-stray-key';
 import { dualTap, newDualTapState } from '../../lib/dual-tap';
+import { getLeaderGesture } from '../../lib/command-mode-gesture';
 import { chromeKeyboardHeld } from './chrome-keyboard-lease';
 import { isArrowKey, type NavHistoryRef, type WallKeyboardCtx } from './keyboard/types';
 
@@ -62,23 +65,36 @@ export function useWallKeyboard(ctx: WallKeyboardCtx): void {
     // window listeners (the mouse router's Alt tracking) still see it.
     const onKeyUp = (e: KeyboardEvent) => {
       if (consumedKeys.delete(e.code)) e.stopPropagation();
+      // Firefox on Windows and Linux focuses its menu bar when a bare Alt is
+      // released, unless the page cancels the release; the gesture's second
+      // key would then never reach the page. Only the keyup is cancelled: a
+      // cancelled keydown would be recorded as consumed and hide the release
+      // from xterm.
+      const gesture = getLeaderGesture();
+      if (e.code === gesture.first || e.code === gesture.second) e.preventDefault();
     };
 
     const dispatch = (e: KeyboardEvent, c: WallKeyboardCtx) => {
       // Before the context branch, so its keys cancel a pending tap too.
-      const leader = dualTap(taps, e);
+      const gesture = getLeaderGesture();
+      const leader = dualTap(gesture, taps, e);
       const context = (e.target as HTMLElement | null)?.closest?.('[data-terminal-context]');
       if (context) {
+        // Only the completing press: other bare modifiers inside a context are its own.
+        if (leader && handleDualTap(e, c, leader, gesture)) return;
         if (handleContextCopy(e)) return;
         if (handleEditableClipboard(e)) return;
-        const terminalElement = (e.target as HTMLElement).closest<HTMLElement>('[data-helper-terminal], [data-context-terminal]');
-        const helperId = terminalElement?.dataset.helperTerminal ?? terminalElement?.dataset.contextTerminal;
+        const terminalElement = (e.target as HTMLElement).closest<HTMLElement>('[data-aux-terminal], [data-context-terminal]');
+        const auxId = terminalElement?.dataset.auxTerminal ?? terminalElement?.dataset.contextTerminal;
         // A focused context terminal takes the keyboard whatever the Wall's
         // mode, so its copy editor gets its passthrough keys.
-        if (helperId) handleMouseSelectionKeys(e, { ...c, selectedIdRef: { current: helperId }, modeRef: { current: 'passthrough' } });
+        if (auxId) handleMouseSelectionKeys(e, { ...c, selectedIdRef: { current: auxId }, modeRef: { current: 'passthrough' } });
         return;
       }
-      if (handleDualTap(e, c, leader)) return;
+      // Any key but the next press (or its Ctrl) drops an interrupt charge,
+      // whichever handler answers it.
+      if (!isInterruptChord(e) && !isBareModifierKey(e)) c.clearInterrupt();
+      if (handleDualTap(e, c, leader, gesture)) return;
       // Before every mode/renaming gate below: a focused text field owns its
       // clipboard chords no matter what the wall is doing.
       if (handleEditableClipboard(e)) return;
@@ -90,6 +106,7 @@ export function useWallKeyboard(ctx: WallKeyboardCtx): void {
       if (handleKillConfirm(e, c)) return;
       if (handleStrayKeyPrompt(e, c)) return;
       if (c.dialogKeyboardActiveRef.current) return;
+      if (handleInterrupt(e, c)) return;
       if (handleWorkspaceShortcuts(e, c)) return;
       if (handlePaneShortcuts(e, c, navHistory)) return;
       if (handlePaneNavigation(e, c, navHistory)) return;

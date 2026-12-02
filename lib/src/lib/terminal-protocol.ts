@@ -1,7 +1,8 @@
-import { parseToolAnnounce, parseToolDehydrate, parseToolOpen, parseToolState, type ToolAnnounce, type ToolDehydrate, type ToolOpen, type ToolState } from 'dor-tools-lib/osc';
+import { parseToolAnnounce, parseToolDehydrate, parseToolOpen, parseToolState, type ToolAnnounce, type ToolDehydrate, type ToolOpen, type ToolState } from '@dor-tools/api/osc';
 import type { ActivityNotification, ProtocolProgressUpdate } from './alert-manager';
 import { parseColor } from './css-color';
-import { COMMAND_LINE_LIMIT, sanitizeClipboardText, sanitizeCommandLine, sanitizeText, truncateText } from './osc-sanitize';
+import type { BlockedKind, ProgramReport, ProgramState } from './program-status';
+import { COMMAND_LINE_LIMIT, DIRECTION_CONTROLS, sanitizeClipboardText, sanitizeCommandLine, sanitizeText, truncateText } from './osc-sanitize';
 import { isProtocolCommandStart } from './tool-events';
 import {
   STRING_CONTROL_INTRODUCER,
@@ -11,6 +12,7 @@ import {
   type StringControlKind,
 } from './terminal-controls';
 import {
+  boundedCwdValue,
   cwdFromOsc1337,
   cwdFromOsc633,
   cwdFromOsc7,
@@ -35,6 +37,14 @@ export type TerminalProtocolEvent =
   | { kind: 'toolDehydrate'; dehydrate: ToolDehydrate }
   | { kind: 'progress'; progress: ProtocolProgressUpdate }
   | { kind: 'response'; data: string }
+  /** A valid `OSC 7501` report (`parseOsc7501`). Never a title candidate. */
+  | { kind: 'programStatus'; report: ProgramReport }
+  /** An `OSC 7577` report's body, unverified: only the PTY's owner holds the
+   *  token that checks it (`lib/src/host/program-resume.ts`). */
+  | { kind: 'programResume'; body: string }
+  /** RIS (`ESC c`) in ground text: left in the stream for xterm.js, surfaced
+   *  because a full reset removes every program status record. */
+  | { kind: 'terminalReset' }
   | { kind: 'semantic'; event: TerminalSemanticEvent };
 
 /** The terminal colors an OSC 10/11/12 query can ask about. */
@@ -66,11 +76,14 @@ export type TerminalColorProvider = (target: TerminalColorTarget) => string | nu
 export interface TerminalProtocolAlertSink {
   notifyFromProtocol(id: string, notification: ActivityNotification): void;
   updateProtocolProgress(id: string, progress: ProtocolProgressUpdate): void;
+  applyProgramReport(id: string, report: ProgramReport): void;
+  terminalReset(id: string): void;
 }
 
-/** A sink that also takes a parse batch's semantic events, ordered among its reports. */
+/** A sink that also takes a parse batch's semantic events, ordered among its reports, the whole batch inside `batch`. */
 export interface TerminalEventSink extends TerminalProtocolAlertSink {
   applyTerminalSemanticEvents(id: string, events: TerminalSemanticEvent[]): void;
+  batch(id: string, apply: () => void): void;
 }
 
 export interface TerminalProtocolParseResult {
@@ -109,13 +122,6 @@ const OSC99_PENDING_TTL_MS = 60_000;
 const OSC99_MAX_PENDING_IDS = 64;
 const TITLE_LIMIT = 256;
 const BODY_LIMIT = 4096;
-// The shell-reported command line (`OSC 633 ; E`, `OSC 133 ; C`). Bounded and
-// sanitized like every other value that comes off the wire and is then
-// *retained*: it is re-tokenized on every header derivation and is the key
-// `dor ensure --restart` matches on, and its decoding actively re-introduces
-// control characters that the emit-side escaping had removed
-// (`docs/specs/terminal-state.md` → Shell-integration injection). See `commandLineEvents`;
-// the cap is `COMMAND_LINE_LIMIT`.
 /** The longest `OSC 52` payload offered, in base64 characters; longer is
  *  dropped. Under {@link OSC_INCOMPLETE_LIMIT} with room for the introducer, so
  *  how the PTY splits its reads never changes the answer. */
@@ -128,10 +134,10 @@ const OSC99_SUPPORT_PAYLOAD = 'o=always:p=title,body';
 const OSC99_RESPONSE_ID_RE = /^[A-Za-z0-9_+.-]{1,64}$/;
 // Every OSC id `parseOsc` claims. Anything else is xterm.js's, which is what
 // lets an unterminated one stream instead of filling `pending`.
-const OSC_CONSUMED_IDS = new Set(['0', '2', '7', '9', '10', '11', '12', '50', '52', '99', '133', '367', '633', '777']);
+const OSC_CONSUMED_IDS = new Set(['0', '2', '7', '9', '10', '11', '12', '50', '52', '99', '133', '367', '633', '777', '7501', '7577']);
 // The OSC 1337 subcommands ImageAddon owns; every other 1337 is consumed.
 const OSC1337_FORWARDED = ['File=', 'MultipartFile=', 'FilePart=', 'FileEnd', 'ReportCellSize'] as const;
-const TERMINAL_BELL_NOTIFICATION: ActivityNotification = { source: 'BEL', title: 'Terminal bell', body: null };
+const TERMINAL_BELL_EVENT: TerminalProtocolEvent = { kind: 'notification', notification: { source: 'BEL', title: 'Terminal bell', body: null } };
 // Mirrors ITERM2_COMPAT_VERSION in standalone/sidecar/pty-core.js — pinned by
 // mirrored-constants.test.ts (transport.md: one compatibility version
 // across env and device responses).
@@ -166,8 +172,11 @@ export class TerminalProtocolParser {
    *  reports is on that host. */
   private remoteHost: string | undefined;
 
-  /** Resolves OSC 10/11/12 queries; null lets xterm.js handle the sequence. */
-  /** `localHost`: this machine's hostname, when known, so an OSC 7 naming it is local. */
+  /**
+   * `colorProvider`: resolves OSC 10/11/12 queries; absent lets xterm.js handle
+   * the sequence. `localHost`: this machine's hostname, when known, so an OSC 7
+   * naming it is local.
+   */
   constructor(private readonly colorProvider?: TerminalColorProvider, private readonly localHost?: string) {}
 
   /**
@@ -214,22 +223,16 @@ export class TerminalProtocolParser {
       if (!control) {
         // The chunk ends in ground text, so hold back a trailing partial
         // `CSI > q` for the next one rather than emitting it.
-        const tail = stripStandaloneBells(text.slice(index), events);
+        const tail = readGround(text.slice(index), events);
         this.pending = takeDeviceAttributePendingSuffix(tail);
-        const ground = answerDeviceAttributeQueries(
-          this.pending ? tail.slice(0, -this.pending.length) : tail,
-          events,
-        );
+        const ground = answerDeviceAttributeQueries(this.pending ? tail.slice(0, -this.pending.length) : tail, events);
         visibleData += ground;
         textData += ground;
         break;
       }
 
       // A gap ends where an introducer begins, so nothing of it is ever held.
-      const gap = answerDeviceAttributeQueries(
-        stripStandaloneBells(text.slice(index, control.index), events),
-        events,
-      );
+      const gap = answerDeviceAttributeQueries(readGround(text.slice(index, control.index), events), events);
       visibleData += gap;
       textData += gap;
 
@@ -263,7 +266,7 @@ export class TerminalProtocolParser {
         // dropped rather than forwarded.
         if (oscDispositionAt(text, control.contentStart) === 'forward') visibleData += sequence;
       } else {
-        const parsed = this.parseOsc(text.slice(control.contentStart, controlEnd.index));
+        const parsed = this.parseOsc(text.slice(control.contentStart, controlEnd.index), sequence);
         if (parsed === null) {
           visibleData += sequence;
         } else {
@@ -328,7 +331,7 @@ export class TerminalProtocolParser {
     const remoteHost = '1337;RemoteHost=';
     if (content.startsWith(remoteHost)) {
       const value = content.slice(remoteHost.length);
-      this.remoteHost = value.slice(value.lastIndexOf('@') + 1);
+      this.remoteHost = boundedCwdValue(value.slice(value.lastIndexOf('@') + 1));
       return [];
     }
     const prefix = '1337;CurrentDir=';
@@ -337,7 +340,14 @@ export class TerminalProtocolParser {
     return cwd ? [{ kind: 'semantic', event: { type: 'cwd', cwd } }] : [];
   }
 
-  private parseOsc(content: string): TerminalProtocolEvent[] | null {
+  private parseOsc(content: string, sequence: string): TerminalProtocolEvent[] | null {
+    if (content === '7501' || content.startsWith('7501;')) return parseOsc7501(content, sequence);
+    // Consumed whole, valid or not: a report carries a program's command line.
+    if (content === '7577') return [];
+    if (content.startsWith('7577;')) {
+      const body = content.slice('7577;'.length);
+      return body.length <= OSC7577_BODY_LIMIT ? [{ kind: 'programResume', body }] : [];
+    }
     if (content === '7' || content.startsWith('7;')) return parseOsc7(content, this.localHost);
     if (content === '9' || content.startsWith('9;')) return this.parseOsc9(content);
     if (content === '133' || content.startsWith('133;')) return parseOsc133(content);
@@ -549,21 +559,25 @@ export function applyTerminalEvents(
     sink.applyTerminalSemanticEvents(id, semanticEvents.slice(applied));
     applied = semanticEvents.length;
   };
-  for (const event of events) {
-    const semantic = semanticEventOf(event, nextSemanticTimestamp);
-    if (semantic) semanticEvents.push(semantic);
-    if (event.kind === 'notification' || event.kind === 'progress') {
-      applySemantic();
-      applyTerminalReport(sink, id, event);
+  sink.batch(id, () => {
+    for (const event of events) {
+      const semantic = semanticEventOf(event, nextSemanticTimestamp);
+      if (semantic) semanticEvents.push(semantic);
+      if (event.kind === 'notification' || event.kind === 'progress' || event.kind === 'programStatus' || event.kind === 'terminalReset') {
+        applySemantic();
+        applyTerminalReport(sink, id, event);
+      }
     }
-  }
-  applySemantic();
+    applySemantic();
+  });
   return semanticEvents;
 }
 
 function applyTerminalReport(sink: TerminalProtocolAlertSink, id: string, event: TerminalProtocolEvent): void {
   if (event.kind === 'notification') sink.notifyFromProtocol(id, event.notification);
   else if (event.kind === 'progress') sink.updateProtocolProgress(id, event.progress);
+  else if (event.kind === 'programStatus') sink.applyProgramReport(id, event.report);
+  else if (event.kind === 'terminalReset') sink.terminalReset(id);
 }
 
 /**
@@ -645,34 +659,19 @@ function timestampSemanticEvent(
   }
 }
 
-function stripStandaloneBells(segment: string, events: TerminalProtocolEvent[]): string {
-  const bellIndex = segment.indexOf('\x07');
-  if (bellIndex === -1) return segment;
-  events.push({ kind: 'notification', notification: TERMINAL_BELL_NOTIFICATION });
-  return segment.replace(/\x07/g, '');
-}
-
 /** Only text-bearing notification detail suppresses the batch's bells: a
  *  progress event may carry no summons at all (`docs/specs/alert.md` ->
- *  Terminal reports). Several bells still collapse to one. */
+ *  Terminal reports). Several bells still collapse to one, the last, so a
+ *  bell after a RIS is judged after it. */
 function filterTerminalBellEvents(events: TerminalProtocolEvent[]): TerminalProtocolEvent[] {
-  if (events.length === 0) return events;
-  let bellCount = 0;
+  let lastBell = -1;
   let hasRicher = false;
-  for (const event of events) {
-    if (event.kind !== 'notification') continue;
-    if (event.notification.source === 'BEL') bellCount += 1;
-    else hasRicher = true;
-  }
-  if (bellCount === 0) return events;
-  if (!hasRicher && bellCount === 1) return events;
-  let keptBell = false;
-  return events.filter((event) => {
-    if (event.kind !== 'notification' || event.notification.source !== 'BEL') return true;
-    if (hasRicher || keptBell) return false;
-    keptBell = true;
-    return true;
+  events.forEach((event, index) => {
+    if (event === TERMINAL_BELL_EVENT) lastBell = index;
+    else if (event.kind === 'notification') hasRicher = true;
   });
+  if (lastBell === -1) return events;
+  return events.filter((event, index) => event !== TERMINAL_BELL_EVENT || (index === lastBell && !hasRicher));
 }
 
 interface StringControl {
@@ -976,6 +975,150 @@ function parseOsc52(content: string): TerminalProtocolEvent[] {
   return text ? [{ kind: 'clipboardOffer', text }] : [];
 }
 
+/** The longest `OSC 7577` body surfaced, and all `lib/src/host/program-resume.ts` reads. */
+export const OSC7577_BODY_LIMIT = 4096;
+
+// OSC 7501, Program Status Protocol 0.4 (superlogical.com/rex/docs/build/program-status).
+const OSC7501_SEQUENCE_LIMIT = 4096; // bytes, OSC through ST
+const OSC7501_KEY_LIMIT = 16;
+const OSC7501_APP_LIMIT = 32;
+const OSC7501_ID_LIMIT = 128;
+const OSC7501_ID_DEPTH = 8;
+const OSC7501_SEGMENT_LIMIT = 32;
+/** Free text: encoded bound (checked before decoding), decoded UTF-8 bound. */
+const OSC7501_TEXT_LIMITS = { title: [256, 192], msg: [2732, 2048] } as const;
+/** Code points of `title` or `msg` kept: what UI shows, and what every realm is sent per record. */
+const OSC7501_KEPT_TEXT_LIMIT = 256;
+/** The pair grammar, which OSC 7577 shares. */
+export const OSC7501_KEY_RE = /^[a-z]+$/;
+export const OSC7501_VALUE_RE = /^[A-Za-z0-9_.,+/=-]*$/;
+const OSC7501_NAME_RE = /^[A-Za-z0-9_.+-]+$/;
+const OSC7501_STATES = new Set<string>(['idle', 'working', 'done', 'blocked', 'error', 'clear']);
+const OSC7501_KINDS = new Set<string>(['permission', 'question', 'auth']);
+const OSC7501_PROGRESS_RE = /^(?:100|[1-9]?[0-9])$/;
+// U+0000–U+001F, U+007F, U+0080–U+009F: a report carrying one is refused, never cleaned.
+const OSC7501_CONTROL_RE = /[\x00-\x1f\x7f-\x9f]/;
+/** The probe reply. Built from constants alone: nothing from a report is ever written back. */
+const OSC7501_PROBE_RESPONSE = '\x1b]7501;?:states=idle,working,done,blocked,error:kinds=permission,question,auth\x1b\\';
+const STRICT_UTF8_DECODER = new TextDecoder('utf-8', { fatal: true });
+const UTF8_ENCODER = new TextEncoder();
+
+/** Strict base64 decoded as strict UTF-8, or null when either fails, the
+ *  bytes exceed `maxBytes`, or the text carries a control character. */
+export function decodeReportText(encoded: string, maxBytes = Infinity): string | null {
+  const bytes = decodeBase64Strict(encoded);
+  if (bytes === null || bytes.length > maxBytes) return null;
+  let text: string;
+  try {
+    text = STRICT_UTF8_DECODER.decode(bytes);
+  } catch {
+    return null;
+  }
+  return OSC7501_CONTROL_RE.test(text) ? null : text;
+}
+
+/**
+ * `OSC 7501 ; key=value(:key=value)* ST`, a program's status report, or the
+ * `OSC 7501 ; ? ST` probe. Consumed whole: anything that is not a valid report
+ * yields nothing. A malformed pair (no `=`, a key outside `[a-z]+`, a value
+ * outside the value set) is skipped; a missing or unknown `state`, or an `id`
+ * off its grammar, ignores the report; a limit broken, bad base64, bad UTF-8,
+ * or a control character in decoded text refuses it. An `id` pair malformed
+ * as a pair ignores the report too, rather than fall back to the root record.
+ * `sequence` is the whole sequence, introducer and terminator included.
+ */
+function parseOsc7501(content: string, sequence: string): TerminalProtocolEvent[] {
+  // First, before any other work, the probe included: past it, nothing is read.
+  if (sequence.length > OSC7501_SEQUENCE_LIMIT || utf8Length(sequence) > OSC7501_SEQUENCE_LIMIT) return [];
+  const body = trimPairSpace(content.slice('7501;'.length));
+  if (body === '?') return [{ kind: 'response', data: OSC7501_PROBE_RESPONSE }];
+
+  const pairs = new Map<string, string>();
+  const text: { title?: string | null; msg?: string | null } = {};
+  for (const part of body.split(':')) {
+    const separator = part.indexOf('=');
+    if (separator === -1) continue;
+    const key = trimPairSpace(part.slice(0, separator));
+    const value = trimPairSpace(part.slice(separator + 1));
+    if (!OSC7501_KEY_RE.test(key) || !OSC7501_VALUE_RE.test(value)) {
+      if (key === 'id') return [];
+      continue;
+    }
+    if (key.length > OSC7501_KEY_LIMIT) return [];
+    // Every occurrence of a repeated key is held to its limits, not only the last, which wins.
+    if ((key === 'id' && osc7501Id(value) === null) || (key === 'app' && value.length > OSC7501_APP_LIMIT)) return [];
+    if (key === 'title' || key === 'msg') {
+      const decoded = osc7501Text(value, OSC7501_TEXT_LIMITS[key]);
+      if (decoded === undefined) return [];
+      text[key] = decoded;
+    }
+    pairs.set(key, value);
+  }
+
+  const state = pairs.get('state');
+  if (state === undefined || !OSC7501_STATES.has(state)) return [];
+  const rawId = pairs.get('id');
+  const id = rawId ?? '';
+  const rawApp = pairs.get('app') ?? '';
+
+  if (state === 'clear') {
+    return [{ kind: 'programStatus', report: rawId === undefined ? { op: 'clearAll' } : { op: 'clear', id } }];
+  }
+  const rawKind = pairs.get('kind');
+  const rawProgress = pairs.get('progress');
+  const kind = state === 'blocked' && rawKind !== undefined && OSC7501_KINDS.has(rawKind) ? rawKind as BlockedKind : null;
+  const progress = (state === 'working' || state === 'blocked') && rawProgress !== undefined && OSC7501_PROGRESS_RE.test(rawProgress)
+    ? Number(rawProgress)
+    : null;
+  const app = OSC7501_NAME_RE.test(rawApp) ? rawApp : null;
+  return [{
+    kind: 'programStatus',
+    report: { op: 'set', record: { id, state: state as ProgramState, kind, progress, app, title: text.title ?? null, msg: text.msg ?? null } },
+  }];
+}
+
+/** The id path, `null` when it breaks its grammar or a limit (either way the report is dropped). */
+function osc7501Id(raw: string): string | null {
+  if (raw.length > OSC7501_ID_LIMIT) return null;
+  const segments = raw.split('/');
+  if (segments.length > OSC7501_ID_DEPTH) return null;
+  const valid = segments.every((segment) => segment.length <= OSC7501_SEGMENT_LIMIT && OSC7501_NAME_RE.test(segment));
+  return valid ? raw : null;
+}
+
+/** Decoded free text, rid of direction controls and cut to what is kept: `null` when empty, `undefined` when the report must be refused. */
+function osc7501Text(encoded: string, [encodedLimit, decodedLimit]: readonly [number, number]): string | null | undefined {
+  if (encoded === '') return null;
+  if (encoded.length > encodedLimit) return undefined;
+  const text = decodeReportText(encoded, decodedLimit);
+  if (text === null) return undefined;
+  return truncateText(text.replace(DIRECTION_CONTROLS, ''), OSC7501_KEPT_TEXT_LIMIT) || null;
+}
+
+/** Spaces and tabs off both ends, in linear time (a `[ \t]+$` regex backtracks quadratically). */
+function trimPairSpace(text: string): string {
+  let start = 0;
+  let end = text.length;
+  while (start < end && (text[start] === ' ' || text[start] === '\t')) start += 1;
+  while (end > start && (text[end - 1] === ' ' || text[end - 1] === '\t')) end -= 1;
+  return text.slice(start, end);
+}
+
+/** Standard-alphabet base64, padding optional but, when present, exact. */
+function decodeBase64Strict(input: string): Uint8Array | null {
+  const data = input.replace(/={1,2}$/, '');
+  if (!/^[A-Za-z0-9+/]*$/.test(data) || data.length % 4 === 1) return null;
+  if (data.length !== input.length && input.length % 4 !== 0) return null;
+  const binary = atob(data);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
+
+function utf8Length(text: string): number {
+  return UTF8_ENCODER.encode(text).length;
+}
+
 /**
  * Build the reply to an OSC 10/11/12 color query: `ESC ] <code> ; rgb:RRRR/GGGG/BBBB ST`,
  * matching the 16-bit-per-channel shape xterm/Windows Terminal emit (each 8-bit
@@ -1073,7 +1216,8 @@ function decodeBase64(input: string): string | null {
 }
 
 function appendLimited(existing: string, next: string, limit: number): string {
-  return truncateText(`${existing}${next}`, limit);
+  // Keep boundary whitespace until completion: trimming each chunk joins words.
+  return truncateText(`${existing}${next}`.replace(/[\x00-\x1f\x7f-\x9f]+/g, ' '), limit);
 }
 
 const DEVICE_ATTRIBUTE_PENDING_SUFFIXES = ['\x1b[>0', '\x1b[>', '\x1b[', '\x1b', '\x9b>0', '\x9b>', '\x9b'];
@@ -1096,6 +1240,16 @@ function answerDeviceAttributeQueries(ground: string, events: TerminalProtocolEv
     events.push({ kind: 'response', data: ITERM2_DEVICE_ATTRIBUTES_RESPONSE });
     return '';
   });
+}
+
+/** A run of ground text's bells and RIS, noted in stream order: the bells
+ *  removed, each RIS kept for xterm.js. A split `ESC c` is rejoined first, its
+ *  `ESC` being one of {@link DEVICE_ATTRIBUTE_PENDING_SUFFIXES}. */
+function readGround(ground: string, events: TerminalProtocolEvent[]): string {
+  for (const [match] of ground.matchAll(/\x1b\x07*c|\x07/g)) {
+    events.push(match === '\x07' ? TERMINAL_BELL_EVENT : { kind: 'terminalReset' });
+  }
+  return ground.replace(/\x07/g, '');
 }
 
 function takeDeviceAttributePendingSuffix(visibleData: string): string {

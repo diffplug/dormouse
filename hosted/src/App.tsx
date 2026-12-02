@@ -48,7 +48,7 @@ import { useDocsThemedBody } from "dormouse-lib/site/docs-paint";
 import { HostedPage, type View } from "./HostedPage";
 import type { BillingSummary } from "../server/billing-summary";
 import { forgetCheckout, type CheckoutIntent } from "./billing";
-import { takeEnrollment, type Enrollment } from "./enrollment";
+import { forgetEnrollment, takeEnrollment, type Enrollment } from "./enrollment";
 import {
   afterRead,
   approvalShows,
@@ -90,6 +90,10 @@ async function recordContinued() {
 
 /** The address bar's path for each page past enrollment. */
 const VIEW_PATHS: Record<View, string> = { account: "/account", checkout: "/checkout", billing: "/billing", closed: "/closed" };
+
+/** The account section the address bar names, kept wherever the account page shows. */
+const accountSection = () =>
+  location.pathname === "/account" || location.pathname === "/login" ? location.hash : "";
 
 // How long the page re-reads for a Pending before saying it has not shown;
 // after that the focus refresh picks it up.
@@ -134,8 +138,7 @@ export function App({
   // Confirmed once, on the first read signed in.
   const confirmingRef = useRef(confirming);
   const [confirmed, setConfirmed] = useState(false);
-  // The enrollment awaiting approval, in memory only: through sign-in and
-  // back, never into storage (docs/specs/hosted.md -> "Burrow enrollment").
+  // The enrollment awaiting approval (docs/specs/hosted.md -> "Burrow enrollment").
   const [enrolling, setEnrollingState] = useState(enrollment);
   const enrollingRef = useRef(enrolling);
   const setEnrolling = (next: Enrollment | null) => {
@@ -223,8 +226,8 @@ export function App({
       enrollingRef.current
         ? "/enroll"
         : current || viewRef.current !== "account"
-          ? VIEW_PATHS[viewRef.current]
-          : "/login",
+          ? VIEW_PATHS[viewRef.current] + accountSection()
+          : "/login" + accountSection(),
     );
     const state: AccountState = { voice, computers: enrolled, approval };
     const late = awaited.current?.late && pendingEnd(awaited.current.pending, state);
@@ -236,7 +239,7 @@ export function App({
   }, []);
   useEffect(() => {
     // An auth callback's query parameters (`?error=`) never stay in history.
-    history.replaceState(null, "", location.pathname);
+    history.replaceState(null, "", location.pathname + accountSection());
     void refresh()
       .catch((error) => setError(pageError(error)))
       .finally(() => {
@@ -280,8 +283,8 @@ export function App({
   }, [loading]);
   useEffect(() => {
     // A link opened in the tab already on `/enroll` changes only the fragment:
-    // take its code as the first load did, without reloading. Elsewhere a
-    // fragment means nothing.
+    // take its code as the first load did, without reloading. (On `/account`
+    // the fragment names a section, which Account follows.)
     const takeLink = () => {
       const next = takeEnrollment();
       if (!next) return;
@@ -439,14 +442,15 @@ export function App({
           };
     });
   const clearEnrollment = () => {
+    forgetEnrollment();
     setEnrolling(null);
     setError(keepRead);
     history.replaceState(null, "", session ? "/account" : "/login");
   };
-  const purchase = (plan: Plan, price: number) =>
+  const purchase = (plan: Plan, price: number, ref = checkout?.ref ?? null) =>
     act("checkout", async () => {
       try {
-        await startCheckout(plan, price, checkout?.ref ?? null);
+        await startCheckout(plan, price, ref);
       } catch (error) {
         if (!(error instanceof PriceChangedError)) throw error;
         // Read the price checkout would charge now, and ask again.
@@ -500,6 +504,11 @@ export function App({
   // failed read leaves it null, which never reads as no plan.
   const noPlan = refusedPlan || hostedVoice?.entitled === false;
 
+  const haveCode = () => {
+    setEnterCode(true);
+    setNotice(null);
+    setError(keepRead);
+  };
   const changeEmail = () => {
     setEnterCode(false);
     setCode("");
@@ -518,7 +527,7 @@ export function App({
     fresh={fresh} themeControl act={act} refresh={refresh} approve={approve}
     signOut={signOut} clearEnrollment={clearEnrollment} turnOffVoice={turnOffVoice}
     removeOne={removeOne} removeKey={removeKey} submit={submit} setEmail={setEmail}
-    setCode={setCode} setEnterCode={setEnterCode} changeEmail={changeEmail}
+    setCode={setCode} haveCode={haveCode} changeEmail={changeEmail}
     sendCode={sendCode} noteContinued={noteContinued} social={social}
   />;
 }

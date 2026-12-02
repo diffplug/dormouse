@@ -46,7 +46,7 @@ export const BURROW_EVENT_EVENT = 'burrow:event';
 export const ASK_BUDGET_MS = 1_000;
 
 /**
- * A close answers only once it has run, which a helper's inspection or an
+ * A close answers only once it has run, which an aux terminal's inspection or an
  * editor's save can hold up, and the person is waiting on that answer.
  */
 const CLOSE_BUDGET_MS = 60_000;
@@ -618,4 +618,27 @@ export interface PushSendSummary {
   targeted: number;
   delivered: number;
   failed: number;
+}
+
+/**
+ * One place a phone can open a page (`docs/specs/dor-browser.md` -> "Push to
+ * phone"): what the `phoneUrls` command answers a list of.
+ */
+export interface PhoneUrl {
+  url: string;
+  /** The allowed network it reaches this machine on, where the page is served here. */
+  network?: string;
+  /** Why a phone cannot open it, offered disabled. */
+  refusal?: string;
+}
+
+export interface PhoneUrlsParams {
+  url: string;
+}
+
+/** The `pushUrl` command: answered by the fan-out's {@link PushSendSummary}. */
+export interface PushUrlParams {
+  url: string;
+  /** The page's title, the notification's; absent, a generic one. */
+  title?: string;
 }

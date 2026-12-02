@@ -7,7 +7,7 @@ import MarkdownDocument, { type BlockNode } from "../components/MarkdownDocument
 export function meta({ location }: MetaArgs) {
   return siteMeta(location.pathname, {
     title: "Compatible agents — Dormouse",
-    description: "CLI agents Dormouse can resume, how recovery and watching work, and how to contribute an integration.",
+    description: "CLI agents Dormouse can resume, how recovery and agent status work, and how to contribute an integration.",
   });
 }
 

@@ -33,8 +33,8 @@ import { CODING_AGENTS } from '../../lib/src/lib/coding-agents.ts';
 const data = await generateDocs();
 
 /**
- * Every link href in the generated data: all three published pages, plus the
- * guide data, which has no page today but is generated and must stay correct.
+ * Every link href in the generated data: every published page's blocks, plus
+ * the guide data, which has no page today but is generated and must stay correct.
  */
 function generatedHrefs() {
   const hrefs = [];
@@ -58,8 +58,8 @@ describe('compatible agents', () => {
     ]);
     expect(data.agents.source).toBe('docs/compatible-agents.md');
     expect(data.agents.headings.map((heading) => heading.text)).toEqual([
-      'Supported agents', 'How recovery and watching work', 'Conversation recovery',
-      'Watching for attention', 'Adding an agent', 'Add the definition and fixture',
+      'Supported agents', 'How recovery and status work', 'Conversation recovery',
+      'Agent status', 'Adding an agent', 'Add the definition and fixture',
       'Verify the integration',
     ]);
     expect(data.agents.blocks.some((block) => block.type === 'blockquote')).toBe(false);
@@ -81,10 +81,10 @@ describe('compatible agents', () => {
 
   it('keeps the supported-agent table aligned with executable and resume definitions', () => {
     const table = data.agents.blocks.find((block) => block.type === 'table');
-    expect(table.header.map(inlineToText)).toEqual(['Agent', 'Command', 'Resume command', 'Watch by default']);
+    expect(table.header.map(inlineToText)).toEqual(['Agent', 'Command', 'Resume command']);
     expect(table.rows.map((row) => row.map(inlineToText))).toEqual(
       CODING_AGENTS.flatMap((agent) => agent.commands.map((command) => [
-        agent.name, command, `${command} ${agent.resume} <id>`, agent.watchByDefault ? 'Yes' : 'No',
+        agent.name, command, `${command} ${agent.resume} <id>`,
       ])),
     );
   });
@@ -634,7 +634,7 @@ describe('cli reference', () => {
   });
 
   it('nests every command under one heading, and that heading is an anchor', () => {
-    // Flat, this page alone is fourteen rail entries; nested under an id that
+    // Flat, this page alone is one rail entry per command; nested under an id that
     // is not on the page, the parent is a link that scrolls nowhere.
     const { commandsHeading, toc } = data.cli;
     expect(toc.map((e) => e.id)).toEqual(['targeting', 'surface-handles', 'dor', commandsHeading.id]);

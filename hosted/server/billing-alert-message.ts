@@ -1,8 +1,9 @@
 // The text of the billing alert, apart from the database and mail that send it,
-// so `hosted/src/stories/Emails.stories.tsx` can show it.
+// so `hosted/src/emails/Operator.stories.tsx` can show it.
 // Rules: docs/specs/hosted.md -> "Billing alert".
-import { escapeHtml, type EmailMessage } from "pgstencil/email";
+import type { EmailMessage } from "pgstencil/email";
 import { SUPPORT_EMAIL } from "../../website/src/lib/hosted-withdrawal";
+import { emailHtml, heading, list, paragraph, title } from "./email-layout";
 import { NOTICE_FROM } from "./notice-message";
 
 /** How many lines one mail carries. */
@@ -27,13 +28,21 @@ export function alertMessage(lines: readonly AlertLine[], now: Date, recorded: b
     ...(recorded ? [] : ["The database could not be reached to limit this alert, so it goes in the day's first run only."]),
     `What to do: hosted/README.md -> "Billing alert".`,
   ];
+  const subject = overdue.length ? `Dormouse Hosted billing: ${overdue.length} overdue, cron failing` : "Dormouse Hosted billing: cron failing";
   return {
     from: NOTICE_FROM,
     to: [SUPPORT_EMAIL],
-    subject: overdue.length ? `Dormouse Hosted billing: ${overdue.length} overdue, cron failing` : "Dormouse Hosted billing: cron failing",
-    text: [intro, ...sections.map(([title, items]) => `${title}:\n${items.map((item) => `- ${item}`).join("\n")}`), ...notes].join("\n\n"),
-    html: `<html lang="en"><body><p>${escapeHtml(intro)}</p>${sections
-      .map(([title, items]) => `<h2>${title}</h2><ul>${items.map((item) => `<li>${escapeHtml(item)}</li>`).join("")}</ul>`)
-      .join("")}${notes.map((note) => `<p>${escapeHtml(note)}</p>`).join("")}</body></html>`,
+    subject,
+    text: [intro, ...sections.map(([name, items]) => `${name}:\n${items.map((item) => `- ${item}`).join("\n")}`), ...notes].join("\n\n"),
+    html: emailHtml({
+      header: "wordmark",
+      preheader: intro,
+      content: [
+        title(subject),
+        paragraph(intro),
+        ...sections.flatMap(([name, items]) => [heading(name), list(items)]),
+        ...notes.map(paragraph),
+      ].join(""),
+    }),
   };
 }

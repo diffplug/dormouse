@@ -68,14 +68,19 @@ function bashArgsAreInjectable(shellArgs) {
 // that command, so its environment is set up first and our prompt wrapper
 // installs after it. A non-interactive one-off (a -Command/-File/-EncodedCommand
 // without -NoExit) is returned as null so we don't alter it.
+//
+// A leading `-l` / `-Login` (pwsh as the login shell on macOS and Linux, which
+// `resolveLoginArg` adds) stays first, the only position pwsh honors it in, and
+// the rest is judged as if it were absent.
 function powerShellIntegratedArgs(shellArgs, script) {
   const dotSource = `. '${script.replace(/['\u2018-\u201b]/g, (c) => c + c)}'`;
   const args = [...(shellArgs || [])];
+  const is = (arg, ...names) => names.includes(arg.toLowerCase());
+  const login = args.length > 0 && is(args[0], '-l', '-login') ? [args.shift()] : [];
 
   // No args at all → a plain interactive REPL; add our own dot-source.
-  if (args.length === 0) return ['-NoExit', '-Command', dotSource];
+  if (args.length === 0) return [...login, '-NoExit', '-Command', dotSource];
 
-  const is = (arg, ...names) => names.includes(arg.toLowerCase());
   // Only augment interactive sessions; without -NoExit a command/file runs and
   // exits, so there's no prompt to wrap.
   if (!args.some((a) => is(a, '-noexit', '-noe'))) return null;
@@ -85,10 +90,10 @@ function powerShellIntegratedArgs(shellArgs, script) {
   const cmdIdx = args.findIndex((a) => is(a, '-command', '-c'));
   if (cmdIdx !== -1 && cmdIdx + 1 < args.length) {
     args[cmdIdx + 1] = `${args[cmdIdx + 1]}; ${dotSource}`;
-    return args;
+    return [...login, ...args];
   }
   // Interactive but no inline command (e.g. just `-NoExit`); add ours.
-  return [...args, '-Command', dotSource];
+  return [...login, ...args, '-Command', dotSource];
 }
 
 function resolveLoginArg(shell, platform = process.platform) {
@@ -170,6 +175,9 @@ const FOREIGN_TERMINAL_ENV = new RegExp(`^(?:${[
   'CLAUDECODE', 'CLAUDE_PID', 'CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_CODE_EXECPATH',
   'CLAUDE_CODE_SESSION_ID', 'CLAUDE_CODE_CHILD_SESSION', 'CLAUDE_CODE_SESSION_ATTENDED',
   'CLAUDE_CODE_MESSAGING_SOCKET', 'CLAUDE_CODE_MESSAGING_TOKEN',
+  // A launching terminal's Program Resume token: its reports would sign for
+  // that terminal, never this pane. The host issues each spawn its own.
+  'OSC7577_TOKEN',
 ].join('|')})$`);
 const FOREIGN_TERMINAL_ENV_WIN32 = new RegExp(FOREIGN_TERMINAL_ENV.source, 'i');
 
@@ -222,9 +230,6 @@ function withoutInternalDormouseEnv(env) {
   // reads DORMOUSE_STATE_DIR) must never write into the running app's state.
   delete next.DORMOUSE_STATE_DIR;
   delete next.DORMOUSE_RECOVERY_DIR;
-  // One rehydrated Tool's payload, never every pane a host launched from it
-  // spawns (docs/specs/dor-tool.md -> Reaping). Set below from `dehydrate`.
-  delete next.DORMOUSE_DEHYDRATE;
   // The VS Code pty-host is Electron run as Node, which these flags make it.
   // A pane inheriting them would start every Electron program (`electron .`,
   // Cypress, an editor launched by name) as plain Node instead. Both `dor`
@@ -234,16 +239,9 @@ function withoutInternalDormouseEnv(env) {
   return next;
 }
 
-// `TOOL_PAYLOAD_LIMIT` in dor-tools-lib/src/osc.ts, which bounds the payload
-// the renderer captured; mirrored here because this file loads no lib code.
-const DEHYDRATE_LIMIT = 4096;
-
-/** The `DORMOUSE_DEHYDRATE` a rehydrating spawn may set, or null: a bounded
- *  string that can sit in an environment block. The Tool validates the rest. */
-function dehydrateEnv(value) {
-  return typeof value === 'string' && value.length > 0 && value.length <= DEHYDRATE_LIMIT && !value.includes('\0')
-    ? value : null;
-}
+// Every Program Resume token a host may issue: `RESUME_TOKEN_RE` in
+// lib/src/host/program-resume.ts, mirrored because this file loads no lib code.
+const RESUME_TOKEN_RE = /^[A-Za-z0-9_-]{22,64}$/;
 
 // Win32 only. The bundled node.exe is patched to the GUI subsystem
 // (docs/specs/standalone.md -> "Windows node subsystem"), and a GUI-subsystem
@@ -289,21 +287,27 @@ const WSL_CLI_ENV = [
   'DORMOUSE_NODE', 'DORMOUSE_CLI_JS', 'DORMOUSE_SURFACE_ID',
   'DORMOUSE_HOST', 'DORMOUSE_HOST_WORKSPACE',
   'DORMOUSE_CONTROL_SOCKET', 'DORMOUSE_CONTROL_TOKEN',
-  'DORMOUSE_AGENT_BROWSER_BIN', 'DORMOUSE_PLAYWRIGHT_BIN', 'DORMOUSE_DEHYDRATE',
+  'DORMOUSE_AGENT_BROWSER_BIN', 'DORMOUSE_PLAYWRIGHT_BIN',
 ];
+// The terminal identity every pane gets (docs/specs/transport.md -> "iTerm2
+// identity"), which programs in the distro read as much as Windows ones do.
+const WSL_IDENTITY_ENV = ['TERM_PROGRAM', 'TERM_PROGRAM_VERSION', 'LC_TERMINAL', 'LC_TERMINAL_VERSION', 'COLORTERM'];
 // dor/bin/dor adds its own return-only entries for these, so other Windows
 // programs started from WSL never see them.
 const WSL_LAUNCHER_ENV = ['ELECTRON_RUN_AS_NODE', 'PWD', 'WSL_DISTRO_NAME'];
-const WSL_MANAGED_NAMES = new Set([...WSL_CLI_ENV, ...WSL_LAUNCHER_ENV]);
+const WSL_MANAGED_NAMES = new Set([...WSL_CLI_ENV, ...WSL_IDENTITY_ENV, ...WSL_LAUNCHER_ENV]);
 
 // Replace conflicting flags inherited from a parent host, preserve user vars.
 // Windows env names ignore case, so an inherited `WslEnv` is the same variable.
+// Only names this pane has are listed: WSL sets every name WSLENV lists in the
+// distro, one the pane lacks as an empty variable.
 function withWslCliEnv(env) {
+  const names = new Set(Object.keys(env).map((name) => name.toUpperCase()));
   const key = Object.keys(env).find((name) => name.toUpperCase() === 'WSLENV');
   const inherited = key ? env[key].split(':').filter((entry) =>
     entry && !WSL_MANAGED_NAMES.has(entry.split('/')[0].toUpperCase())) : [];
   if (key) delete env[key];
-  env.WSLENV = [...inherited, ...WSL_CLI_ENV].join(':');
+  env.WSLENV = [...inherited, ...[...WSL_CLI_ENV, ...WSL_IDENTITY_ENV].filter((name) => names.has(name))].join(':');
 }
 
 // Directory holding the per-shell OSC 633 integration scripts. Shipped next to
@@ -509,8 +513,8 @@ function resolveSpawnConfig(options, runtime = {}) {
   if (platform === 'darwin' && !childEnv.LANG && !childEnv.LC_ALL && !childEnv.LC_CTYPE) {
     childEnv.LANG = macLang(runtime.appleLocale, fsModule);
   }
-  const dehydrate = dehydrateEnv(options?.dehydrate);
-  if (dehydrate !== null) childEnv.DORMOUSE_DEHYDRATE = dehydrate;
+  // The host's token for this spawn alone; the filter above drops any other.
+  if (typeof options?.resumeToken === 'string' && RESUME_TOKEN_RE.test(options.resumeToken)) childEnv.OSC7577_TOKEN = options.resumeToken;
   // Every Windows pane, including PowerShell/cmd that later run wsl.
   if (platform === 'win32') withWslCliEnv(childEnv);
   const integrated = applyShellIntegration(shell, childEnv, shellArgs, integrationDir, runtime);
@@ -528,7 +532,7 @@ function resolveSpawnConfig(options, runtime = {}) {
 }
 
 module.exports.resolveSpawnConfig = resolveSpawnConfig;
-module.exports.DEHYDRATE_LIMIT = DEHYDRATE_LIMIT;
+module.exports.RESUME_TOKEN_RE = RESUME_TOKEN_RE;
 module.exports.WSL_CLI_ENV = WSL_CLI_ENV;
 module.exports.withPrependedPath = withPrependedPath;
 module.exports.withoutAppImageEnv = withoutAppImageEnv;
@@ -957,19 +961,54 @@ async function readProcessTable(runtime) {
       return parsePsPairs(out);
     }
 
-    if (platform === 'win32') {
-      const rows = await runPowerShellJson(
-        'Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,Name | ConvertTo-Json -Compress',
-        runtime,
-      );
-      return rows
-        .map((r) => [Number(r.ProcessId), Number(r.ParentProcessId), r.Name == null ? undefined : String(r.Name)])
-        .filter(([pid, ppid]) => Number.isInteger(pid) && Number.isInteger(ppid));
-    }
+    if (platform === 'win32') return windowsProcessRows(JSON.parse(await runPowerShell(WINDOWS_PROCESS_QUERY, runtime)));
   } catch {
     return null;
   }
   return null;
+}
+
+const WINDOWS_PROCESS_QUERY = 'Get-CimInstance Win32_Process -ErrorAction Stop | Select-Object ProcessId,ParentProcessId,Name | ConvertTo-Json -Compress';
+const WINDOWS_LISTENER_QUERY = 'Get-NetTCPConnection -State Listen -ErrorAction Stop | Select-Object LocalAddress,LocalPort,OwningProcess | ConvertTo-Json -Compress';
+// A port scan's two queries in ONE Windows PowerShell 5.1 start, since the
+// start costs more than either query (about 595 ms for both in one start
+// against 810 ms as two, Windows 11, 2026-11-10). Each answer prints on its
+// own line behind its tag; a query that fails prints nothing, leaving the
+// other's answer intact. `Get-NetTCPConnection` fails when nothing listens,
+// as it does alone, which sends the scan to `netstat`.
+const WINDOWS_PORT_SCAN_SCRIPT = `try { 'P' + (${WINDOWS_PROCESS_QUERY}) } catch {}; try { 'S' + (${WINDOWS_LISTENER_QUERY}) } catch {}`;
+module.exports.WINDOWS_PORT_SCAN_SCRIPT = WINDOWS_PORT_SCAN_SCRIPT;
+
+/** `[pid, ppid, name]` rows of `WINDOWS_PROCESS_QUERY`'s parsed JSON. */
+function windowsProcessRows(parsed) {
+  return normalizeJsonArray(parsed)
+    .map((r) => [Number(r.ProcessId), Number(r.ParentProcessId), r.Name == null ? undefined : String(r.Name)])
+    .filter(([pid, ppid]) => Number.isInteger(pid) && Number.isInteger(ppid));
+}
+
+/** `{ pairs, sockets }` from `WINDOWS_PORT_SCAN_SCRIPT` output: the process
+ *  table as `readProcessTable` gives it, and `parseNetTcpConnections` rows;
+ *  each null when its query answered nothing usable. */
+function parseWindowsPortScan(output) {
+  let pairs = null;
+  let sockets = null;
+  for (const raw of output.split(/\r?\n/)) {
+    const line = raw.trim();
+    try {
+      if (line.startsWith('P')) pairs = windowsProcessRows(JSON.parse(line.slice(1)));
+      else if (line.startsWith('S')) sockets = parseNetTcpConnections(line.slice(1));
+    } catch { /* this query's answer is unusable; the other's stands */ }
+  }
+  return { pairs, sockets };
+}
+module.exports.parseWindowsPortScan = parseWindowsPortScan;
+
+/** Both tables a Windows port scan needs, from one PowerShell start; what it
+ *  printed before failing or timing out still counts. */
+async function readWindowsPortTables(runtime, timeout) {
+  const output = await runPowerShell(WINDOWS_PORT_SCAN_SCRIPT, runtime, timeout)
+    .catch((err) => (typeof err?.stdout === 'string' ? err.stdout : ''));
+  return parseWindowsPortScan(output);
 }
 
 /** Format a Linux /proc/net hex IPv4 address (little-endian per byte). */
@@ -1217,11 +1256,6 @@ function runPowerShell(script, runtime, timeout = OPEN_PORT_TIMEOUT_MS) {
   return runText(runtime, windowsPowerShellPath(runtime.env || process.env), ['-NoProfile', '-NonInteractive', '-Command', script], { timeout });
 }
 
-/** Run a `... | ConvertTo-Json` script and return its rows as an array. */
-async function runPowerShellJson(script, runtime, timeout) {
-  return normalizeJsonArray(JSON.parse(await runPowerShell(script, runtime, timeout)));
-}
-
 /** Milliseconds left of `budgetMs` from now, for each step of a scan in turn;
  *  throws once none remain. */
 function scanDeadline(runtime, budgetMs) {
@@ -1234,16 +1268,16 @@ function scanDeadline(runtime, budgetMs) {
   };
 }
 
+/** `runtime.netTcpConnections` holds the rows a port scan already read beside
+ *  its process table (`readWindowsPortTables`), or null when that query
+ *  failed there; absent, the cmdlet runs here. `runtime.scanRemaining` is the
+ *  port scan's deadline, when one already runs. */
 async function windowsListeningPorts(runtime = {}, names) {
-  const remaining = scanDeadline(runtime, runtime.scanTimeoutMs ?? OPEN_PORT_TIMEOUT_MS);
+  const remaining = runtime.scanRemaining || scanDeadline(runtime, runtime.scanTimeoutMs ?? OPEN_PORT_TIMEOUT_MS);
   let ports;
   try {
-    const json = await runPowerShell(
-      'Get-NetTCPConnection -State Listen | Select-Object LocalAddress,LocalPort,OwningProcess | ConvertTo-Json -Compress',
-      runtime,
-      remaining(),
-    );
-    ports = parseNetTcpConnections(json);
+    if (runtime.netTcpConnections === null) throw new Error('Get-NetTCPConnection failed');
+    ports = runtime.netTcpConnections || parseNetTcpConnections(await runPowerShell(WINDOWS_LISTENER_QUERY, runtime, remaining()));
   } catch {
     try {
       const netstat = windowsSystemPath(runtime.env || process.env, 'System32', 'netstat.exe');
@@ -1310,7 +1344,7 @@ module.exports.withConnectAddresses = withConnectAddresses;
 function dedupeListeningPorts(ports) {
   const seen = new Map();
   for (const entry of ports) {
-    const key = `${entry.family}|${entry.address}|${entry.port}`;
+    const key = `${entry.wslDistro ?? ''}|${entry.family}|${entry.address}|${entry.port}`;
     if (!seen.has(key)) seen.set(key, entry);
   }
   return [...seen.values()].sort((a, b) => a.port - b.port || a.address.localeCompare(b.address));
@@ -1408,10 +1442,9 @@ function parseWslPortScan(output) {
   ]).filter((port) => surfaceOf.has(port.pid)).map((port) => ({ ...port, processName: names.get(port.pid), surfaceId: surfaceOf.get(port.pid) }));
 }
 
-/** Listening ports inside every running distro for `surfaceIds`, inside the
- *  socket scan's budget; [] on any failure. */
-async function wslListeningPorts(surfaceIds, runtime, budgetMs) {
-  const remaining = scanDeadline(runtime, budgetMs);
+/** Listening ports inside every running distro for `surfaceIds`, before the
+ *  port scan's deadline (`remaining`); [] on any failure. */
+async function wslListeningPorts(surfaceIds, runtime, remaining) {
   const env = runtime.env || process.env;
   const wsl = windowsSystemPath(env, 'System32', 'wsl.exe');
   // UTF-8 output: plain wsl.exe listings are UTF-16.
@@ -1422,7 +1455,7 @@ async function wslListeningPorts(surfaceIds, runtime, budgetMs) {
     const script = wslPortScript(surfaceIds);
     const scans = await Promise.all(distros.map((distro) =>
       runTextLenient(runtime, wsl, ['-d', distro, '-e', 'sh', '-c', script], options(remaining()))));
-    return scans.flatMap(parseWslPortScan);
+    return scans.flatMap((output, i) => parseWslPortScan(output).map((port) => ({ ...port, wslDistro: distros[i] })));
   } catch {
     return [];
   }
@@ -1434,12 +1467,14 @@ async function wslListeningPorts(surfaceIds, runtime, budgetMs) {
  *
  * Batched at this layer for the same reason `getCwdsForPids` is: `dor list --all
  * --ports` asks about every terminal of every Workspace at once, and each step is
- * a subprocess — two spawns for N terminals instead of 2N. Returns [] per pid on
- * any platform failure rather than throwing.
+ * a subprocess — two spawns for N terminals instead of 2N, and on Windows one
+ * PowerShell start answering both. Returns [] per pid on any platform failure
+ * rather than throwing.
  *
  * Each root is `{ pid, shell, surfaceId }`: on Windows its shell and Surface
- * drive the Git Bash and WSL reads above. Each runs beside a step the scan
- * already waits for, never after it.
+ * drive the Git Bash and WSL reads above. Git Bash's runs beside the tables'
+ * read; WSL's, needing that read's process names, in the step after it, where
+ * the other platforms scan sockets.
  */
 async function getOpenPortsForPids(rootList, runtime = {}) {
   const byRoot = new Map();
@@ -1453,14 +1488,23 @@ async function getOpenPortsForPids(rootList, runtime = {}) {
   const roots = [...shellOf.keys()];
   if (roots.length === 0) return byRoot;
   const windows = (runtime.platform || process.platform) === 'win32';
+  // The socket scan's budget scales with the request (`budgetCount` when
+  // coalesced requests share this scan); the process-table read's does not,
+  // its cost being the whole table either way.
+  const scanTimeoutMs = openPortScanTimeoutMs(runtime.budgetCount ?? roots.length);
+  // Windows reads the socket table in the same start as the process table,
+  // so that start and the reads after it (the netstat fallback, WSL) share
+  // one deadline: both steps' budgets.
+  const scanRemaining = windows ? scanDeadline(runtime, OPEN_PORT_TIMEOUT_MS + scanTimeoutMs) : undefined;
 
   let msysPs;
   if (windows) for (const shell of shellOf.values()) if ((msysPs = msysPsFor(shell, runtime.fsModule))) break;
-  const [pairs, msysRows] = await Promise.all([
-    readProcessTable(runtime),
+  const [tables, msysRows] = await Promise.all([
+    windows ? readWindowsPortTables(runtime, scanRemaining()) : readProcessTable(runtime).then((pairs) => ({ pairs })),
     msysPs ? runTextLenient(runtime, msysPs, ['-a'], { timeout: OPEN_PORT_TIMEOUT_MS }).then(parseMsysPs) : [],
   ]);
-  // A failed scan is tolerated here (unlike helper-work inspection): each root
+  const { pairs } = tables;
+  // A failed scan is tolerated here (unlike aux terminal work inspection): each root
   // then owns only itself.
   const children = pairs ? childrenIndex(pairs) : new Map();
   const owned = new Map(roots.map((root) => [root, descendantsIn(children, root)]));
@@ -1478,13 +1522,9 @@ async function getOpenPortsForPids(rootList, runtime = {}) {
     }
   }
 
-  // The socket scan's budget scales with the request (`budgetCount` when
-  // coalesced requests share this scan); the process-table read above does
-  // not, its cost being the whole table either way.
-  const scanTimeoutMs = openPortScanTimeoutMs(runtime.budgetCount ?? roots.length);
   const [ports, wslPorts] = await Promise.all([
-    getListeningPortsForPids([...union], { ...runtime, scanTimeoutMs }, names),
-    wslSurfaces.size > 0 ? wslListeningPorts([...new Set(wslSurfaces.values())], runtime, scanTimeoutMs) : [],
+    getListeningPortsForPids([...union], { ...runtime, scanTimeoutMs, scanRemaining, netTcpConnections: tables.sockets }, names),
+    wslSurfaces.size > 0 ? wslListeningPorts([...new Set(wslSurfaces.values())], runtime, scanRemaining) : [],
   ]);
   for (const [root, pids] of owned) {
     const surfaceId = wslSurfaces.get(root);
@@ -1531,56 +1571,27 @@ const PACED_CHUNK_BYTES = 256;
 const PACED_CHUNK_GAP_MS = 10;
 const PACED_KEY_SETTLE_MS = 100;
 
-// A key is one whole escape sequence, DEL, or a C0 control other than tab and
-// line feed, which stay text. Returns `i` when `data[i]` starts text.
-function keyTokenEnd(data, i) {
-  const code = data.charCodeAt(i);
-  if (code === 0x1b) {
-    const next = data[i + 1];
-    if (next === '[') {
-      // CSI: parameter and intermediate bytes (0x20-0x3F), then a final byte
-      // (0x40-0x7E); a sequence cut short ends where its valid bytes do.
-      let j = i + 2;
-      while (j < data.length && data.charCodeAt(j) >= 0x20 && data.charCodeAt(j) <= 0x3f) j += 1;
-      const final = data.charCodeAt(j);
-      return final >= 0x40 && final <= 0x7e ? j + 1 : j;
-    }
-    if (next === 'O') return Math.min(i + 3, data.length);
-    return Math.min(i + 2, data.length);
-  }
-  if (code === 0x7f || (code < 0x20 && code !== 0x09 && code !== 0x0a)) return i + 1;
-  return i;
-}
-
-/** Split input into text runs of at most PACED_CHUNK_BYTES UTF-8 bytes and
- *  whole keys, never cutting a code point or an escape sequence. */
-function pacedInputSegments(data) {
-  const segments = [];
+/** Split text into runs of at most PACED_CHUNK_BYTES UTF-8 bytes, never
+ *  cutting a code point. */
+function pacedTextRuns(text) {
+  const runs = [];
   let start = 0;
   let bytes = 0;
-  const flush = (end) => {
-    if (end > start) segments.push({ data: data.slice(start, end), key: false });
-    start = end;
-    bytes = 0;
-  };
-  for (let i = 0; i < data.length;) {
-    const keyEnd = keyTokenEnd(data, i);
-    if (keyEnd > i) {
-      flush(i);
-      segments.push({ data: data.slice(i, keyEnd), key: true });
-      start = i = keyEnd;
-      continue;
-    }
-    const codePoint = data.codePointAt(i);
+  for (let i = 0; i < text.length;) {
+    const codePoint = text.codePointAt(i);
     const size = codePoint < 0x80 ? 1 : codePoint < 0x800 ? 2 : codePoint < 0x10000 ? 3 : 4;
-    if (bytes + size > PACED_CHUNK_BYTES) flush(i);
+    if (bytes + size > PACED_CHUNK_BYTES) {
+      runs.push(text.slice(start, i));
+      start = i;
+      bytes = 0;
+    }
     bytes += size;
     i += codePoint > 0xffff ? 2 : 1;
   }
-  flush(data.length);
-  return segments;
+  if (text.length > start) runs.push(text.slice(start));
+  return runs;
 }
-module.exports.pacedInputSegments = pacedInputSegments;
+module.exports.pacedTextRuns = pacedTextRuns;
 
 /** Whether `pid` still runs. An unknown pid reads as running: ConPTY names its
  *  shell's only once connected. EPERM is a process this one may not signal. */
@@ -1599,13 +1610,6 @@ function isProcessAlive(pid) {
  *
  * Usage: const mgr = require('./pty-core').create(send, nodePty)
  *   where send(event, data) is a transport callback.
- *
- * Events emitted via send():
- *   send('data',  { id, data })
- *   send('exit',  { id, exitCode, signal })
- *   send('error', { id, message })
- *   send('list',  { ptys: [{ id, alive, shell }] })
- *   send('openPorts', { id, ports: [{ protocol, family, address, port, pid, processName }], requestId })
  */
 
 // `sliceSince` is injected rather than imported: its implementation is shared
@@ -1614,20 +1618,20 @@ function isProcessAlive(pid) {
 // it as an option keeps this file — and its `node --test` suite — free of any
 // build artifact. `main.js` supplies the real one.
 //
-// `onHelper(id, isHelper)` hears every helper decision — each spawn and each
-// promotion that succeeds — so the host's alerts, which keep a helper inert,
+// `onAux(id, isAux)` hears every aux terminal decision — each spawn and each
+// promotion that succeeds — so the host's alerts, which keep an aux terminal inert,
 // read this map's answer rather than keeping their own (docs/specs/alert.md).
 //
-// `onInputWritten(id)` hears each slice of input `write` queued (paced, or
-// behind paced input) as it is written, which can be long after the call: on
-// Windows a paused PTY must be read for input to arrive, and the host's flow
-// control decides when.
+// `onInputWritten(id)` hears each slice of queued input (`sendInput`'s paced
+// runs, or a `write` queued behind them) as it is written, which can be long
+// after the call: on Windows a paused PTY must be read for input to arrive,
+// and the host's flow control decides when.
 //
 // `canonicalDirectory(path)` validates a directory to open, injected for the
 // same reason: `canonicalLocalDirectory` in `lib/src/host/local-directory.ts`,
 // which `main.js` takes from `git-info.cjs` and VS Code's `pty-host.js`
 // bundles. The default opens nothing.
-module.exports.create = function create(send, ptyModule, { platform = process.platform, replay = false, sliceSince = null, onHelper = () => {}, canonicalDirectory = async () => null, resolveBinary = () => undefined, readLocale = platform === 'darwin' ? readAppleLocale : async () => null, scanPorts = createPortScanner((roots, count) => getOpenPortsForPids(roots, { budgetCount: count })), processAlive = isProcessAlive, onInputWritten = () => {} } = {}) {
+module.exports.create = function create(send, ptyModule, { platform = process.platform, replay = false, sliceSince = null, onAux = () => {}, canonicalDirectory = async () => null, resolveBinary = () => undefined, readLocale = platform === 'darwin' ? readAppleLocale : async () => null, scanPorts = createPortScanner((roots, count) => getOpenPortsForPids(roots, { budgetCount: count })), processAlive = isProcessAlive, onInputWritten = () => {} } = {}) {
   if (!ptyModule || typeof ptyModule.spawn !== 'function') {
     throw new TypeError('create() requires a node-pty compatible module');
   }
@@ -1637,7 +1641,7 @@ module.exports.create = function create(send, ptyModule, { platform = process.pl
 
   const pty = ptyModule;
   const ptys = new Map(); // id -> pty.IPty
-  const helpers = new Map(); // id -> { parentId } for helper PTYs
+  const auxTerminals = new Map(); // id -> { parentId } for aux terminal PTYs
   // Every spawned, unkilled PTY (exited ones included). Only the standalone host
   // asks for `replay`; VS Code's extension host keeps its own buffers.
   // `chars` is what the buffer currently holds (a trim decrements it);
@@ -1667,8 +1671,10 @@ module.exports.create = function create(send, ptyModule, { platform = process.pl
   // first, so the `p` a drain captured is still the live one.
   const inputs = new Map(); // id -> { steps: [{ data, key, paced }], timer, at, textAt }
 
-  function cancelInput(id) {
-    clearTimeout(inputs.get(id)?.timer);
+  function cancelInput(id, error = new Error('PTY input cancelled before delivery completed; some input may have been delivered')) {
+    const input = inputs.get(id);
+    for (const step of input?.steps ?? []) step.receipt?.reject(error);
+    clearTimeout(input?.timer);
     inputs.delete(id);
   }
 
@@ -1676,6 +1682,11 @@ module.exports.create = function create(send, ptyModule, { platform = process.pl
     input.timer = undefined;
     while (input.steps.length > 0) {
       const step = input.steps[0];
+      if (step.receipt) {
+        input.steps.shift();
+        step.receipt.resolve();
+        continue;
+      }
       if (step.paced) {
         const dueAt = step.key
           ? Math.max(input.at + PACED_CHUNK_GAP_MS, input.textAt + PACED_KEY_SETTLE_MS)
@@ -1704,15 +1715,16 @@ module.exports.create = function create(send, ptyModule, { platform = process.pl
       // Every write paces what follows it; only paced text settles a key. An
       // unpaced step drains in the same millisecond as the paced one before
       // it, so only a write straddling a millisecond can show the difference.
+      if (inputs.get(id) !== input) return;
       input.at = Date.now();
       if (step.paced && !step.key) input.textAt = input.at;
     }
   }
 
-  function validHelperOwner(id, helper) {
-    return typeof helper.parentId === 'string'
-      && helper.parentId !== id && sessions.has(helper.parentId) && !helpers.has(helper.parentId)
-      && ![...helpers].some(([otherId, other]) => otherId !== id && other.parentId === helper.parentId);
+  function validAuxOwner(id, aux) {
+    return typeof aux.parentId === 'string'
+      && aux.parentId !== id && sessions.has(aux.parentId) && !auxTerminals.has(aux.parentId)
+      && ![...auxTerminals].some(([otherId, other]) => otherId !== id && other.parentId === aux.parentId);
   }
 
   function failSpawn(id, err) {
@@ -1736,13 +1748,13 @@ module.exports.create = function create(send, ptyModule, { platform = process.pl
       failSpawn(id, err);
       return;
     }
-    if (options?.helper && validHelperOwner(id, options.helper)) {
-      helpers.set(id, { parentId: options.helper.parentId });
-    } else if (options?.helper) {
+    if (options?.aux && validAuxOwner(id, options.aux)) {
+      auxTerminals.set(id, { parentId: options.aux.parentId });
+    } else if (options?.aux) {
       send("exit", { id, exitCode: 1 });
       return;
-    } else helpers.delete(id);
-    onHelper(id, helpers.has(id));
+    } else auxTerminals.delete(id);
+    onAux(id, auxTerminals.has(id));
 
     let p;
     try {
@@ -1854,28 +1866,79 @@ module.exports.create = function create(send, ptyModule, { platform = process.pl
     }
   }
 
-  function write(id, data, { paced = false } = {}) {
+  function write(id, data) {
     const p = ptys.get(id);
     if (!p) return;
     // An interrupt skips the line and discards what waits in it, as the tty
-    // flushes its own input queue on one. `dor send --key ctrl-c` is paced and
-    // is the interrupt agents are taught, so this cannot test for unpaced.
+    // flushes its own input queue on one.
     if (data === '\x03') cancelInput(id);
-    let input = inputs.get(id);
-    if (!paced && !input?.steps.length) {
+    const input = inputs.get(id);
+    if (!input?.steps.length) {
       p.write(data);
       return;
     }
+    input.steps.push({ data, key: false, paced: false });
+    if (input.timer === undefined) drainInput(id, p, input);
+  }
+
+  /** One atomic batch and a receipt after its last actual node-pty write.
+   * Named keys retain their pacing role even when their bytes are also text. */
+  // Tauri runs receipt-waiting commands on workers, so cancellation can arrive
+  // before submission. Remember unmatched tokens within a bounded race window.
+  const cancelledInputs = new Map();
+  function cancelSendInput(id, inputId) {
+    if (typeof id !== 'string' || typeof inputId !== 'string' || !inputId) return;
+    const input = inputs.get(id);
+    let found = false;
+    if (input) {
+      input.steps = input.steps.filter(step => {
+        if (step.inputId !== inputId) return true;
+        found = true;
+        step.receipt?.reject(new Error('PTY input cancelled; some input may have been delivered'));
+        return false;
+      });
+      if (found) {
+        clearTimeout(input.timer);
+        input.timer = undefined;
+        const p = ptys.get(id);
+        if (p) drainInput(id, p, input);
+      }
+    }
+    if (!found) {
+      cancelledInputs.set(JSON.stringify([id, inputId]), Date.now());
+      if (cancelledInputs.size > 1024) cancelledInputs.delete(cancelledInputs.keys().next().value);
+    }
+  }
+
+  function sendInput(id, events, inputId = Symbol()) {
+    const cancelledKey = typeof inputId === 'string' ? JSON.stringify([id, inputId]) : undefined;
+    if (cancelledKey && cancelledInputs.has(cancelledKey)) {
+      const at = cancelledInputs.get(cancelledKey);
+      cancelledInputs.delete(cancelledKey);
+      if (Date.now() - at < 60_000) return Promise.reject(new Error('PTY input cancelled before delivery'));
+    }
+    if (!Array.isArray(events) || events.length === 0 || events.some(event =>
+      !event || !['text', 'key'].includes(event.kind) || typeof event.data !== 'string'
+      || Object.keys(event).length !== 2)) {
+      return Promise.reject(new Error('invalid PTY input events'));
+    }
+    const p = ptys.get(id);
+    if (!p) return Promise.reject(new Error('PTY is not running'));
+    if (!events.some(event => event.data.length)) return Promise.reject(new Error('input cannot be empty'));
+    if (events.length === 1 && events[0].kind === 'key' && events[0].data === '\x03') cancelInput(id);
+    let input = inputs.get(id);
     if (!input) {
       input = { steps: [], timer: undefined, at: -Infinity, textAt: -Infinity };
       inputs.set(id, input);
     }
-    if (paced) {
-      for (const segment of pacedInputSegments(data)) input.steps.push({ ...segment, paced: true });
-    } else {
-      input.steps.push({ data, key: false, paced: false });
-    }
-    if (input.timer === undefined) drainInput(id, p, input);
+    return new Promise((resolve, reject) => {
+      for (const event of events) {
+        if (event.kind === 'key') input.steps.push({ data: event.data, key: true, paced: true, inputId });
+        else for (const run of pacedTextRuns(event.data)) input.steps.push({ data: run, key: false, paced: true, inputId });
+      }
+      input.steps.push({ receipt: { resolve, reject }, inputId });
+      if (input.timer === undefined) drainInput(id, p, input);
+    });
   }
 
   function resize(id, cols, rows, repaint = false) {
@@ -2002,7 +2065,7 @@ module.exports.create = function create(send, ptyModule, { platform = process.pl
   }
 
   function kill(id) {
-    helpers.delete(id);
+    auxTerminals.delete(id);
     sessions.delete(id);
     cancelRepaint(id);
     cancelInput(id);
@@ -2022,7 +2085,7 @@ module.exports.create = function create(send, ptyModule, { platform = process.pl
     }
     ptys.clear();
     ptyShells.clear();
-    helpers.clear();
+    auxTerminals.clear();
     sessions.clear();
   }
 
@@ -2047,7 +2110,7 @@ module.exports.create = function create(send, ptyModule, { platform = process.pl
       : [...ptys.keys()];
     const result = targets.map((id) => ({
       id, alive: ptys.has(id), shell: sessions.get(id)?.shell,
-      ...(!ptys.has(id) ? { exitCode: sessions.get(id)?.exitCode } : {}), ...(helpers.has(id) ? { helper: helpers.get(id) } : {}),
+      ...(!ptys.has(id) ? { exitCode: sessions.get(id)?.exitCode } : {}), ...(auxTerminals.has(id) ? { aux: auxTerminals.get(id) } : {}),
     }));
     const addressed = {
       ...(forWindow ? { forWindow } : {}),
@@ -2097,10 +2160,10 @@ module.exports.create = function create(send, ptyModule, { platform = process.pl
             || (platform !== 'win32' && !!p.process && shellBasename(p.process) !== shellBasename(ptyShells.get(request.id)));
       } else if (request.op === 'promote') {
         if (request.restore) {
-          if (!sessions.has(request.id) || !validHelperOwner(request.id, request.restore)) throw new Error('Invalid helper owner');
-          helpers.set(request.id, { parentId: request.restore.parentId });
-        } else helpers.delete(request.id);
-        onHelper(request.id, helpers.has(request.id));
+          if (!sessions.has(request.id) || !validAuxOwner(request.id, request.restore)) throw new Error('Invalid aux terminal owner');
+          auxTerminals.set(request.id, { parentId: request.restore.parentId });
+        } else auxTerminals.delete(request.id);
+        onAux(request.id, auxTerminals.has(request.id));
       } else if (request.op === 'openDirectory') {
         // The resolver is the only thing that touches the path: a `stat` or
         // `realpath` here would follow a link to a share and reach its host.
@@ -2138,25 +2201,22 @@ module.exports.create = function create(send, ptyModule, { platform = process.pl
 
   const cwdsForRoots = (roots) => getCwdsForPids([...new Set(roots.map((root) => root.pid))]);
 
-  async function getCwd(id, requestId) {
-    send('cwd', { id, cwd: (await answerForIds([id], null, cwdsForRoots))[id], requestId });
-  }
-
   /** One answer for every id a save asks about, so N panes cost one process
    *  scan rather than N (docs/specs/transport.md -> "Persisted session"). */
   async function getCwds(ids, requestId) {
     send('cwds', { cwds: await answerForIds(ids, null, cwdsForRoots), requestId });
   }
 
-  async function getOpenPorts(id, requestId) {
-    send('openPorts', { id, ports: (await answerForIds([id], [], scanPorts))[id], requestId });
-  }
-
   /** One answer for every id a listing or a Dev-Server Chip / Tool serving pass
    *  asks about, so N terminals cost one process scan rather than N
    *  (docs/specs/transport.md -> "Port scan deadlines"). */
   async function getOpenPortsMany(ids, requestId) {
-    send('openPortsMany', { ports: await answerForIds(ids, [], scanPorts), requestId });
+    send('openPortsMany', { ports: await openPortsFor(ids), requestId });
+  }
+
+  /** The same scan, answered to a caller in this process. */
+  function openPortsFor(ids) {
+    return answerForIds(ids, [], scanPorts);
   }
 
   // Send ONE ^C to the given PTYs (all live ones when `ids` is omitted), so an
@@ -2265,8 +2325,8 @@ module.exports.create = function create(send, ptyModule, { platform = process.pl
     send('shells', { shells: await detectAvailableShells(), requestId });
   }
 
-  return { spawn, setParentWindow, write, resize, pause, resume, hasPty, kill, killAll, list, context,
-    getHelperParentId: (id) => helpers.get(id)?.parentId,
-    getCwd, getCwds, getOpenPorts, getOpenPortsMany, interrupt, gracefulKill, getShells,
+  return { spawn, setParentWindow, write, sendInput, cancelSendInput, resize, pause, resume, hasPty, kill, killAll, list, context,
+    getAuxParentId: (id) => auxTerminals.get(id)?.parentId,
+    getCwds, getOpenPortsMany, openPortsFor, interrupt, gracefulKill, getShells,
     liveIds, receivedChars, outputSince, mark };
 };

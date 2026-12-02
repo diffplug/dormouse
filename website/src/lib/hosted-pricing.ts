@@ -54,7 +54,7 @@ export const FOUNDING_COHORTS_CLOSED = 0;
 export type Tier = {
   /** The plan name checkout and the account's billing routes use. */
   id: "monthly" | "yearly" | "founding";
-  /** What the buy button and the checkout notice call it. */
+  /** What the buy button calls it. */
   name: string;
   /** What the buyer pays today, in whole US dollars. */
   price: number;

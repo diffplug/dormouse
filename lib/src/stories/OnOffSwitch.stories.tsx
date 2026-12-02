@@ -15,7 +15,7 @@ function SwitchExample({ label, initialOn, disabled = false }: { label: string; 
 
 function SwitchStates() {
   return <div className="space-y-4 bg-surface-raised p-5 font-mono text-sm text-foreground">
-    <SwitchExample label="Watch commands" initialOn={false} />
+    <SwitchExample label="Push alerts" initialOn={false} />
     <SwitchExample label="Speak alerts" initialOn={true} />
     <SwitchExample label="Disabled off" initialOn={false} disabled />
     <SwitchExample label="Disabled on" initialOn={true} disabled />

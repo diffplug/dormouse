@@ -6,9 +6,8 @@ import {
 
 /**
  * Coordinates one host-authoritative alarm-settings blob across multiple
- * renderers, the same way `WatchedCommandHost` does for the WATCHING rule set.
- * The first renderer seeds persisted settings after a fresh host start; later
- * renderers receive that canonical state instead of replacing it.
+ * renderers. The first renderer seeds persisted settings after a fresh host
+ * start; later renderers receive that canonical state instead of replacing it.
  *
  * The sink fields are the delivery scheduler's defaults, handed over by
  * `createAlertHost`; the inactivity timeout is the renderers' presence window
@@ -44,7 +43,7 @@ export class AlertSettingsHost {
 
   private apply(value: unknown): void {
     // Renderer input is revalidated here: the host must never install a NaN or
-    // absurd timer because a webview sent one (`docs/specs/transport.md`).
+    // absurd timer because a webview sent one.
     this.settings = normalizeAlertSettings(value);
   }
 

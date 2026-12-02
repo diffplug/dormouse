@@ -120,7 +120,7 @@ const SPECS_DIR = 'docs/specs';
 
 const TOP_LEVEL_DIRS = [
   'lib/', 'standalone/', 'vscode-ext/', 'website/', 'relay/', 'hosted/',
-  'remote-lib-common/', 'dor/', 'dor-lib-common/', 'dor-tools-builtin/', 'dor-tools-lib/', 'canopy/', 'docs/',
+  'remote-lib-common/', 'dor/', 'dor-lib-common/', 'dor-tools/', 'docs/',
   'scripts/', 'deploy/', '.github/', '.claude/', '.vscode/',
   // Plus every top-level directory git tracks, so a new one (`.config/`) is
   // checked without anyone remembering to list it; the listed ones stay
@@ -517,7 +517,8 @@ for (const rel of allFiles.filter((f) => !rationaleFiles.includes(f))) {
 
 // --- Check 13: spec-section citations resolve, in specs and in code --------
 // `docs/specs/<name>.md -> "Heading"`, `→ Heading`, `("Heading")`, `§8.9`, or
-// `` `## Future` ``. A quoted reference may also name a bolded phrase; an
+// `` `## Future` ``. A citable root name under a directory, such as
+// `hosted/DESIGN.md`, cites that file. A quoted reference may also name a bolded phrase; an
 // unquoted one runs on into the sentence, so its prefixes are tried, and a
 // lone word must open a heading. A numbered `§` names the heading that carries
 // that number. A quoted reference may continue as a list (`"A", "B" and "C"`),
@@ -525,7 +526,7 @@ for (const rel of allFiles.filter((f) => !rationaleFiles.includes(f))) {
 const CITABLE = [...new Set([...ROOT_FILES.filter((f) => f.endsWith('.md')), ...EXTERNAL_SPECS])]
   .map((f) => f.replaceAll('.', '\\.')).join('|');
 const CITATION_RE = new RegExp(
-  `(docs\\/specs\\/[a-z-]+\\.md|${CITABLE})[\`)\\]]*\\s*(?:` +
+  `(docs\\/specs\\/[a-z-]+\\.md|(?:[\\w-]+\\/)*(?:${CITABLE}))[\`)\\]]*\\s*(?:` +
   '(?:->|→)\\s*(?:"([^"]+)"|`(#{1,6}\\s[^`]+)`|([A-Z][^"`.,;:()\\n]*))' +
   '|§\\s*(\\d+(?:\\.\\d+)*|[^.,;:()\\n]+)' +
   '|\\(\\s*"([^"]+)")',

@@ -1,19 +1,14 @@
-import { readToolViewPosition, type ToolViewPosition } from 'dor-tools-lib/protocol';
 import { SURFACE_CONTROL_METHODS } from 'dor/protocol';
-import { parseRenderMode } from 'dor-lib-common/browser-providers';
-import { builtinHandler, fileViewerFormat, runsOwnScript } from 'dor-tools-builtin/file-viewer-format';
-import { getPlatform } from '../../lib/platform';
+import { builtinHandler, fileViewerFormat, runsOwnScript } from '@dor-tools/suite/file-viewer-format';
 import { dispatchDorControlRequest } from '../../lib/platform/dor-control-dispatch';
-import { toolEditorView } from '../../lib/tool-editor';
-import { browserBindingFromParams, toolScopeFromParams } from './browser-surface';
+import { toolScopeFromParams } from './browser-surface';
 import type { ToolKeyScope } from '../../lib/platform/tool-types';
 
 /** `scope` picks the route that re-resolves `handler`: a project Tool by a
  * named lookup under its project's grant, a user Tool or built-in through open
- * dispatch. */
-export interface ToolLocation { target: string; handler?: string; scope: ToolKeyScope | 'project'; cwd: string; position?: ToolViewPosition }
+ * dispatch. `dehydrate` is the payload its run wrote as the Surface left it. */
+export interface ToolLocation { target: string; handler?: string; scope: ToolKeyScope | 'project'; cwd: string; dehydrate?: string }
 export interface ToolHistory { entries: readonly ToolLocation[]; index: number }
-export interface ToolViewRequest { token: string; position: ToolViewPosition }
 
 /** In leaf params so it follows live transfers and moves. The persistence
  * projection explicitly removes it. No file contents or capability URLs. */
@@ -27,9 +22,9 @@ export function hasToolHistory(params: Record<string, unknown> | undefined): boo
   return (toolHistory(params)?.entries.length ?? 0) > 1;
 }
 
-/** A document navigation or its reading-position restore is under way. */
+/** A document navigation is under way. */
 export function toolNavigationPending(params: Record<string, unknown> | undefined): boolean {
-  return !!(params?.toolNavigating || params?.toolViewRequest);
+  return !!params?.toolNavigating;
 }
 
 /** The `open` handler name a Tool's scope and result `name` stand for. */
@@ -75,28 +70,4 @@ export function commitToolHistory(previous: ToolHistory | null, current: ToolLoc
 export function requestToolHistory(id: string, direction: 'back' | 'forward'): void {
   dispatchDorControlRequest({ requestId: `tool-history-${crypto.randomUUID()}`, surfaceId: id, method: SURFACE_CONTROL_METHODS.tool,
     params: { history: direction, disposition: 'current' } }, () => {});
-}
-
-/** The built-in Markdown editor is the one page exposing a reading position. */
-export function hasToolView(params: Record<string, unknown> | undefined): boolean {
-  return params?.toolScope === 'builtin' && params.toolName === 'file' && typeof params.toolTarget === 'string'
-    && !!builtinHandler('kind', 'file')?.format(params.toolTarget)?.markdown;
-}
-
-/** Iframe and automation transports share the page's bounded reading-state
- * implementation. No arbitrary script crosses the platform boundary. */
-export async function toolView(id: string, params: Record<string, unknown>, position?: ToolViewPosition): Promise<ToolViewPosition | undefined> {
-  if (!hasToolView(params)) return undefined;
-  const { provider } = parseRenderMode(params.renderMode);
-  if (!provider) {
-    const answer = toolEditorView(id, position);
-    if (!answer) throw new Error('The document is still loading.');
-    return answer;
-  }
-  const binding = browserBindingFromParams(params);
-  const platform = getPlatform();
-  if (!binding || !platform.browser) throw new Error('The document is still loading.');
-  const answer = await platform.browser({ provider, binding, op: 'tool-view', ...(position === undefined ? {} : { position }) });
-  if (!answer.ok) throw new Error(answer.error ?? 'Reading position unavailable.');
-  return readToolViewPosition(answer.position) ?? undefined;
 }

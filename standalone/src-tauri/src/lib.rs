@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map as JsonMap, Value as JsonValue};
 mod ids;
 mod log_tail;
+mod pane_webview;
 mod panic_policy;
 mod quit_state;
 mod routing;
@@ -14,7 +15,7 @@ mod workspaces;
 mod macos_terminate;
 #[cfg(target_os = "macos")]
 mod macos_siri_affordance;
-use quit_state::{ArrivalQueue, CleanupGate, CloseMachine, QuitAction, QuitIntent, QuitMachine};
+use quit_state::{ArrivalQueue, CloseMachine, QuitAction, QuitIntent, QuitMachine};
 use routing::{Route, RouteView};
 use std::{
     collections::{HashMap, HashSet},
@@ -24,14 +25,14 @@ use std::{
     io::{BufRead, BufReader, Write},
     path::{Path, PathBuf},
     process::Stdio,
-    sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
+    sync::atomic::{AtomicBool, AtomicU64, Ordering},
     sync::mpsc,
     sync::{Arc, Mutex, MutexGuard, OnceLock},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use tauri::{
     menu::{Menu, PredefinedMenuItem, Submenu},
-    AppHandle, DragDropEvent, Emitter, Manager, RunEvent, WebviewWindowBuilder, WindowEvent,
+    AppHandle, Emitter, Manager, RunEvent, WebviewWindowBuilder, WindowEvent,
 };
 #[cfg(target_os = "macos")]
 use tauri::menu::MenuItem;
@@ -100,8 +101,8 @@ struct RoutingState {
     /// transfer.
     owners: HashMap<String, String>,
     /// Ids whose output is suppressed until the replay their new owner is about
-    /// to be sent has been emitted, each with the instant it began.
-    awaiting_replay: HashMap<String, Instant>,
+    /// to be sent has been emitted.
+    awaiting_replay: HashSet<String>,
     /// dor requestId -> the window handling it, so a cancel reaches the window
     /// holding the subscription, watch or completion claim it releases.
     dor_targets: HashMap<String, String>,
@@ -117,7 +118,7 @@ impl RoutingState {
     fn mark_transfer(&mut self, id: &str, mark: u64) {
         if self.marking.remove(id).is_some() {
             self.transfer_marks.insert(id.to_string(), mark);
-            self.awaiting_replay.insert(id.to_string(), Instant::now());
+            self.awaiting_replay.insert(id.to_string());
         }
     }
 
@@ -136,19 +137,15 @@ impl RoutingState {
 #[derive(Default)]
 struct WindowState {
     routing: Mutex<RoutingState>,
-    /// `awaiting_replay.len()`, readable without the lock. Nothing is
-    /// transferring in the steady state, and this is what lets a chunk skip the
-    /// sweep and the `Instant::now()` it needs.
-    suppressed: AtomicUsize,
     /// Window labels, most recently focused first.
     focus_order: Mutex<Vec<String>>,
     /// Every Workspace in flight, from the source's invoke until its target
     /// adopts it or dies (`routing::Arrival`), and the teardown requests
     /// deferred behind them (`ArrivalQueue`). Pulled, never pushed.
     ///
-    /// **Never take this lock while holding `routing`.** `dispatch_sidecar_event`
-    /// reads it before it takes `routing`, so the two are only ever acquired in
-    /// that order.
+    /// **Never take this lock while holding `routing`.**
+    /// `journal_and_open_arrival` takes `routing` while holding it, so the two
+    /// are only ever acquired in that order.
     arrivals: Mutex<ArrivalQueue>,
     /// The window currently showing a cross-window drop caret, so the previous
     /// one can be told to clear it.
@@ -187,8 +184,6 @@ enum IdsFile {
     Unread(PathBuf),
     /// Adopted, or absent on disk: every reservation writes here.
     Adopted(PathBuf),
-    /// Another version wrote it (`ids::LoadError`): never overwritten.
-    OtherVersion,
 }
 
 /// Read the counters' file at `path` into `counters`, logging what keeps it
@@ -202,17 +197,10 @@ fn adopt_ids_file(path: PathBuf, counters: &Mutex<ids::Counters>) -> IdsFile {
             return IdsFile::Unread(path);
         }
     };
-    match guard(counters).load(&contents) {
-        Ok(()) => IdsFile::Adopted(path),
-        Err(e @ ids::LoadError::OtherVersion(_)) => {
-            append_log(format!("[ids] WARNING: {e}; handing out no Workspace or Surface ids, and leaving it alone"));
-            IdsFile::OtherVersion
-        }
-        Err(e) => {
-            append_log(format!("[ids] WARNING: {e}; overwriting it from the disk scan"));
-            IdsFile::Adopted(path)
-        }
+    if let Err(e) = guard(counters).load(&contents) {
+        append_log(format!("[ids] WARNING: {e}; overwriting it from the disk scan"));
     }
+    IdsFile::Adopted(path)
 }
 
 /// What Reopen rebuilds a closed window from: the snapshot its webview left,
@@ -263,7 +251,7 @@ impl WindowState {
         }
         let path = match &*file {
             IdsFile::Adopted(path) => Some(path),
-            IdsFile::Absent | IdsFile::Unread(_) | IdsFile::OtherVersion => None,
+            IdsFile::Absent | IdsFile::Unread(_) => None,
         };
         let labels_only = |kind: ids::Kind| kind == ids::Kind::Window;
         let (blocks, contents) = {
@@ -315,14 +303,12 @@ impl WindowState {
     ///
     /// Clears any suppression left under this id. A spawn reusing an id whose
     /// transfer never completed would otherwise start life silenced, with no
-    /// replay coming to lift it — the sweep's 5 s of a dead pane.
+    /// replay coming to lift it.
     fn mint(&self, id: &str, label: &str) {
         let mut routing = guard(&self.routing);
         routing.owners.insert(id.to_string(), label.to_string());
         routing.transfer_marks.remove(id);
         routing.awaiting_replay.remove(id);
-        self.suppressed
-            .store(routing.awaiting_replay.len(), Ordering::Relaxed);
     }
 
     /// Refuse every later `save_session` and geometry write for `label` (a
@@ -347,7 +333,6 @@ impl WindowState {
             routing.transfer_marks.remove(id);
             routing.marking.insert(id.clone(), source.to_string());
         }
-        self.suppressed.store(routing.awaiting_replay.len(), Ordering::Relaxed);
     }
 
     /// Give every id back to `source` that no kill dropped — an exited one too,
@@ -364,10 +349,9 @@ impl WindowState {
             // A kill drops the owner and the transfer records alike.
             if !transferring && !routing.owners.contains_key(id) { continue; }
             routing.owners.insert(id.clone(), source.to_string());
-            if mark.is_some() { routing.awaiting_replay.insert(id.clone(), Instant::now()); }
+            if mark.is_some() { routing.awaiting_replay.insert(id.clone()); }
             else { routing.awaiting_replay.remove(id); }
         }
-        self.suppressed.store(routing.awaiting_replay.len(), Ordering::Relaxed);
         JsonValue::Object(marks)
     }
 
@@ -380,7 +364,6 @@ impl WindowState {
         routing.transfer_marks.remove(id);
         routing.awaiting_replay.remove(id);
         routing.marking.remove(id);
-        self.suppressed.store(routing.awaiting_replay.len(), Ordering::Relaxed);
     }
 
     /// The PTY exited on its own. **Ownership stays until the Session is
@@ -392,7 +375,6 @@ impl WindowState {
     fn exited_pty(&self, id: &str) {
         let mut routing = guard(&self.routing);
         routing.awaiting_replay.remove(id);
-        self.suppressed.store(routing.awaiting_replay.len(), Ordering::Relaxed);
     }
 
     /// Drop any suppression on `ids`, leaving ownership alone. What settles an
@@ -405,8 +387,6 @@ impl WindowState {
             routing.transfer_marks.remove(id);
             routing.marking.remove(id);
         }
-        self.suppressed
-            .store(routing.awaiting_replay.len(), Ordering::Relaxed);
     }
 
     /// Forget a window: its ownership, its outstanding `dor` requests, its
@@ -436,8 +416,6 @@ impl WindowState {
             // Its answers can never arrive, so neither can the cancels that
             // would have retired them.
             routing.dor_targets.retain(|_, target| target != label);
-            self.suppressed
-                .store(routing.awaiting_replay.len(), Ordering::Relaxed);
             owned
         };
         guard(&self.focus_order).retain(|entry| entry != label);
@@ -496,16 +474,7 @@ fn dispatch_sidecar_event(app: &AppHandle, event: &str, data: JsonValue) {
         return;
     };
 
-    let mut released: Vec<String> = Vec::new();
     let delivery = {
-        // Before the routing lock, never inside it (§`arrivals`). Nothing is
-        // transferring in the steady state, so this second acquisition is paid
-        // only while something is.
-        let arriving = if state.suppressed.load(Ordering::Relaxed) > 0 {
-            routing::arrival_ids(&guard(&state.arrivals))
-        } else {
-            HashSet::new()
-        };
         // Only a `dor` request consults the registry; a PTY chunk never pays
         // for the lock. Taken before the routing lock and released with it.
         let registry_guard = (event == "dor:controlRequest").then(|| guard(&state.registry));
@@ -513,19 +482,7 @@ fn dispatch_sidecar_event(app: &AppHandle, event: &str, data: JsonValue) {
             Some(registry) => registry,
             None => &EMPTY_REGISTRY,
         };
-        let mut routing = guard(&state.routing);
-        if state.suppressed.load(Ordering::Relaxed) > 0 {
-            released = routing::sweep_awaiting(
-                &mut routing.awaiting_replay,
-                Instant::now(),
-                routing::AWAITING_REPLAY_MAX,
-                &arriving,
-            );
-            if !released.is_empty() {
-                state.suppressed.store(routing.awaiting_replay.len(), Ordering::Relaxed);
-            }
-        }
-
+        let routing = guard(&state.routing);
         match routing::route(event, &data, &routing.view(registry)) {
             Route::Drop => Delivery::Nowhere,
             Route::Broadcast => Delivery::Broadcast,
@@ -597,19 +554,12 @@ fn dispatch_sidecar_event(app: &AppHandle, event: &str, data: JsonValue) {
                 let mut routing = guard(&state.routing);
                 if let Some(mark) = data.get("mark").and_then(JsonValue::as_u64) {
                     routing.mark_transfer(id, mark);
-                    state
-                        .suppressed
-                        .store(routing.awaiting_replay.len(), Ordering::Relaxed);
                 }
             }
         }
         "pty:replay" => {
             if let Some(id) = id() {
-                let mut routing = guard(&state.routing);
-                routing.awaiting_replay.remove(id);
-                state
-                    .suppressed
-                    .store(routing.awaiting_replay.len(), Ordering::Relaxed);
+                guard(&state.routing).awaiting_replay.remove(id);
             }
         }
         "dor:controlRequest" => {
@@ -646,14 +596,6 @@ fn dispatch_sidecar_event(app: &AppHandle, event: &str, data: JsonValue) {
         }
         _ => {}
     }
-
-    // Logged outside the lock: a chatty log write must never sit in front of the
-    // next PTY chunk's routing decision.
-    for id in released {
-        append_log(format!(
-            "[window] suppression for {id} expired with no arrival claiming it; releasing"
-        ));
-    }
 }
 
 /// Tell the sidecar's Burrow which webviews will answer an ask
@@ -681,33 +623,6 @@ fn send_window_labels(app: &AppHandle) {
 struct QuitState {
     machine: Mutex<QuitMachine>,
     close: Mutex<CloseMachine>,
-    cleanup: Mutex<CleanupGate>,
-}
-
-fn exit_after_cleanup(app: &AppHandle) -> bool {
-    let Some(state) = app.try_state::<QuitState>() else { return true; };
-    let (exit, start_watchdog) = {
-        let mut gate = guard(&state.cleanup);
-        let was_waiting = gate.exit_requested;
-        let exit = gate.request_exit();
-        (exit, !exit && !was_waiting)
-    };
-    if start_watchdog {
-        let app = app.clone();
-        tauri::async_runtime::spawn_blocking(move || {
-            std::thread::sleep(Duration::from_millis(QUIT_PHASE_TIMEOUT_MS));
-            let force = app.try_state::<QuitState>()
-                .is_some_and(|state| guard(&state.cleanup).force_if_waiting());
-            if force {
-                append_log("[quit] hand-back cleanup timed out; forcing exit");
-                if let Some(state) = app.try_state::<QuitState>() {
-                    guard(&state.machine).approved = true;
-                }
-                app.exit(0);
-            }
-        });
-    }
-    exit
 }
 
 // Phase 1: no ack within this window ⇒ a webview listener is dead — exit.
@@ -777,7 +692,6 @@ fn apply_quit_actions(app: &AppHandle, actions: Vec<QuitAction>) {
                 }
             }
             QuitAction::Exit => {
-                if !exit_after_cleanup(app) { continue; }
                 if let Some(state) = app.try_state::<QuitState>() {
                     guard(&state.machine).approved = true;
                 }
@@ -1237,18 +1151,15 @@ fn read_log_tail(path: &Path, max_bytes: usize) -> Result<String, String> {
 
 #[derive(Serialize, Deserialize, Clone)]
 struct PtySpawnOptions {
-    helper: Option<JsonValue>,
+    aux: Option<JsonValue>,
     cols: Option<u16>,
     rows: Option<u16>,
     cwd: Option<String>,
     shell: Option<String>,
     args: Option<Vec<String>>,
     /// A cold restore's persisted alert state, seeded by the sidecar's
-    /// AlertManager behind the spawn. Opaque here, like `helper`.
+    /// AlertManager behind the spawn. Opaque here, like `aux`.
     alert: Option<JsonValue>,
-    /// A rehydrated Tool's `DORMOUSE_DEHYDRATE` value; the PTY core bounds it
-    /// (docs/specs/dor-tool.md -> Reaping). Opaque here.
-    dehydrate: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -1281,14 +1192,6 @@ fn sidecar_line(event: &str, data: impl Serialize) -> String {
         data: T,
     }
     serde_json::to_string(&Line { event, data }).expect("a sidecar line is plain JSON")
-}
-
-fn request_from_sidecar(
-    state: &SidecarState,
-    event: &str,
-    data: JsonValue,
-) -> Result<JsonValue, String> {
-    request_from_sidecar_timeout(state, event, data, Duration::from_secs(1))
 }
 
 /// The waiter for `request_id`'s answer, or `None` once the sidecar has exited:
@@ -1332,14 +1235,15 @@ fn deliver_sidecar_exit(app: &AppHandle) {
     }
 }
 
-/// INVARIANT: every `#[tauri::command]` that reaches these two blocking helpers
+/// INVARIANT: every `#[tauri::command]` that reaches this blocking helper
 /// must be declared `#[tauri::command(async)]` (or be an `async fn`). Tauri runs
 /// a plain sync command on the **main thread**, where the `recv_timeout` below
 /// stops the webview from painting for the whole round trip — up to
 /// `BROWSER_REQUEST_TIMEOUT` (40s) for a hung browser host, and a visible ~3s
 /// freeze on a cold `agent-browser open`, which is long enough to look like a
 /// pane that never appeared. `(async)` moves the same blocking body onto a
-/// runtime worker, so the UI keeps rendering while the sidecar works.
+/// runtime worker, so the UI keeps rendering while the sidecar works. Long
+/// delivery waits such as `pty_send_input` must use the blocking pool instead.
 
 fn request_from_sidecar_timeout(
     state: &SidecarState,
@@ -1463,15 +1367,29 @@ fn start_console_parent_recovery(app: &AppHandle) {
 fn start_console_parent_recovery(_app: &AppHandle) {}
 
 #[tauri::command]
+async fn pty_send_input(app: AppHandle, id: String, events: JsonValue, input_id: String) -> Result<JsonValue, String> {
+    // A queued batch can take hours to deliver. Waiting on a runtime worker
+    // would starve unrelated commands, including the command that cancels it.
+    tauri::async_runtime::spawn_blocking(move || {
+        let state = app.state::<SidecarState>();
+        request_from_sidecar_timeout(&state, "pty:sendInput", serde_json::json!({ "id": id, "events": events, "inputId": input_id }), Duration::from_secs(24 * 60 * 60))
+    }).await.map_err(|error| format!("PTY input wait failed: {error}"))?
+}
+
+#[tauri::command]
+fn pty_cancel_input(state: tauri::State<'_, SidecarState>, id: String, input_id: String) {
+    send_to_sidecar(&state, sidecar_line("pty:cancelInput", serde_json::json!({ "id": id, "inputId": input_id })));
+}
+
+#[tauri::command]
 fn pty_write(
     state: tauri::State<'_, SidecarState>,
     id: String,
     data: String,
-    paced: Option<bool>,
     user_input: Option<bool>,
     launch: Option<bool>,
 ) {
-    send_to_sidecar(&state, pty_input_message(&id, &data, paced, user_input, launch));
+    send_to_sidecar(&state, pty_input_message(&id, &data, user_input, launch));
 }
 
 /// One `pty:input` line. **Human input carries `userInput` on the write itself**,
@@ -1483,7 +1401,6 @@ fn pty_write(
 fn pty_input_message(
     id: &str,
     data: &str,
-    paced: Option<bool>,
     user_input: Option<bool>,
     launch: Option<bool>,
 ) -> String {
@@ -1492,8 +1409,6 @@ fn pty_input_message(
     struct PtyInput<'a> {
         id: &'a str,
         data: &'a str,
-        #[serde(skip_serializing_if = "std::ops::Not::not")]
-        paced: bool,
         #[serde(skip_serializing_if = "std::ops::Not::not")]
         user_input: bool,
         #[serde(skip_serializing_if = "std::ops::Not::not")]
@@ -1504,7 +1419,6 @@ fn pty_input_message(
         PtyInput {
             id,
             data,
-            paced: paced == Some(true),
             user_input: user_input == Some(true),
             launch: launch == Some(true),
         },
@@ -1651,17 +1565,6 @@ fn pty_context(state: tauri::State<'_, SidecarState>, request: JsonValue) -> Res
     request_from_sidecar_timeout(&state, "pty:context", request, Duration::from_secs(10))
 }
 
-#[tauri::command(async)]
-fn pty_get_cwd(
-    state: tauri::State<'_, SidecarState>,
-    id: String,
-) -> Result<Option<String>, String> {
-    let response = request_from_sidecar(&state, "pty:getCwd", serde_json::json!({ "id": id }))?;
-    Ok(response
-        .get("cwd")
-        .and_then(|cwd| cwd.as_str().map(String::from)))
-}
-
 /// Every id's cwd in one sidecar round trip. A save probes each terminal pane,
 /// and the sidecar resolves N pids with one process scan rather than N spawns
 /// (docs/specs/transport.md -> "Persisted session").
@@ -1693,30 +1596,13 @@ const OPEN_PORT_TIMEOUT_PER_ID_MS: u64 = 100;
 // Mirrors platform/types.ts; pinned by mirrored-constants.test.ts.
 const OPEN_PORT_ROUND_TRIP_MARGIN_MS: u64 = 1000;
 
-/// Budget for either port command over `count` ids, plus `OPEN_PORT_ROUND_TRIP_MARGIN_MS` for IPC. The sidecar runs two
+/// Budget for the port command over `count` ids, plus `OPEN_PORT_ROUND_TRIP_MARGIN_MS` for IPC. The sidecar runs two
 /// scans serially: the process table under `OPEN_PORT_TIMEOUT_MS`, then one
 /// socket scan under that cap plus `OPEN_PORT_TIMEOUT_PER_ID_MS` per id
 /// (`getOpenPortsForPids` in `standalone/sidecar/pty-core.js`) — so the whole
 /// Window is not held to one terminal's budget, and the reply outlasts both.
 fn open_ports_many_timeout(count: usize) -> Duration {
     Duration::from_millis(2 * OPEN_PORT_TIMEOUT_MS + OPEN_PORT_TIMEOUT_PER_ID_MS * count as u64 + OPEN_PORT_ROUND_TRIP_MARGIN_MS)
-}
-
-#[tauri::command(async)]
-fn pty_get_open_ports(
-    state: tauri::State<'_, SidecarState>,
-    id: String,
-) -> Result<JsonValue, String> {
-    let response = request_from_sidecar_timeout(
-        &state,
-        "pty:getOpenPorts",
-        serde_json::json!({ "id": id }),
-        open_ports_many_timeout(1),
-    )?;
-    Ok(response
-        .get("ports")
-        .cloned()
-        .unwrap_or_else(|| JsonValue::Array(Vec::new())))
 }
 
 /// Every id's listening ports in one sidecar round trip, for a listing that spans
@@ -1919,6 +1805,33 @@ fn tool_control(
         "tool:control",
         serde_json::json!({ "request": request }),
         Duration::from_secs(5),
+    )?;
+    sidecar_error(&response)?;
+    Ok(response.get("result").cloned().unwrap_or(JsonValue::Null))
+}
+
+/// With `open_ports_many_timeout(1)`, `TOOL_SAVE_BRIDGE_TIMEOUT_MS` in lib/src/lib/platform/tool-types.ts.
+const TOOL_SAVE_EXCHANGE_AND_IPC: Duration = Duration::from_secs(20);
+
+// Asks a Tool's own server to save, in the sidecar (shared
+// lib/src/host/tool-save.ts). Bridge only.
+#[tauri::command(async)]
+fn tool_save(
+    window: tauri::Window,
+    windows: tauri::State<'_, WindowState>,
+    state: tauri::State<'_, SidecarState>,
+    request: JsonValue,
+) -> Result<JsonValue, String> {
+    let owner = request.get("id").and_then(JsonValue::as_str)
+        .and_then(|id| guard(&windows.routing).owners.get(id).cloned());
+    if owner.as_deref() != Some(window.label()) {
+        return Ok(serde_json::json!({ "saved": false, "error": "This window no longer owns the Tool." }));
+    }
+    let response = request_from_sidecar_timeout(
+        &state,
+        "tool:save",
+        serde_json::json!({ "request": request }),
+        open_ports_many_timeout(1) + TOOL_SAVE_EXCHANGE_AND_IPC,
     )?;
     sidecar_error(&response)?;
     Ok(response.get("result").cloned().unwrap_or(JsonValue::Null))
@@ -2498,7 +2411,7 @@ fn write_file_with_permissions(
     // Atomic replace: write a sibling temp file, fsync it, then rename over the
     // target so a crash mid-write can never truncate the previous good copy.
     // Every failure below takes the temp file with it, so only a crash — never a
-    // returned error — can leave one behind for the boot sweep to find.
+    // returned error — can leave one behind.
     let written = (|| -> Result<(), String> {
         let mut f = File::create(&tmp).map_err(|e| format!("open temp: {e}"))?;
         // Before any bytes land: the rename below preserves the temp file's
@@ -2556,65 +2469,6 @@ async fn save_session(window: tauri::Window, state: String) -> Result<(), String
     let dir = sessions_dir(window.app_handle())?;
     write_session_to(&dir, window.label(), &state)?;
     retire_saved_arrivals(&dir)
-}
-
-/// The suffix `write_file_atomically` leaves on a session snapshot's temp
-/// sibling. Pinned against the real writer by
-/// `session_temp_suffix_matches_what_the_writer_leaves`, so changing the
-/// convention cannot leave the sweep below looking for a name nothing makes.
-const SESSION_TEMP_SUFFIX: &str = ".json.tmp";
-
-/// Delete every orphaned temp write in the sessions directory, at boot.
-///
-/// The writer removes its own temp on every error path, so what remains here is
-/// a hard crash's: a kill between the temp write and the rename leaves a file
-/// `load_session` cannot see and nothing else will ever overwrite, and one an
-/// older build left may carry a transcript. Deleting is the point: those bytes
-/// have to leave the disk (docs/specs/transport.md -> "Retiring the transcripts
-/// already on disk"). Never touches a snapshot: `discard_other_formats` deletes
-/// one of another format, and the window that owns a current one rewrites it.
-fn sweep_orphan_session_temps(dir: &Path) -> Result<(), String> {
-    let suffix = SESSION_TEMP_SUFFIX;
-    let entries = match std::fs::read_dir(dir) {
-        Ok(entries) => entries,
-        // No sessions directory yet (a first launch) is the desired end state.
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-        Err(e) => return Err(format!("read sessions dir {}: {e}", dir.display())),
-    };
-    let mut first_error = None;
-    for entry in entries.flatten() {
-        let name = entry.file_name();
-        let Some(name) = name.to_str() else { continue };
-        if !name.ends_with(suffix) {
-            continue;
-        }
-        match std::fs::remove_file(entry.path()) {
-            Ok(()) => {}
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            Err(e) if first_error.is_none() => {
-                first_error = Some(format!(
-                    "remove orphaned session temp {}: {e}",
-                    entry.path().display()
-                ));
-            }
-            Err(_) => {}
-        }
-    }
-    first_error.map_or(Ok(()), Err)
-}
-
-/// Sweeps orphaned temps in each root; `discard_other_formats` and each window
-/// own the active root's snapshots. Only debug builds have an abandoned root;
-/// never delete its layouts.
-fn sweep_session_roots(app_data: &Path) -> Vec<String> {
-    let root = state_root_from(app_data.to_path_buf());
-    let mut errors = Vec::new();
-    if let Err(e) = sweep_orphan_session_temps(&root.join("sessions")) { errors.push(e); }
-    if root != app_data {
-        let legacy = app_data.join("sessions");
-        if let Err(e) = sweep_orphan_session_temps(&legacy) { errors.push(e); }
-    }
-    errors
 }
 
 /// Delete everything a window leaves on disk: its snapshot, any temp write, and
@@ -3983,9 +3837,11 @@ fn boot_reserve_ids(windows: tauri::State<'_, WindowState>, workspaces: u64, sur
     BootIds { workspaces: ids.next().unwrap_or_default(), surfaces: ids.next().unwrap_or_default() }
 }
 
-/// A window's Workspace list, as it stands: `dor` routing reads the union.
+/// A window's Workspace list, as it stands: `dor` routing reads the union,
+/// and every window's move picker is sent it.
 #[tauri::command]
 fn workspace_report(
+    app: AppHandle,
     window: tauri::Window,
     windows: tauri::State<'_, WindowState>,
     entries: Vec<workspaces::Entry>,
@@ -3994,7 +3850,23 @@ fn workspace_report(
     // build, say) must never be minted again.
     let above = ids::seed_next(ids::Kind::Workspace, entries.iter().map(|entry| entry.id.as_str()));
     guard(&windows.ids).seed(ids::Kind::Workspace, above);
-    workspaces::report(&mut guard(&windows.registry), window.label(), entries);
+    change_registry(&app, &windows, |registry| workspaces::report(registry, window.label(), entries));
+}
+
+/// Change the registry, then broadcast every window's Workspaces; a webview's
+/// pull (`workspace_registry`) covers the broadcasts it missed while booting.
+fn change_registry(app: &AppHandle, windows: &WindowState, change: impl FnOnce(&mut workspaces::Registry)) {
+    let union = {
+        let mut registry = guard(&windows.registry);
+        change(&mut registry);
+        workspaces::union(&registry)
+    };
+    let _ = app.emit("dormouse://workspace-registry", union);
+}
+
+#[tauri::command]
+fn workspace_registry(windows: tauri::State<'_, WindowState>) -> Vec<workspaces::WindowEntries> {
+    workspaces::union(&guard(&windows.registry))
 }
 
 /// Every Workspace in flight into this window, oldest first.
@@ -4303,6 +4175,25 @@ fn close_window(app: AppHandle, window: tauri::Window) {
     finish_window_close(&app, window.label());
 }
 
+// Whether the Node sidecar process itself has exited. On Windows the Job
+// Object's `try_wait` reports exit only once every process in the job is gone,
+// and the sidecar's descendants (the agent-browser daemon, anything a user
+// started from a shell) can outlive it, so ask the process the job wraps.
+// Only `kill_sidecar_and_wait` wants the job-wide wait: the updater needs every
+// handle on the bundled files released.
+fn sidecar_leader_try_wait(
+    child: &mut (dyn ChildWrapper + Send + Sync),
+) -> std::io::Result<Option<std::process::ExitStatus>> {
+    #[cfg(windows)]
+    {
+        child.inner_mut().try_wait()
+    }
+    #[cfg(not(windows))]
+    {
+        child.try_wait()
+    }
+}
+
 // Normal app quit should let the Node sidecar run its shutdown handler first:
 // that handler closes headed agent-browser pop-out windows before killing PTYs.
 // If the sidecar is wedged, fall back to the same hard kill path so quit remains
@@ -4322,7 +4213,7 @@ fn shutdown_sidecar_and_wait(state: &SidecarState) {
         return;
     };
     for _ in 0..MAX_POLLS {
-        match guard.try_wait() {
+        match sidecar_leader_try_wait(guard.as_mut()) {
             Ok(Some(status)) => {
                 append_log(format!(
                     "[sidecar] confirmed graceful exit (status: {status})"
@@ -4355,11 +4246,9 @@ fn shutdown_sidecar_and_wait(state: &SidecarState) {
 // loaded — surfacing as "Error opening file for writing". Releasing those
 // handles first requires the node process to be gone, not merely signalled.
 //
-// We poll `try_wait` rather than block on `wait()`: `try_wait` is idempotent
-// and can't hang, whereas the job-object `wait()` consumes a completion-port
-// message the reaper thread may already have drained (e.g. if the sidecar had
-// crashed earlier), which would block forever. The ~5s cap means a wedged
-// sidecar can't stall quit indefinitely. Must stay under `QUIT_PHASE_TIMEOUT_MS`.
+// We poll `try_wait` rather than block on `wait()`, which has no time cap: the
+// ~5s cap means a wedged sidecar can't stall quit indefinitely. Must stay under
+// `QUIT_PHASE_TIMEOUT_MS`.
 fn kill_sidecar_and_wait(child: &SharedChild) {
     // Poll for exit at this cadence, up to ~5s total (MAX_POLLS × POLL_INTERVAL).
     const POLL_INTERVAL: Duration = Duration::from_millis(20);
@@ -4677,7 +4566,7 @@ fn start_sidecar(app: &AppHandle) -> Result<SidecarState, String> {
     });
     #[cfg(windows)]
     {
-        wrap.wrap(CreationFlags(CREATE_NO_WINDOW));
+        wrap.wrap(CreationFlags(CREATE_NO_WINDOW.0));
         wrap.wrap(JobObject);
     }
     #[cfg(unix)]
@@ -4789,7 +4678,7 @@ fn start_sidecar(app: &AppHandle) -> Result<SidecarState, String> {
     std::thread::spawn(move || {
         loop {
             let status = match child_for_reaper.lock() {
-                Ok(mut guard) => guard.try_wait(),
+                Ok(mut guard) => sidecar_leader_try_wait(guard.as_mut()),
                 Err(_) => return,
             };
             match status {
@@ -4967,19 +4856,6 @@ pub fn run() {
         .on_window_event(|window, event| {
             let app = window.app_handle();
             match event {
-                // Inert while tauri.conf.json sets dragDropEnabled=false. Nothing
-                // needs the flag off any more — Lath's pane drag is pointer-based —
-                // so flipping it is a deliberate, separate change
-                // (docs/specs/mouse-and-clipboard.md -> "8.7 Drag-to-Paste").
-                // See diffplug/dormouse#38 and tauri-apps/tauri#14373.
-                WindowEvent::DragDrop(DragDropEvent::Drop { paths, .. }) => {
-                    let payload: Vec<String> = paths
-                        .iter()
-                        .map(|p| p.to_string_lossy().into_owned())
-                        .collect();
-                    // `emit` broadcasts to every window; the drop belongs to this one.
-                    let _ = app.emit_to(window.label(), "dormouse://files-dropped", serde_json::json!({ "paths": payload }));
-                }
                 // Focus order is the drag hit test's z-order stand-in and the
                 // fallback owner for a `dor` request naming no Surface.
                 WindowEvent::Focused(true) => {
@@ -5023,9 +4899,10 @@ pub fn run() {
                 }
                 // The window is gone: clear its label-keyed state here, after
                 // Tauri removes it from `webview_windows()`. Journal hand-backs
-                // run off-thread behind the approved-exit gate.
+                // run off-thread.
                 WindowEvent::Destroyed => {
                     let label = window.label().to_string();
+                    pane_webview::forget_window(app, &label);
                     if let Some(watchdog) = app.try_state::<UiWatchdog>() {
                         guard(&watchdog).forget(&label);
                     }
@@ -5034,28 +4911,17 @@ pub fn run() {
                         // returned arrivals need the blocking journal worker.
                         let (lost, orphaned) = state.drop_window(&label);
                         reap_orphaned_ptys(app, &label, orphaned);
-                        workspaces::forget_window(&mut guard(&state.registry), &label);
+                        change_registry(app, &state, |registry| workspaces::forget_window(registry, &label));
                         lost
                     } else { Vec::new() };
                     if !lost.is_empty() {
-                        if let Some(state) = app.try_state::<QuitState>() {
-                            guard(&state.cleanup).begin();
-                        }
-                        let cleanup_app = app.clone();
+                        let hand_back_app = app.clone();
                         tauri::async_runtime::spawn_blocking(move || {
-                            if let Some(state) = cleanup_app.try_state::<WindowState>() {
+                            if let Some(state) = hand_back_app.try_state::<WindowState>() {
                                 for arrival in lost {
-                                    hand_back_arrival(&cleanup_app, &state, &arrival,
+                                    hand_back_arrival(&hand_back_app, &state, &arrival,
                                         "the target window closed mid-arrival");
                                 }
-                            }
-                            let finish_app = cleanup_app.clone();
-                            if let Err(err) = cleanup_app.run_on_main_thread(move || {
-                                let exit = finish_app.try_state::<QuitState>()
-                                    .is_some_and(|state| guard(&state.cleanup).finish());
-                                if exit { apply_quit_actions(&finish_app, vec![QuitAction::Exit]); }
-                            }) {
-                                append_log(format!("[quit] could not complete hand-back cleanup: {err}"));
                             }
                         });
                     }
@@ -5113,18 +4979,6 @@ pub fn run() {
             start_ui_watchdog(app.handle());
             start_console_parent_recovery(app.handle());
 
-            // A crash between a snapshot's temp write and its rename leaves a
-            // file nothing will ever read or overwrite; one written before
-            // Dormouse stopped storing transcripts carries one
-            // (docs/specs/standalone.md §Persistence). Never fatal.
-            match dormouse_data_dir(app.handle()) {
-                Ok(dir) => {
-                    for e in sweep_session_roots(&dir) {
-                        append_log(format!("[session] {e}"));
-                    }
-                }
-                Err(e) => append_log(format!("[session] {e}")),
-            }
             // A pasted image outlives a quit inside its cleanup timer.
             std::thread::spawn(|| {
                 clipboard_read::sweep_stale_drops(&env::temp_dir(), SystemTime::now());
@@ -5186,14 +5040,14 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             pty_spawn,
             pty_write,
+            pty_send_input,
+            pty_cancel_input,
             pty_resize,
             pty_ack,
             pty_theme_colors,
             pty_kill,
-            pty_get_cwd,
             pty_get_cwds,
             pty_context,
-            pty_get_open_ports,
             pty_get_open_ports_many,
             pty_graceful_kill,
             capture_agent_recovery,
@@ -5201,6 +5055,7 @@ pub fn run() {
             iframe_create_proxy_url,
             iframe_release_proxy,
             tool_control,
+            tool_save,
             managed_voice,
             git_info,
             pty_request_init,
@@ -5230,6 +5085,7 @@ pub fn run() {
             surface_reserve_ids,
             boot_reserve_ids,
             workspace_report,
+            workspace_registry,
             remove_window_session,
             push_closed_window,
             reopen_closed_window,
@@ -5245,6 +5101,17 @@ pub fn run() {
             save_session,
             browser_request,
             ui_watchdog_arm,
+            pane_webview::pane_webview_supported,
+            pane_webview::pane_webview_leader_gesture,
+            pane_webview::pane_webview_open,
+            pane_webview::pane_webview_place,
+            pane_webview::pane_webview_navigate,
+            pane_webview::pane_webview_history,
+            pane_webview::pane_webview_focus,
+            pane_webview::pane_webview_close,
+            pane_webview::pane_webview_reset,
+            pane_webview::pane_webview_answer,
+            pane_webview::pane_webview_snapshot,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Dormouse")
@@ -5255,6 +5122,7 @@ pub fn run() {
                 // The delegate exists by now, which is what this splices onto.
                 macos_terminate::install(app);
                 macos_siri_affordance::install(app);
+                pane_webview::install(app);
             }
             // A window-level exit request (§Trigger interception). The flow's own
             // app.exit(0) re-enters here with approved=true and passes; `code`
@@ -5264,13 +5132,14 @@ pub fn run() {
                 if !quit_approved(app) {
                     api.prevent_exit();
                     request_quit(app, QuitIntent::default());
-                } else if !exit_after_cleanup(app) || answer_held_terminate(app, true) {
+                } else if answer_held_terminate(app, true) {
                     api.prevent_exit();
                 }
             }
             // Harmless after teardown: the PTY map is already empty, so the
             // sidecar killAll no-ops. Still the backstop for any unclean exit.
             RunEvent::Exit => {
+                pane_webview::close_all(app);
                 if let Some(state) = app.try_state::<SidecarState>() {
                     append_log("[app] exit — shutting down sidecar");
                     shutdown_sidecar_and_wait(&state);
@@ -5295,9 +5164,9 @@ mod tests {
         read_session_from, record_arrival_on_disk, record_workspace_id,
         resolve_dor_cli_paths, resolve_sidecar_path, restore_arrivals, session_file_name,
         session_file_names, state_root_from, strip_windows_verbatim_prefix,
-        sweep_orphan_session_temps, temp_write_path,
+        temp_write_path,
         write_session_to, JsonValue, OPEN_PORT_TIMEOUT_MS,
-        OPEN_PORT_TIMEOUT_PER_ID_MS, OPEN_PORT_ROUND_TRIP_MARGIN_MS, SESSION_TEMP_SUFFIX,
+        OPEN_PORT_TIMEOUT_PER_ID_MS, OPEN_PORT_ROUND_TRIP_MARGIN_MS,
         SESSION_VERSION, WINDOWS_STATE_DIR, WINDOW_VERSION,
     };
     use super::routing;
@@ -5305,8 +5174,49 @@ mod tests {
     use std::collections::HashSet;
     use std::fs;
     use std::path::{Path, PathBuf};
-    use std::sync::atomic::Ordering;
     use std::time::{SystemTime, UNIX_EPOCH};
+
+    // The sidecar's job outlives it whenever a descendant does. The leader
+    // check must see the exit anyway; the job-wide check must not until the
+    // job is killed.
+    #[cfg(windows)]
+    #[test]
+    fn leader_exit_is_seen_while_a_descendant_holds_the_job() {
+        use super::{sidecar_leader_try_wait, ChildWrapper, CommandWrap, CreationFlags, JobObject, CREATE_NO_WINDOW};
+        use std::time::{Duration, Instant};
+
+        let poll = |child: &mut Box<dyn ChildWrapper + Send + Sync>, leader: bool| {
+            let deadline = Instant::now() + Duration::from_secs(10);
+            loop {
+                let status = if leader {
+                    sidecar_leader_try_wait(child.as_mut())
+                } else {
+                    child.try_wait()
+                };
+                let exited = status.expect("try_wait").is_some();
+                if exited || Instant::now() >= deadline {
+                    return exited;
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        };
+
+        // cmd exits at once and leaves a ping in the job for ~60 s.
+        let mut wrap = CommandWrap::with_new("cmd", |cmd| {
+            cmd.args(["/c", "start", "", "/b", "ping", "-n", "60", "127.0.0.1"]);
+            cmd.stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null());
+        });
+        wrap.wrap(CreationFlags(CREATE_NO_WINDOW.0));
+        wrap.wrap(JobObject);
+        let mut child: Box<dyn ChildWrapper + Send + Sync> = wrap.spawn().expect("spawn");
+
+        assert!(poll(&mut child, true), "leader exit not seen");
+        assert!(child.try_wait().expect("try_wait").is_none(), "job reported empty while ping lives");
+        child.start_kill().expect("start_kill");
+        assert!(poll(&mut child, false), "job not empty after kill");
+    }
 
     /// A Window-wide port listing is budgeted for its batch: both of the
     /// sidecar's serial scans, plus the per-id allowance the socket scan gets.
@@ -5626,7 +5536,7 @@ mod tests {
         assert_eq!(windows.hand_back(&lost[0].terminal_ids, "main")["t1"], 42);
         let routing = guard(&windows.routing);
         assert_eq!(routing.owners.get("t1").map(String::as_str), Some("main"));
-        assert!(routing.awaiting_replay.contains_key("t1"));
+        assert!(routing.awaiting_replay.contains("t1"));
         assert_eq!(routing.owners.get("t2").map(String::as_str), Some("main"));
         assert!(!routing.owners.contains_key("t3"));
     }
@@ -5644,7 +5554,7 @@ mod tests {
         assert!(!routing.transfer_marks.contains_key("t1"));
         // The source shows the exited pane again, behind the replay of its cut.
         assert_eq!(routing.owners.get("t1").map(String::as_str), Some("main"));
-        assert!(routing.awaiting_replay.contains_key("t1"));
+        assert!(routing.awaiting_replay.contains("t1"));
     }
 
     /// An exit between a transfer's invoke and its mark belongs to the source,
@@ -5710,15 +5620,15 @@ mod tests {
     #[test]
     fn user_input_rides_the_write_it_describes() {
         assert_eq!(
-            parse_line(&super::pty_input_message("t1", "y", None, Some(true), None)),
+            parse_line(&super::pty_input_message("t1", "y", Some(true), None)),
             serde_json::json!({ "event": "pty:input", "data": { "id": "t1", "data": "y", "userInput": true } })
         );
         assert_eq!(
-            parse_line(&super::pty_input_message("t1", "\x1b[I", Some(true), Some(false), Some(false))),
-            serde_json::json!({ "event": "pty:input", "data": { "id": "t1", "data": "\x1b[I", "paced": true } })
+            parse_line(&super::pty_input_message("t1", "\x1b[I", Some(false), Some(false))),
+            serde_json::json!({ "event": "pty:input", "data": { "id": "t1", "data": "\x1b[I" } })
         );
         assert_eq!(
-            parse_line(&super::pty_input_message("t1", "view\r", None, None, Some(true))),
+            parse_line(&super::pty_input_message("t1", "view\r", None, Some(true))),
             serde_json::json!({ "event": "pty:input", "data": { "id": "t1", "data": "view\r", "launch": true } })
         );
     }
@@ -5791,16 +5701,6 @@ mod tests {
         assert!(line["data"]["options"].get("parentWindow").is_none());
     }
 
-    /// A rehydrated Tool's payload rides its spawn whole; dropping the field
-    /// here would silently rehydrate every Tool from bare args.
-    #[test]
-    fn a_spawn_carries_a_rehydrated_tools_payload_to_the_sidecar() {
-        let options: super::PtySpawnOptions =
-            serde_json::from_value(serde_json::json!({ "dehydrate": "{\"v\":1,\"state\":[1]}" })).unwrap();
-        let line = parse_line(&super::pty_spawn_message("t1", Some(&options), None));
-        assert_eq!(line["data"]["options"]["dehydrate"], "{\"v\":1,\"state\":[1]}");
-    }
-
     #[test]
     fn adoption_without_a_mark_routes_live_output_to_the_target() {
         let windows = super::WindowState::default();
@@ -5859,7 +5759,7 @@ mod tests {
         let mut state = super::RoutingState::default();
         state.marking.insert("t1".to_string(), "main".to_string());
         state.mark_transfer("t1", 42);
-        assert!(state.awaiting_replay.contains_key("t1"));
+        assert!(state.awaiting_replay.contains("t1"));
         assert_eq!(state.transfer_marks.get("t1"), Some(&42));
         state.awaiting_replay.remove("t1"); // what the target's replay lifts
         assert_eq!(state.transfer_marks.get("t1"), Some(&42));
@@ -6033,14 +5933,9 @@ mod tests {
     }
 
     #[test]
-    fn every_approved_exit_path_checks_cleanup() {
+    fn every_exit_path_answers_a_held_terminate() {
         let source = include_str!("lib.rs").split("#[cfg(test)]").next().unwrap();
-        let action = source.split("QuitAction::Exit => {").nth(1).unwrap().split("app.exit(0)").next().unwrap();
-        assert!(action.contains("!exit_after_cleanup(app)"));
         let event = source.split("RunEvent::ExitRequested { api, .. } => {").nth(1).unwrap().split("RunEvent::Exit =>").next().unwrap();
-        assert!(event.contains("!exit_after_cleanup(app)"));
-        let gate = source.split("fn exit_after_cleanup").nth(1).unwrap().split("\n}").next().unwrap();
-        assert!(gate.contains("if start_watchdog") && gate.contains("force_if_waiting") && gate.contains("QUIT_PHASE_TIMEOUT_MS"));
         // A held OS terminate must be answered on every exit (all pass through
         // this arm) and on cancel; refusing one aborts a logout outright
         // (docs/specs/standalone.md -> "Trigger interception").
@@ -6049,7 +5944,7 @@ mod tests {
         assert!(cancel.contains("answer_held_terminate(&app, false)"));
         let macos = include_str!("macos_terminate.rs");
         let delegate = macos.split("fn should_terminate(").nth(1).unwrap().split("\n}").next().unwrap();
-        assert!(delegate.contains("exit_after_cleanup(app)") && delegate.contains("TerminateLater"));
+        assert!(delegate.contains("TerminateLater"));
         assert!(!delegate.contains("TerminateCancel"));
         // An OS terminate never relaunches (docs/specs/standalone.md -> "Restart").
         assert!(delegate.contains("forget_restart(app)"));
@@ -6084,6 +5979,17 @@ mod tests {
         let relaunch = exit.find("tauri::process::restart(").unwrap();
         assert!(shutdown < relaunch);
         assert!(exit.contains("relaunch_requested(app)"));
+    }
+
+    /// A window's pane webviews end with it, and at exit every one goes
+    /// before the sidecar.
+    #[test]
+    fn pane_webviews_end_with_their_window_and_the_app() {
+        let source = include_str!("lib.rs").split("#[cfg(test)]").next().unwrap();
+        let destroyed = source.split("WindowEvent::Destroyed => {").nth(1).unwrap().split("_ => {}").next().unwrap();
+        assert!(destroyed.contains("pane_webview::forget_window(app, &label)"));
+        let exit = source.split("RunEvent::Exit => {").nth(1).unwrap().split("_ => {}").next().unwrap();
+        assert!(exit.find("pane_webview::close_all(app)").unwrap() < exit.find("shutdown_sidecar_and_wait(").unwrap());
     }
 
     #[test]
@@ -6194,20 +6100,6 @@ mod tests {
         assert_eq!(windows.reserve_ids(Kind::Surface, 1, 0), 11..12);
     }
 
-    #[test]
-    fn another_versions_file_is_never_overwritten_nor_handed_out_past() {
-        use super::ids::Kind;
-        let root = TempDir::new("ids-other-version");
-        let theirs = r#"{"version":2,"surface":900,"workspace":90,"window":9}"#;
-        fs::write(root.path().join("ids.json"), theirs).unwrap();
-        let windows = boot_ids(root.path());
-        assert!(windows.reserve_id_strings(Kind::Surface, 8, 0).is_empty());
-        let boot = boot_reserve_ids_on(&windows);
-        assert!(boot.0.is_empty() && boot.1.is_empty());
-        assert_eq!(super::next_window_label(&windows), "ws-1");
-        assert_eq!(fs::read_to_string(root.path().join("ids.json")).unwrap(), theirs);
-    }
-
     #[cfg(unix)]
     #[test]
     fn a_file_it_cannot_read_hands_out_nothing_until_it_reads() {
@@ -6234,14 +6126,6 @@ mod tests {
         assert_eq!(windows.reserve_ids(Kind::Surface, 2, 0), 1..3);
         let file: JsonValue = serde_json::from_str(&fs::read_to_string(root.path().join("ids.json")).unwrap()).unwrap();
         assert_eq!((file["version"].as_u64(), file["surface"].as_u64()), (Some(1), Some(3)));
-    }
-
-    /// `boot_reserve_ids`'s two blocks, as ids.
-    fn boot_reserve_ids_on(windows: &super::WindowState) -> (Vec<String>, Vec<String>) {
-        use super::ids::Kind;
-        let blocks = windows.reserve_blocks(&[(Kind::Workspace, 4, 0), (Kind::Surface, 8, 0)]);
-        let spell = |kind: Kind, block: &std::ops::Range<u64>| block.clone().map(|n| kind.id(n)).collect::<Vec<_>>();
-        (spell(Kind::Workspace, &blocks[0]), spell(Kind::Surface, &blocks[1]))
     }
 
     #[test]
@@ -6752,7 +6636,7 @@ mod tests {
                 Some("previous")
             );
             // The writer cleans up after itself, so a returned error never
-            // leaves the boot sweep anything to find.
+            // leaves a temp behind.
             assert!(!dir.path().join("main.json.tmp").exists());
         }
     }
@@ -7240,37 +7124,29 @@ mod tests {
     fn queue_test_suppression(state: &super::WindowState, id: &str) {
         state.mint(id, "main");
         state.begin_transfer(&[id.to_string()], "main", "ws-2");
-        let mut routing = guard(&state.routing);
-        routing.mark_transfer(id, 42);
-        state.suppressed.store(routing.awaiting_replay.len(), Ordering::Relaxed);
+        guard(&state.routing).mark_transfer(id, 42);
     }
 
     /// A spawn reusing a transferring id must not inherit its suppression: no
-    /// replay is coming for the new PTY, so it would paint nothing until the
-    /// fail-open sweep (`routing::AWAITING_REPLAY_MAX`).
+    /// replay is coming for the new PTY, so it would paint nothing.
     #[test]
     fn minting_a_pty_clears_a_stale_transfer_suppression() {
         let state = super::WindowState::default();
         queue_test_suppression(&state, "pane-a");
-        assert_eq!(state.suppressed.load(Ordering::Relaxed), 1);
+        assert!(guard(&state.routing).awaiting_replay.contains("pane-a"));
 
         state.mint("pane-a", "main");
         assert!(guard(&state.routing).awaiting_replay.is_empty());
-        assert_eq!(state.suppressed.load(Ordering::Relaxed), 0);
         assert_eq!(state.owned_by("main"), vec!["pane-a".to_string()]);
     }
 
-    /// Every way out of a suppression lifts it and republishes the count the
-    /// hot path reads: an id left in `awaiting_replay` stays silent until the
-    /// sweep, and a stale count sends every chunk through the sweep.
+    /// Every way out of a suppression lifts it: an id left in `awaiting_replay`
+    /// stays silent.
     #[test]
     fn every_way_out_of_a_suppression_lifts_it() {
         let state = super::WindowState::default();
         let ids = ["pane-a".to_string()];
-        let lifted = || {
-            guard(&state.routing).awaiting_replay.is_empty()
-                && state.suppressed.load(Ordering::Relaxed) == 0
-        };
+        let lifted = || guard(&state.routing).awaiting_replay.is_empty();
 
         queue_test_suppression(&state, "pane-a");
         state.clear_suppression(&ids);
@@ -7285,58 +7161,6 @@ mod tests {
         queue_test_suppression(&state, "pane-a");
         state.forget_pty("pane-a");
         assert!(lifted());
-    }
-
-    #[test]
-    fn sweep_orphan_session_temps_removes_only_temps() {
-        let dir = TempDir::new("sessions-sweep");
-        write_session_to(dir.path(), "main", r#"{"v":1,"who":"main"}"#).unwrap();
-        write_session_to(dir.path(), "win-2", r#"{"v":1,"who":"win-2"}"#).unwrap();
-        // What a crash between the temp write and the rename leaves behind. A
-        // pre-persistence one carries a transcript, and the point of the sweep is
-        // that those bytes leave the disk.
-        fs::write(dir.path().join("main.json.tmp"), b"legacy transcript").unwrap();
-        fs::write(dir.path().join("win-2.json.tmp"), b"legacy transcript").unwrap();
-        // Not ours: a sibling store's file must survive untouched.
-        fs::write(dir.path().join("notes.txt"), b"keep me").unwrap();
-
-        sweep_orphan_session_temps(dir.path()).unwrap();
-
-        assert!(!dir.path().join("main.json.tmp").exists());
-        assert!(!dir.path().join("win-2.json.tmp").exists());
-        // Every live snapshot is left exactly as it was — the window that owns
-        // one rewrites it itself.
-        assert_eq!(
-            read_session_from(dir.path(), "main").unwrap().as_deref(),
-            Some(r#"{"v":1,"who":"main"}"#),
-        );
-        assert_eq!(
-            read_session_from(dir.path(), "win-2").unwrap().as_deref(),
-            Some(r#"{"v":1,"who":"win-2"}"#),
-        );
-        assert!(dir.path().join("notes.txt").exists());
-    }
-
-    #[test]
-    fn sweeping_an_absent_sessions_directory_succeeds() {
-        // A first launch has no sessions directory yet; that is the desired end
-        // state, not an error.
-        let dir = TempDir::new("sessions-sweep-missing");
-        assert!(sweep_orphan_session_temps(&dir.path().join("nope")).is_ok());
-    }
-
-    /// The sweep's constant against the name the writer actually leaves, so the
-    /// two can never drift.
-    #[test]
-    fn session_temp_suffix_matches_what_the_writer_leaves() {
-        assert_eq!(
-            temp_write_path(Path::new(&session_file_name("main")))
-                .file_name()
-                .unwrap()
-                .to_str()
-                .unwrap(),
-            format!("main{SESSION_TEMP_SUFFIX}"),
-        );
     }
 
     /// On Windows the state is one folder inside the local app-data directory,
@@ -7362,22 +7186,6 @@ mod tests {
         } else {
             assert_eq!(root, app_data);
         }
-    }
-
-    #[cfg(debug_assertions)]
-    #[test]
-    fn debug_sweep_clears_temps_in_both_roots_and_leaves_snapshots() {
-        let dir = TempDir::new("legacy-root-temps");
-        let legacy = dir.path().join("sessions");
-        let active = state_root_from(dir.path().to_path_buf()).join("sessions");
-        write_session_to(&legacy, "main", "old layout").unwrap();
-        fs::create_dir_all(&active).unwrap();
-        fs::write(legacy.join("main.json.tmp"), "secret").unwrap();
-        fs::write(active.join("main.json.tmp"), "secret").unwrap();
-        assert!(super::sweep_session_roots(dir.path()).is_empty());
-        assert_eq!(read_session_from(&legacy, "main").unwrap().as_deref(), Some("old layout"));
-        assert!(!legacy.join("main.json.tmp").exists());
-        assert!(!active.join("main.json.tmp").exists());
     }
 
     #[test]
@@ -7424,14 +7232,6 @@ mod tests {
     }
 
     #[test]
-    fn a_file_drop_reaches_only_its_own_window() {
-        let src = include_str!("lib.rs").split("#[cfg(test)]").next().unwrap();
-        let arm = src.split("WindowEvent::DragDrop(DragDropEvent::Drop").nth(1).unwrap()
-            .split("WindowEvent::").next().unwrap();
-        assert!(arm.contains("emit_to(window.label(), \"dormouse://files-dropped\""), "{arm}");
-    }
-
-    #[test]
     fn an_unparseable_protocol_line_logs_no_terminal_output() {
         let cut = r#"{"event":"pty:data","data":{"id":"p","data":"secret prompt"#;
         let message = super::unparseable_stdout_message(cut);
@@ -7452,7 +7252,8 @@ mod tests {
         let src = include_str!("lib.rs").split("#[cfg(test)]").next().unwrap();
         for command in [
             "fn capture_agent_recovery(", "fn take_recovery_commands(", "fn iframe_create_proxy_url(",
-            "fn git_info(", "fn tool_control(", "fn managed_voice(", "fn browser_request(",
+            "fn git_info(", "fn tool_control(", "fn tool_save(", "fn managed_voice(",
+            "fn browser_request(",
         ] {
             let body = src.split(command).nth(1).unwrap().split("\n}\n").next().unwrap();
             assert!(body.contains("sidecar_error(&response)"), "{command} ignores a sidecar error");

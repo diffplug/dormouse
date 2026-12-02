@@ -7,6 +7,7 @@
  */
 
 import { buildCommand } from '@stricli/core';
+import { commandError } from './errors.js';
 import type {
   AwaitCause,
   AwaitSurfaceResponse,
@@ -17,7 +18,6 @@ import type {
 } from './types.js';
 import {
   errorLine,
-  errorMessage,
   parsePositiveInt,
   renderJson,
   requireControlClient,
@@ -58,14 +58,22 @@ const FULL_DESCRIPTION = `Waits until a terminal surface finishes what it is doi
 Prints no terminal text. Follow with \`dor read\` to see the screen.
 
 --until says what counts as finished:
-  quiet  The surface settled, the running command exited, or the surface rang the bell. Use for agents that keep running, such as claude or codex.
-  exit   The running command exited, and nothing else. Use for builds and test runs, which can fall silent mid-run without being finished.
+  rest  The surface no longer needs waiting on: its program reported that it is blocked on an answer, finished, or failed; its work stopped; the running command exited; or the surface sent a notification. Use for agents that keep running, such as claude or codex.
+  exit  The running command exited, and nothing else. Use for builds, tests, and migrations, whose bell or progress bar can end before they do.
 
 Waiting absorbs the alert. A surface that finishes while awaited does not ring the bell, speak an alarm, or notify a paired phone, and is not marked TODO — the wait already delivered the news.
 
-Text mode prints the cause alone on stdout: quiet, exit, bell, or idle. An idle result means nothing was running and nothing started, so there was never anything to wait for.
+Text mode prints the cause alone on stdout:
+  blocked  The program is waiting on an answer: a permission, a question, or a sign-in. Answer it with dor send or ask the user.
+  done     The program finished its turn.
+  error    The program's turn failed.
+  idle     Nothing is running, or work stopped without a result.
+  exit     The running command exited.
+  bell     The surface sent a notification (BEL, OSC 9, OSC 99, or OSC 777).
 
-A one-line summary naming the cause and how long the wait took goes to stderr, so it stays out of the captured value: \`quiet: output stopped after 10m 15s\`. The duration is how long this command blocked, not how long the surface had been working.
+Under rest, a surface whose program is already blocked, finished, or failed when the wait starts resolves at once with that cause.
+
+A one-line summary naming the cause and how long the wait took goes to stderr, so it stays out of the captured value: \`done: program finished after 10m 15s\`. The duration is how long this command blocked, not how long the surface had been working.
 
 --timeout accepts whole seconds up to 86400 (24h). The default is 600.
 
@@ -73,18 +81,18 @@ JSON output:
   {
     "workspace_id": "workspace:1",
     "surface_id": "...",
-    "cause": "quiet",
+    "cause": "done",
     "waited_ms": 615000,
-    "detail": "output stopped after 10m 15s"
+    "detail": "program finished after 10m 15s"
   }
 
-Exits 0 on any resolution, 2 on timeout, and 3 if the surface died before finishing. The JSON above is printed only on a resolution; a timeout or a death reports itself through the exit code and the stderr line, with nothing on stdout.
+Exits 0 on any resolution, 2 on timeout, and 3 if the surface died before finishing. With --json, failures print an error object with a stable code (TIMEOUT or SURFACE_DIED) and message on stdout. The exit status and stderr explanation also report the failure.
 
 Examples:
-  dor await surface:3 --until quiet
-  dor await surface:3 --until quiet && dor read surface:3
+  dor await surface:3 --until rest
+  dor await surface:3 --until rest && dor read surface:3
   dor await surface:3 --until exit --timeout 1800
-  CAUSE=$(dor await surface:3 --until quiet)`;
+  CAUSE=$(dor await surface:3 --until rest)`;
 
 export const awaitCommand: Command = {
   name: 'await',
@@ -105,9 +113,9 @@ export const awaitCommand: Command = {
     },
     parameters: {
       flags: {
-        json: { kind: 'boolean', brief: 'Print JSON output.', optional: true, withNegated: false },
+        json: { kind: 'boolean', brief: 'Print a JSON result or error object.', optional: true, withNegated: false },
         timeout: { kind: 'parsed', parse: parseTimeoutSeconds, brief: 'Seconds to wait before giving up. Default 600; max 86400.', optional: true, placeholder: 'seconds' },
-        until: { kind: 'parsed', parse: parseUntil, brief: 'What to wait for: quiet or exit.', optional: false, placeholder: 'condition' },
+        until: { kind: 'parsed', parse: parseUntil, brief: 'What to wait for: rest or exit.', optional: false, placeholder: 'condition' },
         workspace: workspaceFlag,
       },
       positional: {
@@ -137,7 +145,7 @@ async function runAwaitCommand(this: DorCommandContext, flags: AwaitFlags, surfa
       ...workspaceParam(flags.workspace),
     });
   } catch (error) {
-    return new Error(errorMessage(error));
+    return commandError(error);
   }
 
   switch (response.outcome) {
@@ -163,7 +171,7 @@ async function runAwaitCommand(this: DorCommandContext, flags: AwaitFlags, surfa
     case 'timeout':
       // Reports the `--timeout` value as given, not the measured wait: "you asked
       // for 600s and got none of it" is the fact the caller can act on.
-      return failWith(this, EXIT_TIMED_OUT, `timed out after ${timeoutSeconds}s waiting for ${response.surfaceId} to ${flags.until === 'exit' ? 'exit' : 'go quiet'}`);
+      return failWith(this, EXIT_TIMED_OUT, `timed out after ${timeoutSeconds}s waiting for ${response.surfaceId} to ${flags.until === 'exit' ? 'exit' : 'come to rest'}`);
     case 'died':
       return failWith(this, EXIT_DIED, `${response.surfaceId} exited after ${formatDuration(response.waitedMs)}`);
   }
@@ -176,6 +184,7 @@ async function runAwaitCommand(this: DorCommandContext, flags: AwaitFlags, surfa
  * (that path is hard-wired to 1).
  */
 function failWith(context: DorCommandContext, exitCode: number, message: string): undefined {
+  context.reportFailure({ code: exitCode === EXIT_TIMED_OUT ? 'TIMEOUT' : 'SURFACE_DIED', message });
   writeStderr(context, `${errorLine(message)}\n`);
   context.process.exitCode = exitCode;
   return undefined;
@@ -183,19 +192,24 @@ function failWith(context: DorCommandContext, exitCode: number, message: string)
 
 /** The stderr narrative, minus its `<cause>: ` prefix — the JSON `detail` field. */
 function narrative(cause: AwaitCause, until: AwaitUntil, waitedMs: number): string {
+  const waited = formatDuration(waitedMs);
   switch (cause) {
-    case 'quiet':
-      return `output stopped after ${formatDuration(waitedMs)}`;
+    case 'blocked':
+      return `program asked for an answer after ${waited}`;
+    case 'done':
+      return `program finished after ${waited}`;
+    case 'error':
+      return `program failed after ${waited}`;
     case 'exit':
-      return `command exited after ${formatDuration(waitedMs)}`;
+      return `command exited after ${waited}`;
     case 'bell':
-      return `surface rang after ${formatDuration(waitedMs)}`;
+      return `surface rang after ${waited}`;
     case 'idle':
-      // Says what the grace window was actually testing for, which differs by
-      // `--until`: output under quiet, a command start under exit.
+      // Under exit the grace window tested for a command start; under rest,
+      // idle also covers work that stopped without a result.
       return until === 'exit'
         ? `no command started within ${GRACE_WINDOW_TEXT}`
-        : `no output within ${GRACE_WINDOW_TEXT}, nothing was running`;
+        : `no work in progress after ${waited}`;
   }
 }
 
@@ -209,8 +223,10 @@ function formatDuration(waitedMs: number): string {
 }
 
 function parseUntil(input: string): AwaitUntil {
-  if (input === 'quiet' || input === 'exit') return input;
-  throw new SyntaxError(`invalid --until '${input}' (expected quiet or exit)`);
+  // `quiet` is the 2.0.0 name for `rest`; scripts and taught agents still send it.
+  if (input === 'quiet') return 'rest';
+  if (input === 'rest' || input === 'exit') return input;
+  throw new SyntaxError(`invalid --until '${input}' (expected rest or exit)`);
 }
 
 function parseTimeoutSeconds(input: string): number {

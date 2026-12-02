@@ -1,11 +1,12 @@
-import type { HelperIdentity, TerminalContextRequest, TerminalContextInfo } from '../../lib/src/lib/terminal-context-types';
+import { SEND_INPUT_TIMEOUT_MS, type PtyInputEvent } from '../../dor/src/input-events';
+import type { AuxIdentity, TerminalContextRequest, TerminalContextInfo } from '../../lib/src/lib/terminal-context-types';
 import { fork, ChildProcess } from 'child_process';
 import * as path from 'path';
 import * as vscode from 'vscode';
 import { randomBytes } from 'crypto';
 import { log } from './log';
 import type { DorControlCancelPayload, DorControlRequestPayload, DorControlResponsePayload } from '../../dor/src/protocol';
-import type { OpenPort, WritePtyOptions } from '../../lib/src/lib/platform/types';
+import type { OpenPort } from '../../lib/src/lib/platform/types';
 import { openPortRequestTimeoutMs, TERMINAL_CONTEXT_CHILD_TIMEOUT_MS } from '../../lib/src/lib/platform/types';
 import { sliceSince } from '../../lib/src/host/replay-buffer';
 import { createPtyFlowControl } from '../../lib/src/host/pty-flow-host';
@@ -16,14 +17,14 @@ export interface PtyCallbacks {
 }
 
 export interface PtySpawnOptions {
-  helper?: HelperIdentity;
+  aux?: AuxIdentity;
   cols?: number;
   rows?: number;
   cwd?: string;
   shell?: string;
   args?: string[];
-  /** A rehydrated Tool's `DORMOUSE_DEHYDRATE` (docs/specs/dor-tool.md -> Reaping). */
-  dehydrate?: string;
+  /** This generation's `OSC7577_TOKEN`, from `ProgramResume.spawned`. */
+  resumeToken?: string;
 }
 
 // The pty host forwards the dor wire payloads verbatim over IPC.
@@ -230,7 +231,35 @@ export function getDorRuntimeEnv(extensionPath: string): Record<string, string> 
   return env;
 }
 
+// No PTY in a retired child can still be live. Retain its transcripts for
+// resume, and report exit just as if the child had delivered each PTY's final event.
+function retireChild(retired: ChildProcess, code: number | null): void {
+  if (child !== retired) return;
+  log.error(`pty-host exited unexpectedly (code ${code})`);
+  child = null;
+  childReady = false;
+  pendingMessages = [];
+  shellsCache = null;
+  const exitedIds: string[] = [];
+  const exitCode = code ?? 1;
+  for (const [id, entry] of ptyBuffers) {
+    if (!entry.alive) continue;
+    entry.alive = false;
+    entry.exitCode = exitCode;
+    exitedIds.push(id);
+  }
+  // Callbacks may synchronously spawn a replacement. Finish retiring this
+  // generation before notifying, and never iterate its replacement's buffers.
+  for (const id of exitedIds) {
+    for (const cb of callbackSet) cb.onExit(id, exitCode);
+  }
+}
+
 function ensureChild(extensionPath: string): ChildProcess {
+  // Node closes a child's channel apart from, and often before, its exit, which
+  // a replacement forked meanwhile would ignore: retire it now instead.
+  if (child && !child.connected) retireChild(child, child.exitCode);
+  // An exit callback may already have forked the replacement.
   if (child && child.connected) return child;
 
   const hostScript = path.join(extensionPath, 'dist', 'pty-host.js');
@@ -284,7 +313,7 @@ function ensureChild(extensionPath: string): ChildProcess {
         listener({
           requestId: msg.requestId,
           surfaceId: msg.surfaceId,
-          helperParentId: msg.helperParentId,
+          auxParentId: msg.auxParentId,
           method: msg.method,
           params: msg.params,
           timeoutMs: msg.timeoutMs,
@@ -297,29 +326,7 @@ function ensureChild(extensionPath: string): ChildProcess {
     }
   });
 
-  child.on('exit', (code) => {
-    if (child !== launchedChild) return;
-    log.error(`pty-host exited unexpectedly (code ${code})`);
-    child = null;
-    childReady = false;
-    pendingMessages = [];
-    shellsCache = null;
-    // No PTY in this child can still be live. Retain its transcript for resume,
-    // and report exit just as if the child had delivered each PTY's final event.
-    const exitedIds: string[] = [];
-    const exitCode = code ?? 1;
-    for (const [id, entry] of ptyBuffers) {
-      if (!entry.alive) continue;
-      entry.alive = false;
-      entry.exitCode = exitCode;
-      exitedIds.push(id);
-    }
-    // Callbacks may synchronously spawn a replacement. Finish retiring this
-    // generation before notifying, and never iterate its replacement's buffers.
-    for (const id of exitedIds) {
-      for (const cb of callbackSet) cb.onExit(id, exitCode);
-    }
-  });
+  child.on('exit', (code) => retireChild(launchedChild, code));
 
   child.stderr?.on('data', (data: Buffer) => {
     log.error(`pty-host stderr: ${data.toString().trim()}`);
@@ -398,11 +405,11 @@ export function resetOutputFlow(ids: readonly string[]): void {
   outputFlow.reset(ids);
 }
 
-export const helperPtys = new Map<string, HelperIdentity>();
+export const auxPtys = new Map<string, AuxIdentity>();
 
 export function spawn(id: string, options?: PtySpawnOptions): void {
-  if (options?.helper) helperPtys.set(id, options.helper);
-  else helperPtys.delete(id);
+  if (options?.aux) auxPtys.set(id, options.aux);
+  else auxPtys.delete(id);
   killedPtyIds.delete(id);
   // What the id owed was the replaced generation's, which stays live if the
   // spawn fails.
@@ -418,8 +425,8 @@ export function spawn(id: string, options?: PtySpawnOptions): void {
     shell: options?.shell,
     args: options?.args,
     env: dorEnv,
-    helper: options?.helper,
-    dehydrate: options?.dehydrate,
+    aux: options?.aux,
+    resumeToken: options?.resumeToken,
   });
 }
 
@@ -484,16 +491,25 @@ export function terminalContext(request: TerminalContextRequest): Promise<Termin
   return requestChild<TerminalContextInfo>({ type: 'context', request, requestId }, (msg) => msg.type === 'context' && msg.requestId === requestId, TERMINAL_CONTEXT_CHILD_TIMEOUT_MS)
     .then((result) => {
       if (!result.error && request.op === 'promote') {
-        if (request.restore) helperPtys.set(request.id, request.restore);
-        else helperPtys.delete(request.id);
+        if (request.restore) auxPtys.set(request.id, request.restore);
+        else auxPtys.delete(request.id);
       }
       return result;
     });
 }
 
-export function getCwd(id: string): Promise<string | null> {
-  return requestChild<{ cwd: string | null }>({ type: 'getCwd', id }, (msg) => msg.type === 'cwd' && msg.id === id, 1000)
-    .then((msg) => msg.cwd, () => null);
+export function cancelSendInput(id: string, inputId: string): void {
+  sendToChild({ type: 'cancelInput', id, inputId });
+}
+
+let inputSequence = 0;
+export async function sendInput(id: string, events: readonly PtyInputEvent[], inputId: string): Promise<void> {
+  outputFlow.input(id);
+  const requestId = `input-${++inputSequence}`;
+  const result = await requestChild<{ delivered?: boolean; error?: string }>(
+    { type: 'sendInput', id, events, inputId, requestId }, msg => msg.type === 'inputDone' && msg.requestId === requestId, SEND_INPUT_TIMEOUT_MS,
+  );
+  if (!result?.delivered) throw new Error(result?.error ?? 'PTY input delivery was not acknowledged');
 }
 
 let cwdsSequence = 0;
@@ -501,14 +517,10 @@ let cwdsSequence = 0;
  * Every id's cwd from one pty-host scan, so a save of N panes spawns one
  * process scan rather than N. Bounded like standalone's `pty_get_cwds`.
  */
-export function getCwds(ids: string[]): Promise<Record<string, string | null>> {
+export function getCwds(ids: string[], timeoutMs = 2000): Promise<Record<string, string | null>> {
   const requestId = `cwds-${++cwdsSequence}`;
-  return requestChild<{ cwds?: Record<string, string | null> }>({ type: 'getCwds', ids, requestId }, (msg) => msg.type === 'cwds' && msg.requestId === requestId, 2000)
+  return requestChild<{ cwds?: Record<string, string | null> }>({ type: 'getCwds', ids, requestId }, (msg) => msg.type === 'cwds' && msg.requestId === requestId, timeoutMs)
     .then((msg) => msg.cwds || {}, () => ({}));
-}
-
-export function getOpenPorts(id: string): Promise<OpenPort[]> {
-  return getOpenPortsMany([id]).then((ports) => ports[id] ?? []);
 }
 
 let openPortsSequence = 0;
@@ -519,10 +531,10 @@ export function getOpenPortsMany(ids: string[]): Promise<Record<string, OpenPort
     .then((msg) => msg.ports || {}, () => ({}));
 }
 
-export function write(id: string, data: string, options: WritePtyOptions = {}): void {
+export function write(id: string, data: string): void {
   // On Windows a paused PTY must be read for its input to arrive.
   outputFlow.input(id);
-  sendToChild({ type: 'input', id, data, paced: options.paced });
+  sendToChild({ type: 'input', id, data });
 }
 
 export function resize(id: string, cols: number, rows: number, repaint?: boolean): void {
@@ -530,7 +542,7 @@ export function resize(id: string, cols: number, rows: number, repaint?: boolean
 }
 
 export function kill(id: string): void {
-  helperPtys.delete(id);
+  auxPtys.delete(id);
   killedPtyIds.add(id);
   ptyBuffers.delete(id);
   outputFlow.forget(id);

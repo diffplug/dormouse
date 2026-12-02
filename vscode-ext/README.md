@@ -20,9 +20,9 @@ Soft as a mouse, sharp as a tmux. Split, drag, zoom, and minimize panes with the
 
 <!-- TODO: image of a ringing pane beside a pane showing a TODO pill -->
 
-A pane rings when its program asks for you (`BEL`, `OSC 9`, `OSC 99`, `OSC 777`), or when a command you started finishes while you're away — no setup. Coding agents are watched by default, so their pane rings when they go quiet; right-click any pane to watch its command too.
+A pane rings when its program asks for you (`BEL`, `OSC 9`, `OSC 99`, `OSC 777`), or when a command you started finishes while you're away — no setup. An agent that reports its status over `OSC 7501` shows a spinner beside the pane title while it works and a blocked mark while it waits on you, and rings when it is blocked, finished, or failed.
 
-Look at a ring without typing and it becomes a **TODO**; type into the pane to clear both. Rings also show on the VS Code tab, and can be spoken aloud. Command-exit alerts and watching use shell integration (`OSC 633` / `OSC 133`), which Dormouse sets up for zsh, bash, PowerShell, and WSL.
+Look at a ring without typing and it becomes a **TODO**; type into the pane to clear both. Rings also show on the VS Code tab, and can be spoken aloud. Command-exit alerts use shell integration (`OSC 633` / `OSC 133`), which Dormouse sets up for zsh, bash, PowerShell, and WSL.
 
 ## Push notifications you can self-host
 
@@ -49,6 +49,12 @@ dor agent-browser open surface:3    # open the port surface:3 is serving
 
 Dormouse drives the agent-browser or Playwright CLI you already have rather than shipping a browser. See the [`dor agent-browser` reference](https://dormouse.sh/dor#agent-browser).
 
+## Read the plan, see the running app
+
+`dor open` shows a local file or folder in a pane: Markdown in an editor that draws its tables and Mermaid diagrams, PNG and JPEG in an image editor to mark up, redact, or crop, and source in a code editor. HTML and media open in viewers, and a folder as a list you can click through. `--preview` reuses one preview pane without taking focus, and your agents can run `dor open` too.
+
+`dor tool <name>` runs a dev server declared in your project's `dormouse.yml` in one pane: its terminal until it serves a port, then that page, and the terminal again when it exits. Run `dor skill --install` once in the project and the [agent skill](https://dormouse.sh/agent-skill) tells your agents to start a declared dev server through `dor tool`, and a project's `dormouse.yml` runs nothing until you approve it once. See the [`dor open`](https://dormouse.sh/dor#open) and [`dor tool`](https://dormouse.sh/dor#tool) references.
+
 ## Select and copy-paste like you meant
 
 <!-- TODO: GIF of overriding a TUI's mouse capture and copying in Auto from the copy editor -->
@@ -62,7 +68,7 @@ When a TUI grabs the mouse, one click in the pane header takes it back. Every se
 
 ## Keyboard shortcuts
 
-Tap **Left Shift, then Right Shift** (Left ⌘, then Right ⌘ on a Mac) for command mode; press `Enter` or click a pane to go back to typing.
+Tap **Left Alt, then Right Alt** (Left ⌘, then Right ⌘ on a Mac) for command mode; press `Enter` or click a pane to go back to typing.
 
 | Key | Action |
 | --- | --- |
@@ -78,7 +84,7 @@ The [shortcut reference](https://github.com/diffplug/dormouse/blob/main/docs/spe
 
 ## Coding agents
 
-[Claude Code, Codex, GitHub Copilot, Antigravity, Warp, and Cursor](https://dormouse.sh/compatible-agents) are watched by default, and resume their conversations after VS Code reloads. Every terminal has the `dor` CLI on its `PATH`, so agents can open panes, run a dev server exactly once, and drive browser panes: see the [`dor` reference](https://dormouse.sh/dor) and the [agent skill](https://dormouse.sh/agent-skill).
+[Claude Code, Codex, GitHub Copilot, Antigravity, Warp, and Cursor](https://dormouse.sh/compatible-agents) resume their conversations after VS Code reloads. Every terminal has the `dor` CLI on its `PATH`, so agents can open panes, run a dev server exactly once, and drive browser panes: see the [`dor` reference](https://dormouse.sh/dor) and the [agent skill](https://dormouse.sh/agent-skill).
 
 ## Dormouse Hosted
 

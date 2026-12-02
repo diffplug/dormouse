@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AlertManager } from './alert-manager';
 import { createAlertDeliveryScheduler, type AlertDeliveryScheduler } from './alert-delivery-scheduler';
 import { DEFAULT_ALERT_SETTINGS, type AlertSettings } from './alert-settings-model';
-import { engage, leave, REPORT, work } from './alert-manager-test-utils';
+import { engage, leave, REPORT } from './alert-manager-test-utils';
 
 /**
  * When a ring is spoken or pushed (`docs/specs/alert.md` -> Alarm settings):
@@ -26,10 +26,9 @@ let delivered: Delivered[];
 const sinks = () => delivered.map((delivery) => delivery.sink);
 const episodeId = (id = PANE) => manager.getState(id).episode!.id;
 const ring = (id = PANE) => manager.notifyFromProtocol(id, REPORT);
-/** Clear the ring with a click, then allow a fresh report after work. */
+/** Clear the ring with a click, then ring again. */
 const ringAgain = () => {
   manager.acknowledge(PANE, { input: false });
-  work(manager, PANE);
   ring();
 };
 const session = (overrides: object, label = 'pnpm build') => ({ label, overrides });
@@ -131,6 +130,32 @@ describe('the delivery scheduler', () => {
     scheduler.setDefaults({ ...SETTINGS, speakEnabled: false, pushEnabled: false });
     ring();
     scheduler.setDefaults(SETTINGS);
+    vi.advanceTimersByTime(10 * PUSH_MS);
+    expect(delivered).toEqual([]);
+  });
+
+  // A failed placement makes a promoted Session an aux terminal again, and the next
+  // placement promotes it, its ring still the same episode.
+  it('delivers an episode once, though a demotion and a promotion show it again', () => {
+    ring();
+    vi.advanceTimersByTime(PUSH_MS);
+    expect(sinks()).toEqual(['speech', 'push']);
+
+    manager.setAux(PANE, true);
+    manager.setAux(PANE, false);
+    expect(manager.getState(PANE).status).toBe('ALERT_RINGING');
+    vi.advanceTimersByTime(10 * PUSH_MS);
+    expect(sinks()).toEqual(['speech', 'push']);
+  });
+
+  it('silences what a demotion to aux terminal leaves pending, and never delivers it on promotion', () => {
+    ring();
+    vi.advanceTimersByTime(SPEAK_MS / 2);
+    manager.setAux(PANE, true);
+    vi.advanceTimersByTime(PUSH_MS);
+    expect(delivered).toEqual([]);
+
+    manager.setAux(PANE, false);
     vi.advanceTimersByTime(10 * PUSH_MS);
     expect(delivered).toEqual([]);
   });

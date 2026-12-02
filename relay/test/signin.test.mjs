@@ -192,8 +192,8 @@ test('sign-in returns the asserted passkey public key', async () => {
 test('the sign-in challenge store is capped, not merely swept', async () => {
   // `POST /api/signin/begin` needs no auth and no body, so the expiry sweep
   // alone lets the map plateau at request-rate x TTL rather than at a bound the
-  // process chose. Under the cap the oldest go first, and single use is
-  // untouched: the surviving challenge still redeems exactly once.
+  // process chose. Under the cap the oldest go first, and an ordinary sign-in
+  // still completes right after the flood.
   const { app } = await freshApp();
   const authenticator = await newAuthenticator();
   assert.equal((await register(app, authenticator)).status, 200);

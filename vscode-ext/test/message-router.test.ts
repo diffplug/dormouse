@@ -7,6 +7,8 @@
  */
 
 
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { ASK_BUDGET_MS } from '../../lib/src/host/remote/service-protocol';
 
@@ -15,7 +17,7 @@ import type { AlertCommand } from '../../lib/src/host/alert-protocol';
 import type { PeerLinkDeps } from '../src/peer-link';
 import type { BurrowDeps } from '../src/burrow';
 import type { WebviewChannel } from '../src/webview-messaging';
-import { openSequence } from 'dor-tools-lib/osc';
+import { openSequence, serveSequence } from '@dor-tools/api/osc';
 import { removeDir, tempStorageDir } from './helpers';
 
 /** What `message-router.ts` hands the two modules it configures at load. */
@@ -69,8 +71,8 @@ vi.mock('../src/peer-link', () => ({
 const ptys = vi.hoisted(() => ({
   callbacks: null as { onData(id: string, data: string): void; onExit(id: string, code: number): void } | null,
   cwd: null as string | null,
-  cwdAsked: [] as string[],
-  cwdWait: null as Promise<void> | null,
+  sendInput: vi.fn<(...args: unknown[]) => Promise<void>>(),
+  cancelSendInput: vi.fn(),
   buffered: new Map<string, { alive: boolean }>(),
   /** What the pty host retains for each PTY. */
   scrollback: new Map<string, string>(),
@@ -80,6 +82,8 @@ const ptys = vi.hoisted(() => ({
   onWrite: null as ((id: string, data: string) => void) | null,
   /** What the router told the flow control, in order. */
   flow: [] as string[],
+  /** Each PTY's process tree's listening ports, as the pty host scans them. */
+  ports: {} as Record<string, unknown[]>,
 }));
 
 vi.mock('../src/pty-manager', async (importOriginal) => ({
@@ -92,12 +96,10 @@ vi.mock('../src/pty-manager', async (importOriginal) => ({
   getBufferedPtys: () => new Map(ptys.buffered),
   getScrollback: (id: string) => ptys.scrollback.get(id) ?? null,
   ptyIds: () => ptys.buffered.keys(),
+  sendInput: ptys.sendInput,
+  cancelSendInput: ptys.cancelSendInput,
   getCwds: async (ids: string[]) => Object.fromEntries(ids.map((id) => [id, ptys.cwd])),
-  getCwd: async (id: string) => {
-    ptys.cwdAsked.push(id);
-    await ptys.cwdWait;
-    return ptys.cwd;
-  },
+  getOpenPortsMany: async (ids: string[]) => Object.fromEntries(ids.flatMap((id) => (ptys.ports[id] ? [[id, ptys.ports[id]]] : []))),
   kill: (id: string) => {
     ptys.order.push(`kill ${id}`);
     ptys.buffered.delete(id);
@@ -174,13 +176,12 @@ beforeEach(async () => {
   wiring.invalidations = 0;
   wiring.pushes = [];
   ptys.cwd = null;
-  ptys.cwdAsked = [];
-  ptys.cwdWait = null;
   ptys.buffered.clear();
   ptys.scrollback.clear();
   ptys.order = [];
   ptys.onWrite = null;
   ptys.flow = [];
+  ptys.ports = {};
   router = (await import('../src/message-router')) as RouterModule;
 });
 
@@ -197,6 +198,26 @@ it('answers a voice command under its request id, null where the window has no m
   } finally { disposable.dispose(); }
 });
 
+it('answers send only after the PTY receipt and preserves delivery failures', async () => {
+  const webview = fakeWebview();
+  const disposable = router.attachRouter(webview.channel, {});
+  try {
+    let delivered!: () => void;
+    ptys.sendInput.mockImplementationOnce(() => new Promise(resolve => { delivered = resolve; }));
+    const events = [{ kind: 'text' as const, data: 'hello' }];
+    webview.send({ type: 'pty:sendInput', id: 'pty-1', events, inputId: 'batch-1', requestId: 'req-1' });
+    expect(ptys.sendInput).toHaveBeenCalledWith('pty-1', events, 'batch-1');
+    expect(webview.posted.some(message => message.type === 'pty:inputDone')).toBe(false);
+    delivered();
+    await vi.waitFor(() => expect(webview.posted).toContainEqual({ type: 'pty:inputDone', requestId: 'req-1', delivered: true }));
+    ptys.sendInput.mockRejectedValueOnce(new Error('partial delivery'));
+    webview.send({ type: 'pty:sendInput', id: 'pty-1', events, inputId: 'batch-2', requestId: 'req-2' });
+    await vi.waitFor(() => expect(webview.posted).toContainEqual({ type: 'pty:inputDone', requestId: 'req-2', error: 'partial delivery' }));
+    webview.send({ type: 'pty:cancelInput', id: 'pty-1', inputId: 'batch-2' });
+    expect(ptys.cancelSendInput).toHaveBeenCalledWith('pty-1', 'batch-2');
+  } finally { disposable.dispose(); }
+});
+
 it('answers a batched cwd probe under its request id', async () => {
   ptys.cwd = '/repo';
   const webview = fakeWebview();
@@ -209,12 +230,12 @@ it('answers a batched cwd probe under its request id', async () => {
   } finally { disposable.dispose(); }
 });
 
-it('reports rejected helper creation as an exited terminal', () => {
+it('reports rejected aux terminal creation as an exited terminal', () => {
   const webview = fakeWebview();
   const disposable = router.attachRouter(webview.channel, {});
   try {
-    webview.send({ type: 'pty:spawn', id: 'rejected-helper', options: { helper: { parentId: 'unowned-parent' } } });
-    expect(webview.posted).toContainEqual({ type: 'pty:exit', id: 'rejected-helper', exitCode: 1 });
+    webview.send({ type: 'pty:spawn', id: 'rejected-aux', options: { aux: { parentId: 'unowned-parent' } } });
+    expect(webview.posted).toContainEqual({ type: 'pty:exit', id: 'rejected-aux', exitCode: 1 });
   } finally { disposable.dispose(); }
 });
 
@@ -229,14 +250,14 @@ it('forwards a parse\'s Tool events in stream order only to the PTY owner', () =
     owner.send({ type: 'dormouse:init' });
     other.send({ type: 'dormouse:init' });
     owner.send({ type: 'pty:spawn', id: 'tool-epoch', options: { cwd: '/repo' } });
-    ptys.callbacks!.onData('tool-epoch', '\x1b]367;state;{"v":1,"dirty":true}\x07\x1b]633;C\x07\x1b]367;serve;{"port":6007}\x07\x1b]633;D;0\x07');
+    ptys.callbacks!.onData('tool-epoch', '\x1b]367;state;{"v":1,"dirty":true}\x07\x1b]633;C\x07\x1b]367;serve;{"v":1,"port":6007}\x07\x1b]633;D;0\x07');
     expect(owner.posted.filter(message => message.type === 'terminal:toolEvents')).toEqual([{
       type: 'terminal:toolEvents',
       id: 'tool-epoch',
       events: [
         { kind: 'toolState', state: { dirty: true } },
         { kind: 'semantic', event: { type: 'commandStart', source: 'osc633_boundaries' } },
-        { kind: 'toolAnnounce', announce: { port: 6007, name: null, key: null, dehydrate: false, persist: null } },
+        { kind: 'toolAnnounce', announce: { port: 6007, name: null, key: null, dehydrate: false } },
       ],
     }]);
     expect(other.posted.filter(message => message.type === 'terminal:toolEvents')).toEqual([]);
@@ -550,7 +571,7 @@ describe('await requests', () => {
     const disposable = router.attachRouter(webview.channel);
     try {
       ptys.callbacks!.onData('pty-ordered', '\x1b]633;E;./build.sh\x07\x1b]633;C\x07');
-      alert(webview, { op: 'await', awaitId: 'await-ordered', id: 'pty-ordered', until: 'quiet', timeoutMs: 600_000 });
+      alert(webview, { op: 'await', awaitId: 'await-ordered', id: 'pty-ordered', until: 'rest', timeoutMs: 600_000 });
 
       // A precmd hook reports after the shell's finish, in the same read.
       ptys.callbacks!.onData('pty-ordered', '\x1b]633;D;0\x07\x1b]777;notify;Command completed;./build.sh\x1b\\');
@@ -581,7 +602,7 @@ describe('await requests', () => {
   it('still answers an await it cancels on the way out', async () => {
     const webview = fakeWebview();
     const disposable = router.attachRouter(webview.channel);
-    alert(webview, { op: 'await', awaitId: 'await-3', id: 'pty-3', until: 'quiet', timeoutMs: 600_000 });
+    alert(webview, { op: 'await', awaitId: 'await-3', id: 'pty-3', until: 'rest', timeoutMs: 600_000 });
 
     // `handle.cancel()`'s outcome lands a microtask later, after the router has
     // stopped posting — so dispose answers synchronously instead. Without that
@@ -633,7 +654,7 @@ describe('engagement viewers', () => {
       ptys.callbacks!.onData('pty-ack', REPORT);
       expect(status('pty-ack')).toBe('ALERT_RINGING');
       alert(webview, { op: 'acknowledge', id: 'pty-ack' });
-      expect(router.getAlertStates().get('pty-ack')).toMatchObject({ status: 'WATCHING_DISABLED', todo: true });
+      expect(router.getAlertStates().get('pty-ack')).toMatchObject({ status: 'IDLE', todo: true });
     } finally {
       disposable.dispose();
     }
@@ -648,7 +669,7 @@ describe('engagement viewers', () => {
       ptys.onWrite = (id) => void atWrite.push(status(id));
       webview.send({ type: 'pty:input', id: 'pty-typed', data: '\x1b[I' });
       webview.send({ type: 'pty:input', id: 'pty-typed', data: 'y', userInput: true });
-      expect(atWrite).toEqual(['ALERT_RINGING', 'WATCHING_DISABLED']);
+      expect(atWrite).toEqual(['ALERT_RINGING', 'IDLE']);
       expect(router.getAlertStates().get('pty-typed')?.todo).toBe(false);
     } finally {
       disposable.dispose();
@@ -666,17 +687,16 @@ describe('engagement viewers', () => {
     // A phone's tap in tmux reaches the PTY, acknowledging nothing, as the desktop's does.
     deps.writePty('pty-remote', '\x1b[<0;10;5M');
     deps.writePty('pty-remote', 'y');
-    expect(atWrite).toEqual(['ALERT_RINGING', 'WATCHING_DISABLED']);
+    expect(atWrite).toEqual(['ALERT_RINGING', 'IDLE']);
     expect(router.getAlertStates().get('pty-remote')?.todo).toBe(false);
   });
 
-  it('answers a sync with its own Sessions named and both stores, to that webview alone', () => {
+  it('answers a sync with its own Sessions named and the settings, to that webview alone', () => {
     const asking = fakeWebview();
     const other = fakeWebview();
     const first = router.attachRouter(asking.channel);
     const second = router.attachRouter(other.channel);
     try {
-      alert(asking, { op: 'initializeWatchedCommands', names: ['make'] });
       alert(asking, { op: 'initializeSettings', settings: {} as never });
       asking.send({ type: 'pty:spawn', id: 'pty-mine', options: { cwd: '/repo' } });
       other.send({ type: 'pty:spawn', id: 'pty-theirs', options: { cwd: '/repo' } });
@@ -686,7 +706,6 @@ describe('engagement viewers', () => {
       alert(asking, { op: 'sync', ids: ['pty-mine', 'pty-theirs'] });
       expect(asking.posted.map((message) => [message.type, (message as { id?: string }).id])).toEqual([
         ['alert:state', 'pty-mine'],
-        ['alert:watchedCommands', undefined],
         ['alert:settings', undefined],
       ]);
       expect(other.posted).toEqual([]);
@@ -947,8 +966,8 @@ it('replays the whole retained history to every router that adopts a PTY', () =>
 
 /**
  * A Session's alert state follows its PTY here, whoever asked
- * (docs/specs/alert.md): started over, and seeded, at the spawn; given the
- * work-start window at each input; removed at the kill.
+ * (docs/specs/alert.md): started over, and seeded, at the spawn; removed at
+ * the kill.
  */
 describe('alert state follows the PTY', () => {
   it('spawns a cold-restored pane with its persisted TODO, and tells its webview', () => {
@@ -963,31 +982,10 @@ describe('alert state follows the PTY', () => {
         options: { cwd: '/repo', alert: { status: 'ALERT_RINGING', todo: true, notification: null } },
       });
       // The reminder, never the ring: the previous generation's state is gone.
-      expect(router.getAlertStates().get('restored')).toMatchObject({ status: 'WATCHING_DISABLED', todo: true, notification: null });
+      expect(router.getAlertStates().get('restored')).toMatchObject({ status: 'IDLE', todo: true, notification: null });
       expect(webview.posted.filter((message) => message.type === 'alert:state').at(-1)).toMatchObject({ id: 'restored', todo: true });
     } finally {
       disposable.dispose();
-    }
-  });
-
-  it('lets a write start work: output after it makes the next report news', () => {
-    vi.useFakeTimers();
-    const webview = fakeWebview();
-    const disposable = router.attachRouter(webview.channel);
-    try {
-      webview.send({ type: 'pty:spawn', id: 'pty-sent', options: { cwd: '/repo' } });
-      ptys.callbacks!.onData('pty-sent', REPORT);
-      alert(webview, { op: 'dismiss', id: 'pty-sent' });
-      webview.send({ type: 'pty:input', id: 'pty-sent', data: 'hi\r', paced: true });
-      for (let t = 0; t < 2_000; t += 100) {
-        vi.advanceTimersByTime(100);
-        ptys.callbacks!.onData('pty-sent', 'frame');
-      }
-      ptys.callbacks!.onData('pty-sent', REPORT);
-      expect(router.getAlertStates().get('pty-sent')?.status).toBe('ALERT_RINGING');
-    } finally {
-      disposable.dispose();
-      vi.useRealTimers();
     }
   });
 
@@ -1087,4 +1085,37 @@ it('bounds an upstream off this machine by the policy, never by the request', as
   } finally {
     disposable.dispose();
   }
+});
+
+// The extension host asks the Tool, and only at a port that Session's process
+// tree listens on.
+it('asks a Tool to save at its announced path, only on a port its Session listens on', async () => {
+  const seen: string[] = [];
+  const server = createServer((req, res) => {
+    seen.push(`${req.method} ${req.url}`);
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end('{"v":1,"dirty":false}');
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  onTestFinished(() => new Promise<void>((resolve) => server.close(() => resolve())));
+  const { port } = server.address() as AddressInfo;
+  ptys.ports['surface:1'] = [{ protocol: 'tcp', family: 'IPv4', address: '127.0.0.1', port, pid: 1 }];
+  const webview = fakeWebview();
+  const disposable = router.attachRouter(webview.channel);
+  onTestFinished(() => disposable.dispose());
+  const answer = (requestId: string) => vi.waitFor(() => {
+    const saved = webview.posted.find((message) => message.type === 'tool:saved' && message.requestId === requestId);
+    if (!saved) throw new Error('not answered yet');
+    return (saved as { result: unknown }).result;
+  });
+  webview.send({ type: 'pty:spawn', id: 'surface:1', options: { cwd: '/repo' } });
+  webview.send({ type: 'tool:save', request: { id: 'surface:1', port, path: '/tok/save' }, requestId: 'before' });
+  expect(await answer('before')).toMatchObject({ saved: false });
+  webview.send({ type: 'pty:input', id: 'surface:1', data: 'editor\r', launch: true });
+  ptys.callbacks!.onData('surface:1', '\x1b]633;E;editor\x07\x1b]633;C\x07' + serveSequence({ port, save: '/tok/save' }));
+  webview.send({ type: 'tool:save', request: { id: 'surface:1', port, path: '/tok/save' }, requestId: 'r1' });
+  expect(await answer('r1')).toEqual({ saved: true });
+  webview.send({ type: 'tool:save', request: { id: 'surface:2', port, path: '/tok/save' }, requestId: 'r2' });
+  expect(await answer('r2')).toMatchObject({ saved: false });
+  expect(seen).toEqual(['POST /tok/save']);
 });

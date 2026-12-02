@@ -1,7 +1,7 @@
 import { clsx } from 'clsx';
 import { tv, type VariantProps } from 'tailwind-variants';
 import { XIcon } from '@phosphor-icons/react';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { ComponentProps, CSSProperties, HTMLAttributes, ReactNode, RefObject } from 'react';
 import { stepFocus } from './focus-step';
@@ -9,6 +9,7 @@ import { isComposingKey } from '../lib/dom';
 import type { CopyOutcome } from '../lib/mouse-selection';
 import { rectsEqual } from '../lib/rect-tween';
 import { OVERLAY_VIEWPORT_MARGIN_PX } from '../lib/ui-geometry';
+import { useOccludePaneWebviews } from '../lib/pane-webview-occlusion';
 
 // App-wide type scale, color strategy, and chrome conventions: see
 // docs/specs/theme.md and AGENTS.md.
@@ -181,9 +182,17 @@ export const paneHeader = tv({
 // tiny label legible. Shared so both pill sites stay in sync.
 export const TODO_PILL_TRACKING_CLASS = 'tracking-[0.08em]';
 
-// A header's bordered pill button in its own foreground: the TODO pill and the
-// preview slot's mark.
-export const HEADER_PILL_CLASS = `shrink-0 rounded border border-current px-1.5 py-px text-xs font-semibold ${TODO_PILL_TRACKING_CLASS} transition-colors hover:bg-current/10 focus:outline-none`;
+// A header's bordered pill in its own foreground: the TODO pill. Its transition
+// is the caller's: `transition-colors`, or PRESS_SHRINK_CLASS on a button.
+export const HEADER_PILL_CLASS = `shrink-0 rounded border border-current px-1.5 py-px text-xs font-semibold ${TODO_PILL_TRACKING_CLASS} hover:bg-current/10 focus:outline-none`;
+
+// The press shared by the Pane header's and Workspace tab's TODO pills and the
+// tab's blocked mark: a shrink, with the transition for their washes and dimming
+// (an element takes one `transition-*`). `scale` composes with the flourish's
+// `transform` and never reaches layout, so nothing beside the mark moves.
+// Reduced motion keeps the shrink, untweened.
+export const PRESS_SHRINK_CLASS =
+  'transition-[color,background-color,border-color,opacity,scale] duration-150 ease-out motion-reduce:transition-none active:scale-90';
 
 // Letter-spacing for the alarm overlay's `SPEAKING` / `SPOKEN` labels — wider
 // tracking keeps the small all-caps label legible over the wash.
@@ -634,6 +643,14 @@ export function portalToBody(node: ReactNode): ReactNode {
   return typeof document === 'undefined' ? node : createPortal(node, document.body);
 }
 
+/**
+ * Where a `ModalOverlay` mounts in place of `document.body`. A picture of the
+ * app inside a page that is not the app (the homepage's Dor Tool demo) passes
+ * its own inert box, which must contain fixed descendants (a transform does),
+ * and its modals then take no keyboard: no initial focus, no Tab or Escape trap.
+ */
+export const ModalContainerContext = createContext<HTMLElement | null>(null);
+
 export function ModalOverlay({
   children,
   targetElement,
@@ -647,6 +664,7 @@ export function ModalOverlay({
   layer?: ModalLayer;
 }) {
   const rect = useMeasuredElementRect(targetElement ?? null);
+  useOccludePaneWebviews(true);
   const resolvedZIndex = MODAL_LAYERS[layer];
   const overlayStyle: CSSProperties = rect
     ? {
@@ -669,6 +687,8 @@ export function ModalOverlay({
       {children}
     </div>
   );
+  const container = useContext(ModalContainerContext);
+  if (container) return createPortal(overlay, container);
   // Over the selection ring (docs/specs/layout.md -> "Selection overlay").
   return portalToBody(overlay);
 }
@@ -725,7 +745,7 @@ export function ModalFrame({
 }: ModalFrameProps) {
   const surfaceRef = useRef<HTMLDivElement>(null);
   const startedOnBackdrop = useRef(false);
-  useModalFocusTrap(surfaceRef, { initialFocusRef, onEscape });
+  useModalFocusTrap(surfaceRef, { initialFocusRef, onEscape, disabled: useContext(ModalContainerContext) !== null });
 
   return (
     <ModalOverlay
@@ -776,6 +796,7 @@ export function NativeModalDialog({
   children: ReactNode;
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
+  useOccludePaneWebviews(true);
   useEffect(() => {
     const dialog = dialogRef.current;
     // StrictMode runs this twice on one element, and a second showModal throws.
@@ -802,16 +823,19 @@ function useModalFocusTrap<TModal extends HTMLElement, TInitial extends HTMLElem
   {
     initialFocusRef,
     onEscape,
+    disabled = false,
   }: {
     initialFocusRef?: RefObject<TInitial | null>;
     onEscape?: () => void;
+    disabled?: boolean;
   } = {},
 ): void {
   useEffect(() => {
-    initialFocusRef?.current?.focus();
-  }, [initialFocusRef]);
+    if (!disabled) initialFocusRef?.current?.focus();
+  }, [initialFocusRef, disabled]);
 
   useEffect(() => {
+    if (disabled) return;
     const handleKeyDown = (event: KeyboardEvent) => {
       const modal = modalRef.current;
       if (!modal) return;
@@ -850,7 +874,7 @@ function useModalFocusTrap<TModal extends HTMLElement, TInitial extends HTMLElem
 
     window.addEventListener('keydown', handleKeyDown, true);
     return () => window.removeEventListener('keydown', handleKeyDown, true);
-  }, [modalRef, onEscape]);
+  }, [modalRef, onEscape, disabled]);
 }
 
 // Chrome buttons: icon-only and labeled triggers used in the standalone app

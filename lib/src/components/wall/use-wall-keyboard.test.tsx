@@ -6,6 +6,7 @@ import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { useWallKeyboard } from './use-wall-keyboard';
 import type { WallKeyboardCtx } from './keyboard/types';
+import { getLeaderGesture } from '../../lib/command-mode-gesture';
 
 vi.mock('./keyboard/handle-editable-clipboard', () => ({ handleEditableClipboard: () => false }));
 
@@ -26,6 +27,7 @@ function makeCtx(): WallKeyboardCtx {
   return {
     activeRef: { current: true },
     modeRef: { current: 'passthrough' },
+    clearInterrupt: () => {},
   } as unknown as WallKeyboardCtx;
 }
 
@@ -89,15 +91,25 @@ describe('useWallKeyboard keyup', () => {
     press('keyup', 'x', 'KeyX');
     expect(released).toEqual(['KeyC', 'KeyX']);
   });
+
+  // Firefox on Windows and Linux opens its menu bar on an uncancelled bare Alt release.
+  it("cancels a gesture key's release but still passes it to the terminal", () => {
+    const { first } = getLeaderGesture();
+    press('keydown', 'Alt', first);
+    expect(press('keyup', 'Alt', first)).toBe(false);
+    press('keydown', 'x', 'KeyX');
+    expect(press('keyup', 'x', 'KeyX')).toBe(true);
+    expect(released).toEqual([first, 'KeyX']);
+  });
 });
 
 describe('useWallKeyboard inside the terminal context', () => {
-  // The helper's copy editor owns its keys however the context was opened:
+  // The aux terminal's copy editor owns its keys however the context was opened:
   // `a` leaves the Wall in command mode, a right-click enters passthrough.
-  it('hands keys from the helper terminal to its selection as passthrough input', async () => {
+  it('hands keys from the aux terminal to its selection as passthrough input', async () => {
     const context = document.createElement('div');
     context.setAttribute('data-terminal-context', '');
-    context.innerHTML = '<div data-helper-terminal="helper-1"><textarea></textarea></div>';
+    context.innerHTML = '<div data-aux-terminal="aux-1"><textarea></textarea></div>';
     document.body.appendChild(context);
     function Harness() {
       useWallKeyboard({ ...makeCtx(), modeRef: { current: 'command' }, selectedIdRef: { current: 'surface:a' } } as unknown as WallKeyboardCtx);
@@ -108,7 +120,7 @@ describe('useWallKeyboard inside the terminal context', () => {
     try {
       copyEditor.seen = [];
       context.querySelector('textarea')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true, cancelable: true }));
-      expect(copyEditor.seen).toEqual([{ id: 'helper-1', mode: 'passthrough' }]);
+      expect(copyEditor.seen).toEqual([{ id: 'aux-1', mode: 'passthrough' }]);
     } finally {
       await act(async () => root.unmount());
       context.remove();

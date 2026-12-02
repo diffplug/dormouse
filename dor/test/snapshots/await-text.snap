@@ -1,6 +1,6 @@
 exitCode: 0
 stdout:
-quiet
+done
 
 stderr:
-quiet: output stopped after 10m 15s
+done: program finished after 10m 15s

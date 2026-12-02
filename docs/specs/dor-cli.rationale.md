@@ -18,7 +18,7 @@ The CLI's control client needs Node types, but the renderer imports CLI protocol
 
 ## WSL interop
 
-WSL inherits Windows PATH entries but not arbitrary environment variables: the launcher was discoverable while its control endpoint was missing. A Linux Node process also cannot open a Windows named pipe. Keeping the Windows runtime and script paths opaque through both environment crossings lets the launcher translate only the executable with `wslpath`; credentials remain in the environment, never a command line or file. The launcher's return-only `PWD/pw` entry translates mounted drives and Linux directories for Windows path resolution without overwriting the Linux shell's initial directory; adding it, and `ELECTRON_RUN_AS_NODE/w`, at the launcher rather than the pane keeps them away from `git.exe`, `code.exe`, and every other Windows program started from WSL. Configuring every Windows pane covers nested `wsl` invocations independently of shell-integration injection.
+WSL inherits Windows PATH entries but not arbitrary environment variables: the launcher was discoverable while its control endpoint was missing. A Linux Node process also cannot open a Windows named pipe. Keeping the Windows runtime and script paths opaque through both environment crossings lets the launcher translate only the executable with `wslpath`; credentials remain in the environment, never a command line or file. The launcher's return-only `PWD/pw` entry translates mounted drives and Linux directories for Windows path resolution without overwriting the Linux shell's initial directory; adding it, and `ELECTRON_RUN_AS_NODE/w`, at the launcher rather than the pane keeps them away from `git.exe`, `code.exe`, and every other Windows program started from WSL. Configuring every Windows pane covers nested `wsl` invocations independently of shell-integration injection. WSL sets every name `WSLENV` lists in the distro, one the Windows side lacks as an empty variable, so listing them all put an empty copy of a variable only some panes carried, a rehydrated Tool's payload then, in every other WSL pane (seen on Windows 11, 2026-11-11).
 
 The provider CLIs stay on Windows because the dev server, not the browser, is what lives in WSL: localhost forwarding (or mirrored networking) lets a Windows browser open it, while a Linux provider would need the host to drive a Linux daemon and Playwright's Unix-socket endpoint across the boundary. Path translation keys on path positions and an existing directory rather than on every `/`-leading argument, since XPath selectors, regex literals, and text typed into a page start with `/` too. Output is translated because agent-browser reports absolute Windows paths, such as its default screenshot under `%USERPROFILE%`, that an agent in WSL then opens (verified with agent-browser on Ubuntu, 2026-10).
 
@@ -42,7 +42,13 @@ The provider CLIs stay on Windows because the dev server, not the browser, is wh
 
 A Windows reproduction in 2026-10 (Node 22.22.3, cross-spawn 7.0.6) passed a literal percent-delimited environment expression unchanged through simple and npm-shaped global/local batch shims.
 
+## Handle Model
+
+Separate id and name prefixes make a numeric name addressable without letting a rename redirect an id lookup. Preserving name whitespace also lets a caller round-trip the exact name in a listing. Bare labels provided a second grammar that the CLI, webview, and Rust router each had to interpret.
+
 ## Current Implemented Commands
+
+Option values previously passed through two incompatible scanners: help detection scanned every token, while stricli rejected empty or multiline inline values and interpreted leading dashes as options. Consuming declared valued options first makes both spellings equivalent; invocation-local scanner tokens preserve values without introducing an escaping syntax for callers.
 
 **What `dor list` replaced.** Two retired cmux-shaped commands, `list-panes` and `list-pane-surfaces`, plus `dor identify`, whose whole output became the top-level identity block of `dor list --json`. Collapsing all three into one listing is why new selection power goes into `dor list`'s filters rather than a second enumeration command.
 
@@ -58,7 +64,11 @@ Windows PowerShell 5.1 and PowerShell 7.6.7 (measured on Windows, 2026-10) remov
 
 ## Browser Surface Addressing
 
+**Why Dormouse's options are read anywhere.** Drop-in parity: both providers document `<command> [args] [options]`, options after the command, so a provider command line must work unchanged after `dor`. The intercepted names are Dormouse-only except `--session`, which means the same thing natively; a provider value spelled like one of them goes after `--`, which is the only way to pass one: shell quoting reaches `dor` as the same argument. Keeping that delimiter preserves native dash-leading positional values. Removing it (#1758) made such a value impossible to pass, and was reverted.
+
 **Why the bind waits past the host's browser request timeout.** `surface.browser` answers only once the host has asked the browser where it streams, and that `attach` queues behind any launch, relaunch or close of the same browser, which can take the host's whole budget. At the client's default 5 s deadline, a command run just after a pop-out printed "could not open the Dormouse browser surface … timed out" and the pane bound anyway; agents read stderr, so the warning misled them (review of #777, 2026-09).
+
+**Why 4 for an unbound pane.** agent-browser 0.31.1 and playwright-cli 0.1.21 exit only 0 or 1 (read from their source, 2026-11), so a provider's own status never collides with 4; a crash or signal status (101, 128+n) still could not.
 
 **Why interactive forms are refused rather than streamed.** The final command's stdout and stderr are captured and printed when it exits, because a WSL caller's output has its Windows paths rewritten to Linux ones. So `agent-browser chat` with no message on a terminal (a REPL), `agent-browser mcp` (a stdio server that replies on stdout until stdin closes), and `playwright-cli show --port` (a blocking HTTP server whose URL is its output) sat silent and looked hung, and Ctrl+C discarded what was captured. Streaming would change how every passthrough's output is produced; the maintainer chose refusal (2026-11). Read from the providers' help: agent-browser 0.31.1, playwright-cli 0.1.21; piped `chat` input runs once and exits, and `show` without `--port` returns.
 
@@ -75,3 +85,7 @@ On macOS in November 2026, a Dormouse website Tool owned `*:5173` while an older
 **The pointer-only stub was tried and was too soft.** A stub that only said "run `dor skill`" left agents skipping it and falling back to native subprocesses and their own browser tools — the two behaviors needing redirection *before* an agent would think to read the skill. Hence the same two directives in the stub itself and again at the top of `dor/skill.md`, so an agent that does run `dor skill` meets them up front.
 
 **Why exactly those two directives and no more.** `dor ensure` and `dor agent-browser` are foundational command names, the least likely `dor` facts to drift, so a stub built only from them stays correct without maintenance — the point of committing it to a repo nobody will revisit. Every extra fact is one more thing that can go stale in every clone.
+
+## Focus intent
+
+One flag, no default, so nothing needs an exception. A bare `dor split` once took focus while `dor split --` did not, so an agent that forgot the `--` moved the user's keyboard into its pane mid-keystroke. A successor focused only what the caller's shell reported typed alone at a prompt, which then needed exceptions for `--minimize`, the preview slot, and an already-visible browser, and a mark on the webview's own requests (2026-11). A person who wants the result types `--focus`.

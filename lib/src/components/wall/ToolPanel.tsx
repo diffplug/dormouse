@@ -4,7 +4,7 @@
  * slot switch holds as a ghost until the next view is ready
  * (`docs/specs/dor-tool.md` -> Switching the slot).
  */
-import { useCallback, useContext, useEffect } from 'react';
+import { useCallback, useContext } from 'react';
 import { clsx } from 'clsx';
 import { ModalCloseButton, TERMINAL_BOTTOM_RADIUS_CLASS } from '../design';
 import { previewLayerReady, type GhostRect, type PreviewGhost, type PreviewTransition } from '../../lib/preview-transition-store';
@@ -14,8 +14,7 @@ import { ToolApproval } from './ToolApproval';
 import { ToolPortConflict } from './ToolPortConflict';
 import { toolFace, type ToolFace } from './browser-surface';
 import { BROWSER_LAYER_ATTRIBUTE, usePreviewSlotView } from './preview-transition';
-import { PaneWriteContext, TerminalContextContext, WallActionsContext } from './wall-context';
-import { toolView, type ToolViewRequest } from './tool-navigation';
+import { contextShowsTerminal, PaneWriteContext, TerminalContextContext, WallActionsContext } from './wall-context';
 import type { PaneProps } from './pane-props';
 
 /** What a half or browser layer is during a switch, or outside one (`live`,
@@ -94,35 +93,6 @@ export function ToolPanel(props: PaneProps) {
   const context = useContext(TerminalContextContext);
   const { generation, transition } = usePreviewSlotView(props.id);
   const write = useContext(PaneWriteContext);
-  const viewRequest = props.params?.toolViewRequest as ToolViewRequest | undefined;
-  // The request's deadline includes startup and unanswered transport calls.
-  // A URL/session change may retry delivery, but must not renew this deadline.
-  useEffect(() => {
-    if (!viewRequest?.token) return;
-    const timer = setTimeout(() => write.updateParams(props.id, {
-      toolViewRequest: undefined, toolNavigationError: 'Reading position unavailable.',
-    }), 10000);
-    return () => clearTimeout(timer);
-  }, [props.id, viewRequest?.token, write]);
-
-  useEffect(() => {
-    if (!viewRequest || !props.params?.url) return;
-    let cancelled = false;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const apply = async () => {
-      try {
-        await toolView(props.id, props.params!, viewRequest.position);
-        if (!cancelled) write.updateParams(props.id, { toolViewRequest: undefined });
-      } catch {
-        if (cancelled) return;
-        timer = setTimeout(() => void apply(), 100);
-      }
-    };
-    void apply();
-    return () => { cancelled = true; clearTimeout(timer); };
-    // A fresh binding or request cancels work for the retired page. Other
-    // metadata updates must not restart restoration while the user scrolls.
-  }, [props.id, props.params?.url, props.params?.session, viewRequest?.token, write]);
 
   // Rendered alone, not as one of two halves: mounting TerminalPanel would spawn
   // a shell in a repo the user has not approved yet. Nothing runs until they do.
@@ -155,7 +125,7 @@ export function ToolPanel(props: PaneProps) {
       </div>}
       {/* Revealed over the browser's ghost, which follows it. */}
       <Half face="terminal" state={roleState(terminal, instant)} className={terminal === 'revealing' && 'z-10'}>
-        <TerminalPanel {...props} renderTerminal={context.mounted?.id !== props.id} parked={props.parked || terminal === 'hidden' || transition !== null} />
+        <TerminalPanel {...props} renderTerminal={!contextShowsTerminal(context, props.id)} parked={props.parked || terminal === 'hidden' || transition !== null} />
       </Half>
       <Half face="browser" state={roleState(showSecond ? 'live' : 'hidden', instant)}>
         {/* A conflict and a browser are mutually exclusive by construction —

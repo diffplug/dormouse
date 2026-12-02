@@ -5,7 +5,7 @@ import { settledFrame } from "./canvas";
 
 const meta = {
   ...hostedMeta, title: "Hosted/Natural Voice",
-  args: { session: SESSION, enabled: [], hostedVoice: { entitled: true, on: true } },
+  args: { section: "voice", session: SESSION, enabled: [], hostedVoice: { entitled: true, on: true } },
 } satisfies Meta<typeof hostedMeta.component>;
 export default meta;
 type Story = StoryObj<typeof meta>;
@@ -13,7 +13,7 @@ export const On: Story = {};
 export const Off: Story = { args: { hostedVoice: { entitled: true, on: false } } };
 export const NoPlan: Story = { args: { hostedVoice: { entitled: false, on: true } } };
 export const NotAvailable: Story = { args: { hostedVoice: { entitled: false, on: false } } };
-export const RemoteUnaffected: Story = { args: { hostedVoice: { entitled: true, on: false }, computers: COMPUTERS, passkeys: PASSKEYS } };
+export const RemoteUnaffected: Story = { args: { section: "remote", hostedVoice: { entitled: true, on: false }, computers: COMPUTERS, passkeys: PASSKEYS } };
 export const ConfirmTurnOff: Story = {
   play: async ({ canvasElement }) => {
     const canvas = await settledFrame(canvasElement);

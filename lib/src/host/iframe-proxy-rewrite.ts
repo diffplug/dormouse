@@ -8,7 +8,7 @@
  * here imports `http`/`net`.
  */
 
-import { dualTap, newDualTapState } from '../lib/dual-tap';
+import { MODIFIER_CODES, dualTap, newDualTapState, normalizeLeaderGesture } from '../lib/dual-tap';
 import { bareAddress, ipv4Value, ipv4sCarriedByIPv6, ipv6Bytes, isLoopbackHostname } from '../lib/ip-literal';
 
 // Hop-by-hop headers (RFC 7230 §6.1). Never forwarded downstream.
@@ -107,14 +107,17 @@ export function frameAncestorsCsp(embedderOrigins: string[]): string {
 // user-supplied, so it is not an eval vector. Injected inline into served HTML;
 // this is why the default drops upstream CSP whole rather than per-directive (an
 // inline script needs `script-src` gone as much as the frame needs
-// `frame-ancestors` gone). It posts five message kinds to the Wall and nothing
+// `frame-ancestors` gone). It posts six message kinds to the Wall and nothing
 // else (every other keystroke flows to the tool). A nested document relays the
 // three pane-level kinds through its same-origin proxy parents until the outer
 // document reaches the app; its document-level location stays inside the outer
 // frame:
-//   - `leader`: the reserved dual-tap ⌘/⇧ chord, detected by the Wall's own
+//   - `leader`: the app's command-mode gesture, detected by the Wall's own
 //     `dualTap` embedded as source, so the global chord keeps working with the
-//     frame focused.
+//     frame focused. No key completes it until the gesture arrives.
+//   - `leader-gesture-request`: the document wants that gesture. The app
+//     answers the outer document, and each document answers its own
+//     same-origin child frames, and passes a new gesture down to them.
 //   - `pointerdown`: a click landed in the frame. A cross-origin click reaches
 //     only the frame, so the Wall can't see it; this lets it select the pane /
 //     enter passthrough. The app hears it only from a frame holding focus, since
@@ -170,6 +173,22 @@ export function iframeShim(embedderOrigin: string): string {
     dispatchEvent(new CustomEvent('dormouse:theme'));
   });
   post('theme-request');
+  // Only the app, or the same-origin parent relaying it, sets the gesture,
+  // which normalizeLeaderGesture (bound by position) validates and copies.
+  var CODES=${JSON.stringify(MODIFIER_CODES)},normalize=${normalizeLeaderGesture},G=null;
+  function sendGesture(w){try{w.postMessage({__dormouse:'leader-gesture',gesture:G},location.origin);}catch(e){}}
+  addEventListener('message',function(e){
+    var d=e.data,t=d&&d.__dormouse;
+    if(t==='leader-gesture'&&e.source===P&&(e.origin===TARGET||e.origin===location.origin)){
+      var g=normalize(d.gesture,CODES);
+      if(!g)return;
+      G=g;
+      for(var i=0;i<frames.length;i++)sendGesture(frames[i]);
+    }else if(t==='leader-gesture-request'&&G&&e.origin===location.origin&&e.source&&e.source.parent===window){
+      sendGesture(e.source);
+    }
+  });
+  post('leader-gesture-request');
   addEventListener('message',function(e){
     if(e.origin!==location.origin)return;
     var d=e.data,t=d&&d.__dormouse;
@@ -196,7 +215,7 @@ export function iframeShim(embedderOrigin: string): string {
   }
   // Bound by position: a minifier may rename the function itself.
   var dualTap=${dualTap},taps=(${newDualTapState})();
-  addEventListener('keydown',function(e){if(dualTap(taps,e))post('leader');},true);
+  addEventListener('keydown',function(e){if(G&&dualTap(G,taps,e))post('leader');},true);
   addEventListener('pointerdown',function(){if(!document.hasFocus())window.focus();post('pointerdown');},true);
   addEventListener('click',function(e){
     var a=anchorHref(e);
@@ -242,15 +261,6 @@ export function iframeShim(embedderOrigin: string): string {
 })();`;
 }
 
-// Drop in-document CSP unless the upstream opted into preservation, then
-// inject the shim before </head>. Applies to framed http upstreams, loopback or
-// remote — the trade is stated in docs/specs/dor-browser.md → "Iframe Host
-// Capability And CSP". The response-header CSP is replaced separately via
-// FRAMING_RESPONSE_HEADERS.
-//
-// `embedderOrigin` is the document that frames us, and it is required: without
-// one there is nobody to address the shim's messages to, so the caller must not
-// instrument at all rather than fall back to `'*'`.
 // Every WHATWG label for UTF-16 (LE and BE): a body in either is no place to
 // splice ASCII bytes.
 const UTF16_LABELS = new Set(['utf-16', 'utf-16le', 'utf-16be', 'unicode', 'unicodefeff', 'unicodefffe', 'ucs-2', 'iso-10646-ucs-2', 'csunicode']);
@@ -338,6 +348,16 @@ export function tunnelSocketShim(): string {
 })();`;
 }
 
+// Drop in-document CSP unless the upstream opted into preservation, then
+// inject the shim before </head>, else just after <body>, else at the end of the
+// prologue; a tunneled page also gets the socket shim at the prologue end.
+// Applies to framed http upstreams, loopback or remote — the trade is stated in
+// docs/specs/dor-browser.md → "Iframe Host Capability And CSP". The
+// response-header CSP is replaced separately via FRAMING_RESPONSE_HEADERS.
+//
+// `embedderOrigin` is the document that frames us, and it is required: without
+// one there is nobody to address the shim's messages to, so the caller must not
+// instrument at all rather than fall back to `'*'`.
 export function instrumentHtml(body: string, embedderOrigin: string, preserveCsp = false, tunneled = false): string {
   const html = preserveCsp ? body : body.replace(
     /<meta[^>]+http-equiv=["']?content-security-policy["']?[^>]*>/gi,
@@ -468,7 +488,7 @@ export function offOriginRedirectPage(target: URL): ErrorPage {
   };
 }
 
-export function escapeHtml(value: string): string {
+function escapeHtml(value: string): string {
   return value
     .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');

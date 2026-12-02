@@ -9,6 +9,7 @@ import {
   DEFAULT_RECOVERY_WAIT_MS,
 } from '../../lib/src/host/recovery-capture';
 import { createRecoveryStore, type RecoveryStore } from '../../lib/src/host/recovery-store';
+import { createProgramResume } from '../../lib/src/host/program-resume';
 import { log } from './log';
 
 const SESSION_STATE_KEY = 'dormouse.session';
@@ -70,26 +71,28 @@ export async function refreshSavedSessionStateFromPtys(
   const ptys = ptyManager.getBufferedPtys();
   log.info(`[session] refreshFromPtys: ${saved.panes.length} saved panes, ${ptys.size} live PTYs`);
 
-  const panes = await Promise.all(
-    saved.panes.map(async (pane) => {
-      if (pane.surfaceType === 'browser') {
-        log.info(`[session] ${pane.id}: browser surface, skipping PTY refresh`);
-        return browserPersistedPane(pane, toPersistedAlert(undefined, pane.alert));
-      }
+  const live = saved.panes.filter((pane) => pane.surfaceType !== 'browser' && ptys.has(pane.id)).map((pane) => pane.id);
+  // One pty-host scan, bounded inside the shutdown step that runs this.
+  const cwds = live.length ? await ptyManager.getCwds(live, 1000) : {};
 
-      const alert = toPersistedAlert(alertStates?.get(pane.id), pane.alert);
+  const panes = saved.panes.map((pane) => {
+    if (pane.surfaceType === 'browser') {
+      log.info(`[session] ${pane.id}: browser surface, skipping PTY refresh`);
+      return browserPersistedPane(pane, toPersistedAlert(undefined, pane.alert));
+    }
 
-      if (!ptys.has(pane.id)) {
-        log.info(`[session] ${pane.id}: not in live PTYs, keeping saved cwd=${pane.cwd}`);
-        return { ...pane, alert };
-      }
+    const alert = toPersistedAlert(alertStates?.get(pane.id), pane.alert);
 
-      const cwd = await ptyManager.getCwd(pane.id);
-      log.info(`[session] ${pane.id}: live PTY cwd=${cwd}`);
+    if (!ptys.has(pane.id)) {
+      log.info(`[session] ${pane.id}: not in live PTYs, keeping saved cwd=${pane.cwd}`);
+      return { ...pane, alert };
+    }
 
-      return { ...pane, cwd: cwd ?? pane.cwd, alert };
-    }),
-  );
+    const cwd = cwds[pane.id] ?? null;
+    log.info(`[session] ${pane.id}: live PTY cwd=${cwd}`);
+
+    return { ...pane, cwd: cwd ?? pane.cwd, alert };
+  });
 
   await saveSessionState(context, {
     ...saved,
@@ -117,6 +120,16 @@ export async function refreshSavedSessionStateFromPtys(
  * restoring its own pane ids from its own saved state.
  */
 let store: RecoveryStore | null = null;
+
+/**
+ * Each spawn's `OSC7577_TOKEN`, and the agent command its reports name, kept in
+ * this activation's record as it changes (docs/compatible-agents.md -> "Program
+ * resume reports"). No PTY spawns before activation creates the store.
+ */
+export const programResume = createProgramResume({
+  onChange: (id, command) => store?.report(id, command),
+  log: { info: (message) => log.info(message) },
+});
 function recoveryStore(context: vscode.ExtensionContext): RecoveryStore {
   store ??= createRecoveryStore(
     recoveryDirectory(context),
@@ -192,6 +205,7 @@ export async function captureAgentRecoveryCommands(
     receivedChars: (id) => ptyManager.getScrollbackReceived(id),
     outputSince: (id, mark) => ptyManager.getScrollbackSince(id, mark),
     onCommand: (id, command) => recovery.record(id, command),
+    reported: (id) => programResume.command(id),
     log: { info: (message) => log.info(message), error: (message) => log.error(message) },
   }, { maxWaitMs });
   // Nothing to write here: the store persisted every command as it was found.

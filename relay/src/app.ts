@@ -115,6 +115,7 @@ import {
   DuplicateCredentialError,
   BurrowLimitReachedError,
   BurrowStore,
+  PasskeyLimitReachedError,
   PushSubscriptionStore,
 } from './state.js';
 import type { StoredBurrow, StoredPushSubscription } from './state.js';
@@ -418,8 +419,9 @@ type UpgradeListener = (request: IncomingMessage, socket: Duplex, head: Buffer) 
  * socket with no `'error'` listener, which the adapter never adds before `ws`
  * takes the socket — and never on one it refuses — so a peer reset would be an
  * unhandled `'error'`. Both close only that socket here. The adapter's
- * `injectWebSocket` only calls `server.on('upgrade', …)`, so a facade carrying
- * that one method is all it is handed.
+ * `injectWebSocket` calls only `server.on('upgrade', …)`, and its listener only
+ * `server.listenerCount('upgrade')` (to answer a non-WebSocket upgrade 400 when
+ * it is the sole listener), so a facade carrying those two is all it is handed.
  */
 function guardUpgrades(inject: NodeWebSocket['injectWebSocket']): NodeWebSocket['injectWebSocket'] {
   return (server) => {
@@ -433,6 +435,7 @@ function guardUpgrades(inject: NodeWebSocket['injectWebSocket']): NodeWebSocket[
         });
         return facade;
       },
+      listenerCount: (event: 'upgrade') => (server as Server).listenerCount(event),
     };
     inject(facade as unknown as Server);
   };
@@ -782,6 +785,10 @@ export function createApp(config: AppConfig): CreatedApp {
       } catch (err) {
         if (err instanceof DuplicateCredentialError) {
           return c.json({ error: DUPLICATE_CREDENTIAL_ERROR }, 409);
+        }
+        if (err instanceof PasskeyLimitReachedError) {
+          // Removing a row from `account.json` is how a slot is freed (Guardrails).
+          return c.json({ error: `${err.message}; remove one from account.json first` }, 409);
         }
         throw err;
       }
@@ -1290,8 +1297,8 @@ export function createApp(config: AppConfig): CreatedApp {
   }
 
   // --- The relay: one burrow socket per burrowId, many client sockets ------
-  // Auth rides the `token` query param (browsers cannot set WS headers). A bad
-  // token short-circuits with 401 here, so `injectWebSocket` never upgrades it.
+  // Node Burrows send a bearer header; browser Clients use the token query.
+  // A bad token short-circuits with 401 before `injectWebSocket` upgrades it.
 
   // The first frame of every Burrow socket while UV is demanded (RelayPolicyFrame).
   const burrowPolicy: RelayPolicyFrame | undefined = config.requireUserVerification
@@ -1300,7 +1307,8 @@ export function createApp(config: AppConfig): CreatedApp {
   app.get(
     WS_ROUTES.burrow,
     async (c, next) => {
-      const token = c.req.query(WS_TOKEN_PARAM);
+      const token = c.req.query(WS_TOKEN_PARAM) === undefined
+        ? parseBearer(c.req.header('Authorization')) : null;
       const burrow = token ? await burrowStore.findByToken(token) : undefined;
       if (!burrow) return c.json({ error: UNKNOWN_BURROW_TOKEN_ERROR }, 401);
       c.set('burrow', burrow);
@@ -1517,10 +1525,10 @@ const POCKET_SHELL_CACHE_CONTROL = 'no-cache';
 
 /**
  * The Pocket build comes in two kinds. Vite content-hashes what it emits into
- * `assets/`, while `public/` passes through unhashed to the root (`sw.js`, the
- * manifest, the icons) alongside the generated `index.html`. Only a name that
- * carries the hash is immutable, so an unhashed file under `assets/` is
- * revalidated like the rest.
+ * `assets/`, while the root holds unhashed names: `public/`'s manifest and
+ * icons, the `sw.js` that `lib/vite.sw.config.ts` emits, and the generated
+ * `index.html`. Only a name that carries the hash is immutable, so an
+ * unhashed file under `assets/` is revalidated like the rest.
  *
  * Revalidating the unhashed half is the load-bearing part: `emptyOutDir`
  * deletes the previous build's hashed assets, so a heuristically cached

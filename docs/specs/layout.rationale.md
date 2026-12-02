@@ -40,8 +40,6 @@ xterm.js paints only its own rendered surface, and integer row fitting leaves a 
 
 **Why an inactive Wall is inert before it is hidden.** During the outgoing fade the Wall remains visible beneath its successor. `inert` removes its focusability immediately, before `visibility: hidden` takes effect.
 
-**Why the modal hosts are gated rather than hoisted.** Each calls `useDialogKeyboardOwner`, which reads the *active* Wall's `DialogKeyboardContext`; hoisting them above `WorkspaceWindow` would leave them with no coordinator to suppress command-mode dispatch through. The cost is that a modal's React-local state resets on a switch — accepted, since every modal that matters keeps its state in a store.
-
 ## Workspace tabs
 
 **Why the tab's TODO pill enters passthrough and the tab does not.** Clicking the pill is a focused task, going to deal with one TODO, so it lands where a click on that Surface would, with the keys there. A tab click is an arrival in a Workspace: it stays in command mode, where the user looks around and confirms with `Enter` (product decision, 2026-09). The pill first shipped as selection only, in command mode, which left an `Enter` between the click and the TODO (2026-09).
@@ -54,7 +52,9 @@ xterm.js paints only its own rendered surface, and integer row fitting leaves a 
 
 ## Mode switching
 
-**Why both gesture modifiers stay live everywhere.** Keyboards with no right Meta key are common on Windows and Linux laptops, so the Shift track is the only available gesture there. Keeping both live on every platform avoids a platform switch inside the detector and leaves macOS users a fallback when a hand is already on Shift.
+**Why a setting, and these defaults.** Until 2026-12 two gestures were live everywhere: Left then Right Cmd, and the same with Shift, the only one usable on Windows and Linux, whose keyboards often lack a right Meta key and where Windows takes the Windows key's taps for Start. Left-then-right Shift fired by accident in ordinary typing (a capital, a pause, a capital typed with the other hand), so the default off macOS became Alt, which is rarely tapped alone; the setting lets anyone keep Shift, or any other pair. A Mac's Option keys arrive in Windows over Microsoft Remote Desktop as left and right Alt (scan `0x38`, the right one extended), and Cmd as the Windows keys (measured 2026-12). Two different keys, because a held key repeats its press, which raw input on Windows does not mark.
+
+**Why AltGr's Control is skipped.** AltGr is a chord modifier, inert when tapped alone, so it serves as Right Alt on layouts that have it; `KeyboardEvent.code` names it `AltRight` on any layout. Windows sends a Left Control just before AltGr, which would otherwise cancel the gesture.
 
 ## Split cwd inheritance
 
@@ -78,17 +78,15 @@ xterm.js paints only its own rendered surface, and integer row fitting leaves a 
 
 **Per-edge speeds.** The counterexample: moving between panes flush at the top but differing in height, the top edge translates purely sideways and must stay crisp while the bottom edge moves diagonally and smears hard. A centre velocity averages those into the same wrong answer for both.
 
-**Why two layers, and why corners are separate pieces.** The ring is one closed path so the dash phase runs unbroken around the perimeter, and SVG `stroke-width` is a single scalar — so that one path cannot carry four different widths. A corner has to reach two at once, and opacity cannot vary along a stroke, so a corner can only take the mean of its two edges' (mechanism at `cornerPath`).
-
 **The `feGaussianBlur` measurements.** WebKit CPU-rasterizes SVG filters every frame: measured in Safari 26.5 (2026-08) at 25.6ms/frame with 31 of 98 frames over 25ms during ring travel, versus a locked 16.7ms with zero dropped frames after the eight-piece smear replaced the filter.
-
-## Inline rename
-
-Pane headers re-render on every activity, terminal-state, and palette change. An editor that re-derived its value (or re-ran `select()`) on those renders would fight the user mid-word — one re-render between two keystrokes and the second keystroke replaces everything typed so far.
 
 ## Renderer
 
 **Why the GL context follows the mount.** Creating a renderer for minimized terminals spends scarce context slots on content that never paints. The pinned addon deletes GPU objects and removes its canvas on disposal but does not call `WEBGL_lose_context`; explicit loss avoids waiting for garbage collection to reclaim a slot. Disposing before loss removes the old renderer’s loss listeners so they cannot affect a replacement.
+
+**Why the renderer waits for the first fit.** A new Session's xterm starts at the default 80×24 grid, and a split's entering pane fits only once its entrance settles. When its WebGL canvas was created at mount, that fit resized a brand-new canvas, and Chromium's TreesInViz compositor tripped its damage checks (`viz_damage_rect.Contains(root_layer_damage_rect_)` once, then `has_damage` every frame; crbug.com/454680865). Viz then skipped draws, so every other terminal canvas stayed blank — still rendering correctly into its drawing buffer — until an unrelated DOM change (a hover, a new element) forced a fully damaged frame. Creating the canvas after the fit shortened that to a flash rather than removing it (next paragraph); 1 s samples missed the flash. Device-metrics emulation masks it, so a reproduction needs a real window size.
+
+**Why a pane fits from a task.** The Lath animator signals settlement from inside its animation-frame callback, and in TreesInViz an entering pane's first resize inside that callback trips the same damage checks, whichever renderer the pane is on: a pane kept on the DOM renderer blanked the others for ~2 s, and acquiring WebGL 1 s later ended the blank at that moment. Measured on the desktop playground from CDP screencast frames, 2026-11-19, before → after moving the fit to a task: headless Chrome for Testing 150.0.7871.24 (TreesInViz on by default) blanked all three existing terminals on every split, 128–2143 ms and mostly 130–450 ms → none in 12 splits; Chrome 157.0.8103.80 with `--enable-features=TreesInViz`, headless and headed, 133–2134 ms → none in 15 splits. A fresh Chrome 157 profile without the flag, `--disable-features=TreesInViz`, and the DOM renderer everywhere never blanked; neither did zoom (an existing pane resized inside that callback), minimize/reattach (same grid), or window resizes (fit from a timer). Deferring the fit only to the next animation frame still blanked.
 
 **Why capture failure keeps WebGL.** Canvas capture depends on the pinned addon’s synchronous activation, and explicit loss depends on a browser extension. A missing canvas, failed probe, or unavailable extension is not a rendering failure. Keeping the addon avoids turning dependency drift into the sustained DOM-renderer cost below; disposal still frees GPU objects on unmount, with only context-slot reclamation reverting to GC. The scan continues past a canvas that refuses the probe, so the addon's 2D link canvas cannot hide its WebGL one. Containing exceptions from both release steps prevents a renderer failure from leaving a pane half-unmounted or a Session undisposed.
 
@@ -102,13 +100,15 @@ Pane headers re-render on every activity, terminal-state, and palette change. An
 
 **Verification status.** In the standalone browser-dev harness (Chromium 150, 2026-09), 24 unmount/remount cycles explicitly lost every old context, retained the same terminal buffer, selection, and grid, emitted zero terminal resize events, and reused a second mounted terminal’s atlas canvas. Inline-image storage survived the swap and its layer repainted. The lifecycle change has not been verified inside Tauri’s WKWebView; the performance measurements above are Safari 26.5.
 
+**Why `@xterm/*` pins are commit-coupled.** Each addon's peer range is exactly `^<the core version published from the same commit>`, and `^6.1.0-beta.301` happily admits `6.1.0-beta.302`, so npm and pnpm say nothing when "latest of each" spans two commits — while the addons compile against core internals, so the mismatch is real. The newest coherent per-commit set is often an *older* core than Renovate proposed, because Renovate takes the latest of each package independently; run `pnpm bump:xterm --dry-run` before accepting its version.
+
 ## Inline graphics
 
 **Why the memory ceilings are below the addon's defaults.** ImageAddon storage is per Terminal instance, while Dormouse keeps minimized Sessions and their xterm instances alive. The upstream 128 MB cache and 16,777,216-pixel ceiling can therefore multiply across every visible and minimized pane. The 8,388,608-pixel ceiling admits a 3840×2160 image while halving the addon's worst decode-buffer footprint.
 
 **Why `storageLimit` is 34 and not 32.** The addon derives cache capacity as `storageLimit / 4 * 1e6` pixels, so the cache must be at least `pixelLimit` × 4 bytes (33.55 MB) or admitting one full-size image evicts every other image in that Session and still exceeds the budget. 34 MB is the smallest round value that clears it; the two constants move together.
 
-**Why the per-sequence byte caps are stated rather than inherited.** 33,554,432 bytes (32 MiB) for SIXEL, IIP, and Kitty and a 4,096-colour `sixelPaletteLimit` are not raises: they are `@xterm/addon-image@0.10.0-beta.301`'s own defaults, as are `enableSizeReports`, `showPlaceholder`, and the three `*Support` flags (verified against the pinned package's `DEFAULT_OPTIONS`; only `pixelLimit` and `storageLimit` differ from it). Restating them pins one encoded-size bound to reason about, so an addon bump that lowers a default cannot silently start rejecting a 4K PNG at the sequence boundary before the pixel ceiling can judge it. Decoded memory is bounded by the pixel and storage ceilings above regardless of encoded size.
+**Why the per-sequence byte caps are stated rather than inherited.** 33,554,432 bytes (32 MiB) for SIXEL, IIP, and Kitty and a 4,096-colour `sixelPaletteLimit` are not raises: they are `@xterm/addon-image@0.10.0-beta.333`'s own defaults, as are `enableSizeReports`, `showPlaceholder`, and the three `*Support` flags (verified against the pinned package's `DEFAULT_OPTIONS`, 2026-11; only `pixelLimit` and `storageLimit` differ from it). Restating them pins one encoded-size bound to reason about, so an addon bump that lowers a default cannot silently start rejecting a 4K PNG at the sequence boundary before the pixel ceiling can judge it. Decoded memory is bounded by the pixel and storage ceilings above regardless of encoded size.
 
 **Why the addon loads eagerly rather than on the first image.** `ImageAddon.activate` answers DA1 with `62;4;9;22` (the `4` advertising SIXEL), registers XTSMGRAPHICS, and turns on the `CSI 14/16/18 t` size reports. A program probes those, decides, and only then sends pixels, so a Session that waited for image bytes would already have told it there is no graphics support and the bytes would never arrive. Keying activation on the probes instead is correct but buys little: `CSI c` is the ordinary "is this a real terminal" query most TUIs send at startup. What a Session actually pays eagerly is the handler registrations plus one sixel WASM instance — the module is compiled once per page, the sixel canvas starts empty, and the base64/QOI decoder memory and image storage are allocated on first use — so `cfg.terminal.inlineImages` is an on/off lever rather than a deferral.
 

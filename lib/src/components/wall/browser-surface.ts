@@ -10,11 +10,13 @@ import {
   type RenderMode,
 } from './agent-browser-screen';
 import type { BrowserBinding, Surface, SurfaceKind, ToolOrigin } from 'dor/commands/types';
-import { isToolKeyScope, isToolOrigin, type ToolKeyScope, type ToolRender } from '../../lib/platform/tool-types';
+import { isToolKeyScope, readToolOrigin, type ToolKeyScope, type ToolLaunch, type ToolRender } from '../../lib/platform/tool-types';
 import { parseRenderMode, renderModeFor, sessionForKey } from 'dor-lib-common/browser-providers';
 import { isBrowserViewportSetting, type BrowserViewportSetting } from 'dor-lib-common/browser-viewports';
 import type { BrowserAutomationProvider } from '../../lib/platform/browser-automation';
 import { isAllowedBinaryFor } from '../../lib/agent-browser-binary';
+import { getPlatformOrNull } from '../../lib/platform';
+import { withoutRehydrateParam } from '@dor-tools/api/osc';
 
 /** A measured Playwright ratio belongs to its native context; only a ratio
  * explicitly requested for this Surface may be replayed on its next open. */
@@ -82,12 +84,13 @@ export interface ToolIdentityParams {
   toolTarget?: string;
   /** The host lookup's answer, never the renderer's or the Tool's. */
   toolOrigin?: ToolOrigin;
+  toolLaunch?: ToolLaunch;
 }
 
 // Keyed by the interface, so an identity param added there fails to compile until it is listed here.
 const TOOL_IDENTITY_KEYS: Record<keyof ToolIdentityParams, true> = {
   command: true, toolArgv: true, toolName: true, toolScope: true, toolRender: true,
-  toolPort: true, toolKey: true, browserViewport: true, toolTarget: true, toolOrigin: true,
+  toolPort: true, toolKey: true, browserViewport: true, toolTarget: true, toolOrigin: true, toolLaunch: true,
 };
 export const TOOL_IDENTITY_PARAMS: ReadonlySet<string> = new Set(Object.keys(TOOL_IDENTITY_KEYS));
 
@@ -141,8 +144,8 @@ export function toolPendingFromParams(params: unknown): ToolPending | null {
  * boolean because the header and the body must agree: a port conflict occupies
  * the browser's place (there is nothing to frame, so the pane shows *why*
  * where the browser would have been) but has no URL to edit, so it must not
- * get browser chrome. Which halves are *mounted* never changes; see
- * `ToolPanel.tsx`.
+ * get browser chrome. Every face but `pending-approval` mounts both halves;
+ * `pending-approval` mounts neither until the user approves (`ToolPanel.tsx`).
  *
  * `browser` and `port-conflict` are mutually exclusive by construction —
  * autobind writes a conflict only when it declined to write a URL.
@@ -208,11 +211,10 @@ export function toolScopeFromParams(params: unknown): ToolKeyScope | undefined {
  *  another kind or an anonymous Tool, and no origin for a built-in. */
 export function toolListIdentity(params: unknown): Pick<Surface, 'toolName' | 'toolScope' | 'toolOrigin'> {
   if (!isToolParams(params) || typeof params.toolName !== 'string') return {};
-  return {
-    toolName: params.toolName,
-    toolScope: toolScopeFromParams(params) ?? 'project',
-    ...(isToolOrigin(params.toolOrigin) ? { toolOrigin: { file: params.toolOrigin.file } } : {}),
-  };
+  const toolScope = toolScopeFromParams(params) ?? 'project';
+  const origin = readToolOrigin(params.toolOrigin);
+  // Only a user Tool is imported.
+  return { toolName: params.toolName, toolScope, ...(origin ? { toolOrigin: toolScope === 'user' ? origin : { file: origin.file } } : {}) };
 }
 
 /** Whether params mark the Workspace's preview slot (`docs/specs/dor-tool.md`
@@ -239,12 +241,20 @@ export function isBrowserParams(params: unknown): boolean {
   return p.surfaceType === 'browser' || typeof p.renderMode === 'string';
 }
 
+/** Whether these params render with `IframePanel`: `iframe`, or `webview` on a
+ *  host without pane webviews, which keeps the mode stored for one that has
+ *  them. */
+export function rendersInIframe(params: unknown): boolean {
+  const mode = resolveRenderMode(params);
+  return mode === 'iframe' || (mode === 'webview' && !getPlatformOrNull()?.paneWebview);
+}
+
 /** Whether a Surface with these params keeps a live page in an iframe — a
  *  browser, or a Tool serving one, in the iframe renderer — which minimizing
  *  never stops and a move between Windows cannot carry. */
 export function retainsLivePage(params: unknown): boolean {
   return (isBrowserParams(params) || (isToolParams(params) && browserUrlFromParams(params) !== null))
-    && resolveRenderMode(params) === 'iframe';
+    && rendersInIframe(params);
 }
 
 /** Browser display identity projected from canonical persisted params. */
@@ -252,7 +262,7 @@ export function browserDisplayModeFromParams(params: unknown): BrowserDisplayMod
   if (!isBrowserParams(params)) return undefined;
   const p = asParams(params);
   return browserDisplayMode({
-    renderMode: resolveRenderMode(p),
+    renderMode: rendersInIframe(p) ? 'iframe' : resolveRenderMode(p),
     syncEngaged: isBrowserViewportSetting(p.browserViewport) && p.browserViewport.mode === 'pane-sync',
   });
 }
@@ -321,9 +331,17 @@ export function toolBrowserLaunchParams(leafId: string, params: Record<string, u
     renderMode: renderModeFor(provider, 'screencast'),
     ...(isBrowserViewportSetting(params.browserViewport) ? { browserViewport: params.browserViewport as BrowserViewportSetting } : {}),
     session: undefined,
-    launchSession: typeof params.session === 'string' ? params.session : sessionForKey(`tool.${leafId}`),
+    launchSession: typeof params.session === 'string' ? params.session : sessionForKey(`tool-${leafId}`),
     launchFallback: 'embed' satisfies LaunchFallback,
   };
+}
+
+/** What a Tool renderer opens for its first load of `url`: `first`, the URL
+ *  serving committed with the state held for the run (`toolFirstLoad`), when
+ *  it is for `url`; else null, and `url` alone. The renderer clears it once
+ *  loaded, so `params.url` and every later load stay bare. */
+export function toolFirstLoadUrl(first: unknown, url: string | undefined): string | null {
+  return typeof first === 'string' && url !== undefined && withoutRehydrateParam(first) === url ? first : null;
 }
 
 /** The target URL a browser surface carries in its params (`dor list`); null

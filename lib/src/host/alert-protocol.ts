@@ -13,11 +13,9 @@ import type { AlertStateDetail } from '../lib/platform/types';
 export type AlertCommand =
   /** A realm (re)initialized: whatever its previous realm engaged or parked is gone. */
   | { op: 'hello' }
-  /** Re-send this realm the state of the Sessions it shows, `ids`, and both
-   *  stores' snapshots, to it alone, ending nothing. */
+  /** Re-send this realm the state of the Sessions it shows, `ids`, and the
+   *  settings snapshot, to it alone, ending nothing. */
   | { op: 'sync'; ids: string[] }
-  | { op: 'initializeWatchedCommands'; names: string[] }
-  | { op: 'setCommandWatched'; name: string; watched: boolean }
   | { op: 'initializeSettings' | 'updateSettings'; settings: AlertSettings }
   | { op: 'engagement'; state: Engagement; lapse?: EngagementLapse }
   /** Every Session this realm shows, by id: what the host's delivery
@@ -59,9 +57,8 @@ export interface AlertEvents {
   /** `forWindow`: standalone names the window that parked the await, which
    *  Rust routes it to (`docs/specs/standalone.md` → "Routing"). */
   'alert:awaitResult': AlertAwaitResult & { forWindow?: string };
-  /** The app-global stores' canonical snapshots, to every realm, or to the
-   *  one that asked to `sync`, which standalone names in `forWindow`. */
-  'alert:watchedCommands': { names: string[]; forWindow?: string };
+  /** The alarm settings' canonical snapshot, to every realm, or to the one
+   *  that asked to `sync`, which standalone names in `forWindow`. */
   'alert:settings': { settings: AlertSettings; forWindow?: string };
   /** A spoken alarm now due, to the realm that shows its Session. */
   'alert:speak': AlertSpeak;
@@ -70,7 +67,6 @@ export interface AlertEvents {
 export const ALERT_EVENTS = [
   'alert:state',
   'alert:awaitResult',
-  'alert:watchedCommands',
   'alert:settings',
   'alert:speak',
 ] as const satisfies ReadonlyArray<keyof AlertEvents>;

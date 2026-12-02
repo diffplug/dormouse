@@ -25,7 +25,7 @@ import { REPORT } from '../../lib/alert-manager-test-utils';
 import { createAlertClient } from '../alert-client';
 import type { AlertStateDetail } from '../../lib/platform/types';
 import { DEFAULT_MANAGED_VOICE_ID, MANAGED_VOICES } from '../../lib/platform/managed-voice-types';
-import { openSequence } from 'dor-tools-lib/osc';
+import { openSequence, serveSequence } from '@dor-tools/api/osc';
 import { PTY_HIGH_WATERMARK_CHARS, PTY_LOW_WATERMARK_CHARS } from '../../lib/pty-flow';
 
 // A stock Hosted build: the test runner bakes no define, which reads as self-host.
@@ -397,7 +397,7 @@ describe('PTYs', () => {
       atWrite.push({ status, todo });
     };
     bridge.provider.writePty('pty-1', 'y');
-    expect(atWrite).toEqual([{ status: 'WATCHING_DISABLED', todo: false }]);
+    expect(atWrite).toEqual([{ status: 'IDLE', todo: false }]);
   });
 
   // A phone's tap in tmux or vim reaches the PTY, as the desktop's does.
@@ -603,7 +603,7 @@ describe('the webview’s half of the parse', () => {
     // A precmd hook reports after the shell's finish, in the same read: judged
     // after the finish, the await resolves on the exit rather than the bell.
     bridge.onPtyEvent('data', { id: 'pty-1', data: '\x1b]633;E;./build.sh\x07\x1b]633;C\x07' });
-    const parked = alerts.awaitCompletion('pty-1', { until: 'quiet', timeoutMs: 600_000 });
+    const parked = alerts.awaitCompletion('pty-1', { until: 'rest', timeoutMs: 600_000 });
     bridge.onPtyEvent('data', { id: 'pty-1', data: '\x1b]633;D;0\x07\x1b]777;notify;Command completed;./build.sh\x1b\\' });
     await expect(parked.promise).resolves.toMatchObject({ kind: 'resolved', cause: 'exit' });
   });
@@ -638,11 +638,11 @@ describe('the webview’s half of the parse', () => {
   });
 
   it('preserves command-start resets between forwarded Tool announcements', () => {
-    bridge.onPtyEvent('data', { id: 'pty-1', data: '\x1b]367;serve;{"port":6006}\x07\x1b]633;C\x07\x1b]367;serve;{"port":6007}\x07' });
+    bridge.onPtyEvent('data', { id: 'pty-1', data: '\x1b]367;serve;{"v":1,"port":6006}\x07\x1b]633;C\x07\x1b]367;serve;{"v":1,"port":6007}\x07' });
     expect(emitted<{ events: unknown[] }>('terminal:toolEvents')[0]?.events).toEqual([
-      { kind: 'toolAnnounce', announce: { port: 6006, name: null, key: null, dehydrate: false, persist: null } },
+      { kind: 'toolAnnounce', announce: { port: 6006, name: null, key: null, dehydrate: false } },
       { kind: 'semantic', event: { type: 'commandStart', source: 'osc633_boundaries' } },
-      { kind: 'toolAnnounce', announce: { port: 6007, name: null, key: null, dehydrate: false, persist: null } },
+      { kind: 'toolAnnounce', announce: { port: 6007, name: null, key: null, dehydrate: false } },
     ]);
   });
 
@@ -729,7 +729,7 @@ describe('the sidecar host', () => {
   let out: Array<{ event: string; data: unknown }>;
   /** Each PTY-manager call, with the Session's alert state as the call landed. */
   let calls: Array<{ op: string; args: unknown[]; state?: Pick<AlertState, 'status' | 'todo'> }>;
-  /** Run inside `mgr.spawn`, as `pty-core` reports a helper decision there. */
+  /** Run inside `mgr.spawn`, as `pty-core` reports an aux terminal decision there. */
   let duringSpawn: ((id: string) => void) | null;
 
   const stateOf = (id: unknown) => {
@@ -782,7 +782,7 @@ describe('the sidecar host', () => {
       options: { cols: 80, alert: { status: 'ALERT_RINGING', todo: true, notification: REPORT } },
     });
     // The reminder, never the ring; and `pty-core` never sees the alert.
-    expect(calls).toEqual([{ op: 'spawn', args: ['pty-1', { cols: 80 }], state: { status: 'WATCHING_DISABLED', todo: true } }]);
+    expect(calls).toEqual([{ op: 'spawn', args: ['pty-1', { cols: 80 }], state: { status: 'IDLE', todo: true } }]);
     // The window learns it the way it learns every change.
     expect(states('pty-1').at(-1)).toMatchObject({ todo: true, notification: REPORT });
   });
@@ -799,20 +799,20 @@ describe('the sidecar host', () => {
     ]);
   });
 
-  it('keeps a helper `pty-core` reports at its spawn inert', () => {
-    duringSpawn = (id) => host.alerts.setHelper(id, true);
-    host.handleCommand('pty:spawn', { id: 'helper-1', options: { helper: { parentId: 'pty-1' } } });
-    host.alerts.notifyFromProtocol('helper-1', REPORT);
-    expect(states('helper-1')).toEqual([]);
+  it('keeps an aux terminal `pty-core` reports at its spawn inert', () => {
+    duringSpawn = (id) => host.alerts.setAux(id, true);
+    host.handleCommand('pty:spawn', { id: 'aux-1', options: { aux: { parentId: 'pty-1' } } });
+    host.alerts.notifyFromProtocol('aux-1', REPORT);
+    expect(states('aux-1')).toEqual([]);
   });
 
   it('acknowledges human input before its write, and nothing else that is written', () => {
     host.alerts.notifyFromProtocol('pty-1', REPORT);
-    host.handleCommand('pty:input', { id: 'pty-1', data: '\x1b[I', paced: true });
+    host.handleCommand('pty:input', { id: 'pty-1', data: '\x1b[I' });
     host.handleCommand('pty:input', { id: 'pty-1', data: 'y', userInput: true });
     expect(calls).toEqual([
-      { op: 'write', args: ['pty-1', '\x1b[I', { paced: true }], state: { status: 'ALERT_RINGING', todo: false } },
-      { op: 'write', args: ['pty-1', 'y', undefined], state: { status: 'WATCHING_DISABLED', todo: false } },
+      { op: 'write', args: ['pty-1', '\x1b[I'], state: { status: 'ALERT_RINGING', todo: false } },
+      { op: 'write', args: ['pty-1', 'y'], state: { status: 'IDLE', todo: false } },
     ]);
   });
 
@@ -828,27 +828,22 @@ describe('the sidecar host', () => {
     host.handleCommand('pty:input', { id: 'pty-1', data: 'view /a\r', userInput: true });
     host.onPtyEvent('data', { id: 'pty-1', data: `\x1b]633;D;0\x07${start}${open('/typed')}` });
     host.handleCommand('pty:input', { id: 'pty-1', data: 'view /a\r', launch: true });
-    expect(calls.at(-1)).toMatchObject({ op: 'write', args: ['pty-1', 'view /a\r', undefined] });
+    expect(calls.at(-1)).toMatchObject({ op: 'write', args: ['pty-1', 'view /a\r'] });
     host.onPtyEvent('data', { id: 'pty-1', data: `\x1b]633;D;0\x07${start}${open('/launched')}` });
     host.onPtyEvent('data', { id: 'pty-1', data: `\x1b]633;D;0\x07${start}${open('/after')}` });
     expect(opens()).toEqual(['/launched']);
   });
 
-  it('lets a write start work: output after it makes the next report news', () => {
-    vi.useFakeTimers();
-    try {
-      host.alerts.notifyFromProtocol('pty-1', REPORT);
-      host.alerts.dismissAlert('pty-1');
-      host.handleCommand('pty:input', { id: 'pty-1', data: 'hi\r', paced: true });
-      for (let t = 0; t < 2_000; t += 100) {
-        vi.advanceTimersByTime(100);
-        host.onPtyEvent('data', { id: 'pty-1', data: 'frame' });
-      }
-      host.alerts.notifyFromProtocol('pty-1', REPORT);
-      expect(stateOf('pty-1').status).toBe('ALERT_RINGING');
-    } finally {
-      vi.useRealTimers();
-    }
+  it('retains a save offer only for the PTY generation that announced it', () => {
+    const id = 'pty-1';
+    const serve = serveSequence({ port: 8000, save: '/save' });
+    host.handleCommand('pty:input', { id, data: 'editor\r', launch: true });
+    host.onPtyEvent('data', { id, data: '\x1b]633;E;editor\x07\x1b]633;C\x07' + serve });
+    expect(host.getSaveEndpoint(id)).toEqual({ port: 8000, path: '/save' });
+    host.handleCommand('pty:spawn', { id });
+    expect(host.getSaveEndpoint(id)).toBeNull();
+    host.onPtyEvent('data', { id, data: serve });
+    expect(host.getSaveEndpoint(id)).toBeNull();
   });
 
   it('removes a killed Session\'s alert state', () => {
@@ -873,7 +868,7 @@ describe('the sidecar host', () => {
     expect(host.alerts.has('kept')).toBe(true);
     // A kill each, never the graceful stop: nothing owns these to stop them again.
     expect(calls.map((call) => [call.op, call.args])).toEqual([['kill', ['left-1']], ['kill', ['left-2']]]);
-    for (const line of out) expect(line.data).toMatchObject({ todo: false, notification: null, status: 'WATCHING_DISABLED' });
+    for (const line of out) expect(line.data).toMatchObject({ todo: false, notification: null, status: 'IDLE' });
 
     // The quit flush's kill is not a reap: its windows still own their PTYs.
     expect(host.handleCommand('pty:gracefulKill', { ids: ['kept'] })).toBe(false);
@@ -882,12 +877,12 @@ describe('the sidecar host', () => {
   it('answers a window collecting its PTYs with their state, behind the list', () => {
     host.alerts.notifyFromProtocol('pty-1', REPORT);
     host.alerts.toggleTodo('pty-2');
-    host.alerts.setHelper('helper-1', true);
-    host.alerts.onData('helper-1');
+    host.alerts.setAux('aux-1', true);
+    host.alerts.onData('aux-1');
     out = [];
 
-    host.handleCommand('pty:requestInit', { ids: ['pty-1', 'never-seen', 'helper-1'], forWindow: 'main', requestId: 'r1' });
-    expect(calls.map((call) => [call.op, call.args])).toEqual([['list', [['pty-1', 'never-seen', 'helper-1'], 'main', 'r1', undefined]]]);
+    host.handleCommand('pty:requestInit', { ids: ['pty-1', 'never-seen', 'aux-1'], forWindow: 'main', requestId: 'r1' });
+    expect(calls.map((call) => [call.op, call.args])).toEqual([['list', [['pty-1', 'never-seen', 'aux-1'], 'main', 'r1', undefined]]]);
     expect(out.map((line) => (line.data as { id: string }).id)).toEqual(['pty-1']);
 
     out = [];
@@ -896,7 +891,7 @@ describe('the sidecar host', () => {
   });
 
   it('answers an await to the window that parked it, by name', async () => {
-    command('ws-2', { op: 'await', awaitId: 'await-1', id: 'pty-1', until: 'quiet', timeoutMs: 600_000 });
+    command('ws-2', { op: 'await', awaitId: 'await-1', id: 'pty-1', until: 'rest', timeoutMs: 600_000 });
     host.alerts.notifyFromProtocol('pty-1', REPORT);
     await Promise.resolve();
     const [result] = out.filter((line) => line.event === 'alert:awaitResult').map((line) => line.data);
@@ -926,7 +921,7 @@ describe('the sidecar host', () => {
 
   it('ends the realms of windows that went away', () => {
     command('main', { op: 'engagement', state: { present: true, focusId: 'pty-a' } });
-    command('ws-2', { op: 'await', awaitId: 'await-ws2', id: 'pty-c', until: 'quiet', timeoutMs: 600_000 });
+    command('ws-2', { op: 'await', awaitId: 'await-ws2', id: 'pty-c', until: 'rest', timeoutMs: 600_000 });
     host.handleCommand('burrow:windows', { labels: ['main'] });
     expect(out.filter((line) => line.event === 'alert:awaitResult').map((line) => line.data)).toEqual([
       { awaitId: 'await-ws2', forWindow: 'ws-2', outcome: expect.objectContaining({ kind: 'cancelled' }) },
@@ -934,8 +929,7 @@ describe('the sidecar host', () => {
     expect(host.alerts.viewerIds()).toEqual(['main']);
   });
 
-  it('re-sends a window that asks to sync its own Sessions\' state, and both stores to it alone', () => {
-    command('main', { op: 'initializeWatchedCommands', names: ['npm test'] });
+  it('re-sends a window that asks to sync its own Sessions\' state, and the settings to it alone', () => {
     command('main', { op: 'initializeSettings', settings: {} });
     host.alerts.notifyFromProtocol('pty-1', REPORT);
     host.alerts.notifyFromProtocol('pty-2', REPORT);
@@ -943,7 +937,6 @@ describe('the sidecar host', () => {
     command('main', { op: 'sync', ids: ['pty-1'] });
     expect(out.map((line) => [line.event, (line.data as { id?: string; forWindow?: string }).id ?? (line.data as { forWindow?: string }).forWindow])).toEqual([
       ['alert:state', 'pty-1'],
-      ['alert:watchedCommands', 'main'],
       ['alert:settings', 'main'],
     ]);
   });
@@ -972,7 +965,7 @@ describe('the sidecar host', () => {
     for (const line of out) after.realm.onEvent(line.event, line.data);
 
     expect(after.seen.get('ringing')).toMatchObject({ status: 'ALERT_RINGING', todo: false });
-    expect(after.seen.get('flagged')).toMatchObject({ status: 'WATCHING_DISABLED', todo: true });
+    expect(after.seen.get('flagged')).toMatchObject({ status: 'IDLE', todo: true });
   });
 
   it('gives its Burrow the baked rendezvous, so only the network policy keeps a one-time link off', async () => {
@@ -1126,7 +1119,7 @@ describe('the sidecar host', () => {
   });
 
   it('leaves every other command to main.js', () => {
-    expect(host.handleCommand('pty:getCwd', { id: 'pty-1' })).toBe(false);
+    expect(host.handleCommand('pty:getCwds', { ids: ['pty-1'] })).toBe(false);
     expect(calls).toEqual([]);
   });
 });

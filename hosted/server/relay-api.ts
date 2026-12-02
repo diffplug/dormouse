@@ -12,6 +12,7 @@ import {
   MALFORMED_ASSERTION_ERROR,
   MALFORMED_BINDING_ERROR,
   MALFORMED_PASSKEY_QUERY_ERROR,
+  MAX_PASSKEYS_PER_ACCOUNT,
   MAX_PENDING_REAUTH_NONCES_PER_SESSION,
   MAX_PUSH_SEND_BODY_BYTES,
   MAX_REQUEST_BODY_BYTES,
@@ -89,8 +90,6 @@ import {
  * entitlement"). The self-host Relay keeps `MAX_ENROLLED_BURROWS`.
  */
 export const MAX_BURROWS_PER_ACCOUNT = 1000;
-/** Passkeys one account may hold; a full account is refused, never evicted (rationale). */
-export const MAX_PASSKEYS_PER_ACCOUNT = 32;
 /** Live sign-in sessions one account may hold, its own oldest evicted (rationale). */
 export const MAX_SESSIONS_PER_ACCOUNT = 32;
 /** One live registration challenge per live setup token of the same Burrow (rationale). */
@@ -103,7 +102,7 @@ export const MAX_SETUP_CHALLENGES_PER_BURROW = MAX_TOKENS_PER_BURROW;
 const DEVICE_CODE_EXPIRY_BYTES = 4;
 
 /** A table a caller grows, capped per `owner` value. */
-export interface Capped {
+interface Capped {
   table: string;
   pk: string;
   owner: string;
@@ -210,8 +209,9 @@ export function relayApiRoutes(app: Hono<{ Bindings: RelayEnv }>) {
     return database(c, async (db) => {
       const {
         rows: [minter],
-      } = await db.query<OwnerRow & { burrowId: string; credentialIds: string[] }>(
-        `SELECT t."burrowId", b."userId", ${OWNER_COLUMNS},
+      } = await db.query<OwnerRow & { burrowId: string; credentialIds: string[]; email: string | null }>(
+        // Only a verified address: a provider-only account's email is pgstencil's placeholder.
+        `SELECT t."burrowId", b."userId", CASE WHEN u."emailVerified" IS TRUE THEN u.email END AS email, ${OWNER_COLUMNS},
           ARRAY(
             SELECT p."credentialId" FROM dormouse_relay_passkeys p
             WHERE p."userId" = b."userId" ORDER BY p."createdAt", p."credentialId"
@@ -236,6 +236,7 @@ export function relayApiRoutes(app: Hono<{ Bindings: RelayEnv }>) {
         rpId: rpIdOf(c.env),
         accountId: minter.userId,
         existingCredentialIds: minter.credentialIds,
+        ...(minter.email ? { accountEmail: minter.email } : {}),
       };
       return c.json(res);
     });

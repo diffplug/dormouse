@@ -1,3 +1,4 @@
+import type { SendInputEvent } from '../input-events.js';
 import type {
   Command as StricliCommand,
   CommandContext,
@@ -5,7 +6,7 @@ import type {
 } from '@stricli/core';
 import type { BrowserAutomationProvider, BrowserBinding, SurfaceRenderMode } from 'dor-lib-common/browser-providers';
 import type { BrowserViewportSetting } from 'dor-lib-common/browser-viewports';
-import type { FileFormat } from 'dor-tools-builtin/file-viewer-format';
+import type { FileFormat } from '@dor-tools/suite/file-viewer-format';
 
 export type { BrowserAutomationProvider, BrowserBinding, SurfaceRenderMode };
 
@@ -89,6 +90,11 @@ export interface Surface {
   /** At least one `dor await` is parked on this Surface. Never persisted — a
    *  wait cannot outlive the process blocking on it. */
   awaited: boolean;
+  /** The Session's program status (`docs/specs/alert.md` → Program status):
+   *  what its program reports over `OSC 7501`, or `working` inferred from
+   *  `OSC 9;4` progress or a known agent's output; `null` with none of those,
+   *  and on browser Surfaces. An older host omits it, which reads as `null`. */
+  program: SurfaceProgram | null;
   /** The Workspace's preview slot (`dor open --preview`); omitted otherwise. */
   preview?: boolean;
   /** A named Tool's declared identity; omitted on other Surfaces and on an
@@ -106,11 +112,27 @@ export interface Surface {
   workspaceId?: string;
 }
 
-/** The `dormouse.yml` that declared a Tool (`docs/specs/dor-tool.md` ->
- *  Persistence and hosts). An object so later fields can join `file`. */
+/** A Surface's program status as `dor list` shows it: the one state the host
+ *  projects from the Session's records, the kind when `blocked`, and the
+ *  percentage when `working` and one was given. */
+export interface SurfaceProgram {
+  state: 'blocked' | 'error' | 'done' | 'working';
+  kind: 'permission' | 'question' | 'auth' | null;
+  progress: number | null;
+}
+
+/** The `dormouse.yml` that declared a Tool, and for an imported user Tool the
+ *  user file that imports it. */
 export interface ToolOrigin {
-  /** Absolute path of the declaring file, as the host's lookup answered it. */
+  /** Absolute path of the declaring file, as the host's lookup answered it:
+   *  for an import, the imported file. */
   file: string;
+  /** An import's name in `file`, present only when it differs from the
+   *  Tool's own name. */
+  entry?: string;
+  /** Absolute path of the user `dormouse.yml` whose entry imports it; only
+   *  an import has one. */
+  importedBy?: string;
 }
 
 /** A row of a cross-Workspace listing (`dor list --all`): every row says which
@@ -126,6 +148,12 @@ export type ListScope = 'workspace' | 'all';
  *  ownership (`docs/specs/dor-cli.md` → "Handle Model"). */
 export interface WorkspaceScopedRequest {
   workspace?: string;
+}
+
+/** A Surface-producing request's `--focus`, always sent: only the webview's
+ *  own requests omit it (`docs/specs/dor-cli.md` → "Focus intent"). */
+export interface FocusIntentRequest {
+  focus: boolean;
 }
 
 /** The parsed `--workspace <ref>` flag behind it (`workspaceFlag` in
@@ -209,7 +237,7 @@ export interface SwitchWorkspaceRequest {
   workspace: string;
 }
 
-/** Move a Workspace: to another Window (`toWindow`, a label or `new` for a
+/** Move a Workspace: to another Window (`toWindow`, `window:<label>` or `new` for a
  *  torn-out one), to a strip position (`index`, 0-based), or both. */
 export interface MoveWorkspaceRequest {
   workspace: string;
@@ -241,7 +269,7 @@ export type ReopenResponse = { status: 'reopened' } & (
   | { kind: 'window' }
 );
 
-export interface SplitSurfaceRequest extends WorkspaceScopedRequest {
+export interface SplitSurfaceRequest extends WorkspaceScopedRequest, FocusIntentRequest {
   /** The invoking directory, where the new Session starts; `surface` is placement only. */
   cwd?: string;
   /** Raw argv for the initial command; the host quotes it for the target shell. */
@@ -249,14 +277,17 @@ export interface SplitSurfaceRequest extends WorkspaceScopedRequest {
   direction: SplitDirection;
   minimized: boolean;
   surface?: string;
-  /** Leave focus on the caller instead of moving it to the new surface. The CLI
-   *  sets it for every split except a bare `dor split` (no `--`, no command): a
-   *  `--` tail (`dor split -- <command>` or an empty `dor split --`) and an
-   *  initial command both leave focus put. The host honors it as sent. */
-  focusNeutral: boolean;
 }
 
+/** What the reply can prove about the launched command, independent of the
+ * Surface's creation/reuse `status`. `ended` observes the command ending, not a
+ * successful exit or service readiness; for `superseded`, it means the replaced
+ * request is settled. JSON output spells it `command_state`. */
+export type CommandState = 'unconfirmed' | 'running' | 'awaiting_approval' | 'queued' | 'ended';
+
 export interface SplitSurfaceResponse {
+  /** Split never waits for an initial command to start. */
+  commandState: 'unconfirmed';
   status: 'created';
   surfaceId: string;
   direction: ResolvedSplitDirection;
@@ -264,7 +295,7 @@ export interface SplitSurfaceResponse {
   command?: string;
 }
 
-export interface EnsureSurfaceRequest extends WorkspaceScopedRequest {
+export interface EnsureSurfaceRequest extends WorkspaceScopedRequest, FocusIntentRequest {
   /** Raw argv for the command; the host quotes it for the target shell. */
   command: string[];
   minimized: boolean;
@@ -276,6 +307,8 @@ export interface EnsureSurfaceRequest extends WorkspaceScopedRequest {
 }
 
 export interface EnsureSurfaceResponse {
+  /** ensure runs no approval gate. */
+  commandState: Exclude<CommandState, 'awaiting_approval'>;
   status: 'created' | 'existing' | 'restarted';
   surfaceId: string;
   command: string;
@@ -291,7 +324,7 @@ export interface EnsureSurfaceResponse {
  * file, so a caller cannot hand the host a command while claiming the file
  * authorized it (`docs/specs/dor-tool.md` -> Trust).
  */
-export interface ToolSurfaceRequest extends WorkspaceScopedRequest {
+export interface ToolSurfaceRequest extends WorkspaceScopedRequest, FocusIntentRequest {
   /** Local-file dispatch (`dor open`). */
   file?: string;
   tool?: string;
@@ -313,6 +346,7 @@ export interface ToolSurfaceRequest extends WorkspaceScopedRequest {
 }
 
 export interface ToolSurfaceResponse {
+  commandState: CommandState;
   /**
    * `existing` is a key match on a live tool: the redundant spawn never
    * started. `adopted` is a key match on a Tool the host had stopped — reaped
@@ -425,8 +459,7 @@ export interface OpenHandlersResponse {
 
 export interface SendSurfaceRequest extends WorkspaceScopedRequest {
   surface: string;
-  input: string;
-  inputCount: number;
+  events: SendInputEvent[];
 }
 
 export interface SendSurfaceResponse {
@@ -449,10 +482,12 @@ export interface ReadSurfaceResponse {
 
 /** How much evidence of completion a `dor await` caller will accept
  *  (`docs/specs/alert.md` → Await). */
-export type AwaitUntil = 'quiet' | 'exit';
+export type AwaitUntil = 'rest' | 'exit';
 
-/** Why a resolved await stopped waiting. */
-export type AwaitCause = 'quiet' | 'exit' | 'bell' | 'idle';
+/** Why a resolved await stopped waiting: a program-status record's state
+ *  (`blocked`, `done`, `error`), work stopping or never starting (`idle`), the
+ *  foreground command exiting (`exit`), or a notification (`bell`). */
+export type AwaitCause = 'blocked' | 'done' | 'error' | 'idle' | 'exit' | 'bell';
 
 /** How an await ended. `cancelled` never reaches a client: it only happens once
  *  the client is already gone, and nothing it responds with could be delivered. */
@@ -503,7 +538,8 @@ export interface MoveSurfaceResponse {
   workspaceId: string;
 }
 
-export interface IframeSurfaceRequest extends WorkspaceScopedRequest {
+/** `surface.iframe`'s, and `surface.webview`'s. */
+export interface IframeSurfaceRequest extends WorkspaceScopedRequest, FocusIntentRequest {
   minimized: boolean;
   surface?: string;
   url: string;
@@ -534,7 +570,7 @@ export interface ResolveOpenTargetResponse {
  *  handle, or a managed `--key`, which only the answering Workspace can
  *  namespace (`docs/specs/dor-browser.md` → Managed identity). Never both — a
  *  key names no Surface, and a Surface's session was minted long ago. */
-export type ResolveBrowserRequest = WorkspaceScopedRequest & { provider: BrowserAutomationProvider } & (
+export type ResolveBrowserRequest = WorkspaceScopedRequest & { provider: BrowserAutomationProvider; from?: string } & (
   | {
     /** A Surface handle (surface:N, surface:self, surface:focused,
      *  title:<title>) naming the browser Surface to drive. */
@@ -567,7 +603,8 @@ export interface ResolveBrowserResponse {
 
 /** After a browser command succeeds: open or reuse the Surface bound to its
  *  session. The binding fields are what the command ran with. */
-export interface BrowserSurfaceRequest extends WorkspaceScopedRequest {
+export interface BrowserSurfaceRequest extends WorkspaceScopedRequest, FocusIntentRequest {
+  from?: string;
   provider: BrowserAutomationProvider;
   /** Managed workspace-scoped key; absent when attaching via raw --session. */
   key?: string;
@@ -642,6 +679,7 @@ export interface ControlClient {
   moveSurface(request: MoveSurfaceRequest): Promise<MoveSurfaceResponse>;
   killSurface(request: KillSurfaceRequest): Promise<KillSurfaceResponse>;
   iframeSurface(request: IframeSurfaceRequest): Promise<IframeSurfaceResponse>;
+  webviewSurface(request: IframeSurfaceRequest): Promise<IframeSurfaceResponse>;
   resolveOpenTarget(request: ResolveOpenTargetRequest): Promise<ResolveOpenTargetResponse>;
   listWorkspaces(request: ListWorkspacesRequest): Promise<ListWorkspacesResponse>;
   newWorkspace(request: NewWorkspaceRequest): Promise<WorkspaceMutationResponse>;
@@ -711,9 +749,11 @@ export interface CliHost {
   loadBuiltinViewers(): Promise<BuiltinViewers>;
   versionMetadata: VersionMetadata;
   skillMarkdown: string;
+  /** `dor skill <topic>`'s documents, by topic. */
+  skillTopics: Readonly<Record<string, string>>;
 }
 
-/** `dor-tools-builtin/runtime`: each entry starts its viewer and answers its
+/** `@dor-tools/suite/runtime`: each entry starts its viewer and answers its
  * announcement. The package exports that entry as types only, so a value
  * import fails dor's build; `loadBuiltinViewers` imports the staged
  * `builtin/runtime.js` beside `dor.js` instead. */
@@ -752,11 +792,14 @@ export interface DorCommandContext extends CommandContext {
   readonly process: StricliProcess;
   readonly options: CliOptions;
   /** The raw argv after the command name, as `cli-core.ts` saw it before stricli
-   *  parsed it. stricli consumes `--` and leaves no trace in the parsed
-   *  positionals, so this is the only way a command can tell `dor split --`
-   *  (empty tail) from a bare `dor split`, or a named `dor tool` from an
-   *  anonymous one. */
+   *  parsed it. stricli consumes `--` and groups repeated flags by name, so this
+   *  is the only way a command can tell a named `dor tool` from an anonymous
+   *  one, or keep `dor send`'s `--text` and `--key` events in argv order. */
   readonly commandArgs: readonly string[];
+  /** Records the failure `--json` prints. A failure stricli reports (a returned
+   *  or thrown error, a parse error) is recorded already; a command that exits
+   *  nonzero without one (`dor await`, a picker cancel) reports its own. */
+  readonly reportFailure: (failure: import('./errors.js').CliFailure) => void;
 }
 
 export interface Command {
@@ -764,7 +807,7 @@ export interface Command {
   command: StricliCommand<DorCommandContext>;
   helpPatches?: readonly HelpPatch[];
   /** Argv validation that must run *before* stricli parses (e.g. the `--` command
-   *  tail in `dor ensure`, or `dor send`'s input-flag ordering). Defined next to
+   *  tail in `dor ensure`, or `dor send`'s removed `--raw`). Defined next to
    *  the command's flags so the check and the flag list can't drift apart; `cli-core.ts`
    *  dispatches it generically. Receives argv with the command name already
    *  stripped, and is skipped for help invocations. */

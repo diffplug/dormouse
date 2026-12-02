@@ -34,18 +34,20 @@ flowchart TD
   T{session token?}
   T -- no --> U{prior passkey use?}
   U -- no --> G["setup({ setupToken }), which signs in"]
-  U -- yes --> I[signin]
+  U -- yes --> B[POST /api/setup/begin]
+  B -- "code's account holds none of this browser's passkeys" --> G
+  B -- holds one --> I[signin]
   I -- 404 --> G
   I -- ok --> R[POST /api/setup/retire]
   T -- yes --> R
   R -- session expired --> U
-  R & I & G -- fails --> X[abort]
+  R & B & I & G -- fails --> X[abort]
   R --> P[pair]
   G --> P
   P -- approved --> C[connect]
 ```
 
-**A phone registering nothing spends its code at `POST /api/setup/retire`**, preventing later registration with a photographed QR. **An expired Relay session returns to sign-in with its code**, unspent by the session gate. **Only a sign-in refused 404 falls back to registering** (rationale). Pairing follows [remote-security-model.md](./remote-security-model.md) → Pairing, and **the two digits appear before the outcome and remain until it arrives**. **Must close the relay socket on cancellation and suppress ceremony failures, including rejections**, except expired sessions and unavailable passkeys still return to sign-in. (rationale) **A refused token is reported, never folded away**: `SETUP_TOKEN_INVALID_ERROR` becomes `SetupTokenInvalidError`, whose recovery is a new code on the computer.
+**A phone registering nothing spends its code at `POST /api/setup/retire`**, preventing later registration with a photographed QR. **An expired Relay session returns to sign-in with its code**, unspent by the session gate. **A returning browser registers when `setupBegin`'s `existingCredentialIds` hold none of its passkeys** (a second Hosted account's code). **Otherwise only a sign-in refused 404 falls back to registering** (rationale). **A retire refused for a code `setupBegin` accepts under another account is `SetupCodeOtherAccountError`**: sign out, not a new code. Pairing follows [remote-security-model.md](./remote-security-model.md) → Pairing, and **the two digits appear before the outcome and remain until it arrives**. **Must close the relay socket on cancellation and suppress ceremony failures, including rejections**, except expired sessions and unavailable passkeys still return to sign-in. (rationale) **A refused token is reported, never folded away**: `SETUP_TOKEN_INVALID_ERROR` becomes `SetupTokenInvalidError`, whose recovery is a new code on the computer.
 
 **Runtimes are gated, not degraded**: `probeNoiseSupport` runs before sign-in, setup, pairing, or connection; `false` renders a fixed upgrade requirement instead.
 
@@ -84,12 +86,12 @@ Pocket ships a web app manifest and a service worker: installable to a home scre
 
 **Must request iOS push permission from a user gesture in a Home Screen web app.** Pocket declares `display: standalone`; installation is manual.
 
-**The worker is built, not copied.** It decrypts sealed pushes ([remote-security-model.md](./remote-security-model.md) -> Push sealing), so it imports the shared crypto, the IndexedDB records, and `boundedPushText` rather than mirroring them. It is one classic IIFE at the stable, unhashed `/sw.js`, registered with `scope: '/'` and **no `type: 'module'`**. **A worker that is not one classic self-contained script fails the build**: `lib/scripts/assert-pocket-worker.mjs` runs last in `build:pocket`, which root `pnpm build` runs (rationale).
+**The worker is built, not copied.** It decrypts sealed pushes ([remote-security-model.md](./remote-security-model.md) -> Push sealing), so it imports the shared crypto, the IndexedDB records, and `boundedPushText` rather than mirroring them. It is one classic IIFE at the stable, unhashed `/sw.js`, registered with `scope: '/'` and **no `type: 'module'`**, plus `?safari` from a page on iOS or iPadOS, which the worker cannot tell from a Mac (`docs/specs/dor-browser.md` -> "Push to phone"). **A worker that is not one classic self-contained script fails the build**: `lib/scripts/assert-pocket-worker.mjs` runs last in `build:pocket`, which root `pnpm build` runs (rationale).
 
 - **The worker caches nothing and registers no `fetch` handler** (rationale). It handles `push`, `notificationclick`, and `install`/`activate` to take over immediately (`skipWaiting` + `clients.claim`) — nothing else.
 - **Every delivery ends in a notification.** `userVisibleOnly: true` promises it (rationale), so a push with no payload, an unknown `burrowId`, a `pairing-required` record, a failed decrypt, or malformed plaintext shows the generic content-free notice rather than returning early. What does decrypt is re-validated and re-bounded here ([alert.md](./alert.md) -> Push notifications owns the rule).
 - **Registration is best-effort and never awaited**: a failure warns and boot continues (rationale) — ordinary without support and on an insecure origin, since service workers need a secure context.
-- **Must focus an existing app window on notification click, preserving its screen, or open `/` if none exists.** Pushes carry no Pane navigation target.
+- **Must focus an existing app window on notification click, preserving its screen, or open `/` if none exists.** Pushes carry no Pane navigation target; a pushed page opens itself instead (`docs/specs/dor-browser.md` -> "Push to phone").
 
 **The installed app is a separate storage partition from the browser tab** — iOS Safari and a Home Screen web app share no cookies, `localStorage`, or IndexedDB — so the install mints its own per-Burrow statics, signs in once on its own, and is a *different Client*, **needing its own pairing approval on each Burrow**. (rationale) **The two cannot be merged**, so Pocket's pairing label, from `PAIRING_DEVICE_LABELS`, names the mode for the laptop's approval modal and Alarm settings.
 
@@ -202,7 +204,7 @@ A framed page (`docs/specs/remote-api.md` -> "Frames") runs at a frame origin: a
 - **Must serve one frame's grant through a bootstrap port**: whatever arrives there may be the page's own, and so asks only for what that page could fetch.
 - **The worker stands in for the `Origin` and `Referer` the browser adds past it**, naming the frame origin on a write. **Must refuse a top-level page and a write naming another site as its referrer**, neither of which a frame makes. **A form with no referrer must pass with `Origin: null`**, as a browser sends it: a page's `no-referrer` policy is its own, and it is vouched for by nothing.
 - **Must keep the worker stateless**: it is stopped at will, so it finds the bootstrap page again for each request.
-- **Never count on a framed page's own browser storage surviving a relaunch** (rationale); a built-in Tool keeps none (`docs/specs/dor-tools-builtin.md` -> "Editing files").
+- **Never count on a framed page's own browser storage surviving a relaunch** (rationale); a built-in Tool keeps none (`docs/specs/dor-tools-suite.md` -> "Editing files").
 - **The page's `WebSocket` is shimmed by a tunneled grant alone, ahead of the page's own scripts**, since no worker sees a socket: a same-origin one goes as a message to the controlling worker, and any other stays native. **A shimmed socket must take a send's bytes at the call, keep its close behind them, and close when its page goes away**, since nothing else tells the session.
 
 **The frame origins sit on a registrable domain of their own, `HOSTED_FRAME_DOMAIN`**, so a framed page cannot set a cookie on `dormouse.sh`. They share that domain with one another until it is on the Public Suffix List (`docs/specs/security.md` -> "Known gaps").
@@ -214,7 +216,7 @@ A framed page (`docs/specs/remote-api.md` -> "Frames") runs at a frame origin: a
 - **Must sandbox a framed page as a local pane's, and its bootstrap page no less**, so it cannot navigate Pocket away, itself or through the sibling it can script.
 - **Must keep a separate `frameOriginFor` salt per tab, in `sessionStorage`**, since a worker cannot tell whose page asked and two tabs sharing an origin would serve each other's requests; a reload keeps it, a browser's Duplicate Tab copies it, and losing it only moves frames to new origins. The one-time page holds its salt in memory alone.
 - **Must attach no terminal while a browser shows**, so a Tool on the phone holds no pane's size.
-- **Must keep up to `MAX_FRAMES_PER_SESSION` frames loaded**, dropping the oldest with no unsaved edits.
+- **Must keep up to `MAX_FRAMES_PER_SESSION` frames loaded**, dropping the oldest whose directory entry is not `dirty`.
 - **A page's new-window request must load in place on its own page, and open anywhere else only on a tap**, `noopener`, over `http:` and `https:` alone, since the page chose the URL.
 
 Source of truth: `frameOriginFor` in `remote-lib-common/src/remote/frame-origin.ts`, `installFrameWorker` in `lib/src/remote/frame-origin/worker.ts`, `lib/src/remote/frame-origin/bootstrap.ts`, `serveFrame` in `lib/src/remote/frame-origin/frame-bridge.ts`, `tunnelSocketShim` in `lib/src/host/iframe-proxy-rewrite.ts`, `lib/vite.frame-origin.config.ts`, `scripts/frame-origin-check/serve.mjs` (the check a real phone runs).

@@ -8,7 +8,9 @@
 
 A touched idle shell is never reopenable, even at lower fidelity: replaying scrollback into a fresh shell looks like the old one while its exports, history, and jobs are gone.
 
-`builtin:code` is the same editor as `builtin:file` but the design's table names only the latter, so it confirms until the table says otherwise. A built-in whose command has ended has left a shell the user may have typed into, which the record would not bring back.
+A Tool closes without asking on the reaping contract, never on a clean report: a Tool that reports clean can still hold what no args restore, and only the Tool knows (`dor-tool.rationale.md` → Reaping, decided 2026-10-03). Keying the row on the contract rather than on built-in names (2026-11-30) lets a modified built-in run as a user Tool behave as the bundled one; `builtin:code`, which had confirmed only because the first table named `builtin:file` alone, follows the same rule. A Tool whose command has ended has left a shell the user may have typed into, which the record would not bring back.
+
+A Tool that took over its caller's shell confirms for the reason Reaping excludes it: its PTY is the user's own shell, and closing it ends that shell's history, exports, and jobs, while Reopen starts a fresh one. Before 2026-11-30 a clean taken-over `builtin:file` closed without asking.
 
 ## Workspaces and windows
 
@@ -16,4 +18,4 @@ The ids are remapped when a window reopens, not when it closes: reserving a whol
 
 ## Labs: No-confirm delayed kill
 
-A countdown removes its entry from the undo list before a Workspace's asynchronous close finishes. Treating that absence as completion let quit move on to recovery capture and persistence while the Workspace was still closing; a helper's refusal could even restore it after teardown started. Finalization therefore remains tracked separately, and an overlapping teardown upgrades its context before awaiting it (regression reproduced with deferred close completion, 2026-11). A Workspace-scoped drain does not take responsibility for another Workspace's close.
+A countdown removes its entry from the undo list before a Workspace's asynchronous close finishes. Treating that absence as completion let quit move on to recovery capture and persistence while the Workspace was still closing; an aux terminal's refusal could even restore it after teardown started. Finalization therefore remains tracked separately, and an overlapping teardown upgrades its context before awaiting it (regression reproduced with deferred close completion, 2026-11). A Workspace-scoped drain does not take responsibility for another Workspace's close.

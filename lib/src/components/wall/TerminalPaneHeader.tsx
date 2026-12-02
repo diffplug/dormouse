@@ -1,4 +1,4 @@
-import { isHelperSession } from '../../lib/terminal-store';
+import { isAuxSession } from '../../lib/terminal-store';
 import { useContext, useMemo, useRef, useSyncExternalStore } from 'react';
 import { clsx } from 'clsx';
 import {
@@ -8,6 +8,8 @@ import {
 import { ToolDirtyIndicator, useToolDirty } from '../ToolDirtyIndicator';
 import { HeaderActionButton } from '../HeaderActionButton';
 import { paneHeader, PREVIEW_LABEL_CLASS } from '../design';
+import { ProgramStatusSlot } from '../ProgramStatusSlot';
+import { blockedRecord, hasErrorRecord } from '../../lib/program-status';
 import { isPreviewSlotParams, isToolParams, toolFace } from './browser-surface';
 import { usePreviewKeep } from './preview-keep';
 import { SessionTodoPill } from './SessionTodoPill';
@@ -31,7 +33,6 @@ import {
   subscribeToTerminalPaneState,
 } from '../../lib/terminal-registry';
 import {
-  buildAppTitleResolver,
   createTerminalPaneState,
   COMMAND_FAIL_GLYPH,
   deriveHeader,
@@ -83,13 +84,9 @@ export function TerminalPaneHeader({ id, title, params, terminalContext = false 
   const actions = useContext(WallActionsContext);
   const activity = activityStates.get(id) ?? DEFAULT_ACTIVITY_STATE;
   const paneState = terminalStates.get(id) ?? createTerminalPaneState();
-  const allPaneStates = useMemo(() => [...terminalStates].filter(([surfaceId]) => !isHelperSession(surfaceId)).map(([, state]) => state), [terminalStates]);
+  const allPaneStates = useMemo(() => [...terminalStates].filter(([surfaceId]) => !isAuxSession(surfaceId)).map(([, state]) => state), [terminalStates]);
   const visiblePaneStates = allPaneStates.length > 0 ? allPaneStates : [paneState];
-  const appTitleForPane = useMemo(
-    () => buildAppTitleResolver(terminalStates, activityStates),
-    [terminalStates, activityStates],
-  );
-  const derivedHeader = deriveHeader(paneState, visiblePaneStates, { appTitleForPane });
+  const derivedHeader = deriveHeader(paneState, visiblePaneStates);
   const displayTitle = resolveDisplayPrimary(derivedHeader.primary, title);
   // The failure glyph rides at the end of the title string (so tabs/OS titles
   // carry it too). `lastCommandFailed` tells us authoritatively that it's there,
@@ -111,6 +108,9 @@ export function TerminalPaneHeader({ id, title, params, terminalContext = false 
   }, holding);
   const retargeted = held.generation !== generation ? toolSemanticName(params, paneState.titleCandidates.user?.title) : null;
   const label = retargeted !== null ? { primary: retargeted, secondary: null, failed: false } : held.label;
+  const blocked = activity.phase === 'blocked' ? blockedRecord(activity.records) : null;
+  const failed = label.failed || hasErrorRecord(activity.records);
+  const secondary = blocked?.msg ?? label.secondary;
   const inOverride = mouseOverride !== 'off';
   const mouseIconTooltip: string | null = mouseOverride === 'permanent'
     ? "You're overriding the TUI's mouse capture. Click to restore."
@@ -147,27 +147,33 @@ export function TerminalPaneHeader({ id, title, params, terminalContext = false 
       {terminalContext && <TerminalContextButton surfaceId={id} />}
       {!tiny && <ToolNavigationButtons id={id} params={params} />}
       {breakable && !tiny && <BreakToolButton surfaceId={id} />}
-      <div className="flex flex-1 min-w-0 items-center gap-1.5 overflow-hidden">
+      {/* Clipped across only: the blocked mark is taller than a line of text. */}
+      <div className="flex flex-1 min-w-0 items-center gap-1.5 overflow-x-clip">
         {rename.renaming ? rename.editor(label.primary) : (
           // A preview's label is drag area, not a rename: its double-click
           // keeps the slot (`docs/specs/layout.md` -> Pane header).
           <span
             data-pane-title-for={id}
-            className={clsx('inline-flex max-w-full min-w-0 shrink items-baseline overflow-hidden font-medium text-inherit', !preview && 'cursor-text decoration-current/50 underline-offset-2 hover:underline')}
+            className={clsx('inline-flex max-w-full min-w-0 shrink items-baseline overflow-x-clip font-medium text-inherit', !preview && 'cursor-text decoration-current/50 underline-offset-2 hover:underline')}
             onMouseDown={preview ? undefined : (e) => e.stopPropagation()}
             onClick={preview ? undefined : (e) => { e.stopPropagation(); actions.onStartRename(id); }}
             title={preview ? 'Preview' : undefined}
           >
-            <span className={clsx('min-w-0 shrink truncate', preview && PREVIEW_LABEL_CLASS)}>{label.primary}</span>
-            {label.failed && (
-              <span className="ml-1 shrink-0 text-error" aria-label="last command failed">{COMMAND_FAIL_GLYPH}</span>
-            )}
-            {label.secondary && (
-              <span className="ml-1 min-w-0 shrink truncate opacity-70">{label.secondary}</span>
+            {/* The title and its marks never shrink while the secondary label can,
+                which a long blocked message would otherwise share with the title. */}
+            <span className="inline-flex max-w-full shrink-0 items-baseline">
+              <span className={clsx('min-w-0 shrink truncate', preview && PREVIEW_LABEL_CLASS)}>{label.primary}</span>
+              <ProgramStatusSlot phase={activity.phase} kind={blocked?.kind} className="ml-1 self-center" />
+              {failed && (
+                <span className="ml-1 shrink-0 text-error" aria-label="last command failed">{COMMAND_FAIL_GLYPH}</span>
+              )}
+            </span>
+            {secondary && (
+              <span className="ml-1 min-w-0 shrink truncate opacity-70">{secondary}</span>
             )}
           </span>
         )}
-        <SessionTodoPill id={id} activity={activity} shown={compactOrWider} />
+        <SessionTodoPill id={id} activity={activity} shown={compactOrWider} blocked={activity.phase === 'blocked'} />
       </div>
       {!rename.renaming && (
         <>

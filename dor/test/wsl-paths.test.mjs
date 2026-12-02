@@ -37,7 +37,7 @@ function wslCall(stdout = '') {
     argsSeen,
     options: {
       env: { PWD: process.cwd(), WSL_DISTRO_NAME: 'Ubuntu' },
-      client: { resolveBrowser: async () => ({ binding: { session: 'dormouse.1.default' } }), browserSurface: async () => ({}) },
+      client: { resolveBrowser: async () => ({ binding: { session: 'dormouse_1_default' } }), browserSurface: async () => ({}) },
       execAgentBrowser: exec,
       execPlaywright: exec,
     },

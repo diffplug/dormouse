@@ -1,6 +1,7 @@
 import { getToolDirty, resetToolDirty } from '../tool-dirty-store';
 import { getToolAnnounce, resetToolAnnounces } from '../tool-announce-store';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { TOOL_SAVE_TIMEOUT_MS } from './tool-types';
 import { openPortRequestTimeoutMs, SURFACE_ID_RESERVE_WAIT_MS, TERMINAL_CONTEXT_CHILD_TIMEOUT_MS, TERMINAL_CONTEXT_TIMEOUT_MS, type PlatformAdapter } from './types';
 import { hostShown, setHostShown } from '../host-shown';
 import { registry, type TerminalEntry } from '../terminal-store';
@@ -196,16 +197,16 @@ describe('VSCodeAdapter PTY exit handling', () => {
     const states: unknown[] = [];
     adapter.onAlertState((detail) => void states.push(detail));
 
-    const handle = adapter.alertAwait('pane-1', { until: 'quiet', timeoutMs: 600_000 });
+    const handle = adapter.alertAwait('pane-1', { until: 'rest', timeoutMs: 600_000 });
     const [request] = postMessage.mock.calls[0] as [{ type: string; command: { op: string; awaitId: string } }];
-    expect(request).toMatchObject({ type: 'alert:command', command: { op: 'await', id: 'pane-1', until: 'quiet' } });
+    expect(request).toMatchObject({ type: 'alert:command', command: { op: 'await', id: 'pane-1', until: 'rest' } });
 
     windowTarget.dispatchEvent(hostMessage({
       type: 'alert:awaitResult',
       awaitId: request.command.awaitId,
-      outcome: { kind: 'resolved', cause: 'quiet', waitedMs: 12_345 },
+      outcome: { kind: 'resolved', cause: 'done', waitedMs: 12_345 },
     }));
-    expect(await handle.promise).toEqual({ kind: 'resolved', cause: 'quiet', waitedMs: 12_345 });
+    expect(await handle.promise).toEqual({ kind: 'resolved', cause: 'done', waitedMs: 12_345 });
 
     // Handed over without the envelope: neither the type nor the host token.
     windowTarget.dispatchEvent(hostMessage({ type: 'alert:state', id: 'pane-1', status: 'ALERT_RINGING', todo: true }));
@@ -240,9 +241,9 @@ describe('VSCodeAdapter PTY exit handling', () => {
     // In stream order: a start retires the run before it, and a report later
     // in the same batch belongs to the new run.
     windowTarget.dispatchEvent(hostMessage({ type: 'terminal:toolEvents', id: 'tool-1', events: [
-      { kind: 'toolAnnounce', announce: { port: 6005, name: null, key: null, dehydrate: false, persist: null } },
+      { kind: 'toolAnnounce', announce: { port: 6005, name: null, key: null, dehydrate: false } },
       { kind: 'semantic', event: { type: 'commandStart', source: 'osc633_boundaries' } },
-      { kind: 'toolAnnounce', announce: { port: 6006, name: null, key: null, dehydrate: false, persist: null } },
+      { kind: 'toolAnnounce', announce: { port: 6006, name: null, key: null, dehydrate: false } },
     ] }));
     expect(getToolAnnounce('tool-1')?.port).toBe(6006);
     windowTarget.dispatchEvent(hostMessage({ type: 'terminal:toolEvents', id: 'tool-1', events: [
@@ -250,12 +251,12 @@ describe('VSCodeAdapter PTY exit handling', () => {
     ] }));
     expect(getToolAnnounce('tool-1')).toBeNull();
     const repliesBeforeReplay = postMessage.mock.calls.length;
-    windowTarget.dispatchEvent(hostMessage({ type: 'pty:replay', id: 'tool-1', data: '\x1b]367;serve;{"port":6007}\x1b\\' }));
+    windowTarget.dispatchEvent(hostMessage({ type: 'pty:replay', id: 'tool-1', data: '\x1b]367;serve;{"v":1,"port":6007}\x1b\\' }));
     expect(getToolAnnounce('tool-1')?.port).toBe(6007);
     expect(postMessage.mock.calls).toHaveLength(repliesBeforeReplay);
     windowTarget.dispatchEvent(hostMessage({ type: 'pty:replay', id: 'tool-1', data: '\x1b]633;C\x07' }));
     expect(getToolAnnounce('tool-1')).toBeNull();
-    windowTarget.dispatchEvent(hostMessage({ type: 'pty:replay', id: 'tool-1', data: '\x1b]633;C\x07\x1b]367;serve;{"port":6008}\x07' }));
+    windowTarget.dispatchEvent(hostMessage({ type: 'pty:replay', id: 'tool-1', data: '\x1b]633;C\x07\x1b]367;serve;{"v":1,"port":6008}\x07' }));
     expect(getToolAnnounce('tool-1')?.port).toBe(6008);
   });
 
@@ -465,15 +466,17 @@ describe('VSCodeAdapter PTY exit handling', () => {
     it('guards request/response replies too, so a forged reply cannot beat the real one', async () => {
       const adapter = new VSCodeAdapter();
       const pending = adapter.getCwd('pane-1');
+      // The request leaves once the microtask other saves may join has drained.
+      await Promise.resolve();
 
       const [request] = postMessage.mock.calls[0] as [{ requestId: string }];
 
       // A forged reply matching type and requestId, racing ahead of the host's.
       windowTarget.dispatchEvent(forgedMessage({
-        type: 'pty:cwd', id: 'pane-1', cwd: '/attacker', requestId: request.requestId,
+        type: 'pty:cwds', cwds: { 'pane-1': '/attacker' }, requestId: request.requestId,
       }));
       windowTarget.dispatchEvent(hostMessage({
-        type: 'pty:cwd', id: 'pane-1', cwd: '/real/project', requestId: request.requestId,
+        type: 'pty:cwds', cwds: { 'pane-1': '/real/project' }, requestId: request.requestId,
       }));
 
       expect(await pending).toBe('/real/project');
@@ -525,6 +528,18 @@ describe('VSCodeAdapter browser requests', () => {
       await vi.advanceTimersByTimeAsync(1);
       expect(settled).toEqual({ ok: false, error: expect.stringMatching(/timed out/) });
     }
+  });
+
+  it('carries a Tool save request out as tool:save and settles on tool:saved', async () => {
+    const adapter = new VSCodeAdapter();
+    vi.useFakeTimers();
+    const request = { id: 'surface:1', port: 5173, path: '/tok/save' };
+    const saving = adapter.saveTool(request);
+    const sent = postMessage.mock.calls.map(([message]) => message).find((message) => message.type === 'tool:save');
+    expect(sent.request).toEqual(request);
+    await vi.advanceTimersByTimeAsync(openPortRequestTimeoutMs(1) + TOOL_SAVE_TIMEOUT_MS);
+    windowTarget.dispatchEvent(hostMessage({ type: 'tool:saved', requestId: sent.requestId, result: { saved: true } }));
+    expect(await saving).toEqual({ saved: true });
   });
 
   it('carries the typed request out and keeps everything the host answers with', async () => {
@@ -680,7 +695,7 @@ describe('VSCodeAdapter port deadline', () => {
     const request = postMessage.mock.calls.at(-1)![0];
     await vi.advanceTimersByTimeAsync(7500);
     const ports = [{ address: '127.0.0.1', port: 5173, pid: 1 }];
-    windowTarget.dispatchEvent(hostMessage({ type: 'pty:openPorts', requestId: request.requestId, ports }));
+    windowTarget.dispatchEvent(hostMessage({ type: 'pty:openPortsMany', requestId: request.requestId, ports: { 'pane-1': ports } }));
     expect(await answer).toEqual(ports);
   });
 
@@ -706,6 +721,8 @@ describe('VSCodeAdapter cwd probes', () => {
     vi.useFakeTimers();
     const adapter = new VSCodeAdapter();
     const answer = adapter.getCwds(['pane-1', 'pane-2']);
+    // The request leaves once the microtask other saves may join has drained.
+    await Promise.resolve();
     expect(postMessage).toHaveBeenCalledTimes(1);
     const request = postMessage.mock.calls.at(-1)![0];
     expect(request).toMatchObject({ type: 'pty:getCwds', ids: ['pane-1', 'pane-2'] });

@@ -1,7 +1,7 @@
 /**
  * The impure half of the directory: reads the live terminal registry, pane
  * state store, and activity store to produce the `DirectoryEntry[]` the phone's
- * picker renders. It projects registered terminal Surfaces except helper
+ * picker renders. It projects registered terminal Surfaces except aux terminal
  * Sessions, including a Tool's terminal while its browser face is displayed,
  * and every Workspace's — a hidden Wall's terminals stay registered. Browser
  * Surfaces never enter the xterm registry, so they come from the pages their
@@ -10,17 +10,16 @@
 
 import type { DirectoryEntry } from 'remote-lib-common';
 import {
-  buildAppTitleResolver,
   deriveHeader,
   getActivitySnapshot,
   getTerminalPaneState,
-  getTerminalPaneStateSnapshot,
   resolveDisplayPrimary,
 } from '../../lib/terminal-registry';
-import { isHelperSession, registry } from '../../lib/terminal-store';
+import { isAuxSession, registry } from '../../lib/terminal-store';
 import { getWorkspacesSnapshot, workspaceIdsSpanWindows } from '../../lib/workspace-store';
 import { getWorkspaceSurfacesSnapshot } from '../../lib/workspace-surfaces';
 import { pendingKillSessionIds } from '../../lib/pending-kills';
+import { getToolDirty } from '../../lib/tool-dirty-store';
 import {
   buildDirectorySnapshot,
   type DirectoryBrowserInput,
@@ -48,12 +47,10 @@ function collectWorkspaces(): DirectoryWorkspaceInput[] {
 }
 
 export function collectDirectorySnapshot(): DirectoryEntry[] {
-  const paneStates = getTerminalPaneStateSnapshot();
   const activityStates = getActivitySnapshot();
-  const appTitleForPane = buildAppTitleResolver(paneStates, activityStates);
 
   const pending = new Set(pendingKillSessionIds());
-  const ids = [...registry.keys()].filter((id) => !isHelperSession(id) && !pending.has(id));
+  const ids = [...registry.keys()].filter((id) => !isAuxSession(id) && !pending.has(id));
   // Reuse these per-pane states in the map below rather than re-fetching (each
   // miss would allocate a fresh default twice).
   const allPanes = ids.map((id) => getTerminalPaneState(id));
@@ -76,7 +73,7 @@ export function collectDirectorySnapshot(): DirectoryEntry[] {
     // 150ms-debounced snapshot, to build a value nothing reads. Compare the
     // pane against only itself so that scan is O(1); `primary` is identical.
     const title = resolveDisplayPrimary(
-      deriveHeader(pane, [pane], { appTitleForPane }).primary,
+      deriveHeader(pane, [pane]).primary,
       null,
     );
     // A pane whose PTY exited lingers in the registry (showing "[Process
@@ -93,7 +90,8 @@ export function collectDirectorySnapshot(): DirectoryEntry[] {
       pane,
       ringing: activity?.status === 'ALERT_RINGING',
       hasTODO: activity?.todo === true,
-      ...(pages.has(id) ? { browser: pages.get(id)! } : {}),
+      // A Tool's page: what this computer knows of its edits, the phone's page among them.
+      ...(pages.has(id) ? { browser: { ...pages.get(id)!, ...(getToolDirty(id) === true ? { dirty: true } : {}) } } : {}),
     };
   });
 
@@ -103,8 +101,8 @@ export function collectDirectorySnapshot(): DirectoryEntry[] {
       paneRef: id,
       surfaceId: id,
       title: browser.title ?? browser.url,
-      // No Client reads `focused` yet (remote-api.md → "Directory"), and a
-      // browser Surface has no registry element to test it against.
+      // No Client reads `focused` yet, and a browser Surface has no registry
+      // element to test it against.
       focused: false,
       hasTODO: activityStates.get(id)?.todo === true,
       browser,

@@ -1,12 +1,13 @@
 /** JSON-file state stores; `docs/specs/relay.md` → "State files" owns their schemas and invariants. */
 
-import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';
 
 import {
   E2E_ID_BYTE_LENGTH,
   MAX_ENROLLED_BURROWS,
+  MAX_PASSKEYS_PER_ACCOUNT,
   MAX_PUSH_SUBSCRIPTIONS_PER_ACCOUNT,
   MAX_PUSH_SUBSCRIPTIONS_PER_BURROW,
   RELAY_BEARER_BYTE_LENGTH,
@@ -40,6 +41,14 @@ export class DuplicateCredentialError extends Error {
   constructor(credentialId: string) {
     super(`credential ${credentialId} is already registered`);
     this.name = 'DuplicateCredentialError';
+  }
+}
+
+/** Thrown by {@link AccountStore.appendPasskey} when {@link MAX_PASSKEYS_PER_ACCOUNT} is reached. */
+export class PasskeyLimitReachedError extends Error {
+  constructor() {
+    super(`this account already has ${MAX_PASSKEYS_PER_ACCOUNT} passkeys`);
+    this.name = 'PasskeyLimitReachedError';
   }
 }
 
@@ -317,8 +326,10 @@ export class AccountStore extends JsonFileStore {
 
   /**
    * Append a passkey to the account, creating the account on first
-   * registration. Rejects with {@link DuplicateCredentialError} if the
-   * credential id already exists. Runs under the mutex.
+   * registration. Rejects with {@link PasskeyLimitReachedError} on a full
+   * account and {@link DuplicateCredentialError} if the credential id already
+   * exists. Runs under the mutex, so two concurrent finishes cannot both pass
+   * the cap.
    */
   appendPasskey(passkey: Omit<StoredPasskey, 'createdAt'>): Promise<Account> {
     return this.mutate(async () => {
@@ -326,6 +337,7 @@ export class AccountStore extends JsonFileStore {
         accountId: SELFHOST_ACCOUNT_ID,
         passkeys: [],
       };
+      if (account.passkeys.length >= MAX_PASSKEYS_PER_ACCOUNT) throw new PasskeyLimitReachedError();
       if (account.passkeys.some((p) => p.credentialId === passkey.credentialId)) {
         throw new DuplicateCredentialError(passkey.credentialId);
       }
@@ -371,21 +383,6 @@ export class BurrowLimitReachedError extends Error {
     super(`this Relay already has ${MAX_ENROLLED_BURROWS} burrows enrolled`);
     this.name = 'BurrowLimitReachedError';
   }
-}
-
-/**
- * What the v1.0–v1.1 `server/` Relay kept before the Host→Burrow rename. Every
- * row held a plaintext `hostToken` — that Relay's `/ws/host` bearer for one machine — and
- * nothing reads the file any more, so it is deleted unread at boot rather than
- * left behind (`docs/specs/security-remote.md` → "Credentials at rest").
- *
- * **Never fatal**: what it removes is unreachable either way, so a failure is
- * logged and the Relay still starts.
- */
-export async function forgetRetiredState(stateDir: string): Promise<void> {
-  await rm(join(stateDir, 'hosts.json'), { force: true }).catch((error: unknown) => {
-    console.warn(`[relay] could not remove the retired hosts.json: ${String(error)}`);
-  });
 }
 
 /**

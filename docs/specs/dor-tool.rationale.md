@@ -44,19 +44,27 @@ A hardcoded Storybook port can disagree with the port it obtains under contentio
 
 Every preview-slot retarget of a serving Tool (the built-in file viewer, `builtin:folder`, a web viewer) otherwise waits up to one 1.5-second poll before its browser frames (2026-09). The `serve` announcement already names the port, so scanning when it arrives removes most of that wait without trusting it any further. A full tick per announcement (2026-09-28) let autobind count a rescan milliseconds after the poll as its unchanged tick, so the scan covers the announcing Tool alone.
 
+The held state rides the page URL because that is the one channel every host already has (decided 2026-12-01). The environment reached only a host that spawns the shell: a navigation types into the shell it interrupted, where only a `VAR=value` prefix could set one, which has no PowerShell spelling, lands in shell history, and breaks command matching; it also leaked to every later command in the shell, so three shell integrations unset it, and WSL needed a `WSLENV` entry. Asking the host through a `dor` subcommand needed the CLI on `PATH`, an absolute-`PATH` search so an opened folder could not plant a `dor`, the launcher's Node and script on Windows, and a spawn before the Tool could announce (47 ms median against 22 ms for a bare `node -e 0`, macOS, 2026-12). A query parameter needs a host to append to a URL it already builds.
+
+The renderer, not `params.url`, carries the parameter because the iframe's source URL is its reload key: a host that put the parameter there and later removed it would reload the frame, and one that kept it re-sent the state on every renderer change and Workspace transfer and showed it in `dor list` (prototype, 2026-12-01).
+
+Node's HTTP parser refuses a request whose line and headers pass 16 KiB with 431 (16,025 characters of parameter beside 383 bytes of browser headers, Node 24.23, 2026-12), and the iframe proxy and the Tool's server both run it. A payload at `TOOL_PAYLOAD_LIMIT` encodes to about 12,300 characters of ASCII and 37,000 of CJK, so the host caps the encoded value. The cap is 4,096: with a path at its own 2,048 limit the request line stays near 6 KB, inside the 8 KB that Kestrel, Tomcat, nginx and Apache document as their default (read, not measured, 2026-12). The encoder refuses a state past it, so a Tool learns when it writes. Real states fit (a Markdown position and heading 144 characters, a folder with 64 expanded paths 3,291), and a Tool with more to keep can write a file and put its path in the state, what that file holds being its own risk (decided 2026-12-01).
+
+A state of `false` is what the file viewer writes for a view with no position, at once on every stop, so a navigation never waits for a payload; appending it would put a parameter on every text, code, and image view's URL for nothing.
+
+A run with no page never spends what was held for it, and a held value outliving its run would reach whatever served next in that Surface.
+
 ## Lifecycle
 
-The September 2026 integration reuses Terminal Context for the Tool's primary terminal. The auxiliary helper's Reset and Promote semantics do not describe a serving command, whose Session also owns the browser and remote terminal identity. Sharing the presentation avoids introducing a second navigation mechanism or a second shell.
+The September 2026 integration reuses Terminal Context for the Tool's primary terminal. The aux terminal's Reset and Promote semantics do not describe a serving command, whose Session also owns the browser and remote terminal identity. Sharing the presentation avoids introducing a second navigation mechanism or a second shell.
 
 ## Reaping
 
-Clean or unreported state cannot mean "safe to stop" (decided 2026-10-03). Most Tools report no `state` at all, and a viewer that reports clean can still hold what no args restore: a REPL's variables, a tree's expansion, a half-run job. Reaping such a Tool would lose work while its pane looked intact. The Tool is the only party that knows, so it opts in, and `dehydrate: true` is the opt-in: a stateless Tool announces it and emits nothing, and its args are its whole state. `persist: "never"` lets a run that opted in withdraw for a stretch (a long job) by announcing again, since announcements are last-write-wins.
+Clean or unreported state cannot mean "safe to stop" (decided 2026-10-03). Most Tools report no `state` at all, and a viewer that reports clean can still hold what no args restore: a REPL's variables, a tree's expansion, a half-run job. Reaping such a Tool would lose work while its pane looked intact. The Tool is the only party that knows, so it opts in, and `dehydrate: true` is the opt-in: a stateless Tool announces it and emits nothing, and its args are its whole state. A run that opted in withdraws for a stretch (a long job) by announcing again with `dehydrate: false`, or, when it has a port, without `dehydrate`. A separate `persist: "never"` veto did the same until 2026-12, when it was removed as a second way to say one thing.
 
 Ctrl+C is the graceful-stop signal because it is the one stop every host can already deliver. SIGTERM to the PTY leader reaches the shell, which an interactive shell ignores; node-pty exposes neither the foreground process group nor the master fd to signal it; Windows has no SIGTERM for console programs. Writing `\x03` to the PTY makes the line discipline (or ConPTY's `CTRL_C_EVENT`) deliver an interrupt to the foreground job, which Node surfaces as `SIGINT` on both. The preview slot's retarget already relies on it (Preview slot). Unverified on a Windows machine as of 2026-10-03.
 
 The default threshold, 30 minutes, trades a boot against memory. A rehydrate costs a cold start (seconds for a dev server), and the payload keeps the Tool's own state, so a premature reap costs little; Edge's sleeping tabs, which restore pages without any payload, default to 2 hours with 5 minutes as their shortest setting. Switching Workspaces within a task takes minutes; one left over a meeting is parked work. Output resets the clock because a Tool still printing (a watcher rebuilding on save) is in use even when unseen.
-
-The environment carries the payload rather than the typed command: a `VAR=value cmd` prefix has no PowerShell spelling, applies only to the first command of a shell-string `run`, lands the JSON in shell history and the echoed line, and breaks command matching against the stored command. Spawn environment reaches every later command in that shell, a retargeted preview slot's included, so the integration scripts unset it at the first command's finish. WSL shells do not inherit it (no `WSLENV` entry), so they rehydrate from args.
 
 The payload stays in memory because the snapshot holds structure, never process state (`docs/specs/transport.md` → What is persisted), and a payload written there would outlive the run that vouched for it. The `reaped` mark does persist: without it a resume drops a pane whose PTY is gone as a stale save, and a cold restore would boot every reaped Tool of every hidden Workspace at once.
 
@@ -68,7 +76,7 @@ The stop commits at the interrupt (decided 2026-10-21, PR #1286 review). By the 
 
 A taken-over Tool is excluded because `dehydrate: true` vouches for the Tool, never for a shell it did not start (decided 2026-11-09). A reap keeps scrollback, title, and cwd and starts a fresh shell, lossless only when the host spawned that shell for the Tool. After a take-over the PTY is the user's own shell: killing it sends its background jobs SIGHUP, drops its exported variables, virtualenv, agents, directory stack, and unsaved history, and breaks Take-over's promise that quitting the Tool returns the user to their prompt. Stopping only the Tool with Ctrl+C and keeping the shell was considered and not built: it changes the stop sequence for one placement to save an idle viewer's memory. The mark is saved, so a resume onto the same shell keeps it (a webview reload otherwise made the Tool reapable again), and dropped wherever a restore spawns a fresh PTY: a cold restore, a Reopen.
 
-A preview slot is excluded because its retarget interrupts and retypes in place (Preview slot), which a Session with no shell cannot take. A Tool with an auxiliary helper keeps a second shell alive anyway, and killing the parent would orphan it.
+A preview slot is excluded because its retarget interrupts and retypes in place (Preview slot), which a Session with no shell cannot take. A Tool with an aux terminal keeps a second shell alive anyway, and killing the parent would orphan it.
 
 ## Naming
 
@@ -124,29 +132,48 @@ An accepted takeover has already answered the CLI and promised its placement. Sw
 
 A Tool may take over a PowerShell Session even while the selected default is Bash, and the selected default may change before restart. Its already-quoted command string cannot safely move between those shells. Retaining resolved argv preserves literal filenames and lets cold restore quote for its actual shell without retaining an obsolete shell executable.
 
+The launch record is its own field because no existing one equals it in every case. A preview retarget and a document navigation keep the leaf's `cwd`, so the slot's directory stays its first launch's; a cold restore from pane rows takes `cwd` from the PTY probe or, failing that, the shell's OSC 7 report, which the Tool controls; and an OSC 367 `open` or a terminal link sends the shell-reported directory as its `cwd`. Those opens name a file the page or the output chose, so their argv and target are withheld from the improve prompt too.
+
 A derived URL or browser daemon binding belongs to one execution. Reusing it after cold restore can connect a Tool to another process that obtained the old port. The saved command and declaration metadata are sufficient to start again and discover the new endpoint.
 
 A Workspace transfer carries the live browser binding separately from its durable record. The arrival record can reach disk while the windows coordinate, whereas the content channel stays in memory; reusing the saved-record projection alone would reopen a Tool browser and lose its current page state. Pending approvals and unfinished browser startup still own asynchronous work in the source window, so the move waits for the user to resolve the approval or retry after startup.
 
 ## OSC 367
 
+Every wire limit counts UTF-8 bytes because a host written in Rust or Go measures bytes or code points, never JavaScript's UTF-16 units, and would disagree with a JavaScript host on any text outside ASCII (decided 2026-12).
+
 JSON escaping can double the source length of a valid path, so a field within its own bound can still exceed the serialized payload cap of the host. C1 OSC and ST are literal JSON characters, unlike escaped C0 controls; allowing them in a serve path inserts terminal framing into the emitted sequence.
 
 The `open` gate keys on the host's own launch (2026-10, after a security audit). It first compared the command line the shell reported (`OSC 633;E`) with the Tool's command, but that line is terminal output, the attacker's own channel. A latch only the host's write arms admits nothing output alone can claim. Alternatives considered on 2026-10-07:
 
-- A per-launch nonce in the Tool's environment, echoed in the `open` payload: spawn environment reaches every later command in that shell (as `DORMOUSE_DEHYDRATE` does, [Reaping](#reaping)), a takeover types into a shell already running, which has no PowerShell spelling for a `VAR=value` prefix, and every Tool would have to send it.
+- A per-launch nonce in the Tool's environment, echoed in the `open` payload: spawn environment reaches every later command in that shell, a takeover types into a shell already running, which has no PowerShell spelling for a `VAR=value` prefix, and every Tool would have to send it.
 - The PTY's foreground process: node-pty exposes neither the foreground process group nor its pid ([Reaping](#reaping)), and Windows has no equivalent.
 - Keeping the latch in the renderer's terminal state: hosts send a parse's Tool events before its semantic events, so a renderer gate sees state from before the chunk the `open` arrived in, and a webview reload rebuilds that state from replay without the launch. The PTY owner sees every boundary in stream order and outlives the webview.
 
 The reported line is still compared, as a narrowing: without it, a launch the shell swallowed would stay armed until whatever start came next, a command the user typed included. The latch fails closed: a Tool that prints a second shell-integration start (a nested integrated shell) or a prompt sequence ends its own run's opens until its next launch. One window stays: output written between the host's write and the shell's report of that start, which only a process already writing to that terminal can produce, can take the start until the shell's own report ends it.
 
+A Tool reads the parameter from its first page request alone because no host can promise one load: a second host may keep the parameter in the URL it remembers, and even this one loads twice where React mounts a view twice. The built-ins move the state into their server's memory on that request, so whichever load survives reads it from the server.
+
 ## Closing unsaved Tools
 
-Host save request ids restart at 1 on a replacement connection. A completion that reads the current frame connection can therefore acknowledge a new request after reconnect, permitting closure before the new save finishes. The accepted host object distinguishes connection generations even when a reconnect repeats its nonce.
+The host's save request replaced "save it in its own view" for every Tool but the built-in editors (decided 2026-11). The iframe save channel reaches only a frame Dormouse connected, so it was a privilege of the built-ins, and no `*-screencast` renderer has a frame to post to. An HTTP request to the Tool's own server works under any renderer and asks nothing of a Tool that does not announce `save`. Alternatives considered:
+
+- Writing a save request to the Tool's terminal: nothing reads it, since a Tool's UI is its page and most never read stdin, and a host write into PTY input is what `docs/specs/security-local.md` → `S124` confines to its answer families, because a shell with no reader stages it as a command line.
+- Sending it from the webview: the page would need CORS from the Tool, and the webview cannot see the process tree, so it could not check that the port is still the Tool's.
+
+The built-in editors answer the request too (2026-11), the website playground in the window and a phone's frame through its viewer, so the iframe save channel, a privilege only a built-in frame had, was retired: it kept the built-ins on a path no `*-screencast` renderer, unmounted Door, or native webview pane can take, and hid gaps in the one every Tool has.
+
+The request goes to the loopback address the Tool's own listener holds, from the host's scan, never a fixed `127.0.0.1` or `localhost`: a Tool bound only on `::1` while another process holds `127.0.0.1` on the same port would otherwise hand that process the token, the reason framing never substitutes `localhost` either.
+
+Windows and a NAT-mode WSL distro can have different listeners at the same loopback address and port. A WSL scan alone cannot identify the recipient of a Windows POST.
+
+The host goes by a Tool's last dirty report and never asks the Tool before acting on it. An edit followed at once by another selection or Back can reach the Tool as an interrupt before its `state` OSC reaches the host, a window the retired iframe save channel closed inside an iframe. Measured in the dev harness on macOS, 2026-11: the OSC report trailed the retired channel's message by 4–6 ms, while asking the Tool's server first cost about 70 ms of `ps` + `lsof` per action, uncached (about 600 ms on Windows), on every close and preview switch. A 70 ms tax on each action does not pay for closing a 5 ms window, and the ask would have been a `serve` field to keep.
+
+The reply's `dirty` is recorded at once because the Tool's `OSC 367 state` report travels the PTY stream, which can arrive after the HTTP reply; the "no newer edits" check would then read the stale `true` and refuse a save that succeeded. The streams can also arrive in reverse order. A further dirty report can describe an edit made after the write, even when it repeats the previous dirty bit.
 
 ## Run end
 
-A retained designation outlived its purpose (2026-10-03): `dor o` took over a plain terminal, the viewer exited, and the pane looked and behaved like an ordinary shell, yet its Terminal Context, still in Tool mode, showed the pane's own terminal. Claude, then `ls`, appeared live in what read as the helper slot, with no Reset or Promote and the "Tool terminal" label hidden below 48rem. The app log showed no helper PTY spawned all afternoon until the user moved to a fresh pane.
+A retained designation outlived its purpose (2026-10-03): `dor o` took over a plain terminal, the viewer exited, and the pane looked and behaved like an ordinary shell, yet its Terminal Context, still in Tool mode, showed the pane's own terminal. Claude, then `ls`, appeared live in what read as the aux terminal slot, with no Reset or Promote and the "Tool terminal" label hidden below 48rem. The app log showed no aux terminal PTY spawned all afternoon until the user moved to a fresh pane.
 
 Ned chose an end on command exit over an end on the next different command (2026-10-03): an exited Tool has nothing left to present, and the host's own interrupts need one hold anyway to keep them from ringing, so the same hold exempts them here.
 

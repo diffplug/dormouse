@@ -159,14 +159,14 @@ describe('AgentBrowserPanel placeholders', () => {
       root.render(
         <PaneWriteContext.Provider value={paneWriteFor(() => {})}>
           <WallActionsContext.Provider value={stubActions()}>
-            <AgentBrowserPanel {...paneProps('surface:7', { surfaceType: 'browser', renderMode, session: 'dormouse.1.gui-5f3a' })} />
+            <AgentBrowserPanel {...paneProps('surface:7', { surfaceType: 'browser', renderMode, session: 'dormouse_1_gui-5f3a' })} />
           </WallActionsContext.Provider>
         </PaneWriteContext.Provider>,
       );
     });
 
     expect(container.textContent).toContain(`run ${cli} --surface surface:7 open <url>`);
-    expect(container.textContent).not.toContain('dormouse.1.gui-5f3a');
+    expect(container.textContent).not.toContain('dormouse_1_gui-5f3a');
   });
 });
 
@@ -1091,6 +1091,14 @@ describe('AgentBrowserPanel canvas input forwarding', () => {
     selectAll.preventDefault();
     await act(async () => { window.dispatchEvent(selectAll); });
     expect(host.requests('edit')).toEqual([expect.objectContaining({ edit: 'selectAll' })]);
+  });
+
+  it('sends a Mac Cmd chord with its editor command', async () => {
+    await renderWithMode('passthrough', 'ab-panel');
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', code: 'ArrowLeft', metaKey: true, shiftKey: true, bubbles: true, cancelable: true }));
+    });
+    expect(JSON.parse(sentKeyEvents().at(-1)!)).toMatchObject({ eventType: 'keyDown', key: 'ArrowLeft', commands: ['moveToBeginningOfLineAndModifySelection'] });
   });
 });
 

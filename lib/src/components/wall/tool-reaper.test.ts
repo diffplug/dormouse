@@ -37,8 +37,8 @@ let writes: string[];
 let spawns: Array<SpawnPtyOptions | undefined>;
 let kills: string[];
 
-const announce = (patch: Partial<{ dehydrate: boolean; persist: 'never' | 'respawn' | null }> = {}) =>
-  recordToolAnnounce(ID, { port: 6006, name: null, key: null, dehydrate: true, persist: null, ...patch });
+const announce = (patch: Partial<{ dehydrate: boolean }> = {}) =>
+  recordToolAnnounce(ID, { port: 6006, name: null, key: null, dehydrate: true, ...patch });
 
 function startRun(command = COMMAND): void {
   applyTerminalSemanticEvents(ID, [
@@ -105,13 +105,10 @@ describe('toolReapBlocker', () => {
     expect(toolReapBlocker(ID, lath.getMeta(ID)?.params)).toMatch(/never declared/);
   });
 
-  it('refuses unsaved changes and persist: never even when dehydrate is declared', () => {
+  it('refuses unsaved changes even when dehydrate is declared', () => {
     const lath = servingTool();
     recordToolDirty(ID, true);
     expect(toolReapBlocker(ID, lath.getMeta(ID)?.params)).toMatch(/unsaved/);
-    recordToolDirty(ID, null);
-    announce({ persist: 'never' });
-    expect(toolReapBlocker(ID, lath.getMeta(ID)?.params)).toMatch(/persist: never/);
   });
 
   it('refuses a Tool that took over its caller, however safe it declared itself: the shell is the user\'s', () => {
@@ -265,10 +262,11 @@ describe('rehydrateTool', () => {
     await vi.advanceTimersByTimeAsync(200);
   }
 
-  it('spawns a fresh shell with the payload, in the run directory, and types the command at its prompt', async () => {
+  it('spawns a fresh shell in the run directory, holds the payload for its first page load, and types the command at its prompt', async () => {
     const lath = await reaped();
     expect(rehydrateTool(lath, ID)).toEqual({ command: COMMAND, cwd: '/repo' });
-    expect(spawns.at(-1)).toMatchObject({ dehydrate: PAYLOAD, cwd: '/repo' });
+    expect(spawns.at(-1)).toMatchObject({ cwd: '/repo' });
+    expect(lath.getMeta(ID)?.params?.toolRehydrate).toEqual({ payload: PAYLOAD });
     expect(registry.get(ID)?.exited).toBe(false);
     await prompt();
     expect(writes).toEqual([`${COMMAND}\r`]);
@@ -287,7 +285,7 @@ describe('rehydrateTool', () => {
   it('starts from bare args when no payload was captured', async () => {
     const lath = await reaped({}, null);
     rehydrateTool(lath, ID);
-    expect(spawns.at(-1)?.dehydrate).toBeUndefined();
+    expect(lath.getMeta(ID)?.params?.toolRehydrate).toBeUndefined();
   });
 
   it('re-quotes an argument-list command for the shell it gets', async () => {

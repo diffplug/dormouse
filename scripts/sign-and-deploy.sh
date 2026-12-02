@@ -356,10 +356,15 @@ rebuild_windows_installer() {
     artifact_dir="$(cd "$SIGN_DIR/standalone-win-x64" && pwd)"
     perl "$SCRIPT_DIR/patch-nsis-paths.pl" "$script_path" "$artifact_dir"
 
-    # Patch ADDITIONALPLUGINSPATH separately; it is outside the checkout tree.
+    # The plugin directory sits in the runner's tool cache, outside the
+    # checkout tree, so point its `!addplugindir` at the copy CI uploaded.
     local plugin_dir
     plugin_dir="$(cd "$(dirname "$(nsis_plugin_path)")" && pwd)"
-    sed -i '' "s|^!define ADDITIONALPLUGINSPATH .*|!define ADDITIONALPLUGINSPATH \"$plugin_dir\"|" "$script_path"
+    PLUGIN_DIR="$plugin_dir" perl -i -pe '
+        $n += s/^!addplugindir "[^"]*\\NSIS-plugins\\[^"]*"(\r?)$/!addplugindir "$ENV{PLUGIN_DIR}"$1/;
+        END { exit($n == 1 ? 0 : 1) }
+    ' "$script_path" \
+        || error "Expected one !addplugindir for the runner's NSIS-plugins cache in $script_path"
 
     local installer_name
     installer_name="$(basename "$installer_path")"

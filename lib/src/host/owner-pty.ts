@@ -13,6 +13,7 @@ import {
   type TerminalProtocolEvent,
 } from '../lib/terminal-protocol';
 import type { TerminalSemanticEvent } from '../lib/terminal-state';
+import type { ToolSaveEndpoint } from '../lib/tool-save-endpoint';
 import { ToolLaunchLatch } from '../lib/tool-launch-latch';
 import { outputPaints } from '../lib/terminal-controls';
 import { stripPassiveMouseReportsFromInput } from '../lib/terminal-report-filter';
@@ -43,6 +44,9 @@ export interface OwnerPtyStreamOptions {
   /** An `OSC 52` write, for the renderer's copy editor to offer — never the
    *  clipboard (`docs/specs/mouse-and-clipboard.md` §4.6). */
   onClipboardOffer(text: string): void;
+  /** An unverified `OSC 7577` body, for the host's `ProgramResume`
+   *  (`lib/src/host/program-resume.ts`). Absent where nothing issues tokens. */
+  onResumeReport?(body: string): void;
   /** One chunk of visible output, for the owner's renderer. */
   onChunk(chunk: ProcessedPtyChunk): void;
 }
@@ -51,6 +55,7 @@ export interface OwnerPtyStream extends ProcessedPtyStream {
   /** The host is typing `typed` into this PTY generation to run it: that run
    *  alone may make OSC 367 `open` requests (`ToolLaunchLatch`). */
   armLaunch(typed: string): void;
+  getSaveEndpoint(): ToolSaveEndpoint | null;
   /** Output Dormouse writes as chrome — the website tutorial's runner frames:
    *  parsed and rendered like any read, never counted as the program working. */
   writeChrome(raw: string): void;
@@ -76,6 +81,9 @@ export function createOwnerPtyStream(id: string, options: OwnerPtyStreamOptions)
       if (semanticEvents.length > 0) options.onSemanticEvents(semanticEvents);
       for (const response of collectTerminalProtocolResponses(events)) options.writeResponse(response);
       for (const text of collectTerminalClipboardOffers(events)) options.onClipboardOffer(text);
+      if (options.onResumeReport) {
+        for (const event of events) if (event.kind === 'programResume') options.onResumeReport(event.body);
+      }
     },
     onChunk(chunk) {
       if (!chrome && outputPaints(chunk.data)) options.alerts.onData(id);
@@ -83,6 +91,7 @@ export function createOwnerPtyStream(id: string, options: OwnerPtyStreamOptions)
     },
   });
   return Object.assign(stream, {
+    getSaveEndpoint: () => launch.saveEndpoint,
     armLaunch: (typed: string) => launch.arm(typed),
     writeChrome(raw: string) {
       chrome = true;
@@ -93,7 +102,7 @@ export function createOwnerPtyStream(id: string, options: OwnerPtyStreamOptions)
 
 /** The slice of a host's PTY manager that input reaches. */
 export interface PtyWriteTarget {
-  write(id: string, data: string, options?: { paced?: boolean }): void;
+  write(id: string, data: string): void;
 }
 
 /**
@@ -103,9 +112,9 @@ export interface PtyWriteTarget {
  * (`docs/specs/alert.md` → Engagement).
  */
 export function alertedPty(alerts: AlertManager, pty: PtyWriteTarget) {
-  const write = (id: string, data: string, options: { paced?: boolean; userInput?: boolean } = {}): void => {
-    alerts.onWrite(id, data, options);
-    pty.write(id, data, options.paced ? { paced: true } : undefined);
+  const write = (id: string, data: string, options: { userInput?: boolean } = {}): void => {
+    alerts.onWrite(id, options);
+    pty.write(id, data);
   };
   return {
     write,

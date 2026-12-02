@@ -103,10 +103,9 @@ describe('recovery store', () => {
       // over it cannot succeed. A fixed `recovery.json.tmp` would sit there for
       // the next run — and for any other host sharing this directory — to rename
       // over the record half-written.
-      fs.mkdirSync(file());
-
       const store = createRecoveryStore(dir, { log });
       store.beginCapture();
+      fs.mkdirSync(file());
       expect(() => store.record('a', 'claude --continue')).not.toThrow();
 
       expect(messages.some((message) => message.startsWith('error [recovery] write failed'))).toBe(true);
@@ -116,9 +115,9 @@ describe('recovery store', () => {
     it('lands the record through a Windows destination held for a moment', () => {
       vi.stubGlobal('process', { ...process, platform: 'win32' });
       for (const code of ['EPERM', 'EBUSY']) {
-        Object.assign(heldRename, { code, failures: 2, calls: 0 });
         const store = createRecoveryStore(dir, { log });
         store.beginCapture();
+        Object.assign(heldRename, { code, failures: 2, calls: 0 });
         store.record('a', `claude --resume ${code}`);
         expect(heldRename.calls).toBe(3);
         expect(read().commands).toEqual({ a: `claude --resume ${code}` });
@@ -128,9 +127,9 @@ describe('recovery store', () => {
 
     it('does not retry a rename failure off Windows', () => {
       vi.stubGlobal('process', { ...process, platform: 'linux' });
-      Object.assign(heldRename, { failures: 1 });
       const store = createRecoveryStore(dir, { log });
       store.beginCapture();
+      Object.assign(heldRename, { failures: 1, calls: 0 });
       store.record('a', 'claude --continue');
       expect(heldRename.calls).toBe(1);
       expect(messages.some((message) => message.startsWith('error [recovery] write failed'))).toBe(true);
@@ -212,6 +211,40 @@ describe('recovery store', () => {
       // A plain literal would answer `toString` with an inherited function.
       expect(store.take(['toString'])).toEqual({});
       expect(store.take(['constructor'])).toEqual({ constructor: 'claude --continue' });
+    });
+  });
+
+  describe('report', () => {
+    it('persists a live report at once, for a cold start after a crash', () => {
+      createRecoveryStore(dir, { log }).report('a', 'claude --resume A');
+      expect(createRecoveryStore(dir, { log }).take(['a'])).toEqual({ a: 'claude --resume A' });
+    });
+
+    it('never overwrites the previous run’s record before it is claimed', () => {
+      write({ createdAt: Date.now(), commands: { old: 'codex resume O' } });
+      const store = createRecoveryStore(dir, { log });
+      store.report('a', 'claude --resume A');
+      expect(read().commands).toEqual({ a: 'claude --resume A' });
+      expect(store.take(['old'])).toEqual({ old: 'codex resume O' });
+    });
+
+    it('removes the record when the last report clears', () => {
+      const store = createRecoveryStore(dir, { log });
+      store.report('a', 'claude --resume A');
+      store.report('a', null);
+      expect(fs.existsSync(file())).toBe(false);
+    });
+
+    it('keeps every report through beginCapture, for a Window whose capture never comes', () => {
+      const store = createRecoveryStore(dir, { log });
+      store.report('a', 'claude --resume A');
+      store.report('later', 'codex resume L');
+      store.beginCapture();
+      expect(read().commands).toEqual({ a: 'claude --resume A', later: 'codex resume L' });
+      store.record('a', 'claude --resume A');
+      // The exit that follows the teardown's kill clears only the report.
+      store.report('a', null);
+      expect(read().commands).toEqual({ a: 'claude --resume A', later: 'codex resume L' });
     });
   });
 

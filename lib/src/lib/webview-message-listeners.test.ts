@@ -15,6 +15,7 @@ import { describe, expect, it } from 'vitest';
  * Scanned rather than trusted: a new listener fails here until it is placed in
  * one list or the other. `lib/src/host/` is Node, not the webview; the shim it
  * injects into framed pages is pinned by `lib/src/host/iframe-proxy-rewrite.test.ts`.
+ * A story runs only in Storybook, never in a shipped webview.
  */
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
@@ -26,12 +27,10 @@ const WINDOW_LISTENERS: Record<string, { count: number; pinnedBy: string }> = {
   // the per-boot host token
   'lib/src/lib/platform/vscode-adapter.ts': { count: 2, pinnedBy: 'lib/src/lib/platform/vscode-adapter.test.ts' },
   // origin and source are its own frame
-  'lib/src/lib/themes/iframe-theme.ts': { count: 1, pinnedBy: 'lib/src/lib/themes/iframe-theme.test.ts' },
-  // origin, source, and connection are its own frame
-  'lib/src/lib/tool-editor.ts': { count: 1, pinnedBy: 'lib/src/lib/tool-editor.test.ts' },
+  'lib/src/lib/iframe-request.ts': { count: 1, pinnedBy: 'lib/src/lib/themes/iframe-theme.test.ts' },
 };
 
-/** Listeners on a socket or data channel, which no page can address. */
+/** Listeners on a socket, a data channel, or a service worker, which no page can address. */
 const PEER_LISTENERS: Record<string, number> = {
   'lib/src/components/wall/agent-browser-connection.ts': 1,
   'lib/src/remote/burrow/burrow-runtime.ts': 1,
@@ -39,6 +38,9 @@ const PEER_LISTENERS: Record<string, number> = {
   'lib/src/remote/client/one-time-client.ts': 1,
   'lib/src/remote/client/pocket-client.ts': 1,
   'lib/src/remote/direct/direct-peer.ts': 1,
+  // Pocket's own service worker, the only sender a service worker container
+  // hears; Pocket's origin frames no page
+  'lib/src/remote/pocket-app/pushed-page.ts': 1,
 };
 
 /**
@@ -65,7 +67,7 @@ function scan(): Record<string, number> {
   const found: Record<string, number> = {};
   for (const root of ['lib/src', 'standalone/src']) {
     for (const entry of readdirSync(join(repo, root), { recursive: true, withFileTypes: true })) {
-      if (!entry.isFile() || !/\.tsx?$/.test(entry.name) || /\.test\.tsx?$/.test(entry.name)) continue;
+      if (!entry.isFile() || !/\.tsx?$/.test(entry.name) || /\.(test|stories)\.tsx?$/.test(entry.name)) continue;
       const rel = relative(repo, join(entry.parentPath, entry.name)).split(sep).join('/');
       if (rel.startsWith('lib/src/host/') || /(^|\/)test-[^/]*$/.test(rel)) continue;
       const count = readFileSync(join(repo, rel), 'utf8').match(LISTENER)?.length ?? 0;

@@ -55,6 +55,7 @@ import type { PendingPairing } from '../../remote/burrow/pairing-approval';
 import {
   loadPushDevices,
   sendPush,
+  sendUrlPush,
   PUSH_TEST_TAG,
   PUSH_TEST_TITLE,
   type AlertPushDeps,
@@ -101,7 +102,8 @@ import type { BurrowStateStore } from './burrow-state-store';
 import { directPeeringFor, narrowsPaths } from './direct-peering';
 import type { BurrowDirectPeerFactory } from './native-direct-peer';
 import type { DirectPeering } from '../../remote/direct/direct-peer';
-import { canonicalCidr, listNetworkInterfaces } from './network-interfaces';
+import { allowedAddresses, canonicalCidr, listNetworkInterfaces, readNetworkInterfaces } from './network-interfaces';
+import { phoneUrls } from './phone-url';
 import { createSerialQueue } from './serial-queue';
 import {
   BURROW_EVENT_EVENT,
@@ -123,8 +125,11 @@ import {
   type OneTimeEvent,
   type PairingQueueEvent,
   type PairingQueueItem,
+  type PhoneUrl,
+  type PhoneUrlsParams,
   type PushDevicesResult,
   type PushSendSummary,
+  type PushUrlParams,
   type BurrowConsoleStatus,
   type SetNetworkPolicyParams,
   type SetupQrResult,
@@ -167,7 +172,7 @@ export interface BurrowServiceOptions {
    * room. Reached only through the service's transport guard, as is
    * {@link BurrowServiceOptions.fetch}.
    */
-  createWebSocket?: (url: string) => WebSocketLike;
+  createWebSocket?: (url: string, bearer?: string) => WebSocketLike;
   /**
    * How this host builds a peer connection for the direct path
    * (`docs/specs/remote-api.md` → Transport → "Direct path"). Threaded rather
@@ -203,8 +208,11 @@ export interface BurrowServiceOptions {
  * sends no `Origin` header. Its optional native accelerators (`bufferutil`,
  * `utf-8-validate`) are left unbundled; it falls back to its JS paths.
  */
-function createRelaySocket(url: string): WebSocketLike {
-  return new WebSocket(url, { maxPayload: MAX_RELAY_TO_BURROW_FRAME_LENGTH }) as unknown as WebSocketLike;
+function createRelaySocket(url: string, bearer?: string): WebSocketLike {
+  return new WebSocket(url, {
+    maxPayload: MAX_RELAY_TO_BURROW_FRAME_LENGTH,
+    ...(bearer ? { headers: { Authorization: `Bearer ${bearer}` } } : {}),
+  }) as unknown as WebSocketLike;
 }
 
 /**
@@ -430,16 +438,17 @@ const KIND_NAMES: Record<BurrowKind, string> = {
 };
 
 /**
- * The label the enrollment form starts with. Names the app as well as the
- * machine, because standalone and VS Code on one laptop are two Burrows and
- * Pocket lists them as two rows — a hostname alone would label both the same.
+ * The label the enrollment form starts with: the bare hostname for standalone,
+ * and the hostname plus "(VS Code)" for VS Code, because the two on one laptop
+ * are two Burrows and Pocket lists them as two rows.
  *
  * It is only a *suggestion*: the field is editable, so this makes the two rows
  * distinguishable by default rather than guaranteeing they stay that way.
  */
 export function suggestedBurrowLabel(kind: BurrowKind): string {
   const machine = safeHostname();
-  return machine ? `${machine} (${KIND_NAMES[kind]})` : KIND_NAMES[kind];
+  if (!machine) return KIND_NAMES[kind];
+  return kind === 'standalone' ? machine : `${machine} (${KIND_NAMES[kind]})`;
 }
 
 /**
@@ -478,7 +487,7 @@ export class BurrowService {
   readonly #hostedOrigin: string | null;
   readonly #kind: BurrowKind;
   /** The injected socket factory behind the transport guard (constructor). */
-  readonly #createWebSocket: (url: string) => WebSocketLike;
+  readonly #createWebSocket: (url: string, bearer?: string) => WebSocketLike;
   /** The injected peer factory behind the transport guard, bound per runtime by {@link directPeeringFor}. */
   readonly #createDirectPeer?: BurrowDirectPeerFactory;
   /** The injected fetch, or the global one, behind the transport guard. */
@@ -619,9 +628,9 @@ export class BurrowService {
     // opens nothing. Each feature keeps its own check, for the error a person
     // reads.
     const createWebSocket = options.createWebSocket ?? createRelaySocket;
-    this.#createWebSocket = (url) => {
+    this.#createWebSocket = (url, bearer) => {
       this.#refuseNothing();
-      return createWebSocket(url);
+      return createWebSocket(url, bearer);
     };
     // The global is looked up at the call, so a test can stub it; a request that
     // gets no answer says which host and why, never undici's bare `fetch failed`.
@@ -782,6 +791,10 @@ export class BurrowService {
         return this.#pushTest();
       case 'pushDevices':
         return this.#pushDevices();
+      case 'phoneUrls':
+        return this.#phoneUrls(params as PhoneUrlsParams | undefined);
+      case 'pushUrl':
+        return this.#pushUrl(params as PushUrlParams | undefined);
       case 'pairingQueue':
         return this.#queueSnapshot();
       case 'takeBack':
@@ -1793,6 +1806,23 @@ export class BurrowService {
         ? NETWORK_OFF_REFUSAL
         : 'This machine is not connected to a Dormouse Relay.',
     );
+  }
+
+  /**
+   * Where a phone can open a page, on the allowed networks as stored; none
+   * where no push could go, so nothing is probed for an action that can only fail.
+   */
+  async #phoneUrls(params: PhoneUrlsParams | undefined): Promise<PhoneUrl[]> {
+    if (typeof params?.url !== 'string') throw new Error('phoneUrls needs a url');
+    if (!this.#pushDeps()?.activeRecords().length) return [];
+    return phoneUrls(params.url, allowedAddresses(await this.allowedNetworks(), readNetworkInterfaces()));
+  }
+
+  /** Push to phone (`docs/specs/dor-browser.md` -> "Push to phone"): like the test push, nothing swallowed. */
+  async #pushUrl(params: PushUrlParams | undefined): Promise<PushSendSummary> {
+    const deps = this.#pushDeps();
+    if (!deps) throw await this.#notConnected();
+    return sendUrlPush(deps, params?.url, params?.title);
   }
 
   async #pushDevices(): Promise<PushDevicesResult> {

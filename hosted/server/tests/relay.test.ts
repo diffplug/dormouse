@@ -6,6 +6,7 @@ import { createTestContext } from "pgstencil/testing";
 import { queryDatabase, withClient } from "pgstencil/postgres";
 import {
   API_ROUTES,
+  MAX_PASSKEYS_PER_ACCOUNT,
   MAX_PENDING_REAUTH_NONCES_PER_SESSION,
   MAX_PUSH_QUERY_DELIVERY_IDS,
   MAX_PUSH_SUBSCRIPTIONS_PER_ACCOUNT,
@@ -48,7 +49,6 @@ import { migrations } from "../migrations";
 import { ENROLLMENT_POLL_INTERVAL_S, ENROLLMENT_TTL_MS } from "../policy-constants";
 import {
   MAX_BURROWS_PER_ACCOUNT,
-  MAX_PASSKEYS_PER_ACCOUNT,
   MAX_SESSIONS_PER_ACCOUNT,
   MAX_SETUP_CHALLENGES_PER_BURROW,
   SESSIONS,
@@ -687,11 +687,35 @@ test("another account's session sees, proves with, and retires none of this acco
   await f.entitle(a);
   expect((await finish(sessionA.sessionToken)).status).toBe(200);
   const begun = await f.call("POST", API_ROUTES.setupBegin, { body: { setupToken: code } });
-  // Only A's own credentials are excluded, never B's.
-  expect(begun.json).toMatchObject({ accountId: a, existingCredentialIds: [phoneA.credentialId] });
+  // Only A's own credentials are excluded, never B's, and the passkey is named by A's email.
+  expect(begun.json).toMatchObject({
+    accountId: a,
+    existingCredentialIds: [phoneA.credentialId],
+    accountEmail: ADMIN_EMAIL,
+  });
 
   // B's Burrow mints nothing for an account that is not entitled.
   expect(await f.mint(laptopB.token)).toMatchObject({ status: 403, json: { error: NOT_ENTITLED_ERROR } });
+});
+
+test("setup/begin names the passkey by the account's email only once it is verified", async ({ onTestFinished }) => {
+  const f = await fixture();
+  onTestFinished(f.close);
+  // A provider-only account, entitled by a subscription: its email is pgstencil's unverified placeholder.
+  const owner = await f.account(`${randomUUID()}@identity.pgstencil.invalid`, false);
+  await f.sql(`INSERT INTO pgstencil_billing.accounts (owner_id, email, created_at) VALUES ($1, 'm@example.test', now())`, [owner]);
+  await f.sql(
+    `INSERT INTO pgstencil_billing.subscriptions (id, owner_id, price_id, status, period_end, cancel_at_period_end, updated_at)
+    VALUES ('sub_email', $1, 'price_monthly', 'active', now() + interval '1 day', false, now())`,
+    [owner],
+  );
+  const laptop = await f.burrow(owner);
+  const begin = () => f.setupToken(laptop.token).then((setupToken) => f.call("POST", API_ROUTES.setupBegin, { body: { setupToken } }));
+  const unverified = await begin();
+  expect(unverified.status).toBe(200);
+  expect(unverified.json).not.toHaveProperty("accountEmail");
+  await f.sql(`UPDATE "user" SET email = 'verified@example.test', "emailVerified" = true WHERE id = $1`, [owner]);
+  expect((await begin()).json).toMatchObject({ accountEmail: "verified@example.test" });
 });
 
 test("the entitlement is rechecked on every Burrow request and every setup redemption", async ({

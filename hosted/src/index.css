@@ -12,11 +12,15 @@
 /* Served from this origin, not a font host (docs/specs/security-hosted.md). */
 @import "@fontsource/ubuntu-mono/400.css";
 @import "@fontsource/ubuntu-sans-mono/400.css";
+@import "@fontsource-variable/ubuntu-sans/wght.css";
 /* The colour half of lib's theme, for the theme picker. */
 @import "../../lib/src/theme-colors.css";
 @import "../../lib/src/site/site.css";
 
 @source ".";
+/* The plan cards, shared with the Hosted page. */
+@source "../../website/src/components/PlanCards.tsx";
+@source "../../website/src/components/peek.ts";
 
 body {
   min-width: 280px;

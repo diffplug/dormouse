@@ -30,7 +30,7 @@ function fixture(binding = null) {
         calls.push(['resolve', request]);
         if (binding) return { binding };
         if (request.surface !== undefined) throw new Error(`surface '${request.surface}' has no playwright session yet`);
-        return { binding: { session: `dormouse.1.${request.key}`, ...request.proposed } };
+        return { binding: { session: `dormouse_1_${request.key}`, ...request.proposed } };
       },
       browserSurface: async request => { calls.push(['surface', request]); return {}; },
     },
@@ -44,7 +44,7 @@ test('full playwright command forwards native arguments and binds only to playwr
   const result = await runCli(['playwright', '--key', 'app', 'open', ':5173', '--headed'], options);
   assert.equal(result.stdout, 'native output\n');
   assert.equal(result.exitCode, 0);
-  assert.deepEqual(calls.find(c => c[0] === 'exec'), ['exec', '/tools/playwright-cli', ['--session=dormouse.1.app', 'open', 'http://localhost:5173/', '--headed'], caller, undefined, 'inherit']);
+  assert.deepEqual(calls.find(c => c[0] === 'exec'), ['exec', '/tools/playwright-cli', ['--session=dormouse_1_app', 'open', 'http://localhost:5173/', '--headed'], caller, undefined, 'inherit']);
   assert.equal(calls.at(-1)[1].provider, 'playwright');
 });
 test('existing key pins executable, cwd and native session across terminal directories', async () => {
@@ -108,11 +108,11 @@ test('native failures and close do not create or resurrect panes', async () => {
   options.execPlaywright = async () => ({ exitCode: 7, stdout: '', stderr: 'native error' });
   assert.deepEqual(await runCli(['playwright', 'open', ':8080'], options), { exitCode: 7, stdout: '', stderr: 'native error' });
 });
-test('viewer failure preserves native command output and exit status', async () => {
+test('viewer failure preserves native output but exits 4', async () => {
   const { options } = fixture();
   options.client.browserSurface = async () => { throw new Error('Chromium only'); };
   const result = await runCli(['playwright', 'snapshot'], options);
-  assert.equal(result.exitCode, 0);
+  assert.equal(result.exitCode, 4);
   assert.equal(result.stdout, 'native output\n');
   assert.match(result.stderr, /Chromium only/);
 });
@@ -120,4 +120,38 @@ test('identity flags are mutually exclusive', async () => {
   const { calls, options } = fixture();
   assert.equal((await runCli(['playwright', '--key', 'app', '-s', 'raw', 'snapshot'], options)).exitCode, 1);
   assert.deepEqual(calls, []);
+});
+
+test('native -s is read anywhere, and consumes a help-looking value', async () => {
+  for (const argv of [['playwright', '-s', '--help', 'snapshot'], ['playwright', 'snapshot', '-s', '--help']]) {
+    const { options, calls } = fixture();
+    const result = await runCli(argv, options);
+    assert.equal(result.exitCode, 0, result.stderr);
+    assert.deepEqual(calls.find(c => c[0] === 'exec')[2], ['--session=--help', 'snapshot']);
+  }
+});
+
+/** A fresh or reused browser's `dor playwright snapshot`, on a CLI whose `--version` prints `version`. */
+async function versionRun({ fresh, version }) {
+  const { calls, options } = fixture();
+  const resolve = options.client.resolveBrowser;
+  options.client.resolveBrowser = async request => ({ ...await resolve(request), fresh });
+  options.execPlaywright = async (_binary, args) => {
+    calls.push(args);
+    return { exitCode: 0, stdout: args[0] === '--version' ? `${version}\n` : '', stderr: '' };
+  };
+  return { calls, result: await runCli(['playwright', 'snapshot'], options) };
+}
+
+test('a fresh browser on a playwright-cli below 0.1.24 warns and still runs', async () => {
+  const { result } = await versionRun({ fresh: true, version: '0.1.21' });
+  assert.equal(result.exitCode, 0);
+  assert.match(result.stderr, /^Warning: playwright-cli 0\.1\.21 is older than 0\.1\.24; .*npm i -g @playwright\/cli@latest\n/);
+});
+
+test('a playwright-cli at 0.1.24 prints no warning, nor does a reused browser ask', async () => {
+  assert.equal((await versionRun({ fresh: true, version: '0.1.24' })).result.stderr, '');
+  const { calls, result } = await versionRun({ fresh: false, version: '0.1.21' });
+  assert.equal(result.stderr, '');
+  assert.ok(!calls.some((args) => args.includes('--version')));
 });

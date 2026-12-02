@@ -11,7 +11,7 @@ import { FakePtyAdapter, setPlatform } from '../../lib/platform';
 import { recordToolAnnounce, resetToolAnnounces } from '../../lib/tool-announce-store';
 import { recordToolEvents } from '../../lib/tool-events';
 import { TerminalProtocolParser } from '../../lib/terminal-protocol';
-import { useToolServing } from './use-tool-serving';
+import { BACKOFF_AFTER_MS, MAX_POLL_MS, useToolServing } from './use-tool-serving';
 import { surfaceKindFromParams } from './browser-surface';
 import { retargetToolLeaf } from './preview-slot';
 import { captureToolParams } from './tool-transfer';
@@ -108,7 +108,7 @@ describe('port: announced', () => {
   const announced = { surfaceType: 'tool', command: 'x', toolPort: 'announced' };
 
   it('uses a same-origin announced path and follows path changes without resetting navigation', async () => {
-    const announce = { port: 6006, path: '/first/view', name: null, key: null, dehydrate: false, persist: null };
+    const announce = { port: 6006, path: '/first/view', name: null, key: null, dehydrate: false };
     recordToolAnnounce('tool-1', announce);
     const { state } = await run(announced, [[tcp(6006)]]);
     expect(state.params.url).toBe('http://127.0.0.1:6006/first/view');
@@ -127,7 +127,7 @@ describe('port: announced', () => {
       binaryPath: '/opt/custom-agent-browser',
     });
     setPlatform(Object.assign(new FakePtyAdapter(), { getOpenPorts: vi.fn(async () => [tcp(6007)]) }));
-    recordToolAnnounce('tool-1', { port: 6007, name: null, key: null, dehydrate: false, persist: null });
+    recordToolAnnounce('tool-1', { port: 6007, name: null, key: null, dehydrate: false });
     const doorsRef = { current: [] };
     function Probe() { useToolServing({ lath, doorsRef }); return null; }
     await act(async () => root.render(<Probe />));
@@ -141,10 +141,59 @@ describe('port: announced', () => {
     expect(captureToolParams(lath, ['tool-1'])['tool-1'].session).toBe('existing-browser');
   });
 
+  it('hands a held state to the run\'s first load alone, after the announced path\'s own query, and remembers the bare URL', async () => {
+    const announce = { port: 6006, path: '/cap/view?theme=dark', name: null, key: null, dehydrate: true };
+    recordToolAnnounce('tool-1', announce);
+    const held = { payload: '{"v":1,"state":{"mode":"source","top":12}}', fragment: 'set up' };
+    const { state } = await run({ ...announced, toolRehydrate: held }, [[tcp(6006)]]);
+    expect(state.params.url).toBe('http://127.0.0.1:6006/cap/view?theme=dark');
+    const first = new URL(String(state.params.toolFirstLoad));
+    expect(`${first.origin}${first.pathname}`).toBe('http://127.0.0.1:6006/cap/view');
+    expect(first.search).toMatch(/^\?theme=dark&rehydrate=[^&]+$/);
+    expect(JSON.parse(first.searchParams.get('rehydrate')!)).toEqual({ v: 1, state: { mode: 'source', top: 12 }, fragment: 'set up' });
+    expect(state.params.toolRehydrate).toBeUndefined();
+    // A later commit in the same run (a changed path) carries nothing, and drops a first load not yet spent.
+    recordToolAnnounce('tool-1', { ...announce, path: '/cap/other' });
+    await act(async () => { await vi.advanceTimersByTimeAsync(POLL_MS); });
+    expect(state.params.url).toBe('http://127.0.0.1:6006/cap/other');
+    expect(state.params.toolFirstLoad).toBeUndefined();
+  });
+
+  it('keeps a held state for the run that starts next, and drops it once that run ends without serving', async () => {
+    const held = { payload: '{"v":1,"state":1}' };
+    currentCommand = null;
+    const { state } = await run({ ...announced, toolRehydrate: held }, [[]]);
+    // No run yet: held for the one about to start.
+    await act(async () => { await vi.advanceTimersByTimeAsync(POLL_MS); });
+    expect(state.params.toolRehydrate).toMatchObject(held);
+    currentCommand = 'x';
+    await act(async () => { await vi.advanceTimersByTimeAsync(POLL_MS); });
+    expect(state.params.toolRehydrate).toMatchObject(held);
+    // The run that claimed it ends without ever serving a page.
+    currentCommand = null;
+    await act(async () => { await vi.advanceTimersByTimeAsync(POLL_MS); });
+    expect(state.params.toolRehydrate).toBeUndefined();
+  });
+
+  it('drops a held state when the host replaces the run that claimed it', async () => {
+    const { state } = await run({ ...announced, toolRehydrate: { fragment: 'h' } }, [[]]);
+    expect(state.params.toolRehydrate).toMatchObject({ fragment: 'h' });
+    runId += 1;
+    await act(async () => { await vi.advanceTimersByTimeAsync(POLL_MS); });
+    expect(state.params.toolRehydrate).toBeUndefined();
+  });
+
+  it('opens a run with nothing held at its bare URL', async () => {
+    recordToolAnnounce('tool-1', { port: 6006, path: '/cap/view', name: null, key: null, dehydrate: true });
+    const { state } = await run(announced, [[tcp(6006)]]);
+    expect(state.params.url).toBe('http://127.0.0.1:6006/cap/view');
+    expect(state.params.toolFirstLoad).toBeUndefined();
+  });
+
   it('launches a first browser in the Tool\'s own session', async () => {
-    recordToolAnnounce('tool-1', { port: 6006, name: null, key: null, dehydrate: false, persist: null });
+    recordToolAnnounce('tool-1', { port: 6006, name: null, key: null, dehydrate: false });
     const { state } = await run({ ...announced, toolRender: 'agent-browser-screencast' }, [[tcp(6006)]]);
-    expect(state.params).toMatchObject({ url: 'http://127.0.0.1:6006/', renderMode: 'agent-browser-screencast', launchSession: 'dormouse.1.tool.tool-1' });
+    expect(state.params).toMatchObject({ url: 'http://127.0.0.1:6006/', renderMode: 'agent-browser-screencast', launchSession: 'dormouse_1_tool-tool-1' });
     expect(state.params.session).toBeUndefined();
   });
 
@@ -156,13 +205,13 @@ describe('port: announced', () => {
   });
 
   it('frames the announced port', async () => {
-    recordToolAnnounce('tool-1', { port: 6006, name: null, key: null, dehydrate: false, persist: null });
+    recordToolAnnounce('tool-1', { port: 6006, name: null, key: null, dehydrate: false });
     const { state } = await run(announced, [[tcp(6006)]]);
     expect(state.params.url).toBe('http://127.0.0.1:6006/');
   });
 
   it('does not undo URL-bar navigation while the announcement is unchanged', async () => {
-    recordToolAnnounce('tool-1', { port: 6006, name: null, key: null, dehydrate: false, persist: null });
+    recordToolAnnounce('tool-1', { port: 6006, name: null, key: null, dehydrate: false });
     const { state, platform } = await run(announced, [[tcp(6006)]]);
     state.set({ url: 'https://example.com/docs' });
 
@@ -172,12 +221,26 @@ describe('port: announced', () => {
     expect(platform.getOpenPorts).toHaveBeenCalledTimes(1);
   });
 
+  it('replaces the announcement whole, but for the page shown and the key', async () => {
+    recordToolAnnounce('tool-1', { port: 6006, path: '/view', name: null, key: ['a'], dehydrate: false });
+    const { state } = await run({ ...announced, toolName: 'named' }, [[tcp(6006)]]);
+    expect(state.params).toMatchObject({ url: 'http://127.0.0.1:6006/view', toolKey: ['named', 'a'] });
+    // No port: the page stays, and so does the key, a Dormouse extension.
+    recordToolAnnounce('tool-1', { port: null, name: null, key: null, dehydrate: true });
+    await act(async () => { await vi.advanceTimersByTimeAsync(POLL_MS); });
+    expect(state.params).toMatchObject({ url: 'http://127.0.0.1:6006/view', toolKey: ['named', 'a'] });
+    // The same port without a path: the path returns to its default.
+    recordToolAnnounce('tool-1', { port: 6006, name: null, key: null, dehydrate: false });
+    await act(async () => { await vi.advanceTimersByTimeAsync(POLL_MS); });
+    expect(state.params).toMatchObject({ url: 'http://127.0.0.1:6006/', toolKey: ['named', 'a'] });
+  });
+
   it('re-points a live browser when the announced port changes', async () => {
-    recordToolAnnounce('tool-1', { port: 6006, name: null, key: null, dehydrate: false, persist: null });
+    recordToolAnnounce('tool-1', { port: 6006, name: null, key: null, dehydrate: false });
     const { state, platform } = await run(announced, [[tcp(6006)]]);
     expect(state.params.url).toBe('http://127.0.0.1:6006/');
 
-    recordToolAnnounce('tool-1', { port: 6007, name: null, key: null, dehydrate: false, persist: null });
+    recordToolAnnounce('tool-1', { port: 6007, name: null, key: null, dehydrate: false });
     platform.getOpenPorts = vi.fn(async () => [tcp(6007)]);
     await act(async () => { await vi.advanceTimersByTimeAsync(POLL_MS); });
 
@@ -185,13 +248,13 @@ describe('port: announced', () => {
   });
 
   it('frames nothing when the announced port never binds', async () => {
-    recordToolAnnounce('tool-1', { port: 9999, name: null, key: null, dehydrate: false, persist: null });
+    recordToolAnnounce('tool-1', { port: 9999, name: null, key: null, dehydrate: false });
     const { state } = await run(announced, [[tcp(6006)], [tcp(6006)]]);
     expect(state.params.url).toBeUndefined();
   });
 
   it('lets an announcement override even in auto mode', async () => {
-    recordToolAnnounce('tool-1', { port: 1420, name: null, key: null, dehydrate: false, persist: null });
+    recordToolAnnounce('tool-1', { port: 1420, name: null, key: null, dehydrate: false });
     const { state } = await run({ ...announced, toolPort: 'auto' }, [[tcp(1420), tcp(1422)]]);
     expect(state.params.url).toBe('http://127.0.0.1:1420/');
     expect(state.params.toolPortConflict).toBeUndefined();
@@ -202,7 +265,7 @@ describe('an announcement scans at once', () => {
   const announced = { surfaceType: 'tool', command: 'x', toolPort: 'announced' };
   const auto = { ...announced, toolPort: 'auto' };
   const announce = (port: number | null, key: string[] | null = null) =>
-    ({ port, name: null, key, dehydrate: false, persist: null });
+    ({ port, name: null, key, dehydrate: false });
 
   it('frames the announced port before the next poll', async () => {
     const { state, platform } = await run(announced, [[tcp(6006)]]);
@@ -288,7 +351,7 @@ describe('an announcement scans at once', () => {
 
   it('waits for the rest of the chunk, whose command start can retire the announcement', async () => {
     const { state, platform } = await run(announced, [[tcp(6006)]]);
-    recordToolEvents('tool-1', new TerminalProtocolParser().process('\x1b]367;serve;{"port":6006}\x07\x1b]633;C\x07').events);
+    recordToolEvents('tool-1', new TerminalProtocolParser().process('\x1b]367;serve;{"v":1,"port":6006}\x07\x1b]633;C\x07').events);
     await act(async () => {});
     expect(platform.getOpenPorts).not.toHaveBeenCalled();
     expect(state.params.url).toBeUndefined();
@@ -366,6 +429,38 @@ describe('port: auto (autobind)', () => {
   });
 });
 
+describe('a Tool whose scans keep finding nothing', () => {
+  const auto = { surfaceType: 'tool', command: 'x', toolPort: 'auto' };
+  const announce = (port: number | null) => ({ port, name: null, key: null, dehydrate: false });
+
+  it('is polled less often, yet still framed once it serves', async () => {
+    let listening: OpenPort[] = [];
+    const { state, platform } = await run(auto, [[]]);
+    vi.mocked(platform.getOpenPorts).mockImplementation(async () => listening);
+    const scans = () => vi.mocked(platform.getOpenPorts).mock.calls.length;
+
+    // Every poll while a cold boot could still bind.
+    await act(async () => { await vi.advanceTimersByTimeAsync(BACKOFF_AFTER_MS - POLL_MS); });
+    expect(scans()).toBe(BACKOFF_AFTER_MS / POLL_MS);
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(5 * 60_000); });
+    const backedOff = scans();
+    await act(async () => { await vi.advanceTimersByTimeAsync(5 * 60_000); });
+    expect(scans() - backedOff).toBe(5 * 60_000 / MAX_POLL_MS);
+
+    // A new announcement scans at once, and the poll retries it at its own pace.
+    await act(async () => { recordToolAnnounce('tool-1', announce(9999)); });
+    expect(scans()).toBe(backedOff + 5 * 60_000 / MAX_POLL_MS + 1);
+    await act(async () => { await vi.advanceTimersByTimeAsync(POLL_MS); });
+    expect(scans()).toBe(backedOff + 5 * 60_000 / MAX_POLL_MS + 2);
+
+    act(() => recordToolAnnounce('tool-1', announce(null)));
+    listening = [tcp(6006)];
+    await act(async () => { await vi.advanceTimersByTimeAsync(MAX_POLL_MS + POLL_MS); });
+    expect(state.params.url).toBe('http://127.0.0.1:6006/');
+  });
+});
+
 describe('an announcement overrides a committed conflict', () => {
   const auto = { surfaceType: 'tool', command: 'x', toolPort: 'auto' };
 
@@ -390,7 +485,7 @@ describe('an announcement overrides a committed conflict', () => {
     expect(state.params.toolPortConflict).toEqual([1420, 1422]);
 
     // The tool announces late.
-    recordToolAnnounce('tool-1', { port: 1420, name: null, key: null, dehydrate: false, persist: null });
+    recordToolAnnounce('tool-1', { port: 1420, name: null, key: null, dehydrate: false });
     await act(async () => { await vi.advanceTimersByTimeAsync(POLL_MS); });
 
     expect(state.params.url).toBe('http://127.0.0.1:1420/');
@@ -439,7 +534,7 @@ describe('agent-browser retirement on command exit', () => {
       command: 'pnpm storybook',
       url: 'http://127.0.0.1:6006/',
       renderMode: 'agent-browser-screencast',
-      session: 'dormouse.1.tool-1',
+      session: 'dormouse_1_tool-1',
       binaryPath: '/opt/agent-browser',
     };
     const { state } = await run(params, [[]]);
@@ -452,7 +547,7 @@ describe('agent-browser retirement on command exit', () => {
 
     // Its session is closed with its controller, from the params it had.
     expect(controllerMocks.closeBrowserSurface).toHaveBeenCalledExactlyOnceWith('tool-1', expect.objectContaining({
-      session: 'dormouse.1.tool-1',
+      session: 'dormouse_1_tool-1',
       binaryPath: '/opt/agent-browser',
     }));
     expect(state.params.url).toBeUndefined();
@@ -463,9 +558,9 @@ describe('agent-browser retirement on command exit', () => {
 
 describe('a preview retarget', () => {
   it('releases the old agent-browser session once and frames the new Tool\'s port under its own render', async () => {
-    recordToolAnnounce('tool-1', { port: 6006, name: null, key: null, dehydrate: false, persist: null });
+    recordToolAnnounce('tool-1', { port: 6006, name: null, key: null, dehydrate: false });
     const { lath, state, platform } = await run({ surfaceType: 'tool', command: 'x', toolRender: 'agent-browser-screencast', toolPort: 'announced' }, [[tcp(6006)]]);
-    state.set({ session: 'dormouse.1.tool.tool-1' });
+    state.set({ session: 'dormouse_1_tool-tool-1' });
     expect(state.params).toMatchObject({ url: 'http://127.0.0.1:6006/', renderMode: 'agent-browser-screencast' });
     controllerMocks.closeBrowserSurface.mockClear();
 
@@ -475,11 +570,11 @@ describe('a preview retarget', () => {
     currentCommand = 'y';
     runId += 1;
     resetToolAnnounces();
-    recordToolAnnounce('tool-1', { port: 7007, name: null, key: null, dehydrate: false, persist: null });
+    recordToolAnnounce('tool-1', { port: 7007, name: null, key: null, dehydrate: false });
     platform.getOpenPorts = vi.fn(async () => [tcp(7007)]);
     await act(async () => { await vi.advanceTimersByTimeAsync(POLL_MS); });
 
-    expect(controllerMocks.closeBrowserSurface).toHaveBeenCalledExactlyOnceWith('tool-1', expect.objectContaining({ session: 'dormouse.1.tool.tool-1' }));
+    expect(controllerMocks.closeBrowserSurface).toHaveBeenCalledExactlyOnceWith('tool-1', expect.objectContaining({ session: 'dormouse_1_tool-tool-1' }));
     expect(state.params).toMatchObject({ url: 'http://127.0.0.1:7007/', renderMode: 'iframe' });
     expect(state.params.session).toBeUndefined();
     expect(state.params.launchSession).toBeUndefined();
@@ -488,7 +583,7 @@ describe('a preview retarget', () => {
 
 it('does not frame or re-key a different command running in a Tool Session', async () => {
   currentCommand = 'cat untrusted.log';
-  recordToolAnnounce('tool-1', { port: 6006, name: null, key: ['spoof'], dehydrate: false, persist: null });
+  recordToolAnnounce('tool-1', { port: 6006, name: null, key: ['spoof'], dehydrate: false });
   const { state, platform } = await run({ surfaceType: 'tool', command: 'x', toolPort: 'auto' }, [[tcp(6006)], [tcp(6006)]]);
   expect(platform.getOpenPorts).not.toHaveBeenCalled();
   expect(state.params.url).toBeUndefined();
@@ -497,7 +592,7 @@ it('does not frame or re-key a different command running in a Tool Session', asy
 
 it('ignores a scan that finishes after the command has changed', async () => {
   const { lath, state } = toolEngine({ surfaceType: 'tool', command: 'x', toolPort: 'announced' });
-  recordToolAnnounce('tool-1', { port: 6006, name: null, key: null, dehydrate: false, persist: null });
+  recordToolAnnounce('tool-1', { port: 6006, name: null, key: null, dehydrate: false });
   let resolve!: (ports: OpenPort[]) => void;
   const platform = new FakePtyAdapter();
   platform.getOpenPorts = vi.fn(() => new Promise<OpenPort[]>(r => { resolve = r; }));
@@ -511,7 +606,7 @@ it('ignores a scan that finishes after the command has changed', async () => {
 
 it.each(['iframe', 'agent-browser-screencast', 'playwright-screencast'])('does not turn a broken-off Tool into a %s browser when its scan finishes', async (toolRender) => {
   const { lath, state } = toolEngine({ surfaceType: 'tool', command: 'x', toolPort: 'announced', toolRender });
-  recordToolAnnounce('tool-1', { port: 6006, name: null, key: null, dehydrate: false, persist: null });
+  recordToolAnnounce('tool-1', { port: 6006, name: null, key: null, dehydrate: false });
   const gate = Promise.withResolvers<OpenPort[]>();
   const platform = new FakePtyAdapter();
   platform.getOpenPorts = vi.fn(() => gate.promise);
@@ -527,7 +622,7 @@ it.each(['iframe', 'agent-browser-screencast', 'playwright-screencast'])('does n
 });
 
 it('keeps the destination and browser binding after a Workspace transfer', async () => {
-  recordToolAnnounce('tool-1', { port: 6006, name: null, key: null, dehydrate: false, persist: null });
+  recordToolAnnounce('tool-1', { port: 6006, name: null, key: null, dehydrate: false });
   const { state, platform } = await run({
     surfaceType: 'tool', command: 'x', toolRender: 'agent-browser-screencast',
     renderMode: 'agent-browser-screencast', session: 'existing-browser',
@@ -540,7 +635,7 @@ it('keeps the destination and browser binding after a Workspace transfer', async
 
 it('does not commit an in-flight scan once its Workspace begins transferring', async () => {
   const { lath, state } = toolEngine({ surfaceType: 'tool', command: 'x', toolPort: 'announced' });
-  recordToolAnnounce('tool-1', { port: 6006, name: null, key: null, dehydrate: false, persist: null });
+  recordToolAnnounce('tool-1', { port: 6006, name: null, key: null, dehydrate: false });
   const gate = Promise.withResolvers<OpenPort[]>();
   const platform = new FakePtyAdapter();
   platform.getOpenPorts = vi.fn(() => gate.promise);
@@ -568,10 +663,10 @@ it('rediscovers ports after the same command restarts between polls', async () =
 });
 
 it('keeps a fresh same-chunk announcement emitted before the restart is polled', async () => {
-  recordToolAnnounce('tool-1', { port: 6006, name: null, key: null, dehydrate: false, persist: null });
+  recordToolAnnounce('tool-1', { port: 6006, name: null, key: null, dehydrate: false });
   const { state, platform } = await run({ surfaceType: 'tool', command: 'x', toolPort: 'announced' }, [[tcp(6006)]]);
   runId += 1;
-  recordToolEvents('tool-1', new TerminalProtocolParser().process('\x1b]633;C\x07\x1b]367;serve;{"port":6007}\x07').events);
+  recordToolEvents('tool-1', new TerminalProtocolParser().process('\x1b]633;C\x07\x1b]367;serve;{"v":1,"port":6007}\x07').events);
   platform.getOpenPorts = vi.fn(async () => [tcp(6007)]);
   await act(async () => { await vi.advanceTimersByTimeAsync(POLL_MS * 2); });
   expect(state.params.url).toBe('http://127.0.0.1:6007/');
@@ -579,7 +674,7 @@ it('keeps a fresh same-chunk announcement emitted before the restart is polled',
 
 it('does not inherit another command announcement when the designated command starts', async () => {
   currentCommand = 'cat log';
-  recordToolAnnounce('tool-1', { port: 6006, name: null, key: ['spoof'], dehydrate: false, persist: null });
+  recordToolAnnounce('tool-1', { port: 6006, name: null, key: ['spoof'], dehydrate: false });
   const { state } = await run({ surfaceType: 'tool', command: 'x', toolPort: 'announced', toolName: 'named', toolKey: ['named', 'original'] }, [[tcp(6006)]]);
   currentCommand = 'x';
   runId += 1;

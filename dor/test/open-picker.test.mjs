@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { runCli } from '../dist/cli.js';
 import { fuzzyMatch, Ranker } from '../dist/commands/fuzzy.js';
 import { runFilePicker } from '../dist/commands/open-picker.js';
-import { parseKeys } from '../dist/commands/picker-core.js';
+import { keyParser, parseKeys } from '../dist/commands/picker-core.js';
 import { fakeTerminal, until } from './fake-terminal.mjs';
 import { listFiles } from '../dist/commands/file-list.js';
 import { execFileSync } from 'node:child_process';
@@ -75,6 +75,25 @@ test('parseKeys decodes keys, mouse, paste, and a lone escape', () => {
   ]);
 });
 
+test('keyParser carries a paste and a cut-off sequence across chunks', () => {
+  const parse = keyParser();
+  assert.deepEqual(parse('\x1b[200~one\n'), [{ kind: 'text', text: 'one ' }]);
+  // Inside the paste, a newline is text, never Enter.
+  assert.deepEqual(parse('two\nthree\x1b[20'), [{ kind: 'text', text: 'two three' }]);
+  assert.deepEqual(parse('1~\r'), [{ kind: 'enter' }]);
+  // A sequence cut at the chunk's end joins the next chunk instead of reading as Escape.
+  assert.deepEqual(parse('\x1b['), []);
+  assert.deepEqual(parse('A'), [{ kind: 'up' }]);
+  assert.deepEqual(parse('\x1b[2'), []);
+  assert.deepEqual(parse('00~x'), [{ kind: 'text', text: 'x' }]);
+  assert.deepEqual(parse('\x1b[201~'), []);
+  // Only the cut-off sequence is held, not keys before it in the same chunk.
+  assert.deepEqual(parse('\x1bqhi\x1b['), [{ kind: 'text', text: 'hi' }]);
+  assert.deepEqual(parse('B'), [{ kind: 'down' }]);
+  // A lone ESC ending a chunk is still Escape.
+  assert.deepEqual(parse('\x1b'), [{ kind: 'cancel' }]);
+});
+
 const HANDLERS = [
   { tool: 'builtin:file', description: 'Markdown editor', reason: 'built-in; no open rule matches' },
   { tool: 'builtin:code', description: 'code editor (source)', reason: 'built-in' },
@@ -89,7 +108,7 @@ function pickerClient({ handlers = async () => ({ handlers: HANDLERS, config: '/
     },
     async toolSurface(request) {
       this.requests.push({ method: 'toolSurface', request });
-      return { status: 'created', surfaceId: 'surface:9', command: `viewer ${request.file}`, cwd: request.cwd, minimized: false, key: null };
+      return { status: 'created', commandState: 'unconfirmed', surfaceId: 'surface:9', command: `viewer ${request.file}`, cwd: request.cwd, minimized: false, key: null };
     },
   };
 }
@@ -197,10 +216,10 @@ test('dor o picks a file, shows why its handler opens it, and opens another hand
     terminal.send('\t\r');
     const { exitCode, stdout } = await result;
     assert.equal(exitCode, 0);
-    assert.equal(stdout, 'created surface:9  "viewer docs/README.md"\n');
+    assert.equal(stdout, 'created surface:9  [unconfirmed]  "viewer docs/README.md"\n');
     assert.deepEqual(client.requests.find(r => r.method === 'openHandlers').request, { target: 'docs/README.md', cwd: dir });
     assert.deepEqual(client.requests.find(r => r.method === 'toolSurface').request, {
-      file: 'docs/README.md', tool: 'builtin:code', fresh: false, minimized: false, surface: undefined, cwd: dir,
+      file: 'docs/README.md', tool: 'builtin:code', fresh: false, minimized: false, focus: false, surface: undefined, cwd: dir,
     });
     assert.equal(terminal.listening, false);
     assert.ok(terminal.output.endsWith('\x1b[?1049l'), 'leaves the alternate screen');
@@ -245,6 +264,17 @@ test('cancelling exits 1 silently and opens nothing', async () => {
     terminal.send('\x03');
     assert.deepEqual(await result, { exitCode: 1, stdout: '', stderr: '' });
     assert.equal(client.requests.some(r => r.method === 'toolSurface'), false);
+  });
+});
+
+test('a cancel under --json is a CANCELLED error object', async () => {
+  await withTree(async (dir) => {
+    const { terminal, result } = await startPicker(dir, ['o', '--json']);
+    terminal.send('\x03');
+    const { exitCode, stdout, stderr } = await result;
+    assert.equal(exitCode, 1);
+    assert.equal(stderr, '');
+    assert.equal(JSON.parse(stdout).error.code, 'CANCELLED');
   });
 });
 

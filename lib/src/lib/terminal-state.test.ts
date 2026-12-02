@@ -4,8 +4,6 @@ import { shellEscapePosix } from './shell-escape';
 import {
   commandWatchKey,
   createTerminalPaneState,
-  isWatchKey,
-  watchRuleFor,
   cwdDisplay,
   cwdFromManualPath,
   cwdFromOsc7,
@@ -20,8 +18,6 @@ import {
   deriveHeader,
   explainTerminalTitle,
   deriveSurfaceLabel,
-  buildAppTitleResolver,
-  notificationDisplayTitle,
   reduceTerminalState,
   shortestUniqueCwdLabels,
   summarizeCommandLine,
@@ -369,7 +365,7 @@ describe('command title summarizer', () => {
   });
 
   // One name per program: the launcher suffix is dropped everywhere, so the
-  // header reads the same name as the WATCHING rule row and the terminal context.
+  // header reads the same name as the command key and the terminal context.
   it('reads a Windows launcher as the program it launches', () => {
     expect(summarizeCommandLine('vim.exe notes.txt')).toBe('vim');
     expect(summarizeCommandLine('cargo.exe watch -x test')).toBe('cargo watch -x test');
@@ -407,7 +403,7 @@ describe('command title summarizer', () => {
   });
 });
 
-describe('WATCHING key', () => {
+describe('command key', () => {
   it.each([
     ['claude', 'claude'],
     ['claude --print hello', 'claude'],
@@ -555,28 +551,10 @@ describe('WATCHING key', () => {
     ['npm run "my script"', 'npm'],
   ])('keys %j as %j', (raw, expected) => {
     expect(commandWatchKey(raw)).toBe(expected);
-    expect(isWatchKey(expected)).toBe(true);
   });
 
   it.each(['', '   ', '|', 'FOO=1', ';', '"my tool" --flag', 'done', 'fi', 'end', 'for f in *', 'case $x in', '# pnpm dev; claude'])('has no key for %j', (raw) => {
     expect(commandWatchKey(raw)).toBeNull();
-  });
-
-  it('matches a rule exactly, and a bare runner rule for every script of that runner', () => {
-    expect(watchRuleFor(new Set(['pnpm']), 'pnpm dev')).toBe('pnpm');
-    expect(watchRuleFor(new Set(['pnpm']), 'pnpm')).toBe('pnpm');
-    expect(watchRuleFor(new Set(['pnpm test']), 'pnpm dev')).toBeNull();
-    expect(watchRuleFor(new Set(['pnpm test', 'pnpm']), 'pnpm test')).toBe('pnpm test');
-    expect(watchRuleFor(new Set(['pnpm dev']), 'pnpm')).toBeNull();
-    expect(watchRuleFor(new Set(['claude']), 'claude')).toBe('claude');
-    expect(watchRuleFor(new Set(['claude']), null)).toBeNull();
-  });
-
-  it('accepts a bare name or exactly one runner and script', () => {
-    for (const key of ['claude', 'foo:bar', 'pnpm dev', 'npm test:unit', 'npm b:dev']) expect(isWatchKey(key), key).toBe(true);
-    for (const key of ['', 'pnpm  dev', 'a b c', ' pnpm', 'pnpm ', 'npm.cmd test', 'npm.cmd', 'C:foo', 'C:foo dev', 'make build/x', '/usr/bin/claude', 'a\tb']) {
-      expect(isWatchKey(key), key).toBe(false);
-    }
   });
 });
 
@@ -598,8 +576,8 @@ describe('command tokenizer dialects', () => {
     ['/opt/my\\ tools/claude --print', 'claude', 'claude --print'],
     ['grep \\*.ts src', 'grep', 'grep *.ts src'],
     ['echo a\\\\b', 'echo', 'echo a\\b'],
-  ])('reduces %j to %j / %j', (raw, watchKey, summary) => {
-    expect(commandWatchKey(raw)).toBe(watchKey);
+  ])('reduces %j to %j / %j', (raw, key, summary) => {
+    expect(commandWatchKey(raw)).toBe(key);
     expect(summarizeCommandLine(raw)).toBe(summary);
   });
 
@@ -660,11 +638,11 @@ describe('header and grouping derivation', () => {
   it('deriveSurfaceLabel composes deriveHeader + resolveDisplayPrimary for one pane', () => {
     // A real command label wins; the fallback title is ignored.
     const running = runningPane('/repo/app', 'pnpm test --watch');
-    expect(deriveSurfaceLabel(running, () => null, 'door title')).toBe('pnpm test --watch');
+    expect(deriveSurfaceLabel(running, 'door title')).toBe('pnpm test --watch');
     // An idle pane stays <idle> (resolveDisplayPrimary substitutes the fallback
     // only for the generic command title, not for idle).
     const idle = createTerminalPaneState();
-    expect(deriveSurfaceLabel(idle, () => null, 'door title')).toBe(DEFAULT_IDLE_TITLE);
+    expect(deriveSurfaceLabel(idle, 'door title')).toBe(DEFAULT_IDLE_TITLE);
   });
 
   it('lets fresh app-sent terminal titles override running command labels', () => {
@@ -684,7 +662,7 @@ describe('header and grouping derivation', () => {
       { type: 'title', title: { title: 'README.md', source: 'osc2', updatedAt: 2 } },
     );
 
-    expect(deriveSurfaceLabel(pane, () => null, null)).toBe('README.md');
+    expect(deriveSurfaceLabel(pane, null)).toBe('README.md');
   });
 
   it('keeps the command when ConPTY broadcasts a child process path as the title', () => {
@@ -751,38 +729,6 @@ describe('header and grouping derivation', () => {
     expect(titleCandidatesForDisplay(pane).map((candidate) => candidate.source)).toEqual(['osc0', 'user']);
   });
 
-  it('lets legacy OSC 9 message text override derived command labels', () => {
-    const pane = runningPane('/repo/app', 'npm run build');
-    const terminalStates = new Map([['pane', pane]]);
-    const activityStates = new Map([
-      ['pane', { notification: { source: 'OSC 9', title: null, body: 'Build finished' } }],
-    ]);
-
-    expect(notificationDisplayTitle(activityStates.get('pane')?.notification)).toBe('Build finished');
-    expect(deriveHeader(pane, [pane], {
-      appTitleForPane: buildAppTitleResolver(terminalStates, activityStates),
-    })).toEqual({
-      primary: 'Build finished',
-    });
-  });
-
-  it('ignores stale OSC 9 notifications emitted before the current command', () => {
-    const pane = reduceTerminalState(
-      runningPane('/repo/app', 'npm run build'),
-      { type: 'title', title: { title: 'Build finished', source: 'osc9', updatedAt: 0 } },
-    );
-    const terminalStates = new Map([['pane', pane]]);
-    const activityStates = new Map([
-      ['pane', { notification: { source: 'OSC 9', title: null, body: 'Build finished' } }],
-    ]);
-
-    expect(deriveHeader(pane, [pane], {
-      appTitleForPane: buildAppTitleResolver(terminalStates, activityStates),
-    })).toEqual({
-      primary: 'npm run build',
-    });
-  });
-
   it.each(['osc99', 'osc777'] as const)('keeps %s diagnostics out of command-start fallbacks', (source) => {
     const pane = createTerminalPaneState({
       titleCandidates: { [source]: { title: 'Finished tests', source, updatedAt: 1 } },
@@ -793,8 +739,6 @@ describe('header and grouping derivation', () => {
   });
 
   it('does not use rich notification titles as tab title overrides', () => {
-    expect(notificationDisplayTitle({ source: 'OSC 777', title: 'Tests', body: '341 passed' })).toBeNull();
-    expect(notificationDisplayTitle({ source: 'OSC 99', title: 'Build', body: 'Finished successfully' })).toBeNull();
     expect(terminalTitleFromNotification({ source: 'OSC 777', title: 'Tests', body: '341 passed' }, 2)).toEqual({
       title: 'Tests',
       source: 'osc777',

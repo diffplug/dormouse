@@ -40,6 +40,8 @@ function makeCtx(workspaceId: string | undefined) {
     openTerminalContext: vi.fn(),
     requestKill: vi.fn(),
     reopenClosed: vi.fn(),
+    pressInterrupt: vi.fn(),
+    clearInterrupt: vi.fn(),
     acceptKill: vi.fn(),
     rejectKill: vi.fn(),
     strayKeyRef,
@@ -174,10 +176,17 @@ describe('stray keys in command mode', () => {
     expect(ctx.raiseStrayKey).toHaveBeenCalledExactlyOnceWith(key);
   });
 
-  it.each(['t', 'a', '>', ','])('does not call a bound key a stray where its verb is inert (%j on a Door)', async key => {
+  it.each(['t', 'a', '?', '!', ','])('does not call a bound key a stray where its verb is inert (%j on a Door)', async key => {
     const { ctx } = await mount('ws');
     ctx.selectedTypeRef.current = 'door';
     press(key);
+    expect(ctx.raiseStrayKey).not.toHaveBeenCalled();
+  });
+
+  it.each(['T', 'A'])('does not call a bound key typed under Caps Lock a stray where its verb is inert (%j on a Door)', async key => {
+    const { ctx } = await mount('ws');
+    ctx.selectedTypeRef.current = 'door';
+    press(key, { modifierCapsLock: true } as KeyboardEventInit);
     expect(ctx.raiseStrayKey).not.toHaveBeenCalled();
   });
 });

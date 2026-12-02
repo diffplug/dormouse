@@ -3,7 +3,7 @@
  * Opening local files): pure, so the host's `lib/src/host/tool-open.ts` and the
  * website playground's snapshot answer alike.
  */
-import { BUILTIN_HANDLERS, builtinHandler, defaultBuiltin, viewerTitle } from 'dor-tools-builtin/file-viewer-format';
+import { BUILTIN_HANDLERS, builtinHandler, defaultBuiltin, viewerTitle } from '@dor-tools/suite/file-viewer-format';
 import type { ToolLookupResult } from './platform/tool-types';
 
 interface OpenRequest { target: string; cwd: string; tool?: string }

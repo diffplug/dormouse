@@ -25,6 +25,7 @@ const { createDorControlServer } = require('./dor-control-server');
 // scripts/build-sidecar-proxy.mjs. See docs/specs/dor-browser.md.
 const { createIframeProxyUrl, isUpstreamOnThisMachine, releaseIframeProxyLease, retainIframeProxyOwners } = require('./iframe-proxy.cjs');
 const { createToolHost } = require('./tool-host.cjs');
+const { requestToolSave } = require('./tool-save.cjs');
 const { gitInfo, canonicalLocalDirectory, resolveBinaryPath } = require('./git-info.cjs');
 // Same pattern: lib/src/host/browser-host.ts is the single source of truth for
 // browser automation, run here exactly as the VS Code extension host runs it,
@@ -42,7 +43,7 @@ const { createSidecarHost } = require('./burrow.cjs');
 // Same pattern again: lib/src/host/recovery.ts is the agent-recovery capture
 // machine (shared with the VS Code extension host) plus the single-use record
 // store. See docs/specs/standalone.md -> "Agent recovery".
-const { captureAgentRecovery, createRecoveryStore, sliceSince } = require('./recovery.cjs');
+const { captureAgentRecovery, createRecoveryStore, createProgramResume, sliceSince } = require('./recovery.cjs');
 
 const browserLog = (m) => console.error(m);
 const browserHost = createBrowserHost({
@@ -71,6 +72,12 @@ const recoveryLog = { info: (m) => console.error(m), error: (m) => console.error
 // picks (dev and the installed app get different ones). Without a directory the
 // store is memory-only and says so once.
 const recovery = createRecoveryStore(process.env.DORMOUSE_RECOVERY_DIR || undefined, { log: recoveryLog });
+// Each spawn's `OSC7577_TOKEN`, and the agent command its reports name, kept in
+// the record as it changes (docs/compatible-agents.md -> "Program resume reports").
+const programResume = createProgramResume({
+  onChange: (id, command) => recovery.report(id, command),
+  log: recoveryLog,
+});
 
 const mgr = create((event, data) => {
   // Output goes through the host's parser — one per PTY, feeding the webview
@@ -86,10 +93,10 @@ const mgr = create((event, data) => {
   if (event !== 'data') send(`pty:${event}`, data);
   // `sliceSince` comes from the shared bundle above rather than living in
   // pty-core, so this host and the VS Code extension host read their replay
-  // buffers through one implementation. Each helper decision pty-core makes
-  // reaches the alerts, which keep a helper inert (docs/specs/alert.md), and
+  // buffers through one implementation. Each aux terminal decision pty-core makes
+  // reaches the alerts, which keep an aux terminal inert (docs/specs/alert.md), and
   // each paced slice it writes reaches the flow control, as every write does.
-}, nodePty, { replay: true, sliceSince, onHelper: (id, helper) => host.alerts.setHelper(id, helper), onInputWritten: (id) => host.inputWritten(id), canonicalDirectory: canonicalLocalDirectory, resolveBinary: resolveBinaryPath });
+}, nodePty, { replay: true, sliceSince, onAux: (id, aux) => host.alerts.setAux(id, aux), onInputWritten: (id) => host.inputWritten(id), canonicalDirectory: canonicalLocalDirectory, resolveBinary: resolveBinaryPath });
 
 const host = createSidecarHost({
   send,
@@ -98,6 +105,7 @@ const host = createSidecarHost({
   // The one proxy instance, so a remote frame's lease counts against the same
   // bound as a window's (docs/specs/remote-api.md -> Frames).
   iframeProxy: { create: createIframeProxyUrl, release: releaseIframeProxyLease, isLocal: isUpstreamOnThisMachine },
+  programResume,
 });
 
 // Dor Tools. Shares the app's state directory, so an approved repo stays
@@ -117,7 +125,7 @@ delete process.env.DORMOUSE_CONTROL_SOCKET;
 
 const dorControl = createDorControlServer({
   token: dorControlToken,
-  getHelperParentId: mgr.getHelperParentId,
+  getAuxParentId: mgr.getAuxParentId,
   send,
 });
 
@@ -185,10 +193,18 @@ function handleLine(line) {
     // command, and the theme push.
     if (host.handleCommand(event, data)) return;
     switch (event) {
+      case 'pty:cancelInput': mgr.cancelSendInput(data.id, data.inputId); break;
+      case 'pty:sendInput':
+        void respondAsync('pty:inputDone', data.requestId, async () => {
+          // Resume paused ConPTY before the first write, as the ordinary
+          // input path does.
+          host.inputWritten(data.id);
+          await mgr.sendInput(data.id, data.events, data.inputId);
+          return { delivered: true };
+        });
+        break;
       case 'pty:context': mgr.context(data, data.requestId); break;
-      case 'pty:getCwd':  mgr.getCwd(data.id, data.requestId); break;
       case 'pty:getCwds': mgr.getCwds(data.ids, data.requestId); break;
-      case 'pty:getOpenPorts': mgr.getOpenPorts(data.id, data.requestId); break;
       case 'pty:getOpenPortsMany': mgr.getOpenPortsMany(data.ids, data.requestId); break;
       case 'pty:getShells':  mgr.getShells(data.requestId); break;
       // Quit teardown, first step: press ^C, detect each agent's resume
@@ -211,6 +227,7 @@ function handleLine(line) {
             receivedChars: (id) => mgr.receivedChars(id),
             outputSince: (id, mark) => mgr.outputSince(id, mark),
             onCommand: (id, command) => recovery.record(id, command),
+            reported: (id) => programResume.command(id),
             log: recoveryLog,
           }, { ids: data.ids, maxWaitMs: data.timeout });
           return { count };
@@ -229,6 +246,11 @@ function handleLine(line) {
       case 'tool:control':
         respondAsync('tool:result', data.requestId, async () => ({
           result: await toolHost.handle(data.request),
+        }));
+        break;
+      case 'tool:save':
+        respondAsync('tool:saved', data.requestId, async () => ({
+          result: await requestToolSave(data.request, { getSaveEndpoint: host.getSaveEndpoint, openPortsMany: mgr.openPortsFor }),
         }));
         break;
       // Workspace auto-naming (docs/specs/layout.md -> "Workspace names").
