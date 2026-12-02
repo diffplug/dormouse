@@ -33,7 +33,7 @@ git submodule update --init
 PATH="$TMPDIR/pnpm/node_modules/.bin:$PATH" pnpm install --frozen-lockfile
 ```
 
-Fetch the `dor-tools/` submodule first: the generated workflows check out without it, and every lint, build, and `generate-deps.js` run refuses an empty `dor-tools/`. It is public, so `git submodule update --init` needs no credential, and `git` honors `HTTPS_PROXY`.
+The generated workflows check out without the `dor-tools/` submodule, which every lint and build refuses empty; it is public, so fetching it needs no credential, and `git` honors `HTTPS_PROXY`.
 
 `pnpm install` downloads the Node 24 that `devEngines` pins and takes about 10 s. An exported `PATH` does not survive into the next Bash call, so prefix each `pnpm` command with that `PATH=` assignment.
 

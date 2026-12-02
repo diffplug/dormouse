@@ -75,14 +75,13 @@ function lsFiles(cwd, args) {
 }
 
 /**
- * Repo-relative paths from `git ls-files` with `args`, in the checkout, the
- * files of every submodule included: plain `ls-files` lists a submodule as
- * one path, so a lint would pass on files it never read. Throws when a
- * submodule is not checked out (`assertSubmodulesCheckedOut`), for the same
- * reason.
+ * Repo-relative paths from `git ls-files` with `args`, in the checkout, every
+ * submodule's files included: plain `ls-files` lists a submodule as one path,
+ * so a lint would pass on files it never read, and for the same reason an
+ * unchecked-out submodule throws.
  */
 export function gitPaths(...args) {
-  assertSubmodulesCheckedOut(repoRoot);
+  assertSubmodulesCheckedOut();
   return lsFiles(repoRoot, ['--recurse-submodules', ...args]);
 }
 
@@ -92,11 +91,11 @@ export function gitPaths(...args) {
  * itself.
  */
 export function untrackedPaths() {
-  assertSubmodulesCheckedOut(repoRoot);
+  assertSubmodulesCheckedOut();
   const own = ['--others', '--exclude-standard'];
   return [
     ...lsFiles(repoRoot, own),
-    ...submodulePaths(repoRoot).flatMap((dir) => lsFiles(join(repoRoot, dir), own).map((rel) => `${dir}/${rel}`)),
+    ...submodulePaths().flatMap((dir) => lsFiles(join(repoRoot, dir), own).map((rel) => `${dir}/${rel}`)),
   ];
 }
 

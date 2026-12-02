@@ -14,7 +14,7 @@ export const workspaceRoot = path.resolve(path.dirname(fileURLToPath(import.meta
 export function workspacePackages() {
   // Some packages live in a submodule, whose missing manifest would otherwise
   // fail here as a bare ENOENT.
-  assertSubmodulesCheckedOut(workspaceRoot);
+  assertSubmodulesCheckedOut();
   const packages = new Map();
   for (const dir of YAML.parse(readFileSync(path.join(workspaceRoot, 'pnpm-workspace.yaml'), 'utf8')).packages) {
     const manifest = JSON.parse(readFileSync(path.join(workspaceRoot, dir, 'package.json'), 'utf8'));

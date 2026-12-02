@@ -76,7 +76,7 @@ Pocket reuses `cp-select` / `cp-raw` / `cp-rewrap` but drops `cp-override`: Sele
 
 ## Playground filesystem
 
-The desktop shells share one filesystem, a snapshot of the tracked files of `dor-tools/api/`, inlined at build time and mounted at `/home/demo/dor-tools-api`, every shell's starting directory. Beside it sits the playground's own user config at `~/.config/dormouse/dormouse.yml`, **inert**: shown, never read for rules. `website/src/lib/playground-fs/playground-fs.test.ts` pins the snapshot to `git ls-files --recurse-submodules dor-tools/api` and the config to a warning-free user Tool file.
+The desktop shells share one filesystem, a snapshot of the tracked files of `dor-tools/api/`, inlined at build time and mounted at `/home/demo/dor-tools-api`, every shell's starting directory. Beside it sits the playground's own user config at `~/.config/dormouse/dormouse.yml`, **inert**: shown, never read for rules. `website/src/lib/playground-fs/playground-fs.test.ts` pins the snapshot to the tracked files and the config to a warning-free user Tool file.
 
 - **Must report the shell's directory with every prompt (`OSC 633 ; P ; Cwd=`)**: take-over and launch matching compare it (`docs/specs/dor-tool.md` → Take-over). `cd`, `ls`, and `pwd` are the filesystem builtins; only the viewers write.
 - **Must never write the snapshot; keep each window's writes, text or bytes, in an in-memory copy-on-write overlay every reader sees, persisting none** (rationale). A whiteout hides a renamed stock file.

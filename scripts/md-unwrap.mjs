@@ -98,11 +98,9 @@ export function unwrap(text, options) {
 }
 
 function trackedMarkdown() {
-  // A submodule's files are listed only once it is checked out; before that
-  // git lists the submodule as one path and this lint would pass on files it
-  // never read. Checked here rather than through `scripts/submodules.mjs`, so
-  // the merge driver (`scripts/md-merge.mjs` imports this file) runs no code
-  // outside workflow-audit's window (docs/specs/security-ci.md -> "Audit visibility").
+  // `scripts/submodules.mjs`'s check, inline: the merge driver imports this
+  // file, so it runs no code outside workflow-audit's window
+  // (docs/specs/security-ci.md -> "Audit visibility").
   const absent = execFileSync('git', ['submodule', 'status'], { cwd: ROOT, encoding: 'utf8' })
     .split('\n').filter((line) => line.startsWith('-')).map((line) => line.split(' ')[1]);
   if (absent.length) {

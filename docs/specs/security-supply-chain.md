@@ -28,7 +28,7 @@ Every workspace is classified from its shipping route: a product root or runtime
 
 The dependency lists are regenerated and committed with every production dependency change (rationale).
 
-The built-in Tools' source is the `dor-tools/` submodule, pinned by commit to [`diffplug/dor-tools`](https://github.com/diffplug/dor-tools) (`docs/specs/dor-tools-suite.md` → Packaging). Their npm dependencies install, and are disclosed, as this repository's root lockfile resolves them, never as that repository's own lockfile does.
+The built-in Tools' source is the `dor-tools/` submodule (`docs/specs/dor-tools-suite.md` → Packaging); its npm dependencies install, and are disclosed, as the root lockfile resolves them, never as its own lockfile does.
 
 **Cargo discloses build edges but not dev edges, and a git-patched crate at its fork.** `website/scripts/cargo-dependencies.test.js` pins both.
 

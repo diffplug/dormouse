@@ -34,7 +34,7 @@ function snapshot() {
   // Untracked and ignored paths too, so a planted file or a backup is seen;
   // the checkout's own status shows a submodule as one line, so each submodule
   // reports its own.
-  const status = ['.', ...submodulePaths(repoRoot)].flatMap((dir) =>
+  const status = ['.', ...submodulePaths()].flatMap((dir) =>
     execFileSync('git', ['status', '--porcelain=v1', '-z', '--untracked-files=all', '--ignored=matching'], {
       cwd: join(repoRoot, dir),
       encoding: 'utf8',

@@ -35,6 +35,6 @@ export const WORKSPACE_SOURCES = {
  */
 export function workspaceSourceAliases() {
   // An alias into an empty submodule fails later, as an unresolved import.
-  assertSubmodulesCheckedOut(root);
+  assertSubmodulesCheckedOut();
   return Object.fromEntries(Object.entries(WORKSPACE_SOURCES).map(([name, dir]) => [name, path.join(root, dir)]));
 }

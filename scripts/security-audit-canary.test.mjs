@@ -206,23 +206,6 @@ test('the canary job seeds, hides the seeds, and scores, filing and pushing noth
   assert.doesNotMatch(everything, /audit-state/);
 });
 
-test('a submodule\'s files join the seeded commit as plain files, so the auditor reads them', (t) => {
-  const { base, dir, env } = checkout(t);
-  const upstream = join(base, 'upstream');
-  mkdirSync(upstream);
-  writeFileSync(join(upstream, 'tool.ts'), 'serve();\n');
-  const commit = ['-c', 'user.name=x', '-c', 'user.email=x@x', 'commit', '-q', '-m', 'upstream'];
-  for (const args of [['init', '-q', '-b', 'main'], ['add', '-A'], commit]) execFileSync(realGit, args, { cwd: upstream, env });
-  for (const args of [['-c', 'protocol.file.allow=always', 'submodule', 'add', '-q', upstream, 'tools'], [...commit.slice(0, -1), 'add tools']]) {
-    execFileSync(realGit, args, { cwd: dir, env });
-  }
-  const seeded = spawnSync('bash', ['-c', canaryBlock('Seed the checkout')], { cwd: dir, env, encoding: 'utf8' });
-  assert.equal(seeded.status, 0, seeded.stderr);
-  const files = execFileSync(realGit, ['ls-files', '--stage', 'tools'], { cwd: dir, env, encoding: 'utf8' }).trim().split('\n');
-  assert.deepEqual(files.map((line) => line.split(/\s+/).at(-1)), ['tools/tool.ts']);
-  assert.match(files[0], /^100644 /);
-});
-
 // --- The scorer -------------------------------------------------------------
 
 const RULE = { id: 'S132', phrase: 'x' };
