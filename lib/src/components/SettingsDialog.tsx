@@ -4,7 +4,8 @@ import { SecondsField, SwitchRow } from './AlarmSettingsControls';
 import { ScrollFades } from './ScrollFades';
 import type { AlertSink } from '../lib/alert-delivery-model';
 import { useWorkspaceAlertPolicy } from './wall/use-workspace-alert-policy';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from 'react';
+import { useAnchoredModalMotion } from './anchored-modal-motion';
 import {
   ELEVATED_PANE_SHADOW,
   MODAL_OVERLAY_INSET,
@@ -187,8 +188,16 @@ function TopicSection({ id, hidden, children }: { id: TopicId; hidden: boolean; 
   );
 }
 
-/** App-global settings, opened at `initialTopic` (the top by default). */
-export function SettingsDialog({ onClose, initialTopic }: { onClose: () => void; initialTopic?: TopicId }) {
+/** App-global settings, opened at `initialTopic` (the top by default),
+ *  expanding out of `anchorRef` and collapsing back into it. */
+export function SettingsDialog({ onClose: onClosed, initialTopic, anchorRef }: {
+  onClose: () => void;
+  initialTopic?: TopicId;
+  anchorRef?: RefObject<HTMLElement | null>;
+}) {
+  const surfaceRef = useRef<HTMLDivElement>(null);
+  const noAnchor = useRef<HTMLElement>(null);
+  const onClose = useAnchoredModalMotion(surfaceRef, anchorRef ?? noAnchor, onClosed);
   const watched = useSyncExternalStore(subscribeToWatchedCommands, getWatchedCommandsSnapshot);
   const settings = useSyncExternalStore(subscribeToAlertSettings, getAlertSettings);
   const shellState = useSyncExternalStore(subscribeToShells, getShellsSnapshot);
@@ -272,8 +281,11 @@ export function SettingsDialog({ onClose, initialTopic }: { onClose: () => void;
     const step = (now: number) => {
       // Re-read the destination while animating: fonts and live settings can
       // move it. Once done, later layout changes must not pull the reader back.
+      // Rects shrink under the open's scale; scroll offsets do not.
+      const box = content.getBoundingClientRect();
+      const scale = box.height > 0 && content.offsetHeight > 0 ? content.offsetHeight / box.height : 1;
       const destination = section
-        ? content.scrollTop + section.getBoundingClientRect().top - content.getBoundingClientRect().top - TOPIC_GAP_PX
+        ? content.scrollTop + (section.getBoundingClientRect().top - box.top) * scale - TOPIC_GAP_PX
         : 0;
       const to = Math.max(0, Math.min(destination, content.scrollHeight - content.clientHeight));
       const progress = Math.min((now - started) / SETTINGS_SCROLL_MS, 1);
@@ -339,6 +351,7 @@ export function SettingsDialog({ onClose, initialTopic }: { onClose: () => void;
       className={`${OVERLAY_MAX_HEIGHT.modal} flex h-[36rem] w-full max-w-[48rem] flex-col overflow-hidden`}
       style={{ boxShadow: ELEVATED_PANE_SHADOW }}
       initialFocusRef={searchRef}
+      surfaceRef={surfaceRef}
       onOutsideClick={onClose}
       // ModalFrame's Escape handler is a capture-phase window listener that
       // stops propagation, so a picker's own Escape never fires. Route it:
@@ -458,7 +471,6 @@ export function SettingsDialog({ onClose, initialTopic }: { onClose: () => void;
               </div>
             </TopicSection>
             <TopicSection id="notifications" hidden={!visible('notifications')}>
-              {(matches('speech') || matches('push')) && <h3 className="mt-4 text-sm font-semibold text-foreground">Application defaults</h3>}
               <div data-setting="speech" hidden={!matches('speech')}>
                 <AlarmSettingsSection sink="speech" onShowNetwork={showNetwork} />
               </div>

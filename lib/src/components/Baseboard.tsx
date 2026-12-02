@@ -137,6 +137,7 @@ export function Baseboard({ items, onReattach, notice, onDoorDragStart }: Basebo
   const layoutMetrics = useRef({ doorGap: 0, arrowWidth: 0 });
   const [settingsOpen, setSettingsOpen] = useState<{ dialog: 'application'; topic?: TopicId } | { dialog: 'workspace' } | null>(null);
   const workspaceSettingsTrigger = useRef<HTMLButtonElement | null>(null);
+  const settingsButton = useRef<HTMLButtonElement>(null);
   const [settingsPreview, setSettingsPreview] = useState<{
     sink: AlertSink;
     anchor: HTMLElement;
@@ -438,6 +439,7 @@ export function Baseboard({ items, onReattach, notice, onDoorDragStart }: Basebo
               title="Settings"
               aria-haspopup="dialog"
               data-open-settings="true"
+              ref={settingsButton}
               onClick={() => {
                 closeSettingsPreview();
                 setSettingsOpen({ dialog: 'application' });
@@ -463,6 +465,7 @@ export function Baseboard({ items, onReattach, notice, onDoorDragStart }: Basebo
       {dialog?.dialog === 'application' && (
         <SettingsDialog
           initialTopic={dialog.topic}
+          anchorRef={settingsButton}
           onClose={() => setSettingsOpen(null)}
         />
       )}

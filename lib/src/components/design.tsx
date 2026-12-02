@@ -705,6 +705,8 @@ export type ModalFrameProps = HTMLAttributes<HTMLDivElement> & ModalSurfaceVaria
   onEscape?: () => void;
   /** Opt-in dismissal; clicks within the surface (including menus) stay inside. */
   onOutsideClick?: () => void;
+  /** The dialog surface, for a caller that animates it. */
+  surfaceRef?: RefObject<HTMLDivElement | null>;
 };
 
 export function ModalFrame({
@@ -717,13 +719,15 @@ export function ModalFrame({
   initialFocusRef,
   onEscape,
   onOutsideClick,
+  surfaceRef: callerSurfaceRef,
   padding,
   align,
   elevation,
   className,
   ...props
 }: ModalFrameProps) {
-  const surfaceRef = useRef<HTMLDivElement>(null);
+  const ownSurfaceRef = useRef<HTMLDivElement>(null);
+  const surfaceRef = callerSurfaceRef ?? ownSurfaceRef;
   const startedOnBackdrop = useRef(false);
   useModalFocusTrap(surfaceRef, { initialFocusRef, onEscape });
 
