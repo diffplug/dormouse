@@ -18,16 +18,17 @@ pnpm bake:guide         # every image, from http://localhost:5173/
 pnpm bake:guide --only pocket
 ```
 
-`website/scripts/bake-guide-images.mjs` screenshots the homepage's own demos into `vscode-ext/images/`. Its `SHOTS` table is the whole image delta: which demo, held in which pose, at what size. It draws nothing of its own, so a demo that changed on the homepage changes in the listing on the next bake.
+`website/scripts/bake-guide-images.mjs` screenshots the homepage's own demos into `vscode-ext/images/`, and records the phone's as a GIF, which takes `ffmpeg` and `gifsicle` on the PATH (`brew install ffmpeg gifsicle`). Its `SHOTS` table is the whole image delta: which demo, held in which pose or played through which loop, at what size. It draws nothing of its own, so a demo that changed on the homepage changes in the listing on the next bake.
 
-Then look at every image it wrote, on a white background and on a dark one. Check that:
+Then look at every image it wrote, on a white background and on a dark one, and play the GIF. Check that:
 
 - the terminals show their text, and no pane is still the blurred placeholder a demo shows while it loads;
 - the video pane in `window.png` shows YouTube's poster, whose title is whatever the video is called today;
 - `ports.png` has a pane's context open on its port;
-- `pocket.png` has the radial menu open on `y` and the two Enters.
+- `pocket.gif` plays the script once through, from the agent's empty prompt to leaving the README, and starts over without a jump;
+- `pocket.gif` is near 1 MB: several times that means its frames stopped sharing what does not change.
 
-When the homepage gains a demo, add a row to `SHOTS` for it. When a pose stops matching, fix the pose in `SHOTS`, never the demo for the bake's sake. `images/hero.jpg`, the logo card, is not baked: it is a drawn image.
+When the homepage gains a demo, add a row to `SHOTS` for it. When a pose or a loop's end stops matching, fix it in `SHOTS`, never the demo for the bake's sake. `images/hero.jpg`, the logo card, is not baked: it is a drawn image.
 
 ## 2. Diff the homepage against the guide
 
@@ -37,8 +38,9 @@ Read `Home.tsx` section by section beside `vscode-ext/README.md`.
 |---|---|---|
 | The hero's tagline | The bold line and the paragraph under the title | `window.png`, linked to the intro video |
 | Tmux with browsers, for VS Code and Standalone | Tmux with browsers | |
-| Your laptop on your phone | Push notifications you can self-host | `pocket.png`, linked to the Pocket playground |
+| Your laptop on your phone | Push notifications you can self-host | `pocket.gif`, linked to the Pocket playground |
 | Terminals that know their ports | Terminals that know their ports | `ports.png`, linked to the playground |
+| Pretty tools for you and your agents | Tools your agents build and improve | none yet: the homepage's Tool demo has no row in `SHOTS` |
 | Select and copy-paste like you meant | Select and copy-paste like you meant | none: the homepage shows a video |
 | Get Dormouse | Getting started, and Standalone app | `hero.jpg`, linked to the download |
 
@@ -48,7 +50,7 @@ For each row, the guide makes the homepage's claims in the guide's own words. Wh
 
 What the guide says that the homepage does not, and why each is allowed:
 
-- **Guide-only sections.** Alerts, Browsers for you (and your agents), Read the plan, see the running app, Tools your agents build and improve, Keyboard shortcuts, Coding agents, Dormouse Hosted, and Links. A Marketplace visitor decides from this one page, so it carries the reference depth the homepage leaves to the docs. When the homepage gains a section for one of them, move it into the table above.
+- **Guide-only sections.** Alerts, Browsers for you (and your agents), Read the plan, see the running app, Keyboard shortcuts, Coding agents, Dormouse Hosted, and Links. A Marketplace visitor decides from this one page, so it carries the reference depth the homepage leaves to the docs. When the homepage gains a section for one of them, move it into the table above.
 - **A VS Code reader.** The guide says "inside VS Code", names the Panel, the tab, and the commands in `vscode-ext/package.json`. The standalone app gets one section pointing at its download.
 - **What the installed extension can reach.** Where the homepage offers Hosted or self-hosting as a choice, the guide says which one the released extension connects through, and that a self-hosted Relay takes a build from source.
 - **Protocol and CLI detail.** Escape sequence numbers, `dor` commands, and `dormouse.yml` snippets belong here and not on the homepage.

@@ -24,7 +24,7 @@ Look at a ring without typing and it becomes a **TODO**; type into the pane to c
 
 ## Push notifications you can self-host
 
-[![Dormouse Pocket on a phone: a coding agent's question, with the radial menu open on y and Enter](images/pocket.png)](https://dormouse.sh/playground/pocket)
+[![Dormouse Pocket on a phone: a request typed to a coding agent, its question answered with two gestures, then the README it changed, with a 3D cheese wedge turning in it](images/pocket.gif)](https://dormouse.sh/playground/pocket)
 
 Your agent hits a permission prompt after you leave. Dormouse Pocket buzzes your phone, and one drag on its radial menu sends `y`, `n`, Esc, or Ctrl+C. The Relay is yours — one Node process behind `tailscale serve` — and sessions are end-to-end encrypted.
 
