@@ -1,7 +1,7 @@
 {
   "name": "dormouse",
   "displayName": "Dormouse — Terminal Multiplexer",
-  "description": "A persistent multitasking terminal — a real tiling layout, tmux keybindings, mouse support, browser panes your agents can drive, and alerts when a task needs you.",
+  "description": "Tmux with browsers, for mice and thumbs: tiling terminals with tmux keybindings and mouse support, browser panes your agents can drive, alerts when a task needs you, and all of it on your phone.",
   "version": "2.0.0",
   "publisher": "diffplug",
   "license": "FSL-1.1-MIT",
@@ -18,8 +18,13 @@
     "vscode": "^1.92.0"
   },
   "categories": [
+    "AI",
     "Other"
   ],
+  "galleryBanner": {
+    "color": "#221a0f",
+    "theme": "dark"
+  },
   "keywords": [
     "tmux",
     "terminal",
@@ -35,7 +40,13 @@
     "completion",
     "markdown preview",
     "dev server",
-    "preview"
+    "preview",
+    "browser",
+    "claude code",
+    "codex",
+    "coding agents",
+    "notifications",
+    "mobile"
   ],
   "activationEvents": [
     "onView:dormouse.view",

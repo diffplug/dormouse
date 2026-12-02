@@ -27,6 +27,7 @@
     "lint:md": "node scripts/md-unwrap.mjs && node --test scripts/md-unwrap.test.mjs scripts/md-merge.test.mjs",
     "setup:git": "node scripts/setup-git.mjs",
     "lint:public-docs": "node scripts/public-docs-lint.mjs",
+    "bake:guide": "node website/scripts/bake-guide-images.mjs",
     "audit:packages": "node scripts/pnpm-audit-health.mjs",
     "audit:prose": "node scripts/prose-audit.mjs",
     "lint:loopback": "node scripts/loopback-lint.mjs && node scripts/loopback-lint-selftest.mjs",
