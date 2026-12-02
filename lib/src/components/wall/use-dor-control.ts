@@ -1203,8 +1203,7 @@ export function useDorControl({
         : params.history === 'forward' ? (history?.index ?? 0) + 1 : undefined;
       const historical = historyIndex === undefined ? undefined : history?.entries[historyIndex];
       if (documentLink) {
-        // Only a Tool showing a document can be replaced by, or return to, another.
-        if (!sourceId || !isToolParams(sourceParams) || (typeof sourceParams.toolTarget !== 'string' && params.link !== 'new')
+        if (!sourceId || !isToolParams(sourceParams)
           || (params.link !== 'current' && params.link !== 'new')
           || (params.history !== undefined && (params.link !== 'current' || !historical))
           || (params.fragment !== undefined && !validToolFragment(params.fragment))
@@ -1720,7 +1719,9 @@ export function useDorControl({
           respondStanding('retargeted', id, revealTool(id), { command: nextCommand, cwd: nextCwd }, previousRunId);
           return true;
         };
-        if (params.link === 'current' && sourceId && sourceParams && openTarget
+        // One showing no document has nothing to replace: its `current` opens
+        // in another pane, as `new` does.
+        if (params.link === 'current' && sourceId && typeof sourceParams?.toolTarget === 'string' && openTarget
           && await navigateInPlace(sourceId, sourceParams, openTarget)) return;
 
         /**
