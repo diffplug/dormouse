@@ -7,18 +7,36 @@ A **Dor Tool** is a command that runs in a terminal and serves a page. A **host*
 The two sides talk over four channels, each one-way:
 
 | Channel | Direction | Carries |
-|---|---|---|
+| - | - | - |
 | Escape sequences in the Tool's terminal output | Tool to host | everything the Tool tells the host |
 | The URL of the page's first request | host to Tool | a state to restore |
 | One HTTP request to the Tool's own port | host to Tool | "save now" |
 | The terminal's interrupt | host to Tool | "stop now" |
+
+```mermaid
+flowchart LR
+  subgraph tool [Tool]
+    process[process]
+    page[page]
+  end
+  subgraph host [Host]
+    terminal[terminal]
+    webview[webview]
+    prompt[unsaved prompt]
+  end
+  process -. serves .-> page
+  process -- "OSC 367: serve, state, open, dehydrate" --> terminal
+  terminal -- "interrupt: stop now" --> process
+  webview -- "first URL, with rehydrate" --> page
+  prompt -- "POST: save now" --> process
+```
 
 ## What a host must do
 
 A Tool never asks what its host supports. It sends the messages it has a use for, and a Tool that never sends one never sees what that message brings. So the burden is on the host: **a host does everything a Tool would notice missing.**
 
 | A Tool sends | Every host |
-|---|---|
+| - | - |
 | `serve` | shows the page |
 | `state`, and a `save` path | marks the pane unsaved, asks before closing it, and can ask the Tool to save |
 | `open` | opens the named file, however that host opens files |
@@ -28,7 +46,7 @@ A Tool never asks what its host supports. It sends the messages it has a use for
 A host may leave out only what a Tool cannot notice:
 
 | A Tool sends | A host may |
-|---|---|
+| - | - |
 | `dehydrate: true` | stop the Tool while it is out of sight and start it again later with its state; a host that never stops a Tool has left nothing out |
 | `open` with `preview` | reuse one preview pane; a host without one opens the file as any other |
 
@@ -52,7 +70,7 @@ Terminal output is not trusted. A file printed with `cat`, or a program on anoth
 Written once the Tool's server is listening, and again whenever a field changes.
 
 | Field | Type | Meaning |
-|---|---|---|
+| - | - | - |
 | `port` | integer, 1 to 65535 | the loopback port to show |
 | `path` | string | the path and query to open on that port; default `/` |
 | `save` | string | the path and query on that port for the [save request](#saving) |
@@ -81,13 +99,35 @@ Written whenever the Tool's unsaved state changes. A host starts each run not kn
 ```
 
 | Field | Type | Meaning |
-|---|---|---|
+| - | - | - |
 | `path` | string | an absolute local path: starting with `/`, or a drive letter followed by `:\` or `:/`; at most 2,048 characters, with no control character (C0, DEL, C1) |
 | `preview` | boolean | open in the host's reusable preview pane, if it has one; default `false` |
 | `disposition` | `"current"` or `"other"` | a link between documents: replace this Tool's pane, or use another pane |
 | `fragment` | string | a heading in the target, at most 2,048 characters, with no control character; needs a `disposition` |
 
 A `disposition` never combines with `preview`. The Tool gets no answer.
+
+A link from one document to a heading in another, then Back:
+
+```mermaid
+sequenceDiagram
+  participant A as Tool on a.md
+  participant H as Host
+  participant B as Tool on b.md
+  Note over A: the user clicks a link to b.md, heading Second
+  A->>H: open b.md, disposition current, fragment Second
+  H->>A: interrupt
+  A->>H: dehydrate, with its position
+  Note over H: history is a.md with its state, then b.md
+  H->>B: starts the Tool on b.md
+  B->>H: serve
+  H->>B: opens the page, rehydrate carries the fragment
+  Note over H: offers Back
+  Note over H: the user presses Back
+  H->>B: interrupt
+  B->>H: dehydrate, with its position
+  H->>A: starts the Tool on a.md, rehydrate carries its state
+```
 
 ### `dehydrate`
 
@@ -104,6 +144,22 @@ A Tool that announced a `save` path can be saved from the host's "unsaved change
 1. The host sends `POST <save>` to the announced port on loopback, with `Content-Type: application/json`, the body `{"v":1}`, and no `Origin` header.
 2. The Tool saves, then answers `200` with `{"v":1,"dirty":false}`, or with `{"v":1,"dirty":true,"error":"Disk full"}` to say why it could not.
 3. The host counts it saved only on a 2xx reply with `dirty: false` and no `error`. It waits at most 15 seconds, follows no redirect, and reads at most 4,096 bytes.
+
+```mermaid
+sequenceDiagram
+  participant P as Tool's page
+  participant T as Tool's process
+  participant H as Host
+  T->>H: serve, with a save path
+  P->>T: an edit
+  T->>H: state, dirty true
+  Note over H: marks the pane unsaved
+  Note over H: the user closes the pane and picks Save
+  H->>T: POST to the save path
+  T->>P: save, in the Tool's own way
+  T-->>H: 200, dirty false
+  Note over H: closes the pane
+```
 
 **Put an unguessable token in the `save` path, made fresh each run.** Any page open in the user's browser can reach a loopback port, and the token is all that keeps such a page from asking. A browser always sends `Origin` on a cross-site POST, so a Tool should also refuse a save request that carries one.
 
@@ -134,6 +190,26 @@ The JSON is `{"v": 1, "state": ...}`, the object the Tool wrote. When a link nam
 - **A host sends no parameter when its encoded value is over 4,096 characters**, since a server may refuse a longer URL. The state and the fragment are both lost, and the run starts from its arguments. A Tool with more to keep can write a file and put its path in the state; what that file holds is the Tool's own risk.
 - **A state of exactly `false` means nothing was kept.** A host leaves `state` out for it, and sends a parameter only if a fragment remains. A Tool can write `false` on the interrupt to say it has nothing to restore.
 - **A Tool with no page gets nothing back.** It can still announce `dehydrate: true` and be stopped; it starts from its arguments.
+
+A Tool stopped while hidden, and shown again:
+
+```mermaid
+sequenceDiagram
+  participant T as Tool, first run
+  participant H as Host
+  participant N as Tool, next run
+  T->>H: serve, dehydrate true
+  Note over H: the pane goes out of sight
+  H->>T: interrupt
+  T->>H: dehydrate, with a state
+  Note over T: exits
+  Note over H: keeps the state in memory
+  Note over H: the pane is shown again
+  H->>N: starts the same command
+  N->>H: serve
+  H->>N: opens the page, rehydrate on the first URL
+  Note over N: restores from the state
+```
 
 ## Not in 0.1
 

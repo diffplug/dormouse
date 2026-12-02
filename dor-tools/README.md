@@ -41,7 +41,7 @@ Dormouse opens files and folders in its own Tools: a file viewer with text, Mark
 A Tool is an entry under `tools:` in one of two files:
 
 | File | Holds | Approval |
-|---|---|---|
+| - | - | - |
 | `dormouse.yml` in a project | Tools for that project | Asked once per project |
 | `~/.config/dormouse/dormouse.yml`, your user file | Your own Tools, in every project | None |
 
@@ -57,7 +57,7 @@ tools:
 A Tool can also tell Dormouse things while it runs, by printing short escape sequences:
 
 | It says | Dormouse then |
-|---|---|
+| - | - |
 | which port and path to show | shows that page |
 | it has unsaved changes | asks before closing the pane, and can ask the Tool to save |
 | open this file | opens it as `dor open` would |
@@ -70,7 +70,7 @@ A Tool can also tell Dormouse things while it runs, by printing short escape seq
 ## Packages
 
 | Package | Folder | What it is |
-|---|---|---|
+| - | - | - |
 | `@dor-tools/api` | [`api/`](api/README.md) | The Tool protocol (OSC 367), for Tools and for the hosts that run them. No runtime dependencies. |
 | `@dor-tools/scaffold` | [`scaffold/`](scaffold/README.md) | Helpers for building a Tool on `api`: the loopback server under a capability URL, the save relay, the page's theme. Depends only on `api`. |
 | `@dor-tools/suite` | [`suite/`](suite/README.md) | The file, code, and folder Tools that Dormouse bundles as `builtin:file`, `builtin:code`, and `builtin:folder`, built on `scaffold`. |
