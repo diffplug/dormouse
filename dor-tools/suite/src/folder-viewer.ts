@@ -263,7 +263,8 @@ export function oscOpen(write: (text: string) => void): FolderOpen {
     let sequence: string;
     try {
       if (!validToolOpenPath(path)) throw new RangeError('invalid Tool open path');
-      sequence = openSequence({ path, preview });
+      // The user picked this path in the listing.
+      sequence = openSequence({ path, place: preview ? 'preview' : 'new', trusted: true });
     } catch {
       // A field can fit its own bound while JSON escaping exceeds the host's
       // serialized payload cap. Report that refusal to the page without a write.

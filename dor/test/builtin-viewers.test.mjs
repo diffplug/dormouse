@@ -164,8 +164,8 @@ test('the folder entry selects and activates with OSC 367 open, in the order the
     const opens = () => [...read().matchAll(/\x1b\]367;open;(\{[^\x07]*\})\x07/g)].map(match => JSON.parse(match[1]));
     for (let tries = 0; opens().length < 2 && tries < 100; tries++) await new Promise(resolve => setTimeout(resolve, 20));
     assert.deepEqual(opens(), [
-      { v: 1, path: file, preview: true },
-      { v: 1, path: file, preview: false },
+      { v: 1, path: file, place: 'preview', trusted: true },
+      { v: 1, path: file, place: 'new', trusted: true },
     ]);
   } finally {
     if (child.exitCode === null && child.signalCode === null) {

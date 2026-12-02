@@ -103,7 +103,7 @@ Source of truth: `BUILTIN_HANDLERS` in `dor-tools/suite/src/file-viewer-format.t
 - **Must compact a directory whose only entry is a directory into a slash-separated row**, up to 32 levels per listing; hidden/ignored entries count as siblings. Never compact through a symlink child.
 - **Must refresh expanded directories and ignore superseded results or errors**, preserving the select/activate contract through Refresh and Collapse all.
 - **Must read at most 100,000 names and retain at most 5,000 entries before following symlinks.**
-- **Must route the page's select and activate through its own process**: a same-origin POST to its capability listener, which writes it to the Tool's terminal as an OSC 367 `open` (`docs/specs/dor-tool.md` → OSC 367), `preview` for a select, in arrival order. The page learns only that it was sent, or, for a path or serialized payload the OSC encoder refuses, an error instead of a write.
+- **Must route the page's select and activate through its own process**: a same-origin POST to its capability listener, which writes it to the Tool's terminal as a `trusted` OSC 367 `open` (`docs/specs/dor-tool.md` → OSC 367), `place: "preview"` for a select and `"new"` for an activate, in arrival order. The page learns only that it was sent, or, for a path or serialized payload the OSC encoder refuses, an error instead of a write.
 - **Must hold an activate until every select in flight settles**, keeping selects concurrent. (rationale)
 - **Must be safe to stop** (`docs/specs/dor-tool.md` → Reaping): the process writes the view its page reports — expanded folders, selection, ignored toggle, as root-relative paths — as its `dehydrate` payload and reopens it, skipping vanished paths, with no preview.
 
