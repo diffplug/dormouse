@@ -7,8 +7,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { getPushServiceWorkerRegistration, registerPushServiceWorker } from './service-worker';
 
-function fakeServiceWorkerContainer(register: ReturnType<typeof vi.fn>, userAgent = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', maxTouchPoints = 0) {
-  vi.stubGlobal('navigator', { serviceWorker: { register }, userAgent, maxTouchPoints });
+function fakeServiceWorkerContainer(register: ReturnType<typeof vi.fn>, extra: { standalone?: boolean } = {}) {
+  vi.stubGlobal('navigator', { serviceWorker: { register }, ...extra });
 }
 
 afterEach(() => {
@@ -33,17 +33,12 @@ describe('registerPushServiceWorker', () => {
     await expect(getPushServiceWorkerRegistration()).resolves.toBe(registration);
   });
 
-  it('asks for a Safari hand-off on iOS and iPadOS, which a Mac reports but touch tells apart', async () => {
-    for (const [userAgent, maxTouchPoints, url] of [
-      ['Mozilla/5.0 (iPhone; CPU iPhone OS 26_1 like Mac OS X)', 5, '/sw.js?safari'],
-      ['Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', 5, '/sw.js?safari'],
-      ['Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', 0, '/sw.js'],
-      ['Mozilla/5.0 (Windows NT 10.0; Win64; x64)', 10, '/sw.js'],
-    ] as const) {
+  it('asks for a Safari hand-off on iOS and iPadOS, known by navigator.standalone', async () => {
+    for (const [standalone, url] of [[false, '/sw.js?safari'], [true, '/sw.js?safari'], [undefined, '/sw.js']] as const) {
       const register = vi.fn(async () => ({ scope: '/' }));
-      fakeServiceWorkerContainer(register, userAgent, maxTouchPoints);
+      fakeServiceWorkerContainer(register, standalone === undefined ? {} : { standalone });
       registerPushServiceWorker();
-      expect(register, userAgent).toHaveBeenCalledWith(url, { scope: '/' });
+      expect(register, String(standalone)).toHaveBeenCalledWith(url, { scope: '/' });
     }
   });
 

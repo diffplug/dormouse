@@ -6,11 +6,10 @@ vi.mock('../pocket-app/service-worker', () => ({
   getPushServiceWorkerRegistration: () => getRegistration(),
 }));
 
-import { isInstalledWebApp } from './install-state';
+import { isInstalledWebApp, isIos } from './install-state';
 import {
   getPushAvailability,
   hasCurrentPushSubscription,
-  requiresInstallForPush,
   subscribeToPushInBrowser,
   unsubscribeFromPushInBrowser,
 } from './push-subscribe';
@@ -84,18 +83,18 @@ describe('isInstalledWebApp', () => {
   });
 });
 
-describe('requiresInstallForPush', () => {
+describe('isIos', () => {
   it('is true on iOS, detected by the property existing at all', () => {
     // Even `false` means iOS: the property is iOS/iPadOS Safari only.
     stubBrowser({ standalone: false });
-    expect(requiresInstallForPush()).toBe(true);
+    expect(isIos()).toBe(true);
   });
 
   it('is false where the property is absent', () => {
     // macOS Safari, Chrome, Firefox — Web Push works in a plain tab there, so
     // an install prompt would be wrong.
     stubBrowser({});
-    expect(requiresInstallForPush()).toBe(false);
+    expect(isIos()).toBe(false);
   });
 });
 
