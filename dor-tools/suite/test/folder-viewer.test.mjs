@@ -8,7 +8,7 @@ import { pathToFileURL } from 'node:url';
 import { runInNewContext } from 'node:vm';
 import { afterEach, beforeEach, test } from 'node:test';
 import { folderDehydrateSequence, oscOpen, readFolderViewState, startFolderViewer } from '../dist/folder-viewer.js';
-import { parseToolDehydrate, readDehydrated, REHYDRATE_PARAM, REHYDRATE_PARAM_LIMIT, rehydrateUrl, TOOL_PAYLOAD_LIMIT } from '@dor-tools/api/osc';
+import { parseToolDehydrate, readRehydrateParam, REHYDRATE_PARAM, REHYDRATE_PARAM_LIMIT, rehydrateUrl, TOOL_PAYLOAD_LIMIT } from '@dor-tools/api/osc';
 import { folderViewerPage } from '../dist/folder-viewer-page.js';
 
 const posixOnly = { skip: process.platform === 'win32' ? 'POSIX file names and symlinks' : false };
@@ -479,13 +479,13 @@ test('its dehydrate payload round-trips, dropping expansions until it fits the h
   const content = sequence => /^\u001b]367;(.*)\u0007$/s.exec(sequence)[1];
   // The parameter the host builds from the state the Tool's sequence kept.
   const param = sequence => new URL(rehydrateUrl('http://127.0.0.1:1/', parseToolDehydrate(content(sequence)))).searchParams.get(REHYDRATE_PARAM);
-  assert.deepEqual(readFolderViewState(readDehydrated(param(folderDehydrateSequence(state)))), state);
+  assert.deepEqual(readFolderViewState(readRehydrateParam(param(folderDehydrateSequence(state))).state), state);
   // Names of two-byte characters: the parameter's 3,072 bytes bite before the payload's 4,096.
   const many = { ...state, expanded: Array.from({ length: 256 }, (_, i) => `dir-${i}/${'\u00e9'.repeat(30)}`) };
   const sequence = folderDehydrateSequence(many);
   assert.ok(sequence.length <= TOOL_PAYLOAD_LIMIT + 32);
   assert.ok(param(sequence).length <= REHYDRATE_PARAM_LIMIT);
-  const restored = readDehydrated(param(sequence));
+  const restored = readRehydrateParam(param(sequence)).state;
   assert.ok(restored.expanded.length > 0 && restored.expanded.length < 256);
   assert.deepEqual(restored.expanded, many.expanded.slice(0, restored.expanded.length));
 });
@@ -521,7 +521,7 @@ test('a real viewer declares itself safe to stop, writes its view on Ctrl+C, and
   await first.exited;
   const payload = /\u001b]367;dehydrate;([^\u0007]*)\u0007/.exec(first.output())?.[1];
   assert.ok(payload, first.output());
-  assert.deepEqual(readDehydrated(Buffer.from(payload).toString('base64url')), view);
+  assert.deepEqual(JSON.parse(payload), { v: 1, state: view });
 
   // Rehydrated: the view its page's first request was handed; anything else
   // it cannot read starts collapsed, and so does a later request's.

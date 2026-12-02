@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { dehydrateSequence, openSequence, parseToolAnnounce, parseToolDehydrate, parseToolOpen, parseToolSaveReply, parseToolState, readDehydrated, readRehydrateParam, REHYDRATE_PARAM, REHYDRATE_PARAM_LIMIT, rehydrateUrl, serveSequence, withoutRehydrateParam, stateSequence, TOOL_PAYLOAD_LIMIT, TOOL_SAVE_REPLY_LIMIT, toolSaveReply, validToolFragment } from '../dist/osc.js';
+import { dehydrateSequence, openSequence, parseToolAnnounce, parseToolDehydrate, parseToolOpen, parseToolSaveReply, parseToolState, readRehydrateParam, REHYDRATE_PARAM, REHYDRATE_PARAM_LIMIT, rehydrateUrl, serveSequence, withoutRehydrateParam, stateSequence, TOOL_PAYLOAD_LIMIT, TOOL_SAVE_REPLY_LIMIT, toolSaveReply, validToolFragment } from '../dist/osc.js';
 
 const serve = payload => `serve;${JSON.stringify({ v: 1, ...payload })}`;
 /** What a host's parser receives: the sequence without `ESC ] 367 ;` and its terminator. */
@@ -196,33 +196,26 @@ describe('dehydrate', () => {
     // The host keeps the state alone, never the rest of the Tool's message.
     assert.deepEqual(parsed, { state: JSON.stringify(state) });
     assert.deepEqual(parseToolDehydrate(`dehydrate;${JSON.stringify({ v: 1, state, extra: 'dropped' })}`), parsed);
-    assert.deepEqual(readDehydrated(new URL(rehydrateUrl('http://127.0.0.1:5/', parsed)).searchParams.get(REHYDRATE_PARAM)), state);
+    assert.deepEqual(readRehydrateParam(new URL(rehydrateUrl('http://127.0.0.1:5/', parsed)).searchParams.get(REHYDRATE_PARAM)), { state });
   });
 
   test('a dehydrate with no state says the Tool kept nothing; false is a state like any other', () => {
     assert.equal(dehydrateSequence(), '\x1b]367;dehydrate;{"v":1}\x07');
     assert.deepEqual(parseToolDehydrate(content(dehydrateSequence())), {});
     assert.deepEqual(parseToolDehydrate(content(dehydrateSequence(false))), { state: 'false' });
-    assert.equal(readDehydrated(b64('{"v":1}')), null);
+    assert.deepEqual(readRehydrateParam(b64('{"v":1}')), {});
+    for (const state of [0, false, '', []]) assert.deepEqual(readRehydrateParam(b64(JSON.stringify({ v: 1, state }))), { state });
   });
 
   test('refuses an unknown version, a null state, another verb, and malformed JSON', () => {
     for (const raw of ['{"v":2,"state":1}', '{"state":1}', '{"v":1,"state":null}', '[1]', 'not json', '']) {
       assert.equal(parseToolDehydrate(`dehydrate;${raw}`), null, raw);
-      assert.equal(readDehydrated(b64(raw)), null, raw);
     }
     assert.equal(parseToolDehydrate('serve;{"v":1,"state":1}'), null);
+    assert.equal(parseToolDehydrate(`dehydrate;${JSON.stringify({ v: 1, state: 'x'.repeat(TOOL_PAYLOAD_LIMIT) })}`), null);
   });
 
-  test('a missing, garbage, or oversized parameter reads as none: start from args', () => {
-    assert.equal(readDehydrated(undefined), null);
-    assert.equal(readDehydrated(b64('{"v":1,"state":')), null);
-    const oversized = JSON.stringify({ v: 1, state: 'x'.repeat(TOOL_PAYLOAD_LIMIT) });
-    assert.equal(readDehydrated(b64(oversized)), null);
-    assert.equal(parseToolDehydrate(`dehydrate;${oversized}`), null);
-  });
-
-  test('reads only unpadded base64url of UTF-8 JSON, anything else being nothing held', () => {
+  test('reads only unpadded base64url of UTF-8 JSON, anything else, a missing one included, being nothing held', () => {
     // The same bytes with a bit set that no byte covers, which a lenient decoder ignores.
     const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
     const trailingBits = json => {
@@ -240,17 +233,18 @@ describe('dehydrate', () => {
       trailingBits('{"v":1,"state":1}'), trailingBits('{"v":1,"state":123}'), // bits past the last byte set
       'A', b64('{"v":1') + 'A'.repeat(1), // a length no bytes encode
       Buffer.from([0x7b, 0xff, 0x7d]).toString('base64url'), // not UTF-8
-      b64('not json'), b64('[1]'), b64('{"v":2,"state":1}'), b64('{"v":1,"state":null}'), b64('{"v":1,"fragment":"a\u0007"}'),
+      '', b64('{"v":1,"state":'), b64('[1]'), b64('{"state":1}'), b64('{"v":2,"state":1}'), b64('{"v":1,"state":null}'), b64('{"v":1,"fragment":"a\u0007"}'),
       b64(JSON.stringify({ v: 1, state: 'a'.repeat(3072) })), // past the limit
       ` ${b64(json)}`, // whitespace a lenient decoder skips
     ]) assert.equal(readRehydrateParam(value), null, value.slice(0, 60));
+    for (const value of [undefined, null]) assert.equal(readRehydrateParam(value), null);
   });
 
   test('escapes the C1 controls JSON leaves raw, so a state string cannot end the sequence', () => {
     const state = { name: 'a\u009cb\u009d\u007fc' };
     const sequence = dehydrateSequence(state);
     assert.ok(!/[\u007f-\u009f]/.test(sequence), JSON.stringify(sequence));
-    assert.deepEqual(readDehydrated(b64(JSON.stringify({ v: 1, state: JSON.parse(parseToolDehydrate(content(sequence)).state) }))), state);
+    assert.deepEqual(JSON.parse(parseToolDehydrate(content(sequence)).state), state);
   });
 
   test('the encoder refuses what the host would drop', () => {
@@ -259,8 +253,6 @@ describe('dehydrate', () => {
     // Inside the payload limit, but past 3,072 bytes of JSON: `{"v":1,"state":"…"}` is 18 bytes around it.
     assert.throws(() => dehydrateSequence('\u65e5'.repeat(1019)), /encoded size/);
     assert.doesNotThrow(() => dehydrateSequence('\u65e5'.repeat(1018)));
-    // Falsy but present states are states.
-    for (const state of [0, false, '', []]) assert.deepEqual(readDehydrated(b64(JSON.stringify({ v: 1, state }))), state);
   });
 });
 

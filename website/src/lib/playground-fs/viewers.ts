@@ -16,7 +16,7 @@ import { FOLDER_BODY_LIMIT, FOLDER_CSP, folderViewerPage } from "@dor-tools/suit
 import { imageEditability } from "@dor-tools/suite/image-editability";
 import { IMAGE_CSP, type SizeBound } from "@dor-tools/suite/image-format";
 import { HOST_SAVE_ROUTE, HttpError, mediaType, parseJsonBody, pathSegments, responseHeaders, savePages, type SavePages } from "@dor-tools/scaffold/shared";
-import { openSequence, parseToolSaveReply, readDehydrated, REHYDRATE_PARAM, stateSequence, toolSaveReply } from "@dor-tools/api/osc";
+import { openSequence, parseToolSaveReply, readRehydrateParam, REHYDRATE_PARAM, stateSequence, toolSaveReply } from "@dor-tools/api/osc";
 import { toolSaveResult, type ToolSaveRequest, type ToolSaveResult } from "dormouse-lib/lib/platform/tool-types";
 import { instrumentHtml } from "dormouse-lib/host/iframe-proxy-rewrite";
 import { bytesOf, parentOf, type FileData, type VirtualFs } from "./vfs";
@@ -280,7 +280,7 @@ export class PlaygroundViewers {
     }
     if (route === "") {
       // The view the host held for this run, from the page's first request alone.
-      const handed = viewer.served ? null : readDehydrated(new URLSearchParams(search).get(REHYDRATE_PARAM));
+      const handed = viewer.served ? null : readRehydrateParam(new URLSearchParams(search).get(REHYDRATE_PARAM))?.state;
       if (handed && typeof handed === "object" && !Array.isArray(handed)) viewer.view = handed;
       viewer.served = true;
       return html(instrumentHtml(folderViewerPage(viewer.root), this.embedderOrigin));

@@ -245,14 +245,13 @@ export function parseToolDehydrate(content: string): ToolDehydrate | null {
 }
 
 /** The `dehydrate` payload a Tool writes on the graceful-stop signal, just
- * before it exits: small JSON it reads back with `readDehydrated` when the
+ * before it exits: small JSON it reads back with `readRehydrateParam` when the
  * host restarts it, or, with no `state`, word that it kept nothing. Never a
  * document — the host drops one past its limit, so this throws instead. */
 export function dehydrateSequence(state?: unknown): string {
   if (state === null) throw new TypeError('dehydrate state must be a JSON value other than null');
   if (state === undefined) return sequence('dehydrate', { v: 1 });
-  // The host hands it back in a URL and drops one that encodes past its limit.
-  if (rehydrateValue({ v: 1, state }).length > REHYDRATE_PARAM_LIMIT) throw new RangeError('dehydrate state exceeds its encoded size limit');
+  if (rehydrateValue({ v: 1, state }) === null) throw new RangeError('dehydrate state exceeds its encoded size limit');
   return sequence('dehydrate', { v: 1, state }, escapeC1);
 }
 
@@ -263,21 +262,13 @@ function escapeC1(raw: string): string {
   return raw.replace(/[\u007f-\u009f]/g, c => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
 }
 
-/** The state a rehydrated Tool's page was handed — pass its first request's
- * `REHYDRATE_PARAM` value — or null for none: a missing, malformed,
- * oversized, or unknown-version value means start from args alone, never fail. */
-export function readDehydrated<T = unknown>(value: string | null | undefined): T | null {
-  const held = readRehydrateParam(value);
-  return held && held.state !== undefined ? held.state as T : null;
-}
-
-/** What a run's page was handed in its first request's `REHYDRATE_PARAM`
- *  value: the state and the heading an `open` named, each when present; null
- *  for anything that is not base64url of a v1 object of that shape. */
+/** What a rehydrated Tool's page was handed in its first request's
+ *  `REHYDRATE_PARAM` value: the state and the heading an `open` named, each
+ *  when present; null for anything that is not base64url of a v1 object of
+ *  that shape — missing, malformed, oversized, or another version means start
+ *  from args alone, never fail. */
 export function readRehydrateParam(value: string | null | undefined): { state?: unknown; fragment?: string } | null {
-  const json = typeof value === 'string' ? fromBase64url(value) : null;
-  let record: unknown;
-  try { record = json === null ? null : JSON.parse(json); } catch { return null; }
+  const record = typeof value === 'string' ? decodeRehydrateValue(value) : undefined;
   if (!isRecord(record) || record.v !== 1 || record.state === null
     || (record.fragment !== undefined && !validToolFragment(record.fragment))) return null;
   return { ...record.state !== undefined && { state: record.state }, ...record.fragment !== undefined && { fragment: record.fragment } };
@@ -291,9 +282,13 @@ export const REHYDRATE_PARAM = 'rehydrate';
  *  arguments. It keeps the request line, beside a path at its own limit,
  *  inside the 8 KB a server commonly allows one. */
 export const REHYDRATE_PARAM_LIMIT = 4096;
-/** The parameter's value: base64url, unpadded, of the JSON's UTF-8 bytes,
- *  four characters for every three bytes in any language. */
-const rehydrateValue = (record: object): string => base64url(JSON.stringify(record));
+/** `record` as the parameter's value: base64url, unpadded, of its JSON's UTF-8
+ *  bytes, four characters for every three bytes in any language; null past
+ *  `REHYDRATE_PARAM_LIMIT`. */
+function rehydrateValue(record: object): string | null {
+  const value = base64url(JSON.stringify(record));
+  return value.length > REHYDRATE_PARAM_LIMIT ? null : value;
+}
 
 function base64url(text: string): string {
   const bytes = encoder.encode(text);
@@ -303,15 +298,16 @@ function base64url(text: string): string {
 }
 
 const decoder = new TextDecoder();
-/** The UTF-8 text `value` encodes, or null unless `base64url` writes exactly
- *  `value` for it: padding, another alphabet, whitespace, trailing bits, and
- *  bytes that are not UTF-8 are all refused by that one comparison. */
-function fromBase64url(value: string): string | null {
-  if (value.length > REHYDRATE_PARAM_LIMIT) return null;
+/** The JSON a parameter value encodes, or undefined unless `base64url` writes
+ *  exactly `value` for its text: padding, another alphabet, whitespace,
+ *  trailing bits, and bytes that are not UTF-8 are all refused by that one
+ *  comparison. */
+function decodeRehydrateValue(value: string): unknown {
+  if (value.length > REHYDRATE_PARAM_LIMIT) return undefined;
   try {
     const text = decoder.decode(Uint8Array.from(atob(value.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0)));
-    return base64url(text) === value ? text : null;
-  } catch { return null; }
+    return base64url(text) === value ? JSON.parse(text) : undefined;
+  } catch { return undefined; }
 }
 
 /** What a host opens for the first load of a run it holds a state for: `url`
@@ -321,18 +317,15 @@ function fromBase64url(value: string): string | null {
  *  named. Past `REHYDRATE_PARAM_LIMIT` the state is dropped and the fragment
  *  kept; `url` unchanged when nothing is held or nothing fits. */
 export function rehydrateUrl(url: string, { state, fragment }: { state?: string; fragment?: string }): string {
-  let value: unknown = null;
-  try { if (state !== undefined) value = JSON.parse(state); } catch { /* none */ }
-  const tries = [...value !== null ? [{ v: 1, state: value }] : [], { v: 1 }].map(record => fragment === undefined ? record : { ...record, fragment });
-  for (const record of tries) {
-    if (!('state' in record) && fragment === undefined) break;
-    const encoded = rehydrateValue(record);
-    if (encoded.length > REHYDRATE_PARAM_LIMIT) continue;
-    const target = new URL(url);
-    target.search = `${target.search ? `${target.search}&` : '?'}${REHYDRATE_PARAM}=${encoded}`;
-    return target.href;
-  }
-  return url;
+  let held: unknown = null;
+  try { if (state !== undefined) held = JSON.parse(state); } catch { /* none */ }
+  // JSON drops an undefined fragment.
+  const value = (held === null ? null : rehydrateValue({ v: 1, state: held, fragment }))
+    ?? (fragment === undefined ? null : rehydrateValue({ v: 1, fragment }));
+  if (value === null) return url;
+  const target = new URL(url);
+  target.search = `${target.search ? `${target.search}&` : '?'}${REHYDRATE_PARAM}=${value}`;
+  return target.href;
 }
 
 /** `url` without `REHYDRATE_PARAM`, the rest of its query kept as spelled: the

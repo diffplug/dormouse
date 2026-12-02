@@ -288,7 +288,7 @@ export function useToolServing({
         // binds the session once it is up; until then the pane shows the
         // destination and Workspace transfer waits (docs/specs/dor-browser.md
         // -> "Browser Connection").
-        // A state held for this run (a reap's payload, a navigation's entry
+        // A state held for this run (a reap's state, a navigation's entry
         // and heading) becomes the renderer's first load of this URL alone
         // (`toolFirstLoadUrl`), never the URL it remembers.
         const url = new URL(announcedPath, entry.url).href;

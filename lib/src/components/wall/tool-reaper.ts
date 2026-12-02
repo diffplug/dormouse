@@ -97,8 +97,8 @@ function waitFor(id: string, done: () => boolean, timeoutMs: number): Promise<vo
 
 /**
  * Stop `id` with the graceful-stop signal and kill its PTY: Ctrl+C, then the
- * prompt or the grace, whichever comes first. Keeps the `dehydrate` payload its
- * run emitted on the way out. False when it was not eligible, or went away
+ * prompt or the grace, whichever comes first. Keeps the state of the last
+ * `dehydrate` its run emitted on the way out. False when it was not eligible, or went away
  * while stopping.
  */
 export async function stopTool(lath: LathWallEngine, id: string): Promise<boolean> {
@@ -129,7 +129,7 @@ export async function stopTool(lath: LathWallEngine, id: string): Promise<boolea
 
 /**
  * Start a reaped Tool again in a fresh shell: its saved command, argv
- * re-quoted for the shell it gets, with the payload held for its first page
+ * re-quoted for the shell it gets, with its kept state held for its first page
  * load (`toolRehydrate`, which serving spends). Answers the
  * command and directory it started, or null when `id` is not reaped or has no
  * command to start.
