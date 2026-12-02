@@ -37,7 +37,7 @@ const bytes = async (response: ViewerResponse | null) => new Uint8Array(await (r
 
 describe("the snapshot", () => {
   it("is exactly the tracked files of dor-tools/api", () => {
-    const tracked = execFileSync("git", ["ls-files", "dor-tools/api"], { cwd: new URL("../../../../", import.meta.url), encoding: "utf8" })
+    const tracked = execFileSync("git", ["ls-files", "--recurse-submodules", "dor-tools/api"], { cwd: new URL("../../../../", import.meta.url), encoding: "utf8" })
       .trim().split("\n").map((path) => path.slice("dor-tools/api/".length));
     expect(Object.keys(SNAPSHOT_FILES).sort()).toEqual(tracked.sort());
   });

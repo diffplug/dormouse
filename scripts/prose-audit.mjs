@@ -4,6 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { basename, dirname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { gitPaths, untrackedPaths } from './lint-kit.mjs';
 import { countWords as wordCount, proseLines, SOURCE_EXTENSIONS } from './spec-md.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -29,7 +30,7 @@ if (unknown.length > 0) {
 
 const read = (rel) => readFileSync(join(ROOT, rel), 'utf8');
 const git = (...gitArgs) => execFileSync('git', gitArgs, { cwd: ROOT, encoding: 'utf8' });
-const tracked = git('ls-files', '--cached', '--others', '--exclude-standard').trim().split('\n').filter(Boolean);
+const tracked = [...gitPaths(), ...untrackedPaths()];
 const trackedSet = new Set(tracked);
 const basenameIndex = new Map();
 for (const rel of tracked) {
@@ -223,6 +224,7 @@ function changedFiles(base) {
   catch { console.error(`prose-audit: cannot compare with ${base}`); process.exit(2); }
   add(git('diff', '--name-only'));
   add(git('diff', '--name-only', '--cached'));
+  // Root only: this picks the specs to audit, and no spec lives in a submodule.
   add(git('ls-files', '--others', '--exclude-standard'));
   return files;
 }

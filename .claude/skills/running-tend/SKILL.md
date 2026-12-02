@@ -29,8 +29,11 @@ The sandbox starts with Node 22 and no `pnpm` or `node_modules`. `setup:` stays 
 ```sh
 v=$(node -p "require('./package.json').packageManager.replace(/^pnpm@/, '').split('+')[0]")
 (cd "$TMPDIR" && npm i --prefix "$TMPDIR/pnpm" "pnpm@$v")
+git submodule update --init
 PATH="$TMPDIR/pnpm/node_modules/.bin:$PATH" pnpm install --frozen-lockfile
 ```
+
+The generated workflows check out without the `dor-tools/` submodule, which every lint and build refuses empty; it is public, so fetching it needs no credential, and `git` honors `HTTPS_PROXY`.
 
 `pnpm install` downloads the Node 24 that `devEngines` pins and takes about 10 s. An exported `PATH` does not survive into the next Bash call, so prefix each `pnpm` command with that `PATH=` assignment.
 

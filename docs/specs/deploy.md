@@ -25,7 +25,7 @@ A release that changes remote control or Hosted runs the red team first (`docs/s
 
 Human-driven, in order:
 
-1. **Start a release branch** — from the main checkout, `wt switch --create release-next --base main`, then `pnpm install` in the new worktree; every later step runs there. **A release reaches `main` through one PR, never a direct push.**
+1. **Start a release branch** — from the main checkout, `wt switch --create release-next --base main`, then `git submodule update --init` and `pnpm install` in the new worktree; every later step runs there. **A release reaches `main` through one PR, never a direct push.**
 2. **Update website snapshots** — run `node website/scripts/generate-deps.js` and `node website/scripts/generate-canary-recall.js` (on your `gh` login), review the diffs in `website/src/data/dependencies-{npm,cargo,runtime}.json` and `website/src/data/canary-recall.json`, commit if changed.
 3. **Draft release notes and bump version** — run `/release-notes` at the repo root ([.claude/commands/release-notes.md](../../.claude/commands/release-notes.md)), which owns the steps. Review the diff.
 4. **Commit and tag** — `git commit -am "Release vX.Y.Z"` then `git tag vX.Y.Z`.

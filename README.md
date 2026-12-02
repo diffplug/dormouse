@@ -39,6 +39,7 @@ The terminal is currently hosted by `node-pty`, but we plan on switching to a Ru
 ### Quickstart
 
 ```sh
+git submodule update --init  # dor-tools/; again when a pull moves its pin
 pnpm install
 pnpm dev:website    # vite hotreload at http://localhost:5173
 pnpm dev:standalone # tauri hotreload
@@ -79,6 +80,6 @@ This project was built with a combination of Claude, Codex, and Devin. We make h
 
 [FSL-1.1-MIT](LICENSE) — Copyright 2026 DiffPlug LLC
 
-`dor-tools/` is [MIT](dor-tools/LICENSE).
+`dor-tools/` is the submodule [`diffplug/dor-tools`](https://github.com/diffplug/dor-tools), [MIT](https://github.com/diffplug/dor-tools/blob/main/LICENSE).
 
 [Supply chain](https://dormouse.sh/supply-chain)

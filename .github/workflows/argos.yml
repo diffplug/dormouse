@@ -33,9 +33,9 @@ on:
       - 'dor/**'
       - 'remote-lib-common/**'
       - 'dor-lib-common/**'
-      - 'dor-tools/suite/**'
-      - 'dor-tools/api/**'
-      - 'dor-tools/scaffold/**'
+      # Three of the six are in the `dor-tools` submodule. Moving its pin changes
+      # one path, the gitlink itself, which no `dor-tools/**` glob matches.
+      - 'dor-tools'
   pull_request:
     types: [opened, synchronize, reopened]
     paths:
@@ -77,6 +77,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          submodules: true
           persist-credentials: false
 
       - name: Setup Node
