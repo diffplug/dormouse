@@ -10,6 +10,8 @@ Internal specs are maintainer references; only the security spec is published, w
 
 `vscode-ext/README.md` is the single authored source for the general product guide, published without prose forks by the VS Code Marketplace, Open VSX, and GitHub. It has no page on this site; its build-time parse is owned by [Generated documentation boundary](#generated-documentation-boundary) (rationale).
 
+**Must rebake the guide from the homepage, never the homepage from the guide**: its feature sections follow the homepage's, its screenshots are stills of the homepage's own demos, and what it says beyond the homepage is a listed delta. `.claude/commands/rebake-vscode-page.md` owns the section map, the delta, and the steps; `SHOTS` in `website/scripts/bake-guide-images.mjs` owns which demo each image shows.
+
 The guide addresses a VS Code user; the standalone app gets one section pointing at its download. Its sections, which `checkGuideSections` reads from this fence:
 
 ```text
@@ -19,6 +21,7 @@ The guide addresses a VS Code user; the standalone app gets one section pointing
 ## Terminals that know their ports
 ## Browsers for you (and your agents)
 ## Read the plan, see the running app
+## Tools your agents build and improve
 ## Select and copy-paste like you meant
 ## Getting started
 ## Keyboard shortcuts
