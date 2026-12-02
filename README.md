@@ -22,7 +22,7 @@ A multitasking terminal for VS Code and the desktop — a real tiling layout, tm
 ## Features
 
 - **Alerts when something needs you.** Agents that report their own state over `OSC 7501` show when they are working or blocked on you and alert when they finish, fail, or need an answer; terminal notifications (`BEL`, `OSC 9/99/777`) and unattended command exits alert too, all with no setup.
-- **tmux-style keybindings.** Tap Left then Right Shift (or ⌘) for command mode, where tmux's split, kill, and arrow-key navigation keys (`%` `"` `x` `←` `→`) work as you expect.
+- **tmux-style keybindings.** Tap Left then Right Alt (or ⌘) for command mode, where tmux's split, kill, and arrow-key navigation keys (`%` `"` `x` `←` `→`) work as you expect.
 - **Full mouse support.** Click to split, drag to resize, scroll to navigate. Or stay on the keyboard.
 - **Copy-paste that works.** Click and drag selects text the way you'd expect, even in mouse-aware TUIs that normally swallow it as escape codes.
 - **Minimize to doors.** Minimize a terminal to a compact status indicator. It keeps running and keeps reporting whether its task needs attention.

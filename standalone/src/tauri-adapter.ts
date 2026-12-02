@@ -61,6 +61,7 @@ import { installWorkspaceRegistry } from "./workspace-registry";
 import { withTimeout } from "./with-timeout";
 import type { TerminalProtocolEvent } from "dormouse-lib/lib/terminal-protocol";
 import { getTerminalTheme, onTerminalThemeChange } from "dormouse-lib/lib/terminal-theme";
+import { getLeaderGesture, subscribeToCommandModeGesture } from "dormouse-lib/lib/command-mode-gesture";
 import { parseReplay } from "dormouse-lib/lib/platform/replay-parse";
 import { PtyDataDispatch } from "dormouse-lib/lib/pty-flow";
 import type { TerminalSemanticEvent } from "dormouse-lib/lib/terminal-state";
@@ -493,6 +494,13 @@ export class TauriAdapter implements PlatformAdapter {
       console.error("[tauri-adapter] pane webviews unavailable:", err);
       return;
     }
+    // The host watches a focused view's keys for the gesture itself.
+    const sendGesture = () => {
+      rawInvoke("pane_webview_leader_gesture", { gesture: getLeaderGesture() })
+        .catch((err) => console.error("[tauri-adapter] pane_webview_leader_gesture failed:", err));
+    };
+    sendGesture();
+    subscribeToCommandModeGesture(sendGesture);
     // One view's commands go out one at a time: WebView2 delivers invokes
     // sent together out of order, and a hide that overtook its show would
     // leave the view up, as an open that overtook a close would lose it. A

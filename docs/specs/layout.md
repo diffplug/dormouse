@@ -201,13 +201,14 @@ Wall starts in `command` mode. Embedders may pass `initialMode="passthrough"` wh
 
 Enter passthrough mode: clicking any pane body or header; `Enter` or `z` on a selected pane; creating a terminal through a manual split (`|` / `%` / `-` / `"`, a header split button) or a host New Terminal action; clicking or pressing `Enter` on a door (restoring the session first); clicking a Workspace tab's TODO pill or blocked mark ([Workspace tabs](#workspace-tabs)); a context terminal taking focus, by any route, leaving the source unfocused.
 
-Enter command mode: Left Cmd, then Right Cmd in quick succession — or the same left-then-right gesture with Shift — detected even while xterm or a pane webview holds focus. From a context terminal it moves focus to the context's controls.
+Enter command mode: the gesture's first key, then its second, under 500 ms apart, even while xterm or a pane webview holds focus. From a context terminal it moves focus to the context's controls.
 
-- Left Cmd then Right Shift does not trigger, and **both modifiers must stay live on every platform** (rationale).
-- **Must consume every bare Meta/Shift press outside the terminal context in this detector**, so no later handler mistakes it for a command key.
-- **Must cancel a pending mode-exit gesture when any other key intervenes**, the other modifier included.
+- The gesture is two different modifier keys, matched by `KeyboardEvent.code`, so AltGr is Right Alt. Settings → General sets it; the default is Left Cmd → Right Cmd on macOS and Left Alt → Right Alt elsewhere (rationale).
+- **Must hand every detector — the Wall, the iframe shim, the Standalone host — the whole `LeaderGesture`**, never its keys apart.
+- **Must consume every bare press of a gesture key outside the terminal context in this detector**, so no later handler mistakes it for a command key.
+- **Must cancel a pending gesture when any other key intervenes**, except one Left Control when the second key is Right Alt and the first is not that Control (rationale).
 
-Source of truth: `useWallKeyboard` in `lib/src/components/wall/use-wall-keyboard.ts`.
+Source of truth: `useWallKeyboard` in `lib/src/components/wall/use-wall-keyboard.ts`, `dualTap` in `lib/src/lib/dual-tap.ts`, `setCommandModeGestureSetting` in `lib/src/lib/command-mode-gesture.ts`.
 
 ## Keyboard shortcuts (command mode)
 
