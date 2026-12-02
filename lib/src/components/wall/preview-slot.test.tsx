@@ -1028,12 +1028,25 @@ describe('an OSC 367 open', () => {
       expect(toolControl.mock.calls.map(([request]) => request)).toEqual([{ op: 'open', target: '/elsewhere/page.html', cwd: '/repo', tool: undefined }]);
     });
 
-    it.each([true, false])('opens a current open (trusted: %s) in another pane, leaving the Tool as it was', async trusted => {
-      await mountBoard();
-      await send('/repo/notes.md', 'current', trusted);
-      expect(await createdSlot()).toMatchObject({ toolTarget: '/repo/notes.md' });
+    it.each([true, false])('opens a current open (trusted: %s) in another pane through document navigation, leaving the Tool as it was', async trusted => {
+      const toolControl = await mountBoard();
+      await send('/elsewhere/page.html', 'current', trusted);
+      if (!trusted) {
+        await waitUntil(() => getExternalLinkConfirmationSnapshot()?.uri === '/elsewhere/page.html');
+        act(() => dialogButton('Open file').click());
+      }
+      expect(await createdSlot()).toMatchObject({ toolTarget: '/elsewhere/page.html' });
+      expect(getExternalLinkConfirmationSnapshot()).toBeNull();
+      expect(toolControl.mock.calls.map(([request]) => request)).toEqual([{ op: 'open', target: '/elsewhere/page.html', cwd: '/repo', tool: undefined }]);
       expect(await paramsOf('board')).toMatchObject({ command: 'board' });
       expect(await paramsOf('board')).not.toHaveProperty('toolTarget');
+    });
+
+    it('refuses Back from a Tool showing no document', async () => {
+      await mountBoard();
+      const back = await request({ history: 'back', link: 'current' }, 'board');
+      await waitUntil(() => back.mock.calls.length > 0);
+      expect(back.mock.calls[0][0]).toEqual({ ok: false, error: 'invalid Tool navigation' });
     });
   });
 

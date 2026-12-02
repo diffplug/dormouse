@@ -4,7 +4,6 @@ import type { ToolOpen } from '@dor-tools/api/osc';
 import { dispatchDorControlRequest } from './platform/dor-control-dispatch';
 import type { TerminalProtocolEvent } from './terminal-protocol';
 import { getInheritableCwd } from './terminal-state-store';
-import { wallHandleOwning } from '../components/wall/wall-handles';
 
 /** Each Session's newest OSC 367 `open`, so a failed activate's retry never
  *  overtakes a newer request from the same Tool. */
@@ -20,11 +19,10 @@ export function dispatchToolOpens(id: string, events: readonly TerminalProtocolE
   for (const event of events) if (event.kind === 'toolOpen') dispatchToolOpen(id, event.open);
 }
 
-function dispatchToolOpen(id: string, { path, in: requested, trusted, fragment }: ToolOpen): void {
+function dispatchToolOpen(id: string, { path, in: placement, trusted, fragment }: ToolOpen): void {
   const sequence = (newest.get(id) ?? 0) + 1;
   newest.set(id, sequence);
-  // A Tool showing no document has nothing to replace or go Back to.
-  const placement = requested === 'current' && typeof wallHandleOwning(id)?.surfaceMeta(id)?.params?.toolTarget !== 'string' ? 'new' : requested;
+  // A document link resolves from here only for a Tool showing no document.
   const cwd = getInheritableCwd(id) ?? directoryOf(path);
   // A document link, one replacing its Tool or one the user did not pick,
   // reports its own failure (docs/specs/dor-tool.md -> Document navigation).

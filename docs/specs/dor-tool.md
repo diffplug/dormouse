@@ -389,7 +389,7 @@ Source of truth: `toolTakesOverCaller` in `lib/src/components/wall/tool-takeover
 | `preview` | false | The same, after the script question ([Document navigation](#document-navigation)); a decline opens nothing |
 | `new` | true | As `dor open`, likewise; a failure retries as a preview unless another `open` follows |
 | `new` | false | [Document navigation](#document-navigation) to another Surface |
-| `current` | either | [Document navigation](#document-navigation) in place; from a Tool showing no document, as `new` |
+| `current` | either | [Document navigation](#document-navigation) in place; from a Tool showing no document, to another Surface |
 
 - **Must hold an `open`'s `fragment` for the run it starts** ([Serving](#serving)), never in a Surface it only reveals.
 - **Must drop every `open` and `save` offer at the PTY owner's parse outside the launched run**: from the first command start after a write the host marked `launch`, if the shell reports that write's line, to the next start, finish, or prompt. Any start ends the launch. Output never begins a run; a reported line only narrows, never vouches (rationale). **Must mark `launch` only command lines the host types to run**, never user input, `dor send`, or a remote Client's write.
