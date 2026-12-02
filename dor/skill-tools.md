@@ -113,7 +113,7 @@ On Ctrl+C it may write a small state just before exiting:
 printf '\033]367;dehydrate;{"v":1,"state":{"tab":"open"}}\007'
 ```
 
-Dormouse also stops it this way when a document link in its page replaces it, and keeps the state for Back. A restarted run gets that whole JSON object, with a link's `"fragment"` when one was followed, as the `rehydrate` query parameter of its page's first request, and only that one: read it there, and start from the arguments when it is absent or unreadable. A Tool with no page gets nothing back.
+Dormouse also stops it this way when a document link in its page replaces it, and keeps the state for Back. A restarted run gets that whole JSON object, with a link's `"fragment"` when one was followed, as the `rehydrate` query parameter of its page's first request, and only that one: read it there, and start from the arguments when it is absent or unreadable. A Tool with no page gets nothing back. Keep the state small: one that passes 4,096 characters once percent-encoded is dropped. A Tool with more to keep can write a file and put its path in the state.
 
 `"persist":"never"` in a `serve` forbids stopping it.
 

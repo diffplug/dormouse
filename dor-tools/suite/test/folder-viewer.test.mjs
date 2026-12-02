@@ -8,7 +8,7 @@ import { pathToFileURL } from 'node:url';
 import { runInNewContext } from 'node:vm';
 import { afterEach, beforeEach, test } from 'node:test';
 import { folderDehydrateSequence, oscOpen, readFolderViewState, startFolderViewer } from '../dist/folder-viewer.js';
-import { parseToolDehydrate, readDehydrated, TOOL_PAYLOAD_LIMIT } from '@dor-tools/api/osc';
+import { parseToolDehydrate, readDehydrated, REHYDRATE_PARAM_LIMIT, TOOL_PAYLOAD_LIMIT } from '@dor-tools/api/osc';
 import { folderViewerPage } from '../dist/folder-viewer-page.js';
 
 const posixOnly = { skip: process.platform === 'win32' ? 'POSIX file names and symlinks' : false };
@@ -478,9 +478,11 @@ test('its dehydrate payload round-trips, dropping expansions until it fits the h
   const state = { expanded: ['src', 'src/lib'], selected: 'README.md', showIgnored: false };
   const content = sequence => /^\u001b]367;(.*)\u0007$/s.exec(sequence)[1];
   assert.deepEqual(readFolderViewState(readDehydrated(parseToolDehydrate(content(folderDehydrateSequence(state))).payload)), state);
-  const many = { ...state, expanded: Array.from({ length: 256 }, (_, i) => `dir-${i}/${'x'.repeat(40)}`) };
+  // Names that grow sixfold percent-encoded: the encoded bound bites before the raw one.
+  const many = { ...state, expanded: Array.from({ length: 256 }, (_, i) => `dir-${i}/${'\u00e9'.repeat(30)}`) };
   const sequence = folderDehydrateSequence(many);
   assert.ok(sequence.length <= TOOL_PAYLOAD_LIMIT + 32);
+  assert.ok(encodeURIComponent(parseToolDehydrate(content(sequence)).payload).length <= REHYDRATE_PARAM_LIMIT);
   const restored = readDehydrated(parseToolDehydrate(content(sequence)).payload);
   assert.ok(restored.expanded.length > 0 && restored.expanded.length < 256);
   assert.deepEqual(restored.expanded, many.expanded.slice(0, restored.expanded.length));
