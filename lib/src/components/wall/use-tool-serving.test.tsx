@@ -12,7 +12,7 @@ import { recordToolAnnounce, resetToolAnnounces } from '../../lib/tool-announce-
 import { recordToolEvents } from '../../lib/tool-events';
 import { TerminalProtocolParser } from '../../lib/terminal-protocol';
 import { BACKOFF_AFTER_MS, MAX_POLL_MS, useToolServing } from './use-tool-serving';
-import { surfaceKindFromParams } from './browser-surface';
+import { surfaceKindFromParams, toolFirstLoadUrl } from './browser-surface';
 import { retargetToolLeaf } from './preview-slot';
 import { captureToolParams } from './tool-transfer';
 import { becomeTerminalMeta, createLathWallEngine, toolLeafMeta } from './lath-wall-engine';
@@ -181,6 +181,14 @@ describe('port: announced', () => {
     runId += 1;
     await act(async () => { await vi.advanceTimersByTimeAsync(POLL_MS); });
     expect(state.params.toolRehydrate).toBeUndefined();
+  });
+
+  it('hands the held state to a Tool whose announced path names its own rehydrate parameter, which is ignored', async () => {
+    // Transfer content bypasses the parser; the path check still applies.
+    recordToolAnnounce('tool-1', { port: 6006, path: '/cap/view?rehydrate=mine', name: null, key: null, dehydrate: true });
+    const { state } = await run({ ...announced, toolRehydrate: { fragment: 'h' } }, [[tcp(6006)]]);
+    expect(state.params.url).toBe('http://127.0.0.1:6006/');
+    expect(toolFirstLoadUrl(state.params.toolFirstLoad, String(state.params.url))).toBe(state.params.toolFirstLoad);
   });
 
   it('opens a run with nothing held at its bare URL', async () => {

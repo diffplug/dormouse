@@ -166,6 +166,19 @@ test('every wire limit counts UTF-8 bytes, alike in the encoders and the parsers
   assert.throws(() => serveSequence({ port: 1, key }), RangeError);
 });
 
+test('a serve path or save naming the host\'s rehydrate parameter is ignored, and the encoder refuses it', () => {
+  for (const path of ['/view?rehydrate=mine', '/view?a=1&rehydrate', '/view?rehyd%72ate=1', '/view?a=1&rehydrate=x#top']) {
+    const announce = parseToolAnnounce(serve({ port: 1, path, save: path }));
+    assert.equal(announce?.path, undefined, path);
+    assert.equal(announce?.save, undefined, path);
+    assert.throws(() => serveSequence({ port: 1, path }), RangeError, path);
+    assert.throws(() => serveSequence({ port: 1, save: path }), RangeError, path);
+  }
+  for (const path of ['/view?xrehydrate=1', '/view#rehydrate=1', '/rehydrate', '/view?a=rehydrate']) {
+    assert.equal(parseToolAnnounce(content(serveSequence({ port: 1, path })))?.path, path);
+  }
+});
+
 test('serve paths reject C1 controls that could terminate or inject OSCs', () => {
   for (let code = 0x80; code <= 0x9f; code++) {
     const path = '/a' + String.fromCharCode(code) + 'b';

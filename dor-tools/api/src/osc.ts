@@ -107,10 +107,12 @@ export function parseToolAnnounce(content: string): ToolAnnounce | null {
   return announce;
 }
 
-/** Reject authority changes rather than trying to repair process output. */
+/** Reject authority changes rather than trying to repair process output, and
+ *  a query naming `REHYDRATE_PARAM`, the host's own on the first load. */
 export function validToolServePath(value: unknown): value is string {
   return typeof value === 'string' && withinBytes(value, FIELD_LIMIT) && value.startsWith('/')
-    && !value.startsWith('//') && !/[\\\u0000-\u0020\u007f-\u009f]/.test(value);
+    && !value.startsWith('//') && !/[\\\u0000-\u0020\u007f-\u009f]/.test(value)
+    && !new URLSearchParams(value.split('#', 1)[0].split('?').slice(1).join('?')).has(REHYDRATE_PARAM);
 }
 
 export interface ToolState { dirty: boolean }
