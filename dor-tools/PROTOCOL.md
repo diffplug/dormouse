@@ -1,6 +1,6 @@
 # The Dor Tool protocol
 
-> **Status: draft for 0.1.** This is the protocol as Dormouse implements it, with two parts not merged yet: `open`'s `place` and `trusted` fields (#2005), and `rehydrate` as base64url. It is not published and may change before it is.
+> **Status: draft for 0.1.** This is the protocol as Dormouse implements it today. It is not published yet and may change before it is.
 
 A **Dor Tool** is a command that runs in a terminal and serves a page. A **host** is a terminal that runs the command and shows its page in the same pane. [Dormouse](https://dormouse.sh) is the first host. This document is what a second host, or a Tool written without this repository's packages, needs to agree on.
 
