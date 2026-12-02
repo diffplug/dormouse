@@ -89,7 +89,7 @@ Live and labeled only when a command key opened the context, while in command mo
 | `w` | Move to workspace |
 | `r` | Reveal the directory |
 | `p` | Choose a port |
-| `1`–`6` | Port launch actions shown, in row order |
+| `1`–`9` | Port launch actions shown, in row order |
 | `+` | Show overflowed port actions |
 | `t` | Toggle TODO |
 | `!` | Show and focus the terminal |
@@ -108,7 +108,7 @@ Live as the terminal context's are.
 | `w` | Move to workspace |
 | `[` / `]` / `r` | Back / Forward / Reload |
 | `o` | Focus the origin terminal |
-| `1`–`6` | Display actions shown, in row order |
+| `1`–`9` | Display actions shown, in row order |
 | `+` | Show overflowed display actions |
 | `d` / `p` / `z` / `v` | Desktop / phone / Resize with pane / the other sizes |
 | `a` | Copy the command that drives the browser |

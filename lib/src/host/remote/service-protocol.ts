@@ -619,3 +619,26 @@ export interface PushSendSummary {
   delivered: number;
   failed: number;
 }
+
+/**
+ * One place a phone can open a page (`docs/specs/dor-browser.md` -> "Push to
+ * phone"): what the `phoneUrls` command answers a list of.
+ */
+export interface PhoneUrl {
+  url: string;
+  /** The allowed network it reaches this machine on, where the page is served here. */
+  network?: string;
+  /** Why a phone cannot open it, offered disabled. */
+  refusal?: string;
+}
+
+export interface PhoneUrlsParams {
+  url: string;
+}
+
+/** The `pushUrl` command: answered by the fan-out's {@link PushSendSummary}. */
+export interface PushUrlParams {
+  url: string;
+  /** The page's title, the notification's; absent, a generic one. */
+  title?: string;
+}

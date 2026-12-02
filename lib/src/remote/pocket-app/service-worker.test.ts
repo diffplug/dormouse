@@ -7,8 +7,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { getPushServiceWorkerRegistration, registerPushServiceWorker } from './service-worker';
 
-function fakeServiceWorkerContainer(register: ReturnType<typeof vi.fn>) {
-  vi.stubGlobal('navigator', { serviceWorker: { register } });
+function fakeServiceWorkerContainer(register: ReturnType<typeof vi.fn>, extra: { standalone?: boolean } = {}) {
+  vi.stubGlobal('navigator', { serviceWorker: { register }, ...extra });
 }
 
 afterEach(() => {
@@ -31,6 +31,15 @@ describe('registerPushServiceWorker', () => {
     expect(register).toHaveBeenCalledWith('/sw.js', { scope: '/' });
     expect(register.mock.calls[0]![1]).not.toHaveProperty('type');
     await expect(getPushServiceWorkerRegistration()).resolves.toBe(registration);
+  });
+
+  it('asks for a Safari hand-off on iOS and iPadOS, known by navigator.standalone', async () => {
+    for (const [standalone, url] of [[false, '/sw.js?safari'], [true, '/sw.js?safari'], [undefined, '/sw.js']] as const) {
+      const register = vi.fn(async () => ({ scope: '/' }));
+      fakeServiceWorkerContainer(register, standalone === undefined ? {} : { standalone });
+      registerPushServiceWorker();
+      expect(register, String(standalone)).toHaveBeenCalledWith(url, { scope: '/' });
+    }
   });
 
   it('warns and resolves null when registration fails', async () => {

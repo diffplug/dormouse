@@ -7,12 +7,21 @@ import { ensureResizeObserver } from './wall-test-utils';
 import { setPlatform } from '../../lib/platform';
 import { FakePtyAdapter } from '../../lib/platform/fake-adapter';
 import { rememberBrowserProvider } from './BrowserProviderSwitch';
+import type { PhoneUrl } from '../../host/remote/service-protocol';
+
+const phone = vi.hoisted(() => ({ urls: null as PhoneUrl[] | null, asked: [] as string[], pushed: [] as unknown[][] }));
+vi.mock('../../remote/burrow/burrow-status-store', async (importOriginal) => ({
+  ...await importOriginal<object>(),
+  loadPhoneUrls: async (url: string) => { phone.asked.push(url); return phone.urls; },
+  pushUrlToPhone: async (...args: unknown[]) => { phone.pushed.push(args); },
+}));
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 let container: HTMLDivElement;
 let root: Root;
 let props: BrowserContextViewProps;
 beforeEach(() => {
+  phone.urls = null; phone.asked = []; phone.pushed = [];
   rememberBrowserProvider('agent-browser');
   setPlatform(new FakePtyAdapter()); ensureResizeObserver();
   container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container);
@@ -110,4 +119,28 @@ it('sizes a screencast at desktop, phone, or with the pane, the other presets in
   expect([...select.options].map(option => option.value)).toEqual(['', 'laptop', 'custom']);
   await act(async () => { select.value = 'custom'; select.dispatchEvent(new Event('change', { bubbles: true })); });
   expect(size.onCustom).toHaveBeenCalledOnce();
+});
+
+it('offers push to phone once the Burrow service answers, one action per allowed network, a refused one naming why', async () => {
+  phone.urls = [
+    { url: 'http://192.168.1.5:5173/settings', network: 'Local network' },
+    { url: 'http://100.101.102.103:5173/settings', network: 'Tailscale', refusal: 'Nothing answers at 100.101.102.103:5173' },
+  ];
+  props.shortcuts = true;
+  await act(async () => root.render(<BrowserContextView {...props} />));
+  expect(phone.asked).toEqual(['http://localhost:5173/settings']);
+  expect(button('Push http://192.168.1.5:5173/settings to your phone').textContent).toContain('push to phone · Local network');
+  await press('+');
+  expect(button('Nothing answers at 100.101.102.103:5173').disabled).toBe(true);
+  // After the five display targets.
+  await press('6');
+  expect(phone.pushed).toEqual([['http://192.168.1.5:5173/settings', 'Settings · Dormouse']]);
+  expect(props.onDisplay).not.toHaveBeenCalled();
+  expect(props.onClose).toHaveBeenCalledOnce();
+});
+
+it('offers one plain push action where the page goes as it is', async () => {
+  phone.urls = [{ url: 'https://example.com/' }];
+  await act(async () => root.render(<BrowserContextView {...props} />));
+  expect(button('Push https://example.com/ to your phone').textContent).toBe('push to phone');
 });

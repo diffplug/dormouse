@@ -22,7 +22,10 @@ import {
   type InvitationEvent,
   type PairedDevice,
   type PairedDevicesResult,
+  type PhoneUrl,
+  type PhoneUrlsParams,
   type PushSendSummary,
+  type PushUrlParams,
   type BurrowConsoleStatus,
   type RevokeDeviceParams,
   type RevokeDeviceResult,
@@ -438,6 +441,28 @@ export function subscribeToInvitation(
 export async function sendTestPush(): Promise<PushSendSummary> {
   const active = requireBurrowLink();
   return (await active.command('pushTest')) as PushSendSummary;
+}
+
+/**
+ * Where a phone can open `url` (`docs/specs/dor-browser.md` -> "Push to
+ * phone"), or `null` in a build with no Burrow service.
+ */
+export async function loadPhoneUrls(url: string): Promise<PhoneUrl[] | null> {
+  const active = burrowLink();
+  if (!active) return null;
+  return (await active.command('phoneUrls', { url } satisfies PhoneUrlsParams)) as PhoneUrl[];
+}
+
+/** Why a push reached no phone, or `null` where one took it. */
+export function pushMissed(outcome: PushSendSummary): string | null {
+  if (outcome.targeted === 0) return 'No paired phone has push notifications turned on.';
+  return outcome.delivered === 0 ? `No phone accepted the push (${outcome.failed} failed).` : null;
+}
+
+/** Push `url` to every phone with push turned on; rejects unless one took it. */
+export async function pushUrlToPhone(url: string, title?: string): Promise<void> {
+  const missed = pushMissed((await requireBurrowLink().command('pushUrl', { url, title } satisfies PushUrlParams)) as PushSendSummary);
+  if (missed) throw new Error(missed);
 }
 
 /**
