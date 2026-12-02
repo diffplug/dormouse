@@ -25,7 +25,7 @@ import {
 } from 'remote-lib-common';
 
 import type { KnownBurrowStore } from '../client/pocket-db';
-import { OPEN_PAGE_PATH, PUSHED_PAGE_KEY } from './pushed-page';
+import { OPEN_PAGE_PATH, PUSHED_PAGE_KEY, SAFARI_HANDOFF_PARAM } from './pushed-page';
 
 /**
  * Longest title/body this sink will render. The Burrow caps the same fields
@@ -210,12 +210,11 @@ export function installPocketWorker(scope: WorkerScope, store: Pick<KnownBurrowS
 /**
  * An iOS Home Screen app opens every page inside itself, even one
  * `openWindow` names, and accepts an `x-safari-` URL there without opening
- * anything; only its own page can hand one to Safari. iPadOS reports a Mac's
- * user agent, which a worker cannot tell apart, so a Mac goes by the page too
- * (`handOffUrl`).
+ * anything; only its own page can hand one to Safari. The page says so on this
+ * worker's URL (`SAFARI_HANDOFF_PARAM`).
  */
 function opensInsideApp(scope: WorkerScope): boolean {
-  return /iPhone|iPad|iPod|Macintosh/.test(scope.navigator.userAgent);
+  return new URL(scope.location.href).searchParams.has(SAFARI_HANDOFF_PARAM);
 }
 
 // ---------------------------------------------------------------------------
@@ -259,7 +258,7 @@ export interface WorkerScope {
     listener: (event: NotificationClickEventLike) => void,
   ): void;
   skipWaiting(): void;
-  readonly navigator: { readonly userAgent: string };
+  readonly location: { readonly href: string };
   readonly clients: {
     claim(): Promise<void>;
     matchAll(options: { type: 'window'; includeUncontrolled: boolean }): Promise<WindowClientLike[]>;

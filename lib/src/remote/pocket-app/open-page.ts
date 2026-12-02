@@ -6,7 +6,6 @@
  */
 
 import { pushUrl } from 'remote-lib-common';
-import { handOffUrl } from './pushed-page';
 
 let url: string | null = null;
 try {
@@ -17,7 +16,7 @@ try {
 history.replaceState(null, '', location.pathname);
 if (url) {
   const link = document.getElementById('open') as HTMLAnchorElement;
-  link.href = handOffUrl(url);
+  link.href = `x-safari-${url}`;
   link.hidden = false;
   location.href = link.href;
 }

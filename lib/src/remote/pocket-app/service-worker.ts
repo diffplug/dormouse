@@ -13,6 +13,8 @@
  * the app's own origin.
  */
 
+import { needsSafariHandoff, SAFARI_HANDOFF_PARAM } from './pushed-page';
+
 /** Registered at the root so one worker covers the whole single-page app. */
 const SERVICE_WORKER_URL = '/sw.js';
 
@@ -26,8 +28,9 @@ let registration: Promise<ServiceWorkerRegistration | null> = Promise.resolve(nu
 
 export function registerPushServiceWorker(): void {
   if (!('serviceWorker' in navigator)) return;
+  const url = needsSafariHandoff() ? `${SERVICE_WORKER_URL}?${SAFARI_HANDOFF_PARAM}` : SERVICE_WORKER_URL;
   registration = navigator.serviceWorker
-    .register(SERVICE_WORKER_URL, { scope: '/' })
+    .register(url, { scope: '/' })
     .catch((error: unknown) => {
       // Loud but not fatal: without this, "push silently never arrives" has no
       // visible cause anywhere in the app.

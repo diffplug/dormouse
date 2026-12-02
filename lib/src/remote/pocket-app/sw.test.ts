@@ -69,7 +69,7 @@ function knownBurrow(
   };
 }
 
-async function harness(userAgent = 'Mozilla/5.0 (Linux; Android 15) Chrome/140', windows: unknown[] = []): Promise<Harness> {
+async function harness(workerUrl = 'https://pocket.test/sw.js', windows: unknown[] = []): Promise<Harness> {
   const burrowStatic = await generateNoiseKeyPair();
   const clientStatic = await generateNoiseKeyPair();
   const records = new Map<string, KnownBurrowV1>();
@@ -85,7 +85,7 @@ async function harness(userAgent = 'Mozilla/5.0 (Linux; Android 15) Chrome/140',
   const scope = {
     addEventListener: (type: string, listener: unknown) => listeners.set(type, listener),
     skipWaiting: () => undefined,
-    navigator: { userAgent },
+    location: { href: workerUrl },
     clients: { claim: async () => undefined, matchAll: async () => windows, openWindow },
     registration: { showNotification },
   } as unknown as WorkerScope;
@@ -302,8 +302,8 @@ describe('Push to phone', () => {
     expect(worker.openWindow).toHaveBeenLastCalledWith('/');
   });
 
-  describe('on iOS, hands the page to a page of Pocket\'s, which alone can send it to Safari', () => {
-    const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 26_1 like Mac OS X) AppleWebKit/605.1.15';
+  describe('registered for a Safari hand-off, hands the page to a page of Pocket\'s', () => {
+    const IPHONE = 'https://pocket.test/sw.js?safari';
 
     it('by message to a running Pocket, brought forward', async () => {
       const window = { postMessage: vi.fn(), focus: vi.fn(async () => undefined) };
@@ -312,12 +312,6 @@ describe('Push to phone', () => {
       expect(window.postMessage).toHaveBeenCalledWith({ pushedPage: 'http://192.168.1.5:5173/' });
       expect(window.focus).toHaveBeenCalled();
       expect(worker.openWindow).not.toHaveBeenCalled();
-    });
-
-    it('on an iPad, whose user agent is a Mac\'s', async () => {
-      const worker = await harness('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15');
-      await worker.click({ url: 'http://192.168.1.5:5173/' });
-      expect(worker.openWindow).toHaveBeenLastCalledWith(`/open/#${encodeURIComponent('http://192.168.1.5:5173/')}`);
     });
 
     it('by the open page with none running', async () => {
