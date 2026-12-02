@@ -129,7 +129,6 @@ Each notice is a `dormouse_billing_notices` row, recorded before it is sent and 
 - **Must send every notice to the Stripe customer's email**, never the sign-in email, so a provider-only account gets them.
 - **Must record a dispute's or a purchase's notice in the webhook's transaction** and send it after the commit; a failed send never fails the event.
 - **Must fill a purchase's notice's plan, price, and terms version from its checkout's consent** ("Billing"); its other lines restate today's disclosure.
-- **Must state in a `renewal` notice, in a box of its own, the day to cancel before**, the UTC date 24 hours ahead of the renewal (rationale).
 - **A price change is an operator's `dormouse_price_changes` row** (`hosted/README.md`); both its Prices grant the plan once inserted. **Never act on one naming a founding Price or another plan's**, or whose Prices Stripe does not hold at its amounts, in USD, at the plan's interval.
 - **Must move a subscription to the new Price, without proration, only after its notice was sent at least 7 days before the renewal it names**, while Stripe still renews it then on the old Price; a later notice waits for the next renewal. Checks: `docs/specs/security-hosted.md` -> "Account boundary".
 - **Must state in a renewal notice or annual reminder the price its renewal charges**: a price change's new Price once its notice for that renewal went, or can still go, at least 7 days ahead.

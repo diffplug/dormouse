@@ -1917,10 +1917,6 @@ test("a renewal notice and a monthly plan's annual reminder go out once, 40 days
   expect(renewal!.to).toEqual(["billing@example.test"]);
   expect(renewal!.subject).toContain(String(renewsAt.getUTCFullYear()));
   for (const fact of ["$100", "on your billing page", `${origin}/billing`, "support@dormouse.sh"]) expect(renewal!.text).toContain(fact);
-  // The day to cancel before, 24 hours ahead of the renewal, in a box of its own.
-  const deadline = new Date(renewsAt.getTime() - DAY_MS).toLocaleDateString("en-US", { dateStyle: "long", timeZone: "UTC" });
-  expect(renewal!.text).toContain(`cancel before: ${deadline}`);
-  expect(renewal!.html).toMatch(new RegExp(`border:2px solid[^>]*>.*?${deadline}`));
 
   // The monthly plan's renewal that ends its first year gets the reminder; no other does.
   await f.sql(`UPDATE pgstencil_billing.subscriptions SET started_at = period_end - interval '11 months' WHERE id = $1`, [month.id]);

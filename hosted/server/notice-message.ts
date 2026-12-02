@@ -13,7 +13,7 @@ import {
 } from "../../website/src/lib/hosted-withdrawal";
 import type { PriceCatalog } from "./billing";
 import { disclosure, priceLine } from "./disclosure";
-import { aside, boxed, emailHtml, heading, paragraph, terms, title } from "./email-layout";
+import { aside, emailHtml, heading, paragraph, terms, title } from "./email-layout";
 import { BILLING_RETURN_PATH, isPlan, termsArchiveUrl, type Plan } from "./policy-constants";
 
 /** Who a notice is from, so a customer's reply and a sign-in code's sender stay apart. */
@@ -53,8 +53,8 @@ const DAY = new Intl.DateTimeFormat("en-US", { dateStyle: "long", timeZone: "UTC
 const UTC = new Intl.DateTimeFormat("en-GB", { dateStyle: "long", timeStyle: "long", timeZone: "UTC" });
 const UTC_DAY = new Intl.DateTimeFormat("en-GB", { dateStyle: "long", timeZone: "UTC" });
 
-/** A paragraph, a list of terms and their values, a section heading, or a deadline in a box. */
-type Block = string | readonly (readonly [string, string])[] | { heading: string } | { deadline: readonly [string, string] };
+/** A paragraph, a list of terms and their values, or a section heading. */
+type Block = string | readonly (readonly [string, string])[] | { heading: string };
 
 /** The email for notice `notice`, to the billing email `to`. */
 export function noticeMessage(to: string, notice: Pending, plan: Plan | null, context: NoticeContext): EmailMessage {
@@ -63,11 +63,9 @@ export function noticeMessage(to: string, notice: Pending, plan: Plan | null, co
   const interval = plan ? planInterval(plan) : null;
   const usd = notice.priceId ? (context.catalog.prices.get(notice.priceId)?.usd ?? null) : null;
   const on = notice.renewsAt ? DAY.format(notice.renewsAt) : "";
-  // A day ahead of the renewal, so whoever cancels before it, in any time zone, is in time.
-  const cancelBefore = notice.renewsAt ? DAY.format(notice.renewsAt.getTime() - 24 * 60 * 60 * 1000) : "";
   // Every notice is sent with Reply-To `SUPPORT_EMAIL`, so a reply reaches support.
   const cantSignIn = `If you can't sign in, reply to this email (${SUPPORT_EMAIL}) and we'll cancel it for you.`;
-  const cancelIn = `cancel before ${cancelBefore} on your billing page: ${billingPage}. You keep Hosted until ${on}. ${cantSignIn}`;
+  const cancelIn = `cancel before ${on} on your billing page: ${billingPage}. You keep Hosted until ${on}. ${cantSignIn}`;
   const yearlyRefund = "Changed your mind? Ask within 30 days of the renewal payment for a full refund, including tax.";
   const help = "Questions? Reply to this email.";
   let subject: string;
@@ -80,9 +78,7 @@ export function noticeMessage(to: string, notice: Pending, plan: Plan | null, co
       headline = `Renews ${on}`;
       paragraphs = [
         `Your ${name} subscription renews automatically on ${on}${usd ? `, for another year at $${usd} plus any applicable tax, charged to your payment method on file` : ", for another year"}.`,
-        // The non-renewal deadline in a box of its own, which France's L215-1 asks for.
-        { deadline: ["To stop it renewing, cancel before", cancelBefore] },
-        `Cancel on your billing page: ${billingPage}. You keep Hosted until ${on}. ${cantSignIn}`,
+        `To stop it renewing, ${cancelIn}`,
         yearlyRefund,
         help,
       ];
@@ -194,13 +190,7 @@ export function noticeMessage(to: string, notice: Pending, plan: Plan | null, co
     subject,
     text: [headline, ...paragraphs, DIFFPLUG_POSTAL_ADDRESS]
       .map((block) =>
-        typeof block === "string"
-          ? block
-          : "heading" in block
-            ? block.heading
-            : "deadline" in block
-              ? `${block.deadline[0]}: ${block.deadline[1]}`
-              : block.map(([term, value]) => `${term}: ${value}`).join("\n"),
+        typeof block === "string" ? block : "heading" in block ? block.heading : block.map(([term, value]) => `${term}: ${value}`).join("\n"),
       )
       .join("\n\n"),
     html: emailHtml({
@@ -210,13 +200,7 @@ export function noticeMessage(to: string, notice: Pending, plan: Plan | null, co
       content: [
         title(headline),
         ...paragraphs.map((block) =>
-          typeof block === "string"
-            ? paragraph(block)
-            : "heading" in block
-              ? heading(block.heading)
-              : "deadline" in block
-                ? boxed(...block.deadline)
-                : terms(block),
+          typeof block === "string" ? paragraph(block) : "heading" in block ? heading(block.heading) : terms(block),
         ),
         aside(DIFFPLUG_POSTAL_ADDRESS),
       ].join(""),
