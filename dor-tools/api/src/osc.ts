@@ -123,10 +123,10 @@ export function parseToolState(content: string): ToolState | null {
   return record && record.v === 1 && typeof record.dirty === 'boolean' ? { dirty: record.dirty } : null;
 }
 
-/** Where an `open` shows its target: the host's reusable preview pane, this
- *  Tool's own pane in its place, or another pane (one already showing the
- *  target included). */
-const TOOL_OPEN_PLACEMENTS = ['preview', 'current', 'new'] as const;
+/** Where an `open` shows its target: `preview`, the host's reusable preview
+ *  pane; `self`, the sending Tool's own pane, the Tool interrupted and
+ *  replaced; `new`, another pane (one already showing the target included). */
+const TOOL_OPEN_PLACEMENTS = ['preview', 'self', 'new'] as const;
 export type ToolOpenPlacement = typeof TOOL_OPEN_PLACEMENTS[number];
 
 export interface ToolOpen {

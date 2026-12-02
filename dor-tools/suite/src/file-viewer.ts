@@ -161,7 +161,7 @@ export async function startFileViewer(input: string, { onDirty = () => {}, onOpe
         if (isAbsoluteLocalPath(link.path) && !isAbsolute(link.path)) throw new Error('Not a path on this computer.');
         // A link's target is the document's choice, never the user's own pick: never `trusted`.
         const open = { path: link.path ? resolve(root, link.path) : target, place, fragment: link.fragment };
-        if (open.path === target && place === 'current' && link.fragment) return false;
+        if (open.path === target && place === 'self' && link.fragment) return false;
         openSequence(open); // Bound and validate before handing even a test callback the request.
         onOpen(open);
         return true;

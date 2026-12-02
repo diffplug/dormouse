@@ -87,6 +87,12 @@ it('parses an OSC 367 open as a request the host forwards, which recording ignor
   expect(getToolAnnounce('open-only')).toBeNull();
 });
 
+it.each(['preview', 'self', 'new'] as const)('reads an OSC 367 open placed in %s, and refuses the retired current', place => {
+  const open = (value: unknown) => new TerminalProtocolParser().process(`\x1b]367;open;${JSON.stringify({ v: 1, path: '/repo/a.md', place: value })}\x07`).events;
+  expect(open(place)).toEqual([{ kind: 'toolOpen', open: { path: '/repo/a.md', place, trusted: false } }]);
+  expect(open('current')).toEqual([]);
+});
+
 it('parses an OSC 367 dehydrate as an event the host forwards whole, which recording ignores', () => {
   const payload = JSON.stringify({ v: 1, state: { expanded: ['src'] } });
   const parsed = new TerminalProtocolParser().process(`before\x1b]367;dehydrate;${payload}\x07after`);

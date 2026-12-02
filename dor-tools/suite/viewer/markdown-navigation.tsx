@@ -16,7 +16,7 @@ const documentImage = (target: EventTarget | null) =>
 
 /** Document links and embedded images share navigation and its context menu. */
 export function MarkdownNavigation({ follow, edit }: {
-  follow(href: string, place: 'current' | 'new'): void;
+  follow(href: string, place: 'self' | 'new'): void;
   edit(anchor: HTMLAnchorElement): void;
 }) {
   /** `link` is the anchor the menu opened on; an image's menu has none. */
@@ -34,13 +34,13 @@ export function MarkdownNavigation({ follow, edit }: {
       event.preventDefault(); event.stopImmediatePropagation();
       setMenu(null);
       // A drag inside the link ends in a click too: selecting its text is not following it.
-      if (event.detail <= 1 && document.getSelection()?.isCollapsed !== false) follow(href, event.ctrlKey || event.metaKey ? 'new' : 'current');
+      if (event.detail <= 1 && document.getSelection()?.isCollapsed !== false) follow(href, event.ctrlKey || event.metaKey ? 'new' : 'self');
     };
     const doubleClick = (event: MouseEvent) => {
       const href = documentImage(event.target);
       if (!href || anchor(event.target)) return;
       event.preventDefault();
-      follow(href, 'current');
+      follow(href, 'self');
     };
     const context = (event: MouseEvent) => {
       const link = anchor(event.target) ?? undefined;
@@ -78,6 +78,6 @@ export function MarkdownNavigation({ follow, edit }: {
   if (!menu) return null;
   return <div ref={menuRef} className="md-link-menu" role="menu" style={{ left: Math.max(0, Math.min(menu.x, innerWidth - 215)), top: Math.max(0, Math.min(menu.y, innerHeight - 72)) }}>
     <button role="menuitem" onClick={() => { follow(menu.href, 'new'); setMenu(null); }}>Open in another surface</button>
-    <button role="menuitem" onClick={() => { if (menu.link) edit(menu.link); else follow(menu.href, 'current'); setMenu(null); }}>{menu.link ? 'Edit link' : `${openVerb(menu.href)} image`}</button>
+    <button role="menuitem" onClick={() => { if (menu.link) edit(menu.link); else follow(menu.href, 'self'); setMenu(null); }}>{menu.link ? 'Edit link' : `${openVerb(menu.href)} image`}</button>
   </div>;
 }

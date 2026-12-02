@@ -373,7 +373,7 @@ Source of truth: `toolTakesOverCaller` in `lib/src/components/wall/tool-takeover
 **Must consume OSC 367 at the PTY owner's parser**, including malformed and unknown verbs, and emit no reply. The verbs are `serve`, `state`, `open`, and `dehydrate`, registered in `docs/specs/terminal-escapes.md`.
 
 - **Must sanitize and bound the payload before retaining it**, counting every wire limit in UTF-8 bytes (rationale). The `parseTool*` functions own the field shapes and limits.
-- **Must make each encoder throw on what its parser drops**, a field JSON escaping pushes past the payload limit included (rationale).
+- **Must make each encoder throw on what its parser drops**, JSON escaping included (rationale).
 - **Must reject a payload of any verb without `"v": 1`**, and **extend version 1 only by optional fields and verbs**, which a host not knowing them ignores; a message a version-1 host would misread takes `"v": 2`, and a Tool sends its version-1 form first.
 - **Must take a `dehydrate` payload only from live output during its Session's stop** ([Reaping](#reaping)) or a navigation's interrupt ([Document navigation](#document-navigation)), whole and unparsed beyond the version. Its run gets it back only in its page's first request, as the percent-encoded `rehydrate` query parameter: the payload object plus any `open`'s `"fragment"`, or `{"v":1,"fragment":"…"}` alone. **A Tool must read it from that request alone** (rationale).
 - **Must treat an optional serve `path` or `save` as a path/query on the discovered port, never as another authority.** Accept at most 2,048 bytes starting with one `/`, with no backslash, ASCII whitespace, C0/C1 control, or DEL; an invalid one is ignored, as if left out, while the rest of the announcement stands. Live binding memory includes the path; durable saves omit both.
@@ -381,15 +381,15 @@ Source of truth: `toolTakesOverCaller` in `lib/src/components/wall/tool-takeover
 - **Must reconstruct announcements, state, and resets from raw replay without emitting replies or acting on an `open`**, preserving transferred announcements when since-mark replay has no command start. Ordinary terminals' announcements stay inert.
 - **Must let each `serve` replace the run's last one whole**: a field it leaves out returns to its default, but a left-out `key` stays, and one carrying only `dehydrate` announces, selecting no port. **Never move the page shown for a `serve` without `port`**; it moves only for a different `port` or `path`. `dehydrate` governs only [Reaping](#reaping), never cold restore.
 - Reserved: **Must retain `name` as an inert parsed field**, serving the announced-name item under [Future](#future).
-- **Must act on `open` only from live output of a Tool Session's launched run**: an absolute path free of controls, unanswered. **Must refuse an `open` whose `place` is not `preview`, `current`, or `new` (absent: `new`), or whose `trusted` is not a boolean (absent: false)**; `fragment` rides any `place`. `trusted` claims, unverifiably, that the user picked this exact file in the Tool's page (rationale).
+- **Must act on `open` only from live output of a Tool Session's launched run**: an absolute path free of controls, unanswered. **Must refuse an `open` whose `place` is not `preview`, `self`, or `new` (absent: `new`), or whose `trusted` is not a boolean (absent: false)**; `fragment` rides any `place`. `trusted` claims, unverifiably, that the user picked this exact file in the Tool's page (rationale).
 
 | `place` | `trusted` | Opens |
 | --- | --- | --- |
-| `preview` | true | As `dor open --preview` from that Session, resolved from its local CWD, else the target's directory; a failed lookup shows the error viewer there (`docs/specs/dor-tools-suite.md` → Error viewer) |
+| `preview` | true | As `dor open --preview` from that Session, resolved from its local CWD, else the target's directory; a failed lookup shows the error viewer there |
 | `preview` | false | The same, after the script question ([Document navigation](#document-navigation)); a decline opens nothing |
 | `new` | true | As `dor open`, likewise; a failure retries as a preview unless another `open` follows |
 | `new` | false | [Document navigation](#document-navigation) to another Surface |
-| `current` | either | [Document navigation](#document-navigation) in place; from a Tool showing no document, to another Surface |
+| `self` | either | The host interrupts the sending Tool and puts the target in its pane ([Document navigation](#document-navigation)); from a Tool showing no document, another Surface |
 
 - **Must hold an `open`'s `fragment` for the run it starts** ([Serving](#serving)), never in a Surface it only reveals.
 - **Must drop every `open` and `save` offer at the PTY owner's parse outside the launched run**: from the first command start after a write the host marked `launch`, if the shell reports that write's line, to the next start, finish, or prompt. Any start ends the launch. Output never begins a run; a reported line only narrows, never vouches (rationale). **Must mark `launch` only command lines the host types to run**, never user input, `dor send`, or a remote Client's write.

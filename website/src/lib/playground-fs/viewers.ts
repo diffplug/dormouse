@@ -123,7 +123,7 @@ export class PlaygroundViewers {
       openLink: (link, place) => {
         const path = link.path ? this.fs.resolve(root, link.path) : target;
         if (path === null) throw new HttpError(400, "Invalid document path");
-        if (path === target && place === "current" && link.fragment) return false;
+        if (path === target && place === "self" && link.fragment) return false;
         this.write(terminalId, openSequence({ path, place, fragment: link.fragment }));
         return true;
       },

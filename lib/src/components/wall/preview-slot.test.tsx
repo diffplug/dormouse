@@ -1016,7 +1016,7 @@ describe('an OSC 367 open', () => {
       shell('board', 'board');
       return toolControl;
     }
-    const send = (path: string, place: 'current' | 'new', trusted: boolean) =>
+    const send = (path: string, place: 'self' | 'new', trusted: boolean) =>
       act(async () => applyLiveToolEvents('board', [{ kind: 'toolOpen', open: { path, place, trusted } }]));
 
     it('opens an untrusted new open in another pane, from its own directory, after the script question', async () => {
@@ -1030,7 +1030,7 @@ describe('an OSC 367 open', () => {
 
     it.each([true, false])('opens a current open (trusted: %s) in another pane through document navigation, leaving the Tool as it was', async trusted => {
       const toolControl = await mountBoard();
-      await send('/elsewhere/page.html', 'current', trusted);
+      await send('/elsewhere/page.html', 'self', trusted);
       if (!trusted) {
         await waitUntil(() => getExternalLinkConfirmationSnapshot()?.uri === '/elsewhere/page.html');
         act(() => dialogButton('Open file').click());
@@ -1674,7 +1674,7 @@ describe('a terminal link to a page that runs its own script', () => {
 describe('a document link to a page that runs its own script', () => {
   /** The Tool in `surface:slot` follows a document link, as its OSC 367 `open`. */
   const follow = (path: string, trusted = false) => act(async () => applyLiveToolEvents('surface:slot',
-    [{ kind: 'toolOpen', open: { path, place: 'current', trusted } }]));
+    [{ kind: 'toolOpen', open: { path, place: 'self', trusted } }]));
 
   it('waits for the user to confirm its full path in host UI, and a cancel runs nothing', async () => {
     await mountSlot();

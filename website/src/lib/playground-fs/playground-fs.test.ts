@@ -177,10 +177,10 @@ describe("PlaygroundViewers", () => {
     expect((await viewer.handle(post("position", { mode: "source", top: 30 })))!.status).toBe(200);
     expect(viewer.reading).toEqual({ fragment: "setup", position: { mode: "source", top: 30 } });
     for (const href of ["#setup", "README.md#setup", "./README.md#setup"]) {
-      expect(JSON.parse(await text(await viewer.handle(post("open", { href, place: "current" }))))).toEqual({ status: "here" });
+      expect(JSON.parse(await text(await viewer.handle(post("open", { href, place: "self" }))))).toEqual({ status: "here" });
     }
     expect(writes).toEqual([]);
-    expect(JSON.parse(await text(await viewer.handle(post("open", { href: "LICENSE#x", place: "current" }))))).toEqual({ status: "sent" });
+    expect(JSON.parse(await text(await viewer.handle(post("open", { href: "LICENSE#x", place: "self" }))))).toEqual({ status: "sent" });
     expect(writes).toHaveLength(1);
   });
 

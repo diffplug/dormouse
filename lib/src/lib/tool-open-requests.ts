@@ -26,8 +26,8 @@ function dispatchToolOpen(id: string, { path, place, trusted, fragment }: ToolOp
   const cwd = getInheritableCwd(id) ?? directoryOf(path);
   // A document link, one replacing its Tool or one the user did not pick,
   // reports its own failure (docs/specs/dor-tool.md -> Document navigation).
-  if (place === 'current' || (place === 'new' && !trusted)) {
-    return requestOpen(id, { file: path, link: place, fragment, cwd }, trusted);
+  if (place === 'self' || (place === 'new' && !trusted)) {
+    return requestOpen(id, { file: path, link: place === 'self' ? 'current' : 'new', fragment, cwd }, trusted);
   }
   const open = (preview: boolean, settled?: (failed: boolean) => void) =>
     requestOpen(id, { file: path, preview, fragment, cwd }, trusted, settled);

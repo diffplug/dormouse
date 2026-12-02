@@ -83,7 +83,7 @@ const schedulePosition = () => { clearTimeout(positionTimer); positionTimer = se
 // Scroll events do not bubble; either mode's scroller reaches the capture phase.
 document.addEventListener('scroll', schedulePosition, true);
 
-function followLink(href: string, place: 'current' | 'new' = 'current') {
+function followLink(href: string, place: 'self' | 'new' = 'self') {
   realm?.pub(linkDialogState$, { type: 'inactive' });
   // After the page's state and position land, so the host reads both before the `open`.
   // The process sends none for a heading in this document, which is the page's own to scroll.
