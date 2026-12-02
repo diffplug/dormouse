@@ -302,11 +302,22 @@ describe('Push to phone', () => {
     expect(worker.openWindow).toHaveBeenLastCalledWith('/');
   });
 
-  it('on iOS, hands the page to Pocket, which alone can send it to Safari', async () => {
-    const window = { postMessage: vi.fn() };
-    const worker = await harness('Mozilla/5.0 (iPhone; CPU iPhone OS 26_1 like Mac OS X) AppleWebKit/605.1.15', [window]);
-    await worker.click({ url: 'http://192.168.1.5:5173/a?b=1' });
-    expect(window.postMessage).toHaveBeenCalledWith({ pushedPage: 'http://192.168.1.5:5173/a?b=1' });
-    expect(worker.openWindow).toHaveBeenLastCalledWith(`/#open=${encodeURIComponent('http://192.168.1.5:5173/a?b=1')}`);
+  describe('on iOS, hands the page to a page of Pocket\'s, which alone can send it to Safari', () => {
+    const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 26_1 like Mac OS X) AppleWebKit/605.1.15';
+
+    it('by message to a running Pocket, brought forward', async () => {
+      const window = { postMessage: vi.fn(), focus: vi.fn(async () => undefined) };
+      const worker = await harness(IPHONE, [window]);
+      await worker.click({ url: 'http://192.168.1.5:5173/' });
+      expect(window.postMessage).toHaveBeenCalledWith({ pushedPage: 'http://192.168.1.5:5173/' });
+      expect(window.focus).toHaveBeenCalled();
+      expect(worker.openWindow).not.toHaveBeenCalled();
+    });
+
+    it('by the open page with none running', async () => {
+      const worker = await harness(IPHONE);
+      await worker.click({ url: 'http://192.168.1.5:5173/a?b=1' });
+      expect(worker.openWindow).toHaveBeenLastCalledWith(`/open/#${encodeURIComponent('http://192.168.1.5:5173/a?b=1')}`);
+    });
   });
 });
