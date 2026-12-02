@@ -224,13 +224,6 @@ jobs:
         timeout-minutes: 20
         run: pnpm test:lib
 
-  # The workflows themselves: actionlint for syntax, expressions, and the
-  # shell in every `run:` block; zizmor for GitHub Actions security
-  # (`.github/zizmor.yml` names each accepted exception). The repository's own
-  # workflow rules — docs/specs/security-ci.md's `FAIL IF` lines — are
-  # `scripts/workflow-lint.mjs`, which runs in `test:checks` above. Both tools
-  # sit outside the lockfile, so each is pinned exactly and verified by hash
-  # (docs/specs/security-supply-chain.md -> "Cooldown and alerts").
   # Temporary, while `dor-tools/` is a submodule. A pull request can pin any
   # commit GitHub will serve through that repository's URL, a fork's included,
   # and the diff shows only one changed hash. So only the owner's pull requests
@@ -255,6 +248,13 @@ jobs:
           if git diff --quiet HEAD^1 HEAD -- dor-tools .gitmodules; then exit 0; fi
           [ "$AUTHOR" = nedtwigg ] || { echo "::error::This pull request moves the dor-tools pin or edits .gitmodules, and was not opened by nedtwigg."; exit 1; }
 
+  # The workflows themselves: actionlint for syntax, expressions, and the
+  # shell in every `run:` block; zizmor for GitHub Actions security
+  # (`.github/zizmor.yml` names each accepted exception). The repository's own
+  # workflow rules — docs/specs/security-ci.md's `FAIL IF` lines — are
+  # `scripts/workflow-lint.mjs`, which runs in `test:checks` above. Both tools
+  # sit outside the lockfile, so each is pinned exactly and verified by hash
+  # (docs/specs/security-supply-chain.md -> "Cooldown and alerts").
   workflow-lint:
     name: Workflow Lint
     runs-on: ubuntu-latest
