@@ -19,21 +19,21 @@ export function dispatchToolOpens(id: string, events: readonly TerminalProtocolE
   for (const event of events) if (event.kind === 'toolOpen') dispatchToolOpen(id, event.open);
 }
 
-function dispatchToolOpen(id: string, { path, in: placement, trusted, fragment }: ToolOpen): void {
+function dispatchToolOpen(id: string, { path, place, trusted, fragment }: ToolOpen): void {
   const sequence = (newest.get(id) ?? 0) + 1;
   newest.set(id, sequence);
   // A document link resolves from here only for a Tool showing no document.
   const cwd = getInheritableCwd(id) ?? directoryOf(path);
   // A document link, one replacing its Tool or one the user did not pick,
   // reports its own failure (docs/specs/dor-tool.md -> Document navigation).
-  if (placement === 'current' || (placement === 'new' && !trusted)) {
-    return requestOpen(id, { file: path, link: placement, fragment, cwd }, trusted);
+  if (place === 'self' || (place === 'new' && !trusted)) {
+    return requestOpen(id, { file: path, link: place === 'self' ? 'current' : 'new', fragment, cwd }, trusted);
   }
   const open = (preview: boolean, settled?: (failed: boolean) => void) =>
     requestOpen(id, { file: path, preview, fragment, cwd }, trusted, settled);
-  open(placement === 'preview', (failed) => {
+  open(place === 'preview', (failed) => {
     // A failed activate shows its failure in the slot as a failed select does.
-    if (failed && placement === 'new' && newest.get(id) === sequence) open(true);
+    if (failed && place === 'new' && newest.get(id) === sequence) open(true);
   });
 }
 

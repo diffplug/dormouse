@@ -27,7 +27,7 @@ const WINDOW_LISTENERS: Record<string, { count: number; pinnedBy: string }> = {
   // the per-boot host token
   'lib/src/lib/platform/vscode-adapter.ts': { count: 2, pinnedBy: 'lib/src/lib/platform/vscode-adapter.test.ts' },
   // origin and source are its own frame
-  'lib/src/lib/themes/iframe-theme.ts': { count: 1, pinnedBy: 'lib/src/lib/themes/iframe-theme.test.ts' },
+  'lib/src/lib/iframe-request.ts': { count: 1, pinnedBy: 'lib/src/lib/themes/iframe-theme.test.ts' },
 };
 
 /** Listeners on a socket, a data channel, or a service worker, which no page can address. */

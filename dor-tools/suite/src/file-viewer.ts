@@ -156,12 +156,12 @@ export async function startFileViewer(input: string, { onDirty = () => {}, onOpe
     const pages = savePages(onDirty);
     const store = editorStore(root);
     const editor = kind && editorRoutes({ kind, file: storePath(target), name: basename(target), store, pages, reading,
-      openLink: (link, placement) => {
+      openLink: (link, place) => {
         // On POSIX a drive's `C:/…` is no absolute path, and must not resolve as a relative one.
         if (isAbsoluteLocalPath(link.path) && !isAbsolute(link.path)) throw new Error('Not a path on this computer.');
         // A link's target is the document's choice, never the user's own pick: never `trusted`.
-        const open = { path: link.path ? resolve(root, link.path) : target, in: placement, fragment: link.fragment };
-        if (open.path === target && placement === 'current' && link.fragment) return false;
+        const open = { path: link.path ? resolve(root, link.path) : target, place, fragment: link.fragment };
+        if (open.path === target && place === 'self' && link.fragment) return false;
         openSequence(open); // Bound and validate before handing even a test callback the request.
         onOpen(open);
         return true;

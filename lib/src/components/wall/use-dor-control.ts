@@ -1719,8 +1719,8 @@ export function useDorControl({
           respondStanding('retargeted', id, revealTool(id), { command: nextCommand, cwd: nextCwd }, previousRunId);
           return true;
         };
-        // One showing no document has nothing to replace: its `current` opens
-        // in another pane, as `new` does.
+        // One showing no document has nothing to replace: its in-place link
+        // (`place: "self"`) opens in another pane, as `new` does.
         if (params.link === 'current' && sourceId && typeof sourceParams?.toolTarget === 'string' && openTarget
           && await navigateInPlace(sourceId, sourceParams, openTarget)) return;
 

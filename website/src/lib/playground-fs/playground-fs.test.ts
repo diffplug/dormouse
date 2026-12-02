@@ -177,10 +177,10 @@ describe("PlaygroundViewers", () => {
     expect((await viewer.handle(post("position", { mode: "source", top: 30 })))!.status).toBe(200);
     expect(viewer.reading).toEqual({ fragment: "setup", position: { mode: "source", top: 30 } });
     for (const href of ["#setup", "README.md#setup", "./README.md#setup"]) {
-      expect(JSON.parse(await text(await viewer.handle(post("open", { href, in: "current" }))))).toEqual({ status: "here" });
+      expect(JSON.parse(await text(await viewer.handle(post("open", { href, place: "self" }))))).toEqual({ status: "here" });
     }
     expect(writes).toEqual([]);
-    expect(JSON.parse(await text(await viewer.handle(post("open", { href: "LICENSE#x", in: "current" }))))).toEqual({ status: "sent" });
+    expect(JSON.parse(await text(await viewer.handle(post("open", { href: "LICENSE#x", place: "self" }))))).toEqual({ status: "sent" });
     expect(writes).toHaveLength(1);
   });
 
@@ -345,7 +345,7 @@ describe("PlaygroundViewers", () => {
     const listing = JSON.parse(await text(await viewer.handle(get("list", "?dir=src"))));
     expect(listing.entries.map((entry: { name: string }) => entry.name)).toEqual(["new.ts", "osc.ts", "sanitize.ts"]);
     expect((await viewer.handle(post("select", { path: "src/osc.ts" })))!.status).toBe(200);
-    expect(writes[0][1]).toContain(`"path":"${PLAYGROUND_CWD}/src/osc.ts","in":"preview","trusted":true`);
+    expect(writes[0][1]).toContain(`"path":"${PLAYGROUND_CWD}/src/osc.ts","place":"preview","trusted":true`);
     // The same body rules as the Node folder viewer's.
     expect(await viewer.handle({ ...post("select", { path: "src/osc.ts" }), contentType: "text/plain" })).toMatchObject({ status: 415 });
     expect(await viewer.handle(post("select", { path: "x".repeat(FOLDER_BODY_LIMIT) }))).toMatchObject({ status: 413 });

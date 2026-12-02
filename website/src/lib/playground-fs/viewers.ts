@@ -120,11 +120,11 @@ export class PlaygroundViewers {
     const reading = editor === "markdown" ? {} : undefined;
     const routes = editorRoutes({
       kind: editor, file: storePath(target), name: viewerTitle(target), store: this.store(root), pages, reading,
-      openLink: (link, placement) => {
+      openLink: (link, place) => {
         const path = link.path ? this.fs.resolve(root, link.path) : target;
         if (path === null) throw new HttpError(400, "Invalid document path");
-        if (path === target && placement === "current" && link.fragment) return false;
-        this.write(terminalId, openSequence({ path, in: placement, fragment: link.fragment }));
+        if (path === target && place === "self" && link.fragment) return false;
+        this.write(terminalId, openSequence({ path, place, fragment: link.fragment }));
         return true;
       },
     });
@@ -275,7 +275,7 @@ export class PlaygroundViewers {
       }
       const path = (data as { path?: unknown } | null)?.path;
       if (typeof path !== "string" || !path) throw new HttpError(400);
-      this.write(viewer.terminalId, openSequence({ path: this.inside(viewer.root, path), in: route === "select" ? "preview" : "new", trusted: true }));
+      this.write(viewer.terminalId, openSequence({ path: this.inside(viewer.root, path), place: route === "select" ? "preview" : "new", trusted: true }));
       return json({ ok: true, status: "sent" });
     }
     if (route === "") {
