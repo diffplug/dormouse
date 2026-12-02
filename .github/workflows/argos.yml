@@ -33,9 +33,9 @@ on:
       - 'dor/**'
       - 'remote-lib-common/**'
       - 'dor-lib-common/**'
-      - 'dor-tools/suite/**'
-      - 'dor-tools/api/**'
-      - 'dor-tools/scaffold/**'
+      # Three of the six are in the `dor-tools` submodule. Moving its pin changes
+      # one path, the gitlink itself, which no `dor-tools/**` glob matches.
+      - 'dor-tools'
   pull_request:
     types: [opened, synchronize, reopened]
     paths:
