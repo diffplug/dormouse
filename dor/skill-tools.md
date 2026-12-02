@@ -76,7 +76,7 @@ printf '\033]367;serve;{"v":1,"port":%s,"path":"/review?tab=open"}\007' "$PORT"
 
 Each `serve` replaces the last whole, so restate every field you want kept, `save` and `dehydrate` included; one without `port` leaves the page where it is.
 
-Every sequence on this page is `ESC ] 367 ;`, a verb, `;`, one JSON object of at most 4,096 UTF-8 bytes, and BEL. Write the same bytes from any language. `@dor-tools/api` encodes them but is not published yet, so a Tool outside the Dormouse repository writes them raw.
+Every sequence on this page is `ESC ] 367 ;`, a verb, `;`, one JSON object of at most 4,096 UTF-8 bytes, and BEL. Write the same bytes from any language. `@dor-tools/api` on npm encodes them for a Tool written in JavaScript.
 
 ## Talking to the host
 
