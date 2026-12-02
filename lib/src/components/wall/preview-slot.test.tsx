@@ -1007,6 +1007,36 @@ describe('an OSC 367 open', () => {
     expect(getExternalLinkConfirmationSnapshot()).toBeNull();
   });
 
+  describe('from a Tool showing no document', () => {
+    const board = { surfaceType: 'tool', command: 'board', toolArgv: ['board'], cwd: '/repo', toolName: 'board', toolScope: 'user', toolRender: 'iframe', toolPort: 'announced' };
+    async function mountBoard() {
+      const toolControl = installHost();
+      await mountWall([{ id: 'board', params: board }]);
+      shell('surface:a', null);
+      shell('board', 'board');
+      return toolControl;
+    }
+    const send = (path: string, placement: 'current' | 'new', trusted: boolean) =>
+      act(async () => applyLiveToolEvents('board', [{ kind: 'toolOpen', open: { path, in: placement, trusted } }]));
+
+    it('opens an untrusted new open in another pane, from its own directory, after the script question', async () => {
+      const toolControl = await mountBoard();
+      await send('/elsewhere/page.html', 'new', false);
+      await waitUntil(() => getExternalLinkConfirmationSnapshot()?.uri === '/elsewhere/page.html');
+      act(() => dialogButton('Open file').click());
+      expect(await createdSlot()).toMatchObject({ toolTarget: '/elsewhere/page.html' });
+      expect(toolControl.mock.calls.map(([request]) => request)).toEqual([{ op: 'open', target: '/elsewhere/page.html', cwd: '/repo', tool: undefined }]);
+    });
+
+    it.each([true, false])('opens a current open (trusted: %s) in another pane, leaving the Tool as it was', async trusted => {
+      await mountBoard();
+      await send('/repo/notes.md', 'current', trusted);
+      expect(await createdSlot()).toMatchObject({ toolTarget: '/repo/notes.md' });
+      expect(await paramsOf('board')).toMatchObject({ command: 'board' });
+      expect(await paramsOf('board')).not.toHaveProperty('toolTarget');
+    });
+  });
+
   it('opens a trusted pick in a new pane without asking', async () => {
     await mountFolder();
     await emit('folder', open('/repo/docs/page.html', false));

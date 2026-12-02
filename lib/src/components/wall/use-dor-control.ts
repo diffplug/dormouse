@@ -1203,7 +1203,8 @@ export function useDorControl({
         : params.history === 'forward' ? (history?.index ?? 0) + 1 : undefined;
       const historical = historyIndex === undefined ? undefined : history?.entries[historyIndex];
       if (documentLink) {
-        if (!sourceId || !isToolParams(sourceParams) || typeof sourceParams.toolTarget !== 'string'
+        // Only a Tool showing a document can be replaced by, or return to, another.
+        if (!sourceId || !isToolParams(sourceParams) || (typeof sourceParams.toolTarget !== 'string' && params.link !== 'new')
           || (params.link !== 'current' && params.link !== 'new')
           || (params.history !== undefined && (params.link !== 'current' || !historical))
           || (params.fragment !== undefined && !validToolFragment(params.fragment))
@@ -1266,7 +1267,10 @@ export function useDorControl({
           return error !== null;
         };
         if (unavailable()) return;
-        const cwd = documentLink ? historical?.cwd ?? directoryOf(String(sourceParams!.toolTarget)) : stringParam(params.cwd)?.trim();
+        // A link resolves from its document's directory; a Tool with no
+        // document opens from where a plain `open` would.
+        const sourceTarget = sourceParams?.toolTarget;
+        const cwd = documentLink && typeof sourceTarget === 'string' ? historical?.cwd ?? directoryOf(sourceTarget) : stringParam(params.cwd)?.trim();
         if (!cwd) {
           detail.respond({ ok: false, error: 'cwd is required' });
           return;

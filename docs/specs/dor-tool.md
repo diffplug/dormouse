@@ -259,7 +259,7 @@ Source of truth: `runToolPicker` in `dor/src/commands/tool-picker.ts`; `toolComm
 
 ## Document navigation
 
-- **Must resolve a Tool's document-link request through ordinary open dispatch and trust checks**, relative to the current canonical document's directory. Existing matching Tools are focused through ordinary reuse without changing either Surface's history.
+- **Must resolve a Tool's document-link request through ordinary open dispatch and trust checks**, relative to the current canonical document's directory, else the Session's local CWD, else the target's. Ordinary reuse focuses an existing match, changing neither Surface's history.
 - **Must keep Back/Forward history on the navigating Surface**, covering every file/folder handler, including user Tools. Traversal reopens the recorded canonical target with its selected handler, scope included (a project Tool by name, under its grant), and lookup directory in that Surface even when another Surface shows the target; a new in-place visit after Back drops the forward branch. Pin a preview on a committed in-place file visit.
 - **Must obtain Save / Discard / Cancel before replacing a dirty document**, using [Closing unsaved Tools](#closing-unsaved-tools). A request for the document already shown, or reuse of another Surface, leaves the draft alone. Never cache drafts or undo state in history.
 - **Must ask in the external-link dialog before a document link opens a page that runs its own script**, Back/Forward included, unless its `open` is `trusted` ([OSC 367](#osc-367); `docs/specs/security-local.md` -> "Terminal output"); a cancel is a navigation failure, and the document already shown never asks.
@@ -389,7 +389,7 @@ Source of truth: `toolTakesOverCaller` in `lib/src/components/wall/tool-takeover
 | `preview` | false | The same, after the script question ([Document navigation](#document-navigation)); a decline opens nothing |
 | `new` | true | As `dor open`, likewise; a failure retries as a preview unless another `open` follows |
 | `new` | false | [Document navigation](#document-navigation) to another Surface |
-| `current` | either | [Document navigation](#document-navigation) in place |
+| `current` | either | [Document navigation](#document-navigation) in place; from a Tool showing no document, as `new` |
 
 - **Must hold an `open`'s `fragment` for the run it starts** ([Serving](#serving)), never in a Surface it only reveals.
 - **Must drop every `open` and `save` offer at the PTY owner's parse outside the launched run**: from the first command start after a write the host marked `launch`, if the shell reports that write's line, to the next start, finish, or prompt. Any start ends the launch. Output never begins a run; a reported line only narrows, never vouches (rationale). **Must mark `launch` only command lines the host types to run**, never user input, `dor send`, or a remote Client's write.
