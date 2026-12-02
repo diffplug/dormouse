@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { test } from 'node:test';
+import YAML from 'yaml';
 import { readRepoFile, repoRoot, SHIPPED_DIRS, trackedFiles } from './lint-kit.mjs';
 import { workspaceDeps, workspacePackages } from './workspace-packages.mjs';
 import { WORKSPACE_SOURCES } from './workspace-sources.mjs';
@@ -99,9 +100,33 @@ test('no package.json script builds an internal package dist by name; build-work
   assert.deepEqual(offenders, [], 'call `node ../scripts/build-workspace-deps.mjs` instead');
 });
 
+/**
+ * A lockfile's `link:` paths are relative to the importer that declares them,
+ * not to the file, so each is resolved from its importer's directory.
+ */
+function lockfileLinksOutside(file) {
+  const outside = [];
+  for (const doc of YAML.parseAllDocuments(readRepoFile(file))) {
+    for (const [importer, sections] of Object.entries(doc.toJS()?.importers ?? {})) {
+      for (const deps of Object.values(sections ?? {})) {
+        for (const [name, { version } = {}] of Object.entries(deps ?? {})) {
+          if (typeof version !== 'string' || !/^(?:link|file):/.test(version)) continue;
+          const target = path.posix.join(path.posix.dirname(file), importer, version.replace(/^(?:link|file):/, ''));
+          if (!target.startsWith(STANDALONE)) outside.push(`${file}: ${importer} links ${name} to ${target}`);
+        }
+      }
+    }
+  }
+  return outside;
+}
+
 test(`nothing under ${STANDALONE} reaches outside it`, () => {
   const offenders = [];
   for (const file of trackedFiles().filter((f) => f.startsWith(STANDALONE))) {
+    if (path.posix.basename(file) === 'pnpm-lock.yaml') {
+      offenders.push(...lockfileLinksOutside(file));
+      continue;
+    }
     // More `..` than the file sits below the folder climbs out of it.
     const depth = file.split('/').length - 2;
     for (const [climb] of readRepoFile(file).matchAll(/(?<![\w.])\.\.(?:[/\\]\.\.)*(?![\w.])/g)) {
