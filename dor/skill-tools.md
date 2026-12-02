@@ -109,7 +109,7 @@ Let Dormouse stop the Tool after 30 minutes out of sight and quiet, and start it
 printf '\033]367;serve;{"v":1,"port":%s,"dehydrate":true}\007' "$PORT"
 ```
 
-To keep it from being stopped for a while, announce again without `dehydrate`. On Ctrl+C it may write a small state just before exiting:
+To keep it from being stopped for a while, announce again without `dehydrate`, or with `"dehydrate":false` alone when the Tool has no port. On Ctrl+C it may write a small state just before exiting:
 
 ```sh
 printf '\033]367;dehydrate;{"v":1,"state":{"tab":"open"}}\007'

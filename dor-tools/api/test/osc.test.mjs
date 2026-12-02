@@ -67,11 +67,13 @@ describe('parseToolAnnounce', () => {
 
   test('returns null when nothing actionable is stated', () => {
     assert.equal(parseToolAnnounce(serve({})), null);
-    assert.equal(parseToolAnnounce(serve({ dehydrate: false })), null);
+    assert.equal(parseToolAnnounce(serve({ dehydrate: 'no' })), null);
   });
 
   test('reads a reaping declaration alone as an announcement, selecting no port', () => {
     assert.deepEqual(parseToolAnnounce(serve({ dehydrate: true })), { port: null, name: null, key: null, dehydrate: true });
+    // A terminal-only Tool withdraws with `false`, which must replace the last one.
+    assert.deepEqual(parseToolAnnounce(serve({ dehydrate: false })), { port: null, name: null, key: null, dehydrate: false });
   });
 });
 
@@ -218,7 +220,7 @@ describe('serveSequence reaping options', () => {
 
   test('refuses an announcement that states nothing, or a path without a port', () => {
     assert.throws(() => serveSequence({}), RangeError);
-    assert.throws(() => serveSequence({ dehydrate: false }), RangeError);
+    assert.deepEqual(parseToolAnnounce(content(serveSequence({ dehydrate: false }))), { port: null, name: null, key: null, dehydrate: false });
     assert.throws(() => serveSequence({ path: '/x', dehydrate: true }), RangeError);
   });
 });

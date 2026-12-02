@@ -101,8 +101,9 @@ export function parseToolAnnounce(content: string): ToolAnnounce | null {
     dehydrate: record.dehydrate === true,
   };
   // An announcement that says nothing actionable is not an announcement. A
-  // reaping declaration alone is actionable: a terminal-only Tool has no port.
-  if (announce.port === null && announce.name === null && announce.key === null && !announce.dehydrate) return null;
+  // stated `dehydrate`, either value, is actionable alone: a terminal-only
+  // Tool has no port, and `false` is how it withdraws.
+  if (announce.port === null && announce.name === null && announce.key === null && typeof record.dehydrate !== 'boolean') return null;
   return announce;
 }
 
@@ -190,7 +191,7 @@ export function serveSequence({ port, path, save, dehydrate, key }: ServeOptions
   // The host drops a whole key on one bad element and cleans the rest, so only
   // a key it reads back unchanged is written.
   if (key !== undefined && readKey(key)?.every((element, i) => element === key[i]) !== true) throw new RangeError(`not a Tool key: ${JSON.stringify(key)}`);
-  if (port === undefined && dehydrate !== true && key === undefined) throw new RangeError('a serve announcement must state a port, a key, or dehydrate: true');
+  if (port === undefined && dehydrate === undefined && key === undefined) throw new RangeError('a serve announcement must state a port, a key, or dehydrate');
   return sequence('serve', {
     ...(port !== undefined ? { port } : {}), ...(path !== undefined ? { path } : {}),
     ...(save !== undefined ? { save } : {}),
