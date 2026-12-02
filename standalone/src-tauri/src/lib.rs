@@ -5102,6 +5102,7 @@ pub fn run() {
             browser_request,
             ui_watchdog_arm,
             pane_webview::pane_webview_supported,
+            pane_webview::pane_webview_leader_gesture,
             pane_webview::pane_webview_open,
             pane_webview::pane_webview_place,
             pane_webview::pane_webview_navigate,

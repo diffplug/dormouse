@@ -119,7 +119,7 @@ export async function startToolServer({ csp, post = false, hostSave = false, chu
 export function announceTool(
   tool: { port: number; path: string; save?: string; close(): Promise<void> },
   title?: string,
-  { dehydrate }: { dehydrate?: () => string | null } = {},
+  { dehydrate }: { dehydrate?: () => string } = {},
 ): string {
   const stop = () => {
     // Fidelity, never correctness: a state that cannot be written is dropped,

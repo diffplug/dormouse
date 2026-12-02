@@ -1,7 +1,7 @@
 import type { FileHandle } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { basename, dirname, isAbsolute, relative, resolve, sep } from 'node:path';
-import { dehydrateSequence, openSequence, stateSequence, TOOL_SAVE_REQUEST, toolSaveReply, type ToolOpen } from '@dor-tools/api/osc';
+import { dehydrateSequence, openSequence, stateSequence, TOOL_SAVE_REQUEST, toolSaveReply } from '@dor-tools/api/osc';
 import { announceTool, contentType, isInsideRoot, localRealpath, openRegularFile, readBody, readJsonBody, reply, startToolServer } from '@dor-tools/scaffold/server';
 import { HOST_SAVE_ROUTE, HttpError, pathSegments, savePages } from '@dor-tools/scaffold/shared';
 import { editableImageType, fileViewerFormat, viewerTitle, type FileFormat } from './file-viewer-format.js';
@@ -98,7 +98,7 @@ async function stream(req: IncomingMessage, res: ServerResponse, resource: Resou
  *
  * `formatOf` is the handler's (`BuiltinHandler.format`): `builtin:code`'s
  * serves every textual format as source. */
-export async function startFileViewer(input: string, { onDirty = () => {}, onOpen = () => {}, formatOf = fileViewerFormat, reading }: { onDirty?: (dirty: boolean) => void; onOpen?: (open: ToolOpen) => void; formatOf?: (path: string) => FileFormat | null; reading?: Reading } = {}): Promise<{ port: number; path: string; save?: string; target: string; editable: boolean; close(): Promise<void> }> {
+export async function startFileViewer(input: string, { onDirty = () => {}, onOpen = () => {}, formatOf = fileViewerFormat, reading }: { onDirty?: (dirty: boolean) => void; onOpen?: (open: Parameters<typeof openSequence>[0]) => void; formatOf?: (path: string) => FileFormat | null; reading?: Reading } = {}): Promise<{ port: number; path: string; save?: string; target: string; editable: boolean; close(): Promise<void> }> {
   const { path: target } = await localRealpath(input);
   const format = formatOf(target);
   if (!format) throw new Error('unsupported file format; configure a user Tool association');
@@ -156,11 +156,12 @@ export async function startFileViewer(input: string, { onDirty = () => {}, onOpe
     const pages = savePages(onDirty);
     const store = editorStore(root);
     const editor = kind && editorRoutes({ kind, file: storePath(target), name: basename(target), store, pages, reading,
-      openLink: (link, disposition) => {
+      openLink: (link, place) => {
         // On POSIX a drive's `C:/…` is no absolute path, and must not resolve as a relative one.
         if (isAbsoluteLocalPath(link.path) && !isAbsolute(link.path)) throw new Error('Not a path on this computer.');
-        const open = { path: link.path ? resolve(root, link.path) : target, preview: false, disposition, fragment: link.fragment };
-        if (open.path === target && disposition === 'current' && link.fragment) return false;
+        // A link's target is the document's choice, never the user's own pick: never `trusted`.
+        const open = { path: link.path ? resolve(root, link.path) : target, place, fragment: link.fragment };
+        if (open.path === target && place === 'self' && link.fragment) return false;
         openSequence(open); // Bound and validate before handing even a test callback the request.
         onOpen(open);
         return true;
@@ -219,7 +220,7 @@ export async function runFileViewer(file: string, formatOf: (path: string) => Fi
   // An editor reports its own state once loaded; a view of anything else
   // cannot change, so it is clean from the start (docs/specs/dor-tools-suite.md).
   // Every view writes a payload as it stops, so a navigation never waits for
-  // one; `false` restores nothing.
-  return announceTool(viewer, viewerTitle(viewer.target), { dehydrate: () => dehydrateSequence(reading?.position ?? false) })
+  // one; one with no position says it kept nothing.
+  return announceTool(viewer, viewerTitle(viewer.target), { dehydrate: () => dehydrateSequence(reading?.position) })
     + (viewer.editable ? '' : stateSequence({ dirty: false }));
 }

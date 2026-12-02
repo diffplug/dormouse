@@ -12,7 +12,7 @@ import { recordToolAnnounce, resetToolAnnounces } from '../../lib/tool-announce-
 import { recordToolEvents } from '../../lib/tool-events';
 import { TerminalProtocolParser } from '../../lib/terminal-protocol';
 import { BACKOFF_AFTER_MS, MAX_POLL_MS, useToolServing } from './use-tool-serving';
-import { surfaceKindFromParams } from './browser-surface';
+import { surfaceKindFromParams, toolFirstLoadUrl } from './browser-surface';
 import { retargetToolLeaf } from './preview-slot';
 import { captureToolParams } from './tool-transfer';
 import { becomeTerminalMeta, createLathWallEngine, toolLeafMeta } from './lath-wall-engine';
@@ -144,13 +144,13 @@ describe('port: announced', () => {
   it('hands a held state to the run\'s first load alone, after the announced path\'s own query, and remembers the bare URL', async () => {
     const announce = { port: 6006, path: '/cap/view?theme=dark', name: null, key: null, dehydrate: true };
     recordToolAnnounce('tool-1', announce);
-    const held = { payload: '{"v":1,"state":{"mode":"source","top":12}}', fragment: 'set up' };
+    const held = { state: '{"mode":"source","top":12}', fragment: 'set up' };
     const { state } = await run({ ...announced, toolRehydrate: held }, [[tcp(6006)]]);
     expect(state.params.url).toBe('http://127.0.0.1:6006/cap/view?theme=dark');
     const first = new URL(String(state.params.toolFirstLoad));
     expect(`${first.origin}${first.pathname}`).toBe('http://127.0.0.1:6006/cap/view');
     expect(first.search).toMatch(/^\?theme=dark&rehydrate=[^&]+$/);
-    expect(JSON.parse(first.searchParams.get('rehydrate')!)).toEqual({ v: 1, state: { mode: 'source', top: 12 }, fragment: 'set up' });
+    expect(JSON.parse(Buffer.from(first.searchParams.get('rehydrate')!, 'base64url').toString('utf8'))).toEqual({ v: 1, state: { mode: 'source', top: 12 }, fragment: 'set up' });
     expect(state.params.toolRehydrate).toBeUndefined();
     // A later commit in the same run (a changed path) carries nothing, and drops a first load not yet spent.
     recordToolAnnounce('tool-1', { ...announce, path: '/cap/other' });
@@ -160,7 +160,7 @@ describe('port: announced', () => {
   });
 
   it('keeps a held state for the run that starts next, and drops it once that run ends without serving', async () => {
-    const held = { payload: '{"v":1,"state":1}' };
+    const held = { state: '1' };
     currentCommand = null;
     const { state } = await run({ ...announced, toolRehydrate: held }, [[]]);
     // No run yet: held for the one about to start.
@@ -181,6 +181,14 @@ describe('port: announced', () => {
     runId += 1;
     await act(async () => { await vi.advanceTimersByTimeAsync(POLL_MS); });
     expect(state.params.toolRehydrate).toBeUndefined();
+  });
+
+  it('hands the held state to a Tool whose announced path names its own rehydrate parameter, which is ignored', async () => {
+    // Transfer content bypasses the parser; the path check still applies.
+    recordToolAnnounce('tool-1', { port: 6006, path: '/cap/view?rehydrate=mine', name: null, key: null, dehydrate: true });
+    const { state } = await run({ ...announced, toolRehydrate: { fragment: 'h' } }, [[tcp(6006)]]);
+    expect(state.params.url).toBe('http://127.0.0.1:6006/');
+    expect(toolFirstLoadUrl(state.params.toolFirstLoad, String(state.params.url))).toBe(state.params.toolFirstLoad);
   });
 
   it('opens a run with nothing held at its bare URL', async () => {

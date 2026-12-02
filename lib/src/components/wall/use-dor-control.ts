@@ -97,7 +97,8 @@ import type { DooredItem } from './wall-types';
  *  verbs' own) are the router's, not a Wall's: `WindowControlParams` in
  *  `workspace-control.ts`. */
 export type DorControlParams = {
-  disposition?: unknown;
+  /** A document link's placement: in place of its source, or `new`. */
+  link?: unknown;
   fragment?: unknown;
   history?: unknown;
   destination?: unknown;
@@ -158,6 +159,9 @@ export type DorControlRequest = Omit<DorControlRequestPayload, 'params'> & {
    *  may make and whose failure shows in the preview slot. Never set by a
    *  control-socket request. */
   oscOpen?: true;
+  /** An `oscOpen` the Tool marked `trusted`: the user picked this exact file in
+   *  its page, so no script question. Never set by a control-socket request. */
+  oscTrusted?: true;
   /** A click on a terminal link, which asks before a page that runs its own
    *  script. Never set by a control-socket request. */
   terminalLink?: true;
@@ -1189,7 +1193,7 @@ export function useDorControl({
     }
 
     if (detail.method === SURFACE_CONTROL_METHODS.tool) {
-      const documentLink = params.disposition !== undefined || params.history !== undefined;
+      const documentLink = params.link !== undefined || params.history !== undefined;
       const sourceId = detail.surfaceId;
       const sourceMeta = sourceId ? lath.getMeta(sourceId) : undefined;
       const sourceParams = sourceMeta?.params;
@@ -1198,13 +1202,10 @@ export function useDorControl({
       const historyIndex = params.history === 'back' ? (history?.index ?? 0) - 1
         : params.history === 'forward' ? (history?.index ?? 0) + 1 : undefined;
       const historical = historyIndex === undefined ? undefined : history?.entries[historyIndex];
-      // What the run this navigation starts gets in its first page load.
-      const fragment = typeof params.fragment === 'string' ? params.fragment : undefined;
-      const held: HeldToolState | undefined = documentLink && (historical?.dehydrate !== undefined || fragment !== undefined) ? { payload: historical?.dehydrate, fragment } : undefined;
       if (documentLink) {
-        if (!sourceId || !isToolParams(sourceParams) || typeof sourceParams.toolTarget !== 'string'
-          || (params.disposition !== 'current' && params.disposition !== 'other')
-          || (params.history !== undefined && (params.disposition !== 'current' || !historical))
+        if (!sourceId || !isToolParams(sourceParams)
+          || (params.link !== 'current' && params.link !== 'new')
+          || (params.history !== undefined && (params.link !== 'current' || !historical))
           || (params.fragment !== undefined && !validToolFragment(params.fragment))
           || params.preview || params.fresh || params.minimized) {
           detail.respond({ ok: false, error: 'invalid Tool navigation' });
@@ -1265,7 +1266,10 @@ export function useDorControl({
           return error !== null;
         };
         if (unavailable()) return;
-        const cwd = documentLink ? historical?.cwd ?? directoryOf(String(sourceParams!.toolTarget)) : stringParam(params.cwd)?.trim();
+        // A link resolves from its document's directory; a Tool with no
+        // document opens from where a plain `open` would.
+        const sourceTarget = sourceParams?.toolTarget;
+        const cwd = documentLink && typeof sourceTarget === 'string' ? historical?.cwd ?? directoryOf(sourceTarget) : stringParam(params.cwd)?.trim();
         if (!cwd) {
           detail.respond({ ok: false, error: 'cwd is required' });
           return;
@@ -1298,6 +1302,8 @@ export function useDorControl({
         let port: 'announced' | 'auto' = 'auto';
         let openTarget: string | undefined;
         let origin: ToolOrigin | undefined;
+        /** A failed preview's error page, which runs no script of the file's. */
+        let errorViewer = false;
         const toolShell = getDefaultShellOpts()?.shell;
         /** Approval and spawn both require an OSC 633-integrated shell. */
         const refuseCmdShell = (): boolean => {
@@ -1537,6 +1543,7 @@ export function useDorControl({
                 render = 'iframe';
                 port = 'announced';
                 openTarget = openFile;
+                errorViewer = true;
                 break;
               }
               detail.respond({ ok: false, error: lookup.message });
@@ -1565,10 +1572,13 @@ export function useDorControl({
         // depends on how a history entry got there. A terminal link's target is
         // whatever the output printed, an empty host claiming this machine, so
         // it asks too. Asked of the resolved target, so a symlink and a user's
-        // inert handler both answer for what would really open.
+        // inert handler both answer for what would really open. A Tool's own
+        // preview asks too unless it marked the file the user's own pick, and
+        // that mark spares a document link the question as well.
         const leavesDocument = documentLink
           && !(sourceParams!.toolTarget === openTarget && sourceParams!.toolName === toolName && sourceParams!.toolScope === toolScope);
-        if (openTarget !== undefined && (detail.terminalLink || leavesDocument)
+        const asks = detail.terminalLink || (!detail.oscTrusted && (leavesDocument || (detail.oscOpen && previewSignal !== null)));
+        if (openTarget !== undefined && asks && !errorViewer
           && linkOpenNeedsConfirmation(toolScope, toolName, openTarget)) {
           // Nothing placed yet: every placement below reads the Wall afresh,
           // and `sourceChanged` notices a source that moved on meanwhile.
@@ -1597,6 +1607,11 @@ export function useDorControl({
           ...(origin ? { toolOrigin: origin } : {}),
           ...(launch ? { toolLaunch: launch } : {}),
         };
+        // What the run this navigation, or a Tool's own `open`, starts gets in
+        // its first page load; the error viewer gets nothing.
+        const fragment = (documentLink || detail.oscOpen) && validToolFragment(params.fragment) ? params.fragment : undefined;
+        const held: HeldToolState | undefined = !errorViewer && (historical?.state !== undefined || fragment !== undefined)
+          ? { state: historical?.state, fragment } : undefined;
         const toolParams = { surfaceType: 'tool', cwd, ...identity, ...(held ? { toolRehydrate: held } : {}) };
 
         const callerId = detail.surfaceId;
@@ -1662,10 +1677,10 @@ export function useDorControl({
           if (dehydrates) beginToolStop(id);
           const interrupted = await interruptToPrompt(id, detail.signal, PREVIEW_INTERRUPT_GRACE_MS);
           if (dehydrates) {
-            // The payload and the shell's finish arrive in either order.
+            // The `dehydrate` and the shell's finish arrive in either order.
             if (interrupted.ok && !hasToolDehydrate(id)) await new Promise(resolve => setTimeout(resolve, STOP_SETTLE_MS));
-            const payload = endToolStop(id);
-            if (payload !== null) current.dehydrate = payload;
+            const kept = endToolStop(id);
+            if (kept !== null) current.state = kept;
           }
           // `unavailable` answers the request itself, so it answers at most once.
           const gone = interrupted.ok && unavailable();
@@ -1704,7 +1719,9 @@ export function useDorControl({
           respondStanding('retargeted', id, revealTool(id), { command: nextCommand, cwd: nextCwd }, previousRunId);
           return true;
         };
-        if (params.disposition === 'current' && sourceId && sourceParams && openTarget
+        // One showing no document has nothing to replace: its in-place link
+        // (`place: "self"`) opens in another pane, as `new` does.
+        if (params.link === 'current' && sourceId && typeof sourceParams?.toolTarget === 'string' && openTarget
           && await navigateInPlace(sourceId, sourceParams, openTarget)) return;
 
         /**
@@ -1763,6 +1780,7 @@ export function useDorControl({
           // Quoted for the slot's shell; the caller's directory is not the slot's.
           const slotCommand = toolRunCommand(toolRun, slotId);
           retargetInPlace(slotId, slotCommand, slotSwitch?.id === slotId ? slotSwitch.token : null, pin);
+          if (held) lath.store.updateParams(slotId, { toolRehydrate: held });
           const visible = revealTool(slotId, true);
           const slotCwd = runDirectory(slotId);
           const started = typeToolCommand(slotId, slotCommand, slotCwd, detail.signal);

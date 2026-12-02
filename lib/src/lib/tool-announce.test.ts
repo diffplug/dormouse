@@ -78,20 +78,26 @@ it('consumes chunked OSC 367 and forwards the announcement without a terminal re
 });
 
 it('parses an OSC 367 open as a request the host forwards, which recording ignores', () => {
-  const parsed = new TerminalProtocolParser().process(`before\x1b]367;open;${JSON.stringify({ v: 1, path: '/repo/a.md', preview: true })}\x1b\\after`);
+  const parsed = new TerminalProtocolParser().process(`before\x1b]367;open;${JSON.stringify({ v: 1, path: '/repo/a.md', place: 'preview', trusted: true })}\x1b\\after`);
   expect(parsed.visibleData).toBe('beforeafter');
-  expect(parsed.events).toEqual([{ kind: 'toolOpen', open: { path: '/repo/a.md', preview: true } }]);
+  expect(parsed.events).toEqual([{ kind: 'toolOpen', open: { path: '/repo/a.md', place: 'preview', trusted: true } }]);
   expect(collectTerminalToolEvents(parsed.events)).toEqual(parsed.events);
   expect(collectTerminalProtocolResponses(parsed.events)).toEqual([]);
   recordToolEvents('open-only', parsed.events);
   expect(getToolAnnounce('open-only')).toBeNull();
 });
 
-it('parses an OSC 367 dehydrate as an event the host forwards whole, which recording ignores', () => {
+it.each(['preview', 'self', 'new'] as const)('reads an OSC 367 open placed in %s, and refuses the retired current', place => {
+  const open = (value: unknown) => new TerminalProtocolParser().process(`\x1b]367;open;${JSON.stringify({ v: 1, path: '/repo/a.md', place: value })}\x07`).events;
+  expect(open(place)).toEqual([{ kind: 'toolOpen', open: { path: '/repo/a.md', place, trusted: false } }]);
+  expect(open('current')).toEqual([]);
+});
+
+it('parses an OSC 367 dehydrate as an event carrying its state, which recording ignores', () => {
   const payload = JSON.stringify({ v: 1, state: { expanded: ['src'] } });
   const parsed = new TerminalProtocolParser().process(`before\x1b]367;dehydrate;${payload}\x07after`);
   expect(parsed.visibleData).toBe('beforeafter');
-  expect(parsed.events).toEqual([{ kind: 'toolDehydrate', dehydrate: { payload } }]);
+  expect(parsed.events).toEqual([{ kind: 'toolDehydrate', dehydrate: { state: '{"expanded":["src"]}' } }]);
   expect(collectTerminalToolEvents(parsed.events)).toEqual(parsed.events);
   recordToolEvents('dehydrate-only', parsed.events);
   expect(getToolAnnounce('dehydrate-only')).toBeNull();

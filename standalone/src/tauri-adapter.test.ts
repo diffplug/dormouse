@@ -21,6 +21,7 @@ import type { AlertStateDetail } from "dormouse-lib/lib/platform/types";
 import { getTerminalPaneState } from "dormouse-lib/lib/terminal-state-store";
 import { registry, type TerminalEntry } from "dormouse-lib/lib/terminal-store";
 import { TauriAdapter } from "./tauri-adapter";
+import { _resetCommandModeGestureForTesting, getLeaderGesture, setCommandModeGestureSetting } from "dormouse-lib/lib/command-mode-gesture";
 import tauriConf from "../src-tauri/tauri.conf.json";
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
@@ -442,6 +443,17 @@ describe("TauriAdapter pane webview", () => {
     const { adapter, invoke } = await booted(true);
     expect(adapter.paneWebview).toBeDefined();
     expect(invoke.mock.calls.map(([cmd]) => cmd)).toContain("pane_webview_reset");
+  });
+
+  it("tells the host the command-mode gesture once it offers pane webviews, and again on each change", async () => {
+    onTestFinished(_resetCommandModeGestureForTesting);
+    const gestures = (invoke: typeof rawInvoke) =>
+      vi.mocked(invoke).mock.calls.filter(([cmd]) => cmd === "pane_webview_leader_gesture").map(([, args]) => args);
+    const { invoke } = await booted(true);
+    expect(gestures(invoke)).toEqual([{ gesture: getLeaderGesture() }]);
+    const custom = { first: "ControlLeft", second: "ControlRight" } as const;
+    setCommandModeGestureSetting({ useDefault: false, custom });
+    expect(gestures(invoke).slice(-1)).toEqual([{ gesture: custom }]);
   });
 
   it("carries each operation as its command, answers a failed open as a result, and delivers the window's events", async () => {
