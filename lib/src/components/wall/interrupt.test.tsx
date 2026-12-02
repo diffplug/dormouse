@@ -18,7 +18,7 @@ import { getWallHandle } from './wall-handles';
 import { pendingShellOpts } from '../../lib/terminal-store';
 import { resetSurfaceIdPool } from '../../lib/surface-ids';
 import { reopenClosed } from './reopen';
-import { INTERRUPT_PRESSES, INTERRUPT_WINDOW_MS } from './interrupt-charge';
+import { INTERRUPT_PRESSES, INTERRUPT_WINDOW_MS } from '../InterruptCharge';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -92,11 +92,10 @@ describe('the interrupt gesture', () => {
   it('fires nothing when the presses lapse', async () => {
     await renderAlone({ component: 'terminal', tabComponent: 'terminal' });
     const write = vi.spyOn(fake, 'writePty');
-    let now = 1_000_000;
-    vi.spyOn(Date, 'now').mockImplementation(() => now);
 
     await ctrlC(INTERRUPT_PRESSES - 1);
-    now += INTERRUPT_WINDOW_MS + 1;
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, INTERRUPT_WINDOW_MS + 50)); });
+    expect(charge()).toBeNull();
     await ctrlC();
     expect(charge()).toBe('1');
     expect(write).not.toHaveBeenCalled();

@@ -290,7 +290,7 @@ Command-mode `Ctrl+C`, without Shift, Meta, or Alt and on every platform, charge
 
 - **Never route it through the kill confirmation or a Labs pending kill**: the charge is its confirmation.
 
-Source of truth: `handleInterrupt` in `lib/src/components/wall/keyboard/handle-interrupt.ts`; `pressInterrupt` in `lib/src/components/wall/interrupt-charge.ts`; `interruptSurfaceRef` in `lib/src/components/Wall.tsx`.
+Source of truth: `handleInterrupt` in `lib/src/components/wall/keyboard/handle-interrupt.ts`; `interruptSurface` in `lib/src/components/Wall.tsx`.
 
 ## Selection overlay
 

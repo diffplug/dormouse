@@ -1,9 +1,12 @@
 import { useLayoutEffect, useRef } from 'react';
 import type { SurfaceKind } from 'dor/commands/types';
-import { INTERRUPT_PRESSES, INTERRUPT_WINDOW_MS, type InterruptCharge } from './wall/interrupt-charge';
-import { resolvePaneElement } from './wall/resolve-pane-element';
 import { ModalOverlay, ModalSurface, Shortcut } from './design';
 import { motionIsInstant } from '../lib/ui-geometry';
+
+/** Presses that fire the gesture (`docs/specs/layout.md` -> "Interrupt gesture"). */
+export const INTERRUPT_PRESSES = 3;
+/** The longest pause between two presses of one charge. */
+export const INTERRUPT_WINDOW_MS = 1000;
 
 const OUTCOME: Record<SurfaceKind, string> = {
   terminal: 'interrupt',
@@ -54,12 +57,4 @@ function DrainBar({ count }: { count: number }) {
       <div ref={bar} className="h-full origin-left bg-error" />
     </div>
   );
-}
-
-export function InterruptChargeOverlay({ charge, kind, paneElements }: {
-  charge: InterruptCharge;
-  kind: SurfaceKind;
-  paneElements: Map<string, HTMLElement>;
-}) {
-  return <InterruptChargeModal count={charge.count} kind={kind} targetElement={resolvePaneElement(paneElements.get(charge.id))} />;
 }

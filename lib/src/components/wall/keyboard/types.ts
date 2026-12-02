@@ -57,7 +57,7 @@ export interface WallKeyboardCtx {
   reopenClosed: () => void;
   /** One press of the interrupt gesture on a pane; the last press fires it. */
   pressInterrupt: (id: string) => void;
-  /** Drop a building interrupt charge, if any. */
+  /** Drop a building interrupt charge, if any; any other key does. */
   clearInterrupt: () => void;
   acceptKill: () => void;
   rejectKill: () => void;

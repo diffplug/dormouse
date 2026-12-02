@@ -8,7 +8,6 @@ function context(selectedType: 'pane' | 'door' | 'workspace' = 'pane') {
     selectedIdRef: { current: 'a' },
     selectedTypeRef: { current: selectedType },
     pressInterrupt: vi.fn(),
-    clearInterrupt: vi.fn(),
   } as unknown as WallKeyboardCtx;
 }
 
@@ -29,19 +28,12 @@ describe('handleInterrupt', () => {
   it.each([
     { ...ctrlC, shiftKey: true }, { ...ctrlC, altKey: true }, { ...ctrlC, metaKey: true },
     { key: 'c', code: 'KeyC', metaKey: true, ctrlKey: false },
-  ])('leaves %j alone and drops the charge', init => {
+  ])('leaves %j alone', init => {
     const ctx = context();
     const event = key(init);
     expect(handleInterrupt(event, ctx)).toBe(false);
     expect(event.defaultPrevented).toBe(false);
     expect(ctx.pressInterrupt).not.toHaveBeenCalled();
-    expect(ctx.clearInterrupt).toHaveBeenCalledOnce();
-  });
-
-  it('keeps the charge across the bare Ctrl of the next press', () => {
-    const ctx = context();
-    expect(handleInterrupt(key({ key: 'Control', code: 'ControlLeft', ctrlKey: true }), ctx)).toBe(false);
-    expect(ctx.clearInterrupt).not.toHaveBeenCalled();
   });
 
   it.each(['door', 'workspace'] as const)('consumes Ctrl+C on a %s without charging', type => {
