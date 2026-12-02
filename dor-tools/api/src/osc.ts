@@ -302,13 +302,14 @@ function base64url(text: string): string {
   return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
-const strictDecoder = new TextDecoder('utf-8', { fatal: true });
-/** The UTF-8 text `value` encodes as `base64url` would write it, or null:
- *  padding, another alphabet, and trailing bits are refused. */
+const decoder = new TextDecoder();
+/** The UTF-8 text `value` encodes, or null unless `base64url` writes exactly
+ *  `value` for it: padding, another alphabet, whitespace, trailing bits, and
+ *  bytes that are not UTF-8 are all refused by that one comparison. */
 function fromBase64url(value: string): string | null {
-  if (value.length > REHYDRATE_PARAM_LIMIT || !/^[A-Za-z0-9_-]*$/.test(value) || value.length % 4 === 1) return null;
+  if (value.length > REHYDRATE_PARAM_LIMIT) return null;
   try {
-    const text = strictDecoder.decode(Uint8Array.from(atob(value.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0)));
+    const text = decoder.decode(Uint8Array.from(atob(value.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0)));
     return base64url(text) === value ? text : null;
   } catch { return null; }
 }

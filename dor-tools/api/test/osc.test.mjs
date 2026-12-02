@@ -223,17 +223,26 @@ describe('dehydrate', () => {
   });
 
   test('reads only unpadded base64url of UTF-8 JSON, anything else being nothing held', () => {
+    // The same bytes with a bit set that no byte covers, which a lenient decoder ignores.
+    const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+    const trailingBits = json => {
+      const value = b64(json);
+      assert.notEqual(value.length % 4, 0, json);
+      return value.slice(0, -1) + alphabet[alphabet.indexOf(value.at(-1)) | 1];
+    };
+    for (const json of ['{"v":1,"state":1}', '{"v":1,"state":123}']) assert.equal(Buffer.from(trailingBits(json), 'base64url').toString(), json);
     const json = '{"v":1,"state":{"t":"日本 ~?"},"fragment":"h"}';
     assert.deepEqual(readRehydrateParam(b64(json)), { state: { t: '日本 ~?' }, fragment: 'h' });
     const standard = Buffer.from(json).toString('base64');
     assert.match(standard, /[+/=]/);
     for (const value of [
       standard, `${b64(json)}=`, // another alphabet, padding
-      b64(json).slice(0, -1) + (b64(json).at(-1) === 'A' ? 'B' : 'A'), // trailing bits that encode nothing
+      trailingBits('{"v":1,"state":1}'), trailingBits('{"v":1,"state":123}'), // bits past the last byte set
       'A', b64('{"v":1') + 'A'.repeat(1), // a length no bytes encode
       Buffer.from([0x7b, 0xff, 0x7d]).toString('base64url'), // not UTF-8
       b64('not json'), b64('[1]'), b64('{"v":2,"state":1}'), b64('{"v":1,"state":null}'), b64('{"v":1,"fragment":"a\u0007"}'),
-      'A'.repeat(REHYDRATE_PARAM_LIMIT + 4),
+      b64(JSON.stringify({ v: 1, state: 'a'.repeat(3072) })), // past the limit
+      ` ${b64(json)}`, // whitespace a lenient decoder skips
     ]) assert.equal(readRehydrateParam(value), null, value.slice(0, 60));
   });
 
