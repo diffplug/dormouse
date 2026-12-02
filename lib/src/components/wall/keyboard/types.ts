@@ -55,6 +55,10 @@ export interface WallKeyboardCtx {
   requestKill: (id: string) => void;
   /** The Reopen verb (`reopenClosed` in `lib/src/components/wall/reopen.ts`). */
   reopenClosed: () => void;
+  /** One press of the interrupt gesture on a pane; the last press fires it. */
+  pressInterrupt: (id: string) => void;
+  /** Drop a building interrupt charge, if any. */
+  clearInterrupt: () => void;
   acceptKill: () => void;
   rejectKill: () => void;
   /** The key that raised the stray-key prompt, while it shows. */

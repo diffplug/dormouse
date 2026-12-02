@@ -35,6 +35,8 @@ import { parseRenderMode, renderModeFor, type BrowserAutomationProvider } from '
 import { isToolRender, readToolLaunch, toolOriginOf } from '../lib/platform/tool-types';
 import { acquireAgentBrowserSurfaceController, closeBrowserSurface, getAgentBrowserSurfaceController, requestBrowserRenderMode } from './wall/agent-browser-surface-controller';
 import { KILL_CONFIRM_MS, KILL_SHAKE_MS, KillConfirmOverlay, randomKillChar, type ConfirmKill } from './KillConfirm';
+import { InterruptChargeOverlay } from './InterruptCharge';
+import { INTERRUPT_WINDOW_MS, pressInterrupt as pressInterruptCharge, type InterruptCharge } from './wall/interrupt-charge';
 import { StrayKeyModal } from './StrayKeyPrompt';
 import { resolvePaneElement } from './wall/resolve-pane-element';
 import { messageOf } from '../lib/errors';
@@ -53,6 +55,7 @@ import {
   getTerminalInstance,
   setTerminalUserTitle,
   UNNAMED_PANEL_TITLE,
+  writeUserInput,
 } from '../lib/terminal-registry';
 import {
   createTerminalPaneState,
@@ -355,6 +358,13 @@ export function Wall({
 
   // UI state
   const [confirmKill, setConfirmKill] = useState<ConfirmKill | null>(null);
+  // The interrupt gesture's charge (docs/specs/layout.md -> "Interrupt
+  // gesture"). The ref leads the state, as the stray key's does.
+  const [interruptCharge, setInterruptChargeState] = useState<InterruptCharge | null>(null);
+  const interruptChargeRef = useRef<InterruptCharge | null>(null);
+  const interruptLapseRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** Runs the interrupt gesture once charged (set below, with Break). */
+  const interruptSurfaceRef = useRef<(id: string) => Promise<void>>(async () => {});
   // The key that raised the stray-key prompt. The ref leads the state so the
   // next key of the same burst already finds the prompt up.
   const [strayKey, setStrayKey] = useState<string | null>(null);
@@ -451,7 +461,23 @@ export function Wall({
     if (!confirmKill && shakeTimerRef.current) clearTimeout(shakeTimerRef.current);
   }, [confirmKill]);
 
+  const setInterruptCharge = useCallback((next: InterruptCharge | null) => {
+    interruptChargeRef.current = next;
+    setInterruptChargeState(next);
+    if (interruptLapseRef.current) clearTimeout(interruptLapseRef.current);
+    interruptLapseRef.current = next ? setTimeout(() => setInterruptCharge(null), INTERRUPT_WINDOW_MS) : null;
+  }, []);
+  const clearInterrupt = useCallback(() => {
+    if (interruptChargeRef.current) setInterruptCharge(null);
+  }, [setInterruptCharge]);
+  const pressInterrupt = useCallback((id: string) => {
+    const { charge, fire } = pressInterruptCharge(interruptChargeRef.current, id, Date.now());
+    setInterruptCharge(charge);
+    if (fire) void interruptSurfaceRef.current(id);
+  }, [setInterruptCharge]);
+
   useEffect(() => () => {
+    if (interruptLapseRef.current) clearTimeout(interruptLapseRef.current);
     if (shakeTimerRef.current) clearTimeout(shakeTimerRef.current);
     if (confirmTimerRef.current) clearTimeout(confirmTimerRef.current);
     if (shellSpawnNoticeTimerRef.current) clearTimeout(shellSpawnNoticeTimerRef.current);
@@ -483,6 +509,8 @@ export function Wall({
   // The prompt answers for the selection and mode it was raised in; a click
   // elsewhere, a mode change, or a kill prompt takes it down.
   useEffect(dismissStrayKey, [dismissStrayKey, mode, selectedId, selectedType, active, confirmKill]);
+  // A charge belongs to the pane and mode it was built in, as the prompt does.
+  useEffect(clearInterrupt, [clearInterrupt, mode, selectedId, selectedType, active, confirmKill]);
 
   // --- Aux terminals ---
 
@@ -2431,6 +2459,34 @@ export function Wall({
     if (created.ok) enterPassthrough(created.value.id);
   };
 
+  interruptSurfaceRef.current = async (id: string) => {
+    // docs/specs/layout.md -> "Interrupt gesture".
+    if (transferRefusal(id) || !nav.hasPane(id) || lath.isDying(id)) return;
+    const params = lath.getMeta(id)?.params;
+    if (surfaceKindFromParams(params) === 'browser') {
+      // A fresh terminal takes the slot as a new Surface (I10), as host New
+      // Terminal replaces an untouched shell; the page records as its close would.
+      if (closeKindOf(id) === 'reopenable') pushSurfaceRecordRef.current(id);
+      void closeBrowserSurface(id, params);
+      const newId = mintSurfaceId();
+      const cwd = (params as { cwd?: unknown } | undefined)?.cwd;
+      stageDefaultShell(newId, typeof cwd === 'string' ? cwd : undefined);
+      lath.store.replaceLeaf(id, newId, terminalLeafMeta());
+      disposeSession(id);
+      enterPassthrough(newId);
+      return;
+    }
+    if (isToolParams(params)) {
+      // As Break: consent before the page goes; any change while asking abandons it.
+      if (!await confirmToolEditorsClose([id]) || transferRefusal(id) || lath.getMeta(id)?.params !== params) return;
+      if (terminalContextRef.current?.id === id) setTerminalContext(null);
+      endToolDesignation(lath, id);
+    }
+    // Unheld, so a Tool's run ends as at the user's own Ctrl+C.
+    writeUserInput(id, '\x03');
+    enterPassthrough(id);
+  };
+
   const contextActions = useMemo(() => ({
     id: contextSourceId,
     mounted: terminalContext,
@@ -2513,6 +2569,8 @@ export function Wall({
     openTerminalContext: (id, { mode, origin }) => contextActions.open(id, { origin, mode, keyboard: true, focusTerminal: mode === 'aux' }),
     requestKill,
     reopenClosed: () => { void reopenClosed({ gesture: true }); },
+    pressInterrupt,
+    clearInterrupt,
     acceptKill,
     rejectKill,
     strayKeyRef,
@@ -2635,6 +2693,14 @@ export function Wall({
                 confirmKill={confirmKill}
                 paneElements={paneElements}
                 onCancel={() => rejectKill()}
+              />
+            )}
+
+            {active && interruptCharge && (
+              <InterruptChargeOverlay
+                charge={interruptCharge}
+                kind={surfaceKindFromParams(lath.getMeta(interruptCharge.id)?.params)}
+                paneElements={paneElements}
               />
             )}
 

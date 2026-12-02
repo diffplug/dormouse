@@ -4,6 +4,7 @@ import { handleContextCopy } from './keyboard/handle-context-copy';
 import { handleEditableClipboard } from './keyboard/handle-editable-clipboard';
 import { handleMouseSelectionKeys } from './keyboard/handle-mouse-selection-keys';
 import { handleKillConfirm } from './keyboard/handle-kill-confirm';
+import { handleInterrupt } from './keyboard/handle-interrupt';
 import { cancelUiSelectAll } from './keyboard/cancel-ui-select-all';
 import { handlePaneShortcuts } from './keyboard/handle-pane-shortcuts';
 import { handlePaneNavigation } from './keyboard/handle-pane-navigation';
@@ -92,6 +93,7 @@ export function useWallKeyboard(ctx: WallKeyboardCtx): void {
       if (handleKillConfirm(e, c)) return;
       if (handleStrayKeyPrompt(e, c)) return;
       if (c.dialogKeyboardActiveRef.current) return;
+      if (handleInterrupt(e, c)) return;
       if (handleWorkspaceShortcuts(e, c)) return;
       if (handlePaneShortcuts(e, c, navHistory)) return;
       if (handlePaneNavigation(e, c, navHistory)) return;

@@ -58,6 +58,8 @@ function makeCtx(overrides: Partial<WallKeyboardCtx> = {}): WallKeyboardCtx {
     openTerminalContext: vi.fn(),
     requestKill: vi.fn(),
     reopenClosed: vi.fn(),
+    pressInterrupt: vi.fn(),
+    clearInterrupt: vi.fn(),
     setRenamingPaneId: vi.fn(),
     fireEvent: vi.fn(),
     ...overrides,
