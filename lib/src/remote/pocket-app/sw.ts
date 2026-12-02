@@ -175,10 +175,8 @@ export function installPocketWorker(scope: WorkerScope, store: Pick<KnownBurrowS
   scope.addEventListener('notificationclick', (event) => {
     event.notification.close();
     // A pushed page opens itself, rechecked at this sink; on iOS by way of
-    // Pocket's page, the one place that can hand it to Safari. A Pocket the
-    // worker opened takes the message; a new one, the fragment. (A Pocket
-    // launched from its icon is unreachable: iOS 26 delivers it neither the
-    // click nor a message.)
+    // Pocket's page, the one place that can hand it to Safari: an open
+    // Pocket takes the message, a new one the fragment.
     const url = pushUrl(event.notification.data?.url);
     if (url && opensInsideApp(scope)) {
       event.waitUntil(scope.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windows) => {
