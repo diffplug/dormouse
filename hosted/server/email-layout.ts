@@ -48,6 +48,10 @@ export const terms = (rows: readonly (readonly [string, string])[]) =>
     )
     .join("")}</table>`;
 
+/** A deadline in a box of its own, its label above it in the display face. */
+export const boxed = (label: string, value: string) =>
+  `<table role="presentation" cellpadding="0" cellspacing="0" style="width:100%;margin:8px 0 24px;border-collapse:separate"><tr><td style="padding:16px;border:2px solid #dedede"><div style="font-family:${DISPLAY};font-size:14px;color:${MUTED}">${escapeHtml(label)}</div><div style="font-size:18px;font-weight:700;${WRAP}">${escapeHtml(value)}</div></td></tr></table>`;
+
 /** A bulleted list. */
 export const list = (items: readonly string[]) =>
   `<ul style="margin:0 0 16px;padding-left:20px">${items.map((item) => `<li style="margin:0 0 8px;${WRAP}">${rich(item)}</li>`).join("")}</ul>`;

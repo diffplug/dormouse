@@ -16,7 +16,7 @@ export function PolicyText({ title, applicability, sections }: PolicyPage) {
     <>
       <p className={`mb-3 font-display text-sm ${MUTED_TEXT_CLASS}`}>Dormouse Hosted</p>
       <h1 className={`mb-4 ${PAGE_TITLE_CLASS}`}>{title}</h1>
-      <p className={`mb-12 ${MUTED_TEXT_CLASS}`}>Last updated <time dateTime="2026-11-15">November 15, 2026</time>. {applicability}</p>
+      <p className={`mb-12 ${MUTED_TEXT_CLASS}`}>Last updated <time dateTime="2026-12-02">December 2, 2026</time>. {applicability}</p>
       {sections.map(({ id, title, body }) => (
         <section key={id} aria-labelledby={id} className="mb-10">
           <h2 id={id} className="mb-3 scroll-mt-24 font-display text-2xl">{title}</h2>
