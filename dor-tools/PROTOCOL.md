@@ -1,6 +1,6 @@
 # The Dor Tool protocol
 
-> **Status: draft for 0.1.** This is the protocol as Dormouse implements it, with one part not merged yet: `open`'s `in` and `trusted` fields, which replace `preview` and `disposition`. It is not published and may change before it is.
+> **Status: draft for 0.1.** This is the protocol as Dormouse implements it, with two parts not merged yet: `open`'s `place` and `trusted` fields (#2005), and `rehydrate` as base64url. It is not published and may change before it is.
 
 A **Dor Tool** is a command that runs in a terminal and serves a page. A **host** is a terminal that runs the command and shows its page in the same pane. [Dormouse](https://dormouse.sh) is the first host. This document is what a second host, or a Tool written without this repository's packages, needs to agree on.
 
@@ -43,7 +43,7 @@ A Tool never asks what its host supports. It sends the messages it has a use for
 | `serve` with a `port` | shows the page, once it has checked that the port is the Tool's |
 | `state`, and a `save` path | marks the pane unsaved, asks before closing it, and can ask the Tool to save |
 | `open` | opens the named file in a pane other than the Tool's |
-| `open` with `in: "current"` | replaces the Tool in its own pane with the target, keeps a history, and offers Back and Forward once there is one |
+| `open` with `place: "self"` | interrupts the Tool and puts the target in its pane with the target, keeps a history, and offers Back and Forward once there is one |
 | `open` without `trusted: true` | asks the user before opening a file that would run script of its own |
 | `open` with a `fragment` | hands the fragment to the run it starts for the target |
 | `dehydrate`, on the host's interrupt | hands that state to the run it starts in the Tool's place |
@@ -53,7 +53,7 @@ A host may leave out only what a Tool cannot notice:
 | A Tool sends | A host may |
 | - | - |
 | `dehydrate: true` | stop the Tool while it is out of sight and start it again later with its state; a host that never does has left nothing out |
-| `open` with `in: "preview"` | reuse one preview pane; a host without one opens the file as any other |
+| `open` with `place: "preview"` | reuse one preview pane; a host without one opens the file as any other |
 
 ## Messages
 
@@ -102,23 +102,23 @@ Written whenever the Tool's unsaved state changes. A host starts each run not kn
 ### `open`
 
 ```json
-{"v": 1, "path": "/abs/notes/todo.md", "in": "preview", "trusted": true}
-{"v": 1, "path": "/abs/notes/other.md", "in": "current", "fragment": "second-heading"}
+{"v": 1, "path": "/abs/notes/todo.md", "place": "preview", "trusted": true}
+{"v": 1, "path": "/abs/notes/other.md", "place": "self", "fragment": "second-heading"}
 ```
 
 | Field | Type | Meaning |
 | - | - | - |
 | `path` | string | an absolute local path: starting with `/`, or a drive letter followed by `:\` or `:/`; at most 2,048 bytes, with no control character (C0, DEL, C1) |
-| `in` | `"preview"`, `"current"`, or `"new"` | where it opens: the host's reusable preview pane, this Tool's own pane, or a pane other than this one, which may be one already showing the file; default `"new"` |
+| `place` | `"preview"`, `"self"`, or `"new"` | where it opens: the host's reusable preview pane, this Tool's own pane, or a pane other than this one, which may be one already showing the file; default `"new"` |
 | `trusted` | boolean | `true`: the user picked this exact file in the Tool's page; default `false` |
 | `fragment` | string | a place in the target, such as a link's fragment, decoded: the text after `#`; at most 2,048 bytes, with no control character |
 
-- **`in` says where, and `trusted` says who chose.** A Tool sets `trusted: true` only for a file the user picked directly, as in a file listing. It leaves it out for a target that came from content, such as a link in a document, whose author chose it.
+- **`place` says where, and `trusted` says who chose.** A Tool sets `trusted: true` only for a file the user picked directly, as in a file listing. It leaves it out for a target that came from content, such as a link in a document, whose author chose it.
 - **A host asks before it opens a target that is not trusted and would run script of its own**, such as an HTML file, and opens nothing if the user declines. It does not ask for a trusted one. A host cannot check the claim: it protects a user from content passing through an honest Tool, and is no defence against the Tool itself.
 - **The Tool gets no answer.** It cannot tell an `open` that worked from one the host refused or the user cancelled.
 - A host passes a `fragment` unread to the run it starts for the target, in [`rehydrate`](#restoring-state). It is lost when the host shows a pane that already has the target.
 - What a `fragment` names is the target Tool's to decide. For a Markdown heading, use the rule GitHub does, so that two Tools agree: lowercase the heading's text, drop every character but letters, digits, `_`, `-`, and spaces, turn each space into `-`, and give a repeat `-1`, `-2`, and so on.
-- For `in: "current"` the host checks that it can open the target, asks the user if the Tool reported `dirty: true`, and then [interrupts the Tool](#stopping-and-restoring). It stops nothing when the Tool or another pane already shows the target; it shows that pane.
+- **`place: "self"` stops the sender.** The host checks that it can open the target, asks the user if the Tool reported `dirty: true`, then [interrupts the Tool](#stopping-and-restoring) and puts the target in its pane. From a Tool that was not started on a file or folder, there is nothing for Back to return to, so the host opens the target in another pane and leaves the Tool running. It stops nothing when the Tool or another pane already shows the target; it shows that pane.
 
 ### `dehydrate`
 
@@ -126,7 +126,7 @@ Written whenever the Tool's unsaved state changes. A host starts each run not kn
 {"v": 1, "state": {"tab": "open", "scroll": 1240}}
 ```
 
-A small state the Tool writes after the host's interrupt, just before it exits. `state` is any JSON value except `null`, and means nothing to the host, with one exception: `false` says nothing was kept. A host keeps one only from a run that announced `dehydrate: true`, only when it is written after the host's own interrupt, and only the last. It hands the object back whole. [Restoring state](#restoring-state) has the size limit.
+A small state the Tool writes after the host's interrupt, just before it exits. `state` is any JSON value except `null`, and means nothing to the host. A Tool with nothing to restore writes `{"v": 1}` with no `state`, which tells the host not to wait for one. A host keeps a state only from a run that announced `dehydrate: true`, only when it is written after the host's own interrupt, and only the last. It keeps the `state` value and nothing else from the message. [Restoring state](#restoring-state) has the size limit.
 
 ## The page
 
@@ -173,7 +173,7 @@ A host stops a Tool with the terminal's interrupt, the one a person sends by pre
 | A host interrupts a Tool | Only if |
 | - | - |
 | to stop it while it is out of sight | its latest `serve` says `dehydrate: true`, and it did not report `dirty: true` |
-| to replace it, after its own `open` with `in: "current"`, or on Back or Forward | the user agreed, when it reported `dirty: true` |
+| to replace it, after its own `open` with `place: "self"`, or on Back or Forward | the user agreed, when it reported `dirty: true` |
 | to show another file in a preview pane | it did not report `dirty: true` |
 
 - **A Tool exits within one second of the interrupt.** A host may give up on one that has not: Dormouse abandons a replacement after that second, and kills a Tool it stopped out of sight after three.
@@ -188,16 +188,21 @@ A Tool that announced `dehydrate: true` promises that its command and arguments 
 The run a host starts in a stopped Tool's place gets the state back in the URL of its page's first request. The host appends one query parameter to the path the Tool announced:
 
 ```
-http://<address>:<port><path>?rehydrate=<percent-encoded JSON>
+http://<address>:<port><path>?rehydrate=<base64url of JSON>
 ```
 
-The JSON is the object the Tool wrote, `{"v": 1, "state": ...}`. When a link named a heading it also has `"fragment": "..."`, and it may have a fragment with no state. Every character is percent-encoded except letters, digits, and `-_.!~*'()`. A path that already has a query gets the parameter after `&`, and before any `#`. A Tool's own `path` never has a `rehydrate` parameter.
+The host builds the JSON: `{"v": 1}`, with `"state"` when it holds one, and `"fragment"` when an `open` named one. The value is base64url of the JSON's UTF-8 bytes, with no padding, so it uses only letters, digits, `-`, and `_`. For a state of `{"top": 40}` and a fragment `setup`:
+
+```
+?rehydrate=eyJ2IjoxLCJzdGF0ZSI6eyJ0b3AiOjQwfSwiZnJhZ21lbnQiOiJzZXR1cCJ9
+```
+
+A path that already has a query gets the parameter after `&`, and before any `#`. A Tool's own `path` and `save` never have a `rehydrate` parameter; a host ignores one that does.
 
 - **A host puts it on the first load of that run only, and hands a state to one run.** The URL it remembers for the pane, and any reload, never carries it. A browser may request that first URL more than once.
-- **A Tool reads it from the first request for its page only**, keeps it in its server for later requests, and starts from its arguments when it is absent or unreadable. A missing, malformed, or oversized state is never an error.
+- **A Tool reads it from the first request for its page only**, keeps it in its server for later requests, and starts from its arguments when it is absent or unreadable. A value that is not base64url of JSON of this shape is never an error; it is nothing held.
 - **A Tool treats it as untrusted**: whoever reaches the page first can write that URL.
-- **A host sends no parameter when its encoded value is over 4,096 characters**, since a server may refuse a longer URL. The state and the fragment are both lost, and the run starts from its arguments. A Tool with more to keep can write a file and put its path in the state. Since the state is untrusted, it reads only a path it wrote itself; what that file holds is the Tool's own risk.
-- **A state of exactly `false` means nothing was kept.** A host leaves `state` out for it, and sends a parameter only if a fragment remains. A Tool can write `false` on the interrupt to say it has nothing to restore.
+- **The value is at most 4,096 characters, which is 3,072 bytes of JSON.** A host that holds more drops the state and keeps the fragment. A Tool with more to keep can write a file and put its path in the state. Since the state is untrusted, it reads only a path it wrote itself; what that file holds is the Tool's own risk.
 - **A Tool with no page gets nothing back.** It can still announce `dehydrate: true` and be stopped; it starts from its arguments.
 
 A Tool stopped while hidden, and shown again:
@@ -233,7 +238,7 @@ sequenceDiagram
   participant B as Tool on b.md
   Note over A: announced dehydrate true
   Note over A: the user clicks a link to b.md#second
-  A->>H: open b.md, in current, fragment second
+  A->>H: open b.md, place self, fragment second
   Note over H: checks it can open b.md, and asks first if a.md is unsaved
   H->>A: interrupt
   A->>H: dehydrate, with its position
