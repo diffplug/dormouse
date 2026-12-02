@@ -8,7 +8,6 @@ USAGE
   dor tool [--focus] [--json] [--minimize] [--from handle] [--cwd path] [--workspace ref] -- <command>...
   dor tool [--global] [--focus] [--json] [--minimize] [--fresh] [--from handle] [--cwd path] [--workspace ref]
   dor tool --list [--global] [--cwd path] [--json]
-  dor tool --rehydrate [--json]
   dor tool --help
 
 Runs a command in a new surface and watches the ports it opens. When the command starts serving, the surface grows a browser in place — same surface, same id, no second pane — and the pane flips to it with the terminal behind the header's far-left chip. When the command exits the browser retires and the pane flips back.
@@ -32,8 +31,6 @@ Focuses the created or reused Surface only with --focus; otherwise focus stays w
 --list runs nothing: it prints the Tools `dor tool <name>` would find from the working directory — the nearest project dormouse.yml and whether you have approved it, then the user file. Each Tool shows its command, render, port strategy, and whether it has a key, then the comment block directly above its entry, which is where a Tool is documented. A user Tool that a project Tool of the same name hides is marked shadowed. A user Tool imported from another dormouse.yml shows that file, and one that does not resolve is marked broken with the reason. --global lists only user Tools.
 
 Without a name or --, in an interactive terminal, a fuzzy finder lists the Tools --list would. Type to filter, ↑/↓ or the mouse to select, Enter or a double-click to run. Beside the list — or on one status line when the terminal is narrower than 100 columns — it shows the highlighted Tool's tags, file, and description. A shadowed user Tool runs as --global would run it. Esc or Ctrl+C cancels, exiting 1 silently. The other flags apply to the chosen Tool. With no Tool declared, it prints the listing instead. Without a terminal, or with --json, it prints what --list prints, unless --focus, --minimize, --fresh, --from, or --workspace asks for a launch.
-
---rehydrate runs nothing. A Tool runs it as it starts, to read what a document navigation held for its own surface: one JSON line, {"v":1,"state":…,"fragment":"…"}, either field optional — the state the Tool wrote as its dehydrate payload when you left the page you are coming Back or Forward to, and the heading the link named. It prints nothing when none is held ({} with --json), and answers once. After the host stopped an idle Tool, the state comes in DORMOUSE_DEHYDRATE instead.
 
 command_state, the [tag] in text output, says what the reply proves about the command; status says how the Surface was found or made. Neither promises a successful exit or a ready service: check readiness separately. It is one of:
   unconfirmed        a new Surface; its command is not yet seen starting
@@ -91,7 +88,6 @@ FLAGS
      [--workspace]  Workspace id or exact workspace-name: reference.
      [--cwd]        Working directory for the tool file and the command.
      [--list]       List the declared Tools instead of running one.
-     [--rehydrate]  Print the state a navigation held for this Tool's run.
   -h  --help        Print help information and exit
       --            All subsequent inputs should be interpreted as arguments
 

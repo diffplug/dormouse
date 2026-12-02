@@ -550,11 +550,9 @@ interface SpawnSeed {
   shell?: string;
   args?: string[];
   alert?: PersistedAlertState | null;
-  dehydrate?: string | null;
 }
 
-/** Spawn `entry`'s PTY at `spawnSize`: `alert` seeds the host's state,
- *  `dehydrate` becomes this spawn's `DORMOUSE_DEHYDRATE`. */
+/** Spawn `entry`'s PTY at `spawnSize`: `alert` seeds the host's state. */
 function spawnEntryPty(id: string, entry: TerminalEntry, spawn: SpawnSeed): void {
   getPlatform().spawnPty(id, {
     ...spawnSize(entry),
@@ -562,7 +560,6 @@ function spawnEntryPty(id: string, entry: TerminalEntry, spawn: SpawnSeed): void
     shell: spawn.shell,
     args: spawn.args,
     ...(spawn.alert ? { alert: spawn.alert } : {}),
-    ...(spawn.dehydrate ? { dehydrate: spawn.dehydrate } : {}),
   });
   seedProcessCwdAfterSpawn(id, entry);
 }

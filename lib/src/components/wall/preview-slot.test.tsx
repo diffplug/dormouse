@@ -1353,7 +1353,7 @@ describe('Tool document navigation', () => {
     expect(await paramsOf('surface:slot')).not.toHaveProperty('toolLaunch');
   });
 
-  it('keeps the payload a departing run writes on the entry it leaves, and holds what the next run asks for once, for its own Surface alone', async () => {
+  it('keeps the payload a departing run writes on the entry it leaves, and hands the next run its state in its first page load', async () => {
     await mountSlot();
     const payload = '{"v":1,"state":{"top":40}}';
     /** Whether each Ctrl+C found the host keeping the run's payload. */
@@ -1367,18 +1367,25 @@ describe('Tool document navigation', () => {
         returnToPrompt('surface:slot');
       } else if (data.endsWith('\r')) reportRunning('surface:slot', data.slice(0, -1));
     });
-    const ask = async (caller: string) => answer(await request({ rehydrate: true }, caller));
+    const frame = () => Array.from(container.querySelectorAll<HTMLIFrameElement>('[data-lath-leaf="surface:slot"] iframe')).at(-1);
+    /** The slot's current run serves at `port`; what its first load was handed. */
+    const handed = async (port: number) => {
+      fake.setOpenPorts('surface:slot', [{ protocol: 'tcp', family: 'IPv4', address: '127.0.0.1', port, pid: 1 }]);
+      act(() => recordToolAnnounce('surface:slot', { port, path: '/view', name: null, key: null, dehydrate: false, persist: null }));
+      await waitUntil(() => frame()?.src.includes(`:${port}/`) ?? false);
+      const value = new URL(frame()!.src).searchParams.get('rehydrate');
+      return value === null ? null : JSON.parse(value);
+    };
     act(() => recordToolAnnounce('surface:slot', { port: 4000, path: '/', name: null, key: null, dehydrate: true, persist: null }));
     await answer(await request({ file: '/repo/b.md', disposition: 'current', fragment: 'setup' }, 'surface:slot'));
-    expect(await ask('surface:slot')).toEqual({ fragment: 'setup' });
+    expect(await handed(4001)).toEqual({ v: 1, fragment: 'setup' });
     // b.md's run declared nothing: no payload is waited for as it leaves.
     await answer(await request({ history: 'back', disposition: 'current' }, 'surface:slot'));
     expect(keeping).toEqual([true, false]);
-    expect(await paramsOf('surface:slot')).not.toHaveProperty('toolRehydrate');
-    expect(await ask('surface:a')).toEqual({});
-    expect(await answer(await request({ rehydrate: true, surface: 'surface:slot' }))).toEqual({});
-    expect(await ask('surface:slot')).toEqual({ payload });
-    expect(await ask('surface:slot')).toEqual({});
+    expect(await handed(4002)).toEqual({ v: 1, state: { top: 40 } });
+    // A navigation that holds nothing hands nothing.
+    await answer(await request({ history: 'forward', disposition: 'current' }, 'surface:slot'));
+    expect(await handed(4003)).toBeNull();
   });
 
   it('pins an in-place visit and traverses Back/Forward without persisting its history', async () => {

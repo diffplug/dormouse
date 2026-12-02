@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
-import { dehydrateSequence, DEHYDRATE_ENV, openSequence, parseToolAnnounce, parseToolDehydrate, parseToolOpen, parseToolSaveReply, parseToolState, readDehydrated, serveSequence, stateSequence, TOOL_PAYLOAD_LIMIT, TOOL_SAVE_REPLY_LIMIT, toolSaveReply } from '../dist/osc.js';
+import { dehydrateSequence, openSequence, parseToolAnnounce, parseToolDehydrate, parseToolOpen, parseToolSaveReply, parseToolState, readDehydrated, REHYDRATE_PARAM, REHYDRATE_PARAM_LIMIT, rehydrateUrl, serveSequence, withoutRehydrateParam, stateSequence, TOOL_PAYLOAD_LIMIT, TOOL_SAVE_REPLY_LIMIT, toolSaveReply } from '../dist/osc.js';
 
 const serve = payload => `serve;${JSON.stringify(payload)}`;
 /** What a host's parser receives: the sequence without `ESC ] 367 ;` and its terminator. */
@@ -151,7 +151,6 @@ describe('dehydrate', () => {
     // The host hands the payload back verbatim: it never re-serializes the Tool's JSON.
     assert.equal(parsed.payload, JSON.stringify({ v: 1, state }));
     assert.deepEqual(readDehydrated(parsed.payload), state);
-    assert.equal(DEHYDRATE_ENV, 'DORMOUSE_DEHYDRATE');
   });
 
   test('refuses an unknown version, a missing or null state, another verb, and malformed JSON', () => {
@@ -283,5 +282,49 @@ describe('save', () => {
     for (const dirty of ['false', 0, null, undefined]) assert.throws(() => toolSaveReply({ dirty }), TypeError);
     assert.throws(() => toolSaveReply({ dirty: true, error: 3 }), TypeError);
     assert.throws(() => toolSaveReply({ dirty: true, error: 'é'.repeat(TOOL_SAVE_REPLY_LIMIT / 2) }), RangeError);
+  });
+});
+
+describe('rehydrateUrl', () => {
+  const held = url => JSON.parse(new URL(url).searchParams.get(REHYDRATE_PARAM));
+  test('adds the held state and heading as one parameter, the payload object with the fragment beside its fields', () => {
+    const payload = '{"v":1,"state":{"mode":"source","top":12}}';
+    const url = rehydrateUrl('http://127.0.0.1:5/cap/view', { payload, fragment: 'set up' });
+    assert.match(url, /^http:\/\/127\.0\.0\.1:5\/cap\/view\?rehydrate=[^&#]+$/);
+    assert.deepEqual(held(url), { v: 1, state: { mode: 'source', top: 12 }, fragment: 'set up' });
+    assert.deepEqual(held(rehydrateUrl('http://127.0.0.1:5/', { fragment: 'h' })), { v: 1, fragment: 'h' });
+    // A stop that kept nothing hands back only the heading.
+    assert.deepEqual(held(rehydrateUrl('http://127.0.0.1:5/', { payload: '{"v":1,"state":false}', fragment: 'h' })), { v: 1, fragment: 'h' });
+    assert.deepEqual(held(rehydrateUrl('http://127.0.0.1:5/', { payload: '{"v":1,"state":0}' })), { v: 1, state: 0 });
+    assert.deepEqual(held(rehydrateUrl('http://127.0.0.1:5/', { payload })), { v: 1, state: { mode: 'source', top: 12 } });
+  });
+  test('appends to an existing query with &, before a hash, leaving the query as spelled', () => {
+    const url = rehydrateUrl('http://127.0.0.1:5/cap/view?a=%20b+c#top', { fragment: 'h' });
+    assert.match(url, /^http:\/\/127\.0\.0\.1:5\/cap\/view\?a=%20b\+c&rehydrate=[^&#]+#top$/);
+    assert.deepEqual(held(url), { v: 1, fragment: 'h' });
+  });
+  test('drops a state whose encoded value passes the limit, keeping one exactly at it', () => {
+    // `{"v":1,"state":"…"}` encodes to 40 characters around the state.
+    const at = JSON.stringify({ v: 1, state: 'a'.repeat(REHYDRATE_PARAM_LIMIT - 40) });
+    const appended = rehydrateUrl('http://127.0.0.1:5/x', { payload: at });
+    assert.equal(new URL(appended).search.length, '?rehydrate='.length + REHYDRATE_PARAM_LIMIT);
+    assert.deepEqual(held(appended), JSON.parse(at));
+    const over = JSON.stringify({ v: 1, state: 'a'.repeat(REHYDRATE_PARAM_LIMIT - 39) });
+    assert.equal(rehydrateUrl('http://127.0.0.1:5/x', { payload: over }), 'http://127.0.0.1:5/x');
+    assert.equal(REHYDRATE_PARAM_LIMIT, 8192);
+  });
+  test('leaves the URL alone when it holds nothing usable', () => {
+    for (const held of [{}, { payload: 'not json' }, { payload: '[1]' }, { payload: '{"v":1,"state":false}' }]) {
+      assert.equal(rehydrateUrl('http://127.0.0.1:5/x', held), 'http://127.0.0.1:5/x', JSON.stringify(held));
+    }
+  });
+});
+
+describe('withoutRehydrateParam', () => {
+  test('drops only the rehydrate parameter, keeping the rest of the query as spelled and the hash', () => {
+    assert.equal(withoutRehydrateParam('http://127.0.0.1:5/v?a=%20b+c&rehydrate=%7B%7D#top'), 'http://127.0.0.1:5/v?a=%20b+c#top');
+    assert.equal(withoutRehydrateParam('http://127.0.0.1:5/v?rehydrate=%7B%7D'), 'http://127.0.0.1:5/v');
+    for (const url of ['http://127.0.0.1:5/v?a=1', 'http://127.0.0.1:5/v#rehydrate=1', 'not a url']) assert.equal(withoutRehydrateParam(url), url);
+    assert.equal(withoutRehydrateParam(rehydrateUrl('http://127.0.0.1:5/v?a=1', { fragment: 'h' })), 'http://127.0.0.1:5/v?a=1');
   });
 });
