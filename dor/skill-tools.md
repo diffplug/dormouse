@@ -74,6 +74,8 @@ printf '\033]367;serve;{"v":1,"port":%s}\007' "$PORT"
 printf '\033]367;serve;{"v":1,"port":%s,"path":"/review?tab=open"}\007' "$PORT"
 ```
 
+Each `serve` replaces the last whole, so restate every field you want kept, `save` and `dehydrate` included; one without `port` leaves the page where it is.
+
 Every sequence on this page is `ESC ] 367 ;`, a verb, `;`, one JSON object of at most 4,096 bytes of UTF-8, and BEL. Write the same bytes from any language. `@dor-tools/api` encodes them but is not published yet, so a Tool outside the Dormouse repository writes them raw.
 
 ## Talking to the host
@@ -107,7 +109,7 @@ Let Dormouse stop the Tool after 30 minutes out of sight and quiet, and start it
 printf '\033]367;serve;{"v":1,"port":%s,"dehydrate":true}\007' "$PORT"
 ```
 
-On Ctrl+C it may write a small state just before exiting:
+To keep it from being stopped for a while, announce again without `dehydrate`. On Ctrl+C it may write a small state just before exiting:
 
 ```sh
 printf '\033]367;dehydrate;{"v":1,"state":{"tab":"open"}}\007'

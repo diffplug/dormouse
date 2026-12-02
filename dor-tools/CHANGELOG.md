@@ -13,4 +13,5 @@ This folder holds `api` (the OSC 367 Tool protocol) and `suite` (the file, code,
 - Remove `DEHYDRATE_ENV` from `api` and `rehydrateFromDor` from `scaffold`: Dormouse no longer sets `DORMOUSE_DEHYDRATE` and no longer has `dor tool --rehydrate`. A Tool with no page gets no state back.
 - The folder Tool reopens its view after a document navigation's Back or Forward, not only after a reap.
 - Every OSC 367 limit counts UTF-8 bytes, not UTF-16 units: the 4,096 payload, and the 2,048 of `serve`'s `path` and `save` and `open`'s `path` and `fragment`. The encoders throw, and the parsers drop, alike.
+- Each `serve` replaces the last whole: a field left out returns to its default, so a Tool restates its `save` path and `dehydrate` every time. A `serve` without `port` leaves the page where it is, and `key` stays as it was when a `serve` leaves it out.
 - Remove `persist` from `serve` (and `ServeOptions` and `ToolAnnounce`). A Tool that must not be stopped announces without `dehydrate: true`; one that opted in withdraws by announcing again without it.
