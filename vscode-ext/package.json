@@ -2,7 +2,7 @@
   "name": "dormouse",
   "displayName": "Dormouse — Terminal Multiplexer",
   "description": "Tmux with browsers, for mice and thumbs: tiling terminals with tmux keybindings and mouse support, browser panes your agents can drive, alerts when a task needs you, and all of it on your phone.",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "publisher": "diffplug",
   "license": "FSL-1.1-MIT",
   "icon": "icon.png",
