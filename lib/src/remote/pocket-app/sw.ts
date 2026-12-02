@@ -210,10 +210,12 @@ export function installPocketWorker(scope: WorkerScope, store: Pick<KnownBurrowS
 /**
  * An iOS Home Screen app opens every page inside itself, even one
  * `openWindow` names, and accepts an `x-safari-` URL there without opening
- * anything; only its own page can hand one to Safari.
+ * anything; only its own page can hand one to Safari. iPadOS reports a Mac's
+ * user agent, which a worker cannot tell apart, so a Mac goes by the page too
+ * (`handOffUrl`).
  */
 function opensInsideApp(scope: WorkerScope): boolean {
-  return /iPhone|iPad|iPod/.test(scope.navigator.userAgent);
+  return /iPhone|iPad|iPod|Macintosh/.test(scope.navigator.userAgent);
 }
 
 // ---------------------------------------------------------------------------

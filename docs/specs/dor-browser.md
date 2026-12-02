@@ -75,9 +75,9 @@ Source of truth: `BrowserContext` in `lib/src/components/wall/BrowserContext.tsx
 A display action of the browser context and of a terminal context's port row, offered once the Burrow service answers where a phone can open the page. **Must offer none where no push could go**: no Burrow service, no Relay, or no paired phone.
 
 - **Must send a page off this machine as it is.** **Must rewrite one served here — a loopback or wildcard host — onto this machine's addresses inside the allowed networks** (`docs/specs/remote-network.md` -> "Policy"), one action per network on its first address that answers, named by its network where there are several; with none, one action refused, pointing at Settings → Network.
-- **Must refuse an address on which nothing answers at the page's port**, saying to serve on `0.0.0.0`: a server listening on loopback alone. The check is one TCP connection to this machine's own address, per context opening.
+- **Must refuse an address on which nothing answers at the page's port**, saying to serve on `0.0.0.0`: a server listening on loopback alone. The check is one TCP connection to each of this machine's allowed addresses, per context opening.
 - **The push reaches the phones an alarm's does, sealed alike, the URL beside its title** (`docs/specs/alert.md` -> "Push notifications"). **Burrow and worker each accept only an `http:` or `https:` URL within `MAX_PUSH_URL_LENGTH`** (`pushUrl`), so the plaintext stays inside the seal's bound.
-- **Must open the page on a tap of its notification**, on iOS in Safari by way of Pocket's page, Pocket otherwise (`docs/specs/pocket-app.md` -> "Installable web app"). One collapse key serves every pushed page, and a replacement still alerts.
+- **Must open the page on a tap of its notification**, on iOS and iPadOS in Safari by way of Pocket's page, Pocket otherwise (`docs/specs/pocket-app.md` -> "Installable web app"). One collapse key serves every pushed page, and a replacement still alerts.
 - A send no phone took stays in the context, saying why; one that reached a phone closes it.
 
 Source of truth: `phoneUrls` in `lib/src/host/remote/phone-url.ts`; `sendUrlPush` in `lib/src/remote/burrow/push-delivery.ts`; `pushUrl` in `remote-lib-common/src/security/push.ts`; `PortLaunchActions` in `lib/src/components/wall/TerminalContextView.tsx`.

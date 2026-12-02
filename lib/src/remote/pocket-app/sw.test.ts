@@ -314,6 +314,12 @@ describe('Push to phone', () => {
       expect(worker.openWindow).not.toHaveBeenCalled();
     });
 
+    it('on an iPad, whose user agent is a Mac\'s', async () => {
+      const worker = await harness('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15');
+      await worker.click({ url: 'http://192.168.1.5:5173/' });
+      expect(worker.openWindow).toHaveBeenLastCalledWith(`/open/#${encodeURIComponent('http://192.168.1.5:5173/')}`);
+    });
+
     it('by the open page with none running', async () => {
       const worker = await harness(IPHONE);
       await worker.click({ url: 'http://192.168.1.5:5173/a?b=1' });
