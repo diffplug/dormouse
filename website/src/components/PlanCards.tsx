@@ -165,7 +165,7 @@ function Peek({ peek, button, children }: { peek: keyof typeof PEEK; button: str
 
 /**
  * "Buy" plus what it buys on the label a screen reader reads, since it hears
- * the buttons out of their cards. A link once checkout is open.
+ * the buttons out of their cards. A link where `buy` has an `href` for it.
  */
 function BuyButton({ tier, label, buy, peek }: { tier: Tier; label: string; buy: Buy; peek: keyof typeof PEEK }) {
   const href = buy.href(tier);
