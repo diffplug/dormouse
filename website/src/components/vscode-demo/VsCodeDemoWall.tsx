@@ -3,7 +3,7 @@ import { prefersReducedMotion } from "dormouse-lib/lib/ui-geometry";
 import { Wall } from "dormouse-lib/components/Wall";
 import { WorkspaceVisibleContext } from "dormouse-lib/components/wall/wall-context";
 import { initPlatform } from "dormouse-lib/lib/platform";
-import { initAlertStateReceiver, toggleSessionTodo } from "dormouse-lib/lib/terminal-registry";
+import { getOrCreateTerminal, initAlertStateReceiver, toggleSessionTodo } from "dormouse-lib/lib/terminal-registry";
 import { seedLaunchedCommand } from "dormouse-lib/lib/terminal-state-store";
 import { useRestoredTheme } from "dormouse-lib/lib/themes";
 import "dormouse-lib/wall.css";
@@ -12,7 +12,7 @@ import { DemoStopped, Finger, offsetWithin } from "../pocket-demo/finger";
 import { CWD, ran, SCENES, type SceneName } from "./scenes";
 
 /**
- * The real Wall inside a homepage VS Code window, on the fake PTY, showing one
+ * The real Wall inside a homepage demo, on the fake PTY, showing one
  * scene from `./scenes.ts`. The window around it is `inert`, and the Wall is
  * mounted inactive so it never takes the homepage's keyboard or focus.
  */
@@ -29,11 +29,14 @@ export default function VsCodeDemoWall({ scene: name }: { scene: SceneName }) {
     const disposeOwn = () => disposeDemoSessions(fake, Object.keys(scene.sessions));
     disposeOwn();
     initAlertStateReceiver();
-    for (const [id, { command, data, ports, title }] of Object.entries(scene.sessions)) {
+    for (const [id, { command, data, ports, title, tool }] of Object.entries(scene.sessions)) {
       const named = title === undefined ? "" : `\x1b]0;${title}\x07`;
-      if (data === undefined) seedLaunchedCommand(id, command, CWD);
-      else fake.setScenario(id, { name: command, chunks: [{ delay: 0, data: ran(command) + named + data }] });
+      if (data !== undefined) fake.setScenario(id, { name: command, chunks: [{ delay: 0, data: (tool ? "" : ran(command)) + named + data }] });
       if (ports) fake.setOpenPorts(id, ports);
+      // A Tool's terminal is made (and spawned onto its scenario) here, so the
+      // Wall's mount reuses it rather than resetting the run seeded into it.
+      if (tool) getOrCreateTerminal(id);
+      if (data === undefined || tool) seedLaunchedCommand(id, command, CWD);
     }
     // A TODO lives in the alert host, which knows a Session once it spawns.
     const stopTodos = fake.onPtySpawn(({ id }) => {
@@ -132,13 +135,13 @@ export default function VsCodeDemoWall({ scene: name }: { scene: SceneName }) {
 
 /** Where in `root` the cursor's tip goes to right-click `header`: a little way
  *  in from its left end. */
-function headerPoint(root: HTMLElement, header: HTMLElement): { x: number; y: number } {
+export function headerPoint(root: HTMLElement, header: HTMLElement): { x: number; y: number } {
   const at = offsetWithin(header, root);
   return { x: at.x + Math.min(90, header.offsetWidth / 3), y: at.y + header.offsetHeight / 2 };
 }
 
 /** A right-click where the cursor's tip is, as the reader's own would arrive. */
-function rightClick(header: HTMLElement, cursor: HTMLElement): void {
+export function rightClick(header: HTMLElement, cursor: HTMLElement): void {
   const tip = cursor.getBoundingClientRect();
   header.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2, clientX: tip.left, clientY: tip.top }));
 }
@@ -171,7 +174,7 @@ async function tourContexts(root: HTMLElement, cursor: HTMLElement, tour: readon
 }
 
 /** A pointer arrow, its tip at its position. */
-function Cursor({ ref }: { ref: Ref<HTMLDivElement> }) {
+export function Cursor({ ref }: { ref: Ref<HTMLDivElement> }) {
   return (
     <div ref={ref} className="pointer-events-none absolute left-0 top-0 z-50 opacity-0 transition-opacity duration-150">
       <svg width="20" height="28" viewBox="0 0 20 28" className="drop-shadow-[0_1px_2px_rgba(0,0,0,0.5)]">
