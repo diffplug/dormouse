@@ -23,18 +23,6 @@
   },
   "packageRules": [
     {
-      "description": "Direct Lexical imports must share MDXEditor's installed modules (docs/specs/dor-tools-suite.md -> Markdown editor). Update these exact pins in the MDXEditor upgrade PR when its Lexical dependencies change; independent bumps can install a second copy even when grouped together.",
-      "matchManagers": ["npm"],
-      "matchFileNames": ["dor-tools/suite/package.json"],
-      "matchPackageNames": ["lexical", "@lexical/**"],
-      "enabled": false
-    },
-    {
-      "description": "The built-in Markdown editor stays on Mermaid 11; see docs/specs/dor-tools-suite.rationale.md, Markdown editor",
-      "matchPackageNames": ["mermaid"],
-      "allowedVersions": "<12"
-    },
-    {
       "description": "Declare a dependency the same way in every workspace: under update-lockfile, an exact pin beside a caret splits one release into a package.json rewrite and a lockfile-only update on a separate `-lockfile` branch, so it arrives as two PRs that each move one workspace (#727/#728, #732/#733)",
       "matchManagers": ["npm", "cargo"],
       "rangeStrategy": "update-lockfile"

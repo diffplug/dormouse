@@ -5,6 +5,7 @@ A mouse-friendly multitasking terminal built with pnpm, react, typescript, vite,
 ## Setup
 
 ```
+git submodule update --init   # dor-tools/; again when a pull moves its pin
 pnpm install     # install deps
 pnpm setup:git   # once per clone: merge markdown sentence by sentence
 pnpm build       # typecheck lib; build vscode extension, Pocket, frame origin, website, Hosted
@@ -26,7 +27,7 @@ pnpm build       # typecheck lib; build vscode extension, Pocket, frame origin, 
 
 - **Must stack with `wt switch --create <branch> --base @`**, never `git switch -c` in an existing worktree; other sessions need its branch and path intact. Set the GitHub PR base separately.
 - **Never relocate or remove active worktrees.** If a path is occupied, use `wt --config-set 'worktree-path="{{ repo_path }}/../{{ repo }}.{{ branch | sanitize }}.REAL"' switch <branch>`.
-- **Must set agent commands' working directory explicitly** after switching. Run `pnpm install` in fresh worktrees.
+- **Must set agent commands' working directory explicitly** after switching. Run `git submodule update --init` and `pnpm install` in fresh worktrees.
 
 ## Architecture
 
@@ -45,7 +46,7 @@ pnpm build       # typecheck lib; build vscode extension, Pocket, frame origin, 
 - **`dor/`** — The `dor` CLI (stricli) staged onto the `PATH` of every Dormouse-launched terminal; talks to its host over a private control socket
 - **`remote-lib-common/`** — Security primitives + remote wire contract shared by `relay`, the Burrow module in `lib`, and the Pocket app (bare ES2022 — no DOM or Node types)
 - **`dor-lib-common/`** — Cross-platform external-process spawning (`spawnAndCapture`) shared by `dor` and the `lib` host. Despite the parallel names, the two `*-lib-common` packages are unrelated: `remote-lib-common` is remote security/wire, `dor-lib-common` is spawn plumbing.
-- **`dor-tools/`** — Dor Tools, MIT under one `LICENSE`:
+- **`dor-tools/`** — Dor Tools (MIT), the submodule `diffplug/dor-tools` (moving its pin: `docs/specs/dor-tools-suite.md` → Packaging):
   - `api/` (`@dor-tools/api`) — The Tool integration protocol (OSC 367) for Tools and their hosts; no runtime dependencies, private until 1.0.
   - `scaffold/` (`@dor-tools/scaffold`) — Helpers for building a Tool on `api`: the capability server, save relay, and page theme.
   - `suite/` (`@dor-tools/suite`) — The built-in Tools (`builtin:file` viewer and editors, `builtin:code` source editor, `builtin:folder`), loaded by `dor` from a separate runtime bundle; lib and the hosts import its pure format module.
