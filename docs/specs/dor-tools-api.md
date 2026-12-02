@@ -7,7 +7,7 @@
 
 **Must stay MIT with no runtime dependencies, importing only its own modules**, so a Tool or a third-party host can embed it without FSL code or a transitive install. `dor-tools/api/test/boundary.test.mjs` fails on a declared dependency, a license change, or an import leaving `src`.
 
-**Must remain `private` until the protocol reaches 1.0.** New host capabilities land here, in the host, and in `docs/specs/dor-tool.md` together, one per change, before the first publish; see [Future](#future).
+**Must stay below 1.0 until [Future](#future) is done.** New host capabilities land here, in the host, and in `docs/specs/dor-tool.md` together, one per change.
 
 | Entry point | Tool side | Host side |
 |---|---|---|
@@ -24,4 +24,4 @@ Source of truth: `dor-tools/api/src/` (a module per entry point); `dor-tools/api
 
 - **New host capabilities**, each carrying its wire, library, and host halves: Tool preferences the host stores, Pane header buttons, and the like.
 - **Theme through the library.** A subscription to the host's iframe theme (`docs/specs/theme.md` → Tool iframe themes), which today reaches Tools only through the proxy shim.
-- **Publish.** A host-neutral protocol reference inside the package, the OSC 367 collision sweep (`docs/specs/dor-tool.md` → Open questions), and npm trusted publishing.
+- **Publish.** A host-neutral protocol reference inside the package, the OSC 367 collision sweep (`docs/specs/dor-tool.md` → Open questions), and npm trusted publishing; 0.1.0 was published by hand.
