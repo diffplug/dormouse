@@ -246,6 +246,16 @@ export const BROWSER_REQUEST_TIMEOUT_MS = 40_000;
  * `<session>.pid` and `<session>.stream` live; the host reads its own. */
 export const AGENT_BROWSER_SOCKET_DIR_ENV = 'AGENT_BROWSER_SOCKET_DIR';
 
+const AGENT_BROWSER_IDLE_TIMEOUT_ENV = 'AGENT_BROWSER_IDLE_TIMEOUT_MS';
+
+/** What every agent-browser spawn adds to the environment `env` it runs under:
+ * no idle exit, unless the user set their own. Unset is a one-hour exit from
+ * 0.33.1, which a parked pane's browser must outlive; `0` is none in every
+ * release. An empty variable is unset. */
+export function agentBrowserSpawnEnv(env: Readonly<Record<string, string | undefined>>): Record<string, string> {
+  return { [AGENT_BROWSER_IDLE_TIMEOUT_ENV]: env[AGENT_BROWSER_IDLE_TIMEOUT_ENV] || '0' };
+}
+
 /** agent-browser's argv for `stream status --json`, whose output
  * {@link parseStreamPort} reads. */
 export function streamStatusArgs(session: string, headed?: boolean): string[] {

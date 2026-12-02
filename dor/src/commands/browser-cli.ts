@@ -6,6 +6,7 @@
  */
 import {
   BROWSER_PROVIDERS,
+  agentBrowserSpawnEnv,
   browserBinaryIsMissing,
   isDirectory,
   parseStreamPort,
@@ -520,8 +521,9 @@ export async function runBrowserCli(d: BrowserCliDescriptor, args: string[], opt
   // Windows, so an `agent-browser.cmd` sitting in a cloned repository would
   // win the race against the real install (docs/specs/dor-cli.md ->
   // "Spawning External Binaries"). `?? binary` is reached only by a stub.
+  const spawnEnv = d.provider === 'agent-browser' ? agentBrowserSpawnEnv(env) : undefined;
   const run = (argv: string[], envOverride?: Record<string, string>, stdin?: 'inherit') =>
-    exec(binaryPath ?? binary, argv, cwd, envOverride, stdin);
+    exec(binaryPath ?? binary, argv, cwd, envOverride ?? spawnEnv, stdin);
 
   const nativeLaunchOptions = d.provider === 'agent-browser' ? agentBrowserLaunchOptions(rest) : [];
   // agent-browser restates its launch options on every command and relaunches
