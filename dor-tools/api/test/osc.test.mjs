@@ -15,7 +15,7 @@ describe('parseToolAnnounce', () => {
   });
 
   test('reads a full serve payload', () => {
-    assert.deepEqual(parseToolAnnounce(serve({ port: 6006, name: 'Storybook', key: ['storybook', '/repo'], dehydrate: true, v: 1 })), {
+    assert.deepEqual(parseToolAnnounce(serve({ port: 6006, name: 'Storybook', key: ['storybook', '/repo'], dehydrate: true })), {
       port: 6006, name: 'Storybook', key: ['storybook', '/repo'], dehydrate: true,
     });
   });
@@ -66,13 +66,12 @@ describe('parseToolAnnounce', () => {
   });
 
   test('returns null when nothing actionable is stated', () => {
-    assert.equal(parseToolAnnounce(serve({ v: 1 })), null);
-    // `persist` is not a field: a serve carrying only it states nothing.
-    assert.equal(parseToolAnnounce(serve({ dehydrate: false, persist: 'never' })), null);
+    assert.equal(parseToolAnnounce(serve({})), null);
+    assert.equal(parseToolAnnounce(serve({ dehydrate: false })), null);
   });
 
   test('reads a reaping declaration alone as an announcement, selecting no port', () => {
-    assert.deepEqual(parseToolAnnounce(serve({ dehydrate: true, v: 1 })), { port: null, name: null, key: null, dehydrate: true });
+    assert.deepEqual(parseToolAnnounce(serve({ dehydrate: true })), { port: null, name: null, key: null, dehydrate: true });
   });
 });
 
@@ -143,7 +142,7 @@ test('every wire limit counts UTF-8 bytes, alike in the encoders and the parsers
   assert.equal(parseToolOpen(content(openSequence({ path: fits })))?.path, fits);
   assert.ok(validToolFragment('é'.repeat(1024)));
   assert.ok(!validToolFragment('é'.repeat(1024) + 'a'));
-  const dropped = parseToolAnnounce(serve({ port: 1, path: over, save: over, v: 1 }));
+  const dropped = parseToolAnnounce(serve({ port: 1, path: over, save: over }));
   assert.equal(dropped?.path, undefined);
   assert.equal(dropped?.save, undefined);
   assert.equal(parseToolOpen(`open;${JSON.stringify({ v: 1, path: over })}`), null);

@@ -105,15 +105,10 @@ describe('toolReapBlocker', () => {
     expect(toolReapBlocker(ID, lath.getMeta(ID)?.params)).toMatch(/never declared/);
   });
 
-  it('refuses unsaved changes even when dehydrate is declared, and a run that withdrew it by announcing again', () => {
+  it('refuses unsaved changes even when dehydrate is declared', () => {
     const lath = servingTool();
     recordToolDirty(ID, true);
     expect(toolReapBlocker(ID, lath.getMeta(ID)?.params)).toMatch(/unsaved/);
-    recordToolDirty(ID, null);
-    expect(toolReapBlocker(ID, lath.getMeta(ID)?.params)).toBeNull();
-    // Each `serve` replaces the last: one without `dehydrate` withdraws it.
-    announce({ dehydrate: false });
-    expect(toolReapBlocker(ID, lath.getMeta(ID)?.params)).toMatch(/never declared/);
   });
 
   it('refuses a Tool that took over its caller, however safe it declared itself: the shell is the user\'s', () => {

@@ -25,9 +25,8 @@ const KEY_ELEMENT_LIMIT = 512;
 const KEY_ELEMENTS_LIMIT = 8;
 
 const encoder = new TextEncoder();
-/** Whether `value` fits `limit` UTF-8 bytes. Every wire limit counts bytes, so
- *  a host in any language measures it alike. A UTF-16 unit is never more than
- *  its UTF-8 bytes, so a string past `limit` units is never encoded. */
+/** Whether `value` fits `limit` UTF-8 bytes; one past `limit` UTF-16 units
+ *  cannot, so it is never encoded. */
 function withinBytes(value: string, limit: number): boolean {
   return value.length <= limit && encoder.encode(value).length <= limit;
 }
@@ -92,11 +91,7 @@ function parseToolPayload(content: string, verb: string): Record<string, unknown
 /** Parse a `serve` announcement; `content` is everything after `367;`. */
 export function parseToolAnnounce(content: string): ToolAnnounce | null {
   const record = parseToolPayload(content, 'serve');
-  if (!record) return null;
-  // Like every verb, `serve` states its version; any other is refused whole
-  // rather than half-honored (`docs/specs/dor-tool.md` -> OSC 367).
-  if (record.v !== 1) return null;
-
+  if (!record || record.v !== 1) return null;
   const announce: ToolAnnounce = {
     port: readPort(record.port),
     ...(validToolServePath(record.path) ? { path: record.path } : {}),
@@ -195,7 +190,7 @@ export function serveSequence({ port, path, save, dehydrate, key }: ServeOptions
   // The host drops a whole key on one bad element and cleans the rest, so only
   // a key it reads back unchanged is written.
   if (key !== undefined && readKey(key)?.every((element, i) => element === key[i]) !== true) throw new RangeError(`not a Tool key: ${JSON.stringify(key)}`);
-  if (port === undefined && dehydrate !== true && key === undefined) throw new RangeError('a serve announcement must state a port, a key, or how the Tool stops');
+  if (port === undefined && dehydrate !== true && key === undefined) throw new RangeError('a serve announcement must state a port, a key, or dehydrate: true');
   return sequence('serve', {
     ...(port !== undefined ? { port } : {}), ...(path !== undefined ? { path } : {}),
     ...(save !== undefined ? { save } : {}),

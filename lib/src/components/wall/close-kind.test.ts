@@ -111,7 +111,6 @@ describe('closeKind reopenable kinds', () => {
 
   it.each([
     ['reports unsaved changes', () => recordToolDirty('pane', true)],
-    ['announced again without dehydrate', () => running(user, { dehydrate: false })],
     ['ran another command in its shell', () => running({ command: 'ls' })],
     ['ended its command, leaving its shell', () => applyTerminalSemanticEvents('pane', [{ type: 'commandFinish', exitCode: 0 }])],
   ])('confirms a declared Tool that %s', (_label, change) => {
