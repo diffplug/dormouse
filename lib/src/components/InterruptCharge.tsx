@@ -4,7 +4,7 @@ import { ModalOverlay, ModalSurface, Shortcut } from './design';
 import { motionIsInstant } from '../lib/ui-geometry';
 
 /** Presses that fire the gesture (`docs/specs/layout.md` -> "Interrupt gesture"). */
-export const INTERRUPT_PRESSES = 3;
+export const INTERRUPT_PRESSES = 2;
 /** The longest pause between two presses of one charge. */
 export const INTERRUPT_WINDOW_MS = 1000;
 

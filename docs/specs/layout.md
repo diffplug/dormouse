@@ -279,7 +279,7 @@ Source of truth: `requestKill` in `lib/src/components/Wall.tsx`; `wireXtermHandl
 
 Command-mode `Ctrl+C`, without Shift, Meta, or Alt and on every platform, charges an interrupt on the selected pane; on a Door or Workspace chrome it is consumed and does nothing.
 
-- **Must fire on the third press on one pane, each within a second of the last.** Held repeats never count ([Keyboard shortcuts (command mode)](#keyboard-shortcuts-command-mode)). Any other key but a bare modifier, a mode or selection change, a kill confirmation, or the lapse drops the charge.
+- **Must fire on the second press on one pane within a second of the first.** Held repeats never count ([Keyboard shortcuts (command mode)](#keyboard-shortcuts-command-mode)). Any other key but a bare modifier, a mode or selection change, a kill confirmation, or the lapse drops the charge.
 - **Must act by the Surface's kind when it fires, then enter passthrough on the terminal it leaves:**
 
 | Kind | Effect |

@@ -19,7 +19,6 @@ const meta: Meta<typeof InterruptCharge> = {
   title: 'Modals/InterruptCharge',
   component: InterruptCharge,
   argTypes: {
-    count: { control: { type: 'range', min: 1, max: 2 } },
     kind: { control: 'radio', options: ['terminal', 'tool', 'browser'] },
   },
 };
@@ -28,5 +27,5 @@ export default meta;
 type Story = StoryObj<typeof InterruptCharge>;
 
 export const Terminal: Story = { args: { count: 1, kind: 'terminal' } };
-export const Tool: Story = { args: { count: 2, kind: 'tool' } };
-export const Browser: Story = { args: { count: 2, kind: 'browser' } };
+export const Tool: Story = { args: { count: 1, kind: 'tool' } };
+export const Browser: Story = { args: { count: 1, kind: 'browser' } };

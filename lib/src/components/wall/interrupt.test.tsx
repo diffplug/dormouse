@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  *
  * The interrupt gesture (`docs/specs/layout.md` -> "Interrupt gesture"):
- * command-mode Ctrl+C, three times, interrupts a terminal, turns a Tool into
+ * command-mode Ctrl+C, twice, interrupts a terminal, turns a Tool into
  * its interrupted terminal, and replaces a browser with a fresh terminal.
  */
 import { act } from 'react';
