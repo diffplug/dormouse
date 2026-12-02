@@ -131,7 +131,7 @@ The JSON is `{"v": 1, "state": ...}`, the object the Tool wrote. When a link nam
 
 - **A host sends it once**, on the first load of that run. The URL it remembers for the pane, and any reload, never carries it.
 - **A Tool reads it from that first request only**, and starts from its arguments when it is absent or unreadable. A missing, malformed, or oversized state is never an error.
-- **A host sends no parameter when its encoded value is over 8,192 characters**, since a longer URL may be refused. The state and the fragment are both lost, and the run starts from its arguments.
+- **A host sends no parameter when its encoded value is over 4,096 characters**, since a server may refuse a longer URL. The state and the fragment are both lost, and the run starts from its arguments. A Tool with more to keep can write a file and put its path in the state; what that file holds is the Tool's own risk.
 - **A state of exactly `false` means nothing was kept.** A host leaves `state` out for it, and sends a parameter only if a fragment remains. A Tool can write `false` on the interrupt to say it has nothing to restore.
 - **A Tool with no page gets nothing back.** It can still announce `dehydrate: true` and be stopped; it starts from its arguments.
 
