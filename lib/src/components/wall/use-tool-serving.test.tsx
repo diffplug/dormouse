@@ -141,6 +141,55 @@ describe('port: announced', () => {
     expect(captureToolParams(lath, ['tool-1'])['tool-1'].session).toBe('existing-browser');
   });
 
+  it('hands a held state to the run\'s first load alone, after the announced path\'s own query, and remembers the bare URL', async () => {
+    const announce = { port: 6006, path: '/cap/view?theme=dark', name: null, key: null, dehydrate: true, persist: null };
+    recordToolAnnounce('tool-1', announce);
+    const held = { payload: '{"v":1,"state":{"mode":"source","top":12}}', fragment: 'set up' };
+    const { state } = await run({ ...announced, toolRehydrate: held }, [[tcp(6006)]]);
+    expect(state.params.url).toBe('http://127.0.0.1:6006/cap/view?theme=dark');
+    const first = new URL(String(state.params.toolFirstLoad));
+    expect(`${first.origin}${first.pathname}`).toBe('http://127.0.0.1:6006/cap/view');
+    expect(first.search).toMatch(/^\?theme=dark&rehydrate=[^&]+$/);
+    expect(JSON.parse(first.searchParams.get('rehydrate')!)).toEqual({ v: 1, state: { mode: 'source', top: 12 }, fragment: 'set up' });
+    expect(state.params.toolRehydrate).toBeUndefined();
+    // A later commit in the same run (a changed path) carries nothing, and drops a first load not yet spent.
+    recordToolAnnounce('tool-1', { ...announce, path: '/cap/other' });
+    await act(async () => { await vi.advanceTimersByTimeAsync(POLL_MS); });
+    expect(state.params.url).toBe('http://127.0.0.1:6006/cap/other');
+    expect(state.params.toolFirstLoad).toBeUndefined();
+  });
+
+  it('keeps a held state for the run that starts next, and drops it once that run ends without serving', async () => {
+    const held = { payload: '{"v":1,"state":1}' };
+    currentCommand = null;
+    const { state } = await run({ ...announced, toolRehydrate: held }, [[]]);
+    // No run yet: held for the one about to start.
+    await act(async () => { await vi.advanceTimersByTimeAsync(POLL_MS); });
+    expect(state.params.toolRehydrate).toMatchObject(held);
+    currentCommand = 'x';
+    await act(async () => { await vi.advanceTimersByTimeAsync(POLL_MS); });
+    expect(state.params.toolRehydrate).toMatchObject(held);
+    // The run that claimed it ends without ever serving a page.
+    currentCommand = null;
+    await act(async () => { await vi.advanceTimersByTimeAsync(POLL_MS); });
+    expect(state.params.toolRehydrate).toBeUndefined();
+  });
+
+  it('drops a held state when the host replaces the run that claimed it', async () => {
+    const { state } = await run({ ...announced, toolRehydrate: { fragment: 'h' } }, [[]]);
+    expect(state.params.toolRehydrate).toMatchObject({ fragment: 'h' });
+    runId += 1;
+    await act(async () => { await vi.advanceTimersByTimeAsync(POLL_MS); });
+    expect(state.params.toolRehydrate).toBeUndefined();
+  });
+
+  it('opens a run with nothing held at its bare URL', async () => {
+    recordToolAnnounce('tool-1', { port: 6006, path: '/cap/view', name: null, key: null, dehydrate: true, persist: null });
+    const { state } = await run(announced, [[tcp(6006)]]);
+    expect(state.params.url).toBe('http://127.0.0.1:6006/cap/view');
+    expect(state.params.toolFirstLoad).toBeUndefined();
+  });
+
   it('launches a first browser in the Tool\'s own session', async () => {
     recordToolAnnounce('tool-1', { port: 6006, name: null, key: null, dehydrate: false, persist: null });
     const { state } = await run({ ...announced, toolRender: 'agent-browser-screencast' }, [[tcp(6006)]]);

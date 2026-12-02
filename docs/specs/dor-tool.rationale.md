@@ -44,6 +44,16 @@ A hardcoded Storybook port can disagree with the port it obtains under contentio
 
 Every preview-slot retarget of a serving Tool (the built-in file viewer, `builtin:folder`, a web viewer) otherwise waits up to one 1.5-second poll before its browser frames (2026-09). The `serve` announcement already names the port, so scanning when it arrives removes most of that wait without trusting it any further. A full tick per announcement (2026-09-28) let autobind count a rescan milliseconds after the poll as its unchanged tick, so the scan covers the announcing Tool alone.
 
+The held state rides the page URL because that is the one channel every host already has (decided 2026-12-01). The environment reached only a host that spawns the shell: a navigation types into the shell it interrupted, where only a `VAR=value` prefix could set one, which has no PowerShell spelling, lands in shell history, and breaks command matching; it also leaked to every later command in the shell, so three shell integrations unset it, and WSL needed a `WSLENV` entry. Asking the host through a `dor` subcommand needed the CLI on `PATH`, an absolute-`PATH` search so an opened folder could not plant a `dor`, the launcher's Node and script on Windows, and a spawn before the Tool could announce (47 ms median against 22 ms for a bare `node -e 0`, macOS, 2026-12). A query parameter needs a host to append to a URL it already builds.
+
+The renderer, not `params.url`, carries the parameter because the iframe's source URL is its reload key: a host that put the parameter there and later removed it would reload the frame, and one that kept it re-sent the state on every renderer change and Workspace transfer and showed it in `dor list` (prototype, 2026-12-01).
+
+Node's HTTP parser refuses a request whose line and headers pass 16 KiB with 431 (16,025 characters of parameter beside 383 bytes of browser headers, Node 24.23, 2026-12), and the iframe proxy and the Tool's server both run it. A payload at `TOOL_PAYLOAD_LIMIT` encodes to about 12,300 characters of ASCII and 37,000 of CJK, so the host caps the encoded value at half that limit; real states measure far below it (a Markdown position and heading 144 characters, a folder with 64 expanded paths 3,291).
+
+A state of `false` is what the file viewer writes for a view with no position, at once on every stop, so a navigation never waits for a payload; appending it would put a parameter on every text, code, and image view's URL for nothing.
+
+A run with no page never spends what was held for it, and a held value outliving its run would reach whatever served next in that Surface.
+
 ## Lifecycle
 
 The September 2026 integration reuses Terminal Context for the Tool's primary terminal. The aux terminal's Reset and Promote semantics do not describe a serving command, whose Session also owns the browser and remote terminal identity. Sharing the presentation avoids introducing a second navigation mechanism or a second shell.
@@ -55,8 +65,6 @@ Clean or unreported state cannot mean "safe to stop" (decided 2026-10-03). Most 
 Ctrl+C is the graceful-stop signal because it is the one stop every host can already deliver. SIGTERM to the PTY leader reaches the shell, which an interactive shell ignores; node-pty exposes neither the foreground process group nor the master fd to signal it; Windows has no SIGTERM for console programs. Writing `\x03` to the PTY makes the line discipline (or ConPTY's `CTRL_C_EVENT`) deliver an interrupt to the foreground job, which Node surfaces as `SIGINT` on both. The preview slot's retarget already relies on it (Preview slot). Unverified on a Windows machine as of 2026-10-03.
 
 The default threshold, 30 minutes, trades a boot against memory. A rehydrate costs a cold start (seconds for a dev server), and the payload keeps the Tool's own state, so a premature reap costs little; Edge's sleeping tabs, which restore pages without any payload, default to 2 hours with 5 minutes as their shortest setting. Switching Workspaces within a task takes minutes; one left over a meeting is parked work. Output resets the clock because a Tool still printing (a watcher rebuilding on save) is in use even when unseen.
-
-The environment carries the payload rather than the typed command: a `VAR=value cmd` prefix has no PowerShell spelling, applies only to the first command of a shell-string `run`, lands the JSON in shell history and the echoed line, and breaks command matching against the stored command. Spawn environment reaches every later command in that shell, a retargeted preview slot's included, so the integration scripts unset it at the first command's finish. WSL shells do not inherit it (no `WSLENV` entry), so they rehydrate from args.
 
 The payload stays in memory because the snapshot holds structure, never process state (`docs/specs/transport.md` → What is persisted), and a payload written there would outlive the run that vouched for it. The `reaped` mark does persist: without it a resume drops a pane whose PTY is gone as a stale save, and a cold restore would boot every reaped Tool of every hidden Workspace at once.
 
@@ -136,15 +144,13 @@ JSON escaping can double the source length of a valid path, so a field within it
 
 The `open` gate keys on the host's own launch (2026-10, after a security audit). It first compared the command line the shell reported (`OSC 633;E`) with the Tool's command, but that line is terminal output, the attacker's own channel. A latch only the host's write arms admits nothing output alone can claim. Alternatives considered on 2026-10-07:
 
-- A per-launch nonce in the Tool's environment, echoed in the `open` payload: spawn environment reaches every later command in that shell (as `DORMOUSE_DEHYDRATE` does, [Reaping](#reaping)), a takeover types into a shell already running, which has no PowerShell spelling for a `VAR=value` prefix, and every Tool would have to send it.
+- A per-launch nonce in the Tool's environment, echoed in the `open` payload: spawn environment reaches every later command in that shell, a takeover types into a shell already running, which has no PowerShell spelling for a `VAR=value` prefix, and every Tool would have to send it.
 - The PTY's foreground process: node-pty exposes neither the foreground process group nor its pid ([Reaping](#reaping)), and Windows has no equivalent.
 - Keeping the latch in the renderer's terminal state: hosts send a parse's Tool events before its semantic events, so a renderer gate sees state from before the chunk the `open` arrived in, and a webview reload rebuilds that state from replay without the launch. The PTY owner sees every boundary in stream order and outlives the webview.
 
 The reported line is still compared, as a narrowing: without it, a launch the shell swallowed would stay armed until whatever start came next, a command the user typed included. The latch fails closed: a Tool that prints a second shell-integration start (a nested integrated shell) or a prompt sequence ends its own run's opens until its next launch. One window stays: output written between the host's write and the shell's report of that start, which only a process already writing to that terminal can produce, can take the start until the shell's own report ends it.
 
-## Document navigation
-
-A navigation cannot hand its next run state through the environment (decided 2026-11-30): it types that run's command into the shell it interrupted, where only the `VAR=value` prefix [Reaping](#reaping) rejects could set a variable. So the run asks the host through `dor`, which every Tool's terminal already carries.
+A Tool reads the parameter from its first page request alone because no host can promise one load: a second host may keep the parameter in the URL it remembers, and even this one loads twice where React mounts a view twice. The built-ins move the state into their server's memory on that request, so whichever load survives reads it from the server.
 
 ## Closing unsaved Tools
 

@@ -474,13 +474,6 @@ test('keeps the view the page reports, as relative paths only, and serves it bac
   assert.equal((await post(viewer, 'state', reported, { Origin: 'http://evil.test' })).status, 403);
 });
 
-test('starts from the view a rehydrate hands it', async () => {
-  const initial = readFolderViewState({ expanded: ['src'], selected: null, showIgnored: true });
-  const viewer = await startFolderViewer(root, { open: async () => ({ ok: true, status: 'sent' }), initial });
-  viewers.push(viewer);
-  assert.deepEqual(JSON.parse((await call(viewer, `${viewer.path}state`)).body), initial);
-});
-
 test('its dehydrate payload round-trips, dropping expansions until it fits the host bound', () => {
   const state = { expanded: ['src', 'src/lib'], selected: 'README.md', showIgnored: false };
   const content = sequence => /^\u001b]367;(.*)\u0007$/s.exec(sequence)[1];
@@ -494,10 +487,10 @@ test('its dehydrate payload round-trips, dropping expansions until it fits the h
 });
 
 /** `dor __view-folder` as a real process: what it prints, until it exits. */
-function viewerProcess(dir, env = {}) {
+function viewerProcess(dir) {
   const runtime = pathToFileURL(join(import.meta.dirname, '../dist/runtime.js')).href;
   const script = `const { runFolderViewer } = await import(${JSON.stringify(runtime)}); process.stdout.write(await runFolderViewer(${JSON.stringify(dir)}));`;
-  const child = spawn(process.execPath, ['--input-type=module', '-e', script], { env: { ...process.env, DORMOUSE_DEHYDRATE: '', ...env }, stdio: ['ignore', 'pipe', 'inherit'] });
+  const child = spawn(process.execPath, ['--input-type=module', '-e', script], { stdio: ['ignore', 'pipe', 'inherit'] });
   let output = '';
   child.stdout.on('data', chunk => { output += chunk; });
   const exited = new Promise(resolve => child.on('exit', resolve));
@@ -526,14 +519,22 @@ test('a real viewer declares itself safe to stop, writes its view on Ctrl+C, and
   assert.ok(payload, first.output());
   assert.deepEqual(readDehydrated(payload), view);
 
-  // Rehydrated: the view it was handed; anything else it cannot read starts collapsed.
-  for (const [dehydrate, expected] of [[payload, view], ['garbage', null], ['', null]]) {
-    const next = viewerProcess(root, { DORMOUSE_DEHYDRATE: dehydrate });
-    const announced = await next.announced;
-    const state = await call({ port: announced.port, path: announced.path }, `${announced.path}state`);
-    assert.deepEqual(JSON.parse(state.body), expected);
-    next.child.kill('SIGINT');
-    await next.exited;
+  // Rehydrated: the view its page's first request was handed; anything else
+  // it cannot read starts collapsed, and so does a later request's.
+  const handed = (path, held) => `${path}?rehydrate=${encodeURIComponent(held)}`;
+  for (const [first, expected] of [[handed, view], [path => handed(path, 'garbage'), null], [path => `${path}?rehydrate=`, null], [path => path, null]]) {
+    const next = viewerProcess(root);
+    try {
+      const announced = await next.announced;
+      const page = { port: announced.port, path: announced.path };
+      assert.equal((await call(page, first(announced.path, payload))).status, 200);
+      assert.equal((await call(page, handed(announced.path, payload))).status, 200);
+      const state = await call(page, `${announced.path}state`);
+      assert.deepEqual(JSON.parse(state.body), expected);
+    } finally {
+      next.child.kill('SIGINT');
+      await next.exited;
+    }
   }
 });
 

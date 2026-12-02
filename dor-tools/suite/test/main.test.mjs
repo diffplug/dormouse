@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { chmod, mkdtemp, mkdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
@@ -15,10 +15,9 @@ let base;
 beforeEach(async () => { base = await realpath(await mkdtemp(join(tmpdir(), 'dor-builtin-main-'))); });
 afterEach(async () => { await rm(base, { recursive: true, force: true }); });
 
-/** Runs `main` with `args` under `env` (no `dor` on `PATH` unless it names
- * one); resolves with its output once it announces. */
-async function announce(args, env = {}) {
-  const child = spawn(process.execPath, [main, ...args], { env: { ...process.env, PATH: join(base, 'no-bin'), DORMOUSE_DEHYDRATE: '', ...env }, stdio: ['ignore', 'pipe', 'inherit'] });
+/** Runs `main` with `args`; resolves with its output once it announces. */
+async function announce(args) {
+  const child = spawn(process.execPath, [main, ...args], { stdio: ['ignore', 'pipe', 'inherit'] });
   const exited = once(child, 'exit');
   let output = '';
   const serve = await new Promise((resolve, reject) => {
@@ -58,24 +57,4 @@ test('wrong arguments print a usage line and exit non-zero', () => {
     assert.equal(result.stdout, '');
     assert.match(result.stderr, /^usage: node dist\/main\.js <file\|code\|folder> <target>\n$/);
   }
-});
-
-test('a Markdown file asks the dor on PATH for its state, and opens without one', { timeout: 20_000, skip: process.platform === 'win32' }, async () => {
-  const target = join(base, 'notes.md');
-  await writeFile(target, '# Notes\n');
-  const bin = join(base, 'bin');
-  await mkdir(bin);
-  // Records how it was asked, and answers as `dor tool --rehydrate` does.
-  await writeFile(join(bin, 'dor'), `#!/bin/sh\nprintf '%s' "$*" > "$0.args"\nprintf '%s\\n' '{"v":1,"fragment":"setup"}'\n`);
-  await chmod(join(bin, 'dor'), 0o755);
-  const reading = async ({ port, path }) => (await (await fetch(`http://127.0.0.1:${port}${path.replace(/view$/, 'source')}`)).json()).reading;
-  for (const [env, expected] of [[{ PATH: bin }, { fragment: 'setup' }], [{}, {}]]) {
-    const { child, exited, serve } = await announce(['file', target], env);
-    try {
-      assert.deepEqual(await reading(serve), expected);
-      child.kill('SIGINT');
-      await exited;
-    } finally { child.kill(); }
-  }
-  assert.equal(await readFile(join(bin, 'dor.args'), 'utf8'), 'tool --rehydrate');
 });

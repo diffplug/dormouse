@@ -17,7 +17,6 @@ import type {
   ParseResult,
   EnsureSurfaceResponse,
   ToolOrigin,
-  ToolRehydrateResponse,
   ToolSurfaceResponse,
 } from 'dor/commands/types';
 import { hasBrowser, hasTerminal, NAVIGATION_CANCELLED_ERROR, PREVIEW_SUPERSEDED_ERROR } from 'dor/commands/types';
@@ -76,7 +75,7 @@ import {
 import { decidePreviewSlot, retargetToolLeaf, type PreviewSlotPin } from './preview-slot';
 import { beginSlotSwitch } from './preview-transition';
 import { commitPreviewTransition, endPreviewTransition } from '../../lib/preview-transition-store';
-import { retireToolRun } from './use-tool-serving';
+import { retireToolRun, type HeldToolState } from './use-tool-serving';
 import { validToolFragment } from '@dor-tools/api/osc';
 import { confirmToolEditorsClose } from '../../lib/tool-editor';
 import { confirmLinkOpen } from '../../lib/external-link-confirmation';
@@ -101,7 +100,6 @@ export type DorControlParams = {
   disposition?: unknown;
   fragment?: unknown;
   history?: unknown;
-  rehydrate?: unknown;
   destination?: unknown;
   focus?: unknown;
   dangerouslyDestroyIframePageState?: unknown;
@@ -1191,14 +1189,6 @@ export function useDorControl({
     }
 
     if (detail.method === SURFACE_CONTROL_METHODS.tool) {
-      // `dor tool --rehydrate`: what a navigation held for the caller's own
-      // run, answered once (docs/specs/dor-tool.md -> Document navigation).
-      if (params.rehydrate === true) {
-        const held = detail.surfaceId === undefined ? undefined : lath.getMeta(detail.surfaceId)?.params?.toolRehydrate as ToolRehydrateResponse | undefined;
-        if (held) lath.store.updateParams(detail.surfaceId!, { toolRehydrate: undefined });
-        detail.respond({ ok: true, result: held ?? {} });
-        return;
-      }
       const documentLink = params.disposition !== undefined || params.history !== undefined;
       const sourceId = detail.surfaceId;
       const sourceMeta = sourceId ? lath.getMeta(sourceId) : undefined;
@@ -1208,9 +1198,9 @@ export function useDorControl({
       const historyIndex = params.history === 'back' ? (history?.index ?? 0) - 1
         : params.history === 'forward' ? (history?.index ?? 0) + 1 : undefined;
       const historical = historyIndex === undefined ? undefined : history?.entries[historyIndex];
-      // What the run this navigation starts reads back by asking.
+      // What the run this navigation starts gets in its first page load.
       const fragment = typeof params.fragment === 'string' ? params.fragment : undefined;
-      const held: ToolRehydrateResponse | undefined = documentLink && (historical?.dehydrate !== undefined || fragment !== undefined) ? { payload: historical?.dehydrate, fragment } : undefined;
+      const held: HeldToolState | undefined = documentLink && (historical?.dehydrate !== undefined || fragment !== undefined) ? { payload: historical?.dehydrate, fragment } : undefined;
       if (documentLink) {
         if (!sourceId || !isToolParams(sourceParams) || typeof sourceParams.toolTarget !== 'string'
           || (params.disposition !== 'current' && params.disposition !== 'other')

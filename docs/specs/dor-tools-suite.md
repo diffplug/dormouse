@@ -11,7 +11,7 @@
 - **Must load the runtime only for valid `__view-*` invocations, in the launcher's process**; other CLI commands never load the viewer implementation.
 - **Must speak the Tool protocol through `@dor-tools/api` and serve through `@dor-tools/scaffold`** (`docs/specs/dor-tools-api.md`, `docs/specs/dor-tools-scaffold.md`), **its only workspace dependencies**.
 - **Must build and test with nothing outside `dor-tools/`**: no path in the folder climbs out of it, and its packages depend only on each other (rationale). `scripts/workspace-sources.test.mjs` fails otherwise.
-- **Must declare `file`, `code`, and `folder` in the package's own `dormouse.yml`, each running the built `dist/main.js` on `$TARGET` as the matching `__view-*` entry does**, so a built copy runs from its folder as user Tools (`dor-tools/suite/README.md`), asking for its state with `rehydrateFromDor`. Neither file is staged.
+- **Must declare `file`, `code`, and `folder` in the package's own `dormouse.yml`, each running the built `dist/main.js` on `$TARGET` as the matching `__view-*` entry does**, so a built copy runs from its folder as user Tools (`dor-tools/suite/README.md`). Neither file is staged.
 
 Source of truth: `dor-tools/suite/scripts/build.mjs`; `dor/scripts/stage-builtins.mjs`; `loadBuiltinViewers` in `dor/src/node-host.ts`; `dor-tools/suite/dormouse.yml`; `dor-tools/suite/src/main.ts`. Tests: `dor/test/builtin-viewers.test.mjs`; `dor-tools/suite/test/main.test.mjs`.
 
@@ -72,7 +72,7 @@ Source of truth: `dor-tools/suite/viewer/markdown.tsx`; `safeCreateDOM` in `dor-
 - **Must treat only a scheme-less relative reference or an absolute local path as a document link**, a relative one resolved from the opened canonical file's directory with parent references allowed, its query ignored; never a `//` network path, and on POSIX never a Windows drive path. HTTP(S)/mail links keep their handling.
 - **Must send document opens to the Tool process**, which emits OSC 367 (`docs/specs/security-local.md` → Local-file viewer), **only after the page's state and position reports land**, so `state` prints and the payload is current first; **never navigate relative to the capability URL**. The page receives only sent/error, with host failures shown by the Surface.
 - **Must resolve a fragment to the rendered heading whose case-folded, punctuation-stripped, duplicate-suffixed id it names**, never writing ids into saved Markdown. A fragment in the document shown, however named, scrolls in the page, and the process sends no `open`; a missing heading reports an error while retaining the document.
-- **Must report the reading position, editor mode and scroll offset, to the process as it changes**, whose payload is the last bounded report. **Must open at the position its run was handed**, from `DORMOUSE_DEHYDRATE` or `dor tool --rehydrate` (`docs/specs/dor-tool.md` → Document navigation), **else at the handed fragment's heading.**
+- **Must report the reading position, editor mode and scroll offset, to the process as it changes**, whose payload is the last bounded report. **Must open at the position its run was handed**, in its page's first request (`docs/specs/dor-tool.md` → OSC 367), **else at the handed fragment's heading.**
 
 Source of truth: `dor-tools/suite/viewer/markdown.tsx`; `markdownLink` in `dor-tools/suite/src/markdown-links.ts`; `runFileViewer` in `dor-tools/suite/src/file-viewer.ts`.
 

@@ -124,21 +124,46 @@ describe("playground dor __view-*", () => {
     expect(onExit).toHaveBeenCalledWith(0);
   });
 
-  it("asks for a Markdown page's state before announcing it, and writes its position as it stops", async () => {
-    const requests = answerControl({ payload: '{"v":1,"state":{"mode":"source","top":12}}', fragment: "setup" });
+  it("takes a Markdown page's state from its first request, asking nothing, and writes its position as it stops", async () => {
+    const requests = answerControl({ payload: '{"v":1,"state":{"mode":"source","top":99}}' });
     const { program, onExit, viewers, output } = harness(["__view-file", "README.md"]);
     program.start();
     await vi.waitFor(() => expect(output()).toContain("\x1b]367;serve;"));
-    expect(requests).toMatchObject([{ surfaceId: "t", method: "surface.tool", params: { rehydrate: true } }]);
+    expect(requests).toEqual([]);
     const token = /"path":"\/playground-fs\/([^/]+)\//.exec(output())![1];
-    const request = (method: string, route: string, body?: unknown) => viewers.handle(token, {
-      method, route, search: "", contentType: "application/json", body: new Blob(body === undefined ? [] : [JSON.stringify(body)]),
+    const request = (method: string, route: string, body?: unknown, search = "") => viewers.handle(token, {
+      method, route, search, contentType: "application/json", body: new Blob(body === undefined ? [] : [JSON.stringify(body)]),
     });
+    await request("GET", "view", undefined, `?rehydrate=${encodeURIComponent('{"v":1,"state":{"mode":"source","top":12},"fragment":"setup"}')}`);
     expect(JSON.parse((await request("GET", "source"))!.body as string).reading).toEqual({ position: { mode: "source", top: 12 }, fragment: "setup" });
     await request("POST", "position", { mode: "rich-text", top: 80 });
     program.handleInput("\x03");
     expect(output()).toContain('\x1b]367;dehydrate;{"v":1,"state":{"mode":"rich-text","top":80}}');
     expect(onExit).toHaveBeenCalledWith(0);
+  });
+
+  it("writes a folder's view as it stops, and takes it back from its next run's first request alone", async () => {
+    const view = { expanded: ["src"], selected: null, showIgnored: true };
+    const started = async () => {
+      const run = harness(["__view-folder", PLAYGROUND_CWD]);
+      run.program.start();
+      await vi.waitFor(() => expect(run.output()).toContain("\x1b]367;serve;"));
+      const token = /"path":"\/playground-fs\/([^/]+)\//.exec(run.output())![1];
+      const request = (method: string, route: string, body?: unknown, search = "") => run.viewers.handle(token, {
+        method, route, search, contentType: "application/json", body: new Blob(body === undefined ? [] : [JSON.stringify(body)]),
+      });
+      return { ...run, request };
+    };
+    const first = await started();
+    await first.request("POST", "state", view);
+    first.program.handleInput("\x03");
+    const payload = /\x1b\]367;dehydrate;([^\x07]*)\x07/.exec(first.output())?.[1];
+    expect(JSON.parse(payload!)).toEqual({ v: 1, state: view });
+    const next = await started();
+    const handed = (held: string) => `?rehydrate=${encodeURIComponent(held)}`;
+    await next.request("GET", "", undefined, handed(payload!));
+    await next.request("GET", "", undefined, handed('{"v":1,"state":{"expanded":["other"]}}'));
+    expect(JSON.parse((await next.request("GET", "state"))!.body as string)).toEqual(view);
   });
 
   it("declares the error page unsafe to stop, as the Node one is", async () => {

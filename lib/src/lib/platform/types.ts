@@ -217,9 +217,6 @@ export interface SpawnPtyOptions {
   args?: string[];
   aux?: AuxIdentity;
   alert?: PersistedAlertState;
-  /** A rehydrated Tool's `DORMOUSE_DEHYDRATE`, set on this spawn alone
-   *  (`docs/specs/dor-tool.md` -> Reaping). */
-  dehydrate?: string;
 }
 
 export interface WritePtyOptions {
@@ -472,7 +469,7 @@ export interface PlatformAdapter {
   // answers `open` from its in-memory filesystem. `dor tool -- <command>`
   // needs none of it and works everywhere.
   toolControl?(request: ToolHostRequest): Promise<ToolControlResult>;
-  /** This host stops idle Tools and restarts them with `SpawnPtyOptions.dehydrate`
+  /** This host stops idle Tools and restarts them in a fresh shell
    *  (`docs/specs/dor-tool.md` -> Reaping). Absent where no process runs. */
   readonly reapsTools?: boolean;
   /** Ask a Tool's own server to save, at the `save` path it announced. Never

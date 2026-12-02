@@ -103,10 +103,11 @@ A Tool frames a port owned by its Session's process tree while its designated co
 - **Must let a changed announced port or path override a committed conflict or browser**, but only after a matching scan; an unchanged announcement never undoes URL-bar navigation (rationale).
 - **Must stop ordinary port scans once a browser or conflict is committed**, so an unannounced port appearing after settle is not detected.
 - **Must display the browser destination at once and leave the launch to the Surface's controller** (`docs/specs/dor-browser.md` → Browser Connection), in the session the Tool has or else its own `tool.<leafId>`, falling back to the embed.
+- **Must hand a run's held state ([Reaping](#reaping), [Document navigation](#document-navigation)) to its first page load alone**: the `rehydrate` parameter ([OSC 367](#osc-367)) on the first URL serving commits, which the renderer opens once, remembering only bare URLs. **Never append a `false` state, or one past `REHYDRATE_PARAM_LIMIT` encoded.** **Must drop it once its run ends or is replaced unserved** (rationale).
 
 Reserved: **Must derive a Tool's URL again on cold restore**, compatible with future `prespawn_port` and `DORMOUSE_TOOL_PORT` in scope **dor-tools**; [Persistence and hosts](#persistence-and-hosts) owns the saved projection.
 
-Source of truth: `useToolServing` in `lib/src/components/wall/use-tool-serving.ts`.
+Source of truth: `useToolServing` in `lib/src/components/wall/use-tool-serving.ts`; `toolFirstLoadUrl` in `lib/src/components/wall/browser-surface.ts`; `rehydrateUrl` in `dor-tools/api/src/osc.ts`.
 
 ## Lifecycle
 
@@ -156,11 +157,10 @@ A reap stops an idle Tool's Session, shell included; rehydrate starts it again i
 
 | Tier | When |
 | --- | --- |
-| Dehydrated | A payload was captured: `DORMOUSE_DEHYDRATE` holds it |
+| Dehydrated | A payload was captured, for the run's first page load ([Serving](#serving)) |
 | Bare args | No payload was captured |
 | Error | The run fails: its output stays above the prompt, never retyped, and the Surface is a plain terminal ([Run end](#run-end); rationale) |
 
-- **Must hand the payload to the rehydrated run alone**: the host sets `DORMOUSE_DEHYDRATE` on that spawn and strips an inherited one from every other, and shell integration unsets it when the first command finishes (rationale).
 - **Must keep the payload in renderer memory, never on disk** (rationale). A `reaped` mark in Tool metadata persists, so a resume, cold restore, or Workspace transfer keeps the Tool reaped, to rehydrate from bare args when shown.
 - **Must refuse a Workspace transfer or Surface move while a Tool is stopping.**
 
@@ -265,11 +265,11 @@ Source of truth: `runToolPicker` in `dor/src/commands/tool-picker.ts`; `toolComm
 - **Must ask in the external-link dialog before a document link opens a page that runs its own script**, Back/Forward included (`docs/specs/security-local.md` -> "Terminal output"); a cancel is a navigation failure, and the document already shown never asks.
 - **Must validate the destination before interrupting the current Tool**, and keep the current location/history on lookup failure or cancelled consent. A cmd or PowerShell source opens a destination with no Windows-portable form as an ordinary `dor open`. Refuse overlapping navigation from one Surface and stale requests whose source run changed. When the interrupt or the new run fails, keep or restore the source's run, never typing over user input. Report navigation failures on the source, without opening the preview error viewer.
 - **Must retain history through minimize, renderer changes, and live Workspace transfer, but never in durable saves**. Only the current document restarts after cold restore. Ending designation, Break, or closing discards history. Refuse Workspace transfer during navigation.
-- **Must dehydrate the run an in-place navigation leaves**, when it declared `dehydrate: true`: keep the last payload it emits from the navigation's Ctrl+C until its prompt, or a moment past the prompt while none has come, as [Reaping](#reaping)'s stop keeps one, on the history entry it leaves, in renderer memory alone. A run that declared nothing is not waited for.
-- **Must hold what the run a navigation starts reads back**: the destination entry's payload on Back/Forward, and the link's fragment, for a Surface the link creates too. A run asks with `dor tool --rehydrate`, which answers once, only for the caller's own Surface, in `DORMOUSE_DEHYDRATE`'s format plus `fragment` (rationale). Never in durable saves; a retarget drops what its run never asked for.
+- **Must dehydrate the run an in-place navigation leaves**, when it declared `dehydrate: true`: keep the last payload it emits from the navigation's Ctrl+C until its prompt, or a moment past the prompt while none has come, on the history entry it leaves, in renderer memory alone. A run that declared nothing is not waited for.
+- **Must hold for the run a navigation starts** the destination entry's payload on Back/Forward and the link's fragment, for a Surface the link creates too ([Serving](#serving)), never in durable saves.
 - An `other` disposition that reveals an open Surface applies no fragment. A heading in the document shown is its page's own to scroll (`docs/specs/dor-tools-suite.md` → "Markdown editor").
 
-Source of truth: `surface.tool` in `lib/src/components/wall/use-dor-control.ts`; `commitToolHistory` in `lib/src/components/wall/tool-navigation.ts`; `rehydrateLine` in `dor/src/commands/tool.ts`.
+Source of truth: `surface.tool` in `lib/src/components/wall/use-dor-control.ts`; `commitToolHistory` in `lib/src/components/wall/tool-navigation.ts`.
 
 ## Preview slot
 
@@ -376,7 +376,7 @@ Source of truth: `toolTakesOverCaller` in `lib/src/components/wall/tool-takeover
 - **Must sanitize and bound the payload before retaining it.** `parseToolAnnounce`, `parseToolState`, `parseToolOpen`, and `parseToolDehydrate` own the field shapes and validation limits.
 - **Must reject invalid encoder inputs and serialized payloads exceeding the host's limit**, including JSON escaping that expands an otherwise valid field (rationale).
 - **Must reject a payload naming a version this contract does not speak.** `state`, `open`, and `dehydrate` require `v: 1`; `serve` reads an omitted `v` as 1 and refuses any other value, a future v2's rejection path.
-- **Must take a `dehydrate` payload only from live output during its Session's stop** ([Reaping](#reaping)) or a navigation's interrupt ([Document navigation](#document-navigation)), whole and unparsed beyond the version. The run reads it back from `DORMOUSE_DEHYDRATE` after a reap, else from `dor tool --rehydrate`.
+- **Must take a `dehydrate` payload only from live output during its Session's stop** ([Reaping](#reaping)) or a navigation's interrupt ([Document navigation](#document-navigation)), whole and unparsed beyond the version. Its run gets it back only in its page's first request, as the percent-encoded `rehydrate` query parameter: the payload object plus any link's `"fragment"`, or `{"v":1,"fragment":"…"}` alone. **A Tool must read it from that request alone** (rationale).
 - **Must treat an optional serve `path` or `save` as a path/query on the discovered port, never as another authority.** Accept at most 2,048 characters starting with one `/`, with no backslash, ASCII whitespace, C0/C1 control, or DEL; an invalid one is ignored while the rest of the announcement stands, the default path being `/` and an invalid `save` offering no host save ([Closing unsaved Tools](#closing-unsaved-tools)). The port still must belong to the designated Session's process tree. Live binding memory includes the path; durable saves omit both.
 - **Must forward parsed announcements, state reports, admitted open requests, and command-start resets in stream order to the owning renderer.** A start clears the previous command's announcement and unsaved state; later reports in that chunk survive.
 - **Must reconstruct announcements, state, and resets from raw replay without emitting replies or acting on an `open`**, preserving transferred announcements when since-mark replay has no command start. Ordinary terminal announcements stay inert.

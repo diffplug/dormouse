@@ -8,7 +8,6 @@ import { HttpError, mediaType, parseJsonBody, responseHeaders, toolAnnouncement 
 
 export { saveFileOperations, type SaveFileOperations } from './atomic-save.js';
 export { localRealpath, NonLocalPathError } from './local-path.js';
-export { rehydrateFromDor } from './rehydrate.js';
 
 const TEXT = 'text/plain; charset=utf-8';
 

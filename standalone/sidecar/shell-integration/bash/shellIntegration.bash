@@ -84,9 +84,7 @@ __dormouse_633_status() { return "$1"; }
 # The previous command's exit (D) if one ran, with $1 its status; the cwd (P);
 # and the prompt start (A).
 __dormouse_633_report() {
-  # A rehydrated Tool's payload belongs to its first command alone
-  # (docs/specs/dor-tool.md -> Reaping); no later command inherits it.
-  if [ -n "$__dormouse_633_ran" ]; then printf '\033]633;D;%s\007' "$1"; unset DORMOUSE_DEHYDRATE; fi
+  if [ -n "$__dormouse_633_ran" ]; then printf '\033]633;D;%s\007' "$1"; fi
   __dormouse_633_ran=
   __dormouse_633_safe_cwd "$PWD"
   printf '\033]633;P;Cwd=%s\007' "$__dormouse_633_out"

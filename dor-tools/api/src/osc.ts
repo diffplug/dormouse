@@ -221,11 +221,8 @@ export function openSequence({ path, preview = false, disposition, fragment }: O
   return sequence('open', { v: 1, path, preview, disposition, fragment });
 }
 
-/** The environment variable a rehydrated Tool reads its payload from. */
-export const DEHYDRATE_ENV = 'DORMOUSE_DEHYDRATE';
-
 export interface ToolDehydrate {
-  /** The whole payload as the Tool emitted it: what `DEHYDRATE_ENV` carries. */
+  /** The whole payload as the Tool emitted it, which the host hands back verbatim. */
   payload: string;
 }
 
@@ -259,11 +256,50 @@ function escapeC1(raw: string): string {
   return raw.replace(/[\u007f-\u009f]/g, c => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
 }
 
-/** The state a rehydrated Tool was handed — pass `process.env.DORMOUSE_DEHYDRATE`
- * — or null for none: a missing, malformed, oversized, or unknown-version value
- * means start from args alone, never fail. */
-export function readDehydrated<T = unknown>(value: string | undefined): T | null {
+/** The state a rehydrated Tool's page was handed — pass its first request's
+ * `REHYDRATE_PARAM` value — or null for none: a missing, malformed,
+ * oversized, or unknown-version value means start from args alone, never fail. */
+export function readDehydrated<T = unknown>(value: string | null | undefined): T | null {
   return typeof value === 'string' ? dehydratedState(`dehydrate;${value}`) as T | null : null;
+}
+
+/** The query parameter a host adds to the first load of a Tool run's page
+ *  when it holds a state for that run. */
+export const REHYDRATE_PARAM = 'rehydrate';
+/** The longest encoded `REHYDRATE_PARAM` value a host appends: past it the run
+ *  starts from its arguments, as a request line near Node's 16 KiB header
+ *  limit is refused. */
+export const REHYDRATE_PARAM_LIMIT = 8192;
+
+/** What a host opens for the first load of a run it holds a state for: `url`
+ *  with `REHYDRATE_PARAM` carrying the JSON `{"v":1,"state":…}` (the
+ *  `dehydrate` `payload` the Tool wrote), plus `"fragment"` when a link named a
+ *  heading, or `{"v":1,"fragment":"…"}` alone; appended to an existing query,
+ *  before any hash. `url` unchanged when it holds neither (a payload that is
+ *  not a JSON object, or whose state is `false`, a stop that kept nothing, is
+ *  none), or the encoded value passes `REHYDRATE_PARAM_LIMIT`. */
+export function rehydrateUrl(url: string, { payload, fragment }: { payload?: string; fragment?: string }): string {
+  let record: Record<string, unknown> | null = null;
+  try { const parsed: unknown = payload === undefined ? null : JSON.parse(payload); if (isRecord(parsed) && parsed.state !== false) record = parsed; } catch { /* none */ }
+  if (!record && fragment === undefined) return url;
+  record ??= { v: 1 };
+  const value = encodeURIComponent(JSON.stringify({ ...record, ...fragment !== undefined && { fragment } }));
+  if (value.length > REHYDRATE_PARAM_LIMIT) return url;
+  const target = new URL(url);
+  target.search = `${target.search ? `${target.search}&` : '?'}${REHYDRATE_PARAM}=${value}`;
+  return target.href;
+}
+
+/** `url` without `REHYDRATE_PARAM`, the rest of its query kept as spelled: the
+ *  address a host remembers, or a page shows, once the first load has read it. */
+export function withoutRehydrateParam(url: string): string {
+  let target: URL;
+  try { target = new URL(url); } catch { return url; }
+  const parts = target.search.slice(1).split('&');
+  const kept = parts.filter(part => part.split('=', 1)[0] !== REHYDRATE_PARAM);
+  if (kept.length === parts.length) return url;
+  target.search = kept.join('&');
+  return target.href;
 }
 
 /** The body the host POSTs, as `application/json`, to a Tool's announced

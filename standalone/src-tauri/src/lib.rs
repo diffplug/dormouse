@@ -1160,9 +1160,6 @@ struct PtySpawnOptions {
     /// A cold restore's persisted alert state, seeded by the sidecar's
     /// AlertManager behind the spawn. Opaque here, like `aux`.
     alert: Option<JsonValue>,
-    /// A rehydrated Tool's `DORMOUSE_DEHYDRATE` value; the PTY core bounds it
-    /// (docs/specs/dor-tool.md -> Reaping). Opaque here.
-    dehydrate: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -5701,16 +5698,6 @@ mod tests {
         let line = parse_line(&super::pty_spawn_message("t1", Some(&options), Some("0a0b")));
         assert_eq!(line["data"]["parentWindow"], "0a0b");
         assert!(line["data"]["options"].get("parentWindow").is_none());
-    }
-
-    /// A rehydrated Tool's payload rides its spawn whole; dropping the field
-    /// here would silently rehydrate every Tool from bare args.
-    #[test]
-    fn a_spawn_carries_a_rehydrated_tools_payload_to_the_sidecar() {
-        let options: super::PtySpawnOptions =
-            serde_json::from_value(serde_json::json!({ "dehydrate": "{\"v\":1,\"state\":[1]}" })).unwrap();
-        let line = parse_line(&super::pty_spawn_message("t1", Some(&options), None));
-        assert_eq!(line["data"]["options"]["dehydrate"], "{\"v\":1,\"state\":[1]}");
     }
 
     #[test]

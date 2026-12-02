@@ -1,12 +1,12 @@
 import type { FileHandle } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { basename, dirname, isAbsolute, relative, resolve, sep } from 'node:path';
-import { DEHYDRATE_ENV, dehydrateSequence, openSequence, stateSequence, TOOL_SAVE_REQUEST, toolSaveReply, type ToolOpen } from '@dor-tools/api/osc';
+import { dehydrateSequence, openSequence, stateSequence, TOOL_SAVE_REQUEST, toolSaveReply, type ToolOpen } from '@dor-tools/api/osc';
 import { announceTool, contentType, isInsideRoot, localRealpath, openRegularFile, readBody, readJsonBody, reply, startToolServer } from '@dor-tools/scaffold/server';
 import { HOST_SAVE_ROUTE, HttpError, pathSegments, savePages } from '@dor-tools/scaffold/shared';
 import { editableImageType, fileViewerFormat, viewerTitle, type FileFormat } from './file-viewer-format.js';
 import { EDITOR_CSP } from './editor-page.js';
-import { editorKind, editorRoutes, imagesRoute, readReading, storePath, TEXT_BOUND, type Reading } from './editor-routes.js';
+import { editorKind, editorRoutes, imagesRoute, storePath, TEXT_BOUND, type Reading } from './editor-routes.js';
 import { openImage } from './markdown-images.js';
 import { readUpTo } from './editable-file.js';
 import { editorStore } from './editor-store.js';
@@ -211,10 +211,10 @@ export async function startFileViewer(input: string, { onDirty = () => {}, onOpe
 /** The `dor __view-file <file>` entry, and `__view-code`'s: starts the viewer, which outlives the
  * call, and returns its title and OSC 367 announcement for the caller to print.
  * It is safe to stop: a Markdown document's reading position is its payload,
- * read back from `DORMOUSE_DEHYDRATE` after a reap, else from `ask` (`dor tool
- * --rehydrate`) after a navigation; any other file is its whole state. */
-export async function runFileViewer(file: string, formatOf: (path: string) => FileFormat | null, ask?: () => Promise<string | null>): Promise<string> {
-  const reading = formatOf(file)?.markdown ? readReading(process.env[DEHYDRATE_ENV] || await ask?.().catch(() => null) || undefined) : undefined;
+ * read back from the `rehydrate` parameter of its page's first request
+ * (`editorRoutes`); any other file is its whole state. */
+export async function runFileViewer(file: string, formatOf: (path: string) => FileFormat | null): Promise<string> {
+  const reading: Reading | undefined = formatOf(file)?.markdown ? {} : undefined;
   const viewer = await startFileViewer(file, { formatOf, reading, onDirty: dirty => { process.stdout.write(stateSequence({ dirty })); }, onOpen: open => { process.stdout.write(openSequence(open)); } });
   // An editor reports its own state once loaded; a view of anything else
   // cannot change, so it is clean from the start (docs/specs/dor-tools-suite.md).

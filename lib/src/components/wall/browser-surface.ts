@@ -16,6 +16,7 @@ import { isBrowserViewportSetting, type BrowserViewportSetting } from 'dor-lib-c
 import type { BrowserAutomationProvider } from '../../lib/platform/browser-automation';
 import { isAllowedBinaryFor } from '../../lib/agent-browser-binary';
 import { getPlatformOrNull } from '../../lib/platform';
+import { withoutRehydrateParam } from '@dor-tools/api/osc';
 
 /** A measured Playwright ratio belongs to its native context; only a ratio
  * explicitly requested for this Surface may be replayed on its next open. */
@@ -333,6 +334,14 @@ export function toolBrowserLaunchParams(leafId: string, params: Record<string, u
     launchSession: typeof params.session === 'string' ? params.session : sessionForKey(`tool-${leafId}`),
     launchFallback: 'embed' satisfies LaunchFallback,
   };
+}
+
+/** What a Tool renderer opens for its first load of `url`: `first`, the URL
+ *  serving committed with the state held for the run (`toolFirstLoad`), when
+ *  it is for `url`; else null, and `url` alone. The renderer clears it once
+ *  loaded, so `params.url` and every later load stay bare. */
+export function toolFirstLoadUrl(first: unknown, url: string | undefined): string | null {
+  return typeof first === 'string' && url !== undefined && withoutRehydrateParam(first) === url ? first : null;
 }
 
 /** The target URL a browser surface carries in its params (`dor list`); null

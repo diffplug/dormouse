@@ -16,7 +16,7 @@ import { FOLDER_BODY_LIMIT, FOLDER_CSP, folderViewerPage } from "@dor-tools/suit
 import { imageEditability } from "@dor-tools/suite/image-editability";
 import { IMAGE_CSP, type SizeBound } from "@dor-tools/suite/image-format";
 import { HOST_SAVE_ROUTE, HttpError, mediaType, parseJsonBody, pathSegments, responseHeaders, savePages, type SavePages } from "@dor-tools/scaffold/shared";
-import { openSequence, parseToolSaveReply, stateSequence, toolSaveReply } from "@dor-tools/api/osc";
+import { openSequence, parseToolSaveReply, readDehydrated, REHYDRATE_PARAM, stateSequence, toolSaveReply } from "@dor-tools/api/osc";
 import { toolSaveResult, type ToolSaveRequest, type ToolSaveResult } from "dormouse-lib/lib/platform/tool-types";
 import { instrumentHtml } from "dormouse-lib/host/iframe-proxy-rewrite";
 import { bytesOf, parentOf, type FileData, type VirtualFs } from "./vfs";
@@ -48,7 +48,7 @@ export interface ViewerResponse {
 
 type Viewer = { terminalId: string } & (
   | { kind: "editor"; editor: EditorKind; root: string; routes: ReturnType<typeof editorRoutes>; pages: SavePages }
-  | { kind: "folder"; root: string; view?: unknown }
+  | { kind: "folder"; root: string; view?: unknown; served?: boolean }
   | { kind: "error"; target: string; message: string }
 );
 
@@ -144,6 +144,12 @@ export class PlaygroundViewers {
     const reply = await viewer.pages.request();
     // Through the wire's own reader, so an error is bounded and control-stripped as an HTTP reply's is.
     return toolSaveResult(parseToolSaveReply(toolSaveReply(reply))!);
+  }
+
+  /** A folder viewer's view as its page last reported it, which its run writes as it stops. */
+  folderView(token: string): unknown {
+    const viewer = this.viewers.get(token);
+    return viewer?.kind === "folder" ? viewer.view : undefined;
   }
 
   close(token: string): void {
@@ -260,8 +266,9 @@ export class PlaygroundViewers {
     if (method === "POST") {
       if (route !== "select" && route !== "activate" && route !== "state") throw new HttpError(404);
       const data = await parseJsonBody(mediaType(contentType), FOLDER_BODY_LIMIT, (limit) => bodyBytes(body, limit));
-      // The page's view, kept only to hand back to it after a reload: nothing
-      // here dehydrates it, so it needs none of the Node viewer's path checks.
+      // The page's view, handed back to it after a reload, and its run's payload
+      // as it stops; the page skips a path it no longer lists, as the Node
+      // viewer's restore does.
       if (route === "state") {
         if (data && typeof data === "object" && !Array.isArray(data)) viewer.view = data;
         return json({ ok: true });
@@ -271,7 +278,13 @@ export class PlaygroundViewers {
       this.write(viewer.terminalId, openSequence({ path: this.inside(viewer.root, path), preview: route === "select" }));
       return json({ ok: true, status: "sent" });
     }
-    if (route === "") return html(instrumentHtml(folderViewerPage(viewer.root), this.embedderOrigin));
+    if (route === "") {
+      // The view the host held for this run, from the page's first request alone.
+      const handed = viewer.served ? null : readDehydrated(new URLSearchParams(search).get(REHYDRATE_PARAM));
+      if (handed && typeof handed === "object" && !Array.isArray(handed)) viewer.view = handed;
+      viewer.served = true;
+      return html(instrumentHtml(folderViewerPage(viewer.root), this.embedderOrigin));
+    }
     if (route === "state") return json(viewer.view ?? null);
     if (route !== "list") throw new HttpError(404);
     const dir = this.inside(viewer.root, new URLSearchParams(search).get("dir") ?? "");

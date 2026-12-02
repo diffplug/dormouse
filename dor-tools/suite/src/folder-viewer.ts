@@ -3,7 +3,7 @@ import { lstat, opendir } from 'node:fs/promises';
 import type { IncomingMessage } from 'node:http';
 import { dirname, join, relative, sep } from 'node:path';
 import ignore from 'ignore';
-import { DEHYDRATE_ENV, dehydrateSequence, openSequence, readDehydrated, validToolOpenPath } from '@dor-tools/api/osc';
+import { dehydrateSequence, openSequence, readDehydrated, REHYDRATE_PARAM, validToolOpenPath } from '@dor-tools/api/osc';
 import { byDisplayOrder, FOLDER_BODY_LIMIT, FOLDER_CSP, folderViewerPage } from './folder-viewer-page.js';
 import { viewerAsset } from './viewer-assets.js';
 import { readUpTo } from './editable-file.js';
@@ -110,13 +110,15 @@ export function folderDehydrateSequence(state: FolderViewState): string {
 
 /** One Tool process lists one canonical root, a directory at a time, and never
  * serves file contents, only its page and the shipped tooltip (`assets/`):
- * select and activate hand a path to `open`. Its view
- * starts from `initial` and follows what the page reports. */
+ * select and activate hand a path to `open`. Its view starts from the state
+ * the host handed its page's first request, and follows what the page reports. */
 export async function startFolderViewer(
   input: string,
-  { open, initial = null }: { open: FolderOpen; initial?: FolderViewState | null },
+  { open }: { open: FolderOpen },
 ): Promise<{ port: number; path: string; root: string; viewState(): FolderViewState | null; close(): Promise<void> }> {
-  let view = initial;
+  let view: FolderViewState | null = null;
+  /** Whether the page has been asked for: only its first request carries what the host handed this run. */
+  let served = false;
   const { path: root, stats } = await localRealpath(input);
   if (!stats.isDirectory()) throw new Error('not a directory');
   const page = folderViewerPage(root);
@@ -219,6 +221,8 @@ export async function startFolderViewer(
       } else if (name === 'state') {
         reply(res, 200, JSON.stringify(view), 'application/json');
       } else if (name === '') {
+        if (!served) view = readFolderViewState(readDehydrated(url.searchParams.get(REHYDRATE_PARAM))) ?? view;
+        served = true;
         reply(res, 200, page, 'text/html; charset=utf-8');
       } else if (name === 'list') {
         reply(res, 200, JSON.stringify(await list(url.searchParams.get('dir') ?? '')), 'application/json');
@@ -238,11 +242,11 @@ export async function startFolderViewer(
  * Select and activate write OSC 367 `open` to this Tool's terminal, in the
  * order the page sends them; the host answers nothing, showing a failure in
  * the preview slot. It is safe to stop: on Ctrl+C it writes its view as a
- * `dehydrate` payload, and restores it from `DORMOUSE_DEHYDRATE`. */
+ * `dehydrate` payload, and a rehydrated run reopens as it was from the
+ * `rehydrate` parameter of its page's first request; anything else starts
+ * collapsed. */
 export async function runFolderViewer(dir: string): Promise<string> {
-  // A rehydrated viewer reopens as it was; anything else starts collapsed.
-  const initial = readFolderViewState(readDehydrated(process.env[DEHYDRATE_ENV]));
-  const viewer = await startFolderViewer(dir, { open: oscOpen(text => process.stdout.write(text)), initial });
+  const viewer = await startFolderViewer(dir, { open: oscOpen(text => process.stdout.write(text)) });
   return announceTool(viewer, viewerTitle(viewer.root), {
     dehydrate: () => {
       const view = viewer.viewState();
