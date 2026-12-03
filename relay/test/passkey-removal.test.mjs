@@ -69,7 +69,6 @@ async function enrolled() {
     ...created,
     burrow,
     asks: async (ids, keys) => ask(created.app, burrow.burrowToken, await query(ids, keys)),
-    asksRaw: (passkeys) => ask(created.app, burrow.burrowToken, passkeys),
   };
 }
 
@@ -107,7 +106,7 @@ test('an account file that is absent or will not parse names nothing', async () 
 });
 
 test('only a Burrow token asks, and only a well-formed question', async () => {
-  const { app, stateDir, asksRaw } = await enrolled();
+  const { app, stateDir, burrow } = await enrolled();
   await accountFile(stateDir, 'kept');
 
   const stranger = await ask(app, 'a'.repeat(43), await query(['kept']));
@@ -125,9 +124,9 @@ test('only a Burrow token asks, and only a well-formed question', async () => {
     [{ ...kept, passkeyPublicKeyHash: 'short' }],
     tooMany,
   ]) {
-    assert.deepEqual(await asksRaw(bad), { status: 400, body: { error: MALFORMED_PASSKEY_QUERY_ERROR } });
+    assert.deepEqual(await ask(app, burrow.burrowToken, bad), { status: 400, body: { error: MALFORMED_PASSKEY_QUERY_ERROR } });
   }
-  assert.equal((await asksRaw(tooMany.slice(1))).status, 200);
+  assert.equal((await ask(app, burrow.burrowToken, tooMany.slice(1))).status, 200);
 });
 
 test('the sweep nudges every connected Burrow once a passkey leaves the file, and otherwise stays quiet', async () => {

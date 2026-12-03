@@ -88,14 +88,16 @@ export function createPasskeySync(deps: PasskeySyncDeps): PasskeySync {
   const ask = async (): Promise<boolean> => {
     if (!deps.connected()) return false;
     // Each passkey once, by its id and the key its records were paired with.
-    const passkeys = new Map<string, PasskeyQuery>();
-    for (const { passkeyCredentialId: credentialId, passkeyPublicKeyHash } of deps.activeRecords()) {
-      passkeys.set(JSON.stringify([credentialId, passkeyPublicKeyHash]), { credentialId, passkeyPublicKeyHash });
-    }
-    const asked = [...passkeys.values()];
+    const asked = new Map<string, PasskeyQuery>(
+      deps.activeRecords().map(({ passkeyCredentialId: credentialId, passkeyPublicKeyHash }) => [
+        `${credentialId} ${passkeyPublicKeyHash}`,
+        { credentialId, passkeyPublicKeyHash },
+      ]),
+    );
+    const passkeys = [...asked.values()];
     try {
-      for (let start = 0; start < asked.length; start += MAX_PASSKEY_QUERY_IDS) {
-        const removed = await askRelay(deps, asked.slice(start, start + MAX_PASSKEY_QUERY_IDS));
+      for (let start = 0; start < passkeys.length; start += MAX_PASSKEY_QUERY_IDS) {
+        const removed = await askRelay(deps, passkeys.slice(start, start + MAX_PASSKEY_QUERY_IDS));
         if (removed === 'refused') return false;
         for (const id of removed) {
           if (stopped) return false;

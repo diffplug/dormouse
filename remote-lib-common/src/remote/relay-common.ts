@@ -206,7 +206,7 @@ export function passkeyQuery(body: unknown): PasskeyQuery[] | null {
         isBoundedString(entry?.credentialId, CEREMONY_FIELD_LIMIT) &&
         isExactBase64Url(entry?.passkeyPublicKeyHash, PASSKEY_HASH_LENGTH),
     )
-    ? asked.map(({ credentialId, passkeyPublicKeyHash }: PasskeyQuery) => ({ credentialId, passkeyPublicKeyHash }))
+    ? (asked as PasskeyQuery[])
     : null;
 }
 
