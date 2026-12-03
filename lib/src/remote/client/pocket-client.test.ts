@@ -443,7 +443,7 @@ describe('pairing, end to end', () => {
 // --- Connection -------------------------------------------------------------
 
 describe('connecting, end to end', () => {
-  it('runs IKhfs against the pin, proves presence, and carries protocol-v1 inside', async () => {
+  it('runs IK against the pin, proves presence, and carries protocol-v1 inside', async () => {
     const harness = await makeE2eHarness();
     await harness.pairAndApprove(await harness.mintInvitation());
 

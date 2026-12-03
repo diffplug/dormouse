@@ -162,7 +162,7 @@ test('both handshake messages match the pinned vector byte for byte', async () =
 
   const read1 = await responder.readMessage(unhex(VECTOR.messages[0].ciphertext));
   assert.equal(hex(read1), VECTOR.messages[0].payload);
-  // IKhfs authenticates the initiator's static key inside message 1.
+  // IK authenticates the initiator's static key inside message 1.
   assert.equal(hex(responder.remoteStaticPublicKey), hex(keys.initStatic.publicKey));
 
   const message2 = await responder.writeMessage(unhex(VECTOR.messages[1].payload));
@@ -376,7 +376,7 @@ test('a mismatched prologue fails the handshake', async () => {
 });
 
 test('an initiator pointed at the wrong static key fails the handshake', async () => {
-  // IKhfs's whole point: the initiator commits to `rs` before speaking, so a
+  // IK's whole point: the initiator commits to `rs` before speaking, so a
   // substituted Burrow static never decrypts.
   const wrong = await generateNoiseKeyPair();
   const initiator = await newInitiator({ remoteStaticPublicKey: wrong.publicKey });

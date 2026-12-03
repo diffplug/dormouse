@@ -37,7 +37,7 @@ import {
   writeUint32BE,
 } from '../dist/index.js';
 
-/** A completed IKhfs handshake, wrapped both ends in transport sessions. */
+/** A completed IK handshake, wrapped both ends in transport sessions. */
 async function established({ prologue = e2eConnectionPrologue('h', 'c') } = {}) {
   const burrowStatic = await generateNoiseKeyPair();
   const clientStatic = await generateNoiseKeyPair();

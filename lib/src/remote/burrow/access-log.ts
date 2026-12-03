@@ -49,7 +49,7 @@ export interface AccessLogEntry {
   event: AccessEvent;
   /** The device's label as this Burrow mapped it: a member of a closed set, never text the phone chose. */
   device: string;
-  /** {@link deviceIdFor} of the IKhfs-authenticated Client static; absent for a one-time phone. */
+  /** {@link deviceIdFor} of the IK-authenticated Client static; absent for a one-time phone. */
   deviceId?: string;
   /** Which carrier a session ended on: `direct` once it switched, else `relayed`. */
   path?: 'relayed' | 'direct';

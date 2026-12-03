@@ -259,7 +259,7 @@ interface PendingConnectionSession {
  */
 interface EstablishedSession {
   readonly connectionId: string;
-  /** The IKhfs-authenticated Client static — what the session cap is keyed on. */
+  /** The IK-authenticated Client static — what the session cap is keyed on. */
   readonly clientStaticPublicKey: string;
   readonly e2e: EstablishedE2eSession;
   /** The record's label, mapped, for the access log's `ended`. */
@@ -452,7 +452,7 @@ export class BurrowRuntime {
    *
    * **The one-use responder key lives only here.** It never reaches the Relay,
    * the webview, or the state file: the QR carries its *public* half to a phone
-   * camera and no further, and completing IKhfs against it is what proves the
+   * camera and no further, and completing IK against it is what proves the
    * scanning phone is talking to the machine whose screen it photographed
    * (`docs/specs/remote-security-model.md` → Pairing).
    *
@@ -1398,7 +1398,7 @@ export class BurrowRuntime {
       if (payload.length !== 0) throw new NoiseError('pairing message 1 carries a payload');
       message2 = await handshake.writeMessage();
       const remoteStatic = handshake.remoteStaticPublicKey;
-      if (!remoteStatic) throw new NoiseError('IKhfs did not authenticate a Client static');
+      if (!remoteStatic) throw new NoiseError('IK did not authenticate a Client static');
       clientStaticPublicKey = toBase64Url(remoteStatic);
       session = new NoiseTransportSession(handshake.session);
       handshakeHash = toBase64Url(session.handshakeHash);
@@ -1748,7 +1748,7 @@ export class BurrowRuntime {
       const payload = await handshake.readMessage(fromBase64Url(frame.ct));
       if (payload.length !== 0) throw new NoiseError('connection message 1 carries a payload');
       const remoteStatic = handshake.remoteStaticPublicKey;
-      if (!remoteStatic) throw new NoiseError('IKhfs did not authenticate a Client static');
+      if (!remoteStatic) throw new NoiseError('IK did not authenticate a Client static');
       clientStaticPublicKey = toBase64Url(remoteStatic);
       // Issued only once message 1 has decrypted: minting one per *attempted*
       // `init` would let a relay grow the issuer with frames that never

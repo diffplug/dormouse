@@ -28,7 +28,7 @@ export interface BurrowAclRecord {
   readonly passkeyPublicKeyHash: string;
   /**
    * Base64url raw 32-byte X25519 public key — the Client's per-Burrow static, and
-   * the browser half of the ACL identity. IKhfs authenticates it during the
+   * the browser half of the ACL identity. IK authenticates it during the
    * handshake, so a connection cannot claim one it does not hold the private
    * half of.
    */

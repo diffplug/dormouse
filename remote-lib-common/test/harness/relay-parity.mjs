@@ -309,7 +309,7 @@ export const e2eCases = [
     const opens = [];
     burrow.on('e2e-open', (ev) => opens.push(ev));
     await establish(fixture);
-    // The connection handshake: both sides agree on the transcript, and IKhfs
+    // The connection handshake: both sides agree on the transcript, and IK
     // authenticated the Client's static — the key the ACL conjunction matched.
     const entry = opens.at(-1);
     assert.deepEqual(entry.session.handshakeHash, client.session.handshakeHash);

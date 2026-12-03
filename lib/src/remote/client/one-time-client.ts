@@ -284,7 +284,7 @@ export class OneTimeClient implements RemoteAdapterClient {
   }
 
   /**
-   * IKhfs against the link's one-use key, with a static minted here for this
+   * IK against the link's one-use key, with a static minted here for this
    * handshake alone. **The socket opens only after message 1 exists**, so a
    * browser that cannot run the suite spends nothing.
    */
