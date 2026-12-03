@@ -340,9 +340,7 @@ describe('OneTimeRuntime: the handshake', () => {
     expect(burrowSent('response')).toHaveLength(1);
   });
 
-  // Until the IK sunset every Client sends IK and a Burrow accepts either
-  // suite, by message 1's length (docs/specs/remote-security-model.md -> Noise suite).
-  for (const suite of [NOISE_IK_PROTOCOL_NAME, NOISE_IKHFS_PROTOCOL_NAME]) {
+  for (const suite of [NOISE_IK_PROTOCOL_NAME, NOISE_IKHFS_PROTOCOL_NAME] as const) {
     it(`completes a phone that sends ${suite}, through to the outcome`, async () => {
       makeRuntime();
       const link = await openLink();

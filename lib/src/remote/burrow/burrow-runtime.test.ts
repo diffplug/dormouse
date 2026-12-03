@@ -821,9 +821,7 @@ describe('BurrowRuntime end-to-end ceremonies', () => {
     expect(JSON.parse(utf8Decode(receipt.messages[0]!))).toEqual({ requestId: 'r1', ok: true });
   });
 
-  // Until the IK sunset every Client sends IK and a Burrow accepts either
-  // suite, by message 1's length (docs/specs/remote-security-model.md -> Noise suite).
-  for (const suite of [NOISE_IK_PROTOCOL_NAME, NOISE_IKHFS_PROTOCOL_NAME]) {
+  for (const suite of [NOISE_IK_PROTOCOL_NAME, NOISE_IKHFS_PROTOCOL_NAME] as const) {
     it(`pairs and connects a Client that sends ${suite}`, async () => {
       makeBurrow();
       const authenticator = await newAuthenticator();

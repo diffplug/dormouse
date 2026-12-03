@@ -111,10 +111,13 @@ const IK_OVERHEAD = {
   1: NOISE_KEY_LENGTH + SEALED_KEY_LENGTH + NOISE_TAG_LENGTH,
   2: NOISE_KEY_LENGTH + NOISE_TAG_LENGTH,
 } as const;
-const IKHFS_OVERHEAD = {
-  1: IK_OVERHEAD[1] + SEALED_KEM_KEY_LENGTH,
-  2: IK_OVERHEAD[2] + SEALED_KEM_CIPHERTEXT_LENGTH,
-} as const;
+const OVERHEAD: Readonly<Record<NoiseSuite, Readonly<Record<1 | 2, number>>>> = {
+  [NOISE_IK_PROTOCOL_NAME]: IK_OVERHEAD,
+  [NOISE_IKHFS_PROTOCOL_NAME]: {
+    1: IK_OVERHEAD[1] + SEALED_KEM_KEY_LENGTH,
+    2: IK_OVERHEAD[2] + SEALED_KEM_CIPHERTEXT_LENGTH,
+  },
+};
 
 /**
  * The suite of a message 1 a responder was not told to expect: by its length
@@ -124,9 +127,9 @@ const IKHFS_OVERHEAD = {
  * the other: the suite is in the transcript, so the first tag fails.
  */
 function suiteOfMessage1(length: number): NoiseSuite {
-  if (length === IK_OVERHEAD[1]) return NOISE_IK_PROTOCOL_NAME;
-  if (length === IKHFS_OVERHEAD[1]) return NOISE_IKHFS_PROTOCOL_NAME;
-  throw new NoiseError('handshake message 1 is no suite this responder accepts');
+  const suite = (Object.keys(OVERHEAD) as NoiseSuite[]).find((name) => OVERHEAD[name][1] === length);
+  if (suite === undefined) throw new NoiseError('handshake message 1 is no suite this responder accepts');
+  return suite;
 }
 
 /** `2^64 - 1` is reserved by the Noise spec: reaching it exhausts the counter. */
@@ -647,11 +650,6 @@ export class NoiseHandshake {
     this.#symmetric = symmetric;
   }
 
-  /** The suite this handshake runs: undefined only on a responder that has not read message 1. */
-  get suite(): NoiseSuite | undefined {
-    return this.#suite;
-  }
-
   /** Whether both messages have been processed and `session` is available. */
   get isComplete(): boolean {
     return this.#session !== undefined;
@@ -730,18 +728,18 @@ export class NoiseHandshake {
   }
 
   #overhead(message: 1 | 2): number {
-    return (this.#hfs ? IKHFS_OVERHEAD : IK_OVERHEAD)[message];
+    return OVERHEAD[this.#suite!][message];
   }
 
-  /** Both ends of one handshake message's length contract. */
-  #requireLength(length: number, message: 1 | 2): void {
+  /** A message read: at least its overhead, and within Noise's cap. */
+  #requireReadLength(length: number, message: 1 | 2): void {
     if (length < this.#overhead(message)) throw new NoiseError(`handshake message ${message} is too short`);
     requireMaxMessageLength(length);
   }
 
   /** `-> e, es, [e1,] s, ss` */
   async #writeMessage1(payload: Uint8Array): Promise<Uint8Array> {
-    this.#requireLength(this.#overhead(1) + payload.length, 1);
+    requireMaxMessageLength(this.#overhead(1) + payload.length);
     const symmetric = this.#symmetric!;
     const ephemeral = await this.#useEphemeral();
     await symmetric.mixHash(ephemeral.publicKey);
@@ -762,7 +760,7 @@ export class NoiseHandshake {
   /** `-> e, es, [e1,] s, ss` */
   async #readMessage1(message: Uint8Array): Promise<Uint8Array> {
     if (this.#suite === undefined) await this.#begin(suiteOfMessage1(message.length));
-    this.#requireLength(message.length, 1);
+    this.#requireReadLength(message.length, 1);
     const symmetric = this.#symmetric!;
     const remoteEphemeral = copyKey(message, 0);
     this.#remoteEphemeral = remoteEphemeral;
@@ -788,7 +786,7 @@ export class NoiseHandshake {
 
   /** `<- e, ee, [ekem1,] se` */
   async #writeMessage2(payload: Uint8Array): Promise<Uint8Array> {
-    this.#requireLength(this.#overhead(2) + payload.length, 2);
+    requireMaxMessageLength(this.#overhead(2) + payload.length);
     const symmetric = this.#symmetric!;
     const ephemeral = await this.#useEphemeral();
     await symmetric.mixHash(ephemeral.publicKey);
@@ -807,7 +805,7 @@ export class NoiseHandshake {
 
   /** `<- e, ee, [ekem1,] se` */
   async #readMessage2(message: Uint8Array): Promise<Uint8Array> {
-    this.#requireLength(message.length, 2);
+    this.#requireReadLength(message.length, 2);
     const symmetric = this.#symmetric!;
     const remoteEphemeral = copyKey(message, 0);
     await symmetric.mixHash(remoteEphemeral);

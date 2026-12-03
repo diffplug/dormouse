@@ -371,7 +371,8 @@ export const RULES = [
     // above, for the one name it leaves out.
     pattern: /(?:^|[{,;(<])[ \t]*(?:readonly[ \t]+)?suite[ \t]*\??[ \t]*:/gm,
     count: 1,
-    violationFile: 'remote-lib-common/src/security/noise-transport.ts',
+    // In `noise.ts`, which the next rule allows, so only this count catches it.
+    violationFile: 'remote-lib-common/src/security/noise.ts',
     violation: '\nexport function selftest(suite: string) {}\n',
   },
   {

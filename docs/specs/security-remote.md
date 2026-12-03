@@ -23,7 +23,7 @@ Pocket lets a phone attach to a terminal on the user's laptop, so the pairing st
 
 **Five layers, none sufficient alone** (`docs/specs/remote-security-model.md` -> "Trust Model").
 
-**There is exactly one channel, in two suites until the IK sunset, and no other path.** Noise IK (`Noise_IK_25519_ChaChaPoly_SHA256`) and its hybrid (`Noise_IKhfs_25519+MLKEM768_ChaChaPoly_SHA256`) carry both ceremonies, protocol-v1, and the terminal stream: every Client sends IK, and a Burrow accepts either by message 1's length (`docs/specs/remote-security-model.md` -> "Noise suite"). There is no negotiation, no cipher or pattern selector but a `suite` option no production caller passes, no plaintext relay route, and no reader for any of the pre-cutover frames.
+**There is exactly one channel, in two suites until the IK sunset, and no other path.** Noise IK (`Noise_IK_25519_ChaChaPoly_SHA256`) and its hybrid (`Noise_IKhfs_25519+MLKEM768_ChaChaPoly_SHA256`) carry both ceremonies, protocol-v1, and the terminal stream (`docs/specs/remote-security-model.md` -> "Noise suite"). There is no negotiation, no cipher or pattern selector but a `suite` option no production caller passes, no plaintext relay route, and no reader for any of the pre-cutover frames.
 
 The setup-password and `burrowToken` rows describe the self-host Relay's passkey account; Hosted login is `docs/specs/security-hosted.md` -> "Account boundary".
 

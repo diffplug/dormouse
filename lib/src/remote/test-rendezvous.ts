@@ -466,7 +466,7 @@ export async function joinOneTimeRoom(
 ): Promise<TestOneTimePhone> {
   const socket = rendezvous.createClientSocket(rendezvous.clientUrl(link.roomId));
   await flushUntil(() => (socket.readyState === 1 ? true : undefined));
-  const handshake = await oneTimeInitiator(link, undefined, suite);
+  const handshake = await oneTimeInitiator(link, oneTimeLinkPrologue(link), suite);
   socket.send(oneTimeFrameText('init', await handshake.writeMessage()));
   const response = await flushUntil(() => socket.frames().find((f) => f.step === 'response'));
   await handshake.readMessage(fromBase64Url(response.ct as string));
