@@ -14,6 +14,8 @@ import { SCAN_REJECTED_MESSAGE } from '../remote/pocket-app/ScanInvitation';
 import { SCAN_LABEL, SETUP_BUTTON } from '../remote/setup-copy';
 import { ITERM2_COMPAT_VERSION } from './terminal-protocol';
 import { OPEN_PORT_TIMEOUT_MS, OPEN_PORT_TIMEOUT_PER_ID_MS, openPortRequestTimeoutMs, TERMINAL_CONTEXT_CHILD_TIMEOUT_MS } from './platform/types';
+import { TOOL_SAVE_BRIDGE_TIMEOUT_MS } from './platform/tool-types';
+import { BROWSER_REQUEST_TIMEOUT_MS } from 'dor-lib-common/browser-providers';
 import { DEFAULT_RECOVERY_WAIT_MS } from '../host/recovery-capture';
 import { RESUME_TOKEN_RE } from '../host/program-resume';
 
@@ -354,5 +356,23 @@ describe('port request deadline derivation mirrors', () => {
         return product * value;
       }, 1), 0);
     expect(openPortRequestTimeoutMs(count)).toBe(rustBudget);
+  });
+});
+
+/** A `const NAME: Duration = Duration::from_secs(N)` in the Tauri backend, in milliseconds. */
+const rustDurationSecsMs = (name: string) =>
+  Number(extract(rsSrc, rs, new RegExp(`^const ${name}: Duration = Duration::from_secs\\((\\d+)\\);$`, 'm'))) * 1000;
+
+// The Tauri command must wait as long as the webview's transport, or it gives
+// up before the host's own timeout answer arrives.
+describe('browser request timeout mirrors', () => {
+  it('matches the Rust browser_request wait in standalone/src-tauri/src/lib.rs', () => {
+    expect(rustDurationSecsMs('BROWSER_REQUEST_TIMEOUT')).toBe(BROWSER_REQUEST_TIMEOUT_MS);
+  });
+});
+
+describe('tool save bridge timeout mirrors', () => {
+  it('matches the Rust tool_save wait: one port request plus TOOL_SAVE_EXCHANGE_AND_IPC', () => {
+    expect(openPortRequestTimeoutMs(1) + rustDurationSecsMs('TOOL_SAVE_EXCHANGE_AND_IPC')).toBe(TOOL_SAVE_BRIDGE_TIMEOUT_MS);
   });
 });
