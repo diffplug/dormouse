@@ -431,8 +431,8 @@ export type ConnectResult =
       readonly burrowLabel: string;
       /**
        * The session runs Noise IK with a Burrow not known to answer the hybrid
-       * suite, so it is not post-quantum: the phone warns. False for one that
-       * said so in this very outcome, whose next connection is hybrid.
+       * suite. False for one that said so in this very outcome, whose next
+       * connection is hybrid.
        */
       readonly classical: boolean;
     }
@@ -930,10 +930,12 @@ export class PocketClient {
     const deadline = this.#now() + DEFAULT_PAIRING_TTL_MS;
     const { burrowId, inviteId } = invitation;
     const route = { kind: 'pairing', id: inviteId, burrowId } as const;
+    const [known, clientStatic] = await Promise.all([
+      linkAcceptsHybrid(invitation.version) ? null : this.#knownBurrows.getSummary(burrowId),
+      this.#knownBurrows.generateKey(burrowId),
+    ]);
     // Once known, never forgotten: a re-pair from an older code keeps the flag.
-    const acceptsHybrid =
-      linkAcceptsHybrid(invitation.version) || (await this.#knownBurrows.getSummary(burrowId))?.acceptsHybrid === true;
-    const clientStatic = await this.#knownBurrows.generateKey(burrowId);
+    const acceptsHybrid = linkAcceptsHybrid(invitation.version) || known?.acceptsHybrid === true;
     const handshake = await createClientHandshake({
       prologue: pairingInvitationPrologue(invitation),
       staticKeyPair: clientStatic,
@@ -1026,7 +1028,7 @@ export class PocketClient {
         deliveryId: outcome.deliveryId,
         approvedAt: this.#now(),
       },
-      ...(acceptsHybrid || existing?.acceptsHybrid === true ? { acceptsHybrid: true as const } : {}),
+      ...(acceptsHybrid ? { acceptsHybrid: true as const } : {}),
     };
     await this.#knownBurrows.put(record);
     return { ok: true, record };

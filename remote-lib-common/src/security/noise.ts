@@ -907,7 +907,7 @@ function requireMaxMessageLength(length: number): void {
   }
 }
 
-/** Start an initiator: it holds `rs` up front and writes message 1 in {@link NOISE_INITIATOR_SUITE}. */
+/** Start an initiator: it holds `rs` up front and writes message 1 in `suite`, or {@link NOISE_INITIATOR_SUITE}. */
 export async function createNoiseInitiator(
   options: NoiseInitiatorOptions,
 ): Promise<NoiseHandshake> {

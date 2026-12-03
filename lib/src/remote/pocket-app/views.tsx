@@ -181,18 +181,18 @@ export function transportTitle({ path, cause }: TransportView): string {
 
 /**
  * Shown for as long as a session runs Noise IK with a computer not known to
- * answer the hybrid suite. Placeholder copy, kept to this one constant.
+ * answer the hybrid suite (`ConnectResult.classical`), and only then.
  */
 export const CLASSICAL_SESSION_NOTICE =
   'This connection is not post-quantum encrypted. Update Dormouse on your computer to a version newer '
   + 'than 2.1.0. Older versions stop connecting after January 1, 2027.';
 
 /** What heads the Sessions screen: this connection, and how to leave it. */
-export function ConnectionHeader({ title, transport, classical = false, leading, trailing }: {
+export function ConnectionHeader({ title, transport, classical, leading, trailing }: {
   title: string;
   transport: TransportView;
-  /** The session is not post-quantum: {@link CLASSICAL_SESSION_NOTICE} stays up under the header. */
-  classical?: boolean;
+  /** Keeps {@link CLASSICAL_SESSION_NOTICE} up under the header. */
+  classical: boolean;
   leading?: React.ReactNode;
   trailing?: React.ReactNode;
 }): React.ReactElement {

@@ -195,8 +195,7 @@ export const WorkspaceSessions: Story = {
   },
 };
 
-// A session with a computer not known to answer the hybrid suite, which
-// keeps the notice under the Sessions screen's header while it runs.
+// A classical session: the notice under the Sessions screen's header.
 export const ClassicalSessionNotice: Story = {
   args: { classical: true },
   play: async ({ canvasElement }) => {

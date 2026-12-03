@@ -946,7 +946,7 @@ export function ConnectedView({
   burrow,
   adapter,
   transport = RELAYED_TRANSPORT,
-  classical = false,
+  classical,
   onLeave,
   onError,
   browsers,
@@ -955,8 +955,8 @@ export function ConnectedView({
   adapter: RemotePtyAdapter;
   /** Which path carries the session, and why; see {@link ConnectionHeader}. */
   transport?: TransportView;
-  /** Whether the session is not post-quantum; see {@link ConnectionHeader}. */
-  classical?: boolean;
+  /** See {@link ConnectionHeader}. */
+  classical: boolean;
   onLeave: () => void;
   onError?: (error: unknown) => void;
   /** Where this phone frames pages. */

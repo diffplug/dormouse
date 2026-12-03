@@ -151,7 +151,7 @@ type Phase =
       readonly burrowLabel: string;
       readonly adapter: RemotePtyAdapter;
       readonly session: FrameSession;
-      /** The link's computer is not known to answer the hybrid suite, so the session is not post-quantum. */
+      /** The link's `v` names a computer that answers only IK: see `ConnectResult.classical`. */
       readonly classical: boolean;
     }
   /** Terminal: fixed copy, and no way back but a new link. */

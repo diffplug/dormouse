@@ -333,7 +333,7 @@ export class FakeClient extends EventEmitter {
       // A changed static under an existing pin is a terminal security error on
       // the real Client; here it is simply the pin this Client now holds.
       this.pin = outcome.burrowStaticPublicKey;
-      if (linkAcceptsHybrid(invitation.version)) this.acceptsHybrid = true;
+      if (suite === NOISE_IKHFS_PROTOCOL_NAME) this.acceptsHybrid = true;
       this.knownBurrow = {
         burrowId: invitation.burrowId,
         deliveryId: outcome.deliveryId,
