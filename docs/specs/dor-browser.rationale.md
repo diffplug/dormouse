@@ -64,6 +64,8 @@ Viewport preparation with agent-browser 0.27.0 (Windows, 2026-10-21): dropping `
 
 **What parking is worth.** Lath leaves stay mounted, so a background window would otherwise retain every pane's ~20Hz stream and its crisp captures. The ~1s debounce rides through transient visibility flips and StrictMode remounts without rebuilding the connection.
 
+**Why every agent-browser spawn turns the idle exit off.** Unset meant no timeout until agent-browser 0.33.1, which made it a one-hour exit for a headless browser, reset only by commands and input: a connected viewer does not count (read in 0.45.0's source). Parking sends the last command (`screencast_stop`), so a parked pane's browser went an hour later and its next unpark read "ended": measured with 0.45.0 on macOS (2026-12-01), panes parked at 18:28:43 and 20:19:45 lost Chrome at 19:28:43 and 21:19:45. Any CLI call can start the daemon or change its timeout, so both callers send it on every call. The variable outranks a config file's `idleTimeout`, and `--idle-timeout` outranks the variable; `0` is no timeout in releases on both sides of 0.33.1 (0.24.1, 0.31.1, 0.33.0 and 0.45.0 source).
+
 **Why hover and wheel ignore selection.** They go to whatever is under the pointer, so no other pane can lose them; gating them on selection in passthrough only left a browser beside the terminal being typed in unscrollable and blind to hover, where a terminal's xterm scrolls and reports hover in any pane.
 
 **Why a leave is a move to (-1, -1).** CDP's `Input.dispatchMouseEvent` has no leave type; a `mouseMoved` past the viewport's top-left corner fires `mouseleave` on the hovered element and the document (measured through Playwright 1.63's CDP and agent-browser 0.31.1's stream, 2026-10).

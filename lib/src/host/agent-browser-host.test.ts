@@ -470,7 +470,7 @@ describe('agent-browser host daemon stop', () => {
   it('bounds the CLI a close runs, which a hung daemon would otherwise hold forever', async () => {
     enqueueSpawnResults([{}]);
     await ab(makeHost(), { op: 'close' }, { session });
-    expect(spawnMock).toHaveBeenCalledExactlyOnceWith('/test/bin/agent-browser', ['--session', session, 'close'], { cwd: neutralBrowserCwd(), timeoutMs: 10_000 });
+    expect(spawnMock).toHaveBeenCalledExactlyOnceWith('/test/bin/agent-browser', ['--session', session, 'close'], { cwd: neutralBrowserCwd(), env: expect.any(Object), timeoutMs: 10_000 });
   });
 
   it('terminates a daemon its state files prove live before relaunching it in the other mode', async () => {
@@ -489,7 +489,7 @@ describe('agent-browser host daemon stop', () => {
       await exited;
       // The port read that ends the launch is bounded by the launch's deadline.
       const status = spawnMock.mock.calls.find(([, args]) => (args as string[]).includes('stream'))!;
-      expect(status[2]).toEqual({ cwd: neutralBrowserCwd(), timeoutMs: expect.any(Number) });
+      expect(status[2]).toEqual({ cwd: neutralBrowserCwd(), env: expect.any(Object), timeoutMs: expect.any(Number) });
       expect(status[2].timeoutMs).toBeGreaterThan(0);
       expect(status[2].timeoutMs).toBeLessThanOrEqual(40_000);
       await host.close();
@@ -512,12 +512,12 @@ describe('agent-browser host launch directory', () => {
     const openCalls = () => spawnMock.mock.calls.filter(([, args]) => (args as string[]).includes('open'));
     mockSpawnByCommand({ open: () => ({ code: 1, stderr: 'boom' }), close: () => ({}) });
     await ab(host, { op: 'launch', url: 'http://localhost:5173/', headed: false }, { cwd: project });
-    expect(openCalls()[0][2]).toEqual({ cwd: project });
+    expect(openCalls()[0][2]).toEqual({ cwd: project, env: expect.any(Object) });
 
     await fsp.rm(project, { recursive: true });
     spawnMock.mockClear();
     await ab(host, { op: 'launch', url: 'http://localhost:5173/', headed: false }, { cwd: project });
-    expect(openCalls()[0][2]).toEqual({ cwd: neutralBrowserCwd() });
+    expect(openCalls()[0][2]).toEqual({ cwd: neutralBrowserCwd(), env: expect.any(Object) });
   });
 
   it('runs in the neutral directory, never the host\'s own, when no binding names a project', async () => {
@@ -1155,7 +1155,7 @@ describe('agent-browser host viewer', () => {
     ]);
     expect(viewer.frames).toEqual([]);
     // Bounded like every call a viewer makes.
-    expect(cdpVerbs()).toEqual([[['get', 'cdp-url'], { cwd: neutralBrowserCwd(), timeoutMs: 10_000 }]]);
+    expect(cdpVerbs()).toEqual([[['get', 'cdp-url'], { cwd: neutralBrowserCwd(), env: expect.any(Object), timeoutMs: 10_000 }]]);
   });
 
   it('reports a headed window gone once its browser has no page but DevTools, asking the browser nothing', async () => {
@@ -1169,7 +1169,7 @@ describe('agent-browser host viewer', () => {
     expect(await viewer.closed).toBe(1000);
     expect(viewer.states.at(-1)).toEqual({ type: 'status', connected: false, screencasting: false });
     // Any CLI verb would open a blank window in it.
-    expect(cdpVerbs()).toEqual([[['get', 'cdp-url'], { cwd: neutralBrowserCwd(), timeoutMs: 10_000 }]]);
+    expect(cdpVerbs()).toEqual([[['get', 'cdp-url'], { cwd: neutralBrowserCwd(), env: expect.any(Object), timeoutMs: 10_000 }]]);
   });
 
   it('never reads a tab closed and replaced as the window closing', async () => {
@@ -1219,7 +1219,7 @@ describe('agent-browser host viewer', () => {
       await vi.waitFor(() => expect(viewer.states).toContainEqual({ type: 'page', url: 'https://one.example/', title: 'one' }));
       viewer.socket.close();
     }
-    expect(cdpVerbs()).toEqual([[['get', 'cdp-url'], { cwd: neutralBrowserCwd(), timeoutMs: 10_000 }]]);
+    expect(cdpVerbs()).toEqual([[['get', 'cdp-url'], { cwd: neutralBrowserCwd(), env: expect.any(Object), timeoutMs: 10_000 }]]);
   });
 
   it('ends a viewer whose stream accepts but never answers the upgrade, closing its connection', async () => {
@@ -1286,7 +1286,7 @@ describe('agent-browser host captures', () => {
     expect(binary).toBe(b.binaryPath);
     expect(args).toEqual(['--session', b.session, 'screenshot', file, '--screenshot-format', 'jpeg', '--screenshot-quality', '85']);
     // Past the CLI's 25s action timeout, so a wedged capture cannot pin its slot.
-    expect(options).toEqual({ cwd: neutralBrowserCwd(), timeoutMs: 30_000 });
+    expect(options).toEqual({ cwd: neutralBrowserCwd(), env: expect.any(Object), timeoutMs: 30_000 });
     expect(file).not.toContain(b.session);
     expect(existsSync(file)).toBe(false);
     const dir = dirname(file);
@@ -1413,7 +1413,7 @@ describe('agent-browser host requests', () => {
       spawnMock.mockReset();
       enqueueSpawnResults([{}]);
       expect(await ab(host, op, session)).toEqual({ ok: true });
-      expect(spawnMock.mock.calls[0][2]).toEqual({ cwd: neutralBrowserCwd(), timeoutMs: 30_000 });
+      expect(spawnMock.mock.calls[0][2]).toEqual({ cwd: neutralBrowserCwd(), env: expect.any(Object), timeoutMs: 30_000 });
     }
   });
 
@@ -1543,11 +1543,26 @@ describe('agent-browser shell environment', () => {
       expect(await provider.find(binding)).toEqual({ stream: port });
       enqueueSpawnResults([{}]);
       await provider.act(binding, { op: 'history', dir: 'reload' });
-      expect(spawnMock.mock.calls[0][2]).toEqual({ cwd: neutralBrowserCwd(), env, timeoutMs: 30_000 });
+      expect(spawnMock.mock.calls[0][2]).toEqual({ cwd: neutralBrowserCwd(), env: { ...env, AGENT_BROWSER_IDLE_TIMEOUT_MS: '0' }, timeoutMs: 30_000 });
     } finally {
       await closeServer(server);
       await fsp.rm(dir, { recursive: true, force: true });
     }
+  });
+
+  // With no binding environment a spawn runs under the host's own.
+  it.each([
+    ['unset', undefined, '0'],
+    ['empty', '', '0'],
+    ['the user\'s own', '60000', '60000'],
+  ])('never lets a browser exit for idling unless the user asked: %s', async (_what, set, given) => {
+    vi.stubEnv('AGENT_BROWSER_IDLE_TIMEOUT_MS', set);
+    onTestFinished(() => { vi.unstubAllEnvs(); });
+    enqueueSpawnResults([{}]);
+    await createAgentBrowserProvider().open({ session: 'idle' }, 'http://localhost:5173/', false);
+    const { env } = spawnMock.mock.calls[0][2];
+    expect(env.AGENT_BROWSER_IDLE_TIMEOUT_MS).toBe(given);
+    expect(env.AGENT_BROWSER_SOCKET_DIR).toBe(process.env.AGENT_BROWSER_SOCKET_DIR);
   });
 
   // The CLI's own order: the override, then `$XDG_RUNTIME_DIR/agent-browser`,
