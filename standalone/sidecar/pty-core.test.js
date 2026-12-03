@@ -3008,3 +3008,35 @@ test('disconnect cancels only its own remaining batch, including a cancellation 
   await assert.rejects(mgr.sendInput('pane-1', [{ kind: 'text', data: 'never' }], 'before'), /cancelled before/);
   assert.equal(writes.includes('never'), false);
 });
+
+test('resolveSpawnConfig hands the spawn\'s shell nonce to an integrated shell alone, never an inherited one', () => {
+  const NONCE = 'n0nce_of-twenty-two-chars';
+  const runtime = (shell, extra = {}) => ({
+    platform: 'linux',
+    env: { SHELL: shell, HOME: '/home/tester', DORMOUSE_SHELL_INTEGRATION_DIR: '/opt/dormouse/shell-integration', DORMOUSE_SHELL_NONCE: 'inherited_from-a-parent-pane', ...extra },
+    osModule: { homedir: () => '/home/tester', tmpdir: () => '/tmp/fallback' },
+    fsModule: integrationFsModule,
+  });
+  for (const shell of ['/bin/zsh', '/bin/bash', '/usr/bin/pwsh']) {
+    assert.equal(resolveSpawnConfig({ shellNonce: NONCE }, runtime(shell)).env.DORMOUSE_SHELL_NONCE, NONCE, shell);
+    assert.equal(resolveSpawnConfig(undefined, runtime(shell)).env.DORMOUSE_SHELL_NONCE, undefined, shell);
+  }
+  // A shell Dormouse does not integrate signs nothing; nor does a malformed nonce reach a script.
+  assert.equal(resolveSpawnConfig({ shellNonce: NONCE }, runtime('/usr/bin/fish')).env.DORMOUSE_SHELL_NONCE, undefined);
+  assert.equal(resolveSpawnConfig({ shellNonce: 'a b$(x)' }, runtime('/bin/bash')).env.DORMOUSE_SHELL_NONCE, undefined);
+});
+
+test('resolveSpawnConfig carries the shell nonce through the WSL detector to bash alone', () => {
+  const config = resolveSpawnConfig(
+    { shell: 'C:\\Windows\\System32\\wsl.exe', args: ['-d', 'Ubuntu'], shellNonce: 'n0nce_of-twenty-two-chars' },
+    {
+      platform: 'win32',
+      env: { USERPROFILE: 'C:\\Users\\tester', DORMOUSE_SHELL_INTEGRATION_DIR: 'C:\\Dormouse\\shell-integration' },
+      osModule: { homedir: () => 'C:\\Users\\tester', tmpdir: () => 'C:\\Temp' },
+      fsModule: integrationFsModule,
+    },
+  );
+  const detector = config.shellArgs.at(-1);
+  assert.match(detector, /\*\) export DORMOUSE_SHELL_NONCE=n0nce_of-twenty-two-chars; exec bash --init-file /);
+  assert.equal(config.env.DORMOUSE_SHELL_NONCE, undefined);
+});

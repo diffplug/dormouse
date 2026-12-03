@@ -143,7 +143,7 @@ export class VSCodeAdapter implements PlatformAdapter {
       } else if (msg.type === 'pty:replay') {
         // The replay report filter catches the reply a declined colour query
         // provokes — a backstop, not the contract.
-        const data = parseReplay(msg.id, msg.data);
+        const data = parseReplay(msg.id, msg.data, msg.shellNonce);
         for (const handler of this.replayHandlers) {
           handler({ id: msg.id, data });
         }

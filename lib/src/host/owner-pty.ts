@@ -31,6 +31,8 @@ export interface OwnerPtyStreamOptions {
   colorProvider: TerminalColorProvider;
   /** This machine's hostname (`ProcessedPtyStreamOptions.localHost`). */
   localHost?: string;
+  /** The nonce the host issued this generation's shell (`ProcessedPtyStreamOptions.shellNonce`). */
+  shellNonce?: string;
   /** The Tool announcements, state, admitted `open` requests and command-start
    *  resets of one parse, in stream order, for the renderer that holds the Tool
    *  stores. */
@@ -74,6 +76,7 @@ export function createOwnerPtyStream(id: string, options: OwnerPtyStreamOptions)
   const stream = createProcessedPtyStream({
     colorProvider: options.colorProvider,
     localHost: options.localHost,
+    shellNonce: options.shellNonce,
     onEvents(events) {
       const semanticEvents = applyTerminalEvents(options.alerts, id, events);
       const toolEvents = collectTerminalToolEvents(launch.admit(events));

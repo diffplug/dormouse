@@ -782,9 +782,25 @@ describe('the sidecar host', () => {
       options: { cols: 80, alert: { status: 'ALERT_RINGING', todo: true, notification: REPORT } },
     });
     // The reminder, never the ring; and `pty-core` never sees the alert.
-    expect(calls).toEqual([{ op: 'spawn', args: ['pty-1', { cols: 80 }], state: { status: 'IDLE', todo: true } }]);
+    expect(calls).toEqual([{ op: 'spawn', args: ['pty-1', { cols: 80, shellNonce: expect.any(String) }], state: { status: 'IDLE', todo: true } }]);
     // The window learns it the way it learns every change.
     expect(states('pty-1').at(-1)).toMatchObject({ todo: true, notification: REPORT });
+  });
+
+  it('issues each spawn a fresh shell nonce of its own, never one the options name, and reads its boundaries signed', () => {
+    host.handleCommand('pty:spawn', { id: 'pty-1', options: { shellNonce: 'from_the-webview-options' } });
+    host.handleCommand('pty:spawn', { id: 'pty-2', options: {} });
+    const [one, two] = calls.map(({ args }) => (args[1] as { shellNonce: string }).shellNonce);
+    expect(one).toMatch(/^[A-Za-z0-9_-]{32}$/);
+    expect(two).toMatch(/^[A-Za-z0-9_-]{32}$/);
+    expect(two).not.toBe(one);
+    // The owner's parse reads the spawn's nonce, and a replay then carries it.
+    const replay: { id: string; data: string; shellNonce?: string } = { id: 'pty-1', data: '' };
+    host.onPtyEvent('replay', replay);
+    expect(replay.shellNonce).toBeUndefined();
+    host.onPtyEvent('data', { id: 'pty-1', data: `\x1b]633;A;${one}\x07` });
+    host.onPtyEvent('replay', replay);
+    expect(replay.shellNonce).toBe(one);
   });
 
   it('parents a console window only from the host-stamped field, never the options', () => {
@@ -792,8 +808,8 @@ describe('the sidecar host', () => {
     host.handleCommand('pty:spawn', { id: 'pty-2', options: {}, parentWindow: '0102' });
     host.handleCommand('pty:parentWindow', { ids: ['pty-1', 7], parentWindow: '0304' });
     expect(calls.map(({ op, args }) => [op, ...args])).toEqual([
-      ['spawn', 'pty-1', { parentWindow: 'ff' }],
-      ['spawn', 'pty-2', {}],
+      ['spawn', 'pty-1', { parentWindow: 'ff', shellNonce: expect.any(String) }],
+      ['spawn', 'pty-2', { shellNonce: expect.any(String) }],
       ['setParentWindow', ['pty-2'], '0102'],
       ['setParentWindow', ['pty-1'], '0304'],
     ]);

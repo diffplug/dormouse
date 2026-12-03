@@ -27,9 +27,18 @@ $Global:__dormouse_633_installed = $true
 $Global:__dormouse_633_esc = [char]0x1b
 $Global:__dormouse_633_bel = [char]0x07
 
-# Wrap an OSC 633 body (e.g. "C", "D;0", "P;Cwd=...") in the ESC...BEL framing.
+# The host's nonce for this shell, which signs every boundary but P
+# (docs/specs/terminal-state.md -> "Shell-integration injection"). Held in a
+# session global, out of the environment every command inherits.
+$Global:__dormouse_633_sig = ''
+if ($env:DORMOUSE_SHELL_NONCE -match '^[A-Za-z0-9_-]+$') { $Global:__dormouse_633_sig = ";$env:DORMOUSE_SHELL_NONCE" }
+Remove-Item Env:DORMOUSE_SHELL_NONCE -ErrorAction SilentlyContinue
+
+# Wrap an OSC 633 body (e.g. "C", "D;0", "P;Cwd=...") in the ESC...BEL framing,
+# signed but for P, whose path runs to the end.
 function Global:__dormouse_633_osc([string]$body) {
-	return "$($Global:__dormouse_633_esc)]633;$body$($Global:__dormouse_633_bel)"
+	$sig = if ($body.StartsWith('P;')) { '' } else { $Global:__dormouse_633_sig }
+	return "$($Global:__dormouse_633_esc)]633;$body$sig$($Global:__dormouse_633_bel)"
 }
 
 # Preserve the user's prompt so we can chain to it. `$function:prompt` is the

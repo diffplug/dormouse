@@ -73,7 +73,7 @@ export type ExtensionMessage =
   /** A remote Client wrote to this Session; the webview holds its `untouched` flag. */
   | { type: 'terminal:clientInput'; id: string }
   | { type: 'pty:list'; ptys: PtyInfo[] }
-  | { type: 'pty:replay'; id: string; data: string }
+  | { type: 'pty:replay'; id: string; data: string; shellNonce?: string }
   | { type: 'pty:cwds'; cwds: Record<string, string | null>; requestId?: string }
   | { type: 'pty:openPortsMany'; ports: Record<string, OpenPort[]>; requestId?: string }
   | { type: 'surface:reservedIds'; ids: string[]; requestId: string }

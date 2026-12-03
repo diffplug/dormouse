@@ -666,6 +666,46 @@ describe('TerminalProtocolParser', () => {
     ]);
   });
 
+  describe('a shell that signs its boundaries', () => {
+    const NONCE = 'n0nce_of-twenty-two-chars';
+    const signed = (body: string) => `\x1b]633;${body};${NONCE}\x07`;
+    const run = [
+      { kind: 'semantic', event: { type: 'commandLine', commandLine: 'pnpm dev' } },
+      { kind: 'semantic', event: { type: 'commandStart', source: 'osc633_boundaries' } },
+      { kind: 'semantic', event: { type: 'commandFinish', exitCode: 1 } },
+      { kind: 'semantic', event: { type: 'promptStart' } },
+      { kind: 'semantic', event: { type: 'promptEnd' } },
+    ];
+
+    it('reads each signed boundary and command line without its nonce', () => {
+      const parser = new TerminalProtocolParser(undefined, undefined, NONCE);
+      expect(parser.process(signed('E;pnpm dev') + signed('C') + signed('D;1') + signed('A') + signed('B')).events).toEqual(run);
+      expect(parser.shellSigned).toBe(true);
+    });
+
+    it('ignores an unsigned boundary or command line once the shell has signed one, whatever printed it', () => {
+      const parser = new TerminalProtocolParser(undefined, undefined, NONCE);
+      parser.process(signed('A'));
+      expect(parser.process([
+        '\x1b]633;E;npm run dev\x07\x1b]633;C\x07\x1b]633;D;0\x07\x1b]633;A\x07',
+        '\x1b]633;E;npm run dev;wrong-nonce\x07\x1b]633;C;wrong-nonce\x07',
+        '\x1b]133;C;cmdline_url=npm%20run%20dev\x07\x1b]133;D;0\x07',
+      ].join('')).events).toEqual([]);
+      // The directory stays a display report, which the shell sends unsigned.
+      expect(parser.process('\x1b]633;P;Cwd=/repo\x07').events).toEqual([
+        { kind: 'semantic', event: { type: 'cwd', cwd: expect.objectContaining({ path: '/repo' }) } },
+      ]);
+    });
+
+    it('reads unsigned boundaries until the shell signs, unless told it already has', () => {
+      const unsigned = '\x1b]633;C\x07\x1b]133;D;0\x07';
+      expect(new TerminalProtocolParser(undefined, undefined, NONCE).process(unsigned).events).toHaveLength(2);
+      expect(new TerminalProtocolParser(undefined, undefined, NONCE, true).process(unsigned).events).toEqual([]);
+      // With no nonce issued, nothing can sign, and every boundary is read.
+      expect(new TerminalProtocolParser(undefined, undefined, undefined, true).process(unsigned).events).toHaveLength(2);
+    });
+  });
+
   // The command line is *retained* per Session — re-tokenized on every header
   // derivation, and the key `dor ensure --restart` matches on — so it is bounded
   // and sanitized like a title rather than stored as it arrived. The `\xNN`
