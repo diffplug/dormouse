@@ -87,8 +87,9 @@ export function normalizeExternalUri(input: string): string | null {
 // - match: visible text matches the URL after light normalization. Most
 //   non-OSC-8 clicks land here, because xterm passes the URL itself as the
 //   display text.
-// - deceptive: visible text is URL-shaped (looks like a URL or bare domain)
-//   but resolves to a different host than the actual URL. The phishing shape.
+// - deceptive: visible text starts URL-shaped (a URL or bare domain as its
+//   first word) but resolves to a different host than the actual URL. The
+//   phishing shape.
 // - plain: anything else — a legitimate human label like "see the report",
 //   or a sibling URL on the same host (a different path still counts as plain
 //   so we don't false-positive on redirects; a different subdomain does not).
@@ -211,14 +212,21 @@ function normalizeDisplayText(text: string, unwrap = true): string {
   return unwrap ? folded.replace(DISPLAY_WRAPPING, '') : folded;
 }
 
-/** The host normalized display text reads as, through the URL parser so a
- *  lookalike's punycode compares unequal to the host it imitates; null for text
- *  that names no host. `folded` is the text before unwrapping, whose closing
- *  `]` an IPv6 literal such as `http://[::1]` needs. */
-function extractUrlShapedHost(text: string, folded: string): string | null {
-  if (text.includes('://') || WEB_SCHEME_RE.test(text)) return safeHost(text) ?? safeHost(folded);
+/** The host normalized display text's first word reads as, through the URL
+ *  parser so a lookalike's punycode compares unequal to the host it imitates;
+ *  null for text that names no host. Words after it never hide the claim:
+ *  `github.com (verified)` names `github.com`, and `Visit github.com` nothing.
+ *  `folded` is the text before unwrapping, whose closing `]` an IPv6 literal
+ *  such as `http://[::1]` needs. */
+function extractUrlShapedHost(shown: string, folded: string): string | null {
+  const text = firstWord(shown).replace(DISPLAY_WRAPPING, '');
+  if (text.includes('://') || WEB_SCHEME_RE.test(text)) return safeHost(text) ?? safeHost(firstWord(folded));
   const name = BARE_DOMAIN_RE.exec(text)?.[1];
   return !name || FIGURE_RE.test(name) ? null : safeHost(`https://${name}`);
+}
+
+function firstWord(text: string): string {
+  return text.trimStart().split(/\s/u, 1)[0];
 }
 
 function blocked(

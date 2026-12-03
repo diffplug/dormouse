@@ -141,6 +141,9 @@ describe('classifyDisplayMatch', () => {
     ['an IPv6 literal', 'http://[::1]'],
     ['an IPv6 literal and slash', 'http://[2001:db8::1]/'],
     ['a backslash path', 'github.com\\login'],
+    ['words after it', 'github.com (verified)'],
+    ['words after a full URL', 'https://github.com verified'],
+    ['words after a bracketed name', '(github.com) verified'],
   ])('flags a different host spelled with %s as deceptive', (_, display) => {
     expect(classifyDisplayMatch('https://evil.example/login', display)).toBe('deceptive');
   });
@@ -152,6 +155,7 @@ describe('classifyDisplayMatch', () => {
     ['a fullwidth dot', 'github\uff0ecom'],
     ['a zero-width space', 'git\u200bhub.com'],
     ['a scheme without slashes', 'https:github.com/x'],
+    ['words after it', 'github.com (verified)'],
   ])('keeps the same host spelled with %s plain', (_, display) => {
     expect(classifyDisplayMatch('https://github.com/x', display)).toBe('plain');
   });
@@ -160,6 +164,7 @@ describe('classifyDisplayMatch', () => {
     expect(classifyDisplayMatch('https://github.com:8443/x', 'github.com')).toBe('plain');
     expect(classifyDisplayMatch('https://github.com./x', 'github.com')).toBe('plain');
     expect(classifyDisplayMatch('http://[::1]:8080/x', 'http://[::1]')).toBe('plain');
+    expect(classifyDisplayMatch('http://[::1]:8080/x', 'http://[::1] (local)')).toBe('plain');
     expect(classifyDisplayMatch('https://m\u00fcnchen.example/x', 'M\u00dcNCHEN.example')).toBe('plain');
   });
 
