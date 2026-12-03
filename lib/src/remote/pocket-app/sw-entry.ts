@@ -7,7 +7,7 @@
  * — installs no listeners, structurally rather than by sniffing `globalThis`.
  */
 
-import { indexedDbKnownBurrowStore } from '../client/pocket-db';
+import { handOffPushedPage, indexedDbKnownBurrowStore } from '../client/pocket-db';
 import { installPocketWorker, type WorkerScope } from './sw';
 
-installPocketWorker(self as unknown as WorkerScope, indexedDbKnownBurrowStore());
+installPocketWorker(self as unknown as WorkerScope, indexedDbKnownBurrowStore(), handOffPushedPage);

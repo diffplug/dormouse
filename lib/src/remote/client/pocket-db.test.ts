@@ -13,6 +13,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   DEVICE_KEY_STORE,
+  claimPushedPage,
+  handOffPushedPage,
   KNOWN_BURROWS_STORE,
   PENDING_DELETIONS_STORE,
   POCKET_DB_NAME,
@@ -262,5 +264,23 @@ describe('the pocket database', () => {
     // Deleting one that is not there is not an error: the queue is drained by
     // retry, and a duplicate drain must not fail.
     await store.delete('burrow-1', 'delivery-1');
+  });
+});
+
+describe('the pushed-page hand-off', () => {
+  it('gives the page up once, and only to its own nonce', async () => {
+    const nonce = await handOffPushedPage('http://192.168.1.5:5173/');
+    expect(await claimPushedPage('')).toBeNull();
+    expect(await claimPushedPage(`${nonce}x`)).toBeNull();
+    expect(await claimPushedPage(nonce)).toBe('http://192.168.1.5:5173/');
+    expect(await claimPushedPage(nonce)).toBeNull();
+  });
+
+  it('keeps only the latest hand-off', async () => {
+    const older = await handOffPushedPage('http://192.168.1.5:5173/a');
+    const newer = await handOffPushedPage('http://192.168.1.5:5173/b');
+    expect(newer).not.toBe(older);
+    expect(await claimPushedPage(older)).toBeNull();
+    expect(await claimPushedPage(newer)).toBe('http://192.168.1.5:5173/b');
   });
 });

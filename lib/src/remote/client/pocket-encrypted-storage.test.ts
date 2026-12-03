@@ -261,7 +261,7 @@ it('pairs, reconnects after fresh module load, and decrypts worker push with the
       addEventListener: (type: string, listener: unknown) => listeners.set(type, listener),
       skipWaiting: () => {}, clients: { claim: async () => {}, matchAll: async () => [] },
       registration: { showNotification },
-    } as unknown as WorkerScope, freshStore);
+    } as unknown as WorkerScope, freshStore, async () => 'unused');
     let work: Promise<unknown> = Promise.resolve();
     listeners.get('push')({
       data: { json: () => ({ burrowId: harness.burrowId, ...sealed }) },
