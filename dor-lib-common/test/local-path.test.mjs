@@ -64,6 +64,20 @@ test('with Windows semantics, resolves relative and absolute links to the canoni
   assert.equal(await localRealpathIfExists('C:\\work\\missing\\x', { fs, path: win32 }), null);
 });
 
+test("leaves a link target's `..` from where the links before it lead, as the kernel does", async () => {
+  const fs = fakeFs({
+    'C:\\': dir,
+    'C:\\outside': dir,
+    'C:\\outside\\sub': dir,
+    'C:\\work': dir,
+    'C:\\work\\escape': link('C:\\outside\\sub'),
+    'C:\\work\\trampoline': link('escape\\..'),
+    'C:\\work\\rooted': link('C:/work/escape/../sub'),
+  });
+  assert.equal((await localRealpath('C:\\work\\trampoline', { fs, path: win32 })).path, 'C:\\outside');
+  assert.equal((await localRealpath('C:\\work\\rooted', { fs, path: win32 })).path, 'C:\\outside\\sub');
+});
+
 // POSIX cannot make a link to a real share, so each share link here names a
 // path that exists when read as POSIX would: only the refusal stops it.
 test('on this machine, refuses a link to a share that POSIX would read as a local path', { skip: process.platform === 'win32' }, async () => {
@@ -81,6 +95,18 @@ test('on this machine, refuses a link to a share that POSIX would read as a loca
     assert.equal((await localRealpath(path.join(root, 'local'))).path, path.join(root, 'real', 'doc.md'));
     await assert.rejects(localRealpath(path.join(root, 'missing')), { code: 'ENOENT' });
     assert.equal(await localRealpathIfExists(path.join(root, 'missing')), null);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('on this machine, agrees with realpath on a link target whose `..` follows a link', { skip: process.platform === 'win32' }, async () => {
+  const root = realpathSync(mkdtempSync(path.join(tmpdir(), 'local-path-dotdot-')));
+  try {
+    mkdirSync(path.join(root, 'outside', 'sub'), { recursive: true });
+    symlinkSync('outside/sub', path.join(root, 'escape'));
+    symlinkSync('escape/..', path.join(root, 'trampoline'));
+    assert.equal((await localRealpath(path.join(root, 'trampoline'))).path, path.join(root, 'outside'));
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
