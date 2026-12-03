@@ -24,7 +24,8 @@ import {
 import { createMlKem768 } from 'mlkem';
 
 const PROTOCOL_NAME = 'Noise_IKhfs_25519+MLKEM768_ChaChaPoly_SHA256';
-const PKCS8_X25519_HEADER = Buffer.from('302e020100300506032b656e04220420', 'hex');
+/** The fixed PKCS#8 DER prefix of an `id-X25519` private key, before the raw scalar. */
+export const PKCS8_X25519_HEADER = Buffer.from('302e020100300506032b656e04220420', 'hex');
 const kem = await createMlKem768();
 
 const sha256 = (...parts) => createHash('sha256').update(Buffer.concat(parts)).digest();

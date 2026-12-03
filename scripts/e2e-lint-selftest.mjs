@@ -424,13 +424,13 @@ for (const [pkg, what] of [
   }
 }
 
-// The ML-KEM count names every package an ML-KEM arrives as, not only the one
-// the loop appends.
+// The ML-KEM count reads every name the package ships as, and the curve ban
+// the one other JavaScript ML-KEM.
 for (const pkg of ['@dajiaji/mlkem', 'crystals-kyber-js', '@noble/post-quantum/ml-kem.js']) {
   selftest.withAppended(
     'remote-lib-common/src/security/noise.ts',
     `\nimport { ml_kem768 } from '${pkg}';\n`,
-    `an ML-KEM from ${pkg} stays green — the count reads only one package name`,
+    `an ML-KEM from ${pkg} stays green`,
   );
 }
 

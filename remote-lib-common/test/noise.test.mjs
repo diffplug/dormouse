@@ -17,6 +17,7 @@ import { readFileSync } from 'node:fs';
 import { chacha20poly1305 } from '@noble/ciphers/chacha.js';
 
 import {
+  PKCS8_X25519_HEADER,
   referenceKemKey,
   referenceMessage1,
   referenceResponder,
@@ -67,9 +68,7 @@ function hex(bytes) {
 }
 
 // Vector private keys are raw 32-byte X25519 scalars; WebCrypto only imports
-// PKCS#8, so wrap them in the fixed DER header for `id-X25519`.
-const PKCS8_X25519_HEADER = unhex('302e020100300506032b656e04220420');
-
+// PKCS#8, so they are wrapped in the fixed DER header for `id-X25519`.
 async function importScalar(scalarHex) {
   const privateKey = await crypto.subtle.importKey(
     'pkcs8',
@@ -248,15 +247,6 @@ test('a ciphertext that does not decapsulate to the sent secret is one terminal 
   await assert.rejects(initiator.readMessage(message2), NoiseError);
   await assert.rejects(initiator.readMessage(message2), NoiseError);
   assert.equal(initiator.isComplete, false);
-});
-
-test('injected KEM randomness must be the length its role consumes', async () => {
-  const swapped = { keyPair: keys.initEphemeral, kemSeed: unhex(VECTOR.resp_kem_seed) };
-  await assert.rejects(newInitiator({ ephemerals: swapped }), NoiseError);
-  await assert.rejects(
-    newResponder({ ephemerals: { keyPair: keys.respEphemeral, kemSeed: unhex(VECTOR.init_kem_seed) } }),
-    NoiseError,
-  );
 });
 
 test('the vector responder static really is the initiator remote static', async () => {

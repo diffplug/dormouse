@@ -31,9 +31,9 @@
  * pq-crystals reference vectors; `remote-lib-common/test/ml-kem.test.mjs` runs
  * NIST's ACVP vectors and Node's OpenSSL ML-KEM against it.
  *
- * Randomness: left to itself the library reads `globalThis.crypto`. It never
- * does here — every call below takes its seed from the caller, which draws it
- * from the same WebCrypto CSPRNG the rest of the handshake uses.
+ * Randomness: without a caller's seed the library draws `d || z` and `m` from
+ * `globalThis.crypto.getRandomValues` and wipes them after use; a seed is
+ * passed only by tests (`NoiseEphemerals`), and the library checks its length.
  */
 
 import { createMlKem768 } from 'mlkem';
@@ -41,10 +41,6 @@ import { createMlKem768 } from 'mlkem';
 /** FIPS 203 sizes for ML-KEM-768, the only parameter set the suite names. */
 export const ML_KEM_768_ENCAPSULATION_KEY_LENGTH = 1184;
 export const ML_KEM_768_CIPHERTEXT_LENGTH = 1088;
-/** `d || z`, the randomness `ML-KEM.KeyGen` consumes. */
-export const ML_KEM_KEYGEN_SEED_LENGTH = 64;
-/** `m`, the randomness `ML-KEM.Encaps` consumes. */
-export const ML_KEM_ENCAPS_SEED_LENGTH = 32;
 
 type MlKem768 = Awaited<ReturnType<typeof createMlKem768>>;
 
@@ -65,19 +61,21 @@ export interface MlKemKeyPair {
   readonly decapsulationKey: Uint8Array;
 }
 
-/** `ML-KEM.KeyGen_internal(d, z)` from the 64-byte `d || z`. */
-export async function mlKemKeyPair(seed: Uint8Array): Promise<MlKemKeyPair> {
-  const [encapsulationKey, decapsulationKey] = (await mlKem768()).deriveKeyPair(seed);
+/** `ML-KEM.KeyGen`, or `KeyGen_internal(d, z)` from a 64-byte `d || z` seed. */
+export async function mlKemKeyPair(seed?: Uint8Array): Promise<MlKemKeyPair> {
+  const kem = await mlKem768();
+  const [encapsulationKey, decapsulationKey] =
+    seed === undefined ? kem.generateKeyPair() : kem.deriveKeyPair(seed);
   return { encapsulationKey, decapsulationKey };
 }
 
 /**
- * `ML-KEM.Encaps_internal(ek, m)`. Throws on an encapsulation key that fails
- * FIPS 203's input check.
+ * `ML-KEM.Encaps`, or `Encaps_internal(ek, m)` from a 32-byte `m`. Throws on an
+ * encapsulation key that fails FIPS 203's input check.
  */
 export async function mlKemEncapsulate(
   encapsulationKey: Uint8Array,
-  m: Uint8Array,
+  m?: Uint8Array,
 ): Promise<{ ciphertext: Uint8Array; sharedSecret: Uint8Array }> {
   const [ciphertext, sharedSecret] = (await mlKem768()).encap(encapsulationKey, m);
   return { ciphertext, sharedSecret };

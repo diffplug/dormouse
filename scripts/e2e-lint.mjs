@@ -394,7 +394,7 @@ export const RULES = [
     // Anchored on the module specifier, not the package name, so the module
     // header may go on explaining why `@noble/ciphers` is the one exception.
     pattern: importOf(
-      '@noble\\/curves|@noble\\/hashes|@noble\\/ed25519|@noble\\/secp256k1|tweetnacl|libsodium|libsodium-wrappers|sodium-native|elliptic|js-nacl|micro-ed25519',
+      '@noble\\/curves|@noble\\/hashes|@noble\\/post-quantum|@noble\\/ed25519|@noble\\/secp256k1|tweetnacl|libsodium|libsodium-wrappers|sodium-native|elliptic|js-nacl|micro-ed25519',
     ),
     violationFile: 'remote-lib-common/src/security/noise.ts',
     violation: "\nimport { x25519 } from '@noble/curves/ed25519.js';\n",
@@ -414,11 +414,9 @@ export const RULES = [
     security: 'ML-KEM-768 from an exactly-pinned `mlkem` imported only by',
     kind: 'exactly',
     trees: SOURCE_TREES,
-    // The pinned package under every name it ships as, and the one other
-    // JavaScript ML-KEM worth naming: `@noble/post-quantum` brings
-    // `@noble/curves` with it. A second site is a second KEM path, or the
-    // same library loaded around the header that records its pin.
-    pattern: importOf('mlkem|@dajiaji\\/mlkem|crystals-kyber-js|@noble\\/post-quantum'),
+    // The pinned package under every name it ships as. (`@noble/post-quantum`,
+    // which brings `@noble/curves`, is in the curve ban above.)
+    pattern: importOf('mlkem|@dajiaji\\/mlkem|crystals-kyber-js'),
     count: 1,
     violationFile: 'remote-lib-common/src/security/noise.ts',
     violation: "\nimport { createMlKem1024 } from 'mlkem';\n",

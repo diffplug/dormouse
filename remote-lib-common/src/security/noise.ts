@@ -54,9 +54,6 @@ import {
 import {
   ML_KEM_768_CIPHERTEXT_LENGTH,
   ML_KEM_768_ENCAPSULATION_KEY_LENGTH,
-  ML_KEM_ENCAPS_SEED_LENGTH,
-  ML_KEM_KEYGEN_SEED_LENGTH,
-  type MlKemKeyPair,
   mlKemDecapsulate,
   mlKemEncapsulate,
   mlKemKeyPair,
@@ -540,8 +537,8 @@ export class NoiseHandshake {
   #ephemeral: NoiseKeyPair | undefined;
   /** The injected KEM randomness, if any; {@link NoiseEphemerals.kemSeed}. */
   readonly #kemSeed: Uint8Array | undefined;
-  /** The initiator's `e1` keypair, from writing message 1 until reading message 2. */
-  #kemKeyPair: MlKemKeyPair | undefined;
+  /** The initiator's `e1` decapsulation key, from writing message 1 until reading message 2. */
+  #kemDecapsulationKey: Uint8Array | undefined;
   #remoteStatic: Uint8Array | undefined;
   #remoteEphemeral: Uint8Array | undefined;
   /** The responder's `re1`, from reading message 1 until writing message 2. */
@@ -584,11 +581,6 @@ export class NoiseHandshake {
     requireKey(options.staticKeyPair.publicKey, 'local static public key');
     if (options.ephemerals !== undefined) {
       requireKey(options.ephemerals.keyPair.publicKey, 'ephemeral public key');
-      const seedLength =
-        remoteStatic === undefined ? ML_KEM_ENCAPS_SEED_LENGTH : ML_KEM_KEYGEN_SEED_LENGTH;
-      if (options.ephemerals.kemSeed.length !== seedLength) {
-        throw new NoiseError(`ML-KEM seed must be ${seedLength} bytes`);
-      }
     }
     if (remoteStatic !== undefined) requireKey(remoteStatic, 'remote static public key');
     const symmetric = await SymmetricState.initialize(crypto);
@@ -662,7 +654,9 @@ export class NoiseHandshake {
       return await run();
     } catch (error) {
       this.#failed = true;
-      this.#forgetKemKeyPair();
+      this.#forgetKemDecapsulationKey();
+      // An ML-KEM input-check failure lands here too, as the same terminal
+      // failure as any other.
       throw error instanceof NoiseError ? error : new NoiseError('handshake failed');
     } finally {
       this.#inFlight = false;
@@ -675,11 +669,9 @@ export class NoiseHandshake {
     const ephemeral = await this.#useEphemeral();
     await this.#symmetric.mixHash(ephemeral.publicKey);
     await this.#symmetric.mixKey(await this.#dh(ephemeral.privateKey, this.#remoteStatic!));
-    const kemKeyPair = await this.#withKemSeed(ML_KEM_KEYGEN_SEED_LENGTH, (seed) =>
-      kemStep('key generation', mlKemKeyPair(seed)),
-    );
-    this.#kemKeyPair = kemKeyPair;
-    const encryptedKemKey = await this.#symmetric.encryptAndHash(kemKeyPair.encapsulationKey);
+    const { encapsulationKey, decapsulationKey } = await mlKemKeyPair(this.#kemSeed);
+    this.#kemDecapsulationKey = decapsulationKey;
+    const encryptedKemKey = await this.#symmetric.encryptAndHash(encapsulationKey);
     const encryptedStatic = await this.#symmetric.encryptAndHash(this.#static.publicKey);
     await this.#symmetric.mixKey(await this.#dh(this.#static.privateKey, this.#remoteStatic!));
     const encryptedPayload = await this.#symmetric.encryptAndHash(payload);
@@ -715,10 +707,7 @@ export class NoiseHandshake {
     const ephemeral = await this.#useEphemeral();
     await this.#symmetric.mixHash(ephemeral.publicKey);
     await this.#symmetric.mixKey(await this.#dh(ephemeral.privateKey, this.#remoteEphemeral!));
-    const remoteKemKey = this.#remoteKemKey!;
-    const { ciphertext, sharedSecret } = await this.#withKemSeed(ML_KEM_ENCAPS_SEED_LENGTH, (m) =>
-      kemStep('encapsulation', mlKemEncapsulate(remoteKemKey, m)),
-    );
+    const { ciphertext, sharedSecret } = await mlKemEncapsulate(this.#remoteKemKey!, this.#kemSeed);
     const encryptedCiphertext = await this.#symmetric.encryptAndHash(ciphertext);
     await this.#symmetric.mixKey(sharedSecret);
     await this.#symmetric.mixKey(await this.#dh(ephemeral.privateKey, this.#remoteStatic!));
@@ -737,9 +726,8 @@ export class NoiseHandshake {
     const ciphertext = await this.#symmetric.decryptAndHash(
       message.subarray(NOISE_KEY_LENGTH, ciphertextEnd),
     );
-    const { decapsulationKey } = this.#kemKeyPair!;
-    const sharedSecret = await kemStep('decapsulation', mlKemDecapsulate(ciphertext, decapsulationKey));
-    this.#forgetKemKeyPair();
+    const sharedSecret = await mlKemDecapsulate(ciphertext, this.#kemDecapsulationKey!);
+    this.#forgetKemDecapsulationKey();
     await this.#symmetric.mixKey(sharedSecret);
     await this.#symmetric.mixKey(await this.#dh(this.#static.privateKey, remoteEphemeral));
     const payload = await this.#symmetric.decryptAndHash(message.subarray(ciphertextEnd));
@@ -756,41 +744,14 @@ export class NoiseHandshake {
     return this.#ephemeral;
   }
 
-  /**
-   * Run one KEM operation on this role's randomness: the injected seed, else a
-   * fresh one from the CSPRNG, wiped once used — `d || z` alone recovers the
-   * decapsulation key, and `m` the shared secret.
-   */
-  async #withKemSeed<T>(length: number, use: (seed: Uint8Array) => Promise<T>): Promise<T> {
-    if (this.#kemSeed !== undefined) return await use(this.#kemSeed);
-    const seed = this.#crypto.getRandomValues(new Uint8Array(length));
-    try {
-      return await use(seed);
-    } finally {
-      seed.fill(0);
-    }
-  }
-
   /** The decapsulation key lives until message 2 is read, or the handshake fails. */
-  #forgetKemKeyPair(): void {
-    this.#kemKeyPair?.decapsulationKey.fill(0);
-    this.#kemKeyPair = undefined;
+  #forgetKemDecapsulationKey(): void {
+    this.#kemDecapsulationKey?.fill(0);
+    this.#kemDecapsulationKey = undefined;
   }
 
   #dh(privateKey: CryptoKeyLike, publicKey: Uint8Array): Promise<Uint8Array> {
     return x25519Agree(this.#crypto, privateKey, publicKey);
-  }
-}
-
-/**
- * One ML-KEM operation, its failure a `NoiseError` like every other here — a
- * peer's encapsulation key that fails FIPS 203's input check included.
- */
-async function kemStep<T>(what: string, operation: Promise<T>): Promise<T> {
-  try {
-    return await operation;
-  } catch {
-    throw new NoiseError(`ML-KEM ${what} failed`);
   }
 }
 
