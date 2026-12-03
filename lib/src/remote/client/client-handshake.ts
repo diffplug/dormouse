@@ -1,9 +1,4 @@
-/**
- * The one place a Client chooses its Noise suite
- * (`docs/specs/remote-security-model.md` -> "Noise suite"): the hybrid with a
- * Burrow known to answer it, from a scanned `v` or a paired record's flag, and
- * Noise IK with any other. No negotiation, retry, or clock decides it.
- */
+/** The one place a Client chooses its Noise suite (`docs/specs/remote-security-model.md` -> "Noise suite"). */
 
 import {
   NOISE_IKHFS_PROTOCOL_NAME,

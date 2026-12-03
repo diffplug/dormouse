@@ -81,9 +81,9 @@ export class FakeClient extends EventEmitter {
     /** What a `KnownBurrowV1` keeps after a successful pairing. */
     this.knownBurrow = null;
     /**
-     * Whether this phone knows its Burrow answers the hybrid suite, which picks
-     * the suite of every pairing and connection as Pocket's own
-     * `createClientHandshake` does: from a code's `v`, or a connection outcome.
+     * Whether this phone knows its Burrow answers the hybrid suite, as Pocket
+     * keeps it: set by a pairing from its code's `v`, and by a connection
+     * outcome. A pairing's own suite is its code's; a connection's is this.
      */
     this.acceptsHybrid = false;
     /** The live ceremony, once {@link open} / {@link pair} / {@link connect} completes. */
@@ -264,7 +264,7 @@ export class FakeClient extends EventEmitter {
 
   /** IK against the scanned invitation's one-use key; no ACL exists yet. */
   async openPairing(invitation, { staticKeyPair = this.staticKeyPair, timeout } = {}) {
-    const suite = this.#suite(this.acceptsHybrid || linkAcceptsHybrid(invitation.version));
+    const suite = this.#suite(linkAcceptsHybrid(invitation.version));
     const initiator = await createNoiseInitiator({
       prologue: pairingInvitationPrologue(invitation),
       staticKeyPair,
@@ -333,7 +333,7 @@ export class FakeClient extends EventEmitter {
       // A changed static under an existing pin is a terminal security error on
       // the real Client; here it is simply the pin this Client now holds.
       this.pin = outcome.burrowStaticPublicKey;
-      if (suite === NOISE_IKHFS_PROTOCOL_NAME) this.acceptsHybrid = true;
+      this.acceptsHybrid = suite === NOISE_IKHFS_PROTOCOL_NAME;
       this.knownBurrow = {
         burrowId: invitation.burrowId,
         deliveryId: outcome.deliveryId,

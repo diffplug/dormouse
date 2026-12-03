@@ -369,10 +369,8 @@ export type ConnectionDenialCode = (typeof CONNECTION_DENIALS)[number];
 
 /**
  * The single Burrow→Client control message that ends a connection attempt.
- * `acceptsHybrid`, present only as `true`, says the Burrow answers the hybrid
- * Noise suite, so the Client sends it from the next connection on
- * (`docs/specs/remote-security-model.md` -> "Noise suite"); a build that
- * predates the field ignores it.
+ * `acceptsHybrid`, present only as `true`:
+ * `docs/specs/remote-security-model.md` -> "Noise suite".
  * `directOnly`, present only as `true`, says the Burrow ends this session
  * unless the direct path carries it: no application message may cross the
  * relay, and the switch has `DIRECT_ONLY_DEADLINE_MS`

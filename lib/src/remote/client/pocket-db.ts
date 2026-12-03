@@ -245,11 +245,7 @@ export interface KnownBurrowV1 {
   readonly passkeyCredentialId: string;
   readonly passkeyPublicKeyHash: string;
   readonly authorization: KnownBurrowAuthorization;
-  /**
-   * Set once the Burrow is known to answer the hybrid Noise suite — a `v` 2
-   * pairing code, or its own connection outcome — and never cleared: every
-   * later handshake with it is hybrid.
-   */
+  /** The Burrow answers the hybrid Noise suite (`docs/specs/pocket-app.md` -> "What Pocket stores"). */
   readonly acceptsHybrid?: true;
 }
 

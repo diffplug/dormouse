@@ -610,8 +610,9 @@ export class NoiseHandshake {
     // `#writeMessage1`'s `#remoteStatic!` sound.
     this.#role = remoteStatic === undefined ? 'responder' : 'initiator';
     this.#crypto = crypto;
-    // Copied: a responder mixes it only once message 1 names the suite.
-    this.#prologue = options.prologue.slice();
+    // Copied, as `copyKey` copies (never `.slice()`, a view on a `Buffer`): a
+    // responder mixes it only once message 1 names the suite.
+    this.#prologue = new Uint8Array(options.prologue);
     this.#static = options.staticKeyPair;
     this.#ephemeral = options.ephemerals?.keyPair;
     this.#kemSeed = options.ephemerals?.kemSeed;

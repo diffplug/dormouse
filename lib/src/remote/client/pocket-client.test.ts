@@ -2802,23 +2802,78 @@ describe('the Noise suite, as Pocket chooses it', () => {
     await harness.pairAndApprove(await olderCode(harness));
     // Updated since: this IK session's outcome says so, so it shows no notice.
     expect(await harness.client.connect(harness.burrowId)).toMatchObject({ ok: true, classical: false });
-    expect(harness.knownBurrows.records.get(harness.burrowId)?.acceptsHybrid).toBe(true);
+    await waitFor(() => harness.knownBurrows.records.get(harness.burrowId)?.acceptsHybrid === true, 'the flag');
     expect(await harness.client.connect(harness.burrowId)).toMatchObject({ ok: true, classical: false });
     expect(sentSuites(harness)).toEqual(['IK', 'IK', 'hybrid']);
   });
 
-  it('never forgets the flag: a re-pair from a v 1 code and an outcome without it both stay hybrid', async () => {
+  it('pairs in the suite its code names, and takes the code’s word for the flag', async () => {
+    // The computer went back to 2.1.0: its `v` 1 code must still pair, and a
+    // pairing only that computer could complete says what it answers.
     const harness = await makeE2eHarness();
     await harness.pairAndApprove(await harness.mintInvitation());
     const restore = olderOutcomes();
     try {
       await harness.pairAndApprove(await olderCode(harness));
-      expect(harness.knownBurrows.records.get(harness.burrowId)?.acceptsHybrid).toBe(true);
+      expect(harness.knownBurrows.records.get(harness.burrowId)?.acceptsHybrid).toBeUndefined();
+      expect(await harness.client.connect(harness.burrowId)).toMatchObject({ ok: true, classical: true });
+    } finally {
+      restore();
+    }
+    expect(sentSuites(harness)).toEqual(['hybrid', 'IK', 'IK']);
+  });
+
+  it('never clears the flag on a connection whose outcome omits it', async () => {
+    const harness = await makeE2eHarness();
+    await harness.pairAndApprove(await harness.mintInvitation());
+    const restore = olderOutcomes();
+    try {
       expect(await harness.client.connect(harness.burrowId)).toMatchObject({ ok: true, classical: false });
     } finally {
       restore();
     }
+    await settle();
     expect(harness.knownBurrows.records.get(harness.burrowId)?.acceptsHybrid).toBe(true);
+    expect(await harness.client.connect(harness.burrowId)).toMatchObject({ ok: true, classical: false });
     expect(sentSuites(harness)).toEqual(['hybrid', 'hybrid', 'hybrid']);
+  });
+
+  it('answers the connect without waiting on the flag’s write', async () => {
+    const harness = await makeE2eHarness();
+    await harness.pairAndApprove(await olderCode(harness));
+    const get = harness.knownBurrows.get;
+    // The established session's read never finishes; the connect must not care.
+    harness.knownBurrows.get = (burrowId: string): Promise<KnownBurrowV1 | null> =>
+      harness.client.connectedBurrowId === burrowId ? new Promise(() => {}) : get(burrowId);
+    expect(await harness.client.connect(harness.burrowId)).toMatchObject({ ok: true, classical: false });
+    expect(await harness.client.hello()).toMatchObject({ protocolVersion: 1 });
+  });
+
+  const RECORD_CHANGES: Array<[string, (record: KnownBurrowV1) => KnownBurrowV1 | null]> = [
+    ['removed', () => null],
+    ['replaced under another pin', (record) => ({ ...record, burrowStaticPublicKey: 'another-pin' })],
+  ];
+
+  it.each(RECORD_CHANGES)('writes the flag onto no record %s while the session came up', async (_case, change) => {
+    const harness = await makeE2eHarness();
+    await harness.pairAndApprove(await olderCode(harness));
+    const { records } = harness.knownBurrows;
+    const get = harness.knownBurrows.get;
+    // The flag's write reads the record once the session is established, so
+    // the change lands between connect's own read and that write.
+    harness.knownBurrows.get = async (burrowId: string): Promise<KnownBurrowV1 | null> => {
+      if (harness.client.connectedBurrowId === burrowId && records.has(burrowId)) {
+        const changed = change(records.get(burrowId)!);
+        if (changed) records.set(burrowId, changed);
+        else records.delete(burrowId);
+      }
+      return await get(burrowId);
+    };
+    const put = vi.spyOn(harness.knownBurrows, 'put');
+    expect(await harness.client.connect(harness.burrowId)).toMatchObject({ ok: true, classical: false });
+    await settle();
+    await settle();
+    expect(put).not.toHaveBeenCalled();
+    expect([...records.values()].some((record) => record.acceptsHybrid === true)).toBe(false);
   });
 });
