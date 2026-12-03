@@ -1,9 +1,13 @@
 /**
- * `Noise_IK_25519_ChaChaPoly_SHA256` (docs/specs/remote-security-model.md ->
- * Noise suite).
+ * `Noise_IKhfs_25519+MLKEM768_ChaChaPoly_SHA256` (docs/specs/remote-security-model.md
+ * -> Noise suite).
  *
- * Every expected value here comes from an independent source — the vendored
- * Cacophony vector, RFC 7748, RFC 8439 — never from our own state machine.
+ * The primitives meet published vectors: RFC 7748 and RFC 8439 here, NIST's
+ * ACVP in `ml-kem.test.mjs`. No third party publishes a vector for this suite,
+ * so the handshake is held to a regression pin
+ * (`vectors/noise-ikhfs-25519-mlkem768-chachapoly-sha256.json`), which the
+ * `node:crypto` reference in `harness/ikhfs-reference.mjs` reproduces on a
+ * second primitive stack.
  */
 
 import { test } from 'node:test';
@@ -12,6 +16,12 @@ import { readFileSync } from 'node:fs';
 
 import { chacha20poly1305 } from '@noble/ciphers/chacha.js';
 
+import {
+  referenceKemKey,
+  referenceMessage1,
+  referenceResponder,
+  referenceTransport,
+} from './harness/ikhfs-reference.mjs';
 import {
   NOISE_MAX_MESSAGE_LENGTH,
   NOISE_PROTOCOL_NAME,
@@ -33,8 +43,16 @@ import {
 const TAG_LENGTH = 16;
 
 const VECTOR = JSON.parse(
-  readFileSync(new URL('./vectors/noise-ik-25519-chachapoly-sha256.json', import.meta.url), 'utf8'),
+  readFileSync(
+    new URL('./vectors/noise-ikhfs-25519-mlkem768-chachapoly-sha256.json', import.meta.url),
+    'utf8',
+  ),
 );
+const ACVP = JSON.parse(readFileSync(new URL('./vectors/ml-kem-768-acvp.json', import.meta.url), 'utf8'));
+
+/** `e` + sealed `e1` + sealed `s` + the payload tag; `e` + sealed `ekem1` + the payload tag. */
+const MESSAGE_1_OVERHEAD = 32 + (1184 + 16) + (32 + 16) + 16;
+const MESSAGE_2_OVERHEAD = 32 + (1088 + 16) + 16;
 
 const EMPTY = new Uint8Array(0);
 
@@ -77,7 +95,7 @@ function newInitiator(overrides = {}) {
     prologue: unhex(VECTOR.init_prologue),
     staticKeyPair: keys.initStatic,
     remoteStaticPublicKey: unhex(VECTOR.init_remote_static),
-    ephemeralKeyPair: keys.initEphemeral,
+    ephemerals: { keyPair: keys.initEphemeral, kemSeed: unhex(VECTOR.init_kem_seed) },
     ...overrides,
   });
 }
@@ -86,26 +104,56 @@ function newResponder(overrides = {}) {
   return createNoiseResponder({
     prologue: unhex(VECTOR.resp_prologue),
     staticKeyPair: keys.respStatic,
-    ephemeralKeyPair: keys.respEphemeral,
+    ephemerals: { keyPair: keys.respEphemeral, kemSeed: unhex(VECTOR.resp_kem_seed) },
     ...overrides,
   });
 }
 
 /** Replay the vector's handshake and hand back both completed sides. */
-async function completeHandshake() {
-  const initiator = await newInitiator();
-  const responder = await newResponder();
+async function completeHandshake(initiatorOverrides = {}, responderOverrides = {}) {
+  const initiator = await newInitiator(initiatorOverrides);
+  const responder = await newResponder(responderOverrides);
   await responder.readMessage(await initiator.writeMessage(unhex(VECTOR.messages[0].payload)));
   await initiator.readMessage(await responder.writeMessage(unhex(VECTOR.messages[1].payload)));
   return { initiator, responder };
 }
 
-test('the vendored vector is the suite this module implements', () => {
+test('the pinned vector is the suite this module implements', () => {
   assert.equal(VECTOR.protocol_name, NOISE_PROTOCOL_NAME);
   assert.equal(VECTOR.messages.length, 6);
+  assert.equal(unhex(VECTOR.messages[0].ciphertext).length, MESSAGE_1_OVERHEAD + unhex(VECTOR.messages[0].payload).length);
+  assert.equal(unhex(VECTOR.messages[1].ciphertext).length, MESSAGE_2_OVERHEAD + unhex(VECTOR.messages[1].payload).length);
 });
 
-test('both handshake messages match the Cacophony vector byte for byte', async () => {
+test('the node:crypto reference reproduces the pinned vector', () => {
+  const message1 = referenceMessage1({
+    prologue: unhex(VECTOR.init_prologue),
+    s: unhex(VECTOR.init_static),
+    e: unhex(VECTOR.init_ephemeral),
+    rs: unhex(VECTOR.init_remote_static),
+    encapsulationKey: referenceKemKey(unhex(VECTOR.init_kem_seed)),
+    payload: unhex(VECTOR.messages[0].payload),
+  });
+  assert.equal(hex(message1), VECTOR.messages[0].ciphertext);
+  const responder = referenceResponder({
+    prologue: unhex(VECTOR.resp_prologue),
+    s: unhex(VECTOR.resp_static),
+    e: unhex(VECTOR.resp_ephemeral),
+    m: unhex(VECTOR.resp_kem_seed),
+    message1,
+    payload: unhex(VECTOR.messages[1].payload),
+  });
+  assert.equal(hex(responder.payload1), VECTOR.messages[0].payload);
+  assert.equal(hex(responder.message2), VECTOR.messages[1].ciphertext);
+  assert.equal(hex(responder.handshakeHash), VECTOR.handshake_hash);
+  for (let i = 2; i < VECTOR.messages.length; i++) {
+    const key = i % 2 === 0 ? responder.keys.initiatorToResponder : responder.keys.responderToInitiator;
+    const { payload, ciphertext } = VECTOR.messages[i];
+    assert.equal(hex(referenceTransport(key, BigInt((i - 2) >> 1), unhex(payload))), ciphertext, `message ${i}`);
+  }
+});
+
+test('both handshake messages match the pinned vector byte for byte', async () => {
   const initiator = await newInitiator();
   const responder = await newResponder();
 
@@ -141,6 +189,74 @@ test('every transport message matches the vector in both directions', async () =
   }
   assert.equal(initiator.session.send.nonce, 2n);
   assert.equal(responder.session.send.nonce, 2n);
+});
+
+test('the KEM secret reaches the transport keys, not just the transcript', async () => {
+  // Same statics, same X25519 ephemerals, same `e1`; only the responder's
+  // encapsulation randomness differs. The ciphertext is hashed either way, so
+  // the handshake hash would differ even if the secret were never mixed; the
+  // transport keys come from the chaining key alone, so only `MixKey` of the
+  // KEM secret can move them.
+  const pinned = await completeHandshake();
+  const other = await completeHandshake({}, {
+    ephemerals: { keyPair: keys.respEphemeral, kemSeed: new Uint8Array(32).fill(0x5a) },
+  });
+  assert.notEqual(hex(other.initiator.session.handshakeHash), VECTOR.handshake_hash);
+  assert.equal(hex(other.initiator.session.handshakeHash), hex(other.responder.session.handshakeHash));
+  const plaintext = unhex(VECTOR.messages[2].payload);
+  assert.notEqual(
+    hex(other.initiator.session.send.encryptWithAd(EMPTY, plaintext)),
+    hex(pinned.initiator.session.send.encryptWithAd(EMPTY, plaintext)),
+  );
+  assert.notEqual(
+    hex(other.responder.session.send.encryptWithAd(EMPTY, plaintext)),
+    hex(pinned.responder.session.send.encryptWithAd(EMPTY, plaintext)),
+  );
+});
+
+test('an encapsulation key that fails the FIPS 203 check is one terminal handshake failure', async () => {
+  // Sealed correctly, so it reaches the KEM; ACVP's own out-of-range key.
+  const bad = ACVP.encapsulationKeyCheck.find((t) => !t.testPassed);
+  const message1 = referenceMessage1({
+    prologue: unhex(VECTOR.init_prologue),
+    s: unhex(VECTOR.init_static),
+    e: unhex(VECTOR.init_ephemeral),
+    rs: unhex(VECTOR.init_remote_static),
+    encapsulationKey: unhex(bad.ek),
+    payload: EMPTY,
+  });
+  const responder = await newResponder();
+  await responder.readMessage(message1);
+  await assert.rejects(responder.writeMessage(EMPTY), NoiseError);
+  await assert.rejects(responder.writeMessage(EMPTY), NoiseError);
+  assert.equal(responder.isComplete, false);
+});
+
+test('a ciphertext that does not decapsulate to the sent secret is one terminal handshake failure', async () => {
+  // Implicit rejection hands the initiator a secret nobody else holds, so the
+  // failure surfaces at the payload tag and is the same failure as any other.
+  const initiator = await newInitiator();
+  const { message2 } = referenceResponder({
+    prologue: unhex(VECTOR.resp_prologue),
+    s: unhex(VECTOR.resp_static),
+    e: unhex(VECTOR.resp_ephemeral),
+    m: unhex(VECTOR.resp_kem_seed),
+    message1: Buffer.from(await initiator.writeMessage(EMPTY)),
+    payload: EMPTY,
+    ciphertext: new Uint8Array(1088).fill(7),
+  });
+  await assert.rejects(initiator.readMessage(message2), NoiseError);
+  await assert.rejects(initiator.readMessage(message2), NoiseError);
+  assert.equal(initiator.isComplete, false);
+});
+
+test('injected KEM randomness must be the length its role consumes', async () => {
+  const swapped = { keyPair: keys.initEphemeral, kemSeed: unhex(VECTOR.resp_kem_seed) };
+  await assert.rejects(newInitiator({ ephemerals: swapped }), NoiseError);
+  await assert.rejects(
+    newResponder({ ephemerals: { keyPair: keys.respEphemeral, kemSeed: unhex(VECTOR.init_kem_seed) } }),
+    NoiseError,
+  );
 });
 
 test('the vector responder static really is the initiator remote static', async () => {
@@ -315,8 +431,7 @@ test('a remote static of the wrong length is rejected before any crypto', async 
 });
 
 test('handshake messages are capped at 65,535 bytes on write and read', async () => {
-  // Message 1 is 96 bytes of framing (`e`, the encrypted static, one tag).
-  const maxPayload = NOISE_MAX_MESSAGE_LENGTH - 96;
+  const maxPayload = NOISE_MAX_MESSAGE_LENGTH - MESSAGE_1_OVERHEAD;
   const initiator = await newInitiator();
   const responder = await newResponder();
   const message1 = await initiator.writeMessage(new Uint8Array(maxPayload));
@@ -335,7 +450,7 @@ test('handshake messages are capped at 65,535 bytes on write and read', async ()
 
 test('handshake steps only run in their pattern order', async () => {
   const initiator = await newInitiator();
-  await assert.rejects(initiator.readMessage(new Uint8Array(48)), NoiseError);
+  await assert.rejects(initiator.readMessage(new Uint8Array(MESSAGE_2_OVERHEAD)), NoiseError);
 
   const responder = await newResponder();
   await assert.rejects(responder.writeMessage(EMPTY), NoiseError);
@@ -354,7 +469,7 @@ test('a second step while one is in flight fails the handshake', async () => {
   await assert.rejects(initiator.writeMessage(EMPTY), NoiseError);
   await first;
   // Terminal: the handshake is poisoned for the legitimate next step too.
-  await assert.rejects(initiator.readMessage(new Uint8Array(48)), NoiseError);
+  await assert.rejects(initiator.readMessage(new Uint8Array(MESSAGE_2_OVERHEAD)), NoiseError);
 });
 
 test('a keyless CipherState is a passthrough, and a keyed one needs 32 bytes', () => {
@@ -399,7 +514,7 @@ test('a generated keypair round-trips through a real handshake', async () => {
 test('a Buffer message is copied, not aliased, before the handshake needs it again', async () => {
   // Node aliases `Buffer.prototype.slice` to `subarray`, so a burrow reading a
   // WebSocket frame into a reused buffer would otherwise have its `re` change
-  // underneath the `ee` DH that message 2 still owes.
+  // underneath the `ee` DH and the encapsulation that message 2 still owes.
   const initiator = await newInitiator();
   const responder = await newResponder();
   const wire = Buffer.from(await initiator.writeMessage(unhex(VECTOR.messages[0].payload)));
@@ -524,7 +639,7 @@ test('a minted static round-trips through its persisted form', async () => {
   // What a persisted-state guard accepts has to accept what the minter emits.
   assert.equal(isNoiseStaticMaterial(material.publicKey, material.privateKeyPkcs8), true);
 
-  // The imported key is the same party: an IK handshake against the minted
+  // The imported key is the same party: a handshake against the minted
   // public key completes.
   const staticKeyPair = {
     privateKey: await importNoiseStaticPrivateKey(material.privateKeyPkcs8),

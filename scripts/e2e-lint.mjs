@@ -62,7 +62,7 @@ import { readRepoFile, repoRoot, SOURCE_EXT, trackedFiles } from './lint-kit.mjs
  * constant from the module under test would make the rule self-satisfying:
  * renaming the suite would rename the expectation with it.
  */
-const NOISE_PROTOCOL_NAME = 'Noise_IK_25519_ChaChaPoly_SHA256';
+const NOISE_PROTOCOL_NAME = 'Noise_IKhfs_25519+MLKEM768_ChaChaPoly_SHA256';
 
 /** The spec whose "Remote Control" lines the rules below pin, unless a rule names its own. */
 export const SECURITY_SPEC = 'docs/specs/security-remote.md';
@@ -334,9 +334,10 @@ export const RULES = [
     security: 'There is exactly one channel and no other path',
     kind: 'forbid',
     trees: SOURCE_TREES,
-    // Every Noise protocol name, in the wire spelling. The allow-list is the
+    // Every Noise protocol name, in the wire spelling: `_` between sections,
+    // `+` inside one (a hybrid's DH name and KEM name). The allow-list is the
     // single suite; anything else is a second protocol, whatever it is called.
-    pattern: /\bNoise_[A-Za-z0-9]+(?:_[A-Za-z0-9]+)*/g,
+    pattern: /\bNoise_[A-Za-z0-9]+(?:[_+][A-Za-z0-9]+)*/g,
     allow: (match) => match === NOISE_PROTOCOL_NAME,
     violationFile: 'remote-lib-common/src/security/noise.ts',
     violation: "\nconst __selftest = 'Noise_XX_25519_AESGCM_SHA256';\n",

@@ -1,7 +1,10 @@
 /**
- * `Noise_IK_25519_ChaChaPoly_SHA256`, Noise revision 34
- * (https://noiseprotocol.org/noise.html) — the one suite Dormouse speaks
- * end to end (`docs/specs/remote-security-model.md` -> Noise suite).
+ * `Noise_IKhfs_25519+MLKEM768_ChaChaPoly_SHA256`: Noise revision 34
+ * (https://noiseprotocol.org/noise.html) with the `hfs` modifier of "KEM-based
+ * Hybrid Forward Secrecy for Noise" revision 1
+ * (https://github.com/noiseprotocol/noise_hfs_spec) — the one suite Dormouse
+ * speaks end to end (`docs/specs/remote-security-model.md` -> Noise suite).
+ * The KEM is ML-KEM-768 from `ml-kem.ts`, whose header records its pin.
  *
  * ChaCha20-Poly1305 is `@noble/ciphers`, bundled because no interoperable
  * WebCrypto ChaChaPoly exists, and pinned to exactly **2.4.0**. It has two
@@ -49,6 +52,16 @@ import {
   utf8Encode,
 } from './bytes.js';
 import {
+  ML_KEM_768_CIPHERTEXT_LENGTH,
+  ML_KEM_768_ENCAPSULATION_KEY_LENGTH,
+  ML_KEM_ENCAPS_SEED_LENGTH,
+  ML_KEM_KEYGEN_SEED_LENGTH,
+  type MlKemKeyPair,
+  mlKemDecapsulate,
+  mlKemEncapsulate,
+  mlKemKeyPair,
+} from './ml-kem.js';
+import {
   type CryptoKeyLike,
   type CryptoKeyPairLike,
   type WebCryptoLike,
@@ -56,7 +69,7 @@ import {
 } from './webcrypto.js';
 
 /** The only protocol name this module implements. */
-export const NOISE_PROTOCOL_NAME = 'Noise_IK_25519_ChaChaPoly_SHA256';
+export const NOISE_PROTOCOL_NAME = 'Noise_IKhfs_25519+MLKEM768_ChaChaPoly_SHA256';
 
 /** Noise's maximum message length; every handshake message is capped at it. */
 export const NOISE_MAX_MESSAGE_LENGTH = 65535;
@@ -74,12 +87,17 @@ export const NOISE_TAG_LENGTH = 16;
 /**
  * Bytes each handshake message spends on framing, so its length is exactly
  * `OVERHEAD + payload.length`. These are the only encoding of that fact: the
- * writers cap against them and the readers reject anything shorter.
- *   1. `e` + the encrypted `s` and its tag + the payload tag.
- *   2. `e` + the payload tag.
+ * writers cap against them and the readers reject anything shorter. Every
+ * field but `e` follows a `MixKey`, so each is encrypted and carries a tag.
+ *   1. `e` + the encrypted ML-KEM encapsulation key (`e1`) + the encrypted `s`
+ *      + the payload tag.
+ *   2. `e` + the encrypted ML-KEM ciphertext (`ekem1`) + the payload tag.
  */
-const MESSAGE_1_OVERHEAD = NOISE_KEY_LENGTH * 2 + NOISE_TAG_LENGTH * 2;
-const MESSAGE_2_OVERHEAD = NOISE_KEY_LENGTH + NOISE_TAG_LENGTH;
+const SEALED_KEM_KEY_LENGTH = ML_KEM_768_ENCAPSULATION_KEY_LENGTH + NOISE_TAG_LENGTH;
+const SEALED_KEM_CIPHERTEXT_LENGTH = ML_KEM_768_CIPHERTEXT_LENGTH + NOISE_TAG_LENGTH;
+const MESSAGE_1_OVERHEAD =
+  NOISE_KEY_LENGTH + SEALED_KEM_KEY_LENGTH + NOISE_KEY_LENGTH + NOISE_TAG_LENGTH * 2;
+const MESSAGE_2_OVERHEAD = NOISE_KEY_LENGTH + SEALED_KEM_CIPHERTEXT_LENGTH + NOISE_TAG_LENGTH;
 
 /** `2^64 - 1` is reserved by the Noise spec: reaching it exhausts the counter. */
 const RESERVED_NONCE = 0xffffffffffffffffn;
@@ -430,15 +448,13 @@ class SymmetricState {
 
   /**
    * `InitializeSymmetric`. The spec hashes a protocol name longer than HASHLEN
-   * and zero-pads a shorter one; this name is exactly HASHLEN, so the guard
-   * makes a name edit fail loudly rather than silently taking the wrong branch.
+   * and zero-pads a shorter one; this name is longer, so the guard makes a
+   * name edit fail loudly rather than silently taking the wrong branch.
    */
-  static initialize(crypto: WebCryptoLike): SymmetricState {
+  static async initialize(crypto: WebCryptoLike): Promise<SymmetricState> {
     const name = utf8Encode(NOISE_PROTOCOL_NAME);
-    if (name.length > NOISE_KEY_LENGTH) throw new NoiseError('protocol name exceeds HASHLEN');
-    const hash = new Uint8Array(NOISE_KEY_LENGTH);
-    hash.set(name);
-    return new SymmetricState(crypto, hash);
+    if (name.length <= NOISE_KEY_LENGTH) throw new NoiseError('protocol name fits in HASHLEN');
+    return new SymmetricState(crypto, await sha256(crypto, name));
   }
 
   async mixHash(data: Uint8Array): Promise<void> {
@@ -485,10 +501,22 @@ export interface NoiseHandshakeOptions {
   readonly staticKeyPair: NoiseKeyPair;
   readonly crypto?: WebCryptoLike;
   /**
-   * The one test hook in this module: supply `e` instead of generating it, so
-   * a published vector can be replayed. Production callers never pass it.
+   * The one test hook in this module: supply this role's ephemerals instead
+   * of generating them, so a pinned vector can be replayed. Production callers
+   * never pass it.
    */
-  readonly ephemeralKeyPair?: NoiseKeyPair;
+  readonly ephemerals?: NoiseEphemerals;
+}
+
+/** Everything random one role's message draws, for {@link NoiseHandshakeOptions.ephemerals}. */
+export interface NoiseEphemerals {
+  /** `e`. */
+  readonly keyPair: NoiseKeyPair;
+  /**
+   * The ML-KEM randomness: the initiator's 64-byte `d || z` that generates
+   * `e1`, or the responder's 32-byte `m` that `ekem1` encapsulates.
+   */
+  readonly kemSeed: Uint8Array;
 }
 
 /** The initiator additionally knows the responder's static public key (`rs`). */
@@ -499,8 +527,8 @@ export interface NoiseInitiatorOptions extends NoiseHandshakeOptions {
 type Role = 'initiator' | 'responder';
 
 /**
- * One IK handshake. Exactly two messages: the initiator writes then reads, the
- * responder reads then writes. Any failure is terminal — the object refuses
+ * One IKhfs handshake. Exactly two messages: the initiator writes then reads,
+ * the responder reads then writes. Any failure is terminal — the object refuses
  * every later call rather than letting a caller retry on half-mixed state.
  */
 export class NoiseHandshake {
@@ -510,8 +538,14 @@ export class NoiseHandshake {
   readonly #static: NoiseKeyPair;
   /** Injected `e` up front, else the generated one from the message this role writes. */
   #ephemeral: NoiseKeyPair | undefined;
+  /** The injected KEM randomness, if any; {@link NoiseEphemerals.kemSeed}. */
+  readonly #kemSeed: Uint8Array | undefined;
+  /** The initiator's `e1` keypair, from writing message 1 until reading message 2. */
+  #kemKeyPair: MlKemKeyPair | undefined;
   #remoteStatic: Uint8Array | undefined;
   #remoteEphemeral: Uint8Array | undefined;
+  /** The responder's `re1`, from reading message 1 until writing message 2. */
+  #remoteKemKey: Uint8Array | undefined;
   #firstMessageDone = false;
   #failed = false;
   /** True from the first line of {@link NoiseHandshake.#step} to its last. */
@@ -531,7 +565,8 @@ export class NoiseHandshake {
     this.#crypto = crypto;
     this.#symmetric = symmetric;
     this.#static = options.staticKeyPair;
-    this.#ephemeral = options.ephemeralKeyPair;
+    this.#ephemeral = options.ephemerals?.keyPair;
+    this.#kemSeed = options.ephemerals?.kemSeed;
     this.#remoteStatic = remoteStatic;
   }
 
@@ -547,11 +582,16 @@ export class NoiseHandshake {
   ): Promise<NoiseHandshake> {
     const crypto = options.crypto ?? getWebCrypto();
     requireKey(options.staticKeyPair.publicKey, 'local static public key');
-    if (options.ephemeralKeyPair !== undefined) {
-      requireKey(options.ephemeralKeyPair.publicKey, 'ephemeral public key');
+    if (options.ephemerals !== undefined) {
+      requireKey(options.ephemerals.keyPair.publicKey, 'ephemeral public key');
+      const seedLength =
+        remoteStatic === undefined ? ML_KEM_ENCAPS_SEED_LENGTH : ML_KEM_KEYGEN_SEED_LENGTH;
+      if (options.ephemerals.kemSeed.length !== seedLength) {
+        throw new NoiseError(`ML-KEM seed must be ${seedLength} bytes`);
+      }
     }
     if (remoteStatic !== undefined) requireKey(remoteStatic, 'remote static public key');
-    const symmetric = SymmetricState.initialize(crypto);
+    const symmetric = await SymmetricState.initialize(crypto);
     await symmetric.mixHash(options.prologue);
     // Pre-message `<- s`: both sides mix the responder's static public key —
     // `rs` for the initiator, its own `s` for the responder.
@@ -622,36 +662,45 @@ export class NoiseHandshake {
       return await run();
     } catch (error) {
       this.#failed = true;
+      this.#forgetKemKeyPair();
       throw error instanceof NoiseError ? error : new NoiseError('handshake failed');
     } finally {
       this.#inFlight = false;
     }
   }
 
-  /** `-> e, es, s, ss` */
+  /** `-> e, es, e1, s, ss` */
   async #writeMessage1(payload: Uint8Array): Promise<Uint8Array> {
     requireMessageLength(MESSAGE_1_OVERHEAD + payload.length, 1);
     const ephemeral = await this.#useEphemeral();
     await this.#symmetric.mixHash(ephemeral.publicKey);
     await this.#symmetric.mixKey(await this.#dh(ephemeral.privateKey, this.#remoteStatic!));
+    const kemKeyPair = await this.#withKemSeed(ML_KEM_KEYGEN_SEED_LENGTH, (seed) =>
+      kemStep('key generation', mlKemKeyPair(seed)),
+    );
+    this.#kemKeyPair = kemKeyPair;
+    const encryptedKemKey = await this.#symmetric.encryptAndHash(kemKeyPair.encapsulationKey);
     const encryptedStatic = await this.#symmetric.encryptAndHash(this.#static.publicKey);
     await this.#symmetric.mixKey(await this.#dh(this.#static.privateKey, this.#remoteStatic!));
     const encryptedPayload = await this.#symmetric.encryptAndHash(payload);
     this.#firstMessageDone = true;
-    return concatBytes(ephemeral.publicKey, encryptedStatic, encryptedPayload);
+    return concatBytes(ephemeral.publicKey, encryptedKemKey, encryptedStatic, encryptedPayload);
   }
 
-  /** `-> e, es, s, ss` */
+  /** `-> e, es, e1, s, ss` */
   async #readMessage1(message: Uint8Array): Promise<Uint8Array> {
     requireMessageLength(message.length, 1);
+    const kemKeyEnd = NOISE_KEY_LENGTH + SEALED_KEM_KEY_LENGTH;
     const staticEnd = MESSAGE_1_OVERHEAD - NOISE_TAG_LENGTH;
     const remoteEphemeral = copyKey(message, 0);
     this.#remoteEphemeral = remoteEphemeral;
     await this.#symmetric.mixHash(remoteEphemeral);
     await this.#symmetric.mixKey(await this.#dh(this.#static.privateKey, remoteEphemeral));
-    const remoteStatic = await this.#symmetric.decryptAndHash(
-      message.subarray(NOISE_KEY_LENGTH, staticEnd),
+    // A fresh array, never a view of `message`: decryption allocates.
+    this.#remoteKemKey = await this.#symmetric.decryptAndHash(
+      message.subarray(NOISE_KEY_LENGTH, kemKeyEnd),
     );
+    const remoteStatic = await this.#symmetric.decryptAndHash(message.subarray(kemKeyEnd, staticEnd));
     requireKey(remoteStatic, 'remote static public key');
     this.#remoteStatic = remoteStatic;
     await this.#symmetric.mixKey(await this.#dh(this.#static.privateKey, remoteStatic));
@@ -660,26 +709,40 @@ export class NoiseHandshake {
     return payload;
   }
 
-  /** `<- e, ee, se` */
+  /** `<- e, ee, ekem1, se` */
   async #writeMessage2(payload: Uint8Array): Promise<Uint8Array> {
     requireMessageLength(MESSAGE_2_OVERHEAD + payload.length, 2);
     const ephemeral = await this.#useEphemeral();
     await this.#symmetric.mixHash(ephemeral.publicKey);
     await this.#symmetric.mixKey(await this.#dh(ephemeral.privateKey, this.#remoteEphemeral!));
+    const remoteKemKey = this.#remoteKemKey!;
+    const { ciphertext, sharedSecret } = await this.#withKemSeed(ML_KEM_ENCAPS_SEED_LENGTH, (m) =>
+      kemStep('encapsulation', mlKemEncapsulate(remoteKemKey, m)),
+    );
+    const encryptedCiphertext = await this.#symmetric.encryptAndHash(ciphertext);
+    await this.#symmetric.mixKey(sharedSecret);
     await this.#symmetric.mixKey(await this.#dh(ephemeral.privateKey, this.#remoteStatic!));
     const encryptedPayload = await this.#symmetric.encryptAndHash(payload);
     this.#session = await this.#split();
-    return concatBytes(ephemeral.publicKey, encryptedPayload);
+    return concatBytes(ephemeral.publicKey, encryptedCiphertext, encryptedPayload);
   }
 
-  /** `<- e, ee, se` */
+  /** `<- e, ee, ekem1, se` */
   async #readMessage2(message: Uint8Array): Promise<Uint8Array> {
     requireMessageLength(message.length, 2);
+    const ciphertextEnd = NOISE_KEY_LENGTH + SEALED_KEM_CIPHERTEXT_LENGTH;
     const remoteEphemeral = copyKey(message, 0);
     await this.#symmetric.mixHash(remoteEphemeral);
     await this.#symmetric.mixKey(await this.#dh(this.#ephemeral!.privateKey, remoteEphemeral));
+    const ciphertext = await this.#symmetric.decryptAndHash(
+      message.subarray(NOISE_KEY_LENGTH, ciphertextEnd),
+    );
+    const { decapsulationKey } = this.#kemKeyPair!;
+    const sharedSecret = await kemStep('decapsulation', mlKemDecapsulate(ciphertext, decapsulationKey));
+    this.#forgetKemKeyPair();
+    await this.#symmetric.mixKey(sharedSecret);
     await this.#symmetric.mixKey(await this.#dh(this.#static.privateKey, remoteEphemeral));
-    const payload = await this.#symmetric.decryptAndHash(message.subarray(NOISE_KEY_LENGTH));
+    const payload = await this.#symmetric.decryptAndHash(message.subarray(ciphertextEnd));
     this.#session = await this.#split();
     return payload;
   }
@@ -693,8 +756,41 @@ export class NoiseHandshake {
     return this.#ephemeral;
   }
 
+  /**
+   * Run one KEM operation on this role's randomness: the injected seed, else a
+   * fresh one from the CSPRNG, wiped once used — `d || z` alone recovers the
+   * decapsulation key, and `m` the shared secret.
+   */
+  async #withKemSeed<T>(length: number, use: (seed: Uint8Array) => Promise<T>): Promise<T> {
+    if (this.#kemSeed !== undefined) return await use(this.#kemSeed);
+    const seed = this.#crypto.getRandomValues(new Uint8Array(length));
+    try {
+      return await use(seed);
+    } finally {
+      seed.fill(0);
+    }
+  }
+
+  /** The decapsulation key lives until message 2 is read, or the handshake fails. */
+  #forgetKemKeyPair(): void {
+    this.#kemKeyPair?.decapsulationKey.fill(0);
+    this.#kemKeyPair = undefined;
+  }
+
   #dh(privateKey: CryptoKeyLike, publicKey: Uint8Array): Promise<Uint8Array> {
     return x25519Agree(this.#crypto, privateKey, publicKey);
+  }
+}
+
+/**
+ * One ML-KEM operation, its failure a `NoiseError` like every other here — a
+ * peer's encapsulation key that fails FIPS 203's input check included.
+ */
+async function kemStep<T>(what: string, operation: Promise<T>): Promise<T> {
+  try {
+    return await operation;
+  } catch {
+    throw new NoiseError(`ML-KEM ${what} failed`);
   }
 }
 
@@ -761,7 +857,7 @@ function requireMessageLength(length: number, message: 1 | 2): void {
   requireMaxMessageLength(length);
 }
 
-/** Start the IK initiator: it holds `rs` up front and writes message 1. */
+/** Start the IKhfs initiator: it holds `rs` up front and writes message 1. */
 export async function createNoiseInitiator(
   options: NoiseInitiatorOptions,
 ): Promise<NoiseHandshake> {
@@ -771,7 +867,7 @@ export async function createNoiseInitiator(
   return await NoiseHandshake.start(options, copyKey(options.remoteStaticPublicKey, 0));
 }
 
-/** Start the IK responder: it learns `rs` from message 1 and writes message 2. */
+/** Start the IKhfs responder: it learns `rs` from message 1 and writes message 2. */
 export async function createNoiseResponder(
   options: NoiseHandshakeOptions,
 ): Promise<NoiseHandshake> {
