@@ -19,8 +19,12 @@ export const HOSTED_POCKET_DEPLOYMENT = { deployment: 'hosted' } as const;
 export const HOSTED_FRAME_DOMAIN = 'dormouseusercontent.com';
 
 /**
- * What a framed page may do: a local pane's sandbox and a remote Client's frame.
- * The one-time page's own CSP sandbox must grant it too, as a frame's is at most
- * its parent's.
+ * What a remote Client's framed page may do: a local pane's {@link IFRAME_SANDBOX}
+ * but `allow-popups`, so every new window it asks for reaches its embedder's
+ * question by way of the shim. The one-time page's own CSP sandbox must grant it
+ * too, as a frame's is at most its parent's.
  */
-export const IFRAME_SANDBOX = 'allow-scripts allow-same-origin allow-forms allow-popups allow-modals allow-downloads';
+export const REMOTE_FRAME_SANDBOX = 'allow-scripts allow-same-origin allow-forms allow-modals allow-downloads';
+
+/** What a local pane's framed page may do. */
+export const IFRAME_SANDBOX = `${REMOTE_FRAME_SANDBOX} allow-popups`;

@@ -43,7 +43,7 @@ const tryPage = (served, url = "") =>
               "script-src https://try.dormouse.sh/connect/assets/ 'wasm-unsafe-eval'",
               "connect-src wss://try.dormouse.sh/api/one-time/client",
               "frame-src https://*.dormouseusercontent.com",
-              "sandbox allow-scripts allow-same-origin allow-forms allow-popups allow-modals allow-downloads allow-popups-to-escape-sandbox",
+              "sandbox allow-scripts allow-same-origin allow-forms allow-modals allow-downloads allow-popups allow-popups-to-escape-sandbox",
             ].join("; "),
           },
         });
