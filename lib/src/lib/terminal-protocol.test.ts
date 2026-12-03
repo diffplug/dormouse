@@ -680,7 +680,7 @@ describe('TerminalProtocolParser', () => {
     it('reads each signed boundary and command line without its nonce', () => {
       const parser = new TerminalProtocolParser(undefined, undefined, NONCE);
       expect(parser.process(signed('E;pnpm dev') + signed('C') + signed('D;1') + signed('A') + signed('B')).events).toEqual(run);
-      expect(parser.shellSigned).toBe(true);
+      expect(parser.signedNonce).toBe(NONCE);
     });
 
     it('ignores an unsigned boundary or command line once the shell has signed one, whatever printed it', () => {

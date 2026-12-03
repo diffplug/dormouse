@@ -193,9 +193,9 @@ export class TerminalProtocolParser {
     this.signed = signed && shellNonce !== undefined;
   }
 
-  /** Whether this shell has signed a boundary with its nonce. */
-  get shellSigned(): boolean {
-    return this.signed;
+  /** The nonce, once this shell has signed a boundary with it. */
+  get signedNonce(): string | undefined {
+    return this.signed ? this.shellNonce : undefined;
   }
 
   /**

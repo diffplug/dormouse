@@ -1195,6 +1195,10 @@ export function useDorControl({
 
     if (detail.method === SURFACE_CONTROL_METHODS.tool) {
       const documentLink = params.link !== undefined || params.history !== undefined;
+      // What a `dor` caller passed is the caller's own. A page, a Tool's
+      // output, or a terminal link chose the others' file, and their directory
+      // is the one a shell reports or the file's own.
+      const linked = documentLink || detail.oscOpen === true || detail.terminalLink === true;
       const sourceId = detail.surfaceId;
       const sourceMeta = sourceId ? lath.getMeta(sourceId) : undefined;
       const sourceParams = sourceMeta?.params;
@@ -1338,6 +1342,7 @@ export function useDorControl({
           const state = getTerminalPaneState(id);
           return {
             verb: opening ? 'open' : 'tool',
+            linked,
             explicitSurface: stringParam(params.surface) !== undefined,
             minimized: booleanParam(params.minimized),
             preview: previewSignal !== null,
@@ -1593,10 +1598,6 @@ export function useDorControl({
           }
         }
 
-        // What a `dor` caller passed. A page, a Tool's output, or a terminal
-        // link chose the others' file, and their directory is the one a shell
-        // reports or the file's own.
-        const linked = documentLink || detail.oscOpen === true || detail.terminalLink === true;
         const launch = linked ? undefined : readToolLaunch({ cwd, args: toolArgs });
         const identity: ToolIdentityParams = {
           command,
@@ -1619,9 +1620,7 @@ export function useDorControl({
         const toolParams = { surfaceType: 'tool', cwd, ...identity, ...(held ? { toolRehydrate: held } : {}) };
 
         const callerId = detail.surfaceId;
-        // Only a typed `dor` takes over its caller: a link, a page, or a Tool's
-        // output asks for a file, never for the terminal it came from.
-        const callerGate = callerId === undefined || linked ? null : readCallerGate(callerId, cwd);
+        const callerGate = callerId === undefined ? null : readCallerGate(callerId, cwd);
 
         const sourceChanged = () => {
           const unchanged = !!sourceId && isTargetable(sourceId)

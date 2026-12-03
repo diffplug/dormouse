@@ -48,10 +48,16 @@ async function probeCwds(
 
 /** The Surfaces whose cwd a save probes: every non-browser pane and Door. */
 export function cwdSurfaceIds(panes: SavePaneInput[], doors: PersistedDoor[]): string[] {
-  const browser = new Map<string, boolean>();
-  for (const pane of panes) browser.set(pane.id, pane.surfaceType === 'browser');
-  for (const door of doors) browser.set(door.id, door.component === 'browser');
-  return [...browser].filter(([, isBrowser]) => !isBrowser).map(([id]) => id);
+  const probed = new Map<string, boolean>();
+  for (const pane of panes) probed.set(pane.id, pane.surfaceType !== 'browser' && toolLaunchCwd(pane.surfaceType, pane.params) === undefined);
+  for (const door of doors) probed.set(door.id, door.component !== 'browser' && toolLaunchCwd(door.component, door.params) === undefined);
+  return [...probed].filter(([, probe]) => probe).map(([id]) => id);
+}
+
+/** A Tool restarts where the host launched it, never where its terminal last
+ *  reported or wandered to: that directory is where its command runs. */
+function toolLaunchCwd(kind: string | undefined, params: Record<string, unknown> | undefined): string | undefined {
+  return kind === 'tool' && typeof params?.cwd === 'string' ? params.cwd : undefined;
 }
 
 /**
@@ -124,9 +130,7 @@ export function assemblePersistedSession(
     }
 
     const liveAlert = getLivePersistedAlertState(pane.id);
-    // A Tool restarts where the host launched it, never where its terminal
-    // last reported or wandered to: that directory is where its command runs.
-    const launchCwd = pane.surfaceType === 'tool' && typeof pane.params?.cwd === 'string' ? pane.params.cwd : undefined;
+    const launchCwd = toolLaunchCwd(pane.surfaceType, pane.params);
     const terminalPane: PersistedPane = {
       id: pane.id,
       title: pane.title,

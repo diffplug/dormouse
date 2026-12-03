@@ -11,7 +11,6 @@
  * (`docs/specs/terminal-escapes.md` → "Parsing location").
  */
 
-import { randomBytes } from 'node:crypto';
 import { hostname } from 'node:os';
 import type { AlertManager, AlertState } from '../../lib/alert-manager';
 import { parseTerminalColors, type TerminalColorProvider, type TerminalColors } from '../../lib/terminal-protocol';
@@ -21,7 +20,7 @@ import { bakedRelay } from '../relay-origin';
 import { createManagedVoiceHost, fileManagedVoiceStore } from '../managed-voice-host';
 import type { ToolSaveEndpoint } from '../../lib/tool-save-endpoint';
 import { alertedPty, createOwnerPtyStream, type OwnerPtyStream } from '../owner-pty';
-import type { ProgramResume } from '../program-resume';
+import { issueHostToken, type ProgramResume } from '../program-resume';
 import { createPtyFlowControl, type PtyFlowControl } from '../pty-flow-host';
 import type {
   BurrowSurfaceProvider,
@@ -85,7 +84,7 @@ export interface SidecarSurfaceBridge {
   onPtyEvent(event: string, data: unknown): void;
   /** A `pty:spawn` command: the id now names a new PTY generation, whose
    *  shell signs its boundaries with `shellNonce`. */
-  onPtySpawn(id: unknown, shellNonce?: string): void;
+  onPtySpawn(id: unknown, shellNonce: string): void;
   /** A `pty:input` of `typed` the webview marked `launch`: arms that
    *  generation's `ToolLaunchLatch`, before the bytes reach the shell. */
   onPtyLaunch(id: string, typed: string): void;
@@ -177,7 +176,8 @@ export function createSidecarSurfaceBridge(
   const streams = new Map<string, Stream>();
   /** Natural exits outlive their process so a late subscription can replay one. */
   const exits = new Map<string, number>();
-  /** Each live generation's shell nonce (`TerminalProtocolParser`). */
+  /** Each id's latest generation's shell nonce (`TerminalProtocolParser`),
+   *  kept past its exit, as `exits` is, so a post-exit flush still reads signed. */
   const shellNonces = new Map<string, string>();
 
   /** The parse site for one PTY (`createOwnerPtyStream`), its renderer's share
@@ -372,7 +372,8 @@ export function createSidecarSurfaceBridge(
       // Rides the replay `main.js` forwards next, so the webview reads it
       // signed (`parseReplay`).
       if (event === 'replay') {
-        if (streams.get(id)?.parsed.shellSigned) (detail as { shellNonce?: string }).shellNonce = shellNonces.get(id);
+        const shellNonce = streams.get(id)?.parsed.signedNonce;
+        if (shellNonce) (detail as { shellNonce?: string }).shellNonce = shellNonce;
         return;
       }
       if (event !== 'exit') return;
@@ -402,8 +403,7 @@ export function createSidecarSurfaceBridge(
       // one's half-read sequence into its first bytes, and the new PTY has not
       // exited whatever the old one did.
       if (typeof id !== 'string') return;
-      if (shellNonce === undefined) shellNonces.delete(id);
-      else shellNonces.set(id, shellNonce);
+      shellNonces.set(id, shellNonce);
       const stream = streams.get(id);
       const exitCode = exits.get(id) ?? 0;
       exits.delete(id);
@@ -623,7 +623,7 @@ export function createSidecarHost(options: SidecarHostOptions): SidecarHost {
           // Likewise the host's: the token its integrated shell signs
           // boundaries with (docs/specs/terminal-state.md -> "Shell-integration
           // injection").
-          const shellNonce = randomBytes(24).toString('base64url');
+          const shellNonce = issueHostToken();
           spawnOptions.shellNonce = shellNonce;
           // Before the spawn: the id may be a live PTY's, and nothing the new
           // generation emits may land on the old one's parser or alert state.

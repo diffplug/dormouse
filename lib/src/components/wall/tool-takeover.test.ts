@@ -52,6 +52,7 @@ describe('isNakedToolInvocation', () => {
 describe.each(['tool', 'open'] as const)('toolTakesOverCaller for dor %s', (verb) => {
   const passing: ToolTakeoverGate = {
     verb,
+    linked: false,
     explicitSurface: false,
     minimized: false,
     preview: false,
@@ -70,6 +71,7 @@ describe.each(['tool', 'open'] as const)('toolTakesOverCaller for dor %s', (verb
 
   it('splits when any condition fails', () => {
     const splits: Array<[string, Partial<ToolTakeoverGate>]> = [
+      ['a link or a Tool\'s output asked, whatever the shell reports', { linked: true }],
       ['--surface named a reference', { explicitSurface: true }],
       ['--minimize asked for a background surface', { minimized: true }],
       ['--preview asked for the preview slot', { preview: true }],
@@ -95,6 +97,7 @@ describe.each(['tool', 'open'] as const)('toolTakesOverCaller for dor %s', (verb
 describe('after the prompt wait', () => {
   const passing: ToolTakeoverGate = {
     verb: 'tool',
+    linked: false,
     explicitSurface: false,
     minimized: false,
     preview: false,

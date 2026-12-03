@@ -34,6 +34,7 @@ vi.mock('../relay-origin', async (importOriginal) => {
   return { ...actual, bakedRelay: () => ({ origin: actual.DEFAULT_RELAY_ORIGIN, mode: 'hosted' }) };
 });
 
+const NONCE = 'n0nce_of-twenty-two-chars';
 const HOLD: SurfaceHold = { holder: 'session-a', label: 'iPhone', lease: '1', serviceId: 'service-1' };
 
 let sent: Array<{ event: string; data: unknown }>;
@@ -690,7 +691,7 @@ describe('the webview’s half of the parse', () => {
     // Half of an OSC the previous generation never finished must not be spliced
     // onto the new PTY's first bytes.
     bridge.onPtyEvent('data', { id: 'pty-1', data: '\x1b]133;' });
-    bridge.onPtySpawn('pty-1');
+    bridge.onPtySpawn('pty-1', NONCE);
     // The stale `pending` would have swallowed this whole chunk instead.
     bridge.onPtyEvent('data', { id: 'pty-1', data: 'plain' });
 
@@ -703,7 +704,7 @@ describe('the webview’s half of the parse', () => {
     // one — so nothing else would ever tell this attachment its pane is gone.
     const attached = sink();
     bridge.provider.streamPty('pty-1', attached);
-    bridge.onPtySpawn('pty-1');
+    bridge.onPtySpawn('pty-1', NONCE);
 
     expect(attached.exits).toEqual([0]);
     bridge.onPtyEvent('data', { id: 'pty-1', data: 'new generation' });

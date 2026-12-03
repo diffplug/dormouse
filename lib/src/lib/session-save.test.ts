@@ -266,6 +266,8 @@ describe('saveSession', () => {
     platform.getCwds = vi.fn(async () => ({ 'pane-tool': '/probed' }));
     await saveSession(platform, [{ id: 'pane-tool', title: 'viewer', surfaceType: 'tool', params: { surfaceType: 'tool', command: 'viewer', cwd: '/launch' } }]);
     expect((vi.mocked(platform.saveState).mock.calls[0]![0] as PersistedSession).panes[0].cwd).toBe('/launch');
+    // Nor is it probed for one.
+    expect(platform.getCwds).not.toHaveBeenCalledWith(expect.arrayContaining(['pane-tool']));
   });
 
   // A restored title is a user title; the URL a Tool's browser layer showed

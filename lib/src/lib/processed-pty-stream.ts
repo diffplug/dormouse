@@ -81,9 +81,9 @@ export interface ProcessedPtyStream {
   subscribe(sink: (chunk: ProcessedPtyChunk) => void): () => void;
   /** Whether any {@link subscribe} sink is still attached. */
   readonly hasSinks: boolean;
-  /** Whether the shell has signed a boundary with its nonce: a replay of this
+  /** The shell's nonce once it has signed a boundary with it: a replay of this
    *  stream is then read signed from its first byte. */
-  readonly shellSigned: boolean;
+  readonly signedNonce: string | undefined;
 }
 
 interface Subscription {
@@ -147,8 +147,8 @@ export function createProcessedPtyStream(options: ProcessedPtyStreamOptions): Pr
       return subscriptions.size > 0;
     },
 
-    get shellSigned(): boolean {
-      return parser.shellSigned;
+    get signedNonce(): string | undefined {
+      return parser.signedNonce;
     },
   };
 }

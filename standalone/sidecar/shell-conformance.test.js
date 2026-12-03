@@ -490,7 +490,7 @@ function openPane(t, row, located, { home = freshHome(row), cwd = home, env = {}
       .then(() => pane.acks.at(-1).at - started);
   };
   pane.hasPty = () => mgr.hasPty(id);
-  pane.signed = () => stream.shellSigned;
+  pane.signed = () => stream.signedNonce === shellNonce;
 
   const spawnOptions = { cwd, shell: located.path, args: located.args, cols: COLS, rows: ROWS, shellNonce };
   // HOME is where POSIX shells, fish and pwsh look for the user's files; Git
