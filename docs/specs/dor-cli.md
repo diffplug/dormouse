@@ -127,7 +127,7 @@ One extension host can hold multiple Dormouse webviews, so the request carries `
 
 **Must answer a malformed control request with an error before forwarding it, and keep serving later connections** (`standalone/sidecar/dor-control-server.test.js`).
 
-**Some requests outlive their client.** Standalone routes their cancel by request id, which requires that **`dor-*` request ids never collide with Rust's own `req-*` invoke ids**; VS Code broadcasts it, since only the webview holding that id has anything to abort. **A handler that parks must release whatever it armed when the signal fires** — nothing it responds with afterwards can reach the client.
+**Some requests outlive their client.** Standalone routes their cancel by request id; VS Code broadcasts it, since only the webview holding that id has anything to abort. **The control server must refuse, before forwarding, a request id other than `dor-` and 1–128 of `[A-Za-z0-9_-]`, or one already in flight**: answers and cancels find their request by id, and Rust's own invoke ids are `req-*`. **A handler that parks must release whatever it armed when the signal fires** — nothing it responds with afterwards can reach the client.
 
 **Must cancel `ensure`'s polling when the client disconnects**: before an interrupted command returns to its prompt it prevents the relaunch; during initial integration detection it closes the temporary Surface (`lib/src/components/Wall.test.tsx`).
 
