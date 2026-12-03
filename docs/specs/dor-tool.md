@@ -153,7 +153,7 @@ A reap stops an idle Tool's Session, shell included; rehydrate starts it again i
 
 **Never abandon a stop once its Ctrl+C is written**: only a close or a replacement Session cancels the kill, never input, a dirty report, or being shown, which rehydrates once the stop ends (rationale).
 
-**Must rehydrate a reaped Tool when it becomes visible, or when `dor tool` or `dor open` matches it** (reporting `adopted`), never into a closing or transferring Workspace: a fresh shell in the run's directory, the saved command typed as cold restore types it ([Persistence and hosts](#persistence-and-hosts)). It degrades in tiers:
+**Must rehydrate a reaped Tool when it becomes visible, or when `dor tool` or `dor open` matches it** (reporting `adopted`), never into a closing or transferring Workspace: a fresh shell in the directory the host launched it in (its `cwd` param), never one its terminal reported, the saved command typed as cold restore types it ([Persistence and hosts](#persistence-and-hosts)). It degrades in tiers:
 
 | Tier | When |
 | --- | --- |
@@ -334,7 +334,7 @@ Source of truth: `activateTerminalLink` in `lib/src/lib/terminal-link-activation
 
 | Condition | Required state |
 | --- | --- |
-| Verb | `dor tool` or `dor open` (or its alias `dor o`) |
+| Verb | `dor tool` or `dor open` (or its alias `dor o`) run in the caller; never an open a terminal link, an OSC 367 `open`, or a page asked for |
 | Caller | Visible pane of the active Workspace; integrated plain terminal (not an existing Tool); not closing or dying |
 | Command line | OSC 633 reports the invocation alone; compound shell syntax rejects takeover |
 | Directory | Resolved Tool CWD equals the caller's reported CWD |
@@ -381,7 +381,7 @@ Source of truth: `toolTakesOverCaller` in `lib/src/components/wall/tool-takeover
 - **Must reconstruct announcements, state, and resets from raw replay without emitting replies or acting on an `open`**, preserving transferred announcements when since-mark replay has no command start. Ordinary terminals' announcements stay inert.
 - **Must let each `serve` replace the run's last one whole**: a field it leaves out returns to its default, but a left-out `key` stays, and one carrying only `dehydrate` announces, selecting no port. **Never move the page shown for a `serve` without `port`**; it moves only for a different `port` or `path`. `dehydrate` governs only [Reaping](#reaping), never cold restore.
 - Reserved: **Must retain `name` as an inert parsed field**, serving the announced-name item under [Future](#future).
-- **Must act on `open` only from live output of a Tool Session's launched run**: an absolute path free of controls, unanswered. **Must refuse an `open` whose `place` is not `preview`, `self`, or `new` (absent: `new`), or whose `trusted` is not a boolean (absent: false)**; `fragment` rides any `place`. `trusted` claims, unverifiably, that the user picked this exact file in the Tool's page (rationale).
+- **Must act on `open` only from live output of a Tool Session's launched run**: an absolute path free of controls, unanswered. **Must refuse an `open` whose `place` is not `preview`, `self`, or `new` (absent: `new`), or whose `trusted` is not a boolean (absent: false)**; `fragment` rides any `place`. `trusted` claims, unverifiably, that the user picked this exact file in the Tool's page (rationale). **Must honour `trusted` only for a target inside the folder the sending Tool shows**; any other reads as `trusted: false`.
 
 | `place` | `trusted` | Opens |
 | --- | --- | --- |
@@ -392,7 +392,7 @@ Source of truth: `toolTakesOverCaller` in `lib/src/components/wall/tool-takeover
 | `self` | either | The host interrupts the sending Tool and puts the target in its pane ([Document navigation](#document-navigation)); from a Tool showing no document, another Surface |
 
 - **Must hold an `open`'s `fragment` for the run it starts** ([Serving](#serving)), never in a Surface it only reveals.
-- **Must drop every `open` and `save` offer at the PTY owner's parse outside the launched run**: from the first command start after a write the host marked `launch`, if the shell reports that write's line, to the next start, finish, or prompt. Any start ends the launch. Output never begins a run; a reported line only narrows, never vouches (rationale). **Must mark `launch` only command lines the host types to run**, never user input, `dor send`, or a remote Client's write.
+- **Must drop every `open` and `save` offer, and clear `dehydrate` on every `serve`, at the PTY owner's parse outside the launched run**: from the first command start after a write the host marked `launch`, if the shell reports that write's line, to the next start, finish, or prompt. Any start ends the launch. Output never begins a run; a reported line only narrows, never vouches (rationale). **Must mark `launch` only command lines the host types to run**, never user input, `dor send`, or a remote Client's write.
 - **Never give an OSC 367 verb a role an existing title or progress protocol holds.**
 
 Source of truth: `dor-tools/api/src/osc.ts`; `TerminalProtocolParser` in `lib/src/lib/terminal-protocol.ts`; `ToolLaunchLatch` in `lib/src/lib/tool-launch-latch.ts`; `applyLiveToolEvents` in `lib/src/lib/tool-events.ts`.
@@ -427,7 +427,7 @@ The Tool-specific local boundaries are `docs/specs/security-local.md` → Dor To
 
 ## Persistence and hosts
 
-**Must persist the command and stable Tool metadata with `surfaceType: 'tool'`**, retaining the ordinary CWD field. Never persist a derived URL, browser session binding, conflict, or pending approval as runnable Tool state (rationale). **Must persist a Tool's title only when the user renamed it**: a restored title is the user's, and would hide the title the Tool announces when it runs again.
+**Must persist the command and stable Tool metadata with `surfaceType: 'tool'`**, its CWD field the directory the host launched it in, never a probe's or a shell's report, whatever a save or a VS Code shutdown refresh reads. Never persist a derived URL, browser session binding, conflict, or pending approval as runnable Tool state (rationale). **Must persist a Tool's title only when the user renamed it**: a restored title is the user's, and would hide the title the Tool announces when it runs again.
 
 **Must retain resolved browser viewport settings with Tool metadata**, including cold restore and Workspace transfer.
 

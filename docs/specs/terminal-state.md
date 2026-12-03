@@ -91,6 +91,17 @@ Source of truth: `TerminalProtocolParser` / `commandLineEvents` in `lib/src/lib/
 
 Source of truth: `applyShellIntegration` in `standalone/sidecar/pty-core.js`; the scripts under `standalone/sidecar/shell-integration/`; pinned by `standalone/sidecar/shell-integration.test.js`.
 
+### Signed boundaries
+
+**Must sign every boundary and command line the shipped scripts emit**, but `P ; Cwd=`, with a trailing `;<nonce>`: a fresh one the host draws per PTY spawn, which pty-core passes as `DORMOUSE_SHELL_NONCE` only to a shell it injects, dropping any inherited one.
+
+- **The scripts must move the nonce out of the environment before any user file runs**, so no command inherits it.
+- **Once a PTY's owner parse has read one correctly signed boundary, it must ignore every other `OSC 633` boundary or command line and every `OSC 133` boundary for the rest of that PTY generation.** Until then it reads unsigned ones, so a shell Dormouse does not inject still reports (rationale).
+- **A replay sent with its PTY's nonce must be read signed from its first byte**; the host sends it once that PTY's owner parse has signed (rationale).
+- **Never sign a reported directory**: it is display and split inheritance only, never where a Tool or a restarted command runs (`docs/specs/dor-tool.md` -> "Persistence and hosts", `docs/specs/dor-cli.md` -> "Host Plumbing"; rationale).
+
+Source of truth: `TerminalProtocolParser` in `lib/src/lib/terminal-protocol.ts`; `parseReplay` in `lib/src/lib/platform/replay-parse.ts`; each host's `pty:spawn` (`lib/src/host/remote/sidecar-entry.ts`, `vscode-ext/src/message-router.ts`); pinned by `standalone/sidecar/shell-conformance.test.js`.
+
 ## Reducer
 
 `reduceTerminalState(state, event)` is the only state transition surface.
