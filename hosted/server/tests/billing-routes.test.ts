@@ -828,7 +828,7 @@ test("an open dispute suspends without ending, closing it in the account's favor
   expect(await member.summary()).toMatchObject({ plan: null, entitled: false, suspended: false });
 });
 
-test("an end that fails after the commit is retried by the redelivery, for a full refund and a lost dispute, whose suspension stands until then", async ({
+test("an end that fails after the commit is retried by the redelivery, for a full refund and a lost dispute", async ({
   onTestFinished,
 }) => {
   const f = await fixture();
