@@ -8,7 +8,7 @@
  */
 
 import { pushUrl } from 'remote-lib-common';
-import { claimPushedPage } from '../client/pocket-db';
+import { claimPushedPage } from './pushed-page';
 
 const nonce = location.hash.slice(1);
 history.replaceState(null, '', location.pathname);

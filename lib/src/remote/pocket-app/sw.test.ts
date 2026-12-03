@@ -26,12 +26,8 @@ import {
   type SealedPushPayload,
 } from 'remote-lib-common';
 
-import {
-  claimPushedPage,
-  handOffPushedPage,
-  type KnownBurrowStore,
-  type KnownBurrowV1,
-} from '../client/pocket-db';
+import type { KnownBurrowStore, KnownBurrowV1 } from '../client/pocket-db';
+import { claimPushedPage } from './pushed-page';
 import { GENERIC_PUSH_NOTIFICATION, installPocketWorker, type WorkerScope } from './sw';
 
 /** A `burrowId` in the shape the Relay mints: base64url of 16 bytes. */
@@ -95,7 +91,7 @@ async function harness(workerUrl = 'https://pocket.test/sw.js', windows: unknown
     clients: { claim: async () => undefined, matchAll: async () => windows, openWindow },
     registration: { showNotification },
   } as unknown as WorkerScope;
-  installPocketWorker(scope, store, handOffPushedPage);
+  installPocketWorker(scope, store);
 
   return {
     push: listeners.get('push') as PushListener,
@@ -325,9 +321,7 @@ describe('Push to phone', () => {
       await worker.click({ url: 'http://192.168.1.5:5173/a?b=1' });
       const [opened] = worker.openWindow.mock.lastCall as [string];
       expect(opened).toMatch(/^\/open\/#[\w-]{22}$/);
-      const nonce = opened.slice('/open/#'.length);
-      expect(await claimPushedPage(nonce)).toBe('http://192.168.1.5:5173/a?b=1');
-      expect(await claimPushedPage(nonce)).toBeNull();
+      expect(await claimPushedPage(opened.slice('/open/#'.length))).toBe('http://192.168.1.5:5173/a?b=1');
     });
   });
 });

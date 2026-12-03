@@ -8,7 +8,7 @@ import 'fake-indexeddb/auto';
 import { IDBFactory } from 'fake-indexeddb';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
-import { handOffPushedPage } from '../client/pocket-db';
+import { handOffPushedPage } from './pushed-page';
 
 beforeEach(() => {
   vi.stubGlobal('indexedDB', new IDBFactory());

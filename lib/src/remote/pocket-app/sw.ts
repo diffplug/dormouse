@@ -25,7 +25,7 @@ import {
 } from 'remote-lib-common';
 
 import type { KnownBurrowStore } from '../client/pocket-db';
-import { OPEN_PAGE_PATH, PUSHED_PAGE_KEY, SAFARI_HANDOFF_PARAM } from './pushed-page';
+import { OPEN_PAGE_PATH, PUSHED_PAGE_KEY, SAFARI_HANDOFF_PARAM, handOffPushedPage } from './pushed-page';
 
 /**
  * Longest title/body this sink will render. The Burrow caps the same fields
@@ -132,15 +132,8 @@ function notificationOptions(notification: PocketNotification): NotificationOpti
   };
 }
 
-/**
- * Wire this worker's four handlers onto `scope`. `handOff` keeps a pushed page
- * for the open page and answers the nonce that claims it.
- */
-export function installPocketWorker(
-  scope: WorkerScope,
-  store: Pick<KnownBurrowStore, 'get'>,
-  handOff: (url: string) => Promise<string>,
-): void {
+/** Wire this worker's four handlers onto `scope`. */
+export function installPocketWorker(scope: WorkerScope, store: Pick<KnownBurrowStore, 'get'>): void {
   scope.addEventListener('install', () => {
     // Nothing to precache, so there is no reason to wait for the old worker.
     scope.skipWaiting();
@@ -193,7 +186,7 @@ export function installPocketWorker(
         for (const client of windows) client.postMessage({ [PUSHED_PAGE_KEY]: url });
         const [running] = windows;
         if (running?.focus) return running.focus();
-        return handOff(url).then((nonce) => scope.clients.openWindow(`${OPEN_PAGE_PATH}#${nonce}`));
+        return handOffPushedPage(url).then((nonce) => scope.clients.openWindow(`${OPEN_PAGE_PATH}#${nonce}`));
       }));
       return;
     }
