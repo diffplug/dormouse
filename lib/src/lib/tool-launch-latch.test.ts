@@ -42,6 +42,18 @@ describe('ToolLaunchLatch', () => {
     expect(admitted(osc('633;C') + open('/a'), open('/b'))).toEqual([]);
   });
 
+  it('keeps a safe-to-stop declaration only from the launched run, passing the rest of any announcement', () => {
+    const parser = new TerminalProtocolParser();
+    const latch = new ToolLaunchLatch();
+    const announced = (chunk: string) => latch.admit(parser.process(chunk).events)
+      .flatMap(event => event.kind === 'toolAnnounce' ? [event.announce] : []);
+    const serve = serveSequence({ port: 6006, dehydrate: true });
+    expect(announced(serve)).toEqual([expect.objectContaining({ port: 6006, dehydrate: false })]);
+    latch.arm('view /a');
+    expect(announced(start('view /a') + serve)).toEqual([expect.objectContaining({ port: 6006, dehydrate: true })]);
+    expect(announced(finish + serve)).toEqual([expect.objectContaining({ port: 6006, dehydrate: false })]);
+  });
+
   it('admits nothing from a start the host never launched, whatever command line it reports', () => {
     const { admitted } = pty();
     expect(admitted(finish + start('view /a'), open('/a'))).toEqual([]);

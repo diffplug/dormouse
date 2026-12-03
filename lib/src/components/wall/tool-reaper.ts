@@ -104,8 +104,6 @@ function waitFor(id: string, done: () => boolean, timeoutMs: number): Promise<vo
 export async function stopTool(lath: LathWallEngine, id: string): Promise<boolean> {
   if (toolReapBlocker(id, lath.getMeta(id)?.params) !== null) return false;
   const entry = registry.get(id);
-  const state = getTerminalPaneState(id);
-  const cwd = state.currentCommand?.cwdAtStart?.path ?? state.cwd?.path ?? null;
   beginToolStop(id);
   let kept: string | null;
   try {
@@ -123,12 +121,13 @@ export async function stopTool(lath: LathWallEngine, id: string): Promise<boolea
   const alert = getLivePersistedAlertState(id);
   reapTerminal(id);
   retireToolRun(lath, id);
-  markToolReaped(id, { state: kept, cwd, alert });
+  markToolReaped(id, { state: kept, alert });
   return true;
 }
 
 /**
- * Start a reaped Tool again in a fresh shell: its saved command, argv
+ * Start a reaped Tool again in a fresh shell, in the directory the host
+ * launched it in, never one its terminal reported: its saved command, argv
  * re-quoted for the shell it gets, with its kept state held for its first page
  * load (`toolRehydrate`, which serving spends). Answers the
  * command and directory it started, or null when `id` is not reaped or has no
@@ -146,8 +145,7 @@ export function rehydrateTool(lath: LathWallEngine, id: string): { command: stri
   // Serving frames only a port of the designated command (Serving).
   // Only this run's state: one an earlier run never served is not this one's.
   lath.store.updateParams(id, { command, toolRehydrate: record?.state ? { state: record.state } : undefined });
-  const fallbackCwd = typeof params.cwd === 'string' ? params.cwd : null;
-  const cwd = record?.cwd ?? getTerminalPaneState(id).cwd?.path ?? fallbackCwd;
+  const cwd = typeof params.cwd === 'string' ? params.cwd : null;
   rehydrateTerminal(id, { cwd, shell: shell?.shell, args: shell?.args, command, alert: record?.alert });
-  return { command, cwd: getTerminalPaneState(id).cwd?.path ?? cwd ?? '' };
+  return { command, cwd: cwd ?? '' };
 }

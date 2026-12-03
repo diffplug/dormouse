@@ -18,7 +18,7 @@ export function isReapedToolPane(platform: PlatformAdapter, pane: PersistedPane)
 export function restoreReapedTool(pane: PersistedPane): void {
   createReapedTerminal(pane.id, { cwd: pane.cwd, title: pane.title, shell: getDefaultShellOpts()?.shell, untouched: pane.untouched });
   if (pane.alert) setTerminalActivity(pane.id, pane.alert);
-  markToolReaped(pane.id, { state: null, cwd: pane.cwd, alert: pane.alert ?? null });
+  markToolReaped(pane.id, { state: null, alert: pane.alert ?? null });
 }
 
 export interface RestoredSession {

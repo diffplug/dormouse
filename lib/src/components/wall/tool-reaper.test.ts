@@ -51,7 +51,7 @@ function startRun(command = COMMAND): void {
 /** A Tool leaf running its designated command, which declared itself safe to stop. */
 function servingTool(params: Record<string, unknown> = {}) {
   const lath = createLathWallEngine();
-  lath.store.addLeaf(ID, toolLeafMeta('Viewer', { surfaceType: 'tool', command: COMMAND, toolPort: 'announced', ...params }), null);
+  lath.store.addLeaf(ID, toolLeafMeta('Viewer', { surfaceType: 'tool', command: COMMAND, cwd: '/repo', toolPort: 'announced', ...params }), null);
   getOrCreateTerminal(ID);
   startRun();
   announce();
@@ -164,7 +164,7 @@ describe('stopTool', () => {
     await vi.advanceTimersByTimeAsync(200);
     expect(await stopped).toBe(true);
     expect(kills).toEqual([ID]);
-    expect(takeToolReap(ID)).toEqual({ state: '{"expanded":["src"]}', cwd: '/repo', alert: expect.anything() });
+    expect(takeToolReap(ID)).toEqual({ state: '{"expanded":["src"]}', alert: expect.anything() });
     expect(registry.get(ID)?.exited).toBe(true);
     // The run is over: its announcement no longer speaks for the Session.
     expect(getToolAnnounce(ID)).toBeNull();
@@ -290,6 +290,22 @@ describe('rehydrateTool', () => {
     expect(rehydrateTool(lath, ID)).toBeNull();
   });
 
+  it('starts in the directory the host launched it in, never one its terminal reported', async () => {
+    const lath = servingTool();
+    // Output can report any directory, before or during the run.
+    applyTerminalSemanticEvents(ID, [
+      { type: 'cwd', cwd: { path: '/elsewhere', source: 'osc7' } as never },
+      { type: 'commandLine', commandLine: COMMAND },
+      { type: 'commandStart', source: 'osc633_boundaries' },
+    ]);
+    const stopped = stopTool(lath, ID);
+    applyTerminalSemanticEvents(ID, [{ type: 'commandFinish', exitCode: 130 }]);
+    await finishStop();
+    await stopped;
+    expect(rehydrateTool(lath, ID)).toEqual({ command: COMMAND, cwd: '/repo' });
+    expect(spawns.at(-1)).toMatchObject({ cwd: '/repo' });
+  });
+
   it('keeps a Tool reaped when it has no terminal to start in', async () => {
     const lath = await reaped();
     registry.delete(ID);
@@ -315,7 +331,7 @@ describe('rehydrateTool', () => {
 it('keeps the Session state a reap does not end: the rename and the cwd', async () => {
   const lath = servingTool();
   applyTerminalSemanticEvents(ID, [{ type: 'title', title: { title: 'Docs', source: 'user', updatedAt: 1 } }]);
-  markToolReaped(ID, { state: null, cwd: '/repo', alert: null });
+  markToolReaped(ID, { state: null, alert: null });
   rehydrateTool(lath, ID);
   expect(getTerminalPaneState(ID).titleCandidates.user?.title).toBe('Docs');
   expect(getTerminalPaneState(ID).cwd?.path).toBe('/repo');

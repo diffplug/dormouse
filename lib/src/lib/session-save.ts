@@ -124,13 +124,16 @@ export function assemblePersistedSession(
     }
 
     const liveAlert = getLivePersistedAlertState(pane.id);
+    // A Tool restarts where the host launched it, never where its terminal
+    // last reported or wandered to: that directory is where its command runs.
+    const launchCwd = pane.surfaceType === 'tool' && typeof pane.params?.cwd === 'string' ? pane.params.cwd : undefined;
     const terminalPane: PersistedPane = {
       id: pane.id,
       title: pane.title,
       // The probe answers nothing on Windows; the shell's own report then does.
       // A save that skipped the probe keeps the previous record first: without
       // shell integration the report is only the spawn directory.
-      cwd: (cwds ? cwds[pane.id] ?? getInheritableCwd(pane.id) ?? previousPane?.cwd
+      cwd: launchCwd ?? (cwds ? cwds[pane.id] ?? getInheritableCwd(pane.id) ?? previousPane?.cwd
         : previousPane?.cwd ?? getInheritableCwd(pane.id)) ?? null,
       untouched: isUntouched(pane.id),
       alert: liveAlert ?? previousPane?.alert ?? null,

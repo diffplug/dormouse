@@ -108,6 +108,23 @@ describe('VS Code session alert persistence', () => {
     ]);
   });
 
+  it('keeps a live Tool\'s saved launch directory at host refresh, refreshing a terminal\'s from its process', async () => {
+    const store = contextWithState({
+      version: 4,
+      panes: [
+        { id: 'tool-a', title: 'Viewer', cwd: '/launch', untouched: false, surfaceType: 'tool', command: 'viewer' },
+        { id: 'terminal-a', title: 'Terminal A', cwd: '/saved', untouched: false },
+      ],
+    });
+    ptyManager.getBufferedPtys.mockReturnValue(new Map([['tool-a', {}], ['terminal-a', {}]]));
+    ptyManager.getCwds.mockResolvedValue({ 'tool-a': '/elsewhere', 'terminal-a': '/now' });
+
+    await refreshSavedSessionStateFromPtys(store.context);
+
+    expect(ptyManager.getCwds).toHaveBeenCalledWith(['terminal-a'], 1000);
+    expect((store.read() as PersistedSession).panes.map((pane) => pane.cwd)).toEqual(['/launch', '/now']);
+  });
+
   it('reads an older build\'s saved session as none, so the view starts fresh', async () => {
     const info = vi.spyOn(console, 'info').mockImplementation(() => {});
     const old = { version: 3, panes: [{ id: 'pane-1', title: 'Old', cwd: '/old', untouched: false }] };

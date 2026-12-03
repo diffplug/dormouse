@@ -122,7 +122,7 @@ describe('closeKind reopenable kinds', () => {
   it('reopens a reaped Tool, which vouched before it was stopped and runs nothing', () => {
     running(user);
     applyTerminalSemanticEvents('pane', [{ type: 'commandFinish', exitCode: 0 }]);
-    markToolReaped('pane', { state: null, cwd: null, alert: null });
+    markToolReaped('pane', { state: null, alert: null });
     expect(closeKind('pane', user)).toBe('reopenable');
   });
 

@@ -71,7 +71,7 @@ export async function refreshSavedSessionStateFromPtys(
   const ptys = ptyManager.getBufferedPtys();
   log.info(`[session] refreshFromPtys: ${saved.panes.length} saved panes, ${ptys.size} live PTYs`);
 
-  const live = saved.panes.filter((pane) => pane.surfaceType !== 'browser' && ptys.has(pane.id)).map((pane) => pane.id);
+  const live = saved.panes.filter((pane) => pane.surfaceType !== 'browser' && pane.surfaceType !== 'tool' && ptys.has(pane.id)).map((pane) => pane.id);
   // One pty-host scan, bounded inside the shutdown step that runs this.
   const cwds = live.length ? await ptyManager.getCwds(live, 1000) : {};
 
@@ -83,8 +83,9 @@ export async function refreshSavedSessionStateFromPtys(
 
     const alert = toPersistedAlert(alertStates?.get(pane.id), pane.alert);
 
-    if (!ptys.has(pane.id)) {
-      log.info(`[session] ${pane.id}: not in live PTYs, keeping saved cwd=${pane.cwd}`);
+    // A Tool keeps the directory the host launched it in, wherever its shell is.
+    if (!ptys.has(pane.id) || pane.surfaceType === 'tool') {
+      log.info(`[session] ${pane.id}: keeping saved cwd=${pane.cwd}`);
       return { ...pane, alert };
     }
 
