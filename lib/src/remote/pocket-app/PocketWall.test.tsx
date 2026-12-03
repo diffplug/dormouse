@@ -42,9 +42,9 @@ vi.mock('../../components/TerminalPane', () => ({
   TerminalPane: ({ id }: { id: string }) => <div data-terminal={id} />,
 }));
 vi.mock('../../components/MobileTerminalUi', () => ({
-  MobileTerminalUi: ({ terminal, browserShown, sessionsHeader, onSessionSelect }: { terminal: React.ReactNode; browserShown?: boolean; sessionsHeader?: React.ReactNode; onSessionSelect?: (id: string) => void }) => {
+  MobileTerminalUi: ({ terminal, browserShown, sessionsHeader, onSessionSelect, activeView }: { terminal: React.ReactNode; browserShown?: boolean; sessionsHeader?: React.ReactNode; onSessionSelect?: (id: string) => void; activeView?: string }) => {
     fake.select = onSessionSelect;
-    return <div data-browser-shown={browserShown ? 'true' : 'false'}>{sessionsHeader}{terminal}</div>;
+    return <div data-browser-shown={browserShown ? 'true' : 'false'} data-view={activeView}>{sessionsHeader}{terminal}</div>;
   },
   paneMouseOverride: () => false,
 }));
@@ -150,6 +150,15 @@ it('offers no close without frames, whatever the directory says', async () => {
 it('hands the Sessions screen the header its consumer gave', async () => {
   await act(async () => root.render(<PocketWall adapter={adapter} sessionsHeader={<p>Studio iMac</p>} />));
   expect(container.textContent).toContain('Studio iMac');
+});
+
+it('opens on the terminal, or on the Sessions screen when asked', async () => {
+  await act(async () => root.render(<PocketWall adapter={adapter} />));
+  expect(container.querySelector('[data-view]')?.getAttribute('data-view')).toBe('terminal');
+  await act(async () => root.unmount());
+  root = createRoot(container);
+  await act(async () => root.render(<PocketWall adapter={adapter} initialView="sessions" />));
+  expect(container.querySelector('[data-view]')?.getAttribute('data-view')).toBe('sessions');
 });
 
 it('opens a frame on a live client under StrictMode, whose effects run twice', async () => {

@@ -436,6 +436,8 @@ function OneTimeWall({
       browsers={browsers}
       onError={onEnd}
       persist={false}
+      // A classical session opens on its notice.
+      initialView={classical ? 'sessions' : 'terminal'}
       sessionsHeader={(
         <ConnectionHeader
           title={burrowLabel}

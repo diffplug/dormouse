@@ -183,8 +183,9 @@ vi.mock('../client/webauthn', async (importOriginal) => ({
   browserWebAuthn: {},
 }));
 vi.mock('./PocketWall', () => ({
-  PocketWall: ({ onError, sessionsHeader }: { onError?: (error: unknown) => void; sessionsHeader?: React.ReactNode }) => (
+  PocketWall: ({ onError, sessionsHeader, initialView }: { onError?: (error: unknown) => void; sessionsHeader?: React.ReactNode; initialView?: string }) => (
     <>
+      <span data-initial-view={initialView} />
       {sessionsHeader}
       <button onClick={() => onError?.(new Error('terminal attach refused'))}>Fail attachment</button>
     </>
@@ -836,6 +837,9 @@ describe('the Burrows list', () => {
     await click(container, 'Connect');
     expect(container.textContent).toContain(TRANSPORT_PATH_LABELS.relay.label);
     expect(container.textContent?.includes(CLASSICAL_SESSION_NOTICE)).toBe(classical);
+    // A classical session opens on the Sessions screen, where the notice is.
+    expect(container.querySelector('[data-initial-view]')?.getAttribute('data-initial-view'))
+      .toBe(classical ? 'sessions' : 'terminal');
   });
 
   /**

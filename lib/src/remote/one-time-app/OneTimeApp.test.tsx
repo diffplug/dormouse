@@ -69,9 +69,9 @@ vi.mock('../pocket-app/remote-wall', () => ({
 }));
 vi.mock('../pocket-app/deployment', () => ({ frameDomainFor: () => fake.frameDomain }));
 vi.mock('../pocket-app/PocketWall', () => ({
-  PocketWall: (props: { persist?: boolean; onError?: (error: unknown) => void; sessionsHeader?: ReactNode; browsers?: { session: unknown; frameDomain: string; transport: unknown; salt: () => Uint8Array } }) => {
+  PocketWall: (props: { persist?: boolean; onError?: (error: unknown) => void; sessionsHeader?: ReactNode; initialView?: string; browsers?: { session: unknown; frameDomain: string; transport: unknown; salt: () => Uint8Array } }) => {
     fake.wall = props;
-    return <div data-testid="wall">{props.sessionsHeader}</div>;
+    return <div data-testid="wall" data-initial-view={props.initialView}>{props.sessionsHeader}</div>;
   },
 }));
 vi.mock('../../lib/terminal-registry', () => ({
@@ -433,14 +433,17 @@ describe('the tap', () => {
 });
 
 describe('the classical-session notice', () => {
-  it('heads the wall for a v 1 link’s session, whose computer answers only IK', async () => {
+  it('heads the wall for a v 1 link’s session, whose computer answers only IK, and the wall opens on it', async () => {
     await onTheWall('1');
-    expect(container.querySelector('[data-testid="wall"]')!.textContent).toContain(CLASSICAL_SESSION_NOTICE);
+    const wall = container.querySelector('[data-testid="wall"]')!;
+    expect(wall.textContent).toContain(CLASSICAL_SESSION_NOTICE);
+    expect(wall.getAttribute('data-initial-view')).toBe('sessions');
   });
 
-  it('is absent for a v 2 link’s session', async () => {
+  it('is absent for a v 2 link’s session, which opens on the terminal', async () => {
     await onTheWall('2');
     expect(container.textContent).not.toContain(CLASSICAL_SESSION_NOTICE);
+    expect(container.querySelector('[data-testid="wall"]')!.getAttribute('data-initial-view')).toBe('terminal');
   });
 });
 

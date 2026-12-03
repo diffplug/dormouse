@@ -195,13 +195,13 @@ export const WorkspaceSessions: Story = {
   },
 };
 
-// A classical session: the notice under the Sessions screen's header.
+// A classical session opens on the Sessions screen, its notice under the header.
 export const ClassicalSessionNotice: Story = {
   args: { classical: true },
   play: async ({ canvasElement }) => {
     await settleTerminals();
     const canvas = within(canvasElement);
-    await userEvent.click(canvas.getByTitle('Show sessions'));
     await expect(await canvas.findByText(CLASSICAL_SESSION_NOTICE)).toBeVisible();
+    await expect(canvas.getByLabelText('Back to terminal')).toBeVisible();
   },
 };

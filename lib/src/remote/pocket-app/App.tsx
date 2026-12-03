@@ -967,6 +967,8 @@ export function ConnectedView({
       adapter={adapter}
       browsers={browsers}
       onError={onError}
+      // A classical session opens on its notice.
+      initialView={classical ? 'sessions' : 'terminal'}
       sessionsHeader={(
         <ConnectionHeader
           title={burrow.label || burrow.burrowId}
