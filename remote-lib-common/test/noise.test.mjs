@@ -1,13 +1,15 @@
 /**
- * `Noise_IKhfs_25519+MLKEM768_ChaChaPoly_SHA256` (docs/specs/remote-security-model.md
- * -> Noise suite).
+ * `Noise_IK_25519_ChaChaPoly_SHA256` and
+ * `Noise_IKhfs_25519+MLKEM768_ChaChaPoly_SHA256`, and the responder that
+ * accepts either (docs/specs/remote-security-model.md -> Noise suite).
  *
  * The primitives meet published vectors: RFC 7748 and RFC 8439 here, NIST's
- * ACVP in `ml-kem.test.mjs`. No third party publishes a vector for this suite,
- * so the chain runs through `harness/ikhfs-reference.mjs`, a `node:crypto`
- * reference on OpenSSL's primitives: Cacophony's published IK vector checks
- * the reference's shared machinery, and the reference checks this module on
- * the hybrid handshake, through a regression pin
+ * ACVP in `ml-kem.test.mjs`. Cacophony's published IK vector checks this
+ * module's IK path directly. No third party publishes a vector for the hybrid
+ * suite, so it runs through `harness/ikhfs-reference.mjs`, a `node:crypto`
+ * reference on OpenSSL's primitives that Cacophony's vector also checks (its
+ * IK mode outlives this module's at the sunset): the reference checks this
+ * module through a regression pin
  * (`vectors/noise-ikhfs-25519-mlkem768-chachapoly-sha256.json`) and live in
  * both roles.
  */
@@ -26,8 +28,10 @@ import {
   referenceTransport,
 } from './harness/ikhfs-reference.mjs';
 import {
+  NOISE_IKHFS_PROTOCOL_NAME,
+  NOISE_IK_PROTOCOL_NAME,
+  NOISE_INITIATOR_SUITE,
   NOISE_MAX_MESSAGE_LENGTH,
-  NOISE_PROTOCOL_NAME,
   NoiseCipherState,
   NoiseError,
   concatBytes,
@@ -56,9 +60,12 @@ const CACOPHONY_IK = JSON.parse(
 );
 const ACVP = JSON.parse(readFileSync(new URL('./vectors/ml-kem-768-acvp.json', import.meta.url), 'utf8'));
 
-/** `e` + sealed `e1` + sealed `s` + the payload tag; `e` + sealed `ekem1` + the payload tag. */
-const MESSAGE_1_OVERHEAD = 32 + (1184 + 16) + (32 + 16) + 16;
-const MESSAGE_2_OVERHEAD = 32 + (1088 + 16) + 16;
+/** IK: `e` + sealed `s` + the payload tag; `e` + the payload tag. */
+const IK_MESSAGE_1_OVERHEAD = 32 + (32 + 16) + 16;
+const IK_MESSAGE_2_OVERHEAD = 32 + 16;
+/** IKhfs adds sealed `e1` to message 1 and sealed `ekem1` to message 2. */
+const MESSAGE_1_OVERHEAD = IK_MESSAGE_1_OVERHEAD + (1184 + 16);
+const MESSAGE_2_OVERHEAD = IK_MESSAGE_2_OVERHEAD + (1088 + 16);
 
 const EMPTY = new Uint8Array(0);
 
@@ -100,6 +107,7 @@ function newInitiator(overrides = {}) {
     staticKeyPair: keys.initStatic,
     remoteStaticPublicKey: unhex(VECTOR.init_remote_static),
     ephemerals: { keyPair: keys.initEphemeral, kemSeed: unhex(VECTOR.init_kem_seed) },
+    suite: NOISE_IKHFS_PROTOCOL_NAME,
     ...overrides,
   });
 }
@@ -109,6 +117,7 @@ function newResponder(overrides = {}) {
     prologue: unhex(VECTOR.resp_prologue),
     staticKeyPair: keys.respStatic,
     ephemerals: { keyPair: keys.respEphemeral, kemSeed: unhex(VECTOR.resp_kem_seed) },
+    suite: NOISE_IKHFS_PROTOCOL_NAME,
     ...overrides,
   });
 }
@@ -122,8 +131,13 @@ async function completeHandshake(initiatorOverrides = {}, responderOverrides = {
   return { initiator, responder };
 }
 
-test('the pinned vector is the suite this module implements', () => {
-  assert.equal(VECTOR.protocol_name, NOISE_PROTOCOL_NAME);
+test('the two vectors are the two suites this module implements', () => {
+  assert.equal(CACOPHONY_IK.protocol_name, NOISE_IK_PROTOCOL_NAME);
+  assert.equal(VECTOR.protocol_name, NOISE_IKHFS_PROTOCOL_NAME);
+  // The pin reuses Cacophony's keys, so `keys` serves both.
+  for (const field of ['init_static', 'init_ephemeral', 'resp_static', 'resp_ephemeral', 'init_remote_static']) {
+    assert.equal(VECTOR[field], CACOPHONY_IK[field], field);
+  }
   assert.equal(VECTOR.messages.length, 6);
   assert.equal(unhex(VECTOR.messages[0].ciphertext).length, MESSAGE_1_OVERHEAD + unhex(VECTOR.messages[0].payload).length);
   assert.equal(unhex(VECTOR.messages[1].ciphertext).length, MESSAGE_2_OVERHEAD + unhex(VECTOR.messages[1].payload).length);
@@ -163,6 +177,95 @@ function assertTransport(vector, keys) {
     assert.equal(hex(referenceTransport(key, BigInt((i - 2) >> 1), unhex(payload))), ciphertext, `message ${i}`);
   }
 }
+
+test("this module's IK path matches Cacophony's published vector byte for byte", async () => {
+  const suite = NOISE_IK_PROTOCOL_NAME;
+  const initiator = await newInitiator({ suite, ephemerals: { keyPair: keys.initEphemeral } });
+  const responder = await newResponder({ suite, ephemerals: { keyPair: keys.respEphemeral } });
+  const [m1, m2, ...transport] = CACOPHONY_IK.messages;
+  assert.equal(hex(await initiator.writeMessage(unhex(m1.payload))), m1.ciphertext);
+  assert.equal(hex(await responder.readMessage(unhex(m1.ciphertext))), m1.payload);
+  assert.equal(hex(await responder.writeMessage(unhex(m2.payload))), m2.ciphertext);
+  assert.equal(hex(await initiator.readMessage(unhex(m2.ciphertext))), m2.payload);
+  assert.equal(hex(initiator.session.handshakeHash), CACOPHONY_IK.handshake_hash);
+  assert.equal(hex(responder.session.handshakeHash), CACOPHONY_IK.handshake_hash);
+  transport.forEach(({ payload, ciphertext }, i) => {
+    const [sender, receiver] = i % 2 === 0 ? [initiator, responder] : [responder, initiator];
+    assert.equal(hex(sender.session.send.encryptWithAd(EMPTY, unhex(payload))), ciphertext, `message ${i + 2}`);
+    assert.equal(hex(receiver.session.receive.decryptWithAd(EMPTY, unhex(ciphertext))), payload, `message ${i + 2}`);
+  });
+});
+
+test('every initiator sends the classical suite until the sunset', async () => {
+  assert.equal(NOISE_INITIATOR_SUITE, NOISE_IK_PROTOCOL_NAME);
+  const initiator = await createNoiseInitiator({
+    prologue: EMPTY,
+    staticKeyPair: keys.initStatic,
+    remoteStaticPublicKey: keys.respStatic.publicKey,
+  });
+  assert.equal(initiator.suite, NOISE_IK_PROTOCOL_NAME);
+  assert.equal((await initiator.writeMessage()).length, IK_MESSAGE_1_OVERHEAD);
+});
+
+/** A responder told no suite, as every production one is, and an initiator sending `suite`. */
+async function dualAcceptPair(suite) {
+  const prologue = Uint8Array.of(7, 7);
+  const initiator = await createNoiseInitiator({
+    prologue,
+    staticKeyPair: keys.initStatic,
+    remoteStaticPublicKey: keys.respStatic.publicKey,
+    suite,
+  });
+  const responder = await createNoiseResponder({ prologue, staticKeyPair: keys.respStatic });
+  return { initiator, responder };
+}
+
+for (const [suite, length] of [
+  [NOISE_IK_PROTOCOL_NAME, IK_MESSAGE_1_OVERHEAD],
+  [NOISE_IKHFS_PROTOCOL_NAME, MESSAGE_1_OVERHEAD],
+]) {
+  test(`a responder told no suite completes ${suite}, chosen by message 1's length`, async () => {
+    const { initiator, responder } = await dualAcceptPair(suite);
+    assert.equal(responder.suite, undefined);
+    const message1 = await initiator.writeMessage();
+    assert.equal(message1.length, length);
+    assert.equal((await responder.readMessage(message1)).length, 0);
+    assert.equal(responder.suite, suite);
+    await initiator.readMessage(await responder.writeMessage());
+    assert.equal(hex(initiator.session.handshakeHash), hex(responder.session.handshakeHash));
+    const wire = initiator.session.send.encryptWithAd(EMPTY, Uint8Array.of(1, 2));
+    assert.equal(hex(responder.session.receive.decryptWithAd(EMPTY, wire)), '0102');
+  });
+}
+
+test('a message 1 of any other length is one terminal failure', async () => {
+  const { initiator } = await dualAcceptPair(NOISE_IK_PROTOCOL_NAME);
+  const valid = await initiator.writeMessage();
+  for (const length of [0, 32, IK_MESSAGE_1_OVERHEAD - 1, IK_MESSAGE_1_OVERHEAD + 1, MESSAGE_1_OVERHEAD - 1, MESSAGE_1_OVERHEAD + 1]) {
+    const { responder } = await dualAcceptPair(NOISE_IK_PROTOCOL_NAME);
+    const message = new Uint8Array(length);
+    message.set(valid.subarray(0, length));
+    await assert.rejects(responder.readMessage(message), NoiseError, `length ${length}`);
+    assert.equal(responder.suite, undefined, `length ${length}`);
+    await assert.rejects(responder.readMessage(valid), NoiseError, `length ${length}, then the real one`);
+  }
+});
+
+test('a Relay cannot move a message 1 into the other suite', async () => {
+  // The suite is the transcript's first input, so a message cut or padded to
+  // the other suite's length is read in that suite and fails its first tag.
+  const hybrid = await (await dualAcceptPair(NOISE_IKHFS_PROTOCOL_NAME)).initiator.writeMessage();
+  const truncated = (await dualAcceptPair(NOISE_IKHFS_PROTOCOL_NAME)).responder;
+  await assert.rejects(truncated.readMessage(hybrid.subarray(0, IK_MESSAGE_1_OVERHEAD)), NoiseError);
+  assert.equal(truncated.isComplete, false);
+
+  const classical = await (await dualAcceptPair(NOISE_IK_PROTOCOL_NAME)).initiator.writeMessage();
+  const padded = new Uint8Array(MESSAGE_1_OVERHEAD);
+  padded.set(classical);
+  const lengthened = (await dualAcceptPair(NOISE_IK_PROTOCOL_NAME)).responder;
+  await assert.rejects(lengthened.readMessage(padded), NoiseError);
+  assert.equal(lengthened.isComplete, false);
+});
 
 test("the reference meets Cacophony's published IK vector", () => {
   assert.equal(CACOPHONY_IK.protocol_name, IK_PROTOCOL_NAME);
@@ -527,7 +630,7 @@ test('a generated keypair round-trips through a real handshake', async () => {
   const responder = await createNoiseResponder({ prologue, staticKeyPair: burrow });
 
   const hello = Uint8Array.of(0x01, 0x02);
-  assert.equal(hex(await responder.readMessage(await initiator.writeMessage(hello))), '0102');
+  assert.equal(hex(await responder.readMessage(await initiator.writeMessage())), '');
   assert.equal(hex(responder.remoteStaticPublicKey), hex(client.publicKey));
   assert.equal(hex(await initiator.readMessage(await responder.writeMessage(EMPTY))), '');
 
