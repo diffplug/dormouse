@@ -16,6 +16,7 @@ const real = () => ({
   release: readRepoFile('.github/workflows/release.yml'),
   ci: readRepoFile('.github/workflows/ci.yml'),
   audit: readRepoFile('.github/workflows/security-audit.yaml'),
+  hosted: readRepoFile('.github/workflows/hosted-production.yml'),
   zizmor: readRepoFile('.github/zizmor-requirements.txt'),
   cargo: readRepoFile('standalone/src-tauri/.cargo/config.toml'),
 });
@@ -132,16 +133,30 @@ function check(files) {
   const pin = (lint?.steps ?? []).find((s) => s.env?.ACTIONLINT_VERSION)?.env ?? {};
   if (!/^\d+\.\d+\.\d+$/.test(pin.ACTIONLINT_VERSION ?? '') || !/^[0-9a-f]{64}$/.test(pin.ACTIONLINT_SHA256 ?? '') || !/sha256sum -c/.test(lintRun)) fail('ci.yml does not install actionlint at an exact version verified by sha256');
 
-  // The age each security-audit.yaml job encrypts its transcript with, likewise outside the lockfile.
-  const encrypting = Object.entries(YAML.parse(files.audit).jobs ?? {})
-    .filter(([, job]) => (job?.steps ?? []).some((s) => /-R \.github\/audit\/transcript-recipient\.txt/.test(s.run ?? '')));
-  if (encrypting.length === 0) fail('security-audit.yaml encrypts no transcript; re-point this check');
-  for (const [id, job] of encrypting) {
-    const install = (job.steps ?? []).find((s) => s.env?.AGE_VERSION);
+  // The age that seals the audit transcripts and the Hosted backups, likewise
+  // outside the lockfile: each job that runs it installs it, all at one pin.
+  const ageUsers = [
+    ...Object.entries(YAML.parse(files.audit).jobs ?? {}).map(([id, job]) => [`security-audit.yaml job ${id}`, job])
+      .filter(([, job]) => (job?.steps ?? []).some((s) => /-R \.github\/audit\/transcript-recipient\.txt/.test(s.run ?? ''))),
+    ...Object.entries(YAML.parse(files.hosted).jobs ?? {}).map(([id, job]) => [`hosted-production.yml job ${id}`, job])
+      .filter(([, job]) => (job?.steps ?? []).some((s) => /production-backup\.mjs/.test(s.run ?? ''))),
+  ];
+  if (ageUsers.length < 3) fail(`only ${ageUsers.length} jobs run age; re-point this check`);
+  const agePins = new Set();
+  for (const [where, job] of ageUsers) {
+    const steps = job.steps ?? [];
+    const install = steps.find((s) => s.env?.AGE_VERSION);
     if (!/^\d+\.\d+\.\d+$/.test(install?.env?.AGE_VERSION ?? '') || !/^[0-9a-f]{64}$/.test(install?.env?.AGE_SHA256 ?? '') || !/sha256sum -c/.test(install?.run ?? '')) {
-      fail(`security-audit.yaml job ${id} does not install age at an exact version verified by sha256`);
+      fail(`${where} does not install age at an exact version verified by sha256`);
+    }
+    agePins.add(`${install?.env?.AGE_VERSION} ${install?.env?.AGE_SHA256}`);
+    if (steps.some((s) => /apt-get install\b.*\bage\b/.test(s.run ?? ''))) fail(`${where} installs age from the Ubuntu archive`);
+    const backup = steps.find((s) => /production-backup\.mjs/.test(s.run ?? ''));
+    if (backup && !/^PATH="\$RUNNER_TEMP\/age:\$PATH" node hosted\/scripts\/production-backup\.mjs$/.test(backup.run.trim())) {
+      fail(`${where} runs the backup without the installed age first on its PATH`);
     }
   }
+  if (agePins.size > 1) fail(`age is pinned ${agePins.size} ways: ${[...agePins].join('; ')}`);
   return failures;
 }
 
@@ -198,6 +213,10 @@ for (const [name, mutate, expected] of [
   ['age unverified', text('audit', 'sha256sum -c', 'true'), 'job audit does not install age'],
   ['age by minor', (files) => { files.audit = files.audit.replace(/AGE_VERSION: \S+/, 'AGE_VERSION: "1.3"'); }, 'job audit does not install age'],
   ['age from the Ubuntu archive', (files) => { files.audit = files.audit.replace(/\n {8}env:\n {10}AGE_VERSION: \S+\n {10}AGE_SHA256: \S+\n/, '\n'); }, 'job audit does not install age'],
+  ['the backup installs age from the Ubuntu archive', text('hosted', '- name: Install age\n        env:\n          AGE_VERSION: 1.3.2\n', '- name: Install age\n        run: sudo apt-get install -y age\n      - env:\n          AGE_VERSION: 1.3.2\n'), 'installs age from the Ubuntu archive'],
+  ['the backup unverified', text('hosted', 'sha256sum -c', 'true'), 'job deploy does not install age'],
+  ['the backup runs whatever age is on PATH', text('hosted', 'run: PATH="$RUNNER_TEMP/age:$PATH" node', 'run: node'), 'without the installed age first'],
+  ['the backup pinned apart', (files) => { files.hosted = files.hosted.replace(/AGE_VERSION: \S+/, 'AGE_VERSION: 1.3.1'); }, 'age is pinned 2 ways'],
   ['every major gate removed', json('renovate', (r) => { r.packageRules = r.packageRules.filter((x) => x.dependencyDashboardApproval !== true); }), 'updates stripe in hosted without dashboard approval (major)'],
   ['a later rule lifts the Stripe gate', json('renovate', (r) => { r.packageRules.push({ matchManagers: ['npm'], matchPackageNames: ['stripe'], dependencyDashboardApproval: false }); }), 'updates stripe in hosted without dashboard approval (major)'],
 ]) {
