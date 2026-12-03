@@ -338,7 +338,7 @@ test('a canary runs alone, on main alone, with no credential to file or push', (
   const uploads = [...canary.matchAll(/^ {10}path: (.+)$/gm)].map((m) => m[1]);
   assert.deepEqual(uploads, ['${{ runner.temp }}/canary-transcript.tar.gz.age', '${{ runner.temp }}/canary-recall/canary-recall.json']);
   assert.match(canary, /- name: Archive the canary transcript\n {8}if: always\(\) && steps\.encrypt\.outcome == 'success'\n/);
-  assert.match(canaryBlock('Encrypt the canary transcript'), /age -R \.github\/audit\/transcript-recipient\.txt/);
+  assert.match(canaryBlock('Encrypt the canary transcript'), /"\$RUNNER_TEMP\/age\/age" -R \.github\/audit\/transcript-recipient\.txt/);
   // The redactor covers what the archive carries, and deletes it when it throws.
   const redactor = canaryBlock('Redact secrets from canary output');
   assert.match(redactor, /redact "\$TRANSCRIPT" audit-report\.md \$CANARY_FRAGMENTS \\\n\s+\|\| \{ rm -f "\$TRANSCRIPT" audit-report\.md \$CANARY_FRAGMENTS; exit 1; \}/);
