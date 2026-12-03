@@ -33,7 +33,7 @@
  * through it succeeded end to end.
  *
  * Below the room is the phone a Burrow-side suite drives through it — a real
- * Noise IK initiator against the link — shared for the same reason: the
+ * Noise IKhfs initiator against the link — shared for the same reason: the
  * runtime's suite and the service's both need one, and two would be two
  * opinions about what a phone sends.
  */

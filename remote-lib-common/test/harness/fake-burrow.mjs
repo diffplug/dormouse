@@ -2,7 +2,7 @@
  * A headless Node Burrow (Dormouse Terminal) for exercising the relay end to end.
  *
  * Its `e2e` half mirrors `BurrowRuntime` (`lib/src/remote/burrow/burrow-runtime.ts`)
- * over the same shared primitives — invitations and the pairing IK responder,
+ * over the same shared primitives — invitations and the pairing IKhfs responder,
  * `verifyPresenceProof`, the reverse two-digit confirmation, `BurrowAcl`, the
  * connection responder with its `ChallengeIssuer` payload, and the
  * four-way ACL conjunction, and the presence window a verified proof opens,
@@ -339,7 +339,7 @@ export class FakeBurrow extends EventEmitter {
       if (payload.length !== 0) throw new Error('pairing message 1 carries a payload');
       const message2 = await handshake.writeMessage();
       const remoteStatic = handshake.remoteStaticPublicKey;
-      if (!remoteStatic) throw new Error('IK did not authenticate a Client static');
+      if (!remoteStatic) throw new Error('IKhfs did not authenticate a Client static');
       const session = new NoiseTransportSession(handshake.session);
       entry = {
         clientId: frame.clientId,
@@ -526,7 +526,7 @@ export class FakeBurrow extends EventEmitter {
       const payload = await handshake.readMessage(fromBase64Url(frame.ct));
       if (payload.length !== 0) throw new Error('connection message 1 carries a payload');
       const remoteStatic = handshake.remoteStaticPublicKey;
-      if (!remoteStatic) throw new Error('IK did not authenticate a Client static');
+      if (!remoteStatic) throw new Error('IKhfs did not authenticate a Client static');
       const clientStaticPublicKey = toBase64Url(remoteStatic);
       // Issued only once message 1 has decrypted, as `BurrowRuntime` does: nothing
       // but its own TTL reclaims a challenge.

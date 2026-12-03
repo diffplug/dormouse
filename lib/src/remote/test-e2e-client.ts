@@ -5,7 +5,7 @@
  * `lib/src/remote/test-fake-socket.ts`. Both suites that exercise a real Burrow
  * (`remote/burrow/burrow-runtime.test.ts`, `host/remote/service.test.ts`) need the
  * same three things: a faithful WebAuthn authenticator, a presence proof built
- * over the shared challenge builder, and a real Noise IK initiator speaking the
+ * over the shared challenge builder, and a real Noise IKhfs initiator speaking the
  * `e2e` envelope. Two copies would be two opinions about what a valid ceremony
  * is, and the Burrow would be tested against whichever one was written last.
  *
@@ -300,7 +300,7 @@ export async function readOutcome(
 }
 
 /**
- * Run the pairing IK handshake against an invitation. Answers `null` when the
+ * Run the pairing IKhfs handshake against an invitation. Answers `null` when the
  * Burrow refused to respond at all, which is what an unknown, reserved, or
  * expired invitation looks like from here.
  */
@@ -379,7 +379,7 @@ export async function pairThroughSocket(options: {
   return { session, clientStatic, code };
 }
 
-/** Run the connection IK handshake against a pinned Burrow static. */
+/** Run the connection IKhfs handshake against a pinned Burrow static. */
 export async function openConnectionSession(options: {
   socket: FakeSocket;
   burrowId: string;
@@ -494,7 +494,7 @@ export async function openDirectPath(options: {
 // --- One established session, with no socket around it ----------------------
 
 /**
- * A completed connection IK handshake over the shipped suite: the Client's
+ * A completed connection IKhfs handshake over the shipped suite: the Client's
  * transport, and the Burrow's — for a case that drives one established session
  * on its own, with neither a Relay nor a runtime in the way.
  */

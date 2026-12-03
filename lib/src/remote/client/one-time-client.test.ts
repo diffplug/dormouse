@@ -1,6 +1,6 @@
 /**
  * The phone's one-time client against a Burrow each case scripts by hand: a
- * **real** Noise IK responder on the link's one-use key, on the far end of the
+ * **real** Noise IKhfs responder on the link's one-use key, on the far end of the
  * phone's own rendezvous socket, so a case can put any frame, outcome, or close
  * on it (`docs/specs/one-time.md` -> "Phone client").
  *

@@ -1,5 +1,5 @@
 /**
- * The Burrow's two end-to-end ceremonies, driven by a **real** Noise IK initiator
+ * The Burrow's two end-to-end ceremonies, driven by a **real** Noise IKhfs initiator
  * over the fake relay socket: no ceremony step is stubbed, so a test that
  * passes here would pass against a real phone
  * (`docs/specs/remote-security-model.md` → Pairing, Connection, Burrow bounds).
@@ -195,7 +195,7 @@ describe('BurrowRuntime end-to-end ceremonies', () => {
     return await burrow.mintInvitation(randomBase64Url(32), clock + DEFAULT_PAIRING_TTL_MS);
   }
 
-  /** Run the pairing IK handshake and return the Client's transport session. */
+  /** Run the pairing IKhfs handshake and return the Client's transport session. */
   function openPairing(
     clientId: string,
     invitation: PairingInvitation,
@@ -302,7 +302,7 @@ describe('BurrowRuntime end-to-end ceremonies', () => {
       ),
     ).toBe(true);
 
-    // One record, binding the passkey to the Client static IK authenticated —
+    // One record, binding the passkey to the Client static IKhfs authenticated —
     // never to anything the payload merely claimed.
     expect(savedRecords).toHaveLength(1);
     expect(savedRecords[0]).toMatchObject({
@@ -741,7 +741,7 @@ describe('BurrowRuntime end-to-end ceremonies', () => {
     return { authenticator, clientStatic, record: savedRecords[0]!, deliveryId: answer.deliveryId };
   }
 
-  /** Run the connection IK handshake; returns the session and the Burrow challenge. */
+  /** Run the connection IKhfs handshake; returns the session and the Burrow challenge. */
   function openConnection(clientId: string, clientStatic: NoiseKeyPair, connectionId: string) {
     return openConnectionSession({
       socket,
@@ -769,7 +769,7 @@ describe('BurrowRuntime end-to-end ceremonies', () => {
     };
   }
 
-  it('connects: IK against the pinned static, presence, then protocol-v1 inside', async () => {
+  it('connects: IKhfs against the pinned static, presence, then protocol-v1 inside', async () => {
     makeBurrow();
     const { authenticator, clientStatic } = await pairedClient();
     const connectionId = testRoutingId();

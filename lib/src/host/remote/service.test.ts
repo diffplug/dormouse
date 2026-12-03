@@ -2527,7 +2527,7 @@ describe('one-time connection', () => {
     return state;
   }
 
-  /** Read the link and complete IK against it, as the page does on Connect. */
+  /** Read the link and complete IKhfs against it, as the page does on Connect. */
   async function join(url: string): Promise<TestOneTimePhone> {
     const link = await parseOneTimeLinkUrl(url, HOSTED_ONE_TIME_ORIGIN);
     if (!link) throw new Error(`a phone could not read the link: ${url}`);

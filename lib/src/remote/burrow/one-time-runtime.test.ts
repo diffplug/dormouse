@@ -1,5 +1,5 @@
 /**
- * The laptop's half of a one-time connection, driven by a **real** Noise IK
+ * The laptop's half of a one-time connection, driven by a **real** Noise IKhfs
  * initiator through the in-memory rendezvous (`../test-rendezvous.ts`) and, for
  * the session, the in-memory direct path (`../direct/test-fake-peer.ts`): no
  * ceremony step is stubbed but one case's stalled key generation

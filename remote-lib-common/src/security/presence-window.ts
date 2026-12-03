@@ -2,7 +2,7 @@
  * Presence windows: the Burrow's memory of the presence proofs it verified
  * (`docs/specs/remote-security-model.md` -> Presence window).
  *
- * Keyed by the IK-authenticated Client static, base64url as the ACL stores it.
+ * Keyed by the IKhfs-authenticated Client static, base64url as the ACL stores it.
  * Each entry names the identities its proof was verified for, so a redeem can
  * re-run the ACL conjunction against them and nothing else. In memory only,
  * and evaluated rather than reaped: an entry past its bounds reads as closed

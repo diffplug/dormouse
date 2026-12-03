@@ -6,7 +6,7 @@
  * independently of the production class.
  *
  * It runs both ceremonies end to end against a live Relay: {@link pair} scans
- * a Burrow invitation, runs IK against its one-use key, obtains its presence
+ * a Burrow invitation, runs IKhfs against its one-use key, obtains its presence
  * proof through the **real** `/api/reauth/begin` + `/finish` routes, and
  * decrypts the `PairingOutcomeV1`; {@link connect} does the same against the
  * pinned Burrow static and then speaks protocol-v1 inside the session.
@@ -130,7 +130,7 @@ export class FakeClient extends EventEmitter {
   }
 
   /**
-   * Run the IK handshake for one ceremony and promote the result into a
+   * Run the IKhfs handshake for one ceremony and promote the result into a
    * transport session. `tamper` rewrites message 1's base64url ciphertext just
    * before it goes out, which is what a hostile relay flipping a byte looks
    * like from here.
@@ -248,7 +248,7 @@ export class FakeClient extends EventEmitter {
 
   // --- Pairing --------------------------------------------------------------
 
-  /** IK against the scanned invitation's one-use key; no ACL exists yet. */
+  /** IKhfs against the scanned invitation's one-use key; no ACL exists yet. */
   async openPairing(invitation, { staticKeyPair = this.staticKeyPair, timeout } = {}) {
     const initiator = await createNoiseInitiator({
       prologue: pairingInvitationPrologue(invitation),
@@ -278,7 +278,7 @@ export class FakeClient extends EventEmitter {
   }
 
   /**
-   * The whole pairing ceremony: scan, IK, one control message carrying the
+   * The whole pairing ceremony: scan, IKhfs, one control message carrying the
    * displayed code and the presence proof, and the single outcome — which is
    * believed only after it decrypts on this Client's own session.
    *
@@ -330,7 +330,7 @@ export class FakeClient extends EventEmitter {
 
   // --- Connection -----------------------------------------------------------
 
-  /** IK against the pinned Burrow static; message 2 carries the Burrow challenge and window offer. */
+  /** IKhfs against the pinned Burrow static; message 2 carries the Burrow challenge and window offer. */
   async openConnection({
     connectionId = newE2eId(),
     burrowStaticPublicKey = this.pin ?? this.burrowStaticPublicKey,

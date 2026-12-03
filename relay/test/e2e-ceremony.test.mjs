@@ -2,7 +2,7 @@
  * Both end-to-end ceremonies driven through the real Relay
  * (`docs/specs/remote-security-model.md` -> Pairing and Connection): a phone
  * scans a Burrow's QR, registers a passkey
- * off the setup token that QR carries, signs in, pairs over IK against the
+ * off the setup token that QR carries, signs in, pairs over IKhfs against the
  * invitation key, and then connects against the Burrow static it pinned.
  *
  * Nothing is stubbed but the transport is loopback: real WebAuthn
@@ -148,7 +148,7 @@ test('a phone scans, registers off the token, pairs, and is told everything it p
     assert.equal(paired.ok, true, JSON.stringify(paired.outcome));
     assert.deepEqual(paired.outcome, {
       ok: true,
-      // The pin every later connection runs IK against — deliberately absent
+      // The pin every later connection runs IKhfs against — deliberately absent
       // from the QR, so a first-time Client learns it only inside the session.
       burrowStaticPublicKey: toBase64Url(fixture.burrowStatic.publicKey),
       // The Burrow's local label exists nowhere on the Relay.
@@ -190,7 +190,7 @@ test('evicting at the cap reports what the code was doing, as the real Burrow do
     const { client } = await fixture.phone({
       credential: { setupToken: scanned.setupToken },
     });
-    // The IK handshake only: the invitation is now `reserved`, not yet spent.
+    // The IKhfs handshake only: the invitation is now `reserved`, not yet spent.
     await client.openPairing(scanned);
     assert.equal(fixture.burrow.invitationState(scanned.inviteId), 'reserved');
 

@@ -558,7 +558,7 @@ export class NoiseHandshake {
     options: NoiseHandshakeOptions,
     remoteStatic: Uint8Array | undefined,
   ) {
-    // In IK the initiator is exactly the side that knows `rs` before speaking,
+    // In IKhfs the initiator is exactly the side that knows `rs` before speaking,
     // so deriving the role makes a role/`rs` mismatch unrepresentable — and
     // `#writeMessage1`'s `#remoteStatic!` sound.
     this.#role = remoteStatic === undefined ? 'responder' : 'initiator';

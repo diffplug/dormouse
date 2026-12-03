@@ -1138,7 +1138,7 @@ export class BurrowService {
     }
     // The invitation, and the half that makes the ceremony unforgeable by the
     // Relay: its private key exists only in this Burrow's memory, and a phone
-    // completing IK against the public half has proved it is talking to the
+    // completing IKhfs against the public half has proved it is talking to the
     // machine whose screen it photographed.
     const invitation = await burrow.mintInvitation(body.token, body.expiresAt);
     // `enrollment.origin` is the phone-facing WebAuthn origin — where Pocket is

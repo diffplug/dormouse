@@ -1020,7 +1020,7 @@ export class PocketClient {
   // --- Connection ----------------------------------------------------------
 
   /**
-   * Connect to a paired Burrow: IK against the pinned static, then either a
+   * Connect to a paired Burrow: IKhfs against the pinned static, then either a
    * ride on the Burrow's presence window where message 2 offers one, with no
    * prompt, or one presence proof over this handshake's own transcript — and
    * the Burrow's single outcome
