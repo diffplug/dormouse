@@ -1567,7 +1567,7 @@ fn pty_context(state: tauri::State<'_, SidecarState>, request: JsonValue) -> Res
 
 /// Every id's cwd in one sidecar round trip. A save probes each terminal pane,
 /// and the sidecar resolves N pids with one process scan rather than N spawns
-/// (docs/specs/transport.md -> "Persisted session").
+/// (docs/specs/transport.md -> "Persisted session types").
 #[tauri::command(async)]
 fn pty_get_cwds(
     state: tauri::State<'_, SidecarState>,

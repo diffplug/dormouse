@@ -769,7 +769,7 @@ module.exports.parseCwdsFromLsof = parseCwdsFromLsof;
  *
  * Batched at this layer because a save probes every terminal pane at once:
  * one `lsof` for N pids instead of N spawns is the whole point
- * (docs/specs/transport.md -> "Persisted session"). Linux is a readlink per pid
+ * (docs/specs/transport.md -> "Persisted session types"). Linux is a readlink per pid
  * with no subprocess to batch, and Windows resolves nothing.
  */
 async function getCwdsForPids(pids, runtime = {}) {
@@ -2202,7 +2202,7 @@ module.exports.create = function create(send, ptyModule, { platform = process.pl
   const cwdsForRoots = (roots) => getCwdsForPids([...new Set(roots.map((root) => root.pid))]);
 
   /** One answer for every id a save asks about, so N panes cost one process
-   *  scan rather than N (docs/specs/transport.md -> "Persisted session"). */
+   *  scan rather than N (docs/specs/transport.md -> "Persisted session types"). */
   async function getCwds(ids, requestId) {
     send('cwds', { cwds: await answerForIds(ids, null, cwdsForRoots), requestId });
   }
