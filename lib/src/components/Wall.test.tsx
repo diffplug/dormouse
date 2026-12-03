@@ -432,6 +432,37 @@ describe('Wall on the Lath engine', () => {
     }
   });
 
+  it('refuses an ensure restart, interrupting nothing, when the shell runs somewhere other than the directory it reported', async () => {
+    await act(async () => {
+      root.render(<Wall initialPaneIds={['surface:a']} initialMode="command" />);
+    });
+    await flush();
+    const cwd = { path: '/repo', pathKind: 'posix', isRemote: false, source: 'osc633', updatedAt: 0 } as const;
+    vi.spyOn(terminalRegistry, 'getTerminalPaneState').mockReturnValue(createTerminalPaneState({
+      cwd,
+      currentCommand: {
+        id: 'run-1', rawCommandLine: 'pnpm dev', displayCommand: 'pnpm dev',
+        cwdAtStart: cwd, startedAt: 0, source: 'osc633_E',
+      },
+    }));
+    vi.spyOn(terminalRegistry, 'isPaneOscDriven').mockReturnValue(true);
+    vi.spyOn(fake, 'getCwd').mockResolvedValue('/elsewhere');
+    const writeSpy = vi.spyOn(fake, 'writePty');
+    const respond = vi.fn();
+    await act(async () => {
+      window.dispatchEvent(new CustomEvent('dormouse:control-request', {
+        detail: {
+          method: SURFACE_CONTROL_METHODS.ensure,
+          params: { command: ['pnpm', 'dev'], cwd: '/repo', restart: true },
+          respond,
+        },
+      }));
+    });
+    await waitUntil(() => respond.mock.calls.length > 0);
+    expect(respond).toHaveBeenCalledWith({ ok: false, error: "surface 'surface:a' runs in /elsewhere, not /repo" });
+    expect(writeSpy).not.toHaveBeenCalled();
+  });
+
   it('cancels an ensure restart even when the prompt is already back before the wait', async () => {
     await act(async () => {
       root.render(<Wall initialPaneIds={['surface:a']} initialMode="command" />);
@@ -2935,7 +2966,9 @@ describe('Wall on the Lath engine', () => {
     { line: 'dor open a.md', explicitSurface: false, status: 'takeover' },
     { line: 'claude', explicitSurface: false, status: 'created' },
     { line: 'dor open --from surface:self a.md', explicitSurface: true, status: 'created' },
-  ])('dispatches open through the user host with $status placement for $line', async ({ line, explicitSurface, status }) => {
+    // A link in the terminal's output, though the reported command is a typed `dor`.
+    { line: 'dor open a.md', explicitSurface: false, status: 'created', terminalLink: true },
+  ])('dispatches open through the user host with $status placement for $line', async ({ line, explicitSurface, status, terminalLink }) => {
     const controller = new AbortController();
     let toolId: string | undefined;
     const typed: string[] = [];
@@ -2957,7 +2990,7 @@ describe('Wall on the Lath engine', () => {
       ]);
       const respond = vi.fn();
       await act(async () => window.dispatchEvent(new CustomEvent('dormouse:control-request', { detail: {
-        method: SURFACE_CONTROL_METHODS.tool, surfaceId: 'surface:a', params: { file: 'a.md', cwd: '/repo', ...(explicitSurface ? { surface: 'surface:a' } : {}) }, signal: controller.signal, respond,
+        method: SURFACE_CONTROL_METHODS.tool, surfaceId: 'surface:a', params: { file: 'a.md', cwd: '/repo', ...(explicitSurface ? { surface: 'surface:a' } : {}) }, signal: controller.signal, respond, terminalLink,
       } })));
       await waitUntil(() => respond.mock.calls.length > 0);
       expect(toolControl).toHaveBeenCalledWith({ op: 'open', target: 'a.md', cwd: '/repo', tool: undefined });
@@ -2988,7 +3021,7 @@ describe('Wall on the Lath engine', () => {
       expect(lath.getMeta(toolId!)?.params?.toolSharesCallerShell).toBe(status === 'takeover' ? true : undefined);
       // Either placement keeps the user file that declared the Tool, and the caller's directory.
       expect(lath.getMeta(toolId!)?.params?.toolOrigin).toEqual({ file: '/config/dormouse.yml' });
-      expect(lath.getMeta(toolId!)?.params?.toolLaunch).toEqual({ cwd: '/repo' });
+      expect(lath.getMeta(toolId!)?.params?.toolLaunch).toEqual(terminalLink ? undefined : { cwd: '/repo' });
       if (status === 'takeover') {
         await act(async () => window.dispatchEvent(new Event('pagehide')));
         await flush();

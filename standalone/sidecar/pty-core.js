@@ -529,7 +529,13 @@ function resolveSpawnConfig(options, runtime = {}) {
   // The host's token for this spawn alone; the filter above drops any other.
   if (typeof options?.resumeToken === 'string' && RESUME_TOKEN_RE.test(options.resumeToken)) childEnv.OSC7577_TOKEN = options.resumeToken;
   // Every Windows pane, including PowerShell/cmd that later run wsl.
-  if (platform === 'win32') withWslCliEnv(childEnv);
+  if (platform === 'win32') {
+    withWslCliEnv(childEnv);
+    // cmd.exe, and CreateProcess for a name without a path, otherwise look in
+    // the working directory before PATH: a command Dormouse types, such as an
+    // agent's resume, must not run a program planted there.
+    childEnv.NoDefaultCurrentDirectoryInExePath = '1';
+  }
   const integrated = applyShellIntegration(shell, childEnv, shellArgs, integrationDir, runtime, options?.shellNonce);
 
   return {

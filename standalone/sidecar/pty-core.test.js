@@ -3040,3 +3040,17 @@ test('resolveSpawnConfig carries the shell nonce through the WSL detector to bas
   assert.match(detector, /\*\) export DORMOUSE_SHELL_NONCE=n0nce_of-twenty-two-chars; exec bash --init-file /);
   assert.equal(config.env.DORMOUSE_SHELL_NONCE, undefined);
 });
+
+test('resolveSpawnConfig stops a Windows pane running a program from its working directory by bare name', () => {
+  for (const shell of ['C:\\Windows\\System32\\cmd.exe', 'C:\\Program Files\\PowerShell\\7\\pwsh.exe']) {
+    const config = resolveSpawnConfig({ shell }, {
+      platform: 'win32',
+      env: { USERPROFILE: 'C:\\Users\\tester' },
+      osModule: { homedir: () => 'C:\\Users\\tester', tmpdir: () => 'C:\\Temp' },
+      fsModule: integrationFsModule,
+    });
+    assert.equal(config.env.NoDefaultCurrentDirectoryInExePath, '1', shell);
+  }
+  const posix = resolveSpawnConfig(undefined, { platform: 'darwin', env: { SHELL: '/bin/zsh', HOME: '/Users/t' }, osModule: { homedir: () => '/Users/t', tmpdir: () => '/tmp' }, fsModule: integrationFsModule });
+  assert.equal(posix.env.NoDefaultCurrentDirectoryInExePath, undefined);
+});
