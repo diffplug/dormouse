@@ -1,6 +1,6 @@
 [package]
 name = "dormouse"
-version = "2.0.0"
+version = "2.1.0"
 description = "Persistent multitasking terminal for mice (and hotkey wizards too)"
 authors = ["DiffPlug"]
 license = "FSL-1.1-MIT"

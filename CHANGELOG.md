@@ -10,6 +10,31 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/). Release 
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-02
+
+### Added
+
+- **Improve this Tool** — a running Tool's context shows how it was launched and copies a prompt for changing it ([#1909](https://github.com/diffplug/dormouse/pull/1909), [#1922](https://github.com/diffplug/dormouse/pull/1922)).
+- 🖥️ **Webview panes** — on macOS 14 or later and on Windows, a native browser pane shows a page at its real origin, so https pages and sign-ins work. Terminal links and new tabs open in one by default, and `dor webview <url>` opens one from the command line ([#1851](https://github.com/diffplug/dormouse/pull/1851), [#1986](https://github.com/diffplug/dormouse/pull/1986)).
+- **Push to phone** — send any terminal's open port or any open browser to a paired phone as a push notification; tapping it opens the page ([#1997](https://github.com/diffplug/dormouse/pull/1997)).
+- **Interrupt any pane** — in command mode, press `Ctrl+C` twice within a second ([#2002](https://github.com/diffplug/dormouse/pull/2002)).
+- **Configurable command-mode gesture** — choose it under Settings → General → Command mode. On Windows and Linux the default is now Left Alt then Right Alt ([#2004](https://github.com/diffplug/dormouse/pull/2004)).
+- **OSC 7501** — an agent that reports its own status, as Claude Code and Codex do, shows when it is working or blocked and rings once when it needs you. This replaces the visual watcher ([#1908](https://github.com/diffplug/dormouse/pull/1908)).
+- **Browser context** — right-click a browser pane's header, or press `?` on it ([#1986](https://github.com/diffplug/dormouse/pull/1986)).
+- 🖥️ "move to workspace…" also lists the Workspaces of your other windows ([#1798](https://github.com/diffplug/dormouse/pull/1798)).
+
+### Changed
+
+- **Dor Tools have their own home** — the Tool spec and the built-in Tools are now MIT-licensed at [diffplug/dor-tools](https://github.com/diffplug/dor-tools), with a guide at [dor.tools](https://dor.tools) ([#2009](https://github.com/diffplug/dormouse/pull/2009)).
+- The terminal context opens on a properties view. In command mode `?` opens it and `!` opens its aux terminal; `>` is removed ([#1828](https://github.com/diffplug/dormouse/pull/1828)).
+- 🖥️ The update check tells dormouse.sh which version is checking, without identifying the computer ([#1788](https://github.com/diffplug/dormouse/pull/1788)).
+
+### Fixed
+
+- Save from the close prompt works for the built-in editors however they are shown ([#1915](https://github.com/diffplug/dormouse/pull/1915), [#1923](https://github.com/diffplug/dormouse/pull/1923)).
+- agent-browser panes open again with agent-browser 0.41.1 and later ([#1902](https://github.com/diffplug/dormouse/pull/1902)).
+- Security updates: safer argument passing to batch files on Windows, a stricter check before running git in a folder you have not trusted, and the bundled Node.js and Linux libraries ([#1975](https://github.com/diffplug/dormouse/pull/1975), [#1921](https://github.com/diffplug/dormouse/pull/1921), [#1977](https://github.com/diffplug/dormouse/pull/1977), [#1930](https://github.com/diffplug/dormouse/pull/1930)).
+
 ## [2.0.0] - 2026-11-12
 
 ### Added

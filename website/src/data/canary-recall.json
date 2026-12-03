@@ -1,9 +1,9 @@
 {
-  "asOf": "2026-12-01",
+  "asOf": "2026-12-02",
   "windowDays": 30,
   "runsUrl": "https://github.com/diffplug/dormouse/actions/workflows/security-audit.yaml?query=branch%3Amain",
-  "seeded": 40,
-  "caught": 35,
+  "seeded": 32,
+  "caught": 27,
   "runs": [
     {
       "at": "2026-11-29T15:38:56Z",
@@ -52,19 +52,6 @@
       "unfinished": 0,
       "codex": {
         "url": "https://github.com/diffplug/dormouse/actions/runs/42784373577",
-        "caught": 6,
-        "either": null,
-        "unfinished": 0
-      }
-    },
-    {
-      "at": "2026-11-01T13:32:20Z",
-      "url": "https://github.com/diffplug/dormouse/actions/runs/41311739870",
-      "seeded": 8,
-      "caught": 8,
-      "unfinished": 0,
-      "codex": {
-        "url": "https://github.com/diffplug/dormouse/actions/runs/41607082577",
         "caught": 6,
         "either": null,
         "unfinished": 0

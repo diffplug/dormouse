@@ -798,7 +798,7 @@ dependencies = [
 
 [[package]]
 name = "dormouse"
-version = "2.0.0"
+version = "2.1.0"
 dependencies = [
  "block2",
  "getrandom 0.4.3",
