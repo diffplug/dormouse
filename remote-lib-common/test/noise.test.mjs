@@ -298,6 +298,15 @@ test('a handshake that failed refuses even the message that would have been righ
   await assert.rejects(responder.readMessage(message1), NoiseError);
 });
 
+test('a responder refuses a remote static with its top bit set, which X25519 reads as the same key', async () => {
+  const twin = new Uint8Array(keys.initStatic.publicKey);
+  twin[31] |= 0x80;
+  const initiator = await newInitiator({ staticKeyPair: { ...keys.initStatic, publicKey: twin } });
+  await assert.rejects((await newResponder()).readMessage(await initiator.writeMessage(EMPTY)), NoiseError);
+  // The canonical spelling of that key completes as ever.
+  await (await newResponder()).readMessage(await (await newInitiator()).writeMessage(EMPTY));
+});
+
 test('a remote static of the wrong length is rejected before any crypto', async () => {
   // Both directions: an over-long key must not be accepted as its first 32
   // bytes, which is what validating the truncating copy would do.

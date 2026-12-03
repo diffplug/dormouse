@@ -653,6 +653,9 @@ export class NoiseHandshake {
       message.subarray(NOISE_KEY_LENGTH, staticEnd),
     );
     requireKey(remoteStatic, 'remote static public key');
+    // X25519 ignores the top bit, so with it set the key is a second spelling
+    // of one a peer could already hold: one key, one spelling.
+    if (remoteStatic[NOISE_KEY_LENGTH - 1]! & 0x80) throw new NoiseError('remote static public key is not canonical');
     this.#remoteStatic = remoteStatic;
     await this.#symmetric.mixKey(await this.#dh(this.#static.privateKey, remoteStatic));
     const payload = await this.#symmetric.decryptAndHash(message.subarray(staticEnd));
