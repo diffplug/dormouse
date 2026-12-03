@@ -20,7 +20,7 @@ pnpm build       # typecheck lib; build vscode extension, Pocket, frame origin, 
 | `lib` | `tsc -b`; `tsc -p tsconfig.json` checks nothing. Stories: `pnpm test:argos <dir>` |
 | `website`, `vscode-ext` | `pnpm test` is their only type check |
 | `hosted` | its database suites need Docker; root `pnpm test` skips them |
-| `standalone/src-tauri` | `cargo test` needs `DORMOUSE_NODE_BINARY`: a self-contained Node at the `devEngines` pin, such as the main checkout's `binaries/node-*`. **Never this worktree's own**: the build script copies it onto itself, truncating it to 0 bytes |
+| `standalone/src-tauri` | `cargo test` needs `DORMOUSE_NODE_BINARY`: a self-contained Node at the `devEngines` pin, such as `standalone/src-tauri/binaries/node-*` once a build has staged it |
 | `innerdogfood`, `pnpm dev:standalone` | restart to re-stage sidecar, `dor`, or host edits |
 
 ## Worktrees
