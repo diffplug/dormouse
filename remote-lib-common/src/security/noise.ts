@@ -75,9 +75,9 @@ export const NOISE_IKHFS_PROTOCOL_NAME = 'Noise_IKhfs_25519+MLKEM768_ChaChaPoly_
 export type NoiseSuite = typeof NOISE_IK_PROTOCOL_NAME | typeof NOISE_IKHFS_PROTOCOL_NAME;
 
 /**
- * The suite every initiator sends. The classical one until the sunset, so a
- * Burrow from before the hybrid suite still answers; flipping it is a reviewed
- * edit, never a negotiation or a clock check.
+ * The suite an initiator told none sends: the classical one, which every
+ * Burrow answers until the sunset. A Client always says which, from what its
+ * Burrow said (`createClientHandshake` in `lib/src/remote/client/`).
  */
 export const NOISE_INITIATOR_SUITE: NoiseSuite = NOISE_IK_PROTOCOL_NAME;
 
@@ -541,10 +541,11 @@ export interface NoiseHandshakeOptions {
    */
   readonly ephemerals?: NoiseEphemerals;
   /**
-   * Test hook, and `scripts/e2e-lint.mjs` keeps production from passing it:
-   * the suite an initiator sends in place of {@link NOISE_INITIATOR_SUITE}, or
-   * the one suite a responder accepts, any payload length included, in place
-   * of choosing by message 1's length.
+   * The suite an initiator sends in place of {@link NOISE_INITIATOR_SUITE},
+   * passed in production only by `createClientHandshake`, which
+   * `scripts/e2e-lint.mjs` holds. On a responder, a test hook: the one suite it
+   * accepts, any payload length included, in place of choosing by message 1's
+   * length.
    */
   readonly suite?: NoiseSuite;
 }

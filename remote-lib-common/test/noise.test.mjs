@@ -184,7 +184,7 @@ function assertTransport(vector, keys) {
   }
 }
 
-test('every initiator sends the classical suite until the sunset', async () => {
+test('an initiator told no suite sends the classical one', async () => {
   assert.equal(NOISE_INITIATOR_SUITE, NOISE_IK_PROTOCOL_NAME);
   const initiator = await createNoiseInitiator({
     prologue: EMPTY,

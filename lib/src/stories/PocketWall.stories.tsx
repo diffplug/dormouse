@@ -3,6 +3,7 @@ import { useEffect, useRef } from 'react';
 import { expect, userEvent, waitFor, within } from 'storybook/test';
 import { toBase64Url, utf8Encode, type DirectoryEntry } from 'remote-lib-common';
 import { ConnectedView } from '../remote/pocket-app/App';
+import { CLASSICAL_SESSION_NOTICE } from '../remote/pocket-app/views';
 import type {
   RemoteAdapterClient,
   RemotePtyAdapter,
@@ -114,7 +115,10 @@ class FakeRemoteClient implements RemoteAdapterClient {
   unsubscribe() {}
 }
 
-function PocketWallStory({ snapshot = SINGLE_SESSION }: { snapshot?: DirectoryEntry[] }) {
+function PocketWallStory({ snapshot = SINGLE_SESSION, classical = false }: {
+  snapshot?: DirectoryEntry[];
+  classical?: boolean;
+}) {
   const adapterRef = useRef<RemotePtyAdapter | null>(null);
   // The preview's adapter, put back on unmount: the stories after this one in
   // the same preview run on it.
@@ -150,6 +154,7 @@ function PocketWallStory({ snapshot = SINGLE_SESSION }: { snapshot?: DirectoryEn
           needsPairing: false,
         }}
         adapter={adapterRef.current}
+        classical={classical}
         onLeave={() => {}}
       />
     </div>
@@ -187,5 +192,17 @@ export const WorkspaceSessions: Story = {
     await userEvent.click(canvas.getByTitle('Show sessions'));
     const headings = canvas.getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent);
     await expect(headings).toEqual([SITE.name, DORMOUSE.name, NOTES.name]);
+  },
+};
+
+// A session with a computer not known to answer the hybrid suite, which
+// keeps the notice under the Sessions screen's header while it runs.
+export const ClassicalSessionNotice: Story = {
+  args: { classical: true },
+  play: async ({ canvasElement }) => {
+    await settleTerminals();
+    const canvas = within(canvasElement);
+    await userEvent.click(canvas.getByTitle('Show sessions'));
+    await expect(await canvas.findByText(CLASSICAL_SESSION_NOTICE)).toBeVisible();
   },
 };

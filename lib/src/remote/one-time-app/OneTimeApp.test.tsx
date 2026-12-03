@@ -11,6 +11,7 @@ import { act, StrictMode, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  ONE_TIME_LINK_VERSION,
   ONE_TIME_DEVICE_LABELS,
   ONE_TIME_ROOM_PARAM,
   ONE_TIME_WS_ROUTES,
@@ -42,6 +43,7 @@ import {
   type OneTimeResult,
 } from '../client/one-time-client';
 import { applyPocketTheme } from '../pocket-app/pocket-theme';
+import { CLASSICAL_SESSION_NOTICE } from '../pocket-app/views';
 import { buttonNamed, click, pairingCode } from '../pocket-app/app-test-utils';
 import { testRoutingId } from '../test-e2e-client';
 
@@ -109,9 +111,11 @@ afterEach(() => {
 /** A link for this page's own origin, live for five minutes unless `expiry` says otherwise. */
 async function linkUrl(
   expiry = Math.floor(Date.now() / 1000) + 300,
+  version: OneTimeLink['version'] = ONE_TIME_LINK_VERSION,
 ): Promise<{ url: string; link: OneTimeLink }> {
   const { publicKey } = await generateNoiseKeyPair();
   const link: OneTimeLink = {
+    version,
     roomId: testRoutingId(),
     expiry,
     ephPub: publicKey,
@@ -190,8 +194,8 @@ function scriptedClient() {
 }
 
 /** A page on a live link, tapped: the scripted client is mid-ceremony. */
-async function tapped() {
-  const { url, link } = await linkUrl();
+async function tapped(version: OneTimeLink['version'] = ONE_TIME_LINK_VERSION) {
+  const { url, link } = await linkUrl(undefined, version);
   const scripted = scriptedClient();
   render(url, scripted.created);
   await waitFor(shows(ONE_TIME_READY_TITLE));
@@ -201,8 +205,8 @@ async function tapped() {
 }
 
 /** A page whose session is up, on a wall the adapter double carries. */
-async function onTheWall() {
-  const scripted = await tapped();
+async function onTheWall(version: OneTimeLink['version'] = ONE_TIME_LINK_VERSION) {
+  const scripted = await tapped(version);
   const adapter = { dispose: vi.fn(async () => undefined) };
   fake.mount.mockResolvedValue(adapter);
   await act(async () => {
@@ -425,6 +429,18 @@ describe('the tap', () => {
     await click(container, 'Cancel');
     expect(scripted.client.close).toHaveBeenCalled();
     expect(text()).toContain(ONE_TIME_ENDED_MESSAGE);
+  });
+});
+
+describe('the classical-session notice', () => {
+  it('heads the wall for a v 1 link’s session, whose computer answers only IK', async () => {
+    await onTheWall('1');
+    expect(container.querySelector('[data-testid="wall"]')!.textContent).toContain(CLASSICAL_SESSION_NOTICE);
+  });
+
+  it('is absent for a v 2 link’s session', async () => {
+    await onTheWall('2');
+    expect(container.textContent).not.toContain(CLASSICAL_SESSION_NOTICE);
   });
 });
 

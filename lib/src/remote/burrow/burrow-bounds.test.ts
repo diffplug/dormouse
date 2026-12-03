@@ -259,7 +259,7 @@ describe('BurrowRuntime bounds', () => {
   ): Promise<{ session: NoiseTransportSession; clientStatic: NoiseKeyPair; connectionId: string }> {
     const paired = clientStatic ?? (await pairClient(clientId));
     const { session, connectionId, outcome } = await connectClient(clientId, paired);
-    expect(outcome).toEqual({ ok: true, burrowLabel: 'Ned’s laptop' });
+    expect(outcome).toEqual({ ok: true, burrowLabel: 'Ned’s laptop', acceptsHybrid: true });
     return { session, clientStatic: paired, connectionId };
   }
 
@@ -657,7 +657,7 @@ describe('BurrowRuntime bounds', () => {
 
     // A third authorized identity arriving under c2's relay-chosen key.
     const { outcome } = await connectClient('c2', third);
-    expect(outcome).toEqual({ ok: true, burrowLabel: 'Ned’s laptop' });
+    expect(outcome).toEqual({ ok: true, burrowLabel: 'Ned’s laptop', acceptsHybrid: true });
     expect(sessions[1]!.disposed, 'c2 held one session, and now holds this one').toBe(true);
     expect(sessions[0]!.disposed, 'nobody else was touched').toBe(false);
     expect(burrow.establishedSessionCount).toBe(2);

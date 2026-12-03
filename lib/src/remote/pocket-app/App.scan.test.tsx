@@ -32,6 +32,7 @@ import App, {
   SCAN_LABEL,
 } from './App';
 import {
+  CLASSICAL_SESSION_NOTICE,
   INSECURE_ORIGIN_TITLE,
   TRANSPORT_PATH_LABELS,
   TRANSPORT_RELAY_CAUSES,
@@ -281,7 +282,7 @@ beforeEach(() => {
   fake.listKnownBurrows.mockReset().mockResolvedValue([]);
   fake.listBurrows.mockReset().mockResolvedValue([]);
   fake.pair.mockReset();
-  fake.connect.mockReset().mockResolvedValue({ ok: true, burrowLabel: 'First laptop' });
+  fake.connect.mockReset().mockResolvedValue({ ok: true, burrowLabel: 'First laptop', classical: false });
   fake.forgetBurrow.mockReset().mockResolvedValue(undefined);
   fake.forgetThisPhone.mockReset().mockImplementation(async () => {
     fake.hasPriorUse = false;
@@ -823,6 +824,18 @@ describe('the Burrows list', () => {
     // Nothing left to explain: the hover text is the path alone.
     expect(container.querySelector(`[title="${TRANSPORT_PATH_LABELS.direct.title}"]`)).not.toBeNull();
     expect(container.textContent).not.toContain(TRANSPORT_RELAY_CAUSES.declined);
+  });
+
+  it.each([true, false])('shows the classical-session notice exactly when the connect says classical: %s', async (classical) => {
+    fake.hasPriorUse = true;
+    fake.connect.mockResolvedValue({ ok: true, burrowLabel: 'First laptop', classical });
+    fake.listKnownBurrows.mockResolvedValue([await knownBurrow('burrow-1', 'First laptop')]);
+    fake.listBurrows.mockResolvedValue([{ burrowId: 'burrow-1', label: '', online: true }]);
+    await boot();
+    await click(container, 'Sign in with passkey');
+    await click(container, 'Connect');
+    expect(container.textContent).toContain(TRANSPORT_PATH_LABELS.relay.label);
+    expect(container.textContent?.includes(CLASSICAL_SESSION_NOTICE)).toBe(classical);
   });
 
   /**

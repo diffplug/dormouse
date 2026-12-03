@@ -245,6 +245,12 @@ export interface KnownBurrowV1 {
   readonly passkeyCredentialId: string;
   readonly passkeyPublicKeyHash: string;
   readonly authorization: KnownBurrowAuthorization;
+  /**
+   * Set once the Burrow is known to answer the hybrid Noise suite — a `v` 2
+   * pairing code, or its own connection outcome — and never cleared: every
+   * later handshake with it is hybrid.
+   */
+  readonly acceptsHybrid?: true;
 }
 
 /** Display/push/removal metadata; never includes either private-key encoding. */

@@ -19,6 +19,24 @@
  */
 export const LINK_LOOPBACK_HOSTS: ReadonlySet<string> = new Set(['localhost', '127.0.0.1', '[::1]']);
 
+/**
+ * The `v` a pairing QR and a one-time link lead with, which the prologue binds:
+ * `1` from a Burrow that answers only Noise IK, `2` from one that also answers
+ * the hybrid suite (`docs/specs/remote-security-model.md` -> "Noise suite").
+ * Any other value is rejected, never negotiated.
+ */
+export const LINK_VERSIONS = ['1', '2'] as const;
+export type LinkVersion = (typeof LINK_VERSIONS)[number];
+
+export function isLinkVersion(value: string): value is LinkVersion {
+  return (LINK_VERSIONS as readonly string[]).includes(value);
+}
+
+/** Whether a link's Burrow said it answers the hybrid suite. */
+export function linkAcceptsHybrid(version: LinkVersion): boolean {
+  return version === '2';
+}
+
 /** Where one link grammar puts its payload, and how long a whole link may be. */
 export interface LinkUrlShape {
   /**

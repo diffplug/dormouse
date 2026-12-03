@@ -137,7 +137,7 @@ An enrolled Burrow mints a setup token over its own authenticated channel; the a
 
 | Field | Encoding, exact length | Purpose |
 | --- | --- | --- |
-| `v` | literal `1`, one character | E2E wire version; any other value is rejected, never negotiated |
+| `v` | literal `1` or `2`, one character | `2` from a Burrow that answers the hybrid Noise suite, `1` from one that does not ([remote-security-model.md](./remote-security-model.md) -> "Noise suite"); this build mints `2`; any other value is rejected, never negotiated |
 | `burrowId` | 16 bytes as 22-character unpadded base64url | relay destination |
 | `inviteId` | 16 bytes as 22-character unpadded base64url | single-use invitation held only in Burrow memory |
 | `expiry` | unsigned 32-bit epoch seconds as exactly 10 decimal digits | phone fail-fast, `INVITATION_CLOCK_SKEW_MS` late; Burrow memory authoritative |

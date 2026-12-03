@@ -798,6 +798,7 @@ describe('BurrowRuntime end-to-end ceremonies', () => {
     expect(await outcome(session, 'connection', connectionId)).toEqual({
       ok: true,
       burrowLabel: BURROW_LABEL,
+      acceptsHybrid: true,
     });
 
     // Promotion hands the session's byte stream to protocol-v1, both ways.
@@ -847,6 +848,7 @@ describe('BurrowRuntime end-to-end ceremonies', () => {
       expect(await outcome(opened.session, 'connection', connectionId)).toEqual({
         ok: true,
         burrowLabel: BURROW_LABEL,
+        acceptsHybrid: true,
       });
     });
   }
@@ -1067,7 +1069,7 @@ describe('BurrowRuntime end-to-end ceremonies', () => {
     const presence = await presenceProofFor(authenticator, binding);
     sendE2e('c1', 'connection', connectionId, 'transport', toBase64Url(session.sendControl({ presence })));
     await settle();
-    expect(await outcome(session, 'connection', connectionId)).toEqual({ ok: true, burrowLabel: BURROW_LABEL });
+    expect(await outcome(session, 'connection', connectionId)).toEqual({ ok: true, burrowLabel: BURROW_LABEL, acceptsHybrid: true });
 
     // The same proof against a fresh handshake: the challenge it names was
     // burned by the attempt above, so nothing about it is fresh any more.
@@ -1192,7 +1194,7 @@ describe('BurrowRuntime end-to-end ceremonies', () => {
     await settle();
   }
 
-  const success = { ok: true, burrowLabel: BURROW_LABEL };
+  const success = { ok: true, burrowLabel: BURROW_LABEL, acceptsHybrid: true };
   const presenceRejected = { ok: false, code: 'presence-rejected' };
 
   // --- Revocation (`docs/specs/remote-security-model.md` -> "Revocation") ---
@@ -2180,6 +2182,7 @@ describe('BurrowRuntime end-to-end ceremonies', () => {
     expect(await outcome(session, 'connection', connectionId)).toEqual({
       ok: true,
       burrowLabel: BURROW_LABEL,
+      acceptsHybrid: true,
     });
     return { session, connectionId, clientId };
   }

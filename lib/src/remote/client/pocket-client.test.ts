@@ -37,6 +37,8 @@ import {
   randomBase64Url,
   signinChallenge,
   toBase64Url,
+  NoiseTransportSession,
+  type PairingInvitation,
   type PasskeyAssertion,
   type PresenceBinding,
   type ReauthBeginResponse,
@@ -449,7 +451,7 @@ describe('connecting, end to end', () => {
 
     const result = await harness.client.connect(harness.burrowId);
 
-    expect(result).toEqual({ ok: true, burrowLabel: BURROW_LABEL });
+    expect(result).toEqual({ ok: true, burrowLabel: BURROW_LABEL, classical: false });
     expect(harness.client.connectedBurrowId).toBe(harness.burrowId);
     // The same Noise session carries the terminal protocol.
     expect(await harness.client.hello()).toMatchObject({ protocolVersion: 1 });
@@ -1298,7 +1300,7 @@ describe('the direct path, end to end', () => {
     );
     run.harness.relay.releaseToClient();
 
-    expect(await replacement).toEqual({ ok: true, burrowLabel: BURROW_LABEL });
+    expect(await replacement).toEqual({ ok: true, burrowLabel: BURROW_LABEL, classical: false });
     expect(gone).not.toHaveBeenCalled();
     // And the replacement is a working session, not just a resolved promise.
     await run.cutover();
@@ -1403,7 +1405,7 @@ describe('a direct-only session, end to end', () => {
   it('answers ok only once the direct path carries the session, and protocol-v1 rides the channel', async () => {
     const { harness, network } = await directOnly();
     const outcome = await harness.client.connect(harness.burrowId);
-    expect(outcome).toEqual({ ok: true, burrowLabel: BURROW_LABEL });
+    expect(outcome).toEqual({ ok: true, burrowLabel: BURROW_LABEL, classical: false });
     expect(harness.client.transportPath).toBe('direct');
 
     expect(await harness.client.hello()).toMatchObject({ protocolVersion: 1 });
@@ -2354,7 +2356,7 @@ describe('the presence proof', () => {
 
     // An honest `begin` still connects, with the one prompt it needs.
     const honest = await behindRelay(harness, async (answer) => answer);
-    expect(await honest.client.connect(harness.burrowId)).toEqual({ ok: true, burrowLabel: BURROW_LABEL });
+    expect(await honest.client.connect(harness.burrowId)).toEqual({ ok: true, burrowLabel: BURROW_LABEL, classical: false });
     expect(honest.prompts).toHaveLength(1);
   });
 
@@ -2462,7 +2464,7 @@ describe('the presence window, as Pocket rides it', () => {
     const run = await paired();
     const reauths = run.reauths();
 
-    expect(await run.harness.client.connect(run.harness.burrowId)).toEqual({ ok: true, burrowLabel: BURROW_LABEL });
+    expect(await run.harness.client.connect(run.harness.burrowId)).toEqual({ ok: true, burrowLabel: BURROW_LABEL, classical: false });
 
     expect(run.prompts()).toBe(0);
     expect(run.reauths()).toBe(reauths);
@@ -2733,4 +2735,90 @@ describe('localStoragePocketStorage', () => {
 
 it('directs a missing passkey cache back through sign-in', () => {
   expect(PASSKEY_UNAVAILABLE_MESSAGE).toContain('Sign in again');
+});
+
+// --- The Noise suite ---------------------------------------------------------
+
+describe('the Noise suite, as Pocket chooses it', () => {
+  /** Every suite this Client's message 1s were sent in, oldest first, by their exact length. */
+  function sentSuites(harness: E2eHarness): string[] {
+    return harness
+      .clientSocket()
+      .frames('e2e')
+      .filter((frame) => frame.step === 'init')
+      .map((frame) => {
+        const length = fromBase64Url(frame.ct as string).length;
+        return length === 96 ? 'IK' : length === 1296 ? 'hybrid' : `${length} bytes`;
+      });
+  }
+
+  /**
+   * An invitation as a computer at 2.1.0 or older mints it: `v` 1. The runtime
+   * builds its prologue from the object it handed back, so this is the code
+   * that computer would have shown.
+   */
+  async function olderCode(harness: E2eHarness): Promise<PairingInvitation> {
+    return Object.assign(await harness.mintInvitation(), { version: '1' as const });
+  }
+
+  /** Until restored, the Burrow's connection outcome omits `acceptsHybrid`, as a 2.1.0 one does. */
+  function olderOutcomes(): () => void {
+    const original = NoiseTransportSession.prototype.sendControl;
+    const spy = vi.spyOn(NoiseTransportSession.prototype, 'sendControl').mockImplementation(function (
+      this: NoiseTransportSession,
+      value: Record<string, unknown>,
+    ) {
+      const { acceptsHybrid: _said, ...older } = value;
+      return original.call(this, older);
+    });
+    return () => spy.mockRestore();
+  }
+
+  it('pairs from a v 2 code over the hybrid suite, and connects over it with no notice', async () => {
+    const harness = await makeE2eHarness();
+    await harness.pairAndApprove(await harness.mintInvitation());
+    expect(harness.knownBurrows.records.get(harness.burrowId)?.acceptsHybrid).toBe(true);
+    expect(await harness.client.connect(harness.burrowId)).toMatchObject({ ok: true, classical: false });
+    expect(sentSuites(harness)).toEqual(['hybrid', 'hybrid']);
+  });
+
+  it('pairs from a v 1 code over IK, and an older computer’s sessions stay IK with the notice', async () => {
+    const harness = await makeE2eHarness();
+    const restore = olderOutcomes();
+    try {
+      await harness.pairAndApprove(await olderCode(harness));
+      expect(harness.knownBurrows.records.get(harness.burrowId)?.acceptsHybrid).toBeUndefined();
+      for (let i = 0; i < 2; i += 1) {
+        expect(await harness.client.connect(harness.burrowId)).toMatchObject({ ok: true, classical: true });
+      }
+    } finally {
+      restore();
+    }
+    expect(sentSuites(harness)).toEqual(['IK', 'IK', 'IK']);
+  });
+
+  it('learns in a session that its computer answers the hybrid suite: no notice, and the next connection is hybrid', async () => {
+    const harness = await makeE2eHarness();
+    await harness.pairAndApprove(await olderCode(harness));
+    // Updated since: this IK session's outcome says so, so it shows no notice.
+    expect(await harness.client.connect(harness.burrowId)).toMatchObject({ ok: true, classical: false });
+    expect(harness.knownBurrows.records.get(harness.burrowId)?.acceptsHybrid).toBe(true);
+    expect(await harness.client.connect(harness.burrowId)).toMatchObject({ ok: true, classical: false });
+    expect(sentSuites(harness)).toEqual(['IK', 'IK', 'hybrid']);
+  });
+
+  it('never forgets the flag: a re-pair from a v 1 code and an outcome without it both stay hybrid', async () => {
+    const harness = await makeE2eHarness();
+    await harness.pairAndApprove(await harness.mintInvitation());
+    const restore = olderOutcomes();
+    try {
+      await harness.pairAndApprove(await olderCode(harness));
+      expect(harness.knownBurrows.records.get(harness.burrowId)?.acceptsHybrid).toBe(true);
+      expect(await harness.client.connect(harness.burrowId)).toMatchObject({ ok: true, classical: false });
+    } finally {
+      restore();
+    }
+    expect(harness.knownBurrows.records.get(harness.burrowId)?.acceptsHybrid).toBe(true);
+    expect(sentSuites(harness)).toEqual(['hybrid', 'hybrid', 'hybrid']);
+  });
 });

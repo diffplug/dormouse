@@ -363,8 +363,8 @@ export const RULES = [
     violation: '\nexport interface SelftestOptions {\n  readonly pattern: string;\n}\n',
   },
   {
-    rule: 'Exactly one `suite` option on the handshake API — the test hook, nothing else',
-    security: 'a `suite` option no production caller passes',
+    rule: 'Exactly one `suite` option on the handshake API',
+    security: "the Client's suite, chosen at one site",
     kind: 'exactly',
     files: NOISE_MODULES,
     // The same member, key, parameter, or type-argument shape as the rule
@@ -376,17 +376,30 @@ export const RULES = [
     violation: '\nexport function selftest(suite: string) {}\n',
   },
   {
-    rule: 'No production caller passes the handshake its `suite` option',
-    security: 'a `suite` option no production caller passes',
-    kind: 'forbid',
+    rule: "The Client's Noise suite is chosen at exactly one site",
+    security: "the Client's suite, chosen at one site",
+    kind: 'exactly',
     trees: SOURCE_TREES,
-    // As a key or a shorthand property. The declaration in `noise.ts` is the
-    // previous rule's to count; every Client sends `NOISE_INITIATOR_SUITE`
-    // and every responder chooses by message 1's length.
+    // As a key or a shorthand property, outside `noise.ts`, whose declaration
+    // the previous rule counts: `createClientHandshake`, and nowhere else.
     pattern: /\bsuite[ \t]*\??[ \t]*:|[{,][ \t]*suite[ \t]*(?=[,}])/g,
     allow: (_match, file) => file === 'remote-lib-common/src/security/noise.ts',
+    count: 1,
     violationFile: 'lib/src/remote/client/pocket-client.ts',
     violation: "\nconst __selftest = { suite: 'Noise_IKhfs_25519+MLKEM768_ChaChaPoly_SHA256' };\n",
+  },
+  {
+    rule: 'Exactly one production initiator — the selection site',
+    security: "the Client's suite, chosen at one site",
+    kind: 'exactly',
+    trees: SOURCE_TREES,
+    // An initiator built anywhere else would send the default suite, whatever
+    // the Burrow said. The definition in `noise.ts` is not a call.
+    pattern: /\bcreateNoiseInitiator[ \t]*\(/g,
+    allow: (_match, file) => file === 'remote-lib-common/src/security/noise.ts',
+    count: 1,
+    violationFile: 'lib/src/remote/client/one-time-client.ts',
+    violation: '\nconst __selftest = () => createNoiseInitiator({});\n',
   },
   {
     rule: 'No second AEAD outside Pocket at-rest key wrapping',

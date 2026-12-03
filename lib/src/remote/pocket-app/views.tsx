@@ -179,10 +179,20 @@ export function transportTitle({ path, cause }: TransportView): string {
   return cause ? `${title} ${TRANSPORT_RELAY_CAUSES[cause]}` : title;
 }
 
+/**
+ * Shown for as long as a session runs Noise IK with a computer not known to
+ * answer the hybrid suite. Placeholder copy, kept to this one constant.
+ */
+export const CLASSICAL_SESSION_NOTICE =
+  'This connection is not post-quantum encrypted. Update Dormouse on your computer to a version newer '
+  + 'than 2.1.0. Older versions stop connecting after January 1, 2027.';
+
 /** What heads the Sessions screen: this connection, and how to leave it. */
-export function ConnectionHeader({ title, transport, leading, trailing }: {
+export function ConnectionHeader({ title, transport, classical = false, leading, trailing }: {
   title: string;
   transport: TransportView;
+  /** The session is not post-quantum: {@link CLASSICAL_SESSION_NOTICE} stays up under the header. */
+  classical?: boolean;
   leading?: React.ReactNode;
   trailing?: React.ReactNode;
 }): React.ReactElement {
@@ -197,6 +207,7 @@ export function ConnectionHeader({ title, transport, leading, trailing }: {
       {transport.cause ? (
         <p className={PK.headerCaption}>{TRANSPORT_RELAY_CAUSES[transport.cause]}</p>
       ) : null}
+      {classical ? <p className={PK.headerCaption}>{CLASSICAL_SESSION_NOTICE}</p> : null}
     </>
   );
 }
