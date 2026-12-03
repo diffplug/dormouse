@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { touchesHosted } from "./changed.mjs";
@@ -60,18 +60,35 @@ test("Hosted and shared inputs trigger previews; unrelated application changes d
   assert.equal(touchesHosted([]), false);
 });
 
-test("every website module Hosted imports triggers a preview", () => {
-  const targets = new Set();
+// Follows each website import Hosted makes through the website's own relative
+// imports, assets included, since a module Hosted reaches only through another
+// (the plan cards' `./peek` and its image) changes what Hosted renders too.
+test("every website file Hosted imports, directly or through the website, triggers a preview", () => {
+  const relativeImports = (file) =>
+    [...readFileSync(file, "utf8").matchAll(/(?:from|import)\s+["'](\.{1,2}\/[^"'?]+)(?:\?[^"']*)?["']/g)].map(([, spec]) => spec);
+  const resolve = (file, spec) => {
+    const base = path.resolve(path.dirname(file), spec);
+    for (const candidate of [base, `${base}.ts`, `${base}.tsx`]) if (/\.[a-z]+$/.test(candidate) && existsSync(candidate)) return candidate;
+    throw new Error(`cannot resolve ${spec} from ${file}`);
+  };
+  const pending = [];
   for (const dir of ["hosted/server", "hosted/src"]) {
     for (const entry of readdirSync(path.join(repo, dir), { recursive: true })) {
       if (!/\.tsx?$/.test(entry)) continue;
       const file = path.join(repo, dir, entry);
-      for (const [, spec] of readFileSync(file, "utf8").matchAll(/from\s+["']([./]+website\/[^"']+)["']/g)) {
-        const target = path.relative(repo, path.resolve(path.dirname(file), spec)).split(path.sep).join("/");
-        targets.add(/\.tsx?$/.test(target) ? target : `${target}.ts`);
-      }
+      for (const spec of relativeImports(file)) if (spec.includes("website/")) pending.push(resolve(file, spec));
     }
   }
-  assert.ok(targets.size > 0, "found no website imports");
-  for (const target of targets) assert.equal(touchesHosted([target]), true, target);
+  assert.ok(pending.length > 0, "found no website imports");
+  const seen = new Set();
+  while (pending.length > 0) {
+    const file = pending.pop();
+    if (seen.has(file)) continue;
+    seen.add(file);
+    if (/\.tsx?$/.test(file)) for (const spec of relativeImports(file)) pending.push(resolve(file, spec));
+  }
+  for (const file of seen) {
+    const target = path.relative(repo, file).split(path.sep).join("/");
+    assert.equal(touchesHosted([target]), true, target);
+  }
 });
