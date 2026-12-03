@@ -620,6 +620,9 @@ importers:
       '@noble/ciphers':
         specifier: 2.4.0
         version: 2.4.0
+      mlkem:
+        specifier: 3.0.0
+        version: 3.0.0
     devDependencies:
       typescript:
         specifier: ^7.0.0
@@ -6041,6 +6044,10 @@ packages:
     resolution: {integrity: sha512-+NsyUUAZDmo6YVHzL/stxSu3t9YS1iljliy3BSDrXJ/dkn1KYdmtZODGGjLcc9XLgVVpH4KshHB8XmZgMhaBXg==}
     engines: {node: '>=10'}
     hasBin: true
+
+  mlkem@3.0.0:
+    resolution: {integrity: sha512-PmSzFYvXtOK9wHRpsQMBbaRmCXCEkSWXftknjJftIY9iA+EubK9XPjCs519HccjUjSkYa24cqHKNLYn0uZJu2w==}
+    engines: {node: '>=20.0.0'}
 
   monaco-editor@0.58.0:
     resolution: {integrity: sha512-Lj5hlfT4zdM5GSG9VxTHslWnwibGBvO6d9Mq/+9zmb1CkTZnib4+uAZUKl1zg+tMHRgY2OGax6hHKZNBtldR1g==}
@@ -13459,6 +13466,8 @@ snapshots:
   mkdirp-classic@0.5.3: {}
 
   mkdirp@3.0.1: {}
+
+  mlkem@3.0.0: {}
 
   monaco-editor@0.58.0:
     dependencies:
