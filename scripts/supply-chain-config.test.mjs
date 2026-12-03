@@ -15,6 +15,7 @@ const real = () => ({
   pkg: readRepoFile('package.json'),
   release: readRepoFile('.github/workflows/release.yml'),
   ci: readRepoFile('.github/workflows/ci.yml'),
+  audit: readRepoFile('.github/workflows/security-audit.yaml'),
   zizmor: readRepoFile('.github/zizmor-requirements.txt'),
   cargo: readRepoFile('standalone/src-tauri/.cargo/config.toml'),
 });
@@ -130,6 +131,17 @@ function check(files) {
   if (!/pip"? install --require-hashes --only-binary :all: --no-deps -r \.github\/zizmor-requirements\.txt/.test(lintRun)) fail('ci.yml does not install zizmor from its hash-pinned requirements');
   const pin = (lint?.steps ?? []).find((s) => s.env?.ACTIONLINT_VERSION)?.env ?? {};
   if (!/^\d+\.\d+\.\d+$/.test(pin.ACTIONLINT_VERSION ?? '') || !/^[0-9a-f]{64}$/.test(pin.ACTIONLINT_SHA256 ?? '') || !/sha256sum -c/.test(lintRun)) fail('ci.yml does not install actionlint at an exact version verified by sha256');
+
+  // The age each security-audit.yaml job encrypts its transcript with, likewise outside the lockfile.
+  const encrypting = Object.entries(YAML.parse(files.audit).jobs ?? {})
+    .filter(([, job]) => (job?.steps ?? []).some((s) => /-R \.github\/audit\/transcript-recipient\.txt/.test(s.run ?? '')));
+  if (encrypting.length === 0) fail('security-audit.yaml encrypts no transcript; re-point this check');
+  for (const [id, job] of encrypting) {
+    const install = (job.steps ?? []).find((s) => s.env?.AGE_VERSION);
+    if (!/^\d+\.\d+\.\d+$/.test(install?.env?.AGE_VERSION ?? '') || !/^[0-9a-f]{64}$/.test(install?.env?.AGE_SHA256 ?? '') || !/sha256sum -c/.test(install?.run ?? '')) {
+      fail(`security-audit.yaml job ${id} does not install age at an exact version verified by sha256`);
+    }
+  }
   return failures;
 }
 
@@ -183,6 +195,9 @@ for (const [name, mutate, expected] of [
   ['zizmor by range', (files) => { files.zizmor = files.zizmor.replace(/zizmor==[\d.]+/, 'zizmor>=1.30'); }, 'does not pin zizmor exactly'],
   ['zizmor installed without hashes', text('ci', '--require-hashes ', ''), 'does not install zizmor'],
   ['actionlint unverified', text('ci', 'sha256sum -c', 'true'), 'actionlint at an exact version'],
+  ['age unverified', text('audit', 'sha256sum -c', 'true'), 'job audit does not install age'],
+  ['age by minor', (files) => { files.audit = files.audit.replace(/AGE_VERSION: \S+/, 'AGE_VERSION: "1.3"'); }, 'job audit does not install age'],
+  ['age from the Ubuntu archive', (files) => { files.audit = files.audit.replace(/\n {8}env:\n {10}AGE_VERSION: \S+\n {10}AGE_SHA256: \S+\n/, '\n'); }, 'job audit does not install age'],
   ['every major gate removed', json('renovate', (r) => { r.packageRules = r.packageRules.filter((x) => x.dependencyDashboardApproval !== true); }), 'updates stripe in hosted without dashboard approval (major)'],
   ['a later rule lifts the Stripe gate', json('renovate', (r) => { r.packageRules.push({ matchManagers: ['npm'], matchPackageNames: ['stripe'], dependencyDashboardApproval: false }); }), 'updates stripe in hosted without dashboard approval (major)'],
 ]) {
