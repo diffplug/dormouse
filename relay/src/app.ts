@@ -67,7 +67,7 @@ import {
   checkRegistration,
   isContentHashedName,
   parseBearer,
-  passkeyQueryIds,
+  passkeyQuery,
   pocketContentSecurityPolicy,
   readJson,
   removedPasskeyIds,
@@ -782,6 +782,8 @@ export function createApp(config: AppConfig): CreatedApp {
       }
       try {
         await accounts.appendPasskey({ credentialId, publicKey, label });
+        // Seen by the sweep from now, so a removal before its next read still nudges.
+        sweptPasskeys?.add(credentialId);
       } catch (err) {
         if (err instanceof DuplicateCredentialError) {
           return c.json({ error: DUPLICATE_CREDENTIAL_ERROR }, 409);
@@ -1027,16 +1029,11 @@ export function createApp(config: AppConfig): CreatedApp {
   // absence is an ordinary state of a file whose editing is the revocation
   // mechanism, and one that will not parse rejects, which revokes nothing too.
   app.post(API_ROUTES.burrowPasskeysRemoved, requireBurrow, async (c) => {
-    const asked = passkeyQueryIds(await readJson(c));
+    const asked = passkeyQuery(await readJson(c));
     if (!asked) return c.json({ error: MALFORMED_PASSKEY_QUERY_ERROR }, 400);
     const account = await accounts.load();
     const res: PasskeysRemovedResponse = {
-      removed: account
-        ? removedPasskeyIds(
-            asked,
-            account.passkeys.map((passkey) => passkey.credentialId),
-          )
-        : [],
+      removed: account ? await removedPasskeyIds(asked, account.passkeys) : [],
     };
     return c.json(res);
   });

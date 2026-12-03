@@ -381,8 +381,9 @@ export interface BurrowOptions {
   /** The Relay raised the UV demand ({@link RelayPolicyFrame}); already enforced, for the owner to persist. */
   onPolicyRaised?: () => void;
   /**
-   * A relay socket opened, or its Relay said a passkey may have left the account
-   * (`passkeys-changed`): time for the owner to ask which (`passkey-sync.ts`).
+   * A relay socket opened, its Relay said a passkey may have left the account
+   * (`passkeys-changed`), or a pairing added a record: time for the owner to ask
+   * which (`passkey-sync.ts`).
    */
   onPasskeysStale?: () => void;
   /**
@@ -1610,6 +1611,9 @@ export class BurrowRuntime {
           device: record.label,
           deviceId: deviceIdFor(record.clientStaticPublicKey),
         });
+        // A passkey removed while the digits waited was asked about before this
+        // record existed, so ask again now that it does.
+        this.#onPasskeysStale();
         // Consent already happened, so a successful save stays committed even
         // after transport loss. Never answer on a retired or replacement pipe.
         if (this.#clients.get(clientId)?.pairing !== pending) return;

@@ -1,14 +1,16 @@
 /**
  * The Burrow asking its Relay which of its passkeys its account no longer
  * holds, and revoking each it names (`docs/specs/remote-security-model.md` ->
- * "Relay-named revocation"). It sends credential ids and nothing else of a
- * record, and all a Relay's answer can do is revoke what was asked about.
+ * "Relay-named revocation"). It sends credential ids with their keys' hashes
+ * and nothing else of a record, and all a Relay's answer can do is revoke what
+ * was asked about.
  */
 
 import {
   API_ROUTES,
   MAX_PASSKEY_QUERY_IDS,
   type BurrowAclRecord,
+  type PasskeyQuery,
   type PasskeysRemovedRequest,
   type PasskeysRemovedResponse,
 } from 'remote-lib-common';
@@ -49,24 +51,24 @@ export interface PasskeySync {
 }
 
 /**
- * Those of `credentialIds` the Relay named: an id it was not asked about goes
- * no further. `'refused'` for a 4xx, which no retry changes: a Relay too old to
+ * Those of the asked credential ids the Relay named: an id it was not asked
+ * about goes no further. `'refused'` for a 4xx, which no retry changes: a Relay too old to
  * have the route, or one that no longer takes this token. Throws on anything
  * else that is not an answer, as a retry might get one.
  */
 async function askRelay(
   options: BurrowFetchOptions,
-  credentialIds: readonly string[],
+  passkeys: PasskeyQuery[],
 ): Promise<readonly string[] | 'refused'> {
   const response = await burrowRequest(options, API_ROUTES.burrowPasskeysRemoved, {
-    credentialIds: [...credentialIds],
+    passkeys,
   } satisfies PasskeysRemovedRequest);
   if (response.status >= 400 && response.status < 500) return 'refused';
   if (!response.ok) throw new Error(`the Relay answered ${response.status}`);
   const removed = ((await response.json()) as Partial<PasskeysRemovedResponse> | null)?.removed;
   if (!Array.isArray(removed)) throw new Error('the Relay’s answer was not a list');
   const named = new Set<unknown>(removed);
-  return credentialIds.filter((id) => named.has(id));
+  return [...new Set(passkeys.map(({ credentialId }) => credentialId))].filter((id) => named.has(id));
 }
 
 /**
@@ -85,10 +87,15 @@ export function createPasskeySync(deps: PasskeySyncDeps): PasskeySync {
   /** Ask about every active record, batch by batch. Whether it is worth asking again. */
   const ask = async (): Promise<boolean> => {
     if (!deps.connected()) return false;
-    const ids = [...new Set(deps.activeRecords().map((record) => record.passkeyCredentialId))];
+    // Each passkey once, by its id and the key its records were paired with.
+    const passkeys = new Map<string, PasskeyQuery>();
+    for (const { passkeyCredentialId: credentialId, passkeyPublicKeyHash } of deps.activeRecords()) {
+      passkeys.set(JSON.stringify([credentialId, passkeyPublicKeyHash]), { credentialId, passkeyPublicKeyHash });
+    }
+    const asked = [...passkeys.values()];
     try {
-      for (let start = 0; start < ids.length; start += MAX_PASSKEY_QUERY_IDS) {
-        const removed = await askRelay(deps, ids.slice(start, start + MAX_PASSKEY_QUERY_IDS));
+      for (let start = 0; start < asked.length; start += MAX_PASSKEY_QUERY_IDS) {
+        const removed = await askRelay(deps, asked.slice(start, start + MAX_PASSKEY_QUERY_IDS));
         if (removed === 'refused') return false;
         for (const id of removed) {
           if (stopped) return false;

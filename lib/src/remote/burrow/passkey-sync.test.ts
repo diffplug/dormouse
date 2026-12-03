@@ -8,7 +8,12 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { API_ROUTES, MAX_PASSKEY_QUERY_IDS, type BurrowAclRecord } from 'remote-lib-common';
+import {
+  API_ROUTES,
+  MAX_PASSKEY_QUERY_IDS,
+  type BurrowAclRecord,
+  type PasskeysRemovedRequest,
+} from 'remote-lib-common';
 
 import { fakeTimers, type FakeTimers } from '../test-timers';
 import { settle } from '../test-e2e-client';
@@ -22,12 +27,12 @@ import {
 
 const RELAY = 'https://relay.example';
 
-function record(passkeyCredentialId: string, seed = passkeyCredentialId): BurrowAclRecord {
+function record(passkeyCredentialId: string, seed = passkeyCredentialId, passkeyPublicKeyHash = 'hash'): BurrowAclRecord {
   return {
     burrowId: 'burrow-1',
     accountId: 'owner',
     passkeyCredentialId,
-    passkeyPublicKeyHash: 'hash',
+    passkeyPublicKeyHash,
     clientStaticPublicKey: `static-${seed}`,
     deliveryId: `delivery-${seed}`,
     approvedAt: 1,
@@ -61,7 +66,8 @@ describe('createPasskeySync', () => {
     sync = createPasskeySync({
       enrollment: { relayUrl: RELAY, burrowToken: 'tok' },
       fetch: (async (url: string, init: RequestInit) => {
-        const { credentialIds } = JSON.parse(String(init.body)) as { credentialIds: string[] };
+        const { passkeys } = JSON.parse(String(init.body)) as PasskeysRemovedRequest;
+        const credentialIds = passkeys.map(({ credentialId }) => credentialId);
         asks.push({ url, init, ids: credentialIds });
         return relay(credentialIds);
       }) as unknown as typeof globalThis.fetch,
@@ -78,8 +84,8 @@ describe('createPasskeySync', () => {
     vi.restoreAllMocks();
   });
 
-  it('asks on the Burrow token, sends each credential id once, and nothing else of a record', async () => {
-    records = [record('phone', 'tab'), record('phone', 'install'), record('tablet')];
+  it('asks on the Burrow token, sends each passkey once with its key’s hash, and nothing else of a record', async () => {
+    records = [record('phone', 'tab'), record('phone', 'install'), record('tablet', 'tablet', 'other-hash')];
     sync.request();
     await settle();
 
@@ -87,7 +93,27 @@ describe('createPasskeySync', () => {
     expect(asks[0]!.url).toBe(`${RELAY}${API_ROUTES.burrowPasskeysRemoved}`);
     expect(asks[0]!.init.headers).toMatchObject({ authorization: 'Bearer tok' });
     expect(asks[0]!.init.redirect).toBe('error');
-    expect(JSON.parse(String(asks[0]!.init.body))).toEqual({ credentialIds: ['phone', 'tablet'] });
+    expect(JSON.parse(String(asks[0]!.init.body))).toEqual({
+      passkeys: [
+        { credentialId: 'phone', passkeyPublicKeyHash: 'hash' },
+        { credentialId: 'tablet', passkeyPublicKeyHash: 'other-hash' },
+      ],
+    });
+  });
+
+  it('asks about a credential id under every key its records were paired with, revoking it once', async () => {
+    records = [record('phone', 'tab'), record('phone', 'install', 'another-key')];
+    relay = () => answer({ removed: ['phone'] });
+    sync.request();
+    await settle();
+
+    expect(JSON.parse(String(asks[0]!.init.body))).toEqual({
+      passkeys: [
+        { credentialId: 'phone', passkeyPublicKeyHash: 'hash' },
+        { credentialId: 'phone', passkeyPublicKeyHash: 'another-key' },
+      ],
+    });
+    expect(revoked).toEqual(['phone']);
   });
 
   it('revokes each id named, and leaves a passkey the account still holds alone', async () => {

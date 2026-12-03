@@ -29,7 +29,9 @@ import {
   REMOTE_METHODS,
   SESSION_END_V1,
   generateNoiseKeyPair,
+  hashPasskeyPublicKey,
   signinChallenge,
+  toBase64Url,
   utf8Encode,
 } from "remote-lib-common";
 import {
@@ -692,7 +694,7 @@ test("removing a passkey nudges every connected Burrow of the account, whatever 
   expect(await stranger.socket.quiet(150)).toBe(true);
 });
 
-test("the answer names the asked ids the Burrow's own account does not hold, and a socket opened after the removal reads it", async ({
+test("the answer names the asked ids the Burrow's own account does not hold with the asked key, and a socket opened after the removal reads it", async ({
   onTestFinished,
 }) => {
   onTestFinished(closeAll);
@@ -704,26 +706,41 @@ test("the answer names the asked ids the Burrow's own account does not hold, and
   const held = owner.authenticator.credentialId;
   const stays = kept.authenticator.credentialId;
   const theirs = other.authenticator.credentialId;
-  const ask = (credentialIds: unknown, bearer = burrowToken) =>
-    call(API_ROUTES.burrowPasskeysRemoved, { bearer, body: { credentialIds } });
+  const keys = new Map(
+    [owner, kept, other].map(({ authenticator }) => [authenticator.credentialId, authenticator.publicKey]),
+  );
+  const strangeKey = toBase64Url(utf8Encode("a key no account holds"));
+  /** Each id under its own passkey's key, or `strangeKey` for one no account holds. */
+  const query = (ids: string[], key?: string) =>
+    Promise.all(
+      ids.map(async (credentialId) => ({
+        credentialId,
+        passkeyPublicKeyHash: await hashPasskeyPublicKey(key ?? keys.get(credentialId) ?? strangeKey),
+      })),
+    );
+  const ask = async (passkeys: unknown, bearer = burrowToken) =>
+    call(API_ROUTES.burrowPasskeysRemoved, { bearer, body: { passkeys: await passkeys } });
 
-  expect((await ask([held, stays])).json).toEqual({ removed: [] });
+  expect((await ask(query([held, stays]))).json).toEqual({ removed: [] });
   // Another account's passkey reads as one that never existed, so a Burrow's
   // token learns nothing of it, and an id the Burrow did not ask about is never named.
-  expect((await ask([stays, theirs, "never-existed"])).json).toEqual({ removed: [theirs, "never-existed"] });
+  expect((await ask(query([stays, theirs, "never-existed"]))).json).toEqual({ removed: [theirs, "never-existed"] });
+  // A held id asked with a key it was never registered with reads as removed.
+  expect((await ask(query([stays], strangeKey))).json).toEqual({ removed: [stays] });
 
   // Removed with the Burrow away; its next socket's question reads the commit.
   await sql(`DELETE FROM dormouse_relay_passkeys WHERE "credentialId" = $1`, [held]);
   const reconnected = await owner.driver.reconnectBurrow(burrowToken);
-  expect((await ask([held, stays])).json).toEqual({ removed: [held] });
+  expect((await ask(query([held, stays]))).json).toEqual({ removed: [held] });
   expect(await reconnected.quiet(150)).toBe(true);
 
   // Refusals revoke nothing on the Burrow, whose only reading of them is failure.
   expect((await ask("not-a-list")).status).toBe(400);
-  expect((await ask(Array.from({ length: MAX_PASSKEY_QUERY_IDS + 1 }, () => held))).status).toBe(400);
-  expect((await ask([held], "A".repeat(43))).status).toBe(401);
+  expect((await ask([held])).status).toBe(400);
+  expect((await ask(query(Array.from({ length: MAX_PASSKEY_QUERY_IDS + 1 }, () => held)))).status).toBe(400);
+  expect((await ask(query([held]), "A".repeat(43))).status).toBe(401);
   await entitled();
-  const lapsed = await ask([held]);
+  const lapsed = await ask(query([held]));
   expect(lapsed.status).toBe(403);
   expect(lapsed.json).toEqual({ error: NOT_ENTITLED_ERROR });
 });

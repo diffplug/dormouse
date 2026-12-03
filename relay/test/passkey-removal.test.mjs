@@ -3,9 +3,17 @@ import assert from 'node:assert/strict';
 import { rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-import { API_ROUTES, MALFORMED_PASSKEY_QUERY_ERROR, MAX_PASSKEY_QUERY_IDS, UNAUTHORIZED_ERROR } from 'remote-lib-common';
+import {
+  API_ROUTES,
+  MALFORMED_PASSKEY_QUERY_ERROR,
+  MAX_PASSKEY_QUERY_IDS,
+  UNAUTHORIZED_ERROR,
+  hashPasskeyPublicKey,
+  toBase64Url,
+  utf8Encode,
+} from 'remote-lib-common';
 
-import { enrollBurrow, freshApp } from './helpers.mjs';
+import { enrollBurrow, freshApp, newAuthenticator, register } from './helpers.mjs';
 import { recordingSocket } from './harness/memory-socket.mjs';
 
 /**
@@ -17,30 +25,52 @@ import { recordingSocket } from './harness/memory-socket.mjs';
 
 const NUDGE = { t: 'passkeys-changed' };
 
+/** The public key `account.json` holds for `credentialId`. */
+const keyOf = (credentialId) => toBase64Url(utf8Encode(`key of ${credentialId}`));
+
 function accountFile(stateDir, ...credentialIds) {
   return writeFile(
     join(stateDir, 'account.json'),
     JSON.stringify({
       accountId: 'owner',
       createdAt: 1,
-      passkeys: credentialIds.map((credentialId) => ({ credentialId, publicKey: 'k', label: 'Phone', createdAt: 1 })),
+      passkeys: credentialIds.map((credentialId) => ({
+        credentialId,
+        publicKey: keyOf(credentialId),
+        label: 'Phone',
+        createdAt: 1,
+      })),
     }),
   );
 }
 
-async function ask(app, burrowToken, credentialIds) {
+async function ask(app, burrowToken, passkeys) {
   const res = await app.request(API_ROUTES.burrowPasskeysRemoved, {
     method: 'POST',
     headers: { authorization: `Bearer ${burrowToken}`, 'content-type': 'application/json' },
-    body: JSON.stringify({ credentialIds }),
+    body: JSON.stringify({ passkeys }),
   });
   return { status: res.status, body: await res.json().catch(() => null) };
 }
 
+/** Each id as a Burrow asks about it, under the key `account.json` holds for it unless `keys` names another. */
+const query = (ids, keys = {}) =>
+  Promise.all(
+    ids.map(async (credentialId) => ({
+      credentialId,
+      passkeyPublicKeyHash: await hashPasskeyPublicKey(keys[credentialId] ?? keyOf(credentialId)),
+    })),
+  );
+
 async function enrolled() {
   const created = await freshApp();
   const { body: burrow } = await enrollBurrow(created.app);
-  return { ...created, burrow, asks: (ids) => ask(created.app, burrow.burrowToken, ids) };
+  return {
+    ...created,
+    burrow,
+    asks: async (ids, keys) => ask(created.app, burrow.burrowToken, await query(ids, keys)),
+    asksRaw: (passkeys) => ask(created.app, burrow.burrowToken, passkeys),
+  };
 }
 
 test('names only the asked ids the account no longer holds', async () => {
@@ -52,6 +82,15 @@ test('names only the asked ids the account no longer holds', async () => {
   // A hand edit is the removal, with nothing left behind to read.
   await accountFile(stateDir, 'unasked');
   assert.deepEqual((await asks(['kept'])).body, { removed: ['kept'] });
+});
+
+test('names a held id asked with a key the account never held for it', async () => {
+  const { stateDir, asks } = await enrolled();
+  await accountFile(stateDir, 'kept');
+
+  const otherKey = toBase64Url(utf8Encode('a key the account never held'));
+  assert.deepEqual((await asks(['kept'], { kept: otherKey })).body, { removed: ['kept'] });
+  assert.deepEqual((await asks(['kept'])).body, { removed: [] });
 });
 
 test('an account file that is absent or will not parse names nothing', async () => {
@@ -68,17 +107,27 @@ test('an account file that is absent or will not parse names nothing', async () 
 });
 
 test('only a Burrow token asks, and only a well-formed question', async () => {
-  const { app, stateDir, asks } = await enrolled();
+  const { app, stateDir, asksRaw } = await enrolled();
   await accountFile(stateDir, 'kept');
 
-  const stranger = await ask(app, 'a'.repeat(43), ['kept']);
+  const stranger = await ask(app, 'a'.repeat(43), await query(['kept']));
   assert.deepEqual(stranger, { status: 401, body: { error: UNAUTHORIZED_ERROR } });
 
-  const tooMany = Array.from({ length: MAX_PASSKEY_QUERY_IDS + 1 }, (_, i) => `id-${i}`);
-  for (const bad of [undefined, 'kept', [1], ['x'.repeat(1025)], tooMany]) {
-    assert.deepEqual(await asks(bad), { status: 400, body: { error: MALFORMED_PASSKEY_QUERY_ERROR } });
+  const tooMany = await query(Array.from({ length: MAX_PASSKEY_QUERY_IDS + 1 }, (_, i) => `id-${i}`));
+  const [kept] = await query(['kept']);
+  for (const bad of [
+    undefined,
+    'kept',
+    [1],
+    ['kept'],
+    [{ ...kept, credentialId: 'x'.repeat(1025) }],
+    [{ credentialId: 'kept' }],
+    [{ ...kept, passkeyPublicKeyHash: 'short' }],
+    tooMany,
+  ]) {
+    assert.deepEqual(await asksRaw(bad), { status: 400, body: { error: MALFORMED_PASSKEY_QUERY_ERROR } });
   }
-  assert.equal((await asks(tooMany.slice(1))).status, 200);
+  assert.equal((await asksRaw(tooMany.slice(1))).status, 200);
 });
 
 test('the sweep nudges every connected Burrow once a passkey leaves the file, and otherwise stays quiet', async () => {
@@ -127,6 +176,22 @@ test('a file the sweep cannot read keeps what it last read, so the removal is st
   assert.deepEqual(socket.sent, []);
 
   await accountFile(stateDir, 'tablet');
+  assert.equal(await sweepRemovedPasskeys(), 1);
+  assert.deepEqual(socket.sent, [NUDGE]);
+});
+
+test('a passkey registered and removed between two sweeps is still told', async () => {
+  const { app, hub, burrow, stateDir, sweepRemovedPasskeys } = await enrolled();
+  const socket = recordingSocket();
+  hub.registerBurrow(burrow.burrowId, socket);
+  await accountFile(stateDir, 'phone');
+  await sweepRemovedPasskeys();
+  socket.sent.length = 0;
+
+  const added = await newAuthenticator();
+  assert.equal((await register(app, added)).status, 200);
+  await accountFile(stateDir, 'phone');
+
   assert.equal(await sweepRemovedPasskeys(), 1);
   assert.deepEqual(socket.sent, [NUDGE]);
 });

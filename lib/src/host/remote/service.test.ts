@@ -78,6 +78,7 @@ import {
   utf8Encode,
   type EnrollmentOffer,
   type BurrowAclRecord,
+  type PasskeysRemovedRequest,
 } from 'remote-lib-common';
 import {
   ACCESS_LOG_MAX_ENTRIES,
@@ -2284,7 +2285,8 @@ describe('Relay-named revocation', () => {
     return createService(seed, {
       fetch: (async (input: RequestInfo | URL, init?: RequestInit) => {
         if (!String(input).endsWith(API_ROUTES.burrowPasskeysRemoved)) return everythingElse(input, init);
-        const { credentialIds } = JSON.parse(String(init?.body)) as { credentialIds: string[] };
+        const { passkeys } = JSON.parse(String(init?.body)) as PasskeysRemovedRequest;
+        const credentialIds = passkeys.map(({ credentialId }) => credentialId);
         asks.push(credentialIds);
         return relay(credentialIds);
       }) as typeof globalThis.fetch,

@@ -37,7 +37,7 @@ import {
   isPresenceBinding,
   isRelayBearer,
   normalizeOrigin,
-  passkeyQueryIds,
+  passkeyQuery,
   presenceChallenge,
   randomBase64Url,
   readJson,
@@ -450,20 +450,19 @@ export function relayApiRoutes(app: Hono<{ Bindings: RelayEnv }>) {
 
   // --- Which of the Burrow's passkeys went -------------------------------
 
-  // Of the ids the Burrow names, those its own account no longer holds: another
-  // account's passkey reads as removed, as an id that never existed does.
+  // Of the passkeys the Burrow names, those its own account no longer holds
+  // with that key: another account's passkey reads as removed, as an id that
+  // never existed does.
   app.post(API_ROUTES.burrowPasskeysRemoved, requireBurrow, async (c) => {
     const { db, burrow } = c.var;
-    const asked = passkeyQueryIds(await readJson(c));
+    const asked = passkeyQuery(await readJson(c));
     if (!asked) return c.json({ error: MALFORMED_PASSKEY_QUERY_ERROR }, 400);
-    const { rows } = await db.query<{ credentialId: string }>(
-      `SELECT "credentialId" FROM dormouse_relay_passkeys
+    const { rows } = await db.query<{ credentialId: string; publicKey: string }>(
+      `SELECT "credentialId", "publicKey" FROM dormouse_relay_passkeys
       WHERE "userId" = $1 AND "credentialId" = ANY($2::text[])`,
-      [burrow.userId, asked],
+      [burrow.userId, asked.map(({ credentialId }) => credentialId)],
     );
-    const res: PasskeysRemovedResponse = {
-      removed: removedPasskeyIds(asked, rows.map((row) => row.credentialId)),
-    };
+    const res: PasskeysRemovedResponse = { removed: await removedPasskeyIds(asked, rows) };
     return c.json(res);
   });
 
