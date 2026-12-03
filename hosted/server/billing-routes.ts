@@ -350,8 +350,9 @@ export function billingRoutes(app: Hono<any>, host: (c: Context) => BillingHost)
  * confirmation, and their notices' records, so a redelivery repeats none. A
  * full refund, unless the operator marked it a correction, or a lost dispute
  * then ends the subscription in Stripe, after the commit and on every delivery
- * until it has; a dispute's or a purchase's notice is then sent, and the cron
- * retries one that fails.
+ * until it has, and only then is a lost dispute's suspension lifted, so a
+ * failed end leaves it for the redelivery or the cron; a dispute's or a
+ * purchase's notice is then sent, and the cron retries one that fails.
  * Last, any subscription its owner still holds once their account is closed
  * ends ({@link endAfterClosure}).
  */
@@ -406,7 +407,8 @@ async function processEvent(
           plan,
         );
     }
-    if (dispute && ownerId) await recordDispute(trx, dispute.id, ownerId, dispute.action, billing.time.now());
+    if (dispute && ownerId && dispute.action !== "end")
+      await recordDispute(trx, dispute.id, ownerId, dispute.action, billing.time.now());
   });
   const refunded = event.type === "charge.refunded" ? (event.data.object as Stripe.Charge) : null;
   const reversed = refunded?.refunded ? refunded : dispute?.action === "end" ? dispute.charge : null;
@@ -414,6 +416,7 @@ async function processEvent(
   if (reversed || dispute) owner ??= await billing.ownerOfCustomer(idOf((reversed ?? dispute!.charge).customer));
   if (owner && reversed && !(reversed === refunded && (await markedCorrection(billing, refunded))))
     await endForRefund(billing, owner, reversed);
+  if (owner && dispute?.action === "end") await recordDispute(billing.db, dispute.id, owner, "end", billing.time.now());
   if (owner && (dispute || purchased))
     for (const error of await sendNotices(billing, mail, context, { userId: owner }))
       console.error("A notice is recorded but not sent; the cron retries it", error);
