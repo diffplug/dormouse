@@ -2075,9 +2075,9 @@ describe('paired devices and revocation', () => {
       await afterFailedSave({ acl: { [BURROW_ID]: [PHONE, TABLET, ...twins] } }, [false, false, false, false]);
 
       const id = deviceIdFor(twins[0]!.clientStaticPublicKey);
-      expect((await command('revokeDevice', { id })).error).toMatch(/More than one/);
+      expect((await command('revokeDevice', { id })).result).toEqual({ revoked: 2, labels: [BROWSER, BROWSER] });
       await settle();
-      expect(revokedInStore()).toEqual([true, false, false, false]);
+      expect(revokedInStore()).toEqual([true, false, true, true]);
     });
 
     it('is saved again by a revoke of a target naming nothing, which answers for itself', async () => {
@@ -2211,17 +2211,17 @@ describe('paired devices and revocation', () => {
     expect(store.acl[BURROW_ID]![0]!.revokedAt).toBeNull();
   });
 
-  it('revokes neither of two phones whose keys share an id', async () => {
-    // Both keys open with the same eight bytes, as a paired phone grinding
-    // another's id would make them.
+  it('revokes every phone whose key shares the id', async () => {
+    // Both keys open with the same eight bytes: one Client's own two keys,
+    // since no phone can grind another's 64 bits.
     const twins = [aclRecord('twin-phone-1'), aclRecord('twin-phone-2')];
     expect(deviceIdFor(twins[0]!.clientStaticPublicKey)).toBe(deviceIdFor(twins[1]!.clientStaticPublicKey));
     createService({ enrollment: ENROLLMENT, acl: { [BURROW_ID]: twins } });
     await service.start();
 
     const id = deviceIdFor(twins[0]!.clientStaticPublicKey);
-    expect((await command('revokeDevice', { id })).error).toMatch(/More than one/);
-    expect(store.acl[BURROW_ID]!.every((record) => record.revokedAt === null)).toBe(true);
+    expect((await command('revokeDevice', { id })).result).toEqual({ revoked: 2, labels: [BROWSER, BROWSER] });
+    expect(store.acl[BURROW_ID]!.every((record) => record.revokedAt !== null)).toBe(true);
   });
 
   it('answers no devices and refuses a revoke with no enrollment', async () => {

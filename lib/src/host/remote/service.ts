@@ -1271,12 +1271,12 @@ export class BurrowService {
   }
 
   /**
-   * `revokeDevice`: resolve `params.id` to the one paired browser it names,
-   * then revoke it as {@link revoke} does. A browser already cut off whose
+   * `revokeDevice`: resolve `params.id` to every paired browser it names, then
+   * revoke each as {@link revoke} does. A browser already cut off whose
    * revocation is unsaved has no active record left, and is the one this attempt
-   * saves again. An id that names no paired phone, or more than one, revokes
-   * nothing, and answers for itself: another phone's unsaved revocation is tried
-   * again behind it, never waited on or reported here.
+   * saves again. An id that names no paired phone revokes nothing, and answers
+   * for itself: another phone's unsaved revocation is tried again behind it,
+   * never waited on or reported here.
    */
   async #revokeDevice(params: RevokeDeviceParams | undefined): Promise<RevokeDeviceResult> {
     const id = typeof params?.id === 'string' ? params.id.trim().toLowerCase() : '';
@@ -1285,12 +1285,16 @@ export class BurrowService {
     const statics = new Set(
       records.map((record) => record.clientStaticPublicKey).filter((clientStatic) => deviceIdFor(clientStatic) === id),
     );
-    if (statics.size > 1) {
-      void this.saveRevocations();
-      throw new Error(`More than one paired phone has the id ${id}, so none was revoked.`);
+    if (statics.size > 0) {
+      // Each applies before any awaits its save, so a failed save leaves none of them connected.
+      const results = await Promise.all(
+        [...statics].map((clientStaticPublicKey) => this.revoke({ clientStaticPublicKey }, 'settings')),
+      );
+      return {
+        revoked: results.reduce((sum, result) => sum + result.revoked, 0),
+        labels: results.flatMap((result) => result.labels),
+      };
     }
-    const [clientStaticPublicKey] = [...statics];
-    if (clientStaticPublicKey !== undefined) return this.revoke({ clientStaticPublicKey }, 'settings');
     const held = this.#heldDevices({ overdueOnly: false }).find((device) => device.id === id);
     if (!held) {
       void this.saveRevocations();
