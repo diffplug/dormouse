@@ -282,17 +282,19 @@ Source of truth: `remote-lib-common/src/security/direct-path.ts` (the signals, t
 
 ## Noise suite
 
-- **Exactly one suite: `Noise_IK_25519_ChaChaPoly_SHA256`, Noise revision 34.** No generic pattern API, cipher negotiation, protocol-name override, or caller-selectable suite. `IK` only: pre-message `<- s`, then `-> e, es, s, ss` and `<- e, ee, se`.
-- **No plaintext path, feature flag, negotiated downgrade, or legacy frame discriminant** — `scripts/e2e-lint.mjs` (`pnpm lint:e2e`) refuses each textually, and `scripts/e2e-lint-selftest.mjs` proves them load-bearing.
+- **Exactly one suite: `Noise_IKhfs_25519+MLKEM768_ChaChaPoly_SHA256`**, Noise revision 34 with the `hfs` modifier of "KEM-based Hybrid Forward Secrecy for Noise" revision 1. No generic pattern API, cipher negotiation, protocol-name override, or caller-selectable suite. `IKhfs` only: pre-message `<- s`, then `-> e, es, e1, s, ss` and `<- e, ee, ekem1, se` (rationale).
+- **No plaintext path, feature flag, negotiated downgrade, legacy frame discriminant, or reader for an earlier suite** — `scripts/e2e-lint.mjs` (`pnpm lint:e2e`) refuses each textually, and `scripts/e2e-lint-selftest.mjs` proves them load-bearing.
 - **Prologues are canonical and length-prefixed** (`lengthPrefixedConcat`), each binding its own ceremony's identifiers so a transcript is useless against another Burrow, id, or ceremony ([relay.md](./relay.md) -> E2E framing owns the field order; `docs/specs/one-time.md` -> "Link" a one-time link's). **Application authentication binds to Noise's final handshake hash** — no parallel transcript, exporter, KDF, or nonce scheme. Sessions use the two `CipherState`s from `Split`, each from nonce zero, with empty associated data; routing metadata is never authenticated application content. **No rekey**: sessions expire on inactivity.
 - **X25519 stays WebCrypto-only** (`generateKey` / `deriveBits` / `importKey`), **never a JavaScript curve** (rationale). **An X25519 rejection and an all-zero shared secret are one terminal handshake failure**, and the handshake refuses every later call rather than resuming on half-mixed state. SHA-256 and HMAC are WebCrypto; **HKDF is Noise's own HMAC construction** (section 4.3), never WebCrypto HKDF.
+- **The KEM is ephemeral ML-KEM-768 only**: a fresh keypair per handshake, its decapsulation key held only until message 2 is read; every static, ACL identifier, and scanned or persisted key stays X25519 (rationale). **A FIPS 203 input-check failure and a ciphertext that does not decapsulate are the same terminal handshake failure** as an X25519 rejection.
+- **ML-KEM is bundled** from an exactly pinned `mlkem` release, **never WebCrypto's** (rationale); its module header records the pin, the audit status, and the input checks, rewritten by any version bump.
 - **ChaChaPoly is bundled** from an exactly pinned `@noble/ciphers` release (rationale). **The module header records the pin, the published audit, and what changed in the chacha path between the audited and the pinned release**; a version bump rewrites that note in the same commit.
 - **Every message — handshake and transport — is capped at 65,535 bytes** on write and read, the tag counted. The 96-bit nonce is `00000000 || little_endian_u64(n)` with `2^64-1` reserved, so **counter exhaustion is a hard error, never a wrap**, and **a failed decrypt does not advance the counter** (rationale).
 - **Any failure ends the session**: authentication or decryption failure, replay, gap, reordering, version mismatch, or counter exhaustion. Relay errors stay generic availability errors and never trigger a fallback.
-- The conformance vectors (`docs/specs/security-remote.md` -> "Trust boundary"; rationale): the vendored Cacophony vector matched byte for byte through both handshake messages, every transport message both ways, and the handshake hash, plus the RFC 7748 and RFC 8439 vectors.
-- **The only test hook is ephemeral-key injection**; production callers never pass it.
+- The vectors (`docs/specs/security-remote.md` -> "Trust boundary"; rationale): NIST's ACVP vectors and OpenSSL's ML-KEM against the bundled KEM, RFC 7748 and RFC 8439, and a regression pin of the whole handshake that a `node:crypto` reference reproduces.
+- **The only test hook is ephemeral injection** (`e` and the KEM randomness); production callers never pass it.
 
-Source of truth: `remote-lib-common/src/security/noise.ts`, `remote-lib-common/src/security/noise-transport.ts`, pinned by `remote-lib-common/test/noise.test.mjs` against the attributed vector in `remote-lib-common/test/vectors/`.
+Source of truth: `remote-lib-common/src/security/noise.ts`, `remote-lib-common/src/security/ml-kem.ts`, `remote-lib-common/src/security/noise-transport.ts`, pinned by `remote-lib-common/test/noise.test.mjs` and `remote-lib-common/test/ml-kem.test.mjs` against the attributed vectors in `remote-lib-common/test/vectors/`.
 
 ## Burrow identity
 

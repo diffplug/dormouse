@@ -402,12 +402,13 @@ selftest.withAppended(
   `AES-GCM in the module beside ${WEB_PUSH_SENDER} stays green`,
 );
 
-// The curve ban and the `@noble/ciphers` count read a module specifier, so
-// every form that loads one must redden them, not just the `from` clause the
-// loop appends: a side-effect import, a dynamic import, and a `require`.
+// The curve ban and the two import counts read a module specifier, so every
+// form that loads one must redden them, not just the `from` clause the loop
+// appends: a side-effect import, a dynamic import, and a `require`.
 for (const [pkg, what] of [
   ['@noble/curves/ed25519.js', 'a JavaScript curve'],
   ['@noble/ciphers/chacha.js', 'a third `@noble/ciphers` import'],
+  ['mlkem', 'a second ML-KEM import'],
 ]) {
   for (const violation of [
     `\nimport '${pkg}';\n`,
@@ -422,6 +423,24 @@ for (const [pkg, what] of [
     );
   }
 }
+
+// The ML-KEM count names every package an ML-KEM arrives as, not only the one
+// the loop appends.
+for (const pkg of ['@dajiaji/mlkem', 'crystals-kyber-js', '@noble/post-quantum/ml-kem.js']) {
+  selftest.withAppended(
+    'remote-lib-common/src/security/noise.ts',
+    `\nimport { ml_kem768 } from '${pkg}';\n`,
+    `an ML-KEM from ${pkg} stays green — the count reads only one package name`,
+  );
+}
+
+// A hybrid's KEM sits behind a `+`, so a suite that differs only there is a
+// second protocol too, not the allowed name read up to its `+`.
+selftest.withAppended(
+  'remote-lib-common/src/security/noise.ts',
+  "\nconst __selftest = 'Noise_IKhfs_25519+MLKEM1024_ChaChaPoly_SHA256';\n",
+  'a suite differing from the one only after its `+` stays green',
+);
 
 const cited = new Map();
 for (const rule of RULES) {

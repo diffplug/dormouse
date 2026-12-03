@@ -161,7 +161,17 @@ The self-host operator explicitly accepted the fallback tradeoff: same-origin ma
 
 **Why a failed decrypt must not advance the counter.** The counter is shared state between two speakers that never renegotiate it. If a rejected frame advanced it, one injected ciphertext would put the receiver a nonce ahead of the real sender, and every subsequent genuine frame would fail — an unauthenticated peer locking out an authenticated one for the cost of a single packet.
 
-**Why the vector comes from Cacophony.** An expected value computed by the implementation under test proves only that it is self-consistent. Cacophony is an independent Haskell implementation, so a mistake anywhere in the mixing order fails against its published vector rather than propagating into the expectation.
+**Why the key agreement is hybrid.** On 2026-12-02 the NSA told national-security-system owners to move to post-quantum cryptography immediately, after AI labs disclosed cryptanalytic results, and flagged every elliptic curve but P-384 and P-521. Filippo Valsorda's reading (https://words.filippo.io/nsa-advisory/) is that 256-bit curves, X25519 included, may fall to a classical attack, and that hybrid ML-KEM key exchange comes first because recorded traffic can be decrypted later. Every ceremony and the whole terminal stream ride this one suite, and a Relay, or anyone recording one, holds the ciphertext. The HFS modifier mixes the KEM secret into the same chaining key as the DH outputs, so breaking the session needs both X25519 and ML-KEM-768 broken.
+
+**Why only the ephemeral exchange.** Harvest-now-decrypt-later attacks confidentiality, which the ephemeral KEM restores. Authentication is attacked live, so a broken curve there threatens only sessions started after the break; moving statics, ACL identifiers, the link and QR formats, persisted keys, passkeys, and push sealing is a separate change.
+
+**Why ML-KEM is bundled and never WebCrypto's.** Measured 2026-12-03: `crypto.subtle` ML-KEM-768 exists in Node 24.22.3 (behind an `ExperimentalWarning`), VS Code 1.142 (Electron 43), and Chrome 158, but not in WebKit on macOS 27.0.1, so the phone cannot use it, and one code path is smaller than two. Nonextractability buys nothing for a key that lives for one handshake and is never stored.
+
+**Why `mlkem`.** It has no runtime dependencies. `@noble/post-quantum` was ruled out because it depends on `@noble/curves`, the JavaScript curve [S185](./security-remote.md#trust-boundary) forbids. No independent audit of it has been published (checked 2026-12-03), a gap `docs/specs/security.md` -> "Known gaps" states.
+
+**Why ML-KEM-768.** It is the parameter set paired with X25519 everywhere else (TLS `X25519MLKEM768`, X-Wing); 1024 would add 384 bytes to message 1 and 480 to message 2.
+
+**Why the handshake vector is a regression pin.** No third party publishes a vector for this suite. The Cacophony IK vector that pinned the previous suite cannot describe this one, and keeping it would have needed a suite selector in production code, which the suite rule forbids, so it was deleted. Each primitive still meets a published vector, and the `node:crypto` reference reproduces the pin on a second primitive stack, but both readings of the HFS token order are this repository's own.
 
 **Why the `@noble/ciphers` pin is exact, and why the note lives in the module.** The pin's audit status is a property of one release, not of the package, so the delta between the audited release and the pinned one is what a reader actually needs — at the import, where a version bump is written. Keeping the delta here as well would give a bump two places to update and one to forget.
 

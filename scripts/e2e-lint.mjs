@@ -79,6 +79,7 @@ export const HOSTED_SECURITY_SPEC = 'docs/specs/security-hosted.md';
  */
 const E2E_MODULES = [
   'remote-lib-common/src/security/noise.ts',
+  'remote-lib-common/src/security/ml-kem.ts',
   'remote-lib-common/src/security/noise-transport.ts',
   'remote-lib-common/src/security/push-seal.ts',
   'remote-lib-common/src/security/e2e-ceremony.ts',
@@ -407,6 +408,20 @@ export const RULES = [
     count: 2,
     violationFile: 'remote-lib-common/src/security/push-seal.ts',
     violation: "\nimport { xchacha20poly1305 } from '@noble/ciphers/chacha.js';\n",
+  },
+  {
+    rule: 'Exactly one ML-KEM import — the pinned `mlkem` binding and nothing else',
+    security: 'ML-KEM-768 from an exactly-pinned `mlkem` imported only by',
+    kind: 'exactly',
+    trees: SOURCE_TREES,
+    // The pinned package under every name it ships as, and the one other
+    // JavaScript ML-KEM worth naming: `@noble/post-quantum` brings
+    // `@noble/curves` with it. A second site is a second KEM path, or the
+    // same library loaded around the header that records its pin.
+    pattern: importOf('mlkem|@dajiaji\\/mlkem|crystals-kyber-js|@noble\\/post-quantum'),
+    count: 1,
+    violationFile: 'remote-lib-common/src/security/noise.ts',
+    violation: "\nimport { createMlKem1024 } from 'mlkem';\n",
   },
   {
     rule: 'No legacy relay discriminant',
