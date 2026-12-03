@@ -435,11 +435,24 @@ for (const pkg of ['@dajiaji/mlkem', 'crystals-kyber-js', '@noble/post-quantum/m
 }
 
 // A hybrid's KEM sits behind a `+`, so a suite that differs only there is a
-// second protocol too, not the allowed name read up to its `+`.
+// third protocol too, not the allowed name read up to its `+`; and a suite
+// that shares the classical one's every section but the last is one as well.
+for (const name of [
+  'Noise_IKhfs_25519+MLKEM1024_ChaChaPoly_SHA256',
+  'Noise_IK_25519_ChaChaPoly_BLAKE2s',
+]) {
+  selftest.withAppended(
+    'remote-lib-common/src/security/noise.ts',
+    `\nconst __selftest = '${name}';\n`,
+    `${name}, a near miss of an allowed suite, stays green`,
+  );
+}
+
+// A production caller may hand the option over as a shorthand property too.
 selftest.withAppended(
-  'remote-lib-common/src/security/noise.ts',
-  "\nconst __selftest = 'Noise_IKhfs_25519+MLKEM1024_ChaChaPoly_SHA256';\n",
-  'a suite differing from the one only after its `+` stays green',
+  'lib/src/remote/client/one-time-client.ts',
+  '\nconst __selftest = { prologue: 1, suite };\n',
+  'a shorthand `suite` property in a production caller stays green',
 );
 
 const cited = new Map();

@@ -134,7 +134,7 @@ Source of truth: `BurrowRuntime` in `lib/src/remote/burrow/burrow-runtime.ts`, `
 
 ## One-time connection
 
-**A third ceremony on the one suite, authorizing one session and writing nothing.** `docs/specs/one-time.md` owns the link, the rendezvous wire, and the runtime that carries these rules out ("Burrow runtime").
+**A third ceremony on the same Noise handshake, authorizing one session and writing nothing.** `docs/specs/one-time.md` owns the link, the rendezvous wire, and the runtime that carries these rules out ("Burrow runtime").
 
 - **IK against the link's one-use key.** The phone is the initiator with a fresh nonextractable static it **never persists**, minted for the one handshake, the link's `ephPub` as `rs`; both handshake payloads are empty. The link carries no Burrow static, so the phone is left holding nothing to pin.
 - **The prologue binds every link field under its own kind** (field order: `docs/specs/one-time.md` -> "Link"), so a one-time transcript equals no pairing or connection transcript, and is useless in any other room.
@@ -282,17 +282,20 @@ Source of truth: `remote-lib-common/src/security/direct-path.ts` (the signals, t
 
 ## Noise suite
 
-- **Exactly one suite: `Noise_IKhfs_25519+MLKEM768_ChaChaPoly_SHA256`**, Noise revision 34 with the `hfs` modifier of "KEM-based Hybrid Forward Secrecy for Noise" revision 1. No generic pattern API, cipher negotiation, protocol-name override, or caller-selectable suite. `IKhfs` only: pre-message `<- s`, then `-> e, es, e1, s, ss` and `<- e, ee, ekem1, se` (rationale).
-- **No plaintext path, feature flag, negotiated downgrade, legacy frame discriminant, or reader for an earlier suite** — `scripts/e2e-lint.mjs` (`pnpm lint:e2e`) refuses each textually, and `scripts/e2e-lint-selftest.mjs` proves them load-bearing.
+- **Two suites until the IK sunset, both Noise revision 34 `IK`** (pre-message `<- s`): `Noise_IK_25519_ChaChaPoly_SHA256` (`-> e, es, s, ss`, `<- e, ee, se`), and `Noise_IKhfs_25519+MLKEM768_ChaChaPoly_SHA256`, with the `hfs` modifier of "KEM-based Hybrid Forward Secrecy for Noise" revision 1 (`-> e, es, e1, s, ss`, `<- e, ee, ekem1, se`) (rationale). No generic pattern API, cipher negotiation, protocol-name override, or third suite.
+- **Every initiator sends `NOISE_INITIATOR_SUITE`, IK until the sunset** ([Future](#future) -> noise-ik-sunset): flipping it is a reviewed edit, never a negotiation, a capability field, a retry in the other suite, or a clock check (rationale).
+- **Every responder accepts either suite, chosen by message 1's length alone before anything is mixed**: exactly 96 bytes is IK and exactly 1,296 the hybrid, because every initiator's message 1 payload is empty, and any other length is a terminal handshake failure. A message cut or padded to the other length is read in that suite and fails its first tag, since the protocol name is the transcript's first input (rationale).
+- **Accepting IK never weakens a hybrid initiator**: the initiator alone chooses the suite, and the Relay cannot translate one into the other (rationale). **Until the initiators flip, sessions run IK, so nothing may claim post-quantum protection for remote control.**
+- **No plaintext path, feature flag, negotiated downgrade, legacy frame discriminant, or reader for a third suite** — `scripts/e2e-lint.mjs` (`pnpm lint:e2e`) refuses each textually, and `scripts/e2e-lint-selftest.mjs` proves them load-bearing.
 - **Prologues are canonical and length-prefixed** (`lengthPrefixedConcat`), each binding its own ceremony's identifiers so a transcript is useless against another Burrow, id, or ceremony ([relay.md](./relay.md) -> E2E framing owns the field order; `docs/specs/one-time.md` -> "Link" a one-time link's). **Application authentication binds to Noise's final handshake hash** — no parallel transcript, exporter, KDF, or nonce scheme. Sessions use the two `CipherState`s from `Split`, each from nonce zero, with empty associated data; routing metadata is never authenticated application content. **No rekey**: sessions expire on inactivity.
 - **X25519 stays WebCrypto-only** (`generateKey` / `deriveBits` / `importKey`), **never a JavaScript curve** (rationale). **An X25519 rejection and an all-zero shared secret are one terminal handshake failure**, and the handshake refuses every later call rather than resuming on half-mixed state. SHA-256 and HMAC are WebCrypto; **HKDF is Noise's own HMAC construction** (section 4.3), never WebCrypto HKDF.
-- **The KEM is ephemeral ML-KEM-768 only**: a fresh keypair per handshake; every static, ACL identifier, and scanned or persisted key stays X25519 (rationale). **A FIPS 203 input-check failure and a ciphertext that does not decapsulate are the same terminal handshake failure** as an X25519 rejection.
+- **The hybrid suite's KEM is ephemeral ML-KEM-768 only**: a fresh keypair per handshake; every static, ACL identifier, and scanned or persisted key stays X25519 (rationale). **A FIPS 203 input-check failure and a ciphertext that does not decapsulate are the same terminal handshake failure** as an X25519 rejection.
 - **ML-KEM-768 comes from the one bundled `mlkem` import** (`docs/specs/security-remote.md` -> "Trust boundary"; rationale).
 - **ChaChaPoly is bundled** from an exactly pinned `@noble/ciphers` release (rationale). **The module header records the pin, the published audit, and what changed in the chacha path between the audited and the pinned release**; a version bump rewrites that note in the same commit.
 - **Every message — handshake and transport — is capped at 65,535 bytes** on write and read, the tag counted. The 96-bit nonce is `00000000 || little_endian_u64(n)` with `2^64-1` reserved, so **counter exhaustion is a hard error, never a wrap**, and **a failed decrypt does not advance the counter** (rationale).
 - **Any failure ends the session**: authentication or decryption failure, replay, gap, reordering, version mismatch, or counter exhaustion. Relay errors stay generic availability errors and never trigger a fallback.
 - The vectors: `docs/specs/security-remote.md` -> "Trust boundary" (rationale).
-- **The only test hook is ephemeral injection** (`e` and the KEM randomness); production callers never pass it.
+- **The test hooks are ephemeral injection** (`e` and the KEM randomness) **and the `suite` option**, which fixes an initiator's suite or the one a responder accepts; no production caller passes either, and `scripts/e2e-lint.mjs` holds the second.
 
 Source of truth: `remote-lib-common/src/security/noise.ts`, `remote-lib-common/src/security/ml-kem.ts`, `remote-lib-common/src/security/noise-transport.ts`, pinned by `remote-lib-common/test/noise.test.mjs` and `remote-lib-common/test/ml-kem.test.mjs` against the attributed vectors in `remote-lib-common/test/vectors/`.
 
@@ -324,6 +327,13 @@ Source of truth: `remote-lib-common/src/security/noise.ts`, `isEnrollment` / `pe
 **Hosted's one-time rendezvous observes each room's timing, both ends' IP addresses, the room id, and the size and count of the handshake frames it forwards** — never plaintext, and nothing once the session is direct ([One-time connection](#one-time-connection)).
 
 ## Future
+
+**Scope: noise-ik-sunset** — on or after 2027-01-01, in order:
+
+1. Flip `NOISE_INITIATOR_SUITE` in `remote-lib-common/src/security/noise.ts` to the hybrid suite.
+2. Raise the floor in `hosted/desktop-compat.json` to the first release that carries the dual-accept responder, by a reviewed edit (`docs/specs/hosted.md` -> "Desktop compatibility").
+3. Deploy Hosted before the next desktop release (`docs/specs/deploy.md` -> "Release checklist").
+4. Delete the IK path, the `suite` option, and `scripts/e2e-lint.mjs`'s IK allowances, and retire the "no post-quantum claim" rule above.
 
 **Scope: remote-trust-followups** — [Device verification](#device-verification).
 
