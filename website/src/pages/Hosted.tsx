@@ -9,31 +9,26 @@
  *
  * See docs/specs/pricing.md -> The Hosted page.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { type MetaArgs } from "react-router";
 import DocsLayout from "../components/DocsLayout";
 import { AnchoredHeading } from "../components/MarkdownDocument";
-import { NotifySignupForm } from "../components/NotifySignupForm";
 import { PlanCards, type Buy } from "../components/PlanCards";
 import {
-  ACCENT_BORDER_CLASS,
   DOCS_WIDE_CLASS,
-  ACCENT_TEXT_CLASS,
   LINK_CLASS,
   MUTED_TEXT_CLASS,
-  PANEL_CLASS,
   SCROLL_MT_CLASS,
 } from "dormouse-lib/site/docs-tokens";
 import { type TocEntry } from "../lib/docs-pages";
+import { getAppliedThemeSnapshot, subscribeToActiveTheme } from "dormouse-lib/lib/themes/apply";
 import { useCohort } from "../lib/hosted-cohorts";
 import {
-  CHECKOUT_OPEN,
   FOUNDING_COHORT_SIZE,
   LIST_ANNUAL,
   LIST_MONTHLY,
   checkoutUrl,
   pricingJsonLd,
-  type Tier,
 } from "../lib/hosted-pricing";
 import { canonicalUrl, siteMeta, sitePath } from "../lib/site-meta";
 import { takeVisitRef } from "../lib/hosted-ref";
@@ -66,71 +61,6 @@ export const HOSTED_TOC: TocEntry[] = [
   { id: "faq", text: "FAQ", children: [] },
 ];
 
-/**
- * What a buy button does while checkout is closed (`CHECKOUT_OPEN`).
- *
- * Deliberately loud about being unfinished: the prices are real and the plan
- * is specified, but purchase is a later stage,
- * and a button that quietly did nothing would read as a bug.
- */
-function CheckoutTodo({ tier, onClose }: { tier: Tier; onClose: () => void }) {
-  const panel = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    panel.current?.focus();
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [onClose]);
-
-  return (
-    <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 p-4 sm:items-center"
-      onClick={onClose}
-    >
-      <div
-        ref={panel}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="checkout-todo-title"
-        tabIndex={-1}
-        className={PANEL_CLASS}
-        onClick={(event) => event.stopPropagation()}
-      >
-        <p className={`font-display text-sm tracking-wide ${ACCENT_TEXT_CLASS}`}>TODO</p>
-        <h2 id="checkout-todo-title" className="mt-1 font-display text-2xl">
-          Checkout is not wired up yet
-        </h2>
-        <p className={`mt-4 leading-relaxed ${MUTED_TEXT_CLASS}`}>
-          {tier.name} is priced and specified, but nothing here takes payment: purchase
-          is the next stage of work. You have not been
-          charged, and no seat has been taken.
-        </p>
-        <p className={`mt-4 leading-relaxed ${MUTED_TEXT_CLASS}`}>
-          Want to hear when it opens? Join Dormouse’s email list and I’ll tell you.
-        </p>
-        <div className="mt-4">
-          <NotifySignupForm
-            buttonLabel="Email me when it opens"
-            emailId="hosted-notify-email"
-            announcement="Dormouse Hosted checkout"
-            variant="docs"
-          />
-        </div>
-        <button
-          type="button"
-          onClick={onClose}
-          className={`mt-6 inline-flex min-h-12 items-center rounded-md border px-5 py-3 font-display focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--docs-accent)] ${ACCENT_BORDER_CLASS} ${ACCENT_TEXT_CLASS}`}
-        >
-          Close
-        </button>
-      </div>
-    </div>
-  );
-}
-
 function FaqEntry({ question, children }: { question: string; children: React.ReactNode }) {
   return (
     <div className="border-t border-[var(--color-text)]/15 pt-5">
@@ -140,21 +70,20 @@ function FaqEntry({ question, children }: { question: string; children: React.Re
   );
 }
 
+const appliedThemeId = () => getAppliedThemeSnapshot()?.theme.id ?? null;
+
 export default function Hosted() {
   const cohort = useCohort();
-  const [checkoutTodo, setCheckoutTodo] = useState<Tier | null>(null);
   // The visit's ref, which checkout carries on to Stripe.
   const [ref, setRef] = useState<HostedRef | "other" | null>(null);
-  const closeTodo = useCallback(() => setCheckoutTodo(null), []);
+  // Checkout goes on in the theme the reader sees here.
+  const theme = useSyncExternalStore(subscribeToActiveTheme, appliedThemeId, () => null);
   const buy = useMemo<Buy>(
     () => ({
-      onBuy: (tier) => {
-        trackEvent({ name: "hosted plan clicked", plan: tier.id });
-        if (!CHECKOUT_OPEN) setCheckoutTodo(tier);
-      },
-      href: (tier) => (CHECKOUT_OPEN ? checkoutUrl(tier, ref) : null),
+      onBuy: (tier) => trackEvent({ name: "hosted plan clicked", plan: tier.id }),
+      href: (tier) => checkoutUrl(tier, ref, theme),
     }),
-    [ref],
+    [ref, theme],
   );
 
   // Off the address bar on arrival, and onto this visit's pageview and checkout links.
@@ -174,7 +103,7 @@ export default function Hosted() {
           page can quote them without running the counters. */}
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: pricingJsonLd(canonicalUrl(PAGE_PATH), CHECKOUT_OPEN) }}
+        dangerouslySetInnerHTML={{ __html: pricingJsonLd(canonicalUrl(PAGE_PATH)) }}
       />
 
       {/* The cards open the page: no heading of their own, but `#pricing`
@@ -258,8 +187,6 @@ export default function Hosted() {
           </FaqEntry>
         </div>
       </section>
-
-      {checkoutTodo ? <CheckoutTodo tier={checkoutTodo} onClose={closeTodo} /> : null}
     </DocsLayout>
   );
 }

@@ -1,8 +1,9 @@
-import { useEffect, useRef, type Dispatch, type FormEvent, type RefObject, type SetStateAction } from "react";
+import { useEffect, useRef, useState, type Dispatch, type FormEvent, type RefObject, type SetStateAction } from "react";
 import { HOSTED_REFS, type HostedRef } from "dormouse-lib/lib/hosted-links";
 import {
   CARD_BASE_CLASS,
   CARD_CLASS,
+  CARDS_WIDTH_CLASS,
   LINK_CLASS,
   MUTED_TEXT_CLASS,
   PAGE_INTRO_CLASS,
@@ -14,6 +15,7 @@ import { providerNames, type Account as LinkedAccount, type Computer, type Hoste
 import { CHECKOUT_CLOSED, RECENT_LOGIN_WINDOW, TERMS_VERSION, type Plan } from "../server/policy-constants";
 import {
   BUTTON_CLASS,
+  HEADING_CLASS,
   HELP_CLASS,
   INPUT_CLASS,
   LABEL_CLASS,
@@ -23,9 +25,9 @@ import {
 import { Account, type AccountSection } from "./Account";
 import { ConfirmDigits } from "./ConfirmDigits";
 import { HostedShell } from "./HostedShell";
-import { NoPlanOffer } from "./NoPlanOffer";
+import { PlanOffer } from "./PlanOffer";
 import { ProviderIcon } from "./ProviderIcon";
-import { PLAN_NAMES } from "../../website/src/lib/hosted-pricing.ts";
+import { PLAN_NAMES, type Tier } from "../../website/src/lib/hosted-pricing.ts";
 import type { BillingSummary } from "../server/billing-summary";
 import { Checkout } from "./Checkout";
 import { AccountClosed } from "./Closure";
@@ -47,8 +49,9 @@ export interface HostedPageProps {
   section?: AccountSection;
   /** The account's plan, `closed` until checkout opens, null when unread. */
   billing?: BillingSummary | "closed" | null;
-  /** The plan a checkout link named. */
+  /** The plan a checkout link named or a card chose, and choosing another. */
   checkoutPlan?: Plan | null;
+  choosePlan?: (plan: Plan | null) => void;
   /** Back from Stripe with a checkout this page just confirmed. */
   confirmed?: boolean;
   purchase?: (plan: Plan, price: number, ref?: HostedRef) => void;
@@ -109,7 +112,7 @@ function lastUsed(): string | undefined {
 const LAST_USED = <span className={`text-xs ${MUTED_TEXT_CLASS}`}>Last used</span>;
 
 export function HostedPage({
-  view = "account", section, billing = null, checkoutPlan = null, confirmed = false,
+  view = "account", section, billing = null, checkoutPlan = null, choosePlan = idle, confirmed = false,
   purchase = idle, manageBilling = idle, saveFounder = idle, leaveBilling = idle, withdraw = idle,
   closeAccount = async () => {},
   session, enabled, accounts, hostedVoice, turnOffDialog, computers, passkeys,
@@ -122,6 +125,8 @@ export function HostedPage({
   useEffect(() => {
     if (enterCode) codeInput.current?.focus();
   }, [enterCode]);
+  // The plan a card chose on `/enroll`.
+  const [buying, setBuying] = useState<Plan | null>(null);
   const summary = billing !== null && billing !== "closed" ? billing : null;
   const founders = summary && (
     <FoundersOptIn billing={summary} defaultName={session?.user.name ?? ""} busy={busy} onSave={saveFounder} />
@@ -144,32 +149,27 @@ export function HostedPage({
       </>
     );
 
-  /**
-   * Checkout for `plan`, or why it cannot show. With `ref`, overriding the one
-   * this load arrived with, the plan was picked on a card.
-   */
-  const checkoutFor = (plan: Plan | null, ref?: HostedRef) =>
-    !summary ? (
-      billingUnread
-    ) : summary.plan ? (
-      <>
-        <p className={HELP_CLASS}>This account already has {PLAN_NAMES[summary.plan]}.</p>
-        <ManageBilling busy={busy} onManage={manageBilling} />
-      </>
-    ) : (
+  const held = summary?.plan && (
+    <>
+      <p className={HELP_CLASS}>This account already has {PLAN_NAMES[summary.plan]}.</p>
+      <ManageBilling busy={busy} onManage={manageBilling} />
+    </>
+  );
+  /** The purchase of `offer`, or why it cannot show; `ref` overrides the one this load arrived with. */
+  const checkoutFor = (offer: Tier, ref?: HostedRef) =>
+    held || (summary ? (
       // A new founding step asks for agreement again, both boxes unticked.
       <Checkout
         key={summary.founding?.cohort ?? "closed"}
-        billing={summary}
-        plan={plan}
-        picked={!!ref}
+        offer={offer}
         busy={busy}
-        onPurchase={ref ? (chosen, price) => purchase(chosen, price, ref) : purchase}
+        onPurchase={() => purchase(offer.id, offer.price, ref)}
       />
-    );
+    ) : billingUnread);
   // An account with no plan, sent to approve a computer, is offered the plans.
   const offering = !!(enrolling?.code && session && noPlan);
   const last = lastUsed();
+  const checking = <p role="status">Checking your account…</p>;
 
   /** The page's error and notice, above whatever it shows. */
   const status = (
@@ -202,6 +202,148 @@ export function HostedPage({
     </>
   );
 
+  const signIn = (
+    <>
+      {/* Waiting for an emailed code, the page asks for that code alone; Change email goes back. */}
+      {enabled.length > 0 && !enterCode && (
+        <>
+          <section aria-label="Sign in with a provider" className="flex flex-col gap-2">
+            {enabled.map((provider) => (
+              <button
+                key={provider}
+                className={PROVIDER_BUTTON_CLASS}
+                disabled={!!busy}
+                onClick={() =>
+                  void act(provider, () => {
+                    noteContinued();
+                    return social(provider, false);
+                  })
+                }
+              >
+                <ProviderIcon provider={provider} className="absolute left-4" />
+                {busy === provider ? "Opening…" : `Continue with ${providerNames[provider]}`}
+                {last === provider && <span className="absolute -top-2 right-3 bg-[var(--color-bg)] px-1 leading-none">{LAST_USED}</span>}
+              </button>
+            ))}
+          </section>
+          <div className={`my-6 flex items-center gap-3 text-sm ${MUTED_TEXT_CLASS}`} aria-hidden="true">
+            <span className="h-px flex-1 bg-[var(--color-text)]/15" />
+            or
+            <span className="h-px flex-1 bg-[var(--color-text)]/15" />
+          </div>
+        </>
+      )}
+      <form onSubmit={submit}>
+        <label htmlFor="email" className={LABEL_CLASS}>
+          Email address{last === "email" && <> · {LAST_USED}</>}
+        </label>
+        <input
+          id="email"
+          type="email"
+          autoComplete="email"
+          required
+          maxLength={254}
+          value={email}
+          readOnly={enterCode}
+          disabled={!!busy}
+          onChange={(event) => setEmail(event.target.value)}
+          placeholder="you@example.com"
+          className={INPUT_CLASS}
+        />
+        {enterCode && (
+          <>
+            <label htmlFor="code" className={LABEL_CLASS}>8-digit sign-in code</label>
+            <input
+              ref={codeInput}
+              id="code"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              pattern="[0-9]{8}"
+              minLength={8}
+              maxLength={8}
+              required
+              value={code}
+              disabled={!!busy}
+              onChange={(event) =>
+                setCode(event.target.value.replace(/\D/g, ""))
+              }
+              className={INPUT_CLASS}
+            />
+          </>
+        )}
+        <button className={PRIMARY_CLASS} disabled={!!busy} type="submit">
+          {busy === "email"
+            ? "Sending code…"
+            : busy === "verify"
+              ? "Signing in…"
+              : enterCode
+                ? "Sign in"
+                : "Email me a code"}
+        </button>
+        <div className="mt-1 flex justify-between gap-4">
+          {enterCode ? (
+            <>
+              <button
+                type="button"
+                className={TEXT_BUTTON_CLASS}
+                disabled={!!busy}
+                onClick={changeEmail}
+              >
+                Change email
+              </button>
+              <button
+                type="button"
+                className={TEXT_BUTTON_CLASS}
+                disabled={!!busy}
+                onClick={() => void sendCode()}
+              >
+                Send a new code
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              className={TEXT_BUTTON_CLASS}
+              disabled={!!busy}
+              onClick={(event) => {
+                const field = event.currentTarget.form?.elements.namedItem("email");
+                if ((field as HTMLInputElement | null)?.reportValidity())
+                  haveCode();
+              }}
+            >
+              I already have a code
+            </button>
+          )}
+        </div>
+      </form>
+      <p className={`mt-8 ${HELP_CLASS}`}>
+        By continuing, you agree to the{" "}
+        <a
+          href="https://dormouse.sh/terms/"
+          target="_blank"
+          rel="noreferrer"
+          className={LINK_CLASS}
+        >
+          Terms
+        </a>{" "}
+        (version {TERMS_VERSION}) and acknowledge the{" "}
+        <a
+          href="https://dormouse.sh/privacy/"
+          target="_blank"
+          rel="noreferrer"
+          className={LINK_CLASS}
+        >
+          Privacy policy
+        </a>
+        .
+      </p>
+      <p className={HELP_CLASS}>
+        Already have an account? Use your existing sign-in method,
+        then connect other providers from your account.
+      </p>
+    </>
+  );
+
   if (session && view === "account" && !enrolling)
     return (
       <HostedShell themeControl={themeControl} mainWidth="max-w-[50rem]">
@@ -221,18 +363,55 @@ export function HostedPage({
       </HostedShell>
     );
 
+  if (view === "checkout" && !enrolling)
+    return (
+      // As wide as the Hosted page's cards, at their height, under its heading,
+      // so the card a buyer chose there stays the card here.
+      <HostedShell themeControl={themeControl} mainWidth={CARDS_WIDTH_CLASS} mainTop="pt-8">
+        <h1 className={`mb-2 ${PAGE_TITLE_CLASS}`}>Dormouse Hosted</h1>
+        <section aria-label="Checkout">
+          {(loading && !checkoutPlan) || held ? (
+            <>
+              {status}
+              {held || checking}
+            </>
+          ) : (
+            <PlanOffer
+              billing={summary}
+              plan={checkoutPlan}
+              onPlan={choosePlan}
+              disabled={!!busy}
+              status={status}
+              steps={(offer) =>
+                loading ? (
+                  checking
+                ) : session ? (
+                  <>
+                    <h2 className={HEADING_CLASS}>Review and pay</h2>
+                    {checkoutFor(offer)}
+                  </>
+                ) : (
+                  <>
+                    <h2 className={HEADING_CLASS}>Sign in to subscribe</h2>
+                    <p className={HELP_CLASS}>Sign in or create your account first.</p>
+                    {signIn}
+                  </>
+                )
+              }
+            />
+          )}
+          {session && backToAccount}
+        </section>
+      </HostedShell>
+    );
+
   return (
-    // The plan cards sit side by side, as on the Hosted page.
-    <HostedShell themeControl={themeControl} mainWidth={offering ? "max-w-4xl" : undefined}>
+    <HostedShell themeControl={themeControl} mainWidth={offering ? CARDS_WIDTH_CLASS : undefined}>
         <h1 className={`mb-3 text-balance leading-tight ${PAGE_TITLE_CLASS}`}>
           {enrolling
             ? enrolling.purpose === "voice"
               ? "Turn on Natural Voice"
               : "Enroll remote control"
-            : view === "checkout"
-              ? session
-                ? "Subscribe to Dormouse Hosted"
-                : "Sign in to subscribe"
             : view === "billing" && session
               ? confirmed && summary?.plan
                 ? "You’re subscribed"
@@ -252,10 +431,6 @@ export function HostedPage({
                     ? "Dormouse asked to turn on Natural Voice with this account."
                     : "Dormouse asked to enroll remote control with this account."
                 : "Sign in to approve the computer that sent you here."
-            : view === "checkout"
-              ? session
-                ? "Natural Voice and the Hosted Relay on every computer you sign in on."
-                : "Sign in or create your account first. Your plan stays chosen."
             : view === "billing"
               ? session
                 ? confirmed && summary?.plan
@@ -265,7 +440,7 @@ export function HostedPage({
             : "One account for Dormouse’s hosted services."}
         </p>
         {loading ? (
-          <p role="status">Checking your account…</p>
+          checking
         ) : (
           <>
             {status}
@@ -274,7 +449,13 @@ export function HostedPage({
                 {enrolling.code ? (
                   noPlan ? (
                     <>
-                      <NoPlanOffer billing={summary} checkout={(plan) => checkoutFor(plan, HOSTED_REFS.hostedNoPlan)} />
+                      <PlanOffer
+                        billing={summary}
+                        plan={buying}
+                        onPlan={setBuying}
+                        disabled={!!busy}
+                        steps={(offer) => checkoutFor(offer, HOSTED_REFS.hostedNoPlan)}
+                      />
                       <p className={`mt-8 mb-2 ${MUTED_TEXT_CLASS}`}>
                         Subscribed with another account? Sign in with it; this
                         code stays on this page.
@@ -329,11 +510,6 @@ export function HostedPage({
                       : "Sign in"}
                 </button>
               </section>
-            ) : session && view === "checkout" ? (
-              <section aria-label="Checkout">
-                {checkoutFor(checkoutPlan)}
-                {backToAccount}
-              </section>
             ) : session && view === "billing" ? (
               <section aria-label="Billing">
                 {summary?.withdrawn && <WithdrawalAcknowledgement withdrawn={summary.withdrawn} />}
@@ -362,145 +538,7 @@ export function HostedPage({
                 {backToAccount}
               </section>
             ) : (
-              <>
-                {/* Waiting for an emailed code, the page asks for that code alone; Change email goes back. */}
-                {enabled.length > 0 && !enterCode && (
-                  <>
-                    <section aria-label="Sign in with a provider" className="flex flex-col gap-2">
-                      {enabled.map((provider) => (
-                        <button
-                          key={provider}
-                          className={PROVIDER_BUTTON_CLASS}
-                          disabled={!!busy}
-                          onClick={() =>
-                            void act(provider, () => {
-                              noteContinued();
-                              return social(provider, false);
-                            })
-                          }
-                        >
-                          <ProviderIcon provider={provider} className="absolute left-4" />
-                          {busy === provider ? "Opening…" : `Continue with ${providerNames[provider]}`}
-                          {last === provider && <span className="absolute -top-2 right-3 bg-[var(--color-bg)] px-1 leading-none">{LAST_USED}</span>}
-                        </button>
-                      ))}
-                    </section>
-                    <div className={`my-6 flex items-center gap-3 text-sm ${MUTED_TEXT_CLASS}`} aria-hidden="true">
-                      <span className="h-px flex-1 bg-[var(--color-text)]/15" />
-                      or
-                      <span className="h-px flex-1 bg-[var(--color-text)]/15" />
-                    </div>
-                  </>
-                )}
-                <form onSubmit={submit}>
-                  <label htmlFor="email" className={LABEL_CLASS}>
-                    Email address{last === "email" && <> · {LAST_USED}</>}
-                  </label>
-                  <input
-                    id="email"
-                    type="email"
-                    autoComplete="email"
-                    required
-                    maxLength={254}
-                    value={email}
-                    readOnly={enterCode}
-                    disabled={!!busy}
-                    onChange={(event) => setEmail(event.target.value)}
-                    placeholder="you@example.com"
-                    className={INPUT_CLASS}
-                  />
-                  {enterCode && (
-                    <>
-                      <label htmlFor="code" className={LABEL_CLASS}>8-digit sign-in code</label>
-                      <input
-                        ref={codeInput}
-                        id="code"
-                        inputMode="numeric"
-                        autoComplete="one-time-code"
-                        pattern="[0-9]{8}"
-                        minLength={8}
-                        maxLength={8}
-                        required
-                        value={code}
-                        disabled={!!busy}
-                        onChange={(event) =>
-                          setCode(event.target.value.replace(/\D/g, ""))
-                        }
-                        className={INPUT_CLASS}
-                      />
-                    </>
-                  )}
-                  <button className={PRIMARY_CLASS} disabled={!!busy} type="submit">
-                    {busy === "email"
-                      ? "Sending code…"
-                      : busy === "verify"
-                        ? "Signing in…"
-                        : enterCode
-                          ? "Sign in"
-                          : "Email me a code"}
-                  </button>
-                  <div className="mt-1 flex justify-between gap-4">
-                    {enterCode ? (
-                      <>
-                        <button
-                          type="button"
-                          className={TEXT_BUTTON_CLASS}
-                          disabled={!!busy}
-                          onClick={changeEmail}
-                        >
-                          Change email
-                        </button>
-                        <button
-                          type="button"
-                          className={TEXT_BUTTON_CLASS}
-                          disabled={!!busy}
-                          onClick={() => void sendCode()}
-                        >
-                          Send a new code
-                        </button>
-                      </>
-                    ) : (
-                      <button
-                        type="button"
-                        className={TEXT_BUTTON_CLASS}
-                        disabled={!!busy}
-                        onClick={(event) => {
-                          const field = event.currentTarget.form?.elements.namedItem("email");
-                          if ((field as HTMLInputElement | null)?.reportValidity())
-                            haveCode();
-                        }}
-                      >
-                        I already have a code
-                      </button>
-                    )}
-                  </div>
-                </form>
-                <p className={`mt-8 ${HELP_CLASS}`}>
-                  By continuing, you agree to the{" "}
-                  <a
-                    href="https://dormouse.sh/terms/"
-                    target="_blank"
-                    rel="noreferrer"
-                    className={LINK_CLASS}
-                  >
-                    Terms
-                  </a>{" "}
-                  (version {TERMS_VERSION}) and acknowledge the{" "}
-                  <a
-                    href="https://dormouse.sh/privacy/"
-                    target="_blank"
-                    rel="noreferrer"
-                    className={LINK_CLASS}
-                  >
-                    Privacy policy
-                  </a>
-                  .
-                </p>
-                <p className={HELP_CLASS}>
-                  Already have an account? Use your existing sign-in method,
-                  then connect other providers from your account.
-                </p>
-              </>
+              signIn
             )}
           </>
         )}

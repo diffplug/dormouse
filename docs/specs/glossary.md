@@ -105,7 +105,7 @@ A Wall is always in exactly one input mode; `docs/specs/layout.md` owns the swit
 | Mode | Meaning |
 |---|---|
 | **passthrough** | Keyboard input routes to the selected Surface; `docs/specs/layout.md` → Modes owns interception. |
-| **command** | Keyboard input drives navigation and layout commands; the Session receives nothing. |
+| **command** | Keyboard input drives navigation and layout commands; the Session receives nothing but the interrupt gesture (`docs/specs/layout.md` → Interrupt gesture). |
 
 **Never introduce aliases** — "terminal mode", "normal mode", and "navigation mode" all mean one of the two names above.
 

@@ -4,11 +4,9 @@
 
 A multitasking terminal for mice and thumbs (and hotkey wizards too): your terminals and browsers tiled side by side inside VS Code, and the one that needs you lights up.
 
-![Dormouse, the multitasking terminal for mice](images/hero.jpg)
+[![Dormouse in VS Code: a browser pane with the Dormouse intro video beside README.md, and below them a coding agent's finished terminal marked TODO](images/window.png)](https://youtu.be/9X6AlJ1tUWg)
 
-<!-- TODO: replace the hero with the Dormouse panel: a few coding agents and a dev server tiled side by side, one pane ringing -->
-
-Try it in your browser first: [dormouse.sh/playground](https://dormouse.sh/playground).
+Try it in your browser first: [dormouse.sh/playground](https://dormouse.sh/playground). Or watch the [80s intro](https://youtu.be/9X6AlJ1tUWg).
 
 ## Tmux with browsers
 
@@ -26,15 +24,17 @@ Look at a ring without typing and it becomes a **TODO**; type into the pane to c
 
 ## Push notifications you can self-host
 
-<!-- TODO: image of Dormouse Pocket on a phone with the radial menu open (the homepage's phone mockup would do) -->
+[![Dormouse Pocket on a phone: a request typed to a coding agent, its question answered with two gestures, then the README it changed, with a 3D cheese wedge turning in it](images/pocket.gif)](https://dormouse.sh/playground/pocket)
 
 Your agent hits a permission prompt after you leave. Dormouse Pocket buzzes your phone, and one drag on its radial menu sends `y`, `n`, Esc, or Ctrl+C. The Relay is yours — one Node process behind `tailscale serve` — and sessions are end-to-end encrypted.
 
-The released extension connects through [Dormouse Hosted](https://dormouse.sh/hosted/?ref=readme); a self-hosted Relay takes a build from source. Try the phone interface at [dormouse.sh/playground/pocket](https://dormouse.sh/playground/pocket).
+The released extension connects through [Dormouse Hosted](https://dormouse.sh/hosted/?ref=readme); a self-hosted Relay takes a build from source. With no account, **One-time connection** in Settings → Remote control shows a link that puts your terminals, pages, and Tools on your phone for one session, without push. Try the phone interface at [dormouse.sh/playground/pocket](https://dormouse.sh/playground/pocket).
 
 ## Terminals that know their ports
 
 Six panes running and something's serving `:3000`. Which one? Right-click a pane to list the ports it's listening on, and open one in a browser pane.
+
+[![Two terminal panes in VS Code, the first showing its context: the port 127.0.0.1:3000, with buttons to open it in the system browser or a browser pane](images/ports.png)](https://dormouse.sh/playground)
 
 ## Browsers for you (and your agents)
 
@@ -51,9 +51,28 @@ Dormouse drives the agent-browser or Playwright CLI you already have rather than
 
 ## Read the plan, see the running app
 
-`dor open` shows a local file or folder in a pane: Markdown in an editor that draws its tables and Mermaid diagrams, PNG and JPEG in an image editor to mark up, redact, or crop, and source in a code editor. HTML and media open in viewers, and a folder as a list you can click through. `--preview` reuses one preview pane without taking focus, and your agents can run `dor open` too.
+`dor open` shows a local file or folder in a pane: Markdown in an editor that draws its tables and Mermaid diagrams, PNG and JPEG in an image editor to mark up, redact, or crop, and source in a code editor. HTML and media open in viewers, and a folder as a list you can click through. `--preview` reuses one preview pane without taking focus.
 
-`dor tool <name>` runs a dev server declared in your project's `dormouse.yml` in one pane: its terminal until it serves a port, then that page, and the terminal again when it exits. Run `dor skill --install` once in the project and the [agent skill](https://dormouse.sh/agent-skill) tells your agents to start a declared dev server through `dor tool`, and a project's `dormouse.yml` runs nothing until you approve it once. See the [`dor open`](https://dormouse.sh/dor#open) and [`dor tool`](https://dormouse.sh/dor#tool) references.
+Those editors are Dor Tools, and your agents can run `dor open` too. See the [`dor open` reference](https://dormouse.sh/dor#open).
+
+## Tools your agents build and improve
+
+A Dor Tool is a command that serves a page, shown as one pane: its terminal until it serves a port, then that page, and the terminal again when it exits. A few lines in your project's `dormouse.yml` declare one:
+
+```yaml
+tools:
+  # This project's dev server.
+  dev:
+    run: npm run dev
+    port: auto
+    prespawn_dedupe: [dev, $HERE]
+```
+
+`dor tool dev` opens it, and running it again shows the pane that is already there. A project's `dormouse.yml` runs nothing until you approve it once. A dev server is the plainest Tool; a review board, a log viewer, or a form for the config you keep editing by hand is the same few lines around whatever small page your agent writes you.
+
+When a Tool annoys you, open its context and press **improve tool**. It shows what Dormouse itself recorded about the Tool, its name and the file that declares it, and copies that as a prompt for your agent, ending where you type what you want changed. `dor skill tools` teaches the agent the rest.
+
+Run `dor skill --install` once in the project and the [agent skill](https://dormouse.sh/agent-skill) tells your agents to start a declared dev server through `dor tool`. See the [`dor tool` reference](https://dormouse.sh/dor#tool).
 
 ## Select and copy-paste like you meant
 
@@ -68,7 +87,7 @@ When a TUI grabs the mouse, one click in the pane header takes it back. Every se
 
 ## Keyboard shortcuts
 
-Tap **Left Shift, then Right Shift** (Left ⌘, then Right ⌘ on a Mac) for command mode; press `Enter` or click a pane to go back to typing.
+Tap **Left Alt, then Right Alt** (Left ⌘, then Right ⌘ on a Mac) for command mode; press `Enter` or click a pane to go back to typing.
 
 | Key | Action |
 | --- | --- |
@@ -93,6 +112,8 @@ Optional and paid: the Hosted Relay, so Pocket works without running your own, a
 ## Standalone app
 
 Don't settle for your operating system's built-in terminal: Dormouse is also a desktop app for macOS, Windows, and Linux, at [dormouse.sh](https://dormouse.sh/#download).
+
+[![Dormouse.sh, the multitasking terminal for mice](images/hero.jpg)](https://dormouse.sh/#download)
 
 ## Links
 

@@ -16,7 +16,7 @@ import { FOLDER_BODY_LIMIT, FOLDER_CSP, folderViewerPage } from "@dor-tools/suit
 import { imageEditability } from "@dor-tools/suite/image-editability";
 import { IMAGE_CSP, type SizeBound } from "@dor-tools/suite/image-format";
 import { HOST_SAVE_ROUTE, HttpError, mediaType, parseJsonBody, pathSegments, responseHeaders, savePages, type SavePages } from "@dor-tools/scaffold/shared";
-import { openSequence, parseToolSaveReply, readDehydrated, REHYDRATE_PARAM, stateSequence, toolSaveReply } from "@dor-tools/api/osc";
+import { openSequence, parseToolSaveReply, readRehydrateParam, REHYDRATE_PARAM, stateSequence, toolSaveReply } from "@dor-tools/api/osc";
 import { toolSaveResult, type ToolSaveRequest, type ToolSaveResult } from "dormouse-lib/lib/platform/tool-types";
 import { instrumentHtml } from "dormouse-lib/host/iframe-proxy-rewrite";
 import { bytesOf, parentOf, type FileData, type VirtualFs } from "./vfs";
@@ -120,11 +120,11 @@ export class PlaygroundViewers {
     const reading = editor === "markdown" ? {} : undefined;
     const routes = editorRoutes({
       kind: editor, file: storePath(target), name: viewerTitle(target), store: this.store(root), pages, reading,
-      openLink: (link, disposition) => {
+      openLink: (link, place) => {
         const path = link.path ? this.fs.resolve(root, link.path) : target;
         if (path === null) throw new HttpError(400, "Invalid document path");
-        if (path === target && disposition === "current" && link.fragment) return false;
-        this.write(terminalId, openSequence({ path, disposition, fragment: link.fragment }));
+        if (path === target && place === "self" && link.fragment) return false;
+        this.write(terminalId, openSequence({ path, place, fragment: link.fragment }));
         return true;
       },
     });
@@ -275,12 +275,12 @@ export class PlaygroundViewers {
       }
       const path = (data as { path?: unknown } | null)?.path;
       if (typeof path !== "string" || !path) throw new HttpError(400);
-      this.write(viewer.terminalId, openSequence({ path: this.inside(viewer.root, path), preview: route === "select" }));
+      this.write(viewer.terminalId, openSequence({ path: this.inside(viewer.root, path), place: route === "select" ? "preview" : "new", trusted: true }));
       return json({ ok: true, status: "sent" });
     }
     if (route === "") {
       // The view the host held for this run, from the page's first request alone.
-      const handed = viewer.served ? null : readDehydrated(new URLSearchParams(search).get(REHYDRATE_PARAM));
+      const handed = viewer.served ? null : readRehydrateParam(new URLSearchParams(search).get(REHYDRATE_PARAM))?.state;
       if (handed && typeof handed === "object" && !Array.isArray(handed)) viewer.view = handed;
       viewer.served = true;
       return html(instrumentHtml(folderViewerPage(viewer.root), this.embedderOrigin));

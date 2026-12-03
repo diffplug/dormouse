@@ -230,6 +230,26 @@ async function leafOrder(): Promise<string[]> {
   return ids;
 }
 
+/** Wait for the slot to show `target`. */
+async function untilTarget(target: string): Promise<void> {
+  for (let tries = 0; tries < 100; tries++) {
+    if ((await paramsOf('surface:slot'))?.toolTarget === target) return;
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)); });
+  }
+  expect((await paramsOf('surface:slot'))?.toolTarget).toBe(target);
+}
+
+/** `id`'s run serves at `port`; what its first page load was handed. */
+async function handed(id: string, port: number): Promise<unknown> {
+  const frame = () => Array.from(container.querySelectorAll<HTMLIFrameElement>(`[data-lath-leaf="${id}"] iframe`)).at(-1);
+  // A Surface the Wall created has no PTY in the fake's own table.
+  vi.spyOn(fake, 'getOpenPorts').mockImplementation(async scanned => scanned === id ? [{ protocol: 'tcp', family: 'IPv4', address: '127.0.0.1', port, pid: 1 }] : []);
+  act(() => recordToolAnnounce(id, { port, path: '/view', name: null, key: null, dehydrate: false }));
+  await waitUntil(() => frame()?.src.includes(`:${port}/`) ?? false);
+  const value = new URL(frame()!.src).searchParams.get('rehydrate');
+  return value === null ? null : JSON.parse(Buffer.from(value, 'base64url').toString('utf8'));
+}
+
 async function listRow(id: string) {
   let respond!: ReturnType<typeof vi.fn>;
   await act(async () => { respond = dispatch(SURFACE_CONTROL_METHODS.list, {}); });
@@ -899,7 +919,9 @@ describe('an OSC 367 open', () => {
     toolTarget: '/repo/docs',
   };
   const failure = "no Tool matches '/repo/docs/x.pdf'; add an open rule";
-  const open = (path: string, preview: boolean) => ({ kind: 'toolOpen' as const, open: { path, preview } });
+  /** A folder view's own pick unless `trusted` is false, as a link's would be. */
+  const open = (path: string, preview: boolean, trusted = true, fragment?: string) =>
+    ({ kind: 'toolOpen' as const, open: { path, place: preview ? 'preview' as const : 'new' as const, trusted, ...(fragment ? { fragment } : {}) } });
   /** Live output from Session `id`, as its host forwards it. */
   const emit = (id: string, ...events: ReturnType<typeof open>[]) => act(async () => applyLiveToolEvents(id, events));
 
@@ -934,7 +956,7 @@ describe('an OSC 367 open', () => {
     expect(toolControl.mock.calls.map(([request]) => request)).toEqual([
       { op: 'open', target: '/repo/docs/a.md', cwd: '/repo', tool: undefined, preview: true },
     ]);
-    act(() => { parseReplay('folder', `\x1b]367;open;${JSON.stringify({ v: 1, path: '/repo/docs/b.md', preview: true })}\x07`); });
+    act(() => { parseReplay('folder', `\x1b]367;open;${JSON.stringify({ v: 1, path: '/repo/docs/b.md', place: 'preview', trusted: true })}\x07`); });
     await flush();
     expect(toolControl).toHaveBeenCalledTimes(1);
   });
@@ -955,6 +977,105 @@ describe('an OSC 367 open', () => {
     expect(toolControl.mock.calls.map(([request]) => (request as { preview?: boolean }).preview)).toEqual([undefined, true]);
   });
 
+  it('takes a document link\'s path for an untrusted new open: its failure shows on the Tool, never in the slot', async () => {
+    const toolControl = await mountFolder();
+    await emit('folder', open('/repo/docs/x.pdf', false, false));
+    // The navigation banner on the folder viewer's own pane.
+    await waitUntil(() => [...container.querySelectorAll('[role="alert"]')].some(alert => alert.textContent === failure));
+    await flush();
+    expect(container.querySelectorAll('[data-lath-leaf]')).toHaveLength(2);
+    expect(toolControl.mock.calls.map(([request]) => (request as { preview?: boolean }).preview)).toEqual([undefined]);
+  });
+
+  it('asks before an untrusted preview of a page that runs its own script, and a declined one opens nothing', async () => {
+    await mountFolder();
+    await emit('folder', open('/repo/docs/page.html', true, false));
+    await waitUntil(() => getExternalLinkConfirmationSnapshot()?.uri === '/repo/docs/page.html');
+    act(() => dialogButton('Cancel').click());
+    await flush();
+    expect(container.querySelectorAll('[data-lath-leaf]')).toHaveLength(2);
+    // The user's own pick previews at once.
+    await emit('folder', open('/repo/docs/page.html', true));
+    expect(await createdSlot()).toMatchObject({ toolPreview: true, toolTarget: '/repo/docs/page.html' });
+    expect(getExternalLinkConfirmationSnapshot()).toBeNull();
+  });
+
+  it('shows an untrusted preview\'s failed lookup in the error viewer without asking, as it runs no script of the file', async () => {
+    await mountFolder();
+    Object.assign(fake, { toolControl: vi.fn(async () => ({ status: 'error' as const, message: failure })) });
+    await emit('folder', open('/repo/docs/page.html', true, false));
+    expect(await createdSlot()).toMatchObject({ toolName: 'error', toolTarget: '/repo/docs/page.html' });
+    expect(getExternalLinkConfirmationSnapshot()).toBeNull();
+  });
+
+  describe('from a Tool showing no document', () => {
+    const board = { surfaceType: 'tool', command: 'board', toolArgv: ['board'], cwd: '/repo', toolName: 'board', toolScope: 'user', toolRender: 'iframe', toolPort: 'announced' };
+    async function mountBoard() {
+      const toolControl = installHost();
+      await mountWall([{ id: 'board', params: board }]);
+      shell('surface:a', null);
+      shell('board', 'board');
+      return toolControl;
+    }
+    const send = (path: string, place: 'self' | 'new', trusted: boolean) =>
+      act(async () => applyLiveToolEvents('board', [{ kind: 'toolOpen', open: { path, place, trusted } }]));
+
+    it('opens an untrusted new open in another pane, from its own directory, after the script question', async () => {
+      const toolControl = await mountBoard();
+      await send('/elsewhere/page.html', 'new', false);
+      await waitUntil(() => getExternalLinkConfirmationSnapshot()?.uri === '/elsewhere/page.html');
+      act(() => dialogButton('Open file').click());
+      expect(await createdSlot()).toMatchObject({ toolTarget: '/elsewhere/page.html' });
+      expect(toolControl.mock.calls.map(([request]) => request)).toEqual([{ op: 'open', target: '/elsewhere/page.html', cwd: '/repo', tool: undefined }]);
+    });
+
+    it.each([true, false])('opens a current open (trusted: %s) in another pane through document navigation, leaving the Tool as it was', async trusted => {
+      const toolControl = await mountBoard();
+      await send('/elsewhere/page.html', 'self', trusted);
+      if (!trusted) {
+        await waitUntil(() => getExternalLinkConfirmationSnapshot()?.uri === '/elsewhere/page.html');
+        act(() => dialogButton('Open file').click());
+      }
+      expect(await createdSlot()).toMatchObject({ toolTarget: '/elsewhere/page.html' });
+      expect(getExternalLinkConfirmationSnapshot()).toBeNull();
+      expect(toolControl.mock.calls.map(([request]) => request)).toEqual([{ op: 'open', target: '/elsewhere/page.html', cwd: '/repo', tool: undefined }]);
+      expect(await paramsOf('board')).toMatchObject({ command: 'board' });
+      expect(await paramsOf('board')).not.toHaveProperty('toolTarget');
+    });
+
+    it('refuses Back from a Tool showing no document', async () => {
+      await mountBoard();
+      const back = await request({ history: 'back', link: 'current' }, 'board');
+      await waitUntil(() => back.mock.calls.length > 0);
+      expect(back.mock.calls[0][0]).toEqual({ ok: false, error: 'invalid Tool navigation' });
+    });
+  });
+
+  it('opens a trusted pick in a new pane without asking', async () => {
+    await mountFolder();
+    await emit('folder', open('/repo/docs/page.html', false));
+    expect(await createdSlot()).toMatchObject({ toolTarget: '/repo/docs/page.html' });
+    expect(getExternalLinkConfirmationSnapshot()).toBeNull();
+  });
+
+  it('carries a preview\'s fragment to the run of the slot it creates', async () => {
+    await mountFolder();
+    await emit('folder', open('/repo/docs/a.md', true, true, 'setup'));
+    await createdSlot();
+    expect(await handed((await leafOrder())[2], 4001)).toEqual({ v: 1, fragment: 'setup' });
+  });
+
+  it('carries a preview\'s fragment to the run of the slot it retargets', async () => {
+    installHost();
+    await mountWall([{ id: 'folder', params: folder }, { id: 'surface:slot', params: viewerParams('a.md') }]);
+    shell('surface:a', null);
+    shell('folder', folder.command);
+    shell('surface:slot', 'view /repo/a.md');
+    await emit('folder', open('/repo/docs/b.md', true, true, 'usage'));
+    await untilTarget('/repo/docs/b.md');
+    expect(await handed('surface:slot', 4002)).toEqual({ v: 1, fragment: 'usage' });
+  });
+
   it('drops a failed activate\'s retry once a newer open follows it', async () => {
     const toolControl = await mountFolder();
     await emit('folder', open('/repo/docs/x.pdf', false), open('/repo/docs/a.md', true));
@@ -966,7 +1087,7 @@ describe('an OSC 367 open', () => {
   /** Bytes from `id`'s PTY, through the host's own parse. */
   const output = (id: string, ...chunks: string[]) => act(async () => { for (const chunk of chunks) fake.sendOutput(id, chunk); });
   const osc = (body: string) => `\x1b]${body}\x07`;
-  const openBytes = (path: string) => openSequence({ path, preview: true });
+  const openBytes = (path: string) => openSequence({ path, place: 'preview', trusted: true });
 
   it('refuses an open after a command start the host never launched, even one reporting the Tool\'s own command', async () => {
     const toolControl = await mountFolder('cat notes.txt');
@@ -1102,7 +1223,7 @@ describe('a switching slot', () => {
   /** The slot's new command serves at `port`, as a viewer announces it. */
   const serve = (port: number) => {
     fake.setOpenPorts('surface:slot', [{ protocol: 'tcp', family: 'IPv4', address: '127.0.0.1', port, pid: 1 }]);
-    act(() => recordToolAnnounce('surface:slot', { port, path: '/', name: null, key: null, dehydrate: false, persist: null }));
+    act(() => recordToolAnnounce('surface:slot', { port, path: '/', name: null, key: null, dehydrate: false }));
   };
   const runs = (line: string) => () => terminalRegistry.getTerminalPaneState('surface:slot').currentCommand?.rawCommandLine === line;
   const sleep = (ms: number) => act(async () => { await new Promise(resolve => setTimeout(resolve, ms)); });
@@ -1337,7 +1458,7 @@ describe('Tool document navigation', () => {
         ]);
       }
     });
-    expect(await answer(await request({ file: '/repo/b.md', disposition: 'current' }, 'surface:slot')))
+    expect(await answer(await request({ file: '/repo/b.md', link: 'current' }, 'surface:slot')))
       .toMatchObject({ status: 'retargeted', commandState: 'ended', surfaceId: 'surface:slot', command: 'view /repo/b.md', cwd: '/repo' });
     expect(typed['surface:slot']).toEqual(['\x03', 'view /repo/b.md\r']);
   });
@@ -1346,7 +1467,7 @@ describe('Tool document navigation', () => {
     installHost();
     await mountWall([{ id: 'surface:slot', params: viewerParams('a.md', { toolScope: 'builtin', toolName: 'file', toolLaunch: { cwd: '/repo' } }) }]);
     shell('surface:a', null); shell('surface:slot', 'view /repo/a.md');
-    expect(await answer(await request({ file: '/repo/b.md', disposition: 'current' }, 'surface:slot')))
+    expect(await answer(await request({ file: '/repo/b.md', link: 'current' }, 'surface:slot')))
       .toMatchObject({ status: 'retargeted', surfaceId: 'surface:slot' });
     expect((await paramsOf('surface:slot'))?.toolTarget).toBe('/repo/b.md');
     // The page chose the file: no `dor` caller launched it.
@@ -1355,7 +1476,7 @@ describe('Tool document navigation', () => {
 
   it('keeps the payload a departing run writes on the entry it leaves, and hands the next run its state in its first page load', async () => {
     await mountSlot();
-    const payload = '{"v":1,"state":{"top":40}}';
+    const kept = { state: '{"top":40}' };
     /** Whether each Ctrl+C found the host keeping the run's payload. */
     const keeping: boolean[] = [];
     fake.setInputHandler('surface:slot', data => {
@@ -1363,42 +1484,33 @@ describe('Tool document navigation', () => {
       if (data === '\x03') {
         keeping.push(isToolStopping('surface:slot'));
         // A run that declared `dehydrate` writes its state as it stops.
-        if (getToolAnnounce('surface:slot')?.dehydrate) applyLiveToolEvents('surface:slot', [{ kind: 'toolDehydrate', dehydrate: { payload } }]);
+        if (getToolAnnounce('surface:slot')?.dehydrate) applyLiveToolEvents('surface:slot', [{ kind: 'toolDehydrate', dehydrate: kept }]);
         returnToPrompt('surface:slot');
       } else if (data.endsWith('\r')) reportRunning('surface:slot', data.slice(0, -1));
     });
-    const frame = () => Array.from(container.querySelectorAll<HTMLIFrameElement>('[data-lath-leaf="surface:slot"] iframe')).at(-1);
-    /** The slot's current run serves at `port`; what its first load was handed. */
-    const handed = async (port: number) => {
-      fake.setOpenPorts('surface:slot', [{ protocol: 'tcp', family: 'IPv4', address: '127.0.0.1', port, pid: 1 }]);
-      act(() => recordToolAnnounce('surface:slot', { port, path: '/view', name: null, key: null, dehydrate: false, persist: null }));
-      await waitUntil(() => frame()?.src.includes(`:${port}/`) ?? false);
-      const value = new URL(frame()!.src).searchParams.get('rehydrate');
-      return value === null ? null : JSON.parse(value);
-    };
-    act(() => recordToolAnnounce('surface:slot', { port: 4000, path: '/', name: null, key: null, dehydrate: true, persist: null }));
-    await answer(await request({ file: '/repo/b.md', disposition: 'current', fragment: 'setup' }, 'surface:slot'));
-    expect(await handed(4001)).toEqual({ v: 1, fragment: 'setup' });
+    act(() => recordToolAnnounce('surface:slot', { port: 4000, path: '/', name: null, key: null, dehydrate: true }));
+    await answer(await request({ file: '/repo/b.md', link: 'current', fragment: 'setup' }, 'surface:slot'));
+    expect(await handed('surface:slot', 4001)).toEqual({ v: 1, fragment: 'setup' });
     // b.md's run declared nothing: no payload is waited for as it leaves.
-    await answer(await request({ history: 'back', disposition: 'current' }, 'surface:slot'));
+    await answer(await request({ history: 'back', link: 'current' }, 'surface:slot'));
     expect(keeping).toEqual([true, false]);
-    expect(await handed(4002)).toEqual({ v: 1, state: { top: 40 } });
+    expect(await handed('surface:slot', 4002)).toEqual({ v: 1, state: { top: 40 } });
     // A navigation that holds nothing hands nothing.
-    await answer(await request({ history: 'forward', disposition: 'current' }, 'surface:slot'));
-    expect(await handed(4003)).toBeNull();
+    await answer(await request({ history: 'forward', link: 'current' }, 'surface:slot'));
+    expect(await handed('surface:slot', 4003)).toBeNull();
   });
 
   it('pins an in-place visit and traverses Back/Forward without persisting its history', async () => {
     await mountSlot();
-    expect(await answer(await request({ file: '/repo/b.md', disposition: 'current' }, 'surface:slot')))
+    expect(await answer(await request({ file: '/repo/b.md', link: 'current' }, 'surface:slot')))
       .toMatchObject({ status: 'retargeted', surfaceId: 'surface:slot' });
     expect(await paramsOf('surface:slot')).toMatchObject({ toolTarget: '/repo/b.md' });
     expect((await paramsOf('surface:slot'))?.toolPreview).toBeUndefined();
     expect((await paramsOf('surface:slot'))?.toolHistory).toBeUndefined();
     expect((await paramsOf('surface:slot'))?.toolNavigating).toBeUndefined();
-    await answer(await request({ history: 'back', disposition: 'current' }, 'surface:slot'));
+    await answer(await request({ history: 'back', link: 'current' }, 'surface:slot'));
     expect((await paramsOf('surface:slot'))?.toolTarget).toBe('/repo/a.md');
-    await answer(await request({ history: 'forward', disposition: 'current' }, 'surface:slot'));
+    await answer(await request({ history: 'forward', link: 'current' }, 'surface:slot'));
     expect((await paramsOf('surface:slot'))?.toolTarget).toBe('/repo/b.md');
     expect(leafCount()).toBe(2);
   });
@@ -1410,7 +1522,7 @@ describe('Tool document navigation', () => {
     await mountWall([{ id: 'surface:slot', params: viewerParams('a.md', { toolPreview: undefined }) }]);
     shell('surface:a', null); shell('surface:slot', 'view /repo/a.md');
     vi.spyOn(terminalRegistry, 'getTerminalShellKind').mockImplementation(id => id === 'surface:slot' ? kind : null);
-    const result = await answer(await request({ file: '/repo/$(whoami).md', disposition: 'current' }, 'surface:slot'));
+    const result = await answer(await request({ file: '/repo/$(whoami).md', link: 'current' }, 'surface:slot'));
     expect(result.surfaceId).not.toBe('surface:slot');
     expect(typed['surface:slot']).toEqual([]);
     expect((await paramsOf('surface:slot'))?.toolTarget).toBe('/repo/a.md');
@@ -1423,21 +1535,21 @@ describe('Tool document navigation', () => {
       { id: 'surface:other', params: viewerParams('b.md', { toolPreview: undefined }) },
     ]);
     shell('surface:a', null); shell('surface:slot', 'view /repo/a.md'); shell('surface:other', 'view /repo/b.md');
-    for (const disposition of ['current', 'other']) {
-      expect(await answer(await request({ file: '/repo/b.md', disposition }, 'surface:slot'))).toMatchObject({ status: 'existing', surfaceId: 'surface:other' });
+    for (const link of ['current', 'new']) {
+      expect(await answer(await request({ file: '/repo/b.md', link }, 'surface:slot'))).toMatchObject({ status: 'existing', surfaceId: 'surface:other' });
     }
     expect(typed['surface:slot']).toEqual([]);
     expect(typed['surface:other']).toEqual([]);
-    const back = await request({ history: 'back', disposition: 'current' }, 'surface:slot');
+    const back = await request({ history: 'back', link: 'current' }, 'surface:slot');
     await waitUntil(() => back.mock.calls.length > 0);
     expect(back.mock.calls[0][0].ok).toBe(false);
   });
   it('a new visit after Back drops the forward branch', async () => {
     await mountSlot();
-    await answer(await request({ file: '/repo/b.md', disposition: 'current' }, 'surface:slot'));
-    await answer(await request({ history: 'back', disposition: 'current' }, 'surface:slot'));
-    await answer(await request({ file: '/repo/c.png', disposition: 'current' }, 'surface:slot'));
-    const forward = await request({ history: 'forward', disposition: 'current' }, 'surface:slot');
+    await answer(await request({ file: '/repo/b.md', link: 'current' }, 'surface:slot'));
+    await answer(await request({ history: 'back', link: 'current' }, 'surface:slot'));
+    await answer(await request({ file: '/repo/c.png', link: 'current' }, 'surface:slot'));
+    const forward = await request({ history: 'forward', link: 'current' }, 'surface:slot');
     await waitUntil(() => forward.mock.calls.length > 0);
     expect(forward.mock.calls[0][0].ok).toBe(false);
     expect((await paramsOf('surface:slot'))?.toolTarget).toBe('/repo/c.png');
@@ -1447,7 +1559,7 @@ describe('Tool document navigation', () => {
     const answerLookup = toolControl.getMockImplementation()!;
     toolControl.mockImplementation(async call => call.target === '/repo/missing.md' ? { status: 'error', message: 'no rule matches' } as never : answerLookup(call));
     const banner = () => container.querySelector('[data-lath-leaf="surface:slot"] [role="alert"]')?.textContent ?? null;
-    const failed = await request({ file: '/repo/missing.md', disposition: 'current' }, 'surface:slot');
+    const failed = await request({ file: '/repo/missing.md', link: 'current' }, 'surface:slot');
     await waitUntil(() => failed.mock.calls.length > 0);
     await waitUntil(() => banner() !== null);
     expect(banner()).toContain('no rule matches');
@@ -1458,7 +1570,7 @@ describe('Tool document navigation', () => {
 
   it('answers once when its Workspace starts moving while the slot is interrupted', async () => {
     await mountSlot({ slot: { holdInterrupt: true }, workspaceId: WORKSPACE });
-    const respond = await request({ file: '/repo/b.md', disposition: 'current' }, 'surface:slot');
+    const respond = await request({ file: '/repo/b.md', link: 'current' }, 'surface:slot');
     await waitUntil(() => typed['surface:slot'].includes('\x03'));
     setWorkspaceTransferPending(WORKSPACE, true);
     try {
@@ -1473,8 +1585,8 @@ describe('Tool document navigation', () => {
 
   it('rejects duplicate pending navigation and preserves the source when interruption times out', async () => {
     await mountSlot({ slot: { holdInterrupt: true } });
-    const first = await request({ file: '/repo/b.md', disposition: 'current' }, 'surface:slot');
-    const second = await request({ file: '/repo/c.md', disposition: 'current' }, 'surface:slot');
+    const first = await request({ file: '/repo/b.md', link: 'current' }, 'surface:slot');
+    const second = await request({ file: '/repo/c.md', link: 'current' }, 'surface:slot');
     await waitUntil(() => second.mock.calls.length > 0);
     expect(second.mock.calls[0][0].ok).toBe(false);
     await waitUntil(() => first.mock.calls.length > 0, PREVIEW_INTERRUPT_GRACE_MS + 1000);
@@ -1562,16 +1674,8 @@ describe('a terminal link to a page that runs its own script', () => {
 
 describe('a document link to a page that runs its own script', () => {
   /** The Tool in `surface:slot` follows a document link, as its OSC 367 `open`. */
-  const follow = (path: string) => act(async () => applyLiveToolEvents('surface:slot',
-    [{ kind: 'toolOpen', open: { path, preview: false, disposition: 'current' } }]));
-  /** Wait for the slot to show `target`. */
-  async function untilTarget(target: string): Promise<void> {
-    for (let tries = 0; tries < 100; tries++) {
-      if ((await paramsOf('surface:slot'))?.toolTarget === target) return;
-      await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)); });
-    }
-    expect((await paramsOf('surface:slot'))?.toolTarget).toBe(target);
-  }
+  const follow = (path: string, trusted = false) => act(async () => applyLiveToolEvents('surface:slot',
+    [{ kind: 'toolOpen', open: { path, place: 'self', trusted } }]));
 
   it('waits for the user to confirm its full path in host UI, and a cancel runs nothing', async () => {
     await mountSlot();
@@ -1594,6 +1698,13 @@ describe('a document link to a page that runs its own script', () => {
     await untilTarget('/elsewhere/page.html');
   });
 
+  it('navigates a trusted open in place without the question', async () => {
+    await mountSlot();
+    await follow('/elsewhere/page.html', true);
+    await untilTarget('/elsewhere/page.html');
+    expect(getExternalLinkConfirmationSnapshot()).toBeNull();
+  });
+
   it('opens an inert target on the click alone, and asks again on Forward to the page', async () => {
     await mountSlot();
     await follow('/elsewhere/notes.md');
@@ -1603,9 +1714,9 @@ describe('a document link to a page that runs its own script', () => {
     await waitUntil(() => getExternalLinkConfirmationSnapshot() !== null);
     act(() => dialogButton('Open file').click());
     await untilTarget('/elsewhere/diagram.svg');
-    await answer(await request({ history: 'back', disposition: 'current' }, 'surface:slot'));
+    await answer(await request({ history: 'back', link: 'current' }, 'surface:slot'));
     expect(getExternalLinkConfirmationSnapshot()).toBeNull();
-    const forward = await request({ history: 'forward', disposition: 'current' }, 'surface:slot');
+    const forward = await request({ history: 'forward', link: 'current' }, 'surface:slot');
     await waitUntil(() => getExternalLinkConfirmationSnapshot()?.uri === '/elsewhere/diagram.svg');
     act(() => clearExternalLinkConfirmation());
     await waitUntil(() => forward.mock.calls.length > 0);
@@ -1628,14 +1739,14 @@ describe('a document link to a page that runs its own script', () => {
 it('document navigation Cancel keeps the draft and history; Discard permits replacement', async () => {
   await mountSlot();
   recordToolDirty('surface:slot', true);
-  const cancelled = await request({ file: '/repo/b.md', disposition: 'current' }, 'surface:slot');
+  const cancelled = await request({ file: '/repo/b.md', link: 'current' }, 'surface:slot');
   await waitUntil(() => getEditorClosePrompt() !== null);
   expect(typed['surface:slot']).toEqual([]);
   await act(async () => decideEditorClose('cancel'));
   await waitUntil(() => cancelled.mock.calls.length > 0);
   expect(cancelled.mock.calls[0][0].ok).toBe(false);
   expect((await paramsOf('surface:slot'))?.toolTarget).toBe('/repo/a.md');
-  const discarded = await request({ file: '/repo/b.md', disposition: 'current' }, 'surface:slot');
+  const discarded = await request({ file: '/repo/b.md', link: 'current' }, 'surface:slot');
   await waitUntil(() => getEditorClosePrompt() !== null);
   await act(async () => decideEditorClose('discard'));
   expect(await answer(discarded)).toMatchObject({ status: 'retargeted', surfaceId: 'surface:slot' });
@@ -1644,7 +1755,7 @@ it('document navigation Cancel keeps the draft and history; Discard permits repl
 it('holds no other launch while asking to discard edits, and focuses a destination it placed meanwhile', async () => {
   await mountSlot();
   recordToolDirty('surface:slot', true);
-  const navigation = await request({ file: '/repo/b.md', disposition: 'current' }, 'surface:slot');
+  const navigation = await request({ file: '/repo/b.md', link: 'current' }, 'surface:slot');
   await waitUntil(() => getEditorClosePrompt() !== null);
   const opened = await answer(await request({ file: '/repo/b.md' }));
   expect(opened).toMatchObject({ status: 'created' });
@@ -1663,9 +1774,9 @@ it.each([
   const host = installHost();
   await mountWall([{ id: 'surface:slot', params: viewerParams('docs/a.md', { toolPreview: undefined, toolScope: scope, toolName: name }) }]);
   shell('surface:a', null); shell('surface:slot', 'view /repo/docs/a.md');
-  await answer(await request({ file: '/repo/docs/b.md', disposition: 'current' }, 'surface:slot'));
+  await answer(await request({ file: '/repo/docs/b.md', link: 'current' }, 'surface:slot'));
   expect(host).toHaveBeenLastCalledWith(expect.objectContaining({ op: 'open', cwd: '/repo/docs' }));
-  await answer(await request({ history: 'back', disposition: 'current' }, 'surface:slot'));
+  await answer(await request({ history: 'back', link: 'current' }, 'surface:slot'));
   expect(host).toHaveBeenLastCalledWith(expect.objectContaining({ op: 'open', target: '/repo/docs/a.md', cwd: '/repo', tool: handler }));
 });
 
@@ -1703,7 +1814,7 @@ describe('Back to a project Tool, through the real Tool host', () => {
     shell('surface:a', null);
     shell('surface:tool', `view ${a}`);
     // A link in the project Tool's document goes through open dispatch.
-    expect(await answer(await request({ file: b, disposition: 'current' }, 'surface:tool'))).toMatchObject({ status: 'retargeted' });
+    expect(await answer(await request({ file: b, link: 'current' }, 'surface:tool'))).toMatchObject({ status: 'retargeted' });
     expect(typed['surface:tool']).toEqual(['\x03', `userview ${b}\r`]);
   });
 
@@ -1711,7 +1822,7 @@ describe('Back to a project Tool, through the real Tool host', () => {
     await rm(dir, { recursive: true, force: true });
   });
 
-  const back = () => request({ history: 'back', disposition: 'current' }, 'surface:tool');
+  const back = () => request({ history: 'back', link: 'current' }, 'surface:tool');
 
   it('re-runs the project Tool by name from its lookup directory, never the same-named user Tool', async () => {
     const toolControl = await useHost();
@@ -1722,7 +1833,7 @@ describe('Back to a project Tool, through the real Tool host', () => {
     expect(params).toMatchObject({ toolName: 'view', toolTarget: a, toolArgv: ['view', a] });
     expect(params).not.toHaveProperty('toolScope');
     // The entry Back revisited keeps its scope for the next traversal.
-    expect(await answer(await request({ history: 'forward', disposition: 'current' }, 'surface:tool'))).toMatchObject({ status: 'retargeted' });
+    expect(await answer(await request({ history: 'forward', link: 'current' }, 'surface:tool'))).toMatchObject({ status: 'retargeted' });
     expect(await answer(await back())).toMatchObject({ status: 'retargeted' });
     expect(typed['surface:tool'].slice(-1)).toEqual([`view ${a}\r`]);
   });
@@ -1765,7 +1876,7 @@ describe('Back to a project Tool, through the real Tool host', () => {
     await writeFile(join(project, 'c.md'), '# c');
     await rm(b);
     await symlink(join(project, 'c.md'), b);
-    const failed = await request({ history: 'forward', disposition: 'current' }, 'surface:tool');
+    const failed = await request({ history: 'forward', link: 'current' }, 'surface:tool');
     await waitUntil(() => failed.mock.calls.length > 0);
     expect(failed.mock.calls[0][0]).toEqual({ ok: false, error: `${b} now resolves to ${join(project, 'c.md')}` });
     expect(typed['surface:tool']).toHaveLength(4);

@@ -1,19 +1,19 @@
 {
-  "version": "2.0.0",
-  "notes": "See https://github.com/diffplug/dormouse/releases/tag/v2.0.0",
-  "pub_date": "2026-11-12T22:32:29Z",
+  "version": "2.1.0",
+  "notes": "See https://github.com/diffplug/dormouse/releases/tag/v2.1.0",
+  "pub_date": "2026-12-02T23:56:14Z",
   "platforms": {
     "darwin-aarch64": {
-      "url": "https://github.com/diffplug/dormouse/releases/download/v2.0.0/Dormouse-macos-aarch64.tar.gz",
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUYlpCcFVqWDVhckUvODMwTHpjbWVjM1NiWmtMSW81VEQ3R1hUdFFPREIxWVlZNFgwNy9DazlRbHUvSzdUV2laTFJYS3RwaFE3bjBGQUFJcm9yWEVqOWtzVDUwMGtXWFEwPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk0NTIyNzQ5CWZpbGU6RG9ybW91c2UtbWFjb3MtYWFyY2g2NC50YXIuZ3oKeDIrZ09QU003bWNEdmRRRWdEL3F2aGVCZjkwNHJoMEZZVWdCWldxdFgvUS9CVWpFem9CRDdWSnZRcWE2NXduZFo4UXljZmsyVjE4bi9NWWpjN0xGRGc9PQo="
+      "url": "https://github.com/diffplug/dormouse/releases/download/v2.1.0/Dormouse-macos-aarch64.tar.gz",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUYlpCcFVqWDVhcklzYWNRQUdHZnh4bzN6QWdFMG42SUdvb3RaT0pIekVFVlVpWEZ6TG1nK1BxMnFjZ2VpZTlPeWZiNkhXaEtaaUp6SGhXcW0zdS93a0ppMG0xOVJ2UGd3PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2MjU1NzczCWZpbGU6RG9ybW91c2UtbWFjb3MtYWFyY2g2NC50YXIuZ3oKVXpNcVgwc2hnKzVjSEtzb0NScDY2dy9wZm56eEFTOUJmWjRBandoYXBjRVQ1a2lsTXRRdFc2OU1uR2NDTU5HZWRRZ012d3NhcmtBbjFJeG1SeXNqQmc9PQo="
     },
     "windows-x86_64": {
-      "url": "https://github.com/diffplug/dormouse/releases/download/v2.0.0/Dormouse-windows-x64-setup.exe",
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUYlpCcFVqWDVhcklMM0pVOW41aWR2bHBYYXVzYTU3dkExWTlZbm85blowbG01Q3dWaFBUN0NWWTRiUlZMbjNFSC9LYmJSUGl4RFpvU1JPTWVlRGpKeWl2YSsvVDZxbGdnPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk0NTIyNzQ5CWZpbGU6RG9ybW91c2Utd2luZG93cy14NjQtc2V0dXAuZXhlClFWV3k2eVhwY3l2L1QwVzRkY3dVV2lLNmxvalVrdVo4ZDZpYWNzZFdNMnhGLzQ0TkJrc29qWHBWRTQwTEdZZmphdXhQM3l0NlBabEd2S2NQR3VPNEF3PT0K"
+      "url": "https://github.com/diffplug/dormouse/releases/download/v2.1.0/Dormouse-windows-x64-setup.exe",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUYlpCcFVqWDVhck41Q2ZvL2xDTG13T1p2VlFUQTVkdko3YXg2NjNmVHIvNFhxeEh6d1JKS1FBV2ZicXgyeExLN3ZTV3k1TzBiVzlBVlRTSFFRRzFhL1cwbHJ1M0tEV2c4PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2MjU1NzczCWZpbGU6RG9ybW91c2Utd2luZG93cy14NjQtc2V0dXAuZXhlCllzNkNBczUyNVhETkh1MDZVenB6NVdJTVNndG1UbTgrSDZyZnphZ0JEb3UyaUo0OVR0dXVQREhObUZHOTcxQW1CYzRDeG1LdGlVSC8xZ3BDR0lOOEF3PT0K"
     },
     "linux-x86_64": {
-      "url": "https://github.com/diffplug/dormouse/releases/download/v2.0.0/Dormouse-linux-x86_64.AppImage",
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUYlpCcFVqWDVhckVuZGVTMUtpNkZwZXVpYmc1NGZPdVNJMis4OGhoelZlRVZqOTdJWVdhV2R5MVV3L2RZUEpNZGFsdmhGejJkLzMxYUVBV3JrOHBnWmpQaG5xR09QVVFZPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk0NTIyNzQ5CWZpbGU6RG9ybW91c2UtbGludXgteDg2XzY0LkFwcEltYWdlCjZPcUsyR1Z5ZlJmRHljMlVpYndCLzRraTRkblBIaGZ6NGZPdmxhZnYzejFiaENWVnN4WngxbkdGa1JuWDN2b2pNNTFoV3lIQnJFWURxU3BRSElsVkFRPT0K"
+      "url": "https://github.com/diffplug/dormouse/releases/download/v2.1.0/Dormouse-linux-x86_64.AppImage",
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVUYlpCcFVqWDVhcklIR0hSVFVPV2V2MytpTFdLbWR1VHEySHpsd0ZkbWVFWXNCam9tZW5ZSFhLQVBjd0J1cDdYeEtZajl6NnBhZ3JmVWJtUmZYL05KcmhxVW5KaldsdUFrPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk2MjU1Nzc0CWZpbGU6RG9ybW91c2UtbGludXgteDg2XzY0LkFwcEltYWdlCk9SWTJWdmlieGFJellrWGFBdHNmaEVlYTVRSXJBcnBRS2Q5OGlOek5Rc0FtZEJtZ29YMDdPRk9EVGN1RzZkdTREMGdmb2RYRTZMMmpsMEtMMkZtYkR3PT0K"
     }
   }
 }

@@ -9,7 +9,7 @@
  *
  * See docs/specs/pricing.md -> Published prices and -> The Hosted page.
  */
-import { HOSTED_REF_PARAM, type HostedRef } from "dormouse-lib/lib/hosted-links";
+import { HOSTED_REF_PARAM, HOSTED_THEME_PARAM, type HostedRef } from "dormouse-lib/lib/hosted-links";
 
 /**
  * List prices, which the founding ladder climbs toward and is struck against.
@@ -54,7 +54,7 @@ export const FOUNDING_COHORTS_CLOSED = 0;
 export type Tier = {
   /** The plan name checkout and the account's billing routes use. */
   id: "monthly" | "yearly" | "founding";
-  /** What the buy button and the checkout notice call it. */
+  /** What the buy button calls it. */
   name: string;
   /** What the buyer pays today, in whole US dollars. */
   price: number;
@@ -112,21 +112,15 @@ export function tiersOnSale(): Tier[] {
   return [HOSTED_MONTHLY, HOSTED_YEARLY, foundingTier()];
 }
 
-/**
- * Whether the buy buttons sell. False until the account Worker's Stripe
- * bindings are set: each button then opens a notice saying so. True, each
- * links to {@link checkoutUrl} and the offers go `InStock`.
- */
-export const CHECKOUT_OPEN: boolean = false;
-
 /** The account app's checkout, which signs the buyer in before it shows the plan. */
 export const CHECKOUT_PAGE = "https://hosted.dormouse.sh/checkout";
 
-/** Where `tier`'s buy button goes once checkout is open, carrying the visit's `ref`. */
-export function checkoutUrl(tier: Tier, ref: HostedRef | "other" | null): string {
+/** Where `tier`'s buy button goes, carrying the visit's `ref` and the page's theme. */
+export function checkoutUrl(tier: Tier, ref: HostedRef | "other" | null, themeId: string | null): string {
   const url = new URL(CHECKOUT_PAGE);
   url.searchParams.set("plan", tier.id);
   if (ref) url.searchParams.set(HOSTED_REF_PARAM, ref);
+  if (themeId) url.searchParams.set(HOSTED_THEME_PARAM, themeId);
   return url.href;
 }
 
@@ -135,11 +129,9 @@ export function checkoutUrl(tier: Tier, ref: HostedRef | "other" | null): string
  * page prints.
  *
  * Prerendered with the rest of the prices so an assistant fetching the page
- * can quote them without running the counters. Availability is `PreOrder`
- * until checkout opens — the buttons explain what is left to build, so
- * claiming `InStock` there would be the page's only false statement.
+ * can quote them without running the counters.
  */
-export function pricingJsonLd(pageUrl: string, checkoutOpen: boolean): string {
+export function pricingJsonLd(pageUrl: string): string {
   const data = {
     "@context": "https://schema.org",
     "@type": "Product",
@@ -155,7 +147,7 @@ export function pricingJsonLd(pageUrl: string, checkoutOpen: boolean): string {
       price: String(tier.price),
       priceCurrency: "USD",
       url: `${pageUrl}#pricing`,
-      availability: `https://schema.org/${checkoutOpen ? "InStock" : "PreOrder"}`,
+      availability: "https://schema.org/InStock",
       priceSpecification: {
         "@type": "UnitPriceSpecification",
         price: String(tier.price),

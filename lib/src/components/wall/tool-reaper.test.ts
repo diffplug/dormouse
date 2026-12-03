@@ -15,7 +15,7 @@ import { TerminalProtocolParser } from '../../lib/terminal-protocol';
 import { getToolAnnounce, recordToolAnnounce, resetToolAnnounces } from '../../lib/tool-announce-store';
 import { recordToolDirty, resetToolDirty } from '../../lib/tool-dirty-store';
 import { applyLiveToolEvents, recordToolEvents } from '../../lib/tool-events';
-import { takeToolReap, isToolReaped, isToolStopping, markToolReaped, resetToolReaps } from '../../lib/tool-reap-store';
+import { hasToolDehydrate, takeToolReap, isToolReaped, isToolStopping, markToolReaped, resetToolReaps } from '../../lib/tool-reap-store';
 import { createLathWallEngine, toolLeafMeta } from './lath-wall-engine';
 import { _resetPendingKillsForTesting, addPendingKill } from '../../lib/pending-kills';
 import { rehydrateTool, stopTool, TOOL_STOP_GRACE_MS, toolReapBlocker } from './tool-reaper';
@@ -37,8 +37,8 @@ let writes: string[];
 let spawns: Array<SpawnPtyOptions | undefined>;
 let kills: string[];
 
-const announce = (patch: Partial<{ dehydrate: boolean; persist: 'never' | 'respawn' | null }> = {}) =>
-  recordToolAnnounce(ID, { port: 6006, name: null, key: null, dehydrate: true, persist: null, ...patch });
+const announce = (patch: Partial<{ dehydrate: boolean }> = {}) =>
+  recordToolAnnounce(ID, { port: 6006, name: null, key: null, dehydrate: true, ...patch });
 
 function startRun(command = COMMAND): void {
   applyTerminalSemanticEvents(ID, [
@@ -105,13 +105,10 @@ describe('toolReapBlocker', () => {
     expect(toolReapBlocker(ID, lath.getMeta(ID)?.params)).toMatch(/never declared/);
   });
 
-  it('refuses unsaved changes and persist: never even when dehydrate is declared', () => {
+  it('refuses unsaved changes even when dehydrate is declared', () => {
     const lath = servingTool();
     recordToolDirty(ID, true);
     expect(toolReapBlocker(ID, lath.getMeta(ID)?.params)).toMatch(/unsaved/);
-    recordToolDirty(ID, null);
-    announce({ persist: 'never' });
-    expect(toolReapBlocker(ID, lath.getMeta(ID)?.params)).toMatch(/persist: never/);
   });
 
   it('refuses a Tool that took over its caller, however safe it declared itself: the shell is the user\'s', () => {
@@ -167,7 +164,7 @@ describe('stopTool', () => {
     await vi.advanceTimersByTimeAsync(200);
     expect(await stopped).toBe(true);
     expect(kills).toEqual([ID]);
-    expect(takeToolReap(ID)).toEqual({ payload: PAYLOAD, cwd: '/repo', alert: expect.anything() });
+    expect(takeToolReap(ID)).toEqual({ state: '{"expanded":["src"]}', cwd: '/repo', alert: expect.anything() });
     expect(registry.get(ID)?.exited).toBe(true);
     // The run is over: its announcement no longer speaks for the Session.
     expect(getToolAnnounce(ID)).toBeNull();
@@ -196,6 +193,21 @@ describe('stopTool', () => {
     expect(toolRunEnded(ID, crashed.getMeta(ID)?.params)).toBe(true);
   });
 
+  it('takes a dehydrate with no state as the run\'s word that it kept nothing, ending the wait for one', async () => {
+    const lath = servingTool();
+    const stopped = stopTool(lath, ID);
+    emit(`\x1b]367;dehydrate;${PAYLOAD}\x07`);
+    // The last one counts: a later word that it kept nothing replaces the state.
+    emit('\x1b]367;dehydrate;{"v":1}\x07');
+    expect(hasToolDehydrate(ID)).toBe(true);
+    applyTerminalSemanticEvents(ID, [{ type: 'commandFinish', exitCode: 130 }]);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(await stopped).toBe(true);
+    expect(takeToolReap(ID)?.state).toBeNull();
+    rehydrateTool(lath, ID);
+    expect(lath.getMeta(ID)?.params?.toolRehydrate).toBeUndefined();
+  });
+
   it('kills a Tool that ignores the interrupt after the grace, keeping no payload', async () => {
     const lath = servingTool();
     const stopped = stopTool(lath, ID);
@@ -204,7 +216,7 @@ describe('stopTool', () => {
     await finishStop();
     expect(await stopped).toBe(true);
     expect(kills).toEqual([ID]);
-    expect(takeToolReap(ID)?.payload).toBeNull();
+    expect(takeToolReap(ID)?.state).toBeNull();
   });
 
   it('never reconstructs a payload from replay', async () => {
@@ -213,7 +225,7 @@ describe('stopTool', () => {
     recordToolEvents(ID, new TerminalProtocolParser().process(`\x1b]367;dehydrate;${PAYLOAD}\x07`).events);
     await finishStop();
     await stopped;
-    expect(takeToolReap(ID)?.payload).toBeNull();
+    expect(takeToolReap(ID)?.state).toBeNull();
   });
 
   it('leaves a Tool closed mid-stop to its closure', async () => {
@@ -269,7 +281,7 @@ describe('rehydrateTool', () => {
     const lath = await reaped();
     expect(rehydrateTool(lath, ID)).toEqual({ command: COMMAND, cwd: '/repo' });
     expect(spawns.at(-1)).toMatchObject({ cwd: '/repo' });
-    expect(lath.getMeta(ID)?.params?.toolRehydrate).toEqual({ payload: PAYLOAD });
+    expect(lath.getMeta(ID)?.params?.toolRehydrate).toEqual({ state: '{"expanded":["src"]}' });
     expect(registry.get(ID)?.exited).toBe(false);
     await prompt();
     expect(writes).toEqual([`${COMMAND}\r`]);
@@ -303,7 +315,7 @@ describe('rehydrateTool', () => {
 it('keeps the Session state a reap does not end: the rename and the cwd', async () => {
   const lath = servingTool();
   applyTerminalSemanticEvents(ID, [{ type: 'title', title: { title: 'Docs', source: 'user', updatedAt: 1 } }]);
-  markToolReaped(ID, { payload: null, cwd: '/repo', alert: null });
+  markToolReaped(ID, { state: null, cwd: '/repo', alert: null });
   rehydrateTool(lath, ID);
   expect(getTerminalPaneState(ID).titleCandidates.user?.title).toBe('Docs');
   expect(getTerminalPaneState(ID).cwd?.path).toBe('/repo');

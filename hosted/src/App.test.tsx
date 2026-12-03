@@ -7,7 +7,7 @@ import { App } from "./App";
 import * as api from "./api";
 import { takeEnrollment, type Enrollment } from "./enrollment";
 import type { BillingSummary } from "../server/billing-summary";
-import type { CheckoutIntent } from "./billing";
+import { takeCheckout, type CheckoutIntent } from "./billing";
 import { presentedLines } from "../server/disclosure";
 import { CHECKOUT_CLOSED, ENROLLMENT_POLL_INTERVAL_S, PRICE_CHANGED, TERMS_VERSION, VOICE_DAILY_CAP, termsArchiveUrl } from "../server/policy-constants";
 import { NOT_ENTITLED_ERROR } from "../../remote-lib-common/src/remote/wire.ts";
@@ -356,7 +356,7 @@ describe("an account with no plan", () => {
     vi.mocked(api.getBilling).mockResolvedValue({ ...NO_PLAN, founding: null, foundingLapsed: true });
     await mount(ENROLLMENT);
     await act(async () => buyButton("Hosted monthly")!.click());
-    expect(container.querySelector('input[name="plan"]')).toBeNull();
+    expect(button("Continue to payment").disabled).toBe(true);
     expect(text()).toContain("subscribing again is at the list price");
   });
 
@@ -373,14 +373,13 @@ describe("an account with no plan", () => {
     vi.mocked(api.getBilling).mockResolvedValue(NO_PLAN);
     await mount(ENROLLMENT);
     await act(async () => buyButton("Hosted monthly")!.click());
-    // The card chose: checkout names that plan alone, with no others to pick.
-    expect(container.querySelector('input[name="plan"]')).toBeNull();
-    expect(text()).toContain("Hosted monthly$10/month");
+    // The card chose: it stays alone, beside the purchase.
+    expect(cards()).toEqual(["Hosted"]);
     await tick("agree-terms");
     await tick("agree-renewal");
     await click("Continue to payment");
     expect(api.startCheckout).toHaveBeenCalledWith("monthly", 10, "hosted-no-plan");
-    await click("Back to the plans");
+    await click("Change plan");
     expect(buyButton("Founding")).not.toBeNull();
   });
 
@@ -470,32 +469,54 @@ const FOUNDING: BillingSummary = {
   consent: { termsVersion: TERMS_VERSION, consentedAt: "2026-10-21T12:00:00Z" },
 };
 const text = () => container.textContent!;
+const cards = () => [...container.querySelectorAll("h3")].map((el) => el.textContent);
 const buyButton = (plan: string) => container.querySelector<HTMLButtonElement>(`button[aria-label="Buy ${plan}"]`);
 
 describe("checkout", () => {
   const heading = () => container.querySelector("h1")?.textContent;
+  const step = () => container.querySelector("h2")?.textContent;
 
   it("asks a signed-out buyer to sign in and keeps the plan", async () => {
     history.replaceState(null, "", "/checkout");
     vi.mocked(api.getBilling).mockResolvedValue(NO_PLAN);
     await mount(null, { checkout: { plan: "yearly", ref: "settings-voice" } });
-    expect(heading()).toBe("Sign in to subscribe");
+    expect(step()).toBe("Sign in to subscribe");
+    // The card the buyer clicked on the Hosted page, in its place from the start.
+    expect(cards()).toEqual(["Hosted"]);
+    expect(text()).toContain("$100/year");
     // A reload signed out still lands on checkout.
     expect(location.pathname).toBe("/checkout");
     expect(container.querySelector("#email")).not.toBeNull();
     await signIn();
     expect(location.pathname).toBe("/checkout");
-    expect(heading()).toBe("Subscribe to Dormouse Hosted");
-    expect(container.querySelector<HTMLInputElement>('input[value="yearly"]')!.checked).toBe(true);
+    expect(step()).toBe("Review and pay");
+    expect(cards()).toEqual(["Hosted"]);
+    expect(text()).toContain("renews automatically every year at $100");
+  });
+
+  it("shows the card while the account is still being read", async () => {
+    vi.mocked(api.getSession).mockReturnValue(new Promise(() => {}));
+    await mount(null, { checkout: { plan: "founding", ref: null } });
+    expect(text()).toContain("Checking your account…");
+    expect(cards()).toEqual(["Founding"]);
+  });
+
+  it("offers every plan on a link that named none, and keeps the one chosen through a sign-in", async () => {
+    history.replaceState(null, "", "/checkout");
+    const checkout = takeCheckout()!;
+    await mount(null, { checkout });
+    expect(cards()).toEqual(["Free", "Hosted", "Founding"]);
+    await act(async () => buyButton("Founding")!.click());
+    expect(cards()).toEqual(["Founding"]);
+    expect(step()).toBe("Sign in to subscribe");
+    history.replaceState(null, "", "/account");
+    expect(takeCheckout()).toEqual({ plan: "founding", ref: null });
   });
 
   it("starts only once both agreements are ticked, with the plan and the ref it arrived with", async () => {
     vi.mocked(api.getSession).mockResolvedValue(login());
     vi.mocked(api.getBilling).mockResolvedValue(NO_PLAN);
-    await mount(null, { checkout: { plan: null, ref: "hosted-no-plan" } });
-    // Founding first while it is open.
-    expect(container.querySelector<HTMLInputElement>('input[value="founding"]')!.checked).toBe(true);
-    expect(text()).toContain("42 left at this price");
+    await mount(null, { checkout: { plan: "yearly", ref: "hosted-no-plan" } });
     const go = () => button("Continue to payment");
     expect(go().disabled).toBe(true);
     expect(container.querySelector("#agree-terms")!.closest("label")!.querySelector("a")!.href).toBe(termsArchiveUrl(TERMS_VERSION));
@@ -503,8 +524,8 @@ describe("checkout", () => {
     expect(go().disabled).toBe(true);
     await tick("agree-renewal");
     expect(go().disabled).toBe(false);
-    // Renewal was agreed at founding's price: another plan asks again.
-    await tick("monthly-plan");
+    // Renewal was agreed at the yearly price: the other period asks again.
+    await click("Monthly");
     expect(container.querySelector<HTMLInputElement>("#agree-renewal")!.checked).toBe(false);
     expect(text()).toContain("renews automatically every month at $10");
     expect(go().disabled).toBe(true);
@@ -538,8 +559,7 @@ describe("checkout", () => {
     vi.mocked(api.getSession).mockResolvedValue(login());
     vi.mocked(api.getBilling).mockResolvedValue({ ...NO_PLAN, founding: null, foundingLapsed: true });
     await mount(null, { checkout: { plan: "founding", ref: null } });
-    expect(container.querySelector("#founding-plan")).toBeNull();
-    expect(container.querySelector<HTMLInputElement>("#yearly-plan")!.checked).toBe(true);
+    expect(cards()).toEqual(["Free", "Hosted"]);
     expect(text()).toContain("subscribing again is at the list price");
   });
 

@@ -8,8 +8,7 @@
 
 | Key | Action | Description |
 |-----|--------|-------------|
-| Left ⌘ → Right ⌘ (less than 500 ms) | Enter command mode | Only exits passthrough; inert in command mode. |
-| Left ⇧ → Right ⇧ (less than 500 ms) | Enter command mode | Independent of the ⌘ track; the gesture for keyboards with no right ⌘. |
+| The command-mode gesture: Left ⌘ → Right ⌘ on macOS, Left Alt → Right Alt elsewhere (less than 500 ms) | Enter command mode | Only exits passthrough; inert in command mode. Settings → General picks two other modifier keys. |
 | `Enter` (command) | Enter passthrough or activate | Focus the selected pane or reattach a door; Workspace targets follow the table below. |
 
 An iframe's proxy shim (`docs/specs/dor-browser.md`) and a pane webview's host (`docs/specs/webview-pane.md`) detect the gesture where the Wall cannot.
@@ -25,6 +24,7 @@ Modifier handling: [layout.md](layout.md#keyboard-shortcuts-command-mode).
 | `z` | Zoom and focus | Zooms the selected pane and enters passthrough. |
 | `m` or `d` | Minimize / reattach | Stays in command mode, unlike `Enter` on a door. |
 | `k` or `x` | Kill | Kills the selected pane or door behind a random-letter prompt; a reopenable or trivial close skips it. |
+| `Ctrl+C` ×2 | Interrupt | Interrupts a terminal; a Tool becomes its terminal, interrupted; a browser becomes a fresh terminal. Then passthrough. Not `Ctrl+Shift+C`. |
 | `u` | Reopen | Reopens the last closed Surface, Workspace, or window, whatever is selected; macOS `⌘⇧T` works in both modes. |
 | `,` | Rename selected item | Rename the selected terminal or Tool pane or Workspace tab; consumed no-op on browser surfaces, doors, and `+`. |
 | `a` | Alert | Dismiss the ring if any, then open the terminal context's properties. Terminal Surfaces only; doors excluded. |
@@ -89,7 +89,7 @@ Live and labeled only when a command key opened the context, while in command mo
 | `w` | Move to workspace |
 | `r` | Reveal the directory |
 | `p` | Choose a port |
-| `1`–`6` | Port launch actions shown, in row order |
+| `1`–`9` | Port launch actions shown, in row order |
 | `+` | Show overflowed port actions |
 | `t` | Toggle TODO |
 | `!` | Show and focus the terminal |
@@ -108,7 +108,7 @@ Live as the terminal context's are.
 | `w` | Move to workspace |
 | `[` / `]` / `r` | Back / Forward / Reload |
 | `o` | Focus the origin terminal |
-| `1`–`6` | Display actions shown, in row order |
+| `1`–`9` | Display actions shown, in row order |
 | `+` | Show overflowed display actions |
 | `d` / `p` / `z` / `v` | Desktop / phone / Resize with pane / the other sizes |
 | `a` | Copy the command that drives the browser |

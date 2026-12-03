@@ -9,7 +9,7 @@ import { applyTerminalSemanticEvents, removeTerminalPaneState, seedLaunchedComma
 const id = 'dirty-state-test';
 const state = (dirty: boolean) => `\x1b]367;state;${JSON.stringify({ v: 1, dirty })}\x07`;
 const start = '\x1b]633;C\x07';
-const serve = '\x1b]367;serve;{"port":6006}\x07';
+const serve = '\x1b]367;serve;{"v":1,"port":6006}\x07';
 afterEach(() => { removeTerminalPaneState(id); resetToolAnnounces(); resetToolDirty(); });
 
 it.each([true, false])('parses strict v1 dirty=%s without a response, including split/ST output', dirty => {

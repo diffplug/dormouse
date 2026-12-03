@@ -7,6 +7,9 @@ import { createPlaygroundFs, PLAYGROUND_CWD } from "./snapshot";
 import { PlaygroundViewers } from "./viewers";
 import { PlaygroundControlClient } from "./control-client";
 
+/** A `rehydrate` value: unpadded base64url of the JSON's UTF-8 bytes. */
+const base64url = (json: string) => btoa(String.fromCharCode(...new TextEncoder().encode(json))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+
 interface ControlDetail { surfaceId: string; method: string; params: Record<string, unknown>; respond(result: unknown): void }
 
 function harness(args: string[], relay: () => Promise<unknown> = () => Promise.resolve()) {
@@ -134,7 +137,7 @@ describe("playground dor __view-*", () => {
     const request = (method: string, route: string, body?: unknown, search = "") => viewers.handle(token, {
       method, route, search, contentType: "application/json", body: new Blob(body === undefined ? [] : [JSON.stringify(body)]),
     });
-    await request("GET", "view", undefined, `?rehydrate=${encodeURIComponent('{"v":1,"state":{"mode":"source","top":12},"fragment":"setup"}')}`);
+    await request("GET", "view", undefined, `?rehydrate=${base64url('{"v":1,"state":{"mode":"source","top":12},"fragment":"setup"}')}`);
     expect(JSON.parse((await request("GET", "source"))!.body as string).reading).toEqual({ position: { mode: "source", top: 12 }, fragment: "setup" });
     await request("POST", "position", { mode: "rich-text", top: 80 });
     program.handleInput("\x03");
@@ -160,7 +163,7 @@ describe("playground dor __view-*", () => {
     const payload = /\x1b\]367;dehydrate;([^\x07]*)\x07/.exec(first.output())?.[1];
     expect(JSON.parse(payload!)).toEqual({ v: 1, state: view });
     const next = await started();
-    const handed = (held: string) => `?rehydrate=${encodeURIComponent(held)}`;
+    const handed = (held: string) => `?rehydrate=${base64url(held)}`;
     await next.request("GET", "", undefined, handed(payload!));
     await next.request("GET", "", undefined, handed('{"v":1,"state":{"expanded":["other"]}}'));
     expect(JSON.parse((await next.request("GET", "state"))!.body as string)).toEqual(view);
@@ -172,7 +175,16 @@ describe("playground dor __view-*", () => {
     await Promise.resolve();
     expect(await adapter.getOpenPorts("t")).toHaveLength(1);
     expect(output()).toContain("\x1b]367;");
+    program.handleInput("\x03");
     expect(output()).not.toContain("dehydrate");
+  });
+
+  it("says a folder that reported no view kept nothing as it stops", async () => {
+    const { program, output } = harness(["__view-folder", PLAYGROUND_CWD]);
+    program.start();
+    await vi.waitFor(() => expect(output()).toContain("\x1b]367;serve;"));
+    program.handleInput("\x03");
+    expect(output()).toContain('\x1b]367;dehydrate;{"v":1}\x07');
   });
 
   it("exits with the host's error for a file it cannot show", () => {

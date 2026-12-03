@@ -15,11 +15,13 @@ import * as os from 'os';
 import * as path from 'path';
 import { randomUUID } from 'crypto';
 import { promises as fs } from 'fs';
+import { tcpAccepts } from './tcp-accepts';
 // All external spawns go through dor-lib-common's spawnAndCapture, which owns the
 // Windows recipe (cross-spawn for PATHEXT/.cmd, windowsHide, exit-vs-close). The
 // GUI host needs it even for the absolute `binaryPath` dor agent-browser resolved.
 import {
   BROWSER_PROVIDERS,
+  agentBrowserSpawnEnv,
   isDirectory,
   resolveBinaryPath,
   parseStreamPort,
@@ -248,7 +250,7 @@ export function createAgentBrowserProvider(deps: AgentBrowserProviderDeps = {}):
 
     // Never the host's own cwd, which the CLI would read project config from
     // and in VS Code can be a workspace folder.
-    const given = { ...options, cwd: options.cwd ?? neutralBrowserCwd(), env: b.env };
+    const given = { ...options, cwd: options.cwd ?? neutralBrowserCwd(), env: { ...env, ...agentBrowserSpawnEnv(env) } };
     let lastError = '';
     for (const candidate of candidates) {
       const binary = resolveBinaryPath(candidate, env);
@@ -333,16 +335,6 @@ export function createAgentBrowserProvider(deps: AgentBrowserProviderDeps = {}):
     }
   }
 
-  function portAccepts(port: number): Promise<boolean> {
-    return new Promise((resolve) => {
-      const socket = net.connect({ host: '127.0.0.1', port });
-      const settle = (accepted: boolean) => { socket.destroy(); resolve(accepted); };
-      socket.once('connect', () => settle(true));
-      socket.once('error', () => settle(false));
-      socket.setTimeout(PORT_PROBE_TIMEOUT_MS, () => settle(false));
-    });
-  }
-
   function processAlive(pid: number): boolean {
     try {
       process.kill(pid, 0);
@@ -355,7 +347,7 @@ export function createAgentBrowserProvider(deps: AgentBrowserProviderDeps = {}):
   /** The port `<session>.stream` names, when something accepts on it. */
   async function acceptingStreamPort(b: ProviderBinding): Promise<number | undefined> {
     const port = await readStateNumber(b, 'stream');
-    return port !== undefined && await portAccepts(port) ? port : undefined;
+    return port !== undefined && await tcpAccepts('127.0.0.1', port, PORT_PROBE_TIMEOUT_MS) ? port : undefined;
   }
 
   /**

@@ -16,6 +16,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          submodules: true
           persist-credentials: false
 
       # No setup-node here, unlike every other job: the self-host installer
@@ -188,6 +189,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          submodules: true
           persist-credentials: false
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -221,6 +223,30 @@ jobs:
       - name: Test library
         timeout-minutes: 20
         run: pnpm test:lib
+
+  # Temporary, while `dor-tools/` is a submodule. A pull request can pin any
+  # commit GitHub will serve through that repository's URL, a fork's included,
+  # and the diff shows only one changed hash. So only the owner's pull requests
+  # may move the pin or edit `.gitmodules`. Compares the merge commit with the
+  # base it merges into, so a branch behind `main` does not count as a move.
+  submodule-pin:
+    name: Submodule pin
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Only the owner's pull requests move the dor-tools pin
+        env:
+          AUTHOR: ${{ github.event.pull_request.user.login }}
+        run: |
+          set -euo pipefail
+          if git diff --quiet HEAD^1 HEAD -- dor-tools .gitmodules; then exit 0; fi
+          [ "$AUTHOR" = nedtwigg ] || { echo "::error::This pull request moves the dor-tools pin or edits .gitmodules, and was not opened by nedtwigg."; exit 1; }
 
   # The workflows themselves: actionlint for syntax, expressions, and the
   # shell in every `run:` block; zizmor for GitHub Actions security
@@ -279,6 +305,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          submodules: true
           persist-credentials: false
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -317,6 +344,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          submodules: true
           persist-credentials: false
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -343,6 +371,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          submodules: true
           persist-credentials: false
 
       # `cargo check` runs standalone/src-tauri/build.rs, which fails the build
@@ -452,6 +481,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          submodules: true
           persist-credentials: false
 
       # Same pin-driven setup as the smoketest above: build.rs fails unless the

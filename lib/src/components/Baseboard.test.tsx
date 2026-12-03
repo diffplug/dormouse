@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../lib/platform', () => ({
   IS_MAC: false,
+  IS_WINDOWS: false,
   getPlatform: () => ({ alertPublishSettings: vi.fn() }),
   getPlatformOrNull: () => ({ alertPublishSettings: vi.fn() }),
 }));

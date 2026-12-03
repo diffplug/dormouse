@@ -51,16 +51,16 @@ function toolNameFromParams(params: Record<string, unknown>): string | null {
 }
 
 /** What a reap or a navigation holds for a Tool's next run (`toolRehydrate`):
- *  the `dehydrate` payload it hands back, and the heading a link named. */
-export interface HeldToolState { payload?: string; fragment?: string }
+ *  the state its `dehydrate` kept, as JSON, and the heading a link named. */
+export interface HeldToolState { state?: string; fragment?: string }
 
 /** The state held for a Tool's next run, until that run's first serve spends it. */
 function toolRehydrateFromParams(params: Record<string, unknown> | undefined): HeldToolState | null {
-  const held = params?.toolRehydrate as { payload?: unknown; fragment?: unknown } | undefined;
+  const held = params?.toolRehydrate as { state?: unknown; fragment?: unknown } | undefined;
   if (!held || typeof held !== 'object') return null;
-  const payload = typeof held.payload === 'string' ? held.payload : undefined;
+  const state = typeof held.state === 'string' ? held.state : undefined;
   const fragment = typeof held.fragment === 'string' ? held.fragment : undefined;
-  return payload === undefined && fragment === undefined ? null : { payload, fragment };
+  return state === undefined && fragment === undefined ? null : { state, fragment };
 }
 
 /** Every Tool leaf this Wall owns, visible or Doored. */
@@ -288,7 +288,7 @@ export function useToolServing({
         // binds the session once it is up; until then the pane shows the
         // destination and Workspace transfer waits (docs/specs/dor-browser.md
         // -> "Browser Connection").
-        // A state held for this run (a reap's payload, a navigation's entry
+        // A state held for this run (a reap's state, a navigation's entry
         // and heading) becomes the renderer's first load of this URL alone
         // (`toolFirstLoadUrl`), never the URL it remembers.
         const url = new URL(announcedPath, entry.url).href;

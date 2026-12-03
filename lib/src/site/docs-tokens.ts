@@ -234,6 +234,9 @@ export const TABLE_WRAP_CLASS = "overflow-x-auto";
  */
 export const DOCS_WIDE_CLASS =
   "md:-mx-[max(0px,50vw-22.5rem)] lg:mx-0 lg:w-[min(51.5rem,50vw+10.75rem)]";
+/** Hosted's column for the plan cards: the 51.5rem `DOCS_WIDE_CLASS` gives them
+ *  on the Hosted page, plus its own 1.5rem gutters, so a card keeps its size. */
+export const CARDS_WIDTH_CLASS = "max-w-[54.5rem]";
 export const WIDE_TABLE_WRAP_CLASS = `${TABLE_WRAP_CLASS} ${DOCS_WIDE_CLASS}`;
 export const TABLE_CLASS = "w-full border-collapse text-left";
 export const TABLE_ROW_CLASS = "border-b border-[var(--color-text)]/10";

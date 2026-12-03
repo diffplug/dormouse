@@ -228,6 +228,7 @@ Updating is choosing a checkout and rerunning the same command:
 
 ```sh
 git -C <checkout> log --oneline -1     # decide deliberately what to install
+git -C <checkout> submodule update --init   # dor-tools/, at the pin that checkout records
 ./deploy/local/install-macos.sh        # or, on Windows, the Bypass command from checkpoint 2
                                        # or ./deploy/local/install-linux.sh
 ```

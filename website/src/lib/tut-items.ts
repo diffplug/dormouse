@@ -180,7 +180,7 @@ export const DESKTOP_SECTIONS: readonly Section[] = [
       {
         id: 'kb-mode',
         title: 'Enter command mode',
-        hint: 'Press `LShift` then `RShift` quickly (or `LCmd` then `RCmd` on Mac).',
+        hint: 'Press `LAlt` then `RAlt` quickly (or `LCmd` then `RCmd` on Mac).',
       },
       {
         id: 'kb-split-h',

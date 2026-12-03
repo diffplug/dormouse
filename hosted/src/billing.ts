@@ -32,6 +32,9 @@ function stored(): CheckoutIntent | null {
   return { plan: isPlan(plan) ? plan : null, ref: isHostedRef(ref) || ref === "other" ? ref : null };
 }
 
+/** Keeps the checkout this tab is on through a provider's sign-in. */
+export const keepCheckout = (intent: CheckoutIntent) => keep(CHECKOUT_KEY, intent);
+
 /** Ends the checkout this tab was on, so the account page stays the account page. */
 export const forgetCheckout = () => forget(CHECKOUT_KEY);
 
@@ -54,7 +57,7 @@ export function takeCheckout(): CheckoutIntent | null {
       ref: ref === null ? null : isHostedRef(ref) ? ref : "other",
     };
     history.replaceState(null, "", pathname);
-    keep(CHECKOUT_KEY, intent);
+    keepCheckout(intent);
     return intent;
   }
   return pathname === "/account" || pathname === "/login" ? stored() : null;
@@ -79,8 +82,6 @@ export function foundingOffer(founding: BillingSummary["founding"]): Tier | null
   return step ? { ...foundingTier(), price: step } : null;
 }
 
-/** Each plan on sale, founding first while open, at the price checkout will charge. */
-export function planOffers(founding: BillingSummary["founding"]): Tier[] {
-  const offer = foundingOffer(founding);
-  return [...(offer ? [offer] : []), HOSTED_YEARLY, HOSTED_MONTHLY];
-}
+/** `plan` as it sells beside `founding`'s offer; null once off sale. */
+export const planOffer = (plan: Plan, founding: Tier | null): Tier | null =>
+  ({ monthly: HOSTED_MONTHLY, yearly: HOSTED_YEARLY, founding })[plan];

@@ -63,12 +63,24 @@ Source of truth: `lib/src/components/wall/SurfacePaneHeader.tsx`, `lib/src/compo
 
 A browser Surface's header right-click and `?` open its context, the terminal context's frame with properties only (`docs/specs/layout.md` → Header context menu); a Tool's opens the terminal context.
 
-- **Must offer as display actions exactly what the Display modal offers, plus the system browser**, the current renderer pressed, iframe off for a page the iframe would refuse ([Iframe Renderer](#iframe-renderer)). A choice closes the context; a refused one stays, showing why.
+- **Must offer as display actions exactly what the Display modal offers, plus the system browser and [Push to phone](#push-to-phone)**, the current renderer pressed, iframe off for a page the iframe would refuse ([Iframe Renderer](#iframe-renderer)). A choice closes the context; a refused one stays, showing why.
 - **Must name the origin terminal only as the [Dev-Server Chip](#dev-server-chip) matches it**, else that no terminal matched the page's port.
 - **Must size a screencast only with Resize with pane or a preset of the same browser configuration the Display modal reads** ([Viewport presets](#viewport-presets)); any other size opens the Display modal.
 - **Must show an automated browser's `dor` command, `--key` where it has one, else `--surface`**; an iframe or webview says agents cannot drive it.
 
 Source of truth: `BrowserContext` in `lib/src/components/wall/BrowserContext.tsx`.
+
+## Push to phone
+
+A display action of the browser context and of a terminal context's port row, offered once the Burrow service answers where a phone can open the page. **Must offer none where no push could go**: no Burrow service, no Relay, or no paired phone.
+
+- **Must send a page off this machine as it is.** **Must rewrite one served here — a loopback or wildcard host — onto this machine's addresses inside the allowed networks** (`docs/specs/remote-network.md` -> "Policy"), one action per network on its first address that answers, named by its network where there are several; with none, one action refused, pointing at Settings → Network.
+- **Must refuse an address on which nothing answers at the page's port**, saying to serve on `0.0.0.0`: a server listening on loopback alone. The check is one TCP connection to each of this machine's allowed addresses, per context opening.
+- **The push reaches the phones an alarm's does, sealed alike, the URL beside its title** (`docs/specs/alert.md` -> "Push notifications"). **Burrow and worker each accept only an `http:` or `https:` URL within `MAX_PUSH_URL_LENGTH`** (`pushUrl`), so the plaintext stays inside the seal's bound.
+- **Must open the page on a tap of its notification**, on iOS and iPadOS in Safari by way of Pocket's page, Pocket otherwise (`docs/specs/pocket-app.md` -> "Installable web app"). One collapse key serves every pushed page, and a replacement still alerts.
+- A send no phone took stays in the context, saying why; one that reached a phone closes it.
+
+Source of truth: `phoneUrls` in `lib/src/host/remote/phone-url.ts`; `sendUrlPush` in `lib/src/remote/burrow/push-delivery.ts`; `pushUrl` in `remote-lib-common/src/security/push.ts`; `PortLaunchActions` in `lib/src/components/wall/TerminalContextView.tsx`.
 
 ## Dev-Server Chip
 
@@ -178,7 +190,7 @@ A stream is what a launch or `attach` answers for a live browser — agent-brows
 - **Must report a failed first launch once to the Wall**, which applies the Surface's `launchFallback`: `close` the pane, `embed` (a Tool's iframe), or `{ restore }` the params a swap replaced (rationale).
 - **Must send a launch into a named session only once every close of that session this webview sent has been answered**, whatever the transport's order; a Surface's close is sent at once ([Browser Host](#browser-host)).
 
-A pane out of sight ([Resource Policy](#resource-policy)) or unmounted parks after a debounce: its viewer socket closes and the daemon/session stays alive, unstreamed (rationale). **Never park a popped-out pane**: its socket carries the window's page and close. **Never set `AGENT_BROWSER_IDLE_TIMEOUT_MS`** for Dormouse-managed sessions: a daemon exiting when idle defeats alive-while-parked.
+A pane out of sight ([Resource Policy](#resource-policy)) or unmounted parks after a debounce: its viewer socket closes and the daemon/session stays alive, unstreamed (rationale). **Never park a popped-out pane**: its socket carries the window's page and close. **Must give every agent-browser spawn, the host's and `dor`'s, `AGENT_BROWSER_IDLE_TIMEOUT_MS=0` unless its environment sets another** (`agentBrowserSpawnEnv`; rationale): a daemon exiting when idle defeats alive-while-parked.
 
 **Must forward hover and wheel to the page over any screencast pane on screen, selected or not, in either mode, never selecting it or taking focus** (rationale). **Must end the page's hover when the pointer leaves the canvas**, except mid-drag of the canvas's own press (rationale).
 
@@ -333,7 +345,7 @@ Source of truth: `createIframeProxyUrl` and `releaseIframeProxyLease` in `lib/sr
 
 ### Iframe Shim
 
-**Must send only fixed shim message kinds to the app** — `leader`, `pointerdown`, `location`, `open-window`, `theme-request`; `location` always carries `nav`: `push`/`replace`/`traverse`, plus `loaded: true` on its document's load. **Must relay only `leader`, `pointerdown`, and `open-window` from nested documents.** `open-window` intercepts nonempty anchor targets other than `_self`, except links with `download`, plus `window.open`. Theme delivery is `docs/specs/theme.md` → Tool iframe themes; `theme-request` stays in the outer document.
+**Must send only fixed shim message kinds to the app** — `leader`, `pointerdown`, `location`, `open-window`, `theme-request`, `leader-gesture-request`; `location` always carries `nav`: `push`/`replace`/`traverse`, plus `loaded: true` on its document's load. **Must relay only `leader`, `pointerdown`, and `open-window` from nested documents.** `open-window` intercepts nonempty anchor targets other than `_self`, except links with `download`, plus `window.open`. Theme delivery is `docs/specs/theme.md` → Tool iframe themes; `theme-request` stays in the outer document. A shim posts no `leader` until the app's gesture (`docs/specs/layout.md` -> "Mode switching") arrives. **Must take `leader-gesture` only from the parent window, at the app's origin or the shim's own**, as two different listed keys; a document answers, and passes each new gesture down to, its same-origin child frames.
 
 The proxy's redirect page also posts `navigate` ([Iframe External Origins](#iframe-external-origins)), which any proxied document can forge.
 

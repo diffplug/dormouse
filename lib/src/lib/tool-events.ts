@@ -34,6 +34,6 @@ export function recordToolEvents(id: string, events: readonly TerminalProtocolEv
  *  (`docs/specs/dor-tool.md` -> OSC 367). */
 export function applyLiveToolEvents(id: string, events: readonly TerminalProtocolEvent[]): void {
   recordToolEvents(id, events);
-  for (const event of events) if (event.kind === 'toolDehydrate') offerToolDehydrate(id, event.dehydrate.payload);
+  for (const event of events) if (event.kind === 'toolDehydrate') offerToolDehydrate(id, event.dehydrate);
   dispatchToolOpens(id, events);
 }

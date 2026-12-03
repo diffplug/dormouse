@@ -135,11 +135,12 @@ class DorViewer extends DorProgram {
 
   handleInput(data: string): void {
     if (!data.includes("\x03")) return;
-    // Its state as it stops, as the Node viewer writes it on SIGINT.
+    // Its state as it stops, as the Node viewer writes it on SIGINT, or word
+    // that it kept nothing; the error page, like its Node twin, writes none.
     const view = this.token === null ? undefined : this.options.viewers.folderView(this.token);
-    const state = this.reading ? this.reading.position ?? false : view;
+    const state = this.reading ? this.reading.position : view ?? undefined;
     try {
-      if (state !== undefined && state !== null) this.options.adapter.sendOutput(this.options.terminalId, dehydrateSequence(state));
+      if (this.verb !== VIEW_ERROR_ARGV) this.options.adapter.sendOutput(this.options.terminalId, dehydrateSequence(state));
     } catch { /* past the host's bound: restart from args */ }
     this.finish(0);
   }

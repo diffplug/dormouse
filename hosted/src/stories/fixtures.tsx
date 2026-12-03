@@ -61,12 +61,13 @@ type HostedStoryArgs = Partial<HostedPageProps> & { phone?: boolean; light?: boo
 const idle = async () => {};
 const nothing = () => {};
 
-/** Only form editing is local. Fixtures do not emulate authentication, polling,
+/** Only form editing and the plan chosen are local. Fixtures do not emulate authentication, polling,
  * or account mutations; App's DOM tests exercise those production handlers. */
 function HostedStory({ phone, light, ...args }: HostedStoryArgs) {
   const [email, setEmail] = useState(args.email ?? "");
   const [code, setCode] = useState(args.code ?? "");
   const [enterCode, setEnterCode] = useState(args.enterCode ?? false);
+  const [checkoutPlan, choosePlan] = useState(args.checkoutPlan ?? null);
   const turnOffDialog = useRef<HTMLDialogElement>(null);
   return <HostedFrame phone={phone} light={light}><HostedPage
     session={null} enabled={[...providers]} accounts={[]} hostedVoice={null}
@@ -77,6 +78,7 @@ function HostedStory({ phone, light, ...args }: HostedStoryArgs) {
     removeOne={idle} removeKey={idle} submit={(event) => event.preventDefault()}
     sendCode={idle} noteContinued={nothing} social={idle}
     {...args}
+    checkoutPlan={checkoutPlan} choosePlan={choosePlan}
     email={email} code={code} enterCode={enterCode}
     setEmail={setEmail} setCode={setCode} haveCode={() => setEnterCode(true)} turnOffDialog={turnOffDialog}
     changeEmail={() => { setEnterCode(false); setCode(""); }}
