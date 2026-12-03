@@ -744,7 +744,12 @@ export class NoiseHandshake {
     return this.#ephemeral;
   }
 
-  /** The decapsulation key lives until message 2 is read, or the handshake fails. */
+  /**
+   * Best effort, like the module's other key handling: wiped once message 2 is
+   * read or the handshake fails, but a handshake abandoned mid-flight keeps it
+   * until garbage collection. The KEM shared secret, like each X25519 output,
+   * is mixed and left to the collector.
+   */
   #forgetKemDecapsulationKey(): void {
     this.#kemDecapsulationKey?.fill(0);
     this.#kemDecapsulationKey = undefined;

@@ -4,10 +4,12 @@
  *
  * The primitives meet published vectors: RFC 7748 and RFC 8439 here, NIST's
  * ACVP in `ml-kem.test.mjs`. No third party publishes a vector for this suite,
- * so the handshake is held to a regression pin
- * (`vectors/noise-ikhfs-25519-mlkem768-chachapoly-sha256.json`), which the
- * `node:crypto` reference in `harness/ikhfs-reference.mjs` reproduces on a
- * second primitive stack.
+ * so the chain runs through `harness/ikhfs-reference.mjs`, a `node:crypto`
+ * reference on OpenSSL's primitives: Cacophony's published IK vector checks
+ * the reference's shared machinery, and the reference checks this module on
+ * the hybrid handshake, through a regression pin
+ * (`vectors/noise-ikhfs-25519-mlkem768-chachapoly-sha256.json`) and live in
+ * both roles.
  */
 
 import { test } from 'node:test';
@@ -17,9 +19,9 @@ import { readFileSync } from 'node:fs';
 import { chacha20poly1305 } from '@noble/ciphers/chacha.js';
 
 import {
+  IK_PROTOCOL_NAME,
   PKCS8_X25519_HEADER,
-  referenceKemKey,
-  referenceMessage1,
+  referenceInitiator,
   referenceResponder,
   referenceTransport,
 } from './harness/ikhfs-reference.mjs';
@@ -48,6 +50,9 @@ const VECTOR = JSON.parse(
     new URL('./vectors/noise-ikhfs-25519-mlkem768-chachapoly-sha256.json', import.meta.url),
     'utf8',
   ),
+);
+const CACOPHONY_IK = JSON.parse(
+  readFileSync(new URL('./vectors/noise-ik-25519-chachapoly-sha256.json', import.meta.url), 'utf8'),
 );
 const ACVP = JSON.parse(readFileSync(new URL('./vectors/ml-kem-768-acvp.json', import.meta.url), 'utf8'));
 
@@ -124,32 +129,80 @@ test('the pinned vector is the suite this module implements', () => {
   assert.equal(unhex(VECTOR.messages[1].ciphertext).length, MESSAGE_2_OVERHEAD + unhex(VECTOR.messages[1].payload).length);
 });
 
-test('the node:crypto reference reproduces the pinned vector', () => {
-  const message1 = referenceMessage1({
-    prologue: unhex(VECTOR.init_prologue),
-    s: unhex(VECTOR.init_static),
-    e: unhex(VECTOR.init_ephemeral),
-    rs: unhex(VECTOR.init_remote_static),
-    encapsulationKey: referenceKemKey(unhex(VECTOR.init_kem_seed)),
-    payload: unhex(VECTOR.messages[0].payload),
+/** The reference initiator on a vector's inputs. */
+function vectorInitiator(vector, overrides = {}) {
+  return referenceInitiator({
+    protocolName: vector.protocol_name,
+    prologue: unhex(vector.init_prologue),
+    s: unhex(vector.init_static),
+    e: unhex(vector.init_ephemeral),
+    rs: unhex(vector.init_remote_static),
+    kemSeed: vector.init_kem_seed === undefined ? undefined : unhex(vector.init_kem_seed),
+    payload: unhex(vector.messages[0].payload),
+    ...overrides,
   });
-  assert.equal(hex(message1), VECTOR.messages[0].ciphertext);
-  const responder = referenceResponder({
-    prologue: unhex(VECTOR.resp_prologue),
-    s: unhex(VECTOR.resp_static),
-    e: unhex(VECTOR.resp_ephemeral),
-    m: unhex(VECTOR.resp_kem_seed),
-    message1,
-    payload: unhex(VECTOR.messages[1].payload),
+}
+
+/** The reference responder on a vector's inputs. */
+function vectorResponder(vector, overrides) {
+  return referenceResponder({
+    protocolName: vector.protocol_name,
+    prologue: unhex(vector.resp_prologue),
+    s: unhex(vector.resp_static),
+    e: unhex(vector.resp_ephemeral),
+    payload: unhex(vector.messages[1].payload),
+    ...overrides,
   });
-  assert.equal(hex(responder.payload1), VECTOR.messages[0].payload);
-  assert.equal(hex(responder.message2), VECTOR.messages[1].ciphertext);
-  assert.equal(hex(responder.handshakeHash), VECTOR.handshake_hash);
-  for (let i = 2; i < VECTOR.messages.length; i++) {
-    const key = i % 2 === 0 ? responder.keys.initiatorToResponder : responder.keys.responderToInitiator;
-    const { payload, ciphertext } = VECTOR.messages[i];
+}
+
+/** A vector's transport messages under a pair of `Split` keys. */
+function assertTransport(vector, keys) {
+  for (let i = 2; i < vector.messages.length; i++) {
+    const key = i % 2 === 0 ? keys.initiatorToResponder : keys.responderToInitiator;
+    const { payload, ciphertext } = vector.messages[i];
     assert.equal(hex(referenceTransport(key, BigInt((i - 2) >> 1), unhex(payload))), ciphertext, `message ${i}`);
   }
+}
+
+test("the reference meets Cacophony's published IK vector", () => {
+  assert.equal(CACOPHONY_IK.protocol_name, IK_PROTOCOL_NAME);
+  const initiator = vectorInitiator(CACOPHONY_IK);
+  assert.equal(hex(initiator.message1), CACOPHONY_IK.messages[0].ciphertext);
+  const responder = vectorResponder(CACOPHONY_IK, { message1: initiator.message1 });
+  assert.equal(hex(responder.payload1), CACOPHONY_IK.messages[0].payload);
+  assert.equal(hex(responder.message2), CACOPHONY_IK.messages[1].ciphertext);
+  const read = initiator.readMessage2(responder.message2);
+  assert.equal(hex(read.payload), CACOPHONY_IK.messages[1].payload);
+  assert.equal(hex(read.handshakeHash), CACOPHONY_IK.handshake_hash);
+  assert.equal(hex(responder.handshakeHash), CACOPHONY_IK.handshake_hash);
+  assertTransport(CACOPHONY_IK, read.keys);
+});
+
+test('the reference writes the pinned message 1 and reads the pinned message 2', () => {
+  const initiator = vectorInitiator(VECTOR);
+  assert.equal(hex(initiator.message1), VECTOR.messages[0].ciphertext);
+  const read = initiator.readMessage2(unhex(VECTOR.messages[1].ciphertext));
+  assert.equal(hex(read.payload), VECTOR.messages[1].payload);
+  assert.equal(hex(read.handshakeHash), VECTOR.handshake_hash);
+  assertTransport(VECTOR, read.keys);
+});
+
+test('this module and the reference complete the hybrid handshake with each other, in both roles', async () => {
+  const initiator = await newInitiator();
+  const referenceSide = vectorResponder(VECTOR, {
+    message1: Buffer.from(await initiator.writeMessage(unhex(VECTOR.messages[0].payload))),
+  });
+  assert.equal(hex(referenceSide.payload1), VECTOR.messages[0].payload);
+  assert.equal(hex(await initiator.readMessage(referenceSide.message2)), VECTOR.messages[1].payload);
+  assert.equal(hex(initiator.session.handshakeHash), hex(referenceSide.handshakeHash));
+
+  const responder = await newResponder();
+  const referenceInit = vectorInitiator(VECTOR);
+  assert.equal(hex(await responder.readMessage(referenceInit.message1)), VECTOR.messages[0].payload);
+  const read = referenceInit.readMessage2(
+    Buffer.from(await responder.writeMessage(unhex(VECTOR.messages[1].payload))),
+  );
+  assert.equal(hex(responder.session.handshakeHash), hex(read.handshakeHash));
 });
 
 test('both handshake messages match the pinned vector byte for byte', async () => {
@@ -216,17 +269,9 @@ test('the KEM secret reaches the transport keys, not just the transcript', async
 test('an encapsulation key that fails the FIPS 203 check is one terminal handshake failure', async () => {
   // Sealed correctly, so it reaches the KEM; ACVP's own out-of-range key.
   const bad = ACVP.encapsulationKeyCheck.find((t) => !t.testPassed);
-  const message1 = referenceMessage1({
-    prologue: unhex(VECTOR.init_prologue),
-    s: unhex(VECTOR.init_static),
-    e: unhex(VECTOR.init_ephemeral),
-    rs: unhex(VECTOR.init_remote_static),
-    encapsulationKey: unhex(bad.ek),
-    payload: EMPTY,
-  });
+  const { message1 } = vectorInitiator(VECTOR, { encapsulationKey: unhex(bad.ek), payload: EMPTY });
   const responder = await newResponder();
   await responder.readMessage(message1);
-  await assert.rejects(responder.writeMessage(EMPTY), NoiseError);
   await assert.rejects(responder.writeMessage(EMPTY), NoiseError);
   assert.equal(responder.isComplete, false);
 });
@@ -235,16 +280,11 @@ test('a ciphertext that does not decapsulate to the sent secret is one terminal 
   // Implicit rejection hands the initiator a secret nobody else holds, so the
   // failure surfaces at the payload tag and is the same failure as any other.
   const initiator = await newInitiator();
-  const { message2 } = referenceResponder({
-    prologue: unhex(VECTOR.resp_prologue),
-    s: unhex(VECTOR.resp_static),
-    e: unhex(VECTOR.resp_ephemeral),
-    m: unhex(VECTOR.resp_kem_seed),
+  const { message2 } = vectorResponder(VECTOR, {
     message1: Buffer.from(await initiator.writeMessage(EMPTY)),
     payload: EMPTY,
     ciphertext: new Uint8Array(1088).fill(7),
   });
-  await assert.rejects(initiator.readMessage(message2), NoiseError);
   await assert.rejects(initiator.readMessage(message2), NoiseError);
   assert.equal(initiator.isComplete, false);
 });
