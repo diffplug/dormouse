@@ -228,7 +228,7 @@ The relay Worker serves the self-host Relay's HTTP API to many accounts: the pat
 | `POST /api/reauth/begin`, `/finish` | Only the session's account's credentials and nonces |
 | `GET /api/burrows` | The session's account's Burrows, each `online` while it holds a live socket in the account's `RelayRoom` ("Relay sockets") |
 | `POST /api/burrow/setup-token` | 401 for a removed Burrow, 403 `NOT_ENTITLED_ERROR` for an owner not entitled |
-| `POST /api/burrow/passkeys/removed` | As `setup-token`; held means by the token's owner with the asked key, so another account's passkey reads as removed |
+| `POST /api/burrow/passkeys/removed` | As `setup-token`; held means by the token's owner with the asked key, so another account's passkey reads as removed. The `{ credentialIds }` v2.0.0 and v2.1.0 send is answered by id alone (Desktop compatibility) |
 | `POST /api/burrow/enroll` | Always 401 `UNAUTHORIZED_ERROR`: Hosted has no setup password; a Burrow enrolls by device code ("Burrow enrollment") |
 | `GET /api/push/config` | The VAPID public key, or `null` when push is off ("Push") |
 | `POST /api/push/subscribe` | 404 for a Burrow not the session's account's; 400 `endpoint must be a known push service` off the allowlist ("Push") |

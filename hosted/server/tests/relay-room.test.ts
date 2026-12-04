@@ -733,6 +733,11 @@ test("the answer names the asked ids the Burrow's own account does not hold with
   const reconnected = await owner.driver.reconnectBurrow(burrowToken);
   expect((await ask(query([held, stays]))).json).toEqual({ removed: [held] });
   expect(await reconnected.quiet(150)).toBe(true);
+  // A desktop that asks by id alone, as v2.0.0 and v2.1.0 do, is answered by id alone.
+  const legacy = (credentialIds: unknown) =>
+    call(API_ROUTES.burrowPasskeysRemoved, { bearer: burrowToken, body: { credentialIds } });
+  expect((await legacy([held, stays, held])).json).toEqual({ removed: [held] });
+  expect((await legacy([1])).status).toBe(400);
 
   // Refusals revoke nothing on the Burrow, whose only reading of them is failure.
   expect((await ask("not-a-list")).status).toBe(400);
