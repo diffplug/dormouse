@@ -928,6 +928,15 @@ describe('BurrowRuntime end-to-end ceremonies', () => {
     expect(sessions).toHaveLength(0);
   });
 
+  it('offers an IK session no window, so it cannot tell whether a seeded phone has one open', async () => {
+    makeBurrow();
+    const { clientStatic } = await pairedClient();
+    const ik = await openConnection('c1', clientStatic, testRoutingId(), { ik: true });
+    expect(ik.offer).toBe('none');
+    // The window pairing opened is still there for the phone itself.
+    expect(await rideWindow('c2', clientStatic)).toMatchObject({ offer: PRESENCE_WINDOW, outcome: success });
+  });
+
   it('answers an unknown static in the PSK suite with a message 2 that never authenticates, and allocates nothing', async () => {
     makeBurrow();
     const connectionId = testRoutingId();

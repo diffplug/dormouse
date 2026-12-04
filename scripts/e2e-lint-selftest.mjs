@@ -452,18 +452,43 @@ for (const name of [
   );
 }
 
-// A pairing responder that takes IK, the connection list given where the
-// pairing one belongs, and a list passed by name are each not one of the two.
+// A list that takes IK alone, one with a third suite, and a spread are each
+// not one of the two.
 for (const violation of [
   '\nconst __selftest = { suites: [NOISE_IK_PROTOCOL_NAME] };\n',
   '\nconst __selftest = { suites: [NOISE_IKHFS_PSK2_PROTOCOL_NAME, NOISE_IK_PROTOCOL_NAME, NOISE_IKHFS_PROTOCOL_NAME] };\n',
-  '\nconst __selftest = { suites: ACCEPTED };\n',
+  '\nconst __selftest = { suites: [...ACCEPTED] };\n',
 ]) {
   selftest.withAppended(
     'lib/src/remote/burrow/burrow-runtime.ts',
     violation,
     `a responder list ${violation.trim()} stays green`,
   );
+}
+
+// The pairing responder in `BurrowRuntime` itself: given the connection list,
+// or its own list moved into a name, passed by name or as the shorthand. The
+// last two keep every count but the hybrid one, so each must be reported by
+// the rule that reads the key, not only by the count.
+const RUNTIME = 'lib/src/remote/burrow/burrow-runtime.ts';
+const HYBRID = 'suites: [NOISE_IKHFS_PROTOCOL_NAME],';
+const runtime = readFileSync(join(repoRoot, RUNTIME), 'utf8');
+if (runtime.split(HYBRID).length !== 2) {
+  selftest.weak.push(`the pairing responder's ${HYBRID} is not in ${RUNTIME} exactly once — its cases prove nothing`);
+} else {
+  selftest.withMutation(
+    RUNTIME,
+    (path) => writeFileSync(path, runtime.replace(HYBRID, 'suites: [NOISE_IKHFS_PSK2_PROTOCOL_NAME, NOISE_IK_PROTOCOL_NAME],')),
+    'the pairing responder given the connection list stays green',
+  );
+  for (const [key, what] of [['suites: ACCEPTED,', 'a list passed by name'], ['suites,', 'the shorthand']]) {
+    selftest.withMutationReporting(
+      RUNTIME,
+      (path) => writeFileSync(path, `const ACCEPTED = [NOISE_IKHFS_PROTOCOL_NAME];\nconst suites = ACCEPTED;\n${runtime.replace(HYBRID, key)}`),
+      'Every responder’s suites are one of the two lists',
+      `the pairing responder's suites as ${what} stays green`,
+    );
+  }
 }
 
 // The pairing secret by its derived names too, in the Hosted relay Worker.

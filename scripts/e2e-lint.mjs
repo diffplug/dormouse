@@ -69,14 +69,14 @@ const NOISE_PROTOCOL_NAMES = [
   'Noise_IKhfs+psk2_25519+MLKEM768_ChaChaPoly_SHA256',
 ];
 
-/**
- * The two lists a responder may accept, as they are spelled at its call: the
- * connection responder's, and the pairing and one-time responders'.
- */
-const RESPONDER_SUITES = [
-  'suites: [NOISE_IKHFS_PSK2_PROTOCOL_NAME, NOISE_IK_PROTOCOL_NAME],',
-  'suites: [NOISE_IKHFS_PROTOCOL_NAME],',
-];
+/** The connection responder's suites, as spelled at its call in `BurrowRuntime`. */
+const CONNECTION_SUITES = 'suites: [NOISE_IKHFS_PSK2_PROTOCOL_NAME, NOISE_IK_PROTOCOL_NAME],';
+
+/** The pairing and one-time responders' suites, as spelled at their calls. */
+const HYBRID_SUITES = 'suites: [NOISE_IKHFS_PROTOCOL_NAME],';
+
+/** A literal as a global pattern. */
+const literal = (text) => new RegExp(text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'g');
 
 /** The spec whose "Remote Control" lines the rules below pin, unless a rule names its own. */
 export const SECURITY_SPEC = 'docs/specs/security-remote.md';
@@ -426,15 +426,40 @@ export const RULES = [
     violation: '\nconst __selftest = () => createNoiseResponder({});\n',
   },
   {
-    rule: 'A responder accepts IK only beside the pairing secret’s suite',
+    rule: 'The connection responder alone accepts IK, beside the pairing secret’s suite',
+    security: 'Each responder is told the suites it accepts',
+    kind: 'exactly',
+    files: [BURROW_RUNTIME],
+    pattern: literal(CONNECTION_SUITES),
+    count: 1,
+    violationFile: BURROW_RUNTIME,
+    violation: `\nconst __selftest = { ${CONNECTION_SUITES} };\n`,
+  },
+  {
+    rule: 'The pairing and one-time responders accept the hybrid suite alone',
+    security: 'Each responder is told the suites it accepts',
+    kind: 'exactly',
+    trees: SOURCE_TREES,
+    pattern: literal(HYBRID_SUITES),
+    count: 2,
+    violationFile: ONE_TIME_RUNTIME,
+    violation: `\nconst __selftest = { ${HYBRID_SUITES} };\n`,
+  },
+  {
+    rule: 'Every responder’s suites are one of the two lists, written at its call',
     security: 'Each responder is told the suites it accepts',
     kind: 'forbid',
     trees: SOURCE_TREES,
-    // To the end of its line, so a suite added inside either list, or a list
-    // built elsewhere and passed by name, is not one of the two.
-    pattern: /\bsuites[ \t]*:[^\n]*/g,
-    allow: (match, file) => file === 'remote-lib-common/src/security/noise.ts' || RESPONDER_SUITES.includes(match),
-    violationFile: 'lib/src/remote/burrow/one-time-runtime.ts',
+    // Every `suites` key: to the end of its line after a colon, so a suite
+    // added inside a list or a list passed by name is not one of the two; and
+    // the shorthand or a spread, which name a list built elsewhere. The
+    // connection list counts only where its count above is kept.
+    pattern: /\bsuites\b[ \t]*(?::[^\n]*|[,}\n])/g,
+    allow: (match, file) =>
+      file === 'remote-lib-common/src/security/noise.ts' ||
+      match === HYBRID_SUITES ||
+      (match === CONNECTION_SUITES && file === BURROW_RUNTIME),
+    violationFile: ONE_TIME_RUNTIME,
     violation: '\nconst __selftest = { suites: [NOISE_IKHFS_PROTOCOL_NAME, NOISE_IK_PROTOCOL_NAME] };\n',
   },
   {

@@ -1776,7 +1776,10 @@ export class BurrowRuntime {
           'none',
         );
         const answer = await handshake.writeMessage(decoy, await connectionPsk(null));
-        if (this.#epoch === epoch) this.#sendE2e(frame.clientId, 'connection', frame.id, 'response', answer);
+        if (this.#epoch !== epoch) return;
+        // As a real answer does: one connection per relay client.
+        this.#disposeConnection(frame.clientId);
+        this.#sendE2e(frame.clientId, 'connection', frame.id, 'response', answer);
         return;
       }
       pairingSecret = held?.pairingSecret ?? null;
@@ -1784,7 +1787,9 @@ export class BurrowRuntime {
       // `init` would let a relay grow the issuer with frames that never
       // authenticated at all.
       ({ challenge, expiresAt } = this.#challenges.issue());
-      offer = this.#openWindow(clientStaticPublicKey);
+      // No IK session authorizes here, so it is offered no window: an offer
+      // would tell a holder of a seeded phone's static whether one is open.
+      offer = keyed ? this.#openWindow(clientStaticPublicKey) : null;
       const message2Payload = encodeConnectionMessage2(
         fromBase64Url(challenge),
         offer ? PRESENCE_WINDOW : 'none',
