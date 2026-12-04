@@ -95,7 +95,7 @@ Source of truth: `applyShellIntegration` in `standalone/sidecar/pty-core.js`; th
 
 **Must sign every boundary and command line the shipped scripts emit**, but `P ; Cwd=`, with a trailing `;<nonce>`: a fresh one the host draws per PTY spawn, which pty-core passes as `DORMOUSE_SHELL_NONCE` only to a shell it injects, dropping any inherited one.
 
-- **The scripts must move the nonce out of the environment before any user file runs**, so no command inherits it.
+- **The scripts must move the nonce out of the environment before any user file runs, and out of an exported `PS1`**, so no command inherits it.
 - **Once a PTY's owner parse has read one correctly signed boundary, it must ignore every other `OSC 633` boundary or command line and every `OSC 133` boundary for the rest of that PTY generation.** Until then it reads unsigned ones, so a shell Dormouse does not inject still reports (rationale).
 - **A replay sent with its PTY's nonce must be read signed from its first byte**; the host sends it once that PTY's owner parse has signed (rationale).
 - **Never sign a reported directory**: it is display and split inheritance only, never where a Tool or a restarted command runs (`docs/specs/dor-tool.md` -> "Persistence and hosts", `docs/specs/dor-cli.md` -> "Host Plumbing"; rationale).

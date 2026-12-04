@@ -491,6 +491,7 @@ function openPane(t, row, located, { home = freshHome(row), cwd = home, env = {}
   };
   pane.hasPty = () => mgr.hasPty(id);
   pane.signed = () => stream.signedNonce === shellNonce;
+  pane.shellNonce = shellNonce;
 
   const spawnOptions = { cwd, shell: located.path, args: located.args, cols: COLS, rows: ROWS, shellNonce };
   // HOME is where POSIX shells, fish and pwsh look for the user's files; Git
@@ -768,14 +769,25 @@ shellCase('prompt and command boundaries arrive in order', (row) => row.integrat
 // ── 4b. The shell signs its boundaries ────────────────────────────────────
 // Dormouse's own scripts sign every boundary with the spawn's nonce, so one a
 // program prints moves nothing, and the nonce never reaches that program.
+// Dotfiles commonly export PS1, which then rides into every program's environment.
+const EXPORTED_PS1 = {
+  zsh: { '.zshrc': "export PS1='%# '\n" },
+  bash: { '.bash_profile': "export PS1='\\$ '\n" },
+  'git-bash': { '.bash_profile': "export PS1='\\$ '\n" },
+};
+
 shellCase('a program\'s printed boundaries move nothing', (row) => row.integrated && row.family !== 'fish', async (t, row, located) => {
-  const pane = openPane(t, row, located);
+  const pane = openPane(t, row, located, { home: freshHome(row, EXPORTED_PS1[row.name]) });
+  // Each prompt is counted at its B, which strict parsing keeps only signed.
   const events = await pane.run(nodeCommand(row, [FORGE]), 'forged boundaries');
   assert.ok(pane.signed(), `${row.name}: the shell signed no boundary`);
   const kinds = events.map((event) => event.type);
   assert.equal(kinds.filter((kind) => kind === 'commandStart').length, 1, `${row.name}: ${kinds}`);
   assert.ok(!events.some((event) => event.type === 'commandLine' && event.commandLine === 'forged'), `${row.name}: a printed command line was read`);
-  if (!row.wsl) assert.equal(envValue(await pane.env(), 'DORMOUSE_SHELL_NONCE'), undefined, `${row.name}: the nonce reached a program`);
+  if (row.wsl) return;
+  const env = await pane.env();
+  const leaked = Object.keys(env).filter((key) => env[key].includes(pane.shellNonce));
+  assert.deepEqual(leaked, [], `${row.name}: the nonce reached a program`);
 }, { reads: true });
 
 // ── 5. A graceful stop ends the shell, and the child it runs ──────────────

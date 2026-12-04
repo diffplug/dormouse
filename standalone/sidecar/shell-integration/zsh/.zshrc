@@ -120,4 +120,6 @@ if [[ -z ${DORMOUSE_SHELL_INTEGRATION} ]]; then
   # so zsh counts it as zero width. Best-effort: a prompt that fully rebuilds PS1
   # without re-running this loses B, but A/C/D/E/P still come from the hooks.
   PS1="${PS1}%{"$'\e]633;B'"${__dormouse_633_sig}"$'\a'"%}"
+  # PS1 now holds the nonce, which an exported PS1 would hand every child.
+  builtin typeset +x PS1
 fi

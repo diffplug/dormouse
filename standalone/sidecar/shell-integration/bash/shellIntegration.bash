@@ -203,5 +203,6 @@ else
 fi
 # Prompt-end / input-start (B) at the tail of PS1, wrapped in \[ \] so bash counts
 # it as zero width. Best-effort: a prompt rebuilt every render loses B, but
-# A/C/D/E/P still come from the hooks.
-PS1="${PS1}\[\033]633;B${__dormouse_633_sig}\007\]"
+# A/C/D/E/P still come from the hooks. The signature stays a variable name,
+# expanded at each prompt (`promptvars`), so an exported PS1 carries no nonce.
+PS1="${PS1}\[\033]633;B\${__dormouse_633_sig}\007\]"
