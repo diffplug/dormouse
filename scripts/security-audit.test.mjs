@@ -1479,20 +1479,74 @@ test('the transcript artifact uploads ciphertext only', () => {
   assert.match(stepText('Encrypt the audit transcript'), /^        id: encrypt$/m);
 });
 
-/** A fake `age` that marks its output and copies stdin, or fails half-way through when `AGE_FAIL` is set. */
+/** The one recipient line a post-quantum (ML-KEM-768 + X25519) `age` recipients file holds. */
+const PQ_RECIPIENT = /^age1pq1[02-9ac-hj-np-z]+$/;
+const recipientLines = (text) => text.split('\n').filter((line) => line && !line.startsWith('#'));
+
+/**
+ * A fake `age`, where `Install age` puts the real one, that marks its output
+ * and copies stdin, or fails half-way through when `AGE_FAIL` is set. It
+ * refuses a recipients file holding anything but one post-quantum recipient.
+ */
 function stubAge(dir) {
-  stub(dir, 'age', `
+  mkdirSync(join(dir, 'age'));
+  writeFileSync(join(dir, 'age', 'age'), `#!${process.execPath}
     const fs = require('node:fs');
     const args = process.argv.slice(2);
-    const recipients = args[args.indexOf('-R') + 1];
-    if (!fs.readFileSync(recipients, 'utf8').includes('age15aqsn6kx3eckj70cxf4l8072fefzd6sskzk9akvfp6m9fcwrsgsqs6valr')) process.exit(3);
+    const lines = fs.readFileSync(args[args.indexOf('-R') + 1], 'utf8').split('\\n').filter((l) => l && !l.startsWith('#'));
+    if (lines.length !== 1 || !${PQ_RECIPIENT}.test(lines[0])) process.exit(3);
     const out = args[args.indexOf('-o') + 1];
     fs.writeFileSync(out, 'age-encryption.org/v1\\n');
     if (process.env.AGE_FAIL) process.exit(1);
     fs.appendFileSync(out, fs.readFileSync(0));
-  `);
-  stub(dir, 'sudo', 'process.exit(0);');
+  `, { mode: 0o755 });
+  // No step needs root: an `apt-get` behind `sudo` fails here.
+  stub(dir, 'sudo', 'process.exit(1);');
 }
+
+// The transcripts go to one post-quantum recipient, encrypted by the `age`
+// each job installs right before: a release new enough to read it (1.3), the
+// same in both jobs, and run from where it was installed, never from `PATH`.
+test('each transcript is encrypted by the pinned age, to one post-quantum recipient', () => {
+  const lines = recipientLines(readFileSync(join(repo, '.github/audit/transcript-recipient.txt'), 'utf8'));
+  assert.equal(lines.length, 1);
+  assert.match(lines[0], PQ_RECIPIENT);
+  const installs = [...workflow.matchAll(/^ {6}- name: Install age\n[\s\S]*?\n(?= {6}- name: (.+)\n)/gm)];
+  assert.deepEqual(installs.map((m) => m[1]), ['Encrypt the audit transcript', 'Encrypt the canary transcript']);
+  assert.equal(installs[0][0], installs[1][0]);
+  assert.match(installs[0][0], /^ {8}if: always\(\)$/m);
+  const [major, minor] = installs[0][0].match(/^ {10}AGE_VERSION: (\d+)\.(\d+)\.\d+$/m).slice(1).map(Number);
+  assert.ok(major > 1 || minor >= 3, `age ${major}.${minor} cannot encrypt to a post-quantum recipient`);
+  for (const step of ['Encrypt the audit transcript', 'Encrypt the canary transcript']) {
+    const block = runBlock(step);
+    assert.match(block, /^ *"\$RUNNER_TEMP\/age\/age" -R \.github\/audit\/transcript-recipient\.txt -o /m, step);
+    assert.doesNotMatch(block, /apt-get|(?:^|[|;&])\s*age\s/m, step);
+  }
+});
+
+// An archive that fails its hash installs nothing, and the encryption then
+// fails rather than reaching for another `age`.
+test('an age archive that fails its hash installs nothing, and nothing is uploaded', (t) => {
+  const { dir, env } = fixture(t);
+  // A well-formed archive holding an `age` that would encrypt anything.
+  const forged = join(dir, 'forged');
+  mkdirSync(join(forged, 'age'), { recursive: true });
+  writeFileSync(join(forged, 'age', 'age'), '#!/bin/sh\ncat\n', { mode: 0o755 });
+  stub(dir, 'curl', `
+    const args = process.argv.slice(2);
+    require('node:child_process').execFileSync('tar', ['-czf', args[args.indexOf('-o') + 1], '-C', ${JSON.stringify(forged)}, 'age/age']);
+  `);
+  const pin = Object.fromEntries([...stepText('Install age').matchAll(/^ {10}(AGE_\w+): (\S+)$/gm)].map((m) => [m[1], m[2]]));
+  assert.deepEqual(Object.keys(pin), ['AGE_VERSION', 'AGE_SHA256']);
+  const install = spawnSync('bash', ['-c', runBlock('Install age')], { cwd: dir, env: { ...env, ...pin }, encoding: 'utf8' });
+  assert.match(install.stderr, /checksum did NOT match/);
+  assert.notEqual(install.status, 0);
+  assert.ok(!existsSync(join(dir, 'age', 'age')));
+  for (const sink of archivedSinks) writeFileSync(join(dir, sink), `plaintext of ${sink}`);
+  const encrypt = spawnSync('bash', ['-c', runBlock('Encrypt the audit transcript')], { cwd: dir, env, encoding: 'utf8' });
+  assert.notEqual(encrypt.status, 0);
+  assert.deepEqual(readdirSync(dir).filter((f) => f.startsWith('audit-transcript')), []);
+});
 
 test('the transcript is archived as age ciphertext holding every sink', (t) => {
   const { dir, env } = fixture(t);

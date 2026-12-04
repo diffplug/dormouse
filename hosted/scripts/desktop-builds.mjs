@@ -2,9 +2,10 @@
 // `server/tests/desktop-compat.gate.ts`: every `vX.Y.Z` tag from the floor in
 // `desktop-compat.json` through the newest. Each tag's source is read out of
 // git, never this checkout's, and bundled with this checkout's third-party
-// packages: the wire is ours, theirs is not.
+// packages: the wire is ours, theirs is not. This checkout's own service is
+// built beside them as `current`, the desktop the next release ships.
 //
-//   node scripts/desktop-builds.mjs   → .wrangler/desktop-compat/<tag>.mjs + releases.json
+//   node scripts/desktop-builds.mjs   → .wrangler/desktop-compat/<tag>.mjs, current.mjs, releases.json
 
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
@@ -67,6 +68,9 @@ const NODE_PATHS = [...new Set(Object.values(WORKSPACE_SOURCES).map((dir) => pat
   path.join(root, dir, "node_modules"),
 );
 
+/** The build of this checkout's own service, beside the tags. */
+export const CURRENT = "current";
+
 /** Extract `tag`'s workspace sources, then bundle its service. */
 function buildRelease(tag) {
   const tree = path.join(OUT, "src", tag);
@@ -76,18 +80,24 @@ function buildRelease(tag) {
   // under it, so its packages alias to empty directories. The Burrow service
   // imports none of them; one that did would fail to resolve, not build stale.
   extract(tag, Object.values(WORKSPACE_SOURCES), tree);
-  const entry = path.join(tree, "desktop-compat-entry.ts");
+  return bundleService(tag, tree);
+}
+
+/** Bundle the service whose workspace sources sit under `tree`, as `OUT/<name>.mjs`. */
+function bundleService(name, tree) {
+  const entry = path.join(OUT, "src", `${name}-entry.ts`);
+  mkdirSync(path.dirname(entry), { recursive: true });
   writeFileSync(
     entry,
     [
-      'export { BurrowService } from "./lib/src/host/remote/service";',
-      'export { FileBurrowStateStore } from "./lib/src/host/remote/burrow-state-store";',
+      `export { BurrowService } from ${JSON.stringify(path.join(tree, "lib/src/host/remote/service"))};`,
+      `export { FileBurrowStateStore } from ${JSON.stringify(path.join(tree, "lib/src/host/remote/burrow-state-store"))};`,
       "",
     ].join("\n"),
   );
   return build({
     entryPoints: [entry],
-    outfile: path.join(OUT, `${tag}.mjs`),
+    outfile: path.join(OUT, `${name}.mjs`),
     bundle: true,
     platform: "node",
     format: "esm",
@@ -110,7 +120,7 @@ async function buildSupportedReleases() {
     throw new Error(`no ${floor} tag here: fetch tags (actions/checkout fetch-depth: 0) before the gate`);
   mkdirSync(OUT, { recursive: true });
   // Extraction is synchronous; the bundles build concurrently.
-  await Promise.all(releases.map(buildRelease));
+  await Promise.all([...releases.map(buildRelease), bundleService(CURRENT, root)]);
   writeFileSync(path.join(OUT, "releases.json"), JSON.stringify(releases));
   return releases;
 }

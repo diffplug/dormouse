@@ -58,11 +58,15 @@ import { fileURLToPath } from 'node:url';
 import { readRepoFile, repoRoot, SOURCE_EXT, trackedFiles } from './lint-kit.mjs';
 
 /**
- * The one suite. Spelled here rather than imported, because importing the
- * constant from the module under test would make the rule self-satisfying:
- * renaming the suite would rename the expectation with it.
+ * The two suites, until the IK sunset removes the first. Spelled here rather
+ * than imported, because importing the constants from the module under test
+ * would make the rule self-satisfying: renaming a suite would rename the
+ * expectation with it.
  */
-const NOISE_PROTOCOL_NAME = 'Noise_IK_25519_ChaChaPoly_SHA256';
+const NOISE_PROTOCOL_NAMES = [
+  'Noise_IK_25519_ChaChaPoly_SHA256',
+  'Noise_IKhfs_25519+MLKEM768_ChaChaPoly_SHA256',
+];
 
 /** The spec whose "Remote Control" lines the rules below pin, unless a rule names its own. */
 export const SECURITY_SPEC = 'docs/specs/security-remote.md';
@@ -79,6 +83,7 @@ export const HOSTED_SECURITY_SPEC = 'docs/specs/security-hosted.md';
  */
 const E2E_MODULES = [
   'remote-lib-common/src/security/noise.ts',
+  'remote-lib-common/src/security/ml-kem.ts',
   'remote-lib-common/src/security/noise-transport.ts',
   'remote-lib-common/src/security/push-seal.ts',
   'remote-lib-common/src/security/e2e-ceremony.ts',
@@ -270,7 +275,7 @@ const ROUTING_TREES = ['relay/src/', 'hosted/server/'];
 /**
  * The one ICE server URL shipped source may spell, and the one file that may
  * spell it, as `docs/specs/security-remote.md` -> "Direct path" names them.
- * Spelled here rather than imported, for the reason {@link NOISE_PROTOCOL_NAME}
+ * Spelled here rather than imported, for the reason {@link NOISE_PROTOCOL_NAMES}
  * is: importing the constant would let a change to it change the expectation.
  */
 const CLOUDFLARE_STUN_URL = 'stun:stun.cloudflare.com:3478';
@@ -330,19 +335,20 @@ function importOf(packages) {
  */
 export const RULES = [
   {
-    rule: 'One Noise suite — no protocol name but the one',
-    security: 'There is exactly one channel and no other path',
+    rule: 'Two Noise suites until the IK sunset — no protocol name but those two',
+    security: 'There is exactly one channel, in two suites until the IK sunset, and no other path',
     kind: 'forbid',
     trees: SOURCE_TREES,
-    // Every Noise protocol name, in the wire spelling. The allow-list is the
-    // single suite; anything else is a second protocol, whatever it is called.
-    pattern: /\bNoise_[A-Za-z0-9]+(?:_[A-Za-z0-9]+)*/g,
-    allow: (match) => match === NOISE_PROTOCOL_NAME,
+    // Every Noise protocol name, in the wire spelling: `_` between sections,
+    // `+` inside one (a hybrid's DH name and KEM name). The allow-list is the
+    // two suites; anything else is a third protocol, whatever it is called.
+    pattern: /\bNoise_[A-Za-z0-9]+(?:[_+][A-Za-z0-9]+)*/g,
+    allow: (match) => NOISE_PROTOCOL_NAMES.includes(match),
     violationFile: 'remote-lib-common/src/security/noise.ts',
     violation: "\nconst __selftest = 'Noise_XX_25519_AESGCM_SHA256';\n",
   },
   {
-    rule: 'No generic pattern, suite, or protocol-name option on the handshake API',
+    rule: 'No generic pattern, cipher, or protocol-name option on the handshake API',
     security: 'no negotiation, no cipher or pattern selector',
     kind: 'forbid',
     files: NOISE_MODULES,
@@ -351,9 +357,49 @@ export const RULES = [
     // which breaks the anchor. `(` and `<` are in the class because a selector
     // does not have to arrive as a member — `deriveKey(pattern: string, …)` is
     // the same rule broken, and anchoring only on `{,;` left it invisible.
-    pattern: /(?:^|[{,;(<])[ \t]*(?:readonly[ \t]+)?(?:pattern|suite|cipherSuite|protocolName|dhFunction|hashFunction)[ \t]*\??[ \t]*:/gm,
+    // `suite` is the next rule's, which allows the one test hook.
+    pattern: /(?:^|[{,;(<])[ \t]*(?:readonly[ \t]+)?(?:pattern|cipherSuite|protocolName|dhFunction|hashFunction)[ \t]*\??[ \t]*:/gm,
     violationFile: 'remote-lib-common/src/security/noise.ts',
     violation: '\nexport interface SelftestOptions {\n  readonly pattern: string;\n}\n',
+  },
+  {
+    rule: 'Exactly one `suite` option on the handshake API',
+    security: "the Client's suite, chosen at one site",
+    kind: 'exactly',
+    files: NOISE_MODULES,
+    // The same member, key, parameter, or type-argument shape as the rule
+    // above, for the one name it leaves out.
+    pattern: /(?:^|[{,;(<])[ \t]*(?:readonly[ \t]+)?suite[ \t]*\??[ \t]*:/gm,
+    count: 1,
+    // In `noise.ts`, which the next rule allows, so only this count catches it.
+    violationFile: 'remote-lib-common/src/security/noise.ts',
+    violation: '\nexport function selftest(suite: string) {}\n',
+  },
+  {
+    rule: "The Client's Noise suite is chosen at exactly one site",
+    security: "the Client's suite, chosen at one site",
+    kind: 'exactly',
+    trees: SOURCE_TREES,
+    // As a key or a shorthand property, outside `noise.ts`, whose declaration
+    // the previous rule counts: `createClientHandshake`, and nowhere else.
+    pattern: /\bsuite[ \t]*\??[ \t]*:|[{,][ \t]*suite[ \t]*(?=[,}])/g,
+    allow: (_match, file) => file === 'remote-lib-common/src/security/noise.ts',
+    count: 1,
+    violationFile: 'lib/src/remote/client/pocket-client.ts',
+    violation: "\nconst __selftest = { suite: 'Noise_IKhfs_25519+MLKEM768_ChaChaPoly_SHA256' };\n",
+  },
+  {
+    rule: 'Exactly one production initiator — the selection site',
+    security: "the Client's suite, chosen at one site",
+    kind: 'exactly',
+    trees: SOURCE_TREES,
+    // An initiator built anywhere else would send the default suite, whatever
+    // the Burrow said. The definition in `noise.ts` is not a call.
+    pattern: /\bcreateNoiseInitiator[ \t]*\(/g,
+    allow: (_match, file) => file === 'remote-lib-common/src/security/noise.ts',
+    count: 1,
+    violationFile: 'lib/src/remote/client/one-time-client.ts',
+    violation: '\nconst __selftest = () => createNoiseInitiator({});\n',
   },
   {
     rule: 'No second AEAD outside Pocket at-rest key wrapping',
@@ -392,7 +438,7 @@ export const RULES = [
     // Anchored on the module specifier, not the package name, so the module
     // header may go on explaining why `@noble/ciphers` is the one exception.
     pattern: importOf(
-      '@noble\\/curves|@noble\\/hashes|@noble\\/ed25519|@noble\\/secp256k1|tweetnacl|libsodium|libsodium-wrappers|sodium-native|elliptic|js-nacl|micro-ed25519',
+      '@noble\\/curves|@noble\\/hashes|@noble\\/post-quantum|@noble\\/ed25519|@noble\\/secp256k1|tweetnacl|libsodium|libsodium-wrappers|sodium-native|elliptic|js-nacl|micro-ed25519',
     ),
     violationFile: 'remote-lib-common/src/security/noise.ts',
     violation: "\nimport { x25519 } from '@noble/curves/ed25519.js';\n",
@@ -406,6 +452,18 @@ export const RULES = [
     count: 2,
     violationFile: 'remote-lib-common/src/security/push-seal.ts',
     violation: "\nimport { xchacha20poly1305 } from '@noble/ciphers/chacha.js';\n",
+  },
+  {
+    rule: 'Exactly one ML-KEM import — the pinned `mlkem` binding and nothing else',
+    security: 'ML-KEM-768 from an exactly-pinned `mlkem` imported only by',
+    kind: 'exactly',
+    trees: SOURCE_TREES,
+    // The pinned package under every name it ships as. (`@noble/post-quantum`,
+    // which brings `@noble/curves`, is in the curve ban above.)
+    pattern: importOf('mlkem|@dajiaji\\/mlkem|crystals-kyber-js'),
+    count: 1,
+    violationFile: 'remote-lib-common/src/security/noise.ts',
+    violation: "\nimport { createMlKem1024 } from 'mlkem';\n",
   },
   {
     rule: 'No legacy relay discriminant',

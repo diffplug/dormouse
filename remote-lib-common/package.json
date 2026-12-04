@@ -18,6 +18,7 @@
     "typescript": "^7.0.0"
   },
   "dependencies": {
-    "@noble/ciphers": "2.4.0"
+    "@noble/ciphers": "2.4.0",
+    "mlkem": "3.0.0"
   }
 }

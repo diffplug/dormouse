@@ -20,7 +20,7 @@ pnpm build       # typecheck lib; build vscode extension, Pocket, frame origin, 
 | `lib` | `tsc -b`; `tsc -p tsconfig.json` checks nothing. Stories: `pnpm test:argos <dir>` |
 | `website`, `vscode-ext` | `pnpm test` is their only type check |
 | `hosted` | its database suites need Docker; root `pnpm test` skips them |
-| `standalone/src-tauri` | `cargo test` needs `DORMOUSE_NODE_BINARY`: a self-contained Node at the `devEngines` pin, such as the main checkout's `binaries/node-*`. **Never this worktree's own**: the build script copies it onto itself, truncating it to 0 bytes |
+| `standalone/src-tauri` | `cargo test` needs `DORMOUSE_NODE_BINARY`: a self-contained Node at the `devEngines` pin, such as `standalone/src-tauri/binaries/node-*` once a build has staged it |
 | `innerdogfood`, `pnpm dev:standalone` | restart to re-stage sidecar, `dor`, or host edits |
 
 ## Worktrees
@@ -93,7 +93,7 @@ A spec is the accurate reference for the current code: it states the invariants 
 - **`docs/specs/one-time.md`** — One-time connection: the link a laptop shows, its Settings panel and Baseboard indicator, the Hosted rendezvous wire that carries only its handshake, the phone page Hosted serves, and the direct-only session; no account, nothing saved.
 - **`docs/specs/security-hosted.md`** — Hosted account origin, identity, and deployment security checks.
 - **`SELF_HOST.md`** (repo root) — Self-host deployment: the assistant-run install runbook plus the Installer contract that `docs/specs/security-remote.md`'s `FAIL IF` lines and `scripts/deploy-lint.mjs` audit.
-- **`docs/specs/pricing.md`** — Pricing: the tiers and founding ladder, what the Individual plan grants, how a desktop proves membership, the managed-voice boundary, and the `/hosted` page contract; opening checkout is staged.
+- **`docs/specs/pricing.md`** — Pricing: the tiers and founding ladder, what the Individual plan grants, how a desktop proves membership, the managed-voice boundary, and the `/hosted` page contract; the checkout survey is staged.
 - **`docs/specs/pocket-app.md`** — Pocket: the remote session is a `PlatformAdapter` (`RemotePtyAdapter`), so Pocket is auth screens plus the mobile composition; owns the same-origin deployment rule.
 - **`docs/specs/deploy.md`** — Release process: artifact matrix, release checklist, two-stage sign-and-release pipeline, updater manifest, changelog flow.
 - **`docs/specs/security.md`** — The features Dormouse offers, what it does not defend, the known gaps, and how it is all checked; published at `/security` with the guarantees gathered from the domain specs, rows split by audience. Read first for anything security. It alone states each known gap and accepted risk; other security specs and the audit preamble point at it. Root `SECURITY.md` is the GitHub policy pointer at it.

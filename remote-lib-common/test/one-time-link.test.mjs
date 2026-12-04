@@ -32,6 +32,7 @@ import {
   oneTimeLinkPrologue,
   parseOneTimeLinkUrl,
   utf8Encode,
+  linkAcceptsHybrid,
 } from '../dist/index.js';
 
 const ORIGIN = 'https://hosted.example';
@@ -45,6 +46,7 @@ const EXPIRY = 1_700_000_300;
 const NOW = 1_700_000_000_000;
 
 const LINK = {
+  version: '2',
   roomId: ROOM_ID,
   expiry: EXPIRY,
   ephPub: fromBase64Url(EPH_PUB),
@@ -53,7 +55,7 @@ const LINK = {
 
 /** The exact URL a Burrow with this origin and this link must render. */
 const EXPECTED_URL =
-  'https://hosted.example/connect/#1.AAECAwQFBgcICQoLDA0ODw.1700000300.AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8';
+  'https://hosted.example/connect/#2.AAECAwQFBgcICQoLDA0ODw.1700000300.AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8';
 
 /** The fragment of {@link EXPECTED_URL}, for building one-field mutations. */
 const FIELDS = EXPECTED_URL.slice(EXPECTED_URL.indexOf('#') + 1).split('.');
@@ -93,7 +95,7 @@ test('the fragment is exactly 79 characters of four positional fields', () => {
   assert.equal(fragment.length, ONE_TIME_FRAGMENT_LENGTH);
   const [version, roomId, expiry, ephPub] = fragment.split('.');
   assert.equal(version, ONE_TIME_LINK_VERSION);
-  assert.equal(version, '1');
+  assert.equal(version, '2');
   assert.equal(roomId.length, 22);
   assert.equal(expiry, '1700000300');
   assert.equal(ephPub.length, 43);
@@ -107,10 +109,10 @@ test('a minted URL parses back to the same link', async () => {
 });
 
 test('the expiry is exactly ten zero-padded digits inside a uint32', () => {
-  assert.equal(oneTimeLinkFields({ expiry: 0, ephPubBase64Url: EPH_PUB })[1], '0000000000');
-  assert.equal(oneTimeLinkFields({ expiry: 0xffff_ffff, ephPubBase64Url: EPH_PUB })[1], '4294967295');
+  assert.equal(oneTimeLinkFields({ ...LINK, expiry: 0 })[1], '0000000000');
+  assert.equal(oneTimeLinkFields({ ...LINK, expiry: 0xffff_ffff })[1], '4294967295');
   for (const bad of [-1, 1.5, 0x1_0000_0000, Number.NaN]) {
-    assert.throws(() => oneTimeLinkFields({ expiry: bad, ephPubBase64Url: EPH_PUB }), /uint32 epoch-seconds/);
+    assert.throws(() => oneTimeLinkFields({ ...LINK, expiry: bad }), /uint32 epoch-seconds/);
     assert.throws(() => formatOneTimeLinkUrl(ORIGIN, { ...LINK, expiry: bad }), /uint32 epoch-seconds/);
   }
 });
@@ -119,9 +121,9 @@ test('the expiry is exactly ten zero-padded digits inside a uint32', () => {
 
 test('the prologue is the domain, the one-time kind, the room id, then v, expiry, and key', () => {
   // Built by hand from the spec's field list, never from the code under test.
-  assert.deepEqual(oneTimeLinkFields(LINK), ['1', '1700000300', EPH_PUB]);
+  assert.deepEqual(oneTimeLinkFields(LINK), ['2', '1700000300', EPH_PUB]);
   const expected = lengthPrefixedConcat(
-    [E2E_PROLOGUE_DOMAIN, 'one-time', ROOM_ID, '1', '1700000300', EPH_PUB].map((f) => utf8Encode(f)),
+    [E2E_PROLOGUE_DOMAIN, 'one-time', ROOM_ID, '2', '1700000300', EPH_PUB].map((f) => utf8Encode(f)),
   );
   assert.equal(E2E_PROLOGUE_DOMAIN, 'dormouse/e2e/v1');
   assert.deepEqual(oneTimeLinkPrologue(LINK), expected);
@@ -134,11 +136,11 @@ test('the prologue binds every link field', () => {
     ['roomId', { ...LINK, roomId: `${ROOM_ID.slice(0, 21)}A` }],
     ['expiry', { ...LINK, expiry: EXPIRY + 1 }],
     ['ephPub', { ...LINK, ephPubBase64Url: `${EPH_PUB.slice(0, 42)}A` }],
+    // The version is a field of its own, not implied by the domain.
+    ['version', { ...LINK, version: '1' }],
   ]) {
     assert.notDeepEqual(oneTimeLinkPrologue(changed), base, field);
   }
-  // The version is a field of its own, not implied by the domain.
-  assert.notDeepEqual(e2eOneTimePrologue(ROOM_ID, ['2', '1700000300', EPH_PUB]), base);
 });
 
 test('a one-time prologue equals no pairing or connection prologue over the same values', () => {
@@ -234,6 +236,7 @@ test('a build bakes no origin a pairing QR cannot carry', () => {
   // A self-host build's one-time link names Hosted's page, never the baked
   // origin; its pairing QR does, and fits the shorter origin of the two.
   const invitation = {
+    version: '2',
     burrowId: ROOM_ID,
     inviteId: ROOM_ID,
     expiry: EXPIRY,
@@ -303,10 +306,17 @@ test('the fragment is four fields, no more and no fewer', async () => {
   assert.equal(await parseOneTimeLinkUrl(`${EXPECTED_URL}.x`, ORIGIN), null);
 });
 
-test('the version is a literal, never negotiated', async () => {
-  for (const version of ['2', '0', 'v']) {
+test('the version is 1 or 2, never negotiated, and the prologue binds which', async () => {
+  for (const version of ['3', '0', 'v']) {
     assert.equal(await parseOneTimeLinkUrl(urlWithField(0, version), ORIGIN), null);
   }
+  const older = await parseOneTimeLinkUrl(urlWithField(0, '1'), ORIGIN);
+  assert.equal(older.version, '1');
+  assert.equal(linkAcceptsHybrid(older.version), false);
+  assert.equal(formatOneTimeLinkUrl(ORIGIN, older), urlWithField(0, '1'));
+  const newer = await parseOneTimeLinkUrl(EXPECTED_URL, ORIGIN);
+  assert.equal(linkAcceptsHybrid(newer.version), true);
+  assert.notDeepEqual(oneTimeLinkPrologue(older), oneTimeLinkPrologue(newer));
 });
 
 test('every field is canonical base64url at its exact length', async () => {

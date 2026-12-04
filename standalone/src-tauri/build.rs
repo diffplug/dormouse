@@ -41,7 +41,11 @@ fn bundle_node_runtime() -> Result<(), Box<dyn Error>> {
     fs::create_dir_all(&binaries_dir)?;
 
     let node_dest = binaries_dir.join(node_binary_name(&target));
-    fs::copy(&node_source, &node_dest)?;
+    // DORMOUSE_NODE_BINARY may name the staged runtime itself, which the checks
+    // above have just verified; `fs::copy` onto itself would truncate it to 0 bytes.
+    if !same_file(&node_source, &node_dest) {
+        fs::copy(&node_source, &node_dest)?;
+    }
 
     if target.contains("windows") {
         force_windows_gui_subsystem(&node_dest)?;
@@ -64,6 +68,10 @@ fn bundle_node_runtime() -> Result<(), Box<dyn Error>> {
     copy_mtime(&node_source, &node_dest)?;
 
     Ok(())
+}
+
+fn same_file(a: &Path, b: &Path) -> bool {
+    matches!((fs::canonicalize(a), fs::canonicalize(b)), (Ok(a), Ok(b)) if a == b)
 }
 
 fn copy_mtime(source: &Path, dest: &Path) -> Result<(), Box<dyn Error>> {

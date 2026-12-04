@@ -48,7 +48,7 @@ index ea95ccf2b..ce4a787f6 100644
 -
 -    // An honest `begin` still connects, with the one prompt it needs.
 -    const honest = await behindRelay(harness, async (answer) => answer);
--    expect(await honest.client.connect(harness.burrowId)).toEqual({ ok: true, burrowLabel: BURROW_LABEL });
+-    expect(await honest.client.connect(harness.burrowId)).toEqual({ ok: true, burrowLabel: BURROW_LABEL, classical: false });
 -    expect(honest.prompts).toHaveLength(1);
 -  });
 -
