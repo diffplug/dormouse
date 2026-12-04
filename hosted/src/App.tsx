@@ -468,17 +468,23 @@ export function App({
       forgetCheckout();
     });
   const manageBilling = () => act("portal", openPortal);
-  const saveFounder = (shown: boolean, name: string) =>
-    shown
-      ? act("founder", async () => {
-          setBilling(await joinFounders(name));
-          setNotice({ text: `You are in the founders row as ${name}.` });
-        })
-      : // Leaving answers no plan: the page reads it again.
-        mutate("founder", async () => {
-          await leaveFounders();
-          setNotice({ text: "You left the founders row." });
-        });
+  const joinFounder = (name: string, useInitials: boolean) =>
+    act("founder", async () => {
+      const joined = await joinFounders(name, useInitials);
+      setBilling(joined);
+      setNotice({
+        text:
+          joined.founder.picture && !useInitials
+            ? "You are in the founders row with your profile picture."
+            : `You are in the founders row as ${name}.`,
+      });
+    });
+  // Leaving answers no plan: the page reads it again.
+  const leaveFounder = () =>
+    mutate("founder", async () => {
+      await leaveFounders();
+      setNotice({ text: "You left the founders row." });
+    });
   const withdraw = (subscription: string) =>
     act("withdraw", async () => {
       setBilling(await withdrawRequest(subscription));
@@ -524,7 +530,7 @@ export function App({
 
   return <HostedPage
     view={view} billing={billing} checkoutPlan={checkoutPlan} choosePlan={choosePlan} confirmed={confirmed}
-    purchase={purchase} manageBilling={manageBilling} saveFounder={saveFounder} leaveBilling={leaveBilling}
+    purchase={purchase} manageBilling={manageBilling} joinFounder={joinFounder} leaveFounder={leaveFounder} leaveBilling={leaveBilling}
     withdraw={withdraw} closeAccount={closeAccount}
     session={session} enabled={enabled} accounts={accounts} hostedVoice={hostedVoice}
     turnOffDialog={turnOffDialog} computers={computers} passkeys={passkeys}

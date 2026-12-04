@@ -71,6 +71,8 @@ const PINNED: Record<string, string> = {
     "1ef723bd2e37de6a5e129d6218d145d79f1f098ab62b248c23d54ee4d8a0f456",
   "029_account_closing_canceling.sql":
     "c669d3e5a9cf3f92dab1545d8da4a3edf53f6c8d2e3a3d6d744ecff9b95e10bc",
+  "030_founder_initials.sql":
+    "e8493f528ed3f2ef3423008b8e214e06b7549e77fce5b3cadde746b4b377f23d",
 };
 
 const directory = new URL("../dormouse-migrations/", import.meta.url);

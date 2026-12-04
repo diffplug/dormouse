@@ -25,8 +25,12 @@ export interface BillingSummary {
   founding: { cohort: number; seatsLeft: number } | null;
   /** An earlier founding subscription ended and kept its seat, so subscribing again is at list. */
   foundingLapsed: boolean;
-  /** `offered` while a founding subscription grants access; `name` while shown in the founders row. */
-  founder: { offered: boolean; name: string | null };
+  /**
+   * `offered` while a founding subscription grants access; `name`, the
+   * initials, while shown in the founders row; `picture` while the account
+   * has a profile picture the row can draw, which it does unless `useInitials`.
+   */
+  founder: { offered: boolean; name: string | null; picture: boolean; useInitials: boolean };
   /** What the account agreed to when it bought the held subscription. */
   consent: { termsVersion: string; consentedAt: string } | null;
   /** The EEA or UK online withdrawal from the held subscription, while it is open. */

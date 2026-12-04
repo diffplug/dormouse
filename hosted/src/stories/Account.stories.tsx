@@ -59,20 +59,20 @@ export const RemoveActions: Story = {
 };
 export const PlanNone: Story = { args: { section: "plan", ...ACCOUNT, billing: NO_PLAN } };
 export const PlanFounding: Story = { args: { section: "plan", ...ACCOUNT, billing: FOUNDING } };
-export const PlanFounderShown: Story = { args: { section: "plan", ...ACCOUNT, billing: { ...FOUNDING, founder: { offered: true, name: "Alex" } } } };
+export const PlanFounderShown: Story = { args: { section: "plan", ...ACCOUNT, billing: { ...FOUNDING, founder: { offered: true, name: "AL", picture: true, useInitials: false } } } };
 export const PlanEnding: Story = { args: { section: "plan", ...ACCOUNT, billing: { ...FOUNDING, renews: false } } };
 /** A failed renewal keeps Manage billing, so the card can be fixed. */
 export const PlanPaymentFailed: Story = {
-  args: { section: "plan", ...ACCOUNT, billing: { ...FOUNDING, active: false, entitled: false, founder: { offered: false, name: null } } },
+  args: { section: "plan", ...ACCOUNT, billing: { ...FOUNDING, active: false, entitled: false, founder: { offered: false, name: null, picture: false, useInitials: false } } },
 };
 /** Only the `ADMIN_EMAIL` comp can stay entitled on a lapsed plan. */
 export const PlanPaymentFailedAdminComp: Story = {
-  args: { section: "plan", ...ACCOUNT, billing: { ...FOUNDING, active: false, founder: { offered: false, name: null } } },
+  args: { section: "plan", ...ACCOUNT, billing: { ...FOUNDING, active: false, founder: { offered: false, name: null, picture: false, useInitials: false } } },
 };
 export const PlanSuspended: Story = { args: { section: "plan", ...ACCOUNT, billing: { ...FOUNDING, entitled: false, suspended: true } } };
 /** Only the `ADMIN_EMAIL` comp is entitled without a plan. */
 export const PlanAdminComp: Story = { args: { section: "plan", ...ACCOUNT, billing: { ...NO_PLAN, entitled: true } } };
-export const LapsedFounder: Story = { args: { section: "plan", ...ACCOUNT, billing: { ...NO_PLAN, founder: { offered: false, name: "Alex" } } } };
+export const LapsedFounder: Story = { args: { section: "plan", ...ACCOUNT, billing: { ...NO_PLAN, founder: { offered: false, name: "AL", picture: false, useInitials: false } } } };
 export const PlanPhone: Story = { args: { section: "plan", ...ACCOUNT, billing: FOUNDING, phone: true } };
 export const PlanWithdrawable: Story = { args: { section: "plan", ...ACCOUNT, billing: WITHDRAWABLE } };
 /** What closing does to the plan, said before it is confirmed. */

@@ -112,12 +112,14 @@ async function call(route: string, body: unknown, bearer?: string) {
   return { status: response.status, json: (text ? JSON.parse(text) : null) as Record<string, any> };
 }
 
-/** The release's service, its webview played by `command` and `until`. */
-function desktop(release: Release) {
+/**
+ * The release's service, its webview played by `command` and `until`, on a
+ * fresh state directory unless handed the one an earlier run left.
+ */
+function desktop(release: Release, stateDir = mkdtempSync(path.join(tmpdir(), "dormouse-compat-"))) {
   const events: { name: string; [key: string]: unknown }[] = [];
   const results = new Map<string, { result?: unknown; error?: string }>();
   const waiters = new Set<() => void>();
-  const stateDir = mkdtempSync(path.join(tmpdir(), "dormouse-compat-"));
   const service = new release.BurrowService({
     store: new release.FileBurrowStateStore(stateDir),
     provider: {
@@ -165,13 +167,32 @@ function desktop(release: Release) {
     if (answer.error !== undefined) throw new Error(`${cmd}: ${answer.error}`);
     return answer.result as T;
   }
+  /** Wait for `status` to read as `done` says. */
+  async function untilStatus(done: (status: any) => boolean, what: string, ms = 45_000): Promise<any> {
+    const deadline = Date.now() + ms;
+    for (;;) {
+      const status = await command("status");
+      if (done(status)) return status;
+      if (Date.now() > deadline) throw new Error(`${what}: ${JSON.stringify(status)}`);
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    }
+  }
+  let disposed = false;
+  const stop = () => {
+    if (!disposed) service.dispose();
+    disposed = true;
+  };
   return {
     service,
+    stateDir,
     events,
     command,
     until,
+    untilStatus,
+    /** Quit, leaving the state directory for the next run. */
+    stop,
     close() {
-      service.dispose();
+      stop();
       rmSync(stateDir, { recursive: true, force: true });
     },
   };
@@ -183,7 +204,7 @@ describe.each([...releases, CURRENT])("%s", (tag) => {
     release = (await import(pathToFileURL(path.join(OUT, `${tag}.mjs`)).href)) as Release;
   });
 
-  test("enrolls by device code, holds the relay socket, and pairs and answers a phone", async ({ onTestFinished }) => {
+  test("enrolls by device code, holds the relay socket, pairs and answers a phone, and drops it once its passkey goes", async ({ onTestFinished }) => {
     const userId = await entitledAccount(context.database.url);
     const dormouse = desktop(release);
     onTestFinished(() => dormouse.close());
@@ -201,14 +222,7 @@ describe.each([...releases, CURRENT])("%s", (tag) => {
       [userCode, userId, waiting.confirmDigits],
     );
     // Its own poll redeems it, and the relay socket opens and stays open.
-    let status: any;
-    const deadline = Date.now() + 45_000;
-    for (;;) {
-      status = await dormouse.command("status");
-      if (status.enrolled && status.connection === "connected") break;
-      if (Date.now() > deadline) throw new Error(`never connected: ${JSON.stringify(status)}`);
-      await new Promise((resolve) => setTimeout(resolve, 500));
-    }
+    await dormouse.untilStatus((status) => status.enrolled && status.connection === "connected", "never connected");
 
     // Set up a phone: the QR it shows, scanned by today's Pocket.
     const qr = await dormouse.command("setupQr");
@@ -275,5 +289,14 @@ describe.each([...releases, CURRENT])("%s", (tag) => {
     expect(hello.ok, JSON.stringify(hello)).toBe(true);
     expect(hello.result.burrowId).toBe(invitation!.burrowId);
     expect((await dormouse.command("status")).pairedClients).toBe(1);
+
+    // The account removes the phone's passkey while the computer is off: at its
+    // next relay socket it asks, in the request it shipped, and the pairing goes.
+    dormouse.stop();
+    await sql(`DELETE FROM dormouse_relay_passkeys WHERE "credentialId" = $1`, [authenticator.credentialId]);
+    const restarted = desktop(release, dormouse.stateDir);
+    onTestFinished(() => restarted.close());
+    await restarted.service.start();
+    await restarted.untilStatus((status) => status.pairedClients === 0, "the removed passkey's pairing stayed");
   });
 });

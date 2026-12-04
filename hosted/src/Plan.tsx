@@ -1,6 +1,9 @@
-import { useState, type FormEvent, type ReactNode } from "react";
-import { CARD_CLASS, LINK_CLASS } from "dormouse-lib/site/docs-tokens";
-import { TERMS_VERSION, isFounderName, termsArchiveUrl } from "../server/policy-constants";
+import { SparkleIcon, UserIcon } from "@phosphor-icons/react";
+import { useEffect, useState, type FocusEvent, type FormEvent, type ReactNode } from "react";
+import { CARD_BASE_CLASS, CARD_CLASS, CARD_MUTED_TEXT_CLASS, LINK_CLASS } from "dormouse-lib/site/docs-tokens";
+import { FOUNDER_INITIALS_MAX, TERMS_VERSION, initialsOf, isFounderInitials, termsArchiveUrl } from "../server/policy-constants";
+import { truncateText } from "dormouse-lib/lib/osc-sanitize";
+import { canonicalUrl } from "../../website/src/lib/site-meta.ts";
 import { PLAN_NAMES, planInterval } from "../../website/src/lib/hosted-pricing.ts";
 import type { BillingSummary } from "../server/billing-summary";
 import { refundWindow } from "../server/disclosure";
@@ -47,76 +50,193 @@ export const ChoosePlan = () => (
 /**
  * The founders row's opt-in: unticked until the account ticks it, and
  * offered only while a founding subscription grants access. One already
- * shown may always leave.
+ * shown may always leave. The row draws the account's profile picture, or
+ * initials when it has none or the founder asks for them; the initials
+ * start from the account's name. Each change saves as it is made: a tick, or
+ * the initials once they leave the field.
  */
 export function FoundersOptIn({
   billing,
   defaultName,
   busy,
-  onSave,
+  onJoin,
+  onLeave,
 }: {
   billing: BillingSummary;
-  /** The account's own name, offered while it is one the row can show. */
+  /** The account's own name, whose initials are offered. */
   defaultName: string;
   busy: string;
-  onSave: (shown: boolean, name: string) => void;
+  onJoin: (name: string, useInitials: boolean) => void;
+  onLeave: () => void;
 }) {
-  const { offered, name: shownAs } = billing.founder;
+  const { offered, name: shownAs, picture, useInitials: heldInitials } = billing.founder;
   const [shown, setShown] = useState(shownAs !== null);
-  const [name, setName] = useState(shownAs ?? (isFounderName(defaultName.trim()) ? defaultName.trim() : ""));
+  const [useInitials, setUseInitials] = useState(heldInitials);
+  const [initials, setInitials] = useState(() => {
+    // A picture founder's stored fallback is no initials they chose.
+    if (shownAs !== null && shownAs !== FALLBACK_INITIALS) return shownAs;
+    const offer = initialsOf(defaultName);
+    return isFounderInitials(offer) ? offer : "";
+  });
+  const saving = busy === "founder";
+  // Once a save settles, the boxes show what the server holds, so a failed
+  // join unticks them again. A tick waiting on usable initials has saved nothing.
+  useEffect(() => {
+    if (saving) return;
+    setShown(shownAs !== null);
+    setUseInitials(heldInitials);
+  }, [saving, shownAs, heldInitials]);
   if (!offered && shownAs === null) return null;
-  const valid = !shown || isFounderName(name.trim());
-  const unchanged = shown === (shownAs !== null) && (!shown || name.trim() === shownAs);
+  // Without a picture the row always draws initials.
+  const drawsInitials = !picture || useInitials;
+  const typed = initials.trim();
+  const usable = isFounderInitials(typed);
+  const valid = !shown || !drawsInitials || usable;
+  function save(nextShown: boolean, nextInitials: boolean) {
+    if (busy) return;
+    if (!nextShown) {
+      if (shownAs !== null) onLeave();
+      return;
+    }
+    if (!usable && (!picture || nextInitials)) return;
+    // Behind a picture the initials only stand in should it fail to load, so a placeholder does.
+    const name = usable ? typed : FALLBACK_INITIALS;
+    if (shownAs === null || name !== shownAs || nextInitials !== heldInitials) onJoin(name, nextInitials);
+  }
+  function tick(checked: boolean) {
+    setShown(checked);
+    save(checked, useInitials);
+  }
+  function tickInitials(checked: boolean) {
+    setUseInitials(checked);
+    save(true, checked);
+  }
   function submit(event: FormEvent) {
     event.preventDefault();
-    if (valid && !unchanged && !busy) onSave(shown, name.trim());
+    save(shown, useInitials);
+  }
+  function blur(event: FocusEvent<HTMLInputElement>) {
+    // A tick from the field saves for itself; saving the initials first would race it.
+    if (!["founder-shown", "founder-use-initials"].includes(event.relatedTarget?.id ?? "")) save(shown, useInitials);
   }
   if (!offered)
     return (
       <div className="mt-6">
-        <p className={HELP_CLASS}>You are in the founders row as {shownAs}.</p>
-        <button className={BUTTON_CLASS} disabled={!!busy} onClick={() => onSave(false, "")}>
+        <p className={HELP_CLASS}>You are in the founders row.</p>
+        <button className={BUTTON_CLASS} disabled={!!busy} onClick={onLeave}>
           {busy === "founder" ? "Saving…" : "Leave the founders row"}
         </button>
       </div>
     );
   return (
-    <form className="mt-6" onSubmit={submit} aria-label="Founders row">
-      <label className="flex items-start gap-3">
+    <form className={`${CARD_BASE_CLASS} founding-glow mt-6`} onSubmit={submit} aria-label="Founders row">
+      <h3 className="flex items-center gap-2 font-display text-xl leading-tight">
+        {shownAs === null ? "Take your seat in the founders row" : "You're in the founders row"}
+        <SparkleIcon size={20} weight="fill" aria-hidden="true" className="founding-twinkle shrink-0 text-[var(--color-caramel)]" />
+      </h3>
+      <p className={`mt-2 ${CARD_MUTED_TEXT_CLASS}`}>
+        The{" "}
+        <a className={LINK_CLASS} href={HOSTED_PAGE} target="_blank" rel="noopener">
+          Hosted page
+        </a>{" "}
+        shows every founder who opts in,{" "}
+        {picture
+          ? "with the profile picture from the account you signed in with."
+          : "but the account you signed in with has no profile picture we can show, so the row shows your initials."}{" "}
+        Untick to leave at any time.
+      </p>
+      <RowPreview initials={typed} shown={shown} drawsInitials={drawsInitials} />
+      <label
+        className={`mt-5 flex cursor-pointer items-start gap-3 rounded-lg border p-3 transition-colors ${
+          shown
+            ? "border-[var(--color-caramel)] bg-[var(--color-caramel)]/[0.12]"
+            : "border-[var(--color-caramel)]/45 hover:bg-[var(--color-caramel)]/[0.06]"
+        }`}
+      >
         <input
           id="founder-shown"
           type="checkbox"
-          className={CHECK_CLASS}
+          className="mt-0.5 size-5 shrink-0 cursor-pointer accent-[var(--color-caramel)]"
           checked={shown}
           disabled={!!busy}
-          onChange={(event) => setShown(event.target.checked)}
+          onChange={(event) => tick(event.target.checked)}
         />
-        <span>Show my name and profile picture in the founders row on the Hosted page</span>
+        <span className="font-display">
+          {picture
+            ? "Show my profile picture or initials in the founders row on the Hosted page"
+            : "Show my initials in the founders row on the Hosted page"}
+        </span>
+        <span aria-live="polite" className={`ml-auto shrink-0 text-sm ${CARD_MUTED_TEXT_CLASS}`}>
+          {saving ? "Saving…" : ""}
+        </span>
       </label>
-      {shown && (
+      {shown && picture && (
+        <label className="mt-4 flex cursor-pointer items-start gap-3 pl-3">
+          <input
+            id="founder-use-initials"
+            type="checkbox"
+            className={`${CHECK_CLASS} cursor-pointer`}
+            checked={useInitials}
+            disabled={!!busy}
+            onChange={(event) => tickInitials(event.target.checked)}
+          />
+          <span>Use my initials instead</span>
+        </label>
+      )}
+      {shown && drawsInitials && (
         <>
-          <label htmlFor="founder-name" className={LABEL_CLASS}>
-            Name to show
+          <label htmlFor="founder-initials" className={LABEL_CLASS}>
+            Initials
           </label>
           <input
-            id="founder-name"
+            id="founder-initials"
             className={INPUT_CLASS}
-            value={name}
-            autoComplete="name"
+            value={initials}
+            autoComplete="off"
             disabled={!!busy}
-            onChange={(event) => setName(event.target.value)}
+            // Code points, not `maxLength`'s UTF-16 units, so an emoji counts as one.
+            onChange={(event) => setInitials(truncateText(event.target.value, FOUNDER_INITIALS_MAX))}
+            onBlur={blur}
           />
+          {!valid && <p className={`mt-2 ${CARD_MUTED_TEXT_CLASS}`}>Use 1 to 3 characters.</p>}
         </>
       )}
-      <p className={`mt-3 ${HELP_CLASS}`}>
-        {valid
-          ? "The row shows the name you choose and your profile picture, if you have one. Untick to leave it at any time."
-          : "Use 1 to 64 characters."}
-      </p>
-      <button className={BUTTON_CLASS} type="submit" disabled={!!busy || !valid || unchanged}>
-        {busy === "founder" ? "Saving…" : "Save"}
-      </button>
     </form>
+  );
+}
+
+/** Where the founders row is shown. */
+const HOSTED_PAGE = canonicalUrl("/hosted");
+
+/** What a picture founder stores for initials when their name offers none. */
+const FALLBACK_INITIALS = "?";
+
+const SEAT_CLASS = "-ml-1.5 size-7 shrink-0 rounded-full ring-2 ring-[var(--docs-card-tint)]";
+
+/**
+ * A sketch of the public row with this account in it: lit while ticked, a
+ * dashed empty seat while not. Decorative; the checkbox carries the choice.
+ */
+function RowPreview({ initials, shown, drawsInitials }: { initials: string; shown: boolean; drawsInitials: boolean }) {
+  return (
+    <div aria-hidden="true" className="mt-4 flex items-center pl-1.5">
+      {[0.25, 0.18, 0.12].map((alpha) => (
+        <span key={alpha} className={`${SEAT_CLASS} bg-[var(--color-text)]`} style={{ opacity: alpha }} />
+      ))}
+      <span
+        className={`relative ${SEAT_CLASS} inline-flex items-center justify-center font-display text-xs transition-all ${
+          shown
+            ? "scale-110 bg-[var(--color-caramel)] text-[var(--color-bg)] shadow-[0_0_12px_var(--color-caramel)]"
+            : "border border-dashed border-[var(--color-caramel)] bg-transparent text-[var(--color-caramel)]"
+        }`}
+      >
+        {!shown ? "?" : drawsInitials ? initials || "?" : <UserIcon size={16} weight="fill" />}
+        {shown && (
+          <SparkleIcon size={12} weight="fill" className="founding-twinkle absolute -top-1.5 -right-1.5 text-[var(--color-caramel)]" />
+        )}
+      </span>
+      <span className={`ml-3 font-display text-sm ${CARD_MUTED_TEXT_CLASS}`}>{shown ? "That's you" : "Your seat"}</span>
+    </div>
   );
 }
 
