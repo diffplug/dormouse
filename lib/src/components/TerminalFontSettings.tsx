@@ -1,33 +1,30 @@
 import { useState, useSyncExternalStore, type KeyboardEvent } from 'react';
 import { NumericInput, TextInput } from './design';
-import { getHostTerminalFont } from '../lib/terminal-registry';
+import { isComposingKey } from '../lib/dom';
 import {
+  getHostTerminalFont,
   getTerminalFontSetting,
   subscribeToTerminalFontSetting,
   updateTerminalFontSetting,
 } from '../lib/terminal-font-settings';
 
-/** The host's first family, unquoted: what an empty field gets. */
-function hostFamilyName(): string {
-  return getHostTerminalFont().family.split(',')[0]!.trim().replace(/^['"]|['"]$/g, '');
-}
-
 const commitOnEnter = (commit: () => void) => (event: KeyboardEvent) => {
-  if (event.key !== 'Enter') return;
+  if (event.key !== 'Enter' || isComposingKey(event.nativeEvent)) return;
   event.preventDefault();
   commit();
 };
 
 /**
  * Settings → General: the terminals' font family and size. An empty field
- * follows the host's editor font. Each commits on blur or Enter, not per keystroke, so
- * typing does not refit every terminal (and resize its PTY) at each letter;
- * `draft === null` shows the stored value.
+ * follows the host's editor font. Each commits on blur or Enter, not per
+ * keystroke, so typing does not refit every terminal (and resize its PTY) at
+ * each letter; `draft === null` shows the stored value.
  */
 export function TerminalFontSettings() {
   const setting = useSyncExternalStore(subscribeToTerminalFontSetting, getTerminalFontSetting);
   const [familyDraft, setFamilyDraft] = useState<string | null>(null);
   const [sizeDraft, setSizeDraft] = useState<string | null>(null);
+  const host = getHostTerminalFont();
 
   const commitFamily = () => {
     if (familyDraft !== null) updateTerminalFontSetting({ family: familyDraft });
@@ -50,7 +47,7 @@ export function TerminalFontSettings() {
         <TextInput
           value={familyDraft ?? setting.family ?? ''}
           onChange={setFamilyDraft}
-          placeholder={hostFamilyName()}
+          placeholder={host.family.split(',')[0]!.trim().replace(/^['"]|['"]$/g, '')}
           spellCheck={false}
           autoComplete="off"
           style={{ width: '18rem' }}
@@ -65,7 +62,7 @@ export function TerminalFontSettings() {
           value={sizeDraft ?? (setting.size === null ? '' : String(setting.size))}
           onChange={setSizeDraft}
           chars={3}
-          placeholder={String(getHostTerminalFont().size)}
+          placeholder={String(host.size)}
           className="placeholder:text-muted"
           onBlur={commitSize}
           onKeyDown={commitOnEnter(commitSize)}
