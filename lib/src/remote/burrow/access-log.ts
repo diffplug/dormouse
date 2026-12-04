@@ -71,8 +71,8 @@ const DEVICE_ID_BYTES = 8;
 /**
  * The short, stable name the Settings list uses for one paired browser: the
  * first {@link DEVICE_ID_BYTES} bytes of its Client static, in hex. A public
- * key carries no authority, so neither does this; the service refuses a revoke
- * an id matches more than one Client static for.
+ * key carries no authority, so neither does this; revoking an id revokes every
+ * Client static it matches.
  */
 export function deviceIdFor(clientStaticPublicKey: string): string {
   let bytes: Uint8Array;

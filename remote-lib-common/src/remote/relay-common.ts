@@ -10,6 +10,7 @@
 
 import { DELIVERY_ID_LENGTH } from '../security/acl.js';
 import {
+  base64UrlLength,
   fromBase64Url,
   isBoundedBase64Url,
   isBoundedString,
@@ -21,6 +22,7 @@ import { MAX_DIRECT_PENDING_BYTES } from '../security/direct-path.js';
 import { CEREMONY_FIELD_LIMIT } from '../security/e2e-ceremony.js';
 import { DEFAULT_PAIRING_TTL_MS } from '../security/pairing.js';
 import {
+  hashPasskeyPublicKey,
   verifyPasskeyAssertion,
   type ConnectionPolicy,
   type PasskeyAssertion,
@@ -45,6 +47,7 @@ import {
   UNKNOWN_CREDENTIAL_ERROR,
   assertionRejectedError,
   MAX_PUSH_QUERY_DELIVERY_IDS,
+  type PasskeyQuery,
   type PushSubscriptionPayload,
   type SealedPushRecipient,
 } from './wire.js';
@@ -181,33 +184,52 @@ export const MAX_REQUEST_BODY_BYTES = 64 * 1024;
 // (`docs/specs/relay.md` -> "HTTP API").
 
 /**
- * Credential ids one `POST /api/burrow/passkeys/removed` may name; a Burrow
- * whose records hold more asks in batches. Each id is bounded at
+ * Passkeys one `POST /api/burrow/passkeys/removed` may name; a Burrow whose
+ * records name more asks in batches. Each id is bounded at
  * {@link CEREMONY_FIELD_LIMIT}, so a full query fits {@link MAX_REQUEST_BODY_BYTES}.
  */
 export const MAX_PASSKEY_QUERY_IDS = 32;
 
-/** The 400 a query that is not `{ credentialIds }`, within its bounds, gets. */
-export const MALFORMED_PASSKEY_QUERY_ERROR = `credentialIds must be at most ${MAX_PASSKEY_QUERY_IDS} credential ids`;
+/** Base64url characters of a SHA-256 digest, as {@link hashPasskeyPublicKey} gives. */
+const PASSKEY_HASH_LENGTH = base64UrlLength(32);
 
-/** The credential ids a request body asks about, or `null` for anything else. */
-export function passkeyQueryIds(body: unknown): string[] | null {
-  const ids = (body as { credentialIds?: unknown } | null)?.credentialIds;
-  return Array.isArray(ids) &&
-    ids.length <= MAX_PASSKEY_QUERY_IDS &&
-    ids.every((id) => isBoundedString(id, CEREMONY_FIELD_LIMIT))
-    ? (ids as string[])
+/** The 400 a query that is not `{ passkeys }`, within its bounds, gets. */
+export const MALFORMED_PASSKEY_QUERY_ERROR = `passkeys must be at most ${MAX_PASSKEY_QUERY_IDS} credential ids, each with its key's hash`;
+
+/** The passkeys a request body asks about, or `null` for anything else. */
+export function passkeyQuery(body: unknown): PasskeyQuery[] | null {
+  const asked = (body as { passkeys?: unknown } | null)?.passkeys;
+  return Array.isArray(asked) &&
+    asked.length <= MAX_PASSKEY_QUERY_IDS &&
+    asked.every(
+      (entry: Partial<PasskeyQuery> | null) =>
+        isBoundedString(entry?.credentialId, CEREMONY_FIELD_LIMIT) &&
+        isExactBase64Url(entry?.passkeyPublicKeyHash, PASSKEY_HASH_LENGTH),
+    )
+    ? (asked as PasskeyQuery[])
     : null;
 }
 
 /**
- * Those of `asked` not in `held`, the account's passkeys: the whole of a
- * Relay's answer, so it names no id the Burrow did not send and lists none of
- * the account's.
+ * The asked credential ids whose asked key is not one `held`, the account's
+ * passkeys, holds under that id: the whole of a Relay's answer, so it names no
+ * id the Burrow did not send and lists none of the account's. An id asked with
+ * a key it was never registered with reads as removed, so a record that names
+ * the account's passkey but was paired with another key goes too.
  */
-export function removedPasskeyIds(asked: readonly string[], held: readonly string[]): string[] {
-  const holding = new Set(held);
-  return [...new Set(asked)].filter((id) => !holding.has(id));
+export async function removedPasskeyIds(
+  asked: readonly PasskeyQuery[],
+  held: readonly { readonly credentialId: string; readonly publicKey: string }[],
+): Promise<string[]> {
+  const holding = new Set(
+    await Promise.all(
+      held.map(async ({ credentialId, publicKey }) => `${credentialId} ${await hashPasskeyPublicKey(publicKey)}`),
+    ),
+  );
+  const removed = asked.filter(
+    ({ credentialId, passkeyPublicKeyHash }) => !holding.has(`${credentialId} ${passkeyPublicKeyHash}`),
+  );
+  return [...new Set(removed.map(({ credentialId }) => credentialId))];
 }
 
 // ---------------------------------------------------------------------------

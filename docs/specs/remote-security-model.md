@@ -159,7 +159,7 @@ Source of truth: `OneTimeRuntime` in `lib/src/remote/burrow/one-time-runtime.ts`
 - **Must retry the save until one lands**: every `REVOCATION_SAVE_RETRY_MS`, on every revoke attempt, one naming nothing included, and at service dispose and host shutdown, never waiting on the service's lifecycle chain while a Burrow runs. A write the store has not answered holds the next try until it answers, and none runs beside it (rationale). **A revoke that names nothing never waits on or reports another phone's save.**
 - **A revoke answers within `REVOCATION_ANSWER_MS`**: a save that failed or is still running rejects with the phone already refused, and the revocation is then reported in `pairedDevices`' optional `unsavedRevocations`, by each browser's id and mapped label. **Revoking that id saves again**, and answers as the revocation did.
 - **A hold is memory only**: the service stopping before a save lands undoes it — Dormouse quitting, or in VS Code the broker window closing (`docs/specs/vscode.md` -> "Which window: bind-as-lease"), since the next broker loads the stored ACL (`docs/specs/security.md` -> "Known gaps"; rationale).
-- **A paired browser is named by `deviceIdFor`**: the first 64 bits of its Client static in hex, a name that authorizes nothing and the only identifier of a record that reaches a webview (rationale). **An id that matches more than one Client static revokes nothing.**
+- **A paired browser is named by `deviceIdFor`**: the first 64 bits of its Client static in hex, a name that authorizes nothing and the only identifier of a record that reaches a webview (rationale). **An id that matches more than one Client static revokes every one** (rationale).
 
 Source of truth: `BurrowService.revoke` in `lib/src/host/remote/service.ts`, `BurrowRuntime.revoke` in `lib/src/remote/burrow/burrow-runtime.ts`, `revokeTarget` in `lib/src/remote/burrow/acl.ts`.
 
@@ -167,19 +167,19 @@ Source of truth: `BurrowService.revoke` in `lib/src/host/remote/service.ts`, `Bu
 
 A passkey removed from a Relay's account (`docs/specs/hosted.md` -> "Burrow enrollment"; `docs/specs/relay.md` -> "State files") leaves the ACL of every Burrow of that account:
 
-1. **On its `burrowToken`, the Burrow sends the credential ids its active records hold** (`POST /api/burrow/passkeys/removed`, `docs/specs/relay.md` -> "HTTP API"): at each relay socket's open, and on each `passkeys-changed` frame the Relay sends after a removal.
-2. **The Relay answers which of them its account no longer holds**, and keeps nothing of the question.
+1. **On its `burrowToken`, the Burrow sends each credential id its active records hold, with the `passkeyPublicKeyHash` it was paired under** (`POST /api/burrow/passkeys/removed`, `docs/specs/relay.md` -> "HTTP API"): at each relay socket's open, on each `passkeys-changed` frame the Relay sends after a removal, and once a pairing publishes a record.
+2. **The Relay answers which of those ids its account no longer holds with that key**, and keeps nothing of the question. **An id asked with a key the account never held for it reads as removed** (rationale).
 3. **The Burrow revokes each by its passkey target**, requester `relay`.
 
 - **A Relay-named revocation may only revoke** — never create, restore, or edit a record — so a lying Relay costs re-pairing, which is availability ([Goals](#goals); rationale).
 - **It needs no passkey assertion**: the Burrow acts on the Relay's answer alone (rationale).
 - **An id the Burrow did not ask about is ignored**, and **an ask that fails or is refused revokes nothing**. That covers a Relay older than the route, which answers 404, and is why a Relay answering nothing revokes nothing (rationale); a Burrow older than the frame ignores it ([relay.md](./relay.md) -> "Routing") and never asks.
-- **The Relay holds no device directory**: only those credential ids reach it, never a record's label, `deliveryId`, approval time, or `deviceIdFor` id, and they are the Relay's own account's ids ([Residual metadata](#residual-metadata); rationale). The traffic is Burrow to Relay under `burrowToken`, never a Noise session or protocol-v1.
+- **The Relay holds no device directory**: only those credential ids and their keys' hashes reach it, never a record's label, `deliveryId`, approval time, or `deviceIdFor` id, and they are the Relay's own account's ids ([Residual metadata](#residual-metadata); rationale). The traffic is Burrow to Relay under `burrowToken`, never a Noise session or protocol-v1.
 - **A Burrow offline at the removal acts at its next connection.** **Must send the nudge after the removal commits**, so a socket held then is told, and one opened later reads the commit.
 - **Must run one ask at a time, `PASSKEY_QUERY_SPACING_MS` apart at the least**: a nudge meanwhile asks once more after it, and a hostile Relay's nudges cost no more than that rate. **Must ask only while the relay socket is up**, so a latched Burrow asks nothing ([relay.md](./relay.md) -> "Burrow side"). An ask with no usable answer is retried `PASSKEY_QUERY_RETRIES` times, a 4xx not at all.
 - **Removing a passkey cuts every browser paired with it, on every Burrow**, a synchronized passkey's other devices included; each pairs again (rationale).
 
-Source of truth: `createPasskeySync` in `lib/src/remote/burrow/passkey-sync.ts`, wired in `BurrowService.#startBurrow`; `passkeyQueryIds` and `removedPasskeyIds` in `remote-lib-common/src/remote/relay-common.ts`.
+Source of truth: `createPasskeySync` in `lib/src/remote/burrow/passkey-sync.ts`, wired in `BurrowService.#startBurrow`; `passkeyQuery` and `removedPasskeyIds` in `remote-lib-common/src/remote/relay-common.ts`.
 
 ## Access log
 

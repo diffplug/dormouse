@@ -138,6 +138,7 @@ describe('BurrowRuntime end-to-end ceremonies', () => {
     options: {
       saveAcl?: BurrowOptions['saveAcl'];
       onPolicyRaised?: BurrowOptions['onPolicyRaised'];
+      onPasskeysStale?: BurrowOptions['onPasskeysStale'];
     } = {},
   ): BurrowRuntime {
     const created = new BurrowRuntime({
@@ -152,6 +153,7 @@ describe('BurrowRuntime end-to-end ceremonies', () => {
       dismissApproval: (clientId) => dismissed.push(clientId),
       onInvitationChanged: recordInvitation,
       onPolicyRaised: options.onPolicyRaised,
+      onPasskeysStale: options.onPasskeysStale,
       onAccess: (entry) => accessEntries.push(entry),
       createSession: ({ send, label }) => {
         const entry = { handled: [] as unknown[], disposed: false, send, label };
@@ -323,6 +325,19 @@ describe('BurrowRuntime end-to-end ceremonies', () => {
     // The invitation is spent by the outcome, whichever way it went.
     expect(burrow.invitationState(invitation.inviteId)).toBe('consumed');
     expect(dismissed).toEqual(['c1']);
+  });
+
+  it('asks about passkeys again once a pairing publishes its record, so one removed while the digits waited is caught', async () => {
+    // The active records each ask would read; the first, at the socket's open, precedes the return.
+    const asks: number[] = [];
+    let created: BurrowRuntime | undefined;
+    created = makeBurrow(undefined, { onPasskeysStale: () => asks.push(created?.activeRecords.length ?? 0) });
+    expect(asks).toEqual([0]);
+    const { invitation, session, code } = await requestPairing('c1', await newAuthenticator());
+    await approvals[0]!.approve(code);
+    expect(await outcome(session, 'pairing', invitation.inviteId)).toMatchObject({ ok: true });
+
+    expect(asks).toEqual([0, 1]);
   });
 
   it('publishes an approval only after its durable write succeeds', async () => {

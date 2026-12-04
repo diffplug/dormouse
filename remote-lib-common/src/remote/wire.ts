@@ -761,17 +761,24 @@ export interface SealedPushPayload extends SealedPushV1 {
  */
 export const PUSH_SEND_DEADLINE_MS = 15_000;
 
+/** One passkey a Burrow's active records name: its credential id and the hash of the key they verify. */
+export interface PasskeyQuery {
+  credentialId: string;
+  /** `hashPasskeyPublicKey` of the key the record was paired with. */
+  passkeyPublicKeyHash: string;
+}
+
 /**
- * `POST /api/burrow/passkeys/removed`: the credential ids this Burrow's active
- * records hold, at most `MAX_PASSKEY_QUERY_IDS`, and nothing else of a record
+ * `POST /api/burrow/passkeys/removed`: the passkeys this Burrow's active
+ * records name, at most `MAX_PASSKEY_QUERY_IDS`, and nothing else of a record
  * (`docs/specs/remote-security-model.md` -> "Relay-named revocation").
  */
 export interface PasskeysRemovedRequest {
-  credentialIds: string[];
+  passkeys: PasskeyQuery[];
 }
 
 export interface PasskeysRemovedResponse {
-  /** Those of the asked ids the Burrow's account no longer holds. */
+  /** The asked credential ids the Burrow's account no longer holds with the asked key. */
   removed: string[];
 }
 
