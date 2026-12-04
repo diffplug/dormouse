@@ -18,17 +18,16 @@ import {
  * a record that holds none.
  */
 export type ClientSuiteSource =
-  | { readonly linkVersion: LinkVersion }
-  | { readonly psk: CryptoKeyLike | undefined };
+  | { readonly linkVersion: LinkVersion; readonly psk?: never }
+  | { readonly psk: CryptoKeyLike | undefined; readonly linkVersion?: never };
 
 export async function createClientHandshake(
   options: Omit<NoiseInitiatorOptions, 'suite' | 'psk'> & ClientSuiteSource,
 ): Promise<NoiseHandshake> {
-  const { linkVersion, psk, ...initiator } = { linkVersion: undefined, psk: undefined, ...options };
-  const hybrid = linkVersion === undefined ? psk !== undefined : linkAcceptsHybrid(linkVersion);
-  return await createNoiseInitiator({
-    ...initiator,
-    psk,
-    suite: !hybrid ? NOISE_IK_PROTOCOL_NAME : psk === undefined ? NOISE_IKHFS_PROTOCOL_NAME : NOISE_IKHFS_PSK2_PROTOCOL_NAME,
-  });
+  const { linkVersion, psk, ...initiator } = options;
+  const suite =
+    linkVersion !== undefined
+      ? linkAcceptsHybrid(linkVersion) ? NOISE_IKHFS_PROTOCOL_NAME : NOISE_IK_PROTOCOL_NAME
+      : psk !== undefined ? NOISE_IKHFS_PSK2_PROTOCOL_NAME : NOISE_IK_PROTOCOL_NAME;
+  return await createNoiseInitiator({ ...initiator, psk, suite });
 }

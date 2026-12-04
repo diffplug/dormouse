@@ -1000,6 +1000,14 @@ export class PocketClient {
       // Terminal, and the old record is untouched — see BurrowIdentityMismatchError.
       throw new BurrowIdentityMismatchError();
     }
+    const publicKeyRaw = toBase64Url(clientStatic.publicKey);
+    // Kept as its two subkeys, never itself; a Burrow that predates it sends
+    // none, and that record connects over IK until the sunset. Before the
+    // tombstone, so a failed import leaves the old record's id unqueued.
+    const pairingKeys =
+      outcome.pairingSecret === undefined
+        ? undefined
+        : await this.#knownBurrows.importPairingKeys(burrowId, publicKeyRaw, outcome.pairingSecret);
     // A re-pair mints a fresh delivery id, so the one this record is about to
     // forget has to be queued before the write that forgets it.
     if (
@@ -1008,13 +1016,6 @@ export class PocketClient {
     ) {
       await this.#tombstone(existing, existing.authorization.deliveryId);
     }
-    const publicKeyRaw = toBase64Url(clientStatic.publicKey);
-    // Kept as its two subkeys, never itself; a Burrow that predates it sends
-    // none, and that record connects over IK until the sunset.
-    const pairingKeys =
-      outcome.pairingSecret === undefined
-        ? undefined
-        : await this.#knownBurrows.importPairingKeys(burrowId, publicKeyRaw, outcome.pairingSecret);
     const record: KnownBurrowV1 = {
       burrowId,
       accountId: outcome.accountId,
@@ -1089,11 +1090,14 @@ export class PocketClient {
     try {
       message2 = await handshake.readMessage(fromBase64Url(response));
       session = new NoiseTransportSession(handshake.session);
-    } catch {
+    } catch (err) {
       // An answer that did not authenticate: under the pairing secret, what a
       // Burrow that holds no record of this phone sends. A hint, never a state
-      // change, since anyone on the path could send one.
-      return { ok: false, message: BURROW_FORGOT_PHONE_MESSAGE, pairingRequired: false };
+      // change, since anyone on the path could send one. Over IK a computer
+      // that forgot the phone answers in full, so there it means nothing more.
+      return record.pairingKeys === undefined
+        ? this.#connectionUnavailable(err)
+        : { ok: false, message: BURROW_FORGOT_PHONE_MESSAGE, pairingRequired: false };
     }
     // Message 2's payload is the Burrow's fresh single-use challenge and its
     // window offer; a proof binds the whole of it. A Burrow that predates

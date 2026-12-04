@@ -429,6 +429,18 @@ describe('pairing, end to end', () => {
     expect([...first.pendingDeletions.records.values()].map((t) => t.deliveryId)).toContain(before);
   });
 
+  it('queues nothing when a re-pair cannot import its pairing keys', async () => {
+    const harness = await makeE2eHarness();
+    await harness.pairAndApprove(await harness.mintInvitation());
+    const before = harness.knownBurrows.records.get(harness.burrowId);
+    harness.knownBurrows.importPairingKeys = () => Promise.reject(new Error('DataError'));
+
+    await harness.pairAndApprove(await harness.mintInvitation()).catch(() => undefined);
+
+    expect(harness.knownBurrows.records.get(harness.burrowId)).toBe(before);
+    expect([...harness.pendingDeletions.records.values()]).toEqual([]);
+  });
+
   it('reports a Burrow that never answers as unavailable, not as a refusal', async () => {
     const clock = expiringClock();
     const harness = await makeE2eHarness({ now: clock.now });
@@ -2811,5 +2823,22 @@ describe('the Noise suite, as Pocket chooses it', () => {
       pairingRequired: false,
     });
     expect(harness.knownBurrows.records.get(harness.burrowId)).toBe(wrong);
+  });
+
+  it('reads an IK message 2 that did not authenticate as unavailable, not as a forgotten phone', async () => {
+    // Over IK a computer that forgot the phone still answers in full, so
+    // re-pairing fixes nothing here.
+    const harness = await makeE2eHarness();
+    await harness.pairAndApprove(await harness.mintInvitation());
+    forgetPairingKeys(harness);
+    const seedless = harness.knownBurrows.records.get(harness.burrowId)!;
+    harness.relay.tamperNextBurrowFrame();
+    expect(await harness.client.connect(harness.burrowId)).toEqual({
+      ok: false,
+      message: BURROW_UNAVAILABLE_MESSAGE,
+      pairingRequired: false,
+    });
+    expect(sentSuites(harness)).toEqual(['hybrid', 'IK']);
+    expect(harness.knownBurrows.records.get(harness.burrowId)).toBe(seedless);
   });
 });

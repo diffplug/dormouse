@@ -33,6 +33,32 @@ export function mintPairingSecret(crypto: WebCryptoLike = getWebCrypto()): strin
   return toBase64Url(crypto.getRandomValues(new Uint8Array(PAIRING_SECRET_LENGTH)));
 }
 
+/** One subkey's bytes: see {@link derivePairingSubkeys}. */
+async function derivePairingSubkey(
+  secret: string,
+  burrowId: string,
+  clientStaticPublicKey: string,
+  purpose: PairingSubkeyPurpose,
+  crypto: WebCryptoLike,
+): Promise<Uint8Array<ArrayBuffer>> {
+  if (!isPairingSecret(secret)) throw new Error('not a pairing secret');
+  const seed = await crypto.subtle.importKey('raw', fromBase64Url(secret), HKDF_ALGORITHM, false, ['deriveBits']);
+  return new Uint8Array(
+    await crypto.subtle.deriveBits(
+      {
+        ...HKDF_ALGORITHM,
+        hash: 'SHA-256',
+        salt: new Uint8Array(0),
+        info: lengthPrefixedConcat(
+          [PAIRING_SECRET_DOMAIN, purpose, burrowId, clientStaticPublicKey].map(utf8Encode),
+        ),
+      },
+      seed,
+      PAIRING_SECRET_LENGTH * 8,
+    ),
+  );
+}
+
 /**
  * Both subkeys' bytes: HKDF-SHA-256 over the secret, empty salt, `info` the
  * length-prefixed domain, purpose, `burrowId`, and the base64url Client static,
@@ -45,24 +71,10 @@ export async function derivePairingSubkeys(
   clientStaticPublicKey: string,
   crypto: WebCryptoLike = getWebCrypto(),
 ): Promise<Record<PairingSubkeyPurpose, Uint8Array<ArrayBuffer>>> {
-  if (!isPairingSecret(secret)) throw new Error('not a pairing secret');
-  const seed = await crypto.subtle.importKey('raw', fromBase64Url(secret), HKDF_ALGORITHM, false, ['deriveBits']);
-  const derive = async (purpose: PairingSubkeyPurpose) =>
-    new Uint8Array(
-      await crypto.subtle.deriveBits(
-        {
-          ...HKDF_ALGORITHM,
-          hash: 'SHA-256',
-          salt: new Uint8Array(0),
-          info: lengthPrefixedConcat(
-            [PAIRING_SECRET_DOMAIN, purpose, burrowId, clientStaticPublicKey].map(utf8Encode),
-          ),
-        },
-        seed,
-        PAIRING_SECRET_LENGTH * 8,
-      ),
-    );
-  return { handshake: await derive('handshake'), push: await derive('push') };
+  return {
+    handshake: await derivePairingSubkey(secret, burrowId, clientStaticPublicKey, 'handshake', crypto),
+    push: await derivePairingSubkey(secret, burrowId, clientStaticPublicKey, 'push', crypto),
+  };
 }
 
 /** One subkey as a nonextractable `deriveBits` HKDF key, the only form either end uses it in. */
@@ -109,8 +121,12 @@ export async function connectionPsk(
   record: PairingSecretHolder | null,
   crypto: WebCryptoLike = getWebCrypto(),
 ): Promise<CryptoKeyLike> {
-  if (record === null) {
-    return await importPairingSubkey(crypto.getRandomValues(new Uint8Array(PAIRING_SECRET_LENGTH)), crypto);
+  const bytes = record === null
+    ? crypto.getRandomValues(new Uint8Array(PAIRING_SECRET_LENGTH))
+    : await derivePairingSubkey(record.pairingSecret, record.burrowId, record.clientStaticPublicKey, 'handshake', crypto);
+  try {
+    return await importPairingSubkey(bytes, crypto);
+  } finally {
+    bytes.fill(0);
   }
-  return (await pairingSubkeys(record.pairingSecret, record.burrowId, record.clientStaticPublicKey, crypto)).handshake;
 }
