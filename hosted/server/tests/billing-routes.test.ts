@@ -1935,6 +1935,8 @@ test("a renewal notice and a monthly plan's annual reminder go out once, 40 days
   expect(renewal!.to).toEqual(["billing@example.test"]);
   expect(renewal!.subject).toContain(String(renewsAt.getUTCFullYear()));
   for (const fact of ["$100", "on your billing page", `${origin}/billing`, "support@dormouse.sh"]) expect(renewal!.text).toContain(fact);
+  // The renewal date, the day to cancel before, in a box.
+  expect(renewal!.html).toMatch(/<h1 style="[^"]*border:2px solid[^"]*">Renews /);
 
   // The monthly plan's renewal that ends its first year gets the reminder; no other does.
   await f.sql(`UPDATE pgstencil_billing.subscriptions SET started_at = period_end - interval '11 months' WHERE id = $1`, [month.id]);
