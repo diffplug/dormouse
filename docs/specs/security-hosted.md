@@ -108,6 +108,7 @@ Pinned by `hosted/server/tests/relay.test.ts`, `hosted/server/tests/relay-push.t
 | Guarantee | Feature | Pinned by |
 | --- | --- | --- |
 | **Hosted runs only pgstencil releases that passed pgstencil's own audit.** A production deploy carries no test controls and first verifies each pgstencil package's provenance and npm attestation, that pgstencil's release workflow signed it from that commit, and that the commit is on pgstencil's `main` with a passing audit; a preview reaches no real provider. | One-time link, Hosted phone | `hosted/scripts/production.test.mjs`, `hosted/scripts/pgstencil-provenance.test.mjs`, `hosted/server/tests/artifacts.test.ts` |
+| **A production backup leaves the deploy only as post-quantum ciphertext.** A deploy uploads its database dump only sealed to a hybrid ML-KEM-768 + X25519 age key, so a copy anyone keeps now stays sealed if X25519 falls. | Hosted phone | `hosted/scripts/production-backup.test.mjs` |
 
 - **FAIL IF** `S117` a production Worker exposes the captured-email inbox or deterministic clock controls, or imports the testing injection module; inspect `hosted/server/worker.ts`, `hosted/server/relay-worker.ts`, `hosted/server/voice-worker.ts`, the build configuration, and `hosted/server/tests/worker-entry.ts`.
 - **FAIL IF** `S118` any installed pgstencil package (core, auth, stripe) lacks `dist/provenance.json`, records `dirty`, names a commit that is not 40 lowercase hex or differs from another's; `pnpm-lock.yaml` resolves any of them from outside npm or without an integrity hash; or a runtime import depends on a sibling pgstencil checkout. Inspect `verifyPackages` in `hosted/scripts/production.mjs`, `hosted/server/tests/artifacts.test.ts`, and Hosted runtime imports.
@@ -116,9 +117,10 @@ Pinned by `hosted/server/tests/relay.test.ts`, `hosted/server/tests/relay-push.t
 - **FAIL IF** `S121` the local email inbox accepts a foreign Host or Origin or cross-site Fetch Metadata; inspect `allowedDevRequest` in `hosted/server/dev-host-guard.ts`, including the upgrade guard in `hosted/server/dev.ts`.
 
 - **FAIL IF** `S122` the production deploy can proceed without `preflight` establishing, for each Worker's one and only Hyperdrive, disabled caching, the migration URL's host, port, and database, and exactly that Worker's role as its user (the relay's and voice's `hosted/server/runtime-roles.sql` roles, never the migration role), the three distinct; or each Worker's required secrets on its own script. Inspect `PRODUCTION`, `productionConfigs`, and `preflight` in `hosted/scripts/production.mjs` and the preflight's ordering ahead of the backup in `.github/workflows/hosted-production.yml`.
+- **FAIL IF** `S313` the backup dumps the database for a `BACKUP_AGE_IDENTITY` whose recipient is not post-quantum (`age1pq1…`; rationale), or the production workflow uploads any backup file but its age ciphertext. Inspect `hosted/scripts/production-backup.mjs` and its steps in `.github/workflows/hosted-production.yml`.
 - **FAIL IF** `S123` preview mail, OAuth, or ElevenLabs calls reach external providers, a preview configuration copies production routes, bindings, or triggers, or a preview exposes deterministic time controls; inspect `hosted/server/preview-worker.ts`, `hosted/server/voice-preview-worker.ts`, `hosted/scripts/preview.mjs`, and `hosted/server/tests/workers.test.ts`.
 
-Pinned by `hosted/server/tests/artifacts.test.ts`, `hosted/server/tests/workers.test.ts`, `hosted/server/tests/policy.test.ts`, `hosted/scripts/production.test.mjs`, `hosted/scripts/preview.test.mjs`.
+Pinned by `hosted/server/tests/artifacts.test.ts`, `hosted/server/tests/workers.test.ts`, `hosted/server/tests/policy.test.ts`, `hosted/scripts/production.test.mjs`, `hosted/scripts/preview.test.mjs`, `hosted/scripts/production-backup.test.mjs`.
 
 ## Future
 
