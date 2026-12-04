@@ -106,7 +106,7 @@ export function classifyDisplayMatch(uri: string, displayText: string): DisplayM
   // as printed counts too: normalizing strips `_app.tsx`'s underscore and
   // composes a decomposed name, so neither matches its own path afterwards.
   const path = decodeFileLink(uri)?.path;
-  if (path !== undefined && [shown, text].some((name) => {
+  if (path !== undefined && [shown, text, firstWord(shown), firstWord(text)].some((name) => {
     const tail = name.replace(LINE_SUFFIX_RE, '');
     return tail !== '' && path.endsWith(tail);
   })) return 'plain';
@@ -201,6 +201,9 @@ const BARE_DOMAIN_RE = new RegExp(`^(?://)?(localhost|${DISPLAY_LABEL}(?:\\.${DI
 // A web scheme the URL parser reads a host after with or without its slashes:
 // `https:github.com` is `https://github.com/`.
 const WEB_SCHEME_RE = /^(?:https?|ftp|wss?):/i;
+// All a host-claiming first word may have after it: nothing, or one group in
+// parentheses or brackets.
+const ONLY_PARENTHETICAL_RE = /^(?:\([^()]*\)|\[[^[\]]*\])?$/;
 // A name ending in a number is an IPv4 address or not a host: `12.5` is a figure.
 const FIGURE_RE = /^(?!\d+\.\d+\.\d+\.\d+$).*\.\d+$/;
 
@@ -212,18 +215,24 @@ function normalizeDisplayText(text: string, unwrap = true): string {
   return unwrap ? folded.replace(DISPLAY_WRAPPING, '') : folded;
 }
 
-/** The host normalized display text's first word reads as, through the URL
- *  parser so a lookalike's punycode compares unequal to the host it imitates;
- *  null for text that names no host. Words after it never hide the claim:
- *  `github.com (verified)` names `github.com`, and `Visit github.com` nothing.
- *  `folded` is the text before unwrapping, whose closing `]` an IPv6 literal
- *  such as `http://[::1]` needs. */
+/** The host normalized display text reads as, through the URL parser so a
+ *  lookalike's punycode compares unequal to the host it imitates; null for text
+ *  that names no host. A first word claims its host when it is a URL or only a
+ *  parenthetical follows it: `github.com (verified)` names `github.com`, while
+ *  `Node.js docs` and `Visit github.com` read as prose. `folded` is the text
+ *  before unwrapping, whose closing `]` an IPv6 literal such as `http://[::1]`
+ *  and whose closing `)` a parenthetical need. */
 function extractUrlShapedHost(shown: string, folded: string): string | null {
-  const text = firstWord(shown).replace(DISPLAY_WRAPPING, '');
-  if (text.includes('://') || WEB_SCHEME_RE.test(text)) return safeHost(text) ?? safeHost(firstWord(folded));
+  const word = firstWord(folded);
+  const unwrapped = word.replace(DISPLAY_WRAPPING, '');
+  const afterWord = folded.trimStart().slice(word.length).trim();
+  const text = isUrl(unwrapped) || ONLY_PARENTHETICAL_RE.test(afterWord) ? unwrapped : shown;
+  if (isUrl(text)) return safeHost(text) ?? safeHost(word);
   const name = BARE_DOMAIN_RE.exec(text)?.[1];
   return !name || FIGURE_RE.test(name) ? null : safeHost(`https://${name}`);
 }
+
+const isUrl = (text: string) => text.includes('://') || WEB_SCHEME_RE.test(text);
 
 function firstWord(text: string): string {
   return text.trimStart().split(/\s/u, 1)[0];

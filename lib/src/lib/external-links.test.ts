@@ -143,7 +143,7 @@ describe('classifyDisplayMatch', () => {
     ['a backslash path', 'github.com\\login'],
     ['words after it', 'github.com (verified)'],
     ['words after a full URL', 'https://github.com verified'],
-    ['words after a bracketed name', '(github.com) verified'],
+    ['a parenthetical after it, past a port', 'github.com:443 (verified)'],
   ])('flags a different host spelled with %s as deceptive', (_, display) => {
     expect(classifyDisplayMatch('https://evil.example/login', display)).toBe('deceptive');
   });
@@ -168,6 +168,14 @@ describe('classifyDisplayMatch', () => {
     expect(classifyDisplayMatch('https://m\u00fcnchen.example/x', 'M\u00dcNCHEN.example')).toBe('plain');
   });
 
+  it.each([
+    ['https://nodejs.org/docs', 'Node.js docs'],
+    ['https://github.com/o/r/blob/main/app.ts', 'app.ts:12 in main'],
+    ['https://evil.example/login', '(github.com) verified'],
+  ])('keeps a dotted first word followed by prose plain: %s over %s', (uri, display) => {
+    expect(classifyDisplayMatch(uri, display)).toBe('plain');
+  });
+
   it.each(['Visit github.com', '12.5%', '$1.50', 'v1.2.3', 'Next...', 'etc.', 'note:12', './build.sh', '~/a.txt', '(see the report)'])(
     'keeps text that names no host plain: %s',
     (display) => {
@@ -179,6 +187,7 @@ describe('classifyDisplayMatch', () => {
     expect(classifyDisplayMatch('file:///repo/README.md', 'README.md')).toBe('plain');
     expect(classifyDisplayMatch('file:///repo/README.md', 'README.md:42')).toBe('plain');
     expect(classifyDisplayMatch('file:///repo/README.md', '(./README.md)')).toBe('plain');
+    expect(classifyDisplayMatch('file:///repo/README.md', 'README.md (modified)')).toBe('plain');
     expect(classifyDisplayMatch('file:///repo/foo.js/README.md', 'foo.js/README.md:42')).toBe('plain');
     expect(classifyDisplayMatch('file:///repo/notes.txt', 'github.com:443')).toBe('deceptive');
   });
