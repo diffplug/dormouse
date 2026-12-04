@@ -16,6 +16,7 @@ import {
 } from './design';
 import { ThemePicker } from './ThemePicker';
 import { ShellPicker } from './ShellPicker';
+import { TerminalFontSettings } from './TerminalFontSettings';
 import { CommandModeGestureSettings } from './CommandModeGestureSettings';
 import { NetworkPhones, NetworkSettings, NetworkUpdates } from './NetworkSettings';
 import { hostOf, useNetworkPolicy } from './remote-control-shared';
@@ -114,7 +115,7 @@ function describeRefusal(status: BurrowConsoleStatus, remoteControlBelow: boolea
 }
 
 const TOPICS = [
-  { id: 'general', label: 'General', icon: GearIcon, groups: ['theme', 'shell', 'commandMode'] },
+  { id: 'general', label: 'General', icon: GearIcon, groups: ['theme', 'font', 'shell', 'commandMode'] },
   { id: 'notifications', label: 'Notifications', icon: BellIcon, groups: ['speech', 'push', 'inactivity'] },
   { id: 'network', label: 'Network', icon: GlobeIcon, groups: ['network', 'phones', 'updates'] },
   { id: 'labs', label: 'Labs', icon: FlaskIcon, groups: ['delayedKill'] },
@@ -199,12 +200,13 @@ export function SettingsDialog({ onClose, initialTopic }: { onClose: () => void;
   const [query, setQuery] = useState('');
   // One union rather than a boolean per picker, so two menus can never be open
   // at once and Escape has a single thing to close.
-  const [openMenu, setOpenMenu] = useState<'theme' | 'shell' | null>(null);
+  const [openMenu, setOpenMenu] = useState<'theme' | 'font' | 'shell' | null>(null);
   // Stable, because an open picker feeds this to `useCloseOnOutsideAndEscape`:
   // a fresh arrow each render would tear down and re-add its three window
   // listeners on every re-render of this dialog.
   const onThemeOpenChange = useCallback((open: boolean) => setOpenMenu(open ? 'theme' : null), []);
   const onShellOpenChange = useCallback((open: boolean) => setOpenMenu(open ? 'shell' : null), []);
+  const onFontOpenChange = useCallback((open: boolean) => setOpenMenu(open ? 'font' : null), []);
 
   // VS Code owns the theme and has its own picker, so Dormouse offers none
   // there. Every other burrow sets its theme here rather than in burrow chrome.
@@ -441,6 +443,9 @@ export function SettingsDialog({ onClose, initialTopic }: { onClose: () => void;
                     />
                   </section>
                 )}
+                <section data-setting="font" hidden={!matches('font')}>
+                  <TerminalFontSettings open={openMenu === 'font'} onOpenChange={onFontOpenChange} />
+                </section>
                 {showShell && (
                   <section data-setting="shell" hidden={!matches('shell')} className={PICKER_ROW}>
                     <span>Shell:</span>

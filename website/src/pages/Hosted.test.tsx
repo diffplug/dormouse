@@ -226,13 +226,19 @@ describe("the founding card's live half", () => {
 
   it("draws opted-in founders, then +N for everyone else", async () => {
     const el = await mountCohort({
-      founders: { total: 12, shown: [{ name: "Ada", avatar: "/api/hosted/founders/ada.png" }, { name: "kim" }] },
+      founders: { total: 12, shown: [{ name: "AL", avatar: "/api/hosted/founders/ada.png" }, { name: "KS" }] },
     });
     const row = el.querySelector('[aria-label="12 founders so far"]');
     expect(row).not.toBeNull();
     expect(row!.querySelector("img")?.getAttribute("src")).toBe("/api/hosted/founders/ada.png");
-    expect(row!.textContent).toContain("K");
-    expect(row!.textContent).toContain("+10");
+    expect(row!.textContent).toBe("KS+10");
+    // Initials only: no name in a tooltip.
+    expect(row!.querySelector("[title]")).toBeNull();
+  });
+
+  it("drops a label longer than three characters, so no name reaches the row", async () => {
+    const el = await mountCohort({ founders: { total: 2, shown: [{ name: "Ada Lovelace" }, { name: "🐭M" }] } });
+    expect(el.querySelector('[aria-label="2 founders so far"]')!.textContent).toBe("🐭M+1");
   });
 
   it("never hotlinks an avatar from another origin", async () => {
@@ -241,16 +247,16 @@ describe("the founding card's live half", () => {
       founders: {
         total: 3,
         shown: [
-          { name: "Gh", avatar: "https://avatars.githubusercontent.com/u/1" },
-          { name: "Proto", avatar: "//lh3.googleusercontent.com/a" },
-          { name: "Back", avatar: "/\\evil.example/a.png" },
+          { name: "GH", avatar: "https://avatars.githubusercontent.com/u/1" },
+          { name: "PR", avatar: "//lh3.googleusercontent.com/a" },
+          { name: "BA", avatar: "/\\evil.example/a.png" },
         ],
       },
     });
     // The row's own images: the buy buttons' peeking dormice are the page's.
     const row = el.querySelector('[aria-label="3 founders so far"]')!;
     expect(row.querySelectorAll("img")).toHaveLength(0);
-    expect(row.textContent).toBe("GPB");
+    expect(row.textContent).toBe("GHPRBA");
   });
 
   it.each([
@@ -259,10 +265,10 @@ describe("the founding card's live half", () => {
     "/\r\\evil.example/avatar.png",
   ])("rejects avatar paths that normalize to another origin: %j", async (avatar) => {
     expect(new URL(avatar, "https://dormouse.sh").origin).toBe("https://evil.example");
-    const el = await mountCohort({ founders: { total: 1, shown: [{ name: "Ada", avatar }] } });
+    const el = await mountCohort({ founders: { total: 1, shown: [{ name: "AL", avatar }] } });
     const row = el.querySelector('[aria-label="1 founder so far"]')!;
     expect(row.querySelectorAll("img")).toHaveLength(0);
-    expect(row.textContent).toBe("A");
+    expect(row.textContent).toBe("AL");
   });
 
   it("caps the row and folds the rest into +N", async () => {

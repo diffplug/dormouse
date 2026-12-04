@@ -11,32 +11,42 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 /** Back from Stripe: the durable confirmation and the founders opt-in, unticked. */
 export const Confirmed: Story = { args: { confirmed: true } };
+/** Signed in with no picture the row can draw, as with Apple: the row shows the initial. */
+export const ConfirmedNoPicture: Story = {
+  args: { confirmed: true, billing: { ...FOUNDING, founder: { ...FOUNDING.founder, picture: false, useInitials: false } } },
+};
 export const Returning: Story = {};
 export const Phone: Story = { args: { confirmed: true, phone: true } };
 export const Light: Story = { args: { confirmed: true, light: true } };
 export const Monthly: Story = {
-  args: { billing: { ...FOUNDING, plan: "monthly", price: 10, until: "2026-11-21T12:00:00Z", founder: { offered: false, name: null } } },
+  args: { billing: { ...FOUNDING, plan: "monthly", price: 10, until: "2026-11-21T12:00:00Z", founder: { offered: false, name: null, picture: false, useInitials: false } } },
 };
 export const Ending: Story = { args: { billing: { ...FOUNDING, renews: false } } };
-export const FounderShown: Story = { args: { billing: { ...FOUNDING, founder: { offered: true, name: "Alex" } } } };
+export const FounderShown: Story = { args: { billing: { ...FOUNDING, founder: { offered: true, name: "AL", picture: true, useInitials: false } } } };
 export const NoPlan: Story = { args: { billing: NO_PLAN } };
 export const ConfirmFailed: Story = { args: { billing: NO_PLAN, error: { read: false, message: "Checkout not found." } } };
 export const Closed: Story = { args: { billing: "closed" } };
-export const SavingFounder: Story = { args: { billing: { ...FOUNDING, founder: { offered: true, name: "Alex" } }, busy: "founder" } };
+/** Shown by initials, though the account has a picture. */
+export const FounderShownInitials: Story = {
+  args: { billing: { ...FOUNDING, founder: { offered: true, name: "AL", picture: true, useInitials: true } } },
+};
+export const SavingFounder: Story = { args: { billing: { ...FOUNDING, founder: { offered: true, name: "AL", picture: true, useInitials: false } }, busy: "founder" } };
 export const JoinFounders: Story = {
-  args: { confirmed: true, saveFounder: fn() },
+  args: { confirmed: true, joinFounder: fn() },
   play: async ({ canvasElement, args }) => {
     const canvas = await settledFrame(canvasElement);
-    const shown = canvas.getByLabelText("Show my name and profile picture in the founders row on the Hosted page");
+    const shown = canvas.getByLabelText("Show my profile picture or initials in the founders row on the Hosted page");
     await expect(shown).not.toBeChecked();
     await canvas.user.click(shown);
-    const name = canvas.getByLabelText("Name to show");
-    await expect(name).toHaveValue("Alex");
-    await canvas.user.clear(name);
-    await expect(canvas.getByRole("button", { name: "Save" })).toBeDisabled();
-    await canvas.user.type(name, "Alex D.");
-    await canvas.user.click(canvas.getByRole("button", { name: "Save" }));
-    await expect(args.saveFounder).toHaveBeenCalledWith(true, "Alex D.");
+    await expect(args.joinFounder).toHaveBeenCalledWith("A", false);
+    await canvas.user.click(canvas.getByLabelText("Use my initials instead"));
+    await expect(args.joinFounder).toHaveBeenLastCalledWith("A", true);
+    const initials = canvas.getByLabelText("Initials");
+    await expect(initials).toHaveValue("A");
+    await canvas.user.clear(initials);
+    await canvas.user.type(initials, "AD");
+    await canvas.user.tab();
+    await expect(args.joinFounder).toHaveBeenLastCalledWith("AD", true);
     canvas.document.defaultView!.scrollTo(0, 0);
   },
 };

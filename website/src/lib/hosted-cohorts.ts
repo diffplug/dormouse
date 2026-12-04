@@ -26,8 +26,9 @@ export const MAX_SHOWN_FOUNDERS = 40;
 
 /** A founder who opted in at checkout. */
 export type Founder = {
+  /** The initials the founder chose, never a name. */
   name: string;
-  /** A path on this origin, or absent: the row then draws the initial. */
+  /** A path on this origin, or absent: the row then draws the initials. */
   avatar?: string;
 };
 
@@ -61,9 +62,12 @@ function sameOriginPath(value: unknown): string | undefined {
 function founder(value: unknown): Founder | undefined {
   if (typeof value !== "object" || value === null) return undefined;
   const { name, avatar } = value as Record<string, unknown>;
-  if (typeof name !== "string" || name.trim() === "") return undefined;
+  if (typeof name !== "string") return undefined;
+  const initials = name.trim();
+  // The server sends only initials; anything longer is no founder of ours, so no name is drawn.
+  if (initials === "" || [...initials].length > 3) return undefined;
   const path = sameOriginPath(avatar);
-  return path ? { name: name.trim(), avatar: path } : { name: name.trim() };
+  return path ? { name: initials, avatar: path } : { name: initials };
 }
 
 function founders(value: unknown): Founders | null {

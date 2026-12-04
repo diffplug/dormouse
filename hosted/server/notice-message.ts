@@ -198,7 +198,8 @@ export function noticeMessage(to: string, notice: Pending, plan: Plan | null, co
       header: notice.kind === "purchase" ? "banner" : "wordmark",
       preheader: paragraphs[0] as string,
       content: [
-        title(headline),
+        // A renewal's date is the day to cancel before, and France's L215-1 wants that in a box.
+        title(headline, notice.kind === "renewal"),
         ...paragraphs.map((block) =>
           typeof block === "string" ? paragraph(block) : "heading" in block ? heading(block.heading) : terms(block),
         ),

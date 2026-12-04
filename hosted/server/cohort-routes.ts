@@ -39,7 +39,7 @@ const DATA_IMAGE = /^data:image\/(?:png|jpeg|gif|webp);base64,\s*([A-Za-z0-9+/]+
  * `https:` URL on a provider's picture host; null for anything else, which
  * the row draws as an initial.
  */
-function avatarSource(image: string | null): string | null {
+export function avatarSource(image: string | null): string | null {
   if (!image) return null;
   if (image.startsWith("data:")) return DATA_IMAGE.test(image) ? image : null;
   let url: URL;
@@ -145,7 +145,8 @@ async function snapshot(host: CohortHost, setup: BillingSetup, origin: string, p
         // holds, so a refund or a lapse takes the founder out of the row.
         queryDatabase<{ name: string; image: string | null; token: string }>(
           host.databaseUrl,
-          `SELECT f.name, u.image, encode(sha256(convert_to(f."userId", 'UTF8')), 'hex') AS token
+          // A founder who chose initials has no picture here at all.
+          `SELECT f.name, CASE WHEN f."useInitials" THEN NULL ELSE u.image END AS image, encode(sha256(convert_to(f."userId", 'UTF8')), 'hex') AS token
           FROM dormouse_founders f JOIN "user" u ON u.id = f."userId"
           WHERE ${subscribedSql('f."userId"', "$1::text[]")}
           ORDER BY f."shownSince", f."userId" LIMIT $2`,

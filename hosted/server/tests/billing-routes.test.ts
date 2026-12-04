@@ -261,7 +261,7 @@ test("closed, a signed-in account reads billing as closed and every billing chan
     ["POST", "/api/billing/confirm", { checkout: "op_x" }],
     ["POST", "/api/billing/portal"],
     ["POST", "/api/billing/withdraw", { subscription: "sub_x" }],
-    ["PUT", "/api/billing/founder", { shown: true, name: "Ada" }],
+    ["PUT", "/api/billing/founder", { shown: true, name: "Ada", useInitials: false }],
   ] as const) {
     const response = await member.request(path, { method, body });
     expect([path, response.status, await response.json()]).toEqual([path, 409, { message: CHECKOUT_CLOSED }]);
@@ -344,7 +344,7 @@ test("checkout takes a plan and a ref, never a Price, customer, quantity, or ret
     suspended: false,
     founding: { cohort: 0, seatsLeft: FOUNDING_COHORT_SIZE - 1 },
     foundingLapsed: false,
-    founder: { offered: true, name: null },
+    founder: { offered: true, name: null, picture: false, useInitials: false },
     consent: { termsVersion: TERMS_VERSION, consentedAt: expect.any(String) },
     // No billing country: offered, as an EEA or UK consumer's would be.
     withdrawal: { subscription: expect.any(String), startedAt: expect.any(String), until: expect.any(String), email: expect.any(String) },
@@ -461,7 +461,7 @@ test("checkout starts only after agreement to the current terms and to automatic
   expect(held).toMatchObject({
     plan: "yearly",
     price: LIST_ANNUAL,
-    founder: { offered: false, name: null },
+    founder: { offered: false, name: null, picture: false, useInitials: false },
     consent: { termsVersion: TERMS_VERSION },
   });
   expect(Date.parse((held.consent as { consentedAt: string }).consentedAt)).toBe(at.getTime());
@@ -560,20 +560,23 @@ test("only a founding subscription joins the founders row, under a checked name,
 
   const yearly = await f.account();
   await f.buy(yearly, "yearly");
-  const refused = await put(yearly, { shown: true, name: "Yearly" });
+  const refused = await put(yearly, { shown: true, name: "YR", useInitials: false });
   expect([refused.status, await refused.json()]).toEqual([409, { message: FOUNDERS_ONLY }]);
-  expect((await put(await f.account(), { shown: true, name: "Nobody" })).status).toBe(409);
+  expect((await put(await f.account(), { shown: true, name: "NB", useInitials: false })).status).toBe(409);
 
   const founder = await f.account();
   const { subscription } = await f.buy(founder, "founding");
   for (const body of [
     { shown: true },
-    { shown: true, name: "" },
-    { shown: true, name: " Ada" },
-    { shown: true, name: "Ada\u0007" },
-    { shown: true, name: "A\u200bda" },
-    { shown: true, name: "Ada\u2028Lovelace" },
-    { shown: true, name: "x".repeat(65) },
+    { shown: true, name: "AL" },
+    { shown: true, name: "AL", useInitials: "yes" },
+    { shown: true, name: "", useInitials: false },
+    { shown: true, name: " Ad", useInitials: false },
+    { shown: true, name: "Ad\u0007", useInitials: false },
+    { shown: true, name: "A\u200bd", useInitials: false },
+    { shown: true, name: "A\u2028L", useInitials: false },
+    { shown: true, name: "x".repeat(4), useInitials: false },
+    { shown: true, name: "Ada Lovelace", useInitials: false },
     { shown: "yes", name: "Ada" },
     { name: "Ada" },
   ])
@@ -585,31 +588,40 @@ test("only a founding subscription joins the founders row, under a checked name,
   ).toBe(403);
   expect(await founders()).toEqual([]);
   // The table refuses what the route does, should a later writer skip the check.
-  for (const name of [" Ada", "A\u200bda", "Ada\u0085", "x".repeat(65), ...padded("Ada")])
+  for (const name of [" Ad", "A\u200bd", "Ad\u0085", "x".repeat(4), "Ada Lovelace", ...padded("Ad")])
     await expect(
       f.sql(`INSERT INTO dormouse_founders ("userId", name) VALUES ($1, $2)`, [founder.id, name]),
       JSON.stringify(name),
     ).rejects.toThrow(/check constraint/);
 
-  const shown = await put(founder, { shown: true, name: "🐭".repeat(64) });
+  const shown = await put(founder, { shown: true, name: "🐭".repeat(3), useInitials: false });
   expect([shown.status, await shown.json()]).toEqual([
     200,
-    expect.objectContaining({ founder: { offered: true, name: "🐭".repeat(64) } }),
+    expect.objectContaining({ founder: { offered: true, name: "🐭".repeat(3), picture: false, useInitials: false } }),
   ]);
   const [{ since }] = await f.sql<{ since: Date }>(`SELECT "shownSince" AS since FROM dormouse_founders`);
   // A rename keeps its place in the row.
-  expect((await put(founder, { shown: true, name: "Ada Lovelace" })).status).toBe(200);
-  expect(await f.sql(`SELECT name, "shownSince" AS since FROM dormouse_founders`)).toEqual([{ name: "Ada Lovelace", since }]);
+  expect((await put(founder, { shown: true, name: "AL", useInitials: false })).status).toBe(200);
+  expect(await f.sql(`SELECT name, "shownSince" AS since FROM dormouse_founders`)).toEqual([{ name: "AL", since }]);
+  // `picture` says whether the row would draw the account's picture, by the row's own rule.
+  for (const [image, picture] of [
+    ["https://avatars.githubusercontent.com/u/1", true],
+    ["https://example.com/ada.png", false],
+    [null, false],
+  ] as const) {
+    await f.sql(`UPDATE "user" SET image = $2 WHERE id = $1`, [founder.id, image]);
+    expect(await founder.summary(), String(image)).toMatchObject({ founder: { picture, useInitials: false } });
+  }
   expect((await put(founder, { shown: false })).status).toBe(204);
   expect(await founders()).toEqual([]);
-  expect((await put(founder, { shown: true, name: "Ada" })).status).toBe(200);
+  expect((await put(founder, { shown: true, name: "Ada", useInitials: false })).status).toBe(200);
 
   // Lapsed, it cannot join or rename, but it can still leave.
   f.dev.transition(subscription.id, "cancel");
   await f.deliver();
-  expect((await put(founder, { shown: true, name: "Ada again" })).status).toBe(409);
+  expect((await put(founder, { shown: true, name: "AA", useInitials: false })).status).toBe(409);
   expect(await founders()).toEqual([{ userId: founder.id, name: "Ada" }]);
-  expect(await founder.summary()).toMatchObject({ founder: { offered: false, name: "Ada" } });
+  expect(await founder.summary()).toMatchObject({ founder: { offered: false, name: "Ada", picture: false, useInitials: false } });
   expect((await put(founder, { shown: false })).status).toBe(204);
   expect(await founders()).toEqual([]);
 });
@@ -1779,7 +1791,7 @@ test("with billing closed, closing deletes an account without a subscription and
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-/** `text` led, then trailed, by each character JavaScript's trim strips, which `isFounderName` refuses as padding. */
+/** `text` led, then trailed, by each character JavaScript's trim strips, which `isFounderInitials` refuses as padding. */
 const padded = (text: string) =>
   Array.from({ length: 0x10000 }, (_, point) => String.fromCharCode(point))
     .filter((char) => char.trim() === "")
@@ -1923,6 +1935,8 @@ test("a renewal notice and a monthly plan's annual reminder go out once, 40 days
   expect(renewal!.to).toEqual(["billing@example.test"]);
   expect(renewal!.subject).toContain(String(renewsAt.getUTCFullYear()));
   for (const fact of ["$100", "on your billing page", `${origin}/billing`, "support@dormouse.sh"]) expect(renewal!.text).toContain(fact);
+  // The renewal date, the day to cancel before, in a box.
+  expect(renewal!.html).toMatch(/<h1 style="[^"]*border:2px solid[^"]*">Renews /);
 
   // The monthly plan's renewal that ends its first year gets the reminder; no other does.
   await f.sql(`UPDATE pgstencil_billing.subscriptions SET started_at = period_end - interval '11 months' WHERE id = $1`, [month.id]);
@@ -2273,8 +2287,8 @@ test("the public founders row shows only opted-in founders still subscribed, wit
   await f.buy(mo, "yearly");
   await f.sql(`UPDATE "user" SET image = 'https://avatars.githubusercontent.com/u/1?v=4' WHERE id = $1`, [ada.id]);
   // Kim joins first; Lee never ticks the box.
-  expect((await kim.request("/api/billing/founder", { method: "PUT", body: { shown: true, name: "Kim" } })).status).toBe(200);
-  expect((await ada.request("/api/billing/founder", { method: "PUT", body: { shown: true, name: "Ada" } })).status).toBe(200);
+  expect((await kim.request("/api/billing/founder", { method: "PUT", body: { shown: true, name: "Kim", useInitials: false } })).status).toBe(200);
+  expect((await ada.request("/api/billing/founder", { method: "PUT", body: { shown: true, name: "Ada", useInitials: false } })).status).toBe(200);
   // One isolate reuses its answer for a minute.
   expect(await cohorts()).toEqual({ cohort: 0, seatsLeft: FOUNDING_COHORT_SIZE, founders: { total: 0, shown: [] } });
   f.clock.now += COHORT_CACHE_MS - 1;
@@ -2292,6 +2306,16 @@ test("the public founders row shows only opted-in founders still subscribed, wit
   });
   // The answer names no account.
   expect(JSON.stringify(shown)).not.toContain(ada.id);
+  // Ada chooses her initials over her picture: the answer drops the picture, and back.
+  const choose = async (useInitials: boolean) => {
+    const body = { shown: true, name: "Ada", useInitials };
+    expect((await ada.request("/api/billing/founder", { method: "PUT", body })).status).toBe(200);
+    expect(await ada.summary()).toMatchObject({ founder: { picture: true, useInitials } });
+    later();
+    return (await cohorts()).founders.shown;
+  };
+  expect(await choose(true)).toEqual([{ name: "Kim" }, { name: "Ada" }]);
+  expect(await choose(false)).toEqual(shown.founders.shown);
 
   // A founder whose subscription lapses leaves the row, though their row is
   // kept; past the refund window, they still count.
@@ -2389,7 +2413,7 @@ test("a shown founder's picture is fetched from the provider's host and served a
     const who = await f.account();
     await f.buy(who, "founding");
     await f.sql(`UPDATE "user" SET image = $2 WHERE id = $1`, [who.id, image]);
-    expect((await who.request("/api/billing/founder", { method: "PUT", body: { shown: true, name } })).status).toBe(200);
+    expect((await who.request("/api/billing/founder", { method: "PUT", body: { shown: true, name, useInitials: false } })).status).toBe(200);
     return who;
   };
   const gh = "https://avatars.githubusercontent.com/u/1?v=4";
@@ -2403,17 +2427,17 @@ test("a shown founder's picture is fetched from the provider's host and served a
   const pngFounder = await founder("Png", gh);
   await founder("Big", "https://avatars.githubusercontent.com/u/2");
   await founder("Svg", "https://avatars.githubusercontent.com/u/3");
-  await founder("Moved", "https://avatars.githubusercontent.com/u/4");
-  await founder("Inline", `data:image/jpeg;base64, ${btoa(String.fromCharCode(...JPEG))}`);
-  await founder("Failed", "https://avatars.githubusercontent.com/u/6");
-  await founder("BigInline", `data:image/png;base64,${Buffer.from(big).toString("base64")}`);
+  await founder("Mov", "https://avatars.githubusercontent.com/u/4");
+  await founder("Inl", `data:image/jpeg;base64, ${btoa(String.fromCharCode(...JPEG))}`);
+  await founder("Fai", "https://avatars.githubusercontent.com/u/6");
+  await founder("BIn", `data:image/png;base64,${Buffer.from(big).toString("base64")}`);
   // Never fetched: not a provider's picture host, not https, or not a raster data URL.
   for (const [name, image] of [
-    ["Elsewhere", "https://evil.example/a.png"],
-    ["Plain", "http://avatars.githubusercontent.com/u/5"],
-    ["Ported", "https://avatars.githubusercontent.com:8443/u/5"],
-    ["Vector", `data:image/svg+xml;base64,${btoa("<svg/>")}`],
-    ["Code", null],
+    ["Els", "https://evil.example/a.png"],
+    ["Pla", "http://avatars.githubusercontent.com/u/5"],
+    ["Por", "https://avatars.githubusercontent.com:8443/u/5"],
+    ["Vec", `data:image/svg+xml;base64,${btoa("<svg/>")}`],
+    ["Cod", null],
   ] as const)
     await founder(name, image);
 
@@ -2422,19 +2446,19 @@ test("a shown founder's picture is fetched from the provider's host and served a
   };
   const avatar = Object.fromEntries(founders.shown.map(({ name, avatar }) => [name, avatar]));
   expect(Object.keys(avatar)).toEqual([
-    ...["Png", "Big", "Svg", "Moved", "Inline", "Failed", "BigInline"],
-    ...["Elsewhere", "Plain", "Ported", "Vector", "Code"],
+    ...["Png", "Big", "Svg", "Mov", "Inl", "Fai", "BIn"],
+    ...["Els", "Pla", "Por", "Vec", "Cod"],
   ]);
-  for (const name of ["Elsewhere", "Plain", "Ported", "Vector", "Code"]) expect(avatar[name], name).toBeUndefined();
+  for (const name of ["Els", "Pla", "Por", "Vec", "Cod"]) expect(avatar[name], name).toBeUndefined();
 
   const png = await f.visit(avatar.Png!);
   expect(png.status).toBe(200);
   expect(png.headers.get("content-type")).toBe("image/png");
   expect(new Uint8Array(await png.arrayBuffer())).toEqual(PNG);
-  const inline = await f.visit(avatar.Inline!);
+  const inline = await f.visit(avatar.Inl!);
   expect(inline.headers.get("content-type")).toBe("image/jpeg");
   expect(new Uint8Array(await inline.arrayBuffer())).toEqual(JPEG);
-  for (const name of ["Big", "Svg", "Moved", "Failed", "BigInline"])
+  for (const name of ["Big", "Svg", "Mov", "Fai", "BIn"])
     expect((await f.visit(avatar[name]!)).status, name).toBe(404);
   // Fetched once per answer, however often it is asked for.
   await f.visit(avatar.Png!);
@@ -2448,8 +2472,8 @@ test("a shown founder's picture is fetched from the provider's host and served a
   f.clock.now += COHORT_CACHE_MS;
   await f.visit(COHORT_ENDPOINT);
   expect((await f.visit(avatar.Png!)).headers.get("content-type")).toBe("image/jpeg");
-  expect((await f.visit(avatar.Failed!)).status).toBe(404);
-  expect((await f.visit(avatar.Inline!)).status).toBe(200);
+  expect((await f.visit(avatar.Fai!)).status).toBe(404);
+  expect((await f.visit(avatar.Inl!)).status).toBe(200);
   expect([fetches("/u/1"), fetches("/u/7"), fetches("/u/6")]).toEqual([1, 1, 2]);
   f.clock.now += COHORT_CACHE_MS;
   await f.visit(COHORT_ENDPOINT);

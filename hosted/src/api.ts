@@ -290,9 +290,9 @@ export async function closeAccount() {
   );
   if (!response.ok) throw await refused(response);
 }
-/** Joins the founders row under `name`, answering the plan. */
-export async function joinFounders(name: string): Promise<BillingSummary> {
-  const response = await billing("/founder", sendJson("PUT", { shown: true, name }));
+/** Joins the founders row under the initials `name`, by picture unless `useInitials`, answering the plan. */
+export async function joinFounders(name: string, useInitials: boolean): Promise<BillingSummary> {
+  const response = await billing("/founder", sendJson("PUT", { shown: true, name, useInitials }));
   if (!response.ok) throw await refused(response);
   return (await response.json()) as BillingSummary;
 }

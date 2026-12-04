@@ -166,3 +166,29 @@ body.docs-themed {
     transform: translateY(-3px);
   }
 }
+
+/* The founders-row opt-in's sparkles: a slow twinkle, still for readers who
+   ask for less motion. */
+@keyframes founding-twinkle {
+  0%,
+  100% {
+    opacity: 1;
+    scale: 1;
+    rotate: 0deg;
+  }
+  50% {
+    opacity: 0.55;
+    scale: 0.8;
+    rotate: 20deg;
+  }
+}
+
+.founding-twinkle {
+  animation: founding-twinkle 2.4s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .founding-twinkle {
+    animation: none;
+  }
+}
