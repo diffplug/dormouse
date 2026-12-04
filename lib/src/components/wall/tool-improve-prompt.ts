@@ -88,7 +88,8 @@ function factLines(facts: ToolImproveFacts, approach: ToolImproveApproach): Tool
   const launch = launchLines(facts.launch);
   switch (facts.kind) {
     case 'builtin': return [
-      detail(`This is ${code(facts.name)}, a Dor Tool built into Dormouse, running in Surface ${code(facts.surfaceId)}.`),
+      // Reproducing, the steps name it instead.
+      detail(`This is ${code(facts.name)}, a Dor Tool built into Dormouse${approach === 'reproduce' ? '' : `, running in Surface ${code(facts.surfaceId)}`}.`),
       ...launch,
       line('It cannot be edited in place. The two ways to change it:'),
       line('- Write a user Tool of my own and select it with an `open` rule in my user dormouse.yml. `dor tool --list` prints that file\'s path, and `dor open --help` explains open rules.'),

@@ -97,17 +97,20 @@ function Copyable({ children, label, onCopy }: { children: ReactNode; label: str
   </div>;
 }
 
-/** The primary action, confirming a copy as the context's copy actions do. */
-function CopyPromptButton({ ref, onCopy }: { ref: Ref<HTMLButtonElement>; onCopy: () => Promise<boolean> }) {
+/** A primary action that confirms each success as the context's copy actions do, so a click
+ *  whose effect lands out of sight (behind the dialog) still shows it worked. */
+function ConfirmingButton({ ref, label, title, done, onAction, children }: {
+  ref?: Ref<HTMLButtonElement>; label?: string; title?: string; done: string; onAction: () => boolean | Promise<boolean>; children: ReactNode;
+}) {
   const [confirmed, setConfirmed] = useState(0);
   useEffect(() => {
     if (!confirmed) return;
     const timer = setTimeout(() => setConfirmed(0), 1400);
     return () => clearTimeout(timer);
   }, [confirmed]);
-  return <button ref={ref} type="button" className={modalActionButton({ tone: 'primary', class: 'shrink-0 whitespace-nowrap text-sm' })}
-    onClick={() => { setConfirmed(0); void onCopy().then(success => { if (success) setConfirmed(value => value + 1); }); }}>
-    <ActionFace status={confirmed ? <><CheckIcon size={14} weight="bold" />Copied</> : null}><CopyIcon size={14} />Copy prompt</ActionFace>
+  return <button ref={ref} type="button" aria-label={label} title={title} className={modalActionButton({ tone: 'primary', class: 'shrink-0 whitespace-nowrap text-sm' })}
+    onClick={() => { setConfirmed(0); void Promise.resolve(onAction()).then(success => { if (success) setConfirmed(value => value + 1); }); }}>
+    <ActionFace status={confirmed ? <><CheckIcon size={14} weight="bold" />{done}</> : null}>{children}</ActionFace>
   </button>;
 }
 
@@ -232,11 +235,11 @@ export function ToolImproveModal({ facts, home, onCopy, onOpenTerminal, onClose 
     {/* Short of room the buttons stack rather than shrink. */}
     <div className="flex min-w-0 shrink-0 flex-wrap items-center justify-end gap-2 pt-1">
       {error && <span role="alert" className="min-w-0 flex-1 break-words text-error">{error}</span>}
-      {origin && <button type="button" aria-label={`Open a terminal in ${directoryOf(origin.file)}`} title={printableExact(directoryOf(origin.file))}
-        className={modalActionButton({ tone: 'primary', class: 'flex shrink-0 items-center gap-1.5 whitespace-nowrap text-sm' })} onClick={() => onOpenTerminal(directoryOf(origin.file))}>
+      {origin && <ConfirmingButton label={`Open a terminal in ${directoryOf(origin.file)}`} title={printableExact(directoryOf(origin.file))} done="Opened"
+        onAction={() => { onOpenTerminal(directoryOf(origin.file)); return true; }}>
         <TerminalIcon size={14} />Open terminal at source
-      </button>}
-      <CopyPromptButton ref={copyPrompt} onCopy={copy(prompt)} />
+      </ConfirmingButton>}
+      <ConfirmingButton ref={copyPrompt} done="Copied" onAction={copy(prompt)}><CopyIcon size={14} />Copy prompt</ConfirmingButton>
     </div>
   </ModalFrame>;
 }

@@ -146,6 +146,8 @@ it('opens a plain terminal in the declaring file\'s directory beside the Tool, a
   await harness.flush();
   // The user still has the prompt to copy; only the close button or Escape dismisses it.
   expect(dialog()).not.toBeNull();
+  // The terminal opens behind the dialog, so the button confirms it did.
+  expect(dialogButton('Open a terminal in /config/tools').textContent).toContain('Opened');
   expect(dialog()!.contains(document.activeElement)).toBe(true);
   await act(async () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })));
   await harness.flush();
