@@ -16,6 +16,19 @@ on:
       - '!hosted/src/App.tsx'
       - '!hosted/src/App.test.tsx'
       - '!hosted/src/main.tsx'
+      # What the email and Hosted stories render from in the server and the
+      # website. The rest of the server reaches no story.
+      - 'hosted/server/email-*'
+      - 'hosted/server/*-message.ts'
+      - 'hosted/server/disclosure.ts'
+      - 'hosted/server/metric-labels.ts'
+      - 'hosted/server/policy.ts'
+      - 'hosted/server/policy-constants.ts'
+      - 'hosted/server/providers.js'
+      - 'website/public/email/**'
+      - 'website/src/components/PlanCards.tsx'
+      - 'website/src/components/peek.ts'
+      - 'website/src/lib/hosted-*.ts'
       # The lockfile is the root's, so an in-range bump of a rendering dependency
       # reaches the stories while matching neither glob above. Here it refreshes
       # the baseline against the commit that moved the dependency, so the pixel
@@ -45,6 +58,17 @@ on:
       - '!hosted/src/App.tsx'
       - '!hosted/src/App.test.tsx'
       - '!hosted/src/main.tsx'
+      - 'hosted/server/email-*'
+      - 'hosted/server/*-message.ts'
+      - 'hosted/server/disclosure.ts'
+      - 'hosted/server/metric-labels.ts'
+      - 'hosted/server/policy.ts'
+      - 'hosted/server/policy-constants.ts'
+      - 'hosted/server/providers.js'
+      - 'website/public/email/**'
+      - 'website/src/components/PlanCards.tsx'
+      - 'website/src/components/peek.ts'
+      - 'website/src/lib/hosted-*.ts'
   # Manual rebaseline. No glob catches every rendering input, and a commit editing
   # these globs — this file — matches none of them, so without a dispatch the only
   # way to refresh main's baseline is to wait for an unrelated qualifying commit.

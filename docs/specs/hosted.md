@@ -118,8 +118,8 @@ Each notice is a `dormouse_billing_notices` row, recorded before it is sent and 
 
 | Kind | Due | Still sent while |
 |---|---|---|
-| `renewal` (yearly and founding, doubling as their annual reminder) | 30 days before the renewal | the subscription is `active` and renews then |
-| `annual` (monthly) | 30 days before each renewal ending a year since its start | the same |
+| `renewal` (yearly and founding, doubling as their annual reminder) | 40 days before the renewal | the subscription is `active` and renews then |
+| `annual` (monthly) | the start of each month whose renewal ends a year since its start | the same |
 | `price_change` | 21 days before the first renewal on or after the change's `effectiveAt` | the same, on the old Price, over 8 days ahead |
 | `dispute_suspended` | a dispute opens a suspension | the owner subscribed and the dispute open, 30 days |
 | `dispute_restored` | it closes in the account's favor, no other open | the owner subscribed, 30 days |

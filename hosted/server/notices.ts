@@ -15,10 +15,12 @@ export const noticeMail = (token: string): EmailSender => postmarkEmail(token, N
 
 /**
  * A yearly plan's renewal notice, and a monthly plan's annual reminder, are
- * due this many days before the renewal they precede: inside California's
- * 15 to 45 days for an annual term's renewal notice.
+ * due this many days before the renewal they precede (a month is shorter, so
+ * the reminder goes as its last month starts): inside California's and
+ * New York's 15 to 45 days and Illinois's 30 to 60 for an annual term's renewal
+ * notice, with days to retry a send before Illinois's floor.
  */
-export const RENEWAL_NOTICE_DAYS = 30;
+export const RENEWAL_NOTICE_DAYS = 40;
 /**
  * A price change's notice is due this many days before the renewal it first
  * applies at: inside California's 7 to 30 days before a fee change.
