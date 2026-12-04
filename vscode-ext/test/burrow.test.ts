@@ -452,6 +452,7 @@ function aclRecord(burrowId: string, client: string) {
     passkeyPublicKeyHash: 'hash-1',
     clientStaticPublicKey: pad(`client-${client}`),
     deliveryId: pad(`delivery-${client}`),
+    pairingSecret: pad(`secret-${client}`),
     approvedAt: 1,
     approvedBy: 'burrow-user',
     label: 'iPhone Safari',
