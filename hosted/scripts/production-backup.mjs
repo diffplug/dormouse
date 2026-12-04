@@ -11,16 +11,41 @@ import { required, hyperdriveOrigin } from "./preview.mjs";
 const temporary = await mkdtemp(join(tmpdir(), "hosted-backup-"));
 const container = `hosted-restore-${randomUUID()}`;
 const image = "postgres:18.6-alpine";
-function run(step, command, args, env = process.env) {
+function run(step, command, args, env = process.env, describe = () => []) {
   const result = spawnSync(command, args, {
     env,
     encoding: "utf8",
     maxBuffer: 4 * 1024 * 1024,
   });
-  // Third-party stderr can contain connection details or rows; report the failed command only.
+  // Third-party stderr can contain connection details or rows; report the failed
+  // command plus only what `describe` extracts from it.
   if (result.status !== 0)
-    throw new Error(`Backup ${step} failed (exit ${result.status})`);
+    throw new Error(
+      [
+        `Backup ${step} failed (exit ${result.status})`,
+        ...describe(result.stderr ?? ""),
+      ].join("\n"),
+    );
   return result.stdout.trim();
+}
+// What a failed pg_restore says about the failing object, never its row data:
+// the table a COPY failed on, a violated constraint's name, the statement kind
+// and object from `Command was:`, and the error message with quoted strings and
+// numbers masked, since a message such as `invalid input syntax` quotes a value.
+function restoreFailure(stderr) {
+  const found = [];
+  for (const line of stderr.split("\n")) {
+    const error = /^pg_restore: error: (?:COPY failed for table "([^"]+)"|could not execute query): ERROR: +(.*)$/.exec(line);
+    if (error) {
+      if (error[1]) found.push(`  COPY failed for table ${error[1]}`);
+      const constraint = /\bviolates ([a-z -]+) constraint "([^"]+)"/.exec(error[2]);
+      if (constraint) found.push(`  violated ${constraint[1]} constraint ${constraint[2]}`);
+      found.push(`  error: ${error[2].replace(/"[^"]*"/g, '"…"').replace(/\b(?:0x[0-9a-f]+|\d+)\b/gi, "…")}`);
+    }
+    const command = /^Command was: ((?:CREATE|ALTER|COMMENT ON|GRANT|REVOKE|SELECT)(?: [A-Z]+)*) ([\w."]+)/.exec(line);
+    if (command) found.push(`  statement: ${command[1]} ${command[2]}`);
+  }
+  return found;
 }
 try {
   const origin = hyperdriveOrigin(required(process.env, "DATABASE_URL"));
@@ -134,7 +159,7 @@ try {
     "--no-acl",
     "--exit-on-error",
     "/tmp/restored.dump",
-  ]);
+  ], process.env, restoreFailure);
   // Anchored on this file, not the working directory: the release workflow
   // uploads hosted/.wrangler/production-backup/*.age from the repository root.
   const output = fileURLToPath(
