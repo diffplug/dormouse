@@ -15,8 +15,9 @@ const commitOnEnter = (commit: () => void) => (event: KeyboardEvent) => {
 };
 
 /**
- * Settings → General: the terminals' font family and size. An empty field
- * follows the host's editor font. Each commits on blur or Enter, not per
+ * Settings → General: the terminals' font family and size, showing the host's
+ * editor font until one is chosen. Choosing the host's own value, or clearing
+ * a field, follows the host again. Each commits on blur or Enter, not per
  * keystroke, so typing does not refit every terminal (and resize its PTY) at
  * each letter; `draft === null` shows the stored value.
  */
@@ -25,16 +26,17 @@ export function TerminalFontSettings() {
   const [familyDraft, setFamilyDraft] = useState<string | null>(null);
   const [sizeDraft, setSizeDraft] = useState<string | null>(null);
   const host = getHostTerminalFont();
+  const hostFamily = host.family.split(',')[0]!.trim().replace(/^['"]|['"]$/g, '');
 
   const commitFamily = () => {
-    if (familyDraft !== null) updateTerminalFontSetting({ family: familyDraft });
+    if (familyDraft !== null) updateTerminalFontSetting({ family: familyDraft.trim() === hostFamily ? null : familyDraft });
     setFamilyDraft(null);
   };
   const commitSize = () => {
     if (sizeDraft !== null) {
       const px = Number(sizeDraft);
-      // Empty hands the size back to the host; anything else non-positive snaps back.
-      if (sizeDraft === '') updateTerminalFontSetting({ size: null });
+      // Empty or the host's size follows the host; anything else non-positive snaps back.
+      if (sizeDraft === '' || px === host.size) updateTerminalFontSetting({ size: null });
       else if (Number.isFinite(px) && px > 0) updateTerminalFontSetting({ size: px });
     }
     setSizeDraft(null);
@@ -45,9 +47,8 @@ export function TerminalFontSettings() {
       <label className="flex items-center gap-1.5">
         <span className="shrink-0">Terminal font:</span>
         <TextInput
-          value={familyDraft ?? setting.family ?? ''}
+          value={familyDraft ?? setting.family ?? hostFamily}
           onChange={setFamilyDraft}
-          placeholder={host.family.split(',')[0]!.trim().replace(/^['"]|['"]$/g, '')}
           spellCheck={false}
           autoComplete="off"
           style={{ width: '18rem' }}
@@ -59,11 +60,9 @@ export function TerminalFontSettings() {
       <label className="flex items-center gap-1.5">
         <span>Terminal font size:</span>
         <NumericInput
-          value={sizeDraft ?? (setting.size === null ? '' : String(setting.size))}
+          value={sizeDraft ?? String(setting.size ?? host.size)}
           onChange={setSizeDraft}
           chars={3}
-          placeholder={String(host.size)}
-          className="placeholder:text-muted"
           onBlur={commitSize}
           onKeyDown={commitOnEnter(commitSize)}
         />

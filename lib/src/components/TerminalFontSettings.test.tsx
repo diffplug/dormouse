@@ -50,6 +50,21 @@ describe('TerminalFontSettings', () => {
     expect(getTerminalFontSetting().family).toBe('Fira Code');
   });
 
+  // jsdom sets no editor font, so the host's is the fallback: SF Mono, 12px.
+  it('shows the host font until one is chosen', () => {
+    expect(field(0).value).toBe('SF Mono');
+    expect(field(1).value).toBe('12');
+  });
+
+  it('follows the host again when given its value', async () => {
+    act(() => updateTerminalFontSetting({ family: 'Fira Code', size: 16 }));
+    await type(field(0), 'SF Mono');
+    await enter(field(0));
+    await type(field(1), '12');
+    await enter(field(1));
+    expect(getTerminalFontSetting()).toEqual({ family: null, size: null });
+  });
+
   it('hands the size back to the host when emptied, and snaps back from zero', async () => {
     act(() => updateTerminalFontSetting({ size: 16 }));
     await type(field(1), '0');
@@ -60,6 +75,6 @@ describe('TerminalFontSettings', () => {
     await type(field(1), '');
     await enter(field(1));
     expect(getTerminalFontSetting().size).toBeNull();
-    expect(field(1).value).toBe('');
+    expect(field(1).value).toBe('12');
   });
 });
