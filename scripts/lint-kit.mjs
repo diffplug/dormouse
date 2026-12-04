@@ -177,8 +177,13 @@ export const replaceText = (from, to) => (path) => {
 /** A lint run past this is stuck, and must not count as the lint failing. */
 const LINT_TIMEOUT_MS = 2 * 60_000;
 
-/** Run one of the lints in a child and capture the result. */
-function runLint(script) {
+/**
+ * Run one of the lints in a child and capture the result. `running` names the
+ * case, so a stuck run reports which mutation it was under and what the child
+ * printed before it stalled.
+ */
+function runLint(script, running) {
+  const started = Date.now();
   try {
     return {
       ok: true,
@@ -189,18 +194,22 @@ function runLint(script) {
       }),
     };
   } catch (error) {
-    if (error?.code === 'ETIMEDOUT') throw new Error(`self-test: ${script} was still running after ${LINT_TIMEOUT_MS / 60_000} minutes`);
-    return {
-      ok: false,
-      stdout: typeof error?.stdout === 'string' ? error.stdout : '',
-      stderr: typeof error?.stderr === 'string' ? error.stderr : '',
-    };
+    const stdout = typeof error?.stdout === 'string' ? error.stdout : '';
+    const stderr = typeof error?.stderr === 'string' ? error.stderr : '';
+    if (error?.code === 'ETIMEDOUT') {
+      throw new Error(
+        `self-test: ${script} was still running after ${LINT_TIMEOUT_MS / 60_000} minutes`
+          + ` (killed after ${Date.now() - started} ms) during ${running}\n`
+          + `--- its stdout so far ---\n${stdout || '(none)'}\n--- its stderr so far ---\n${stderr || '(none)'}`,
+      );
+    }
+    return { ok: false, stdout, stderr };
   }
 }
 
 /** Run one of the lints in a child, so a thrown rule cannot pass as a failure. */
-function lintFails(script) {
-  return !runLint(script).ok;
+function lintFails(script, running) {
+  return !runLint(script, running).ok;
 }
 
 /** Set, to the sandbox's directory, in a self-test running inside one. */
@@ -284,7 +293,7 @@ export function makeSelftest(script) {
   if (!process.env[SANDBOX_ENV]) rerunInSandbox();
   const weak = [];
   let held = 0;
-  const pristine = runLint(script);
+  const pristine = runLint(script, 'the unmutated sandbox');
   if (!pristine.ok) {
     throw new Error(`self-test: ${script} fails the unmutated sandbox, so no case could prove anything\n${pristine.stdout}${pristine.stderr}`);
   }
@@ -295,7 +304,7 @@ export function makeSelftest(script) {
     const original = existsSync(path) ? readFileSync(path) : null;
     try {
       mutate(path);
-      if (check()) held += 1;
+      if (check(`the case "${label.split('\n')[0]}" (mutating ${relative})`)) held += 1;
       else weak.push(label);
     } finally {
       if (original === null) rmSync(path, { force: true });
@@ -307,7 +316,7 @@ export function makeSelftest(script) {
     weak,
     /** Apply any mutation and require the lint to fail. */
     withMutation(relative, mutate, label) {
-      runMutation(relative, mutate, () => lintFails(script), label);
+      runMutation(relative, mutate, (running) => lintFails(script, running), label);
     },
     /**
      * Apply any mutation and require the lint to fail *with `expected` in its
@@ -318,8 +327,8 @@ export function makeSelftest(script) {
       runMutation(
         relative,
         mutate,
-        () => {
-          const result = runLint(script);
+        (running) => {
+          const result = runLint(script, running);
           return !result.ok && result.stderr.includes(expected);
         },
         label,
@@ -330,7 +339,7 @@ export function makeSelftest(script) {
       runMutation(
         relative,
         appendText(text),
-        () => lintFails(script),
+        (running) => lintFails(script, running),
         label,
       );
     },
@@ -339,8 +348,8 @@ export function makeSelftest(script) {
       runMutation(
         relative,
         appendText(text),
-        () => {
-          const result = runLint(script);
+        (running) => {
+          const result = runLint(script, running);
           return result.ok && result.stdout.includes(expected);
         },
         label,
