@@ -32,6 +32,8 @@ function run(step, command, args, env = process.env, describe = () => []) {
 // the table a COPY failed on, a violated constraint's name, the statement kind
 // and object from `Command was:`, and the error message with quoted strings and
 // numbers masked, since a message such as `invalid input syntax` quotes a value.
+// PostgreSQL ends such a message with `: "value"` and never escapes the value, so
+// everything after `: "` is masked whole: a value may hold a quote or a newline.
 function restoreFailure(stderr) {
   const found = [];
   for (const line of stderr.split("\n")) {
@@ -40,7 +42,7 @@ function restoreFailure(stderr) {
       if (error[1]) found.push(`  COPY failed for table ${error[1]}`);
       const constraint = /\bviolates ([a-z -]+) constraint "([^"]+)"/.exec(error[2]);
       if (constraint) found.push(`  violated ${constraint[1]} constraint ${constraint[2]}`);
-      found.push(`  error: ${error[2].replace(/"[^"]*"/g, '"…"').replace(/\b(?:0x[0-9a-f]+|\d+)\b/gi, "…")}`);
+      found.push(`  error: ${error[2].replace(/: ".*$/, ': "…"').replace(/"[^"]*"/g, '"…"').replace(/\b(?:0x[0-9a-f]+|\d+)\b/gi, "…")}`);
     }
     const command = /^Command was: ((?:CREATE|ALTER|COMMENT ON|GRANT|REVOKE|SELECT)(?: [A-Z]+)*) ([\w."]+)/.exec(line);
     if (command) found.push(`  statement: ${command[1]} ${command[2]}`);

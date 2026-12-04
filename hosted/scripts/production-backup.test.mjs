@@ -77,4 +77,14 @@ test("a failed restore names its object and constraint, never row data", { skip:
   assert.match(query.stderr, /error: invalid input syntax for type integer: "…"/);
   assert.match(query.stderr, /statement: ALTER TABLE ONLY public\.metrics/);
   assert.doesNotMatch(query.stderr, /SECRETVALUE|42/);
+
+  // PostgreSQL does not escape a quote inside the value, and a newline splits it.
+  for (const value of ['ab"SECRETQUOTE', "SECRETLINE\nrest"]) {
+    const quoted = backup(
+      "AGE-SECRET-KEY-PQ-1STANDIN",
+      `pg_restore: error: could not execute query: ERROR:  invalid input syntax for type integer: "${value}"\nCommand was: ALTER TABLE ONLY public.metrics ADD CONSTRAINT x CHECK (n > 0);\n`,
+    );
+    assert.match(quoted.stderr, /error: invalid input syntax for type integer: "…"\n/);
+    assert.doesNotMatch(quoted.stderr, /SECRET/);
+  }
 });
