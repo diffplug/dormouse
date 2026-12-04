@@ -32,6 +32,8 @@ import {
   isPairingSecret,
   mintNoiseStaticKeyPair,
   mintPairingSecret,
+  openPush,
+  pairingSubkeys,
   pairingInvitationPrologue,
   pushDeliveryKey,
   toBase64Url,
@@ -827,7 +829,7 @@ describe('BurrowRuntime end-to-end ceremonies', () => {
     };
   }
 
-  it('connects: IK against the pinned static, presence, then protocol-v1 inside', async () => {
+  it('connects: the PSK suite against the pinned static, presence, then protocol-v1 inside', async () => {
     makeBurrow();
     const { authenticator, clientStatic } = await pairedClient();
     const connectionId = testRoutingId();
@@ -944,6 +946,22 @@ describe('BurrowRuntime end-to-end ceremonies', () => {
     const connectionId = testRoutingId();
     const opened = await openConnection('c1', clientStatic, connectionId);
     expect(await proveAndRead(opened, connectionId, authenticator)).toEqual({ ok: false, code: 'pairing-required' });
+  });
+
+  it('seals a push its phone opens only under both the push subkey and its static', async () => {
+    makeBurrow();
+    const { clientStatic, record } = await pairedClient();
+    const sealed = await burrow.sealPushForClient(record, utf8Encode('hello'));
+    const open = (pushKey?: CryptoKey) =>
+      openPush({
+        clientStaticPrivateKey: clientStatic.privateKey,
+        burrowStaticPublicKey: fromBase64Url(enrollment.noiseStaticPublicKey!),
+        pushKey,
+        sealed: sealed!,
+      });
+    const { push } = await pairingSubkeys(record.pairingSecret, record.burrowId, record.clientStaticPublicKey);
+    expect(utf8Decode((await open(push as CryptoKey))!)).toBe('hello');
+    expect(await open()).toBeNull();
   });
 
   it('shows and records a pairing label only as a member of the closed set', async () => {
