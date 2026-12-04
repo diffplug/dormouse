@@ -176,9 +176,11 @@ export function createSidecarSurfaceBridge(
   const streams = new Map<string, Stream>();
   /** Natural exits outlive their process so a late subscription can replay one. */
   const exits = new Map<string, number>();
-  /** Each id's latest generation's shell nonce (`TerminalProtocolParser`),
-   *  kept past its exit, as `exits` is, so a post-exit flush still reads signed. */
+  /** Each id's latest generation's shell nonce (`TerminalProtocolParser`). */
   const shellNonces = new Map<string, string>();
+  /** The nonce of each exited generation whose shell had signed, kept past its
+   *  exit as `exits` is: its replay and any post-exit flush still read signed. */
+  const exitedSignedNonces = new Map<string, string>();
 
   /** The parse site for one PTY (`createOwnerPtyStream`), its renderer's share
    *  sent to the webview. */
@@ -190,6 +192,7 @@ export function createSidecarSurfaceBridge(
       colorProvider: themeColorProvider,
       localHost: hostname(),
       shellNonce: shellNonces.get(id),
+      signed: exitedSignedNonces.has(id),
       onToolEvents: (events) => options.send('terminal:toolEvents', { id, events }),
       onSemanticEvents: (events) => options.send('terminal:semanticEvents', { id, events }),
       onClipboardOffer: (text) => options.send('terminal:clipboardOffer', { id, text }),
@@ -372,7 +375,7 @@ export function createSidecarSurfaceBridge(
       // Rides the replay `main.js` forwards next, so the webview reads it
       // signed (`parseReplay`).
       if (event === 'replay') {
-        const shellNonce = streams.get(id)?.parsed.signedNonce;
+        const shellNonce = streams.get(id)?.parsed.signedNonce ?? exitedSignedNonces.get(id);
         if (shellNonce) (detail as { shellNonce?: string }).shellNonce = shellNonce;
         return;
       }
@@ -385,6 +388,8 @@ export function createSidecarSurfaceBridge(
       exits.set(id, exitCode);
       const stream = streams.get(id);
       if (!stream) return;
+      const signedNonce = stream.parsed.signedNonce;
+      if (signedNonce) exitedSignedNonces.set(id, signedNonce);
       // Dropped before the fan-out, so a sink that unsubscribes from inside its
       // own `onExit` finds nothing left to take out. The parser goes with the
       // generation that filled it; a post-exit flush starts a fresh one.
@@ -404,6 +409,7 @@ export function createSidecarSurfaceBridge(
       // exited whatever the old one did.
       if (typeof id !== 'string') return;
       shellNonces.set(id, shellNonce);
+      exitedSignedNonces.delete(id);
       const stream = streams.get(id);
       const exitCode = exits.get(id) ?? 0;
       exits.delete(id);
@@ -426,6 +432,7 @@ export function createSidecarSurfaceBridge(
       streams.clear();
       exits.clear();
       shellNonces.clear();
+      exitedSignedNonces.clear();
     },
   };
 }

@@ -907,6 +907,26 @@ describe('an editor panel re-initializing', () => {
     }
   });
 
+  it('replays an exited PTY whose shell had signed with its nonce', () => {
+    const panel = fakeWebview();
+    const panelRouter = router.attachRouter(panel.channel, { killOnDispose: true });
+    try {
+      panel.send({ type: 'dormouse:init' });
+      panel.send({ type: 'pty:spawn', id: 'exited-signed-pty', options: { cwd: '/repo' } });
+      const nonce = ptys.spawned.get('exited-signed-pty')?.shellNonce as string;
+      ptys.scrollback.set('exited-signed-pty', 'history');
+      ptys.callbacks!.onData('exited-signed-pty', `\x1b]633;A;${nonce}\x07`);
+      ptys.callbacks!.onExit('exited-signed-pty', 0);
+      panel.posted.length = 0;
+
+      panel.send({ type: 'dormouse:init' });
+      expect(panel.posted.filter((message) => message.type === 'pty:replay'))
+        .toEqual([{ type: 'pty:replay', id: 'exited-signed-pty', data: 'history', shellNonce: nonce }]);
+    } finally {
+      panelRouter.dispose();
+    }
+  });
+
   it('lists its own live PTYs to its reloaded document, with their history', () => {
     const panel = fakeWebview();
     const panelRouter = router.attachRouter(panel.channel, { killOnDispose: true });

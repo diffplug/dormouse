@@ -711,6 +711,20 @@ describe('the webview’s half of the parse', () => {
     expect(attached.data).toEqual([]);
   });
 
+  it('keeps a signed generation signed past its exit, for its replay and any post-exit flush', () => {
+    bridge.onPtySpawn('pty-1', NONCE);
+    bridge.onPtyEvent('data', { id: 'pty-1', data: `\x1b]633;A;${NONCE}\x07` });
+    bridge.onPtyEvent('exit', { id: 'pty-1', exitCode: 0 });
+
+    const replay: { id: string; data: string; shellNonce?: string } = { id: 'pty-1', data: '' };
+    bridge.onPtyEvent('replay', replay);
+    expect(replay.shellNonce).toBe(NONCE);
+
+    const before = emitted('terminal:semanticEvents').length;
+    bridge.onPtyEvent('data', { id: 'pty-1', data: '\x1b]633;E;forged\x07\x1b]133;C\x07' });
+    expect(emitted('terminal:semanticEvents')).toHaveLength(before);
+  });
+
   it('starts a fresh parser after an exit', () => {
     bridge.onPtyEvent('data', { id: 'pty-1', data: '\x1b]133;' });
     bridge.onPtyEvent('exit', { id: 'pty-1', exitCode: 0 });

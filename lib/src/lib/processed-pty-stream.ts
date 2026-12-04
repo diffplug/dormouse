@@ -52,6 +52,9 @@ export interface ProcessedPtyStreamOptions {
   /** The nonce this PTY generation's shell integration signs with
    *  (`TerminalProtocolParser`). Absent where nothing issues one. */
   shellNonce?: string;
+  /** Read signed from the first byte: a later stream of a generation whose
+   *  shell already signed with {@link shellNonce}. */
+  signed?: boolean;
   /**
    * Everything one chunk's parse produced, delivered once per chunk and never
    * per sink — a response fanned out per attachment would be written to the PTY
@@ -93,7 +96,7 @@ interface Subscription {
 }
 
 export function createProcessedPtyStream(options: ProcessedPtyStreamOptions): ProcessedPtyStream {
-  const parser = new TerminalProtocolParser(options.colorProvider, options.localHost, options.shellNonce);
+  const parser = new TerminalProtocolParser(options.colorProvider, options.localHost, options.shellNonce, options.signed);
   const subscriptions = new Set<Subscription>();
 
   function deliver(piece: string): void {
