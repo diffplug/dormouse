@@ -435,10 +435,14 @@ for (const pkg of ['@dajiaji/mlkem', 'crystals-kyber-js', '@noble/post-quantum/m
 }
 
 // A hybrid's KEM sits behind a `+`, so a suite that differs only there is a
-// third protocol too, not the allowed name read up to its `+`; and a suite
-// that shares the classical one's every section but the last is one as well.
+// fourth protocol too, not the allowed name read up to its `+`; so is one
+// whose modifiers differ only in the psk's position, or the classical pattern
+// under the pairing secret; and a suite that shares the classical one's every
+// section but the last is one as well.
 for (const name of [
   'Noise_IKhfs_25519+MLKEM1024_ChaChaPoly_SHA256',
+  'Noise_IKhfs+psk1_25519+MLKEM768_ChaChaPoly_SHA256',
+  'Noise_IKpsk2_25519_ChaChaPoly_SHA256',
   'Noise_IK_25519_ChaChaPoly_BLAKE2s',
 ]) {
   selftest.withAppended(
@@ -447,6 +451,27 @@ for (const name of [
     `${name}, a near miss of an allowed suite, stays green`,
   );
 }
+
+// A pairing responder that takes IK, the connection list given where the
+// pairing one belongs, and a list passed by name are each not one of the two.
+for (const violation of [
+  '\nconst __selftest = { suites: [NOISE_IK_PROTOCOL_NAME] };\n',
+  '\nconst __selftest = { suites: [NOISE_IKHFS_PSK2_PROTOCOL_NAME, NOISE_IK_PROTOCOL_NAME, NOISE_IKHFS_PROTOCOL_NAME] };\n',
+  '\nconst __selftest = { suites: ACCEPTED };\n',
+]) {
+  selftest.withAppended(
+    'lib/src/remote/burrow/burrow-runtime.ts',
+    violation,
+    `a responder list ${violation.trim()} stays green`,
+  );
+}
+
+// The pairing secret by its derived names too, in the Hosted relay Worker.
+selftest.withAppended(
+  'hosted/server/relay-room.ts',
+  "\nconst __selftest = derivePairingSubkeys;\n",
+  'the pairing secret named in Hosted stays green',
+);
 
 // A production caller may hand the option over as a shorthand property too.
 selftest.withAppended(

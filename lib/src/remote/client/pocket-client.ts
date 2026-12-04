@@ -432,11 +432,7 @@ export type ConnectResult =
   | {
       readonly ok: true;
       readonly burrowLabel: string;
-      /**
-       * The session runs Noise IK with a Burrow not known to answer the hybrid
-       * suite. False for one that said so in this very outcome, whose next
-       * connection is hybrid.
-       */
+      /** The session runs Noise IK: the record holds no pairing secret. */
       readonly classical: boolean;
     }
   | { readonly ok: false; readonly message: string; readonly pairingRequired: boolean };

@@ -58,7 +58,7 @@ import { fileURLToPath } from 'node:url';
 import { readRepoFile, repoRoot, SOURCE_EXT, trackedFiles } from './lint-kit.mjs';
 
 /**
- * The two suites, until the IK sunset removes the first. Spelled here rather
+ * The three suites, until the IK sunset removes the first. Spelled here rather
  * than imported, because importing the constants from the module under test
  * would make the rule self-satisfying: renaming a suite would rename the
  * expectation with it.
@@ -66,6 +66,16 @@ import { readRepoFile, repoRoot, SOURCE_EXT, trackedFiles } from './lint-kit.mjs
 const NOISE_PROTOCOL_NAMES = [
   'Noise_IK_25519_ChaChaPoly_SHA256',
   'Noise_IKhfs_25519+MLKEM768_ChaChaPoly_SHA256',
+  'Noise_IKhfs+psk2_25519+MLKEM768_ChaChaPoly_SHA256',
+];
+
+/**
+ * The two lists a responder may accept, as they are spelled at its call: the
+ * connection responder's, and the pairing and one-time responders'.
+ */
+const RESPONDER_SUITES = [
+  'suites: [NOISE_IKHFS_PSK2_PROTOCOL_NAME, NOISE_IK_PROTOCOL_NAME],',
+  'suites: [NOISE_IKHFS_PROTOCOL_NAME],',
 ];
 
 /** The spec whose "Remote Control" lines the rules below pin, unless a rule names its own. */
@@ -335,13 +345,14 @@ function importOf(packages) {
  */
 export const RULES = [
   {
-    rule: 'Two Noise suites until the IK sunset — no protocol name but those two',
-    security: 'There is exactly one channel, in two suites until the IK sunset, and no other path',
+    rule: 'Three Noise suites until the IK sunset — no protocol name but those three',
+    security: 'There is exactly one channel, in three suites until the IK sunset, and no other path',
     kind: 'forbid',
     trees: SOURCE_TREES,
     // Every Noise protocol name, in the wire spelling: `_` between sections,
-    // `+` inside one (a hybrid's DH name and KEM name). The allow-list is the
-    // two suites; anything else is a third protocol, whatever it is called.
+    // `+` inside one (a hybrid's DH name and KEM name, or a pattern and its
+    // modifiers). The allow-list is the three suites; anything else is a
+    // fourth protocol, whatever it is called.
     pattern: /\bNoise_[A-Za-z0-9]+(?:[_+][A-Za-z0-9]+)*/g,
     allow: (match) => NOISE_PROTOCOL_NAMES.includes(match),
     violationFile: 'remote-lib-common/src/security/noise.ts',
@@ -400,6 +411,48 @@ export const RULES = [
     count: 1,
     violationFile: 'lib/src/remote/client/one-time-client.ts',
     violation: '\nconst __selftest = () => createNoiseInitiator({});\n',
+  },
+  {
+    rule: 'Exactly three production responders',
+    security: 'Each responder is told the suites it accepts',
+    kind: 'exactly',
+    trees: SOURCE_TREES,
+    // The connection, pairing, and one-time responders. The definition in
+    // `noise.ts` is not a call.
+    pattern: /\bcreateNoiseResponder[ \t]*\(/g,
+    allow: (_match, file) => file === 'remote-lib-common/src/security/noise.ts',
+    count: 3,
+    violationFile: 'lib/src/remote/burrow/one-time-runtime.ts',
+    violation: '\nconst __selftest = () => createNoiseResponder({});\n',
+  },
+  {
+    rule: 'A responder accepts IK only beside the pairing secret’s suite',
+    security: 'Each responder is told the suites it accepts',
+    kind: 'forbid',
+    trees: SOURCE_TREES,
+    // To the end of its line, so a suite added inside either list, or a list
+    // built elsewhere and passed by name, is not one of the two.
+    pattern: /\bsuites[ \t]*:[^\n]*/g,
+    allow: (match, file) => file === 'remote-lib-common/src/security/noise.ts' || RESPONDER_SUITES.includes(match),
+    violationFile: 'lib/src/remote/burrow/one-time-runtime.ts',
+    violation: '\nconst __selftest = { suites: [NOISE_IKHFS_PROTOCOL_NAME, NOISE_IK_PROTOCOL_NAME] };\n',
+  },
+  {
+    rule: 'No Relay, Hosted, or one-time module names the pairing secret',
+    security: 'No Relay, Hosted, or one-time module names the pairing secret',
+    kind: 'forbid',
+    files: [
+      ...sourceFilesUnder(ROUTING_TREES),
+      ONE_TIME_RUNTIME,
+      ...ONE_TIME_PHONE_MODULES,
+      ...sourceFilesUnder([ONE_TIME_PAGE_TREE]),
+    ],
+    // It crosses the Relay only inside the pairing outcome's ciphertext, and a
+    // one-time session pairs nothing; a module here that spells it has started
+    // to carry or keep one.
+    pattern: /pairing[-_]?(?:secret|subkey)/gi,
+    violationFile: 'relay/src/relay.ts',
+    violation: "\nconst __selftest = { pairingSecret: '' };\n",
   },
   {
     rule: 'No second AEAD outside Pocket at-rest key wrapping',

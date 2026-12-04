@@ -977,8 +977,8 @@ export async function x25519Agree(
   return shared;
 }
 
-function isPskSuite(suite: NoiseSuite): boolean {
-  return suite === NOISE_IKHFS_PSK2_PROTOCOL_NAME;
+function isPskSuite(name: NoiseSuite): boolean {
+  return name === NOISE_IKHFS_PSK2_PROTOCOL_NAME;
 }
 
 function requireKey(key: Uint8Array, what: string): void {

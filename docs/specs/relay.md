@@ -137,14 +137,14 @@ An enrolled Burrow mints a setup token over its own authenticated channel; the a
 
 | Field | Encoding, exact length | Purpose |
 | --- | --- | --- |
-| `v` | literal `1` or `2`, one character | `2` if the Burrow answers the hybrid Noise suite ([remote-security-model.md](./remote-security-model.md) -> "Noise suite"); this build mints `2`; any other value is rejected, never negotiated |
+| `v` | literal `1` or `2`, one character | `2` if the Burrow answers the hybrid Noise suite ([remote-security-model.md](./remote-security-model.md) -> "Noise suite"); this build mints `2`; any other value is rejected, never negotiated. Whether the pairing hands over a pairing secret is its outcome's, never `v`'s |
 | `burrowId` | 16 bytes as 22-character unpadded base64url | relay destination |
 | `inviteId` | 16 bytes as 22-character unpadded base64url | single-use invitation held only in Burrow memory |
 | `expiry` | unsigned 32-bit epoch seconds as exactly 10 decimal digits | phone fail-fast, `INVITATION_CLOCK_SKEW_MS` late; Burrow memory authoritative |
 | `setupToken` | 32 bytes as 43-character unpadded base64url | credential for `/api/setup/*` |
 | `ephPub` | 32-byte X25519 public key as 43-character unpadded base64url | one-use Burrow Noise responder key for this invitation |
 
-**A self-host Relay must be updated before a desktop newer than 2.1.0 pairs a phone through it**: an older Pocket refuses its code, though paired phones keep connecting.
+**A self-host Relay must be updated with or before a desktop carrying the [pairing secret](./remote-security-model.md#pairing-secret)**: an older Pocket keeps no pairing secret, so it cannot connect to that desktop.
 
 **`PAIRING_QR_URL_MAX_LENGTH` (256) is enforced before any encoder runs**, so a mint over it fails naming the origin; the origin bound it sets is in "Relay origin".
 
