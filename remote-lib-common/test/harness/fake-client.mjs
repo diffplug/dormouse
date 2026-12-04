@@ -29,12 +29,15 @@ import {
   SELFHOST_ACCOUNT_ID,
   WS_ROUTES,
   WS_TOKEN_PARAM,
+  NOISE_IKHFS_PROTOCOL_NAME,
+  NOISE_IK_PROTOCOL_NAME,
   createNoiseInitiator,
   decodeConnectionMessage2,
   e2eConnectionPrologue,
   fromBase64Url,
   isConnectionOutcomeV1,
   isPairingOutcomeV1,
+  linkAcceptsHybrid,
   pairingInvitationPrologue,
   samplePairingCode,
   toBase64Url,
@@ -77,6 +80,12 @@ export class FakeClient extends EventEmitter {
     this.pin = null;
     /** What a `KnownBurrowV1` keeps after a successful pairing. */
     this.knownBurrow = null;
+    /**
+     * Whether this phone knows its Burrow answers the hybrid suite, as Pocket
+     * keeps it: set by a pairing from its code's `v`, and by a connection
+     * outcome. A pairing's own suite is its code's; a connection's is this.
+     */
+    this.acceptsHybrid = false;
     /** The live ceremony, once {@link open} / {@link pair} / {@link connect} completes. */
     this.kind = null;
     this.id = null;
@@ -248,12 +257,19 @@ export class FakeClient extends EventEmitter {
 
   // --- Pairing --------------------------------------------------------------
 
+  /** The suite Pocket would send this Burrow. */
+  #suite(acceptsHybrid) {
+    return acceptsHybrid ? NOISE_IKHFS_PROTOCOL_NAME : NOISE_IK_PROTOCOL_NAME;
+  }
+
   /** IK against the scanned invitation's one-use key; no ACL exists yet. */
   async openPairing(invitation, { staticKeyPair = this.staticKeyPair, timeout } = {}) {
+    const suite = this.#suite(linkAcceptsHybrid(invitation.version));
     const initiator = await createNoiseInitiator({
       prologue: pairingInvitationPrologue(invitation),
       staticKeyPair,
       remoteStaticPublicKey: invitation.ephPub,
+      suite,
     });
     const message1 = await initiator.writeMessage();
     this.kind = 'pairing';
@@ -274,7 +290,7 @@ export class FakeClient extends EventEmitter {
     await initiator.readMessage(fromBase64Url(response.ct));
     this.noise = initiator.session;
     this.session = new NoiseTransportSession(initiator.session);
-    return { session: this.session, handshakeHash: toBase64Url(this.session.handshakeHash) };
+    return { session: this.session, handshakeHash: toBase64Url(this.session.handshakeHash), suite };
   }
 
   /**
@@ -296,7 +312,7 @@ export class FakeClient extends EventEmitter {
     /** How long to wait for each answer; a case about a *silent* relay lowers it. */
     timeout,
   }) {
-    const { session, handshakeHash } = await this.openPairing(invitation, {
+    const { session, handshakeHash, suite } = await this.openPairing(invitation, {
       staticKeyPair,
       timeout,
     });
@@ -317,6 +333,7 @@ export class FakeClient extends EventEmitter {
       // A changed static under an existing pin is a terminal security error on
       // the real Client; here it is simply the pin this Client now holds.
       this.pin = outcome.burrowStaticPublicKey;
+      this.acceptsHybrid = suite === NOISE_IKHFS_PROTOCOL_NAME;
       this.knownBurrow = {
         burrowId: invitation.burrowId,
         deliveryId: outcome.deliveryId,
@@ -325,7 +342,7 @@ export class FakeClient extends EventEmitter {
         passkeyPublicKeyHash: outcome.passkeyPublicKeyHash,
       };
     }
-    return { ok: outcome?.ok === true, outcome, code: displayed, ct: frame.ct, session };
+    return { ok: outcome?.ok === true, outcome, code: displayed, ct: frame.ct, session, suite };
   }
 
   // --- Connection -----------------------------------------------------------
@@ -340,10 +357,12 @@ export class FakeClient extends EventEmitter {
       typeof burrowStaticPublicKey === 'string'
         ? fromBase64Url(burrowStaticPublicKey)
         : burrowStaticPublicKey;
+    const suite = this.#suite(this.acceptsHybrid);
     const initiator = await createNoiseInitiator({
       prologue: e2eConnectionPrologue(this.burrowId, connectionId),
       staticKeyPair,
       remoteStaticPublicKey,
+      suite,
     });
     const message1 = await initiator.writeMessage();
     this.kind = 'connection';
@@ -370,6 +389,7 @@ export class FakeClient extends EventEmitter {
       burrowChallenge: toBase64Url(payload),
       offer: decodeConnectionMessage2(payload),
       handshakeHash: toBase64Url(this.session.handshakeHash),
+      suite,
     };
   }
 
@@ -402,6 +422,7 @@ export class FakeClient extends EventEmitter {
     const receipt = opened.session.receive(fromBase64Url(frame.ct));
     const outcome =
       receipt.kind === 'control' && isConnectionOutcomeV1(receipt.value) ? receipt.value : null;
+    if (outcome?.ok === true && outcome.acceptsHybrid === true) this.acceptsHybrid = true;
     return { ok: outcome?.ok === true, outcome, ct: frame.ct, ...opened };
   }
 

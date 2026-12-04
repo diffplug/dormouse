@@ -19,6 +19,7 @@ import {
   PAIRING_DEVICE_LABELS,
   concatBytes,
   createNoiseInitiator,
+  type NoiseSuite,
   createNoiseResponder,
   decodeConnectionMessage2,
   e2eConnectionPrologue,
@@ -310,12 +311,15 @@ export async function openPairingSession(options: {
   clientId: string;
   invitation: PairingInvitation;
   clientStatic: NoiseKeyPair;
+  /** The suite to send in place of every Client's own. */
+  suite?: NoiseSuite;
 }): Promise<NoiseTransportSession | null> {
-  const { socket, burrowId, clientId, invitation, clientStatic } = options;
+  const { socket, burrowId, clientId, invitation, clientStatic, suite } = options;
   const handshake = await createNoiseInitiator({
     prologue: pairingInvitationPrologue(invitation),
     staticKeyPair: clientStatic,
     remoteStaticPublicKey: invitation.ephPub,
+    suite,
   });
   const before = e2eFramesFor(socket, 'pairing', invitation.inviteId).length;
   sendE2eFrame(socket, {
@@ -387,11 +391,14 @@ export async function openConnectionSession(options: {
   connectionId: string;
   clientStatic: NoiseKeyPair;
   burrowStaticPublicKey: string;
+  /** The suite to send in place of every Client's own. */
+  suite?: NoiseSuite;
 }): Promise<{ session: NoiseTransportSession; burrowChallenge: string; offer: ConnectionOffer | null }> {
   const handshake = await createNoiseInitiator({
     prologue: e2eConnectionPrologue(options.burrowId, options.connectionId),
     staticKeyPair: options.clientStatic,
     remoteStaticPublicKey: fromBase64Url(options.burrowStaticPublicKey),
+    suite: options.suite,
   });
   sendE2eFrame(options.socket, {
     clientId: options.clientId,

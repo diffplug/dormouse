@@ -245,6 +245,8 @@ export interface KnownBurrowV1 {
   readonly passkeyCredentialId: string;
   readonly passkeyPublicKeyHash: string;
   readonly authorization: KnownBurrowAuthorization;
+  /** The Burrow answers the hybrid Noise suite (`docs/specs/pocket-app.md` -> "What Pocket stores"). */
+  readonly acceptsHybrid?: true;
 }
 
 /** Display/push/removal metadata; never includes either private-key encoding. */

@@ -369,6 +369,8 @@ export type ConnectionDenialCode = (typeof CONNECTION_DENIALS)[number];
 
 /**
  * The single Burrow→Client control message that ends a connection attempt.
+ * `acceptsHybrid`, present only as `true`:
+ * `docs/specs/remote-security-model.md` -> "Noise suite".
  * `directOnly`, present only as `true`, says the Burrow ends this session
  * unless the direct path carries it: no application message may cross the
  * relay, and the switch has `DIRECT_ONLY_DEADLINE_MS`
@@ -377,7 +379,12 @@ export type ConnectionDenialCode = (typeof CONNECTION_DENIALS)[number];
  * at its first relayed request.
  */
 export type ConnectionOutcomeV1 =
-  | { readonly ok: true; readonly burrowLabel: string; readonly directOnly?: true }
+  | {
+      readonly ok: true;
+      readonly burrowLabel: string;
+      readonly directOnly?: true;
+      readonly acceptsHybrid?: true;
+    }
   | { readonly ok: false; readonly code: ConnectionDenialCode };
 
 export function isConnectionOutcomeV1(value: unknown): value is ConnectionOutcomeV1 {
@@ -387,7 +394,8 @@ export function isConnectionOutcomeV1(value: unknown): value is ConnectionOutcom
   return (
     outcome.ok === true &&
     bounded(outcome.burrowLabel) &&
-    (outcome.directOnly === undefined || outcome.directOnly === true)
+    (outcome.directOnly === undefined || outcome.directOnly === true) &&
+    (outcome.acceptsHybrid === undefined || outcome.acceptsHybrid === true)
   );
 }
 

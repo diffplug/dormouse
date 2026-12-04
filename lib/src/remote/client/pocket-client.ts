@@ -27,7 +27,7 @@ import {
   UNAUTHORIZED_ERROR,
   WS_ROUTES,
   WS_TOKEN_PARAM,
-  createNoiseInitiator,
+  linkAcceptsHybrid,
   decodeConnectionMessage2,
   e2eConnectionPrologue,
   fromBase64Url,
@@ -76,6 +76,7 @@ import {
   type SigninFinishResponse,
   type TerminalAttachResult,
 } from 'remote-lib-common';
+import { createClientHandshake } from './client-handshake';
 import {
   PasskeyAlreadyRegisteredError,
   isPasskeyAlreadyRegistered,
@@ -425,7 +426,16 @@ export type PairingResult =
 
 /** Where a connection attempt ended, as the UI reports it. */
 export type ConnectResult =
-  | { readonly ok: true; readonly burrowLabel: string }
+  | {
+      readonly ok: true;
+      readonly burrowLabel: string;
+      /**
+       * The session runs Noise IK with a Burrow not known to answer the hybrid
+       * suite. False for one that said so in this very outcome, whose next
+       * connection is hybrid.
+       */
+      readonly classical: boolean;
+    }
   | { readonly ok: false; readonly message: string; readonly pairingRequired: boolean };
 
 export class PocketClient {
@@ -920,11 +930,15 @@ export class PocketClient {
     const deadline = this.#now() + DEFAULT_PAIRING_TTL_MS;
     const { burrowId, inviteId } = invitation;
     const route = { kind: 'pairing', id: inviteId, burrowId } as const;
+    // The code alone names the suite, since its `v` is bound in the prologue
+    // and only the Burrow that minted a `v` 1 code can complete this pairing.
+    const acceptsHybrid = linkAcceptsHybrid(invitation.version);
     const clientStatic = await this.#knownBurrows.generateKey(burrowId);
-    const handshake = await createNoiseInitiator({
+    const handshake = await createClientHandshake({
       prologue: pairingInvitationPrologue(invitation),
       staticKeyPair: clientStatic,
       remoteStaticPublicKey: invitation.ephPub,
+      burrowAcceptsHybrid: acceptsHybrid,
     });
     const message1 = await handshake.writeMessage();
     let session: NoiseTransportSession;
@@ -1012,6 +1026,7 @@ export class PocketClient {
         deliveryId: outcome.deliveryId,
         approvedAt: this.#now(),
       },
+      ...(acceptsHybrid ? { acceptsHybrid: true as const } : {}),
     };
     await this.#knownBurrows.put(record);
     return { ok: true, record };
@@ -1049,13 +1064,14 @@ export class PocketClient {
     const deadline = this.#now() + DEFAULT_CHALLENGE_TTL_MS;
     const connectionId = randomBase64Url(E2E_ID_BYTE_LENGTH);
     const route = { kind: 'connection', id: connectionId, burrowId } as const;
-    const handshake = await createNoiseInitiator({
+    const handshake = await createClientHandshake({
       prologue: e2eConnectionPrologue(burrowId, connectionId),
       staticKeyPair: {
         privateKey: record.clientStaticKeyPair.privateKey,
         publicKey: fromBase64Url(record.clientStaticKeyPair.publicKeyRaw),
       },
       remoteStaticPublicKey: fromBase64Url(record.burrowStaticPublicKey),
+      burrowAcceptsHybrid: record.acceptsHybrid === true,
     });
     let session: NoiseTransportSession;
     let message2: Uint8Array;
@@ -1107,8 +1123,12 @@ export class PocketClient {
     if (outcome.ok) {
       // After the outcome and never before: `establish` builds the direct
       // path, and a peer connection that existed ahead of authorization would
-      // be one an unauthorized party had steered.
+      // be one an unauthorized party had steered. Nothing awaits between the
+      // two, so no frame arrives before the session is there to take it.
       this.#core.establish(route, session);
+      if (outcome.acceptsHybrid === true && record.acceptsHybrid !== true) {
+        void this.#learnAcceptsHybrid(record);
+      }
       // **A direct-only session sends no protocol-v1 before the switch**: the
       // Burrow ends one whose application message crosses the relay, so the
       // wall mounts only once the direct path carries both directions.
@@ -1133,7 +1153,11 @@ export class PocketClient {
         if (this.#core.establishedRoute === route) this.#core.endSession(message, { notifyGone: false });
         return { ok: false, message, pairingRequired: false };
       }
-      return { ok: true, burrowLabel: outcome.burrowLabel };
+      return {
+        ok: true,
+        burrowLabel: outcome.burrowLabel,
+        classical: record.acceptsHybrid !== true && outcome.acceptsHybrid !== true,
+      };
     }
     if (outcome.code === 'pairing-required') {
       // Best-effort: the outcome is authenticated and the row has to move to
@@ -1437,6 +1461,22 @@ export class PocketClient {
   #unavailable(error: unknown): { readonly ok: false; readonly message: string } {
     if (error instanceof SessionExpiredError) throw error;
     return { ok: false, message: BURROW_UNAVAILABLE_MESSAGE };
+  }
+
+  /**
+   * Record that `known`'s Burrow answers the hybrid suite, as its authenticated
+   * connection outcome said, so every later connection sends it. Best-effort:
+   * a failed write leaves the next connection classical, and never this one.
+   */
+  async #learnAcceptsHybrid(known: KnownBurrowV1): Promise<void> {
+    try {
+      const current = await this.#knownBurrows.get(known.burrowId);
+      // The record this session's handshake pinned, and no other.
+      if (current?.burrowStaticPublicKey !== known.burrowStaticPublicKey) return;
+      await this.#knownBurrows.put({ ...current, acceptsHybrid: true });
+    } catch {
+      // Retried at the next connection, which this one's outcome will repeat.
+    }
   }
 
   #connectionUnavailable(error: unknown): ConnectResult {

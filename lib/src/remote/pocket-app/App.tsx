@@ -82,7 +82,7 @@ type Phase =
   /** `code` is null for the moment between the handshake and the sampled code. */
   | { readonly at: 'pairing'; readonly code: string | null }
   | { readonly at: 'burrows' }
-  | { readonly at: 'wall'; readonly burrow: BurrowView };
+  | { readonly at: 'wall'; readonly burrow: BurrowView; readonly classical: boolean };
 
 /** One row of the Burrows view: a pinned record, plus what the Relay knows. */
 export interface BurrowView {
@@ -478,7 +478,7 @@ export default function App({
         throw err;
       }
 
-      setPhase({ at: 'wall', burrow });
+      setPhase({ at: 'wall', burrow, classical: decision.classical });
     },
     [client, deploymentSource, endSession, loadBurrows, requireDeployment],
   );
@@ -792,6 +792,7 @@ export default function App({
           burrow={phase.burrow}
           adapter={adapterRef.current}
           transport={transport}
+          classical={phase.classical}
           onLeave={leaveWall}
           onError={onWallError}
           browsers={frameDomain ? {
@@ -945,6 +946,7 @@ export function ConnectedView({
   burrow,
   adapter,
   transport = RELAYED_TRANSPORT,
+  classical,
   onLeave,
   onError,
   browsers,
@@ -953,6 +955,8 @@ export function ConnectedView({
   adapter: RemotePtyAdapter;
   /** Which path carries the session, and why; see {@link ConnectionHeader}. */
   transport?: TransportView;
+  /** See {@link ConnectionHeader}. */
+  classical: boolean;
   onLeave: () => void;
   onError?: (error: unknown) => void;
   /** Where this phone frames pages. */
@@ -963,10 +967,13 @@ export function ConnectedView({
       adapter={adapter}
       browsers={browsers}
       onError={onError}
+      // A classical session opens on its notice.
+      initialView={classical ? 'sessions' : 'terminal'}
       sessionsHeader={(
         <ConnectionHeader
           title={burrow.label || burrow.burrowId}
           transport={transport}
+          classical={classical}
           leading={(
             <button type="button" className={pkButton({ tone: 'ghost', size: 'sm' })} onClick={onLeave}>
               ‹ {BURROWS_TITLE}

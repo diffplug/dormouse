@@ -18,6 +18,7 @@ import assert from 'node:assert/strict';
 import {
   API_ROUTES,
   MAX_TOKENS_PER_BURROW,
+  NOISE_IKHFS_PROTOCOL_NAME,
   PAIRING_DEVICE_LABELS,
   PRESENCE_WINDOW,
   REMOTE_METHODS,
@@ -219,11 +220,15 @@ test('a paired phone connects and speaks protocol-v1 inside the session', async 
     const { authenticator, client } = await fixture.phone({
       credential: { setupToken: invitation.setupToken },
     });
-    assert.equal((await client.pair({ invitation, authenticator })).ok, true);
+    const paired = await client.pair({ invitation, authenticator });
+    assert.equal(paired.ok, true);
+    // A `v` 2 code: this Burrow answers the hybrid suite, from pairing on.
+    assert.equal(paired.suite, NOISE_IKHFS_PROTOCOL_NAME);
 
     const connected = await client.connect({ authenticator });
     assert.equal(connected.ok, true, JSON.stringify(connected.outcome));
-    assert.deepEqual(connected.outcome, { ok: true, burrowLabel: BURROW_LABEL });
+    assert.equal(connected.suite, NOISE_IKHFS_PROTOCOL_NAME);
+    assert.deepEqual(connected.outcome, { ok: true, burrowLabel: BURROW_LABEL, acceptsHybrid: true });
 
     // protocol-v1 rides the established session's byte stream; nothing about it
     // changes (docs/specs/remote-api.md).
@@ -263,7 +268,7 @@ test('the connect right after pairing rides the presence window, with no proof',
     const frame = await client.nextTransport();
     assert.deepEqual(opened.session.receive(fromBase64Url(frame.ct)), {
       kind: 'control',
-      value: { ok: true, burrowLabel: BURROW_LABEL },
+      value: { ok: true, burrowLabel: BURROW_LABEL, acceptsHybrid: true },
     });
 
     // Another browser on the same account gets no offer, and asking anyway is

@@ -40,7 +40,7 @@ sequenceDiagram
 
 | Field | Encoding, exact length | Purpose |
 | --- | --- | --- |
-| `v` | literal `1`, one character | E2E wire version; any other value is rejected, never negotiated |
+| `v` | literal `1` or `2`, one character | as the pairing QR's (`docs/specs/relay.md` -> "Setup tokens and the pairing QR") |
 | `roomId` | 16 bytes as 22-character unpadded base64url | the rendezvous room Hosted minted |
 | `expiry` | unsigned 32-bit epoch seconds as exactly 10 decimal digits | the Burrow and the room enforce it |
 | `ephPub` | 32-byte X25519 public key as 43-character unpadded base64url | the one-use Burrow Noise responder key for this link |

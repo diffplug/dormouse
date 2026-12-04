@@ -11,6 +11,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  ONE_TIME_LINK_VERSION,
   MAX_ONE_TIME_FRAME_LENGTH,
   NoiseTransportSession,
   ONE_TIME_DENIAL_CODES,
@@ -142,9 +143,13 @@ class ScriptedBurrow {
     readonly keyPair: NoiseKeyPair,
   ) {}
 
-  static async create(expiresAt = START + ONE_TIME_LINK_TTL_MS): Promise<ScriptedBurrow> {
+  static async create(
+    expiresAt = START + ONE_TIME_LINK_TTL_MS,
+    version: OneTimeLink['version'] = ONE_TIME_LINK_VERSION,
+  ): Promise<ScriptedBurrow> {
     const keyPair = await generateNoiseKeyPair();
     const link: OneTimeLink = {
+      version,
       roomId: testRoutingId(),
       expiry: Math.floor(expiresAt / 1000),
       ephPub: keyPair.publicKey,
@@ -351,6 +356,22 @@ describe('OneTimeClient: the key', () => {
       expect(format).toBe('raw');
       expect((key as CryptoKey).type).toBe('public');
     }
+  });
+});
+
+describe('OneTimeClient: the Noise suite', () => {
+  it.each([
+    ['2', 1296],
+    ['1', 96],
+  ] as const)('sends a v %s link’s message 1 at %i bytes, the suite its v names', async (version, length) => {
+    const client = makeClient();
+    const burrow = await ScriptedBurrow.create(undefined, version);
+    const result = client.connectOnce(burrow.link, LABEL, () => {});
+    await burrow.answerInit();
+    const init = fromPhone().find((frame) => frame.step === 'init')!;
+    expect(fromBase64Url(init.ct as string)).toHaveLength(length);
+    client.close();
+    await result;
   });
 });
 

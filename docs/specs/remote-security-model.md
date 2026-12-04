@@ -125,7 +125,7 @@ Source of truth: `BurrowRuntime` in `lib/src/remote/burrow/burrow-runtime.ts`, `
 
 - **IK against the pinned Burrow static.** Fresh 16-byte connection ID; Client initiator with its paired per-Burrow static, `rs` the pin; message 2's payload is a fresh 32-byte Burrow challenge (`ChallengeIssuer`, 2-minute TTL) then one offer byte — `0x01` when the Client static has an open [presence window](#presence-window), else `0x00` — always 33 bytes. **A proof's `burrowChallenge` is the whole payload**; a Client reads a bare 32-byte payload or an unknown offer byte as no offer (rationale). Completing Noise proves both statics and **authorizes nothing**.
 - **Authorization = (proof ∨ window) ∧ conjunction.** `ConnectionRequestV1.presence` is a `PresenceProofV1` or `'window'`, padded alike. The Burrow consumes the challenge *before verifying presence*, verifies a proof against the binding it built from its own `burrowId`, connection ID, message-2 payload and handshake hash, or redeems the window message 2 offered, then requires one active `BurrowAclRecord` holding all four of `accountId`, `passkeyCredentialId`, `passkeyPublicKeyHash`, and the IK-authenticated Client static.
-- **Then `ConnectionOutcomeV1`**: success carries the Burrow label (and `directOnly` under Local networks); denial carries only `pairing-required`, `presence-rejected`, `protocol-rejected`, or `burrow-busy`. **Every ACL miss is `pairing-required`** — individual ACL and presence failures are logged owner-locally and never returned. Success promotes the two `CipherState`s into the established session; every terminal decision sends exactly one outcome and clears pending state; **failures before `Split` yield only a generic outer error** (rationale).
+- **Then `ConnectionOutcomeV1`**: success carries the Burrow label, `acceptsHybrid` ([Noise suite](#noise-suite)), and `directOnly` under Local networks; denial carries only `pairing-required`, `presence-rejected`, `protocol-rejected`, or `burrow-busy`. **Every ACL miss is `pairing-required`** — individual ACL and presence failures are logged owner-locally and never returned. Success promotes the two `CipherState`s into the established session; every terminal decision sends exactly one outcome and clears pending state; **failures before `Split` yield only a generic outer error** (rationale).
 - **Protocol-v1 rides inside**, as application messages on the session's byte stream ([remote-api.md](./remote-api.md) -> Transport).
 
 **Pocket accepts an outcome only after decrypting it on the cipher state for the expected handshake hash**; a timer expiring without one reports unavailable, not denial. **The proof asserts with the record's own paired credential** — the sole `allowCredentials` entry for that Burrow, never whichever passkey signed this session in ([pocket-app.md](./pocket-app.md) owns what the outcome then does to the record).
@@ -134,7 +134,7 @@ Source of truth: `BurrowRuntime` in `lib/src/remote/burrow/burrow-runtime.ts`, `
 
 ## One-time connection
 
-**A third ceremony on the one suite, authorizing one session and writing nothing.** `docs/specs/one-time.md` owns the link, the rendezvous wire, and the runtime that carries these rules out ("Burrow runtime").
+**A third ceremony on the same Noise handshake, authorizing one session and writing nothing.** `docs/specs/one-time.md` owns the link, the rendezvous wire, and the runtime that carries these rules out ("Burrow runtime").
 
 - **IK against the link's one-use key.** The phone is the initiator with a fresh nonextractable static it **never persists**, minted for the one handshake, the link's `ephPub` as `rs`; both handshake payloads are empty. The link carries no Burrow static, so the phone is left holding nothing to pin.
 - **The prologue binds every link field under its own kind** (field order: `docs/specs/one-time.md` -> "Link"), so a one-time transcript equals no pairing or connection transcript, and is useless in any other room.
@@ -282,17 +282,23 @@ Source of truth: `remote-lib-common/src/security/direct-path.ts` (the signals, t
 
 ## Noise suite
 
-- **Exactly one suite: `Noise_IK_25519_ChaChaPoly_SHA256`, Noise revision 34.** No generic pattern API, cipher negotiation, protocol-name override, or caller-selectable suite. `IK` only: pre-message `<- s`, then `-> e, es, s, ss` and `<- e, ee, se`.
-- **No plaintext path, feature flag, negotiated downgrade, or legacy frame discriminant** — `scripts/e2e-lint.mjs` (`pnpm lint:e2e`) refuses each textually, and `scripts/e2e-lint-selftest.mjs` proves them load-bearing.
+- **Two suites until the IK sunset, both Noise revision 34 `IK`** (pre-message `<- s`): `Noise_IK_25519_ChaChaPoly_SHA256` (`-> e, es, s, ss`, `<- e, ee, se`), and `Noise_IKhfs_25519+MLKEM768_ChaChaPoly_SHA256`, with the `hfs` modifier of "KEM-based Hybrid Forward Secrecy for Noise" revision 1 (`-> e, es, e1, s, ss`, `<- e, ee, ekem1, se`) (rationale). No generic pattern API, cipher negotiation, protocol-name override, or third suite.
+- **A Client sends the hybrid suite to every Burrow it knows answers it, and IK to any other**, choosing at one site, `createClientHandshake` in `lib/src/remote/client/client-handshake.ts`. **A pairing or one-time handshake takes the suite its code's `v` names** (`2` answers it; [relay.md](./relay.md) -> "Setup tokens and the pairing QR"), since the prologue binds `v` and only the Burrow that minted the code can complete it; **a connection takes the paired record's `acceptsHybrid`** ([pocket-app.md](./pocket-app.md) -> "What Pocket stores"). **Never a negotiation message, a retry in the other suite, or a clock check** (rationale).
+- **A Burrow says it answers the hybrid suite inside the session**: `acceptsHybrid` on its connection outcome.
+- **Every responder accepts either suite, chosen by message 1's length alone before anything is mixed**: exactly 96 bytes is IK, exactly 1,296 the hybrid, and any other length a terminal handshake failure; so **every initiator's message 1 payload must be empty** (rationale).
+- **A session is post-quantum only when hybrid**, and **Pocket's and the one-time page's Sessions screen carries a notice for as long as an IK session runs whose Burrow is not known to answer the hybrid suite** — never for one that said so in its own outcome — and **such a session opens on that screen**, where every other opens on its terminal (rationale).
+- **No plaintext path, feature flag, negotiated downgrade, legacy frame discriminant, or reader for a third suite** — `scripts/e2e-lint.mjs` (`pnpm lint:e2e`) refuses each textually, and `scripts/e2e-lint-selftest.mjs` proves them load-bearing.
 - **Prologues are canonical and length-prefixed** (`lengthPrefixedConcat`), each binding its own ceremony's identifiers so a transcript is useless against another Burrow, id, or ceremony ([relay.md](./relay.md) -> E2E framing owns the field order; `docs/specs/one-time.md` -> "Link" a one-time link's). **Application authentication binds to Noise's final handshake hash** — no parallel transcript, exporter, KDF, or nonce scheme. Sessions use the two `CipherState`s from `Split`, each from nonce zero, with empty associated data; routing metadata is never authenticated application content. **No rekey**: sessions expire on inactivity.
 - **X25519 stays WebCrypto-only** (`generateKey` / `deriveBits` / `importKey`), **never a JavaScript curve** (rationale). **An X25519 rejection and an all-zero shared secret are one terminal handshake failure**, and the handshake refuses every later call rather than resuming on half-mixed state. SHA-256 and HMAC are WebCrypto; **HKDF is Noise's own HMAC construction** (section 4.3), never WebCrypto HKDF.
+- **The hybrid suite's KEM is ephemeral ML-KEM-768 only**: a fresh keypair per handshake; every static, ACL identifier, and scanned or persisted key stays X25519 (rationale). **A FIPS 203 input-check failure and a ciphertext that does not decapsulate are the same terminal handshake failure** as an X25519 rejection.
+- **ML-KEM-768 comes from the one bundled `mlkem` import** (`docs/specs/security-remote.md` -> "Trust boundary"; rationale).
 - **ChaChaPoly is bundled** from an exactly pinned `@noble/ciphers` release (rationale). **The module header records the pin, the published audit, and what changed in the chacha path between the audited and the pinned release**; a version bump rewrites that note in the same commit.
 - **Every message — handshake and transport — is capped at 65,535 bytes** on write and read, the tag counted. The 96-bit nonce is `00000000 || little_endian_u64(n)` with `2^64-1` reserved, so **counter exhaustion is a hard error, never a wrap**, and **a failed decrypt does not advance the counter** (rationale).
 - **Any failure ends the session**: authentication or decryption failure, replay, gap, reordering, version mismatch, or counter exhaustion. Relay errors stay generic availability errors and never trigger a fallback.
-- The conformance vectors (`docs/specs/security-remote.md` -> "Trust boundary"; rationale): the vendored Cacophony vector matched byte for byte through both handshake messages, every transport message both ways, and the handshake hash, plus the RFC 7748 and RFC 8439 vectors.
-- **The only test hook is ephemeral-key injection**; production callers never pass it.
+- The vectors: `docs/specs/security-remote.md` -> "Trust boundary" (rationale).
+- **Only `createClientHandshake` passes the `suite` option, and builds the one production initiator**, which `scripts/e2e-lint.mjs` holds. On a responder the option is a test hook fixing the one suite accepted; **ephemeral injection** (`e` and the KEM randomness) is the other, which production never passes.
 
-Source of truth: `remote-lib-common/src/security/noise.ts`, `remote-lib-common/src/security/noise-transport.ts`, pinned by `remote-lib-common/test/noise.test.mjs` against the attributed vector in `remote-lib-common/test/vectors/`.
+Source of truth: `remote-lib-common/src/security/noise.ts`, `remote-lib-common/src/security/ml-kem.ts`, `remote-lib-common/src/security/noise-transport.ts`, pinned by `remote-lib-common/test/noise.test.mjs` and `remote-lib-common/test/ml-kem.test.mjs` against the attributed vectors in `remote-lib-common/test/vectors/`.
 
 ## Burrow identity
 
@@ -322,6 +328,13 @@ Source of truth: `remote-lib-common/src/security/noise.ts`, `isEnrollment` / `pe
 **Hosted's one-time rendezvous observes each room's timing, both ends' IP addresses, the room id, and the size and count of the handshake frames it forwards** — never plaintext, and nothing once the session is direct ([One-time connection](#one-time-connection)).
 
 ## Future
+
+**Scope: noise-ik-sunset** — on or after 2027-01-01, in order:
+
+1. The Client stops sending IK: `createClientHandshake` always chooses the hybrid suite; a `v` `1` pairing code or one-time link is refused as from a computer whose Dormouse is too old to connect; a paired Burrow without `acceptsHybrid` is still tried with the hybrid suite, since it may have updated, and a timeout's message adds that hint. The IK-session notice and `docs/specs/security.md`'s matching known gap go with it.
+2. Raise the floor in `hosted/desktop-compat.json` to the first release that carries the dual-accept responder, by a reviewed edit (`docs/specs/hosted.md` -> "Desktop compatibility").
+3. Deploy Hosted before the next desktop release (`docs/specs/deploy.md` -> "Release checklist").
+4. Delete the Burrow's IK acceptance (the length dispatch: a responder reads message 1 as at least its overhead again, so a payload is allowed again), the IK suite, `NOISE_INITIATOR_SUITE`, the `suite` option (folding `suite` back into the lint's selector ban), `acceptsHybrid` and the link `v` `1`, `scripts/e2e-lint.mjs`'s IK allowances, and the tests and rationale entries that exist for the transition; make `NoiseEphemerals.kemSeed` required again.
 
 **Scope: remote-trust-followups** — [Device verification](#device-verification).
 

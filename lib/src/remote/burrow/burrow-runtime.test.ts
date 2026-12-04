@@ -11,6 +11,8 @@ import {
   DEFAULT_PAIRING_TTL_MS,
   DEFAULT_CHALLENGE_TTL_MS,
   MAX_TOKENS_PER_BURROW,
+  NOISE_IKHFS_PROTOCOL_NAME,
+  NOISE_IK_PROTOCOL_NAME,
   PAIRING_DEVICE_LABELS,
   PAIRING_UNKNOWN_DEVICE_LABEL,
   NoiseTransportSession,
@@ -33,6 +35,7 @@ import {
   utf8Encode,
   type BurrowAclRecord,
   type NoiseKeyPair,
+  type NoiseSuite,
   type PairingInvitation,
   type PresenceBinding,
   type PresenceProofV1,
@@ -200,6 +203,7 @@ describe('BurrowRuntime end-to-end ceremonies', () => {
     clientId: string,
     invitation: PairingInvitation,
     clientStatic: NoiseKeyPair,
+    suite?: NoiseSuite,
   ): Promise<NoiseTransportSession | null> {
     return openPairingSession({
       socket,
@@ -207,6 +211,7 @@ describe('BurrowRuntime end-to-end ceremonies', () => {
       clientId,
       invitation,
       clientStatic,
+      suite,
     });
   }
 
@@ -220,11 +225,12 @@ describe('BurrowRuntime end-to-end ceremonies', () => {
       invitation?: PairingInvitation;
       clientStatic?: NoiseKeyPair;
       accountId?: string;
+      suite?: NoiseSuite;
     } = {},
   ) {
     const invitation = options.invitation ?? (await mintInvitation());
     const clientStatic = options.clientStatic ?? (await generateNoiseKeyPair());
-    const session = await openPairing(clientId, invitation, clientStatic);
+    const session = await openPairing(clientId, invitation, clientStatic, options.suite);
     if (!session) throw new Error('the Burrow refused the pairing handshake');
     const code = options.code ?? '42';
     const binding: PresenceBinding = {
@@ -742,7 +748,12 @@ describe('BurrowRuntime end-to-end ceremonies', () => {
   }
 
   /** Run the connection IK handshake; returns the session and the Burrow challenge. */
-  function openConnection(clientId: string, clientStatic: NoiseKeyPair, connectionId: string) {
+  function openConnection(
+    clientId: string,
+    clientStatic: NoiseKeyPair,
+    connectionId: string,
+    suite?: NoiseSuite,
+  ) {
     return openConnectionSession({
       socket,
       burrowId: enrollment.burrowId,
@@ -750,6 +761,7 @@ describe('BurrowRuntime end-to-end ceremonies', () => {
       connectionId,
       clientStatic,
       burrowStaticPublicKey: enrollment.noiseStaticPublicKey!,
+      suite,
     });
   }
 
@@ -786,6 +798,7 @@ describe('BurrowRuntime end-to-end ceremonies', () => {
     expect(await outcome(session, 'connection', connectionId)).toEqual({
       ok: true,
       burrowLabel: BURROW_LABEL,
+      acceptsHybrid: true,
     });
 
     // Promotion hands the session's byte stream to protocol-v1, both ways.
@@ -808,6 +821,37 @@ describe('BurrowRuntime end-to-end ceremonies', () => {
     if (receipt.kind !== 'app') throw new Error('unreachable');
     expect(JSON.parse(utf8Decode(receipt.messages[0]!))).toEqual({ requestId: 'r1', ok: true });
   });
+
+  for (const suite of [NOISE_IK_PROTOCOL_NAME, NOISE_IKHFS_PROTOCOL_NAME] as const) {
+    it(`pairs and connects a Client that sends ${suite}`, async () => {
+      makeBurrow();
+      const authenticator = await newAuthenticator();
+      const { invitation, clientStatic, session, code } = await requestPairing('c1', authenticator, { suite });
+      // Only an ML-KEM ciphertext makes message 2 this long, so the Burrow answered in the Client's suite.
+      const message2 = fromBase64Url(e2eFrames('pairing', invitation.inviteId)[0]!.ct as string);
+      expect(message2.length > 1088).toBe(suite === NOISE_IKHFS_PROTOCOL_NAME);
+      approvals[0]!.approve(code);
+      expect(await outcome(session, 'pairing', invitation.inviteId)).toMatchObject({ ok: true });
+      expect(savedRecords).toHaveLength(1);
+
+      const connectionId = testRoutingId();
+      const opened = await openConnection('c1', clientStatic, connectionId, suite);
+      const binding = connectionBinding(connectionId, opened.burrowChallenge, opened.session, authenticator.credentialId);
+      sendE2e(
+        'c1',
+        'connection',
+        connectionId,
+        'transport',
+        toBase64Url(opened.session.sendControl({ presence: await presenceProofFor(authenticator, binding) })),
+      );
+      await settle();
+      expect(await outcome(opened.session, 'connection', connectionId)).toEqual({
+        ok: true,
+        burrowLabel: BURROW_LABEL,
+        acceptsHybrid: true,
+      });
+    });
+  }
 
   it('shows and records a pairing label only as a member of the closed set', async () => {
     // The phone chooses the label beside the digits, and a presence proof does
@@ -1025,7 +1069,7 @@ describe('BurrowRuntime end-to-end ceremonies', () => {
     const presence = await presenceProofFor(authenticator, binding);
     sendE2e('c1', 'connection', connectionId, 'transport', toBase64Url(session.sendControl({ presence })));
     await settle();
-    expect(await outcome(session, 'connection', connectionId)).toEqual({ ok: true, burrowLabel: BURROW_LABEL });
+    expect(await outcome(session, 'connection', connectionId)).toEqual({ ok: true, burrowLabel: BURROW_LABEL, acceptsHybrid: true });
 
     // The same proof against a fresh handshake: the challenge it names was
     // burned by the attempt above, so nothing about it is fresh any more.
@@ -1150,7 +1194,7 @@ describe('BurrowRuntime end-to-end ceremonies', () => {
     await settle();
   }
 
-  const success = { ok: true, burrowLabel: BURROW_LABEL };
+  const success = { ok: true, burrowLabel: BURROW_LABEL, acceptsHybrid: true };
   const presenceRejected = { ok: false, code: 'presence-rejected' };
 
   // --- Revocation (`docs/specs/remote-security-model.md` -> "Revocation") ---
@@ -2138,6 +2182,7 @@ describe('BurrowRuntime end-to-end ceremonies', () => {
     expect(await outcome(session, 'connection', connectionId)).toEqual({
       ok: true,
       burrowLabel: BURROW_LABEL,
+      acceptsHybrid: true,
     });
     return { session, connectionId, clientId };
   }
