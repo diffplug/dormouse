@@ -48,7 +48,7 @@ it('renders completed and failed checks and copies a report without HTML injecti
   ];
   fake.run.mockImplementation(async onResult => {
     rows.forEach(onResult);
-    return { results: rows, cleanupErrors: [] };
+    return { results: rows, cleanupErrors: [], pairingStorage: 'encrypted' };
   });
   const copy = vi.fn().mockResolvedValue(undefined);
   vi.stubGlobal('navigator', { clipboard: { writeText: copy } });
@@ -56,6 +56,7 @@ it('renders completed and failed checks and copies a report without HTML injecti
   await import('../../../pocket/diagnostics/page.js');
   document.getElementById('run')!.click();
   await vi.waitFor(() => expect(document.getElementById('status')!.textContent).toContain('1 passed, 1 failed'));
+  expect(document.getElementById('status')!.textContent).toContain('Pairing works here, keeping keys encrypted');
   expect(document.querySelectorAll('#results li')).toHaveLength(2);
   expect(document.querySelector('#results img')).toBeNull();
   document.getElementById('copy')!.click();

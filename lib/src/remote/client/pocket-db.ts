@@ -106,6 +106,8 @@ export async function probePocketKeyStorage(mode: PocketKeyStorageMode = 'native
     const pairingKeys = await importPocketPairingKeys(mode, 'probe', publicKeyRaw, secret);
     stage = 'use-original-key';
     const expected = new Uint8Array(await deriveShared(pair.publicKey, pair.privateKey));
+    // Its own stage: a browser whose HKDF cannot derive this has no mode that pairs.
+    stage = 'use-original-pairing-key';
     const expectedPsk = new Uint8Array(await derivePsk(pairingKeys.handshake));
     stage = 'open-database';
     name = `dormouse-pocket-key-probe-${crypto.randomUUID()}`;

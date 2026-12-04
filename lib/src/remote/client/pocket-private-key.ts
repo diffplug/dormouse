@@ -133,18 +133,23 @@ export async function importPocketPairingKeys(
   }
 }
 
-export function storePocketPairingKey(key: CryptoKey): StoredPocketPrivateKey {
+/** `key`, if it is a nonextractable HKDF `deriveBits` key; else a throw. */
+function requirePairingKey(key: CryptoKey): CryptoKey {
   if (key?.type !== 'secret' || key.extractable !== false ||
     key.algorithm?.name !== 'HKDF' || !key.usages.includes('deriveBits')) {
     throw new Error('Invalid Pocket pairing key');
   }
-  return envelopes.get(key) ?? key;
+  return key;
+}
+
+export function storePocketPairingKey(key: CryptoKey): StoredPocketPrivateKey {
+  return envelopes.get(requirePairingKey(key)) ?? key;
 }
 
 export async function loadPocketPairingKey(
   stored: StoredPocketPrivateKey, burrowId: string, publicKeyRaw: string, purpose: PairingSubkeyPurpose,
 ): Promise<CryptoKey> {
-  if (!stored || !('format' in stored)) return storePocketPairingKey(stored as CryptoKey) as CryptoKey;
+  if (!stored || !('format' in stored)) return requirePairingKey(stored as CryptoKey);
   const clear = await unseal(stored, 'aes-gcm-hkdf-v1', pairingContextFor(burrowId, publicKeyRaw, purpose));
   try {
     const key = (await importPairingSubkey(clear)) as CryptoKey;

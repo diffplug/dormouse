@@ -160,7 +160,7 @@ Source of truth: `registerPocketServing` in `relay/src/app.ts`; `pocketRoutes` i
 - **Must retain a restart checkpoint only on explicit preparation**, in a diagnostic-only database, until explicit cleanup; verification needs a new page instance and derives the saved expected result with the recovered key.
 - **Never claim a page reload proves process termination.**
 
-**Must identify harness v4 production-format reports and reject legacy restart checkpoints with explicit cleanup/reprepare instructions**, never silently reclassifying experimental evidence. (rationale)
+**Must identify harness v4 production-format reports and reject legacy restart checkpoints with explicit cleanup/reprepare instructions**, never silently reclassifying experimental evidence (rationale). **A report runs Pocket's storage probe per format, naming the one pairing selects, or none.**
 
 Source of truth: `runCapabilities` in `lib/pocket/diagnostics/capabilities.js`.
 

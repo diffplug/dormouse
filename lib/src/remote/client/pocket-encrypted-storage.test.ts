@@ -203,6 +203,28 @@ it('rejects silent loss of the encrypted wrapping key during the preflight', asy
   await expect(requirePocketKeyStorage()).rejects.toThrow('Encrypted storage:');
 });
 
+it('falls back to encrypted storage when only a native HKDF key fails to persist, and pairs', async () => {
+  // A WebKit that stores X25519 natively but cannot clone an HKDF key: the
+  // native probe fails at its write, and the encrypted mode carries both.
+  const put = IDBObjectStore.prototype.put;
+  vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (this: IDBObjectStore, value, key) {
+    if (value?.pairingKeys?.handshake?.algorithm?.name === 'HKDF') {
+      throw new DOMException('WebKit clone failure', 'DataCloneError');
+    }
+    return put.call(this, value, key);
+  });
+  await requirePocketKeyStorage();
+  const store = indexedDbKnownBurrowStore();
+  const harness = await makeE2eHarness({ deps: { knownBurrows: store } });
+  try {
+    expect(await harness.pairAndApprove(await harness.mintInvitation())).toMatchObject({ ok: true });
+    const raw = await rawRecord(harness.burrowId);
+    expect(raw.pairingKeys.handshake).toMatchObject({ format: 'aes-gcm-hkdf-v1' });
+    expect(raw.clientStaticKeyPair.privateKey).toMatchObject({ format: 'aes-gcm-x25519-v1' });
+    expect(await harness.client.connect(harness.burrowId)).toMatchObject({ ok: true });
+  } finally { harness.client.close(); harness.burrow.stop(); }
+});
+
 it('does not persist an encrypted identity when the laptop denies pairing', async () => {
   breakNativeStorage();
   await requirePocketKeyStorage();

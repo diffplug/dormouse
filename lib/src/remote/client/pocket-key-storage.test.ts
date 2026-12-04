@@ -79,3 +79,14 @@ it('rejects a pairing subkey that does not survive readback, or derives another 
     spy.mockRestore();
   }
 });
+
+it('names a failed 768-bit HKDF derive in either mode, the one failure no storage mode survives', async () => {
+  const deriveBits = crypto.subtle.deriveBits.bind(crypto.subtle);
+  vi.spyOn(crypto.subtle, 'deriveBits').mockImplementation((algorithm, key, length) =>
+    (algorithm as { name: string }).name === 'HKDF' && length === 768
+      ? Promise.reject(new DOMException('unsupported', 'OperationError'))
+      : deriveBits(algorithm, key, length));
+  for (const mode of ['native', 'encrypted'] as const) {
+    await expect(probePocketKeyStorage(mode)).rejects.toThrow('Diagnostic: use-original-pairing-key / OperationError.');
+  }
+});
