@@ -92,14 +92,11 @@ export interface AlertPushDeps extends Pick<BurrowFetchOptions, 'enrollment' | '
   /** The Burrow's active ACL records — the authority on who may be reached. */
   readonly activeRecords: () => readonly BurrowAclRecord[];
   /**
-   * Seal one plaintext to one paired Client's static, or `null` when that
-   * Client's static will not seal. A capability, never the key
+   * Seal one plaintext to one paired Client's record, or `null` when it will
+   * not seal. A capability, never the key
    * (`docs/specs/remote-security-model.md` -> Push sealing).
    */
-  readonly seal: (
-    clientStaticPublicKey: string,
-    plaintext: Uint8Array,
-  ) => Promise<SealedPushV1 | null>;
+  readonly seal: (record: BurrowAclRecord, plaintext: Uint8Array) => Promise<SealedPushV1 | null>;
 }
 
 /**
@@ -203,7 +200,7 @@ async function sendSealed(
   const plaintext = utf8Encode(JSON.stringify(fields));
   const recipients: SealedPushRecipient[] = [];
   for (const record of records) {
-    const sealed = await deps.seal(record.clientStaticPublicKey, plaintext);
+    const sealed = await deps.seal(record, plaintext);
     if (sealed) recipients.push({ deliveryId: record.deliveryId, sealed });
   }
   if (recipients.length === 0) {

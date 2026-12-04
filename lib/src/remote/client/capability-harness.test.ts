@@ -33,10 +33,10 @@ it('retains an isolated checkpoint, rejects same-page verification, and recovers
   const second = await restartModule();
   const report = await second.verifyRestart();
   expect(report).toMatchObject({
-    version: '3', format: 'aes-gcm-x25519-v1', authenticatedContext: true,
+    version: '4', formats: ['aes-gcm-x25519-v1', 'native-hkdf', 'aes-gcm-hkdf-v1'], authenticatedContext: true,
     status: 'PASS', newPageInstance: true, retained: true,
   });
-  expect(JSON.stringify(report)).not.toMatch(/ciphertext|peerPublic|expected|privateKey/);
+  expect(JSON.stringify(report)).not.toMatch(/ciphertext|peerPublic|expected|privateKey|salt|hkdfNative|hkdfEnvelope/);
   expect(await second.verifyRestart()).toMatchObject({ status: 'PASS' });
   expect(await indexedDB.databases()).toEqual([{ name: 'dormouse-capability-probe-restart-v1', version: 1 }]);
   await second.clearRestart();
@@ -67,14 +67,14 @@ it('fails closed when a retained checkpoint ciphertext is corrupted', async () =
 it('runs real crypto operations, including encrypted X25519, without touching Pocket state', async () => {
   const open = vi.spyOn(indexedDB, 'open');
   const report = await runCapabilities();
-  expect(report.results).toHaveLength(21);
+  expect(report.results).toHaveLength(26);
   expect(report.results.filter((row: { status: string }) => row.status !== 'PASS')).toEqual([]);
   expect(report.cleanupErrors).toEqual([]);
   expect(open.mock.calls.every(([name]) => name.startsWith('dormouse-capability-probe-'))).toBe(true);
   expect(await indexedDB.databases()).toEqual([]);
 });
 
-it.each(['legacy', 'context', 'public-key'])('rejects a %s checkpoint without replacing it', async change => {
+it.each(['legacy', 'context', 'public-key', 'pairing-key-context'])('rejects a %s checkpoint without replacing it', async change => {
   vi.resetModules();
   const first = await restartModule();
   await first.prepareRestart();
@@ -82,7 +82,8 @@ it.each(['legacy', 'context', 'public-key'])('rejects a %s checkpoint without re
   const tx = db.transaction('inline', 'readwrite');
   const store = tx.objectStore('inline');
   const saved = await request(store.get('test'));
-  if (change === 'legacy') saved.schema = 1;
+  if (change === 'legacy') saved.schema = 2;
+  if (change === 'pairing-key-context') saved.hkdfEnvelope.context = 'wrong context';
   if (change === 'context') saved.envelope.context = 'wrong context';
   if (change === 'public-key') saved.publicKeyRaw = 'wrong public key';
   await commit(tx, () => store.put(saved));
@@ -91,7 +92,8 @@ it.each(['legacy', 'context', 'public-key'])('rejects a %s checkpoint without re
   const second = await restartModule();
   const report = await second.verifyRestart();
   expect(report).toMatchObject({
-    status: 'FAIL', stage: change === 'legacy' ? 'read-checkpoint' : 'restore-production-key',
+    status: 'FAIL',
+    stage: { legacy: 'read-checkpoint', 'pairing-key-context': 'restore-aes-gcm-hkdf-v1' }[change] ?? 'restore-production-key',
   });
   if (change === 'legacy') expect('error' in report && report.error).toContain('prepare a new production-format test');
   await expect(second.prepareRestart()).rejects.toThrow('already exists');

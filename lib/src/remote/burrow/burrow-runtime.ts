@@ -13,10 +13,14 @@ import {
   E2E_INIT_BURST,
   E2E_INIT_REFILL_INTERVAL_MS,
   BurrowAcl,
+  CHALLENGE_BYTE_LENGTH,
   ChallengeIssuer,
   MAX_ESTABLISHED_E2E_SESSIONS,
   MAX_PENDING_PAIRINGS,
   MAX_TOKENS_PER_BURROW,
+  NOISE_IKHFS_PROTOCOL_NAME,
+  NOISE_IKHFS_PSK2_PROTOCOL_NAME,
+  NOISE_IK_PROTOCOL_NAME,
   NoiseError,
   NoiseTransportSession,
   PRESENCE_WINDOW,
@@ -27,6 +31,7 @@ import {
   WS_CLOSE_BURROW_REVOKED,
   WS_ROUTES,
   boundedBurrowLabel,
+  connectionPsk,
   constantTimeEqual,
   createNoiseResponder,
   formatInvitationExpiry,
@@ -41,6 +46,7 @@ import {
   MAX_CLIENT_ID_LENGTH,
   MAX_RELAY_TO_BURROW_FRAME_LENGTH,
   pairingInvitationPrologue,
+  pairingSubkeys,
   e2eConnectionPrologue,
   encodeConnectionMessage2,
   randomBase64Url,
@@ -230,6 +236,8 @@ interface PendingConnectionSession {
   readonly session: NoiseTransportSession;
   readonly handshakeHash: string;
   readonly clientStaticPublicKey: string;
+  /** The pairing secret that keyed the handshake, or null for an IK one. */
+  readonly pairingSecret: string | null;
   /** The issuer's handle, consumed on the first control whatever it carries. */
   readonly challenge: string;
   /**
@@ -663,8 +671,7 @@ export class BurrowRuntime {
    * record's, revoked or not, mapped again, else `Unknown device`.
    */
   #deviceLabel(clientStaticPublicKey: string): string {
-    const records = this.#acl.records().filter((record) => record.clientStaticPublicKey === clientStaticPublicKey);
-    return knownPairingDeviceLabel(records[records.length - 1]?.label);
+    return knownPairingDeviceLabel(this.#acl.lastRecordFor(clientStaticPublicKey)?.label);
   }
 
   /** Hand one entry to the owner; a recorder that throws never breaks a ceremony. */
@@ -677,23 +684,21 @@ export class BurrowRuntime {
   }
 
   /**
-   * Seal one push plaintext to one paired Client. The private key never leaves
-   * this class, which is why the delivery path asks rather than borrowing it
+   * Seal one push plaintext to one paired Client's record, under its push
+   * subkey and the static-static agreement. The private key never leaves this
+   * class, which is why the delivery path asks rather than borrowing it
    * (`docs/specs/remote-security-model.md` -> Push sealing).
    *
-   * Answers `null` rather than throwing on a corrupt `clientStaticPublicKey`,
-   * because the caller's job is to notify the phones it can and warn about the
-   * rest.
+   * Answers `null` rather than throwing on a corrupt record, because the
+   * caller's job is to notify the phones it can and warn about the rest.
    */
-  async sealPushForClient(
-    clientStaticPublicKey: string,
-    plaintext: Uint8Array,
-  ): Promise<SealedPushV1 | null> {
+  async sealPushForClient(record: BurrowAclRecord, plaintext: Uint8Array): Promise<SealedPushV1 | null> {
     const noiseStatic = await this.#loadNoiseStatic();
     try {
       return await sealPush({
         burrowStaticPrivateKey: noiseStatic.privateKey,
-        clientStaticPublicKey: fromBase64Url(clientStaticPublicKey),
+        clientStaticPublicKey: fromBase64Url(record.clientStaticPublicKey),
+        pushKey: (await pairingSubkeys(record.pairingSecret, record.burrowId, record.clientStaticPublicKey)).push,
         plaintext,
       });
     } catch (error) {
@@ -1394,6 +1399,7 @@ export class BurrowRuntime {
       const handshake = await createNoiseResponder({
         prologue: pairingInvitationPrologue(held.invitation),
         staticKeyPair: held.keyPair,
+        suites: [NOISE_IKHFS_PROTOCOL_NAME],
       });
       const payload = await handshake.readMessage(fromBase64Url(frame.ct));
       // Both handshake payloads are empty; anything else is a peer this Burrow
@@ -1627,6 +1633,7 @@ export class BurrowRuntime {
           passkeyCredentialId: record.passkeyCredentialId,
           passkeyPublicKeyHash: record.passkeyPublicKeyHash,
           deliveryId: record.deliveryId,
+          pairingSecret: record.pairingSecret,
         });
         this.#disposePairing(clientId, 'paired');
       } catch (error) {
@@ -1729,7 +1736,10 @@ export class BurrowRuntime {
    * Noise message 1 against this Burrow's long-term static; message 2's payload is
    * the fresh challenge the proof must bind to, then whether this Client static
    * may ride its presence window (`docs/specs/remote-security-model.md` →
-   * Connection).
+   * Connection). In the PSK suite its `psk` is the pairing secret of the last
+   * record holding the Client static, and a static no record holds gets a
+   * message 2 under a random one, with nothing issued or allocated
+   * (`docs/specs/remote-security-model.md` → "Pairing secret").
    */
   async #onConnectionInit(frame: E2eRelayToBurrowFrame, epoch: number): Promise<void> {
     // Before the await, so a refused frame cannot even reach the one-time
@@ -1744,18 +1754,32 @@ export class BurrowRuntime {
     let boundChallenge: string;
     let expiresAt: number;
     let offer: PresenceWindowEntry | null;
+    let pairingSecret: string | null;
     // The demand any offer below is made under.
     const policy = this.#policy;
     try {
       const handshake = await createNoiseResponder({
         prologue: e2eConnectionPrologue(this.#enrollment.burrowId, frame.id),
         staticKeyPair,
+        suites: [NOISE_IKHFS_PSK2_PROTOCOL_NAME, NOISE_IK_PROTOCOL_NAME],
       });
       const payload = await handshake.readMessage(fromBase64Url(frame.ct));
       if (payload.length !== 0) throw new NoiseError('connection message 1 carries a payload');
       const remoteStatic = handshake.remoteStaticPublicKey;
       if (!remoteStatic) throw new NoiseError('IK did not authenticate a Client static');
       clientStaticPublicKey = toBase64Url(remoteStatic);
+      const keyed = handshake.suite === NOISE_IKHFS_PSK2_PROTOCOL_NAME;
+      const held = keyed ? this.#acl.lastRecordFor(clientStaticPublicKey) : null;
+      if (keyed && held === null) {
+        const decoy = encodeConnectionMessage2(
+          crypto.getRandomValues(new Uint8Array(CHALLENGE_BYTE_LENGTH)),
+          'none',
+        );
+        const answer = await handshake.writeMessage(decoy, await connectionPsk(null));
+        if (this.#epoch === epoch) this.#sendE2e(frame.clientId, 'connection', frame.id, 'response', answer);
+        return;
+      }
+      pairingSecret = held?.pairingSecret ?? null;
       // Issued only once message 1 has decrypted: minting one per *attempted*
       // `init` would let a relay grow the issuer with frames that never
       // authenticated at all.
@@ -1766,7 +1790,7 @@ export class BurrowRuntime {
         offer ? PRESENCE_WINDOW : 'none',
       );
       boundChallenge = toBase64Url(message2Payload);
-      message2 = await handshake.writeMessage(message2Payload);
+      message2 = await handshake.writeMessage(message2Payload, held ? await connectionPsk(held) : undefined);
       session = new NoiseTransportSession(handshake.session);
     } catch {
       // Nothing to answer on: there is no session yet.
@@ -1787,6 +1811,7 @@ export class BurrowRuntime {
       session,
       handshakeHash: toBase64Url(session.handshakeHash),
       clientStaticPublicKey,
+      pairingSecret,
       challenge,
       boundChallenge,
       expiresAt,
@@ -1860,6 +1885,7 @@ export class BurrowRuntime {
       pending.clientStaticPublicKey,
       presented.accountId,
       presented.passkeyPublicKeyHash,
+      pending.pairingSecret,
     );
     if (typeof authorized === 'string') {
       console.warn(`[burrow] connection refused: ${authorized}`);
@@ -1893,8 +1919,10 @@ export class BurrowRuntime {
   /**
    * The ACL record that authorizes this connection, or why the ACL refuses it.
    *
-   * **One record must hold all four identities.** The reason is for the
-   * owner-local log only — every miss answers `pairing-required`
+   * **One record must hold all four identities, and be the record whose
+   * pairing secret keyed the handshake**: an IK session, keyed by none, is
+   * authorized by no record. The reason is for the owner-local log only —
+   * every miss answers `pairing-required`
    * (`docs/specs/remote-security-model.md` → Connection).
    */
   #aclRecord(
@@ -1902,12 +1930,14 @@ export class BurrowRuntime {
     clientStaticPublicKey: string,
     accountId: string,
     passkeyPublicKeyHash: string,
+    pairingSecret: string | null,
   ): BurrowAclRecord | string {
     const authorization = this.#acl.authorize({ passkeyCredentialId, clientStaticPublicKey });
     const record = authorization.record;
     if (record === null) return authorization.reasons.join(',');
     if (record.accountId !== accountId) return 'account-mismatch';
     if (record.passkeyPublicKeyHash !== passkeyPublicKeyHash) return 'passkey-key-mismatch';
+    if (record.pairingSecret !== pairingSecret) return 'pairing-secret-mismatch';
     return record;
   }
 
@@ -1957,7 +1987,6 @@ export class BurrowRuntime {
       ok: true,
       burrowLabel: boundedBurrowLabel(this.#enrollment.label),
       ...(directOnly ? { directOnly: true as const } : {}),
-      acceptsHybrid: true,
     } satisfies ConnectionOutcomeV1);
     // Destructured, so the session's closures retain only what an established
     // session is — the id and the two cipher states — and not the pending

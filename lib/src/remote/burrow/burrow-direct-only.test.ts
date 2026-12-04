@@ -38,6 +38,7 @@ import {
   createTestAuthenticator,
   e2eFramesFor,
   openConnectionSession,
+  pairingSecretFor,
   openDirectPath,
   pairThroughSocket,
   presenceProofFor,
@@ -174,6 +175,7 @@ describe('BurrowRuntime direct-only sessions', () => {
       clientId,
       connectionId,
       clientStatic,
+      pairingSecret: pairingSecretFor(burrow.activeRecords, clientStatic),
       burrowStaticPublicKey: enrollment.noiseStaticPublicKey!,
     });
     const binding: PresenceBinding = {
@@ -219,7 +221,7 @@ describe('BurrowRuntime direct-only sessions', () => {
   it('says so in the outcome, and ends a session whose application message crosses the relay, unread and with the goodbye', async () => {
     localNetworks();
     const live = await connect();
-    expect(live.outcome).toEqual({ ok: true, burrowLabel: LABEL, directOnly: true, acceptsHybrid: true });
+    expect(live.outcome).toEqual({ ok: true, burrowLabel: LABEL, directOnly: true });
 
     // A keepalive on the relay is no application message: the session stays.
     send(live.clientId, live.connectionId, live.session.sendKeepalive());
@@ -403,7 +405,7 @@ describe('BurrowRuntime direct-only sessions', () => {
   it('relays protocol-v1 as ever without a path policy, and says nothing of the direct path in the outcome', async () => {
     makeBurrow({ createPeer: null });
     const live = await connect();
-    expect(live.outcome).toEqual({ ok: true, burrowLabel: LABEL, acceptsHybrid: true });
+    expect(live.outcome).toEqual({ ok: true, burrowLabel: LABEL });
     relayHello(live);
     await settle();
     expect(sessions[0]!.handled).toEqual([{ requestId: 'r1', method: 'hello' }]);

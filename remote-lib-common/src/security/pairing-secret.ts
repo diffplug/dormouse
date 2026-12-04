@@ -44,7 +44,7 @@ export async function derivePairingSubkeys(
   burrowId: string,
   clientStaticPublicKey: string,
   crypto: WebCryptoLike = getWebCrypto(),
-): Promise<Record<PairingSubkeyPurpose, Uint8Array>> {
+): Promise<Record<PairingSubkeyPurpose, Uint8Array<ArrayBuffer>>> {
   if (!isPairingSecret(secret)) throw new Error('not a pairing secret');
   const seed = await crypto.subtle.importKey('raw', fromBase64Url(secret), HKDF_ALGORITHM, false, ['deriveBits']);
   const derive = async (purpose: PairingSubkeyPurpose) =>
@@ -90,4 +90,27 @@ export async function pairingSubkeys(
     bytes.handshake.fill(0);
     bytes.push.fill(0);
   }
+}
+
+/** What {@link connectionPsk} reads of an ACL record. */
+export interface PairingSecretHolder {
+  readonly burrowId: string;
+  readonly clientStaticPublicKey: string;
+  readonly pairingSecret: string;
+}
+
+/**
+ * The `psk` a connection responder mixes for the Client static message 1
+ * authenticated: the handshake subkey of `record`, the last in stored order
+ * holding that static, revoked or not; or, where none does, a random key no
+ * phone holds, so the answer is a message 2 that never authenticates.
+ */
+export async function connectionPsk(
+  record: PairingSecretHolder | null,
+  crypto: WebCryptoLike = getWebCrypto(),
+): Promise<CryptoKeyLike> {
+  if (record === null) {
+    return await importPairingSubkey(crypto.getRandomValues(new Uint8Array(PAIRING_SECRET_LENGTH)), crypto);
+  }
+  return (await pairingSubkeys(record.pairingSecret, record.burrowId, record.clientStaticPublicKey, crypto)).handshake;
 }

@@ -25,10 +25,10 @@
     <ol id='results'></ol>
     <details><summary>Full report</summary><textarea id='report' readonly aria-label='Diagnostic report'></textarea></details>
     <h2>Restart persistence test</h2>
-    <p>Harness v3 tests the production encrypted-key format, including its authenticated context. Old checkpoints must be removed and prepared again; earlier restart results tested an experimental format.</p>
+    <p>Harness v4 tests the production key formats, including their authenticated contexts: the encrypted X25519 key, and a pairing subkey both as a native HKDF key and encrypted. Old checkpoints must be removed and prepared again.</p>
     <p>For the installed-app test, use your browser menu to install or add this page to your Home Screen as Pocket Key Test, then open that new icon. If installation is unavailable, test in the same browser tab instead. Keep your existing Pocket app installed.</p>
     <ol>
-      <li>Tap Prepare restart test here. It retains one disposable encrypted key, not a pairing.</li>
+      <li>Tap Prepare restart test here. It retains disposable keys, not a pairing.</li>
       <li>Fully close this app using the app switcher, then reopen the same icon. Do not prepare again.</li>
       <li>Tap Verify saved key, then Copy restart result. You can repeat after a phone restart.</li>
       <li>When finished, tap Remove test data in each browser/app where you prepared a test.</li>

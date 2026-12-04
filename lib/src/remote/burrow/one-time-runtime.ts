@@ -32,6 +32,7 @@ import {
   boundedBurrowLabel,
   constantTimeEqual,
   createNoiseResponder,
+  NOISE_IKHFS_PROTOCOL_NAME,
   formatOneTimeLinkUrl,
   fromBase64Url,
   generateNoiseKeyPair,
@@ -501,6 +502,7 @@ export class OneTimeRuntime {
       const handshake = await createNoiseResponder({
         prologue: oneTimeLinkPrologue(link),
         staticKeyPair: keyPair,
+        suites: [NOISE_IKHFS_PROTOCOL_NAME],
       });
       const payload = await handshake.readMessage(fromBase64Url(ct));
       // Both handshake payloads are empty; anything else is a peer this Burrow

@@ -6,7 +6,9 @@ import {
   PAIRING_UNKNOWN_DEVICE_LABEL,
   fromBase64Url,
   generateNoiseKeyPair,
+  mintPairingSecret,
   openPush,
+  pairingSubkeys,
   sealPush,
   toBase64Url,
   utf8Decode,
@@ -51,6 +53,8 @@ const REVOKED = id32('delivery-revoked');
  */
 let burrowStatic: NoiseKeyPair;
 const clientStatics = new Map<string, NoiseKeyPair>();
+/** Each record's pairing secret, by delivery id, minted once like its static. */
+const pairingSecrets = new Map<string, string>();
 
 beforeAll(async () => {
   burrowStatic = await generateNoiseKeyPair();
@@ -68,6 +72,7 @@ function aclRecord(deliveryId: string, label: string): BurrowAclRecord {
     // The half a push is sealed to, so each recipient gets its own ciphertext.
     clientStaticPublicKey: toBase64Url(clientStatics.get(deliveryId)!.publicKey),
     deliveryId,
+    pairingSecret: pairingSecrets.get(deliveryId) ?? pairingSecrets.set(deliveryId, mintPairingSecret()).get(deliveryId)!,
     approvedAt: 1,
     approvedBy: 'burrow-user',
     label,
@@ -82,19 +87,25 @@ function aclRecord(deliveryId: string, label: string): BurrowAclRecord {
  */
 function fakeSeal(): AlertPushDeps['seal'] {
   let n = 0;
-  return async (clientStaticPublicKey) => {
+  return async ({ clientStaticPublicKey }) => {
     n += 1;
     return { v: 1, salt: id32(`salt${n}`), ct: `${clientStaticPublicKey}${n}` };
   };
 }
 
 /** The real construction, standing in for `BurrowRuntime.sealPushForClient`. */
-const realSeal: AlertPushDeps['seal'] = (clientStaticPublicKey, plaintext) =>
+const realSeal: AlertPushDeps['seal'] = async (record, plaintext) =>
   sealPush({
     burrowStaticPrivateKey: burrowStatic.privateKey,
-    clientStaticPublicKey: fromBase64Url(clientStaticPublicKey),
+    clientStaticPublicKey: fromBase64Url(record.clientStaticPublicKey),
+    pushKey: await pushKeyOf(record),
     plaintext,
   });
+
+/** A record's push subkey, as both its Burrow and its phone derive it. */
+async function pushKeyOf(record: BurrowAclRecord) {
+  return (await pairingSubkeys(record.pairingSecret, record.burrowId, record.clientStaticPublicKey)).push;
+}
 
 /** Requests made of the Relay, in order. */
 let requests: Array<{ url: string; init?: RequestInit }>;
@@ -350,6 +361,7 @@ describe('sealed push', () => {
     const opened = await openPush({
       clientStaticPrivateKey: clientStatics.get(PHONE)!.privateKey,
       burrowStaticPublicKey: burrowStatic.publicKey,
+      pushKey: await pushKeyOf(records[0]!),
       sealed: phone!.sealed,
     });
     expect(JSON.parse(utf8Decode(opened!))).toEqual({
@@ -364,6 +376,7 @@ describe('sealed push', () => {
       await openPush({
         clientStaticPrivateKey: clientStatics.get(TABLET)!.privateKey,
         burrowStaticPublicKey: burrowStatic.publicKey,
+        pushKey: await pushKeyOf(records[1]!),
         sealed: phone!.sealed,
       }),
     ).toBeNull();
@@ -371,6 +384,7 @@ describe('sealed push', () => {
       await openPush({
         clientStaticPrivateKey: clientStatics.get(PHONE)!.privateKey,
         burrowStaticPublicKey: burrowStatic.publicKey,
+        pushKey: await pushKeyOf(records[0]!),
         sealed: tablet!.sealed,
       }),
     ).toBeNull();
@@ -406,10 +420,10 @@ describe('sealed push', () => {
     // A corrupt record must cost that phone its notification, not every phone
     // its notification.
     records = [aclRecord(PHONE, BROWSER), aclRecord(TABLET, HOME_SCREEN)];
-    const seal: AlertPushDeps['seal'] = (clientStaticPublicKey, plaintext) =>
-      clientStaticPublicKey === records[0]!.clientStaticPublicKey
+    const seal: AlertPushDeps['seal'] = (record, plaintext) =>
+      record.clientStaticPublicKey === records[0]!.clientStaticPublicKey
         ? Promise.resolve(null)
-        : realSeal(clientStaticPublicKey, plaintext);
+        : realSeal(record, plaintext);
 
     const summary = await sendPush(deps({ seal }), 'pty-1', 'build finished');
 
@@ -418,7 +432,7 @@ describe('sealed push', () => {
   });
 
   it('reaches nobody, loudly, when no recipient would seal', async () => {
-    // `sealPushForClient` answers null for a Client static that will not seal;
+    // `sealPushForClient` answers null for a record that will not seal;
     // a send that silently reported success would read as "delivered".
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const summary = await sendPush(deps({ seal: async () => null }), 'pty-1', 'build');

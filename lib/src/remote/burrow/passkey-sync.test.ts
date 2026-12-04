@@ -35,6 +35,7 @@ function record(passkeyCredentialId: string, seed = passkeyCredentialId, passkey
     passkeyPublicKeyHash,
     clientStaticPublicKey: `static-${seed}`,
     deliveryId: `delivery-${seed}`,
+    pairingSecret: 'A'.repeat(43),
     approvedAt: 1,
     approvedBy: 'burrow-user',
     label: 'Phone',

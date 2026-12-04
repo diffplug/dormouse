@@ -60,6 +60,7 @@ import {
   e2eFramesFor,
   flushUntil,
   openConnectionSession,
+  pairingSecretFor,
   openDirectPath,
   openPairingSession,
   pairThroughSocket,
@@ -229,6 +230,7 @@ describe('BurrowRuntime bounds', () => {
       clientId,
       connectionId,
       clientStatic,
+      pairingSecret: pairingSecretFor(burrow.activeRecords, clientStatic),
       burrowStaticPublicKey: enrollment.noiseStaticPublicKey!,
     });
     const binding: PresenceBinding = {
@@ -259,7 +261,7 @@ describe('BurrowRuntime bounds', () => {
   ): Promise<{ session: NoiseTransportSession; clientStatic: NoiseKeyPair; connectionId: string }> {
     const paired = clientStatic ?? (await pairClient(clientId));
     const { session, connectionId, outcome } = await connectClient(clientId, paired);
-    expect(outcome).toEqual({ ok: true, burrowLabel: 'Ned’s laptop', acceptsHybrid: true });
+    expect(outcome).toEqual({ ok: true, burrowLabel: 'Ned’s laptop' });
     return { session, clientStatic: paired, connectionId };
   }
 
@@ -603,6 +605,7 @@ describe('BurrowRuntime bounds', () => {
       clientId: 'c1-third',
       connectionId,
       clientStatic: first.clientStatic,
+      pairingSecret: pairingSecretFor(burrow.activeRecords, first.clientStatic),
       burrowStaticPublicKey: enrollment.noiseStaticPublicKey!,
     });
     await settle();
@@ -657,7 +660,7 @@ describe('BurrowRuntime bounds', () => {
 
     // A third authorized identity arriving under c2's relay-chosen key.
     const { outcome } = await connectClient('c2', third);
-    expect(outcome).toEqual({ ok: true, burrowLabel: 'Ned’s laptop', acceptsHybrid: true });
+    expect(outcome).toEqual({ ok: true, burrowLabel: 'Ned’s laptop' });
     expect(sessions[1]!.disposed, 'c2 held one session, and now holds this one').toBe(true);
     expect(sessions[0]!.disposed, 'nobody else was touched').toBe(false);
     expect(burrow.establishedSessionCount).toBe(2);
@@ -806,6 +809,7 @@ describe('BurrowRuntime bounds', () => {
       clientId: 'k1',
       connectionId,
       clientStatic,
+      pairingSecret: pairingSecretFor(burrow.activeRecords, clientStatic),
       burrowStaticPublicKey: enrollment.noiseStaticPublicKey!,
     });
     expect(burrow.trackedClientCount).toBe(2);

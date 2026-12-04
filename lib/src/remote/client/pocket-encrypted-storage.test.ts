@@ -1,7 +1,7 @@
 import { webcrypto } from 'node:crypto';
 import { IDBFactory, IDBObjectStore } from 'fake-indexeddb';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { fromBase64Url, generateNoiseKeyPair, sealPush, toBase64Url, utf8Encode } from 'remote-lib-common';
+import { fromBase64Url, generateNoiseKeyPair, pairingSubkeys, sealPush, toBase64Url, utf8Encode } from 'remote-lib-common';
 import {
   indexedDbKnownBurrowStore, promisifyRequest, requirePocketKeyStorage, withPocketStore,
   invalidatePocketKeyStorage,
@@ -250,9 +250,13 @@ it('pairs, reconnects after fresh module load, and decrypts worker push with the
 
     const burrowKey = await crypto.subtle.importKey('pkcs8',
       new Uint8Array(fromBase64Url(harness.noiseStatic.privateKeyPkcs8)), 'X25519', false, ['deriveBits']);
+    expect(record.pairingKeys?.push.extractable).toBe(false);
+    const { publicKeyRaw } = record.clientStaticKeyPair;
+    const secret = harness.savedAcl.find((acl) => acl.clientStaticPublicKey === publicKeyRaw)!.pairingSecret;
     const sealed = await sealPush({
       burrowStaticPrivateKey: burrowKey,
-      clientStaticPublicKey: fromBase64Url(record.clientStaticKeyPair.publicKeyRaw),
+      clientStaticPublicKey: fromBase64Url(publicKeyRaw),
+      pushKey: (await pairingSubkeys(secret, harness.burrowId, publicKeyRaw)).push,
       plaintext: utf8Encode(JSON.stringify({ title: 'Saved key works', body: 'Worker decrypted', tag: 'test' })),
     });
     const listeners = new Map<string, any>();
@@ -271,6 +275,7 @@ it('pairs, reconnects after fresh module load, and decrypts worker push with the
     expect(showNotification).toHaveBeenCalledWith('Saved key works', expect.objectContaining({ body: 'Worker decrypted' }));
     await freshStore.put({ ...record, authorization: { state: 'pairing-required' } });
     expect((await rawRecord(harness.burrowId)).clientStaticKeyPair.privateKey.format).toBe('aes-gcm-x25519-v1');
+    expect((await rawRecord(harness.burrowId)).pairingKeys?.push).toMatchObject({ format: 'aes-gcm-hkdf-v1' });
     expect((await freshStore.listSummaries())[0]!.authorization.state).toBe('pairing-required');
     await freshStore.delete(harness.burrowId);
     expect(await freshStore.listSummaries()).toEqual([]);
