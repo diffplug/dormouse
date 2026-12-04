@@ -724,6 +724,42 @@ describe("billing", () => {
     expect(container.querySelector<HTMLAnchorElement>('form[aria-label="Founders row"] a')!.href).toBe("https://dormouse.sh/hosted/");
   });
 
+  it("keeps a click on a box's label right after editing the initials", async () => {
+    history.replaceState(null, "", "/billing");
+    vi.mocked(api.getSession).mockResolvedValue(login());
+    vi.mocked(api.getBilling).mockResolvedValue({ ...FOUNDING, founder: { offered: true, name: "M", picture: false, useInitials: false } });
+    vi.mocked(api.leaveFounders).mockResolvedValue(undefined);
+    await mount(null);
+    const field = container.querySelector<HTMLInputElement>("#founder-initials")!;
+    field.focus();
+    await input("founder-initials", "AL");
+    // A label isn't focusable: unless its mousedown is cancelled, the field blurs with no relatedTarget.
+    const label = container.querySelector("#founder-shown")!.closest("label")!;
+    await act(async () => {
+      const kept = !label.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+      if (!kept) field.dispatchEvent(new FocusEvent("focusout", { bubbles: true, relatedTarget: null }));
+      label.click();
+    });
+    expect(api.joinFounders).not.toHaveBeenCalled();
+    expect(api.leaveFounders).toHaveBeenCalled();
+  });
+
+  it("saves initials left through a box the founder then moves past", async () => {
+    history.replaceState(null, "", "/billing");
+    vi.mocked(api.getSession).mockResolvedValue(login());
+    vi.mocked(api.getBilling).mockResolvedValue({ ...FOUNDING, founder: { offered: true, name: "M", picture: false, useInitials: false } });
+    vi.mocked(api.joinFounders).mockImplementation(async (name, useInitials) => ({ ...FOUNDING, founder: { offered: true, name, picture: false, useInitials } }));
+    await mount(null);
+    await input("founder-initials", "AL");
+    const box = container.querySelector<HTMLInputElement>("#founder-shown")!;
+    await act(async () => {
+      container.querySelector("#founder-initials")!.dispatchEvent(new FocusEvent("focusout", { bubbles: true, relatedTarget: box }));
+    });
+    expect(api.joinFounders).not.toHaveBeenCalled();
+    await act(async () => box.dispatchEvent(new FocusEvent("focusout", { bubbles: true, relatedTarget: null })));
+    expect(api.joinFounders).toHaveBeenCalledWith("AL", false);
+  });
+
   it("offers the name's initials, not the stored placeholder, to a picture founder who asks for initials", async () => {
     history.replaceState(null, "", "/billing");
     vi.mocked(api.getSession).mockResolvedValue(login());

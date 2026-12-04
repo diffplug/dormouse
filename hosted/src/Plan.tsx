@@ -1,5 +1,5 @@
 import { SparkleIcon, UserIcon } from "@phosphor-icons/react";
-import { useEffect, useState, type FocusEvent, type FormEvent, type ReactNode } from "react";
+import { useEffect, useState, type FocusEvent, type FormEvent, type MouseEvent, type ReactNode } from "react";
 import { CARD_BASE_CLASS, CARD_CLASS, CARD_MUTED_TEXT_CLASS, LINK_CLASS } from "dormouse-lib/site/docs-tokens";
 import { FOUNDER_INITIALS_MAX, TERMS_VERSION, initialsOf, isFounderInitials, termsArchiveUrl } from "../server/policy-constants";
 import { truncateText } from "dormouse-lib/lib/osc-sanitize";
@@ -53,7 +53,7 @@ export const ChoosePlan = () => (
  * shown may always leave. The row draws the account's profile picture, or
  * initials when it has none or the founder asks for them; the initials
  * start from the account's name. Each change saves as it is made: a tick, or
- * the initials once they leave the field.
+ * typed initials once focus leaves the card (a tick carries them too).
  */
 export function FoundersOptIn({
   billing,
@@ -115,9 +115,16 @@ export function FoundersOptIn({
     event.preventDefault();
     save(shown, useInitials);
   }
-  function blur(event: FocusEvent<HTMLInputElement>) {
-    // A tick from the field saves for itself; saving the initials first would race it.
-    if (!["founder-shown", "founder-use-initials"].includes(event.relatedTarget?.id ?? "")) save(shown, useInitials);
+  function blur(event: FocusEvent<HTMLFormElement>) {
+    // Typed initials save once focus leaves the card, so a box tabbed to
+    // first can still carry them in its own tick. Without the field there are none.
+    if (shown && drawsInitials && !event.currentTarget.contains(event.relatedTarget)) save(shown, useInitials);
+  }
+  function keepFieldFocus(event: MouseEvent) {
+    // A press on a box or its label would blur the field with no relatedTarget
+    // (labels aren't focusable; Safari doesn't focus a clicked box), and that
+    // save would refuse the tick that follows. Keep focus; the tick saves both.
+    if ((event.target as Element).ownerDocument.activeElement?.id === "founder-initials") event.preventDefault();
   }
   if (!offered)
     return (
@@ -129,7 +136,7 @@ export function FoundersOptIn({
       </div>
     );
   return (
-    <form className={`${CARD_BASE_CLASS} founding-glow mt-6`} onSubmit={submit} aria-label="Founders row">
+    <form className={`${CARD_BASE_CLASS} founding-glow mt-6`} onSubmit={submit} onBlur={blur} aria-label="Founders row">
       <h3 className="flex items-center gap-2 font-display text-xl leading-tight">
         {shownAs === null ? "Take your seat in the founders row" : "You're in the founders row"}
         <SparkleIcon size={20} weight="fill" aria-hidden="true" className="founding-twinkle shrink-0 text-[var(--color-caramel)]" />
@@ -147,6 +154,7 @@ export function FoundersOptIn({
       </p>
       <RowPreview initials={typed} shown={shown} drawsInitials={drawsInitials} />
       <label
+        onMouseDown={keepFieldFocus}
         className={`mt-5 flex cursor-pointer items-start gap-3 rounded-lg border p-3 transition-colors ${
           shown
             ? "border-[var(--color-caramel)] bg-[var(--color-caramel)]/[0.12]"
@@ -171,7 +179,7 @@ export function FoundersOptIn({
         </span>
       </label>
       {shown && picture && (
-        <label className="mt-4 flex cursor-pointer items-start gap-3 pl-3">
+        <label onMouseDown={keepFieldFocus} className="mt-4 flex cursor-pointer items-start gap-3 pl-3">
           <input
             id="founder-use-initials"
             type="checkbox"
@@ -196,7 +204,6 @@ export function FoundersOptIn({
             disabled={!!busy}
             // Code points, not `maxLength`'s UTF-16 units, so an emoji counts as one.
             onChange={(event) => setInitials(truncateText(event.target.value, FOUNDER_INITIALS_MAX))}
-            onBlur={blur}
           />
           {!valid && <p className={`mt-2 ${CARD_MUTED_TEXT_CLASS}`}>Use 1 to 3 characters.</p>}
         </>
