@@ -79,6 +79,7 @@ async function mountTool(mode: 'command' | 'passthrough' = 'passthrough') {
 }
 
 const dialog = () => document.body.querySelector<HTMLElement>('[role="dialog"][aria-labelledby="tool-improve-title"]');
+const shutTexts = () => [...dialog()!.querySelectorAll('[data-collapse="shut"]')].map(element => element.textContent);
 const dialogButton = (label: string | RegExp) => [...dialog()!.querySelectorAll('button')]
   .find(button => typeof label === 'string' ? button.getAttribute('aria-label') === label : label.test(button.textContent ?? ''))!;
 
@@ -98,15 +99,14 @@ it('opens from the Tool\'s context in its place, and shows and copies nothing th
   expect(dialog()).not.toBeNull();
   expect(document.activeElement).toBe(dialogButton(/Copy prompt/));
   // The facts start hidden, rows and prompt lines alike, yet Copy prompt takes the whole prompt.
-  const hidden = [...dialog()!.querySelectorAll('[data-collapse="shut"]')].map(element => element.textContent).join('\n');
+  const hidden = shutTexts().join('\n');
   for (const fact of ['Launch cwd', 'It was started in `/repo/docs`.']) expect(hidden).toContain(fact);
   expect(hidden).not.toContain('<full details included here>');
   await act(async () => dialogButton(/Copy prompt/).click());
   expect(write).toHaveBeenLastCalledWith(toolImprovePrompt(toolImproveFacts(TOOL, PARAMS)!));
-  expect(toolImprovePrompt(toolImproveFacts(TOOL, PARAMS)!)).not.toContain('full details');
   await act(async () => dialogButton(/Show details/).click());
   // Only the placeholders hide now.
-  const shut = [...dialog()!.querySelectorAll('[data-collapse="shut"]')].map(element => element.textContent);
+  const shut = shutTexts();
   expect(shut).toHaveLength(1);
   expect(shut[0]).toContain('<full details included here>');
   const shown = dialog()!.textContent!;

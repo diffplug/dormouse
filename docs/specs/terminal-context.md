@@ -53,7 +53,7 @@ Source of truth: `TerminalContextView` in `lib/src/components/wall/TerminalConte
 
 **Never put Tool-emitted or page-supplied text in a Tool's improve modal or the prompt it copies** (announced serve path or name, page title or URL, terminal output, title candidates, the reported directory), since the user hands the prompt to an agent with their authority. They carry only the entry's name and kind, the Surface id, the host lookup's declaring file, and, only where a `dor` caller launched the Tool, its command, target, directory, and arguments (`docs/specs/dor-tool.md` → Persistence and hosts).
 
-**Must make Open terminal at source a plain terminal in the declaring file's directory**, split beside the Tool and selected, with nothing typed into it; a Tool without that file offers none. **Never close the improve modal but by its close button or Escape**, so its prompt stays to copy; the new terminal takes focus once it closes.
+**Must make the improve modal's terminal action open a plain terminal in the declaring file's directory**, split beside the Tool and selected, with nothing typed into it, and leave the modal open so its prompt stays to copy; a Tool without that file offers none.
 
 Source of truth: `TerminalContext` in `lib/src/components/wall/TerminalContext.tsx`; `TerminalContextView` in `lib/src/components/wall/TerminalContextView.tsx`; `ToolPanel` in `lib/src/components/wall/ToolPanel.tsx`; `ToolImproveModalHost` in `lib/src/components/wall/ToolImproveModal.tsx`; `toolImprovePrompt` in `lib/src/components/wall/tool-improve-prompt.ts`. Tests: `lib/src/components/wall/TerminalContext.test.tsx`, `lib/src/components/wall/ToolImproveModal.test.tsx`, `lib/src/components/Wall.test.tsx`.
 

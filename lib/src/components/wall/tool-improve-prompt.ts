@@ -68,7 +68,7 @@ function code(text: string): string {
  *  Copy always takes every line, and never a placeholder. */
 export interface ToolImprovePromptLine { text: string; detail?: true; placeholder?: string }
 
-const line = (text: string, placeholder?: string): ToolImprovePromptLine => ({ text, ...(placeholder ? { placeholder } : {}) });
+const line = (text: string, placeholder?: string): ToolImprovePromptLine => ({ text, placeholder });
 const detail = (text: string): ToolImprovePromptLine => ({ text, detail: true });
 
 function launchLines(launch: ToolLaunchFacts | undefined): ToolImprovePromptLine[] {
@@ -147,7 +147,7 @@ function reproduceLines(facts: ToolImproveFacts): ToolImprovePromptLine[] {
 export function toolImprovePromptLines(facts: ToolImproveFacts, approach: ToolImproveApproach = 'modify'): ToolImprovePromptLine[] {
   const fact = factLines(facts, approach);
   return [
-    line(SKILL, fact.some(({ detail }) => detail) ? '<full details included here>' : undefined), line(''), ...fact,
+    line(SKILL, '<full details included here>'), line(''), ...fact,
     // A facts paragraph of details alone hides whole, its blank line with it.
     ...(approach === 'reproduce' ? [fact.every(({ detail }) => detail) ? detail('') : line(''), ...reproduceLines(facts)] : []),
     line(''), line('What I want changed:'), line(''),

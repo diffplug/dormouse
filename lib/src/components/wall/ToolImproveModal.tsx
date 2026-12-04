@@ -9,7 +9,7 @@ import { Fragment, useEffect, useId, useRef, useState, useSyncExternalStore, typ
 import { CaretDownIcon, CaretRightIcon, CheckIcon, CopyIcon, TerminalIcon } from '@phosphor-icons/react';
 import { clsx } from 'clsx';
 import { printableExact } from 'dor/commands/terminal-text';
-import { MODAL_OVERLAY_INSET, modalActionButton, ModalCloseButton, ModalFrame, modalReviewBlock, OVERLAY_MAX_HEIGHT } from '../design';
+import { MODAL_OVERLAY_INSET, modalActionButton, ModalCloseButton, ModalFrame, modalReviewBlock, OVERLAY_MAX_HEIGHT, SUBTLE_ACTION_INTERACTION_CLASS } from '../design';
 import { messageOf } from '../../lib/errors';
 import { writeTextOrThrow } from '../../lib/clipboard-write';
 import { getPlatform } from '../../lib/platform';
@@ -17,7 +17,7 @@ import { formatFullPath } from '../../lib/terminal-state';
 import type { LathWallEngine } from './lath-wall-engine';
 import { useDialogKeyboardOwner } from './wall-context';
 import { ActionFace, ContextCopyAction } from './TerminalContextView';
-import { toolImproveFacts, toolImprovePromptLines, type ToolImproveApproach, type ToolImproveFacts, type ToolImprovePromptLine } from './tool-improve-prompt';
+import { toolImproveFacts, toolImprovePrompt, toolImprovePromptLines, type ToolImproveApproach, type ToolImproveFacts, type ToolImprovePromptLine } from './tool-improve-prompt';
 
 const COPY_ICON = <CopyIcon size={12} />;
 const COPY_CHECK = <CheckIcon size={12} weight="bold" />;
@@ -65,18 +65,6 @@ function Collapse({ open, id, inline, children }: { open: boolean; id?: string; 
   </Outer>;
 }
 
-/** Runs of consecutive lines that are all details, or all not. */
-function promptRuns(lines: ToolImprovePromptLine[]): { detail: boolean; lines: ToolImprovePromptLine[] }[] {
-  const runs: { detail: boolean; lines: ToolImprovePromptLine[] }[] = [];
-  for (const line of lines) {
-    const detail = line.detail ?? false;
-    const last = runs[runs.length - 1];
-    if (last?.detail === detail) last.lines.push(line);
-    else runs.push({ detail, lines: [line] });
-  }
-  return runs;
-}
-
 /** Stands in for hidden text; never part of the prompt, so never selected with it. */
 function Placeholder({ children }: { children: string }) {
   return <span className="select-none italic text-muted">{children}</span>;
@@ -87,13 +75,12 @@ const PromptLine = ({ children }: { children: ReactNode }) => <span className="b
 /** The prompt as shown: with the details hidden, its detail lines are gone and the lines
  *  leading them end in their placeholders. Copy prompt takes the text whole. */
 function PromptView({ lines, details }: { lines: ToolImprovePromptLine[]; details: boolean }) {
-  return promptRuns(lines).map((run, index) => {
-    if (run.detail) return <Collapse key={index} inline open={details}>{run.lines.map(({ text }, at) => <PromptLine key={at}>{text}</PromptLine>)}</Collapse>;
-    return <Fragment key={index}>{run.lines.map(({ text, placeholder }, at) => placeholder === undefined ? <PromptLine key={at}>{text}</PromptLine> : <Fragment key={at}>
-      <Collapse inline open={details}><PromptLine>{text}</PromptLine></Collapse>
-      <Collapse inline open={!details}><PromptLine>{text}<Placeholder>{` ${placeholder}`}</Placeholder></PromptLine></Collapse>
-    </Fragment>)}</Fragment>;
-  });
+  return lines.map(({ text, detail, placeholder }, at) => detail ? <Collapse key={at} inline open={details}><PromptLine>{text}</PromptLine></Collapse>
+    : placeholder === undefined ? <PromptLine key={at}>{text}</PromptLine>
+      : <Fragment key={at}>
+        <Collapse inline open={details}><PromptLine>{text}</PromptLine></Collapse>
+        <Collapse inline open={!details}><PromptLine>{text}<Placeholder>{` ${placeholder}`}</Placeholder></PromptLine></Collapse>
+      </Fragment>);
 }
 
 const FACTS_GRID = 'grid min-w-0 grid-cols-[minmax(0,1fr)] @[26rem]:grid-cols-[7.5rem_minmax(0,1fr)] @[26rem]:gap-x-3';
@@ -102,11 +89,10 @@ function Label({ children }: { children: ReactNode }) {
   return <dt className="text-muted @[26rem]:leading-6">{children}</dt>;
 }
 
-/** A value line, any action of its own, and its unlabeled copy action. */
-function Copyable({ children, action, label, onCopy }: { children: ReactNode; action?: ReactNode; label: string; onCopy: () => Promise<boolean> }) {
+/** A value line and its unlabeled copy action. */
+function Copyable({ children, label, onCopy }: { children: ReactNode; label: string; onCopy: () => Promise<boolean> }) {
   return <div className="flex min-h-6 min-w-0 items-center gap-1">
     <div className="min-w-0 flex-1">{children}</div>
-    {action}
     <ContextCopyAction label={label} confirmation={COPY_CHECK} onCopy={onCopy}>{COPY_ICON}</ContextCopyAction>
   </div>;
 }
@@ -174,7 +160,7 @@ export function ToolImproveModal({ facts, home, onCopy, onOpenTerminal, onClose 
     catch (e) { setError(messageOf(e)); return false; }
   };
   const lines = toolImprovePromptLines(facts, approach);
-  const prompt = lines.map(({ text }) => text).join('\n');
+  const prompt = toolImprovePrompt(facts, approach);
   const name = facts.kind === 'anonymous' ? undefined : facts.name;
   const origin = facts.kind === 'project' || facts.kind === 'user' ? facts.origin : undefined;
   const { launch } = facts;
@@ -186,8 +172,8 @@ export function ToolImproveModal({ facts, home, onCopy, onOpenTerminal, onClose 
       <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
         <h2 id="tool-improve-title" className="whitespace-nowrap text-sm font-semibold leading-5">Improve this Tool</h2>
         <button type="button" aria-expanded={details} aria-controls={detailsId} onClick={() => setDetails(shown => !shown)}
-          className="-my-0.5 flex shrink-0 items-center gap-1 whitespace-nowrap rounded px-1 py-0.5 text-muted hover:bg-current/10 hover:text-foreground focus-visible:outline focus-visible:outline-focus-ring">
-          {details ? <CaretDownIcon size={12} /> : <CaretRightIcon size={12} />}{details ? 'Hide details' : 'Show details'}
+          className={`-my-0.5 flex shrink-0 items-center gap-1 whitespace-nowrap rounded px-1 py-0.5 text-muted hover:text-foreground ${SUBTLE_ACTION_INTERACTION_CLASS}`}>
+          {details ? <><CaretDownIcon size={12} />Hide details</> : <><CaretRightIcon size={12} />Show details</>}
         </button>
       </div>
       <ModalCloseButton onClick={onClose} />

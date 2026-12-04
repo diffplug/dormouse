@@ -63,26 +63,29 @@ const meta = {
     // Only the placeholders hide now.
     for (const shut of dialog.querySelectorAll('[data-collapse="shut"]')) await expect(shut).toHaveTextContent('included here>');
     // Let the tween finish before the layout checks and the snapshot.
-    await new Promise(resolve => setTimeout(resolve, 300));
+    await Promise.all(dialog.getAnimations({ subtree: true }).map(animation => animation.finished));
     expectNoSpill(dialog);
   },
 } satisfies Meta<typeof Improve>;
 export default meta;
 type Story = StoryObj<typeof meta>;
 
+const getDialog = () => within(document.body).getByRole('dialog', { name: 'Improve this Tool' });
+/** The prompt's text in its open or its shut collapses. */
+const promptIn = (dialog: HTMLElement, state: 'open' | 'shut') => [...within(dialog).getByLabelText('Prompt to copy').querySelectorAll(`[data-collapse="${state}"]`)]
+  .map(element => element.textContent).join('\n');
+
 /** Opens with the prompt's button focused and the facts hidden, in the rows and in the prompt. */
 async function expectOpenedCollapsed() {
-  const dialog = within(document.body).getByRole('dialog', { name: 'Improve this Tool' });
+  const dialog = getDialog();
   await expect(within(dialog).getByRole('radio', { checked: true })).toBeInTheDocument();
   await expect(within(dialog).getByRole('button', { name: /Copy prompt/ })).toHaveFocus();
   const toggle = within(dialog).getByRole('button', { name: 'Show details' });
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');
   await expect(document.getElementById(toggle.getAttribute('aria-controls')!)).toHaveAttribute('aria-hidden', 'true');
-  const prompt = within(dialog).getByLabelText('Prompt to copy');
-  const shown = (state: string) => [...prompt.querySelectorAll(`[data-collapse="${state}"]`)].map(element => element.textContent).join('\n');
-  await expect(shown('shut')).toContain('It was started in');
+  await expect(promptIn(dialog, 'shut')).toContain('It was started in');
   // The first paragraph ends in the placeholder for the hidden lines.
-  await expect(shown('open')).toContain('reading the output. <full details included here>');
+  await expect(promptIn(dialog, 'open')).toContain('reading the output. <full details included here>');
   return dialog;
 }
 
@@ -115,12 +118,10 @@ export const NarrowWindow: Story = { args: { fixture: 'onFile', width: 320 } };
 export const ReproduceElsewhere: Story = {
   args: { fixture: 'onFile' },
   play: async () => {
-    const dialog = within(document.body).getByRole('dialog', { name: 'Improve this Tool' });
+    const dialog = getDialog();
     await userEvent.click(within(dialog).getByRole('radio', { checked: false }));
     // The steps are the second thing hidden with the details.
-    const prompt = within(dialog).getByLabelText('Prompt to copy');
-    const shown = (state: string) => [...prompt.querySelectorAll(`[data-collapse="${state}"]`)].map(element => element.textContent).join('\n');
-    await expect(shown('shut')).toContain('1. Start the copy with `dor tool --fresh');
-    await expect(shown('open')).toContain('as it is: <full details to reproduce in a new surface>');
+    await expect(promptIn(dialog, 'shut')).toContain('1. Start the copy with `dor tool --fresh');
+    await expect(promptIn(dialog, 'open')).toContain('as it is: <full details to reproduce in a new surface>');
   },
 };
