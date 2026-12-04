@@ -33,12 +33,12 @@ export const ACCOUNT = { session: SESSION, computers: COMPUTERS, passkeys: PASSK
 /** Billing open, no plan held, the first founding cohort on sale. */
 export const NO_PLAN: BillingSummary = {
   plan: null, price: null, active: false, until: null, renews: false, entitled: false, suspended: false,
-  founding: { cohort: 0, seatsLeft: 63 }, foundingLapsed: false, founder: { offered: false, name: null }, consent: null, withdrawal: null, withdrawn: null,
+  founding: { cohort: 0, seatsLeft: 63 }, foundingLapsed: false, founder: { offered: false, name: null, picture: false, useInitials: false }, consent: null, withdrawal: null, withdrawn: null,
 };
 /** A founding plan bought today, renewing next year. */
 export const FOUNDING: BillingSummary = {
   ...NO_PLAN, plan: "founding", price: 50, active: true, until: "2027-10-21T12:00:00Z", renews: true, entitled: true,
-  founder: { offered: true, name: null },
+  founder: { offered: true, name: null, picture: true, useInitials: false },
   consent: { termsVersion: TERMS_VERSION, consentedAt: "2026-10-21T12:00:00Z" },
 };
 /** The founding plan, bought in the EEA or UK a week ago: withdrawable online. */

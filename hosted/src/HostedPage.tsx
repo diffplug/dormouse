@@ -56,7 +56,8 @@ export interface HostedPageProps {
   confirmed?: boolean;
   purchase?: (plan: Plan, price: number, ref?: HostedRef) => void;
   manageBilling?: () => void;
-  saveFounder?: (shown: boolean, name: string) => void;
+  joinFounder?: (name: string, useInitials: boolean) => void;
+  leaveFounder?: () => void;
   /** Leaves checkout or billing for the account page. */
   leaveBilling?: () => void;
   /** Withdraws from the contract a subscription names. */
@@ -113,7 +114,7 @@ const LAST_USED = <span className={`text-xs ${MUTED_TEXT_CLASS}`}>Last used</spa
 
 export function HostedPage({
   view = "account", section, billing = null, checkoutPlan = null, choosePlan = idle, confirmed = false,
-  purchase = idle, manageBilling = idle, saveFounder = idle, leaveBilling = idle, withdraw = idle,
+  purchase = idle, manageBilling = idle, joinFounder = idle, leaveFounder = idle, leaveBilling = idle, withdraw = idle,
   closeAccount = async () => {},
   session, enabled, accounts, hostedVoice, turnOffDialog, computers, passkeys,
   enrolling, noPlan, loading, busy, error, notice, email, code, enterCode,
@@ -129,7 +130,7 @@ export function HostedPage({
   const [buying, setBuying] = useState<Plan | null>(null);
   const summary = billing !== null && billing !== "closed" ? billing : null;
   const founders = summary && (
-    <FoundersOptIn billing={summary} defaultName={session?.user.name ?? ""} busy={busy} onSave={saveFounder} />
+    <FoundersOptIn billing={summary} defaultName={session?.user.name ?? ""} busy={busy} onJoin={joinFounder} onLeave={leaveFounder} />
   );
   const backToAccount = (
     <button type="button" className={`mt-6 flex ${TEXT_BUTTON_CLASS}`} disabled={!!busy} onClick={leaveBilling}>

@@ -31,7 +31,8 @@ Seats left in the open cohort and the founders row load after hydration from `/a
 
 - **Count seats on the server** from the billing provider behind a cache of at most 60 seconds, never on the client and never stored. **Never show a count for a closed cohort.**
 - **Show a founder only if they opted in, and only while their founding subscription holds**; the box starts unticked and the account can untick it. Every other founder counts toward the `+N` that ends the row, as does everyone past the row's cap.
-- **Must serve avatars from this origin, never the OAuth provider**, so loading the page tells no provider about the reader. The client draws an initial for any avatar that is not a same-origin path after URL normalization, or that fails to load.
+- **Never show a founder's name**: only their picture, or their initials (at most 3 characters) when they have none or choose them.
+- **Must serve avatars from this origin, never the OAuth provider**, so loading the page tells no provider about the reader. The client draws the initials for any avatar that is not a same-origin path after URL normalization, or that fails to load.
 - **The page prerenders without the endpoint**: an unreachable endpoint, a non-2xx, or a malformed field drops only that field, never an error. **A cohort closing raises the price at the next deploy**, and **never show seats unless the answer's `cohort` equals the prerendered `FOUNDING_COHORTS_CLOSED`**, so a stale deploy shows none.
 
 ### Published prices
