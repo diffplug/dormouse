@@ -15,8 +15,6 @@ import type { PersistedAlertState } from './session-types';
 export interface ToolReapRecord {
   /** The state the run's `dehydrate` kept on its way out, as JSON; null for none. */
   state: string | null;
-  /** The directory the reaped run started in. */
-  cwd: string | null;
   /** The Session's alert, which the host drops with the PTY and reseeds at the spawn. */
   alert: PersistedAlertState | null;
 }

@@ -48,10 +48,16 @@ async function probeCwds(
 
 /** The Surfaces whose cwd a save probes: every non-browser pane and Door. */
 export function cwdSurfaceIds(panes: SavePaneInput[], doors: PersistedDoor[]): string[] {
-  const browser = new Map<string, boolean>();
-  for (const pane of panes) browser.set(pane.id, pane.surfaceType === 'browser');
-  for (const door of doors) browser.set(door.id, door.component === 'browser');
-  return [...browser].filter(([, isBrowser]) => !isBrowser).map(([id]) => id);
+  const probed = new Map<string, boolean>();
+  for (const pane of panes) probed.set(pane.id, pane.surfaceType !== 'browser' && toolLaunchCwd(pane.surfaceType, pane.params) === undefined);
+  for (const door of doors) probed.set(door.id, door.component !== 'browser' && toolLaunchCwd(door.component, door.params) === undefined);
+  return [...probed].filter(([, probe]) => probe).map(([id]) => id);
+}
+
+/** A Tool restarts where the host launched it, never where its terminal last
+ *  reported or wandered to: that directory is where its command runs. */
+function toolLaunchCwd(kind: string | undefined, params: Record<string, unknown> | undefined): string | undefined {
+  return kind === 'tool' && typeof params?.cwd === 'string' ? params.cwd : undefined;
 }
 
 /**
@@ -124,13 +130,14 @@ export function assemblePersistedSession(
     }
 
     const liveAlert = getLivePersistedAlertState(pane.id);
+    const launchCwd = toolLaunchCwd(pane.surfaceType, pane.params);
     const terminalPane: PersistedPane = {
       id: pane.id,
       title: pane.title,
       // The probe answers nothing on Windows; the shell's own report then does.
       // A save that skipped the probe keeps the previous record first: without
       // shell integration the report is only the spawn directory.
-      cwd: (cwds ? cwds[pane.id] ?? getInheritableCwd(pane.id) ?? previousPane?.cwd
+      cwd: launchCwd ?? (cwds ? cwds[pane.id] ?? getInheritableCwd(pane.id) ?? previousPane?.cwd
         : previousPane?.cwd ?? getInheritableCwd(pane.id)) ?? null,
       untouched: isUntouched(pane.id),
       alert: liveAlert ?? previousPane?.alert ?? null,

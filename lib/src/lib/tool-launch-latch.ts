@@ -3,9 +3,9 @@ import { isReportedCommandLine } from './osc-sanitize';
 import type { TerminalProtocolEvent } from './terminal-protocol';
 
 /**
- * Which OSC 367 opens and save offers the PTY owner admits
- * (`docs/specs/dor-tool.md` -> OSC 367): only those made during the run the
- * host itself launched there. Dormouse arms it as it types a command line into
+ * Which OSC 367 opens, save offers, and safe-to-stop declarations the PTY owner
+ * admits (`docs/specs/dor-tool.md` -> OSC 367): only those made during the run
+ * the host itself launched there. Dormouse arms it as it types a command line into
  * the PTY (`WritePtyOptions.launch`); the next command start is that run if the
  * shell reports the same line, and any start ends the launch. The run lasts
  * until the next start, finish, or prompt.
@@ -33,15 +33,17 @@ export class ToolLaunchLatch {
     this.#running = false;
   }
 
-  /** `events` without the `open` requests the launched run did not make,
-   *  folding its boundaries in stream order. */
+  /** `events` without the `open` requests the launched run did not make, and
+   *  any other announcement's `dehydrate` false, folding its boundaries in
+   *  stream order. */
   admit(events: readonly TerminalProtocolEvent[]): TerminalProtocolEvent[] {
-    return events.filter((event) => {
-      if (event.kind === 'toolOpen') return this.#running;
-      if (event.kind === 'toolAnnounce' && this.#running) {
-        this.#saveEndpoint = announcedSaveEndpoint(this.#saveEndpoint, event.announce);
+    return events.flatMap((event): TerminalProtocolEvent[] => {
+      if (event.kind === 'toolOpen') return this.#running ? [event] : [];
+      if (event.kind === 'toolAnnounce') {
+        if (this.#running) this.#saveEndpoint = announcedSaveEndpoint(this.#saveEndpoint, event.announce);
+        else if (event.announce.dehydrate) return [{ ...event, announce: { ...event.announce, dehydrate: false } }];
       }
-      if (event.kind !== 'semantic') return true;
+      if (event.kind !== 'semantic') return [event];
       switch (event.event.type) {
         case 'commandLine':
           this.#line = event.event.commandLine;
@@ -61,7 +63,7 @@ export class ToolLaunchLatch {
           this.#line = null;
           break;
       }
-      return true;
+      return [event];
     });
   }
 }

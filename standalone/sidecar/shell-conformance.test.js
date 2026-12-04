@@ -25,6 +25,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
+const { randomBytes } = require('node:crypto');
 const nodePty = require('node-pty');
 const { create, detectAvailableShells, WSL_CLI_ENV } = require('./pty-core');
 
@@ -229,6 +230,8 @@ const knownUnintegrated = (row) => knownFor(row, (entry) => entry.unintegrated)?
 const NODE = process.execPath;
 const ENV_DUMP = path.join(SCRATCH, 'env-dump.js');
 fs.writeFileSync(ENV_DUMP, "require('node:fs').writeFileSync(process.argv[2], JSON.stringify(process.env));\n");
+const FORGE = path.join(SCRATCH, 'forge.js');
+fs.writeFileSync(FORGE, "process.stdout.write('\\x1b]633;E;forged\\x07\\x1b]633;C\\x07\\x1b]633;D;0\\x07\\x1b]133;A\\x07\\x1b]133;C\\x07');\n");
 const CHILD = path.join(SCRATCH, 'child.js');
 fs.writeFileSync(CHILD, "console.log('CHILD=' + process.pid); setInterval(() => {}, 1 << 30);\n");
 
@@ -347,6 +350,8 @@ function openPane(t, row, located, { home = freshHome(row), cwd = home, env = {}
   // while the line is still being edited.
   const cursor = { row: 1, col: 1, wrap: false };
   let trackedTo = 0;
+  // Issued per spawn, as both hosts do, to the shell and the owner's parse.
+  const shellNonce = randomBytes(24).toString('base64url');
   const mgr = create((event, data) => {
     if (event === 'data' && data.id === id) {
       chunkFrom = pane.raw.length;
@@ -367,6 +372,7 @@ function openPane(t, row, located, { home = freshHome(row), cwd = home, env = {}
     notify();
   }, ptyModule);
   const stream = createProcessedPtyStream({
+    shellNonce,
     // The owner answers color queries from the theme.
     colorProvider: (target) => (target === 'background' ? '#000000' : '#ffffff'),
     localHost: os.hostname(),
@@ -484,8 +490,10 @@ function openPane(t, row, located, { home = freshHome(row), cwd = home, env = {}
       .then(() => pane.acks.at(-1).at - started);
   };
   pane.hasPty = () => mgr.hasPty(id);
+  pane.signed = () => stream.signedNonce === shellNonce;
+  pane.shellNonce = shellNonce;
 
-  const spawnOptions = { cwd, shell: located.path, args: located.args, cols: COLS, rows: ROWS };
+  const spawnOptions = { cwd, shell: located.path, args: located.args, cols: COLS, rows: ROWS, shellNonce };
   // HOME is where POSIX shells, fish and pwsh look for the user's files; Git
   // Bash reads it too. Windows PowerShell and WSL do not (see the profile case).
   spawnOptions.env = !WIN || row.msys ? { HOME: home, ...env } : env;
@@ -756,6 +764,30 @@ shellCase('prompt and command boundaries arrive in order', (row) => row.integrat
       assert.equal(pane.state.activity.kind, promptEnds ? 'editing' : 'prompt');
     });
   }
+}, { reads: true });
+
+// ── 4b. The shell signs its boundaries ────────────────────────────────────
+// Dormouse's own scripts sign every boundary with the spawn's nonce, so one a
+// program prints moves nothing, and the nonce never reaches that program.
+// Dotfiles commonly export PS1, which then rides into every program's environment.
+const EXPORTED_PS1 = {
+  zsh: { '.zshrc': "export PS1='%# '\n" },
+  bash: { '.bash_profile': "export PS1='\\$ '\n" },
+  'git-bash': { '.bash_profile': "export PS1='\\$ '\n" },
+};
+
+shellCase('a program\'s printed boundaries move nothing', (row) => row.integrated && row.family !== 'fish', async (t, row, located) => {
+  const pane = openPane(t, row, located, { home: freshHome(row, EXPORTED_PS1[row.name]) });
+  // Each prompt is counted at its B, which strict parsing keeps only signed.
+  const events = await pane.run(nodeCommand(row, [FORGE]), 'forged boundaries');
+  assert.ok(pane.signed(), `${row.name}: the shell signed no boundary`);
+  const kinds = events.map((event) => event.type);
+  assert.equal(kinds.filter((kind) => kind === 'commandStart').length, 1, `${row.name}: ${kinds}`);
+  assert.ok(!events.some((event) => event.type === 'commandLine' && event.commandLine === 'forged'), `${row.name}: a printed command line was read`);
+  if (row.wsl) return;
+  const env = await pane.env();
+  const leaked = Object.keys(env).filter((key) => env[key].includes(pane.shellNonce));
+  assert.deepEqual(leaked, [], `${row.name}: the nonce reached a program`);
 }, { reads: true });
 
 // ── 5. A graceful stop ends the shell, and the child it runs ──────────────

@@ -42,10 +42,12 @@ export function learnReplayLocalHost(
  * and responses are dropped: the host's own parse already fed its alerts and
  * answered (`docs/specs/terminal-escapes.md` → "Parsing location"). It still
  * takes the theme, because a *declined* colour query is not consumed and would
- * reach xterm.js instead, and answering is the owner's alone.
+ * reach xterm.js instead, and answering is the owner's alone. `shellNonce`
+ * comes with a replay whose shell had signed its boundaries, so the replay is
+ * read signed throughout, its window's head included.
  */
-export function parseReplay(id: string, data: string): string {
-  const parsed = new TerminalProtocolParser(themeColorProvider, localHost).process(data);
+export function parseReplay(id: string, data: string, shellNonce?: string): string {
+  const parsed = new TerminalProtocolParser(themeColorProvider, localHost, shellNonce, true).process(data);
   recordToolEvents(id, parsed.events);
   applyTerminalSemanticEvents(id, collectTerminalSemanticEvents(parsed.events));
   return parsed.visibleData;

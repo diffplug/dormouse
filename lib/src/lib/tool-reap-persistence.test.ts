@@ -55,7 +55,7 @@ afterEach(() => {
 describe('saving', () => {
   it('writes the reaped mark while the Tool is reaped, and drops it once it is not', () => {
     const panes = [{ id: 'tool', title: 'Viewer', surfaceType: 'tool' as const, params: toolParams }];
-    markToolReaped('tool', { state: '1', cwd: '/repo', alert: null });
+    markToolReaped('tool', { state: '1', alert: null });
     const saved = assemblePersistedSession(panes, [], undefined, null, null);
     expect(saved.panes[0].tool).toMatchObject({ reaped: true });
     expect(JSON.stringify(saved)).not.toContain('"state"');
@@ -74,7 +74,7 @@ describe('restoring', () => {
     expect(spawned).toEqual(['shell']);
     expect(registry.get('tool')?.exited).toBe(true);
     expect(isToolReaped('tool')).toBe(true);
-    expect(takeToolReap('tool')).toEqual({ state: null, cwd: '/repo', alert: reapedPane.alert });
+    expect(takeToolReap('tool')).toEqual({ state: null, alert: reapedPane.alert });
   });
 
   it('keeps a reaped Tool through a live resume, which would drop a pane with no PTY as stale', () => {

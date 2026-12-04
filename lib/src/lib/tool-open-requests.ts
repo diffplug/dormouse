@@ -12,8 +12,9 @@ const newest = new Map<string, number>();
 /**
  * Act on a Session's OSC 367 `open` requests as `dor open` from that Session,
  * in stream order (`docs/specs/dor-tool.md` -> OSC 367). Called for live output
- * only: replay never re-opens anything. The Tool gets no reply; the request's
- * handler refuses one from anything but the Session's running designated Tool.
+ * only: replay never re-opens anything. The Tool gets no reply. Only the run
+ * the host launched in that PTY gets here (`ToolLaunchLatch`, at the PTY
+ * owner's parse); the request's handler refuses a Session that is not a Tool.
  */
 export function dispatchToolOpens(id: string, events: readonly TerminalProtocolEvent[]): void {
   for (const event of events) if (event.kind === 'toolOpen') dispatchToolOpen(id, event.open);

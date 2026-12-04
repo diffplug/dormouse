@@ -364,8 +364,8 @@ export class BrowserSidecarAdapter implements PlatformAdapter {
     } else if (event === "pty:marked") {
       for (const handler of this.markedHandlers) handler(data as PtyMarkedDetail);
     } else if (event === "pty:replay") {
-      const { id, data: text, requestId } = data as PtyReplayDetail;
-      const visibleData = parseReplay(id, text);
+      const { id, data: text, requestId, shellNonce } = data as PtyReplayDetail & { shellNonce?: string };
+      const visibleData = parseReplay(id, text, shellNonce);
       for (const handler of this.replayHandlers) handler({ id, data: visibleData, requestId });
     } else if (event === BURROW_RESULT_EVENT) {
       this.burrowClient.onResult(data as BurrowResult);

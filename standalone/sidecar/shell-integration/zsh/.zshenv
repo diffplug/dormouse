@@ -8,6 +8,16 @@
 # at the end of .zshrc (see that file for the handoff and why .zlogin then loads
 # straight from the user's directory).
 
+# The host's nonce for this shell, which signs every boundary but `P`
+# (docs/specs/terminal-state.md -> "Shell-integration injection"). Held in a
+# shell variable, out of the environment every command inherits; anything but
+# the host's base64url is dropped, since it lands in PS1.
+case ${DORMOUSE_SHELL_NONCE-} in
+  ''|*[!A-Za-z0-9_-]*) __dormouse_633_sig= ;;
+  *) __dormouse_633_sig=";$DORMOUSE_SHELL_NONCE" ;;
+esac
+builtin unset DORMOUSE_SHELL_NONCE
+
 # Remember our own directory so we can re-pin after sourcing user files that may
 # themselves reassign ZDOTDIR.
 DORMOUSE_ZDOTDIR=${ZDOTDIR:-$HOME}

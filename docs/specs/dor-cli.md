@@ -131,6 +131,8 @@ One extension host can hold multiple Dormouse webviews, so the request carries `
 
 **Must cancel `ensure`'s polling when the client disconnects**: before an interrupted command returns to its prompt it prevents the relaunch; during initial integration detection it closes the temporary Surface (`lib/src/components/Wall.test.tsx`).
 
+**`ensure --restart` must refuse, interrupting nothing, when the matched Surface's process directory differs from `--cwd`**: the command line and directory it matched on are the shell's reports. The host compares the two canonically (the `runsIn` terminal context operation), since the process directory is physical and `--cwd` may pass through a link. Where the host cannot read a process directory (Windows), the reports alone decide (`docs/specs/security.md` -> "What is not defended").
+
 **Must exclude Surfaces with a Wall closure in progress from reuse.**
 
 Source of truth: `standalone/sidecar/dor-control-server.js`, `dor/src/control-client.ts`, `lib/src/lib/platform/dor-control-dispatch.ts`.

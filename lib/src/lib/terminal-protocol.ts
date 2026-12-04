@@ -172,12 +172,31 @@ export class TerminalProtocolParser {
    *  reports is on that host. */
   private remoteHost: string | undefined;
 
+  /** Set once a shell-integration boundary carried {@link shellNonce}. */
+  private signed: boolean;
+
   /**
    * `colorProvider`: resolves OSC 10/11/12 queries; absent lets xterm.js handle
    * the sequence. `localHost`: this machine's hostname, when known, so an OSC 7
-   * naming it is local.
+   * naming it is local. `shellNonce`: the token this PTY generation's integrated
+   * shell signs its `OSC 633` boundaries and command lines with
+   * (`docs/specs/terminal-state.md` -> "Shell-integration injection"); once one
+   * carries it, or from the start when `signed`, an unsigned `OSC 133` or
+   * `OSC 633` boundary or command line is ignored.
    */
-  constructor(private readonly colorProvider?: TerminalColorProvider, private readonly localHost?: string) {}
+  constructor(
+    private readonly colorProvider?: TerminalColorProvider,
+    private readonly localHost?: string,
+    private readonly shellNonce?: string,
+    signed = false,
+  ) {
+    this.signed = signed && shellNonce !== undefined;
+  }
+
+  /** The nonce, once this shell has signed a boundary with it. */
+  get signedNonce(): string | undefined {
+    return this.signed ? this.shellNonce : undefined;
+  }
 
   /**
    * Whether a string control is streaming through to xterm.js right now, so a
@@ -350,8 +369,8 @@ export class TerminalProtocolParser {
     }
     if (content === '7' || content.startsWith('7;')) return parseOsc7(content, this.localHost);
     if (content === '9' || content.startsWith('9;')) return this.parseOsc9(content);
-    if (content === '133' || content.startsWith('133;')) return parseOsc133(content);
-    if (content === '633' || content.startsWith('633;')) return parseOsc633(content);
+    if (content === '133' || content.startsWith('133;')) return this.signed ? [] : parseOsc133(content);
+    if (content === '633' || content.startsWith('633;')) return this.parseSignedOsc633(content);
     if (content === '1337' || content.startsWith('1337;')) return this.parseOsc1337(content);
     if (content === '0' || content.startsWith('0;')) return parseOscTitle(content, 'osc0');
     if (content === '2' || content.startsWith('2;')) return parseOscTitle(content, 'osc2');
@@ -386,6 +405,21 @@ export class TerminalProtocolParser {
     const target: TerminalColorTarget = code === '10' ? 'foreground' : code === '11' ? 'background' : 'cursor';
     const data = formatOscColorResponse(code, this.colorProvider(target));
     return data ? [{ kind: 'response', data }] : null;
+  }
+
+  /**
+   * An `OSC 633` whose boundary or command line ends in this shell's nonce,
+   * read without it; once the shell has signed one, any unsigned one is
+   * ignored. `P;Cwd=` carries no nonce, its semicolons being path characters.
+   */
+  private parseSignedOsc633(content: string): TerminalProtocolEvent[] {
+    if (this.shellNonce === undefined || content.startsWith('633;P;')) return parseOsc633(content);
+    const cut = content.lastIndexOf(';');
+    if (cut > '633;'.length && content.slice(cut + 1) === this.shellNonce) {
+      this.signed = true;
+      return parseOsc633(content.slice(0, cut));
+    }
+    return this.signed ? [] : parseOsc633(content);
   }
 
   private parseOsc9(content: string): TerminalProtocolEvent[] {

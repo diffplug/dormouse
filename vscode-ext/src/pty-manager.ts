@@ -25,6 +25,8 @@ export interface PtySpawnOptions {
   args?: string[];
   /** This generation's `OSC7577_TOKEN`, from `ProgramResume.spawned`. */
   resumeToken?: string;
+  /** The nonce this generation's integrated shell signs its boundaries with. */
+  shellNonce?: string;
 }
 
 // The pty host forwards the dor wire payloads verbatim over IPC.
@@ -427,6 +429,7 @@ export function spawn(id: string, options?: PtySpawnOptions): void {
     env: dorEnv,
     aux: options?.aux,
     resumeToken: options?.resumeToken,
+    shellNonce: options?.shellNonce,
   });
 }
 

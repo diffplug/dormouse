@@ -236,12 +236,17 @@ function withoutInternalDormouseEnv(env) {
   // launchers set ELECTRON_RUN_AS_NODE themselves.
   delete next.ELECTRON_RUN_AS_NODE;
   delete next.ELECTRON_NO_ATTACH_CONSOLE;
+  // A launching terminal's nonce signs for that terminal; each spawn gets its host's own.
+  delete next.DORMOUSE_SHELL_NONCE;
   return next;
 }
 
 // Every Program Resume token a host may issue: `RESUME_TOKEN_RE` in
 // lib/src/host/program-resume.ts, mirrored because this file loads no lib code.
 const RESUME_TOKEN_RE = /^[A-Za-z0-9_-]{22,64}$/;
+// Every shell nonce a host may issue. The scripts write it into a prompt
+// string, where only these characters are inert.
+const SHELL_NONCE_RE = RESUME_TOKEN_RE;
 
 // Win32 only. The bundled node.exe is patched to the GUI subsystem
 // (docs/specs/standalone.md -> "Windows node subsystem"), and a GUI-subsystem
@@ -378,16 +383,21 @@ function hostDirectory(dir, { platform, shell }) {
 //        referenced via its `/mnt/...` path) when the user's login shell is bash,
 //        and otherwise execs their login shell unchanged — so non-bash users keep
 //        their shell. bash is the only WSL shell we integrate for now.
-function applyShellIntegration(shell, env, shellArgs, integrationDir, runtime = {}) {
+function applyShellIntegration(shell, env, shellArgs, integrationDir, runtime = {}, shellNonce) {
   const fsModule = runtime.fsModule || fs;
   const platformPath = (runtime.platform || process.platform) === 'win32' ? path.win32 : path.posix;
   const stem = shellStem(shell);
+  // The host's token for this spawn, which only an integrated shell reads:
+  // its scripts sign every command boundary with it
+  // (docs/specs/terminal-state.md -> "Shell-integration injection").
+  const nonce = typeof shellNonce === 'string' && SHELL_NONCE_RE.test(shellNonce) ? shellNonce : null;
+  const signing = nonce ? { ...env, DORMOUSE_SHELL_NONCE: nonce } : env;
 
   if (stem === 'zsh') {
     const zshDir = platformPath.join(integrationDir, 'zsh');
     if (fileExists(platformPath.join(zshDir, '.zshrc'), fsModule)) {
       return {
-        env: { ...env, ZDOTDIR: zshDir, USER_ZDOTDIR: env.ZDOTDIR || env.HOME || '' },
+        env: { ...signing, ZDOTDIR: zshDir, USER_ZDOTDIR: env.ZDOTDIR || env.HOME || '' },
         shellArgs,
       };
     }
@@ -396,7 +406,7 @@ function applyShellIntegration(shell, env, shellArgs, integrationDir, runtime = 
   if (stem === 'bash' && bashArgsAreInjectable(shellArgs)) {
     const script = platformPath.join(integrationDir, 'bash', 'shellIntegration.bash');
     if (fileExists(script, fsModule)) {
-      return { env, shellArgs: ['--init-file', script] };
+      return { env: signing, shellArgs: ['--init-file', script] };
     }
   }
 
@@ -404,7 +414,7 @@ function applyShellIntegration(shell, env, shellArgs, integrationDir, runtime = 
     const script = platformPath.join(integrationDir, 'pwsh', 'shellIntegration.ps1');
     if (fileExists(script, fsModule)) {
       const integratedArgs = powerShellIntegratedArgs(shellArgs, script);
-      if (integratedArgs) return { env, shellArgs: integratedArgs };
+      if (integratedArgs) return { env: signing, shellArgs: integratedArgs };
     }
   }
 
@@ -423,14 +433,17 @@ function applyShellIntegration(shell, env, shellArgs, integrationDir, runtime = 
       // detection — the safe default, since bash is near-universal on WSL); and
       // falls back to the login shell only when bash is absent (e.g. Alpine). The
       // init-file path is single-quoted for sh so spaces ("Program Files") survive,
-      // with each `'` (a user name may hold one) written as `'\''`.
+      // with each `'` (a user name may hold one) written as `'\''`. The
+      // environment stops at wsl.exe, so the nonce rides the detector, to bash
+      // alone; it is base64url, which needs no quoting.
       // One sh statement per line for readability; joined into a single -c string.
       const quotedMount = `'${mount.replace(/'/g, "'\\''")}'`;
+      const signBash = nonce ? `export DORMOUSE_SHELL_NONCE=${nonce}; ` : '';
       const detector = [
         'u=$(whoami 2>/dev/null);',
         'login=$(grep "^$u:" /etc/passwd 2>/dev/null | cut -d: -f7);',
         'if command -v bash >/dev/null 2>&1; then',
-        `case "$login" in *zsh|*fish) exec "$login" -l;; *) exec bash --init-file ${quotedMount} -i;; esac; fi;`,
+        `case "$login" in *zsh|*fish) exec "$login" -l;; *) ${signBash}exec bash --init-file ${quotedMount} -i;; esac; fi;`,
         'exec "${login:-/bin/sh}" -l',
       ].join(' ');
       return { env, shellArgs: [...shellArgs, '-e', 'sh', '-c', detector] };
@@ -516,8 +529,14 @@ function resolveSpawnConfig(options, runtime = {}) {
   // The host's token for this spawn alone; the filter above drops any other.
   if (typeof options?.resumeToken === 'string' && RESUME_TOKEN_RE.test(options.resumeToken)) childEnv.OSC7577_TOKEN = options.resumeToken;
   // Every Windows pane, including PowerShell/cmd that later run wsl.
-  if (platform === 'win32') withWslCliEnv(childEnv);
-  const integrated = applyShellIntegration(shell, childEnv, shellArgs, integrationDir, runtime);
+  if (platform === 'win32') {
+    withWslCliEnv(childEnv);
+    // cmd.exe, and CreateProcess for a name without a path, otherwise look in
+    // the working directory before PATH: a command Dormouse types, such as an
+    // agent's resume, must not run a program planted there.
+    childEnv.NoDefaultCurrentDirectoryInExePath = '1';
+  }
+  const integrated = applyShellIntegration(shell, childEnv, shellArgs, integrationDir, runtime, options?.shellNonce);
 
   return {
     cols,
@@ -1627,10 +1646,11 @@ function isProcessAlive(pid) {
 // after the call: on Windows a paused PTY must be read for input to arrive,
 // and the host's flow control decides when.
 //
-// `canonicalDirectory(path)` validates a directory to open, injected for the
-// same reason: `canonicalLocalDirectory` in `lib/src/host/local-directory.ts`,
-// which `main.js` takes from `git-info.cjs` and VS Code's `pty-host.js`
-// bundles. The default opens nothing.
+// `canonicalDirectory(path)` validates a directory to open and canonicalizes
+// both sides of a `runsIn` compare, injected for the same reason:
+// `canonicalLocalDirectory` in `lib/src/host/local-directory.ts`, which
+// `main.js` takes from `git-info.cjs` and VS Code's `pty-host.js` bundles.
+// The default opens nothing.
 module.exports.create = function create(send, ptyModule, { platform = process.platform, replay = false, sliceSince = null, onAux = () => {}, canonicalDirectory = async () => null, resolveBinary = () => undefined, readLocale = platform === 'darwin' ? readAppleLocale : async () => null, scanPorts = createPortScanner((roots, count) => getOpenPortsForPids(roots, { budgetCount: count })), processAlive = isProcessAlive, onInputWritten = () => {} } = {}) {
   if (!ptyModule || typeof ptyModule.spawn !== 'function') {
     throw new TypeError('create() requires a node-pty compatible module');
@@ -2158,6 +2178,15 @@ module.exports.create = function create(send, ptyModule, { platform = process.pl
         result.busy = !p ? false
           : await shellHasWork(p.pid, ptyShells.get(request.id))
             || (platform !== 'win32' && !!p.process && shellBasename(p.process) !== shellBasename(ptyShells.get(request.id)));
+      } else if (request.op === 'runsIn') {
+        // The process directory is physical and `path` may pass through a
+        // link, so both are compared canonical. Null where none is readable.
+        result.runsIn = null;
+        const actual = p ? (await getCwdsForPids([p.pid])).get(p.pid) : undefined;
+        if (actual && typeof request.path === 'string') {
+          const [ran, named] = await Promise.all([canonicalDirectory(actual), canonicalDirectory(request.path)]);
+          result.runsIn = (ran ?? actual) === (named ?? request.path);
+        }
       } else if (request.op === 'promote') {
         if (request.restore) {
           if (!sessions.has(request.id) || !validAuxOwner(request.id, request.restore)) throw new Error('Invalid aux terminal owner');

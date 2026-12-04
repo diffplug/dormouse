@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { commitToolHistory, linkOpenNeedsConfirmation, toolHistory } from './tool-navigation';
+import { commitToolHistory, linkOpenNeedsConfirmation, toolHistory, trustedOpenStands } from './tool-navigation';
 import { directoryOf } from '../../lib/tool-open-requests';
 
 const location = (target: string, state?: string) => ({ target, cwd: '/repo', handler: 'builtin:file', scope: 'builtin' as const, ...(state ? { state } : {}) });
@@ -42,5 +42,21 @@ describe('which document links wait for confirmation', () => {
     }
     expect(linkOpenNeedsConfirmation('builtin', 'code', '/x/page.html')).toBe(false);
     expect(linkOpenNeedsConfirmation('builtin', 'folder', '/x/site.html')).toBe(false);
+  });
+});
+
+describe('which trusted opens stand', () => {
+  it('only a file inside the folder the Tool shows, on either host platform', () => {
+    expect(trustedOpenStands('/repo/docs', '/repo/docs/page.html')).toBe(true);
+    expect(trustedOpenStands('/repo/docs/', '/repo/docs/sub/page.html')).toBe(true);
+    expect(trustedOpenStands('C:\\repo\\docs', 'C:\\repo\\docs\\page.html')).toBe(true);
+    // A sibling sharing the name's prefix, the folder itself, and anywhere else.
+    expect(trustedOpenStands('/repo/docs', '/repo/docs-other/page.html')).toBe(false);
+    expect(trustedOpenStands('/repo/docs', '/repo/docs')).toBe(false);
+    expect(trustedOpenStands('/repo/docs', '/elsewhere/page.html')).toBe(false);
+    // A Tool showing a file, or nothing, has no list to pick from; nor does a root.
+    expect(trustedOpenStands('/repo/a.md', '/elsewhere/page.html')).toBe(false);
+    expect(trustedOpenStands(undefined, '/repo/page.html')).toBe(false);
+    expect(trustedOpenStands('/', '/page.html')).toBe(false);
   });
 });

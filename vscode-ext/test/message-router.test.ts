@@ -74,6 +74,8 @@ const ptys = vi.hoisted(() => ({
   sendInput: vi.fn<(...args: unknown[]) => Promise<void>>(),
   cancelSendInput: vi.fn(),
   buffered: new Map<string, { alive: boolean }>(),
+  /** The options each PTY was last spawned with. */
+  spawned: new Map<string, Record<string, unknown> | undefined>(),
   /** What the pty host retains for each PTY. */
   scrollback: new Map<string, string>(),
   /** `'write'`, `'kill <id>'` and `'resize <id>'`, in the order they happened. */
@@ -92,7 +94,10 @@ vi.mock('../src/pty-manager', async (importOriginal) => ({
     ptys.callbacks = callbacks;
     return () => {};
   },
-  spawn: (id: string) => { ptys.buffered.set(id, { alive: true }); },
+  spawn: (id: string, options?: Record<string, unknown>) => {
+    ptys.buffered.set(id, { alive: true });
+    ptys.spawned.set(id, options);
+  },
   getBufferedPtys: () => new Map(ptys.buffered),
   getScrollback: (id: string) => ptys.scrollback.get(id) ?? null,
   ptyIds: () => ptys.buffered.keys(),
@@ -877,6 +882,26 @@ describe('an editor panel re-initializing', () => {
       panel.send({ type: 'dormouse:init' });
       expect(panel.posted.filter((message) => message.type === 'pty:list')).toEqual([{ type: 'pty:list', ptys: [] }]);
       expect(panel.posted.filter((message) => message.type === 'pty:replay')).toEqual([]);
+    } finally {
+      panelRouter.dispose();
+    }
+  });
+
+  it('replays a PTY whose shell signed its boundaries with that spawn\'s nonce, which no webview option names', () => {
+    const panel = fakeWebview();
+    const panelRouter = router.attachRouter(panel.channel, { killOnDispose: true });
+    try {
+      panel.send({ type: 'dormouse:init' });
+      panel.send({ type: 'pty:spawn', id: 'signed-pty', options: { cwd: '/repo', shellNonce: 'from_the-webview-options' } as never });
+      const nonce = ptys.spawned.get('signed-pty')?.shellNonce as string;
+      expect(nonce).toMatch(/^[A-Za-z0-9_-]{32}$/);
+      ptys.scrollback.set('signed-pty', 'history');
+      ptys.callbacks!.onData('signed-pty', `\x1b]633;A;${nonce}\x07`);
+      panel.posted.length = 0;
+
+      panel.send({ type: 'dormouse:init' });
+      expect(panel.posted.filter((message) => message.type === 'pty:replay'))
+        .toEqual([{ type: 'pty:replay', id: 'signed-pty', data: 'history', shellNonce: nonce }]);
     } finally {
       panelRouter.dispose();
     }

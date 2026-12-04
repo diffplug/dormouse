@@ -1029,13 +1029,12 @@ describe('an OSC 367 open', () => {
       expect(toolControl.mock.calls.map(([request]) => request)).toEqual([{ op: 'open', target: '/elsewhere/page.html', cwd: '/repo', tool: undefined }]);
     });
 
-    it.each([true, false])('opens a current open (trusted: %s) in another pane through document navigation, leaving the Tool as it was', async trusted => {
+    // Showing no folder, it has no list the user could have picked from.
+    it.each([true, false])('opens a current open (trusted: %s) in another pane through document navigation, after the script question, leaving the Tool as it was', async trusted => {
       const toolControl = await mountBoard();
       await send('/elsewhere/page.html', 'self', trusted);
-      if (!trusted) {
-        await waitUntil(() => getExternalLinkConfirmationSnapshot()?.uri === '/elsewhere/page.html');
-        act(() => dialogButton('Open file').click());
-      }
+      await waitUntil(() => getExternalLinkConfirmationSnapshot()?.uri === '/elsewhere/page.html');
+      act(() => dialogButton('Open file').click());
       expect(await createdSlot()).toMatchObject({ toolTarget: '/elsewhere/page.html' });
       expect(getExternalLinkConfirmationSnapshot()).toBeNull();
       expect(toolControl.mock.calls.map(([request]) => request)).toEqual([{ op: 'open', target: '/elsewhere/page.html', cwd: '/repo', tool: undefined }]);
@@ -1056,6 +1055,15 @@ describe('an OSC 367 open', () => {
     await emit('folder', open('/repo/docs/page.html', false));
     expect(await createdSlot()).toMatchObject({ toolTarget: '/repo/docs/page.html' });
     expect(getExternalLinkConfirmationSnapshot()).toBeNull();
+  });
+
+  it('asks before a trusted pick outside the folder it shows, which its page never listed', async () => {
+    installHost();
+    await mountWall([{ id: 'folder', params: folder }]);
+    shell('surface:a', null);
+    shell('folder', folder.command);
+    await emit('folder', open('/elsewhere/page.html', false));
+    await waitUntil(() => getExternalLinkConfirmationSnapshot()?.uri === '/elsewhere/page.html');
   });
 
   it('carries a preview\'s fragment to the run of the slot it creates', async () => {
@@ -1698,11 +1706,12 @@ describe('a document link to a page that runs its own script', () => {
     await untilTarget('/elsewhere/page.html');
   });
 
-  it('navigates a trusted open in place without the question', async () => {
+  it('asks for a trusted open too, from a Tool that shows a file rather than a folder to pick from', async () => {
     await mountSlot();
     await follow('/elsewhere/page.html', true);
+    await waitUntil(() => getExternalLinkConfirmationSnapshot()?.uri === '/elsewhere/page.html');
+    act(() => dialogButton('Open file').click());
     await untilTarget('/elsewhere/page.html');
-    expect(getExternalLinkConfirmationSnapshot()).toBeNull();
   });
 
   it('opens an inert target on the click alone, and asks again on Forward to the page', async () => {

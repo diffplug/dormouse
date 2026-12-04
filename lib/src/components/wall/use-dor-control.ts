@@ -80,7 +80,7 @@ import { validToolFragment } from '@dor-tools/api/osc';
 import { confirmToolEditorsClose } from '../../lib/tool-editor';
 import { confirmLinkOpen } from '../../lib/external-link-confirmation';
 import { directoryOf } from '../../lib/tool-open-requests';
-import { commitToolHistory, linkOpenNeedsConfirmation, toolHistory, toolLocation, toolNavigationPending } from './tool-navigation';
+import { commitToolHistory, linkOpenNeedsConfirmation, toolHistory, toolLocation, toolNavigationPending, trustedOpenStands } from './tool-navigation';
 
 import { listenerUrlsByPort } from './port-url';
 import { becomeToolMeta, dorDirectionForEdge, toolLeafMeta, type LathWallEngine } from './lath-wall-engine';
@@ -159,8 +159,9 @@ export type DorControlRequest = Omit<DorControlRequestPayload, 'params'> & {
    *  may make and whose failure shows in the preview slot. Never set by a
    *  control-socket request. */
   oscOpen?: true;
-  /** An `oscOpen` the Tool marked `trusted`: the user picked this exact file in
-   *  its page, so no script question. Never set by a control-socket request. */
+  /** An `oscOpen` the Tool marked `trusted`, which spares the script question
+   *  only for a file in the folder it shows (`trustedOpenStands`). Never set by
+   *  a control-socket request. */
   oscTrusted?: true;
   /** A click on a terminal link, which asks before a page that runs its own
    *  script. Never set by a control-socket request. */
@@ -1194,6 +1195,10 @@ export function useDorControl({
 
     if (detail.method === SURFACE_CONTROL_METHODS.tool) {
       const documentLink = params.link !== undefined || params.history !== undefined;
+      // What a `dor` caller passed is the caller's own. A page, a Tool's
+      // output, or a terminal link chose the others' file, and their directory
+      // is the one a shell reports or the file's own.
+      const linked = documentLink || detail.oscOpen === true || detail.terminalLink === true;
       const sourceId = detail.surfaceId;
       const sourceMeta = sourceId ? lath.getMeta(sourceId) : undefined;
       const sourceParams = sourceMeta?.params;
@@ -1337,6 +1342,7 @@ export function useDorControl({
           const state = getTerminalPaneState(id);
           return {
             verb: opening ? 'open' : 'tool',
+            linked,
             explicitSurface: stringParam(params.surface) !== undefined,
             minimized: booleanParam(params.minimized),
             preview: previewSignal !== null,
@@ -1573,11 +1579,13 @@ export function useDorControl({
         // whatever the output printed, an empty host claiming this machine, so
         // it asks too. Asked of the resolved target, so a symlink and a user's
         // inert handler both answer for what would really open. A Tool's own
-        // preview asks too unless it marked the file the user's own pick, and
-        // that mark spares a document link the question as well.
+        // open asks too unless it marked the file the user's own pick, a mark
+        // that stands only for a file in the folder that Tool shows, and spares
+        // a document link the question as well.
         const leavesDocument = documentLink
           && !(sourceParams!.toolTarget === openTarget && sourceParams!.toolName === toolName && sourceParams!.toolScope === toolScope);
-        const asks = detail.terminalLink || (!detail.oscTrusted && (leavesDocument || (detail.oscOpen && previewSignal !== null)));
+        const trusted = detail.oscTrusted === true && openTarget !== undefined && trustedOpenStands(sourceParams?.toolTarget, openTarget);
+        const asks = detail.terminalLink || (!trusted && (leavesDocument || (detail.oscOpen && !documentLink)));
         if (openTarget !== undefined && asks && !errorViewer
           && linkOpenNeedsConfirmation(toolScope, toolName, openTarget)) {
           // Nothing placed yet: every placement below reads the Wall afresh,
@@ -1590,10 +1598,7 @@ export function useDorControl({
           }
         }
 
-        // What a `dor` caller passed. A page, a Tool's output, or a terminal
-        // link chose the others' file, and their directory is the one a shell
-        // reports or the file's own.
-        const launch = documentLink || detail.oscOpen || detail.terminalLink ? undefined : readToolLaunch({ cwd, args: toolArgs });
+        const launch = linked ? undefined : readToolLaunch({ cwd, args: toolArgs });
         const identity: ToolIdentityParams = {
           command,
           ...(typeof toolRun === 'string' ? {} : { toolArgv: [...toolRun] }),
@@ -2009,6 +2014,16 @@ export function useDorControl({
         // A launch still on its way starts fresh already; only a running command restarts.
         const restart = booleanParam(params.restart) && surfaceRunsCommand(getTerminalPaneState(existingId), command, cwd);
         if (restart) {
+          // The directory a shell reports is its output's to claim, so the
+          // shell's own, where the host can read it, must agree first. The
+          // host compares canonical paths: the process directory is physical,
+          // and `cwd` may pass through a link.
+          const runsIn = await getPlatform().terminalContext?.({ op: 'runsIn', id: existingId, path: cwd })
+            .then((info) => info.runsIn, () => null);
+          if (runsIn === false) {
+            detail.respond({ ok: false, error: `surface '${existingId}' does not run in ${cwd}` });
+            return;
+          }
           const restarted = await restartSurfaceInPlace(existingId, command, cwd, detail.signal);
           if (!restarted.ok) {
             detail.respond({ ok: false, error: `surface '${existingId}' ${restarted.message}` });

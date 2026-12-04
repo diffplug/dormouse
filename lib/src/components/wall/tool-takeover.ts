@@ -32,6 +32,10 @@ export function isNakedToolInvocation(rawCommandLine: string | null | undefined,
 export interface ToolTakeoverGate {
   /** The `dor` verb the request came from. */
   verb: 'tool' | 'open';
+  /** Whether a terminal link, a Tool's OSC 367 `open`, or a page's document
+   *  link asked for the open, rather than a `dor` typed in the caller: a
+   *  shell's reported line is output's to claim, so only these say who asked. */
+  linked: boolean;
   /** `--from`: an explicit placement, which take-over must not override. */
   explicitSurface: boolean;
   /** `--minimize`: a request for a background Surface, which the caller is not. */
@@ -64,7 +68,7 @@ export interface ToolTakeoverGate {
  * cannot proceed without it.
  */
 function callerTypedTool(gate: ToolTakeoverGate): boolean {
-  return gate.oscDriven && isNakedToolInvocation(gate.rawCommandLine, gate.verb);
+  return !gate.linked && gate.oscDriven && isNakedToolInvocation(gate.rawCommandLine, gate.verb);
 }
 
 /**

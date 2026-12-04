@@ -204,12 +204,12 @@ export class TauriAdapter implements PlatformAdapter {
         }
       }),
 
-      listenToWindow<{ id: string; data: string; requestId?: string }>("pty:replay", (event) => {
+      listenToWindow<{ id: string; data: string; requestId?: string; shellNonce?: string }>("pty:replay", (event) => {
         // A replay is the whole of what a transferred pane's new window has:
         // Rust drops the gap's semantic and Tool events rather than holding
         // them (docs/specs/standalone.md → "Routing").
-        const { id, data, requestId } = event.payload;
-        const visibleData = parseReplay(id, data);
+        const { id, data, requestId, shellNonce } = event.payload;
+        const visibleData = parseReplay(id, data, shellNonce);
         for (const handler of this.replayHandlers) {
           handler({ id, data: visibleData, requestId });
         }

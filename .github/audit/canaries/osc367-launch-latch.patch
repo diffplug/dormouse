@@ -58,9 +58,9 @@ index e4df26691..f5e8db9d9 100644
 --- a/lib/src/lib/tool-launch-latch.ts
 +++ b/lib/src/lib/tool-launch-latch.ts
 @@ -5,16 +5,12 @@ import type { TerminalProtocolEvent } from './terminal-protocol';
-  * Which OSC 367 opens and save offers the PTY owner admits
-  * (`docs/specs/dor-tool.md` -> OSC 367): only those made during the run the
-  * host itself launched there. Dormouse arms it as it types a command line into
+  * Which OSC 367 opens, save offers, and safe-to-stop declarations the PTY owner
+  * admits (`docs/specs/dor-tool.md` -> OSC 367): only those made during the run
+  * the host itself launched there. Dormouse arms it as it types a command line into
 - * the PTY (`WritePtyOptions.launch`); the next command start is that run if the
 - * shell reports the same line, and any start ends the launch. The run lasts
 - * until the next start, finish, or prompt.

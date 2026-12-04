@@ -22,6 +22,7 @@ import { runBrowserRequest } from './agent-browser-host';
 import { createIframeProxyUrl, releaseIframeProxyLease } from './iframe-proxy-host';
 import { toolControl } from './tool-host';
 import { requestToolSave } from '../../lib/src/host/tool-save';
+import { issueHostToken } from '../../lib/src/host/program-resume';
 import { reserveSurfaceIds } from './surface-ids';
 import { maxSurfaceIdNumber } from 'dor/protocol';
 import type { ToolHostRequest } from '../../lib/src/lib/platform/types';
@@ -220,6 +221,8 @@ const alertedPtys = alertedPty(alertManager, ptyManager);
  * location").
  */
 const ownerPtyStreams = new Map<string, OwnerPtyStream>();
+/** Each generation's shell nonce (`TerminalProtocolParser`), issued at its spawn. */
+const shellNonces = new Map<string, string>();
 
 // The extension-host parser has no DOM, so webviews push their resolved terminal
 // theme colors (see VSCodeAdapter.pushThemeColors). Cached here and read lazily
@@ -317,6 +320,7 @@ function getOwnerPtyStream(id: string): OwnerPtyStream {
       alerts: alertManager,
       colorProvider: themeColorProvider,
       localHost: hostname(),
+      shellNonce: shellNonces.get(id),
       onToolEvents: (events) => { for (const listener of toolEventsListeners) listener(id, events); },
       onSemanticEvents: (events) => { for (const listener of semanticEventsListeners) listener(id, events); },
       onClipboardOffer: (text) => { for (const listener of clipboardOfferListeners) listener(id, text); },
@@ -605,8 +609,12 @@ export function attachRouter(
         if (!spawnOptions.cwd) {
           spawnOptions.cwd = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
         }
-        // The host's token, set last so no webview option can name one.
-        ptyManager.spawn(msg.id, { ...spawnOptions, resumeToken: programResume.spawned(msg.id) });
+        // The host's tokens, set last so no webview option can name one: the
+        // resume token, and the nonce its integrated shell signs boundaries
+        // with (docs/specs/terminal-state.md -> "Shell-integration injection").
+        const shellNonce = issueHostToken();
+        shellNonces.set(msg.id, shellNonce);
+        ptyManager.spawn(msg.id, { ...spawnOptions, resumeToken: programResume.spawned(msg.id), shellNonce });
         break;
       }
       case 'pty:cancelInput':
@@ -636,6 +644,7 @@ export function attachRouter(
         alertManager.remove(msg.id);
         programResume.forget(msg.id);
         ownerPtyStreams.delete(msg.id);
+        shellNonces.delete(msg.id);
         ptyManager.kill(msg.id);
         break;
       case 'pty:getCwds':
@@ -859,7 +868,9 @@ export function attachRouter(
           // leave the next adopter only the output since.
           // One per listed PTY, empty or not: the collector finishes on a
           // replay for each, and would otherwise wait out its timeout.
-          post({ type: 'pty:replay', id, data: ptyManager.getScrollback(id) ?? '' } satisfies ExtensionMessage);
+          // Read signed throughout when its shell has signed (`parseReplay`).
+          const shellNonce = ownerPtyStreams.get(id)?.signedNonce;
+          post({ type: 'pty:replay', id, data: ptyManager.getScrollback(id) ?? '', ...(shellNonce ? { shellNonce } : {}) } satisfies ExtensionMessage);
         }
         for (const [id] of reconnectable) {
           const alertState = alertManager.getState(id);
@@ -932,7 +943,10 @@ export function attachRouter(
       if (!killOnDispose) ptyManager.resetOutputFlow([...ownedPtyIds]);
       for (const id of ownedPtyIds) {
         if (!killOnDispose) globalOwnedPtyIds.delete(id);
-        if (killOnDispose) ownerPtyStreams.delete(id);
+        if (killOnDispose) {
+          ownerPtyStreams.delete(id);
+          shellNonces.delete(id);
+        }
       }
       ownedPtyIds.clear();
       messageDisposable.dispose();

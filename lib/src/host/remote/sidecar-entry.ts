@@ -20,7 +20,7 @@ import { bakedRelay } from '../relay-origin';
 import { createManagedVoiceHost, fileManagedVoiceStore } from '../managed-voice-host';
 import type { ToolSaveEndpoint } from '../../lib/tool-save-endpoint';
 import { alertedPty, createOwnerPtyStream, type OwnerPtyStream } from '../owner-pty';
-import type { ProgramResume } from '../program-resume';
+import { issueHostToken, type ProgramResume } from '../program-resume';
 import { createPtyFlowControl, type PtyFlowControl } from '../pty-flow-host';
 import type {
   BurrowSurfaceProvider,
@@ -78,11 +78,13 @@ export interface SidecarSurfaceBridge {
   onNotify(): void;
   /**
    * A `pty-core` event. A `data` event is parsed here and reaches the webview
-   * as the events this emits, so `main.js` must not forward it itself.
+   * as the events this emits, so `main.js` must not forward it itself. A
+   * `replay` gains the shell's nonce when its shell has signed with it.
    */
   onPtyEvent(event: string, data: unknown): void;
-  /** A `pty:spawn` command: the id now names a new PTY generation. */
-  onPtySpawn(id: unknown): void;
+  /** A `pty:spawn` command: the id now names a new PTY generation, whose
+   *  shell signs its boundaries with `shellNonce`. */
+  onPtySpawn(id: unknown, shellNonce: string): void;
   /** A `pty:input` of `typed` the webview marked `launch`: arms that
    *  generation's `ToolLaunchLatch`, before the bytes reach the shell. */
   onPtyLaunch(id: string, typed: string): void;
@@ -174,6 +176,9 @@ export function createSidecarSurfaceBridge(
   const streams = new Map<string, Stream>();
   /** Natural exits outlive their process so a late subscription can replay one. */
   const exits = new Map<string, number>();
+  /** Each id's latest generation's shell nonce (`TerminalProtocolParser`),
+   *  kept past its exit, as `exits` is, so a post-exit flush still reads signed. */
+  const shellNonces = new Map<string, string>();
 
   /** The parse site for one PTY (`createOwnerPtyStream`), its renderer's share
    *  sent to the webview. */
@@ -184,6 +189,7 @@ export function createSidecarSurfaceBridge(
       alerts: options.alerts,
       colorProvider: themeColorProvider,
       localHost: hostname(),
+      shellNonce: shellNonces.get(id),
       onToolEvents: (events) => options.send('terminal:toolEvents', { id, events }),
       onSemanticEvents: (events) => options.send('terminal:semanticEvents', { id, events }),
       onClipboardOffer: (text) => options.send('terminal:clipboardOffer', { id, text }),
@@ -363,6 +369,13 @@ export function createSidecarSurfaceBridge(
         ownerStream(id).parsed.write(chunk);
         return;
       }
+      // Rides the replay `main.js` forwards next, so the webview reads it
+      // signed (`parseReplay`).
+      if (event === 'replay') {
+        const shellNonce = streams.get(id)?.parsed.signedNonce;
+        if (shellNonce) (detail as { shellNonce?: string }).shellNonce = shellNonce;
+        return;
+      }
       if (event !== 'exit') return;
       const reported = (detail as { exitCode?: unknown }).exitCode;
       const exitCode = typeof reported === 'number' ? reported : 0;
@@ -385,11 +398,12 @@ export function createSidecarSurfaceBridge(
       ownerStream(id).parsed.armLaunch(typed);
     },
 
-    onPtySpawn(id) {
+    onPtySpawn(id, shellNonce) {
       // A reused id is a new generation: the parser must not carry the last
       // one's half-read sequence into its first bytes, and the new PTY has not
       // exited whatever the old one did.
       if (typeof id !== 'string') return;
+      shellNonces.set(id, shellNonce);
       const stream = streams.get(id);
       const exitCode = exits.get(id) ?? 0;
       exits.delete(id);
@@ -411,6 +425,7 @@ export function createSidecarSurfaceBridge(
       asks.clear();
       streams.clear();
       exits.clear();
+      shellNonces.clear();
     },
   };
 }
@@ -461,7 +476,8 @@ export interface SidecarHost {
   handleCommand(event: string, data: unknown): boolean;
   /**
    * A `pty-core` event. A `data` event is parsed here and reaches the webview
-   * as the events this emits, so `main.js` must not forward it itself.
+   * as the events this emits, so `main.js` must not forward it itself. A
+   * `replay` gains the shell's nonce when its shell has signed with it.
    */
   onPtyEvent(event: string, data: unknown): void;
   /** Saves what only memory holds that must outlive this process. Never rejects; bound it, since a store can hang. */
@@ -604,10 +620,15 @@ export function createSidecarHost(options: SidecarHostOptions): SidecarHost {
           // The host's token, never one the webview's options name: a fresh one
           // per generation (docs/compatible-agents.md -> "Program resume reports").
           spawnOptions.resumeToken = options.programResume?.spawned(id);
+          // Likewise the host's: the token its integrated shell signs
+          // boundaries with (docs/specs/terminal-state.md -> "Shell-integration
+          // injection").
+          const shellNonce = issueHostToken();
+          spawnOptions.shellNonce = shellNonce;
           // Before the spawn: the id may be a live PTY's, and nothing the new
           // generation emits may land on the old one's parser or alert state.
           // A cold restore's persisted TODO rides the spawn.
-          bridge.onPtySpawn(id);
+          bridge.onPtySpawn(id, shellNonce);
           alertHost.respawn(id, alert);
           // Whatever the id owed belonged to the generation this replaces,
           // which stays live if the spawn fails.
