@@ -2015,10 +2015,13 @@ export function useDorControl({
         const restart = booleanParam(params.restart) && surfaceRunsCommand(getTerminalPaneState(existingId), command, cwd);
         if (restart) {
           // The directory a shell reports is its output's to claim, so the
-          // shell's own, where the host can read it, must agree first.
-          const actual = await getPlatform().getCwd(existingId).catch(() => null);
-          if (actual && !cwdPathsEqual(actual, cwd)) {
-            detail.respond({ ok: false, error: `surface '${existingId}' runs in ${actual}, not ${cwd}` });
+          // shell's own, where the host can read it, must agree first. The
+          // host compares canonical paths: the process directory is physical,
+          // and `cwd` may pass through a link.
+          const runsIn = await getPlatform().terminalContext?.({ op: 'runsIn', id: existingId, path: cwd })
+            .then((info) => info.runsIn, () => null);
+          if (runsIn === false) {
+            detail.respond({ ok: false, error: `surface '${existingId}' does not run in ${cwd}` });
             return;
           }
           const restarted = await restartSurfaceInPlace(existingId, command, cwd, detail.signal);

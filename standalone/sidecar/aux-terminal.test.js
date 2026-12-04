@@ -272,3 +272,28 @@ test('a Windows pane\'s reported directory reaches the host as a Windows path', 
   assert.equal(await openedPath('missing', '/home/me'), '/home/me');
   manager.killAll();
 });
+
+test('runsIn compares the shell process directory canonically, so a directory reached through a link still matches', { skip: process.platform === 'win32' }, async (t) => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dor-runs-in-')));
+  const real = path.join(root, 'real');
+  const link = path.join(root, 'link');
+  const other = path.join(root, 'other');
+  fs.mkdirSync(real);
+  fs.mkdirSync(other);
+  fs.symlinkSync(real, link);
+  const child = require('node:child_process').spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { cwd: link, stdio: 'ignore' });
+  t.after(() => { child.kill(); fs.rmSync(root, { recursive: true, force: true }); });
+  const events = [];
+  const manager = create((event, data) => events.push({ event, data }), {
+    spawn: () => ({ pid: child.pid, write() {}, resize() {}, kill() {}, onData() {}, onExit() {} }),
+  }, { canonicalDirectory: (dir) => fs.promises.realpath(dir).catch(() => null) });
+  manager.spawn('shell');
+  const runsIn = async (dir) => {
+    await manager.context({ op: 'runsIn', id: 'shell', path: dir }, 'runs-in');
+    return events.findLast(e => e.event === 'context').data.runsIn;
+  };
+  assert.equal(await runsIn(link), true);
+  assert.equal(await runsIn(real), true);
+  assert.equal(await runsIn(other), false);
+  assert.equal(await runsIn(path.join(root, 'missing')), false);
+});

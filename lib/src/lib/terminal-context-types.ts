@@ -4,6 +4,8 @@ export type TerminalContextRequest =
   | { op: 'info'; id: string }
   | { op: 'promote'; id: string; restore?: AuxIdentity }
   | { op: 'openDirectory'; id: string; path: string }
+  /** Whether the PTY's shell process runs in `path`, compared by canonical path on the host. */
+  | { op: 'runsIn'; id: string; path: string }
   | { op: 'home' };
 /** Each operation fills only the fields it answers. */
 export interface TerminalContextInfo {
@@ -14,4 +16,6 @@ export interface TerminalContextInfo {
   hostname?: string;
   /** `info`: null means inspection failed; never treat that as idle. */
   busy?: boolean | null;
+  /** `runsIn`: null where the host cannot read the process directory (Windows). */
+  runsIn?: boolean | null;
 }

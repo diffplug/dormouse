@@ -1646,10 +1646,11 @@ function isProcessAlive(pid) {
 // after the call: on Windows a paused PTY must be read for input to arrive,
 // and the host's flow control decides when.
 //
-// `canonicalDirectory(path)` validates a directory to open, injected for the
-// same reason: `canonicalLocalDirectory` in `lib/src/host/local-directory.ts`,
-// which `main.js` takes from `git-info.cjs` and VS Code's `pty-host.js`
-// bundles. The default opens nothing.
+// `canonicalDirectory(path)` validates a directory to open and canonicalizes
+// both sides of a `runsIn` compare, injected for the same reason:
+// `canonicalLocalDirectory` in `lib/src/host/local-directory.ts`, which
+// `main.js` takes from `git-info.cjs` and VS Code's `pty-host.js` bundles.
+// The default opens nothing.
 module.exports.create = function create(send, ptyModule, { platform = process.platform, replay = false, sliceSince = null, onAux = () => {}, canonicalDirectory = async () => null, resolveBinary = () => undefined, readLocale = platform === 'darwin' ? readAppleLocale : async () => null, scanPorts = createPortScanner((roots, count) => getOpenPortsForPids(roots, { budgetCount: count })), processAlive = isProcessAlive, onInputWritten = () => {} } = {}) {
   if (!ptyModule || typeof ptyModule.spawn !== 'function') {
     throw new TypeError('create() requires a node-pty compatible module');
@@ -2177,6 +2178,15 @@ module.exports.create = function create(send, ptyModule, { platform = process.pl
         result.busy = !p ? false
           : await shellHasWork(p.pid, ptyShells.get(request.id))
             || (platform !== 'win32' && !!p.process && shellBasename(p.process) !== shellBasename(ptyShells.get(request.id)));
+      } else if (request.op === 'runsIn') {
+        // The process directory is physical and `path` may pass through a
+        // link, so both are compared canonical. Null where none is readable.
+        result.runsIn = null;
+        const actual = p ? (await getCwdsForPids([p.pid])).get(p.pid) : undefined;
+        if (actual && typeof request.path === 'string') {
+          const [ran, named] = await Promise.all([canonicalDirectory(actual), canonicalDirectory(request.path)]);
+          result.runsIn = (ran ?? actual) === (named ?? request.path);
+        }
       } else if (request.op === 'promote') {
         if (request.restore) {
           if (!sessions.has(request.id) || !validAuxOwner(request.id, request.restore)) throw new Error('Invalid aux terminal owner');

@@ -459,8 +459,49 @@ describe('Wall on the Lath engine', () => {
       }));
     });
     await waitUntil(() => respond.mock.calls.length > 0);
-    expect(respond).toHaveBeenCalledWith({ ok: false, error: "surface 'surface:a' runs in /elsewhere, not /repo" });
+    expect(respond).toHaveBeenCalledWith({ ok: false, error: "surface 'surface:a' does not run in /repo" });
     expect(writeSpy).not.toHaveBeenCalled();
+  });
+
+  it('restarts when the host finds the shell in the reported directory under another spelling, as through a link', async () => {
+    await act(async () => {
+      root.render(<Wall initialPaneIds={['surface:a']} initialMode="command" />);
+    });
+    await flush();
+    const cwd = { path: '/tmp/repo', pathKind: 'posix', isRemote: false, source: 'osc633', updatedAt: 0 } as const;
+    let state: TerminalPaneState = createTerminalPaneState({
+      cwd,
+      currentCommand: {
+        id: 'run-1', rawCommandLine: 'pnpm dev', displayCommand: 'pnpm dev',
+        cwdAtStart: cwd, startedAt: 0, source: 'osc633_E',
+      },
+    });
+    vi.spyOn(terminalRegistry, 'getTerminalPaneState').mockImplementation(() => state);
+    vi.spyOn(terminalRegistry, 'isPaneOscDriven').mockReturnValue(true);
+    // The process directory is physical; the host resolves both to compare.
+    vi.spyOn(fake, 'getCwd').mockResolvedValue('/private/tmp/repo');
+    const context = fake.terminalContext.bind(fake);
+    vi.spyOn(fake, 'terminalContext').mockImplementation(async (request) => request.op === 'runsIn' ? { runsIn: true } : context(request));
+    const controller = new AbortController();
+    const writeSpy = vi.spyOn(fake, 'writePty').mockImplementation((_id, data) => {
+      if (data !== '\x03') return;
+      state = createTerminalPaneState({ cwd });
+      queueMicrotask(() => controller.abort());
+    });
+    const respond = vi.fn();
+    await act(async () => {
+      window.dispatchEvent(new CustomEvent('dormouse:control-request', {
+        detail: {
+          method: SURFACE_CONTROL_METHODS.ensure,
+          params: { command: ['pnpm', 'dev'], cwd: '/tmp/repo', restart: true },
+          signal: controller.signal,
+          respond,
+        },
+      }));
+    });
+    await waitUntil(() => respond.mock.calls.length > 0);
+    // Past the directory check: the interrupt went out.
+    expect(writeSpy.mock.calls).toEqual([['surface:a', '\x03']]);
   });
 
   it('cancels an ensure restart even when the prompt is already back before the wait', async () => {

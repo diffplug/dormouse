@@ -8,6 +8,7 @@ import type { AlertManager } from '../alert-manager';
 import { createAlertHost, type AlertHost, type AlertRealm } from '../../host/alert-host';
 import { createAlertClient, type AlertClientMethods } from '../../host/alert-client';
 import { normalizeExternalUri } from '../external-links';
+import { cwdPathsEqual } from '../terminal-state';
 import { createOwnerPtyStream, type OwnerPtyStream } from '../../host/owner-pty';
 import { applyTerminalSemanticEvents } from '../terminal-state-store';
 import { themeColorProvider } from '../terminal-theme';
@@ -223,6 +224,10 @@ export class FakePtyAdapter implements PlatformAdapter {
         if (!request.restore) this.auxTerminals.delete(request.id);
         this.alertManager.setAux(request.id, !!request.restore);
         return {};
+      case 'runsIn': {
+        const actual = await this.getCwd(request.id);
+        return { runsIn: actual === null ? null : cwdPathsEqual(actual, request.path) };
+      }
       case 'openDirectory':
         // Refused, so the context shows why its button did nothing.
         throw new Error('The playground has no file manager.');
