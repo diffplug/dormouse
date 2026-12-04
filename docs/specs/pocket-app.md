@@ -19,7 +19,7 @@ Pocket is:
 
 > auth screens + `MobileTerminalUi`/`MobileWall` + **`RemotePtyAdapter`**
 
-— the composition [mobile-terminal-ui.md](./mobile-terminal-ui.md) owns, also wired on `FakePtyAdapter` (`website/src/components/PocketTerminalExperience.tsx`). **Everything outside the PTY core no-ops or is absent** — `getCwd` → null, shells/clipboard empty, alerts inert, `alertAwait` settling `cancelled` rather than never resolving.
+— the composition [mobile-terminal-ui.md](./mobile-terminal-ui.md) owns. **Everything outside the PTY core no-ops or is absent** — `getCwd` → null, shells/clipboard empty, alerts inert, `alertAwait` settling `cancelled` rather than never resolving.
 
 **Scanning is the only way in** — no setup password, no typed credential; the code on the computer's screen is both account setup and pairing.
 
@@ -82,7 +82,7 @@ Source of truth: `restorePocketTheme` in `lib/src/remote/pocket-app/pocket-theme
 
 ## Installable web app
 
-Pocket ships a web app manifest and a service worker: installable to a home screen, able to receive Web Push while backgrounded or closed.
+Pocket ships a web app manifest and a service worker, so it installs to a home screen and receives Web Push while backgrounded or closed.
 
 **Must request iOS push permission from a user gesture in a Home Screen web app.** Pocket declares `display: standalone`; installation is manual.
 
@@ -142,7 +142,7 @@ Source of truth: `PocketClient.forgetThisPhone` in `lib/src/remote/client/pocket
 
 ## Serving the built bundle
 
-**Caching is set explicitly.** A name under `/assets/` carrying Vite's content hash is `immutable`; everything else — `index.html`, the built `sw.js`, the root's `public/` passthroughs, an unhashed asset — is `no-cache`: revalidate before use, not never store, and load-bearing (rationale). Two rules make it hold:
+**Caching is set explicitly.** A name under `/assets/` carrying Vite's content hash is `immutable`; everything else — `index.html`, the built `sw.js`, the root's `public/` passthroughs, an unhashed asset — is `no-cache`: revalidate before use, not never store, and load-bearing (rationale):
 
 - **The class comes from the request path** (a hashed name under `/assets/` or not), never the platform-shaped resolved path (rationale).
 - **The SPA fallback overrides that class with the shell's, and 404s under `/assets/`**: the shell is never an answer to a subresource miss. (rationale)
@@ -153,7 +153,7 @@ Source of truth: `registerPocketServing` in `relay/src/app.ts`; `pocketRoutes` i
 
 ### The capability harness
 
-**Must serve the opt-in capability harness at `/diagnostics/index.html`**, built from `lib/pocket/diagnostics/` as a second Pocket HTML entry with its own manifest identity and start URL. Four rules make its evidence worth anything:
+**Must serve the opt-in capability harness at `/diagnostics/index.html`**, built from `lib/pocket/diagnostics/` as a second Pocket HTML entry with its own manifest identity and start URL:
 
 - **Never read pairing data, open a production database, request passkeys or media permissions, or upload results**; reports omit key material.
 - **Must use the production key codec, authenticated context included**, for the encrypted round-trip and restart tests. API presence is observational and certifies no platform, so a report states which browser/app context it measured; a crypto-storage pass requires reopening and using the key.
@@ -186,7 +186,7 @@ Source of truth: `PocketClient.connect` in `lib/src/remote/client/pocket-client.
 
 ## An expired session drops to sign-in
 
-Sessions expire ([relay.md](./relay.md)) and, on a self-host Relay, also end on every restart, while the passkey and paired Burrow records outlive both; Hosted also ends the session of an account no longer entitled (`docs/specs/hosted.md` -> "Relay"). **Pocket therefore treats a dead session as actionable, not reportable** (rationale): `PocketClient` clears its token, in memory and in storage, and throws `SessionExpiredError`; the app tears down any live adapter and returns to sign-in carrying that message. One passkey prompt restores the Burrows list, pairing and push registration intact.
+Sessions expire ([relay.md](./relay.md)) and, on a self-host Relay, also end on every restart, while the passkey and paired Burrow records outlive both; Hosted also ends the session of an account no longer entitled (`docs/specs/hosted.md` -> "Relay"). **Pocket treats a dead session as actionable, not reportable** (rationale): `PocketClient` clears its token, in memory and in storage, and throws `SessionExpiredError`; the app tears down any live adapter and returns to sign-in carrying that message. One passkey prompt restores the Burrows list, pairing and push registration intact.
 
 - **The trigger is the session gate specifically**, matched on the shared `UNAUTHORIZED_ERROR` from `remote-lib-common/src/remote/wire.ts` — a refused setup token answers 401 too. (rationale)
 - **A rejected relay upgrade carries no status**, so `openSocket` asks an authenticated route what happened, with the token the socket presented: a 401 there means expiry, anything else leaves it an ordinary socket failure.
@@ -233,7 +233,7 @@ One lib-owned bundle, two deployments:
 * **Selfhost:** the Relay serves the bundle (`lib/dist-pocket`); selfhost auth never depends on dormouse.sh existing.
 * **Hosted:** the relay Worker serves it at the root of `relay.dormouse.sh` beside the Hosted Relay's routes (`docs/specs/hosted.md` -> "Relay"); rpId is that host. The staging adds `deployment.json`, which tells the bundle Hosted serves it ([remote-network.md](./remote-network.md) → Anywhere).
 
-**The website stays fully static — playground and marketing pages — in both worlds**, sharing all terminal UI through `lib` and never duplicating Pocket code.
+**The website stays fully static in both worlds**, sharing terminal UI through `lib`.
 
 Source of truth: `pocketContentSecurityPolicy` in `remote-lib-common/src/remote/relay-common.ts`.
 
