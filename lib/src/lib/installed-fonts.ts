@@ -26,11 +26,23 @@ const GENERIC_FAMILIES = new Set([
 const FALLBACKS = ['monospace', 'sans-serif', 'serif'];
 const SAMPLE = 'mmmmmmmmmmlli1WQ@#';
 
-let context: CanvasRenderingContext2D | null | undefined;
+/** A CSS font stack: `family`, quoted, with `fallback` behind it. */
+export function fontStack(family: string, fallback: string): string {
+  return `${JSON.stringify(family)}, ${fallback}`;
+}
 
 /** Unquoted family names of a CSS `font-family` list. */
 export function splitFontFamilies(list: string): string[] {
   return list.split(',').map((name) => name.trim().replace(/^['"]|['"]$/g, '')).filter(Boolean);
+}
+
+let context: CanvasRenderingContext2D | null | undefined;
+let fallbackWidths: number[] | undefined;
+const checked = new Map<string, boolean>();
+
+function measure(font: string): number {
+  context!.font = `72px ${font}`;
+  return context!.measureText(SAMPLE).width;
 }
 
 /** True when this page can render `family`; a generic family always can.
@@ -39,17 +51,16 @@ export function isFontInstalled(family: string): boolean {
   if (GENERIC_FAMILIES.has(family)) return true;
   context ??= globalThis.document?.createElement('canvas').getContext('2d') ?? null;
   if (!context) return true;
-  const width = (font: string) => {
-    context!.font = `72px ${font}`;
-    return context!.measureText(SAMPLE).width;
-  };
-  const quoted = JSON.stringify(family);
-  return FALLBACKS.some((fallback) => width(`${quoted}, ${fallback}`) !== width(fallback));
+  let installed = checked.get(family);
+  if (installed === undefined) {
+    fallbackWidths ??= FALLBACKS.map(measure);
+    installed = FALLBACKS.some((fallback, i) => measure(fontStack(family, fallback)) !== fallbackWidths![i]);
+    checked.set(family, installed);
+  }
+  return installed;
 }
 
-let installed: string[] | undefined;
-
-/** The known monospace fonts this machine has, in list order; checked once. */
+/** The known monospace fonts this machine has, in list order. */
 export function installedMonospaceFonts(): string[] {
-  return installed ??= KNOWN_MONOSPACE_FONTS.filter(isFontInstalled);
+  return KNOWN_MONOSPACE_FONTS.filter(isFontInstalled);
 }

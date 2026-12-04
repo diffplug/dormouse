@@ -1,8 +1,10 @@
+import { isFontInstalled, splitFontFamilies } from './installed-fonts';
 import { loadJson, saveJson } from './local-json-store';
 
 /**
  * Settings → General → Terminal font. A null field follows the host's editor
- * font (`getHostTerminalFont`). App-wide like every Standalone setting: every
+ * font (`getHostTerminalFont`); setting the host's own value stores null, so
+ * the field keeps following it. App-wide like every Standalone setting: every
  * window shares one origin, so `localStorage` holds one value and its
  * `storage` event tells the other windows when one changes it.
  */
@@ -26,6 +28,12 @@ export function getHostTerminalFont(): { family: string; size: number } {
     family: styles.getPropertyValue('--vscode-editor-font-family').trim() || FALLBACK_FONT_FAMILY,
     size: parseInt(styles.getPropertyValue('--vscode-editor-font-size'), 10) || 12,
   };
+}
+
+/** The family the host's stack lands on here, not its first name: 'SF Mono'
+ *  leads the default stack but only Apple's own apps can always use it. */
+export function hostFamilyName(): string {
+  return splitFontFamilies(getHostTerminalFont().family).find(isFontInstalled) ?? 'monospace';
 }
 
 function normalize(value: unknown): TerminalFontSetting {
@@ -54,7 +62,10 @@ export function getTerminalFontSetting(): TerminalFontSetting {
 }
 
 export function updateTerminalFontSetting(patch: Partial<TerminalFontSetting>): void {
-  if (adopt(normalize({ ...setting, ...patch }))) saveJson(KEY, setting);
+  const next = normalize({ ...setting, ...patch });
+  if (next.size === getHostTerminalFont().size) next.size = null;
+  if (next.family === hostFamilyName()) next.family = null;
+  if (adopt(next)) saveJson(KEY, setting);
 }
 
 export function subscribeToTerminalFontSetting(listener: () => void): () => void {

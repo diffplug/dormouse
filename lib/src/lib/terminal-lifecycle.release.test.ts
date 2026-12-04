@@ -120,7 +120,7 @@ describe('the Settings dialog font', () => {
       const options = getTerminalInstance('font-setting')!.options;
       expect(options.fontSize).toBe(17);
       // The theme's family stays behind it as the fallback.
-      expect(options.fontFamily).toMatch(/^Fira Code, .*monospace$/);
+      expect(options.fontFamily).toMatch(/^"Fira Code", .*monospace$/);
 
       setTerminalFontSize(21);
       expect(options.fontSize).toBe(21);

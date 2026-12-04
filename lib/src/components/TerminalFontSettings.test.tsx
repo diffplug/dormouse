@@ -10,7 +10,7 @@ import {
   getTerminalFontSetting,
   updateTerminalFontSetting,
 } from '../lib/terminal-font-settings';
-import { TerminalFontSettings, type TerminalFontMenu } from './TerminalFontSettings';
+import { TerminalFontSettings } from './TerminalFontSettings';
 import { stubResizeObserver } from './wall/wall-test-utils';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -19,8 +19,8 @@ let container: HTMLDivElement;
 let root: Root;
 
 function Harness() {
-  const [menu, setMenu] = useState<TerminalFontMenu>(null);
-  return <TerminalFontSettings menu={menu} onMenuChange={setMenu} />;
+  const [open, setOpen] = useState(false);
+  return <TerminalFontSettings open={open} onOpenChange={setOpen} />;
 }
 
 beforeEach(async () => {
@@ -131,7 +131,6 @@ describe('TerminalFontSettings', () => {
     expect(getTerminalFontSetting().size).toBe(16);
     expect(sizeField().value).toBe('16');
 
-    act(() => updateTerminalFontSetting({ size: 16 }));
     await type(sizeField(), '');
     await enter(sizeField());
     expect(getTerminalFontSetting().size).toBeNull();

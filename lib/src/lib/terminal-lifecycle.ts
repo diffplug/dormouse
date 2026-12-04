@@ -19,6 +19,7 @@ import type { PersistedAlertState } from './session-types';
 import { DIM, RESET } from './ansi';
 import { cfg } from '../cfg';
 import { getHostTerminalFont, getTerminalFontSetting, subscribeToTerminalFontSetting } from './terminal-font-settings';
+import { fontStack } from './installed-fonts';
 import { activateTerminalLink } from './terminal-link-activation';
 import { attachMouseModeObserver } from './mouse-mode-observer';
 import { attachKeyboardProtocolArbiter } from './keyboard-protocol-arbiter';
@@ -153,7 +154,7 @@ function resolveTerminalFont(): { fontSize: number; fontFamily: string } {
   const { family, size } = getTerminalFontSetting();
   return {
     fontSize: fontSizeOverride ?? size ?? host.size,
-    fontFamily: family ? `${family}, ${host.family}` : host.family,
+    fontFamily: family ? fontStack(family, host.family) : host.family,
   };
 }
 
