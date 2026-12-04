@@ -2737,7 +2737,7 @@ export function Wall({
                 <ToolEditorCloseModalHost />
                 <AgentBrowserScreenModalHost />
                 {improving && <ToolImproveModalHost id={improving} lath={lath} onClose={closeImprove}
-                  onOpenTerminal={directory => { closeImprove(); addSplitPanel(improving, 'right', 'horizontal', 'mouse', directory); }} />}
+                  onOpenTerminal={directory => addSplitPanel(improving, 'right', 'horizontal', 'mouse', directory)} />}
                 {enableBurrow ? (
                   <Suspense fallback={null}>
                     <RemotePairingModalHost />
