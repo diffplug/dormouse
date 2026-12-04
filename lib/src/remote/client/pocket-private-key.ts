@@ -1,4 +1,4 @@
-import { derivePairingSubkeys, toBase64Url, type PairingSubkeyPurpose } from 'remote-lib-common';
+import { derivePairingSubkeys, importPairingSubkey, toBase64Url, type PairingSubkeyPurpose } from 'remote-lib-common';
 
 const encoder = new TextEncoder();
 
@@ -119,7 +119,7 @@ export async function importPocketPairingKeys(
   const bytes = await derivePairingSubkeys(secret, burrowId, publicKeyRaw);
   try {
     const one = async (purpose: PairingSubkeyPurpose) => {
-      const key = await crypto.subtle.importKey('raw', bytes[purpose], 'HKDF', false, ['deriveBits']);
+      const key = (await importPairingSubkey(bytes[purpose])) as CryptoKey;
       if (wrapping) {
         const context = pairingContextFor(burrowId, publicKeyRaw, purpose);
         envelopes.set(key, await seal('aes-gcm-hkdf-v1', context, wrapping[purpose], bytes[purpose]));
@@ -147,7 +147,7 @@ export async function loadPocketPairingKey(
   if (!stored || !('format' in stored)) return storePocketPairingKey(stored as CryptoKey) as CryptoKey;
   const clear = await unseal(stored, 'aes-gcm-hkdf-v1', pairingContextFor(burrowId, publicKeyRaw, purpose));
   try {
-    const key = await crypto.subtle.importKey('raw', clear, 'HKDF', false, ['deriveBits']);
+    const key = (await importPairingSubkey(clear)) as CryptoKey;
     envelopes.set(key, stored);
     return key;
   } finally { clear.fill(0); }
