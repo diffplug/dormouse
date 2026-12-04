@@ -45,6 +45,12 @@ try {
     "-y",
     identity,
   ]);
+  // The archive is uploaded to a public repository, so a classic X25519
+  // recipient would let anyone keep it and read it once X25519 falls. Refuse before the dump.
+  if (!recipient.startsWith("age1pq1"))
+    throw new Error(
+      "BACKUP_AGE_IDENTITY is not a post-quantum age identity; replace it with one from `age-keygen -pq` (hosted/README.md)",
+    );
   run(
     "database dump",
     "docker",
