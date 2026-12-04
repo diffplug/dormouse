@@ -13,6 +13,8 @@ export interface TerminalFontSetting {
 
 const KEY = 'dormouse:terminal-font';
 const DEFAULT: TerminalFontSetting = { family: null, size: null };
+export const TERMINAL_FONT_SIZE_MIN = 6;
+export const TERMINAL_FONT_SIZE_MAX = 48;
 const FALLBACK_FONT_FAMILY = "'SF Mono', Menlo, Monaco, monospace";
 
 /** The host's editor font, for a field the Settings dialog left empty: VS
@@ -31,7 +33,7 @@ function normalize(value: unknown): TerminalFontSetting {
   const { family, size } = value as Record<string, unknown>;
   return {
     family: typeof family === 'string' && family.trim() ? family.trim() : null,
-    size: typeof size === 'number' && Number.isFinite(size) ? Math.min(48, Math.max(6, Math.round(size))) : null,
+    size: typeof size === 'number' && Number.isFinite(size) ? Math.min(TERMINAL_FONT_SIZE_MAX, Math.max(TERMINAL_FONT_SIZE_MIN, Math.round(size))) : null,
   };
 }
 
