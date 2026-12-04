@@ -479,7 +479,7 @@ test("the smoke runs its parts concurrently, retries each alone, and checks read
             `script-src ${origins.try}/connect/assets/ 'wasm-unsafe-eval'`,
             "connect-src wss://try.example.test/api/one-time/client",
             "frame-src https://*.dormouseusercontent.com",
-            "sandbox allow-scripts allow-same-origin allow-forms allow-popups allow-modals allow-downloads allow-popups-to-escape-sandbox",
+            "sandbox allow-scripts allow-same-origin allow-forms allow-modals allow-downloads allow-popups allow-popups-to-escape-sandbox",
           ].join("; "),
         },
       });

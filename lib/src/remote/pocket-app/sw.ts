@@ -25,7 +25,7 @@ import {
 } from 'remote-lib-common';
 
 import type { KnownBurrowStore } from '../client/pocket-db';
-import { OPEN_PAGE_PATH, PUSHED_PAGE_KEY, SAFARI_HANDOFF_PARAM } from './pushed-page';
+import { OPEN_PAGE_PATH, PUSHED_PAGE_KEY, SAFARI_HANDOFF_PARAM, handOffPushedPage } from './pushed-page';
 
 /**
  * Longest title/body this sink will render. The Burrow caps the same fields
@@ -176,7 +176,8 @@ export function installPocketWorker(scope: WorkerScope, store: Pick<KnownBurrowS
     event.notification.close();
     // A pushed page opens itself, rechecked at this sink; on iOS by way of a
     // page of Pocket's, the one place that can hand it to Safari: a running
-    // Pocket by message, else the open page. Known gap: a Pocket launched from
+    // Pocket by message, else the open page, which takes the page only from
+    // this worker, by a nonce it claims once. Known gap: a Pocket launched from
     // its Home Screen icon never sees this event on iOS 26, until it is killed
     // and a tap launches it.
     const url = pushUrl(event.notification.data?.url);
@@ -184,7 +185,8 @@ export function installPocketWorker(scope: WorkerScope, store: Pick<KnownBurrowS
       event.waitUntil(scope.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((windows) => {
         for (const client of windows) client.postMessage({ [PUSHED_PAGE_KEY]: url });
         const [running] = windows;
-        return running?.focus ? running.focus() : scope.clients.openWindow(`${OPEN_PAGE_PATH}#${encodeURIComponent(url)}`);
+        if (running?.focus) return running.focus();
+        return handOffPushedPage(url).then((nonce) => scope.clients.openWindow(`${OPEN_PAGE_PATH}#${nonce}`));
       }));
       return;
     }

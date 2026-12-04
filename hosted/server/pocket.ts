@@ -19,9 +19,9 @@ export function pocketRoutes(app: Hono<{ Bindings: RelayEnv }>) {
       return c.env.ASSETS.fetch(new Request(url, c.req.raw));
     };
     if (path.startsWith("/assets/")) return assetOrNotFound(c, await fetchPath(path));
-    // A deep link — no extension, outside the diagnostics harness — is one
-    // asset fetch: the shell's.
-    if (!/\.[^/]*$/.test(path) && !/^\/diagnostics(?:\/|$)/.test(path)) return fetchPath("/");
+    // A deep link — no extension, outside the diagnostics harness and the
+    // open page — is one asset fetch: the shell's.
+    if (!/\.[^/]*$/.test(path) && !/^\/(?:diagnostics|open)(?:\/|$)/.test(path)) return fetchPath("/");
     // The assets' HTML handling answers `…/index.html` with a redirect to its
     // directory; the diagnostics page is reached by that name, so ask for the
     // directory instead.

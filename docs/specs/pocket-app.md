@@ -92,12 +92,13 @@ Pocket ships a web app manifest and a service worker: installable to a home scre
 - **Every delivery ends in a notification.** `userVisibleOnly: true` promises it (rationale), so a push with no payload, an unknown `burrowId`, a `pairing-required` record, a failed decrypt, or malformed plaintext shows the generic content-free notice rather than returning early. What does decrypt is re-validated and re-bounded here ([alert.md](./alert.md) -> Push notifications owns the rule).
 - **Registration is best-effort and never awaited**: a failure warns and boot continues (rationale) — ordinary without support and on an insecure origin, since service workers need a secure context.
 - **Must focus an existing app window on notification click, preserving its screen, or open `/` if none exists.** Pushes carry no Pane navigation target; a pushed page opens itself instead (`docs/specs/dor-browser.md` -> "Push to phone").
+- **The open page, `/open/`, must hand Safari only a page the worker handed it, once**, by a nonce in its address, so a link to it opens nothing.
 
 **The installed app is a separate storage partition from the browser tab** — iOS Safari and a Home Screen web app share no cookies, `localStorage`, or IndexedDB — so the install mints its own per-Burrow statics, signs in once on its own, and is a *different Client*, **needing its own pairing approval on each Burrow**. (rationale) **The two cannot be merged**, so Pocket's pairing label, from `PAIRING_DEVICE_LABELS`, names the mode for the laptop's approval modal and Alarm settings.
 
 **Signing in *is* enough to ask.** `SigninFinishResponse` returns the asserted passkey's public key, which a Client needs to build a presence proof, so a profile that never registered can still pair (rationale); holding that public key authorizes nothing ([remote-security-model.md](./remote-security-model.md) -> Client statics). **If the cached copy disappears mid-session, Pocket clears the session token and returns to sign-in** (`PasskeyUnavailableError`).
 
-Source of truth: `lib/pocket/public/manifest.webmanifest`; `lib/src/remote/pocket-app/sw.ts` with `lib/vite.sw.config.ts`; `registerPushServiceWorker` in `lib/src/remote/pocket-app/service-worker.ts`; `deviceLabel` in `lib/src/remote/pocket-app/views.tsx`.
+Source of truth: `lib/pocket/public/manifest.webmanifest`; `lib/src/remote/pocket-app/sw.ts` with `lib/vite.sw.config.ts`; `lib/src/remote/pocket-app/open-page.ts`; `registerPushServiceWorker` in `lib/src/remote/pocket-app/service-worker.ts`; `deviceLabel` in `lib/src/remote/pocket-app/views.tsx`.
 
 ### Detecting install state, and what cannot be detected
 
@@ -212,8 +213,8 @@ A framed page (`docs/specs/remote-api.md` -> "Frames") runs at a frame origin: a
 - **The bootstrap page must expire every cookie it can see on the parent domain before the frame's page loads**, leaving this origin's own.
 
 - **Must declare `capabilities.frames` only at Hosted's production origins** (`frameDomainFor`), from Pocket and the one-time page alike: the frame Worker lets no other page frame it, and a preview has no wildcard to serve one on.
-- **Must let frames in through Pocket's and the one-time page's CSPs only for that domain**; a self-host Relay's Pocket names none. The one-time page's own CSP sandbox must grant what `IFRAME_SANDBOX` does, since a frame's is at most its parent's.
-- **Must sandbox a framed page as a local pane's, and its bootstrap page no less**, so it cannot navigate Pocket away, itself or through the sibling it can script.
+- **Must let frames in through Pocket's and the one-time page's CSPs only for that domain**; a self-host Relay's Pocket names none. The one-time page's own CSP sandbox must grant what `REMOTE_FRAME_SANDBOX` does, since a frame's is at most its parent's.
+- **Must sandbox a framed page as a local pane's less `allow-popups`, and its bootstrap page no less**, so it cannot navigate Pocket away or open a window, itself or through its scriptable sibling.
 - **Must keep a separate `frameOriginFor` salt per tab, in `sessionStorage`**, since a worker cannot tell whose page asked and two tabs sharing an origin would serve each other's requests; a reload keeps it, a browser's Duplicate Tab copies it, and losing it only moves frames to new origins. The one-time page holds its salt in memory alone.
 - **Must attach no terminal while a browser shows**, so a Tool on the phone holds no pane's size.
 - **Must keep up to `MAX_FRAMES_PER_SESSION` frames loaded**, dropping the oldest whose directory entry is not `dirty`.

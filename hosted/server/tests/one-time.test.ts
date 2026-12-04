@@ -544,8 +544,8 @@ const PAGE_POLICY =
   "connect-src wss://try.dormouse.sh/api/one-time/client; " +
   "frame-src https://*.dormouseusercontent.com; " +
   "worker-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'; " +
-  "object-src 'none'; sandbox allow-scripts allow-same-origin allow-forms allow-popups " +
-  "allow-modals allow-downloads allow-popups-to-escape-sandbox";
+  "object-src 'none'; sandbox allow-scripts allow-same-origin allow-forms allow-modals " +
+  "allow-downloads allow-popups allow-popups-to-escape-sandbox";
 
 test("the page's policy admits no source outside /connect/ but its one socket and the frame domain", () => {
   // `docs/specs/security-hosted.md`'s FAIL IF, directive by directive: `'self'`

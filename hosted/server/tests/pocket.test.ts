@@ -24,6 +24,7 @@ import { limitOf, untilLimited } from "./rate-limit";
 const origin = ORIGINS.relay;
 const SHELL = "<!doctype html><title>Pocket</title>";
 const DIAGNOSTICS = "<!doctype html><title>Diagnostics</title>";
+const OPEN = "<!doctype html><title>Open</title>";
 const IMMUTABLE = "public, max-age=31536000, immutable";
 
 /** Every path the relay asked its assets for, in order. */
@@ -45,8 +46,11 @@ function assets(request: Request) {
       return file(SHELL, "text/html");
     case "/diagnostics/":
       return file(DIAGNOSTICS, "text/html");
+    case "/open/":
+      return file(OPEN, "text/html");
     case "/index.html":
     case "/diagnostics/index.html":
+    case "/open/index.html":
       return new WorkerResponse(null, {
         status: 307,
         headers: { location: pathname.slice(0, -"index.html".length) },
@@ -114,10 +118,17 @@ test("a deep link costs one asset fetch: the shell's", async () => {
   expect(fetched).toEqual(["/missing.png", "/"]);
 });
 
-test("the diagnostics harness is served at its own name, never the shell", async () => {
-  const response = await get("/diagnostics/index.html");
-  expect(response.status).toBe(200);
-  expect(await response.text()).toBe(DIAGNOSTICS);
+test("the diagnostics harness and the open page are served at their own names, never the shell", async () => {
+  for (const [path, page] of [
+    ["/diagnostics/index.html", DIAGNOSTICS],
+    // Where the worker sends a pushed page on iOS with no Pocket running.
+    ["/open/", OPEN],
+    ["/open/index.html", OPEN],
+  ]) {
+    const response = await get(path);
+    expect(response.status, path).toBe(200);
+    expect(await response.text(), path).toBe(page);
+  }
 });
 
 test("hashed assets are immutable; root files revalidate; a missing asset is a 404, never the shell", async () => {
