@@ -112,11 +112,14 @@ export function onTerminalThemeChange(listener: () => void): () => void {
   return () => { themeChangeListeners.delete(listener); };
 }
 
-export function startThemeObserver(): void {
+/** Also calls `refreshFonts` on every root style change, so a host's new
+ *  editor font (VS Code's `editor.fontSize`) reaches live terminals. */
+export function startThemeObserver(refreshFonts: () => void): void {
   if (themeObserverStarted) return;
   themeObserverStarted = true;
 
   const observer = new MutationObserver(() => {
+    refreshFonts();
     const theme = getTerminalTheme();
     const key = JSON.stringify(theme);
     if (key === lastAppliedThemeKey) return;

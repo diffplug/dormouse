@@ -18,6 +18,7 @@ import type { AuxIdentity } from './terminal-context-types';
 import type { PersistedAlertState } from './session-types';
 import { DIM, RESET } from './ansi';
 import { cfg } from '../cfg';
+import { getTerminalFontSetting, subscribeToTerminalFontSetting } from './terminal-font-settings';
 import { activateTerminalLink } from './terminal-link-activation';
 import { attachMouseModeObserver } from './mouse-mode-observer';
 import { attachKeyboardProtocolArbiter } from './keyboard-protocol-arbiter';
@@ -140,43 +141,66 @@ function readDisplayTextFromBuffer(terminal: Terminal, range: IBufferRange): str
   }
 }
 
-/** A size the device chose (the mobile Settings screen), in px; null follows
- *  the theme's `--vscode-editor-font-size`. */
+/** A size the device chose (the mobile Settings screen), in px; null leaves
+ *  the Settings dialog's size, then the host's. */
 let fontSizeOverride: number | null = null;
 
-function themeEditorFontSize(): number {
-  return parseInt(getComputedStyle(document.body).getPropertyValue('--vscode-editor-font-size'), 10) || 12;
+const FALLBACK_FONT_FAMILY = "'SF Mono', Menlo, Monaco, monospace";
+
+/** The host's editor font, for a field the Settings dialog left empty: VS
+ *  Code's own, elsewhere `HOST_TYPOGRAPHY_VARS` in `themes/apply.ts`, which no
+ *  theme overrides. */
+export function getHostTerminalFont(): { family: string; size: number } {
+  const styles = getComputedStyle(document.body);
+  return {
+    family: styles.getPropertyValue('--vscode-editor-font-family').trim() || FALLBACK_FONT_FAMILY,
+    size: parseInt(styles.getPropertyValue('--vscode-editor-font-size'), 10) || 12,
+  };
 }
 
 export function getTerminalFontSize(): number {
-  return fontSizeOverride ?? themeEditorFontSize();
+  return fontSizeOverride ?? getTerminalFontSetting().size ?? getHostTerminalFont().size;
 }
 
-/** Resizes every live terminal, and every terminal created after. A refit
- *  resizes its PTY, so a remote Session's other displays reflow too. Only a
- *  mounted terminal is refit: the fit addon sizes a detached one to its 2×1
- *  minimum, and its pane fits it when it mounts. */
-export function setTerminalFontSize(px: number | null): void {
-  fontSizeOverride = px;
+/** The chosen family falls back to the host's, so a font that is not
+ *  installed still lands on a monospace one. */
+export function getTerminalFontFamily(): string {
+  const host = getHostTerminalFont().family;
+  const chosen = getTerminalFontSetting().family;
+  return chosen ? `${chosen}, ${host}` : host;
+}
+
+/** Applies the current font to every live terminal; terminals created after
+ *  read it themselves. A refit resizes its PTY, so a remote Session's other
+ *  displays reflow too. Only a mounted terminal is refit: the fit addon sizes
+ *  a detached one to its 2×1 minimum, and its pane fits it when it mounts. */
+export function refreshTerminalFonts(): void {
   const fontSize = getTerminalFontSize();
+  const fontFamily = getTerminalFontFamily();
   for (const entry of registry.values()) {
-    if (entry.terminal.options.fontSize === fontSize) continue;
-    entry.terminal.options.fontSize = fontSize;
+    const { options } = entry.terminal;
+    if (options.fontSize === fontSize && options.fontFamily === fontFamily) continue;
+    options.fontSize = fontSize;
+    options.fontFamily = fontFamily;
     if (entry.element.isConnected) entry.fit.fit();
   }
 }
 
+export function setTerminalFontSize(px: number | null): void {
+  fontSizeOverride = px;
+  refreshTerminalFonts();
+}
+
+subscribeToTerminalFontSetting(refreshTerminalFonts);
+
 function createXtermHost(id: string, grid?: TerminalGrid): { terminal: Terminal; fit: FitAddon; serialize: SerializeAddon; element: HTMLDivElement } {
-  const styles = getComputedStyle(document.body);
-  const editorFontSize = getTerminalFontSize();
-  const editorFontFamily = styles.getPropertyValue('--vscode-editor-font-family').trim() || "'SF Mono', Menlo, Monaco, monospace";
 
   const theme = getTerminalTheme();
   const terminal = new Terminal({
     ...grid,
     allowProposedApi: true,
-    fontSize: editorFontSize,
-    fontFamily: editorFontFamily,
+    fontSize: getTerminalFontSize(),
+    fontFamily: getTerminalFontFamily(),
     cursorBlink: cfg.terminal.cursorBlink,
     theme,
     vtExtensions: xtermVtExtensions(),
@@ -375,7 +399,7 @@ function setupTerminalEntry(id: string, options: TerminalEntryOptions = {}): Ter
   registry.set(id, entry);
   ensureTerminalPaneState(id);
   notifyActivityListeners(id);
-  startThemeObserver();
+  startThemeObserver(refreshTerminalFonts);
   return entry;
 }
 

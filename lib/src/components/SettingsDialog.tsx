@@ -16,6 +16,7 @@ import {
 } from './design';
 import { ThemePicker } from './ThemePicker';
 import { ShellPicker } from './ShellPicker';
+import { TerminalFontSettings } from './TerminalFontSettings';
 import { CommandModeGestureSettings } from './CommandModeGestureSettings';
 import { NetworkPhones, NetworkSettings, NetworkUpdates } from './NetworkSettings';
 import { hostOf, useNetworkPolicy } from './remote-control-shared';
@@ -114,7 +115,7 @@ function describeRefusal(status: BurrowConsoleStatus, remoteControlBelow: boolea
 }
 
 const TOPICS = [
-  { id: 'general', label: 'General', icon: GearIcon, groups: ['theme', 'shell', 'commandMode'] },
+  { id: 'general', label: 'General', icon: GearIcon, groups: ['theme', 'font', 'shell', 'commandMode'] },
   { id: 'notifications', label: 'Notifications', icon: BellIcon, groups: ['speech', 'push', 'inactivity'] },
   { id: 'network', label: 'Network', icon: GlobeIcon, groups: ['network', 'phones', 'updates'] },
   { id: 'labs', label: 'Labs', icon: FlaskIcon, groups: ['delayedKill'] },
@@ -441,6 +442,9 @@ export function SettingsDialog({ onClose, initialTopic }: { onClose: () => void;
                     />
                   </section>
                 )}
+                <section data-setting="font" hidden={!matches('font')}>
+                  <TerminalFontSettings />
+                </section>
                 {showShell && (
                   <section data-setting="shell" hidden={!matches('shell')} className={PICKER_ROW}>
                     <span>Shell:</span>

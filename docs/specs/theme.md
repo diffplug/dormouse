@@ -92,6 +92,20 @@ Source of truth: `getTerminalTheme()` in `lib/src/lib/terminal-theme.ts`; `forma
 
 Source of truth: `useConptyDll` in `standalone/sidecar/pty-core.js`.
 
+
+## Terminal font
+
+A terminal's font resolves per field, first set wins; the chrome keeps the host's font. No theme sets a font: the host's is VS Code's own, elsewhere a fixed default.
+
+| | Size | Family |
+|---|---|---|
+| 1 | the mobile composition's size (`docs/specs/mobile-terminal-ui.md` → "Sessions screen") | Settings → General |
+| 2 | Settings → General | the host's `--vscode-editor-font-family` |
+| 3 | the host's `--vscode-editor-font-size` | |
+
+**A chosen family keeps the host's behind it as a fallback**, so a font that is not installed still renders monospace. **The setting is app-wide**: every window of a host shares its origin's `localStorage`, and the others follow a change. **Every change, the host's own editor font included, reaches live terminals at once**; a mounted one refits, resizing its PTY.
+
+Source of truth: `getTerminalFontSize` and `getTerminalFontFamily` in `lib/src/lib/terminal-lifecycle.ts`; `lib/src/lib/terminal-font-settings.ts`.
 ## Theme data
 
 Bundled and installed themes are `DormouseTheme` objects in `lib/src/lib/themes/`. A theme's `vars` map holds only consumed `--vscode-*` variables plus resolver dependencies, and **may omit any key VSCode itself would omit** — `completeThemeVars()` fills those from registry defaults and the inheritance rules above.

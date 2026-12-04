@@ -31,6 +31,7 @@ import {
   releaseSession,
   setTerminalFontSize,
 } from './terminal-registry';
+import { _resetTerminalFontSettingForTesting, updateTerminalFontSetting } from './terminal-font-settings';
 
 const platform = (platformModule as unknown as { __fakePlatform: FakePtyAdapter }).__fakePlatform;
 
@@ -107,6 +108,31 @@ describe('setTerminalFontSize', () => {
       disposeSession('font-mounted');
       disposeSession('font-detached');
       container.remove();
+    }
+  });
+});
+
+describe('the Settings dialog font', () => {
+  it('reaches live terminals, under the mobile size and over the theme', () => {
+    getOrCreateTerminal('font-setting');
+    try {
+      updateTerminalFontSetting({ family: 'Fira Code', size: 17 });
+      const options = getTerminalInstance('font-setting')!.options;
+      expect(options.fontSize).toBe(17);
+      // The theme's family stays behind it as the fallback.
+      expect(options.fontFamily).toMatch(/^Fira Code, .*monospace$/);
+
+      setTerminalFontSize(21);
+      expect(options.fontSize).toBe(21);
+      setTerminalFontSize(null);
+      expect(options.fontSize).toBe(17);
+
+      updateTerminalFontSetting({ family: null, size: null });
+      expect(options.fontFamily).not.toContain('Fira Code');
+      expect(options.fontSize).toBe(12);
+    } finally {
+      _resetTerminalFontSettingForTesting();
+      disposeSession('font-setting');
     }
   });
 });
