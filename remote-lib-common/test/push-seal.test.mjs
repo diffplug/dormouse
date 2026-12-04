@@ -20,7 +20,9 @@ import {
   PUSH_SEAL_SALT_LENGTH,
   fromBase64Url,
   generateNoiseKeyPair,
+  importPairingSubkey,
   isSealedPushV1,
+  lengthPrefixedConcat,
   openPush,
   sealPush,
   toBase64Url,
@@ -77,6 +79,60 @@ test('a sealed push opens with node:crypto, as the documented construction', asy
   decipher.setAuthTag(ct.subarray(ct.length - 16));
   const opened = Buffer.concat([decipher.update(ct.subarray(0, ct.length - 16)), decipher.final()]);
   assert.deepEqual(new Uint8Array(opened), PLAINTEXT);
+});
+
+test('under a push subkey, a sealed push opens with node:crypto as the documented construction', async () => {
+  const burrow = generateKeyPairSync('x25519');
+  const client = generateKeyPairSync('x25519');
+  const burrowStaticPrivateKey = await globalThis.crypto.subtle.importKey(
+    'pkcs8',
+    burrow.privateKey.export({ format: 'der', type: 'pkcs8' }),
+    { name: 'X25519' },
+    false,
+    ['deriveBits'],
+  );
+  const clientStaticPublicKey = Buffer.from(client.publicKey.export({ format: 'jwk' }).x, 'base64url');
+  const subkey = Buffer.from(globalThis.crypto.getRandomValues(new Uint8Array(32)));
+  const pushKey = await importPairingSubkey(subkey);
+  const sealed = await sealPush({ burrowStaticPrivateKey, clientStaticPublicKey, pushKey, plaintext: PLAINTEXT });
+
+  // HKDF of the subkey, the static-static secret as salt, and the domain and
+  // envelope salt, length-prefixed, as info.
+  const ss = diffieHellman({ privateKey: client.privateKey, publicKey: burrow.publicKey });
+  const info = lengthPrefixedConcat([utf8Encode('dormouse/push/v2'), fromBase64Url(sealed.salt)]);
+  const key = Buffer.from(hkdfSync('sha256', subkey, ss, info, 32));
+  const ct = Buffer.from(fromBase64Url(sealed.ct));
+  const decipher = createDecipheriv('chacha20-poly1305', key, Buffer.alloc(12), { authTagLength: 16 });
+  decipher.setAuthTag(ct.subarray(ct.length - 16));
+  const opened = Buffer.concat([decipher.update(ct.subarray(0, ct.length - 16)), decipher.final()]);
+  assert.deepEqual(new Uint8Array(opened), PLAINTEXT);
+});
+
+test('a push sealed under a push subkey needs both it and the Client static to open', async () => {
+  const { burrow, client, other } = await parties();
+  const pushKey = await importPairingSubkey(globalThis.crypto.getRandomValues(new Uint8Array(32)));
+  const otherKey = await importPairingSubkey(globalThis.crypto.getRandomValues(new Uint8Array(32)));
+  const sealed = await sealPush({
+    burrowStaticPrivateKey: burrow.privateKey,
+    clientStaticPublicKey: client.publicKey,
+    pushKey,
+    plaintext: PLAINTEXT,
+  });
+  const openWith = (clientKeyPair, key) =>
+    openPush({ clientStaticPrivateKey: clientKeyPair.privateKey, burrowStaticPublicKey: burrow.publicKey, pushKey: key, sealed });
+  assert.deepEqual(utf8Decode(await openWith(client, pushKey)), utf8Decode(PLAINTEXT));
+  // The static alone is today's seal, which this is not.
+  assert.equal(await openWith(client, undefined), null);
+  // The subkey with any other static.
+  assert.equal(await openWith(other, pushKey), null);
+  // The static with any other subkey.
+  assert.equal(await openWith(client, otherKey), null);
+  // And a push sealed without one does not open under one.
+  const unkeyed = await seal(burrow, client);
+  assert.equal(
+    await openPush({ clientStaticPrivateKey: client.privateKey, burrowStaticPublicKey: burrow.publicKey, pushKey, sealed: unkeyed }),
+    null,
+  );
 });
 
 test('a sealed push round-trips between the paired statics', async () => {

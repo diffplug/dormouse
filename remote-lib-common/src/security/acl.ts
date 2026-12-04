@@ -10,6 +10,7 @@
 
 import { base64UrlLength, isExactBase64Url } from './bytes.js';
 import { NOISE_KEY_LENGTH } from './noise.js';
+import { isPairingSecret, mintPairingSecret } from './pairing-secret.js';
 
 /** Base64url of a raw 32-byte X25519 public key. */
 export const CLIENT_STATIC_PUBLIC_KEY_LENGTH = base64UrlLength(NOISE_KEY_LENGTH);
@@ -40,6 +41,12 @@ export interface BurrowAclRecord {
    * known only to this record and the Client's own `KnownBurrowV1`.
    */
   readonly deliveryId: string;
+  /**
+   * The pairing secret, base64url: minted with the record, sent only in its
+   * own pairing outcome (`docs/specs/remote-security-model.md` -> "Pairing
+   * secret").
+   */
+  readonly pairingSecret: string;
   /** Epoch milliseconds. */
   readonly approvedAt: number;
   /** Who performed the local approval on the Burrow, e.g. `burrow-user`. */
@@ -52,8 +59,9 @@ export interface BurrowAclRecord {
 
 /**
  * Structural validation of a `BurrowAclRecord` off disk: hygiene, not
- * authorization, and the exact-length checks on the two E2E fields are the
- * whole of the Burrow-ACL version (`docs/specs/remote-security-model.md` → Burrow
+ * authorization, and the exact-length checks on the three E2E fields are the
+ * whole of the Burrow-ACL version, so a record without a pairing secret is
+ * dropped at read (`docs/specs/remote-security-model.md` → Burrow
  * Authorization).
  */
 export function isBurrowAclRecord(record: unknown): record is BurrowAclRecord {
@@ -66,6 +74,7 @@ export function isBurrowAclRecord(record: unknown): record is BurrowAclRecord {
     typeof candidate.passkeyPublicKeyHash === 'string' &&
     isExactBase64Url(candidate.clientStaticPublicKey, CLIENT_STATIC_PUBLIC_KEY_LENGTH) &&
     isExactBase64Url(candidate.deliveryId, DELIVERY_ID_LENGTH) &&
+    isPairingSecret(candidate.pairingSecret) &&
     typeof candidate.approvedAt === 'number' &&
     typeof candidate.approvedBy === 'string' &&
     typeof candidate.label === 'string' &&
@@ -140,7 +149,8 @@ export class BurrowAcl {
   /**
    * Add an approved Client. Only the pairing ceremony should call this — it
    * is the step that requires local user approval on the Burrow. Re-approving
-   * an existing (passkey, Client static) pair supersedes the old record.
+   * an existing (passkey, Client static) pair supersedes the old record. The
+   * record's pairing secret is minted here, and nowhere else.
    */
   approve(client: ApprovedClient): BurrowAclRecord {
     const now = this.#now();
@@ -148,6 +158,7 @@ export class BurrowAcl {
     if (existing) existing.revokedAt = now;
     const record = {
       ...client,
+      pairingSecret: mintPairingSecret(),
       burrowId: this.burrowId,
       approvedAt: now,
       revokedAt: null,
@@ -159,6 +170,14 @@ export class BurrowAcl {
   /** All records, including revoked ones (for persistence and audit UI). */
   records(): BurrowAclRecord[] {
     return this.#records.map((record) => ({ ...record }));
+  }
+
+  /** The last record in stored order holding this Client static, revoked or not. */
+  lastRecordFor(clientStaticPublicKey: string): BurrowAclRecord | null {
+    for (let i = this.#records.length - 1; i >= 0; i--) {
+      if (this.#records[i].clientStaticPublicKey === clientStaticPublicKey) return { ...this.#records[i] };
+    }
+    return null;
   }
 
   activeRecords(): BurrowAclRecord[] {
