@@ -44,11 +44,18 @@ export function learnReplayLocalHost(
  * takes the theme, because a *declined* colour query is not consumed and would
  * reach xterm.js instead, and answering is the owner's alone. `shellNonce`
  * comes with a replay whose shell had signed its boundaries, so the replay is
- * read signed throughout, its window's head included.
+ * read signed throughout, its window's head included. Every replayed `serve`
+ * is recorded with `dehydrate` false: replay bypasses the owner's
+ * `ToolLaunchLatch`, so it cannot tell the launched run's declaration from
+ * one printed outside it, and a run vouches itself safe to stop again only
+ * from live output.
  */
 export function parseReplay(id: string, data: string, shellNonce?: string): string {
   const parsed = new TerminalProtocolParser(themeColorProvider, localHost, shellNonce, true).process(data);
-  recordToolEvents(id, parsed.events);
+  recordToolEvents(id, parsed.events.map((event) =>
+    event.kind === 'toolAnnounce' && event.announce.dehydrate
+      ? { ...event, announce: { ...event.announce, dehydrate: false } }
+      : event));
   applyTerminalSemanticEvents(id, collectTerminalSemanticEvents(parsed.events));
   return parsed.visibleData;
 }
