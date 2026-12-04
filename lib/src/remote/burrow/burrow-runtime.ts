@@ -8,6 +8,7 @@
  */
 
 import {
+  PAIRING_INVITATION_VERSION,
   DEFAULT_PAIRING_TTL_MS,
   E2E_INIT_BURST,
   E2E_INIT_REFILL_INTERVAL_MS,
@@ -748,6 +749,7 @@ export class BurrowRuntime {
     const expiresAt = Math.min(now + DEFAULT_PAIRING_TTL_MS, relayExpiresAtMs);
     const inviteId = randomBase64Url(LOCAL_ID_BYTE_LENGTH);
     const invitation: PairingInvitation = {
+      version: PAIRING_INVITATION_VERSION,
       burrowId: this.#enrollment.burrowId,
       inviteId,
       expiry: Math.floor(expiresAt / 1000),
@@ -1951,6 +1953,7 @@ export class BurrowRuntime {
       ok: true,
       burrowLabel: boundedBurrowLabel(this.#enrollment.label),
       ...(directOnly ? { directOnly: true as const } : {}),
+      acceptsHybrid: true,
     } satisfies ConnectionOutcomeV1);
     // Destructured, so the session's closures retain only what an established
     // session is — the id and the two cipher states — and not the pending

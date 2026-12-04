@@ -177,10 +177,10 @@ type RefundState = "refunded" | "waiting" | "action";
 /**
  * Refunds, for `refund`, the part of `amount` paid by `payment` that its
  * succeeded refunds leave, deciding from the refunds Stripe holds for it, by
- * an earlier attempt or by hand, and never from a create's answer alone. A
- * refund in flight or awaiting the customer's action is waited on; one that
- * failed or was canceled is made again under a key that counts them, as
- * Stripe answers a repeated key with the refund it made for it.
+ * an earlier attempt or by hand. A refund in flight or awaiting the
+ * customer's action is waited on; one that failed or was canceled is made
+ * again under a key that counts them, as Stripe answers a repeated key with
+ * the refund it made for it.
  */
 async function refundInFull(
   billing: Billing<Plan>,

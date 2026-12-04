@@ -15,6 +15,7 @@
  */
 
 import {
+  ONE_TIME_LINK_VERSION,
   E2E_INIT_BURST,
   E2E_INIT_REFILL_INTERVAL_MS,
   MAX_ONE_TIME_FORWARDED,
@@ -838,6 +839,7 @@ export class OneTimeRuntime {
 function linkFor(room: OneTimeRoomFrame, keyPair: NoiseKeyPair, now: number): OneTimeLink {
   const expiresAt = Math.min(now + ONE_TIME_LINK_TTL_MS, room.expiresAt);
   return {
+    version: ONE_TIME_LINK_VERSION,
     roomId: room.roomId,
     expiry: Math.floor(expiresAt / 1000),
     ephPub: keyPair.publicKey,

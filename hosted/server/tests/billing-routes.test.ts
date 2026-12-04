@@ -839,7 +839,10 @@ test("an end that fails after the commit is retried by the redelivery, for a ful
   const disputedMember = await f.account();
   const { session: disputedSession, subscription: disputed } = await f.buy(disputedMember, "yearly");
   f.paidInvoices.set("pi_du_lost", disputed.id);
-  f.disputes.set("du_lost", { status: "lost", customer: disputedSession.customer as string, paymentIntent: "pi_du_lost" });
+  f.disputes.set("du_lost", { status: "needs_response", customer: disputedSession.customer as string, paymentIntent: "pi_du_lost" });
+  const opened = f.event("charge.dispute.created", { id: "du_lost", object: "dispute", charge: "ch_for_du_lost" });
+  expect((await f.send(opened)).status).toBe(200);
+  f.disputes.get("du_lost")!.status = "lost";
   for (const [event, member, subscription] of [
     [
       f.event("charge.refunded", {
@@ -854,15 +857,18 @@ test("an end that fails after the commit is retried by the redelivery, for a ful
     ],
     [f.event("charge.dispute.closed", { id: "du_lost", object: "dispute", charge: "ch_for_du_lost" }), disputedMember, disputed],
   ] as const) {
-    // The event commits, then Stripe refuses the cancellation: 503, so Stripe redelivers.
+    // The event commits, then Stripe refuses the cancellation: 503, so Stripe
+    // redelivers. Until it ends, a refund leaves its account entitled, and a
+    // lost dispute's suspension stands.
     f.failing.cancels = 1;
     expect((await f.send(event)).status, event.type).toBe(503);
-    expect(await f.entitledOn(member.id), event.type).toBe(true);
+    expect(await f.entitledOn(member.id), event.type).toBe(member === refundedMember);
     // The redelivery finds the event processed, and still ends the subscription.
     expect((await f.send(event)).status, event.type).toBe(200);
     expect(f.cancels.at(-1), event.type).toEqual({ subscription: subscription.id });
     expect(await f.entitledOn(member.id), event.type).toBe(false);
   }
+  expect(await f.sql(`SELECT "disputeId" FROM dormouse_billing_disputes`)).toEqual([]);
   expect(await f.ended()).toEqual(
     [refunded.id, disputed.id].sort().map((subscription) => ({ subscription, reason: END_REASONS.refund })),
   );
@@ -1778,8 +1784,8 @@ const padded = (text: string) =>
   Array.from({ length: 0x10000 }, (_, point) => String.fromCharCode(point))
     .filter((char) => char.trim() === "")
     .flatMap((char) => [`${char}${text}`, `${text}${char}`]);
-/** The schedule the Terms and pricing.md promise: renewal notices 30 days ahead, price changes 21, and never under 7. */
-const RENEWAL_NOTICE_DAYS = 30;
+/** The schedule the Terms and pricing.md promise: renewal notices 40 days ahead, price changes 21, and never under 7. */
+const RENEWAL_NOTICE_DAYS = 40;
 const PRICE_NOTICE_DAYS = 21;
 const PRICE_NOTICE_MIN_DAYS = 7;
 
@@ -1884,7 +1890,7 @@ test("a purchase's confirmation that fails to send never fails the webhook, and 
   expect(f.confirmations()).toHaveLength(1);
 });
 
-test("a renewal notice and a monthly plan's annual reminder go out once, 30 days ahead, to the billing email", async ({
+test("a renewal notice and a monthly plan's annual reminder go out once, 40 days ahead, to the billing email", async ({
   onTestFinished,
 }) => {
   const f = await fixture();
@@ -2031,7 +2037,7 @@ test("a renewal notice sent beside a price change's states the new price that re
     VALUES ('yearly-120', 'yearly', $1, $2, $3, $4, $5)`,
     [f.setup.yearly, CHANGED_PRICES.yearly, LIST_ANNUAL, CHANGED_USD.yearly, f.time.now()],
   );
-  // Inside both windows at once: the renewal notice's 30 days and the change's 21.
+  // Inside both windows at once: the renewal notice's 40 days and the change's 21.
   const renewsAt = new Date(subscription.items.data[0]!.current_period_end * 1000);
   f.time.advanceMilliseconds(renewsAt.getTime() - f.time.now().getTime() - (PRICE_NOTICE_DAYS - 1) * DAY_MS);
   const lateRenewsAt = new Date(lateSubscription.items.data[0]!.current_period_end * 1000);
@@ -2074,7 +2080,7 @@ test("a renewal notice due before its price change's notice states the new price
     VALUES ('yearly-120', 'yearly', $1, $2, $3, $4, $5)`,
     [f.setup.yearly, CHANGED_PRICES.yearly, LIST_ANNUAL, CHANGED_USD.yearly, f.time.now()],
   );
-  // Inside the renewal notice's 30 days, outside the change's 21.
+  // Inside the renewal notice's 40 days, outside the change's 21.
   const renewsAt = new Date(subscription.items.data[0]!.current_period_end * 1000);
   f.time.advanceMilliseconds(renewsAt.getTime() - f.time.now().getTime() - (RENEWAL_NOTICE_DAYS - 1) * DAY_MS);
   await resyncBilling(f.setup, f.database.url, origin, f.mail);

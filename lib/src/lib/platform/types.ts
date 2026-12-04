@@ -396,7 +396,7 @@ export interface PlatformAdapter {
    * One answer per id, for the whole set a save is about to persist. Present
    * where a host can resolve many at once: standalone's sidecar runs one
    * `lsof` for N pids rather than N spawns (`docs/specs/transport.md` ->
-   * "Persisted session"). Absent falls back to `getCwd` per id.
+   * "Persisted session types"). Absent falls back to `getCwd` per id.
    */
   getCwds?(ids: string[]): Promise<Record<string, string | null>>;
   /** TCP listening ports opened by this terminal's process tree (shell + descendants). */
@@ -583,7 +583,7 @@ export interface PlatformAdapter {
 
   /**
    * The Window slot, for the hosts that persist one (`docs/specs/transport.md` ->
-   * "Persisted session"). Separate from `saveState`/`getState` because the blob
+   * "Persisted session types"). Separate from `saveState`/`getState` because the blob
    * is a `PersistedWindow` and every shared reader of `getState` wants a bare
    * `PersistedSession`. Both standalone adapters answer these; VS Code, which
    * persists one Session per webview, omits them.
