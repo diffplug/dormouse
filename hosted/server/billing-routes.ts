@@ -9,10 +9,11 @@ import { END_REASONS, foundingCohort, foundingLapsed, idOf, run, stripeHoldsPric
 import type { BillingClosed, BillingSummary, Withdrawn } from "./billing-summary";
 import { entitledSql, subscribedSql } from "./entitlement";
 import { ACCOUNT_CLOSING, accountClosing, endAfterClosure } from "./closure";
+import { avatarSource } from "./cohort-routes";
 import { presentedLines } from "./disclosure";
 import { checkoutRef, type MetricEvent } from "./metric-labels";
 import { countMetricInTransaction, recordMetric } from "./metrics";
-import { CHECKOUT_CLOSED, PRICE_CHANGED, REFUND_DAYS, TERMS_VERSION, VOICE_DAILY_CAP, isFounderName, isPlan, type Plan } from "./policy-constants";
+import { CHECKOUT_CLOSED, PRICE_CHANGED, REFUND_DAYS, TERMS_VERSION, VOICE_DAILY_CAP, isFounderInitials, isPlan, type Plan } from "./policy-constants";
 import { sendNotices } from "./notices";
 import type { NoticeContext } from "./notice-message";
 import { recordWithdrawal, recordedWithdrawal, settleWithdrawal, withdrawalOffer, type Contact } from "./withdrawal";
@@ -118,6 +119,8 @@ export function billingRoutes(app: Hono<any>, host: (c: Context) => BillingHost)
         suspended: boolean;
         founder: boolean;
         name: string | null;
+        useInitials: boolean | null;
+        image: string | null;
         consent: { termsVersion: string; consentedAt: string } | null;
         withdrawn: Withdrawn | null;
       }>(
@@ -127,7 +130,9 @@ export function billingRoutes(app: Hono<any>, host: (c: Context) => BillingHost)
           ${subscribedSql("u.id")} AS subscribed,
           EXISTS (SELECT FROM dormouse_billing_disputes d WHERE d."userId" = u.id) AS suspended,
           ${subscribedSql("u.id", "$2::text[]")} AS founder,
-          (SELECT f.name FROM dormouse_founders f WHERE f."userId" = u.id) AS name,
+          f.name, f."useInitials",
+          -- Only a founder's picture matters here, and a stored one can be a large data: URL.
+          CASE WHEN ${subscribedSql("u.id", "$2::text[]")} THEN u.image END AS image,
           (SELECT json_build_object('termsVersion', k."termsVersion", 'consentedAt', k."consentedAt")
             FROM dormouse_checkout_consents k WHERE k."userId" = u.id
             ORDER BY k."consentedAt" DESC LIMIT 1) AS consent,
@@ -137,7 +142,7 @@ export function billingRoutes(app: Hono<any>, host: (c: Context) => BillingHost)
               'settled', w."settledAt" IS NOT NULL)
             FROM dormouse_withdrawals w WHERE w."userId" = u.id
             ORDER BY w."submittedAt" DESC LIMIT 1) AS withdrawn
-        FROM "user" u WHERE u.id = $1`,
+        FROM "user" u LEFT JOIN dormouse_founders f ON f."userId" = u.id WHERE u.id = $1`,
         [userId, setup.founding],
       ),
       foundingCohort(billing, setup.founding),
@@ -164,7 +169,12 @@ export function billingRoutes(app: Hono<any>, host: (c: Context) => BillingHost)
       founding: lapsed ? null : founding,
       foundingLapsed: lapsed,
       // Offered while a founding subscription grants access; `name` while shown.
-      founder: { offered: account?.founder === true, name: account?.name ?? null },
+      founder: {
+        offered: account?.founder === true,
+        name: account?.name ?? null,
+        picture: avatarSource(account?.image ?? null) !== null,
+        useInitials: account?.useInitials === true,
+      },
       consent: held ? (account?.consent ?? null) : null,
       withdrawal: offer && { subscription: offer.subscription, startedAt: offer.startedAt, until: offer.until, email: offer.email },
       // Only while it describes the held subscription, its settlement still
@@ -302,16 +312,17 @@ export function billingRoutes(app: Hono<any>, host: (c: Context) => BillingHost)
     });
   });
 
-  // The founders row: shown under `name` only while a founding subscription
-  // grants access. Leaving it needs nothing from billing, so it works while
+  // The founders row: shown by picture, or under the initials `name` when it
+  // has none or `useInitials`, only while a founding subscription grants access. Leaving it needs nothing from billing, so it works while
   // billing is closed or failing, and answers 204.
   app.put("/api/billing/founder", smallBody(JSON_BODY_BYTES), gate, async (c) => {
     const { userId } = c.get("login");
-    const body = await readJson<{ shown?: unknown; name?: unknown }>(c);
+    const body = await readJson<{ shown?: unknown; name?: unknown; useInitials?: unknown }>(c);
     const shown = body?.shown;
     const name = body?.name;
-    if (typeof shown !== "boolean" || (shown && !isFounderName(name)))
-      return c.json({ message: "Choose a name of 1 to 64 characters." }, 400);
+    const useInitials = body?.useInitials;
+    if (typeof shown !== "boolean" || (shown && (!isFounderInitials(name) || typeof useInitials !== "boolean")))
+      return c.json({ message: "Choose initials of 1 to 3 characters." }, 400);
     if (!shown) {
       await accountQuery(host(c), `DELETE FROM dormouse_founders WHERE "userId" = $1`, [userId]);
       return c.body(null, 204);
@@ -319,11 +330,11 @@ export function billingRoutes(app: Hono<any>, host: (c: Context) => BillingHost)
     return billed(c, async (billing, setup, catalog) => {
       const joined = await accountQuery(
         host(c),
-        `INSERT INTO dormouse_founders ("userId", name)
-        SELECT $1, $2 WHERE ${subscribedSql("$1::text", "$3::text[]")}
-        ON CONFLICT ("userId") DO UPDATE SET name = EXCLUDED.name
+        `INSERT INTO dormouse_founders ("userId", name, "useInitials")
+        SELECT $1, $2, $4 WHERE ${subscribedSql("$1::text", "$3::text[]")}
+        ON CONFLICT ("userId") DO UPDATE SET name = EXCLUDED.name, "useInitials" = EXCLUDED."useInitials"
         RETURNING "userId"`,
-        [userId, name, setup.founding],
+        [userId, name, setup.founding, useInitials],
       );
       if (!joined.length) return c.json({ message: FOUNDERS_ONLY }, 409);
       return summary(c, billing, setup, catalog, userId);

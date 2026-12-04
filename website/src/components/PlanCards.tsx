@@ -218,15 +218,14 @@ function BillingToggle({ yearly, onChange, disabled }: { yearly: boolean; onChan
 const AVATAR_CLASS = "-ml-1.5 size-7 shrink-0 rounded-full ring-2 ring-[var(--color-bg)]";
 
 function FounderAvatar({ founder }: { founder: Founder }) {
-  // A proxied image can still 404 after its founder opts out; the initial
-  // keeps their place in the row rather than leaving a broken-image glyph.
+  // A proxied image can still 404 after its founder opts out; the initials
+  // keep their place in the row rather than leaving a broken-image glyph.
   const [broken, setBroken] = useState(false);
   if (founder.avatar && !broken) {
     return (
       <img
         src={founder.avatar}
         alt=""
-        title={founder.name}
         loading="lazy"
         decoding="async"
         referrerPolicy="no-referrer"
@@ -237,11 +236,10 @@ function FounderAvatar({ founder }: { founder: Founder }) {
   }
   return (
     <span
-      title={founder.name}
       aria-hidden="true"
       className={`${AVATAR_CLASS} inline-flex items-center justify-center bg-[var(--color-text)]/15 font-display text-xs`}
     >
-      {founder.name.charAt(0).toUpperCase()}
+      {founder.name}
     </span>
   );
 }
