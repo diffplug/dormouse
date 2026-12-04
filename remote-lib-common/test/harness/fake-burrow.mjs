@@ -58,6 +58,7 @@ import {
   utf8Decode,
   utf8Encode,
   verifyPresenceProof,
+  PAIRING_INVITATION_VERSION,
 } from '../../dist/index.js';
 
 import { attachFrameSocket, closeSocket, receiveFrame, sendFrame } from './frame-socket.mjs';
@@ -178,6 +179,7 @@ export class FakeBurrow extends EventEmitter {
     }
     const keyPair = await generateNoiseKeyPair();
     const invitation = {
+      version: PAIRING_INVITATION_VERSION,
       burrowId: this.burrowId,
       inviteId: randomBase64Url(16),
       expiry: Math.floor(expiresAt / 1000),
@@ -680,6 +682,7 @@ export class FakeBurrow extends EventEmitter {
       ok: true,
       burrowLabel: this.label,
       ...(this.directOnly ? { directOnly: true } : {}),
+      acceptsHybrid: true,
     });
     this.emit('decision', { clientId, allowed: true, record });
   }

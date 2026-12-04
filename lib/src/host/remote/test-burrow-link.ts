@@ -16,6 +16,8 @@
  */
 
 import {
+  ONE_TIME_LINK_VERSION,
+  PAIRING_INVITATION_VERSION,
   DEFAULT_PAIRING_TTL_MS,
   ONE_TIME_LINK_TTL_MS,
   formatOneTimeLinkUrl,
@@ -111,6 +113,7 @@ export function setupQrResult(over: Partial<SetupQrResult> = {}): SetupQrResult 
   const ephPubBase64Url = '3PkQ8sV2mYb1hZr7Lw0cJdN6xTgAeUiOpqRsFuHv9Kz';
   return {
     url: formatPairingInvitationUrl('https://ned-mac.tail9c2f1.ts.net', {
+      version: PAIRING_INVITATION_VERSION,
       burrowId: 'Zq7WmT1cX4bK0nLpRvYeAg',
       inviteId,
       expiry: Math.floor(expiresAt / 1000),
@@ -138,6 +141,7 @@ export function oneTimeWaiting(
   return {
     status: 'waiting',
     url: formatOneTimeLinkUrl(HOSTED_ONE_TIME_ORIGIN, {
+      version: ONE_TIME_LINK_VERSION,
       roomId: 'Rm4qT0vXc8LbN2kZyPaE1w',
       expiry,
       ephPub: fromBase64Url(ephPubBase64Url),

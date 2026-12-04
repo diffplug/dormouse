@@ -10,8 +10,11 @@ import { createTestContext } from "pgstencil/testing";
 import { queryDatabase } from "pgstencil/postgres";
 import {
   API_ROUTES,
+  NOISE_IKHFS_PROTOCOL_NAME,
+  NOISE_IK_PROTOCOL_NAME,
   REMOTE_METHODS,
   generateNoiseKeyPair,
+  linkAcceptsHybrid,
   parsePairingInvitationUrl,
   signinChallenge,
 } from "remote-lib-common";
@@ -21,7 +24,7 @@ import { migrations } from "../migrations";
 import { entitledAccount } from "./accounts";
 import { workerDatabases } from "./worker-roles";
 import { ENTRIES, ORIGINS, TEST_ENROLL_SECRET, alone, bundleWorker, miniflareOptions, testVapidKeys } from "./bundle";
-import { OUT } from "../../scripts/desktop-builds.mjs";
+import { CURRENT, OUT } from "../../scripts/desktop-builds.mjs";
 
 // The desktop compatibility gate (`docs/specs/hosted.md` -> "Desktop
 // compatibility"): each supported release's own `BurrowService`, built from its
@@ -29,7 +32,8 @@ import { OUT } from "../../scripts/desktop-builds.mjs";
 // against this revision's production relay Worker, over real HTTP and
 // WebSocket. Nothing of the release's transport is swapped out: its sockets,
 // headers, and requests are the ones it ships. The phone is today's: Pocket
-// ships with Hosted.
+// ships with Hosted. This checkout's own service runs beside them as
+// `current`, so the hybrid suite is proven end to end before a release ships it.
 
 /** The Burrow resolves `localhost`; Miniflare listens on IPv4. */
 setDefaultResultOrder("ipv4first");
@@ -173,7 +177,7 @@ function desktop(release: Release) {
   };
 }
 
-describe.each(releases)("%s", (tag) => {
+describe.each([...releases, CURRENT])("%s", (tag) => {
   let release: Release;
   beforeAll(async () => {
     release = (await import(pathToFileURL(path.join(OUT, `${tag}.mjs`)).href)) as Release;
@@ -210,6 +214,11 @@ describe.each(releases)("%s", (tag) => {
     const qr = await dormouse.command("setupQr");
     const invitation = await parsePairingInvitationUrl(qr.url, origin);
     expect(invitation, qr.url).not.toBeNull();
+    // Each Burrow is spoken to in the suite its code names: IK through 2.1.0,
+    // the hybrid one from the first release that answers it, this one included.
+    const hybrid = linkAcceptsHybrid(invitation!.version);
+    if (tag === CURRENT) expect(hybrid).toBe(true);
+    const suite = hybrid ? NOISE_IKHFS_PROTOCOL_NAME : NOISE_IK_PROTOCOL_NAME;
     const authenticator = await newAuthenticator(rpId);
     const begun = await call(API_ROUTES.setupBegin, { setupToken: invitation!.setupToken });
     expect(begun.status).toBe(200);
@@ -250,11 +259,14 @@ describe.each(releases)("%s", (tag) => {
     );
     const [item] = pending.queue as { kind: string; clientId: string; pairingId: string }[];
     await dormouse.command("approve", { kind: item.kind, clientId: item.clientId, pairingId: item.pairingId, code });
-    expect((await paired).ok).toBe(true);
+    expect(await paired).toMatchObject({ ok: true, suite });
 
     // The phone connects, and the computer answers it.
     const connected = await phone.connect({ authenticator });
     expect(connected.ok, JSON.stringify(connected.outcome)).toBe(true);
+    expect(connected.suite).toBe(suite);
+    // Only a Burrow that answers the hybrid suite says so in its outcome.
+    expect(connected.outcome.acceptsHybrid === true).toBe(hybrid);
     const hello = await phone.remoteRequest({
       requestId: "r1",
       method: REMOTE_METHODS.hello,

@@ -997,9 +997,14 @@ test("Natural Voice: only the verified admin speaks; the account sees on or off 
     "UPDATE dormouse_voice_usage SET count = $1",
     [VOICE_DAILY_CAP],
   );
+  await queryDatabase(f.database.url, `UPDATE dormouse_voice_tokens SET "lastUsedAt" = now() - interval '1 day'`);
   const requests = f.elevenLabs.requests.length;
   expect((await admin.speak(token, hi)).status).toBe(429);
   expect(f.elevenLabs.requests.length).toBe(requests);
+  // A refused speak is not counted, so it keeps no token alive.
+  expect(
+    await queryDatabase(f.database.url, `SELECT "lastUsedAt" < now() - interval '1 hour' AS idle FROM dormouse_voice_tokens`),
+  ).toEqual([{ idle: true }]);
 
   // A token held by any other account is refused even though it is valid.
   const otherToken = await other.mint();

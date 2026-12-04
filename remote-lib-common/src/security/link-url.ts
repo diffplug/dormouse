@@ -19,6 +19,19 @@
  */
 export const LINK_LOOPBACK_HOSTS: ReadonlySet<string> = new Set(['localhost', '127.0.0.1', '[::1]']);
 
+/** The `v` a pairing QR and a one-time link lead with (`docs/specs/relay.md` -> "Setup tokens and the pairing QR"). */
+export const LINK_VERSIONS = ['1', '2'] as const;
+export type LinkVersion = (typeof LINK_VERSIONS)[number];
+
+export function isLinkVersion(value: string): value is LinkVersion {
+  return (LINK_VERSIONS as readonly string[]).includes(value);
+}
+
+/** Whether a link's Burrow said it answers the hybrid suite. */
+export function linkAcceptsHybrid(version: LinkVersion): boolean {
+  return version === '2';
+}
+
 /** Where one link grammar puts its payload, and how long a whole link may be. */
 export interface LinkUrlShape {
   /**

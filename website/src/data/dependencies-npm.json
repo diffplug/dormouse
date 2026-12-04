@@ -244,6 +244,15 @@
       ]
     },
     {
+      "name": "mlkem",
+      "license": "MIT",
+      "author": "Ajitomi Daisuke",
+      "homepage": "https://github.com/dajiaji/crystals-kyber-js#readme",
+      "versions": [
+        "3.0.0"
+      ]
+    },
+    {
       "name": "node-addon-api",
       "license": "MIT",
       "author": "Node.js API collaborators",

@@ -402,12 +402,13 @@ selftest.withAppended(
   `AES-GCM in the module beside ${WEB_PUSH_SENDER} stays green`,
 );
 
-// The curve ban and the `@noble/ciphers` count read a module specifier, so
-// every form that loads one must redden them, not just the `from` clause the
-// loop appends: a side-effect import, a dynamic import, and a `require`.
+// The curve ban and the two import counts read a module specifier, so every
+// form that loads one must redden them, not just the `from` clause the loop
+// appends: a side-effect import, a dynamic import, and a `require`.
 for (const [pkg, what] of [
   ['@noble/curves/ed25519.js', 'a JavaScript curve'],
   ['@noble/ciphers/chacha.js', 'a third `@noble/ciphers` import'],
+  ['mlkem', 'a second ML-KEM import'],
 ]) {
   for (const violation of [
     `\nimport '${pkg}';\n`,
@@ -422,6 +423,37 @@ for (const [pkg, what] of [
     );
   }
 }
+
+// The ML-KEM count reads every name the package ships as, and the curve ban
+// the one other JavaScript ML-KEM.
+for (const pkg of ['@dajiaji/mlkem', 'crystals-kyber-js', '@noble/post-quantum/ml-kem.js']) {
+  selftest.withAppended(
+    'remote-lib-common/src/security/noise.ts',
+    `\nimport { ml_kem768 } from '${pkg}';\n`,
+    `an ML-KEM from ${pkg} stays green`,
+  );
+}
+
+// A hybrid's KEM sits behind a `+`, so a suite that differs only there is a
+// third protocol too, not the allowed name read up to its `+`; and a suite
+// that shares the classical one's every section but the last is one as well.
+for (const name of [
+  'Noise_IKhfs_25519+MLKEM1024_ChaChaPoly_SHA256',
+  'Noise_IK_25519_ChaChaPoly_BLAKE2s',
+]) {
+  selftest.withAppended(
+    'remote-lib-common/src/security/noise.ts',
+    `\nconst __selftest = '${name}';\n`,
+    `${name}, a near miss of an allowed suite, stays green`,
+  );
+}
+
+// A production caller may hand the option over as a shorthand property too.
+selftest.withAppended(
+  'lib/src/remote/client/one-time-client.ts',
+  '\nconst __selftest = { prologue: 1, suite };\n',
+  'a shorthand `suite` property in a production caller stays green',
+);
 
 const cited = new Map();
 for (const rule of RULES) {
