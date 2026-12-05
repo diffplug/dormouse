@@ -20,31 +20,33 @@ export function dispatchToolOpens(id: string, events: readonly TerminalProtocolE
   for (const event of events) if (event.kind === 'toolOpen') dispatchToolOpen(id, event.open);
 }
 
-function dispatchToolOpen(id: string, { path, place, trusted, fragment }: ToolOpen): void {
+function dispatchToolOpen(id: string, { path, place, trusted, fragment, proof }: ToolOpen): void {
   const sequence = (newest.get(id) ?? 0) + 1;
   newest.set(id, sequence);
   // A document link resolves from here only for a Tool showing no document.
   const cwd = getInheritableCwd(id) ?? directoryOf(path);
   // A document link, one replacing its Tool or one the user did not pick,
   // reports its own failure (docs/specs/dor-tool.md -> Document navigation).
+  const claim = trusted ? proof : undefined;
   if (place === 'self' || (place === 'new' && !trusted)) {
-    return requestOpen(id, { file: path, link: place === 'self' ? 'current' : 'new', fragment, cwd }, trusted);
+    return requestOpen(id, { file: path, link: place === 'self' ? 'current' : 'new', fragment, cwd }, claim);
   }
   const open = (preview: boolean, settled?: (failed: boolean) => void) =>
-    requestOpen(id, { file: path, preview, fragment, cwd }, trusted, settled);
+    requestOpen(id, { file: path, preview, fragment, cwd }, claim, settled);
   open(place === 'preview', (failed) => {
     // A failed activate shows its failure in the slot as a failed select does.
     if (failed && place === 'new' && newest.get(id) === sequence) open(true);
   });
 }
 
-function requestOpen(id: string, params: Record<string, unknown>, trusted: boolean, settled?: (failed: boolean) => void): void {
+/** `proof` is the one a `trusted` open carried, which the handler checks. */
+function requestOpen(id: string, params: Record<string, unknown>, proof: string | undefined, settled?: (failed: boolean) => void): void {
   dispatchDorControlRequest({
     requestId: `osc-open-${crypto.randomUUID()}`,
     surfaceId: id,
     method: SURFACE_CONTROL_METHODS.tool,
     params: { ...params, fresh: false, minimized: false },
-  }, (response) => settled?.(!response.ok && response.error !== PREVIEW_SUPERSEDED_ERROR), { oscOpen: true, oscTrusted: trusted });
+  }, (response) => settled?.(!response.ok && response.error !== PREVIEW_SUPERSEDED_ERROR), { oscOpen: true, oscProof: proof });
 }
 
 /** The parent of an absolute native path; a root keeps its separator. */

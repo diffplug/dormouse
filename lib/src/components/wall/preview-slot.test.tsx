@@ -239,15 +239,17 @@ async function untilTarget(target: string): Promise<void> {
   expect((await paramsOf('surface:slot'))?.toolTarget).toBe(target);
 }
 
-/** `id`'s run serves at `port`; what its first page load was handed. */
+/** `id`'s run serves at `port`; what its first page load was handed beside
+ *  the run's open proof. */
 async function handed(id: string, port: number): Promise<unknown> {
   const frame = () => Array.from(container.querySelectorAll<HTMLIFrameElement>(`[data-lath-leaf="${id}"] iframe`)).at(-1);
   // A Surface the Wall created has no PTY in the fake's own table.
   vi.spyOn(fake, 'getOpenPorts').mockImplementation(async scanned => scanned === id ? [{ protocol: 'tcp', family: 'IPv4', address: '127.0.0.1', port, pid: 1 }] : []);
   act(() => recordToolAnnounce(id, { port, path: '/view', name: null, key: null, dehydrate: false }));
   await waitUntil(() => frame()?.src.includes(`:${port}/`) ?? false);
-  const value = new URL(frame()!.src).searchParams.get('rehydrate');
-  return value === null ? null : JSON.parse(Buffer.from(value, 'base64url').toString('utf8'));
+  const { proof, ...held } = JSON.parse(Buffer.from(new URL(frame()!.src).searchParams.get('rehydrate')!, 'base64url').toString('utf8'));
+  expect(proof).toMatch(/^[\w-]+$/);
+  return held;
 }
 
 async function listRow(id: string) {
@@ -916,12 +918,13 @@ describe('an OSC 367 open', () => {
   const folder = {
     surfaceType: 'tool', command: 'dor __view-folder /repo/docs', toolArgv: ['dor', '__view-folder', '/repo/docs'], cwd: '/repo',
     toolName: 'folder', toolScope: 'builtin', toolRender: 'iframe', toolPort: 'announced', toolKey: ['folder', '/repo/docs'],
-    toolTarget: '/repo/docs',
+    toolTarget: '/repo/docs', toolOpenProof: 'proof-of-this-run',
   };
   const failure = "no Tool matches '/repo/docs/x.pdf'; add an open rule";
-  /** A folder view's own pick unless `trusted` is false, as a link's would be. */
+  /** A folder view's own pick, with its run's proof, unless `trusted` is
+   *  false, as a link's would be. */
   const open = (path: string, preview: boolean, trusted = true, fragment?: string) =>
-    ({ kind: 'toolOpen' as const, open: { path, place: preview ? 'preview' as const : 'new' as const, trusted, ...(fragment ? { fragment } : {}) } });
+    ({ kind: 'toolOpen' as const, open: { path, place: preview ? 'preview' as const : 'new' as const, trusted, ...(fragment ? { fragment } : {}), ...(trusted ? { proof: folder.toolOpenProof } : {}) } });
   /** Live output from Session `id`, as its host forwards it. */
   const emit = (id: string, ...events: ReturnType<typeof open>[]) => act(async () => applyLiveToolEvents(id, events));
 
@@ -1057,13 +1060,13 @@ describe('an OSC 367 open', () => {
     expect(getExternalLinkConfirmationSnapshot()).toBeNull();
   });
 
-  it('asks before a trusted pick outside the folder it shows, which its page never listed', async () => {
+  it.each([['no proof', undefined], ['another run\'s proof', 'proof-of-another-run']])('asks before a trusted pick carrying %s, as bytes its run only echoed would', async (_, proof) => {
     installHost();
     await mountWall([{ id: 'folder', params: folder }]);
     shell('surface:a', null);
     shell('folder', folder.command);
-    await emit('folder', open('/elsewhere/page.html', false));
-    await waitUntil(() => getExternalLinkConfirmationSnapshot()?.uri === '/elsewhere/page.html');
+    await emit('folder', { kind: 'toolOpen', open: { path: '/repo/docs/page.html', place: 'new', trusted: true, ...(proof ? { proof } : {}) } });
+    await waitUntil(() => getExternalLinkConfirmationSnapshot()?.uri === '/repo/docs/page.html');
   });
 
   it('carries a preview\'s fragment to the run of the slot it creates', async () => {
@@ -1503,9 +1506,9 @@ describe('Tool document navigation', () => {
     await answer(await request({ history: 'back', link: 'current' }, 'surface:slot'));
     expect(keeping).toEqual([true, false]);
     expect(await handed('surface:slot', 4002)).toEqual({ v: 1, state: { top: 40 } });
-    // A navigation that holds nothing hands nothing.
+    // A navigation that holds nothing hands nothing but the proof.
     await answer(await request({ history: 'forward', link: 'current' }, 'surface:slot'));
-    expect(await handed('surface:slot', 4003)).toBeNull();
+    expect(await handed('surface:slot', 4003)).toEqual({ v: 1 });
   });
 
   it('pins an in-place visit and traverses Back/Forward without persisting its history', async () => {

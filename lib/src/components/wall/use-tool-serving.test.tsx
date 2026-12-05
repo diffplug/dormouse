@@ -26,6 +26,9 @@ vi.mock('./agent-browser-surface-controller', () => controllerMocks);
 
 const POLL_MS = 1500;
 
+/** The object a first load's `rehydrate` parameter carries. */
+const handed = (url: unknown) => JSON.parse(Buffer.from(new URL(String(url)).searchParams.get('rehydrate')!, 'base64url').toString('utf8'));
+
 function tcp(port: number): OpenPort {
   return { protocol: 'tcp', family: 'IPv4', address: '127.0.0.1', port, pid: 1 };
 }
@@ -150,7 +153,7 @@ describe('port: announced', () => {
     const first = new URL(String(state.params.toolFirstLoad));
     expect(`${first.origin}${first.pathname}`).toBe('http://127.0.0.1:6006/cap/view');
     expect(first.search).toMatch(/^\?theme=dark&rehydrate=[^&]+$/);
-    expect(JSON.parse(Buffer.from(first.searchParams.get('rehydrate')!, 'base64url').toString('utf8'))).toEqual({ v: 1, state: { mode: 'source', top: 12 }, fragment: 'set up' });
+    expect(handed(first)).toEqual({ v: 1, state: { mode: 'source', top: 12 }, fragment: 'set up', proof: state.params.toolOpenProof });
     expect(state.params.toolRehydrate).toBeUndefined();
     // A later commit in the same run (a changed path) carries nothing, and drops a first load not yet spent.
     recordToolAnnounce('tool-1', { ...announce, path: '/cap/other' });
@@ -191,11 +194,27 @@ describe('port: announced', () => {
     expect(toolFirstLoadUrl(state.params.toolFirstLoad, String(state.params.url))).toBe(state.params.toolFirstLoad);
   });
 
-  it('opens a run with nothing held at its bare URL', async () => {
-    recordToolAnnounce('tool-1', { port: 6006, path: '/cap/view', name: null, key: null, dehydrate: true });
+  it('hands each run\'s first load an open proof of its own, kept through that run\'s later commits', async () => {
+    const announce = { port: 6006, path: '/cap/view', name: null, key: null, dehydrate: true };
+    recordToolAnnounce('tool-1', announce);
     const { state } = await run(announced, [[tcp(6006)]]);
     expect(state.params.url).toBe('http://127.0.0.1:6006/cap/view');
+    const proof = state.params.toolOpenProof;
+    expect(proof).toMatch(/^[\w-]{1,64}$/);
+    expect(handed(state.params.toolFirstLoad)).toEqual({ v: 1, proof });
+    recordToolAnnounce('tool-1', { ...announce, path: '/cap/other' });
+    await act(async () => { await vi.advanceTimersByTimeAsync(POLL_MS); });
+    expect(state.params).toMatchObject({ url: 'http://127.0.0.1:6006/cap/other', toolOpenProof: proof });
     expect(state.params.toolFirstLoad).toBeUndefined();
+    // The next run is framed afresh, with a new proof.
+    runId += 1;
+    await act(async () => { await vi.advanceTimersByTimeAsync(POLL_MS); });
+    expect(state.params.toolOpenProof).toBeUndefined();
+    recordToolAnnounce('tool-1', announce);
+    await act(async () => { await vi.advanceTimersByTimeAsync(POLL_MS); });
+    expect(state.params.url).toBe('http://127.0.0.1:6006/cap/view');
+    expect(handed(state.params.toolFirstLoad).proof).toBe(state.params.toolOpenProof);
+    expect(state.params.toolOpenProof).not.toBe(proof);
   });
 
   it('launches a first browser in the Tool\'s own session', async () => {
@@ -405,10 +424,12 @@ describe('port: auto (autobind)', () => {
     expect(state.params.url).toBeUndefined();
   });
 
-  it('frames a sole port once the set is unchanged', async () => {
+  it('frames a sole port once the set is unchanged, at its bare URL: a command that announced nothing gets no open proof', async () => {
     const { state } = await run(auto, [[tcp(6006)], [tcp(6006)]]);
     expect(state.params.url).toBe('http://127.0.0.1:6006/');
     expect(state.params.renderMode).toBe('iframe');
+    expect(state.params.toolFirstLoad).toBeUndefined();
+    expect(state.params.toolOpenProof).toBeUndefined();
   });
 
   it('refuses two ports rather than tie-breaking', async () => {

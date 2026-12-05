@@ -31,7 +31,7 @@ const inFlight = new Map<string, AbortController>();
 export function dispatchDorControlRequest(
   payload: DorControlRequestPayload,
   respond: (response: DorControlResult) => void,
-  { oscOpen = false, oscTrusted = false, terminalLink = false }: { oscOpen?: boolean; oscTrusted?: boolean; terminalLink?: boolean } = {},
+  { oscOpen = false, oscProof, terminalLink = false }: { oscOpen?: boolean; oscProof?: string; terminalLink?: boolean } = {},
 ): void {
   const { requestId } = payload;
   const controller = new AbortController();
@@ -47,8 +47,8 @@ export function dispatchDorControlRequest(
       // Set only for a Session's own OSC 367 `open` (`tool-open-requests.ts`);
       // nothing crossing the control socket reaches this argument.
       ...(oscOpen ? { oscOpen: true } : {}),
-      // A Tool's own word that the user picked its target (`docs/specs/dor-tool.md` -> OSC 367).
-      ...(oscOpen && oscTrusted ? { oscTrusted: true } : {}),
+      // The proof a Tool's `trusted` open carried (`docs/specs/dor-tool.md` -> OSC 367).
+      ...(oscOpen && oscProof !== undefined ? { oscProof } : {}),
       // Set only for a terminal-link click or its confirmed fallback open.
       ...(terminalLink ? { terminalLink: true } : {}),
       signal: controller.signal,

@@ -342,10 +342,14 @@ describe("PlaygroundViewers", () => {
     const { fs, writes, open } = harness();
     fs.write(`${PLAYGROUND_CWD}/src/new.ts`, "");
     const viewer = open("__view-folder", ["."], PLAYGROUND_CWD);
+    // The page's first request carries the run's proof; a later one's is not the run's.
+    const handed = (proof: string) => `?rehydrate=${Buffer.from(JSON.stringify({ v: 1, proof })).toString("base64url")}`;
+    expect((await viewer.handle(get("", handed("run-1"))))!.status).toBe(200);
+    expect((await viewer.handle(get("", handed("run-2"))))!.status).toBe(200);
     const listing = JSON.parse(await text(await viewer.handle(get("list", "?dir=src"))));
     expect(listing.entries.map((entry: { name: string }) => entry.name)).toEqual(["new.ts", "osc.ts", "sanitize.ts"]);
     expect((await viewer.handle(post("select", { path: "src/osc.ts" })))!.status).toBe(200);
-    expect(writes[0][1]).toContain(`"path":"${PLAYGROUND_CWD}/src/osc.ts","place":"preview","trusted":true`);
+    expect(writes[0][1]).toContain(`"path":"${PLAYGROUND_CWD}/src/osc.ts","place":"preview","trusted":true,"proof":"run-1"`);
     // The same body rules as the Node folder viewer's.
     expect(await viewer.handle({ ...post("select", { path: "src/osc.ts" }), contentType: "text/plain" })).toMatchObject({ status: 415 });
     expect(await viewer.handle(post("select", { path: "x".repeat(FOLDER_BODY_LIMIT) }))).toMatchObject({ status: 413 });
