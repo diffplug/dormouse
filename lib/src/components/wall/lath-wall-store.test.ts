@@ -398,6 +398,16 @@ describe('meta writes', () => {
     store.updateParams('missing', { x: 1 });
     expect(store.getSnapshot()).toBe(before);
   });
+
+  it('updateParams commits nothing when every patched key already holds its value, an array by element', () => {
+    const store = seeded();
+    store.updateParams('b', { url: 'https://example.com', tabs: ['https://a.test/', 'https://b.test/'] });
+    const before = store.getSnapshot();
+    store.updateParams('b', { url: 'https://example.com', tabs: ['https://a.test/', 'https://b.test/'], activeTab: undefined });
+    expect(store.getSnapshot()).toBe(before);
+    store.updateParams('b', { tabs: ['https://a.test/'] });
+    expect(store.getSnapshot().leafMeta.get('b')?.params?.tabs).toEqual(['https://a.test/']);
+  });
 });
 
 describe('doored leaves', () => {

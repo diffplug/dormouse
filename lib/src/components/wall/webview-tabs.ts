@@ -16,65 +16,62 @@ export interface WebviewTab extends AgentBrowserTab {
   /** What its view opens at: the newest http(s) page it reported, else the
    *  address it was given. */
   readonly target: string;
+  /** A still of its page, for its placeholder while its view is hidden. */
+  readonly still: ImageBitmap | null;
 }
 
-/** The host id of the Surface's `n`th view: the first is the Surface id
- *  itself, every later one `<surfaceId>#<n>`. */
+/** The host id of the Surface's view `n`: `<surfaceId>#<n>`, `n` a positive
+ *  integer, so no Surface's ids can name another's. */
 function viewId(surfaceId: string, n: number): string {
-  return n === 0 ? surfaceId : `${surfaceId}#${n}`;
+  return `${surfaceId}#${n}`;
 }
 
-/** The `n` of the view `activeView` in params names, or null when it names
- *  none of this Surface's. Params come off the persisted session blob, and a
- *  view id naming another Surface's would adopt that Surface's page. */
-function viewIndex(surfaceId: string, value: unknown): number | null {
-  if (value === surfaceId) return 0;
-  if (typeof value !== 'string' || !value.startsWith(`${surfaceId}#`)) return null;
-  const n = value.slice(surfaceId.length + 1);
-  return /^[1-9]\d{0,8}$/.test(n) ? Number(n) : null;
+/** The view numbers params give the `count` tabs they name (`views`), or null
+ *  unless each is a distinct positive integer: params come off the persisted
+ *  session blob. */
+function savedViews(params: unknown, count: number): number[] | null {
+  const views = (params as { views?: unknown } | null | undefined)?.views;
+  if (!Array.isArray(views) || views.length !== count || new Set(views).size !== count) return null;
+  return views.every((n) => Number.isSafeInteger(n) && n > 0) ? views : null;
 }
 
-export class WebviewTabs {
+/** The app's CSP admits no `data:` image, so a still is decoded for a canvas. */
+async function decodeStill(url: string | null): Promise<ImageBitmap | null> {
+  if (!url) return null;
+  try {
+    const bytes = Uint8Array.from(atob(url.slice(url.indexOf(',') + 1)), (c) => c.charCodeAt(0));
+    return await createImageBitmap(new Blob([bytes], { type: 'image/jpeg' }));
+  } catch {
+    return null;
+  }
+}
+
+export class WebviewTabs implements BrowserTabs {
   private tabs: WebviewTab[];
   /** Never reused while this Surface's tabs live, so a closed view's late
    *  report can reach no other tab. */
   private next: number;
+  /** The tabs whose view is open in this window, which a panel places at once. */
+  private readonly opened = new Set<string>();
   private readonly listeners = new Set<() => void>();
   private readonly handlers = new Map<string, (event: PaneWebviewEvent) => void>();
-  private readonly unsubscribe: () => void;
-  /** What the screen controller registers (docs/specs/dor-browser.md -> "Tabs"). */
-  readonly api: BrowserTabs;
+  readonly chords = true;
 
-  /** The tabs `params` name, the active one keeping the view `activeView`
-   *  names (a move to another window adopts it), the rest unopened. */
+  /** The tabs `params` name, each on the view `views` gives it: a move to
+   *  another window adopts each as it is first shown there. */
   constructor(readonly surfaceId: string, params: unknown, private readonly host: PaneWebviewHost) {
     const saved = browserTabsFromParams(params);
     const targets = saved?.urls ?? [browserUrlFromParams(params) ?? ''];
-    const active = saved?.active ?? 0;
-    const shown = viewIndex(surfaceId, (params as { activeView?: unknown } | null | undefined)?.activeView) ?? 0;
-    this.next = shown + 1;
+    const views = savedViews(params, targets.length) ?? targets.map((_, i) => i + 1);
+    this.next = Math.max(...views) + 1;
     this.tabs = targets.map((target, i) => ({
-      tabId: i === active ? viewId(surfaceId, shown) : viewId(surfaceId, this.next++),
+      tabId: viewId(surfaceId, views[i]),
       target,
       url: target,
       title: null,
-      active: i === active,
+      active: i === (saved?.active ?? 0),
+      still: null,
     }));
-    this.api = {
-      snapshot: () => this.tabs,
-      select: (tabId) => this.select(tabId),
-      close: (tabId) => this.close(tabId),
-      open: () => this.open('about:blank'),
-      chords: true,
-    };
-    this.unsubscribe = host.onEvent((event) => {
-      if (!this.tabs.some((tab) => tab.tabId === event.id)) return;
-      if (event.kind === 'page') this.report(event.id, event);
-      const handler = this.handlers.get(event.id);
-      if (handler) handler(event);
-      // No panel shows this page, so nobody can be asked.
-      else if (event.kind === 'dialog') host.answer(event.id, false);
-    });
   }
 
   subscribe = (listener: () => void): (() => void) => {
@@ -85,9 +82,27 @@ export class WebviewTabs {
   /** In strip order; the same array until a tab changes. */
   snapshot = (): readonly WebviewTab[] => this.tabs;
 
-  active(): WebviewTab {
-    return this.tabs.find((tab) => tab.active)!;
-  }
+  /** A blank tab or `target`, at the end of the strip and active. */
+  open = (target = 'about:blank'): void => {
+    const tab = { tabId: viewId(this.surfaceId, this.next++), target, url: target, title: null, active: true, still: null };
+    this.set([...this.tabs.map((other) => ({ ...other, active: false })), tab]);
+  };
+
+  select = (tabId: string): void => {
+    if (!this.tabs.some((tab) => tab.tabId === tabId && !tab.active)) return;
+    this.set(this.tabs.map((tab) => ({ ...tab, active: tab.tabId === tabId })));
+  };
+
+  /** Close the tab and its view; a closed active tab hands over to its right
+   *  neighbour, else its left. The last tab never closes. */
+  close = (tabId: string): void => {
+    const index = this.tabs.findIndex((tab) => tab.tabId === tabId);
+    if (index < 0 || this.tabs.length < 2) return;
+    this.closeView(tabId);
+    const rest = this.tabs.filter((tab) => tab.tabId !== tabId);
+    const active = (this.tabs[index].active ? rest[index] ?? rest[index - 1] : rest.find((tab) => tab.active))!.tabId;
+    this.set(rest.map((tab) => ({ ...tab, active: tab.tabId === active })));
+  };
 
   /** Hear `id`'s events, which the shown tab's panel answers; returns the
    *  unsubscribe. A dialog from a view nobody hears is answered no. */
@@ -96,83 +111,79 @@ export class WebviewTabs {
     return () => { if (this.handlers.get(id) === handler) this.handlers.delete(id); };
   }
 
-  /** A blank tab or `target`, at the end of the strip and active. */
-  open(target: string): void {
-    const tab = { tabId: viewId(this.surfaceId, this.next++), target, url: target, title: null, active: true };
-    this.set([...this.tabs.map((other) => ({ ...other, active: false })), tab]);
+  isOpen(tabId: string): boolean {
+    return this.opened.has(tabId);
   }
 
-  select(tabId: string): void {
-    if (!this.tabs.some((tab) => tab.tabId === tabId && !tab.active)) return;
-    this.set(this.tabs.map((tab) => ({ ...tab, active: tab.tabId === tabId })));
+  /** Open the tab's view at `url`, or adopt the one it has, here or in another window. */
+  async openView(tabId: string, url: string): ReturnType<PaneWebviewHost['open']> {
+    const result = await this.host.open(tabId, url);
+    if (result.ok && this.tabs.some((tab) => tab.tabId === tabId)) this.opened.add(tabId);
+    return result;
   }
 
-  /** Close the tab and its view; a closed active tab hands over to its right
-   *  neighbour, else its left. The last tab never closes. */
-  close(tabId: string): void {
-    const index = this.tabs.findIndex((tab) => tab.tabId === tabId);
-    if (index < 0 || this.tabs.length < 2) return;
+  /** Destroy the tab's view, which its next showing opens anew. */
+  closeView(tabId: string): void {
     this.host.close(tabId);
-    const rest = this.tabs.filter((tab) => tab.tabId !== tabId);
-    const active = this.tabs[index].active ? (rest[index] ?? rest[index - 1]).tabId : this.active().tabId;
-    this.set(rest.map((tab) => ({ ...tab, active: tab.tabId === active })));
+    this.ended(tabId);
   }
 
   /** Point a tab with no page at `target`, where its view opens. */
   retarget(tabId: string, target: string): void {
-    this.set(this.tabs.map((tab) => tab.tabId === tabId ? { ...tab, target, url: target, title: null } : tab));
+    this.update(tabId, (tab) => ({ ...tab, target, url: target, title: null }));
   }
 
   /** The page a tab's view reports: shown in its strip and chrome, and an
-   *  http(s) one is where it reopens. */
+   *  http(s) one is where it reopens. A new URL drops its still. */
   report(tabId: string, page: Pick<PaneWebviewPage, 'url' | 'title'>): void {
-    const tab = this.tabs.find((candidate) => candidate.tabId === tabId);
-    if (!tab || !page.url) return;
-    const next = { ...tab, url: page.url, title: page.title || null, target: isBrowsableUrl(page.url) ? page.url : tab.target };
-    if (next.url === tab.url && next.title === tab.title && next.target === tab.target) return;
-    this.set(this.tabs.map((candidate) => candidate === tab ? next : candidate));
+    if (!page.url) return;
+    this.update(tabId, (tab) => ({
+      ...tab,
+      url: page.url,
+      title: page.title || null,
+      target: isBrowsableUrl(page.url) ? page.url : tab.target,
+      still: page.url === tab.url ? tab.still : null,
+    }));
   }
 
-  /** The tab a relaunch shows: the one `activeTab` names, or the only page. */
-  private savedActive(): WebviewTab | undefined {
-    const { activeTab } = savedTabsParams(this.pages(), false);
-    return this.tabs.filter((tab) => isBrowsableUrl(tab.target))[activeTab ?? 0];
+  /** Keep a still of the tab's page, unless the page moved on before it came. */
+  takeStill(tabId: string): void {
+    const at = this.tabs.find((tab) => tab.tabId === tabId)?.url;
+    void this.host.snapshot(tabId).then(decodeStill).then((still) => {
+      if (still) this.update(tabId, (tab) => tab.url === at ? { ...tab, still } : tab);
+    });
   }
 
-  private pages(): { url: string; active: boolean }[] {
-    return this.tabs.map((tab) => ({ url: tab.target, active: tab.active }));
-  }
-
-  /** The params that name these tabs (docs/specs/dor-browser.md -> "Tabs"):
-   *  nothing while no tab has a page. */
+  /** The params that name these tabs (docs/specs/dor-browser.md -> "Tabs")
+   *  and their views: nothing while no tab has a page. */
   params(): Record<string, unknown> {
-    const shown = this.savedActive();
+    const named = savedTabsParams(this.tabs.map((tab) => ({ url: tab.target, active: tab.active })), false);
+    const pages = this.tabs.filter((tab) => isBrowsableUrl(tab.target));
+    const shown = pages[named.activeTab ?? 0];
     if (!shown) return {};
-    return {
-      ...savedTabsParams(this.pages(), false),
-      url: shown.target,
-      activeView: shown.tabId === this.surfaceId ? undefined : shown.tabId,
-    };
+    return { ...named, url: shown.target, views: pages.map((tab) => Number(tab.tabId.slice(this.surfaceId.length + 1))) };
   }
 
-  /** Destroy every tab's view: a kill, or a swap to another renderer. */
-  closeAll(): void {
-    for (const tab of this.tabs) this.host.close(tab.tabId);
-    this.forget();
+  /** Route the host's `event` for one of these tabs' views: false when no
+   *  panel hears it. */
+  hear(event: PaneWebviewEvent): boolean {
+    if (event.kind === 'page') this.report(event.id, event);
+    else if (event.kind === 'crashed' || event.kind === 'closed') this.ended(event.id);
+    const handler = this.handlers.get(event.id);
+    handler?.(event);
+    return !!handler;
   }
 
-  /** Hand the Surface to another window, which adopts the view `params`
-   *  names; every other tab's view closes, and reopens its page there. */
-  release(): void {
-    const kept = this.savedActive()?.tabId;
-    for (const tab of this.tabs) if (tab.tabId !== kept) this.host.close(tab.tabId);
-    this.forget();
+  private ended(tabId: string): void {
+    this.opened.delete(tabId);
+    this.update(tabId, (tab) => ({ ...tab, still: null }));
   }
 
-  /** Stop hearing the host, closing nothing. */
-  forget(): void {
-    this.unsubscribe();
-    if (registry.get(this.surfaceId) === this) registry.delete(this.surfaceId);
+  private update(tabId: string, change: (tab: WebviewTab) => WebviewTab): void {
+    const tab = this.tabs.find((candidate) => candidate.tabId === tabId);
+    const next = tab && change(tab);
+    if (!next || (Object.keys(next) as (keyof WebviewTab)[]).every((key) => next[key] === tab[key])) return;
+    this.set(this.tabs.map((candidate) => candidate === tab ? next : candidate));
   }
 
   private set(tabs: WebviewTab[]): void {
@@ -182,27 +193,44 @@ export class WebviewTabs {
 }
 
 const registry = new Map<string, WebviewTabs>();
+/** The host whose events `route` hears. */
+let heard: PaneWebviewHost | null = null;
+
+/** Hand a host event to the Surface whose view it names; a dialog no panel
+ *  hears is answered no, as is one from a view no Surface here has. */
+function route(host: PaneWebviewHost, event: PaneWebviewEvent): void {
+  const tabs = registry.get(event.id.slice(0, event.id.lastIndexOf('#')));
+  if (!tabs?.hear(event) && event.kind === 'dialog') host.answer(event.id, false);
+}
 
 /** The Surface's tabs, made from its params the first time it is shown here. */
 export function acquireWebviewTabs(surfaceId: string, params: unknown): WebviewTabs {
+  const host = getPlatform().paneWebview!;
+  if (heard !== host) {
+    heard = host;
+    host.onEvent((event) => route(host, event));
+  }
   let tabs = registry.get(surfaceId);
-  if (!tabs) registry.set(surfaceId, tabs = new WebviewTabs(surfaceId, params, getPlatform().paneWebview!));
+  if (!tabs) registry.set(surfaceId, tabs = new WebviewTabs(surfaceId, params, host));
   return tabs;
 }
 
-/** Destroy every view of the Surface, which no panel may have shown here. */
+/** Destroy every tab's view, from any window, for a kill or a swap to
+ *  another renderer: those params name when no panel showed the Surface here. */
 export function closeWebviewTabs(surfaceId: string, params: unknown): void {
-  const tabs = registry.get(surfaceId);
-  if (tabs) tabs.closeAll();
-  else getPlatform().paneWebview?.close(viewId(surfaceId, viewIndex(surfaceId, (params as { activeView?: unknown } | null | undefined)?.activeView) ?? 0));
+  const host = getPlatform().paneWebview;
+  if (!host) return;
+  for (const tab of (registry.get(surfaceId) ?? new WebviewTabs(surfaceId, params, host)).snapshot()) host.close(tab.tabId);
+  registry.delete(surfaceId);
 }
 
-/** Let go of the Surface's tabs for a move to another window. */
-export function releaseWebviewTabs(surfaceId: string): void {
-  registry.get(surfaceId)?.release();
+/** Let go of the Surface's tabs, closing nothing: a move to another window,
+ *  which adopts each view as it shows it. */
+export function forgetWebviewTabs(surfaceId: string): void {
+  registry.delete(surfaceId);
 }
 
 /** For tests: a suite reusing a Surface id starts from its params. */
 export function forgetAllWebviewTabs(): void {
-  for (const tabs of [...registry.values()]) tabs.forget();
+  registry.clear();
 }

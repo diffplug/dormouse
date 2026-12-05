@@ -1906,12 +1906,12 @@ describe('Wall on the Lath engine', () => {
     await swapWeb('webview');
     expect(leafIds()).toEqual(['surface:web']);
     expect(container.querySelector('iframe')).toBeNull();
-    expect(pane.of('open').at(-1)).toEqual(['open', 'surface:web', 'http://localhost:5173/']);
+    expect(pane.of('open').at(-1)).toEqual(['open', 'surface:web#1', 'http://localhost:5173/']);
     expect(pane.of('close')).toEqual([]);
 
     await swapWeb('iframe');
     expect(container.querySelector('iframe')).not.toBeNull();
-    expect(pane.of('close')).toEqual([['close', 'surface:web']]);
+    expect(pane.of('close')).toEqual([['close', 'surface:web#1']]);
   });
 
   it('destroys a pane webview on a swap to an automated browser', async () => {
@@ -1921,7 +1921,7 @@ describe('Wall on the Lath engine', () => {
     await flush();
 
     await swapWeb('agent-browser-screencast');
-    expect(pane.of('close')).toEqual([['close', 'surface:web']]);
+    expect(pane.of('close')).toEqual([['close', 'surface:web#1']]);
     expect(requests('launch')).toEqual([expect.objectContaining({ url: 'https://example.com/' })]);
   });
 
@@ -1952,7 +1952,7 @@ describe('Wall on the Lath engine', () => {
     await flush();
     await flushFrame();
     expect(getAgentBrowserScreenController('surface:web')?.snapshot().renderMode).toBe('iframe');
-    expect(pane.of('close')).toEqual([['close', 'surface:web']]);
+    expect(pane.of('close')).toEqual([['close', 'surface:web#1']]);
     expect(context()).toBeNull();
   });
 
@@ -1962,7 +1962,7 @@ describe('Wall on the Lath engine', () => {
     await flush();
 
     expect((await dispatchKill('surface:web'))?.ok).toBe(true);
-    expect(pane.of('close')).toEqual([['close', 'surface:web']]);
+    expect(pane.of('close')).toEqual([['close', 'surface:web#1']]);
   });
 
   it('opens a pane webview\'s new-window target as a tab in its pane', async () => {
@@ -1970,12 +1970,12 @@ describe('Wall on the Lath engine', () => {
     await act(async () => root.render(<Wall restoredLathLayout={webviewLayout('webview')} initialMode="command" />));
     await flush();
 
-    act(() => pane.emit({ id: 'surface:web', kind: 'open-window', url: 'https://example.com/popup' }));
+    act(() => pane.emit({ id: 'surface:web#1', kind: 'open-window', url: 'https://example.com/popup' }));
     const open = [...container.querySelectorAll('button')].find((button) => button.textContent === 'Open in new tab')!;
     await act(async () => { open.click(); });
     await flush();
     expect(leafIds()).toEqual(['surface:web']);
-    expect(pane.of('open').at(-1)).toEqual(['open', 'surface:web#1', 'https://example.com/popup']);
+    expect(pane.of('open').at(-1)).toEqual(['open', 'surface:web#2', 'https://example.com/popup']);
   });
 
   it('carries every tab from a provider to the webview and back, opening only the active one\'s view', async () => {
@@ -1986,13 +1986,13 @@ describe('Wall on the Lath engine', () => {
 
     await act(async () => { getAgentBrowserScreenController('surface:ab-pane')?.actions.setRenderMode?.('webview'); });
     await flush();
-    expect(new Set(pane.of('open').map((call) => call.join()))).toEqual(new Set([['open', 'surface:ab-pane', 'https://b.example/'].join()]));
+    expect(new Set(pane.of('open').map((call) => call.join()))).toEqual(new Set([['open', 'surface:ab-pane#2', 'https://b.example/'].join()]));
     expect(getAgentBrowserScreenController('surface:ab-pane')?.tabs?.snapshot().map((tab) => tab.url))
       .toEqual(['https://a.example/', 'https://b.example/', 'https://c.example/']);
 
     await act(async () => { getAgentBrowserScreenController('surface:ab-pane')?.actions.setRenderMode?.('agent-browser-screencast'); });
     await flush();
-    expect(pane.of('close').map(([, id]) => id)).toEqual(['surface:ab-pane#1', 'surface:ab-pane', 'surface:ab-pane#2']);
+    expect(pane.of('close').map(([, id]) => id)).toEqual(['surface:ab-pane#1', 'surface:ab-pane#2', 'surface:ab-pane#3']);
     expect(requests('launch')).toEqual([expect.objectContaining({ tabs: { urls: ['https://a.example/', 'https://b.example/', 'https://c.example/'], active: 1 } })]);
     expect(await minimizedTabCount()).toBe('3');
   });
@@ -2017,7 +2017,7 @@ describe('Wall on the Lath engine', () => {
     const opened = await controlRequest(SURFACE_CONTROL_METHODS.webview, { url: 'https://example.com/login', focus: false });
     expect(opened).toMatchObject({ ok: true, result: { status: 'created', url: 'https://example.com/login', minimized: false } });
     const id = opened!.result!.surfaceId as string;
-    expect(pane.of('open').at(-1)).toEqual(['open', id, 'https://example.com/login']);
+    expect(pane.of('open').at(-1)).toEqual(['open', `${id}#1`, 'https://example.com/login']);
 
     const listed = await controlRequest(SURFACE_CONTROL_METHODS.list, {});
     expect((listed!.result!.surfaces as Array<{ id: string }>).find((surface) => surface.id === id))
@@ -2061,7 +2061,7 @@ describe('Wall on the Lath engine', () => {
       await flush();
 
       const [tab] = leafIds().filter((id) => !before.includes(id));
-      expect(pane.of('open').at(-1)).toEqual(['open', tab, 'https://accounts.example/login']);
+      expect(pane.of('open').at(-1)).toEqual(['open', `${tab}#1`, 'https://accounts.example/login']);
       expect(requests('launch')).toEqual([]);
 
       // An http:// page the iframe could frame opens in a webview too.
@@ -2075,7 +2075,7 @@ describe('Wall on the Lath engine', () => {
       await act(async () => { newPane.click(); });
       await flush();
       const [docs] = leafIds().filter((id) => !withTab.includes(id));
-      expect(pane.of('open').at(-1)).toEqual(['open', docs, 'http://localhost:5173/docs']);
+      expect(pane.of('open').at(-1)).toEqual(['open', `${docs}#1`, 'http://localhost:5173/docs']);
     } finally {
       untouchedSpy.mockRestore();
     }

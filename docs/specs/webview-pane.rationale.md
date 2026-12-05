@@ -16,7 +16,7 @@ Evidence behind [webview-pane.md](webview-pane.md), keyed by its headings. Measu
 
 Removing the view from its window and adding it back kept the page: no reload, form state intact.
 
-**Why a move to another window keeps only the active tab's view.** The host carries out a command only on a view the sending window owns, and a view changes owner only when the new window opens it. A background tab's view left for the target would stay with the source window until selected there, beyond the reach of a kill in the target, and live until the source window closed. Params then name one view, the one adopted at once.
+**Why `close` alone is heard from any window.** The host carries out a command only on a view the sending window owns, so a panel unmounting in a move's source cannot hide the view its target adopted, and a view changes owner only when a window opens it. A background tab's view stays with the source window until shown in the target, where a kill must still reach it. Until then a dialog it raises goes to the source, which answers no, and the source window's end destroys it, so the tab reloads once selected.
 
 A first load that fails leaves the view with no page at all, and `open` adopts an existing view without navigating it, so Reload would adopt an empty view.
 

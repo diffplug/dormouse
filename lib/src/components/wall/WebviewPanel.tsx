@@ -6,7 +6,6 @@
  * why it is absent.
  */
 import { type MutableRefObject, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { renderModeHasTabs } from 'dor-lib-common/browser-providers';
 import { modalActionButton, PaneMessage, TERMINAL_BOTTOM_RADIUS_CLASS, TextInput } from '../design';
 import { getPlatform } from '../../lib/platform';
 import { isBlankUrl } from '../../lib/platform/browser-automation';
@@ -22,12 +21,12 @@ import { usePaneChrome } from './use-pane-chrome';
 import { useSurfaceSight } from './use-surface-visibility';
 import { LayoutFramesContext, PaneWriteContext, PassthroughPaneIdContext, WallActionsContext } from './wall-context';
 import { subscribePaneMotion } from './pane-motion';
-import type { ChromeActions, RenderMode } from './agent-browser-screen';
+import type { ChromeActions } from './agent-browser-screen';
 import { offeredRenderModes } from './browser-automation';
 import { browserSurfaceUrl, tabDisplayTitle } from './browser-url';
 import { dispatchTabChord, runTabCommand } from './browser-tabs';
 import { NewTabPrompt, useUndrivenScreen } from './IframePanel';
-import { TabStrip, TabSwapConfirm } from './TabStrip';
+import { TabStrip } from './TabStrip';
 import { acquireWebviewTabs, type WebviewTab, type WebviewTabs } from './webview-tabs';
 
 /** How long a pane's rect must hold still before its page is worth a still. */
@@ -41,17 +40,6 @@ export const DOWNLOAD_REFUSED = {
   asker: 'This page tried to download a file.',
   dialog: { dialog: 'alert', message: 'A webview pane downloads nothing.' },
 } as const;
-
-/** The app's CSP admits no `data:` image, so a still is decoded for a canvas. */
-async function decodeStill(url: string | null): Promise<ImageBitmap | null> {
-  if (!url) return null;
-  try {
-    const bytes = Uint8Array.from(atob(url.slice(url.indexOf(',') + 1)), (c) => c.charCodeAt(0));
-    return await createImageBitmap(new Blob([bytes], { type: 'image/jpeg' }));
-  } catch {
-    return null;
-  }
-}
 
 function Still({ image }: { image: ImageBitmap }) {
   const ref = useRef<HTMLCanvasElement>(null);
@@ -80,25 +68,15 @@ export function WebviewPanel({ id, params, parked }: PaneProps) {
   const all = useSyncExternalStore(tabs.subscribe, tabs.snapshot);
   const active = all.find((tab) => tab.active)!;
 
-  // Params name the tabs a relaunch reopens, written only as they change.
-  const written = useRef<Record<string, unknown>>(params ?? {});
+  // Params name the tabs a relaunch reopens; the store skips an unchanged patch.
   useEffect(() => {
-    const patch = Object.entries(tabs.params()).filter(([key, value]) => JSON.stringify(written.current[key]) !== JSON.stringify(value));
-    if (patch.length === 0) return;
-    written.current = { ...written.current, ...Object.fromEntries(patch) };
-    paneWrite.updateParams(id, Object.fromEntries(patch));
+    paneWrite.updateParams(id, tabs.params());
   }, [tabs, all, id, paneWrite]);
   const title = active.url ? tabDisplayTitle(active) : null;
   useEffect(() => {
     if (title) paneWrite.setTitle(id, title);
   }, [id, title, paneWrite]);
 
-  // A swap to a renderer that keeps one page asks first when it would close tabs.
-  const [pendingSwap, setPendingSwap] = useState<(() => void) | null>(null);
-  const gateSwap = useCallback((mode: RenderMode, swap: () => void) => {
-    if (!renderModeHasTabs(mode) && tabs.snapshot().length >= 2) setPendingSwap(() => swap);
-    else swap();
-  }, [tabs]);
   // The header drives the active tab's view, whichever that is now.
   const viewChrome = useRef<ChromeActions | null>(null);
   const chromeActions = useMemo<ChromeActions>(() => ({
@@ -108,7 +86,7 @@ export function WebviewPanel({ id, params, parked }: PaneProps) {
     reload: () => viewChrome.current?.reload(),
   }), []);
   const renderModes = useMemo(() => offeredRenderModes(false, null), []);
-  useUndrivenScreen(id, 'webview', renderModes, active.url, active.title, chromeActions, tabs.api, gateSwap);
+  const { swapConfirm } = useUndrivenScreen(id, 'webview', renderModes, active.url, active.title, chromeActions, tabs);
 
   return (
     <div
@@ -122,18 +100,9 @@ export function WebviewPanel({ id, params, parked }: PaneProps) {
         e.stopPropagation();
       }}
     >
-      <TabStrip tabs={all} onSelect={tabs.api.select} onClose={tabs.api.close} onOpen={() => runTabCommand(id, 'open')} />
+      <TabStrip tabs={all} onSelect={tabs.select} onClose={tabs.close} onOpen={() => runTabCommand(id, 'open')} />
       <WebviewTabView key={active.tabId} surfaceId={id} tab={active} tabs={tabs} parked={parked} chromeRef={viewChrome} />
-      {pendingSwap && (
-        <TabSwapConfirm
-          others={Math.max(0, all.length - 1)}
-          onContinue={() => {
-            setPendingSwap(null);
-            pendingSwap();
-          }}
-          onCancel={() => setPendingSwap(null)}
-        />
-      )}
+      {swapConfirm}
     </div>
   );
 }
@@ -161,7 +130,8 @@ function WebviewTabView({ surfaceId: id, tab, tabs, parked, chromeRef }: {
   const url = browserSurfaceUrl(rawUrl);
   const urlRef = useRef(url);
   urlRef.current = url;
-  const [status, setStatus] = useState<Status>({ kind: 'opening' });
+  // A view already open here is placed at once, with no round trip to adopt it.
+  const [status, setStatus] = useState<Status>(() => ({ kind: tabs.isOpen(viewId) ? 'open' : 'opening' }));
   const statusRef = useRef(status);
   statusRef.current = status;
   // Bumped to open again after a failure.
@@ -186,23 +156,12 @@ function WebviewTabView({ surfaceId: id, tab, tabs, parked, chromeRef }: {
   const setDialogFocus = useCallback((element: HTMLElement | null) => { dialogFocusRef.current = element; }, []);
   // A URL-bar entry made while the view is opening, which the host would drop.
   const pendingNavRef = useRef<string | null>(null);
-  // A still of the page the placeholder shows while the view is hidden. Hiding
+  // The placeholder shows the tab's still while the view is hidden. Hiding
   // never waits for one, so it is taken while the view is shown, as the user
-  // leaves the page: before any overlay can open. It never outlives its page.
-  const [still, setStill] = useState<ImageBitmap | null>(null);
-  const pageUrlRef = useRef(url ?? rawUrl);
+  // leaves the page: before any overlay can open.
   const shownRef = useRef(false);
   const takeStill = useCallback(() => {
-    if (!shownRef.current) return;
-    const at = pageUrlRef.current;
-    void host.snapshot(viewId).then(decodeStill).then((image) => { if (image && pageUrlRef.current === at) setStill(image); });
-  }, [host, viewId]);
-
-  const showPage = useCallback((next: PaneWebviewPage) => {
-    if (!next.url) return;
-    if (next.url !== pageUrlRef.current) setStill(null);
-    pageUrlRef.current = next.url;
-    tabs.report(viewId, next);
+    if (shownRef.current) tabs.takeStill(viewId);
   }, [tabs, viewId]);
 
   // A view left with no page at all is closed, so that Reload opens a new one
@@ -210,18 +169,15 @@ function WebviewTabView({ surfaceId: id, tab, tabs, parked, chromeRef }: {
   // removes, so a view that held the keyboard gives it up here.
   const fail = useCallback((error: string) => {
     answer(false);
-    host.close(viewId);
+    tabs.closeView(viewId);
     setPaneWebviewFocus(viewId, false);
-    setStill(null);
     setStatus({ kind: 'error', error });
-  }, [host, viewId, answer]);
+  }, [tabs, viewId, answer]);
   const settle = useCallback((next: PaneWebviewPage) => {
-    if (next.url || next.loading) {
-      showPage(next);
-      // A page nobody points at or types in still needs a still to hide behind.
-      if (!next.loading) takeStill();
-    } else fail('Couldn’t open the page — it did not load.');
-  }, [showPage, takeStill, fail]);
+    if (!next.url && !next.loading) fail('Couldn’t open the page — it did not load.');
+    // A page nobody points at or types in still needs a still to hide behind.
+    else if (!next.loading) takeStill();
+  }, [takeStill, fail]);
   // What the host last reported while the view was opening: it can be newer
   // than the page `open` answers with, and is not reported again.
   const reportedRef = useRef<PaneWebviewPage | null>(null);
@@ -230,11 +186,11 @@ function WebviewTabView({ surfaceId: id, tab, tabs, parked, chromeRef }: {
   // panel, and only closing its tab or `closeBrowserSurface` destroys it.
   const hasUrl = url !== null;
   useEffect(() => {
-    if (!hasUrl) return;
+    if (!hasUrl || statusRef.current.kind === 'open') return;
     let live = true;
     reportedRef.current = null;
     setStatus({ kind: 'opening' });
-    void host.open(viewId, urlRef.current!).then((result) => {
+    void tabs.openView(viewId, urlRef.current!).then((result) => {
       if (!live) return;
       // A failed open drops the entry, which no later open should take.
       const entry = pendingNavRef.current;
@@ -246,13 +202,14 @@ function WebviewTabView({ surfaceId: id, tab, tabs, parked, chromeRef }: {
       // Read by the event listener before the next render.
       statusRef.current = { kind: 'open' };
       setStatus(statusRef.current);
-      if (entry) {
-        showPage(result.page);
-        host.navigate(viewId, entry);
-      } else settle(reportedRef.current ?? result.page);
+      // The page an adopted view is on, unless the host has reported since.
+      const page = reportedRef.current ?? result.page;
+      tabs.report(viewId, page);
+      if (entry) host.navigate(viewId, entry);
+      else settle(page);
     });
     return () => { live = false; };
-  }, [host, viewId, hasUrl, attempt, showPage, settle]);
+  }, [host, viewId, tabs, hasUrl, attempt, settle]);
 
   useEffect(() => {
     const unsubscribe = tabs.listen(viewId, (event) => {
@@ -396,8 +353,8 @@ function WebviewTabView({ surfaceId: id, tab, tabs, parked, chromeRef }: {
         </PaneMessage>
       ) : status.kind === 'error' ? (
         <PaneMessage className="text-muted">{status.error}</PaneMessage>
-      ) : still && !shown && status.kind === 'open' ? (
-        <Still image={still} />
+      ) : tab.still && !shown && status.kind === 'open' ? (
+        <Still image={tab.still} />
       ) : null}
       {pendingOpenUrl && seen && (
         <NewTabPrompt

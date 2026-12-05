@@ -302,6 +302,13 @@ const DIAGNOSTICS_FIND_MS = 3_000;
 const LAUNCH_CLOSE_RESERVE_MS = OPEN_SETTLE_MS + 4_000;
 const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
+/** Keep `promise` as `id`'s entry in `map` until it settles, unless a newer one replaced it. */
+function trackLatest<P extends Promise<unknown>>(map: Map<string, Promise<unknown>>, id: string, promise: P): P {
+  map.set(id, promise);
+  void promise.finally(() => { if (map.get(id) === promise) map.delete(id); }).catch(() => {});
+  return promise;
+}
+
 /** A Fixed viewport's size, its ratio only when one was asked for. */
 const fixedSize = ({ width, height, dpr }: { width: number; height: number; dpr?: number }): FixedSize =>
   ({ width, height, ...(dpr === undefined ? {} : { dpr }) });
@@ -341,10 +348,7 @@ export function createBrowserHost(deps: BrowserHostDeps) {
   // order.
   const lifecycle = new Map<string, Promise<unknown>>();
   function serialize<T>(id: string, action: () => Promise<T>): Promise<T> {
-    const operation = (lifecycle.get(id) ?? Promise.resolve()).catch(() => {}).then(action);
-    lifecycle.set(id, operation);
-    void operation.finally(() => { if (lifecycle.get(id) === operation) lifecycle.delete(id); }).catch(() => {});
-    return operation;
+    return trackLatest(lifecycle, id, (lifecycle.get(id) ?? Promise.resolve()).catch(() => {}).then(action));
   }
 
   // The closes of each browser that have arrived.
@@ -559,9 +563,7 @@ export function createBrowserHost(deps: BrowserHostDeps) {
             landed = navigating.then(() => {});
           }
         }
-        const swept = sweepAfter(landed, bound, generation);
-        sweeps.set(id, swept);
-        void swept.then(() => { if (sweeps.get(id) === swept) sweeps.delete(id); });
+        const swept = trackLatest(sweeps, id, sweepAfter(landed, bound, generation));
         if (tabs) await openTabs(bound, tabs, swept, requestDeadline);
         return probe;
       }
@@ -587,7 +589,7 @@ export function createBrowserHost(deps: BrowserHostDeps) {
   }
 
   // Each browser's sweep still to run: a blank tab opened before it would be closed.
-  const sweeps = new Map<string, Promise<void>>();
+  const sweeps = new Map<string, Promise<unknown>>();
 
   /** Once `open` returns, close the blank tabs a launch can leave — only while
    *  a real page is open, so never the sole tab, and only for the browser this
@@ -870,9 +872,8 @@ export function createBrowserHost(deps: BrowserHostDeps) {
         default:
           // A new tab waits out its browser's sweep, which would close it as
           // blank, while leaving the tab itself time to open.
-          if (r.op === 'tab' && r.action === 'new' && sweeps.has(bound.id)) {
-            await within(sweeps.get(bound.id)!, requestDeadline - Date.now() - CLOSE_TIMEOUT_MS, 'the launch\'s blank-tab sweep').catch(log);
-          }
+          const sweep = r.op === 'tab' && r.action === 'new' ? sweeps.get(bound.id) : undefined;
+          if (sweep) await within(sweep, requestDeadline - Date.now() - CLOSE_TIMEOUT_MS, 'the launch\'s blank-tab sweep').catch(log);
           return await p.act(b, r);
       }
     } catch (error) {

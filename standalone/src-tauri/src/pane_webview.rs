@@ -1,9 +1,10 @@
 //! docs/specs/webview-pane.md: the native child webviews that render a
-//! `webview` browser Surface, one per Surface id, built with wry directly on
-//! the app window. Every view, and the registry, live on the main thread.
-//! A command from a window that does not own the view does nothing: a panel
-//! unmounting in the source of a move must not hide the view its target
-//! adopted.
+//! `webview` browser Surface, one per tab, keyed by an opaque view id, built
+//! with wry directly on the app window. Every view, and the registry, live on
+//! the main thread. A command from a window that does not own the view does
+//! nothing, but `close`: a panel unmounting in the source of a move must not
+//! hide the view its target adopted, while a kill in the target closes the
+//! background tabs it has not yet adopted.
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Webview};
@@ -712,8 +713,8 @@ mod imp {
     }
 
     pub fn close(webview: Webview, id: String) -> Result<(), String> {
-        command(webview, true, move |panes, webview, owner| {
-            Ok(remove(panes, |pane_id, pane| pane_id == id && pane.owner == owner, Some(webview)))
+        command(webview, true, move |panes, webview, _| {
+            Ok(remove(panes, |pane_id, _| pane_id == id, Some(webview)))
         })
     }
 
@@ -1723,9 +1724,8 @@ mod imp {
         Ok(())
     }
 
-    pub fn close(webview: Webview, id: String) -> Result<(), String> {
-        let owner = label(&webview);
-        remove(|pane_id, pane| pane_id == id && pane.owner == owner, true);
+    pub fn close(_: Webview, id: String) -> Result<(), String> {
+        remove(|pane_id, _| pane_id == id, true);
         Ok(())
     }
 

@@ -1,9 +1,11 @@
 /** The tab strip every tabbed browser renderer draws under its header
  *  (docs/specs/dor-browser.md → "Tabs"). */
-import { useEffect, useRef } from 'react';
+import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { clsx } from 'clsx';
+import { renderModeHasTabs } from 'dor-lib-common/browser-providers';
 import type { AgentBrowserTab } from '../../lib/agent-browser-tab';
 import { useOccludePaneWebviews } from '../../lib/pane-webview-occlusion';
+import type { RenderMode } from './agent-browser-screen';
 import { tabDisplayTitle } from './browser-url';
 
 /** Absent with fewer than two tabs. Middle-click closes a tab; a double-click
@@ -66,10 +68,34 @@ export function TabStrip({ tabs, onSelect, onClose, onOpen }: {
   );
 }
 
+/** Holds a swap to a renderer that keeps only the active tab behind
+ *  `TabSwapConfirm` while `count` tabs would close to one; `overlay` is the
+ *  confirm to draw over the pane. */
+export function useTabSwapGate(count: number): { gate(mode: RenderMode, swap: () => void): void; overlay: ReactNode } {
+  const [pending, setPending] = useState<(() => void) | null>(null);
+  const countRef = useRef(count);
+  countRef.current = count;
+  const gate = useCallback((mode: RenderMode, swap: () => void) => {
+    if (!renderModeHasTabs(mode) && countRef.current >= 2) setPending(() => swap);
+    else swap();
+  }, []);
+  const overlay = pending && (
+    <TabSwapConfirm
+      others={Math.max(0, count - 1)}
+      onContinue={() => {
+        setPending(null);
+        pending();
+      }}
+      onCancel={() => setPending(null)}
+    />
+  );
+  return { gate, overlay };
+}
+
 /** The typed confirm before a swap to a renderer that keeps only the active
  *  tab closes the `others`. It takes the keyboard as it appears, so the
  *  typed key is its own. */
-export function TabSwapConfirm({ others, onContinue, onCancel }: {
+function TabSwapConfirm({ others, onContinue, onCancel }: {
   others: number;
   onContinue(): void;
   onCancel(): void;

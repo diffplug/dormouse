@@ -20,7 +20,7 @@ Source of truth: `BROWSER_PROVIDERS` and `parseRenderMode` in `dor-lib-common/sr
 ## Canonical Params
 
 - **Must treat `renderMode` as canonical, resolving an absent one to `iframe`, never to a live agent-browser.** Only params may omit it; a live `ScreenSnapshot` always carries one.
-- `url` is the canonical target across render swaps and relaunches. Agent-browser mirrors the newest http(s) active tab URL into it, and the host relaunches at nothing else; iframe persists only navigations Dormouse chrome initiated; webview, and its `activeView`: `docs/specs/webview-pane.md` -> "Lifetime".
+- `url` is the canonical target across render swaps and relaunches. Agent-browser mirrors the newest http(s) active tab URL into it, and the host relaunches at nothing else; iframe persists only navigations Dormouse chrome initiated; webview, and its `views`: `docs/specs/webview-pane.md` -> "Lifetime".
 - `tabs` and `activeTab` name a tabbed browser's tabs for a relaunch ([Tabs](#tabs)): the http(s) tabs in strip order, and the active one's index among them (a blank active tab's left neighbour). Absent below two such tabs and for a Tool.
 - **Must keep persisted browser params flat** — `browserViewport` stores resolved sizing, `launchFallback` may carry restore params — and derive popped-out presentation from `renderMode`, never a separate flag.
 - **Never carry a stream in params**: the stream a launch, `attach`, or `dor` hands over goes straight to the Surface's controller (rationale).

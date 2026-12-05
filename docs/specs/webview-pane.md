@@ -26,12 +26,12 @@ Source of truth: `webviewCommand` in `dor/src/commands/iframe.ts`; `pageOf` in `
 
 ## Lifetime
 
-Each tab (`docs/specs/dor-browser.md` -> "Tabs") has its own pane webview, which the host keys by an opaque view id: the Surface id for the first, `<surfaceId>#<n>` after, `n` never reused while the Surface's tabs live.
+Each tab (`docs/specs/dor-browser.md` -> "Tabs") has its own pane webview, which the host keys by an opaque view id derived from the Surface id; `views` in params names each tab's.
 
 - **Must keep a Surface's tabs past its panel**: a mounting panel opens or adopts its active tab's view, an unmounting one only hides it.
 - **Must create a tab's view only when the tab is first shown.**
-- A move between Workspaces reloads nothing; one to another window reparents the active tab's view, which params name as `activeView` unless it is the Surface id, and closes the others, each reloading once selected (rationale).
-- **Only closing its tab, `closeBrowserSurface`, the end of its window, a reload of that window's app webview, a first load that fails, its page's process ending, or, on Windows, its page closing itself destroys one** (rationale); on Windows a failed load shows the engine's error page, and only a view that cannot be built is destroyed. A background tab whose page ended reloads once selected.
+- A move between Workspaces reloads nothing; one to another window reparents each tab's view as the tab is first shown there, so a background tab keeps its live page (rationale).
+- **Only closing its tab, `closeBrowserSurface` from any window, the end of its window, a reload of that window's app webview, a first load that fails, its page's process ending, or, on Windows, its page closing itself destroys one** (rationale); on Windows a failed load shows the engine's error page, and only a view that cannot be built is destroyed. A background tab whose page ended reloads once selected.
 
 `url` in params is the newest top-level `http(s)` URL the host reports for the active tab, and `tabs` each tab's. A restart is a cold load there; the profile's cookies and storage survive it.
 

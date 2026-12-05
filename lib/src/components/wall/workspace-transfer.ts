@@ -9,7 +9,7 @@ import type { TerminalGrid } from '../../lib/terminal-transfer';
 import { forgetAux, getAux } from '../../lib/aux-terminal';
 import { releaseSession, serializeTerminal, getTerminalInstance } from '../../lib/terminal-registry';
 import { disposeAgentBrowserSurfaceController } from './agent-browser-surface-controller';
-import { releaseWebviewTabs } from './webview-tabs';
+import { forgetWebviewTabs } from './webview-tabs';
 import { workspaceRecord, type PersistedSession, type PersistedWorkspace, type WorkspaceId } from '../../lib/session-types';
 import type { WorkspaceMeta } from '../../lib/workspace-store';
 import type { SaveOptions } from '../../lib/session-save';
@@ -123,10 +123,10 @@ export async function prepareWorkspaceTransfer(
       // A browser's session lives in the host, and the target attaches to it
       // from the persisted params; this Window only lets go of its viewer, or
       // a popped-out one would keep streaming here and both would auto-revert
-      // the same window. A pane webview's active view is adopted there.
+      // the same window. The target adopts each pane webview as it shows it.
       for (const id of allIds) {
         disposeAgentBrowserSurfaceController(id);
-        releaseWebviewTabs(id);
+        forgetWebviewTabs(id);
       }
       for (const id of [...terminalIds, ...reaped]) releaseSession(id);
     },

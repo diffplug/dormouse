@@ -6,9 +6,8 @@ import { TERMINAL_BOTTOM_RADIUS_CLASS } from '../design';
 import { isEditableTarget, isTerminalInputProxy } from '../../lib/dom';
 import { isMacSelectAll } from '../../lib/select-all';
 import type { BrowserViewportSetting } from 'dor-lib-common/browser-viewports';
-import { renderModeHasTabs } from 'dor-lib-common/browser-providers';
 import type { RenderMode } from './agent-browser-screen';
-import { TabStrip, TabSwapConfirm } from './TabStrip';
+import { TabStrip, useTabSwapGate } from './TabStrip';
 import { runTabCommand } from './browser-tabs';
 import { resolveRenderMode } from './browser-surface';
 import { BROWSER_PROVIDER_GUI, surfaceProvider } from './browser-automation';
@@ -89,6 +88,9 @@ export function AgentBrowserPanel({ id, params: rawParams, parked, renderMode: r
 
   const snapshot = useSyncExternalStore(controller.subscribe, controller.snapshot);
   const { tabs, status, hasFrame, poppedOut, phase, error } = snapshot;
+  // Crossing to a single-page renderer closes all but the active tab, so with
+  // others open that swap asks first; a renderer that shows tabs reopens every one.
+  const { gate: gateSwap, overlay: swapConfirm } = useTabSwapGate(tabs.length);
   const onReadyRef = useRef(onReady);
   onReadyRef.current = onReady;
   useEffect(() => {
@@ -134,19 +136,14 @@ export function AgentBrowserPanel({ id, params: rawParams, parked, renderMode: r
       viewport,
       updateParameters: (next) => paneWrite.updateParams(id, next),
       setTitle: (nextTitle) => paneWrite.setTitle(id, nextTitle),
-      requestRenderSwap: (mode, swapViewport) => {
-        // A renderer that shows tabs reopens every one; another keeps only the
-        // active one, so that swap asks first when it would close any.
-        if (!renderModeHasTabs(mode) && controller.snapshot().tabs.length >= 2) setPendingRenderSwap({ mode, viewport: swapViewport });
-        else swapRenderMode(mode, swapViewport);
-      },
+      requestRenderSwap: (mode, swapViewport) => gateSwap(mode, () => swapRenderMode(mode, swapViewport)),
       launchFailed: (error) => actionsRef.current.onBrowserLaunchFailed?.(id, error),
     });
     return () => handle.detach();
     // The sink closes over `paneWrite` + `id`, both stable for a mounted pane
     // (Wall memoizes paneWrite; id never changes), so this still binds once per
     // controller — preserving the sink's identity stability.
-  }, [controller, paneWrite, id]);
+  }, [controller, paneWrite, id, gateSwap]);
 
   // Feed effective on-screen visibility (foreground window, not a parked leaf,
   // not under a zoomed one) so the controller can park a hidden pane after the
@@ -155,10 +152,6 @@ export function AgentBrowserPanel({ id, params: rawParams, parked, renderMode: r
   useEffect(() => {
     controller.setSight(sight);
   }, [controller, sight]);
-
-  // Crossing to a single-page renderer closes all but the active tab; when
-  // others are open the swap is gated behind a typed confirm (overlay below).
-  const [pendingRenderSwap, setPendingRenderSwap] = useState<{ mode: RenderMode; viewport?: BrowserViewportSetting } | null>(null);
 
   // --- input forwarding (stream-native input_* messages) ---
 
@@ -479,16 +472,7 @@ export function AgentBrowserPanel({ id, params: rawParams, parked, renderMode: r
         ) : placeholder ? (
           <div className="px-4 text-center text-sm text-muted">{placeholder}</div>
         ) : null}
-        {pendingRenderSwap && (
-          <TabSwapConfirm
-            others={Math.max(0, tabs.length - 1)}
-            onContinue={() => {
-              setPendingRenderSwap(null);
-              swapRenderMode(pendingRenderSwap.mode, pendingRenderSwap.viewport);
-            }}
-            onCancel={() => setPendingRenderSwap(null)}
-          />
-        )}
+        {swapConfirm}
       </div>
     </div>
   );

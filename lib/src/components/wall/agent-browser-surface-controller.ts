@@ -1396,11 +1396,8 @@ export class AgentBrowserSurfaceController {
     }
     if (tabs) {
       const named = savedTabsParams(tabs, this.isTool);
-      const saved = browserTabsFromParams(named);
-      if (JSON.stringify(saved) !== JSON.stringify(this.savedTabs)) {
-        this.savedTabs = saved;
-        Object.assign(patch, named);
-      }
+      this.savedTabs = browserTabsFromParams(named);
+      Object.assign(patch, named);
     }
     if (Object.keys(patch).length > 0) this.writeParams(patch);
   }
