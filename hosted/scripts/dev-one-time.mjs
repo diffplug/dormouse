@@ -240,11 +240,11 @@ async function main() {
   );
   // Under `pnpm dev:hosted` the Tool frames the account origin, not this page.
   if (attached) return;
-  // OSC 367 (docs/specs/dor-tool.md -> OSC 367): frame this port's page, not
-  // Wrangler's inspector, which the same process tree also binds.
-  process.stdout.write(
-    `\u001b]367;serve;${JSON.stringify({ v: 1, port: tryPort, path: PAGE_PATH })}\u001b\\`,
-  );
+  // Run as a Tool, frame this port's page, not Wrangler's inspector, which
+  // the same process tree also binds (docs/specs/dor-tool.md -> Tool channel).
+  // Imported here, so the test that loads this module needs no built scaffold.
+  const { toolHost } = await import("@dor-tools/scaffold/server");
+  await toolHost().serve({ port: tryPort, path: PAGE_PATH });
 }
 
 if (

@@ -143,7 +143,7 @@ export class VSCodeAdapter implements PlatformAdapter {
       } else if (msg.type === 'pty:replay') {
         // The replay report filter catches the reply a declined colour query
         // provokes — a backstop, not the contract.
-        const data = parseReplay(msg.id, msg.data, msg.shellNonce);
+        const data = parseReplay(msg.id, msg.data, msg.shellNonce, msg.toolReports);
         for (const handler of this.replayHandlers) {
           handler({ id: msg.id, data });
         }
@@ -292,7 +292,7 @@ export class VSCodeAdapter implements PlatformAdapter {
   }
 
   writePty(id: string, data: string, options?: WritePtyOptions): void {
-    this.vscode.postMessage({ type: 'pty:input', id, data, userInput: options?.userInput, launch: options?.launch });
+    this.vscode.postMessage({ type: 'pty:input', id, data, userInput: options?.userInput });
   }
 
   sendPtyInput(id: string, events: readonly PtyInputEvent[], signal?: AbortSignal): Promise<void> {

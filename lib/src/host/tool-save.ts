@@ -9,7 +9,7 @@
  * verify its loopback listener in the network namespace sending the POST.
  */
 import { request } from 'node:http';
-import { TOOL_SAVE_REPLY_LIMIT, TOOL_SAVE_REQUEST, parseToolSaveReply, validToolServePath } from '@dor-tools/api/osc';
+import { TOOL_SAVE_REPLY_LIMIT, TOOL_SAVE_REQUEST, parseToolSaveReply, validToolServePath } from '@dor-tools/api/protocol';
 import { listenerUrlsByPort } from '../components/wall/port-url';
 import type { ToolSaveEndpoint } from '../lib/tool-save-endpoint';
 import type { OpenPort } from '../lib/platform/types';

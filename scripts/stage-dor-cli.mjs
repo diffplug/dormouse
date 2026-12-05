@@ -38,7 +38,7 @@ export async function stageDorCli(targetPath) {
   );
 
   if (process.platform !== 'win32') {
-    await chmod(resolve(targetRoot, 'bin', 'dor'), 0o755);
+    for (const name of ['dor', 'dor-tool-relay']) await chmod(resolve(targetRoot, 'bin', name), 0o755);
   }
 }
 

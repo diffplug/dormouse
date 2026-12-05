@@ -20,6 +20,7 @@ Public PTY env:
 - `DORMOUSE_HOST` — hosting app kind: `vscode` or `standalone`.
 - `DORMOUSE_HOST_WORKSPACE` — VS Code only: the loaded on-disk `.code-workspace` file, else the first workspace folder (an untitled workspace has no file and falls through). Unset under standalone and for an empty VS Code window.
 - `DORMOUSE_CONTROL_SOCKET` and `DORMOUSE_CONTROL_TOKEN` — private control endpoint credentials, **set together or not at all**. The token is a CSPRNG value (`docs/specs/security-local.md` → "The dor control socket").
+- `DOR_TOOL_SOCKET`, `DOR_TOOL_TOKEN`, `DOR_TOOL_SESSION`, and `DOR_TOOL_RELAY` — the Tool channel's names (`docs/specs/dor-tool.md` → Tool channel): the control socket and token, `DORMOUSE_SURFACE_ID`, and the staged `bin/dor-tool-relay`, which runs `dor __tool-message <json>`. **Must set them per spawn only beside the control variables, never inheriting a launching terminal's.**
 
 The CLI also reads `DORMOUSE_AGENT_BROWSER_BIN` and `DORMOUSE_PLAYWRIGHT_BIN`, the user's own binary overrides that no host sets (`docs/specs/dor-browser.md`). **An empty override must read as unset**, in `dor` and the hosts alike.
 
@@ -47,6 +48,7 @@ Source of truth: `scripts/stage-dor-cli.mjs`, `dor/bin/dor`, `dor/bin/dor.cmd`, 
 
 - **Must run the bundled Windows runtime from WSL**, translating only its executable path; script and pipe paths stay opaque. Requires WSL's Windows interop.
 - **Must translate the caller's `PWD` back to Windows for the CLI only**, never for other Windows programs, and forward its distro name.
+- **Must forward `DOR_TOOL_RELAY` translated (`/p`)**: a Linux process cannot open the Windows pipe, so a Tool there sends through the relay.
 - **Must run `dor agent-browser` / `dor playwright`'s provider CLI on Windows**, where its browser reaches the caller's dev server over WSL's localhost forwarding. **Must translate an absolute Linux path in a provider's path positions** (its path verbs' arguments and path options' values) **when its directory exists, and Windows paths in those verbs' output back**; other arguments cross unchanged (rationale).
 
 Source of truth: `WSL_CLI_ENV` in `standalone/sidecar/pty-core.js`, `dor/bin/dor`, `dor/src/commands/wsl-paths.ts`.
@@ -333,7 +335,7 @@ Source of truth: `dor/src/commands/skill.ts`, whose printed text is pinned byte-
 
 - **Must always send `focus`**, true only for `--focus`.
 - **Must reject `--focus` with `--minimize` before side effects.** A focused reuse reveals a Door.
-- **Never send `focus` from the webview's own requests** (link clicks, OSC 367 `open`, document navigation), the only requests without it: they create focus-neutrally and focus what they reveal, except a quiet preview slot. An aux terminal is never the caller ([Aux callers and targets](#aux-callers-and-targets)).
+- **Never send `focus` from the webview's own requests** (link clicks, a Tool's `open`, document navigation), the only requests without it: they create focus-neutrally and focus what they reveal, except a quiet preview slot. An aux terminal is never the caller ([Aux callers and targets](#aux-callers-and-targets)).
 - Workspace creation stays in the background; activation uses `dor workspace switch`.
 
 Source of truth: `handleDorControl` in `lib/src/components/wall/use-dor-control.ts`.

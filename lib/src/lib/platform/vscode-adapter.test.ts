@@ -220,17 +220,14 @@ describe('VSCodeAdapter PTY exit handling', () => {
       { kind: 'toolState', state: { dirty: true } },
     ] }));
     expect(getToolDirty(id)).toBe(true);
-    windowTarget.dispatchEvent(hostMessage({ type: 'terminal:toolEvents', id, events: [
-      { kind: 'semantic', event: { type: 'commandStart', source: 'osc633_boundaries' } },
-    ] }));
+    windowTarget.dispatchEvent(hostMessage({ type: 'terminal:toolEvents', id, events: [{ kind: 'toolRunStart' }] }));
     expect(getToolDirty(id)).toBeNull();
     const before = postMessage.mock.calls.length;
-    windowTarget.dispatchEvent(hostMessage({ type: 'pty:replay', id, data: '\x1b]633;C\x07\x1b]367;state;{"v":1,"dirty":false}\x07\x1b]633;D;0\x07' }));
+    windowTarget.dispatchEvent(hostMessage({ type: 'pty:replay', id, data: '\x1b]633;C\x07', toolReports: [{ kind: 'toolState', state: { dirty: false } }] }));
     expect(getToolDirty(id)).toBe(false);
     expect(postMessage.mock.calls).toHaveLength(before);
-    windowTarget.dispatchEvent(hostMessage({ type: 'pty:replay', id, data: 'tail without state' }));
-    expect(getToolDirty(id)).toBe(false);
-    windowTarget.dispatchEvent(hostMessage({ type: 'pty:replay', id, data: '\x1b]633;C\x07' }));
+    // Printed, it is output: the replay's owner holds nothing.
+    windowTarget.dispatchEvent(hostMessage({ type: 'pty:replay', id, data: '\x1b]367;state;{"v":1,"dirty":true}\x07' }));
     expect(getToolDirty(id)).toBeNull();
   });
 
@@ -242,22 +239,19 @@ describe('VSCodeAdapter PTY exit handling', () => {
     // in the same batch belongs to the new run.
     windowTarget.dispatchEvent(hostMessage({ type: 'terminal:toolEvents', id: 'tool-1', events: [
       { kind: 'toolAnnounce', announce: { port: 6005, name: null, key: null, dehydrate: false } },
-      { kind: 'semantic', event: { type: 'commandStart', source: 'osc633_boundaries' } },
+      { kind: 'toolRunStart' },
       { kind: 'toolAnnounce', announce: { port: 6006, name: null, key: null, dehydrate: false } },
     ] }));
     expect(getToolAnnounce('tool-1')?.port).toBe(6006);
-    windowTarget.dispatchEvent(hostMessage({ type: 'terminal:toolEvents', id: 'tool-1', events: [
-      { kind: 'semantic', event: { type: 'commandStart', source: 'osc633_boundaries' } },
-    ] }));
+    windowTarget.dispatchEvent(hostMessage({ type: 'terminal:toolEvents', id: 'tool-1', events: [{ kind: 'toolRunStart' }] }));
     expect(getToolAnnounce('tool-1')).toBeNull();
     const repliesBeforeReplay = postMessage.mock.calls.length;
-    windowTarget.dispatchEvent(hostMessage({ type: 'pty:replay', id: 'tool-1', data: '\x1b]367;serve;{"v":1,"port":6007}\x1b\\' }));
+    windowTarget.dispatchEvent(hostMessage({ type: 'pty:replay', id: 'tool-1', data: '',
+      toolReports: [{ kind: 'toolAnnounce', announce: { port: 6007, name: null, key: null, dehydrate: false } }] }));
     expect(getToolAnnounce('tool-1')?.port).toBe(6007);
     expect(postMessage.mock.calls).toHaveLength(repliesBeforeReplay);
-    windowTarget.dispatchEvent(hostMessage({ type: 'pty:replay', id: 'tool-1', data: '\x1b]633;C\x07' }));
-    expect(getToolAnnounce('tool-1')).toBeNull();
     windowTarget.dispatchEvent(hostMessage({ type: 'pty:replay', id: 'tool-1', data: '\x1b]633;C\x07\x1b]367;serve;{"v":1,"port":6008}\x07' }));
-    expect(getToolAnnounce('tool-1')?.port).toBe(6008);
+    expect(getToolAnnounce('tool-1')).toBeNull();
   });
 
   it('parses replay buffers into semantic events and strips OSCs before forwarding', () => {

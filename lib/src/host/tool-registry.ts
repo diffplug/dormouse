@@ -22,7 +22,7 @@ export type ToolScope = 'repo' | 'user' | 'import';
 
 
 /** How Dormouse learns which port to frame absent an announcement: `announced`
- *  frames nothing without OSC 367, `auto` autobinds a single bound port and
+ *  frames nothing without a `serve`, `auto` autobinds a single bound port and
  *  refuses two (`docs/specs/dor-tool.md` -> Serving; the decision itself is
  *  `use-tool-serving.ts`). */
 export type ToolPortMode = 'announced' | 'auto';

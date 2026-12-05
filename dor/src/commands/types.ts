@@ -673,6 +673,8 @@ export interface ControlClient {
   toolSurface(request: ToolSurfaceRequest): Promise<ToolSurfaceResponse>;
   toolList(request: ToolListRequest): Promise<ToolListResponse>;
   openHandlers(request: OpenHandlersRequest): Promise<OpenHandlersResponse>;
+  /** A Tool's message, from a process that cannot open the socket itself (`dor __tool-message`). */
+  toolMessage(params: unknown): Promise<unknown>;
   sendSurface(request: SendSurfaceRequest): Promise<SendSurfaceResponse>;
   readSurface(request: ReadSurfaceRequest): Promise<ReadSurfaceResponse>;
   awaitSurface(request: AwaitSurfaceRequest): Promise<AwaitSurfaceResponse>;

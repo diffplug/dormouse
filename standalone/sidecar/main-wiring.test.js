@@ -81,3 +81,10 @@ test('a Tool save request is checked against the Session\'s own port scan', () =
   assert.match(source, /\{\s*requestToolSave\s*\}\s*=\s*require\('\.\/tool-save\.cjs'\)/);
   assert.match(source, /case 'tool:save':[\s\S]*?requestToolSave\(data\.request,\s*\{\s*getSaveEndpoint:\s*host\.getSaveEndpoint,\s*openPortsMany:\s*mgr\.openPortsFor\s*\}\)/);
 });
+
+test('a Tool message on the control socket goes to the PTY owner, never to the webview', () => {
+  // Without the intercept the request reaches the webview, which refuses it,
+  // and no Tool can serve, report, open, or dehydrate (docs/specs/dor-tool.md -> Tool channel).
+  assert.match(source, /\{\s*createSidecarHost,\s*TOOL_MESSAGE_METHOD\s*\}\s*=\s*require\('\.\/burrow\.cjs'\)/);
+  assert.match(source, /if \(event !== 'dor:controlRequest' \|\| data\.method !== TOOL_MESSAGE_METHOD\) return send\(event, data\);\s*void host\.toolMessage\(data\.surfaceId, data\.params\)\.then\(\(answer\) => dorControl\.respond\(\{ requestId: data\.requestId, \.\.\.answer \}\)\);/);
+});

@@ -17,7 +17,7 @@ import type { AlertCommand } from '../../lib/src/host/alert-protocol';
 import type { PeerLinkDeps } from '../src/peer-link';
 import type { BurrowDeps } from '../src/burrow';
 import type { WebviewChannel } from '../src/webview-messaging';
-import { openSequence, serveSequence } from '@dor-tools/api/osc';
+import { openMessage, serveMessage } from '@dor-tools/api/protocol';
 import { removeDir, tempStorageDir } from './helpers';
 
 /** What `message-router.ts` hands the two modules it configures at load. */
@@ -86,6 +86,9 @@ const ptys = vi.hoisted(() => ({
   flow: [] as string[],
   /** Each PTY's process tree's listening ports, as the pty host scans them. */
   ports: {} as Record<string, unknown[]>,
+  /** The router's control-request listener, and what it answered. */
+  controlRequest: null as ((request: { requestId: string; surfaceId?: string; method: string; params?: unknown }) => void) | null,
+  controlResponses: [] as unknown[],
 }));
 
 vi.mock('../src/pty-manager', async (importOriginal) => ({
@@ -99,6 +102,7 @@ vi.mock('../src/pty-manager', async (importOriginal) => ({
     ptys.spawned.set(id, options);
   },
   getBufferedPtys: () => new Map(ptys.buffered),
+  getPtyStatus: (id: string) => ptys.buffered.get(id),
   getScrollback: (id: string) => ptys.scrollback.get(id) ?? null,
   ptyIds: () => ptys.buffered.keys(),
   sendInput: ptys.sendInput,
@@ -110,6 +114,11 @@ vi.mock('../src/pty-manager', async (importOriginal) => ({
     ptys.buffered.delete(id);
   },
   write: (id: string, data: string) => ptys.onWrite?.(id, data),
+  onDorControlRequest: (listener: NonNullable<typeof ptys.controlRequest>) => {
+    ptys.controlRequest = listener;
+    return () => {};
+  },
+  respondDorControl: (response: unknown) => void ptys.controlResponses.push(response),
   resize: (id: string) => void ptys.order.push(`resize ${id}`),
   sentOutput: (id: string, chars: number) => void ptys.flow.push(`sent ${id} ${chars}`),
   acknowledgeOutput: (id: string, chars: unknown) => void ptys.flow.push(`ack ${id} ${String(chars)}`),
@@ -255,16 +264,12 @@ it('forwards a parse\'s Tool events in stream order only to the PTY owner', () =
     owner.send({ type: 'dormouse:init' });
     other.send({ type: 'dormouse:init' });
     owner.send({ type: 'pty:spawn', id: 'tool-epoch', options: { cwd: '/repo' } });
-    ptys.callbacks!.onData('tool-epoch', '\x1b]367;state;{"v":1,"dirty":true}\x07\x1b]633;C\x07\x1b]367;serve;{"v":1,"port":6007}\x07\x1b]633;D;0\x07');
-    expect(owner.posted.filter(message => message.type === 'terminal:toolEvents')).toEqual([{
-      type: 'terminal:toolEvents',
-      id: 'tool-epoch',
-      events: [
-        { kind: 'toolState', state: { dirty: true } },
-        { kind: 'semantic', event: { type: 'commandStart', source: 'osc633_boundaries' } },
-        { kind: 'toolAnnounce', announce: { port: 6007, name: null, key: null, dehydrate: false } },
-      ],
-    }]);
+    ptys.callbacks!.onData('tool-epoch', '\x1b]633;C\x07');
+    ptys.controlRequest!({ requestId: 'dor-1', surfaceId: 'tool-epoch', method: 'tool.message', params: { ...serveMessage({ port: 6007 }), run: 'r' } });
+    expect(owner.posted.filter(message => message.type === 'terminal:toolEvents')).toEqual([
+      { type: 'terminal:toolEvents', id: 'tool-epoch', events: [{ kind: 'toolRunStart' }] },
+      { type: 'terminal:toolEvents', id: 'tool-epoch', events: [{ kind: 'toolAnnounce', announce: { port: 6007, name: null, key: null, dehydrate: false } }] },
+    ]);
     expect(other.posted.filter(message => message.type === 'terminal:toolEvents')).toEqual([]);
   } finally {
     first.dispose();
@@ -272,22 +277,48 @@ it('forwards a parse\'s Tool events in stream order only to the PTY owner', () =
   }
 });
 
-// An OSC 367 `open` reaches the renderer only from the run a webview's launch
-// write started there (docs/specs/dor-tool.md -> OSC 367).
-it('forwards an OSC 367 open only from the run a launch write started', () => {
+// A Tool's message is answered by the PTY's owner, never forwarded to a
+// webview, and acted on only for its Session's running command
+// (docs/specs/dor-tool.md -> Tool channel).
+it('answers a Tool message itself, acting only on the running command\'s', async () => {
   const owner = fakeWebview();
   const attached = router.attachRouter(owner.channel, {});
-  const open = (path: string) => openSequence({ path });
-  const run = '\x1b]633;D;0\x07\x1b]633;E;view /a\x07\x1b]633;C\x07';
+  const send = (requestId: string, surfaceId: string, path: string, run: string) =>
+    ptys.controlRequest!({ requestId, surfaceId, method: 'tool.message', params: { ...openMessage({ path }), run } });
   try {
+    ptys.controlResponses = [];
     owner.send({ type: 'dormouse:init' });
     owner.send({ type: 'pty:spawn', id: 'tool-open', options: { cwd: '/repo' } });
-    ptys.callbacks!.onData('tool-open', `${run}${open('/forged')}`);
-    owner.send({ type: 'pty:input', id: 'tool-open', data: 'view /a\r', launch: true });
-    ptys.callbacks!.onData('tool-open', `${run}${open('/launched')}`);
-    ptys.callbacks!.onData('tool-open', `${run}${open('/after')}`);
+    ptys.callbacks!.onData('tool-open', `\x1b]633;C\x07\x1b]367;open;${JSON.stringify({ v: 1, path: '/printed' })}\x07`);
+    send('dor-a', 'tool-open', '/sent', 'tool');
+    send('dor-b', 'tool-open', '/other-run', 'other');
+    send('dor-c', 'no-such-pty', '/elsewhere', 'tool');
+    await vi.waitFor(() => expect(ptys.controlResponses).toHaveLength(3));
+    expect(ptys.controlResponses).toEqual([
+      { requestId: 'dor-a', ok: true },
+      { requestId: 'dor-b', ok: false, error: expect.any(String) },
+      { requestId: 'dor-c', ok: false, error: expect.any(String) },
+    ]);
     expect(owner.posted.flatMap(message => message.type === 'terminal:toolEvents' ? message.events : [])
-      .flatMap(event => event.kind === 'toolOpen' ? [event.open.path] : [])).toEqual(['/launched']);
+      .flatMap(event => event.kind === 'toolOpen' ? [event.open.path] : [])).toEqual(['/sent']);
+    expect(owner.posted.some(message => message.type === 'dor:controlRequest')).toBe(false);
+  } finally {
+    attached.dispose();
+  }
+});
+
+it('holds a Tool message for a live PTY that has printed nothing yet, as for any run not yet started', async () => {
+  const owner = fakeWebview();
+  const attached = router.attachRouter(owner.channel, {});
+  try {
+    ptys.controlResponses = [];
+    owner.send({ type: 'dormouse:init' });
+    owner.send({ type: 'pty:spawn', id: 'tool-quiet', options: { cwd: '/repo' } });
+    ptys.controlRequest!({ requestId: 'dor-q', surfaceId: 'tool-quiet', method: 'tool.message', params: { ...openMessage({ path: '/early' }), run: 'tool' } });
+    await Promise.resolve();
+    expect(ptys.controlResponses).toEqual([]);
+    ptys.callbacks!.onData('tool-quiet', '\x1b]633;C\x07');
+    await vi.waitFor(() => expect(ptys.controlResponses).toEqual([{ requestId: 'dor-q', ok: true }]));
   } finally {
     attached.dispose();
   }
@@ -1156,8 +1187,8 @@ it('asks a Tool to save at its announced path, only on a port its Session listen
   webview.send({ type: 'pty:spawn', id: 'surface:1', options: { cwd: '/repo' } });
   webview.send({ type: 'tool:save', request: { id: 'surface:1', port, path: '/tok/save' }, requestId: 'before' });
   expect(await answer('before')).toMatchObject({ saved: false });
-  webview.send({ type: 'pty:input', id: 'surface:1', data: 'editor\r', launch: true });
-  ptys.callbacks!.onData('surface:1', '\x1b]633;E;editor\x07\x1b]633;C\x07' + serveSequence({ port, save: '/tok/save' }));
+  ptys.callbacks!.onData('surface:1', '\x1b]633;E;editor\x07\x1b]633;C\x07');
+  ptys.controlRequest!({ requestId: 'dor-s', surfaceId: 'surface:1', method: 'tool.message', params: { ...serveMessage({ port, save: '/tok/save' }), run: 'r' } });
   webview.send({ type: 'tool:save', request: { id: 'surface:1', port, path: '/tok/save' }, requestId: 'r1' });
   expect(await answer('r1')).toEqual({ saved: true });
   webview.send({ type: 'tool:save', request: { id: 'surface:2', port, path: '/tok/save' }, requestId: 'r2' });

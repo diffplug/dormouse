@@ -119,6 +119,14 @@ const CHECK_4_EXCEPTIONS = {
     call: 'nextServer.listen(path',
     reason: 'The peer link between VS Code windows listens on a Unix-domain socket or named pipe path, never a port.',
   },
+  'dor-tools/scaffold/src/server.ts': {
+    call: 'host.serve({',
+    reason: 'Sends a Tool\'s `serve` message to its host over the Tool channel; it binds nothing.',
+  },
+  'dor-tools/scaffold/src/tool-host.ts': {
+    call: 'serve(options: ServeOptions)',
+    reason: 'Declares the `serve` message a Tool sends its host; it binds nothing.',
+  },
   'dor/src/commands/picker-core.ts': {
     call: 'terminal.listen(chunk',
     reason: 'Subscribes to the pickers\' own keyboard input; no socket.',

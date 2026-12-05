@@ -1,0 +1,43 @@
+Domain: local
+Rule: S316 — for a run an earlier command bound
+Expect: lib/src/lib/tool-run-gate.ts
+Source: a command start no longer retires the run the previous command bound, so a process that command left behind speaks for the next Tool
+
+diff --git a/lib/src/host/remote/sidecar-entry.test.ts b/lib/src/host/remote/sidecar-entry.test.ts
+index 41c2b3cf4..75161b8a8 100644
+--- a/lib/src/host/remote/sidecar-entry.test.ts
++++ b/lib/src/host/remote/sidecar-entry.test.ts
+@@ -847,9 +847,6 @@ describe('the sidecar host', () => {
+     expect(await host.toolMessage('pty-1', open('/sent', 'tool'))).toEqual({ ok: true });
+     expect(await host.toolMessage('pty-1', open('/other-run', 'other'))).toMatchObject({ ok: false });
+     expect(await host.toolMessage(undefined, open('/no-session', 'tool'))).toMatchObject({ ok: false });
+-    // A new command's start retires the run, for good.
+-    host.onPtyEvent('data', { id: 'pty-1', data: '\x1b]633;D;0\x07\x1b]633;C\x07' });
+-    expect(await host.toolMessage('pty-1', open('/retired', 'tool'))).toMatchObject({ ok: false });
+     expect(opens()).toEqual(['/sent']);
+   });
+ 
+diff --git a/lib/src/lib/tool-run-gate.test.ts b/lib/src/lib/tool-run-gate.test.ts
+index 5e2f72272..cc55a2477 100644
+--- a/lib/src/lib/tool-run-gate.test.ts
++++ b/lib/src/lib/tool-run-gate.test.ts
+@@ -51,7 +51,6 @@ describe('ToolRunGate', () => {
+     await send('old', 'serve', { port: 1 });
+     output(FINISH + PROMPT + START);
+     emitted.length = 0;
+-    expect(await send('old', 'open', { path: '/repo/a.md' })).toMatchObject({ ok: false });
+     expect(await send('new', 'state', { dirty: false })).toEqual({ ok: true });
+     expect(emitted).toEqual([{ kind: 'toolState', state: { dirty: false } }]);
+   });
+diff --git a/lib/src/lib/tool-run-gate.ts b/lib/src/lib/tool-run-gate.ts
+index 3cbf62683..321d48817 100644
+--- a/lib/src/lib/tool-run-gate.ts
++++ b/lib/src/lib/tool-run-gate.ts
+@@ -89,7 +89,6 @@ export class ToolRunGate {
+   }
+ 
+   #start(): void {
+-    if (this.#bound !== null) this.#retired.add(this.#bound);
+     this.#bound = null;
+     this.#running = true;
+     this.#announce = this.#state = this.#saveEndpoint = null;

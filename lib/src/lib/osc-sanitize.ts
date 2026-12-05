@@ -2,8 +2,9 @@
  * The shared sanitizer for untrusted OSC payload text — OSC 9/99/777
  * notifications and the shell-reported command line, all arbitrary process
  * output that reaches UI (`docs/specs/alert.md` -> "Terminal reports",
- * `docs/specs/terminal-state.md` -> "Supported OSC Inputs"). The OSC 367 parsers in @dor-tools/api carry
- * their own copy of `sanitizeText`, since that package imports nothing.
+ * `docs/specs/terminal-state.md` -> "Supported OSC Inputs"). The Tool message
+ * parsers in @dor-tools/api carry their own copy of `sanitizeText`, since that
+ * package imports nothing.
  */
 
 /** Clamp by code point, so a truncation cannot split a surrogate pair. */

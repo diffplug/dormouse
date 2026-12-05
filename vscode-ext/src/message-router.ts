@@ -7,8 +7,10 @@ import {
   parseTerminalColors,
   type TerminalColorProvider,
   type TerminalColors,
-  type TerminalProtocolEvent,
 } from '../../lib/src/lib/terminal-protocol';
+import type { ToolEvent } from '../../lib/src/lib/tool-events';
+import { NO_SUCH_TERMINAL } from '../../lib/src/lib/tool-run-gate';
+import { TOOL_MESSAGE_METHOD } from '@dor-tools/api/protocol';
 import type { ProcessedPtyChunk } from '../../lib/src/lib/processed-pty-stream';
 import { normalizeExternalUri } from '../../lib/src/lib/external-links';
 import { VSCODE_WORKBENCH_COMMANDS } from '../../lib/src/lib/vscode-keybindings';
@@ -243,7 +245,7 @@ type ProcessedExitListener = (id: string, exitCode: number) => void;
 const processedExitListeners = new Set<ProcessedExitListener>();
 type SemanticEventsListener = (id: string, events: TerminalSemanticEvent[]) => void;
 const semanticEventsListeners = new Set<SemanticEventsListener>();
-const toolEventsListeners = new Set<(id: string, events: TerminalProtocolEvent[]) => void>();
+const toolEventsListeners = new Set<(id: string, events: ToolEvent[]) => void>();
 const clipboardOfferListeners = new Set<(id: string, text: string) => void>();
 const clientInputListeners = new Set<(id: string) => void>();
 
@@ -284,6 +286,15 @@ ptyManager.addCallbacks({
 });
 
 ptyManager.onDorControlRequest((request) => {
+  // A Tool's message is judged here, by the PTY's owner, never forwarded to a
+  // webview (docs/specs/dor-tool.md -> Tool channel).
+  if (request.method === TOOL_MESSAGE_METHOD) {
+    const id = request.surfaceId;
+    const stream = id !== undefined && ptyManager.getPtyStatus(id)?.alive === true ? getOwnerPtyStream(id) : undefined;
+    void (stream ? stream.toolMessage(request.params) : Promise.resolve(NO_SUCH_TERMINAL))
+      .then((answer) => ptyManager.respondDorControl({ requestId: request.requestId, ...answer }));
+    return;
+  }
   // Refused here rather than in the webview: only the extension host knows
   // this window holds several Dormouse webviews, each its own Workspace
   // (`dor-workspace-guard.ts`).
@@ -538,7 +549,7 @@ export function attachRouter(
       post({ type: 'pty:data', id, data: visibleData, textData } satisfies ExtensionMessage);
       ptyManager.sentOutput(id, visibleData.length);
     });
-    const onToolEvents = (id: string, events: TerminalProtocolEvent[]) => {
+    const onToolEvents = (id: string, events: ToolEvent[]) => {
       if (ownedPtyIds.has(id)) post({ type: 'terminal:toolEvents', id, events } satisfies ExtensionMessage);
     };
     toolEventsListeners.add(onToolEvents);
@@ -634,8 +645,6 @@ export function attachRouter(
         );
         break;
       case 'pty:input':
-        // Armed before the bytes reach the shell that will report the run.
-        if (msg.launch === true) getOwnerPtyStream(msg.id).armLaunch(msg.data);
         alertedPtys.write(msg.id, msg.data, { userInput: msg.userInput === true });
         break;
       case 'pty:resize':
@@ -878,7 +887,8 @@ export function attachRouter(
           // replay for each, and would otherwise wait out its timeout.
           // Read signed throughout when its shell has signed (`parseReplay`).
           const shellNonce = ownerPtyStreams.get(id)?.signedNonce ?? exitedSignedNonces.get(id);
-          post({ type: 'pty:replay', id, data: ptyManager.getScrollback(id) ?? '', ...(shellNonce ? { shellNonce } : {}) } satisfies ExtensionMessage);
+          const toolReports = ownerPtyStreams.get(id)?.toolReports() ?? [];
+          post({ type: 'pty:replay', id, data: ptyManager.getScrollback(id) ?? '', ...(shellNonce ? { shellNonce } : {}), ...(toolReports.length > 0 ? { toolReports } : {}) } satisfies ExtensionMessage);
         }
         for (const [id] of reconnectable) {
           const alertState = alertManager.getState(id);

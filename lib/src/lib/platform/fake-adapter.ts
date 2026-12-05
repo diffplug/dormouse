@@ -13,6 +13,7 @@ import { createOwnerPtyStream, type OwnerPtyStream } from '../../host/owner-pty'
 import { applyTerminalSemanticEvents } from '../terminal-state-store';
 import { themeColorProvider } from '../terminal-theme';
 import { applyLiveToolEvents } from '../tool-events';
+import { NO_SUCH_TERMINAL, type ToolMessageAnswer } from '../tool-run-gate';
 import { offerProgramCopy } from '../mouse-selection';
 import { PtyDataDispatch } from '../pty-flow';
 
@@ -277,7 +278,6 @@ export class FakePtyAdapter implements PlatformAdapter {
   writePty(id: string, data: string, options?: WritePtyOptions): void {
     this.alertManager.onWrite(id, options);
     if (!this.terminals.has(id)) return;
-    if (options?.launch) this.ownerStream(id).armLaunch(data);
     // Only echo if no scenario is actively playing
     if (this.activeTimers.has(id)) return;
     // Route to custom input handler if set
@@ -489,6 +489,13 @@ export class FakePtyAdapter implements PlatformAdapter {
       }, cumulativeDelay + 1);
       timers.push(cleanupTimer);
     }
+  }
+
+  /** A Tool channel message from a virtual process in Session `id`, as a
+   *  host's control server hands its owner one (`OwnerPtyStream.toolMessage`). */
+  toolMessage(id: string, params: unknown): Promise<ToolMessageAnswer> {
+    if (!this.terminals.has(id)) return Promise.resolve(NO_SUCH_TERMINAL);
+    return this.ownerStream(id).toolMessage(params);
   }
 
   private ownerStream(id: string): OwnerPtyStream {

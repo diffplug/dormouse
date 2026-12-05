@@ -20,7 +20,7 @@ import { listenerUrlsByPort } from './port-url';
 import { openPortsByTerminal } from './surface-ports';
 import { getToolAnnounce, subscribeToToolAnnounces } from '../../lib/tool-announce-store';
 import { forgetToolReports } from '../../lib/tool-events';
-import { rehydrateUrl, validToolServePath } from '@dor-tools/api/osc';
+import { rehydrateUrl, validToolServePath } from '@dor-tools/api/protocol';
 import { closeBrowserSurface } from './agent-browser-surface-controller';
 import type { LathWallEngine } from './lath-wall-engine';
 import type { DooredItem } from './wall-types';
@@ -176,7 +176,7 @@ export function useToolServing({
 
         // A runtime re-key re-labels this Surface and nothing else — it never
         // dedupes (docs/specs/dor-tool.md -> Identity and dedupe). The
-        // namespace that keeps process output from claiming another tool's key
+        // namespace that keeps a Tool's `serve` from claiming another tool's key
         // is `namespacedToolKey`'s job; see its doc comment.
         const announcedKey = namespacedToolKey(toolNameFromParams(leaf.params), announce?.key ?? null);
         if (announcedKey && !toolKeysEqual(leaf.params.toolKey, announcedKey)) {

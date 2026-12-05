@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { FOLDER_BODY_LIMIT } from "@dor-tools/suite/folder-viewer-page";
 import { IMAGE_BOUND, IMAGE_CSP, VERSION_HEADER } from "@dor-tools/suite/image-format";
-import { stateSequence } from "@dor-tools/api/osc";
+import { stateMessage } from "@dor-tools/api/protocol";
 import { parseToolFile } from "dormouse-lib/host/tool-registry";
 import { createPlaygroundFs, PLAYGROUND_CWD, SNAPSHOT_FILES } from "./snapshot";
 import { CLOSED_MESSAGE, respond, type RelayMessage } from "./sw-relay";
@@ -158,9 +158,9 @@ describe("PlaygroundViewers", () => {
   afterEach(() => { vi.useRealTimers(); });
 
   function harness() {
-    const writes: [string, string][] = [];
+    const writes: [string, Record<string, unknown>][] = [];
     const fs = createPlaygroundFs();
-    const viewers = new PlaygroundViewers(fs, (id, data) => writes.push([id, data]), "https://dormouse.sh");
+    const viewers = new PlaygroundViewers(fs, (id, message) => writes.push([id, message as Record<string, unknown>]), "https://dormouse.sh");
     const open = (verb: string, args: string[], cwd = "/") => {
       const viewer = viewers.open("t1", verb, args, cwd);
       if (viewer instanceof Error) throw viewer;
@@ -230,7 +230,7 @@ describe("PlaygroundViewers", () => {
     expect(fs.data(README)).toEqual(encode("# saved"));
     expect(await viewer.handle(post("save", { text: 1, version }))).toMatchObject({ status: 400 });
     expect((await viewer.handle(post("state", { page: PAGE, dirty: true })))!.status).toBe(200);
-    expect(writes).toEqual([["t1", stateSequence({ dirty: true })]]);
+    expect(writes).toEqual([["t1", { ...stateMessage({ dirty: true }), run: viewer.token }]]);
   });
 
   it("names a pasted image as the Node viewer does, beside the document, and reports the paste", async () => {
@@ -315,7 +315,7 @@ describe("PlaygroundViewers", () => {
     expect(fs.bytes(`${PLAYGROUND_CWD}/shot.png`)).toEqual(PNG_EDITED);
     expect(await viewer.handle(upload("image", PNG, "image/png"))).toMatchObject({ status: 404 });
     expect((await viewer.handle(post("state", { page: PAGE, dirty: false })))!.status).toBe(200);
-    expect(writes).toEqual([["t1", stateSequence({ dirty: false })]]);
+    expect(writes).toEqual([["t1", { ...stateMessage({ dirty: false }), run: viewer.token }]]);
     expect(() => open("__view-file", ["anim.gif"], PLAYGROUND_CWD)).toThrow("PNG and JPEG files the image editor opens");
     fs.write(`${PLAYGROUND_CWD}/huge.png`, HUGE_PNG);
     expect(() => open("__view-file", ["huge.png"], PLAYGROUND_CWD)).toThrow("PNG and JPEG files the image editor opens");
@@ -338,16 +338,16 @@ describe("PlaygroundViewers", () => {
     }
   });
 
-  it("lists a folder and sends select and activate as OSC 367 opens of absolute paths", async () => {
+  it("lists a folder and sends select and activate as opens of absolute paths, under its run", async () => {
     const { fs, writes, open } = harness();
     fs.write(`${PLAYGROUND_CWD}/src/new.ts`, "");
     const viewer = open("__view-folder", ["."], PLAYGROUND_CWD);
     const listing = JSON.parse(await text(await viewer.handle(get("list", "?dir=src"))));
-    expect(listing.entries.map((entry: { name: string }) => entry.name)).toEqual(["new.ts", "osc.ts", "sanitize.ts"]);
-    expect((await viewer.handle(post("select", { path: "src/osc.ts" })))!.status).toBe(200);
-    expect(writes[0][1]).toContain(`"path":"${PLAYGROUND_CWD}/src/osc.ts","place":"preview","trusted":true`);
+    expect(listing.entries.map((entry: { name: string }) => entry.name)).toEqual(["new.ts", "protocol.ts", "sanitize.ts"]);
+    expect((await viewer.handle(post("select", { path: "src/protocol.ts" })))!.status).toBe(200);
+    expect(writes[0][1]).toEqual({ v: 1, run: viewer.token, verb: "open", path: `${PLAYGROUND_CWD}/src/protocol.ts`, place: "preview", trusted: true });
     // The same body rules as the Node folder viewer's.
-    expect(await viewer.handle({ ...post("select", { path: "src/osc.ts" }), contentType: "text/plain" })).toMatchObject({ status: 415 });
+    expect(await viewer.handle({ ...post("select", { path: "src/protocol.ts" }), contentType: "text/plain" })).toMatchObject({ status: 415 });
     expect(await viewer.handle(post("select", { path: "x".repeat(FOLDER_BODY_LIMIT) }))).toMatchObject({ status: 413 });
     expect(await viewer.handle({ ...post("select", {}), body: new Blob(["{"]) })).toMatchObject({ status: 400 });
     expect(writes).toHaveLength(1);
@@ -360,7 +360,7 @@ describe("PlaygroundViewers", () => {
     const empty = await viewer.handle(get("state"));
     expect(empty).toMatchObject({ status: 200 });
     expect(JSON.parse(await text(empty))).toBeNull();
-    const view = { expanded: ["src"], selected: "src/osc.ts", showIgnored: true };
+    const view = { expanded: ["src"], selected: "src/protocol.ts", showIgnored: true };
     expect(JSON.parse(await text(await viewer.handle(post("state", view))))).toEqual({ ok: true });
     expect(JSON.parse(await text(await viewer.handle(get("state"))))).toEqual(view);
   });

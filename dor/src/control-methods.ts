@@ -99,6 +99,13 @@ export abstract class MethodControlClient implements ControlClient {
     return this.request<OpenHandlersResponse>(TOOL_CONTROL_METHODS.openHandlers, request);
   }
 
+  /** Outlasts the host's hold on a message from a run not yet started, so
+   *  its refusal still arrives, and ends inside the relay's own deadline
+   *  (dor-tools PROTOCOL.md -> Runs). */
+  toolMessage(params: unknown): Promise<unknown> {
+    return this.request(TOOL_CONTROL_METHODS.message, params, { timeoutMs: 8_000 });
+  }
+
   sendSurface(request: SendSurfaceRequest): Promise<SendSurfaceResponse> {
     return this.request<SendSurfaceResponse>(SURFACE_CONTROL_METHODS.send, request);
   }

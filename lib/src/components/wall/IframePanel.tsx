@@ -18,7 +18,7 @@ import {
   type ScreenRegistration,
 } from './agent-browser-screen';
 import { isToolParams, toolFirstLoadUrl } from './browser-surface';
-import { withoutRehydrateParam } from '@dor-tools/api/osc';
+import { withoutRehydrateParam } from '@dor-tools/api/protocol';
 import { IFRAME_ALLOW, IFRAME_SANDBOX } from '../../lib/iframe-policy';
 import { connectIframeTheme } from '../../lib/themes/iframe-theme';
 import { connectIframeLeaderGesture } from '../../lib/iframe-leader-gesture';

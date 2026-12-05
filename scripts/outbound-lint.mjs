@@ -275,6 +275,10 @@ const OUTBOUND_SITES = {
     class: 'local-ipc',
     reason: 'Connects to the host\'s dor control socket — a Unix-domain socket or named pipe.',
   },
+  'dor-tools/scaffold/src/tool-host.ts': {
+    class: 'local-ipc',
+    reason: 'A Tool\'s messages to its host, over the dor control socket its environment names — a Unix-domain socket or named pipe.',
+  },
   'vscode-ext/src/peer-link.ts': {
     class: 'local-ipc',
     reason: 'The peer link between VS Code windows over a Unix-domain socket or named pipe.',

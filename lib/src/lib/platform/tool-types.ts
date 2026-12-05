@@ -10,7 +10,7 @@ import type { BrowserViewportConfig, BrowserViewportSetting } from 'dor-lib-comm
 import { hasShellInputControls } from 'dor/commands/shell-quote';
 import { openPortRequestTimeoutMs } from './types';
 import { isRecord } from '../is-record';
-import type { ToolSaveReply } from '@dor-tools/api/osc';
+import type { ToolSaveReply } from '@dor-tools/api/protocol';
 import type { OpenHandlersRequest, OpenHandlersResponse, ToolListRequest, ToolListResponse, ToolOrigin } from 'dor/commands/types';
 
 export type ToolHostRequest =
@@ -71,7 +71,7 @@ export type ToolLookupResult =
       viewport?: BrowserViewportSetting;
       scope?: ToolKeyScope;
       /** How to pick the port to frame absent an announcement; 'announced' by
-       *  default, meaning nothing is framed without OSC 367. */
+       *  default, meaning nothing is framed without a `serve`. */
       port: 'announced' | 'auto';
       key: string[] | null;
       warnings: string[];

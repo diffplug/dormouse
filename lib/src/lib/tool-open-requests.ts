@@ -1,22 +1,22 @@
 import { PREVIEW_SUPERSEDED_ERROR } from 'dor/commands/types';
 import { SURFACE_CONTROL_METHODS } from 'dor/protocol';
-import type { ToolOpen } from '@dor-tools/api/osc';
+import type { ToolOpen } from '@dor-tools/api/protocol';
 import { dispatchDorControlRequest } from './platform/dor-control-dispatch';
-import type { TerminalProtocolEvent } from './terminal-protocol';
 import { getInheritableCwd } from './terminal-state-store';
+import type { ToolEvent } from './tool-events';
 
-/** Each Session's newest OSC 367 `open`, so a failed activate's retry never
+/** Each Session's newest Tool `open`, so a failed activate's retry never
  *  overtakes a newer request from the same Tool. */
 const newest = new Map<string, number>();
 
 /**
- * Act on a Session's OSC 367 `open` requests as `dor open` from that Session,
- * in stream order (`docs/specs/dor-tool.md` -> OSC 367). Called for live output
- * only: replay never re-opens anything. The Tool gets no reply. Only the run
- * the host launched in that PTY gets here (`ToolLaunchLatch`, at the PTY
- * owner's parse); the request's handler refuses a Session that is not a Tool.
+ * Act on a Session's Tool `open` requests as `dor open` from that Session, in
+ * order (`docs/specs/dor-tool.md` -> Tool channel). Called for live events
+ * only: replay never re-opens anything. Only the Session's running command
+ * gets here (`ToolRunGate`, at the PTY owner); the request's handler refuses a
+ * Session that is not a Tool.
  */
-export function dispatchToolOpens(id: string, events: readonly TerminalProtocolEvent[]): void {
+export function dispatchToolOpens(id: string, events: readonly ToolEvent[]): void {
   for (const event of events) if (event.kind === 'toolOpen') dispatchToolOpen(id, event.open);
 }
 
@@ -40,11 +40,11 @@ function dispatchToolOpen(id: string, { path, place, trusted, fragment }: ToolOp
 
 function requestOpen(id: string, params: Record<string, unknown>, trusted: boolean, settled?: (failed: boolean) => void): void {
   dispatchDorControlRequest({
-    requestId: `osc-open-${crypto.randomUUID()}`,
+    requestId: `tool-open-${crypto.randomUUID()}`,
     surfaceId: id,
     method: SURFACE_CONTROL_METHODS.tool,
     params: { ...params, fresh: false, minimized: false },
-  }, (response) => settled?.(!response.ok && response.error !== PREVIEW_SUPERSEDED_ERROR), { oscOpen: true, oscTrusted: trusted });
+  }, (response) => settled?.(!response.ok && response.error !== PREVIEW_SUPERSEDED_ERROR), { toolOpen: true, toolTrusted: trusted });
 }
 
 /** The parent of an absolute native path; a root keeps its separator. */

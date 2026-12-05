@@ -485,8 +485,6 @@ describe('terminal-registry alert behavior', () => {
     applyTerminalSemanticEvents(id, [{ type: 'promptStart' }]);
     await vi.advanceTimersByTimeAsync(200);
     expect(received).toEqual(['pnpm storybook\r']);
-    // The host's own launch: the one run whose OSC 367 `open` it admits.
-    expect(write).toHaveBeenCalledWith(id, 'pnpm storybook\r', { launch: true });
     write.mockRestore();
   });
 

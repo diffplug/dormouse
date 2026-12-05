@@ -38,12 +38,15 @@ describe('FakePtyAdapter', () => {
 
   // --- Core ---
 
-  it('records ordered dirty reports from ordinary PTYs without inferring clean on exit', () => {
+  it('takes a Tool message only for the running command, and nothing printed, without inferring clean on exit', async () => {
     const { adapter } = createAdapter();
     adapter.spawnPty('dirty-fake');
-    adapter.writePty('dirty-fake', '\x1b]633;C\x07\x1b]367;state;{"v":1,"dirty":false}\x07');
-    expect(getToolDirty('dirty-fake')).toBe(false);
-    adapter.writePty('dirty-fake', '\x1b]367;state;{"v":1,"dirty":true}\x07\x1b]633;D;0\x07');
+    adapter.writePty('dirty-fake', '\x1b]633;C\x07\x1b]367;state;{"v":1,"dirty":true}\x07');
+    expect(getToolDirty('dirty-fake')).toBeNull();
+    expect(await adapter.toolMessage('dirty-fake', { v: 1, run: 'r', verb: 'state', dirty: true })).toEqual({ ok: true });
+    expect(getToolDirty('dirty-fake')).toBe(true);
+    expect(await adapter.toolMessage('dirty-fake', { v: 1, run: 'other', verb: 'state', dirty: false })).toMatchObject({ ok: false });
+    adapter.writePty('dirty-fake', '\x1b]633;D;0\x07');
     expect(getToolDirty('dirty-fake')).toBe(true);
   });
 

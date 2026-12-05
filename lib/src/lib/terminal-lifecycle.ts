@@ -452,7 +452,7 @@ function typeCommandWhenPromptReady(
       : getTerminalPaneState(id).currentCommand === null;
     const type = () => {
       seedLaunchedCommand(id, command);
-      getPlatform().writePty(id, `${command}\r`, { launch: true });
+      getPlatform().writePty(id, `${command}\r`);
     };
     if (ready) {
       clearInterval(timer);

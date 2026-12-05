@@ -1,4 +1,4 @@
-import type { ToolAnnounce } from '@dor-tools/api/osc';
+import type { ToolAnnounce } from '@dor-tools/api/protocol';
 
 export type ToolSaveEndpoint = Readonly<{ port: number; path: string }>;
 

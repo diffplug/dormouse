@@ -7,7 +7,6 @@
 import { act } from 'react';
 import { type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { parseToolAnnounce } from '@dor-tools/api/osc';
 import { Wall } from '../Wall';
 import { setPlatform } from '../../lib/platform';
 import { FakePtyAdapter } from '../../lib/platform/fake-adapter';
@@ -69,7 +68,7 @@ async function mountTool(mode: 'command' | 'passthrough' = 'passthrough') {
   }} />));
   await harness.flush();
   act(() => {
-    recordToolAnnounce(TOOL, parseToolAnnounce('serve;{"v":1,"port":5173,"path":"/AnnouncedPath","name":"AnnouncedName"}')!);
+    recordToolAnnounce(TOOL, { port: 5173, path: '/AnnouncedPath', name: 'AnnouncedName', key: null, dehydrate: false });
     terminalRegistry.applyTerminalSemanticEvents(TOOL, [
       { type: 'title', title: { title: 'TitleCandidate', source: 'osc2', updatedAt: 1 } },
       { type: 'cwd', cwd: cwdFromOsc7('file:///ReportedDirectory')! },

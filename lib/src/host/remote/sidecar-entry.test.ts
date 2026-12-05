@@ -25,7 +25,7 @@ import { REPORT } from '../../lib/alert-manager-test-utils';
 import { createAlertClient } from '../alert-client';
 import type { AlertStateDetail } from '../../lib/platform/types';
 import { DEFAULT_MANAGED_VOICE_ID, MANAGED_VOICES } from '../../lib/platform/managed-voice-types';
-import { openSequence, serveSequence } from '@dor-tools/api/osc';
+import { openMessage, serveMessage, stateMessage } from '@dor-tools/api/protocol';
 import { PTY_HIGH_WATERMARK_CHARS, PTY_LOW_WATERMARK_CHARS } from '../../lib/pty-flow';
 
 // A stock Hosted build: the test runner bakes no define, which reads as self-host.
@@ -629,21 +629,17 @@ describe('the webview’s half of the parse', () => {
     expect(onExit).toHaveBeenCalledWith('pty-9', 3);
   });
 
-  it('forwards dirty state and command resets separately from serve metadata', () => {
-    bridge.onPtyEvent('data', { id: 'pty-1', data: '\x1b]367;state;{"v":1,"dirty":true}\x07\x1b]633;C\x07\x1b]367;state;{"v":1,"dirty":false}\x07' });
-    expect(emitted<{ events: unknown[] }>('terminal:toolEvents')[0]?.events).toEqual([
-      { kind: 'toolState', state: { dirty: true } },
-      { kind: 'semantic', event: { type: 'commandStart', source: 'osc633_boundaries' } },
-      { kind: 'toolState', state: { dirty: false } },
-    ]);
+  it('refuses a Tool message naming no live PTY at once, opening no stream for it', async () => {
+    expect(await bridge.toolMessage('pty-gone', { v: 1, run: 'r', verb: 'state', dirty: true })).toEqual({ ok: false, error: 'no such terminal' });
+    expect(emitted('terminal:toolEvents')).toEqual([]);
   });
 
-  it('preserves command-start resets between forwarded Tool announcements', () => {
-    bridge.onPtyEvent('data', { id: 'pty-1', data: '\x1b]367;serve;{"v":1,"port":6006}\x07\x1b]633;C\x07\x1b]367;serve;{"v":1,"port":6007}\x07' });
-    expect(emitted<{ events: unknown[] }>('terminal:toolEvents')[0]?.events).toEqual([
-      { kind: 'toolAnnounce', announce: { port: 6006, name: null, key: null, dehydrate: false } },
-      { kind: 'semantic', event: { type: 'commandStart', source: 'osc633_boundaries' } },
-      { kind: 'toolAnnounce', announce: { port: 6007, name: null, key: null, dehydrate: false } },
+  it('forwards each command start as a run start, ahead of that run\'s messages, and nothing printed', async () => {
+    bridge.onPtyEvent('data', { id: 'pty-1', data: '\x1b]367;state;{"v":1,"dirty":true}\x07\x1b]633;C\x07' });
+    await bridge.toolMessage('pty-1', { v: 1, run: 'r', verb: 'state', dirty: false });
+    expect(emitted<{ events: unknown[] }>('terminal:toolEvents').map(({ events }) => events)).toEqual([
+      [{ kind: 'toolRunStart' }],
+      [{ kind: 'toolState', state: { dirty: false } }],
     ]);
   });
 
@@ -847,33 +843,35 @@ describe('the sidecar host', () => {
     ]);
   });
 
-  it('forwards an OSC 367 open only from the run a launch write started', () => {
+  it('acts on a Tool message only for the running command of the Session it names, never on output', async () => {
     const opens = () => out.filter((line) => line.event === 'terminal:toolEvents')
       .flatMap((line) => (line.data as { events: { kind: string; open?: { path: string } }[] }).events)
       .flatMap((event) => event.kind === 'toolOpen' ? [event.open!.path] : []);
-    const open = (path: string) => openSequence({ path });
-    const start = '\x1b]633;E;view /a\x07\x1b]633;C\x07';
-    host.onPtyEvent('data', { id: 'pty-1', data: start });
-    host.onPtyEvent('data', { id: 'pty-1', data: open('/forged') });
-    // Typed by a user: never a launch.
-    host.handleCommand('pty:input', { id: 'pty-1', data: 'view /a\r', userInput: true });
-    host.onPtyEvent('data', { id: 'pty-1', data: `\x1b]633;D;0\x07${start}${open('/typed')}` });
-    host.handleCommand('pty:input', { id: 'pty-1', data: 'view /a\r', launch: true });
-    expect(calls.at(-1)).toMatchObject({ op: 'write', args: ['pty-1', 'view /a\r'] });
-    host.onPtyEvent('data', { id: 'pty-1', data: `\x1b]633;D;0\x07${start}${open('/launched')}` });
-    host.onPtyEvent('data', { id: 'pty-1', data: `\x1b]633;D;0\x07${start}${open('/after')}` });
-    expect(opens()).toEqual(['/launched']);
+    const open = (path: string, run: string) => ({ ...openMessage({ path }), run });
+    host.onPtyEvent('data', { id: 'pty-1', data: `\x1b]633;C\x07\x1b]367;open;${JSON.stringify({ v: 1, path: '/printed' })}\x07` });
+    expect(await host.toolMessage('pty-1', open('/sent', 'tool'))).toEqual({ ok: true });
+    expect(await host.toolMessage('pty-1', open('/other-run', 'other'))).toMatchObject({ ok: false });
+    expect(await host.toolMessage(undefined, open('/no-session', 'tool'))).toMatchObject({ ok: false });
+    // A new command's start retires the run, for good.
+    host.onPtyEvent('data', { id: 'pty-1', data: '\x1b]633;D;0\x07\x1b]633;C\x07' });
+    expect(await host.toolMessage('pty-1', open('/retired', 'tool'))).toMatchObject({ ok: false });
+    expect(opens()).toEqual(['/sent']);
   });
 
-  it('retains a save offer only for the PTY generation that announced it', () => {
+  it('retains a save offer and reports only for the PTY generation that took them, and hands its reports to a replay', async () => {
     const id = 'pty-1';
-    const serve = serveSequence({ port: 8000, save: '/save' });
-    host.handleCommand('pty:input', { id, data: 'editor\r', launch: true });
-    host.onPtyEvent('data', { id, data: '\x1b]633;E;editor\x07\x1b]633;C\x07' + serve });
+    const serve = { ...serveMessage({ port: 8000, save: '/save' }), run: 'tool' };
+    host.onPtyEvent('data', { id, data: '\x1b]633;C\x07' });
+    await host.toolMessage(id, serve);
+    await host.toolMessage(id, { ...stateMessage({ dirty: true }), run: 'tool' });
     expect(host.getSaveEndpoint(id)).toEqual({ port: 8000, path: '/save' });
+    const replay: { id: string; data: string; toolReports?: unknown } = { id, data: '' };
+    host.onPtyEvent('replay', replay);
+    expect(replay.toolReports).toEqual([
+      { kind: 'toolAnnounce', announce: { port: 8000, save: '/save', name: null, key: null, dehydrate: false } },
+      { kind: 'toolState', state: { dirty: true } },
+    ]);
     host.handleCommand('pty:spawn', { id });
-    expect(host.getSaveEndpoint(id)).toBeNull();
-    host.onPtyEvent('data', { id, data: serve });
     expect(host.getSaveEndpoint(id)).toBeNull();
   });
 

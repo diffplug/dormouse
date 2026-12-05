@@ -2,7 +2,8 @@ import type { PtyInputEvent } from '../../dor/src/input-events';
 import type { BrowserResult } from '../../lib/src/lib/platform/browser-automation';
 import type { TerminalContextRequest, TerminalContextInfo } from '../../lib/src/lib/terminal-context-types';
 import type { TerminalSemanticEvent } from '../../lib/src/lib/terminal-state';
-import type { TerminalColors, TerminalProtocolEvent } from '../../lib/src/lib/terminal-protocol';
+import type { TerminalColors } from '../../lib/src/lib/terminal-protocol';
+import type { ToolEvent } from '../../lib/src/lib/tool-events';
 import type { AlertCommand, AlertEvents } from '../../lib/src/host/alert-protocol';
 import type { DorControlCancelPayload, DorControlRequestPayload, DorControlResponsePayload } from '../../dor/src/protocol';
 import type { IframeProxyResult, OpenPort, PtyInfo, SpawnPtyOptions, ToolControlResult, ToolHostRequest, ToolSaveResult } from '../../lib/src/lib/platform/types';
@@ -16,7 +17,7 @@ export type WebviewMessage =
   | { type: 'pty:spawn'; id: string; options?: SpawnPtyOptions }
   | { type: 'pty:cancelInput'; id: string; inputId: string }
   | { type: 'pty:sendInput'; id: string; inputId: string; events: PtyInputEvent[]; requestId: string }
-  | { type: 'pty:input'; id: string; data: string; userInput?: true; launch?: true }
+  | { type: 'pty:input'; id: string; data: string; userInput?: true }
   | { type: 'pty:resize'; id: string; cols: number; rows: number }
   // The webview parsed `chars` of the id's live output (docs/specs/transport.md
   // -> "Output flow control"). `chars` is validated host-side.
@@ -65,15 +66,15 @@ export type ExtensionMessage =
   // so this never doubles the bytes on the wire.
   | { type: 'pty:data'; id: string; data: string; textData?: string }
   | { type: 'pty:exit'; id: string; exitCode: number }
-  // A parse's Tool announcements, state and command-start resets, in stream order.
-  | { type: 'terminal:toolEvents'; id: string; events: TerminalProtocolEvent[] }
+  // The PTY owner's run starts and the Tool messages its gate took, in order.
+  | { type: 'terminal:toolEvents'; id: string; events: ToolEvent[] }
   | { type: 'terminal:semanticEvents'; id: string; events: TerminalSemanticEvent[] }
   // An OSC 52 write the copy editor may offer; never the clipboard itself.
   | { type: 'terminal:clipboardOffer'; id: string; text: string }
   /** A remote Client wrote to this Session; the webview holds its `untouched` flag. */
   | { type: 'terminal:clientInput'; id: string }
   | { type: 'pty:list'; ptys: PtyInfo[] }
-  | { type: 'pty:replay'; id: string; data: string; shellNonce?: string }
+  | { type: 'pty:replay'; id: string; data: string; shellNonce?: string; toolReports?: ToolEvent[] }
   | { type: 'pty:cwds'; cwds: Record<string, string | null>; requestId?: string }
   | { type: 'pty:openPortsMany'; ports: Record<string, OpenPort[]>; requestId?: string }
   | { type: 'surface:reservedIds'; ids: string[]; requestId: string }

@@ -11,7 +11,7 @@ import {
   type CommandContext,
   type StricliProcess,
 } from '@stricli/core';
-import { MissingValueError, errorLine, errorMessage, fail, renderPrintableJson } from './commands/shared.js';
+import { MissingValueError, errorLine, errorMessage, fail, renderPrintableJson, requireControlClient } from './commands/shared.js';
 import { isBrowserProvider } from 'dor-lib-common/browser-providers';
 import { builtinHandler, VIEW_ERROR_ARGV } from '@dor-tools/suite/file-viewer-format';
 import { agentBrowserCommand } from './commands/agent-browser.js';
@@ -66,6 +66,9 @@ const COMMANDS = [
 ] as const satisfies readonly Command[];
 
 
+/** The private verb `DOR_TOOL_RELAY` runs (`dor/bin/dor-tool-relay`). */
+const TOOL_MESSAGE_ARGV = '__tool-message';
+
 /** `dor <rawArgv>` on `options.host`: every command, help, and the built-in
  * Tools' private entries. The Node CLI (`cli.ts`) and the website playground
  * both run it. */
@@ -82,17 +85,30 @@ export async function runCli(rawArgv: string[], options: CliOptions): Promise<Cl
   if (isBrowserProvider(argv[0]) && !isPassthroughHelpInvocation(argv)) {
     return options.host.runBrowserCli(argv[0], argv.slice(1), options);
   }
+  // `dor __tool-message <json>`: what `DOR_TOOL_RELAY` runs to deliver one Tool
+  // message for a process that cannot open the control socket, such as one in
+  // WSL (docs/specs/dor-tool.md -> Tool channel). Exits 0 once the host took it.
+  if (argv[0] === TOOL_MESSAGE_ARGV && argv.length === 2) {
+    const client = requireControlClient(options);
+    if (client instanceof Error) return fail(client.message);
+    try {
+      await client.toolMessage(JSON.parse(argv[1]));
+      return { stdout: '', stderr: '', exitCode: 0 };
+    } catch (error) {
+      return fail(errorMessage(error));
+    }
+  }
   // `dor __view-file <file>` and the other `BUILTIN_HANDLERS` verbs are the
   // built-in Tools' private entries (docs/specs/dor-tools-suite.md). Their
-  // servers outlive this call; title and announcement are the only output.
-  // `builtin:folder`'s page selects and activates files with OSC 367 `open`.
+  // servers outlive this call, telling the host their page over the Tool
+  // channel; the title is the only output.
   const builtin = builtinHandler('argv', argv[0]);
   if (builtin && argv.length === 2) {
     const { runFileViewer, runFolderViewer } = await options.host.loadBuiltinViewers();
     const stdout = builtin.opens === 'folder' ? await runFolderViewer(argv[1]) : await runFileViewer(argv[1], builtin.format);
     return { stdout, stderr: '', exitCode: 0 };
   }
-  // `dor __view-error <target> <message>` is the page a failed OSC 367 `open`
+  // `dor __view-error <target> <message>` is the page a failed Tool `open`
   // shows in the preview slot.
   if (argv[0] === VIEW_ERROR_ARGV && argv.length === 3) {
     const { runErrorViewer } = await options.host.loadBuiltinViewers();

@@ -1,0 +1,5 @@
+#!/bin/sh
+# DOR_TOOL_RELAY: delivers one Tool message, its only argument, for a process
+# that cannot open the host's socket itself, such as one in WSL holding a
+# Windows pipe name (docs/specs/dor-tool.md -> Tool channel).
+exec "$(dirname "$0")/dor" __tool-message "$1"

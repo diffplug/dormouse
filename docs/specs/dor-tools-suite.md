@@ -1,7 +1,7 @@
 # Built-in Tools
 
 > - See `docs/specs/glossary.md` for Surface / Session / Pane vocabulary.
-> - Owns the built-in Tools — `builtin:file` (the local-file viewer and its text, Markdown, and image editors), `builtin:code` (the source editor), and `builtin:folder` — and their runtime package launched through `dor`. `dor open` dispatch, the Preview slot, OSC 367, and close consent belong to `docs/specs/dor-tool.md`; the listeners' audited rules to `docs/specs/security-local.md` → Local-file viewer.
+> - Owns the built-in Tools — `builtin:file` (the local-file viewer and its text, Markdown, and image editors), `builtin:code` (the source editor), and `builtin:folder` — and their runtime package launched through `dor`. `dor open` dispatch, the Preview slot, the Tool channel, and close consent belong to `docs/specs/dor-tool.md`; the listeners' audited rules to `docs/specs/security-local.md` → Local-file viewer.
 
 ## Packaging
 
@@ -40,7 +40,7 @@ Source of truth: `runFileViewer` in `dor-tools/suite/src/file-viewer.ts`; `fileV
 
 **Must preserve document permissions on replacement.** Drafts sit beside the document (POSIX `0600`, then the document's mode; Windows inherits the directory ACL), and on Windows the replaced original is backed up there too. **Must keep the draft and backup when replacement is unconfirmed** and report their location: failure can mean partial replacement or a commit before its reply. (rationale)
 
-**Must report dirty state in order through OSC 367** (`docs/specs/dor-tool.md` → Unsaved changes).
+**Must report dirty state in order as `state` messages** (`docs/specs/dor-tool.md` → Unsaved changes).
 
 **Must report a Tool dirty while any of its pages last reported dirty**; the viewer reports its first state, each change, and each page's dirty report (rationale). **A page reports clean as it unloads; silence never clears its edits** (rationale). **Must deliver a page's latest state until it lands**, retrying as a poll does.
 
@@ -71,9 +71,9 @@ Source of truth: `dor-tools/suite/viewer/markdown.tsx`; `safeCreateDOM` in `dor-
 - **Must open a local image's file the same way on Edit or double-click**, with a link's context menu whose edit item opens it.
 - **Must let an enclosing link own double-click and context-menu behavior.**
 - **Must treat only a scheme-less relative reference or an absolute local path as a document link**, a relative one resolved from the opened canonical file's directory with parent references allowed, its query ignored; never a `//` network path, and on POSIX never a Windows drive path. HTTP(S)/mail links keep their handling.
-- **Must send document opens to the Tool process**, which emits OSC 367 (`docs/specs/security-local.md` → Local-file viewer), **only after the page's state and position reports land**, so `state` prints and the payload is current first; **never navigate relative to the capability URL**. The page receives only sent/error, with host failures shown by the Surface.
+- **Must send document opens to the Tool process**, which sends the `open` (`docs/specs/security-local.md` → Local-file viewer), **only after the page's state and position reports land**, so `state` reaches the host and the payload is current first; **never navigate relative to the capability URL**. The page receives only sent/error, with host failures shown by the Surface.
 - **Must resolve a fragment to the rendered heading whose case-folded, punctuation-stripped, duplicate-suffixed id it names**, never writing ids into saved Markdown. A fragment in the document shown, however named, scrolls in the page, and the process sends no `open`; a missing heading reports an error while retaining the document.
-- **Must report the reading position, editor mode and scroll offset, to the process as it changes**, whose payload is the last bounded report. **Must open at the position its run was handed**, in its page's first request (`docs/specs/dor-tool.md` → OSC 367), **else at the handed fragment's heading.**
+- **Must report the reading position, editor mode and scroll offset, to the process as it changes**, whose payload is the last bounded report. **Must open at the position its run was handed**, in its page's first request (`docs/specs/dor-tool.md` → Tool channel), **else at the handed fragment's heading.**
 
 Source of truth: `dor-tools/suite/viewer/markdown.tsx`; `markdownLink` in `dor-tools/suite/src/markdown-links.ts`; `runFileViewer` in `dor-tools/suite/src/file-viewer.ts`.
 
@@ -104,7 +104,7 @@ Source of truth: `BUILTIN_HANDLERS` in `dor-tools/suite/src/file-viewer-format.t
 - **Must compact a directory whose only entry is a directory into a slash-separated row**, up to 32 levels per listing; hidden/ignored entries count as siblings. Never compact through a symlink child.
 - **Must refresh expanded directories and ignore superseded results or errors**, preserving the select/activate contract through Refresh and Collapse all.
 - **Must read at most 100,000 names and retain at most 5,000 entries before following symlinks.**
-- **Must route the page's select and activate through its own process**: a same-origin POST to its capability listener, which writes it to the Tool's terminal as a `trusted` OSC 367 `open` (`docs/specs/dor-tool.md` → OSC 367), `place: "preview"` for a select and `"new"` for an activate, in arrival order. The page learns only that it was sent, or, for a path or serialized payload the OSC encoder refuses, an error instead of a write.
+- **Must route the page's select and activate through its own process**: a same-origin POST to its capability listener, which sends it to the host as a `trusted` `open` (`docs/specs/dor-tool.md` → Tool channel), `place: "preview"` for a select and `"new"` for an activate, in arrival order. The page learns only that the host took it, or an error when the builder refuses the path or no host took it.
 - **Must hold an activate until every select in flight settles**, keeping selects concurrent. (rationale)
 - **Must be safe to stop** (`docs/specs/dor-tool.md` → Reaping): the process writes the view its page reports — expanded folders, selection, ignored toggle, as root-relative paths — as its `dehydrate` payload and reopens it, skipping vanished paths, with no preview.
 
@@ -112,7 +112,7 @@ Source of truth: `runFolderViewer` in `dor-tools/suite/src/folder-viewer.ts`; `f
 
 ## Error viewer
 
-**Must show why an OSC 367 `open` failed** when the host runs `dor __view-error <target> <message>` in the preview slot (`docs/specs/dor-tool.md` → OSC 367): one page naming the target's basename and the message, both escaped, with no script, served by the shared capability listener and titled as in [File viewer](#file-viewer). No handler name selects it.
+**Must show why a Tool's `open` failed** when the host runs `dor __view-error <target> <message>` in the preview slot (`docs/specs/dor-tool.md` → Tool channel): one page naming the target's basename and the message, both escaped, with no script, served by the shared capability listener and titled as in [File viewer](#file-viewer). No handler name selects it.
 
 Source of truth: `runErrorViewer` in `dor-tools/suite/src/error-viewer.ts`; `VIEW_ERROR_ARGV` in `dor-tools/suite/src/file-viewer-format.ts`.
 

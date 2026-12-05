@@ -3,6 +3,7 @@ import { createServer } from "node:http";
 import { fileURLToPath } from "node:url";
 import type { AddressInfo } from "node:net";
 import { once } from "node:events";
+import { toolHost } from "@dor-tools/scaffold/server";
 import { getRequestListener } from "@hono/node-server";
 import { Hono } from "hono";
 import { createServer as createViteServer, type ViteDevServer } from "vite";
@@ -132,11 +133,9 @@ console.log(
       : `Checkout runs on Stripe test mode; forward its webhook to ${origin}${BILLING_WEBHOOK_PATH}.`
   }`,
 );
-// OSC 367 (docs/specs/dor-tool.md -> OSC 367): frame this origin, not the
-// relay's port or Wrangler's inspector, which the same process tree binds.
-process.stdout.write(
-  `\u001b]367;serve;${JSON.stringify({ v: 1, port })}\u001b\\`,
-);
+// Run as a Tool, frame this origin, not the relay's port or Wrangler's
+// inspector, which the same process tree binds (docs/specs/dor-tool.md -> Tool channel).
+void toolHost().serve({ port });
 // The relay Worker beside it, on this database and approving codes here, so
 // a dev Burrow build enrolls by device code (docs/specs/hosted.md ->
 // "Development and release"). At RELAY_PORT, else the one-time loop's fixed
