@@ -63,6 +63,19 @@ overrides:
   "node-pg-migrate>glob@<14.0.2": 14.0.7
   "@joshwooding/vite-plugin-react-docgen-typescript>glob@<14.0.2": 14.0.7
   "@vscode/vsce>minimatch@<11.0.1": 11.0.9
+  # GHSA-qxr8-q827-836c (glob ignore brace expansion) and GHSA-c859-jr93-m5j4
+  # (minimatch.escape): their declared ranges admit no fixed release.
+  "js-beautify>glob@<14.0.6": 14.0.7
+  "mjml-cli>glob@<14.0.6": 14.0.7
+  "mjml-cli>minimatch@<11.0.8": 11.0.10
+  "editorconfig>minimatch@<11.0.8": 11.0.10
+  "readdir-glob>minimatch@<11.0.8": 11.0.10
+  # GHSA-qm7q-q8h9-jg8q and GHSA-hrxw-jjj6-2g2j (DOMPurify SAFE_FOR_TEMPLATES);
+  # Monaco pins 3.4.17 exactly.
+  "monaco-editor>dompurify@<3.5.0": 3.5.0
+  "mermaid@11>dompurify@<3.5.0": 3.5.0
+  # GHSA-37g9-w4hg-h9qr (ws pong flood); Miniflare pins 8.21.0 exactly.
+  "miniflare>ws@<8.23.0": 8.23.1
   # formdata-node 4 depends on the deprecated node-domexception; 6 has no
   # dependencies and keeps the FormData/File/Blob/fileFromPath exports the
   # Cloudflare SDK (under wrangler) imports.
