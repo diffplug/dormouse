@@ -149,6 +149,7 @@ describe('tool persistence (regression: review findings 4 and 11)', () => {
       launchFallback: 'embed',
       toolRehydrate: { payload: '{"v":1,"state":1}' },
       toolFirstLoad: 'http://localhost:6006/?rehydrate=%7B%22v%22%3A1%2C%22state%22%3A1%7D',
+      toolOpenProof: 'a-run-proof',
     });
     expect(persistableLeafMeta(meta).params).toEqual({
       surfaceType: 'tool',

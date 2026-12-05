@@ -56,6 +56,8 @@ The host builds the object rather than forwarding the Tool's (decided 2026-12-02
 
 A run with no page never spends what was held for it, and a held value outliving its run would reach whatever served next in that Surface.
 
+The open proof rides the same parameter because only the page, never the terminal, sees it, and a Tool already reads that parameter on its first request (decided 2026-12). It goes only to a run that announced its port: an autobound command never speaks OSC 367, and its page would gain a query parameter it never asked for. A Tool whose page an earlier request reached first (another renderer, a reload after a webview restart) holds no proof, and its picks ask, as an untrusted open does.
+
 ## Lifecycle
 
 The September 2026 integration reuses Terminal Context for the Tool's primary terminal. The aux terminal's Reset and Promote semantics do not describe a serving command, whose Session also owns the browser and remote terminal identity. Sharing the presentation avoids introducing a second navigation mechanism or a second shell.
@@ -144,7 +146,7 @@ A Workspace transfer carries the live browser binding separately from its durabl
 
 Every wire limit counts UTF-8 bytes because a host written in Rust or Go measures bytes or code points, never JavaScript's UTF-16 units, and would disagree with a JavaScript host on any text outside ASCII (decided 2026-12).
 
-`trusted` is separate from `place` because whether to ask depends on where the path came from, not where it opens (decided 2026-12). A folder view's click names a file the user chose and saw by name; a Markdown link names whatever the document's author wrote, under any link text, `..` included. The host has no way to tell the two apart, so the Tool says which, and a Tool that lies gains nothing it lacked: its own code already runs as the user, and its page can show any content it likes. The claim travels as bytes on the Tool's terminal, though, where anything the Tool prints (a file it echoes, a child's output) can carry it, so since 2026-12 it stands only for a file inside the folder the Tool shows, the one place a page lists files to pick from. A proof from the page itself would need the Tool protocol to carry one.
+`trusted` is separate from `place` because whether to ask depends on where the path came from, not where it opens (decided 2026-12). A folder view's click names a file the user chose and saw by name; a Markdown link names whatever the document's author wrote, under any link text, `..` included. The host has no way to tell the two apart, so the Tool says which, and a Tool that lies gains nothing it lacked: its own code already runs as the user, and its page can show any content it likes. The claim travels as bytes on the Tool's terminal, though, where anything the Tool prints (a file it echoes, a child's output) can carry it, so it counts only beside the proof the host handed the Tool's page, which those bytes never hold (decided 2026-12). The proof replaced a limit to files inside the folder the Tool shows, which still let echoed bytes vouch for any file in that folder and refused an honest page's pick from anywhere else.
 
 JSON escaping can double the source length of a valid path, so a field within its own bound can still exceed the serialized payload cap of the host. C1 OSC and ST are literal JSON characters, unlike escaped C0 controls; allowing them in a serve path inserts terminal framing into the emitted sequence.
 

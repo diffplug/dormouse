@@ -80,7 +80,7 @@ import { validToolFragment } from '@dor-tools/api/osc';
 import { confirmToolEditorsClose } from '../../lib/tool-editor';
 import { confirmLinkOpen } from '../../lib/external-link-confirmation';
 import { directoryOf } from '../../lib/tool-open-requests';
-import { commitToolHistory, linkOpenNeedsConfirmation, toolHistory, toolLocation, toolNavigationPending, trustedOpenStands } from './tool-navigation';
+import { commitToolHistory, linkOpenNeedsConfirmation, toolHistory, toolLocation, toolNavigationPending } from './tool-navigation';
 
 import { listenerUrlsByPort } from './port-url';
 import { becomeToolMeta, dorDirectionForEdge, toolLeafMeta, type LathWallEngine } from './lath-wall-engine';
@@ -159,10 +159,10 @@ export type DorControlRequest = Omit<DorControlRequestPayload, 'params'> & {
    *  may make and whose failure shows in the preview slot. Never set by a
    *  control-socket request. */
   oscOpen?: true;
-  /** An `oscOpen` the Tool marked `trusted`, which spares the script question
-   *  only for a file in the folder it shows (`trustedOpenStands`). Never set by
-   *  a control-socket request. */
-  oscTrusted?: true;
+  /** The proof an `oscOpen` the Tool marked `trusted` carried, which spares
+   *  the script question only when it is the one the host handed this run's
+   *  page (`toolOpenProof`). Never set by a control-socket request. */
+  oscProof?: string;
   /** A click on a terminal link, which asks before a page that runs its own
    *  script. Never set by a control-socket request. */
   terminalLink?: true;
@@ -1580,11 +1580,12 @@ export function useDorControl({
         // it asks too. Asked of the resolved target, so a symlink and a user's
         // inert handler both answer for what would really open. A Tool's own
         // open asks too unless it marked the file the user's own pick, a mark
-        // that stands only for a file in the folder that Tool shows, and spares
-        // a document link the question as well.
+        // that stands only beside the proof the host handed this run's page,
+        // which bytes the Tool merely echoes cannot carry, and spares a
+        // document link the question as well.
         const leavesDocument = documentLink
           && !(sourceParams!.toolTarget === openTarget && sourceParams!.toolName === toolName && sourceParams!.toolScope === toolScope);
-        const trusted = detail.oscTrusted === true && openTarget !== undefined && trustedOpenStands(sourceParams?.toolTarget, openTarget);
+        const trusted = detail.oscProof !== undefined && detail.oscProof === sourceParams?.toolOpenProof;
         const asks = detail.terminalLink || (!trusted && (leavesDocument || (detail.oscOpen && !documentLink)));
         if (openTarget !== undefined && asks && !errorViewer
           && linkOpenNeedsConfirmation(toolScope, toolName, openTarget)) {

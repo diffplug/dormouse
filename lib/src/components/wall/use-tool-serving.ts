@@ -90,6 +90,7 @@ function retireToolBrowser(lath: LathWallEngine, id: string, params: Record<stri
     toolAnnouncedPath: undefined,
     toolPortConflict: undefined,
     toolFirstLoad: undefined,
+    toolOpenProof: undefined,
     session: undefined,
     launchSession: undefined,
     launchFallback: undefined,
@@ -289,13 +290,18 @@ export function useToolServing({
         // destination and Workspace transfer waits (docs/specs/dor-browser.md
         // -> "Browser Connection").
         // A state held for this run (a reap's state, a navigation's entry
-        // and heading) becomes the renderer's first load of this URL alone
-        // (`toolFirstLoadUrl`), never the URL it remembers.
+        // and heading) and the run's open proof become the renderer's first
+        // load of this URL alone (`toolFirstLoadUrl`), never the URL it
+        // remembers. The proof goes once per run, to a Tool that announced its
+        // port: an autobound command never speaks OSC 367.
         const url = new URL(announcedPath, entry.url).href;
-        const held = toolRehydrateFromParams(lath.getMeta(leaf.id)?.params);
-        const firstLoad = held ? rehydrateUrl(url, held) : url;
+        const params = lath.getMeta(leaf.id)?.params;
+        const held = toolRehydrateFromParams(params);
+        const proof = announcedPort === null || params?.toolOpenProof !== undefined ? undefined : crypto.randomUUID();
+        const firstLoad = rehydrateUrl(url, { ...held, proof });
         lath.store.updateParams(leaf.id, {
           ...(held ? { toolRehydrate: undefined } : {}),
+          ...(proof ? { toolOpenProof: proof } : {}),
           toolFirstLoad: firstLoad === url ? undefined : firstLoad,
           ...(leaf.params.toolRender === 'agent-browser-screencast' || leaf.params.toolRender === 'playwright-screencast'
             ? toolBrowserLaunchParams(leaf.id, leaf.params, url, leaf.params.toolRender === 'playwright-screencast' ? 'playwright' : 'agent-browser')

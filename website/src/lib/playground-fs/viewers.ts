@@ -48,7 +48,7 @@ export interface ViewerResponse {
 
 type Viewer = { terminalId: string } & (
   | { kind: "editor"; editor: EditorKind; root: string; routes: ReturnType<typeof editorRoutes>; pages: SavePages }
-  | { kind: "folder"; root: string; view?: unknown; served?: boolean }
+  | { kind: "folder"; root: string; view?: unknown; served?: boolean; proof?: string }
   | { kind: "error"; target: string; message: string }
 );
 
@@ -275,13 +275,16 @@ export class PlaygroundViewers {
       }
       const path = (data as { path?: unknown } | null)?.path;
       if (typeof path !== "string" || !path) throw new HttpError(400);
-      this.write(viewer.terminalId, openSequence({ path: this.inside(viewer.root, path), place: route === "select" ? "preview" : "new", trusted: true }));
+      this.write(viewer.terminalId, openSequence({ path: this.inside(viewer.root, path), place: route === "select" ? "preview" : "new", trusted: true, proof: viewer.proof }));
       return json({ ok: true, status: "sent" });
     }
     if (route === "") {
-      // The view the host held for this run, from the page's first request alone.
-      const handed = viewer.served ? null : readRehydrateParam(new URLSearchParams(search).get(REHYDRATE_PARAM))?.state;
-      if (handed && typeof handed === "object" && !Array.isArray(handed)) viewer.view = handed;
+      // The view the host held for this run, and its proof, from the page's first request alone.
+      if (!viewer.served) {
+        const held = readRehydrateParam(new URLSearchParams(search).get(REHYDRATE_PARAM));
+        if (held?.state && typeof held.state === "object" && !Array.isArray(held.state)) viewer.view = held.state;
+        viewer.proof = held?.proof;
+      }
       viewer.served = true;
       return html(instrumentHtml(folderViewerPage(viewer.root), this.embedderOrigin));
     }
