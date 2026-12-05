@@ -25,4 +25,4 @@ Source of truth: `dor-tools/api/src/` (a module per entry point); `dor-tools/api
 
 - **New host capabilities**, each carrying its wire, library, and host halves: Tool preferences the host stores, Pane header buttons, and the like.
 - **Theme through the library.** A subscription to the host's iframe theme (`docs/specs/theme.md` → Tool iframe themes), which today reaches Tools only through the proxy shim.
-- **Publish.** `dor-tools/PROTOCOL.md` shipped inside the package, at a version past 0.1.
+- **Publish.** `dor-tools/PROTOCOL.md` shipped inside the package, at a version past 0.2.
