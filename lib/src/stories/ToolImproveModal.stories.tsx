@@ -56,27 +56,56 @@ const meta = {
   title: 'Modals/ToolImproveModal',
   component: Improve,
   args: { fixture: 'project', onCopy: fn(), onOpenTerminal: fn(), onClose: fn() },
+  // Every fixture differs only in its details, so each story shows them.
   play: async () => {
-    const dialog = within(document.body).getByRole('dialog', { name: 'Improve this Tool' });
-    await expect(within(dialog).getByRole('radio', { checked: true })).toBeInTheDocument();
-    await expect(within(dialog).getByRole('button', { name: /Copy prompt/ })).toHaveFocus();
-    const box = dialog.getBoundingClientRect();
-    // Nothing spills sideways: every control inside the dialog, every row within its own width.
-    for (const button of dialog.querySelectorAll('button')) {
-      const rect = button.getBoundingClientRect();
-      const label = button.getAttribute('aria-label') ?? button.textContent ?? '';
-      expect(rect.left, label).toBeGreaterThanOrEqual(box.left);
-      expect(rect.right, label).toBeLessThanOrEqual(box.right);
-    }
-    for (const element of [dialog, ...dialog.querySelectorAll<HTMLElement>('dl, dd')]) {
-      expect(element.scrollWidth).toBeLessThanOrEqual(element.clientWidth + 1);
-    }
+    const dialog = await expectOpenedCollapsed();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Show details' }));
+    // Only the placeholders hide now.
+    for (const shut of dialog.querySelectorAll('[data-collapse="shut"]')) await expect(shut).toHaveTextContent('included here>');
+    // Let the tween finish before the layout checks and the snapshot.
+    await Promise.all(dialog.getAnimations({ subtree: true }).map(animation => animation.finished));
+    expectNoSpill(dialog);
   },
 } satisfies Meta<typeof Improve>;
 export default meta;
 type Story = StoryObj<typeof meta>;
 
+const getDialog = () => within(document.body).getByRole('dialog', { name: 'Improve this Tool' });
+/** The prompt's text in its open or its shut collapses. */
+const promptIn = (dialog: HTMLElement, state: 'open' | 'shut') => [...within(dialog).getByLabelText('Prompt to copy').querySelectorAll(`[data-collapse="${state}"]`)]
+  .map(element => element.textContent).join('\n');
+
+/** Opens with the prompt's button focused and the facts hidden, in the rows and in the prompt. */
+async function expectOpenedCollapsed() {
+  const dialog = getDialog();
+  await expect(within(dialog).getByRole('radio', { checked: true })).toBeInTheDocument();
+  await expect(within(dialog).getByRole('button', { name: /Copy prompt/ })).toHaveFocus();
+  const toggle = within(dialog).getByRole('button', { name: 'Show details' });
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(document.getElementById(toggle.getAttribute('aria-controls')!)).toHaveAttribute('aria-hidden', 'true');
+  await expect(promptIn(dialog, 'shut')).toContain('It was started in');
+  // The first paragraph ends in the placeholder for the hidden lines.
+  await expect(promptIn(dialog, 'open')).toContain('reading the output. <full details included here>');
+  return dialog;
+}
+
+function expectNoSpill(dialog: HTMLElement) {
+  const box = dialog.getBoundingClientRect();
+  // Nothing spills sideways: every control inside the dialog, every row within its own width.
+  for (const button of dialog.querySelectorAll('button')) {
+    const rect = button.getBoundingClientRect();
+    const label = button.getAttribute('aria-label') ?? button.textContent ?? '';
+    expect(rect.left, label).toBeGreaterThanOrEqual(box.left);
+    expect(rect.right, label).toBeLessThanOrEqual(box.right);
+  }
+  for (const element of [dialog, ...dialog.querySelectorAll<HTMLElement>('dl, dd')]) {
+    expect(element.scrollWidth).toBeLessThanOrEqual(element.clientWidth + 1);
+  }
+}
+
 export const ProjectTool: Story = {};
+/** As it opens: the facts hidden behind Show details. */
+export const DetailsHidden: Story = { args: { fixture: 'onFile' }, play: async () => expectNoSpill(await expectOpenedCollapsed()) };
 /** Imported as `prs` from the `pr-dashboard` entry in a clone beside the user file. */
 export const ImportedToolRenamed: Story = { args: { fixture: 'imported' } };
 export const AnonymousTool: Story = { args: { fixture: 'anonymous' } };
@@ -86,11 +115,13 @@ export const OpenedOnFile: Story = { args: { fixture: 'onFile' } };
 /** A narrow window, such as a VS Code side panel. */
 export const NarrowWindow: Story = { args: { fixture: 'onFile', width: 320 } };
 /** The other approach: the prompt gains the command that starts a second copy. */
-export const ReproduceFirst: Story = {
+export const ReproduceElsewhere: Story = {
   args: { fixture: 'onFile' },
   play: async () => {
-    const dialog = within(document.body).getByRole('dialog', { name: 'Improve this Tool' });
+    const dialog = getDialog();
     await userEvent.click(within(dialog).getByRole('radio', { checked: false }));
-    await expect(dialog).toHaveTextContent('dor tool --fresh');
+    // The steps are the second thing hidden with the details.
+    await expect(promptIn(dialog, 'shut')).toContain('1. Start the copy with `dor tool --fresh');
+    await expect(promptIn(dialog, 'open')).toContain('as it is: <full details to reproduce in a new surface>');
   },
 };

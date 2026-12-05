@@ -79,6 +79,7 @@ async function mountTool(mode: 'command' | 'passthrough' = 'passthrough') {
 }
 
 const dialog = () => document.body.querySelector<HTMLElement>('[role="dialog"][aria-labelledby="tool-improve-title"]');
+const shutTexts = () => [...dialog()!.querySelectorAll('[data-collapse="shut"]')].map(element => element.textContent);
 const dialogButton = (label: string | RegExp) => [...dialog()!.querySelectorAll('button')]
   .find(button => typeof label === 'string' ? button.getAttribute('aria-label') === label : label.test(button.textContent ?? ''))!;
 
@@ -97,6 +98,17 @@ it('opens from the Tool\'s context in its place, and shows and copies nothing th
   expect(context === null || context.hasAttribute('inert')).toBe(true);
   expect(dialog()).not.toBeNull();
   expect(document.activeElement).toBe(dialogButton(/Copy prompt/));
+  // The facts start hidden, rows and prompt lines alike, yet Copy prompt takes the whole prompt.
+  const hidden = shutTexts().join('\n');
+  for (const fact of ['Launch cwd', 'It was started in `/repo/docs`.']) expect(hidden).toContain(fact);
+  expect(hidden).not.toContain('<full details included here>');
+  await act(async () => dialogButton(/Copy prompt/).click());
+  expect(write).toHaveBeenLastCalledWith(toolImprovePrompt(toolImproveFacts(TOOL, PARAMS)!));
+  await act(async () => dialogButton(/Show details/).click());
+  // Only the placeholders hide now.
+  const shut = shutTexts();
+  expect(shut).toHaveLength(1);
+  expect(shut[0]).toContain('<full details included here>');
   const shown = dialog()!.textContent!;
   for (const fact of ['viewer', TOOL, '/config/tools/dormouse.yml', '/repo/docs', 'a b.md']) expect(shown).toContain(fact);
   // Retitling itself or reporting another directory changes nothing in it.
@@ -107,7 +119,7 @@ it('opens from the Tool\'s context in its place, and shows and copies nothing th
   expect(dialog()!.textContent).toBe(shown);
 
   await act(async () => dialogButton(/Copy prompt/).click());
-  const [[written]] = write.mock.calls;
+  const [, [written]] = write.mock.calls;
   expect(written).toBe(toolImprovePrompt(toolImproveFacts(TOOL, PARAMS)!));
   expect(written).toContain('It was started in `/repo/docs`.');
   for (const text of [shown, written]) for (const leaked of LEAKS) expect(text).not.toContain(leaked);
@@ -127,10 +139,17 @@ it('holds the Wall\'s keys while it is open', async () => {
   expect(dialog()).not.toBeNull();
 });
 
-it('opens a plain terminal in the declaring file\'s directory beside the Tool, focused, and closes', async () => {
+it('opens a plain terminal in the declaring file\'s directory beside the Tool, and stays open until closed', async () => {
   const lath = await mountTool();
   await openImprove();
   await act(async () => dialogButton('Open a terminal in /config/tools').click());
+  await harness.flush();
+  // The user still has the prompt to copy; only the close button or Escape dismisses it.
+  expect(dialog()).not.toBeNull();
+  // The terminal opens behind the dialog, so the button confirms it did.
+  expect(dialogButton('Open a terminal in /config/tools').textContent).toContain('Opened');
+  expect(dialog()!.contains(document.activeElement)).toBe(true);
+  await act(async () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })));
   await harness.flush();
   expect(dialog()).toBeNull();
   const leaves = lath.store.leafIds();
