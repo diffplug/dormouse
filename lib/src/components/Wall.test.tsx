@@ -39,7 +39,6 @@ import { createTerminalPaneState, type TerminalPaneState } from '../lib/terminal
 import { getWallHandle, listWallHandles, registerWallHandle, stubWallHandle } from './wall/wall-handles';
 import { installBrowserHost, installPaneWebview, mountWallHarness, reportRunning, waitUntil, type WallHarness } from './wall/wall-test-utils';
 import { DEFAULT_WORKSPACE_ID } from '../lib/session-types';
-import { setPaneWebviewFocus } from '../lib/window-focus';
 import { clearTerminalActivity, setTerminalActivity } from '../lib/session-activity-store';
 import { createAlertEpisode } from '../lib/alert-episode';
 import { resetTerminalPaneState, setTerminalUserTitle } from '../lib/terminal-state-store';
@@ -327,35 +326,6 @@ describe('Wall on the Lath engine', () => {
       expect(focused).toEqual(['surface:b']);
     } finally {
       focus.mockRestore();
-    }
-  });
-
-  it('names the passthrough pane while its body, its header, or its pane webview holds the keyboard', async () => {
-    await act(async () => root.render(<Wall initialPaneIds={['surface:a']} initialMode="passthrough" />));
-    await flush();
-    const handle = getWallHandle(DEFAULT_WORKSPACE_ID)!;
-    const focusable = (selector: string) => {
-      const element = container.querySelector<HTMLElement>(selector)!;
-      element.tabIndex = -1;
-      return element;
-    };
-    const elsewhere = document.createElement('input');
-    document.body.appendChild(elsewhere);
-    try {
-      elsewhere.focus();
-      expect(handle.keyboardPane()).toBeNull();
-      focusable('[data-session-id="surface:a"]').focus();
-      expect(handle.keyboardPane()).toBe('surface:a');
-      focusable('[data-pane-header-for="surface:a"]').focus();
-      expect(handle.keyboardPane()).toBe('surface:a');
-      elsewhere.focus();
-      setPaneWebviewFocus('surface:a#1', true);
-      expect(handle.keyboardPane()).toBe('surface:a');
-      await act(async () => handle.enterCommandMode());
-      expect(handle.keyboardPane()).toBeNull();
-    } finally {
-      setPaneWebviewFocus('surface:a#1', false);
-      elsewhere.remove();
     }
   });
 

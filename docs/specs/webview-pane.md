@@ -53,7 +53,7 @@ The app webview receives no key or pointer event while a pane webview holds focu
 
 - **Must give a pane webview the keyboard only while it is shown and its pane is the passthrough pane**; hiding or closing one that holds it returns focus to the app webview (rationale), and a pane's release moves nothing unless its own view holds the keyboard.
 - The host observes keys and presses natively, never through the page, and reports the leader, the tab chords, presses, and the pointer leaving as events (`docs/specs/security-local.md` -> "Webview panes"; rationale). **Must detect the leader exactly as `dualTap` does**, with the gesture the app sends it (`docs/specs/layout.md` -> "Mode switching"); a press enters its pane like a click.
-- **Must recognize the tab chords exactly as `tabChord` does, withholding each from the page, its release included** (rationale).
+- **Must recognize the tab chords exactly as `tabChord` does, withholding each from the page** (rationale).
 - **Must report which pane webview holds focus**: that is no real blur (`docs/specs/layout.md` -> "Corner cases" #2), and keeps presence (`docs/specs/alert.md` -> "Engagement").
 - `⌘=`, `⌘-`, and `⌘0` on macOS, matched by the character typed, and on Windows `Ctrl` with those keys or the wheel, zoom the page that holds the keyboard, unless the page handled the chord (rationale).
 - On macOS a chord bound to a menu item reaches the menu, never the page (rationale); the Edit submenu is the page's clipboard path (`docs/specs/standalone.md` -> "Application menu").

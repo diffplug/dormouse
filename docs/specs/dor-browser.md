@@ -67,7 +67,7 @@ The screencasts and `webview` are tabbed, `webview` with a pane webview per tab 
 - **Must open a new tab blank, active, and shown, its header's URL editor holding the keyboard**; an address entered there navigates that tab, even before the host answered.
 - **Never close the last tab from the pane.** Next and previous wrap; an nth past the last tab does nothing.
 - **Must activate a closed active tab's right neighbour, else its left**, as both CLIs do natively (rationale).
-- **Must claim the tab chords (`docs/specs/shortcuts.md` → "Browser surfaces (passthrough)") in a tabbed pane holding the keyboard**, so none reaches the page; a pane webview's host reports them instead (`docs/specs/webview-pane.md` -> "Keyboard and pointer"), and standalone's macOS Window menu routes ⌘W to a tab (`docs/specs/standalone.md` -> "Application menu").
+- **Must claim the tab chords (`docs/specs/shortcuts.md` → "Browser surfaces (passthrough)") in a tabbed pane holding the keyboard**, its header included, so none reaches the page; a pane webview's host reports them instead (`docs/specs/webview-pane.md` -> "Keyboard and pointer").
 - **Must reopen the tabs params name in every browser a `launch` or `attach` starts** — a restore whose browser is gone, a pop-out, a pop-in, a provider swap — in order with the active one selected, a navigation still pending in its place so no page loads twice, and answer only once they are open; a tab that fails, or the request's deadline, ends the reopen there, and the launch still answers (rationale).
 - **Never reopen tabs in a browser found live**, by an `attach` or a named `launch`: its own tabs then replace those params name (rationale).
 

@@ -196,35 +196,6 @@ fn report(app: &AppHandle, id: &str, kind: &str, payload: serde_json::Value) {
 #[cfg(any(target_os = "macos", windows))]
 const DIALOG_TEXT_MAX: usize = 4000;
 
-/// What a tab chord asks of its pane: `TabCommand` in
-/// lib/src/lib/platform/types.ts, `Nth` the tab counted from 1.
-#[derive(Clone, Copy, Debug, PartialEq)]
-#[cfg(any(target_os = "macos", windows))]
-enum TabCommand {
-    Open,
-    Close,
-    Next,
-    Prev,
-    Last,
-    Nth(u8),
-}
-
-#[cfg(any(target_os = "macos", windows))]
-impl TabCommand {
-    /// The `tab-key` event the app runs it from.
-    fn payload(self) -> serde_json::Value {
-        let command: serde_json::Value = match self {
-            TabCommand::Open => "open".into(),
-            TabCommand::Close => "close".into(),
-            TabCommand::Next => "next".into(),
-            TabCommand::Prev => "prev".into(),
-            TabCommand::Last => "last".into(),
-            TabCommand::Nth(n) => n.into(),
-        };
-        serde_json::json!({ "command": command })
-    }
-}
-
 /// A key as a tab chord reads it: by its position, as `KeyboardEvent.code`
 /// names it, but a letter, the one it types on a Latin layout.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -251,15 +222,17 @@ struct Held {
 }
 
 /// `tabChord` in lib/src/components/wall/browser-tabs.ts, which this must
-/// match: the tab command Chrome binds to the chord on this platform, or none.
-/// macOS takes ⌘ (and ⌃Tab), Windows Ctrl; ⌘⇧T is Reopen's menu item.
+/// match: the `TabCommand` (lib/src/lib/platform/types.ts) Chrome binds to the
+/// chord on this platform, or none. macOS takes ⌘ (and ⌃Tab), Windows Ctrl;
+/// ⌘⇧T is Reopen's menu item.
 #[cfg(any(target_os = "macos", windows))]
-fn tab_chord(key: ChordKey, held: Held, mac: bool) -> Option<TabCommand> {
+fn tab_chord(key: ChordKey, held: Held, mac: bool) -> Option<serde_json::Value> {
+    use serde_json::json;
     if held.alt {
         return None;
     }
     if held.ctrl && !held.meta && key == ChordKey::Tab {
-        return Some(if held.shift { TabCommand::Prev } else { TabCommand::Next });
+        return Some(json!(if held.shift { "prev" } else { "next" }));
     }
     let primary = if mac { held.meta && !held.ctrl } else { held.ctrl && !held.meta };
     if !primary {
@@ -267,19 +240,19 @@ fn tab_chord(key: ChordKey, held: Held, mac: bool) -> Option<TabCommand> {
     }
     if held.shift {
         return match key {
-            ChordKey::BracketRight if mac => Some(TabCommand::Next),
-            ChordKey::BracketLeft if mac => Some(TabCommand::Prev),
+            ChordKey::BracketRight if mac => Some(json!("next")),
+            ChordKey::BracketLeft if mac => Some(json!("prev")),
             _ => None,
         };
     }
     match key {
-        ChordKey::Digit(9) => Some(TabCommand::Last),
-        ChordKey::Digit(n) => Some(TabCommand::Nth(n)),
-        ChordKey::Letter('t') => Some(TabCommand::Open),
-        ChordKey::Letter('w') => Some(TabCommand::Close),
-        ChordKey::F4 if !mac => Some(TabCommand::Close),
-        ChordKey::PageDown if !mac => Some(TabCommand::Next),
-        ChordKey::PageUp if !mac => Some(TabCommand::Prev),
+        ChordKey::Digit(9) => Some(json!("last")),
+        ChordKey::Digit(n) => Some(json!(n)),
+        ChordKey::Letter('t') => Some(json!("open")),
+        ChordKey::Letter('w') => Some(json!("close")),
+        ChordKey::F4 if !mac => Some(json!("close")),
+        ChordKey::PageDown if !mac => Some(json!("next")),
+        ChordKey::PageUp if !mac => Some(json!("prev")),
         _ => None,
     }
 }
@@ -400,59 +373,33 @@ mod tests {
         assert!(serde_json::from_str::<LeaderGesture>(r#"{"first":"Other","second":"AltRight"}"#).is_err());
     }
 
-    const NONE: Held = Held { ctrl: false, meta: false, shift: false, alt: false };
-    const CMD: Held = Held { meta: true, ..NONE };
-    const CTRL: Held = Held { ctrl: true, ..NONE };
-
-    /// The cases of `tabChord` in lib/src/components/wall/browser-tabs.test.ts.
+    /// The cases `tabChord` in lib/src/components/wall/browser-tabs.test.ts runs.
     #[test]
     fn tab_chords_match_the_app_webview() {
-        use ChordKey::*;
-        use TabCommand::*;
-        let shift = |held: Held| Held { shift: true, ..held };
-        // macOS's chord and Windows' for each command.
-        let both: &[(ChordKey, Held, Held, TabCommand)] = &[
-            (Letter('t'), CMD, CTRL, Open),
-            (Letter('w'), CMD, CTRL, Close),
-            (Tab, CTRL, CTRL, Next),
-            (Tab, shift(CTRL), shift(CTRL), Prev),
-            (Digit(1), CMD, CTRL, Nth(1)),
-            (Digit(8), CMD, CTRL, Nth(8)),
-            (Digit(9), CMD, CTRL, Last),
-        ];
-        for &(key, mac, windows, command) in both {
-            assert_eq!(tab_chord(key, mac, true), Some(command), "{key:?} on macOS");
-            assert_eq!(tab_chord(key, windows, false), Some(command), "{key:?} on Windows");
-            // Each platform's chord is the other's page key.
-            if mac.meta {
-                assert_eq!(tab_chord(key, mac, false), None, "{key:?} with ⌘ on Windows");
-            }
-            if key != Tab {
-                assert_eq!(tab_chord(key, windows, true), None, "{key:?} with Ctrl on macOS");
-            }
-        }
-        assert_eq!(tab_chord(BracketRight, shift(CMD), true), Some(Next));
-        assert_eq!(tab_chord(BracketLeft, shift(CMD), true), Some(Prev));
-        assert_eq!(tab_chord(BracketRight, shift(CTRL), false), None);
-        assert_eq!(tab_chord(PageDown, CTRL, false), Some(Next));
-        assert_eq!(tab_chord(PageUp, CTRL, false), Some(Prev));
-        assert_eq!(tab_chord(F4, CTRL, false), Some(Close));
-        assert_eq!(tab_chord(PageDown, CMD, true), None);
-        assert_eq!(tab_chord(PageDown, CTRL, true), None);
-        // Reopen, AltGr, other modifiers, and plain keys stay their owners'.
-        let left_alone: &[(ChordKey, Held, bool)] = &[
-            (Letter('t'), shift(CMD), true),
-            (Letter('t'), shift(CTRL), false),
-            (Letter('t'), Held { alt: true, ..CTRL }, false),
-            (Letter('w'), Held { alt: true, ..CMD }, true),
-            (Letter('t'), Held { ctrl: true, ..CMD }, true),
-            (Letter('t'), NONE, true),
-            (Tab, NONE, false),
-            (Letter('a'), CMD, true),
-            (Other, CTRL, false),
-        ];
-        for &(key, held, mac) in left_alone {
-            assert_eq!(tab_chord(key, held, mac), None, "{key:?}");
+        let cases: Vec<(bool, String, String, String, serde_json::Value)> =
+            serde_json::from_str(include_str!("../../../lib/src/components/wall/tab-chord-cases.json")).unwrap();
+        for (mac, mods, key, code, command) in cases {
+            let held = |name| mods.split('+').any(|held| held == name);
+            let held = Held { ctrl: held("ctrl"), meta: held("meta"), shift: held("shift"), alt: held("alt") };
+            // The key as `tabChord` reads `key` and `code`.
+            let typed = key.chars().next().filter(|letter| letter.is_ascii_alphabetic() && key.len() == 1);
+            let letter = typed.or_else(|| code.strip_prefix("Key")?.chars().next());
+            let digit = code.strip_prefix("Digit").and_then(|digit| digit.parse().ok()).filter(|&digit| digit > 0);
+            let chord_key = match (digit, letter) {
+                (Some(digit), _) => ChordKey::Digit(digit),
+                (None, Some(letter)) => ChordKey::Letter(letter.to_ascii_lowercase()),
+                _ => match code.as_str() {
+                    "Tab" => ChordKey::Tab,
+                    "BracketLeft" => ChordKey::BracketLeft,
+                    "BracketRight" => ChordKey::BracketRight,
+                    "PageUp" => ChordKey::PageUp,
+                    "PageDown" => ChordKey::PageDown,
+                    "F4" => ChordKey::F4,
+                    _ => ChordKey::Other,
+                },
+            };
+            let expected = Some(command).filter(|command| !command.is_null());
+            assert_eq!(tab_chord(chord_key, held, mac), expected, "{mods} {key} {code} on macOS {mac}");
         }
     }
 
@@ -487,16 +434,6 @@ mod tests {
         assert_eq!(windows_chord_key(0x21), PageUp);
         assert_eq!(windows_chord_key(0x22), PageDown);
         assert_eq!(windows_chord_key(0x73), F4);
-    }
-
-    #[test]
-    fn a_tab_command_reaches_the_app_as_it_names_one() {
-        assert_eq!(TabCommand::Open.payload(), serde_json::json!({ "command": "open" }));
-        assert_eq!(TabCommand::Close.payload(), serde_json::json!({ "command": "close" }));
-        assert_eq!(TabCommand::Next.payload(), serde_json::json!({ "command": "next" }));
-        assert_eq!(TabCommand::Prev.payload(), serde_json::json!({ "command": "prev" }));
-        assert_eq!(TabCommand::Last.payload(), serde_json::json!({ "command": "last" }));
-        assert_eq!(TabCommand::Nth(3).payload(), serde_json::json!({ "command": 3 }));
     }
 
     #[test]
@@ -1144,11 +1081,7 @@ mod imp {
             event.as_ptr()
         });
         // tao's windows accept mouse-moved events, so the monitor sees every move.
-        let mask = NSEventMask::KeyDown
-            | NSEventMask::KeyUp
-            | NSEventMask::FlagsChanged
-            | NSEventMask::LeftMouseDown
-            | NSEventMask::MouseMoved;
+        let mask = NSEventMask::KeyDown | NSEventMask::FlagsChanged | NSEventMask::LeftMouseDown | NSEventMask::MouseMoved;
         // SAFETY: the block returns the event it was given, or null.
         let monitor = unsafe { NSEvent::addLocalMonitorForEventsMatchingMask_handler(mask, &block) };
         // Never removed: it lives as long as the app.
@@ -1165,22 +1098,12 @@ mod imp {
         /// The last `keyDown`'s timestamp: WebKit sends a key back through the
         /// app with the same one only when its page left it unhandled.
         zoom_at: Cell<f64>,
-        /// The key code of the tab chord whose `keyUp` the page must not hear
-        /// either. macOS sends no `keyUp` for a key released under ⌘, so it
-        /// lasts only until that key goes down again.
-        withheld: Cell<Option<u16>>,
     }
 
     /// Whether to withhold the event from both webviews: a tab chord a pane
     /// webview holding the keyboard would get, which its pane runs instead.
     fn on_event(app: &AppHandle, event: &NSEvent, mtm: MainThreadMarker, seen: &Seen) -> bool {
         let kind = event.r#type();
-        if kind == NSEventType::KeyUp {
-            return seen.withheld.get() == Some(event.keyCode()) && seen.withheld.take().is_some();
-        }
-        if kind == NSEventType::KeyDown && seen.withheld.get() == Some(event.keyCode()) {
-            seen.withheld.set(None);
-        }
         let Some(window) = event.window(mtm) else { return false };
         // The id and owner of this window's view that `test` picks.
         let find = |test: &dyn Fn(&WryWebView) -> bool| {
@@ -1211,24 +1134,24 @@ mod imp {
             return false;
         };
         let modifiers = event.modifierFlags();
-        // Only a key event has characters: AppKit raises for any other.
-        let typed = (kind == NSEventType::KeyDown)
-            .then(|| event.charactersIgnoringModifiers().map(|typed| typed.to_string()))
-            .flatten();
         let held = Held {
             ctrl: modifiers.contains(NSEventModifierFlags::Control),
             meta: modifiers.contains(NSEventModifierFlags::Command),
             shift: modifiers.contains(NSEventModifierFlags::Shift),
             alt: modifiers.contains(NSEventModifierFlags::Option),
         };
+        // Every tab and zoom chord holds ⌘ or ⌃ without ⌥. Only a key event has
+        // characters: AppKit raises for any other.
+        let typed = (kind == NSEventType::KeyDown && (held.meta || held.ctrl) && !held.alt)
+            .then(|| event.charactersIgnoringModifiers().map(|typed| typed.to_string()))
+            .flatten();
         let chord = typed.as_deref().and_then(|typed| tab_chord(mac_chord_key(event.keyCode(), typed), held, true));
-        if let Some(command) = chord {
-            seen.withheld.set(Some(event.keyCode()));
-            emit(app, &owner, &id, "tab-key", command.payload());
+        if let Some(command) = &chord {
+            emit(app, &owner, &id, "tab-key", json!({ "command": command }));
         }
         // A page that takes a zoom chord itself keeps it.
         let unhandled = kind == NSEventType::KeyDown && seen.zoom_at.replace(event.timestamp()) == event.timestamp();
-        if unhandled && modifiers.contains(NSEventModifierFlags::Command) {
+        if unhandled && held.meta {
             let view = PANES.with(|panes| Some(panes.try_borrow().ok()?.get(&id)?.view.webview()));
             if let Some((view, typed)) = view.zip(typed) {
                 // SAFETY: plain property access on a live view, on the main thread.
@@ -1897,6 +1820,10 @@ mod imp {
                 let (mut kind, mut key) = (COREWEBVIEW2_KEY_EVENT_KIND::default(), 0u32);
                 args.KeyEventKind(&mut kind)?;
                 args.VirtualKey(&mut key)?;
+                let key = windows_chord_key(key);
+                if key == ChordKey::Other {
+                    return Ok(());
+                }
                 let down = |key: VIRTUAL_KEY| GetKeyState(i32::from(key.0)) < 0;
                 let held = Held {
                     ctrl: down(VK_CONTROL),
@@ -1904,11 +1831,11 @@ mod imp {
                     shift: down(VK_SHIFT),
                     alt: down(VK_MENU),
                 };
-                let Some(command) = tab_chord(windows_chord_key(key), held, false) else { return Ok(()) };
+                let Some(command) = tab_chord(key, held, false) else { return Ok(()) };
                 // Its release too, so the page hears no key it never saw pressed.
                 args.SetHandled(true)?;
                 if kind == COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN || kind == COREWEBVIEW2_KEY_EVENT_KIND_SYSTEM_KEY_DOWN {
-                    report(&keys.0, &keys.1, "tab-key", command.payload());
+                    report(&keys.0, &keys.1, "tab-key", json!({ "command": command }));
                 }
                 Ok(())
             })),

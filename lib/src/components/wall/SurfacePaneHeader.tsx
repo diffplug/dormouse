@@ -21,7 +21,7 @@ import {
   useAgentBrowserScreenController,
   useAgentBrowserDisplayMode,
 } from './agent-browser-screen';
-import { runTabCommand } from './browser-tabs';
+import { dispatchTabChord, runTabCommand } from './browser-tabs';
 import { isBlankUrl } from '../../lib/platform/browser-automation';
 import { BrowserDisplayButton } from './BrowserDisplayIcon';
 import { InlineEditInput } from './InlineEditInput';
@@ -287,6 +287,15 @@ export function SurfacePaneHeader({ id, title, parked }: PaneProps) {
       data-pane-header-for={id}
       className={paneHeader({ state: isActiveHeader ? 'active' : 'inactive', class: inline ? undefined : 'gap-0.5 px-1' })}
       onMouseDown={() => actions.onClickPanel(id)}
+      // A tab chord in the URL editor or the portaled popover, which the body
+      // never hears; cancelled, so macOS's menu skips it. Captured, as the
+      // editor stops its keys; a screencast's window listener has already run
+      // one aimed at the rest of the header.
+      onKeyDownCapture={(e) => {
+        if (e.defaultPrevented || !dispatchTabChord(id, e)) return;
+        e.preventDefault();
+        e.stopPropagation();
+      }}
       onContextMenu={(e) => {
         // The whole header opens the browser context, as `?` does; the URL editor keeps
         // its own menu, and the portaled controls popover is not the header.

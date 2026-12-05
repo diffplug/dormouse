@@ -3,11 +3,9 @@
 import type { AgentBrowserTab } from '../../lib/agent-browser-tab';
 import { IS_MAC } from '../../lib/platform';
 import type { TabCommand } from '../../lib/platform/types';
-import { getActiveWorkspaceId } from '../../lib/workspace-store';
 import type { KeyLike } from './agent-browser-input';
 import { getAgentBrowserScreenController } from './agent-browser-screen';
 import { hasPrimaryModifier } from './keyboard/chords';
-import { getWallHandle } from './wall-handles';
 
 /** One Surface's tabs, as its renderer registers them on its screen. */
 export interface BrowserTabs {
@@ -22,8 +20,6 @@ export interface BrowserTabs {
    *  may bind them itself (a Tool's page). */
   readonly chords: boolean;
 }
-
-export type { TabCommand };
 
 /**
  * Run `command` on the Surface's tabs: next and previous wrap, an nth past
@@ -63,18 +59,6 @@ export function dispatchTabChord(surfaceId: string, e: KeyLike, mac = IS_MAC): b
   if (command === null) return false;
   runTabCommand(surfaceId, command);
   return true;
-}
-
-/**
- * The macOS Close Window item (`docs/specs/standalone.md` -> "Application
- * menu"): close the active tab of the tabbed browser pane holding the
- * keyboard, as its ⌘W chord would. False, leaving the window to close, where
- * none does.
- */
-export function closeTabFromMenu(): boolean {
-  const id = getWallHandle(getActiveWorkspaceId())?.keyboardPane() ?? null;
-  if (id === null || !getAgentBrowserScreenController(id)?.tabs?.chords) return false;
-  return runTabCommand(id, 'close');
 }
 
 /** The digit a key's position names, on any layout. */

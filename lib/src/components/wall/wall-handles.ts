@@ -63,9 +63,6 @@ export interface WallHandle {
   needsCloseConfirmation(): boolean;
   /** Dirty reports consumed only by Tool-designated members, including Doors. */
   dirtyToolIds(): string[];
-  /** The pane in passthrough while it holds the keyboard: its body, its
-   *  header, or its pane webview has focus. */
-  keyboardPane(): string | null;
   /** Leave command selection on chrome and focus a live pane. */
   enterSelectedPane(): void;
   enterCommandMode(): void;
@@ -158,7 +155,6 @@ export function stubWallHandle(workspaceId: WorkspaceId, overrides: Partial<Wall
     browserSessions: () => [],
     needsCloseConfirmation: () => false,
     dirtyToolIds: () => [],
-    keyboardPane: () => null,
     enterSelectedPane: () => {},
     enterCommandMode: () => {},
     selectWorkspaceTab: () => {},

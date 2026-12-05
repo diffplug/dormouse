@@ -130,7 +130,6 @@ import { useDevServerPortCorrelation } from './wall/use-dev-server-ports';
 import { useAlertDelivery } from './wall/use-alert-delivery';
 import { queueToolSpawn, restartSurfaceInPlace, toolRunCommand, useDorControl, waitForNewToolCommand } from './wall/use-dor-control';
 import { useWindowFocused } from './wall/use-window-focused';
-import { paneWebviewHoldsFocus } from '../lib/window-focus';
 import { watchParkedFocus } from './wall/parked-focus';
 import { useEngagementFocus } from './wall/use-engagement-focus';
 import {
@@ -1987,15 +1986,6 @@ export function Wall({
     needsCloseConfirmation: () => memberSurfaceIds().some(id => closeKindOf(id) === 'confirm'
       && !(surfaceKindFromParams(lath.getMeta(id)?.params) === 'terminal' && getTerminalInstance(id) === null)),
     dirtyToolIds: () => memberSurfaceIds().filter(id => isToolDirty(id, lath.getMeta(id)?.params)),
-    keyboardPane: () => {
-      const id = selectedIdRef.current;
-      if (!id || modeRef.current !== 'passthrough' || selectedTypeRef.current !== 'pane') return null;
-      // Only the passthrough pane's view may hold the keyboard.
-      if (paneWebviewHoldsFocus()) return id;
-      const focused = document.activeElement;
-      const header = document.querySelector(`[data-pane-header-for="${CSS.escape(id)}"]`);
-      return focused && (paneElements.get(id)?.contains(focused) || header?.contains(focused)) ? id : null;
-    },
     enterSelectedPane: () => {
       const id = livePaneId();
       if (id) enterPassthrough(id);

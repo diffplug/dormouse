@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AgentBrowserTab } from '../../lib/agent-browser-tab';
 import { getAgentBrowserScreenController } from './agent-browser-screen';
-import { closeTabFromMenu, dispatchTabChord, runTabCommand, tabChord, type TabCommand } from './browser-tabs';
-import { getActiveWorkspaceId } from '../../lib/workspace-store';
-import { registerWallHandle, stubWallHandle } from './wall-handles';
+import type { TabCommand } from '../../lib/platform/types';
+import { dispatchTabChord, runTabCommand, tabChord } from './browser-tabs';
 import { registerStubScreen } from './wall-test-utils';
+import cases from './tab-chord-cases.json';
 
 type Chord = Partial<{ key: string; code: string; altKey: boolean; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean }>;
 const press = (chord: Chord) => ({ key: '', code: '', altKey: false, ctrlKey: false, metaKey: false, shiftKey: false, ...chord });
@@ -12,60 +12,12 @@ const letter = (l: string) => ({ key: l, code: `Key${l.toUpperCase()}` });
 const digit = (d: number) => ({ key: String(d), code: `Digit${d}` });
 
 describe('tabChord', () => {
-  const both: [string, Chord, Chord, TabCommand][] = [
-    ['new tab', { metaKey: true, ...letter('t') }, { ctrlKey: true, ...letter('t') }, 'open'],
-    ['close tab', { metaKey: true, ...letter('w') }, { ctrlKey: true, ...letter('w') }, 'close'],
-    ['next tab', { ctrlKey: true, key: 'Tab', code: 'Tab' }, { ctrlKey: true, key: 'Tab', code: 'Tab' }, 'next'],
-    ['previous tab', { ctrlKey: true, shiftKey: true, key: 'Tab', code: 'Tab' }, { ctrlKey: true, shiftKey: true, key: 'Tab', code: 'Tab' }, 'prev'],
-    ['first tab', { metaKey: true, ...digit(1) }, { ctrlKey: true, ...digit(1) }, 1],
-    ['eighth tab', { metaKey: true, ...digit(8) }, { ctrlKey: true, ...digit(8) }, 8],
-    ['last tab', { metaKey: true, ...digit(9) }, { ctrlKey: true, ...digit(9) }, 'last'],
-  ];
-  it.each(both)('binds %s on macOS and on Windows and Linux', (_name, mac, other, command) => {
-    expect(tabChord(press(mac), true)).toBe(command);
-    expect(tabChord(press(other), false)).toBe(command);
-    // Each platform's chord is the other's page key.
-    if (mac.metaKey) expect(tabChord(press(mac), false)).toBeNull();
-    if (other.ctrlKey && other.key !== 'Tab') expect(tabChord(press(other), true)).toBeNull();
-  });
-
-  it('binds ⌘⇧] / ⌘⇧[ on macOS alone', () => {
-    expect(tabChord(press({ metaKey: true, shiftKey: true, key: '}', code: 'BracketRight' }), true)).toBe('next');
-    expect(tabChord(press({ metaKey: true, shiftKey: true, key: '{', code: 'BracketLeft' }), true)).toBe('prev');
-    expect(tabChord(press({ ctrlKey: true, shiftKey: true, key: '}', code: 'BracketRight' }), false)).toBeNull();
-  });
-
-  it('binds Ctrl+PgDn / Ctrl+PgUp and Ctrl+F4 on Windows and Linux alone', () => {
-    expect(tabChord(press({ ctrlKey: true, key: 'PageDown', code: 'PageDown' }), false)).toBe('next');
-    expect(tabChord(press({ ctrlKey: true, key: 'PageUp', code: 'PageUp' }), false)).toBe('prev');
-    expect(tabChord(press({ ctrlKey: true, key: 'F4', code: 'F4' }), false)).toBe('close');
-    expect(tabChord(press({ metaKey: true, key: 'PageDown', code: 'PageDown' }), true)).toBeNull();
-    expect(tabChord(press({ ctrlKey: true, key: 'PageDown', code: 'PageDown' }), true)).toBeNull();
-  });
-
-  it('reads a letter by the key it types, and by position on a non-Latin layout', () => {
-    // Dvorak's T sits where QWERTY's K does.
-    expect(tabChord(press({ metaKey: true, key: 't', code: 'KeyK' }), true)).toBe('open');
-    expect(tabChord(press({ metaKey: true, key: 'k', code: 'KeyT' }), true)).toBeNull();
-    // Russian ЙЦУКЕН: Е is on the T key.
-    expect(tabChord(press({ ctrlKey: true, key: 'е', code: 'KeyT' }), false)).toBe('open');
-    expect(tabChord(press({ metaKey: true, key: '&', code: 'Digit1' }), true)).toBe(1);
-  });
-
-  it('leaves Reopen, AltGr, other modifiers, and plain keys to their owners', () => {
-    for (const [chord, mac] of [
-      [{ metaKey: true, shiftKey: true, ...letter('t') }, true],
-      [{ ctrlKey: true, shiftKey: true, ...letter('t') }, false],
-      [{ ctrlKey: true, altKey: true, ...letter('t') }, false],
-      [{ metaKey: true, altKey: true, ...letter('w') }, true],
-      [{ ctrlKey: true, ...letter('t') }, true],
-      [{ metaKey: true, ctrlKey: true, ...letter('t') }, true],
-      [{ ...letter('t') }, true],
-      [{ key: 'Tab', code: 'Tab' }, false],
-      [{ metaKey: true, ...letter('a') }, true],
-    ] as [Chord, boolean][]) {
-      expect(tabChord(press(chord), mac), JSON.stringify(chord)).toBeNull();
-    }
+  // Shared with the host's `tab_chord` test in standalone/src-tauri/src/pane_webview.rs:
+  // macOS or not, modifiers, `key`, `code`, and the command or null. The
+  // layout cases: Dvorak's T on QWERTY's K, Russian Е on the T key, AZERTY's & on 1.
+  it.each(cases as [boolean, string, string, string, TabCommand | null][])('on macOS %s, %s %s (%s) is %s', (mac, mods, key, code, command) => {
+    const held = (name: string) => mods.split('+').includes(name);
+    expect(tabChord(press({ key, code, metaKey: held('meta'), ctrlKey: held('ctrl'), shiftKey: held('shift'), altKey: held('alt') }), mac)).toBe(command);
   });
 });
 
@@ -128,45 +80,5 @@ describe('runTabCommand', () => {
     const tool = tabsOf(3, 0, { chords: false });
     expect(dispatchTabChord('pane-tabs', press({ metaKey: true, ...digit(9) }), true)).toBe(false);
     expect(tool.select).not.toHaveBeenCalled();
-  });
-});
-
-describe('closeTabFromMenu', () => {
-  const cleanups: (() => void)[] = [];
-  afterEach(() => { for (const cleanup of cleanups.splice(0)) cleanup(); });
-  /** The active Workspace, with `keyboard` the pane holding the keyboard, and
-   *  `pane-tabs` a browser of `count` tabs. */
-  function window(keyboard: string | null, count: number, { chords = true, tabbed = true } = {}) {
-    const tabs: AgentBrowserTab[] = Array.from({ length: count }, (_, i) => ({ tabId: `t${i + 1}`, title: null, url: `https://${i + 1}.example/`, active: i === count - 1 }));
-    const close = vi.fn();
-    const screen = registerStubScreen('pane-tabs', tabbed ? { tabs: { snapshot: () => tabs, select: vi.fn(), close, chords } } : {});
-    cleanups.push(screen.dispose, registerWallHandle(stubWallHandle(getActiveWorkspaceId(), { keyboardPane: () => keyboard })));
-    return close;
-  }
-
-  it('closes the active tab of the tabbed browser pane holding the keyboard, keeping its last tab and the window', () => {
-    const close = window('pane-tabs', 2);
-    expect(closeTabFromMenu()).toBe(true);
-    expect(close).toHaveBeenCalledExactlyOnceWith('t2');
-    for (const cleanup of cleanups.splice(0)) cleanup();
-    const last = window('pane-tabs', 1);
-    expect(closeTabFromMenu()).toBe(true);
-    expect(last).not.toHaveBeenCalled();
-  });
-
-  it('leaves the window to close where no tabbed pane takes the chord', () => {
-    const cases: [string | null, { chords?: boolean; tabbed?: boolean }][] = [
-      [null, {}],
-      ['pane-terminal', {}],
-      // A Tool's page, and the single-page iframe renderer.
-      ['pane-tabs', { chords: false }],
-      ['pane-tabs', { tabbed: false }],
-    ];
-    for (const [keyboard, options] of cases) {
-      const close = window(keyboard, 2, options);
-      expect(closeTabFromMenu(), JSON.stringify([keyboard, options])).toBe(false);
-      expect(close).not.toHaveBeenCalled();
-      for (const cleanup of cleanups.splice(0)) cleanup();
-    }
   });
 });

@@ -6,8 +6,6 @@ import type { PlatformAdapter } from "dormouse-lib/lib/platform/types";
 import { restoreWindowOrFresh } from "./window-restore";
 import { isMainWindow, listenToWindow, resolveWindowLabel } from "./window-label";
 import { reopenClosed } from "dormouse-lib/components/wall/reopen";
-import { closeTabFromMenu } from "dormouse-lib/components/wall/browser-tabs";
-import { invoke } from "@tauri-apps/api/core";
 import { setWindowLabel } from "dormouse-lib/lib/workspace-store";
 import { seedShellStore } from "dormouse-lib/lib/shell-store";
 import { restoreActiveTheme, setThemePaintProfile } from "dormouse-lib/lib/themes";
@@ -136,12 +134,6 @@ async function bootstrap() {
     initWindowClose(adapter);
     // The macOS File menu's Reopen Closed (docs/specs/reopen.md → Reopen verb).
     void listenToWindow("dormouse://reopen-closed", () => { void reopenClosed({ gesture: true }); });
-    // The macOS Window menu's Close Window: a tab, else this window
-    // (docs/specs/standalone.md → "Application menu").
-    void listenToWindow("dormouse://menu-close", () => {
-      invoke("menu_close_answer", { tab: closeTabFromMenu() })
-        .catch((err: unknown) => console.error("[menu] menu_close_answer failed:", err));
-    });
     // A quit or a close with ≥1 running command opens <WorkspaceTeardownModalHost>.
     setQuitConfirmGate(openQuitConfirm);
   }

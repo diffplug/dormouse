@@ -476,6 +476,24 @@ describe('SurfacePaneHeader — browser chrome', () => {
     tabbed.dispose();
   });
 
+  it('runs a tab chord typed in its URL editor, unless a pane listener already took it', () => {
+    const tabs = stubBrowserTabs(2);
+    const registration = registerStubScreen('pane-chord', { chrome: CHROME, tabs });
+    renderHeader(headerProps('pane-chord', 'x'), stubActions());
+    act(() => getAgentBrowserScreenController('pane-chord')!.urlEditor!());
+    const input = container.querySelector<HTMLInputElement>('[data-url-input-for="pane-chord"]')!;
+    const chord = () => new KeyboardEvent('keydown', { key: 'Tab', code: 'Tab', ctrlKey: true, bubbles: true, cancelable: true });
+    const typed = chord();
+    act(() => { input.dispatchEvent(typed); });
+    expect(tabs.select).toHaveBeenCalledExactlyOnceWith('t2');
+    expect(typed.defaultPrevented).toBe(true);
+    const taken = chord();
+    taken.preventDefault();
+    act(() => { input.dispatchEvent(taken); });
+    expect(tabs.select).toHaveBeenCalledOnce();
+    registration.dispose();
+  });
+
   it('opens an empty URL editor holding the keyboard when a new tab asks, and for a blank page', () => {
     const navigate = vi.fn();
     const registration = registerAgentBrowserScreen('pane-new-tab', {

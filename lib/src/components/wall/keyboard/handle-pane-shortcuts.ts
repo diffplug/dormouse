@@ -1,7 +1,8 @@
 import { acknowledgeSession, dismissSessionAlert, toggleSessionTodo } from '../../../lib/terminal-registry';
 import { hasTerminal } from 'dor/commands/types';
 import { surfaceKindFromParams } from '../browser-surface';
-import { runTabCommand, type TabCommand } from '../browser-tabs';
+import type { TabCommand } from '../../../lib/platform/types';
+import { runTabCommand } from '../browser-tabs';
 import { isWorkspaceSelection } from '../wall-types';
 import type { ContextMode } from '../wall-context';
 import { ARROW_OPPOSITES, commandKey, isArrowKey, type NavHistoryRef, type WallKeyboardCtx } from './types';
