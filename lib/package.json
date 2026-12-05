@@ -12,7 +12,7 @@
     "pretest": "node ../scripts/build-workspace-deps.mjs",
     "test": "pnpm typecheck && vitest run",
     "test:watch": "vitest",
-    "storybook": "node --dns-result-order=ipv4first node_modules/storybook/dist/bin/dispatcher.js dev -p 6006 --ci",
+    "storybook": "node --dns-result-order=ipv4first node_modules/storybook/dist/bin/dispatcher.js dev -p 6006 --host 0.0.0.0 --ci",
     "build-storybook": "storybook build",
     "test:argos": "vitest run --config vitest.argos.config.ts",
     "typecheck": "tsc -b"
