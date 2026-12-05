@@ -67,7 +67,7 @@ The screencasts and `webview` are tabbed, `webview` with a pane webview per tab 
 - **Must open a new tab blank, active, and shown, its header's URL editor holding the keyboard**; an address entered there navigates that tab, even before the host answered.
 - **Never close the last tab from the pane.** Next and previous wrap; an nth past the last tab does nothing.
 - **Must activate a closed active tab's right neighbour, else its left**, as both CLIs do natively (rationale).
-- **Must claim the tab chords (`docs/specs/shortcuts.md` → "Browser surfaces (passthrough)") in a tabbed pane holding the keyboard**, so none reaches the page; a pane webview's own page hears them until the **browser-tabs** scope.
+- **Must claim the tab chords (`docs/specs/shortcuts.md` → "Browser surfaces (passthrough)") in a tabbed pane holding the keyboard**, so none reaches the page; a pane webview's host reports them instead (`docs/specs/webview-pane.md` -> "Keyboard and pointer"), and standalone's macOS Window menu routes ⌘W to a tab (`docs/specs/standalone.md` -> "Application menu").
 - **Must reopen the tabs params name in every browser a `launch` or `attach` starts** — a restore whose browser is gone, a pop-out, a pop-in, a provider swap — in order with the active one selected, a navigation still pending in its place so no page loads twice, and answer only once they are open; a tab that fails, or the request's deadline, ends the reopen there, and the launch still answers (rationale).
 - **Never reopen tabs in a browser found live**, by an `attach` or a named `launch`: its own tabs then replace those params name (rationale).
 
@@ -393,10 +393,9 @@ A moved iframe Surface remounts at its saved URL after consent: `docs/specs/layo
 
 ## Future
 
-**Scope: browser-tabs** — the rest of [Tabs](#tabs), staged:
+**Scope: browser-tabs** — the rest of [Tabs](#tabs):
 
-1. Native tab chords: the host reports a pane webview's tab chords, never delivering them to its page; standalone macOS routes the Window menu's ⌘W to a tab while a browser pane holds the keyboard (`docs/specs/standalone.md`).
-2. Reopen a closed tab through the Reopen record (`docs/specs/reopen.md`) into its live pane; dropped if it fights the record model.
+- Reopen a closed tab through the Reopen record (`docs/specs/reopen.md`) into its live pane; dropped if it fights the record model.
 
 **Scope: dor-browser-next** — unordered, plus [Daemon-owned crisp captures](#daemon-owned-crisp-captures):
 

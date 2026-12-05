@@ -106,13 +106,14 @@ The AppBar is the draggable titlebar. **Must make the strip's space before its p
 
 ### Application menu
 
-Source of truth: the `.menu(...)` builder in `standalone/src-tauri/src/lib.rs`.
+Source of truth: the `.menu(...)` builder and `ask_menu_close` in `standalone/src-tauri/src/lib.rs`; `closeTabFromMenu` in `lib/src/components/wall/browser-tabs.ts`.
 
 The app replaces Tauri's default menu; its Reopen Closed item is `docs/specs/reopen.md` → "Reopen verb". **Must keep the macOS fullscreen item**: it and its Ctrl+Cmd+F are the only exit from native fullscreen when AppKit does not reveal the traffic lights.
 
 - **Must keep the Edit submenu on macOS**, Tool iframes' and pane webviews' only clipboard path (rationale).
 - **Must cancel the keydown of any chord the app webview handles**, so the menu item skips it (rationale): `docs/specs/mouse-and-clipboard.md` §3.9, §8.2, §8.9.
 - **Never add an Edit submenu on Windows or Linux** (rationale).
+- **Must route macOS's Close Window and ⌘W through the focused window's app webview** (rationale): a tabbed browser pane holding the keyboard, its header included, closes its active tab; otherwise, or with no answer within the close's ack budget, the window closes through `CloseRequested`, as its close button closes it.
 
 ## Siri affordance
 
@@ -372,7 +373,7 @@ Every trigger funnels into `request_quit(app)`:
 
 | Arm | Fired by | Guard |
 |---|---|---|
-| `WindowEvent::CloseRequested` | the window close button | `api.prevent_close()` unless approved; refused outright while the walk runs. Only the **last** window's close is a quit (§Per-window close) |
+| `WindowEvent::CloseRequested` | the window close button, macOS's Close Window item (§Application menu) | `api.prevent_close()` unless approved; refused outright while the walk runs. Only the **last** window's close is a quit (§Per-window close) |
 | `RunEvent::ExitRequested` | a window-level exit request | `api.prevent_exit()` unless approved; its `code` is ignored |
 | the app menu's Quit item | the menu and its `Cmd+Q` | a **custom** `MenuItem`, never `PredefinedMenuItem::quit` (macOS; rationale) |
 | `applicationShouldTerminate:` | the Dock's Quit, `osascript`, logout, restart | spliced onto tao's live delegate class at `Ready`, holding it (`NSTerminateLater`) and starting the flow; after approval, `NSTerminateNow` (macOS; rationale) |

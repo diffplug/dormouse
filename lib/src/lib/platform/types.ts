@@ -238,12 +238,19 @@ export interface PaneWebviewPage {
   loading: boolean;
 }
 
-/** What a host reports about one Surface's pane webview. `leader`,
+/** What a tab chord or command-mode key asks of a browser pane's tabs
+ *  (`docs/specs/dor-browser.md` -> "Tabs"): a number is the nth tab, counted
+ *  from 1. */
+export type TabCommand = 'open' | 'close' | 'next' | 'prev' | 'last' | number;
+
+/** What a host reports about one Surface's pane webview. `leader`, `tab-key`,
  *  `pointerdown`, and `focus` come from the host's own observation of native
  *  input, never from the page, which can neither forge nor block them. */
 export type PaneWebviewEvent =
   | ({ id: string; kind: 'page' } & PaneWebviewPage)
   | { id: string; kind: 'leader' }
+  /** A tab chord pressed in the view, which its page never received. */
+  | { id: string; kind: 'tab-key'; command: TabCommand }
   | { id: string; kind: 'pointerdown' }
   /** The pointer left the shown view: the app webview hears no move over it. */
   | { id: string; kind: 'pointerleave' }

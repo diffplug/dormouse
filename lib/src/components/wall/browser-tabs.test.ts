@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AgentBrowserTab } from '../../lib/agent-browser-tab';
 import { getAgentBrowserScreenController } from './agent-browser-screen';
-import { dispatchTabChord, runTabCommand, tabChord, type TabCommand } from './browser-tabs';
+import { closeTabFromMenu, dispatchTabChord, runTabCommand, tabChord, type TabCommand } from './browser-tabs';
+import { getActiveWorkspaceId } from '../../lib/workspace-store';
+import { registerWallHandle, stubWallHandle } from './wall-handles';
 import { registerStubScreen } from './wall-test-utils';
 
 type Chord = Partial<{ key: string; code: string; altKey: boolean; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean }>;
@@ -126,5 +128,45 @@ describe('runTabCommand', () => {
     const tool = tabsOf(3, 0, { chords: false });
     expect(dispatchTabChord('pane-tabs', press({ metaKey: true, ...digit(9) }), true)).toBe(false);
     expect(tool.select).not.toHaveBeenCalled();
+  });
+});
+
+describe('closeTabFromMenu', () => {
+  const cleanups: (() => void)[] = [];
+  afterEach(() => { for (const cleanup of cleanups.splice(0)) cleanup(); });
+  /** The active Workspace, with `keyboard` the pane holding the keyboard, and
+   *  `pane-tabs` a browser of `count` tabs. */
+  function window(keyboard: string | null, count: number, { chords = true, tabbed = true } = {}) {
+    const tabs: AgentBrowserTab[] = Array.from({ length: count }, (_, i) => ({ tabId: `t${i + 1}`, title: null, url: `https://${i + 1}.example/`, active: i === count - 1 }));
+    const close = vi.fn();
+    const screen = registerStubScreen('pane-tabs', tabbed ? { tabs: { snapshot: () => tabs, select: vi.fn(), close, chords } } : {});
+    cleanups.push(screen.dispose, registerWallHandle(stubWallHandle(getActiveWorkspaceId(), { keyboardPane: () => keyboard })));
+    return close;
+  }
+
+  it('closes the active tab of the tabbed browser pane holding the keyboard, keeping its last tab and the window', () => {
+    const close = window('pane-tabs', 2);
+    expect(closeTabFromMenu()).toBe(true);
+    expect(close).toHaveBeenCalledExactlyOnceWith('t2');
+    for (const cleanup of cleanups.splice(0)) cleanup();
+    const last = window('pane-tabs', 1);
+    expect(closeTabFromMenu()).toBe(true);
+    expect(last).not.toHaveBeenCalled();
+  });
+
+  it('leaves the window to close where no tabbed pane takes the chord', () => {
+    const cases: [string | null, { chords?: boolean; tabbed?: boolean }][] = [
+      [null, {}],
+      ['pane-terminal', {}],
+      // A Tool's page, and the single-page iframe renderer.
+      ['pane-tabs', { chords: false }],
+      ['pane-tabs', { tabbed: false }],
+    ];
+    for (const [keyboard, options] of cases) {
+      const close = window(keyboard, 2, options);
+      expect(closeTabFromMenu(), JSON.stringify([keyboard, options])).toBe(false);
+      expect(close).not.toHaveBeenCalled();
+      for (const cleanup of cleanups.splice(0)) cleanup();
+    }
   });
 });

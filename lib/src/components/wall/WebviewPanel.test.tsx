@@ -688,6 +688,22 @@ describe('WebviewPanel', () => {
       expect(strip()).toEqual(['b.test*', 'c.test']);
     });
 
+    it('runs the tab chord the host reports from a view, as the Surface\'s own and no other\'s', async () => {
+      await show({ params: tabbed, passthrough: ID });
+      act(() => pane.emit({ id: `${ID}#2`, kind: 'tab-key', command: 'next' }));
+      expect(strip()).toEqual(['a.test', 'b.test', 'c.test*']);
+      // A background tab's view still names its Surface.
+      act(() => pane.emit({ id: `${ID}#1`, kind: 'tab-key', command: 1 }));
+      expect(strip()).toEqual(['a.test*', 'b.test', 'c.test']);
+      act(() => pane.emit({ id: 'surface:other#1', kind: 'tab-key', command: 'last' }));
+      expect(strip()).toEqual(['a.test*', 'b.test', 'c.test']);
+      await act(async () => pane.emit({ id: `${ID}#1`, kind: 'tab-key', command: 'close' }));
+      expect(pane.of('close')).toEqual([['close', `${ID}#1`]]);
+      expect(strip()).toEqual(['b.test*', 'c.test']);
+      await act(async () => pane.emit({ id: `${ID}#2`, kind: 'tab-key', command: 'open' }));
+      expect(strip()).toEqual(['b.test', 'c.test', 'New tab*']);
+    });
+
     it('asks before a swap to the iframe would close its other tabs, and carries them to a provider without asking', async () => {
       const onSwapRenderMode = vi.fn();
       await show({ params: tabbed, actions: stubWallActions({ onSwapRenderMode }) });

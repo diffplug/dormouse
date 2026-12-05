@@ -623,6 +623,35 @@ fn send_window_labels(app: &AppHandle) {
 struct QuitState {
     machine: Mutex<QuitMachine>,
     close: Mutex<CloseMachine>,
+    menu_close: Mutex<MenuCloses>,
+}
+
+/// Close Window menu activations, each waiting on its window's answer.
+#[derive(Default)]
+struct MenuCloses {
+    asked: u64,
+    /// Oldest first: a window answers its asks in order.
+    waiting: Vec<(String, u64)>,
+}
+
+impl MenuCloses {
+    fn ask(&mut self, label: &str) -> u64 {
+        self.asked += 1;
+        self.waiting.push((label.to_string(), self.asked));
+        self.asked
+    }
+
+    /// Whether the window's answer settles an ask still waiting.
+    fn answer(&mut self, label: &str) -> bool {
+        let oldest = self.waiting.iter().position(|(waiting, _)| waiting == label);
+        oldest.map(|at| self.waiting.remove(at)).is_some()
+    }
+
+    /// Whether `ask` was still waiting past its budget, which then closes the window.
+    fn expire(&mut self, label: &str, ask: u64) -> bool {
+        let at = self.waiting.iter().position(|(waiting, asked)| waiting == label && *asked == ask);
+        at.map(|at| self.waiting.remove(at)).is_some()
+    }
 }
 
 // Phase 1: no ack within this window ⇒ a webview listener is dead — exit.
@@ -890,6 +919,37 @@ fn request_window_close(app: &AppHandle, label: &str) {
             let _ = window.destroy();
         }
     });
+}
+
+/// The Close Window item (macOS): ask the window's app webview whether a tab
+/// closes instead (docs/specs/standalone.md → Application menu). A window
+/// that never answers closes as its close button closes it.
+fn ask_menu_close(app: &AppHandle, label: &str) {
+    let Some(state) = app.try_state::<QuitState>() else { return };
+    let ask = guard(&state.menu_close).ask(label);
+    let _ = app.emit_to(label, "dormouse://menu-close", ());
+    let app = app.clone();
+    let label = label.to_string();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(CLOSE_ACK_TIMEOUT_MS));
+        let expired = app.try_state::<QuitState>().is_some_and(|state| guard(&state.menu_close).expire(&label, ask));
+        if expired {
+            append_log(format!("[window] {label} never answered Close Window; closing it"));
+            if let Some(window) = app.get_webview_window(&label) {
+                let _ = window.close();
+            }
+        }
+    });
+}
+
+/// The window's answer to its Close Window item: `tab` when it closed a tab
+/// (or kept its last one), else the window closes as its close button closes
+/// it, through `WindowEvent::CloseRequested`. A late answer changes nothing.
+#[tauri::command]
+fn menu_close_answer(window: tauri::Window, state: tauri::State<'_, QuitState>, tab: bool) {
+    if guard(&state.menu_close).answer(window.label()) && !tab {
+        let _ = window.close();
+    }
 }
 
 /// The last step of a per-window close: take the window's snapshot off disk and
@@ -4718,6 +4778,12 @@ const QUIT_MENU_ITEM_ID: &str = "dormouse-quit";
 /// Linux `Ctrl+Shift+T` would take a key programs read as `Ctrl+T`.
 const REOPEN_MENU_ITEM_ID: &str = "dormouse-reopen-closed";
 
+/// The Window menu's Close Window item, matched in `on_menu_event`. macOS
+/// only: its ⌘W closes a tab while a browser pane holds the keyboard, which
+/// only the app webview knows (docs/specs/standalone.md → Application menu).
+/// Windows keeps the predefined item, whose Alt+F4 no tab chord shares.
+const CLOSE_MENU_ITEM_ID: &str = "dormouse-close-window";
+
 /// A second launch's hand-off: bring the running app forward instead.
 #[cfg(not(target_os = "macos"))]
 fn raise_existing_window(app: &AppHandle) {
@@ -4828,6 +4894,9 @@ pub fn run() {
                     &PredefinedMenuItem::fullscreen(handle, None)?,
                     #[cfg(target_os = "macos")]
                     &PredefinedMenuItem::separator(handle)?,
+                    #[cfg(target_os = "macos")]
+                    &MenuItem::with_id(handle, CLOSE_MENU_ITEM_ID, "Close Window", true, Some("CmdOrCtrl+W"))?,
+                    #[cfg(not(target_os = "macos"))]
                     &PredefinedMenuItem::close_window(handle, None)?,
                 ],
             )?));
@@ -4841,6 +4910,10 @@ pub fn run() {
                 // The focused window reopens: its own stack, or a closed window.
                 if let Some(label) = app.try_state::<WindowState>().and_then(|state| state.focused()) {
                     let _ = app.emit_to(label.as_str(), "dormouse://reopen-closed", ());
+                }
+            } else if event.id() == CLOSE_MENU_ITEM_ID {
+                if let Some(label) = app.try_state::<WindowState>().and_then(|state| state.focused()) {
+                    ask_menu_close(app, &label);
                 }
             }
         })
@@ -5074,6 +5147,7 @@ pub fn run() {
             window_close_ack,
             window_close_cancel,
             close_window,
+            menu_close_answer,
             open_workspace_window,
             transfer_workspace,
             adopt_ready,
@@ -7284,6 +7358,40 @@ mod tests {
         let hang = super::ui_watchdog::HANG_AFTER.as_millis() as u64;
         assert!(super::QUIT_ACK_TIMEOUT_MS > hang);
         assert!(super::CLOSE_ACK_TIMEOUT_MS > hang);
+    }
+
+    /// Each Close Window activation is settled once: by its window's answer,
+    /// or, past its budget, by closing the window; never by a stale one.
+    #[test]
+    fn a_menu_close_is_settled_once() {
+        let mut closes = super::MenuCloses::default();
+        let first = closes.ask("main");
+        assert!(closes.answer("main"));
+        // Answered: its budget closes nothing, nor does a second answer.
+        assert!(!closes.expire("main", first));
+        assert!(!closes.answer("main"));
+
+        // Two asks, each answered in turn: the late one's budget closes nothing.
+        let (older, newer) = (closes.ask("main"), closes.ask("main"));
+        let other = closes.ask("ws-2");
+        assert!(closes.answer("main"));
+        assert!(!closes.expire("main", older));
+        assert!(closes.expire("main", newer));
+        // Expired: the late answer finds nothing to settle.
+        assert!(!closes.answer("main"));
+        assert!(closes.expire("ws-2", other));
+    }
+
+    /// The menu routes ⌘W through the window's answer, never AppKit's
+    /// `performClose:`, which closes the window before any tab can.
+    #[test]
+    fn close_window_asks_the_window() {
+        let src = include_str!("lib.rs").replace("\r\n", "\n");
+        let src = src.split("#[cfg(test)]").next().unwrap();
+        let menu = src.split(".menu(|handle| {").nth(1).unwrap().split(".on_menu_event(").next().unwrap();
+        let mac_close = menu.split("#[cfg(target_os = \"macos\")]\n                    &MenuItem::with_id(handle, CLOSE_MENU_ITEM_ID").count();
+        assert_eq!(mac_close, 2, "the macOS Window menu's Close Window must be the custom item");
+        assert!(menu.contains("#[cfg(not(target_os = \"macos\"))]\n                    &PredefinedMenuItem::close_window"));
     }
 
     /// An unacknowledged close confirmed nothing, so its watchdog destroys the

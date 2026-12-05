@@ -9,7 +9,7 @@ import { getPlatform } from '../../lib/platform';
 import { isBrowsableUrl } from '../../lib/platform/browser-automation';
 import type { PaneWebviewEvent, PaneWebviewHost, PaneWebviewPage } from '../../lib/platform/types';
 import { browserTabsFromParams, browserUrlFromParams, savedTabsParams } from './browser-surface';
-import type { BrowserTabs } from './browser-tabs';
+import { runTabCommand, type BrowserTabs } from './browser-tabs';
 
 /** One tab. Its `tabId` is its view's id with the host. */
 export interface WebviewTab extends AgentBrowserTab {
@@ -165,8 +165,9 @@ export class WebviewTabs implements BrowserTabs {
   }
 
   /** Route the host's `event` for one of these tabs' views: false when no
-   *  panel hears it. */
+   *  panel hears it. A tab chord runs as the app webview's would. */
   hear(event: PaneWebviewEvent): boolean {
+    if (event.kind === 'tab-key') return runTabCommand(this.surfaceId, event.command);
     if (event.kind === 'page') this.report(event.id, event);
     else if (event.kind === 'crashed' || event.kind === 'closed') this.ended(event.id);
     const handler = this.handlers.get(event.id);
