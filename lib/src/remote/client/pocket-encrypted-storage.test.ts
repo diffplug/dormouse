@@ -7,7 +7,7 @@ import {
   invalidatePocketKeyStorage,
   KNOWN_BURROWS_STORE, POCKET_KEY_STORAGE_ERROR, type KnownBurrowV1,
 } from './pocket-db';
-import { generatePocketKeyPair, loadPocketPrivateKey, storePocketPrivateKey } from './pocket-private-key';
+import { generatePocketKeyPair, loadPocketPrivateKey, storePocketPairingKey, storePocketPrivateKey } from './pocket-private-key';
 import { makeE2eHarness } from './test-e2e-harness';
 import { CONNECTION_RECORD_UNREADABLE_MESSAGE } from './pocket-client';
 import { SCAN_LABEL } from '../setup-copy';
@@ -56,7 +56,7 @@ it('does not memoize failure and invalidates successful evidence on a store fail
   const put = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(() => {
     throw new DOMException('injected failure', 'QuotaExceededError');
   });
-  await expect(requirePocketKeyStorage()).rejects.toThrow('Encrypted storage:');
+  await expect(requirePocketKeyStorage()).rejects.toThrow('encrypted: Diagnostic:');
   put.mockRestore();
   await requirePocketKeyStorage();
   const open = vi.spyOn(indexedDB, 'open');
@@ -152,10 +152,12 @@ beforeEach(() => {
 });
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
-function breakNativeStorage() {
+/** WebKit's storage: a record holding a native key of one of `algorithms` fails to clone. */
+function breakNativeStorage(algorithms: readonly string[] = ['X25519']) {
   const put = IDBObjectStore.prototype.put;
   vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (this: IDBObjectStore, value, key) {
-    if (value?.clientStaticKeyPair?.privateKey?.algorithm?.name === 'X25519') {
+    const keys = [value?.clientStaticKeyPair?.privateKey, value?.pairingKeys?.handshake, value?.pairingKeys?.push];
+    if (keys.some(each => algorithms.includes(each?.algorithm?.name))) {
       throw new DOMException('WebKit clone failure', 'DataError');
     }
     if (value?.algorithm?.name === 'X25519') return put.call(this, null, key);
@@ -167,12 +169,15 @@ async function rawRecord(burrowId: string): Promise<any> {
   return withPocketStore(KNOWN_BURROWS_STORE, 'readonly', store => promisifyRequest(store.get(burrowId)));
 }
 
-it('prefers native storage when it works and never exports a private key', async () => {
+it('prefers native storage for every key when it works and never exports a private key', async () => {
   const exportKey = vi.spyOn(crypto.subtle, 'exportKey');
   await requirePocketKeyStorage();
-  const pair = await indexedDbKnownBurrowStore().generateKey('burrow');
+  const store = indexedDbKnownBurrowStore();
+  const pair = await store.generateKey('burrow');
   expect(pair.privateKey.extractable).toBe(false);
   expect(storePocketPrivateKey(pair.privateKey as CryptoKey)).toBe(pair.privateKey);
+  const { handshake } = await store.importPairingKeys('burrow', toBase64Url(pair.publicKey), toBase64Url(new Uint8Array(32)));
+  expect(storePocketPairingKey(handshake)).toBe(handshake);
   expect(exportKey.mock.calls.every(([format]) => format === 'raw')).toBe(true);
 });
 
@@ -181,8 +186,8 @@ it('blocks pairing when neither key encoding survives storage', async () => {
     throw new DOMException('secret detail', 'QuotaExceededError');
   });
   const failure = await requirePocketKeyStorage().then(() => { throw new Error('the preflight passed'); }, (error: Error) => error);
-  expect(failure.message).toContain('Encrypted storage:');
-  // Both probes failed, and the sentence the user reads says so once, not twice.
+  expect(failure.message).toContain('encrypted: Diagnostic:');
+  // Every probe failed, and the sentence the user reads says so once, not twice.
   expect(failure.message.split(POCKET_KEY_STORAGE_ERROR)).toHaveLength(2);
   await expect(indexedDbKnownBurrowStore().generateKey('burrow')).rejects.toThrow('Pairing has not started');
 });
@@ -200,19 +205,12 @@ it('rejects silent loss of the encrypted wrapping key during the preflight', asy
     }
     return put.call(this, value, key);
   });
-  await expect(requirePocketKeyStorage()).rejects.toThrow('Encrypted storage:');
+  await expect(requirePocketKeyStorage()).rejects.toThrow('encrypted: Diagnostic:');
 });
 
-it('falls back to encrypted storage when only a native HKDF key fails to persist, and pairs', async () => {
-  // A WebKit that stores X25519 natively but cannot clone an HKDF key: the
-  // native probe fails at its write, and the encrypted mode carries both.
-  const put = IDBObjectStore.prototype.put;
-  vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (this: IDBObjectStore, value, key) {
-    if (value?.pairingKeys?.handshake?.algorithm?.name === 'HKDF') {
-      throw new DOMException('WebKit clone failure', 'DataCloneError');
-    }
-    return put.call(this, value, key);
-  });
+it.each([['an HKDF', ['HKDF']], ['every', ['X25519', 'HKDF']]] as const)('encrypts every key when %s native key fails to persist, and pairs', async (_, algorithms) => {
+  // No storage with native subkeys passes, so the encrypted one carries both kinds.
+  breakNativeStorage(algorithms);
   await requirePocketKeyStorage();
   const store = indexedDbKnownBurrowStore();
   const harness = await makeE2eHarness({ deps: { knownBurrows: store } });
@@ -251,6 +249,8 @@ it('pairs, reconnects after fresh module load, and decrypts worker push with the
       format: 'aes-gcm-x25519-v1', wrappingKey: { extractable: false },
     });
     expect(raw.clientStaticKeyPair.privateKey.algorithm).toBeUndefined();
+    // WebKit stores an HKDF key natively, so the subkeys stay native beside the envelope.
+    expect(raw.pairingKeys.push).toMatchObject({ algorithm: { name: 'HKDF' }, extractable: false });
     expect(await harness.client.connect(harness.burrowId)).toMatchObject({ ok: true });
     harness.client.close();
 
@@ -297,7 +297,7 @@ it('pairs, reconnects after fresh module load, and decrypts worker push with the
     expect(showNotification).toHaveBeenCalledWith('Saved key works', expect.objectContaining({ body: 'Worker decrypted' }));
     await freshStore.put({ ...record, authorization: { state: 'pairing-required' } });
     expect((await rawRecord(harness.burrowId)).clientStaticKeyPair.privateKey.format).toBe('aes-gcm-x25519-v1');
-    expect((await rawRecord(harness.burrowId)).pairingKeys?.push).toMatchObject({ format: 'aes-gcm-hkdf-v1' });
+    expect((await rawRecord(harness.burrowId)).pairingKeys?.push).toMatchObject({ algorithm: { name: 'HKDF' } });
     expect((await freshStore.listSummaries())[0]!.authorization.state).toBe('pairing-required');
     await freshStore.delete(harness.burrowId);
     expect(await freshStore.listSummaries()).toEqual([]);

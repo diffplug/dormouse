@@ -80,13 +80,27 @@ function storageErrorName(error: unknown): string {
 }
 
 /**
+ * Where Pocket keeps the Client static and the pairing subkeys, each native or
+ * encrypted, in the order pairing tries them: the first whose probe passes is
+ * the one it stores. The middle rung is WebKit's, which cannot store an X25519
+ * key but can an HKDF one. Never a native static beside encrypted subkeys:
+ * no browser is known to need it.
+ */
+export const POCKET_KEY_STORAGE = [
+  { name: 'native', clientStatic: 'native', subkeys: 'native' },
+  { name: 'encrypted-static', clientStatic: 'encrypted', subkeys: 'native' },
+  { name: 'encrypted', clientStatic: 'encrypted', subkeys: 'encrypted' },
+] as const satisfies readonly { name: string; clientStatic: PocketKeyStorageMode; subkeys: PocketKeyStorageMode }[];
+export type PocketKeyStorage = (typeof POCKET_KEY_STORAGE)[number];
+
+/**
  * WebKit checks inline keys on a clone, so a failed embedded-key clone can
  * appear to be a missing burrowId. Reopen and use the key, not just write it:
  * the X25519 static and an HKDF pairing subkey, each in the record shape
  * Pocket stores it in. The disposable database never opens or resets the
  * user's pairing records.
  */
-export async function probePocketKeyStorage(mode: PocketKeyStorageMode = 'native'): Promise<void> {
+export async function probePocketKeyStorage(storage: PocketKeyStorage = POCKET_KEY_STORAGE[0]): Promise<void> {
   let db: IDBDatabase | undefined;
   let name: string | undefined;
   let stage = 'generate-key';
@@ -99,14 +113,14 @@ export async function probePocketKeyStorage(mode: PocketKeyStorageMode = 'native
     return promisifyRequest(request);
   };
   try {
-    pair = await generatePocketKeyPair(mode, 'probe');
+    pair = await generatePocketKeyPair(storage.clientStatic, 'probe');
     const publicKeyRaw = toBase64Url(new Uint8Array(await crypto.subtle.exportKey('raw', pair.publicKey)));
     stage = 'import-pairing-key';
     const secret = toBase64Url(crypto.getRandomValues(new Uint8Array(32)));
-    const pairingKeys = await importPocketPairingKeys(mode, 'probe', publicKeyRaw, secret);
+    const pairingKeys = await importPocketPairingKeys(storage.subkeys, 'probe', publicKeyRaw, secret);
     stage = 'use-original-key';
     const expected = new Uint8Array(await deriveShared(pair.publicKey, pair.privateKey));
-    // Its own stage: a browser whose HKDF cannot derive this has no mode that pairs.
+    // Its own stage: a browser whose HKDF cannot derive this has no storage that pairs.
     stage = 'use-original-pairing-key';
     const expectedPsk = new Uint8Array(await derivePsk(pairingKeys.handshake));
     stage = 'open-database';
@@ -167,14 +181,14 @@ export async function probePocketKeyStorage(mode: PocketKeyStorageMode = 'native
  * now, not something to carry across an app restart, and a failure is never
  * retained at all — the next attempt re-probes.
  */
-let storageProbe: Promise<PocketKeyStorageMode> | undefined;
+let storageProbe: Promise<PocketKeyStorage> | undefined;
 
 /** A storage/key failure invalidates compatibility evidence for this page. */
 export function invalidatePocketKeyStorage(): void {
   storageProbe = undefined;
 }
 
-function selectedKeyStorage(): Promise<PocketKeyStorageMode> {
+function selectedKeyStorage(): Promise<PocketKeyStorage> {
   if (storageProbe) return storageProbe;
   const pending = selectKeyStorage();
   storageProbe = pending;
@@ -193,29 +207,27 @@ export async function requirePocketKeyStorage(): Promise<void> {
 }
 
 /**
- * Native first, encrypted only where native fails: the encrypted format exists
+ * The first of {@link POCKET_KEY_STORAGE} to pass: the encrypted formats exist
  * for WebKit's broken X25519 key storage, not as a preference. Each attempt
  * probes on fresh disposable keys in Pocket's own record shape, so a format is
- * selected only once it has survived a reopen and identical key agreement; both
+ * selected only once it has survived a reopen and identical key agreement; all
  * failing leaves the caller with a compatibility error and the pairing records
  * untouched. Storing the key separately (an explicit-key store) is a
  * diagnostic experiment only (`lib/pocket/diagnostics/capabilities.js`): it
  * never selects a production format, so it stays out of this preflight.
  */
-async function selectKeyStorage(): Promise<PocketKeyStorageMode> {
-  try {
-    await probePocketKeyStorage('native');
-    return 'native';
-  } catch (nativeError) {
+async function selectKeyStorage(): Promise<PocketKeyStorage> {
+  const failures: string[] = [];
+  for (const storage of POCKET_KEY_STORAGE) {
     try {
-      await probePocketKeyStorage('encrypted');
-      return 'encrypted';
-    } catch (encryptedError) {
-      // Both probe errors contain only fixed diagnostics, never browser messages.
-      throw new Error(`${POCKET_KEY_STORAGE_ERROR} ${(nativeError as Error).message}`
-        + ` Encrypted storage: ${(encryptedError as Error).message}`);
+      await probePocketKeyStorage(storage);
+      return storage;
+    } catch (error) {
+      // Each probe error contains only fixed diagnostics, never browser messages.
+      failures.push(`${storage.name}: ${(error as Error).message}`);
     }
   }
+  throw new Error(`${POCKET_KEY_STORAGE_ERROR} ${failures.join(' ')}`);
 }
 
 /**
@@ -313,7 +325,7 @@ export interface PendingDeliveryDeletionV1 {
 export interface KnownBurrowStore {
   /** Production stores generate a key in a verified, persistable format. */
   generateKey(burrowId: string): Promise<NoiseKeyPair>;
-  /** A pairing secret's subkeys, imported in the format {@link generateKey} chose. */
+  /** A pairing secret's subkeys, imported in the format the storage probe chose for them. */
   importPairingKeys(burrowId: string, publicKeyRaw: string, secret: string): Promise<PocketPairingKeys>;
   get(burrowId: string): Promise<KnownBurrowV1 | null>;
   getSummary(burrowId: string): Promise<KnownBurrowSummary | null>;
@@ -505,7 +517,7 @@ export function indexedDbKnownBurrowStore(): KnownBurrowStore {
         : {}),
     };
   };
-  /** The storage format this page's probe chose; a failure voids the evidence. */
+  /** The storage this page's probe chose; a failure voids the evidence. */
   const storageMode = async () => {
     const pending = selectedKeyStorage();
     const mode = await pending;
@@ -515,7 +527,7 @@ export function indexedDbKnownBurrowStore(): KnownBurrowStore {
   return {
     async importPairingKeys(burrowId, publicKeyRaw, secret) {
       try {
-        return await importPocketPairingKeys(await storageMode(), burrowId, publicKeyRaw, secret);
+        return await importPocketPairingKeys((await storageMode()).subkeys, burrowId, publicKeyRaw, secret);
       } catch (error) {
         invalidatePocketKeyStorage();
         throw error;
@@ -523,8 +535,7 @@ export function indexedDbKnownBurrowStore(): KnownBurrowStore {
     },
     async generateKey(burrowId) {
       try {
-        const mode = await storageMode();
-        const pair = await generatePocketKeyPair(mode, burrowId);
+        const pair = await generatePocketKeyPair((await storageMode()).clientStatic, burrowId);
         return {
           privateKey: pair.privateKey,
           publicKey: new Uint8Array(await crypto.subtle.exportKey('raw', pair.publicKey)),
