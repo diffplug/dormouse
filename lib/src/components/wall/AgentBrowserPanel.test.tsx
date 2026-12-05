@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FakePtyAdapter, setPlatform } from '../../lib/platform';
 import type { PaneProps } from './pane-props';
 import { AgentBrowserPanel } from './AgentBrowserPanel';
-import { getAgentBrowserScreenController } from './agent-browser-screen';
+import { getAgentBrowserScreenController, subscribeBrowserUrlEdit } from './agent-browser-screen';
 import {
   closeBrowserSurface,
   disposeAgentBrowserSurfaceController,
@@ -1102,48 +1102,178 @@ describe('AgentBrowserPanel canvas input forwarding', () => {
   });
 });
 
-describe('AgentBrowserPanel tab strip actions', () => {
+describe('AgentBrowserPanel tabs', () => {
   // The chip/× use plain onClick. In the real app a click on an unselected
   // browser pane used to be lost because selecting the pane moved its DOM
   // mid-press; under Lath the leaf div is never re-parented, so the node stays put
   // and the click survives. jsdom doesn't move the DOM, so a dispatched click here
-  // just exercises the onClick → selectTab/closeTab wiring.
-  async function renderWithTwoTabs(): Promise<ReturnType<typeof installBrowserHost>> {
-    const host = installBrowserHost();
-    const props = paneProps('ab-panel', { surfaceType: 'browser', session: 'browser-session', stream: 4321 });
-    await renderPanel(props);
-    const ws = WebSocketMock.instances[WebSocketMock.instances.length - 1];
+  // just exercises the wiring into the Surface's tab actions.
+  const TWO_TABS = [
+    { tabId: 't1', title: 'Dormouse', url: 'https://dormouse.sh/', active: true },
+    { tabId: 't2', title: 'GitHub', url: 'https://github.com/diffplug/dormouse', active: false },
+  ];
+
+  async function renderWithTabs(
+    tabs: object[] = TWO_TABS,
+    { answers = {}, params = {} }: { answers?: Parameters<typeof installBrowserHost>[0]; params?: Partial<TestPanelParams> & Record<string, unknown> } = {},
+  ): Promise<ReturnType<typeof installBrowserHost>> {
+    const host = installBrowserHost(answers);
+    const props = paneProps('ab-panel', { surfaceType: 'browser', session: 'browser-session', stream: 4321, ...params });
     await act(async () => {
-      ws.emitMessage(JSON.stringify({ type: 'tabs', tabs: [
-        { tabId: 't1', title: 'Dormouse', url: 'https://dormouse.sh/', active: true },
-        { tabId: 't2', title: 'GitHub', url: 'https://github.com/diffplug/dormouse', active: false },
-      ] }));
+      root.render(
+        <StrictMode>
+          <PaneWriteContext.Provider value={paneWriteFor(() => {})}>
+            <WallActionsContext.Provider value={stubActions()}>
+              <ModeContext.Provider value="passthrough">
+                <SelectedIdContext.Provider value="ab-panel">
+                  <AgentBrowserPanel {...props} />
+                </SelectedIdContext.Provider>
+              </ModeContext.Provider>
+            </WallActionsContext.Provider>
+          </PaneWriteContext.Provider>
+        </StrictMode>,
+      );
+    });
+    await act(async () => {
+      WebSocketMock.instances.at(-1)!.emitMessage(JSON.stringify({ type: 'tabs', tabs }));
     });
     return host;
   }
 
-  const chipFor = (url: string) => [...container.querySelectorAll('div[title]')]
-    .find((e) => e.getAttribute('title') === url && (e.className || '').includes('cursor-pointer')) as HTMLElement;
-
-  it('switches to an inactive tab on chip click', async () => {
-    const host = await renderWithTwoTabs();
-    const chip = chipFor('https://github.com/diffplug/dormouse');
+  const chipFor = (tabId: string) => container.querySelector(`[data-tab-id="${tabId}"]`) as HTMLElement;
+  const tabRequests = (host: ReturnType<typeof installBrowserHost>) => host.requests('tab').map((request) => {
+    const { provider: _provider, binding: _binding, op: _op, ...rest } = request;
+    return rest;
+  });
+  const sentKeys = () => WebSocketMock.instances.flatMap((ws) => ws.sent).filter((m) => m.includes('"type":"input_keyboard"'));
+  const chord = async (init: KeyboardEventInit) => {
     await act(async () => {
-      chip.dispatchEvent(new MouseEvent('click', { bubbles: true, button: 0 }));
+      window.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init }));
+      window.dispatchEvent(new KeyboardEvent('keyup', { bubbles: true, cancelable: true, ...init }));
     });
-    expect(host.requests('tab')).toContainEqual({ provider: 'agent-browser', binding: { session: 'browser-session' }, op: 'tab', action: 'select', tabId: 't2' });
+  };
+
+  it('shows no strip for a lone tab', async () => {
+    await renderWithTabs([TWO_TABS[0]]);
+    expect(container.querySelector('[data-tab-strip]')).toBeNull();
   });
 
-  it('closes a tab on the × button click', async () => {
-    const host = await renderWithTwoTabs();
-    const closeBtn = chipFor('https://github.com/diffplug/dormouse')
-      .querySelector('button[aria-label="Close tab"]') as HTMLButtonElement;
+  it('switches to an inactive tab on chip click, showing it before the stream does', async () => {
+    const host = await renderWithTabs();
     await act(async () => {
-      closeBtn.dispatchEvent(new MouseEvent('click', { bubbles: true, button: 0 }));
+      chipFor('t2').dispatchEvent(new MouseEvent('click', { bubbles: true, button: 0 }));
     });
-    expect(host.requests('tab')).toContainEqual({ provider: 'agent-browser', binding: { session: 'browser-session' }, op: 'tab', action: 'close', tabId: 't2' });
+    expect(tabRequests(host)).toEqual([{ action: 'select', tabId: 't2' }]);
+    expect(getAgentBrowserScreenController('ab-panel')?.chrome().url).toBe('https://github.com/diffplug/dormouse');
   });
 
+  it('puts the tab shown back when the host refuses the select', async () => {
+    await renderWithTabs(TWO_TABS, { answers: { tab: () => ({ ok: false, error: 'tab is gone' }) } });
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    await act(async () => {
+      chipFor('t2').dispatchEvent(new MouseEvent('click', { bubbles: true, button: 0 }));
+    });
+    expect(getAgentBrowserScreenController('ab-panel')?.chrome().url).toBe('https://dormouse.sh/');
+  });
+
+  it('closes a tab on its × or a middle click, the active tab\'s × always shown', async () => {
+    const host = await renderWithTabs();
+    const closeOf = (tabId: string) => chipFor(tabId).querySelector('button[aria-label="Close tab"]') as HTMLButtonElement;
+    expect(closeOf('t1').className).not.toContain('opacity-0');
+    expect(closeOf('t2').className).toContain('opacity-0 group-hover:opacity-100');
+    await act(async () => {
+      closeOf('t2').dispatchEvent(new MouseEvent('click', { bubbles: true, button: 0 }));
+      // A right click is an auxclick too.
+      chipFor('t1').dispatchEvent(new MouseEvent('auxclick', { bubbles: true, button: 2 }));
+      chipFor('t1').dispatchEvent(new MouseEvent('auxclick', { bubbles: true, button: 1 }));
+    });
+    expect(tabRequests(host)).toEqual([{ action: 'close', tabId: 't2' }, { action: 'close', tabId: 't1' }]);
+  });
+
+  it('opens a new tab on a double-click of the strip\'s own space, never of a tab', async () => {
+    const host = await renderWithTabs();
+    await act(async () => {
+      chipFor('t2').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+    });
+    expect(tabRequests(host)).toEqual([]);
+    await act(async () => {
+      container.querySelector('[data-tab-strip]')!.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+    });
+    expect(tabRequests(host)).toEqual([{ action: 'new' }]);
+  });
+
+  it('runs the tab chords itself, sending neither their keydown nor their keyup to the page', async () => {
+    const host = await renderWithTabs();
+    await chord({ key: 't', code: 'KeyT', metaKey: true });
+    await chord({ key: 'Tab', code: 'Tab', ctrlKey: true });
+    await chord({ key: '1', code: 'Digit1', metaKey: true });
+    await chord({ key: 'w', code: 'KeyW', metaKey: true });
+    expect(tabRequests(host)).toEqual([
+      { action: 'new' },
+      { action: 'select', tabId: 't2' },
+      { action: 'select', tabId: 't1' },
+      { action: 'close', tabId: 't1' },
+    ]);
+    expect(sentKeys()).toEqual([]);
+    // The page still gets its own keys, even after a chord whose keyup macOS
+    // never sent, as it sends none for a key released under ⌘.
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 't', code: 'KeyT', metaKey: true, bubbles: true, cancelable: true }));
+    });
+    await chord({ key: 't', code: 'KeyT' });
+    expect(sentKeys().map((m) => JSON.parse(m).eventType)).toEqual(['keyDown', 'keyUp']);
+  });
+
+  it('closes no tab when one is left, and still keeps the chord from the page', async () => {
+    const host = await renderWithTabs([TWO_TABS[0]]);
+    await chord({ key: 'w', code: 'KeyW', metaKey: true });
+    expect(tabRequests(host)).toEqual([]);
+    expect(sentKeys()).toEqual([]);
+  });
+
+  it('opens a new tab into the URL editor, navigating it once the host has it', async () => {
+    let opened!: () => void;
+    const host = await renderWithTabs(TWO_TABS, { answers: { tab: () => new Promise((resolve) => { opened = () => resolve({ ok: true }); }) } });
+    const edits = vi.fn();
+    const unsubscribe = subscribeBrowserUrlEdit('ab-panel', edits);
+    try {
+      await chord({ key: 't', code: 'KeyT', metaKey: true });
+      expect(edits).toHaveBeenCalledOnce();
+      await act(async () => {
+        getAgentBrowserScreenController('ab-panel')!.chromeActions.navigate('https://example.com/');
+      });
+      expect(host.requests('navigate')).toEqual([]);
+      await act(async () => { opened(); });
+      expect(host.requests('navigate')).toEqual([expect.objectContaining({ url: 'https://example.com/' })]);
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  it('leaves the keyboard with its header\'s URL editor as it enters passthrough', async () => {
+    const editor = document.createElement('input');
+    editor.dataset.urlInputFor = 'ab-panel';
+    document.body.appendChild(editor);
+    try {
+      editor.focus();
+      await renderWithTabs();
+      expect(document.activeElement).toBe(editor);
+    } finally {
+      editor.remove();
+    }
+  });
+
+  it('gives a Tool\'s page its tab chords, and offers no new tab', async () => {
+    const host = await renderWithTabs(TWO_TABS, { params: { surfaceType: 'tool', toolName: 'viewer', command: 'view x', toolKey: ['viewer', 'x'] } });
+    expect(getAgentBrowserScreenController('ab-panel')?.tabs).toBeNull();
+    await chord({ key: 't', code: 'KeyT', metaKey: true });
+    expect(tabRequests(host)).toEqual([]);
+    expect(sentKeys().length).toBe(2);
+    await act(async () => {
+      container.querySelector('[data-tab-strip]')!.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+    });
+    expect(tabRequests(host)).toEqual([]);
+  });
 });
 
 describe('the render modes a tool is offered (regression: PR #493 review)', () => {

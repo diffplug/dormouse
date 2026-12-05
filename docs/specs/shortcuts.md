@@ -31,6 +31,8 @@ Modifier handling: [layout.md](layout.md#keyboard-shortcuts-command-mode).
 | `t` | Toggle todo | Toggle the TODO marker on the selected Surface, terminal or browser; doors excluded. |
 | `?` | Context properties | The terminal context on terminal panes, the browser context on browser panes; inert on doors. |
 | `!` | Terminal context terminal | Focuses the aux terminal, or a Tool's primary terminal. Terminal panes only; consumed no-op on browser panes, inert on doors. |
+| `]` / `[` | Next / previous tab | On a tabbed browser pane ([dor-browser.md](dor-browser.md#tabs)), in command mode; consumed no-op elsewhere. |
+| `n` | New tab | On a tabbed browser pane, then passthrough in its URL editor; consumed no-op elsewhere. |
 
 ## Workspaces (command mode)
 
@@ -77,6 +79,10 @@ Every key not claimed above forwards to the embedded page while a screencast pan
 | `⌘V` (macOS) / `Ctrl+V` (others) | Paste into page | Inserts the *local* clipboard as text through the host. On macOS, `Ctrl+V` goes to the page. |
 | `⌘` (macOS) / `Ctrl` (others) + `a` / `c` / `x` | Select all / copy / cut | Routed through the host's `edit` operation. On macOS, `Ctrl` + these keys goes to the page. |
 | `⌘=` / `⌘-` / `⌘0` (macOS) / `Ctrl` + those keys or the wheel (Windows), `webview` surface | Zoom in / out / actual size | Zooms the page in the pane webview that holds the keyboard (`docs/specs/webview-pane.md` -> "Keyboard and pointer"). |
+| `⌘T` (macOS) / `Ctrl+T` (others) | New tab | On a tabbed browser pane ([dor-browser.md](dor-browser.md#tabs)), as every tab chord here; never reaches the page. |
+| `⌘W` (macOS) / `Ctrl+W`, `Ctrl+F4` (others) | Close tab | |
+| `⌃Tab` / `⌃⇧Tab`; `⌘⇧]` / `⌘⇧[` (macOS); `Ctrl+PgDn` / `Ctrl+PgUp` (others) | Next / previous tab | Where VS Code claims a chord first, only the command-mode keys work. |
+| `⌘1`–`⌘8` / `⌘9` (macOS); `Ctrl+1`–`Ctrl+8` / `Ctrl+9` (others) | Nth tab / last tab | |
 | `c` / `Esc` (render-swap warning) | Continue / cancel | Confirm dropping the non-active tabs when swapping a multi-tab screencast surface to the `iframe` renderer. |
 
 ## Terminal context properties

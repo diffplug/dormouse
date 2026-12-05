@@ -112,6 +112,8 @@ export interface BrowserHandle {
   navigate(url: string): Promise<BrowserResult>;
   history(dir: 'back' | 'forward' | 'reload'): Promise<BrowserResult>;
   tab(action: 'select' | 'close', tabId: string): Promise<BrowserResult>;
+  /** Open a tab, blank without `url`, and make it the active tab. */
+  newTab(url?: string): Promise<BrowserResult>;
   viewport(width: number, height: number, dpr?: number, endsSync?: string): Promise<BrowserResult>;
   measure(): Promise<BrowserResult>;
   diagnostics(): Promise<BrowserResult>;
@@ -155,6 +157,7 @@ export function browserHandle(provider: BrowserAutomationProvider, binding: Omit
     navigate: (url) => send({ op: 'navigate', url }),
     history: (dir) => send({ op: 'history', dir }),
     tab: (action, tabId) => send({ op: 'tab', action, tabId }),
+    newTab: (url) => send({ op: 'tab', action: 'new', ...(url !== undefined ? { url } : {}) }),
     viewport: (width, height, dpr, endsSync) => send({ op: 'viewport', width, height, ...(dpr !== undefined ? { dpr } : {}), ...(endsSync !== undefined ? { endsSync } : {}) }),
     measure: () => send({ op: 'measure' }),
     diagnostics: () => send({ op: 'diagnostics' }),

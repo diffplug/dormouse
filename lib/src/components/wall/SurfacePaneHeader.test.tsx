@@ -10,6 +10,7 @@ import { FakePtyAdapter } from '../../lib/platform/fake-adapter';
 import { setPlatform } from '../../lib/platform';
 import {
   registerAgentBrowserScreen,
+  requestBrowserUrlEdit,
   type ChromeSnapshot,
   type ScreenSnapshot,
 } from './agent-browser-screen';
@@ -460,6 +461,57 @@ describe('SurfacePaneHeader — browser chrome', () => {
     expect(container.querySelector('[aria-label="Forward"]')).not.toBeNull();
     expect(container.querySelector('[aria-label="Reload"]')).not.toBeNull();
     reg.dispose();
+  });
+
+  it('offers a new tab where the renderer has tabs, and none where it has not', () => {
+    const tabs = { subscribe: () => () => {}, snapshot: () => [], open: vi.fn(), select: vi.fn(), close: vi.fn(), next: vi.fn(), prev: vi.fn(), nth: vi.fn(), last: vi.fn() };
+    const single = register('pane-single');
+    renderHeader(headerProps('pane-single', 'x'), stubActions());
+    expect(container.querySelector('[aria-label="New tab"]')).toBeNull();
+    single.dispose();
+    const tabbed = registerStubScreen('pane-tabbed', { tabs });
+    renderHeader(headerProps('pane-tabbed', 'x'), stubActions());
+    act(() => { container.querySelector<HTMLElement>('[aria-label="New tab"]')!.click(); });
+    expect(tabs.open).toHaveBeenCalledOnce();
+    tabbed.dispose();
+  });
+
+  it('opens an empty URL editor holding the keyboard when a new tab asks, and for a blank page', () => {
+    const navigate = vi.fn();
+    const registration = registerAgentBrowserScreen('pane-new-tab', {
+      snapshot: SCREEN,
+      actions: { engageSync: vi.fn(), openModal: vi.fn() },
+      chrome: CHROME,
+      chromeActions: { navigate, back: vi.fn(), forward: vi.fn(), reload: vi.fn() },
+      hostCapable: true,
+    });
+    renderHeader(headerProps('pane-new-tab', 'x'), stubActions());
+    act(() => requestBrowserUrlEdit('pane-new-tab'));
+    const input = container.querySelector<HTMLInputElement>('[data-url-input-for="pane-new-tab"]')!;
+    expect(input.value).toBe('');
+    expect(document.activeElement).toBe(input);
+    act(() => {
+      setNativeFieldValue(input, 'example.com');
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    });
+    expect(navigate).toHaveBeenCalledWith('https://example.com');
+    // A blank page's address is nothing to edit.
+    act(() => registration.updateChrome({ ...CHROME, url: 'about:blank', displayUrl: 'about:blank' }));
+    act(() => { (container.querySelector('span[role="button"]') as HTMLElement).click(); });
+    expect(container.querySelector<HTMLInputElement>('[data-url-input-for="pane-new-tab"]')!.value).toBe('');
+    registration.dispose();
+  });
+
+  it('opens the new tab\'s URL editor in the popover when the chrome is collapsed', async () => {
+    const registration = register('pane-new-tab-narrow');
+    renderHeader(headerProps('pane-new-tab-narrow', 'x'), stubActions());
+    act(() => resizeHeader(OVERFLOW_PX));
+    act(() => requestBrowserUrlEdit('pane-new-tab-narrow'));
+    await act(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
+    const input = popup()!.querySelector<HTMLInputElement>('[data-url-input-for="pane-new-tab-narrow"]')!;
+    expect(input.value).toBe('');
+    expect(document.activeElement).toBe(input);
+    registration.dispose();
   });
 
   it('opens an inline editor on URL click and navigates (normalized) on Enter', () => {

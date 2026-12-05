@@ -1,6 +1,8 @@
 import { acknowledgeSession, dismissSessionAlert, toggleSessionTodo } from '../../../lib/terminal-registry';
 import { hasTerminal } from 'dor/commands/types';
 import { surfaceKindFromParams } from '../browser-surface';
+import { getAgentBrowserScreenController } from '../agent-browser-screen';
+import type { BrowserTabs } from '../browser-tabs';
 import { isWorkspaceSelection } from '../wall-types';
 import type { ContextMode } from '../wall-context';
 import { ARROW_OPPOSITES, commandKey, isArrowKey, type NavHistoryRef, type WallKeyboardCtx } from './types';
@@ -15,14 +17,21 @@ function openHeaderContext(ctx: WallKeyboardCtx, id: string, mode: ContextMode):
 
 /** The command keys that open the terminal context, each in its mode. */
 const CONTEXT_OPEN_KEYS: Readonly<Record<string, ContextMode>> = { '?': 'properties', '!': 'aux' };
+/** The command keys that drive the selected browser pane's tabs
+ *  (docs/specs/dor-browser.md → "Tabs"). */
+const TAB_KEYS: Readonly<Record<string, (tabs: BrowserTabs) => void>> = {
+  ']': (tabs) => tabs.next(),
+  '[': (tabs) => tabs.prev(),
+  n: (tabs) => tabs.open(),
+};
 /** Bindings Option or AltGr may print on non-US keyboards. */
-const SYMBOL_KEYS = ['|', '%', '"', ...Object.keys(CONTEXT_OPEN_KEYS)];
+const SYMBOL_KEYS = ['|', '%', '"', '[', ']', ...Object.keys(CONTEXT_OPEN_KEYS)];
 
 /** Keep aligned with the pane handlers below. Workspace selections consume
  *  these keys; an omitted key returns unhandled without dispatching a pane action,
  *  and a printable one raises the stray-key prompt.
  *  Pinned by the independent key list in handle-pane-navigation.test.ts. */
-export const PANE_VERB_KEYS: ReadonlySet<string> = new Set(['Enter', '|', '%', '-', '"', 'k', 'x', ',', 'm', 'd', 't', 'a', 'z', ...Object.keys(CONTEXT_OPEN_KEYS)]);
+export const PANE_VERB_KEYS: ReadonlySet<string> = new Set(['Enter', '|', '%', '-', '"', 'k', 'x', ',', 'm', 'd', 't', 'a', 'z', ...Object.keys(CONTEXT_OPEN_KEYS), ...Object.keys(TAB_KEYS)]);
 
 /** Command-mode shortcuts acting on the selected pane or Door. The binding
  *  table is `docs/specs/shortcuts.md`; the behavior is `docs/specs/layout.md`. */
@@ -159,6 +168,23 @@ export function handlePaneShortcuts(
     e.preventDefault();
     e.stopPropagation();
     ctx.wallActionsRef.current.onZoom(sid);
+    return true;
+  }
+
+  const tabKey = TAB_KEYS[key];
+  if (tabKey && sid) {
+    e.preventDefault();
+    e.stopPropagation();
+    // A pane without tabs (a terminal, iframe, webview, or Tool) or a Door
+    // consumes it.
+    const tabs = ctx.selectedTypeRef.current === 'pane' ? getAgentBrowserScreenController(sid)?.tabs : null;
+    if (!tabs) return true;
+    // A new tab's URL editor takes the keys that follow, in passthrough.
+    if (key === 'n') {
+      ctx.enterPassthrough(sid);
+      acknowledgeSession(sid);
+    }
+    tabKey(tabs);
     return true;
   }
 

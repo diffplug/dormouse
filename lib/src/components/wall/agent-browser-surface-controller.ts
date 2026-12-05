@@ -31,7 +31,9 @@ import {
   type ScreenRegistration,
   type ScreenSnapshot,
   openAgentBrowserScreenModal,
+  requestBrowserUrlEdit,
 } from './agent-browser-screen';
+import { runTabCommand, tabChord, withTabMoves, type BrowserTabs } from './browser-tabs';
 import { hostPathDisplay, tabDisplayTitle } from './browser-url';
 import { parseRenderMode } from 'dor-lib-common/browser-providers';
 import {
@@ -371,6 +373,16 @@ export class AgentBrowserSurfaceController {
   private readonly screenActions: ScreenActions;
   private readonly chromeActions: ChromeActions;
 
+  // --- tabs (docs/specs/dor-browser.md → "Tabs") ---
+  /** What the strip, the header, chords and command-mode keys drive. */
+  readonly tabActions: BrowserTabs;
+  private readonly tabListeners = new Set<() => void>();
+  /** A new tab the host has yet to answer for: a navigation asked meanwhile
+   *  waits, so it lands in that tab. */
+  private tabOpening: Promise<unknown> | null = null;
+  /** Keys whose keydown a tab chord took: their keyup is not the page's either. */
+  private readonly claimedKeys = new Set<string>();
+
   // --- view binding ---
   private sink: AgentBrowserViewSink | null = null;
   private attachToken: object | null = null;
@@ -461,6 +473,17 @@ export class AgentBrowserSurfaceController {
       forward: () => this.drive('forward', (browser) => browser.history('forward')),
       reload: () => this.drive('reload', (browser) => browser.history('reload')),
     };
+
+    this.tabActions = withTabMoves({
+      subscribe: (listener) => {
+        this.tabListeners.add(listener);
+        return () => this.tabListeners.delete(listener);
+      },
+      snapshot: () => this.tabs,
+      open: () => this.openTab(),
+      select: (tabId) => this.selectTab(tabId),
+      close: (tabId) => this.drive(`tab close ${tabId}`, (browser) => browser.tab('close', tabId)),
+    });
 
     this.viewSnapshot = this.buildViewSnapshot();
   }
@@ -576,6 +599,8 @@ export class AgentBrowserSurfaceController {
       actions: this.screenActions,
       chrome: this.chrome,
       chromeActions: this.chromeActions,
+      // A Tool's page is the Tool's: it takes no tab keys or new tabs.
+      ...(this.isTool ? {} : { tabs: this.tabActions }),
       hostCapable: this.hosted,
       renderModes: this.renderModes,
       cwd: this.cwd,
@@ -1249,6 +1274,7 @@ export class AgentBrowserSurfaceController {
     this.recomputeChrome();
     this.updateTitle();
     this.emitView();
+    for (const listener of this.tabListeners) listener();
   }
 
   private setHeaded(headed: boolean): void {
@@ -1650,6 +1676,11 @@ export class AgentBrowserSurfaceController {
    *  launched when it never had a session. */
   private navigate(url: string): void {
     if (!url) return;
+    const opening = this.tabOpening;
+    if (opening) {
+      void opening.then(() => this.navigate(url));
+      return;
+    }
     if (this.driver()) {
       // The latest navigation, superseding one an unpark has yet to catch up on.
       delete this.pendingIntent.url;
@@ -1671,12 +1702,38 @@ export class AgentBrowserSurfaceController {
     this.connection?.send(payload);
   }
 
-  selectTab(tab: StreamTab): void {
-    if (!tab.active) this.drive(`tab ${tab.tabId}`, (browser) => browser.tab('select', tab.tabId));
+  /** Shown at once, so a run of next-tab chords steps from each other's
+   *  choice rather than the stream's last word; put back if the host refuses. */
+  private selectTab(tabId: string): void {
+    const before = this.tabs;
+    if (!before.some((tab) => tab.tabId === tabId && !tab.active)) return;
+    const browser = this.driver();
+    if (!browser) {
+      this.ring.record('drive-dropped', { label: `tab ${tabId}`, phase: this.phase.k });
+      return;
+    }
+    const shown = before.map((tab) => tab.active === (tab.tabId === tabId) ? tab : { ...tab, active: !tab.active });
+    this.setTabs(shown);
+    void browser.tab('select', tabId).then((result) => {
+      if (result.ok) return;
+      console.warn(`[${this.provider}] tab ${tabId} failed:`, result.error ?? 'no reason given');
+      if (this.tabs === shown) this.setTabs(before);
+    });
   }
 
-  closeTab(tab: StreamTab): void {
-    this.drive(`tab close ${tab.tabId}`, (browser) => browser.tab('close', tab.tabId));
+  private openTab(): void {
+    const browser = this.driver();
+    if (!browser) {
+      this.ring.record('drive-dropped', { label: 'tab new', phase: this.phase.k });
+      return;
+    }
+    const opening: Promise<unknown> = browser.newTab().then((result) => {
+      if (!result.ok) console.warn(`[${this.provider}] tab new failed:`, result.error ?? 'no reason given');
+    }).finally(() => {
+      if (this.tabOpening === opening) this.tabOpening = null;
+    });
+    this.tabOpening = opening;
+    requestBrowserUrlEdit(this.id);
   }
 
   private sendKey(e: KeyLike, eventType: 'keyDown' | 'keyUp'): void {
@@ -1701,6 +1758,7 @@ export class AgentBrowserSurfaceController {
   }
 
   sendKeyUp(e: KeyLike): void {
+    if (this.claimedKeys.delete(e.code)) return;
     this.sendKey(e, 'keyUp');
   }
 
@@ -1712,6 +1770,16 @@ export class AgentBrowserSurfaceController {
   }
 
   handleKeyDownLike(e: KeyLike): void {
+    // A tab chord is the pane's, never the page's (docs/specs/dor-browser.md
+    // → "Tabs"). macOS sends no keyup for a key released under ⌘, so a claim
+    // lasts only until its key goes down again.
+    const chord = this.isTool ? null : tabChord(e, IS_MAC);
+    if (chord !== null) {
+      this.claimedKeys.add(e.code);
+      runTabCommand(this.tabActions, chord);
+      return;
+    }
+    this.claimedKeys.delete(e.code);
     // Paste and the editing chords below take the platform's own modifier,
     // Cmd on macOS and Ctrl elsewhere, so a Mac's Ctrl+V and Ctrl+C stay the
     // page's keys (a web terminal's quoted-insert and interrupt).

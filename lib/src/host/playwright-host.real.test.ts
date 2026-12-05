@@ -75,9 +75,22 @@ test.skipIf(!binaryPath)('real CLI: GUI launch, viewer sockets, native tabs, inp
     const native = await spawnAndCapture(binaryPath!, [`--session=${session}`, 'tab-new', `${url}/second`], { cwd });
     expect(native.ok && native.exitCode).toBe(0);
     await waitFor(() => viewer!.states.some(m => m.type === 'tabs' && m.tabs.length === 2 && m.tabs[1].active));
-    expect((await pw({ op: 'tab', action: 'select', tabId: '0' }, req)).ok).toBe(true);
     const lastTabs = () => [...viewer!.states].reverse().find((m): m is Extract<ViewerState, { type: 'tabs' }> => m.type === 'tabs');
+    const tabState = () => lastTabs()?.tabs.map(t => `${t.tabId}${t.active ? '*' : ''}`).join(' ');
+    expect((await pw({ op: 'tab', action: 'select', tabId: lastTabs()!.tabs[0].tabId }, req)).ok).toBe(true);
     await waitFor(() => !!lastTabs()?.tabs[0].active);
+    // A pane's new tab opens active.
+    expect((await pw({ op: 'tab', action: 'new', url: `${url}/third` }, req)).ok).toBe(true);
+    await waitFor(() => lastTabs()?.tabs.length === 3 && !!lastTabs()?.tabs[2].active);
+    const [a, b, c] = lastTabs()!.tabs.map(t => t.tabId);
+    // Closing an earlier tab leaves the others their ids; closing the active
+    // tab activates its right neighbour.
+    expect((await pw({ op: 'tab', action: 'close', tabId: a }, req)).ok).toBe(true);
+    await waitFor(() => tabState() === `${b} ${c}*`);
+    expect((await pw({ op: 'tab', action: 'select', tabId: b }, req)).ok).toBe(true);
+    await waitFor(() => tabState() === `${b}* ${c}`);
+    expect((await pw({ op: 'tab', action: 'close', tabId: b }, req)).ok).toBe(true);
+    await waitFor(() => tabState() === `${c}*`);
     const current = await pw({ op: 'measure' }, req);
     expect(current.ok).toBe(true);
     const differentDpr = current.viewport!.dpr === 2 ? 1 : 2;

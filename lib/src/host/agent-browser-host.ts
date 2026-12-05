@@ -43,7 +43,7 @@ import { measuredViewport, type MeasuredViewport, type Upstream, type ViewerSink
 const SESSION_ARGS = BROWSER_PROVIDERS['agent-browser'].sessionArgs;
 
 // `tab`'s own verbs, which a tab id rendered after `tab` would run instead.
-const TAB_VERBS = new Set(['new', 'close', 'list']);
+const TAB_VERBS = new Set(['new', 'close', 'list', 'keep']);
 
 /** The agent-browser argv for an operation — rebuilt from its validated
  *  fields, so no caller token reaches the CLI as it came; null for a tab id
@@ -53,6 +53,8 @@ function actArgv(act: BrowserAct): string[] | null {
     case 'navigate': return ['open', act.url];
     case 'history': return [act.dir];
     case 'tab':
+      // The URL `parseBrowserRequest` let through is http(s): never an option.
+      if (act.action === 'new') return ['tab', 'new', ...(act.url === undefined ? [] : [act.url])];
       if (TAB_VERBS.has(act.tabId)) return null;
       return act.action === 'select' ? ['tab', act.tabId] : ['tab', 'close', act.tabId];
     case 'viewport': return ['set', 'viewport', String(act.width), String(act.height), ...(act.dpr === undefined ? [] : [String(act.dpr)])];

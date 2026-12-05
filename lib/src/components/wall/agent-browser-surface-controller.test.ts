@@ -1587,8 +1587,9 @@ describe('relaunch (pop-out / pop-in)', () => {
       void screen.actions.applyViewportSetting?.({ mode: 'fixed', width: 1024, height: 768, dpr: 2 }).catch(() => {});
       screen.actions.engageSync();
       const [first, second] = controller.snapshot().tabs;
-      controller.selectTab(second);
-      controller.closeTab(first);
+      controller.tabActions.select(second.tabId);
+      controller.tabActions.close(first.tabId);
+      controller.tabActions.open();
       pane.resize(900, 700);
       await vi.advanceTimersByTimeAsync(250);
       controller.handleKeyDownLike({ key: 'a', code: 'KeyA', metaKey: true, ctrlKey: false, altKey: false, shiftKey: false });

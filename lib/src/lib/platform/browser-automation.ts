@@ -39,6 +39,8 @@ export type BrowserOp =
   | { op: 'navigate'; url: string }
   | { op: 'history'; dir: 'back' | 'forward' | 'reload' }
   | { op: 'tab'; action: 'select' | 'close'; tabId: string }
+  /** Open a tab at `url`, blank without one, and make it the active tab. */
+  | { op: 'tab'; action: 'new'; url?: string }
   /** `endsSync` cancels this pane's engagement even before its first socket
    *  intent reaches the host. */
   | { op: 'viewport'; width: number; height: number; dpr?: number; endsSync?: string }

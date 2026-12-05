@@ -26,6 +26,9 @@ const TAB_REFRESH_INTERVAL_MS = 750;
 // `tab-select` shows.
 const SELECTION_REFRESH_MS = 5_000;
 const CONNECT_TIMEOUT_MS = 8_000;
+// How long a pane's new tab waits for its page to reach the host's connection.
+const NEW_PAGE_WAIT_MS = 2_000;
+const NEW_PAGE_POLL_MS = 25;
 // Chrome sends the next screencast frame only once the last is acknowledged,
 // so pacing the acks caps the stream at ~20 frames a second.
 const FRAME_INTERVAL_MS = 50;
@@ -85,8 +88,9 @@ type Viewer = Binding & {
   disposed: boolean;
   refreshing?: Promise<void>;
   refreshedAt?: number;
-  /** The CLI's last answer to which page is selected, and the pages it chose among. */
-  selection?: { at: number; pages: string };
+  /** The CLI's last answer to which page is selected, and the pages it chose
+   *  among; `page` when the pane's own select or new chose it. */
+  selection?: { at: number; pages: string; page?: Page };
   queue: Promise<void>;
   queued: number;
   headed: boolean;
@@ -97,8 +101,9 @@ type Viewer = Binding & {
   sent: Map<ViewerState['type'], { json: string; message: ViewerState }>;
 };
 const pagesOf = (v: Viewer) => v.browser.contexts().flatMap(context => context.pages());
-// A key per page for its whole life, which `ViewerSink.shown` takes: a tab id
-// here is the page's index, which shifts when an earlier tab closes.
+// A key per page for its whole life: its tab id, and what `ViewerSink.shown`
+// takes. The CLI names a tab by index, which shifts when an earlier tab closes,
+// so an operation translates the key at call time (`act`).
 const pageKeys = new WeakMap<Page, string>();
 let pageCount = 0;
 const pageKey = (page: Page) => {
@@ -110,7 +115,7 @@ const pageKey = (page: Page) => {
 const tabsOf = async (v: Viewer) => {
   const pages = pagesOf(v);
   const titles = await settleAllWithin(pages.map(page => page.title()), CLI_TIMEOUT_MS, '');
-  return pages.map((page, index) => ({ tabId: String(index), url: page.url(), title: titles[index], active: page === v.page }));
+  return pages.map((page, index) => ({ tabId: pageKey(page), url: page.url(), title: titles[index], active: page === v.page }));
 };
 const watching = (v: Viewer) => [...v.subscribers].some(s => !s.headed);
 export function createPlaywrightProvider(deps: { log?(text: string): void } = {}): BrowserProvider<Binding> {
@@ -174,12 +179,13 @@ export function createPlaywrightProvider(deps: { log?(text: string): void } = {}
   }
   /** The selected page's index. A lone page is the selected one; only a
    *  choice needs the CLI spawn, and only once a page opens or closes, the host
-   *  selects a tab, or the last answer is `SELECTION_REFRESH_MS` old. */
+   *  closes a tab, or the last answer is `SELECTION_REFRESH_MS` old. */
   async function selectedIndex(v: Viewer): Promise<number> {
     const pages = pagesOf(v);
     if (pages.length <= 1) return 0;
     const keys = pages.map(pageKey).join();
-    const current = v.page ? pages.indexOf(v.page) : -1;
+    const chosen = v.selection?.page ?? v.page;
+    const current = chosen ? pages.indexOf(chosen) : -1;
     if (current >= 0 && v.selection?.pages === keys && Date.now() - v.selection.at < SELECTION_REFRESH_MS) return current;
     v.selection = { at: Date.now(), pages: keys };
     return activeIndex(v);
@@ -414,6 +420,15 @@ export function createPlaywrightProvider(deps: { log?(text: string): void } = {}
     if (removed) throw new Error(`playwright session ${b.session} belongs to ${removed.workspaceDir}, which was removed; close it with playwright-cli`);
   }
   const exited = (r: { exitCode: number; stderr: string }) => r.stderr.trim() || `playwright-cli exited ${r.exitCode}`;
+  /** The page the CLI opened beside `before`, once this connection sees it,
+   *  or undefined if it has not by `NEW_PAGE_WAIT_MS`. */
+  async function newPage(v: Viewer, before: Page[]): Promise<Page | undefined> {
+    for (let waited = 0; ; waited += NEW_PAGE_POLL_MS) {
+      const opened = pagesOf(v).find((page) => !before.includes(page));
+      if (opened || v.disposed || waited >= NEW_PAGE_WAIT_MS) return opened;
+      await new Promise((resolve) => setTimeout(resolve, NEW_PAGE_POLL_MS));
+    }
+  }
   const live = (v: Viewer): LiveBrowser => ({ stream: v.instance, headed: v.headed });
 
   return {
@@ -493,10 +508,25 @@ export function createPlaywrightProvider(deps: { log?(text: string): void } = {}
           break;
         }
         case 'tab': {
-          // The Playwright CLI names tabs by index.
-          if (!/^\d+$/.test(act.tabId)) throw new Error('Unsupported tab operation');
-          const r = await cli(b, [act.action === 'select' ? 'tab-select' : 'tab-close', act.tabId]);
-          v.selection = undefined;
+          const before = pagesOf(v);
+          if (act.action === 'new') {
+            const r = await cli(b, ['tab-new', ...(act.url === undefined ? [] : [act.url])]);
+            if (r.exitCode !== 0) return { ok: false, error: exited(r) };
+            // The CLI's new page reaches this connection a moment after it answers.
+            const opened = await newPage(v, before);
+            v.selection = opened ? { at: Date.now(), pages: pagesOf(v).map(pageKey).join(), page: opened } : undefined;
+            await refresh(v);
+            return { ok: true };
+          }
+          // The CLI names a tab by its index now.
+          const target = before.find((candidate) => pageKey(candidate) === act.tabId);
+          if (!target) return { ok: false, error: `tab ${act.tabId} is gone` };
+          const r = await cli(b, [act.action === 'select' ? 'tab-select' : 'tab-close', String(before.indexOf(target))]);
+          // Selected, the page is the selection without asking the CLI again;
+          // closed, the CLI chose its successor.
+          v.selection = r.exitCode === 0 && act.action === 'select'
+            ? { at: Date.now(), pages: before.map(pageKey).join(), page: target }
+            : undefined;
           await refresh(v);
           return r.exitCode === 0 ? { ok: true } : { ok: false, error: exited(r) };
         }

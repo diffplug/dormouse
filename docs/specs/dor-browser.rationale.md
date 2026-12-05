@@ -60,6 +60,14 @@ Viewport preparation with agent-browser 0.27.0 (Windows, 2026-10-21): dropping `
 
 **Why minimized iframes are counted, not bounded.** Issue #610: an eight-Surface parking cap silently dropped the oldest parked document, and reattaching it reloaded — losing unsaved page state, which is unacceptable for a page the user minimized to come back to. Nothing in either host reads memory, and `performance.measureUserAgentSpecificMemory()` needs cross-origin isolation and reports cross-origin frames only in aggregate, so a per-page number is out of reach from the embedder; a count of live minimized pages is the signal there is. The old cap's eight is the threshold, so a user who never hit the cap never sees the note.
 
+## Tabs
+
+**Why the pane issues no select after a close.** Measured with agent-browser 0.45.0 and playwright-cli 0.1.21 (2026-12-05): closing an active middle tab activated its right neighbour, an active last tab its left, and an active first tab its right, never the most recently used tab; each CLI appended a new tab and made it active. The opt-in real tests (`lib/src/host/agent-browser-host.real.test.ts`, `lib/src/host/playwright-host.real.test.ts`) recheck it.
+
+**Why a Tool takes none.** A Tool's page is the Tool's own interface, one document rather than a browser the user tabs through, and it may bind ⌘W, ⌘T, or the digit chords itself.
+
+**Why a chord's keyup is claimed too.** A keyup whose keydown never reached the page is a release of a key it never saw pressed, which a page tracking held keys reads as a stuck or phantom key.
+
 ## Browser Connection
 
 **What parking is worth.** Lath leaves stay mounted, so a background window would otherwise retain every pane's ~20Hz stream and its crisp captures. The ~1s debounce rides through transient visibility flips and StrictMode remounts without rebuilding the connection.
@@ -167,6 +175,8 @@ Windows daemon endpoints (2026-10-21): agent-browser 0.27.0 and 0.31.1 write the
 **Why `dor agent-browser` reads the stream port itself.** The host's `attach` reads only the state files, which an older agent-browser does not write and a caller's own `AGENT_BROWSER_SOCKET_DIR` keeps where the host does not look; with either, `dor agent-browser open` opened no pane (review of #777, 2026-09). The command has just made the daemon, so asking it starts none.
 
 ## Playwright
+
+**Why tabs are named by a page key.** The CLI names a tab by index, and a pane named its tabs the same way, so an earlier tab's close renumbered the rest: a select or close sent across it hit the wrong page, and the pane's new-tab follow, which keys on the tab ids it has seen, took a new tab at a reused index for an old one (static reading, 2026-12).
 
 **Why one viewport writer.** Chrome keeps one device-metrics override per CDP session. Against playwright-cli 0.1.21 (Chromium 154, 2026-09-24):
 - the latest call applies at once;

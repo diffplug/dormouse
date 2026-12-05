@@ -1395,6 +1395,8 @@ describe('agent-browser host requests', () => {
       [{ op: 'close' }, ['close']],
       [{ op: 'tab', action: 'select', tabId: 't2' }, ['tab', 't2']],
       [{ op: 'tab', action: 'close', tabId: 't2' }, ['tab', 'close', 't2']],
+      [{ op: 'tab', action: 'new' }, ['tab', 'new']],
+      [{ op: 'tab', action: 'new', url: 'https://example.com/' }, ['tab', 'new', 'https://example.com/']],
       [{ op: 'viewport', width: 1280, height: 720, dpr: 2 }, ['set', 'viewport', '1280', '720', '2']],
       [{ op: 'viewport', width: 801, height: 599, dpr: 1.100000023841858 }, ['set', 'viewport', '801', '599', '1.100000023841858']],
     ];
@@ -1433,6 +1435,12 @@ describe('agent-browser host requests', () => {
       { op: 'tab', action: 'select', tabId: '--extension' },
       { op: 'tab', action: 'close', tabId: '--args=--disable-web-security' },
       { op: 'tab', action: 'list', tabId: 't2' },
+      { op: 'tab', action: 'select', tabId: 'keep' },
+      { op: 'tab', action: 'new', url: '--executable-path=/tmp/evil' },
+      { op: 'tab', action: 'new', url: ' https://example.com/' },
+      { op: 'tab', action: 'new', url: 'file:///etc/passwd' },
+      { op: 'tab', action: 'new', url: 'javascript:alert(1)' },
+      { op: 'tab', action: 'new', url: 42 },
       { op: 'screenshotTo', path: '/Users/someone/.zshrc' },
       { op: 'eval', script: 'document.cookie' },
       // The webview holds no CDP, captures nothing itself, and names no port to dial but a stream's.

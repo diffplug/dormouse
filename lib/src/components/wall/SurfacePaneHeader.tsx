@@ -11,6 +11,7 @@ import {
   ArrowClockwiseIcon,
   ArrowLeftIcon,
   ArrowRightIcon,
+  PlusIcon,
 } from '@phosphor-icons/react';
 import { HeaderActionButton } from '../HeaderActionButton';
 import { chromeButton, OVERLAY_MAX_HEIGHT, paneHeader, POPUP_SURFACE_CLASS } from '../design';
@@ -19,7 +20,9 @@ import {
   useAgentBrowserChromeSnapshot,
   useAgentBrowserScreenController,
   useAgentBrowserDisplayMode,
+  subscribeBrowserUrlEdit,
 } from './agent-browser-screen';
+import { isBlankUrl } from '../../lib/platform/browser-automation';
 import { BrowserDisplayButton } from './BrowserDisplayIcon';
 import { InlineEditInput } from './InlineEditInput';
 import type { PaneProps } from './pane-props';
@@ -79,6 +82,13 @@ export function SurfacePaneHeader({ id, title, parked }: PaneProps) {
   // keyboard handler stands down (the panel's own key-forwarder skips editable
   // targets); the editor closes itself when the surface stops being a browser.
   const [editingUrl, setEditingUrl] = useState(false);
+  // What the editor opens on: the page's URL, or nothing for a new tab, whose
+  // page the provider may not have shown yet.
+  const [urlSeed, setUrlSeed] = useState('');
+  const editUrl = useCallback((seed: string) => {
+    setUrlSeed(isBlankUrl(seed) ? '' : seed);
+    setEditingUrl(true);
+  }, []);
   useDialogKeyboardOwner(editingUrl);
   useEffect(() => {
     if (!screen && editingUrl) setEditingUrl(false);
@@ -128,6 +138,19 @@ export function SurfacePaneHeader({ id, title, parked }: PaneProps) {
     if (!visible) closeMenu(false);
   }, [visible, closeMenu]);
 
+  // A new tab hands the keyboard to an empty URL editor. Collapsed, the editor
+  // waits a frame for the popover, whose opening focus would otherwise blur it.
+  const inlineRef = useRef(inline);
+  inlineRef.current = inline;
+  useEffect(() => subscribeBrowserUrlEdit(id, () => {
+    if (inlineRef.current) {
+      editUrl('');
+      return;
+    }
+    setMenuOpen(true);
+    requestAnimationFrame(() => editUrl(''));
+  }), [id, editUrl]);
+
   const renderBrowserControls = (placement: BrowserInlineTier | 'popover') => {
     return (
       <>
@@ -160,6 +183,12 @@ export function SurfacePaneHeader({ id, title, parked }: PaneProps) {
                 ariaLabel="Reload"
                 tooltip="Reload"
               ><ArrowClockwiseIcon size={14} /></HeaderActionButton>
+              {screen.tabs && <HeaderActionButton
+                className="flex h-5 min-w-5 items-center justify-center rounded transition-colors hover:bg-current/10"
+                onClick={(e) => { e.stopPropagation(); screen.tabs?.open(); }}
+                ariaLabel="New tab"
+                tooltip="New tab"
+              ><PlusIcon size={14} /></HeaderActionButton>}
             </div>}
 
             {/* --key indicator for non-default keys only — the key name inline,
@@ -179,7 +208,7 @@ export function SurfacePaneHeader({ id, title, parked }: PaneProps) {
               <InlineEditInput
                 data-url-input-for={id}
                 className="min-w-0 flex-1 border-none bg-transparent p-0 font-medium text-inherit outline-none"
-                initialValue={chrome.url}
+                initialValue={urlSeed}
                 blurAction="cancel"
                 onSubmit={submitUrl}
                 onCancel={() => setEditingUrl(false)}
@@ -215,8 +244,8 @@ export function SurfacePaneHeader({ id, title, parked }: PaneProps) {
                   onMouseDown={(e) => e.stopPropagation()}
                   role="button"
                   tabIndex={0}
-                  onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); setEditingUrl(true); } }}
-                  onClick={(e) => { e.stopPropagation(); setEditingUrl(true); }}
+                  onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); editUrl(chrome.url); } }}
+                  onClick={(e) => { e.stopPropagation(); editUrl(chrome.url); }}
                 >{urlText || title || id}</span>
 
                 {/* Takes the space the URL leaves, keeping the layout buttons

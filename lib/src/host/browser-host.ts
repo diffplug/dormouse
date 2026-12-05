@@ -238,6 +238,10 @@ function parseOp(r: Record<string, unknown>): BrowserOp | string {
       return r.dir === 'back' || r.dir === 'forward' || r.dir === 'reload' ? { op: 'history', dir: r.dir } : 'unknown history direction';
     case 'tab': {
       const { action, tabId } = r;
+      if (action === 'new') {
+        if (r.url === undefined) return { op: 'tab', action };
+        return isBrowsableUrl(r.url) ? { op: 'tab', action, url: r.url } : 'Browser navigation requires an http(s) URL';
+      }
       if ((action !== 'select' && action !== 'close') || typeof tabId !== 'string' || !TAB_ID.test(tabId)) return 'invalid tab operation';
       return { op: 'tab', action, tabId };
     }

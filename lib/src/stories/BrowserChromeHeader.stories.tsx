@@ -18,6 +18,7 @@ import {
   type ScreenSnapshot,
 } from '../components/wall/agent-browser-screen';
 import { hostPathDisplay, loopbackPort } from '../components/wall/browser-url';
+import { withTabMoves } from '../components/wall/browser-tabs';
 import { setDevServerResolution } from '../components/wall/agent-browser-ports';
 
 /**
@@ -103,8 +104,10 @@ function BrowserChromeStory(args: StoryArgs) {
     key: args.paneKey || null,
   }), [args.url, args.htmlTitle, args.paneKey]);
 
-  // Register on mount; re-register when hostCapable flips (it's fixed at
-  // registration time). The update effects below keep the snapshots live.
+  // Register on mount; re-register when hostCapable flips or the renderer
+  // gains or loses tabs (both fixed at registration time). The update effects
+  // below keep the snapshots live.
+  const tabbed = args.renderMode !== 'iframe' && !args.tool;
   useEffect(() => {
     const registration = registerAgentBrowserScreen(surfaceId, {
       snapshot: screenSnapshot,
@@ -121,6 +124,13 @@ function BrowserChromeStory(args: StoryArgs) {
         forward: () => console.log('[story] forward'),
         reload: () => console.log('[story] reload'),
       },
+      ...(tabbed ? { tabs: withTabMoves({
+        subscribe: () => () => {},
+        snapshot: () => [],
+        open: () => console.log('[story] new tab'),
+        select: (tabId) => console.log('[story] select tab', tabId),
+        close: (tabId) => console.log('[story] close tab', tabId),
+      }) } : {}),
       hostCapable: args.hostCapable,
     });
     registrationRef.current = registration;
@@ -128,9 +138,9 @@ function BrowserChromeStory(args: StoryArgs) {
       registration.dispose();
       registrationRef.current = null;
     };
-    // Re-register only when the surface id or host capability changes; the live
-    // snapshots are kept current by the two update effects below.
-  }, [surfaceId, args.hostCapable]);
+    // Re-register only when the surface id, host capability or tabs change; the
+    // live snapshots are kept current by the two update effects below.
+  }, [surfaceId, args.hostCapable, tabbed]);
 
   useEffect(() => {
     registrationRef.current?.update(screenSnapshot);

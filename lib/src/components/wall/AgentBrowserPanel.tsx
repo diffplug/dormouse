@@ -7,8 +7,8 @@ import { isEditableTarget } from '../../lib/dom';
 import { isMacSelectAll } from '../../lib/select-all';
 import type { BrowserViewportSetting } from 'dor-lib-common/browser-viewports';
 import type { RenderMode } from './agent-browser-screen';
-import { tabDisplayTitle } from './browser-url';
-import { resolveRenderMode } from './browser-surface';
+import { TabStrip } from './TabStrip';
+import { isToolParams, resolveRenderMode } from './browser-surface';
 import { BROWSER_PROVIDER_GUI, surfaceProvider } from './browser-automation';
 import { MOUSE_BUTTONS, MOUSE_BUTTON_MASKS, modifiers } from './agent-browser-input';
 import {
@@ -47,6 +47,13 @@ export function AgentBrowserPanel({ id, params: rawParams, parked, renderMode: r
   const mode = useContext(ModeContext);
   const selectedId = useContext(SelectedIdContext);
   const elRef = useRef<HTMLDivElement>(null);
+  // Never from the header's URL editor, which a new tab opens as the pane
+  // enters passthrough (a double-click on the strip, `n` in command mode).
+  const takeFocus = useCallback(() => {
+    const focused = document.activeElement;
+    if (focused instanceof HTMLElement && focused.dataset.urlInputFor === id) return;
+    elRef.current?.focus({ preventScroll: true });
+  }, [id]);
   const viewportRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   usePaneChrome(id, elRef);
@@ -62,6 +69,7 @@ export function AgentBrowserPanel({ id, params: rawParams, parked, renderMode: r
   const seededMode = renderModeProp ?? resolveRenderMode(params);
   const provider = surfaceProvider(seededMode);
   const cli = BROWSER_PROVIDER_GUI[provider].cli;
+  const isTool = isToolParams(params);
 
   // The surface-scoped controller: get-or-create, keyed by surface id. Survives
   // this component's unmount (minimize, layout churn, StrictMode). Keyed by
@@ -344,8 +352,8 @@ export function AgentBrowserPanel({ id, params: rawParams, parked, renderMode: r
   // Hold DOM focus while interactive so keystrokes land here, mirroring how xterm
   // holds focus for terminal surfaces.
   useEffect(() => {
-    if (interactive) elRef.current?.focus({ preventScroll: true });
-  }, [interactive]);
+    if (interactive) takeFocus();
+  }, [interactive, takeFocus]);
 
   // Fallback: if focus fell through to <body> (focus churn, clicks racing the
   // passthrough transition), forward keys from the window so the pane never goes
@@ -428,39 +436,17 @@ export function AgentBrowserPanel({ id, params: rawParams, parked, renderMode: r
         actions.onClickPanel(id);
         // Deferred so it lands after the browser's own focus handling for this
         // mousedown (same trick as enterPassthrough's focusSession).
-        requestAnimationFrame(() => elRef.current?.focus({ preventScroll: true }));
+        requestAnimationFrame(takeFocus);
       }}
       onKeyDown={onKeyDown}
       onKeyUp={onKeyUp}
     >
-      {tabs.length >= 2 && (
-        <div className="flex shrink-0 items-center gap-0.5 overflow-x-auto border-b border-border bg-surface-raised px-1 py-0.5">
-          {tabs.map((tab) => (
-            <div
-              key={tab.tabId}
-              title={tab.url}
-              className={clsx(
-                'group flex min-w-0 max-w-48 cursor-pointer items-center gap-1 rounded px-2 py-0.5 text-xs',
-                tab.active ? 'bg-terminal-bg text-foreground' : 'text-muted hover:bg-terminal-bg/60',
-              )}
-              onClick={() => controller.selectTab(tab)}
-            >
-              <span className="truncate">{tabDisplayTitle(tab)}</span>
-              <button
-                type="button"
-                aria-label="Close tab"
-                className="shrink-0 rounded px-0.5 text-muted opacity-0 transition-opacity hover:text-foreground group-hover:opacity-100"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  controller.closeTab(tab);
-                }}
-              >
-                ×
-              </button>
-            </div>
-          ))}
-        </div>
-      )}
+      <TabStrip
+        tabs={tabs}
+        onSelect={controller.tabActions.select}
+        onClose={controller.tabActions.close}
+        onOpen={isTool ? undefined : controller.tabActions.open}
+      />
       <div ref={viewportRef} className="relative flex min-h-0 flex-1 items-center justify-center">
         {/* Canvas stays mounted across pop-out (its listeners keep their element)
             — just hidden under the stub while a headed window renders instead. */}

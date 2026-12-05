@@ -59,6 +59,19 @@ Source of truth: `lib/src/lib/surface-sight.ts`, `useSurfaceVisibility` in `lib/
 
 Source of truth: `lib/src/components/wall/SurfacePaneHeader.tsx`, `lib/src/components/wall/browser-url.ts`.
 
+## Tabs
+
+The screencasts are tabbed; `iframe` is single-page (its page's new-tab request: [Iframe Renderer](#iframe-renderer)), as `webview` is until the **browser-tabs** scope. A Tool's page takes no tab chords and offers no new tab (rationale).
+
+- **Must drive a tabbed renderer's tabs only through its screen controller's `tabs`**, from the strip, the header, a chord, or a command-mode key; a single-page renderer registers none.
+- **Must draw them with the shared `TabStrip`**, so every tabbed renderer presents and handles them alike.
+- **Must open a new tab blank, active, and shown, its header's URL editor holding the keyboard**; an address entered there navigates that tab, even before the host answered.
+- **Never close the last tab from the pane.** Next and previous wrap; an nth past the last tab does nothing.
+- **Must activate a closed active tab's right neighbour, else its left**, as both CLIs do natively (rationale).
+- **Must claim the tab chords (`docs/specs/shortcuts.md` → "Browser surfaces (passthrough)"), keydown and keyup, in a tabbed pane holding the keyboard**, so none reaches the page.
+
+Source of truth: `withTabMoves` in `lib/src/components/wall/browser-tabs.ts`, `TabStrip` in `lib/src/components/wall/TabStrip.tsx`, `tabActions` in `lib/src/components/wall/agent-browser-surface-controller.ts`.
+
 ## Browser Context
 
 A browser Surface's header right-click and `?` open its context, the terminal context's frame with properties only (`docs/specs/layout.md` → Header context menu); a Tool's opens the terminal context.
@@ -194,7 +207,7 @@ A pane out of sight ([Resource Policy](#resource-policy)) or unmounted parks aft
 
 **Must forward hover and wheel to the page over any screencast pane on screen, selected or not, in either mode, never selecting it or taking focus** (rationale). **Must end the page's hover when the pointer leaves the canvas**, except mid-drag of the canvas's own press (rationale).
 
-**Must send a local paste as bounded `input_text` messages** (`viewerTextInputs`), never a key pair per character (rationale). Select-all, copy, cut, and tab select or close go through host operations (`edit`, `tab`): copy and cut write the OS clipboard, and select-all stands in for agent-browser below 0.45.0. The other macOS Cmd editing chords carry their editor command as a keyDown's `commands`, only from `VIEWER_KEY_COMMANDS`; agent-browser below 0.45.0 ignores it.
+**Must send a local paste as bounded `input_text` messages** (`viewerTextInputs`), never a key pair per character (rationale). Select-all, copy, cut, and opening, selecting, or closing a tab go through host operations (`edit`, `tab`): copy and cut write the OS clipboard, and select-all stands in for agent-browser below 0.45.0. The other macOS Cmd editing chords carry their editor command as a keyDown's `commands`, only from `VIEWER_KEY_COMMANDS`; agent-browser below 0.45.0 ignores it.
 
 Source of truth: `lib/src/components/wall/agent-browser-surface-controller.ts` (`Phase`, `driver`), `lib/src/components/wall/AgentBrowserPanel.tsx`, `lib/src/components/wall/agent-browser-input.ts`, `viewerTextInputs` in `lib/src/lib/platform/browser-automation.ts`, `onBrowserLaunchFailed` in `lib/src/components/Wall.tsx`.
 
@@ -238,7 +251,7 @@ Source of truth: `lib/src/components/wall/agent-browser-surface-controller.ts` (
 - **Must bound every provider call a browser's queue waits on**, and shutdown's wait on it (rationale).
 - **Must close every headed browser at shutdown, one still launching included**, so quitting orphans no window.
 
-**Must rebuild every request field by field in `parseBrowserRequest` before a provider sees it**, the security boundary: a known provider and operation, an http(s) navigation or new-session URL, bounded dimensions, a tab id that cannot read as an option, a session name neither CLI reads as an option or a path, and bounded request ids (rationale).
+**Must rebuild every request field by field in `parseBrowserRequest` before a provider sees it**, the security boundary: a known provider and operation, an http(s) navigation, new-session, or new-tab URL, bounded dimensions, a tab id that cannot read as an option, a session name neither CLI reads as an option or a path, and bounded request ids (rationale).
 
 **Must run a provider CLI or launch shell with no binding `cwd` in the neutral directory**, `~/.dormouse/browser-cwd`, which the host creates and leaves empty, failing the launch when it cannot; **never in the host's own cwd**, since a CLI reads project config from where it runs and an extension host's can be a workspace folder. Only the `dor` command that made a binding gives it a project directory, which a swap keeps; a Tool's browser takes the Tool's. What may reach these is `docs/specs/security-local.md` -> "Spawned programs".
 
@@ -266,7 +279,7 @@ Source of truth: `createAgentBrowserProvider` in `lib/src/host/agent-browser-hos
 
 **Must use the user's installed `@playwright/cli`**, resolved from `DORMOUSE_PLAYWRIGHT_BIN` or `PATH` (`playwright-cli` under the `binaryPath` gate). Its installation is the one that launcher belongs to: a bin symlink into the package, an npm shim beside `node_modules`, a `node_modules/.bin` shim, or a shim naming one script below its own directory (`pnpm add -g`); any other layout is unsupported, and what may load is `docs/specs/security-local.md` -> "Spawned programs". The viewer requires CLI 0.1.19's local browser-binding endpoint. GUI launches use Chromium. Native commands keep Playwright semantics: `open` restarts, `goto` navigates. **Must pin every later command to a binding's cwd and executable**; once the cwd is removed, to its workspace, else the neutral directory, refusing a close the registry scopes to another removed workspace holding it, since a Playwright session lives in its CLI project scope; `--session` uses the caller's own scope, GUI Connect and a swap without one the neutral directory's.
 
-**Must connect with the validated installation's own Playwright client**, accepting only a unique registry entry matching session, workspace and library, with a local pipe endpoint and Chromium engine. **Never load modules from the registry's library path.** `attach` relaunches at the page only when the registry lists no browser for the session. **Must apply a host-reported headedness before the new stream**, so sync never sizes a headed window. Native CLI tabs and the pane share the selected tab.
+**Must connect with the validated installation's own Playwright client**, accepting only a unique registry entry matching session, workspace and library, with a local pipe endpoint and Chromium engine. **Never load modules from the registry's library path.** `attach` relaunches at the page only when the registry lists no browser for the session. **Must apply a host-reported headedness before the new stream**, so sync never sizes a headed window. Native CLI tabs and the pane share the selected tab. **Must name a tab by a key its page keeps for life (`pageKey`), translated to the CLI's index when an operation runs**, since an index shifts when an earlier tab closes (rationale); a pane's own select or new tab is the selection at once, never waiting on the CLI's.
 
 **Must kill every CLI call a launch waits on at its deadline, and bound every other but `open`**, whose end could take its browser down. A viewer disconnect leaves the CLI browser alive; a browser that disconnects on its own is reported gone to its viewers.
 
@@ -377,6 +390,12 @@ Source of truth: `lib/src/lib/platform/iframe-proxy-types.ts`, `embedderOrigins`
 A moved iframe Surface remounts at its saved URL after consent: `docs/specs/layout.md` → Moving Surfaces between Workspaces.
 
 ## Future
+
+**Scope: browser-tabs** — the rest of [Tabs](#tabs), staged:
+
+1. Persistence: params carry the ordered tab URLs and active index (`url` stays the active tab's), and every relaunch — restore, pop-out, pop-in, provider swap — reopens the non-blank tabs; a headed window reports its pages as tabs. The multi-tab confirm stays only for a swap to `iframe`; a Door shows the tab count.
+2. Webview tabs: a pane webview per tab, ids derived from the Surface id, only the active one placed, each created when first selected. A page's new-window request becomes an active tab after the existing ask. The native host reports the tab chords, never delivering them to the page; standalone macOS routes the Window menu's ⌘W to a tab while a browser pane holds the keyboard (`docs/specs/standalone.md`). Swaps carry every tab.
+3. Reopen a closed tab through the Reopen record (`docs/specs/reopen.md`) into its live pane; dropped if it fights the record model.
 
 **Scope: dor-browser-next** — unordered, plus [Daemon-owned crisp captures](#daemon-owned-crisp-captures):
 

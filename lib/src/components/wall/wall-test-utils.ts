@@ -227,6 +227,7 @@ export function registerStubScreen(
     hostCapable?: boolean;
     renderModes?: readonly RenderMode[];
     viewportSetting?: () => import('dor-lib-common/browser-viewports').BrowserViewportSetting;
+    tabs?: import('./browser-tabs').BrowserTabs;
   } = {},
 ): ScreenRegistration {
   return registerAgentBrowserScreen(id, {
@@ -242,6 +243,7 @@ export function registerStubScreen(
     hostCapable: init.hostCapable ?? true,
     renderModes: init.renderModes ?? ['agent-browser-screencast', 'agent-browser-popout', 'playwright-screencast', 'playwright-popout', 'iframe'],
     viewportSetting: init.viewportSetting,
+    tabs: init.tabs,
   });
 }
 
