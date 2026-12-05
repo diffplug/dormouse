@@ -237,7 +237,7 @@ it('does not persist an encrypted identity when the laptop denies pairing', asyn
   } finally { harness.client.close(); harness.burrow.stop(); }
 });
 
-it('pairs, reconnects after fresh module load, and decrypts worker push with the encrypted record', async () => {
+it('pairs, reconnects after fresh module load, and decrypts worker push with an encrypted static and native subkeys', async () => {
   breakNativeStorage();
   await requirePocketKeyStorage();
   const store = indexedDbKnownBurrowStore();

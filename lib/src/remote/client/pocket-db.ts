@@ -13,7 +13,7 @@ import { constantTimeEqual, toBase64Url, type NoiseKeyPair } from 'remote-lib-co
 import {
   generatePocketKeyPair, importPocketPairingKeys, loadPocketPairingKey, loadPocketPrivateKey,
   storePocketPairingKey, storePocketPrivateKey,
-  type PocketKeyStorageMode, type PocketPairingKeys, type StoredPocketPrivateKey,
+  type PocketPairingKeys, type StoredPocketPrivateKey,
 } from './pocket-private-key';
 
 export const POCKET_DB_NAME = 'dormouse-pocket';
@@ -90,7 +90,7 @@ export const POCKET_KEY_STORAGE = [
   { name: 'native', clientStatic: 'native', subkeys: 'native' },
   { name: 'encrypted-static', clientStatic: 'encrypted', subkeys: 'native' },
   { name: 'encrypted', clientStatic: 'encrypted', subkeys: 'encrypted' },
-] as const satisfies readonly { name: string; clientStatic: PocketKeyStorageMode; subkeys: PocketKeyStorageMode }[];
+] as const;
 export type PocketKeyStorage = (typeof POCKET_KEY_STORAGE)[number];
 
 /**
