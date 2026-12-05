@@ -32,7 +32,7 @@ export default defineConfig(({ command }) => ({
     host: host || false,
     port,
     strictPort: true,
-    hmr: host ? { protocol: "ws", host, port: 1421 } : undefined,
+    ws: host ? { protocol: "ws", host, port: 1421 } : undefined,
     // The Tauri CLI rebuilds the Rust side itself. Watching `target/` also
     // crashes on Windows, where a build script Cargo is still writing is
     // locked and `fs.watch` throws EBUSY.
