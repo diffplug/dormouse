@@ -9,7 +9,8 @@
  * enforces.
  *
  * Why this exists: the properties the trust boundary rests on are *absences* —
- * one Noise suite and no way to select another, no JavaScript curve, no
+ * no Noise suite but the three the IK sunset narrows and no way to select one
+ * but the Client's single site and each responder's own list, no JavaScript curve, no
  * plaintext relay route, no legacy frame discriminant left to answer, no
  * Relay-side or Hosted-side view of protocol-v1 or of the direct path's
  * signaling, no ICE server but Cloudflare's STUN and no TURN at all, no
@@ -22,7 +23,7 @@
  * Local-networks session would read. An
  * absence is exactly what a
  * reviewer stops noticing: nothing in a
- * diff says "a second cipher suite is now reachable", and the nightly audit is
+ * diff says "a fourth cipher suite is now reachable", and the nightly audit is
  * thorough but probabilistic. This makes the cheap half deterministic, so
  * re-introducing any of them fails a build.
  *
