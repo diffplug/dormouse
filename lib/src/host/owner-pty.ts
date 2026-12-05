@@ -73,7 +73,7 @@ export interface OwnerPtyStream extends ProcessedPtyStream {
  * the renderer (`docs/specs/terminal-escapes.md` → "Parsing location").
  */
 export function createOwnerPtyStream(id: string, options: OwnerPtyStreamOptions): OwnerPtyStream {
-  const gate = new ToolRunGate(events => options.onToolEvents(events));
+  const gate = new ToolRunGate(event => options.onToolEvents([event]));
   let chrome = false;
   const stream = createProcessedPtyStream({
     colorProvider: options.colorProvider,

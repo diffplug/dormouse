@@ -11,7 +11,6 @@ import type { SpawnPtyOptions } from '../../lib/platform/types';
 import { disposeSession, getOrCreateTerminal } from '../../lib/terminal-registry';
 import { registry } from '../../lib/terminal-store';
 import { applyTerminalSemanticEvents, getTerminalPaneState, subscribeToTerminalPaneState } from '../../lib/terminal-state-store';
-import { parseToolMessage } from '@dor-tools/api/protocol';
 import { getToolAnnounce, recordToolAnnounce, resetToolAnnounces } from '../../lib/tool-announce-store';
 import { recordToolDirty, resetToolDirty } from '../../lib/tool-dirty-store';
 import { applyLiveToolEvents, recordToolEvents, type ToolEvent } from '../../lib/tool-events';
@@ -30,7 +29,8 @@ vi.mock('./agent-browser-surface-controller', () => ({ closeBrowserSurface: vi.f
 
 const ID = 'tool';
 const COMMAND = 'viewer --serve';
-const PAYLOAD = '{"v":1,"state":{"expanded":["src"]}}';
+/** What the gate forwards for a `dehydrate` whose state is `{ expanded: ['src'] }`. */
+const PAYLOAD: Dehydrate = { state: '{"expanded":["src"]}' };
 
 let fake: FakePtyAdapter;
 let writes: string[];
@@ -58,14 +58,9 @@ function servingTool(params: Record<string, unknown> = {}) {
   return lath;
 }
 
-/** A `dehydrate` message (`json`, without its run and verb) as the PTY owner forwards it. */
-const dehydrateEvent = (json: string): ToolEvent => {
-  const message = parseToolMessage({ ...JSON.parse(json), run: 'r', verb: 'dehydrate' });
-  if (message?.verb !== 'dehydrate') throw new Error(`not a dehydrate: ${json}`);
-  return { kind: 'toolDehydrate', dehydrate: message.dehydrate };
-};
-function dehydrate(json: string): void {
-  applyLiveToolEvents(ID, [dehydrateEvent(json)]);
+type Dehydrate = Extract<ToolEvent, { kind: 'toolDehydrate' }>['dehydrate'];
+function dehydrate(payload: Dehydrate): void {
+  applyLiveToolEvents(ID, [{ kind: 'toolDehydrate', dehydrate: payload }]);
 }
 
 async function finishStop(): Promise<void> {
@@ -157,7 +152,7 @@ describe('stopTool', () => {
   it('interrupts, keeps the payload emitted on the way out, then kills the PTY', async () => {
     const lath = servingTool();
     // Emitted before the stop: not the run's word on how to restore it.
-    dehydrate('{"v":1,"state":"early"}');
+    dehydrate({ state: '"early"' });
     const silenced = vi.spyOn(fake, 'alertSilenceRun');
     const stopped = stopTool(lath, ID);
     // Before the interrupt: the stop's own exit is no news, never a ring or a push.
@@ -203,7 +198,7 @@ describe('stopTool', () => {
     const stopped = stopTool(lath, ID);
     dehydrate(PAYLOAD);
     // The last one counts: a later word that it kept nothing replaces the state.
-    dehydrate('{"v":1}');
+    dehydrate({});
     expect(hasToolDehydrate(ID)).toBe(true);
     applyTerminalSemanticEvents(ID, [{ type: 'commandFinish', exitCode: 130 }]);
     await vi.advanceTimersByTimeAsync(200);
@@ -227,7 +222,7 @@ describe('stopTool', () => {
   it('never reconstructs a payload from replay', async () => {
     const lath = servingTool();
     const stopped = stopTool(lath, ID);
-    recordToolEvents(ID, [dehydrateEvent(PAYLOAD)]);
+    recordToolEvents(ID, [{ kind: 'toolDehydrate', dehydrate: PAYLOAD }]);
     await finishStop();
     await stopped;
     expect(takeToolReap(ID)?.state).toBeNull();
@@ -265,7 +260,7 @@ describe('stopTool', () => {
 });
 
 describe('rehydrateTool', () => {
-  async function reaped(params: Record<string, unknown> = {}, payload: string | null = PAYLOAD) {
+  async function reaped(params: Record<string, unknown> = {}, payload: Dehydrate | null = PAYLOAD) {
     const lath = servingTool(params);
     const stopped = stopTool(lath, ID);
     if (payload) dehydrate(payload);

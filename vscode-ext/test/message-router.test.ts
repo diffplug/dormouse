@@ -102,6 +102,7 @@ vi.mock('../src/pty-manager', async (importOriginal) => ({
     ptys.spawned.set(id, options);
   },
   getBufferedPtys: () => new Map(ptys.buffered),
+  getPtyStatus: (id: string) => ptys.buffered.get(id),
   getScrollback: (id: string) => ptys.scrollback.get(id) ?? null,
   ptyIds: () => ptys.buffered.keys(),
   sendInput: ptys.sendInput,
@@ -301,6 +302,23 @@ it('answers a Tool message itself, acting only on the running command\'s', async
     expect(owner.posted.flatMap(message => message.type === 'terminal:toolEvents' ? message.events : [])
       .flatMap(event => event.kind === 'toolOpen' ? [event.open.path] : [])).toEqual(['/sent']);
     expect(owner.posted.some(message => message.type === 'dor:controlRequest')).toBe(false);
+  } finally {
+    attached.dispose();
+  }
+});
+
+it('holds a Tool message for a live PTY that has printed nothing yet, as for any run not yet started', async () => {
+  const owner = fakeWebview();
+  const attached = router.attachRouter(owner.channel, {});
+  try {
+    ptys.controlResponses = [];
+    owner.send({ type: 'dormouse:init' });
+    owner.send({ type: 'pty:spawn', id: 'tool-quiet', options: { cwd: '/repo' } });
+    ptys.controlRequest!({ requestId: 'dor-q', surfaceId: 'tool-quiet', method: 'tool.message', params: { ...openMessage({ path: '/early' }), run: 'tool' } });
+    await Promise.resolve();
+    expect(ptys.controlResponses).toEqual([]);
+    ptys.callbacks!.onData('tool-quiet', '\x1b]633;C\x07');
+    await vi.waitFor(() => expect(ptys.controlResponses).toEqual([{ requestId: 'dor-q', ok: true }]));
   } finally {
     attached.dispose();
   }

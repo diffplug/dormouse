@@ -1196,7 +1196,7 @@ export function useDorControl({
     if (detail.method === SURFACE_CONTROL_METHODS.tool) {
       const documentLink = params.link !== undefined || params.history !== undefined;
       // What a `dor` caller passed is the caller's own. A page, a Tool's
-      // output, or a terminal link chose the others' file, and their directory
+      // message, or a terminal link chose the others' file, and their directory
       // is the one a shell reports or the file's own.
       const linked = documentLink || detail.toolOpen === true || detail.terminalLink === true;
       const sourceId = detail.surfaceId;

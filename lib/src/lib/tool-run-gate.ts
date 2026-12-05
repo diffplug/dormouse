@@ -9,6 +9,8 @@ export const TOOL_RUN_START_WAIT_MS = 5_000;
 const WAITING_LIMIT = 32;
 
 export type ToolMessageAnswer = { ok: true } | { ok: false; error: string };
+/** Every host's answer to a message naming a Session with no live PTY. */
+export const NO_SUCH_TERMINAL: ToolMessageAnswer = { ok: false, error: 'no such terminal' };
 
 type Waiting = { message: ToolMessage; answer(result: ToolMessageAnswer): void; timer: ReturnType<typeof setTimeout> };
 
@@ -31,7 +33,7 @@ export class ToolRunGate {
   #state: ToolEvent | null = null;
   #saveEndpoint: ToolSaveEndpoint | null = null;
 
-  constructor(private readonly emit: (events: ToolEvent[]) => void) {}
+  constructor(private readonly emit: (event: ToolEvent) => void) {}
 
   /** The save endpoint the running run announced, while it runs. */
   get saveEndpoint(): ToolSaveEndpoint | null { return this.#running ? this.#saveEndpoint : null; }
@@ -56,8 +58,9 @@ export class ToolRunGate {
   message(params: unknown): Promise<ToolMessageAnswer> {
     const message = parseToolMessage(params);
     if (!message) return Promise.resolve({ ok: false, error: 'invalid Tool message' });
-    const judged = this.#judge(message);
-    if (judged !== 'wait') return Promise.resolve(judged);
+    // Before its start: ConPTY can deliver the shell's start after the Tool's first message.
+    const unstarted = !this.#running && this.#bound !== message.run && !this.#retired.has(message.run);
+    if (!unstarted) return Promise.resolve(this.#judge(message));
     return new Promise((answer) => {
       if (this.#waiting.length >= WAITING_LIMIT) this.#refuseWaiting(this.#waiting.shift()!);
       const waiting: Waiting = { message, answer, timer: setTimeout(() => {
@@ -73,7 +76,7 @@ export class ToolRunGate {
     waiting.answer({ ok: false, error: 'no Tool run started' });
   }
 
-  #judge(message: ToolMessage): ToolMessageAnswer | 'wait' {
+  #judge(message: ToolMessage): ToolMessageAnswer {
     const { run } = message;
     if (this.#retired.has(run)) return { ok: false, error: 'that Tool run has ended' };
     if (this.#running && this.#bound === null) this.#bound = run;
@@ -84,8 +87,7 @@ export class ToolRunGate {
       this.#act(message);
       return { ok: true };
     }
-    // Before its start: ConPTY can deliver the shell's start after the Tool's first message.
-    return this.#running ? { ok: false, error: 'not this terminal\'s Tool run' } : 'wait';
+    return { ok: false, error: 'not this terminal\'s Tool run' };
   }
 
   #start(): void {
@@ -93,11 +95,10 @@ export class ToolRunGate {
     this.#bound = null;
     this.#running = true;
     this.#announce = this.#state = this.#saveEndpoint = null;
-    this.emit([{ kind: 'toolRunStart' }]);
+    this.emit({ kind: 'toolRunStart' });
     for (const waiting of this.#waiting.splice(0)) {
       clearTimeout(waiting.timer);
-      const judged = this.#judge(waiting.message);
-      waiting.answer(judged === 'wait' ? { ok: false, error: 'no Tool run started' } : judged);
+      waiting.answer(this.#judge(waiting.message));
     }
   }
 
@@ -118,6 +119,6 @@ export class ToolRunGate {
         event = { kind: 'toolDehydrate', dehydrate: message.dehydrate };
         break;
     }
-    this.emit([event]);
+    this.emit(event);
   }
 }

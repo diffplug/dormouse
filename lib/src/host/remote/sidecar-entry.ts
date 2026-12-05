@@ -21,7 +21,7 @@ import { createManagedVoiceHost, fileManagedVoiceStore } from '../managed-voice-
 import type { ToolSaveEndpoint } from '../../lib/tool-save-endpoint';
 export { TOOL_MESSAGE_METHOD } from '@dor-tools/api/protocol';
 import type { ToolEvent } from '../../lib/tool-events';
-import type { ToolMessageAnswer } from '../../lib/tool-run-gate';
+import { NO_SUCH_TERMINAL, type ToolMessageAnswer } from '../../lib/tool-run-gate';
 import { alertedPty, createOwnerPtyStream, type OwnerPtyStream } from '../owner-pty';
 import { issueHostToken, type ProgramResume } from '../program-resume';
 import { createPtyFlowControl, type PtyFlowControl } from '../pty-flow-host';
@@ -406,7 +406,7 @@ export function createSidecarSurfaceBridge(
     getSaveEndpoint: id => streams.get(id)?.parsed.getSaveEndpoint() ?? null,
 
     toolMessage(id, params) {
-      if (id === undefined || !options.mgr.hasPty(id)) return Promise.resolve({ ok: false, error: 'no such terminal' });
+      if (id === undefined || !options.mgr.hasPty(id)) return Promise.resolve(NO_SUCH_TERMINAL);
       return ownerStream(id).parsed.toolMessage(params);
     },
 

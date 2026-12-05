@@ -13,7 +13,7 @@ import { createOwnerPtyStream, type OwnerPtyStream } from '../../host/owner-pty'
 import { applyTerminalSemanticEvents } from '../terminal-state-store';
 import { themeColorProvider } from '../terminal-theme';
 import { applyLiveToolEvents } from '../tool-events';
-import type { ToolMessageAnswer } from '../tool-run-gate';
+import { NO_SUCH_TERMINAL, type ToolMessageAnswer } from '../tool-run-gate';
 import { offerProgramCopy } from '../mouse-selection';
 import { PtyDataDispatch } from '../pty-flow';
 
@@ -494,7 +494,7 @@ export class FakePtyAdapter implements PlatformAdapter {
   /** A Tool channel message from a virtual process in Session `id`, as a
    *  host's control server hands its owner one (`OwnerPtyStream.toolMessage`). */
   toolMessage(id: string, params: unknown): Promise<ToolMessageAnswer> {
-    if (!this.terminals.has(id)) return Promise.resolve({ ok: false, error: 'no such terminal' });
+    if (!this.terminals.has(id)) return Promise.resolve(NO_SUCH_TERMINAL);
     return this.ownerStream(id).toolMessage(params);
   }
 

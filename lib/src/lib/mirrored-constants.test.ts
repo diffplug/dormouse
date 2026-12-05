@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { CHANNEL_CLIENT_PROOF, CHANNEL_SERVER_PROOF, TOOL_MESSAGE_METHOD } from '@dor-tools/api/protocol';
+import { CHANNEL_CLIENT_PROOF, CHANNEL_SERVER_PROOF, TOOL_HOST_ENV, TOOL_MESSAGE_METHOD } from '@dor-tools/api/protocol';
 import { TOOL_CONTROL_METHODS } from '../../../dor/src/protocol';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve, win32 } from 'node:path';
@@ -57,6 +57,18 @@ describe('program resume token mirrors', () => {
   it('matches the PTY core copy in standalone/sidecar/pty-core.js', () => {
     const file = 'standalone/sidecar/pty-core.js';
     expect(extract(readRepoFile(file), file, /^const RESUME_TOKEN_RE = \/(.+)\/;$/m)).toBe(RESUME_TOKEN_RE.source);
+  });
+});
+
+// docs/specs/dor-cli.md names the Tool channel's environment; the PTY core, plain
+// CJS with no build against the api, sets each name and strips an inherited one.
+describe('Tool channel environment mirrors', () => {
+  it('names every variable the api names, in standalone/sidecar/pty-core.js', () => {
+    const src = readRepoFile('standalone/sidecar/pty-core.js');
+    for (const name of Object.values(TOOL_HOST_ENV)) {
+      expect(src, name).toContain(`childEnv.${name} = `);
+      expect(src.match(/^const FOREIGN_TERMINAL_ENV = [\s\S]*?^\]\.join/m)?.[0], name).toContain(`'${name}'`);
+    }
   });
 });
 

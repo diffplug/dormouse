@@ -9,7 +9,7 @@ const PROMPT = '\x1b]633;A\x07';
 
 function gate() {
   const emitted: ToolEvent[] = [];
-  const gate = new ToolRunGate(events => emitted.push(...events));
+  const gate = new ToolRunGate(event => emitted.push(event));
   const parser = new TerminalProtocolParser();
   return {
     gate,
@@ -111,7 +111,7 @@ describe('ToolRunGate', () => {
   });
 });
 
-it('leaves OSC 367 to xterm.js: the parser no longer claims it', () => {
+it('passes OSC 367 through to xterm.js', () => {
   const parsed = new TerminalProtocolParser().process('a\x1b]367;serve;{"v":1,"port":1}\x07b');
   expect(parsed.events).toEqual([]);
   expect(parsed.visibleData).toBe('a\x1b]367;serve;{"v":1,"port":1}\x07b');

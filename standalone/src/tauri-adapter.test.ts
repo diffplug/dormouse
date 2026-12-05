@@ -378,7 +378,7 @@ describe("TauriAdapter terminal stream", () => {
     };
   }
 
-  it("applies the semantic and Tool events the sidecar derived, and no report", async () => {
+  it("applies the semantic and Tool events the sidecar derived", async () => {
     const { adapter, deliver, invoke } = await listening();
     const alerts: AlertStateDetail[] = [];
     adapter.onAlertState((detail) => void alerts.push(detail));
@@ -399,13 +399,6 @@ describe("TauriAdapter terminal stream", () => {
             updatedAt: 1,
           },
         },
-      ],
-    });
-    // A report reaching this window is inert: the sidecar's manager judged it.
-    deliver("terminal:toolEvents", {
-      id: "sem-pty",
-      events: [
-        { kind: "notification", notification: { source: "OSC 9", title: null, body: "done" } },
       ],
     });
 

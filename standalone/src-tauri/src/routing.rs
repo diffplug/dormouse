@@ -38,7 +38,7 @@ pub enum Route<'a> {
     Broadcast,
     /// Nothing is delivered: the id is mid-transfer and what this carries is
     /// already in the replay the new owner is about to receive (its bytes, or
-    /// the semantic and Tool events the owner re-derives from them), or no
+    /// the semantic events re-derived from them, or the Tool reports it carries), or no
     /// window owns it at all and every window would otherwise take state for a
     /// pane none of them shows.
     Drop,
@@ -112,9 +112,9 @@ pub fn route<'a>(event: &str, data: &'a JsonValue, view: &RouteView<'a>) -> Rout
         // `marked` line passes, the source keeps consuming: it serializes what
         // it holds at that line, and the target replays only what follows.
         // After it, dropped until the replay: the replay is the raw bytes, OSCs
-        // included, and the window receiving it re-derives the semantic and
-        // Tool events from them — a held copy would apply on top of what the
-        // replay rebuilt, and `commandStart` is not idempotent.
+        // included, from which the window receiving it re-derives the semantic
+        // events, plus the owner's Tool reports — a held copy would apply on
+        // top of what the replay rebuilt, and `commandStart` is not idempotent.
         "pty:data"
         | "terminal:semanticEvents"
         | "terminal:toolEvents"
@@ -792,8 +792,8 @@ mod tests {
         assert_eq!(route("pty:exit", &json!({"id":"a"}), &marking_view), Route::EmitTo("main"));
         // Its alert state goes with its output: the source is still showing it.
         assert_eq!(route("alert:state", &json!({"id":"a"}), &marking_view), Route::EmitTo("main"));
-        // A chunk's semantic and Tool events are re-derived from the replay by
-        // whoever receives it: dropped with the chunk.
+        // A chunk's semantic events are re-derived from the replay, and its Tool
+        // events are in the replay's reports: dropped with the chunk.
         assert_eq!(
             route("terminal:semanticEvents", &json!({"id":"a"}), &suppressed),
             Route::Drop

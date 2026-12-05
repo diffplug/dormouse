@@ -43,7 +43,7 @@ export function toolImproveFacts(surfaceId: string, params: unknown): ToolImprov
 }
 
 /** The launch's identity params (`ToolIdentityParams`), only where a `dor`
- *  caller launched it: elsewhere a page or a Tool's output chose them. */
+ *  caller launched it: elsewhere a page or a Tool's message chose them. */
 function launchFacts(params: Record<string, unknown>): ToolLaunchFacts | undefined {
   const launch = readToolLaunch(params.toolLaunch);
   return launch && {

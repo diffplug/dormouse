@@ -9,6 +9,7 @@ import {
   type TerminalColors,
 } from '../../lib/src/lib/terminal-protocol';
 import type { ToolEvent } from '../../lib/src/lib/tool-events';
+import { NO_SUCH_TERMINAL } from '../../lib/src/lib/tool-run-gate';
 import { TOOL_MESSAGE_METHOD } from '@dor-tools/api/protocol';
 import type { ProcessedPtyChunk } from '../../lib/src/lib/processed-pty-stream';
 import { normalizeExternalUri } from '../../lib/src/lib/external-links';
@@ -288,8 +289,9 @@ ptyManager.onDorControlRequest((request) => {
   // A Tool's message is judged here, by the PTY's owner, never forwarded to a
   // webview (docs/specs/dor-tool.md -> Tool channel).
   if (request.method === TOOL_MESSAGE_METHOD) {
-    const stream = request.surfaceId === undefined ? undefined : ownerPtyStreams.get(request.surfaceId);
-    void (stream ? stream.toolMessage(request.params) : Promise.resolve({ ok: false as const, error: 'no such terminal' }))
+    const id = request.surfaceId;
+    const stream = id !== undefined && ptyManager.getPtyStatus(id)?.alive === true ? getOwnerPtyStream(id) : undefined;
+    void (stream ? stream.toolMessage(request.params) : Promise.resolve(NO_SUCH_TERMINAL))
       .then((answer) => ptyManager.respondDorControl({ requestId: request.requestId, ...answer }));
     return;
   }

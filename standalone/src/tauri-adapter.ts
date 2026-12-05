@@ -172,8 +172,7 @@ export class TauriAdapter implements PlatformAdapter {
         this.ptyData.deliver({ id, data, textData });
       }),
 
-      // The Tool half of the sidecar's parse; its reports stayed with the
-      // sidecar's AlertManager.
+      // The PTY owner's run starts and the Tool messages its gate took.
       listenToWindow<{ id: string; events: ToolEvent[] }>("terminal:toolEvents", (event) => {
         applyLiveToolEvents(event.payload.id, event.payload.events);
       }),

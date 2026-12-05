@@ -66,7 +66,7 @@ export type ExtensionMessage =
   // so this never doubles the bytes on the wire.
   | { type: 'pty:data'; id: string; data: string; textData?: string }
   | { type: 'pty:exit'; id: string; exitCode: number }
-  // A parse's Tool announcements, state and command-start resets, in stream order.
+  // The PTY owner's run starts and the Tool messages its gate took, in order.
   | { type: 'terminal:toolEvents'; id: string; events: ToolEvent[] }
   | { type: 'terminal:semanticEvents'; id: string; events: TerminalSemanticEvent[] }
   // An OSC 52 write the copy editor may offer; never the clipboard itself.
