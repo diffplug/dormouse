@@ -38,6 +38,8 @@ Three origins (decided 2026-09-30):
 
 ## Production releases
 
+- In the December 2026 restore failure (#2040), migration 030’s added column carried PostgreSQL's internal `pg_attver` attribute option. The 18.6 dump client emitted it as DDL and the 18.6 restore target rejected it. PostgreSQL 18.7 filters the internal option when dumping and accepts it from older dumps.
+
 - Deploy order (2026-09-30): the account's `v2` deleted the `OneTimeRoom` namespace the relay's `v1` replaced, and a deployed migration is a rollback floor. Deploying the account first would have made the deletion permanent before the replacement was known to deploy. The relay's `v3` repeats the shape for the try Worker's `v1` (2026-11-02): the implementer deploys and smokes first, since a binding names a class that must exist, and the relay redirects to a page that must be served.
 - Relay smoke before the account (2026-10-01): a relay deploy can succeed while its custom domain or rendezvous does not serve, and the full smoke runs only after the account deployed, so by then `v2` had already deleted the old room. Smoking the relay right after its deploy keeps the deletion behind a proven replacement.
 - Relay readiness before the account (2026-10-03): the relay connects as `dormouse_relay`, and a grant the role lacks fails only the queries that need it, which the revision, push, and rendezvous checks never run. `/api/ready` runs the session lookup's shape, so a role that cannot log in, or lacks that lookup's grants, stops the release before the voice or account deploys; the rest of the grants are pinned by `hosted/server/tests/runtime-roles.test.ts`, not the release.

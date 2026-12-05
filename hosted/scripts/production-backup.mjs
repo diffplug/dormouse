@@ -10,7 +10,8 @@ import { required, hyperdriveOrigin } from "./preview.mjs";
 // Only the encrypted archive leaves the runner, after decrypt-and-restore succeeds.
 const temporary = await mkdtemp(join(tmpdir(), "hosted-backup-"));
 const container = `hosted-restore-${randomUUID()}`;
-const image = "postgres:18.6-alpine";
+// Keep 18.7 or later: 18.6's pg_dump emits pg_attver and its restore server rejects it (#2040).
+const image = "postgres:18.7-alpine";
 function run(step, command, args, env = process.env) {
   const result = spawnSync(command, args, {
     env,
