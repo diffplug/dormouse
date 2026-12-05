@@ -84,8 +84,9 @@ export type NoiseSuite =
 
 /**
  * The suite an initiator told none sends: the classical one, which every
- * Burrow answers until the sunset. A Client always says which, from what its
- * Burrow said (`createClientHandshake` in `lib/src/remote/client/`).
+ * Burrow answers until the sunset. A Client always says which, from its code's
+ * `v` or whether its record holds pairing subkeys (`createClientHandshake` in
+ * `lib/src/remote/client/`).
  */
 export const NOISE_INITIATOR_SUITE: NoiseSuite = NOISE_IK_PROTOCOL_NAME;
 
