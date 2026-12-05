@@ -2300,9 +2300,9 @@ export function Wall({
       }
     },
     onOpenBrowserPane: (id, url) => {
-      // A new-tab request from the iframe shim or a pane webview → a new
-      // browser pane split next to the source (docs/specs/dor-browser.md →
-      // "Iframe Shim"): a pane webview where the host has them; else an
+      // A new-tab request from the iframe shim → a new browser pane split
+      // next to the source (docs/specs/dor-browser.md → "Iframe Shim"): a
+      // pane webview where the host has them; else an
       // iframe, or, for a page the iframe would refuse, the remembered
       // provider's screencast.
       const reference = buildDorSurfaces().find((s) => s.id === id);

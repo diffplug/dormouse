@@ -20,7 +20,7 @@ Source of truth: `BROWSER_PROVIDERS` and `parseRenderMode` in `dor-lib-common/sr
 ## Canonical Params
 
 - **Must treat `renderMode` as canonical, resolving an absent one to `iframe`, never to a live agent-browser.** Only params may omit it; a live `ScreenSnapshot` always carries one.
-- `url` is the canonical target across render swaps and relaunches. Agent-browser mirrors the newest http(s) active tab URL into it, and the host relaunches at nothing else; iframe persists only navigations Dormouse chrome initiated; webview: `docs/specs/webview-pane.md` -> "Lifetime".
+- `url` is the canonical target across render swaps and relaunches. Agent-browser mirrors the newest http(s) active tab URL into it, and the host relaunches at nothing else; iframe persists only navigations Dormouse chrome initiated; webview, and its `activeView`: `docs/specs/webview-pane.md` -> "Lifetime".
 - `tabs` and `activeTab` name a tabbed browser's tabs for a relaunch ([Tabs](#tabs)): the http(s) tabs in strip order, and the active one's index among them (a blank active tab's left neighbour). Absent below two such tabs and for a Tool.
 - **Must keep persisted browser params flat** — `browserViewport` stores resolved sizing, `launchFallback` may carry restore params — and derive popped-out presentation from `renderMode`, never a separate flag.
 - **Never carry a stream in params**: the stream a launch, `attach`, or `dor` hands over goes straight to the Surface's controller (rationale).
@@ -62,16 +62,16 @@ Source of truth: `lib/src/components/wall/SurfacePaneHeader.tsx`, `lib/src/compo
 
 ## Tabs
 
-The screencasts are tabbed; `iframe` is single-page (its page's new-tab request: [Iframe Renderer](#iframe-renderer)), as `webview` is until the **browser-tabs** scope. A Tool's page takes no tab chords and offers no new tab by any route (rationale). A minimized browser's Door counts the tabs `tabs` names.
+The screencasts and `webview` are tabbed, `webview` with a pane webview per tab (`docs/specs/webview-pane.md` -> "Lifetime"); `iframe` is single-page (its page's new-tab request: [Iframe Renderer](#iframe-renderer)). A Tool's page takes no tab chords and offers no new tab by any route (rationale). A minimized browser's Door counts the tabs `tabs` names.
 
 - **Must open a new tab blank, active, and shown, its header's URL editor holding the keyboard**; an address entered there navigates that tab, even before the host answered.
 - **Never close the last tab from the pane.** Next and previous wrap; an nth past the last tab does nothing.
 - **Must activate a closed active tab's right neighbour, else its left**, as both CLIs do natively (rationale).
-- **Must claim the tab chords (`docs/specs/shortcuts.md` → "Browser surfaces (passthrough)") in a tabbed pane holding the keyboard**, so none reaches the page.
+- **Must claim the tab chords (`docs/specs/shortcuts.md` → "Browser surfaces (passthrough)") in a tabbed pane holding the keyboard**, so none reaches the page; a pane webview's own page hears them until the **browser-tabs** scope.
 - **Must reopen the tabs params name in every browser a `launch` or `attach` starts** — a restore whose browser is gone, a pop-out, a pop-in, a provider swap — in order with the active one selected, a navigation still pending in its place so no page loads twice, and answer only once they are open; a tab that fails, or the request's deadline, ends the reopen there, and the launch still answers (rationale).
 - **Never reopen tabs in a browser found live**, by an `attach` or a named `launch`: its own tabs then replace those params name (rationale).
 
-Source of truth: `runTabCommand` and `dispatchTabChord` in `lib/src/components/wall/browser-tabs.ts`, `TabStrip` in `lib/src/components/wall/TabStrip.tsx`, `tabActions` in `lib/src/components/wall/agent-browser-surface-controller.ts`, `savedTabsParams` in `lib/src/components/wall/browser-surface.ts`, `openTabs` in `lib/src/host/browser-host.ts`.
+Source of truth: `runTabCommand` and `dispatchTabChord` in `lib/src/components/wall/browser-tabs.ts`, `TabStrip` in `lib/src/components/wall/TabStrip.tsx`, `tabActions` in `lib/src/components/wall/agent-browser-surface-controller.ts`, `WebviewTabs` in `lib/src/components/wall/webview-tabs.ts`, `savedTabsParams` in `lib/src/components/wall/browser-surface.ts`, `openTabs` in `lib/src/host/browser-host.ts`.
 
 ## Browser Context
 
@@ -395,7 +395,7 @@ A moved iframe Surface remounts at its saved URL after consent: `docs/specs/layo
 
 **Scope: browser-tabs** — the rest of [Tabs](#tabs), staged:
 
-1. Webview tabs: a pane webview per tab, ids derived from the Surface id, only the active one placed, each created when first selected, persisted and counted as [Canonical Params](#canonical-params) and [Tabs](#tabs) say. A page's new-window request becomes an active tab after the existing ask. The native host reports the tab chords, never delivering them to the page; standalone macOS routes the Window menu's ⌘W to a tab while a browser pane holds the keyboard (`docs/specs/standalone.md`). Swaps carry every tab.
+1. Native tab chords: the host reports a pane webview's tab chords, never delivering them to its page; standalone macOS routes the Window menu's ⌘W to a tab while a browser pane holds the keyboard (`docs/specs/standalone.md`).
 2. Reopen a closed tab through the Reopen record (`docs/specs/reopen.md`) into its live pane; dropped if it fights the record model.
 
 **Scope: dor-browser-next** — unordered, plus [Daemon-owned crisp captures](#daemon-owned-crisp-captures):

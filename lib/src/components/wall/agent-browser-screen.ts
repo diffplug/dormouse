@@ -110,8 +110,8 @@ export interface ScreenController {
   subscribeChrome(listener: () => void): () => void;
   chrome(): ChromeSnapshot;
   readonly chromeActions: ChromeActions;
-  /** The Surface's tabs, or null for a single-page renderer: `iframe`, and
-   *  `webview` until the browser-tabs scope (docs/specs/dor-browser.md → "Tabs"). */
+  /** The Surface's tabs, or null for the single-page `iframe` renderer
+   *  (docs/specs/dor-browser.md → "Tabs"). */
   readonly tabs: BrowserTabs | null;
   /** Opens the header's URL editor empty, holding the keyboard: the header
    *  sets it while mounted. */
@@ -170,7 +170,7 @@ export function registerAgentBrowserScreen(
     actions: ScreenActions;
     chrome: ChromeSnapshot;
     chromeActions: ChromeActions;
-    /** Absent: a single-page renderer (`iframe`, `webview`). */
+    /** Absent: the single-page `iframe` renderer. */
     tabs?: BrowserTabs;
     hostCapable: boolean;
     /** Absent: no render swap to offer. */

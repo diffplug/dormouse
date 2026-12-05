@@ -19,26 +19,31 @@ A webview pane opens from `dor webview` (`docs/specs/dor-cli.md` -> "Browser Ope
 **Must open a web link in a webview pane by default on a host with them**:
 
 - a confirmed `http(s)` terminal link, beside its Session as its `dor webview`, the dialog offering the system browser instead (`docs/specs/mouse-and-clipboard.md` -> "OSC 8 hyperlinks");
-- every page's new-tab request, a Tool's included;
+- every iframe page's new-tab request, a Tool's included;
 - a listening port, the port row's first action (`docs/specs/dor-browser.md` -> "Pane Context Menu Connect").
 
 Source of truth: `webviewCommand` in `dor/src/commands/iframe.ts`; `pageOf` in `lib/src/remote/burrow/embedded-pages.ts`; `PendingLinkDialog` in `lib/src/components/ExternalLinkModalHost.tsx`; `onOpenBrowserPane` and `openContextPort` in `lib/src/components/Wall.tsx`.
 
 ## Lifetime
 
-**The host keys a pane webview by Surface id; a panel that mounts opens or adopts its Surface's view, and one that unmounts only hides it.** A move between Workspaces reloads nothing, and one to another window reparents the view (rationale). **Only `closeBrowserSurface`, the end of its window, a reload of that window's app webview, a first load that fails, its page's process ending, or, on Windows, its page closing itself destroys one** (rationale); on Windows a failed load shows the engine's error page, and only a view that cannot be built is destroyed.
+Each tab (`docs/specs/dor-browser.md` -> "Tabs") has its own pane webview, which the host keys by an opaque view id: the Surface id for the first, `<surfaceId>#<n>` after, `n` never reused while the Surface's tabs live.
 
-`url` in params is every top-level `http(s)` URL the host reports. A restart is a cold load there; the profile's cookies and storage survive it.
+- **Must keep a Surface's tabs past its panel**: a mounting panel opens or adopts its active tab's view, an unmounting one only hides it.
+- **Must create a tab's view only when the tab is first shown.**
+- A move between Workspaces reloads nothing; one to another window reparents the active tab's view, which params name as `activeView` unless it is the Surface id, and closes the others, each reloading once selected (rationale).
+- **Only closing its tab, `closeBrowserSurface`, the end of its window, a reload of that window's app webview, a first load that fails, its page's process ending, or, on Windows, its page closing itself destroys one** (rationale); on Windows a failed load shows the engine's error page, and only a view that cannot be built is destroyed. A background tab whose page ended reloads once selected.
 
-Source of truth: `WebviewPanel` in `lib/src/components/wall/WebviewPanel.tsx`; `closeBrowserSurface` in `lib/src/components/wall/agent-browser-surface-controller.ts`; `forget_window` in `standalone/src-tauri/src/pane_webview.rs`.
+`url` in params is the newest top-level `http(s)` URL the host reports for the active tab, and `tabs` each tab's. A restart is a cold load there; the profile's cookies and storage survive it.
+
+Source of truth: `WebviewTabs` in `lib/src/components/wall/webview-tabs.ts`; `WebviewPanel` in `lib/src/components/wall/WebviewPanel.tsx`; `closeBrowserSurface` in `lib/src/components/wall/agent-browser-surface-controller.ts`; `forget_window` in `standalone/src-tauri/src/pane_webview.rs`.
 
 ## Visibility
 
 A pane webview paints above everything the app webview draws, and takes neither transform nor clip.
 
-- **Must show a pane webview only while its pane is in sight** (`docs/specs/dor-browser.md` -> "Resource Policy"); a hidden one keeps its page, which the engine throttles (rationale).
+- **Must show only the active tab's pane webview, and only while its pane is in sight** (`docs/specs/dor-browser.md` -> "Resource Policy"); a hidden one keeps its page, which the engine throttles (rationale).
 - Every modal, menu, and prompt hides them all first, except a page's own dialog and the refused-download notice, which hide their pane's view alone (`docs/specs/security-local.md` -> "Webview panes").
-- A hidden view's placeholder shows a still of its open page, taken only while the view is shown. **Never wait for a still to hide a view.** A new URL or a closed view drops it.
+- A hidden view's placeholder shows a still of the active tab's page, taken only while the view is shown. **Never wait for a still to hide a view.** A new URL or a closed view drops it.
 
 Source of truth: `useOccludePaneWebviews` in `lib/src/lib/pane-webview-occlusion.ts`.
 
@@ -58,13 +63,13 @@ Source of truth: `install` and `on_raw_input` in `standalone/src-tauri/src/pane_
 
 - A page may also frame its own `about:`, `blob:`, and `data:` documents (rationale); its permission requests meet an explicit handler, and its fullscreen never leaves its pane (rationale).
 - The panel says so when the host refuses a page's download, for a page on screen. On Windows the page menu has no "Save as" (`docs/specs/security-local.md` -> "Webview panes").
-- A new-window request takes a press (rationale), opens nothing itself, and counts only from a page on screen: the panel asks while its pane is in sight, then opens the URL in a webview pane beside its own.
-- **Must answer each of a page's alerts, confirms, and prompts exactly once** (rationale). The panel asks one at a time in its pane, from a page on screen; any other, and one pending when its panel unmounts, its header navigates, or its view closes, is answered no, a prompt null. A page's `beforeunload` asks nothing: the page leaves.
+- A new-window request takes a press (rationale), opens nothing itself, and counts only from a page on screen: the panel asks while its pane is in sight, then opens the URL as a new active tab in its own pane.
+- **Must answer each of a page's alerts, confirms, and prompts exactly once** (rationale). The panel asks one at a time in its pane, from a page on screen; any other, and one pending when its panel unmounts, its tab is left, its header navigates, or its view closes, is answered no, a prompt null. A page's `beforeunload` asks nothing: the page leaves.
 - A page reaches a local file only as one the user picks in the system's file picker or drops on it.
 - One persistent profile serves every pane webview.
 - The network policy does not gate a pane webview: it is the user's own connection, as a terminal's is (rationale).
 
-Source of truth: `may_load` and `Dialog` in `standalone/src-tauri/src/pane_webview.rs`; `onOpenBrowserPane` in `lib/src/components/Wall.tsx`.
+Source of truth: `may_load` and `Dialog` in `standalone/src-tauri/src/pane_webview.rs`; `WebviewPanel` in `lib/src/components/wall/WebviewPanel.tsx`.
 
 ## Future
 

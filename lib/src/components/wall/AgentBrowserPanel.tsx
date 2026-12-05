@@ -8,7 +8,7 @@ import { isMacSelectAll } from '../../lib/select-all';
 import type { BrowserViewportSetting } from 'dor-lib-common/browser-viewports';
 import { renderModeHasTabs } from 'dor-lib-common/browser-providers';
 import type { RenderMode } from './agent-browser-screen';
-import { TabStrip } from './TabStrip';
+import { TabStrip, TabSwapConfirm } from './TabStrip';
 import { runTabCommand } from './browser-tabs';
 import { resolveRenderMode } from './browser-surface';
 import { BROWSER_PROVIDER_GUI, surfaceProvider } from './browser-automation';
@@ -159,7 +159,6 @@ export function AgentBrowserPanel({ id, params: rawParams, parked, renderMode: r
   // Crossing to a single-page renderer closes all but the active tab; when
   // others are open the swap is gated behind a typed confirm (overlay below).
   const [pendingRenderSwap, setPendingRenderSwap] = useState<{ mode: RenderMode; viewport?: BrowserViewportSetting } | null>(null);
-  const swapConfirmRef = useRef<HTMLDivElement>(null);
 
   // --- input forwarding (stream-native input_* messages) ---
 
@@ -389,12 +388,6 @@ export function AgentBrowserPanel({ id, params: rawParams, parked, renderMode: r
     };
   }, [controller, id, interactive]);
 
-  // Focus the swap-confirm overlay when it appears so it captures the typed
-  // confirm/cancel keys (the pane's key-forwarder skips in-pane targets).
-  useEffect(() => {
-    if (pendingRenderSwap) swapConfirmRef.current?.focus();
-  }, [pendingRenderSwap]);
-
   // --- placeholder state (derived from the snapshot) ---
 
   // The browser is on its way — a launch, an attach, or a relaunch whose new
@@ -487,29 +480,14 @@ export function AgentBrowserPanel({ id, params: rawParams, parked, renderMode: r
           <div className="px-4 text-center text-sm text-muted">{placeholder}</div>
         ) : null}
         {pendingRenderSwap && (
-          <div
-            ref={swapConfirmRef}
-            tabIndex={-1}
-            className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-terminal-bg/95 px-6 text-center outline-none"
-            onMouseDown={(e) => e.stopPropagation()}
-            onKeyDown={(e) => {
-              e.stopPropagation();
-              if (e.key === 'c' || e.key === 'C') {
-                setPendingRenderSwap(null);
-                swapRenderMode(pendingRenderSwap!.mode, pendingRenderSwap!.viewport);
-              } else if (e.key === 'Escape') {
-                setPendingRenderSwap(null);
-              }
+          <TabSwapConfirm
+            others={Math.max(0, tabs.length - 1)}
+            onContinue={() => {
+              setPendingRenderSwap(null);
+              swapRenderMode(pendingRenderSwap.mode, pendingRenderSwap.viewport);
             }}
-          >
-            <div className="max-w-sm text-sm text-foreground">
-              This view shows one page, so only the active tab is kept.{' '}
-              <span className="font-semibold">{Math.max(0, tabs.length - 1)} other tab{tabs.length - 1 === 1 ? '' : 's'}</span> will be closed.
-            </div>
-            <div className="text-xs text-muted">
-              Press <kbd className="rounded bg-app-bg px-1 py-0.5 font-mono">c</kbd> to continue · <kbd className="rounded bg-app-bg px-1 py-0.5 font-mono">Esc</kbd> to cancel
-            </div>
-          </div>
+            onCancel={() => setPendingRenderSwap(null)}
+          />
         )}
       </div>
     </div>

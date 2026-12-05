@@ -560,6 +560,8 @@ export function createBrowserHost(deps: BrowserHostDeps) {
           }
         }
         const swept = sweepAfter(landed, bound, generation);
+        sweeps.set(id, swept);
+        void swept.then(() => { if (sweeps.get(id) === swept) sweeps.delete(id); });
         if (tabs) await openTabs(bound, tabs, swept, requestDeadline);
         return probe;
       }
@@ -583,6 +585,9 @@ export function createBrowserHost(deps: BrowserHostDeps) {
     }
     throw new Error(opened?.stderr.trim() || why || 'the browser launch timed out');
   }
+
+  // Each browser's sweep still to run: a blank tab opened before it would be closed.
+  const sweeps = new Map<string, Promise<void>>();
 
   /** Once `open` returns, close the blank tabs a launch can leave — only while
    *  a real page is open, so never the sole tab, and only for the browser this
@@ -863,6 +868,11 @@ export function createBrowserHost(deps: BrowserHostDeps) {
           return await writeViewport(bound, r, { onSuccess: () => sync.fixed(bound.id, engagement, fixedSize(r)) });
         }
         default:
+          // A new tab waits out its browser's sweep, which would close it as
+          // blank, while leaving the tab itself time to open.
+          if (r.op === 'tab' && r.action === 'new' && sweeps.has(bound.id)) {
+            await within(sweeps.get(bound.id)!, requestDeadline - Date.now() - CLOSE_TIMEOUT_MS, 'the launch\'s blank-tab sweep').catch(log);
+          }
           return await p.act(b, r);
       }
     } catch (error) {

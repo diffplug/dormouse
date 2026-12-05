@@ -1965,17 +1965,36 @@ describe('Wall on the Lath engine', () => {
     expect(pane.of('close')).toEqual([['close', 'surface:web']]);
   });
 
-  it('opens a pane webview\'s new-window target as a pane webview', async () => {
+  it('opens a pane webview\'s new-window target as a tab in its pane', async () => {
     const pane = installPaneWebview(fake);
     await act(async () => root.render(<Wall restoredLathLayout={webviewLayout('webview')} initialMode="command" />));
     await flush();
 
     act(() => pane.emit({ id: 'surface:web', kind: 'open-window', url: 'https://example.com/popup' }));
-    const open = [...container.querySelectorAll('button')].find((button) => button.textContent === 'Open in new pane')!;
+    const open = [...container.querySelectorAll('button')].find((button) => button.textContent === 'Open in new tab')!;
     await act(async () => { open.click(); });
     await flush();
-    expect(leafIds()).toHaveLength(2);
-    expect(pane.of('open').at(-1)).toEqual(['open', expect.not.stringMatching(/^surface:web$/), 'https://example.com/popup']);
+    expect(leafIds()).toEqual(['surface:web']);
+    expect(pane.of('open').at(-1)).toEqual(['open', 'surface:web#1', 'https://example.com/popup']);
+  });
+
+  it('carries every tab from a provider to the webview and back, opening only the active one\'s view', async () => {
+    const { requests } = hostBrowsers({ launch: async () => ({ ok: true, session: 'ab-relaunch', stream: 4321 }) });
+    const pane = installPaneWebview(fake);
+    await act(async () => root.render(<Wall restoredLathLayout={tabbedLayout} initialMode="command" />));
+    await flush();
+
+    await act(async () => { getAgentBrowserScreenController('surface:ab-pane')?.actions.setRenderMode?.('webview'); });
+    await flush();
+    expect(new Set(pane.of('open').map((call) => call.join()))).toEqual(new Set([['open', 'surface:ab-pane', 'https://b.example/'].join()]));
+    expect(getAgentBrowserScreenController('surface:ab-pane')?.tabs?.snapshot().map((tab) => tab.url))
+      .toEqual(['https://a.example/', 'https://b.example/', 'https://c.example/']);
+
+    await act(async () => { getAgentBrowserScreenController('surface:ab-pane')?.actions.setRenderMode?.('agent-browser-screencast'); });
+    await flush();
+    expect(pane.of('close').map(([, id]) => id)).toEqual(['surface:ab-pane#1', 'surface:ab-pane', 'surface:ab-pane#2']);
+    expect(requests('launch')).toEqual([expect.objectContaining({ tabs: { urls: ['https://a.example/', 'https://b.example/', 'https://c.example/'], active: 1 } })]);
+    expect(await minimizedTabCount()).toBe('3');
   });
 
   /** One control request, its response. */

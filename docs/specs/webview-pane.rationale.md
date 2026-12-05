@@ -16,6 +16,8 @@ Evidence behind [webview-pane.md](webview-pane.md), keyed by its headings. Measu
 
 Removing the view from its window and adding it back kept the page: no reload, form state intact.
 
+**Why a move to another window keeps only the active tab's view.** The host carries out a command only on a view the sending window owns, and a view changes owner only when the new window opens it. A background tab's view left for the target would stay with the source window until selected there, beyond the reach of a kill in the target, and live until the source window closed. Params then name one view, the one adopted at once.
+
 A first load that fails leaves the view with no page at all, and `open` adopts an existing view without navigating it, so Reload would adopt an empty view.
 
 **Why a Windows view is never dropped.** wry's `Drop` for a child view sends its parent the message that removes the app webview's own subclass; after one drop the app webview no longer followed window resizes or took the keyboard on activation. Closing the controller and destroying its container still ended the profile's browser processes.

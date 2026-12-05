@@ -34,6 +34,7 @@ import {
   openAgentBrowserScreenModal,
 } from './agent-browser-screen';
 import { dispatchTabChord, type BrowserTabs } from './browser-tabs';
+import { closeWebviewTabs, forgetAllWebviewTabs } from './webview-tabs';
 import { hasPrimaryModifier } from './keyboard/chords';
 import { hostPathDisplay, tabDisplayTitle } from './browser-url';
 import { parseRenderMode } from 'dor-lib-common/browser-providers';
@@ -1992,7 +1993,7 @@ function closeBrowserSessionFromParams(params: unknown): Promise<void> {
  */
 export function closeBrowserSurface(id: string, params: unknown): Promise<void> {
   // Its panel only hides a pane webview.
-  if (resolveRenderMode(params) === 'webview') getPlatform().paneWebview?.close(id);
+  if (resolveRenderMode(params) === 'webview') closeWebviewTabs(id, params);
   const controller = registry.get(id);
   registry.delete(id);
   const closed = controller?.close();
@@ -2001,10 +2002,12 @@ export function closeBrowserSurface(id: string, params: unknown): Promise<void> 
   return Promise.all(closing).then(() => {});
 }
 
-/** For tests: controllers now outlive panel unmount, so a suite reusing a
- *  surface id must release them between cases — and forget closes a case left
- *  unanswered, which the next case's named launch would wait on. */
+/** For tests: controllers and a webview's tabs outlive panel unmount, so a
+ *  suite reusing a surface id must release them between cases — and forget
+ *  closes a case left unanswered, which the next case's named launch would
+ *  wait on. */
 export function disposeAllAgentBrowserSurfaceControllers(): void {
   for (const id of [...registry.keys()]) disposeAgentBrowserSurfaceController(id);
   closesInFlight.clear();
+  forgetAllWebviewTabs();
 }

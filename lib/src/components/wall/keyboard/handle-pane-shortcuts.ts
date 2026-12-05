@@ -170,9 +170,9 @@ export function handlePaneShortcuts(
   if (tabCommand && sid) {
     e.preventDefault();
     e.stopPropagation();
-    // A Door, or a pane without tabs to run it on (a terminal, iframe,
-    // webview, or a Tool's new tab), consumes it. A new tab's URL editor
-    // takes the keys that follow, in passthrough.
+    // A Door, or a pane without tabs to run it on (a terminal, an iframe,
+    // or a Tool's new tab), consumes it. A new tab's URL editor takes the
+    // keys that follow, in passthrough.
     if (ctx.selectedTypeRef.current === 'pane' && runTabCommand(sid, tabCommand) && tabCommand === 'open') {
       ctx.enterPassthrough(sid);
       acknowledgeSession(sid);

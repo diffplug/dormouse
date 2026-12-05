@@ -428,6 +428,30 @@ describe('createBrowserHost', () => {
     expect(fake.calls.filter((call) => call.startsWith('tab s2'))).toEqual([]);
   });
 
+  it('opens a new tab only once the launch\'s sweep has run, so the sweep never closes it', async () => {
+    const fake = fakeProvider();
+    const host = createBrowserHost({ writeClipboardText: vi.fn(), providers: { 'agent-browser': () => fake.provider } });
+    const s1 = { provider: 'agent-browser', binding: { session: 's1' } } as const;
+    const page = { tabId: 't1', url: 'http://localhost:5173/' };
+    fake.setTabs([page]);
+    const act = fake.provider.act;
+    fake.provider.act = async (b, request) => {
+      const result = await act(b, request);
+      if (request.op === 'tab' && request.action === 'new') fake.setTabs([page, { tabId: 't2', url: 'about:blank' }]);
+      return result;
+    };
+    fake.gate('open s1 http://localhost:5173/');
+    await host.request({ ...s1, op: 'launch', url: 'http://localhost:5173/', headed: false });
+    // ⌘T while the page still loads.
+    const opened = host.request({ ...s1, op: 'tab', action: 'new' });
+    await flush();
+    fake.release('open s1 http://localhost:5173/');
+    expect(await opened).toMatchObject({ ok: true });
+    await flush();
+    expect(fake.calls.filter((call) => call.startsWith('tab'))).toEqual(['tab s1 new blank']);
+    await host.close();
+  });
+
   describe('a launch\'s tabs (docs/specs/dor-browser.md → "Tabs")', () => {
     const [a, b, c] = ['http://a.test/', 'http://b.test/', 'http://c.test/'];
     const tabs = { urls: [a, b, c], active: 1 };

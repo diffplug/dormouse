@@ -18,6 +18,7 @@ import {
   type ScreenRegistration,
 } from './agent-browser-screen';
 import { isToolParams, toolFirstLoadUrl } from './browser-surface';
+import type { BrowserTabs } from './browser-tabs';
 import { withoutRehydrateParam } from '@dor-tools/api/osc';
 import { IFRAME_ALLOW, IFRAME_SANDBOX } from '../../lib/iframe-policy';
 import { connectIframeTheme } from '../../lib/themes/iframe-theme';
@@ -657,7 +658,8 @@ export function IframePanel({ id, title, params, parked, onReady }: PaneProps & 
  * Registers the browser chrome of a renderer no agent drives, on every host:
  * the URL bar and the far-left chip show for each such Surface. It renders at
  * the pane size, so a swap to a screencast follows the pane. Returns the swap
- * to another of `renderModes`, absent with none to offer.
+ * to another of `renderModes`, absent with none to offer. A tabbed renderer
+ * registers its `tabs`, and `gateSwap` may hold a swap until the user agrees.
  */
 export function useUndrivenScreen(
   id: string,
@@ -666,18 +668,26 @@ export function useUndrivenScreen(
   url: string,
   title: string | null,
   chromeActions: ChromeActions,
+  tabs?: BrowserTabs,
+  gateSwap?: (mode: RenderMode, swap: () => void) => void,
 ): ScreenActions['setRenderMode'] {
   const actions = useContext(WallActionsContext);
   const actionsRef = useRef(actions);
   actionsRef.current = actions;
+  const gateSwapRef = useRef(gateSwap);
+  gateSwapRef.current = gateSwap;
   const swapCapable = renderModes.some((mode) => mode !== renderMode);
   const screenActions = useMemo<ScreenActions>(() => ({
     engageSync() {},
     openModal() { openAgentBrowserScreenModal(id); },
     setRenderMode: swapCapable ? (mode, opts) => {
       if (mode === renderMode || !renderModes.includes(mode)) return;
-      if (opts?.viewport) actionsRef.current.onSwapRenderMode(id, mode, opts.viewport);
-      else actionsRef.current.onSwapRenderMode(id, mode);
+      const swap = () => {
+        if (opts?.viewport) actionsRef.current.onSwapRenderMode(id, mode, opts.viewport);
+        else actionsRef.current.onSwapRenderMode(id, mode);
+      };
+      if (gateSwapRef.current) gateSwapRef.current(mode, swap);
+      else swap();
     } : undefined,
   }), [id, renderMode, swapCapable, renderModes]);
   const chrome = useMemo<ChromeSnapshot>(() => ({ url, displayUrl: hostPathDisplay(url), title, key: null }), [url, title]);
@@ -688,13 +698,14 @@ export function useUndrivenScreen(
       actions: screenActions,
       chrome,
       chromeActions,
+      tabs,
       hostCapable: false,
       renderModes,
       viewportSetting: () => ({ mode: 'pane-sync' }),
     });
     registrationRef.current = registration;
     return () => { registration.dispose(); registrationRef.current = null; };
-  }, [id, renderMode, screenActions, chromeActions, renderModes]);
+  }, [id, renderMode, screenActions, chromeActions, tabs, renderModes]);
   useEffect(() => { registrationRef.current?.updateChrome(chrome); }, [chrome]);
   return screenActions.setRenderMode;
 }
@@ -770,12 +781,14 @@ export function ExternalPreviewPrompt({ origin, publicAddress, offer, onAllow, o
   );
 }
 
-export function NewTabPrompt({ url, refusal, remedyLabel, onOpen, onCancel }: {
+export function NewTabPrompt({ url, refusal, remedyLabel, openLabel = 'Open in new pane', onOpen, onCancel }: {
   url: string;
   /** Why an iframe cannot show it, so it opens in `remedyLabel` instead. */
   refusal: string | null;
   /** Absent: no other renderer to recommend. */
   remedyLabel?: string;
+  /** What opening it without a refusal does. */
+  openLabel?: string;
   onOpen: () => void;
   onCancel: () => void;
 }) {
@@ -793,7 +806,7 @@ export function NewTabPrompt({ url, refusal, remedyLabel, onOpen, onCancel }: {
           onClick={(e) => { e.stopPropagation(); onOpen(); }}
           className={modalActionButton({ tone: 'primary' })}
         >
-          {refusal ? `Open in ${remedyLabel}` : 'Open in new pane'}
+          {refusal ? `Open in ${remedyLabel}` : openLabel}
         </button>
         <button
           type="button"

@@ -261,8 +261,9 @@ export type PaneWebviewEvent =
 
 /**
  * The native views a host renders `webview` Surfaces with
- * (`docs/specs/webview-pane.md`), keyed by Surface id. Only `close` and the
- * end of the window destroy one.
+ * (`docs/specs/webview-pane.md`), one per tab, keyed by an opaque view id
+ * derived from the Surface id. Only `close` and the end of the window
+ * destroy one.
  */
 export interface PaneWebviewHost {
   /** Create `id`'s view hidden at `url`, or adopt the one that exists without

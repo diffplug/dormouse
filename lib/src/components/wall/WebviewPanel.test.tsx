@@ -4,7 +4,7 @@
 import { act, StrictMode, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
-import { FakePtyAdapter, setPlatform } from '../../lib/platform';
+import { FakePtyAdapter, IS_MAC, setPlatform } from '../../lib/platform';
 import { focusSession } from '../../lib/terminal-registry';
 import { paneWebviewsOccluded, useOccludePaneWebviews } from '../../lib/pane-webview-occlusion';
 import { isRealBlur } from '../../lib/window-focus';
@@ -13,8 +13,10 @@ import { BrowserPanel } from './BrowserPanel';
 import { browserDisplayModeFromParams } from './browser-surface';
 import { getAgentBrowserScreenController } from './agent-browser-screen';
 import { closeBrowserSurface } from './agent-browser-surface-controller';
+import { runTabCommand } from './browser-tabs';
 import { LayoutFramesContext, PaneWriteContext, PassthroughPaneIdContext, WallActionsContext, WorkspaceActiveContext, type PaneWriteActions, type WallActions } from './wall-context';
 import { installPaneWebview, stubWallActions } from './wall-test-utils';
+import { forgetAllWebviewTabs } from './webview-tabs';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -56,6 +58,7 @@ beforeEach(() => {
 
 afterEach(() => {
   act(() => root.unmount());
+  forgetAllWebviewTabs();
   container.remove();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
@@ -106,6 +109,9 @@ const lastPlace = () => pane.of('place').at(-1);
 const dialogEvent = (dialog: 'alert' | 'confirm' | 'prompt', text?: string) =>
   ({ id: ID, kind: 'dialog' as const, dialog, message: '<b>Sure?</b>', origin: 'example.com', text });
 const prompt = () => container.querySelector('[role="alertdialog"]');
+/** The strip's tabs by label, the active one starred; empty with one tab. */
+const strip = () => [...container.querySelectorAll<HTMLElement>('[data-tab-id]')]
+  .map((tab) => `${tab.querySelector('span')!.textContent}${tab.className.includes('text-foreground') ? '*' : ''}`);
 const key = (target: Element, key: string) => act(() => { target.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true })); });
 
 describe('WebviewPanel', () => {
@@ -202,7 +208,7 @@ describe('WebviewPanel', () => {
     expect(actions.onFrameLeader).toHaveBeenCalledOnce();
   });
 
-  it('asks before opening a new-window target as a new pane, hiding the view while it asks', async () => {
+  it('asks before opening a new-window target as a new active tab, hiding the view while it asks', async () => {
     const onOpenBrowserPane = vi.fn();
     await show({ actions: stubWallActions({ onOpenBrowserPane }) });
     moved();
@@ -212,9 +218,11 @@ describe('WebviewPanel', () => {
     act(() => pane.emit({ id: ID, kind: 'open-window', url: 'https://example.com/popup' }));
     expect(container.textContent).toContain('wants to open a new tab');
     expect(lastPlace()).toEqual(['place', ID, null]);
-    const open = [...container.querySelectorAll('button')].find((button) => button.textContent === 'Open in new pane')!;
-    act(() => open.click());
-    expect(onOpenBrowserPane).toHaveBeenCalledExactlyOnceWith(ID, 'https://example.com/popup');
+    const open = [...container.querySelectorAll('button')].find((button) => button.textContent === 'Open in new tab')!;
+    await act(async () => open.click());
+    expect(onOpenBrowserPane).not.toHaveBeenCalled();
+    expect(strip()).toEqual(['example.com', 'example.com/popup*']);
+    expect(pane.of('open').at(-1)).toEqual(['open', `${ID}#1`, 'https://example.com/popup']);
   });
 
   it('raises a new-window prompt only from a page on screen, and shows it only while its pane is in sight', async () => {
@@ -454,9 +462,10 @@ describe('WebviewPanel', () => {
   it('opens the view where a URL-bar entry names, when it had none', async () => {
     await show({ params: { surfaceType: 'browser', renderMode: 'webview' } });
     expect(container.textContent).toContain('No URL was provided.');
-    getAgentBrowserScreenController(ID)!.chromeActions.navigate(URL);
+    act(() => getAgentBrowserScreenController(ID)!.chromeActions.navigate(URL));
     expect(paneWrite.updateParams).toHaveBeenCalledWith(ID, { url: URL });
     expect(pane.of('navigate')).toEqual([]);
+    expect(pane.of('open')).toEqual([['open', ID, URL]]);
   });
 
   it('takes a URL-bar entry made while the view is still opening once it has opened', async () => {
@@ -474,6 +483,10 @@ describe('WebviewPanel', () => {
     expect(container.textContent).toContain('http:// and https:// pages only');
     expect(pane.of('open')).toEqual([]);
 
+    // A Surface's tabs are made from its params the first time it shows.
+    act(() => root.unmount());
+    forgetAllWebviewTabs();
+    root = createRoot(container);
     vi.mocked(pane.host.open).mockResolvedValue({ ok: false, error: 'no window' });
     await show();
     expect(container.textContent).toContain('Couldn’t open the page — no window.');
@@ -574,6 +587,121 @@ describe('WebviewPanel', () => {
       await show({ extra: <Occluder /> });
       expect(container.textContent).not.toContain('Couldn’t open');
       expect(still()).toBeNull();
+    });
+  });
+
+  describe('tabs', () => {
+    const [A, B, C] = ['https://a.test/', 'https://b.test/', 'https://c.test/'];
+    const tabbed = { surfaceType: 'browser', renderMode: 'webview', url: B, tabs: [A, B, C], activeTab: 1 };
+    const tabsOf = () => getAgentBrowserScreenController(ID)!.tabs!;
+    const views = (verb: string) => pane.of(verb).map(([, id]) => id);
+
+    it('opens only the active tab\'s view, each other one when first selected, and shows only the active one', async () => {
+      await show({ params: tabbed });
+      moved();
+      expect(strip()).toEqual(['a.test', 'b.test*', 'c.test']);
+      expect(new Set(pane.of('open').map((call) => call.join()))).toEqual(new Set([['open', ID, B].join()]));
+      expect(lastPlace()).toEqual(['place', ID, RECT]);
+
+      await act(async () => tabsOf().select(`${ID}#1`));
+      moved();
+      expect(pane.of('open').at(-1)).toEqual(['open', `${ID}#1`, A]);
+      expect(views('place').slice(-2)).toEqual([ID, `${ID}#1`]);
+      expect(pane.of('place').at(-2)).toEqual(['place', ID, null]);
+      expect(lastPlace()).toEqual(['place', `${ID}#1`, RECT]);
+      expect(views('open')).not.toContain(`${ID}#2`);
+
+      // Back to a tab whose view exists adopts it at the page it is on.
+      await act(async () => tabsOf().select(ID));
+      expect(pane.of('open').at(-1)).toEqual(['open', ID, B]);
+    });
+
+    it('keeps every tab, and adopts the active one\'s view, when its panel mounts again', async () => {
+      await show({ params: tabbed });
+      await act(async () => tabsOf().select(`${ID}#2`));
+      act(() => root.unmount());
+      root = createRoot(container);
+      await show({ params: tabbed });
+      expect(strip()).toEqual(['a.test', 'b.test', 'c.test*']);
+      expect(pane.of('open').at(-1)).toEqual(['open', `${ID}#2`, C]);
+    });
+
+    it('registers its tabs on the screen, whose new tab opens blank and active with no view until an address is entered', async () => {
+      await show({ passthrough: ID });
+      moved();
+      expect(tabsOf().chords).toBe(true);
+      await act(async () => runTabCommand(ID, 'open'));
+      expect(strip()).toEqual(['example.com', 'New tab*']);
+      expect(lastPlace()).toEqual(['place', ID, null]);
+      // Nothing to say of a blank page.
+      expect(container.querySelector('[data-tab-strip]')!.nextElementSibling!.textContent).toBe('');
+      expect(views('open')).not.toContain(`${ID}#1`);
+      // A blank tab holds no keyboard, which the header's URL editor takes.
+      expect(pane.of('focus').map(([, id]) => id)).not.toContain(`${ID}#1`);
+
+      await act(async () => getAgentBrowserScreenController(ID)!.chromeActions.navigate(A));
+      expect(pane.of('open').at(-1)).toEqual(['open', `${ID}#1`, A]);
+      expect(paneWrite.updateParams).toHaveBeenLastCalledWith(ID, { url: A, tabs: [URL, A], activeTab: 1, activeView: `${ID}#1` });
+    });
+
+    it('closes a tab and its view from its strip, the right neighbour, else the left, taking over', async () => {
+      await show({ params: tabbed });
+      const closeTab = (label: string) => act(async () => {
+        const tab = [...container.querySelectorAll('[data-tab-id]')].find((candidate) => candidate.textContent?.startsWith(label))!;
+        tab.querySelector<HTMLButtonElement>('[aria-label="Close tab"]')!.click();
+      });
+      await closeTab('b.test');
+      expect(pane.of('close')).toEqual([['close', ID]]);
+      expect(strip()).toEqual(['a.test', 'c.test*']);
+      expect(pane.of('open').at(-1)).toEqual(['open', `${ID}#2`, C]);
+      await closeTab('c.test');
+      expect(strip()).toEqual([]);
+      expect(getAgentBrowserScreenController(ID)!.chrome().url).toBe(A);
+    });
+
+    it('runs a tab chord the app webview hears while its pane is in passthrough', async () => {
+      const chord = (code: string, key: string) => act(async () => {
+        container.querySelector('[tabindex="-1"]')!.dispatchEvent(new KeyboardEvent('keydown', { key, code, bubbles: true, cancelable: true, ...(IS_MAC ? { metaKey: true } : { ctrlKey: true }) }));
+      });
+      await show({ params: tabbed });
+      await chord('KeyT', 't');
+      expect(strip()).toEqual(['a.test', 'b.test*', 'c.test']);
+
+      await show({ params: tabbed, passthrough: ID });
+      await chord('Digit1', '1');
+      expect(strip()).toEqual(['a.test*', 'b.test', 'c.test']);
+      await chord('KeyW', 'w');
+      expect(strip()).toEqual(['b.test*', 'c.test']);
+    });
+
+    it('answers a background tab\'s dialog no and shows its page in the strip', async () => {
+      await show({ params: tabbed });
+      act(() => pane.emit({ id: `${ID}#1`, kind: 'dialog', dialog: 'confirm', message: 'Sure?', origin: 'a.test' }));
+      expect(pane.of('answer')).toEqual([['answer', `${ID}#1`, false, undefined]]);
+      expect(prompt()).toBeNull();
+      act(() => pane.emit({ id: `${ID}#2`, kind: 'page', url: 'https://c.test/next', title: 'Next', canGoBack: true, canGoForward: false, loading: false }));
+      expect(strip()).toEqual(['a.test', 'b.test*', 'Next']);
+      expect(paneWrite.updateParams).toHaveBeenLastCalledWith(ID, { tabs: [A, B, 'https://c.test/next'] });
+    });
+
+    it('asks before a swap to the iframe would close its other tabs, and carries them to a provider without asking', async () => {
+      const onSwapRenderMode = vi.fn();
+      await show({ params: tabbed, actions: stubWallActions({ onSwapRenderMode }) });
+      moved();
+      act(() => getAgentBrowserScreenController(ID)!.actions.setRenderMode?.('iframe'));
+      expect(onSwapRenderMode).not.toHaveBeenCalled();
+      expect(container.textContent).toContain('2 other tabs will be closed');
+      expect(paneWebviewsOccluded()).toBe(true);
+      await act(async () => document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'c', bubbles: true })));
+      expect(onSwapRenderMode).toHaveBeenCalledExactlyOnceWith(ID, 'iframe');
+
+      onSwapRenderMode.mockClear();
+      Object.assign(platform, { browser: vi.fn(), browserProviders: ['agent-browser'] });
+      act(() => root.unmount());
+      root = createRoot(container);
+      await show({ params: tabbed, actions: stubWallActions({ onSwapRenderMode }) });
+      act(() => getAgentBrowserScreenController(ID)!.actions.setRenderMode?.('agent-browser-screencast'));
+      expect(onSwapRenderMode).toHaveBeenCalledExactlyOnceWith(ID, 'agent-browser-screencast');
     });
   });
 
