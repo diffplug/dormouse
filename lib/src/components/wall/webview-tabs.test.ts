@@ -108,7 +108,7 @@ describe('a webview Surface\'s tabs', () => {
   it('answer no to a dialog from a view nobody shows, and hand one to the panel that listens', () => {
     const tabs = acquireWebviewTabs(ID, params());
     const handler = vi.fn();
-    const stop = tabs.listen(`${ID}#2`, handler);
+    const stop = tabs.onViewEvent(`${ID}#2`, handler);
     const dialog = (id: string) => ({ id, kind: 'dialog' as const, dialog: 'confirm' as const, message: 'Sure?', origin: 'a.test' });
     pane.emit(dialog(`${ID}#2`));
     pane.emit(dialog(`${ID}#1`));

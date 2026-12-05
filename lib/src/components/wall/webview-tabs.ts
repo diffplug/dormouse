@@ -106,7 +106,7 @@ export class WebviewTabs implements BrowserTabs {
 
   /** Hear `id`'s events, which the shown tab's panel answers; returns the
    *  unsubscribe. A dialog from a view nobody hears is answered no. */
-  listen(id: string, handler: (event: PaneWebviewEvent) => void): () => void {
+  onViewEvent(id: string, handler: (event: PaneWebviewEvent) => void): () => void {
     this.handlers.set(id, handler);
     return () => { if (this.handlers.get(id) === handler) this.handlers.delete(id); };
   }

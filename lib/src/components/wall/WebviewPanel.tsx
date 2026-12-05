@@ -212,7 +212,7 @@ function WebviewTabView({ surfaceId: id, tab, tabs, parked, chromeRef }: {
   }, [host, viewId, tabs, hasUrl, attempt, settle]);
 
   useEffect(() => {
-    const unsubscribe = tabs.listen(viewId, (event) => {
+    const unsubscribe = tabs.onViewEvent(viewId, (event) => {
       switch (event.kind) {
         case 'page':
           if (statusRef.current.kind === 'open') settle(event);
