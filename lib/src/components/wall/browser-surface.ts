@@ -13,7 +13,7 @@ import type { BrowserBinding, Surface, SurfaceKind, ToolOrigin } from 'dor/comma
 import { isToolKeyScope, readToolOrigin, type ToolKeyScope, type ToolLaunch, type ToolRender } from '../../lib/platform/tool-types';
 import { parseRenderMode, renderModeFor, sessionForKey } from 'dor-lib-common/browser-providers';
 import { isBrowserViewportSetting, type BrowserViewportSetting } from 'dor-lib-common/browser-viewports';
-import { isBrowsableUrl, type BrowserAutomationProvider } from '../../lib/platform/browser-automation';
+import { isBrowsableUrl, type BrowserAutomationProvider, type BrowserTabPages } from '../../lib/platform/browser-automation';
 import { isAllowedBinaryFor } from '../../lib/agent-browser-binary';
 import { getPlatformOrNull } from '../../lib/platform';
 import { withoutRehydrateParam } from '@dor-tools/api/osc';
@@ -351,18 +351,24 @@ export function browserUrlFromParams(params: unknown): string | null {
   return typeof url === 'string' ? url : null;
 }
 
-/** The tabs a browser Surface's relaunch reopens: their pages in strip order
- *  and the active one's index, or null for a page of its own
+/** The tabs a browser Surface's relaunch reopens, as its params name them
+ *  (`tabs`, `activeTab`), or null for a page of its own
  *  (docs/specs/dor-browser.md → "Tabs"). Params come off the persisted
  *  session blob, so anything but two or more http(s) pages is none. */
-export interface BrowserTabsParams {
-  urls: string[];
-  active: number;
-}
-
-export function browserTabsFromParams(params: unknown): BrowserTabsParams | null {
+export function browserTabsFromParams(params: unknown): BrowserTabPages | null {
   const { tabs, activeTab } = (params ?? {}) as { tabs?: unknown; activeTab?: unknown };
   if (!Array.isArray(tabs) || tabs.length < 2 || !tabs.every(isBrowsableUrl)) return null;
   const active = typeof activeTab === 'number' && Number.isInteger(activeTab) && activeTab >= 0 && activeTab < tabs.length ? activeTab : 0;
   return { urls: [...tabs], active };
+}
+
+/** The params that name `tabs` for a relaunch (`browserTabsFromParams`):
+ *  their http(s) pages, never a blank one, and the active one's index among
+ *  them — a blank active tab's left neighbour; none below two such pages, or
+ *  for a Tool, whose page is one document. */
+export function savedTabsParams(tabs: readonly { url: string; active: boolean }[], isTool: boolean): { tabs: string[] | undefined; activeTab: number | undefined } {
+  const urls = tabs.map((tab) => tab.url).filter(isBrowsableUrl);
+  if (isTool || urls.length < 2) return { tabs: undefined, activeTab: undefined };
+  const through = tabs.slice(0, tabs.findIndex((tab) => tab.active) + 1);
+  return { tabs: urls, activeTab: Math.max(0, through.filter((tab) => isBrowsableUrl(tab.url)).length - 1) };
 }

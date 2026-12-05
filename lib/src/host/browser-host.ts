@@ -36,6 +36,7 @@ import {
   type BrowserRequest,
   type BrowserRequestBinding,
   type BrowserResult,
+  type BrowserTabPages,
 } from '../lib/platform/browser-automation';
 import { createBrowserCaptures } from './browser-capture';
 import { neutralBrowserCwdPath } from './browser-neutral-cwd';
@@ -104,6 +105,8 @@ export interface BrowserProvider<B = unknown> {
   /** The session's tabs, and closing one, for the post-launch sweep. */
   listTabs(b: B): Promise<{ tabId: string; url: string }[]>;
   closeTab(b: B, tabId: string): Promise<void>;
+  /** Select the tab at `index` in strip order, for a launch's reopen. */
+  selectTab(b: B, index: number): Promise<void>;
   act(b: B, act: BrowserAct): Promise<BrowserResult>;
   /** Run one of the host's fixed editing scripts in the page. */
   evaluate(b: B, script: string): Promise<unknown>;
@@ -164,6 +167,19 @@ function generateGuiSession(): string {
 }
 
 const TAB_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+// The most tabs a launch reopens, and the longest page one may name.
+const REOPEN_MAX_TABS = 64;
+const REOPEN_MAX_URL = 8192;
+
+/** `value` as the tabs a launch reopens, or none: two or more bounded
+ *  http(s) pages and an index among them. */
+function parseLaunchTabs(value: unknown): { tabs?: BrowserTabPages } {
+  const { urls, active } = (value ?? {}) as { urls?: unknown; active?: unknown };
+  const valid = Array.isArray(urls) && urls.length >= 2 && urls.length <= REOPEN_MAX_TABS
+    && urls.every((url) => isBrowsableUrl(url) && url.length <= REOPEN_MAX_URL)
+    && typeof active === 'number' && Number.isInteger(active) && active >= 0 && active < urls.length;
+  return valid ? { tabs: { urls: [...urls] as string[], active: active as number } } : {};
+}
 
 /** `value` as an optional request id: absent, valid, or `null` when invalid. */
 function optionalRequestId(value: unknown): { requestId?: string } | null {
@@ -219,11 +235,12 @@ function parseOp(r: Record<string, unknown>): BrowserOp | string {
       const id = optionalRequestId(r.requestId);
       if (!id) return 'invalid request id';
       const url = isBrowsableUrl(r.url) ? { url: r.url } : {};
+      const tabs = parseLaunchTabs(r.tabs);
       if (r.initialViewport !== undefined && !isBrowserViewportSetting(r.initialViewport)) return 'invalid initial viewport';
       const initialViewport = r.initialViewport === undefined ? {} : { initialViewport: r.initialViewport };
       return r.op === 'launch'
-        ? { op: 'launch', ...url, headed: r.headed === true, ...initialViewport, ...id }
-        : { op: 'attach', ...url, ...(r.headed === true ? { headed: true } : {}), ...initialViewport, ...id };
+        ? { op: 'launch', ...url, ...tabs, headed: r.headed === true, ...initialViewport, ...id }
+        : { op: 'attach', ...url, ...tabs, ...(r.headed === true ? { headed: true } : {}), ...initialViewport, ...id };
     }
     case 'view': {
       const stream = r.stream;
@@ -467,18 +484,19 @@ export function createBrowserHost(deps: BrowserHostDeps) {
   // The newest launch per identity; a failed launch's late close defers to it.
   const latestLaunch = new Map<string, object>();
 
-  /** Launch `bound`'s browser at `url`, or blank without one: headed or not,
-   *  stopping what runs the session first unless it is `fresh`. Answers once
-   *  the browser is up, never waiting for the page. */
-  function launch(bound: Bound, url: string | undefined, isHeaded: boolean, fresh: boolean, requestDeadline: number, initialViewport?: BrowserViewportSetting): Promise<LiveBrowser> {
-    return settle(bound.id, () => bringUpBrowser(bound, url, isHeaded, fresh, requestDeadline, initialViewport)).then((live) => {
+  /** Launch `bound`'s browser at `url`, or blank without one, or at the first
+   *  of `tabs`: headed or not, stopping what runs the session first unless it
+   *  is `fresh`. Answers once the browser is up, never waiting for the page —
+   *  but with `tabs`, once the rest are open too (`openTabs`). */
+  function launch(bound: Bound, url: string | undefined, tabs: BrowserTabPages | undefined, isHeaded: boolean, fresh: boolean, requestDeadline: number, initialViewport?: BrowserViewportSetting): Promise<LiveBrowser> {
+    return settle(bound.id, () => bringUpBrowser(bound, tabs?.urls[0] ?? url, tabs, isHeaded, fresh, requestDeadline, initialViewport)).then((live) => {
       // The size it came up at is the one a page it shows anew is given.
       if (!isHeaded && initialViewport?.mode === 'fixed') sync.fixed(bound.id, undefined, fixedSize(initialViewport));
       return live;
     });
   }
 
-  async function bringUpBrowser(bound: Bound, url: string | undefined, isHeaded: boolean, fresh: boolean, requestDeadline: number, initialViewport?: BrowserViewportSetting): Promise<LiveBrowser> {
+  async function bringUpBrowser(bound: Bound, url: string | undefined, tabs: BrowserTabPages | undefined, isHeaded: boolean, fresh: boolean, requestDeadline: number, initialViewport?: BrowserViewportSetting): Promise<LiveBrowser> {
     const { p, b, id } = bound;
     if (closed) throw new Error('the browser host is shutting down');
     const closesAtStart = closesArrived.get(id) ?? 0;
@@ -511,6 +529,7 @@ export function createBrowserHost(deps: BrowserHostDeps) {
         why = messageOf(error);
       }
       if (probe && 'stream' in probe) {
+        let landed = opening;
         if (staged && initialViewport?.mode === 'fixed') {
           try {
             if (initialViewport.dpr !== undefined && !agentBrowser) {
@@ -537,9 +556,11 @@ export function createBrowserHost(deps: BrowserHostDeps) {
           if (isBrowsableUrl(url)) {
             const navigating = p.act(b, { op: 'navigate', url });
             void navigating.then((result) => { if (!result.ok) log(`navigating ${id} to ${new URL(url).origin} failed: ${result.error ?? 'no reason given'}`); }, log);
-            sweepAfter(navigating.then(() => {}), bound, generation);
-          } else sweepAfter(opening, bound, generation);
-        } else sweepAfter(opening, bound, generation);
+            landed = navigating.then(() => {});
+          }
+        }
+        const swept = sweepAfter(landed, bound, generation);
+        if (tabs) await openTabs(bound, tabs, swept, requestDeadline);
         return probe;
       }
       if (probe && 'failed' in probe) {
@@ -563,17 +584,12 @@ export function createBrowserHost(deps: BrowserHostDeps) {
     throw new Error(opened?.stderr.trim() || why || 'the browser launch timed out');
   }
 
-  // The post-launch sweep of each browser still running, which a tab
-  // operation waits out, bounded like the rest of the lifecycle: a tab it
-  // opens is blank at first, and Playwright names a tab by its index.
-  const sweeps = new Map<string, Promise<void>>();
-
   /** Once `open` returns, close the blank tabs a launch can leave — only while
    *  a real page is open, so never the sole tab, and only for the browser this
    *  launch brought up. Best-effort: a failure here fails nothing. */
-  function sweepAfter(opening: Promise<void>, { p, b, id }: Bound, generation: number): void {
+  function sweepAfter(opening: Promise<void>, { p, b, id }: Bound, generation: number): Promise<void> {
     const current = () => !closed && generations.get(id) === generation;
-    const sweep: Promise<void> = opening.then(async () => {
+    return opening.then(async () => {
       if (!current()) return;
       const tabs = await p.listTabs(b);
       // The list may have queued behind `open`; a newer launch or a close can
@@ -584,8 +600,29 @@ export function createBrowserHost(deps: BrowserHostDeps) {
         if (!current()) return;
         if (isBlankUrl(tab.url)) await p.closeTab(b, tab.tabId);
       }
-    }).catch(log).finally(() => { if (sweeps.get(id) === sweep) sweeps.delete(id); });
-    sweeps.set(id, sweep);
+    }).catch(log);
+  }
+
+  /** Open the rest of `tabs` beside the first, which the launch came up at,
+   *  in order, then select the active one: after the sweep, so it never
+   *  closes a tab still opening, and before the launch answers, so no
+   *  operation lands in a tab meanwhile. Best-effort within the request's
+   *  deadline: the browser is up, so a tab that fails or runs out of time is
+   *  left out with those after it, the last one opened active, and the
+   *  launch still answers. */
+  async function openTabs({ p, b }: Bound, { urls, active }: BrowserTabPages, swept: Promise<void>, deadline: number): Promise<void> {
+    const left = () => deadline - Date.now();
+    try {
+      await within(swept, left(), 'closing the launch\'s blank tabs');
+      for (const url of urls.slice(1)) {
+        if (closed) return;
+        const opened = await within(p.act(b, { op: 'tab', action: 'new', url }), left(), 'reopening a tab');
+        if (!opened.ok) throw new Error(opened.error ?? 'a tab did not reopen');
+      }
+      if (active < urls.length - 1 && !closed) await within(p.selectTab(b, active), left(), 'selecting the active tab');
+    } catch (error) {
+      log(error);
+    }
   }
 
   /** A named launch into a browser already up in the mode it asks for: the
@@ -606,16 +643,17 @@ export function createBrowserHost(deps: BrowserHostDeps) {
     return { ...found, headed: isHeaded };
   }
 
-  /** The live browser; one that is gone relaunches at `url` when the caller
-   *  names a page — `relaunched`, so the caller has no navigation left to run
-   *  there — and fails otherwise. Serialized with launches, so two panes
-   *  restoring one session relaunch it once. */
-  function attach(bound: Bound, url: string | undefined, isHeaded: boolean, requestDeadline: number, initialViewport?: BrowserViewportSetting): Promise<LiveBrowser & { relaunched?: true }> {
+  /** The live browser, its tabs as they are; one that is gone relaunches at
+   *  `url`, or `tabs`, when the caller names a page — `relaunched`, so the
+   *  caller has no navigation left to run there — and fails otherwise.
+   *  Serialized with launches, so two panes restoring one session relaunch it
+   *  once. */
+  function attach(bound: Bound, url: string | undefined, tabs: BrowserTabPages | undefined, isHeaded: boolean, requestDeadline: number, initialViewport?: BrowserViewportSetting): Promise<LiveBrowser & { relaunched?: true }> {
     return bringUp(bound.id, async () => {
       const found = await bound.p.find(bound.b);
       if ('stream' in found) return found;
       if (!isBrowsableUrl(url)) throw new Error(found.gone);
-      return { ...await launch(bound, url, isHeaded, !found.named, requestDeadline, initialViewport), relaunched: true };
+      return { ...await launch(bound, url, tabs, isHeaded, !found.named, requestDeadline, initialViewport), relaunched: true };
     });
   }
 
@@ -790,11 +828,11 @@ export function createBrowserHost(deps: BrowserHostDeps) {
         case 'launch': {
           const fresh = r.binding.session === undefined;
           const live = await bringUp(bound.id, async () => (fresh ? undefined : await reuse(bound, r.url, r.headed))
-            ?? launch(bound, r.url, r.headed, fresh, requestDeadline, r.initialViewport));
+            ?? launch(bound, r.url, r.tabs, r.headed, fresh, requestDeadline, r.initialViewport));
           return answer({ headed: r.headed, ...live });
         }
         case 'attach': {
-          const { relaunched, ...live } = await attach(bound, r.url, r.headed === true, requestDeadline, r.initialViewport);
+          const { relaunched, ...live } = await attach(bound, r.url, r.tabs, r.headed === true, requestDeadline, r.initialViewport);
           return { ...answer(live), ...(relaunched ? { relaunched } : {}) };
         }
         case 'close':
@@ -824,11 +862,8 @@ export function createBrowserHost(deps: BrowserHostDeps) {
           const engagement = r.endsSync ?? sync.current(bound.id);
           return await writeViewport(bound, r, { onSuccess: () => sync.fixed(bound.id, engagement, fixedSize(r)) });
         }
-        default: {
-          const sweep = r.op === 'tab' ? sweeps.get(bound.id) : undefined;
-          if (sweep) await settleAllWithin([sweep], CLOSE_TIMEOUT_MS, undefined);
+        default:
           return await p.act(b, r);
-        }
       }
     } catch (error) {
       // A resolved environment outlives an unrelated failure, since a close

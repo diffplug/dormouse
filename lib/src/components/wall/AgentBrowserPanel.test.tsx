@@ -314,8 +314,7 @@ describe('AgentBrowserPanel render mode controller', () => {
       ] }));
     });
 
-    expect(updateParameters).toHaveBeenCalledWith({ url: 'https://example.com/docs' });
-    expect(updateParameters).toHaveBeenCalledWith({ tabs: ['https://example.com/', 'https://example.com/docs'], activeTab: 1 });
+    expect(updateParameters).toHaveBeenCalledWith({ url: 'https://example.com/docs', tabs: ['https://example.com/', 'https://example.com/docs'], activeTab: 1 });
   });
 
   it('actively selects a newly opened tab when the stream does not mark it active', async () => {

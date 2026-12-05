@@ -503,6 +503,15 @@ export function createPlaywrightProvider(deps: { log?(text: string): void } = {}
       await cli(b, ['tab-close', tabId]);
     },
 
+    async selectTab(b, index) {
+      const v = await connect(b);
+      const page = pagesOf(v)[index];
+      const r = await cli(b, ['tab-select', String(index)]);
+      if (r.exitCode !== 0) throw new Error(exited(r));
+      if (page) chose(v, page);
+      await refresh(v);
+    },
+
     async act(b, act): Promise<BrowserResult> {
       const { v, page } = await livePage(b, true);
       switch (act.op) {
@@ -524,7 +533,7 @@ export function createPlaywrightProvider(deps: { log?(text: string): void } = {}
             if (opened) chose(v, opened);
             else v.selection = undefined;
             await refresh(v);
-            return { ok: true, tabIds: pagesOf(v).map(pageKey) };
+            return { ok: true };
           }
           // The CLI names a tab by its index now.
           const before = pagesOf(v);

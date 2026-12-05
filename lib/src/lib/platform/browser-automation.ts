@@ -20,16 +20,25 @@ export type BrowserRequestBinding = Partial<BrowserBinding>;
  *  each; the webview only names one. */
 export type BrowserEditOp = 'selectAll' | 'copy' | 'cut';
 
+/** A browser's tabs to reopen: their pages in strip order, and the active
+ *  one's index. */
+export interface BrowserTabPages {
+  urls: string[];
+  active: number;
+}
+
 /** One operation on a provider's browser. */
 export type BrowserOp =
   /** Open `url` — blank when it is not http(s) — in a new session, or in the
    *  named one: navigating it when it is up in the mode asked for, else
    *  relaunching it headed or headless. Answers once the browser is up, never
-   *  waiting for the page. */
-  | { op: 'launch'; url?: string; headed: boolean; requestId?: string; initialViewport?: BrowserViewportSetting }
+   *  waiting for the page — but a browser it starts with `tabs` comes up at
+   *  their first and answers once the rest are open, the active one selected
+   *  (`url` names it). */
+  | { op: 'launch'; url?: string; tabs?: BrowserTabPages; headed: boolean; requestId?: string; initialViewport?: BrowserViewportSetting }
   /** Where the session streams now, found without starting a browser; one
-   *  that is gone relaunches at `url` when the caller names one. */
-  | { op: 'attach'; url?: string; headed?: boolean; requestId?: string; initialViewport?: BrowserViewportSetting }
+   *  that is gone relaunches at `url`, or `tabs`, when the caller names one. */
+  | { op: 'attach'; url?: string; tabs?: BrowserTabPages; headed?: boolean; requestId?: string; initialViewport?: BrowserViewportSetting }
   /** A single-use URL for one viewer socket on the browser at `stream` (what
    *  a launch or attach answered): its frames, state and input. `headed`: the
    *  Surface shows it as its own window, so no frame is sent. `debug` logs the
@@ -80,8 +89,6 @@ export interface BrowserResult {
   url?: string;
   /** `edit`: the text copy/cut placed on the OS clipboard. */
   text?: string;
-  /** `tab` `new`: every tab's id once it opened, in strip order. */
-  tabIds?: string[];
   /** `measure`: the active page's own values, not frame or pane dimensions. */
   viewport?: { width: number; height: number; dpr: number };
   /** `diagnostics`: plain JSON, for people and agents to read. */

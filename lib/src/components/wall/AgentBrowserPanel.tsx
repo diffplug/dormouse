@@ -6,7 +6,7 @@ import { TERMINAL_BOTTOM_RADIUS_CLASS } from '../design';
 import { isEditableTarget, isTerminalInputProxy } from '../../lib/dom';
 import { isMacSelectAll } from '../../lib/select-all';
 import type { BrowserViewportSetting } from 'dor-lib-common/browser-viewports';
-import { parseRenderMode } from 'dor-lib-common/browser-providers';
+import { renderModeHasTabs } from 'dor-lib-common/browser-providers';
 import type { RenderMode } from './agent-browser-screen';
 import { TabStrip } from './TabStrip';
 import { runTabCommand } from './browser-tabs';
@@ -135,9 +135,9 @@ export function AgentBrowserPanel({ id, params: rawParams, parked, renderMode: r
       updateParameters: (next) => paneWrite.updateParams(id, next),
       setTitle: (nextTitle) => paneWrite.setTitle(id, nextTitle),
       requestRenderSwap: (mode, swapViewport) => {
-        // The other provider reopens every tab; a single-page renderer keeps
-        // only the active one, so that swap asks first when it would close any.
-        if (parseRenderMode(mode).provider === null && controller.snapshot().tabs.length >= 2) setPendingRenderSwap({ mode, viewport: swapViewport });
+        // A renderer that shows tabs reopens every one; another keeps only the
+        // active one, so that swap asks first when it would close any.
+        if (!renderModeHasTabs(mode) && controller.snapshot().tabs.length >= 2) setPendingRenderSwap({ mode, viewport: swapViewport });
         else swapRenderMode(mode, swapViewport);
       },
       launchFailed: (error) => actionsRef.current.onBrowserLaunchFailed?.(id, error),

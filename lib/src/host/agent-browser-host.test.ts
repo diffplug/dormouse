@@ -1148,6 +1148,7 @@ describe('agent-browser host viewer', () => {
     // The daemon lists what it tracks in strip order, by its own ids, and
     // refreshes it only when a CLI command completes.
     daemon.send({ type: 'tabs', tabs: [
+      { targetId: 'unnamed', url: 'https://dropped.example/' },
       { tabId: 't1', targetId: 'two', url: 'https://stale.example/', title: 'Stale', active: false },
       { tabId: 't2', targetId: 'one', url: 'https://one.example/', title: 'one', active: true },
     ] });
@@ -1415,14 +1416,9 @@ describe('agent-browser host requests', () => {
     const host = makeHost();
     for (const [op, argv] of shapes) {
       spawnMock.mockReset();
-      // A new tab answers every tab's id, as the daemon lists them.
-      const opens = op.op === 'tab' && op.action === 'new';
-      enqueueSpawnResults([{}, ...(opens ? [{ stdout: JSON.stringify({ success: true, data: { tabs: [{ tabId: 't1' }, { tabId: 't3' }] } }) }] : [])]);
-      expect(await ab(host, op, session)).toEqual(opens ? { ok: true, tabIds: ['t1', 't3'] } : { ok: true });
-      expect(spawnMock.mock.calls.map((call) => call[1])).toEqual([
-        ['--session', 'dormouse_1_gui-abc', ...argv],
-        ...(opens ? [['--session', 'dormouse_1_gui-abc', 'tab', 'list', '--json']] : []),
-      ]);
+      enqueueSpawnResults([{}]);
+      expect(await ab(host, op, session)).toEqual({ ok: true });
+      expect(spawnMock.mock.calls[0][1]).toEqual(['--session', 'dormouse_1_gui-abc', ...argv]);
     }
   });
 

@@ -34,7 +34,7 @@ import {
 import { WebSocket } from 'ws';
 import { isAllowedAgentBrowserBinary } from '../lib/agent-browser-binary';
 import { neutralBrowserCwd } from './browser-neutral-cwd';
-import { parseAgentBrowserTabs, type AgentBrowserTab } from '../lib/agent-browser-tab';
+import { parseAgentBrowserTabs, parseTabRecord, type AgentBrowserTab } from '../lib/agent-browser-tab';
 import { CAPTURE_JPEG_QUALITY, type BrowserResult, type ViewerInput, type ViewerState } from '../lib/platform/browser-automation';
 import type { BrowserAct, BrowserProvider, LiveBrowser, ProviderBinding } from './browser-host';
 import { CAPTURE_TIMEOUT_MS } from './browser-capture';
@@ -174,7 +174,7 @@ type ListedTab = AgentBrowserTab & { targetId?: string };
  * strip order — then the rest as they opened, each named by the daemon's id
  * where it has one. The page shown is the active one, else the daemon's.
  */
-export function windowTabs(pages: ReadonlyMap<string, WindowPage>, listed: readonly ListedTab[], shown: string | undefined): AgentBrowserTab[] {
+function windowTabs(pages: ReadonlyMap<string, WindowPage>, listed: readonly ListedTab[], shown: string | undefined): AgentBrowserTab[] {
   const rank = (targetId: string) => {
     const at = listed.findIndex((tab) => tab.targetId === targetId);
     return at < 0 ? listed.length : at;
@@ -626,16 +626,6 @@ export function createAgentBrowserProvider(deps: AgentBrowserProviderDeps = {}):
   }
 
 
-  /** The ids of the tabs the daemon tracks, in strip order. */
-  async function listedTabIds(b: ProviderBinding): Promise<string[]> {
-    const result = await drive(b, ['tab', 'list', '--json']);
-    try {
-      return parseAgentBrowserTabs((JSON.parse(result.stdout) as { data?: { tabs?: unknown } }).data?.tabs).map((tab) => tab.tabId);
-    } catch {
-      return [];
-    }
-  }
-
   async function evaluatePage(b: ProviderBinding, script: string): Promise<unknown> {
     const result = await drive(b, ['eval', script, '--json']);
     if (result.exitCode !== 0) throw new Error(result.stderr.trim() || `eval exited ${result.exitCode}`);
@@ -738,6 +728,14 @@ export function createAgentBrowserProvider(deps: AgentBrowserProviderDeps = {}):
       await browserCall(b, 'Target.closeTarget', { targetId: tabId });
     },
 
+    // By the daemon's own id: `tab list` names its tabs in strip order.
+    async selectTab(b, index) {
+      const listed = await drive(b, ['tab', 'list', '--json']);
+      const tabId = parseAgentBrowserTabs((JSON.parse(listed.stdout) as { data?: { tabs?: unknown } }).data?.tabs)[index]?.tabId;
+      const selected = tabId === undefined ? undefined : await drive(b, ['tab', tabId]);
+      if (selected?.exitCode !== 0) throw new Error(selected ? cliError(selected) : `no tab ${index} to select`);
+    },
+
     async act(b, act): Promise<BrowserResult> {
       // agent-browser's omitted scale defaults to 1, so read and pass the
       // current ratio when a size-only request promises to preserve it.
@@ -747,8 +745,7 @@ export function createAgentBrowserProvider(deps: AgentBrowserProviderDeps = {}):
       const argv = actArgv(act.op === 'viewport' && act.dpr === undefined && typeof measured === 'number' ? { ...act, dpr: measured } : act);
       if (!argv) return { ok: false, error: 'invalid tab operation' };
       const result = await drive(b, argv);
-      if (result.exitCode !== 0) return { ok: false, error: cliError(result) };
-      return act.op === 'tab' && act.action === 'new' ? { ok: true, tabIds: await listedTabIds(b) } : { ok: true };
+      return result.exitCode === 0 ? { ok: true } : { ok: false, error: cliError(result) };
     },
 
     // eval --json envelope: { success, data: { result }, error }.
@@ -891,14 +888,15 @@ export function createAgentBrowserProvider(deps: AgentBrowserProviderDeps = {}):
       lastState.set(message.type, text);
       if (message.type === 'tabs') {
         if (!Array.isArray(message.tabs)) return;
-        const tabs = parseAgentBrowserTabs(message.tabs);
+        const tabs = (message.tabs as unknown[]).flatMap((record): ListedTab[] => {
+          const tab = parseTabRecord(record);
+          const targetId = tab && (record as { targetId?: unknown }).targetId;
+          return !tab ? [] : typeof targetId === 'string' ? [{ ...tab, targetId }] : [tab];
+        });
         if (headed) {
-          listed = tabs.map((tab, i) => {
-            const targetId = (message.tabs as { targetId?: unknown }[])[i]?.targetId;
-            return { ...tab, ...(typeof targetId === 'string' ? { targetId } : {}) };
-          });
+          listed = tabs;
           sendWindowTabs();
-        } else sink.state({ type: 'tabs', tabs });
+        } else sink.state({ type: 'tabs', tabs: tabs.map(({ targetId: _, ...tab }) => tab) });
         // The daemon's tab ids (`t1`, `t2`, …) are never reused while it runs.
         const active = tabs.find((tab) => tab.active)?.tabId;
         if (active !== undefined && !closing) {

@@ -80,12 +80,9 @@ test.skipIf(!binaryPath)('real CLI: GUI launch, viewer sockets, native tabs, inp
     expect((await pw({ op: 'tab', action: 'select', tabId: lastTabs()!.tabs[0].tabId }, req)).ok).toBe(true);
     await waitFor(() => !!lastTabs()?.tabs[0].active);
     // A pane's new tab opens active.
-    const third = await pw({ op: 'tab', action: 'new', url: `${url}/third` }, req);
-    expect(third.ok).toBe(true);
+    expect((await pw({ op: 'tab', action: 'new', url: `${url}/third` }, req)).ok).toBe(true);
     await waitFor(() => lastTabs()?.tabs.length === 3 && !!lastTabs()?.tabs[2].active);
     const [a, b, c] = lastTabs()!.tabs.map(t => t.tabId);
-    // It names every tab as the strip does.
-    expect(third.tabIds).toEqual([a, b, c]);
     // Closing an earlier tab leaves the others their ids; closing the active
     // tab activates its right neighbour.
     expect((await pw({ op: 'tab', action: 'close', tabId: a }, req)).ok).toBe(true);
@@ -134,3 +131,41 @@ test.skipIf(!binaryPath)('real CLI: GUI launch, viewer sockets, native tabs, inp
     await rm(cwd, { recursive: true, force: true });
   }
 }, 60000);
+
+test.skipIf(!binaryPath)('real CLI: a relaunch reopens its tabs in order, the active one selected, headless, headed and back, and a live browser reopens none', async () => {
+  const cwd = await mkdtemp(path.join(os.tmpdir(), 'dor-pw-test-'));
+  await mkdir(path.join(cwd, '.playwright'));
+  const server = createServer((req, res) => { res.end(`<title>${req.url}</title>`); });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  const origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  const host = createBrowserHost({ writeClipboardText: () => {}, providers: { playwright: () => createPlaywrightProvider() } });
+  const binding = { cwd, binaryPath, session: 'dor-pw-reopen' };
+  const tabs = { urls: ['/a', '/b', '/c'].map(page => `${origin}${page}`), active: 1 };
+  const launch = async (headed: boolean) => {
+    const launched = await host.request({ provider: 'playwright', binding, op: 'launch', url: tabs.urls[1], tabs, headed });
+    expect(launched.ok, launched.error).toBe(true);
+  };
+  // The CLI's own view, `- 1: (current) [title](url)` a line.
+  const listed = async () => {
+    const result = await spawnAndCapture(binaryPath!, [`--session=${binding.session}`, 'tab-list', '--json'], { cwd });
+    const text = String(JSON.parse(result.ok ? result.stdout : '{}').result ?? '');
+    return [...text.matchAll(/^- \d+: (\(current\) )?\[.*\]\((.*)\)$/gm)].map(([, current, url]) => `${url.replace(origin, '')}${current ? '*' : ''}`).join(' ');
+  };
+  try {
+    await launch(false);
+    expect(await listed()).toBe('/a /b* /c');
+    await launch(true);
+    expect(await listed()).toBe('/a /b* /c');
+    await launch(false);
+    expect(await listed()).toBe('/a /b* /c');
+    // Found live in the mode asked for: its tabs stand, none reopened over them.
+    await launch(false);
+    expect(await listed()).toBe('/a /b* /c');
+  } finally {
+    await host.request({ provider: 'playwright', binding, op: 'close' });
+    await host.close();
+    server.closeAllConnections();
+    await new Promise<void>(resolve => server.close(() => resolve()));
+    await rm(cwd, { recursive: true, force: true });
+  }
+}, 90000);

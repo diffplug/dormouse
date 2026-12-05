@@ -316,11 +316,7 @@ describe('tabs', () => {
       return originalCli(binary, args, options);
     });
     mocks.cli.mockClear();
-    const result = await pw({ op: 'tab', action: 'new', ...(url === undefined ? {} : { url }) });
-    expect(result.ok).toBe(true);
-    // Every tab's id, in strip order, so a caller can select one it opened.
-    expect(result.tabIds).toHaveLength(2);
-    expect(new Set(result.tabIds).size).toBe(2);
+    expect((await pw({ op: 'tab', action: 'new', ...(url === undefined ? {} : { url }) })).ok).toBe(true);
     expect(await capture()).toBe(true);
     expect(attach).toHaveBeenLastCalledWith(opened);
     expect(cliCalls()).toEqual([argv]);

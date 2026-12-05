@@ -31,7 +31,7 @@ const RemotePairingModalHost = lazy(() =>
 import { getAgentBrowserScreenController } from './wall/agent-browser-screen';
 import { BROWSER_PROVIDER_GUI, hostBrowserProviders, hostSupportsBrowser, providerUnavailable } from './wall/browser-automation';
 import { preferredBrowserProvider } from './wall/BrowserProviderSwitch';
-import { parseRenderMode, renderModeFor, type BrowserAutomationProvider } from 'dor-lib-common/browser-providers';
+import { parseRenderMode, renderModeFor, renderModeHasTabs, type BrowserAutomationProvider } from 'dor-lib-common/browser-providers';
 import { isToolRender, readToolLaunch, toolOriginOf } from '../lib/platform/tool-types';
 import { acquireAgentBrowserSurfaceController, closeBrowserSurface, getAgentBrowserSurfaceController, requestBrowserRenderMode } from './wall/agent-browser-surface-controller';
 import { KILL_CONFIRM_MS, KILL_SHAKE_MS, KillConfirmOverlay, randomKillChar, type ConfirmKill } from './KillConfirm';
@@ -434,13 +434,12 @@ export function Wall({
   const doorChips = useMemo<DoorChip[]>(
     () => doors.map((door) => {
       const meta = lath.getMeta(door.id);
-      const tabs = browserTabsFromParams(meta?.params);
       return {
         ...door,
         title: persistedPanelTitle(meta?.title),
         kind: surfaceKindFromParams(meta?.params),
         browserDisplay: browserDisplayModeFromParams(meta?.params),
-        ...(tabs ? { tabCount: tabs.urls.length } : {}),
+        tabCount: browserTabsFromParams(meta?.params)?.urls.length,
         ...(isPreviewSlotParams(meta?.params) ? { preview: true } : {}),
         ...(retainsLivePage(meta?.params) ? { livePage: true } : {}),
       };
@@ -1651,7 +1650,9 @@ export function Wall({
    */
   const swapBrowserRenderer = useCallback((id: string, from: unknown, next: Record<string, unknown>): void => {
     void closeBrowserSurface(id, from);
-    lath.store.setMeta(id, browserLeafMeta(hostPathDisplay(browserUrlFromParams(next) ?? '', true), next));
+    // The tabs go along to a renderer that shows them; another keeps one page.
+    const tabs = renderModeHasTabs(next.renderMode) ? browserTabsFromParams(from) : null;
+    lath.store.setMeta(id, browserLeafMeta(hostPathDisplay(browserUrlFromParams(next) ?? '', true), { ...next, tabs: tabs?.urls, activeTab: tabs?.active }));
   }, [lath]);
 
   // Listen for external "new terminal" requests (e.g. from the standalone AppBar)
@@ -2294,9 +2295,7 @@ export function Wall({
           session: undefined,
           ...(previousSession ? { launchSession: previousSession } : {}),
         };
-        // Its tabs go with it; the iframe and webview above keep one page.
-        const tabs = browserTabsFromParams(params);
-        swapBrowserRenderer(id, params, { surfaceType: 'browser', renderMode: mode, url, cwd, ...(viewport ? { browserViewport: viewport } : {}), ...(tabs ? { tabs: tabs.urls, activeTab: tabs.active } : {}), launchFallback: { restore } satisfies LaunchFallback });
+        swapBrowserRenderer(id, params, { surfaceType: 'browser', renderMode: mode, url, cwd, ...(viewport ? { browserViewport: viewport } : {}), launchFallback: { restore } satisfies LaunchFallback });
         selectPane(id);
       }
     },

@@ -75,9 +75,8 @@ test.skipIf(!binaryPath)('real agent-browser: a new tab opens active, and closin
     };
     const tab = (op: object) => host.request({ provider: 'agent-browser', binding, op: 'tab', ...op } as Parameters<Host['request']>[0]);
     expect((await host.request({ provider: 'agent-browser', binding, op: 'launch', url: `${origin}/a`, headed: false })).ok).toBe(true);
-    // Each answers every tab's id, in strip order.
-    expect(await tab({ action: 'new', url: `${origin}/b` })).toEqual({ ok: true, tabIds: ['t1', 't2'] });
-    expect(await tab({ action: 'new' })).toEqual({ ok: true, tabIds: ['t1', 't2', 't3'] });
+    expect((await tab({ action: 'new', url: `${origin}/b` })).ok).toBe(true);
+    expect((await tab({ action: 'new' })).ok).toBe(true);
     expect(await tabs()).toEqual(['t1 /a', 't2 /b', 't3* about:blank']);
     expect((await tab({ action: 'select', tabId: 't2' })).ok).toBe(true);
     expect((await tab({ action: 'close', tabId: 't2' })).ok).toBe(true);
@@ -87,32 +86,44 @@ test.skipIf(!binaryPath)('real agent-browser: a new tab opens active, and closin
   },
 ), 60_000);
 
-test.skipIf(!binaryPath)('real agent-browser: a headed window\'s viewer reports its tabs in strip order, the one shown active', () => withSocketDir(
-  'avheaded',
+test.skipIf(!binaryPath)('real agent-browser: a relaunch reopens its tabs in order, the active one selected, headless, headed and back, and a live browser reopens none', () => withSocketDir(
+  'avreopen',
   (url) => `<title>${url}</title>`,
   async ({ origin, host, binding }) => {
-    const launched = await host.request({ provider: 'agent-browser', binding, op: 'launch', url: `${origin}/a`, headed: true });
-    expect(launched.ok, launched.error).toBe(true);
-    const tab = (op: object) => host.request({ provider: 'agent-browser', binding, op: 'tab', ...op } as Parameters<Host['request']>[0]);
-    const third = await tab({ action: 'new', url: `${origin}/c` });
-    const ids = third.tabIds!;
-    expect(ids).toHaveLength(2);
-    // Opened out of order, so CDP's target order cannot pass for the strip's.
-    expect((await tab({ action: 'select', tabId: ids[0] })).ok).toBe(true);
-    expect((await tab({ action: 'new', url: `${origin}/b` })).ok).toBe(true);
-    const viewed = await host.request({ provider: 'agent-browser', binding, op: 'view', stream: launched.stream!, headed: true });
-    const viewer = await openViewer(viewed.url!);
+    const tabs = { urls: ['/a', '/b', '/c'].map((page) => `${origin}${page}`), active: 1 };
+    const launch = async (headed: boolean) => {
+      const launched = await host.request({ provider: 'agent-browser', binding, op: 'launch', url: tabs.urls[1], tabs, headed });
+      expect(launched.ok, launched.error).toBe(true);
+      return launched;
+    };
+    const listed = async () => {
+      const result = await spawnAndCapture(binaryPath!, ['--session', binding.session, 'tab', 'list', '--json'], { timeoutMs: 5000 });
+      const daemon = JSON.parse(result.ok ? result.stdout : '{}').data?.tabs as { url: string; active: boolean }[];
+      return daemon.map(({ url, active }) => `${url.replace(origin, '')}${active ? '*' : ''}`).join(' ');
+    };
+    await launch(false);
+    expect(await listed()).toBe('/a /b* /c');
+    const headed = await launch(true);
+    expect(await listed()).toBe('/a /b* /c');
+    // The window as its viewer reports it: the selection left CDP's target
+    // order most recently used first, so only the daemon's names the strip.
+    const viewer = await openViewer((await host.request({ provider: 'agent-browser', binding, op: 'view', stream: headed.stream!, headed: true })).url!);
     try {
       const strip = () => {
         const last = [...viewer.states].reverse().find((state) => state.type === 'tabs');
         return last?.type === 'tabs' ? last.tabs.map((t) => `${t.url.replace(origin, '')}${t.active ? '*' : ''}`).join(' ') : '';
       };
       const deadline = Date.now() + 10_000;
-      while (strip() !== '/a /c /b*' && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 100));
-      expect(strip()).toBe('/a /c /b*');
+      while (strip() !== '/a /b* /c' && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 100));
+      expect(strip()).toBe('/a /b* /c');
       expect(viewer.frames).toEqual([]);
     } finally {
       viewer.socket.terminate();
     }
+    await launch(false);
+    expect(await listed()).toBe('/a /b* /c');
+    // Found live in the mode asked for: its tabs stand, none reopened over them.
+    await launch(false);
+    expect(await listed()).toBe('/a /b* /c');
   },
-), 60_000);
+), 90_000);

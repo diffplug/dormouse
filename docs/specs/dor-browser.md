@@ -68,10 +68,10 @@ The screencasts are tabbed; `iframe` is single-page (its page's new-tab request:
 - **Never close the last tab from the pane.** Next and previous wrap; an nth past the last tab does nothing.
 - **Must activate a closed active tab's right neighbour, else its left**, as both CLIs do natively (rationale).
 - **Must claim the tab chords (`docs/specs/shortcuts.md` → "Browser surfaces (passthrough)") in a tabbed pane holding the keyboard**, so none reaches the page.
-- **Must reopen the tabs params name on every relaunch** — a restore whose browser is gone (a launch, or `attach` answering `relaunched`), a pop-out, a pop-in, a provider swap — **and never on an `attach` that found the browser live**, whose own tabs then replace those params name. The browser comes up at the first, the rest open in order (`tab new`, answering every tab's id), then the active one is selected; a navigation still pending takes its place, so no page loads twice (rationale).
-- **Must hold every operation driven during a reopen until it ends, and keep params at the tabs being reopened meanwhile**, since each opens active.
+- **Must reopen the tabs params name in every browser a `launch` or `attach` starts** — a restore whose browser is gone, a pop-out, a pop-in, a provider swap — in order with the active one selected, a navigation still pending in its place so no page loads twice, and answer only once they are open; a tab that fails, or the request's deadline, ends the reopen there, and the launch still answers (rationale).
+- **Never reopen tabs in a browser found live**, by an `attach` or a named `launch`: its own tabs then replace those params name (rationale).
 
-Source of truth: `runTabCommand` and `dispatchTabChord` in `lib/src/components/wall/browser-tabs.ts`, `TabStrip` in `lib/src/components/wall/TabStrip.tsx`, `tabActions` and `reopenTabs` in `lib/src/components/wall/agent-browser-surface-controller.ts`, `browserTabsFromParams` in `lib/src/components/wall/browser-surface.ts`.
+Source of truth: `runTabCommand` and `dispatchTabChord` in `lib/src/components/wall/browser-tabs.ts`, `TabStrip` in `lib/src/components/wall/TabStrip.tsx`, `tabActions` in `lib/src/components/wall/agent-browser-surface-controller.ts`, `savedTabsParams` in `lib/src/components/wall/browser-surface.ts`, `openTabs` in `lib/src/host/browser-host.ts`.
 
 ## Browser Context
 
@@ -130,14 +130,14 @@ The host owns Resize with pane (rationale), answering each engagement — a choi
 
 **Must persist resolved viewport settings**, restoring them when the browser is recreated without rereading a preset definition.
 
-Surface identity across swaps: `docs/specs/glossary.md` → "Invariants" I10.
+Surface identity across swaps: `docs/specs/glossary.md` → "Invariants" I10. A swap carries the tabs to a renderer that shows them (`renderModeHasTabs`); to one that does not, it keeps the active tab alone, after a typed confirm when others are open.
 
 | From -> To | Behavior |
 | --- | --- |
-| any other renderer -> `agent-browser-*` / `playwright-*` | Swaps at once to a session-less renderer whose controller launches at the current URL, headed for a popout (rationale), reopening a provider's tabs unasked. A failed launch restores the previous renderer in place (`launchFallback: { restore }`), even minimized: the embed or webview, or the previous provider reopened in its own session, keeping its `key` (rationale). Inert without the capability; a non-http(s) `url` refuses the swap (`browserSurfaceUrl`). |
-| `agent-browser-screencast` ↔ `agent-browser-popout` | Same session, headed/headless relaunch, reopening every tab ([Tabs](#tabs)). |
-| any other renderer -> `iframe` | Frames the page on screen (chrome URL, then `params.url`); with multiple tabs, requires confirmation, since only the active tab survives. |
-| any other renderer -> `webview` | Opens the page on screen, if http(s); with multiple tabs, requires confirmation, as for `iframe`. Inert without the capability. |
+| any other renderer -> `agent-browser-*` / `playwright-*` | Swaps at once to a session-less renderer whose controller launches at the current URL, headed for a popout (rationale). A failed launch restores the previous renderer in place (`launchFallback: { restore }`), even minimized: the embed or webview, or the previous provider reopened in its own session, keeping its `key` (rationale). Inert without the capability; a non-http(s) `url` refuses the swap (`browserSurfaceUrl`). |
+| `agent-browser-screencast` ↔ `agent-browser-popout` | Same session, headed/headless relaunch ([Tabs](#tabs)). |
+| any other renderer -> `iframe` | Frames the page on screen (chrome URL, then `params.url`). |
+| any other renderer -> `webview` | Opens the page on screen, if http(s). Inert without the capability. |
 
 Source of truth: `lib/src/components/wall/AgentBrowserScreenModal.tsx`, `offeredRenderModes` in `lib/src/components/wall/browser-automation.ts`, `onSwapRenderMode` in `lib/src/components/Wall.tsx`, `createViewportSync` in `lib/src/host/browser-sync.ts`.
 
@@ -227,9 +227,9 @@ Source of truth: `createViewerServer` and `BrowserView` in `lib/src/host/browser
 
 ### Pop-Out
 
-A popout relaunches the same session headed, because Chrome fixes headed/headless at launch; the pane becomes a stub. The http(s) tabs are reopened ([Tabs](#tabs)), plus the window's resolution on a pop-in: DOM state, scroll, form inputs, session storage, and cookies/logins do not survive.
+A popout relaunches the same session headed, because Chrome fixes headed/headless at launch; the pane becomes a stub. Its tabs carry over ([Tabs](#tabs)), as does the window's resolution on a pop-in; DOM state, scroll, form inputs, session storage, and cookies/logins do not survive.
 
-A pop-out or pop-in is a `launch` of the bound session ([Browser Host](#browser-host)), resolving once the relaunched browser is up, never waiting for the page (rationale); agent-browser's first stops the live daemon (rationale). **Never query the daemon during the close/reopen gap** (rationale): Dormouse supplies the active-tab URL and the host trusts it. **Never run a CLI verb for a browser whose window closed but the pop-in's own `close`** (rationale).
+A pop-out or pop-in is a `launch` of the bound session ([Browser Host](#browser-host)), resolving once the relaunched browser is up and its tabs reopened, never waiting for the page otherwise (rationale); agent-browser's first stops the live daemon (rationale). **Never query the daemon during the close/reopen gap** (rationale): Dormouse supplies the active-tab URL and the host trusts it. **Never run a CLI verb for a browser whose window closed but the pop-in's own `close`** (rationale).
 
 A window seen connected that goes auto-reverts to the pane. **Must fix the screencast at the window's last reported viewport and ratio on a pop-in**: sync disengages, and that size waits as the pending intent for the headless browser.
 
@@ -239,7 +239,7 @@ Source of truth: `lib/src/components/wall/agent-browser-surface-controller.ts` (
 
 **Must carry every automated browser operation on one `PlatformAdapter.browser(request)`**, a provider-tagged `BrowserRequest` answered by a `BrowserResult`. A host lists the providers it drives in `browserProviders`; one without them (the web demo) offers no automated renderer. VS Code runs the shared host in the extension host, standalone the bundled copy in the sidecar. **Never put a frame on a request's transport** (rationale).
 
-- `launch` opens an http(s) `url` in a new GUI session, or for a named session navigates its browser when up in the mode asked for, else relaunches it headed or headless; it resolves when the browser is up, not the page. **Never stop a browser a named launch finds up in its mode**: a Tool re-announced (rationale).
+- `launch` opens an http(s) `url` in a new GUI session, or for a named session navigates its browser when up in the mode asked for, else relaunches it headed or headless; it resolves when the browser is up, not the page. With `tabs` (pages in strip order and the active index), a browser a `launch` or `attach` starts comes up at the first and reopens the rest ([Tabs](#tabs)). **Never stop a browser a named launch finds up in its mode**: a Tool re-announced (rationale).
 - **Never start a browser from `attach` or `measure`**, except that `attach` relaunches a gone one at the page its caller names, answering `relaunched`.
 - **Never expose arbitrary CLI arguments, JavaScript or CDP methods through the webview channel**: each operation is one fixed argv or client call, and `edit` runs fixed host-owned JS plus an OS clipboard write. The trusted `dor` process keeps native passthrough.
 
@@ -251,9 +251,9 @@ Source of truth: `lib/src/components/wall/agent-browser-surface-controller.ts` (
 - **Must refuse every operation but `launch`, `attach` and `close` on a browser a launch is replacing or a close is ending**, `view` included, until it is done, whichever Surface asks — except `diagnostics`, answered read-only from what the host holds, asking the provider nothing then and resolving no launch environment.
 - **Must bound every provider call a browser's queue waits on**, and shutdown's wait on it (rationale).
 - **Must close every headed browser at shutdown, one still launching included**, so quitting orphans no window.
-- Once a launch's page opens, the host closes the blank tabs the launch left beside it (rationale). **Must hold a tab operation on that browser until this sweep ends**, so it never closes a tab still blank as it opens, and an index Playwright names a tab by stays true.
+- Once a launch's page opens, the host closes the blank tabs the launch left beside it (rationale), before it reopens any tabs.
 
-**Must rebuild every request field by field in `parseBrowserRequest` before a provider sees it**, the security boundary: a known provider and operation, an http(s) navigation, new-session, or new-tab URL, bounded dimensions, a tab id that cannot read as an option, a session name neither CLI reads as an option or a path, and bounded request ids (rationale).
+**Must rebuild every request field by field in `parseBrowserRequest` before a provider sees it**, the security boundary: a known provider and operation, an http(s) navigation, new-session, or new-tab URL, bounded dimensions, a tab id that cannot read as an option, a launch's `tabs` as a bounded list of bounded http(s) pages or none, a session name neither CLI reads as an option or a path, and bounded request ids (rationale).
 
 **Must run a provider CLI or launch shell with no binding `cwd` in the neutral directory**, `~/.dormouse/browser-cwd`, which the host creates and leaves empty, failing the launch when it cannot; **never in the host's own cwd**, since a CLI reads project config from where it runs and an extension host's can be a workspace folder. Only the `dor` command that made a binding gives it a project directory, which a swap keeps; a Tool's browser takes the Tool's. What may reach these is `docs/specs/security-local.md` -> "Spawned programs".
 
