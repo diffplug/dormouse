@@ -67,10 +67,11 @@ When the Tool serves, its pane shows a browser of the port. Only a port the Tool
 - `port: auto` frames the one port the command opens; two or more show a conflict.
 - `port: announced` frames nothing until the command announces its port.
 
-A Tool tells Dormouse things by sending messages over a local channel Dormouse names in its environment, never by printing them: anything can print to a terminal. In Node, `toolHost()` from `@dor-tools/scaffold/server` on npm sends each one in a call: `serve`, `state`, `open`, `dehydrate`. A shell script sends one by running `$DOR_TOOL_RELAY` with the message as its one argument; define this once, so each message names the script's run:
+A Tool tells Dormouse things by sending messages over a local channel Dormouse names in its environment, never by printing them: anything can print to a terminal. In Node, `toolHost()` from `@dor-tools/scaffold/server` on npm sends each one in a call: `serve`, `state`, `open`, `dehydrate`. A shell script sends one by running `$DOR_TOOL_RELAY` with the message as its one argument; define these once, so each message names this run of the script. A run is refused for good once a later one starts, so add the start second to the process id, which the system reuses:
 
 ```sh
-tell() { "$DOR_TOOL_RELAY" "{\"v\":1,\"run\":\"$$\",$1}"; }
+run=$$-$(date +%s)
+tell() { "$DOR_TOOL_RELAY" "{\"v\":1,\"run\":\"$run\",$1}"; }
 ```
 
 Each message is one JSON object of at most 4,096 UTF-8 bytes. Outside Dormouse `DOR_TOOL_RELAY` is unset; check it before calling `tell` when the script runs elsewhere too.
