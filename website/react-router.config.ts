@@ -5,6 +5,10 @@ export default {
   appDirectory: "src",
   buildDirectory: "dist",
   ssr: false,
+  // Hands Vite's dependency scan the client entry and every route. Without it
+  // the scan has no entry (there is no index.html), so the first page load
+  // discovers every dependency, re-optimizes, and reloads mid-load.
+  future: { unstable_optimizeDeps: true },
   prerender() {
     return [
       "/",
