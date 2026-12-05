@@ -15,7 +15,7 @@ import type { BrowserViewportSetting } from 'dor-lib-common/browser-viewports';
 import { messageOf } from '../lib/errors';
 import { settleAllWithin, within } from '../lib/settle-within';
 import { CAPTURE_JPEG_QUALITY, type BrowserResult, type ViewerBrowserInput, type ViewerState } from '../lib/platform/browser-automation';
-import type { BrowserProvider, LiveBrowser } from './browser-host';
+import type { BrowserAct, BrowserProvider, LiveBrowser } from './browser-host';
 import { measuredViewport, type ViewerSink, type ViewportSize } from './browser-viewer';
 import { isInstallLibrary, resolvePlaywrightInstall, playwrightWorkspace, type PlaywrightInstall } from './playwright-install';
 
@@ -185,10 +185,15 @@ export function createPlaywrightProvider(deps: { log?(text: string): void } = {}
     const pages = pagesOf(v);
     if (pages.length <= 1) return 0;
     // A headed window's tab the user picked there, which the CLI's selection
-    // does not follow.
+    // does not follow: the page shown last, asked alone while it stays in front.
     if (v.headed) {
-      const states = await settleAllWithin(pages.map(page => page.evaluate(() => document.visibilityState)), CLI_TIMEOUT_MS, 'hidden');
-      if (states.includes('visible')) return states.indexOf('visible');
+      const visible = async (among: Page[]) => {
+        const states = await settleAllWithin(among.map(page => page.evaluate(() => document.visibilityState)), CLI_TIMEOUT_MS, 'hidden');
+        return among[states.indexOf('visible')];
+      };
+      const shown = v.page && pages.includes(v.page) ? v.page : undefined;
+      const front = (shown && await visible([shown])) ?? await visible(pages.filter(page => page !== shown));
+      if (front) return pages.indexOf(front);
     }
     const keys = pages.map(pageKey).join();
     const chosen = v.selection?.page ?? v.page;
@@ -437,6 +442,32 @@ export function createPlaywrightProvider(deps: { log?(text: string): void } = {}
     v.selection = { at: Date.now(), pages: pages.map(pageKey).join(), page };
   };
   const live = (v: Viewer): LiveBrowser => ({ stream: v.instance, headed: v.headed });
+  /** A tab operation over the connection's pages, refreshed after: none reads
+   *  the live page, so none forces a refresh first. */
+  async function tab(b: Binding, act: Extract<BrowserAct, { op: 'tab' }>): Promise<BrowserResult> {
+    const v = await connect(b);
+    if (act.action === 'new') {
+      // The CLI's new page can reach this connection after it answers.
+      const opening = nextPage(v);
+      const r = await cli(b, ['tab-new', ...(act.url === undefined ? [] : [act.url])]);
+      if (r.exitCode !== 0) return { ok: false, error: exited(r) };
+      const opened = await opening;
+      if (opened) chose(v, opened);
+      else v.selection = undefined;
+      await refresh(v);
+      return { ok: true };
+    }
+    // The CLI names a tab by its index now.
+    const before = pagesOf(v);
+    const target = before.find((candidate) => pageKey(candidate) === act.tabId);
+    if (!target) return { ok: false, error: `tab ${act.tabId} is gone` };
+    const r = await cli(b, [act.action === 'select' ? 'tab-select' : 'tab-close', String(before.indexOf(target))]);
+    // Closed, the CLI chose its successor.
+    if (r.exitCode === 0 && act.action === 'select') chose(v, target, before);
+    else v.selection = undefined;
+    await refresh(v);
+    return r.exitCode === 0 ? { ok: true } : { ok: false, error: exited(r) };
+  }
 
   return {
     pollMs: 200,
@@ -504,15 +535,14 @@ export function createPlaywrightProvider(deps: { log?(text: string): void } = {}
     },
 
     async selectTab(b, index) {
-      const v = await connect(b);
-      const page = pagesOf(v)[index];
-      const r = await cli(b, ['tab-select', String(index)]);
-      if (r.exitCode !== 0) throw new Error(exited(r));
-      if (page) chose(v, page);
-      await refresh(v);
+      const page = pagesOf(await connect(b))[index];
+      if (!page) throw new Error(`no tab ${index} to select`);
+      const r = await tab(b, { op: 'tab', action: 'select', tabId: pageKey(page) });
+      if (!r.ok) throw new Error(r.error);
     },
 
     async act(b, act): Promise<BrowserResult> {
+      if (act.op === 'tab') return tab(b, act);
       const { v, page } = await livePage(b, true);
       switch (act.op) {
         case 'navigate': await page.goto(act.url, { waitUntil: 'commit' }); break;
@@ -522,29 +552,6 @@ export function createPlaywrightProvider(deps: { log?(text: string): void } = {}
           else if (act.dir === 'back') await page.goBack(options);
           else await page.goForward(options);
           break;
-        }
-        case 'tab': {
-          if (act.action === 'new') {
-            // The CLI's new page can reach this connection after it answers.
-            const opening = nextPage(v);
-            const r = await cli(b, ['tab-new', ...(act.url === undefined ? [] : [act.url])]);
-            if (r.exitCode !== 0) return { ok: false, error: exited(r) };
-            const opened = await opening;
-            if (opened) chose(v, opened);
-            else v.selection = undefined;
-            await refresh(v);
-            return { ok: true };
-          }
-          // The CLI names a tab by its index now.
-          const before = pagesOf(v);
-          const target = before.find((candidate) => pageKey(candidate) === act.tabId);
-          if (!target) return { ok: false, error: `tab ${act.tabId} is gone` };
-          const r = await cli(b, [act.action === 'select' ? 'tab-select' : 'tab-close', String(before.indexOf(target))]);
-          // Closed, the CLI chose its successor.
-          if (r.exitCode === 0 && act.action === 'select') chose(v, target, before);
-          else v.selection = undefined;
-          await refresh(v);
-          return r.exitCode === 0 ? { ok: true } : { ok: false, error: exited(r) };
         }
         case 'viewport': {
           if (act.dpr !== undefined) {

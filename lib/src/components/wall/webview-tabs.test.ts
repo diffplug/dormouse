@@ -35,7 +35,7 @@ describe('a webview Surface\'s tabs', () => {
       expect(ids(acquireWebviewTabs(ID, params({ views })))).toEqual([`${ID}#1`, `${ID}#2*`, `${ID}#3`]);
     }
     forgetAllWebviewTabs();
-    expect(acquireWebviewTabs(ID, { url: A }).snapshot()).toEqual([{ tabId: `${ID}#1`, target: A, url: A, title: null, active: true, still: null }]);
+    expect(acquireWebviewTabs(ID, { url: A }).snapshot()).toEqual([{ tabId: `${ID}#1`, n: 1, target: A, url: A, title: null, active: true, still: null }]);
   });
 
   it('are the same tabs wherever the Surface is shown again, until it closes', () => {

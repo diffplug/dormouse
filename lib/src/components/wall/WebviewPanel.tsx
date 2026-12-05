@@ -24,7 +24,7 @@ import { subscribePaneMotion } from './pane-motion';
 import type { ChromeActions } from './agent-browser-screen';
 import { offeredRenderModes } from './browser-automation';
 import { browserSurfaceUrl, tabDisplayTitle } from './browser-url';
-import { closeTab, dispatchTabChord, runTabCommand } from './browser-tabs';
+import { consumeTabChord } from './browser-tabs';
 import { useUndrivenScreen } from './IframePanel';
 import { TabStrip } from './TabStrip';
 import { acquireWebviewTabs, type WebviewTab, type WebviewTabs } from './webview-tabs';
@@ -68,10 +68,11 @@ export function WebviewPanel({ id, params, parked }: PaneProps) {
   const all = useSyncExternalStore(tabs.subscribe, tabs.snapshot);
   const active = all.find((tab) => tab.active)!;
 
-  // Params name the tabs a relaunch reopens; the store skips an unchanged patch.
+  // Params name the tabs a relaunch reopens, so only what they name rewrites them.
+  const named = all.map((tab) => `${tab.n}${tab.active ? '*' : ''}${tab.target}`).join('\n');
   useEffect(() => {
     paneWrite.updateParams(id, tabs.params());
-  }, [tabs, all, id, paneWrite]);
+  }, [tabs, named, id, paneWrite]);
   const title = active.url ? tabDisplayTitle(active) : null;
   useEffect(() => {
     if (title) paneWrite.setTitle(id, title);
@@ -94,13 +95,9 @@ export function WebviewPanel({ id, params, parked }: PaneProps) {
       className={`relative flex h-full w-full flex-col overflow-hidden bg-terminal-bg ${TERMINAL_BOTTOM_RADIUS_CLASS}`}
       onMouseDown={() => actions.onClickPanel(id)}
       // A chord the app webview hears: its focus is parked here, or no view is shown.
-      onKeyDown={(e) => {
-        if (passthroughPaneId !== id || !dispatchTabChord(id, e)) return;
-        e.preventDefault();
-        e.stopPropagation();
-      }}
+      onKeyDown={(e) => { if (passthroughPaneId === id) consumeTabChord(id, e); }}
     >
-      <TabStrip tabs={all} onSelect={tabs.select} onClose={(tabId) => closeTab(id, tabId)} onOpen={() => runTabCommand(id, 'open')} />
+      <TabStrip surfaceId={id} tabs={all} />
       <WebviewTabView key={active.tabId} surfaceId={id} tab={active} tabs={tabs} parked={parked} chromeRef={viewChrome} />
       {swapConfirm}
     </div>

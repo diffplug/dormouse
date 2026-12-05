@@ -8,8 +8,6 @@ import { isMacSelectAll } from '../../lib/select-all';
 import type { BrowserViewportSetting } from 'dor-lib-common/browser-viewports';
 import type { RenderMode } from './agent-browser-screen';
 import { TabStrip, useTabSwapGate } from './TabStrip';
-import { closeTab, runTabCommand } from './browser-tabs';
-import { isAppMenuChord } from './keyboard/chords';
 import { resolveRenderMode } from './browser-surface';
 import { BROWSER_PROVIDER_GUI, surfaceProvider } from './browser-automation';
 import { MOUSE_BUTTONS, MOUSE_BUTTON_MASKS, modifiers } from './agent-browser-input';
@@ -331,15 +329,12 @@ export function AgentBrowserPanel({ id, params: rawParams, parked, renderMode: r
     return () => canvas.removeEventListener('wheel', onWheel);
   }, [controller, toDevice]);
 
-  // Left uncancelled, the app menu takes its chords.
   const onKeyDown = (e: React.KeyboardEvent) => {
-    if (!interactiveRef.current || isAppMenuChord(e)) return;
-    e.preventDefault();
-    controller.handleKeyDownLike(e);
+    if (interactiveRef.current && controller.handleKeyDownLike(e)) e.preventDefault();
   };
 
   const onKeyUp = (e: React.KeyboardEvent) => {
-    if (!interactiveRef.current || isAppMenuChord(e)) return;
+    if (!interactiveRef.current) return;
     e.preventDefault();
     controller.sendKeyUp(e);
   };
@@ -360,7 +355,7 @@ export function AgentBrowserPanel({ id, params: rawParams, parked, renderMode: r
     const forward = (e: KeyboardEvent) => {
       // The Wall cancels ⌘A only to stop a native select-all of its UI
       // (docs/specs/mouse-and-clipboard.md → "3.9 Select All"); the page still takes it.
-      if (!interactiveRef.current || (e.defaultPrevented && !isMacSelectAll(e)) || isAppMenuChord(e)) return;
+      if (!interactiveRef.current || (e.defaultPrevented && !isMacSelectAll(e))) return;
       const el = elRef.current;
       if (el && e.target instanceof Node && el.contains(e.target)) return;
       // A screen modal (or any dialog) renders outside the pane element, so the
@@ -371,9 +366,9 @@ export function AgentBrowserPanel({ id, params: rawParams, parked, renderMode: r
       // Likewise never hijack keystrokes destined for an editable field that
       // lives outside the pane — notably the header's URL editor.
       if (isEditableTarget(e.target)) return;
+      if (e.type === 'keyup') controller.sendKeyUp(e);
+      else if (!controller.handleKeyDownLike(e)) return;
       e.preventDefault();
-      if (e.type === 'keydown') controller.handleKeyDownLike(e);
-      else controller.sendKeyUp(e);
     };
     window.addEventListener('keydown', forward, true);
     window.addEventListener('keyup', forward, true);
@@ -430,12 +425,7 @@ export function AgentBrowserPanel({ id, params: rawParams, parked, renderMode: r
       onKeyDown={onKeyDown}
       onKeyUp={onKeyUp}
     >
-      <TabStrip
-        tabs={tabs}
-        onSelect={controller.tabActions.select}
-        onClose={(tabId) => closeTab(id, tabId)}
-        onOpen={controller.tabActions.open && (() => runTabCommand(id, 'open'))}
-      />
+      <TabStrip surfaceId={id} tabs={tabs} />
       <div ref={viewportRef} className="relative flex min-h-0 flex-1 items-center justify-center">
         {/* Canvas stays mounted across pop-out (its listeners keep their element)
             — just hidden under the stub while a headed window renders instead. */}

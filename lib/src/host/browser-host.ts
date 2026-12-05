@@ -31,6 +31,7 @@ import {
   VIEWPORT_MAX_SIDE,
   isBlankUrl,
   isBrowsableUrl,
+  parseBrowserTabPages,
   type BrowserEditOp,
   type BrowserOp,
   type BrowserRequest,
@@ -168,18 +169,7 @@ function generateGuiSession(): string {
 
 const TAB_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 // The most tabs a launch reopens, and the longest page one may name.
-const REOPEN_MAX_TABS = 64;
-const REOPEN_MAX_URL = 8192;
-
-/** `value` as the tabs a launch reopens, or none: two or more bounded
- *  http(s) pages and an index among them. */
-function parseLaunchTabs(value: unknown): { tabs?: BrowserTabPages } {
-  const { urls, active } = (value ?? {}) as { urls?: unknown; active?: unknown };
-  const valid = Array.isArray(urls) && urls.length >= 2 && urls.length <= REOPEN_MAX_TABS
-    && urls.every((url) => isBrowsableUrl(url) && url.length <= REOPEN_MAX_URL)
-    && typeof active === 'number' && Number.isInteger(active) && active >= 0 && active < urls.length;
-  return valid ? { tabs: { urls: [...urls] as string[], active: active as number } } : {};
-}
+const REOPEN_MAX = { tabs: 64, url: 8192 };
 
 /** `value` as an optional request id: absent, valid, or `null` when invalid. */
 function optionalRequestId(value: unknown): { requestId?: string } | null {
@@ -235,7 +225,8 @@ function parseOp(r: Record<string, unknown>): BrowserOp | string {
       const id = optionalRequestId(r.requestId);
       if (!id) return 'invalid request id';
       const url = isBrowsableUrl(r.url) ? { url: r.url } : {};
-      const tabs = parseLaunchTabs(r.tabs);
+      const parsed = parseBrowserTabPages(r.tabs, REOPEN_MAX);
+      const tabs = parsed ? { tabs: parsed } : {};
       if (r.initialViewport !== undefined && !isBrowserViewportSetting(r.initialViewport)) return 'invalid initial viewport';
       const initialViewport = r.initialViewport === undefined ? {} : { initialViewport: r.initialViewport };
       return r.op === 'launch'

@@ -98,6 +98,7 @@ import {
   type LaunchFallback,
   browserDisplayModeFromParams,
   browserTabsFromParams,
+  tabsToParams,
   retainsLivePage,
   browserUrlFromParams,
   surfaceKindFromParams,
@@ -421,12 +422,13 @@ export function Wall({
   // Door chip labels and browser-display identities live in the store, so Wall
   // has to re-render when either changes — but only then. Subscribing to this
   // narrow joined projection (rather than `revision`) keeps a running parked
-  // browser current without waking Wall on every unrelated commit.
+  // browser current without waking Wall on every unrelated commit. A tab
+  // count here only signals a change; the chips validate the tabs.
   const doorDisplayMetadata = useSyncExternalStore(lath.store.subscribe, () => {
     const meta = lath.store.getSnapshot().leafMeta;
     return doorsRef.current.map((door) => {
       const leaf = meta.get(door.id);
-      return `${leaf?.title ?? ''}\u0001${surfaceKindFromParams(leaf?.params)}\u0001${browserDisplayModeFromParams(leaf?.params) ?? ''}\u0001${isPreviewSlotParams(leaf?.params)}\u0001${retainsLivePage(leaf?.params)}\u0001${browserTabsFromParams(leaf?.params)?.urls.length ?? ''}`;
+      return `${leaf?.title ?? ''}\u0001${surfaceKindFromParams(leaf?.params)}\u0001${browserDisplayModeFromParams(leaf?.params) ?? ''}\u0001${isPreviewSlotParams(leaf?.params)}\u0001${retainsLivePage(leaf?.params)}\u0001${(leaf?.params as { tabs?: { length?: number } } | undefined)?.tabs?.length ?? ''}`;
     }).join('\u0000');
   });
   // The Baseboard's chips: the runtime Doors plus the store's current fallback title
@@ -1652,7 +1654,7 @@ export function Wall({
     void closeBrowserSurface(id, from);
     // The tabs go along to a renderer that shows them; another keeps one page.
     const tabs = renderModeHasTabs(next.renderMode) ? browserTabsFromParams(from) : null;
-    lath.store.setMeta(id, browserLeafMeta(hostPathDisplay(browserUrlFromParams(next) ?? '', true), { ...next, tabs: tabs?.urls, activeTab: tabs?.active }));
+    lath.store.setMeta(id, browserLeafMeta(hostPathDisplay(browserUrlFromParams(next) ?? '', true), { ...next, ...tabsToParams(tabs) }));
   }, [lath]);
 
   // Listen for external "new terminal" requests (e.g. from the standalone AppBar)

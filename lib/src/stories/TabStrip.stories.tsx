@@ -1,13 +1,14 @@
 import type { Meta, StoryObj } from '@storybook/react';
-import { useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { TabStrip } from '../components/wall/TabStrip';
+import { registerAgentBrowserScreen } from '../components/wall/agent-browser-screen';
 import type { AgentBrowserTab } from '../lib/agent-browser-tab';
 
 /**
  * The tab strip every tabbed browser renderer draws under its header
  * (docs/specs/dor-browser.md → "Tabs"): absent below two tabs, × on hover and
  * always on the active tab, middle-click to close, double-click its own space
- * for a new tab — the stand-in host here opens a blank one.
+ * for a new tab — the stand-in screen here opens a blank one.
  */
 const PAGES: AgentBrowserTab[] = [
   { tabId: 't1', title: 'Vite + React', url: 'http://localhost:5173/', active: false },
@@ -17,19 +18,33 @@ const PAGES: AgentBrowserTab[] = [
 ];
 
 function TabStripFrame({ count = 3, active = 1, width = 620 }: { count?: number; active?: number; width?: number }) {
+  const surfaceId = useId();
   const [tabs, setTabs] = useState(() => PAGES.slice(0, count).map((tab, index) => ({ ...tab, active: index === active })));
-  const select = (tabId: string) => setTabs((current) => current.map((tab) => ({ ...tab, active: tab.tabId === tabId })));
-  return (
-    <div className="bg-terminal-bg" style={{ width, height: 120 }}>
-      <TabStrip
-        tabs={tabs}
-        onSelect={select}
-        onClose={(tabId) => setTabs((current) => current.filter((tab) => tab.tabId !== tabId))}
-        onOpen={() => setTabs((current) => [
+  useEffect(() => {
+    let current = tabs;
+    const set = (next: AgentBrowserTab[]) => setTabs(current = next);
+    const registration = registerAgentBrowserScreen(surfaceId, {
+      snapshot: { renderMode: 'agent-browser-screencast', viewport: { w: 1280, h: 720, dpr: 1 }, syncEngaged: true },
+      actions: { engageSync() {}, openModal() {} },
+      chrome: { url: '', displayUrl: '', title: null, key: null },
+      chromeActions: { navigate() {}, back() {}, forward() {}, reload() {} },
+      tabs: {
+        snapshot: () => current,
+        select: (tabId) => set(current.map((tab) => ({ ...tab, active: tab.tabId === tabId }))),
+        close: (tabId) => set(current.filter((tab) => tab.tabId !== tabId)),
+        open: () => set([
           ...current.map((tab) => ({ ...tab, active: false })),
           { tabId: `n${current.length + 1}`, title: null, url: 'about:blank', active: true },
-        ])}
-      />
+        ]),
+      },
+      hostCapable: false,
+    });
+    return () => registration.dispose();
+    // Registered once: the stand-in reads the strip's tabs through `current`.
+  }, [surfaceId]);
+  return (
+    <div className="bg-terminal-bg" style={{ width, height: 120 }}>
+      <TabStrip surfaceId={surfaceId} tabs={tabs} />
     </div>
   );
 }

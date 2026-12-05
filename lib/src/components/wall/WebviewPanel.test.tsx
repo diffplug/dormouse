@@ -631,22 +631,23 @@ describe('WebviewPanel', () => {
       expect(lastPlace()).toEqual(['place', `${ID}#3`, RECT]);
     });
 
-    it('keeps each tab\'s still, for when it is shown again behind an overlay', async () => {
-      vi.stubGlobal('createImageBitmap', vi.fn(async (blob: Blob) => ({ width: blob.size, height: 1, close: vi.fn() })));
+    it('keeps a still for the active tab alone, releasing the one a tab switch leaves', async () => {
+      const close = vi.fn();
+      vi.stubGlobal('createImageBitmap', vi.fn(async (blob: Blob) => ({ width: blob.size, height: 1, close })));
       await show({ params: tabbed });
       moved();
       await act(async () => pane.emit({ id: `${ID}#2`, kind: 'pointerleave' }));
+      expect(tabsOf().snapshot()[1]).toMatchObject({ still: expect.anything() });
       await act(async () => tabsOf().select(`${ID}#1`));
+      expect(close).toHaveBeenCalledOnce();
       await show({ params: tabbed, extra: <Occluder /> });
-      expect(container.querySelector('canvas')).toBeNull();
       await act(async () => tabsOf().select(`${ID}#2`));
-      expect(container.querySelector('canvas')).not.toBeNull();
+      expect(container.querySelector('canvas')).toBeNull();
     });
 
     it('registers its tabs on the screen, whose new tab opens blank and active with no view until an address is entered', async () => {
       await show({ passthrough: ID });
       moved();
-      expect(tabsOf().chords).toBe(true);
       await act(async () => runTabCommand(ID, 'open'));
       expect(strip()).toEqual(['example.com', 'New tab*']);
       expect(lastPlace()).toEqual(['place', VIEW, null]);

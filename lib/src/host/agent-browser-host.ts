@@ -34,7 +34,7 @@ import {
 import { WebSocket } from 'ws';
 import { isAllowedAgentBrowserBinary } from '../lib/agent-browser-binary';
 import { neutralBrowserCwd } from './browser-neutral-cwd';
-import { parseAgentBrowserTabs, parseTabRecord, type AgentBrowserTab } from '../lib/agent-browser-tab';
+import { parseAgentBrowserTabs, type AgentBrowserTab, type ListedTab } from '../lib/agent-browser-tab';
 import { CAPTURE_JPEG_QUALITY, type BrowserResult, type ViewerInput, type ViewerState } from '../lib/platform/browser-automation';
 import type { BrowserAct, BrowserProvider, LiveBrowser, ProviderBinding } from './browser-host';
 import { CAPTURE_TIMEOUT_MS } from './browser-capture';
@@ -165,8 +165,6 @@ function windowPage(info: unknown): { targetId: string; url: string; title?: unk
 
 /** One of a headed window's pages, as its browser's CDP reports it. */
 type WindowPage = { url: string; title: string | null };
-/** A tab the daemon lists, with the target it binds when it says. */
-type ListedTab = AgentBrowserTab & { targetId?: string };
 
 /**
  * A headed window's tabs: its pages as the browser reports them, in the order
@@ -811,34 +809,29 @@ export function createAgentBrowserProvider(deps: AgentBrowserProviderDeps = {}):
     // A headed window has no screencast; `daemonAction` proves the daemon.
     const rebinds = !headed;
     let unwatch: (() => void) | undefined;
+    // The stream's raw `status` and `tabs` last seen, dropped unparsed when re-sent.
     const lastState = new Map<string, string>();
+    // Every state message re-renders the pane: only a change goes on.
+    const sent = new Map<ViewerState['type'], string>();
+    const send = (message: ViewerState) => {
+      const json = JSON.stringify(message);
+      if (sent.get(message.type) === json) return;
+      sent.set(message.type, json);
+      sink.state(message);
+    };
     // The stream's status names the daemon's configured viewport, which a
     // headed window does not follow: the window's own, as its page reports
     // it, replaces it.
     let status: Extract<ViewerState, { type: 'status' }> | undefined;
     let windowViewport: MeasuredViewport | undefined;
-    let sentStatus: string | undefined;
-    // A headed window's tabs (`windowTabs`): the daemon's list, and once the
-    // observer has listed them, the window's pages and the one it shows.
+    // The daemon's tab list; a headed window's tabs (`windowTabs`) once the
+    // observer has listed its pages and the one it shows.
     let listed: ListedTab[] = [];
     let windowPages: ReadonlyMap<string, WindowPage> | undefined;
     let shownPage: string | undefined;
-    let sentTabs: string | undefined;
-    const sendWindowTabs = () => {
-      const tabs = windowPages ? windowTabs(windowPages, listed, shownPage) : listed.map(({ targetId: _, ...tab }) => tab);
-      const json = JSON.stringify(tabs);
-      if (json === sentTabs) return;
-      sentTabs = json;
-      sink.state({ type: 'tabs', tabs });
-    };
-    const sendStatus = () => {
-      if (!status) return;
-      const message = { ...status, ...windowViewport };
-      const json = JSON.stringify(message);
-      if (json === sentStatus) return;
-      sentStatus = json;
-      sink.state(message);
-    };
+    const stripped = () => listed.map(({ targetId: _, ...tab }) => tab);
+    const sendWindowTabs = () => send({ type: 'tabs', tabs: windowPages ? windowTabs(windowPages, listed, shownPage) : stripped() });
+    const sendStatus = () => { if (status) send({ ...status, ...windowViewport }); };
     socket.on('error', (error) => log(`[agent-browser] stream error: ${error.message}`));
     const open = new Promise<void>((resolve, reject) => {
       socket.once('open', () => {
@@ -888,17 +881,13 @@ export function createAgentBrowserProvider(deps: AgentBrowserProviderDeps = {}):
       lastState.set(message.type, text);
       if (message.type === 'tabs') {
         if (!Array.isArray(message.tabs)) return;
-        const tabs = (message.tabs as unknown[]).flatMap((record): ListedTab[] => {
-          const tab = parseTabRecord(record);
-          const targetId = tab && (record as { targetId?: unknown }).targetId;
-          return !tab ? [] : typeof targetId === 'string' ? [{ ...tab, targetId }] : [tab];
-        });
-        if (headed) {
-          listed = tabs;
-          sendWindowTabs();
-        } else sink.state({ type: 'tabs', tabs: tabs.map(({ targetId: _, ...tab }) => tab) });
+        listed = parseAgentBrowserTabs(message.tabs);
+        // The stream's list goes on whenever its raw text changed, never held
+        // back by `send`: a `url` clears the active title until a `tabs` restates it.
+        if (headed) sendWindowTabs();
+        else sink.state({ type: 'tabs', tabs: stripped() });
         // The daemon's tab ids (`t1`, `t2`, …) are never reused while it runs.
-        const active = tabs.find((tab) => tab.active)?.tabId;
+        const active = listed.find((tab) => tab.active)?.tabId;
         if (active !== undefined && !closing) {
           sink.shown(active);
           followActiveTab(b, port, streamActive, active, !rebinds);
@@ -926,6 +915,7 @@ export function createAgentBrowserProvider(deps: AgentBrowserProviderDeps = {}):
         measured: (measured, targetId) => {
           windowViewport = measured;
           sendStatus();
+          if (shownPage === targetId) return;
           shownPage = targetId;
           sendWindowTabs();
         },

@@ -113,7 +113,7 @@ The app replaces Tauri's default menu; its Reopen Closed item is `docs/specs/reo
 - **Must keep the Edit submenu on macOS**, Tool iframes' and pane webviews' only clipboard path (rationale).
 - **Must cancel the keydown of any chord the app webview handles**, so the menu item skips it (rationale): `docs/specs/mouse-and-clipboard.md` §3.9, §8.2, §8.9; `docs/specs/dor-browser.md` → "Tabs".
 - **Never add an Edit submenu on Windows or Linux** (rationale).
-- **Never cancel a macOS menu chord in a pane holding the keyboard**, except Close Window's and the Edit submenu's, which panes route (rationale).
+- **Never cancel a macOS menu chord in a pane holding the keyboard**, except Close Window's, a tabbed pane's tab close, and the Edit submenu's (rationale).
 
 ## Siri affordance
 

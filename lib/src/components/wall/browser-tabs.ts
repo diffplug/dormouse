@@ -16,11 +16,9 @@ export interface BrowserTabs {
   select(tabId: string): void;
   close(tabId: string): void;
   /** Open a tab, blank or at `url`, at the end of the strip and make it
-   *  active; absent where the renderer offers none (a Tool's page). */
+   *  active; absent where the renderer offers none (a Tool's page). Without
+   *  it the tab chords are the page's, which may bind them itself. */
   open?(url?: string): void;
-  /** Whether the tab chords are the pane's; off, they reach the page, which
-   *  may bind them itself (a Tool's page). */
-  readonly chords: boolean;
 }
 
 /**
@@ -71,10 +69,18 @@ export function closeTab(surfaceId: string, tabId: string): void {
  *  True when the chord was the pane's, so neither its keydown nor its keyup
  *  may reach the page. */
 export function dispatchTabChord(surfaceId: string, e: KeyLike, mac = IS_MAC): boolean {
-  const command = getAgentBrowserScreenController(surfaceId)?.tabs?.chords ? tabChord(e, mac) : null;
+  const command = getAgentBrowserScreenController(surfaceId)?.tabs?.open ? tabChord(e, mac) : null;
   if (command === null) return false;
   runTabCommand(surfaceId, command);
   return true;
+}
+
+/** {@link dispatchTabChord} for a DOM key path: a chord the pane took is
+ *  cancelled, so macOS's menu skips it, and stopped. */
+export function consumeTabChord(surfaceId: string, e: KeyLike & { preventDefault(): void; stopPropagation(): void }): void {
+  if (!dispatchTabChord(surfaceId, e)) return;
+  e.preventDefault();
+  e.stopPropagation();
 }
 
 /** The digit a key's position names, on any layout. */

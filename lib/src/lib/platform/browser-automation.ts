@@ -275,3 +275,13 @@ export function isBrowsableUrl(value: unknown): value is string {
     return false;
   }
 }
+
+/** `value` as tabs to reopen (`BrowserTabPages`), or null: two or more
+ *  http(s) pages, within `max`, and an index among them. */
+export function parseBrowserTabPages(value: unknown, max = { tabs: Infinity, url: Infinity }): BrowserTabPages | null {
+  const { urls, active } = (value ?? {}) as { urls?: unknown; active?: unknown };
+  const valid = Array.isArray(urls) && urls.length >= 2 && urls.length <= max.tabs
+    && urls.every((url) => isBrowsableUrl(url) && url.length <= max.url)
+    && typeof active === 'number' && Number.isInteger(active) && active >= 0 && active < urls.length;
+  return valid ? { urls: [...urls] as string[], active: active as number } : null;
+}

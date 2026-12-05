@@ -429,7 +429,7 @@ describe('handlePaneShortcuts browser tabs', () => {
 
   it('consumes n on a pane that offers no new tab (a Tool), staying in command mode', () => {
     const { open: _open, ...tool } = stubBrowserTabs(3);
-    withTabs({ ...tool, chords: false });
+    withTabs(tool);
     const ctx = makeCtx();
     expect(handlePaneShortcuts(keydown('n'), ctx, { current: null })).toBe(true);
     expect(ctx.enterPassthrough).not.toHaveBeenCalled();

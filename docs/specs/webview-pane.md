@@ -56,7 +56,7 @@ The app webview receives no key or pointer event while a pane webview holds focu
 - **Must recognize the tab chords exactly as `tabChord` does, withholding each from the page** (rationale).
 - **Must report which pane webview holds focus**: that is no real blur (`docs/specs/layout.md` -> "Corner cases" #2), and keeps presence (`docs/specs/alert.md` -> "Engagement").
 - `⌘=`, `⌘-`, and `⌘0` on macOS, matched by the character typed, and on Windows `Ctrl` with those keys or the wheel, zoom the page that holds the keyboard, unless the page handled the chord (rationale).
-- On macOS a chord bound to a menu item reaches the menu, never the page (rationale); the Edit submenu is the page's clipboard path (`docs/specs/standalone.md` -> "Application menu").
+- On macOS a chord bound to a menu item reaches the menu, never the page, but for a tab chord (rationale); the Edit submenu is the page's clipboard path (`docs/specs/standalone.md` -> "Application menu").
 
 Source of truth: `install`, `on_raw_input`, and `tab_chord` in `standalone/src-tauri/src/pane_webview.rs`; `paneWebviewHoldsFocus` in `lib/src/lib/window-focus.ts`.
 

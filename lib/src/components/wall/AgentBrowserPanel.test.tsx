@@ -1235,7 +1235,7 @@ describe('AgentBrowserPanel tabs', () => {
         const down = new KeyboardEvent('keydown', init);
         const up = new KeyboardEvent('keyup', init);
         await act(async () => { target.dispatchEvent(down); target.dispatchEvent(up); });
-        expect([down.defaultPrevented, up.defaultPrevented]).toEqual([false, false]);
+        expect(down.defaultPrevented).toBe(false);
       }
     }
     expect(container.contains(document.activeElement)).toBe(true);

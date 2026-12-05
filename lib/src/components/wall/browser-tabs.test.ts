@@ -26,13 +26,13 @@ describe('runTabCommand', () => {
   let dispose = () => {};
   afterEach(() => { dispose(); _resetReopenStackForTesting(); });
   /** Registers, replacing any registered before, so a case can try a second renderer. */
-  function tabsOf(count: number, active: number, { open = true, chords = true, urls = [] as string[] } = {}) {
+  function tabsOf(count: number, active: number, { open = true, urls = [] as string[] } = {}) {
     dispose();
     let tabs: AgentBrowserTab[] = Array.from({ length: count }, (_, i) => ({ tabId: `t${i + 1}`, title: null, url: urls[i] ?? `https://${i + 1}.example/`, active: i === active }));
     const select = vi.fn((tabId: string) => { tabs = tabs.map((tab) => ({ ...tab, active: tab.tabId === tabId })); });
     const close = vi.fn();
     const opened = vi.fn();
-    const registration = registerStubScreen('pane-tabs', { tabs: { snapshot: () => tabs, select, close, ...(open ? { open: opened } : {}), chords } });
+    const registration = registerStubScreen('pane-tabs', { tabs: { snapshot: () => tabs, select, close, ...(open ? { open: opened } : {}) } });
     const urlEditor = vi.fn();
     getAgentBrowserScreenController('pane-tabs')!.urlEditor = urlEditor;
     dispose = registration.dispose;
@@ -102,7 +102,7 @@ describe('runTabCommand', () => {
     expect(dispatchTabChord('pane-tabs', press({ metaKey: true, ...digit(9) }), true)).toBe(true);
     expect(dispatchTabChord('pane-tabs', press({ metaKey: true, ...letter('a') }), true)).toBe(false);
     expect(tabbed.select).toHaveBeenCalledExactlyOnceWith('t3');
-    const tool = tabsOf(3, 0, { chords: false });
+    const tool = tabsOf(3, 0, { open: false });
     expect(dispatchTabChord('pane-tabs', press({ metaKey: true, ...digit(9) }), true)).toBe(false);
     expect(tool.select).not.toHaveBeenCalled();
   });

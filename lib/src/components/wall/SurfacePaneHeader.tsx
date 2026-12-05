@@ -21,7 +21,7 @@ import {
   useAgentBrowserScreenController,
   useAgentBrowserDisplayMode,
 } from './agent-browser-screen';
-import { dispatchTabChord, runTabCommand } from './browser-tabs';
+import { consumeTabChord, runTabCommand } from './browser-tabs';
 import { isBlankUrl } from '../../lib/platform/browser-automation';
 import { BrowserDisplayButton } from './BrowserDisplayIcon';
 import { InlineEditInput } from './InlineEditInput';
@@ -168,25 +168,25 @@ export function SurfacePaneHeader({ id, title, parked }: PaneProps) {
                 URL but after the splits. */}
             {placement !== 'minimal' && <div className="flex shrink-0 items-center gap-0.5">
               <HeaderActionButton
-                className="flex h-5 min-w-5 items-center justify-center rounded transition-colors hover:bg-current/10"
+                className={chromeButton()}
                 onClick={(e) => { e.stopPropagation(); screen.chromeActions.back(); }}
                 ariaLabel="Back"
                 tooltip="Back"
               ><ArrowLeftIcon size={14} /></HeaderActionButton>
               <HeaderActionButton
-                className="flex h-5 min-w-5 items-center justify-center rounded transition-colors hover:bg-current/10"
+                className={chromeButton()}
                 onClick={(e) => { e.stopPropagation(); screen.chromeActions.forward(); }}
                 ariaLabel="Forward"
                 tooltip="Forward"
               ><ArrowRightIcon size={14} /></HeaderActionButton>
               <HeaderActionButton
-                className="flex h-5 min-w-5 items-center justify-center rounded transition-colors hover:bg-current/10"
+                className={chromeButton()}
                 onClick={(e) => { e.stopPropagation(); screen.chromeActions.reload(); triggerDevServerRescan(); }}
                 ariaLabel="Reload"
                 tooltip="Reload"
               ><ArrowClockwiseIcon size={14} /></HeaderActionButton>
               {screen.tabs?.open && <HeaderActionButton
-                className="flex h-5 min-w-5 items-center justify-center rounded transition-colors hover:bg-current/10"
+                className={chromeButton()}
                 onClick={(e) => { e.stopPropagation(); runTabCommand(id, 'open'); }}
                 ariaLabel="New tab"
                 tooltip="New tab"
@@ -288,14 +288,9 @@ export function SurfacePaneHeader({ id, title, parked }: PaneProps) {
       className={paneHeader({ state: isActiveHeader ? 'active' : 'inactive', class: inline ? undefined : 'gap-0.5 px-1' })}
       onMouseDown={() => actions.onClickPanel(id)}
       // A tab chord in the URL editor or the portaled popover, which the body
-      // never hears; cancelled, so macOS's menu skips it. Captured, as the
-      // editor stops its keys; a screencast's window listener has already run
-      // one aimed at the rest of the header.
-      onKeyDownCapture={(e) => {
-        if (e.defaultPrevented || !dispatchTabChord(id, e)) return;
-        e.preventDefault();
-        e.stopPropagation();
-      }}
+      // never hears. Captured, as the editor stops its keys; a screencast's
+      // window listener has already run one aimed at the rest of the header.
+      onKeyDownCapture={(e) => { if (!e.defaultPrevented) consumeTabChord(id, e); }}
       onContextMenu={(e) => {
         // The whole header opens the browser context, as `?` does; the URL editor keeps
         // its own menu, and the portaled controls popover is not the header.

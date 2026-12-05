@@ -8,15 +8,18 @@ import type { AgentBrowserTab } from '../../lib/agent-browser-tab';
 import { getPlatform } from '../../lib/platform';
 import { isBrowsableUrl } from '../../lib/platform/browser-automation';
 import type { PaneWebviewEvent, PaneWebviewHost, PaneWebviewPage } from '../../lib/platform/types';
-import { browserTabsFromParams, browserUrlFromParams, savedTabsParams } from './browser-surface';
+import { isRecord } from '../../lib/is-record';
+import { browserTabsFromParams, browserUrlFromParams, tabPages, tabsToParams } from './browser-surface';
 import { runTabCommand, type BrowserTabs } from './browser-tabs';
 
-/** One tab. Its `tabId` is its view's id with the host. */
+/** One tab. Its `tabId` is its view's id with the host, view `n`. */
 export interface WebviewTab extends AgentBrowserTab {
+  readonly n: number;
   /** What its view opens at: the newest http(s) page it reported, else the
    *  address it was given. */
   readonly target: string;
-  /** A still of its page, for its placeholder while its view is hidden. */
+  /** A still of its page, for its placeholder while its view is hidden: the
+   *  active tab's alone, as no other is drawn. */
   readonly still: ImageBitmap | null;
 }
 
@@ -26,13 +29,16 @@ function viewId(surfaceId: string, n: number): string {
   return `${surfaceId}#${n}`;
 }
 
-/** The view numbers params give the `count` tabs they name (`views`), or null
- *  unless each is a distinct positive integer: params come off the persisted
- *  session blob. */
-function savedViews(params: unknown, count: number): number[] | null {
-  const views = (params as { views?: unknown } | null | undefined)?.views;
-  if (!Array.isArray(views) || views.length !== count || new Set(views).size !== count) return null;
-  return views.every((n) => Number.isSafeInteger(n) && n > 0) ? views : null;
+/** The tabs params name — their targets, the active one, and each one's
+ *  view: the number `views` gives it, unless they are not a distinct positive
+ *  integer per tab (params come off the persisted session blob), else 1, 2, …. */
+function tabsFromParams(params: unknown): { targets: string[]; active: number; views: number[] } {
+  const saved = browserTabsFromParams(params);
+  const targets = saved?.urls ?? [browserUrlFromParams(params) ?? ''];
+  const views = isRecord(params) ? params.views : undefined;
+  const valid = Array.isArray(views) && views.length === targets.length && new Set(views).size === views.length
+    && views.every((n) => Number.isSafeInteger(n) && n > 0);
+  return { targets, active: saved?.active ?? 0, views: valid ? views : targets.map((_, i) => i + 1) };
 }
 
 /** The app's CSP admits no `data:` image, so a still is decoded for a canvas. */
@@ -55,23 +61,17 @@ export class WebviewTabs implements BrowserTabs {
   private readonly opened = new Set<string>();
   private readonly listeners = new Set<() => void>();
   private readonly handlers = new Map<string, (event: PaneWebviewEvent) => void>();
-  readonly chords = true;
 
   /** The tabs `params` name, each on the view `views` gives it: a move to
    *  another window adopts each as it is first shown there. */
   constructor(readonly surfaceId: string, params: unknown, private readonly host: PaneWebviewHost) {
-    const saved = browserTabsFromParams(params);
-    const targets = saved?.urls ?? [browserUrlFromParams(params) ?? ''];
-    const views = savedViews(params, targets.length) ?? targets.map((_, i) => i + 1);
+    const { targets, active, views } = tabsFromParams(params);
     this.next = Math.max(...views) + 1;
-    this.tabs = targets.map((target, i) => ({
-      tabId: viewId(surfaceId, views[i]),
-      target,
-      url: target,
-      title: null,
-      active: i === (saved?.active ?? 0),
-      still: null,
-    }));
+    this.tabs = targets.map((target, i) => this.tab(views[i], target, i === active));
+  }
+
+  private tab(n: number, target: string, active: boolean): WebviewTab {
+    return { tabId: viewId(this.surfaceId, n), n, target, url: target, title: null, active, still: null };
   }
 
   subscribe = (listener: () => void): (() => void) => {
@@ -84,8 +84,7 @@ export class WebviewTabs implements BrowserTabs {
 
   /** A blank tab or `target`, at the end of the strip and active. */
   open = (target = 'about:blank'): void => {
-    const tab = { tabId: viewId(this.surfaceId, this.next++), target, url: target, title: null, active: true, still: null };
-    this.set([...this.tabs.map((other) => ({ ...other, active: false })), tab]);
+    this.set([...this.tabs.map((other) => ({ ...other, active: false })), this.tab(this.next++, target, true)]);
   };
 
   select = (tabId: string): void => {
@@ -146,22 +145,25 @@ export class WebviewTabs implements BrowserTabs {
     }));
   }
 
-  /** Keep a still of the tab's page, unless the page moved on before it came. */
+  /** Keep a still of the active tab's page, unless the page moved on, or
+   *  another tab became active, before it came. */
   takeStill(tabId: string): void {
     const at = this.tabs.find((tab) => tab.tabId === tabId)?.url;
     void this.host.snapshot(tabId).then(decodeStill).then((still) => {
-      if (still) this.update(tabId, (tab) => tab.url === at ? { ...tab, still } : tab);
+      if (!still) return;
+      if (this.tabs.some((tab) => tab.tabId === tabId && tab.active && tab.url === at)) this.update(tabId, (tab) => ({ ...tab, still }));
+      else still.close();
     });
   }
 
   /** The params that name these tabs (docs/specs/dor-browser.md -> "Tabs")
    *  and their views: nothing while no tab has a page. */
   params(): Record<string, unknown> {
-    const named = savedTabsParams(this.tabs.map((tab) => ({ url: tab.target, active: tab.active })), false);
+    const named = tabPages(this.tabs.map((tab) => ({ url: tab.target, active: tab.active })));
     const pages = this.tabs.filter((tab) => isBrowsableUrl(tab.target));
-    const shown = pages[named.activeTab ?? 0];
+    const shown = pages[named?.active ?? 0];
     if (!shown) return {};
-    return { ...named, url: shown.target, views: pages.map((tab) => Number(tab.tabId.slice(this.surfaceId.length + 1))) };
+    return { ...tabsToParams(named), url: shown.target, views: pages.map((tab) => tab.n) };
   }
 
   /** Route the host's `event` for one of these tabs' views: false when no
@@ -187,8 +189,13 @@ export class WebviewTabs implements BrowserTabs {
     this.set(this.tabs.map((candidate) => candidate === tab ? next : candidate));
   }
 
+  /** A still that is no longer kept — replaced, or its tab inactive or
+   *  closed — is released. */
   private set(tabs: WebviewTab[]): void {
-    this.tabs = tabs;
+    const next = tabs.map((tab) => tab.active || !tab.still ? tab : { ...tab, still: null });
+    const kept = new Set(next.map((tab) => tab.still));
+    for (const tab of this.tabs) if (tab.still && !kept.has(tab.still)) tab.still.close();
+    this.tabs = next;
     for (const listener of this.listeners) listener();
   }
 }
@@ -221,7 +228,8 @@ export function acquireWebviewTabs(surfaceId: string, params: unknown): WebviewT
 export function closeWebviewTabs(surfaceId: string, params: unknown): void {
   const host = getPlatform().paneWebview;
   if (!host) return;
-  for (const tab of (registry.get(surfaceId) ?? new WebviewTabs(surfaceId, params, host)).snapshot()) host.close(tab.tabId);
+  const views = registry.get(surfaceId)?.snapshot().map((tab) => tab.n) ?? tabsFromParams(params).views;
+  for (const n of views) host.close(viewId(surfaceId, n));
   registry.delete(surfaceId);
 }
 

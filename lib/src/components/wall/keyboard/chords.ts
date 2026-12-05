@@ -1,4 +1,5 @@
 import { IS_MAC } from '../../../lib/platform';
+import type { KeyLike } from '../agent-browser-input';
 
 /** Copy/cut chord: `⌘` on macOS, `Ctrl` elsewhere. macOS keeps the clean
  *  separation where `Ctrl+C` stays the running program's interrupt
@@ -9,7 +10,7 @@ export function hasCopyModifier(e: KeyboardEvent): boolean {
 
 /** The platform's command modifier alone: `⌘` on macOS, `Ctrl` elsewhere,
  *  never both, so a Mac's `Ctrl` chords stay the program's keys. */
-export function hasPrimaryModifier(e: { ctrlKey: boolean; metaKey: boolean }, mac = IS_MAC): boolean {
+export function hasPrimaryModifier(e: Pick<KeyLike, 'ctrlKey' | 'metaKey'>, mac = IS_MAC): boolean {
   return mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
 }
 
@@ -33,7 +34,7 @@ export function hasPasteModifier(e: KeyboardEvent): boolean {
 }
 
 /** The letter a key types, or on a non-Latin layout the one at its position. */
-export function letterOf(e: { key: string; code: string }): string {
+export function letterOf(e: Pick<KeyLike, 'key' | 'code'>): string {
   if (/^[a-z]$/i.test(e.key)) return e.key.toLowerCase();
   return /^Key[A-Z]$/.test(e.code) ? e.code.slice(3).toLowerCase() : '';
 }
@@ -44,7 +45,7 @@ const APP_MENU_CHORDS = new Set(['q', 'h', '⌥h', 'm', '⌃f', '⇧t']);
 
 /** Whether `e` is an {@link APP_MENU_CHORDS} chord, which a pane holding the
  *  keyboard leaves uncancelled so the menu takes it. */
-export function isAppMenuChord(e: { key: string; code: string; altKey: boolean; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean }, mac = IS_MAC): boolean {
+export function isAppMenuChord(e: KeyLike, mac = IS_MAC): boolean {
   if (!mac || !e.metaKey) return false;
   return APP_MENU_CHORDS.has(`${e.ctrlKey ? '⌃' : ''}${e.altKey ? '⌥' : ''}${e.shiftKey ? '⇧' : ''}${letterOf(e)}`);
 }

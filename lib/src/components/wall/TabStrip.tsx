@@ -5,24 +5,22 @@ import { clsx } from 'clsx';
 import { renderModeHasTabs } from 'dor-lib-common/browser-providers';
 import type { AgentBrowserTab } from '../../lib/agent-browser-tab';
 import { useOccludePaneWebviews } from '../../lib/pane-webview-occlusion';
-import type { RenderMode } from './agent-browser-screen';
+import { Shortcut } from '../design';
+import { getAgentBrowserScreenController, type RenderMode } from './agent-browser-screen';
+import { closeTab, runTabCommand } from './browser-tabs';
 import { tabDisplayTitle } from './browser-url';
 
-/** Absent with fewer than two tabs. Middle-click closes a tab; a double-click
- *  on the strip's own space, between or past the tabs, opens one (`onOpen`). */
-export function TabStrip({ tabs, onSelect, onClose, onOpen }: {
-  tabs: readonly AgentBrowserTab[];
-  onSelect(tabId: string): void;
-  onClose(tabId: string): void;
-  onOpen?(): void;
-}) {
+/** The Surface's `tabs`, driven through its screen's. Absent with fewer than
+ *  two tabs. Middle-click closes a tab; a double-click on the strip's own
+ *  space, between or past the tabs, opens one where the Surface offers it. */
+export function TabStrip({ surfaceId, tabs }: { surfaceId: string; tabs: readonly AgentBrowserTab[] }) {
   if (tabs.length < 2) return null;
   return (
     <div
       data-tab-strip
       className="flex shrink-0 items-center gap-0.5 overflow-x-auto border-b border-border bg-surface-raised px-1 py-0.5"
       onDoubleClick={(e) => {
-        if (e.target === e.currentTarget) onOpen?.();
+        if (e.target === e.currentTarget) runTabCommand(surfaceId, 'open');
       }}
     >
       {tabs.map((tab) => (
@@ -35,7 +33,7 @@ export function TabStrip({ tabs, onSelect, onClose, onOpen }: {
             tab.active ? 'bg-terminal-bg text-foreground' : 'text-muted hover:bg-terminal-bg/60',
           )}
           onClick={() => {
-            if (!tab.active) onSelect(tab.tabId);
+            if (!tab.active) getAgentBrowserScreenController(surfaceId)?.tabs?.select(tab.tabId);
           }}
           // A middle press would start the browser's autoscroll.
           onMouseDown={(e) => {
@@ -44,7 +42,7 @@ export function TabStrip({ tabs, onSelect, onClose, onOpen }: {
           onAuxClick={(e) => {
             if (e.button !== 1) return;
             e.preventDefault();
-            onClose(tab.tabId);
+            closeTab(surfaceId, tab.tabId);
           }}
         >
           <span className="truncate">{tabDisplayTitle(tab)}</span>
@@ -57,7 +55,7 @@ export function TabStrip({ tabs, onSelect, onClose, onOpen }: {
             )}
             onClick={(e) => {
               e.stopPropagation();
-              onClose(tab.tabId);
+              closeTab(surfaceId, tab.tabId);
             }}
           >
             ×
@@ -120,7 +118,7 @@ function TabSwapConfirm({ others, onContinue, onCancel }: {
         <span className="font-semibold">{others} other tab{others === 1 ? '' : 's'}</span> will be closed.
       </div>
       <div className="text-xs text-muted">
-        Press <kbd className="rounded bg-app-bg px-1 py-0.5 font-mono">c</kbd> to continue · <kbd className="rounded bg-app-bg px-1 py-0.5 font-mono">Esc</kbd> to cancel
+        <Shortcut>c</Shortcut> to continue · <Shortcut>Esc</Shortcut> to cancel
       </div>
     </div>
   );

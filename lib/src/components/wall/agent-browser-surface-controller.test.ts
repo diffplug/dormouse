@@ -2022,10 +2022,8 @@ describe('tabs across relaunches (docs/specs/dor-browser.md → "Tabs")', () => 
     tabsMessage(1111, [{ tabId: 't1', url: A }, { tabId: 't3', url: C }, { tabId: 't4', url: 'chrome://newtab/', active: true }]);
     tabsMessage(1111, [{ tabId: 't1', url: A }, { tabId: 't4', url: 'about:blank', active: true }, { tabId: 't3', url: C }]);
     tabsMessage(1111, [{ tabId: 't1', url: A, active: true }]);
-    // The store skips a write that changes nothing.
     expect(tabWrites(sink)).toEqual([
       { url: C, tabs: [A, C], activeTab: 1 },
-      { tabs: [A, C], activeTab: 1 },
       { tabs: [A, C], activeTab: 0 },
       { url: A, tabs: undefined, activeTab: undefined },
     ]);
@@ -2038,7 +2036,7 @@ describe('tabs across relaunches (docs/specs/dor-browser.md → "Tabs")', () => 
     controller.attachView(sink);
     await flushMicrotasks();
     tabsMessage(1111, [{ tabId: 't1', url: A, active: true }, { tabId: 't2', url: B }]);
-    expect(tabWrites(sink)).toEqual([{ tabs: undefined, activeTab: undefined }]);
+    expect(tabWrites(sink)).toEqual([]);
   });
 
   it('a restored pane asks its attach to reopen the tabs params name, opening none itself', async () => {

@@ -35,7 +35,7 @@ import {
 } from './agent-browser-screen';
 import { dispatchTabChord, type BrowserTabs } from './browser-tabs';
 import { closeWebviewTabs, forgetAllWebviewTabs } from './webview-tabs';
-import { hasPrimaryModifier } from './keyboard/chords';
+import { hasPrimaryModifier, isAppMenuChord } from './keyboard/chords';
 import { hostPathDisplay, tabDisplayTitle } from './browser-url';
 import { parseRenderMode } from 'dor-lib-common/browser-providers';
 import {
@@ -49,7 +49,7 @@ import {
   surfaceProvider,
   type BrowserHandle,
 } from './browser-automation';
-import { agentBrowserSessionFromParams, browserTabsFromParams, isToolParams, resolveRenderMode, savedTabsParams, toolFirstLoadUrl, viewportFromMeasurement } from './browser-surface';
+import { agentBrowserSessionFromParams, browserTabsFromParams, isToolParams, resolveRenderMode, tabPages, tabsToParams, toolFirstLoadUrl, viewportFromMeasurement } from './browser-surface';
 import { withoutRehydrateParam } from '@dor-tools/api/osc';
 import {
   EDIT_OPS,
@@ -479,7 +479,6 @@ export class AgentBrowserSurfaceController {
       select: (tabId) => this.selectTab(tabId),
       close: (tabId) => void this.drive(`tab close ${tabId}`, (browser) => browser.tab('close', tabId)),
       ...(this.isTool ? {} : { open: (url) => this.openTab(url) }),
-      chords: !this.isTool,
     };
 
     this.viewSnapshot = this.buildViewSnapshot();
@@ -843,15 +842,14 @@ export class AgentBrowserSurfaceController {
   /** The daemon can be driven again: catch up on what waited for it. The
    *  pane's size goes to the host once the socket opens. */
   private drivable(): void {
+    const { url, headed, viewport, tabs = [] } = this.pendingIntent;
+    const relaunching = headed !== undefined && headed !== this.headed;
     // Tabs wait out a relaunch.
-    const { url, headed, viewport, ...waiting } = this.pendingIntent;
-    this.pendingIntent = waiting;
+    this.pendingIntent = relaunching ? { tabs } : {};
     // A popped-out window is never sized.
     if (viewport && !this.headed) this.issueFixedViewport(viewport);
-    if (headed !== undefined && headed !== this.headed) return this.relaunch(headed, url);
+    if (relaunching) return this.relaunch(headed, url);
     if (url) this.drive(`open ${url}`, (browser) => browser.navigate(url));
-    const { tabs = [] } = waiting;
-    delete this.pendingIntent.tabs;
     for (const tab of tabs) this.openTab(tab);
   }
 
@@ -1408,10 +1406,11 @@ export class AgentBrowserSurfaceController {
       this.latestRestorableUrl = url;
       if (url !== this.paramsUrl) patch.url = this.paramsUrl = url;
     }
-    if (tabs) {
-      const named = savedTabsParams(tabs, this.isTool);
-      this.savedTabs = browserTabsFromParams(named);
-      Object.assign(patch, named);
+    // A Tool's page is one document.
+    const pages = tabs && !this.isTool ? tabPages(tabs) : null;
+    if (tabs && JSON.stringify(pages) !== JSON.stringify(this.savedTabs)) {
+      this.savedTabs = pages;
+      Object.assign(patch, tabsToParams(pages));
     }
     if (Object.keys(patch).length > 0) this.writeParams(patch);
   }
@@ -1762,10 +1761,12 @@ export class AgentBrowserSurfaceController {
   /** A key the pane takes itself — a tab chord, paste, an editing chord —
    *  never reaches the page, nor does its keyup. macOS sends no keyup for a
    *  key released under ⌘, so a key's record lasts only until it goes down
-   *  again. */
-  handleKeyDownLike(e: KeyLike): void {
+   *  again. False for a macOS app-menu chord, which the view leaves
+   *  uncancelled so the menu takes it; true for every key the pane answered. */
+  handleKeyDownLike(e: KeyLike): boolean {
+    if (isAppMenuChord(e)) return false;
     this.forwardedKeys.delete(e.code);
-    if (dispatchTabChord(this.id, e)) return;
+    if (dispatchTabChord(this.id, e)) return true;
     // Paste and the editing chords below take the platform's own modifier,
     // so a Mac's Ctrl+V and Ctrl+C stay the page's keys (a web terminal's
     // quoted-insert and interrupt).
@@ -1773,11 +1774,11 @@ export class AgentBrowserSurfaceController {
     if (platformMod && e.key.toLowerCase() === 'v') {
       // A slow read must not land in a browser relaunched meanwhile.
       const { phase, connection } = this;
-      if (phase.k !== 'live' || !connection) return;
+      if (phase.k !== 'live' || !connection) return true;
       void readTextFromClipboard().then((text) => {
         if (text && this.phase === phase && this.connection === connection) this.insertText(text);
       });
-      return;
+      return true;
     }
     // Native editing chords (select-all/copy/cut) don't fire over the stream
     // input path (CDP commands field is dropped), on any platform. Route the
@@ -1789,11 +1790,12 @@ export class AgentBrowserSurfaceController {
       const op = EDIT_OPS[e.key.toLowerCase() as keyof typeof EDIT_OPS];
       if (op && this.hosted && this.session) {
         this.drive(op, (browser) => browser.edit(op));
-        return;
+        return true;
       }
     }
     this.forwardedKeys.add(e.code);
     this.sendKey(e, 'keyDown');
+    return true;
   }
 
   // --- diagnostics ---

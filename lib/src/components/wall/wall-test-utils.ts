@@ -251,7 +251,7 @@ export function registerStubScreen(
 /** `count` tabs for a stub screen, the first active, with spy actions. */
 export function stubBrowserTabs(count = 0) {
   const tabs = Array.from({ length: count }, (_, i) => ({ tabId: `t${i + 1}`, title: null, url: `https://${i + 1}.example/`, active: i === 0 }));
-  return { snapshot: () => tabs, select: vi.fn(), close: vi.fn(), open: vi.fn(), chords: true } satisfies BrowserTabs;
+  return { snapshot: () => tabs, select: vi.fn(), close: vi.fn(), open: vi.fn() } satisfies BrowserTabs;
 }
 
 /** How a fake browser host answers one kind of request. */
