@@ -2,7 +2,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AgentBrowserTab } from '../../lib/agent-browser-tab';
 import { getAgentBrowserScreenController } from './agent-browser-screen';
 import type { TabCommand } from '../../lib/platform/types';
-import { dispatchTabChord, runTabCommand, tabChord } from './browser-tabs';
+import { _reopenRecordsForTesting, _resetReopenStackForTesting } from '../../lib/reopen-stack';
+import { closeTab, dispatchTabChord, isReopenChord, runTabCommand, tabChord } from './browser-tabs';
 import { registerStubScreen } from './wall-test-utils';
 import cases from './tab-chord-cases.json';
 
@@ -21,13 +22,23 @@ describe('tabChord', () => {
   });
 });
 
+describe('isReopenChord', () => {
+  it('is macOS ⌘⇧T alone, on any layout', () => {
+    expect(isReopenChord(press({ metaKey: true, shiftKey: true, key: 'T', code: 'KeyT' }), true)).toBe(true);
+    expect(isReopenChord(press({ metaKey: true, shiftKey: true, key: 'Е', code: 'KeyT' }), true)).toBe(true);
+    expect(isReopenChord(press({ metaKey: true, key: 't', code: 'KeyT' }), true)).toBe(false);
+    expect(isReopenChord(press({ metaKey: true, shiftKey: true, altKey: true, key: 'T', code: 'KeyT' }), true)).toBe(false);
+    expect(isReopenChord(press({ ctrlKey: true, shiftKey: true, key: 'T', code: 'KeyT' }), false)).toBe(false);
+  });
+});
+
 describe('runTabCommand', () => {
   let dispose = () => {};
-  afterEach(() => dispose());
+  afterEach(() => { dispose(); _resetReopenStackForTesting(); });
   /** Registers, replacing any registered before, so a case can try a second renderer. */
-  function tabsOf(count: number, active: number, { open = true, chords = true } = {}) {
+  function tabsOf(count: number, active: number, { open = true, chords = true, urls = [] as string[] } = {}) {
     dispose();
-    let tabs: AgentBrowserTab[] = Array.from({ length: count }, (_, i) => ({ tabId: `t${i + 1}`, title: null, url: `https://${i + 1}.example/`, active: i === active }));
+    let tabs: AgentBrowserTab[] = Array.from({ length: count }, (_, i) => ({ tabId: `t${i + 1}`, title: null, url: urls[i] ?? `https://${i + 1}.example/`, active: i === active }));
     const select = vi.fn((tabId: string) => { tabs = tabs.map((tab) => ({ ...tab, active: tab.tabId === tabId })); });
     const close = vi.fn();
     const opened = vi.fn();
@@ -70,6 +81,30 @@ describe('runTabCommand', () => {
     expect(tool.run('open')).toBe(false);
     expect(tool.urlEditor).not.toHaveBeenCalled();
     expect(runTabCommand('pane-none', 'next')).toBe(false);
+  });
+
+  it('records a tab the user closes for Reopen, by chord or from the strip', () => {
+    const { run, close } = tabsOf(3, 1);
+    run('close');
+    closeTab('pane-tabs', 't3');
+    expect(close.mock.calls.map(([id]) => id)).toEqual(['t2', 't3']);
+    expect(_reopenRecordsForTesting()).toEqual([
+      { kind: 'tab', closedAt: expect.any(Number), surfaceId: 'pane-tabs', url: 'https://3.example/' },
+      { kind: 'tab', closedAt: expect.any(Number), surfaceId: 'pane-tabs', url: 'https://2.example/' },
+    ]);
+  });
+
+  it('records no blank tab, none a renderer could not open again, and no last tab', () => {
+    const blank = tabsOf(2, 0, { urls: ['about:blank'] });
+    closeTab('pane-tabs', 't1');
+    expect(blank.close).toHaveBeenCalledExactlyOnceWith('t1');
+    const tool = tabsOf(2, 0, { open: false });
+    closeTab('pane-tabs', 't1');
+    expect(tool.close).toHaveBeenCalledExactlyOnceWith('t1');
+    const last = tabsOf(1, 0);
+    closeTab('pane-tabs', 't1');
+    expect(last.close).not.toHaveBeenCalled();
+    expect(_reopenRecordsForTesting()).toEqual([]);
   });
 
   it('runs a chord only where the pane takes them', () => {

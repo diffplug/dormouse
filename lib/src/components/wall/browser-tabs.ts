@@ -2,7 +2,9 @@
  *  every caller drives it through; see docs/specs/dor-browser.md → "Tabs". */
 import type { AgentBrowserTab } from '../../lib/agent-browser-tab';
 import { IS_MAC } from '../../lib/platform';
+import { isBrowsableUrl } from '../../lib/platform/browser-automation';
 import type { TabCommand } from '../../lib/platform/types';
+import { pushReopenRecord } from '../../lib/reopen-stack';
 import type { KeyLike } from './agent-browser-input';
 import { getAgentBrowserScreenController } from './agent-browser-screen';
 import { hasPrimaryModifier } from './keyboard/chords';
@@ -13,9 +15,9 @@ export interface BrowserTabs {
   snapshot(): readonly AgentBrowserTab[];
   select(tabId: string): void;
   close(tabId: string): void;
-  /** Open a blank tab and make it active; absent where the renderer offers
-   *  none (a Tool's page). */
-  open?(): void;
+  /** Open a tab, blank or at `url`, at the end of the strip and make it
+   *  active; absent where the renderer offers none (a Tool's page). */
+  open?(url?: string): void;
   /** Whether the tab chords are the pane's; off, they reach the page, which
    *  may bind them itself (a Tool's page). */
   readonly chords: boolean;
@@ -40,7 +42,7 @@ export function runTabCommand(surfaceId: string, command: TabCommand): boolean {
   const all = tabs.snapshot();
   const active = all.findIndex((tab) => tab.active);
   if (command === 'close') {
-    if (active >= 0 && all.length > 1) tabs.close(all[active].tabId);
+    if (active >= 0) closeTab(surfaceId, all[active].tabId);
     return true;
   }
   const index = typeof command === 'number' ? command - 1
@@ -49,6 +51,20 @@ export function runTabCommand(surfaceId: string, command: TabCommand): boolean {
   const tab = all[index];
   if (tab && !tab.active) tabs.select(tab.tabId);
   return true;
+}
+
+/**
+ * The user closes the Surface's tab `tabId`: from its strip, a chord, or a
+ * command. A tab with an http(s) page, on a Surface that can open one again,
+ * joins the Reopen record (docs/specs/reopen.md). The last tab never closes.
+ */
+export function closeTab(surfaceId: string, tabId: string): void {
+  const tabs = getAgentBrowserScreenController(surfaceId)?.tabs;
+  const all = tabs?.snapshot() ?? [];
+  const tab = all.find((candidate) => candidate.tabId === tabId);
+  if (!tabs || !tab || all.length < 2) return;
+  if (tabs.open && isBrowsableUrl(tab.url)) pushReopenRecord({ kind: 'tab', closedAt: Date.now(), surfaceId, url: tab.url });
+  tabs.close(tabId);
 }
 
 /** Run the tab chord `e` on the Surface's tabs, for every renderer's key path.
@@ -71,6 +87,12 @@ function digitOf(code: string): number | null {
 function letterOf(e: KeyLike): string {
   if (/^[a-z]$/i.test(e.key)) return e.key.toLowerCase();
   return /^Key[A-Z]$/.test(e.code) ? e.code.slice(3).toLowerCase() : '';
+}
+
+/** macOS ⌘⇧T, Reopen's menu item: a pane holding the keyboard leaves it
+ *  uncancelled so the menu takes it. */
+export function isReopenChord(e: KeyLike, mac = IS_MAC): boolean {
+  return mac && e.metaKey && e.shiftKey && !e.ctrlKey && !e.altKey && letterOf(e) === 't';
 }
 
 /**

@@ -1,14 +1,15 @@
 import { isWorkspaceTransferPending } from '../../lib/window-session-aggregator';
 import type { ReopenResponse } from 'dor/commands/types';
 import { getPlatform } from '../../lib/platform';
-import { newestReopenClosedAt, popReopenRecord, pushReopenRecord, type SurfaceReopenRecord, type WorkspaceReopenRecord } from '../../lib/reopen-stack';
+import { newestReopenClosedAt, popReopenRecord, pushReopenRecord, type ReopenRecord, type SurfaceReopenRecord, type TabReopenRecord, type WorkspaceReopenRecord } from '../../lib/reopen-stack';
 import { withFreshSurfaceIds } from '../../lib/session-remap';
 import { getPendingKills, pendingKillKey, restorePendingKill, type PendingKill } from '../../lib/pending-kills';
 import { restoreSession } from '../../lib/session-restore';
 import { createWorkspace, generateWorkspaceId, getActiveWorkspaceId, moveWorkspace, setActiveWorkspace } from '../../lib/workspace-store';
 import type { DorControlRequest } from './use-dor-control';
 import { wallBootFromResult } from './wall-types';
-import { getWallHandle } from './wall-handles';
+import { getWallHandle, wallHandleOwning, type WallHandle } from './wall-handles';
+import { getAgentBrowserScreenController } from './agent-browser-screen';
 import { mountingRefusal } from './dor-control-shared';
 import { setWorkspaceBootPlan } from './workspace-boot-plans';
 
@@ -40,7 +41,34 @@ export async function reopenClosed({ gesture }: { gesture: boolean }): Promise<R
     if (gesture) getWallHandle(getActiveWorkspaceId())?.showNotice(NOTHING_TO_REOPEN);
     return null;
   }
+  if (record.kind === 'tab') {
+    // A tab goes with its Surface, whose own record holds its tabs: past one
+    // gone, the next candidate answers, against the host's windows again.
+    const target = tabTarget(record.surfaceId);
+    return target ? reopenTab(record, target, gesture) : reopenClosed({ gesture });
+  }
   return record.kind === 'workspace' ? reopenWorkspace(record, gesture) : reopenSurface(record, gesture);
+}
+
+type TabTarget = { handle: WallHandle; open(url: string): void };
+
+/** Where a closed tab of `surfaceId` reopens: the Surface, while a Wall here
+ *  holds it and its renderer opens tabs; else null. */
+function tabTarget(surfaceId: string): TabTarget | null {
+  const handle = wallHandleOwning(surfaceId);
+  const open = getAgentBrowserScreenController(surfaceId)?.tabs?.open;
+  return handle && open ? { handle, open } : null;
+}
+
+/** A closed tab comes back as a new active tab at the end of its Surface's strip. */
+function reopenTab(record: TabReopenRecord, { handle, open }: TabTarget, gesture: boolean): ReopenResponse | null {
+  if (refuseTransferring(handle, record, gesture)) return null;
+  open(record.url);
+  if (gesture) {
+    setActiveWorkspace(handle.workspaceId);
+    handle.focusSurface(record.surfaceId, true);
+  }
+  return { status: 'reopened', kind: 'tab', surfaceId: record.surfaceId };
 }
 
 /** A host that cannot answer leaves this Window's own candidates to answer. */
@@ -61,14 +89,20 @@ function reopenSurface(record: SurfaceReopenRecord, gesture: boolean): ReopenRes
     if (gesture) return null;
     throw new Error(mountingRefusal(getActiveWorkspaceId()));
   }
-  if (isWorkspaceTransferPending(handle.workspaceId)) {
-    pushReopenRecord(record);
-    if (gesture) { handle.showNotice('Workspace is transferring'); return null; }
-    throw new Error('Workspace is transferring');
-  }
+  if (refuseTransferring(handle, record, gesture)) return null;
   if (gesture) setActiveWorkspace(handle.workspaceId);
   const id = handle.reopenSurface(record, gesture);
   return { status: 'reopened', kind: 'surface', surfaceId: id };
+}
+
+/** A Workspace mid-transfer takes nothing: keep the record, and refuse a
+ *  gesture with a notice (true) or `dor reopen` with an error. */
+function refuseTransferring(handle: WallHandle, record: ReopenRecord, gesture: boolean): boolean {
+  if (!isWorkspaceTransferPending(handle.workspaceId)) return false;
+  pushReopenRecord(record);
+  if (!gesture) throw new Error('Workspace is transferring');
+  handle.showNotice('Workspace is transferring');
+  return true;
 }
 
 /**

@@ -21,6 +21,7 @@ import { ModeContext, PaneWriteContext, SelectedIdContext, WallActionsContext, W
 import { setHostShown } from '../../lib/host-shown';
 import { installBrowserHost, stubWallActions as stubActions } from './wall-test-utils';
 import { encodeViewerFrame } from '../../lib/platform/browser-automation';
+import { _reopenRecordsForTesting, _resetReopenStackForTesting } from '../../lib/reopen-stack';
 
 // Any test host counts as a Mac for the forwarder's ⌘A exemption.
 vi.mock('../../lib/select-all', () => ({ isMacSelectAll: (e: KeyboardEvent) => e.type === 'keydown' && e.metaKey && e.key === 'a' }));
@@ -113,6 +114,7 @@ afterEach(() => {
   // bound to old platform mocks.
   disposeAllAgentBrowserSurfaceControllers();
   handedOver.clear();
+  _resetReopenStackForTesting();
   container.remove();
   vi.restoreAllMocks();
   setPlatform(new FakePtyAdapter());
@@ -1222,6 +1224,28 @@ describe('AgentBrowserPanel tabs', () => {
     });
     await chord({ key: 't', code: 'KeyT' });
     expect(sentKeys().map((m) => JSON.parse(m).eventType)).toEqual(['keyDown', 'keyUp']);
+  });
+
+  it('leaves macOS ⌘⇧T uncancelled for Reopen\'s menu item, sending the page nothing', async () => {
+    await renderWithTabs();
+    const init = { key: 'T', code: 'KeyT', metaKey: true, shiftKey: true, bubbles: true, cancelable: true };
+    // From the window's fallback, and from the pane holding the keyboard.
+    for (const target of [window, document.activeElement!]) {
+      const down = new KeyboardEvent('keydown', init);
+      const up = new KeyboardEvent('keyup', init);
+      await act(async () => { target.dispatchEvent(down); target.dispatchEvent(up); });
+      expect([down.defaultPrevented, up.defaultPrevented]).toEqual([false, false]);
+    }
+    expect(container.contains(document.activeElement)).toBe(true);
+    expect(sentKeys()).toEqual([]);
+  });
+
+  it('records a tab closed from its strip for Reopen', async () => {
+    await renderWithTabs();
+    await act(async () => {
+      (chipFor('t2').querySelector('button[aria-label="Close tab"]') as HTMLButtonElement).dispatchEvent(new MouseEvent('click', { bubbles: true, button: 0 }));
+    });
+    expect(_reopenRecordsForTesting()).toEqual([{ kind: 'tab', closedAt: expect.any(Number), surfaceId: 'ab-panel', url: 'https://github.com/diffplug/dormouse' }]);
   });
 
   it('closes no tab when one is left, and still keeps the chord from the page', async () => {

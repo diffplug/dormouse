@@ -30,7 +30,17 @@ export interface WorkspaceReopenRecord {
   index: number;
 }
 
-export type ReopenRecord = SurfaceReopenRecord | WorkspaceReopenRecord;
+/** A browser tab the user closed, reopened into its Surface while that
+ *  Surface still takes a tab here. */
+export interface TabReopenRecord {
+  kind: 'tab';
+  closedAt: number;
+  surfaceId: string;
+  /** Its http(s) page. */
+  url: string;
+}
+
+export type ReopenRecord = SurfaceReopenRecord | WorkspaceReopenRecord | TabReopenRecord;
 
 /**
  * As many as the host keeps closed windows (`CLOSED_WINDOW_CAP` in

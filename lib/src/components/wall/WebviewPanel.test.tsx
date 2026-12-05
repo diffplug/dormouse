@@ -17,6 +17,7 @@ import { runTabCommand } from './browser-tabs';
 import { LayoutFramesContext, PaneWriteContext, PassthroughPaneIdContext, WallActionsContext, WorkspaceActiveContext, type PaneWriteActions, type WallActions } from './wall-context';
 import { installPaneWebview, stubWallActions } from './wall-test-utils';
 import { forgetAllWebviewTabs } from './webview-tabs';
+import { _reopenRecordsForTesting, _resetReopenStackForTesting } from '../../lib/reopen-stack';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -61,6 +62,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   forgetAllWebviewTabs();
+  _resetReopenStackForTesting();
   container.remove();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
@@ -671,6 +673,11 @@ describe('WebviewPanel', () => {
       expect(pane.of('close')).toEqual([['close', `${ID}#2`]]);
       expect(strip()).toEqual(['a.test', 'c.test*']);
       expect(pane.of('open').at(-1)).toEqual(['open', `${ID}#3`, C]);
+      // Reopen brings it back, a new tab on a new view at the strip's end.
+      expect(_reopenRecordsForTesting()).toEqual([{ kind: 'tab', closedAt: expect.any(Number), surfaceId: ID, url: B }]);
+      await act(async () => tabsOf().open!(B));
+      expect(strip()).toEqual(['a.test', 'c.test', 'b.test*']);
+      expect(pane.of('open').at(-1)).toEqual(['open', `${ID}#4`, B]);
     });
 
     it('runs a tab chord the app webview hears while its pane is in passthrough', async () => {

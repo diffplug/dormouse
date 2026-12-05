@@ -71,6 +71,8 @@ The screencasts and `webview` are tabbed, `webview` with a pane webview per tab 
 - **Must reopen the tabs params name in every browser a `launch` or `attach` starts** — a restore whose browser is gone, a pop-out, a pop-in, a provider swap — in order with the active one selected, a navigation still pending in its place so no page loads twice, and answer only once they are open; a tab that fails, or the request's deadline, ends the reopen there, and the launch still answers (rationale).
 - **Never reopen tabs in a browser found live**, by an `attach` or a named `launch`: its own tabs then replace those params name (rationale).
 
+A tab the user closes joins the Reopen record: `docs/specs/reopen.md` → "Browser tabs".
+
 Source of truth: `runTabCommand` and `dispatchTabChord` in `lib/src/components/wall/browser-tabs.ts`, `TabStrip` in `lib/src/components/wall/TabStrip.tsx`, `tabActions` in `lib/src/components/wall/agent-browser-surface-controller.ts`, `WebviewTabs` in `lib/src/components/wall/webview-tabs.ts`, `savedTabsParams` in `lib/src/components/wall/browser-surface.ts`, `openTabs` in `lib/src/host/browser-host.ts`.
 
 ## Browser Context
@@ -392,10 +394,6 @@ Source of truth: `lib/src/lib/platform/iframe-proxy-types.ts`, `embedderOrigins`
 A moved iframe Surface remounts at its saved URL after consent: `docs/specs/layout.md` → Moving Surfaces between Workspaces.
 
 ## Future
-
-**Scope: browser-tabs** — the rest of [Tabs](#tabs):
-
-- Reopen a closed tab through the Reopen record (`docs/specs/reopen.md`) into its live pane; dropped if it fights the record model.
 
 **Scope: dor-browser-next** — unordered, plus [Daemon-owned crisp captures](#daemon-owned-crisp-captures):
 

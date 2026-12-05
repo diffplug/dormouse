@@ -307,7 +307,7 @@ export class AgentBrowserSurfaceController {
    *  could be driven, applied once the Surface is live: a launch, attach or
    *  relaunch must not lose them. A launch or relaunch opens the page itself
    *  (`launchUrl`), and a host that opened it settles it (`openedByHost`). */
-  private pendingIntent: { url?: string; headed?: boolean; viewport?: FixedViewport } = {};
+  private pendingIntent: { url?: string; headed?: boolean; viewport?: FixedViewport; tabs?: string[] } = {};
 
   /** The popped-out window's viewport as its page last reported it, which a
    *  pop-in fixes the screencast at. */
@@ -478,7 +478,7 @@ export class AgentBrowserSurfaceController {
       snapshot: () => this.tabs,
       select: (tabId) => this.selectTab(tabId),
       close: (tabId) => void this.drive(`tab close ${tabId}`, (browser) => browser.tab('close', tabId)),
-      ...(this.isTool ? {} : { open: () => void this.drive('tab new', (browser) => browser.newTab(), true) }),
+      ...(this.isTool ? {} : { open: (url) => this.openTab(url) }),
       chords: !this.isTool,
     };
 
@@ -843,12 +843,27 @@ export class AgentBrowserSurfaceController {
   /** The daemon can be driven again: catch up on what waited for it. The
    *  pane's size goes to the host once the socket opens. */
   private drivable(): void {
-    const { url, headed, viewport } = this.pendingIntent;
+    const { url, headed, viewport, tabs } = this.pendingIntent;
     this.pendingIntent = {};
     // A popped-out window is never sized.
     if (viewport && !this.headed) this.issueFixedViewport(viewport);
-    if (headed !== undefined && headed !== this.headed) this.relaunch(headed, url);
-    else if (url) this.drive(`open ${url}`, (browser) => browser.navigate(url));
+    if (headed !== undefined && headed !== this.headed) {
+      this.relaunch(headed, url);
+      if (tabs) this.pendingIntent.tabs = tabs;
+      return;
+    }
+    if (url) this.drive(`open ${url}`, (browser) => browser.navigate(url));
+    for (const tab of tabs ?? []) this.openTab(tab);
+  }
+
+  /** Open a tab, blank or at `url`, and make it active. A page asked for while
+   *  nothing can be driven — a Reopen into a hidden pane — waits for `live`. */
+  private openTab(url?: string): void {
+    if (url !== undefined && !this.driver()) {
+      if (this.phase.k !== 'disposed') (this.pendingIntent.tabs ??= []).push(url);
+      return;
+    }
+    void this.drive(url === undefined ? 'tab new' : `tab new ${url}`, (browser) => browser.newTab(url), true);
   }
 
   /** (Re)bind the current params: no session launches one, a session without

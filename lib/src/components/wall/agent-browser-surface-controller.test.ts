@@ -592,6 +592,30 @@ describe('parking', () => {
   });
 });
 
+describe('a tab opened at a page while parked', () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it('waits for the pane to be live again, then opens it (a Reopen into a hidden pane)', async () => {
+    const host = installBrowserHost();
+    const controller = withPort('id', { session: 'sess' }, 4321);
+    controller.attachView(makeSink());
+    await vi.advanceTimersByTimeAsync(0);
+    const inputs = { docVisible: true, hostShown: true, workspaceActive: false, parked: false, covered: false };
+    controller.setSight(inputs);
+    await vi.advanceTimersByTimeAsync(HIDDEN_PARK_DELAY_MS + 50);
+    expect(controller.isParked()).toBe(true);
+
+    getAgentBrowserScreenController('id')!.tabs!.open!('https://reopened.example/');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(host.requests('tab')).toEqual([]);
+
+    controller.setSight({ ...inputs, workspaceActive: true });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(host.requests('tab')).toEqual([expect.objectContaining({ action: 'new', url: 'https://reopened.example/' })]);
+  });
+});
+
 describe('diagnostics', () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());

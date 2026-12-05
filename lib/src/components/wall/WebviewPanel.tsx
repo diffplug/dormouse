@@ -24,7 +24,7 @@ import { subscribePaneMotion } from './pane-motion';
 import type { ChromeActions } from './agent-browser-screen';
 import { offeredRenderModes } from './browser-automation';
 import { browserSurfaceUrl, tabDisplayTitle } from './browser-url';
-import { dispatchTabChord, runTabCommand } from './browser-tabs';
+import { closeTab, dispatchTabChord, runTabCommand } from './browser-tabs';
 import { NewTabPrompt, useUndrivenScreen } from './IframePanel';
 import { TabStrip } from './TabStrip';
 import { acquireWebviewTabs, type WebviewTab, type WebviewTabs } from './webview-tabs';
@@ -100,7 +100,7 @@ export function WebviewPanel({ id, params, parked }: PaneProps) {
         e.stopPropagation();
       }}
     >
-      <TabStrip tabs={all} onSelect={tabs.select} onClose={tabs.close} onOpen={() => runTabCommand(id, 'open')} />
+      <TabStrip tabs={all} onSelect={tabs.select} onClose={(tabId) => closeTab(id, tabId)} onOpen={() => runTabCommand(id, 'open')} />
       <WebviewTabView key={active.tabId} surfaceId={id} tab={active} tabs={tabs} parked={parked} chromeRef={viewChrome} />
       {swapConfirm}
     </div>
