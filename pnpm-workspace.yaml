@@ -62,7 +62,7 @@ overrides:
   "archiver-utils>glob@<14.0.2": 14.0.7
   "node-pg-migrate>glob@<14.0.2": 14.0.7
   "@joshwooding/vite-plugin-react-docgen-typescript>glob@<14.0.2": 14.0.7
-  "@vscode/vsce>minimatch@<11.0.1": 11.0.9
+  "@vscode/vsce>minimatch@<11.0.1": 11.0.10
   # GHSA-qxr8-q827-836c (glob ignore brace expansion) and GHSA-c859-jr93-m5j4
   # (minimatch.escape): their declared ranges admit no fixed release.
   "js-beautify>glob@<14.0.6": 14.0.7
