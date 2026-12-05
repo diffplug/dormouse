@@ -16,7 +16,7 @@ import { isBrowserViewportSetting, type BrowserViewportSetting } from 'dor-lib-c
 import type { BrowserAutomationProvider } from '../../lib/platform/browser-automation';
 import { isAllowedBinaryFor } from '../../lib/agent-browser-binary';
 import { getPlatformOrNull } from '../../lib/platform';
-import { withoutRehydrateParam } from '@dor-tools/api/osc';
+import { withoutRehydrateParam } from '@dor-tools/api/protocol';
 
 /** A measured Playwright ratio belongs to its native context; only a ratio
  * explicitly requested for this Surface may be replayed on its next open. */
@@ -184,11 +184,11 @@ export function toolKeysEqual(paramsKey: unknown, key: readonly string[] | null)
  * Two things depend on this, and both break without it. Scope-only keys are
  * legal — the spec calls the declared list "scope inside that namespace" — so
  * `docs` and `api` both declaring `[$HERE]` must stay distinct. And a
- * key that arrives at runtime over OSC 367 comes from process output: without a
- * namespace it could name another tool's key, and the next `dor tool <that
+ * key that arrives at runtime in a `serve` comes from the Tool's own process:
+ * without a namespace it could name another tool's key, and the next `dor tool <that
  * tool>` would adopt — and Ctrl+C and re-run — the announcing pane instead.
  *
- * `null` for an identityless tool, which never matches anything, so an OSC
+ * `null` for an identityless tool, which never matches anything, so a `serve`
  * re-key cannot mint an identity for a `dor tool -- <command>`.
  */
 export function namespacedToolKey(

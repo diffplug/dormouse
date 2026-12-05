@@ -8,7 +8,7 @@
  * Module scope, like the other Tool stores, so a Surface moved between Walls
  * keeps its record.
  */
-import type { ToolDehydrate } from '@dor-tools/api/osc';
+import type { ToolDehydrate } from '@dor-tools/api/protocol';
 import type { PersistedAlertState } from './session-types';
 
 /** What a reap keeps for the rehydrate. */
@@ -30,7 +30,7 @@ export function beginToolStop(id: string): void {
   stopping.set(id, null);
 }
 
-/** A live `dehydrate` from `id`'s output; ignored unless it is stopping. */
+/** A live `dehydrate` from `id`'s Tool; ignored unless it is stopping. */
 export function offerToolDehydrate(id: string, dehydrate: ToolDehydrate): void {
   if (stopping.has(id)) stopping.set(id, dehydrate);
 }

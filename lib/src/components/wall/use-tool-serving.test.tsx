@@ -10,7 +10,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FakePtyAdapter, setPlatform } from '../../lib/platform';
 import { recordToolAnnounce, resetToolAnnounces } from '../../lib/tool-announce-store';
 import { recordToolEvents } from '../../lib/tool-events';
-import { TerminalProtocolParser } from '../../lib/terminal-protocol';
 import { BACKOFF_AFTER_MS, MAX_POLL_MS, useToolServing } from './use-tool-serving';
 import { surfaceKindFromParams, toolFirstLoadUrl } from './browser-surface';
 import { retargetToolLeaf } from './preview-slot';
@@ -359,7 +358,7 @@ describe('an announcement scans at once', () => {
 
   it('waits for the rest of the chunk, whose command start can retire the announcement', async () => {
     const { state, platform } = await run(announced, [[tcp(6006)]]);
-    recordToolEvents('tool-1', new TerminalProtocolParser().process('\x1b]367;serve;{"v":1,"port":6006}\x07\x1b]633;C\x07').events);
+    recordToolEvents('tool-1', [{ kind: 'toolAnnounce', announce: { port: 6006, name: null, key: null, dehydrate: false } }, { kind: 'toolRunStart' }]);
     await act(async () => {});
     expect(platform.getOpenPorts).not.toHaveBeenCalled();
     expect(state.params.url).toBeUndefined();
@@ -674,7 +673,7 @@ it('keeps a fresh same-chunk announcement emitted before the restart is polled',
   recordToolAnnounce('tool-1', { port: 6006, name: null, key: null, dehydrate: false });
   const { state, platform } = await run({ surfaceType: 'tool', command: 'x', toolPort: 'announced' }, [[tcp(6006)]]);
   runId += 1;
-  recordToolEvents('tool-1', new TerminalProtocolParser().process('\x1b]633;C\x07\x1b]367;serve;{"v":1,"port":6007}\x07').events);
+  recordToolEvents('tool-1', [{ kind: 'toolRunStart' }, { kind: 'toolAnnounce', announce: { port: 6007, name: null, key: null, dehydrate: false } }]);
   platform.getOpenPorts = vi.fn(async () => [tcp(6007)]);
   await act(async () => { await vi.advanceTimersByTimeAsync(POLL_MS * 2); });
   expect(state.params.url).toBe('http://127.0.0.1:6007/');
@@ -686,7 +685,7 @@ it('does not inherit another command announcement when the designated command st
   const { state } = await run({ surfaceType: 'tool', command: 'x', toolPort: 'announced', toolName: 'named', toolKey: ['named', 'original'] }, [[tcp(6006)]]);
   currentCommand = 'x';
   runId += 1;
-  recordToolEvents('tool-1', new TerminalProtocolParser().process('\x1b]633;C\x07').events);
+  recordToolEvents('tool-1', [{ kind: 'toolRunStart' }]);
   await act(async () => { await vi.advanceTimersByTimeAsync(POLL_MS); });
   expect(state.params.toolKey).toEqual(['named', 'original']);
   expect(state.params.url).toBeUndefined();

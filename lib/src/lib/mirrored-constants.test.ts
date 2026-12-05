@@ -1,4 +1,6 @@
 import { readFileSync } from 'node:fs';
+import { CHANNEL_CLIENT_PROOF, CHANNEL_SERVER_PROOF, TOOL_MESSAGE_METHOD } from '@dor-tools/api/protocol';
+import { TOOL_CONTROL_METHODS } from '../../../dor/src/protocol';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve, win32 } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -75,6 +77,15 @@ describe('dor control-socket proof-domain mirrors', () => {
       expect(extract(clientSrc, client, re)).toBe(extract(serverSrc, server, re));
     });
   }
+
+  // A Tool speaks the same handshake and method over the same socket, from
+  // the api's names (dor-tools PROTOCOL.md -> The channel).
+  it('matches the Tool channel the api names', () => {
+    const re = (name: string) => new RegExp(`^const ${name} = '([^']+)';$`, 'm');
+    expect(CHANNEL_CLIENT_PROOF).toBe(extract(serverSrc, server, re('CLIENT_PROOF_DOMAIN')));
+    expect(CHANNEL_SERVER_PROOF).toBe(extract(serverSrc, server, re('SERVER_PROOF_DOMAIN')));
+    expect(TOOL_CONTROL_METHODS.message).toBe(TOOL_MESSAGE_METHOD);
+  });
 });
 
 // docs/specs/relay.md -> "Remote control, in the Settings dialog". The Burrow

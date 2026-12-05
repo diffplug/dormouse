@@ -1,59 +1,52 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { parseToolSaveReply } from '@dor-tools/api/osc';
-import { TerminalProtocolParser } from '../lib/terminal-protocol';
+import { parseToolMessage, parseToolSaveReply } from '@dor-tools/api/protocol';
 import { parseToolFile } from './tool-registry';
 
-/** `dor skill tools`: what it tells a Tool author to type must be what the
- *  host accepts, so the guide cannot drift from the parsers. */
+/** `dor skill tools`: what it tells a Tool author to send must be what the
+ *  host accepts, so the guide cannot drift from the parser. */
 const guide = readFileSync(new URL('../../../dor/skill-tools.md', import.meta.url), 'utf8');
-const PORT = 5173;
+const VARS: Record<string, string> = { PORT: '5173', TOKEN: 'k3J9x0', $: '4242' };
 
-/** Every `printf '<format>'` in the guide, as the bytes `printf` writes with
- *  `$PORT` as every argument. Only the escapes the guide uses are known, so
- *  a new one fails here rather than passing untested. */
-const printed = [...guide.matchAll(/printf '([^']*)'/g)].map(([, format]) => {
-  const bytes = format.replace(/\\033|\\007|%s/g, escape => ({ '\\033': '\x1b', '\\007': '\x07', '%s': String(PORT) })[escape]!);
-  if (bytes.includes('\\') || bytes.includes('%')) throw new Error(`unknown printf escape in ${format}`);
-  return bytes;
+/** The guide's `tell` helper, as the shell expands it: `$1` inside the
+ *  message it hands `$DOR_TOOL_RELAY`. */
+const tell = /^tell\(\) \{ "\$DOR_TOOL_RELAY" "(.*)"; \}$/m.exec(guide)?.[1];
+
+/** Every `tell <argument>` line, its argument expanded as `sh` would: single-quoted
+ *  text kept as written, and `"$NAME"` replaced. Anything else fails here. */
+const sent = [...guide.matchAll(/^tell ((?:'[^']*'|"\$\w+")+)$/gm)].map(([, argument]) => {
+  const one = [...argument.matchAll(/'([^']*)'|"\$(\w+)"/g)].map(([, text, name]) => text ?? VARS[name]).join('');
+  return tell!.replace(/\\"/g, '"').replace('$$', VARS.$).replace('$1', one);
 });
 
-/** The verb and JSON object the bytes carry, read without the host's parser. */
-function sent(bytes: string): { verb: string; payload: Record<string, unknown> } {
-  const match = /^\x1b\]367;(\w+);(.*)\x07$/s.exec(bytes);
-  if (!match) throw new Error(`not one OSC 367 sequence: ${JSON.stringify(bytes)}`);
-  return { verb: match[1], payload: JSON.parse(match[2]) as Record<string, unknown> };
-}
-
-describe('the OSC 367 sequences dor skill tools prints', () => {
-  it('names one of each verb', () => {
-    expect(new Set(printed.map(bytes => sent(bytes).verb))).toEqual(new Set(['serve', 'state', 'open', 'dehydrate']));
+describe('the messages dor skill tools sends', () => {
+  it('defines `tell` and names one of each verb', () => {
+    expect(tell).toBeDefined();
+    expect(new Set(sent.map(message => JSON.parse(message).verb))).toEqual(new Set(['serve', 'state', 'open', 'dehydrate']));
   });
 
-  it.each(printed)('the PTY parser accepts %j whole', bytes => {
-    const { verb, payload } = sent(bytes);
-    const result = new TerminalProtocolParser().process(`before${bytes}after`);
-    expect(result.visibleData).toBe('beforeafter');
-    expect(result.events).toHaveLength(1);
-    const [event] = result.events;
-    switch (verb) {
+  it.each(sent)('the host accepts %s whole, for the script\'s run', message => {
+    const params = JSON.parse(message) as Record<string, unknown>;
+    const parsed = parseToolMessage(params);
+    expect(parsed).toMatchObject({ run: VARS.$, verb: params.verb });
+    switch (parsed?.verb) {
       case 'serve':
-        expect(event).toMatchObject({ kind: 'toolAnnounce', announce: { port: PORT, dehydrate: payload.dehydrate === true } });
+        expect(parsed.announce).toMatchObject({ port: Number(VARS.PORT), dehydrate: params.dehydrate === true });
         // An invalid path or save path is dropped, not refused: check each survived.
-        expect(event.kind === 'toolAnnounce' ? event.announce.path : null).toBe(payload.path);
-        expect(event.kind === 'toolAnnounce' ? event.announce.save : null).toBe(payload.save);
+        expect(parsed.announce.path).toBe(params.path);
+        expect(parsed.announce.save).toBe(params.save);
         break;
       case 'state':
-        expect(event).toEqual({ kind: 'toolState', state: { dirty: payload.dirty } });
+        expect(parsed.state).toEqual({ dirty: params.dirty });
         break;
       case 'open':
-        expect(event).toEqual({ kind: 'toolOpen', open: { path: payload.path, place: payload.place ?? 'new', trusted: payload.trusted === true } });
+        expect(parsed.open).toEqual({ path: params.path, place: params.place ?? 'new', trusted: params.trusted === true });
         break;
       case 'dehydrate':
-        expect(event).toEqual({ kind: 'toolDehydrate', dehydrate: payload.state === undefined ? {} : { state: JSON.stringify(payload.state) } });
+        expect(parsed.dehydrate).toEqual(params.state === undefined ? {} : { state: JSON.stringify(params.state) });
         break;
       default:
-        throw new Error(`unexpected verb ${verb}`);
+        throw new Error(`not a message: ${message}`);
     }
   });
 });

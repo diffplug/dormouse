@@ -11,10 +11,10 @@ import type { SpawnPtyOptions } from '../../lib/platform/types';
 import { disposeSession, getOrCreateTerminal } from '../../lib/terminal-registry';
 import { registry } from '../../lib/terminal-store';
 import { applyTerminalSemanticEvents, getTerminalPaneState, subscribeToTerminalPaneState } from '../../lib/terminal-state-store';
-import { TerminalProtocolParser } from '../../lib/terminal-protocol';
+import { parseToolMessage } from '@dor-tools/api/protocol';
 import { getToolAnnounce, recordToolAnnounce, resetToolAnnounces } from '../../lib/tool-announce-store';
 import { recordToolDirty, resetToolDirty } from '../../lib/tool-dirty-store';
-import { applyLiveToolEvents, recordToolEvents } from '../../lib/tool-events';
+import { applyLiveToolEvents, recordToolEvents, type ToolEvent } from '../../lib/tool-events';
 import { hasToolDehydrate, takeToolReap, isToolReaped, isToolStopping, markToolReaped, resetToolReaps } from '../../lib/tool-reap-store';
 import { createLathWallEngine, toolLeafMeta } from './lath-wall-engine';
 import { _resetPendingKillsForTesting, addPendingKill } from '../../lib/pending-kills';
@@ -58,9 +58,14 @@ function servingTool(params: Record<string, unknown> = {}) {
   return lath;
 }
 
-/** What a live parse of `data` from the Tool's PTY records. */
-function emit(data: string): void {
-  applyLiveToolEvents(ID, new TerminalProtocolParser().process(data).events);
+/** A `dehydrate` message (`json`, without its run and verb) as the PTY owner forwards it. */
+const dehydrateEvent = (json: string): ToolEvent => {
+  const message = parseToolMessage({ ...JSON.parse(json), run: 'r', verb: 'dehydrate' });
+  if (message?.verb !== 'dehydrate') throw new Error(`not a dehydrate: ${json}`);
+  return { kind: 'toolDehydrate', dehydrate: message.dehydrate };
+};
+function dehydrate(json: string): void {
+  applyLiveToolEvents(ID, [dehydrateEvent(json)]);
 }
 
 async function finishStop(): Promise<void> {
@@ -152,14 +157,14 @@ describe('stopTool', () => {
   it('interrupts, keeps the payload emitted on the way out, then kills the PTY', async () => {
     const lath = servingTool();
     // Emitted before the stop: not the run's word on how to restore it.
-    emit(`\x1b]367;dehydrate;{"v":1,"state":"early"}\x07`);
+    dehydrate('{"v":1,"state":"early"}');
     const silenced = vi.spyOn(fake, 'alertSilenceRun');
     const stopped = stopTool(lath, ID);
     // Before the interrupt: the stop's own exit is no news, never a ring or a push.
     expect(silenced).toHaveBeenCalledWith(ID);
     expect(writes).toEqual(['\x03']);
     expect(isToolStopping(ID)).toBe(true);
-    emit(`\x1b]367;dehydrate;${PAYLOAD}\x07`);
+    dehydrate(PAYLOAD);
     applyTerminalSemanticEvents(ID, [{ type: 'commandFinish', exitCode: 130 }]);
     await vi.advanceTimersByTimeAsync(200);
     expect(await stopped).toBe(true);
@@ -196,9 +201,9 @@ describe('stopTool', () => {
   it('takes a dehydrate with no state as the run\'s word that it kept nothing, ending the wait for one', async () => {
     const lath = servingTool();
     const stopped = stopTool(lath, ID);
-    emit(`\x1b]367;dehydrate;${PAYLOAD}\x07`);
+    dehydrate(PAYLOAD);
     // The last one counts: a later word that it kept nothing replaces the state.
-    emit('\x1b]367;dehydrate;{"v":1}\x07');
+    dehydrate('{"v":1}');
     expect(hasToolDehydrate(ID)).toBe(true);
     applyTerminalSemanticEvents(ID, [{ type: 'commandFinish', exitCode: 130 }]);
     await vi.advanceTimersByTimeAsync(200);
@@ -222,7 +227,7 @@ describe('stopTool', () => {
   it('never reconstructs a payload from replay', async () => {
     const lath = servingTool();
     const stopped = stopTool(lath, ID);
-    recordToolEvents(ID, new TerminalProtocolParser().process(`\x1b]367;dehydrate;${PAYLOAD}\x07`).events);
+    recordToolEvents(ID, [dehydrateEvent(PAYLOAD)]);
     await finishStop();
     await stopped;
     expect(takeToolReap(ID)?.state).toBeNull();
@@ -263,7 +268,7 @@ describe('rehydrateTool', () => {
   async function reaped(params: Record<string, unknown> = {}, payload: string | null = PAYLOAD) {
     const lath = servingTool(params);
     const stopped = stopTool(lath, ID);
-    if (payload) emit(`\x1b]367;dehydrate;${payload}\x07`);
+    if (payload) dehydrate(payload);
     applyTerminalSemanticEvents(ID, [{ type: 'commandFinish', exitCode: 130 }]);
     await finishStop();
     await stopped;

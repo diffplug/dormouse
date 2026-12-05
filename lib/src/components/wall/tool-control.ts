@@ -47,6 +47,10 @@ export async function handleToolControl(detail: DorControlRequest): Promise<void
       await relay({ op: 'open-handlers', target, cwd, preview: params.preview === true }, 'open-handlers', result => result.handlers);
       return;
     }
+    // The PTY's owner answers a Tool's message; one reaching a webview is refused.
+    case TOOL_CONTROL_METHODS.message:
+      detail.respond({ ok: false, error: 'a Tool message is answered by its terminal\'s host' });
+      return;
     default: {
       const unhandled: never = detail.method;
       throw new Error(`unhandled tool control method '${String(unhandled)}'`);

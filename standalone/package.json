@@ -27,6 +27,7 @@
     "react-dom": "^19.3.0"
   },
   "devDependencies": {
+    "@dor-tools/scaffold": "workspace:*",
     "@tailwindcss/vite": "^4.3.0",
     "@tauri-apps/cli": "^2.13.0",
     "@types/node": "^24.13.6",

@@ -51,8 +51,7 @@ export function linkOpenNeedsConfirmation(scope: unknown, name: unknown, target:
 /**
  * Whether a Tool's `trusted` open of the resolved `target` stands: only for a
  * file inside the folder that Tool shows, the one place its page lists for the
- * user to pick from. The claim itself is terminal output, which can carry
- * whatever the Tool echoes, so alone it vouches for nothing.
+ * user to pick from. Any Tool can send the mark, so alone it vouches for nothing.
  */
 export function trustedOpenStands(toolTarget: unknown, target: string): boolean {
   if (typeof toolTarget !== 'string') return false;

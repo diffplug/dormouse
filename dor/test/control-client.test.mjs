@@ -228,3 +228,32 @@ test('--json reports an unreachable host as CONTROL_UNAVAILABLE and a host refus
     }
   });
 });
+
+// `DOR_TOOL_RELAY` runs this for a Tool that cannot open the socket, such as
+// one in WSL: one message, its Session's, answered by the exit code.
+test('dor __tool-message sends one Tool message for its Session, exiting 1 on a refusal', skipOnWindows, async () => {
+  await withTempSocket(async (socketPath) => {
+    const forwarded = [];
+    const server = createDorControlServer({
+      socketPath,
+      token: 'shared-secret',
+      send(event, data) {
+        forwarded.push(data);
+        server.respond({ requestId: data.requestId, ...(data.params.run === 'r' ? { ok: true } : { ok: false, error: 'not this terminal\'s Tool run' }) });
+      },
+    });
+    await server.ready;
+    try {
+      const env = { DORMOUSE_CONTROL_SOCKET: socketPath, DORMOUSE_CONTROL_TOKEN: 'shared-secret', DORMOUSE_SURFACE_ID: 'surface:3', PWD: tmpdir() };
+      const message = { v: 1, run: 'r', verb: 'state', dirty: true };
+      assert.equal((await runCli(['__tool-message', JSON.stringify(message)], { env })).exitCode, 0);
+      assert.deepEqual(forwarded.map(({ surfaceId, method, params }) => ({ surfaceId, method, params })), [{ surfaceId: 'surface:3', method: 'tool.message', params: message }]);
+      const refused = await runCli(['__tool-message', JSON.stringify({ ...message, run: 'x' })], { env });
+      assert.equal(refused.exitCode, 1);
+      assert.match(refused.stderr, /not this terminal's Tool run/);
+      assert.equal((await runCli(['__tool-message', '{'], { env })).exitCode, 1);
+    } finally {
+      server.close();
+    }
+  });
+});

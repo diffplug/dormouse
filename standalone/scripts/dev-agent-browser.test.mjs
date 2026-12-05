@@ -235,10 +235,6 @@ test('stamps its one window on alert commands and carries userInput and launch o
   assert.deepEqual(await line(/SIDECAR_LINE (\{"event":"pty:input".*\})/), {
     event: 'pty:input', data: { id: 'p1', data: 'y', userInput: true },
   });
-  assert.equal((await send(run, 'pty_write', { id: 'p1', data: 'view\r', launch: true })).status, 200);
-  assert.deepEqual(await line(/SIDECAR_LINE (\{"event":"pty:input".*"launch".*\})/), {
-    event: 'pty:input', data: { id: 'p1', data: 'view\r', launch: true },
-  });
 });
 
 // The page cancels paced input through `send` (`BrowserSidecarAdapter.sendPtyInput`).

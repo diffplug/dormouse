@@ -8,13 +8,12 @@ import {
   applyTerminalEvents,
   collectTerminalClipboardOffers,
   collectTerminalProtocolResponses,
-  collectTerminalToolEvents,
   type TerminalColorProvider,
-  type TerminalProtocolEvent,
 } from '../lib/terminal-protocol';
 import type { TerminalSemanticEvent } from '../lib/terminal-state';
+import type { ToolEvent } from '../lib/tool-events';
+import { ToolRunGate, type ToolMessageAnswer } from '../lib/tool-run-gate';
 import type { ToolSaveEndpoint } from '../lib/tool-save-endpoint';
-import { ToolLaunchLatch } from '../lib/tool-launch-latch';
 import { outputPaints } from '../lib/terminal-controls';
 import { stripPassiveMouseReportsFromInput } from '../lib/terminal-report-filter';
 
@@ -35,10 +34,9 @@ export interface OwnerPtyStreamOptions {
   shellNonce?: string;
   /** `ProcessedPtyStreamOptions.signed`. */
   signed?: boolean;
-  /** The Tool announcements, state, admitted `open` requests and command-start
-   *  resets of one parse, in stream order, for the renderer that holds the Tool
-   *  stores. */
-  onToolEvents(events: TerminalProtocolEvent[]): void;
+  /** The command starts of one parse and the Tool messages the gate took, in
+   *  order, for the renderer that holds the Tool stores. */
+  onToolEvents(events: ToolEvent[]): void;
   /** The timestamped semantic events of one parse, for the renderer's
    *  terminal-state store. */
   onSemanticEvents(events: TerminalSemanticEvent[]): void;
@@ -56,9 +54,11 @@ export interface OwnerPtyStreamOptions {
 }
 
 export interface OwnerPtyStream extends ProcessedPtyStream {
-  /** The host is typing `typed` into this PTY generation to run it: that run
-   *  alone may make OSC 367 `open` requests (`ToolLaunchLatch`). */
-  armLaunch(typed: string): void;
+  /** A Tool channel message's `params`, from a process the host's control
+   *  server authenticated for this Session (`ToolRunGate`). */
+  toolMessage(params: unknown): Promise<ToolMessageAnswer>;
+  /** The running Tool's last `serve` and `state`, for a replay to record. */
+  toolReports(): ToolEvent[];
   getSaveEndpoint(): ToolSaveEndpoint | null;
   /** Output Dormouse writes as chrome — the website tutorial's runner frames:
    *  parsed and rendered like any read, never counted as the program working. */
@@ -73,7 +73,7 @@ export interface OwnerPtyStream extends ProcessedPtyStream {
  * the renderer (`docs/specs/terminal-escapes.md` → "Parsing location").
  */
 export function createOwnerPtyStream(id: string, options: OwnerPtyStreamOptions): OwnerPtyStream {
-  const launch = new ToolLaunchLatch();
+  const gate = new ToolRunGate(events => options.onToolEvents(events));
   let chrome = false;
   const stream = createProcessedPtyStream({
     colorProvider: options.colorProvider,
@@ -82,8 +82,7 @@ export function createOwnerPtyStream(id: string, options: OwnerPtyStreamOptions)
     signed: options.signed,
     onEvents(events) {
       const semanticEvents = applyTerminalEvents(options.alerts, id, events);
-      const toolEvents = collectTerminalToolEvents(launch.admit(events));
-      if (toolEvents.length > 0) options.onToolEvents(toolEvents);
+      gate.fold(events);
       if (semanticEvents.length > 0) options.onSemanticEvents(semanticEvents);
       for (const response of collectTerminalProtocolResponses(events)) options.writeResponse(response);
       for (const text of collectTerminalClipboardOffers(events)) options.onClipboardOffer(text);
@@ -97,8 +96,9 @@ export function createOwnerPtyStream(id: string, options: OwnerPtyStreamOptions)
     },
   });
   return Object.assign(stream, {
-    getSaveEndpoint: () => launch.saveEndpoint,
-    armLaunch: (typed: string) => launch.arm(typed),
+    getSaveEndpoint: () => gate.saveEndpoint,
+    toolMessage: (params: unknown) => gate.message(params),
+    toolReports: () => gate.reports(),
     writeChrome(raw: string) {
       chrome = true;
       try { stream.write(raw); } finally { chrome = false; }

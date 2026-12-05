@@ -32,7 +32,7 @@ export function isNakedToolInvocation(rawCommandLine: string | null | undefined,
 export interface ToolTakeoverGate {
   /** The `dor` verb the request came from. */
   verb: 'tool' | 'open';
-  /** Whether a terminal link, a Tool's OSC 367 `open`, or a page's document
+  /** Whether a terminal link, a Tool's `open`, or a page's document
    *  link asked for the open, rather than a `dor` typed in the caller: a
    *  shell's reported line is output's to claim, so only these say who asked. */
   linked: boolean;

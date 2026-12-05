@@ -8,9 +8,9 @@ import { errorLine, printable } from "dor/commands/terminal-text";
 import { errorMessage } from "dor/commands/shared";
 import type { PickerTerminal } from "dor/commands/types";
 import { builtinHandler, VIEW_ERROR_ARGV, viewerTitle } from "@dor-tools/suite/file-viewer-format";
-import { toolAnnouncement } from "@dor-tools/scaffold/shared";
+import { toolTitle } from "@dor-tools/scaffold/shared";
 import type { Reading } from "@dor-tools/suite/editor-routes";
-import { dehydrateSequence } from "@dor-tools/api/osc";
+import { dehydrateMessage, serveMessage } from "@dor-tools/api/protocol";
 import type { FakePtyAdapter } from "dormouse-lib/lib/platform/fake-adapter";
 import type { InteractiveProgram } from "../tutorial-shell";
 import { PlaygroundControlClient } from "./control-client";
@@ -129,18 +129,20 @@ class DorViewer extends DorProgram {
       // Declared safe to stop as the Node viewers declare it, so a clean one
       // closes without asking; the error page, like its Node twin, does not.
       const dehydrate = this.verb !== VIEW_ERROR_ARGV;
-      adapter.sendOutput(terminalId, toolAnnouncement({ port, path: viewer.path, save: viewer.save }, viewerTitle(viewer.target), { dehydrate }));
+      void adapter.toolMessage(terminalId, { ...serveMessage({ port, path: viewer.path, save: viewer.save, dehydrate: dehydrate || undefined }), run: viewer.token });
+      adapter.sendOutput(terminalId, toolTitle(viewerTitle(viewer.target)));
     }, (error: unknown) => this.finish(1, errorText(error)));
   }
 
   handleInput(data: string): void {
     if (!data.includes("\x03")) return;
-    // Its state as it stops, as the Node viewer writes it on SIGINT, or word
-    // that it kept nothing; the error page, like its Node twin, writes none.
+    // Its state as it stops, as the Node viewer sends it on SIGINT, or word
+    // that it kept nothing; the error page, like its Node twin, sends none.
+    // The host takes it at once, ahead of the prompt the exit brings.
     const view = this.token === null ? undefined : this.options.viewers.folderView(this.token);
     const state = this.reading ? this.reading.position : view ?? undefined;
     try {
-      if (this.verb !== VIEW_ERROR_ARGV) this.options.adapter.sendOutput(this.options.terminalId, dehydrateSequence(state));
+      if (this.verb !== VIEW_ERROR_ARGV && this.token !== null) void this.options.adapter.toolMessage(this.options.terminalId, { ...dehydrateMessage(state), run: this.token });
     } catch { /* past the host's bound: restart from args */ }
     this.finish(0);
   }

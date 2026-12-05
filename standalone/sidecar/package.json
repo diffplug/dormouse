@@ -4,6 +4,7 @@
   "version": "0.1.0",
   "main": "main.js",
   "scripts": {
+    "pretest": "node ../../scripts/build-workspace-deps.mjs",
     "test": "node --test --test-force-exit"
   },
   "dependencies": {
@@ -18,5 +19,8 @@
     "@node-datachannel/linux-x64-gnu": "0.33.7",
     "@node-datachannel/win32-arm64-msvc": "0.33.7",
     "@node-datachannel/win32-x64-msvc": "0.33.7"
+  },
+  "devDependencies": {
+    "@dor-tools/scaffold": "workspace:*"
   }
 }

@@ -105,6 +105,26 @@ test('resolveSpawnConfig prepends dor CLI bin and injects surface id', () => {
   assert.equal(config.env.DORMOUSE_SURFACE_ID, 'pane-1');
 });
 
+// A Tool's channel names this pane's own Session over this host's socket,
+// never one a launching terminal's environment named (docs/specs/dor-tool.md ->
+// Tool channel).
+test('resolveSpawnConfig sets the Tool channel from the host\'s control socket, never inheriting one', () => {
+  const inherited = { DOR_TOOL_SOCKET: '/other.sock', DOR_TOOL_TOKEN: 'other', DOR_TOOL_SESSION: 'surface:9', DOR_TOOL_RELAY: '/x' };
+  const config = (env, platform = 'linux') => resolveSpawnConfig({ surfaceId: 'surface:1' }, {
+    platform, env: { PATH: '/usr/bin', ...inherited, ...env },
+    osModule: { homedir: () => '/home/tester', tmpdir: () => '/tmp' },
+  }).env;
+  const hosted = config({ DORMOUSE_CONTROL_SOCKET: '/run/dor.sock', DORMOUSE_CONTROL_TOKEN: 'token', DORMOUSE_CLI_BIN: '/opt/dor/bin' });
+  assert.deepEqual(
+    Object.fromEntries(Object.entries(hosted).filter(([key]) => /^dor_tool_/i.test(key))),
+    { DOR_TOOL_SOCKET: '/run/dor.sock', DOR_TOOL_TOKEN: 'token', DOR_TOOL_SESSION: 'surface:1', DOR_TOOL_RELAY: '/opt/dor/bin/dor-tool-relay' },
+  );
+  // No control socket: no channel, and nothing a launcher left.
+  assert.deepEqual(Object.keys(config({})).filter((key) => /^dor_tool_/i.test(key)), []);
+  // Windows names ignore case.
+  assert.deepEqual(Object.keys(config({ dor_tool_token: 'other', Dor_Tool_Session: 'surface:9' }, 'win32')).filter((key) => /^dor_tool_/i.test(key)), []);
+});
+
 test('resolveSpawnConfig passes only the host-issued OSC7577_TOKEN', () => {
   const runtime = (env, platform = 'linux') => ({
     platform,
@@ -194,8 +214,10 @@ test('Windows panes carry dor context through WSL and back without translating p
     const entries = config.env.WSLENV.split(':');
     assert.deepEqual(entries, ['USER_FILES/lp', 'USER_FLAG/u',
       'DORMOUSE_NODE', 'DORMOUSE_CLI_JS', 'DORMOUSE_SURFACE_ID', 'DORMOUSE_HOST', 'DORMOUSE_CONTROL_SOCKET', 'DORMOUSE_CONTROL_TOKEN',
+      'DOR_TOOL_SOCKET', 'DOR_TOOL_TOKEN', 'DOR_TOOL_SESSION',
       // The terminal identity every pane carries, which the distro's programs read too.
       'TERM_PROGRAM', 'TERM_PROGRAM_VERSION', 'LC_TERMINAL', 'LC_TERMINAL_VERSION', 'COLORTERM']);
+    assert.equal(config.env.DOR_TOOL_SESSION, 'surface:42');
     for (const key of ['DORMOUSE_NODE', 'DORMOUSE_CLI_JS', 'DORMOUSE_CONTROL_SOCKET', 'DORMOUSE_CONTROL_TOKEN']) {
       assert.equal(config.env[key], env[key]);
     }

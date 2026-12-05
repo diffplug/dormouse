@@ -46,7 +46,7 @@ import {
   type BrowserHandle,
 } from './browser-automation';
 import { agentBrowserSessionFromParams, isToolParams, resolveRenderMode, toolFirstLoadUrl, viewportFromMeasurement } from './browser-surface';
-import { withoutRehydrateParam } from '@dor-tools/api/osc';
+import { withoutRehydrateParam } from '@dor-tools/api/protocol';
 import {
   EDIT_OPS,
   SPECIAL_KEYS,

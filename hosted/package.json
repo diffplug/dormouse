@@ -43,6 +43,7 @@
     "stripe": "^23.1.0"
   },
   "devDependencies": {
+    "@dor-tools/scaffold": "workspace:*",
     "@hono/node-server": "^2.0.10",
     "@storybook/react": "11.0.0-rc.1",
     "@tailwindcss/vite": "^4.3.0",

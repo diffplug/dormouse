@@ -99,6 +99,10 @@ export abstract class MethodControlClient implements ControlClient {
     return this.request<OpenHandlersResponse>(TOOL_CONTROL_METHODS.openHandlers, request);
   }
 
+  toolMessage(params: unknown): Promise<unknown> {
+    return this.request(TOOL_CONTROL_METHODS.message, params);
+  }
+
   sendSurface(request: SendSurfaceRequest): Promise<SendSurfaceResponse> {
     return this.request<SendSurfaceResponse>(SURFACE_CONTROL_METHODS.send, request);
   }

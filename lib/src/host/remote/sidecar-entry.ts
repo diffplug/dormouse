@@ -19,6 +19,9 @@ import type { AlertEvents } from '../alert-protocol';
 import { bakedRelay } from '../relay-origin';
 import { createManagedVoiceHost, fileManagedVoiceStore } from '../managed-voice-host';
 import type { ToolSaveEndpoint } from '../../lib/tool-save-endpoint';
+export { TOOL_MESSAGE_METHOD } from '@dor-tools/api/protocol';
+import type { ToolEvent } from '../../lib/tool-events';
+import type { ToolMessageAnswer } from '../../lib/tool-run-gate';
 import { alertedPty, createOwnerPtyStream, type OwnerPtyStream } from '../owner-pty';
 import { issueHostToken, type ProgramResume } from '../program-resume';
 import { createPtyFlowControl, type PtyFlowControl } from '../pty-flow-host';
@@ -62,6 +65,9 @@ export interface SidecarSurfaceBridgeOptions {
 
 export interface SidecarSurfaceBridge {
   getSaveEndpoint(id: string): ToolSaveEndpoint | null;
+  /** A `tool.message` the control server authenticated, naming Session `id`:
+   *  judged by that PTY generation's `ToolRunGate`. */
+  toolMessage(id: string | undefined, params: unknown): Promise<ToolMessageAnswer>;
   provider: BurrowSurfaceProvider;
   /** An `answer` command: contributes to the ask it names, on behalf of the
    *  window `from`. The host stamps that label onto every command it forwards;
@@ -79,15 +85,13 @@ export interface SidecarSurfaceBridge {
   /**
    * A `pty-core` event. A `data` event is parsed here and reaches the webview
    * as the events this emits, so `main.js` must not forward it itself. A
-   * `replay` gains the shell's nonce when its shell has signed with it.
+   * `replay` gains the shell's nonce when its shell has signed with it, and
+   * the running Tool's reports (`toolReports`).
    */
   onPtyEvent(event: string, data: unknown): void;
   /** A `pty:spawn` command: the id now names a new PTY generation, whose
    *  shell signs its boundaries with `shellNonce`. */
   onPtySpawn(id: unknown, shellNonce: string): void;
-  /** A `pty:input` of `typed` the webview marked `launch`: arms that
-   *  generation's `ToolLaunchLatch`, before the bytes reach the shell. */
-  onPtyLaunch(id: string, typed: string): void;
   /**
    * A `pty:themeColors` push. The sidecar has no DOM, so the webview reports its
    * resolved terminal theme for OSC 10/11/12; anything malformed is ignored.
@@ -373,10 +377,12 @@ export function createSidecarSurfaceBridge(
         return;
       }
       // Rides the replay `main.js` forwards next, so the webview reads it
-      // signed (`parseReplay`).
+      // signed and records the Tool's reports (`parseReplay`).
       if (event === 'replay') {
         const shellNonce = streams.get(id)?.parsed.signedNonce ?? exitedSignedNonces.get(id);
         if (shellNonce) (detail as { shellNonce?: string }).shellNonce = shellNonce;
+        const toolReports = streams.get(id)?.parsed.toolReports() ?? [];
+        if (toolReports.length > 0) (detail as { toolReports?: ToolEvent[] }).toolReports = toolReports;
         return;
       }
       if (event !== 'exit') return;
@@ -399,8 +405,9 @@ export function createSidecarSurfaceBridge(
 
     getSaveEndpoint: id => streams.get(id)?.parsed.getSaveEndpoint() ?? null,
 
-    onPtyLaunch(id, typed) {
-      ownerStream(id).parsed.armLaunch(typed);
+    toolMessage(id, params) {
+      if (id === undefined || !options.mgr.hasPty(id)) return Promise.resolve({ ok: false, error: 'no such terminal' });
+      return ownerStream(id).parsed.toolMessage(params);
     },
 
     onPtySpawn(id, shellNonce) {
@@ -472,6 +479,8 @@ export interface SidecarHostOptions {
 
 export interface SidecarHost {
   getSaveEndpoint(id: string): ToolSaveEndpoint | null;
+  /** `SidecarSurfaceBridge.toolMessage`. */
+  toolMessage(id: string | undefined, params: unknown): Promise<ToolMessageAnswer>;
   /** The app's one `AlertManager` (`docs/specs/standalone.md` → "Alerts").
    *  `pty-core` reports each aux terminal decision to it. */
   readonly alerts: AlertManager;
@@ -484,7 +493,8 @@ export interface SidecarHost {
   /**
    * A `pty-core` event. A `data` event is parsed here and reaches the webview
    * as the events this emits, so `main.js` must not forward it itself. A
-   * `replay` gains the shell's nonce when its shell has signed with it.
+   * `replay` gains the shell's nonce when its shell has signed with it, and
+   * the running Tool's reports (`toolReports`).
    */
   onPtyEvent(event: string, data: unknown): void;
   /** Saves what only memory holds that must outlive this process. Never rejects; bound it, since a store can hang. */
@@ -652,7 +662,6 @@ export function createSidecarHost(options: SidecarHostOptions): SidecarHost {
           if (Array.isArray(detail.ids) && isString(detail.parentWindow)) mgr.setParentWindow(detail.ids.filter(isString), detail.parentWindow);
           return true;
         case 'pty:input':
-          if (detail.launch === true && isString(id) && isString(detail.data)) bridge.onPtyLaunch(id, detail.data);
           pty.write(id as string, detail.data as string, { userInput: detail.userInput === true });
           return true;
         case 'pty:resize':
@@ -736,6 +745,7 @@ export function createSidecarHost(options: SidecarHostOptions): SidecarHost {
     },
 
     getSaveEndpoint: bridge.getSaveEndpoint,
+    toolMessage: bridge.toolMessage,
     onPtyEvent: bridge.onPtyEvent,
 
     saveBeforeExit: () => service.saveRevocations(),

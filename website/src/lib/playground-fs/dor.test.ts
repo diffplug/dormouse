@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { FakePtyAdapter } from "dormouse-lib/lib/platform/fake-adapter";
-import { serveSequence } from "@dor-tools/api/osc";
 import { startPlaygroundDor } from "./dor";
 import { createPlaygroundFs, PLAYGROUND_CWD } from "./snapshot";
 import { PlaygroundViewers } from "./viewers";
@@ -19,13 +18,20 @@ function harness(args: string[], relay: () => Promise<unknown> = () => Promise.r
   let output = "";
   const send = adapter.sendOutput.bind(adapter);
   vi.spyOn(adapter, "sendOutput").mockImplementation((id, data) => { output += data; send(id, data); });
+  // What the program sends its host, as each message's `params`.
+  const messages: Record<string, unknown>[] = [];
+  vi.spyOn(adapter, "toolMessage").mockImplementation(async (id, params) => {
+    if (id === "t") messages.push(params as Record<string, unknown>);
+    return { ok: true };
+  });
   const fs = createPlaygroundFs();
-  const viewers = new PlaygroundViewers(fs, (id, data) => adapter.sendOutput(id, data), location.origin);
+  const viewers = new PlaygroundViewers(fs, (id, message) => void adapter.toolMessage(id, message), location.origin);
   const onExit = vi.fn();
   const program = startPlaygroundDor({
     adapter, terminalId: "t", args, cwd: PLAYGROUND_CWD, fs, viewers, relay, onExit,
   });
-  return { adapter, program, onExit, viewers, output: () => output };
+  const sent = (verb: string) => messages.find(message => message.verb === verb);
+  return { adapter, program, onExit, viewers, output: () => output, messages, sent };
 }
 
 /** Answers every control request with `result`, recording what was asked. */
@@ -114,14 +120,17 @@ describe("playground dor's other commands", () => {
 
 describe("playground dor __view-*", () => {
   it("reports its port before announcing it, and withdraws it on Ctrl+C", async () => {
-    const { adapter, program, onExit, output } = harness(["__view-folder", PLAYGROUND_CWD]);
+    const { adapter, program, onExit, output, sent } = harness(["__view-folder", PLAYGROUND_CWD]);
     program.start();
     await Promise.resolve();
     const [port] = await adapter.getOpenPorts("t");
     expect(port).toMatchObject({ protocol: "tcp", address: "127.0.0.1" });
-    const path = /"path":"([^"]+)"/.exec(output())![1];
-    expect(path).toMatch(/^\/playground-fs\/[0-9a-f-]{36}\/$/);
-    expect(output()).toContain(`\x1b]2;dor-tools-api\x07${serveSequence({ port: port.port, path, dehydrate: true })}`);
+    const serve = sent("serve")!;
+    expect(serve.path).toMatch(/^\/playground-fs\/[0-9a-f-]{36}\/$/);
+    // Its run is the viewer's token, which no other viewer holds.
+    expect(serve).toEqual({ v: 1, run: (serve.path as string).split("/")[2], verb: "serve", port: port.port, path: serve.path, dehydrate: true });
+    expect(output()).toContain("\x1b]2;dor-tools-api\x07");
+    expect(output()).not.toContain("\x1b]367;");
     program.handleInput("\x03");
     expect(await adapter.getOpenPorts("t")).toEqual([]);
     expect(onExit).toHaveBeenCalledWith(0);
@@ -129,11 +138,11 @@ describe("playground dor __view-*", () => {
 
   it("takes a Markdown page's state from its first request, asking nothing, and writes its position as it stops", async () => {
     const requests = answerControl({ payload: '{"v":1,"state":{"mode":"source","top":99}}' });
-    const { program, onExit, viewers, output } = harness(["__view-file", "README.md"]);
+    const { program, onExit, viewers, sent } = harness(["__view-file", "README.md"]);
     program.start();
-    await vi.waitFor(() => expect(output()).toContain("\x1b]367;serve;"));
+    await vi.waitFor(() => expect(sent("serve")).toBeDefined());
     expect(requests).toEqual([]);
-    const token = /"path":"\/playground-fs\/([^/]+)\//.exec(output())![1];
+    const token = sent("serve")!.run as string;
     const request = (method: string, route: string, body?: unknown, search = "") => viewers.handle(token, {
       method, route, search, contentType: "application/json", body: new Blob(body === undefined ? [] : [JSON.stringify(body)]),
     });
@@ -141,7 +150,7 @@ describe("playground dor __view-*", () => {
     expect(JSON.parse((await request("GET", "source"))!.body as string).reading).toEqual({ position: { mode: "source", top: 12 }, fragment: "setup" });
     await request("POST", "position", { mode: "rich-text", top: 80 });
     program.handleInput("\x03");
-    expect(output()).toContain('\x1b]367;dehydrate;{"v":1,"state":{"mode":"rich-text","top":80}}');
+    expect(sent("dehydrate")).toEqual({ v: 1, run: token, verb: "dehydrate", state: { mode: "rich-text", top: 80 } });
     expect(onExit).toHaveBeenCalledWith(0);
   });
 
@@ -150,8 +159,8 @@ describe("playground dor __view-*", () => {
     const started = async () => {
       const run = harness(["__view-folder", PLAYGROUND_CWD]);
       run.program.start();
-      await vi.waitFor(() => expect(run.output()).toContain("\x1b]367;serve;"));
-      const token = /"path":"\/playground-fs\/([^/]+)\//.exec(run.output())![1];
+      await vi.waitFor(() => expect(run.sent("serve")).toBeDefined());
+      const token = run.sent("serve")!.run as string;
       const request = (method: string, route: string, body?: unknown, search = "") => run.viewers.handle(token, {
         method, route, search, contentType: "application/json", body: new Blob(body === undefined ? [] : [JSON.stringify(body)]),
       });
@@ -160,8 +169,8 @@ describe("playground dor __view-*", () => {
     const first = await started();
     await first.request("POST", "state", view);
     first.program.handleInput("\x03");
-    const payload = /\x1b\]367;dehydrate;([^\x07]*)\x07/.exec(first.output())?.[1];
-    expect(JSON.parse(payload!)).toEqual({ v: 1, state: view });
+    expect(first.sent("dehydrate")?.state).toEqual(view);
+    const payload = JSON.stringify({ v: 1, state: view });
     const next = await started();
     const handed = (held: string) => `?rehydrate=${base64url(held)}`;
     await next.request("GET", "", undefined, handed(payload!));
@@ -170,21 +179,21 @@ describe("playground dor __view-*", () => {
   });
 
   it("declares the error page unsafe to stop, as the Node one is", async () => {
-    const { adapter, program, output } = harness(["__view-error", "nope", "no such file"]);
+    const { adapter, program, sent } = harness(["__view-error", "nope", "no such file"]);
     program.start();
     await Promise.resolve();
     expect(await adapter.getOpenPorts("t")).toHaveLength(1);
-    expect(output()).toContain("\x1b]367;");
+    expect(sent("serve")?.dehydrate).toBeUndefined();
     program.handleInput("\x03");
-    expect(output()).not.toContain("dehydrate");
+    expect(sent("dehydrate")).toBeUndefined();
   });
 
   it("says a folder that reported no view kept nothing as it stops", async () => {
-    const { program, output } = harness(["__view-folder", PLAYGROUND_CWD]);
+    const { program, sent } = harness(["__view-folder", PLAYGROUND_CWD]);
     program.start();
-    await vi.waitFor(() => expect(output()).toContain("\x1b]367;serve;"));
+    await vi.waitFor(() => expect(sent("serve")).toBeDefined());
     program.handleInput("\x03");
-    expect(output()).toContain('\x1b]367;dehydrate;{"v":1}\x07');
+    expect(sent("dehydrate")).toEqual({ v: 1, run: sent("serve")!.run, verb: "dehydrate" });
   });
 
   it("exits with the host's error for a file it cannot show", () => {

@@ -117,8 +117,7 @@ describe('key namespacing (regression: review finding 2)', () => {
   });
 
   it('stops an announcement from claiming another tool’s key', () => {
-    // A trusted tool rendering hostile bytes emits OSC 367 with storybook's
-    // key. Namespaced under the name the host resolved at spawn, it cannot
+    // A Tool sends a `serve` with storybook's key. Namespaced under the name the host resolved at spawn, it cannot
     // match storybook's, so a later `dor tool storybook` will not adopt — and
     // Ctrl+C — the announcing pane.
     const storybook = namespacedToolKey('storybook', ['storybook', '/repo']);

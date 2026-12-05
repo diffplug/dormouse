@@ -30,7 +30,7 @@ tools:
     render: agent-browser-screencast
       # iframe (the default), agent-browser-screencast, or playwright-screencast
     port: announced
-      # announced (the default) frames nothing until the command announces its port with OSC 367.
+      # announced (the default) frames nothing until the command announces its port with `serve`.
       # auto frames the one port the command opens.
     prespawn_dedupe: [board, $HERE]
       # The Tool's identity: running it again reveals the running one instead of starting another.
@@ -67,38 +67,44 @@ When the Tool serves, its pane shows a browser of the port. Only a port the Tool
 - `port: auto` frames the one port the command opens; two or more show a conflict.
 - `port: announced` frames nothing until the command announces its port.
 
+A Tool tells Dormouse things by sending messages over a local channel Dormouse names in its environment, never by printing them: anything can print to a terminal. In Node, `toolHost()` from `@dor-tools/scaffold/server` on npm sends each one in a call: `serve`, `state`, `open`, `dehydrate`. A shell script sends one by running `$DOR_TOOL_RELAY` with the message as its one argument; define this once, so each message names the script's run:
+
+```sh
+tell() { "$DOR_TOOL_RELAY" "{\"v\":1,\"run\":\"$$\",$1}"; }
+```
+
+Each message is one JSON object of at most 4,096 UTF-8 bytes. Outside Dormouse `DOR_TOOL_RELAY` is unset; check it before calling `tell` when the script runs elsewhere too.
+
 Announce once the server listens. `path` is optional and must start with one `/`:
 
 ```sh
-printf '\033]367;serve;{"v":1,"port":%s}\007' "$PORT"
-printf '\033]367;serve;{"v":1,"port":%s,"path":"/review?tab=open"}\007' "$PORT"
+tell '"verb":"serve","port":'"$PORT"
+tell '"verb":"serve","port":'"$PORT"',"path":"/review?tab=open"'
 ```
 
 Each `serve` replaces the last whole, so restate every field you want kept, `save` and `dehydrate` included; one without `port` leaves the page where it is.
-
-Every sequence on this page is `ESC ] 367 ;`, a verb, `;`, one JSON object of at most 4,096 UTF-8 bytes, and BEL. Write the same bytes from any language. `@dor-tools/api` on npm encodes them for a Tool written in JavaScript.
 
 ## Talking to the host
 
 Report unsaved changes whenever they change. While dirty, Dormouse asks before closing the pane, and `dor kill` refuses it:
 
 ```sh
-printf '\033]367;state;{"v":1,"dirty":true}\007'
-printf '\033]367;state;{"v":1,"dirty":false}\007'
+tell '"verb":"state","dirty":true'
+tell '"verb":"state","dirty":false'
 ```
 
 Let that prompt's Save button save your Tool by announcing a `save` path beside `port`. Put an unguessable token in it, made fresh each run: any page open in the user's browser can reach a loopback port, and the token is all that keeps it from asking.
 
 ```sh
-printf '\033]367;serve;{"v":1,"port":%s,"save":"/%s/save"}\007' "$PORT" "$TOKEN"
+tell '"verb":"serve","port":'"$PORT"',"save":"/'"$TOKEN"'/save"'
 ```
 
-Dormouse then sends `POST /<token>/save` to that port on loopback, typed `application/json`, with the body `{"v":1}`. Save, then answer `200` with `{"v":1,"dirty":false}`, or with `{"v":1,"dirty":true,"error":"Disk full"}` to keep the pane open and show your reason. Answer within 15 seconds, without redirecting. Only the Tool's own run may announce `save`, and Dormouse on Windows cannot ask a Tool running inside WSL. Without `save`, the user has to save in your page or discard.
+Dormouse then sends `POST /<token>/save` to that port on loopback, typed `application/json`, with the body `{"v":1}`. Save, then answer `200` with `{"v":1,"dirty":false}`, or with `{"v":1,"dirty":true,"error":"Disk full"}` to keep the pane open and show your reason. Answer within 15 seconds, without redirecting. Dormouse on Windows cannot ask a Tool running inside WSL. Without `save`, the user has to save in your page or discard.
 
-Open a file from your Tool with `"place"`: `"preview"` for the Workspace's preview pane, `"self"` to have Dormouse interrupt your Tool and put the file in its pane, or `"new"`, the default, for another pane. Add `"trusted":true` only when the user picked this exact file in your page; leave it out for a path from content, such as a link in a document, and Dormouse asks before opening that as a page that runs its own script. A `"fragment"` names a heading. The path is absolute, and only the Tool's own run may send it:
+Open a file from your Tool with `"place"`: `"preview"` for the Workspace's preview pane, `"self"` to have Dormouse interrupt your Tool and put the file in its pane, or `"new"`, the default, for another pane. Add `"trusted":true` only when the user picked this exact file in your page; leave it out for a path from content, such as a link in a document, and Dormouse asks before opening that as a page that runs its own script. A `"fragment"` names a heading. The path is absolute:
 
 ```sh
-printf '\033]367;open;{"v":1,"path":"/abs/notes/todo.md","place":"preview","trusted":true}\007'
+tell '"verb":"open","path":"/abs/notes/todo.md","place":"preview","trusted":true'
 ```
 
 A shell script can run `dor open --preview <path>` instead.
@@ -106,16 +112,16 @@ A shell script can run `dor open --preview <path>` instead.
 Let Dormouse stop the Tool after 30 minutes out of sight and quiet, and start it again when it is shown, by declaring that its arguments alone restart it:
 
 ```sh
-printf '\033]367;serve;{"v":1,"port":%s,"dehydrate":true}\007' "$PORT"
+tell '"verb":"serve","port":'"$PORT"',"dehydrate":true'
 ```
 
-To keep it from being stopped for a while, announce again without `dehydrate`, or with `"dehydrate":false` alone when the Tool has no port. On Ctrl+C it may write a small state just before exiting:
+To keep it from being stopped for a while, announce again without `dehydrate`, or with `"dehydrate":false` alone when the Tool has no port. On Ctrl+C it may send a small state just before exiting, waiting for the send to finish:
 
 ```sh
-printf '\033]367;dehydrate;{"v":1,"state":{"tab":"open"}}\007'
+tell '"verb":"dehydrate","state":{"tab":"open"}'
 ```
 
-Dormouse also stops it this way when a document link in its page replaces it, and keeps the state for Back. Write `{"v":1}` with no `state` when there is nothing to keep. A restarted run gets `{"v":1}` plus your `"state"` and any `"fragment"` its `open` named, as the `rehydrate` query parameter of its page's first request, and only that one: unpadded base64url of the JSON's UTF-8 bytes. Read it there, and start from the arguments when it is absent or unreadable. A Tool with no page gets nothing back. Keep the JSON within 3,072 bytes, or the state is dropped. A Tool with more to keep can write a file and put its path in the state, reading only a path it wrote itself: whoever opens the page writes the parameter.
+Dormouse also stops it this way when a document link in its page replaces it, and keeps the state for Back. Send one with no `state` when there is nothing to keep. A restarted run gets `{"v":1}` plus your `"state"` and any `"fragment"` its `open` named, as the `rehydrate` query parameter of its page's first request, and only that one: unpadded base64url of the JSON's UTF-8 bytes. Read it there, and start from the arguments when it is absent or unreadable. A Tool with no page gets nothing back. Keep the JSON within 3,072 bytes, or the state is dropped. A Tool with more to keep can write a file and put its path in the state, reading only a path it wrote itself: whoever opens the page writes the parameter.
 
 ## The loop: change, reload, look
 

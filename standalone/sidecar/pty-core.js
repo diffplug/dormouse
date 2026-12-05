@@ -178,6 +178,9 @@ const FOREIGN_TERMINAL_ENV = new RegExp(`^(?:${[
   // A launching terminal's Program Resume token: its reports would sign for
   // that terminal, never this pane. The host issues each spawn its own.
   'OSC7577_TOKEN',
+  // A launching terminal's Tool channel, which would name that terminal's
+  // Session; this host sets each spawn's own below.
+  'DOR_TOOL_SOCKET', 'DOR_TOOL_TOKEN', 'DOR_TOOL_SESSION', 'DOR_TOOL_RELAY',
 ].join('|')})$`);
 const FOREIGN_TERMINAL_ENV_WIN32 = new RegExp(FOREIGN_TERMINAL_ENV.source, 'i');
 
@@ -293,14 +296,18 @@ const WSL_CLI_ENV = [
   'DORMOUSE_HOST', 'DORMOUSE_HOST_WORKSPACE',
   'DORMOUSE_CONTROL_SOCKET', 'DORMOUSE_CONTROL_TOKEN',
   'DORMOUSE_AGENT_BROWSER_BIN', 'DORMOUSE_PLAYWRIGHT_BIN',
+  'DOR_TOOL_SOCKET', 'DOR_TOOL_TOKEN', 'DOR_TOOL_SESSION',
 ];
+// The Tool channel's relay is a program the distro runs, so its path crosses
+// translated (`/p`): a Linux process there cannot open the Windows pipe.
+const WSL_PATH_ENV = ['DOR_TOOL_RELAY'];
 // The terminal identity every pane gets (docs/specs/transport.md -> "iTerm2
 // identity"), which programs in the distro read as much as Windows ones do.
 const WSL_IDENTITY_ENV = ['TERM_PROGRAM', 'TERM_PROGRAM_VERSION', 'LC_TERMINAL', 'LC_TERMINAL_VERSION', 'COLORTERM'];
 // dor/bin/dor adds its own return-only entries for these, so other Windows
 // programs started from WSL never see them.
 const WSL_LAUNCHER_ENV = ['ELECTRON_RUN_AS_NODE', 'PWD', 'WSL_DISTRO_NAME'];
-const WSL_MANAGED_NAMES = new Set([...WSL_CLI_ENV, ...WSL_IDENTITY_ENV, ...WSL_LAUNCHER_ENV]);
+const WSL_MANAGED_NAMES = new Set([...WSL_CLI_ENV, ...WSL_IDENTITY_ENV, ...WSL_LAUNCHER_ENV, ...WSL_PATH_ENV]);
 
 // Replace conflicting flags inherited from a parent host, preserve user vars.
 // Windows env names ignore case, so an inherited `WslEnv` is the same variable.
@@ -312,7 +319,11 @@ function withWslCliEnv(env) {
   const inherited = key ? env[key].split(':').filter((entry) =>
     entry && !WSL_MANAGED_NAMES.has(entry.split('/')[0].toUpperCase())) : [];
   if (key) delete env[key];
-  env.WSLENV = [...inherited, ...[...WSL_CLI_ENV, ...WSL_IDENTITY_ENV].filter((name) => names.has(name))].join(':');
+  env.WSLENV = [
+    ...inherited,
+    ...[...WSL_CLI_ENV, ...WSL_IDENTITY_ENV].filter((name) => names.has(name)),
+    ...WSL_PATH_ENV.filter((name) => names.has(name)).map((name) => `${name}/p`),
+  ].join(':');
 }
 
 // Directory holding the per-shell OSC 633 integration scripts. Shipped next to
@@ -525,6 +536,14 @@ function resolveSpawnConfig(options, runtime = {}) {
   // locale: bash would then drop typed non-ASCII and `ls` print `?`.
   if (platform === 'darwin' && !childEnv.LANG && !childEnv.LC_ALL && !childEnv.LC_CTYPE) {
     childEnv.LANG = macLang(runtime.appleLocale, fsModule);
+  }
+  // A Tool's channel to this host: its control socket and token, named for the
+  // protocol, with this pane as the Session and the staged `dor-tool-relay`.
+  if (childEnv.DORMOUSE_CONTROL_SOCKET && childEnv.DORMOUSE_CONTROL_TOKEN) {
+    childEnv.DOR_TOOL_SOCKET = childEnv.DORMOUSE_CONTROL_SOCKET;
+    childEnv.DOR_TOOL_TOKEN = childEnv.DORMOUSE_CONTROL_TOKEN;
+    childEnv.DOR_TOOL_SESSION = childEnv.DORMOUSE_SURFACE_ID;
+    if (env.DORMOUSE_CLI_BIN) childEnv.DOR_TOOL_RELAY = (platform === 'win32' ? path.win32 : path.posix).join(env.DORMOUSE_CLI_BIN, 'dor-tool-relay');
   }
   // The host's token for this spawn alone; the filter above drops any other.
   if (typeof options?.resumeToken === 'string' && RESUME_TOKEN_RE.test(options.resumeToken)) childEnv.OSC7577_TOKEN = options.resumeToken;

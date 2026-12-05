@@ -39,7 +39,7 @@ const { createAgentBrowserProvider } = require('./agent-browser-host.cjs');
 // AlertManager, which its parse feeds, in the host role VS Code's extension
 // host runs too (docs/specs/standalone.md -> "Alerts"). It handles every PTY
 // command the alerts must see.
-const { createSidecarHost } = require('./burrow.cjs');
+const { createSidecarHost, TOOL_MESSAGE_METHOD } = require('./burrow.cjs');
 // Same pattern again: lib/src/host/recovery.ts is the agent-recovery capture
 // machine (shared with the VS Code extension host) plus the single-use record
 // store. See docs/specs/standalone.md -> "Agent recovery".
@@ -126,7 +126,12 @@ delete process.env.DORMOUSE_CONTROL_SOCKET;
 const dorControl = createDorControlServer({
   token: dorControlToken,
   getAuxParentId: mgr.getAuxParentId,
-  send,
+  // A Tool's message is judged here, by the PTY's owner, never forwarded to a
+  // webview (docs/specs/dor-tool.md -> Tool channel).
+  send(event, data) {
+    if (event !== 'dor:controlRequest' || data.method !== TOOL_MESSAGE_METHOD) return send(event, data);
+    void host.toolMessage(data.surfaceId, data.params).then((answer) => dorControl.respond({ requestId: data.requestId, ...answer }));
+  },
 });
 
 async function respondAsync(event, requestId, run) {

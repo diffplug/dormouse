@@ -16,7 +16,7 @@ import { FOLDER_BODY_LIMIT, FOLDER_CSP, folderViewerPage } from "@dor-tools/suit
 import { imageEditability } from "@dor-tools/suite/image-editability";
 import { IMAGE_CSP, type SizeBound } from "@dor-tools/suite/image-format";
 import { HOST_SAVE_ROUTE, HttpError, mediaType, parseJsonBody, pathSegments, responseHeaders, savePages, type SavePages } from "@dor-tools/scaffold/shared";
-import { openSequence, parseToolSaveReply, readRehydrateParam, REHYDRATE_PARAM, stateSequence, toolSaveReply } from "@dor-tools/api/osc";
+import { openMessage, parseToolSaveReply, readRehydrateParam, REHYDRATE_PARAM, stateMessage, toolSaveReply, type ToolMessageBody } from "@dor-tools/api/protocol";
 import { toolSaveResult, type ToolSaveRequest, type ToolSaveResult } from "dormouse-lib/lib/platform/tool-types";
 import { instrumentHtml } from "dormouse-lib/host/iframe-proxy-rewrite";
 import { bytesOf, parentOf, type FileData, type VirtualFs } from "./vfs";
@@ -54,7 +54,7 @@ type Viewer = { terminalId: string } & (
 
 const CSP: Record<Viewer["kind"], string> = { editor: EDITOR_CSP, folder: FOLDER_CSP, error: ERROR_CSP };
 
-/** A started viewer: the token its URLs carry, and what `serveSequence` announces. */
+/** A started viewer: the token its URLs carry, which is also its run, and what its `serve` announces. */
 export interface ViewerAnnouncement { token: string; path: string; save?: string; target: string; reading?: Reading }
 
 type Reply = EditorReply & { status: number };
@@ -85,8 +85,8 @@ export class PlaygroundViewers {
 
   constructor(
     private readonly fs: VirtualFs,
-    /** Writes to a viewer's terminal as its process's stdout would. */
-    private readonly write: (terminalId: string, data: string) => void,
+    /** Sends a viewer's message to its terminal's host, as its process's channel would. */
+    private readonly send: (terminalId: string, message: ToolMessageBody & { run: string }) => void,
     /** The Wall's origin, which the instrumented pages report to. */
     private readonly embedderOrigin: string,
   ) {}
@@ -115,7 +115,8 @@ export class PlaygroundViewers {
     // The HTML, media, and view-only image routes are not served here.
     if (!editor) return new Error("the playground's file viewer shows only text and the PNG and JPEG files the image editor opens");
     const root = parentOf(target);
-    const pages = savePages((dirty) => this.write(terminalId, stateSequence({ dirty })));
+    const run = crypto.randomUUID();
+    const pages = savePages((dirty) => this.send(terminalId, { ...stateMessage({ dirty }), run }));
     // A Markdown page's reading position, which its `dor` run asks for and writes as it stops.
     const reading = editor === "markdown" ? {} : undefined;
     const routes = editorRoutes({
@@ -124,11 +125,11 @@ export class PlaygroundViewers {
         const path = link.path ? this.fs.resolve(root, link.path) : target;
         if (path === null) throw new HttpError(400, "Invalid document path");
         if (path === target && place === "self" && link.fragment) return false;
-        this.write(terminalId, openSequence({ path, place, fragment: link.fragment }));
+        this.send(terminalId, { ...openMessage({ path, place, fragment: link.fragment }), run });
         return true;
       },
     });
-    return { ...this.add({ terminalId, kind: "editor", editor, root, routes, pages }, "view", target), reading };
+    return { ...this.add({ terminalId, kind: "editor", editor, root, routes, pages }, "view", target, run), reading };
   }
 
   /** The host's save request (`PlatformAdapter.saveTool`) to the editor `id`
@@ -156,8 +157,7 @@ export class PlaygroundViewers {
     this.viewers.delete(token);
   }
 
-  private add(viewer: Viewer, page: string, target: string): ViewerAnnouncement {
-    const token = crypto.randomUUID();
+  private add(viewer: Viewer, page: string, target: string, token: string = crypto.randomUUID()): ViewerAnnouncement {
     this.viewers.set(token, viewer);
     const prefix = `${VIEWER_SCOPE}${token}/`;
     return { token, path: `${prefix}${page}`, ...viewer.kind === "editor" && { save: `${prefix}${HOST_SAVE_ROUTE}` }, target };
@@ -170,7 +170,7 @@ export class PlaygroundViewers {
     let answer: Reply;
     try {
       answer = viewer.kind === "editor" ? await this.editorRoute(viewer, request)
-        : viewer.kind === "folder" ? await this.folderRoute(viewer, request)
+        : viewer.kind === "folder" ? await this.folderRoute(viewer, request, token)
         : request.method === "GET" && request.route === "" ? html(errorViewerPage(viewer.target, viewer.message))
         : reply(404, "", "text/plain; charset=utf-8");
     } catch (error) {
@@ -262,7 +262,7 @@ export class PlaygroundViewers {
     return version;
   }
 
-  private async folderRoute(viewer: Extract<Viewer, { kind: "folder" }>, { method, route, search, contentType, body }: ViewerRequest): Promise<Reply> {
+  private async folderRoute(viewer: Extract<Viewer, { kind: "folder" }>, { method, route, search, contentType, body }: ViewerRequest, run: string): Promise<Reply> {
     if (method === "POST") {
       if (route !== "select" && route !== "activate" && route !== "state") throw new HttpError(404);
       const data = await parseJsonBody(mediaType(contentType), FOLDER_BODY_LIMIT, (limit) => bodyBytes(body, limit));
@@ -275,7 +275,7 @@ export class PlaygroundViewers {
       }
       const path = (data as { path?: unknown } | null)?.path;
       if (typeof path !== "string" || !path) throw new HttpError(400);
-      this.write(viewer.terminalId, openSequence({ path: this.inside(viewer.root, path), place: route === "select" ? "preview" : "new", trusted: true }));
+      this.send(viewer.terminalId, { ...openMessage({ path: this.inside(viewer.root, path), place: route === "select" ? "preview" : "new", trusted: true }), run });
       return json({ ok: true, status: "sent" });
     }
     if (route === "") {

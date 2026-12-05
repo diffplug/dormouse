@@ -81,6 +81,9 @@ export type WindowControlMethod = (typeof WINDOW_CONTROL_METHODS)[keyof typeof W
 export const TOOL_CONTROL_METHODS = {
   list: 'tool.list',
   openHandlers: 'tool.openHandlers',
+  /** A Tool's message to its host (`@dor-tools/api`'s `TOOL_MESSAGE_METHOD`),
+   *  answered by the PTY's owner, never a webview. */
+  message: 'tool.message',
 } as const;
 
 export type ToolControlMethod = (typeof TOOL_CONTROL_METHODS)[keyof typeof TOOL_CONTROL_METHODS];

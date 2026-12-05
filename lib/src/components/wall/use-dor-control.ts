@@ -76,7 +76,7 @@ import { decidePreviewSlot, retargetToolLeaf, type PreviewSlotPin } from './prev
 import { beginSlotSwitch } from './preview-transition';
 import { commitPreviewTransition, endPreviewTransition } from '../../lib/preview-transition-store';
 import { retireToolRun, type HeldToolState } from './use-tool-serving';
-import { validToolFragment } from '@dor-tools/api/osc';
+import { validToolFragment } from '@dor-tools/api/protocol';
 import { confirmToolEditorsClose } from '../../lib/tool-editor';
 import { confirmLinkOpen } from '../../lib/external-link-confirmation';
 import { directoryOf } from '../../lib/tool-open-requests';
@@ -155,14 +155,14 @@ export type DorControlRequest = Omit<DorControlRequestPayload, 'params'> & {
   /** `dispatchDorControlRequest` supplies one for every request; a test that
    *  dispatches the event itself may not, so consumers treat it as optional. */
   signal?: AbortSignal;
-  /** The caller's own OSC 367 `open`, which only a running designated Tool
-   *  may make and whose failure shows in the preview slot. Never set by a
+  /** The caller's own Tool `open`, which only a running designated Tool may
+   *  make and whose failure shows in the preview slot. Never set by a
    *  control-socket request. */
-  oscOpen?: true;
-  /** An `oscOpen` the Tool marked `trusted`, which spares the script question
+  toolOpen?: true;
+  /** A `toolOpen` the Tool marked `trusted`, which spares the script question
    *  only for a file in the folder it shows (`trustedOpenStands`). Never set by
    *  a control-socket request. */
-  oscTrusted?: true;
+  toolTrusted?: true;
   /** A click on a terminal link, which asks before a page that runs its own
    *  script. Never set by a control-socket request. */
   terminalLink?: true;
@@ -549,7 +549,7 @@ async function runToolInCallerPane(
   const meta = lath.getMeta(id);
   if (signal?.aborted || backAtPrompt !== 'ready' || !meta || !stillEligible()) return;
   // Whatever this Session framed or announced under its previous command is not
-  // this run's: a stale OSC 367 would hand the tool that port, or re-key it.
+  // this run's: a stale `serve` would hand the tool that port, or re-key it.
   retireToolRun(lath, id);
   // A lapse an earlier host restart left speaks for no Tool this pane becomes.
   clearHoldLapse(id);
@@ -576,7 +576,7 @@ function typeToolCommand(
   { acceptCompletedRun = true }: { acceptCompletedRun?: boolean } = {},
 ): Promise<WaitOutcome> {
   const previousRun = getTerminalPaneState(id).lastCommand?.id ?? null;
-  getPlatform().writePty(id, `${command}\r`, { launch: true });
+  getPlatform().writePty(id, `${command}\r`);
   return waitForTerminalState(
     id,
     (state) => surfaceRunsCommand(state, command, cwd)
@@ -1198,7 +1198,7 @@ export function useDorControl({
       // What a `dor` caller passed is the caller's own. A page, a Tool's
       // output, or a terminal link chose the others' file, and their directory
       // is the one a shell reports or the file's own.
-      const linked = documentLink || detail.oscOpen === true || detail.terminalLink === true;
+      const linked = documentLink || detail.toolOpen === true || detail.terminalLink === true;
       const sourceId = detail.surfaceId;
       const sourceMeta = sourceId ? lath.getMeta(sourceId) : undefined;
       const sourceParams = sourceMeta?.params;
@@ -1228,14 +1228,13 @@ export function useDorControl({
           respond(result);
         };
       }
-      // An OSC 367 `open` reaches here only from the run the host itself
-      // launched in that PTY (`ToolLaunchLatch`, at the PTY owner's parse), and
-      // acts only for a Tool Session. The command line the shell reports is
-      // output, so it never vouches for the run (docs/specs/dor-tool.md -> OSC 367).
-      if (detail.oscOpen) {
+      // A Tool's `open` reaches here only from its Session's running command
+      // (`ToolRunGate`, at the PTY owner), and acts only for a Tool Session
+      // (docs/specs/dor-tool.md -> Tool channel).
+      if (detail.toolOpen) {
         const tool = detail.surfaceId === undefined ? undefined : lath.getMeta(detail.surfaceId)?.params;
         if (!isToolParams(tool)) {
-          detail.respond({ ok: false, error: 'OSC 367 open is accepted only from a running Tool' });
+          detail.respond({ ok: false, error: 'a Tool open is accepted only from a running Tool' });
           return;
         }
       }
@@ -1536,11 +1535,11 @@ export function useDorControl({
               return;
             }
             default:
-              // Nobody hears a Tool's OSC 367 `open` answer, so its preview
+              // The Tool hears only that its `open` was taken, so its preview
               // shows the failure in the slot instead (docs/specs/dor-tool.md ->
-              // OSC 367). A process-supplied path and host text become argv:
+              // Tool channel). A process-supplied path and host text become argv:
               // controls are already absent from the path and stripped here.
-              if (detail.oscOpen && previewSignal && openFile !== undefined) {
+              if (detail.toolOpen && previewSignal && openFile !== undefined) {
                 toolRun = ['dor', VIEW_ERROR_ARGV, openFile, lookup.message.replace(/[\x00-\x1f\x7f-\x9f]+/g, ' ')];
                 command = toolRunCommand(toolRun);
                 toolScope = 'builtin';
@@ -1584,8 +1583,8 @@ export function useDorControl({
         // a document link the question as well.
         const leavesDocument = documentLink
           && !(sourceParams!.toolTarget === openTarget && sourceParams!.toolName === toolName && sourceParams!.toolScope === toolScope);
-        const trusted = detail.oscTrusted === true && openTarget !== undefined && trustedOpenStands(sourceParams?.toolTarget, openTarget);
-        const asks = detail.terminalLink || (!trusted && (leavesDocument || (detail.oscOpen && !documentLink)));
+        const trusted = detail.toolTrusted === true && openTarget !== undefined && trustedOpenStands(sourceParams?.toolTarget, openTarget);
+        const asks = detail.terminalLink || (!trusted && (leavesDocument || (detail.toolOpen && !documentLink)));
         if (openTarget !== undefined && asks && !errorViewer
           && linkOpenNeedsConfirmation(toolScope, toolName, openTarget)) {
           // Nothing placed yet: every placement below reads the Wall afresh,
@@ -1614,7 +1613,7 @@ export function useDorControl({
         };
         // What the run this navigation, or a Tool's own `open`, starts gets in
         // its first page load; the error viewer gets nothing.
-        const fragment = (documentLink || detail.oscOpen) && validToolFragment(params.fragment) ? params.fragment : undefined;
+        const fragment = (documentLink || detail.toolOpen) && validToolFragment(params.fragment) ? params.fragment : undefined;
         const held: HeldToolState | undefined = !errorViewer && (historical?.state !== undefined || fragment !== undefined)
           ? { state: historical?.state, fragment } : undefined;
         const toolParams = { surfaceType: 'tool', cwd, ...identity, ...(held ? { toolRehydrate: held } : {}) };

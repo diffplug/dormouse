@@ -15,7 +15,7 @@ import { PlaygroundViewers } from "./viewers";
  */
 export function installPlaygroundFs(adapter: FakePtyAdapter) {
   const fs = createPlaygroundFs();
-  const viewers = new PlaygroundViewers(fs, (id, data) => adapter.sendOutput(id, data), location.origin);
+  const viewers = new PlaygroundViewers(fs, (id, message) => void adapter.toolMessage(id, message), location.origin);
   adapter.toolControl = playgroundToolControl(fs);
   adapter.createIframeProxyUrl = playgroundIframeUrl;
   adapter.saveTool = (request) => viewers.hostRequest(request);

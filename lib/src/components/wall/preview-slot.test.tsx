@@ -27,7 +27,7 @@ import { clearExternalLinkConfirmation, getExternalLinkConfirmationSnapshot } fr
 import { NAVIGATION_CANCELLED_ERROR } from 'dor/commands/types';
 import { activateTerminalLink } from '../../lib/terminal-link-activation';
 import { applyLiveToolEvents } from '../../lib/tool-events';
-import { openSequence } from '@dor-tools/api/osc';
+import { openMessage } from '@dor-tools/api/protocol';
 import { parseReplay } from '../../lib/platform/replay-parse';
 import type { LathNode } from '../../lib/lath/model';
 import { getToolAnnounce, recordToolAnnounce, resetToolAnnounces } from '../../lib/tool-announce-store';
@@ -912,7 +912,7 @@ describe('a folder in the slot', () => {
   });
 });
 
-describe('an OSC 367 open', () => {
+describe('a Tool\'s open', () => {
   const folder = {
     surfaceType: 'tool', command: 'dor __view-folder /repo/docs', toolArgv: ['dor', '__view-folder', '/repo/docs'], cwd: '/repo',
     toolName: 'folder', toolScope: 'builtin', toolRender: 'iframe', toolPort: 'announced', toolKey: ['folder', '/repo/docs'],
@@ -956,7 +956,7 @@ describe('an OSC 367 open', () => {
     expect(toolControl.mock.calls.map(([request]) => request)).toEqual([
       { op: 'open', target: '/repo/docs/a.md', cwd: '/repo', tool: undefined, preview: true },
     ]);
-    act(() => { parseReplay('folder', `\x1b]367;open;${JSON.stringify({ v: 1, path: '/repo/docs/b.md', place: 'preview', trusted: true })}\x07`); });
+    act(() => { parseReplay('folder', '', undefined, [open('/repo/docs/b.md', true)]); });
     await flush();
     expect(toolControl).toHaveBeenCalledTimes(1);
   });
@@ -1095,19 +1095,20 @@ describe('an OSC 367 open', () => {
   /** Bytes from `id`'s PTY, through the host's own parse. */
   const output = (id: string, ...chunks: string[]) => act(async () => { for (const chunk of chunks) fake.sendOutput(id, chunk); });
   const osc = (body: string) => `\x1b]${body}\x07`;
-  const openBytes = (path: string) => openSequence({ path, place: 'preview', trusted: true });
+  /** An `open` sent over the Tool channel by run `run` in `id`. */
+  const sendOpen = (id: string, run: string, path: string) =>
+    act(() => fake.toolMessage(id, { ...openMessage({ path, place: 'preview', trusted: true }), run }));
 
-  it('refuses an open after a command start the host never launched, even one reporting the Tool\'s own command', async () => {
-    const toolControl = await mountFolder('cat notes.txt');
-    await output('folder',
-      osc('633;D;0') + osc('633;A') + osc('633;B') + osc(`633;E;${folder.command}`) + osc('633;C'),
-      openBytes('/repo/docs/a.md'));
-    await flush();
-    expect(toolControl).not.toHaveBeenCalled();
-    expect(container.querySelectorAll('[data-lath-leaf]')).toHaveLength(2);
+  it('acts on no printed open, and on none from a run other than the one the running command sent first', async () => {
+    const toolControl = await mountFolder();
+    await output('folder', osc('633;C'), osc(`367;open;${JSON.stringify({ v: 1, path: '/repo/docs/a.md', place: 'preview', trusted: true })}`));
+    expect(await sendOpen('folder', 'tool', '/repo/docs/b.md')).toEqual({ ok: true });
+    expect(await sendOpen('folder', 'other', '/repo/docs/c.md')).toMatchObject({ ok: false });
+    await createdSlot();
+    expect(toolControl.mock.calls.map(([request]) => request.target)).toEqual(['/repo/docs/b.md']);
   });
 
-  it('acts on an open from the run the host launched in a Tool', async () => {
+  it('acts on an open the Tool a host retargeted sends', async () => {
     const toolControl = installHost();
     await mountWall([{ id: 'surface:slot', params: viewerParams('a.md') }]);
     shell('surface:a', null);
@@ -1117,7 +1118,7 @@ describe('an OSC 367 open', () => {
       ? `^C${osc('633;D;130')}${osc('633;A')}${osc('633;B')}`
       : `\r\n${osc(`633;E;${data.slice(0, -1)}`)}${osc('633;C')}`));
     expect(await answer(await request({ file: 'b.md', preview: true }))).toMatchObject({ status: 'retargeted', surfaceId: 'surface:slot' });
-    await output('surface:slot', openBytes('/repo/c.md'));
+    expect(await sendOpen('surface:slot', 'b-run', '/repo/c.md')).toEqual({ ok: true });
     await waitUntil(() => toolControl.mock.calls.some(([call]) => call.target === '/repo/c.md'));
     startTool(newLeaf(), String((await paramsOf(newLeaf()))?.command));
   });
@@ -1681,7 +1682,7 @@ describe('a terminal link to a page that runs its own script', () => {
 });
 
 describe('a document link to a page that runs its own script', () => {
-  /** The Tool in `surface:slot` follows a document link, as its OSC 367 `open`. */
+  /** The Tool in `surface:slot` follows a document link, as its `open`. */
   const follow = (path: string, trusted = false) => act(async () => applyLiveToolEvents('surface:slot',
     [{ kind: 'toolOpen', open: { path, place: 'self', trusted } }]));
 

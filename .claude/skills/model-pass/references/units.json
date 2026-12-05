@@ -264,7 +264,7 @@
       "read": "**Specs you own** (read first, in the snapshot): `docs/specs/dor-tool.md` + rationale, `docs/specs/dor-tools-api.md`, and the Tool and trust sections of `docs/specs/security-local.md`. Report spec-vs-code disagreements in both directions.",
       "focus": [
         "Trust: a project's `dormouse.yml` must run nothing until the user approves it. What exactly is approved (path, content hash, per Tool?), what invalidates approval, and whether anything can run a project Tool between an edit and re-approval. Comments in the file describe; they never authorize.",
-        "The OSC 367 contract and the launch latch: who may announce a port, when, how many times, and what a hostile program inside the terminal can make the pane do (flip to a browser of an arbitrary port or URL, steal a key, relaunch).",
+        "The Tool channel and its run gate: who may announce a port, when, how many times, and what a hostile program inside the terminal can make the pane do (flip to a browser of an arbitrary port or URL, steal a key, relaunch).",
         "Registry and config parsing: malformed YAML, unknown fields, `run` as string vs list, `$HERE` expansion, `prespawn_dedupe` keys colliding across checkouts, viewport values.",
         "Serving detection and port conflict; the terminal ↔ browser flip in both directions with a stable id; `[keyed]` re-run semantics (`existing`, `adopted`, `--fresh`).",
         "Takeover and transfer between Workspaces; dirty and pending Tools refusing a move.",
