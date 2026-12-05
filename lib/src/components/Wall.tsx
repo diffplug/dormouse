@@ -97,6 +97,7 @@ import {
   toolBrowserLaunchParams,
   type LaunchFallback,
   browserDisplayModeFromParams,
+  browserTabsFromParams,
   retainsLivePage,
   browserUrlFromParams,
   surfaceKindFromParams,
@@ -425,7 +426,7 @@ export function Wall({
     const meta = lath.store.getSnapshot().leafMeta;
     return doorsRef.current.map((door) => {
       const leaf = meta.get(door.id);
-      return `${leaf?.title ?? ''}\u0001${surfaceKindFromParams(leaf?.params)}\u0001${browserDisplayModeFromParams(leaf?.params) ?? ''}\u0001${isPreviewSlotParams(leaf?.params)}\u0001${retainsLivePage(leaf?.params)}`;
+      return `${leaf?.title ?? ''}\u0001${surfaceKindFromParams(leaf?.params)}\u0001${browserDisplayModeFromParams(leaf?.params) ?? ''}\u0001${isPreviewSlotParams(leaf?.params)}\u0001${retainsLivePage(leaf?.params)}\u0001${browserTabsFromParams(leaf?.params)?.urls.length ?? ''}`;
     }).join('\u0000');
   });
   // The Baseboard's chips: the runtime Doors plus the store's current fallback title
@@ -433,11 +434,13 @@ export function Wall({
   const doorChips = useMemo<DoorChip[]>(
     () => doors.map((door) => {
       const meta = lath.getMeta(door.id);
+      const tabs = browserTabsFromParams(meta?.params);
       return {
         ...door,
         title: persistedPanelTitle(meta?.title),
         kind: surfaceKindFromParams(meta?.params),
         browserDisplay: browserDisplayModeFromParams(meta?.params),
+        ...(tabs ? { tabCount: tabs.urls.length } : {}),
         ...(isPreviewSlotParams(meta?.params) ? { preview: true } : {}),
         ...(retainsLivePage(meta?.params) ? { livePage: true } : {}),
       };
@@ -2291,7 +2294,9 @@ export function Wall({
           session: undefined,
           ...(previousSession ? { launchSession: previousSession } : {}),
         };
-        swapBrowserRenderer(id, params, { surfaceType: 'browser', renderMode: mode, url, cwd, ...(viewport ? { browserViewport: viewport } : {}), launchFallback: { restore } satisfies LaunchFallback });
+        // Its tabs go with it; the iframe and webview above keep one page.
+        const tabs = browserTabsFromParams(params);
+        swapBrowserRenderer(id, params, { surfaceType: 'browser', renderMode: mode, url, cwd, ...(viewport ? { browserViewport: viewport } : {}), ...(tabs ? { tabs: tabs.urls, activeTab: tabs.active } : {}), launchFallback: { restore } satisfies LaunchFallback });
         selectPane(id);
       }
     },

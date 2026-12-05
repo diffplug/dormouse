@@ -66,6 +66,12 @@ Viewport preparation with agent-browser 0.27.0 (Windows, 2026-10-21): dropping `
 
 **Why a Tool takes none.** A Tool's page is the Tool's own interface, one document rather than a browser the user tabs through, and it may bind ⌘W, ⌘T, or the digit chords itself.
 
+**Why the webview reopens tabs, not the host.** A relaunch, a restore and a provider swap all bring a browser up through the same controller, which knows the tabs params name and the navigation still pending; a swap's new provider is a different host provider entirely, so only the controller sees both sides. Opening the rest with `tab new` after the browser is up keeps `launch` and `attach` one page each, as both CLIs open them.
+
+**Why a reopen selects by the ids `tab new` answers.** Measured with agent-browser 0.45.0 (2026-12-05): `tab list --json` lists the tracked tabs in strip order with `tabId`, `targetId` and `active`, in about 6 ms, and `tab new` answers only the tab it opened. Playwright names a tab by `pageKey`, which only the host holds. Answering every id from the host lets the controller select the active tab without asking for a list of its own, and without an index a sweep could shift.
+
+**Why a live attach keeps its own tabs.** The browser found live is the one the user or an agent left, with tabs opened since params were last written; reopening params' tabs over it would duplicate every one.
+
 ## Browser Connection
 
 **Why a keyup follows only a forwarded keydown.** A keyup whose keydown never reached the page is a release of a key it never saw pressed, which a page tracking held keys reads as a stuck or phantom key.
@@ -112,6 +118,8 @@ Viewport preparation with agent-browser 0.27.0 (Windows, 2026-10-21): dropping `
 
 **Why a headed window's page is followed over CDP.** The daemon's stream lists the headed window's tabs, but refreshes them only when a CLI command completes, so a navigation made in the window itself never reached the header. The webview once followed it by holding a browser-level CDP socket from `get cdp-url`, which granted it `Runtime.evaluate` in any target and `file://` navigation (review of the browser stack, 2026-09); the same observer now runs in the host.
 
+**Why a headed window's tabs take the daemon's order.** Measured with agent-browser 0.45.0 and Chrome (2026-12-05): `Target.getTargets` listed a headed window's pages most recently used first once a tab had been selected, never in strip order, while the stream's tab list kept creation order and named each tab's `targetId`. So the host orders CDP's pages by the daemon's list, a page it has not listed yet last, and the active one is the page shown, which the window's own clicks change without a CLI command. The real test in `lib/src/host/agent-browser-host.real.test.ts` rechecks it.
+
 **Why a browser that goes is reported, not left to reconnects.** A socket whose browser had gone reconnected three times — immediately, +2 s, +4 s — before a headless pane read "ended" or a closed headed window reverted to the pane, and a Playwright browser's viewers learned of a disconnect only that way (static reading, 2026-09).
 
 **Why a headed browser with no page has gone.** Measured against agent-browser 0.31.1 on macOS (2026-09-24): closing every page of a headed window over CDP (`Target.closeTarget`), as its close button does, left Chrome running with no window, and the daemon's stream sent nothing — no `status`, no `tabs`, no close — for the 12 s watched, so the pane sat on its "separate window" stub. Quitting the browser (`Browser.close`) instead sends `status { connected: false }` and `tabs: []` at once, the path that already reverted. The page count is the only sign of the first; the grace keeps a tab closed and then replaced from reading as it. A Playwright browser outlives its pages the same way, and its `disconnected` fires only on exit.
@@ -139,6 +147,8 @@ Viewport preparation with agent-browser 0.27.0 (Windows, 2026-10-21): dropping `
 **Why the verb alone is no boundary.** agent-browser honors launch options after the verb: `agent-browser --session x open about:blank --executable-path /nonexistent` fails with `Failed to launch Chrome at "/nonexistent"` (checked against 0.31.1, 2026-09-23). A verb-only allowlist therefore let an allowed `open`, `back` or `tab` carry `--executable-path`, `--args`, `--extension`, `--init-script`, `--profile`, `--state` or `--proxy` past the `binaryPath` gate; it also passed `close --all` (every session), `tab new <url>`, and `screenshot <path>`, which writes an image over any file the user can write. A session name becomes `<socket dir>/<session>.pid`, whose pid a relaunch SIGTERMs, so a `/` in it reaches outside that directory. The two hosts first parsed the same argv separately and drifted within a day: agent-browser took any URL scheme and any DPR, Playwright http(s) and DPR ≤ 10 — so one parser serves both.
 
 **Why a refused `binaryPath` is dropped.** The value is persisted into the pane's params, so failing on it would break that pane on every later launch; dropping degrades a stale or hostile value to "resolve it yourself". Why the gate exists is `docs/specs/security-local.rationale.md` -> "Spawned programs".
+
+**Why a tab operation waits out the sweep.** A reopen's first `tab new` can arrive while the sweep still runs: its tab is `about:blank` until its page commits, so the sweep could close it, and a Playwright tab is named by an index a sweep's close shifts.
 
 **Why the sweep counts new-tab pages as blank.** Every Chrome agent-browser launches, headed or headless, carries a `chrome://newtab/` page beside the page it opens (0.31.1 with Chrome for Testing 150, 2026-09-24). In a pop-out it was a second "New Tab" tab in the window, and the window observer reported its URL last, so the popped-out header read "newtab".
 

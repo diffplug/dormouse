@@ -428,6 +428,24 @@ describe('createBrowserHost', () => {
     expect(fake.calls.filter((call) => call.startsWith('tab s2'))).toEqual([]);
   });
 
+  it('holds a tab operation until the sweep after its browser\'s launch ends, so the sweep never closes a tab it opens', async () => {
+    const fake = fakeProvider();
+    const host = createBrowserHost({ writeClipboardText: vi.fn(), providers: { 'agent-browser': () => fake.provider } });
+    const s1 = { provider: 'agent-browser', binding: { session: 's1' } } as const;
+    fake.setTabs([{ tabId: 't1', url: 'about:blank' }, { tabId: 't2', url: 'http://localhost:5173/' }]);
+    fake.gate('open s1 http://localhost:5173/');
+    await Promise.race([host.request({ ...s1, op: 'launch', url: 'http://localhost:5173/', headed: false }), flush()]);
+    const opening = host.request({ ...s1, op: 'tab', action: 'new', url: 'https://example.com/' });
+    // Another operation is not held.
+    await host.request({ ...s1, op: 'history', dir: 'reload' });
+    await flush();
+    expect(fake.calls.filter((call) => call.startsWith('tab'))).toEqual([]);
+    fake.release('open s1 http://localhost:5173/');
+    expect(await opening).toEqual({ ok: true });
+    expect(fake.calls.filter((call) => call.startsWith('tab'))).toEqual(['tab s1 close t1', 'tab s1 new https://example.com/']);
+    await host.close();
+  });
+
   it('makes each provider on its first request, and shuts down closing only the browsers launched headed', async () => {
     const fake = fakeProvider();
     const playwright = vi.fn(() => fake.provider);

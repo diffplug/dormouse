@@ -150,3 +150,13 @@ describe('Door unsaved changes', () => {
     expect(door.getAttribute('aria-label')).toBe(`Editor, ${speechState}, Unsaved changes`);
   });
 });
+
+describe('Door browser tabs', () => {
+  it('counts a browser\'s tabs from two, beside its display glyph and in its name', () => {
+    act(() => root.render(<><Door doorId="many" title="Docs" browserDisplay="agent-browser-resize" tabCount={3} episode={null} /><Door doorId="one" title="Docs" browserDisplay="agent-browser-resize" tabCount={1} episode={null} /></>));
+    const many = container.querySelector('[data-door-id="many"]')!;
+    expect(many.querySelector('[data-door-tab-count]')?.textContent).toBe('3');
+    expect(many.getAttribute('aria-label')).toContain('3 tabs');
+    expect(container.querySelector('[data-door-id="one"] [data-door-tab-count]')).toBeNull();
+  });
+});

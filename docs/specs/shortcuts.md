@@ -83,7 +83,7 @@ Every key not claimed above forwards to the embedded page while a screencast pan
 | `⌘W` (macOS) / `Ctrl+W`, `Ctrl+F4` (others) | Close tab | |
 | `⌃Tab` / `⌃⇧Tab`; `⌘⇧]` / `⌘⇧[` (macOS); `Ctrl+PgDn` / `Ctrl+PgUp` (others) | Next / previous tab | Where VS Code claims a chord first, only the command-mode keys work. |
 | `⌘1`–`⌘8` / `⌘9` (macOS); `Ctrl+1`–`Ctrl+8` / `Ctrl+9` (others) | Nth tab / last tab | |
-| `c` / `Esc` (render-swap warning) | Continue / cancel | Confirm dropping the non-active tabs when swapping a multi-tab screencast surface to the `iframe` renderer. |
+| `c` / `Esc` (render-swap warning) | Continue / cancel | Confirm dropping the non-active tabs when swapping a multi-tab screencast surface to the single-page `iframe` or `webview` renderer; a swap to the other provider carries every tab and asks nothing. |
 
 ## Terminal context properties
 

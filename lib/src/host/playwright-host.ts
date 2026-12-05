@@ -184,6 +184,12 @@ export function createPlaywrightProvider(deps: { log?(text: string): void } = {}
   async function selectedIndex(v: Viewer): Promise<number> {
     const pages = pagesOf(v);
     if (pages.length <= 1) return 0;
+    // A headed window's tab the user picked there, which the CLI's selection
+    // does not follow.
+    if (v.headed) {
+      const states = await settleAllWithin(pages.map(page => page.evaluate(() => document.visibilityState)), CLI_TIMEOUT_MS, 'hidden');
+      if (states.includes('visible')) return states.indexOf('visible');
+    }
     const keys = pages.map(pageKey).join();
     const chosen = v.selection?.page ?? v.page;
     const current = chosen ? pages.indexOf(chosen) : -1;
@@ -518,7 +524,7 @@ export function createPlaywrightProvider(deps: { log?(text: string): void } = {}
             if (opened) chose(v, opened);
             else v.selection = undefined;
             await refresh(v);
-            return { ok: true };
+            return { ok: true, tabIds: pagesOf(v).map(pageKey) };
           }
           // The CLI names a tab by its index now.
           const before = pagesOf(v);

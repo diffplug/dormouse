@@ -1851,6 +1851,47 @@ describe('Wall on the Lath engine', () => {
     expect(await dispatchResolveBrowser('surface:ab-pane', 'playwright')).toMatchObject({ ok: true, result: { binding: { session: 'pw-1' } } });
   });
 
+  const tabbedLayout = {
+    ...abPaneLayout,
+    leafMeta: { 'surface:ab-pane': { ...abPaneLayout.leafMeta['surface:ab-pane'], params: {
+      ...abPaneLayout.leafMeta['surface:ab-pane'].params, url: 'https://b.example/', tabs: ['https://a.example/', 'https://b.example/', 'https://c.example/'], activeTab: 1,
+    } } },
+  };
+  const minimizedTabCount = async () => {
+    await act(async () => { container.querySelector<HTMLElement>('[data-lath-leaf="surface:ab-pane"] [aria-label="Minimize"]')!.click(); });
+    await flush();
+    const door = container.querySelector('[data-door-id="surface:ab-pane"]');
+    expect(door).not.toBeNull();
+    return door!.querySelector('[data-door-tab-count]')?.textContent ?? null;
+  };
+
+  it('carries every tab across a provider swap, which its minimized Door counts', async () => {
+    const { requests } = hostBrowsers({
+      launch: async (request) => ({ ok: true, session: request.provider === 'playwright' ? 'pw-1' : 'ab-relaunch', stream: 4321 }),
+    });
+    await act(async () => root.render(<Wall restoredLathLayout={tabbedLayout} initialMode="command" />));
+    await flush();
+
+    await act(async () => { getAgentBrowserScreenController('surface:ab-pane')?.actions.setRenderMode?.('playwright-screencast'); });
+    await flush();
+    expect(requests('launch')).toEqual([expect.objectContaining({ provider: 'playwright', url: 'https://a.example/' })]);
+    expect(requests('tab')).toEqual([
+      expect.objectContaining({ provider: 'playwright', action: 'new', url: 'https://b.example/' }),
+      expect.objectContaining({ provider: 'playwright', action: 'new', url: 'https://c.example/' }),
+    ]);
+    expect(await minimizedTabCount()).toBe('3');
+  });
+
+  it('keeps one page across a swap to the iframe, whose Door counts no tabs', async () => {
+    hostBrowsers();
+    await act(async () => root.render(<Wall restoredLathLayout={tabbedLayout} initialMode="command" />));
+    await flush();
+    await act(async () => { getAgentBrowserScreenController('surface:ab-pane')?.actions.setRenderMode?.('iframe'); });
+    await flush();
+    expect(container.querySelector<HTMLIFrameElement>('[data-lath-leaf="surface:ab-pane"] iframe')).not.toBeNull();
+    expect(await minimizedTabCount()).toBeNull();
+  });
+
   const webviewLayout = (renderMode: string, url = 'https://example.com/') => ({
     version: 1 as const,
     tree: { root: { kind: 'leaf' as const, id: 'surface:web' } },

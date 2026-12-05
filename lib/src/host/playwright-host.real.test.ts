@@ -80,9 +80,12 @@ test.skipIf(!binaryPath)('real CLI: GUI launch, viewer sockets, native tabs, inp
     expect((await pw({ op: 'tab', action: 'select', tabId: lastTabs()!.tabs[0].tabId }, req)).ok).toBe(true);
     await waitFor(() => !!lastTabs()?.tabs[0].active);
     // A pane's new tab opens active.
-    expect((await pw({ op: 'tab', action: 'new', url: `${url}/third` }, req)).ok).toBe(true);
+    const third = await pw({ op: 'tab', action: 'new', url: `${url}/third` }, req);
+    expect(third.ok).toBe(true);
     await waitFor(() => lastTabs()?.tabs.length === 3 && !!lastTabs()?.tabs[2].active);
     const [a, b, c] = lastTabs()!.tabs.map(t => t.tabId);
+    // It names every tab as the strip does.
+    expect(third.tabIds).toEqual([a, b, c]);
     // Closing an earlier tab leaves the others their ids; closing the active
     // tab activates its right neighbour.
     expect((await pw({ op: 'tab', action: 'close', tabId: a }, req)).ok).toBe(true);

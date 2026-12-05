@@ -13,7 +13,7 @@ import type { BrowserBinding, Surface, SurfaceKind, ToolOrigin } from 'dor/comma
 import { isToolKeyScope, readToolOrigin, type ToolKeyScope, type ToolLaunch, type ToolRender } from '../../lib/platform/tool-types';
 import { parseRenderMode, renderModeFor, sessionForKey } from 'dor-lib-common/browser-providers';
 import { isBrowserViewportSetting, type BrowserViewportSetting } from 'dor-lib-common/browser-viewports';
-import type { BrowserAutomationProvider } from '../../lib/platform/browser-automation';
+import { isBrowsableUrl, type BrowserAutomationProvider } from '../../lib/platform/browser-automation';
 import { isAllowedBinaryFor } from '../../lib/agent-browser-binary';
 import { getPlatformOrNull } from '../../lib/platform';
 import { withoutRehydrateParam } from '@dor-tools/api/osc';
@@ -349,4 +349,20 @@ export function toolFirstLoadUrl(first: unknown, url: string | undefined): strin
 export function browserUrlFromParams(params: unknown): string | null {
   const url = asParams(params).url;
   return typeof url === 'string' ? url : null;
+}
+
+/** The tabs a browser Surface's relaunch reopens: their pages in strip order
+ *  and the active one's index, or null for a page of its own
+ *  (docs/specs/dor-browser.md → "Tabs"). Params come off the persisted
+ *  session blob, so anything but two or more http(s) pages is none. */
+export interface BrowserTabsParams {
+  urls: string[];
+  active: number;
+}
+
+export function browserTabsFromParams(params: unknown): BrowserTabsParams | null {
+  const { tabs, activeTab } = (params ?? {}) as { tabs?: unknown; activeTab?: unknown };
+  if (!Array.isArray(tabs) || tabs.length < 2 || !tabs.every(isBrowsableUrl)) return null;
+  const active = typeof activeTab === 'number' && Number.isInteger(activeTab) && activeTab >= 0 && activeTab < tabs.length ? activeTab : 0;
+  return { urls: [...tabs], active };
 }

@@ -21,6 +21,7 @@ Source of truth: `BROWSER_PROVIDERS` and `parseRenderMode` in `dor-lib-common/sr
 
 - **Must treat `renderMode` as canonical, resolving an absent one to `iframe`, never to a live agent-browser.** Only params may omit it; a live `ScreenSnapshot` always carries one.
 - `url` is the canonical target across render swaps and relaunches. Agent-browser mirrors the newest http(s) active tab URL into it, and the host relaunches at nothing else; iframe persists only navigations Dormouse chrome initiated; webview: `docs/specs/webview-pane.md` -> "Lifetime".
+- `tabs` and `activeTab` name a tabbed browser's tabs for a relaunch ([Tabs](#tabs)): the http(s) tabs in strip order, and the active one's index among them (a blank active tab's left neighbour). Absent below two such tabs and for a Tool.
 - **Must keep persisted browser params flat** — `browserViewport` stores resolved sizing, `launchFallback` may carry restore params — and derive popped-out presentation from `renderMode`, never a separate flag.
 - **Never carry a stream in params**: the stream a launch, `attach`, or `dor` hands over goes straight to the Surface's controller (rationale).
 - `contextPortKey` is persisted, carried only by a Surface the pane context menu opened for a port. **Must keep agent-browser's provider suffix `agent`**, the value persisted before Playwright existed, so a restored pane still matches.
@@ -61,14 +62,16 @@ Source of truth: `lib/src/components/wall/SurfacePaneHeader.tsx`, `lib/src/compo
 
 ## Tabs
 
-The screencasts are tabbed; `iframe` is single-page (its page's new-tab request: [Iframe Renderer](#iframe-renderer)), as `webview` is until the **browser-tabs** scope. A Tool's page takes no tab chords and offers no new tab by any route (rationale).
+The screencasts are tabbed; `iframe` is single-page (its page's new-tab request: [Iframe Renderer](#iframe-renderer)), as `webview` is until the **browser-tabs** scope. A Tool's page takes no tab chords and offers no new tab by any route (rationale). A minimized browser's Door counts the tabs `tabs` names.
 
 - **Must open a new tab blank, active, and shown, its header's URL editor holding the keyboard**; an address entered there navigates that tab, even before the host answered.
 - **Never close the last tab from the pane.** Next and previous wrap; an nth past the last tab does nothing.
 - **Must activate a closed active tab's right neighbour, else its left**, as both CLIs do natively (rationale).
 - **Must claim the tab chords (`docs/specs/shortcuts.md` → "Browser surfaces (passthrough)") in a tabbed pane holding the keyboard**, so none reaches the page.
+- **Must reopen the tabs params name on every relaunch** — a restore whose browser is gone (a launch, or `attach` answering `relaunched`), a pop-out, a pop-in, a provider swap — **and never on an `attach` that found the browser live**, whose own tabs then replace those params name. The browser comes up at the first, the rest open in order (`tab new`, answering every tab's id), then the active one is selected; a navigation still pending takes its place, so no page loads twice (rationale).
+- **Must hold every operation driven during a reopen until it ends, and keep params at the tabs being reopened meanwhile**, since each opens active.
 
-Source of truth: `runTabCommand` and `dispatchTabChord` in `lib/src/components/wall/browser-tabs.ts`, `TabStrip` in `lib/src/components/wall/TabStrip.tsx`, `tabActions` in `lib/src/components/wall/agent-browser-surface-controller.ts`.
+Source of truth: `runTabCommand` and `dispatchTabChord` in `lib/src/components/wall/browser-tabs.ts`, `TabStrip` in `lib/src/components/wall/TabStrip.tsx`, `tabActions` and `reopenTabs` in `lib/src/components/wall/agent-browser-surface-controller.ts`, `browserTabsFromParams` in `lib/src/components/wall/browser-surface.ts`.
 
 ## Browser Context
 
@@ -131,10 +134,10 @@ Surface identity across swaps: `docs/specs/glossary.md` → "Invariants" I10.
 
 | From -> To | Behavior |
 | --- | --- |
-| any other renderer -> `agent-browser-*` / `playwright-*` | Swaps at once to a session-less renderer whose controller launches at the current URL, headed for a popout (rationale). A failed launch restores the previous renderer in place (`launchFallback: { restore }`), even minimized: the embed or webview, or the previous provider reopened in its own session, keeping its `key` (rationale). Inert without the capability; a non-http(s) `url` refuses the swap (`browserSurfaceUrl`). |
-| `agent-browser-screencast` ↔ `agent-browser-popout` | Same session, headed/headless relaunch; preserves only the active URL. |
+| any other renderer -> `agent-browser-*` / `playwright-*` | Swaps at once to a session-less renderer whose controller launches at the current URL, headed for a popout (rationale), reopening a provider's tabs unasked. A failed launch restores the previous renderer in place (`launchFallback: { restore }`), even minimized: the embed or webview, or the previous provider reopened in its own session, keeping its `key` (rationale). Inert without the capability; a non-http(s) `url` refuses the swap (`browserSurfaceUrl`). |
+| `agent-browser-screencast` ↔ `agent-browser-popout` | Same session, headed/headless relaunch, reopening every tab ([Tabs](#tabs)). |
 | any other renderer -> `iframe` | Frames the page on screen (chrome URL, then `params.url`); with multiple tabs, requires confirmation, since only the active tab survives. |
-| any other renderer -> `webview` | Opens the page on screen, if http(s). Inert without the capability. |
+| any other renderer -> `webview` | Opens the page on screen, if http(s); with multiple tabs, requires confirmation, as for `iframe`. Inert without the capability. |
 
 Source of truth: `lib/src/components/wall/AgentBrowserScreenModal.tsx`, `offeredRenderModes` in `lib/src/components/wall/browser-automation.ts`, `onSwapRenderMode` in `lib/src/components/Wall.tsx`, `createViewportSync` in `lib/src/host/browser-sync.ts`.
 
@@ -218,13 +221,13 @@ Source of truth: `lib/src/components/wall/agent-browser-surface-controller.ts` (
 - A headed socket carries no frames. Others paint changed stream frames provisionally, replaced by a host device-resolution capture once the page rests (rationale). **Must spend one host-wide capture budget across all sockets**, with every provider's capture bounded (rationale).
 - **Must carry the viewport's CSS size and the CSS width of the window on every frame**: a stream frame, and real Chrome's capture, shows the browser's whole window with the viewport at its top left, and the pane draws only the viewport's part (rationale).
 
-A headed agent-browser window is followed over its browser's CDP, held host-side (rationale): its pages, and the shown page's viewport and ratio, which replace the daemon's own in `status` (rationale). **Must bound every upstream dial.**
+A headed agent-browser window is followed over its browser's CDP, held host-side (rationale): its pages, as `tabs` in the daemon's order and ids with the shown one active, and the shown page's viewport and ratio, which replace the daemon's own in `status` (rationale). Playwright's headed active tab is its visible page. **Must bound every upstream dial.**
 
 Source of truth: `createViewerServer` and `BrowserView` in `lib/src/host/browser-viewer.ts`; `ViewerState` in `lib/src/lib/platform/browser-automation.ts`; `viewStream` and `observeWindow` in `lib/src/host/agent-browser-host.ts`.
 
 ### Pop-Out
 
-A popout relaunches the same session headed, because Chrome fixes headed/headless at launch; the pane becomes a stub. Only the last http(s) active URL is carried, plus the window's resolution on a pop-in: other tabs, DOM state, scroll, form inputs, session storage, and cookies/logins do not survive.
+A popout relaunches the same session headed, because Chrome fixes headed/headless at launch; the pane becomes a stub. The http(s) tabs are reopened ([Tabs](#tabs)), plus the window's resolution on a pop-in: DOM state, scroll, form inputs, session storage, and cookies/logins do not survive.
 
 A pop-out or pop-in is a `launch` of the bound session ([Browser Host](#browser-host)), resolving once the relaunched browser is up, never waiting for the page (rationale); agent-browser's first stops the live daemon (rationale). **Never query the daemon during the close/reopen gap** (rationale): Dormouse supplies the active-tab URL and the host trusts it. **Never run a CLI verb for a browser whose window closed but the pop-in's own `close`** (rationale).
 
@@ -248,6 +251,7 @@ Source of truth: `lib/src/components/wall/agent-browser-surface-controller.ts` (
 - **Must refuse every operation but `launch`, `attach` and `close` on a browser a launch is replacing or a close is ending**, `view` included, until it is done, whichever Surface asks — except `diagnostics`, answered read-only from what the host holds, asking the provider nothing then and resolving no launch environment.
 - **Must bound every provider call a browser's queue waits on**, and shutdown's wait on it (rationale).
 - **Must close every headed browser at shutdown, one still launching included**, so quitting orphans no window.
+- Once a launch's page opens, the host closes the blank tabs the launch left beside it (rationale). **Must hold a tab operation on that browser until this sweep ends**, so it never closes a tab still blank as it opens, and an index Playwright names a tab by stays true.
 
 **Must rebuild every request field by field in `parseBrowserRequest` before a provider sees it**, the security boundary: a known provider and operation, an http(s) navigation, new-session, or new-tab URL, bounded dimensions, a tab id that cannot read as an option, a session name neither CLI reads as an option or a path, and bounded request ids (rationale).
 
@@ -391,13 +395,12 @@ A moved iframe Surface remounts at its saved URL after consent: `docs/specs/layo
 
 **Scope: browser-tabs** — the rest of [Tabs](#tabs), staged:
 
-1. Persistence: params carry the ordered tab URLs and active index (`url` stays the active tab's), and every relaunch — restore, pop-out, pop-in, provider swap — reopens the non-blank tabs; a headed window reports its pages as tabs. The multi-tab confirm stays only for a swap to `iframe`; a Door shows the tab count.
-2. Webview tabs: a pane webview per tab, ids derived from the Surface id, only the active one placed, each created when first selected. A page's new-window request becomes an active tab after the existing ask. The native host reports the tab chords, never delivering them to the page; standalone macOS routes the Window menu's ⌘W to a tab while a browser pane holds the keyboard (`docs/specs/standalone.md`). Swaps carry every tab.
-3. Reopen a closed tab through the Reopen record (`docs/specs/reopen.md`) into its live pane; dropped if it fights the record model.
+1. Webview tabs: a pane webview per tab, ids derived from the Surface id, only the active one placed, each created when first selected, persisted and counted as [Canonical Params](#canonical-params) and [Tabs](#tabs) say. A page's new-window request becomes an active tab after the existing ask. The native host reports the tab chords, never delivering them to the page; standalone macOS routes the Window menu's ⌘W to a tab while a browser pane holds the keyboard (`docs/specs/standalone.md`). Swaps carry every tab.
+2. Reopen a closed tab through the Reopen record (`docs/specs/reopen.md`) into its live pane; dropped if it fights the record model.
 
 **Scope: dor-browser-next** — unordered, plus [Daemon-owned crisp captures](#daemon-owned-crisp-captures):
 
-- Stable agent-browser profile/state persistence so pop-out preserves logins, cookies, tabs, DOM state, and scroll.
+- Stable agent-browser profile/state persistence so pop-out preserves logins, cookies, DOM state, and scroll.
 - Upstream support for stream keyboard `commands`, replacing the host edit workaround and enabling undo/redo.
 - General per-surface teardown hook for future Dormouse-owned backend processes; agent-browser surfaces already dispose their controller on kill/swap, and iframe views release their leases.
 - Process-backed targets are owned by the **dor-tools** scope (`docs/specs/dor-tool.md` `## Future`), which subsumes the plugin/backend target axis formerly staged here.

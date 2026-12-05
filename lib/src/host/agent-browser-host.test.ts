@@ -1141,18 +1141,30 @@ describe('agent-browser host viewer', () => {
 
   const cdpVerbs = () => spawnMock.mock.calls.map((call) => [(call[1] as string[]).slice(2), call[2]]);
 
-  it('follows a headed window\'s page over its browser\'s CDP, and sends it no frames', async () => {
-    const cdp = await fakeBrowser(['one']);
+  it('reports a headed window\'s pages as its tabs over its browser\'s CDP, in the daemon\'s order, the one shown active, and sends it no frames', async () => {
+    const cdp = await fakeBrowser(['one', 'two'], (id) => (id === 'two' ? shownPage() : undefined));
     const { viewer, daemon } = await headedView(cdp);
-    await vi.waitFor(() => expect(cdp.received.map((m) => m.method).slice(0, 3)).toEqual(['Target.setDiscoverTargets', 'Target.getTargets', 'Page.enable']));
-    cdp.send({ method: 'Target.targetInfoChanged', params: { targetInfo: { targetId: 'one', type: 'page', url: 'https://two.example/', title: 'Two' } } });
-    cdp.send({ method: 'Page.frameNavigated', params: { frame: { parentId: 'p', url: 'https://ad.example/' } } });
+    await vi.waitFor(() => expect(cdp.received.map((m) => m.method).slice(0, 2)).toEqual(['Target.setDiscoverTargets', 'Target.getTargets']));
+    // The daemon lists what it tracks in strip order, by its own ids, and
+    // refreshes it only when a CLI command completes.
+    daemon.send({ type: 'tabs', tabs: [
+      { tabId: 't1', targetId: 'two', url: 'https://stale.example/', title: 'Stale', active: false },
+      { tabId: 't2', targetId: 'one', url: 'https://one.example/', title: 'one', active: true },
+    ] });
+    const lastTabs = () => viewer.states.filter((state) => state.type === 'tabs').at(-1);
+    await vi.waitFor(() => expect(lastTabs()).toEqual({ type: 'tabs', tabs: [
+      { tabId: 't1', url: 'https://two.example/', title: 'two', active: true },
+      { tabId: 't2', url: 'https://one.example/', title: 'one', active: false },
+    ] }));
+    // A navigation in the window, and a tab the user opened there.
+    cdp.send({ method: 'Target.targetInfoChanged', params: { targetInfo: { targetId: 'one', type: 'page', url: 'https://moved.example/', title: 'Moved' } } });
+    cdp.send({ method: 'Target.targetCreated', params: { targetInfo: { targetId: 'three', type: 'page', url: 'https://three.example/', title: 'Three' } } });
     daemon.send(frame(1));
-    await vi.waitFor(() => expect(viewer.states).toHaveLength(2));
-    expect(viewer.states).toEqual([
-      { type: 'page', url: 'https://one.example/', title: 'one' },
-      { type: 'page', url: 'https://two.example/', title: 'Two' },
-    ]);
+    await vi.waitFor(() => expect(lastTabs()).toEqual({ type: 'tabs', tabs: [
+      { tabId: 't1', url: 'https://two.example/', title: 'two', active: true },
+      { tabId: 't2', url: 'https://moved.example/', title: 'Moved', active: false },
+      { tabId: 'three', url: 'https://three.example/', title: 'Three', active: false },
+    ] }));
     expect(viewer.frames).toEqual([]);
     // Bounded like every call a viewer makes.
     expect(cdpVerbs()).toEqual([[['get', 'cdp-url'], { cwd: neutralBrowserCwd(), env: expect.any(Object), timeoutMs: 10_000 }]]);
@@ -1216,7 +1228,7 @@ describe('agent-browser host viewer', () => {
     for (let i = 0; i < 2; i++) {
       const { url } = await ab(host, { op: 'view', stream: daemon.port, headed: true }, { session });
       const viewer = await openViewer(url!);
-      await vi.waitFor(() => expect(viewer.states).toContainEqual({ type: 'page', url: 'https://one.example/', title: 'one' }));
+      await vi.waitFor(() => expect(viewer.states).toContainEqual({ type: 'tabs', tabs: [{ tabId: 'one', url: 'https://one.example/', title: 'one', active: false }] }));
       viewer.socket.close();
     }
     expect(cdpVerbs()).toEqual([[['get', 'cdp-url'], { cwd: neutralBrowserCwd(), env: expect.any(Object), timeoutMs: 10_000 }]]);
@@ -1403,9 +1415,14 @@ describe('agent-browser host requests', () => {
     const host = makeHost();
     for (const [op, argv] of shapes) {
       spawnMock.mockReset();
-      enqueueSpawnResults([{}]);
-      expect(await ab(host, op, session)).toEqual({ ok: true });
-      expect(spawnMock.mock.calls[0][1]).toEqual(['--session', 'dormouse_1_gui-abc', ...argv]);
+      // A new tab answers every tab's id, as the daemon lists them.
+      const opens = op.op === 'tab' && op.action === 'new';
+      enqueueSpawnResults([{}, ...(opens ? [{ stdout: JSON.stringify({ success: true, data: { tabs: [{ tabId: 't1' }, { tabId: 't3' }] } }) }] : [])]);
+      expect(await ab(host, op, session)).toEqual(opens ? { ok: true, tabIds: ['t1', 't3'] } : { ok: true });
+      expect(spawnMock.mock.calls.map((call) => call[1])).toEqual([
+        ['--session', 'dormouse_1_gui-abc', ...argv],
+        ...(opens ? [['--session', 'dormouse_1_gui-abc', 'tab', 'list', '--json']] : []),
+      ]);
     }
   });
 

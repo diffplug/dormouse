@@ -7,6 +7,7 @@ import path from 'node:path';
 import { spawnAndCapture } from 'dor-lib-common';
 import { createAgentBrowserProvider } from './agent-browser-host';
 import { createBrowserHost } from './browser-host';
+import { openViewer } from './browser-host-test-utils';
 
 // Opt-in: the installed agent-browser and Chromium, in a private socket dir.
 // No CI job sets the variable; run it by hand after changing the provider:
@@ -74,13 +75,44 @@ test.skipIf(!binaryPath)('real agent-browser: a new tab opens active, and closin
     };
     const tab = (op: object) => host.request({ provider: 'agent-browser', binding, op: 'tab', ...op } as Parameters<Host['request']>[0]);
     expect((await host.request({ provider: 'agent-browser', binding, op: 'launch', url: `${origin}/a`, headed: false })).ok).toBe(true);
-    expect((await tab({ action: 'new', url: `${origin}/b` })).ok).toBe(true);
-    expect((await tab({ action: 'new' })).ok).toBe(true);
+    // Each answers every tab's id, in strip order.
+    expect(await tab({ action: 'new', url: `${origin}/b` })).toEqual({ ok: true, tabIds: ['t1', 't2'] });
+    expect(await tab({ action: 'new' })).toEqual({ ok: true, tabIds: ['t1', 't2', 't3'] });
     expect(await tabs()).toEqual(['t1 /a', 't2 /b', 't3* about:blank']);
     expect((await tab({ action: 'select', tabId: 't2' })).ok).toBe(true);
     expect((await tab({ action: 'close', tabId: 't2' })).ok).toBe(true);
     expect(await tabs()).toEqual(['t1 /a', 't3* about:blank']);
     expect((await tab({ action: 'close', tabId: 't3' })).ok).toBe(true);
     expect(await tabs()).toEqual(['t1* /a']);
+  },
+), 60_000);
+
+test.skipIf(!binaryPath)('real agent-browser: a headed window\'s viewer reports its tabs in strip order, the one shown active', () => withSocketDir(
+  'avheaded',
+  (url) => `<title>${url}</title>`,
+  async ({ origin, host, binding }) => {
+    const launched = await host.request({ provider: 'agent-browser', binding, op: 'launch', url: `${origin}/a`, headed: true });
+    expect(launched.ok, launched.error).toBe(true);
+    const tab = (op: object) => host.request({ provider: 'agent-browser', binding, op: 'tab', ...op } as Parameters<Host['request']>[0]);
+    const third = await tab({ action: 'new', url: `${origin}/c` });
+    const ids = third.tabIds!;
+    expect(ids).toHaveLength(2);
+    // Opened out of order, so CDP's target order cannot pass for the strip's.
+    expect((await tab({ action: 'select', tabId: ids[0] })).ok).toBe(true);
+    expect((await tab({ action: 'new', url: `${origin}/b` })).ok).toBe(true);
+    const viewed = await host.request({ provider: 'agent-browser', binding, op: 'view', stream: launched.stream!, headed: true });
+    const viewer = await openViewer(viewed.url!);
+    try {
+      const strip = () => {
+        const last = [...viewer.states].reverse().find((state) => state.type === 'tabs');
+        return last?.type === 'tabs' ? last.tabs.map((t) => `${t.url.replace(origin, '')}${t.active ? '*' : ''}`).join(' ') : '';
+      };
+      const deadline = Date.now() + 10_000;
+      while (strip() !== '/a /c /b*' && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 100));
+      expect(strip()).toBe('/a /c /b*');
+      expect(viewer.frames).toEqual([]);
+    } finally {
+      viewer.socket.terminate();
+    }
   },
 ), 60_000);

@@ -23,6 +23,8 @@ export type DoorChip = DooredItem & {
   kind: SurfaceKind;
   /** Browser-only presentation identity. Terminals omit it. */
   browserDisplay?: BrowserDisplayMode;
+  /** A browser's tabs, read from params, when it has two or more. */
+  tabCount?: number;
   /** The Workspace's preview slot (`docs/specs/dor-tool.md` -> Preview slot). */
   preview?: boolean;
   /** Its page stays live while minimized (`retainsLivePage`). */

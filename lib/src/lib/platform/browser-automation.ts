@@ -80,6 +80,8 @@ export interface BrowserResult {
   url?: string;
   /** `edit`: the text copy/cut placed on the OS clipboard. */
   text?: string;
+  /** `tab` `new`: every tab's id once it opened, in strip order. */
+  tabIds?: string[];
   /** `measure`: the active page's own values, not frame or pane dimensions. */
   viewport?: { width: number; height: number; dpr: number };
   /** `diagnostics`: plain JSON, for people and agents to read. */
@@ -108,8 +110,6 @@ export type ViewerState =
   | { type: 'tabs'; tabs: AgentBrowserTab[] }
   /** The active tab committed a navigation (before its load completes). */
   | { type: 'url'; url: string }
-  /** A popped-out window's page as its browser reports it: URL and title. */
-  | { type: 'page'; url: string; title: string | null }
   /** Where the host's sync-to-pane stands for `engagement`: writing the
    *  pane's size, the browser confirmed at it, or stopped because another
    *  writer set the viewport. */

@@ -316,7 +316,11 @@ describe('tabs', () => {
       return originalCli(binary, args, options);
     });
     mocks.cli.mockClear();
-    expect((await pw({ op: 'tab', action: 'new', ...(url === undefined ? {} : { url }) })).ok).toBe(true);
+    const result = await pw({ op: 'tab', action: 'new', ...(url === undefined ? {} : { url }) });
+    expect(result.ok).toBe(true);
+    // Every tab's id, in strip order, so a caller can select one it opened.
+    expect(result.tabIds).toHaveLength(2);
+    expect(new Set(result.tabIds).size).toBe(2);
     expect(await capture()).toBe(true);
     expect(attach).toHaveBeenLastCalledWith(opened);
     expect(cliCalls()).toEqual([argv]);
@@ -693,6 +697,20 @@ describe('a headed window', () => {
       await vi.waitFor(() => expect(viewer.states).toContainEqual(
         { type: 'status', connected: true, screencasting: false, viewportWidth: 1200, viewportHeight: 736, devicePixelRatio: 2 },
       ));
+    } finally {
+      viewer.socket.terminate();
+    }
+  });
+
+  test('shows as active the tab its window shows, which the CLI\'s selection does not follow', async () => {
+    const shown = (visibility: string) => async (fn: () => unknown) => (String(fn).includes('visibilityState') ? visibility : fn());
+    page.evaluate = shown('hidden');
+    pages = [page, Object.assign(new EventEmitter(), page, { url: () => 'http://localhost/second', evaluate: shown('visible') })];
+    const viewer = await viewWindow();
+    try {
+      await vi.waitFor(() => expect(viewer.states.filter((state) => state.type === 'tabs').at(-1)).toMatchObject({ tabs: [
+        { url: 'http://localhost/', active: false }, { url: 'http://localhost/second', active: true },
+      ] }));
     } finally {
       viewer.socket.terminate();
     }

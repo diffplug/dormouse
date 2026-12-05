@@ -25,6 +25,8 @@ export interface DoorProps {
    *  the glyph pair and names it, so the visible and
    *  accessible meanings cannot drift apart. */
   browserDisplay?: BrowserDisplayMode;
+  /** A browser's tab count, shown beside its display glyphs from two tabs. */
+  tabCount?: number;
   /** Set only for a Tool whose last report says it has unsaved changes. */
   toolDirty?: boolean;
   /** The Workspace's preview slot (`docs/specs/dor-tool.md` -> Preview slot). */
@@ -55,6 +57,7 @@ export function Door({
   doorId,
   title,
   browserDisplay,
+  tabCount,
   toolDirty = false,
   preview = false,
   status = 'IDLE',
@@ -75,9 +78,11 @@ export function Door({
   // row moves, and the burst rides that same element.
   const insetRing = row === 'ringing' || spoken;
   const detail = browserDisplay ? BROWSER_DISPLAY_LABEL[browserDisplay] : undefined;
+  const tabs = tabCount !== undefined && tabCount >= 2 ? tabCount : undefined;
   const extras = [
     preview && 'Preview',
     detail,
+    tabs && `${tabs} tabs`,
     phase && programPhaseLabel(phase, blockedKind),
     row ? ALERT_RING_LABEL[row].door : undefined,
     toolDirty && TOOL_DIRTY_LABEL,
@@ -119,6 +124,7 @@ export function Door({
       >
         <ToolDirtyIndicator dirty={toolDirty} />
         {browserDisplay && <BrowserDisplayIcon mode={browserDisplay} size={12} />}
+        {tabs && <span aria-hidden="true" data-door-tab-count className="shrink-0 text-xs tabular-nums">{tabs}</span>}
         {/* Centered, as the button's own text-align centered the title before it
             gained a status slot: a short title in a min-width Door sits mid-Door. */}
         <span className="flex min-w-0 flex-1 items-center justify-center gap-1">

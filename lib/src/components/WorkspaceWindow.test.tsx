@@ -300,7 +300,7 @@ describe('WorkspaceWindow', () => {
     createWorkspace({ id: 'workspace:2', activate: false });
     await render(<><WorkspaceStrip /><WorkspaceWindow initialPaneIds={['surface:a']} /></>);
     await act(async () => { getWallHandle(first)!.selectWorkspaceTab(); });
-    for (const key of ['n', 'p', '$', '&']) {
+    for (const key of ['p', '$', '&']) {
       await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })); });
       await flush();
       expect(getActiveWorkspaceId()).toBe(first);
@@ -892,7 +892,7 @@ describe('WorkspaceWindow', () => {
     const second = ids()[1];
     expect(getActiveWorkspaceId()).toBe(second);
 
-    for (const key of ['n', 'p', '$', '&']) await stray(key);
+    for (const key of ['p', '$', '&']) await stray(key);
     expect(getActiveWorkspaceId()).toBe(second);
     await press('1');
     expect(getActiveWorkspaceId()).toBe(first);

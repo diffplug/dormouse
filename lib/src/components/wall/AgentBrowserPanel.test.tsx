@@ -282,7 +282,7 @@ describe('AgentBrowserPanel render mode controller', () => {
     expect(updateParameters).toHaveBeenCalledWith({ url: 'https://example.com/' });
   });
 
-  it('mirrors a popped-out window\'s page as the host observes it, holding no CDP itself', async () => {
+  it('mirrors a popped-out window\'s tabs as the host observes them, holding no CDP itself', async () => {
     const updateParameters = vi.fn();
     const host = installBrowserHost({ attach: async () => ({ ok: true, stream: 1234 }) });
 
@@ -307,16 +307,15 @@ describe('AgentBrowserPanel render mode controller', () => {
     expect(WebSocketMock.instances.map((ws) => ws.url)).toEqual(['ws://127.0.0.1:1111']);
 
     await act(async () => {
-      WebSocketMock.instances[0].emitMessage(JSON.stringify({ type: 'page', url: 'https://example.com/', title: 'Example Domain' }));
+      WebSocketMock.instances[0].emitMessage(JSON.stringify({ type: 'tabs', tabs: [
+        { tabId: 't1', title: 'Example Domain', url: 'https://example.com/', active: false },
+        { tabId: 'C0FFEE', title: 'New Tab', url: 'chrome://newtab/', active: false },
+        { tabId: 't2', title: 'Docs', url: 'https://example.com/docs', active: true },
+      ] }));
     });
 
-    expect(updateParameters).toHaveBeenCalledWith({ url: 'https://example.com/' });
-
-    // The new-tab page the launch opened beside it is not the page it shows.
-    await act(async () => {
-      WebSocketMock.instances[0].emitMessage(JSON.stringify({ type: 'page', url: 'chrome://newtab/', title: 'New Tab' }));
-    });
-    expect(getAgentBrowserScreenController('ab-panel')?.chrome().url).toBe('https://example.com/');
+    expect(updateParameters).toHaveBeenCalledWith({ url: 'https://example.com/docs' });
+    expect(updateParameters).toHaveBeenCalledWith({ tabs: ['https://example.com/', 'https://example.com/docs'], activeTab: 1 });
   });
 
   it('actively selects a newly opened tab when the stream does not mark it active', async () => {
@@ -452,7 +451,7 @@ describe('AgentBrowserPanel render mode controller', () => {
     expect(onSwapRenderMode).toHaveBeenCalledWith('ab-panel', 'iframe');
   });
 
-  it('carries the chosen viewport through the multi-tab confirm gate', async () => {
+  it('swaps to the other provider at once, whatever its tabs, and asks first only before a single-page view would close some', async () => {
     const onSwapRenderMode = vi.fn();
     await act(async () => {
       root.render(
@@ -470,20 +469,25 @@ describe('AgentBrowserPanel render mode controller', () => {
         ],
       }));
     });
+    const gate = () => [...container.querySelectorAll<HTMLElement>('[tabindex="-1"]')]
+      .find((el) => el.textContent?.startsWith('This view shows one page'));
 
     const viewport = { mode: 'fixed', width: 800, height: 600 } as const;
     await act(async () => {
       getAgentBrowserScreenController('ab-panel')?.actions.setRenderMode?.('playwright-screencast', { viewport });
     });
-    expect(onSwapRenderMode).not.toHaveBeenCalled();
-
-    const gate = [...container.querySelectorAll<HTMLElement>('[tabindex="-1"]')]
-      .find((el) => el.textContent?.startsWith('Switching browser providers'));
-    expect(gate).toBeDefined();
-    await act(async () => {
-      gate!.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'c' }));
-    });
+    expect(gate()).toBeUndefined();
     expect(onSwapRenderMode).toHaveBeenCalledExactlyOnceWith('ab-panel', 'playwright-screencast', viewport);
+
+    await act(async () => {
+      getAgentBrowserScreenController('ab-panel')?.actions.setRenderMode?.('iframe');
+    });
+    expect(onSwapRenderMode).toHaveBeenCalledTimes(1);
+    expect(gate()?.textContent).toContain('1 other tab will be closed');
+    await act(async () => {
+      gate()!.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'c' }));
+    });
+    expect(onSwapRenderMode).toHaveBeenLastCalledWith('ab-panel', 'iframe');
   });
 });
 

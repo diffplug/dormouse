@@ -47,7 +47,7 @@ import {
   surfaceProvider,
   type BrowserHandle,
 } from './browser-automation';
-import { agentBrowserSessionFromParams, isToolParams, resolveRenderMode, toolFirstLoadUrl, viewportFromMeasurement } from './browser-surface';
+import { agentBrowserSessionFromParams, browserTabsFromParams, isToolParams, resolveRenderMode, toolFirstLoadUrl, viewportFromMeasurement, type BrowserTabsParams } from './browser-surface';
 import { withoutRehydrateParam } from '@dor-tools/api/osc';
 import {
   EDIT_OPS,
@@ -144,6 +144,11 @@ export interface AgentBrowserSurfaceParams {
   /** Tool only: the first open of `url`, carrying the state held for the run. */
   toolFirstLoad?: string;
   browserViewport?: BrowserViewportSetting;
+  /** With two or more http(s) tabs, their pages in strip order and the
+   *  active one's index (`browserTabsFromParams`); `url` stays the active
+   *  page's. */
+  tabs?: string[];
+  activeTab?: number;
 }
 
 /**
@@ -209,9 +214,9 @@ export interface AgentBrowserViewSink {
   updateParameters(params: Record<string, unknown>): void;
   /** Set the persisted panel title (door labels / session save). */
   setTitle(title: string): void;
-  /** Ask the view to swap to iframe or the other automation provider. The ≥2-tab
-   *  typed-confirm gate and the Wall's `onSwapRenderMode` are view concerns; the
-   *  view reads tabs from the snapshot and decides. */
+  /** Ask the view to swap to another renderer. The typed confirm before a
+   *  single-page renderer drops tabs and the Wall's `onSwapRenderMode` are
+   *  view concerns; the view reads tabs from the snapshot and decides. */
   requestRenderSwap(mode: RenderMode, viewport?: BrowserViewportSetting): void;
   /** The first launch failed: the Wall applies the Surface's `launchFallback`. */
   launchFailed(error: string): void;
@@ -234,6 +239,16 @@ export interface AgentBrowserViewSnapshot {
 }
 
 const EMPTY_TABS: StreamTab[] = [];
+
+/** The tabs a relaunch would reopen of those `tabs` shows: their http(s)
+ *  pages, never a blank one, the active one's index among them — a blank
+ *  active tab's left neighbour — or null for fewer than two. */
+function savedTabsOf(tabs: readonly StreamTab[]): BrowserTabsParams | null {
+  const urls = tabs.map((tab) => tab.url).filter(isBrowsableUrl);
+  if (urls.length < 2) return null;
+  const through = tabs.slice(0, tabs.findIndex((tab) => tab.active) + 1);
+  return { urls, active: Math.max(0, through.filter((tab) => isBrowsableUrl(tab.url)).length - 1) };
+}
 
 export class AgentBrowserSurfaceController {
   readonly id: string;
@@ -353,6 +368,13 @@ export class AgentBrowserSurfaceController {
   // separate from paramsUrl: engine param writes can lag a tab message, but
   // pop-in/auto-revert must carry the page the user just navigated to.
   private latestRestorableUrl: string | undefined;
+  /** The tabs params name (`tabs`, `activeTab`): what a relaunch reopens.
+   *  Never a Tool's, whose page is one document. */
+  private savedTabs: BrowserTabsParams | null;
+  /** The tabs a browser just brought up reopens beside the first, which it
+   *  opened, until the last is open and the active one selected: params keep
+   *  naming them meanwhile. */
+  private reopen: BrowserTabsParams | null = null;
 
   // --- screen / chrome registration ---
   private registration: ScreenRegistration | null = null;
@@ -417,6 +439,7 @@ export class AgentBrowserSurfaceController {
     this.firstLoad = params.toolFirstLoad;
     this.paramsKey = params.key ?? null;
     this.latestRestorableUrl = isBrowsableUrl(params.url) ? params.url : undefined;
+    this.savedTabs = this.isTool ? null : browserTabsFromParams(params);
     // Headedness is derived from the canonical renderMode; an unset mode (a
     // direct mount in tests) is not popped out.
     this.headed = isHeadedMode(params.renderMode);
@@ -517,9 +540,9 @@ export class AgentBrowserSurfaceController {
   /**
    * Swap this Surface's render mode, going to `url` too (docs/specs/dor-browser.md
    * → "Display Modal And Render Swaps"). Only what the modal could offer: the
-   * popout below never reaches the Wall's own tool guard. A swap to iframe or
-   * the other provider is a render swap handled by the Wall (the view owns the
-   * ≥2-tab confirm gate + onSwapRenderMode); screencast ↔ popout relaunches
+   * popout below never reaches the Wall's own tool guard. A swap to another
+   * renderer is a render swap handled by the Wall (the view owns the
+   * single-page confirm gate + onSwapRenderMode); screencast ↔ popout relaunches
    * this same session, in-controller, carrying the page asked for rather than
    * racing a navigation into it.
    */
@@ -876,10 +899,11 @@ export class AgentBrowserSurfaceController {
    */
   private launch(): void {
     const url = this.launchUrl();
+    const tabs = this.tabsToReopen();
     // A Tool run's first open carries the state held for it, and only that open
     // (docs/specs/dor-tool.md -> Serving); spent once the browser is up.
     const first = toolFirstLoadUrl(this.firstLoad, url);
-    const target = first ?? url;
+    const target = first ?? tabs?.urls[0] ?? url;
     const session = this.launchSession;
     const headed = this.headed;
     const binaryPath = this.binaryPath;
@@ -934,6 +958,7 @@ export class AgentBrowserSurfaceController {
         if (first) this.firstLoad = undefined;
         this.launchSession = undefined;
         this.openedByHost(url);
+        this.reopenTabs(tabs);
         if (res.stream) this.goLive(res.stream);
         else this.attach(false);
         this.settleLaunch(null);
@@ -983,6 +1008,46 @@ export class AgentBrowserSurfaceController {
     return isBrowsableUrl(pending) ? pending : this.currentRelaunchUrl();
   }
 
+  /** The tabs a launch, relaunch or relaunching attach reopens, the first
+   *  opened by the browser it brings up: those params name, a navigation still
+   *  pending in the active one's place; null for one page (`launchUrl`). Any
+   *  reopen still running stops, as its browser is about to be replaced. */
+  private tabsToReopen(): BrowserTabsParams | null {
+    this.reopen = null;
+    const saved = this.savedTabs;
+    if (!saved) return null;
+    const pending = this.pendingIntent.url;
+    return isBrowsableUrl(pending) ? { ...saved, urls: saved.urls.map((url, i) => (i === saved.active ? pending : url)) } : saved;
+  }
+
+  /**
+   * Open the rest of `tabs` in the browser just brought up at the first, in
+   * order, then select the active one: every operation driven meanwhile waits
+   * for it (`tabOpening`), so none lands in the wrong tab. Its own steps go
+   * straight to the browser, so a pane parked meanwhile still reopens them.
+   */
+  private reopenTabs(tabs: BrowserTabsParams | null): void {
+    const browser = this.handle();
+    if (!tabs || !browser) return;
+    // What params name already, but for a navigation that was pending.
+    this.recordUrl(tabs.urls[tabs.active]);
+    this.recordTabs(tabs);
+    this.reopen = tabs;
+    const current = () => this.reopen === tabs;
+    this.holdTabs((async () => {
+      let opened: BrowserResult = { ok: true };
+      for (const url of tabs.urls.slice(1)) {
+        if (!current()) return;
+        opened = await browser.newTab(url);
+        if (!opened.ok) return;
+      }
+      const active = opened.tabIds?.[tabs.active];
+      if (current() && active && tabs.active < tabs.urls.length - 1) await browser.tab('select', active);
+    })().finally(() => {
+      if (current()) this.reopen = null;
+    }));
+  }
+
   /** The host opened `url` in the browser it started: a navigation pending to
    *  that page is done, or `live` would load it a second time. */
   private openedByHost(url: string | undefined): void {
@@ -1007,17 +1072,23 @@ export class AgentBrowserSurfaceController {
     const phase: Phase = { k: 'attaching' };
     this.setPhase(phase);
     const url = relaunch ? this.launchUrl() : undefined;
+    const tabs = url ? this.tabsToReopen() : null;
+    const target = tabs?.urls[0] ?? url;
     // A browser this relaunches for a Surface closed meanwhile is closed by
     // the host: it runs the close after this attach, or cancels it (`close`).
-    (url ? this.withInitialViewport((initialViewport) => this.phase === phase
-      ? this.bringUp((requestId) => browser.attach({ url, headed: this.headed, requestId, initialViewport }))
+    (target ? this.withInitialViewport((initialViewport) => this.phase === phase
+      ? this.bringUp((requestId) => browser.attach({ url: target, headed: this.headed, requestId, initialViewport }))
       : Promise.resolve({ ok: false })) : browser.attach({ headed: this.headed }))
       .catch((error: unknown): BrowserResult => ({ ok: false, error: error instanceof Error ? error.message : String(error) }))
       .then((res) => {
         if (this.phase !== phase) return;
-        // Only a gone daemon is relaunched at the page; a live one was only
-        // found, so a navigation pending to it still has to run.
-        if (res.relaunched) this.openedByHost(url);
+        // Only a gone daemon is relaunched at the page, and its tabs
+        // reopened; a live one was only found, so its own tabs stand and a
+        // navigation pending to it still has to run.
+        if (res.relaunched) {
+          this.openedByHost(url);
+          this.reopenTabs(tabs);
+        }
         if (res.ok && res.stream) this.goLive(res.stream);
         else this.setPhase({ k: 'ended', error: relaunch ? res.error : undefined }, `attach answered ${res.error ?? 'no stream'}`);
       });
@@ -1147,8 +1218,6 @@ export class AgentBrowserSurfaceController {
         // the header follows, and a relaunch mid-load carries the page being
         // loaded rather than the one before it.
         this.applyStreamUrl(this.observedUrl(event.url));
-      } else if (event.type === 'page') {
-        this.applyObservedNavigation(event.url && this.observedUrl(event.url), event.title);
       } else if (event.type === 'tabs') {
         this.setTabs(event.tabs.map((tab) => ({ ...tab, url: this.observedUrl(tab.url) })));
       } else if (event.type === 'frame') {
@@ -1363,14 +1432,24 @@ export class AgentBrowserSurfaceController {
     return this.isTool ? withoutRehydrateParam(url) : url;
   }
 
+  /** Whether params keep the page and tabs they name, whatever the stream
+   *  reports: while a relaunch is in flight, its active tab momentarily a
+   *  blank or booting page, and while one reopens its tabs, each active as it
+   *  opens. */
+  private get paramsFrozen(): boolean {
+    return this.phase.k === 'relaunching' || this.reopen !== null;
+  }
+
   private rememberRestorableUrl(url: string | null | undefined): void {
+    if (!this.paramsFrozen) this.recordUrl(url);
+  }
+
+  /** Name `url` in params as the page this Surface is on — never one a
+   *  relaunch cannot restore. */
+  private recordUrl(url: string | null | undefined): void {
     if (!isBrowsableUrl(url)) return;
     this.latestRestorableUrl = url;
-    // Track the active tab faithfully so params.url is always the page the user
-    // is on. Two guards: freeze while a relaunch is in flight (the active tab is
-    // momentarily a blank/booting page that must not overwrite the real target),
-    // and never record a URL a relaunch cannot restore (latestRestorableUrl).
-    if (this.phase.k !== 'relaunching' && url !== this.paramsUrl) {
+    if (url !== this.paramsUrl) {
       this.paramsUrl = url;
       this.writeParams({ url });
     }
@@ -1379,22 +1458,14 @@ export class AgentBrowserSurfaceController {
   private rememberActiveTabUrl(next: StreamTab[]): void {
     const active = next.find((t) => t.active) ?? next[0] ?? null;
     this.rememberRestorableUrl(active?.url);
+    if (next.length > 0 && !this.paramsFrozen) this.recordTabs(savedTabsOf(next));
   }
 
-  private applyObservedNavigation(url: string | null | undefined, title?: string | null): void {
-    if (!isShownUrl(url)) return;
-    this.rememberRestorableUrl(url);
-    const prev = this.tabs;
-    if (prev.length === 0) {
-      this.setTabs([{ tabId: 'cdp-active', title: title ?? null, url, active: true }]);
-      return;
-    }
-    const activeIndex = Math.max(0, prev.findIndex((tab) => tab.active));
-    const current = prev[activeIndex];
-    if (!current || (current.url === url && (title == null || current.title === title))) return;
-    this.setTabs(prev.map((tab, index) => index === activeIndex
-      ? { ...tab, url, title: title ?? tab.title }
-      : tab));
+  /** Name `tabs` in params as the tabs a relaunch reopens. */
+  private recordTabs(tabs: BrowserTabsParams | null): void {
+    if (this.isTool || JSON.stringify(tabs) === JSON.stringify(this.savedTabs)) return;
+    this.savedTabs = tabs;
+    this.writeParams({ tabs: tabs?.urls, activeTab: tabs?.active });
   }
 
   // The stream's `url` message names the active tab's new URL and nothing else;
@@ -1565,7 +1636,9 @@ export class AgentBrowserSurfaceController {
       this.latestRestorableUrl = url;
       this.pendingIntent.url = url;
     }
-    const target = this.launchUrl();
+    const page = this.launchUrl();
+    const tabs = this.tabsToReopen();
+    const target = tabs?.urls[0] ?? page;
     // The phase first: flipping headedness while still live would reopen the
     // viewer socket on the browser the relaunch is closing.
     const phase: Phase = { k: 'relaunching' };
@@ -1587,7 +1660,8 @@ export class AgentBrowserSurfaceController {
       // Closed meanwhile, the host closes what this brought up after it.
       if (this.phase !== phase) return;
       if (res.ok && res.stream) {
-        this.openedByHost(target);
+        this.openedByHost(page);
+        this.reopenTabs(tabs);
         this.goLive(res.stream);
         return;
       }
@@ -1657,13 +1731,16 @@ export class AgentBrowserSurfaceController {
       if (!result.ok) console.warn(`[${this.provider}] ${label} failed:`, result.error ?? 'no reason given');
       return result;
     });
-    if (opensTab) {
-      const opening: Promise<void> = run.then(() => {}, () => {}).then(() => {
-        if (this.tabOpening === opening) this.tabOpening = null;
-      });
-      this.tabOpening = opening;
-    }
+    if (opensTab) this.holdTabs(run);
     return run;
+  }
+
+  /** Every operation driven until `opening` settles waits for it. */
+  private holdTabs(opening: Promise<unknown>): void {
+    const held: Promise<void> = opening.then(() => {}, () => {}).then(() => {
+      if (this.tabOpening === held) this.tabOpening = null;
+    });
+    this.tabOpening = held;
   }
 
   /** Navigate the active tab. Asked while nothing can be driven, it is kept as
@@ -1855,6 +1932,7 @@ export class AgentBrowserSurfaceController {
     // session the host minted for it; whoever awaited one hears that the
     // Surface is gone.
     this.settleLaunch(null);
+    this.reopen = null;
     if (this.parkTimer) { clearTimeout(this.parkTimer); this.parkTimer = undefined; }
     this.teardownPaneSizeObserver();
     this.paneSize = null;

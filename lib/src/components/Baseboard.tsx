@@ -338,6 +338,7 @@ export function Baseboard({ items, onReattach, notice, onDoorDragStart }: Basebo
     return {
       title: deriveDisplayedSurfaceLabel(item.kind, item.id, item.title, terminalStates),
       browserDisplay: item.browserDisplay,
+      tabCount: item.tabCount,
       toolDirty: item.kind === 'tool' && dirtyTools.get(item.id) === true,
       preview: item.preview === true,
       status: activity.status,

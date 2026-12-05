@@ -563,12 +563,17 @@ export function createBrowserHost(deps: BrowserHostDeps) {
     throw new Error(opened?.stderr.trim() || why || 'the browser launch timed out');
   }
 
+  // The post-launch sweep of each browser still running, which a tab
+  // operation waits out, bounded like the rest of the lifecycle: a tab it
+  // opens is blank at first, and Playwright names a tab by its index.
+  const sweeps = new Map<string, Promise<void>>();
+
   /** Once `open` returns, close the blank tabs a launch can leave — only while
    *  a real page is open, so never the sole tab, and only for the browser this
    *  launch brought up. Best-effort: a failure here fails nothing. */
   function sweepAfter(opening: Promise<void>, { p, b, id }: Bound, generation: number): void {
     const current = () => !closed && generations.get(id) === generation;
-    void opening.then(async () => {
+    const sweep: Promise<void> = opening.then(async () => {
       if (!current()) return;
       const tabs = await p.listTabs(b);
       // The list may have queued behind `open`; a newer launch or a close can
@@ -579,7 +584,8 @@ export function createBrowserHost(deps: BrowserHostDeps) {
         if (!current()) return;
         if (isBlankUrl(tab.url)) await p.closeTab(b, tab.tabId);
       }
-    }).catch(log);
+    }).catch(log).finally(() => { if (sweeps.get(id) === sweep) sweeps.delete(id); });
+    sweeps.set(id, sweep);
   }
 
   /** A named launch into a browser already up in the mode it asks for: the
@@ -818,8 +824,11 @@ export function createBrowserHost(deps: BrowserHostDeps) {
           const engagement = r.endsSync ?? sync.current(bound.id);
           return await writeViewport(bound, r, { onSuccess: () => sync.fixed(bound.id, engagement, fixedSize(r)) });
         }
-        default:
+        default: {
+          const sweep = r.op === 'tab' ? sweeps.get(bound.id) : undefined;
+          if (sweep) await settleAllWithin([sweep], CLOSE_TIMEOUT_MS, undefined);
           return await p.act(b, r);
+        }
       }
     } catch (error) {
       // A resolved environment outlives an unrelated failure, since a close
