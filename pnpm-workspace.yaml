@@ -49,6 +49,12 @@ peerDependencyRules:
     # the missing API. Drop this when Storybook's range includes 7.
     "@storybook/react>typescript": ^7.0.0
     "@storybook/react-vite>typescript": ^7.0.0
+    # mjml-core 5.4.1 (Hosted's email build) pins htmlnano 3.3.1 beside its own
+    # cssnano ^7.1.9, but htmlnano 3.3.1 declares its optional `cssnano` peer as
+    # ^8.0.0. Its published files are identical to 3.3.0's, which declared
+    # ^7.0.0, so the pairing mjml ships is the one htmlnano's code was released
+    # against. Drop this when mjml-core's htmlnano and cssnano agree.
+    "htmlnano>cssnano": ^7.0.0
 minimumReleaseAge: 1440
 overrides:
   # Mermaid 11's core imports KaTeX for $$ math labels. Keep its layout/appearance
@@ -62,7 +68,7 @@ overrides:
   "archiver-utils>glob@<14.0.2": 14.0.7
   "node-pg-migrate>glob@<14.0.2": 14.0.7
   "@joshwooding/vite-plugin-react-docgen-typescript>glob@<14.0.2": 14.0.7
-  "@vscode/vsce>minimatch@<11.0.1": 11.0.9
+  "@vscode/vsce>minimatch@<11.0.1": 11.0.10
   # GHSA-qxr8-q827-836c (glob ignore brace expansion) and GHSA-c859-jr93-m5j4
   # (minimatch.escape): their declared ranges admit no fixed release.
   "js-beautify>glob@<14.0.6": 14.0.7
