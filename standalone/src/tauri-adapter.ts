@@ -59,6 +59,7 @@ import { claimRecoveryCommands, windowStateSlot } from "./window-recovery";
 import { listenToWindow } from "./window-label";
 import { installWorkspaceRegistry } from "./workspace-registry";
 import { withTimeout } from "./with-timeout";
+import { tearOutWorkspace, transferWorkspaceTo } from "./workspace-move";
 import type { TerminalProtocolEvent } from "dormouse-lib/lib/terminal-protocol";
 import { getTerminalTheme, onTerminalThemeChange } from "dormouse-lib/lib/terminal-theme";
 import { getLeaderGesture, subscribeToCommandModeGesture } from "dormouse-lib/lib/command-mode-gesture";
@@ -626,10 +627,8 @@ export class TauriAdapter implements PlatformAdapter {
    *  runs, with no pointer to place the tab by (docs/specs/standalone.md →
    *  Transfer). Settles as the transaction does: resolved once the target has
    *  adopted the Workspace, rejected with the host's reason when it was handed
-   *  back. Imported on use: `workspace-move` pulls the whole move protocol in,
-   *  which a window that never moves anything need not load. */
+   *  back. */
   async transferWorkspace(workspaceId: string, toWindow: string, options: { index?: number; surfaceArrival?: SurfaceArrival } = {}): Promise<void> {
-    const { tearOutWorkspace, transferWorkspaceTo } = await import("./workspace-move");
     // A torn-out window has one tab, so an index names no slot there.
     const outcome = toWindow === "new"
       ? await tearOutWorkspace(workspaceId, { x: 0, y: 0 })
