@@ -30,8 +30,10 @@ import {
   WS_ROUTES,
   WS_TOKEN_PARAM,
   NOISE_IKHFS_PROTOCOL_NAME,
+  NOISE_IKHFS_PSK2_PROTOCOL_NAME,
   NOISE_IK_PROTOCOL_NAME,
   createNoiseInitiator,
+  pairingSubkeys,
   decodeConnectionMessage2,
   e2eConnectionPrologue,
   fromBase64Url,
@@ -81,11 +83,11 @@ export class FakeClient extends EventEmitter {
     /** What a `KnownBurrowV1` keeps after a successful pairing. */
     this.knownBurrow = null;
     /**
-     * Whether this phone knows its Burrow answers the hybrid suite, as Pocket
-     * keeps it: set by a pairing from its code's `v`, and by a connection
-     * outcome. A pairing's own suite is its code's; a connection's is this.
+     * The pairing secret's two subkeys, as Pocket keeps them, from a pairing
+     * whose outcome carried one; a connection runs the PSK suite exactly when
+     * they are here, and IK otherwise.
      */
-    this.acceptsHybrid = false;
+    this.pairingKeys = null;
     /** The live ceremony, once {@link open} / {@link pair} / {@link connect} completes. */
     this.kind = null;
     this.id = null;
@@ -257,14 +259,9 @@ export class FakeClient extends EventEmitter {
 
   // --- Pairing --------------------------------------------------------------
 
-  /** The suite Pocket would send this Burrow. */
-  #suite(acceptsHybrid) {
-    return acceptsHybrid ? NOISE_IKHFS_PROTOCOL_NAME : NOISE_IK_PROTOCOL_NAME;
-  }
-
   /** IK against the scanned invitation's one-use key; no ACL exists yet. */
   async openPairing(invitation, { staticKeyPair = this.staticKeyPair, timeout } = {}) {
-    const suite = this.#suite(linkAcceptsHybrid(invitation.version));
+    const suite = linkAcceptsHybrid(invitation.version) ? NOISE_IKHFS_PROTOCOL_NAME : NOISE_IK_PROTOCOL_NAME;
     const initiator = await createNoiseInitiator({
       prologue: pairingInvitationPrologue(invitation),
       staticKeyPair,
@@ -333,7 +330,14 @@ export class FakeClient extends EventEmitter {
       // A changed static under an existing pin is a terminal security error on
       // the real Client; here it is simply the pin this Client now holds.
       this.pin = outcome.burrowStaticPublicKey;
-      this.acceptsHybrid = suite === NOISE_IKHFS_PROTOCOL_NAME;
+      this.pairingKeys =
+        outcome.pairingSecret === undefined
+          ? null
+          : await pairingSubkeys(
+              outcome.pairingSecret,
+              invitation.burrowId,
+              toBase64Url((staticKeyPair ?? this.staticKeyPair).publicKey),
+            );
       this.knownBurrow = {
         burrowId: invitation.burrowId,
         deliveryId: outcome.deliveryId,
@@ -357,12 +361,13 @@ export class FakeClient extends EventEmitter {
       typeof burrowStaticPublicKey === 'string'
         ? fromBase64Url(burrowStaticPublicKey)
         : burrowStaticPublicKey;
-    const suite = this.#suite(this.acceptsHybrid);
+    const suite = this.pairingKeys ? NOISE_IKHFS_PSK2_PROTOCOL_NAME : NOISE_IK_PROTOCOL_NAME;
     const initiator = await createNoiseInitiator({
       prologue: e2eConnectionPrologue(this.burrowId, connectionId),
       staticKeyPair,
       remoteStaticPublicKey,
       suite,
+      psk: this.pairingKeys?.handshake,
     });
     const message1 = await initiator.writeMessage();
     this.kind = 'connection';
@@ -422,7 +427,6 @@ export class FakeClient extends EventEmitter {
     const receipt = opened.session.receive(fromBase64Url(frame.ct));
     const outcome =
       receipt.kind === 'control' && isConnectionOutcomeV1(receipt.value) ? receipt.value : null;
-    if (outcome?.ok === true && outcome.acceptsHybrid === true) this.acceptsHybrid = true;
     return { ok: outcome?.ok === true, outcome, ct: frame.ct, ...opened };
   }
 

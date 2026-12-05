@@ -189,6 +189,7 @@ function aclRecord(seed: string, label: string = BROWSER): BurrowAclRecord {
     passkeyPublicKeyHash: 'hash',
     clientStaticPublicKey: pad(`client-${seed}`),
     deliveryId: pad(`delivery-${seed}`),
+    pairingSecret: 'A'.repeat(43),
     approvedAt: 1,
     approvedBy: 'burrow-user',
     label,

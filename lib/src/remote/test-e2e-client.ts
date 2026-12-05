@@ -20,6 +20,12 @@ import {
   concatBytes,
   createNoiseInitiator,
   type NoiseSuite,
+  type BurrowAclRecord,
+  type CryptoKeyLike,
+  NOISE_IKHFS_PROTOCOL_NAME,
+  NOISE_IKHFS_PSK2_PROTOCOL_NAME,
+  NOISE_IK_PROTOCOL_NAME,
+  pairingSubkeys,
   createNoiseResponder,
   decodeConnectionMessage2,
   e2eConnectionPrologue,
@@ -319,7 +325,7 @@ export async function openPairingSession(options: {
     prologue: pairingInvitationPrologue(invitation),
     staticKeyPair: clientStatic,
     remoteStaticPublicKey: invitation.ephPub,
-    suite,
+    suite: suite ?? NOISE_IKHFS_PROTOCOL_NAME,
   });
   const before = e2eFramesFor(socket, 'pairing', invitation.inviteId).length;
   sendE2eFrame(socket, {
@@ -383,7 +389,24 @@ export async function pairThroughSocket(options: {
   return { session, clientStatic, code };
 }
 
-/** Run the connection IK handshake against a pinned Burrow static. */
+/**
+ * The pairing secret the Burrow's ACL holds for `clientStatic`: the last
+ * record's, as the Burrow keys the handshake with.
+ */
+export function pairingSecretFor(
+  records: readonly BurrowAclRecord[],
+  clientStatic: NoiseKeyPair,
+): string | undefined {
+  const holder = toBase64Url(clientStatic.publicKey);
+  const holding = records.filter((record) => record.clientStaticPublicKey === holder);
+  return holding[holding.length - 1]?.pairingSecret;
+}
+
+/**
+ * Run the connection handshake against a pinned Burrow static: the PSK suite
+ * under `pairingSecret`'s handshake subkey, as a paired phone runs it, or IK
+ * without one.
+ */
 export async function openConnectionSession(options: {
   socket: FakeSocket;
   burrowId: string;
@@ -391,14 +414,21 @@ export async function openConnectionSession(options: {
   connectionId: string;
   clientStatic: NoiseKeyPair;
   burrowStaticPublicKey: string;
-  /** The suite to send in place of every Client's own. */
-  suite?: NoiseSuite;
+  pairingSecret?: string;
+  /** The handshake subkey itself, as a phone holds it, in place of `pairingSecret`. */
+  psk?: CryptoKeyLike;
 }): Promise<{ session: NoiseTransportSession; burrowChallenge: string; offer: ConnectionOffer | null }> {
+  const psk =
+    options.psk ??
+    (options.pairingSecret === undefined
+      ? undefined
+      : (await pairingSubkeys(options.pairingSecret, options.burrowId, toBase64Url(options.clientStatic.publicKey)))
+          .handshake);
   const handshake = await createNoiseInitiator({
     prologue: e2eConnectionPrologue(options.burrowId, options.connectionId),
     staticKeyPair: options.clientStatic,
     remoteStaticPublicKey: fromBase64Url(options.burrowStaticPublicKey),
-    suite: options.suite,
+    ...(psk === undefined ? {} : { suite: NOISE_IKHFS_PSK2_PROTOCOL_NAME, psk }),
   });
   sendE2eFrame(options.socket, {
     clientId: options.clientId,
@@ -521,7 +551,7 @@ export async function noiseSessionPair(): Promise<{
     staticKeyPair: await generateNoiseKeyPair(),
     remoteStaticPublicKey: burrowStatic.publicKey,
   });
-  const responder = await createNoiseResponder({ prologue, staticKeyPair: burrowStatic });
+  const responder = await createNoiseResponder({ prologue, staticKeyPair: burrowStatic, suites: [NOISE_IK_PROTOCOL_NAME] });
   await responder.readMessage(await initiator.writeMessage());
   await initiator.readMessage(await responder.writeMessage());
   return {

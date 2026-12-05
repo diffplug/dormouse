@@ -27,7 +27,6 @@ import {
   WS_CLOSE_ONE_TIME_EXPIRED,
   WS_CLOSE_ONE_TIME_TAKEN,
   WS_CLOSE_ONE_TIME_UNAVAILABLE,
-  linkAcceptsHybrid,
   fromBase64Url,
   generateNoiseKeyPair,
   isOneTimeBurrowFrame,
@@ -302,7 +301,7 @@ export class OneTimeClient implements RemoteAdapterClient {
         prologue: oneTimeLinkPrologue(link),
         staticKeyPair,
         remoteStaticPublicKey: link.ephPub,
-        burrowAcceptsHybrid: linkAcceptsHybrid(link.version),
+        linkVersion: link.version,
       }),
     );
     const message1 = await this.#race(handshake.writeMessage());

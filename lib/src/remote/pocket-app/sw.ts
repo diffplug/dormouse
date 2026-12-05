@@ -91,9 +91,12 @@ async function openNotification(
   // (`docs/specs/remote-security-model.md` -> Connection).
   if (!record || record.authorization.state !== 'paired') return null;
 
+  // Which seal by the record, never by the envelope: a record paired with a
+  // pairing secret opens only under its push subkey too.
   const plaintext = await openPush({
     clientStaticPrivateKey: record.clientStaticKeyPair.privateKey,
     burrowStaticPublicKey: fromBase64Url(record.burrowStaticPublicKey),
+    pushKey: record.pairingKeys?.push,
     sealed: payload,
   });
   if (!plaintext) return null;

@@ -55,6 +55,7 @@ import {
   WS_CLOSE_ONE_TIME_UNAVAILABLE,
   WS_CLOSE_ONE_TIME_VIOLATION,
   createNoiseInitiator,
+  NOISE_IKHFS_PROTOCOL_NAME,
   fromBase64Url,
   generateNoiseKeyPair,
   oneTimeLinkPrologue,
@@ -420,7 +421,7 @@ export async function oneTimeInitiator(
     prologue,
     staticKeyPair: await generateNoiseKeyPair(),
     remoteStaticPublicKey: link.ephPub,
-    suite,
+    suite: suite ?? NOISE_IKHFS_PROTOCOL_NAME,
   });
 }
 

@@ -1123,7 +1123,7 @@ test("a Burrow enrolled by device code pairs and connects a phone, and under Loc
   const paired = await client.pair({ invitation: await burrow.mintInvitation(), authenticator, accountId: userId });
   expect(paired.ok).toBe(true);
   const connected = await client.connect({ authenticator });
-  expect(connected.outcome).toEqual({ ok: true, burrowLabel: burrow.label, directOnly: true, acceptsHybrid: true });
+  expect(connected.outcome).toEqual({ ok: true, burrowLabel: burrow.label, directOnly: true });
 
   // A keepalive is no application message; the first request is, and the
   // Burrow ends the session unread, saying goodbye through the relay.

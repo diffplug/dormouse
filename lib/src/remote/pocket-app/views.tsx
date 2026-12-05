@@ -179,10 +179,7 @@ export function transportTitle({ path, cause }: TransportView): string {
   return cause ? `${title} ${TRANSPORT_RELAY_CAUSES[cause]}` : title;
 }
 
-/**
- * Shown for as long as a session runs Noise IK with a computer not known to
- * answer the hybrid suite (`ConnectResult.classical`), and only then.
- */
+/** Shown for as long as a session runs Noise IK (`ConnectResult.classical`), and only then. */
 export const CLASSICAL_SESSION_NOTICE =
   'This connection is not post-quantum encrypted. Update Dormouse on your computer to a version newer '
   + 'than 2.1.0. Older versions stop connecting after January 1, 2027.';

@@ -2150,8 +2150,7 @@ export class BurrowService {
     return {
       enrollment,
       activeRecords: () => burrow.activeRecords,
-      seal: (clientStaticPublicKey, plaintext) =>
-        burrow.sealPushForClient(clientStaticPublicKey, plaintext),
+      seal: (record, plaintext) => burrow.sealPushForClient(record, plaintext),
       fetch: (input, init) =>
         this.#burrow === burrow
           ? this.#fetch(input, init)

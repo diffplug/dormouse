@@ -11,6 +11,7 @@ import { queryDatabase } from "pgstencil/postgres";
 import {
   API_ROUTES,
   NOISE_IKHFS_PROTOCOL_NAME,
+  NOISE_IKHFS_PSK2_PROTOCOL_NAME,
   NOISE_IK_PROTOCOL_NAME,
   REMOTE_METHODS,
   generateNoiseKeyPair,
@@ -275,12 +276,12 @@ describe.each([...releases, CURRENT])("%s", (tag) => {
     await dormouse.command("approve", { kind: item.kind, clientId: item.clientId, pairingId: item.pairingId, code });
     expect(await paired).toMatchObject({ ok: true, suite });
 
-    // The phone connects, and the computer answers it.
+    // The phone connects, and the computer answers it: under the pairing
+    // secret where its outcome carried one, which this checkout's does.
+    if (tag === CURRENT) expect(phone.pairingKeys).not.toBeNull();
     const connected = await phone.connect({ authenticator });
     expect(connected.ok, JSON.stringify(connected.outcome)).toBe(true);
-    expect(connected.suite).toBe(suite);
-    // Only a Burrow that answers the hybrid suite says so in its outcome.
-    expect(connected.outcome.acceptsHybrid === true).toBe(hybrid);
+    expect(connected.suite).toBe(phone.pairingKeys ? NOISE_IKHFS_PSK2_PROTOCOL_NAME : NOISE_IK_PROTOCOL_NAME);
     const hello = await phone.remoteRequest({
       requestId: "r1",
       method: REMOTE_METHODS.hello,

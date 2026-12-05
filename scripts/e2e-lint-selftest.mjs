@@ -435,10 +435,14 @@ for (const pkg of ['@dajiaji/mlkem', 'crystals-kyber-js', '@noble/post-quantum/m
 }
 
 // A hybrid's KEM sits behind a `+`, so a suite that differs only there is a
-// third protocol too, not the allowed name read up to its `+`; and a suite
-// that shares the classical one's every section but the last is one as well.
+// fourth protocol too, not the allowed name read up to its `+`; so is one
+// whose modifiers differ only in the psk's position, or the classical pattern
+// under the pairing secret; and a suite that shares the classical one's every
+// section but the last is one as well.
 for (const name of [
   'Noise_IKhfs_25519+MLKEM1024_ChaChaPoly_SHA256',
+  'Noise_IKhfs+psk1_25519+MLKEM768_ChaChaPoly_SHA256',
+  'Noise_IKpsk2_25519_ChaChaPoly_SHA256',
   'Noise_IK_25519_ChaChaPoly_BLAKE2s',
 ]) {
   selftest.withAppended(
@@ -447,6 +451,52 @@ for (const name of [
     `${name}, a near miss of an allowed suite, stays green`,
   );
 }
+
+// A list that takes IK alone, one with a third suite, and a spread are each
+// not one of the two.
+for (const violation of [
+  '\nconst __selftest = { suites: [NOISE_IK_PROTOCOL_NAME] };\n',
+  '\nconst __selftest = { suites: [NOISE_IKHFS_PSK2_PROTOCOL_NAME, NOISE_IK_PROTOCOL_NAME, NOISE_IKHFS_PROTOCOL_NAME] };\n',
+  '\nconst __selftest = { suites: [...ACCEPTED] };\n',
+]) {
+  selftest.withAppended(
+    'lib/src/remote/burrow/burrow-runtime.ts',
+    violation,
+    `a responder list ${violation.trim()} stays green`,
+  );
+}
+
+// The pairing responder in `BurrowRuntime` itself: given the connection list,
+// or its own list moved into a name, passed by name or as the shorthand. The
+// last two keep every count but the hybrid one, so each must be reported by
+// the rule that reads the key, not only by the count.
+const RUNTIME = 'lib/src/remote/burrow/burrow-runtime.ts';
+const HYBRID = 'suites: [NOISE_IKHFS_PROTOCOL_NAME],';
+const runtime = readFileSync(join(repoRoot, RUNTIME), 'utf8');
+if (runtime.split(HYBRID).length !== 2) {
+  selftest.weak.push(`the pairing responder's ${HYBRID} is not in ${RUNTIME} exactly once — its cases prove nothing`);
+} else {
+  selftest.withMutation(
+    RUNTIME,
+    (path) => writeFileSync(path, runtime.replace(HYBRID, 'suites: [NOISE_IKHFS_PSK2_PROTOCOL_NAME, NOISE_IK_PROTOCOL_NAME],')),
+    'the pairing responder given the connection list stays green',
+  );
+  for (const [key, what] of [['suites: ACCEPTED,', 'a list passed by name'], ['suites,', 'the shorthand']]) {
+    selftest.withMutationReporting(
+      RUNTIME,
+      (path) => writeFileSync(path, `const ACCEPTED = [NOISE_IKHFS_PROTOCOL_NAME];\nconst suites = ACCEPTED;\n${runtime.replace(HYBRID, key)}`),
+      'Every responder’s suites are one of the two lists',
+      `the pairing responder's suites as ${what} stays green`,
+    );
+  }
+}
+
+// The pairing secret by its derived names too, in the Hosted relay Worker.
+selftest.withAppended(
+  'hosted/server/relay-room.ts',
+  "\nconst __selftest = derivePairingSubkeys;\n",
+  'the pairing secret named in Hosted stays green',
+);
 
 // A production caller may hand the option over as a shorthand property too.
 selftest.withAppended(

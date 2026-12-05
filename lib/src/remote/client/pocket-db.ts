@@ -11,8 +11,9 @@
 
 import { constantTimeEqual, toBase64Url, type NoiseKeyPair } from 'remote-lib-common';
 import {
-  generatePocketKeyPair, loadPocketPrivateKey, storePocketPrivateKey,
-  type PocketKeyStorageMode, type StoredPocketPrivateKey,
+  generatePocketKeyPair, importPocketPairingKeys, loadPocketPairingKey, loadPocketPrivateKey,
+  storePocketPairingKey, storePocketPrivateKey,
+  type PocketKeyStorageMode, type PocketPairingKeys, type StoredPocketPrivateKey,
 } from './pocket-private-key';
 
 export const POCKET_DB_NAME = 'dormouse-pocket';
@@ -42,9 +43,14 @@ export const POCKET_KEY_STORAGE_ERROR =
   + 'Pairing has not started. No permission dialog is expected. '
   + 'Keep your existing passkey and website data. Run /diagnostics/index.html and report the results.';
 
-/** One side of an X25519 agreement against `publicKey`; the probe's only measurement. */
+/** One side of an X25519 agreement against `publicKey`; the probe's measurement of the static. */
 function deriveShared(publicKey: CryptoKey, key: CryptoKey): Promise<ArrayBuffer> {
   return crypto.subtle.deriveBits({ name: 'X25519', public: publicKey }, key, 256);
+}
+
+/** The pairing subkey's one use in the handshake: HKDF, empty `info`, 768 bits (`noise.ts`). */
+function derivePsk(key: CryptoKey): Promise<ArrayBuffer> {
+  return crypto.subtle.deriveBits({ name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(32), info: new Uint8Array(0) }, key, 768);
 }
 
 /**
@@ -75,8 +81,10 @@ function storageErrorName(error: unknown): string {
 
 /**
  * WebKit checks inline keys on a clone, so a failed embedded-key clone can
- * appear to be a missing burrowId. Reopen and use the key, not just write it.
- * The disposable database never opens or resets the user's pairing records.
+ * appear to be a missing burrowId. Reopen and use the key, not just write it:
+ * the X25519 static and an HKDF pairing subkey, each in the record shape
+ * Pocket stores it in. The disposable database never opens or resets the
+ * user's pairing records.
  */
 export async function probePocketKeyStorage(mode: PocketKeyStorageMode = 'native'): Promise<void> {
   let db: IDBDatabase | undefined;
@@ -93,8 +101,14 @@ export async function probePocketKeyStorage(mode: PocketKeyStorageMode = 'native
   try {
     pair = await generatePocketKeyPair(mode, 'probe');
     const publicKeyRaw = toBase64Url(new Uint8Array(await crypto.subtle.exportKey('raw', pair.publicKey)));
+    stage = 'import-pairing-key';
+    const secret = toBase64Url(crypto.getRandomValues(new Uint8Array(32)));
+    const pairingKeys = await importPocketPairingKeys(mode, 'probe', publicKeyRaw, secret);
     stage = 'use-original-key';
     const expected = new Uint8Array(await deriveShared(pair.publicKey, pair.privateKey));
+    // Its own stage: a browser whose HKDF cannot derive this has no mode that pairs.
+    stage = 'use-original-pairing-key';
+    const expectedPsk = new Uint8Array(await derivePsk(pairingKeys.handshake));
     stage = 'open-database';
     name = `dormouse-pocket-key-probe-${crypto.randomUUID()}`;
     db = await open(name);
@@ -105,6 +119,7 @@ export async function probePocketKeyStorage(mode: PocketKeyStorageMode = 'native
         burrowId: 'probe', clientStaticKeyPair: {
           privateKey: storePocketPrivateKey(pair!.privateKey), publicKeyRaw,
         },
+        pairingKeys: storedPairingKeys(pairingKeys),
       });
       stage = 'commit-record';
     });
@@ -121,10 +136,19 @@ export async function probePocketKeyStorage(mode: PocketKeyStorageMode = 'native
     if (saved?.burrowId !== 'probe' || key?.type !== 'private' || key.extractable !== false) {
       throw new Error('stored key did not survive');
     }
+    stage = 'validate-pairing-key';
+    const psk = saved.pairingKeys?.handshake
+      ? await loadPocketPairingKey(saved.pairingKeys.handshake, 'probe', publicKeyRaw, 'handshake')
+      : undefined;
+    if (psk?.type !== 'secret' || psk.extractable !== false) throw new Error('stored pairing key did not survive');
     stage = 'use-reloaded-key';
     const actual = new Uint8Array(await deriveShared(pair.publicKey, key));
+    stage = 'use-reloaded-pairing-key';
+    const actualPsk = new Uint8Array(await derivePsk(psk));
     stage = 'compare-key-agreement';
     if (!constantTimeEqual(actual, expected)) throw new Error('stored key changed');
+    stage = 'compare-pairing-key';
+    if (!constantTimeEqual(actualPsk, expectedPsk)) throw new Error('stored pairing key changed');
   } catch (error) {
     const failure = `${stage} / ${storageErrorName(error)}`;
     throw new Error(`Diagnostic: ${failure}.`);
@@ -245,18 +269,26 @@ export interface KnownBurrowV1 {
   readonly passkeyCredentialId: string;
   readonly passkeyPublicKeyHash: string;
   readonly authorization: KnownBurrowAuthorization;
-  /** The Burrow answers the hybrid Noise suite (`docs/specs/pocket-app.md` -> "What Pocket stores"). */
-  readonly acceptsHybrid?: true;
+  /**
+   * The pairing secret's two subkeys, where the pairing outcome carried one;
+   * a connection runs the PSK suite exactly when they are here
+   * (`docs/specs/pocket-app.md` -> "What Pocket stores").
+   */
+  readonly pairingKeys?: PocketPairingKeys;
 }
 
-/** Display/push/removal metadata; never includes either private-key encoding. */
-export type KnownBurrowSummary = Omit<KnownBurrowV1, 'clientStaticKeyPair'>;
+/** Display/push/removal metadata; never includes a key or its encoding. */
+export type KnownBurrowSummary = Omit<KnownBurrowV1, 'clientStaticKeyPair' | 'pairingKeys'>;
 
 export function summarizeKnownBurrow(
-  record: KnownBurrowSummary & { readonly clientStaticKeyPair: unknown },
+  record: KnownBurrowSummary & { readonly clientStaticKeyPair: unknown; readonly pairingKeys?: unknown },
 ): KnownBurrowSummary {
-  const { clientStaticKeyPair: _key, ...summary } = record;
+  const { clientStaticKeyPair: _key, pairingKeys: _pairing, ...summary } = record;
   return summary;
+}
+
+function storedPairingKeys(keys: PocketPairingKeys) {
+  return { handshake: storePocketPairingKey(keys.handshake), push: storePocketPairingKey(keys.push) };
 }
 
 /**
@@ -281,6 +313,8 @@ export interface PendingDeliveryDeletionV1 {
 export interface KnownBurrowStore {
   /** Production stores generate a key in a verified, persistable format. */
   generateKey(burrowId: string): Promise<NoiseKeyPair>;
+  /** A pairing secret's subkeys, imported in the format {@link generateKey} chose. */
+  importPairingKeys(burrowId: string, publicKeyRaw: string, secret: string): Promise<PocketPairingKeys>;
   get(burrowId: string): Promise<KnownBurrowV1 | null>;
   getSummary(burrowId: string): Promise<KnownBurrowSummary | null>;
   listSummaries(): Promise<KnownBurrowSummary[]>;
@@ -449,23 +483,47 @@ export async function withPocketStore<T>(
 
 /** The IndexedDB-backed {@link KnownBurrowStore}. */
 export function indexedDbKnownBurrowStore(): KnownBurrowStore {
-  type StoredRecord = Omit<KnownBurrowV1, 'clientStaticKeyPair'> & {
+  type StoredRecord = Omit<KnownBurrowV1, 'clientStaticKeyPair' | 'pairingKeys'> & {
     clientStaticKeyPair: { privateKey: StoredPocketPrivateKey; publicKeyRaw: string };
+    pairingKeys?: Record<keyof PocketPairingKeys, StoredPocketPrivateKey>;
   };
-  const restore = async (value: StoredRecord): Promise<KnownBurrowV1> => ({
-    ...value,
-    clientStaticKeyPair: {
-      ...value.clientStaticKeyPair,
-      privateKey: await loadPocketPrivateKey(value.clientStaticKeyPair.privateKey,
-        value.burrowId, value.clientStaticKeyPair.publicKeyRaw),
-    },
-  });
+  const restore = async ({ pairingKeys, ...value }: StoredRecord): Promise<KnownBurrowV1> => {
+    const { burrowId, clientStaticKeyPair: { publicKeyRaw } } = value;
+    return {
+      ...value,
+      clientStaticKeyPair: {
+        ...value.clientStaticKeyPair,
+        privateKey: await loadPocketPrivateKey(value.clientStaticKeyPair.privateKey, burrowId, publicKeyRaw),
+      },
+      ...(pairingKeys
+        ? {
+            pairingKeys: {
+              handshake: await loadPocketPairingKey(pairingKeys.handshake, burrowId, publicKeyRaw, 'handshake'),
+              push: await loadPocketPairingKey(pairingKeys.push, burrowId, publicKeyRaw, 'push'),
+            },
+          }
+        : {}),
+    };
+  };
+  /** The storage format this page's probe chose; a failure voids the evidence. */
+  const storageMode = async () => {
+    const pending = selectedKeyStorage();
+    const mode = await pending;
+    if (storageProbe !== pending) throw new Error(POCKET_KEY_STORAGE_ERROR);
+    return mode;
+  };
   return {
+    async importPairingKeys(burrowId, publicKeyRaw, secret) {
+      try {
+        return await importPocketPairingKeys(await storageMode(), burrowId, publicKeyRaw, secret);
+      } catch (error) {
+        invalidatePocketKeyStorage();
+        throw error;
+      }
+    },
     async generateKey(burrowId) {
       try {
-        const pending = selectedKeyStorage();
-        const mode = await pending;
-        if (storageProbe !== pending) throw new Error(POCKET_KEY_STORAGE_ERROR);
+        const mode = await storageMode();
         const pair = await generatePocketKeyPair(mode, burrowId);
         return {
           privateKey: pair.privateKey,
@@ -499,6 +557,7 @@ export function indexedDbKnownBurrowStore(): KnownBurrowStore {
             ...record.clientStaticKeyPair,
             privateKey: storePocketPrivateKey(record.clientStaticKeyPair.privateKey),
           },
+          ...(record.pairingKeys ? { pairingKeys: storedPairingKeys(record.pairingKeys) } : {}),
         });
         return promisifyTransaction(store.transaction);
       });

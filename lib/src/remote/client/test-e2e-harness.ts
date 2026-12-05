@@ -25,6 +25,7 @@ import {
   REMOTE_METHODS,
   generateNoiseKeyPair,
   mintNoiseStaticKeyPair,
+  pairingSubkeys,
   presenceChallenge,
   randomBase64Url,
   toBase64Url,
@@ -42,12 +43,14 @@ import {
   type PocketSession,
   type PocketStorage,
 } from './pocket-client';
-import type {
-  KnownBurrowStore,
-  KnownBurrowV1,
-  PendingDeletionStore,
-  PendingDeliveryDeletionV1,
+import {
+  summarizeKnownBurrow,
+  type KnownBurrowStore,
+  type KnownBurrowV1,
+  type PendingDeletionStore,
+  type PendingDeliveryDeletionV1,
 } from './pocket-db';
+import type { PocketPairingKeys } from './pocket-private-key';
 import type { WebAuthnClient } from './webauthn';
 import { BurrowRuntime } from '../burrow/burrow-runtime';
 import type { BurrowEnrollment } from '../burrow/enrollment';
@@ -146,14 +149,14 @@ export function memoryKnownBurrows(): MemoryKnownBurrows {
   return {
     records,
     generateKey: () => generateNoiseKeyPair(),
+    importPairingKeys: async (burrowId, publicKeyRaw, secret) =>
+      (await pairingSubkeys(secret, burrowId, publicKeyRaw)) as PocketPairingKeys,
     get: async (burrowId) => records.get(burrowId) ?? null,
     getSummary: async (burrowId) => {
       const value = records.get(burrowId);
-      if (!value) return null;
-      const { clientStaticKeyPair: _key, ...summary } = value;
-      return summary;
+      return value ? summarizeKnownBurrow(value) : null;
     },
-    listSummaries: async () => [...records.values()].map(({ clientStaticKeyPair: _key, ...summary }) => summary),
+    listSummaries: async () => [...records.values()].map(summarizeKnownBurrow),
     put: async (record) => void records.set(record.burrowId, record),
     delete: async (burrowId) => void records.delete(burrowId),
   };

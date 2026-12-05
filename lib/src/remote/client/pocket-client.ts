@@ -27,7 +27,6 @@ import {
   UNAUTHORIZED_ERROR,
   WS_ROUTES,
   WS_TOKEN_PARAM,
-  linkAcceptsHybrid,
   decodeConnectionMessage2,
   e2eConnectionPrologue,
   fromBase64Url,
@@ -402,6 +401,10 @@ export const PRESENCE_CHALLENGE_MISMATCH_MESSAGE =
 export const BURROW_UNAVAILABLE_MESSAGE =
   'The computer did not answer. Check that it is awake and connected, then try again.';
 
+/** A connection answer that did not authenticate under this phone's pairing secret. */
+export const BURROW_FORGOT_PHONE_MESSAGE =
+  'The computer did not recognize this phone. It may have forgotten it: scan a new code from the computer to pair again.';
+
 /**
  * How long an account request may go unanswered before it fails. Pocket holds
  * every control while one is out, so a request that stalls rather than fails
@@ -429,11 +432,7 @@ export type ConnectResult =
   | {
       readonly ok: true;
       readonly burrowLabel: string;
-      /**
-       * The session runs Noise IK with a Burrow not known to answer the hybrid
-       * suite. False for one that said so in this very outcome, whose next
-       * connection is hybrid.
-       */
+      /** The session runs Noise IK: the record holds no pairing secret. */
       readonly classical: boolean;
     }
   | { readonly ok: false; readonly message: string; readonly pairingRequired: boolean };
@@ -932,13 +931,12 @@ export class PocketClient {
     const route = { kind: 'pairing', id: inviteId, burrowId } as const;
     // The code alone names the suite, since its `v` is bound in the prologue
     // and only the Burrow that minted a `v` 1 code can complete this pairing.
-    const acceptsHybrid = linkAcceptsHybrid(invitation.version);
     const clientStatic = await this.#knownBurrows.generateKey(burrowId);
     const handshake = await createClientHandshake({
       prologue: pairingInvitationPrologue(invitation),
       staticKeyPair: clientStatic,
       remoteStaticPublicKey: invitation.ephPub,
-      burrowAcceptsHybrid: acceptsHybrid,
+      linkVersion: invitation.version,
     });
     const message1 = await handshake.writeMessage();
     let session: NoiseTransportSession;
@@ -1002,6 +1000,14 @@ export class PocketClient {
       // Terminal, and the old record is untouched — see BurrowIdentityMismatchError.
       throw new BurrowIdentityMismatchError();
     }
+    const publicKeyRaw = toBase64Url(clientStatic.publicKey);
+    // Kept as its two subkeys, never itself; a Burrow that predates it sends
+    // none, and that record connects over IK until the sunset. Before the
+    // tombstone, so a failed import leaves the old record's id unqueued.
+    const pairingKeys =
+      outcome.pairingSecret === undefined
+        ? undefined
+        : await this.#knownBurrows.importPairingKeys(burrowId, publicKeyRaw, outcome.pairingSecret);
     // A re-pair mints a fresh delivery id, so the one this record is about to
     // forget has to be queued before the write that forgets it.
     if (
@@ -1017,7 +1023,7 @@ export class PocketClient {
       burrowStaticPublicKey: outcome.burrowStaticPublicKey,
       clientStaticKeyPair: {
         privateKey: clientStatic.privateKey as CryptoKey,
-        publicKeyRaw: toBase64Url(clientStatic.publicKey),
+        publicKeyRaw,
       },
       passkeyCredentialId: outcome.passkeyCredentialId,
       passkeyPublicKeyHash: outcome.passkeyPublicKeyHash,
@@ -1026,7 +1032,7 @@ export class PocketClient {
         deliveryId: outcome.deliveryId,
         approvedAt: this.#now(),
       },
-      ...(acceptsHybrid ? { acceptsHybrid: true as const } : {}),
+      ...(pairingKeys ? { pairingKeys } : {}),
     };
     await this.#knownBurrows.put(record);
     return { ok: true, record };
@@ -1071,16 +1077,27 @@ export class PocketClient {
         publicKey: fromBase64Url(record.clientStaticKeyPair.publicKeyRaw),
       },
       remoteStaticPublicKey: fromBase64Url(record.burrowStaticPublicKey),
-      burrowAcceptsHybrid: record.acceptsHybrid === true,
+      psk: record.pairingKeys?.handshake,
     });
+    let response: string;
+    try {
+      response = await this.#core.exchange(route, await handshake.writeMessage(), deadline);
+    } catch (err) {
+      return this.#connectionUnavailable(err);
+    }
     let session: NoiseTransportSession;
     let message2: Uint8Array;
     try {
-      const response = await this.#core.exchange(route, await handshake.writeMessage(), deadline);
       message2 = await handshake.readMessage(fromBase64Url(response));
       session = new NoiseTransportSession(handshake.session);
     } catch (err) {
-      return this.#connectionUnavailable(err);
+      // An answer that did not authenticate: under the pairing secret, what a
+      // Burrow that holds no record of this phone sends. A hint, never a state
+      // change, since anyone on the path could send one. Over IK a computer
+      // that forgot the phone answers in full, so there it means nothing more.
+      return record.pairingKeys === undefined
+        ? this.#connectionUnavailable(err)
+        : { ok: false, message: BURROW_FORGOT_PHONE_MESSAGE, pairingRequired: false };
     }
     // Message 2's payload is the Burrow's fresh single-use challenge and its
     // window offer; a proof binds the whole of it. A Burrow that predates
@@ -1126,9 +1143,6 @@ export class PocketClient {
       // be one an unauthorized party had steered. Nothing awaits between the
       // two, so no frame arrives before the session is there to take it.
       this.#core.establish(route, session);
-      if (outcome.acceptsHybrid === true && record.acceptsHybrid !== true) {
-        void this.#learnAcceptsHybrid(record);
-      }
       // **A direct-only session sends no protocol-v1 before the switch**: the
       // Burrow ends one whose application message crosses the relay, so the
       // wall mounts only once the direct path carries both directions.
@@ -1156,7 +1170,7 @@ export class PocketClient {
       return {
         ok: true,
         burrowLabel: outcome.burrowLabel,
-        classical: record.acceptsHybrid !== true && outcome.acceptsHybrid !== true,
+        classical: record.pairingKeys === undefined,
       };
     }
     if (outcome.code === 'pairing-required') {
@@ -1461,22 +1475,6 @@ export class PocketClient {
   #unavailable(error: unknown): { readonly ok: false; readonly message: string } {
     if (error instanceof SessionExpiredError) throw error;
     return { ok: false, message: BURROW_UNAVAILABLE_MESSAGE };
-  }
-
-  /**
-   * Record that `known`'s Burrow answers the hybrid suite, as its authenticated
-   * connection outcome said, so every later connection sends it. Best-effort:
-   * a failed write leaves the next connection classical, and never this one.
-   */
-  async #learnAcceptsHybrid(known: KnownBurrowV1): Promise<void> {
-    try {
-      const current = await this.#knownBurrows.get(known.burrowId);
-      // The record this session's handshake pinned, and no other.
-      if (current?.burrowStaticPublicKey !== known.burrowStaticPublicKey) return;
-      await this.#knownBurrows.put({ ...current, acceptsHybrid: true });
-    } catch {
-      // Retried at the next connection, which this one's outcome will repeat.
-    }
   }
 
   #connectionUnavailable(error: unknown): ConnectResult {

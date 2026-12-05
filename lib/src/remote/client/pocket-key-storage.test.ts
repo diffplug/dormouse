@@ -67,3 +67,26 @@ it('allows a fresh retry after a storage failure', async () => {
   await expect(probePocketKeyStorage()).rejects.toThrow('Diagnostic: write-record / DataError.');
   await expect(probePocketKeyStorage()).resolves.toBeUndefined();
 });
+
+it('rejects a pairing subkey that does not survive readback, or derives another key', async () => {
+  const other = await crypto.subtle.importKey('raw', new Uint8Array(32), 'HKDF', false, ['deriveBits']);
+  const put = IDBObjectStore.prototype.put;
+  for (const [pairingKeys, stage] of [[undefined, 'validate-pairing-key'], [{ handshake: other, push: other }, 'compare-pairing-key']] as const) {
+    const spy = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (this: IDBObjectStore, value) {
+      return put.call(this, { ...value, pairingKeys });
+    });
+    await expect(probePocketKeyStorage()).rejects.toThrow(`Diagnostic: ${stage} / Error.`);
+    spy.mockRestore();
+  }
+});
+
+it('names a failed 768-bit HKDF derive in either mode, the one failure no storage mode survives', async () => {
+  const deriveBits = crypto.subtle.deriveBits.bind(crypto.subtle);
+  vi.spyOn(crypto.subtle, 'deriveBits').mockImplementation((algorithm, key, length) =>
+    (algorithm as { name: string }).name === 'HKDF' && length === 768
+      ? Promise.reject(new DOMException('unsupported', 'OperationError'))
+      : deriveBits(algorithm, key, length));
+  for (const mode of ['native', 'encrypted'] as const) {
+    await expect(probePocketKeyStorage(mode)).rejects.toThrow('Diagnostic: use-original-pairing-key / OperationError.');
+  }
+});

@@ -29,6 +29,8 @@ import {
   WS_CLOSE_ONE_TIME_UNAVAILABLE,
   WS_CLOSE_ONE_TIME_VIOLATION,
   createNoiseResponder,
+  NOISE_IKHFS_PROTOCOL_NAME,
+  NOISE_IK_PROTOCOL_NAME,
   fromBase64Url,
   generateNoiseKeyPair,
   oneTimeLinkPrologue,
@@ -165,6 +167,7 @@ class ScriptedBurrow {
     const responder = await createNoiseResponder({
       prologue: oneTimeLinkPrologue(this.link),
       staticKeyPair: this.keyPair,
+      suites: [NOISE_IKHFS_PROTOCOL_NAME, NOISE_IK_PROTOCOL_NAME],
     });
     await responder.readMessage(fromBase64Url(init.ct as string));
     this.phoneStatic = responder.remoteStaticPublicKey ?? null;

@@ -59,6 +59,11 @@ import {
   utf8Encode,
   verifyPresenceProof,
   PAIRING_INVITATION_VERSION,
+  NOISE_IKHFS_PROTOCOL_NAME,
+  NOISE_IKHFS_PSK2_PROTOCOL_NAME,
+  NOISE_IK_PROTOCOL_NAME,
+  connectionPsk,
+  CHALLENGE_BYTE_LENGTH,
 } from '../../dist/index.js';
 
 import { attachFrameSocket, closeSocket, receiveFrame, sendFrame } from './frame-socket.mjs';
@@ -334,6 +339,7 @@ export class FakeBurrow extends EventEmitter {
       const handshake = await createNoiseResponder({
         prologue: pairingInvitationPrologue(held.invitation),
         staticKeyPair: held.keyPair,
+        suites: [NOISE_IKHFS_PROTOCOL_NAME],
       });
       const payload = await handshake.readMessage(fromBase64Url(frame.ct));
       // Both handshake payloads are empty; anything else is a peer this Burrow
@@ -468,6 +474,7 @@ export class FakeBurrow extends EventEmitter {
       passkeyCredentialId: record.passkeyCredentialId,
       passkeyPublicKeyHash: record.passkeyPublicKeyHash,
       deliveryId,
+      pairingSecret: record.pairingSecret,
     });
     this.#disposePairing(clientId);
     return record;
@@ -524,20 +531,37 @@ export class FakeBurrow extends EventEmitter {
       const handshake = await createNoiseResponder({
         prologue: e2eConnectionPrologue(this.burrowId, frame.id),
         staticKeyPair: this.noiseStaticKeyPair,
+        suites: [NOISE_IKHFS_PSK2_PROTOCOL_NAME, NOISE_IK_PROTOCOL_NAME],
       });
       const payload = await handshake.readMessage(fromBase64Url(frame.ct));
       if (payload.length !== 0) throw new Error('connection message 1 carries a payload');
       const remoteStatic = handshake.remoteStaticPublicKey;
       if (!remoteStatic) throw new Error('IK did not authenticate a Client static');
       const clientStaticPublicKey = toBase64Url(remoteStatic);
+      // As `BurrowRuntime`: the secret of the last record holding this static,
+      // and for a static none holds, a message 2 under a random one and nothing
+      // allocated.
+      const keyed = handshake.suite === NOISE_IKHFS_PSK2_PROTOCOL_NAME;
+      const held = this.acl.lastRecordFor(clientStaticPublicKey);
+      if (keyed && held === null) {
+        const decoy = encodeConnectionMessage2(
+          globalThis.crypto.getRandomValues(new Uint8Array(CHALLENGE_BYTE_LENGTH)),
+          'none',
+        );
+        const message2 = await handshake.writeMessage(decoy, await connectionPsk(null));
+        this.#send({ t: 'e2e', clientId: frame.clientId, kind: 'connection', id: frame.id, step: 'response', ct: toBase64Url(message2) });
+        return;
+      }
+      const pairingSecret = keyed ? held.pairingSecret : null;
       // Issued only once message 1 has decrypted, as `BurrowRuntime` does: nothing
       // but its own TTL reclaims a challenge.
       const { challenge, expiresAt } = this.challenges.issue();
       const offer = this.#openWindow(clientStaticPublicKey);
       const payload2 = encodeConnectionMessage2(fromBase64Url(challenge), offer ? PRESENCE_WINDOW : 'none');
-      const message2 = await handshake.writeMessage(payload2);
+      const message2 = await handshake.writeMessage(payload2, keyed ? await connectionPsk(held) : undefined);
       const session = new NoiseTransportSession(handshake.session);
       entry = {
+        pairingSecret,
         clientId: frame.clientId,
         kind: 'connection',
         id: frame.id,
@@ -660,7 +684,9 @@ export class FakeBurrow extends EventEmitter {
           ? 'account-mismatch'
           : record.passkeyPublicKeyHash !== presented.passkeyPublicKeyHash
             ? 'passkey-key-mismatch'
-            : null;
+            : record.pairingSecret !== pending.pairingSecret
+              ? 'pairing-secret-mismatch'
+              : null;
     if (miss !== null) {
       this.#denyConnection(frame.clientId, pending, 'pairing-required', miss);
       return;
@@ -682,7 +708,6 @@ export class FakeBurrow extends EventEmitter {
       ok: true,
       burrowLabel: this.label,
       ...(this.directOnly ? { directOnly: true } : {}),
-      acceptsHybrid: true,
     });
     this.emit('decision', { clientId, allowed: true, record });
   }

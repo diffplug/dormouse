@@ -1,13 +1,16 @@
 /**
- * The two suites Dormouse speaks end to end until the IK sunset
- * (`docs/specs/remote-security-model.md` -> Noise suite), both Noise revision
- * 34 (https://noiseprotocol.org/noise.html):
- *   - `Noise_IK_25519_ChaChaPoly_SHA256`, the one every initiator sends;
+ * The suites Dormouse speaks end to end (`docs/specs/remote-security-model.md`
+ * -> Noise suite), all Noise revision 34 (https://noiseprotocol.org/noise.html):
+ *   - `Noise_IK_25519_ChaChaPoly_SHA256`, the one an initiator told none sends,
+ *     until the IK sunset;
  *   - `Noise_IKhfs_25519+MLKEM768_ChaChaPoly_SHA256`, the same pattern with the
  *     `hfs` modifier of "KEM-based Hybrid Forward Secrecy for Noise" revision 1
  *     (https://github.com/noiseprotocol/noise_hfs_spec). Its KEM is ML-KEM-768
- *     from `ml-kem.ts`, whose header records its pin.
- * A responder accepts either, choosing by message 1's length alone.
+ *     from `ml-kem.ts`, whose header records its pin;
+ *   - `Noise_IKhfs+psk2_25519+MLKEM768_ChaChaPoly_SHA256`, that suite with
+ *     revision 34's `psk2` modifier: a `psk` token ends message 2.
+ * A responder is told which suites it accepts and, of several, chooses by
+ * message 1's length alone.
  *
  * ChaCha20-Poly1305 is `@noble/ciphers`, bundled because no interoperable
  * WebCrypto ChaChaPoly exists, and pinned to exactly **2.4.0**. It has two
@@ -72,7 +75,12 @@ import {
 export const NOISE_IK_PROTOCOL_NAME = 'Noise_IK_25519_ChaChaPoly_SHA256';
 /** The hybrid suite. */
 export const NOISE_IKHFS_PROTOCOL_NAME = 'Noise_IKhfs_25519+MLKEM768_ChaChaPoly_SHA256';
-export type NoiseSuite = typeof NOISE_IK_PROTOCOL_NAME | typeof NOISE_IKHFS_PROTOCOL_NAME;
+/** The hybrid suite under a pre-shared key, the pairing secret's handshake subkey. */
+export const NOISE_IKHFS_PSK2_PROTOCOL_NAME = 'Noise_IKhfs+psk2_25519+MLKEM768_ChaChaPoly_SHA256';
+export type NoiseSuite =
+  | typeof NOISE_IK_PROTOCOL_NAME
+  | typeof NOISE_IKHFS_PROTOCOL_NAME
+  | typeof NOISE_IKHFS_PSK2_PROTOCOL_NAME;
 
 /**
  * The suite an initiator told none sends: the classical one, which every
@@ -102,7 +110,7 @@ export const NOISE_TAG_LENGTH = 16;
  *   1. `e` + [the encrypted ML-KEM encapsulation key, `e1`] + the encrypted
  *      `s` + the payload tag.
  *   2. `e` + [the encrypted ML-KEM ciphertext, `ekem1`] + the payload tag.
- * Bracketed fields are the hybrid suite's alone.
+ * Bracketed fields are the hybrid suites' alone; a `psk` token adds no bytes.
  */
 const SEALED_KEY_LENGTH = NOISE_KEY_LENGTH + NOISE_TAG_LENGTH;
 const SEALED_KEM_KEY_LENGTH = ML_KEM_768_ENCAPSULATION_KEY_LENGTH + NOISE_TAG_LENGTH;
@@ -111,23 +119,26 @@ const IK_OVERHEAD = {
   1: NOISE_KEY_LENGTH + SEALED_KEY_LENGTH + NOISE_TAG_LENGTH,
   2: NOISE_KEY_LENGTH + NOISE_TAG_LENGTH,
 } as const;
+const HFS_OVERHEAD = {
+  1: IK_OVERHEAD[1] + SEALED_KEM_KEY_LENGTH,
+  2: IK_OVERHEAD[2] + SEALED_KEM_CIPHERTEXT_LENGTH,
+} as const;
 const OVERHEAD: Readonly<Record<NoiseSuite, Readonly<Record<1 | 2, number>>>> = {
   [NOISE_IK_PROTOCOL_NAME]: IK_OVERHEAD,
-  [NOISE_IKHFS_PROTOCOL_NAME]: {
-    1: IK_OVERHEAD[1] + SEALED_KEM_KEY_LENGTH,
-    2: IK_OVERHEAD[2] + SEALED_KEM_CIPHERTEXT_LENGTH,
-  },
+  [NOISE_IKHFS_PROTOCOL_NAME]: HFS_OVERHEAD,
+  [NOISE_IKHFS_PSK2_PROTOCOL_NAME]: HFS_OVERHEAD,
 };
 
 /**
- * The suite of a message 1 a responder was not told to expect: by its length
- * alone, before anything is mixed. Every initiator sends an empty payload, so
- * each suite's message 1 is exactly its overhead — 96 and 1,296 bytes — and
- * any other length is no suite's. Truncating or padding one never lands it in
- * the other: the suite is in the transcript, so the first tag fails.
+ * The suite of a message 1, of those a responder accepts: by its length alone,
+ * before anything is mixed. Every initiator sends an empty payload, so each
+ * suite's message 1 is exactly its overhead — 96 bytes for IK, 1,296 for either
+ * hybrid — and any other length is no accepted suite's. Truncating or padding
+ * one never lands it in another: the suite is in the transcript, so the first
+ * tag fails. A responder accepting one suite takes any length, payload included.
  */
-function suiteOfMessage1(length: number): NoiseSuite {
-  const suite = (Object.keys(OVERHEAD) as NoiseSuite[]).find((name) => OVERHEAD[name][1] === length);
+function suiteOfMessage1(accepted: readonly NoiseSuite[], length: number): NoiseSuite {
+  const suite = accepted.length === 1 ? accepted[0] : accepted.find((name) => OVERHEAD[name][1] === length);
   if (suite === undefined) throw new NoiseError('handshake message 1 is no suite this responder accepts');
   return suite;
 }
@@ -137,6 +148,7 @@ const RESERVED_NONCE = 0xffffffffffffffffn;
 
 const X25519_ALGORITHM = { name: 'X25519' } as const;
 const HMAC_ALGORITHM = { name: 'HMAC', hash: 'SHA-256' } as const;
+const HKDF_ALGORITHM = { name: 'HKDF' } as const;
 
 const EMPTY = new Uint8Array(0);
 const ZERO_KEY = new Uint8Array(NOISE_KEY_LENGTH);
@@ -448,8 +460,9 @@ async function hmacSha256(
 }
 
 /**
- * Noise's HKDF (section 4.3) with two outputs. Not WebCrypto HKDF: the
- * chaining key is the HMAC key and there is no info string.
+ * Noise's HKDF (section 4.3) with two outputs, on HMAC: the chaining key is
+ * the HMAC key and there is no info string. Only {@link SymmetricState.mixKeyAndHash}
+ * runs on WebCrypto HKDF, because its input key never leaves WebCrypto.
  */
 async function noiseHkdf(
   crypto: WebCryptoLike,
@@ -506,6 +519,30 @@ class SymmetricState {
     this.#cipher = new NoiseCipherState(temporaryKey);
   }
 
+  /**
+   * `MixKeyAndHash` for the `psk` token: Noise's `HKDF(ck, psk, 3)`. With the
+   * chaining key as salt and an empty `info`, WebCrypto HKDF's Extract is
+   * Noise's `temp_key` and its Expand's three blocks are Noise's three outputs,
+   * so a nonextractable pre-shared key is mixed without leaving WebCrypto.
+   */
+  async mixKeyAndHash(psk: CryptoKeyLike): Promise<void> {
+    let outputs: Uint8Array;
+    try {
+      outputs = new Uint8Array(
+        await this.#crypto.subtle.deriveBits(
+          { ...HKDF_ALGORITHM, hash: 'SHA-256', salt: this.#chainingKey, info: EMPTY },
+          psk,
+          NOISE_KEY_LENGTH * 3 * 8,
+        ),
+      );
+    } catch {
+      throw new NoiseError('the pre-shared key is not a usable HKDF key');
+    }
+    this.#chainingKey = outputs.slice(0, NOISE_KEY_LENGTH);
+    await this.mixHash(outputs.subarray(NOISE_KEY_LENGTH, NOISE_KEY_LENGTH * 2));
+    this.#cipher = new NoiseCipherState(outputs.slice(NOISE_KEY_LENGTH * 2));
+  }
+
   async encryptAndHash(plaintext: Uint8Array): Promise<Uint8Array> {
     const ciphertext = this.#cipher.encryptWithAd(this.#hash, plaintext);
     await this.mixHash(ciphertext);
@@ -540,14 +577,6 @@ export interface NoiseHandshakeOptions {
    * pinned vector can be replayed. Production callers never pass it.
    */
   readonly ephemerals?: NoiseEphemerals;
-  /**
-   * The suite an initiator sends in place of {@link NOISE_INITIATOR_SUITE},
-   * passed in production only by `createClientHandshake`, which
-   * `scripts/e2e-lint.mjs` holds. On a responder, a test hook: the one suite it
-   * accepts, any payload length included, in place of choosing by message 1's
-   * length.
-   */
-  readonly suite?: NoiseSuite;
 }
 
 /** Everything random one role's message draws, for {@link NoiseHandshakeOptions.ephemerals}. */
@@ -565,12 +594,32 @@ export interface NoiseEphemerals {
 /** The initiator additionally knows the responder's static public key (`rs`). */
 export interface NoiseInitiatorOptions extends NoiseHandshakeOptions {
   readonly remoteStaticPublicKey: Uint8Array;
+  /**
+   * The suite it sends in place of {@link NOISE_INITIATOR_SUITE}, passed in
+   * production only by `createClientHandshake`, which `scripts/e2e-lint.mjs`
+   * holds.
+   */
+  readonly suite?: NoiseSuite;
+  /**
+   * The pre-shared key, a nonextractable `deriveBits` HKDF key: given exactly
+   * when {@link suite} is {@link NOISE_IKHFS_PSK2_PROTOCOL_NAME}.
+   */
+  readonly psk?: CryptoKeyLike;
+}
+
+/**
+ * A responder is told every suite it accepts. Of several, message 1's length
+ * chooses, so no two may share one; a pre-shared-key suite takes its key at
+ * {@link NoiseHandshake.writeMessage}, once message 1 has named the initiator.
+ */
+export interface NoiseResponderOptions extends NoiseHandshakeOptions {
+  readonly suites: readonly NoiseSuite[];
 }
 
 type Role = 'initiator' | 'responder';
 
 /**
- * One IK or IKhfs handshake. Exactly two messages: the initiator writes then
+ * One IK, IKhfs, or IKhfs+psk2 handshake. Exactly two messages: the initiator writes then
  * reads, the responder reads then writes. Any failure is terminal — the object
  * refuses every later call rather than letting a caller retry on half-mixed
  * state.
@@ -579,8 +628,12 @@ export class NoiseHandshake {
   readonly #role: Role;
   readonly #crypto: WebCryptoLike;
   readonly #prologue: Uint8Array;
-  /** The suite, from the start for an initiator, from message 1 for a responder not told it. */
+  /** The suite, from the start for an initiator, from message 1 for a responder. */
   #suite: NoiseSuite | undefined;
+  /** What a responder accepts; an initiator's one suite. */
+  readonly #suites: readonly NoiseSuite[];
+  /** An initiator's pre-shared key, mixed at message 2. */
+  readonly #psk: CryptoKeyLike | undefined;
   /** Exists once {@link NoiseHandshake.#suite} does: the protocol name is its first input. */
   #symmetric: SymmetricState | undefined;
   readonly #static: NoiseKeyPair;
@@ -604,6 +657,8 @@ export class NoiseHandshake {
     crypto: WebCryptoLike,
     options: NoiseHandshakeOptions,
     remoteStatic: Uint8Array | undefined,
+    suites: readonly NoiseSuite[],
+    psk: CryptoKeyLike | undefined,
   ) {
     // In IK the initiator is exactly the side that knows `rs` before speaking,
     // so deriving the role makes a role/`rs` mismatch unrepresentable — and
@@ -617,6 +672,8 @@ export class NoiseHandshake {
     this.#ephemeral = options.ephemerals?.keyPair;
     this.#kemSeed = options.ephemerals?.kemSeed;
     this.#remoteStatic = remoteStatic;
+    this.#suites = suites;
+    this.#psk = psk;
   }
 
   /**
@@ -628,6 +685,8 @@ export class NoiseHandshake {
   static async start(
     options: NoiseHandshakeOptions,
     remoteStatic: Uint8Array | undefined,
+    suites: readonly NoiseSuite[],
+    psk?: CryptoKeyLike,
   ): Promise<NoiseHandshake> {
     const crypto = options.crypto ?? getWebCrypto();
     requireKey(options.staticKeyPair.publicKey, 'local static public key');
@@ -635,9 +694,17 @@ export class NoiseHandshake {
       requireKey(options.ephemerals.keyPair.publicKey, 'ephemeral public key');
     }
     if (remoteStatic !== undefined) requireKey(remoteStatic, 'remote static public key');
-    const handshake = new NoiseHandshake(crypto, options, remoteStatic);
-    const suite = options.suite ?? (remoteStatic === undefined ? undefined : NOISE_INITIATOR_SUITE);
-    if (suite !== undefined) await handshake.#begin(suite);
+    const lengths = new Set<number | undefined>(suites.map((suite) => OVERHEAD[suite]?.[1]));
+    if (suites.length === 0 || lengths.has(undefined) || lengths.size !== suites.length) {
+      throw new NoiseError('a responder accepts one or more suites, each its own message 1 length');
+    }
+    const handshake = new NoiseHandshake(crypto, options, remoteStatic, suites, psk);
+    if (remoteStatic !== undefined) {
+      if ((psk !== undefined) !== isPskSuite(suites[0])) {
+        throw new NoiseError('an initiator holds a pre-shared key exactly in the pre-shared-key suite');
+      }
+      await handshake.#begin(suites[0]);
+    }
     return handshake;
   }
 
@@ -669,14 +736,26 @@ export class NoiseHandshake {
     return this.#session;
   }
 
-  async writeMessage(payload: Uint8Array = EMPTY): Promise<Uint8Array> {
+  /** The suite: an initiator's from the start, a responder's once message 1 is read. */
+  get suite(): NoiseSuite | undefined {
+    return this.#suite;
+  }
+
+  /**
+   * Write this role's message. A responder in the pre-shared-key suite passes
+   * `psk` with message 2, and in any other suite never does.
+   */
+  async writeMessage(payload: Uint8Array = EMPTY, psk?: CryptoKeyLike): Promise<Uint8Array> {
     return await this.#step(async () => {
       if (this.#role === 'initiator') {
         if (this.#firstMessageDone) throw new NoiseError('the initiator writes only message 1');
         return await this.#writeMessage1(payload);
       }
       if (!this.#firstMessageDone) throw new NoiseError('the responder writes only message 2');
-      return await this.#writeMessage2(payload);
+      if ((psk !== undefined) !== isPskSuite(this.#suite!)) {
+        throw new NoiseError('a responder writes a pre-shared key exactly in the pre-shared-key suite');
+      }
+      return await this.#writeMessage2(payload, psk);
     });
   }
 
@@ -724,9 +803,18 @@ export class NoiseHandshake {
     }
   }
 
-  /** The hybrid suite's `e1` and `ekem1` tokens are the only difference between the two. */
+  /** The hybrid suites' `e1` and `ekem1` tokens. */
   get #hfs(): boolean {
-    return this.#suite === NOISE_IKHFS_PROTOCOL_NAME;
+    return this.#suite !== NOISE_IK_PROTOCOL_NAME;
+  }
+
+  /**
+   * `e`, mixed into the hash and, in a pre-shared-key suite, into the key too
+   * (section 9.2); `e1` is never so mixed (rationale).
+   */
+  async #mixEphemeral(publicKey: Uint8Array): Promise<void> {
+    await this.#symmetric!.mixHash(publicKey);
+    if (isPskSuite(this.#suite!)) await this.#symmetric!.mixKey(publicKey);
   }
 
   #overhead(message: 1 | 2): number {
@@ -744,7 +832,7 @@ export class NoiseHandshake {
     requireMaxMessageLength(this.#overhead(1) + payload.length);
     const symmetric = this.#symmetric!;
     const ephemeral = await this.#useEphemeral();
-    await symmetric.mixHash(ephemeral.publicKey);
+    await this.#mixEphemeral(ephemeral.publicKey);
     await symmetric.mixKey(await this.#dh(ephemeral.privateKey, this.#remoteStatic!));
     const parts = [ephemeral.publicKey];
     if (this.#hfs) {
@@ -761,12 +849,12 @@ export class NoiseHandshake {
 
   /** `-> e, es, [e1,] s, ss` */
   async #readMessage1(message: Uint8Array): Promise<Uint8Array> {
-    if (this.#suite === undefined) await this.#begin(suiteOfMessage1(message.length));
+    await this.#begin(suiteOfMessage1(this.#suites, message.length));
     this.#requireReadLength(message.length, 1);
     const symmetric = this.#symmetric!;
     const remoteEphemeral = copyKey(message, 0);
     this.#remoteEphemeral = remoteEphemeral;
-    await symmetric.mixHash(remoteEphemeral);
+    await this.#mixEphemeral(remoteEphemeral);
     await symmetric.mixKey(await this.#dh(this.#static.privateKey, remoteEphemeral));
     let offset = NOISE_KEY_LENGTH;
     if (this.#hfs) {
@@ -786,12 +874,12 @@ export class NoiseHandshake {
     return payload;
   }
 
-  /** `<- e, ee, [ekem1,] se` */
-  async #writeMessage2(payload: Uint8Array): Promise<Uint8Array> {
+  /** `<- e, ee, [ekem1,] se, [psk]` */
+  async #writeMessage2(payload: Uint8Array, psk: CryptoKeyLike | undefined): Promise<Uint8Array> {
     requireMaxMessageLength(this.#overhead(2) + payload.length);
     const symmetric = this.#symmetric!;
     const ephemeral = await this.#useEphemeral();
-    await symmetric.mixHash(ephemeral.publicKey);
+    await this.#mixEphemeral(ephemeral.publicKey);
     await symmetric.mixKey(await this.#dh(ephemeral.privateKey, this.#remoteEphemeral!));
     const parts = [ephemeral.publicKey];
     if (this.#hfs) {
@@ -800,17 +888,18 @@ export class NoiseHandshake {
       await symmetric.mixKey(sharedSecret);
     }
     await symmetric.mixKey(await this.#dh(ephemeral.privateKey, this.#remoteStatic!));
+    if (psk !== undefined) await symmetric.mixKeyAndHash(psk);
     parts.push(await symmetric.encryptAndHash(payload));
     this.#session = await this.#split();
     return concatBytes(...parts);
   }
 
-  /** `<- e, ee, [ekem1,] se` */
+  /** `<- e, ee, [ekem1,] se, [psk]` */
   async #readMessage2(message: Uint8Array): Promise<Uint8Array> {
     this.#requireReadLength(message.length, 2);
     const symmetric = this.#symmetric!;
     const remoteEphemeral = copyKey(message, 0);
-    await symmetric.mixHash(remoteEphemeral);
+    await this.#mixEphemeral(remoteEphemeral);
     await symmetric.mixKey(await this.#dh(this.#ephemeral!.privateKey, remoteEphemeral));
     let offset = NOISE_KEY_LENGTH;
     if (this.#hfs) {
@@ -822,6 +911,7 @@ export class NoiseHandshake {
       await symmetric.mixKey(sharedSecret);
     }
     await symmetric.mixKey(await this.#dh(this.#static.privateKey, remoteEphemeral));
+    if (this.#psk !== undefined) await symmetric.mixKeyAndHash(this.#psk);
     const payload = await symmetric.decryptAndHash(message.subarray(offset));
     this.#session = await this.#split();
     return payload;
@@ -887,6 +977,10 @@ export async function x25519Agree(
   return shared;
 }
 
+function isPskSuite(name: NoiseSuite): boolean {
+  return name === NOISE_IKHFS_PSK2_PROTOCOL_NAME;
+}
+
 function requireKey(key: Uint8Array, what: string): void {
   if (key.length !== NOISE_KEY_LENGTH) throw new NoiseError(`${what} must be 32 bytes`);
 }
@@ -915,12 +1009,17 @@ export async function createNoiseInitiator(
   // Length-checked before the copy: `copyKey` truncates, so validating the
   // copy would silently accept an over-long key as its first 32 bytes.
   requireKey(options.remoteStaticPublicKey, 'remote static public key');
-  return await NoiseHandshake.start(options, copyKey(options.remoteStaticPublicKey, 0));
+  return await NoiseHandshake.start(
+    options,
+    copyKey(options.remoteStaticPublicKey, 0),
+    [options.suite ?? NOISE_INITIATOR_SUITE],
+    options.psk,
+  );
 }
 
-/** Start a responder: it learns the suite and `rs` from message 1 and writes message 2. */
+/** Start a responder: it learns the suite, of `suites`, and `rs` from message 1 and writes message 2. */
 export async function createNoiseResponder(
-  options: NoiseHandshakeOptions,
+  options: NoiseResponderOptions,
 ): Promise<NoiseHandshake> {
-  return await NoiseHandshake.start(options, undefined);
+  return await NoiseHandshake.start(options, undefined, options.suites);
 }
