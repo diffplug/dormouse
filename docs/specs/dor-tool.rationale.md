@@ -102,7 +102,7 @@ Customizable viewers are the point of `dor open`, so previews trade speed for fl
 
 Measured in the innerdogfood harness (Chromium, macOS, 2026-09-28), a built-in viewer retarget took 255–285 ms from issuing the click to the new document's `load`, about 100 ms of it the automation round trip. That left retarget without restart, the remaining speed item, unbuilt.
 
-Most slot occupants are viewers scrolled with the keyboard (`less`, `glow`), so pinning on keyboard input would pin nearly every preview. Editors report `OSC 367 state`; one that does not loses unsaved work on the next selection.
+Most slot occupants are viewers scrolled with the keyboard (`less`, `glow`), so pinning on keyboard input would pin nearly every preview. Editors report `state`; one that does not loses unsaved work on the next selection.
 
 Splitting the pinned pane keeps a double-clicked file visible, the intent of the gesture. Minimizing it to a Door, the closer analogue of a VS Code tab left behind the preview, was rejected for that reason. Without latest-wins supersession, the Tool launch queue would run one restart per click in order.
 
@@ -134,27 +134,29 @@ An accepted takeover has already answered the CLI and promised its placement. Sw
 
 A Tool may take over a PowerShell Session even while the selected default is Bash, and the selected default may change before restart. Its already-quoted command string cannot safely move between those shells. Retaining resolved argv preserves literal filenames and lets cold restore quote for its actual shell without retaining an obsolete shell executable.
 
-The launch record is its own field because no existing one equals it in every case. A preview retarget and a document navigation keep the leaf's `cwd`, so the slot's directory stays its first launch's; a cold restore from pane rows takes `cwd` from the PTY probe or, failing that, the shell's OSC 7 report, which the Tool controls; and an OSC 367 `open` or a terminal link sends the shell-reported directory as its `cwd`. Those opens name a file the page or the output chose, so their argv and target are withheld from the improve prompt too.
+The launch record is its own field because no existing one equals it in every case. A preview retarget and a document navigation keep the leaf's `cwd`, so the slot's directory stays its first launch's; a cold restore from pane rows takes `cwd` from the PTY probe or, failing that, the shell's OSC 7 report, which the Tool controls; and a Tool's `open` or a terminal link sends the shell-reported directory as its `cwd`. Those opens name a file the page or the output chose, so their argv and target are withheld from the improve prompt too.
 
 A derived URL or browser daemon binding belongs to one execution. Reusing it after cold restore can connect a Tool to another process that obtained the old port. The saved command and declaration metadata are sufficient to start again and discover the new endpoint.
 
 A Workspace transfer carries the live browser binding separately from its durable record. The arrival record can reach disk while the windows coordinate, whereas the content channel stays in memory; reusing the saved-record projection alone would reopen a Tool browser and lose its current page state. Pending approvals and unfinished browser startup still own asynchronous work in the source window, so the move waits for the user to resolve the approval or retry after startup.
 
-## OSC 367
+## Tool channel
+
+Tool messages left the terminal stream (decided 2026-12, replacing OSC 367 and its launch latch). Bytes in a Tool's terminal are anyone's: a file the Tool echoes, a child's output, a program the user runs later in the same shell. The latch tied `open`, save offers, and `dehydrate` to the host's own launch, and anything printed inside that run still counted; `state` was never gated, so a printed clean report let a Tool holding edits close without asking, and raw replay rebuilt every report. A message on the control socket comes only from a process holding the host's token, which output cannot hold.
+
+The token is the `dor` control socket's, so a process in one Session can name another; that grants nothing it lacked, since the same token drives every pane through `dor send` (`docs/specs/security.md` → "What is not defended"). The `run` closes the gap the socket opens inside one Session: a background process an earlier command left behind holds the token too, and binding the first `run` heard while a command runs, then refusing every run an earlier command bound, keeps it from speaking for the next Tool. Alternatives considered on 2026-12-05:
+
+- A per-launch nonce typed into the shell: a takeover types into a shell already running, which has no PowerShell spelling for a `VAR=value` prefix, and it lands in history.
+- The PTY's foreground process: node-pty exposes neither the foreground process group nor its pid ([Reaping](#reaping)), and Windows has no equivalent.
+- Judging in the renderer: a webview reload rebuilds its state from replay, and hosts sent a parse's Tool events before its semantic events. The PTY owner sees every boundary in stream order and outlives the webview.
+
+A message before its command's start waits because ConPTY can deliver the shell's start after a fast Tool's first message reaches the socket. The run just ended keeps its `dehydrate` until the next start because the exit's `dehydrate` can trail the prompt; a Tool awaits the answer before exiting so the stop window still closes on the prompt.
 
 Every wire limit counts UTF-8 bytes because a host written in Rust or Go measures bytes or code points, never JavaScript's UTF-16 units, and would disagree with a JavaScript host on any text outside ASCII (decided 2026-12).
 
-`trusted` is separate from `place` because whether to ask depends on where the path came from, not where it opens (decided 2026-12). A folder view's click names a file the user chose and saw by name; a Markdown link names whatever the document's author wrote, under any link text, `..` included. The host has no way to tell the two apart, so the Tool says which, and a Tool that lies gains nothing it lacked: its own code already runs as the user, and its page can show any content it likes. The claim travels as bytes on the Tool's terminal, though, where anything the Tool prints (a file it echoes, a child's output) can carry it, so since 2026-12 it stands only for a file inside the folder the Tool shows, the one place a page lists files to pick from. A proof from the page itself would need the Tool protocol to carry one.
+`trusted` is separate from `place` because whether to ask depends on where the path came from, not where it opens (decided 2026-12). A folder view's click names a file the user chose and saw by name; a Markdown link names whatever the document's author wrote, under any link text, `..` included. The host has no way to tell the two apart, so the Tool says which, and a Tool that lies gains nothing it lacked: its own code already runs as the user, and its page can show any content it likes. Any process holding the token can still send the mark, so it stands only for a file inside the folder the Tool shows, the one place a page lists files to pick from.
 
-JSON escaping can double the source length of a valid path, so a field within its own bound can still exceed the serialized payload cap of the host. C1 OSC and ST are literal JSON characters, unlike escaped C0 controls; allowing them in a serve path inserts terminal framing into the emitted sequence.
-
-The `open` gate keys on the host's own launch (2026-10, after a security audit). It first compared the command line the shell reported (`OSC 633;E`) with the Tool's command, but that line is terminal output, the attacker's own channel. A latch only the host's write arms admits nothing output alone can claim. Alternatives considered on 2026-10-07:
-
-- A per-launch nonce in the Tool's environment, echoed in the `open` payload (the shell's own boundaries are signed since 2026-12, `docs/specs/terminal-state.md` -> "Signed boundaries", with a nonce kept out of what commands inherit): spawn environment reaches every later command in that shell, a takeover types into a shell already running, which has no PowerShell spelling for a `VAR=value` prefix, and every Tool would have to send it.
-- The PTY's foreground process: node-pty exposes neither the foreground process group nor its pid ([Reaping](#reaping)), and Windows has no equivalent.
-- Keeping the latch in the renderer's terminal state: hosts send a parse's Tool events before its semantic events, so a renderer gate sees state from before the chunk the `open` arrived in, and a webview reload rebuilds that state from replay without the launch. The PTY owner sees every boundary in stream order and outlives the webview.
-
-The reported line is still compared, as a narrowing: without it, a launch the shell swallowed would stay armed until whatever start came next, a command the user typed included. The latch fails closed: a Tool that prints a second shell-integration start (a nested integrated shell) or a prompt sequence ends its own run's opens until its next launch. One window stays: output written between the host's write and the shell's report of that start, which only a process already writing to that terminal can produce, can take the start until the shell's own report ends it.
+JSON escaping can double the source length of a valid path, so a field within its own bound can still exceed the serialized payload cap of the host.
 
 A Tool reads the parameter from its first page request alone because no host can promise one load: a second host may keep the parameter in the URL it remembers, and even this one loads twice where React mounts a view twice. The built-ins move the state into their server's memory on that request, so whichever load survives reads it from the server. Whoever makes that request writes the parameter, so the Tool treats it as input, never as its own word.
 
@@ -171,9 +173,9 @@ The request goes to the loopback address the Tool's own listener holds, from the
 
 Windows and a NAT-mode WSL distro can have different listeners at the same loopback address and port. A WSL scan alone cannot identify the recipient of a Windows POST.
 
-The host goes by a Tool's last dirty report and never asks the Tool before acting on it. An edit followed at once by another selection or Back can reach the Tool as an interrupt before its `state` OSC reaches the host, a window the retired iframe save channel closed inside an iframe. Measured in the dev harness on macOS, 2026-11: the OSC report trailed the retired channel's message by 4–6 ms, while asking the Tool's server first cost about 70 ms of `ps` + `lsof` per action, uncached (about 600 ms on Windows), on every close and preview switch. A 70 ms tax on each action does not pay for closing a 5 ms window, and the ask would have been a `serve` field to keep.
+The host goes by a Tool's last dirty report and never asks the Tool before acting on it. An edit followed at once by another selection or Back can reach the Tool as an interrupt before its `state` reaches the host, a window the retired iframe save channel closed inside an iframe. Measured in the dev harness on macOS, 2026-11: the report, then OSC 367, trailed the retired channel's message by 4–6 ms, while asking the Tool's server first cost about 70 ms of `ps` + `lsof` per action, uncached (about 600 ms on Windows), on every close and preview switch. A 70 ms tax on each action does not pay for closing a 5 ms window, and the ask would have been a `serve` field to keep.
 
-The reply's `dirty` is recorded at once because the Tool's `OSC 367 state` report travels the PTY stream, which can arrive after the HTTP reply; the "no newer edits" check would then read the stale `true` and refuse a save that succeeded. The streams can also arrive in reverse order. A further dirty report can describe an edit made after the write, even when it repeats the previous dirty bit.
+The reply's `dirty` is recorded at once because the Tool's `state` travels its own channel, which can arrive after the HTTP reply; the "no newer edits" check would then read the stale `true` and refuse a save that succeeded. The streams can also arrive in reverse order. A further dirty report can describe an edit made after the write, even when it repeats the previous dirty bit.
 
 ## Run end
 

@@ -629,6 +629,11 @@ describe('the webview’s half of the parse', () => {
     expect(onExit).toHaveBeenCalledWith('pty-9', 3);
   });
 
+  it('refuses a Tool message naming no live PTY at once, opening no stream for it', async () => {
+    expect(await bridge.toolMessage('pty-gone', { v: 1, run: 'r', verb: 'state', dirty: true })).toEqual({ ok: false, error: 'no such terminal' });
+    expect(emitted('terminal:toolEvents')).toEqual([]);
+  });
+
   it('forwards each command start as a run start, ahead of that run\'s messages, and nothing printed', async () => {
     bridge.onPtyEvent('data', { id: 'pty-1', data: '\x1b]367;state;{"v":1,"dirty":true}\x07\x1b]633;C\x07' });
     await bridge.toolMessage('pty-1', { v: 1, run: 'r', verb: 'state', dirty: false });

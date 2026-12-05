@@ -89,7 +89,7 @@ Source of truth: `createToolHost` in `lib/src/host/tool-host.ts`; `resolveToolAp
 
 URL selection follows `docs/specs/dor-cli.md` → Browser Open Target Resolution.
 
-A Tool frames a port owned by its Session's process tree while its designated command runs; audit: `docs/specs/security-local.md` → Dor Tool configuration. OSC announcements select among discovered ports. **Must recheck Tool designation and command run after asynchronous discovery and browser startup.**
+A Tool frames a port owned by its Session's process tree while its designated command runs; audit: `docs/specs/security-local.md` → Dor Tool configuration. A `serve` selects among discovered ports. **Must recheck Tool designation and command run after asynchronous discovery and browser startup.**
 
 | Policy | Selection |
 | --- | --- |
@@ -103,11 +103,11 @@ A Tool frames a port owned by its Session's process tree while its designated co
 - **Must let a changed announced port or path override a committed conflict or browser**, but only after a matching scan; an unchanged announcement never undoes URL-bar navigation (rationale).
 - **Must stop ordinary port scans once a browser or conflict is committed**, so an unannounced port appearing after settle is not detected.
 - **Must display the browser destination at once and leave the launch to the Surface's controller** (`docs/specs/dor-browser.md` → Browser Connection), in the session the Tool has or else its own `tool.<leafId>`, falling back to the embed.
-- **Must hand a run's held state ([Reaping](#reaping), [Document navigation](#document-navigation)) to its first page load alone**, as the `rehydrate` parameter ([OSC 367](#osc-367)) the renderer opens once, remembering only bare URLs. **Must drop a state past `REHYDRATE_PARAM_LIMIT`, keeping the fragment, and drop all once its run ends or is replaced unserved** (rationale).
+- **Must hand a run's held state ([Reaping](#reaping), [Document navigation](#document-navigation)) to its first page load alone**, as the `rehydrate` parameter ([Tool channel](#tool-channel)) the renderer opens once, remembering only bare URLs. **Must drop a state past `REHYDRATE_PARAM_LIMIT`, keeping the fragment, and drop all once its run ends or is replaced unserved** (rationale).
 
 Reserved: **Must derive a Tool's URL again on cold restore**, compatible with future `prespawn_port` and `DORMOUSE_TOOL_PORT` in scope **dor-tools**; [Persistence and hosts](#persistence-and-hosts) owns the saved projection.
 
-Source of truth: `useToolServing` in `lib/src/components/wall/use-tool-serving.ts`; `toolFirstLoadUrl` in `lib/src/components/wall/browser-surface.ts`; `rehydrateUrl` in `dor-tools/api/src/osc.ts`.
+Source of truth: `useToolServing` in `lib/src/components/wall/use-tool-serving.ts`; `toolFirstLoadUrl` in `lib/src/components/wall/browser-surface.ts`; `rehydrateUrl` in `dor-tools/api/src/protocol.ts`.
 
 ## Lifecycle
 
@@ -131,7 +131,7 @@ Source of truth: `ToolPanel` in `lib/src/components/wall/ToolPanel.tsx`.
 
 A Tool is designated for one run of its command, not for the life of its Surface.
 
-**Must turn a Tool whose designated run ended into a plain terminal in place**: the user's Ctrl+C or quit, a crash, a failed boot, a suspend (the shell's prompt is the only signal; a resumed run is an ordinary terminal's, its announcements inert as [OSC 367](#osc-367) has them). Keep the Session id, Surface id, scrollback, and a user rename; retire the browser, announcements, and unsaved state ([Serving](#serving)); drop a preview mark. Only a finished run ends it: the designated command's, including one that starts and finishes in one output chunk, or any command once a host replacement has lapsed; booting, pending approval, and a takeover waiting for its prompt have ended nothing. It then persists as a terminal, keyed reuse never matches it, and Terminal Context gives it an aux terminal (`docs/specs/terminal-context.md` → Tool context). (rationale)
+**Must turn a Tool whose designated run ended into a plain terminal in place**: the user's Ctrl+C or quit, a crash, a failed boot, a suspend (the shell's prompt is the only signal; a resumed run is an ordinary terminal's, its messages refused as [Tool channel](#tool-channel) has them). Keep the Session id, Surface id, scrollback, and a user rename; retire the browser, announcements, and unsaved state ([Serving](#serving)); drop a preview mark. Only a finished run ends it: the designated command's, including one that starts and finishes in one output chunk, or any command once a host replacement has lapsed; booting, pending approval, and a takeover waiting for its prompt have ended nothing. It then persists as a terminal, keyed reuse never matches it, and Terminal Context gives it an aux terminal (`docs/specs/terminal-context.md` → Tool context). (rationale)
 
 **Must keep the designation while the host replaces a run**: an in-place restart (idle keyed match, `dor ensure --restart`, approval match), a preview retarget with its kept or restored retypes ([Preview slot](#preview-slot)), and a reap's stop until rehydrate ([Reaping](#reaping)). One host hold both exempts the end here and silences its command-exit alert (`docs/specs/alert.md` → Command-exit Track). A replacement the host gives up on ends the run; so does a rehydrate's failed run (Error tier).
 
@@ -143,7 +143,7 @@ Source of truth: `useToolRunEnd` in `lib/src/components/wall/use-tool-run-end.ts
 
 A reap stops an idle Tool's Session, shell included; rehydrate starts it again in the same Surface, which keeps its leaf, Tool metadata, scrollback, rename, and alert, and reads as an exited Session meanwhile.
 
-**Must reap only a Tool whose running designated command declared itself safe to stop** with `dehydrate: true` in the run's latest `serve` ([OSC 367](#osc-367)): its args alone restart it, and a state only adds fidelity. Clean or unreported state never qualifies (rationale). **Never reap a Tool** that reports unsaved changes, is a marked preview slot or popped out, awaits approval or document navigation, has an aux terminal, is a pending kill (`docs/specs/reopen.md`), or belongs to a closing or transferring Workspace (rationale). **Never reap a Tool that took over its caller's shell** ([Take-over](#take-over)); a cold-restored one has its own shell (rationale).
+**Must reap only a Tool whose running designated command declared itself safe to stop** with `dehydrate: true` in the run's latest `serve` ([Tool channel](#tool-channel)): its args alone restart it, and a state only adds fidelity. Clean or unreported state never qualifies (rationale). **Never reap a Tool** that reports unsaved changes, is a marked preview slot or popped out, awaits approval or document navigation, has an aux terminal, is a pending kill (`docs/specs/reopen.md`), or belongs to a closing or transferring Workspace (rationale). **Never reap a Tool that took over its caller's shell** ([Take-over](#take-over)); a cold-restored one has its own shell (rationale).
 
 **Must reap only after 30 minutes continuously out of sight and without PTY output** — Doored, in an inactive Workspace, or in a hidden webview (rationale): never on the minimize or switch itself, and never for memory pressure. The stop:
 
@@ -185,14 +185,14 @@ Source of truth: `toolSemanticName` in `lib/src/components/wall/tool-name.ts`.
 
 ```mermaid
 flowchart TD
-  R[surface.tool] --> O{OSC open, not from a running Tool?}
+  R[surface.tool] --> O{Tool open, not from a Tool?}
   O -- yes --> X[refuse]
   O -- no --> L{named Tool or dor open?}
   L -- no --> PS
   L -- yes --> LK{host lookup}
   LK -- untrusted --> PE[pending pane: pending]
   LK -- failed --> X
-  LK -- failed, OSC preview --> EV[error viewer] --> PS
+  LK -- failed, Tool preview --> EV[error viewer] --> PS
   LK -- ok --> PS{slot answers?}
   PS -- yes --> S[slot's answer]
   PS -- no --> K{keyed match?}
@@ -262,7 +262,7 @@ Source of truth: `runToolPicker` in `dor/src/commands/tool-picker.ts`; `toolComm
 - **Must resolve a Tool's document-link request through ordinary open dispatch and trust checks**, relative to the current canonical document's directory, else the Session's local CWD, else the target's. Ordinary reuse focuses an existing match, changing neither Surface's history.
 - **Must keep Back/Forward history on the navigating Surface**, covering every file/folder handler, including user Tools. Traversal reopens the recorded canonical target with its selected handler, scope included (a project Tool by name, under its grant), and lookup directory in that Surface even when another Surface shows the target; a new in-place visit after Back drops the forward branch. Pin a preview on a committed in-place file visit.
 - **Must obtain Save / Discard / Cancel before replacing a dirty document**, using [Closing unsaved Tools](#closing-unsaved-tools). A request for the document already shown, or reuse of another Surface, leaves the draft alone. Never cache drafts or undo state in history.
-- **Must ask in the external-link dialog before a document link opens a page that runs its own script**, Back/Forward included, unless its `open` is `trusted` ([OSC 367](#osc-367); `docs/specs/security-local.md` -> "Terminal output"); a cancel is a navigation failure, and the document already shown never asks.
+- **Must ask in the external-link dialog before a document link opens a page that runs its own script**, Back/Forward included, unless its `open` is `trusted` ([Tool channel](#tool-channel); `docs/specs/security-local.md` -> "Terminal output"); a cancel is a navigation failure, and the document already shown never asks.
 - **Must validate the destination before interrupting the current Tool**, and keep the current location/history on lookup failure or cancelled consent. A cmd or PowerShell source opens a destination with no Windows-portable form as an ordinary `dor open`. Refuse overlapping navigation from one Surface and stale requests whose source run changed. When the interrupt or the new run fails, keep or restore the source's run, never typing over user input. Report navigation failures on the source.
 - **Must retain history through minimize, renderer changes, and live Workspace transfer, but never in durable saves**. Only the current document restarts after cold restore. Ending designation, Break, or closing discards history. Refuse Workspace transfer during navigation.
 - **Must dehydrate the run an in-place navigation leaves**, when it declared `dehydrate: true`: keep the last `dehydrate` it emits from the navigation's Ctrl+C until its prompt, or a moment past the prompt while none has come, on the history entry it leaves, in renderer memory alone. A run that declared nothing is not waited for.
@@ -272,7 +272,7 @@ Source of truth: `surface.tool` in `lib/src/components/wall/use-dor-control.ts`;
 
 ## Preview slot
 
-**Must keep at most one preview slot per Workspace**: a Tool Surface whose params carry `toolPreview`, marked in its Pane header and Door (`docs/specs/layout.md` → Pane header) and tagged `[preview]` by `dor list`. Creating a slot pins every other marked Surface, a closing one included, so a refused close never leaves two. **Must resolve a preview through the user's ordered `open` list**, as `dor open` does, never through a faster built-in-only renderer (rationale). A Tool browsing files selects with `dor open --preview <file>` and activates with `dor open <file>`, or sends either as an OSC 367 `open` ([OSC 367](#osc-367)). Same Tool means same scope, name and run; a run a superseded retarget interrupted is not running.
+**Must keep at most one preview slot per Workspace**: a Tool Surface whose params carry `toolPreview`, marked in its Pane header and Door (`docs/specs/layout.md` → Pane header) and tagged `[preview]` by `dor list`. Creating a slot pins every other marked Surface, a closing one included, so a refused close never leaves two. **Must resolve a preview through the user's ordered `open` list**, as `dor open` does, never through a faster built-in-only renderer (rationale). A Tool browsing files selects with `dor open --preview <file>` and activates with `dor open <file>`, or sends either as an `open` ([Tool channel](#tool-channel)). Same Tool means same scope, name and run; a run a superseded retarget interrupted is not running.
 
 ```mermaid
 flowchart TD
@@ -334,7 +334,7 @@ Source of truth: `activateTerminalLink` in `lib/src/lib/terminal-link-activation
 
 | Condition | Required state |
 | --- | --- |
-| Verb | `dor tool` or `dor open` (or its alias `dor o`) run in the caller; never an open a terminal link, an OSC 367 `open`, or a page asked for |
+| Verb | `dor tool` or `dor open` (or its alias `dor o`) run in the caller; never an open a terminal link, a Tool's `open`, or a page asked for |
 | Caller | Visible pane of the active Workspace; integrated plain terminal (not an existing Tool); not closing or dying |
 | Command line | OSC 633 reports the invocation alone; compound shell syntax rejects takeover |
 | Directory | Resolved Tool CWD equals the caller's reported CWD |
@@ -368,20 +368,32 @@ sequenceDiagram
 
 Source of truth: `toolTakesOverCaller` in `lib/src/components/wall/tool-takeover.ts`; `runToolInCallerPane` in `lib/src/components/wall/use-dor-control.ts`.
 
-## OSC 367
+## Tool channel
 
-**Must consume OSC 367 at the PTY owner's parser**, including malformed and unknown verbs, and emit no reply. The verbs are `serve`, `state`, `open`, and `dehydrate`, registered in `docs/specs/terminal-escapes.md`.
+A Tool sends its host four messages, `serve`, `state`, `open`, and `dehydrate`, over the channel `dor-tools/PROTOCOL.md` → "The channel" specifies; terminal output carries none of them. Dormouse serves the channel on its `dor` control socket and token (`docs/specs/dor-cli.md` → Bundling And PATH), as the method `tool.message`.
 
-- **Must sanitize and bound the payload before retaining it**, counting every wire limit in UTF-8 bytes (rationale). The `parseTool*` functions own the field shapes and limits.
-- **Must make each encoder throw on what its parser drops**, JSON escaping included (rationale).
-- **Must reject a payload of any verb without `"v": 1`**, and **extend version 1 only by optional fields and verbs**, which a host not knowing them ignores; a message a version-1 host would misread takes `"v": 2`, and a Tool sends its version-1 form first.
-- **Must take a `dehydrate` payload only from live output during its Session's stop** ([Reaping](#reaping)) or a navigation's interrupt ([Document navigation](#document-navigation)), keeping its `state` alone, `{"v":1}` (none) ending the wait. The `rehydrate` parameter ([Serving](#serving)) is unpadded base64url of UTF-8 JSON, `{"v":1}` plus `"state"` when held and an `open`'s `"fragment"`, at most 4,096 characters (3,072 bytes of JSON). **A Tool must read it from its page's first request alone, anything else being nothing held** (rationale).
-- **Must treat an optional serve `path` or `save` as a path/query on the discovered port, never as another authority.** Accept at most 2,048 bytes starting with one `/`, with no backslash, ASCII whitespace, C0/C1 control, DEL, or `rehydrate` query parameter; an invalid one is ignored while the rest of the announcement stands. Live binding memory includes the path; durable saves omit both.
-- **Must forward parsed announcements, state reports, admitted open requests, and command-start resets in stream order to the owning renderer.** A start clears the previous command's announcement and unsaved state; later reports in that chunk survive.
-- **Must reconstruct announcements, state, and resets from raw replay without emitting replies or acting on an `open`**, clearing every replayed `serve`'s `dehydrate`, and preserving transferred announcements when since-mark replay has no command start. Ordinary terminals' announcements stay inert.
+- **Must answer a Tool message at its Session's PTY owner**, never forwarding it to a webview, and **never act on a Tool message found in PTY output or replay**: OSC 367 is consumed by no parser.
+- **Must sanitize and bound the message before retaining it**, counting every wire limit in UTF-8 bytes (rationale). `parseToolMessage` owns the field shapes and limits.
+- **Must make each builder throw on what the parser drops**, JSON escaping included (rationale).
+- **Must reject a message without `"v": 1`**, and **extend version 1 only by optional fields and verbs**, which a host not knowing them refuses; a message a version-1 host would misread takes `"v": 2`, and a Tool sends its version-1 form first.
+
+**Must act on a message only for its Session's running command**, judged by the PTY owner against command boundaries from its own parse, in stream order (rationale):
+
+| Message's `run` | Command running | Answer |
+| --- | --- | --- |
+| None bound yet this run | Yes | Binds the run, then acts |
+| The bound run | Yes | Acts |
+| The bound run, `dehydrate` | No, until the next start | Acts |
+| Another, or one an earlier run bound | Any | Refuses |
+| Unbound | No | Waits up to `TOOL_RUN_START_WAIT_MS` for the next start, then is judged; past it, refuses |
+
+- **Must forward each command start to the owning renderer ahead of every message judged after it.** A start clears the previous run's announcement, unsaved state, and save offer; reports after it belong to the new run.
+- **Must hand a replay the bound run's last `serve` and `state`, held by the PTY owner**, and nothing else: a replay records them, never acts on an `open`, and ordinary terminals' announcements stay inert.
+- **Must take a `dehydrate` only during its Session's stop** ([Reaping](#reaping)) or a navigation's interrupt ([Document navigation](#document-navigation)), keeping its `state` alone, `{"v":1}` (none) ending the wait. **A Tool must await the host's answer to its `dehydrate` before it exits.** The `rehydrate` parameter ([Serving](#serving)) is unpadded base64url of UTF-8 JSON, `{"v":1}` plus `"state"` when held and an `open`'s `"fragment"`, at most 4,096 characters (3,072 bytes of JSON). **A Tool must read it from its page's first request alone, anything else being nothing held** (rationale).
+- **Must treat an optional serve `path` or `save` as a path/query on the discovered port, never as another authority.** Accept at most 2,048 bytes starting with one `/`, with no backslash, ASCII whitespace, C0/C1 control, DEL, or `rehydrate` query parameter. Live binding memory includes the path; durable saves omit both.
 - **Must let each `serve` replace the run's last one whole**: a field it leaves out returns to its default, but a left-out `key` stays, and one carrying only `dehydrate` announces, selecting no port. **Never move the page shown for a `serve` without `port`**; it moves only for a different `port` or `path`. `dehydrate` governs only [Reaping](#reaping), never cold restore.
 - Reserved: **Must retain `name` as an inert parsed field**, serving the announced-name item under [Future](#future).
-- **Must act on `open` only from live output of a Tool Session's launched run**: an absolute path free of controls, unanswered. **Must refuse an `open` whose `place` is not `preview`, `self`, or `new` (absent: `new`), or whose `trusted` is not a boolean (absent: false)**; `fragment` rides any `place`. `trusted` claims, unverifiably, that the user picked this exact file in the Tool's page (rationale). **Must honour `trusted` only for a target inside the folder the sending Tool shows**; any other reads as `trusted: false`.
+- **Must act on `open` only from a Tool Session**: an absolute path free of controls. **Must refuse an `open` whose `place` is not `preview`, `self`, or `new` (absent: `new`), or whose `trusted` is not a boolean (absent: false)**; `fragment` rides any `place`. `trusted` claims, unverifiably, that the user picked this exact file in the Tool's page (rationale). **Must honour `trusted` only for a target inside the folder the sending Tool shows**; any other reads as `trusted: false`.
 
 | `place` | `trusted` | Opens |
 | --- | --- | --- |
@@ -392,14 +404,13 @@ Source of truth: `toolTakesOverCaller` in `lib/src/components/wall/tool-takeover
 | `self` | either | The host interrupts the sending Tool and puts the target in its pane ([Document navigation](#document-navigation)); from a Tool showing no document, another Surface |
 
 - **Must hold an `open`'s `fragment` for the run it starts** ([Serving](#serving)), never in a Surface it only reveals.
-- **Must drop every `open` and `save` offer, and clear `dehydrate` on every `serve`, at the PTY owner's parse outside the launched run**: from the first command start after a write the host marked `launch`, if the shell reports that write's line, to the next start, finish, or prompt. Any start ends the launch. Output never begins a run; a reported line only narrows, never vouches (rationale). **Must mark `launch` only command lines the host types to run**, never user input, `dor send`, or a remote Client's write.
-- **Never give an OSC 367 verb a role an existing title or progress protocol holds.**
+- **Never give a Tool message a role an existing title or progress protocol holds.**
 
-Source of truth: `dor-tools/api/src/osc.ts`; `TerminalProtocolParser` in `lib/src/lib/terminal-protocol.ts`; `ToolLaunchLatch` in `lib/src/lib/tool-launch-latch.ts`; `applyLiveToolEvents` in `lib/src/lib/tool-events.ts`.
+Source of truth: `dor-tools/api/src/protocol.ts`; `ToolRunGate` in `lib/src/lib/tool-run-gate.ts`; `createOwnerPtyStream` in `lib/src/host/owner-pty.ts`; `applyLiveToolEvents` in `lib/src/lib/tool-events.ts`.
 
 ## Unsaved changes
 
-**Must accept a Tool's `OSC 367;state;{"v":1,"dirty":true}` report as unsaved state**, with `false` reporting clean. Malformed, oversized, and unknown-version reports leave the last state unchanged. State reports never change serving hints, Tool identity, or designation; ordinary terminal reports have no dirty UI.
+**Must accept a Tool's `state` message with `"dirty": true` as unsaved state** ([Tool channel](#tool-channel)), with `false` reporting clean. A refused message leaves the last state unchanged. State reports never change serving hints, Tool identity, or designation; ordinary terminal reports have no dirty UI.
 
 **Must distinguish unreported state from clean.** Start unknown, update immediately on valid reports, and return to unknown on command start, explicit restart, or Session disposal. Command completion is not a save: its last report stays until reset. Serve announcements never clear unsaved state.
 
@@ -407,11 +418,11 @@ Source of truth: `dor-tools/api/src/osc.ts`; `TerminalProtocolParser` in `lib/sr
 
 **Never treat a dirty-state report as a save acknowledgement or permission to reap.**
 
-Source of truth: `parseToolState` and `stateSequence` in `dor-tools/api/src/osc.ts`; `recordToolDirty` in `lib/src/lib/tool-dirty-store.ts`.
+Source of truth: `parseToolMessage` and `stateMessage` in `dor-tools/api/src/protocol.ts`; `recordToolDirty` in `lib/src/lib/tool-dirty-store.ts`.
 
 ### Closing unsaved Tools
 
-Save sends the host save request (`PlatformAdapter.saveTool`) when the launched run announces `save` and `port` ([OSC 367](#osc-367)) and the host can send it, under any renderer, minimized or visible (rationale); otherwise the Tool must be saved in its own UI or discarded.
+Save sends the host save request (`PlatformAdapter.saveTool`) when the running run announces `save` and `port` ([Tool channel](#tool-channel)) and the host can send it, under any renderer, minimized or visible (rationale); otherwise the Tool must be saved in its own UI or discarded.
 
 **Must name a Tool alike in the prompt and a Client's `unsaved` answer**, under any renderer, mounted or minimized.
 
@@ -433,7 +444,7 @@ The Tool-specific local boundaries are `docs/specs/security-local.md` → Dor To
 
 **Must persist a preview slot's mark and a Tool's target ([Declaring tools](#declaring-tools)) with its Tool metadata**, so a cold-restored slot is still the slot ([Preview slot](#preview-slot)); a persisted target containing terminal controls is rejected, as argv is.
 
-**Must persist a `dor` caller's launch with its Tool metadata**: the directory `dor tool` or `dor open` resolved and ran it from (`--cwd`, else the caller's), and a named Tool's arguments. **Never record one for an open a page, an OSC 367 `open`, or a terminal link asked for, nor take it from the Surface's or a shell's directory** (rationale). One with a relative directory or terminal controls is never saved, and a persisted one is rejected, as argv is.
+**Must persist a `dor` caller's launch with its Tool metadata**: the directory `dor tool` or `dor open` resolved and ran it from (`--cwd`, else the caller's), and a named Tool's arguments. **Never record one for an open a page, a Tool's `open`, or a terminal link asked for, nor take it from the Surface's or a shell's directory** (rationale). One with a relative directory or terminal controls is never saved, and a persisted one is rejected, as argv is.
 
 **Must persist a declared Tool's origin, the `dormouse.yml` that declared it, with its Tool metadata**, plus, for an import, the user file importing it and, where it differs, its name in the imported file. **Never record or save an origin the reader rejects** (a relative or control-bearing path, or a control-bearing or importer-less name). It is the host lookup's answer, never the renderer's, a request's, or the Tool's; a retarget replaces it; built-in and anonymous Tools have none.
 
@@ -443,7 +454,7 @@ The Tool-specific local boundaries are `docs/specs/security-local.md` → Dor To
 
 Dirty or pending Tools refuse Surface moves between Workspaces: `docs/specs/layout.md` → Moving Surfaces between Workspaces.
 
-**Must retain live Tool browser params and OSC announcements in volatile Workspace-transfer content**, applying them to the destination plan without mutating the durable record (rationale). A serving iframe Tool participates in the ordinary iframe move confirmation. **Must refuse transfer while a Tool awaits approval or its browser startup has no session binding.**
+**Must retain live Tool browser params and announcements in volatile Workspace-transfer content**, applying them to the destination plan without mutating the durable record (rationale). A serving iframe Tool participates in the ordinary iframe move confirmation. **Must refuse transfer while a Tool awaits approval or its browser startup has no session binding.**
 
 **Must pause serving updates during Workspace closure or transfer, and never launch a Tool, looked up or approved, into a closing or transferring Workspace.**
 
@@ -455,11 +466,11 @@ Source of truth: `PersistedToolMetadata` in `lib/src/lib/session-types.ts`; `cap
 
 **Scope: dor-tools** — remaining design, in implementation order.
 
-- **The announced `name`.** Wire the reserved [OSC 367](#osc-367) `name` into the title-candidates channel and `dor list`'s location column.
+- **The announced `name`.** Wire the reserved `serve` `name` ([Tool channel](#tool-channel)) into the title-candidates channel and `dor list`'s location column.
 - **Later** — `prespawn_*` beyond the dedupe literal: a computed key, and `prespawn_port`. Project-file imports, which need a containment rule because a project grant covers only the project root. Pocket/remote browser view (rides the browser-surface staging in `docs/specs/remote-api.md`; reserve the kind on the wire now). An in-pane terminal/browser strip (decide against the glossary's reserved multiple-Surfaces-per-Pane). A `boots: web` hint if the terminal flash grates. `--has terminal` / `--has browser` *filter flags* for `dor list`, whose rows already carry the fields.
 
 **Scope: open-folder** — the [Preview slot](#preview-slot)'s speed within the open rules: opt-in retarget without restart, built-in viewer first.
 
 ### Open questions
 
-The [OSC 367](#osc-367) collision sweep before the contract is frozen (xterm ctlseqs plus the iTerm2/kitty/WezTerm/ConEmu private ranges; runners-up 3676 and 4242); the final marketing noun ("Dor Tools" carries the LLM-tool-use collision-avoidance; the spec says "tool" throughout).
+The final marketing noun ("Dor Tools" carries the LLM-tool-use collision-avoidance; the spec says "tool" throughout).

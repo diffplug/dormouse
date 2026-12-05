@@ -172,13 +172,12 @@ Source of truth: the message schema in `vscode-ext/src/message-types.ts` (`Webvi
 | Host → webview | `pty:data` | PTY output after state-driving supported OSCs are parsed/stripped; `OSC 8` and ImageAddon's inline-image `OSC 1337` forms are preserved for xterm.js, routed only to the owning router. |
 | Webview → host | `pty:ack` / `pty_ack` (standalone) | `{ id, chars }` ("Output flow control"). |
 | Host → webview | `terminal:semanticEvents` | Normalized CWD / prompt-command / title events the owner's parser derived, in stream order. |
-| Host → webview | `terminal:toolEvents` | Ordered Tool announcements, state, admitted `open` requests, and command-start resets (`docs/specs/dor-tool.md` → OSC 367). |
-| Webview → host | `pty:input` / `pty_write` | `launch`: a command line the host types to run; the owner arms its OSC 367 `open` latch before writing (`docs/specs/dor-tool.md` → OSC 367). |
+| Host → webview | `terminal:toolEvents` | The Tool messages the owner took, and each command start as a run start, in order (`docs/specs/dor-tool.md` → Tool channel). |
 | Host → webview | `terminal:clipboardOffer` | One decoded `OSC 52` write, offered to the copy editor (`docs/specs/mouse-and-clipboard.md` §4.6). |
 | Host → webview | `terminal:clientInput` | A remote Client wrote to this Session, which is no longer untouched (`docs/specs/layout.md` → "Kill confirmation"). |
 | Webview → host | `pty:spawn` | `options.alert`: a cold-restored pane's persisted alert state (`docs/specs/alert.md` → Public State). |
 | Webview → host | `dormouse:themeColors` (VS Code) / `pty_theme_colors` (standalone) | Resolved foreground / background / cursor, at `requestInit` and on every terminal-theme change. **A malformed push is dropped whole, never half-applied.** |
-| Host → webview | `pty:replay` | Buffered raw output; the webview's one-shot parse of it is the only re-parse there is. Its `shellNonce`: `docs/specs/terminal-state.md` -> "Signed boundaries". |
+| Host → webview | `pty:replay` | Buffered raw output; the webview's one-shot parse of it is the only re-parse there is. Its `shellNonce`: `docs/specs/terminal-state.md` -> "Signed boundaries"; its `toolReports`: `docs/specs/dor-tool.md` → Tool channel. |
 
 **Each PTY owner runs one alert host** (`createAlertHost`) beside its parse, fed regardless of webview visibility and outliving every webview (rationale). **Each webview is a realm of it, ended when the webview re-initializes or goes away**; what an ended realm settles: `docs/specs/alert.md` → Await.
 
@@ -319,6 +318,6 @@ Source of truth: `TerminalContextRequest` in `lib/src/lib/terminal-context-types
 
 ## Tool transport
 
-**Must forward parsed OSC 367 announcements and state from the PTY owner to its renderer**, without reparsing live display bytes or answering from a viewer (`docs/specs/dor-tool.md` → OSC 367). Tool persistence follows `docs/specs/dor-tool.md` → Persistence and hosts.
+**Must answer a Tool's messages at the PTY owner and forward what it took to its renderer** (`docs/specs/dor-tool.md` → Tool channel): the sidecar and the VS Code extension host take `tool.message` off their control socket before any webview sees it. Tool persistence follows `docs/specs/dor-tool.md` → Persistence and hosts.
 
 Source of truth: `ExtensionMessage` in `vscode-ext/src/message-types.ts`; `ownerStream` in `lib/src/host/remote/sidecar-entry.ts`.
