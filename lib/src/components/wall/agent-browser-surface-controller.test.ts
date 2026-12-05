@@ -1589,7 +1589,7 @@ describe('relaunch (pop-out / pop-in)', () => {
       const [first, second] = controller.snapshot().tabs;
       controller.tabActions.select(second.tabId);
       controller.tabActions.close(first.tabId);
-      controller.tabActions.open();
+      controller.tabActions.open!();
       pane.resize(900, 700);
       await vi.advanceTimersByTimeAsync(250);
       controller.handleKeyDownLike({ key: 'a', code: 'KeyA', metaKey: true, ctrlKey: false, altKey: false, shiftKey: false });

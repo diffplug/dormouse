@@ -110,9 +110,12 @@ export interface ScreenController {
   subscribeChrome(listener: () => void): () => void;
   chrome(): ChromeSnapshot;
   readonly chromeActions: ChromeActions;
-  /** The Surface's tabs, or null for a single-page renderer
-   *  (docs/specs/dor-browser.md → "Tabs"). */
+  /** The Surface's tabs, or null for a single-page renderer: `iframe`, and
+   *  `webview` until the browser-tabs scope (docs/specs/dor-browser.md → "Tabs"). */
   readonly tabs: BrowserTabs | null;
+  /** Opens the header's URL editor empty, holding the keyboard: the header
+   *  sets it while mounted. */
+  urlEditor: (() => void) | null;
   /** Whether the host can drive this Surface's browser (false ⇒ resizes inert). */
   readonly hostCapable: boolean;
   /** The render modes this Surface can take — the Display modal offers these
@@ -167,7 +170,7 @@ export function registerAgentBrowserScreen(
     actions: ScreenActions;
     chrome: ChromeSnapshot;
     chromeActions: ChromeActions;
-    /** Absent: a single-page renderer. */
+    /** Absent: a single-page renderer (`iframe`, `webview`). */
     tabs?: BrowserTabs;
     hostCapable: boolean;
     /** Absent: no render swap to offer. */
@@ -196,6 +199,7 @@ export function registerAgentBrowserScreen(
       chrome: () => entry.chrome,
       chromeActions: init.chromeActions,
       tabs: init.tabs ?? null,
+      urlEditor: null,
       hostCapable: init.hostCapable,
       renderModes: init.renderModes ?? [],
       cwd: init.cwd,
@@ -249,25 +253,6 @@ export function subscribeAgentBrowserScreenPresence(listener: () => void): () =>
   presenceListeners.add(listener);
   return () => {
     presenceListeners.delete(listener);
-  };
-}
-
-// --- URL editor requests (a new tab hands its header the keyboard) ---
-
-const urlEditListeners = new Map<string, Set<() => void>>();
-
-/** Ask the Surface's header to open its URL editor, empty. */
-export function requestBrowserUrlEdit(id: string): void {
-  for (const listener of urlEditListeners.get(id) ?? []) listener();
-}
-
-export function subscribeBrowserUrlEdit(id: string, listener: () => void): () => void {
-  let listeners = urlEditListeners.get(id);
-  if (!listeners) urlEditListeners.set(id, listeners = new Set());
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-    if (!listeners.size && urlEditListeners.get(id) === listeners) urlEditListeners.delete(id);
   };
 }
 

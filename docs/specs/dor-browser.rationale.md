@@ -66,9 +66,9 @@ Viewport preparation with agent-browser 0.27.0 (Windows, 2026-10-21): dropping `
 
 **Why a Tool takes none.** A Tool's page is the Tool's own interface, one document rather than a browser the user tabs through, and it may bind ⌘W, ⌘T, or the digit chords itself.
 
-**Why a chord's keyup is claimed too.** A keyup whose keydown never reached the page is a release of a key it never saw pressed, which a page tracking held keys reads as a stuck or phantom key.
-
 ## Browser Connection
+
+**Why a keyup follows only a forwarded keydown.** A keyup whose keydown never reached the page is a release of a key it never saw pressed, which a page tracking held keys reads as a stuck or phantom key.
 
 **What parking is worth.** Lath leaves stay mounted, so a background window would otherwise retain every pane's ~20Hz stream and its crisp captures. The ~1s debounce rides through transient visibility flips and StrictMode remounts without rebuilding the connection.
 

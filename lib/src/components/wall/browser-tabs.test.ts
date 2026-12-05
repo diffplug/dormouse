@@ -1,5 +1,8 @@
-import { describe, expect, it, vi } from 'vitest';
-import { runTabCommand, tabChord, withTabMoves, type BrowserTab, type TabCommand } from './browser-tabs';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { AgentBrowserTab } from '../../lib/agent-browser-tab';
+import { getAgentBrowserScreenController } from './agent-browser-screen';
+import { dispatchTabChord, runTabCommand, tabChord, type TabCommand } from './browser-tabs';
+import { registerStubScreen } from './wall-test-utils';
 
 type Chord = Partial<{ key: string; code: string; altKey: boolean; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean }>;
 const press = (chord: Chord) => ({ key: '', code: '', altKey: false, ctrlKey: false, metaKey: false, shiftKey: false, ...chord });
@@ -64,50 +67,64 @@ describe('tabChord', () => {
   });
 });
 
-describe('withTabMoves', () => {
-  function tabsOf(count: number, active: number) {
-    let tabs: BrowserTab[] = Array.from({ length: count }, (_, i) => ({ tabId: `t${i + 1}`, title: null, url: `https://${i + 1}.example/`, active: i === active }));
+describe('runTabCommand', () => {
+  let dispose = () => {};
+  afterEach(() => dispose());
+  /** Registers, replacing any registered before, so a case can try a second renderer. */
+  function tabsOf(count: number, active: number, { open = true, chords = true } = {}) {
+    dispose();
+    let tabs: AgentBrowserTab[] = Array.from({ length: count }, (_, i) => ({ tabId: `t${i + 1}`, title: null, url: `https://${i + 1}.example/`, active: i === active }));
     const select = vi.fn((tabId: string) => { tabs = tabs.map((tab) => ({ ...tab, active: tab.tabId === tabId })); });
     const close = vi.fn();
-    const open = vi.fn();
-    const moves = withTabMoves({ subscribe: () => () => {}, snapshot: () => tabs, open, select, close });
-    return { moves, select, close, open };
+    const opened = vi.fn();
+    const registration = registerStubScreen('pane-tabs', { tabs: { snapshot: () => tabs, select, close, ...(open ? { open: opened } : {}), chords } });
+    const urlEditor = vi.fn();
+    getAgentBrowserScreenController('pane-tabs')!.urlEditor = urlEditor;
+    dispose = registration.dispose;
+    return { select, close, open: opened, urlEditor, run: (command: TabCommand) => runTabCommand('pane-tabs', command) };
   }
 
   it('steps to the next and previous tab, wrapping at either end', () => {
-    const { moves, select } = tabsOf(3, 2);
-    moves.next();
-    moves.next();
-    moves.prev();
-    moves.prev();
+    const { run, select } = tabsOf(3, 2);
+    for (const command of ['next', 'next', 'prev', 'prev'] as const) run(command);
     expect(select.mock.calls.map(([id]) => id)).toEqual(['t1', 't2', 't1', 't3']);
   });
 
   it('selects the nth tab and the last, and nothing past the last or already active', () => {
-    const { moves, select } = tabsOf(3, 0);
-    moves.nth(2);
-    moves.nth(4);
-    moves.nth(2);
-    moves.last();
+    const { run, select } = tabsOf(3, 0);
+    for (const command of [2, 4, 2, 'last'] as const) run(command);
     expect(select.mock.calls.map(([id]) => id)).toEqual(['t2', 't3']);
   });
 
-  it('never closes the last tab', () => {
+  it('closes the active tab, never the last one', () => {
     const one = tabsOf(1, 0);
-    runTabCommand(one.moves, 'close');
-    one.moves.close('t1');
-    one.moves.next();
+    one.run('close');
+    one.run('next');
     expect(one.close).not.toHaveBeenCalled();
     expect(one.select).not.toHaveBeenCalled();
     const two = tabsOf(2, 1);
-    runTabCommand(two.moves, 'close');
+    two.run('close');
     expect(two.close).toHaveBeenCalledExactlyOnceWith('t2');
   });
 
-  it('runs a chord\'s command', () => {
-    const { moves, select, open } = tabsOf(3, 0);
-    for (const command of ['open', 'next', 'last', 1] as TabCommand[]) runTabCommand(moves, command);
-    expect(open).toHaveBeenCalledOnce();
-    expect(select.mock.calls.map(([id]) => id)).toEqual(['t2', 't3', 't1']);
+  it('opens a tab into the header\'s URL editor, and runs nothing where the renderer offers none', () => {
+    const tabbed = tabsOf(1, 0);
+    expect(tabbed.run('open')).toBe(true);
+    expect(tabbed.open).toHaveBeenCalledOnce();
+    expect(tabbed.urlEditor).toHaveBeenCalledOnce();
+    const tool = tabsOf(1, 0, { open: false });
+    expect(tool.run('open')).toBe(false);
+    expect(tool.urlEditor).not.toHaveBeenCalled();
+    expect(runTabCommand('pane-none', 'next')).toBe(false);
+  });
+
+  it('runs a chord only where the pane takes them', () => {
+    const tabbed = tabsOf(3, 0);
+    expect(dispatchTabChord('pane-tabs', press({ metaKey: true, ...digit(9) }), true)).toBe(true);
+    expect(dispatchTabChord('pane-tabs', press({ metaKey: true, ...letter('a') }), true)).toBe(false);
+    expect(tabbed.select).toHaveBeenCalledExactlyOnceWith('t3');
+    const tool = tabsOf(3, 0, { chords: false });
+    expect(dispatchTabChord('pane-tabs', press({ metaKey: true, ...digit(9) }), true)).toBe(false);
+    expect(tool.select).not.toHaveBeenCalled();
   });
 });

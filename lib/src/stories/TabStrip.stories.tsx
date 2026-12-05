@@ -1,7 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react';
 import { useState } from 'react';
 import { TabStrip } from '../components/wall/TabStrip';
-import type { BrowserTab } from '../components/wall/browser-tabs';
+import type { AgentBrowserTab } from '../lib/agent-browser-tab';
 
 /**
  * The tab strip every tabbed browser renderer draws under its header
@@ -9,7 +9,7 @@ import type { BrowserTab } from '../components/wall/browser-tabs';
  * always on the active tab, middle-click to close, double-click its own space
  * for a new tab — the stand-in host here opens a blank one.
  */
-const PAGES: BrowserTab[] = [
+const PAGES: AgentBrowserTab[] = [
   { tabId: 't1', title: 'Vite + React', url: 'http://localhost:5173/', active: false },
   { tabId: 't2', title: 'Dormouse — a mouse-friendly multitasking terminal', url: 'https://dormouse.sh/', active: false },
   { tabId: 't3', title: null, url: 'https://github.com/diffplug/dormouse/pulls', active: false },
@@ -24,13 +24,7 @@ function TabStripFrame({ count = 3, active = 1, width = 620 }: { count?: number;
       <TabStrip
         tabs={tabs}
         onSelect={select}
-        onClose={(tabId) => setTabs((current) => {
-          const index = current.findIndex((tab) => tab.tabId === tabId);
-          const rest = current.filter((tab) => tab.tabId !== tabId);
-          if (!current[index]?.active || !rest.length) return rest;
-          const next = rest[Math.min(index, rest.length - 1)];
-          return rest.map((tab) => ({ ...tab, active: tab === next }));
-        })}
+        onClose={(tabId) => setTabs((current) => current.filter((tab) => tab.tabId !== tabId))}
         onOpen={() => setTabs((current) => [
           ...current.map((tab) => ({ ...tab, active: false })),
           { tabId: `n${current.length + 1}`, title: null, url: 'about:blank', active: true },

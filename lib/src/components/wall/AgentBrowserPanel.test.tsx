@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FakePtyAdapter, setPlatform } from '../../lib/platform';
 import type { PaneProps } from './pane-props';
 import { AgentBrowserPanel } from './AgentBrowserPanel';
-import { getAgentBrowserScreenController, subscribeBrowserUrlEdit } from './agent-browser-screen';
+import { getAgentBrowserScreenController } from './agent-browser-screen';
 import {
   closeBrowserSurface,
   disposeAgentBrowserSurfaceController,
@@ -129,16 +129,23 @@ function handOverFixtureStream({ id, params }: PaneProps): void {
   handOverBrowserStream(id, { ...fixture, renderMode: fixture.renderMode as RenderMode | undefined }, fixture.stream);
 }
 
+/** `selected`: the pane is selected in passthrough, holding the keyboard. */
 async function renderPanel(
   props: PaneProps = paneProps('ab-panel'),
   updateParameters: (patch: Record<string, unknown>) => void = () => {},
+  selected = false,
 ): Promise<void> {
+  const panel = <AgentBrowserPanel {...props} />;
   await act(async () => {
     root.render(
       <StrictMode>
         <PaneWriteContext.Provider value={paneWriteFor(updateParameters)}>
           <WallActionsContext.Provider value={stubActions()}>
-            <AgentBrowserPanel {...props} />
+            {selected ? (
+              <ModeContext.Provider value="passthrough">
+                <SelectedIdContext.Provider value={props.id}>{panel}</SelectedIdContext.Provider>
+              </ModeContext.Provider>
+            ) : panel}
           </WallActionsContext.Provider>
         </PaneWriteContext.Provider>
       </StrictMode>,
@@ -1118,22 +1125,7 @@ describe('AgentBrowserPanel tabs', () => {
     { answers = {}, params = {} }: { answers?: Parameters<typeof installBrowserHost>[0]; params?: Partial<TestPanelParams> & Record<string, unknown> } = {},
   ): Promise<ReturnType<typeof installBrowserHost>> {
     const host = installBrowserHost(answers);
-    const props = paneProps('ab-panel', { surfaceType: 'browser', session: 'browser-session', stream: 4321, ...params });
-    await act(async () => {
-      root.render(
-        <StrictMode>
-          <PaneWriteContext.Provider value={paneWriteFor(() => {})}>
-            <WallActionsContext.Provider value={stubActions()}>
-              <ModeContext.Provider value="passthrough">
-                <SelectedIdContext.Provider value="ab-panel">
-                  <AgentBrowserPanel {...props} />
-                </SelectedIdContext.Provider>
-              </ModeContext.Provider>
-            </WallActionsContext.Provider>
-          </PaneWriteContext.Provider>
-        </StrictMode>,
-      );
-    });
+    await renderPanel(paneProps('ab-panel', { surfaceType: 'browser', session: 'browser-session', stream: 4321, ...params }), undefined, true);
     await act(async () => {
       WebSocketMock.instances.at(-1)!.emitMessage(JSON.stringify({ type: 'tabs', tabs }));
     });
@@ -1165,6 +1157,11 @@ describe('AgentBrowserPanel tabs', () => {
     });
     expect(tabRequests(host)).toEqual([{ action: 'select', tabId: 't2' }]);
     expect(getAgentBrowserScreenController('ab-panel')?.chrome().url).toBe('https://github.com/diffplug/dormouse');
+    // The stream's word on the switch keeps the title the strip already shows.
+    await act(async () => {
+      WebSocketMock.instances.at(-1)!.emitMessage(JSON.stringify({ type: 'url', url: 'https://github.com/diffplug/dormouse' }));
+    });
+    expect(chipFor('t2').textContent).toContain('GitHub');
   });
 
   it('puts the tab shown back when the host refuses the select', async () => {
@@ -1231,28 +1228,33 @@ describe('AgentBrowserPanel tabs', () => {
     expect(sentKeys()).toEqual([]);
   });
 
-  it('opens a new tab into the URL editor, navigating it once the host has it', async () => {
+  it('opens a new tab into the URL editor, driving it only once the host has it', async () => {
     let opened!: () => void;
     const host = await renderWithTabs(TWO_TABS, { answers: { tab: () => new Promise((resolve) => { opened = () => resolve({ ok: true }); }) } });
-    const edits = vi.fn();
-    const unsubscribe = subscribeBrowserUrlEdit('ab-panel', edits);
-    try {
-      await chord({ key: 't', code: 'KeyT', metaKey: true });
-      expect(edits).toHaveBeenCalledOnce();
-      await act(async () => {
-        getAgentBrowserScreenController('ab-panel')!.chromeActions.navigate('https://example.com/');
-      });
-      expect(host.requests('navigate')).toEqual([]);
-      await act(async () => { opened(); });
-      expect(host.requests('navigate')).toEqual([expect.objectContaining({ url: 'https://example.com/' })]);
-    } finally {
-      unsubscribe();
-    }
+    const screen = getAgentBrowserScreenController('ab-panel')!;
+    screen.urlEditor = vi.fn();
+    await chord({ key: 't', code: 'KeyT', metaKey: true });
+    expect(screen.urlEditor).toHaveBeenCalledOnce();
+    await act(async () => {
+      screen.chromeActions.navigate('https://example.com/');
+      screen.chromeActions.reload();
+    });
+    expect(host.requests('navigate')).toEqual([]);
+    expect(host.requests('history')).toEqual([]);
+    await act(async () => { opened(); });
+    expect(host.requests('navigate')).toEqual([expect.objectContaining({ url: 'https://example.com/' })]);
+    expect(host.requests('history')).toEqual([expect.objectContaining({ dir: 'reload' })]);
   });
 
-  it('leaves the keyboard with its header\'s URL editor as it enters passthrough', async () => {
+  it('sends no keyup for a key whose keydown the pane took itself', async () => {
+    await renderWithTabs();
+    await chord({ key: 'a', code: 'KeyA', metaKey: true });
+    await chord({ key: 'v', code: 'KeyV', metaKey: true });
+    expect(sentKeys()).toEqual([]);
+  });
+
+  it('leaves the keyboard with a text field, such as its header\'s URL editor, as it enters passthrough', async () => {
     const editor = document.createElement('input');
-    editor.dataset.urlInputFor = 'ab-panel';
     document.body.appendChild(editor);
     try {
       editor.focus();
@@ -1263,9 +1265,22 @@ describe('AgentBrowserPanel tabs', () => {
     }
   });
 
+  it('takes the keyboard from another pane\'s terminal as it enters passthrough', async () => {
+    const terminal = document.createElement('textarea');
+    terminal.className = 'xterm-helper-textarea';
+    document.body.appendChild(terminal);
+    try {
+      terminal.focus();
+      await renderWithTabs();
+      expect(document.activeElement).not.toBe(terminal);
+    } finally {
+      terminal.remove();
+    }
+  });
+
   it('gives a Tool\'s page its tab chords, and offers no new tab', async () => {
     const host = await renderWithTabs(TWO_TABS, { params: { surfaceType: 'tool', toolName: 'viewer', command: 'view x', toolKey: ['viewer', 'x'] } });
-    expect(getAgentBrowserScreenController('ab-panel')?.tabs).toBeNull();
+    expect(getAgentBrowserScreenController('ab-panel')?.tabs?.open).toBeUndefined();
     await chord({ key: 't', code: 'KeyT', metaKey: true });
     expect(tabRequests(host)).toEqual([]);
     expect(sentKeys().length).toBe(2);

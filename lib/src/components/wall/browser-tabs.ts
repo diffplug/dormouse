@@ -1,68 +1,68 @@
-/** The tab contract every tabbed browser renderer serves, the keys that drive
- *  it, and the relative moves built on its primitives; see
- *  docs/specs/dor-browser.md → "Tabs". */
+/** The tab contract every tabbed browser renderer serves, and the one path
+ *  every caller drives it through; see docs/specs/dor-browser.md → "Tabs". */
 import type { AgentBrowserTab } from '../../lib/agent-browser-tab';
+import { IS_MAC } from '../../lib/platform';
+import type { KeyLike } from './agent-browser-input';
+import { getAgentBrowserScreenController } from './agent-browser-screen';
+import { hasPrimaryModifier } from './keyboard/chords';
 
-export type BrowserTab = AgentBrowserTab;
-
-/** One Surface's tabs, as its screen controller exposes them. Command-mode
- *  keys, chords, the strip and the header drive tabs only through this. */
+/** One Surface's tabs, as its renderer registers them on its screen. */
 export interface BrowserTabs {
-  subscribe(listener: () => void): () => void;
   /** In strip order. */
-  snapshot(): readonly BrowserTab[];
-  /** Open a blank tab, make it active, and hand the keyboard to the header's
-   *  URL editor. */
-  open(): void;
+  snapshot(): readonly AgentBrowserTab[];
   select(tabId: string): void;
-  /** A no-op on the last tab. */
   close(tabId: string): void;
-  /** The next or previous tab, wrapping. */
-  next(): void;
-  prev(): void;
-  /** The `n`th tab, counted from 1; nothing past the last. */
-  nth(n: number): void;
-  last(): void;
+  /** Open a blank tab and make it active; absent where the renderer offers
+   *  none (a Tool's page). */
+  open?(): void;
+  /** Whether the tab chords are the pane's; off, they reach the page, which
+   *  may bind them itself (a Tool's page). */
+  readonly chords: boolean;
 }
 
-type TabPrimitives = Pick<BrowserTabs, 'subscribe' | 'snapshot' | 'open' | 'select' | 'close'>;
-
-/** `core` with the moves every renderer shares: relative selection, and a
- *  close that never takes the last tab. */
-export function withTabMoves(core: TabPrimitives): BrowserTabs {
-  const activeIndex = (tabs: readonly BrowserTab[]) => Math.max(0, tabs.findIndex((tab) => tab.active));
-  const selectAt = (index: number) => {
-    const tab = core.snapshot()[index];
-    if (tab && !tab.active) core.select(tab.tabId);
-  };
-  const step = (delta: number) => {
-    const tabs = core.snapshot();
-    if (tabs.length > 1) selectAt((activeIndex(tabs) + delta + tabs.length) % tabs.length);
-  };
-  return {
-    ...core,
-    close: (tabId) => {
-      if (core.snapshot().length > 1) core.close(tabId);
-    },
-    next: () => step(1),
-    prev: () => step(-1),
-    nth: (n) => selectAt(n - 1),
-    last: () => selectAt(core.snapshot().length - 1),
-  };
-}
-
-/** What a tab chord asks: a number is the nth tab, counted from 1. */
+/** What a tab chord or command-mode key asks: a number is the nth tab,
+ *  counted from 1. */
 export type TabCommand = 'open' | 'close' | 'next' | 'prev' | 'last' | number;
 
-export function runTabCommand(tabs: BrowserTabs, command: TabCommand): void {
-  if (typeof command === 'number') tabs.nth(command);
-  else if (command === 'close') {
-    const active = tabs.snapshot().find((tab) => tab.active);
-    if (active) tabs.close(active.tabId);
-  } else tabs[command]();
+/**
+ * Run `command` on the Surface's tabs: next and previous wrap, an nth past
+ * the last tab does nothing, the last tab never closes, and a new tab hands
+ * the keyboard to its header's URL editor. False when the Surface has no tabs
+ * to run it on.
+ */
+export function runTabCommand(surfaceId: string, command: TabCommand): boolean {
+  const screen = getAgentBrowserScreenController(surfaceId);
+  const tabs = screen?.tabs;
+  if (!tabs) return false;
+  if (command === 'open') {
+    if (!tabs.open) return false;
+    tabs.open();
+    screen.urlEditor?.();
+    return true;
+  }
+  const all = tabs.snapshot();
+  const active = all.findIndex((tab) => tab.active);
+  if (command === 'close') {
+    if (active >= 0 && all.length > 1) tabs.close(all[active].tabId);
+    return true;
+  }
+  const index = typeof command === 'number' ? command - 1
+    : command === 'last' ? all.length - 1
+      : (Math.max(0, active) + (command === 'next' ? 1 : all.length - 1)) % all.length;
+  const tab = all[index];
+  if (tab && !tab.active) tabs.select(tab.tabId);
+  return true;
 }
 
-type ChordKey = { key: string; code: string; altKey: boolean; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean };
+/** Run the tab chord `e` on the Surface's tabs, for every renderer's key path.
+ *  True when the chord was the pane's, so neither its keydown nor its keyup
+ *  may reach the page. */
+export function dispatchTabChord(surfaceId: string, e: KeyLike, mac = IS_MAC): boolean {
+  const command = getAgentBrowserScreenController(surfaceId)?.tabs?.chords ? tabChord(e, mac) : null;
+  if (command === null) return false;
+  runTabCommand(surfaceId, command);
+  return true;
+}
 
 /** The digit a key's position names, on any layout. */
 function digitOf(code: string): number | null {
@@ -71,7 +71,7 @@ function digitOf(code: string): number | null {
 }
 
 /** The letter a key types, or on a non-Latin layout the one at its position. */
-function letterOf(e: ChordKey): string {
+function letterOf(e: KeyLike): string {
   if (/^[a-z]$/i.test(e.key)) return e.key.toLowerCase();
   return /^Key[A-Z]$/.test(e.code) ? e.code.slice(3).toLowerCase() : '';
 }
@@ -81,12 +81,11 @@ function letterOf(e: ChordKey): string {
  * ⌘ (and ⌃Tab); Windows and Linux take Ctrl. Shift+T is none: macOS ⌘⇧T is
  * Reopen's.
  */
-export function tabChord(e: ChordKey, mac: boolean): TabCommand | null {
+export function tabChord(e: KeyLike, mac: boolean): TabCommand | null {
   if (e.altKey) return null;
   // ⌃Tab / ⌃⇧Tab on every platform.
   if (e.ctrlKey && !e.metaKey && e.key === 'Tab') return e.shiftKey ? 'prev' : 'next';
-  const primary = mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
-  if (!primary) return null;
+  if (!hasPrimaryModifier(e, mac)) return null;
   if (e.shiftKey) {
     if (!mac) return null;
     return e.code === 'BracketRight' ? 'next' : e.code === 'BracketLeft' ? 'prev' : null;

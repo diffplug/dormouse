@@ -31,9 +31,9 @@ import {
   type ScreenRegistration,
   type ScreenSnapshot,
   openAgentBrowserScreenModal,
-  requestBrowserUrlEdit,
 } from './agent-browser-screen';
-import { runTabCommand, tabChord, withTabMoves, type BrowserTabs } from './browser-tabs';
+import { dispatchTabChord, type BrowserTabs } from './browser-tabs';
+import { hasPrimaryModifier } from './keyboard/chords';
 import { hostPathDisplay, tabDisplayTitle } from './browser-url';
 import { parseRenderMode } from 'dor-lib-common/browser-providers';
 import {
@@ -55,6 +55,7 @@ import {
   macEditingCommand,
   modifiers,
   virtualKeyCode,
+  type KeyLike,
 } from './agent-browser-input';
 import {
   createAgentBrowserConnection,
@@ -124,18 +125,6 @@ function laidOutSize(el: HTMLElement): { w: number; h: number } {
 function isShownUrl(url: string | null | undefined): url is string {
   return typeof url === 'string' && !isBlankUrl(url);
 }
-
-/** The DOM-free key shape the controller's keyboard bridge consumes. A
- *  React.KeyboardEvent / DOM KeyboardEvent satisfies this structurally, so the
- *  view forwards its events without the controller depending on the DOM. */
-export type KeyLike = {
-  key: string;
-  code: string;
-  altKey: boolean;
-  ctrlKey: boolean;
-  metaKey: boolean;
-  shiftKey: boolean;
-};
 
 /** Canonical params for a browser surface, as the view reads them. Pop-out is
  *  deliberately absent: it is derived from `renderMode`, never stored; nor is
@@ -374,14 +363,14 @@ export class AgentBrowserSurfaceController {
   private readonly chromeActions: ChromeActions;
 
   // --- tabs (docs/specs/dor-browser.md → "Tabs") ---
-  /** What the strip, the header, chords and command-mode keys drive. */
   readonly tabActions: BrowserTabs;
-  private readonly tabListeners = new Set<() => void>();
-  /** A new tab the host has yet to answer for: a navigation asked meanwhile
-   *  waits, so it lands in that tab. */
+  /** A new tab the host has yet to answer for: every operation driven
+   *  meanwhile waits for it, so it lands in that tab. */
   private tabOpening: Promise<unknown> | null = null;
-  /** Keys whose keydown a tab chord took: their keyup is not the page's either. */
-  private readonly claimedKeys = new Set<string>();
+  /** The tabs a pane's own select showed before the stream confirmed them. */
+  private selectionShown: StreamTab[] | null = null;
+  /** Keys whose keydown reached the page: only their keyup may follow. */
+  private readonly forwardedKeys = new Set<string>();
 
   // --- view binding ---
   private sink: AgentBrowserViewSink | null = null;
@@ -474,16 +463,14 @@ export class AgentBrowserSurfaceController {
       reload: () => this.drive('reload', (browser) => browser.history('reload')),
     };
 
-    this.tabActions = withTabMoves({
-      subscribe: (listener) => {
-        this.tabListeners.add(listener);
-        return () => this.tabListeners.delete(listener);
-      },
+    // A Tool's page is the Tool's: it offers no new tab and keeps its chords.
+    this.tabActions = {
       snapshot: () => this.tabs,
-      open: () => this.openTab(),
       select: (tabId) => this.selectTab(tabId),
-      close: (tabId) => this.drive(`tab close ${tabId}`, (browser) => browser.tab('close', tabId)),
-    });
+      close: (tabId) => void this.drive(`tab close ${tabId}`, (browser) => browser.tab('close', tabId)),
+      ...(this.isTool ? {} : { open: () => void this.drive('tab new', (browser) => browser.newTab(), true) }),
+      chords: !this.isTool,
+    };
 
     this.viewSnapshot = this.buildViewSnapshot();
   }
@@ -599,8 +586,7 @@ export class AgentBrowserSurfaceController {
       actions: this.screenActions,
       chrome: this.chrome,
       chromeActions: this.chromeActions,
-      // A Tool's page is the Tool's: it takes no tab keys or new tabs.
-      ...(this.isTool ? {} : { tabs: this.tabActions }),
+      tabs: this.tabActions,
       hostCapable: this.hosted,
       renderModes: this.renderModes,
       cwd: this.cwd,
@@ -1274,7 +1260,6 @@ export class AgentBrowserSurfaceController {
     this.recomputeChrome();
     this.updateTitle();
     this.emitView();
-    for (const listener of this.tabListeners) listener();
   }
 
   private setHeaded(headed: boolean): void {
@@ -1425,8 +1410,9 @@ export class AgentBrowserSurfaceController {
     }
     // A reload commits the same URL but invalidates the old document title just
     // as surely as a different-URL navigation. Once cleared, repeat URL events
-    // are a true no-op until `tabs` supplies the refreshed title.
-    if (active.url === url && active.title === null) return;
+    // are a true no-op until `tabs` supplies the refreshed title; so is the
+    // switch to a tab the pane's own select already shows.
+    if (active.url === url && (active.title === null || this.tabs === this.selectionShown)) return;
     this.setTabs(this.tabs.map((tab) => (tab === active ? { ...tab, url, title: null } : tab)));
   }
 
@@ -1657,17 +1643,27 @@ export class AgentBrowserSurfaceController {
   }
 
   /** One browser operation through the gate, warned about when it fails;
-   *  dropped outside `live`. */
-  private drive(label: string, act: (browser: BrowserHandle) => Promise<BrowserResult>): void {
+   *  dropped outside `live` (null). It waits for a new tab still opening
+   *  (`opensTab`), so it lands in that tab. */
+  private drive(label: string, act: (browser: BrowserHandle) => Promise<BrowserResult>, opensTab = false): Promise<BrowserResult> | null {
     const browser = this.driver();
     if (!browser) {
       abDebugLog(`[ab-panel] ${label} dropped in ${this.phase.k}`);
       this.ring.record('drive-dropped', { label, phase: this.phase.k });
-      return;
+      return null;
     }
-    void act(browser).then((result) => {
+    const opened = this.tabOpening;
+    const run = (opened ? opened.then(() => act(browser)) : act(browser)).then((result) => {
       if (!result.ok) console.warn(`[${this.provider}] ${label} failed:`, result.error ?? 'no reason given');
+      return result;
     });
+    if (opensTab) {
+      const opening: Promise<void> = run.then(() => {}, () => {}).then(() => {
+        if (this.tabOpening === opening) this.tabOpening = null;
+      });
+      this.tabOpening = opening;
+    }
+    return run;
   }
 
   /** Navigate the active tab. Asked while nothing can be driven, it is kept as
@@ -1676,11 +1672,6 @@ export class AgentBrowserSurfaceController {
    *  launched when it never had a session. */
   private navigate(url: string): void {
     if (!url) return;
-    const opening = this.tabOpening;
-    if (opening) {
-      void opening.then(() => this.navigate(url));
-      return;
-    }
     if (this.driver()) {
       // The latest navigation, superseding one an unpark has yet to catch up on.
       delete this.pendingIntent.url;
@@ -1707,33 +1698,14 @@ export class AgentBrowserSurfaceController {
   private selectTab(tabId: string): void {
     const before = this.tabs;
     if (!before.some((tab) => tab.tabId === tabId && !tab.active)) return;
-    const browser = this.driver();
-    if (!browser) {
-      this.ring.record('drive-dropped', { label: `tab ${tabId}`, phase: this.phase.k });
-      return;
-    }
+    const run = this.drive(`tab ${tabId}`, (browser) => browser.tab('select', tabId));
+    if (!run) return;
     const shown = before.map((tab) => tab.active === (tab.tabId === tabId) ? tab : { ...tab, active: !tab.active });
     this.setTabs(shown);
-    void browser.tab('select', tabId).then((result) => {
-      if (result.ok) return;
-      console.warn(`[${this.provider}] tab ${tabId} failed:`, result.error ?? 'no reason given');
-      if (this.tabs === shown) this.setTabs(before);
+    this.selectionShown = shown;
+    void run.then((result) => {
+      if (!result.ok && this.tabs === shown) this.setTabs(before);
     });
-  }
-
-  private openTab(): void {
-    const browser = this.driver();
-    if (!browser) {
-      this.ring.record('drive-dropped', { label: 'tab new', phase: this.phase.k });
-      return;
-    }
-    const opening: Promise<unknown> = browser.newTab().then((result) => {
-      if (!result.ok) console.warn(`[${this.provider}] tab new failed:`, result.error ?? 'no reason given');
-    }).finally(() => {
-      if (this.tabOpening === opening) this.tabOpening = null;
-    });
-    this.tabOpening = opening;
-    requestBrowserUrlEdit(this.id);
   }
 
   private sendKey(e: KeyLike, eventType: 'keyDown' | 'keyUp'): void {
@@ -1758,8 +1730,7 @@ export class AgentBrowserSurfaceController {
   }
 
   sendKeyUp(e: KeyLike): void {
-    if (this.claimedKeys.delete(e.code)) return;
-    this.sendKey(e, 'keyUp');
+    if (this.forwardedKeys.delete(e.code)) this.sendKey(e, 'keyUp');
   }
 
   // cmd/ctrl-V types the LOCAL clipboard into the page. Plain key forwarding
@@ -1769,21 +1740,17 @@ export class AgentBrowserSurfaceController {
     for (const message of viewerTextInputs(text)) this.send(message);
   }
 
+  /** A key the pane takes itself — a tab chord, paste, an editing chord —
+   *  never reaches the page, nor does its keyup. macOS sends no keyup for a
+   *  key released under ⌘, so a key's record lasts only until it goes down
+   *  again. */
   handleKeyDownLike(e: KeyLike): void {
-    // A tab chord is the pane's, never the page's (docs/specs/dor-browser.md
-    // → "Tabs"). macOS sends no keyup for a key released under ⌘, so a claim
-    // lasts only until its key goes down again.
-    const chord = this.isTool ? null : tabChord(e, IS_MAC);
-    if (chord !== null) {
-      this.claimedKeys.add(e.code);
-      runTabCommand(this.tabActions, chord);
-      return;
-    }
-    this.claimedKeys.delete(e.code);
+    this.forwardedKeys.delete(e.code);
+    if (dispatchTabChord(this.id, e)) return;
     // Paste and the editing chords below take the platform's own modifier,
-    // Cmd on macOS and Ctrl elsewhere, so a Mac's Ctrl+V and Ctrl+C stay the
-    // page's keys (a web terminal's quoted-insert and interrupt).
-    const platformMod = IS_MAC ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
+    // so a Mac's Ctrl+V and Ctrl+C stay the page's keys (a web terminal's
+    // quoted-insert and interrupt).
+    const platformMod = hasPrimaryModifier(e);
     if (platformMod && e.key.toLowerCase() === 'v') {
       // A slow read must not land in a browser relaunched meanwhile.
       const { phase, connection } = this;
@@ -1806,6 +1773,7 @@ export class AgentBrowserSurfaceController {
         return;
       }
     }
+    this.forwardedKeys.add(e.code);
     this.sendKey(e, 'keyDown');
   }
 

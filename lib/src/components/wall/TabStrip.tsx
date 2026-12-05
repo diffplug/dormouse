@@ -1,13 +1,13 @@
 /** The tab strip every tabbed browser renderer draws under its header
  *  (docs/specs/dor-browser.md → "Tabs"). */
 import { clsx } from 'clsx';
-import type { BrowserTab } from './browser-tabs';
+import type { AgentBrowserTab } from '../../lib/agent-browser-tab';
 import { tabDisplayTitle } from './browser-url';
 
 /** Absent with fewer than two tabs. Middle-click closes a tab; a double-click
  *  on the strip's own space, between or past the tabs, opens one (`onOpen`). */
 export function TabStrip({ tabs, onSelect, onClose, onOpen }: {
-  tabs: readonly BrowserTab[];
+  tabs: readonly AgentBrowserTab[];
   onSelect(tabId: string): void;
   onClose(tabId: string): void;
   onOpen?(): void;

@@ -20,8 +20,8 @@ import {
   useAgentBrowserChromeSnapshot,
   useAgentBrowserScreenController,
   useAgentBrowserDisplayMode,
-  subscribeBrowserUrlEdit,
 } from './agent-browser-screen';
+import { runTabCommand } from './browser-tabs';
 import { isBlankUrl } from '../../lib/platform/browser-automation';
 import { BrowserDisplayButton } from './BrowserDisplayIcon';
 import { InlineEditInput } from './InlineEditInput';
@@ -138,18 +138,20 @@ export function SurfacePaneHeader({ id, title, parked }: PaneProps) {
     if (!visible) closeMenu(false);
   }, [visible, closeMenu]);
 
-  // A new tab hands the keyboard to an empty URL editor. Collapsed, the editor
-  // waits a frame for the popover, whose opening focus would otherwise blur it.
-  const inlineRef = useRef(inline);
-  inlineRef.current = inline;
-  useEffect(() => subscribeBrowserUrlEdit(id, () => {
-    if (inlineRef.current) {
+  // A new tab hands the keyboard to an empty URL editor, in the popover when
+  // the chrome is collapsed.
+  const collapsed = inline === null;
+  useEffect(() => {
+    if (!screen) return;
+    const open = () => {
+      if (collapsed) setMenuOpen(true);
       editUrl('');
-      return;
-    }
-    setMenuOpen(true);
-    requestAnimationFrame(() => editUrl(''));
-  }), [id, editUrl]);
+    };
+    screen.urlEditor = open;
+    return () => {
+      if (screen.urlEditor === open) screen.urlEditor = null;
+    };
+  }, [screen, collapsed, editUrl]);
 
   const renderBrowserControls = (placement: BrowserInlineTier | 'popover') => {
     return (
@@ -183,9 +185,9 @@ export function SurfacePaneHeader({ id, title, parked }: PaneProps) {
                 ariaLabel="Reload"
                 tooltip="Reload"
               ><ArrowClockwiseIcon size={14} /></HeaderActionButton>
-              {screen.tabs && <HeaderActionButton
+              {screen.tabs?.open && <HeaderActionButton
                 className="flex h-5 min-w-5 items-center justify-center rounded transition-colors hover:bg-current/10"
-                onClick={(e) => { e.stopPropagation(); screen.tabs?.open(); }}
+                onClick={(e) => { e.stopPropagation(); runTabCommand(id, 'open'); }}
                 ariaLabel="New tab"
                 tooltip="New tab"
               ><PlusIcon size={14} /></HeaderActionButton>}
@@ -348,8 +350,9 @@ function BrowserHeaderPopover({ anchorRef, onClose, children }: {
     const observer = new ResizeObserver(positionPopover);
     observer.observe(element, { box: 'border-box' });
     // Content resizing (URL editing or connection labels) changes only
-    // geometry. Moving focus again would cancel the URL editor on its blur.
-    element.querySelector<HTMLElement>(POPOVER_FOCUSABLE_SELECTOR)?.focus();
+    // geometry. Moving focus again would cancel the URL editor on its blur,
+    // as would this first focus when the popover opens with the editor in it.
+    if (!element.contains(document.activeElement)) element.querySelector<HTMLElement>(POPOVER_FOCUSABLE_SELECTOR)?.focus();
     return () => observer.disconnect();
   }, [anchorRef]);
   return createPortal(

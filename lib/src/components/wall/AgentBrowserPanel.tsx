@@ -3,12 +3,13 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { clsx } from 'clsx';
 import { TERMINAL_BOTTOM_RADIUS_CLASS } from '../design';
-import { isEditableTarget } from '../../lib/dom';
+import { isEditableTarget, isTerminalInputProxy } from '../../lib/dom';
 import { isMacSelectAll } from '../../lib/select-all';
 import type { BrowserViewportSetting } from 'dor-lib-common/browser-viewports';
 import type { RenderMode } from './agent-browser-screen';
 import { TabStrip } from './TabStrip';
-import { isToolParams, resolveRenderMode } from './browser-surface';
+import { runTabCommand } from './browser-tabs';
+import { resolveRenderMode } from './browser-surface';
 import { BROWSER_PROVIDER_GUI, surfaceProvider } from './browser-automation';
 import { MOUSE_BUTTONS, MOUSE_BUTTON_MASKS, modifiers } from './agent-browser-input';
 import {
@@ -47,13 +48,13 @@ export function AgentBrowserPanel({ id, params: rawParams, parked, renderMode: r
   const mode = useContext(ModeContext);
   const selectedId = useContext(SelectedIdContext);
   const elRef = useRef<HTMLDivElement>(null);
-  // Never from the header's URL editor, which a new tab opens as the pane
-  // enters passthrough (a double-click on the strip, `n` in command mode).
+  // Never from a text field, such as the header's URL editor a new tab opens
+  // as the pane enters passthrough; another pane's terminal gives it up.
   const takeFocus = useCallback(() => {
     const focused = document.activeElement;
-    if (focused instanceof HTMLElement && focused.dataset.urlInputFor === id) return;
+    if (isEditableTarget(focused) && !isTerminalInputProxy(focused)) return;
     elRef.current?.focus({ preventScroll: true });
-  }, [id]);
+  }, []);
   const viewportRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   usePaneChrome(id, elRef);
@@ -69,7 +70,6 @@ export function AgentBrowserPanel({ id, params: rawParams, parked, renderMode: r
   const seededMode = renderModeProp ?? resolveRenderMode(params);
   const provider = surfaceProvider(seededMode);
   const cli = BROWSER_PROVIDER_GUI[provider].cli;
-  const isTool = isToolParams(params);
 
   // The surface-scoped controller: get-or-create, keyed by surface id. Survives
   // this component's unmount (minimize, layout churn, StrictMode). Keyed by
@@ -445,7 +445,7 @@ export function AgentBrowserPanel({ id, params: rawParams, parked, renderMode: r
         tabs={tabs}
         onSelect={controller.tabActions.select}
         onClose={controller.tabActions.close}
-        onOpen={isTool ? undefined : controller.tabActions.open}
+        onOpen={controller.tabActions.open && (() => runTabCommand(id, 'open'))}
       />
       <div ref={viewportRef} className="relative flex min-h-0 flex-1 items-center justify-center">
         {/* Canvas stays mounted across pop-out (its listeners keep their element)

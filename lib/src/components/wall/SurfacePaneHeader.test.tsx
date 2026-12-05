@@ -9,8 +9,8 @@ import { SurfacePaneHeader } from './SurfacePaneHeader';
 import { FakePtyAdapter } from '../../lib/platform/fake-adapter';
 import { setPlatform } from '../../lib/platform';
 import {
+  getAgentBrowserScreenController,
   registerAgentBrowserScreen,
-  requestBrowserUrlEdit,
   type ChromeSnapshot,
   type ScreenSnapshot,
 } from './agent-browser-screen';
@@ -26,7 +26,7 @@ import {
   ZoomedIdContext,
   type WallActions,
 } from './wall-context';
-import { registerStubScreen, STUB_CHROME, STUB_SCREEN, stubResizeObserver, stubWallActions as stubActions } from './wall-test-utils';
+import { registerStubScreen, STUB_CHROME, STUB_SCREEN, stubBrowserTabs, stubResizeObserver, stubWallActions as stubActions } from './wall-test-utils';
 import { setNativeFieldValue } from '../../lib/dom';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -464,7 +464,7 @@ describe('SurfacePaneHeader — browser chrome', () => {
   });
 
   it('offers a new tab where the renderer has tabs, and none where it has not', () => {
-    const tabs = { subscribe: () => () => {}, snapshot: () => [], open: vi.fn(), select: vi.fn(), close: vi.fn(), next: vi.fn(), prev: vi.fn(), nth: vi.fn(), last: vi.fn() };
+    const tabs = stubBrowserTabs();
     const single = register('pane-single');
     renderHeader(headerProps('pane-single', 'x'), stubActions());
     expect(container.querySelector('[aria-label="New tab"]')).toBeNull();
@@ -486,7 +486,7 @@ describe('SurfacePaneHeader — browser chrome', () => {
       hostCapable: true,
     });
     renderHeader(headerProps('pane-new-tab', 'x'), stubActions());
-    act(() => requestBrowserUrlEdit('pane-new-tab'));
+    act(() => getAgentBrowserScreenController('pane-new-tab')!.urlEditor!());
     const input = container.querySelector<HTMLInputElement>('[data-url-input-for="pane-new-tab"]')!;
     expect(input.value).toBe('');
     expect(document.activeElement).toBe(input);
@@ -502,12 +502,11 @@ describe('SurfacePaneHeader — browser chrome', () => {
     registration.dispose();
   });
 
-  it('opens the new tab\'s URL editor in the popover when the chrome is collapsed', async () => {
+  it('opens the new tab\'s URL editor in the popover when the chrome is collapsed', () => {
     const registration = register('pane-new-tab-narrow');
     renderHeader(headerProps('pane-new-tab-narrow', 'x'), stubActions());
     act(() => resizeHeader(OVERFLOW_PX));
-    act(() => requestBrowserUrlEdit('pane-new-tab-narrow'));
-    await act(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
+    act(() => getAgentBrowserScreenController('pane-new-tab-narrow')!.urlEditor!());
     const input = popup()!.querySelector<HTMLInputElement>('[data-url-input-for="pane-new-tab-narrow"]')!;
     expect(input.value).toBe('');
     expect(document.activeElement).toBe(input);

@@ -18,7 +18,6 @@ import {
   type ScreenSnapshot,
 } from '../components/wall/agent-browser-screen';
 import { hostPathDisplay, loopbackPort } from '../components/wall/browser-url';
-import { withTabMoves } from '../components/wall/browser-tabs';
 import { setDevServerResolution } from '../components/wall/agent-browser-ports';
 
 /**
@@ -124,13 +123,13 @@ function BrowserChromeStory(args: StoryArgs) {
         forward: () => console.log('[story] forward'),
         reload: () => console.log('[story] reload'),
       },
-      ...(tabbed ? { tabs: withTabMoves({
-        subscribe: () => () => {},
+      ...(tabbed ? { tabs: {
         snapshot: () => [],
         open: () => console.log('[story] new tab'),
-        select: (tabId) => console.log('[story] select tab', tabId),
-        close: (tabId) => console.log('[story] close tab', tabId),
-      }) } : {}),
+        select: (tabId: string) => console.log('[story] select tab', tabId),
+        close: (tabId: string) => console.log('[story] close tab', tabId),
+        chords: true,
+      } } : {}),
       hostCapable: args.hostCapable,
     });
     registrationRef.current = registration;

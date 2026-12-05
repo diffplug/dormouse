@@ -1,8 +1,7 @@
 import { acknowledgeSession, dismissSessionAlert, toggleSessionTodo } from '../../../lib/terminal-registry';
 import { hasTerminal } from 'dor/commands/types';
 import { surfaceKindFromParams } from '../browser-surface';
-import { getAgentBrowserScreenController } from '../agent-browser-screen';
-import type { BrowserTabs } from '../browser-tabs';
+import { runTabCommand, type TabCommand } from '../browser-tabs';
 import { isWorkspaceSelection } from '../wall-types';
 import type { ContextMode } from '../wall-context';
 import { ARROW_OPPOSITES, commandKey, isArrowKey, type NavHistoryRef, type WallKeyboardCtx } from './types';
@@ -19,11 +18,7 @@ function openHeaderContext(ctx: WallKeyboardCtx, id: string, mode: ContextMode):
 const CONTEXT_OPEN_KEYS: Readonly<Record<string, ContextMode>> = { '?': 'properties', '!': 'aux' };
 /** The command keys that drive the selected browser pane's tabs
  *  (docs/specs/dor-browser.md → "Tabs"). */
-const TAB_KEYS: Readonly<Record<string, (tabs: BrowserTabs) => void>> = {
-  ']': (tabs) => tabs.next(),
-  '[': (tabs) => tabs.prev(),
-  n: (tabs) => tabs.open(),
-};
+const TAB_KEYS: Readonly<Record<string, TabCommand>> = { ']': 'next', '[': 'prev', n: 'open' };
 /** Bindings Option or AltGr may print on non-US keyboards. */
 const SYMBOL_KEYS = ['|', '%', '"', '[', ']', ...Object.keys(CONTEXT_OPEN_KEYS)];
 
@@ -171,20 +166,17 @@ export function handlePaneShortcuts(
     return true;
   }
 
-  const tabKey = TAB_KEYS[key];
-  if (tabKey && sid) {
+  const tabCommand = TAB_KEYS[key];
+  if (tabCommand && sid) {
     e.preventDefault();
     e.stopPropagation();
-    // A pane without tabs (a terminal, iframe, webview, or Tool) or a Door
-    // consumes it.
-    const tabs = ctx.selectedTypeRef.current === 'pane' ? getAgentBrowserScreenController(sid)?.tabs : null;
-    if (!tabs) return true;
-    // A new tab's URL editor takes the keys that follow, in passthrough.
-    if (key === 'n') {
+    // A Door, or a pane without tabs to run it on (a terminal, iframe,
+    // webview, or a Tool's new tab), consumes it. A new tab's URL editor
+    // takes the keys that follow, in passthrough.
+    if (ctx.selectedTypeRef.current === 'pane' && runTabCommand(sid, tabCommand) && tabCommand === 'open') {
       ctx.enterPassthrough(sid);
       acknowledgeSession(sid);
     }
-    tabKey(tabs);
     return true;
   }
 

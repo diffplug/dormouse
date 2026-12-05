@@ -92,6 +92,18 @@ export function macEditingCommand(e: { key: string; altKey: boolean; ctrlKey: bo
 export const MOUSE_BUTTONS: Record<number, string> = { 0: 'left', 1: 'middle', 2: 'right' };
 export const MOUSE_BUTTON_MASKS: Record<number, number> = { 0: 1, 1: 4, 2: 2 };
 
-export function modifiers(e: { altKey: boolean; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean }): number {
+/** The DOM-free key shape the controller's keyboard bridge consumes. A
+ *  React.KeyboardEvent / DOM KeyboardEvent satisfies this structurally, so the
+ *  view forwards its events without the controller depending on the DOM. */
+export type KeyLike = {
+  key: string;
+  code: string;
+  altKey: boolean;
+  ctrlKey: boolean;
+  metaKey: boolean;
+  shiftKey: boolean;
+};
+
+export function modifiers(e: Omit<KeyLike, 'key' | 'code'>): number {
   return (e.altKey ? 1 : 0) | (e.ctrlKey ? 2 : 0) | (e.metaKey ? 4 : 0) | (e.shiftKey ? 8 : 0);
 }

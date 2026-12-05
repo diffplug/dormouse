@@ -298,12 +298,21 @@ describe('tabs', () => {
     vi.spyOn(Date, 'now').mockReturnValue(10000);
     const opened = pageAt(url ?? 'about:blank');
     let pages = [page];
-    browser.contexts = () => [{ pages: () => pages }];
+    const context = Object.assign(new EventEmitter(), {
+      pages: () => pages,
+      waitForEvent: (event: string) => new Promise((resolve) => context.once(event, resolve)),
+    });
+    browser.contexts = () => [context];
     expect(await capture()).toBe(true);
     const originalCli = mocks.cli.getMockImplementation()!;
     mocks.cli.mockImplementation(async (binary, args, options) => {
       // The page reaches the host's connection after the CLI answers.
-      if (args.includes('tab-new')) setTimeout(() => { pages = [page, opened]; }, 60);
+      if (args.includes('tab-new')) {
+        setTimeout(() => {
+          pages = [page, opened];
+          context.emit('page', opened);
+        }, 60);
+      }
       return originalCli(binary, args, options);
     });
     mocks.cli.mockClear();

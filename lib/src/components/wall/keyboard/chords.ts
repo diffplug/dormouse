@@ -7,6 +7,12 @@ export function hasCopyModifier(e: KeyboardEvent): boolean {
   return IS_MAC ? e.metaKey : e.ctrlKey;
 }
 
+/** The platform's command modifier alone: `⌘` on macOS, `Ctrl` elsewhere,
+ *  never both, so a Mac's `Ctrl` chords stay the program's keys. */
+export function hasPrimaryModifier(e: { ctrlKey: boolean; metaKey: boolean }, mac = IS_MAC): boolean {
+  return mac ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
+}
+
 /** The copy chord: `c` with the copy modifier, Shift or not. */
 export function isCopyChord(e: KeyboardEvent): boolean {
   return hasCopyModifier(e) && e.key.toLowerCase() === 'c';
