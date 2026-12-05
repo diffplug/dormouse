@@ -4,7 +4,7 @@ import * as path from 'path';
 import * as fs from 'fs';
 
 import { randomBytes } from 'crypto';
-import { CSP_NONCE_PLACEHOLDER } from './csp-nonce-placeholder';
+import { CSP_NONCE_PLACEHOLDER } from './csp-nonce-placeholder.mts';
 import { HOST_MESSAGE_TOKEN_GLOBAL } from '../../lib/src/lib/vscode-message-token';
 import { RECOVERY_COMMANDS_GLOBAL } from '../../lib/src/lib/vscode-recovery-global';
 import { MANAGED_VOICE_GLOBAL } from '../../lib/src/lib/vscode-managed-voice-global';
@@ -147,7 +147,7 @@ export function getWebviewHtml(
   if (!html.includes(CSP_NONCE_PLACEHOLDER)) {
     throw new Error(
       `Webview HTML at ${indexPath} carries no ${CSP_NONCE_PLACEHOLDER}. ` +
-        'The build dropped `html.cspNonce` (vscode-ext/vite.config.ts); rebuild with `pnpm build:vscode`.',
+        'The build dropped `html.cspNonce` (vscode-ext/vite.config.mts); rebuild with `pnpm build:vscode`.',
     );
   }
   html = html.replaceAll(CSP_NONCE_PLACEHOLDER, () => nonce);

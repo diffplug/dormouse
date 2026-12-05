@@ -4,8 +4,8 @@ import tailwindcss from "@tailwindcss/vite";
 import { buildStampVitePlugin } from "../scripts/build-stamp.mjs";
 import { relayDefineVitePlugin, relayOriginDefine, resolveRelayOrigin } from "../scripts/relay-origin.mjs";
 import { workspaceSourceAliases } from "../scripts/workspace-sources.mjs";
-import { themeBootPlugin } from "../lib/src/lib/themes/boot-paint-plugin";
-import { STANDALONE_PAINT_PROFILE } from "./src/theme-paint-profile";
+import { themeBootPlugin } from "../lib/src/lib/themes/boot-paint-plugin.ts";
+import { STANDALONE_PAINT_PROFILE } from "./src/theme-paint-profile.ts";
 
 // https://v2.tauri.app/start/frontend/vite/
 const host = process.env.TAURI_DEV_HOST;

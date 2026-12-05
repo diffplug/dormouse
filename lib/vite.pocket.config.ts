@@ -4,9 +4,9 @@ import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { workspaceSourceAliases } from "../scripts/workspace-sources.mjs";
 
-import swConfig from "./vite.sw.config";
-import { themeBootPlugin } from "./src/lib/themes/boot-paint-plugin";
-import { POCKET_PAINT_PROFILE } from "./src/remote/pocket-app/pocket-theme";
+import swConfig from "./vite.sw.config.ts";
+import { themeBootPlugin } from "./src/lib/themes/boot-paint-plugin.ts";
+import { POCKET_PAINT_PROFILE } from "./src/remote/pocket-app/pocket-theme.ts";
 
 /**
  * Serve the worker from source while `dev:pocket` is running.

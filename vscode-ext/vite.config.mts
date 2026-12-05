@@ -4,7 +4,7 @@ import tailwindcss from "@tailwindcss/vite";
 import path from "path";
 import { buildStampVitePlugin } from "../scripts/build-stamp.mjs";
 import { workspaceSourceAliases } from "../scripts/workspace-sources.mjs";
-import { CSP_NONCE_PLACEHOLDER } from "./src/csp-nonce-placeholder";
+import { CSP_NONCE_PLACEHOLDER } from "./src/csp-nonce-placeholder.mts";
 
 /**
  * Builds the lib frontend for embedding in the VSCode extension webview.

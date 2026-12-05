@@ -5,7 +5,7 @@
  * fully opaque color, but VSCode authors selection tints with alpha because
  * VSCode itself renders them as overlays on the sidebar background. */
 
-import { parseColor, toHex } from '../css-color';
+import { parseColor, toHex } from '../css-color.ts';
 
 /** Composite `value` over `base`. If `value` has no alpha, it's returned
  *  unchanged. If either color can't be parsed, returns `value` as-is. */

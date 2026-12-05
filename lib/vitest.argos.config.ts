@@ -8,7 +8,7 @@ import { defineConfig, mergeConfig } from 'vitest/config';
 import { playwright } from '@vitest/browser-playwright';
 import { storybookTest } from '@storybook/addon-vitest/vitest-plugin';
 import { argosVitestPlugin } from '@argos-ci/storybook/vitest-plugin';
-import viteConfig from './vite.config';
+import viteConfig from './vite.config.ts';
 
 const configDir = path.join(import.meta.dirname, '.storybook');
 

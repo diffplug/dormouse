@@ -1,5 +1,5 @@
 import type { Config } from "@react-router/dev/config";
-import { DOCS_PAGES } from "./src/lib/docs-pages";
+import { DOCS_PAGES } from "./src/lib/docs-pages.ts";
 
 export default {
   appDirectory: "src",

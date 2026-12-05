@@ -1,6 +1,6 @@
 import { useRef } from 'react';
-import { restoreActiveTheme, setDefaultThemeId } from './apply';
-import { useBrowserLayoutEffect } from '../use-browser-layout-effect';
+import { restoreActiveTheme, setDefaultThemeId } from './apply.ts';
+import { useBrowserLayoutEffect } from '../use-browser-layout-effect.ts';
 
 /**
  * Apply the persisted theme (falling back to `defaultThemeId`) before the
