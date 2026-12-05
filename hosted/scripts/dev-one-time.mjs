@@ -3,7 +3,6 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync, realpathSyn
 import { request } from "node:http";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { toolHost } from "@dor-tools/scaffold/server";
 import { ONE_TIME_BASE } from "../../lib/scripts/assert-pocket-worker.mjs";
 import { parseConfig, renameBoundScripts } from "./workers.mjs";
 
@@ -243,6 +242,8 @@ async function main() {
   if (attached) return;
   // Run as a Tool, frame this port's page, not Wrangler's inspector, which
   // the same process tree also binds (docs/specs/dor-tool.md -> Tool channel).
+  // Imported here, so the test that loads this module needs no built scaffold.
+  const { toolHost } = await import("@dor-tools/scaffold/server");
   await toolHost().serve({ port: tryPort, path: PAGE_PATH });
 }
 
