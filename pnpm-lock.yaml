@@ -186,7 +186,7 @@ overrides:
   archiver-utils>glob@<14.0.2: 14.0.7
   node-pg-migrate>glob@<14.0.2: 14.0.7
   '@joshwooding/vite-plugin-react-docgen-typescript>glob@<14.0.2': 14.0.7
-  '@vscode/vsce>minimatch@<11.0.1': 11.0.9
+  '@vscode/vsce>minimatch@<11.0.1': 11.0.10
   js-beautify>glob@<14.0.6: 14.0.7
   mjml-cli>glob@<14.0.6: 14.0.7
   mjml-cli>minimatch@<11.0.8: 11.0.10
@@ -10689,7 +10689,7 @@ snapshots:
       jsonc-parser: 3.3.1
       marked: 18.1.1
       mime: 1.6.0
-      minimatch: 11.0.9
+      minimatch: 11.0.10
       parse5: 8.0.1
       proper-lockfile: 4.1.2
       read: 1.0.7
