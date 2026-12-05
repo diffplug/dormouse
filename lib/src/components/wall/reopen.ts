@@ -1,7 +1,7 @@
 import { isWorkspaceTransferPending } from '../../lib/window-session-aggregator';
 import type { ReopenResponse } from 'dor/commands/types';
 import { getPlatform } from '../../lib/platform';
-import { newestReopenClosedAt, popReopenRecord, pushReopenRecord, type ReopenRecord, type SurfaceReopenRecord, type TabReopenRecord, type WorkspaceReopenRecord } from '../../lib/reopen-stack';
+import { dropReopenRecords, newestReopenClosedAt, popReopenRecord, pushReopenRecord, type ReopenRecord, type SurfaceReopenRecord, type TabReopenRecord, type WorkspaceReopenRecord } from '../../lib/reopen-stack';
 import { withFreshSurfaceIds } from '../../lib/session-remap';
 import { getPendingKills, pendingKillKey, restorePendingKill, type PendingKill } from '../../lib/pending-kills';
 import { restoreSession } from '../../lib/session-restore';
@@ -27,6 +27,8 @@ export const NOTHING_TO_REOPEN = 'Nothing to reopen';
  * `dor reopen` stays focus-neutral and reads the answer instead.
  */
 export async function reopenClosed({ gesture }: { gesture: boolean }): Promise<ReopenResponse | null> {
+  // A tab goes with its Surface, whose own record holds its tabs.
+  dropReopenRecords((r) => r.kind === 'tab' && !tabTarget(r.surfaceId));
   const recordAt = newestReopenClosedAt() ?? 0;
   // Compare the host's windows with each candidate, including after a pending
   // aux terminal refuses: skipping it must also lower the host's cutoff.
@@ -41,27 +43,24 @@ export async function reopenClosed({ gesture }: { gesture: boolean }): Promise<R
     if (gesture) getWallHandle(getActiveWorkspaceId())?.showNotice(NOTHING_TO_REOPEN);
     return null;
   }
-  if (record.kind === 'tab') {
-    // A tab goes with its Surface, whose own record holds its tabs: past one
-    // gone, the next candidate answers, against the host's windows again.
-    const target = tabTarget(record.surfaceId);
-    return target ? reopenTab(record, target, gesture) : reopenClosed({ gesture });
-  }
+  if (record.kind === 'tab') return reopenTab(record, gesture);
   return record.kind === 'workspace' ? reopenWorkspace(record, gesture) : reopenSurface(record, gesture);
 }
 
-type TabTarget = { handle: WallHandle; open(url: string): void };
-
 /** Where a closed tab of `surfaceId` reopens: the Surface, while a Wall here
  *  holds it and its renderer opens tabs; else null. */
-function tabTarget(surfaceId: string): TabTarget | null {
+function tabTarget(surfaceId: string): { handle: WallHandle; open(url: string): void } | null {
   const handle = wallHandleOwning(surfaceId);
   const open = getAgentBrowserScreenController(surfaceId)?.tabs?.open;
   return handle && open ? { handle, open } : null;
 }
 
-/** A closed tab comes back as a new active tab at the end of its Surface's strip. */
-function reopenTab(record: TabReopenRecord, { handle, open }: TabTarget, gesture: boolean): ReopenResponse | null {
+/** A closed tab comes back as a new active tab at the end of its Surface's
+ *  strip; null when the Surface went while the host answered. */
+function reopenTab(record: TabReopenRecord, gesture: boolean): ReopenResponse | null {
+  const target = tabTarget(record.surfaceId);
+  if (!target) return null;
+  const { handle, open } = target;
   if (refuseTransferring(handle, record, gesture)) return null;
   open(record.url);
   if (gesture) {

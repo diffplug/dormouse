@@ -60,6 +60,11 @@ export function popReopenRecord(): ReopenRecord | undefined {
   return records.shift();
 }
 
+/** Drop every record `pred` matches. */
+export function dropReopenRecords(pred: (record: ReopenRecord) => boolean): void {
+  records.splice(0, records.length, ...records.filter((record) => !pred(record)));
+}
+
 /** When the newest record closed, or null with nothing to reopen. */
 export function newestReopenClosedAt(): number | null {
   return records[0]?.closedAt ?? null;

@@ -1226,15 +1226,17 @@ describe('AgentBrowserPanel tabs', () => {
     expect(sentKeys().map((m) => JSON.parse(m).eventType)).toEqual(['keyDown', 'keyUp']);
   });
 
-  it('leaves macOS ⌘⇧T uncancelled for Reopen\'s menu item, sending the page nothing', async () => {
+  it('leaves the macOS app menu\'s chords uncancelled for the menu, sending the page nothing', async () => {
     await renderWithTabs();
-    const init = { key: 'T', code: 'KeyT', metaKey: true, shiftKey: true, bubbles: true, cancelable: true };
-    // From the window's fallback, and from the pane holding the keyboard.
-    for (const target of [window, document.activeElement!]) {
-      const down = new KeyboardEvent('keydown', init);
-      const up = new KeyboardEvent('keyup', init);
-      await act(async () => { target.dispatchEvent(down); target.dispatchEvent(up); });
-      expect([down.defaultPrevented, up.defaultPrevented]).toEqual([false, false]);
+    // Reopen Closed and Quit, from the window's fallback and from the pane holding the keyboard.
+    for (const chord of [{ key: 'T', code: 'KeyT', shiftKey: true }, { key: 'q', code: 'KeyQ' }]) {
+      for (const target of [window, document.activeElement!]) {
+        const init = { ...chord, metaKey: true, bubbles: true, cancelable: true };
+        const down = new KeyboardEvent('keydown', init);
+        const up = new KeyboardEvent('keyup', init);
+        await act(async () => { target.dispatchEvent(down); target.dispatchEvent(up); });
+        expect([down.defaultPrevented, up.defaultPrevented]).toEqual([false, false]);
+      }
     }
     expect(container.contains(document.activeElement)).toBe(true);
     expect(sentKeys()).toEqual([]);

@@ -39,7 +39,7 @@ Source of truth: `lib/src/lib/reopen-stack.ts`; `reopenSurface` in `lib/src/comp
 
 **Reopen** takes the newest record across this Window's stack and the host's closed windows ([Workspaces and windows](#workspaces-and-windows)). A gesture brings what it reopened into view; an empty stack does nothing.
 
-- **Must bind `⌘⇧T` as a native menu item on macOS**, so it fires in passthrough with no interception in the window keydown dispatcher. **Never cancel it in a pane holding the keyboard**, a screencast's included (`docs/specs/standalone.md` → "Application menu").
+- **Must bind `⌘⇧T` as a native menu item on macOS**, so it fires in passthrough with no interception in the window keydown dispatcher; a pane holding the keyboard: `docs/specs/standalone.md` → "Application menu".
 - **Must bind command-mode `u` on every platform**, whatever is selected. **Never bind `Ctrl+Shift+T` on Windows or Linux**: in legacy encoding it reaches programs as `Ctrl+T` (readline, fzf, emacs).
 - **Must answer `dor reopen` (`window.reopen`) in the Window**, focus-neutral, refusing an empty stack (`docs/specs/dor-cli.md` → "dor reopen").
 

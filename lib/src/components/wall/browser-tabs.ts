@@ -7,7 +7,7 @@ import type { TabCommand } from '../../lib/platform/types';
 import { pushReopenRecord } from '../../lib/reopen-stack';
 import type { KeyLike } from './agent-browser-input';
 import { getAgentBrowserScreenController } from './agent-browser-screen';
-import { hasPrimaryModifier } from './keyboard/chords';
+import { hasPrimaryModifier, letterOf } from './keyboard/chords';
 
 /** One Surface's tabs, as its renderer registers them on its screen. */
 export interface BrowserTabs {
@@ -81,18 +81,6 @@ export function dispatchTabChord(surfaceId: string, e: KeyLike, mac = IS_MAC): b
 function digitOf(code: string): number | null {
   const match = /^(?:Digit|Numpad)([1-9])$/.exec(code);
   return match ? Number(match[1]) : null;
-}
-
-/** The letter a key types, or on a non-Latin layout the one at its position. */
-function letterOf(e: KeyLike): string {
-  if (/^[a-z]$/i.test(e.key)) return e.key.toLowerCase();
-  return /^Key[A-Z]$/.test(e.code) ? e.code.slice(3).toLowerCase() : '';
-}
-
-/** macOS ⌘⇧T, Reopen's menu item: a pane holding the keyboard leaves it
- *  uncancelled so the menu takes it. */
-export function isReopenChord(e: KeyLike, mac = IS_MAC): boolean {
-  return mac && e.metaKey && e.shiftKey && !e.ctrlKey && !e.altKey && letterOf(e) === 't';
 }
 
 /**

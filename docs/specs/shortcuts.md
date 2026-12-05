@@ -83,7 +83,7 @@ Every key not claimed above forwards to the embedded page while a screencast pan
 | `⌘W` (macOS) / `Ctrl+W`, `Ctrl+F4` (others) | Close tab | |
 | `⌃Tab` / `⌃⇧Tab`; `⌘⇧]` / `⌘⇧[` (macOS); `Ctrl+PgDn` / `Ctrl+PgUp` (others) | Next / previous tab | Where VS Code claims a chord first, only the command-mode keys work. |
 | `⌘1`–`⌘8` / `⌘9` (macOS); `Ctrl+1`–`Ctrl+8` / `Ctrl+9` (others) | Nth tab / last tab | |
-| `⌘⇧T` (macOS) | Reopen | Reopens what closed last, a tab included ([reopen.md](reopen.md#reopen-verb)); a screencast never forwards it. |
+| `⌘⇧T` (macOS) | Reopen | [reopen.md](reopen.md#reopen-verb) |
 | `c` / `Esc` (render-swap warning) | Continue / cancel | [dor-browser.md](dor-browser.md#display-modal-and-render-swaps) |
 
 ## Terminal context properties

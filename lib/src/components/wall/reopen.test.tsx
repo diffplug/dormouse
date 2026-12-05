@@ -153,7 +153,7 @@ describe('Reopen a closed browser tab', () => {
     await renderTerminalBesideBrowser();
     pushReopenRecord({ kind: 'tab', closedAt: 2000, surfaceId: 'surface:gone', url: 'https://gone.example/' });
     expect(await control(WINDOW_CONTROL_METHODS.reopen)).toEqual({ ok: true, result: { status: 'reopened', kind: 'window' } });
-    expect(reopenClosedWindow.mock.calls).toEqual([[2000], [0]]);
+    expect(reopenClosedWindow.mock.calls).toEqual([[0]]);
     expect(_reopenRecordsForTesting()).toEqual([]);
   });
 });

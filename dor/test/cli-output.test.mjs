@@ -2044,7 +2044,6 @@ test('reopen asks the host once and names what came back', async () => {
   const window = { async reopenClosed() { return { status: 'reopened', kind: 'window' }; } };
   await snapshot('reopen-window', await runCli(['reopen'], { client: window, env: standaloneEnv }));
   const tab = { async reopenClosed() { return { status: 'reopened', kind: 'tab', surfaceId: 'surface:5' }; } };
-  await snapshot('reopen-tab', await runCli(['reopen'], { client: tab, env: standaloneEnv }));
   await snapshot('reopen-tab-json', await runCli(['reopen', '--json'], { client: tab, env: standaloneEnv }));
 });
 

@@ -843,17 +843,16 @@ export class AgentBrowserSurfaceController {
   /** The daemon can be driven again: catch up on what waited for it. The
    *  pane's size goes to the host once the socket opens. */
   private drivable(): void {
-    const { url, headed, viewport, tabs } = this.pendingIntent;
-    this.pendingIntent = {};
+    // Tabs wait out a relaunch.
+    const { url, headed, viewport, ...waiting } = this.pendingIntent;
+    this.pendingIntent = waiting;
     // A popped-out window is never sized.
     if (viewport && !this.headed) this.issueFixedViewport(viewport);
-    if (headed !== undefined && headed !== this.headed) {
-      this.relaunch(headed, url);
-      if (tabs) this.pendingIntent.tabs = tabs;
-      return;
-    }
+    if (headed !== undefined && headed !== this.headed) return this.relaunch(headed, url);
     if (url) this.drive(`open ${url}`, (browser) => browser.navigate(url));
-    for (const tab of tabs ?? []) this.openTab(tab);
+    const { tabs = [] } = waiting;
+    delete this.pendingIntent.tabs;
+    for (const tab of tabs) this.openTab(tab);
   }
 
   /** Open a tab, blank or at `url`, and make it active. A page asked for while

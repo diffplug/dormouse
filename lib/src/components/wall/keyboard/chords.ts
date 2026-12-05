@@ -31,3 +31,20 @@ export function isBareModifierKey(e: KeyboardEvent): boolean {
 export function hasPasteModifier(e: KeyboardEvent): boolean {
   return e.metaKey || e.ctrlKey;
 }
+
+/** The letter a key types, or on a non-Latin layout the one at its position. */
+export function letterOf(e: { key: string; code: string }): string {
+  if (/^[a-z]$/i.test(e.key)) return e.key.toLowerCase();
+  return /^Key[A-Z]$/.test(e.code) ? e.code.slice(3).toLowerCase() : '';
+}
+
+/** The ⌘ chords of the macOS app menu no pane owns: Quit, Hide, Hide Others,
+ *  Minimize, Enter Full Screen, Reopen Closed. */
+const APP_MENU_CHORDS = new Set(['q', 'h', '⌥h', 'm', '⌃f', '⇧t']);
+
+/** Whether `e` is an {@link APP_MENU_CHORDS} chord, which a pane holding the
+ *  keyboard leaves uncancelled so the menu takes it. */
+export function isAppMenuChord(e: { key: string; code: string; altKey: boolean; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean }, mac = IS_MAC): boolean {
+  if (!mac || !e.metaKey) return false;
+  return APP_MENU_CHORDS.has(`${e.ctrlKey ? '⌃' : ''}${e.altKey ? '⌥' : ''}${e.shiftKey ? '⇧' : ''}${letterOf(e)}`);
+}

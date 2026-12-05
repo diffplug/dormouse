@@ -8,7 +8,8 @@ import { isMacSelectAll } from '../../lib/select-all';
 import type { BrowserViewportSetting } from 'dor-lib-common/browser-viewports';
 import type { RenderMode } from './agent-browser-screen';
 import { TabStrip, useTabSwapGate } from './TabStrip';
-import { closeTab, isReopenChord, runTabCommand } from './browser-tabs';
+import { closeTab, runTabCommand } from './browser-tabs';
+import { isAppMenuChord } from './keyboard/chords';
 import { resolveRenderMode } from './browser-surface';
 import { BROWSER_PROVIDER_GUI, surfaceProvider } from './browser-automation';
 import { MOUSE_BUTTONS, MOUSE_BUTTON_MASKS, modifiers } from './agent-browser-input';
@@ -330,15 +331,15 @@ export function AgentBrowserPanel({ id, params: rawParams, parked, renderMode: r
     return () => canvas.removeEventListener('wheel', onWheel);
   }, [controller, toDevice]);
 
-  // Left uncancelled, Reopen's menu item takes its chord.
+  // Left uncancelled, the app menu takes its chords.
   const onKeyDown = (e: React.KeyboardEvent) => {
-    if (!interactiveRef.current || isReopenChord(e)) return;
+    if (!interactiveRef.current || isAppMenuChord(e)) return;
     e.preventDefault();
     controller.handleKeyDownLike(e);
   };
 
   const onKeyUp = (e: React.KeyboardEvent) => {
-    if (!interactiveRef.current || isReopenChord(e)) return;
+    if (!interactiveRef.current || isAppMenuChord(e)) return;
     e.preventDefault();
     controller.sendKeyUp(e);
   };
@@ -359,7 +360,7 @@ export function AgentBrowserPanel({ id, params: rawParams, parked, renderMode: r
     const forward = (e: KeyboardEvent) => {
       // The Wall cancels ⌘A only to stop a native select-all of its UI
       // (docs/specs/mouse-and-clipboard.md → "3.9 Select All"); the page still takes it.
-      if (!interactiveRef.current || (e.defaultPrevented && !isMacSelectAll(e)) || isReopenChord(e)) return;
+      if (!interactiveRef.current || (e.defaultPrevented && !isMacSelectAll(e)) || isAppMenuChord(e)) return;
       const el = elRef.current;
       if (el && e.target instanceof Node && el.contains(e.target)) return;
       // A screen modal (or any dialog) renders outside the pane element, so the

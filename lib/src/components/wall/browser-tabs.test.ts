@@ -3,7 +3,7 @@ import type { AgentBrowserTab } from '../../lib/agent-browser-tab';
 import { getAgentBrowserScreenController } from './agent-browser-screen';
 import type { TabCommand } from '../../lib/platform/types';
 import { _reopenRecordsForTesting, _resetReopenStackForTesting } from '../../lib/reopen-stack';
-import { closeTab, dispatchTabChord, isReopenChord, runTabCommand, tabChord } from './browser-tabs';
+import { closeTab, dispatchTabChord, runTabCommand, tabChord } from './browser-tabs';
 import { registerStubScreen } from './wall-test-utils';
 import cases from './tab-chord-cases.json';
 
@@ -19,16 +19,6 @@ describe('tabChord', () => {
   it.each(cases as [boolean, string, string, string, TabCommand | null][])('on macOS %s, %s %s (%s) is %s', (mac, mods, key, code, command) => {
     const held = (name: string) => mods.split('+').includes(name);
     expect(tabChord(press({ key, code, metaKey: held('meta'), ctrlKey: held('ctrl'), shiftKey: held('shift'), altKey: held('alt') }), mac)).toBe(command);
-  });
-});
-
-describe('isReopenChord', () => {
-  it('is macOS ⌘⇧T alone, on any layout', () => {
-    expect(isReopenChord(press({ metaKey: true, shiftKey: true, key: 'T', code: 'KeyT' }), true)).toBe(true);
-    expect(isReopenChord(press({ metaKey: true, shiftKey: true, key: 'Е', code: 'KeyT' }), true)).toBe(true);
-    expect(isReopenChord(press({ metaKey: true, key: 't', code: 'KeyT' }), true)).toBe(false);
-    expect(isReopenChord(press({ metaKey: true, shiftKey: true, altKey: true, key: 'T', code: 'KeyT' }), true)).toBe(false);
-    expect(isReopenChord(press({ ctrlKey: true, shiftKey: true, key: 'T', code: 'KeyT' }), false)).toBe(false);
   });
 });
 
