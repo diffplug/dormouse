@@ -1,7 +1,7 @@
 import { webcrypto } from 'node:crypto';
 import { IDBFactory, IDBObjectStore } from 'fake-indexeddb';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { probePocketKeyStorage } from './pocket-db';
+import { POCKET_KEY_STORAGE, probePocketKeyStorage } from './pocket-db';
 
 beforeEach(() => {
   vi.stubGlobal('crypto', webcrypto);
@@ -80,13 +80,13 @@ it('rejects a pairing subkey that does not survive readback, or derives another 
   }
 });
 
-it('names a failed 768-bit HKDF derive in either mode, the one failure no storage mode survives', async () => {
+it('names a failed 768-bit HKDF derive in every storage, the one failure none survives', async () => {
   const deriveBits = crypto.subtle.deriveBits.bind(crypto.subtle);
   vi.spyOn(crypto.subtle, 'deriveBits').mockImplementation((algorithm, key, length) =>
     (algorithm as { name: string }).name === 'HKDF' && length === 768
       ? Promise.reject(new DOMException('unsupported', 'OperationError'))
       : deriveBits(algorithm, key, length));
-  for (const mode of ['native', 'encrypted'] as const) {
-    await expect(probePocketKeyStorage(mode)).rejects.toThrow('Diagnostic: use-original-pairing-key / OperationError.');
+  for (const storage of POCKET_KEY_STORAGE) {
+    await expect(probePocketKeyStorage(storage)).rejects.toThrow('Diagnostic: use-original-pairing-key / OperationError.');
   }
 });

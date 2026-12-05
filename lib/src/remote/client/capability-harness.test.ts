@@ -33,7 +33,7 @@ it('retains an isolated checkpoint, rejects same-page verification, and recovers
   const second = await restartModule();
   const report = await second.verifyRestart();
   expect(report).toMatchObject({
-    version: '4', formats: ['aes-gcm-x25519-v1', 'native-hkdf', 'aes-gcm-hkdf-v1'], authenticatedContext: true,
+    version: '5', formats: ['aes-gcm-x25519-v1', 'native-hkdf', 'aes-gcm-hkdf-v1'], authenticatedContext: true,
     status: 'PASS', newPageInstance: true, retained: true,
   });
   expect(JSON.stringify(report)).not.toMatch(/ciphertext|peerPublic|expected|privateKey|salt|hkdfNative|hkdfEnvelope/);
@@ -67,7 +67,7 @@ it('fails closed when a retained checkpoint ciphertext is corrupted', async () =
 it('runs real crypto operations, including encrypted X25519, without touching Pocket state', async () => {
   const open = vi.spyOn(indexedDB, 'open');
   const report = await runCapabilities();
-  expect(report.results).toHaveLength(28);
+  expect(report.results).toHaveLength(29);
   expect(report.results.filter((row: { status: string }) => row.status !== 'PASS')).toEqual([]);
   expect(report.pairingStorage).toBe('native');
   expect(report.cleanupErrors).toEqual([]);
@@ -106,7 +106,10 @@ it.each(['legacy', 'context', 'public-key', 'pairing-key-context'])('rejects a %
 it('continues after simulated WebKit X25519 failures and distinguishes missing readback', async () => {
   const put = IDBObjectStore.prototype.put;
   vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (this: IDBObjectStore, value, key) {
-    if (value?.key?.algorithm?.name === 'X25519') throw new DOMException('clone failed', 'DataError');
+    // An inline record holding a native X25519 key: the harness's row, or the preflight's.
+    if ((value?.key ?? value?.clientStaticKeyPair?.privateKey)?.algorithm?.name === 'X25519') {
+      throw new DOMException('clone failed', 'DataError');
+    }
     if (value?.algorithm?.name === 'X25519') return put.call(this, null, key);
     return put.call(this, value, key);
   });
@@ -115,20 +118,25 @@ it('continues after simulated WebKit X25519 failures and distinguishes missing r
   expect(byId('X25519-inline')).toMatchObject({ status: 'FAIL', stage: 'write' });
   expect(byId('X25519-explicit')).toMatchObject({ status: 'FAIL', stage: 'validate' });
   expect(byId('encrypted-x25519')).toMatchObject({ status: 'PASS' });
+  // An iPhone's outcome: the static encrypted, the pairing subkeys native.
+  expect(byId('pairing-native')).toMatchObject({ error: expect.stringContaining('write-record / DataError') });
+  expect(report.pairingStorage).toBe('encrypted-static');
   await vi.waitFor(async () => expect(await indexedDB.databases()).toEqual([]));
 });
 
 it('tells a phone whose HKDF keys do not persist natively from one whose HKDF cannot derive', async () => {
   type Row = { id: string; status: string; stage?: string; error?: string };
   const row = (report: { results: unknown[] }, id: string) => (report.results as Row[]).find((each) => each.id === id);
-  // Native HKDF storage fails: the encrypted mode pairs.
+  // Native HKDF storage fails: only the all-encrypted storage pairs.
   const put = IDBObjectStore.prototype.put;
   const clone = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (this: IDBObjectStore, value, key) {
     if (value?.pairingKeys?.handshake?.algorithm?.name === 'HKDF') throw new DOMException('clone failed', 'DataCloneError');
     return put.call(this, value, key);
   });
   const persistence = await runCapabilities();
-  expect(row(persistence, 'pairing-native')?.error).toContain('write-record / DataCloneError');
+  for (const id of ['pairing-native', 'pairing-encrypted-static']) {
+    expect(row(persistence, id)?.error).toContain('write-record / DataCloneError');
+  }
   expect(persistence.pairingStorage).toBe('encrypted');
   clone.mockRestore();
 
@@ -140,7 +148,7 @@ it('tells a phone whose HKDF keys do not persist natively from one whose HKDF ca
       : deriveBits(algorithm, key, length));
   const derive = await runCapabilities();
   expect(row(derive, 'HKDF-memory')).toMatchObject({ status: 'FAIL', stage: 'use-key' });
-  for (const id of ['pairing-native', 'pairing-encrypted']) {
+  for (const id of ['pairing-native', 'pairing-encrypted-static', 'pairing-encrypted']) {
     expect(row(derive, id)?.error).toContain('use-original-pairing-key / OperationError');
   }
   expect(derive.pairingStorage).toBe('none');

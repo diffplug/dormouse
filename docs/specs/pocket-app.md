@@ -126,7 +126,7 @@ Source of truth: `getPushAvailability` / `subscribeToPushInBrowser` in `lib/src/
 
 ## What Pocket stores
 
-**Must have a successful current-page storage probe before a scan starts registration, sign-in, token retirement, or pairing**, selecting one format for the Client static and the pairing subkeys per [remote-security-model.md](./remote-security-model.md) → Client statics. **Both formats failing shows a storage compatibility error without resetting pairing data**, pointing at `/diagnostics/index.html`; **it names the failed probe stage and an allowlisted exception name, never a browser exception message or key material.** (rationale)
+**Must have a successful current-page storage probe before a scan starts registration, sign-in, token retirement, or pairing**, selecting the formats of the Client static and the pairing subkeys per [remote-security-model.md](./remote-security-model.md) → Client statics and → Pairing secret. **Every probe failing shows a storage compatibility error without resetting pairing data**, pointing at `/diagnostics/index.html`; **it names the failed probe stage and an allowlisted exception name, never a browser exception message or key material.** (rationale)
 
 **Must use metadata-only summaries for listing, push registration and queries, removal, and re-pair identity checks**, so a corrupt key blocks none of them; connection and push decryption use full records. **A connection-record read failure shows fixed retry/scan text, never browser exception details, and changes no authorization**: a fresh scan keeps the Burrow pin and requires fresh approval. (rationale)
 
@@ -160,7 +160,7 @@ Source of truth: `registerPocketServing` in `relay/src/app.ts`; `pocketRoutes` i
 - **Must retain a restart checkpoint only on explicit preparation**, in a diagnostic-only database, until explicit cleanup; verification needs a new page instance and derives the saved expected result with the recovered key.
 - **Never claim a page reload proves process termination.**
 
-**Must identify harness v4 production-format reports and reject legacy restart checkpoints with explicit cleanup/reprepare instructions**, never silently reclassifying experimental evidence (rationale). **A report runs Pocket's storage probe per format, naming the one pairing selects, or none.**
+**Must identify harness v5 production-format reports and reject legacy restart checkpoints with explicit cleanup/reprepare instructions**, never silently reclassifying experimental evidence (rationale). **A report runs Pocket's storage probe for each storage it can select, naming the one pairing selects, or none.**
 
 Source of truth: `runCapabilities` in `lib/pocket/diagnostics/capabilities.js`.
 
