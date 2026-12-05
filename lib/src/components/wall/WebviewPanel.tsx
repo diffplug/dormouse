@@ -25,7 +25,7 @@ import type { ChromeActions } from './agent-browser-screen';
 import { offeredRenderModes } from './browser-automation';
 import { browserSurfaceUrl, tabDisplayTitle } from './browser-url';
 import { closeTab, dispatchTabChord, runTabCommand } from './browser-tabs';
-import { NewTabPrompt, useUndrivenScreen } from './IframePanel';
+import { useUndrivenScreen } from './IframePanel';
 import { TabStrip } from './TabStrip';
 import { acquireWebviewTabs, type WebviewTab, type WebviewTabs } from './webview-tabs';
 
@@ -136,7 +136,6 @@ function WebviewTabView({ surfaceId: id, tab, tabs, parked, chromeRef }: {
   statusRef.current = status;
   // Bumped to open again after a failure.
   const [attempt, setAttempt] = useState(0);
-  const [pendingOpenUrl, setPendingOpenUrl] = useState<string | null>(null);
   // The page waits on its alert, confirm, or prompt until it is answered, so
   // every way out of this view answers it: no, by default.
   const [dialog, setDialog] = useState<PageDialog | null>(null);
@@ -226,9 +225,9 @@ function WebviewTabView({ surfaceId: id, tab, tabs, parked, chromeRef }: {
           if (!event.focused) takeStill();
           break;
         case 'open-window': {
-          // Its prompt hides every pane webview, so only a page on screen may raise it.
+          // Only a page on screen may open a tab, and the host already took a press.
           const next = shownRef.current ? browserSurfaceUrl(event.url) : null;
-          if (next) setPendingOpenUrl(next);
+          if (next) tabs.open(next);
           break;
         }
         case 'dialog':
@@ -356,18 +355,6 @@ function WebviewTabView({ surfaceId: id, tab, tabs, parked, chromeRef }: {
       ) : tab.still && !shown && status.kind === 'open' ? (
         <Still image={tab.still} />
       ) : null}
-      {pendingOpenUrl && seen && (
-        <NewTabPrompt
-          url={pendingOpenUrl}
-          refusal={null}
-          openLabel="Open in new tab"
-          onOpen={() => {
-            setPendingOpenUrl(null);
-            tabs.open(pendingOpenUrl);
-          }}
-          onCancel={() => setPendingOpenUrl(null)}
-        />
-      )}
       {dialog && seen ? (
         <PageDialogPrompt
           asker={`${dialog.origin || 'This page'} says:`}

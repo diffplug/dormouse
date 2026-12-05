@@ -1970,9 +1970,7 @@ describe('Wall on the Lath engine', () => {
     await act(async () => root.render(<Wall restoredLathLayout={webviewLayout('webview')} initialMode="command" />));
     await flush();
 
-    act(() => pane.emit({ id: 'surface:web#1', kind: 'open-window', url: 'https://example.com/popup' }));
-    const open = [...container.querySelectorAll('button')].find((button) => button.textContent === 'Open in new tab')!;
-    await act(async () => { open.click(); });
+    await act(async () => { pane.emit({ id: 'surface:web#1', kind: 'open-window', url: 'https://example.com/popup' }); });
     await flush();
     expect(leafIds()).toEqual(['surface:web']);
     expect(pane.of('open').at(-1)).toEqual(['open', 'surface:web#2', 'https://example.com/popup']);

@@ -64,7 +64,7 @@ Source of truth: `install`, `on_raw_input`, and `tab_chord` in `standalone/src-t
 
 - A page may also frame its own `about:`, `blob:`, and `data:` documents (rationale); its permission requests meet an explicit handler, and its fullscreen never leaves its pane (rationale).
 - The panel says so when the host refuses a page's download, for a page on screen. On Windows the page menu has no "Save as" (`docs/specs/security-local.md` -> "Webview panes").
-- A new-window request takes a press (rationale), opens nothing itself, and counts only from a page on screen: the panel asks while its pane is in sight, then opens the URL as a new active tab in its own pane.
+- A new-window request takes a press, opens nothing itself, and counts only from a page on screen: the panel opens the URL as a new active tab in its own pane, without asking (rationale).
 - **Must answer each of a page's alerts, confirms, and prompts exactly once** (rationale). The panel asks one at a time in its pane, from a page on screen; any other, and one pending when its panel unmounts, its tab is left, its header navigates, or its view closes, is answered no, a prompt null. A page's `beforeunload` asks nothing: the page leaves.
 - A page reaches a local file only as one the user picks in the system's file picker or drops on it.
 - One persistent profile serves every pane webview.

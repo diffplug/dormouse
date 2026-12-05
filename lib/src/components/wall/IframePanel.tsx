@@ -778,14 +778,12 @@ export function ExternalPreviewPrompt({ origin, publicAddress, offer, onAllow, o
   );
 }
 
-export function NewTabPrompt({ url, refusal, remedyLabel, openLabel = 'Open in new pane', onOpen, onCancel }: {
+function NewTabPrompt({ url, refusal, remedyLabel, onOpen, onCancel }: {
   url: string;
   /** Why an iframe cannot show it, so it opens in `remedyLabel` instead. */
   refusal: string | null;
   /** Absent: no other renderer to recommend. */
   remedyLabel?: string;
-  /** What opening it without a refusal does. */
-  openLabel?: string;
   onOpen: () => void;
   onCancel: () => void;
 }) {
@@ -803,7 +801,7 @@ export function NewTabPrompt({ url, refusal, remedyLabel, openLabel = 'Open in n
           onClick={(e) => { e.stopPropagation(); onOpen(); }}
           className={modalActionButton({ tone: 'primary' })}
         >
-          {refusal ? `Open in ${remedyLabel}` : openLabel}
+          {refusal ? `Open in ${remedyLabel}` : 'Open in new pane'}
         </button>
         <button
           type="button"

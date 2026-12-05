@@ -212,38 +212,35 @@ describe('WebviewPanel', () => {
     expect(actions.onFrameLeader).toHaveBeenCalledOnce();
   });
 
-  it('asks before opening a new-window target as a new active tab, hiding the view while it asks', async () => {
+  it('opens a new-window target from a page on screen as a new active tab, without asking', async () => {
     const onOpenBrowserPane = vi.fn();
     await show({ actions: stubWallActions({ onOpenBrowserPane }) });
     moved();
     act(() => pane.emit({ id: VIEW, kind: 'open-window', url: 'javascript:alert(1)' }));
-    expect(container.textContent).not.toContain('wants to open a new tab');
+    expect(strip()).toEqual([]);
 
     act(() => pane.emit({ id: VIEW, kind: 'open-window', url: 'https://example.com/popup' }));
-    expect(container.textContent).toContain('wants to open a new tab');
-    expect(lastPlace()).toEqual(['place', VIEW, null]);
-    const open = [...container.querySelectorAll('button')].find((button) => button.textContent === 'Open in new tab')!;
-    await act(async () => open.click());
+    expect(container.textContent).not.toContain('wants to open a new tab');
     expect(onOpenBrowserPane).not.toHaveBeenCalled();
     expect(strip()).toEqual(['example.com', 'example.com/popup*']);
     expect(pane.of('open').at(-1)).toEqual(['open', `${ID}#2`, 'https://example.com/popup']);
   });
 
-  it('raises a new-window prompt only from a page on screen, and shows it only while its pane is in sight', async () => {
-    // Its prompt hides every pane webview, which a page nobody can see must not do.
+  it('ignores a new-window request from a page off screen: a parked or occluded pane, or a background tab', async () => {
     await show({ parked: true });
     moved();
-    act(() => pane.emit({ id: VIEW, kind: 'open-window', url: 'https://example.com/popup' }));
+    act(() => pane.emit({ id: VIEW, kind: 'open-window', url: 'https://example.com/parked' }));
+    await show({ extra: <Occluder /> });
+    moved();
+    act(() => pane.emit({ id: VIEW, kind: 'open-window', url: 'https://example.com/occluded' }));
     await show();
-    expect(container.textContent).not.toContain('wants to open a new tab');
+    expect(strip()).toEqual([]);
 
     moved();
     act(() => pane.emit({ id: VIEW, kind: 'open-window', url: 'https://example.com/popup' }));
-    expect(container.textContent).toContain('wants to open a new tab');
-    await show({ parked: true });
-    expect(container.textContent).not.toContain('wants to open a new tab');
-    await show();
-    expect(container.textContent).toContain('wants to open a new tab');
+    expect(strip()).toEqual(['example.com', 'example.com/popup*']);
+    act(() => pane.emit({ id: VIEW, kind: 'open-window', url: 'https://example.com/background' }));
+    expect(strip()).toEqual(['example.com', 'example.com/popup*']);
   });
 
   it('asks a page\'s dialog in its pane as the page\'s plain text, hiding the view, and answers what the user chose', async () => {

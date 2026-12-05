@@ -64,4 +64,4 @@ WebView2 draws its own dialogs in a window of their own, 896 px wide at scale 2:
 
 **Why Windows has no "Save as".** The engine's page menu item wrote the page and its images to the folder chosen, and the download handler never heard of it; "Save image as", "Save link as", and the PDF viewer's Save all reach that handler and write nothing (2026-11-19).
 
-**Why a new window takes a press.** On Windows `window.open` from a timer raised `NewWindowRequested` with `IsUserInitiated` false, and from a press true; on macOS `javaScriptCanOpenWindowsAutomatically` off leaves a scripted one unraised.
+**Why a new window takes a press.** On Windows `window.open` from a timer raised `NewWindowRequested` with `IsUserInitiated` false, and from a press true; on macOS `javaScriptCanOpenWindowsAutomatically` off leaves a scripted one unraised. The press is the gate, so the panel does not ask: the request becomes a tab in the source's own pane, which changes no layout, as Chrome and the agent-browser screencasts do. It asked while a new window opened a pane beside the source.
