@@ -25,10 +25,11 @@ function dispatchToolOpen(id: string, { path, place, trusted, fragment, proof }:
   newest.set(id, sequence);
   // A document link resolves from here only for a Tool showing no document.
   const cwd = getInheritableCwd(id) ?? directoryOf(path);
-  // A document link, one replacing its Tool or one the user did not pick,
-  // reports its own failure (docs/specs/dor-tool.md -> Document navigation).
+  // A document link, one replacing its Tool or one the user did not pick (no
+  // `trusted` with a proof, which the handler checks), reports its own
+  // failure (docs/specs/dor-tool.md -> Document navigation).
   const claim = trusted ? proof : undefined;
-  if (place === 'self' || (place === 'new' && !trusted)) {
+  if (place === 'self' || (place === 'new' && claim === undefined)) {
     return requestOpen(id, { file: path, link: place === 'self' ? 'current' : 'new', fragment, cwd }, claim);
   }
   const open = (preview: boolean, settled?: (failed: boolean) => void) =>
