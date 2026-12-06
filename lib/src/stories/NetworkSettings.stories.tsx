@@ -336,8 +336,7 @@ export const SwitchingLevels: Story = {
     await userEvent.click(canvas.getByRole('radio', { name: /^Nowhere/ }));
     await canvas.findByText(/^Nothing\. Terminals, browser panes, and agents/);
     await canvas.findByText('Allowed networks');
-    await canvas.findByRole('button', { name: 'Local networks only' });
-    await canvas.findByRole('button', { name: 'Anywhere' });
+    await canvas.findByText('Choose a level other than Nowhere above to connect a phone.');
   },
 };
 
@@ -365,12 +364,12 @@ export const SelfHost: Story = {
   },
 };
 
-/** A self-host build at Nothing, before enrolling: Anywhere, through its Relay, is the way to a phone. */
+/** A self-host build at Nothing, before enrolling: Anywhere, through its Relay, is a level to choose. */
 export const SelfHostNothing: Story = {
   parameters: { primedBurrow: selfHost(nothingPolicy()) },
   play: async ({ canvasElement }) => {
     const canvas = await settled(canvasElement);
-    await canvas.findByRole('button', { name: /^Anywhere, through / });
+    await canvas.findByRole('radio', { name: /^Anywhere, through / });
   },
 };
 
