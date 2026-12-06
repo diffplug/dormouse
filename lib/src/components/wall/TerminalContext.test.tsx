@@ -362,6 +362,21 @@ it('presses nothing on a held Enter or Space, in the properties or the list the 
   expect(props.onPort).not.toHaveBeenCalled();
 });
 
+it('presses nothing on a held Enter in the Tool display list or the title explanation', async () => {
+  props = { ...props, terminalRole: 'tool', display: { url: 'http://localhost:5173/', current: 'iframe', offered: ['iframe', 'agent-browser-screencast'], onDisplay: vi.fn() } };
+  render();
+  const held = () => { const event = new KeyboardEvent('keydown', { key: 'Enter', repeat: true, bubbles: true, cancelable: true }); act(() => { document.activeElement!.dispatchEvent(event); }); return event.defaultPrevented; };
+  for (const [opener, list] of [['Switch where this page shows', 'Switch where this page shows'], ['Explain this title', 'Title sources']] as const) {
+    act(() => button(opener).focus());
+    expect(held(), opener).toBe(true);
+    await click(opener);
+    expect(container.querySelector(`[role="dialog"][aria-label="${list}"]`)?.contains(document.activeElement), list).toBe(true);
+    expect(held(), list).toBe(true);
+    await press('Escape');
+  }
+  expect(props.display!.onDisplay).not.toHaveBeenCalled();
+});
+
 it('answers no key while its Workspace is hidden', async () => {
   act(() => root.render(<WorkspaceActiveContext.Provider value={false}><TerminalContextView {...props} /></WorkspaceActiveContext.Provider>));
   act(() => container.querySelector<HTMLElement>('[data-terminal-context]')!.focus());
