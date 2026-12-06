@@ -55,24 +55,6 @@ it('shows static context and initial details together when layout animation is d
   expect(container.querySelector('[role="dialog"]')?.closest('.terminal-context-content')).not.toBeNull();
 });
 
-it('reveals from the opening pointer, or with none from the middle of the edge facing its source', () => {
-  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ left: 100, top: 50, width: 400, height: 200 } as DOMRect);
-  const origin = () => {
-    const style = container.querySelector<HTMLElement>('[data-terminal-context]')!.style;
-    return [style.getPropertyValue('--context-origin-x'), style.getPropertyValue('--context-origin-y')];
-  };
-  props.placement = { side: 'right', available: ['right', 'top'], onChange: vi.fn() };
-  render();
-  expect(origin()).toEqual(['0px', '100px']);
-  props.placement = { ...props.placement, side: 'top' };
-  render();
-  expect(origin()).toEqual(['200px', '200px']);
-  props.origin = { x: 130, y: 60 };
-  render();
-  expect(origin()).toEqual(['30px', '10px']);
-  vi.restoreAllMocks();
-});
-
 it('keeps the opening action focused and Escape available while suppressing repeat launches', async () => {
   vi.useFakeTimers();
   let finish!: () => void;

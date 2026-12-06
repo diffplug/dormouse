@@ -618,18 +618,14 @@ export function ContextShell({ kind, mode, closing = false, origin, placement, k
   const surface = useRef<HTMLElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
-  // The edge facing the source is cut into teeth that reach over it (DESIGN.md → "Terminal Context Teeth").
-  const teeth = placement && oppositeEdge(placement.side);
-  // Offsets of the opening pointer inside the surface, or with none (a key opened it) the middle
-  // of the teeth edge, so the reveal grows out of its source; the keyframes clamp them.
+  // Offsets of the opening pointer inside the surface; the keyframes clamp them.
   useLayoutEffect(() => {
     const element = surface.current;
     if (!element) return;
     const rect = element.getBoundingClientRect();
-    const across = (start: ContextSide, end: ContextSide, size: number) => teeth === end ? size : teeth === start || !teeth ? 0 : size / 2;
-    element.style.setProperty('--context-origin-x', `${origin ? origin.x - rect.left : across('left', 'right', rect.width)}px`);
-    element.style.setProperty('--context-origin-y', `${origin ? origin.y - rect.top : across('top', 'bottom', rect.height)}px`);
-  }, [origin, teeth]);
+    element.style.setProperty('--context-origin-x', `${origin ? origin.x - rect.left : 0}px`);
+    element.style.setProperty('--context-origin-y', `${origin ? origin.y - rect.top : 0}px`);
+  }, [origin]);
   useEffect(() => { if (!closing) surface.current?.focus({ preventScroll: true }); }, [closing]);
   const close = useCallback(() => { if (surface.current) snapshotExit(surface.current, content.current); onClose(); }, [onClose]);
   useEffect(() => {
@@ -639,6 +635,8 @@ export function ContextShell({ kind, mode, closing = false, origin, placement, k
     document.addEventListener('pointerdown', outside, true);
     return () => document.removeEventListener('pointerdown', outside, true);
   }, [closing, close]);
+  // The edge facing the source is cut into teeth that reach over it (DESIGN.md → "Terminal Context Teeth").
+  const teeth = placement && oppositeEdge(placement.side);
   const count = useTeethCount(panel, teeth);
   const shape = teeth && count ? contextTeeth(teeth, count) : undefined;
   const reach = (side: ContextSide) => (side === teeth ? DEPTH : 0);
@@ -760,7 +758,7 @@ export function TerminalContextView(p: TerminalContextViewProps) {
           style={{ paddingLeft: 12 + reach('left'), paddingRight: 4 + reach('right'), paddingTop: reach('top') }}>
           {/* Named at every width, so a Tool's own terminal never passes for an aux terminal. */}
           <span className="flex shrink-0 items-center gap-2 font-semibold"><TerminalIcon size={15} /><span className="@[48rem]:hidden">{terminalName}</span><span className="hidden @[48rem]:inline">{terminalName} terminal</span></span>
-          {statusLabel && <div className="flex min-w-0 items-center gap-2 text-muted">{p.runningCommand !== undefined ? <CircleNotchIcon size={13} className="shrink-0 animate-spin motion-reduce:animate-none" /> : <CheckIcon size={13} className="shrink-0" />}<span className="truncate" title={statusLabel}>{statusLabel}</span></div>}
+          {statusLabel && <div className="flex min-w-0 items-center gap-2 text-muted">{p.runningCommand !== undefined ? <CircleNotchIcon size={13} className="shrink-0 animate-spin" /> : <CheckIcon size={13} className="shrink-0" />}<span className="truncate" title={statusLabel}>{statusLabel}</span></div>}
           {!isTool && <div className="flex shrink-0 items-center gap-1">
             <ContextAction label="Reset aux terminal" onClick={requestReset}><ArrowCounterClockwiseIcon size={13} /><span className={WIDE_LABEL_CLASS}>{resetAsks ? 'Reset…' : 'Reset'}</span></ContextAction>
             <ContextAction label="Move this terminal into a new pane" busy={busy} onClick={() => void submit(p.onPromote)}><ArrowLineUpIcon size={15} /><span className={WIDE_LABEL_CLASS}>Promote</span></ContextAction>
