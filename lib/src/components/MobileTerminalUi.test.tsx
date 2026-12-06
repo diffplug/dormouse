@@ -372,6 +372,45 @@ describe('MobileTerminalUi physical keyboard', () => {
     expect(onSendInput).not.toHaveBeenCalled();
   });
 
+  it('mounts a fresh rose for a press during the last one\'s exit', () => {
+    const onSendInput = vi.fn();
+    const { container, terminal } = renderUi({ onSendInput });
+    const rose = () => container.querySelector('svg')?.parentElement;
+    act(() => {
+      terminal.dispatchEvent(pointerEvent('pointerdown'));
+      terminal.dispatchEvent(pointerEvent('pointermove', { clientX: 10 + gestureMenu.RADIUS_SELECT + 1 }));
+      terminal.dispatchEvent(pointerEvent('pointerup', { clientX: 10 + gestureMenu.RADIUS_SELECT + 1 }));
+    });
+    expect(onSendInput).toHaveBeenCalledTimes(1);
+    const exiting = rose();
+    expect(exiting).toBeTruthy();
+    act(() => { terminal.dispatchEvent(pointerEvent('pointerdown', { pointerId: 8 })); });
+    expect(rose()).toBeTruthy();
+    expect(rose()).not.toBe(exiting);
+  });
+
+  it('takes a press outside a gesture\'s confirmation as its cancel alone', () => {
+    const onSendInput = vi.fn();
+    const { container, terminal } = renderUi({ onSendInput });
+    const begin = vi.spyOn(gestureMenu, 'beginMobileGesture');
+    vi.spyOn(gestureMenu, 'finishMobileGesture').mockReturnValue({
+      state: gestureMenu.MOBILE_GESTURE_IDLE_STATE,
+      action: { kind: 'confirm', confirmation: 'ctrlC', action: { kind: 'input', input: 'ctrlC' } },
+    });
+    act(() => {
+      terminal.dispatchEvent(pointerEvent('pointerdown'));
+      terminal.dispatchEvent(pointerEvent('pointerup'));
+    });
+    const outside = container.querySelector('[role="dialog"]')!.parentElement!;
+    act(() => {
+      outside.dispatchEvent(pointerEvent('pointerdown', { pointerId: 8 }));
+      outside.dispatchEvent(pointerEvent('pointerup', { pointerId: 8 }));
+    });
+    expect(begin).toHaveBeenCalledTimes(1);
+    expect(container.querySelector('[role="dialog"]')).toBeNull();
+    expect(onSendInput).not.toHaveBeenCalled();
+  });
+
   it('opens no rose while the composer covers the top of the panned terminal', () => {
     const onSendInput = vi.fn();
     const { container, terminal, typeButton, field } = renderUi({ onSendInput });
