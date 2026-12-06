@@ -92,8 +92,9 @@ fi
 __dormouse_633_status() { return "$1"; }
 
 # The previous command's exit (D) if one ran, with $1 its status; the cwd (P);
-# and the prompt start (A).
+# and the prompt start (A). A Tool's run is over, so its key goes too.
 __dormouse_633_report() {
+  unset DOR_TOOL_KEY
   if [ -n "$__dormouse_633_ran" ]; then printf '\033]633;D;%s%s\007' "$1" "$__dormouse_633_sig"; fi
   __dormouse_633_ran=
   __dormouse_633_safe_cwd "$PWD"

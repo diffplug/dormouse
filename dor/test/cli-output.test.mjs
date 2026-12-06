@@ -2903,26 +2903,3 @@ test('dor __tool-key prints the key its launch id redeems, and fails for one the
   assert.match(spent.stderr, /unknown or spent Tool launch/);
   assert.deepEqual(redeemed, [launch, launch]);
 });
-
-test('dor __run-tool runs its command with the key its launch redeems, in the command\'s environment alone', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'dor-run-tool-'));
-  try {
-    const out = join(dir, 'env.json');
-    const script = `require('fs').writeFileSync(${JSON.stringify(out)}, JSON.stringify({ key: process.env.DOR_TOOL_KEY ?? null, electron: process.env.ELECTRON_RUN_AS_NODE ?? null })); process.exit(5);`;
-    const client = {
-      async redeemToolLaunch(id) {
-        if (id !== 'good') throw new Error('unknown or spent Tool launch');
-        return { key: 'Kx7_-Kx7_-Kx7_-Kx7_-Kx' };
-      },
-    };
-    const env = { ...process.env, ELECTRON_RUN_AS_NODE: '1', DOR_TOOL_KEY: 'stale' };
-    const ran = await runCli(['__run-tool', 'good', '--', process.execPath, '-e', script], { client, env });
-    assert.deepEqual([ran.exitCode, JSON.parse(await readFile(out, 'utf8'))], [5, { key: 'Kx7_-Kx7_-Kx7_-Kx7_-Kx', electron: null }]);
-    // PowerShell can drop the `--`; a spent launch runs the command keyless.
-    const spent = await runCli(['__run-tool', 'spent', process.execPath, '-e', script], { client, env });
-    assert.deepEqual([spent.exitCode, JSON.parse(await readFile(out, 'utf8'))], [5, { key: null, electron: null }]);
-    assert.equal(process.env.DOR_TOOL_KEY, undefined);
-  } finally {
-    await rm(dir, { recursive: true, force: true });
-  }
-});

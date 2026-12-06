@@ -73,6 +73,18 @@ describe('ToolRunKeys', () => {
     expect(events).toEqual([{ kind: 'toolRunStart' }]);
   });
 
+  it('retires the key at the next mint, where a shell reports no boundaries (cmd)', () => {
+    const { runKeys, events, serve, kinds } = keys();
+    const key = runKeys.redeem(runKeys.mint())!;
+    serve(key);
+    expect(kinds()).toEqual(['toolRunStart', 'toolAnnounce']);
+    events.length = 0;
+    runKeys.mint();
+    serve(key);
+    expect(events).toEqual([]);
+    expect(runKeys.saveEndpoint).toBeNull();
+  });
+
   it('retires the key at the next command start, which no output can undo', () => {
     const { runKeys, events, serve } = keys();
     const key = launched(runKeys);

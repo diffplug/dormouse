@@ -1,17 +1,4 @@
 #!/bin/sh
-# `dor __run-tool <launch> -- <command>…`, the line a host types to run a Tool
-# (docs/specs/dor-cli.md -> Tool runs): this process becomes the command, with
-# the run's key the launch redeems in its environment alone, so the shell that
-# typed the line never sees the key, and the command's exit status, signals,
-# and job control are its own. An unknown or spent launch runs it keyless.
-if [ "${1:-}" = __run-tool ] && [ "$#" -ge 4 ] && [ "$3" = -- ]; then
-  set +x
-  launch=$2
-  shift 3
-  if DOR_TOOL_KEY=$("$0" __tool-key "$launch"); then export DOR_TOOL_KEY; else unset DOR_TOOL_KEY; fi
-  exec "$@"
-fi
-
 if [ -n "${DORMOUSE_NODE:-}" ] && [ -n "${DORMOUSE_CLI_JS:-}" ]; then
   # Under VS Code, DORMOUSE_NODE is the editor's Electron binary, which only
   # behaves as Node when ELECTRON_RUN_AS_NODE is set; plain Node ignores it.

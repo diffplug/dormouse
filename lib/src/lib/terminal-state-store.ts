@@ -20,6 +20,7 @@ import {
 } from './terminal-command-input';
 import { derivePromptShape, extractCommand, type PromptShape } from './terminal-prompt-shape';
 import { removeStringControls, stripTerminalControlsBothWays } from './terminal-controls';
+import { withoutToolLaunch } from './tool-launch-line';
 
 const paneStates = new Map<string, TerminalPaneState>();
 const promptSubmitStates = new Map<string, PromptSubmitState>();
@@ -177,9 +178,12 @@ export function applyTerminalSemanticEvents(
     // commands and we want it ready for the next one.
   }
   const prev = paneStates.get(id) ?? createTerminalPaneState();
+  // A keyed launch line reports its bare command: bash with history off
+  // reports only the key's statement, and cmd's keystroke fallback the line.
+  const launch = registry.get(id)?.launch;
   let next = prev;
   for (const event of events) {
-    next = reduceTerminalState(next, event);
+    next = reduceTerminalState(next, event.type === 'commandLine' ? { ...event, commandLine: withoutToolLaunch(event.commandLine, launch) } : event);
   }
   if (next === prev && paneStates.has(id)) return;
   paneStates.set(id, next);

@@ -18,12 +18,12 @@ interface Launch {
 /**
  * The keys of one PTY generation's Tool runs, at its owner
  * (`docs/specs/dor-tool.md` -> OSC 367). The host mints a one-time launch id as
- * it types a Tool's command; `dor __run-tool` redeems it over the control
- * socket for the run's key, which the Tool reads from `DOR_TOOL_KEY`. Only a
- * message carrying the live key is acted on. A key retires at its run's
- * command finish, the next command start, or a prompt; a newer mint, or a
- * prompt after its line was abandoned, spends a launch. The boundaries come
- * from the owner's parse, in stream order with the messages.
+ * it types a Tool's command; the line's `dor __tool-key` redeems it over the
+ * control socket for the run's key, which the Tool reads from `DOR_TOOL_KEY`.
+ * Only a message carrying the live key is acted on. A key retires at its run's
+ * command finish, the next command start, a prompt, or the next mint; a newer
+ * mint, or a prompt after its line was abandoned, spends a launch. The
+ * boundaries come from the owner's parse, in stream order with the messages.
  */
 export class ToolRunKeys {
   /** Minted, not yet redeemed. */
@@ -47,10 +47,12 @@ export class ToolRunKeys {
   }
 
   /** A launch id for the Tool run the host is about to type, spending any
-   *  earlier one: 128 bits, hex, so no shell reads it as an option. The key is
-   *  128 bits of base64url. */
+   *  earlier one and retiring the live key, which cmd has no boundary to
+   *  retire: 128 bits, hex, so no shell reads it as an option. The key is 128
+   *  bits of base64url. */
   mint(): string {
     const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, '0')).join('');
+    this.#live = null;
     this.#pending = { id, key: randomBase64Url(16), prompted: this.#atPrompt, started: false };
     return id;
   }

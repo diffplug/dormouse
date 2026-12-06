@@ -20,6 +20,9 @@ import {
 } from './terminal-state-store';
 import { DEFAULT_IDLE_TITLE, surfaceRunsCommand, UNNAMED_PANEL_TITLE } from './terminal-state';
 import { registry, type TerminalEntry } from './terminal-store';
+import { toolLaunchLine } from './tool-launch-line';
+
+const LAUNCH = '0123456789abcdef0123456789abcdef';
 
 const PROMPT = 'user@host repo % ';
 
@@ -61,6 +64,25 @@ describe('terminal semantic state store command input fallback', () => {
     const state = getTerminalPaneState('pane');
     expect(state.currentCommand).toBeNull();
     expect(state.activity).toEqual({ kind: 'prompt' });
+  });
+
+  it('reads a keyed launch line submitted at a cmd prompt as its bare command', () => {
+    recordTerminalOutput('pane', 'C:\\repo>');
+    recordTerminalUserInput('pane', '\r', lineReader(`C:\\repo>${toolLaunchLine('cmd', LAUNCH, 'view "a (1).md" & echo 100%')}`));
+    expect(getTerminalPaneState('pane').currentCommand?.rawCommandLine).toBe('view "a (1).md" & echo 100%');
+  });
+
+  it('reads bash\'s report of a launch\'s key statement alone as the command it was typed with', () => {
+    registry.set('pane', { launch: { launch: LAUNCH, command: 'pnpm dev' } } as TerminalEntry);
+    try {
+      applyTerminalSemanticEvents('pane', [
+        { type: 'commandLine', commandLine: `export DOR_TOOL_KEY="$(dor __tool-key ${LAUNCH})"` },
+        { type: 'commandStart', source: 'osc633_boundaries' },
+      ]);
+      expect(getTerminalPaneState('pane').currentCommand?.rawCommandLine).toBe('pnpm dev');
+    } finally {
+      registry.delete('pane');
+    }
   });
 
   it('retires the keystroke fallback once the shell emits real OSC command boundaries', () => {

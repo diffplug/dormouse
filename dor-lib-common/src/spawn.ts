@@ -1,6 +1,5 @@
 /// <reference path="./cross-spawn.d.ts" />
 import spawn from 'cross-spawn';
-import type { ChildProcess, SpawnOptions } from 'node:child_process';
 import path from 'node:path';
 import { isUncOrDevicePath } from './browser-providers.js';
 import { cmdShimTarget } from './cmd-shim.js';
@@ -83,39 +82,6 @@ export function withCommandShell<T>(start: () => T, env: { [key: string]: string
   }
 }
 
-/**
- * cross-spawn's `spawn` under `withCommandShell`. cmd.exe cannot start in a UNC
- * cwd (a WSL caller's), so there a `.cmd` shim runs its own target instead.
- * Throws as `spawn` does on invalid argv.
- */
-function spawnExternal(binary: string, args: readonly string[], options: SpawnOptions): ChildProcess {
-  const shim = process.platform === 'win32' && /\.(?:cmd|bat)$/i.test(binary) && isUncOrDevicePath(options.cwd?.toString() ?? process.cwd())
-    ? cmdShimTarget(binary, options.env ?? process.env)
-    : undefined;
-  return withCommandShell(() => spawn(shim?.binary ?? binary, shim ? [...shim.args, ...args] : args, options));
-}
-
-/**
- * Run an external binary in the caller's terminal, its stdio the caller's, and
- * resolve its exit code. Never rejects: a binary that cannot start reports to
- * stderr and resolves 1.
- */
-export function runInTerminal(binary: string, args: readonly string[], env: NodeJS.ProcessEnv): Promise<number> {
-  return new Promise((resolve) => {
-    const failed = (error: Error) => {
-      process.stderr.write(`dor: ${binary}: ${error.message}\n`);
-      resolve(1);
-    };
-    try {
-      spawnExternal(binary, args, { stdio: 'inherit', env })
-        .on('error', failed)
-        .on('exit', (code) => resolve(code ?? 1));
-    } catch (error) {
-      failed(error as Error);
-    }
-  });
-}
-
 // Grace window for 'close' to win after 'exit' before we resolve anyway. Long
 // enough that a normal command's stdio drains (its output is written before the
 // process exits), short enough that the daemon-holds-the-pipe case (see below)
@@ -155,9 +121,14 @@ export function spawnAndCapture(
   options: { cwd?: string; timeoutMs?: number; signal?: AbortSignal; env?: NodeJS.ProcessEnv; maxOutputBytes?: number; windowsVerbatimArguments?: boolean; input?: string; stdin?: 'inherit' } = {},
 ): Promise<SpawnCaptureResult> {
   return new Promise((resolve) => {
-    let child: ChildProcess;
+    let child: ReturnType<typeof spawn>;
+    // cmd.exe cannot start in a UNC cwd (a WSL caller's): run the shim's own
+    // target there instead, else keep cmd.exe and its %SystemRoot% fallback.
+    const shim = process.platform === 'win32' && /\.(?:cmd|bat)$/i.test(binary) && isUncOrDevicePath(options.cwd ?? process.cwd())
+      ? cmdShimTarget(binary, options.env ?? process.env)
+      : undefined;
     try {
-      child = spawnExternal(binary, args, { stdio: [options.input === undefined ? (options.stdin ?? 'ignore') : 'pipe', 'pipe', 'pipe'], windowsHide: true, cwd: options.cwd, env: options.env, windowsVerbatimArguments: options.windowsVerbatimArguments });
+      child = withCommandShell(() => spawn(shim?.binary ?? binary, shim ? [...shim.args, ...args] : args, { stdio: [options.input === undefined ? (options.stdin ?? 'ignore') : 'pipe', 'pipe', 'pipe'], windowsHide: true, cwd: options.cwd, env: options.env, windowsVerbatimArguments: options.windowsVerbatimArguments }));
     } catch (error) {
       // Invalid argv (for example a NUL in an eval string) throws before a child
       // exists; preserve the same result contract as an asynchronous ENOENT.

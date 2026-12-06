@@ -677,7 +677,7 @@ export interface ControlClient {
   toolSurface(request: ToolSurfaceRequest): Promise<ToolSurfaceResponse>;
   toolList(request: ToolListRequest): Promise<ToolListResponse>;
   openHandlers(request: OpenHandlersRequest): Promise<OpenHandlersResponse>;
-  /** The run's key for a launch id the host typed into this Session (`dor __run-tool`). */
+  /** The run's key for a launch id the host typed into this Session (`dor __tool-key`). */
   redeemToolLaunch(launch: string): Promise<{ key: string }>;
   sendSurface(request: SendSurfaceRequest): Promise<SendSurfaceResponse>;
   readSurface(request: ReadSurfaceRequest): Promise<ReadSurfaceResponse>;

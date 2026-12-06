@@ -108,20 +108,7 @@ function quotePowerShellCommand(args: readonly string[]): string {
   const legacy = rest.some(legacyBinderLoses);
   const quotedRest = rest.map((arg) => quotePowerShellArg(legacy && legacyBinderLoses(arg) ? quoteMsvcrtArg(arg) : arg));
   const line = `${commandPrefix}${[quotedCommand, ...quotedRest].join(' ')}`;
-  return legacy ? withPowerShellLegacy(line) : line;
-}
-
-const LEGACY_OPEN = "& { $PSNativeCommandArgumentPassing = 'Legacy'; ";
-const LEGACY_CLOSE = ' }';
-
-/** `line` in the scope that pins PowerShell's legacy native binding. */
-export function withPowerShellLegacy(line: string): string {
-  return `${LEGACY_OPEN}${line}${LEGACY_CLOSE}`;
-}
-
-/** The line inside `withPowerShellLegacy`'s scope, or null for any other line. */
-export function withoutPowerShellLegacy(line: string): string | null {
-  return line.startsWith(LEGACY_OPEN) && line.endsWith(LEGACY_CLOSE) ? line.slice(LEGACY_OPEN.length, -LEGACY_CLOSE.length) : null;
+  return legacy ? `& { $PSNativeCommandArgumentPassing = 'Legacy'; ${line} }` : line;
 }
 
 /** `arg` in quotes for the MSVCRT / `CommandLineToArgvW` argv split: `"` as

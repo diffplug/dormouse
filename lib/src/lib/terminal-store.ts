@@ -36,6 +36,9 @@ export interface TerminalEntry {
   /** How many PTYs this Session has respawned: a write decided on before a
    *  respawn is not the new PTY's. */
   spawns?: number;
+  /** The last keyed launch typed here: its id, and the bare command a report
+   *  of its key's statement alone stands for (`withoutToolLaunch`). */
+  launch?: { launch: string; command: string };
 }
 
 export interface TerminalOverlayDims {

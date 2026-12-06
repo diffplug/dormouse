@@ -492,7 +492,7 @@ describe('terminal-registry alert behavior', () => {
     applyTerminalSemanticEvents(id, [{ type: 'promptStart' }]);
     await vi.advanceTimersByTimeAsync(200);
     // The host's own launch, under a Tool key its PTY's owner minted for it.
-    expect(received).toEqual([expect.stringMatching(/^dor __run-tool [0-9a-f]{32} -- sh -c 'pnpm storybook'\r$/)]);
+    expect(received).toEqual([expect.stringMatching(/^export DOR_TOOL_KEY="\$\(dor __tool-key [0-9a-f]{32}\)"; pnpm storybook\r$/)]);
     expect(parseToolLaunchLine(received[0].slice(0, -1))?.command).toBe('pnpm storybook');
   });
 
@@ -506,6 +506,13 @@ describe('terminal-registry alert behavior', () => {
     expect(await typeLaunchedCommand(id, 'pnpm storybook', true)).toBe(true);
     expect(mint).not.toHaveBeenCalled();
     expect(received).toEqual(['pnpm storybook\r']);
+    // cmd has none ever, and is keyed all the same: its next mint retires the key.
+    registry.get(id)!.shellKind = 'cmd';
+    received.length = 0;
+    expect(await typeLaunchedCommand(id, 'view "a (1).md"', true)).toBe(true);
+    expect(received).toEqual([expect.stringMatching(/^set "DOR_TOOL_KEY=" & \(for \/f .* & view "a \(1\)\.md" & set "DOR_TOOL_KEY="\r$/)]);
+    expect(parseToolLaunchLine(received[0].slice(0, -1))?.command).toBe('view "a (1).md"');
+    registry.get(id)!.shellKind = 'posix';
 
     applyTerminalSemanticEvents(id, [{ type: 'promptStart' }]);
     received.length = 0;

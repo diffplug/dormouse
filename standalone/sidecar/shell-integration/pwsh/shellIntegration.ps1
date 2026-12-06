@@ -129,6 +129,8 @@ function Global:prompt() {
 	# Capture exit status FIRST, before any command below clobbers $? / $LASTEXITCODE.
 	$succeeded = $?
 	$nativeExit = $global:LASTEXITCODE
+	# A Tool's run is over, so its key goes too.
+	$env:DOR_TOOL_KEY = $null
 
 	# $? only distinguishes success from failure, so a failure reports a generic 1
 	# unless $LASTEXITCODE is the command's own: it changed since the last prompt,

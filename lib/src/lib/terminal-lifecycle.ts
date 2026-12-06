@@ -10,7 +10,7 @@ import { ImageAddon, type IImageAddonOptions } from '@xterm/addon-image';
 import { UnicodeGraphemesAddon } from '@xterm/addon-unicode-graphemes';
 import { TerminalWebglRenderer } from './terminal-webgl';
 import { shellCommandKind, type ShellCommandKind } from 'dor/commands/shell-quote';
-import { toolLaunchLine } from './tool-launch-line';
+import { keyedShell, toolLaunchLine } from './tool-launch-line';
 import { getPlatform, IS_MAC, IS_WINDOWS, PLATFORM_STRING } from './platform';
 import { isMacSelectAll } from './select-all';
 import { parseOnArrival } from './parse-on-arrival';
@@ -470,18 +470,18 @@ function typeCommandWhenPromptReady(
 /**
  * Type `command` into `id`'s shell as the host launches it, answering whether
  * it did. A `keyed` command, a Tool's or `dor ensure`'s, runs under a fresh
- * Tool key (`toolLaunchLine`) where the shell reports integration, the host
- * mints, and the line can carry it; elsewhere it is typed bare. A mint the
- * PTY's owner refuses or fails ends the launch, typing nothing, and so does
- * `signal` aborting, the PTY being replaced or gone, or the user typing into
- * it while the mint is in flight.
+ * Tool key (`toolLaunchLine`) where the host mints and the Session can key a
+ * launch (`keyedShell`); elsewhere it is typed bare. A mint the PTY's owner
+ * refuses or fails ends the launch, typing nothing, and so does `signal`
+ * aborting, the PTY being replaced or gone, or the user typing into it while
+ * the mint is in flight.
  */
 export async function typeLaunchedCommand(id: string, command: string, keyed: boolean, signal?: AbortSignal): Promise<boolean> {
   if (signal?.aborted) return false;
   const platform = getPlatform();
   const entry = registry.get(id);
-  const line = keyed && entry && isPaneOscDriven(id) && platform.mintToolLaunch ? toolLaunchLine(entry.shellKind, entry.shell, command) : null;
-  if (!line) {
+  const shell = keyed && entry && platform.mintToolLaunch ? keyedShell(entry.shellKind, entry.shell, isPaneOscDriven(id)) : null;
+  if (!shell) {
     platform.writePty(id, `${command}\r`);
     return true;
   }
@@ -489,7 +489,8 @@ export async function typeLaunchedCommand(id: string, command: string, keyed: bo
   const input = getSessionInputVersion(id);
   const launch = await platform.mintToolLaunch!(id);
   if (!launch || signal?.aborted || registry.get(id) !== entry || entry!.exited || entry!.spawns !== spawns || getSessionInputVersion(id) !== input) return false;
-  platform.writePty(id, `${line(launch)}\r`);
+  entry!.launch = { launch, command };
+  platform.writePty(id, `${toolLaunchLine(shell, launch, command)}\r`);
   return true;
 }
 
