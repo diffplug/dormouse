@@ -19,7 +19,7 @@ function openHeaderContext(ctx: WallKeyboardCtx, id: string, mode: ContextMode):
 const CONTEXT_OPEN_KEYS: Readonly<Record<string, ContextMode>> = { '?': 'properties', '!': 'aux' };
 /** The command keys that drive the selected browser pane's tabs
  *  (docs/specs/dor-browser.md → "Tabs"). */
-const TAB_KEYS: Readonly<Record<string, TabCommand>> = { ']': 'next', '[': 'prev', n: 'open' };
+const TAB_KEYS: Readonly<Record<string, TabCommand>> = { ']': 'next', '[': 'prev' };
 /** Bindings Option or AltGr may print on non-US keyboards. */
 const SYMBOL_KEYS = ['|', '%', '"', '[', ']', ...Object.keys(CONTEXT_OPEN_KEYS)];
 
@@ -171,13 +171,8 @@ export function handlePaneShortcuts(
   if (tabCommand && sid) {
     e.preventDefault();
     e.stopPropagation();
-    // A Door, or a pane without tabs to run it on (a terminal, an iframe,
-    // or a Tool's new tab), consumes it. A new tab's URL editor takes the
-    // keys that follow, in passthrough.
-    if (ctx.selectedTypeRef.current === 'pane' && runTabCommand(sid, tabCommand) && tabCommand === 'open') {
-      ctx.enterPassthrough(sid);
-      acknowledgeSession(sid);
-    }
+    // A Door, or a pane without tabs (a terminal, an iframe), consumes it.
+    if (ctx.selectedTypeRef.current === 'pane') runTabCommand(sid, tabCommand);
     return true;
   }
 

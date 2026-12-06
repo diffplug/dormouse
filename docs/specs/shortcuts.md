@@ -32,7 +32,6 @@ Modifier handling: [layout.md](layout.md#keyboard-shortcuts-command-mode).
 | `?` | Context properties | The terminal context on terminal panes, the browser context on browser panes; inert on doors. |
 | `!` | Terminal context terminal | Focuses the aux terminal, or a Tool's primary terminal. Terminal panes only; consumed no-op on browser panes, inert on doors. |
 | `]` / `[` | Next / previous tab | On a tabbed browser pane ([dor-browser.md](dor-browser.md#tabs)), in command mode; consumed no-op elsewhere. |
-| `n` | New tab | On a tabbed browser pane, then passthrough in its URL editor; consumed no-op elsewhere. |
 
 ## Workspaces (command mode)
 

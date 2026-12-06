@@ -199,7 +199,7 @@ Wall starts in `command` mode. Embedders may pass `initialMode="passthrough"` wh
 
 ### Mode switching
 
-Enter passthrough mode: clicking any pane body or header; `Enter` or `z` on a selected pane; creating a terminal through a manual split (`|` / `%` / `-` / `"`, a header split button) or a host New Terminal action; clicking or pressing `Enter` on a door (restoring the session first); clicking a Workspace tab's TODO pill or blocked mark ([Workspace tabs](#workspace-tabs)); a context terminal taking focus, by any route, leaving the source unfocused; `n` on a tabbed browser pane, whose new tab's URL editor takes the keys (`docs/specs/dor-browser.md` → Tabs).
+Enter passthrough mode: clicking any pane body or header; `Enter` or `z` on a selected pane; creating a terminal through a manual split (`|` / `%` / `-` / `"`, a header split button) or a host New Terminal action; clicking or pressing `Enter` on a door (restoring the session first); clicking a Workspace tab's TODO pill or blocked mark ([Workspace tabs](#workspace-tabs)); a context terminal taking focus, by any route, leaving the source unfocused.
 
 Enter command mode: the gesture's first key, then its second, under 500 ms apart, even while xterm or a pane webview holds focus. From a context terminal it moves focus to the context's controls.
 
@@ -218,7 +218,7 @@ Source of truth: `useWallKeyboard` in `lib/src/components/wall/use-wall-keyboard
 
 **Must use `,` to rename the selected terminal pane or Workspace tab in command mode**, without activating an inactive Workspace.
 
-**Must support Workspace navigation in command mode through bare `1`–`9`, arrows, and `Enter`.** Digits select by strip position; out-of-range positions are consumed without switching. **Never bind `c`, `n`/`p`, `$`, or `&` to a Workspace action.** Rename inputs and confirmation dialogs retain their own controls.
+**Must support Workspace navigation in command mode through bare `1`–`9`, arrows, and `Enter`.** Digits select by strip position; out-of-range positions are consumed without switching. **Never bind `c`, `n`/`p`, `$`, or `&`.** Rename inputs and confirmation dialogs retain their own controls.
 
 One capture-phase `keydown` listener on `window` delegates in a fixed order; a handler that handles the key, or a gate that holds, ends the chain:
 

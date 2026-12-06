@@ -357,7 +357,7 @@ describe('handlePaneShortcuts header context menu', () => {
   });
 });
 
-/** `docs/specs/dor-browser.md` → "Tabs": `]` / `[` / `n` drive the selected
+/** `docs/specs/dor-browser.md` → "Tabs": `]` / `[` drive the selected
  *  browser pane's tabs, and a pane without tabs consumes them. */
 describe('handlePaneShortcuts browser tabs', () => {
   let dispose: (() => void) | undefined;
@@ -368,7 +368,7 @@ describe('handlePaneShortcuts browser tabs', () => {
     return tabs;
   };
   const consumed = (ctx: WallKeyboardCtx) => {
-    for (const key of [']', '[', 'n']) {
+    for (const key of [']', '[']) {
       const event = keydown(key);
       expect(handlePaneShortcuts(event, ctx, { current: null })).toBe(true);
       expect(event.defaultPrevented).toBe(true);
@@ -387,14 +387,6 @@ describe('handlePaneShortcuts browser tabs', () => {
     expect(ctx.enterPassthrough).not.toHaveBeenCalled();
   });
 
-  it('opens a tab with n in passthrough, as entering by keyboard acknowledges', () => {
-    const tabs = withTabs(stubBrowserTabs());
-    const ctx = makeCtx();
-    expect(handlePaneShortcuts(keydown('n'), ctx, { current: null })).toBe(true);
-    expect(ctx.enterPassthrough).toHaveBeenCalledExactlyOnceWith('pane-a');
-    expect(tabs.open).toHaveBeenCalledOnce();
-    expect(terminalRegistryMocks.acknowledgeSession.mock.calls).toEqual([['pane-a']]);
-  });
 
   it('takes [ and ] printed with Option or AltGr', () => {
     const tabs = withTabs(stubBrowserTabs(3));
@@ -423,16 +415,7 @@ describe('handlePaneShortcuts browser tabs', () => {
     const ctx = makeCtx({ selectedTypeRef: { current: 'door' } });
     consumed(ctx);
     expect(ctx.enterPassthrough).not.toHaveBeenCalled();
-    expect(tabs.open).not.toHaveBeenCalled();
     expect(tabs.select).not.toHaveBeenCalled();
   });
 
-  it('consumes n on a pane that offers no new tab (a Tool), staying in command mode', () => {
-    const { open: _open, ...tool } = stubBrowserTabs(3);
-    withTabs(tool);
-    const ctx = makeCtx();
-    expect(handlePaneShortcuts(keydown('n'), ctx, { current: null })).toBe(true);
-    expect(ctx.enterPassthrough).not.toHaveBeenCalled();
-    expect(terminalRegistryMocks.acknowledgeSession).not.toHaveBeenCalled();
-  });
 });
