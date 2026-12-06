@@ -1,6 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 
-type Layer = () => void;
+/** Closes what it guards, or returns false when that is not shown, passing the
+ *  Escape to the layer below. */
+type Layer = () => boolean | void;
 
 /**
  * What a dialog's Escape closes before the dialog itself: an open menu or an
@@ -23,14 +25,11 @@ export function useEscapeLayer(active: boolean, close: Layer): void {
   }, [active, close, layers]);
 }
 
-/** Close the latest layer, returning whether there was one. */
+/** Close the latest shown layer, returning whether there was one. */
 export function escapeTopLayer(layers: Layer[]): boolean {
-  const top = layers[layers.length - 1];
-  top?.();
-  return !!top;
+  for (let index = layers.length - 1; index >= 0; index--) if (layers[index]!() !== false) return true;
+  return false;
 }
-
-const focusOnMount = (element: HTMLElement | null) => element?.focus();
 
 /**
  * A second step swapped in for the button that asked for it (Disconnect,
@@ -46,11 +45,22 @@ export function useConfirmStep<T = true>() {
     cancelled.current = true;
     setAsking(null);
   }, []);
-  useEscapeLayer(asking !== null, cancel);
+  const safe = useRef<HTMLElement | null>(null);
+  // A confirm a Settings search has hidden passes the dialog's Escape on.
+  const escape = useCallback(() => {
+    if (safe.current?.closest('[hidden]')) return false;
+    cancel();
+    return true;
+  }, [cancel]);
+  useEscapeLayer(asking !== null, escape);
+  const safeRef = useCallback((element: HTMLElement | null) => {
+    safe.current = element;
+    element?.focus();
+  }, []);
   const askRef = useCallback((element: HTMLElement | null) => {
     if (!element || !cancelled.current) return;
     cancelled.current = false;
     element.focus();
   }, []);
-  return { asking, ask: setAsking, done: () => setAsking(null), cancel, askRef, safeRef: focusOnMount };
+  return { asking, ask: setAsking, done: () => setAsking(null), cancel, askRef, safeRef };
 }

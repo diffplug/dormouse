@@ -33,11 +33,13 @@ const key = async (init: KeyboardEventInit) => {
 };
 
 it('shows the default greyed out until the switch is turned off, then sets the key picked by its number', async () => {
-  expect(trigger('First key').disabled).toBe(true);
+  expect(trigger('First key').getAttribute('aria-disabled')).toBe('true');
+  await act(async () => trigger('First key').click());
+  expect(rows()).toEqual([]);
   expect([trigger('First key').textContent, trigger('Second key').textContent]).toEqual(['Left Alt', 'Right Alt / AltGr']);
   await act(async () => container.querySelector<HTMLElement>('[role="switch"]')!.click());
   expect(getCommandModeGestureSetting().useDefault).toBe(false);
-  expect(trigger('First key').disabled).toBe(false);
+  expect(trigger('First key').hasAttribute('aria-disabled')).toBe(false);
   await act(async () => trigger('First key').click());
   expect(document.activeElement?.textContent).toMatch(/^Left Alt/);
   await key({ key: '5' });

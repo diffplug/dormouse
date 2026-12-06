@@ -172,6 +172,7 @@ export function ThemePicker({
             activeId={activeId}
             onSelect={selectTheme}
             onUninstall={deleteTheme}
+            numbered
           />
 
           <div className="shrink-0 border-t border-border p-1 empty:hidden">

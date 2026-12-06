@@ -7,11 +7,14 @@ import { getThemePreview, ThemePreview } from './ThemePreview';
 
 /** The preview list shared by every ThemePicker placement. */
 export function ThemeList({
+  numbered = false,
   themes,
   activeId,
   onSelect,
   onUninstall,
 }: {
+  /** Draw each row's digit, for a caller whose menu answers it (`onMenuKeyDown`). */
+  numbered?: boolean;
   themes: DormouseTheme[];
   activeId: string;
   onSelect: (id: string) => void;
@@ -61,14 +64,14 @@ export function ThemeList({
                   type="button"
                   role="menuitemradio"
                   aria-checked={theme.id === activeId}
-                  aria-keyshortcuts={menuRowKey(index)}
+                  aria-keyshortcuts={numbered ? menuRowKey(index) : undefined}
                   title={theme.label}
                   onClick={() => onSelect(theme.id)}
                   className={`group/theme-preview ${themePreviewButton({ kind: 'entry' })} ${isInstalled ? 'pr-1' : 'pr-2'}`}
                   style={{ color: 'inherit' }}
                 >
                   <ThemePreview colors={preview.swatch} label={theme.label} />
-                  <MenuRowKey k={menuRowKey(index)} className="text-inherit! opacity-65" />
+                  {numbered && <MenuRowKey k={menuRowKey(index)} className="text-inherit! opacity-65" />}
                 </button>
                 {isInstalled ? (
                   <button

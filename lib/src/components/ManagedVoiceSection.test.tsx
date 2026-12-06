@@ -106,17 +106,20 @@ describe('ManagedVoiceSection', () => {
     expect(text()).not.toContain('Natural Voice is on.');
   });
 
-  it('enrolled, picks a voice from the curated set', async () => {
+  it('enrolled, picks a voice from the curated set, handing focus back to the busy trigger', async () => {
     const { voice } = await render({ status: ENROLLED });
     expect(text()).toContain('Natural Voice is on.');
-    await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label^="Natural Voice:"]')!.click());
+    const trigger = container.querySelector<HTMLButtonElement>('button[aria-label^="Natural Voice:"]')!;
+    trigger.focus();
+    await act(async () => trigger.click());
     const rows = [...container.querySelectorAll<HTMLElement>('[role="menuitemradio"]')];
     expect(rows.map((row) => row.textContent)).toEqual(MANAGED_VOICES.map((v, index) => `${v.name} (${v.description})[${index + 1}]`));
-    const configure = vi.spyOn(voice, 'configure');
+    const configure = vi.spyOn(voice, 'configure').mockReturnValue(new Promise(() => {}));
     await act(async () => {
       document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: '3', bubbles: true, cancelable: true }));
     });
     expect(configure).toHaveBeenCalledWith({ voiceId: MANAGED_VOICES[2]!.id });
+    expect(document.activeElement).toBe(container.querySelector('button[aria-label^="Natural Voice:"]'));
   });
 
   it('uses voice entitlement independently of the relay socket', async () => {
@@ -160,6 +163,17 @@ describe('ManagedVoiceSection', () => {
     expect(text()).not.toContain('Alarms will use your system voice.');
     expect(document.activeElement).toBe(button('Turn off'));
     expect(escapeTopLayer(layers)).toBe(false);
+  });
+
+  it('passes the dialog\'s Escape on while a search hides the confirm', async () => {
+    const layers: (() => void)[] = [];
+    setPlatform(Object.assign(new FakePtyAdapter(), { managedVoice: makeStubManagedVoicePort(true), burrow: makeStubBurrowLink({ status: ENROLLED }) }));
+    await act(async () => root.render(<EscapeLayers value={layers}><section><ManagedVoiceSection /></section></EscapeLayers>));
+    await act(async () => {});
+    await act(async () => button('Turn off')!.click());
+    container.querySelector('section')!.hidden = true;
+    expect(escapeTopLayer(layers)).toBe(false);
+    expect(text()).toContain('Alarms will use your system voice.');
   });
 
   it('keeps a failed voice disconnect visible and retryable without clearing remote control', async () => {

@@ -53,9 +53,12 @@ export function MenuPicker({
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label={`${label}: ${face}`}
-        disabled={disabled}
-        onClick={() => setOpen(!open)}
-        className={clsx('group/picker disabled:cursor-not-allowed disabled:opacity-45', themePreviewButton({ kind: 'trigger' }), className)}
+        // Not `disabled`: a choice that makes its caller busy disables the
+        // trigger in the render that closes the menu, and a disabled trigger
+        // cannot take focus back.
+        aria-disabled={disabled || undefined}
+        onClick={() => { if (!disabled) setOpen(!open); }}
+        className={clsx('group/picker aria-disabled:cursor-not-allowed aria-disabled:opacity-45', themePreviewButton({ kind: 'trigger' }), className)}
         style={{ boxShadow: PICKER_INSET_BORDER }}
       >
         <span className="min-w-0 truncate decoration-1 underline-offset-2 group-hover/picker:underline">{face}</span>
