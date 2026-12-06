@@ -38,6 +38,6 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Render and push
-        uses: diffplug/selfie/.github/actions/selfie@04e9cbcfa01123ac4625f598e31b72ed0d0496b5 # main
+        uses: diffplug/selfie/.github/actions/selfie@6241c465e6afbb7c32bdbdafda531dcc4c9f7db3 # app/2026-12-05--r3
         with:
           upload-token: ${{ secrets.SELFIE_UPLOAD_TOKEN }}
