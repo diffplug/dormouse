@@ -11,6 +11,7 @@ import type { PaneWebviewEvent, PaneWebviewHost, PaneWebviewPage } from '../../l
 import { isRecord } from '../../lib/is-record';
 import { browserTabsFromParams, browserUrlFromParams, tabPages, tabsToParams } from './browser-surface';
 import { runTabCommand, type BrowserTabs } from './browser-tabs';
+import { samePage } from './browser-url';
 
 /** One tab. Its `tabId` is its view's id with the host, view `n`. */
 export interface WebviewTab extends AgentBrowserTab {
@@ -221,6 +222,24 @@ export function acquireWebviewTabs(surfaceId: string, params: unknown): WebviewT
   let tabs = registry.get(surfaceId);
   if (!tabs) registry.set(surfaceId, tabs = new WebviewTabs(surfaceId, params, host));
   return tabs;
+}
+
+/** Whether one of the Surface's tabs shows `url`'s page: its live tabs, else
+ *  the tabs its params name. */
+export function webviewShows(surfaceId: string, params: unknown, url: string): boolean {
+  const pages = registry.get(surfaceId)?.snapshot().map((tab) => tab.url) ?? tabsFromParams(params).targets;
+  return pages.some((page) => samePage(page, url));
+}
+
+/** Select the Surface's tab showing `url`'s page, else open `url` in a new
+ *  active tab, whether or not a panel shows the Surface; returns the params
+ *  that name its tabs now. */
+export function showInWebviewTab(surfaceId: string, params: unknown, url: string): Record<string, unknown> {
+  const tabs = acquireWebviewTabs(surfaceId, params);
+  const shown = tabs.snapshot().find((tab) => samePage(tab.url, url));
+  if (shown) tabs.select(shown.tabId);
+  else tabs.open(url);
+  return tabs.params();
 }
 
 /** Destroy every tab's view, from any window, for a kill or a swap to

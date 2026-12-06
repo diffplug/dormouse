@@ -13,6 +13,9 @@ const BARE_PORT = /^:\d{1,5}(?:[/?#].*)?$/;
 // keeps this from matching an absolute URL (`http://…`), which flows through the
 // URL path with its scheme.
 const HOST_PORT = /^([A-Za-z0-9._-]+|\[[0-9A-Fa-f:]+\]):\d{1,5}(?:[/?#].*)?$/;
+// A schemeless host with no port (optional path): a dotted hostname
+// (`example.com`, `192.168.1.5`), `localhost`, or a bracketed IPv6 literal.
+const BARE_HOST = /^(localhost|[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+\.?|\[[0-9A-Fa-f:]+\])(?:[/?#].*)?$/i;
 
 /** A dor Surface handle used as a browser-open target: `surface:N`,
  *  `surface:self`, or `surface:focused`. Every form carries the `surface:`
@@ -46,6 +49,24 @@ export function inferredHttpUrl(target: string): string | null {
   }
 }
 
+/**
+ * Infer a URL for a schemeless host with no port: `https://`, as a browser's
+ * address bar does, except `http://` for a loopback host, which rarely serves
+ * TLS. Null when `target` is not that form, or its host is digits and dots
+ * but no dotted quad (`1.2`, which `new URL` would pack into an IPv4).
+ */
+export function inferredHostUrl(target: string): string | null {
+  const host = BARE_HOST.exec(target)?.[1];
+  if (!host || (/^[\d.]+$/.test(host) && !/^\d{1,3}(?:\.\d{1,3}){3}$/.test(host))) return null;
+  try {
+    const { hostname } = new URL(`https://${target}`);
+    const loopback = hostname === 'localhost' || hostname === '[::1]' || /^127\./.test(hostname);
+    return new URL(`${loopback ? 'http' : 'https'}://${target}`).href;
+  } catch {
+    return null;
+  }
+}
+
 /** A target dor resolves/normalizes itself before it becomes a URL the browser
  *  surface can open — a Surface handle, a bare `:port`, or a schemeless
  *  `host:port`. A URL with an explicit scheme is not special and is forwarded
@@ -56,19 +77,19 @@ export function isSpecialOpenTarget(target: string): boolean {
 
 /**
  * Normalize a concrete (non-Surface) browser-open target to a URL: a schemeless
- * `:port` / `host:port` (inferred to http), or an absolute http(s) URL. Throws
- * `SyntaxError` for anything else — a non-http(s) scheme, or an input that is
- * neither a URL nor a `host:port`.
+ * `:port` / `host:port` (inferred to http), a schemeless host
+ * (`inferredHostUrl`), or an absolute http(s) URL. Throws `SyntaxError` for
+ * anything else — a non-http(s) scheme, or an input that is none of those.
  */
 export function normalizeConcreteOpenUrl(target: string): string {
-  const inferred = inferredHttpUrl(target);
+  const inferred = inferredHttpUrl(target) ?? inferredHostUrl(target);
   if (inferred) return inferred;
 
   let url: { href: string; protocol: string };
   try {
     url = new URL(target);
   } catch {
-    throw new SyntaxError('URL must be an absolute http:// or https:// URL, a host:port, or a :port');
+    throw new SyntaxError('URL must be an absolute http:// or https:// URL, a hostname, a host:port, or a :port');
   }
   if (url.protocol !== 'http:' && url.protocol !== 'https:') {
     throw new SyntaxError('URL must use http:// or https://');

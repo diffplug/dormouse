@@ -39,6 +39,21 @@ export function tabDisplayTitle(tab: Pick<AgentBrowserTab, 'title' | 'url'>): st
   return hostPathDisplay(tab.url) || 'untitled';
 }
 
+/** Whether two URLs name the same page: equal once parsed, ignoring any
+ *  `#fragment`. */
+export function samePage(a: string, b: string): boolean {
+  const page = (raw: string) => {
+    try {
+      const url = new URL(raw);
+      url.hash = '';
+      return url.href;
+    } catch {
+      return raw;
+    }
+  };
+  return page(a) === page(b);
+}
+
 /** Path only (e.g. `/app`), used when a dev-server chip already shows the
  *  host+port so the domain would be redundant. Falls back to the raw string for
  *  anything `URL` can't parse. */

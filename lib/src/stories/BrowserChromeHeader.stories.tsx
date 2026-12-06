@@ -19,6 +19,7 @@ import {
 } from '../components/wall/agent-browser-screen';
 import { hostPathDisplay, loopbackPort } from '../components/wall/browser-url';
 import { setDevServerResolution } from '../components/wall/agent-browser-ports';
+import { flashSurface } from '../components/wall/surface-flash';
 
 /**
  * Playground for the agent-browser surface's browser-chrome header
@@ -78,6 +79,9 @@ interface StoryArgs {
   preview: boolean;
   /** Whether the surface is the selected/active pane (header highlight). */
   selected: boolean;
+  /** Flash the header as `dor webview` does a pane it reused; each switch on
+   *  replays it. */
+  flash: boolean;
 }
 
 function BrowserChromeStory(args: StoryArgs) {
@@ -157,6 +161,10 @@ function BrowserChromeStory(args: StoryArgs) {
     setDevServerResolution(port, label ? { paneId: 'term-dev', fallbackTitle: label } : null);
   }, [port, args.devServerLabel]);
 
+  useEffect(() => {
+    if (args.flash) flashSurface(surfaceId);
+  }, [surfaceId, args.flash]);
+
   const Header = args.tool ? ToolPaneHeader : SurfacePaneHeader;
   const toolParams = {
     surfaceType: 'tool', url: args.url, renderMode: args.renderMode, syncEngaged: args.syncEngaged,
@@ -202,6 +210,7 @@ const meta: Meta<typeof BrowserChromeStory> = {
     hostCapable: { control: 'boolean' },
     width: { control: { type: 'range', min: 80, max: 900, step: 10 } },
     selected: { control: 'boolean' },
+    flash: { control: 'boolean', if: { arg: 'tool', truthy: false } },
     tool: { control: 'boolean' },
     toolTarget: { control: 'text', if: { arg: 'tool' } },
     dirty: { control: 'inline-radio', options: ['unknown', 'clean', 'dirty'], if: { arg: 'tool' } },
@@ -221,6 +230,7 @@ const meta: Meta<typeof BrowserChromeStory> = {
     dirty: 'unknown',
     preview: false,
     selected: true,
+    flash: false,
   },
 };
 
@@ -260,6 +270,10 @@ export const RawSession: Story = {
 export const Narrow: Story = {
   args: { width: 340 },
 };
+
+/** A pane `dor webview` reused, on the inactive palette: its header flashes
+ *  twice, outside the page a pane webview paints over. */
+export const Reused: Story = { args: { flash: true, selected: false } };
 
 /** A serving Tool: Display, then Terminal Context, then its name — no
  *  navigation, dev-server chip, or address. */

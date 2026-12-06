@@ -138,6 +138,20 @@
   .animate-copy-flash { animation: none; }
 }
 
+/* --- A reused pane's header: two pulses, one with reduced motion --- */
+
+@keyframes surface-flash {
+  0%, 100% { opacity: 0; }
+  50%      { opacity: 1; }
+}
+/* `SURFACE_FLASH_MS` in surface-flash.ts outlasts it. */
+.animate-surface-flash {
+  animation: surface-flash 420ms ease-in-out 2 forwards;
+}
+@media (prefers-reduced-motion: reduce) {
+  .animate-surface-flash { animation-iteration-count: 1; }
+}
+
 /* --- A copied selection's fill: in, a dip, and held until it clears --- */
 
 @keyframes copy-flash-fill {

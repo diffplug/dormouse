@@ -13,7 +13,7 @@ import {
   ArrowRightIcon,
 } from '@phosphor-icons/react';
 import { HeaderActionButton } from '../HeaderActionButton';
-import { chromeButton, OVERLAY_MAX_HEIGHT, paneHeader, POPUP_SURFACE_CLASS } from '../design';
+import { chromeButton, OVERLAY_MAX_HEIGHT, paneHeader, POPUP_SURFACE_CLASS, SURFACE_FLASH_CLASS } from '../design';
 import { MinimizeKillButtons, PaneActionGroup, SplitButtons } from './PaneActionButtons';
 import {
   useAgentBrowserChromeSnapshot,
@@ -27,6 +27,7 @@ import { InlineEditInput } from './InlineEditInput';
 import type { PaneProps } from './pane-props';
 import { browserSurfaceUrl, loopbackPort, pathDisplay } from './browser-url';
 import { AnchoredWarning } from './AnchoredWarning';
+import { useSurfaceFlash } from './surface-flash';
 import { triggerDevServerRescan, useDevServerMatch } from './agent-browser-ports';
 import {
   ModeContext,
@@ -59,6 +60,7 @@ export function SurfacePaneHeader({ id, title, parked }: PaneProps) {
   const actions = useContext(WallActionsContext);
   const context = useContext(TerminalContextContext);
   const isActiveHeader = mode === 'passthrough' && selectedId === id && windowFocused;
+  const flash = useSurfaceFlash(id);
 
   // Presence of a screen controller for this pane is exactly what marks it a
   // browser surface — both renderers register one, terminals never do, so the
@@ -278,7 +280,7 @@ export function SurfacePaneHeader({ id, title, parked }: PaneProps) {
     <div
       ref={headerRef}
       data-pane-header-for={id}
-      className={paneHeader({ state: isActiveHeader ? 'active' : 'inactive', class: inline ? undefined : 'gap-0.5 px-1' })}
+      className={paneHeader({ state: isActiveHeader ? 'active' : 'inactive', class: clsx('relative', !inline && 'gap-0.5 px-1') })}
       onMouseDown={() => actions.onClickPanel(id)}
       // A tab chord in the URL editor or the portaled popover, which the body
       // never hears. Captured, as the editor stops its keys; a screencast's
@@ -306,6 +308,7 @@ export function SurfacePaneHeader({ id, title, parked }: PaneProps) {
         </button>
       )}
       {paneActions}
+      {flash !== null && <span key={flash} aria-hidden="true" data-surface-flash="" className={SURFACE_FLASH_CLASS} />}
       {popoverOpen && <BrowserHeaderPopover anchorRef={overflowRef} onClose={closeMenu}>
         {renderBrowserControls('popover')}
         {!inlineMinimizeKill && <MinimizeKillButtons surfaceId={id} beforeAct={closeMenu} />}

@@ -266,11 +266,21 @@ Source of truth: `dor/src/commands/app.ts`, `handleAppControl` in `lib/src/compo
 
 Source of truth: `dor/src/commands/reopen.ts`, `handleReopenControl` in `lib/src/components/wall/reopen.ts`.
 
+## dor webview and dor iframe
+
+**`dor webview` must show its URL in the Workspace's webview Surface — a plain browser Surface on the `webview` renderer, visible or a Door, never a Tool or an automated browser — opening one only when there is none or `--new-pane` is given.**
+
+- **Must select the tab already showing the page** (URLs equal ignoring `#fragment`), else open a new active tab. Of several Surfaces, the one showing the page wins, else the selected one, else the oldest.
+- **`dor iframe` must reveal an iframe Surface already showing the page** unless `--new-pane` is given; any other URL opens a new Surface.
+- A reuse reveals a Door unless `--minimize`, flashes the pane header, and answers `existing`; focus follows [Focus intent](#focus-intent), and `--from` places only a Surface the request opens. A confirmed terminal link's `surface.webview` reuses alike.
+
+Source of truth: `reusableBrowserSurface` in `lib/src/components/wall/use-dor-control.ts`.
+
 ## Browser Open Target Resolution
 
-`dor agent-browser open <target>`, `dor iframe <target>`, and `dor webview <target>` accept, wherever they take an absolute URL, a terminal **`surface:` handle** ([Handle Model](#handle-model)) or a schemeless **`host:port`** (including `:port`). `host:port` inference is a string rewrite and works outside Dormouse; a Surface handle requires a live control endpoint.
+`dor agent-browser open <target>`, `dor iframe <target>`, and `dor webview <target>` accept, wherever they take an absolute URL, a terminal **`surface:` handle** ([Handle Model](#handle-model)) or a schemeless **`host:port`** (including `:port`); `dor iframe` and `dor webview` also take a schemeless **hostname**, with an optional path: dotted, `localhost`, or a bracketed IPv6 literal. Scheme inference is a string rewrite and works outside Dormouse; a Surface handle requires a live control endpoint.
 
-**The explicit port, never the hostname, is the signal for the `http` default** (rationale). An explicit scheme is always honored. This overrides `agent-browser`'s own `https` default for a bare `host:port`. **`dor iframe` and `dor webview` reject** an input that is neither an http(s) URL nor a `host:port`, including a purely numeric "host" like `800:600` (rationale); `dor agent-browser` forwards any such target to the provider unchanged. **`dor webview` is refused before any pane opens on a host without pane webviews**, naming `dor iframe <url>` for an `http:` target and `dor agent-browser open <url>` otherwise.
+**The explicit port is the signal for the `http` default; a hostname without one defaults to `https`, except `http` for `localhost` and loopback addresses** (rationale). An explicit scheme is always honored. This overrides `agent-browser`'s own `https` default for a bare `host:port`. **`dor iframe` and `dor webview` reject** an input that is none of these, including a purely numeric "host" like `800:600` or `1.2` (rationale); `dor agent-browser` forwards any such target, a portless hostname included, to the provider unchanged. **`dor webview` is refused before any pane opens on a host without pane webviews**, naming `dor iframe <url>` for an `http:` target and `dor agent-browser open <url>` otherwise.
 
 **Must resolve navigation targets CLI-side before forwarding to the browser provider.** Only the first target of a navigation verb is eligible. Skip known option values; an unknown option leaves the argv unchanged rather than guessing its arity. The provider descriptors and `resolveOpenTargetArgs` own recognized verbs and option arities.
 

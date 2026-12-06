@@ -49,7 +49,9 @@ import {
   type ToolTakeoverGate,
 } from './tool-takeover';
 import { attachSurfacePorts } from './surface-ports';
-import { browserSurfaceUrl, hostPathDisplay, iframeRefusal } from './browser-url';
+import { browserSurfaceUrl, hostPathDisplay, iframeRefusal, samePage } from './browser-url';
+import { flashSurface } from './surface-flash';
+import { showInWebviewTab, webviewShows } from './webview-tabs';
 import { isBrowserProvider, isTcpPort, parseRenderMode, renderModeFor } from 'dor-lib-common/browser-providers';
 import type { BrowserResult } from '../../lib/platform/browser-automation';
 import { BROWSER_PROVIDER_GUI, browserHandle, headedRenderMode, isHeadedMode, providerUnavailable } from './browser-automation';
@@ -114,6 +116,7 @@ export type DorControlParams = {
   key?: unknown;
   lines?: unknown;
   minimized?: unknown;
+  newPane?: unknown;
   timeoutMs?: unknown;
   until?: unknown;
   restart?: unknown;
@@ -902,6 +905,19 @@ export function useDorControl({
     const identity = typeof p?.nativeIdentity === 'string' ? p.nativeIdentity : provider === 'agent-browser' ? agentBrowserSessionFromParams(params) : null;
     return identity !== null && identity === match.nativeIdentity;
   }), [findSurfaceByParams]);
+
+  /** The plain `renderMode` browser Surface, visible or a Door, that `dor
+   *  webview` / `dor iframe` show `url` in rather than open another: the one
+   *  showing its page; for `webview`, else the selected one, else the oldest.
+   *  No Tool and no automated browser is ever one. */
+  const reusableBrowserSurface = useCallback((renderMode: 'iframe' | 'webview', url: string): DorSurface | null => {
+    const candidates = buildDorSurfaceList().filter((s) => s.kind === 'browser' && s.renderMode === renderMode && isTargetable(s.id));
+    const shows = (s: DorSurface) => renderMode === 'webview'
+      ? webviewShows(s.id, lath.getMeta(s.id)?.params, url)
+      : s.url !== null && samePage(s.url, url);
+    const fallback = renderMode === 'webview' ? candidates.find((s) => s.focused) ?? candidates[0] : undefined;
+    return candidates.find(shows) ?? fallback ?? null;
+  }, [buildDorSurfaceList, isTargetable, lath]);
 
   // A bare Wall has no Workspace id, but its managed keys must not share names
   // with another bare Wall's (every VS Code webview is one): it mints a scope
@@ -2259,8 +2275,10 @@ export function useDorControl({
       return;
     }
 
-    // `dor iframe` and `dor webview`: one URL in a new browser pane, each
-    // refused before any pane opens where its renderer cannot show the page.
+    // `dor iframe` and `dor webview`: one URL in a browser pane, each refused
+    // before any pane opens where its renderer cannot show the page, and shown
+    // in an open one where it can be (docs/specs/dor-cli.md → "dor webview and
+    // dor iframe").
     if (detail.method === SURFACE_CONTROL_METHODS.iframe || detail.method === SURFACE_CONTROL_METHODS.webview) {
       const renderMode = detail.method === SURFACE_CONTROL_METHODS.iframe ? 'iframe' : 'webview';
       const raw = stringParam(params.url);
@@ -2287,13 +2305,24 @@ export function useDorControl({
         detail.respond({ ok: false, error: `${refusal} — open it with ${remedy} ${url}` });
         return;
       }
+      const minimized = booleanParam(params.minimized);
+      const reused = booleanParam(params.newPane) ? null : reusableBrowserSurface(renderMode, url);
+      if (reused) {
+        const id = reused.id;
+        if (renderMode === 'webview') lath.store.updateParams(id, showInWebviewTab(id, lath.getMeta(id)?.params, url));
+        // A request without `focus` (a link click) focuses what it reveals.
+        const shown = minimized ? reused.view !== 'minimized' : revealSurface(id, { focusNeutral: params.focus !== undefined && !focus });
+        if (shown) flashSurface(id);
+        detail.respond({ ok: true, result: { status: 'existing', surfaceId: id, url, minimized: !shown } });
+        return;
+      }
       const target = resolvePlacement(resolveVisibleSurface);
       if (!target.ok) {
         detail.respond({ ok: false, error: target.message });
         return;
       }
       const result = createContentSurface({
-        minimized: booleanParam(params.minimized),
+        minimized,
         params: { surfaceType: 'browser', renderMode, url },
         reference: target.value,
         preserveSource: !!detail.auxParentId,
@@ -2310,7 +2339,7 @@ export function useDorControl({
           status: result.value.status,
           surfaceId: result.value.id,
           url,
-          minimized: booleanParam(params.minimized),
+          minimized,
         },
       });
       return;
@@ -2668,7 +2697,7 @@ export function useDorControl({
     }
 
     detail.respond({ ok: false, error: unsupportedControlMethodMessage(detail.method) });
-  }, [beginPreviewSwitch, browserKeyScope, buildDorSurfaces, buildDorSurfaceList, closeSurface, createContentSurface, createSplitSurface, ensureBrowserSurface, findBrowserSurface, findSurfaceIdRunningCommand, findSurfaceByParams, isTargetable, revealSurface, previewSlot, restoreInterruptedRun, restoreOnLatePrompt, supersedePreviews, isClosingWorkspace, requireAutomationSession, requireBrowserSurface, requireProvider, requireListedSurface, requireTerminalSurface, resolveListedSurface, resolveVisibleSurface, lath, nav, answeringWorkspaceId, workspaceScope]);
+  }, [beginPreviewSwitch, browserKeyScope, buildDorSurfaces, buildDorSurfaceList, closeSurface, reusableBrowserSurface, createContentSurface, createSplitSurface, ensureBrowserSurface, findBrowserSurface, findSurfaceIdRunningCommand, findSurfaceByParams, isTargetable, revealSurface, previewSlot, restoreInterruptedRun, restoreOnLatePrompt, supersedePreviews, isClosingWorkspace, requireAutomationSession, requireBrowserSurface, requireProvider, requireListedSurface, requireTerminalSurface, resolveListedSurface, resolveVisibleSurface, lath, nav, answeringWorkspaceId, workspaceScope]);
 
   return { findSurfaceByParams, handleDorControl };
 }

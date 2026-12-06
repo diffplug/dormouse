@@ -14,11 +14,11 @@ Source of truth: `PaneWebviewHost` in `lib/src/lib/platform/types.ts`; `initPane
 
 ## Entry points
 
-A webview pane opens from `dor webview` (`docs/specs/dor-cli.md` -> "Browser Open Target Resolution"), a render swap, and the iframe renderer's refusals (`docs/specs/dor-browser.md` -> "Iframe Renderer"). A Client frames its local `http:` page as an iframe pane's (`docs/specs/remote-api.md` -> "Frames").
+A webview pane opens from `dor webview` (`docs/specs/dor-cli.md` -> "dor webview and dor iframe"), a render swap, and the iframe renderer's refusals (`docs/specs/dor-browser.md` -> "Iframe Renderer"). A Client frames its local `http:` page as an iframe pane's (`docs/specs/remote-api.md` -> "Frames").
 
 **Must open a web link in a webview pane by default on a host with them**:
 
-- a confirmed `http(s)` terminal link, beside its Session as its `dor webview`, the dialog offering the system browser instead (`docs/specs/mouse-and-clipboard.md` -> "OSC 8 hyperlinks");
+- a confirmed `http(s)` terminal link, as its `dor webview`, the dialog offering the system browser instead (`docs/specs/mouse-and-clipboard.md` -> "OSC 8 hyperlinks");
 - every iframe page's new-tab request, a Tool's included;
 - a listening port, the port row's first action (`docs/specs/dor-browser.md` -> "Pane Context Menu Connect").
 

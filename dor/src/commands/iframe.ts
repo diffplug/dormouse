@@ -1,5 +1,5 @@
-/** `dor iframe` and `dor webview`: one URL in a new browser pane, over
- *  `surface.iframe` / `surface.webview`, with open-target resolution. */
+/** `dor iframe` and `dor webview`: one URL in a browser pane, new or reused,
+ *  over `surface.iframe` / `surface.webview`, with open-target resolution. */
 
 import { buildCommand } from '@stricli/core';
 import { commandError } from './errors.js';
@@ -33,6 +33,7 @@ interface UrlPaneFlags extends WorkspaceScopedFlags {
   readonly json?: boolean;
   readonly minimize?: boolean;
   readonly from?: string;
+  readonly newPane?: boolean;
 }
 
 interface UrlPane {
@@ -42,6 +43,8 @@ interface UrlPane {
   purpose: string;
   /** The schemes its `<url>` form takes, in help. */
   schemes: string;
+  /** When the command shows an open Surface rather than a new one, in help. */
+  reuse: string;
   open(client: ControlClient, request: IframeSurfaceRequest): Promise<IframeSurfaceResponse>;
 }
 
@@ -54,6 +57,7 @@ Agents cannot read or drive an iframe surface, and it drops the page's cookies, 
 
 A page from another machine opens only from a private network you allow, from its warning or Settings → Network; a page on the internet never does.`,
   schemes: 'http://',
+  reuse: `If an iframe surface in the Workspace already shows the URL, Dormouse reveals it instead of opening another, unless --new-pane is given.`,
   open: (client, request) => client.iframeSurface(request),
 });
 
@@ -66,6 +70,7 @@ Agents cannot read or drive a webview surface. To read or drive a page, use \`do
 
 Only the Dormouse app has webview surfaces, on macOS 14 or later and on Windows. Elsewhere the command fails before any pane opens, naming \`dor iframe <url>\` for an http:// page and \`dor agent-browser open <url>\` otherwise.`,
   schemes: 'http:// or https://',
+  reuse: `A Workspace keeps one webview surface: the URL opens there as a new tab, or selects the tab already showing it, and a minimized one is revealed. With --new-pane, or when the Workspace has none, a new surface opens.`,
   open: (client, request) => client.webviewSurface(request),
 });
 
@@ -77,7 +82,9 @@ function urlPaneCommand(pane: UrlPane): Command {
         brief: pane.brief,
         fullDescription: `${pane.purpose}
 
-If the caller surface is an untouched terminal, Dormouse replaces that terminal with the ${pane.name}. Otherwise Dormouse creates a split next to the caller/focused surface.
+${pane.reuse}
+
+A new surface replaces the caller surface if it is an untouched terminal. Otherwise Dormouse creates a split next to the caller/focused surface.
 
 ${focusHelp({ minimize: true })}
 
@@ -87,6 +94,9 @@ The target is one of:
                  localhost:5173, box.ts.net:3000). The explicit port marks a
                  dev/infra server, which is http far more often than not.
   :<port>        Sugar for http://localhost:<port> (e.g. :5173).
+  host[/path]    A schemeless hostname, defaulted to https:// (e.g.
+                 example.com, www.example.com/docs), or to http:// for
+                 localhost and loopback addresses.
   surface:<n>    A terminal Surface handle (surface:N, surface:self, or
                  surface:focused). Dormouse scans that terminal's
                  listening ports and opens http://localhost:<port>/; it fails if
@@ -95,6 +105,7 @@ The target is one of:
 Text output:
   created surface:3  "http://localhost:5173/"
   replaced surface:1  "http://localhost:5173/"
+  existing surface:3  "http://localhost:5173/"
 
 JSON output:
   {
@@ -110,12 +121,13 @@ JSON output:
           json: { kind: 'boolean', brief: 'Print a JSON result or error object.', optional: true, withNegated: false },
           minimize: { kind: 'boolean', brief: 'Create or replace the surface minimized.', optional: true, withNegated: false },
           from: { kind: 'parsed', parse: stringParser, brief: 'Surface to replace or split from.', optional: true, placeholder: 'handle' },
+          newPane: { kind: 'boolean', brief: 'Open a new surface even if one could be reused.', optional: true, withNegated: false },
           workspace: workspaceFlag,
         },
         positional: {
           kind: 'tuple',
           parameters: [
-            { parse: parseOpenTarget, brief: 'URL, host:port, :port, or surface handle to open.', placeholder: 'target' },
+            { parse: parseOpenTarget, brief: 'URL, hostname, host:port, :port, or surface handle to open.', placeholder: 'target' },
           ],
         },
       },
@@ -140,6 +152,7 @@ JSON output:
             focus: flags.focus === true,
             surface: flags.from,
             url,
+            ...(flags.newPane ? { newPane: true } : {}),
             ...workspaceParam(flags.workspace),
           });
           writeStdout(this, renderResponse(response, flags.json === true));
@@ -154,7 +167,7 @@ JSON output:
 
 // A `surface:` handle passes through verbatim for async resolution in the func;
 // every other form is normalized to a URL here so a bad target fails at parse
-// time. A schemeless `:port` / `host:port` is inferred to `http://`; only a
+// time. A schemeless target gets its scheme (`normalizeConcreteOpenUrl`); only a
 // non-http(s) scheme or otherwise unparseable input is rejected.
 function parseOpenTarget(input: string): string {
   return isSurfaceOpenTarget(input) ? input : normalizeConcreteOpenUrl(input);
