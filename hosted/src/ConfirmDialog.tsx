@@ -3,6 +3,17 @@ import { PANEL_CLASS, siteButton } from "dormouse-lib/site/docs-tokens";
 import { BUTTON_CLASS } from "./classes";
 
 /**
+ * Focus `target` when the page dropped focus to `<body>`: a confirm that
+ * succeeds can unmount its own opener, and the browser has nowhere to return
+ * focus to. Call it from the page that outlives the opener, once the change
+ * that removed it renders.
+ */
+export function focusIfDropped(target: HTMLElement | null) {
+  const active = document.activeElement;
+  if (!active || active === document.body) target?.focus();
+}
+
+/**
  * A button that opens a modal confirmation. Focus opens on the default, so
  * Enter takes it: confirm with `enterConfirms`, else keep. Esc keeps, except
  * while busy, and the browser returns focus to the opener. It closes once
