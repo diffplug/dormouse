@@ -23,6 +23,7 @@ import {
   TEXT_BUTTON_CLASS,
 } from "./classes";
 import { Account, type AccountSection } from "./Account";
+import { focusIfDropped } from "./ConfirmDialog";
 import { ConfirmDigits } from "./ConfirmDigits";
 import { HostedShell } from "./HostedShell";
 import { PlanOffer } from "./PlanOffer";
@@ -128,6 +129,15 @@ export function HostedPage({
   // The plan a card chose on `/enroll`.
   const [buying, setBuying] = useState<Plan | null>(null);
   const summary = billing !== null && billing !== "closed" ? billing : null;
+  // A withdrawal removes its opener; focus lands on its acknowledgement. Undefined until billing reads.
+  const withdrawn = summary ? (summary.withdrawn?.reference ?? null) : undefined;
+  const lastWithdrawn = useRef(withdrawn);
+  useEffect(() => {
+    if (lastWithdrawn.current !== undefined && withdrawn && withdrawn !== lastWithdrawn.current) {
+      focusIfDropped(document.getElementById("withdrawn-title"));
+    }
+    lastWithdrawn.current = withdrawn;
+  }, [withdrawn]);
   const founders = summary && (
     <FoundersOptIn billing={summary} defaultName={session?.user.name ?? ""} busy={busy} onJoin={joinFounder} onLeave={leaveFounder} />
   );

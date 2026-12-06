@@ -152,7 +152,7 @@ export function WithdrawalAcknowledgement({ withdrawn }: { withdrawn: Withdrawn 
   ];
   return (
     <section aria-labelledby="withdrawn-title" className={`mb-6 ${CARD_CLASS}`}>
-      <h2 id="withdrawn-title" className={HEADING_CLASS}>
+      <h2 id="withdrawn-title" tabIndex={-1} className={`outline-none ${HEADING_CLASS}`}>
         Withdrawal received
       </h2>
       <Facts rows={rows} />

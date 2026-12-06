@@ -223,7 +223,7 @@ Controls and fields carry `rounded-md`; notices and the dialog `rounded-xl` from
 - **Computer id:** the id's first eight characters in the door, beside a muted enrollment date.
 - **Overview rows:** each section the account has, as a dashed row linking to it: muted name, its state in a line, an optional muted detail, and a caret that takes the accent on hover.
 - **Account details:** a definition list with muted display-face terms; the account id in `CODE_CLASS`.
-- **Dialog** (`ConfirmDialog`, for turning off Natural Voice, withdrawing, and closing the account): native modal at `max-w-lg` holding `PANEL_CLASS`, muted prose, actions end-aligned with the accent action right of the keep action. Focus opens on the default, so Enter takes it: the action for Natural Voice, keeping for the other two. Esc keeps.
+- **Dialog** (`ConfirmDialog`, for turning off Natural Voice, withdrawing, and closing the account): native modal at `max-w-lg` holding `PANEL_CLASS`, muted prose, actions end-aligned with the accent action right of the keep action. Focus opens on the default, so Enter takes it: the action for Natural Voice, keeping for the other two. Esc keeps. A confirm that removes its opener lands focus on what replaces it: the section heading for Natural Voice, the acknowledgement for withdrawing.
 - **Confirm digits:** a two-character numeric field at 4ch and 72px in the confirm-digits role, sharing the field's edge and focus, above help text and the full-width Approve.
 - **Footer:** muted tagline and three 44px links (`MUTED_ACCENT_LINK_CLASS`), plus `DocsThemeControl` with `offerStore={false}`.
 

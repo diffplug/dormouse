@@ -313,6 +313,17 @@ describe("Natural Voice confirmation", () => {
     expect(container.querySelector("dialog")).toBeNull();
     expect(container.querySelector("[role=status]")?.textContent).toBe("Natural Voice is off. Your computers use the system voice.");
     expect(container.textContent).toContain("To turn on Natural Voice");
+    // Its opener is gone, so focus lands on the section's heading, not the page.
+    expect(document.activeElement).toBe(container.querySelector("h1"));
+  });
+  it("lands focus on the overview's heading when turning off hides the section", async () => {
+    vi.mocked(api.getHostedVoice).mockResolvedValue({ entitled: false, on: true });
+    await mount(null);
+    await click("Turn off Natural Voice");
+    vi.mocked(api.getHostedVoice).mockResolvedValue({ entitled: false, on: false });
+    await click("Turn off");
+    expect(container.querySelector("h1")?.textContent).toBe("Your account");
+    expect(document.activeElement).toBe(container.querySelector("h1"));
   });
   it("closes after failure and leaves the error and retry on the account", async () => {
     vi.mocked(api.turnOffHostedVoice).mockRejectedValue(new Error("Voice service unavailable."));
@@ -862,6 +873,7 @@ describe("withdrawal and closure", () => {
     expect(text()).toContain("wd-reference-1");
     expect(text()).toContain("We emailed this acknowledgement");
     expect(container.querySelector("#withdraw")).toBeNull();
+    expect(document.activeElement).toBe(container.querySelector("#withdrawn-title"));
   });
 
   it("links the withdrawal section of the Terms version the member agreed to", async () => {
