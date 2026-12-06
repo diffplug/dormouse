@@ -2633,7 +2633,7 @@ describe('Wall on the Lath engine', () => {
 
       expect(requests('launch')).toEqual([]);
       expect(getAgentBrowserScreenController(iframeId)?.snapshot().renderMode).toBe('iframe');
-      // The Display modal closes itself on Apply, so the console is the only
+      // The Display modal closes itself on a swap, so the console is the only
       // channel this refusal has of its own.
       expect(warn).toHaveBeenCalledWith(
         `[dormouse] cannot swap surface '${iframeId}' to ${provider}: `

@@ -15,7 +15,7 @@ An automated renderer belongs to one provider, the CLI that drives its browser. 
 
 The remembered provider preference defaults to agent-browser, else an available provider.
 
-Source of truth: `BROWSER_PROVIDERS` and `parseRenderMode` in `dor-lib-common/src/browser-providers.ts`; `BROWSER_PROVIDER_GUI` in `lib/src/components/wall/browser-automation.ts`; `BrowserProviderSwitch` in `lib/src/components/wall/BrowserProviderSwitch.tsx`.
+Source of truth: `BROWSER_PROVIDERS` and `parseRenderMode` in `dor-lib-common/src/browser-providers.ts`; `BROWSER_PROVIDER_GUI` in `lib/src/components/wall/browser-automation.ts`; `preferredBrowserProvider` in `lib/src/components/wall/BrowserProviderSwitch.ts`.
 
 ## Canonical Params
 
@@ -121,7 +121,10 @@ Source of truth: `openContextPort` in `lib/src/components/Wall.tsx`; `prepareFor
 
 ## Display Modal And Render Swaps
 
-The Display modal is the GUI for render mode and screencast resolution, Resize with pane or Fixed size. **Must offer only the render modes the Surface's screen controller declares** (`renderModes`), never the host's global capabilities: both presentations of a provider its host drives (`browserProviders`), the running one's screencast even where it does not; always `iframe`; `webview` where the host has pane webviews; for a Tool, only its declarable renders (`docs/specs/dor-tool.md` → Declaring tools). `setRenderMode` refuses any other mode.
+The Display modal is the GUI for render mode and screencast resolution. **Must offer only the render modes the Surface's screen controller declares** (`renderModes`), never the host's global capabilities: both presentations of a provider its host drives (`browserProviders`), the running one's screencast even where it does not; always `iframe`; `webview` where the host has pane webviews; for a Tool, only its declarable renders (`docs/specs/dor-tool.md` → Declaring tools). `setRenderMode` refuses any other mode.
+
+- **Must number every offered renderer in one order: each provider's screencast then popout, then `iframe`, then `webview`**, a refused one included, saying why. Focus starts on the current one, marked, with no default. A number or click swaps at once and closes, the current one's doing nothing.
+- **Must offer resolution only for the showing screencast, on a host that drives it**: Resize with pane or a preset ([Viewport presets](#viewport-presets)), applied at once, or a Custom size.
 
 The host owns Resize with pane (rationale), answering each engagement — a choice of Resize with pane, named in every size sent — with its state: applying, synced, or off.
 

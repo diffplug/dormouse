@@ -1,40 +1,33 @@
 /**
  * Display modal for a web surface (docs/specs/dor-browser.md → "Display Modal
- * And Render Swaps"). Opened from the header's far-left chip, it is the
- * single place that owns *how* a surface renders:
+ * And Render Swaps"), opened from the header's far-left chip:
  *
- *   - Render — swap the backend in place, preserving the target: each
- *     provider's screencast and popout (relaunch headed as a native OS
- *     window), `iframe embed`, or `native webview`. Each lists its
- *     agent/URL/feel trade-offs.
- *     Offered only when the controller wires `setRenderMode`, listing only
- *     the modes the controller declares in `renderModes`.
- *   - Resolution — the screencast viewport: *Resize with pane* (linked to the
- *     pane) or *Fixed* (a specific resolution chosen via a preset or Custom).
- *     Specific to screencast, so it nests under that option and greys out
- *     whenever a different render mode is selected.
- *
- * It snapshots the opening render/resolution intent for pre-selection; the
- * live snapshot tracks the current render mode so Apply can detect a backend
- * swap.
+ *   - Render: every renderer the controller declares in `renderModes`, as
+ *     one numbered list in a fixed order (each provider's screencast and
+ *     popout, then `iframe embed`, then `native webview`), each with its
+ *     agent/URL/feel trade-offs. A number or a click swaps at once and closes.
+ *   - Resolution: shown while a screencast is showing, it sets that
+ *     screencast's viewport: Resize with pane, a preset, or a Custom size.
  */
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { getPlatform } from '../../lib/platform';
-import { defaultBrowserViewportConfig, matchingBrowserViewportPreset, type BrowserViewportConfig, type BrowserViewportSetting } from 'dor-lib-common/browser-viewports';
+import { defaultBrowserViewportConfig, matchingBrowserViewportPreset, resolveBrowserViewport, type BrowserViewportConfig, type BrowserViewportSetting } from 'dor-lib-common/browser-viewports';
 import { CheckIcon, XIcon } from '@phosphor-icons/react';
 import {
   MODAL_OVERLAY_INSET,
   modalActionButton,
+  ModalChoiceButton,
   ModalCloseButton,
   ModalFrame,
   NumericInput,
   OVERLAY_MAX_HEIGHT,
+  Shortcut,
 } from '../design';
-import type { RenderMode, ScreenController, ScreenSnapshot } from './agent-browser-screen';
+import type { RenderMode, ScreenController } from './agent-browser-screen';
 import { displayModeFor, useAgentBrowserChromeSnapshot, useAgentBrowserScreenSnapshot } from './agent-browser-screen';
 import { BROWSER_PROVIDER_IDS, parseRenderMode, renderModeFor } from 'dor-lib-common/browser-providers';
 import { BROWSER_PROVIDER_GUI, surfaceProvider } from './browser-automation';
-import { BrowserProviderSwitch, rememberBrowserProvider, useBrowserProvider } from './BrowserProviderSwitch';
+import { rememberBrowserProvider } from './BrowserProviderSwitch';
 import { iframeRefusal } from './browser-url';
 import {
   AgentRobotIcon,
@@ -43,7 +36,16 @@ import {
   BrowserPresentationIcon,
 } from './BrowserDisplayIcon';
 
-type Target = 'sync' | 'fixed';
+interface Renderer {
+  mode: RenderMode;
+  icon: ReactNode;
+  label: string;
+  features: [boolean, string][];
+  /** Why it cannot be chosen here; absent ⇒ enabled. */
+  refusal?: string;
+}
+
+const AUTOMATED: [boolean, string][] = [[true, 'agents can read/write'], [true, 'any URL']];
 
 function formatDpr(value: number): string {
   // Pad ordinary ratios without rounding a higher-precision browser setting.
@@ -59,195 +61,41 @@ export function AgentBrowserScreenModal({
   label: string;
   onClose: () => void;
 }) {
-  const live = useAgentBrowserScreenSnapshot(controller);
+  const snapshot = useAgentBrowserScreenSnapshot(controller) ?? controller.snapshot();
   const chrome = useAgentBrowserChromeSnapshot(controller);
-  // Snapshot the state the modal opened with for pre-selection; the live one
-  // still tracks the current render mode so external changes update whether
-  // Apply is swapping backends.
-  const [initial] = useState<ScreenSnapshot | null>(() => controller.snapshot());
-  const snapshot = live ?? initial;
-
-  const cancelRef = useRef<HTMLButtonElement>(null);
-  const hostCapable = controller.hostCapable;
-
-  // Pre-select from intent, not the transient dimension comparison: while a
-  // resize is landing, sync stays engaged even though the sizes differ.
-  const [initialSetting] = useState(() => controller.viewportSetting?.());
-  const builtins = defaultBrowserViewportConfig();
-  const initialPreset = matchingBrowserViewportPreset(builtins, initialSetting);
-  const initialTarget: Target = initialSetting?.mode === 'pane-sync' || initial?.syncEngaged ? 'sync'
-    : 'fixed';
-  // Seed the Fixed fields from the saved size, else a measured viewport that
-  // has one (an embed reports 0×0).
-  const fixed = initialSetting?.mode === 'fixed' ? initialSetting : undefined;
-  const measured = initial && initial.viewport.w > 0 && initial.viewport.h > 0 ? initial.viewport : undefined;
-  const seedDpr = fixed?.dpr ?? measured?.dpr ?? 1;
-  const [target, setTarget] = useState<Target>(initialTarget);
-  const [config, setConfig] = useState<BrowserViewportConfig>(builtins);
-  const [configError, setConfigError] = useState<string | null>(null);
+  const currentRef = useRef<HTMLButtonElement>(null);
   const [applyError, setApplyError] = useState<string | null>(null);
-  const [preset, setPreset] = useState(initialPreset ?? '');
-  const userEdited = useRef(false);
-  const chooseTarget = (value: Target) => { userEdited.current = true; setTarget(value); };
-  useEffect(() => {
-    let active = true;
-    const request = getPlatform().toolControl?.({ op: 'browser-config', cwd: controller.cwd ?? '' });
-    if (request) void request.then((result) => {
-      if (active && result.status === 'browser-config') {
-        setConfig(result.config);
-        if (!userEdited.current) {
-          const match = matchingBrowserViewportPreset(result.config, initialSetting);
-          setPreset(match ?? '');
-        } else {
-          setPreset('');
-        }
-      }
-      if (active && result.status === 'error') setConfigError(result.message);
-    }).catch((error: unknown) => {
-      if (active) setConfigError(error instanceof Error ? error.message : String(error));
-    });
-    return () => { active = false; };
-  }, [controller.cwd]);
-  const [customW, setCustomW] = useState(String(fixed?.width ?? measured?.w ?? 1440));
-  const [customH, setCustomH] = useState(String(fixed?.height ?? measured?.h ?? 900));
-  const [customDpi, setCustomDpi] = useState(formatDpr(seedDpr));
-  // Display measured DPR without turning an omitted DPR into a persisted override.
-  const [explicitDpr, setExplicitDpr] = useState(fixed?.dpr !== undefined);
-  const choosePreset = (name: string) => {
-    chooseTarget('fixed');
-    setPreset(name);
-    const size = config.viewports[name];
-    if (!name || !size) return;
-    setCustomW(String(size.width));
-    setCustomH(String(size.height));
-    setCustomDpi(formatDpr(size.dpr ?? initial?.viewport.dpr ?? 1));
-    setExplicitDpr(size.dpr !== undefined);
-  };
-  const editSize = (set: (value: string) => void, value: string) => {
-    chooseTarget('fixed');
-    setPreset('');
-    set(value);
-  };
 
-
-  // Render backend (Path 1 + Pop-Out). Only a surface that wires
-  // `setRenderMode` offers this modal.
-  const currentMode: RenderMode = snapshot?.renderMode ?? 'agent-browser-screencast';
-  const [renderMode, setRenderMode] = useState<RenderMode>(currentMode);
-  // The controller declares what this Surface can take; a Tool never pops out.
-  // The current mode always shows so it stays selected.
+  const currentMode: RenderMode = snapshot.renderMode;
+  // The current mode always shows, so it can be marked.
   const offered = (mode: RenderMode) => mode === currentMode || controller.renderModes.includes(mode);
-  const providers = BROWSER_PROVIDER_IDS.filter(provider => offered(renderModeFor(provider, 'screencast')) || offered(renderModeFor(provider, 'popout')));
-  const [provider, setChosenProvider] = useBrowserProvider(providers, parseRenderMode(currentMode).provider);
-  const selected = parseRenderMode(renderMode);
-  // A provider switch keeps the presentation where offered, else screencast.
-  // Only Apply remembers the provider; Cancel leaves the preference alone.
-  const chooseProvider = (value: typeof provider) => {
-    setChosenProvider(value);
-    if (selected.provider !== null) {
-      const next = renderModeFor(value, selected.presentation);
-      setRenderMode(offered(next) ? next : renderModeFor(value, 'screencast'));
-    }
-  };
   const embedRefusal = currentMode === 'iframe' ? null : iframeRefusal(chrome?.url ?? '');
-  // Only the screencast backend has a Dormouse-settable viewport; pop-out is a
-  // native OS window and embed renders at the pane size, so both grey it out.
-  const viewportDisabled = selected.presentation !== 'screencast';
-  // Whether Apply changes the render backend (vs only tweaking the current
-  // screencast's viewport). A swap is gated on whether its option is shown, not
-  // on the viewport-drive capability below.
-  const switchingMode = renderMode !== currentMode;
-  const screencast = renderModeFor(provider, 'screencast');
-  const popout = renderModeFor(provider, 'popout');
-  const popoutDisplay = displayModeFor(provider, 'popout');
-  const selectedViewport = (): BrowserViewportSetting => target === 'sync'
-    ? { mode: 'pane-sync' }
-    : { mode: 'fixed', width: Number(customW), height: Number(customH), ...(explicitDpr ? { dpr: Number(customDpi) } : {}) };
+  const renderers = ([
+    ...BROWSER_PROVIDER_IDS.flatMap((provider): Renderer[] => [
+      { mode: renderModeFor(provider, 'screencast'), icon: <AgentRobotIcon size={14} className="shrink-0 text-muted" />, label: `${BROWSER_PROVIDER_GUI[provider].label} screencast`, features: [...AUTOMATED, [false, 'laggy for humans']] },
+      { mode: renderModeFor(provider, 'popout'), icon: <BrowserDisplayIcon mode={displayModeFor(provider, 'popout')} size={14} className="text-muted" />, label: BROWSER_DISPLAY_LABEL[displayModeFor(provider, 'popout')], features: [...AUTOMATED, [true, 'native human experience']] },
+    ]),
+    { mode: 'iframe', icon: <BrowserDisplayIcon mode="iframe" size={14} className="text-muted" />, label: BROWSER_DISPLAY_LABEL.iframe, features: [[false, 'agents cannot read/write'], [false, 'http only'], [false, 'no logins/cookies'], [true, 'native human experience']], refusal: embedRefusal ?? undefined },
+    { mode: 'webview', icon: <BrowserDisplayIcon mode="webview" size={14} className="text-muted" />, label: BROWSER_DISPLAY_LABEL.webview, features: [[false, 'agents cannot read/write'], [true, 'http and https'], [true, 'logins/cookies'], [true, 'native human experience']] },
+  ] satisfies Renderer[]).filter(renderer => offered(renderer.mode));
 
-  const customValid = useMemo(() => {
-    const w = Number(customW);
-    const h = Number(customH);
-    const dpi = Number(customDpi);
-    return Number.isInteger(w) && w > 0 && Number.isInteger(h) && h > 0 && dpi > 0 && Number.isFinite(dpi);
-  }, [customW, customH, customDpi]);
-
-  // Apply gating splits three ways:
-  //   - non-screencast target (embed/popout): no viewport to set; the swap is
-  //     the action, gated only on its option being shown — always enabled.
-  //   - swapping TO screencast (from embed/popout): spawns a fresh session that
-  //     drives its own viewport, so the *current* surface's viewport-drive
-  //     capability is irrelevant — always enabled. (This is the embed→screencast
-  //     bug: an embed surface reports hostCapable:false, which used to dead-lock
-  //     Apply even though switching needs only the spawn capability.)
-  //   - staying on screencast (tweaking the viewport): needs the host to drive
-  //     `set viewport`, and a valid custom size.
-  const applyDisabled = (renderMode === 'iframe' && embedRefusal !== null)
-    || (!viewportDisabled && target === 'fixed' && (!customValid || (!!preset && configError !== null)))
-    || (!switchingMode && !viewportDisabled && !hostCapable);
-
-  const apply = () => {
-    if (applyDisabled) return;
-    if (selected.provider) rememberBrowserProvider(selected.provider);
-    if (switchingMode) {
-      // A mode swap; the viewport sub-controls don't apply to the outgoing
-      // surface (and are inert on embed/popout controllers anyway).
-      if (viewportDisabled) controller.actions.setRenderMode?.(renderMode);
-      else controller.actions.setRenderMode?.(renderMode, { viewport: selectedViewport() });
-    } else if (!viewportDisabled) {
-      if (target === 'sync') controller.actions.engageSync();
-      else if (controller.actions.applyViewportSetting) {
-        void controller.actions.applyViewportSetting(selectedViewport()).then(onClose, (error: unknown) => setApplyError(error instanceof Error ? error.message : String(error)));
-        return;
-      }
-    }
+  const choose = (mode: RenderMode) => {
+    if (mode === currentMode) return;
+    const { provider, presentation } = parseRenderMode(mode);
+    if (provider) rememberBrowserProvider(provider);
+    // A screencast takes the Surface's own sizing intent, so an embed's swap follows the pane.
+    const viewport = presentation === 'screencast' ? controller.viewportSetting?.() : undefined;
+    controller.actions.setRenderMode?.(mode, viewport ? { viewport } : undefined);
     onClose();
   };
 
-  // Screencast resolution controls: Resize with pane (viewport linked to the
-  // pane) vs a Fixed resolution chosen via a preset or Custom. Rendered nested
-  // under the screencast render option (or standalone when the surface can't
-  // swap render mode), and greyed whenever the active mode isn't screencast.
-  const viewportControls = (
-    <fieldset disabled={viewportDisabled} className={viewportDisabled ? 'opacity-40' : undefined}>
-      <div className="text-xs font-semibold tracking-wide text-muted uppercase">Resolution</div>
-      <div className="mt-2 flex flex-col gap-3 text-sm">
-        <label className="flex cursor-pointer items-center gap-2">
-          <input
-            type="radio"
-            name="screen-target"
-            checked={target === 'sync'}
-            onChange={() => chooseTarget('sync')}
-          />
-          <BrowserPresentationIcon mode="agent-browser-resize" size={14} className="shrink-0 text-muted" />
-          <span className="text-foreground">Resize with pane</span>
-        </label>
+  const applyViewport = (setting: BrowserViewportSetting) => {
+    const applying = controller.actions.applyViewportSetting?.(setting);
+    if (!applying) return onClose();
+    void applying.then(onClose, (error: unknown) => setApplyError(error instanceof Error ? error.message : String(error)));
+  };
 
-        <div className="flex flex-col gap-2">
-          <div className="flex min-w-0 items-center gap-3">
-            <label className="flex shrink-0 cursor-pointer items-center gap-2">
-              <input type="radio" name="screen-target" checked={target === 'fixed'} onChange={() => chooseTarget('fixed')} />
-              <BrowserPresentationIcon mode="agent-browser-fixed" size={14} className="shrink-0 text-muted" />
-              <span className="text-foreground">Fixed size</span>
-            </label>
-            <select aria-label="Size preset" value={preset} onChange={(event) => choosePreset(event.target.value)}
-              className="min-w-0 flex-1 rounded border border-border bg-app-bg px-1.5 py-1 text-foreground">
-              <option value="">Custom</option>
-              {Object.entries(config.viewports).map(([name, size]) => <option key={name} value={name}>{name} · {size.width} × {size.height}</option>)}
-            </select>
-          </div>
-          <div className="ml-6 flex flex-wrap items-center gap-2">
-            <DimInput label="W" chars={4} value={customW} onChange={(v) => editSize(setCustomW, v)} onFocus={() => chooseTarget('fixed')} />
-            <DimInput label="H" chars={4} value={customH} onChange={(v) => editSize(setCustomH, v)} onFocus={() => chooseTarget('fixed')} />
-            <DimInput label="DPR" chars={4} value={customDpi} onChange={(v) => { editSize(setCustomDpi, v); setExplicitDpr(true); }} onFocus={() => chooseTarget('fixed')} onBlur={() => {
-              const dpr = Number(customDpi);
-              if (Number.isFinite(dpr) && dpr > 0) setCustomDpi(formatDpr(dpr));
-            }} />
-          </div>
-        </div>
-      </div>
-    </fieldset>
-  );
-
+  const screencast = parseRenderMode(currentMode).presentation === 'screencast';
   return (
     <ModalFrame
       titleId="agent-browser-screen-modal-title"
@@ -256,7 +104,7 @@ export function AgentBrowserScreenModal({
       elevation="modal"
       overlayClassName={MODAL_OVERLAY_INSET}
       className={`${OVERLAY_MAX_HEIGHT.modal} w-full max-w-[30rem] overflow-y-auto`}
-      initialFocusRef={cancelRef}
+      initialFocusRef={currentRef}
       onEscape={onClose}
     >
       <div className="flex items-start gap-3">
@@ -269,121 +117,124 @@ export function AgentBrowserScreenModal({
         <ModalCloseButton onClick={onClose} />
       </div>
 
-      <div className="mt-4 flex flex-col gap-3">
-        {/* Screencast owns the robot capability glyph; its nested resolution
-            modes append the presentation glyph. */}
-        {offered(screencast) && (
-          <RenderOption
-            checked={renderMode === screencast}
-            onSelect={() => setRenderMode(screencast)}
-            icon={<AgentRobotIcon size={14} className="shrink-0 text-muted" />}
-            label={`${BROWSER_PROVIDER_GUI[provider].label} screencast`}
-            trailing={<BrowserProviderSwitch providers={providers} value={provider} onChange={chooseProvider} />}
-            features={[[true, 'agents can read/write'], [true, 'any URL'], [false, 'laggy for humans']]}
-          >
-            {renderMode === screencast && <div className="ml-6 mt-2">{viewportControls}</div>}
-          </RenderOption>
-        )}
-        {offered(popout) && (
-          <RenderOption
-            checked={renderMode === popout}
-            onSelect={() => setRenderMode(popout)}
-            icon={<BrowserDisplayIcon mode={popoutDisplay} size={14} className="text-muted" />}
-            label={BROWSER_DISPLAY_LABEL[popoutDisplay]}
-            features={[[true, 'agents can read/write'], [true, 'any URL'], [true, 'native human experience']]}
-          />
-        )}
-        {offered('iframe') && (
-          <RenderOption
-            checked={renderMode === 'iframe'}
-            onSelect={() => setRenderMode('iframe')}
-            icon={<BrowserDisplayIcon mode="iframe" size={14} className="text-muted" />}
-            label={BROWSER_DISPLAY_LABEL.iframe}
-            features={[[false, 'agents cannot read/write'], [false, 'http only'], [false, 'no logins/cookies'], [true, 'native human experience']]}
-            disabledReason={embedRefusal ?? undefined}
-          />
-        )}
-        {offered('webview') && (
-          <RenderOption
-            checked={renderMode === 'webview'}
-            onSelect={() => setRenderMode('webview')}
-            icon={<BrowserDisplayIcon mode="webview" size={14} className="text-muted" />}
-            label={BROWSER_DISPLAY_LABEL.webview}
-            features={[[false, 'agents cannot read/write'], [true, 'http and https'], [true, 'logins/cookies'], [true, 'native human experience']]}
-          />
-        )}
+      <div className="mt-4 flex flex-col gap-1.5">
+        {renderers.map((renderer, index) => {
+          const current = renderer.mode === currentMode;
+          return (
+            <ModalChoiceButton
+              key={renderer.mode}
+              ref={current ? currentRef : undefined}
+              choiceKey={String(index + 1)}
+              aria-pressed={current}
+              disabled={renderer.refusal !== undefined}
+              onClick={() => choose(renderer.mode)}
+              className="flex items-start gap-2 text-left aria-pressed:bg-current/10"
+            >
+              <span className="flex min-w-0 flex-1 flex-col gap-1">
+                <span className="flex flex-wrap items-center gap-x-2 text-sm text-foreground">
+                  {renderer.icon}
+                  {renderer.label}
+                  {current && <span className="text-xs text-muted">current</span>}
+                  {renderer.refusal && <span className="text-xs text-muted">{renderer.refusal}</span>}
+                </span>
+                <span className="flex flex-wrap gap-x-3">
+                  {renderer.features.map(([ok, text]) => <Feature key={text} ok={ok}>{text}</Feature>)}
+                </span>
+              </span>
+            </ModalChoiceButton>
+          );
+        })}
       </div>
 
-      {!hostCapable && !viewportDisabled && !switchingMode && (
-        <p className="mt-3 text-xs text-muted">
-          This host can't drive the browser viewport; run <span className="font-mono">{BROWSER_PROVIDER_GUI[surfaceProvider(currentMode)].viewportHint}</span> from a
-          terminal instead.
-        </p>
-      )}
-      {configError && target === 'fixed' && <p className="mt-3 text-xs text-muted">{configError}</p>}
+      {screencast && (controller.hostCapable
+        ? <Resolution controller={controller} measured={snapshot.viewport} syncEngaged={snapshot.syncEngaged} onResize={() => { controller.actions.engageSync(); onClose(); }} onApply={applyViewport} />
+        : (
+          <p className="mt-3 text-xs text-muted">
+            This host can't drive the browser viewport; run <span className="font-mono">{BROWSER_PROVIDER_GUI[surfaceProvider(currentMode)].viewportHint}</span> from a
+            terminal instead.
+          </p>
+        ))}
       {applyError && <p role="alert" className="mt-3 text-xs text-muted">{applyError}</p>}
 
-      <div className="mt-4 flex justify-end gap-2 text-xs">
-        <button
-          ref={cancelRef}
-          type="button"
-          onClick={onClose}
-          className={`${modalActionButton({ tone: 'secondary' })} min-w-[5rem]`}
-        >
-          Cancel
-        </button>
-        <button
-          type="button"
-          onClick={apply}
-          disabled={applyDisabled}
-          className={`${modalActionButton({ tone: 'primary' })} min-w-[5rem]`}
-        >
-          Apply
-        </button>
+      <div className="mt-4 flex justify-end text-xs">
+        <ModalChoiceButton choiceKey="Esc" onClick={onClose}>Close</ModalChoiceButton>
       </div>
     </ModalFrame>
   );
 }
 
-/** One render-backend option: a radio + optional mode icon + label, then its
- *  agent/URL/feel trade-offs. Screencast passes its nested resolution controls
- *  as children. */
-function RenderOption({
-  checked,
-  onSelect,
-  icon,
-  label,
-  features,
-  disabledReason,
-  trailing,
-  children,
-}: {
-  checked: boolean;
-  onSelect: () => void;
-  icon?: ReactNode;
-  label: string;
-  features: [boolean, string][];
-  /** Why this option cannot be chosen here; absent ⇒ enabled. */
-  disabledReason?: string;
-  trailing?: ReactNode;
-  children?: ReactNode;
+/** The showing screencast's viewport: Resize with pane, a preset, or a Custom
+ *  size. A preset applies at once; Custom opens its fields and an Apply. */
+function Resolution({ controller, measured, syncEngaged, onResize, onApply }: {
+  controller: ScreenController;
+  measured: { w: number; h: number; dpr: number };
+  syncEngaged: boolean;
+  onResize(): void;
+  onApply(setting: BrowserViewportSetting): void;
 }) {
-  const disabled = disabledReason !== undefined;
+  // Mark from intent, not the transient dimension comparison: while a resize
+  // is landing, sync stays engaged even though the sizes differ.
+  const [setting] = useState(() => controller.viewportSetting?.());
+  const [config, setConfig] = useState<BrowserViewportConfig>(defaultBrowserViewportConfig);
+  const [configError, setConfigError] = useState<string | null>(null);
+  useEffect(() => {
+    let active = true;
+    const request = getPlatform().toolControl?.({ op: 'browser-config', cwd: controller.cwd ?? '' });
+    if (request) void request.then((result) => {
+      if (active && result.status === 'browser-config') setConfig(result.config);
+      if (active && result.status === 'error') setConfigError(result.message);
+    }).catch((error: unknown) => {
+      if (active) setConfigError(error instanceof Error ? error.message : String(error));
+    });
+    return () => { active = false; };
+  }, [controller.cwd]);
+  const resize = setting?.mode === 'pane-sync' || syncEngaged;
+  const preset = resize ? undefined : matchingBrowserViewportPreset(config, setting);
+  const [customOpen, setCustomOpen] = useState(false);
+  const custom = customOpen || (!resize && !preset);
+
+  // Seed the Custom fields from the saved size, else a measured viewport that
+  // has one (an embed reports 0×0).
+  const fixed = setting?.mode === 'fixed' ? setting : undefined;
+  const seen = measured.w > 0 && measured.h > 0 ? measured : undefined;
+  const [w, setW] = useState(String(fixed?.width ?? seen?.w ?? 1440));
+  const [h, setH] = useState(String(fixed?.height ?? seen?.h ?? 900));
+  const [dpr, setDpr] = useState(formatDpr(fixed?.dpr ?? seen?.dpr ?? 1));
+  // Display measured DPR without turning an omitted DPR into a persisted override.
+  const [explicitDpr, setExplicitDpr] = useState(fixed?.dpr !== undefined);
+  const valid = [w, h].every(side => Number.isInteger(Number(side)) && Number(side) > 0) && Number(dpr) > 0 && Number.isFinite(Number(dpr));
+
+  const option = `${modalActionButton()} aria-pressed:bg-current/10 aria-pressed:text-foreground`;
   return (
-    <div className="flex flex-col gap-1.5 text-sm">
-      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-      <label className={`flex items-center gap-2 ${disabled ? 'cursor-not-allowed opacity-45' : 'cursor-pointer'}`}>
-        <input type="radio" name="render-mode" checked={checked} disabled={disabled} onChange={onSelect} />
-        {icon}
-        <span className="text-foreground">{label}</span>
-        {disabled && <span className="text-xs text-muted">— {disabledReason}</span>}
-      </label>
-      {trailing}
+    <div className="mt-4">
+      <div className="text-xs font-semibold tracking-wide text-muted uppercase">Resolution</div>
+      <div className="mt-2 flex flex-wrap gap-1.5">
+        <button type="button" aria-pressed={resize && !custom} onClick={onResize} className={`${option} flex items-center gap-1.5`}>
+          <BrowserPresentationIcon mode="agent-browser-resize" size={14} className="shrink-0" />
+          Resize with pane
+        </button>
+        {Object.entries(config.viewports).map(([name, size]) => (
+          <button key={name} type="button" aria-pressed={!custom && preset === name} disabled={configError !== null}
+            onClick={() => onApply(resolveBrowserViewport(config, name))} className={option}>
+            {name} · {size.width} × {size.height}
+          </button>
+        ))}
+        <button type="button" aria-pressed={custom} onClick={() => setCustomOpen(true)} className={option}>Custom</button>
       </div>
-      <div className="ml-6 flex flex-col gap-0.5 text-xs">
-        {features.map(([ok, text]) => <Feature key={text} ok={ok}>{text}</Feature>)}
-      </div>
-      {children}
+      {custom && (
+        <form className="mt-2 flex flex-wrap items-center gap-2" onSubmit={(event) => {
+          event.preventDefault();
+          if (valid) onApply({ mode: 'fixed', width: Number(w), height: Number(h), ...(explicitDpr ? { dpr: Number(dpr) } : {}) });
+        }}>
+          <DimInput label="W" value={w} onChange={setW} />
+          <DimInput label="H" value={h} onChange={setH} />
+          <DimInput label="DPR" value={dpr} onChange={(value) => { setDpr(value); setExplicitDpr(true); }} />
+          <button type="submit" disabled={!valid} className={modalActionButton({ tone: 'primary' })}>
+            Apply <Shortcut onFill>Enter</Shortcut>
+          </button>
+        </form>
+      )}
+      {configError && <p className="mt-2 text-xs text-muted">{configError}</p>}
     </div>
   );
 }
@@ -401,33 +252,15 @@ function Feature({ ok, children }: { ok?: boolean; children: ReactNode }) {
   );
 }
 
-function DimInput({
-  label,
-  value,
-  onChange,
-  onFocus,
-  onBlur,
-  chars = 4,
-}: {
+function DimInput({ label, value, onChange }: {
   label: string;
   value: string;
   onChange: (next: string) => void;
-  onFocus: () => void;
-  onBlur?: () => void;
-  /** Max digits the field holds — sizes the box so W/H/DPI stay compact. */
-  chars?: number;
 }) {
   return (
     <span className="inline-flex items-center gap-1 text-xs text-muted">
       {label}
-      <NumericInput
-        aria-label={label}
-        value={value}
-        onChange={onChange}
-        chars={chars}
-        onFocus={onFocus}
-        onBlur={onBlur}
-      />
+      <NumericInput aria-label={label} value={value} onChange={onChange} chars={4} />
     </span>
   );
 }

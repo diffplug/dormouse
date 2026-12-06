@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import { BROWSER_PROVIDER_IDS, type BrowserAutomationProvider } from 'dor-lib-common/browser-providers';
 import { loadJson, saveJson } from '../../lib/local-json-store';
-import { SUBTLE_ACTION_COLOR_CLASS } from '../design';
 import { BROWSER_PROVIDER_GUI } from './browser-automation';
 
 const PREFERENCE_KEY = 'dormouse:browser-provider';
@@ -27,17 +26,4 @@ export function useBrowserProvider(providers: readonly BrowserAutomationProvider
 export function browserProviderSwitch(providers: readonly BrowserAutomationProvider[], value: BrowserAutomationProvider) {
   const next = providers.find(provider => provider !== value);
   return next ? { next, label: `switch to ${BROWSER_PROVIDER_GUI[next].label}` } : null;
-}
-
-/** A single provider choice for the automated presentations; never selects a renderer itself. */
-export function BrowserProviderSwitch({ providers, value, onChange }: {
-  providers: readonly BrowserAutomationProvider[];
-  value: BrowserAutomationProvider;
-  onChange(provider: BrowserAutomationProvider): void;
-}) {
-  const offer = browserProviderSwitch(providers, value);
-  if (!offer) return null;
-  const { next, label } = offer;
-  return <button type="button" aria-label={label} title={label} onClick={() => onChange(next)}
-    className={`min-w-0 truncate text-xs hover:underline ${SUBTLE_ACTION_COLOR_CLASS}`}>{label}</button>;
 }
