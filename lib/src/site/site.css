@@ -147,10 +147,10 @@ body.docs-themed {
   }
 }
 
-/* The founding buy button's dormice, while the pointer stays on it: a hop and
-   a sway, on `rotate` and `transform` so the peek's own `translate`
+/* The founding buy button's dormice, while it is hovered or focused: a hop
+   and a sway, on `rotate` and `transform` so the peek's own `translate`
    (Tailwind's) still lifts them into view. The plan cards keep it attached
-   and paused, running it only on hover, so a mouse sinks from its last pose
+   and paused, running it only then, so a mouse sinks from its last pose
    rather than snapping upright; never for readers who ask for less motion.
    The sway and the hop sit in separate keyframe blocks: the build's
    minifier (Lightning CSS 1.33) drops a `rotate` that shares a block with
