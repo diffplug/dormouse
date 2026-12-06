@@ -26,9 +26,9 @@ export function TerminalContextOverlay({ context, mode, focusRequest, title, too
   multiPane: boolean; lath: LathWallEngine; preferences: Map<string, ContextSide>;
 }) {
   // Covering its source, the context takes the top half, where a header click came from;
-  // `!` means to type, so it keeps clear of the source's visible cursor instead.
+  // `!` opens the terminal to type in, so it keeps clear of the source's visible cursor instead.
   const [coverSide] = useState<ContextSide>(() => {
-    if (!context.keyboard || mode !== 'aux') return 'top';
+    if (focusRequest === undefined || mode !== 'aux') return 'top';
     const terminal = getTerminalInstance(context.id);
     return cursorHalfSide(terminal?.buffer.active, terminal?.rows ?? 0);
   });
