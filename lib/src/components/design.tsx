@@ -855,14 +855,37 @@ function topModal(): { z: number } | undefined {
   return top;
 }
 
-/** Codes of choice keys a modal consumed, until their release, which a choice
- *  that closes its dialog would otherwise hand to the terminal that regains the
- *  focus (win32-input-mode and kitty report releases to the program). */
+/** Codes of choice keys a modal consumed, still held. A choice that closes its
+ *  dialog would otherwise hand the key's repeats, and its release, to the
+ *  terminal that regains the focus (win32-input-mode and kitty report releases
+ *  to the program), or the repeats to the Wall's own binding. */
 const heldChoiceKeys = new Set<string>();
-let releaseListener = false;
+if (typeof window !== 'undefined') {
+  // Added as this module loads, so ahead of every Wall's capture listener, which
+  // only stopImmediatePropagation keeps from a repeat.
+  window.addEventListener('keydown', (event) => {
+    if (!heldChoiceKeys.has(event.code)) return;
+    if (!event.repeat) return void heldChoiceKeys.delete(event.code);
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  }, true);
+  // Plain stopPropagation, as the Wall's own: other window listeners still see it.
+  window.addEventListener('keyup', (release) => { if (heldChoiceKeys.delete(release.code)) release.stopPropagation(); }, true);
+  // A release lost to another app would swallow the key's next real one.
+  window.addEventListener('blur', () => heldChoiceKeys.clear());
+}
+
+/** Cancels an auto-repeat Enter or Space on a control in a dialog: the browser
+ *  would press whatever the first press focused, such as the default of the
+ *  dialog that press opened. Held keys in a text field still repeat. */
+export function blockRepeatActivation(event: KeyboardEvent): boolean {
+  if (!event.repeat || (event.key !== 'Enter' && event.key !== ' ') || isEditableTarget(event.target)) return false;
+  event.preventDefault();
+  return true;
+}
 
 /** Presses the choice of `modal` that an unmodified, unrepeated key names,
- *  typed outside a text field, consuming the key and its release; false when
+ *  typed outside a text field, consuming the key, its repeats, and its release; false when
  *  none does. A key held from before the dialog opened never presses one. */
 export function answerModalChoice(modal: HTMLElement, event: KeyboardEvent): boolean {
   if (event.key.length !== 1 || event.repeat || event.ctrlKey || event.metaKey || event.altKey
@@ -872,12 +895,8 @@ export function answerModalChoice(modal: HTMLElement, event: KeyboardEvent): boo
   if (!choice || document.querySelector('dialog[open]')) return false;
   event.preventDefault();
   event.stopPropagation();
-  heldChoiceKeys.add(event.code);
-  if (!releaseListener) {
-    releaseListener = true;
-    // Plain stopPropagation, as the Wall's own: other window listeners still see it.
-    window.addEventListener('keyup', (release) => { if (heldChoiceKeys.delete(release.code)) release.stopPropagation(); }, true);
-  }
+  // A virtual keyboard's key may name no code, which every other such key shares.
+  if (event.code) heldChoiceKeys.add(event.code);
   choice.click();
   return true;
 }
@@ -912,7 +931,7 @@ function useModalFocusTrap<TModal extends HTMLElement, TInitial extends HTMLElem
     if (disabled) return;
     const handleKeyDown = (event: KeyboardEvent) => {
       const modal = modalRef.current;
-      if (!modal || topModal() !== entry || isComposingKey(event) || answerModalChoice(modal, event)) return;
+      if (!modal || topModal() !== entry || isComposingKey(event) || blockRepeatActivation(event) || answerModalChoice(modal, event)) return;
 
       if (event.key !== 'Escape' && event.key !== 'Tab') return;
 

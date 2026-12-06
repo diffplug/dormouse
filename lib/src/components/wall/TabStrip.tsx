@@ -6,7 +6,7 @@ import { PlusIcon } from '@phosphor-icons/react';
 import { renderModeHasTabs } from 'dor-lib-common/browser-providers';
 import type { AgentBrowserTab } from '../../lib/agent-browser-tab';
 import { useOccludePaneWebviews } from '../../lib/pane-webview-occlusion';
-import { answerModalChoice, ModalChoiceButton, modalOverlay, ModalSurface } from '../design';
+import { answerModalChoice, blockRepeatActivation, ModalChoiceButton, modalOverlay, ModalSurface } from '../design';
 import { createWorkspaceStripDrag } from '../workspace-strip-drag';
 import { getAgentBrowserScreenController, type RenderMode } from './agent-browser-screen';
 import { closeTab, runTabCommand } from './browser-tabs';
@@ -150,6 +150,7 @@ function TabSwapConfirm({ others, onContinue, onCancel }: {
       onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setFocused(false); }}
       onKeyDown={(e) => {
         e.stopPropagation();
+        if (blockRepeatActivation(e.nativeEvent)) return;
         if (e.key === 'Escape') onCancel();
         else answerModalChoice(e.currentTarget, e.nativeEvent);
       }}
