@@ -10,6 +10,7 @@ import { pointerEvent, PortalAnchoredButton } from './wall/wall-test-utils';
 import * as registry from '../lib/terminal-registry';
 import * as activity from '../lib/session-activity-store';
 import * as gestureMenu from '../lib/mobile-gesture-menu';
+import { getMouseSelectionState, setSelection } from '../lib/mouse-selection';
 import { beginClipboardAttempt, dismissClipboardFailure, reportClipboardFailure } from '../lib/clipboard-failure';
 import type { Terminal } from '@xterm/xterm';
 
@@ -105,8 +106,9 @@ function renderUi(props: Partial<MobileTerminalUiProps> = {}) {
     </StrictMode>,
   ));
   renderWith(props);
+  // A name less the hint of the key that presses it.
   const button = (name: string) => [...container.querySelectorAll('button')]
-    .find((b) => (b.getAttribute('aria-label') ?? b.textContent) === name) ?? null;
+    .find((b) => (b.getAttribute('aria-label') ?? b.textContent)?.replace(/^\[[^\]]+\] /, '') === name) ?? null;
   return {
     container,
     terminal: container.querySelector<HTMLDivElement>('[data-testid="terminal"]')!,
@@ -170,6 +172,27 @@ describe('MobileTerminalUi composer', () => {
     act(() => setNativeFieldValue(field()!, 'pw'));
     keydown(field()!, { key: 'Enter' });
     expect(onSendInput.mock.calls).toEqual([['pw'], ['\r']]);
+  });
+
+  it('cancels on Esc and sends on Ctrl+Enter or Command+Enter, a plain Enter left to the text', () => {
+    const onSendInput = vi.fn();
+    const { typeButton, field, passwordBox } = renderUi({ onSendInput });
+    act(() => typeButton.click());
+    act(() => setNativeFieldValue(field()!, 'ls'));
+    expect(keydown(field()!, { key: 'Enter' }).defaultPrevented).toBe(false);
+    keydown(field()!, { key: 'Escape' });
+    expect(field()).toBeNull();
+    act(() => typeButton.click());
+    keydown(field()!, { key: 'Enter', ctrlKey: true });
+    act(() => typeButton.click());
+    act(() => setNativeFieldValue(field()!, 'pwd'));
+    keydown(field()!, { key: 'Enter', metaKey: true });
+    // A password's own Enter sends it once.
+    act(() => typeButton.click());
+    act(() => passwordBox()!.click());
+    act(() => setNativeFieldValue(field()!, 'pw'));
+    keydown(field()!, { key: 'Enter', metaKey: true });
+    expect(onSendInput.mock.calls).toEqual([['ls'], ['\r'], ['pwd'], ['\r'], ['pw'], ['\r']]);
   });
 
   it('keeps the text across Cancel, and offers no Send while empty', () => {
@@ -291,6 +314,19 @@ describe('MobileTerminalUi physical keyboard', () => {
     keydown(document.body, { key: 'c', ctrlKey: true });
     expect(sent).toEqual([true, true, true, true, true]);
     expect(onSendInput.mock.calls).toEqual([['a'], ['\r'], ['\x1b[A'], ['\t'], ['😀'], ['\x03']]);
+  });
+
+  it('gives an open copy editor its own keys first', () => {
+    const onSendInput = vi.fn();
+    renderUi({ onSendInput, sessions: [{ id: 'copying', title: 'shell', active: true, episode: null }] });
+    const selection = { startRow: 0, startCol: 0, endRow: 0, endCol: 4, shape: 'linewise' as const, dragging: false };
+    act(() => setSelection('copying', selection, { buffer: {} as never, scopes: [], scope: 0, format: 'auto', overrides: {} }));
+    expect(keydown(document.body, { key: 'f' }).defaultPrevented).toBe(true);
+    expect(getMouseSelectionState('copying').copyEditor?.format).not.toBe('auto');
+    keydown(document.body, { key: 'Escape' });
+    expect(getMouseSelectionState('copying').selection).toBeNull();
+    keydown(document.body, { key: 'f' });
+    expect(onSendInput.mock.calls).toEqual([['f']]);
   });
 
   it('leaves keys and pastes to the page while inert', () => {
@@ -510,7 +546,7 @@ describe('MobileTerminalUi Sessions screen', () => {
     const onSessionSelect = vi.fn();
     const onViewChange = vi.fn();
     const { container } = renderUi({ defaultView: 'sessions', sessions: SESSIONS, onSessionSelect, onViewChange });
-    const row = [...container.querySelectorAll('button')].find((b) => b.textContent === 'tests')!;
+    const row = [...container.querySelectorAll('button')].find((b) => b.textContent === '[2]tests')!;
     act(() => row.click());
     expect(onSessionSelect).toHaveBeenCalledExactlyOnceWith('b');
     expect(onViewChange).toHaveBeenCalledExactlyOnceWith('terminal');
@@ -523,6 +559,49 @@ describe('MobileTerminalUi Sessions screen', () => {
     act(() => button('Back to terminal')!.click());
     expect(onSessionSelect).not.toHaveBeenCalled();
     expect(container.querySelector('section[aria-label="Sessions"]')).toBeNull();
+  });
+
+  it('goes back a screen on Esc, and picks a row by its number in the order shown', () => {
+    const onSessionSelect = vi.fn();
+    const web = { id: 'workspace:1', label: 'web' };
+    const sessions: MobileTerminalSessionItem[] = [
+      { id: 'a', title: 'server', group: web, episode: null },
+      { id: 'b', title: 'tests', episode: null },
+      { id: 'c', title: 'vite', group: web, episode: null },
+    ];
+    const { container, button } = renderUi({ defaultView: 'sessions', sessions, onSessionSelect, settings: <p data-testid="settings" /> });
+    const screen = () => container.querySelector('section[aria-label="Sessions"], section[aria-label="Settings"]')?.getAttribute('aria-label');
+    act(() => button('Settings')!.click());
+    keydown(document.body, { key: '1' });
+    expect(onSessionSelect).not.toHaveBeenCalled();
+    keydown(document.body, { key: 'Escape' });
+    expect(screen()).toBe('Sessions');
+    keydown(document.body, { key: '4' });
+    expect(onSessionSelect).not.toHaveBeenCalled();
+    expect(keydown(document.body, { key: '2' }).defaultPrevented).toBe(true);
+    expect(onSessionSelect).toHaveBeenCalledExactlyOnceWith('c');
+    expect(screen()).toBeUndefined();
+  });
+
+  it('closes on Esc', () => {
+    const onSessionSelect = vi.fn();
+    const { container } = renderUi({ defaultView: 'sessions', sessions: SESSIONS, onSessionSelect });
+    keydown(document.body, { key: 'Escape' });
+    expect(container.querySelector('section[aria-label="Sessions"]')).toBeNull();
+    expect(onSessionSelect).not.toHaveBeenCalled();
+  });
+
+  it('leaves its keys to a field, and to the page while inert', () => {
+    const onSessionSelect = vi.fn();
+    const { container } = renderUi({ defaultView: 'sessions', sessions: SESSIONS, onSessionSelect });
+    const field = document.body.appendChild(document.createElement('input'));
+    keydown(field, { key: '1' });
+    keydown(field, { key: 'Escape' });
+    container.setAttribute('inert', '');
+    keydown(document.body, { key: '1' });
+    keydown(document.body, { key: 'Escape' });
+    expect(onSessionSelect).not.toHaveBeenCalled();
+    expect(container.querySelector('section[aria-label="Sessions"]')).not.toBeNull();
   });
 
   it('opens Settings behind its button only when given one, and backs out to the list', () => {
@@ -773,7 +852,8 @@ describe('MobileTerminalUi session list', () => {
       { id: 'b', title: 'tests', group: api, episode: null },
       { id: 'c', title: 'vite', group: web, episode: null },
     ]);
-    expect(sections(container)).toEqual([['web', 'server', 'vite'], ['api', 'tests']]);
+    // Numbered in the order shown, across groups.
+    expect(sections(container)).toEqual([['web', '[1]server', '[2]vite'], ['api', '[3]tests']]);
   });
 
   it('lists rows with no group beside labelled ones without a label of their own', () => {
@@ -783,7 +863,7 @@ describe('MobileTerminalUi session list', () => {
       { id: 'b', title: 'loose', episode: null },
     ]);
     expect([...container.querySelectorAll('h3')].map((h) => h.textContent)).toEqual(['api']);
-    expect([...container.querySelectorAll('button')].map((row) => row.textContent)).toContain('loose');
+    expect([...container.querySelectorAll('button')].map((row) => row.textContent)).toContain('[2]loose');
   });
 
   it('shows no group label when every row shares one', () => {
@@ -793,7 +873,7 @@ describe('MobileTerminalUi session list', () => {
       { id: 'b', title: 'tests', group: only, episode: null },
     ]);
     expect(container.querySelector('h3')).toBeNull();
-    expect([...container.querySelectorAll('button')].map((row) => row.textContent)).toContain('tests');
+    expect([...container.querySelectorAll('button')].map((row) => row.textContent)).toContain('[2]tests');
   });
 });
 

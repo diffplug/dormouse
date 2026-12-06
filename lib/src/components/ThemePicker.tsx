@@ -22,10 +22,10 @@ import { useBrowserLayoutEffect } from '../lib/use-browser-layout-effect';
  * `compact` is the free-floating trigger for a page with no baseboard and
  * therefore no Settings dialog.
  * `row` names the active theme, for a row in the Settings dialog, where every
- * host with a baseboard sets its theme, or on the mobile Settings page
- * (docs/specs/theme.md).
+ * host with a baseboard sets its theme (docs/specs/theme.md).
+ * `list` is every theme at once with no trigger, for the mobile Settings page.
  */
-export type ThemePickerVariant = 'compact' | 'row';
+export type ThemePickerVariant = 'compact' | 'row' | 'list';
 
 /** Which way `compact` opens its menu. Ignored by `row`, which
  *  anchors off its measured trigger rect instead. */
@@ -151,6 +151,14 @@ export function ThemePicker({
     refreshThemes();
   };
 
+  if (variant === 'list') {
+    return (
+      <div role="menu" aria-label="Select theme" className="flex overflow-hidden rounded">
+        <ThemeList themes={themes} activeId={activeId} onSelect={selectTheme} onUninstall={deleteTheme} />
+      </div>
+    );
+  }
+
   return (
     <div ref={rootRef} className="relative flex min-w-0 items-center">
       <button
@@ -181,6 +189,7 @@ export function ThemePicker({
           style={menuStyle}
         >
           <ThemeList
+            className="max-h-80"
             themes={themes}
             activeId={activeId}
             onSelect={selectTheme}
