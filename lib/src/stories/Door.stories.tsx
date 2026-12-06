@@ -28,7 +28,7 @@ const meta: Meta<typeof DoorStory> = {
     title: 'build-server',
     status: 'IDLE',
     // Stories draw the static treatment; the arrival burst is frozen out by
-    // `cfg.alert.ringingPaused` under Argos anyway.
+    // `cfg.alert.ringingPaused` in a Selfie render anyway.
     episode: null,
     todo: false,
     width: 260,

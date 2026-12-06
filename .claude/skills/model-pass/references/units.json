@@ -531,20 +531,19 @@
         "^lib/src/stories/",
         "^lib/\\.storybook/",
         "^hosted/src/stories/",
-        "^hosted/src/emails/",
-        "^lib/vitest\\.argos\\.config\\.ts$"
+        "^hosted/src/emails/"
       ],
       "tests": null,
       "specs": [],
-      "what": "Storybook and visual testing: the stories in `lib/src/stories/` (about 8,300 lines), the Hosted stories in `hosted/src/stories/`, the email stories in `hosted/src/emails/` (the Storybook \"Emails\" section: house rule is that every email the product sends has a story there), the Storybook configuration in `lib/.storybook/`, and `lib/vitest.argos.config.ts` (Argos visual tests run the stories and their `play` functions in Chromium and WebKit).",
-      "read": "**Read first** (in the snapshot): the header comments of `lib/.storybook/snapshot-clock.ts` and `hosted/src/stories/fixtures.tsx` for how stories are used as tests, `.github/workflows/argos.yml`, and `DESIGN.md` for what the components are meant to look like.",
+      "what": "Storybook and visual testing: the stories in `lib/src/stories/` (about 8,300 lines), the Hosted stories in `hosted/src/stories/`, the email stories in `hosted/src/emails/` (the Storybook \"Emails\" section: house rule is that every email the product sends has a story there), and the Storybook configuration in `lib/.storybook/` (Selfie renders the built Storybook, `play` functions included, in Chromium: `selfie.config.json`, `.github/workflows/selfie.yml`).",
+      "read": "**Read first** (in the snapshot): the header comments of `lib/.storybook/snapshot-clock.ts` and `hosted/src/stories/fixtures.tsx` for how stories are used as tests, `.github/workflows/selfie.yml`, and `DESIGN.md` for what the components are meant to look like.",
       "focus": [
         "Stale stories: a story for a component that no longer exists or has been renamed, args and props the component no longer accepts (TypeScript may not catch a loosely typed story), mock data in a shape the real stores no longer produce, a story that renders an error boundary or an empty frame.",
         "Coverage gaps that matter: components in `lib/src/components/` with user-visible states (error, empty, loading, disabled, long text, narrow width) and no story. List components with no story at all, most important first. For Hosted, list every email the server sends (`hosted/server/notices.ts`, `notice-message.ts`, `billing-alert-message.ts`, `sign-in-message.ts`, and any other sender) and say which have no story.",
-        "`play` functions: ones that can pass without checking anything, that depend on timing (`setTimeout`, animation) and will flake in Argos, that swallow exceptions (Storybook can hide a `play` failure), and ones whose assertions no longer match the component.",
+        "`play` functions: ones that can pass without checking anything, that depend on timing (`setTimeout`, animation) and will flake in Selfie, that swallow exceptions (Storybook can hide a `play` failure), and ones whose assertions no longer match the component.",
         "Snapshot stability: stories that render the current time, random ids, animations, or fonts that load late, without the snapshot clock or settle helpers (`lib/.storybook/snapshot-clock.ts`, `lib/src/stories/settle-terminals.ts`).",
         "The Storybook config: `main.ts` globs that miss story files or match none, addons configured and unused, the Tauri stubs and window mock against what the components now import, `preview.ts` runtime imports that defeat build caching or pull the whole app into every story, themes listed against the themes that exist.",
-        "`vitest.argos.config.ts` and the Argos workflow: which stories are captured, in which browsers and viewports, what is excluded and why.",
+        "`selfie.config.json` and the Selfie workflow: which stories are captured, at which viewports, what is excluded and why.",
         "The helper modules (`settle-terminals.ts`, `story-selection.ts`, `PhoneFrame.tsx`, the Hosted `fixtures.tsx`, `HostedFrame.tsx`, `hosted/src/emails/EmailFrame.tsx`): correctness and dead exports.",
         "Duplicated story setup that should be one decorator."
       ]
@@ -1097,7 +1096,7 @@
         "docs/specs/deploy.md",
         "docs/specs/security-audit.md"
       ],
-      "what": "GitHub Actions and repository automation: every workflow in `.github/workflows/` (`security-audit.yaml` at 835 lines, `workflow-audit.yaml`, `ci.yml`, `release.yml`, the Hosted preview and production deploys, Argos, the blyg publish, the tend bot's workflows, red-team and Codex report workflows), `.github/renovate.json`, `actionlint.yaml`, `zizmor.yml`, `.config/tend.yaml`, and the checks on them: `scripts/workflow-lint.mjs` with its test, `scripts/workflow-audit.test.mjs`, `scripts/supply-chain-config.test.mjs`, `scripts/dependency-overrides.test.mjs`.",
+      "what": "GitHub Actions and repository automation: every workflow in `.github/workflows/` (`security-audit.yaml` at 835 lines, `workflow-audit.yaml`, `ci.yml`, `release.yml`, the Hosted preview and production deploys, Selfie, the blyg publish, the tend bot's workflows, red-team and Codex report workflows), `.github/renovate.json`, `actionlint.yaml`, `zizmor.yml`, `.config/tend.yaml`, and the checks on them: `scripts/workflow-lint.mjs` with its test, `scripts/workflow-audit.test.mjs`, `scripts/supply-chain-config.test.mjs`, `scripts/dependency-overrides.test.mjs`.",
       "read": "**Specs you own** (read first, in the snapshot): `docs/specs/security-ci.md` + rationale (what each identity can reach and what stays admin-gated, with `FAIL IF` lines), `docs/specs/security-supply-chain.md` + rationale (dependency cooldown, alerts, the runtime pin), the CI and release parts of `docs/specs/deploy.md` + rationale, and the schedule and release-gate parts of `docs/specs/security-audit.md`. `workflow-lint.mjs` enforces the workflow-file `FAIL IF` lines mechanically (commit-pinned actions, triggers, effective permissions, where credentials are read): do not re-report what it checks; look for what it cannot see. Report spec-vs-code disagreements in both directions.",
       "focus": [
         "`ci.yml` against the root `package.json`: every check `pnpm test` runs locally also runs in CI and the reverse; jobs that can never fail (`continue-on-error`, `|| true`, a step whose result is ignored); matrix gaps (does anything run on Windows or Linux? the product ships on all three); caches keyed so they can go stale or be poisoned from a fork PR; path filters that skip a needed job; required checks that a conflicted or draft PR never triggers.",

@@ -83,11 +83,9 @@ const FRAME_FALLBACK_MS = 100;
 // Initialize fake platform once at module scope
 const fakePlatform = initPlatform('fake');
 
-/** Defined only by `lib/vitest.argos.config.ts`; absent in the real Storybook. */
-declare const __ARGOS_SNAPSHOT__: true | undefined;
-
-/** An Argos visual-snapshot run, which must render deterministically. */
-const visualSnapshot = typeof __ARGOS_SNAPSHOT__ !== 'undefined';
+/** A Selfie render of the built Storybook, which sets `__SELFIE_RENDER__`
+ *  before any story code loads. It must render deterministically. */
+const visualSnapshot = (globalThis as { __SELFIE_RENDER__?: boolean }).__SELFIE_RENDER__ === true;
 
 // Pin animations at T=0 for deterministic snapshots.
 if (visualSnapshot) {
@@ -238,9 +236,6 @@ function primeActivity(id: string, state: Partial<ActivityState>): void {
 const preview: Preview = {
   parameters: {
     layout: 'fullscreen',
-    // Argos otherwise shrinks the body to fit-content at 2x zoom, collapsing every
-    // fullscreen layout into a sliver; capture the page at the viewport width.
-    argos: { fitToContent: false },
   },
   globalTypes: {
     theme: {

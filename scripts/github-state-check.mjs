@@ -393,7 +393,7 @@ function judge(state, { expected, tendAllowed, now = new Date(), local = false }
   // Repo- and org-level secrets.
   check(INVENTORY, `repo-level secrets are ${show(expected.repoSecrets)} and nothing else`, ['repoSecrets'], () => {
     const extra = state.repoSecrets.filter((s) => !expected.repoSecrets.includes(s));
-    const absent = expected.repoSecrets.filter((s) => !state.repoSecrets.includes(s) && !expected.repoSecretsMayBeAbsent.includes(s));
+    const absent = expected.repoSecrets.filter((s) => !state.repoSecrets.includes(s));
     return [extra.length === 0 && absent.length === 0, `repo level holds ${show(state.repoSecrets)}`];
   });
   check(INVENTORY, 'no org-level secret is visible to this repository', ['orgSecrets'], () => [same(state.orgSecrets, expected.orgSecrets), `organization-secrets lists ${show(state.orgSecrets)}`]);

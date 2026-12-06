@@ -24,7 +24,7 @@ const RUNTIME = real.workflows['tend-review.yaml'].match(/max-sixty\/tend\/setup
 
 const cases = [
   ['an action referenced by tag', edit('ci.yml', `uses: ${CHECKOUT}`, 'uses: actions/checkout@v7'), 'by something other than a commit hash'],
-  ['an action referenced by a short hash', edit('argos.yml', `uses: ${CHECKOUT}`, 'uses: actions/checkout@3d3c42e'), 'by something other than a commit hash'],
+  ['an action referenced by a short hash', edit('selfie.yml', `uses: ${CHECKOUT}`, 'uses: actions/checkout@3d3c42e'), 'by something other than a commit hash'],
   ['a docker action by tag', add('extra.yml', 'on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - uses: docker://alpine:3\n'), 'not pinned by digest'],
   ['a reusable workflow by branch', add('extra.yml', 'on: push\njobs:\n  a:\n    uses: octo/repo/.github/workflows/x.yml@main\n'), 'by something other than a commit hash'],
   ['tend referenced outside tend-*.yaml', edit('ci.yml', `uses: ${CHECKOUT}`, `uses: ${TEND}`), 'which only `tend-*.yaml` may reference by tag'],
@@ -34,7 +34,7 @@ const cases = [
   ['tend below 0.1.19', edit('tend-review.yaml', TEND, 'max-sixty/tend/claude@0.1.18'), 'below 0.1.19'],
   ['tend in yolo mode', edit('tend-review.yaml', 'merge: restricted', 'merge: yolo'), 'passes `merge: yolo`'],
   ['.config/tend.yaml in yolo mode', (inputs) => { inputs.tendConfig = inputs.tendConfig.replace('merge: restricted', 'merge: yolo'); }, '.config/tend.yaml sets `merge: yolo`'],
-  ['pull_request_target outside tend', edit('argos.yml', '\non:\n', '\non:\n  pull_request_target:\n'), 'triggers on `pull_request_target`'],
+  ['pull_request_target outside tend', edit('selfie.yml', '\non:\n', '\non:\n  pull_request_target:\n'), 'triggers on `pull_request_target`'],
   ['a non-agent workflow with contents: write', edit('ci.yml', 'permissions:\n  contents: read', 'permissions:\n  contents: write'), 'ci.yml job `build-and-test` holds write on contents'],
   ['a non-agent workflow with write-all', edit('ci.yml', 'permissions:\n  contents: read', 'permissions: write-all'), 'holds write on *'],
   ['release.yml build job writes packages', edit('release.yml', '      id-token: write\n      attestations: write\n    strategy:', '      id-token: write\n      attestations: write\n      packages: write\n    strategy:'), 'build-standalone` holds write on packages'],
@@ -59,7 +59,7 @@ const cases = [
   ['the audit job dispatches another workflow', edit('release.yml', 'workflow="security-audit.yaml"', 'workflow="release.yml"'), 'does not dispatch `security-audit.yaml`'],
   ['publish-vscode unbound from its environment', edit('release.yml', '    environment:\n      name: vscode-extension-publish', '    environment:\n      name: release-attest'), '`publish-vscode` is not bound'],
   ['VSCE_PAT read outside the publish environment', edit('ci.yml', '      - name: Build\n        run: pnpm build', '      - name: Build\n        run: pnpm build\n        env:\n          VSCE_PAT: ${{ secrets.VSCE_PAT }}'), 'reads `VSCE_PAT` outside'],
-  ['OVSX_PAT read by bracket outside the publish environment', edit('argos.yml', '\njobs:\n', "\nenv:\n  T: ${{ secrets['OVSX_PAT'] }}\njobs:\n"), 'reads `OVSX_PAT` outside'],
+  ['OVSX_PAT read by bracket outside the publish environment', edit('selfie.yml', '\njobs:\n', "\nenv:\n  T: ${{ secrets['OVSX_PAT'] }}\njobs:\n"), 'reads `OVSX_PAT` outside'],
   ['a production signing secret in release.yml', edit('release.yml', '          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}', '          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}\n          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}'), 'reads `TAURI_SIGNING_PRIVATE_KEY`'],
   ['no ephemeral updater key', edit('release.yml', 'tauri signer generate', 'tauri signer sign'), 'ephemeral Tauri updater key'],
   ['hosted-release-tag bound to another job', edit('hosted-production.yml', '  verify:\n', '  verify:\n    environment: hosted-release-tag\n'), 'job `verify` uses `hosted-release-tag`'],
