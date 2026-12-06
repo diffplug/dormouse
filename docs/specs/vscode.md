@@ -99,7 +99,7 @@ The policy starts from `default-src 'none'`; each grant below names what needs i
 
 **A nonce alone does not survive code splitting**; both mechanisms below are required, since a nonce is **not** inherited through the module graph and `'strict-dynamic'` does not vouch for a parser-started fetch:
 
-- **Vite stamps the nonce** onto every tag it emits (`html.cspNonce` in `vscode-ext/vite.config.ts`, placeholder `CSP_NONCE_PLACEHOLDER`): the entry `<script>`, its `<link rel="modulepreload">` tags, and the `<meta property="csp-nonce">` its runtime preload helper reads (rationale). `getWebviewHtml` swaps the placeholder for the real nonce and **throws if it is absent**.
+- **Vite stamps the nonce** onto every tag it emits (`html.cspNonce` in `vscode-ext/vite.config.mts`, placeholder `CSP_NONCE_PLACEHOLDER`): the entry `<script>`, its `<link rel="modulepreload">` tags, and the `<meta property="csp-nonce">` its runtime preload helper reads (rationale). `getWebviewHtml` swaps the placeholder for the real nonce and **throws if it is absent**.
 - **`'strict-dynamic'` covers the fetches no tag represents** — the entry's static imports and every lazy `import()`. It widens what a trusted script may *load*, never what may be *written into* the document; nothing grants `script-src 'unsafe-inline'`, and **adding `webview.cspSource` to `script-src` would be dead weight**.
 
 **Keep `'strict-dynamic'`** even though no experiment shows it load-bearing (rationale): it is the mechanism CSP specifies for "a script the nonce vouched for may load more".

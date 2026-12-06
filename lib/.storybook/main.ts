@@ -27,6 +27,11 @@ const config: StorybookConfig = {
     },
   ],
   framework: '@storybook/react-vite',
+  // No Docs page or Controls panel reads component prop types: every story
+  // that offers a control declares its `argTypes` itself. Docgen also needs the
+  // TypeScript 6 compiler API, which the workspace's TypeScript 7 lacks.
+  typescript: { reactDocgen: false },
+  features: { docgenServer: false },
   // The pictures and faces the Hosted emails load from dormouse.sh (`hosted/src/emails/EmailFrame.tsx`).
   staticDirs: [{ from: '../../website/public/email', to: '/email' }],
   viteFinal: (config) => {
