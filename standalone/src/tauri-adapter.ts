@@ -441,11 +441,6 @@ export class TauriAdapter implements PlatformAdapter {
     }
   }
 
-  async mintToolLaunch(id: string): Promise<string | null> {
-    const result = await this.toolControl({ op: "launch", id });
-    return result.status === "launch" ? result.launch : null;
-  }
-
   async saveTool(request: ToolSaveRequest): Promise<ToolSaveResult> {
     try {
       return (await rawInvoke<ToolSaveResult | null>("tool_save", { request })) ?? TOOL_SAVE_UNANSWERED;

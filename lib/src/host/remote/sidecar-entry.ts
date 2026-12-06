@@ -41,11 +41,11 @@ import {
   type AskAnswers,
 } from './service-protocol';
 
-/** The slice of `pty-core`'s manager the Burrow drives. */
 /** `pty-core`'s `splitOutput`, and the method `main.js` answers itself. */
 export { createToolMessageSplitter } from '../../lib/tool-message-splitter';
 export { TOOL_CONTROL_METHODS } from 'dor/protocol';
 
+/** The slice of `pty-core`'s manager the Burrow drives. */
 export interface SidecarPtyManager {
   write(id: string, data: string): void;
   resize(id: string, cols: number, rows: number, repaint?: boolean): void;
@@ -92,7 +92,7 @@ export interface SidecarSurfaceBridge {
    *  shell signs its boundaries with `shellNonce`. */
   onPtySpawn(id: unknown, shellNonce: string): void;
   /** A launch id for the Tool run a window is about to type into `id`
-   *  (`OwnerPtyStream.mintToolLaunch`). */
+   *  (`ToolRunKeys.mint`). */
   mintToolLaunch(id: string): string;
   /** `dor __tool-key` from Session `id` (`toolKeyResult`). */
   redeemToolLaunch(id: string | undefined, params: unknown): DorControlResult<{ key: string }>;
@@ -382,7 +382,7 @@ export function createSidecarSurfaceBridge(
       }
       if (event === 'tool') {
         const body = (detail as { body?: unknown }).body;
-        if (typeof body === 'string') ownerStream(id).parsed.toolMessage(body);
+        if (typeof body === 'string') ownerStream(id).parsed.toolKeys.message(body);
         return;
       }
       // Rides the replay `main.js` forwards next, so the webview reads it
@@ -390,7 +390,7 @@ export function createSidecarSurfaceBridge(
       if (event === 'replay') {
         const shellNonce = streams.get(id)?.parsed.signedNonce ?? exitedSignedNonces.get(id);
         if (shellNonce) (detail as { shellNonce?: string }).shellNonce = shellNonce;
-        const toolReports = streams.get(id)?.parsed.toolReports() ?? [];
+        const toolReports = streams.get(id)?.parsed.toolKeys.reports() ?? [];
         if (toolReports.length > 0) (detail as { toolReports?: unknown }).toolReports = toolReports;
         return;
       }
@@ -412,9 +412,9 @@ export function createSidecarSurfaceBridge(
       for (const sink of stream.sinks.keys()) sink.onExit(exitCode);
     },
 
-    getSaveEndpoint: id => streams.get(id)?.parsed.getSaveEndpoint() ?? null,
+    getSaveEndpoint: id => streams.get(id)?.parsed.toolKeys.saveEndpoint ?? null,
 
-    mintToolLaunch: id => ownerStream(id).parsed.mintToolLaunch(),
+    mintToolLaunch: id => ownerStream(id).parsed.toolKeys.mint(),
     redeemToolLaunch: (id, params) => toolKeyResult(id === undefined ? undefined : streams.get(id)?.parsed, params),
 
     onPtySpawn(id, shellNonce) {

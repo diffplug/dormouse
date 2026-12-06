@@ -19,7 +19,7 @@ async function fixture(t) {
   await Promise.all(['dev-agent-browser.mjs', 'dev-host-guard.mjs', 'dev-run.mjs'].map(name =>
     copyFile(path.join(scripts, name), path.join(standalone, 'scripts', name))));
   // The repo modules the harness imports by relative path.
-  await Promise.all(['dor/src/protocol.ts', 'lib/src/lib/platform/types.ts', 'lib/src/host/atomic-json-file.ts'].map(async file => {
+  await Promise.all(['dor/src/protocol.ts', 'lib/src/lib/platform/types.ts', 'lib/src/host/atomic-json-file.ts', 'scripts/tell-dor-host.mjs'].map(async file => {
     await mkdir(path.join(root, path.dirname(file)), { recursive: true });
     await copyFile(path.join(scripts, '../..', file), path.join(root, file));
   }));

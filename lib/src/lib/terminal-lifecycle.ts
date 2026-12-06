@@ -473,8 +473,11 @@ function typeCommandWhenPromptReady(
  * that cannot mint one gets the bare command.
  */
 export async function typeLaunchedCommand(id: string, command: string, kind: ShellCommandKind | null): Promise<void> {
-  const launch = kind ? await getPlatform().mintToolLaunch?.(id).catch(() => null) : null;
-  getPlatform().writePty(id, `${launch ? toolLaunchLine(kind!, launch, command) : command}\r`);
+  const platform = getPlatform();
+  const minted = !kind ? null : platform.mintToolLaunch?.(id)
+    ?? platform.toolControl?.({ op: 'launch', id }).then((result) => (result.status === 'launch' ? result.launch : null));
+  const launch = minted ? await minted.catch(() => null) : null;
+  platform.writePty(id, `${launch ? toolLaunchLine(kind!, launch, command) : command}\r`);
 }
 
 /** The size a new PTY starts at. A container with no layout yet — a minimized

@@ -125,7 +125,7 @@ const MEMBERS = {
   // Standalone once `pane_webview_supported` says so; the fake when a test installs one.
   paneWebview: ['f-t--', 'tauri-adapter.test.ts "pane webview"; WebviewPanel.test.tsx'],
   toolControl: ['-VTH-', FAIL('toolControl')],
-  mintToolLaunch: ['FVTH-', FAIL('mintToolLaunch')],
+  mintToolLaunch: ['F----', FAIL('mintToolLaunch')],
   reapsTools: ['-VTH-', 'unpinned'],
   saveTool: ['-VTH-', FAIL('saveTool')],
   gitInfo: ['--TH-', FAIL('gitInfo')],

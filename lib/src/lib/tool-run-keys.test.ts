@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { dehydrateSequence, openSequence, serveSequence, stateSequence, validToolKey } from '@dor-tools/api/osc';
 import type { TerminalProtocolEvent } from './terminal-protocol';
 import type { ToolEvent } from './tool-events';
-import { TOOL_LAUNCH_ID, ToolRunKeys } from './tool-run-keys';
+import { ToolRunKeys } from './tool-run-keys';
 
 const start: TerminalProtocolEvent = { kind: 'semantic', event: { type: 'commandStart', source: 'osc633_boundaries' } };
 const finish: TerminalProtocolEvent = { kind: 'semantic', event: { type: 'commandFinish', exitCode: 0 } };
@@ -28,7 +28,7 @@ describe('ToolRunKeys', () => {
   it('mints a one-time launch id for a fresh 128-bit key', () => {
     const { runKeys } = keys();
     const launch = runKeys.mint();
-    expect(launch).toMatch(TOOL_LAUNCH_ID);
+    expect(launch).toMatch(/^[0-9a-f]{32}$/);
     expect(runKeys.mint()).not.toBe(launch);
     const key = runKeys.redeem(launch);
     expect(validToolKey(key)).toBe(true);

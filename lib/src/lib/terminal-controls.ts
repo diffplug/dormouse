@@ -50,6 +50,58 @@ export function stringControlEndScan(kind: StringControlKind): RegExp {
   return kind === 'osc' ? OSC_END_SCAN : STRING_END_SCAN;
 }
 
+export interface StringControl {
+  index: number;
+  contentStart: number;
+  kind: StringControlKind;
+}
+
+export function findNextStringControl(text: string, from: number): StringControl | null {
+  STRING_CONTROL_INTRODUCER_SCAN.lastIndex = from;
+  const match = STRING_CONTROL_INTRODUCER_SCAN.exec(text);
+  if (!match) return null;
+  const introducer = match[0];
+  return {
+    index: match.index,
+    contentStart: match.index + introducer.length,
+    kind: stringControlKind(introducer),
+  };
+}
+
+export interface StringControlEnd {
+  /** Where the payload stops. */
+  index: number;
+  /** Where reading resumes: past a terminator or an abort byte, but *at* an ESC
+   *  that cancelled the string, since that ESC opens a sequence of its own. */
+  end: number;
+  /** Aborted rather than terminated, so nothing it carried can be trusted. */
+  cancelled: boolean;
+}
+
+/** `null` means the answer is not in these bytes yet — read another chunk. */
+export function findStringControlEnd(
+  text: string,
+  from: number,
+  kind: StringControlKind,
+): StringControlEnd | null {
+  const scan = stringControlEndScan(kind);
+  scan.lastIndex = from;
+  const match = scan.exec(text);
+  if (!match) return null;
+  const index = match.index;
+  if (text[index] !== '\x1b') {
+    // BEL and the C1 ST terminate; CAN and SUB abort. Either way the byte is
+    // the sequence's last, and reading resumes after it.
+    const aborted = text[index] === '\x18' || text[index] === '\x1a';
+    return { index, end: index + 1, cancelled: aborted };
+  }
+  // Only the byte after ESC separates an ST terminator from a new sequence
+  // cancelling this one, so a chunk ending here has to wait for the next.
+  if (index + 1 >= text.length) return null;
+  if (text[index + 1] === '\\') return { index, end: index + 2, cancelled: false };
+  return { index, end: index, cancelled: true };
+}
+
 /**
  * Removes OSC/DCS/SOS/PM/APC strings, an unterminated one swallowing the rest of
  * the input, and a trailing bare ESC that may begin one. Every other control

@@ -493,12 +493,12 @@ export class FakePtyAdapter implements PlatformAdapter {
   }
 
   async mintToolLaunch(id: string): Promise<string | null> {
-    return this.terminals.has(id) ? this.ownerStream(id).mintToolLaunch() : null;
+    return this.terminals.has(id) ? this.ownerStream(id).toolKeys.mint() : null;
   }
 
   /** `dor __tool-key` from Session `id`: the run's key, once. */
   redeemToolLaunch(id: string, launch: string): string | null {
-    return this.ownerStreams.get(id)?.redeemToolLaunch(launch) ?? null;
+    return this.ownerStreams.get(id)?.toolKeys.redeem(launch) ?? null;
   }
 
   private ownerStream(id: string) {
@@ -526,7 +526,7 @@ export class FakePtyAdapter implements PlatformAdapter {
   private emitPtyData(id: string, data: string, options: { skipActivity?: boolean } = {}): void {
     const stream = this.ownerStream(id);
     for (const part of stream.split(data)) {
-      if (typeof part !== 'string') stream.toolMessage(part.tool);
+      if (typeof part !== 'string') stream.toolKeys.message(part.tool);
       else if (options.skipActivity) stream.writeChrome(part);
       else stream.write(part);
     }

@@ -1,9 +1,4 @@
-import {
-  STRING_CONTROL_INTRODUCER_SCAN,
-  stringControlEndScan,
-  stringControlKind,
-  type StringControlKind,
-} from './terminal-controls';
+import { findNextStringControl, findStringControlEnd, type StringControlKind } from './terminal-controls';
 
 /** A Tool message: the body of one OSC 367 after `367;`, for the owner's
  *  `ToolRunKeys` to judge. */
@@ -38,82 +33,53 @@ export function createToolMessageSplitter(): (raw: string) => SplitPart[] {
     const text = held + raw;
     held = '';
     const parts: SplitPart[] = [];
-    let output = '';
-    let i = 0;
-    /** Where the string control scanned from `from` ends: its terminator's
-     *  index and the next byte's, `cancelled` when an ESC opens the next
-     *  sequence; `open` when it has not ended, `esc` when the read ends on an
-     *  ESC that may be its ST. */
-    const endOf = (kind: StringControlKind, from: number) => {
-      const scan = stringControlEndScan(kind);
-      scan.lastIndex = from;
-      const stop = scan.exec(text);
-      if (!stop) return 'open' as const;
-      const code = text.charCodeAt(stop.index);
-      // CAN and SUB cancel the string, and are consumed with it.
-      if (code !== 0x1b) return { at: stop.index, next: stop.index + 1, cancelled: code === 0x18 || code === 0x1a };
-      if (stop.index + 1 === text.length) return 'esc' as const;
-      return text[stop.index + 1] === '\\'
-        ? { at: stop.index, next: stop.index + 2, cancelled: false }
-        : { at: stop.index, next: stop.index, cancelled: true };
+    /** Where the output not yet in `parts` starts: the bytes a message or a
+     *  discard drops are never between it and the scan. */
+    let from = 0;
+    const output = (to: number) => {
+      if (to > from) parts.push(text.slice(from, to));
+      return parts;
     };
+    /** At a read that ends in a string control with no end yet: an ESC ending
+     *  the read may begin its ST, so it is held; where the output stops. */
+    const holdEsc = () => (text.endsWith('\x1b') ? ((held = '\x1b'), text.length - 1) : text.length);
+    let i = 0;
     while (i < text.length) {
-      if (discarding) {
-        const end = endOf('osc', i);
-        if (end === 'esc') held = '\x1b';
-        if (typeof end === 'string') return flush(parts, output);
+      if (discarding || passing) {
+        const end = findStringControlEnd(text, i, passing ?? 'osc');
+        if (!end) {
+          const to = holdEsc();
+          return discarding ? parts : output(to);
+        }
+        if (discarding) from = end.end;
         discarding = false;
-        i = end.next;
-        continue;
-      }
-      if (passing) {
-        const end = endOf(passing, i);
-        if (end === 'open') return flush(parts, output + text.slice(i));
-        if (end === 'esc') { held = '\x1b'; return flush(parts, output + text.slice(i, -1)); }
-        output += text.slice(i, end.next);
         passing = null;
-        i = end.next;
+        i = end.end;
         continue;
       }
-      STRING_CONTROL_INTRODUCER_SCAN.lastIndex = i;
-      const introducer = STRING_CONTROL_INTRODUCER_SCAN.exec(text);
-      if (!introducer) {
-        if (text.endsWith('\x1b')) { held = '\x1b'; return flush(parts, output + text.slice(i, -1)); }
-        return flush(parts, output + text.slice(i));
-      }
-      output += text.slice(i, introducer.index);
-      const start = introducer.index;
-      const content = start + introducer[0].length;
-      const kind = stringControlKind(introducer[0]);
+      const control = findNextStringControl(text, i);
+      if (!control) return output(holdEsc());
+      const { index: start, contentStart: content, kind } = control;
       if (kind === 'osc' && text.length - content < 4 && '367;'.startsWith(text.slice(content))) {
         held = text.slice(start);
-        return flush(parts, output);
+        return output(start);
       }
       if (kind !== 'osc' || !text.startsWith('367', content) || !AFTER_ID.has(text[content + 3])) {
-        output += introducer[0];
         passing = kind;
         i = content;
         continue;
       }
-      const end = endOf('osc', content);
-      if (typeof end === 'string') {
+      output(start);
+      const end = findStringControlEnd(text, content, 'osc');
+      if (!end) {
         if (text.length - start <= TOOL_MESSAGE_HOLD_LIMIT) held = text.slice(start);
-        else { discarding = true; if (end === 'esc') held = '\x1b'; }
-        return flush(parts, output);
+        else { discarding = true; holdEsc(); }
+        return parts;
       }
       // A cancelled sequence, or a bare `367`, says nothing.
-      if (!end.cancelled && text[content + 3] === ';') {
-        if (output) parts.push(output);
-        output = '';
-        parts.push({ tool: text.slice(content + 4, end.at) });
-      }
-      i = end.next;
+      if (!end.cancelled && text[content + 3] === ';') parts.push({ tool: text.slice(content + 4, end.index) });
+      from = i = end.end;
     }
-    return flush(parts, output);
+    return output(text.length);
   };
-}
-
-function flush(parts: SplitPart[], output: string): SplitPart[] {
-  if (output) parts.push(output);
-  return parts;
 }

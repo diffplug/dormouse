@@ -14,7 +14,6 @@ import {
 import type { TerminalSemanticEvent } from '../lib/terminal-state';
 import type { ToolEvent } from '../lib/tool-events';
 import { ToolRunKeys } from '../lib/tool-run-keys';
-import type { ToolSaveEndpoint } from '../lib/tool-save-endpoint';
 import { outputPaints } from '../lib/terminal-controls';
 import { stripPassiveMouseReportsFromInput } from '../lib/terminal-report-filter';
 
@@ -55,16 +54,9 @@ export interface OwnerPtyStreamOptions {
 }
 
 export interface OwnerPtyStream extends ProcessedPtyStream {
-  /** One OSC 367 body this generation's splitter took from its output, in
-   *  order with `write` (`ToolRunKeys`). */
-  toolMessage(body: string): void;
-  /** A one-time launch id for the Tool run the host is about to type here. */
-  mintToolLaunch(): string;
-  /** The run's key for `launch`, once; null for an unknown or spent id. */
-  redeemToolLaunch(launch: string): string | null;
-  /** The last run's `serve` and `state`, for a replay to record. */
-  toolReports(): ToolEvent[];
-  getSaveEndpoint(): ToolSaveEndpoint | null;
+  /** This generation's Tool runs: the OSC 367 bodies its splitter took go to
+   *  `message`, in order with `write`. */
+  readonly toolKeys: ToolRunKeys;
   /** Output Dormouse writes as chrome — the website tutorial's runner frames:
    *  parsed and rendered like any read, never counted as the program working. */
   writeChrome(raw: string): void;
@@ -78,7 +70,7 @@ export interface OwnerPtyStream extends ProcessedPtyStream {
  * the renderer (`docs/specs/terminal-escapes.md` → "Parsing location").
  */
 export function createOwnerPtyStream(id: string, options: OwnerPtyStreamOptions): OwnerPtyStream {
-  const keys = new ToolRunKeys((event) => options.onToolEvents([event]));
+  const toolKeys = new ToolRunKeys((event) => options.onToolEvents([event]));
   let chrome = false;
   const stream = createProcessedPtyStream({
     colorProvider: options.colorProvider,
@@ -87,7 +79,7 @@ export function createOwnerPtyStream(id: string, options: OwnerPtyStreamOptions)
     signed: options.signed,
     onEvents(events) {
       const semanticEvents = applyTerminalEvents(options.alerts, id, events);
-      keys.fold(events);
+      toolKeys.fold(events);
       if (semanticEvents.length > 0) options.onSemanticEvents(semanticEvents);
       for (const response of collectTerminalProtocolResponses(events)) options.writeResponse(response);
       for (const text of collectTerminalClipboardOffers(events)) options.onClipboardOffer(text);
@@ -101,11 +93,7 @@ export function createOwnerPtyStream(id: string, options: OwnerPtyStreamOptions)
     },
   });
   return Object.assign(stream, {
-    getSaveEndpoint: () => keys.saveEndpoint,
-    toolMessage: (body: string) => keys.message(body),
-    mintToolLaunch: () => keys.mint(),
-    redeemToolLaunch: (launch: string) => keys.redeem(launch),
-    toolReports: () => keys.reports(),
+    toolKeys,
     writeChrome(raw: string) {
       chrome = true;
       try { stream.write(raw); } finally { chrome = false; }
@@ -118,7 +106,7 @@ export function createOwnerPtyStream(id: string, options: OwnerPtyStreamOptions)
  *  from another Session, or for an unknown or spent id, gets none. */
 export function toolKeyResult(stream: OwnerPtyStream | undefined, params: unknown): DorControlResult<{ key: string }> {
   const launch = (params as { launch?: unknown } | null)?.launch;
-  const key = stream && typeof launch === 'string' ? stream.redeemToolLaunch(launch) : null;
+  const key = stream && typeof launch === 'string' ? stream.toolKeys.redeem(launch) : null;
   return key ? { ok: true, result: { key } } : { ok: false, error: 'unknown or spent Tool launch' };
 }
 

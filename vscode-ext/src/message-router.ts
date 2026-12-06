@@ -273,7 +273,7 @@ ptyManager.addCallbacks({
     getOwnerPtyStream(id).write(data);
   },
   onToolMessage(id: string, body: string) {
-    getOwnerPtyStream(id).toolMessage(body);
+    getOwnerPtyStream(id).toolKeys.message(body);
   },
   onExit(id: string, exitCode: number) {
     log.info(`[alert-feed] ${id}: PTY exited`);
@@ -644,7 +644,6 @@ export function attachRouter(
         );
         break;
       case 'pty:input':
-        // Armed before the bytes reach the shell that will report the run.
         alertedPtys.write(msg.id, msg.data, { userInput: msg.userInput === true });
         break;
       case 'pty:resize':
@@ -738,7 +737,7 @@ export function attachRouter(
       case 'tool:control':
         // A launch id is the PTY owner's to mint, beside its run's key.
         (msg.request?.op === 'launch' && ownsPty(msg.request.id)
-          ? Promise.resolve({ status: 'launch' as const, launch: getOwnerPtyStream(msg.request.id).mintToolLaunch() })
+          ? Promise.resolve({ status: 'launch' as const, launch: getOwnerPtyStream(msg.request.id).toolKeys.mint() })
           : toolControl(msg.request as ToolHostRequest)).then(
           (result) => post({ type: 'tool:result', requestId: msg.requestId, result } satisfies ExtensionMessage),
           (err) => post({
@@ -750,7 +749,7 @@ export function attachRouter(
       case 'tool:save':
         // `requestToolSave` never rejects.
         requestToolSave(msg.request, {
-          getSaveEndpoint: id => ownsPty(id) ? ownerPtyStreams.get(id)?.getSaveEndpoint() ?? null : null,
+          getSaveEndpoint: id => ownsPty(id) ? ownerPtyStreams.get(id)?.toolKeys.saveEndpoint ?? null : null,
           openPortsMany: ptyManager.getOpenPortsMany,
         })
           .then((result) => post({ type: 'tool:saved', requestId: msg.requestId, result } satisfies ExtensionMessage));
@@ -890,7 +889,7 @@ export function attachRouter(
           // replay for each, and would otherwise wait out its timeout.
           // Read signed throughout when its shell has signed (`parseReplay`).
           const shellNonce = ownerPtyStreams.get(id)?.signedNonce ?? exitedSignedNonces.get(id);
-          const toolReports = ownerPtyStreams.get(id)?.toolReports() ?? [];
+          const toolReports = ownerPtyStreams.get(id)?.toolKeys.reports() ?? [];
           post({ type: 'pty:replay', id, data: ptyManager.getScrollback(id) ?? '', ...(shellNonce ? { shellNonce } : {}), ...(toolReports.length > 0 ? { toolReports } : {}) } satisfies ExtensionMessage);
         }
         for (const [id] of reconnectable) {

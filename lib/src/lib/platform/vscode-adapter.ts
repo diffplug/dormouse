@@ -393,11 +393,6 @@ export class VSCodeAdapter implements PlatformAdapter {
     return result ?? { status: 'error', message: 'tool request timed out' };
   }
 
-  async mintToolLaunch(id: string): Promise<string | null> {
-    const result = await this.toolControl({ op: 'launch', id });
-    return result.status === 'launch' ? result.launch : null;
-  }
-
   async saveTool(request: ToolSaveRequest): Promise<ToolSaveResult> {
     return await this.requestResponse<ToolSaveResult>(
       'tool:save', 'tool:saved', { request }, (msg) => msg.result, TOOL_SAVE_BRIDGE_TIMEOUT_MS,

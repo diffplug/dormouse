@@ -1,21 +1,8 @@
 import { keyedToolContent, parseToolAnnounce, parseToolDehydrate, parseToolOpen, parseToolState } from '@dor-tools/api/osc';
+import { randomBase64Url } from 'remote-lib-common';
 import type { TerminalProtocolEvent } from './terminal-protocol';
 import type { ToolEvent } from './tool-events';
 import { announcedSaveEndpoint, type ToolSaveEndpoint } from './tool-save-endpoint';
-
-/** A launch id: what the host types into the shell, redeemed once for the run's key. */
-export const TOOL_LAUNCH_ID = /^[0-9a-f]{32}$/;
-
-function randomBytes(length: number): Uint8Array {
-  return globalThis.crypto.getRandomValues(new Uint8Array(length));
-}
-
-/** 128 bits, base64url (`validToolKey`). */
-function newKey(): string {
-  let binary = '';
-  for (const byte of randomBytes(16)) binary += String.fromCharCode(byte);
-  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-}
 
 /**
  * The keys of one PTY generation's Tool runs, at its owner
@@ -33,8 +20,7 @@ export class ToolRunKeys {
    *  a redemption can overtake. */
   #live: { key: string; started: boolean } | null = null;
   /** The last run's `serve` and `state`, until the next start: what a replay records. */
-  #announce: ToolEvent | null = null;
-  #state: ToolEvent | null = null;
+  #reports: { toolAnnounce?: ToolEvent; toolState?: ToolEvent } = {};
   #saveEndpoint: ToolSaveEndpoint | null = null;
 
   constructor(private readonly emit: (event: ToolEvent) => void) {}
@@ -44,13 +30,14 @@ export class ToolRunKeys {
 
   /** The last run's `serve` and `state`, as a replay records them. */
   reports(): ToolEvent[] {
-    return [this.#announce, this.#state].filter((event): event is ToolEvent => event !== null);
+    return Object.values(this.#reports);
   }
 
-  /** A launch id for the Tool run the host is about to type. */
+  /** A launch id for the Tool run the host is about to type: 128 bits, hex,
+   *  so no shell reads it as an option. The key is 128 bits of base64url. */
   mint(): string {
-    const id = Array.from(randomBytes(16), (byte) => byte.toString(16).padStart(2, '0')).join('');
-    this.#launches.set(id, { key: newKey(), started: false });
+    const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, '0')).join('');
+    this.#launches.set(id, { key: randomBase64Url(16), started: false });
     return id;
   }
 
@@ -75,23 +62,20 @@ export class ToolRunKeys {
 
   /** One OSC 367 body the owner's splitter took: acted on under the live key, else dropped. */
   message(body: string): void {
-    const content = this.#live ? keyedToolContent(body, this.#live.key) : null;
+    // An empty key never matches.
+    const content = keyedToolContent(body, this.#live?.key ?? '');
     if (content === null) return;
-    let event: ToolEvent | null = null;
     const announce = parseToolAnnounce(content);
     if (announce) {
-      event = this.#announce = { kind: 'toolAnnounce', announce };
       this.#saveEndpoint = announcedSaveEndpoint(this.#saveEndpoint, announce);
-    } else {
-      const state = parseToolState(content);
-      if (state) event = this.#state = { kind: 'toolState', state };
-      else {
-        const open = parseToolOpen(content);
-        const dehydrate = open ? null : parseToolDehydrate(content);
-        event = open ? { kind: 'toolOpen', open } : dehydrate ? { kind: 'toolDehydrate', dehydrate } : null;
-      }
+      return this.emit(this.#reports.toolAnnounce = { kind: 'toolAnnounce', announce });
     }
-    if (event) this.emit(event);
+    const state = parseToolState(content);
+    if (state) return this.emit(this.#reports.toolState = { kind: 'toolState', state });
+    const open = parseToolOpen(content);
+    if (open) return this.emit({ kind: 'toolOpen', open });
+    const dehydrate = parseToolDehydrate(content);
+    if (dehydrate) this.emit({ kind: 'toolDehydrate', dehydrate });
   }
 
   #start(): void {
@@ -102,7 +86,8 @@ export class ToolRunKeys {
       if (launch.started) this.#launches.delete(id);
       else launch.started = true;
     }
-    this.#announce = this.#state = this.#saveEndpoint = null;
+    this.#reports = {};
+    this.#saveEndpoint = null;
     this.emit({ kind: 'toolRunStart' });
   }
 

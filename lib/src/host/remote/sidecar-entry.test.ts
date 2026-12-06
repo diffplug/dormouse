@@ -111,6 +111,9 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+/** What the splitter hands the owner: an OSC 367's body after `367;`. */
+const body = (sequence: string) => sequence.slice('\x1b]367;'.length, -1);
+
 describe('asking the webview', () => {
   it('carries the op and its params, and settles on the answer', async () => {
     const pending = bridge.provider.collectDirectory();
@@ -633,7 +636,6 @@ describe('the webview’s half of the parse', () => {
     const launch = bridge.mintToolLaunch('pty-1');
     bridge.onPtyEvent('data', { id: 'pty-1', data: '\x1b]633;C\x07' });
     const { result } = bridge.redeemToolLaunch('pty-1', { launch }) as { result: { key: string } };
-    const body = (sequence: string) => sequence.slice('\x1b]367;'.length, -1);
     bridge.onPtyEvent('tool', { id: 'pty-1', body: body(stateSequence({ dirty: true }, result.key)) });
     bridge.onPtyEvent('data', { id: 'pty-1', data: '\x1b]633;C\x07' });
     bridge.onPtyEvent('tool', { id: 'pty-1', body: body(stateSequence({ dirty: false }, result.key)) });
@@ -852,7 +854,6 @@ describe('the sidecar host', () => {
     expect(host.redeemToolLaunch(id, { launch })).toEqual({ ok: false, error: 'unknown or spent Tool launch' });
     return (redeemed.result as { key: string }).key;
   }
-  const body = (sequence: string) => sequence.slice('\x1b]367;'.length, -1);
 
   it('acts on an OSC 367 open only under its Session\'s live run key', () => {
     const opens = () => out.filter((line) => line.event === 'terminal:toolEvents')
