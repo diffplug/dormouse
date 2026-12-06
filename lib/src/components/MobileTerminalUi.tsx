@@ -52,7 +52,8 @@ import { getTerminalInstance, type SessionStatus } from '../lib/terminal-registr
 import { EdgeScrollMotion, isEdgeScrollOrigin, isMobileScrollWheel, scrollMobileTerminal } from '../lib/mobile-terminal-scroll';
 import { kittyKeyboardFlags } from '../lib/terminal-modes';
 import { acknowledgeSession } from '../lib/session-activity-store';
-import type { MouseTrackingMode, OverrideState } from '../lib/mouse-selection';
+import { getMouseSelectionState, type MouseTrackingMode, type OverrideState } from '../lib/mouse-selection';
+import { handleCopyEditorKey } from './wall/keyboard/handle-mouse-selection-keys';
 import { TERMINAL_TAP_EVENT, type TerminalTapDetail } from '../lib/terminal-mouse-router';
 import { overlayViewportBounds, subscribeOverlayViewport } from '../lib/ui-geometry';
 
@@ -340,8 +341,26 @@ function SessionsScreen({
 }) {
   const [showSettings, setShowSettings] = useState(false);
   const title = showSettings ? 'Settings' : 'Sessions';
+  const back = showSettings ? () => setShowSettings(false) : onClose;
+  const sectionRef = useRef<HTMLElement>(null);
+  // A hardware keyboard: Esc goes back a screen, and a digit picks that row;
+  // not from a field, and not while the composition is inert.
+  useEffect(() => {
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || isComposingKey(event)) return;
+      if (isEditableTarget(event.target) || sectionRef.current?.closest('[inert]')) return;
+      const row = !showSettings && /^[1-9]$/.test(event.key) ? sessionRows(sessions)[Number(event.key) - 1] : undefined;
+      if (event.key === 'Escape') back();
+      else if (row) onSelect(row.id);
+      else return;
+      event.preventDefault();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [back, onSelect, sessions, showSettings]);
   return (
     <section
+      ref={sectionRef}
       aria-label={title}
       className="absolute inset-0 z-40 flex flex-col bg-header-inactive-bg text-header-inactive-fg"
     >
@@ -350,7 +369,7 @@ function SessionsScreen({
         <button
           type="button"
           aria-label={showSettings ? 'Back to sessions' : 'Back to terminal'}
-          onClick={showSettings ? () => setShowSettings(false) : onClose}
+          onClick={back}
           className={chromeButton({ kind: 'window', class: SCREEN_BUTTON_CLASS })}
         >
           <ArrowLeftIcon size={16} />
@@ -409,6 +428,14 @@ function Composer({
       aria-label="Type"
       className="absolute inset-x-0 z-30 border-b border-border bg-header-inactive-bg p-2 text-header-inactive-fg shadow-md"
       style={{ top }}
+      onKeyDown={(event) => {
+        // The password field's own Enter has sent already.
+        if (event.defaultPrevented || isComposingKey(event.nativeEvent)) return;
+        if (event.key === 'Escape') onCancel();
+        else if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) send();
+        else return;
+        event.preventDefault();
+      }}
     >
       {password ? (
         <input
@@ -488,10 +515,12 @@ function SessionsPane({
     );
   }
 
+  // Numbered in the order shown, across groups, as `sessionRows` gives it.
+  let number = 0;
   const rows = (items: MobileTerminalSessionItem[]) => (
     <div className="grid gap-1">
       {items.map((session) => (
-        <SessionRow key={session.id} session={session} onSelect={onSelect} />
+        <SessionRow key={session.id} session={session} number={++number} onSelect={onSelect} />
       ))}
     </div>
   );
@@ -518,6 +547,11 @@ function SessionsPane({
   );
 }
 
+/** The rows in the order the Sessions screen shows them. */
+function sessionRows(sessions: MobileTerminalSessionItem[]): MobileTerminalSessionItem[] {
+  return groupSessions(sessions).flatMap((group) => group.items);
+}
+
 /** Rows by group, each group where its first row falls. Rows with no group
  *  share one unlabelled group, so a list that names none is a single group. */
 function groupSessions(
@@ -538,8 +572,9 @@ function groupSessions(
 
 /** A row is its own component so it can hold the burst hook; the mobile list has
  *  no speech sink, so the unlabelled row is the only one it ever wears. */
-function SessionRow({ session, onSelect }: {
+function SessionRow({ session, number, onSelect }: {
   session: MobileTerminalSessionItem;
+  number: number;
   onSelect?: (id: string) => void;
 }) {
   const active = session.active === true;
@@ -562,6 +597,8 @@ function SessionRow({ session, onSelect }: {
           : 'bg-app-bg text-app-fg',
       )}
     >
+      {/* The digit that picks it, which touch never shows. */}
+      {number <= 9 ? <span aria-hidden="true" className="shrink-0 opacity-70 pointer-coarse:hidden">[{number}]</span> : null}
       {session.kind === 'browser' || session.kind === 'tool'
         ? <BrowserDisplayIcon mode={session.browserDisplay ?? 'iframe'} size={15} />
         : <TerminalWindowIcon size={15} weight={active ? 'bold' : 'regular'} className="shrink-0" />}
@@ -849,7 +886,8 @@ export function MobileTerminalUi({
   }, [closeComposer, onPaste, sendInput]);
 
   // A physical keyboard types straight into the terminal while the composer is
-  // closed and no gesture confirmation is asking. No soft keyboard reaches
+  // closed and no gesture confirmation is asking, once an open copy editor has
+  // taken the keys that are its own. No soft keyboard reaches
   // here: one opens only for a focused field. Its Command+V and Ctrl+V come
   // back from the page as a `paste` on the same targets.
   const confirming = pendingGestureConfirmation !== null;
@@ -859,6 +897,10 @@ export function MobileTerminalUi({
       const root = rootRef.current;
       if (!root || event.defaultPrevented || isComposingKey(event)) return;
       if (!isHardwareKeyTarget(root, event.target)) return;
+      if (activeSessionId && getMouseSelectionState(activeSessionId).copyEditor && handleCopyEditorKey(event, activeSessionId)) {
+        event.preventDefault();
+        return;
+      }
       const sequence = hardwareKeySequence(event, activeSessionId);
       if (!sequence) return;
       event.preventDefault();

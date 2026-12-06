@@ -1,4 +1,5 @@
-import { useRef } from 'react';
+import { useEffect, useRef } from 'react';
+import { isComposingKey } from '../lib/dom';
 import { MODAL_OVERLAY_INSET, modalActionButton, ModalFrame } from './design';
 
 /** What a close is asking, in the desktop's words (`docs/specs/mobile-terminal-ui.md` -> "Browser"). */
@@ -19,14 +20,28 @@ const TITLE: Record<MobileCloseDialogState['kind'], string> = {
   refused: 'Not closed',
 };
 
-const ESCAPE: Record<MobileCloseDialogState['kind'], (state: never) => () => void> = {
-  confirm: (state: { onCancel: () => void }) => state.onCancel,
-  unsaved: (state: { onCancel: () => void }) => state.onCancel,
-  refused: (state: { onDismiss: () => void }) => state.onDismiss,
+/** What Esc and a tap outside do, then what each key a hardware keyboard types does. */
+const ANSWERS: Record<MobileCloseDialogState['kind'], (state: never) => [() => void, Record<string, () => void>]> = {
+  confirm: (state: { char: string; onConfirm: () => void; onCancel: () => void }) => [state.onCancel, { [state.char]: state.onConfirm }],
+  unsaved: (state: { onSave: () => void; onDiscard: () => void; onCancel: () => void }) => [state.onCancel, { 1: state.onSave, 2: state.onDiscard }],
+  refused: (state: { onDismiss: () => void }) => [state.onDismiss, {}],
 };
 
 export function MobileCloseDialog({ state }: { state: MobileCloseDialogState }) {
   const firstButton = useRef<HTMLButtonElement>(null);
+  const [cancel, keys] = ANSWERS[state.kind](state as never);
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.ctrlKey || event.metaKey || event.altKey || isComposingKey(event)) return;
+      const answer = keys[event.key.toLowerCase()];
+      if (!answer) return;
+      event.preventDefault();
+      answer();
+    };
+    // Capture, ahead of the terminal's own keys.
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [keys]);
   return (
     <ModalFrame
       titleId="mobile-close-title"
@@ -34,13 +49,17 @@ export function MobileCloseDialog({ state }: { state: MobileCloseDialogState }) 
       overlayClassName={MODAL_OVERLAY_INSET}
       className="w-full max-w-72 font-mono"
       initialFocusRef={firstButton}
-      onEscape={ESCAPE[state.kind](state as never)}
+      onEscape={cancel}
+      onOutsideClick={cancel}
     >
       <h2 id="mobile-close-title" className="text-sm font-semibold">{TITLE[state.kind]}</h2>
       <DialogBody state={state} firstButton={firstButton} />
     </ModalFrame>
   );
 }
+
+/** The key a hardware keyboard answers with, before its choice's name. */
+const hint = (key: string) => <span aria-hidden="true" className="opacity-70">[{key}] </span>;
 
 function DialogBody({ state, firstButton }: { state: MobileCloseDialogState; firstButton: React.RefObject<HTMLButtonElement | null> }) {
   switch (state.kind) {
@@ -57,8 +76,8 @@ function DialogBody({ state, firstButton }: { state: MobileCloseDialogState; fir
           >
             {state.char}
           </button>
-          <div className="text-xs text-muted">Tap {state.char} to confirm</div>
-          <button ref={firstButton} type="button" onClick={state.onCancel} className={modalActionButton({ class: 'min-h-10 w-full' })}>Cancel</button>
+          <div className="text-xs text-muted">Tap or type {state.char} to confirm</div>
+          <button ref={firstButton} type="button" onClick={state.onCancel} className={modalActionButton({ class: 'min-h-10 w-full' })}>{hint('Esc')}Cancel</button>
         </div>
       );
     case 'unsaved':
@@ -67,10 +86,10 @@ function DialogBody({ state, firstButton }: { state: MobileCloseDialogState; fir
           <ul className="mt-2 break-words text-xs">
             {state.labels.map((label) => <li key={label}>{label}</li>)}
           </ul>
-          <div className="mt-3 grid grid-cols-3 gap-2">
-            <button ref={firstButton} type="button" onClick={state.onCancel} className={modalActionButton({ class: 'min-h-10' })}>Cancel</button>
-            <button type="button" onClick={state.onDiscard} className={modalActionButton({ class: 'min-h-10' })}>Discard</button>
-            <button type="button" onClick={state.onSave} className={modalActionButton({ tone: 'primary', class: 'min-h-10' })}>Save</button>
+          <div className="mt-3 grid gap-2">
+            <button ref={firstButton} type="button" onClick={state.onSave} className={modalActionButton({ tone: 'primary', class: 'min-h-10' })}>{hint('1')}Save</button>
+            <button type="button" onClick={state.onDiscard} className={modalActionButton({ class: 'min-h-10' })}>{hint('2')}Discard</button>
+            <button type="button" onClick={state.onCancel} className={modalActionButton({ class: 'min-h-10' })}>{hint('Esc')}Cancel</button>
           </div>
         </>
       );

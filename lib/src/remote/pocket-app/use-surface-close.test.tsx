@@ -32,11 +32,16 @@ function sessionAnswering(...answers: SurfaceCloseResult[]) {
   return { session, asked };
 }
 
+const key = async (init: KeyboardEventInit) => {
+  await act(async () => document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init })));
+  await tick();
+};
 const tick = () => act(() => new Promise<void>((resolve) => { setTimeout(resolve); }));
 const dialogTitle = () => document.querySelector('#mobile-close-title')?.textContent ?? null;
 const press = async (label: string | RegExp) => {
   const button = [...document.querySelectorAll('button')].find((b) => {
-    const name = b.getAttribute('aria-label') ?? b.textContent ?? '';
+    // Less the hint of the key that answers it.
+    const name = (b.getAttribute('aria-label') ?? b.textContent ?? '').replace(/^\[[^\]]+\] /, '');
     return typeof label === 'string' ? name === label : label.test(name);
   });
   if (!button) throw new Error(`no button ${String(label)}`);
@@ -72,7 +77,7 @@ describe('useSurfaceClose', () => {
     const { session, asked } = sessionAnswering({ outcome: 'confirm' }, { outcome: 'closed' });
     await start(session);
     expect(dialogTitle()).toBe('Confirm kill');
-    expect(document.body.textContent).toMatch(/Tap [a-z] to confirm/);
+    expect(document.body.textContent).toMatch(/Tap or type [a-z] to confirm/);
     expect(document.querySelector('[aria-label^="Confirm with"]')?.textContent).not.toMatch(/[xku]/);
     await press(/^Confirm with/);
     expect(asked).toEqual([{ surfaceId: 'surface:1' }, { surfaceId: 'surface:1', confirmed: true }]);
@@ -95,6 +100,39 @@ describe('useSurfaceClose', () => {
     expect(document.body.textContent).toContain('notes.md');
     await press('Discard');
     expect(asked[2]).toEqual({ surfaceId: 'surface:1', confirmed: true, unsaved: 'discard' });
+  });
+
+  it('takes the letter typed, as the desktop does, then the unsaved choice\'s number, starting on Save', async () => {
+    const { session, asked } = sessionAnswering({ outcome: 'confirm' }, { outcome: 'unsaved', label: 'notes.md' }, { outcome: 'closed' });
+    await start(session);
+    const char = document.querySelector('[aria-label^="Confirm with"]')!.textContent!;
+    await key({ key: char === 'z' ? 'y' : 'z' });
+    await key({ key: char, metaKey: true });
+    expect(asked).toHaveLength(1);
+    await key({ key: char.toUpperCase(), shiftKey: true });
+    expect(dialogTitle()).toBe('Save changes?');
+    expect(document.activeElement?.textContent).toBe('[1] Save');
+    await key({ key: '2' });
+    expect(asked[2]).toEqual({ surfaceId: 'surface:1', confirmed: true, unsaved: 'discard' });
+    expect(dialogTitle()).toBeNull();
+  });
+
+  it('saves on 1 and cancels on a tap outside', async () => {
+    const saving = sessionAnswering({ outcome: 'unsaved', label: 'notes.md' }, { outcome: 'closed' });
+    await start(saving.session);
+    await key({ key: '1' });
+    expect(saving.asked[1]).toEqual({ surfaceId: 'surface:1', unsaved: 'save' });
+
+    const { session, asked } = sessionAnswering({ outcome: 'confirm' });
+    await start(session);
+    const overlay = document.querySelector('[role="dialog"]')!.parentElement!;
+    await act(async () => {
+      overlay.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+      overlay.click();
+    });
+    await tick();
+    expect(dialogTitle()).toBeNull();
+    expect(asked).toHaveLength(1);
   });
 
   it('shows the computer\'s refusal as it reads, and can close again after', async () => {

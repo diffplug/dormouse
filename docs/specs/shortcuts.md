@@ -1,7 +1,7 @@
 # Keyboard Shortcuts
 
 > - See `docs/specs/glossary.md` for the Session / Pane / Door / baseboard vocabulary and the two mode names used in every row.
-> - Behavior belongs to [layout.md](layout.md) (modes, kill/rename, navigation, header menu), [mouse-and-clipboard.md](mouse-and-clipboard.md) (selection, copy, paste), [dor-browser.md](dor-browser.md) (browser surfaces), [tiling-engine.md](tiling-engine.md) (drag gestures) and [vscode.md](vscode.md) (the workbench mirror) — change it there first, then sync here.
+> - Behavior belongs to [layout.md](layout.md) (modes, kill/rename, navigation, header menu), [mouse-and-clipboard.md](mouse-and-clipboard.md) (selection, copy, paste), [dor-browser.md](dor-browser.md) (browser surfaces), [tiling-engine.md](tiling-engine.md) (drag gestures), [mobile-terminal-ui.md](mobile-terminal-ui.md) (mobile) and [vscode.md](vscode.md) (the workbench mirror) — change it there first, then sync here.
 > - Bindings dispatched before layout's passthrough gate fire in both modes; the rest are command-mode only ([layout.md](layout.md#keyboard-shortcuts-command-mode) owns dispatch order and the dialog gate).
 
 ## Mode switching
@@ -137,6 +137,15 @@ Live as the terminal context's are.
 | `Space` (command) | Activate control | On a focused button or switch; never a stray. |
 | `⌘C` / `Ctrl+C` (terminal context) | Copy diagnostic | Copies selected diagnostic text, never the aux terminal's. |
 | `⌘A` (macOS) | — | Cancelled outside text fields, both modes (`docs/specs/mouse-and-clipboard.md` → "3.9 Select All"). |
+
+## Mobile physical keyboard
+
+| Key | Action | Description |
+|-----|--------|-------------|
+| `Esc` (Sessions, Settings) | Back | One screen. |
+| `1`–`9` (Sessions) | Show Session | The rows in the order shown. |
+| `⌘↵` / `Ctrl+↵` (Type) | Send | |
+| `1` / `2` (Save changes?) | Save / Discard | |
 
 ## VS Code host
 
