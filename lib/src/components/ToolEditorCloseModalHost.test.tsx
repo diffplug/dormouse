@@ -3,21 +3,38 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { expect, it } from 'vitest';
 import { ToolEditorCloseModalHost } from './ToolEditorCloseModalHost';
-import { confirmToolEditorsClose } from '../lib/tool-editor';
+import { cancelEditorClose, confirmToolEditorsClose } from '../lib/tool-editor';
 import { clearToolDirty, recordToolDirty } from '../lib/tool-dirty-store';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
-it('starts on Save, so Enter saves, and answers 2 with Discard', async () => {
+const press = (key: string) => act(async () => {
+  document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+});
+
+async function ask(userGesture: boolean, answer: (allowed: Promise<boolean>) => Promise<void>) {
   const root = createRoot(document.body.appendChild(document.createElement('div')));
   act(() => root.render(<ToolEditorCloseModalHost />));
   recordToolDirty('tool-a', true);
   let allowed!: Promise<boolean>;
-  act(() => { allowed = confirmToolEditorsClose(['tool-a']); });
+  act(() => { allowed = confirmToolEditorsClose(['tool-a'], userGesture); });
+  try { await answer(allowed); } finally {
+    act(() => cancelEditorClose());
+    clearToolDirty('tool-a');
+    act(() => root.unmount());
+  }
+}
+
+it('starts a close of the user\'s own on Save, so Enter saves, and answers 2 with Discard', () => ask(true, async allowed => {
   expect(document.activeElement?.textContent).toBe('[1] Save');
-  await act(async () => { document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: '2', bubbles: true, cancelable: true })); });
+  await press('2');
   expect(await allowed).toBe(true);
   expect(document.getElementById('save-tool-title')).toBeNull();
-  clearToolDirty('tool-a');
-  act(() => root.unmount());
-});
+}));
+
+// A Tool's own navigation can ask with no gesture: no stray key may discard.
+it('starts a close a Tool raised on Cancel, and answers no number', () => ask(false, async () => {
+  expect(document.activeElement?.textContent).toBe('[Esc] Cancel');
+  await press('2');
+  expect(document.getElementById('save-tool-title')).not.toBeNull();
+}));
