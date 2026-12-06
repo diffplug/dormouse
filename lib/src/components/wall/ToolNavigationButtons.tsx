@@ -1,6 +1,6 @@
 import { ArrowLeftIcon, ArrowRightIcon } from '@phosphor-icons/react';
 import { chromeButton } from '../design';
-import { CONTEXT_KEYS, contextKey, KeyHint } from './context-keys';
+import { CONTEXT_KEYS, contextKey, WideKeyHint } from './context-keys';
 import { hasToolHistory, requestToolHistory, toolHistory, toolNavigationPending } from './tool-navigation';
 
 export function ToolNavigationButtons({ id, params }: { id: string; params?: Record<string, unknown> }) {
@@ -16,7 +16,7 @@ export function ToolNavigationButtons({ id, params }: { id: string; params?: Rec
       return <button key={direction} type="button" className={chromeButton()} disabled={!available} aria-label={label} {...contextKey(key)}
         title={available ? `${label}: ${history.entries[next].target}` : label}
         onMouseDown={event => { event.preventDefault(); event.stopPropagation(); }}
-        onClick={event => { event.stopPropagation(); requestToolHistory(id, direction); }}><Icon size={14} /><KeyHint k={key} /></button>;
+        onClick={event => { event.stopPropagation(); requestToolHistory(id, direction); }}><Icon size={14} /><WideKeyHint k={key} /></button>;
     })}
   </div>;
 }

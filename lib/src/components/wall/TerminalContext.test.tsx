@@ -11,7 +11,8 @@ import { canOpenDirectory, TerminalContext } from './TerminalContext';
 import * as terminalRegistry from '../../lib/terminal-registry';
 import * as auxTerminals from '../../lib/aux-terminal';
 import { NO_TERMINAL_CONTEXT, TerminalContextContext, WorkspaceActiveContext } from './wall-context';
-import { ensureResizeObserver, PortalAnchoredButton } from './wall-test-utils';
+import { ensureResizeObserver, PortalAnchoredButton, STUB_CHROME, STUB_SCREEN } from './wall-test-utils';
+import { registerAgentBrowserScreen } from './agent-browser-screen';
 import { setMouseReporting, removeMouseSelectionState } from '../../lib/mouse-selection';
 import { setPlatform } from '../../lib/platform';
 import { FakePtyAdapter } from '../../lib/platform/fake-adapter';
@@ -142,7 +143,7 @@ it('drops the title explanation label, then a Tool\'s improve label, then compac
     observe() {} disconnect() {} unobserve() {}
   });
   const client = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function(this: HTMLElement) { return this.hasAttribute('data-context-title') ? width : 0; });
-  // Ten pixels a character, twenty an icon: ref 130, explanation 130 or 20 bare, improve 140 or 20 bare, aux switch 170, close 70; gaps 10.
+  // Ten pixels a character, twenty an icon: ref 130, explanation 150 or 50 bare, improve 160 or 50 bare, aux switch 170, close 70; gaps 10.
   const offset = vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function(this: HTMLElement) {
     return (this.textContent?.length ?? 0) * 10 + this.querySelectorAll('svg').length * 20;
   });
@@ -159,18 +160,20 @@ it('drops the title explanation label, then a Tool\'s improve label, then compac
   try {
     render();
     const id = '[s]urface:3';
-    expect(faces()).toEqual([id, 'debug title', undefined]);
-    narrow([[520, [id, 'debug title', undefined]], [519, [id, '', undefined]],
-      [410, [id, '', undefined]], [409, ['[s]', '', undefined]], [440, [id, '', undefined]]]);
+    const [debug, improve] = ['[d]ebug title', 'i[m]prove tool'];
+    expect(faces()).toEqual([id, debug, undefined]);
+    // A bare action keeps its key until even the id's label drops.
+    narrow([[540, [id, debug, undefined]], [539, [id, '[d]', undefined]],
+      [440, [id, '[d]', undefined]], [439, ['[s]', '', undefined]], [520, [id, '[d]', undefined]]]);
     // Gaining the action re-fits the row with it measured.
     props.onImprove = vi.fn();
     render();
-    expect(faces()).toEqual([id, '', '']);
+    expect(faces()).toEqual([id, '[d]', '[m]']);
     narrow([
-      [670, [id, 'debug title', 'improve tool']], [669, [id, '', 'improve tool']],
-      [560, [id, '', 'improve tool']], [559, [id, '', '']],
-      [440, [id, '', '']], [439, ['[s]', '', '']],
-      [670, [id, 'debug title', 'improve tool']], [559, [id, '', '']],
+      [710, [id, debug, improve]], [709, [id, '[d]', improve]],
+      [610, [id, '[d]', improve]], [609, [id, '[d]', '[m]']],
+      [500, [id, '[d]', '[m]']], [499, ['[s]', '', '']],
+      [710, [id, debug, improve]], [609, [id, '[d]', '[m]']],
     ]);
   } finally { client.mockRestore(); offset.mockRestore(); style.mockRestore(); vi.unstubAllGlobals(); }
 });
@@ -610,17 +613,13 @@ it('labels and answers the properties\' keys whatever opened them, in the label 
   const press = (key: string) => act(async () => { container.querySelector('[data-terminal-context]')!.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })); });
   render();
   // A key in the label is marked there; any other follows the face.
-  for (const [label, text] of [['Copy surface:3', '[s]urface:3'], ['Reveal in Finder', '[r]eveal in Finder'], ['Copy absolute path', '[c]'], ['Open in…', 'open [i]n…'], ['Show aux terminal', '[!]'], ['Place context at bottom', '[↓]'], ['Close terminal context', '[Esc]']] as const) {
+  for (const [label, text] of [['Copy surface:3', '[s]urface:3'], ['Explain this title', '[d]ebug title'], ['Reveal in Finder', '[r]eveal in Finder'], ['Copy absolute path', '[c]'], ['Open in…', 'open [i]n…'], ['Show aux terminal', '[!]'], ['Place context at bottom', '[↓]'], ['Close terminal context', '[Esc]']] as const) {
     expect(button(label).textContent, label).toContain(text);
   }
-  // The title explanation has no key.
-  expect(button('Explain this title').textContent).toBe('debug title');
   const alerts = container.querySelector('[data-context-alerts]')!.textContent;
   expect(alerts).toContain('[T]ODO');
   await press('t');
   expect(props.onTodo).toHaveBeenCalledOnce();
-  await press('d');
-  expect(container.querySelector('[role="dialog"]')).toBeNull();
   await press('ArrowDown');
   expect(props.placement.onChange).toHaveBeenCalledWith('bottom');
   // A number alone does nothing; `i` lists the targets, and a number there launches at once.
@@ -629,7 +628,8 @@ it('labels and answers the properties\' keys whatever opened them, in the label 
   await press('i');
   await act(async () => { document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: '1', bubbles: true, cancelable: true })); });
   expect(props.onPort).toHaveBeenCalledWith(port(5173), 'system');
-  await click('Explain this title');
+  await press('d');
+  expect(list('Title sources')).not.toBeNull();
   // A disclosure keeps the keys from the controls under it.
   await act(async () => { document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 't', bubbles: true, cancelable: true })); });
   expect(props.onTodo).toHaveBeenCalledOnce();
@@ -637,10 +637,81 @@ it('labels and answers the properties\' keys whatever opened them, in the label 
   expect(container.querySelector('[role="dialog"]')).toBeNull();
   await press('!');
   expect(props.onModeChange).toHaveBeenCalledWith('aux', true);
-  // The terminal mode has no keys of its own.
+});
+
+it('answers the terminal view\'s keys outside its terminal, and leaves every key to the terminal inside it', async () => {
   props.mode = 'aux';
   render();
+  for (const [label, text] of [['Reset aux terminal', '[e]'], ['Move this terminal into a new pane', '[o]'], ['Show properties', '[!]']] as const) {
+    expect(button(label).textContent, label).toContain(text);
+  }
+  act(() => container.querySelector<HTMLElement>('textarea[aria-label="Aux terminal input"]')!.focus());
   expect(container.textContent).not.toContain('[');
+  for (const key of ['e', 'o', '!']) await press(key);
+  expect(container.querySelector('[role="dialog"]')).toBeNull();
+  expect(props.onPromote).not.toHaveBeenCalled();
+  expect(props.onModeChange).not.toHaveBeenCalled();
+  act(() => container.querySelector<HTMLElement>('[data-terminal-context]')!.focus());
+  expect(button('Show properties').textContent).toContain('[!]');
+  await press('o');
+  expect(props.onPromote).toHaveBeenCalledOnce();
+  await press('e');
+  expect(list('Reset aux terminal')).not.toBeNull();
+  await press('Escape');
+  await press('!');
+  expect(props.onModeChange).toHaveBeenCalledExactlyOnceWith('properties');
+});
+
+it('lists only a serving Tool\'s declared renders, from its own key beside the port\'s', async () => {
+  const onDisplay = vi.fn();
+  props = { ...props, terminalRole: 'tool', display: { url: 'http://localhost:5173/', current: 'iframe', offered: ['iframe', 'agent-browser-screencast'], onDisplay } };
+  render();
+  expect(container.querySelector('[data-context-display]')!.textContent).toBe('iframe embedswitc[h]…');
+  await press('h');
+  expect(rows('Switch where this page shows')).toEqual(['[1]iframe embedcurrent', '[2]agent-browser screencast']);
+  await press('2');
+  expect(onDisplay).toHaveBeenCalledExactlyOnceWith('agent-browser-screencast');
+  expect(props.onClose).toHaveBeenCalledOnce();
+  // Every other row keeps its key: `i` still lists where the port opens.
+  await press('i');
+  expect(list('Open localhost:5173 in')).not.toBeNull();
+});
+
+it('swaps a serving Tool\'s browser from its context, and offers no swap to a terminal or a Tool not serving', async () => {
+  const setRenderMode = vi.fn();
+  const screen = (id: string) => registerAgentBrowserScreen(id, { snapshot: STUB_SCREEN, chrome: STUB_CHROME, hostCapable: true, renderModes: ['agent-browser-screencast', 'iframe'],
+    actions: { engageSync: vi.fn(), openModal: vi.fn(), setRenderMode }, chromeActions: { navigate: vi.fn(), back: vi.fn(), forward: vi.fn(), reload: vi.fn() } });
+  const display = () => container.querySelector('[data-context-display]');
+  await act(async () => root.render(<TerminalContext id="idle-tool" mode="properties" tool />));
+  expect(display()).toBeNull();
+  const registrations = [screen('serving-tool'), screen('plain-terminal')];
+  try {
+    await act(async () => root.render(<TerminalContext id="plain-terminal" mode="properties" />));
+    expect(display()).toBeNull();
+    await act(async () => root.render(<TerminalContext id="serving-tool" mode="properties" tool />));
+    await click('Switch where this page shows');
+    await click('Open in iframe embed');
+    expect(setRenderMode).toHaveBeenCalledExactlyOnceWith('iframe');
+  } finally { await act(async () => root.render(<></>)); registrations.forEach(registration => registration.dispose()); }
+});
+
+it('reveals from the opening pointer, or with none from the middle of the edge facing its source', () => {
+  const rect = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ left: 100, top: 50, width: 400, height: 200 } as DOMRect);
+  const origin = () => {
+    const style = container.querySelector<HTMLElement>('[data-terminal-context]')!.style;
+    return [style.getPropertyValue('--context-origin-x'), style.getPropertyValue('--context-origin-y')];
+  };
+  try {
+    props.placement = { side: 'right', available: ['right', 'top'], onChange: vi.fn() };
+    render();
+    expect(origin()).toEqual(['0px', '100px']);
+    props.placement = { ...props.placement, side: 'top' };
+    render();
+    expect(origin()).toEqual(['200px', '200px']);
+    props.origin = { x: 130, y: 60 };
+    render();
+    expect(origin()).toEqual(['30px', '10px']);
+  } finally { rect.mockRestore(); }
 });
 
 it('answers a symbol key printed under Option or AltGr, and no other modified key', () => {

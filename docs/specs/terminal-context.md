@@ -47,7 +47,7 @@ Source of truth: `TerminalContextView` in `lib/src/components/wall/TerminalConte
 
 ## Tool context
 
-**Must show a Tool's primary Session in Terminal Context instead of creating an aux terminal**; one whose run ended is a plain terminal with an aux terminal (`docs/specs/dor-tool.md` → Run end). Reuse the title explanation, directory, port, and alert presentation, showing Tool command status without aux terminal Reset or Promote controls; a preview slot's adds Keep open (`docs/specs/layout.md` → Pane header). Pending approval cannot open context.
+**Must show a Tool's primary Session in Terminal Context instead of creating an aux terminal**; one whose run ended is a plain terminal with an aux terminal (`docs/specs/dor-tool.md` → Run end). Reuse the title explanation, directory, port, and alert presentation, showing Tool command status without aux terminal Reset or Promote controls; a preview slot's adds Keep open (`docs/specs/layout.md` → Pane header), and a serving Tool's a display row (`docs/specs/dor-tool.md` → The tool capability set). Pending approval cannot open context.
 
 **Must mount only one terminal view for the Tool at a time**, moving its retained xterm between the full pane and context without disposing the Session. Context keystrokes, including terminal clipboard chords, belong to that terminal and never reach the browser underneath. Closing context preserves both processes and browser state.
 
