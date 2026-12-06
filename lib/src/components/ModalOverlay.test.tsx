@@ -105,7 +105,49 @@ it('presses the choice a bare key names, but not a disabled one, nor from a text
   expect(press(dialog.querySelector('input')!, '1')).toBe(false);
   expect(press(dialog, '1', { metaKey: true })).toBe(false);
   expect(chose).not.toHaveBeenCalled();
+  // A key held from before the dialog opened.
+  expect(press(dialog, '1', { repeat: true })).toBe(false);
+  expect(chose).not.toHaveBeenCalled();
   expect(press(dialog, '2')).toBe(true);
   expect(press(dialog, '1')).toBe(true);
   expect(chose).toHaveBeenCalledExactlyOnceWith(1);
+});
+
+// The release would reach the terminal a choice that closes its dialog refocuses.
+it("keeps a pressed choice's release, and only that one, from its target", () => {
+  const chose = vi.fn();
+  act(() => root.render(<ModalFrame titleId="title"><h2 id="title">Title</h2>
+    <ModalChoiceButton choiceKey="1" onClick={chose}>One</ModalChoiceButton>
+  </ModalFrame>));
+  act(() => document.body.dispatchEvent(new KeyboardEvent('keydown', { key: '1', code: 'Digit1', bubbles: true, cancelable: true })));
+  expect(chose).toHaveBeenCalledOnce();
+  act(() => root.render(null));
+  const released: string[] = [];
+  const terminal = document.body.appendChild(document.createElement('textarea'));
+  terminal.addEventListener('keyup', (event) => released.push(event.code));
+  const release = (code: string) => terminal.dispatchEvent(new KeyboardEvent('keyup', { code, bubbles: true }));
+  release('Digit1');
+  expect(released).toEqual([]);
+  release('Digit1');
+  release('Digit2');
+  expect(released).toEqual(['Digit1', 'Digit2']);
+  terminal.remove();
+});
+
+// Save changes? (critical) can be up when a Tool's link question (default layer) arrives.
+it('leaves keys and focus to the modal drawn on top, not the one mounted last', () => {
+  const closeCritical = vi.fn();
+  const closeUnder = vi.fn();
+  act(() => root.render(<ModalFrame titleId="critical" layer="critical" onEscape={closeCritical}><h2 id="critical">Critical</h2><button>Keep</button></ModalFrame>));
+  const keep = document.querySelector('button')!;
+  keep.focus();
+  const underFocus = { current: null as HTMLButtonElement | null };
+  act(() => root.render(<>
+    <ModalFrame titleId="critical" layer="critical" onEscape={closeCritical}><h2 id="critical">Critical</h2><button>Keep</button></ModalFrame>
+    <ModalFrame titleId="under" initialFocusRef={underFocus} onEscape={closeUnder}><h2 id="under">Under</h2><button ref={underFocus}>Under</button></ModalFrame>
+  </>));
+  expect(document.activeElement).toBe(keep);
+  act(() => keep.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })));
+  expect(closeCritical).toHaveBeenCalledOnce();
+  expect(closeUnder).not.toHaveBeenCalled();
 });

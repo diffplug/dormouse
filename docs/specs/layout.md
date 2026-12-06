@@ -241,7 +241,7 @@ flowchart TD
 
 Every open dialog holds its own reference-counted lease on the dialog gate; command-mode dispatch resumes only once the last lease is released.
 
-**Must let only the topmost modal answer keys.** A key-marked modal choice answers its key outside a text field; numbers count from `1` by position, disabled ones included, any focused default first. **Never number a dialog a program can raise without the user's gesture.**
+**Must let only the topmost modal (highest layer, then latest) answer keys and take the focus.** A key-marked choice answers its key outside a text field, never a held repeat, and swallows its `keyup`; numbers count from `1` by position, disabled ones included, any focused default first. **Never number a dialog a program can raise, or one raised after the user's gesture.** **Never let Enter change meaning while a dialog is open.** **Must draw a dialog over one pane inside it**, answering only keys typed into it and holding the dialog lease only while focused.
 
 **Must raise the stray-key prompt on a key no command-mode binding claims**: a printed character (Space included) or Backspace, with no modifier but Shift. A bound key inert on the selection (`t` on a Door) is not one, nor is a key the focused control uses (Space on a button, any key in a text field); a bare Wall's digit is. The prompt answers every key ahead of the dialog gate, so the rest of a word typed in the wrong mode reaches neither a verb nor the Session:
 

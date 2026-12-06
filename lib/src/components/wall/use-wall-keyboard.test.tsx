@@ -175,4 +175,65 @@ describe('useWallKeyboard with the tab swap confirm', () => {
       host.remove();
     }
   });
+
+  /** The confirm over one pane, and another pane's terminal, inside `inert` when given. */
+  async function mountConfirm(inert = false) {
+    ensureResizeObserver();
+    const swapped = vi.fn();
+    const leased = { current: false };
+    const acquire = createDialogKeyboardCoordinator(leased);
+    let gate!: ReturnType<typeof useTabSwapGate>['gate'];
+    function Gate() {
+      const swap = useTabSwapGate(3);
+      gate = swap.gate;
+      return createElement('div', { inert: inert || undefined },
+        createElement('div', { className: 'relative' }, swap.overlay),
+        createElement('textarea', { className: 'xterm-helper-textarea' }));
+    }
+    const host = document.body.appendChild(document.createElement('div'));
+    const root = createRoot(host);
+    await act(async () => root.render(createElement(DialogKeyboardContext.Provider, { value: acquire }, createElement(Gate))));
+    act(() => gate('iframe', swapped));
+    const press = (target: Element, key: string) => {
+      const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+      act(() => target.dispatchEvent(event));
+      return event.defaultPrevented;
+    };
+    return {
+      swapped, leased, press,
+      dialog: () => document.querySelector('[role="dialog"]'),
+      xterm: host.querySelector('textarea')!,
+      unmount: async () => { await act(async () => root.unmount()); host.remove(); },
+    };
+  }
+
+  // Another pane in the Workspace stays clickable while the confirm is up.
+  it('answers only keys typed into it, and holds the lease only while it has the focus', async () => {
+    const confirm = await mountConfirm();
+    try {
+      expect(confirm.leased.current).toBe(true);
+      act(() => confirm.xterm.focus());
+      expect(confirm.leased.current).toBe(false);
+      expect(confirm.press(confirm.xterm, 'Tab')).toBe(false);
+      expect(confirm.press(confirm.xterm, 'Escape')).toBe(false);
+      expect(confirm.press(document.body, '1')).toBe(false);
+      expect(confirm.dialog()).not.toBeNull();
+      expect(confirm.swapped).not.toHaveBeenCalled();
+    } finally {
+      await confirm.unmount();
+    }
+  });
+
+  // A hidden Workspace stays mounted, inert: the confirm must go with it, not stay drawn over the next.
+  it('hides and goes inert with its Workspace', async () => {
+    const confirm = await mountConfirm(true);
+    try {
+      expect(confirm.dialog()?.closest('[inert]')).not.toBeNull();
+      (document.activeElement as HTMLElement | null)?.blur();
+      expect(confirm.press(document.body, '1')).toBe(false);
+      expect(confirm.swapped).not.toHaveBeenCalled();
+    } finally {
+      await confirm.unmount();
+    }
+  });
 });

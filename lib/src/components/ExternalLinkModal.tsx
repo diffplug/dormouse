@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
 import type { OpenHandler } from 'dor/commands/types';
 import { printableExact } from 'dor/commands/terminal-text';
 import { ProhibitIcon, WarningIcon, WarningOctagonIcon } from '@phosphor-icons/react';
@@ -73,8 +73,11 @@ export function ExternalLinkModal({
   const verdict = request.verdict;
   const isDeceptive = verdict === 'deceptive';
   const buttonNoun = openableDecision ? pickOpenButtonNoun(openableDecision) : 'URL';
+  // Enter never changes meaning under the user's finger: a dialog that opens
+  // while its viewers load keeps it on Cancel once they arrive.
+  const [startedBusy] = useState(busy);
   // Another app's link starts on Cancel even from a click: Enter never hands one over.
-  const opensOnEnter = userGesture && openableDecision !== null && !openableDecision.otherApp && !isDeceptive && !busy;
+  const opensOnEnter = userGesture && !startedBusy && openableDecision !== null && !openableDecision.otherApp && !isDeceptive && !busy;
   const numberKey = (index: number) => userGesture ? String(index + 1) : undefined;
 
   const handleCopy = () => {
