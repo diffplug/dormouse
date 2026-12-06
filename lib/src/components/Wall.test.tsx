@@ -6185,6 +6185,18 @@ it.each(['command', 'passthrough'] as const)('answers the properties\' keys afte
   expect(write).not.toHaveBeenCalled();
 });
 
+it('focuses a pane entered while a context was already open, as one its port launch created', async () => {
+  await act(async () => root.render(<Wall initialPaneIds={['surface:a', 'surface:b']} initialMode="command" />));
+  await flush();
+  await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: '?', bubbles: true, cancelable: true })); });
+  await flush();
+  expect(container.querySelector('[data-terminal-context]')).not.toBeNull();
+  const focus = vi.spyOn(terminalRegistry, 'focusSession');
+  act(() => getWallHandle(DEFAULT_WORKSPACE_ID)!.focusSurface('surface:b', false));
+  await flushFrame();
+  expect(focus).toHaveBeenCalledWith('surface:b', true);
+});
+
 it('labels the properties\' keys for every opening, and takes `!` into the aux terminal, focus there meaning passthrough', async () => {
   const aux: auxTerminals.AuxTerminal = { id: 'surface:keys-aux', parentId: 'surface:keys' };
   vi.spyOn(auxTerminals, 'getAux').mockImplementation(id => id === 'surface:keys' ? aux : undefined);

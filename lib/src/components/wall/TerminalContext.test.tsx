@@ -345,6 +345,23 @@ it('holds the keys in a list whose every row is disabled, Escape closing only th
   expect(props.onClose).not.toHaveBeenCalled();
 });
 
+it('presses nothing on a held Enter or Space, in the properties or the list the first press opened', async () => {
+  render();
+  const held = (key: string) => { const event = new KeyboardEvent('keydown', { key, repeat: true, bubbles: true, cancelable: true }); act(() => { document.activeElement!.dispatchEvent(event); }); return event.defaultPrevented; };
+  act(() => button('Open in…').focus());
+  expect(held('Enter')).toBe(true);
+  expect(held(' ')).toBe(true);
+  await click('Open in…');
+  expect(document.activeElement).toBe(button('Open in iframe embed'));
+  expect(held('Enter')).toBe(true);
+  expect(held(' ')).toBe(true);
+  // A fresh press is the button's own.
+  const fresh = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+  act(() => { document.activeElement!.dispatchEvent(fresh); });
+  expect(fresh.defaultPrevented).toBe(false);
+  expect(props.onPort).not.toHaveBeenCalled();
+});
+
 it('answers no key while its Workspace is hidden', async () => {
   act(() => root.render(<WorkspaceActiveContext.Provider value={false}><TerminalContextView {...props} /></WorkspaceActiveContext.Provider>));
   act(() => container.querySelector<HTMLElement>('[data-terminal-context]')!.focus());

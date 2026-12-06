@@ -872,11 +872,13 @@ export function Wall({
     // pane that lost passthrough in that frame must not take focus back: the
     // focus it took would be adopted as a selection, and two panes entered in
     // one frame would trade it forever.
-    // An open context keeps the keyboard: a right-click's mousedown enters the pane
-    // before its contextmenu opens the context, and this frame comes after both.
+    // A context opened since keeps the keyboard: a right-click's mousedown enters the
+    // pane before its contextmenu opens the context, and this frame comes after both.
+    // One already open yields, as to a pane its own port launch just created.
+    const before = terminalContextRef.current;
     if (focus) requestAnimationFrame(() => {
       const context = terminalContextRef.current;
-      if (modeRef.current === 'passthrough' && selectedIdRef.current === id && (!context || context.closing)) focusSession(id, true);
+      if (modeRef.current === 'passthrough' && selectedIdRef.current === id && (!context || context.closing || context === before)) focusSession(id, true);
     });
   }, [selectPane]);
 
