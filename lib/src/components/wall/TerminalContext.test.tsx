@@ -637,29 +637,10 @@ it('labels and answers the properties\' keys whatever opened them, in the label 
   expect(container.querySelector('[role="dialog"]')).toBeNull();
   await press('!');
   expect(props.onModeChange).toHaveBeenCalledWith('aux', true);
-});
-
-it('answers the terminal view\'s keys outside its terminal, and leaves every key to the terminal inside it', async () => {
+  // The terminal view is a terminal: it has no keys of its own.
   props.mode = 'aux';
   render();
-  for (const [label, text] of [['Reset aux terminal', '[e]'], ['Move this terminal into a new pane', '[o]'], ['Show properties', '[!]']] as const) {
-    expect(button(label).textContent, label).toContain(text);
-  }
-  act(() => container.querySelector<HTMLElement>('textarea[aria-label="Aux terminal input"]')!.focus());
   expect(container.textContent).not.toContain('[');
-  for (const key of ['e', 'o', '!']) await press(key);
-  expect(container.querySelector('[role="dialog"]')).toBeNull();
-  expect(props.onPromote).not.toHaveBeenCalled();
-  expect(props.onModeChange).not.toHaveBeenCalled();
-  act(() => container.querySelector<HTMLElement>('[data-terminal-context]')!.focus());
-  expect(button('Show properties').textContent).toContain('[!]');
-  await press('o');
-  expect(props.onPromote).toHaveBeenCalledOnce();
-  await press('e');
-  expect(list('Reset aux terminal')).not.toBeNull();
-  await press('Escape');
-  await press('!');
-  expect(props.onModeChange).toHaveBeenCalledExactlyOnceWith('properties');
 });
 
 it('lists only a serving Tool\'s declared renders, from its own key beside the port\'s', async () => {

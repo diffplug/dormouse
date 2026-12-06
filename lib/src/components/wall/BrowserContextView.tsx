@@ -1,11 +1,11 @@
 import { useState, type ReactNode } from 'react';
 import { ArrowClockwiseIcon, ArrowLeftIcon, ArrowRightIcon, ArrowsOutSimpleIcon, BrowserIcon, LinkIcon, PlugIcon, SmileyXEyesIcon, TerminalIcon, TextTIcon } from '@phosphor-icons/react';
 import type { FixedBrowserViewport } from 'dor-lib-common/browser-viewports';
-import { BROWSER_CONTEXT_KEYS, CONTEXT_KEYS, Mnemonic, WIDE_HINT_CLASS } from './context-keys';
+import { BROWSER_CONTEXT_KEYS, CONTEXT_KEYS, Mnemonic } from './context-keys';
 import { AgentRobotIcon } from './BrowserDisplayIcon';
 import { pushUrlToPhone } from '../../remote/burrow/burrow-status-store';
 import type { RenderMode } from './agent-browser-screen';
-import { ContextAction, ContextChoices, ContextCopyAction, ContextDiagnostic, ContextShell, COPY_CHECK, COPY_ICON, KeyedSwitch, PortLaunchActions, useContextAttempt, type PortMode, type TerminalContextViewProps } from './TerminalContextView';
+import { ContextAction, ContextChoices, ContextCopyAction, ContextDiagnostic, ContextShell, COPY_CHECK, COPY_ICON, KeyedSwitch, PortLaunchActions, useContextAttempt, WIDE_HINT_CLASS, type PortMode, type TerminalContextViewProps } from './TerminalContextView';
 
 /** A screencast's viewport: Resize with pane, or a Fixed size. */
 export interface BrowserContextSize {

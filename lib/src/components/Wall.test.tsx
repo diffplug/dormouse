@@ -794,6 +794,32 @@ describe('Wall on the Lath engine', () => {
     } finally { setWorkspaceTransferPending(DEFAULT_WORKSPACE_ID, false); }
   });
 
+  it('leaves keys typed into an aux terminal a refused kill reveals to nothing but that terminal', async () => {
+    await act(async () => root.render(<Wall initialPaneIds={['surface:a', 'surface:b']} initialMode="passthrough" />));
+    await flush();
+    vi.spyOn(auxTerminals, 'getAux').mockReturnValue({ id: 'surface:aux-a', parentId: 'surface:a' });
+    vi.spyOn(auxTerminals, 'openAux').mockResolvedValue({ id: 'surface:aux-a', parentId: 'surface:a' });
+    vi.spyOn(auxTerminals, 'auxHasWork').mockResolvedValue(true);
+    const promote = vi.spyOn(auxTerminals, 'beginPromotion');
+    const reset = vi.spyOn(auxTerminals, 'resetAux').mockResolvedValue();
+    const respond = vi.fn();
+    getWallHandle(DEFAULT_WORKSPACE_ID)!.handleDorControl({ requestId: 'kill', method: SURFACE_CONTROL_METHODS.kill,
+      params: { surface: 'surface:a', confirmation: { mode: 'dangerously' } }, respond });
+    await flush();
+    await flushFrame();
+    expect(respond).toHaveBeenCalledWith({ ok: false, error: expect.any(String) });
+    expect(document.querySelector('[data-terminal-context]')?.getAttribute('data-context-mode')).toBe('aux');
+    // Whatever holds focus, the user was typing elsewhere: no letter or digit acts on the context.
+    for (const key of 'ls -lo pnpm test:e2e echo') {
+      await act(async () => { (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })); });
+    }
+    await flush();
+    expect(promote).not.toHaveBeenCalled();
+    expect(reset).not.toHaveBeenCalled();
+    expect(document.querySelector('[data-terminal-context] [role="dialog"]')).toBeNull();
+    expect(document.querySelector('[data-terminal-context]')?.getAttribute('data-context-mode')).toBe('aux');
+  });
+
   it('allows a split again after a transfer is handed back', async () => {
     await act(async () => root.render(<Wall initialPaneIds={['surface:a']} initialMode="command" />));
     await flush();

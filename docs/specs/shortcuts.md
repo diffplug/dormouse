@@ -87,7 +87,7 @@ Every key not claimed above forwards to the embedded page while a screencast pan
 
 ## Terminal context properties
 
-Live and labeled wherever the keyboard is not a terminal's, the terminal view included; a field keeps its keys. Option/AltGr permits the symbol keys. A list, the Reset confirmation included, shows in the context: `1`–`9` choose by position, `n` a new workspace, `Enter` the focused row, arrows move, `Esc` closes it.
+Live and labeled whenever the properties show; a field keeps its keys. Option/AltGr permits the symbol keys. A list, the Reset confirmation included, shows in the context: `1`–`9` choose by position, `n` a new workspace, `Enter` the focused row, arrows move, `Esc` closes it.
 
 | Key | Action |
 |-----|--------|
@@ -100,8 +100,7 @@ Live and labeled wherever the keyboard is not a terminal's, the terminal view in
 | `i` | List where the port can open |
 | `h` | List where a serving Tool's page can show |
 | `t` | Toggle TODO |
-| `!` | Show and focus the terminal; from the terminal view, show properties |
-| `e` / `o` | Terminal view: Reset / Promote the aux terminal |
+| `!` | Show and focus the terminal |
 | `k` | Keep open (preview slot) |
 | `[` / `]` | Tool document Back / Forward |
 | `←` `→` `↑` `↓` | Place the context |

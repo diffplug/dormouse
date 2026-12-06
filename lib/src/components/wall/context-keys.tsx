@@ -1,11 +1,9 @@
 import { createContext, useContext } from 'react';
 import { Shortcut } from '../design';
 
-/** The context's control keys, live and labeled wherever the keyboard is not a terminal's (`docs/specs/layout.md` → Header context menu).
- *  `aux` toggles: the properties' switch to the terminal, and the terminal view's back. */
+/** The properties' control keys, live and labeled whenever the properties show (`docs/specs/layout.md` → Header context menu). */
 export const CONTEXT_KEYS = {
-  copyId: 's', move: 'w', copyPath: 'c', explore: 'r', port: 'p', openIn: 'i', display: 'h',
-  explain: 'd', improve: 'm', reset: 'e', promote: 'o',
+  copyId: 's', move: 'w', copyPath: 'c', explore: 'r', port: 'p', openIn: 'i', display: 'h', explain: 'd', improve: 'm',
   todo: 't', aux: '!', keepOpen: 'k', back: '[', forward: ']', close: 'Escape',
   left: 'ArrowLeft', right: 'ArrowRight', top: 'ArrowUp', bottom: 'ArrowDown',
 } as const;
@@ -23,17 +21,13 @@ export const BROWSER_CONTEXT_KEYS = { reload: 'r', copyTitle: 'c', copyUrl: 'u',
 
 const GLYPH: Record<string, string> = { ArrowLeft: '←', ArrowRight: '→', ArrowUp: '↑', ArrowDown: '↓', Escape: 'Esc' };
 
-/** Whether the keys are live and labeled: not while a terminal in the context has the keyboard. */
+/** Whether the keys are live and labeled: the properties' are, the terminal mode's are not. */
 export const ContextKeysContext = createContext(false);
 
 /** `key`'s label after its control's face, while the keys are live. */
 export function KeyHint({ k }: { k: string | undefined }) {
   return useContext(ContextKeysContext) && k ? <Shortcut className="font-normal">{GLYPH[k] ?? k}</Shortcut> : null;
 }
-
-/** Text, a key hint included, dropped where a narrow context needs the room; its key still answers. */
-export const WIDE_HINT_CLASS = 'hidden @[28rem]:inline';
-export const WideKeyHint = ({ k }: { k: string }) => <span className={WIDE_HINT_CLASS}><KeyHint k={k} /></span>;
 
 /** `text`, its first `k` bracketed in place while the keys are live (`[s]urface:1`), else the key after it.
  *  One span, so a flex parent's gap never splits the word. */

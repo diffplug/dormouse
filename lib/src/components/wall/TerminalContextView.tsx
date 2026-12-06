@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { ArrowCounterClockwiseIcon, ArrowLineUpIcon, ArrowSquareOutIcon, BellIcon, BrowserIcon, BugBeetleIcon, CheckIcon, CircleNotchIcon, CopyIcon, FolderSimpleIcon, InfoIcon, PlugIcon, PushPinIcon, TerminalIcon, WarningIcon, WrenchIcon, XIcon } from '@phosphor-icons/react';
 import { ELEVATED_PANE_SHADOW, OnOffSwitch, POPUP_SURFACE_CLASS, SUBTLE_ACTION_COLOR_CLASS, SUBTLE_ACTION_INTERACTION_CLASS, SUBTLE_ACTION_REST_COLOR_CLASS, TERMINAL_CONTEXT_SURFACE_CLASS, TERMINAL_CONTEXT_EXIT_MS, TERMINAL_CONTEXT_TEETH_PX, TERMINAL_SELECTION_BORDER_RADIUS } from '../design';
 import { stepFocus } from '../focus-step';
-import { activateContextKey, CONTEXT_KEYS, ContextKeysContext, contextKey, contextKeyModifiersOk, KeyHint, Mnemonic, WIDE_HINT_CLASS, WideKeyHint } from './context-keys';
+import { activateContextKey, CONTEXT_KEYS, ContextKeysContext, contextKey, contextKeyModifiersOk, KeyHint, Mnemonic } from './context-keys';
 import { isEditableTarget } from '../../lib/dom';
 import { useOccludePaneWebviews } from '../../lib/pane-webview-occlusion';
 import { BROWSER_PROVIDER_IDS, parseRenderMode, renderModeFor, type BrowserAutomationProvider } from 'dor-lib-common/browser-providers';
@@ -367,6 +367,8 @@ const SURFACE_STYLE = { '--context-exit-duration': `${TERMINAL_CONTEXT_EXIT_MS}m
 
 /** A header action's text, dropped for its icon where the header is narrow. */
 const WIDE_LABEL_CLASS = 'hidden @[34rem]:inline';
+/** Text, a placement or Escape hint included, dropped where a narrow context needs the room; its key still answers. */
+export const WIDE_HINT_CLASS = 'hidden @[28rem]:inline';
 
 const SIDE_NAME: Record<ContextSide, 'Left' | 'Right' | 'Top' | 'Bottom'> = { left: 'Left', right: 'Right', top: 'Top', bottom: 'Bottom' };
 /** Past `ELEVATED_PANE_SHADOW`'s reach, so the teeth's clip keeps the halo on the other three sides. */
@@ -567,8 +569,6 @@ export function ContextShell({ kind, mode, closing = false, origin, placement, o
     element.style.setProperty('--context-origin-x', `${origin ? origin.x - rect.left : across('left', 'right', rect.width)}px`);
     element.style.setProperty('--context-origin-y', `${origin ? origin.y - rect.top : across('top', 'bottom', rect.height)}px`);
   }, [origin, teeth]);
-  // The keys are live, and labeled, wherever the keyboard is not a terminal's.
-  const [inTerminal, setInTerminal] = useState(false);
   // A dialog shown on opening has already taken focus.
   useEffect(() => { if (!closing && !surface.current?.contains(document.activeElement)) surface.current?.focus({ preventScroll: true }); }, [closing]);
   const close = useCallback(() => { if (surface.current) snapshotExit(surface.current, content); onClose(); }, [onClose, content]);
@@ -588,23 +588,22 @@ export function ContextShell({ kind, mode, closing = false, origin, placement, o
   const holdingFocus = (action: () => void) => () => { surface.current?.focus({ preventScroll: true }); action(); };
   const frameActions = <>
     {placement && <div role="group" aria-label="Context placement" className="flex shrink-0 items-center gap-0.5">{placement.available.map(side =>
-      <ContextAction key={side} label={`Place context at ${side}`} pressed={placement.side === side} keepFocus shortcut={CONTEXT_KEYS[side]} keyInLabel onClick={() => placement.onChange(side)}><PlacementIcon side={side} /><WideKeyHint k={CONTEXT_KEYS[side]} /></ContextAction>)}</div>}
-    <ContextAction label={`Close ${label.toLowerCase()}`} onClick={close} muted><XIcon size={15} /><WideKeyHint k={CONTEXT_KEYS.close} /></ContextAction>
+      <ContextAction key={side} label={`Place context at ${side}`} pressed={placement.side === side} keepFocus shortcut={CONTEXT_KEYS[side]} keyInLabel onClick={() => placement.onChange(side)}><PlacementIcon side={side} /><span className={WIDE_HINT_CLASS}><KeyHint k={CONTEXT_KEYS[side]} /></span></ContextAction>)}</div>}
+    <ContextAction label={`Close ${label.toLowerCase()}`} onClick={close} muted><XIcon size={15} /><span className={WIDE_HINT_CLASS}><KeyHint k={CONTEXT_KEYS.close} /></span></ContextAction>
   </>;
   return <section ref={surface} aria-label={label} data-terminal-context data-context-kind={kind} data-context-mode={mode} tabIndex={-1} inert={closing} aria-hidden={closing || undefined} style={SURFACE_STYLE} data-context-side={placement?.side} data-context-teeth={teeth}
     className={`${motionClass} ${closing ? 'pointer-events-none' : ''} ${properties ? 'relative flex min-h-0 flex-col' : 'absolute inset-0'} font-mono text-sm text-foreground outline-none`}
     onContextMenu={event => event.preventDefault()}
-    onFocus={event => setInTerminal(!!ownsKeys?.(event.target as HTMLElement))}
     onKeyDown={event => {
       if (ownsKeys?.(event.target as HTMLElement)) return;
       if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); return; }
       // A field keeps its own keys; Escape above still closes. A dialog holds its own.
-      if (contextKeyModifiersOk(event) && !isEditableTarget(event.target) && surface.current && activateContextKey(surface.current, event.key)) {
+      if (properties && contextKeyModifiersOk(event) && !isEditableTarget(event.target) && surface.current && activateContextKey(surface.current, event.key)) {
         event.preventDefault();
         event.stopPropagation();
       }
     }}>
-    <ContextKeysContext.Provider value={properties || !inTerminal}>
+    <ContextKeysContext.Provider value={properties}>
     {/* Properties are only as tall as their rows, so a dialog over them makes room. */}
     <div ref={panel} className={`${TERMINAL_CONTEXT_SURFACE_CLASS} ${properties ? 'relative min-h-0 has-[[role=dialog]]:min-h-72' : 'absolute inset-0'} flex flex-col overflow-hidden`}
       style={{ boxShadow: ELEVATED_PANE_SHADOW, clipPath: shape?.clip, ...teeth && { [`border${SIDE_NAME[teeth]}Width`]: 0 } }}>
@@ -643,7 +642,7 @@ export function TerminalContextView(p: TerminalContextViewProps) {
       const showAux = holdingFocus(() => p.onModeChange('aux', true));
       const showProperties = holdingFocus(() => p.onModeChange('properties'));
       // Shared by both modes' headers; the action leaves with the mark.
-      const keepOpen = p.onKeepPreview && <ContextAction label="Keep open" shortcut={CONTEXT_KEYS.keepOpen} keyInLabel onClick={holdingFocus(() => p.onKeepPreview?.())}><PushPinIcon size={15} /><span className={WIDE_LABEL_CLASS}>Keep open</span><WideKeyHint k={CONTEXT_KEYS.keepOpen} /></ContextAction>;
+      const keepOpen = p.onKeepPreview && <ContextAction label="Keep open" shortcut={CONTEXT_KEYS.keepOpen} onClick={holdingFocus(() => p.onKeepPreview?.())}><PushPinIcon size={15} /><span className={WIDE_LABEL_CLASS}>Keep open</span></ContextAction>;
       return <>
       {properties ? <div data-context-properties className="@container min-h-0 overflow-auto pb-1" style={propertiesStyle}>
         <HeaderRow workspaceMove={p.workspaceMove} surfaceId={p.surfaceId} onExplain={() => setDetail('title')} onCopyId={() => attempt(p.onCopyId)}
@@ -693,13 +692,13 @@ export function TerminalContextView(p: TerminalContextViewProps) {
           <span className="flex shrink-0 items-center gap-2 font-semibold"><TerminalIcon size={15} /><span className="@[48rem]:hidden">{terminalName}</span><span className="hidden @[48rem]:inline">{terminalName} terminal</span></span>
           {statusLabel && <div className="flex min-w-0 items-center gap-2 text-muted">{p.runningCommand !== undefined ? <CircleNotchIcon size={13} className="shrink-0 animate-spin" /> : <CheckIcon size={13} className="shrink-0" />}<span className="truncate" title={statusLabel}>{statusLabel}</span></div>}
           {!isTool && <div className="flex shrink-0 items-center gap-1">
-            <ContextAction label="Reset aux terminal" shortcut={CONTEXT_KEYS.reset} keyInLabel onClick={requestReset}><ArrowCounterClockwiseIcon size={13} /><span className={WIDE_LABEL_CLASS}>{resetAsks ? 'Reset…' : 'Reset'}</span><WideKeyHint k={CONTEXT_KEYS.reset} /></ContextAction>
-            <ContextAction label="Move this terminal into a new pane" busy={busy} shortcut={CONTEXT_KEYS.promote} keyInLabel onClick={() => void submit(p.onPromote)}><ArrowLineUpIcon size={15} /><span className={WIDE_LABEL_CLASS}>Promote</span><WideKeyHint k={CONTEXT_KEYS.promote} /></ContextAction>
+            <ContextAction label="Reset aux terminal" onClick={requestReset}><ArrowCounterClockwiseIcon size={13} /><span className={WIDE_LABEL_CLASS}>{resetAsks ? 'Reset…' : 'Reset'}</span></ContextAction>
+            <ContextAction label="Move this terminal into a new pane" busy={busy} onClick={() => void submit(p.onPromote)}><ArrowLineUpIcon size={15} /><span className={WIDE_LABEL_CLASS}>Promote</span></ContextAction>
           </div>}
           <div data-context-header-actions className="ml-auto flex shrink-0 items-center gap-0.5">
             {keepOpen}
             {p.navigation}
-            <ContextAction label="Show properties" shortcut={CONTEXT_KEYS.aux} keyInLabel onClick={showProperties}><InfoIcon size={15} /><span className={WIDE_LABEL_CLASS}>properties</span><WideKeyHint k={CONTEXT_KEYS.aux} /></ContextAction>
+            <ContextAction label="Show properties" onClick={showProperties}><InfoIcon size={15} /><span className={WIDE_LABEL_CLASS}>properties</span></ContextAction>
             {frameActions}
           </div>
         </div>
