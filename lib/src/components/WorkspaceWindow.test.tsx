@@ -268,6 +268,41 @@ describe('WorkspaceWindow', () => {
     expect(focused()).toBe(mode === 'passthrough');
   });
 
+  it.each(['submit', 'cancel'] as const)('hands keyboard focus back to the passthrough terminal when a rename ends on %s', async ending => {
+    const first = getActiveWorkspaceId();
+    await render(<><WorkspaceStrip /><WorkspaceWindow initialPaneIds={['surface:a']} /></>);
+    await act(async () => { getWallHandle(first)!.enterSelectedPane(); });
+    await flush();
+    await flushFrame();
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>(`[data-workspace-tab="${first}"] button`)!.click();
+    });
+    const input = container.querySelector<HTMLInputElement>('[data-workspace-rename-for]')!;
+    expect(document.activeElement).toBe(input);
+    const focus = vi.spyOn(terminalRegistry, 'focusSession');
+    await act(async () => {
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: ending === 'submit' ? 'Enter' : 'Escape', bubbles: true }));
+    });
+    await flush();
+    await flushFrame();
+    expect(container.querySelector('[data-workspace-rename-for]')).toBeNull();
+    expect(focus).toHaveBeenCalledWith('surface:a', true);
+  });
+
+  it('leaves keyboard focus alone when a command-mode rename ends', async () => {
+    const first = getActiveWorkspaceId();
+    await render(<><WorkspaceStrip /><WorkspaceWindow initialPaneIds={['surface:a']} /></>);
+    await act(async () => {
+      container.querySelector<HTMLButtonElement>(`[data-workspace-tab="${first}"] button`)!.click();
+    });
+    const input = container.querySelector<HTMLInputElement>('[data-workspace-rename-for]')!;
+    const focus = vi.spyOn(terminalRegistry, 'focusSession');
+    await act(async () => { input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); });
+    await flush();
+    await flushFrame();
+    expect(focus).not.toHaveBeenCalled();
+  });
+
   it('comma edits the highlighted Workspace without switching, then returns to navigation', async () => {
     const first = getActiveWorkspaceId();
     createWorkspace({ id: 'workspace:2', name: 'Build', activate: false });

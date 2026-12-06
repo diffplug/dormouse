@@ -66,6 +66,9 @@ export interface WallHandle {
   /** Leave command selection on chrome and focus a live pane. */
   enterSelectedPane(): void;
   enterCommandMode(): void;
+  /** A frame later, give the selected terminal DOM focus back if the Wall is
+   *  in passthrough and nothing else has taken it from `<body>`. */
+  refocusPassthrough(): void;
   selectWorkspaceTab(): void;
   /** Enter the next member of `kind` (`NextMemberKind`) after the current
    *  selection as a click on it would — passthrough on a pane, a Door
@@ -157,6 +160,7 @@ export function stubWallHandle(workspaceId: WorkspaceId, overrides: Partial<Wall
     dirtyToolIds: () => [],
     enterSelectedPane: () => {},
     enterCommandMode: () => {},
+    refocusPassthrough: () => {},
     selectWorkspaceTab: () => {},
     enterNextMember: () => null,
     peekNextMember: () => null,
