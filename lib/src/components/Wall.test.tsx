@@ -5146,6 +5146,28 @@ describe('Wall on the Lath engine', () => {
     }
   });
 
+  it('kills from a click on the Kill prompt\'s letter', async () => {
+    const untouched = vi.spyOn(terminalRegistry, 'isUntouched').mockReturnValue(false);
+    const pinned = cfg.killConfirm.char;
+    cfg.killConfirm.char = 'q';
+    try {
+      await act(async () => root.render(<Wall initialPaneIds={['surface:a', 'surface:b']} initialMode="command" />));
+      await flush();
+      await act(async () => {
+        container.querySelector<HTMLButtonElement>('[data-lath-leaf="surface:a"] button[aria-label="Kill"]')!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      });
+      expect(confirmKillOverlay()).not.toBeNull();
+      await act(async () => { document.body.querySelector<HTMLButtonElement>('button[aria-label="Confirm with q"]')!.click(); });
+      await act(async () => { await new Promise((r) => setTimeout(r, 500)); });
+      expect(confirmKillOverlay()).toBeNull();
+      expect(container.querySelector('[data-lath-leaf="surface:a"]')).toBeNull();
+      expect(container.querySelector('[data-lath-leaf="surface:b"]')).not.toBeNull();
+    } finally {
+      cfg.killConfirm.char = pinned;
+      untouched.mockRestore();
+    }
+  });
+
   it('cancels a Kill prompt when a Door click enters another Surface', async () => {
     const untouched = vi.spyOn(terminalRegistry, 'isUntouched').mockReturnValue(false);
     try {

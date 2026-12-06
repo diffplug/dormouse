@@ -28,6 +28,7 @@ export function randomKillChar(): string {
 
 export function KillConfirmModal({
   char,
+  onConfirm,
   onCancel,
   exit,
   targetElement,
@@ -37,6 +38,9 @@ export function KillConfirmModal({
   layer,
 }: {
   char: string;
+  /** A click on the letter confirms, so a prompt raised by a click can be
+   *  answered by one; the typed letter stays the keyboard's only accept. */
+  onConfirm: () => void;
   onCancel?: () => void;
   exit?: KillExit;
   targetElement?: HTMLElement | null;
@@ -64,14 +68,19 @@ export function KillConfirmModal({
         {title}
       </h2>
       {detail && <p className="text-sm text-muted mb-3 max-w-xs">{detail}</p>}
-      <div className="bg-app-bg py-2 px-6 rounded border border-border inline-block mb-2">
+      <button
+        type="button"
+        aria-label={`Confirm with ${char}`}
+        onClick={onConfirm}
+        className="bg-app-bg py-2 px-6 rounded border border-border inline-block mb-2 cursor-pointer hover:border-foreground transition-colors"
+      >
         <span
           className={`text-xl font-bold${exit === 'confirm' ? ' kill-letter-flash' : ''}`}
           style={{ color: 'var(--color-error)' }}
         >
           {char}
         </span>
-      </div>
+      </button>
       <div className="text-sm text-muted leading-relaxed grid grid-cols-[auto_auto] gap-x-2 justify-center">
         <Shortcut className="justify-self-end">{char}</Shortcut>
         <span className="justify-self-start">to confirm</span>
@@ -89,9 +98,10 @@ export function KillConfirmModal({
   );
 }
 
-export function KillConfirmOverlay({ confirmKill, paneElements, onCancel }: {
+export function KillConfirmOverlay({ confirmKill, paneElements, onConfirm, onCancel }: {
   confirmKill: ConfirmKill;
   paneElements: Map<string, HTMLElement>;
+  onConfirm: () => void;
   onCancel: () => void;
 }) {
   // Center over the whole pane (the leaf div: header + content).
@@ -99,6 +109,7 @@ export function KillConfirmOverlay({ confirmKill, paneElements, onCancel }: {
   return (
     <KillConfirmModal
       char={confirmKill.char}
+      onConfirm={onConfirm}
       onCancel={onCancel}
       exit={confirmKill.exit}
       targetElement={panelEl}

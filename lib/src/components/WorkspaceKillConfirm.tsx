@@ -23,6 +23,11 @@ export function WorkspaceKillConfirm({ char, onConfirm, onCancel, canConfirm, ti
   const latestRef = useRef({ onConfirm, onCancel, canConfirm });
   latestRef.current = { onConfirm, onCancel, canConfirm };
   const cancel = useCallback(() => latestRef.current.onCancel(), []);
+  const confirm = useCallback(() => {
+    const latest = latestRef.current;
+    if (latest.canConfirm && !latest.canConfirm()) return;
+    latest.onConfirm();
+  }, []);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       // ModalFrame handles Escape first on the same capture target.
@@ -39,5 +44,5 @@ export function WorkspaceKillConfirm({ char, onConfirm, onCancel, canConfirm, ti
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
   }, [char]);
-  return <KillConfirmModal {...presentation} title={title} char={char} onCancel={cancel} />;
+  return <KillConfirmModal {...presentation} title={title} char={char} onConfirm={confirm} onCancel={cancel} />;
 }
