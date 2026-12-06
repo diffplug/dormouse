@@ -1,6 +1,6 @@
 import { useRef } from 'react';
 import { resolvePaneElement } from './wall/resolve-pane-element';
-import { ModalFrame, Shortcut, type ModalLayer } from './design';
+import { ModalFrame, MOTION_MS, Shortcut, type ModalLayer } from './design';
 import { cfg } from '../cfg';
 
 export type KillExit = 'shake' | 'confirm';
@@ -16,8 +16,9 @@ export interface ConfirmKill {
   serving?: boolean;
 }
 
-export const KILL_SHAKE_MS = 400;
-export const KILL_CONFIRM_MS = 220;
+/** How long the closing animations play (`shake-x` in theme.css; `kill-overlay-confirm` in wall.css). */
+export const KILL_SHAKE_MS = 300;
+export const KILL_CONFIRM_MS = MOTION_MS.fast;
 
 // Excludes both kill shortcuts ('x' and 'k') so a double-tap can't accept itself,
 // and Reopen's 'u', so reaching to undo an earlier close never confirms this one.

@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   TERMINAL_BORDER_RADIUS_PX,
@@ -8,13 +9,15 @@ import {
   SELECTION_RING_INFLATE_PX,
   PANE_SELECTION_RING_RADIUS_PX,
   FOCUS_MOTION_MS,
-  HEADER_PALETTE_TRANSITION_CLASS,
+  MOTION_MS,
   MODAL_OVERLAY_INSET,
   OVERLAY_MAX_HEIGHT,
   OVERLAY_MAX_HEIGHT_CSS,
   OVERLAY_MAX_HEIGHT_VAR,
 } from './design';
 import { OVERLAY_VIEWPORT_MARGIN_PX } from '../lib/ui-geometry';
+import { cubicBezier, LATH_EASING } from '../lib/lath/animator';
+import { PREVIEW_REVEAL_MS } from '../lib/preview-transition-store';
 
 // The terminal radius is consumed by SVG path math (px), Tailwind classes,
 // and inline border-radius styles. They are all derived from one source —
@@ -85,16 +88,36 @@ describe('viewport-bounded overlay caps', () => {
   });
 });
 
-// The header palette crossfade must resolve on the same timing as the focus
-// ring's travel. Tailwind can't build a class from a JS constant, so the class
-// is a hand-written literal — this ties it back to FOCUS_MOTION_MS and the house
-// curve so the two can't silently drift apart.
-describe('focus-ring motion timing', () => {
-  it('header crossfade duration + curve track FOCUS_MOTION_MS', () => {
-    expect(FOCUS_MOTION_MS).toBe(220);
-    expect(HEADER_PALETTE_TRANSITION_CLASS).toContain(`duration-[${FOCUS_MOTION_MS}ms]`);
-    expect(HEADER_PALETTE_TRANSITION_CLASS).toContain('ease-[cubic-bezier(0.22,1,0.36,1)]');
-    // Reduced motion nulls the crossfade, mirroring the ring's snap gate.
-    expect(HEADER_PALETTE_TRANSITION_CLASS).toContain('motion-reduce:transition-none');
+// The motion tokens are spelled four times: `--motion-*` in wall.css (plain CSS
+// for hosts without Tailwind), Tailwind's transition defaults in theme.css and
+// site.css, and MOTION_MS / LATH_EASING for JS. These hold them to one another.
+describe('motion tokens', () => {
+  const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
+  const wall = read('../wall.css');
+  const theme = read('../theme.css');
+  const site = read('../site/site.css');
+  const value = (css: string, prop: string) => css.match(new RegExp(`${prop}: ([^;]+);`))?.[1];
+
+  it('MOTION_MS is wall.css\'s duration scale and the default transition duration', () => {
+    const durations = Object.fromEntries([...wall.matchAll(/--motion-(\w+): (\d+)ms;/g)].map(([, k, ms]) => [k, Number(ms)]));
+    expect(durations).toEqual(MOTION_MS);
+    expect(value(theme, '--default-transition-duration')).toBe(`${MOTION_MS.fast}ms`);
+    expect(FOCUS_MOTION_MS).toBe(MOTION_MS.fast);
+    expect(PREVIEW_REVEAL_MS).toBe(MOTION_MS.fast);
+  });
+
+  it('one ease-out curve in CSS and JS', () => {
+    const curve = value(wall, '--motion-ease-out');
+    expect(value(theme, '--ease-out')).toBe(curve);
+    expect(value(theme, '--default-transition-timing-function')).toBe(curve);
+    expect(value(site, '--default-transition-timing-function')).toBe(curve);
+    const [x1, y1, x2, y2] = curve!.match(/[\d.]+/g)!.map(Number);
+    const css = cubicBezier(x1, y1, x2, y2);
+    for (const t of [0.1, 0.3, 0.5, 0.8]) expect(LATH_EASING(t)).toBeCloseTo(css(t), 6);
+  });
+
+  it('theme.css curves are wall.css\'s', () => {
+    const curves = [...wall.matchAll(/--motion-ease-[\w-]+: ([^;]+);/g)].map(([, curve]) => curve);
+    for (const [curve] of theme.matchAll(/cubic-bezier\([^)]*\)/g)) expect(curves).toContain(curve);
   });
 });
