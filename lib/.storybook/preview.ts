@@ -125,6 +125,9 @@ if (visualSnapshot) {
     // A spinner (the status slot's, the context's "opening…") is captured at
     // whatever angle the frame lands on; at rest it is upright.
     '.animate-spin { animation: none !important; }' +
+    // The founding plan's glint and sparkles loop forever; at rest the glint
+    // holds its starting angle and the sparkles are whole.
+    '.founding-glow, .founding-twinkle { animation: none !important; }' +
     // xterm's custom scrollbar auto-reveals after input, focus, or resize and
     // fades on a timer. Its visibility at capture time says nothing about the
     // story. Hide only its paint; retain the scrollable element and its layout.

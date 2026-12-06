@@ -134,7 +134,7 @@ const PEEK: Record<"left" | "right" | "dance", { face: string; mice: Mouse[] }> 
     face: "",
     mice: Array.from({ length: DANCERS }, (_, i) => ({
       className:
-        "top-1.5 group-hover:-translate-y-6 group-focus-visible:-translate-y-6 group-hover:animate-[dormouse-dance_0.6s_ease-in-out_infinite] motion-reduce:group-hover:animate-none",
+        "top-1.5 group-hover:-translate-y-6 group-focus-visible:-translate-y-6 animate-[dormouse-dance_0.6s_ease-in-out_infinite_paused] group-hover:[animation-play-state:running] motion-reduce:animate-none",
       style: { left: `calc(${i} * (100% - 1.5rem) / ${DANCERS - 1})`, animationDelay: `${(i - DANCERS) * 0.06}s` },
     })),
   },
