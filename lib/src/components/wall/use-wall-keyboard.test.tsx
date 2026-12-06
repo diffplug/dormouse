@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, createElement } from 'react';
+import { act, createElement, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { useWallKeyboard } from './use-wall-keyboard';
 import type { WallKeyboardCtx } from './keyboard/types';
@@ -10,6 +10,8 @@ import { getLeaderGesture } from '../../lib/command-mode-gesture';
 import { createDialogKeyboardCoordinator, DialogKeyboardContext, WorkspaceActiveContext } from './wall-context';
 import { paneWebviewsOccluded } from '../../lib/pane-webview-occlusion';
 import { useTabSwapGate } from './TabStrip';
+import { ModalChoiceButton, ModalFrame } from '../design';
+import { useDialogKeyboardOwner } from './wall-context';
 import { ensureResizeObserver } from './wall-test-utils';
 
 vi.mock('./keyboard/handle-editable-clipboard', () => ({ handleEditableClipboard: () => false }));
@@ -177,6 +179,57 @@ describe('useWallKeyboard with the tab swap confirm', () => {
     }
   });
 
+  // The real order of window listeners: the choice record's, added as design.tsx
+  // loads, then the Wall's, added as it mounts, then the dialog's, added as it opens.
+  it("keeps a held choice key's repeats from the Wall once its dialog closes", async () => {
+    ensureResizeObserver();
+    const raiseStrayKey = vi.fn();
+    const dialogKeyboardActiveRef = { current: false };
+    const acquire = createDialogKeyboardCoordinator(dialogKeyboardActiveRef);
+    let setOpen!: (open: boolean) => void;
+    function Dialog() {
+      useDialogKeyboardOwner(true);
+      return createElement(ModalFrame, { titleId: 't' }, createElement('h2', { id: 't' }, 'T'),
+        createElement(ModalChoiceButton, { choiceKey: '1', onClick: () => setOpen(false) }, 'One'));
+    }
+    function Harness() {
+      const [open, setOpenState] = useState(false);
+      setOpen = setOpenState;
+      useWallKeyboard({
+        ...makeCtx(),
+        modeRef: { current: 'command' },
+        selectedIdRef: { current: 'surface:a' },
+        selectedTypeRef: { current: 'pane' },
+        doorsRef: { current: [] },
+        confirmKillRef: { current: null },
+        strayKeyRef: { current: null },
+        renamingRef: { current: null },
+        dialogKeyboardActiveRef,
+        raiseStrayKey,
+      } as unknown as WallKeyboardCtx);
+      return createElement(DialogKeyboardContext.Provider, { value: acquire }, open ? createElement(Dialog) : null);
+    }
+    const host = document.body.appendChild(document.createElement('div'));
+    const root = createRoot(host);
+    await act(async () => root.render(createElement(Harness)));
+    act(() => setOpen(true));
+    const press = (repeat: boolean) => act(() => { document.body.dispatchEvent(new KeyboardEvent('keydown', { key: '1', code: 'Digit1', repeat, bubbles: true, cancelable: true })); });
+    try {
+      press(false);
+      expect(document.querySelector('[role="dialog"]')).toBeNull();
+      expect(dialogKeyboardActiveRef.current).toBe(false);
+      press(true);
+      press(true);
+      expect(raiseStrayKey).not.toHaveBeenCalled();
+      // A fresh press is the Wall's again.
+      press(false);
+      expect(raiseStrayKey).toHaveBeenCalledOnce();
+    } finally {
+      await act(async () => root.unmount());
+      host.remove();
+    }
+  });
+
   /** The confirm over one pane, and another pane's terminal, inside `inert` when given. */
   async function mountConfirm(inert = false) {
     ensureResizeObserver();
@@ -215,6 +268,10 @@ describe('useWallKeyboard with the tab swap confirm', () => {
     try {
       expect(confirm.leased.current).toBe(true);
       expect(paneWebviewsOccluded()).toBe(true);
+      // A held Enter from the press that raised it would press Continue.
+      const held = new KeyboardEvent('keydown', { key: 'Enter', repeat: true, bubbles: true, cancelable: true });
+      act(() => document.activeElement!.dispatchEvent(held));
+      expect(held.defaultPrevented).toBe(true);
       act(() => confirm.xterm.focus());
       expect(confirm.leased.current).toBe(false);
       expect(confirm.press(confirm.xterm, 'Tab')).toBe(false);

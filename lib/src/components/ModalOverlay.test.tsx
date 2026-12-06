@@ -134,6 +134,62 @@ it("keeps a pressed choice's release, and only that one, from its target", () =>
   terminal.remove();
 });
 
+// The browser presses whatever has the focus on each auto-repeat Enter: here,
+// the default of a dialog the first press opened.
+it('cancels a held Enter or Space on a control, but not in a text field', () => {
+  act(() => root.render(<ModalFrame titleId="title"><h2 id="title">Title</h2><button>Go</button><textarea /></ModalFrame>));
+  const press = (target: Element, key: string, repeat: boolean) => {
+    const event = new KeyboardEvent('keydown', { key, repeat, bubbles: true, cancelable: true });
+    act(() => target.dispatchEvent(event));
+    return event.defaultPrevented;
+  };
+  const go = document.querySelector('[role="dialog"] button')!;
+  expect(press(go, 'Enter', false)).toBe(false);
+  expect(press(go, 'Enter', true)).toBe(true);
+  expect(press(go, ' ', true)).toBe(true);
+  expect(press(document.querySelector('[role="dialog"] textarea')!, 'Enter', true)).toBe(false);
+});
+
+// A choice that closes its dialog refocuses a terminal while the key is still down.
+it("keeps a pressed choice's repeats from the terminal, until a fresh press or a lost release", () => {
+  const terminal = document.body.appendChild(document.createElement('textarea'));
+  const seen: string[] = [];
+  terminal.addEventListener('keydown', (event) => seen.push(event.repeat ? 'repeat' : 'fresh'));
+  const choose = () => {
+    act(() => root.render(<ModalFrame titleId="title"><h2 id="title">Title</h2>
+      <ModalChoiceButton choiceKey="1" onClick={() => root.render(null)}>One</ModalChoiceButton>
+    </ModalFrame>));
+    act(() => document.body.dispatchEvent(new KeyboardEvent('keydown', { key: '1', code: 'Digit1', bubbles: true, cancelable: true })));
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+  };
+  const type = (repeat: boolean) => act(() => terminal.dispatchEvent(new KeyboardEvent('keydown', { key: '1', code: 'Digit1', repeat, bubbles: true, cancelable: true })));
+  choose();
+  type(true);
+  type(true);
+  expect(seen).toEqual([]);
+  type(false);
+  type(true);
+  expect(seen).toEqual(['fresh', 'repeat']);
+  // Its release went to another app: the next press and release are the terminal's.
+  seen.length = 0;
+  choose();
+  act(() => window.dispatchEvent(new Event('blur')));
+  type(true);
+  expect(seen).toEqual(['repeat']);
+  terminal.remove();
+});
+
+// A key with no code (a virtual keyboard's) shares that empty code with every other.
+it('records no held key for a choice whose key names no code', () => {
+  act(() => root.render(<ModalFrame titleId="title"><h2 id="title">Title</h2>
+    <ModalChoiceButton choiceKey="1" onClick={() => root.render(null)}>One</ModalChoiceButton>
+  </ModalFrame>));
+  act(() => document.body.dispatchEvent(new KeyboardEvent('keydown', { key: '1', bubbles: true, cancelable: true })));
+  const held = new KeyboardEvent('keydown', { key: 'a', repeat: true, bubbles: true, cancelable: true });
+  act(() => document.body.dispatchEvent(held));
+  expect(held.defaultPrevented).toBe(false);
+});
+
 // Save changes? (critical) can be up when a Tool's link question (default layer) arrives.
 it('leaves keys and focus to the modal drawn on top, not the one mounted last', () => {
   const closeCritical = vi.fn();
