@@ -4,7 +4,7 @@ import { AgentBrowserScreenModal } from '../components/wall/AgentBrowserScreenMo
 import type { ChromeSnapshot, RenderMode, ScreenController, ScreenSnapshot } from '../components/wall/agent-browser-screen';
 
 interface StoryArgs {
-  /** Render backend — anything but a screencast greys out the Screen (viewport) section. */
+  /** Render backend: anything but a screencast hides the Resolution section. */
   renderMode: RenderMode;
   /** Whether the host can pop out (adds `agent-browser-popout` and `playwright-popout` to the offered render modes). */
   canPopOut: boolean;
@@ -13,23 +13,19 @@ interface StoryArgs {
   vpH: number;
   vpDpr: number;
   syncEngaged: boolean;
-  /** false ⇒ host can't drive the viewport (Tauri) ⇒ Apply disabled + note. */
+  /** false ⇒ host can't drive the viewport ⇒ a note replaces Resolution. */
   hostCapable: boolean;
+  /** The page's URL; a non-http(s) page refuses the iframe embed. */
+  url?: string;
 }
-
-const CHROME: ChromeSnapshot = {
-  url: 'http://localhost:5173/',
-  displayUrl: 'localhost:5173',
-  title: 'Vite + React',
-  key: null,
-};
 
 // A standalone controller backed by fixed snapshots — no registry, no live
 // updates. `snapshot()` and `chrome()` must return stable references for
-// useSyncExternalStore, so the screen snapshot is memoised per args and the
-// chrome one is a constant.
+// useSyncExternalStore, so both are memoised per args.
 function useMockController(args: StoryArgs): ScreenController {
   return useMemo<ScreenController>(() => {
+    const url = args.url ?? 'http://localhost:5173/';
+    const chrome: ChromeSnapshot = { url, displayUrl: url.replace(/^[a-z]+:\/\/+/, ''), title: 'Vite + React', key: null };
     const snapshot: ScreenSnapshot = {
       renderMode: args.renderMode,
       viewport: { w: args.vpW, h: args.vpH, dpr: args.vpDpr },
@@ -40,7 +36,7 @@ function useMockController(args: StoryArgs): ScreenController {
       subscribe: () => () => {},
       snapshot: () => snapshot,
       subscribeChrome: () => () => {},
-      chrome: () => CHROME,
+      chrome: () => chrome,
       tabs: null,
       urlEditor: null,
       chromeActions: {
@@ -58,7 +54,7 @@ function useMockController(args: StoryArgs): ScreenController {
         setRenderMode: (mode) => console.log('[story] setRenderMode', mode),
       },
     };
-  }, [args.renderMode, args.vpW, args.vpH, args.vpDpr, args.syncEngaged, args.hostCapable, args.canPopOut]);
+  }, [args.renderMode, args.vpW, args.vpH, args.vpDpr, args.syncEngaged, args.hostCapable, args.canPopOut, args.url]);
 }
 
 function AgentBrowserScreenModalStory(args: StoryArgs) {
@@ -94,7 +90,7 @@ const meta: Meta<typeof AgentBrowserScreenModalStory> = {
 export default meta;
 type Story = StoryObj<typeof AgentBrowserScreenModalStory>;
 
-// Synced + matching ⇒ pre-selects "Sync to pane".
+// Synced ⇒ marks Resize with pane.
 export const Synced: Story = {
   args: {
     vpW: 980, vpH: 560, vpDpr: 2,
@@ -103,8 +99,8 @@ export const Synced: Story = {
   },
 };
 
-// Scaled (an external `set viewport` took over) ⇒ pre-selects Custom, prefilled
-// with the live browser dims.
+// Scaled (an external `set viewport` took over) ⇒ no size marked; the size
+// fields hold the live browser dims.
 export const ScaledCustom: Story = {
   args: {
     vpW: 1280, vpH: 720, vpDpr: 1,
@@ -113,8 +109,8 @@ export const ScaledCustom: Story = {
   },
 };
 
-// Host can't drive the viewport (Tauri) ⇒ Apply is disabled and a note points
-// the user at `dor agent-browser set …`.
+// Host can't drive the viewport ⇒ a note points the user at
+// `dor agent-browser set …` instead of Resolution.
 export const HostIncapable: Story = {
   args: {
     vpW: 1280, vpH: 720, vpDpr: 1,
@@ -123,9 +119,8 @@ export const HostIncapable: Story = {
   },
 };
 
-// Pop-out render mode: same agent-browser as a native OS window. The Render
-// section pre-selects Pop-out and the Screen section greys out (the window owns
-// its own size).
+// Pop-out render mode: same agent-browser as a native OS window, marked
+// current; no Resolution (the window owns its own size).
 export const Popout: Story = {
   args: {
     renderMode: 'agent-browser-popout',
@@ -135,9 +130,8 @@ export const Popout: Story = {
   },
 };
 
-// Embed (iframe) render mode: the Render section pre-selects Embed and the
-// Screen (viewport) section greys out — the iframe renders at the pane size, so
-// there's nothing to set.
+// Embed (iframe) render mode, marked current; no Resolution (the iframe
+// renders at the pane size).
 export const EmbedRender: Story = {
   args: {
     renderMode: 'iframe',
@@ -147,11 +141,21 @@ export const EmbedRender: Story = {
   },
 };
 
-// Host can't pop out (e.g. the web host) ⇒ the Render section drops the Pop-out
-// row for both providers, leaving Screencast (with its provider switch) and Embed.
+// Host can't pop out (e.g. the web host) ⇒ no popout row for either provider;
+// the rest renumber by position.
 export const NoPopOut: Story = {
   args: {
     canPopOut: false,
+    vpW: 980, vpH: 560, vpDpr: 2,
+    syncEngaged: true,
+    hostCapable: true,
+  },
+};
+
+// A file page: the embed row keeps its number but is inert, saying why.
+export const EmbedRefused: Story = {
+  args: {
+    url: 'file:///tmp/report.html',
     vpW: 980, vpH: 560, vpDpr: 2,
     syncEngaged: true,
     hostCapable: true,
