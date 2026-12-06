@@ -770,7 +770,7 @@ export function ModalFrame({
 }: ModalFrameProps) {
   const surfaceRef = useRef<HTMLDivElement>(null);
   const startedOnBackdrop = useRef(false);
-  useModalFocusTrap(surfaceRef, { initialFocusRef, onEscape, disabled: useContext(ModalContainerContext) !== null });
+  useModalFocusTrap(surfaceRef, { initialFocusRef, onEscape, layer, disabled: useContext(ModalContainerContext) !== null });
 
   return (
     <ModalOverlay
@@ -843,23 +843,61 @@ const MODAL_FOCUSABLE_SELECTOR = [
   '[tabindex]',
 ].join(',');
 
-/** Mounted keyboard-taking modals, oldest first: only the last answers keys,
- *  so a modal opened over another (pairing over Settings) is the one Escape closes. */
-const modalStack: object[] = [];
+/** Mounted keyboard-taking modals, oldest first. Only the topmost answers keys
+ *  and takes the focus: the highest layer, the latest among equals, so the
+ *  modal drawn on top (pairing over Settings, Save changes? over a link
+ *  question) is the one Escape closes. */
+const modalStack: Array<{ z: number }> = [];
+
+function topModal(): { z: number } | undefined {
+  let top: { z: number } | undefined;
+  for (const entry of modalStack) if (!top || entry.z >= top.z) top = entry;
+  return top;
+}
+
+/** Codes of choice keys a modal consumed, until their release, which a choice
+ *  that closes its dialog would otherwise hand to the terminal that regains the
+ *  focus (win32-input-mode and kitty report releases to the program). */
+const heldChoiceKeys = new Set<string>();
+let releaseListener = false;
+
+/** Presses the choice of `modal` that an unmodified, unrepeated key names,
+ *  typed outside a text field, consuming the key and its release; false when
+ *  none does. A key held from before the dialog opened never presses one. */
+export function answerModalChoice(modal: HTMLElement, event: KeyboardEvent): boolean {
+  if (event.key.length !== 1 || event.repeat || event.ctrlKey || event.metaKey || event.altKey
+    || isComposingKey(event) || isEditableTarget(event.target)) return false;
+  const choice = Array.from(modal.querySelectorAll<HTMLButtonElement>('button[data-modal-key]'))
+    .find(button => button.dataset.modalKey === event.key);
+  if (!choice || document.querySelector('dialog[open]')) return false;
+  event.preventDefault();
+  event.stopPropagation();
+  heldChoiceKeys.add(event.code);
+  if (!releaseListener) {
+    releaseListener = true;
+    // Plain stopPropagation, as the Wall's own: other window listeners still see it.
+    window.addEventListener('keyup', (release) => { if (heldChoiceKeys.delete(release.code)) release.stopPropagation(); }, true);
+  }
+  choice.click();
+  return true;
+}
 
 function useModalFocusTrap<TModal extends HTMLElement, TInitial extends HTMLElement>(
   modalRef: RefObject<TModal | null>,
   {
     initialFocusRef,
     onEscape,
+    layer = 'pane',
     disabled = false,
   }: {
     initialFocusRef?: RefObject<TInitial | null>;
     onEscape?: () => void;
+    layer?: ModalLayer;
     disabled?: boolean;
   } = {},
 ): void {
-  const [entry] = useState(() => ({}));
+  const [entry] = useState(() => ({ z: MODAL_LAYERS[layer] }));
+  entry.z = MODAL_LAYERS[layer];
   useEffect(() => {
     if (disabled) return;
     modalStack.push(entry);
@@ -867,24 +905,14 @@ function useModalFocusTrap<TModal extends HTMLElement, TInitial extends HTMLElem
   }, [entry, disabled]);
 
   useEffect(() => {
-    if (!disabled) initialFocusRef?.current?.focus();
-  }, [initialFocusRef, disabled]);
+    if (!disabled && topModal() === entry) initialFocusRef?.current?.focus();
+  }, [initialFocusRef, entry, disabled]);
 
   useEffect(() => {
     if (disabled) return;
     const handleKeyDown = (event: KeyboardEvent) => {
       const modal = modalRef.current;
-      if (!modal || modalStack[modalStack.length - 1] !== entry || isComposingKey(event)) return;
-
-      if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey && !isEditableTarget(event.target)) {
-        const choice = Array.from(modal.querySelectorAll<HTMLButtonElement>('button[data-modal-key]'))
-          .find(button => button.dataset.modalKey === event.key);
-        if (!choice || document.querySelector('dialog[open]')) return;
-        event.preventDefault();
-        event.stopPropagation();
-        choice.click();
-        return;
-      }
+      if (!modal || topModal() !== entry || isComposingKey(event) || answerModalChoice(modal, event)) return;
 
       if (event.key !== 'Escape' && event.key !== 'Tab') return;
 

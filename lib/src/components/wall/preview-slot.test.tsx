@@ -1133,8 +1133,9 @@ describe('an OSC 367 open', () => {
 });
 
 describe('a terminal link', () => {
-  // The link's own dialog numbers its viewers; the script question has one Open file.
-  const openFileButton = () => document.querySelector<HTMLButtonElement>('[data-modal-key="1"]') ?? dialogButton('Open file');
+  // The first open choice: the link's first viewer, or the script question's Open file.
+  const openFileButton = () => [...document.body.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')]
+    .find(button => button.textContent?.replace(/\[[^\]]*\]/g, '').trim().startsWith('Open'))!;
 
   it('confirms a labelled link through the real Wall and pins its existing preview', async () => {
     await mountSlot();

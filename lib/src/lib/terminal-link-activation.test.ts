@@ -81,7 +81,7 @@ describe('activateTerminalLink', () => {
     click(1, URI, 'EADME.md');
     click(1, 'https://example.com/README.md', 'README.md');
     expect(requests).toEqual([]);
-    expect(getExternalLinkConfirmationSnapshot()).toMatchObject({ uri: 'https://example.com/README.md', displayText: 'README.md' });
+    expect(getExternalLinkConfirmationSnapshot()).toMatchObject({ uri: 'https://example.com/README.md', displayText: 'README.md', userGesture: true });
   });
 
   it('sends every link to the dialog on a host that cannot open files', () => {
@@ -91,10 +91,11 @@ describe('activateTerminalLink', () => {
     expect(getExternalLinkConfirmationSnapshot()).toMatchObject({ uri: URI, displayText: 'docs/README.md' });
   });
 
+  // The refusal can come long after the click, so the dialog takes the program-raised shape.
   it('falls back to the dialog when the open fails', () => {
     click(1);
     requests[0].respond({ ok: false, error: 'not a local file link' });
-    expect(getExternalLinkConfirmationSnapshot()).toMatchObject({ uri: URI, displayText: 'docs/README.md' });
+    expect(getExternalLinkConfirmationSnapshot()).toMatchObject({ uri: URI, displayText: 'docs/README.md', userGesture: false });
   });
 
   it('opens the dialog once for a double-click whose preview and pin both fail', () => {

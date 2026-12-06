@@ -20,6 +20,8 @@ vi.mock('./ExternalLinkModal', async (original) => {
 });
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+/** The dialog a click on a link raises at once, as `activateTerminalLink` does. */
+const clickLink = (uri: string, text = '', from?: { surfaceId: string; cwd?: string }) => requestExternalLinkConfirmation(uri, text, from, true);
 type Request = { method: string; params: Record<string, unknown>; surfaceId: string; respond: (result: DorControlResult) => void };
 let requests: Request[];
 const capture = (event: Event) => requests.push((event as CustomEvent<Request>).detail);
@@ -44,7 +46,7 @@ afterEach(() => {
 });
 
 it('offers no open action for deceptive text, focuses copy, and rejects even a stale confirmation callback', () => {
-  act(() => requestExternalLinkConfirmation('https://evil.example/', 'https://trusted.example/'));
+  act(() => clickLink('https://evil.example/', 'https://trusted.example/'));
   expect(hasOpenButton()).toBe(false);
   expect(label(document.activeElement)).toBe('Copy deceptive URL to clipboard');
   act(() => mocks.confirm());
@@ -52,14 +54,24 @@ it('offers no open action for deceptive text, focuses copy, and rejects even a s
 });
 
 it('opens an ordinary URL only after the user confirms', () => {
-  act(() => requestExternalLinkConfirmation('https://trusted.example/'));
+  act(() => clickLink('https://trusted.example/'));
   expect(mocks.open).not.toHaveBeenCalled();
   act(() => button('Open URL').click());
   expect(mocks.open).toHaveBeenCalledWith('https://trusted.example/');
 });
 
+// A host refusing the click's open raises it later, when the user may be typing elsewhere.
+it('starts on Cancel with no numbers when raised after the click rather than by it', () => {
+  act(() => requestExternalLinkConfirmation('https://trusted.example/'));
+  expect(label(document.activeElement)).toBe('Cancel');
+  expect(document.querySelector('[data-modal-key]')).toBeNull();
+  expect(document.querySelector('[role="dialog"] button.bg-header-active-bg')).toBeNull();
+  press('1');
+  expect(mocks.open).not.toHaveBeenCalled();
+});
+
 it('names the scheme of a link that opens another app, starts on Cancel, and opens only on an explicit confirm', () => {
-  act(() => requestExternalLinkConfirmation('vscode://file/repo/src/App.tsx:4', 'open in editor'));
+  act(() => clickLink('vscode://file/repo/src/App.tsx:4', 'open in editor'));
   const title = document.getElementById('external-link-modal-title')!;
   expect(title.textContent).toBe('This link opens another app: vscode: — open in editor');
   expect(document.body.textContent).toContain('registered for vscode: links');
@@ -68,7 +80,7 @@ it('names the scheme of a link that opens another app, starts on Cancel, and ope
   expect(document.querySelector('[role="dialog"] button.bg-header-active-bg')).toBeNull();
   act(() => (document.activeElement as HTMLButtonElement).click());
   expect(mocks.open).not.toHaveBeenCalled();
-  act(() => requestExternalLinkConfirmation('vscode://file/repo/src/App.tsx:4', 'open in editor'));
+  act(() => clickLink('vscode://file/repo/src/App.tsx:4', 'open in editor'));
   expect(label(document.querySelector('[data-modal-key="1"]'))).toBe('Open vscode://');
   press('1');
   expect(mocks.open).toHaveBeenCalledWith('vscode://file/repo/src/App.tsx:4');
@@ -76,17 +88,17 @@ it('names the scheme of a link that opens another app, starts on Cancel, and ope
 
 it('offers no open for another app\'s link on a host that cannot hand one over', () => {
   mocks.opensOtherApps = false;
-  act(() => requestExternalLinkConfirmation('vscode://file/repo/src/App.tsx:4', 'open in editor'));
+  act(() => clickLink('vscode://file/repo/src/App.tsx:4', 'open in editor'));
   expect(hasOpenButton()).toBe(false);
   expect(document.body.textContent).toContain('This app cannot hand vscode: links to another app.');
   act(() => mocks.confirm());
   expect(mocks.open).not.toHaveBeenCalled();
   act(() => clearExternalLinkConfirmation());
-  act(() => requestExternalLinkConfirmation('https://trusted.example/'));
+  act(() => clickLink('https://trusted.example/'));
   expect(hasOpenButton()).toBe(true);
   // `tel:` hands off to another app, but standalone's opener admits it.
   act(() => clearExternalLinkConfirmation());
-  act(() => requestExternalLinkConfirmation('tel:5551234'));
+  act(() => clickLink('tel:5551234'));
   expect(hasOpenButton()).toBe(true);
   act(() => mocks.confirm());
   expect(mocks.open).toHaveBeenCalledWith('tel:5551234');
@@ -94,7 +106,7 @@ it('offers no open for another app\'s link on a host that cannot hand one over',
 
 it('keeps the dialog open with the refusal its host\'s opener answers', async () => {
   mocks.open.mockResolvedValue('Scope not allowed');
-  act(() => requestExternalLinkConfirmation('https://trusted.example/'));
+  act(() => clickLink('https://trusted.example/'));
   await act(async () => button('Open URL').click());
   expect(alertText()).toBe('Scope not allowed');
   expect(getExternalLinkConfirmationSnapshot()).not.toBeNull();
@@ -102,31 +114,31 @@ it('keeps the dialog open with the refusal its host\'s opener answers', async ()
 
 it('shows an other-app link\'s own text only when it is a plain label, never the URL again', () => {
   const title = () => document.getElementById('external-link-modal-title')!.textContent;
-  act(() => requestExternalLinkConfirmation('vscode://file/repo/README.md', 'Open README'));
+  act(() => clickLink('vscode://file/repo/README.md', 'Open README'));
   expect(title()).toBe('This link opens another app: vscode: — Open README');
   act(() => clearExternalLinkConfirmation());
-  act(() => requestExternalLinkConfirmation('vscode://file/repo/README.md', 'vscode://file/repo/README.md'));
+  act(() => clickLink('vscode://file/repo/README.md', 'vscode://file/repo/README.md'));
   expect(title()).toBe('This link opens another app: vscode:');
 });
 
 it('shows the target as it opens, not as the program printed it', () => {
-  act(() => requestExternalLinkConfirmation('https://\u0430pple.com/login', 'Apple support'));
+  act(() => clickLink('https://\u0430pple.com/login', 'Apple support'));
   expect(document.body.textContent).toContain('https://xn--pple-43d.com/login');
   act(() => clearExternalLinkConfirmation());
-  act(() => requestExternalLinkConfirmation('https://evil.example\\@google.com/', 'Google'));
+  act(() => clickLink('https://evil.example\\@google.com/', 'Google'));
   expect(document.body.textContent).toContain('https://evil.example/@google.com/');
 });
 
 it('keeps the plain dialog for http, https, and mailto', () => {
   for (const uri of ['http://trusted.example/', 'https://trusted.example/', 'mailto:team@trusted.example']) {
-    act(() => requestExternalLinkConfirmation(uri));
+    act(() => clickLink(uri));
     expect(document.getElementById('external-link-modal-title')!.textContent).toBe('Confirm open');
     act(() => clearExternalLinkConfirmation());
   }
 });
 
 it('refuses a Windows handler that runs code from a link, with no open action even if confirmed', () => {
-  act(() => requestExternalLinkConfirmation('ms-msdt:x'));
+  act(() => clickLink('ms-msdt:x'));
   expect(hasOpenButton()).toBe(false);
   expect(document.body.textContent).toContain('ms-msdt: links can run code on this computer');
   act(() => mocks.confirm());
@@ -134,20 +146,20 @@ it('refuses a Windows handler that runs code from a link, with no open action ev
 });
 
 it('rejects confirmation of a blocked URI', () => {
-  act(() => requestExternalLinkConfirmation('javascript:alert(1)'));
+  act(() => clickLink('javascript:alert(1)'));
   act(() => mocks.confirm());
   expect(mocks.open).not.toHaveBeenCalled();
 });
 
 it('blocks a URL carrying a format character and shows its title and URL with every hidden character escaped', () => {
-  act(() => requestExternalLinkConfirmation('https://trusted.example/\u202ecod.exe', 'see \u200bthe report'));
+  act(() => clickLink('https://trusted.example/\u202ecod.exe', 'see \u200bthe report'));
   expect(hasOpenButton()).toBe(false);
   expect(document.body.textContent).toContain('https://trusted.example/\\u202ecod.exe');
   expect(document.body.textContent).not.toMatch(/[\u200b\u202e]/);
   act(() => mocks.confirm());
   expect(mocks.open).not.toHaveBeenCalled();
   act(() => clearExternalLinkConfirmation());
-  act(() => requestExternalLinkConfirmation('https://trusted.example/', 'see \u200bthe report'));
+  act(() => clickLink('https://trusted.example/', 'see \u200bthe report'));
   expect(document.body.textContent).toContain('see \\u200bthe report');
 });
 
@@ -165,22 +177,23 @@ const press = (key: string) => act(() => { document.activeElement!.dispatchEvent
 const alertText = () => document.body.querySelector('[role="alert"]')?.textContent;
 const answer = async (request: Request, result: DorControlResult) => { await act(async () => request.respond(result)); };
 const requestFile = async (lookup: DorControlResult = { ok: true, result: viewers }) => {
-  act(() => requestExternalLinkConfirmation(fileUri, '[Image #2]', source));
+  act(() => clickLink(fileUri, '[Image #2]', source));
   await answer(requests[0], lookup);
 };
 
 it('loads the picker candidates without opening, then opens the default in the originating Session', async () => {
-  act(() => requestExternalLinkConfirmation(fileUri, '[Image #2]', source));
+  act(() => clickLink(fileUri, '[Image #2]', source));
   // Still looking: no number answers, and Enter is Cancel's.
   expect(document.querySelector('[data-modal-key]')).toBeNull();
   press('1');
   expect(requests).toHaveLength(1);
   expect(label(document.activeElement)).toBe('Cancel');
   await answer(requests[0], { ok: true, result: viewers });
-  expect(document.activeElement).toBe(document.querySelector('[data-modal-key="1"]'));
+  // Enter stays Cancel's as the list arrives; the numbers now answer.
+  expect(label(document.activeElement)).toBe('Cancel');
   expect(requests).toEqual([expect.objectContaining({ surfaceId: 'pane-a', method: 'tool.openHandlers', params: { target: fileUri, cwd: '/work' } })]);
   expect(document.body.textContent).toContain('Rendered document');
-  act(() => (document.activeElement as HTMLButtonElement).click());
+  press('1');
   expect(requests[1]).toMatchObject({ surfaceId: 'pane-a', method: 'surface.tool', terminalLink: true, params: { file: fileUri, surface: 'pane-a', cwd: '/work' } });
   expect(requests[1].params).not.toHaveProperty('tool');
   expect(mocks.open).not.toHaveBeenCalled();
@@ -217,7 +230,7 @@ it('ignores an old launch result and old callback after a new link replaces the 
   await requestFile();
   const oldConfirm = mocks.confirm;
   press('1');
-  act(() => requestExternalLinkConfirmation('https://example.com/'));
+  act(() => clickLink('https://example.com/'));
   await act(async () => { oldConfirm(); requests[1].respond({ ok: true }); });
   expect(getExternalLinkConfirmationSnapshot()?.uri).toBe('https://example.com/');
   expect(requests).toHaveLength(2);
@@ -225,7 +238,7 @@ it('ignores an old launch result and old callback after a new link replaces the 
 });
 
 it('ignores a late viewer lookup after cancellation', async () => {
-  act(() => requestExternalLinkConfirmation(fileUri, '[Image #2]', source));
+  act(() => clickLink(fileUri, '[Image #2]', source));
   act(() => button('Cancel').click());
   await answer(requests[0], { ok: false, error: 'late error' });
   expect(getExternalLinkConfirmationSnapshot()).toBeNull();
@@ -234,14 +247,14 @@ it('ignores a late viewer lookup after cancellation', async () => {
 });
 
 it('does not inspect or open files hidden behind deceptive link text', () => {
-  act(() => requestExternalLinkConfirmation(fileUri, 'https://trusted.example/', source));
+  act(() => clickLink(fileUri, 'https://trusted.example/', source));
   act(() => mocks.confirm());
   expect(mocks.open).not.toHaveBeenCalled();
   expect(requests).toHaveLength(0);
 });
 
 it('explains a file link with no originating terminal instead of passing it to the OS', () => {
-  act(() => requestExternalLinkConfirmation(fileUri));
+  act(() => clickLink(fileUri));
   act(() => button('Open file').click());
   expect(alertText()).toContain('originating terminal');
   expect(mocks.open).not.toHaveBeenCalled();
@@ -252,7 +265,7 @@ describe('a terminal\'s web link on a host with pane webviews', () => {
   beforeEach(() => { mocks.paneWebview = {}; });
 
   it('opens in a webview pane beside its terminal by default', async () => {
-    act(() => requestExternalLinkConfirmation('https://trusted.example/', '', source));
+    act(() => clickLink('https://trusted.example/', '', source));
     expect(requests).toHaveLength(0);
     // Enter presses the focused default.
     expect(document.activeElement).toBe(document.querySelector('[data-modal-key="1"]'));
@@ -267,19 +280,19 @@ describe('a terminal\'s web link on a host with pane webviews', () => {
   });
 
   it('opens in the system browser when chosen, or with no terminal to open beside', () => {
-    act(() => requestExternalLinkConfirmation('https://trusted.example/', '', source));
+    act(() => clickLink('https://trusted.example/', '', source));
     press('2');
     expect(mocks.open).toHaveBeenCalledWith('https://trusted.example/');
     expect(requests).toHaveLength(0);
     act(() => clearExternalLinkConfirmation());
-    act(() => requestExternalLinkConfirmation('https://trusted.example/'));
+    act(() => clickLink('https://trusted.example/'));
     expect(document.body.querySelector('[data-modal-key="2"]')).toBeNull();
     act(() => button('Open URL').click());
     expect(mocks.open).toHaveBeenCalledTimes(2);
   });
 
   it('keeps mailto in the system opener', () => {
-    act(() => requestExternalLinkConfirmation('mailto:me@example.com', '', source));
+    act(() => clickLink('mailto:me@example.com', '', source));
     expect(document.body.querySelector('[data-modal-key="2"]')).toBeNull();
     act(() => button('Open email').click());
     expect(mocks.open).toHaveBeenCalledWith('mailto:me@example.com');
@@ -314,7 +327,7 @@ describe('a document link\'s confirmation', () => {
     expect(await cancelled).toBe(false);
 
     const replaced = ask();
-    act(() => requestExternalLinkConfirmation('https://example.com/'));
+    act(() => clickLink('https://example.com/'));
     expect(await replaced).toBe(false);
     act(() => clearExternalLinkConfirmation());
 

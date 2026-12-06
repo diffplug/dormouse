@@ -116,8 +116,7 @@ function PendingLinkDialog({ request }: { request: PendingExternalLink }) {
       onCancel={clearExternalLinkConfirmation}
       onConfirm={confirm}
       handlers={handlers}
-      // Raised only by a click on the link itself (`activateTerminalLink`).
-      userGesture
+      userGesture={request.userGesture === true}
       busy={busy}
       error={error}
     />

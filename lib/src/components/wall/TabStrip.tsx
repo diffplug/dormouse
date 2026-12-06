@@ -1,11 +1,12 @@
 /** The tab strip every tabbed browser renderer draws under its header
  *  (docs/specs/dor-browser.md → "Tabs"). */
-import { type ReactNode, type SyntheticEvent, useCallback, useEffect, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { clsx } from 'clsx';
 import { PlusIcon } from '@phosphor-icons/react';
 import { renderModeHasTabs } from 'dor-lib-common/browser-providers';
 import type { AgentBrowserTab } from '../../lib/agent-browser-tab';
-import { ModalChoiceButton, ModalFrame } from '../design';
+import { useOccludePaneWebviews } from '../../lib/pane-webview-occlusion';
+import { answerModalChoice, ModalChoiceButton, modalOverlay, ModalSurface } from '../design';
 import { createWorkspaceStripDrag } from '../workspace-strip-drag';
 import { getAgentBrowserScreenController, type RenderMode } from './agent-browser-screen';
 import { closeTab, runTabCommand } from './browser-tabs';
@@ -124,31 +125,44 @@ export function useTabSwapGate(count: number): { gate(mode: RenderMode, swap: ()
 }
 
 /** The confirm, over the pane, before a swap to a renderer that keeps only
- *  the active tab closes the `others`. */
+ *  the active tab closes the `others`. Drawn inside the pane, not as a
+ *  window-wide modal: it answers only keys typed into it, so other panes keep
+ *  theirs, and it hides and goes inert with its Workspace. It takes the focus as
+ *  it appears, and holds the dialog lease only while it has the focus, so a
+ *  command-mode key typed here is its own. */
 function TabSwapConfirm({ others, onContinue, onCancel }: {
   others: number;
   onContinue(): void;
   onCancel(): void;
 }) {
-  useDialogKeyboardOwner(true);
-  const [pane, setPane] = useState<HTMLDivElement | null>(null);
+  useOccludePaneWebviews(true);
+  const [focused, setFocused] = useState(true);
+  useDialogKeyboardOwner(focused);
   const continueRef = useRef<HTMLButtonElement>(null);
-  const stop = (e: SyntheticEvent) => e.stopPropagation();
+  useEffect(() => { continueRef.current?.focus(); }, []);
   return (
-    // The pane's box for the frame. React bubbles the frame's presses and keys
-    // through the portal to here, short of the pane, which would forward them.
-    <div ref={setPane} className="pointer-events-none absolute inset-0" onMouseDown={stop} onKeyDown={stop} onKeyUp={stop}>
-      {pane && (
-        <ModalFrame titleId="tab-swap-title" targetElement={pane} initialFocusRef={continueRef} onEscape={onCancel} padding="spacious" align="center">
-          <p id="tab-swap-title" className="max-w-sm text-sm text-foreground">This view shows one page, so only the active tab is kept.</p>
-          <div className="mt-3 flex flex-wrap justify-center gap-2 text-xs">
-            <ModalChoiceButton ref={continueRef} choiceKey="1" tone="primary" onClick={onContinue}>
-              Continue and close {others} other tab{others === 1 ? '' : 's'}
-            </ModalChoiceButton>
-            <ModalChoiceButton choiceKey="Esc" onClick={onCancel}>Cancel</ModalChoiceButton>
-          </div>
-        </ModalFrame>
-      )}
+    // Stops the pane, which would forward presses and keys, from seeing them.
+    <div
+      className={clsx(modalOverlay({ scope: 'target' }), 'absolute inset-0 z-10')}
+      onMouseDown={(e) => e.stopPropagation()}
+      onFocus={() => setFocused(true)}
+      onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setFocused(false); }}
+      onKeyDown={(e) => {
+        e.stopPropagation();
+        if (e.key === 'Escape') onCancel();
+        else answerModalChoice(e.currentTarget, e.nativeEvent);
+      }}
+      onKeyUp={(e) => e.stopPropagation()}
+    >
+      <ModalSurface role="dialog" aria-labelledby="tab-swap-title" padding="spacious" align="center">
+        <p id="tab-swap-title" className="max-w-sm text-sm text-foreground">This view shows one page, so only the active tab is kept.</p>
+        <div className="mt-3 flex flex-wrap justify-center gap-2 text-xs">
+          <ModalChoiceButton ref={continueRef} choiceKey="1" tone="primary" onClick={onContinue}>
+            Continue and close {others} other tab{others === 1 ? '' : 's'}
+          </ModalChoiceButton>
+          <ModalChoiceButton choiceKey="Esc" onClick={onCancel}>Cancel</ModalChoiceButton>
+        </div>
+      </ModalSurface>
     </div>
   );
 }
