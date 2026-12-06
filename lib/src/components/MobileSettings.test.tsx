@@ -28,7 +28,12 @@ function pickTheme(container: HTMLElement, label: string) {
   act(() => container.querySelector<HTMLButtonElement>(`[role="menu"] button[title="${label}"]`)!.click());
 }
 
-const checkedTheme = (container: HTMLElement) => container.querySelector('[aria-checked="true"]')?.getAttribute('title');
+/** The theme marked on, which its row's ring shows. */
+const checkedTheme = (container: HTMLElement) => {
+  const checked = container.querySelector('[aria-checked="true"]')!;
+  expect(checked.parentElement!.style.boxShadow).toContain('2px');
+  return checked.getAttribute('title');
+};
 
 function FontSizeHost({ persist }: { persist: boolean }) {
   useMobileFontSize(persist);

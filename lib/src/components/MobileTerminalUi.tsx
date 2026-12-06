@@ -45,6 +45,8 @@ import { TouchUiContext } from './touch-ui-context';
 import type { BrowserDisplayMode } from './wall/agent-browser-screen';
 import { BrowserDisplayIcon } from './wall/BrowserDisplayIcon';
 import { ClipboardFailureGlobal } from './ClipboardFailureDialog';
+import { keyHint } from './MobileCloseDialog';
+import { IS_MAC } from '../lib/platform';
 import { chromeButton, MOBILE_BAR_HEIGHT_CLASS, modalActionButton, TODO_PILL_TRACKING_CLASS } from './design';
 import { AlertRingInset, alertRingRow, useAlertRingBurst } from './alert-ring';
 import type { AlertEpisode } from '../lib/alert-episode';
@@ -393,6 +395,8 @@ function SessionsScreen({
   );
 }
 
+const SEND_CHORD_LABEL = IS_MAC ? 'Cmd+Enter' : 'Ctrl+Enter';
+
 /** The Type box, over the top of the terminal. It owns its text, so a
  *  keystroke re-renders only the box; `keptDraft` carries a non-password draft
  *  across a close, so Cancel then Type brings it back. */
@@ -484,7 +488,7 @@ function Composer({
             onClick={onCancel}
             className={modalActionButton({ tone: 'secondary', class: 'px-3 hover:bg-app-bg' })}
           >
-            Cancel
+            {keyHint('Esc')}Cancel
           </button>
           <button
             type="button"
@@ -492,7 +496,7 @@ function Composer({
             onClick={send}
             className={modalActionButton({ tone: 'primary', class: 'px-3' })}
           >
-            Send
+            {keyHint(SEND_CHORD_LABEL)}Send
           </button>
         </div>
       </div>

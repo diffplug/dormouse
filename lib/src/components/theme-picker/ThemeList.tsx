@@ -58,7 +58,8 @@ export function ThemeList({
               <div
                 key={theme.id}
                 className="flex items-center overflow-hidden rounded"
-                style={preview.style}
+                // The active theme's row is ringed in its own foreground.
+                style={theme.id === activeId ? { ...preview.style, boxShadow: 'inset 0 0 0 2px currentColor' } : preview.style}
               >
                 <button
                   type="button"

@@ -60,7 +60,7 @@ export function MobileCloseDialog({ state }: { state: MobileCloseDialogState }) 
 
 /** The key a hardware keyboard answers with, before its choice's name; touch
  *  never shows it, as with the Sessions rows' digits. */
-const hint = (key: string) => <span aria-hidden="true" className="opacity-70 pointer-coarse:hidden">[{key}] </span>;
+export const keyHint = (key: string) => <span aria-hidden="true" className="opacity-70 pointer-coarse:hidden">[{key}] </span>;
 
 function DialogBody({ state, firstButton }: { state: MobileCloseDialogState; firstButton: React.RefObject<HTMLButtonElement | null> }) {
   switch (state.kind) {
@@ -78,7 +78,7 @@ function DialogBody({ state, firstButton }: { state: MobileCloseDialogState; fir
             {state.char}
           </button>
           <div className="text-xs text-muted">Tap<span className="pointer-coarse:hidden"> or type</span> {state.char} to confirm</div>
-          <button ref={firstButton} type="button" onClick={state.onCancel} className={modalActionButton({ class: 'min-h-10 w-full' })}>{hint('Esc')}Cancel</button>
+          <button ref={firstButton} type="button" onClick={state.onCancel} className={modalActionButton({ class: 'min-h-10 w-full' })}>{keyHint('Esc')}Cancel</button>
         </div>
       );
     case 'unsaved':
@@ -88,9 +88,9 @@ function DialogBody({ state, firstButton }: { state: MobileCloseDialogState; fir
             {state.labels.map((label) => <li key={label}>{label}</li>)}
           </ul>
           <div className="mt-3 grid gap-2">
-            <button ref={firstButton} type="button" onClick={state.onSave} className={modalActionButton({ tone: 'primary', class: 'min-h-10' })}>{hint('1')}Save</button>
-            <button type="button" onClick={state.onDiscard} className={modalActionButton({ class: 'min-h-10' })}>{hint('2')}Discard</button>
-            <button type="button" onClick={state.onCancel} className={modalActionButton({ class: 'min-h-10' })}>{hint('Esc')}Cancel</button>
+            <button ref={firstButton} type="button" onClick={state.onSave} className={modalActionButton({ tone: 'primary', class: 'min-h-10' })}>{keyHint('1')}Save</button>
+            <button type="button" onClick={state.onDiscard} className={modalActionButton({ class: 'min-h-10' })}>{keyHint('2')}Discard</button>
+            <button type="button" onClick={state.onCancel} className={modalActionButton({ class: 'min-h-10' })}>{keyHint('Esc')}Cancel</button>
           </div>
         </>
       );
@@ -98,7 +98,7 @@ function DialogBody({ state, firstButton }: { state: MobileCloseDialogState; fir
       return (
         <>
           <p className="mt-2 break-words text-xs text-muted">{state.message}</p>
-          <button ref={firstButton} type="button" onClick={state.onDismiss} className={modalActionButton({ class: 'mt-3 min-h-10 w-full' })}>OK</button>
+          <button ref={firstButton} type="button" onClick={state.onDismiss} className={modalActionButton({ class: 'mt-3 min-h-10 w-full' })}>{keyHint('Esc')}OK</button>
         </>
       );
   }

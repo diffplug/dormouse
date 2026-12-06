@@ -106,8 +106,9 @@ function renderUi(props: Partial<MobileTerminalUiProps> = {}) {
     </StrictMode>,
   ));
   renderWith(props);
+  // A name less the hint of the key that presses it.
   const button = (name: string) => [...container.querySelectorAll('button')]
-    .find((b) => (b.getAttribute('aria-label') ?? b.textContent) === name) ?? null;
+    .find((b) => (b.getAttribute('aria-label') ?? b.textContent)?.replace(/^\[[^\]]+\] /, '') === name) ?? null;
   return {
     container,
     terminal: container.querySelector<HTMLDivElement>('[data-testid="terminal"]')!,
