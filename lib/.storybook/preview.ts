@@ -86,8 +86,11 @@ const fakePlatform = initPlatform('fake');
 /** Defined only by `lib/vitest.argos.config.ts`; absent in the real Storybook. */
 declare const __ARGOS_SNAPSHOT__: true | undefined;
 
-/** An Argos visual-snapshot run, which must render deterministically. */
-const visualSnapshot = typeof __ARGOS_SNAPSHOT__ !== 'undefined';
+/** An Argos visual-snapshot run, or a Selfie render of the built Storybook,
+ *  which sets `__SELFIE_RENDER__` before any story code loads. Either must
+ *  render deterministically. */
+const visualSnapshot = typeof __ARGOS_SNAPSHOT__ !== 'undefined'
+  || (globalThis as { __SELFIE_RENDER__?: boolean }).__SELFIE_RENDER__ === true;
 
 // Pin animations at T=0 for deterministic snapshots.
 if (visualSnapshot) {
