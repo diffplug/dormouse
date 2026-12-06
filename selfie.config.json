@@ -1,0 +1,4 @@
+{
+  "storybookDir": "lib/storybook-static",
+  "buildCommand": "pnpm --filter dormouse-lib build-storybook"
+}
