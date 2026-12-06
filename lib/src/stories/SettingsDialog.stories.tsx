@@ -362,6 +362,15 @@ export const ShellMenuOpen: Story = {
   play: openPickerMenu(/^Shell:/),
 };
 
+/** The terminal font menu: every font numbered while among the first nine, and
+ *  Other… on 0 however many fonts there are. */
+export const FontMenuOpen: Story = {
+  parameters: {
+    primedAlertSettings: {},
+  },
+  play: openPickerMenu(/^Terminal font:/),
+};
+
 /**
  * The VS Code host again: its native `dormouse.selectShell` QuickPick owns the
  * shell, so the row is absent despite shells being seeded (`hostOwnsShells`).
@@ -445,7 +454,7 @@ export const Notifications: Story = {
     await selectTopic('Notifications')({ canvasElement });
     const body = dialog(canvasElement);
     await expect(body.queryByText(/This workspace:/)).not.toBeInTheDocument();
-    await expect(body.queryByRole('combobox', { name: /for this workspace/ })).not.toBeInTheDocument();
+    await expect(body.queryByRole('radiogroup', { name: /for this workspace/ })).not.toBeInTheDocument();
   },
 };
 
@@ -666,9 +675,10 @@ export const CommandModeCustom: Story = {
   },
   play: async ({ canvasElement }) => {
     const body = dialog(canvasElement);
-    const first = body.getByRole('combobox', { name: 'First key' }) as HTMLSelectElement;
-    await expect(first).toBeEnabled();
-    await expect(first.value).toBe('ControlLeft');
-    await expect([...first.options].filter((option) => option.disabled).map((option) => option.value)).toEqual(['ControlRight']);
+    const first = body.getByRole('button', { name: /^First key:/ });
+    await expect(first).toHaveAccessibleName('First key: Left Ctrl');
+    await userEvent.click(first);
+    // The other key's row stays, numbered and disabled.
+    await expect(await body.findByRole('menuitemradio', { name: /^Right Ctrl/ })).toHaveAttribute('aria-disabled', 'true');
   },
 };

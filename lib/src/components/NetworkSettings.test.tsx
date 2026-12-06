@@ -364,9 +364,9 @@ describe('Settings → Network', () => {
     await render();
     const radios = [...container.querySelectorAll('[role="radio"]')].map((radio) => radio.textContent);
     expect(radios).toEqual([
-      'NowhereDormouse opens no connections on its own, and phones can’t reach it.',
-      'Local networks onlyPhones reach your terminals only over networks you choose. Phone and spoken alerts send a pane’s name from any network.',
-      'AnywherePhones reach your terminals from any network, directly when they can, otherwise relayed through Hosted.',
+      'NowhereDormouse opens no connections on its own, and phones can’t reach it.[1]',
+      'Local networks onlyPhones reach your terminals only over networks you choose. Phone and spoken alerts send a pane’s name from any network.[2]',
+      'AnywherePhones reach your terminals from any network, directly when they can, otherwise relayed through Hosted.[3]',
     ]);
   });
 
@@ -393,11 +393,19 @@ describe('Settings → Network', () => {
   });
 
   // An interface's name cannot tell a VPN from a LAN, so no switch turns on by itself.
-  it('chooses Local networks from the Phones hint, allowing no network until one is switched on', async () => {
+  it('chooses a level by its number, never by passing it with the arrows, allowing no network until one is switched on', async () => {
     link({ status: UNENROLLED_STATUS, network: networkPolicyResult(nothingPolicy(), 'hosted', INTERFACES) });
     await render();
-    expect(text()).toContain('Choose Local networks only or Anywhere to connect a phone.');
-    await act(async () => button('Local networks only').click());
+    expect(text()).toContain('Choose a level other than Nowhere above to connect a phone.');
+    const key = async (target: Element, init: KeyboardEventInit) => {
+      await act(async () => { target.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init })); });
+    };
+    radio('Nowhere').focus();
+    await key(radio('Nowhere'), { key: 'ArrowDown' });
+    await key(document.activeElement!, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(radio('Anywhere'));
+    expect(command).not.toHaveBeenCalledWith('setNetworkPolicy', expect.anything());
+    await key(document.activeElement!, { key: '2' });
     expect(command).toHaveBeenCalledWith('setNetworkPolicy', {
       policy: { level: 'local', allowed: [], autoUpdate: false },
     });

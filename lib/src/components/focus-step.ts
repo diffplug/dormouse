@@ -14,3 +14,15 @@ export function stepFocus(items: HTMLElement[], delta: number): void {
     : (currentIndex + delta + items.length) % items.length;
   items[nextIndex]?.focus();
 }
+
+/**
+ * A bare digit clicks the row among `rows` whose `aria-keyshortcuts` names it;
+ * a row that is `aria-disabled` ignores its own click. Returns whether the key
+ * was a bare digit, which the caller consumes either way. Shared by every numbered
+ * menu (`useAnchoredMenu`) and choice row (`ChoiceRow`).
+ */
+export function pickByDigit(event: { key: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean }, rows: HTMLElement[]): boolean {
+  if (!/^[0-9]$/.test(event.key) || event.metaKey || event.ctrlKey || event.altKey) return false;
+  rows.find((row) => row.getAttribute('aria-keyshortcuts') === event.key)?.click();
+  return true;
+}

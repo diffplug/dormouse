@@ -120,7 +120,7 @@ Source of truth: `lib/src/components/Baseboard.tsx`.
 - **Must reveal a Workspace in command mode before a user close or its confirmation.** Successful user closure selects the next Workspace tab in command mode (previous at the end). Command closures stay focus-neutral.
 - **Must order the strip unpinned tabs, `+` (then any host control), empty space, then the pinned group flush against the strip's right end, the store's list partitioned to match**: a new Workspace ends the unpinned group; pinning moves a tab to the pinned group's left edge, unpinning to just left of `+`. **A reorder (drag, `dor workspace move --index`, an arrival's slot) must clamp within its group. Never scroll the pinned group out of view**; the empty space between belongs to the host, never to the strip's drag or drop targets. A pin survives restore, Transfer, tear-out, and window Reopen (`docs/specs/transport.md` → Persisted session types).
 - **Never close a pinned Workspace alone**: it shows no `×`, middle-click and `x` / `k` do nothing, and the close verb refuses it, Labs pending kill included (`dor`: `docs/specs/dor-cli.md` → dor workspace). Its Window's close still closes it.
-- **Must open the tab menu on right-click, or `Shift+F10` / `ContextMenu` on a focused tab**: Rename, Use automatic name (user-set names), Pin right / Unpin, Copy id, Move to new window (hosts that tear out, with the tear-out's consents, never for a window's only Workspace), Close. **It holds the chrome keyboard lease and never opens over a rename or pending confirmation, or for a closing or transferring Workspace; any of those starting dismisses it. A right press or Control-click must never start a reorder.**
+- **Must open the tab menu on right-click, `Shift+F10` / `ContextMenu` on a focused tab, or command-mode `?` on a highlighted one** ([Menus](#menus)): Rename, Use automatic name, Pin right / Unpin, Copy id, Move to new window (hosts that tear out, with the tear-out's consents), Close. **Never drop a row that does not apply** (an automatic name's Use automatic name, a sole Workspace's Move to new window): it stays disabled with its reason, so no number shifts. **It holds the chrome keyboard lease and never opens over a rename or pending confirmation, or for a closing or transferring Workspace; any of those starting dismisses it. A right press or Control-click must never start a reorder.**
 
 Source of truth: `WorkspaceStrip` in `lib/src/components/WorkspaceStrip.tsx`; `setWorkspacePinned` in `lib/src/lib/workspace-store.ts`; `nextTodoMember` in `lib/src/lib/workspace-union.ts`.
 
@@ -363,6 +363,14 @@ The editor confirms on `Enter` or blur and cancels on `Escape`; whichever lands 
 Submitted values are rejected when empty or when they fail the `setTerminalUserTitle` validation that also guards title seeding (`docs/specs/terminal-state.md` → Supported OSC Inputs); `<unnamed>` is allowed as a user pin. On rejection the input still closes and a transient warning names the offending value.
 
 Source of truth: `usePaneRename` in `lib/src/components/wall/use-pane-rename.tsx`.
+
+## Menus
+
+**Must number an anchored menu's rows `1`–`9` by position, disabled rows included, and act on a bare digit at once, however the menu opened.** Rows past nine have none; a row may answer a fixed key instead (Other… on `0`). Arrows, `Home`, and `End` move; `Enter` takes the focused row; `Escape` or `Tab` closes, returning focus to the trigger. Focus enters on the chosen row, else the first. A choice shown whole (a Workspace alert sink, the network level) answers the same digits, its arrows only moving focus.
+
+**Inside a dialog, `Escape` must close an open menu or inline confirm before the dialog.** An inline confirm focuses its safe choice; cancelling refocuses the button that asked.
+
+Source of truth: `useAnchoredMenu` in `lib/src/components/use-anchored-menu.ts`; `useEscapeLayer` in `lib/src/components/escape-layers.ts`.
 
 ## Session lifecycle and terminal registry
 

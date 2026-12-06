@@ -3,6 +3,8 @@ import { clsx } from 'clsx';
 import { SwitchRow } from './AlarmSettingsControls';
 import {
   INLINE_ACTION_CLASS,
+  menuRowKey,
+  MenuRowKey,
   OnOffSwitch,
   SETTINGS_SECTION,
   SUBTLE_ACTION_COLOR_CLASS,
@@ -11,6 +13,7 @@ import {
   UNDER_SWITCH_INDENT,
   modalActionButton,
 } from './design';
+import { pickByDigit, stepFocus } from './focus-step';
 import { useManagedVoiceConfigured } from './ManagedVoiceSection';
 import { hostOf, pathRefusalSentence, useBusyAction } from './remote-control-shared';
 import { HeldEnrollment, RemoteControlSection } from './RemoteControlSection';
@@ -308,14 +311,15 @@ function LevelPicker({ choices, level, onLevel }: {
   onLevel: (level: NetworkLevel) => void;
 }) {
   const group = useRef<HTMLDivElement>(null);
-  const move = (event: KeyboardEvent, position: number) => {
+  // Arrows only move focus, so passing a level on the way never writes it;
+  // Enter, Space, or a level's number commits.
+  const move = (event: KeyboardEvent) => {
+    const radios = [...(group.current?.children ?? [])] as HTMLElement[];
     const step = event.key === 'ArrowDown' || event.key === 'ArrowRight' ? 1
       : event.key === 'ArrowUp' || event.key === 'ArrowLeft' ? -1 : 0;
-    if (!step) return;
+    if (step) stepFocus(radios, step);
+    else if (!pickByDigit(event, radios)) return;
     event.preventDefault();
-    const next = (position + step + choices.length) % choices.length;
-    onLevel(choices[next].level);
-    (group.current?.children[next] as HTMLElement | undefined)?.focus();
   };
   return (
     <div>
@@ -332,8 +336,9 @@ function LevelPicker({ choices, level, onLevel }: {
               aria-labelledby={`network-level-${choice.level}`}
               aria-describedby={`network-level-${choice.level}-detail`}
               tabIndex={selected ? 0 : -1}
+              aria-keyshortcuts={menuRowKey(position)}
               onClick={() => onLevel(choice.level)}
-              onKeyDown={(event) => move(event, position)}
+              onKeyDown={move}
               className="flex items-start gap-2 rounded px-1 py-1 text-left hover:bg-current/10 focus-visible:outline focus-visible:outline-focus-ring"
             >
               <span
@@ -356,6 +361,7 @@ function LevelPicker({ choices, level, onLevel }: {
                   {choice.detail}
                 </span>
               </span>
+              <MenuRowKey k={menuRowKey(position)} className="text-sm" />
             </button>
           );
         })}
@@ -530,42 +536,24 @@ function NetworkRow({ control, name, prefixes }: { control: ReactNode; name: str
 
 /**
  * The ways a phone reaches this computer: under any level but Nothing, the
- * Remote control choices; under Nothing, the levels that allow one, each a
- * shortcut to itself, and Disconnect for an enrollment held meanwhile.
+ * Remote control choices; under Nothing, a pointer to the level picker, and
+ * Disconnect for an enrollment held meanwhile.
  */
 export function NetworkPhones() {
   const view = useNetworkView();
-  const { error, save } = useSave();
   if (view.kind !== 'ready') return null;
   const { network, status } = view;
-  const choices = choicesFor(network, status).filter((choice) => choice.level !== 'nothing');
   return (
     <section className={SETTINGS_SECTION} aria-labelledby="network-phones-label">
       <div id="network-phones-label" className={LABEL}>Phones</div>
       {network.policy.level === 'nothing' ? (
         <>
-          <div className={HINT}>
-            Choose{' '}
-            {choices.map((choice, position) => (
-              <span key={choice.level}>
-                {position > 0 ? (position === choices.length - 1 ? ' or ' : ', ') : null}
-                <button
-                  type="button"
-                  className={INLINE_ACTION_CLASS}
-                  onClick={() => void save(chooseLevel(choice.level))}
-                >
-                  {choice.title}
-                </button>
-              </span>
-            ))}
-            {' '}to connect a phone.
-          </div>
+          <div className={HINT}>Choose a level other than Nowhere above to connect a phone.</div>
           {status.enrolled ? <HeldEnrollment relayOrigin={status.relayOrigin} /> : null}
         </>
       ) : (
         <RemoteControlSection />
       )}
-      {error ? <div className={ERROR}>{error}</div> : null}
     </section>
   );
 }

@@ -261,9 +261,9 @@ export const PinnedOverflow: Story = {
   },
 };
 
-/** Right-click (or Shift+F10 on a focused tab) opens the tab's menu under it,
- *  left edges aligned. A user-set name offers Use automatic name; a host with
- *  windows offers Move to new window. */
+/** Right-click (or Shift+F10 on a focused tab, or `?` on a highlighted one)
+ *  opens the tab's menu under it, left edges aligned, every row numbered. A row
+ *  that does not apply keeps its place and number, disabled. */
 export const TabMenu: Story = {
   args: { tearsOut: true },
   parameters: { primedWorkspaces: primed(['Workspace 1', 'Deploys', 'Notes'], 1, undefined, [2]) },

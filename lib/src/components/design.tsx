@@ -10,6 +10,7 @@ import type { CopyOutcome } from '../lib/mouse-selection';
 import { rectsEqual } from '../lib/rect-tween';
 import { OVERLAY_VIEWPORT_MARGIN_PX } from '../lib/ui-geometry';
 import { useOccludePaneWebviews } from '../lib/pane-webview-occlusion';
+import { pickByDigit } from './focus-step';
 
 // App-wide type scale, color strategy, and chrome conventions: see
 // docs/specs/theme.md and AGENTS.md.
@@ -262,9 +263,66 @@ export const popupButton = tv({
 });
 
 /** One row of a popup menu inside a `PopupButtonRow` (the shell picker, the
- *  Workspace tab menu). Keyboard focus takes the hover wash, so arrow keys show
- *  where they are; a disabled row stays focusable and reads as unavailable. */
-export const POPUP_MENU_ITEM_CLASS = 'flex w-full items-center gap-2 whitespace-nowrap px-3 py-1.5 text-left text-sm text-foreground transition-colors not-aria-disabled:hover:bg-foreground/10 focus-visible:bg-foreground/10 focus-visible:outline-none aria-disabled:cursor-not-allowed aria-disabled:text-muted';
+ *  Workspace tab menu). Any focus takes the hover wash: only the menu focuses a
+ *  row, and a mouse-opened menu must still show where Enter lands. A disabled
+ *  row stays focusable and reads as unavailable. */
+export const POPUP_MENU_ITEM_CLASS = 'flex w-full items-center gap-2 whitespace-nowrap px-3 py-1.5 text-left text-sm text-foreground transition-colors not-aria-disabled:hover:bg-foreground/10 focus:bg-foreground/10 focus:outline-none aria-disabled:cursor-not-allowed aria-disabled:text-muted';
+
+/** The digit a menu row answers, by position from 1; rows past nine have none.
+ *  A row carries it as `aria-keyshortcuts` and shows it with `MenuRowKey`. */
+export const menuRowKey = (index: number): string | undefined => (index < 9 ? String(index + 1) : undefined);
+
+/**
+ * A short choice shown whole, where a native `<select>` would hide it: each
+ * option a numbered button, the chosen one pressed. While focus is in the row a
+ * bare digit picks, and the arrows move focus without picking.
+ */
+export function ChoiceRow<T extends string>({ label, choices, value, onChoose }: {
+  label: string;
+  choices: readonly { value: T; label: string }[];
+  value: T;
+  onChoose: (value: T) => void;
+}) {
+  return (
+    <div
+      role="radiogroup"
+      aria-label={label}
+      className="flex w-fit max-w-full overflow-x-auto rounded border border-border text-sm"
+      onKeyDown={(event) => {
+        const buttons = [...event.currentTarget.querySelectorAll<HTMLElement>('[role="radio"]')];
+        const step = event.key === 'ArrowRight' || event.key === 'ArrowDown' ? 1
+          : event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1 : 0;
+        if (step) stepFocus(buttons, step);
+        else if (!pickByDigit(event, buttons)) return;
+        event.preventDefault();
+      }}
+    >
+      {choices.map((choice, index) => (
+        <button
+          key={choice.value}
+          type="button"
+          role="radio"
+          aria-checked={choice.value === value}
+          aria-keyshortcuts={menuRowKey(index)}
+          onClick={() => onChoose(choice.value)}
+          className={popupButton({
+            selected: choice.value === value,
+            class: 'group shrink-0 whitespace-nowrap border-r border-border last:border-r-0 focus-visible:outline focus-visible:-outline-offset-2 focus-visible:outline-focus-ring',
+          })}
+        >
+          {choice.label}
+          <MenuRowKey k={menuRowKey(index)} className="group-aria-checked:text-inherit!" />
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** A menu row's key at the row's end; `className` may recolor it for a row in
+ *  colors of its own (a theme's preview). */
+export function MenuRowKey({ k, className }: { k: string | undefined; className?: string }) {
+  return k ? <Shortcut className={clsx('ml-auto shrink-0 pl-2', className)}>{k}</Shortcut> : null;
+}
 
 export interface ModalRect {
   top: number;
@@ -558,8 +616,6 @@ export const SUBTLE_ACTION_INTERACTION_CLASS = 'enabled:not-aria-disabled:hover:
 export const SUBTLE_ACTION_WRAPPER_INTERACTION_CLASS = 'hover:bg-current/10 hover:text-link has-[:focus-visible]:text-link has-[:focus-visible]:outline has-[:focus-visible]:outline-focus-ring';
 /** A quiet action inside running text, such as a link to another Settings topic. */
 export const INLINE_ACTION_CLASS = `rounded px-0.5 ${SUBTLE_ACTION_COLOR_CLASS} ${SUBTLE_ACTION_INTERACTION_CLASS}`;
-/** A native `<select>` in a Settings row. */
-export const SELECT_CLASS = 'min-w-0 rounded border border-input-border bg-input-bg p-1 text-sm text-foreground';
 
 /** A Settings dialog group below another: a rule, and room on both sides of it. */
 export const SETTINGS_SECTION = 'mt-4 border-t border-border pt-3';
@@ -909,8 +965,10 @@ export const themePreviewButton = tv({
   variants: {
     kind: {
       trigger: 'gap-2 px-2 py-1 font-mono text-sm pointer-coarse:min-h-11',
-      // Inset so the ring stays inside the entry's own clipped corners.
-      entry: 'min-h-8 flex-1 py-1 pl-2 text-left text-sm pointer-coarse:min-h-11 focus-visible:-outline-offset-3',
+      // Inset so the ring stays inside the entry's own clipped corners. Rings on
+      // any focus: only the menu focuses an entry, and a mouse-opened menu must
+      // still show where Enter lands.
+      entry: 'min-h-8 flex-1 py-1 pl-2 text-left text-sm pointer-coarse:min-h-11 focus:outline-2 focus:outline-current focus:-outline-offset-3',
       uninstall: 'mx-1 min-h-8 shrink-0 justify-center px-1.5 pointer-coarse:min-h-11 hover:opacity-65 focus-visible:-outline-offset-3',
     },
   },
