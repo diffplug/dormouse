@@ -321,7 +321,7 @@ export function PortLaunchActions({ url, offered, iframeRefusal = null, current,
     <ContextAction label={current ? 'Switch where this page shows' : 'Open in…'} busy={pending} shortcut={CONTEXT_KEYS.openIn} keyInLabel onClick={() => setChoosing(true)}>
       <ActionFace status={pending ? OPENING : null}><Mnemonic text={text} k={CONTEXT_KEYS.openIn} /></ActionFace>
     </ContextAction>
-    {choosing && <ContextChoices label={current ? 'Show this page in' : 'Open in'} choices={choices} onClose={() => setChoosing(false)} />}
+    {choosing && <ContextChoices label={current ? 'Switch where this page shows' : `Open ${url.replace(/^https?:\/\//, '').replace(/\/$/, '')} in`} choices={choices} onClose={() => setChoosing(false)} />}
   </>;
 }
 
@@ -453,14 +453,20 @@ export function useContextAttempt() {
 /** One row of a context dialog's list; `label` names it, and is its tooltip, where `text` does not (an unavailable row's reason). */
 export interface ContextChoice { text: string; label?: string; key?: string; group?: string; disabled?: boolean; busy?: boolean; current?: boolean; onChoose(): void }
 
+/** A choice row's box; the row Enter chooses is drawn as `data-active` however the dialog opened, a window without focus included. */
+const CHOICE_ROW_CLASS = `${ACTION_BOX_CLASS} justify-start text-left disabled:opacity-40 ${SUBTLE_ACTION_COLOR_CLASS} ${SUBTLE_ACTION_INTERACTION_CLASS} data-active:text-link data-active:bg-current/10 data-active:outline data-active:outline-focus-ring`;
+
 /** A dialog over a context's content; a press beside it closes it. It takes focus, onto its first
  *  enabled choice where it has one, and gives it back as it goes. Its `choices` follow `children`,
- *  the nth keyed n up to nine, enabled or not, unless it names its own key; a key chooses at once.
- *  It holds every unmodified key: Tab and the arrows move, Escape closes. */
-function ContextDialog({ label, onClose, className, choices = [], children }: {
-  label: string; onClose(): void; className: string; choices?: readonly ContextChoice[]; children?: ReactNode;
+ *  the nth keyed n up to nine, enabled or not, unless it names its own key; a key chooses at once;
+ *  a last `[Esc]` row names the way out (`escape`). It holds every unmodified key: Tab and the arrows
+ *  move, Escape closes. */
+function ContextDialog({ label, onClose, className, choices = [], escape = 'back', children }: {
+  label: string; onClose(): void; className: string; choices?: readonly ContextChoice[]; escape?: string; children?: ReactNode;
 }) {
   const root = useRef<HTMLDivElement>(null);
+  // The row focus starts on, then follows focus; the escape row is `choices.length`.
+  const [active, setActive] = useState(() => { const first = choices.findIndex(choice => !choice.disabled); return first < 0 ? choices.length : first; });
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null;
     const element = root.current;
@@ -489,11 +495,14 @@ function ContextDialog({ label, onClose, className, choices = [], children }: {
           {choice.group !== undefined && choice.group !== choices[index - 1]?.group && <div className="px-2 pt-1 text-xs text-muted">{choice.group}</div>}
           <button type="button" data-choice data-choice-key={key} disabled={choice.disabled} aria-label={choice.label ?? choice.text} title={choice.label}
             aria-current={choice.current || undefined} aria-busy={choice.busy || undefined} aria-disabled={choice.busy || undefined} onClick={choice.busy ? undefined : choice.onChoose}
-            className={`${ACTION_BOX_CLASS} justify-start text-left disabled:opacity-40 aria-[current=true]:bg-current/10 ${SUBTLE_ACTION_COLOR_CLASS} ${SUBTLE_ACTION_INTERACTION_CLASS}`}>
+            data-active={index === active || undefined} onFocus={() => setActive(index)} className={CHOICE_ROW_CLASS}>
             {choice.key ? <Mnemonic text={choice.text} k={choice.key} /> : <><KeyHint k={key} /><span className="truncate">{choice.text}</span></>}
+            {choice.current && <span className="flex shrink-0 items-center gap-1 text-muted"><CheckIcon size={12} weight="bold" />current</span>}
           </button>
         </Fragment>;
-      })}</ContextKeysContext.Provider>
+      })}
+        <button type="button" data-choice-escape onClick={onClose} data-active={active === choices.length || undefined} onFocus={() => setActive(choices.length)} className={`${CHOICE_ROW_CLASS} text-muted`}><KeyHint k={CONTEXT_KEYS.close} />{escape}</button>
+      </ContextKeysContext.Provider>
     </div>
   </div>;
 }
@@ -505,7 +514,9 @@ const ContextDialogHost = createContext<HTMLElement | null>(null);
 export function ContextChoices({ label, choices, onClose }: { label: string; choices: readonly ContextChoice[]; onClose(): void }) {
   const host = useContext(ContextDialogHost);
   const dialog = <ContextDialog label={label} onClose={onClose} className="flex flex-col p-1"
-    choices={choices.map(choice => ({ ...choice, onChoose: () => { onClose(); choice.onChoose(); } }))} />;
+    choices={choices.map(choice => ({ ...choice, onChoose: () => { onClose(); choice.onChoose(); } }))}>
+    <div className="shrink-0 truncate px-1.5 pb-1 pt-0.5 font-semibold">{label}</div>
+  </ContextDialog>;
   return host ? createPortal(dialog, host) : dialog;
 }
 
@@ -585,7 +596,7 @@ export function ContextShell({ kind, mode, closing = false, origin, placement, o
     }}>
     <ContextKeysContext.Provider value={properties}>
     {/* Properties are only as tall as their rows, so a dialog over them makes room. */}
-    <div ref={panel} className={`${TERMINAL_CONTEXT_SURFACE_CLASS} ${properties ? 'relative min-h-0 has-[[role=dialog]]:min-h-60' : 'absolute inset-0'} flex flex-col overflow-hidden`}
+    <div ref={panel} className={`${TERMINAL_CONTEXT_SURFACE_CLASS} ${properties ? 'relative min-h-0 has-[[role=dialog]]:min-h-72' : 'absolute inset-0'} flex flex-col overflow-hidden`}
       style={{ boxShadow: ELEVATED_PANE_SHADOW, clipPath: shape?.clip, ...teeth && { [`border${SIDE_NAME[teeth]}Width`]: 0 } }}>
     <div ref={setContent} className="terminal-context-content flex min-h-0 flex-1 flex-col">
       <ContextDialogHost.Provider value={content}>{children({ teeth, reach, propertiesStyle, close, holdingFocus, frameActions })}</ContextDialogHost.Provider>
@@ -639,9 +650,9 @@ export function TerminalContextView(p: TerminalContextViewProps) {
             <div data-context-ports className="flex min-h-6 min-w-0 items-center gap-1">
               {PORT_ICON}
               {p.scan.status === 'scanning' ? <span className="truncate text-muted">Scanning ports…</span> : p.scan.status === 'failed' ? <span className="truncate text-error">Port scan failed · Reopen to try again</span> : !selected ? <span className="truncate text-muted">No listening ports</span> : <>
-                <span className="min-w-0 truncate" title={portText(selected)}>{selected.host}:{selected.port} <span className="text-muted">{selected.processName}</span></span>
+                <span className="min-w-0 truncate" title={portText(selected)}>{/* A narrow row keeps the port, never ellipsized down to a letter. */}<span className={WIDE_HINT_CLASS}>{selected.host}</span>:{selected.port}<span className={`text-muted ${WIDE_HINT_CLASS}`}> {selected.processName}</span></span>
                 {entries.length > 1 && <ContextAction label="Choose a port" shortcut={CONTEXT_KEYS.port} keyInLabel onClick={() => setChoosingPort(true)}><Mnemonic text={`${entries.length} ports`} k={CONTEXT_KEYS.port} /></ContextAction>}
-                {choosingPort && <ContextChoices label="Port" choices={entries.map(entry => ({ text: portText(entry), current: entry === selected, onChoose: () => setPort(entry.port) }))} onClose={() => setChoosingPort(false)} />}
+                {choosingPort && <ContextChoices label="Choose a port" choices={entries.map(entry => ({ text: portText(entry), current: entry === selected, onChoose: () => setPort(entry.port) }))} onClose={() => setChoosingPort(false)} />}
                 <span className="ml-1 h-3 shrink-0 border-l border-border" />
                 <PortLaunchActions url={selected.url} offered={p.offered} onPort={mode => attempt(() => p.onPort(selected, mode))}
                   onPush={url => attempt(async () => { await pushUrlToPhone(url); close(); })} />
@@ -685,10 +696,10 @@ export function TerminalContextView(p: TerminalContextViewProps) {
           <div className="min-h-16 flex-1 bg-terminal-bg text-terminal-fg">{p.children}</div>
         </div>
       </>}
-    {detail && <ContextDialog key={detail} label={DETAILS[detail].label} onClose={() => setDetail(null)} className="flex flex-col p-4"
+    {detail && <ContextDialog key={detail} label={DETAILS[detail].label} onClose={() => setDetail(null)} className="flex flex-col p-4" escape={detail === 'reset' ? 'cancel' : 'close'}
       choices={detail === 'reset' ? [{ text: 'Keep aux terminal', onChoose: () => setDetail(null) }, { text: 'Discard and reset', busy, onChoose: () => void submit(p.onReset) }] : undefined}>
-      <div className="mb-3 flex items-center justify-between font-semibold"><span>{DETAILS[detail].heading}</span><ContextAction label="Close details" onClick={() => setDetail(null)} muted><XIcon size={14} /></ContextAction></div>
-      {detail === 'title' ? <div className="grid grid-cols-[8rem_1fr_auto] gap-x-3 gap-y-2">{p.titleSources.map((source, index) => <div className="contents" key={index}><span className="text-muted">{source.source}</span><span>{source.value}</span><span className="text-muted">{source.note}</span></div>)}</div> : <><p>Discard this aux terminal, including scrollback, unfinished input, and any running program? Unsaved edits will be lost.</p><p className="mb-3 mt-2 text-muted">A fresh aux terminal starts in the parent's current directory.</p></>}
+      <div className="mb-3 font-semibold">{DETAILS[detail].heading}</div>
+      {detail === 'title' ? <div className="mb-3 grid grid-cols-[8rem_1fr_auto] gap-x-3 gap-y-2">{p.titleSources.map((source, index) => <div className="contents" key={index}><span className="text-muted">{source.source}</span><span>{source.value}</span><span className="text-muted">{source.note}</span></div>)}</div> : <><p>Discard this aux terminal, including scrollback, unfinished input, and any running program? Unsaved edits will be lost.</p><p className="mb-3 mt-2 text-muted">A fresh aux terminal starts in the parent's current directory.</p></>}
       {error && <ContextDiagnostic className="mb-2 text-error">{error}</ContextDiagnostic>}
     </ContextDialog>}
       </>;

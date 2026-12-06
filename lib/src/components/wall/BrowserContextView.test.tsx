@@ -50,8 +50,8 @@ it('shows the page, its origin terminal, where it shows, and that agents cannot 
   expect(container.querySelector('[data-context-size]')).toBeNull();
   // The list names every target, the one showing now marked.
   await switchTo();
-  const rows = [...container.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')];
-  expect(rows.map(row => row.textContent)).toEqual(['[1]native webview', '[2]system browser', '[3]iframe embed', '[4]agent-browser screencast', '[5]agent-browser popout', '[6]playwright screencast', '[7]playwright popout']);
+  const rows = [...container.querySelectorAll<HTMLButtonElement>('[role="dialog"] [data-choice]')];
+  expect(rows.map(row => row.textContent)).toEqual(['[1]native webviewcurrent', '[2]system browser', '[3]iframe embed', '[4]agent-browser screencast', '[5]agent-browser popout', '[6]playwright screencast', '[7]playwright popout']);
   expect(rows.map(row => row.getAttribute('aria-current'))).toEqual(['true', null, null, null, null, null, null]);
 });
 
@@ -126,7 +126,8 @@ it('sizes a screencast at desktop, phone, or with the pane, the other presets in
   await press('z');
   expect(size.onResize).toHaveBeenCalledOnce();
   await press('v');
-  expect([...container.querySelectorAll('[role="dialog"] button')].map(b => b.textContent)).toEqual(['[1]laptop 1280 × 800', '[2]custom…']);
+  // The list says what it is, marks the size showing now, and names the way out.
+  expect(container.querySelector('[role="dialog"]')!.textContent).toBe('Other sizes[1]laptop 1280 × 800current[2]custom…[Esc]back');
   await press('2');
   expect(size.onCustom).toHaveBeenCalledOnce();
 });

@@ -46,7 +46,7 @@ const button = (label: string) => container.querySelector<HTMLButtonElement>(`bu
 const click = async (label: string) => { await act(async () => button(label).click()); };
 const press = (key: string, init: KeyboardEventInit = {}) => act(async () => { (document.activeElement ?? container).dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...init })); });
 const list = (label: string) => container.querySelector(`[role="dialog"][aria-label="${label}"]`);
-const rows = (label: string) => [...list(label)!.querySelectorAll('button')].map(row => row.textContent);
+const rows = (label: string) => [...list(label)!.querySelectorAll('[data-choice]')].map(row => row.textContent);
 /** Opens the port row's list and chooses `label` from it. */
 const openIn = async (label: string) => { await click('Open in…'); await click(label); };
 const IMPROVE = 'Improve this Tool';
@@ -89,13 +89,13 @@ it('keeps a pending port launch focused on its trigger, blocks repeats, and clea
   const open = button('Open in…');
   act(() => open.focus());
   await openIn('Open in agent-browser screencast');
-  expect(list('Open in')).toBeNull();
+  expect(list('Open localhost:5173 in')).toBeNull();
   expect(open.textContent).toContain('opening…');
   expect(open.getAttribute('aria-busy')).toBe('true');
   expect(open.disabled).toBe(false);
   expect(document.activeElement).toBe(open);
   await click('Open in…');
-  expect(list('Open in')).toBeNull();
+  expect(list('Open localhost:5173 in')).toBeNull();
   expect(props.onPort).toHaveBeenCalledOnce();
   await act(async () => launch.reject(new Error('Launch failed')));
   expect(open.hasAttribute('aria-busy')).toBe(false);
@@ -108,7 +108,7 @@ it('lists every launch target of every offered provider, numbered by position, w
   expect(container.querySelector('select')).toBeNull();
   expect(button('Open in…').textContent).toBe('open [i]n…');
   await click('Open in…');
-  expect(rows('Open in')).toEqual(['[1]system browser', '[2]iframe embed', '[3]agent-browser screencast', '[4]agent-browser popout', '[5]playwright screencast', '[6]playwright popout']);
+  expect(rows('Open localhost:5173 in')).toEqual(['[1]system browser', '[2]iframe embed', '[3]agent-browser screencast', '[4]agent-browser popout', '[5]playwright screencast', '[6]playwright popout']);
   // Enter takes the first.
   expect(document.activeElement).toBe(button('Open in system browser'));
 });
@@ -116,8 +116,8 @@ it.each(['system', 'iframe', 'agent-browser-screencast', 'agent-browser-popout']
   props.scan = { status: 'loaded', entries: [port(5173), port(6006), port(9229)] }; render();
   expect(button('Choose a port').textContent).toBe('3 [p]orts');
   await click('Choose a port');
-  expect(rows('Port')).toEqual(['[1]localhost:5173', '[2]localhost:6006', '[3]localhost:9229']);
-  await act(async () => list('Port')!.querySelector<HTMLButtonElement>('[data-choice-key="2"]')!.click());
+  expect(rows('Choose a port')).toEqual(['[1]localhost:5173current', '[2]localhost:6006', '[3]localhost:9229']);
+  await act(async () => list('Choose a port')!.querySelector<HTMLButtonElement>('[data-choice-key="2"]')!.click());
   expect(container.querySelector('[data-context-ports]')!.textContent).toContain('localhost:6006');
   const label = { system: 'Open in system browser', iframe: 'Open in iframe embed', 'agent-browser-screencast': 'Open in agent-browser screencast', 'agent-browser-popout': 'Open in agent-browser popout' }[mode];
   await openIn(label); expect(props.onPort).toHaveBeenCalledWith(port(6006), mode); expect(props.onClose).not.toHaveBeenCalled();
@@ -125,7 +125,7 @@ it.each(['system', 'iframe', 'agent-browser-screencast', 'agent-browser-popout']
 it('leads the port actions with the native webview where the host has pane webviews', async () => {
   props.offered = [...props.offered, 'webview']; render();
   await click('Open in…');
-  expect([...list('Open in')!.querySelectorAll('button')].slice(0, 2).map(row => row.getAttribute('aria-label'))).toEqual(['Open in native webview', 'Open in system browser']);
+  expect([...list('Open localhost:5173 in')!.querySelectorAll('button')].slice(0, 2).map(row => row.getAttribute('aria-label'))).toEqual(['Open in native webview', 'Open in system browser']);
   await click('Open in native webview'); expect(props.onPort).toHaveBeenCalledWith(port(5173), 'webview');
 });
 it.each(['scanning', 'failed', 'empty'] as const)('distinguishes %s ports', state => {
@@ -240,15 +240,15 @@ it('shows a list its key opens inside the context, and holds the keys until a ch
   render();
   act(() => container.querySelector<HTMLElement>('[data-terminal-context]')!.focus());
   await press('p');
-  expect(list('Port')!.contains(document.activeElement)).toBe(true);
+  expect(list('Choose a port')!.contains(document.activeElement)).toBe(true);
   await press('t');
   expect(props.onTodo).not.toHaveBeenCalled();
   await press('2');
-  expect(list('Port')).toBeNull();
+  expect(list('Choose a port')).toBeNull();
   expect(container.querySelector('[data-context-ports]')!.textContent).toContain('localhost:6006');
   await press('p');
   await press('Escape');
-  expect(list('Port')).toBeNull();
+  expect(list('Choose a port')).toBeNull();
   expect(props.onClose).not.toHaveBeenCalled();
   await press('t');
   expect(props.onTodo).toHaveBeenCalledOnce();
@@ -291,7 +291,7 @@ it('remembers a chosen provider, listing it first on reopening', async () => {
   act(() => root.render(null));
   render();
   await click('Open in…');
-  expect(rows('Open in').slice(2)).toEqual(['[3]playwright screencast', '[4]playwright popout', '[5]agent-browser screencast', '[6]agent-browser popout']);
+  expect(rows('Open localhost:5173 in').slice(2)).toEqual(['[3]playwright screencast', '[4]playwright popout', '[5]agent-browser screencast', '[6]agent-browser popout']);
 });
 it('disables unsupported host capabilities with an explanation', async () => {
   props.offered = ['playwright-screencast', 'playwright-popout', 'iframe']; props.canExplore = false; render();
@@ -330,8 +330,20 @@ it('requires explicit confirmation before resetting an aux terminal, numbered, K
   // By key: focus starts on Keep, so Enter keeps; each number acts at once.
   await click('Reset aux terminal');
   expect(document.activeElement).toBe(button('Keep aux terminal'));
-  expect(rows('Reset aux terminal').slice(1)).toEqual(['[1]Keep aux terminal', '[2]Discard and reset']);
+  expect(rows('Reset aux terminal')).toEqual(['[1]Keep aux terminal', '[2]Discard and reset']);
+  // Enter's target is drawn, and the drawing follows focus.
+  const active = () => [...list('Reset aux terminal')!.querySelectorAll('[data-active]')].map(row => row.textContent);
+  expect(active()).toEqual(['[1]Keep aux terminal']);
+  await press('ArrowDown');
+  expect(active()).toEqual(['[2]Discard and reset']);
+  await press('ArrowUp');
   await press('1');
+  expect(list('Reset aux terminal')).toBeNull();
+  // Its last row names the way out, and takes it.
+  await click('Reset aux terminal');
+  const cancel = list('Reset aux terminal')!.querySelector<HTMLButtonElement>('[data-choice-escape]')!;
+  expect(cancel.textContent).toBe('[Esc]cancel');
+  await act(async () => cancel.click());
   expect(list('Reset aux terminal')).toBeNull();
   await click('Reset aux terminal');
   await press('2');
