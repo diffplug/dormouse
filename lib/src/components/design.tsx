@@ -262,9 +262,10 @@ export const popupButton = tv({
 });
 
 /** One row of a popup menu inside a `PopupButtonRow` (the shell picker, the
- *  Workspace tab menu). Keyboard focus takes the hover wash, so arrow keys show
- *  where they are; a disabled row stays focusable and reads as unavailable. */
-export const POPUP_MENU_ITEM_CLASS = 'flex w-full items-center gap-2 whitespace-nowrap px-3 py-1.5 text-left text-sm text-foreground transition-colors not-aria-disabled:hover:bg-foreground/10 focus-visible:bg-foreground/10 focus-visible:outline-none aria-disabled:cursor-not-allowed aria-disabled:text-muted';
+ *  Workspace tab menu). Any focus takes the hover wash: only the menu focuses a
+ *  row, and a mouse-opened menu must still show where Enter lands. A disabled
+ *  row stays focusable and reads as unavailable. */
+export const POPUP_MENU_ITEM_CLASS = 'flex w-full items-center gap-2 whitespace-nowrap px-3 py-1.5 text-left text-sm text-foreground transition-colors not-aria-disabled:hover:bg-foreground/10 focus:bg-foreground/10 focus:outline-none aria-disabled:cursor-not-allowed aria-disabled:text-muted';
 
 /** The digit a menu row answers, by position from 1; rows past nine have none.
  *  A row carries it as `aria-keyshortcuts` and shows it with `MenuRowKey`. */
@@ -963,8 +964,10 @@ export const themePreviewButton = tv({
   variants: {
     kind: {
       trigger: 'gap-2 px-2 py-1 font-mono text-sm pointer-coarse:min-h-11',
-      // Inset so the ring stays inside the entry's own clipped corners.
-      entry: 'min-h-8 flex-1 py-1 pl-2 text-left text-sm pointer-coarse:min-h-11 focus-visible:-outline-offset-3',
+      // Inset so the ring stays inside the entry's own clipped corners. Rings on
+      // any focus: only the menu focuses an entry, and a mouse-opened menu must
+      // still show where Enter lands.
+      entry: 'min-h-8 flex-1 py-1 pl-2 text-left text-sm pointer-coarse:min-h-11 focus:outline-2 focus:outline-current focus:-outline-offset-3',
       uninstall: 'mx-1 min-h-8 shrink-0 justify-center px-1.5 pointer-coarse:min-h-11 hover:opacity-65 focus-visible:-outline-offset-3',
     },
   },

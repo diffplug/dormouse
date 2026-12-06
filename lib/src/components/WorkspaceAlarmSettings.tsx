@@ -68,7 +68,8 @@ export function WorkspaceAlarmSettings() {
         return (
           <div key={sink} className="mt-3 flex flex-col gap-2">
             <div className="flex items-center gap-2">
-              {label}
+              {/* One label width, so the Speech and Push choices line up. */}
+              <span className="w-14 shrink-0">{label}</span>
               <ChoiceRow label={`${label} for this workspace`}
                 value={overrides[enabledKey] === undefined ? 'inherit' : String(overrides[enabledKey])}
                 onChoose={(value) => change(enabledKey, value === 'inherit' ? undefined : value === 'true')}

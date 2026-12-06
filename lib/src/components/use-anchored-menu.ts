@@ -116,7 +116,10 @@ export function useAnchoredMenu(
     ? align
     : triggerRect && viewport && triggerRect.left + widthPx > insetOverlayBounds(viewport).right ? 'end' : 'start';
   const otherSide = side === 'above' ? 'below' : 'above';
-  const resolvedSide = space && space[otherSide] > space[side] ? otherSide : side;
+  // Flip only a menu that overflows its preferred side; an unmeasured one
+  // (`absolute`, or the hidden first pass) goes to the roomier side.
+  const overflows = !!space && (!menuRect || menuRect.height > space[side]);
+  const resolvedSide = overflows && space[otherSide] > space[side] ? otherSide : side;
   // If a malformed/off-screen trigger leaves no room on either side, fixed
   // placement can still clamp a usable panel over it; never collapse to 0px.
   const availableHeight = space
