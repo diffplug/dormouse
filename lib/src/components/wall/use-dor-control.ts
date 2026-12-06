@@ -34,6 +34,7 @@ import {
   isPaneOscDriven,
   markSessionTouched,
   subscribeToTerminalPaneState,
+  typeLaunchedCommand,
 } from '../../lib/terminal-registry';
 import { stripTerminalControls } from '../../lib/terminal-controls';
 import { registry } from '../../lib/terminal-store';
@@ -568,22 +569,20 @@ async function runToolInCallerPane(
  * not yet reporting reads as an idle tool, which a queued invocation of the
  * same key would interrupt and retype. It ends on either outcome — a command
  * that dies on boot (a typo, a missing `pnpm`) can start and finish between two
- * samples, and waiting out the timeout for it would pin the lock for 15s. The
- * command is written before this returns.
+ * samples, and waiting out the timeout for it would pin the lock for 15s.
  */
 function typeToolCommand(
   id: string, command: string, cwd: string, signal?: AbortSignal,
   { acceptCompletedRun = true }: { acceptCompletedRun?: boolean } = {},
 ): Promise<WaitOutcome> {
   const previousRun = getTerminalPaneState(id).lastCommand?.id ?? null;
-  getPlatform().writePty(id, `${command}\r`, { launch: true });
-  return waitForTerminalState(
+  return typeLaunchedCommand(id, command, getTerminalShellKind(id)).then(() => waitForTerminalState(
     id,
     (state) => surfaceRunsCommand(state, command, cwd)
       || (acceptCompletedRun && completedCommandMatches(state, command, cwd, previousRun)),
     COMMAND_START_TIMEOUT_MS,
     signal,
-  );
+  ));
 }
 
 // A `dor ensure -- <command>` command is typed into the shell programmatically,
@@ -1404,6 +1403,7 @@ export function useDorControl({
             case 'browser-config':
             case 'list':
             case 'open-handlers':
+            case 'launch':
               // Only the ops that ask for these produce them; a lookup never does.
               detail.respond({ ok: false, error: 'unexpected tool host response' });
               return;

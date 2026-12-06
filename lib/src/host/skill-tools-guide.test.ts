@@ -1,7 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { parseToolSaveReply } from '@dor-tools/api/osc';
-import { TerminalProtocolParser } from '../lib/terminal-protocol';
+import { createToolMessageSplitter } from '../lib/tool-message-splitter';
+import type { ToolEvent } from '../lib/tool-events';
+import { ToolRunKeys } from '../lib/tool-run-keys';
 import { parseToolFile } from './tool-registry';
 
 /** `dor skill tools`: what it tells a Tool author to type must be what the
@@ -9,33 +11,42 @@ import { parseToolFile } from './tool-registry';
 const guide = readFileSync(new URL('../../../dor/skill-tools.md', import.meta.url), 'utf8');
 const PORT = 5173;
 
-/** Every `printf '<format>'` in the guide, as the bytes `printf` writes with
- *  `$PORT` as every argument. Only the escapes the guide uses are known, so
- *  a new one fails here rather than passing untested. */
-const printed = [...guide.matchAll(/printf '([^']*)'/g)].map(([, format]) => {
-  const bytes = format.replace(/\\033|\\007|%s/g, escape => ({ '\\033': '\x1b', '\\007': '\x07', '%s': String(PORT) })[escape]!);
-  if (bytes.includes('\\') || bytes.includes('%')) throw new Error(`unknown printf escape in ${format}`);
-  return bytes;
-});
+/** Every `printf '<format>' <args> > /dev/tty` in the guide, as the bytes
+ *  `printf` writes with `values` for its arguments. Only the escapes the guide
+ *  uses are known, so a new one fails here rather than passing untested. */
+function printed(values: Record<string, string>): string[] {
+  return [...guide.matchAll(/printf '([^']*)'((?: "\$[A-Z_]+")*) > \/dev\/tty/g)].map(([, format, args]) => {
+    const queue = [...args.matchAll(/\$([A-Z_]+)/g)].map(([, name]) => values[name]);
+    const bytes = format.replace(/\\033|\\007|%s/g, escape => ({ '\\033': '\x1b', '\\007': '\x07' })[escape] ?? queue.shift()!);
+    if (bytes.includes('\\') || bytes.includes('%') || queue.length) throw new Error(`unknown printf form in ${format}`);
+    return bytes;
+  });
+}
 
 /** The verb and JSON object the bytes carry, read without the host's parser. */
 function sent(bytes: string): { verb: string; payload: Record<string, unknown> } {
-  const match = /^\x1b\]367;(\w+);(.*)\x07$/s.exec(bytes);
+  const match = /^\x1b\]367;(\w+);(.*);[^;]*\x07$/s.exec(bytes);
   if (!match) throw new Error(`not one OSC 367 sequence: ${JSON.stringify(bytes)}`);
   return { verb: match[1], payload: JSON.parse(match[2]) as Record<string, unknown> };
 }
 
 describe('the OSC 367 sequences dor skill tools prints', () => {
+  const examples = printed({ PORT: String(PORT), TOKEN: 'token', DOR_TOOL_KEY: 'KEY' });
+
   it('names one of each verb', () => {
-    expect(new Set(printed.map(bytes => sent(bytes).verb))).toEqual(new Set(['serve', 'state', 'open', 'dehydrate']));
+    expect(new Set(examples.map(bytes => sent(bytes).verb))).toEqual(new Set(['serve', 'state', 'open', 'dehydrate']));
   });
 
-  it.each(printed)('the PTY parser accepts %j whole', bytes => {
-    const { verb, payload } = sent(bytes);
-    const result = new TerminalProtocolParser().process(`before${bytes}after`);
-    expect(result.visibleData).toBe('beforeafter');
-    expect(result.events).toHaveLength(1);
-    const [event] = result.events;
+  it.each(examples)('the PTY owner takes %j whole, under the run\'s key', example => {
+    const { verb, payload } = sent(example);
+    const events: ToolEvent[] = [];
+    const runKeys = new ToolRunKeys(event => events.push(event));
+    const bytes = example.replace(';KEY\x07', `;${runKeys.redeem(runKeys.mint())}\x07`);
+    const parts = createToolMessageSplitter()(`before${bytes}after`);
+    expect(parts.filter(part => typeof part === 'string').join('')).toBe('beforeafter');
+    for (const part of parts) if (typeof part !== 'string') runKeys.message(part.tool);
+    expect(events).toHaveLength(1);
+    const [event] = events;
     switch (verb) {
       case 'serve':
         expect(event).toMatchObject({ kind: 'toolAnnounce', announce: { port: PORT, dehydrate: payload.dehydrate === true } });

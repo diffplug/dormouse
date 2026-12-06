@@ -88,6 +88,8 @@ export function createToolHost(options: { stateDir?: string; userConfigPath?: st
         if (request.op === 'open') return await resolveOpenTool(request, userPath);
         if (request.op === 'open-handlers') return { status: 'open-handlers', handlers: await listOpenHandlers(request, userPath) };
         if (request.op === 'list') return { status: 'list', listing: await listTools(request, { trust, userPath }) };
+        // The host's PTY owner answers it before this does.
+        if (request.op === 'launch') return { status: 'error', message: 'no PTY owner to mint a Tool launch' };
         const args = request.args ?? [];
         const project = request.global ? null : await lookupTool(request.name, request.cwd, trust, { args, userPath });
         if (project?.status === 'ok') {

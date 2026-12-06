@@ -51,6 +51,7 @@ import {
   toggleSessionTodo,
 } from './terminal-registry';
 import { createAlertEpisode } from './alert-episode';
+import { parseToolLaunchLine, withoutToolLaunch } from './tool-launch-line';
 import type { AlertManager } from './alert-manager';
 import { doPaste, pasteFilePaths } from './clipboard';
 import { registry } from './terminal-store';
@@ -476,7 +477,6 @@ describe('terminal-registry alert behavior', () => {
     const id = 'restored-tool-command';
     const received: string[] = [];
     fakePlatform.setInputHandler(id, (data) => received.push(data));
-    const write = vi.spyOn(fakePlatform, 'writePty');
 
     restoreTerminal(id, { command: 'pnpm storybook', requireIntegration: true });
     expect(getTerminalPaneState(id).currentCommand?.rawCommandLine).toBe('pnpm storybook');
@@ -484,10 +484,9 @@ describe('terminal-registry alert behavior', () => {
 
     applyTerminalSemanticEvents(id, [{ type: 'promptStart' }]);
     await vi.advanceTimersByTimeAsync(200);
-    expect(received).toEqual(['pnpm storybook\r']);
-    // The host's own launch: the one run whose OSC 367 `open` it admits.
-    expect(write).toHaveBeenCalledWith(id, 'pnpm storybook\r', { launch: true });
-    write.mockRestore();
+    // The host's own launch, under a Tool key its PTY's owner minted for it.
+    expect(received).toEqual([expect.stringMatching(/^export DOR_TOOL_KEY="\$\(dor __tool-key [0-9a-f]{32}\)"; pnpm storybook\r$/)]);
+    expect(parseToolLaunchLine(received[0].slice(0, -1))?.command).toBe('pnpm storybook');
   });
 
   it('runs a restored tool command whose shell reports integration after the ensure window', async () => {
@@ -500,7 +499,7 @@ describe('terminal-registry alert behavior', () => {
     expect(received).toEqual([]);
     applyTerminalSemanticEvents(id, [{ type: 'promptStart' }]);
     await vi.advanceTimersByTimeAsync(200);
-    expect(received).toEqual(['pnpm storybook\r']);
+    expect(received.map(withoutToolLaunch)).toEqual(['pnpm storybook\r']);
   });
 
   it.each(['restore', 'split'])('seeds the actual %s launch after a non-integrated shell prompt', async (launch) => {
@@ -1091,9 +1090,10 @@ describe('typeCommandWhenPromptReady — dor ensure requires OSC 633', () => {
 
   // Capture what gets typed into the pty (the command injection routes through
   // writePty → the input handler).
+  /** What the shell is typed, each line as the user knows it (`withoutToolLaunch`). */
   function captureTypedInput(id: string): string[] {
     const typed: string[] = [];
-    fakePlatform.setInputHandler(id, (data) => typed.push(data));
+    fakePlatform.setInputHandler(id, (data) => typed.push(withoutToolLaunch(data)));
     return typed;
   }
 
@@ -1108,7 +1108,7 @@ describe('typeCommandWhenPromptReady — dor ensure requires OSC 633', () => {
     expect(typed).not.toContain('pnpm dev\r');
   });
 
-  it('types the command once OSC 633 is detected', () => {
+  it('types the command once OSC 633 is detected', async () => {
     const id = 'ensure-osc';
     setPendingShellOpts(id, { command: 'pnpm dev', requireIntegration: true });
     getOrCreateTerminal(id);
@@ -1120,7 +1120,7 @@ describe('typeCommandWhenPromptReady — dor ensure requires OSC 633', () => {
     // A real OSC 633 prompt boundary marks the pane OSC-driven.
     applyTerminalSemanticEvents(id, [{ type: 'promptStart' }]);
     expect(isPaneOscDriven(id)).toBe(true);
-    vi.advanceTimersByTime(200); // let the next poll fire
+    await vi.advanceTimersByTimeAsync(200); // let the next poll fire, and its launch be minted
 
     expect(typed.filter((data) => data === 'pnpm dev\r')).toHaveLength(1);
   });

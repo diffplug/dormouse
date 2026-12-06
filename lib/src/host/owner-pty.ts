@@ -1,3 +1,4 @@
+import type { DorControlResult } from 'dor/protocol';
 import type { AlertManager } from '../lib/alert-manager';
 import {
   createProcessedPtyStream,
@@ -8,13 +9,12 @@ import {
   applyTerminalEvents,
   collectTerminalClipboardOffers,
   collectTerminalProtocolResponses,
-  collectTerminalToolEvents,
   type TerminalColorProvider,
-  type TerminalProtocolEvent,
 } from '../lib/terminal-protocol';
 import type { TerminalSemanticEvent } from '../lib/terminal-state';
+import type { ToolEvent } from '../lib/tool-events';
+import { ToolRunKeys } from '../lib/tool-run-keys';
 import type { ToolSaveEndpoint } from '../lib/tool-save-endpoint';
-import { ToolLaunchLatch } from '../lib/tool-launch-latch';
 import { outputPaints } from '../lib/terminal-controls';
 import { stripPassiveMouseReportsFromInput } from '../lib/terminal-report-filter';
 
@@ -35,10 +35,9 @@ export interface OwnerPtyStreamOptions {
   shellNonce?: string;
   /** `ProcessedPtyStreamOptions.signed`. */
   signed?: boolean;
-  /** The Tool announcements, state, admitted `open` requests and command-start
-   *  resets of one parse, in stream order, for the renderer that holds the Tool
-   *  stores. */
-  onToolEvents(events: TerminalProtocolEvent[]): void;
+  /** The command starts and the Tool messages taken under the live run's key,
+   *  in stream order, for the renderer that holds the Tool stores. */
+  onToolEvents(events: ToolEvent[]): void;
   /** The timestamped semantic events of one parse, for the renderer's
    *  terminal-state store. */
   onSemanticEvents(events: TerminalSemanticEvent[]): void;
@@ -56,9 +55,15 @@ export interface OwnerPtyStreamOptions {
 }
 
 export interface OwnerPtyStream extends ProcessedPtyStream {
-  /** The host is typing `typed` into this PTY generation to run it: that run
-   *  alone may make OSC 367 `open` requests (`ToolLaunchLatch`). */
-  armLaunch(typed: string): void;
+  /** One OSC 367 body this generation's splitter took from its output, in
+   *  order with `write` (`ToolRunKeys`). */
+  toolMessage(body: string): void;
+  /** A one-time launch id for the Tool run the host is about to type here. */
+  mintToolLaunch(): string;
+  /** The run's key for `launch`, once; null for an unknown or spent id. */
+  redeemToolLaunch(launch: string): string | null;
+  /** The last run's `serve` and `state`, for a replay to record. */
+  toolReports(): ToolEvent[];
   getSaveEndpoint(): ToolSaveEndpoint | null;
   /** Output Dormouse writes as chrome — the website tutorial's runner frames:
    *  parsed and rendered like any read, never counted as the program working. */
@@ -73,7 +78,7 @@ export interface OwnerPtyStream extends ProcessedPtyStream {
  * the renderer (`docs/specs/terminal-escapes.md` → "Parsing location").
  */
 export function createOwnerPtyStream(id: string, options: OwnerPtyStreamOptions): OwnerPtyStream {
-  const launch = new ToolLaunchLatch();
+  const keys = new ToolRunKeys((event) => options.onToolEvents([event]));
   let chrome = false;
   const stream = createProcessedPtyStream({
     colorProvider: options.colorProvider,
@@ -82,8 +87,7 @@ export function createOwnerPtyStream(id: string, options: OwnerPtyStreamOptions)
     signed: options.signed,
     onEvents(events) {
       const semanticEvents = applyTerminalEvents(options.alerts, id, events);
-      const toolEvents = collectTerminalToolEvents(launch.admit(events));
-      if (toolEvents.length > 0) options.onToolEvents(toolEvents);
+      keys.fold(events);
       if (semanticEvents.length > 0) options.onSemanticEvents(semanticEvents);
       for (const response of collectTerminalProtocolResponses(events)) options.writeResponse(response);
       for (const text of collectTerminalClipboardOffers(events)) options.onClipboardOffer(text);
@@ -97,13 +101,25 @@ export function createOwnerPtyStream(id: string, options: OwnerPtyStreamOptions)
     },
   });
   return Object.assign(stream, {
-    getSaveEndpoint: () => launch.saveEndpoint,
-    armLaunch: (typed: string) => launch.arm(typed),
+    getSaveEndpoint: () => keys.saveEndpoint,
+    toolMessage: (body: string) => keys.message(body),
+    mintToolLaunch: () => keys.mint(),
+    redeemToolLaunch: (launch: string) => keys.redeem(launch),
+    toolReports: () => keys.reports(),
     writeChrome(raw: string) {
       chrome = true;
       try { stream.write(raw); } finally { chrome = false; }
     },
   });
+}
+
+/** A host's answer to `dor __tool-key` from the Session whose owner stream is
+ *  `stream`: the run's key for `params.launch`, once. Every other request,
+ *  from another Session, or for an unknown or spent id, gets none. */
+export function toolKeyResult(stream: OwnerPtyStream | undefined, params: unknown): DorControlResult<{ key: string }> {
+  const launch = (params as { launch?: unknown } | null)?.launch;
+  const key = stream && typeof launch === 'string' ? stream.redeemToolLaunch(launch) : null;
+  return key ? { ok: true, result: { key } } : { ok: false, error: 'unknown or spent Tool launch' };
 }
 
 /** The slice of a host's PTY manager that input reaches. */

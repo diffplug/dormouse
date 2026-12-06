@@ -47,6 +47,10 @@ export async function handleToolControl(detail: DorControlRequest): Promise<void
       await relay({ op: 'open-handlers', target, cwd, preview: params.preview === true }, 'open-handlers', result => result.handlers);
       return;
     }
+    case TOOL_CONTROL_METHODS.redeem:
+      // Only the PTY's owner holds a run's key, and every host answers it first.
+      detail.respond({ ok: false, error: 'unknown or spent Tool launch' });
+      return;
     default: {
       const unhandled: never = detail.method;
       throw new Error(`unhandled tool control method '${String(unhandled)}'`);

@@ -10,6 +10,7 @@ import { ImageAddon, type IImageAddonOptions } from '@xterm/addon-image';
 import { UnicodeGraphemesAddon } from '@xterm/addon-unicode-graphemes';
 import { TerminalWebglRenderer } from './terminal-webgl';
 import { shellCommandKind, type ShellCommandKind } from 'dor/commands/shell-quote';
+import { toolLaunchLine } from './tool-launch-line';
 import { getPlatform, IS_MAC, IS_WINDOWS, PLATFORM_STRING } from './platform';
 import { isMacSelectAll } from './select-all';
 import { parseOnArrival } from './parse-on-arrival';
@@ -452,7 +453,7 @@ function typeCommandWhenPromptReady(
       : getTerminalPaneState(id).currentCommand === null;
     const type = () => {
       seedLaunchedCommand(id, command);
-      getPlatform().writePty(id, `${command}\r`, { launch: true });
+      void typeLaunchedCommand(id, command, requireIntegration ? getTerminalShellKind(id) : null);
     };
     if (ready) {
       clearInterval(timer);
@@ -463,6 +464,17 @@ function typeCommandWhenPromptReady(
       if (!requireIntegration) type();
     }
   }, LAUNCH_PROMPT_POLL_MS);
+}
+
+/**
+ * Type `command` into `id`'s shell as the host launches it. Given the shell's
+ * `kind`, a Tool's or `dor ensure`'s runs under a fresh Tool key
+ * (`toolLaunchLine`): the PTY's owner mints its launch id first, and a shell
+ * or host that cannot take one gets the bare command.
+ */
+export async function typeLaunchedCommand(id: string, command: string, kind: ShellCommandKind | null): Promise<void> {
+  const launch = kind && kind !== 'cmd' ? await getPlatform().mintToolLaunch?.(id).catch(() => null) : null;
+  getPlatform().writePty(id, `${(launch && toolLaunchLine(kind!, launch, command)) ?? command}\r`);
 }
 
 /** The size a new PTY starts at. A container with no layout yet — a minimized

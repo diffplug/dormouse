@@ -19,7 +19,8 @@ import type { AlertEvents } from '../alert-protocol';
 import { bakedRelay } from '../relay-origin';
 import { createManagedVoiceHost, fileManagedVoiceStore } from '../managed-voice-host';
 import type { ToolSaveEndpoint } from '../../lib/tool-save-endpoint';
-import { alertedPty, createOwnerPtyStream, type OwnerPtyStream } from '../owner-pty';
+import type { DorControlResult } from 'dor/protocol';
+import { alertedPty, createOwnerPtyStream, toolKeyResult, type OwnerPtyStream } from '../owner-pty';
 import { issueHostToken, type ProgramResume } from '../program-resume';
 import { createPtyFlowControl, type PtyFlowControl } from '../pty-flow-host';
 import type {
@@ -41,6 +42,10 @@ import {
 } from './service-protocol';
 
 /** The slice of `pty-core`'s manager the Burrow drives. */
+/** `pty-core`'s `splitOutput`, and the method `main.js` answers itself. */
+export { createToolMessageSplitter } from '../../lib/tool-message-splitter';
+export { TOOL_CONTROL_METHODS } from 'dor/protocol';
+
 export interface SidecarPtyManager {
   write(id: string, data: string): void;
   resize(id: string, cols: number, rows: number, repaint?: boolean): void;
@@ -77,17 +82,20 @@ export interface SidecarSurfaceBridge {
   /** A `notify` command: something the directory depends on changed. */
   onNotify(): void;
   /**
-   * A `pty-core` event. A `data` event is parsed here and reaches the webview
-   * as the events this emits, so `main.js` must not forward it itself. A
-   * `replay` gains the shell's nonce when its shell has signed with it.
+   * A `pty-core` event. A `data` or `tool` event is taken here and reaches
+   * the webview as the events this emits, so `main.js` must not forward it
+   * itself. A `replay` gains the shell's nonce when its shell has signed with
+   * it, and the last Tool run's reports.
    */
   onPtyEvent(event: string, data: unknown): void;
   /** A `pty:spawn` command: the id now names a new PTY generation, whose
    *  shell signs its boundaries with `shellNonce`. */
   onPtySpawn(id: unknown, shellNonce: string): void;
-  /** A `pty:input` of `typed` the webview marked `launch`: arms that
-   *  generation's `ToolLaunchLatch`, before the bytes reach the shell. */
-  onPtyLaunch(id: string, typed: string): void;
+  /** A launch id for the Tool run a window is about to type into `id`
+   *  (`OwnerPtyStream.mintToolLaunch`). */
+  mintToolLaunch(id: string): string;
+  /** `dor __tool-key` from Session `id` (`toolKeyResult`). */
+  redeemToolLaunch(id: string | undefined, params: unknown): DorControlResult<{ key: string }>;
   /**
    * A `pty:themeColors` push. The sidecar has no DOM, so the webview reports its
    * resolved terminal theme for OSC 10/11/12; anything malformed is ignored.
@@ -372,11 +380,18 @@ export function createSidecarSurfaceBridge(
         ownerStream(id).parsed.write(chunk);
         return;
       }
+      if (event === 'tool') {
+        const body = (detail as { body?: unknown }).body;
+        if (typeof body === 'string') ownerStream(id).parsed.toolMessage(body);
+        return;
+      }
       // Rides the replay `main.js` forwards next, so the webview reads it
-      // signed (`parseReplay`).
+      // signed and records the last run's Tool reports (`parseReplay`).
       if (event === 'replay') {
         const shellNonce = streams.get(id)?.parsed.signedNonce ?? exitedSignedNonces.get(id);
         if (shellNonce) (detail as { shellNonce?: string }).shellNonce = shellNonce;
+        const toolReports = streams.get(id)?.parsed.toolReports() ?? [];
+        if (toolReports.length > 0) (detail as { toolReports?: unknown }).toolReports = toolReports;
         return;
       }
       if (event !== 'exit') return;
@@ -399,9 +414,8 @@ export function createSidecarSurfaceBridge(
 
     getSaveEndpoint: id => streams.get(id)?.parsed.getSaveEndpoint() ?? null,
 
-    onPtyLaunch(id, typed) {
-      ownerStream(id).parsed.armLaunch(typed);
-    },
+    mintToolLaunch: id => ownerStream(id).parsed.mintToolLaunch(),
+    redeemToolLaunch: (id, params) => toolKeyResult(id === undefined ? undefined : streams.get(id)?.parsed, params),
 
     onPtySpawn(id, shellNonce) {
       // A reused id is a new generation: the parser must not carry the last
@@ -470,7 +484,7 @@ export interface SidecarHostOptions {
   programResume?: ProgramResume;
 }
 
-export interface SidecarHost {
+export interface SidecarHost extends Pick<SidecarSurfaceBridge, 'mintToolLaunch' | 'redeemToolLaunch'> {
   getSaveEndpoint(id: string): ToolSaveEndpoint | null;
   /** The app's one `AlertManager` (`docs/specs/standalone.md` → "Alerts").
    *  `pty-core` reports each aux terminal decision to it. */
@@ -482,9 +496,7 @@ export interface SidecarHost {
    */
   handleCommand(event: string, data: unknown): boolean;
   /**
-   * A `pty-core` event. A `data` event is parsed here and reaches the webview
-   * as the events this emits, so `main.js` must not forward it itself. A
-   * `replay` gains the shell's nonce when its shell has signed with it.
+   * A `pty-core` event (`SidecarSurfaceBridge.onPtyEvent`).
    */
   onPtyEvent(event: string, data: unknown): void;
   /** Saves what only memory holds that must outlive this process. Never rejects; bound it, since a store can hang. */
@@ -652,7 +664,6 @@ export function createSidecarHost(options: SidecarHostOptions): SidecarHost {
           if (Array.isArray(detail.ids) && isString(detail.parentWindow)) mgr.setParentWindow(detail.ids.filter(isString), detail.parentWindow);
           return true;
         case 'pty:input':
-          if (detail.launch === true && isString(id) && isString(detail.data)) bridge.onPtyLaunch(id, detail.data);
           pty.write(id as string, detail.data as string, { userInput: detail.userInput === true });
           return true;
         case 'pty:resize':
@@ -737,6 +748,8 @@ export function createSidecarHost(options: SidecarHostOptions): SidecarHost {
 
     getSaveEndpoint: bridge.getSaveEndpoint,
     onPtyEvent: bridge.onPtyEvent,
+    mintToolLaunch: bridge.mintToolLaunch,
+    redeemToolLaunch: bridge.redeemToolLaunch,
 
     saveBeforeExit: () => service.saveRevocations(),
 

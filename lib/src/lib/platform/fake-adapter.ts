@@ -10,6 +10,7 @@ import { createAlertClient, type AlertClientMethods } from '../../host/alert-cli
 import { normalizeExternalUri } from '../external-links';
 import { cwdPathsEqual } from '../terminal-state';
 import { createOwnerPtyStream, type OwnerPtyStream } from '../../host/owner-pty';
+import { createToolMessageSplitter, type SplitPart } from '../tool-message-splitter';
 import { applyTerminalSemanticEvents } from '../terminal-state-store';
 import { themeColorProvider } from '../terminal-theme';
 import { applyLiveToolEvents } from '../tool-events';
@@ -63,8 +64,9 @@ export class FakePtyAdapter implements PlatformAdapter {
   private defaultScenario: FakeScenario | null = null;
   private scenarioMap = new Map<string, FakeScenario>();
   private inputHandlers = new Map<string, (data: string) => void>();
-  /** Each PTY generation's parse site, the one every host's owner runs. */
-  private ownerStreams = new Map<string, OwnerPtyStream>();
+  /** Each PTY generation's parse site, the one every host's owner runs, with
+   *  the OSC 367 splitter a host's PTY manager runs ahead of it. */
+  private ownerStreams = new Map<string, OwnerPtyStream & { split(raw: string): SplitPart[] }>();
   private openPortsMap = new Map<string, OpenPort[]>();
   /**
    * The alerts' host role, in process: the renderer's verbs reach it through
@@ -277,7 +279,6 @@ export class FakePtyAdapter implements PlatformAdapter {
   writePty(id: string, data: string, options?: WritePtyOptions): void {
     this.alertManager.onWrite(id, options);
     if (!this.terminals.has(id)) return;
-    if (options?.launch) this.ownerStream(id).armLaunch(data);
     // Only echo if no scenario is actively playing
     if (this.activeTimers.has(id)) return;
     // Route to custom input handler if set
@@ -491,7 +492,16 @@ export class FakePtyAdapter implements PlatformAdapter {
     }
   }
 
-  private ownerStream(id: string): OwnerPtyStream {
+  async mintToolLaunch(id: string): Promise<string | null> {
+    return this.terminals.has(id) ? this.ownerStream(id).mintToolLaunch() : null;
+  }
+
+  /** `dor __tool-key` from Session `id`: the run's key, once. */
+  redeemToolLaunch(id: string, launch: string): string | null {
+    return this.ownerStreams.get(id)?.redeemToolLaunch(launch) ?? null;
+  }
+
+  private ownerStream(id: string) {
     let stream = this.ownerStreams.get(id);
     if (!stream) {
       stream = this.createOwnerStream(id);
@@ -500,8 +510,8 @@ export class FakePtyAdapter implements PlatformAdapter {
     return stream;
   }
 
-  private createOwnerStream(id: string): OwnerPtyStream {
-    return createOwnerPtyStream(id, {
+  private createOwnerStream(id: string) {
+    return Object.assign(createOwnerPtyStream(id, {
       alerts: this.alertManager,
       colorProvider: themeColorProvider,
       // The Tool and terminal-state stores are this renderer's own.
@@ -510,12 +520,15 @@ export class FakePtyAdapter implements PlatformAdapter {
       writeResponse: data => this.inputHandlers.get(id)?.(data),
       onClipboardOffer: text => offerProgramCopy(id, text),
       onChunk: chunk => this.ptyData.deliver({ id, ...chunk }),
-    });
+    }), { split: createToolMessageSplitter() });
   }
 
   private emitPtyData(id: string, data: string, options: { skipActivity?: boolean } = {}): void {
     const stream = this.ownerStream(id);
-    if (options.skipActivity) stream.writeChrome(data);
-    else stream.write(data);
+    for (const part of stream.split(data)) {
+      if (typeof part !== 'string') stream.toolMessage(part.tool);
+      else if (options.skipActivity) stream.writeChrome(part);
+      else stream.write(part);
+    }
   }
 }

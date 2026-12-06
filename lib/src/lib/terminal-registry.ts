@@ -52,6 +52,7 @@ export {
   flushTerminal,
   setPendingShellOpts,
   setTerminalFontSize,
+  typeLaunchedCommand,
   unmountElement,
 } from './terminal-lifecycle';
 export { markSessionTouched } from './terminal-store';

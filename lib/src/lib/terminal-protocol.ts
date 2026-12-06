@@ -1,9 +1,7 @@
-import { parseToolAnnounce, parseToolDehydrate, parseToolOpen, parseToolState, type ToolAnnounce, type ToolDehydrate, type ToolOpen, type ToolState } from '@dor-tools/api/osc';
 import type { ActivityNotification, ProtocolProgressUpdate } from './alert-manager';
 import { parseColor } from './css-color';
 import type { BlockedKind, ProgramReport, ProgramState } from './program-status';
 import { COMMAND_LINE_LIMIT, DIRECTION_CONTROLS, sanitizeClipboardText, sanitizeCommandLine, sanitizeText, truncateText } from './osc-sanitize';
-import { isProtocolCommandStart } from './tool-events';
 import {
   STRING_CONTROL_INTRODUCER,
   STRING_CONTROL_INTRODUCER_SCAN,
@@ -22,19 +20,13 @@ import {
   type TerminalSemanticEvent,
   type TerminalTitle,
 } from './terminal-state';
+import { withoutToolLaunch } from './tool-launch-line';
 
 export type TerminalProtocolEvent =
   | { kind: 'notification'; notification: ActivityNotification }
   /** An `OSC 52` write: never the clipboard, only an offer the copy editor
    *  shows over a shadowed drag (docs/specs/mouse-and-clipboard.md §4.6). */
   | { kind: 'clipboardOffer'; text: string }
-  | { kind: 'toolAnnounce'; announce: ToolAnnounce }
-  | { kind: 'toolState'; state: ToolState }
-  /** A request, not a report: acted on live, never reconstructed from replay. */
-  | { kind: 'toolOpen'; open: ToolOpen }
-  /** A stopping Tool's restore payload: kept only during its reap, never from
-   *  replay (`docs/specs/dor-tool.md` -> Reaping). */
-  | { kind: 'toolDehydrate'; dehydrate: ToolDehydrate }
   | { kind: 'progress'; progress: ProtocolProgressUpdate }
   | { kind: 'response'; data: string }
   /** A valid `OSC 7501` report (`parseOsc7501`). Never a title candidate. */
@@ -134,7 +126,7 @@ const OSC99_SUPPORT_PAYLOAD = 'o=always:p=title,body';
 const OSC99_RESPONSE_ID_RE = /^[A-Za-z0-9_+.-]{1,64}$/;
 // Every OSC id `parseOsc` claims. Anything else is xterm.js's, which is what
 // lets an unterminated one stream instead of filling `pending`.
-const OSC_CONSUMED_IDS = new Set(['0', '2', '7', '9', '10', '11', '12', '50', '52', '99', '133', '367', '633', '777', '7501', '7577']);
+const OSC_CONSUMED_IDS = new Set(['0', '2', '7', '9', '10', '11', '12', '50', '52', '99', '133', '633', '777', '7501', '7577']);
 // The OSC 1337 subcommands ImageAddon owns; every other 1337 is consumed.
 const OSC1337_FORWARDED = ['File=', 'MultipartFile=', 'FilePart=', 'FileEnd', 'ReportCellSize'] as const;
 const TERMINAL_BELL_EVENT: TerminalProtocolEvent = { kind: 'notification', notification: { source: 'BEL', title: 'Terminal bell', body: null } };
@@ -376,20 +368,6 @@ export class TerminalProtocolParser {
     if (content === '2' || content.startsWith('2;')) return parseOscTitle(content, 'osc2');
     if (content === '99' || content.startsWith('99;')) return this.parseOsc99(content);
     if (content === '777' || content.startsWith('777;')) return this.parseOsc777(content);
-    // OSC 367 is stripped whether or not it parses: a malformed announcement
-    // must not print itself into the user's scrollback.
-    if (content === '367') return [];
-    if (content.startsWith('367;')) {
-      const payload = content.slice('367;'.length);
-      const announce = parseToolAnnounce(payload);
-      if (announce) return [{ kind: 'toolAnnounce', announce }];
-      const state = parseToolState(payload);
-      if (state) return [{ kind: 'toolState', state }];
-      const open = parseToolOpen(payload);
-      if (open) return [{ kind: 'toolOpen', open }];
-      const dehydrate = parseToolDehydrate(payload);
-      return dehydrate ? [{ kind: 'toolDehydrate', dehydrate }] : [];
-    }
     if (content === '52' || content.startsWith('52;')) return parseOsc52(content);
     const colorResponse = this.parseColorQuery(content);
     if (colorResponse) return colorResponse;
@@ -614,19 +592,6 @@ function applyTerminalReport(sink: TerminalProtocolAlertSink, id: string, event:
   else if (event.kind === 'terminalReset') sink.terminalReset(id);
 }
 
-/**
- * The Tool announcement, state, open, dehydrate and command-start events the renderer
- * acts on, in stream order: what a parse site forwards to the renderer that
- * holds the Tool stores (`applyLiveToolEvents`). Reports stay with the owner's
- * `AlertManager`, and a response is the owner's alone to write.
- */
-export function collectTerminalToolEvents(
-  events: readonly TerminalProtocolEvent[],
-): TerminalProtocolEvent[] {
-  return events.filter((event) => event.kind === 'toolAnnounce' || event.kind === 'toolState' || event.kind === 'toolOpen'
-    || event.kind === 'toolDehydrate' || isProtocolCommandStart(event));
-}
-
 export function collectTerminalProtocolResponses(events: TerminalProtocolEvent[]): string[] {
   return events.flatMap((event) => (event.kind === 'response' ? [event.data] : []));
 }
@@ -803,7 +768,8 @@ function parseOsc133CommandLine(params: string): TerminalProtocolEvent[] {
  * UTF-8. The decoded value is capped separately at `COMMAND_LINE_LIMIT`, so
  * a megabyte of escapes is never decoded to be thrown away,
  * and sanitized *after* it, because decoding is what puts control characters
- * back. One that reduces to nothing is dropped rather than stored empty.
+ * back. One that reduces to nothing is dropped rather than stored empty. A
+ * Tool's launch line reports its bare command (`withoutToolLaunch`).
  */
 function commandLineEvents(
   encoded: string,
@@ -811,7 +777,7 @@ function commandLineEvents(
   decode: (value: string) => string,
 ): TerminalProtocolEvent[] {
   const commandLine = sanitizeCommandLine(
-    decode(truncateText(encoded, COMMAND_LINE_LIMIT * encodedWidth)),
+    withoutToolLaunch(decode(truncateText(encoded, COMMAND_LINE_LIMIT * encodedWidth))),
     COMMAND_LINE_LIMIT,
   );
   return commandLine === null ? [] : [{ kind: 'semantic', event: { type: 'commandLine', commandLine } }];
