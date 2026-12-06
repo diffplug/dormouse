@@ -43,7 +43,7 @@ Source of truth: `scripts/stage-dor-cli.mjs`, `dor/bin/dor`, `dor/bin/dor.cmd`, 
 
 ### WSL interop
 
-**Must forward through `WSLENV` each variable the CLI reads that a Windows pane has, never an unset one but `DOR_TOOL_KEY`**, keeping unrelated user entries; a Tool's launch line sets that one in the distro for a built-in Tool's Windows runtime. (rationale)
+**Must forward through `WSLENV` each variable the CLI reads that a Windows pane has, never an unset one but `DOR_TOOL_KEY`**, keeping unrelated user entries; `dor __run-tool` sets that one in the distro for a built-in Tool's Windows runtime. (rationale)
 
 - **Must run the bundled Windows runtime from WSL**, translating only its executable path; script and pipe paths stay opaque. Requires WSL's Windows interop.
 - **Must translate the caller's `PWD` back to Windows for the CLI only**, never for other Windows programs, and forward its distro name.
@@ -366,9 +366,15 @@ Source of truth: `createDorControlServer` in `standalone/sidecar/dor-control-ser
 
 **The router answers `tool.list` (`dor tool --list` and its bare picker) and `tool.openHandlers` (the `dor open` picker) first**, like `app.*` ([Handle Model](#handle-model)).
 
-The PTY owner answers `tool.redeem`, which `dor __tool-key` sends from a Tool's launch line, before any webview sees it (`docs/specs/dor-tool.md` → OSC 367).
+### Tool runs
 
-Source of truth: `toolCommand` in `dor/src/commands/tool.ts`; `openCommand` in `dor/src/commands/open.ts`; `handleToolControl` in `lib/src/components/wall/tool-control.ts`; `toolKeyResult` in `lib/src/host/owner-pty.ts`.
+The host runs a Tool as `dor __run-tool <launch> -- <command>…` (`docs/specs/dor-tool.md` → OSC 367). It redeems the launch with `tool.redeem`, which the PTY owner answers before any webview sees it, and runs the command with the key as `DOR_TOOL_KEY` in that command's environment alone.
+
+- **Must keep the key out of the shell that typed the line**: never expanded, exported, or traced there.
+- **Must give the command its terminal as the shell would**: its stdio, exit status, signals, and job control. The posix launcher `exec`s the command, in WSL too; on Windows the Node CLI spawns it, waiting out a console's Ctrl+C, which reaches the command itself.
+- **Must run the command without a key when the launch is unknown or spent**, its failure on stderr; the `--` may be missing, as PowerShell can drop it.
+
+Source of truth: `toolCommand` in `dor/src/commands/tool.ts`; `openCommand` in `dor/src/commands/open.ts`; `handleToolControl` in `lib/src/components/wall/tool-control.ts`; `toolKeyResult` in `lib/src/host/owner-pty.ts`; `dor/bin/dor`; `runTool` in `dor/src/cli.ts`.
 
 ## Future
 
