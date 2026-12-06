@@ -25,19 +25,23 @@ const BASH = findShell('bash');
 const ZSH = findShell('zsh');
 
 // The Tool, which serves no page: declares itself safe to stop, prints that it
-// started, and on Ctrl+C emits its state, the stops its own run has seen.
+// started, and on Ctrl+C tells its state, the stops its own run has seen. It
+// tells the host on its terminal, under its run's key, as a Tool must.
 const TOOL = `
+const tty = require('node:fs').openSync('/dev/tty', 'w');
+const tell = (body) => require('node:fs').writeSync(tty, '\\x1b]367;' + body + ';' + process.env.DOR_TOOL_KEY + '\\x07');
 const state = { stops: 0 };
 // The handler goes in before STARTED: the test sends Ctrl+C as soon as it reads it.
 process.on('SIGINT', () => {
   state.stops += 1;
-  process.stdout.write('\\x1b]367;dehydrate;' + JSON.stringify({ v: 1, state }) + '\\x07');
+  tell('dehydrate;' + JSON.stringify({ v: 1, state }));
   process.exit(0);
 });
-process.stdout.write('\\x1b]367;serve;{"dehydrate":true,"v":1}\\x07');
+tell('serve;{"dehydrate":true,"v":1}');
 process.stdout.write('STARTED\\n');
 setInterval(() => {}, 1000);
 `;
+const KEY = 'Kx7_-Kx7_-Kx7_-Kx7_-Kx';
 
 function session(shell = BASH) {
   const home = mkdtempSync(path.join(os.tmpdir(), 'dormouse-reap-'));
@@ -83,7 +87,7 @@ function session(shell = BASH) {
     /** Type the Tool's command and wait for it to start. */
     async run() {
       const mark = output.length;
-      mgr.write('tool', `node tool.js\r`);
+      mgr.write('tool', `DOR_TOOL_KEY=${KEY} node tool.js\r`);
       await waitFor(mark, (s) => /STARTED\r?\n/.test(s), 'Tool start');
     },
     /** Ctrl+C, the graceful-stop signal; the payload the Tool left, once the prompt is back. */
@@ -91,7 +95,7 @@ function session(shell = BASH) {
       const mark = output.length;
       mgr.write('tool', '\x03');
       const seen = await waitFor(mark, (s) => prompts(s) >= 1, 'prompt after Ctrl+C');
-      return /\x1b\]367;dehydrate;([^\x07]*)\x07/.exec(seen)?.[1] ?? null;
+      return new RegExp(`\x1b\\]367;dehydrate;([^\x07]*);${KEY}\x07`).exec(seen)?.[1] ?? null;
     },
     /** Kill the shell and wait for it to exit: a dying shell writes its
      *  history into the bare home. A SIGHUP that lands as bash redraws its

@@ -81,6 +81,9 @@ export type WindowControlMethod = (typeof WINDOW_CONTROL_METHODS)[keyof typeof W
 export const TOOL_CONTROL_METHODS = {
   list: 'tool.list',
   openHandlers: 'tool.openHandlers',
+  /** `dor __tool-key`: a launch id the host typed, redeemed once for its run's
+   *  key by the PTY's owner, never a webview. */
+  redeem: 'tool.redeem',
 } as const;
 
 export type ToolControlMethod = (typeof TOOL_CONTROL_METHODS)[keyof typeof TOOL_CONTROL_METHODS];

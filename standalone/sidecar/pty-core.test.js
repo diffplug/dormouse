@@ -121,6 +121,18 @@ test('resolveSpawnConfig passes only the host-issued OSC7577_TOKEN', () => {
   assert.equal(resolveSpawnConfig({ surfaceId: 'pane-1', env: { OSC7577_TOKEN: token } }, runtime({})).env.OSC7577_TOKEN, undefined);
 });
 
+test('resolveSpawnConfig passes no Tool key into a pane', () => {
+  const runtime = (env, platform = 'linux') => ({
+    platform,
+    env: { PATH: '/usr/bin', ...env },
+    osModule: { homedir: () => '/home/tester', tmpdir: () => '/tmp/fallback' },
+  });
+  // A launching Tool run's key would let a Tool in the pane sign for that run.
+  assert.equal(resolveSpawnConfig({ surfaceId: 'pane-1' }, runtime({ DOR_TOOL_KEY: 'k' })).env.DOR_TOOL_KEY, undefined);
+  assert.equal(resolveSpawnConfig({ surfaceId: 'pane-1' }, runtime({ dor_tool_key: 'k' }, 'win32')).env.dor_tool_key, undefined);
+  assert.equal(resolveSpawnConfig({ surfaceId: 'pane-1', env: { DOR_TOOL_KEY: 'k' } }, runtime({})).env.DOR_TOOL_KEY, undefined);
+});
+
 test('resolveSpawnConfig keeps the sidecar storage roots out of the pane', () => {
   const config = resolveSpawnConfig(
     { surfaceId: 'pane-1' },
@@ -2407,6 +2419,24 @@ test('receivedChars counts everything ever received, past a replay-buffer trim',
   assert.equal(mgr.outputSince('unknown-pane', 0), '');
   assert.equal(mgr.receivedChars('unknown-pane'), 0);
   assert.equal(reads.length, seen);
+});
+
+test('each generation\'s splitter takes Tool messages out before the replay buffer or any data event', () => {
+  const events = [];
+  let output;
+  let made = 0;
+  // A stand-in for `createToolMessageSplitter`: a message is `<…>`, whole in one read.
+  const splitOutput = () => { made += 1; return (read) => read.split(/(<[^>]*>)/).filter(Boolean).map((part) => part.startsWith('<') ? { tool: part.slice(1, -1) } : part); };
+  const mgr = create((event, data) => events.push({ event, data }), {
+    spawn() { return { pid: 1, onData(fn) { output = fn; }, onExit() {}, resize() {}, write() {}, kill() {} }; },
+  }, { replay: true, splitOutput });
+  mgr.spawn('pane-1');
+  output('a<m1>b<m2>');
+  mgr.list(['pane-1']);
+  assert.deepEqual(events.filter(({ event }) => event !== 'list').map(({ event, data }) => [event, data.data ?? data.body]), [
+    ['data', 'a'], ['tool', 'm1'], ['data', 'b'], ['tool', 'm2'], ['replay', 'ab'],
+  ]);
+  assert.equal(made, 1);
 });
 
 test('a replay-buffer trim never leaves the buffer starting inside a surrogate pair', () => {

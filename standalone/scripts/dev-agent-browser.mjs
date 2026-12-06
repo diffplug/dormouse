@@ -3,7 +3,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { closeSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeSync } from 'node:fs';
 import { AGENT_BROWSER_SOCKET_DIR_ENV, sessionForKey } from 'dor-lib-common/browser-providers';
 // cross-spawn, not node:child_process: this script spawns `dor` and
 // `agent-browser`, which are `.cmd` shims on Windows that a bare-name spawn
@@ -246,9 +246,9 @@ const fireAndForget = {
     owners.set(id, window);
     writeSidecar('pty:spawn', { id, options });
   },
-  // `userInput` and `launch` ride the write, as `pty_write` in src-tauri/src/lib.rs carries them.
-  pty_write: ({ id, data, userInput, launch }) => writeSidecar('pty:input', {
-    id, data, ...(userInput === true ? { userInput: true } : {}), ...(launch === true ? { launch: true } : {}),
+  // `userInput` rides the write, as `pty_write` in src-tauri/src/lib.rs carries it.
+  pty_write: ({ id, data, userInput }) => writeSidecar('pty:input', {
+    id, data, ...(userInput === true ? { userInput: true } : {}),
   }),
   pty_resize: ({ id, cols, rows }) => writeSidecar('pty:resize', { id, cols, rows }),
   pty_ack: ({ id, chars }) => writeSidecar('pty:ack', { id, chars }),
@@ -579,6 +579,21 @@ async function openAgentBrowser() {
 }
 
 /**
+ * Writes one OSC 367 Tool message to the terminal under this run's key
+ * (docs/specs/dor-tool.md -> OSC 367), never to standard output. Without a key
+ * or a terminal there is no host to tell.
+ */
+function tellHost(message) {
+  const key = process.env.DOR_TOOL_KEY;
+  if (!key) return;
+  try {
+    const terminal = openSync(process.platform === 'win32' ? 'CONOUT$' : '/dev/tty', 'w');
+    writeSync(terminal, `\u001b]367;${message};${key}\u001b\\`);
+    closeSync(terminal);
+  } catch { /* no terminal */ }
+}
+
+/**
  * The caller's id when this harness runs as a Dor Tool, else undefined. The
  * Tool frames the announced port in its own pane (docs/specs/dor-tool.md ->
  * Serving), so a keyed browser opened on top would split off a second copy of
@@ -649,9 +664,7 @@ try {
   startSidecar();
   // Announce the actual bound port, including an OS-assigned one.
   const vitePort = Number(new URL(viteOrigin).port);
-  process.stdout.write(
-    `\u001b]367;serve;${JSON.stringify({ port: vitePort, name: 'Dormouse dev', v: 1 })}\u001b\\`,
-  );
+  tellHost(`serve;${JSON.stringify({ port: vitePort, name: 'Dormouse dev', v: 1 })}`);
   const toolId = await callerToolId();
   if (toolId) log(`Tool ${toolId} shows the app; try: dor agent-browser --surface ${toolId} snapshot -i`);
   else await openAgentBrowser();

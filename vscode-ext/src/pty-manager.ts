@@ -13,6 +13,8 @@ import { createPtyFlowControl } from '../../lib/src/host/pty-flow-host';
 
 export interface PtyCallbacks {
   onData(id: string, data: string): void;
+  /** One OSC 367 body pty-core took out of `id`'s output, in order with `onData`. */
+  onToolMessage?(id: string, body: string): void;
   onExit(id: string, exitCode: number): void;
 }
 
@@ -302,6 +304,8 @@ function ensureChild(extensionPath: string): ChildProcess {
     } else if (msg.type === 'data') {
       bufferData(msg.id, msg.data);
       for (const cb of callbackSet) cb.onData(msg.id, msg.data);
+    } else if (msg.type === 'tool') {
+      for (const cb of callbackSet) cb.onToolMessage?.(msg.id, msg.body);
     } else if (msg.type === 'exit') {
       bufferExit(msg.id, msg.exitCode);
       for (const cb of callbackSet) cb.onExit(msg.id, msg.exitCode);
