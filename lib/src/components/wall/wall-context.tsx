@@ -198,6 +198,9 @@ export interface TerminalContextOpenOptions {
   keyboard?: boolean;
   /** Viewport coordinates the reveal grows from. */
   origin?: { x: number; y: number };
+  /** Default true. False for a reveal the user did not ask for in that pane, such as a
+   *  `dor kill`'s refusal: the context shows without taking the keyboard from where they type. */
+  takeFocus?: boolean;
 }
 
 /** One opening of the terminal context; `closing` while its exit plays. What it shows is
