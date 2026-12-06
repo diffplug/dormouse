@@ -2694,6 +2694,7 @@ export function Wall({
               <KillConfirmOverlay
                 confirmKill={confirmKill}
                 paneElements={paneElements}
+                onConfirm={() => acceptKill()}
                 onCancel={() => rejectKill()}
               />
             )}
