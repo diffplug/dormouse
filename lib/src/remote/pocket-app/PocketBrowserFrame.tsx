@@ -117,12 +117,24 @@ export function PocketBrowserFrame({
     stopServing.current = null;
   }, [opened]);
 
+  // Counts only while the page is visible, and starts over on return, so time
+  // spent backgrounded never reads as an unreachable frame origin.
   useEffect(() => {
     if (!opened || joined) return;
-    const timer = setTimeout(() => {
-      setEnded({ kind: 'failed', message: `Couldn’t reach ${new URL(opened.origin).hostname}.` });
-    }, BOOTSTRAP_TIMEOUT_MS);
-    return () => clearTimeout(timer);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const restart = () => {
+      clearTimeout(timer);
+      if (document.visibilityState === 'hidden') return;
+      timer = setTimeout(() => {
+        setEnded({ kind: 'failed', message: `Couldn’t reach ${new URL(opened.origin).hostname}.` });
+      }, BOOTSTRAP_TIMEOUT_MS);
+    };
+    restart();
+    document.addEventListener('visibilitychange', restart);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener('visibilitychange', restart);
+    };
   }, [joined, opened]);
 
   // A Tool's theme, as a pane gives it.
