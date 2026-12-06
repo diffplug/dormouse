@@ -17,7 +17,7 @@ pnpm build       # typecheck lib; build vscode extension, Pocket, frame origin, 
 
 | Where | Not obvious |
 |---|---|
-| `lib` | `tsc -b`; `tsc -p tsconfig.json` checks nothing. Stories: `pnpm test:argos <dir>` |
+| `lib` | `tsc -b`; `tsc -p tsconfig.json` checks nothing. Stories: Selfie renders them (`selfie.config.json`) |
 | `website`, `vscode-ext` | `pnpm test` is their only type check |
 | `hosted` | its database suites need Docker; root `pnpm test` skips them |
 | `standalone/src-tauri` | `cargo test` needs `DORMOUSE_NODE_BINARY`: a self-contained Node at the `devEngines` pin, such as `standalone/src-tauri/binaries/node-*` once a build has staged it |

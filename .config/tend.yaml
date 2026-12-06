@@ -22,8 +22,6 @@ checks:
 
 secrets:
   allowed:
-    - CHROMATIC_PROJECT_TOKEN
-    - ARGOS_TOKEN
     - SELFIE_UPLOAD_TOKEN
 
 workflows:
@@ -35,4 +33,3 @@ workflows:
   ci-failures:
     watched_workflows:
       - CI
-      - Argos

@@ -45,7 +45,7 @@ type Story = StoryObj<typeof ScanInvitation>;
 // The ordinary case: a live rear camera above a paste field.
 export const Scanning: Story = {};
 
-// Canonical Pocket default theme, pinned so Argos captures the dark shell.
+// Canonical Pocket default theme, pinned so Selfie captures the dark shell.
 export const ScanningKimbieDark: Story = {
   globals: { theme: 'Kimbie Dark' },
 };

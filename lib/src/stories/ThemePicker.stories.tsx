@@ -56,7 +56,7 @@ function installedTheme(index: number): DormouseTheme {
 
 /** Storybook's `play` runs before the snapshot, but the menu positions itself
  *  from a measured trigger rect — one commit later. Settle before returning so
- *  Argos never captures the pre-measurement frame. */
+ *  Selfie never captures the pre-measurement frame. */
 async function openMenu({ canvasElement }: { canvasElement: HTMLElement }) {
   const canvas = within(canvasElement);
   await userEvent.click(canvas.getByRole('button', { name: /^Theme:/ }));

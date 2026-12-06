@@ -14,7 +14,6 @@
     "test:watch": "vitest",
     "storybook": "node --dns-result-order=ipv4first node_modules/storybook/dist/bin/dispatcher.js dev -p 6006 --host 0.0.0.0 --ci",
     "build-storybook": "storybook build",
-    "test:argos": "vitest run --config vitest.argos.config.ts",
     "typecheck": "tsc -b"
   },
   "dependencies": {
@@ -42,10 +41,7 @@
     "yaml": "^2.9.0"
   },
   "devDependencies": {
-    "@argos-ci/cli": "^6.9.4",
-    "@argos-ci/storybook": "^6.4.0",
     "@storybook/addon-docs": "11.0.0-rc.1",
-    "@storybook/addon-vitest": "11.0.0-rc.1",
     "@storybook/react": "11.0.0-rc.1",
     "@storybook/react-vite": "11.0.0-rc.1",
     "@tailwindcss/vite": "^4.3.0",
@@ -55,11 +51,8 @@
     "@types/react-dom": "^19.3.0",
     "@types/ws": "^8.18.1",
     "@vitejs/plugin-react": "^6.0.2",
-    "@vitest/browser": "^5.0.0",
-    "@vitest/browser-playwright": "^5.0.0",
     "fake-indexeddb": "^6.2.5",
     "jsdom": "^31.0.0",
-    "playwright": "^1.63.0",
     "playwright-core": "^1.63.0",
     "remark-gfm": "^4.0.1",
     "storybook": "11.0.0-rc.1",

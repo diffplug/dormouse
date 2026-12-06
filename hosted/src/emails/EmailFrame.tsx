@@ -64,7 +64,7 @@ export const emailMeta = {
     remoteContent: { control: "inline-radio", options: ["loaded", "blocked"] },
     width: { control: { type: "range", min: 320, max: 800, step: 10 } },
   },
-  // Argos captures once the HTML part has loaded (pictures included), sized its
+  // Selfie captures once the HTML part has loaded (pictures included), sized its
   // frame, and set its faces.
   play: async ({ canvasElement }: { canvasElement: HTMLElement }) => {
     const iframe = canvasElement.querySelector("iframe")!;
