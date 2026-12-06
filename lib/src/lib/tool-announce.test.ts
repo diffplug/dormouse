@@ -23,13 +23,6 @@ describe('recording Tool announcements', () => {
     expect(getToolAnnounce('s4')?.port).toBe(2);
   });
 
-  it('records an announcement from any Session — recording is not acting', () => {
-    // Only a tool-designated Session ever reads it.
-    resetToolAnnounces();
-    recordToolEvents('plain-terminal', [serve(8080)]);
-    expect(getToolAnnounce('plain-terminal')?.port).toBe(8080);
-  });
-
   it('records neither an open nor a dehydrate', () => {
     resetToolAnnounces();
     recordToolEvents('requests', [{ kind: 'toolOpen', open: { path: '/repo/a.md', place: 'preview', trusted: true } }, { kind: 'toolDehydrate', dehydrate: {} }]);

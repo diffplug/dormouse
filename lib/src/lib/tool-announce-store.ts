@@ -2,7 +2,7 @@
  * Per-Session record of the latest OSC 367 `serve` announcement
  * (`docs/specs/dor-tool.md` -> Serving, OSC 367).
  *
- * Host-parsed live events and renderer-parsed raw replay feed this store
+ * The PTY owner's live events and a replay's `toolReports` feed this store
  * through `recordToolEvents` in `./tool-events.ts`.
  * Renderer state: the save endpoint kept here only matches a save reply to
  * its run; the PTY owner's `ToolRunKeys` holds the one the host POSTs to.

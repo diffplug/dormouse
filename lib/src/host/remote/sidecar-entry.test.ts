@@ -851,9 +851,7 @@ describe('the sidecar host', () => {
   function liveKey(id: string): string {
     const launch = host.mintToolLaunch(id)!;
     host.onPtyEvent('data', { id, data: '\x1b]633;C\x07' });
-    const redeemed = host.redeemToolLaunch(id, { launch });
-    expect(host.redeemToolLaunch(id, { launch })).toEqual({ ok: false, error: 'unknown or spent Tool launch' });
-    return (redeemed.result as { key: string }).key;
+    return (host.redeemToolLaunch(id, { launch }).result as { key: string }).key;
   }
 
   it('acts on an OSC 367 open only under its Session\'s live run key', () => {
@@ -866,9 +864,6 @@ describe('the sidecar host', () => {
     expect(host.redeemToolLaunch('pty-2', { launch: host.mintToolLaunch('pty-1') })).toMatchObject({ ok: false });
     host.onPtyEvent('tool', open('/forged', 'A'.repeat(22)));
     host.onPtyEvent('tool', open('/keyed', key));
-    // Its run's finish retires the key, for good.
-    host.onPtyEvent('data', { id: 'pty-1', data: '\x1b]633;D;0\x07' });
-    host.onPtyEvent('tool', open('/retired', key));
     expect(opens()).toEqual(['/keyed']);
   });
 

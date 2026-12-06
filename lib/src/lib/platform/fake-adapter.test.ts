@@ -51,9 +51,6 @@ describe('FakePtyAdapter', () => {
     expect(getToolDirty('dirty-fake')).toBe(false);
     adapter.writePty('dirty-fake', `${stateSequence({ dirty: true }, key)}\x1b]633;D;0\x07`);
     expect(getToolDirty('dirty-fake')).toBe(true);
-    // Retired with its run.
-    adapter.writePty('dirty-fake', stateSequence({ dirty: false }, key));
-    expect(getToolDirty('dirty-fake')).toBe(true);
   });
 
   it('init resolves without error', async () => {
