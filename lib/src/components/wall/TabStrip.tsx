@@ -2,6 +2,7 @@
  *  (docs/specs/dor-browser.md → "Tabs"). */
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { clsx } from 'clsx';
+import { PlusIcon } from '@phosphor-icons/react';
 import { renderModeHasTabs } from 'dor-lib-common/browser-providers';
 import type { AgentBrowserTab } from '../../lib/agent-browser-tab';
 import { useOccludePaneWebviews } from '../../lib/pane-webview-occlusion';
@@ -12,7 +13,8 @@ import { tabDisplayTitle } from './browser-url';
 
 /** The Surface's `tabs`, driven through its screen's. Absent with fewer than
  *  two tabs. Middle-click closes a tab; a double-click on the strip's own
- *  space, between or past the tabs, opens one where the Surface offers it. */
+ *  space, between or past the tabs, or its trailing +, opens one where the
+ *  Surface offers it. */
 export function TabStrip({ surfaceId, tabs }: { surfaceId: string; tabs: readonly AgentBrowserTab[] }) {
   if (tabs.length < 2) return null;
   return (
@@ -62,6 +64,17 @@ export function TabStrip({ surfaceId, tabs }: { surfaceId: string; tabs: readonl
           </button>
         </div>
       ))}
+      {getAgentBrowserScreenController(surfaceId)?.tabs?.open && (
+        <button
+          type="button"
+          aria-label="New tab"
+          title="New tab"
+          className="flex shrink-0 items-center rounded px-1 py-0.5 text-muted hover:bg-terminal-bg/60 hover:text-foreground"
+          onClick={() => runTabCommand(surfaceId, 'open')}
+        >
+          <PlusIcon size={12} />
+        </button>
+      )}
     </div>
   );
 }

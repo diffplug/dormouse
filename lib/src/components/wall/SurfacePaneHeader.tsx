@@ -11,7 +11,6 @@ import {
   ArrowClockwiseIcon,
   ArrowLeftIcon,
   ArrowRightIcon,
-  PlusIcon,
 } from '@phosphor-icons/react';
 import { HeaderActionButton } from '../HeaderActionButton';
 import { chromeButton, OVERLAY_MAX_HEIGHT, paneHeader, POPUP_SURFACE_CLASS } from '../design';
@@ -21,7 +20,7 @@ import {
   useAgentBrowserScreenController,
   useAgentBrowserDisplayMode,
 } from './agent-browser-screen';
-import { consumeTabChord, runTabCommand } from './browser-tabs';
+import { consumeTabChord } from './browser-tabs';
 import { isBlankUrl } from '../../lib/platform/browser-automation';
 import { BrowserDisplayButton } from './BrowserDisplayIcon';
 import { InlineEditInput } from './InlineEditInput';
@@ -185,12 +184,6 @@ export function SurfacePaneHeader({ id, title, parked }: PaneProps) {
                 ariaLabel="Reload"
                 tooltip="Reload"
               ><ArrowClockwiseIcon size={14} /></HeaderActionButton>
-              {screen.tabs?.open && <HeaderActionButton
-                className={chromeButton()}
-                onClick={(e) => { e.stopPropagation(); runTabCommand(id, 'open'); }}
-                ariaLabel="New tab"
-                tooltip="New tab"
-              ><PlusIcon size={14} /></HeaderActionButton>}
             </div>}
 
             {/* --key indicator for non-default keys only — the key name inline,

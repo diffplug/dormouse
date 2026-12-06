@@ -463,19 +463,6 @@ describe('SurfacePaneHeader — browser chrome', () => {
     reg.dispose();
   });
 
-  it('offers a new tab where the renderer has tabs, and none where it has not', () => {
-    const tabs = stubBrowserTabs();
-    const single = register('pane-single');
-    renderHeader(headerProps('pane-single', 'x'), stubActions());
-    expect(container.querySelector('[aria-label="New tab"]')).toBeNull();
-    single.dispose();
-    const tabbed = registerStubScreen('pane-tabbed', { tabs });
-    renderHeader(headerProps('pane-tabbed', 'x'), stubActions());
-    act(() => { container.querySelector<HTMLElement>('[aria-label="New tab"]')!.click(); });
-    expect(tabs.open).toHaveBeenCalledOnce();
-    tabbed.dispose();
-  });
-
   it('runs a tab chord typed in its URL editor, unless a pane listener already took it', () => {
     const tabs = stubBrowserTabs(2);
     const registration = registerStubScreen('pane-chord', { chrome: CHROME, tabs });

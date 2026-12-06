@@ -1204,6 +1204,14 @@ describe('AgentBrowserPanel tabs', () => {
     expect(tabRequests(host)).toEqual([{ action: 'new' }]);
   });
 
+  it('opens a new tab from the strip\'s trailing +', async () => {
+    const host = await renderWithTabs();
+    await act(async () => {
+      container.querySelector<HTMLElement>('[data-tab-strip] [aria-label="New tab"]')!.click();
+    });
+    expect(tabRequests(host)).toEqual([{ action: 'new' }]);
+  });
+
   it('runs the tab chords itself, sending neither their keydown nor their keyup to the page', async () => {
     const host = await renderWithTabs();
     await chord({ key: 't', code: 'KeyT', metaKey: true });
@@ -1310,6 +1318,7 @@ describe('AgentBrowserPanel tabs', () => {
   it('gives a Tool\'s page its tab chords, and offers no new tab', async () => {
     const host = await renderWithTabs(TWO_TABS, { params: { surfaceType: 'tool', toolName: 'viewer', command: 'view x', toolKey: ['viewer', 'x'] } });
     expect(getAgentBrowserScreenController('ab-panel')?.tabs?.open).toBeUndefined();
+    expect(container.querySelector('[aria-label="New tab"]')).toBeNull();
     await chord({ key: 't', code: 'KeyT', metaKey: true });
     expect(tabRequests(host)).toEqual([]);
     expect(sentKeys().length).toBe(2);
