@@ -526,13 +526,9 @@ export class FakePtyAdapter implements PlatformAdapter {
   private emitPtyData(id: string, data: string, options: { skipActivity?: boolean } = {}): void {
     const stream = this.ownerStream(id);
     for (const part of stream.split(data)) {
-      if (typeof part !== 'string') {
-        stream.toolKeys.message(part.tool);
-        continue;
-      }
-      const text = stream.toolKeys.redact(part);
-      if (options.skipActivity) stream.writeChrome(text);
-      else stream.write(text);
+      if (typeof part !== 'string') stream.toolKeys.message(part.tool);
+      else if (options.skipActivity) stream.writeChrome(stream.toolKeys.redact(part));
+      else stream.write(stream.toolKeys.redact(part));
     }
   }
 }
