@@ -1,6 +1,6 @@
 import { useLayoutEffect } from 'react';
 import type { Meta, StoryObj } from '@storybook/react';
-import { expect, fn, userEvent, within } from 'storybook/test';
+import { expect, fn, userEvent, waitFor, within } from 'storybook/test';
 import { ToolImproveModal } from '../components/wall/ToolImproveModal';
 import { toolImproveFacts } from '../components/wall/tool-improve-prompt';
 
@@ -79,7 +79,8 @@ const promptIn = (dialog: HTMLElement, state: 'open' | 'shut') => [...within(dia
 async function expectOpenedCollapsed() {
   const dialog = getDialog();
   await expect(within(dialog).getByRole('radio', { checked: true })).toBeInTheDocument();
-  await expect(within(dialog).getByRole('button', { name: /Copy prompt/ })).toHaveFocus();
+  // The frame focuses it in an effect, which a built Storybook runs outside `act`, so after this line.
+  await waitFor(() => expect(within(dialog).getByRole('button', { name: /Copy prompt/ })).toHaveFocus());
   const toggle = within(dialog).getByRole('button', { name: 'Show details' });
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');
   await expect(document.getElementById(toggle.getAttribute('aria-controls')!)).toHaveAttribute('aria-hidden', 'true');

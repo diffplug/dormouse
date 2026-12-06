@@ -306,13 +306,17 @@ export const ContiguousGroupDrop: Story = {
   },
 };
 
+const SELF_FOCUSING_PAGE = '/fixtures/self-focusing-page.htm';
+
 /** The self-focusing fixture page under this server's other loopback name: a
  *  cross-site origin, as every Dormouse frame is to its webview. The server
- *  listens on one address family only, so ask which name reaches it. */
+ *  listens on one address family only, so ask which name reaches it. Selfie
+ *  answers one origin alone, and its render never runs this story's play, which
+ *  needs Vitest, so there the page is framed same-origin, just for the picture. */
 async function crossOriginPageUrl(): Promise<string> {
-  const path = '/src/stories/fixtures/self-focusing-page.htm';
+  if ((window as { __SELFIE_RENDER__?: boolean }).__SELFIE_RENDER__) return `${location.origin}${SELF_FOCUSING_PAGE}`;
   for (const host of ['127.0.0.1', '[::1]', 'localhost'].filter((name) => name !== location.hostname)) {
-    const url = `${location.protocol}//${host}:${location.port}${path}`;
+    const url = `${location.protocol}//${host}:${location.port}${SELF_FOCUSING_PAGE}`;
     try {
       await fetch(url, { mode: 'no-cors', signal: AbortSignal.timeout(2000) });
       return url;

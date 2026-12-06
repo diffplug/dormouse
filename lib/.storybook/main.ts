@@ -32,8 +32,12 @@ const config: StorybookConfig = {
   // TypeScript 6 compiler API, which the workspace's TypeScript 7 lacks.
   typescript: { reactDocgen: false },
   features: { docgenServer: false },
-  // The pictures and faces the Hosted emails load from dormouse.sh (`hosted/src/emails/EmailFrame.tsx`).
-  staticDirs: [{ from: '../../website/public/email', to: '/email' }],
+  // The pictures and faces the Hosted emails load from dormouse.sh (`hosted/src/emails/EmailFrame.tsx`),
+  // and pages stories frame, so they're in a built Storybook too.
+  staticDirs: [
+    { from: '../../website/public/email', to: '/email' },
+    { from: '../src/stories/fixtures', to: '/fixtures' },
+  ],
   viteFinal: (config) => {
     const stub = path.resolve(here, 'tauri-stub.ts');
     const windowMock = path.resolve(here, 'tauri-window-mock.ts');

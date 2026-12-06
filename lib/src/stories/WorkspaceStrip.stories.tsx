@@ -183,11 +183,18 @@ export const OverflowWidthTween: Story = {
   play: async ({ canvasElement }) => {
     const tab = await requireElement<HTMLElement>(`[data-workspace-tab="${ws(1)}"]`, 'Bravo tab');
     const animate = cfg.layout.animate;
+    const matchMedia = window.matchMedia;
     const animations: Animation[] = [];
     try {
       // Snapshot runs normally disable motion; this story checks its geometry
-      // at exact times, then finishes it before the screenshot.
+      // at exact times, then finishes it before the screenshot. Selfie also
+      // renders preferring reduced motion, which snaps the tween as well.
       cfg.layout.animate = true;
+      window.matchMedia = (query) => {
+        const list = matchMedia.call(window, query);
+        if (query.includes('prefers-reduced-motion')) Object.defineProperty(list, 'matches', { value: false });
+        return list;
+      };
       const before = tab.getBoundingClientRect().width;
       flushSync(() => renameWorkspace(ws(1), 'Bravo has a very long title'));
       animations.push(...canvasElement.getAnimations({ subtree: true }));
@@ -210,6 +217,7 @@ export const OverflowWidthTween: Story = {
     } finally {
       animations.forEach((animation) => animation.cancel());
       cfg.layout.animate = animate;
+      window.matchMedia = matchMedia;
     }
   },
 };
