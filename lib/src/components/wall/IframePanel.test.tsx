@@ -840,10 +840,10 @@ describe('iframe failures offer a way out', () => {
       onOpenBrowserPane.mockClear();
       await openWindow('/again');
       await asked();
-      // Once the activation lapses, the next click's first open skips it again.
+      // Once the activation lapses, with no request meanwhile, the next
+      // click's first open skips it again.
       activation.isActive = false;
-      await openWindow('/lapsed');
-      await asked();
+      await act(() => new Promise((resolve) => setTimeout(resolve, 300)));
       activation.isActive = true;
       await openWindow('/next');
       expect(onOpenBrowserPane).toHaveBeenCalledExactlyOnceWith('iframe-activated', 'http://example.test/next');

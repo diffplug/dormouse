@@ -57,8 +57,16 @@ const WEBVIEW_REMEDY: Remedy = { label: 'webview', open: 'dor webview' };
 /** Whether an `open-window` already skipped the confirm under the app window's
  * current activation, which every panel shares. Like a popup blocker, only the
  * first does: a click handler looping `window.open()` gets prompts for the rest,
- * and so does a second real click inside the same activation window. */
+ * and so does a second real click inside the same activation window. The flag
+ * clears once that activation lapses. */
 let openedThisActivation = false;
+function clearWhenActivationLapses() {
+  const timer = setInterval(() => {
+    if (navigator.userActivation?.isActive) return;
+    openedThisActivation = false;
+    clearInterval(timer);
+  }, 250);
+}
 
 type Resolution =
   | { kind: 'empty' }
@@ -487,9 +495,9 @@ export function IframePanel({ id, title, params, parked, onReady }: PaneProps & 
         // window, while this frame holds focus, and the first open under it.
         // Otherwise the user confirms.
         const activated = navigator.userActivation?.isActive ?? false;
-        if (!activated) openedThisActivation = false;
         if (activated && !openedThisActivation && fromFocusedFrame(e)) {
           openedThisActivation = true;
+          clearWhenActivationLapses();
           actions.onOpenBrowserPane?.(id, mapped);
         } else setPendingOpenUrl(mapped);
         return;
