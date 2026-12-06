@@ -970,7 +970,7 @@ describe('an editor panel re-initializing', () => {
     }
   });
 
-  it('replays an exited PTY\'s last Tool reports, past a post-exit flush', async () => {
+  it('forgets an exited PTY\'s Tool reports, past a post-exit flush', async () => {
     const panel = fakeWebview();
     const panelRouter = router.attachRouter(panel.channel, { killOnDispose: true });
     try {
@@ -984,7 +984,7 @@ describe('an editor panel re-initializing', () => {
 
       panel.send({ type: 'dormouse:init' });
       expect(panel.posted.filter((message) => message.type === 'pty:replay'))
-        .toEqual([{ type: 'pty:replay', id: 'exited-tool-pty', data: '', toolReports: [{ kind: 'toolState', state: { dirty: true } }] }]);
+        .toEqual([{ type: 'pty:replay', id: 'exited-tool-pty', data: '' }]);
     } finally {
       panelRouter.dispose();
     }

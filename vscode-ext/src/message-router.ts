@@ -2,7 +2,7 @@ import { hostname } from 'node:os';
 import * as vscode from 'vscode';
 import * as ptyManager from './pty-manager';
 import { createAlertHost, type AlertRealm } from '../../lib/src/host/alert-host';
-import { alertedPty, createOwnerPtyStream, replayExtras, toolKeyResult, type OwnerPtyStream, type ReplayExtras } from '../../lib/src/host/owner-pty';
+import { alertedPty, createOwnerPtyStream, replayExtras, toolKeyResult, type OwnerPtyStream } from '../../lib/src/host/owner-pty';
 import {
   parseTerminalColors,
   type TerminalColorProvider,
@@ -224,10 +224,9 @@ const alertedPtys = alertedPty(alertManager, ptyManager);
 const ownerPtyStreams = new Map<string, OwnerPtyStream>();
 /** Each generation's shell nonce (`TerminalProtocolParser`), issued at its spawn. */
 const shellNonces = new Map<string, string>();
-/** What each exited generation's exit left: its replay and any post-exit
- *  flush still read signed, and its replay still carries its last Tool run's
- *  reports. */
-const exitedPtyReplays = new Map<string, ReplayExtras>();
+/** The nonce of each exited generation whose shell had signed, kept past its
+ *  exit: its replay and any post-exit flush still read signed. */
+const exitedSignedNonces = new Map<string, string>();
 
 // The extension-host parser has no DOM, so webviews push their resolved terminal
 // theme colors (see VSCodeAdapter.pushThemeColors). Cached here and read lazily
@@ -282,8 +281,8 @@ ptyManager.addCallbacks({
     log.info(`[alert-feed] ${id}: PTY exited`);
     alertManager.onExit(id, exitCode);
     programResume.forget(id);
-    const stream = ownerPtyStreams.get(id);
-    if (stream) exitedPtyReplays.set(id, replayExtras(stream));
+    const signedNonce = ownerPtyStreams.get(id)?.signedNonce;
+    if (signedNonce) exitedSignedNonces.set(id, signedNonce);
     ownerPtyStreams.delete(id);
     for (const listener of processedExitListeners) listener(id, exitCode);
   },
@@ -339,7 +338,7 @@ function getOwnerPtyStream(id: string): OwnerPtyStream {
       colorProvider: themeColorProvider,
       localHost: hostname(),
       shellNonce: shellNonces.get(id),
-      signed: exitedPtyReplays.get(id)?.shellNonce !== undefined,
+      signed: exitedSignedNonces.has(id),
       onToolEvents: (events) => { for (const listener of toolEventsListeners) listener(id, events); },
       onSemanticEvents: (events) => { for (const listener of semanticEventsListeners) listener(id, events); },
       onClipboardOffer: (text) => { for (const listener of clipboardOfferListeners) listener(id, text); },
@@ -633,7 +632,7 @@ export function attachRouter(
         // with (docs/specs/terminal-state.md -> "Shell-integration injection").
         const shellNonce = issueHostToken();
         shellNonces.set(msg.id, shellNonce);
-        exitedPtyReplays.delete(msg.id);
+        exitedSignedNonces.delete(msg.id);
         ptyManager.spawn(msg.id, { ...spawnOptions, resumeToken: programResume.spawned(msg.id), shellNonce });
         break;
       }
@@ -663,7 +662,7 @@ export function attachRouter(
         programResume.forget(msg.id);
         ownerPtyStreams.delete(msg.id);
         shellNonces.delete(msg.id);
-        exitedPtyReplays.delete(msg.id);
+        exitedSignedNonces.delete(msg.id);
         ptyManager.kill(msg.id);
         break;
       case 'pty:getCwds':
@@ -895,7 +894,7 @@ export function attachRouter(
           // One per listed PTY, empty or not: the collector finishes on a
           // replay for each, and would otherwise wait out its timeout.
           // Read signed throughout when its shell has signed (`parseReplay`).
-          post({ type: 'pty:replay', id, data: ptyManager.getScrollback(id) ?? '', ...replayExtras(ownerPtyStreams.get(id), exitedPtyReplays.get(id)) } satisfies ExtensionMessage);
+          post({ type: 'pty:replay', id, data: ptyManager.getScrollback(id) ?? '', ...replayExtras(ownerPtyStreams.get(id), exitedSignedNonces.get(id)) } satisfies ExtensionMessage);
         }
         for (const [id] of reconnectable) {
           const alertState = alertManager.getState(id);
@@ -971,7 +970,7 @@ export function attachRouter(
         if (killOnDispose) {
           ownerPtyStreams.delete(id);
           shellNonces.delete(id);
-          exitedPtyReplays.delete(id);
+          exitedSignedNonces.delete(id);
         }
       }
       ownedPtyIds.clear();
