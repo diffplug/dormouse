@@ -128,7 +128,7 @@ export function AgentBrowserScreenModal({
               aria-pressed={current}
               disabled={renderer.refusal !== undefined}
               onClick={() => choose(renderer.mode)}
-              className="flex items-start gap-2 text-left aria-pressed:bg-current/10 focus:outline focus:outline-1 focus:outline-focus-ring"
+              className="flex items-start gap-2 text-left aria-pressed:bg-current/10"
             >
               <span className="flex min-w-0 flex-1 flex-col gap-1">
                 <span className="flex flex-wrap items-center gap-x-2 text-sm text-foreground">
