@@ -6,7 +6,7 @@ import { PlusIcon } from '@phosphor-icons/react';
 import { renderModeHasTabs } from 'dor-lib-common/browser-providers';
 import type { AgentBrowserTab } from '../../lib/agent-browser-tab';
 import { useOccludePaneWebviews } from '../../lib/pane-webview-occlusion';
-import { answerModalChoice, blockRepeatActivation, ModalChoiceButton, modalOverlay, ModalSurface } from '../design';
+import { answerModalChoice, blockRepeatActivation, ModalChoiceButton, useHoldKeysPastClose, modalOverlay, ModalSurface } from '../design';
 import { createWorkspaceStripDrag } from '../workspace-strip-drag';
 import { getAgentBrowserScreenController, type RenderMode } from './agent-browser-screen';
 import { closeTab, runTabCommand } from './browser-tabs';
@@ -128,8 +128,9 @@ export function useTabSwapGate(count: number): { gate(mode: RenderMode, swap: ()
  *  the active tab closes the `others`. Drawn inside the pane, not as a
  *  window-wide modal: it answers only keys typed into it, so other panes keep
  *  theirs, and it hides and goes inert with its Workspace. It takes the focus as
- *  it appears, and holds the dialog lease only while it has the focus, so a
- *  command-mode key typed here is its own. */
+ *  it appears, or from a press anywhere in it, and holds the dialog lease only
+ *  while it has the focus, so a command-mode key typed here is its own. Closed
+ *  by any route, it hands the focus back to its pane. */
 function TabSwapConfirm({ others, onContinue, onCancel }: {
   others: number;
   onContinue(): void;
@@ -139,17 +140,32 @@ function TabSwapConfirm({ others, onContinue, onCancel }: {
   useOccludePaneWebviews(useContext(WorkspaceActiveContext));
   const [focused, setFocused] = useState(true);
   useDialogKeyboardOwner(focused);
+  const holdPastClose = useHoldKeysPastClose();
+  const ref = useRef<HTMLDivElement>(null);
   const continueRef = useRef<HTMLButtonElement>(null);
-  useEffect(() => { continueRef.current?.focus(); }, []);
+  useEffect(() => {
+    continueRef.current?.focus();
+    const pane = ref.current?.parentElement?.closest<HTMLElement>('[tabindex]');
+    // The focused button went with it, leaving the focus on <body>.
+    return () => { if (!document.activeElement || document.activeElement === document.body) pane?.focus(); };
+  }, []);
   return (
     // Stops the pane, which would forward presses and keys, from seeing them.
     <div
+      ref={ref}
       className={clsx(modalOverlay({ scope: 'target' }), 'absolute inset-0 z-10')}
-      onMouseDown={(e) => e.stopPropagation()}
+      onMouseDown={(e) => {
+        e.stopPropagation();
+        // A press off its buttons would focus the pane frame, which its keys never reach.
+        if ((e.target as Element).closest('button')) return;
+        e.preventDefault();
+        continueRef.current?.focus();
+      }}
       onFocus={() => setFocused(true)}
       onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setFocused(false); }}
       onKeyDown={(e) => {
         e.stopPropagation();
+        holdPastClose(e.nativeEvent);
         if (blockRepeatActivation(e.nativeEvent)) return;
         if (e.key === 'Escape') onCancel();
         else answerModalChoice(e.currentTarget, e.nativeEvent);
