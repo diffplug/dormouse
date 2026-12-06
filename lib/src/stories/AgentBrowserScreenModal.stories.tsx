@@ -15,7 +15,7 @@ interface StoryArgs {
   syncEngaged: boolean;
   /** false ⇒ host can't drive the viewport ⇒ a note replaces Resolution. */
   hostCapable: boolean;
-  /** The page's URL; an https page refuses the iframe embed. */
+  /** The page's URL; a non-http(s) page refuses the iframe embed. */
   url?: string;
 }
 
@@ -25,7 +25,7 @@ interface StoryArgs {
 function useMockController(args: StoryArgs): ScreenController {
   return useMemo<ScreenController>(() => {
     const url = args.url ?? 'http://localhost:5173/';
-    const chrome: ChromeSnapshot = { url, displayUrl: url.replace(/^https?:\/\//, ''), title: 'Vite + React', key: null };
+    const chrome: ChromeSnapshot = { url, displayUrl: url.replace(/^[a-z]+:\/\/+/, ''), title: 'Vite + React', key: null };
     const snapshot: ScreenSnapshot = {
       renderMode: args.renderMode,
       viewport: { w: args.vpW, h: args.vpH, dpr: args.vpDpr },
@@ -152,10 +152,10 @@ export const NoPopOut: Story = {
   },
 };
 
-// An https page: the embed row keeps its number but is inert, saying why.
+// A file page: the embed row keeps its number but is inert, saying why.
 export const EmbedRefused: Story = {
   args: {
-    url: 'https://example.com/account',
+    url: 'file:///tmp/report.html',
     vpW: 980, vpH: 560, vpDpr: 2,
     syncEngaged: true,
     hostCapable: true,

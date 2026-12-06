@@ -128,7 +128,7 @@ export function AgentBrowserScreenModal({
               aria-pressed={current}
               disabled={renderer.refusal !== undefined}
               onClick={() => choose(renderer.mode)}
-              className="flex items-start gap-2 text-left aria-pressed:bg-current/10"
+              className="flex items-start gap-2 text-left aria-pressed:bg-current/10 focus:outline focus:outline-1 focus:outline-focus-ring"
             >
               <span className="flex min-w-0 flex-1 flex-col gap-1">
                 <span className="flex flex-wrap items-center gap-x-2 text-sm text-foreground">
@@ -156,8 +156,8 @@ export function AgentBrowserScreenModal({
         ))}
       {applyError && <p role="alert" className="mt-3 text-xs text-muted">{applyError}</p>}
 
-      <div className="mt-4 flex justify-end text-xs">
-        <ModalChoiceButton choiceKey="Esc" onClick={onClose}>Close</ModalChoiceButton>
+      <div className="mt-4 flex text-xs">
+        <ModalChoiceButton choiceKey="Esc" onClick={onClose} className="text-left">Close</ModalChoiceButton>
       </div>
     </ModalFrame>
   );
@@ -229,8 +229,8 @@ function Resolution({ controller, measured, syncEngaged, onResize, onApply }: {
           <DimInput label="W" value={w} onChange={setW} />
           <DimInput label="H" value={h} onChange={setH} />
           <DimInput label="DPR" value={dpr} onChange={(value) => { setDpr(value); setExplicitDpr(true); }} />
-          <button type="submit" disabled={!valid} className={modalActionButton({ tone: 'primary' })}>
-            Apply <Shortcut onFill>Enter</Shortcut>
+          <button type="submit" disabled={!valid} className={modalActionButton()}>
+            Apply <Shortcut>Enter</Shortcut>
           </button>
         </form>
       )}
