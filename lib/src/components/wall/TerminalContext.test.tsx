@@ -109,7 +109,7 @@ it('lists every launch target of every offered provider, numbered by position, w
   expect(container.querySelector('select')).toBeNull();
   expect(button('Open in…').textContent).toBe('open [i]n…');
   await click('Open in…');
-  // The Display modal's order, so a renderer has one number everywhere; the system browser, which leaves the app, last.
+  // The system browser, which leaves the app, comes after every renderer.
   expect(rows('Open localhost:5173 in')).toEqual(['[1]iframe embed', '[2]agent-browser screencast', '[3]agent-browser popout', '[4]playwright screencast', '[5]playwright popout', '[6]system browser']);
   // Enter takes the first, which stays in the app.
   expect(document.activeElement).toBe(button('Open in iframe embed'));

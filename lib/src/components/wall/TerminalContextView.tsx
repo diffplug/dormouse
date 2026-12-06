@@ -34,8 +34,8 @@ type Action = () => void | Promise<void>;
 /** A launch target or (`push`) a page to push to a phone; `label` names an unavailable one's reason. */
 type PortAction = { mode?: PortMode; push?: string; text: string; label: string; disabled: boolean };
 
-/** Every launch target, `providers`' in order, named as the Display modal names them and in its
- *  order, so a renderer has one number everywhere; the system browser, which leaves the app, last. */
+/** Every launch target, `providers`' in order, named as the Display modal names them, so the
+ *  terminal's port row and the browser context number a renderer alike; the system browser, which leaves the app, last. */
 function portActions(providers: readonly BrowserAutomationProvider[], offered: readonly RenderMode[], iframeRefusal: string | null): PortAction[] {
   const targets: { mode: PortMode; text: string; unavailable: string | null }[] = [
     // Where the host has pane webviews, a web page opens in one by default.
