@@ -27,6 +27,7 @@ import type { AlertStateDetail } from '../../lib/platform/types';
 import { DEFAULT_MANAGED_VOICE_ID, MANAGED_VOICES } from '../../lib/platform/managed-voice-types';
 import { openSequence, serveSequence, stateSequence } from '@dor-tools/api/osc';
 import { PTY_HIGH_WATERMARK_CHARS, PTY_LOW_WATERMARK_CHARS } from '../../lib/pty-flow';
+import { toolMessageBody as body } from '../../lib/tool-message-test-utils';
 
 // A stock Hosted build: the test runner bakes no define, which reads as self-host.
 vi.mock('../relay-origin', async (importOriginal) => {
@@ -110,9 +111,6 @@ afterEach(() => {
   alerts.dispose();
   vi.useRealTimers();
 });
-
-/** What the splitter hands the owner: an OSC 367's body after `367;`. */
-const body = (sequence: string) => sequence.slice('\x1b]367;'.length, -1);
 
 describe('asking the webview', () => {
   it('carries the op and its params, and settles on the answer', async () => {

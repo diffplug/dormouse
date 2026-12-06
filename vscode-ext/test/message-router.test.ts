@@ -18,6 +18,7 @@ import type { PeerLinkDeps } from '../src/peer-link';
 import type { BurrowDeps } from '../src/burrow';
 import type { WebviewChannel } from '../src/webview-messaging';
 import { openSequence, serveSequence, stateSequence } from '@dor-tools/api/osc';
+import { toolMessageBody as body } from '../../lib/src/lib/tool-message-test-utils';
 import { removeDir, tempStorageDir } from './helpers';
 
 /** What `message-router.ts` hands the two modules it configures at load. */
@@ -240,8 +241,6 @@ it('answers a batched cwd probe under its request id', async () => {
   } finally { disposable.dispose(); }
 });
 
-/** What the splitter hands the owner: an OSC 367 sequence's body after `367;`. */
-const body = (sequence: string) => sequence.slice('\x1b]367;'.length, -1);
 
 /** The `tool:result` the router posted to `webview` for `requestId`. */
 function answered(webview: ReturnType<typeof fakeWebview>, requestId: string) {

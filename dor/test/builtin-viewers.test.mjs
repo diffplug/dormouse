@@ -62,7 +62,7 @@ async function spawnViewer(verb, target, extra = []) {
     child.once('exit', code => reject(new Error(`viewer exited early: ${code}`)));
     child.stdout.on('data', chunk => {
       output = unkeyed(output + chunk);
-      const match = /\x1b\]367;serve;(\{[^\x07]*\})\x07/.exec(output);
+      const match = /\x1b\]367;serve;(\{[^\x1b]*\})\x1b\\/.exec(output);
       if (match) resolve(JSON.parse(match[1]));
     });
   });
@@ -105,7 +105,7 @@ test('the file entry titles itself, announces its port and path, serves the stag
 // Unknown is not clean (docs/specs/dor-tool.md -> Unsaved changes): a view
 // that cannot change says so itself, while an editor reports once it loads.
 test('the file entry reports a read-only view clean at once, and leaves an editor to report itself', { timeout: 10_000 }, async () => {
-  const clean = '\x1b]367;state;{"v":1,"dirty":false}\x07';
+  const clean = '\x1b]367;state;{"v":1,"dirty":false}\x1b\\';
   const gif = join(root, 'pixel.gif');
   await writeFile(gif, 'GIF89a');
   // PNG and JPEG open in the image editor, unless past its 32 MiB bound.
@@ -166,7 +166,7 @@ test('the folder entry selects and activates with OSC 367 open, in the order the
     assert.deepEqual(JSON.parse((await post(viewer, 'activate', { path: 'a.txt' })).body), { ok: true, status: 'sent' });
     const file = join(root, 'a.txt');
     // The terminal and the HTTP reply travel separately; wait for both requests to arrive.
-    const opens = () => [...read().matchAll(/\x1b\]367;open;(\{[^\x07]*\})\x07/g)].map(match => JSON.parse(match[1]));
+    const opens = () => [...read().matchAll(/\x1b\]367;open;(\{[^\x1b]*\})\x1b\\/g)].map(match => JSON.parse(match[1]));
     for (let tries = 0; opens().length < 2 && tries < 100; tries++) await new Promise(resolve => setTimeout(resolve, 20));
     assert.deepEqual(opens(), [
       { v: 1, path: file, place: 'preview', trusted: true },

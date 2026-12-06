@@ -2,12 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { dehydrateSequence, openSequence, serveSequence, stateSequence, validToolKey } from '@dor-tools/api/osc';
 import type { TerminalProtocolEvent } from './terminal-protocol';
 import type { ToolEvent } from './tool-events';
+import { toolMessageBody as body } from './tool-message-test-utils';
 import { ToolRunKeys } from './tool-run-keys';
 
 const start: TerminalProtocolEvent = { kind: 'semantic', event: { type: 'commandStart', source: 'osc633_boundaries' } };
 const finish: TerminalProtocolEvent = { kind: 'semantic', event: { type: 'commandFinish', exitCode: 0 } };
-/** What the splitter hands the owner: the sequence's body after `367;`. */
-const body = (sequence: string) => /^\x1b\]367;(.*)\x07$/s.exec(sequence)![1];
 const OTHER = 'A'.repeat(22);
 
 function keys() {

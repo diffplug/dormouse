@@ -29,7 +29,7 @@ const ZSH = findShell('zsh');
 // tells the host on its terminal, under its run's key, as a Tool must.
 const TOOL = `
 const tty = require('node:fs').openSync('/dev/tty', 'w');
-const tell = (body) => require('node:fs').writeSync(tty, '\\x1b]367;' + body + ';' + process.env.DOR_TOOL_KEY + '\\x07');
+const tell = (body) => require('node:fs').writeSync(tty, '\\x1b]367;' + body + ';' + process.env.DOR_TOOL_KEY + '\\x1b\\\\');
 const state = { stops: 0 };
 // The handler goes in before STARTED: the test sends Ctrl+C as soon as it reads it.
 process.on('SIGINT', () => {
@@ -95,7 +95,7 @@ function session(shell = BASH) {
       const mark = output.length;
       mgr.write('tool', '\x03');
       const seen = await waitFor(mark, (s) => prompts(s) >= 1, 'prompt after Ctrl+C');
-      return new RegExp(`\x1b\\]367;dehydrate;([^\x07]*);${KEY}\x07`).exec(seen)?.[1] ?? null;
+      return new RegExp(`\x1b\\]367;dehydrate;([^\x1b]*);${KEY}\x1b\\\\`).exec(seen)?.[1] ?? null;
     },
     /** Kill the shell and wait for it to exit: a dying shell writes its
      *  history into the bare home. A SIGHUP that lands as bash redraws its
