@@ -412,15 +412,20 @@ export const modalActionButton = tv({
 /** A modal choice labelled with the key that answers it. A single character
  *  (`1`) is pressed by `ModalFrame` when typed outside a text field; any longer
  *  label (`Esc`) only names the key `onEscape` answers. Numbered choices count
- *  from `1` by position, the default first; a disabled one keeps its number. */
-export function ModalChoiceButton({ choiceKey, tone = 'secondary', className, children, ...props }: ComponentProps<'button'> & {
+ *  from `1` by position, the default first, and a row of them reads `[1]` first
+ *  and `[Esc]` last; a disabled one keeps its number. Only the button Enter
+ *  presses, the one the dialog focuses, takes the primary tone, and its ring
+ *  shows after that programmatic focus too. `keyClassName` sizes the key, to
+ *  line up the labels of a stacked list. */
+export function ModalChoiceButton({ choiceKey, keyClassName, tone = 'secondary', className, children, ...props }: ComponentProps<'button'> & {
   choiceKey?: string;
+  keyClassName?: string;
   tone?: 'primary' | 'secondary';
 }) {
   return (
     <button type="button" data-modal-key={choiceKey?.length === 1 ? choiceKey : undefined}
-      className={modalActionButton({ tone, class: className })} {...props}>
-      {choiceKey && <><Shortcut onFill={tone === 'primary'}>{choiceKey}</Shortcut>{' '}</>}
+      className={modalActionButton({ tone, class: clsx('focus:outline focus:outline-1 focus:outline-focus-ring', className) })} {...props}>
+      {choiceKey && <><Shortcut onFill={tone === 'primary'} className={keyClassName}>{choiceKey}</Shortcut>{' '}</>}
       {children}
     </button>
   );

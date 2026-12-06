@@ -8,6 +8,9 @@ import { clearToolDirty, recordToolDirty } from '../lib/tool-dirty-store';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
+/** The filled buttons: only the one Enter presses may be. */
+const primaries = () => [...document.querySelectorAll('[role="dialog"] button.bg-header-active-bg')];
+
 const press = (key: string) => act(async () => {
   document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
 });
@@ -27,6 +30,7 @@ async function ask(userGesture: boolean, answer: (allowed: Promise<boolean>) => 
 
 it('starts a close of the user\'s own on Save, so Enter saves, and answers 2 with Discard', () => ask(true, async allowed => {
   expect(document.activeElement?.textContent).toBe('[1] Save');
+  expect(primaries()).toEqual([document.activeElement]);
   await press('2');
   expect(await allowed).toBe(true);
   expect(document.getElementById('save-tool-title')).toBeNull();
@@ -35,6 +39,7 @@ it('starts a close of the user\'s own on Save, so Enter saves, and answers 2 wit
 // A Tool's own navigation can ask with no gesture: no stray key may discard.
 it('starts a close a Tool raised on Cancel, and answers no number', () => ask(false, async () => {
   expect(document.activeElement?.textContent).toBe('[Esc] Cancel');
+  expect(primaries()).toEqual([]);
   await press('2');
   expect(document.getElementById('save-tool-title')).not.toBeNull();
 }));

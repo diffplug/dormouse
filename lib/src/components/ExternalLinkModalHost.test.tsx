@@ -64,6 +64,8 @@ it('names the scheme of a link that opens another app, starts on Cancel, and ope
   expect(title.textContent).toBe('This link opens another app: vscode: — open in editor');
   expect(document.body.textContent).toContain('registered for vscode: links');
   expect(label(document.activeElement)).toBe('Cancel');
+  // Only the button Enter presses is filled.
+  expect(document.querySelector('[role="dialog"] button.bg-header-active-bg')).toBeNull();
   act(() => (document.activeElement as HTMLButtonElement).click());
   expect(mocks.open).not.toHaveBeenCalled();
   act(() => requestExternalLinkConfirmation('vscode://file/repo/src/App.tsx:4', 'open in editor'));
@@ -170,6 +172,7 @@ const requestFile = async (lookup: DorControlResult = { ok: true, result: viewer
 it('loads the picker candidates without opening, then opens the default in the originating Session', async () => {
   act(() => requestExternalLinkConfirmation(fileUri, '[Image #2]', source));
   // Still looking: no number answers, and Enter is Cancel's.
+  expect(document.querySelector('[data-modal-key]')).toBeNull();
   press('1');
   expect(requests).toHaveLength(1);
   expect(label(document.activeElement)).toBe('Cancel');

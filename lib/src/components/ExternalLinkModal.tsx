@@ -25,6 +25,10 @@ export interface ExternalLinkModalRequest {
 
 // "Open ___" button label suffix: the scheme noun sits next to the cursor, so
 // the user sees what they're committing to. Another app's scheme is shown as is.
+/** A stacked choice: its key in a slot as wide as `[Esc]`, so every label lines up. */
+const ROW = 'flex items-baseline gap-2 text-left';
+const KEY_SLOT = 'w-[5ch] shrink-0';
+
 const STANDARD_NOUNS: Record<string, string> = { http: 'URL', https: 'URL', file: 'file', mailto: 'email' };
 
 function pickOpenButtonNoun({ scheme, uri, otherApp }: { scheme: string; uri: string; otherApp: boolean }): React.ReactNode {
@@ -136,11 +140,13 @@ export function ExternalLinkModal({
             <ModalChoiceButton
               key={handler?.tool ?? ''}
               ref={index === 0 ? defaultRef : undefined}
-              choiceKey={numberKey(index)}
-              tone={index === 0 ? 'primary' : 'secondary'}
+              // Nothing answers a number while the viewers load.
+              choiceKey={busy && !handler ? undefined : numberKey(index)}
+              keyClassName={KEY_SLOT}
+              tone={index === 0 && opensOnEnter ? 'primary' : 'secondary'}
               disabled={busy}
               onClick={() => onConfirm(index)}
-              className="flex items-baseline gap-2 text-left"
+              className={ROW}
             >
               <span className="min-w-0 flex-1 break-words">
                 {handler ? <>Open in {handler.tool}</> : busy ? 'Please wait…' : <>Open {buttonNoun}</>}
@@ -149,12 +155,18 @@ export function ExternalLinkModal({
               {index === 0 && opensOnEnter && <Shortcut onFill>Enter</Shortcut>}
             </ModalChoiceButton>
           ))}
-          <ModalChoiceButton ref={cancelRef} choiceKey="Esc" onClick={onCancel} className="text-left">
-            Cancel
+          <ModalChoiceButton ref={cancelRef} choiceKey="Esc" keyClassName={KEY_SLOT} onClick={onCancel} className={ROW}>
+            <span className="flex-1">Cancel</span>
+            {!opensOnEnter && <Shortcut>Enter</Shortcut>}
           </ModalChoiceButton>
         </div>
       ) : (
         <div className="mt-4 flex justify-end gap-2 text-xs">
+          {isDeceptive && (
+            <ModalChoiceButton ref={copyRef} choiceKey={numberKey(0)} tone="primary" onClick={handleCopy}>
+              Copy deceptive URL to clipboard
+            </ModalChoiceButton>
+          )}
           <ModalChoiceButton
             ref={cancelRef}
             choiceKey="Esc"
@@ -164,11 +176,6 @@ export function ExternalLinkModal({
           >
             Close
           </ModalChoiceButton>
-          {isDeceptive && (
-            <ModalChoiceButton ref={copyRef} choiceKey={numberKey(0)} tone="primary" onClick={handleCopy}>
-              Copy deceptive URL to clipboard
-            </ModalChoiceButton>
-          )}
         </div>
       )}
     </ModalFrame>
