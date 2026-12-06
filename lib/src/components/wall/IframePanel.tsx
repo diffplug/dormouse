@@ -54,6 +54,12 @@ const FIRST_PAINT_FALLBACK_MS = 1000;
 interface Remedy { label: string; open: string }
 const WEBVIEW_REMEDY: Remedy = { label: 'webview', open: 'dor webview' };
 
+/** Whether an `open-window` already skipped the confirm under the app window's
+ * current activation, which every panel shares. Like a popup blocker, only the
+ * first does: a click handler looping `window.open()` gets prompts for the rest,
+ * and so does a second real click inside the same activation window. */
+let openedThisActivation = false;
+
 type Resolution =
   | { kind: 'empty' }
   | { kind: 'resolving' }
@@ -478,9 +484,14 @@ export function IframePanel({ id, title, params, parked, onReady }: PaneProps & 
         if (!mapped) return;
         // A click is behind it: this window's transient activation, which a
         // click in a child frame gives its ancestors and no page can give this
-        // window, while this frame holds focus. Otherwise the user confirms.
-        if (navigator.userActivation?.isActive && fromFocusedFrame(e)) actions.onOpenBrowserPane?.(id, mapped);
-        else setPendingOpenUrl(mapped);
+        // window, while this frame holds focus, and the first open under it.
+        // Otherwise the user confirms.
+        const activated = navigator.userActivation?.isActive ?? false;
+        if (!activated) openedThisActivation = false;
+        if (activated && !openedThisActivation && fromFocusedFrame(e)) {
+          openedThisActivation = true;
+          actions.onOpenBrowserPane?.(id, mapped);
+        } else setPendingOpenUrl(mapped);
         return;
       }
       if (data?.__dormouse === 'navigate' && typeof data.url === 'string') {

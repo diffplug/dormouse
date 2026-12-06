@@ -799,7 +799,7 @@ describe('iframe failures offer a way out', () => {
     expect(button('Open in new pane')).toBeDefined();
   });
 
-  it('opens a new tab without asking only with a click behind it, from its own frame while that frame holds focus', async () => {
+  it('opens a new tab without asking only with a click behind it, from its own frame while that frame holds focus, once per click', async () => {
     const onOpenBrowserPane = vi.fn();
     proxyPlatform();
     const frame = await renderPanel(stubActions({ onOpenBrowserPane }), paneProps('iframe-activated'));
@@ -836,6 +836,17 @@ describe('iframe failures offer a way out', () => {
       await openWindow('/docs');
       expect(onOpenBrowserPane).toHaveBeenCalledExactlyOnceWith('iframe-activated', 'http://example.test/docs');
       expect(button('Open in new pane')).toBeUndefined();
+      // Only the first open under one activation skips the confirm.
+      onOpenBrowserPane.mockClear();
+      await openWindow('/again');
+      await asked();
+      // Once the activation lapses, the next click's first open skips it again.
+      activation.isActive = false;
+      await openWindow('/lapsed');
+      await asked();
+      activation.isActive = true;
+      await openWindow('/next');
+      expect(onOpenBrowserPane).toHaveBeenCalledExactlyOnceWith('iframe-activated', 'http://example.test/next');
     } finally {
       delete (navigator as { userActivation?: unknown }).userActivation;
       other.remove();
