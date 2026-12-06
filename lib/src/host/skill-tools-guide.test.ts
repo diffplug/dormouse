@@ -17,15 +17,15 @@ const PORT = 5173;
 function printed(values: Record<string, string>): string[] {
   return [...guide.matchAll(/printf '([^']*)'((?: "\$[A-Z_]+")*) > \/dev\/tty/g)].map(([, format, args]) => {
     const queue = [...args.matchAll(/\$([A-Z_]+)/g)].map(([, name]) => values[name]);
-    const bytes = format.replace(/\\033|\\007|%s/g, escape => ({ '\\033': '\x1b', '\\007': '\x07' })[escape] ?? queue.shift()!);
-    if (bytes.includes('\\') || bytes.includes('%') || queue.length) throw new Error(`unknown printf form in ${format}`);
+    const bytes = format.replace(/\\033|\\\\|%s/g, escape => ({ '\\033': '\x1b', '\\\\': '\\' })[escape] ?? queue.shift()!);
+    if (bytes.replaceAll('\x1b\\', '').includes('\\') || bytes.includes('%') || queue.length) throw new Error(`unknown printf form in ${format}`);
     return bytes;
   });
 }
 
 /** The verb and JSON object the bytes carry, read without the host's parser. */
 function sent(bytes: string): { verb: string; payload: Record<string, unknown> } {
-  const match = /^\x1b\]367;(\w+);(.*);[^;]*\x07$/s.exec(bytes);
+  const match = /^\x1b\]367;(\w+);(.*);[^;]*\x1b\\$/s.exec(bytes);
   if (!match) throw new Error(`not one OSC 367 sequence: ${JSON.stringify(bytes)}`);
   return { verb: match[1], payload: JSON.parse(match[2]) as Record<string, unknown> };
 }
@@ -41,7 +41,7 @@ describe('the OSC 367 sequences dor skill tools prints', () => {
     const { verb, payload } = sent(example);
     const events: ToolEvent[] = [];
     const runKeys = new ToolRunKeys(event => events.push(event));
-    const bytes = example.replace(';KEY\x07', `;${runKeys.redeem(runKeys.mint())}\x07`);
+    const bytes = example.replace(';KEY\x1b\\', `;${runKeys.redeem(runKeys.mint())}\x1b\\`);
     const parts = createToolMessageSplitter()(`before${bytes}after`);
     expect(parts.filter(part => typeof part === 'string').join('')).toBe('beforeafter');
     for (const part of parts) if (typeof part !== 'string') runKeys.message(part.tool);
