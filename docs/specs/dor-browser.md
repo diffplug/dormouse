@@ -79,7 +79,7 @@ Source of truth: `runTabCommand` and `dispatchTabChord` in `lib/src/components/w
 
 A browser Surface's header right-click and `?` open its context, the terminal context's frame with properties only (`docs/specs/layout.md` → Header context menu); a Tool's opens the terminal context.
 
-- **Must list as display targets what the Display modal offers, each provider's listed apart, plus the system browser and [Push to phone](#push-to-phone)**, the current renderer marked and its provider's first, iframe off for a page the iframe would refuse ([Iframe Renderer](#iframe-renderer)). A choice closes the context; a refused one stays, showing why.
+- **Must list as display targets what the Display modal offers, in its order with each provider's listed apart, then the system browser and [Push to phone](#push-to-phone)**, the current renderer marked and its provider's first, iframe off for a page the iframe would refuse ([Iframe Renderer](#iframe-renderer)). A choice closes the context; a refused one stays, showing why.
 - **Must name the origin terminal only as the [Dev-Server Chip](#dev-server-chip) matches it**, else that no terminal matched the page's port.
 - **Must size a screencast only with Resize with pane or a preset of the same browser configuration the Display modal reads** ([Viewport presets](#viewport-presets)); any other size opens the Display modal.
 - **Must show an automated browser's `dor` command, `--key` where it has one, else `--surface`**; an iframe or webview says agents cannot drive it.

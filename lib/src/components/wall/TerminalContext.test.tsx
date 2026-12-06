@@ -108,9 +108,10 @@ it('lists every launch target of every offered provider, numbered by position, w
   expect(container.querySelector('select')).toBeNull();
   expect(button('Open in…').textContent).toBe('open [i]n…');
   await click('Open in…');
-  expect(rows('Open localhost:5173 in')).toEqual(['[1]system browser', '[2]iframe embed', '[3]agent-browser screencast', '[4]agent-browser popout', '[5]playwright screencast', '[6]playwright popout']);
-  // Enter takes the first.
-  expect(document.activeElement).toBe(button('Open in system browser'));
+  // The Display modal's order, so a renderer has one number everywhere; the system browser, which leaves the app, last.
+  expect(rows('Open localhost:5173 in')).toEqual(['[1]iframe embed', '[2]agent-browser screencast', '[3]agent-browser popout', '[4]playwright screencast', '[5]playwright popout', '[6]system browser']);
+  // Enter takes the first, which stays in the app.
+  expect(document.activeElement).toBe(button('Open in iframe embed'));
 });
 it.each(['system', 'iframe', 'agent-browser-screencast', 'agent-browser-popout'] as const)('dispatches the chosen port to %s', async mode => {
   props.scan = { status: 'loaded', entries: [port(5173), port(6006), port(9229)] }; render();
@@ -125,7 +126,7 @@ it.each(['system', 'iframe', 'agent-browser-screencast', 'agent-browser-popout']
 it('leads the port actions with the native webview where the host has pane webviews', async () => {
   props.offered = [...props.offered, 'webview']; render();
   await click('Open in…');
-  expect([...list('Open localhost:5173 in')!.querySelectorAll('button')].slice(0, 2).map(row => row.getAttribute('aria-label'))).toEqual(['Open in native webview', 'Open in system browser']);
+  expect([...list('Open localhost:5173 in')!.querySelectorAll('button')].slice(0, 2).map(row => row.getAttribute('aria-label'))).toEqual(['Open in native webview', 'Open in iframe embed']);
   await click('Open in native webview'); expect(props.onPort).toHaveBeenCalledWith(port(5173), 'webview');
 });
 it.each(['scanning', 'failed', 'empty'] as const)('distinguishes %s ports', state => {
@@ -291,7 +292,7 @@ it('remembers a chosen provider, listing it first on reopening', async () => {
   act(() => root.render(null));
   render();
   await click('Open in…');
-  expect(rows('Open localhost:5173 in').slice(2)).toEqual(['[3]playwright screencast', '[4]playwright popout', '[5]agent-browser screencast', '[6]agent-browser popout']);
+  expect(rows('Open localhost:5173 in').slice(1, 5)).toEqual(['[2]playwright screencast', '[3]playwright popout', '[4]agent-browser screencast', '[5]agent-browser popout']);
 });
 it('disables unsupported host capabilities with an explanation', async () => {
   props.offered = ['playwright-screencast', 'playwright-popout', 'iframe']; props.canExplore = false; render();
@@ -655,7 +656,7 @@ it('labels and answers the properties\' keys whatever opened them, in the label 
   expect(props.onPort).not.toHaveBeenCalled();
   await press('i');
   await act(async () => { document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: '1', bubbles: true, cancelable: true })); });
-  expect(props.onPort).toHaveBeenCalledWith(port(5173), 'system');
+  expect(props.onPort).toHaveBeenCalledWith(port(5173), 'iframe');
   await click('Explain this title');
   // A disclosure keeps the keys from the controls under it.
   await act(async () => { document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 't', bubbles: true, cancelable: true })); });

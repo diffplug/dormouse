@@ -6130,11 +6130,16 @@ it.each(['command', 'passthrough'] as const)('answers the properties\' keys afte
   await flush();
   const write = vi.spyOn(fake, 'writePty');
   const todo = vi.spyOn(terminalRegistry, 'toggleSessionTodo');
-  act(() => container.querySelector('[data-pane-header-for="surface:mouse"]')!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })));
+  const focus = vi.spyOn(terminalRegistry, 'focusSession');
+  // The right press enters the pane before its contextmenu opens the context; the terminal's deferred focus must not take the keyboard back.
+  const header = container.querySelector('[data-pane-header-for="surface:mouse"]')!;
+  act(() => { header.dispatchEvent(new MouseEvent('mousedown', { button: 2, bubbles: true, cancelable: true })); });
+  act(() => header.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })));
   await flush();
   await flushFrame();
   const context = container.querySelector<HTMLElement>('[data-terminal-context]')!;
   expect(context.contains(document.activeElement)).toBe(true);
+  expect(focus).not.toHaveBeenCalledWith('surface:mouse', true);
   expect(context.textContent).toContain('[T]ODO');
   // `t` is the Wall's TODO key too, so one toggle means only the context answered.
   const key = new KeyboardEvent('keydown', { key: 't', code: 'KeyT', bubbles: true, cancelable: true });
