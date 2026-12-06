@@ -484,8 +484,9 @@ function ContextDialog({ label, onClose, className, choices = [], escape = 'back
         if (!workspaceActive || !contextKeyModifiersOk(event)) return;
         event.stopPropagation();
         markKeyConsumed(event.code);
-        // A focused button answers Enter and Space itself.
-        if (event.key === 'Enter' || event.key === ' ') return;
+        // A focused button answers Enter and Space itself, never their auto-repeat:
+        // a held Enter that opened this list would otherwise press its first row.
+        if (event.key === 'Enter' || event.key === ' ') { if (event.repeat) event.preventDefault(); return; }
         event.preventDefault();
         const steps = event.key === 'Tab' ? (event.shiftKey ? -1 : 1) : event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0;
         if (steps) stepFocus(Array.from(root.current?.querySelectorAll<HTMLElement>('button:not(:disabled)') ?? []), steps);
@@ -593,6 +594,8 @@ export function ContextShell({ kind, mode, closing = false, origin, placement, o
     onContextMenu={event => event.preventDefault()}
     onKeyDown={event => {
       if (!workspaceActive || ownsKeys?.(event.target as HTMLElement)) return;
+      // An auto-repeat presses nothing, so a held Enter never presses what the first opened.
+      if (event.repeat && (event.key === 'Enter' || event.key === ' ') && !isEditableTarget(event.target)) { event.preventDefault(); return; }
       // A field keeps its own keys; Escape still closes. A dialog holds its own.
       const answered = event.key === 'Escape' ? (close(), true)
         : properties && contextKeyModifiersOk(event) && !isEditableTarget(event.target) && !!surface.current && activateContextKey(surface.current, event.key);
