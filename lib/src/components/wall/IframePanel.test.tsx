@@ -825,6 +825,11 @@ describe('iframe failures offer a way out', () => {
     expect(container.textContent).toContain('It is an https:// page, and the embedded view frames http:// pages only.');
     await act(async () => { button('Open in webview')!.click(); });
     expect(onOpenBrowserPane).toHaveBeenLastCalledWith('iframe-newtab', 'https://accounts.example/login');
+    // An http:// page too, which may land as a tab in an open webview pane.
+    await openWindow(`${PROXY}/docs`);
+    expect(button('Open in new pane')).toBeUndefined();
+    await act(async () => { button('Open in webview')!.click(); });
+    expect(onOpenBrowserPane).toHaveBeenLastCalledWith('iframe-newtab', 'http://example.test/docs');
   });
 });
 

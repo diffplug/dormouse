@@ -272,9 +272,9 @@ Source of truth: `dor/src/commands/reopen.ts`, `handleReopenControl` in `lib/src
 
 - **Must select the tab already showing the page** (URLs equal ignoring `#fragment`), else open a new active tab. Of several Surfaces, the one showing the page wins, else the selected one, else the oldest.
 - **`dor iframe` must reveal an iframe Surface already showing the page** unless `--new-pane` is given; any other URL opens a new Surface.
-- A reuse reveals a Door unless `--minimize`, flashes the pane header, and answers `existing`; focus follows [Focus intent](#focus-intent), and `--from` places only a Surface the request opens. A confirmed terminal link's `surface.webview` reuses alike.
+- A reuse reveals a Door unless `--minimize`, flashes the pane header, and answers `existing`; focus follows [Focus intent](#focus-intent), and `--from` places only a Surface the request opens. A confirmed terminal link or iframe new-tab request reuses alike (`docs/specs/webview-pane.md` -> "Entry points").
 
-Source of truth: `reusableBrowserSurface` in `lib/src/components/wall/use-dor-control.ts`.
+Source of truth: `showInOpenSurface` in `lib/src/components/wall/use-dor-control.ts`.
 
 ## Browser Open Target Resolution
 

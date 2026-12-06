@@ -644,6 +644,7 @@ export function IframePanel({ id, title, params, parked, onReady }: PaneProps & 
           url={pendingOpenUrl}
           refusal={webviews || remedyProvider ? newTabRefusal : null}
           remedyLabel={!webviews ? provider.label : newTabRefusal ? WEBVIEW_REMEDY.label : undefined}
+          webview={webviews}
           onOpen={() => {
             setPendingOpenUrl(null);
             actions.onOpenBrowserPane?.(id, pendingOpenUrl);
@@ -778,8 +779,10 @@ export function ExternalPreviewPrompt({ origin, publicAddress, offer, onAllow, o
   );
 }
 
-function NewTabPrompt({ url, refusal, remedyLabel, onOpen, onCancel }: {
+function NewTabPrompt({ url, refusal, remedyLabel, webview, onOpen, onCancel }: {
   url: string;
+  /** The host has pane webviews, so the page opens in one, maybe an open one. */
+  webview: boolean;
   /** Why an iframe cannot show it, so it opens in `remedyLabel` instead. */
   refusal: string | null;
   /** Absent: no other renderer to recommend. */
@@ -801,7 +804,7 @@ function NewTabPrompt({ url, refusal, remedyLabel, onOpen, onCancel }: {
           onClick={(e) => { e.stopPropagation(); onOpen(); }}
           className={modalActionButton({ tone: 'primary' })}
         >
-          {refusal ? `Open in ${remedyLabel}` : 'Open in new pane'}
+          {webview ? `Open in ${WEBVIEW_REMEDY.label}` : refusal ? `Open in ${remedyLabel}` : 'Open in new pane'}
         </button>
         <button
           type="button"

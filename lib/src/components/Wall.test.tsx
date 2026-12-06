@@ -2154,7 +2154,19 @@ describe('Wall on the Lath engine', () => {
     }
   });
 
-  it('opens every new tab from an iframe as a pane webview where the host has them', async () => {
+  /** An iframe page's new-tab request for `url`, from the proxy, confirmed
+   *  unless `confirm` is false. */
+  const openFromIframe = async (url: string, confirm = true) => {
+    await act(async () => {
+      window.dispatchEvent(new MessageEvent('message', { origin: 'http://127.0.0.1:61234', data: { __dormouse: 'open-window', url } }));
+    });
+    if (!confirm) return;
+    const button = Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find((b) => b.textContent === 'Open in webview')!;
+    await act(async () => { button.click(); });
+    await flush();
+  };
+
+  it('opens an iframe\'s new tabs in one webview Surface where the host has them, created beside the source first', async () => {
     const { requests } = hostBrowsers();
     const pane = installPaneWebview(fake);
     (fake as PlatformAdapter).createIframeProxyUrl = vi.fn(async () => ({ ok: true as const, url: 'http://127.0.0.1:61234/' }));
@@ -2162,31 +2174,48 @@ describe('Wall on the Lath engine', () => {
     try {
       await act(async () => root.render(<Wall initialPaneIds={['surface:a']} initialMode="command" />));
       await flush();
-      await dispatchIframe('http://localhost:5173/');
+      const source = (await dispatchIframe('http://localhost:5173/')).id;
       const before = leafIds();
-      await act(async () => {
-        window.dispatchEvent(new MessageEvent('message', { origin: 'http://127.0.0.1:61234', data: { __dormouse: 'open-window', url: 'https://accounts.example/login' } }));
-      });
-      const button = Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find((b) => b.textContent === 'Open in webview')!;
-      await act(async () => { button.click(); });
-      await flush();
+      await openFromIframe('https://accounts.example/login');
 
-      const [tab] = leafIds().filter((id) => !before.includes(id));
-      expect(pane.of('open').at(-1)).toEqual(['open', `${tab}#1`, 'https://accounts.example/login']);
+      const [web] = leafIds().filter((id) => !before.includes(id));
+      expect(leafIds()).toEqual([...before.slice(0, before.indexOf(source) + 1), web, ...before.slice(before.indexOf(source) + 1)]);
+      expect(pane.of('open').at(-1)).toEqual(['open', `${web}#1`, 'https://accounts.example/login']);
       expect(requests('launch')).toEqual([]);
 
-      // An http:// page the iframe could frame opens in a webview too.
-      const withTab = leafIds();
-      await act(async () => {
-        window.dispatchEvent(new MessageEvent('message', { origin: 'http://127.0.0.1:61234', data: { __dormouse: 'open-window', url: 'http://127.0.0.1:61234/docs' } }));
-      });
-      const newPane = Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find((b) => b.textContent === 'Open in new pane')!;
-      // No advice to use another renderer: the tab opens in a webview.
+      // An http:// page the iframe could frame lands as a tab there too, with
+      // no advice to use another renderer.
+      const withWeb = leafIds();
+      await openFromIframe('http://127.0.0.1:61234/docs', false);
       expect(container.textContent).not.toContain('work better in');
-      await act(async () => { newPane.click(); });
+      await act(async () => { Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find((b) => b.textContent === 'Open in webview')!.click(); });
       await flush();
-      const [docs] = leafIds().filter((id) => !withTab.includes(id));
-      expect(pane.of('open').at(-1)).toEqual(['open', `${docs}#1`, 'http://localhost:5173/docs']);
+      expect(leafIds()).toEqual(withWeb);
+      expect(webviewTabUrls(web)).toEqual(['https://accounts.example/login', '*http://localhost:5173/docs']);
+      expect(flashed(web)).toBe(true);
+    } finally {
+      untouchedSpy.mockRestore();
+    }
+  });
+
+  it('reattaches and focuses a minimized webview Surface for an iframe\'s new tab', async () => {
+    installPaneWebview(fake);
+    (fake as PlatformAdapter).createIframeProxyUrl = vi.fn(async () => ({ ok: true as const, url: 'http://127.0.0.1:61234/' }));
+    const onEvent = vi.fn();
+    const untouchedSpy = vi.spyOn(terminalRegistry, 'isUntouched').mockReturnValue(false);
+    try {
+      await act(async () => root.render(<Wall initialPaneIds={['surface:a']} initialMode="command" onEvent={onEvent} />));
+      await flush();
+      const web = (await controlRequest(SURFACE_CONTROL_METHODS.webview, { url: 'https://a.example/', focus: false }))!.result!.surfaceId as string;
+      await act(async () => { container.querySelector<HTMLElement>(`[data-lath-leaf="${web}"] [aria-label="Minimize"]`)!.click(); });
+      await flush();
+      await dispatchIframe('http://localhost:5173/');
+
+      await openFromIframe('https://b.example/');
+      expect(container.querySelector(`[data-door-id="${web}"]`)).toBeNull();
+      expect(webviewTabUrls(web)).toEqual(['https://a.example/', '*https://b.example/']);
+      // Focused, as the user asked: the minimize left the Door selected.
+      expect(onEvent.mock.calls.map(([event]) => event).filter((event) => event.type === 'modeChange').at(-1)).toEqual({ type: 'modeChange', mode: 'passthrough' });
     } finally {
       untouchedSpy.mockRestore();
     }
