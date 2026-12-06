@@ -252,10 +252,8 @@ function handleLine(line) {
       case 'tool:control':
         respondAsync('tool:result', data.requestId, async () => {
           if (data.request?.op !== 'launch') return { result: await toolHost.handle(data.request) };
-          // A launch id is the PTY owner's to mint, beside its run's key; the
-          // Tauri command has checked the calling window owns the PTY.
-          const launch = typeof data.request.id === 'string' ? host.mintToolLaunch(data.request.id) : null;
-          return { result: launch ? { status: 'launch', launch } : { status: 'error', message: 'no such PTY' } };
+          // A launch id is the PTY owner's to mint, beside its run's key.
+          return { result: { launch: typeof data.request.id === 'string' ? host.mintToolLaunch(data.request.id) : null } };
         });
         break;
       case 'tool:save':

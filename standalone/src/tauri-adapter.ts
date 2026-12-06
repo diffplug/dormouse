@@ -173,8 +173,7 @@ export class TauriAdapter implements PlatformAdapter {
         this.ptyData.deliver({ id, data, textData });
       }),
 
-      // The Tool half of the sidecar's parse; its reports stayed with the
-      // sidecar's AlertManager.
+      // The PTY owner's Tool events (`ToolRunKeys`).
       listenToWindow<{ id: string; events: ToolEvent[] }>("terminal:toolEvents", (event) => {
         applyLiveToolEvents(event.payload.id, event.payload.events);
       }),
@@ -443,7 +442,6 @@ export class TauriAdapter implements PlatformAdapter {
   }
 
   async mintToolLaunch(id: string): Promise<string | null> {
-    // The Tauri command refuses a PTY this window does not own.
     return launchOf(await rawInvoke("tool_control", { request: { op: "launch", id } satisfies ToolLaunchRequest }).catch(() => null));
   }
 

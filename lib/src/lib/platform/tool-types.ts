@@ -125,13 +125,13 @@ export type ToolControlResult =
 
 /** `mintToolLaunch` on the `toolControl` wire: a one-time launch id for the
  *  Tool run the host is about to type into Session `id`, answered by its PTY's
- *  owner (`ToolRunKeys`) as `{ status: 'launch', launch }`, never by the Tool host. */
+ *  owner (`ToolRunKeys`), never by the Tool host; null for no live PTY. */
 export interface ToolLaunchRequest { op: 'launch'; id: string }
-export type ToolLaunchResult = { status: 'launch'; launch: string } | { status: 'error'; message: string };
+export interface ToolLaunchResult { launch: string | null }
 
 /** The launch id a `ToolLaunchRequest` answered, else null. */
 export const launchOf = (result: unknown): string | null =>
-  isRecord(result) && result.status === 'launch' && typeof result.launch === 'string' ? result.launch : null;
+  isRecord(result) && typeof result.launch === 'string' ? result.launch : null;
 
 /** The `saveTool` request: the Session whose Tool to save, the port it
  *  announced, and its announced `save` path. The host re-checks all three before any request. */
