@@ -1,5 +1,5 @@
 import { defineConfig } from "vitest/config";
-import base from "./vitest.config";
+import base from "./vitest.config.ts";
 
 // The desktop compatibility gate alone (`pnpm test:desktop-compat`), after
 // `scripts/desktop-builds.mjs` has built every supported release. A deploy

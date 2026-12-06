@@ -7,6 +7,8 @@ import { createRoot } from 'react-dom/client';
 import { handlePaneShortcuts } from './handle-pane-shortcuts';
 import { useWallKeyboard } from '../use-wall-keyboard';
 import type { WallKeyboardCtx } from './types';
+import { registerStubScreen, stubBrowserTabs } from '../wall-test-utils';
+import type { BrowserTabs } from '../browser-tabs';
 
 const terminalRegistryMocks = vi.hoisted(() => ({
   acknowledgeSession: vi.fn(),
@@ -355,3 +357,65 @@ describe('handlePaneShortcuts header context menu', () => {
   });
 });
 
+/** `docs/specs/dor-browser.md` → "Tabs": `]` / `[` drive the selected
+ *  browser pane's tabs, and a pane without tabs consumes them. */
+describe('handlePaneShortcuts browser tabs', () => {
+  let dispose: (() => void) | undefined;
+  beforeEach(() => vi.clearAllMocks());
+  afterEach(() => { dispose?.(); dispose = undefined; });
+  const withTabs = <T extends BrowserTabs>(tabs: T): T => {
+    dispose = registerStubScreen('pane-a', { tabs }).dispose;
+    return tabs;
+  };
+  const consumed = (ctx: WallKeyboardCtx) => {
+    for (const key of [']', '[']) {
+      const event = keydown(key);
+      expect(handlePaneShortcuts(event, ctx, { current: null })).toBe(true);
+      expect(event.defaultPrevented).toBe(true);
+    }
+  };
+
+  it('steps to the next and previous tab with ] and [, staying in command mode', () => {
+    const tabs = withTabs(stubBrowserTabs(3));
+    const ctx = makeCtx();
+    for (const key of [']', ']', '[']) {
+      const event = keydown(key);
+      expect(handlePaneShortcuts(event, ctx, { current: null })).toBe(true);
+      expect(event.defaultPrevented).toBe(true);
+    }
+    expect(tabs.select.mock.calls).toEqual([['t2'], ['t2'], ['t3']]);
+    expect(ctx.enterPassthrough).not.toHaveBeenCalled();
+  });
+
+
+  it('takes [ and ] printed with Option or AltGr', () => {
+    const tabs = withTabs(stubBrowserTabs(3));
+    const ctx = makeCtx();
+    handlePaneShortcuts(new KeyboardEvent('keydown', { key: ']', altKey: true, cancelable: true }), ctx, { current: null });
+    handlePaneShortcuts(new KeyboardEvent('keydown', { key: '[', altKey: true, ctrlKey: true, cancelable: true }), ctx, { current: null });
+    expect(tabs.select.mock.calls).toEqual([['t2'], ['t3']]);
+  });
+
+  it('consumes them on a pane without tabs, doing nothing', () => {
+    dispose = registerStubScreen('pane-a').dispose;
+    const ctx = makeCtx();
+    consumed(ctx);
+    expect(ctx.enterPassthrough).not.toHaveBeenCalled();
+  });
+
+  it('consumes them on a terminal pane, doing nothing', () => {
+    const ctx = makeCtx();
+    consumed(ctx);
+    expect(ctx.enterPassthrough).not.toHaveBeenCalled();
+    expect(terminalRegistryMocks.acknowledgeSession).not.toHaveBeenCalled();
+  });
+
+  it('consumes them on a Door, even one whose Surface has tabs', () => {
+    const tabs = withTabs(stubBrowserTabs(3));
+    const ctx = makeCtx({ selectedTypeRef: { current: 'door' } });
+    consumed(ctx);
+    expect(ctx.enterPassthrough).not.toHaveBeenCalled();
+    expect(tabs.select).not.toHaveBeenCalled();
+  });
+
+});

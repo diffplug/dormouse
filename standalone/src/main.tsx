@@ -16,6 +16,10 @@ import { UpdateBanner } from "./UpdateBanner";
 import { UpdateDebugModal } from "./UpdateDebugModal";
 import { WorkspaceTeardownModalHost } from "./WorkspaceTeardownModal";
 import { AppBar } from "./AppBar";
+import { openQuitConfirm } from "./quit-confirm-store";
+import { bootFromTearOut, followOtherWindows, initWorkspaceMoves } from "./workspace-move";
+import { initDropCaret } from "./workspace-drop-caret";
+import { initAlertStateReceiver } from "dormouse-lib/lib/terminal-registry";
 import { UiRestartBanner, UiWatchdogArm } from "./ui-watchdog";
 import {
   startUpdateCheck,
@@ -123,12 +127,10 @@ async function bootstrap() {
   // Tauri APIs. !BROWSER_DEV_HOST is exactly the createPlatform branch that
   // returned a TauriAdapter.
   if (!BROWSER_DEV_HOST) {
-    const [{ initQuitFlow, setQuitConfirmGate }, { openQuitConfirm }, { initWindowClose }] =
-      await Promise.all([
-        import("./quit"),
-        import("./quit-confirm-store"),
-        import("./window-close"),
-      ]);
+    const [{ initQuitFlow, setQuitConfirmGate }, { initWindowClose }] = await Promise.all([
+      import("./quit"),
+      import("./window-close"),
+    ]);
     const adapter = platform as import("./tauri-adapter").TauriAdapter;
     initQuitFlow(adapter);
     initWindowClose(adapter);
@@ -137,7 +139,6 @@ async function bootstrap() {
     // A quit or a close with ≥1 running command opens <WorkspaceTeardownModalHost>.
     setQuitConfirmGate(openQuitConfirm);
   }
-  const { initAlertStateReceiver } = await import("dormouse-lib/lib/terminal-registry");
   initAlertStateReceiver();
   setThemePaintProfile(STANDALONE_PAINT_PROFILE);
   restoreActiveTheme();
@@ -156,10 +157,6 @@ async function bootstrap() {
   let initialPlans: Awaited<ReturnType<typeof restoreWindowOrFresh>> | null = null;
   let armWorkspaceMoves: (() => void) | null = null;
   if (!BROWSER_DEV_HOST) {
-    const [{ bootFromTearOut, followOtherWindows, initWorkspaceMoves }, { initDropCaret }] = await Promise.all([
-      import("./workspace-move"),
-      import("./workspace-drop-caret"),
-    ]);
     initialPlans = await bootFromTearOut(platform);
     armWorkspaceMoves = () => initWorkspaceMoves(platform);
     followOtherWindows();

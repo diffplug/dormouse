@@ -176,7 +176,7 @@ test('an occupied explicit port fails without touching its owner; native failure
 
 test('non-dev Tauri commands retain their arguments and production configuration', async t => {
   const a = await fixture(t);
-  const run = a.start(['build', '--debug']);
+  const run = a.start(['build', '--debug'], { TAURI_SIGNING_PRIVATE_KEY: 'test-key' });
   assert.equal((await run.exited).code, 0);
   assert.equal((await run.wait(/PATH_NODE (.+)/))[1].trim(), process.execPath);
   assert.deepEqual(JSON.parse((await run.wait(/NODE_OVERRIDES (.+)/))[1]), {});
@@ -192,7 +192,7 @@ test('Tauri leaves explicit runtime overrides for the Rust build script', async 
     { NODE_BINARY: path.join(a.root, 'foreign node') },
     { NODE_BINARY: path.join(a.root, 'fallback node'), DORMOUSE_NODE_BINARY: path.join(a.root, 'preferred node') },
   ]) {
-    const run = a.start(['build'], overrides);
+    const run = a.start(['build'], { TAURI_SIGNING_PRIVATE_KEY: 'test-key', ...overrides });
     assert.equal((await run.exited).code, 0);
     assert.deepEqual(JSON.parse((await run.wait(/NODE_OVERRIDES (.+)/))[1]), overrides);
   }
@@ -200,7 +200,7 @@ test('Tauri leaves explicit runtime overrides for the Rust build script', async 
 
 test('a cross build receives no implicit runtime override', async t => {
   const a = await fixture(t);
-  const run = a.start(['build', '--target', 'aarch64-unknown-linux-gnu']);
+  const run = a.start(['build', '--target', 'aarch64-unknown-linux-gnu'], { TAURI_SIGNING_PRIVATE_KEY: 'test-key' });
   assert.equal((await run.exited).code, 0);
   assert.deepEqual(JSON.parse((await run.wait(/NODE_OVERRIDES (.+)/))[1]), {});
   assert.deepEqual(JSON.parse((await run.wait(/CLI_ARGS (.+)/))[1]), ['exec', 'tauri', 'build', '--target', 'aarch64-unknown-linux-gnu']);
@@ -224,4 +224,24 @@ test('a self-host build overlays no updater endpoint and no updater artifacts', 
   assert.notEqual((await refused.exited).code, 0);
   assert.match(refused.output, /DORMOUSE_RELAY_IS_HOSTED is for dev builds only/);
   assert.doesNotMatch(refused.output, /CLI_ARGS/);
+});
+
+test('a build that signs updater artifacts refuses to start without the signing key', async t => {
+  const a = await fixture(t);
+  const refused = a.start(['build', '--debug', '--', '--config', '{"bundle":{"createUpdaterArtifacts":false}}']);
+  assert.equal((await refused.exited).code, 1);
+  assert.match(refused.output, /TAURI_SIGNING_PRIVATE_KEY is not set/);
+  assert.doesNotMatch(refused.output, /CLI_ARGS/);
+
+  const configFile = path.join(a.root, 'no-updater.json');
+  await writeFile(configFile, '{"bundle":{"createUpdaterArtifacts":false}}');
+  for (const args of [
+    ['build', '--config', '{"bundle":{"createUpdaterArtifacts":false}}'],
+    ['build', '-c', configFile],
+    ['build', '--no-bundle'],
+  ]) {
+    const run = a.start(args);
+    assert.equal((await run.exited).code, 0, args.join(' '));
+    assert.match(run.output, /CLI_ARGS/);
+  }
 });

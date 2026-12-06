@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { browserSurfaceUrl, hostPathDisplay, loopbackPort, normalizeNavUrl, pathDisplay } from './browser-url';
+import { browserSurfaceUrl, hostPathDisplay, loopbackPort, normalizeNavUrl, pathDisplay, tabDisplayTitle } from './browser-url';
 
 describe('hostPathDisplay', () => {
   it('drops the scheme and a bare root path', () => {
@@ -137,5 +137,18 @@ describe('browserSurfaceUrl', () => {
     ]) {
       expect(browserSurfaceUrl(bad)).toBeNull();
     }
+  });
+});
+
+describe('tabDisplayTitle', () => {
+  it('reads "New tab" for a tab showing nothing, whatever title its browser gives it', () => {
+    expect(tabDisplayTitle({ title: 'about:blank', url: 'about:blank' })).toBe('New tab');
+    expect(tabDisplayTitle({ title: 'New Tab', url: 'chrome://newtab/' })).toBe('New tab');
+    expect(tabDisplayTitle({ title: null, url: '' })).toBe('New tab');
+  });
+
+  it('reads a page\'s title, else its host and path', () => {
+    expect(tabDisplayTitle({ title: ' Docs ', url: 'https://example.com/docs' })).toBe('Docs');
+    expect(tabDisplayTitle({ title: null, url: 'https://example.com/docs' })).toBe('example.com/docs');
   });
 });

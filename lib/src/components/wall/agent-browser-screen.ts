@@ -3,6 +3,7 @@
 import { useSyncExternalStore } from 'react';
 import { parseRenderMode, type BrowserAutomationProvider, type SurfaceRenderMode } from 'dor-lib-common/browser-providers';
 import type { BrowserViewportSetting } from 'dor-lib-common/browser-viewports';
+import type { BrowserTabs } from './browser-tabs';
 
 /** Canonical renderer values, one per provider presentation plus the embed
  *  (`dor-lib-common/src/browser-providers.ts`); defaulting belongs to
@@ -109,6 +110,12 @@ export interface ScreenController {
   subscribeChrome(listener: () => void): () => void;
   chrome(): ChromeSnapshot;
   readonly chromeActions: ChromeActions;
+  /** The Surface's tabs, or null for the single-page `iframe` renderer
+   *  (docs/specs/dor-browser.md → "Tabs"). */
+  readonly tabs: BrowserTabs | null;
+  /** Opens the header's URL editor empty, holding the keyboard: the header
+   *  sets it while mounted. */
+  urlEditor: (() => void) | null;
   /** Whether the host can drive this Surface's browser (false ⇒ resizes inert). */
   readonly hostCapable: boolean;
   /** The render modes this Surface can take — the Display modal offers these
@@ -163,6 +170,8 @@ export function registerAgentBrowserScreen(
     actions: ScreenActions;
     chrome: ChromeSnapshot;
     chromeActions: ChromeActions;
+    /** Absent: the single-page `iframe` renderer. */
+    tabs?: BrowserTabs;
     hostCapable: boolean;
     /** Absent: no render swap to offer. */
     renderModes?: readonly RenderMode[];
@@ -189,6 +198,8 @@ export function registerAgentBrowserScreen(
       },
       chrome: () => entry.chrome,
       chromeActions: init.chromeActions,
+      tabs: init.tabs ?? null,
+      urlEditor: null,
       hostCapable: init.hostCapable,
       renderModes: init.renderModes ?? [],
       cwd: init.cwd,

@@ -260,7 +260,7 @@ Source of truth: `dor/src/commands/app.ts`, `handleAppControl` in `lib/src/compo
 
 **`dor reopen` is the Reopen verb (`docs/specs/reopen.md` → "Reopen verb"), answered by the webview's control router before any Workspace resolves** ([Handle Model](#handle-model)); Rust delivers it by the caller's Surface ([Standalone](#standalone)), so it reopens into the caller's Window.
 
-- **Must stay focus-neutral** and answer what came back: a Surface's handles, a Workspace's, or a window.
+- **Must stay focus-neutral** and answer what came back: a Surface's handles (for a tab, its Surface's), a Workspace's, or a window.
 - **Must refuse an empty stack** rather than answer nothing.
 - **A Dormouse older than the verb answers `unsupported Dormouse control method 'window.reopen'`**, which the CLI names as a host that predates it.
 

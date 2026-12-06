@@ -12,7 +12,10 @@ export interface AgentBrowserTab {
   active: boolean;
 }
 
-export function parseTabRecord(record: unknown): AgentBrowserTab | null {
+/** A tab as the daemon lists it, with the browser target it binds when it says. */
+export type ListedTab = AgentBrowserTab & { targetId?: string };
+
+export function parseTabRecord(record: unknown): ListedTab | null {
   if (!record || typeof record !== 'object') return null;
   const t = record as Record<string, unknown>;
   const tabId = typeof t.tabId === 'string'
@@ -26,10 +29,11 @@ export function parseTabRecord(record: unknown): AgentBrowserTab | null {
     title: typeof t.title === 'string' ? t.title : null,
     url: typeof t.url === 'string' ? t.url : '',
     active: t.active === true,
+    ...(typeof t.targetId === 'string' ? { targetId: t.targetId } : {}),
   };
 }
 
-export function parseAgentBrowserTabs(raw: unknown): AgentBrowserTab[] {
+export function parseAgentBrowserTabs(raw: unknown): ListedTab[] {
   if (!Array.isArray(raw)) return [];
-  return raw.map(parseTabRecord).filter((tab): tab is AgentBrowserTab => !!tab);
+  return raw.map(parseTabRecord).filter((tab): tab is ListedTab => !!tab);
 }

@@ -13,6 +13,7 @@ import type { AgentBrowserTab } from '../../lib/agent-browser-tab';
 import { isLoopbackHostname } from '../../lib/ip-literal';
 import { getPlatformOrNull } from '../../lib/platform';
 import { IFRAME_HTTP_ONLY } from '../../lib/platform/iframe-proxy-types';
+import { isBlankUrl } from '../../lib/platform/browser-automation';
 
 /** Host + path of a URL (e.g. `localhost:5173/app`) — the browser header's
  *  primary text, and the iframe surface's title. Pass `includeSearch` to keep
@@ -28,9 +29,11 @@ export function hostPathDisplay(rawUrl: string, includeSearch = false): string {
   }
 }
 
-/** A tab's display label for the browser tab strip and surface title: its
- *  trimmed page title, falling back to the URL's host+path, then 'untitled'. */
+/** A tab's display label for the browser tab strip and surface title: 'New
+ *  tab' while it shows nothing, else its trimmed page title, falling back to
+ *  the URL's host+path, then 'untitled'. */
 export function tabDisplayTitle(tab: Pick<AgentBrowserTab, 'title' | 'url'>): string {
+  if (isBlankUrl(tab.url)) return 'New tab';
   const title = tab.title?.trim();
   if (title) return title;
   return hostPathDisplay(tab.url) || 'untitled';

@@ -1,9 +1,10 @@
 //! docs/specs/webview-pane.md: the native child webviews that render a
-//! `webview` browser Surface, one per Surface id, built with wry directly on
-//! the app window. Every view, and the registry, live on the main thread.
-//! A command from a window that does not own the view does nothing: a panel
-//! unmounting in the source of a move must not hide the view its target
-//! adopted.
+//! `webview` browser Surface, one per tab, keyed by an opaque view id, built
+//! with wry directly on the app window. Every view, and the registry, live on
+//! the main thread. A command from a window that does not own the view does
+//! nothing, but `close`: a panel unmounting in the source of a move must not
+//! hide the view its target adopted, while a kill in the target closes the
+//! background tabs it has not yet adopted.
 
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Webview};
@@ -195,6 +196,126 @@ fn report(app: &AppHandle, id: &str, kind: &str, payload: serde_json::Value) {
 #[cfg(any(target_os = "macos", windows))]
 const DIALOG_TEXT_MAX: usize = 4000;
 
+/// A key as a tab chord reads it: by its position, as `KeyboardEvent.code`
+/// names it, but a letter, the one it types on a Latin layout.
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[cfg(any(target_os = "macos", windows))]
+enum ChordKey {
+    Digit(u8),
+    Letter(char),
+    Tab,
+    BracketLeft,
+    BracketRight,
+    PageUp,
+    PageDown,
+    F4,
+    Other,
+}
+
+#[derive(Clone, Copy, Default)]
+#[cfg(any(target_os = "macos", windows))]
+struct Held {
+    ctrl: bool,
+    meta: bool,
+    shift: bool,
+    alt: bool,
+}
+
+/// `tabChord` in lib/src/components/wall/browser-tabs.ts, which this must
+/// match: the `TabCommand` (lib/src/lib/platform/types.ts) Chrome binds to the
+/// chord on this platform, or none. macOS takes ⌘ (and ⌃Tab), Windows Ctrl;
+/// ⌘⇧T is Reopen's menu item.
+#[cfg(any(target_os = "macos", windows))]
+fn tab_chord(key: ChordKey, held: Held, mac: bool) -> Option<serde_json::Value> {
+    use serde_json::json;
+    if held.alt {
+        return None;
+    }
+    if held.ctrl && !held.meta && key == ChordKey::Tab {
+        return Some(json!(if held.shift { "prev" } else { "next" }));
+    }
+    let primary = if mac { held.meta && !held.ctrl } else { held.ctrl && !held.meta };
+    if !primary {
+        return None;
+    }
+    if held.shift {
+        return match key {
+            ChordKey::BracketRight if mac => Some(json!("next")),
+            ChordKey::BracketLeft if mac => Some(json!("prev")),
+            _ => None,
+        };
+    }
+    match key {
+        ChordKey::Digit(9) => Some(json!("last")),
+        ChordKey::Digit(n) => Some(json!(n)),
+        ChordKey::Letter('t') => Some(json!("open")),
+        ChordKey::Letter('w') => Some(json!("close")),
+        ChordKey::F4 if !mac => Some(json!("close")),
+        ChordKey::PageDown if !mac => Some(json!("next")),
+        ChordKey::PageUp if !mac => Some(json!("prev")),
+        _ => None,
+    }
+}
+
+/// An AppKit key event's key: `key_code` its position (ANSI virtual key
+/// codes), `typed` its characters ignoring modifiers.
+#[cfg(any(target_os = "macos", windows))]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn mac_chord_key(key_code: u16, typed: &str) -> ChordKey {
+    let digit = match key_code {
+        18 => 1,
+        19 => 2,
+        20 => 3,
+        21 => 4,
+        23 => 5,
+        22 => 6,
+        26 => 7,
+        28 => 8,
+        25 => 9,
+        // The keypad's.
+        83..=89 => key_code - 82,
+        91 => 8,
+        92 => 9,
+        _ => 0,
+    };
+    if digit > 0 {
+        return ChordKey::Digit(digit as u8);
+    }
+    let mut chars = typed.chars();
+    if let (Some(letter), None) = (chars.next(), chars.next()) {
+        if letter.is_ascii_alphabetic() {
+            return ChordKey::Letter(letter.to_ascii_lowercase());
+        }
+    }
+    match key_code {
+        48 => ChordKey::Tab,
+        33 => ChordKey::BracketLeft,
+        30 => ChordKey::BracketRight,
+        // A non-Latin layout's letter, by position.
+        17 => ChordKey::Letter('t'),
+        13 => ChordKey::Letter('w'),
+        _ => ChordKey::Other,
+    }
+}
+
+/// A Windows virtual key's: a letter's follows the layout as a typed one does,
+/// a digit's is its position on every layout.
+#[cfg(any(target_os = "macos", windows))]
+#[cfg_attr(not(windows), allow(dead_code))]
+fn windows_chord_key(virtual_key: u32) -> ChordKey {
+    match virtual_key {
+        0x31..=0x39 => ChordKey::Digit((virtual_key - 0x30) as u8),
+        // The keypad's, with Num Lock on.
+        0x61..=0x69 => ChordKey::Digit((virtual_key - 0x60) as u8),
+        0x41..=0x5A => ChordKey::Letter(char::from(virtual_key as u8).to_ascii_lowercase()),
+        0x09 => ChordKey::Tab,
+        0x21 => ChordKey::PageUp,
+        0x22 => ChordKey::PageDown,
+        0x73 => ChordKey::F4,
+        _ => ChordKey::Other,
+    }
+}
+
 #[cfg(all(test, any(target_os = "macos", windows)))]
 mod tests {
     use super::*;
@@ -250,6 +371,69 @@ mod tests {
         let gesture: LeaderGesture = serde_json::from_str(r#"{"first":"ControlLeft","second":"AltRight"}"#).unwrap();
         assert_eq!((gesture.first, gesture.second), (ControlLeft, AltRight));
         assert!(serde_json::from_str::<LeaderGesture>(r#"{"first":"Other","second":"AltRight"}"#).is_err());
+    }
+
+    /// The cases `tabChord` in lib/src/components/wall/browser-tabs.test.ts runs.
+    #[test]
+    fn tab_chords_match_the_app_webview() {
+        let cases: Vec<(bool, String, String, String, serde_json::Value)> =
+            serde_json::from_str(include_str!("../../../lib/src/components/wall/tab-chord-cases.json")).unwrap();
+        for (mac, mods, key, code, command) in cases {
+            let held = |name| mods.split('+').any(|held| held == name);
+            let held = Held { ctrl: held("ctrl"), meta: held("meta"), shift: held("shift"), alt: held("alt") };
+            // The key as `tabChord` reads `key` and `code`.
+            let typed = key.chars().next().filter(|letter| letter.is_ascii_alphabetic() && key.len() == 1);
+            let letter = typed.or_else(|| code.strip_prefix("Key")?.chars().next());
+            let digit = code.strip_prefix("Digit").and_then(|digit| digit.parse().ok()).filter(|&digit| digit > 0);
+            let chord_key = match (digit, letter) {
+                (Some(digit), _) => ChordKey::Digit(digit),
+                (None, Some(letter)) => ChordKey::Letter(letter.to_ascii_lowercase()),
+                _ => match code.as_str() {
+                    "Tab" => ChordKey::Tab,
+                    "BracketLeft" => ChordKey::BracketLeft,
+                    "BracketRight" => ChordKey::BracketRight,
+                    "PageUp" => ChordKey::PageUp,
+                    "PageDown" => ChordKey::PageDown,
+                    "F4" => ChordKey::F4,
+                    _ => ChordKey::Other,
+                },
+            };
+            let expected = Some(command).filter(|command| !command.is_null());
+            assert_eq!(tab_chord(chord_key, held, mac), expected, "{mods} {key} {code} on macOS {mac}");
+        }
+    }
+
+    #[test]
+    fn a_chord_key_is_its_position_but_a_typed_latin_letter() {
+        use ChordKey::*;
+        assert_eq!(mac_chord_key(13, "w"), Letter('w'));
+        // Dvorak's T sits where QWERTY's K does, and types a Y where QWERTY's T is.
+        assert_eq!(mac_chord_key(40, "t"), Letter('t'));
+        assert_eq!(mac_chord_key(17, "y"), Letter('y'));
+        // Russian ЙЦУКЕН: Е is on the T key.
+        assert_eq!(mac_chord_key(17, "е"), Letter('t'));
+        // AZERTY's 1 key types &.
+        assert_eq!(mac_chord_key(18, "&"), Digit(1));
+        assert_eq!(mac_chord_key(25, "9"), Digit(9));
+        assert_eq!(mac_chord_key(83, "1"), Digit(1));
+        assert_eq!(mac_chord_key(91, "8"), Digit(8));
+        assert_eq!(mac_chord_key(92, "9"), Digit(9));
+        assert_eq!(mac_chord_key(48, "\t"), Tab);
+        assert_eq!(mac_chord_key(30, "}"), BracketRight);
+        assert_eq!(mac_chord_key(33, "{"), BracketLeft);
+        assert_eq!(mac_chord_key(29, "0"), Other);
+
+        assert_eq!(windows_chord_key(0x57), Letter('w'));
+        assert_eq!(windows_chord_key(0x54), Letter('t'));
+        assert_eq!(windows_chord_key(0x31), Digit(1));
+        assert_eq!(windows_chord_key(0x39), Digit(9));
+        assert_eq!(windows_chord_key(0x61), Digit(1));
+        assert_eq!(windows_chord_key(0x69), Digit(9));
+        assert_eq!(windows_chord_key(0x30), Other);
+        assert_eq!(windows_chord_key(0x09), Tab);
+        assert_eq!(windows_chord_key(0x21), PageUp);
+        assert_eq!(windows_chord_key(0x22), PageDown);
+        assert_eq!(windows_chord_key(0x73), F4);
     }
 
     #[test]
@@ -712,8 +896,8 @@ mod imp {
     }
 
     pub fn close(webview: Webview, id: String) -> Result<(), String> {
-        command(webview, true, move |panes, webview, owner| {
-            Ok(remove(panes, |pane_id, pane| pane_id == id && pane.owner == owner, Some(webview)))
+        command(webview, true, move |panes, webview, _| {
+            Ok(remove(panes, |pane_id, _| pane_id == id, Some(webview)))
         })
     }
 
@@ -886,27 +1070,41 @@ mod imp {
         });
 
         let app = app.clone();
-        let (left, over, zoom_at) = (Cell::new(None), Cell::new(None), Cell::new(0.0));
+        let seen = Seen::default();
         let block = RcBlock::new(move |event: NonNull<NSEvent>| -> *mut NSEvent {
             // SAFETY: AppKit hands the monitor a live event, on the main thread.
             let (ev, mtm) = unsafe { (event.as_ref(), MainThreadMarker::new_unchecked()) };
-            on_event(&app, ev, mtm, &left, &over, &zoom_at);
+            // A tab chord goes to neither webview.
+            if on_event(&app, ev, mtm, &seen) {
+                return std::ptr::null_mut();
+            }
             event.as_ptr()
         });
         // tao's windows accept mouse-moved events, so the monitor sees every move.
         let mask = NSEventMask::KeyDown | NSEventMask::FlagsChanged | NSEventMask::LeftMouseDown | NSEventMask::MouseMoved;
-        // SAFETY: the block returns the event it was given.
+        // SAFETY: the block returns the event it was given, or null.
         let monitor = unsafe { NSEvent::addLocalMonitorForEventsMatchingMask_handler(mask, &block) };
         // Never removed: it lives as long as the app.
         std::mem::forget(monitor);
     }
 
-    /// `over` is the id and owner of the shown view the pointer was last over.
-    fn on_event(
-        app: &AppHandle, event: &NSEvent, mtm: MainThreadMarker, left: &Cell<Pending>,
-        over: &Cell<Option<(String, String)>>, zoom_at: &Cell<f64>,
-    ) {
-        let Some(window) = event.window(mtm) else { return };
+    /// What the event monitor carries from one event to the next.
+    #[derive(Default)]
+    struct Seen {
+        /// The leader's first key, while it is pending.
+        left: Cell<Pending>,
+        /// The id and owner of the shown view the pointer was last over.
+        over: Cell<Option<(String, String)>>,
+        /// The last `keyDown`'s timestamp: WebKit sends a key back through the
+        /// app with the same one only when its page left it unhandled.
+        zoom_at: Cell<f64>,
+    }
+
+    /// Whether to withhold the event from both webviews: a tab chord a pane
+    /// webview holding the keyboard would get, which its pane runs instead.
+    fn on_event(app: &AppHandle, event: &NSEvent, mtm: MainThreadMarker, seen: &Seen) -> bool {
+        let kind = event.r#type();
+        let Some(window) = event.window(mtm) else { return false };
         // The id and owner of this window's view that `test` picks.
         let find = |test: &dyn Fn(&WryWebView) -> bool| {
             PANES.with(|panes| {
@@ -917,31 +1115,44 @@ mod imp {
                 })
             })
         };
-        let kind = event.r#type();
         if kind == NSEventType::LeftMouseDown || kind == NSEventType::MouseMoved {
             let point = event.locationInWindow();
             let hit = find(&|view| !view.isHidden() && view.mouse_inRect(view.convertPoint_fromView(point, None), view.bounds()));
             if kind == NSEventType::MouseMoved {
                 // The app webview hears no move while a pane webview is under the pointer.
-                if let Some((id, owner)) = over.replace(hit.clone()).filter(|was| Some(was) != hit.as_ref()) {
+                if let Some((id, owner)) = seen.over.replace(hit.clone()).filter(|was| Some(was) != hit.as_ref()) {
                     emit(app, &owner, &id, "pointerleave", json!({}));
                 }
             } else if let Some((id, owner)) = hit {
                 emit(app, &owner, &id, "pointerdown", json!({}));
             }
-            return;
+            return false;
         }
         let responder = window.firstResponder().and_then(|responder| responder.downcast::<NSView>().ok());
         let Some((id, owner)) = responder.and_then(|responder| find(&|view| responder.isDescendantOf(view))) else {
-            left.set(None);
-            return;
+            seen.left.set(None);
+            return false;
         };
-        // WebKit sends a key through the app again only when its page left it
-        // unhandled, so a page that takes a zoom chord itself keeps it.
-        let unhandled = kind == NSEventType::KeyDown && zoom_at.replace(event.timestamp()) == event.timestamp();
-        if unhandled && event.modifierFlags().contains(NSEventModifierFlags::Command) {
+        let modifiers = event.modifierFlags();
+        let held = Held {
+            ctrl: modifiers.contains(NSEventModifierFlags::Control),
+            meta: modifiers.contains(NSEventModifierFlags::Command),
+            shift: modifiers.contains(NSEventModifierFlags::Shift),
+            alt: modifiers.contains(NSEventModifierFlags::Option),
+        };
+        // Every tab and zoom chord holds ⌘ or ⌃ without ⌥. Only a key event has
+        // characters: AppKit raises for any other.
+        let typed = (kind == NSEventType::KeyDown && (held.meta || held.ctrl) && !held.alt)
+            .then(|| event.charactersIgnoringModifiers().map(|typed| typed.to_string()))
+            .flatten();
+        let chord = typed.as_deref().and_then(|typed| tab_chord(mac_chord_key(event.keyCode(), typed), held, true));
+        if let Some(command) = &chord {
+            emit(app, &owner, &id, "tab-key", json!({ "command": command }));
+        }
+        // A page that takes a zoom chord itself keeps it.
+        let unhandled = kind == NSEventType::KeyDown && seen.zoom_at.replace(event.timestamp()) == event.timestamp();
+        if unhandled && held.meta {
             let view = PANES.with(|panes| Some(panes.try_borrow().ok()?.get(&id)?.view.webview()));
-            let typed = event.charactersIgnoringModifiers().map(|typed| typed.to_string());
             if let Some((view, typed)) = view.zip(typed) {
                 // SAFETY: plain property access on a live view, on the main thread.
                 unsafe {
@@ -951,13 +1162,15 @@ mod imp {
                 }
             }
         }
-        let flags = event.modifierFlags().bits() as u64;
-        let Some(key) = pressed(kind == NSEventType::FlagsChanged, event.keyCode(), flags) else { return };
-        let mut state = left.take();
+        let Some(key) = pressed(kind == NSEventType::FlagsChanged, event.keyCode(), modifiers.bits() as u64) else {
+            return false;
+        };
+        let mut state = seen.left.take();
         if dual_tap(*leader_gesture(), &mut state, key, event.timestamp() * 1000.0) {
             emit(app, &owner, &id, "leader", json!({}));
         }
-        left.set(state);
+        seen.left.set(state);
+        chord.is_some()
     }
 
     /// The page zoom a ⌘ chord asks for, as a browser has it: `=` in, `-` out,
@@ -1106,13 +1319,14 @@ mod imp {
     use tauri::{Manager, WebviewWindow};
     use webview2_com::Microsoft::Web::WebView2::Win32::{
         ICoreWebView2Settings8, ICoreWebView2_11, ICoreWebView2_18, COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG,
+        COREWEBVIEW2_KEY_EVENT_KIND, COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN, COREWEBVIEW2_KEY_EVENT_KIND_SYSTEM_KEY_DOWN,
         COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC, COREWEBVIEW2_PROCESS_FAILED_KIND,
         COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED, COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED,
         COREWEBVIEW2_SCRIPT_DIALOG_KIND, COREWEBVIEW2_SCRIPT_DIALOG_KIND_ALERT, COREWEBVIEW2_SCRIPT_DIALOG_KIND_BEFOREUNLOAD,
         COREWEBVIEW2_SCRIPT_DIALOG_KIND_CONFIRM, COREWEBVIEW2_SCRIPT_DIALOG_KIND_PROMPT,
     };
     use webview2_com::{
-        take_pwstr, CapturePreviewCompletedHandler, ContextMenuRequestedEventHandler, DocumentTitleChangedEventHandler, FocusChangedEventHandler,
+        take_pwstr, AcceleratorKeyPressedEventHandler, CapturePreviewCompletedHandler, ContextMenuRequestedEventHandler, DocumentTitleChangedEventHandler, FocusChangedEventHandler,
         HistoryChangedEventHandler, LaunchingExternalUriSchemeEventHandler, NavigationCompletedEventHandler,
         NavigationStartingEventHandler, NewWindowRequestedEventHandler, ProcessFailedEventHandler,
         ScriptDialogOpeningEventHandler, SourceChangedEventHandler, WindowCloseRequestedEventHandler,
@@ -1127,6 +1341,9 @@ mod imp {
     use windows::Win32::System::Com::{StructuredStorage::{IPropertyBag2, PROPBAG2}, IStream, STREAM_SEEK_END, STREAM_SEEK_SET};
     use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED};
     use windows::Win32::System::Variant::VARIANT;
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        GetKeyState, VIRTUAL_KEY, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT,
+    };
     use windows::Win32::UI::Input::{KeyboardAndMouse::GetFocus, GetRawInputData, GetRegisteredRawInputDevices, HRAWINPUT};
     use windows::Win32::UI::Input::{RAWINPUT, RAWINPUTDEVICE, RAWINPUTHEADER, RID_INPUT, RIM_TYPEKEYBOARD};
     use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SHCreateMemStream, SetWindowSubclass};
@@ -1594,6 +1811,36 @@ mod imp {
         on_change!(core, add_SourceChanged, SourceChangedEventHandler);
         on_change!(core, add_HistoryChanged, HistoryChangedEventHandler);
         on_change!(core, add_DocumentTitleChanged, DocumentTitleChangedEventHandler);
+        // The tab chords, which the page must neither see nor keep: raw input
+        // observes keys but cannot withhold one.
+        let keys = (app.clone(), id.to_string());
+        controller.add_AcceleratorKeyPressed(
+            &AcceleratorKeyPressedEventHandler::create(Box::new(move |_, args| {
+                let Some(args) = args else { return Ok(()) };
+                let (mut kind, mut key) = (COREWEBVIEW2_KEY_EVENT_KIND::default(), 0u32);
+                args.KeyEventKind(&mut kind)?;
+                args.VirtualKey(&mut key)?;
+                let key = windows_chord_key(key);
+                if key == ChordKey::Other {
+                    return Ok(());
+                }
+                let down = |key: VIRTUAL_KEY| GetKeyState(i32::from(key.0)) < 0;
+                let held = Held {
+                    ctrl: down(VK_CONTROL),
+                    meta: down(VK_LWIN) || down(VK_RWIN),
+                    shift: down(VK_SHIFT),
+                    alt: down(VK_MENU),
+                };
+                let Some(command) = tab_chord(key, held, false) else { return Ok(()) };
+                // Its release too, so the page hears no key it never saw pressed.
+                args.SetHandled(true)?;
+                if kind == COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN || kind == COREWEBVIEW2_KEY_EVENT_KIND_SYSTEM_KEY_DOWN {
+                    report(&keys.0, &keys.1, "tab-key", json!({ "command": command }));
+                }
+                Ok(())
+            })),
+            &mut token,
+        )?;
         // Focus is read in `sync`, not heard: these events come in bursts and pairs.
         on_change!(controller, add_GotFocus, FocusChangedEventHandler);
         on_change!(controller, add_LostFocus, FocusChangedEventHandler);
@@ -1723,9 +1970,8 @@ mod imp {
         Ok(())
     }
 
-    pub fn close(webview: Webview, id: String) -> Result<(), String> {
-        let owner = label(&webview);
-        remove(|pane_id, pane| pane_id == id && pane.owner == owner, true);
+    pub fn close(_: Webview, id: String) -> Result<(), String> {
+        remove(|pane_id, _| pane_id == id, true);
         Ok(())
     }
 

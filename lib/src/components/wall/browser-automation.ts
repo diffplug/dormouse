@@ -21,7 +21,6 @@ import {
 import { isAllowedBinaryFor } from '../../lib/agent-browser-binary';
 import { messageOf } from '../../lib/errors';
 import { isToolRender } from '../../lib/platform/tool-types';
-import type { BrowserViewportSetting } from 'dor-lib-common/browser-viewports';
 import type { RenderMode } from './agent-browser-screen';
 
 interface BrowserProviderGui {
@@ -104,14 +103,16 @@ export function offeredRenderModes(isTool: boolean, current: BrowserAutomationPr
  */
 export interface BrowserHandle {
   readonly provider: BrowserAutomationProvider;
-  launch(url: string | undefined, headed: boolean, requestId?: string, initialViewport?: BrowserViewportSetting): Promise<BrowserResult>;
-  attach(opts?: { url?: string; headed?: boolean; requestId?: string; initialViewport?: BrowserViewportSetting }): Promise<BrowserResult>;
+  launch(opts: Omit<Extract<BrowserOp, { op: 'launch' }>, 'op'>): Promise<BrowserResult>;
+  attach(opts?: Omit<Extract<BrowserOp, { op: 'attach' }>, 'op'>): Promise<BrowserResult>;
   /** A viewer socket URL on the browser at `stream`. */
   view(stream: number, opts: { headed: boolean; debug: boolean }): Promise<BrowserResult>;
   edit(edit: BrowserEditOp): Promise<BrowserResult>;
   navigate(url: string): Promise<BrowserResult>;
   history(dir: 'back' | 'forward' | 'reload'): Promise<BrowserResult>;
   tab(action: 'select' | 'close', tabId: string): Promise<BrowserResult>;
+  /** Open a tab, blank without `url`, and make it the active tab. */
+  newTab(url?: string): Promise<BrowserResult>;
   viewport(width: number, height: number, dpr?: number, endsSync?: string): Promise<BrowserResult>;
   measure(): Promise<BrowserResult>;
   diagnostics(): Promise<BrowserResult>;
@@ -148,13 +149,14 @@ export function browserHandle(provider: BrowserAutomationProvider, binding: Omit
   };
   return {
     provider,
-    launch: (url, headed, requestId, initialViewport) => send({ op: 'launch', ...(url !== undefined ? { url } : {}), headed, ...(requestId !== undefined ? { requestId } : {}), ...(initialViewport ? { initialViewport } : {}) }),
+    launch: (opts) => send({ op: 'launch', ...opts }),
     attach: (opts = {}) => send({ op: 'attach', ...opts }),
     view: (stream, { headed, debug }) => send({ op: 'view', stream, ...(headed ? { headed } : {}), ...(debug ? { debug } : {}) }),
     edit: (edit) => send({ op: 'edit', edit }),
     navigate: (url) => send({ op: 'navigate', url }),
     history: (dir) => send({ op: 'history', dir }),
     tab: (action, tabId) => send({ op: 'tab', action, tabId }),
+    newTab: (url) => send({ op: 'tab', action: 'new', ...(url !== undefined ? { url } : {}) }),
     viewport: (width, height, dpr, endsSync) => send({ op: 'viewport', width, height, ...(dpr !== undefined ? { dpr } : {}), ...(endsSync !== undefined ? { endsSync } : {}) }),
     measure: () => send({ op: 'measure' }),
     diagnostics: () => send({ op: 'diagnostics' }),

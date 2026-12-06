@@ -12,6 +12,12 @@ A Tool closes without asking on the reaping contract, never on a clean report: a
 
 A Tool that took over its caller's shell confirms for the reason Reaping excludes it: its PTY is the user's own shell, and closing it ends that shell's history, exports, and jobs, while Reopen starts a fresh one. Before 2026-11-30 a clean taken-over `builtin:file` closed without asking.
 
+## Browser tabs
+
+A `dor` close of a Surface records like a gesture, but a tab closed by `dor agent-browser tab close` does not: the provider's CLI drives the browser directly, and Dormouse sees only the stream's tab list shrink, as it does when a page closes itself. Recording either would mean guessing from that diff, which cannot tell an agent's deliberate close from a page's `window.close()`.
+
+A tab record is dropped when Reopen reaches it rather than when its Surface goes: closes, moves between windows, and renderer swaps all end a Surface's tabs on different paths, and one check of the live Surface at reopen covers them all. A stale record still holds a slot of the cap until then (2026-12-05).
+
 ## Workspaces and windows
 
 The ids are remapped when a window reopens, not when it closes: reserving a whole window's ids at close put a host round trip and a flushed write in front of every close, and burned numbers for a Reopen that rarely comes. The fresh ids are saved at once because a reload that read the closed window's ids again would remap over the Sessions the first boot started.

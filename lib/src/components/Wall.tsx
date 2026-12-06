@@ -31,7 +31,7 @@ const RemotePairingModalHost = lazy(() =>
 import { getAgentBrowserScreenController } from './wall/agent-browser-screen';
 import { BROWSER_PROVIDER_GUI, hostBrowserProviders, hostSupportsBrowser, providerUnavailable } from './wall/browser-automation';
 import { preferredBrowserProvider } from './wall/BrowserProviderSwitch';
-import { parseRenderMode, renderModeFor, type BrowserAutomationProvider } from 'dor-lib-common/browser-providers';
+import { parseRenderMode, renderModeFor, renderModeHasTabs, type BrowserAutomationProvider } from 'dor-lib-common/browser-providers';
 import { isToolRender, readToolLaunch, toolOriginOf } from '../lib/platform/tool-types';
 import { acquireAgentBrowserSurfaceController, closeBrowserSurface, getAgentBrowserSurfaceController, requestBrowserRenderMode } from './wall/agent-browser-surface-controller';
 import { KILL_CONFIRM_MS, KILL_SHAKE_MS, KillConfirmOverlay, randomKillChar, type ConfirmKill } from './KillConfirm';
@@ -97,6 +97,8 @@ import {
   toolBrowserLaunchParams,
   type LaunchFallback,
   browserDisplayModeFromParams,
+  browserTabsFromParams,
+  tabsToParams,
   retainsLivePage,
   browserUrlFromParams,
   surfaceKindFromParams,
@@ -420,12 +422,13 @@ export function Wall({
   // Door chip labels and browser-display identities live in the store, so Wall
   // has to re-render when either changes — but only then. Subscribing to this
   // narrow joined projection (rather than `revision`) keeps a running parked
-  // browser current without waking Wall on every unrelated commit.
+  // browser current without waking Wall on every unrelated commit. A tab
+  // count here only signals a change; the chips validate the tabs.
   const doorDisplayMetadata = useSyncExternalStore(lath.store.subscribe, () => {
     const meta = lath.store.getSnapshot().leafMeta;
     return doorsRef.current.map((door) => {
       const leaf = meta.get(door.id);
-      return `${leaf?.title ?? ''}\u0001${surfaceKindFromParams(leaf?.params)}\u0001${browserDisplayModeFromParams(leaf?.params) ?? ''}\u0001${isPreviewSlotParams(leaf?.params)}\u0001${retainsLivePage(leaf?.params)}`;
+      return `${leaf?.title ?? ''}\u0001${surfaceKindFromParams(leaf?.params)}\u0001${browserDisplayModeFromParams(leaf?.params) ?? ''}\u0001${isPreviewSlotParams(leaf?.params)}\u0001${retainsLivePage(leaf?.params)}\u0001${(leaf?.params as { tabs?: { length?: number } } | undefined)?.tabs?.length ?? ''}`;
     }).join('\u0000');
   });
   // The Baseboard's chips: the runtime Doors plus the store's current fallback title
@@ -438,6 +441,7 @@ export function Wall({
         title: persistedPanelTitle(meta?.title),
         kind: surfaceKindFromParams(meta?.params),
         browserDisplay: browserDisplayModeFromParams(meta?.params),
+        tabCount: browserTabsFromParams(meta?.params)?.urls.length,
         ...(isPreviewSlotParams(meta?.params) ? { preview: true } : {}),
         ...(retainsLivePage(meta?.params) ? { livePage: true } : {}),
       };
@@ -1648,7 +1652,9 @@ export function Wall({
    */
   const swapBrowserRenderer = useCallback((id: string, from: unknown, next: Record<string, unknown>): void => {
     void closeBrowserSurface(id, from);
-    lath.store.setMeta(id, browserLeafMeta(hostPathDisplay(browserUrlFromParams(next) ?? '', true), next));
+    // The tabs go along to a renderer that shows them; another keeps one page.
+    const tabs = renderModeHasTabs(next.renderMode) ? browserTabsFromParams(from) : null;
+    lath.store.setMeta(id, browserLeafMeta(hostPathDisplay(browserUrlFromParams(next) ?? '', true), { ...next, ...tabsToParams(tabs) }));
   }, [lath]);
 
   // Listen for external "new terminal" requests (e.g. from the standalone AppBar)
@@ -2296,9 +2302,9 @@ export function Wall({
       }
     },
     onOpenBrowserPane: (id, url) => {
-      // A new-tab request from the iframe shim or a pane webview → a new
-      // browser pane split next to the source (docs/specs/dor-browser.md →
-      // "Iframe Shim"): a pane webview where the host has them; else an
+      // A new-tab request from the iframe shim → a new browser pane split
+      // next to the source (docs/specs/dor-browser.md → "Iframe Shim"): a
+      // pane webview where the host has them; else an
       // iframe, or, for a page the iframe would refuse, the remembered
       // provider's screencast.
       const reference = buildDorSurfaces().find((s) => s.id === id);

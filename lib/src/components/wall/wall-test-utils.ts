@@ -16,6 +16,7 @@ import {
   type ScreenRegistration,
   type ScreenSnapshot,
 } from './agent-browser-screen';
+import type { BrowserTabs } from './browser-tabs';
 
 /** The full `WallActions` surface as inert vi.fn stubs, so a new member is one
  *  edit here instead of one per component test. */
@@ -227,6 +228,7 @@ export function registerStubScreen(
     hostCapable?: boolean;
     renderModes?: readonly RenderMode[];
     viewportSetting?: () => import('dor-lib-common/browser-viewports').BrowserViewportSetting;
+    tabs?: BrowserTabs;
   } = {},
 ): ScreenRegistration {
   return registerAgentBrowserScreen(id, {
@@ -242,7 +244,14 @@ export function registerStubScreen(
     hostCapable: init.hostCapable ?? true,
     renderModes: init.renderModes ?? ['agent-browser-screencast', 'agent-browser-popout', 'playwright-screencast', 'playwright-popout', 'iframe'],
     viewportSetting: init.viewportSetting,
+    tabs: init.tabs,
   });
+}
+
+/** `count` tabs for a stub screen, the first active, with spy actions. */
+export function stubBrowserTabs(count = 0) {
+  const tabs = Array.from({ length: count }, (_, i) => ({ tabId: `t${i + 1}`, title: null, url: `https://${i + 1}.example/`, active: i === 0 }));
+  return { snapshot: () => tabs, select: vi.fn(), close: vi.fn(), open: vi.fn() } satisfies BrowserTabs;
 }
 
 /** How a fake browser host answers one kind of request. */

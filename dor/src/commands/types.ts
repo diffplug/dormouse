@@ -265,6 +265,8 @@ export interface AppRestartResponse {
 /** What `dor reopen` brought back: a Surface, a Workspace, or a window. */
 export type ReopenResponse = { status: 'reopened' } & (
   | { kind: 'surface'; surfaceId: string }
+  /** A closed browser tab, opened again in its Surface. */
+  | { kind: 'tab'; surfaceId: string }
   | { kind: 'workspace'; workspaceId: string }
   | { kind: 'window' }
 );

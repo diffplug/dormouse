@@ -200,7 +200,7 @@ A user verb is an intentional action that produces a single observable change.
 | `moveWorkspace` | Reorder a Workspace within its Window; renames nothing and touches no Session |
 | `transferWorkspace` | Move a Workspace to another Window, Surfaces and Sessions intact: `release` each member Session (detached, Process still Live) and resume it there. Kills nothing — not a `closeWorkspace`. |
 | `tearOut` | `transferWorkspace` into a Window created for it. A Window whose last Workspace leaves closes itself. |
-| `reopen` | Rebuild the newest reopenable close — a Surface, Workspace, or window — from its in-memory record as a new one: new Sessions and ids (`docs/specs/reopen.md`). Never a `restore` or `reattach`. |
+| `reopen` | Rebuild the newest reopenable close — a Surface, Workspace, or window — from its in-memory record as a new one: new Sessions and ids (a browser tab: a new tab in its Surface; `docs/specs/reopen.md`). Never a `restore` or `reattach`. |
 
 Source of truth: `lib/src/lib/workspace-store.ts`; `closeAll` in `lib/src/components/Wall.tsx`; `prepareWorkspaceTransfer` in `lib/src/components/wall/workspace-transfer.ts`.
 

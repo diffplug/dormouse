@@ -230,6 +230,12 @@ export function parseRenderMode(mode: unknown): ParsedRenderMode {
   return (typeof mode === 'string' && PARSED_MODES.get(mode)) || EMBED;
 }
 
+/** Whether `mode`'s renderer shows tabs: a provider's and the native
+ *  webview do; the embed shows one page. */
+export function renderModeHasTabs(mode: unknown): boolean {
+  return parseRenderMode(mode).mode !== 'iframe';
+}
+
 /** The render mode showing `provider`'s browser as `presentation`. */
 export function renderModeFor(provider: BrowserAutomationProvider, presentation: BrowserPresentation): AutomatedRenderMode {
   return BROWSER_PROVIDERS[provider].modes[presentation];
