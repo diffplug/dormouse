@@ -799,6 +799,49 @@ describe('iframe failures offer a way out', () => {
     expect(button('Open in new pane')).toBeDefined();
   });
 
+  it('opens a new tab without asking only with a click behind it, from its own frame while that frame holds focus', async () => {
+    const onOpenBrowserPane = vi.fn();
+    proxyPlatform();
+    const frame = await renderPanel(stubActions({ onOpenBrowserPane }), paneProps('iframe-activated'));
+    const other = document.createElement('iframe');
+    document.body.appendChild(other);
+    const activation = { isActive: true };
+    const openWindow = (path: string, source = frame.contentWindow) => act(async () => {
+      window.dispatchEvent(new MessageEvent('message', { origin: PROXY, source, data: { __dormouse: 'open-window', url: `${PROXY}${path}` } }));
+    });
+    const asked = async () => {
+      expect(onOpenBrowserPane).not.toHaveBeenCalled();
+      await act(async () => { button('Cancel')!.click(); });
+    };
+    try {
+      // No activation API: the user confirms.
+      frame.focus();
+      await openWindow('/unsupported');
+      await asked();
+      Object.defineProperty(navigator, 'userActivation', { configurable: true, value: activation });
+      // A click elsewhere in the app while the frame does not hold focus.
+      other.focus();
+      await openWindow('/unfocused');
+      await asked();
+      // Focused, with no click behind it.
+      frame.focus();
+      activation.isActive = false;
+      await openWindow('/unactivated');
+      await asked();
+      // Another frame posting while this one holds focus.
+      activation.isActive = true;
+      await openWindow('/other', other.contentWindow);
+      await asked();
+
+      await openWindow('/docs');
+      expect(onOpenBrowserPane).toHaveBeenCalledExactlyOnceWith('iframe-activated', 'http://example.test/docs');
+      expect(button('Open in new pane')).toBeUndefined();
+    } finally {
+      delete (navigator as { userActivation?: unknown }).userActivation;
+      other.remove();
+    }
+  });
+
   it('opens a new https:// tab in agent-browser instead of an iframe that would refuse it', async () => {
     const onOpenBrowserPane = vi.fn();
     proxyPlatform();

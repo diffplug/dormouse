@@ -197,8 +197,8 @@ export function IframePanel({ id, title, params, parked, onReady }: PaneProps & 
   const paramsRef = useRef(params);
   paramsRef.current = params;
   const [liveUrl, setLiveUrl] = useState(sourceUrl);
-  // A new-tab/window request from the proxy shim, pending the user's choice to
-  // open it as a new pane (docs/specs/dor-browser.md → "Iframe Shim").
+  // A new-tab/window request from the proxy shim with no click behind it,
+  // pending the user's choice to open it (docs/specs/dor-browser.md → "Iframe Shim").
   const [pendingOpenUrl, setPendingOpenUrl] = useState<string | null>(null);
   // The prompt hides every pane webview, so a pane out of sight holds it back.
   const seen = isSeenObserved(useSurfaceSight(parked, id));
@@ -454,12 +454,15 @@ export function IframePanel({ id, title, params, parked, onReady }: PaneProps & 
   // this document first. A frame without focus moves no selection, mode, or focus.
   useEffect(() => {
     if (!proxyOrigin) return;
+    const fromFocusedFrame = (e: MessageEvent) => {
+      const frame = iframeRef.current;
+      return document.activeElement === frame && e.source === frame?.contentWindow;
+    };
     const onMessage = (e: MessageEvent) => {
       if (e.origin !== proxyOrigin) return;
       const data = e.data as { __dormouse?: unknown; url?: unknown; loaded?: unknown; nav?: unknown; from?: unknown } | null;
       if (data?.__dormouse === 'pointerdown' || data?.__dormouse === 'leader') {
-        const frame = iframeRef.current;
-        if (document.activeElement !== frame || e.source !== frame?.contentWindow) return;
+        if (!fromFocusedFrame(e)) return;
         if (data.__dormouse === 'leader') actions.onFrameLeader();
         else actions.onClickPanel(id);
         return;
@@ -472,7 +475,12 @@ export function IframePanel({ id, title, params, parked, onReady }: PaneProps & 
         const mapped = browserSurfaceUrl(
           upstreamUrlFromFrameLocation(data.url, liveUrl || sourceUrl, proxyOrigin) ?? data.url,
         );
-        if (mapped) setPendingOpenUrl(mapped);
+        if (!mapped) return;
+        // A click is behind it: this window's transient activation, which a
+        // click in a child frame gives its ancestors and no page can give this
+        // window, while this frame holds focus. Otherwise the user confirms.
+        if (navigator.userActivation?.isActive && fromFocusedFrame(e)) actions.onOpenBrowserPane?.(id, mapped);
+        else setPendingOpenUrl(mapped);
         return;
       }
       if (data?.__dormouse === 'navigate' && typeof data.url === 'string') {

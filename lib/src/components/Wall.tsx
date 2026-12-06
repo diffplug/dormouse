@@ -2303,7 +2303,7 @@ export function Wall({
     },
     onOpenBrowserPane: (id, url) => {
       // A new-tab request from the iframe shim (docs/specs/dor-browser.md →
-      // "Iframe Shim"), which the user confirmed: where the host has pane
+      // "Iframe Shim"), with a click behind it or confirmed: where the host has pane
       // webviews, the Workspace's webview Surface shows it as `dor webview`
       // would, else a new one splits next to the source; elsewhere an iframe,
       // or, for a page the iframe would refuse, the remembered provider's
