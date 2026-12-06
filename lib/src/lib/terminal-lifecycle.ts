@@ -469,12 +469,12 @@ function typeCommandWhenPromptReady(
 /**
  * Type `command` into `id`'s shell as the host launches it. Given the shell's
  * `kind`, a Tool's or `dor ensure`'s runs under a fresh Tool key
- * (`toolLaunchLine`): the PTY's owner mints its launch id first, and a shell
- * or host that cannot take one gets the bare command.
+ * (`toolLaunchLine`): the PTY's owner mints its launch id first, and a host
+ * that cannot mint one gets the bare command.
  */
 export async function typeLaunchedCommand(id: string, command: string, kind: ShellCommandKind | null): Promise<void> {
-  const launch = kind && kind !== 'cmd' ? await getPlatform().mintToolLaunch?.(id).catch(() => null) : null;
-  getPlatform().writePty(id, `${(launch && toolLaunchLine(kind!, launch, command)) ?? command}\r`);
+  const launch = kind ? await getPlatform().mintToolLaunch?.(id).catch(() => null) : null;
+  getPlatform().writePty(id, `${launch ? toolLaunchLine(kind!, launch, command) : command}\r`);
 }
 
 /** The size a new PTY starts at. A container with no layout yet — a minimized

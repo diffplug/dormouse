@@ -374,7 +374,7 @@ The wire is `dor-tools/PROTOCOL.md`: each message ends with its run's key, which
 
 - **Must take every OSC 367 out of a PTY's output at its owner, before the replay buffer, any parse, or any send sees it**, malformed, unkeyed, unknown, or split across reads, by the parser's string-control grammar, and emit no reply.
 - **Must act on a message only when it ends with the live run's key**, compared in constant time; every other is dropped.
-- **Must mint a run's key only for a command line the host types to run**: a Tool's, `dor ensure`'s, or a restored or rehydrated one, never user input, `dor send`, or a remote Client's write. The owner mints it beside a one-time launch id, and the host types the command behind a prefix exporting `DOR_TOOL_KEY` from `dor __tool-key <id>`; cmd gets the bare command and no key.
+- **Must mint a run's key only for a command line the host types to run**: a Tool's, `dor ensure`'s, or a restored or rehydrated one, never user input, `dor send`, or a remote Client's write. The owner mints it beside a one-time launch id, and the host types the command behind a prefix exporting `DOR_TOOL_KEY` from `dor __tool-key <id>`, in PowerShell's form unless the Session's shell is posix.
 - **Must redeem a launch id at the PTY owner alone**, from its own Session, once; an unknown or spent id fails, and the command runs without a key.
 - **Must retire the key at its run's command finish, or at the first command start after the one it was redeemed for**; a launch its run never redeemed is spent with it.
 - **Must report, persist, display, and match the bare command**, never the launch prefix (`withoutToolLaunch`).

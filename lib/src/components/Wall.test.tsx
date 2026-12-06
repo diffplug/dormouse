@@ -4058,8 +4058,7 @@ describe('Wall on the Lath engine', () => {
         await waitUntil(() => typed.length > before);
         // The bare command, under the run's Tool key in this shell's form.
         expect(withoutToolLaunch(typed.at(-1)!)).toBe(`${command}\r`);
-        // cmd has no launch line: its run gets no key.
-        expect(parseToolLaunchLine(typed.at(-1)!) === null).toBe(kind === 'cmd');
+        expect(parseToolLaunchLine(typed.at(-1)!)).not.toBeNull();
         // A pane-state event before the typed command reports: the takeover
         // has ended nothing yet, lapse or not.
         act(() => terminalRegistry.applyTerminalSemanticEvents('surface:a', [{ type: 'title', title: { title: 'zsh', source: 'osc2', updatedAt: Date.now() } }]));
