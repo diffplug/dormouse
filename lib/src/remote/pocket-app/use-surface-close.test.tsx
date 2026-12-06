@@ -61,6 +61,7 @@ beforeEach(() => {
   root = createRoot(container);
 });
 afterEach(() => {
+  vi.restoreAllMocks();
   act(() => root.unmount());
   container.remove();
 });
@@ -117,20 +118,31 @@ describe('useSurfaceClose', () => {
     expect(dialogTitle()).toBeNull();
   });
 
-  it('saves on 1 and cancels on a tap outside', async () => {
-    const saving = sessionAnswering({ outcome: 'unsaved', label: 'notes.md' }, { outcome: 'closed' });
-    await start(saving.session);
+  it('saves on 1', async () => {
+    const { session, asked } = sessionAnswering({ outcome: 'unsaved', label: 'notes.md' }, { outcome: 'closed' });
+    await start(session);
     await key({ key: '1' });
-    expect(saving.asked[1]).toEqual({ surfaceId: 'surface:1', unsaved: 'save' });
+    expect(asked[1]).toEqual({ surfaceId: 'surface:1', unsaved: 'save' });
+  });
 
+  it('cancels on a tap outside, but not on a double-tap\'s second tap landing there', async () => {
+    let now = 1_000_000;
+    vi.spyOn(Date, 'now').mockImplementation(() => now);
     const { session, asked } = sessionAnswering({ outcome: 'confirm' });
     await start(session);
-    const overlay = document.querySelector('[role="dialog"]')!.parentElement!;
-    await act(async () => {
-      overlay.dispatchEvent(new Event('pointerdown', { bubbles: true }));
-      overlay.click();
-    });
-    await tick();
+    const tapOutside = async () => {
+      const overlay = document.querySelector('[role="dialog"]')!.parentElement!;
+      await act(async () => {
+        overlay.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+        overlay.click();
+      });
+      await tick();
+    };
+    now += 200;
+    await tapOutside();
+    expect(dialogTitle()).toBe('Confirm kill');
+    now += 400;
+    await tapOutside();
     expect(dialogTitle()).toBeNull();
     expect(asked).toHaveLength(1);
   });

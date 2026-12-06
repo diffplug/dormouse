@@ -27,8 +27,14 @@ const ANSWERS: Record<MobileCloseDialogState['kind'], (state: never) => [() => v
   refused: (state: { onDismiss: () => void }) => [state.onDismiss, {}],
 };
 
+/** A tap outside this soon after a question shows is the second tap of a
+ *  double-tap on the close that asked it, so it answers nothing. */
+const DOUBLE_TAP_MS = 300;
+
 export function MobileCloseDialog({ state }: { state: MobileCloseDialogState }) {
   const firstButton = useRef<HTMLButtonElement>(null);
+  const shownAt = useRef(0);
+  useEffect(() => { shownAt.current = Date.now(); }, [state]);
   const [cancel, keys] = ANSWERS[state.kind](state as never);
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -50,7 +56,7 @@ export function MobileCloseDialog({ state }: { state: MobileCloseDialogState }) 
       className="w-full max-w-72 font-mono"
       initialFocusRef={firstButton}
       onEscape={cancel}
-      onOutsideClick={cancel}
+      onOutsideClick={() => { if (Date.now() - shownAt.current > DOUBLE_TAP_MS) cancel(); }}
     >
       <h2 id="mobile-close-title" className="text-sm font-semibold">{TITLE[state.kind]}</h2>
       <DialogBody state={state} firstButton={firstButton} />
