@@ -50,11 +50,11 @@ Source of truth: `createOwnerPtyStream` in `lib/src/host/owner-pty.ts`; `oscDisp
 
 **Supported semantic sequences are consumed and never re-emitted** — empty or unparseable payloads, unrecognized `OSC 1337` subcommands, `OSC 50`, and `OSC 52` included. **`OSC 8` and the recognized ImageAddon `OSC 1337` forms are the exceptions**: they stay in `pty:data` so xterm.js owns hyperlink regions and inline graphics. Dormouse supplies only the hyperlink activation handler. Every other OSC family passes through unchanged, so xterm.js handles standard behavior Dormouse does not model.
 
-**`textData` is the same chunk with every string-control payload removed**, for consumers reading output as text; every other control is left for `stripTerminalControls`. Tool events are OSC 367 ([dor-tool.md](dor-tool.md#osc-367)). **Notification-derived state never travels as `pty:data`.**
+**`textData` is the same chunk with every string-control payload removed**, for consumers reading output as text; every other control is left for `stripTerminalControls`. OSC 367 never reaches a parse site: the owner takes it out first ([dor-tool.md](dor-tool.md#osc-367)). **Notification-derived state never travels as `pty:data`.**
 
 Which `visibleData` counts as output for the output tracker: [alert.md](alert.md#output-tracker).
 
-Replay (`pty:replay`) is the raw stream requiring re-parse: **the webview runs a one-shot parser over the buffered bytes** (`parseReplay` in `lib/src/lib/platform/replay-parse.ts`). **Historical replay must not re-fire** alerts, program status, protocol notifications, or query responses — it applies the semantic and Tool events and drops the rest (rationale). **Every parser in a realm holding the theme takes `themeColorProvider`**, one-shot replay parsers included: a *declined* query stays in `visibleData` for the receiving renderer to answer, and answering is the owner's alone (rationale).
+Replay (`pty:replay`) is the raw stream requiring re-parse: **the webview runs a one-shot parser over the buffered bytes** (`parseReplay` in `lib/src/lib/platform/replay-parse.ts`). **Historical replay must not re-fire** alerts, program status, protocol notifications, or query responses — it applies the semantic events and the Tool reports its owner sent beside it, and drops the rest (rationale). **Every parser in a realm holding the theme takes `themeColorProvider`**, one-shot replay parsers included: a *declined* query stays in `visibleData` for the receiving renderer to answer, and answering is the owner's alone (rationale).
 
 ## Supported OSCs
 
@@ -79,11 +79,11 @@ Replay (`pty:replay`) is the raw stream requiring re-parse: **the webview runs a
 | `OSC 7501 ; <key>=<value>[:<key>=<value>...] ST` | Program status report (Program Status Protocol 0.4): sets one record, or with `state=clear` removes a record's subtree or every record; consumed whole, never a title candidate | [alert.md](alert.md#program-status) |
 | `OSC 7501 ; ? ST` | Program status probe; **answered** `OSC 7501 ; ? : states=idle,working,done,blocked,error : kinds=permission,question,auth ST` (written without the spaces) | [alert.md](alert.md#program-status) |
 | `OSC 7577 ; <key>=<value>[:<key>=<value>...] : mac=<hex> ST` | Program resume report (Program Resume Protocol rev 0.5): verified by the PTY's owning host against that generation's token, kept only when it names a registered agent invocation; consumed whole | [compatible-agents.md](../compatible-agents.md#program-resume-reports) |
-| `OSC 367 ; serve ; <json> ST` | Dor Tool announcement: selects a bound port and optional same-origin path and save path, plus a reserved name and runtime re-key | [dor-tool.md](dor-tool.md#osc-367) |
-| `OSC 367 ; state ; <json> ST` | Tool-reported unsaved state | [dor-tool.md](dor-tool.md#unsaved-changes) |
-| `OSC 367 ; open ; <json> ST` | A Tool run's request to open a local path where `place` says (the preview pane, the sending Tool's own pane in its stead, or another pane), `trusted` when the user picked it, with an optional fragment; live output of the run the host launched only | [dor-tool.md](dor-tool.md#osc-367), [document navigation](dor-tool.md#document-navigation) |
-| `OSC 367 ; dehydrate ; <json> ST` | A stopping Tool's restore payload; live output only | [dor-tool.md](dor-tool.md#reaping) |
-| `OSC 367 ; <any other verb> ST` | Consumed and ignored | [dor-tool.md](dor-tool.md#osc-367) |
+| `OSC 367 ; serve ; <json> ; <key> ST` | Dor Tool announcement: selects a bound port and optional same-origin path and save path, plus a reserved name and runtime re-key | [dor-tool.md](dor-tool.md#osc-367) |
+| `OSC 367 ; state ; <json> ; <key> ST` | Tool-reported unsaved state | [dor-tool.md](dor-tool.md#unsaved-changes) |
+| `OSC 367 ; open ; <json> ; <key> ST` | A Tool run's request to open a local path where `place` says (the preview pane, the sending Tool's own pane in its stead, or another pane), `trusted` when the user picked it, with an optional fragment | [dor-tool.md](dor-tool.md#osc-367), [document navigation](dor-tool.md#document-navigation) |
+| `OSC 367 ; dehydrate ; <json> ; <key> ST` | A stopping Tool's restore payload | [dor-tool.md](dor-tool.md#reaping) |
+| `OSC 367 ; <anything else> ST` | Consumed and ignored, as is one without its run's live key | [dor-tool.md](dor-tool.md#osc-367) |
 | `OSC 1337 ; CurrentDir=<cwd> ST`/`RemoteHost=<host>` | CWD, host (iTerm2) | [terminal-state.md](terminal-state.md#supported-osc-inputs) |
 | `OSC 1337 ; File=...:<data> ST` / `MultipartFile=...` / `FilePart=...` / `FileEnd` | iTerm2 inline image protocol (IIP); passed through to ImageAddon. | [layout.md](layout.md#inline-graphics) |
 | `OSC 1337 ; ReportCellSize ST` | iTerm2 cell-size query; passed through and answered by the owner's ImageAddon. | [layout.md](layout.md#inline-graphics) |

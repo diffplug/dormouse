@@ -356,7 +356,9 @@ Source of truth: `createDorControlServer` in `standalone/sidecar/dor-control-ser
 
 **The router answers `tool.list` (`dor tool --list` and its bare picker) and `tool.openHandlers` (the `dor open` picker) first**, like `app.*` ([Handle Model](#handle-model)).
 
-Source of truth: `toolCommand` in `dor/src/commands/tool.ts`; `openCommand` in `dor/src/commands/open.ts`; `handleToolControl` in `lib/src/components/wall/tool-control.ts`.
+The PTY owner answers `tool.redeem`, which `dor __tool-key` sends from a Tool's launch line, before any webview sees it (`docs/specs/dor-tool.md` → OSC 367).
+
+Source of truth: `toolCommand` in `dor/src/commands/tool.ts`; `openCommand` in `dor/src/commands/open.ts`; `handleToolControl` in `lib/src/components/wall/tool-control.ts`; `toolKeyResult` in `lib/src/host/owner-pty.ts`.
 
 ## Future
 

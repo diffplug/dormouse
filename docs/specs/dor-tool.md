@@ -370,18 +370,25 @@ Source of truth: `toolTakesOverCaller` in `lib/src/components/wall/tool-takeover
 
 ## OSC 367
 
-**Must consume OSC 367 at the PTY owner's parser**, including malformed and unknown verbs, and emit no reply. The verbs are `serve`, `state`, `open`, and `dehydrate`, registered in `docs/specs/terminal-escapes.md`.
+The wire is `dor-tools/PROTOCOL.md`: each message ends with its run's key, which the Tool reads from `DOR_TOOL_KEY` and writes only to its terminal; the key's audited custody is `docs/specs/security-local.md` → Terminal output. The verbs are `serve`, `state`, `open`, and `dehydrate`, registered in `docs/specs/terminal-escapes.md`.
+
+- **Must take every OSC 367 out of a PTY's output at its owner, before the replay buffer, any parse, or any send sees it**, malformed, unkeyed, unknown, or split across reads, by the parser's string-control grammar, and emit no reply.
+- **Must act on a message only when it ends with the live run's key**, compared in constant time; every other is dropped.
+- **Must mint a run's key only for a command line the host types to run**: a Tool's, `dor ensure`'s, or a restored or rehydrated one, never user input, `dor send`, or a remote Client's write. The owner mints it beside a one-time launch id, and the host types the command behind a prefix exporting `DOR_TOOL_KEY` from `dor __tool-key <id>`; cmd gets the bare command and no key.
+- **Must redeem a launch id at the PTY owner alone**, from its own Session, once; an unknown or spent id fails, and the command runs without a key.
+- **Must retire the key at its run's command finish, or at the first command start after the one it was redeemed for**; a launch its run never redeemed is spent with it.
+- **Must report, persist, display, and match the bare command**, never the launch prefix (`withoutToolLaunch`).
 
 - **Must sanitize and bound the payload before retaining it**, counting every wire limit in UTF-8 bytes (rationale). The `parseTool*` functions own the field shapes and limits.
 - **Must make each encoder throw on what its parser drops**, JSON escaping included (rationale).
 - **Must reject a payload of any verb without `"v": 1`**, and **extend version 1 only by optional fields and verbs**, which a host not knowing them ignores; a message a version-1 host would misread takes `"v": 2`, and a Tool sends its version-1 form first.
 - **Must take a `dehydrate` payload only from live output during its Session's stop** ([Reaping](#reaping)) or a navigation's interrupt ([Document navigation](#document-navigation)), keeping its `state` alone, `{"v":1}` (none) ending the wait. The `rehydrate` parameter ([Serving](#serving)) is unpadded base64url of UTF-8 JSON, `{"v":1}` plus `"state"` when held and an `open`'s `"fragment"`, at most 4,096 characters (3,072 bytes of JSON). **A Tool must read it from its page's first request alone, anything else being nothing held** (rationale).
 - **Must treat an optional serve `path` or `save` as a path/query on the discovered port, never as another authority.** Accept at most 2,048 bytes starting with one `/`, with no backslash, ASCII whitespace, C0/C1 control, DEL, or `rehydrate` query parameter; an invalid one is ignored while the rest of the announcement stands. Live binding memory includes the path; durable saves omit both.
-- **Must forward parsed announcements, state reports, admitted open requests, and command-start resets in stream order to the owning renderer.** A start clears the previous command's announcement and unsaved state; later reports in that chunk survive.
-- **Must reconstruct announcements, state, and resets from raw replay without emitting replies or acting on an `open`**, clearing every replayed `serve`'s `dehydrate`, and preserving transferred announcements when since-mark replay has no command start. Ordinary terminals' announcements stay inert.
+- **Must forward keyed announcements, state reports, open requests, and each command start as a run start, in stream order, to the owning renderer.** A start clears the previous command's announcement and unsaved state; later reports in that chunk survive.
+- **Must hand a replay the last run's `serve` and `state` the owner kept (`toolReports`), never acting on an `open` or `dehydrate`**, clearing the replayed `serve`'s `dehydrate`, and preserving transferred announcements when since-mark replay has no command start. Ordinary terminals' announcements stay inert.
 - **Must let each `serve` replace the run's last one whole**: a field it leaves out returns to its default, but a left-out `key` stays, and one carrying only `dehydrate` announces, selecting no port. **Never move the page shown for a `serve` without `port`**; it moves only for a different `port` or `path`. `dehydrate` governs only [Reaping](#reaping), never cold restore.
 - Reserved: **Must retain `name` as an inert parsed field**, serving the announced-name item under [Future](#future).
-- **Must act on `open` only from live output of a Tool Session's launched run**: an absolute path free of controls, unanswered. **Must refuse an `open` whose `place` is not `preview`, `self`, or `new` (absent: `new`), or whose `trusted` is not a boolean (absent: false)**; `fragment` rides any `place`. `trusted` claims, unverifiably, that the user picked this exact file in the Tool's page (rationale). **Must honour `trusted` only for a target inside the folder the sending Tool shows**; any other reads as `trusted: false`.
+- **Must act on `open` only from a Tool Session's keyed run**: an absolute path free of controls, unanswered. **Must refuse an `open` whose `place` is not `preview`, `self`, or `new` (absent: `new`), or whose `trusted` is not a boolean (absent: false)**; `fragment` rides any `place`. `trusted` claims, unverifiably, that the user picked this exact file in the Tool's page (rationale). **Must honour `trusted` only for a target inside the folder the sending Tool shows**; any other reads as `trusted: false`.
 
 | `place` | `trusted` | Opens |
 | --- | --- | --- |
@@ -392,14 +399,13 @@ Source of truth: `toolTakesOverCaller` in `lib/src/components/wall/tool-takeover
 | `self` | either | The host interrupts the sending Tool and puts the target in its pane ([Document navigation](#document-navigation)); from a Tool showing no document, another Surface |
 
 - **Must hold an `open`'s `fragment` for the run it starts** ([Serving](#serving)), never in a Surface it only reveals.
-- **Must drop every `open` and `save` offer, and clear `dehydrate` on every `serve`, at the PTY owner's parse outside the launched run**: from the first command start after a write the host marked `launch`, if the shell reports that write's line, to the next start, finish, or prompt. Any start ends the launch. Output never begins a run; a reported line only narrows, never vouches (rationale). **Must mark `launch` only command lines the host types to run**, never user input, `dor send`, or a remote Client's write.
 - **Never give an OSC 367 verb a role an existing title or progress protocol holds.**
 
-Source of truth: `dor-tools/api/src/osc.ts`; `TerminalProtocolParser` in `lib/src/lib/terminal-protocol.ts`; `ToolLaunchLatch` in `lib/src/lib/tool-launch-latch.ts`; `applyLiveToolEvents` in `lib/src/lib/tool-events.ts`.
+Source of truth: `dor-tools/api/src/osc.ts`; `createToolMessageSplitter` in `lib/src/lib/tool-message-splitter.ts`; `ToolRunKeys` in `lib/src/lib/tool-run-keys.ts`; `toolLaunchLine` in `lib/src/lib/tool-launch-line.ts`; `applyLiveToolEvents` in `lib/src/lib/tool-events.ts`.
 
 ## Unsaved changes
 
-**Must accept a Tool's `OSC 367;state;{"v":1,"dirty":true}` report as unsaved state**, with `false` reporting clean. Malformed, oversized, and unknown-version reports leave the last state unchanged. State reports never change serving hints, Tool identity, or designation; ordinary terminal reports have no dirty UI.
+**Must accept a Tool's keyed `OSC 367;state;{"v":1,"dirty":true}` report as unsaved state**, with `false` reporting clean. Malformed, oversized, and unknown-version reports leave the last state unchanged. State reports never change serving hints, Tool identity, or designation; ordinary terminal reports have no dirty UI.
 
 **Must distinguish unreported state from clean.** Start unknown, update immediately on valid reports, and return to unknown on command start, explicit restart, or Session disposal. Command completion is not a save: its last report stays until reset. Serve announcements never clear unsaved state.
 
@@ -411,7 +417,7 @@ Source of truth: `parseToolState` and `stateSequence` in `dor-tools/api/src/osc.
 
 ### Closing unsaved Tools
 
-Save sends the host save request (`PlatformAdapter.saveTool`) when the launched run announces `save` and `port` ([OSC 367](#osc-367)) and the host can send it, under any renderer, minimized or visible (rationale); otherwise the Tool must be saved in its own UI or discarded.
+Save sends the host save request (`PlatformAdapter.saveTool`) when the keyed run announces `save` and `port` ([OSC 367](#osc-367)) and the host can send it, under any renderer, minimized or visible (rationale); otherwise the Tool must be saved in its own UI or discarded.
 
 **Must name a Tool alike in the prompt and a Client's `unsaved` answer**, under any renderer, mounted or minimized.
 

@@ -9,6 +9,7 @@
 
 - **Never let anything the `shared` or `page` entry point reaches import a `node:` module**: `page` runs in a browser, and the website playground runs `shared` in one (`docs/specs/tutorial.md` → Playground filesystem).
 - **Must drop C0, DEL, and C1 controls from a title before writing it into `OSC 2`**, so a file name cannot write a terminal escape.
+- **Must write a Tool's messages only to its controlling terminal, under the run's key from `DOR_TOOL_KEY`, never its standard output** (`tellHost`; `docs/specs/dor-tool.md` → OSC 367), and nothing without a valid key or a terminal.
 - **`lib` and the website must read it from source** (`WORKSPACE_SOURCES` in `scripts/workspace-sources.mjs`).
 
 Source of truth: `dor-tools/scaffold/src/` (a module per entry point); `dor-tools/scaffold/package.json`.
