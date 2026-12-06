@@ -30,7 +30,7 @@ const VSCODE = 'docs/specs/security-ci.md -> "VS Code Extension Releases"';
 
 /** The actions a workflow may reference by tag, and only from the generated files. */
 const TEND_ACTION = 'max-sixty/tend/claude';
-const TEND_TAGGED = [TEND_ACTION, 'max-sixty/tend/setup-runtime'];
+const TEND_TAGGED = [TEND_ACTION, 'max-sixty/tend/setup-runtime', 'max-sixty/tend/report-failure'];
 /** A job-level `env:` value a tend job may set: one matrix value, never a secret. */
 const MATRIX_VALUE = /^\$\{\{\s*matrix\.[\w-]+\s*\}\}$/;
 const TEND_MINIMUM = [0, 1, 19];
