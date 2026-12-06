@@ -185,7 +185,6 @@ describe('AgentBrowserScreenModal', () => {
     open('phone');
     const pressed = () => [...document.body.querySelectorAll('button[aria-pressed="true"]:not([data-modal-key])')].map(b => b.textContent);
     expect(pressed()).toEqual(['phone · 390 × 844']);
-    expect(field('W')).toBeNull();
     phone.dispose();
 
     const synced = registerStubScreen('synced', { snapshot: { ...STUB_SCREEN, syncEngaged: true, viewport: { w: 1100, h: 700, dpr: 1 } } });
@@ -197,7 +196,7 @@ describe('AgentBrowserScreenModal', () => {
     synced.dispose();
   });
 
-  it('applies a Custom size on Enter without pinning measured DPR, and leaves typed digits to the fields', async () => {
+  it('applies a typed size on Enter without pinning measured DPR, and leaves typed digits to the fields', async () => {
     installBrowserHost();
     const registration = registerStubScreen('custom', {
       snapshot: { ...STUB_SCREEN, syncEngaged: false, viewport: { w: 1000, h: 700, dpr: 2 } },
@@ -218,11 +217,10 @@ describe('AgentBrowserScreenModal', () => {
     registration.dispose();
   });
 
-  it('opens Custom from a preset, and offers no resolution where the host cannot drive it', () => {
-    const preset = registerStubScreen('reveal', { viewportSetting: () => ({ mode: 'fixed', width: 1440, height: 900 }), snapshot: { ...STUB_SCREEN, syncEngaged: false } });
-    open('reveal');
-    expect(field('W')).toBeNull();
-    act(() => button('Custom').click());
+  it('shows the size fields whatever is marked, as the browser context\'s custom… opens it for them, and offers no resolution where the host cannot drive it', () => {
+    const preset = registerStubScreen('fields', { viewportSetting: () => ({ mode: 'fixed', width: 1440, height: 900 }), snapshot: { ...STUB_SCREEN, syncEngaged: false } });
+    open('fields');
+    expect(button('desktop · 1440 × 900').getAttribute('aria-pressed')).toBe('true');
     expect(field('W').value).toBe('1440');
     preset.dispose();
 

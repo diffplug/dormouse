@@ -7,7 +7,7 @@
  *     popout, then `iframe embed`, then `native webview`), each with its
  *     agent/URL/feel trade-offs. A number or a click swaps at once and closes.
  *   - Resolution: shown while a screencast is showing, it sets that
- *     screencast's viewport: Resize with pane, a preset, or a Custom size.
+ *     screencast's viewport: Resize with pane, a preset, or a typed size.
  */
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { getPlatform } from '../../lib/platform';
@@ -163,8 +163,9 @@ export function AgentBrowserScreenModal({
   );
 }
 
-/** The showing screencast's viewport: Resize with pane, a preset, or a Custom
- *  size. A preset applies at once; Custom opens its fields and an Apply. */
+/** The showing screencast's viewport: Resize with pane or a preset, applied at
+ *  once, or a typed size and Apply. The size fields always show, as the
+ *  browser context's `custom…` opens this modal to reach them. */
 function Resolution({ controller, measured, syncEngaged, onResize, onApply }: {
   controller: ScreenController;
   measured: { w: number; h: number; dpr: number };
@@ -190,10 +191,8 @@ function Resolution({ controller, measured, syncEngaged, onResize, onApply }: {
   }, [controller.cwd]);
   const resize = setting?.mode === 'pane-sync' || syncEngaged;
   const preset = resize ? undefined : matchingBrowserViewportPreset(config, setting);
-  const [customOpen, setCustomOpen] = useState(false);
-  const custom = customOpen || (!resize && !preset);
 
-  // Seed the Custom fields from the saved size, else a measured viewport that
+  // Seed the size fields from the saved size, else a measured viewport that
   // has one (an embed reports 0×0).
   const fixed = setting?.mode === 'fixed' ? setting : undefined;
   const seen = measured.w > 0 && measured.h > 0 ? measured : undefined;
@@ -209,31 +208,28 @@ function Resolution({ controller, measured, syncEngaged, onResize, onApply }: {
     <div className="mt-4">
       <div className="text-xs font-semibold tracking-wide text-muted uppercase">Resolution</div>
       <div className="mt-2 flex flex-wrap gap-1.5">
-        <button type="button" aria-pressed={resize && !custom} onClick={onResize} className={`${option} flex items-center gap-1.5`}>
+        <button type="button" aria-pressed={resize} onClick={onResize} className={`${option} flex items-center gap-1.5`}>
           <BrowserPresentationIcon mode="agent-browser-resize" size={14} className="shrink-0" />
           Resize with pane
         </button>
         {Object.entries(config.viewports).map(([name, size]) => (
-          <button key={name} type="button" aria-pressed={!custom && preset === name} disabled={configError !== null}
+          <button key={name} type="button" aria-pressed={preset === name} disabled={configError !== null}
             onClick={() => onApply(resolveBrowserViewport(config, name))} className={option}>
             {name} · {size.width} × {size.height}
           </button>
         ))}
-        <button type="button" aria-pressed={custom} onClick={() => setCustomOpen(true)} className={option}>Custom</button>
       </div>
-      {custom && (
-        <form className="mt-2 flex flex-wrap items-center gap-2" onSubmit={(event) => {
-          event.preventDefault();
-          if (valid) onApply({ mode: 'fixed', width: Number(w), height: Number(h), ...(explicitDpr ? { dpr: Number(dpr) } : {}) });
-        }}>
-          <DimInput label="W" value={w} onChange={setW} />
-          <DimInput label="H" value={h} onChange={setH} />
-          <DimInput label="DPR" value={dpr} onChange={(value) => { setDpr(value); setExplicitDpr(true); }} />
-          <button type="submit" disabled={!valid} className={modalActionButton()}>
-            Apply <Shortcut>Enter</Shortcut>
-          </button>
-        </form>
-      )}
+      <form className="mt-2 flex flex-wrap items-center gap-2" onSubmit={(event) => {
+        event.preventDefault();
+        if (valid) onApply({ mode: 'fixed', width: Number(w), height: Number(h), ...(explicitDpr ? { dpr: Number(dpr) } : {}) });
+      }}>
+        <DimInput label="W" value={w} onChange={setW} />
+        <DimInput label="H" value={h} onChange={setH} />
+        <DimInput label="DPR" value={dpr} onChange={(value) => { setDpr(value); setExplicitDpr(true); }} />
+        <button type="submit" disabled={!valid} className={modalActionButton()}>
+          Apply <Shortcut>Enter</Shortcut>
+        </button>
+      </form>
       {configError && <p className="mt-2 text-xs text-muted">{configError}</p>}
     </div>
   );

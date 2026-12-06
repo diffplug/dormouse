@@ -99,8 +99,8 @@ export const Synced: Story = {
   },
 };
 
-// Scaled (an external `set viewport` took over) ⇒ marks Custom, its fields
-// prefilled with the live browser dims.
+// Scaled (an external `set viewport` took over) ⇒ no size marked; the size
+// fields hold the live browser dims.
 export const ScaledCustom: Story = {
   args: {
     vpW: 1280, vpH: 720, vpDpr: 1,
