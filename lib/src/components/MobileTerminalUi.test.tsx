@@ -372,6 +372,23 @@ describe('MobileTerminalUi physical keyboard', () => {
     expect(onSendInput).not.toHaveBeenCalled();
   });
 
+  it('mounts a fresh rose for a press during the last one\'s exit', () => {
+    const onSendInput = vi.fn();
+    const { container, terminal } = renderUi({ onSendInput });
+    const rose = () => container.querySelector('svg')?.parentElement;
+    act(() => {
+      terminal.dispatchEvent(pointerEvent('pointerdown'));
+      terminal.dispatchEvent(pointerEvent('pointermove', { clientX: 10 + gestureMenu.RADIUS_SELECT + 1 }));
+      terminal.dispatchEvent(pointerEvent('pointerup', { clientX: 10 + gestureMenu.RADIUS_SELECT + 1 }));
+    });
+    expect(onSendInput).toHaveBeenCalledTimes(1);
+    const exiting = rose();
+    expect(exiting).toBeTruthy();
+    act(() => { terminal.dispatchEvent(pointerEvent('pointerdown', { pointerId: 8 })); });
+    expect(rose()).toBeTruthy();
+    expect(rose()).not.toBe(exiting);
+  });
+
   it('takes a press outside a gesture\'s confirmation as its cancel alone', () => {
     const onSendInput = vi.fn();
     const { container, terminal } = renderUi({ onSendInput });

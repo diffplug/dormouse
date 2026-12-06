@@ -740,6 +740,8 @@ export function MobileTerminalUi({
   // Cancelled on unmount, including after test DOM teardown.
   const [blurRetries] = useState(() => new RetrySchedule());
   const [gestureState, setGestureState] = useState<MobileGestureTrackingState>(MOBILE_GESTURE_IDLE_STATE);
+  // Keys the rose, so each gesture mounts a fresh one (`MobileGestureRadialMenu`).
+  const [gestureCount, setGestureCount] = useState(0);
   const [pendingGestureConfirmation, setPendingGestureConfirmation] = useState<MobileGestureConfirmationAction | null>(null);
   const [composing, setComposing] = useState(false);
   const [keyboardInset, setKeyboardInset] = useState(NO_KEYBOARD_INSET);
@@ -1078,6 +1080,7 @@ export function MobileTerminalUi({
       commitGestureState(MOBILE_GESTURE_IDLE_STATE);
       return;
     }
+    setGestureCount((count) => count + 1);
     commitGestureState(beginMobileGesture(event.pointerId, origin, displayOriginAwayFromThumb(origin, rect)));
   }, [activeSessionId, blurPaneTextInputs, clearGestureCompletionTimer, commitGestureState, composing, browserShown, touchMode, stopEdgeScroll]);
 
@@ -1251,7 +1254,7 @@ export function MobileTerminalUi({
         onTouchStartCapture={handlePaneFocusStartCapture}
       >
         <div className="flex h-full min-h-0 flex-col">{terminal}</div>
-        <MobileGestureRadialMenu state={gestureState} />
+        <MobileGestureRadialMenu key={gestureCount} state={gestureState} />
         {pendingGestureConfirmation ? (
           <MobileGestureConfirmDialog
             confirmation={pendingGestureConfirmation.confirmation}

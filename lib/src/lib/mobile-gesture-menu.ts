@@ -87,6 +87,8 @@ export type MobileGestureTrackingState =
       selectedDirection: MobileGestureDirection;
       optionOrigin: MobileGesturePoint;
       displayOptionOrigin: MobileGesturePoint;
+      // `displayOptionOrigin` when this phase opened, before overshoot moved it.
+      displayOptionEntry: MobileGesturePoint;
       // Latches true once the drag stops pushing further in the opening direction, so
       // the compass can expand and stay expanded until the final selection.
       expanded: boolean;
@@ -103,6 +105,7 @@ export type MobileGestureTrackingState =
       baseDirection: MobileGestureDirection;
       optionOrigin: MobileGesturePoint;
       displayOptionOrigin: MobileGesturePoint;
+      displayOptionEntry: MobileGesturePoint;
       expanded: boolean;
       highlightedOptionIndex?: MobileGestureOptionIndex;
       candidate?: MobileGestureCandidate;
@@ -116,6 +119,7 @@ export type MobileGestureTrackingState =
       selectedDirection: MobileGestureDirection;
       optionOrigin: MobileGesturePoint;
       displayOptionOrigin: MobileGesturePoint;
+      displayOptionEntry: MobileGesturePoint;
       candidate: MobileGestureCandidate;
     };
 
@@ -424,6 +428,7 @@ export function updateMobileGesture(
         };
       }
       const optionOrigin = pointOnRadius(state.origin, point, RADIUS_SELECT);
+      const displayOptionOrigin = translatedPoint(state.displayOrigin, state.origin, optionOrigin);
       return {
         phase: 'options',
         pointerId: state.pointerId,
@@ -432,7 +437,8 @@ export function updateMobileGesture(
         currentPoint: point,
         selectedDirection: closestDirection,
         optionOrigin,
-        displayOptionOrigin: translatedPoint(state.displayOrigin, state.origin, optionOrigin),
+        displayOptionOrigin,
+        displayOptionEntry: displayOptionOrigin,
         expanded: false,
       };
     }
@@ -462,6 +468,7 @@ export function updateMobileGesture(
     );
     if (optionState.candidate?.option.action.kind === 'quitMenu') {
       const quitOrigin = pointOnRadius(optionOrigin, point, RADIUS_SELECT);
+      const displayQuitOrigin = translatedPoint(displayOptionOrigin, optionOrigin, quitOrigin);
       return {
         phase: 'quit',
         pointerId: state.pointerId,
@@ -471,7 +478,8 @@ export function updateMobileGesture(
         parentDirection: state.selectedDirection,
         baseDirection: optionState.candidate.direction,
         optionOrigin: quitOrigin,
-        displayOptionOrigin: translatedPoint(displayOptionOrigin, optionOrigin, quitOrigin),
+        displayOptionOrigin: displayQuitOrigin,
+        displayOptionEntry: displayQuitOrigin,
         expanded: false,
       };
     }
@@ -536,6 +544,7 @@ export function completeMobileGesture(state: MobileGestureTrackingState): Mobile
         : state.parentDirection,
     optionOrigin: state.phase === 'root' ? state.origin : state.optionOrigin,
     displayOptionOrigin: state.phase === 'root' ? state.displayOrigin : state.displayOptionOrigin,
+    displayOptionEntry: state.phase === 'root' ? state.displayOrigin : state.displayOptionEntry,
     candidate: state.candidate,
   };
 }
