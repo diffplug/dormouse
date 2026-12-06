@@ -304,6 +304,13 @@ impl WindowState {
     /// Clears any suppression left under this id. A spawn reusing an id whose
     /// transfer never completed would otherwise start life silenced, with no
     /// replay coming to lift it.
+    /// Whether the PTY `request.id` names is window `label`'s: only its owner
+    /// asks its Tool to save or mints a launch for it.
+    fn owns_requested_pty(&self, request: &JsonValue, label: &str) -> bool {
+        let routing = guard(&self.routing);
+        request.get("id").and_then(JsonValue::as_str).and_then(|id| routing.owners.get(id)).map(String::as_str) == Some(label)
+    }
+
     fn mint(&self, id: &str, label: &str) {
         let mut routing = guard(&self.routing);
         routing.owners.insert(id.to_string(), label.to_string());
@@ -1786,9 +1793,15 @@ fn git_info(
 // live in lib so the two hosts cannot drift. See docs/specs/dor-tool.md.
 #[tauri::command(async)]
 fn tool_control(
+    window: tauri::Window,
+    windows: tauri::State<'_, WindowState>,
     state: tauri::State<'_, SidecarState>,
     request: JsonValue,
 ) -> Result<JsonValue, String> {
+    // A Tool launch id is minted only for a PTY this window owns.
+    if request.get("op").and_then(JsonValue::as_str) == Some("launch") && !windows.owns_requested_pty(&request, window.label()) {
+        return Ok(serde_json::json!({ "status": "error", "message": "This window does not own the PTY." }));
+    }
     let response = request_from_sidecar_timeout(
         &state,
         "tool:control",
@@ -1811,9 +1824,7 @@ fn tool_save(
     state: tauri::State<'_, SidecarState>,
     request: JsonValue,
 ) -> Result<JsonValue, String> {
-    let owner = request.get("id").and_then(JsonValue::as_str)
-        .and_then(|id| guard(&windows.routing).owners.get(id).cloned());
-    if owner.as_deref() != Some(window.label()) {
+    if !windows.owns_requested_pty(&request, window.label()) {
         return Ok(serde_json::json!({ "saved": false, "error": "This window no longer owns the Tool." }));
     }
     let response = request_from_sidecar_timeout(
@@ -5502,6 +5513,23 @@ mod tests {
             routing::restorable_labels(session_file_names(dir.path())),
             vec!["main", "ws-3"]
         );
+    }
+
+    /// A Tool save and a launch mint answer only the window that owns the PTY.
+    #[test]
+    fn only_a_ptys_owner_window_saves_its_tool_or_mints_its_launch() {
+        let windows = super::WindowState::default();
+        windows.mint("t1", "main");
+        let request = serde_json::json!({ "op": "launch", "id": "t1" });
+        assert!(windows.owns_requested_pty(&request, "main"));
+        assert!(!windows.owns_requested_pty(&request, "ws-2"));
+        assert!(!windows.owns_requested_pty(&serde_json::json!({ "op": "launch", "id": "t2" }), "main"));
+        assert!(!windows.owns_requested_pty(&serde_json::json!({ "op": "launch" }), "main"));
+        let src = include_str!("lib.rs").split("#[cfg(test)]").next().unwrap();
+        for command in ["fn tool_control(", "fn tool_save("] {
+            let body = src.split(command).nth(1).unwrap().split("\n}\n").next().unwrap();
+            assert!(body.contains("windows.owns_requested_pty(&request, window.label())"), "{command} answers any window");
+        }
     }
 
     /// The target going away drops the arriving shells' owner so they are not

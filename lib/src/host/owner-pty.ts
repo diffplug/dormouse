@@ -101,6 +101,17 @@ export function createOwnerPtyStream(id: string, options: OwnerPtyStreamOptions)
   });
 }
 
+/** What a host's `pty:replay` of a Session adds: its shell's nonce once that
+ *  has signed, and its last Tool run's `serve` and `state`. `exited` is its
+ *  last generation's stream as its exit left it, which the fresh stream of a
+ *  post-exit flush (`live`) must not hide. */
+export function replayExtras(live: OwnerPtyStream | undefined, exited: OwnerPtyStream | undefined): { shellNonce?: string; toolReports?: ToolEvent[] } {
+  const shellNonce = live?.signedNonce ?? exited?.signedNonce;
+  const liveReports = live?.toolKeys.reports() ?? [];
+  const toolReports = liveReports.length > 0 ? liveReports : exited?.toolKeys.reports() ?? [];
+  return { ...(shellNonce ? { shellNonce } : {}), ...(toolReports.length > 0 ? { toolReports } : {}) };
+}
+
 /** A host's answer to `dor __tool-key` from the Session whose owner stream is
  *  `stream`: the run's key for `params.launch`, once. Every other request,
  *  from another Session, or for an unknown or spent id, gets none. */

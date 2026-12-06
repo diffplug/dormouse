@@ -31,6 +31,9 @@ export interface TerminalEntry {
    * stops offering it as attachable.
    */
   exited?: boolean;
+  /** How many PTYs this Session has respawned: a write decided on before a
+   *  respawn is not the new PTY's. */
+  spawns?: number;
 }
 
 export interface TerminalOverlayDims {

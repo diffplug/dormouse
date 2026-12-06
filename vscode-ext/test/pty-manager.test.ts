@@ -98,6 +98,20 @@ describe('PTY manager lifetime and buffers', () => {
     expect(child.send).toHaveBeenCalledTimes(2);
   });
 
+  it('redacts each read before buffering or handing it on', async () => {
+    const { manager, child } = await startManager();
+    const reads: string[] = [];
+    manager.setOutputRedactor((id, data) => (id === 'pane-a' ? data.replaceAll('KEY', '') : data));
+    const remove = manager.addCallbacks({ onData: (_id, data) => reads.push(data), onExit: () => {} });
+    try {
+      child.emit('message', { type: 'data', id: 'pane-a', data: 'aKEYb' });
+      expect([manager.getScrollback('pane-a'), reads]).toEqual(['ab', ['ab']]);
+    } finally {
+      remove();
+      manager.setOutputRedactor((_id, data) => data);
+    }
+  });
+
   it('caps even a single oversized output chunk and retains absolute stream positions', async () => {
     const { manager, child } = await startManager();
     const data = 'prefix' + 'x'.repeat(1_000_000);

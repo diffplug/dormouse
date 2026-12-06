@@ -6,7 +6,7 @@ import { applyLiveToolEvents } from '../tool-events';
 import { offerProgramCopy } from '../mouse-selection';
 import type { TerminalContextRequest, TerminalContextInfo } from '../terminal-context-types';
 import type { IframeProxyResult, OpenPort, PlatformAdapter, PtyDataHandler, PtyInfo, BurrowLink, SpawnPtyOptions, ToolControlResult, ToolHostRequest, ToolSaveRequest, ToolSaveResult, WritePtyOptions } from './types';
-import { TOOL_SAVE_BRIDGE_TIMEOUT_MS, TOOL_SAVE_UNANSWERED } from './tool-types';
+import { launchOf, TOOL_SAVE_BRIDGE_TIMEOUT_MS, TOOL_SAVE_UNANSWERED, type ToolLaunchRequest } from './tool-types';
 import { openPortRequestTimeoutMs, SURFACE_ID_RESERVE_TIMEOUT_MS, TERMINAL_CONTEXT_TIMEOUT_MS } from './types';
 import { createBurrowLinkClient } from '../../host/remote/link-client';
 import { createAlertClient, type AlertClientMethods } from '../../host/alert-client';
@@ -391,6 +391,11 @@ export class VSCodeAdapter implements PlatformAdapter {
       5000,
     );
     return result ?? { status: 'error', message: 'tool request timed out' };
+  }
+
+  async mintToolLaunch(id: string): Promise<string | null> {
+    const request: ToolLaunchRequest = { op: 'launch', id };
+    return launchOf(await this.requestResponse('tool:control', 'tool:result', { request }, (msg) => msg.result, 5000));
   }
 
   async saveTool(request: ToolSaveRequest): Promise<ToolSaveResult> {

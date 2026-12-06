@@ -35,7 +35,7 @@ import type {
   WritePtyOptions,
 } from "dormouse-lib/lib/platform/types";
 import { managedVoicePortForBuild } from "./managed-voice-port";
-import { TOOL_SAVE_UNANSWERED } from "dormouse-lib/lib/platform/tool-types";
+import { launchOf, TOOL_SAVE_UNANSWERED, type ToolLaunchRequest } from "dormouse-lib/lib/platform/tool-types";
 import {
   answerAskCommand,
   createBurrowLinkClient,
@@ -440,6 +440,12 @@ export class TauriAdapter implements PlatformAdapter {
     } catch (err) {
       return { status: "error", message: errMessage(err) };
     }
+  }
+
+  async mintToolLaunch(id: string): Promise<string | null> {
+    // The Tauri command refuses a PTY this window does not own.
+    const request: ToolLaunchRequest = { op: "launch", id };
+    return launchOf(await rawInvoke("tool_control", { request }).catch(() => null));
   }
 
   async saveTool(request: ToolSaveRequest): Promise<ToolSaveResult> {

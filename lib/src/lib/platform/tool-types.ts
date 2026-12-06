@@ -19,9 +19,6 @@ export type ToolHostRequest =
   | { op: 'lookup'; name: string; cwd: string; args?: string[]; global?: boolean }
   | { op: 'trust'; kind: 'upstream' | 'folder'; projectRoot: string }
   | { op: 'browser-config'; cwd: string }
-  /** A one-time launch id for the Tool run the host is about to type into
-   *  Session `id`, minted by its PTY's owner (`ToolRunKeys`). */
-  | { op: 'launch'; id: string }
   | ({ op: 'list' } & ToolListRequest)
   | ({ op: 'open-handlers' } & OpenHandlersRequest);
 
@@ -123,9 +120,18 @@ export type ToolControlResult =
   | ToolLookupResult
   | { status: 'trust-recorded' }
   | { status: 'browser-config'; config: BrowserViewportConfig }
-  | { status: 'launch'; launch: string }
   | { status: 'list'; listing: ToolListResponse }
   | { status: 'open-handlers'; handlers: OpenHandlersResponse };
+
+/** `mintToolLaunch` on the `toolControl` wire: a one-time launch id for the
+ *  Tool run the host is about to type into Session `id`, answered by its PTY's
+ *  owner (`ToolRunKeys`) as `{ status: 'launch', launch }`, never by the Tool host. */
+export interface ToolLaunchRequest { op: 'launch'; id: string }
+export type ToolLaunchResult = { status: 'launch'; launch: string } | { status: 'error'; message: string };
+
+/** The launch id a `ToolLaunchRequest` answered, else null. */
+export const launchOf = (result: unknown): string | null =>
+  isRecord(result) && result.status === 'launch' && typeof result.launch === 'string' ? result.launch : null;
 
 /** The `saveTool` request: the Session whose Tool to save, the port it
  *  announced, and its announced `save` path. The host re-checks all three before any request. */

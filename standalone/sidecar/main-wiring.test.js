@@ -86,11 +86,11 @@ test('the PTY owner takes OSC 367 out of every PTY\'s output and keeps its Tool 
   // Without the splitter a Tool message reaches the replay buffer and every
   // window as output; a forwarded `tool` event would hand it to a webview
   // (docs/specs/dor-tool.md -> OSC 367).
-  assert.match(source, /nodePty,\s*\{[^}]*splitOutput:\s*createToolMessageSplitter\b/);
+  assert.match(source, /nodePty,\s*\{[^}]*splitOutput:\s*createToolMessageSplitter,\s*redactOutput:\s*\(id, data\) => host\.redactToolKey\(id, data\)/);
   assert.match(source, /if \(event !== 'data' && event !== 'tool'\) send\(`pty:\$\{event\}`, data\)/);
 });
 
 test('a launch id is minted and redeemed by the PTY owner, never a webview', () => {
-  assert.match(source, /data\.method !== TOOL_CONTROL_METHODS\.redeem\) return send\(event, data\);\s*dorControl\.respond\(\{ requestId: data\.requestId, \.\.\.host\.redeemToolLaunch\(data\.surfaceId, data\.params\) \}\)/);
-  assert.match(source, /data\.request\?\.op === 'launch'\s*\?\s*\{ status: 'launch', launch: host\.mintToolLaunch\(data\.request\.id\) \}/);
+  assert.match(source, /data\.method !== TOOL_REDEEM_METHOD\) return send\(event, data\);\s*dorControl\.respond\(\{ requestId: data\.requestId, \.\.\.host\.redeemToolLaunch\(data\.surfaceId, data\.params\) \}\)/);
+  assert.match(source, /if \(data\.request\?\.op !== 'launch'\) return \{ result: await toolHost\.handle\(data\.request\) \};[\s\S]*?host\.mintToolLaunch\(data\.request\.id\)/);
 });

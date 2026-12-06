@@ -575,20 +575,22 @@ async function runToolInCallerPane(
  * not yet reporting reads as an idle tool, which a queued invocation of the
  * same key would interrupt and retype. It ends on either outcome — a command
  * that dies on boot (a typo, a missing `pnpm`) can start and finish between two
- * samples, and waiting out the timeout for it would pin the lock for 15s.
+ * samples, and waiting out the timeout for it would pin the lock for 15s. A
+ * command left untyped (`typeLaunchedCommand`) reads as aborted.
  */
-function typeToolCommand(
+async function typeToolCommand(
   id: string, command: string, cwd: string, signal?: AbortSignal,
   { acceptCompletedRun = true }: { acceptCompletedRun?: boolean } = {},
 ): Promise<WaitOutcome> {
   const previousRun = getTerminalPaneState(id).lastCommand?.id ?? null;
-  return typeLaunchedCommand(id, command, getTerminalShellKind(id)).then(() => waitForTerminalState(
+  if (!await typeLaunchedCommand(id, command, true, signal)) return 'aborted';
+  return waitForTerminalState(
     id,
     (state) => surfaceRunsCommand(state, command, cwd)
       || (acceptCompletedRun && completedCommandMatches(state, command, cwd, previousRun)),
     COMMAND_START_TIMEOUT_MS,
     signal,
-  ));
+  );
 }
 
 // A `dor ensure -- <command>` command is typed into the shell programmatically,
@@ -1271,10 +1273,10 @@ export function useDorControl({
           respond(result);
         };
       }
-      // An OSC 367 `open` reaches here only from the run the host itself
-      // launched in that PTY (`ToolLaunchLatch`, at the PTY owner's parse), and
-      // acts only for a Tool Session. The command line the shell reports is
-      // output, so it never vouches for the run (docs/specs/dor-tool.md -> OSC 367).
+      // An OSC 367 `open` reaches here only under the key of the run the host
+      // itself launched in that PTY (`ToolRunKeys`, at the PTY owner), and acts
+      // only for a Tool Session. The command line the shell reports is output,
+      // so it never vouches for the run (docs/specs/dor-tool.md -> OSC 367).
       if (detail.oscOpen) {
         const tool = detail.surfaceId === undefined ? undefined : lath.getMeta(detail.surfaceId)?.params;
         if (!isToolParams(tool)) {
@@ -1447,7 +1449,6 @@ export function useDorControl({
             case 'browser-config':
             case 'list':
             case 'open-handlers':
-            case 'launch':
               // Only the ops that ask for these produce them; a lookup never does.
               detail.respond({ ok: false, error: 'unexpected tool host response' });
               return;

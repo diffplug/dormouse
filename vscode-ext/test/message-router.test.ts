@@ -90,6 +90,8 @@ const ptys = vi.hoisted(() => ({
   flow: [] as string[],
   /** Each PTY's process tree's listening ports, as the pty host scans them. */
   ports: {} as Record<string, unknown[]>,
+  /** What the router takes the live run's key out of each read with. */
+  redact: null as ((id: string, data: string) => string) | null,
 }));
 
 vi.mock('../src/pty-manager', async (importOriginal) => ({
@@ -105,6 +107,8 @@ vi.mock('../src/pty-manager', async (importOriginal) => ({
   onDorControlRequest: (handler: NonNullable<typeof ptys.dorControl>) => { ptys.dorControl = handler; },
   respondDorControl: (answer: unknown) => void ptys.dorAnswers.push(answer),
   getBufferedPtys: () => new Map(ptys.buffered),
+  getPtyStatus: (id: string) => ptys.buffered.get(id),
+  setOutputRedactor: (redact: NonNullable<typeof ptys.redact>) => { ptys.redact = redact; },
   getScrollback: (id: string) => ptys.scrollback.get(id) ?? null,
   ptyIds: () => ptys.buffered.keys(),
   sendInput: ptys.sendInput,
@@ -326,6 +330,25 @@ it('acts on an OSC 367 open only under its Session\'s live run key', async () =>
   } finally {
     attached.dispose();
     watching.dispose();
+  }
+});
+
+it('mints a launch only for a live PTY, takes its run\'s key out of the output, and opens no stream for a late message', async () => {
+  const owner = fakeWebview();
+  const attached = router.attachRouter(owner.channel, {});
+  try {
+    owner.send({ type: 'dormouse:init' });
+    owner.send({ type: 'pty:spawn', id: 'tool-redact', options: { cwd: '/repo' } });
+    const key = await liveKey(owner, 'tool-redact');
+    expect(ptys.redact!('tool-redact', `cut short;${key}\x07 more`)).toBe('cut short;\x07 more');
+    ptys.callbacks!.onExit('tool-redact', 0);
+    ptys.buffered.set('tool-redact', { alive: false });
+    owner.send({ type: 'tool:control', request: { op: 'launch', id: 'tool-redact' }, requestId: 'exited' });
+    expect(await answered(owner, 'exited')).toMatchObject({ status: 'error' });
+    ptys.callbacks!.onToolMessage('tool-redact', body(stateSequence({ dirty: true }, key)));
+    expect(ptys.redact!('tool-redact', key)).toBe(key);
+  } finally {
+    attached.dispose();
   }
 });
 
@@ -958,6 +981,26 @@ describe('an editor panel re-initializing', () => {
       panel.send({ type: 'dormouse:init' });
       expect(panel.posted.filter((message) => message.type === 'pty:replay'))
         .toEqual([{ type: 'pty:replay', id: 'exited-signed-pty', data: 'history', shellNonce: nonce }]);
+    } finally {
+      panelRouter.dispose();
+    }
+  });
+
+  it('replays an exited PTY\'s last Tool reports, past a post-exit flush', async () => {
+    const panel = fakeWebview();
+    const panelRouter = router.attachRouter(panel.channel, { killOnDispose: true });
+    try {
+      panel.send({ type: 'dormouse:init' });
+      panel.send({ type: 'pty:spawn', id: 'exited-tool-pty', options: { cwd: '/repo' } });
+      const key = await liveKey(panel, 'exited-tool-pty');
+      ptys.callbacks!.onToolMessage('exited-tool-pty', body(stateSequence({ dirty: true }, key)));
+      ptys.callbacks!.onExit('exited-tool-pty', 0);
+      ptys.callbacks!.onData('exited-tool-pty', 'late');
+      panel.posted.length = 0;
+
+      panel.send({ type: 'dormouse:init' });
+      expect(panel.posted.filter((message) => message.type === 'pty:replay'))
+        .toEqual([{ type: 'pty:replay', id: 'exited-tool-pty', data: '', toolReports: [{ kind: 'toolState', state: { dirty: true } }] }]);
     } finally {
       panelRouter.dispose();
     }

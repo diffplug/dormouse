@@ -2431,10 +2431,11 @@ test('each generation\'s splitter takes Tool messages out before the replay buff
   const splitOutput = () => { made += 1; return (read) => read.split(/(<[^>]*>)/).filter(Boolean).map((part) => part.startsWith('<') ? { tool: part.slice(1, -1) } : part); };
   const mgr = create((event, data) => events.push({ event, data }), {
     spawn() { return { pid: 1, onData(fn) { output = fn; }, onExit() {}, resize() {}, write() {}, kill() {} }; },
-  }, { replay: true, splitOutput });
+  }, { replay: true, splitOutput, redactOutput: (id, data) => data.replaceAll('KEY', '') });
   mgr.spawn('pane-1');
-  output('a<m1>b<m2>');
+  output('a<m1>bKEY<m2>');
   mgr.list(['pane-1']);
+  // What is left is redacted before the buffer or a data event holds it.
   assert.deepEqual(events.filter(({ event }) => event !== 'list').map(({ event, data }) => [event, data.data ?? data.body]), [
     ['data', 'a'], ['tool', 'm1'], ['data', 'b'], ['tool', 'm2'], ['replay', 'ab'],
   ]);

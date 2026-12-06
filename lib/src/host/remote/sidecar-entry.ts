@@ -20,7 +20,7 @@ import { bakedRelay } from '../relay-origin';
 import { createManagedVoiceHost, fileManagedVoiceStore } from '../managed-voice-host';
 import type { ToolSaveEndpoint } from '../../lib/tool-save-endpoint';
 import type { DorControlResult } from 'dor/protocol';
-import { alertedPty, createOwnerPtyStream, toolKeyResult, type OwnerPtyStream } from '../owner-pty';
+import { alertedPty, createOwnerPtyStream, replayExtras, toolKeyResult, type OwnerPtyStream } from '../owner-pty';
 import { issueHostToken, type ProgramResume } from '../program-resume';
 import { createPtyFlowControl, type PtyFlowControl } from '../pty-flow-host';
 import type {
@@ -43,7 +43,7 @@ import {
 
 /** `pty-core`'s `splitOutput`, and the method `main.js` answers itself. */
 export { createToolMessageSplitter } from '../../lib/tool-message-splitter';
-export { TOOL_CONTROL_METHODS } from 'dor/protocol';
+export { TOOL_REDEEM_METHOD } from 'dor/protocol';
 
 /** The slice of `pty-core`'s manager the Burrow drives. */
 export interface SidecarPtyManager {
@@ -92,8 +92,11 @@ export interface SidecarSurfaceBridge {
    *  shell signs its boundaries with `shellNonce`. */
   onPtySpawn(id: unknown, shellNonce: string): void;
   /** A launch id for the Tool run a window is about to type into `id`
-   *  (`ToolRunKeys.mint`). */
-  mintToolLaunch(id: string): string;
+   *  (`ToolRunKeys.mint`); null when `id` names no live PTY. */
+  mintToolLaunch(id: string): string | null;
+  /** One read of `id`'s output, after its splitter, without the live run's
+   *  key (`ToolRunKeys.redact`): what the replay buffer and every consumer get. */
+  redactToolKey(id: string, text: string): string;
   /** `dor __tool-key` from Session `id` (`toolKeyResult`). */
   redeemToolLaunch(id: string | undefined, params: unknown): DorControlResult<{ key: string }>;
   /**
@@ -186,9 +189,10 @@ export function createSidecarSurfaceBridge(
   const exits = new Map<string, number>();
   /** Each id's latest generation's shell nonce (`TerminalProtocolParser`). */
   const shellNonces = new Map<string, string>();
-  /** The nonce of each exited generation whose shell had signed, kept past its
-   *  exit as `exits` is: its replay and any post-exit flush still read signed. */
-  const exitedSignedNonces = new Map<string, string>();
+  /** Each exited generation's parse, kept past its exit as `exits` is: its
+   *  replay and any post-exit flush still read signed, and its replay still
+   *  carries its last Tool run's reports. */
+  const exitedStreams = new Map<string, OwnerPtyStream>();
 
   /** The parse site for one PTY (`createOwnerPtyStream`), its renderer's share
    *  sent to the webview. */
@@ -200,7 +204,7 @@ export function createSidecarSurfaceBridge(
       colorProvider: themeColorProvider,
       localHost: hostname(),
       shellNonce: shellNonces.get(id),
-      signed: exitedSignedNonces.has(id),
+      signed: exitedStreams.get(id)?.signedNonce !== undefined,
       onToolEvents: (events) => options.send('terminal:toolEvents', { id, events }),
       onSemanticEvents: (events) => options.send('terminal:semanticEvents', { id, events }),
       onClipboardOffer: (text) => options.send('terminal:clipboardOffer', { id, text }),
@@ -382,16 +386,14 @@ export function createSidecarSurfaceBridge(
       }
       if (event === 'tool') {
         const body = (detail as { body?: unknown }).body;
-        if (typeof body === 'string') ownerStream(id).parsed.toolKeys.message(body);
+        // A message with no stream to act under has no live key.
+        if (typeof body === 'string') streams.get(id)?.parsed.toolKeys.message(body);
         return;
       }
       // Rides the replay `main.js` forwards next, so the webview reads it
       // signed and records the last run's Tool reports (`parseReplay`).
       if (event === 'replay') {
-        const shellNonce = streams.get(id)?.parsed.signedNonce ?? exitedSignedNonces.get(id);
-        if (shellNonce) (detail as { shellNonce?: string }).shellNonce = shellNonce;
-        const toolReports = streams.get(id)?.parsed.toolKeys.reports() ?? [];
-        if (toolReports.length > 0) (detail as { toolReports?: unknown }).toolReports = toolReports;
+        Object.assign(detail, replayExtras(streams.get(id)?.parsed, exitedStreams.get(id)));
         return;
       }
       if (event !== 'exit') return;
@@ -403,8 +405,7 @@ export function createSidecarSurfaceBridge(
       exits.set(id, exitCode);
       const stream = streams.get(id);
       if (!stream) return;
-      const signedNonce = stream.parsed.signedNonce;
-      if (signedNonce) exitedSignedNonces.set(id, signedNonce);
+      exitedStreams.set(id, stream.parsed);
       // Dropped before the fan-out, so a sink that unsubscribes from inside its
       // own `onExit` finds nothing left to take out. The parser goes with the
       // generation that filled it; a post-exit flush starts a fresh one.
@@ -414,7 +415,9 @@ export function createSidecarSurfaceBridge(
 
     getSaveEndpoint: id => streams.get(id)?.parsed.toolKeys.saveEndpoint ?? null,
 
-    mintToolLaunch: id => ownerStream(id).parsed.toolKeys.mint(),
+    // Only for a live PTY: a late mint must not open a stream for none.
+    mintToolLaunch: id => (options.mgr.hasPty(id) ? ownerStream(id).parsed.toolKeys.mint() : null),
+    redactToolKey: (id, text) => streams.get(id)?.parsed.toolKeys.redact(text) ?? text,
     redeemToolLaunch: (id, params) => toolKeyResult(id === undefined ? undefined : streams.get(id)?.parsed, params),
 
     onPtySpawn(id, shellNonce) {
@@ -423,7 +426,7 @@ export function createSidecarSurfaceBridge(
       // exited whatever the old one did.
       if (typeof id !== 'string') return;
       shellNonces.set(id, shellNonce);
-      exitedSignedNonces.delete(id);
+      exitedStreams.delete(id);
       const stream = streams.get(id);
       const exitCode = exits.get(id) ?? 0;
       exits.delete(id);
@@ -446,7 +449,7 @@ export function createSidecarSurfaceBridge(
       streams.clear();
       exits.clear();
       shellNonces.clear();
-      exitedSignedNonces.clear();
+      exitedStreams.clear();
     },
   };
 }
@@ -484,7 +487,7 @@ export interface SidecarHostOptions {
   programResume?: ProgramResume;
 }
 
-export interface SidecarHost extends Pick<SidecarSurfaceBridge, 'mintToolLaunch' | 'redeemToolLaunch'> {
+export interface SidecarHost extends Pick<SidecarSurfaceBridge, 'mintToolLaunch' | 'redeemToolLaunch' | 'redactToolKey'> {
   getSaveEndpoint(id: string): ToolSaveEndpoint | null;
   /** The app's one `AlertManager` (`docs/specs/standalone.md` → "Alerts").
    *  `pty-core` reports each aux terminal decision to it. */
@@ -750,6 +753,7 @@ export function createSidecarHost(options: SidecarHostOptions): SidecarHost {
     onPtyEvent: bridge.onPtyEvent,
     mintToolLaunch: bridge.mintToolLaunch,
     redeemToolLaunch: bridge.redeemToolLaunch,
+    redactToolKey: bridge.redactToolKey,
 
     saveBeforeExit: () => service.saveRevocations(),
 

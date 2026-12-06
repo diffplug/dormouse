@@ -82,6 +82,29 @@ export function withCommandShell<T>(start: () => T, env: { [key: string]: string
   }
 }
 
+/**
+ * Run an external binary in the caller's terminal, its stdio the caller's, and
+ * resolve its exit code: what `dor __run-tool` runs a Tool's command as where
+ * no launcher can become it (Windows). The caller ignores the console's
+ * Ctrl+C, which reaches the child as it reaches every process on the console.
+ * Never rejects: a binary that cannot start reports to stderr and resolves 1.
+ */
+export function runInTerminal(binary: string, args: readonly string[], env: NodeJS.ProcessEnv): Promise<number> {
+  return new Promise((resolve) => {
+    const failed = (error: Error) => {
+      process.stderr.write(`dor: ${binary}: ${error.message}\n`);
+      resolve(1);
+    };
+    try {
+      withCommandShell(() => spawn(binary, args, { stdio: 'inherit', env }))
+        .on('error', failed)
+        .on('exit', (code) => resolve(code ?? 1));
+    } catch (error) {
+      failed(error as Error);
+    }
+  });
+}
+
 // Grace window for 'close' to win after 'exit' before we resolve anyway. Long
 // enough that a normal command's stdio drains (its output is written before the
 // process exits), short enough that the daemon-holds-the-pipe case (see below)

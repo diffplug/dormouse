@@ -755,6 +755,8 @@ describe('the sidecar host', () => {
     .map((line) => line.data as AlertStateDetail);
   const command = (window: string | undefined, body: Record<string, unknown>) =>
     host.handleCommand('alert:command', window === undefined ? body : { ...body, window });
+  /** PTYs the manager no longer has. */
+  const gone = new Set<string>();
 
   beforeEach(() => {
     out = [];
@@ -777,12 +779,13 @@ describe('the sidecar host', () => {
         mark: record('mark'),
         pause: record('pause'),
         resume: record('resume'),
-        hasPty: () => true,
+        hasPty: (id) => !gone.has(id),
       },
     });
   });
 
   afterEach(() => {
+    gone.clear();
     host.dispose();
     vi.restoreAllMocks();
   });
@@ -846,7 +849,7 @@ describe('the sidecar host', () => {
 
   /** A launch typed into `id`, its run started, and its key redeemed by `dor __tool-key`. */
   function liveKey(id: string): string {
-    const launch = host.mintToolLaunch(id);
+    const launch = host.mintToolLaunch(id)!;
     host.onPtyEvent('data', { id, data: '\x1b]633;C\x07' });
     const redeemed = host.redeemToolLaunch(id, { launch });
     expect(host.redeemToolLaunch(id, { launch })).toEqual({ ok: false, error: 'unknown or spent Tool launch' });
@@ -884,6 +887,35 @@ describe('the sidecar host', () => {
     host.handleCommand('pty:spawn', { id });
     expect(host.getSaveEndpoint(id)).toBeNull();
     expect(host.redeemToolLaunch(id, { launch: 'x' })).toMatchObject({ ok: false });
+  });
+
+  it('replays an exited run\'s reports, past a post-exit flush', () => {
+    const id = 'pty-1';
+    const key = liveKey(id);
+    host.onPtyEvent('tool', { id, body: body(serveSequence({ port: 8000 }, key)) });
+    host.onPtyEvent('exit', { id, exitCode: 0 });
+    host.onPtyEvent('data', { id, data: 'late' });
+    const replay: { id: string; data: string; toolReports?: unknown } = { id, data: '' };
+    host.onPtyEvent('replay', replay);
+    expect(replay.toolReports).toEqual([{ kind: 'toolAnnounce', announce: expect.objectContaining({ port: 8000 }) }]);
+  });
+
+  it('mints a launch only for a live PTY, and a late Tool message opens no stream', () => {
+    gone.add('pty-9');
+    expect(host.mintToolLaunch('pty-9')).toBeNull();
+    host.onPtyEvent('tool', { id: 'pty-9', body: 'serve;{"v":1,"port":1};' + 'A'.repeat(22) });
+    // A stream opened by either would read the next generation's first replay.
+    const replay: { id: string; data: string; toolReports?: unknown } = { id: 'pty-9', data: '' };
+    host.onPtyEvent('replay', replay);
+    expect(replay).toEqual({ id: 'pty-9', data: '' });
+    expect(host.getSaveEndpoint('pty-9')).toBeNull();
+    expect(out.filter((line) => line.event === 'terminal:toolEvents')).toEqual([]);
+  });
+
+  it('takes the live run\'s key out of its output', () => {
+    const key = liveKey('pty-1');
+    expect(host.redactToolKey('pty-1', `cut short;${key}\x07 more`)).toBe('cut short;\x07 more');
+    expect(host.redactToolKey('pty-2', key)).toBe(key);
   });
 
   it('removes a killed Session\'s alert state', () => {

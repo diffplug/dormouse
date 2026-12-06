@@ -106,7 +106,7 @@ export class TutorialShell {
   private tabbed = false;
   /** The filesystem and working directory, when the shell has them. */
   private readonly place: Place | null;
-  /** What a launch line's `dor __tool-key` does: the run's key, or null. */
+  /** What a launch line's `dor __run-tool` redeems: the run's key, or null. */
   private readonly redeemToolLaunch: ((launch: string) => string | null) | undefined;
 
   /** With `fs` and `cwd`, the shell has a working directory and the `cd`,
@@ -153,7 +153,7 @@ export class TutorialShell {
    */
   private launch(name: string, args: string[], commandLine: string, toolLaunch?: string): boolean {
     this.sendOutput(oscCommandLine(commandLine) + OSC_COMMAND_START);
-    // After the start, as a real shell runs the launch line's `dor __tool-key`.
+    // After the start, as the launch line's `dor __run-tool` redeems it.
     const toolKey = toolLaunch === undefined ? undefined : this.redeemToolLaunch?.(toolLaunch) ?? undefined;
     const program = this.startProgram(name, args, (exitCode = 0) => {
       this.activeProgram = null;
@@ -328,7 +328,7 @@ export class TutorialShell {
       this.showPrompt();
       return null;
     }
-    // A Tool the host launched: its key's prefix, then the bare command.
+    // A Tool the host launched: `dor __run-tool` around the bare command.
     const toolLaunch = parseToolLaunchLine(line);
     const cmd = toolLaunch?.command ?? line;
     const [name = '', ...args] = shellWords(cmd);

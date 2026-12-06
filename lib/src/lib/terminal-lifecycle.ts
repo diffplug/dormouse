@@ -453,7 +453,7 @@ function typeCommandWhenPromptReady(
       : getTerminalPaneState(id).currentCommand === null;
     const type = () => {
       seedLaunchedCommand(id, command);
-      void typeLaunchedCommand(id, command, requireIntegration ? getTerminalShellKind(id) : null);
+      void typeLaunchedCommand(id, command, requireIntegration);
     };
     if (ready) {
       clearInterval(timer);
@@ -467,17 +467,23 @@ function typeCommandWhenPromptReady(
 }
 
 /**
- * Type `command` into `id`'s shell as the host launches it. Given the shell's
- * `kind`, a Tool's or `dor ensure`'s runs under a fresh Tool key
- * (`toolLaunchLine`): the PTY's owner mints its launch id first, and a host
- * that cannot mint one gets the bare command.
+ * Type `command` into `id`'s shell as the host launches it, answering whether
+ * it did. A Tool's or `dor ensure`'s (`keyed`) runs under a fresh Tool key
+ * (`toolLaunchLine`) where the shell reports integration: the PTY's owner mints
+ * its launch id first, and a mint that fails gets the bare command. After that
+ * wait nothing is typed once `signal` aborts, the PTY is replaced or gone, or
+ * the user has typed into it.
  */
-export async function typeLaunchedCommand(id: string, command: string, kind: ShellCommandKind | null): Promise<void> {
+export async function typeLaunchedCommand(id: string, command: string, keyed: boolean, signal?: AbortSignal): Promise<boolean> {
+  const entry = registry.get(id);
+  const spawns = entry?.spawns;
+  const input = getSessionInputVersion(id);
   const platform = getPlatform();
-  const minted = !kind ? null : platform.mintToolLaunch?.(id)
-    ?? platform.toolControl?.({ op: 'launch', id }).then((result) => (result.status === 'launch' ? result.launch : null));
-  const launch = minted ? await minted.catch(() => null) : null;
-  platform.writePty(id, `${launch ? toolLaunchLine(kind!, launch, command) : command}\r`);
+  const launch = keyed && entry && isPaneOscDriven(id) ? await platform.mintToolLaunch?.(id) : null;
+  if (signal?.aborted || registry.get(id) !== entry || entry?.exited || entry?.spawns !== spawns || getSessionInputVersion(id) !== input) return false;
+  const line = launch && entry ? toolLaunchLine(entry.shellKind, launch, command) : null;
+  platform.writePty(id, `${line ?? command}\r`);
+  return true;
 }
 
 /** The size a new PTY starts at. A container with no layout yet — a minimized
@@ -585,6 +591,7 @@ interface SpawnSeed {
 
 /** Spawn `entry`'s PTY at `spawnSize`: `alert` seeds the host's state. */
 function spawnEntryPty(id: string, entry: TerminalEntry, spawn: SpawnSeed): void {
+  entry.spawns = (entry.spawns ?? 0) + 1;
   getPlatform().spawnPty(id, {
     ...spawnSize(entry),
     cwd: spawn.cwd ?? undefined,

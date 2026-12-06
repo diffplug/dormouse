@@ -7,6 +7,8 @@ import { ToolRunKeys } from './tool-run-keys';
 
 const start: TerminalProtocolEvent = { kind: 'semantic', event: { type: 'commandStart', source: 'osc633_boundaries' } };
 const finish: TerminalProtocolEvent = { kind: 'semantic', event: { type: 'commandFinish', exitCode: 0 } };
+const promptStart: TerminalProtocolEvent = { kind: 'semantic', event: { type: 'promptStart' } };
+const promptEnd: TerminalProtocolEvent = { kind: 'semantic', event: { type: 'promptEnd' } };
 const OTHER = 'A'.repeat(22);
 
 function keys() {
@@ -88,6 +90,63 @@ describe('ToolRunKeys', () => {
     events.length = 0;
     serve(key);
     expect(events).toEqual([]);
+  });
+
+  it('retires the key at a prompt, as a run that reported no finish is over', () => {
+    for (const prompt of [promptStart, promptEnd]) {
+      const { runKeys, events, serve } = keys();
+      const key = launched(runKeys);
+      runKeys.fold([prompt]);
+      events.length = 0;
+      serve(key);
+      expect(events).toEqual([]);
+    }
+  });
+
+  it('spends a launch whose line was abandoned at its prompt, so it never keys a later run', () => {
+    const { runKeys, events, serve } = keys();
+    runKeys.fold([promptStart, promptEnd]);
+    const abandoned = runKeys.mint();
+    // Ctrl+C at the prompt draws the next one; the user's own command runs.
+    runKeys.fold([promptStart, promptEnd, start]);
+    expect(runKeys.redeem(abandoned)).toBeNull();
+    // Redeemed before it was abandoned, its key dies with the line.
+    const redeemed = runKeys.redeem((runKeys.fold([finish, promptStart, promptEnd]), runKeys.mint()))!;
+    runKeys.fold([promptStart, promptEnd, start]);
+    events.length = 0;
+    serve(redeemed);
+    expect(events).toEqual([]);
+  });
+
+  it('keeps a launch minted between a finish and its prompt, and one redeemed ahead of its prompt\'s end', () => {
+    const { runKeys, events, serve, kinds } = keys();
+    runKeys.fold([start, finish]);
+    const early = runKeys.mint();
+    runKeys.fold([promptStart, promptEnd, start]);
+    serve(runKeys.redeem(early)!);
+    runKeys.fold([finish, promptStart]);
+    const key = runKeys.redeem(runKeys.mint())!;
+    runKeys.fold([promptEnd, start]);
+    events.length = 0;
+    serve(key);
+    expect(kinds()).toEqual(['toolAnnounce']);
+  });
+
+  it('takes the live key out of output, across reads too', () => {
+    const { runKeys } = keys();
+    expect(runKeys.redact('no run, no key')).toBe('no run, no key');
+    const key = launched(runKeys);
+    expect(runKeys.redact(`a;${key}\x1b\\b`)).toBe('a;\x1b\\b');
+    // A start of the key is held until the next read says whether it goes on.
+    expect(runKeys.redact(`c${key.slice(0, 9)}`)).toBe('c');
+    expect(runKeys.redact(`${key.slice(9)}d`)).toBe('d');
+    expect(runKeys.redact(`e${key.slice(0, 5)}`)).toBe('e');
+    expect(runKeys.redact('f')).toBe(`${key.slice(0, 5)}f`);
+    // Too short a start to hold goes out, and the rest of the key does not.
+    expect(runKeys.redact(`g${key.slice(0, 2)}`)).toBe(`g${key.slice(0, 2)}`);
+    expect(runKeys.redact(`${key.slice(2)}h`)).toBe('h');
+    runKeys.fold([finish]);
+    expect(runKeys.redact(key)).toBe(key);
   });
 
   it('spends a launch its run never redeemed once that run is over', () => {

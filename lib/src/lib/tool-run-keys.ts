@@ -4,24 +4,43 @@ import type { TerminalProtocolEvent } from './terminal-protocol';
 import type { ToolEvent } from './tool-events';
 import { announcedSaveEndpoint, type ToolSaveEndpoint } from './tool-save-endpoint';
 
+/** A minted launch's key, and what the owner has read since the mint. */
+interface Launch {
+  key: string;
+  /** Minted at a prompt, or one was read since: the next prompt start means
+   *  the line it was typed on was abandoned. */
+  prompted: boolean;
+  /** Its run's command start was read, which a redemption can overtake. */
+  started: boolean;
+}
+
+/** The shortest start of the live key `redact` holds back at the end of a
+ *  read: fewer of its characters than this can reach the output. */
+const HELD_KEY_START = 4;
+
 /**
  * The keys of one PTY generation's Tool runs, at its owner
  * (`docs/specs/dor-tool.md` -> OSC 367). The host mints a one-time launch id as
- * it types a Tool's command; the shell redeems it over the control socket for
- * the run's key, which the Tool reads from `DOR_TOOL_KEY`. Only a message
- * carrying the live key is acted on. The key retires at the run's command
- * finish, or at the next command start after its own; the boundaries come from
- * the owner's parse, in stream order with the messages.
+ * it types a Tool's command; `dor __run-tool` redeems it over the control
+ * socket for the run's key, which the Tool reads from `DOR_TOOL_KEY`. Only a
+ * message carrying the live key is acted on. A key retires at its run's
+ * command finish, the next command start, or a prompt, and a launch whose line
+ * was abandoned at its prompt is spent; the boundaries come from the owner's
+ * parse, in stream order with the messages.
  */
 export class ToolRunKeys {
-  /** Minted, not yet redeemed: each id's key, and whether its run's start has been read. */
-  readonly #launches = new Map<string, { key: string; started: boolean }>();
-  /** The live run's key; `started` once its command start has been read, which
-   *  a redemption can overtake. */
-  #live: { key: string; started: boolean } | null = null;
+  /** Minted, not yet redeemed, by launch id. */
+  readonly #launches = new Map<string, Launch>();
+  /** The redeemed launch whose key the owner acts under. */
+  #live: Launch | null = null;
+  /** The last boundary read was a prompt's. */
+  #atPrompt = false;
   /** The last run's `serve` and `state`, until the next start: what a replay records. */
   #reports: { toolAnnounce?: ToolEvent; toolState?: ToolEvent } = {};
   #saveEndpoint: ToolSaveEndpoint | null = null;
+  /** `redact`'s held start of a key, and the end of what it last let through. */
+  #held = '';
+  #passed = '';
 
   constructor(private readonly emit: (event: ToolEvent) => void) {}
 
@@ -37,7 +56,7 @@ export class ToolRunKeys {
    *  so no shell reads it as an option. The key is 128 bits of base64url. */
   mint(): string {
     const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, '0')).join('');
-    this.#launches.set(id, { key: randomBase64Url(16), started: false });
+    this.#launches.set(id, { key: randomBase64Url(16), prompted: this.#atPrompt, started: false });
     return id;
   }
 
@@ -55,8 +74,23 @@ export class ToolRunKeys {
   fold(events: readonly TerminalProtocolEvent[]): void {
     for (const event of events) {
       if (event.kind !== 'semantic') continue;
-      if (event.event.type === 'commandStart') this.#start();
-      else if (event.event.type === 'commandFinish') this.#finish();
+      const type = event.event.type;
+      if (type === 'commandStart') {
+        // A start after a launch's own is a later run's.
+        this.#keep((launch) => !launch.started && (launch.started = true));
+        this.#atPrompt = false;
+        this.#reports = {};
+        this.#saveEndpoint = null;
+        this.emit({ kind: 'toolRunStart' });
+      } else if (type === 'commandFinish') {
+        this.#keep((launch) => !launch.started);
+        this.#atPrompt = false;
+      } else if (type === 'promptStart' || type === 'promptEnd') {
+        // A run is over at a prompt, and a line abandoned at its prompt never
+        // starts; a redemption that overtook its own prompt's end outlives it.
+        this.#keep((launch) => !launch.started && !(type === 'promptStart' && launch.prompted) && (launch.prompted = true));
+        this.#atPrompt = true;
+      }
     }
   }
 
@@ -78,21 +112,39 @@ export class ToolRunKeys {
     if (dehydrate) this.emit({ kind: 'toolDehydrate', dehydrate });
   }
 
-  #start(): void {
-    // A redemption read before its run's start keeps the key through that start.
-    if (this.#live?.started === false) this.#live.started = true;
-    else this.#live = null;
-    for (const [id, launch] of this.#launches) {
-      if (launch.started) this.#launches.delete(id);
-      else launch.started = true;
+  /**
+   * One read's output without the live key, before anything stores or forwards
+   * it: a backstop for a Tool message that another writer's byte cut short,
+   * leaving its key in the output. A start of the key ending a read is held
+   * until the next read shows whether the key goes on.
+   */
+  redact(text: string): string {
+    let out = this.#held + text;
+    this.#held = '';
+    const key = this.#live?.key;
+    if (!key) return out;
+    // The rest of a key whose start already went out.
+    for (let k = Math.min(this.#passed.length, key.length - 1); k > 0; k--) {
+      if (this.#passed.endsWith(key.slice(0, k)) && out.startsWith(key.slice(k))) {
+        out = out.slice(key.length - k);
+        break;
+      }
     }
-    this.#reports = {};
-    this.#saveEndpoint = null;
-    this.emit({ kind: 'toolRunStart' });
+    out = out.split(key).join('');
+    for (let k = Math.min(out.length, key.length - 1); k >= HELD_KEY_START; k--) {
+      if (out.endsWith(key.slice(0, k))) {
+        this.#held = out.slice(-k);
+        out = out.slice(0, -k);
+        break;
+      }
+    }
+    this.#passed = (this.#passed + out).slice(1 - key.length);
+    return out;
   }
 
-  #finish(): void {
-    this.#live = null;
-    for (const [id, launch] of this.#launches) if (launch.started) this.#launches.delete(id);
+  /** Keeps the live and the minted launches `keep` holds for. */
+  #keep(keep: (launch: Launch) => boolean): void {
+    if (this.#live && !keep(this.#live)) this.#live = null;
+    for (const [id, launch] of this.#launches) if (!keep(launch)) this.#launches.delete(id);
   }
 }

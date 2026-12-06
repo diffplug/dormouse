@@ -49,6 +49,8 @@ import {
   setPendingShellOpts,
   subscribeToActivity,
   toggleSessionTodo,
+  typeLaunchedCommand,
+  writeUserInput,
 } from './terminal-registry';
 import { createAlertEpisode } from './alert-episode';
 import { parseToolLaunchLine, withoutToolLaunch } from './tool-launch-line';
@@ -130,6 +132,11 @@ function getActivity(id: string): ReturnType<typeof getRealmActivity> {
   const { status } = host.getState(id);
   expect(realm.status === 'ALERT_RINGING').toBe(status === 'ALERT_RINGING');
   return { ...realm, status };
+}
+
+/** A typed line as the user knows it: a launch line's bare command (`withoutToolLaunch`). */
+function typedLine(data: string): string {
+  return data.endsWith('\r') ? `${withoutToolLaunch(data.slice(0, -1))}\r` : data;
 }
 
 function createContainer(): MockElement {
@@ -485,8 +492,37 @@ describe('terminal-registry alert behavior', () => {
     applyTerminalSemanticEvents(id, [{ type: 'promptStart' }]);
     await vi.advanceTimersByTimeAsync(200);
     // The host's own launch, under a Tool key its PTY's owner minted for it.
-    expect(received).toEqual([expect.stringMatching(/^export DOR_TOOL_KEY="\$\(dor __tool-key [0-9a-f]{32}\)"; pnpm storybook\r$/)]);
+    expect(received).toEqual([expect.stringMatching(/^dor __run-tool [0-9a-f]{32} -- sh -c 'pnpm storybook'\r$/)]);
     expect(parseToolLaunchLine(received[0].slice(0, -1))?.command).toBe('pnpm storybook');
+  });
+
+  it('keys a launch only in a shell that reports integration, and types nothing the user has taken back since its mint', async () => {
+    const id = 'keyed-launch';
+    const received: string[] = [];
+    fakePlatform.setInputHandler(id, (data) => received.push(data));
+    createSession(id);
+    const mint = vi.spyOn(fakePlatform, 'mintToolLaunch');
+    // No integration: a key would be typed where nothing retires it.
+    expect(await typeLaunchedCommand(id, 'pnpm storybook', true)).toBe(true);
+    expect(mint).not.toHaveBeenCalled();
+    expect(received).toEqual(['pnpm storybook\r']);
+
+    applyTerminalSemanticEvents(id, [{ type: 'promptStart' }]);
+    received.length = 0;
+    // The user types while the mint is in flight: neither line nor bare command goes in.
+    mint.mockImplementationOnce(async () => {
+      writeUserInput(id, 'l');
+      return '0123456789abcdef0123456789abcdef';
+    });
+    expect(await typeLaunchedCommand(id, 'pnpm storybook', true)).toBe(false);
+    const aborted = new AbortController();
+    mint.mockImplementationOnce(async () => {
+      aborted.abort();
+      return '0123456789abcdef0123456789abcdef';
+    });
+    expect(await typeLaunchedCommand(id, 'pnpm storybook', true, aborted.signal)).toBe(false);
+    expect(received).toEqual(['l']);
+    mint.mockRestore();
   });
 
   it('runs a restored tool command whose shell reports integration after the ensure window', async () => {
@@ -499,7 +535,7 @@ describe('terminal-registry alert behavior', () => {
     expect(received).toEqual([]);
     applyTerminalSemanticEvents(id, [{ type: 'promptStart' }]);
     await vi.advanceTimersByTimeAsync(200);
-    expect(received.map(withoutToolLaunch)).toEqual(['pnpm storybook\r']);
+    expect(received.map(typedLine)).toEqual(['pnpm storybook\r']);
   });
 
   it.each(['restore', 'split'])('seeds the actual %s launch after a non-integrated shell prompt', async (launch) => {
@@ -1093,7 +1129,7 @@ describe('typeCommandWhenPromptReady — dor ensure requires OSC 633', () => {
   /** What the shell is typed, each line as the user knows it (`withoutToolLaunch`). */
   function captureTypedInput(id: string): string[] {
     const typed: string[] = [];
-    fakePlatform.setInputHandler(id, (data) => typed.push(withoutToolLaunch(data)));
+    fakePlatform.setInputHandler(id, (data) => typed.push(typedLine(data)));
     return typed;
   }
 

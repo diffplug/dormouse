@@ -39,7 +39,7 @@ const { createAgentBrowserProvider } = require('./agent-browser-host.cjs');
 // AlertManager, which its parse feeds, in the host role VS Code's extension
 // host runs too (docs/specs/standalone.md -> "Alerts"). It handles every PTY
 // command the alerts must see.
-const { createSidecarHost, createToolMessageSplitter, TOOL_CONTROL_METHODS } = require('./burrow.cjs');
+const { createSidecarHost, createToolMessageSplitter, TOOL_REDEEM_METHOD } = require('./burrow.cjs');
 // Same pattern again: lib/src/host/recovery.ts is the agent-recovery capture
 // machine (shared with the VS Code extension host) plus the single-use record
 // store. See docs/specs/standalone.md -> "Agent recovery".
@@ -97,7 +97,7 @@ const mgr = create((event, data) => {
   // buffers through one implementation. Each aux terminal decision pty-core makes
   // reaches the alerts, which keep an aux terminal inert (docs/specs/alert.md), and
   // each paced slice it writes reaches the flow control, as every write does.
-}, nodePty, { replay: true, sliceSince, splitOutput: createToolMessageSplitter, onAux: (id, aux) => host.alerts.setAux(id, aux), onInputWritten: (id) => host.inputWritten(id), canonicalDirectory: canonicalLocalDirectory, resolveBinary: resolveBinaryPath });
+}, nodePty, { replay: true, sliceSince, splitOutput: createToolMessageSplitter, redactOutput: (id, data) => host.redactToolKey(id, data), onAux: (id, aux) => host.alerts.setAux(id, aux), onInputWritten: (id) => host.inputWritten(id), canonicalDirectory: canonicalLocalDirectory, resolveBinary: resolveBinaryPath });
 
 const host = createSidecarHost({
   send,
@@ -130,7 +130,7 @@ const dorControl = createDorControlServer({
   // `dor __tool-key` is answered here, by the PTY's owner, never a webview
   // (docs/specs/dor-tool.md -> OSC 367).
   send(event, data) {
-    if (event !== 'dor:controlRequest' || data.method !== TOOL_CONTROL_METHODS.redeem) return send(event, data);
+    if (event !== 'dor:controlRequest' || data.method !== TOOL_REDEEM_METHOD) return send(event, data);
     dorControl.respond({ requestId: data.requestId, ...host.redeemToolLaunch(data.surfaceId, data.params) });
   },
 });
@@ -250,12 +250,13 @@ function handleLine(line) {
       case 'sidecar:shutdown': shutdown(); break;
       case 'dor:controlResponse': dorControl?.respond(data); break;
       case 'tool:control':
-        respondAsync('tool:result', data.requestId, async () => ({
-          // A launch id is the PTY owner's to mint, beside its run's key.
-          result: data.request?.op === 'launch'
-            ? { status: 'launch', launch: host.mintToolLaunch(data.request.id) }
-            : await toolHost.handle(data.request),
-        }));
+        respondAsync('tool:result', data.requestId, async () => {
+          if (data.request?.op !== 'launch') return { result: await toolHost.handle(data.request) };
+          // A launch id is the PTY owner's to mint, beside its run's key; the
+          // Tauri command has checked the calling window owns the PTY.
+          const launch = typeof data.request.id === 'string' ? host.mintToolLaunch(data.request.id) : null;
+          return { result: launch ? { status: 'launch', launch } : { status: 'error', message: 'no such PTY' } };
+        });
         break;
       case 'tool:save':
         respondAsync('tool:saved', data.requestId, async () => ({

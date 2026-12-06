@@ -1114,7 +1114,7 @@ describe('an OSC 367 open', () => {
     shell('surface:a', null);
     shell('surface:slot', 'view /repo/a.md');
     // The slot's shell reports through its PTY, as a real one does, and its
-    // launch line redeems the run's key as `dor __tool-key` would.
+    // launch line redeems the run's key as `dor __run-tool` would.
     vi.spyOn(terminalRegistry, 'getTerminalShellKind').mockReturnValue('posix');
     let key = '';
     fake.setInputHandler('surface:slot', data => {

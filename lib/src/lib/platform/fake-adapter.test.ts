@@ -40,11 +40,14 @@ describe('FakePtyAdapter', () => {
   // --- Core ---
 
   it('takes OSC 367 out of the output, hearing it only under the run\'s live key, without inferring clean on exit', async () => {
-    const { adapter } = createAdapter();
+    const { adapter, dataEvents } = createAdapter();
     adapter.spawnPty('dirty-fake');
     const launch = (await adapter.mintToolLaunch('dirty-fake'))!;
     adapter.writePty('dirty-fake', '\x1b]633;C\x07');
     const key = adapter.redeemToolLaunch('dirty-fake', launch)!;
+    // A message cut short leaves no key in the output.
+    adapter.writePty('dirty-fake', `cut;${key}\x07`);
+    expect(dataEvents.map((event) => event.data).join('')).not.toContain(key);
     adapter.writePty('dirty-fake', stateSequence({ dirty: true }, 'A'.repeat(22)));
     expect(getToolDirty('dirty-fake')).toBeNull();
     adapter.writePty('dirty-fake', stateSequence({ dirty: false }, key));

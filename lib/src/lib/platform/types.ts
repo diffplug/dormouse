@@ -475,8 +475,8 @@ export interface PlatformAdapter {
   // needs none of it and works everywhere.
   toolControl?(request: ToolHostRequest): Promise<ToolControlResult>;
   /** A one-time launch id for the Tool run about to be typed into Session
-   *  `id`, minted beside the run's key (`ToolRunKeys`) where the browser owns
-   *  the PTY; another host's owner answers `toolControl`'s `launch`. */
+   *  `id`, minted beside the run's key (`ToolRunKeys`) by the PTY's owner, and
+   *  only for a PTY this window owns. Never rejects: null when none is minted. */
   mintToolLaunch?(id: string): Promise<string | null>;
   /** This host stops idle Tools and restarts them in a fresh shell
    *  (`docs/specs/dor-tool.md` -> Reaping). Absent where no process runs. */

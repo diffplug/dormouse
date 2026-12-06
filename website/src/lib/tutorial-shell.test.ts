@@ -34,13 +34,13 @@ describe("TutorialShell program dispatch", () => {
     const program: InteractiveProgram = { start: vi.fn(), handleInput: vi.fn(), dispose: vi.fn() };
     const startProgram = vi.fn<StartProgram>(() => program);
     const redeemToolLaunch = vi.fn(() => {
-      // As a real shell runs `dor __tool-key`: once the run has started.
+      // As `dor __run-tool` redeems it: once the run has started.
       expect(output.join("")).toContain("\x1b]633;C\x07");
       return "Kx7_-Kx7_-Kx7_-Kx7_-Kx";
     });
     const shell = new TutorialShell((data) => output.push(data), startProgram, { redeemToolLaunch });
     const launch = "0123456789abcdef0123456789abcdef";
-    shell.handleInput(`export DOR_TOOL_KEY="$(dor __tool-key ${launch})"; dor __view-file README.md\r`);
+    shell.handleInput(`dor __run-tool ${launch} -- sh -c 'dor __view-file README.md'\r`);
     expect(redeemToolLaunch).toHaveBeenCalledWith(launch);
     expect(startProgram).toHaveBeenCalledWith("dor", ["__view-file", "README.md"], expect.any(Function), "Kx7_-Kx7_-Kx7_-Kx7_-Kx");
     expect(output.join("")).toContain("\x1b]633;E;dor __view-file README.md\x07");

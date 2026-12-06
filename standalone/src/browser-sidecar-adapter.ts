@@ -42,7 +42,7 @@ import { createAlertClient, type AlertClientMethods } from "dormouse-lib/host/al
 import type { AlertCommand } from "dormouse-lib/host/alert-protocol";
 import { normalizeExternalUri } from "dormouse-lib/lib/external-links";
 import { managedVoicePortForBuild } from "./managed-voice-port";
-import { TOOL_SAVE_UNANSWERED } from "dormouse-lib/lib/platform/tool-types";
+import { launchOf, TOOL_SAVE_UNANSWERED, type ToolLaunchRequest } from "dormouse-lib/lib/platform/tool-types";
 import type { PersistedWindow } from "dormouse-lib/lib/session-types";
 import { claimRecoveryCommands, windowStateSlot } from "./window-recovery";
 import { coalesceCwds } from "dormouse-lib/lib/platform/coalesce-cwds";
@@ -257,6 +257,11 @@ export class BrowserSidecarAdapter implements PlatformAdapter {
     } catch (err) {
       return { status: "error", message: errMessage(err) };
     }
+  }
+
+  async mintToolLaunch(id: string): Promise<string | null> {
+    const request: ToolLaunchRequest = { op: "launch", id };
+    return launchOf(await this.host.invoke("tool_control", { request }).catch(() => null));
   }
 
   async saveTool(request: ToolSaveRequest): Promise<ToolSaveResult> {

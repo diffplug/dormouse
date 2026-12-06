@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -58,3 +59,20 @@ for (const inheritedPwd of ['C:\\stale\\parent', undefined]) {
     });
   });
 }
+
+test('dor __run-tool becomes its command, with the key its launch redeems in that command\'s environment alone', { skip: isWindows }, async () => {
+  await withStubCli(async (cliJs) => {
+    // `__tool-key` redeems `good` alone; the CLI's other verbs never run here.
+    await writeFile(cliJs, "if (process.argv[3] === 'good') process.stdout.write('Kx7_-Kx7_-Kx7_-Kx7_-Kx'); else process.exit(1);\n");
+    const env = { ...process.env, DORMOUSE_NODE: process.execPath, DORMOUSE_CLI_JS: cliJs, DOR_TOOL_KEY: 'stale' };
+    const report = 'echo "$$ ${DOR_TOOL_KEY-none} ${ELECTRON_RUN_AS_NODE-none}"; exit 7';
+    for (const [launch, key] of [['good', 'Kx7_-Kx7_-Kx7_-Kx7_-Kx'], ['spent', 'none']]) {
+      const child = spawn(join(binDir, 'dor'), ['__run-tool', launch, '--', 'sh', '-c', report], { env });
+      let stdout = '';
+      child.stdout.on('data', (chunk) => { stdout += chunk; });
+      const [status] = await once(child, 'close');
+      // The same process: the shell's job control and signals reach the command.
+      assert.deepEqual([status, stdout.trim()], [7, `${child.pid} ${key} none`]);
+    }
+  });
+});

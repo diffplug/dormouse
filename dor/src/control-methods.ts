@@ -51,6 +51,7 @@ import {
   APP_CONTROL_METHODS,
   SURFACE_CONTROL_METHODS,
   TOOL_CONTROL_METHODS,
+  TOOL_REDEEM_METHOD,
   WINDOW_CONTROL_METHODS,
   WORKSPACE_CONTROL_METHODS,
   type DorControlMethod,
@@ -100,7 +101,7 @@ export abstract class MethodControlClient implements ControlClient {
   }
 
   redeemToolLaunch(launch: string): Promise<{ key: string }> {
-    return this.request<{ key: string }>(TOOL_CONTROL_METHODS.redeem, { launch });
+    return this.request<{ key: string }>(TOOL_REDEEM_METHOD, { launch });
   }
 
   sendSurface(request: SendSurfaceRequest): Promise<SendSurfaceResponse> {

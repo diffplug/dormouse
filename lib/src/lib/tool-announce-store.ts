@@ -5,7 +5,7 @@
  * Host-parsed live events and renderer-parsed raw replay feed this store
  * through `recordToolEvents` in `./tool-events.ts`.
  * Renderer state: the save endpoint kept here only matches a save reply to
- * its run; the PTY owner's `ToolLaunchLatch` holds the one the host POSTs to.
+ * its run; the PTY owner's `ToolRunKeys` holds the one the host POSTs to.
  *
  * **Recording is not acting.** An announcement from an ordinary terminal lands
  * here and does nothing — only a tool-designated Session reads it, and even

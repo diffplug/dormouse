@@ -81,12 +81,13 @@ export type WindowControlMethod = (typeof WINDOW_CONTROL_METHODS)[keyof typeof W
 export const TOOL_CONTROL_METHODS = {
   list: 'tool.list',
   openHandlers: 'tool.openHandlers',
-  /** `dor __tool-key`: a launch id the host typed, redeemed once for its run's
-   *  key by the PTY's owner, never a webview. */
-  redeem: 'tool.redeem',
 } as const;
 
 export type ToolControlMethod = (typeof TOOL_CONTROL_METHODS)[keyof typeof TOOL_CONTROL_METHODS];
+
+/** `dor __tool-key`: a launch id the host typed, redeemed once for its run's
+ *  key. The PTY's owner answers it, never a webview, so it is no Tool read. */
+export const TOOL_REDEEM_METHOD = 'tool.redeem';
 
 /**
  * Short names for `dor` verbs: `dor o` is `dor open`. The takeover gate reads
@@ -101,7 +102,7 @@ export function canonicalDorVerb(verb: string): string {
 }
 
 /** Every method the control channel carries. */
-export type DorControlMethod = SurfaceControlMethod | WorkspaceControlMethod | AppControlMethod | WindowControlMethod | ToolControlMethod;
+export type DorControlMethod = SurfaceControlMethod | WorkspaceControlMethod | AppControlMethod | WindowControlMethod | ToolControlMethod | typeof TOOL_REDEEM_METHOD;
 
 const WORKSPACE_METHOD_SET: ReadonlySet<string> = new Set(Object.values(WORKSPACE_CONTROL_METHODS));
 const APP_METHOD_SET: ReadonlySet<string> = new Set(Object.values(APP_CONTROL_METHODS));
