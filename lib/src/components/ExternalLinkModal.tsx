@@ -23,12 +23,12 @@ export interface ExternalLinkModalRequest {
   note?: string;
 }
 
-// "Open ___" button label suffix: the scheme noun sits next to the cursor, so
-// the user sees what they're committing to. Another app's scheme is shown as is.
 /** A stacked choice: its key in a slot as wide as `[Esc]`, so every label lines up. */
 const ROW = 'flex items-baseline gap-2 text-left';
 const KEY_SLOT = 'w-[5ch] shrink-0';
 
+// "Open ___" button label suffix: the scheme noun sits next to the cursor, so
+// the user sees what they're committing to. Another app's scheme is shown as is.
 const STANDARD_NOUNS: Record<string, string> = { http: 'URL', https: 'URL', file: 'file', mailto: 'email' };
 
 function pickOpenButtonNoun({ scheme, uri, otherApp }: { scheme: string; uri: string; otherApp: boolean }): React.ReactNode {
