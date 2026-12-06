@@ -3,7 +3,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
-import { closeSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, writeSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { AGENT_BROWSER_SOCKET_DIR_ENV, sessionForKey } from 'dor-lib-common/browser-providers';
 // cross-spawn, not node:child_process: this script spawns `dor` and
 // `agent-browser`, which are `.cmd` shims on Windows that a bare-name spawn
@@ -14,6 +14,7 @@ import { createInterface } from 'node:readline';
 // The bridge's security boundary, in its own module so it is testable —
 // see standalone/scripts/dev-host-guard.test.mjs.
 import { corsHeaders, isAuthorized } from './dev-host-guard.mjs';
+import { tellDorHost } from '../../scripts/tell-dor-host.mjs';
 // Worktree identity and the Vite server this harness shares with the native
 // dev runner (`dev-standalone.mjs`).
 import { repoRoot, standaloneDir, startDevVite, worktreeId } from './dev-run.mjs';
@@ -579,21 +580,6 @@ async function openAgentBrowser() {
 }
 
 /**
- * Writes one OSC 367 Tool message to the terminal under this run's key
- * (docs/specs/dor-tool.md -> OSC 367), never to standard output. Without a key
- * or a terminal there is no host to tell.
- */
-function tellHost(message) {
-  const key = process.env.DOR_TOOL_KEY;
-  if (!key) return;
-  try {
-    const terminal = openSync(process.platform === 'win32' ? 'CONOUT$' : '/dev/tty', 'w');
-    writeSync(terminal, `\u001b]367;${message};${key}\u001b\\`);
-    closeSync(terminal);
-  } catch { /* no terminal */ }
-}
-
-/**
  * The caller's id when this harness runs as a Dor Tool, else undefined. The
  * Tool frames the announced port in its own pane (docs/specs/dor-tool.md ->
  * Serving), so a keyed browser opened on top would split off a second copy of
@@ -664,7 +650,7 @@ try {
   startSidecar();
   // Announce the actual bound port, including an OS-assigned one.
   const vitePort = Number(new URL(viteOrigin).port);
-  tellHost(`serve;${JSON.stringify({ port: vitePort, name: 'Dormouse dev', v: 1 })}`);
+  tellDorHost('serve', { port: vitePort, name: 'Dormouse dev', v: 1 });
   const toolId = await callerToolId();
   if (toolId) log(`Tool ${toolId} shows the app; try: dor agent-browser --surface ${toolId} snapshot -i`);
   else await openAgentBrowser();

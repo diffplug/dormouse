@@ -74,6 +74,7 @@ describe("PlaygroundShellRegistry", () => {
       "ascii-splash",
       ["--no-mouse"],
       expect.any(Function),
+      undefined,
     );
     expect(program.start).toHaveBeenCalledTimes(1);
   });

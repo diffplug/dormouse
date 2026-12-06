@@ -27,6 +27,8 @@ export interface PlaygroundDorOptions {
   /** Settles once the service worker can serve viewers; connects it on first call. */
   relay(): Promise<unknown>;
   onExit(exitCode: number): void;
+  /** The run's Tool key; without one a viewer tells its host nothing, as a real one. */
+  toolKey?: string;
 }
 
 /** Ports the virtual viewers report: never a real listener, only distinct per viewer. */
@@ -116,7 +118,7 @@ class DorViewer extends DorProgram {
 
   start(): void {
     const { adapter, terminalId, viewers, cwd, relay } = this.options;
-    const viewer = viewers.open(terminalId, this.verb, this.args, cwd);
+    const viewer = viewers.open(terminalId, this.verb, this.args, cwd, this.options.toolKey);
     if (viewer instanceof Error) { this.finish(1, errorText(viewer)); return; }
     this.token = viewer.token;
     // A Markdown page's state, which its page's first request hands it, as the Node viewer's does.
@@ -129,7 +131,8 @@ class DorViewer extends DorProgram {
       // Declared safe to stop as the Node viewers declare it, so a clean one
       // closes without asking; the error page, like its Node twin, does not.
       const dehydrate = this.verb !== VIEW_ERROR_ARGV;
-      adapter.sendOutput(terminalId, toolAnnouncement({ port, path: viewer.path, save: viewer.save }, viewerTitle(viewer.target), { dehydrate }));
+      const key = this.options.toolKey;
+      if (key) adapter.sendOutput(terminalId, toolAnnouncement({ port, path: viewer.path, save: viewer.save }, key, { title: viewerTitle(viewer.target), dehydrate }));
     }, (error: unknown) => this.finish(1, errorText(error)));
   }
 
@@ -140,7 +143,8 @@ class DorViewer extends DorProgram {
     const view = this.token === null ? undefined : this.options.viewers.folderView(this.token);
     const state = this.reading ? this.reading.position : view ?? undefined;
     try {
-      if (this.verb !== VIEW_ERROR_ARGV) this.options.adapter.sendOutput(this.options.terminalId, dehydrateSequence(state));
+      const key = this.options.toolKey;
+      if (key && this.verb !== VIEW_ERROR_ARGV) this.options.adapter.sendOutput(this.options.terminalId, dehydrateSequence(state, key));
     } catch { /* past the host's bound: restart from args */ }
     this.finish(0);
   }

@@ -12,7 +12,10 @@ const base64url = (json: string) => btoa(String.fromCharCode(...new TextEncoder(
 
 interface ControlDetail { surfaceId: string; method: string; params: Record<string, unknown>; respond(result: unknown): void }
 
-function harness(args: string[], relay: () => Promise<unknown> = () => Promise.resolve()) {
+/** The run's key, as its launch line redeems it. */
+const KEY = "Kx7_-Kx7_-Kx7_-Kx7_-Kx";
+
+function harness(args: string[], relay: () => Promise<unknown> = () => Promise.resolve(), toolKey: string | undefined = KEY) {
   const adapter = new FakePtyAdapter();
   adapter.spawnPty("t");
   // What the program writes, before the protocol parser strips its OSCs.
@@ -23,9 +26,10 @@ function harness(args: string[], relay: () => Promise<unknown> = () => Promise.r
   const viewers = new PlaygroundViewers(fs, (id, data) => adapter.sendOutput(id, data), location.origin);
   const onExit = vi.fn();
   const program = startPlaygroundDor({
-    adapter, terminalId: "t", args, cwd: PLAYGROUND_CWD, fs, viewers, relay, onExit,
+    adapter, terminalId: "t", args, cwd: PLAYGROUND_CWD, fs, viewers, relay, onExit, toolKey,
   });
-  return { adapter, program, onExit, viewers, output: () => output };
+  // Each message with the run's key taken off, as the host reads it.
+  return { adapter, program, onExit, viewers, output: () => output.split(`;${KEY}\x07`).join("\x07") };
 }
 
 /** Answers every control request with `result`, recording what was asked. */
@@ -121,7 +125,7 @@ describe("playground dor __view-*", () => {
     expect(port).toMatchObject({ protocol: "tcp", address: "127.0.0.1" });
     const path = /"path":"([^"]+)"/.exec(output())![1];
     expect(path).toMatch(/^\/playground-fs\/[0-9a-f-]{36}\/$/);
-    expect(output()).toContain(`\x1b]2;dor-tools-api\x07${serveSequence({ port: port.port, path, dehydrate: true })}`);
+    expect(output()).toContain(`\x1b]2;dor-tools-api\x07${serveSequence({ port: port.port, path, dehydrate: true }, KEY).replace(`;${KEY}`, "")}`);
     program.handleInput("\x03");
     expect(await adapter.getOpenPorts("t")).toEqual([]);
     expect(onExit).toHaveBeenCalledWith(0);
@@ -185,6 +189,14 @@ describe("playground dor __view-*", () => {
     await vi.waitFor(() => expect(output()).toContain("\x1b]367;serve;"));
     program.handleInput("\x03");
     expect(output()).toContain('\x1b]367;dehydrate;{"v":1}\x07');
+  });
+
+  it("tells its host nothing in a run with no key, as the Node viewer", async () => {
+    const { adapter, program, output } = harness(["__view-folder", PLAYGROUND_CWD], undefined, undefined);
+    program.start();
+    await vi.waitFor(async () => expect(await adapter.getOpenPorts("t")).toHaveLength(1));
+    program.handleInput("\x03");
+    expect(output()).not.toContain("\x1b]367;");
   });
 
   it("exits with the host's error for a file it cannot show", () => {

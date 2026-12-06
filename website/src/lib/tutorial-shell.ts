@@ -14,6 +14,7 @@ import {
 } from 'dormouse-lib/lib/ansi';
 import { shortPath } from 'dor/commands/picker-core';
 import { POSIX_ESCAPABLE } from 'dormouse-lib/lib/posix-escape';
+import { parseToolLaunchLine } from 'dormouse-lib/lib/tool-launch-line';
 import { HOME, type DirEntry, type VirtualFs } from './playground-fs/vfs';
 import { ALERT_PROGRAMS } from './alert-programs';
 import { DEV_SERVER_PROGRAMS } from './dev-server-program';
@@ -34,6 +35,8 @@ export type StartProgram = (
   name: string,
   args: string[],
   onExit: (exitCode?: number) => void,
+  /** The run's Tool key, when the host launched it as a Tool (`toolLaunchLine`). */
+  toolKey?: string,
 ) => InteractiveProgram | null;
 
 /** `line` split into words as a POSIX shell would, honoring quotes and
@@ -103,18 +106,21 @@ export class TutorialShell {
   private tabbed = false;
   /** The filesystem and working directory, when the shell has them. */
   private readonly place: Place | null;
+  /** What a launch line's `dor __tool-key` does: the run's key, or null. */
+  private readonly redeemToolLaunch: ((launch: string) => string | null) | undefined;
 
   /** With `fs` and `cwd`, the shell has a working directory and the `cd`,
    * `ls`, and `pwd` builtins (docs/specs/tutorial.md -> Playground filesystem). */
   constructor(
     sendOutput: SendOutput,
     startProgram: StartProgram,
-    options: { promptShown?: boolean; fs?: VirtualFs; cwd?: string } = {},
+    options: { promptShown?: boolean; fs?: VirtualFs; cwd?: string; redeemToolLaunch?: (launch: string) => string | null } = {},
   ) {
     this.sendOutput = sendOutput;
     this.startProgram = startProgram;
     this.promptShown = options.promptShown ?? false;
     this.place = options.fs ? { fs: options.fs, cwd: options.cwd ?? '/' } : null;
+    this.redeemToolLaunch = options.redeemToolLaunch;
   }
 
   /** The working directory, reported with each prompt; only with `fs`. */
@@ -145,12 +151,14 @@ export class TutorialShell {
    * Announce and start `name`. Returns false when the command is unknown, in
    * which case the caller prints its own message and closes the run out.
    */
-  private launch(name: string, args: string[], commandLine: string): boolean {
+  private launch(name: string, args: string[], commandLine: string, toolLaunch?: string): boolean {
     this.sendOutput(oscCommandLine(commandLine) + OSC_COMMAND_START);
+    // After the start, as a real shell runs the launch line's `dor __tool-key`.
+    const toolKey = toolLaunch === undefined ? undefined : this.redeemToolLaunch?.(toolLaunch) ?? undefined;
     const program = this.startProgram(name, args, (exitCode = 0) => {
       this.activeProgram = null;
       this.finishCommand(exitCode);
-    });
+    }, toolKey);
     if (!program) return false;
     this.activeProgram = program;
     this.activeProgram.start();
@@ -315,11 +323,14 @@ export class TutorialShell {
     this.sendOutput(`\r${CLEAR_LINE}${this.prompt()}${this.lineBuffer}`);
   }
 
-  private processCommand(cmd: string): InteractiveProgram | null {
-    if (cmd === '') {
+  private processCommand(line: string): InteractiveProgram | null {
+    if (line === '') {
       this.showPrompt();
       return null;
     }
+    // A Tool the host launched: its key's prefix, then the bare command.
+    const toolLaunch = parseToolLaunchLine(line);
+    const cmd = toolLaunch?.command ?? line;
     const [name = '', ...args] = shellWords(cmd);
     const place = this.place;
     if (place && (name === 'cd' || name === 'ls' || name === 'pwd')) {
@@ -327,7 +338,7 @@ export class TutorialShell {
       this.finishCommand(name === 'cd' ? this.cd(place, args) : name === 'ls' ? this.ls(place, args) : this.print(place.cwd));
       return null;
     }
-    if (!this.launch(name, args, cmd)) {
+    if (!this.launch(name, args, cmd, toolLaunch?.launch)) {
       const list = this.commands().map((known) => `${fg(36)}${known}${fg(90)}`);
       this.sendOutput(`${fg(90)}Unknown command. Try ${list.slice(0, -1).join(', ')}, or ${list[list.length - 1]}.${RESET}\r\n`);
       this.finishCommand(EXIT_COMMAND_NOT_FOUND);
