@@ -46,7 +46,7 @@ const ADMIN = { actor_type: 'RepositoryRole', actor_id: 5, bypass_mode: 'exempt'
 const APP = { actor_type: 'Integration', actor_id: 5228264, bypass_mode: 'always' };
 
 function replay(mutate = () => {}, { local = false, now = NOW } = {}) {
-  const ctx = { responses: structuredClone(fixture.responses), embargo: fixture.embargoStatus, tendAllowed: ['ARGOS_TOKEN', 'CHROMATIC_PROJECT_TOKEN'] };
+  const ctx = { responses: structuredClone(fixture.responses), embargo: fixture.embargoStatus, tendAllowed: ['ARGOS_TOKEN', 'CHROMATIC_PROJECT_TOKEN', 'SELFIE_UPLOAD_TOKEN'] };
   mutate(ctx);
   const api = (path) => structuredClone(ctx.responses[path] ?? { status: 404, body: null });
   return run({ api, curl: () => ctx.embargo, now, local, tendAllowed: ctx.tendAllowed });
