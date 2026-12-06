@@ -7,7 +7,8 @@ import { createRoot, type Root } from 'react-dom/client';
 import { useWallKeyboard } from './use-wall-keyboard';
 import type { WallKeyboardCtx } from './keyboard/types';
 import { getLeaderGesture } from '../../lib/command-mode-gesture';
-import { createDialogKeyboardCoordinator, DialogKeyboardContext } from './wall-context';
+import { createDialogKeyboardCoordinator, DialogKeyboardContext, WorkspaceActiveContext } from './wall-context';
+import { paneWebviewsOccluded } from '../../lib/pane-webview-occlusion';
 import { useTabSwapGate } from './TabStrip';
 import { ensureResizeObserver } from './wall-test-utils';
 
@@ -192,7 +193,8 @@ describe('useWallKeyboard with the tab swap confirm', () => {
     }
     const host = document.body.appendChild(document.createElement('div'));
     const root = createRoot(host);
-    await act(async () => root.render(createElement(DialogKeyboardContext.Provider, { value: acquire }, createElement(Gate))));
+    await act(async () => root.render(createElement(WorkspaceActiveContext.Provider, { value: !inert },
+      createElement(DialogKeyboardContext.Provider, { value: acquire }, createElement(Gate)))));
     act(() => gate('iframe', swapped));
     const press = (target: Element, key: string) => {
       const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
@@ -212,6 +214,7 @@ describe('useWallKeyboard with the tab swap confirm', () => {
     const confirm = await mountConfirm();
     try {
       expect(confirm.leased.current).toBe(true);
+      expect(paneWebviewsOccluded()).toBe(true);
       act(() => confirm.xterm.focus());
       expect(confirm.leased.current).toBe(false);
       expect(confirm.press(confirm.xterm, 'Tab')).toBe(false);
@@ -229,6 +232,8 @@ describe('useWallKeyboard with the tab swap confirm', () => {
     const confirm = await mountConfirm(true);
     try {
       expect(confirm.dialog()?.closest('[inert]')).not.toBeNull();
+      // Webview panes in the Workspace the user switched to stay drawn.
+      expect(paneWebviewsOccluded()).toBe(false);
       (document.activeElement as HTMLElement | null)?.blur();
       expect(confirm.press(document.body, '1')).toBe(false);
       expect(confirm.swapped).not.toHaveBeenCalled();
