@@ -84,6 +84,19 @@ describe('a webview Surface\'s tabs', () => {
     expect(acquireWebviewTabs(ID, { url: '' }).params()).toEqual({});
   });
 
+  it('move a tab to a new place, keeping its view and the active tab, and name the new order in params', () => {
+    const tabs = acquireWebviewTabs(ID, params());
+    tabs.move(`${ID}#1`, 2);
+    expect(ids(tabs)).toEqual([`${ID}#2*`, `${ID}#3`, `${ID}#1`]);
+    expect(tabs.params()).toEqual({ url: B, tabs: [B, C, A], activeTab: 0, views: [2, 3, 1] });
+    tabs.move(`${ID}#2`, 1);
+    expect(ids(tabs)).toEqual([`${ID}#3`, `${ID}#2*`, `${ID}#1`]);
+    const snapshot = tabs.snapshot();
+    tabs.move(`${ID}#2`, 1);
+    expect(tabs.snapshot()).toBe(snapshot);
+    expect(pane.of('close')).toEqual([]);
+  });
+
   it('hear each view\'s page, a non-http(s) one shown but never where the tab reopens, and nothing of another Surface\'s', () => {
     const tabs = acquireWebviewTabs(ID, params());
     pane.emit(page(`${ID}#1`, 'https://a.test/next', 'Next'));

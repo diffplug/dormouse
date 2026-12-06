@@ -6,7 +6,7 @@
  */
 
 import { PUSH_URL_REFUSAL, pushUrl } from 'remote-lib-common';
-import { isLoopbackHostname } from '../../lib/ip-literal';
+import { isLoopbackHostname } from 'dor-lib-common/ip-literal';
 import { tcpAccepts } from '../tcp-accepts';
 import type { PhoneUrl } from './service-protocol';
 import type { AllowedAddress } from './network-interfaces';

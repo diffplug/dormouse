@@ -1,5 +1,5 @@
 import { BOLD, DIM, RESET, fg } from "dormouse-lib/lib/ansi";
-import { isLoopbackHostname } from "dormouse-lib/lib/ip-literal";
+import { isLoopbackHostname } from "dor-lib-common/ip-literal";
 import type { OpenPort } from "dormouse-lib/lib/platform/types";
 import { YOUTUBE_MUSIC_VIDEO } from "./youtube";
 import type { InteractiveProgram, SendOutput } from "./tutorial-shell";

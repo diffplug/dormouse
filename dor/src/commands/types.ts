@@ -545,10 +545,12 @@ export interface IframeSurfaceRequest extends WorkspaceScopedRequest, FocusInten
   minimized: boolean;
   surface?: string;
   url: string;
+  /** Open a new Surface rather than show an open one. */
+  fresh?: boolean;
 }
 
 export interface IframeSurfaceResponse {
-  status: 'created' | 'replaced';
+  status: 'created' | 'replaced' | 'existing';
   surfaceId: string;
   url: string;
   minimized: boolean;
