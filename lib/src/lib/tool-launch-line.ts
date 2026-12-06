@@ -1,9 +1,4 @@
-import { quotePosixArg, type ShellCommandKind } from 'dor/commands/shell-quote';
-
-/** The block `buildShellCommandForKind` wraps a PowerShell command in when an
- *  argument needs the legacy native binder. */
-const LEGACY_OPEN = "& { $PSNativeCommandArgumentPassing = 'Legacy'; ";
-const LEGACY_CLOSE = ' }';
+import { quotePosixArg, withoutPowerShellLegacy, withPowerShellLegacy, type ShellCommandKind } from 'dor/commands/shell-quote';
 /** A PowerShell command whose words `dor` can take as its arguments: bare
  *  words and single-quoted strings, after `&` when the program is quoted. */
 const POWERSHELL_WORDS = /^(?:& (?='))?(?:[^\s'"`$@;|&<>(){},#]+|'(?:[^']|'')*')(?: (?:[^\s'"`$@;|&<>(){},#]+|'(?:[^']|'')*'))*$/;
@@ -26,11 +21,11 @@ export function toolLaunchLine(kind: ShellCommandKind, launch: string, command: 
   let line: string;
   if (kind === 'posix') line = `dor __run-tool ${launch} -- sh -c ${quotePosixArg(command)}`;
   else {
-    const legacy = command.startsWith(LEGACY_OPEN) && command.endsWith(LEGACY_CLOSE);
-    const words = legacy ? command.slice(LEGACY_OPEN.length, -LEGACY_CLOSE.length) : command;
+    const legacy = withoutPowerShellLegacy(command);
+    const words = legacy ?? command;
     if (!POWERSHELL_WORDS.test(words)) return null;
     line = `dor __run-tool ${launch} -- ${words.replace(/^& /, '')}`;
-    if (legacy) line = `${LEGACY_OPEN}${line}${LEGACY_CLOSE}`;
+    if (legacy !== null) line = withPowerShellLegacy(line);
   }
   // Headers, matching, and persistence read the command back from the line.
   return parseToolLaunchLine(line)?.command === command ? line : null;
@@ -44,11 +39,11 @@ export function parseToolLaunchLine(line: string): { launch: string; command: st
     const command = posix[2].replace(/'([^']*)'|\\(.)/gs, (_, quoted?: string, escaped?: string) => quoted ?? escaped!);
     return quotePosixArg(command) === posix[2] ? { launch: posix[1], command } : null;
   }
-  const legacy = line.startsWith(LEGACY_OPEN) && line.endsWith(LEGACY_CLOSE);
-  const powershell = POWERSHELL_LINE.exec(legacy ? line.slice(LEGACY_OPEN.length, -LEGACY_CLOSE.length) : line);
+  const legacy = withoutPowerShellLegacy(line);
+  const powershell = POWERSHELL_LINE.exec(legacy ?? line);
   if (!powershell) return null;
   const words = powershell[2].startsWith("'") ? `& ${powershell[2]}` : powershell[2];
-  return { launch: powershell[1], command: legacy ? `${LEGACY_OPEN}${words}${LEGACY_CLOSE}` : words };
+  return { launch: powershell[1], command: legacy !== null ? withPowerShellLegacy(words) : words };
 }
 
 /** A reported command line as the user knows it: without a launch line's

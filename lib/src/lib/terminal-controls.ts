@@ -34,7 +34,9 @@ export const STRING_CONTROL_INTRODUCER_SCAN = new RegExp(
 // BEL ends an OSC but is payload inside DCS/SOS/PM/APC, so the two kinds scan
 // for different sets; CAN, SUB and every C1 control end either, and so does a
 // bare ESC — whose next byte decides between an ST terminator and a cancel.
-const OSC_END_SCAN = /[\x07\x18\x1a\x1b\x80-\x9f]/g;
+/** Every byte that can end an OSC, as the body of a regex character class. */
+export const OSC_END_CHARS = '\\x07\\x18\\x1a\\x1b\\x80-\\x9f';
+const OSC_END_SCAN = new RegExp(`[${OSC_END_CHARS}]`, 'g');
 const STRING_END_SCAN = /[\x18\x1a\x1b\x80-\x9f]/g;
 
 /** The kind a matched {@link STRING_CONTROL_INTRODUCER} opened. */

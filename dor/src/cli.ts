@@ -52,10 +52,11 @@ async function runTool(launch: string, [program, ...args]: string[], options: Cl
   const binary = resolveBinaryPath(program, env);
   if (!binary) return { stdout: '', stderr: `dor: ${program}: command not found\n`, exitCode: 127 };
   const ignore = () => {};
-  for (const signal of ['SIGINT', 'SIGBREAK'] as const) process.on(signal, ignore);
+  const consoleSignals = ['SIGINT', 'SIGBREAK'] as const;
+  for (const signal of consoleSignals) process.on(signal, ignore);
   try {
     return { stdout: '', stderr: '', exitCode: await runInTerminal(binary, args, env) };
   } finally {
-    for (const signal of ['SIGINT', 'SIGBREAK'] as const) process.off(signal, ignore);
+    for (const signal of consoleSignals) process.off(signal, ignore);
   }
 }

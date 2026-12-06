@@ -444,8 +444,7 @@ export class TauriAdapter implements PlatformAdapter {
 
   async mintToolLaunch(id: string): Promise<string | null> {
     // The Tauri command refuses a PTY this window does not own.
-    const request: ToolLaunchRequest = { op: "launch", id };
-    return launchOf(await rawInvoke("tool_control", { request }).catch(() => null));
+    return launchOf(await rawInvoke("tool_control", { request: { op: "launch", id } satisfies ToolLaunchRequest }).catch(() => null));
   }
 
   async saveTool(request: ToolSaveRequest): Promise<ToolSaveResult> {

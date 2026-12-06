@@ -101,14 +101,16 @@ export function createOwnerPtyStream(id: string, options: OwnerPtyStreamOptions)
   });
 }
 
-/** What a host's `pty:replay` of a Session adds: its shell's nonce once that
- *  has signed, and its last Tool run's `serve` and `state`. `exited` is its
- *  last generation's stream as its exit left it, which the fresh stream of a
- *  post-exit flush (`live`) must not hide. */
-export function replayExtras(live: OwnerPtyStream | undefined, exited: OwnerPtyStream | undefined): { shellNonce?: string; toolReports?: ToolEvent[] } {
-  const shellNonce = live?.signedNonce ?? exited?.signedNonce;
+/** What a host's `pty:replay` of a Session adds. */
+export interface ReplayExtras { shellNonce?: string; toolReports?: ToolEvent[] }
+
+/** A Session's replay extras: its shell's nonce once that has signed, and its
+ *  last Tool run's `serve` and `state`. `exited` is what its last generation's
+ *  exit left, which the fresh stream of a post-exit flush (`live`) must not hide. */
+export function replayExtras(live: OwnerPtyStream | undefined, exited?: ReplayExtras): ReplayExtras {
+  const shellNonce = live?.signedNonce ?? exited?.shellNonce;
   const liveReports = live?.toolKeys.reports() ?? [];
-  const toolReports = liveReports.length > 0 ? liveReports : exited?.toolKeys.reports() ?? [];
+  const toolReports = liveReports.length > 0 ? liveReports : exited?.toolReports ?? [];
   return { ...(shellNonce ? { shellNonce } : {}), ...(toolReports.length > 0 ? { toolReports } : {}) };
 }
 

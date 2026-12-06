@@ -394,7 +394,7 @@ export class VSCodeAdapter implements PlatformAdapter {
   }
 
   async mintToolLaunch(id: string): Promise<string | null> {
-    const request: ToolLaunchRequest = { op: 'launch', id };
+    const request = { op: 'launch', id } satisfies ToolLaunchRequest;
     return launchOf(await this.requestResponse('tool:control', 'tool:result', { request }, (msg) => msg.result, 5000));
   }
 

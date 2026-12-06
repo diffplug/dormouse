@@ -20,7 +20,7 @@ import { bakedRelay } from '../relay-origin';
 import { createManagedVoiceHost, fileManagedVoiceStore } from '../managed-voice-host';
 import type { ToolSaveEndpoint } from '../../lib/tool-save-endpoint';
 import type { DorControlResult } from 'dor/protocol';
-import { alertedPty, createOwnerPtyStream, replayExtras, toolKeyResult, type OwnerPtyStream } from '../owner-pty';
+import { alertedPty, createOwnerPtyStream, replayExtras, toolKeyResult, type OwnerPtyStream, type ReplayExtras } from '../owner-pty';
 import { issueHostToken, type ProgramResume } from '../program-resume';
 import { createPtyFlowControl, type PtyFlowControl } from '../pty-flow-host';
 import type {
@@ -189,10 +189,10 @@ export function createSidecarSurfaceBridge(
   const exits = new Map<string, number>();
   /** Each id's latest generation's shell nonce (`TerminalProtocolParser`). */
   const shellNonces = new Map<string, string>();
-  /** Each exited generation's parse, kept past its exit as `exits` is: its
-   *  replay and any post-exit flush still read signed, and its replay still
-   *  carries its last Tool run's reports. */
-  const exitedStreams = new Map<string, OwnerPtyStream>();
+  /** What each exited generation's exit left, kept as `exits` is: its replay
+   *  and any post-exit flush still read signed, and its replay still carries
+   *  its last Tool run's reports. */
+  const exitedReplays = new Map<string, ReplayExtras>();
 
   /** The parse site for one PTY (`createOwnerPtyStream`), its renderer's share
    *  sent to the webview. */
@@ -204,7 +204,7 @@ export function createSidecarSurfaceBridge(
       colorProvider: themeColorProvider,
       localHost: hostname(),
       shellNonce: shellNonces.get(id),
-      signed: exitedStreams.get(id)?.signedNonce !== undefined,
+      signed: exitedReplays.get(id)?.shellNonce !== undefined,
       onToolEvents: (events) => options.send('terminal:toolEvents', { id, events }),
       onSemanticEvents: (events) => options.send('terminal:semanticEvents', { id, events }),
       onClipboardOffer: (text) => options.send('terminal:clipboardOffer', { id, text }),
@@ -393,7 +393,7 @@ export function createSidecarSurfaceBridge(
       // Rides the replay `main.js` forwards next, so the webview reads it
       // signed and records the last run's Tool reports (`parseReplay`).
       if (event === 'replay') {
-        Object.assign(detail, replayExtras(streams.get(id)?.parsed, exitedStreams.get(id)));
+        Object.assign(detail, replayExtras(streams.get(id)?.parsed, exitedReplays.get(id)));
         return;
       }
       if (event !== 'exit') return;
@@ -405,7 +405,7 @@ export function createSidecarSurfaceBridge(
       exits.set(id, exitCode);
       const stream = streams.get(id);
       if (!stream) return;
-      exitedStreams.set(id, stream.parsed);
+      exitedReplays.set(id, replayExtras(stream.parsed));
       // Dropped before the fan-out, so a sink that unsubscribes from inside its
       // own `onExit` finds nothing left to take out. The parser goes with the
       // generation that filled it; a post-exit flush starts a fresh one.
@@ -426,7 +426,7 @@ export function createSidecarSurfaceBridge(
       // exited whatever the old one did.
       if (typeof id !== 'string') return;
       shellNonces.set(id, shellNonce);
-      exitedStreams.delete(id);
+      exitedReplays.delete(id);
       const stream = streams.get(id);
       const exitCode = exits.get(id) ?? 0;
       exits.delete(id);
@@ -449,7 +449,7 @@ export function createSidecarSurfaceBridge(
       streams.clear();
       exits.clear();
       shellNonces.clear();
-      exitedStreams.clear();
+      exitedReplays.clear();
     },
   };
 }

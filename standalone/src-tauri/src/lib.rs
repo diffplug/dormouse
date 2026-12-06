@@ -299,11 +299,6 @@ impl WindowState {
         guard(&self.routing).owned_by(label)
     }
 
-    /// A window spawned a PTY: it owns it until a transfer moves it.
-    ///
-    /// Clears any suppression left under this id. A spawn reusing an id whose
-    /// transfer never completed would otherwise start life silenced, with no
-    /// replay coming to lift it.
     /// Whether the PTY `request.id` names is window `label`'s: only its owner
     /// asks its Tool to save or mints a launch for it.
     fn owns_requested_pty(&self, request: &JsonValue, label: &str) -> bool {
@@ -311,6 +306,11 @@ impl WindowState {
         request.get("id").and_then(JsonValue::as_str).and_then(|id| routing.owners.get(id)).map(String::as_str) == Some(label)
     }
 
+    /// A window spawned a PTY: it owns it until a transfer moves it.
+    ///
+    /// Clears any suppression left under this id. A spawn reusing an id whose
+    /// transfer never completed would otherwise start life silenced, with no
+    /// replay coming to lift it.
     fn mint(&self, id: &str, label: &str) {
         let mut routing = guard(&self.routing);
         routing.owners.insert(id.to_string(), label.to_string());

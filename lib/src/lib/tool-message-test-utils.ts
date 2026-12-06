@@ -6,7 +6,7 @@ import { createToolMessageSplitter } from './tool-message-splitter';
  * (`createToolMessageSplitter`), for a test that needs what the owner reads
  * rather than the bytes; the encoders' own tests pin the bytes.
  */
-export function toolMessageBodies(output: string): string[] {
+function toolMessageBodies(output: string): string[] {
   return createToolMessageSplitter()(output).flatMap((part) => (typeof part === 'string' ? [] : [part.tool]));
 }
 

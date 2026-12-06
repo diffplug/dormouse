@@ -1,4 +1,4 @@
-import { findNextStringControl, findStringControlEnd, type StringControlKind } from './terminal-controls';
+import { findNextStringControl, findStringControlEnd, OSC_END_CHARS, type StringControlKind } from './terminal-controls';
 
 /** A Tool message: the body of one OSC 367 after `367;`, for the owner's
  *  `ToolRunKeys` to judge. */
@@ -12,9 +12,9 @@ export const TOOL_MESSAGE_HOLD_LIMIT = 16_384;
 
 /** An OSC's id as xterm.js reads it, zeros padding it, when it is 367: its
  *  separator or an end follows. */
-const TOOL_ID = /0*367(?=[;\x07\x18\x1a\x1b\x80-\x9f])/y;
-/** The start of an OSC's id that may yet be 367's. */
-const TOOL_ID_START = /^0*(?:3(?:6(?:7)?)?)?$/;
+const TOOL_ID = new RegExp(`0*367(?=[;${OSC_END_CHARS}])`, 'y');
+/** The rest of a read, from an OSC's id, that may yet begin 367's. */
+const TOOL_ID_START = /0*(?:3(?:6(?:7)?)?)?$/y;
 
 /**
  * Takes every OSC 367 out of a PTY's output where its owner first reads it,
@@ -31,15 +31,14 @@ export function createToolMessageSplitter(): (raw: string) => SplitPart[] {
   let held = '';
   /** Inside another string control, whose payload passes through unscanned. */
   let passing: StringControlKind | null = null;
-  /** Where in this read a passing string control was cancelled, if one was. */
-  let cancelledAt = -1;
   /** Inside an OSC 367 past the hold limit, dropped through its end. */
   let discarding = false;
 
   return (raw) => {
     const text = held + raw;
     held = '';
-    cancelledAt = -1;
+    /** Where in this read a passing string control was cancelled, if one was. */
+    let cancelledAt = -1;
     const parts: SplitPart[] = [];
     /** Where the output not yet in `parts` starts: the bytes a message or a
      *  discard drops are never between it and the scan. */
@@ -74,7 +73,8 @@ export function createToolMessageSplitter(): (raw: string) => SplitPart[] {
       const control = findNextStringControl(text, i);
       if (!control) return output(holdEsc());
       const { index: start, contentStart: content, kind } = control;
-      if (kind === 'osc' && text.length - start <= TOOL_MESSAGE_HOLD_LIMIT && TOOL_ID_START.test(text.slice(content))) {
+      TOOL_ID_START.lastIndex = content;
+      if (kind === 'osc' && text.length - start <= TOOL_MESSAGE_HOLD_LIMIT && TOOL_ID_START.test(text)) {
         withhold(start);
         held = text.slice(start);
         return parts;

@@ -260,8 +260,7 @@ export class BrowserSidecarAdapter implements PlatformAdapter {
   }
 
   async mintToolLaunch(id: string): Promise<string | null> {
-    const request: ToolLaunchRequest = { op: "launch", id };
-    return launchOf(await this.host.invoke("tool_control", { request }).catch(() => null));
+    return launchOf(await this.host.invoke("tool_control", { request: { op: "launch", id } satisfies ToolLaunchRequest }).catch(() => null));
   }
 
   async saveTool(request: ToolSaveRequest): Promise<ToolSaveResult> {

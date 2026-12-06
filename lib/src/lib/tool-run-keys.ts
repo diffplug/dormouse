@@ -77,7 +77,7 @@ export class ToolRunKeys {
       const type = event.event.type;
       if (type === 'commandStart') {
         // A start after a launch's own is a later run's.
-        this.#keep((launch) => !launch.started && (launch.started = true));
+        this.#keep((launch) => !launch.started, { started: true });
         this.#atPrompt = false;
         this.#reports = {};
         this.#saveEndpoint = null;
@@ -88,7 +88,7 @@ export class ToolRunKeys {
       } else if (type === 'promptStart' || type === 'promptEnd') {
         // A run is over at a prompt, and a line abandoned at its prompt never
         // starts; a redemption that overtook its own prompt's end outlives it.
-        this.#keep((launch) => !launch.started && !(type === 'promptStart' && launch.prompted) && (launch.prompted = true));
+        this.#keep((launch) => !launch.started && !(type === 'promptStart' && launch.prompted), { prompted: true });
         this.#atPrompt = true;
       }
     }
@@ -130,7 +130,7 @@ export class ToolRunKeys {
         break;
       }
     }
-    out = out.split(key).join('');
+    if (out.includes(key)) out = out.split(key).join('');
     for (let k = Math.min(out.length, key.length - 1); k >= HELD_KEY_START; k--) {
       if (out.endsWith(key.slice(0, k))) {
         this.#held = out.slice(-k);
@@ -138,13 +138,14 @@ export class ToolRunKeys {
         break;
       }
     }
-    this.#passed = (this.#passed + out).slice(1 - key.length);
+    this.#passed = (out.length < key.length ? this.#passed + out : out).slice(1 - key.length);
     return out;
   }
 
-  /** Keeps the live and the minted launches `keep` holds for. */
-  #keep(keep: (launch: Launch) => boolean): void {
+  /** Keeps the live and the minted launches `keep` holds for, and marks the kept with `mark`. */
+  #keep(keep: (launch: Launch) => boolean, mark?: Partial<Launch>): void {
     if (this.#live && !keep(this.#live)) this.#live = null;
     for (const [id, launch] of this.#launches) if (!keep(launch)) this.#launches.delete(id);
+    for (const launch of [this.#live, ...this.#launches.values()]) if (launch) Object.assign(launch, mark);
   }
 }

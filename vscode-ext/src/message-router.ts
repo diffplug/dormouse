@@ -2,7 +2,7 @@ import { hostname } from 'node:os';
 import * as vscode from 'vscode';
 import * as ptyManager from './pty-manager';
 import { createAlertHost, type AlertRealm } from '../../lib/src/host/alert-host';
-import { alertedPty, createOwnerPtyStream, replayExtras, toolKeyResult, type OwnerPtyStream } from '../../lib/src/host/owner-pty';
+import { alertedPty, createOwnerPtyStream, replayExtras, toolKeyResult, type OwnerPtyStream, type ReplayExtras } from '../../lib/src/host/owner-pty';
 import {
   parseTerminalColors,
   type TerminalColorProvider,
@@ -224,10 +224,10 @@ const alertedPtys = alertedPty(alertManager, ptyManager);
 const ownerPtyStreams = new Map<string, OwnerPtyStream>();
 /** Each generation's shell nonce (`TerminalProtocolParser`), issued at its spawn. */
 const shellNonces = new Map<string, string>();
-/** Each exited generation's parse, kept past its exit: its replay and any
- *  post-exit flush still read signed, and its replay still carries its last
- *  Tool run's reports. */
-const exitedPtyStreams = new Map<string, OwnerPtyStream>();
+/** What each exited generation's exit left: its replay and any post-exit
+ *  flush still read signed, and its replay still carries its last Tool run's
+ *  reports. */
+const exitedPtyReplays = new Map<string, ReplayExtras>();
 
 // The extension-host parser has no DOM, so webviews push their resolved terminal
 // theme colors (see VSCodeAdapter.pushThemeColors). Cached here and read lazily
@@ -284,7 +284,7 @@ ptyManager.addCallbacks({
     alertManager.onExit(id, exitCode);
     programResume.forget(id);
     const stream = ownerPtyStreams.get(id);
-    if (stream) exitedPtyStreams.set(id, stream);
+    if (stream) exitedPtyReplays.set(id, replayExtras(stream));
     ownerPtyStreams.delete(id);
     for (const listener of processedExitListeners) listener(id, exitCode);
   },
@@ -340,7 +340,7 @@ function getOwnerPtyStream(id: string): OwnerPtyStream {
       colorProvider: themeColorProvider,
       localHost: hostname(),
       shellNonce: shellNonces.get(id),
-      signed: exitedPtyStreams.get(id)?.signedNonce !== undefined,
+      signed: exitedPtyReplays.get(id)?.shellNonce !== undefined,
       onToolEvents: (events) => { for (const listener of toolEventsListeners) listener(id, events); },
       onSemanticEvents: (events) => { for (const listener of semanticEventsListeners) listener(id, events); },
       onClipboardOffer: (text) => { for (const listener of clipboardOfferListeners) listener(id, text); },
@@ -634,7 +634,7 @@ export function attachRouter(
         // with (docs/specs/terminal-state.md -> "Shell-integration injection").
         const shellNonce = issueHostToken();
         shellNonces.set(msg.id, shellNonce);
-        exitedPtyStreams.delete(msg.id);
+        exitedPtyReplays.delete(msg.id);
         ptyManager.spawn(msg.id, { ...spawnOptions, resumeToken: programResume.spawned(msg.id), shellNonce });
         break;
       }
@@ -664,7 +664,7 @@ export function attachRouter(
         programResume.forget(msg.id);
         ownerPtyStreams.delete(msg.id);
         shellNonces.delete(msg.id);
-        exitedPtyStreams.delete(msg.id);
+        exitedPtyReplays.delete(msg.id);
         ptyManager.kill(msg.id);
         break;
       case 'pty:getCwds':
@@ -739,12 +739,16 @@ export function attachRouter(
         });
         break;
       case 'tool:control':
-        // A launch id is the PTY owner's to mint, beside its run's key.
-        (msg.request?.op === 'launch'
-          ? Promise.resolve<ToolLaunchResult>(ownsPty(msg.request.id) && ptyManager.getPtyStatus(msg.request.id)?.alive
-            ? { status: 'launch', launch: getOwnerPtyStream(msg.request.id).toolKeys.mint() }
-            : { status: 'error', message: 'no live PTY of this window\'s' })
-          : toolControl(msg.request as ToolHostRequest)).then(
+        if (msg.request?.op === 'launch') {
+          // A launch id is the PTY owner's to mint, beside its run's key.
+          const { id } = msg.request;
+          const result: ToolLaunchResult = ownsPty(id) && ptyManager.getPtyStatus(id)?.alive
+            ? { status: 'launch', launch: getOwnerPtyStream(id).toolKeys.mint() }
+            : { status: 'error', message: 'no live PTY of this window\'s' };
+          post({ type: 'tool:result', requestId: msg.requestId, result } satisfies ExtensionMessage);
+          break;
+        }
+        toolControl(msg.request as ToolHostRequest).then(
           (result) => post({ type: 'tool:result', requestId: msg.requestId, result } satisfies ExtensionMessage),
           (err) => post({
             type: 'tool:result', requestId: msg.requestId,
@@ -894,7 +898,7 @@ export function attachRouter(
           // One per listed PTY, empty or not: the collector finishes on a
           // replay for each, and would otherwise wait out its timeout.
           // Read signed throughout when its shell has signed (`parseReplay`).
-          post({ type: 'pty:replay', id, data: ptyManager.getScrollback(id) ?? '', ...replayExtras(ownerPtyStreams.get(id), exitedPtyStreams.get(id)) } satisfies ExtensionMessage);
+          post({ type: 'pty:replay', id, data: ptyManager.getScrollback(id) ?? '', ...replayExtras(ownerPtyStreams.get(id), exitedPtyReplays.get(id)) } satisfies ExtensionMessage);
         }
         for (const [id] of reconnectable) {
           const alertState = alertManager.getState(id);
@@ -970,7 +974,7 @@ export function attachRouter(
         if (killOnDispose) {
           ownerPtyStreams.delete(id);
           shellNonces.delete(id);
-          exitedPtyStreams.delete(id);
+          exitedPtyReplays.delete(id);
         }
       }
       ownedPtyIds.clear();
