@@ -35,7 +35,7 @@ import {
   markSessionTouched,
   subscribeToTerminalPaneState,
 } from '../../lib/terminal-registry';
-import { stripTerminalControls } from '../../lib/terminal-controls';
+import { stripTerminalControls, UNFINISHED_ESCAPE_TAIL } from '../../lib/terminal-controls';
 import { registry } from '../../lib/terminal-store';
 import { cwdPathsEqual, surfaceRunsCommand, type TerminalPaneState } from '../../lib/terminal-state';
 import { isAllowedBinaryFor } from '../../lib/agent-browser-binary';
@@ -434,9 +434,14 @@ export function watchTerminalReady(
   const before = getTerminalPaneState(id).lastCommand?.id ?? null;
   const echo = command.replace(/\s+/g, '');
   let quiet: ReturnType<typeof setTimeout> | undefined;
+  // A CSI or ESC sequence cut at one read's end, held so its tail in the next
+  // read is not taken for visible text.
+  let held = '';
   const onData = (detail: PtyDataDetail) => {
     if (detail.id !== id || getTerminalPaneState(id).currentCommand === null) return;
-    const text = stripTerminalControls(detail.textData ?? detail.data).replace(/[\s\p{Cc}]+/gu, '');
+    const input = held + (detail.textData ?? detail.data);
+    held = UNFINISHED_ESCAPE_TAIL.exec(input)?.[0] ?? '';
+    const text = stripTerminalControls(input.slice(0, input.length - held.length)).replace(/[\s\p{Cc}]+/gu, '');
     if (text.replace(echo, '') === '') return;
     clearTimeout(quiet);
     quiet = setTimeout(() => { if (terminalFace()) onReady(); }, PREVIEW_OUTPUT_QUIET_MS);

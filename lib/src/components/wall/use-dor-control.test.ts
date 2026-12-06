@@ -49,6 +49,15 @@ describe('watchTerminalReady', () => {
     stop();
   });
 
+  it('is not ready on a control sequence split across output chunks', () => {
+    const { onReady, stop } = watch();
+    fake.sendOutput('slot', 'less /repo/b.md\r\n\x1b[?10');
+    fake.sendOutput('slot', '49h\x1b[?25l');
+    vi.advanceTimersByTime(PREVIEW_OUTPUT_QUIET_MS);
+    expect(onReady).not.toHaveBeenCalled();
+    stop();
+  });
+
   it('waits on a browser face, however quiet the terminal', () => {
     const { onReady, stop } = watch(false);
     fake.sendOutput('slot', 'Serving on :7007\r\n');

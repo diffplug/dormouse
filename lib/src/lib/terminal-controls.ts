@@ -73,6 +73,9 @@ export function removeStringControls(input: string): string {
   return output;
 }
 
+/** A CSI or ESC sequence cut off at the end of a read; the next read finishes it. */
+export const UNFINISHED_ESCAPE_TAIL = /(?:\x1b\[|\x9b)[0-?]*[ -/]*$|\x1b[ -/]*$/;
+
 /** Remove presentation controls safely from slices that may start or end
  * mid-sequence. */
 export function stripTerminalControls(input: string, options: StripTerminalControlsOptions = {}): string {
@@ -108,7 +111,7 @@ function stripPresentationControls(stringsRemoved: string, boundaries: boolean):
       // An unfinished CSI or ESC sequence has not moved the cursor yet. Drop
       // its tail without a synthetic boundary: it may become SGR or a charset
       // designator whose following text continues the same word on the next read.
-      .replace(/(?:\x1b\[|\x9b)[0-?]*[ -/]*$|\x1b[ -/]*$/, '')
+      .replace(UNFINISHED_ESCAPE_TAIL, '')
       // CSI.
       .replace(/(?:\x1b\[|\x9b)[0-?]*[ -/]*[@-~]/g, csi)
       // Charset designators (G0–G3): no cursor movement, no erase, so like SGR
