@@ -1205,8 +1205,6 @@ describe('AgentBrowserPanel tabs', () => {
   });
 
   it('drags no tab, as neither CLI can move one', async () => {
-    const capture = vi.fn();
-    Object.defineProperty(HTMLElement.prototype, 'setPointerCapture', { configurable: true, value: capture });
     const host = await renderWithTabs();
     expect(getAgentBrowserScreenController('ab-panel')?.tabs?.move).toBeUndefined();
     await act(async () => {
@@ -1214,8 +1212,6 @@ describe('AgentBrowserPanel tabs', () => {
         chipFor('t1').dispatchEvent(new PointerEvent(type, { bubbles: true, button: 0, clientX }));
       }
     });
-    expect(capture).not.toHaveBeenCalled();
-    expect(chipFor('t1').style.transform).toBe('');
     expect(tabRequests(host)).toEqual([]);
   });
 

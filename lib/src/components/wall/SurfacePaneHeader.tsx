@@ -60,7 +60,7 @@ export function SurfacePaneHeader({ id, title, parked }: PaneProps) {
   const actions = useContext(WallActionsContext);
   const context = useContext(TerminalContextContext);
   const isActiveHeader = mode === 'passthrough' && selectedId === id && windowFocused;
-  const flash = useSurfaceFlash(id);
+  const { flash, end: endFlash } = useSurfaceFlash(id);
 
   // Presence of a screen controller for this pane is exactly what marks it a
   // browser surface — both renderers register one, terminals never do, so the
@@ -308,7 +308,7 @@ export function SurfacePaneHeader({ id, title, parked }: PaneProps) {
         </button>
       )}
       {paneActions}
-      {flash !== null && <span key={flash} aria-hidden="true" data-surface-flash="" className={SURFACE_FLASH_CLASS} />}
+      {flash !== null && <span key={flash} aria-hidden="true" data-surface-flash="" className={SURFACE_FLASH_CLASS} onAnimationEnd={endFlash} />}
       {popoverOpen && <BrowserHeaderPopover anchorRef={overflowRef} onClose={closeMenu}>
         {renderBrowserControls('popover')}
         {!inlineMinimizeKill && <MinimizeKillButtons surfaceId={id} beforeAct={closeMenu} />}

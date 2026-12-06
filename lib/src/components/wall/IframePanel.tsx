@@ -25,10 +25,10 @@ import { IFRAME_ALLOW, IFRAME_SANDBOX } from '../../lib/iframe-policy';
 import { connectIframeTheme } from '../../lib/themes/iframe-theme';
 import { connectIframeLeaderGesture } from '../../lib/iframe-leader-gesture';
 import { withToolEditorConsent } from '../../lib/tool-editor';
-import { BROWSER_PROVIDER_GUI, offeredRenderModes } from './browser-automation';
+import { BROWSER_PROVIDER_GUI, hostBrowserProviders, offeredRenderModes, surfaceProvider } from './browser-automation';
 import { preferredBrowserProvider } from './BrowserProviderSwitch';
 import { BROWSER_PROVIDER_IDS, renderModeFor } from 'dor-lib-common/browser-providers';
-import { browserSurfaceUrl, hostPathDisplay, iframeRefusal } from './browser-url';
+import { browserSurfaceUrl, hostPathDisplay, iframeRefusal, sameUrl } from './browser-url';
 import { isRealBlur } from '../../lib/window-focus';
 import { isSeenObserved } from '../../lib/surface-sight';
 import { useSurfaceSight } from './use-surface-visibility';
@@ -99,20 +99,20 @@ function resolutionOf(url: string, result: IframeProxyResult): Resolution {
   return { kind: 'external', origin: originOf(url) || url, publicAddress: result.publicAddress === true, offer: result.offer };
 }
 
+/** The renderer an iframe page's new tab opens in: a pane webview where the
+ *  host has them, else an iframe, or, for a page the iframe would refuse, the
+ *  remembered provider's screencast where the host can launch one. */
+export function newTabRenderMode(url: string): RenderMode {
+  if (getPlatform().paneWebview) return 'webview';
+  const providers = iframeRefusal(url) !== null ? hostBrowserProviders() : [];
+  return providers.length ? renderModeFor(preferredBrowserProvider(providers), 'screencast') : 'iframe';
+}
+
 function originOf(url: string): string {
   try {
     return new URL(url).origin;
   } catch {
     return '';
-  }
-}
-
-function sameUrl(a: string, b: string): boolean {
-  if (a === b) return true;
-  try {
-    return new URL(a).href === new URL(b).href;
-  } catch {
-    return false;
   }
 }
 
@@ -575,9 +575,9 @@ export function IframePanel({ id, title, params, parked, onReady }: PaneProps & 
     requestAnimationFrame(() => onReadyRef.current?.());
   }, [onFrameLoad]);
 
-  // Where the Wall will open a new tab (`onOpenBrowserPane` decides the same way): a webview
-  // where the host has them, so only an iframe refuses.
-  const webviews = !!getPlatform().paneWebview;
+  // Where the Wall opens a new tab, which the prompt names.
+  const newTab = pendingOpenUrl ? newTabRenderMode(pendingOpenUrl) : 'iframe';
+  const newTabLabel = newTab === 'webview' ? WEBVIEW_REMEDY.label : newTab === 'iframe' ? null : BROWSER_PROVIDER_GUI[surfaceProvider(newTab)].label;
   const newTabRefusal = pendingOpenUrl ? iframeRefusal(pendingOpenUrl) : null;
   return (
     <div
@@ -650,9 +650,10 @@ export function IframePanel({ id, title, params, parked, onReady }: PaneProps & 
       {pendingOpenUrl && seen && (
         <NewTabPrompt
           url={pendingOpenUrl}
-          refusal={webviews || remedyProvider ? newTabRefusal : null}
-          remedyLabel={!webviews ? provider.label : newTabRefusal ? WEBVIEW_REMEDY.label : undefined}
-          webview={webviews}
+          label={newTabLabel}
+          hint={newTabLabel
+            ? newTabRefusal && `It is an https:// page, and ${newTabRefusal}.`
+            : `Pages that open many tabs work better in ${provider.label} — open the chip → Display.`}
           onOpen={() => {
             setPendingOpenUrl(null);
             actions.onOpenBrowserPane?.(id, pendingOpenUrl);
@@ -787,14 +788,11 @@ export function ExternalPreviewPrompt({ origin, publicAddress, offer, onAllow, o
   );
 }
 
-function NewTabPrompt({ url, refusal, remedyLabel, webview, onOpen, onCancel }: {
+function NewTabPrompt({ url, label, hint, onOpen, onCancel }: {
   url: string;
-  /** The host has pane webviews, so the page opens in one, maybe an open one. */
-  webview: boolean;
-  /** Why an iframe cannot show it, so it opens in `remedyLabel` instead. */
-  refusal: string | null;
-  /** Absent: no other renderer to recommend. */
-  remedyLabel?: string;
+  /** The renderer the page opens in, as `newTabRenderMode` decides; null for a new iframe pane. */
+  label: string | null;
+  hint: string | null;
   onOpen: () => void;
   onCancel: () => void;
 }) {
@@ -812,7 +810,7 @@ function NewTabPrompt({ url, refusal, remedyLabel, webview, onOpen, onCancel }: 
           onClick={(e) => { e.stopPropagation(); onOpen(); }}
           className={modalActionButton({ tone: 'primary' })}
         >
-          {webview ? `Open in ${WEBVIEW_REMEDY.label}` : refusal ? `Open in ${remedyLabel}` : 'Open in new pane'}
+          {label ? `Open in ${label}` : 'Open in new pane'}
         </button>
         <button
           type="button"
@@ -823,13 +821,7 @@ function NewTabPrompt({ url, refusal, remedyLabel, webview, onOpen, onCancel }: 
           Cancel
         </button>
       </div>
-      {remedyLabel && (
-        <div className="text-xs text-muted/80">
-          {refusal
-            ? `It is an https:// page, and ${refusal}.`
-            : `Pages that open many tabs work better in ${remedyLabel} — open the chip → Display.`}
-        </div>
-      )}
+      {hint && <div className="text-xs text-muted/80">{hint}</div>}
     </div>
   );
 }

@@ -5,17 +5,12 @@ import { commandError } from './errors.js';
 import { workspaceParam } from './shared.js';
 import type { ControlClient } from './types.js';
 
-// A bare `:port` (optionally trailed by a path/query/hash) — localhost sugar.
-const BARE_PORT = /^:\d{1,5}(?:[/?#].*)?$/;
-// A schemeless host:port (optional path): `localhost:5173`, `box.ts.net:3000`,
-// `192.168.1.5:8080`, `[::1]:5173`. The host is captured (group 1) so a
-// bare-integer host can be rejected in inferredHttpUrl. The absence of `//`
-// keeps this from matching an absolute URL (`http://…`), which flows through the
-// URL path with its scheme.
-const HOST_PORT = /^([A-Za-z0-9._-]+|\[[0-9A-Fa-f:]+\]):\d{1,5}(?:[/?#].*)?$/;
-// A schemeless host with no port (optional path): a dotted hostname
-// (`example.com`, `192.168.1.5`), `localhost`, or a bracketed IPv6 literal.
-const BARE_HOST = /^(localhost|[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+\.?|\[[0-9A-Fa-f:]+\])(?:[/?#].*)?$/i;
+// A schemeless target: a host, a port, or both, then an optional path. The host
+// is `localhost`, a hostname or IPv4 (`box.ts.net`, `192.168.1.5`), or a
+// bracketed IPv6 (`[::1]`); an empty one before a `:port` is localhost. The
+// absence of `//` keeps this from matching an absolute URL (`http://…`), which
+// flows through the URL path with its scheme.
+const SCHEMELESS = /^([A-Za-z0-9._-]*|\[[0-9A-Fa-f:]+\])(:\d{1,5})?(?:[/?#].*)?$/;
 
 /** A dor Surface handle used as a browser-open target: `surface:N`,
  *  `surface:self`, or `surface:focused`. Every form carries the `surface:`
@@ -25,43 +20,25 @@ export function isSurfaceOpenTarget(target: string): boolean {
 }
 
 /**
- * Infer an `http://` URL for a schemeless `:port` / `host:port` target — the
- * forms dor defaults to http (a bare `:port` is localhost). Returns a canonical
- * URL (`http://localhost:5173/`), or null when `target` is neither form.
+ * Infer a URL for a schemeless target: `http://` when it has a port (a dev or
+ * infra server) or a loopback host, else `https://`, as a browser's address bar
+ * does. A portless target counts only when `portless` and it looks like a host:
+ * `localhost`, dotted, or bracketed. Null otherwise, and for a host of digits and
+ * dots but no dotted quad (`800:600`, `1.2`), which `new URL` would pack into a
+ * bogus IPv4 — so `dor agent-browser open`'s shape-scan cannot rewrite a stray
+ * `n:n` flag value into a URL.
  */
-export function inferredHttpUrl(target: string): string | null {
-  let prefixed: string | null = null;
-  if (BARE_PORT.test(target)) {
-    prefixed = `http://localhost${target}`;
-  } else {
-    const hostPort = HOST_PORT.exec(target);
-    // A purely numeric "host" (e.g. `800`) is never a hostname — `new URL` packs
-    // it into a bogus IPv4 (`http://800:600` → `http://0.0.3.32:600/`). Reject it
-    // so `dor agent-browser open`'s shape-scan can't rewrite a stray `n:n`-shaped flag value
-    // into a URL. A real IPv4 (`192.168.1.5`) has dots and is kept.
-    if (hostPort && !/^\d+$/.test(hostPort[1])) prefixed = `http://${target}`;
-  }
-  if (prefixed === null) return null;
+export function inferredUrl(target: string, portless: boolean): string | null {
+  const [, host, port] = SCHEMELESS.exec(target) ?? [];
+  if (host === undefined || (!port && !(portless && /^localhost$|\.|^\[/i.test(host)))) return null;
+  if (/^[\d.]+$/.test(host) && !/^\d{1,3}(?:\.\d{1,3}){3}$/.test(host)) return null;
   try {
-    return new URL(prefixed).href;
-  } catch {
-    return null;
-  }
-}
-
-/**
- * Infer a URL for a schemeless host with no port: `https://`, as a browser's
- * address bar does, except `http://` for a loopback host, which rarely serves
- * TLS. Null when `target` is not that form, or its host is digits and dots
- * but no dotted quad (`1.2`, which `new URL` would pack into an IPv4).
- */
-export function inferredHostUrl(target: string): string | null {
-  const host = BARE_HOST.exec(target)?.[1];
-  if (!host || (/^[\d.]+$/.test(host) && !/^\d{1,3}(?:\.\d{1,3}){3}$/.test(host))) return null;
-  try {
-    const { hostname } = new URL(`https://${target}`);
-    const loopback = hostname === 'localhost' || hostname === '[::1]' || /^127\./.test(hostname);
-    return new URL(`${loopback ? 'http' : 'https'}://${target}`).href;
+    const url = new URL(`http://${host ? '' : 'localhost'}${target}`);
+    // `isLoopbackHostname` in lib/src/lib/ip-literal.ts, over the canonical forms `new URL` leaves.
+    const h = url.hostname;
+    const loopback = h === 'localhost' || h.endsWith('.localhost') || h === '[::1]' || /^127(?:\.\d+){3}$/.test(h);
+    if (!port && !loopback) url.protocol = 'https:';
+    return url.href;
   } catch {
     return null;
   }
@@ -72,17 +49,16 @@ export function inferredHostUrl(target: string): string | null {
  *  `host:port`. A URL with an explicit scheme is not special and is forwarded
  *  verbatim. */
 export function isSpecialOpenTarget(target: string): boolean {
-  return isSurfaceOpenTarget(target) || inferredHttpUrl(target) !== null;
+  return isSurfaceOpenTarget(target) || inferredUrl(target, false) !== null;
 }
 
 /**
  * Normalize a concrete (non-Surface) browser-open target to a URL: a schemeless
- * `:port` / `host:port` (inferred to http), a schemeless host
- * (`inferredHostUrl`), or an absolute http(s) URL. Throws `SyntaxError` for
+ * one (`inferredUrl`), or an absolute http(s) URL. Throws `SyntaxError` for
  * anything else — a non-http(s) scheme, or an input that is none of those.
  */
 export function normalizeConcreteOpenUrl(target: string): string {
-  const inferred = inferredHttpUrl(target) ?? inferredHostUrl(target);
+  const inferred = inferredUrl(target, true);
   if (inferred) return inferred;
 
   let url: { href: string; protocol: string };

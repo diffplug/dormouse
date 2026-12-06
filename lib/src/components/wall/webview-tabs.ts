@@ -231,13 +231,6 @@ export function acquireWebviewTabs(surfaceId: string, params: unknown): WebviewT
   return tabs;
 }
 
-/** Whether one of the Surface's tabs shows `url`'s page: its live tabs, else
- *  the tabs its params name. */
-export function webviewShows(surfaceId: string, params: unknown, url: string): boolean {
-  const pages = registry.get(surfaceId)?.snapshot().map((tab) => tab.url) ?? tabsFromParams(params).targets;
-  return pages.some((page) => samePage(page, url));
-}
-
 /** Select the Surface's tab showing `url`'s page, else open `url` in a new
  *  active tab, whether or not a panel shows the Surface; returns the params
  *  that name its tabs now. */

@@ -1274,6 +1274,7 @@ test('iframe and webview default a schemeless hostname to https, and a loopback 
     ['localhost', 'http://localhost/'],
     ['LOCALHOST/app', 'http://localhost/app'],
     ['127.0.0.1/x', 'http://127.0.0.1/x'],
+    ['app.localhost', 'http://app.localhost/'],
     ['[::1]', 'http://[::1]/'],
   ]) {
     for (const command of ['iframe', 'webview']) {
@@ -1283,8 +1284,8 @@ test('iframe and webview default a schemeless hostname to https, and a loopback 
       assert.equal(client.requests[0].request.url, url, `${command} ${target}`);
     }
   }
-  // No dot, or a dotted number that is no IPv4 address: not a hostname.
-  for (const target of ['example', '1.2']) {
+  // No dot, or a dotted number that is no IPv4 address, port or none: not a hostname.
+  for (const target of ['example', '1.2', '1.2:80']) {
     const client = fixtureClient();
     const result = await runCli(['webview', target], { client });
     assert.equal(result.exitCode, 1, target);

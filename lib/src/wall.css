@@ -144,7 +144,6 @@
   0%, 100% { opacity: 0; }
   50%      { opacity: 1; }
 }
-/* `SURFACE_FLASH_MS` in surface-flash.ts outlasts it. */
 .animate-surface-flash {
   animation: surface-flash 420ms ease-in-out 2 forwards;
 }

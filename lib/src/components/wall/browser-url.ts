@@ -39,19 +39,25 @@ export function tabDisplayTitle(tab: Pick<AgentBrowserTab, 'title' | 'url'>): st
   return hostPathDisplay(tab.url) || 'untitled';
 }
 
-/** Whether two URLs name the same page: equal once parsed, ignoring any
- *  `#fragment`. */
+/** A URL as parsed, its `#fragment` dropped unless `hash`; unparseable, as is. */
+function canonicalUrl(raw: string, hash: boolean): string {
+  try {
+    const url = new URL(raw);
+    if (!hash) url.hash = '';
+    return url.href;
+  } catch {
+    return raw;
+  }
+}
+
+/** Whether two URLs are equal once parsed. */
+export function sameUrl(a: string, b: string): boolean {
+  return canonicalUrl(a, true) === canonicalUrl(b, true);
+}
+
+/** Whether two URLs name the same page: equal once parsed, ignoring any `#fragment`. */
 export function samePage(a: string, b: string): boolean {
-  const page = (raw: string) => {
-    try {
-      const url = new URL(raw);
-      url.hash = '';
-      return url.href;
-    } catch {
-      return raw;
-    }
-  };
-  return page(a) === page(b);
+  return canonicalUrl(a, false) === canonicalUrl(b, false);
 }
 
 /** Path only (e.g. `/app`), used when a dev-server chip already shows the

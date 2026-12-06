@@ -29,9 +29,9 @@ const RemotePairingModalHost = lazy(() =>
   })),
 );
 import { getAgentBrowserScreenController } from './wall/agent-browser-screen';
-import { BROWSER_PROVIDER_GUI, hostBrowserProviders, hostSupportsBrowser, providerUnavailable } from './wall/browser-automation';
-import { preferredBrowserProvider } from './wall/BrowserProviderSwitch';
-import { parseRenderMode, renderModeFor, renderModeHasTabs, type BrowserAutomationProvider } from 'dor-lib-common/browser-providers';
+import { BROWSER_PROVIDER_GUI, hostSupportsBrowser, providerUnavailable } from './wall/browser-automation';
+import { newTabRenderMode } from './wall/IframePanel';
+import { parseRenderMode, renderModeHasTabs, type BrowserAutomationProvider } from 'dor-lib-common/browser-providers';
 import { isToolRender, readToolLaunch, toolOriginOf } from '../lib/platform/tool-types';
 import { acquireAgentBrowserSurfaceController, closeBrowserSurface, getAgentBrowserSurfaceController, requestBrowserRenderMode } from './wall/agent-browser-surface-controller';
 import { KILL_CONFIRM_MS, KILL_SHAKE_MS, KillConfirmOverlay, randomKillChar, type ConfirmKill } from './KillConfirm';
@@ -1727,7 +1727,7 @@ export function Wall({
   useToolReaper({ lath, doors, doorsRef, active, paused: toolsPaused });
 
   const previewSlot = usePreviewSlotPin(lath);
-  const { findSurfaceByParams, showInOpenSurface, handleDorControl } = useDorControl({
+  const { findSurfaceByParams, openBrowserPage, handleDorControl } = useDorControl({
     lath,
     nav,
     doorsRef,
@@ -2302,26 +2302,16 @@ export function Wall({
       }
     },
     onOpenBrowserPane: (id, url) => {
-      // A new-tab request from the iframe shim (docs/specs/dor-browser.md →
-      // "Iframe Shim"), with a click behind it or confirmed: where the host has pane
-      // webviews, the Workspace's webview Surface shows it as `dor webview`
-      // would, else a new one splits next to the source; elsewhere an iframe,
-      // or, for a page the iframe would refuse, the remembered provider's
-      // screencast.
+      // A new-tab request from the iframe shim, with a click behind it or
+      // confirmed: in a pane webview as its `dor webview`, else in a new pane
+      // beside the source.
       const reference = buildDorSurfaces().find((s) => s.id === id);
       if (!reference) return;
-      const webview = !!getPlatform().paneWebview;
-      if (webview && showInOpenSurface('webview', url, { focusNeutral: false })) return;
-      const providers = !webview && iframeRefusal(url) !== null ? hostBrowserProviders() : [];
-      createContentSurface({
-        minimized: false,
-        // A launch that fails takes its pane with it.
-        params: providers.length
-          ? { surfaceType: 'browser', renderMode: renderModeFor(preferredBrowserProvider(providers), 'screencast'), url, launchFallback: 'close' satisfies LaunchFallback }
-          : { surfaceType: 'browser', renderMode: webview ? 'webview' : 'iframe', url },
-        reference,
-        title: hostPathDisplay(url, true),
-      });
+      const renderMode = newTabRenderMode(url);
+      const plain = renderMode === 'webview' || renderMode === 'iframe';
+      // A launch that fails takes its pane with it.
+      openBrowserPage({ surfaceType: 'browser', renderMode, url, ...(plain ? {} : { launchFallback: 'close' }) },
+        { minimized: false, focus: true, fresh: renderMode !== 'webview', place: () => ({ ok: true, value: reference }) });
     },
     onBreakTool: (id: string) => {
       if (transferRefusal(id)) return;
@@ -2361,7 +2351,7 @@ export function Wall({
       void resolveToolApproval(id, choice);
     },
     onPinPreview: previewSlot.pin,
-  }), [previewSlot, showInOpenSurface, addSplitPanel, minimizePane, enterPassthrough, enterCommandMode, requestKill, selectPane, swapBrowserRenderer, buildDorSurfaces, createContentSurface, resolveToolApproval, lath, nav, transferRefusal, livePaneId, showShellSpawnNotice, refocusPassthroughTerminal]);
+  }), [previewSlot, openBrowserPage, addSplitPanel, minimizePane, enterPassthrough, enterCommandMode, requestKill, selectPane, swapBrowserRenderer, buildDorSurfaces, resolveToolApproval, lath, nav, transferRefusal, livePaneId, showShellSpawnNotice, refocusPassthroughTerminal]);
   const openContextPort = useCallback(async (id: string, entry: PortUrlEntry, mode: PortMode): Promise<void> => {
     const opening = terminalContextRef.current;
     // Success dismisses only the context that asked; a failed or cancelled

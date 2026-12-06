@@ -29,7 +29,7 @@ import type {
   ParseResult,
 } from './types.js';
 import { BROWSER_UNBOUND_EXIT, callerWorkingDirectory, errorMessage, fail, requireControlClient, workspaceParam, workspaceRefParser } from './shared.js';
-import { inferredHttpUrl, isSpecialOpenTarget, isSurfaceOpenTarget, resolveSurfaceOpenTarget } from './open-target.js';
+import { inferredUrl, isSpecialOpenTarget, isSurfaceOpenTarget, resolveSurfaceOpenTarget } from './open-target.js';
 import { callerWslDistro, linuxPathText, windowsPathArgs, type PathArgs } from './wsl-paths.js';
 
 const KEY_PATTERN = /^[A-Za-z0-9_-]+$/;
@@ -184,7 +184,7 @@ export async function resolveOpenTargetArgs(
     // A schemeless :port / host:port needs no host round trip. isSpecialOpenTarget
     // matched a non-surface target, so inference here always succeeds; leave argv
     // untouched rather than forward a non-URL if that ever changes.
-    const inferred = inferredHttpUrl(raw);
+    const inferred = inferredUrl(raw, false);
     if (inferred === null) return { ok: true, value: rest };
     url = inferred;
   }

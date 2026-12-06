@@ -679,8 +679,6 @@ describe('WebviewPanel', () => {
     });
 
     it('drags a tab to a new place, keeping the active tab and every view, and a click without a drag selects', async () => {
-      const capture = vi.fn();
-      Object.defineProperty(HTMLElement.prototype, 'setPointerCapture', { configurable: true, value: capture });
       // Each tab 100px wide, in strip order.
       vi.mocked(HTMLElement.prototype.getBoundingClientRect).mockImplementation(function (this: HTMLElement) {
         const x = this.dataset.tabId ? 100 * [...this.parentElement!.children].indexOf(this) : rect.x;
@@ -689,19 +687,19 @@ describe('WebviewPanel', () => {
       const chip = (label: string) => [...container.querySelectorAll<HTMLElement>('[data-tab-id]')].find((tab) => tab.textContent?.startsWith(label))!;
       const pointer = (target: Element, type: string, clientX: number) => act(async () => {
         target.dispatchEvent(new PointerEvent(type, { bubbles: true, button: 0, clientX }));
+        // A release's click follows in the same task, as a browser sends it.
+        if (type === 'pointerup') target.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX }));
       });
       await show({ params: tabbed });
       const opens = pane.of('open').length;
 
-      // Past a few pixels a press drags; dropped beyond c.test's centre, a.test lands last.
+      // Past a few pixels a press drags, passing one tab centre per move.
       await pointer(chip('a.test'), 'pointerdown', 50);
       await pointer(chip('a.test'), 'pointermove', 52);
-      expect(chip('a.test').style.transform).toBe('');
+      expect(strip()).toEqual(['a.test', 'b.test*', 'c.test']);
       await pointer(chip('a.test'), 'pointermove', 260);
-      expect(chip('a.test').style.transform).toBe('translateX(210px)');
+      await pointer(chip('a.test'), 'pointermove', 260);
       await pointer(chip('a.test'), 'pointerup', 260);
-      await pointer(chip('a.test'), 'click', 260);
-      expect(capture).toHaveBeenCalledOnce();
       expect(strip()).toEqual(['b.test*', 'c.test', 'a.test']);
       expect(paneWrite.updateParams).toHaveBeenLastCalledWith(ID, { url: B, tabs: [B, C, A], activeTab: 0, views: [2, 3, 1] });
       expect(pane.of('open')).toHaveLength(opens);
@@ -709,11 +707,11 @@ describe('WebviewPanel', () => {
 
       // The × drags nothing; a press that stays put is a click.
       await pointer(chip('c.test').querySelector('button')!, 'pointerdown', 150);
-      expect(capture).toHaveBeenCalledOnce();
+      await pointer(chip('c.test'), 'pointermove', 260);
+      expect(strip()).toEqual(['b.test*', 'c.test', 'a.test']);
       await pointer(chip('c.test'), 'pointerdown', 150);
       await pointer(chip('c.test'), 'pointermove', 151);
       await pointer(chip('c.test'), 'pointerup', 151);
-      await pointer(chip('c.test'), 'click', 151);
       expect(strip()).toEqual(['b.test', 'c.test*', 'a.test']);
     });
 

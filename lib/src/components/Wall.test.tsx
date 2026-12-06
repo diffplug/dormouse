@@ -2154,15 +2154,12 @@ describe('Wall on the Lath engine', () => {
     }
   });
 
-  /** An iframe page's new-tab request for `url`, from the proxy, confirmed
-   *  unless `confirm` is false. */
-  const openFromIframe = async (url: string, confirm = true) => {
-    await act(async () => {
-      window.dispatchEvent(new MessageEvent('message', { origin: 'http://127.0.0.1:61234', data: { __dormouse: 'open-window', url } }));
-    });
-    if (!confirm) return;
-    const button = Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find((b) => b.textContent === 'Open in webview')!;
-    await act(async () => { button.click(); });
+  /** An iframe page's new-tab request for `url`, from the proxy. */
+  const requestNewTab = (url: string) => act(async () => {
+    window.dispatchEvent(new MessageEvent('message', { origin: 'http://127.0.0.1:61234', data: { __dormouse: 'open-window', url } }));
+  });
+  const confirmNewTab = async () => {
+    await act(async () => { Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find((b) => b.textContent === 'Open in webview')!.click(); });
     await flush();
   };
 
@@ -2176,7 +2173,8 @@ describe('Wall on the Lath engine', () => {
       await flush();
       const source = (await dispatchIframe('http://localhost:5173/')).id;
       const before = leafIds();
-      await openFromIframe('https://accounts.example/login');
+      await requestNewTab('https://accounts.example/login');
+      await confirmNewTab();
 
       const [web] = leafIds().filter((id) => !before.includes(id));
       expect(leafIds()).toEqual([...before.slice(0, before.indexOf(source) + 1), web, ...before.slice(before.indexOf(source) + 1)]);
@@ -2186,10 +2184,9 @@ describe('Wall on the Lath engine', () => {
       // An http:// page the iframe could frame lands as a tab there too, with
       // no advice to use another renderer.
       const withWeb = leafIds();
-      await openFromIframe('http://127.0.0.1:61234/docs', false);
+      await requestNewTab('http://127.0.0.1:61234/docs');
       expect(container.textContent).not.toContain('work better in');
-      await act(async () => { Array.from(container.querySelectorAll<HTMLButtonElement>('button')).find((b) => b.textContent === 'Open in webview')!.click(); });
-      await flush();
+      await confirmNewTab();
       expect(leafIds()).toEqual(withWeb);
       expect(webviewTabUrls(web)).toEqual(['https://accounts.example/login', '*http://localhost:5173/docs']);
       expect(flashed(web)).toBe(true);
@@ -2211,7 +2208,8 @@ describe('Wall on the Lath engine', () => {
       await flush();
       await dispatchIframe('http://localhost:5173/');
 
-      await openFromIframe('https://b.example/');
+      await requestNewTab('https://b.example/');
+      await confirmNewTab();
       expect(container.querySelector(`[data-door-id="${web}"]`)).toBeNull();
       expect(webviewTabUrls(web)).toEqual(['https://a.example/', '*https://b.example/']);
       // Focused, as the user asked: the minimize left the Door selected.
