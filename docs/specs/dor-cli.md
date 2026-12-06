@@ -43,7 +43,7 @@ Source of truth: `scripts/stage-dor-cli.mjs`, `dor/bin/dor`, `dor/bin/dor.cmd`, 
 
 ### WSL interop
 
-**Must forward through `WSLENV` each variable the CLI reads that a Windows pane has, never an unset one**, keeping unrelated user entries. (rationale)
+**Must forward through `WSLENV` each variable the CLI reads that a Windows pane has, never an unset one but `DOR_TOOL_KEY`**, keeping unrelated user entries; a Tool's launch line sets that one in the distro for a built-in Tool's Windows runtime. (rationale)
 
 - **Must run the bundled Windows runtime from WSL**, translating only its executable path; script and pipe paths stay opaque. Requires WSL's Windows interop.
 - **Must translate the caller's `PWD` back to Windows for the CLI only**, never for other Windows programs, and forward its distro name.
@@ -356,7 +356,9 @@ Source of truth: `createDorControlServer` in `standalone/sidecar/dor-control-ser
 
 **The router answers `tool.list` (`dor tool --list` and its bare picker) and `tool.openHandlers` (the `dor open` picker) first**, like `app.*` ([Handle Model](#handle-model)).
 
-Source of truth: `toolCommand` in `dor/src/commands/tool.ts`; `openCommand` in `dor/src/commands/open.ts`; `handleToolControl` in `lib/src/components/wall/tool-control.ts`.
+The PTY owner answers `tool.redeem`, which `dor __tool-key` sends from a Tool's launch line, before any webview sees it (`docs/specs/dor-tool.md` → OSC 367).
+
+Source of truth: `toolCommand` in `dor/src/commands/tool.ts`; `openCommand` in `dor/src/commands/open.ts`; `handleToolControl` in `lib/src/components/wall/tool-control.ts`; `toolKeyResult` in `lib/src/host/owner-pty.ts`.
 
 ## Future
 

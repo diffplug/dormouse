@@ -178,6 +178,9 @@ const FOREIGN_TERMINAL_ENV = new RegExp(`^(?:${[
   // A launching terminal's Program Resume token: its reports would sign for
   // that terminal, never this pane. The host issues each spawn its own.
   'OSC7577_TOKEN',
+  // A launching Tool run's key: a Tool in the pane would sign for that run
+  // (dor-tools PROTOCOL.md -> The run's key). Its own launch line sets one.
+  'DOR_TOOL_KEY',
 ].join('|')})$`);
 const FOREIGN_TERMINAL_ENV_WIN32 = new RegExp(FOREIGN_TERMINAL_ENV.source, 'i');
 
@@ -300,7 +303,10 @@ const WSL_IDENTITY_ENV = ['TERM_PROGRAM', 'TERM_PROGRAM_VERSION', 'LC_TERMINAL',
 // dor/bin/dor adds its own return-only entries for these, so other Windows
 // programs started from WSL never see them.
 const WSL_LAUNCHER_ENV = ['ELECTRON_RUN_AS_NODE', 'PWD', 'WSL_DISTRO_NAME'];
-const WSL_MANAGED_NAMES = new Set([...WSL_CLI_ENV, ...WSL_IDENTITY_ENV, ...WSL_LAUNCHER_ENV]);
+// A Tool's launch line sets its run's key in the distro, after the spawn, for
+// the Windows `dor` a built-in Tool runs on; empty, it carries no key.
+const WSL_RUN_ENV = ['DOR_TOOL_KEY'];
+const WSL_MANAGED_NAMES = new Set([...WSL_CLI_ENV, ...WSL_IDENTITY_ENV, ...WSL_LAUNCHER_ENV, ...WSL_RUN_ENV]);
 
 // Replace conflicting flags inherited from a parent host, preserve user vars.
 // Windows env names ignore case, so an inherited `WslEnv` is the same variable.
@@ -312,7 +318,7 @@ function withWslCliEnv(env) {
   const inherited = key ? env[key].split(':').filter((entry) =>
     entry && !WSL_MANAGED_NAMES.has(entry.split('/')[0].toUpperCase())) : [];
   if (key) delete env[key];
-  env.WSLENV = [...inherited, ...[...WSL_CLI_ENV, ...WSL_IDENTITY_ENV].filter((name) => names.has(name))].join(':');
+  env.WSLENV = [...inherited, ...[...WSL_CLI_ENV, ...WSL_IDENTITY_ENV].filter((name) => names.has(name)), ...WSL_RUN_ENV].join(':');
 }
 
 // Directory holding the per-shell OSC 633 integration scripts. Shipped next to
@@ -1646,12 +1652,18 @@ function isProcessAlive(pid) {
 // after the call: on Windows a paused PTY must be read for input to arrive,
 // and the host's flow control decides when.
 //
+// `splitOutput()` makes one PTY generation's OSC 367 splitter, which takes the
+// Tool messages out of its output before the replay buffer or any `data`
+// event sees it; each arrives as a `tool` event, in order with the output
+// (docs/specs/dor-tool.md -> OSC 367). It is `createToolMessageSplitter` in
+// `lib/src/lib/tool-message-splitter.ts`, injected as `sliceSince` is.
+//
 // `canonicalDirectory(path)` validates a directory to open and canonicalizes
 // both sides of a `runsIn` compare, injected for the same reason:
 // `canonicalLocalDirectory` in `lib/src/host/local-directory.ts`, which
 // `main.js` takes from `git-info.cjs` and VS Code's `pty-host.js` bundles.
 // The default opens nothing.
-module.exports.create = function create(send, ptyModule, { platform = process.platform, replay = false, sliceSince = null, onAux = () => {}, canonicalDirectory = async () => null, resolveBinary = () => undefined, readLocale = platform === 'darwin' ? readAppleLocale : async () => null, scanPorts = createPortScanner((roots, count) => getOpenPortsForPids(roots, { budgetCount: count })), processAlive = isProcessAlive, onInputWritten = () => {} } = {}) {
+module.exports.create = function create(send, ptyModule, { platform = process.platform, replay = false, sliceSince = null, splitOutput = () => (data) => [data], onAux = () => {}, canonicalDirectory = async () => null, resolveBinary = () => undefined, readLocale = platform === 'darwin' ? readAppleLocale : async () => null, scanPorts = createPortScanner((roots, count) => getOpenPortsForPids(roots, { budgetCount: count })), processAlive = isProcessAlive, onInputWritten = () => {} } = {}) {
   if (!ptyModule || typeof ptyModule.spawn !== 'function') {
     throw new TypeError('create() requires a node-pty compatible module');
   }
@@ -1815,12 +1827,19 @@ module.exports.create = function create(send, ptyModule, { platform = process.pl
     sessions.set(id, session);
     ptyShells.set(id, config.shell);
 
-    p.onData((data) => {
+    const split = splitOutput();
+    p.onData((read) => {
       // A generation replaced under the id never speaks for it, as its exit
       // does not: its late output would interleave into the Session that
       // replaced it. Output after its own exit still flows (ConPTY flushes late).
       const current = ptys.get(id);
       if (current && current !== p) return;
+      for (const part of split(read)) {
+        if (typeof part === 'string') output(part, current);
+        else send('tool', { id, body: part.tool });
+      }
+    });
+    const output = (data, current) => {
       // Appended BEFORE the send, and synchronously. Two consumers depend on
       // that order: the replay a reconnecting webview reads, and a Workspace
       // transfer, whose host suppresses this id's output the instant it
@@ -1843,7 +1862,7 @@ module.exports.create = function create(send, ptyModule, { platform = process.pl
         }
       }
       send('data', { id, data });
-    });
+    };
 
     p.onExit(({ exitCode, signal }) => {
       unpausable.add(p);

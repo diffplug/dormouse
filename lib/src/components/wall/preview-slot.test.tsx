@@ -28,6 +28,7 @@ import { NAVIGATION_CANCELLED_ERROR } from 'dor/commands/types';
 import { activateTerminalLink } from '../../lib/terminal-link-activation';
 import { applyLiveToolEvents } from '../../lib/tool-events';
 import { openSequence } from '@dor-tools/api/osc';
+import { parseToolLaunchLine } from '../../lib/tool-launch-line';
 import { parseReplay } from '../../lib/platform/replay-parse';
 import type { LathNode } from '../../lib/lath/model';
 import { getToolAnnounce, recordToolAnnounce, resetToolAnnounces } from '../../lib/tool-announce-store';
@@ -1095,13 +1096,13 @@ describe('an OSC 367 open', () => {
   /** Bytes from `id`'s PTY, through the host's own parse. */
   const output = (id: string, ...chunks: string[]) => act(async () => { for (const chunk of chunks) fake.sendOutput(id, chunk); });
   const osc = (body: string) => `\x1b]${body}\x07`;
-  const openBytes = (path: string) => openSequence({ path, place: 'preview', trusted: true });
+  const openBytes = (path: string, key: string) => openSequence({ path, place: 'preview', trusted: true }, key);
 
-  it('refuses an open after a command start the host never launched, even one reporting the Tool\'s own command', async () => {
+  it('refuses an open without the run\'s key, even after a start reporting the Tool\'s own command', async () => {
     const toolControl = await mountFolder('cat notes.txt');
     await output('folder',
       osc('633;D;0') + osc('633;A') + osc('633;B') + osc(`633;E;${folder.command}`) + osc('633;C'),
-      openBytes('/repo/docs/a.md'));
+      openBytes('/repo/docs/a.md', 'A'.repeat(22)));
     await flush();
     expect(toolControl).not.toHaveBeenCalled();
     expect(container.querySelectorAll('[data-lath-leaf]')).toHaveLength(2);
@@ -1112,12 +1113,20 @@ describe('an OSC 367 open', () => {
     await mountWall([{ id: 'surface:slot', params: viewerParams('a.md') }]);
     shell('surface:a', null);
     shell('surface:slot', 'view /repo/a.md');
-    // The slot's shell reports through its PTY, as a real one does.
-    fake.setInputHandler('surface:slot', data => fake.sendOutput('surface:slot', data === '\x03'
-      ? `^C${osc('633;D;130')}${osc('633;A')}${osc('633;B')}`
-      : `\r\n${osc(`633;E;${data.slice(0, -1)}`)}${osc('633;C')}`));
+    // The slot's shell reports through its PTY, as a real one does, and its
+    // launch line redeems the run's key as `dor __tool-key` would.
+    vi.spyOn(terminalRegistry, 'getTerminalShellKind').mockReturnValue('posix');
+    let key = '';
+    fake.setInputHandler('surface:slot', data => {
+      const launched = parseToolLaunchLine(data.slice(0, -1));
+      if (launched) key = fake.redeemToolLaunch('surface:slot', launched.launch) ?? '';
+      fake.sendOutput('surface:slot', data === '\x03'
+        ? `^C${osc('633;D;130')}${osc('633;A')}${osc('633;B')}`
+        : `\r\n${osc(`633;E;${data.slice(0, -1).replace(/;/g, '\\x3b')}`)}${osc('633;C')}`);
+    });
     expect(await answer(await request({ file: 'b.md', preview: true }))).toMatchObject({ status: 'retargeted', surfaceId: 'surface:slot' });
-    await output('surface:slot', openBytes('/repo/c.md'));
+    expect(key).not.toBe('');
+    await output('surface:slot', openBytes('/repo/c.md', key));
     await waitUntil(() => toolControl.mock.calls.some(([call]) => call.target === '/repo/c.md'));
     startTool(newLeaf(), String((await paramsOf(newLeaf()))?.command));
   });

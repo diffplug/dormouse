@@ -47,7 +47,7 @@ import type { PersistedWindow } from "dormouse-lib/lib/session-types";
 import { claimRecoveryCommands, windowStateSlot } from "./window-recovery";
 import { coalesceCwds } from "dormouse-lib/lib/platform/coalesce-cwds";
 import { nativeClipboardWriter } from "./native-clipboard";
-import type { TerminalProtocolEvent } from "dormouse-lib/lib/terminal-protocol";
+import type { ToolEvent } from "dormouse-lib/lib/tool-events";
 import { getTerminalTheme, onTerminalThemeChange } from "dormouse-lib/lib/terminal-theme";
 import { parseReplay } from "dormouse-lib/lib/platform/replay-parse";
 import { PtyDataDispatch } from "dormouse-lib/lib/pty-flow";
@@ -174,7 +174,7 @@ export class BrowserSidecarAdapter implements PlatformAdapter {
 
   /** See TauriAdapter: `userInput` rides the write itself. */
   writePty(id: string, data: string, options?: WritePtyOptions): void {
-    this.host.send("pty_write", { id, data, userInput: options?.userInput, launch: options?.launch });
+    this.host.send("pty_write", { id, data, userInput: options?.userInput });
   }
 
   sendPtyInput(id: string, events: readonly PtyInputEvent[], signal?: AbortSignal): Promise<void> {
@@ -346,7 +346,7 @@ export class BrowserSidecarAdapter implements PlatformAdapter {
       // the two messages below (docs/specs/terminal-escapes.md).
       this.ptyData.deliver(data as PtyDataDetail);
     } else if (event === "terminal:toolEvents") {
-      const payload = data as { id: string; events: TerminalProtocolEvent[] };
+      const payload = data as { id: string; events: ToolEvent[] };
       applyLiveToolEvents(payload.id, payload.events);
     } else if (event === "terminal:semanticEvents") {
       const { id, events } = data as { id: string; events: TerminalSemanticEvent[] };
@@ -364,8 +364,8 @@ export class BrowserSidecarAdapter implements PlatformAdapter {
     } else if (event === "pty:marked") {
       for (const handler of this.markedHandlers) handler(data as PtyMarkedDetail);
     } else if (event === "pty:replay") {
-      const { id, data: text, requestId, shellNonce } = data as PtyReplayDetail & { shellNonce?: string };
-      const visibleData = parseReplay(id, text, shellNonce);
+      const { id, data: text, requestId, shellNonce, toolReports } = data as PtyReplayDetail & { shellNonce?: string; toolReports?: ToolEvent[] };
+      const visibleData = parseReplay(id, text, shellNonce, toolReports);
       for (const handler of this.replayHandlers) handler({ id, data: visibleData, requestId });
     } else if (event === BURROW_RESULT_EVENT) {
       this.burrowClient.onResult(data as BurrowResult);

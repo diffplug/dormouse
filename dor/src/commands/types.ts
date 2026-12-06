@@ -675,6 +675,8 @@ export interface ControlClient {
   toolSurface(request: ToolSurfaceRequest): Promise<ToolSurfaceResponse>;
   toolList(request: ToolListRequest): Promise<ToolListResponse>;
   openHandlers(request: OpenHandlersRequest): Promise<OpenHandlersResponse>;
+  /** The run's key for a launch id the host typed into this Session (`dor __tool-key`). */
+  redeemToolLaunch(launch: string): Promise<{ key: string }>;
   sendSurface(request: SendSurfaceRequest): Promise<SendSurfaceResponse>;
   readSurface(request: ReadSurfaceRequest): Promise<ReadSurfaceResponse>;
   awaitSurface(request: AwaitSurfaceRequest): Promise<AwaitSurfaceResponse>;
@@ -755,14 +757,14 @@ export interface CliHost {
   skillTopics: Readonly<Record<string, string>>;
 }
 
-/** `@dor-tools/suite/runtime`: each entry starts its viewer and answers its
- * announcement. The package exports that entry as types only, so a value
- * import fails dor's build; `loadBuiltinViewers` imports the staged
+/** `@dor-tools/suite/runtime`: each entry starts its viewer, which tells the
+ * host its page on the terminal. The package exports that entry as types only,
+ * so a value import fails dor's build; `loadBuiltinViewers` imports the staged
  * `builtin/runtime.js` beside `dor.js` instead. */
 export interface BuiltinViewers {
-  runFileViewer(file: string, formatOf: (path: string) => FileFormat | null): Promise<string>;
-  runFolderViewer(dir: string): Promise<string>;
-  runErrorViewer(target: string, message: string): Promise<string>;
+  runFileViewer(file: string, formatOf: (path: string) => FileFormat | null): Promise<void>;
+  runFolderViewer(dir: string): Promise<void>;
+  runErrorViewer(target: string, message: string): Promise<void>;
 }
 
 export interface CliOptions {

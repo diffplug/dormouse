@@ -1,7 +1,7 @@
 import { collectTerminalSemanticEvents, TerminalProtocolParser } from '../terminal-protocol';
 import { applyTerminalSemanticEvents } from '../terminal-state-store';
 import { themeColorProvider } from '../terminal-theme';
-import { recordToolEvents } from '../tool-events';
+import { forgetToolReports, recordToolEvents, type ToolEvent } from '../tool-events';
 import type { PlatformAdapter } from './types';
 
 /** How long a replay collection waits for the host's name before parsing
@@ -37,25 +37,21 @@ export function learnReplayLocalHost(
 /**
  * One `pty:replay`, parsed where it lands. Replay arrives as raw buffered
  * output, the one stream its host does not parse for the renderer, so a
- * one-shot parser rebuilds the renderer's Tool and semantic state from it and
- * strips what xterm.js must not see; the visible text is returned. Its reports
+ * one-shot parser rebuilds the renderer's semantic state from it and strips
+ * what xterm.js must not see; the visible text is returned. The Session's Tool
+ * state is the reports its owner held for the last run (`toolReports`); the
+ * output holds no OSC 367, which the owner took out before buffering it. Its reports
  * and responses are dropped: the host's own parse already fed its alerts and
  * answered (`docs/specs/terminal-escapes.md` → "Parsing location"). It still
  * takes the theme, because a *declined* colour query is not consumed and would
  * reach xterm.js instead, and answering is the owner's alone. `shellNonce`
  * comes with a replay whose shell had signed its boundaries, so the replay is
- * read signed throughout, its window's head included. Every replayed `serve`
- * is recorded with `dehydrate` false: replay bypasses the owner's
- * `ToolLaunchLatch`, so it cannot tell the launched run's declaration from
- * one printed outside it, and a run vouches itself safe to stop again only
- * from live output.
+ * read signed throughout, its window's head included.
  */
-export function parseReplay(id: string, data: string, shellNonce?: string): string {
+export function parseReplay(id: string, data: string, shellNonce?: string, toolReports: readonly ToolEvent[] = []): string {
   const parsed = new TerminalProtocolParser(themeColorProvider, localHost, shellNonce, true).process(data);
-  recordToolEvents(id, parsed.events.map((event) =>
-    event.kind === 'toolAnnounce' && event.announce.dehydrate
-      ? { ...event, announce: { ...event.announce, dehydrate: false } }
-      : event));
+  forgetToolReports(id);
+  recordToolEvents(id, toolReports);
   applyTerminalSemanticEvents(id, collectTerminalSemanticEvents(parsed.events));
   return parsed.visibleData;
 }

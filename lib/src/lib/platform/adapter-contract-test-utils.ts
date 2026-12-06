@@ -125,6 +125,7 @@ const MEMBERS = {
   // Standalone once `pane_webview_supported` says so; the fake when a test installs one.
   paneWebview: ['f-t--', 'tauri-adapter.test.ts "pane webview"; WebviewPanel.test.tsx'],
   toolControl: ['-VTH-', FAIL('toolControl')],
+  mintToolLaunch: ['F----', FAIL('mintToolLaunch')],
   reapsTools: ['-VTH-', 'unpinned'],
   saveTool: ['-VTH-', FAIL('saveTool')],
   gitInfo: ['--TH-', FAIL('gitInfo')],
@@ -184,6 +185,8 @@ const FAILURES = {
   createIframeProxyUrl: { call: (a) => a.createIframeProxyUrl!('http://127.0.0.1:5173/'), expect: { value: { ok: false, reason: 'unreachable', detail: expect.any(String) } } },
   gitInfo: { call: (a) => a.gitInfo!(['/repo']), expect: { rejected: 'error' } },
   saveTool: { call: (a) => a.saveTool!({ id: 'p', port: 5173, path: '/save' }), expect: { value: { saved: false, error: expect.any(String) } } },
+  // A failed mint types the bare command (`typeLaunchedCommand`).
+  mintToolLaunch: { call: (a) => a.mintToolLaunch!('p'), expect: { value: null } },
   writeClipboardText: { call: (a) => a.writeClipboardText!('copied'), expect: { rejected: 'error' } },
   readClipboardText: { call: (a) => a.readClipboardText!(), expect: { value: null } },
   readClipboardFilePaths: { call: (a) => a.readClipboardFilePaths(), expect: { value: null } },

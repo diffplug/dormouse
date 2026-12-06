@@ -9,15 +9,13 @@ import { fileURLToPath } from 'node:url';
 
 const source = readFileSync(fileURLToPath(new URL('./dev-agent-browser.mjs', import.meta.url)), 'utf-8');
 
-test('the harness writes an OSC 367 serve naming its vite port', () => {
-  // ESC ] 367 ; serve ; <json> ESC \ — matched as source text, since the write
-  // happens only when the harness boots a real vite.
-  const emitted = source.match(
-    /process\.stdout\.write\(\s*`\\u001b\]367;serve;\$\{JSON\.stringify\((.*?)\)\}\\u001b\\\\`,?\s*\)/s,
-  );
-  assert.ok(emitted, 'expected a `process.stdout.write` of an OSC 367 serve payload');
+test('the harness tells its host an OSC 367 serve naming its vite port', () => {
+  // Matched as source text, since the write happens only when the harness
+  // boots a real vite; `tellDorHost`'s own test pins the bytes.
+  const emitted = source.match(/tellDorHost\('serve', (\{.*?\})\);/s);
+  assert.ok(emitted, 'expected a `tellDorHost` of an OSC 367 serve payload');
 
-  const payload = JSON.parse(JSON.stringify(eval(`(${emitted[1].replace('vitePort', '1420')})`)));
+  const payload = eval(`(${emitted[1].replace('vitePort', '1420')})`);
   assert.equal(payload.port, 1420, 'must announce the vite port it chose');
   assert.equal(payload.v, 1, 'must carry the contract version');
   assert.match(source, /const vitePort = Number\(new URL\(viteOrigin\).port\)/);

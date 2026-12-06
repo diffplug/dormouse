@@ -121,6 +121,18 @@ test('resolveSpawnConfig passes only the host-issued OSC7577_TOKEN', () => {
   assert.equal(resolveSpawnConfig({ surfaceId: 'pane-1', env: { OSC7577_TOKEN: token } }, runtime({})).env.OSC7577_TOKEN, undefined);
 });
 
+test('resolveSpawnConfig passes no Tool key into a pane', () => {
+  const runtime = (env, platform = 'linux') => ({
+    platform,
+    env: { PATH: '/usr/bin', ...env },
+    osModule: { homedir: () => '/home/tester', tmpdir: () => '/tmp/fallback' },
+  });
+  // A launching Tool run's key would let a Tool in the pane sign for that run.
+  assert.equal(resolveSpawnConfig({ surfaceId: 'pane-1' }, runtime({ DOR_TOOL_KEY: 'k' })).env.DOR_TOOL_KEY, undefined);
+  assert.equal(resolveSpawnConfig({ surfaceId: 'pane-1' }, runtime({ dor_tool_key: 'k' }, 'win32')).env.dor_tool_key, undefined);
+  assert.equal(resolveSpawnConfig({ surfaceId: 'pane-1', env: { DOR_TOOL_KEY: 'k' } }, runtime({})).env.DOR_TOOL_KEY, undefined);
+});
+
 test('resolveSpawnConfig keeps the sidecar storage roots out of the pane', () => {
   const config = resolveSpawnConfig(
     { surfaceId: 'pane-1' },
@@ -195,7 +207,7 @@ test('Windows panes carry dor context through WSL and back without translating p
     assert.deepEqual(entries, ['USER_FILES/lp', 'USER_FLAG/u',
       'DORMOUSE_NODE', 'DORMOUSE_CLI_JS', 'DORMOUSE_SURFACE_ID', 'DORMOUSE_HOST', 'DORMOUSE_CONTROL_SOCKET', 'DORMOUSE_CONTROL_TOKEN',
       // The terminal identity every pane carries, which the distro's programs read too.
-      'TERM_PROGRAM', 'TERM_PROGRAM_VERSION', 'LC_TERMINAL', 'LC_TERMINAL_VERSION', 'COLORTERM']);
+      'TERM_PROGRAM', 'TERM_PROGRAM_VERSION', 'LC_TERMINAL', 'LC_TERMINAL_VERSION', 'COLORTERM', 'DOR_TOOL_KEY']);
     for (const key of ['DORMOUSE_NODE', 'DORMOUSE_CLI_JS', 'DORMOUSE_CONTROL_SOCKET', 'DORMOUSE_CONTROL_TOKEN']) {
       assert.equal(config.env[key], env[key]);
     }
@@ -209,16 +221,18 @@ test('Windows panes carry dor context through WSL and back without translating p
 test('WSLENV merges an inherited entry of any casing and leaves the launcher entries to dor/bin/dor', () => {
   const config = resolveSpawnConfig({}, {
     platform: 'win32',
-    env: { WslEnv: 'USER_FLAG/u:PWD/pw:ELECTRON_RUN_AS_NODE/w:TERM_PROGRAM/u' },
+    env: { WslEnv: 'USER_FLAG/u:PWD/pw:ELECTRON_RUN_AS_NODE/w:TERM_PROGRAM/u:DOR_TOOL_KEY/u' },
   });
   assert.equal(config.env.WslEnv, undefined);
-  assert.deepEqual(config.env.WSLENV.split(':'), ['USER_FLAG/u', 'DORMOUSE_SURFACE_ID', 'TERM_PROGRAM', 'TERM_PROGRAM_VERSION', 'LC_TERMINAL', 'LC_TERMINAL_VERSION', 'COLORTERM']);
+  assert.deepEqual(config.env.WSLENV.split(':'), ['USER_FLAG/u', 'DORMOUSE_SURFACE_ID', 'TERM_PROGRAM', 'TERM_PROGRAM_VERSION', 'LC_TERMINAL', 'LC_TERMINAL_VERSION', 'COLORTERM', 'DOR_TOOL_KEY']);
 });
 
-test('WSLENV lists no name the pane lacks, which WSL would set empty in the distro', () => {
+test('WSLENV lists no name the pane lacks, which WSL would set empty in the distro, but the run key', () => {
   const spawn = (options, env) => resolveSpawnConfig(options, { platform: 'win32', env }).env;
   const plain = spawn({ shell: 'C:\\Windows\\System32\\wsl.exe', surfaceId: 'surface:1' }, {});
-  for (const name of plain.WSLENV.split(':')) assert.ok(Object.hasOwn(plain, name), `${name} is listed but unset`);
+  // A launch line sets the key in the distro; a Windows `dor` Tool reads it back.
+  assert.equal(plain.WSLENV.split(':').at(-1), 'DOR_TOOL_KEY');
+  for (const name of plain.WSLENV.split(':').slice(0, -1)) assert.ok(Object.hasOwn(plain, name), `${name} is listed but unset`);
   // A CLI variable this pane has no value for does not cross.
   assert.ok(!plain.WSLENV.split(':').includes('DORMOUSE_HOST_WORKSPACE'));
   const hosted = spawn({ surfaceId: 'surface:2' }, { DORMOUSE_HOST_WORKSPACE: 'w' });
@@ -2407,6 +2421,24 @@ test('receivedChars counts everything ever received, past a replay-buffer trim',
   assert.equal(mgr.outputSince('unknown-pane', 0), '');
   assert.equal(mgr.receivedChars('unknown-pane'), 0);
   assert.equal(reads.length, seen);
+});
+
+test('each generation\'s splitter takes Tool messages out before the replay buffer or any data event', () => {
+  const events = [];
+  let output;
+  let made = 0;
+  // A stand-in for `createToolMessageSplitter`: a message is `<…>`, whole in one read.
+  const splitOutput = () => { made += 1; return (read) => read.split(/(<[^>]*>)/).filter(Boolean).map((part) => part.startsWith('<') ? { tool: part.slice(1, -1) } : part); };
+  const mgr = create((event, data) => events.push({ event, data }), {
+    spawn() { return { pid: 1, onData(fn) { output = fn; }, onExit() {}, resize() {}, write() {}, kill() {} }; },
+  }, { replay: true, splitOutput });
+  mgr.spawn('pane-1');
+  output('a<m1>b<m2>');
+  mgr.list(['pane-1']);
+  assert.deepEqual(events.filter(({ event }) => event !== 'list').map(({ event, data }) => [event, data.data ?? data.body]), [
+    ['data', 'a'], ['tool', 'm1'], ['data', 'b'], ['tool', 'm2'], ['replay', 'ab'],
+  ]);
+  assert.equal(made, 1);
 });
 
 test('a replay-buffer trim never leaves the buffer starting inside a surrogate pair', () => {

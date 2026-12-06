@@ -2,13 +2,13 @@ import { hostname } from 'node:os';
 import * as vscode from 'vscode';
 import * as ptyManager from './pty-manager';
 import { createAlertHost, type AlertRealm } from '../../lib/src/host/alert-host';
-import { alertedPty, createOwnerPtyStream, type OwnerPtyStream } from '../../lib/src/host/owner-pty';
+import { alertedPty, createOwnerPtyStream, toolKeyResult, type OwnerPtyStream } from '../../lib/src/host/owner-pty';
 import {
   parseTerminalColors,
   type TerminalColorProvider,
   type TerminalColors,
-  type TerminalProtocolEvent,
 } from '../../lib/src/lib/terminal-protocol';
+import type { ToolEvent } from '../../lib/src/lib/tool-events';
 import type { ProcessedPtyChunk } from '../../lib/src/lib/processed-pty-stream';
 import { normalizeExternalUri } from '../../lib/src/lib/external-links';
 import { VSCODE_WORKBENCH_COMMANDS } from '../../lib/src/lib/vscode-keybindings';
@@ -24,7 +24,7 @@ import { toolControl } from './tool-host';
 import { requestToolSave } from '../../lib/src/host/tool-save';
 import { issueHostToken } from '../../lib/src/host/program-resume';
 import { reserveSurfaceIds } from './surface-ids';
-import { maxSurfaceIdNumber } from 'dor/protocol';
+import { maxSurfaceIdNumber, TOOL_CONTROL_METHODS } from 'dor/protocol';
 import type { ToolHostRequest } from '../../lib/src/lib/platform/types';
 import { askBudgetMs, silentAnswers, type AskAnswers } from '../../lib/src/host/remote/service-protocol';
 import { configurePeerLink, remoteNotifyPeerChange } from './peer-link';
@@ -243,7 +243,7 @@ type ProcessedExitListener = (id: string, exitCode: number) => void;
 const processedExitListeners = new Set<ProcessedExitListener>();
 type SemanticEventsListener = (id: string, events: TerminalSemanticEvent[]) => void;
 const semanticEventsListeners = new Set<SemanticEventsListener>();
-const toolEventsListeners = new Set<(id: string, events: TerminalProtocolEvent[]) => void>();
+const toolEventsListeners = new Set<(id: string, events: ToolEvent[]) => void>();
 const clipboardOfferListeners = new Set<(id: string, text: string) => void>();
 const clientInputListeners = new Set<(id: string) => void>();
 
@@ -272,6 +272,9 @@ ptyManager.addCallbacks({
   onData(id: string, data: string) {
     getOwnerPtyStream(id).write(data);
   },
+  onToolMessage(id: string, body: string) {
+    getOwnerPtyStream(id).toolKeys.message(body);
+  },
   onExit(id: string, exitCode: number) {
     log.info(`[alert-feed] ${id}: PTY exited`);
     alertManager.onExit(id, exitCode);
@@ -284,6 +287,13 @@ ptyManager.addCallbacks({
 });
 
 ptyManager.onDorControlRequest((request) => {
+  // `dor __tool-key` is answered here, by the PTY's owner, never a webview
+  // (docs/specs/dor-tool.md -> OSC 367).
+  if (request.method === TOOL_CONTROL_METHODS.redeem) {
+    const stream = request.surfaceId === undefined ? undefined : ownerPtyStreams.get(request.surfaceId);
+    ptyManager.respondDorControl({ requestId: request.requestId, ...toolKeyResult(stream, request.params) });
+    return;
+  }
   // Refused here rather than in the webview: only the extension host knows
   // this window holds several Dormouse webviews, each its own Workspace
   // (`dor-workspace-guard.ts`).
@@ -538,7 +548,7 @@ export function attachRouter(
       post({ type: 'pty:data', id, data: visibleData, textData } satisfies ExtensionMessage);
       ptyManager.sentOutput(id, visibleData.length);
     });
-    const onToolEvents = (id: string, events: TerminalProtocolEvent[]) => {
+    const onToolEvents = (id: string, events: ToolEvent[]) => {
       if (ownedPtyIds.has(id)) post({ type: 'terminal:toolEvents', id, events } satisfies ExtensionMessage);
     };
     toolEventsListeners.add(onToolEvents);
@@ -634,8 +644,6 @@ export function attachRouter(
         );
         break;
       case 'pty:input':
-        // Armed before the bytes reach the shell that will report the run.
-        if (msg.launch === true) getOwnerPtyStream(msg.id).armLaunch(msg.data);
         alertedPtys.write(msg.id, msg.data, { userInput: msg.userInput === true });
         break;
       case 'pty:resize':
@@ -727,7 +735,10 @@ export function attachRouter(
         });
         break;
       case 'tool:control':
-        toolControl(msg.request as ToolHostRequest).then(
+        // A launch id is the PTY owner's to mint, beside its run's key.
+        (msg.request?.op === 'launch' && ownsPty(msg.request.id)
+          ? Promise.resolve({ status: 'launch' as const, launch: getOwnerPtyStream(msg.request.id).toolKeys.mint() })
+          : toolControl(msg.request as ToolHostRequest)).then(
           (result) => post({ type: 'tool:result', requestId: msg.requestId, result } satisfies ExtensionMessage),
           (err) => post({
             type: 'tool:result', requestId: msg.requestId,
@@ -738,7 +749,7 @@ export function attachRouter(
       case 'tool:save':
         // `requestToolSave` never rejects.
         requestToolSave(msg.request, {
-          getSaveEndpoint: id => ownsPty(id) ? ownerPtyStreams.get(id)?.getSaveEndpoint() ?? null : null,
+          getSaveEndpoint: id => ownsPty(id) ? ownerPtyStreams.get(id)?.toolKeys.saveEndpoint ?? null : null,
           openPortsMany: ptyManager.getOpenPortsMany,
         })
           .then((result) => post({ type: 'tool:saved', requestId: msg.requestId, result } satisfies ExtensionMessage));
@@ -878,7 +889,8 @@ export function attachRouter(
           // replay for each, and would otherwise wait out its timeout.
           // Read signed throughout when its shell has signed (`parseReplay`).
           const shellNonce = ownerPtyStreams.get(id)?.signedNonce ?? exitedSignedNonces.get(id);
-          post({ type: 'pty:replay', id, data: ptyManager.getScrollback(id) ?? '', ...(shellNonce ? { shellNonce } : {}) } satisfies ExtensionMessage);
+          const toolReports = ownerPtyStreams.get(id)?.toolKeys.reports() ?? [];
+          post({ type: 'pty:replay', id, data: ptyManager.getScrollback(id) ?? '', ...(shellNonce ? { shellNonce } : {}), ...(toolReports.length > 0 ? { toolReports } : {}) } satisfies ExtensionMessage);
         }
         for (const [id] of reconnectable) {
           const alertState = alertManager.getState(id);

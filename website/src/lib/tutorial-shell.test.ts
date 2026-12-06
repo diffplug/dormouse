@@ -29,6 +29,23 @@ function createHarness() {
 }
 
 describe("TutorialShell program dispatch", () => {
+  it("runs a Tool's launch line as its bare command, under the key its launch redeems after the start", () => {
+    const output: string[] = [];
+    const program: InteractiveProgram = { start: vi.fn(), handleInput: vi.fn(), dispose: vi.fn() };
+    const startProgram = vi.fn<StartProgram>(() => program);
+    const redeemToolLaunch = vi.fn(() => {
+      // As a real shell runs `dor __tool-key`: once the run has started.
+      expect(output.join("")).toContain("\x1b]633;C\x07");
+      return "Kx7_-Kx7_-Kx7_-Kx7_-Kx";
+    });
+    const shell = new TutorialShell((data) => output.push(data), startProgram, { redeemToolLaunch });
+    const launch = "0123456789abcdef0123456789abcdef";
+    shell.handleInput(`export DOR_TOOL_KEY="$(dor __tool-key ${launch})"; dor __view-file README.md\r`);
+    expect(redeemToolLaunch).toHaveBeenCalledWith(launch);
+    expect(startProgram).toHaveBeenCalledWith("dor", ["__view-file", "README.md"], expect.any(Function), "Kx7_-Kx7_-Kx7_-Kx7_-Kx");
+    expect(output.join("")).toContain("\x1b]633;E;dor __view-file README.md\x07");
+  });
+
   it("launches the program named by the first token and delegates input", () => {
     const { output, program, shell, startProgram, exitProgram } = createHarness();
 
@@ -39,6 +56,7 @@ describe("TutorialShell program dispatch", () => {
       "ascii-splash",
       ["--no-mouse"],
       expect.any(Function),
+      undefined,
     );
     expect(program.start).toHaveBeenCalledTimes(1);
     expect(program.handleInput).toHaveBeenCalledWith("q");
@@ -59,6 +77,7 @@ describe("TutorialShell program dispatch", () => {
       "ascii-splash",
       ["--no-mouse"],
       expect.any(Function),
+      undefined,
     );
     expect(program.handleInput).toHaveBeenCalledWith("q");
   });
@@ -81,6 +100,7 @@ describe("TutorialShell program dispatch", () => {
       "ascii-splash",
       [],
       expect.any(Function),
+      undefined,
     );
     expect(program.start).toHaveBeenCalledTimes(1);
   });

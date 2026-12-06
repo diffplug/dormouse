@@ -1,4 +1,5 @@
 import { getToolDirty, resetToolDirty } from '../tool-dirty-store';
+import { stateSequence } from '@dor-tools/api/osc';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { FakePtyAdapter, type FakeScenario } from './fake-adapter';
 import { ITERM2_DEVICE_ATTRIBUTES_RESPONSE } from '../terminal-protocol';
@@ -38,12 +39,20 @@ describe('FakePtyAdapter', () => {
 
   // --- Core ---
 
-  it('records ordered dirty reports from ordinary PTYs without inferring clean on exit', () => {
+  it('takes OSC 367 out of the output, hearing it only under the run\'s live key, without inferring clean on exit', async () => {
     const { adapter } = createAdapter();
     adapter.spawnPty('dirty-fake');
-    adapter.writePty('dirty-fake', '\x1b]633;C\x07\x1b]367;state;{"v":1,"dirty":false}\x07');
+    const launch = (await adapter.mintToolLaunch('dirty-fake'))!;
+    adapter.writePty('dirty-fake', '\x1b]633;C\x07');
+    const key = adapter.redeemToolLaunch('dirty-fake', launch)!;
+    adapter.writePty('dirty-fake', stateSequence({ dirty: true }, 'A'.repeat(22)));
+    expect(getToolDirty('dirty-fake')).toBeNull();
+    adapter.writePty('dirty-fake', stateSequence({ dirty: false }, key));
     expect(getToolDirty('dirty-fake')).toBe(false);
-    adapter.writePty('dirty-fake', '\x1b]367;state;{"v":1,"dirty":true}\x07\x1b]633;D;0\x07');
+    adapter.writePty('dirty-fake', `${stateSequence({ dirty: true }, key)}\x1b]633;D;0\x07`);
+    expect(getToolDirty('dirty-fake')).toBe(true);
+    // Retired with its run.
+    adapter.writePty('dirty-fake', stateSequence({ dirty: false }, key));
     expect(getToolDirty('dirty-fake')).toBe(true);
   });
 

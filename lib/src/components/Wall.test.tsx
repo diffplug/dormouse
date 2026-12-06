@@ -53,6 +53,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createToolHost } from '../host/tool-host';
 import { toolSemanticName } from './wall/tool-name';
+import { parseToolLaunchLine, withoutToolLaunch } from '../lib/tool-launch-line';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -4107,7 +4108,9 @@ describe('Wall on the Lath engine', () => {
         // `dor` finishes, as a real shell reports it, and its prompt returns.
         act(() => terminalRegistry.applyTerminalSemanticEvents('surface:a', [{ type: 'commandFinish', exitCode: 0 }, { type: 'promptStart' }]));
         await waitUntil(() => typed.length > before);
-        expect(typed.at(-1)).toBe(`${command}\r`);
+        // The bare command, under the run's Tool key in this shell's form.
+        expect(withoutToolLaunch(typed.at(-1)!)).toBe(`${command}\r`);
+        expect(parseToolLaunchLine(typed.at(-1)!)).not.toBeNull();
         // A pane-state event before the typed command reports: the takeover
         // has ended nothing yet, lapse or not.
         act(() => terminalRegistry.applyTerminalSemanticEvents('surface:a', [{ type: 'title', title: { title: 'zsh', source: 'osc2', updatedAt: Date.now() } }]));

@@ -19,6 +19,9 @@ export type ToolHostRequest =
   | { op: 'lookup'; name: string; cwd: string; args?: string[]; global?: boolean }
   | { op: 'trust'; kind: 'upstream' | 'folder'; projectRoot: string }
   | { op: 'browser-config'; cwd: string }
+  /** A one-time launch id for the Tool run the host is about to type into
+   *  Session `id`, minted by its PTY's owner (`ToolRunKeys`). */
+  | { op: 'launch'; id: string }
   | ({ op: 'list' } & ToolListRequest)
   | ({ op: 'open-handlers' } & OpenHandlersRequest);
 
@@ -120,6 +123,7 @@ export type ToolControlResult =
   | ToolLookupResult
   | { status: 'trust-recorded' }
   | { status: 'browser-config'; config: BrowserViewportConfig }
+  | { status: 'launch'; launch: string }
   | { status: 'list'; listing: ToolListResponse }
   | { status: 'open-handlers'; handlers: OpenHandlersResponse };
 

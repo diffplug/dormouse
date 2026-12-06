@@ -23,8 +23,8 @@ export function installPlaygroundFs(adapter: FakePtyAdapter) {
   const connect = () => relay ??= connectViewerRelay(viewers);
   return {
     shellFs: { fs, cwd: PLAYGROUND_CWD },
-    startDor: (terminalId: string, args: string[], cwd: string, onExit: (exitCode?: number) => void): InteractiveProgram =>
-      startPlaygroundDor({ adapter, terminalId, args, cwd, fs, viewers, relay: connect, onExit }),
+    startDor: (terminalId: string, args: string[], cwd: string, onExit: (exitCode?: number) => void, toolKey?: string): InteractiveProgram =>
+      startPlaygroundDor({ adapter, terminalId, args, cwd, fs, viewers, relay: connect, onExit, toolKey }),
     subscribeToPastes: (listener: () => void) => viewers.subscribeToPastes(listener),
     dispose: () => {
       delete adapter.toolControl;

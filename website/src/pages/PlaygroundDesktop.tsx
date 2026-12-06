@@ -170,7 +170,7 @@ function PlaygroundDesktopExperience() {
 
       const shellRegistry = new PlaygroundShellRegistry(
         adapter,
-        (terminalId, name, args, onExit) => {
+        (terminalId, name, args, onExit, toolKey) => {
           if (name === "tutorial") {
             return new TutRunner({
               adapter,
@@ -206,7 +206,7 @@ function PlaygroundDesktopExperience() {
           const devServer = startDevServer(name, args, adapter, terminalId, send, onExit);
           if (devServer) return devServer;
           if (name === "dor") {
-            return fsHost.startDor(terminalId, args, shellRegistry.cwdOf(terminalId) ?? fsHost.shellFs.cwd, onExit);
+            return fsHost.startDor(terminalId, args, shellRegistry.cwdOf(terminalId) ?? fsHost.shellFs.cwd, onExit, toolKey);
           }
           return null;
         },

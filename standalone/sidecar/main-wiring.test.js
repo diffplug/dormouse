@@ -81,3 +81,16 @@ test('a Tool save request is checked against the Session\'s own port scan', () =
   assert.match(source, /\{\s*requestToolSave\s*\}\s*=\s*require\('\.\/tool-save\.cjs'\)/);
   assert.match(source, /case 'tool:save':[\s\S]*?requestToolSave\(data\.request,\s*\{\s*getSaveEndpoint:\s*host\.getSaveEndpoint,\s*openPortsMany:\s*mgr\.openPortsFor\s*\}\)/);
 });
+
+test('the PTY owner takes OSC 367 out of every PTY\'s output and keeps its Tool messages', () => {
+  // Without the splitter a Tool message reaches the replay buffer and every
+  // window as output; a forwarded `tool` event would hand it to a webview
+  // (docs/specs/dor-tool.md -> OSC 367).
+  assert.match(source, /nodePty,\s*\{[^}]*splitOutput:\s*createToolMessageSplitter\b/);
+  assert.match(source, /if \(event !== 'data' && event !== 'tool'\) send\(`pty:\$\{event\}`, data\)/);
+});
+
+test('a launch id is minted and redeemed by the PTY owner, never a webview', () => {
+  assert.match(source, /data\.method !== TOOL_CONTROL_METHODS\.redeem\) return send\(event, data\);\s*dorControl\.respond\(\{ requestId: data\.requestId, \.\.\.host\.redeemToolLaunch\(data\.surfaceId, data\.params\) \}\)/);
+  assert.match(source, /data\.request\?\.op === 'launch'\s*\?\s*\{ status: 'launch', launch: host\.mintToolLaunch\(data\.request\.id\) \}/);
+});
