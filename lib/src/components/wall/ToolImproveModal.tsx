@@ -9,7 +9,7 @@ import { Fragment, useEffect, useId, useRef, useState, useSyncExternalStore, typ
 import { CaretDownIcon, CaretRightIcon, CheckIcon, CopyIcon, TerminalIcon } from '@phosphor-icons/react';
 import { clsx } from 'clsx';
 import { printableExact } from 'dor/commands/terminal-text';
-import { MODAL_OVERLAY_INSET, modalActionButton, ModalCloseButton, ModalFrame, modalReviewBlock, OVERLAY_MAX_HEIGHT, SUBTLE_ACTION_INTERACTION_CLASS } from '../design';
+import { MODAL_OVERLAY_INSET, modalActionButton, ModalCloseButton, ModalFrame, modalReviewBlock, OVERLAY_MAX_HEIGHT, Shortcut, SUBTLE_ACTION_INTERACTION_CLASS } from '../design';
 import { messageOf } from '../../lib/errors';
 import { writeTextOrThrow } from '../../lib/clipboard-write';
 import { getPlatform } from '../../lib/platform';
@@ -97,10 +97,11 @@ function Copyable({ children, label, onCopy }: { children: ReactNode; label: str
   </div>;
 }
 
-/** A primary action that confirms each success as the context's copy actions do, so a click
- *  whose effect lands out of sight (behind the dialog) still shows it worked. */
-function ConfirmingButton({ ref, label, title, done, onAction, children }: {
-  ref?: Ref<HTMLButtonElement>; label?: string; title?: string; done: string; onAction: () => boolean | Promise<boolean>; children: ReactNode;
+/** An action that confirms each success as the context's copy actions do, so a click
+ *  whose effect lands out of sight (behind the dialog) still shows it worked. Primary
+ *  only for the one Enter presses. */
+function ConfirmingButton({ ref, label, title, done, onAction, primary = false, children }: {
+  ref?: Ref<HTMLButtonElement>; label?: string; title?: string; done: string; onAction: () => boolean | Promise<boolean>; primary?: boolean; children: ReactNode;
 }) {
   const [confirmed, setConfirmed] = useState(0);
   useEffect(() => {
@@ -108,7 +109,7 @@ function ConfirmingButton({ ref, label, title, done, onAction, children }: {
     const timer = setTimeout(() => setConfirmed(0), 1400);
     return () => clearTimeout(timer);
   }, [confirmed]);
-  return <button ref={ref} type="button" aria-label={label} title={title} className={modalActionButton({ tone: 'primary', class: 'shrink-0 whitespace-nowrap text-sm' })}
+  return <button ref={ref} type="button" aria-label={label} title={title} className={modalActionButton({ tone: primary ? 'primary' : 'secondary', class: 'shrink-0 whitespace-nowrap text-sm' })}
     onClick={() => { setConfirmed(0); void Promise.resolve(onAction()).then(success => { if (success) setConfirmed(value => value + 1); }); }}>
     <ActionFace status={confirmed ? <><CheckIcon size={14} weight="bold" />{done}</> : null}>{children}</ActionFace>
   </button>;
@@ -128,12 +129,13 @@ function ApproachPicker({ approach, onApproach }: { approach: ToolImproveApproac
   return <div ref={group} role="radiogroup" aria-label="How the agent should work" className="-ml-1 flex min-h-6 min-w-0 flex-wrap items-center gap-x-2">
     {APPROACHES.map((choice, position) => {
       const selected = choice.id === approach;
-      return <button key={choice.id} type="button" role="radio" aria-checked={selected} tabIndex={selected ? 0 : -1} title={choice.detail}
+      return <button key={choice.id} type="button" role="radio" aria-checked={selected} tabIndex={selected ? 0 : -1} title={choice.detail} data-modal-key={position + 1}
         onClick={() => onApproach(choice.id)} onKeyDown={event => move(event, position)}
         className="flex items-center gap-1.5 rounded px-1 py-0.5 text-left hover:bg-current/10 focus-visible:outline focus-visible:outline-focus-ring">
         <span aria-hidden className={clsx('flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full', selected ? 'bg-link/25' : 'bg-foreground/10')}>
           {selected && <span className="h-2 w-2 rounded-full bg-link" />}
         </span>
+        <Shortcut className="shrink-0">{position + 1}</Shortcut>
         <span className={clsx(selected ? 'font-semibold text-foreground' : 'text-muted')}>{choice.title}</span>
       </button>;
     })}
@@ -239,7 +241,7 @@ export function ToolImproveModal({ facts, home, onCopy, onOpenTerminal, onClose 
         onAction={() => { onOpenTerminal(directoryOf(origin.file)); return true; }}>
         <TerminalIcon size={14} />Open terminal at source
       </ConfirmingButton>}
-      <ConfirmingButton ref={copyPrompt} done="Copied" onAction={copy(prompt)}><CopyIcon size={14} />Copy prompt</ConfirmingButton>
+      <ConfirmingButton ref={copyPrompt} primary done="Copied" onAction={copy(prompt)}><CopyIcon size={14} />Copy prompt<Shortcut onFill>Enter</Shortcut></ConfirmingButton>
     </div>
   </ModalFrame>;
 }

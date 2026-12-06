@@ -83,7 +83,6 @@ Every key not claimed above forwards to the embedded page while a screencast pan
 | `⌃Tab` / `⌃⇧Tab`; `⌘⇧]` / `⌘⇧[` (macOS); `Ctrl+PgDn` / `Ctrl+PgUp` (others) | Next / previous tab | Where VS Code claims a chord first, only the command-mode keys work. |
 | `⌘1`–`⌘8` / `⌘9` (macOS); `Ctrl+1`–`Ctrl+8` / `Ctrl+9` (others) | Nth tab / last tab | |
 | `⌘⇧T` (macOS) | Reopen | [reopen.md](reopen.md#reopen-verb) |
-| `c` / `Esc` (render-swap warning) | Continue / cancel | [dor-browser.md](dor-browser.md#display-modal-and-render-swaps) |
 
 ## Terminal context properties
 
@@ -127,6 +126,7 @@ Live as the terminal context's are.
 | Key | Action | Description |
 |-----|--------|-------------|
 | `Esc` | Close / cancel | Dismiss a dialog or popover; cancel a rename or kill confirmation; abort an in-progress sash or pane drag. |
+| `1`–`9` (numbered dialog) | Choose | Acts at once; `Enter` takes the focused default, `1`. Owned by [layout.md](layout.md#keyboard-shortcuts-command-mode). |
 | `Enter` | Confirm rename | Save the new name while renaming a pane; blur commits too. |
 | `Tab` / `Shift+Tab` | Focus cycle | Cycle popover/dialog controls. In terminal context, navigate controls into the aux terminal; once the aux terminal's xterm has focus, Tab belongs to its program. |
 | `Shift+F10` / `ContextMenu` | Workspace alert settings | On a focused baseboard alarm button (`docs/specs/alert.md` → Settings dialog). |

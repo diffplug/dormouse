@@ -870,8 +870,10 @@ it('keeps a move refusal visible and releases the keyboard when dismissed', asyn
   await act(async () => setWorkspaceMoveError({ id: 'workspace:1', reason: 'Wait for the Tool browser to connect before moving this Workspace' }));
   expect(document.querySelector('[role="alert"]')?.textContent).toContain('Wait for the Tool browser');
   expect(chromeKeyboardHeld()).toBe(true);
+  // Focused, so Enter closes it and no typing reaches a terminal behind it.
+  expect(document.activeElement?.textContent).toBe('[Esc] Close');
   await act(async () => {
-    (document.querySelector('[role="dialog"] button') as HTMLButtonElement).click();
+    (document.activeElement as HTMLButtonElement).click();
   });
   expect(document.querySelector('[role="alert"]')).toBeNull();
   expect(getWorkspaceUiSnapshot().moveError).toBeNull();

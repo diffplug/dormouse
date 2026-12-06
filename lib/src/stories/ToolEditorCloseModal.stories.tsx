@@ -12,7 +12,7 @@ import { requireElement } from './settle-terminals';
  * through the stores the close path uses. Each Tool's Wall names it by its
  * target, and no editor or host answers, so a Save fails as an unready one's does.
  */
-function EditorClosePrompt({ labels, saveFailed }: { labels: string[]; saveFailed?: boolean }) {
+function EditorClosePrompt({ labels, saveFailed, userGesture = true }: { labels: string[]; saveFailed?: boolean; userGesture?: boolean }) {
   useLayoutEffect(() => {
     const ids = labels.map((_, index) => `story-tool-${index}`);
     const unregister = registerWallHandle(stubWallHandle(DEFAULT_WORKSPACE_ID, {
@@ -20,14 +20,14 @@ function EditorClosePrompt({ labels, saveFailed }: { labels: string[]; saveFaile
       surfaceMeta: id => ({ component: 'tool', tabComponent: 'tool', title: 'file', params: { toolTarget: labels[ids.indexOf(id)] } }),
     }));
     for (const id of ids) recordToolDirty(id, true);
-    void confirmToolEditorsClose(ids);
+    void confirmToolEditorsClose(ids, userGesture);
     if (saveFailed) void decideEditorClose('save');
     return () => {
       cancelEditorClose();
       unregister();
       for (const id of ids) clearToolDirty(id);
     };
-  }, [labels, saveFailed]);
+  }, [labels, saveFailed, userGesture]);
   return <ToolEditorCloseModalHost />;
 }
 
@@ -52,4 +52,10 @@ export const SeveralTools: Story = {
 export const SaveFailed: Story = {
   args: { saveFailed: true },
   play: async () => { await requireElement('#save-tool-title ~ [role="alert"]', 'save error'); },
+};
+
+/** A Tool's own navigation away from a dirty document asks too, with no click
+ *  of the user's: no numbers, and Cancel takes the focus. */
+export const AskedByTool: Story = {
+  args: { userGesture: false },
 };
