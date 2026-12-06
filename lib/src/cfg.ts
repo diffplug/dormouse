@@ -72,6 +72,10 @@ export const cfg = {
      *  itself three seconds after the play function ends is present or absent
      *  in the capture depending on how loaded the runner is. */
     warningAutoDismissMs: 3_000,
+    /** ms the pointer rests on a header button or TODO pill before its tooltip
+     *  shows; for a moment after one hides, the next shows at once. 0 in visual
+     *  snapshots, so a play function's hover shows it at once. */
+    tooltipDelayMs: 450,
   },
   focusRing: {
     // Directional motion smear while the focus ring travels between panes, drawn as

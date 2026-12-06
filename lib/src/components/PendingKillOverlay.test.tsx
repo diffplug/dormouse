@@ -65,18 +65,28 @@ describe('PendingKillOverlay', () => {
     expect(list.style.minHeight).toBe('');
   });
 
-  it('releases a held entry pushed into the +N row, which no pointer can leave', () => {
+  it('holds every countdown, the +N row\'s included, while the pointer is over the stack', () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     try {
-      for (const id of ['a', 'b', 'c']) { vi.advanceTimersByTime(5); pend(id); }
-      const oldest = entries().find(entry => entry.dataset.pendingKill === 'surface:a')!;
-      act(() => oldest.dispatchEvent(new PointerEvent('pointerover', { bubbles: true })));
-      expect(getPendingKills().find(kill => kill.id === 'a')!.resumedAt).toBeNull();
-      vi.advanceTimersByTime(5);
-      pend('d');
+      for (const id of ['a', 'b', 'c', 'd']) { vi.advanceTimersByTime(5); pend(id); }
     } finally { vi.useRealTimers(); }
-    expect(entries().map(entry => entry.dataset.pendingKill)).not.toContain('surface:a');
-    expect(getPendingKills().find(kill => kill.id === 'a')!.resumedAt).not.toBeNull();
+    const list = container.querySelector<HTMLElement>('ol')!;
+    vi.spyOn(list, 'getBoundingClientRect').mockReturnValue({ height: 120 } as DOMRect);
+    act(() => entries()[0].dispatchEvent(new PointerEvent('pointerover', { bubbles: true, relatedTarget: document.body })));
+    expect(getPendingKills().map(kill => kill.resumedAt)).toEqual([null, null, null, null]);
+    act(() => list.dispatchEvent(new PointerEvent('pointerout', { bubbles: true, relatedTarget: document.body })));
+    expect(getPendingKills().every(kill => kill.resumedAt !== null)).toBe(true);
+  });
+
+  it('holds every countdown while the window is hidden', () => {
+    pend('a');
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    act(() => document.dispatchEvent(new Event('visibilitychange')));
+    expect(getPendingKills()[0].resumedAt).toBeNull();
+    visibility.mockReturnValue('visible');
+    act(() => document.dispatchEvent(new Event('visibilitychange')));
+    expect(getPendingKills()[0].resumedAt).not.toBeNull();
+    visibility.mockRestore();
   });
 
   it('thaws when its last entry leaves under the pointer', () => {
@@ -87,14 +97,5 @@ describe('PendingKillOverlay', () => {
     act(() => container.querySelector<HTMLButtonElement>('button[aria-label="Kill now"]')!.click());
     pend('b');
     expect(container.querySelector<HTMLElement>('ol')!.style.minHeight).toBe('');
-  });
-
-  it('holds an entry\'s countdown while the pointer rests on it', () => {
-    pend('a');
-    const entry = entries()[0];
-    act(() => entry.dispatchEvent(new PointerEvent('pointerover', { bubbles: true })));
-    expect(getPendingKills()[0].resumedAt).toBeNull();
-    act(() => entry.dispatchEvent(new PointerEvent('pointerout', { bubbles: true, relatedTarget: document.body })));
-    expect(getPendingKills()[0].resumedAt).not.toBeNull();
   });
 });

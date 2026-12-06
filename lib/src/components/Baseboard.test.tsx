@@ -281,6 +281,24 @@ describe('Baseboard settings controls', () => {
     expect(document.querySelector('[role="status"] [role="switch"]')?.getAttribute('aria-checked')).toBe('false');
   });
 
+  it('holds the preview while the window is hidden, then shows it its full time', () => {
+    vi.useFakeTimers();
+    act(() => root.render(<Baseboard items={[]} onReattach={() => {}} />));
+    act(() => container.querySelector<HTMLButtonElement>('[data-alarm-setting="push"]')!.click());
+    act(() => vi.advanceTimersByTime(1000));
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    act(() => document.dispatchEvent(new Event('visibilitychange')));
+    act(() => vi.advanceTimersByTime(10_000));
+    const preview = document.querySelector('[role="status"]');
+    expect(preview?.classList.contains('opacity-100')).toBe(true);
+    visibility.mockRestore();
+    act(() => document.dispatchEvent(new Event('visibilitychange')));
+    act(() => vi.advanceTimersByTime(1999));
+    expect(preview?.classList.contains('opacity-100')).toBe(true);
+    act(() => vi.advanceTimersByTime(1));
+    expect(preview?.classList.contains('opacity-0')).toBe(true);
+  });
+
   it('keeps cached push targets in the preview and refreshes them when Settings opens', () => {
     setPushDevices({ status: 'ready', devices: [{ label: 'iPhone' }] });
     const refresh = vi.fn(() => setPushDevices({ status: 'loading', devices: [] }));

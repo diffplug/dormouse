@@ -39,6 +39,8 @@ import {
   updateAlertSettings,
   type PushDevicesState,
 } from '../lib/terminal-registry';
+import { LATH_EASING } from '../lib/lath/animator';
+import { motionIsInstant } from '../lib/ui-geometry';
 
 const TITLE_ID = 'settings-dialog-title';
 
@@ -130,8 +132,8 @@ const TOPIC_LABEL_OF = Object.fromEntries(
 
 /** Where a chosen topic's heading lands below the scroller's top: its `py-4`. */
 export const TOPIC_GAP_PX = 16;
-/** A slower, consistent pace than the browser's native smooth scrolling. */
-export const SETTINGS_SCROLL_MS = 700;
+/** A consistent pace, unlike the browser's native smooth scrolling. */
+export const SETTINGS_SCROLL_MS = 280;
 /** How long a dialog opened at a topic keeps it in view while the sections above it fill in. */
 const SETTLE_MS = 2000;
 
@@ -267,6 +269,8 @@ export function SettingsDialog({ onClose, initialTopic }: { onClose: () => void;
     if (!content || (id && !section)) return;
     const from = content.scrollTop;
     const started = performance.now();
+    // Ease-out, so a topic chosen mid-scroll sets off at speed from where the last one left off.
+    const duration = motionIsInstant() ? 0 : SETTINGS_SCROLL_MS;
     const step = (now: number) => {
       // Re-read the destination while animating: fonts and live settings can
       // move it. Once done, later layout changes must not pull the reader back.
@@ -274,12 +278,12 @@ export function SettingsDialog({ onClose, initialTopic }: { onClose: () => void;
         ? content.scrollTop + section.getBoundingClientRect().top - content.getBoundingClientRect().top - TOPIC_GAP_PX
         : 0;
       const to = Math.max(0, Math.min(destination, content.scrollHeight - content.clientHeight));
-      const progress = Math.min((now - started) / SETTINGS_SCROLL_MS, 1);
-      const eased = (1 - Math.cos(Math.PI * progress)) / 2;
-      content.scrollTo({ top: from + (to - from) * eased, behavior: 'instant' });
+      const progress = duration ? Math.min((now - started) / duration, 1) : 1;
+      content.scrollTo({ top: from + (to - from) * LATH_EASING(progress), behavior: 'instant' });
       if (progress < 1) scrollFrame.current = requestAnimationFrame(step);
       else cancelScroll();
     };
+    if (!duration) return step(started);
     content.dataset.topicScrolling = '';
     scrollFrame.current = requestAnimationFrame(step);
   }, [cancelScroll]);

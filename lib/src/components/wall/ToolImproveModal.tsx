@@ -55,12 +55,12 @@ function MiddlePath({ path, home, className }: { path: string; home?: string; cl
   </span>;
 }
 
-/** Tweens its children's height open and shut; shut, they leave the accessibility tree and the focus order.
+/** Tweens its children's height open and shut, or under reduced motion only fades them; shut, they leave the accessibility tree and the focus order.
  *  `inline` for phrasing content such as the prompt's `pre`. */
 function Collapse({ open, id, inline, children }: { open: boolean; id?: string; inline?: boolean; children: ReactNode }) {
   const Outer = inline ? 'span' : 'div';
   return <Outer id={id} data-collapse={open ? 'open' : 'shut'} aria-hidden={!open} inert={!open}
-    className={clsx('grid transition-[grid-template-rows,opacity] duration-200 ease-out motion-reduce:transition-none', open ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0')}>
+    className={clsx('grid transition-[grid-template-rows,opacity] duration-200 ease-out motion-reduce:transition-opacity', open ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0')}>
     <Outer className="min-h-0 overflow-hidden">{children}</Outer>
   </Outer>;
 }
