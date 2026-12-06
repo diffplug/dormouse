@@ -30,14 +30,12 @@ export const STRING_CONTROL_INTRODUCER_SCAN = new RegExp(
   STRING_CONTROL_INTRODUCER.source,
   'g',
 );
-// "Terminated" here follows the renderer on these terminators rather than
-// ECMA-48 alone; xterm.js also ends a string at any other C1 control, which
-// these scans do not.
+// "Terminated" here follows the renderer (xterm.js) rather than ECMA-48 alone.
 // BEL ends an OSC but is payload inside DCS/SOS/PM/APC, so the two kinds scan
-// for different sets; CAN, SUB and the C1 ST end either, and so does a bare ESC
-// — whose next byte decides between an ST terminator and a cancel.
-const OSC_END_SCAN = /[\x07\x18\x1a\x1b\x9c]/g;
-const STRING_END_SCAN = /[\x18\x1a\x1b\x9c]/g;
+// for different sets; CAN, SUB and every C1 control end either, and so does a
+// bare ESC — whose next byte decides between an ST terminator and a cancel.
+const OSC_END_SCAN = /[\x07\x18\x1a\x1b\x80-\x9f]/g;
+const STRING_END_SCAN = /[\x18\x1a\x1b\x80-\x9f]/g;
 
 /** The kind a matched {@link STRING_CONTROL_INTRODUCER} opened. */
 export function stringControlKind(introducer: string): StringControlKind {
@@ -71,8 +69,9 @@ export function findNextStringControl(text: string, from: number): StringControl
 export interface StringControlEnd {
   /** Where the payload stops. */
   index: number;
-  /** Where reading resumes: past a terminator or an abort byte, but *at* an ESC
-   *  that cancelled the string, since that ESC opens a sequence of its own. */
+  /** Where reading resumes: past a terminator, CAN or SUB, but *at* an ESC or a
+   *  C1 control other than ST that cancelled the string, since the renderer
+   *  reads that as a control of its own: a new sequence, or one it executes. */
   end: number;
   /** Aborted rather than terminated, so nothing it carried can be trusted. */
   cancelled: boolean;
@@ -89,12 +88,11 @@ export function findStringControlEnd(
   const match = scan.exec(text);
   if (!match) return null;
   const index = match.index;
-  if (text[index] !== '\x1b') {
-    // BEL and the C1 ST terminate; CAN and SUB abort. Either way the byte is
-    // the sequence's last, and reading resumes after it.
-    const aborted = text[index] === '\x18' || text[index] === '\x1a';
-    return { index, end: index + 1, cancelled: aborted };
-  }
+  const byte = text[index];
+  // BEL and the C1 ST terminate; CAN and SUB abort, as the sequence's last byte.
+  if (byte === '\x07' || byte === '\x9c') return { index, end: index + 1, cancelled: false };
+  if (byte === '\x18' || byte === '\x1a') return { index, end: index + 1, cancelled: true };
+  if (byte !== '\x1b') return { index, end: index, cancelled: true };
   // Only the byte after ESC separates an ST terminator from a new sequence
   // cancelling this one, so a chunk ending here has to wait for the next.
   if (index + 1 >= text.length) return null;
@@ -114,13 +112,10 @@ export function removeStringControls(input: string): string {
     const introducer = STRING_CONTROL_INTRODUCER_SCAN.exec(input);
     if (!introducer) return output + input.slice(i, input.endsWith('\x1b') ? -1 : undefined);
     output += input.slice(i, introducer.index);
-    const end = stringControlEndScan(stringControlKind(introducer[0]));
-    end.lastIndex = introducer.index + introducer[0].length;
-    const stop = end.exec(input);
+    const stop = findStringControlEnd(input, introducer.index + introducer[0].length, stringControlKind(introducer[0]));
+    // An ESC ending the input may be either; the string swallows it.
     if (!stop) return output;
-    // ST ends the string; a bare ESC cancels it and opens the next sequence.
-    i = input.charCodeAt(stop.index) !== 0x1b ? stop.index + 1
-      : input.charCodeAt(stop.index + 1) === 0x5c ? stop.index + 2 : stop.index;
+    i = stop.end;
   }
   return output;
 }

@@ -37,14 +37,33 @@ describe('createToolMessageSplitter', () => {
     expect(byChar.tools).toHaveLength(2);
   });
 
-  it('passes another string control through whole, a C1 OSC 367 inside its payload included', () => {
-    for (const other of ['\x1bP1;2q#0;2;0;0;0\x9d367;x;K\x07!\x1b\\', '\x1b]8;;http://x/\x9d367;x;K\x07', '\x1b]3670;x\x07', '\x1b]36;x\x07', '\x1b_G\x9d367;x;K\x07\x9c']) {
+  it('passes another string control through whole', () => {
+    for (const other of ['\x1bP1;2q#0;2;0;0;0\x07!\x1b\\', '\x1b]3670;x\x07', '\x1b]36;x\x07', '\x1b]0;367;x;K\x07', '\x1b_G;367;x\x9c']) {
       const result = split(`a${other}b`);
       expect(result.output, JSON.stringify(other)).toBe(`a${other}b`);
       expect(result.tools).toEqual([]);
     }
-    // An ESC ends any string control and opens the next sequence, as the parser reads it.
-    expect(split('a\x1bPq\x1b]367;x;K\x07b')).toMatchObject({ output: 'a\x1bPqb', tools: ['x;K'] });
+  });
+
+  it('reads an OSC 367 wherever xterm.js does: a padded id, and an introducer that cancels another string control, whose CAN it leaves', () => {
+    expect(split('a\x1b]0367;x;K\x07b')).toMatchObject({ output: 'ab', tools: ['x;K'] });
+    expect(split('a\x1b]00', '36', '7;x;K\x07b')).toMatchObject({ output: 'ab', tools: ['x;K'] });
+    for (const [other, left] of [
+      ['\x1bPq\x1b]367;x;K\x07!', '\x1bPq\x18!'],
+      ['\x1bP1;2q#0;2\x9d367;x;K\x07!\x1b\\', '\x1bP1;2q#0;2\x18!\x1b\\'],
+      ['\x1b]8;;http://x/\x9d367;x;K\x07', '\x1b]8;;http://x/\x18'],
+      ['\x1b_G\x9d367;x;K\x07\x9c', '\x1b_G\x18\x9c'],
+    ]) {
+      for (let cut = 0; cut <= other.length; cut++) {
+        expect(split(`a${other.slice(0, cut)}`, `${other.slice(cut)}b`), `${JSON.stringify(other)} at ${cut}`).toMatchObject({ output: `a${left}b`, tools: ['x;K'] });
+      }
+    }
+  });
+
+  it('ends a string control at a C1 control, as xterm.js does, leaving that control in the output', () => {
+    expect(split('a\x1b]367;x;K\x85b')).toMatchObject({ output: 'a\x85b', tools: [] });
+    expect(split('a\x1b]0;ti\x85tle\x07b')).toMatchObject({ output: 'a\x1b]0;ti\x85tle\x07b', tools: [] });
+    expect(split('a\x1b]0;ti\x85\x1b]367;x;K\x07b')).toMatchObject({ output: 'a\x1b]0;ti\x85b', tools: ['x;K'] });
   });
 
   it('drops a cancelled or empty OSC 367 without a message', () => {
