@@ -4227,6 +4227,8 @@ describe('Wall on the Lath engine', () => {
       await act(async () => root.render(<Wall initialPaneIds={['surface:a']} />));
       await flush();
       act(() => fake.spawnPty('surface:a'));
+      // This file mocks `TerminalPane`: the entry a launch is keyed into.
+      registry.set('surface:a', { shellKind: kind } as TerminalEntry);
       fake.setInputHandler('surface:a', data => typed.push(data));
       terminalRegistry.seedTerminalManualCwd('surface:a', '/repo');
       // An earlier `dor ensure --restart` here left a lapsed hold, which must
@@ -4275,6 +4277,7 @@ describe('Wall on the Lath engine', () => {
       await act(async () => { controller.abort(); await new Promise(resolve => setTimeout(resolve, 125)); });
       fake.clearInputHandler('surface:a');
       act(() => terminalRegistry.removeTerminalPaneState('surface:a'));
+      registry.delete('surface:a');
       _resetRunHoldsForTesting();
     }
   });

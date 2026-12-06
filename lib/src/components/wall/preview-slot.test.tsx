@@ -21,14 +21,14 @@ import { join } from 'node:path';
 import { createToolHost } from '../../host/tool-host';
 import * as terminalRegistry from '../../lib/terminal-registry';
 import { recordToolDirty, resetToolDirty } from '../../lib/tool-dirty-store';
-import { pendingShellOpts } from '../../lib/terminal-store';
+import { pendingShellOpts, registry, type TerminalEntry } from '../../lib/terminal-store';
 import { doubleClick, mountWallHarness, reportRunning, waitUntil, type WallHarness } from './wall-test-utils';
 import { clearExternalLinkConfirmation, getExternalLinkConfirmationSnapshot } from '../../lib/external-link-confirmation';
 import { NAVIGATION_CANCELLED_ERROR } from 'dor/commands/types';
 import { activateTerminalLink } from '../../lib/terminal-link-activation';
 import { applyLiveToolEvents } from '../../lib/tool-events';
 import { openSequence } from '@dor-tools/api/osc';
-import { parseToolLaunchLine } from '../../lib/tool-launch-line';
+import { parseToolLaunchLine, withoutToolLaunch } from '../../lib/tool-launch-line';
 import { parseReplay } from '../../lib/platform/replay-parse';
 import type { LathNode } from '../../lib/lath/model';
 import { getToolAnnounce, recordToolAnnounce, resetToolAnnounces } from '../../lib/tool-announce-store';
@@ -80,6 +80,7 @@ afterEach(async () => {
     terminalRegistry.removeTerminalPaneState(id);
   }
   sessions.clear();
+  registry.delete('surface:slot');
   resetToolDirty();
   resetToolAnnounces();
   resetPreviewTransitions();
@@ -91,6 +92,12 @@ const flush = (): Promise<void> => harness.flush();
 const returnToPrompt = (id: string): void => terminalRegistry.applyTerminalSemanticEvents(id, [
   { type: 'commandFinish', exitCode: 130 }, { type: 'promptStart' },
 ]);
+
+/** A posix shell's registry entry for the slot, whose `TerminalPane` this
+ *  file mocks: the host keys a launch only into a Session it has one for. */
+function slotEntry(): void {
+  registry.set('surface:slot', { shellKind: 'posix' } as TerminalEntry);
+}
 
 type ShellOptions = { holdInterrupt?: boolean; holdStart?: boolean };
 
@@ -456,6 +463,36 @@ describe('dor open --preview', () => {
     expect(toolControl.mock.calls.map(([call]) => call.target)).toEqual(['b.md', 'd.md']);
     await waitUntil(() => terminalRegistry.getTerminalPaneState('surface:slot').currentCommand?.rawCommandLine === 'view /repo/d.md');
     expect(await paramsOf('surface:slot')).toMatchObject({ toolTarget: '/repo/d.md', toolPreview: true });
+  });
+
+  it('types nothing for a preview superseded while its launch is minted', async () => {
+    await mountSlot();
+    slotEntry();
+    const minted = Promise.withResolvers<string | null>();
+    const mint = vi.spyOn(fake, 'mintToolLaunch').mockImplementationOnce(() => minted.promise);
+    const first = await request({ file: 'b.md', preview: true });
+    await waitUntil(() => mint.mock.calls.length === 1);
+    const second = await request({ file: 'c.md', preview: true });
+    await act(async () => minted.resolve('0123456789abcdef0123456789abcdef'));
+    expect(await answer(first)).toMatchObject({ status: 'superseded', surfaceId: 'surface:slot' });
+    expect(await answer(second)).toMatchObject({ status: 'retargeted', command: 'view /repo/c.md' });
+    expect(typed['surface:slot'].map(data => withoutToolLaunch(data))).toEqual(['\x03', '\x03', 'view /repo/c.md\r']);
+  });
+
+  it('answers a retarget only once its line is typed, and ends the designation of one it gave up', async () => {
+    await mountSlot();
+    slotEntry();
+    const mint = vi.spyOn(fake, 'mintToolLaunch').mockImplementationOnce(async () => {
+      // The user takes the slot's prompt back while the launch is minted.
+      terminalRegistry.writeUserInput('surface:slot', 'l');
+      return '0123456789abcdef0123456789abcdef';
+    });
+    const respond = await request({ file: 'b.md', preview: true });
+    await waitUntil(() => respond.mock.calls.length > 0);
+    expect(mint).toHaveBeenCalledTimes(1);
+    expect(respond.mock.calls[0][0]).toMatchObject({ ok: false });
+    expect(typed['surface:slot']).toEqual(['\x03', 'l']);
+    expect((await paramsOf('surface:slot'))?.surfaceType).not.toBe('tool');
   });
 
   it('creates no slot for a preview superseded during its lookup', async () => {
@@ -1115,7 +1152,7 @@ describe('an OSC 367 open', () => {
     shell('surface:slot', 'view /repo/a.md');
     // The slot's shell reports through its PTY, as a real one does, and its
     // launch line redeems the run's key as `dor __run-tool` would.
-    vi.spyOn(terminalRegistry, 'getTerminalShellKind').mockReturnValue('posix');
+    slotEntry();
     let key = '';
     fake.setInputHandler('surface:slot', data => {
       const launched = parseToolLaunchLine(data.slice(0, -1));

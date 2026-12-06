@@ -9,6 +9,8 @@ export interface TerminalEntry {
   aux?: AuxIdentity;
   auxBusy?: boolean;
   inputVersion?: number;
+  /** The shell this Session launched, when one was named. */
+  shell?: string;
   /** Parser family of the shell this Session launched. Unlike the app-global
    *  default, this remains stable when the user selects a different shell for
    *  future Sessions. */

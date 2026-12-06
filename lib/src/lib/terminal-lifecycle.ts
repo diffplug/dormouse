@@ -379,6 +379,7 @@ function setupTerminalEntry(id: string, options: TerminalEntryOptions = {}): Ter
 
   const entry: TerminalEntry = {
     aux: options.aux,
+    shell: options.shell,
     shellKind: shellCommandKind(options.shell, PLATFORM_STRING),
     terminal,
     fit,
@@ -453,7 +454,7 @@ function typeCommandWhenPromptReady(
       : getTerminalPaneState(id).currentCommand === null;
     const type = () => {
       seedLaunchedCommand(id, command);
-      void typeLaunchedCommand(id, command, requireIntegration ? getTerminalShellKind(id) : null);
+      void typeLaunchedCommand(id, command, requireIntegration);
     };
     if (ready) {
       clearInterval(timer);
@@ -468,21 +469,27 @@ function typeCommandWhenPromptReady(
 
 /**
  * Type `command` into `id`'s shell as the host launches it, answering whether
- * it did. Given its shell's `kind`, a Tool's or `dor ensure`'s command runs
- * under a fresh Tool key (`toolLaunchLine`) where the shell reports integration: the PTY's owner mints
- * its launch id first, and a mint that fails gets the bare command. After that
- * wait nothing is typed once `signal` aborts, the PTY is replaced or gone, or
- * the user has typed into it.
+ * it did. A `keyed` command, a Tool's or `dor ensure`'s, runs under a fresh
+ * Tool key (`toolLaunchLine`) where the shell reports integration, the host
+ * mints, and the line can carry it; elsewhere it is typed bare. A mint the
+ * PTY's owner refuses or fails ends the launch, typing nothing, and so does
+ * `signal` aborting, the PTY being replaced or gone, or the user typing into
+ * it while the mint is in flight.
  */
-export async function typeLaunchedCommand(id: string, command: string, kind: ShellCommandKind | null, signal?: AbortSignal): Promise<boolean> {
-  const entry = registry.get(id);
-  const spawns = entry?.spawns;
-  const input = getSessionInputVersion(id);
+export async function typeLaunchedCommand(id: string, command: string, keyed: boolean, signal?: AbortSignal): Promise<boolean> {
+  if (signal?.aborted) return false;
   const platform = getPlatform();
-  const launch = kind && isPaneOscDriven(id) ? await platform.mintToolLaunch?.(id) : null;
-  if (signal?.aborted || registry.get(id) !== entry || entry?.exited || entry?.spawns !== spawns || getSessionInputVersion(id) !== input) return false;
-  const line = launch ? toolLaunchLine(kind!, launch, command) : null;
-  platform.writePty(id, `${line ?? command}\r`);
+  const entry = registry.get(id);
+  const line = keyed && entry && isPaneOscDriven(id) && platform.mintToolLaunch ? toolLaunchLine(entry.shellKind, entry.shell, command) : null;
+  if (!line) {
+    platform.writePty(id, `${command}\r`);
+    return true;
+  }
+  const { spawns } = entry!;
+  const input = getSessionInputVersion(id);
+  const launch = await platform.mintToolLaunch!(id);
+  if (!launch || signal?.aborted || registry.get(id) !== entry || entry!.exited || entry!.spawns !== spawns || getSessionInputVersion(id) !== input) return false;
+  platform.writePty(id, `${line(launch)}\r`);
   return true;
 }
 
@@ -692,6 +699,7 @@ export function rehydrateTerminal(id: string, opts: Omit<SpawnSeed, 'cwd'> & { c
   if (!entry) return;
   const userTitle = getTerminalPaneState(id).titleCandidates.user?.title;
   entry.exited = false;
+  entry.shell = opts.shell;
   entry.shellKind = shellCommandKind(opts.shell, PLATFORM_STRING);
   // A new shell: the old one's integration and prompt state are not its own.
   resetTerminalPaneState(id);

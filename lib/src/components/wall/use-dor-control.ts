@@ -1,7 +1,7 @@
 import { validateInputEvents, encodeInputEvents } from '../../../../dor/src/input-events';
 import { moveSurface } from './surface-move';
 import { messageOf } from '../../lib/errors';
-import { clearHoldLapse, holdForHostInterrupt } from '../../lib/tool-run-hold';
+import { clearHoldLapse, holdForHostInterrupt, releaseRunHold } from '../../lib/tool-run-hold';
 import { recordToolDirty } from '../../lib/tool-dirty-store';
 import { useCallback, useEffect, useRef, type MutableRefObject } from 'react';
 import { getPlatform, PLATFORM_STRING } from '../../lib/platform';
@@ -583,7 +583,15 @@ async function typeToolCommand(
   { acceptCompletedRun = true }: { acceptCompletedRun?: boolean } = {},
 ): Promise<WaitOutcome> {
   const previousRun = getTerminalPaneState(id).lastCommand?.id ?? null;
-  if (!await typeLaunchedCommand(id, command, getTerminalShellKind(id), signal)) return 'aborted';
+  if (!await typeLaunchedCommand(id, command, true, signal)) return 'aborted';
+  return waitForToolRun(id, command, cwd, previousRun, signal, acceptCompletedRun);
+}
+
+/** `typeToolCommand`'s wait, once its command is typed: `previousRun` is the
+ *  shell's last finished run before the typing. */
+function waitForToolRun(
+  id: string, command: string, cwd: string, previousRun: string | null, signal?: AbortSignal, acceptCompletedRun = true,
+): Promise<WaitOutcome> {
   return waitForTerminalState(
     id,
     (state) => surfaceRunsCommand(state, command, cwd)
@@ -1833,12 +1841,20 @@ export function useDorControl({
           if (held) lath.store.updateParams(slotId, { toolRehydrate: held });
           const visible = revealTool(slotId, true);
           const slotCwd = runDirectory(slotId);
-          const started = typeToolCommand(slotId, slotCommand, slotCwd, detail.signal);
+          const previousRun = getTerminalPaneState(slotId).lastCommand?.id ?? null;
+          // A newer preview superseding this one before the line is typed stops it.
+          if (!await typeLaunchedCommand(slotId, slotCommand, true, previewSignal ?? detail.signal)) {
+            if (answeredSuperseded()) return true;
+            // Given up: the slot's designation ends with the run it replaced.
+            releaseRunHold(slotId);
+            if (!unavailable()) detail.respond({ ok: false, error: `surface '${slotId}' did not start the Tool` });
+            return true;
+          }
           respondTool(status, { surfaceId: slotId, command: slotCommand, cwd: slotCwd, minimized: !visible });
           // Only the request's own cancellation ends this wait: a newer preview
           // interrupting a typed command before its shell reports it would race
           // the shell reading the line.
-          await started;
+          await waitForToolRun(slotId, slotCommand, slotCwd, previousRun, detail.signal);
           return true;
         };
         /** Whether a Surface's command runs: it is not at its prompt, and not
