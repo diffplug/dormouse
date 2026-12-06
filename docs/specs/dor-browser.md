@@ -123,7 +123,7 @@ Source of truth: `openContextPort` in `lib/src/components/Wall.tsx`; `prepareFor
 
 The Display modal is the GUI for render mode and screencast resolution. **Must offer only the render modes the Surface's screen controller declares** (`renderModes`), never the host's global capabilities: both presentations of a provider its host drives (`browserProviders`), the running one's screencast even where it does not; always `iframe`; `webview` where the host has pane webviews; for a Tool, only its declarable renders (`docs/specs/dor-tool.md` → Declaring tools). `setRenderMode` refuses any other mode.
 
-- **Must number every offered renderer in one order: each provider's screencast then popout, then `iframe`, then `webview`**, a refused one included, saying why. Focus starts on the current one, marked, with no default. A number or click swaps at once and closes, the current one's doing nothing.
+- **Must number every offered renderer as the browser context lists them: `webview`, `iframe`, then each provider's screencast then popout, the showing provider first, else the remembered one**, a refused one included, saying why. Focus starts on the current one, marked, with no default. A number or click swaps at once and closes, the current one's doing nothing.
 - **Must offer resolution only for the showing screencast, on a host that drives it**: Resize with pane or a preset ([Viewport presets](#viewport-presets)), applied at once, or a typed size.
 
 The host owns Resize with pane (rationale), answering each engagement — a choice of Resize with pane, named in every size sent — with its state: applying, synced, or off.

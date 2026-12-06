@@ -1,14 +1,15 @@
 /**
  * @vitest-environment jsdom
  */
-import { act } from 'react';
+import { act, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FakePtyAdapter, setPlatform } from '../../lib/platform';
 import type { PlatformAdapter } from '../../lib/platform/types';
 import { rememberBrowserProvider, preferredBrowserProvider } from './BrowserProviderSwitch';
 import { AgentBrowserScreenModal } from './AgentBrowserScreenModal';
-import { getAgentBrowserScreenController, type ScreenController } from './agent-browser-screen';
+import { getAgentBrowserScreenController, type RenderMode, type ScreenController } from './agent-browser-screen';
+import { useTabSwapGate } from './TabStrip';
 import { installBrowserHost, registerStubScreen, STUB_SCREEN } from './wall-test-utils';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -47,15 +48,21 @@ const edit = (name: string, value: string) => act(() => {
 });
 
 describe('AgentBrowserScreenModal', () => {
-  it('numbers every renderer in one order, marking and focusing the current one', () => {
-    const registration = registerStubScreen('list', { snapshot: { ...STUB_SCREEN, renderMode: 'playwright-popout' } });
+  const listed = () => rows().map(button => [button.dataset.modalKey, button.textContent?.match(/[\w-]+ (screencast|popout)|iframe embed|native webview/)?.[0]]);
+
+  it('numbers webview, iframe, then the showing provider\'s renderers first, marking and focusing the current one', () => {
+    const registration = registerStubScreen('list', {
+      snapshot: { ...STUB_SCREEN, renderMode: 'playwright-popout' },
+      renderModes: ['agent-browser-screencast', 'agent-browser-popout', 'playwright-screencast', 'playwright-popout', 'iframe', 'webview'],
+    });
     open('list');
-    expect(rows().map(button => [button.dataset.modalKey, button.textContent?.match(/[\w-]+ (screencast|popout)|iframe embed/)?.[0]])).toEqual([
-      ['1', 'agent-browser screencast'],
-      ['2', 'agent-browser popout'],
+    expect(listed()).toEqual([
+      ['1', 'native webview'],
+      ['2', 'iframe embed'],
       ['3', 'playwright screencast'],
       ['4', 'playwright popout'],
-      ['5', 'iframe embed'],
+      ['5', 'agent-browser screencast'],
+      ['6', 'agent-browser popout'],
     ]);
     expect(rows().filter(button => button.getAttribute('aria-pressed') === 'true')).toEqual([row('playwright popout')]);
     expect(document.activeElement).toBe(row('playwright popout'));
@@ -69,16 +76,37 @@ describe('AgentBrowserScreenModal', () => {
     const registration = registerStubScreen('swap', { snapshot: { ...STUB_SCREEN, renderMode: 'agent-browser-popout' } });
     const close = vi.fn();
     const controller = open('swap', close);
-    press('2');
+    press('3');
     expect(controller.actions.setRenderMode).not.toHaveBeenCalled();
     expect(close).not.toHaveBeenCalled();
-    press('4');
+    press('5');
     expect(controller.actions.setRenderMode).toHaveBeenCalledExactlyOnceWith('playwright-popout', undefined);
     expect(preferredBrowserProvider(['agent-browser', 'playwright'])).toBe('playwright');
     expect(close).toHaveBeenCalledOnce();
     act(() => row('iframe embed').click());
     expect(controller.actions.setRenderMode).toHaveBeenLastCalledWith('iframe', undefined);
     expect(close).toHaveBeenCalledTimes(2);
+    registration.dispose();
+  });
+
+  it('hands the keyboard to the tab swap confirm its swap raises, which ignores the choosing key held down', () => {
+    const registration = registerStubScreen('handover', { snapshot: { ...STUB_SCREEN, renderMode: 'agent-browser-screencast' } });
+    const controller = getAgentBrowserScreenController('handover')!;
+    const swapped = vi.fn();
+    function Pane() {
+      const [open, setOpen] = useState(true);
+      const { gate, overlay } = useTabSwapGate(3);
+      vi.mocked(controller.actions.setRenderMode!).mockImplementation((mode: RenderMode) => gate(mode, swapped));
+      return <>{open && <AgentBrowserScreenModal controller={controller} label="surface:3" onClose={() => setOpen(false)} />}<div className="relative">{overlay}</div></>;
+    }
+    act(() => root.render(<Pane />));
+    press('1');
+    expect(document.body.textContent).not.toContain('iframe embed');
+    expect(document.activeElement?.textContent).toBe('[1] Continue and close 2 other tabs');
+    act(() => document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: '1', repeat: true, bubbles: true, cancelable: true })));
+    expect(swapped).not.toHaveBeenCalled();
+    press('1');
+    expect(swapped).toHaveBeenCalledOnce();
     registration.dispose();
   });
 
@@ -90,8 +118,16 @@ describe('AgentBrowserScreenModal', () => {
       viewportSetting: () => ({ mode: 'pane-sync' }),
     });
     const controller = open('embed');
-    press('1');
+    press('2');
     expect(controller.actions.setRenderMode).toHaveBeenCalledWith('agent-browser-screencast', { viewport: { mode: 'pane-sync' } });
+    registration.dispose();
+  });
+
+  it('leads with the remembered provider where none is showing', () => {
+    rememberBrowserProvider('playwright');
+    const registration = registerStubScreen('remembered', { snapshot: { ...STUB_SCREEN, renderMode: 'iframe' } });
+    open('remembered');
+    expect(listed().map(([, label]) => label)).toEqual(['iframe embed', 'playwright screencast', 'playwright popout', 'agent-browser screencast', 'agent-browser popout']);
     registration.dispose();
   });
 
@@ -100,8 +136,7 @@ describe('AgentBrowserScreenModal', () => {
     installBrowserHost();
     const registration = registerStubScreen('tool', { renderModes: ['agent-browser-screencast', 'iframe'] });
     open('tool');
-    expect(rows().map(button => button.dataset.modalKey)).toEqual(['1', '2']);
-    expect(row('iframe embed').dataset.modalKey).toBe('2');
+    expect(listed()).toEqual([['1', 'iframe embed'], ['2', 'agent-browser screencast']]);
     expect(document.body.textContent).not.toContain('playwright');
     registration.dispose();
   });
@@ -128,9 +163,9 @@ describe('AgentBrowserScreenModal', () => {
     const controller = open('secure');
     expect(document.body.textContent).toContain('no logins/cookies');
     expect(row('iframe embed').disabled).toBe(true);
-    expect(row('iframe embed').dataset.modalKey).toBe('5');
+    expect(row('iframe embed').dataset.modalKey).toBe('1');
     expect(row('iframe embed').textContent).toContain('the embedded view frames http:// pages only');
-    press('5');
+    press('1');
     expect(controller.actions.setRenderMode).not.toHaveBeenCalled();
     secure.dispose();
 

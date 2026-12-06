@@ -3,8 +3,9 @@
  * And Render Swaps"), opened from the header's far-left chip:
  *
  *   - Render: every renderer the controller declares in `renderModes`, as
- *     one numbered list in a fixed order (each provider's screencast and
- *     popout, then `iframe embed`, then `native webview`), each with its
+ *     one numbered list (`native webview`, `iframe embed`, then each
+ *     provider's screencast and popout, the showing or remembered provider
+ *     first), the order the browser context's switch list uses, each with its
  *     agent/URL/feel trade-offs. A number or a click swaps at once and closes.
  *   - Resolution: shown while a screencast is showing, it sets that
  *     screencast's viewport: Resize with pane, a preset, or a typed size.
@@ -27,7 +28,7 @@ import type { RenderMode, ScreenController } from './agent-browser-screen';
 import { displayModeFor, useAgentBrowserChromeSnapshot, useAgentBrowserScreenSnapshot } from './agent-browser-screen';
 import { BROWSER_PROVIDER_IDS, parseRenderMode, renderModeFor } from 'dor-lib-common/browser-providers';
 import { BROWSER_PROVIDER_GUI, surfaceProvider } from './browser-automation';
-import { rememberBrowserProvider } from './BrowserProviderSwitch';
+import { preferredBrowserProvider, rememberBrowserProvider } from './BrowserProviderSwitch';
 import { iframeRefusal } from './browser-url';
 import {
   AgentRobotIcon,
@@ -70,13 +71,16 @@ export function AgentBrowserScreenModal({
   // The current mode always shows, so it can be marked.
   const offered = (mode: RenderMode) => mode === currentMode || controller.renderModes.includes(mode);
   const embedRefusal = currentMode === 'iframe' ? null : iframeRefusal(chrome?.url ?? '');
+  // The showing provider's renderers come first, else the remembered one's.
+  const lead = parseRenderMode(currentMode).provider ?? preferredBrowserProvider(BROWSER_PROVIDER_IDS);
+  const providers = [lead, ...BROWSER_PROVIDER_IDS.filter(provider => provider !== lead)];
   const renderers = ([
-    ...BROWSER_PROVIDER_IDS.flatMap((provider): Renderer[] => [
+    { mode: 'webview', icon: <BrowserDisplayIcon mode="webview" size={14} className="text-muted" />, label: BROWSER_DISPLAY_LABEL.webview, features: [[false, 'agents cannot read/write'], [true, 'http and https'], [true, 'logins/cookies'], [true, 'native human experience']] },
+    { mode: 'iframe', icon: <BrowserDisplayIcon mode="iframe" size={14} className="text-muted" />, label: BROWSER_DISPLAY_LABEL.iframe, features: [[false, 'agents cannot read/write'], [false, 'http only'], [false, 'no logins/cookies'], [true, 'native human experience']], refusal: embedRefusal ?? undefined },
+    ...providers.flatMap((provider): Renderer[] => [
       { mode: renderModeFor(provider, 'screencast'), icon: <AgentRobotIcon size={14} className="shrink-0 text-muted" />, label: `${BROWSER_PROVIDER_GUI[provider].label} screencast`, features: [...AUTOMATED, [false, 'laggy for humans']] },
       { mode: renderModeFor(provider, 'popout'), icon: <BrowserDisplayIcon mode={displayModeFor(provider, 'popout')} size={14} className="text-muted" />, label: BROWSER_DISPLAY_LABEL[displayModeFor(provider, 'popout')], features: [...AUTOMATED, [true, 'native human experience']] },
     ]),
-    { mode: 'iframe', icon: <BrowserDisplayIcon mode="iframe" size={14} className="text-muted" />, label: BROWSER_DISPLAY_LABEL.iframe, features: [[false, 'agents cannot read/write'], [false, 'http only'], [false, 'no logins/cookies'], [true, 'native human experience']], refusal: embedRefusal ?? undefined },
-    { mode: 'webview', icon: <BrowserDisplayIcon mode="webview" size={14} className="text-muted" />, label: BROWSER_DISPLAY_LABEL.webview, features: [[false, 'agents cannot read/write'], [true, 'http and https'], [true, 'logins/cookies'], [true, 'native human experience']] },
   ] satisfies Renderer[]).filter(renderer => offered(renderer.mode));
 
   const choose = (mode: RenderMode) => {
