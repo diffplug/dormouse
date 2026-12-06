@@ -71,11 +71,11 @@ export function ClipboardFailureDialog({ failure, onClose }: { failure: Clipboar
         <p role="alert" className="mt-2 text-xs text-error">That copy failed too. Select the details above and copy them with the keyboard.</p>
       )}
       <div className="mt-4 flex justify-end gap-2 text-xs">
-        <ModalChoiceButton choiceKey="Esc" onClick={onClose} className="min-w-[5rem]">
-          Close
-        </ModalChoiceButton>
         <ModalChoiceButton ref={copyButtonRef} choiceKey="1" tone="primary" onClick={() => void copyDetails()} className="min-w-[7rem]">
           {copyState === 'copied' ? 'Copied' : 'Copy details'}
+        </ModalChoiceButton>
+        <ModalChoiceButton choiceKey="Esc" onClick={onClose} className="min-w-[5rem]">
+          Close
         </ModalChoiceButton>
       </div>
     </ModalFrame>
