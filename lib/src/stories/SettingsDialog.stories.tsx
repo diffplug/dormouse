@@ -676,9 +676,9 @@ export const CommandModeCustom: Story = {
   play: async ({ canvasElement }) => {
     const body = dialog(canvasElement);
     const first = body.getByRole('button', { name: /^First key:/ });
-    await expect(first).toHaveAccessibleName('First key: Left Control');
+    await expect(first).toHaveAccessibleName('First key: Left Ctrl');
     await userEvent.click(first);
     // The other key's row stays, numbered and disabled.
-    await expect(await body.findByRole('menuitemradio', { name: /^Right Control/ })).toHaveAttribute('aria-disabled', 'true');
+    await expect(await body.findByRole('menuitemradio', { name: /^Right Ctrl/ })).toHaveAttribute('aria-disabled', 'true');
   },
 };
