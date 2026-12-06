@@ -42,6 +42,7 @@ describe('the OSC 367 sequences dor skill tools prints', () => {
     const events: ToolEvent[] = [];
     const runKeys = new ToolRunKeys(event => events.push(event));
     const bytes = example.replace(';KEY\x1b\\', `;${runKeys.redeem(runKeys.mint())}\x1b\\`);
+    events.length = 0;
     const parts = createToolMessageSplitter()(`before${bytes}after`);
     expect(parts.filter(part => typeof part === 'string').join('')).toBe('beforeafter');
     for (const part of parts) if (typeof part !== 'string') runKeys.message(part.tool);

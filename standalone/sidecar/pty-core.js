@@ -1657,15 +1657,13 @@ function isProcessAlive(pid) {
 // event sees it; each arrives as a `tool` event, in order with the output
 // (docs/specs/dor-tool.md -> OSC 367). It is `createToolMessageSplitter` in
 // `lib/src/lib/tool-message-splitter.ts`, injected as `sliceSince` is.
-// `redactOutput(id, data)` then takes the live run's key out of what is left
-// (`ToolRunKeys.redact`), so neither the buffer nor a `data` event holds it.
 //
 // `canonicalDirectory(path)` validates a directory to open and canonicalizes
 // both sides of a `runsIn` compare, injected for the same reason:
 // `canonicalLocalDirectory` in `lib/src/host/local-directory.ts`, which
 // `main.js` takes from `git-info.cjs` and VS Code's `pty-host.js` bundles.
 // The default opens nothing.
-module.exports.create = function create(send, ptyModule, { platform = process.platform, replay = false, sliceSince = null, splitOutput = () => (data) => [data], redactOutput = (_id, data) => data, onAux = () => {}, canonicalDirectory = async () => null, resolveBinary = () => undefined, readLocale = platform === 'darwin' ? readAppleLocale : async () => null, scanPorts = createPortScanner((roots, count) => getOpenPortsForPids(roots, { budgetCount: count })), processAlive = isProcessAlive, onInputWritten = () => {} } = {}) {
+module.exports.create = function create(send, ptyModule, { platform = process.platform, replay = false, sliceSince = null, splitOutput = () => (data) => [data], onAux = () => {}, canonicalDirectory = async () => null, resolveBinary = () => undefined, readLocale = platform === 'darwin' ? readAppleLocale : async () => null, scanPorts = createPortScanner((roots, count) => getOpenPortsForPids(roots, { budgetCount: count })), processAlive = isProcessAlive, onInputWritten = () => {} } = {}) {
   if (!ptyModule || typeof ptyModule.spawn !== 'function') {
     throw new TypeError('create() requires a node-pty compatible module');
   }
@@ -1837,7 +1835,7 @@ module.exports.create = function create(send, ptyModule, { platform = process.pl
       const current = ptys.get(id);
       if (current && current !== p) return;
       for (const part of split(read)) {
-        if (typeof part === 'string') output(redactOutput(id, part), current);
+        if (typeof part === 'string') output(part, current);
         else send('tool', { id, body: part.tool });
       }
     });

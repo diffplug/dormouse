@@ -302,9 +302,8 @@ function ensureChild(extensionPath: string): ChildProcess {
       }
       pendingMessages = [];
     } else if (msg.type === 'data') {
-      const data = redactOutput(msg.id, msg.data);
-      bufferData(msg.id, data);
-      for (const cb of callbackSet) cb.onData(msg.id, data);
+      bufferData(msg.id, msg.data);
+      for (const cb of callbackSet) cb.onData(msg.id, msg.data);
     } else if (msg.type === 'tool') {
       for (const cb of callbackSet) cb.onToolMessage?.(msg.id, msg.body);
     } else if (msg.type === 'exit') {
@@ -346,13 +345,6 @@ let extensionPath_ = '';
 
 export function setExtensionPath(p: string): void {
   extensionPath_ = p;
-}
-
-/** Takes the live run's key out of one read before anything buffers or
- *  forwards it (`ToolRunKeys.redact`); the message router's owner streams. */
-let redactOutput = (_id: string, data: string): string => data;
-export function setOutputRedactor(redact: (id: string, data: string) => string): void {
-  redactOutput = redact;
 }
 
 export function addCallbacks(cb: PtyCallbacks): () => void {

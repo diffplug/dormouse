@@ -90,8 +90,6 @@ const ptys = vi.hoisted(() => ({
   flow: [] as string[],
   /** Each PTY's process tree's listening ports, as the pty host scans them. */
   ports: {} as Record<string, unknown[]>,
-  /** What the router takes the live run's key out of each read with. */
-  redact: null as ((id: string, data: string) => string) | null,
 }));
 
 vi.mock('../src/pty-manager', async (importOriginal) => ({
@@ -108,7 +106,6 @@ vi.mock('../src/pty-manager', async (importOriginal) => ({
   respondDorControl: (answer: unknown) => void ptys.dorAnswers.push(answer),
   getBufferedPtys: () => new Map(ptys.buffered),
   getPtyStatus: (id: string) => ptys.buffered.get(id),
-  setOutputRedactor: (redact: NonNullable<typeof ptys.redact>) => { ptys.redact = redact; },
   getScrollback: (id: string) => ptys.scrollback.get(id) ?? null,
   ptyIds: () => ptys.buffered.keys(),
   sendInput: ptys.sendInput,
@@ -333,20 +330,20 @@ it('acts on an OSC 367 open only under its Session\'s live run key', async () =>
   }
 });
 
-it('mints a launch only for a live PTY, takes its run\'s key out of the output, and opens no stream for a late message', async () => {
+it('mints a launch only for a live PTY, and opens no stream for a late message', async () => {
   const owner = fakeWebview();
   const attached = router.attachRouter(owner.channel, {});
   try {
     owner.send({ type: 'dormouse:init' });
-    owner.send({ type: 'pty:spawn', id: 'tool-redact', options: { cwd: '/repo' } });
-    const key = await liveKey(owner, 'tool-redact');
-    expect(ptys.redact!('tool-redact', `cut short;${key}\x07 more`)).toBe('cut short;\x07 more');
-    ptys.callbacks!.onExit('tool-redact', 0);
-    ptys.buffered.set('tool-redact', { alive: false });
-    owner.send({ type: 'tool:control', request: { op: 'launch', id: 'tool-redact' }, requestId: 'exited' });
+    owner.send({ type: 'pty:spawn', id: 'tool-late', options: { cwd: '/repo' } });
+    const key = await liveKey(owner, 'tool-late');
+    ptys.callbacks!.onExit('tool-late', 0);
+    ptys.buffered.set('tool-late', { alive: false });
+    owner.send({ type: 'tool:control', request: { op: 'launch', id: 'tool-late' }, requestId: 'exited' });
     expect(await answered(owner, 'exited')).toMatchObject({ status: 'error' });
-    ptys.callbacks!.onToolMessage('tool-redact', body(stateSequence({ dirty: true }, key)));
-    expect(ptys.redact!('tool-redact', key)).toBe(key);
+    ptys.callbacks!.onToolMessage('tool-late', body(stateSequence({ dirty: true }, key)));
+    expect(owner.posted.flatMap(message => message.type === 'terminal:toolEvents' ? message.events : [])
+      .filter(event => event.kind === 'toolState')).toEqual([]);
   } finally {
     attached.dispose();
   }

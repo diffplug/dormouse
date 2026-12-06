@@ -270,7 +270,6 @@ alertManager.onStateChange((id, state) => {
 
 // Feed PTY data to the alert manager so it can track activity.
 // This is module-level so it runs regardless of webview visibility.
-ptyManager.setOutputRedactor((id, data) => ownerPtyStreams.get(id)?.toolKeys.redact(data) ?? data);
 ptyManager.addCallbacks({
   onData(id: string, data: string) {
     getOwnerPtyStream(id).write(data);

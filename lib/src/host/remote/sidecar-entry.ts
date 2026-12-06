@@ -94,9 +94,6 @@ export interface SidecarSurfaceBridge {
   /** A launch id for the Tool run a window is about to type into `id`
    *  (`ToolRunKeys.mint`); null when `id` names no live PTY. */
   mintToolLaunch(id: string): string | null;
-  /** One read of `id`'s output, after its splitter, without the live run's
-   *  key (`ToolRunKeys.redact`): what the replay buffer and every consumer get. */
-  redactToolKey(id: string, text: string): string;
   /** `dor __tool-key` from Session `id` (`toolKeyResult`). */
   redeemToolLaunch(id: string | undefined, params: unknown): DorControlResult<{ key: string }>;
   /**
@@ -417,7 +414,6 @@ export function createSidecarSurfaceBridge(
 
     // Only for a live PTY: a late mint must not open a stream for none.
     mintToolLaunch: id => (options.mgr.hasPty(id) ? ownerStream(id).parsed.toolKeys.mint() : null),
-    redactToolKey: (id, text) => streams.get(id)?.parsed.toolKeys.redact(text) ?? text,
     redeemToolLaunch: (id, params) => toolKeyResult(id === undefined ? undefined : streams.get(id)?.parsed, params),
 
     onPtySpawn(id, shellNonce) {
@@ -487,7 +483,7 @@ export interface SidecarHostOptions {
   programResume?: ProgramResume;
 }
 
-export interface SidecarHost extends Pick<SidecarSurfaceBridge, 'mintToolLaunch' | 'redeemToolLaunch' | 'redactToolKey'> {
+export interface SidecarHost extends Pick<SidecarSurfaceBridge, 'mintToolLaunch' | 'redeemToolLaunch'> {
   getSaveEndpoint(id: string): ToolSaveEndpoint | null;
   /** The app's one `AlertManager` (`docs/specs/standalone.md` → "Alerts").
    *  `pty-core` reports each aux terminal decision to it. */
@@ -753,7 +749,6 @@ export function createSidecarHost(options: SidecarHostOptions): SidecarHost {
     onPtyEvent: bridge.onPtyEvent,
     mintToolLaunch: bridge.mintToolLaunch,
     redeemToolLaunch: bridge.redeemToolLaunch,
-    redactToolKey: bridge.redactToolKey,
 
     saveBeforeExit: () => service.saveRevocations(),
 

@@ -86,7 +86,7 @@ test('the PTY owner takes OSC 367 out of every PTY\'s output and keeps its Tool 
   // Without the splitter a Tool message reaches the replay buffer and every
   // window as output; a forwarded `tool` event would hand it to a webview
   // (docs/specs/dor-tool.md -> OSC 367).
-  assert.match(source, /nodePty,\s*\{[^}]*splitOutput:\s*createToolMessageSplitter,\s*redactOutput:\s*\(id, data\) => host\.redactToolKey\(id, data\)/);
+  assert.match(source, /nodePty,\s*\{[^}]*splitOutput:\s*createToolMessageSplitter,/);
   assert.match(source, /if \(event !== 'data' && event !== 'tool'\) send\(`pty:\$\{event\}`, data\)/);
 });
 

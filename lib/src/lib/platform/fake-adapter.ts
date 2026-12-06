@@ -527,8 +527,8 @@ export class FakePtyAdapter implements PlatformAdapter {
     const stream = this.ownerStream(id);
     for (const part of stream.split(data)) {
       if (typeof part !== 'string') stream.toolKeys.message(part.tool);
-      else if (options.skipActivity) stream.writeChrome(stream.toolKeys.redact(part));
-      else stream.write(stream.toolKeys.redact(part));
+      else if (options.skipActivity) stream.writeChrome(part);
+      else stream.write(part);
     }
   }
 }

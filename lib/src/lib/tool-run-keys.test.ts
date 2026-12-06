@@ -26,11 +26,13 @@ function launched(runKeys: ToolRunKeys): string {
 }
 
 describe('ToolRunKeys', () => {
-  it('mints a one-time launch id for a fresh 128-bit key', () => {
+  it('mints a one-time launch id for a fresh 128-bit key, spending any earlier one', () => {
     const { runKeys } = keys();
+    const earlier = runKeys.mint();
     const launch = runKeys.mint();
     expect(launch).toMatch(/^[0-9a-f]{32}$/);
-    expect(runKeys.mint()).not.toBe(launch);
+    expect(launch).not.toBe(earlier);
+    expect(runKeys.redeem(earlier)).toBeNull();
     const key = runKeys.redeem(launch);
     expect(validToolKey(key)).toBe(true);
     expect(runKeys.redeem(launch)).toBeNull();
@@ -132,21 +134,20 @@ describe('ToolRunKeys', () => {
     expect(kinds()).toEqual(['toolAnnounce']);
   });
 
-  it('takes the live key out of output, across reads too', () => {
-    const { runKeys } = keys();
-    expect(runKeys.redact('no run, no key')).toBe('no run, no key');
-    const key = launched(runKeys);
-    expect(runKeys.redact(`a;${key}\x1b\\b`)).toBe('a;\x1b\\b');
-    // A start of the key is held until the next read says whether it goes on.
-    expect(runKeys.redact(`c${key.slice(0, 9)}`)).toBe('c');
-    expect(runKeys.redact(`${key.slice(9)}d`)).toBe('d');
-    expect(runKeys.redact(`e${key.slice(0, 5)}`)).toBe('e');
-    expect(runKeys.redact('f')).toBe(`${key.slice(0, 5)}f`);
-    // Too short a start to hold goes out, and the rest of the key does not.
-    expect(runKeys.redact(`g${key.slice(0, 2)}`)).toBe(`g${key.slice(0, 2)}`);
-    expect(runKeys.redact(`${key.slice(2)}h`)).toBe('h');
-    runKeys.fold([finish]);
-    expect(runKeys.redact(key)).toBe(key);
+  it('keeps the reports a run made ahead of the start its shell reports late', () => {
+    // PowerShell without PSReadLine reports a command's E, C, and D together at the next prompt.
+    const { runKeys, events, serve, kinds } = keys();
+    const old = launched(runKeys);
+    serve(old);
+    runKeys.fold([finish, promptStart, promptEnd]);
+    events.length = 0;
+    const key = runKeys.redeem(runKeys.mint())!;
+    serve(key);
+    runKeys.message(body(stateSequence({ dirty: true }, key)));
+    runKeys.fold([start, finish, promptStart]);
+    expect(kinds()).toEqual(['toolRunStart', 'toolAnnounce', 'toolState']);
+    expect(runKeys.reports().map((event) => event.kind)).toEqual(['toolAnnounce', 'toolState']);
+    expect((runKeys.reports()[1] as { state: unknown }).state).toEqual({ dirty: true });
   });
 
   it('spends a launch its run never redeemed once that run is over', () => {

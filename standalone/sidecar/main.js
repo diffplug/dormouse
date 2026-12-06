@@ -97,7 +97,7 @@ const mgr = create((event, data) => {
   // buffers through one implementation. Each aux terminal decision pty-core makes
   // reaches the alerts, which keep an aux terminal inert (docs/specs/alert.md), and
   // each paced slice it writes reaches the flow control, as every write does.
-}, nodePty, { replay: true, sliceSince, splitOutput: createToolMessageSplitter, redactOutput: (id, data) => host.redactToolKey(id, data), onAux: (id, aux) => host.alerts.setAux(id, aux), onInputWritten: (id) => host.inputWritten(id), canonicalDirectory: canonicalLocalDirectory, resolveBinary: resolveBinaryPath });
+}, nodePty, { replay: true, sliceSince, splitOutput: createToolMessageSplitter, onAux: (id, aux) => host.alerts.setAux(id, aux), onInputWritten: (id) => host.inputWritten(id), canonicalDirectory: canonicalLocalDirectory, resolveBinary: resolveBinaryPath });
 
 const host = createSidecarHost({
   send,

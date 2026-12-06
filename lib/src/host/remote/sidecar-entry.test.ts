@@ -912,12 +912,6 @@ describe('the sidecar host', () => {
     expect(out.filter((line) => line.event === 'terminal:toolEvents')).toEqual([]);
   });
 
-  it('takes the live run\'s key out of its output', () => {
-    const key = liveKey('pty-1');
-    expect(host.redactToolKey('pty-1', `cut short;${key}\x07 more`)).toBe('cut short;\x07 more');
-    expect(host.redactToolKey('pty-2', key)).toBe(key);
-  });
-
   it('removes a killed Session\'s alert state', () => {
     host.alerts.notifyFromProtocol('pty-1', REPORT);
     host.handleCommand('pty:kill', { id: 'pty-1' });
