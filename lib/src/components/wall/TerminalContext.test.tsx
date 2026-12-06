@@ -323,6 +323,33 @@ it('keeps presses in an aux terminal\'s portaled copy editor out of context dism
   act(() => document.body.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true })));
   expect(props.onClose).toHaveBeenCalledOnce();
 });
+it('holds the keys in a list whose every row is disabled, Escape closing only the list', async () => {
+  function Move() {
+    const [open, setOpen] = useState(false);
+    return <><ContextAction label="Move to workspace" shortcut="w" onClick={() => setOpen(true)}>move</ContextAction>
+      {open && <ContextChoices label="Move to workspace" onClose={() => setOpen(false)} choices={[{ text: 'New workspace', key: 'n', disabled: true, label: 'Already alone', onChoose: vi.fn() }]} />}</>;
+  }
+  props.workspaceMove = <Move />;
+  render();
+  act(() => container.querySelector<HTMLElement>('[data-terminal-context]')!.focus());
+  await press('w');
+  expect(list('Move to workspace')!.contains(document.activeElement)).toBe(true);
+  await press('t');
+  expect(props.onTodo).not.toHaveBeenCalled();
+  await press('Escape');
+  expect(list('Move to workspace')).toBeNull();
+  expect(props.onClose).not.toHaveBeenCalled();
+});
+
+it('answers no key while its Workspace is hidden', async () => {
+  act(() => root.render(<WorkspaceActiveContext.Provider value={false}><TerminalContextView {...props} /></WorkspaceActiveContext.Provider>));
+  act(() => container.querySelector<HTMLElement>('[data-terminal-context]')!.focus());
+  await press('t');
+  await press('Escape');
+  expect(props.onTodo).not.toHaveBeenCalled();
+  expect(props.onClose).not.toHaveBeenCalled();
+});
+
 it('requires explicit confirmation before resetting an aux terminal, numbered, Keep first', async () => {
   props.mode = 'aux';
   render(); await click('Reset aux terminal'); await click('Keep aux terminal'); expect(props.onReset).not.toHaveBeenCalled();

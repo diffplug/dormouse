@@ -16,6 +16,7 @@ import { usePhoneUrls } from './push-to-phone';
 import type { PhoneUrl } from '../../host/remote/service-protocol';
 import { pushUrlToPhone } from '../../remote/burrow/burrow-status-store';
 import { WindowFocusedContext, WorkspaceActiveContext, type ContextMode } from './wall-context';
+import { markKeyConsumed } from './use-wall-keyboard';
 import { motionIsInstant } from '../../lib/ui-geometry';
 import { oppositeEdge } from '../../lib/lath/model';
 import type { ContextPlacement, ContextSide } from './terminal-context-placement';
@@ -465,20 +466,23 @@ function ContextDialog({ label, onClose, className, choices = [], escape = 'back
   label: string; onClose(): void; className: string; choices?: readonly ContextChoice[]; escape?: string; children?: ReactNode;
 }) {
   const root = useRef<HTMLDivElement>(null);
+  const workspaceActive = useContext(WorkspaceActiveContext);
   // The row focus starts on, then follows focus; the escape row is `choices.length`.
   const [active, setActive] = useState(() => { const first = choices.findIndex(choice => !choice.disabled); return first < 0 ? choices.length : first; });
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null;
     const element = root.current;
-    (element?.querySelector<HTMLElement>('[data-choice]:not(:disabled)') ?? element?.querySelector<HTMLElement>('button') ?? element)?.focus();
+    // The escape row, where every choice is disabled: the list holds the keys while it shows.
+    (element?.querySelector<HTMLElement>('[data-choice]:not(:disabled)') ?? element?.querySelector<HTMLElement>('button:not(:disabled)') ?? element)?.focus();
     return () => { if (previous?.isConnected) previous.focus({ preventScroll: true }); };
   }, []);
   return <div className="absolute inset-0 z-10 bg-app-bg/35" onClick={onClose}>
     <div ref={root} role="dialog" aria-modal="true" aria-label={label} tabIndex={-1} onClick={e => e.stopPropagation()}
       className={`${POPUP_SURFACE_CLASS} absolute inset-x-3 top-3 max-h-[calc(100%-1.5rem)] overflow-auto outline-none ${className}`}
       onKeyDown={event => {
-        if (!contextKeyModifiersOk(event)) return;
+        if (!workspaceActive || !contextKeyModifiersOk(event)) return;
         event.stopPropagation();
+        markKeyConsumed(event.code);
         // A focused button answers Enter and Space itself.
         if (event.key === 'Enter' || event.key === ' ') return;
         event.preventDefault();
@@ -544,8 +548,9 @@ export function ContextShell({ kind, mode, closing = false, origin, placement, o
   ownsKeys?(target: HTMLElement): boolean;
   children(api: ContextShellApi): ReactNode;
 }) {
-  // A hidden Workspace keeps its context open, drawing nothing.
-  useOccludePaneWebviews(useContext(WorkspaceActiveContext));
+  // A hidden Workspace keeps its context open, drawing nothing and answering no key.
+  const workspaceActive = useContext(WorkspaceActiveContext);
+  useOccludePaneWebviews(workspaceActive);
   const motionClass = motionIsInstant() ? '' : closing ? 'terminal-context-exit' : 'terminal-context-enter';
   const surface = useRef<HTMLElement>(null);
   const panel = useRef<HTMLDivElement>(null);
@@ -586,13 +591,14 @@ export function ContextShell({ kind, mode, closing = false, origin, placement, o
     className={`${motionClass} ${closing ? 'pointer-events-none' : ''} ${properties ? 'relative flex min-h-0 flex-col' : 'absolute inset-0'} font-mono text-sm text-foreground outline-none`}
     onContextMenu={event => event.preventDefault()}
     onKeyDown={event => {
-      if (ownsKeys?.(event.target as HTMLElement)) return;
-      if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); return; }
-      // A field keeps its own keys; Escape above still closes. A dialog holds its own.
-      if (properties && contextKeyModifiersOk(event) && !isEditableTarget(event.target) && surface.current && activateContextKey(surface.current, event.key)) {
-        event.preventDefault();
-        event.stopPropagation();
-      }
+      if (!workspaceActive || ownsKeys?.(event.target as HTMLElement)) return;
+      // A field keeps its own keys; Escape still closes. A dialog holds its own.
+      const answered = event.key === 'Escape' ? (close(), true)
+        : properties && contextKeyModifiersOk(event) && !isEditableTarget(event.target) && !!surface.current && activateContextKey(surface.current, event.key);
+      if (!answered) return;
+      event.preventDefault();
+      event.stopPropagation();
+      markKeyConsumed(event.code);
     }}>
     <ContextKeysContext.Provider value={properties}>
     {/* Properties are only as tall as their rows, so a dialog over them makes room. */}
