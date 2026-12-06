@@ -10,7 +10,7 @@
  */
 
 import { tv } from 'tailwind-variants';
-import { PRESS_CLASS } from '../../components/design';
+import { PRESS_SHRINK_CLASS } from '../../components/design';
 // Side-effecting, and load-bearing for Storybook: importing any Pocket screen
 // has to bring Tailwind's utilities with it.
 import '../../index.css';
@@ -29,7 +29,7 @@ import '../../index.css';
  *  - ghost = transparent, inherits the surrounding band fg (header actions).
  */
 export const pkButton = tv({
-  base: `inline-flex items-center justify-center rounded-lg font-medium ${PRESS_CLASS} active:brightness-110 disabled:pointer-events-none disabled:opacity-40 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring`,
+  base: `inline-flex items-center justify-center rounded-lg font-medium ${PRESS_SHRINK_CLASS} active:brightness-110 disabled:pointer-events-none disabled:opacity-40 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring`,
   variants: {
     tone: {
       primary: 'bg-header-active-bg text-header-active-fg',

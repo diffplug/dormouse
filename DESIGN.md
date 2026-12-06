@@ -209,7 +209,7 @@ Motion is feedback, never decoration. Its values live once, as `--motion-*` at t
 
 - **Never ease in.** `linear` is only for spinners and timers.
 - **An exit is faster than its entrance**: `fast` after `enter`.
-- **Every button presses**, sinking to 97% (`PRESS_CLASS`), through the shared button classes (`modalActionButton`, `popupButton`, `chromeButton`, `pkButton`), never per call site. **Hover applies only to a fine pointer** (`@custom-variant hover` in `theme.css` and `site.css`), so a tap never sticks; a press needs no gate.
+- **Every button presses**, sinking to 97% (`PRESS_SHRINK_CLASS`), through the shared button classes (`modalActionButton`, `popupButton`, `chromeButton`, `pkButton`), never per call site. **Hover applies only to a fine pointer** (`@custom-variant hover` in `theme.css` and `site.css`), so a tap never sticks; a press needs no gate.
 - **Reduced motion drops movement and scaling and keeps fades and colour changes.** In CSS, a keyframe's `transform` or `translate` is pinned `!important` so its opacity still plays; JS motion asks `motionIsInstant()`.
 - **Attention keeps its own length**: the alarm pulse, surface flash, copy fill, TODO flourish and spotlight write theirs where they are defined. A new token needs a second user.
 
@@ -277,7 +277,11 @@ A tiny inline label that appears in pane headers and inside doors when a termina
 - **Workspace tab pill + landing spotlight:** the tab's pill is a borderless button — the text as a Door's pill draws it, on a `rounded px-1 py-0.5` hit area (20px tall in the 24px tab) that takes `hover:bg-current/10` and `active:bg-current/20`, with `cursor-pointer` and a `current`-coloured focus-visible outline; no state changes its size, so none moves the tab. The header pill of the Surface its click enters, a reattached Door's included, takes the landing spotlight (`TodoSpotlight`): a `bg-current/30` wash that rises, holds while the focus ring arrives, and fades, with no spring. It is attention, not resolution: no check, no alarm colour, no repeat; a fade, so reduced motion keeps it.
 
 #### Pane Spawn / Kill Choreography
-The most distinctive motion in the system: the Lath animator tweens every leaf's real geometry in JS over `LATH_MOTION_MS` on the house ease-out, so `getBoundingClientRect` stays accurate mid-flight (the selection overlay measures real bounds). A new pane grows from the edge it appeared on while its siblings slide; a dying pane fades, and the last one shrinks toward the bottom right. Reduced motion runs the same path at zero duration (`docs/specs/tiling-engine.md` → "Animation").
+The most distinctive motion in the system. Implemented as `clip-path` reveals, not transforms, so `getBoundingClientRect` stays accurate during the animation (the selection overlay measures real bounds).
+- **Spawn:** 440ms `cubic-bezier(0.22, 1, 0.36, 1)` clip-path reveal from left / top / top-left, depending on which side of the layout the new pane appeared on.
+- **Kill (edge/middle):** 440ms `pane-fade-out`. The neighbor's spawn-grow carries the directional cue; the dying pane just fades.
+- **Kill (last-pane):** 440ms `pane-fade-and-shrink-to-br`, paired with `ring-shrink-to-br` so the focus ring stays glued to the pane as it disappears.
+- **Reduced-motion:** all of the above are nulled.
 
 #### Marching Ants (Command Mode)
 The selection ring around the focused pane in command mode is an SVG with `stroke-dasharray` and a `marching-ants` keyframe that increments `stroke-dashoffset` by `var(--march-offset)`. Color: `var(--color-focus-ring)`. It is the visual signature of "you are now in command mode," so it marches for as long as command mode lasts, pausing only while a Workspace title is being edited, the window is unfocused, or the user prefers reduced motion (timing in `marchingAnts` in `lib/src/cfg.ts`). The ring stays crisp while travelling; motion reads instead from soft directional bands drawn behind each edge, sized by how fast that edge is moving across itself.

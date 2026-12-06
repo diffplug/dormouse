@@ -189,7 +189,7 @@ export const paneHeader = tv({
 export const TODO_PILL_TRACKING_CLASS = 'tracking-[0.08em]';
 
 // A header's bordered pill in its own foreground: the TODO pill. Its transition
-// is the caller's: `transition-colors`, or PRESS_CLASS on a button.
+// is the caller's: `transition-colors`, or PRESS_SHRINK_CLASS on a button.
 export const HEADER_PILL_CLASS = `shrink-0 rounded border border-current px-1.5 py-px text-xs font-semibold ${TODO_PILL_TRACKING_CLASS} hover:bg-current/10 focus:outline-none`;
 
 // Every button's press: a slight sink, with the transition for its hover wash
@@ -197,7 +197,7 @@ export const HEADER_PILL_CLASS = `shrink-0 rounded border border-current px-1.5 
 // a keyframe's `transform` and never reaches layout, so nothing beside the
 // button moves. Reduced motion drops the sink. `lib/src/site/docs-tokens.ts`
 // spells the site's own.
-export const PRESS_CLASS = 'transition motion-safe:active:scale-[0.97]';
+export const PRESS_SHRINK_CLASS = 'transition motion-safe:active:scale-[0.97]';
 
 // Letter-spacing for the alarm overlay's `SPEAKING` / `SPOKEN` labels — wider
 // tracking keeps the small all-caps label legible over the wash.
@@ -249,7 +249,7 @@ export function PopupButtonRow({
 }
 
 export const popupButton = tv({
-  base: `m-0 px-1.5 py-0.5 ${PRESS_CLASS}`,
+  base: `m-0 px-1.5 py-0.5 ${PRESS_SHRINK_CLASS}`,
   variants: {
     flashed: {
       true: 'animate-copy-flash bg-header-active-bg/25 text-header-active-bg',
@@ -401,7 +401,7 @@ export const TERMINAL_CONTEXT_EXIT_MS = MOTION_MS.fast;
 export const TERMINAL_CONTEXT_TEETH_PX = 10;
 
 export const modalActionButton = tv({
-  base: `rounded px-2 py-1.5 text-xs ${PRESS_CLASS} focus-visible:outline focus-visible:outline-1 focus-visible:outline-focus-ring disabled:cursor-not-allowed disabled:opacity-45`,
+  base: `rounded px-2 py-1.5 text-xs ${PRESS_SHRINK_CLASS} focus-visible:outline focus-visible:outline-1 focus-visible:outline-focus-ring disabled:cursor-not-allowed disabled:opacity-45`,
   variants: {
     tone: {
       primary: 'bg-header-active-bg text-header-active-fg',
@@ -453,7 +453,7 @@ export function ModalReviewBlock({
 }
 
 export const modalIconButton = tv({
-  base: `shrink-0 rounded p-0.5 text-muted ${PRESS_CLASS} hover:bg-foreground/10 hover:text-foreground focus-visible:outline focus-visible:outline-1 focus-visible:outline-focus-ring`,
+  base: `shrink-0 rounded p-0.5 text-muted ${PRESS_SHRINK_CLASS} hover:bg-foreground/10 hover:text-foreground focus-visible:outline focus-visible:outline-1 focus-visible:outline-focus-ring`,
 });
 
 export type ModalCloseButtonProps = ComponentProps<'button'>;
@@ -888,7 +888,7 @@ function useModalFocusTrap<TModal extends HTMLElement, TInitial extends HTMLElem
 // header palette — except `windowClose`, whose hover red matches the native
 // OS close button across themes.
 export const chromeButton = tv({
-  base: `flex items-center ${PRESS_CLASS}`,
+  base: `flex items-center ${PRESS_SHRINK_CLASS}`,
   variants: {
     kind: {
       icon: 'h-5 min-w-5 justify-center rounded hover:bg-current/10',

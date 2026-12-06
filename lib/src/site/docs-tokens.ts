@@ -35,7 +35,7 @@ export const ACCENT_BORDER_CLASS = "border-[var(--docs-accent)]";
  *  (both pinned in lib/src/site/docs-accent.test.ts). */
 export const ACTION_TEXT_CLASS = "text-[var(--docs-button-text)]";
 
-/** A slight sink on press, as the app's `PRESS_CLASS`; reduced motion drops it. */
+/** A slight sink on press, as the app's `PRESS_SHRINK_CLASS`; reduced motion drops it. */
 const SITE_BUTTON_BASE = "inline-flex items-center justify-center rounded-md border font-display text-base "
   + "transition motion-safe:active:scale-[0.97] "
   + "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--docs-accent)] "

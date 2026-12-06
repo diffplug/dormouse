@@ -45,7 +45,7 @@ import { TouchUiContext } from './touch-ui-context';
 import type { BrowserDisplayMode } from './wall/agent-browser-screen';
 import { BrowserDisplayIcon } from './wall/BrowserDisplayIcon';
 import { ClipboardFailureGlobal } from './ClipboardFailureDialog';
-import { chromeButton, MOBILE_BAR_HEIGHT_CLASS, modalActionButton, PRESS_CLASS, TODO_PILL_TRACKING_CLASS } from './design';
+import { chromeButton, MOBILE_BAR_HEIGHT_CLASS, modalActionButton, PRESS_SHRINK_CLASS, TODO_PILL_TRACKING_CLASS } from './design';
 import { AlertRingInset, alertRingRow, useAlertRingBurst } from './alert-ring';
 import type { AlertEpisode } from '../lib/alert-episode';
 import { getTerminalInstance, type SessionStatus } from '../lib/terminal-registry';
@@ -253,7 +253,7 @@ function isHardwareKeyTarget(root: HTMLElement, target: EventTarget | null): boo
 
 const MODE_CHIP_CLASS = clsx(
   'flex min-w-0 items-center justify-center gap-1 rounded px-1.5 py-1 font-mono text-xs leading-none',
-  PRESS_CLASS,
+  PRESS_SHRINK_CLASS,
   'focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-1 focus-visible:outline-focus-ring',
   'disabled:pointer-events-none disabled:opacity-35',
 );

@@ -8,12 +8,12 @@ import {
   MOBILE_FONT_SIZE_MIN,
   saveMobileFontSize,
 } from '../lib/mobile-font-size';
-import { PRESS_CLASS } from './design';
+import { PRESS_SHRINK_CLASS } from './design';
 import { ThemePicker } from './ThemePicker';
 
 const STEPPER_BUTTON_CLASS = clsx(
   'grid size-9 place-items-center rounded border border-border hover:bg-app-bg',
-  PRESS_CLASS,
+  PRESS_SHRINK_CLASS,
   'focus-visible:outline focus-visible:outline-1 focus-visible:outline-focus-ring',
   'disabled:pointer-events-none disabled:opacity-35',
 );

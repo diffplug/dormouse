@@ -18,7 +18,7 @@ import { WorkspaceTabMenu } from './WorkspaceTabMenu';
 import { useTodoPillContent } from './TodoPillBody';
 import { AlertRingInset, useAlertRingBurst } from './alert-ring';
 import { programPhaseLabel, ProgramStatusSlot } from './ProgramStatusSlot';
-import { AUTO_NAME_CLASS, chromeButton, DOOR_TAB_CLASS, DOOR_TAB_MIN_WIDTH_PX, HEADER_PALETTE_TRANSITION_CLASS, ModalFrame, modalActionButton, OVERLAY_MAX_HEIGHT, PRESS_CLASS, TAB_INACTIVE_FADE_STYLE, TERMINAL_TOP_RADIUS_CLASS, TODO_PILL_TRACKING_CLASS } from './design';
+import { AUTO_NAME_CLASS, chromeButton, DOOR_TAB_CLASS, DOOR_TAB_MIN_WIDTH_PX, HEADER_PALETTE_TRANSITION_CLASS, ModalFrame, modalActionButton, OVERLAY_MAX_HEIGHT, PRESS_SHRINK_CLASS, TAB_INACTIVE_FADE_STYLE, TERMINAL_TOP_RADIUS_CLASS, TODO_PILL_TRACKING_CLASS } from './design';
 import { createWorkspaceStripDrag, type StripDragHost } from './workspace-strip-drag';
 import { acquireChromeKeyboardLease } from './wall/chrome-keyboard-lease';
 import { getWallHandle } from './wall/wall-handles';
@@ -520,7 +520,7 @@ const WorkspaceTab = memo(function WorkspaceTab({
                 'flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded',
                 // Dimmed, never resized, under the pointer: 70% still reads on
                 // the inactive and the active tab in both themes.
-                PRESS_CLASS, 'hover:opacity-70',
+                PRESS_SHRINK_CLASS, 'hover:opacity-70',
                 'focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-1 focus-visible:outline-current',
                 showClose ? 'mr-1' : 'mr-2.5',
               )}
@@ -539,7 +539,7 @@ const WorkspaceTab = memo(function WorkspaceTab({
                 // the tab's padding put it.
                 'todo-pill-shell shrink-0 cursor-pointer rounded px-1 py-0.5 text-xs font-semibold',
                 TODO_PILL_TRACKING_CLASS,
-                PRESS_CLASS, 'hover:bg-current/10 active:bg-current/20',
+                PRESS_SHRINK_CLASS, 'hover:bg-current/10 active:bg-current/20',
                 // Current-coloured, as a theme's focus ring can match the active tab.
                 'focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-1 focus-visible:outline-current',
                 !showClose && 'mr-1.5',
