@@ -2567,7 +2567,7 @@ export function Wall({
     enterCommandMode,
     minimizePane,
     // `!` means to type in the terminal: it takes the keyboard.
-    openTerminalContext: (id, { mode, origin }) => contextActions.open(id, { origin, mode, keyboard: true, focusTerminal: mode === 'aux' }),
+    openTerminalContext: (id, { mode, origin }) => contextActions.open(id, { origin, mode, focusTerminal: mode === 'aux' }),
     requestKill,
     reopenClosed: () => { void reopenClosed({ gesture: true }); },
     pressInterrupt,

@@ -1,11 +1,11 @@
-import type { ReactNode } from 'react';
-import { ArrowClockwiseIcon, ArrowLeftIcon, ArrowRightIcon, ArrowsOutSimpleIcon, BrowserIcon, CaretDownIcon, LinkIcon, PlugIcon, SmileyXEyesIcon, TerminalIcon, TextTIcon } from '@phosphor-icons/react';
+import { useState, type ReactNode } from 'react';
+import { ArrowClockwiseIcon, ArrowLeftIcon, ArrowRightIcon, ArrowsOutSimpleIcon, BrowserIcon, LinkIcon, PlugIcon, SmileyXEyesIcon, TerminalIcon, TextTIcon } from '@phosphor-icons/react';
 import type { FixedBrowserViewport } from 'dor-lib-common/browser-viewports';
-import { BROWSER_CONTEXT_KEYS, CONTEXT_KEYS, KeyHint, Mnemonic } from './context-keys';
+import { BROWSER_CONTEXT_KEYS, CONTEXT_KEYS, Mnemonic } from './context-keys';
 import { AgentRobotIcon } from './BrowserDisplayIcon';
 import { pushUrlToPhone } from '../../remote/burrow/burrow-status-store';
 import type { RenderMode } from './agent-browser-screen';
-import { ContextAction, ContextCopyAction, ContextDiagnostic, ContextSelectAction, ContextShell, COPY_CHECK, COPY_ICON, KeyedSwitch, PortLaunchActions, useContextAttempt, type PortMode, type TerminalContextViewProps } from './TerminalContextView';
+import { ContextAction, ContextChoices, ContextCopyAction, ContextDiagnostic, ContextShell, COPY_CHECK, COPY_ICON, KeyedSwitch, PortLaunchActions, useContextAttempt, type PortMode, type TerminalContextViewProps } from './TerminalContextView';
 
 /** A screencast's viewport: Resize with pane, or a Fixed size. */
 export interface BrowserContextSize {
@@ -27,7 +27,6 @@ export interface BrowserContextViewProps {
   url: string;
   closing?: boolean;
   origin?: { x: number; y: number };
-  shortcuts?: boolean;
   placement?: TerminalContextViewProps['placement'];
   workspaceMove?: ReactNode;
   todo: boolean;
@@ -59,8 +58,7 @@ export function BrowserContextView(p: BrowserContextViewProps) {
   const copy = (text: string) => () => attempt(() => p.onCopy(text));
   const K = BROWSER_CONTEXT_KEYS;
   const { served, size } = p;
-  return <ContextShell kind="browser" mode="properties" closing={p.closing} origin={p.origin} placement={p.placement}
-    keysLive={!!p.shortcuts && !p.closing} onClose={p.onClose}>
+  return <ContextShell kind="browser" mode="properties" closing={p.closing} origin={p.origin} placement={p.placement} onClose={p.onClose}>
     {({ propertiesStyle, close, frameActions }) => <div data-context-properties className="@container min-h-0 overflow-auto pb-1" style={propertiesStyle}>
       <div data-context-title className="flex min-h-7 min-w-0 items-center gap-1">
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1">
@@ -96,7 +94,7 @@ export function BrowserContextView(p: BrowserContextViewProps) {
               <ContextAction label="Focus the origin terminal" shortcut={K.origin} keyInLabel onClick={() => { close(); served.onFocus!(); }}><TerminalIcon size={15} /><Mnemonic text="origin terminal" k={K.origin} /></ContextAction>
             </>}
         </div>
-        <div data-context-display className="flex min-h-6 min-w-0 items-center gap-1">
+        <div data-context-display className={ROW}>
           <BrowserIcon size={14} className={MARK} />
           <PortLaunchActions url={p.url} offered={p.offered} iframeRefusal={p.iframeRefusal} current={p.current} onPort={mode => attempt(async () => { await p.onDisplay(mode); close(); })}
             onPush={url => attempt(async () => { await pushUrlToPhone(url, p.title); close(); })} />
@@ -118,7 +116,6 @@ export function BrowserContextView(p: BrowserContextViewProps) {
   </ContextShell>;
 }
 
-const CUSTOM = 'custom';
 /** The presets offered by name, each keyed in `BROWSER_CONTEXT_KEYS`; any other size is in the list after them. */
 const NAMED_SIZES = ['desktop', 'phone'] as const;
 const dimensions = ({ width, height }: FixedBrowserViewport) => `${width} × ${height}`;
@@ -130,15 +127,15 @@ function SizeRow({ size, attempt }: { size: BrowserContextSize; attempt(action: 
   // The size shown now when no button names it: another preset, or a custom one.
   const other = size.resize ? null : size.preset && !isNamed(size.preset) ? size.preset : size.custom ? dimensions(size.custom) : null;
   const choose = (name: string) => void attempt(() => size.onPreset(name));
+  const [choosing, setChoosing] = useState(false);
   return <div data-context-size className={ROW}>
     <ArrowsOutSimpleIcon size={14} className={MARK} />
     {named.map(name => <ContextAction key={name} label={`${name} ${dimensions(size.presets[name])}`} pressed={!size.resize && size.preset === name} shortcut={K[name]} keyInLabel onClick={() => choose(name)}><Mnemonic text={name} k={K[name]} /></ContextAction>)}
     <ContextAction label="Resize with pane" pressed={size.resize} shortcut={K.resize} keyInLabel onClick={() => void attempt(size.onResize)}><Mnemonic text="resize with pane" k={K.resize} /></ContextAction>
-    <ContextSelectAction label="Other sizes" shortcut={K.size} active={!!other}
-      face={<><span className="whitespace-nowrap">{other ?? 'more…'}</span><CaretDownIcon size={10} weight="fill" /><KeyHint k={K.size} /></>}
-      onChoose={value => { if (value === CUSTOM) size.onCustom(); else choose(value); }}>
-      {Object.entries(size.presets).filter(([name]) => !isNamed(name)).map(([name, viewport]) => <option key={name} value={name}>{name} {dimensions(viewport)}</option>)}
-      <option value={CUSTOM}>custom…</option>
-    </ContextSelectAction>
+    <ContextAction label="Other sizes" shortcut={K.size} pressed={!!other} onClick={() => setChoosing(true)}>{other ?? 'more'}…</ContextAction>
+    {choosing && <ContextChoices label="Other sizes" onClose={() => setChoosing(false)} choices={[
+      ...Object.entries(size.presets).filter(([name]) => !isNamed(name)).map(([name, viewport]) => ({ text: `${name} ${dimensions(viewport)}`, current: !size.resize && size.preset === name, onChoose: () => choose(name) })),
+      { text: 'custom…', onChoose: size.onCustom },
+    ]} />}
   </div>;
 }

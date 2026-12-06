@@ -39,7 +39,7 @@ Source of truth: `beginPromotion` / `cancelPromotion` / `finishPromotion` / `aux
 
 **Must make diagnostic text drag-selectable**, including detail-dialog errors, without focusing the aux terminal. Copy routing follows `docs/specs/mouse-and-clipboard.md` → "Terminal context input".
 
-Port action overflow follows `docs/specs/layout.md` → "Header context menu".
+The port row's launch list follows `docs/specs/layout.md` → "Header context menu".
 
 The Window-host workspace picker follows `docs/specs/layout.md` → Moving Surfaces between Workspaces.
 

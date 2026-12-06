@@ -10,6 +10,10 @@ Tools remain named for what they are, without exposing a capability URL as an ad
 
 A serving preview's header changed size on every switch while its name was the dev-server chip (standalone, 2026-09-29): the chip names a pane only once the Window's port scan resolves the page's loopback port (600 ms of debounce, then a scan at idle), which landed after the switch's hold had ended, so the address widened to the whole `localhost:<port>/<path>` and shrank back. A name from params changes once, with the retarget, so nothing needs holding.
 
+## Header context menu
+
+The port and display targets once sat inline, fitted to the row's width, the rest behind a `+` key or a native dropdown, so the key for a target depended on the context's width and moved when a placement key resized it, and keys answered only after a keyboard opening (2026-12). One list at every width gives one sequence, `?` `i` and a number, from any opening; a native `<select>` shows no numbers, and WebKit does not open one from a key. Numbering by position keeps a target's number from shifting when an earlier one is unavailable.
+
 ## Pane header responsive sizing
 
 A viewport breakpoint says nothing about a narrow split inside a wide window: at a 1200px viewport every control stayed rendered in a 103px pane and overflowed into its neighbor (innerdogfood QC, 2026-09). Measuring the header and moving fixed controls together keeps long keys and renderer chips from pushing minimize/kill into a neighboring pane; quantizing the measurement to a tier keeps the header from re-rendering on every frame of a sash drag or tween.

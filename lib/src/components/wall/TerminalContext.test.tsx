@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
-import { act } from 'react';
+import { act, useState } from 'react';
 import { paneWebviewsOccluded } from '../../lib/pane-webview-occlusion';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { contextTeeth, teethSlots, TerminalContextView, type TerminalContextViewProps } from './TerminalContextView';
+import { ContextAction, ContextChoices, contextTeeth, teethSlots, TerminalContextView, type ContextChoice, type TerminalContextViewProps } from './TerminalContextView';
 import { TERMINAL_CONTEXT_TEETH_PX } from '../design';
 import { TerminalPaneHeader } from './TerminalPaneHeader';
 import { TerminalPanel } from './TerminalPanel';
@@ -44,6 +44,11 @@ afterEach(() => { if (vi.isFakeTimers()) act(() => { vi.advanceTimersByTime(20);
 const render = () => act(() => root.render(<TerminalContextView {...props} />));
 const button = (label: string) => container.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!;
 const click = async (label: string) => { await act(async () => button(label).click()); };
+const press = (key: string, init: KeyboardEventInit = {}) => act(async () => { (document.activeElement ?? container).dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...init })); });
+const list = (label: string) => container.querySelector(`[role="dialog"][aria-label="${label}"]`);
+const rows = (label: string) => [...list(label)!.querySelectorAll('button')].map(row => row.textContent);
+/** Opens the port row's list and chooses `label` from it. */
+const openIn = async (label: string) => { await click('Open in…'); await click(label); };
 const IMPROVE = 'Improve this Tool';
 
 it('shows static context and initial details together when layout animation is disabled', () => {
@@ -77,88 +82,67 @@ it('keeps the opening action focused and Escape available while suppressing repe
   expect(document.activeElement).toBe(launch);
 });
 
-it('keeps a pending port action focused, blocks repeats, and clears feedback on failure', async () => {
+it('keeps a pending port launch focused on its trigger, blocks repeats, and clears feedback on failure', async () => {
   const launch = Promise.withResolvers<void>();
   props.onPort = vi.fn(() => launch.promise);
   render();
-  const open = button('Open in agent-browser screencast');
+  const open = button('Open in…');
   act(() => open.focus());
-  await click('Open in agent-browser screencast');
+  await openIn('Open in agent-browser screencast');
+  expect(list('Open in')).toBeNull();
   expect(open.textContent).toContain('opening…');
   expect(open.getAttribute('aria-busy')).toBe('true');
   expect(open.disabled).toBe(false);
   expect(document.activeElement).toBe(open);
-  await click('Open in agent-browser screencast');
+  await click('Open in…');
+  expect(list('Open in')).toBeNull();
   expect(props.onPort).toHaveBeenCalledOnce();
   await act(async () => launch.reject(new Error('Launch failed')));
   expect(open.hasAttribute('aria-busy')).toBe(false);
   expect(container.querySelector('[data-context-diagnostic]')?.textContent).toBe('Launch failed');
 });
 
-it('uses labeled title, directory and port actions without a redundant heading', () => {
+it('lists every launch target of every offered provider, numbered by position, without a select', async () => {
   render(); expect(container.querySelector('h1,h2,h3')).toBeNull();
-  for (const label of ['Explain this title', 'Copy absolute path', 'Reveal in Finder', 'Open in system browser', 'Open in iframe embed', 'Open in agent-browser screencast', 'Open in agent-browser popout']) expect(button(label)).not.toBeNull();
+  for (const label of ['Explain this title', 'Copy absolute path', 'Reveal in Finder']) expect(button(label)).not.toBeNull();
   expect(container.querySelector('select')).toBeNull();
+  expect(button('Open in…').textContent).toBe('open [i]n…');
+  await click('Open in…');
+  expect(rows('Open in')).toEqual(['[1]system browser', '[2]iframe embed', '[3]agent-browser screencast', '[4]agent-browser popout', '[5]playwright screencast', '[6]playwright popout']);
+  // Enter takes the first.
+  expect(document.activeElement).toBe(button('Open in system browser'));
 });
-it.each(['system', 'iframe', 'agent-browser-screencast', 'agent-browser-popout'] as const)('dispatches the selected port to %s', async mode => {
+it.each(['system', 'iframe', 'agent-browser-screencast', 'agent-browser-popout'] as const)('dispatches the chosen port to %s', async mode => {
   props.scan = { status: 'loaded', entries: [port(5173), port(6006), port(9229)] }; render();
-  const select = container.querySelector('select')!;
-  act(() => { select.value = '6006'; select.dispatchEvent(new Event('change', { bubbles: true })); });
-  expect(select.parentElement?.textContent).toContain('3 ports');
+  expect(button('Choose a port').textContent).toBe('3 [p]orts');
+  await click('Choose a port');
+  expect(rows('Port')).toEqual(['[1]localhost:5173', '[2]localhost:6006', '[3]localhost:9229']);
+  await act(async () => list('Port')!.querySelector<HTMLButtonElement>('[data-choice-key="2"]')!.click());
+  expect(container.querySelector('[data-context-ports]')!.textContent).toContain('localhost:6006');
   const label = { system: 'Open in system browser', iframe: 'Open in iframe embed', 'agent-browser-screencast': 'Open in agent-browser screencast', 'agent-browser-popout': 'Open in agent-browser popout' }[mode];
-  await click(label); expect(props.onPort).toHaveBeenCalledWith(port(6006), mode); expect(props.onClose).not.toHaveBeenCalled();
+  await openIn(label); expect(props.onPort).toHaveBeenCalledWith(port(6006), mode); expect(props.onClose).not.toHaveBeenCalled();
 });
 it('leads the port actions with the native webview where the host has pane webviews', async () => {
   props.offered = [...props.offered, 'webview']; render();
-  const faces = [...container.querySelectorAll('[data-port-actions] > button')].map(action => action.getAttribute('aria-label'));
-  expect(faces.slice(0, 2)).toEqual(['Open in native webview', 'Open in system browser']);
+  await click('Open in…');
+  expect([...list('Open in')!.querySelectorAll('button')].slice(0, 2).map(row => row.getAttribute('aria-label'))).toEqual(['Open in native webview', 'Open in system browser']);
   await click('Open in native webview'); expect(props.onPort).toHaveBeenCalledWith(port(5173), 'webview');
 });
 it.each(['scanning', 'failed', 'empty'] as const)('distinguishes %s ports', state => {
   props.scan = state === 'empty' ? { status: 'loaded', entries: [] } : { status: state }; render();
   expect(container.textContent).toContain(state === 'empty' ? 'No listening ports' : state === 'failed' ? 'Port scan failed' : 'Scanning ports');
-  expect(button('Open in system browser')).toBeNull();
-});
-it('moves trailing actions into the dropdown on resize and dispatches hidden actions', async () => {
-  let width = 250;
-  const observers = new Set<() => void>();
-  vi.stubGlobal('ResizeObserver', class {
-    constructor(callback: () => void) { observers.add(callback); }
-    observe() {} disconnect() {} unobserve() {}
-  });
-  const client = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function(this: HTMLElement) { return this.hasAttribute('data-port-actions') ? width : 0; });
-  const offset = vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(100);
-  try {
-    render();
-    const dropdown = () => container.querySelector<HTMLSelectElement>('[aria-label="More browser actions"]');
-    expect(button('Open in system browser')).not.toBeNull();
-    expect(button('Open in agent-browser screencast')).toBeNull();
-    expect([...dropdown()!.options].map(option => option.value)).toContain('agent-browser-screencast');
-    const launch = Promise.withResolvers<void>();
-    props.onPort = vi.fn(() => launch.promise); render();
-    await act(async () => { dropdown()!.value = 'agent-browser-screencast'; dropdown()!.dispatchEvent(new Event('change', { bubbles: true })); });
-    expect(props.onPort).toHaveBeenCalledWith(port(5173), 'agent-browser-screencast');
-    expect(dropdown()!.getAttribute('aria-busy')).toBe('true');
-    await act(async () => launch.reject(new Error('Launch failed')));
-    expect(container.querySelector('[data-context-diagnostic]')?.textContent).toBe('Launch failed');
-    act(() => { width = 80; observers.forEach(notify => notify()); });
-    expect(button('Open in system browser')).toBeNull();
-    expect(dropdown()!.options).toHaveLength(6);
-    act(() => { width = 600; observers.forEach(notify => notify()); });
-    expect(dropdown()).toBeNull();
-    expect(button('Open in agent-browser popout')).not.toBeNull();
-  } finally { client.mockRestore(); offset.mockRestore(); vi.unstubAllGlobals(); }
+  expect(button('Open in…')).toBeNull();
 });
 
 it('drops the title explanation label, then a Tool\'s improve label, then compacts the Surface id, as the header narrows', async () => {
-  let width = 460;
+  let width = 560;
   const observers = new Set<() => void>();
   vi.stubGlobal('ResizeObserver', class {
     constructor(callback: () => void) { observers.add(callback); }
     observe() {} disconnect() {} unobserve() {}
   });
   const client = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function(this: HTMLElement) { return this.hasAttribute('data-context-title') ? width : 0; });
-  // Ten pixels a character, twenty an icon: ref 110, explanation 130 or 20 bare, improve 140 or 20 bare, aux switch 140, close 20; gaps 10.
+  // Ten pixels a character, twenty an icon: ref 130, explanation 130 or 20 bare, improve 140 or 20 bare, aux switch 170, close 70; gaps 10.
   const offset = vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function(this: HTMLElement) {
     return (this.textContent?.length ?? 0) * 10 + this.querySelectorAll('svg').length * 20;
   });
@@ -174,18 +158,19 @@ it('drops the title explanation label, then a Tool\'s improve label, then compac
   };
   try {
     render();
-    expect(faces()).toEqual(['surface:3', 'debug title', undefined]);
-    narrow([[420, ['surface:3', 'debug title', undefined]], [419, ['surface:3', '', undefined]],
-      [310, ['surface:3', '', undefined]], [309, ['', '', undefined]], [340, ['surface:3', '', undefined]]]);
+    const id = '[s]urface:3';
+    expect(faces()).toEqual([id, 'debug title', undefined]);
+    narrow([[520, [id, 'debug title', undefined]], [519, [id, '', undefined]],
+      [410, [id, '', undefined]], [409, ['[s]', '', undefined]], [440, [id, '', undefined]]]);
     // Gaining the action re-fits the row with it measured.
     props.onImprove = vi.fn();
     render();
-    expect(faces()).toEqual(['surface:3', '', '']);
+    expect(faces()).toEqual([id, '', '']);
     narrow([
-      [570, ['surface:3', 'debug title', 'improve tool']], [569, ['surface:3', '', 'improve tool']],
-      [460, ['surface:3', '', 'improve tool']], [459, ['surface:3', '', '']],
-      [340, ['surface:3', '', '']], [339, ['', '', '']],
-      [570, ['surface:3', 'debug title', 'improve tool']], [459, ['surface:3', '', '']],
+      [670, [id, 'debug title', 'improve tool']], [669, [id, '', 'improve tool']],
+      [560, [id, '', 'improve tool']], [559, [id, '', '']],
+      [440, [id, '', '']], [439, ['[s]', '', '']],
+      [670, [id, 'debug title', 'improve tool']], [559, [id, '', '']],
     ]);
   } finally { client.mockRestore(); offset.mockRestore(); style.mockRestore(); vi.unstubAllGlobals(); }
 });
@@ -199,7 +184,7 @@ it('re-fits the title row when its aux terminal placement buttons change', () =>
     disconnect() { for (const callbacks of observed.values()) callbacks.delete(this.callback); }
     unobserve() {}
   });
-  const client = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function(this: HTMLElement) { return this.hasAttribute('data-context-title') ? 310 : 0; });
+  const client = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function(this: HTMLElement) { return this.hasAttribute('data-context-title') ? 480 : 0; });
   // As above; each placement side and the close add a twenty-pixel icon to the actions group.
   const offset = vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function(this: HTMLElement) {
     return (this.textContent?.length ?? 0) * 10 + this.querySelectorAll('svg').length * 20;
@@ -207,12 +192,12 @@ it('re-fits the title row when its aux terminal placement buttons change', () =>
   try {
     props.placement = { side: 'bottom', available: ['bottom'], onChange: vi.fn() };
     render();
-    expect(button('Copy surface:3').textContent).toBe('surface:3');
+    expect(button('Copy surface:3').textContent).toBe('[s]urface:3');
     props.placement = { side: 'bottom', available: ['bottom', 'top'], onChange: vi.fn() };
     render();
     const actions = container.querySelector('[data-context-header-actions]')!;
     act(() => observed.get(actions)?.forEach(notify => notify()));
-    expect(button('Copy surface:3').textContent).toBe('');
+    expect(button('Copy surface:3').textContent).toBe('[s]');
   } finally { client.mockRestore(); offset.mockRestore(); vi.unstubAllGlobals(); }
 });
 
@@ -228,16 +213,16 @@ it('drops the explorer label, and its busy text, before truncating the directory
   const resize = (next: number) => act(() => { width = next; observers.forEach(notify => notify()); });
   try {
     render();
-    expect(button('Reveal in Finder').textContent).toContain('reveal in Finder');
+    expect(button('Reveal in Finder').textContent).toBe('[r]eveal in Finder');
     resize(250);
-    expect(button('Reveal in Finder').textContent).not.toContain('reveal in Finder');
+    expect(button('Reveal in Finder').textContent).toBe('[r]');
     props.onExplore = vi.fn(() => new Promise<void>(() => {}));
     render();
     await click('Reveal in Finder');
     expect(button('Reveal in Finder').getAttribute('aria-busy')).toBe('true');
-    expect(button('Reveal in Finder').textContent).toBe('');
+    expect(button('Reveal in Finder').textContent).toBe('[r]');
     resize(400);
-    expect(button('Reveal in Finder').textContent).toContain('reveal in Finder');
+    expect(button('Reveal in Finder').textContent).toContain('[r]eveal in Finder');
   } finally { client.mockRestore(); offset.mockRestore(); vi.unstubAllGlobals(); }
 });
 
@@ -247,86 +232,71 @@ it('confirms the unlabeled path copy with the check alone, keeping its width', a
   await click('Copy absolute path');
   const copy = button('Copy absolute path');
   expect(copy.querySelector('[role="status"] svg')).not.toBeNull();
-  expect(copy.textContent).toBe('');
+  expect(copy.textContent).toBe('[c]');
 });
 
-it('shows a list its key opens inside the context, numbered, and commits a choice as the native list would', () => {
-  const press = (key: string) => act(() => { (document.activeElement ?? container).dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })); });
+it('shows a list its key opens inside the context, and holds the keys until a choice or Escape', async () => {
   props.scan = { status: 'loaded', entries: [port(5173), port(6006), port(9229)] };
-  props.shortcuts = true;
   render();
   act(() => container.querySelector<HTMLElement>('[data-terminal-context]')!.focus());
-  press('p');
-  const list = () => container.querySelector('[role="dialog"][aria-label="Port"]');
-  expect([...list()!.querySelectorAll('button')].map(choice => choice.textContent)).toEqual(['localhost:5173[1]', 'localhost:6006[2]', 'localhost:9229[3]']);
-  expect(list()!.contains(document.activeElement)).toBe(true);
-  // The list holds the keys until a choice or Escape.
-  press('t');
+  await press('p');
+  expect(list('Port')!.contains(document.activeElement)).toBe(true);
+  await press('t');
   expect(props.onTodo).not.toHaveBeenCalled();
-  press('2');
-  expect(list()).toBeNull();
-  expect(container.querySelector<HTMLSelectElement>('select[aria-label="Port"]')!.value).toBe('6006');
-  press('p');
-  press('Escape');
-  expect(list()).toBeNull();
+  await press('2');
+  expect(list('Port')).toBeNull();
+  expect(container.querySelector('[data-context-ports]')!.textContent).toContain('localhost:6006');
+  await press('p');
+  await press('Escape');
+  expect(list('Port')).toBeNull();
   expect(props.onClose).not.toHaveBeenCalled();
-  press('t');
+  await press('t');
   expect(props.onTodo).toHaveBeenCalledOnce();
 });
 
-it('keys a list choice by its own letter where it names one, numbering the rest', () => {
-  const press = (key: string) => act(() => { (document.activeElement ?? container).dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })); });
-  const moved = vi.fn();
-  props.shortcuts = true;
-  props.workspaceMove = <select aria-label="Move to workspace" data-context-key="w" value="" onChange={event => moved(event.target.value)}>
-    <option value="workspace:2">workspace:2 — notes</option>
-    <option value="+" data-choice-key="n">New workspace</option>
-  </select>;
+it('numbers list rows by position, a disabled row too, and keys a row by its own letter where it names one', async () => {
+  const chosen = vi.fn();
+  const choice = (text: string, more: Partial<ContextChoice> = {}): ContextChoice => ({ text, onChoose: () => chosen(text), ...more });
+  function Move() {
+    const [open, setOpen] = useState(false);
+    return <><ContextAction label="Move to workspace" shortcut="w" onClick={() => setOpen(true)}>move</ContextAction>
+      {open && <ContextChoices label="Move to workspace" onClose={() => setOpen(false)} choices={[
+        choice('workspace:2 — refused', { disabled: true, label: 'Refused' }), choice('workspace:3 — notes'), choice('New workspace', { key: 'n' }),
+        ...[4, 5, 6, 7, 8, 9, 10].map(n => choice(`workspace:${n}`)),
+      ]} />}</>;
+  }
+  props.workspaceMove = <Move />;
   render();
   act(() => container.querySelector<HTMLElement>('[data-terminal-context]')!.focus());
-  press('w');
-  const list = container.querySelector('[role="dialog"][aria-label="Move to workspace"]')!;
-  expect([...list.querySelectorAll('button')].map(choice => choice.textContent)).toEqual(['workspace:2 — notes[1]', '[N]ew workspace']);
-  press('n');
-  expect(moved).toHaveBeenCalledWith('+');
+  await press('w');
+  expect(rows('Move to workspace')).toEqual(['[1]workspace:2 — refused', '[2]workspace:3 — notes', '[N]ew workspace', '[4]workspace:4', '[5]workspace:5', '[6]workspace:6', '[7]workspace:7', '[8]workspace:8', '[9]workspace:9', 'workspace:10']);
+  expect(button('Refused').title).toBe('Refused');
+  // Focus lands on the first enabled row, so Enter takes it.
+  expect(document.activeElement).toBe(button('workspace:3 — notes'));
+  await press('1');
+  await press('3');
+  expect(chosen).not.toHaveBeenCalled();
+  await press('n');
+  expect(chosen).toHaveBeenCalledExactlyOnceWith('New workspace');
+  expect(list('Move to workspace')).toBeNull();
+  await press('w');
+  await press('9');
+  expect(chosen).toHaveBeenLastCalledWith('workspace:9');
 });
 
-it('opens a focused list from its arrow keys in the context, never letting a key pick its first entry', () => {
-  const client = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function(this: HTMLElement) { return this.hasAttribute('data-port-actions') ? 80 : 0; });
-  const offset = vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(100);
-  try {
-    render();
-    const more = container.querySelector<HTMLSelectElement>('[aria-label="More browser actions"]')!;
-    const cancels = (key: string) => {
-      const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
-      act(() => { more.dispatchEvent(event); });
-      return event.defaultPrevented;
-    };
-    expect(cancels('s')).toBe(true);
-    expect(cancels('End')).toBe(true);
-    expect(container.querySelector('[role="dialog"]')).toBeNull();
-    expect(cancels(' ')).toBe(false);
-    expect(cancels('Tab')).toBe(false);
-    expect(cancels('ArrowDown')).toBe(true);
-    expect(container.querySelector('[role="dialog"][aria-label="More browser actions"]')).not.toBeNull();
-  } finally { client.mockRestore(); offset.mockRestore(); }
-});
-
-it('uses one pair of automated actions and remembers the selected provider on reopening', async () => {
+it('remembers a chosen provider, listing it first on reopening', async () => {
   render();
-  expect(button('Open in playwright screencast')).toBeNull();
-  act(() => button('switch to playwright').click());
-  expect(button('Open in agent-browser screencast')).toBeNull();
-  await click('Open in playwright screencast');
+  await openIn('Open in playwright screencast');
   expect(props.onPort).toHaveBeenCalledWith(port(5173), 'playwright-screencast');
   act(() => root.render(null));
   render();
-  expect(button('Open in playwright popout')).not.toBeNull();
+  await click('Open in…');
+  expect(rows('Open in').slice(2)).toEqual(['[3]playwright screencast', '[4]playwright popout', '[5]agent-browser screencast', '[6]agent-browser popout']);
 });
-it('disables unsupported host capabilities with an explanation', () => {
+it('disables unsupported host capabilities with an explanation', async () => {
   props.offered = ['playwright-screencast', 'playwright-popout', 'iframe']; props.canExplore = false; render();
+  await click('Open in…');
   expect(button('Open in agent-browser popout')).toBeNull();
-  expect(button('switch to agent-browser')).toBeNull();
   expect(button('Open in playwright popout').disabled).toBe(false);
   expect(button('Directory unavailable on this host').disabled).toBe(true);
 });
@@ -353,10 +323,19 @@ it('keeps presses in an aux terminal\'s portaled copy editor out of context dism
   act(() => document.body.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true })));
   expect(props.onClose).toHaveBeenCalledOnce();
 });
-it('requires explicit confirmation before resetting an aux terminal', async () => {
+it('requires explicit confirmation before resetting an aux terminal, numbered, Keep first', async () => {
   props.mode = 'aux';
   render(); await click('Reset aux terminal'); await click('Keep aux terminal'); expect(props.onReset).not.toHaveBeenCalled();
   await click('Reset aux terminal'); await click('Discard and reset'); expect(props.onReset).toHaveBeenCalledOnce();
+  // By key: focus starts on Keep, so Enter keeps; each number acts at once.
+  await click('Reset aux terminal');
+  expect(document.activeElement).toBe(button('Keep aux terminal'));
+  expect(rows('Reset aux terminal').slice(1)).toEqual(['[1]Keep aux terminal', '[2]Discard and reset']);
+  await press('1');
+  expect(list('Reset aux terminal')).toBeNull();
+  await click('Reset aux terminal');
+  await press('2');
+  expect(props.onReset).toHaveBeenCalledTimes(2);
 });
 
 it('resets at once, with no question, when Labs makes the old aux terminal a pending kill', async () => {
@@ -508,7 +487,7 @@ it('offers Keep open only for a preview slot, as a focusable button that keeps f
   props.onKeepPreview = vi.fn();
   render();
   const keep = button('Keep open');
-  expect(keep.textContent).toBe('Keep open');
+  expect(keep.textContent).toBe('Keep open[k]');
   expect(keep.disabled).toBe(false);
   expect(keep.tabIndex).toBe(0);
   act(() => keep.focus());
@@ -559,7 +538,7 @@ it('faces its teeth toward the source and carries the terminal ground into them'
 
 it('shows properties alone, then the terminal alone, each offering the other', async () => {
   render();
-  for (const label of ['Open in system browser', 'Explain this title', 'Copy absolute path']) expect(button(label)).not.toBeNull();
+  for (const label of ['Open in…', 'Explain this title', 'Copy absolute path']) expect(button(label)).not.toBeNull();
   expect(container.querySelector('[role="switch"][aria-label^="TODO"]')).not.toBeNull();
   expect(container.querySelector('textarea')).toBeNull();
   expect(button('Reset aux terminal')).toBeNull();
@@ -572,7 +551,7 @@ it('shows properties alone, then the terminal alone, each offering the other', a
   render();
   expect(container.querySelector('textarea')).not.toBeNull();
   for (const label of ['Reset aux terminal', 'Move this terminal into a new pane', 'Close terminal context']) expect(button(label)).not.toBeNull();
-  for (const label of ['Open in system browser', 'Explain this title', 'Copy absolute path']) expect(button(label)).toBeNull();
+  for (const label of ['Open in…', 'Explain this title', 'Copy absolute path']) expect(button(label)).toBeNull();
   await click('Show properties');
   expect(props.onModeChange).toHaveBeenLastCalledWith('properties');
 });
@@ -614,37 +593,37 @@ it('focuses the terminal once per request, once it shows, and the controls other
   }
 });
 
-it('labels and answers the properties\' keys only when asked, in the label where it holds the key', async () => {
+it('labels and answers the properties\' keys whatever opened them, in the label where it holds the key', async () => {
   props.placement = { side: 'top', available: ['top', 'bottom'], onChange: vi.fn() };
-  const press = (key: string) => act(() => container.querySelector('[data-terminal-context]')!.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })));
-  render();
-  expect(container.textContent).not.toContain('[s]');
-  press('t');
-  expect(props.onTodo).not.toHaveBeenCalled();
-  props.shortcuts = true;
+  const press = (key: string) => act(async () => { container.querySelector('[data-terminal-context]')!.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })); });
   render();
   // A key in the label is marked there; any other follows the face.
-  for (const [label, text] of [['Copy surface:3', '[s]urface:3'], ['Reveal in Finder', '[r]eveal in Finder'], ['Copy absolute path', '[c]'], ['Open in system browser', 'system browser[1]'], ['Show aux terminal', '[!]'], ['Place context at bottom', '[↓]'], ['Close terminal context', '[Esc]']] as const) {
+  for (const [label, text] of [['Copy surface:3', '[s]urface:3'], ['Reveal in Finder', '[r]eveal in Finder'], ['Copy absolute path', '[c]'], ['Open in…', 'open [i]n…'], ['Show aux terminal', '[!]'], ['Place context at bottom', '[↓]'], ['Close terminal context', '[Esc]']] as const) {
     expect(button(label).textContent, label).toContain(text);
   }
   // The title explanation has no key.
   expect(button('Explain this title').textContent).toBe('debug title');
   const alerts = container.querySelector('[data-context-alerts]')!.textContent;
   expect(alerts).toContain('[T]ODO');
-  press('t');
+  await press('t');
   expect(props.onTodo).toHaveBeenCalledOnce();
-  press('d');
+  await press('d');
   expect(container.querySelector('[role="dialog"]')).toBeNull();
-  press('ArrowDown');
+  await press('ArrowDown');
   expect(props.placement.onChange).toHaveBeenCalledWith('bottom');
-  await act(async () => press('1'));
+  // A number alone does nothing; `i` lists the targets, and a number there launches at once.
+  await press('1');
+  expect(props.onPort).not.toHaveBeenCalled();
+  await press('i');
+  await act(async () => { document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: '1', bubbles: true, cancelable: true })); });
   expect(props.onPort).toHaveBeenCalledWith(port(5173), 'system');
   await click('Explain this title');
   // A disclosure keeps the keys from the controls under it.
-  press('t');
+  await act(async () => { document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 't', bubbles: true, cancelable: true })); });
   expect(props.onTodo).toHaveBeenCalledOnce();
-  press('Escape');
-  press('!');
+  await act(async () => { document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); });
+  expect(container.querySelector('[role="dialog"]')).toBeNull();
+  await press('!');
   expect(props.onModeChange).toHaveBeenCalledWith('aux', true);
   // The terminal mode has no keys of its own.
   props.mode = 'aux';
@@ -654,7 +633,6 @@ it('labels and answers the properties\' keys only when asked, in the label where
 
 it('answers a symbol key printed under Option or AltGr, and no other modified key', () => {
   const press = (key: string, mods: Partial<Pick<KeyboardEventInit, 'altKey' | 'ctrlKey' | 'metaKey'>>) => act(() => container.querySelector('[data-terminal-context]')!.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...mods })));
-  props.shortcuts = true;
   render();
   press('t', { altKey: true });
   press('t', { ctrlKey: true, altKey: true });
@@ -667,29 +645,6 @@ it('answers a symbol key printed under Option or AltGr, and no other modified ke
   expect(props.onModeChange).toHaveBeenCalledTimes(1);
   press('!', { altKey: true });
   expect(props.onModeChange).toHaveBeenCalledTimes(2);
-});
-
-it('shows the overflowed port actions in the row on `+`, and only then answers their keys', async () => {
-  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} unobserve() {} });
-  // Room for one action beside the trigger.
-  const client = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function(this: HTMLElement) { return this.hasAttribute('data-port-actions') ? 250 : 0; });
-  const offset = vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(100);
-  const press = (key: string) => act(async () => { container.querySelector('[data-terminal-context]')!.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })); });
-  try {
-    props.shortcuts = true;
-    render();
-    // With live keys the trigger is a button that names its key, not an unlabeled list.
-    expect(container.querySelector('select[aria-label="More browser actions"]')).toBeNull();
-    expect(button('More browser actions').textContent).toContain('[+]');
-    expect(button('Open in iframe embed')).toBeNull();
-    await press('2');
-    expect(props.onPort).not.toHaveBeenCalled();
-    await press('+');
-    expect(button('More browser actions')).toBeNull();
-    expect(button('Open in iframe embed').textContent).toContain('[2]');
-    await press('2');
-    expect(props.onPort).toHaveBeenCalledWith(port(5173), 'iframe');
-  } finally { client.mockRestore(); offset.mockRestore(); vi.unstubAllGlobals(); }
 });
 
 it('starts the aux terminal on its first showing, never for properties alone', async () => {

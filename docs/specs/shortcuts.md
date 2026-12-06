@@ -87,7 +87,7 @@ Every key not claimed above forwards to the embedded page while a screencast pan
 
 ## Terminal context properties
 
-Live and labeled only when a command key opened the context, while in command mode; a focused list or field keeps its keys. Option/AltGr permits the symbol keys. A list a key opens shows in the context: `1`–`9` choose, `n` a new workspace, arrows move, `Esc` closes it.
+Live and labeled whenever the properties show; a field keeps its keys. Option/AltGr permits the symbol keys. A list, the Reset confirmation included, shows in the context: `1`–`9` choose by position, `n` a new workspace, `Enter` the focused row, arrows move, `Esc` closes it.
 
 | Key | Action |
 |-----|--------|
@@ -95,8 +95,7 @@ Live and labeled only when a command key opened the context, while in command mo
 | `w` | Move to workspace |
 | `r` | Reveal the directory |
 | `p` | Choose a port |
-| `1`–`9` | Port launch actions shown, in row order |
-| `+` | Show overflowed port actions |
+| `i` | List where the port can open |
 | `t` | Toggle TODO |
 | `!` | Show and focus the terminal |
 | `k` | Keep open (preview slot) |
@@ -114,8 +113,7 @@ Live as the terminal context's are.
 | `w` | Move to workspace |
 | `[` / `]` / `r` | Back / Forward / Reload |
 | `o` | Focus the origin terminal |
-| `1`–`9` | Display actions shown, in row order |
-| `+` | Show overflowed display actions |
+| `i` | List where the page can show |
 | `d` / `p` / `z` / `v` | Desktop / phone / Resize with pane / the other sizes |
 | `a` | Copy the command that drives the browser |
 | `t` | Toggle TODO |
