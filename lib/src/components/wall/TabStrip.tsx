@@ -5,12 +5,12 @@ import { clsx } from 'clsx';
 import { PlusIcon } from '@phosphor-icons/react';
 import { renderModeHasTabs } from 'dor-lib-common/browser-providers';
 import type { AgentBrowserTab } from '../../lib/agent-browser-tab';
-import { useOccludePaneWebviews } from '../../lib/pane-webview-occlusion';
-import { Shortcut } from '../design';
+import { ModalChoiceButton, ModalFrame } from '../design';
 import { createWorkspaceStripDrag } from '../workspace-strip-drag';
 import { getAgentBrowserScreenController, type RenderMode } from './agent-browser-screen';
 import { closeTab, runTabCommand } from './browser-tabs';
 import { tabDisplayTitle } from './browser-url';
+import { useDialogKeyboardOwner } from './wall-context';
 
 /** The Surface's `tabs`, driven through its screen's. Absent with fewer than
  *  two tabs. Middle-click closes a tab; a double-click on the strip's own
@@ -123,36 +123,31 @@ export function useTabSwapGate(count: number): { gate(mode: RenderMode, swap: ()
   return { gate, overlay };
 }
 
-/** The typed confirm before a swap to a renderer that keeps only the active
- *  tab closes the `others`. It takes the keyboard as it appears, so the
- *  typed key is its own. */
+/** The confirm, over the pane, before a swap to a renderer that keeps only
+ *  the active tab closes the `others`. */
 function TabSwapConfirm({ others, onContinue, onCancel }: {
   others: number;
   onContinue(): void;
   onCancel(): void;
 }) {
-  useOccludePaneWebviews(true);
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => { ref.current?.focus(); }, []);
+  useDialogKeyboardOwner(true);
+  const [pane, setPane] = useState<HTMLDivElement | null>(null);
+  const continueRef = useRef<HTMLButtonElement>(null);
   return (
-    <div
-      ref={ref}
-      tabIndex={-1}
-      className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-terminal-bg/95 px-6 text-center outline-none"
-      onMouseDown={(e) => e.stopPropagation()}
-      onKeyDown={(e) => {
-        e.stopPropagation();
-        if (e.key === 'c' || e.key === 'C') onContinue();
-        else if (e.key === 'Escape') onCancel();
-      }}
-    >
-      <div className="max-w-sm text-sm text-foreground">
-        This view shows one page, so only the active tab is kept.{' '}
-        <span className="font-semibold">{others} other tab{others === 1 ? '' : 's'}</span> will be closed.
-      </div>
-      <div className="text-xs text-muted">
-        <Shortcut>c</Shortcut> to continue · <Shortcut>Esc</Shortcut> to cancel
-      </div>
+    // The pane's box for the frame. React bubbles the frame's presses through
+    // the portal to here, short of the pane's own.
+    <div ref={setPane} className="pointer-events-none absolute inset-0" onMouseDown={(e) => e.stopPropagation()}>
+      {pane && (
+        <ModalFrame titleId="tab-swap-title" targetElement={pane} initialFocusRef={continueRef} onEscape={onCancel} padding="spacious" align="center">
+          <p id="tab-swap-title" className="max-w-sm text-sm text-foreground">This view shows one page, so only the active tab is kept.</p>
+          <div className="mt-3 flex flex-wrap justify-center gap-2 text-xs">
+            <ModalChoiceButton ref={continueRef} choiceKey="1" tone="primary" onClick={onContinue}>
+              Continue and close {others} other tab{others === 1 ? '' : 's'}
+            </ModalChoiceButton>
+            <ModalChoiceButton choiceKey="Esc" onClick={onCancel}>Cancel</ModalChoiceButton>
+          </div>
+        </ModalFrame>
+      )}
     </div>
   );
 }

@@ -2,7 +2,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { COPY_EDITOR_Z_INDEX, MODAL_LAYERS, ModalFrame, SELECTION_RING_Z_INDEX } from './design';
+import { COPY_EDITOR_Z_INDEX, MODAL_LAYERS, ModalChoiceButton, ModalFrame, SELECTION_RING_Z_INDEX } from './design';
 import { ensureResizeObserver } from './wall/wall-test-utils';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -68,4 +68,44 @@ it.each([{ isComposing: true }, { keyCode: 229 }])('leaves modal Escape and Tab 
   expect(document.activeElement).toBe(dialog.querySelector('button'));
   act(() => document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
   expect(onEscape).toHaveBeenCalledOnce();
+});
+
+// The pairing modal opens over Settings; one Escape must not answer both.
+it('leaves Escape and Tab to the topmost of two stacked modals', () => {
+  const closeUnder = vi.fn();
+  const closeTop = vi.fn();
+  act(() => root.render(<>
+    <ModalFrame titleId="under" onEscape={() => closeUnder()}><h2 id="under">Under</h2><button>Under action</button></ModalFrame>
+    <ModalFrame titleId="top" onEscape={closeTop}><h2 id="top">Top</h2><button>Top one</button><button>Top two</button></ModalFrame>
+  </>));
+  const [under, top] = document.querySelectorAll('[role="dialog"]');
+  const [first, second] = top.querySelectorAll('button');
+  first.focus();
+  act(() => first.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true })));
+  expect(document.activeElement).toBe(second);
+  act(() => second.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })));
+  expect(closeTop).toHaveBeenCalledOnce();
+  expect(closeUnder).not.toHaveBeenCalled();
+  expect(under.querySelector('button')).not.toBe(document.activeElement);
+});
+
+it('presses the choice a bare key names, but not a disabled one, nor from a text field or with a modifier', () => {
+  const chose = vi.fn();
+  act(() => root.render(<ModalFrame titleId="title">
+    <h2 id="title">Title</h2><input />
+    <ModalChoiceButton choiceKey="1" onClick={() => chose(1)}>One</ModalChoiceButton>
+    <ModalChoiceButton choiceKey="2" disabled onClick={() => chose(2)}>Two</ModalChoiceButton>
+  </ModalFrame>));
+  const press = (target: Element, key: string, init: KeyboardEventInit = {}) => {
+    const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...init });
+    act(() => target.dispatchEvent(event));
+    return event.defaultPrevented;
+  };
+  const dialog = document.querySelector('[role="dialog"]')!;
+  expect(press(dialog.querySelector('input')!, '1')).toBe(false);
+  expect(press(dialog, '1', { metaKey: true })).toBe(false);
+  expect(chose).not.toHaveBeenCalled();
+  expect(press(dialog, '2')).toBe(true);
+  expect(press(dialog, '1')).toBe(true);
+  expect(chose).toHaveBeenCalledExactlyOnceWith(1);
 });

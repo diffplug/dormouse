@@ -470,23 +470,22 @@ describe('AgentBrowserPanel render mode controller', () => {
         ],
       }));
     });
-    const gate = () => [...container.querySelectorAll<HTMLElement>('[tabindex="-1"]')]
-      .find((el) => el.textContent?.startsWith('This view shows one page'));
+    const gate = () => document.querySelector<HTMLButtonElement>('[data-modal-key="1"]');
 
     const viewport = { mode: 'fixed', width: 800, height: 600 } as const;
     await act(async () => {
       getAgentBrowserScreenController('ab-panel')?.actions.setRenderMode?.('playwright-screencast', { viewport });
     });
-    expect(gate()).toBeUndefined();
+    expect(gate()).toBeNull();
     expect(onSwapRenderMode).toHaveBeenCalledExactlyOnceWith('ab-panel', 'playwright-screencast', viewport);
 
     await act(async () => {
       getAgentBrowserScreenController('ab-panel')?.actions.setRenderMode?.('iframe');
     });
     expect(onSwapRenderMode).toHaveBeenCalledTimes(1);
-    expect(gate()?.textContent).toContain('1 other tab will be closed');
+    expect(gate()?.textContent).toBe('[1] Continue and close 1 other tab');
     await act(async () => {
-      gate()!.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'c' }));
+      gate()!.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: '1' }));
     });
     expect(onSwapRenderMode).toHaveBeenLastCalledWith('ab-panel', 'iframe');
   });

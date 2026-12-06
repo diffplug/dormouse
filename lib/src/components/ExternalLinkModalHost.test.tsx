@@ -46,7 +46,7 @@ afterEach(() => {
 it('offers no open action for deceptive text, focuses copy, and rejects even a stale confirmation callback', () => {
   act(() => requestExternalLinkConfirmation('https://evil.example/', 'https://trusted.example/'));
   expect(hasOpenButton()).toBe(false);
-  expect(document.activeElement?.textContent).toBe('Copy deceptive URL to clipboard');
+  expect(label(document.activeElement)).toBe('Copy deceptive URL to clipboard');
   act(() => mocks.confirm());
   expect(mocks.open).not.toHaveBeenCalled();
 });
@@ -54,9 +54,7 @@ it('offers no open action for deceptive text, focuses copy, and rejects even a s
 it('opens an ordinary URL only after the user confirms', () => {
   act(() => requestExternalLinkConfirmation('https://trusted.example/'));
   expect(mocks.open).not.toHaveBeenCalled();
-  const open = [...document.body.querySelectorAll('button')].find((button) => button.textContent === 'Open URL');
-  expect(open).toBeDefined();
-  act(() => open!.click());
+  act(() => button('Open URL').click());
   expect(mocks.open).toHaveBeenCalledWith('https://trusted.example/');
 });
 
@@ -65,11 +63,12 @@ it('names the scheme of a link that opens another app, starts on Cancel, and ope
   const title = document.getElementById('external-link-modal-title')!;
   expect(title.textContent).toBe('This link opens another app: vscode: — open in editor');
   expect(document.body.textContent).toContain('registered for vscode: links');
-  expect(document.activeElement?.textContent).toBe('Cancel');
+  expect(label(document.activeElement)).toBe('Cancel');
   act(() => (document.activeElement as HTMLButtonElement).click());
   expect(mocks.open).not.toHaveBeenCalled();
   act(() => requestExternalLinkConfirmation('vscode://file/repo/src/App.tsx:4', 'open in editor'));
-  act(() => button('Open vscode://').click());
+  expect(label(document.querySelector('[data-modal-key="1"]'))).toBe('Open vscode://');
+  press('1');
   expect(mocks.open).toHaveBeenCalledWith('vscode://file/repo/src/App.tsx:4');
 });
 
@@ -156,8 +155,11 @@ const viewers = { handlers: [
   { tool: 'builtin:file', description: 'Rendered document', reason: 'built-in' },
   { tool: 'builtin:code', description: 'Source code', reason: 'built-in' },
 ], config: '/home/me/.config/dormouse/dormouse.yml' };
-const button = (text: string) => [...document.body.querySelectorAll('button')].find(button => button.textContent === text)!;
-const hasOpenButton = () => [...document.body.querySelectorAll('button')].some(button => button.textContent?.startsWith('Open '));
+/** A button by its label, without the `[1]` / `[Esc]` key hints. */
+const button = (text: string) => [...document.body.querySelectorAll('button')].find(button => label(button) === text)!;
+const label = (element: Element | null) => element?.textContent?.replace(/\[[^\]]*\]/g, '').trim();
+const hasOpenButton = () => [...document.body.querySelectorAll('button')].some(button => label(button)?.startsWith('Open '));
+const press = (key: string) => act(() => { document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })); });
 const alertText = () => document.body.querySelector('[role="alert"]')?.textContent;
 const answer = async (request: Request, result: DorControlResult) => { await act(async () => request.respond(result)); };
 const requestFile = async (lookup: DorControlResult = { ok: true, result: viewers }) => {
@@ -166,10 +168,16 @@ const requestFile = async (lookup: DorControlResult = { ok: true, result: viewer
 };
 
 it('loads the picker candidates without opening, then opens the default in the originating Session', async () => {
-  await requestFile();
+  act(() => requestExternalLinkConfirmation(fileUri, '[Image #2]', source));
+  // Still looking: no number answers, and Enter is Cancel's.
+  press('1');
+  expect(requests).toHaveLength(1);
+  expect(label(document.activeElement)).toBe('Cancel');
+  await answer(requests[0], { ok: true, result: viewers });
+  expect(document.activeElement).toBe(document.querySelector('[data-modal-key="1"]'));
   expect(requests).toEqual([expect.objectContaining({ surfaceId: 'pane-a', method: 'tool.openHandlers', params: { target: fileUri, cwd: '/work' } })]);
   expect(document.body.textContent).toContain('Rendered document');
-  act(() => button('Open file').click());
+  act(() => (document.activeElement as HTMLButtonElement).click());
   expect(requests[1]).toMatchObject({ surfaceId: 'pane-a', method: 'surface.tool', terminalLink: true, params: { file: fileUri, surface: 'pane-a', cwd: '/work' } });
   expect(requests[1].params).not.toHaveProperty('tool');
   expect(mocks.open).not.toHaveBeenCalled();
@@ -180,17 +188,16 @@ it('loads the picker candidates without opening, then opens the default in the o
 
 it('opens another candidate explicitly, keeps failures visible, and allows retry', async () => {
   await requestFile();
-  const select = document.body.querySelector('select')!;
-  act(() => { select.value = '1'; select.dispatchEvent(new Event('change', { bubbles: true })); });
   expect(document.body.textContent).toContain('Source code');
-  act(() => button('Open file').click());
+  press('2');
   expect(requests[1].params.tool).toBe('builtin:code');
   act(() => mocks.confirm());
+  press('1');
   expect(requests).toHaveLength(2);
   await answer(requests[1], { ok: false, error: 'File no longer exists' });
   expect(alertText()).toBe('File no longer exists');
   expect(getExternalLinkConfirmationSnapshot()).not.toBeNull();
-  act(() => button('Open file').click());
+  act(() => button('Open in builtin:codeSource code (built-in)').click());
   expect(requests).toHaveLength(3);
 });
 
@@ -206,7 +213,7 @@ it('shows lookup rejection and never falls back to the external opener', async (
 it('ignores an old launch result and old callback after a new link replaces the dialog', async () => {
   await requestFile();
   const oldConfirm = mocks.confirm;
-  act(() => button('Open file').click());
+  press('1');
   act(() => requestExternalLinkConfirmation('https://example.com/'));
   await act(async () => { oldConfirm(); requests[1].respond({ ok: true }); });
   expect(getExternalLinkConfirmationSnapshot()?.uri).toBe('https://example.com/');
@@ -244,33 +251,33 @@ describe('a terminal\'s web link on a host with pane webviews', () => {
   it('opens in a webview pane beside its terminal by default', async () => {
     act(() => requestExternalLinkConfirmation('https://trusted.example/', '', source));
     expect(requests).toHaveLength(0);
-    act(() => button('Open URL').click());
+    // Enter presses the focused default.
+    expect(document.activeElement).toBe(document.querySelector('[data-modal-key="1"]'));
+    act(() => (document.activeElement as HTMLButtonElement).click());
     expect(requests).toEqual([expect.objectContaining({ surfaceId: 'pane-a', method: 'surface.webview', params: { url: 'https://trusted.example/', surface: 'pane-a' } })]);
     expect(mocks.open).not.toHaveBeenCalled();
     await answer(requests[0], { ok: false, error: 'this host has no webview panes' });
     expect(alertText()).toBe('this host has no webview panes');
-    act(() => button('Open URL').click());
+    press('1');
     await answer(requests[1], { ok: true });
     expect(getExternalLinkConfirmationSnapshot()).toBeNull();
   });
 
   it('opens in the system browser when chosen, or with no terminal to open beside', () => {
     act(() => requestExternalLinkConfirmation('https://trusted.example/', '', source));
-    const select = document.body.querySelector('select')!;
-    act(() => { select.value = '1'; select.dispatchEvent(new Event('change', { bubbles: true })); });
-    act(() => button('Open URL').click());
+    press('2');
     expect(mocks.open).toHaveBeenCalledWith('https://trusted.example/');
     expect(requests).toHaveLength(0);
     act(() => clearExternalLinkConfirmation());
     act(() => requestExternalLinkConfirmation('https://trusted.example/'));
-    expect(document.body.querySelector('select')).toBeNull();
+    expect(document.body.querySelector('[data-modal-key="2"]')).toBeNull();
     act(() => button('Open URL').click());
     expect(mocks.open).toHaveBeenCalledTimes(2);
   });
 
   it('keeps mailto in the system opener', () => {
     act(() => requestExternalLinkConfirmation('mailto:me@example.com', '', source));
-    expect(document.body.querySelector('select')).toBeNull();
+    expect(document.body.querySelector('[data-modal-key="2"]')).toBeNull();
     act(() => button('Open email').click());
     expect(mocks.open).toHaveBeenCalledWith('mailto:me@example.com');
   });
@@ -287,7 +294,10 @@ describe('a document link\'s confirmation', () => {
   it('shows the full path and answers yes only on an explicit open, opening nothing itself', async () => {
     const answer = ask();
     expect(document.body.textContent).toContain(path);
-    expect(document.activeElement?.textContent).toBe('Cancel');
+    expect(label(document.activeElement)).toBe('Cancel');
+    // A Tool can raise this one unasked: no number key answers it.
+    press('1');
+    expect(getExternalLinkConfirmationSnapshot()).not.toBeNull();
     act(() => button('Open file').click());
     expect(await answer).toBe(true);
     expect(getExternalLinkConfirmationSnapshot()).toBeNull();

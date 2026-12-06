@@ -137,6 +137,9 @@ it('holds the Wall\'s keys while it is open', async () => {
   await act(async () => dialogButton(/Copy prompt/).dispatchEvent(new KeyboardEvent('keydown', { key: 'a', code: 'KeyA', bubbles: true, cancelable: true })));
   expect(container.querySelector('[data-terminal-context]')).toBeNull();
   expect(dialog()).not.toBeNull();
+  // Its numbers choose the approach, never a Workspace.
+  await act(async () => dialogButton(/Copy prompt/).dispatchEvent(new KeyboardEvent('keydown', { key: '2', code: 'Digit2', bubbles: true, cancelable: true })));
+  expect(dialog()!.querySelector('[role="radio"][aria-checked="true"]')?.textContent).toBe('[2] Reproduce elsewhere, then modify');
 });
 
 it('opens a plain terminal in the declaring file\'s directory beside the Tool, and stays open until closed', async () => {

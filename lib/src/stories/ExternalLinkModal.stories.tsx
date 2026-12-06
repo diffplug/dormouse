@@ -1,11 +1,12 @@
-import { useState, type ComponentProps } from 'react';
+import type { ComponentProps } from 'react';
 import type { Meta, StoryObj } from '@storybook/react';
 import { ExternalLinkModal } from '../components/ExternalLinkModal';
 import { classifyDisplayMatch, inspectExternalUri } from '../lib/external-links';
 import { linkOpenRequest } from '../lib/external-link-confirmation';
 
+// A click on a terminal's link raises the dialog with number keys; a
+// document link, which a Tool's page can raise, without.
 function ExternalLinkModalStory({ uri, displayText, documentLink = false, ...dialog }: { uri: string; displayText: string; documentLink?: boolean } & Pick<ComponentProps<typeof ExternalLinkModal>, 'handlers' | 'error' | 'busy'>) {
-  const [selected, setSelected] = useState(0);
   return (
     <div className="relative h-[360px] w-[680px] overflow-hidden rounded bg-app-bg font-mono text-terminal-fg">
       <div className="p-4 text-sm">
@@ -14,8 +15,7 @@ function ExternalLinkModalStory({ uri, displayText, documentLink = false, ...dia
       </div>
       <ExternalLinkModal
         {...dialog}
-        selected={selected}
-        onSelect={setSelected}
+        userGesture={!documentLink}
         request={documentLink ? linkOpenRequest(uri, 'document') : {
           uri,
           displayText,
@@ -46,6 +46,19 @@ export const Https: Story = {
   args: {
     uri: 'https://github.com/diffplug/dormouse/pull/72?tab=files',
     displayText: '',
+  },
+};
+
+// A terminal's web link on a host with pane webviews: one numbered row per
+// place it can open, the webview first.
+export const WebviewOrBrowser: Story = {
+  args: {
+    uri: 'https://github.com/diffplug/dormouse/pull/2078',
+    displayText: '',
+    handlers: [
+      { tool: 'webview', description: 'A webview pane beside the terminal', reason: 'built-in' },
+      { tool: 'system browser', description: 'The browser this computer opens links with', reason: 'built-in' },
+    ],
   },
 };
 
@@ -122,6 +135,15 @@ export const FileViewers: Story = {
       { tool: 'builtin:file', description: 'Markdown editor', reason: 'built-in; no open rule matches' },
       { tool: 'builtin:code', description: 'code editor (source)', reason: 'built-in' },
     ],
+  },
+};
+
+// Still looking up the viewers: nothing to choose yet.
+export const FileViewersLoading: Story = {
+  args: {
+    uri: 'file:///Users/dev/project/report.md',
+    displayText: '[Report]',
+    busy: true,
   },
 };
 

@@ -5,7 +5,7 @@ import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState
 import { createPortal } from 'react-dom';
 import type { ComponentProps, CSSProperties, HTMLAttributes, ReactNode, RefObject } from 'react';
 import { stepFocus } from './focus-step';
-import { isComposingKey } from '../lib/dom';
+import { isComposingKey, isEditableTarget } from '../lib/dom';
 import type { CopyOutcome } from '../lib/mouse-selection';
 import { rectsEqual } from '../lib/rect-tween';
 import { OVERLAY_VIEWPORT_MARGIN_PX } from '../lib/ui-geometry';
@@ -408,6 +408,23 @@ export const modalActionButton = tv({
   },
   defaultVariants: { tone: 'secondary' },
 });
+
+/** A modal choice labelled with the key that answers it. A single character
+ *  (`1`) is pressed by `ModalFrame` when typed outside a text field; any longer
+ *  label (`Esc`) only names the key `onEscape` answers. Numbered choices count
+ *  from `1` by position, the default first; a disabled one keeps its number. */
+export function ModalChoiceButton({ choiceKey, tone = 'secondary', className, children, ...props }: ComponentProps<'button'> & {
+  choiceKey?: string;
+  tone?: 'primary' | 'secondary';
+}) {
+  return (
+    <button type="button" data-modal-key={choiceKey?.length === 1 ? choiceKey : undefined}
+      className={modalActionButton({ tone, class: className })} {...props}>
+      {choiceKey && <><Shortcut onFill={tone === 'primary'}>{choiceKey}</Shortcut>{' '}</>}
+      {children}
+    </button>
+  );
+}
 
 export const modalReviewBlock = tv({
   base: 'block rounded border border-border bg-app-bg font-mono text-foreground whitespace-pre-wrap',
@@ -821,6 +838,10 @@ const MODAL_FOCUSABLE_SELECTOR = [
   '[tabindex]',
 ].join(',');
 
+/** Mounted keyboard-taking modals, oldest first: only the last answers keys,
+ *  so a modal opened over another (pairing over Settings) is the one Escape closes. */
+const modalStack: object[] = [];
+
 function useModalFocusTrap<TModal extends HTMLElement, TInitial extends HTMLElement>(
   modalRef: RefObject<TModal | null>,
   {
@@ -833,6 +854,13 @@ function useModalFocusTrap<TModal extends HTMLElement, TInitial extends HTMLElem
     disabled?: boolean;
   } = {},
 ): void {
+  const [entry] = useState(() => ({}));
+  useEffect(() => {
+    if (disabled) return;
+    modalStack.push(entry);
+    return () => { modalStack.splice(modalStack.indexOf(entry), 1); };
+  }, [entry, disabled]);
+
   useEffect(() => {
     if (!disabled) initialFocusRef?.current?.focus();
   }, [initialFocusRef, disabled]);
@@ -841,9 +869,19 @@ function useModalFocusTrap<TModal extends HTMLElement, TInitial extends HTMLElem
     if (disabled) return;
     const handleKeyDown = (event: KeyboardEvent) => {
       const modal = modalRef.current;
-      if (!modal) return;
+      if (!modal || modalStack[modalStack.length - 1] !== entry || isComposingKey(event)) return;
 
-      if ((event.key !== 'Escape' && event.key !== 'Tab') || isComposingKey(event)) return;
+      if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey && !isEditableTarget(event.target)) {
+        const choice = Array.from(modal.querySelectorAll<HTMLButtonElement>('button[data-modal-key]'))
+          .find(button => button.dataset.modalKey === event.key);
+        if (!choice || document.querySelector('dialog[open]')) return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (!choice.disabled) choice.click();
+        return;
+      }
+
+      if (event.key !== 'Escape' && event.key !== 'Tab') return;
 
       // A native modal <dialog> (ThemeStoreDialog, ThemeDebuggerDialog) sits in
       // the browser's top layer and owns the keyboard with its own Tab/Escape
@@ -877,7 +915,7 @@ function useModalFocusTrap<TModal extends HTMLElement, TInitial extends HTMLElem
 
     window.addEventListener('keydown', handleKeyDown, true);
     return () => window.removeEventListener('keydown', handleKeyDown, true);
-  }, [modalRef, onEscape, disabled]);
+  }, [modalRef, entry, onEscape, disabled]);
 }
 
 // Chrome buttons: icon-only and labeled triggers used in the standalone app
@@ -936,11 +974,15 @@ export function paneZoomButtonClass(zoomed: boolean, activeHeader: boolean): str
 export function Shortcut({
   children,
   className,
+  onFill = false,
 }: {
   children: ReactNode;
   className?: string;
+  /** On a filled (primary) control, where muted text loses its contrast: the
+   *  control's own colour, dimmed. */
+  onFill?: boolean;
 }) {
-  return <span className={clsx('text-muted', className)}>[{children}]</span>;
+  return <span className={clsx(onFill ? 'opacity-75' : 'text-muted', className)}>[{children}]</span>;
 }
 
 /** Render a string with any `[...]` segments replaced by <Shortcut>. */

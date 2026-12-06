@@ -7,6 +7,9 @@ import { createRoot, type Root } from 'react-dom/client';
 import { useWallKeyboard } from './use-wall-keyboard';
 import type { WallKeyboardCtx } from './keyboard/types';
 import { getLeaderGesture } from '../../lib/command-mode-gesture';
+import { createDialogKeyboardCoordinator, DialogKeyboardContext } from './wall-context';
+import { useTabSwapGate } from './TabStrip';
+import { ensureResizeObserver } from './wall-test-utils';
 
 vi.mock('./keyboard/handle-editable-clipboard', () => ({ handleEditableClipboard: () => false }));
 
@@ -124,6 +127,52 @@ describe('useWallKeyboard inside the terminal context', () => {
     } finally {
       await act(async () => root.unmount());
       context.remove();
+    }
+  });
+});
+
+describe('useWallKeyboard with the tab swap confirm', () => {
+  // The confirm appears in command mode after a render swap chosen by key, so
+  // its answer passes through the Wall's dispatch first.
+  it('lets the confirm answer its own key in command mode', async () => {
+    ensureResizeObserver();
+    const raiseStrayKey = vi.fn();
+    const swapped = vi.fn();
+    const dialogKeyboardActiveRef = { current: false };
+    const acquire = createDialogKeyboardCoordinator(dialogKeyboardActiveRef);
+    let gate!: ReturnType<typeof useTabSwapGate>['gate'];
+    function Gate() {
+      const swap = useTabSwapGate(3);
+      gate = swap.gate;
+      return swap.overlay;
+    }
+    function Harness() {
+      useWallKeyboard({
+        ...makeCtx(),
+        modeRef: { current: 'command' },
+        selectedIdRef: { current: 'surface:browser' },
+        selectedTypeRef: { current: 'pane' },
+        doorsRef: { current: [] },
+        confirmKillRef: { current: null },
+        strayKeyRef: { current: null },
+        renamingRef: { current: null },
+        dialogKeyboardActiveRef,
+        raiseStrayKey,
+      } as unknown as WallKeyboardCtx);
+      return createElement(DialogKeyboardContext.Provider, { value: acquire }, createElement(Gate));
+    }
+    const host = document.body.appendChild(document.createElement('div'));
+    const root = createRoot(host);
+    await act(async () => root.render(createElement(Harness)));
+    try {
+      act(() => gate('iframe', swapped));
+      expect(document.activeElement?.textContent).toBe('[1] Continue and close 2 other tabs');
+      act(() => { document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: '1', bubbles: true, cancelable: true })); });
+      expect(raiseStrayKey).not.toHaveBeenCalled();
+      expect(swapped).toHaveBeenCalledOnce();
+    } finally {
+      await act(async () => root.unmount());
+      host.remove();
     }
   });
 });

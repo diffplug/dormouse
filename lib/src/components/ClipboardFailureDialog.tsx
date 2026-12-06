@@ -10,7 +10,7 @@ import {
 import { ExternalTextLink } from './ExternalTextLink';
 import { acquireChromeKeyboardLease } from './wall/chrome-keyboard-lease';
 import { useDialogKeyboardOwner } from './wall/wall-context';
-import { MODAL_OVERLAY_INSET, modalActionButton, ModalCloseButton, ModalFrame, OVERLAY_MAX_HEIGHT } from './design';
+import { MODAL_OVERLAY_INSET, ModalChoiceButton, ModalCloseButton, ModalFrame, OVERLAY_MAX_HEIGHT } from './design';
 
 /** Opens on a clipboard write that failed every way it could, asking the user
  *  to post its report to the tracking issue. */
@@ -71,12 +71,12 @@ export function ClipboardFailureDialog({ failure, onClose }: { failure: Clipboar
         <p role="alert" className="mt-2 text-xs text-error">That copy failed too. Select the details above and copy them with the keyboard.</p>
       )}
       <div className="mt-4 flex justify-end gap-2 text-xs">
-        <button type="button" onClick={onClose} className={`${modalActionButton({ tone: 'secondary' })} min-w-[5rem]`}>
+        <ModalChoiceButton choiceKey="Esc" onClick={onClose} className="min-w-[5rem]">
           Close
-        </button>
-        <button ref={copyButtonRef} type="button" onClick={() => void copyDetails()} className={`${modalActionButton({ tone: 'primary' })} min-w-[7rem]`}>
+        </ModalChoiceButton>
+        <ModalChoiceButton ref={copyButtonRef} choiceKey="1" tone="primary" onClick={() => void copyDetails()} className="min-w-[7rem]">
           {copyState === 'copied' ? 'Copied' : 'Copy details'}
-        </button>
+        </ModalChoiceButton>
       </div>
     </ModalFrame>
   );
