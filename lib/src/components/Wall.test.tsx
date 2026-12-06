@@ -5209,7 +5209,35 @@ describe('Wall on the Lath engine', () => {
       const context = container.querySelector<HTMLElement>('[data-terminal-context]')!;
       expect(context.dataset.contextMode).toBe('aux');
       expect(context.textContent).toContain('The aux terminal has running work');
+      // The user's own kill: the reveal takes the keyboard.
+      expect(context.contains(document.activeElement)).toBe(true);
     } finally {
+      cleanup();
+    }
+  });
+
+  it('reveals a command kill refused by aux terminal work without taking focus', async () => {
+    const cleanup = untouchedShellWithAux({ untouched: false, auxBusy: true });
+    Object.assign(registry.get('surface:a')!.terminal, { rows: 24, buffer: { active: { baseY: 0, cursorY: 0, viewportY: 0 } } });
+    vi.spyOn(auxTerminals, 'auxHasWork').mockResolvedValue(true);
+    vi.spyOn(auxTerminals, 'openAux').mockResolvedValue({ id: 'surface:aux-a', parentId: 'surface:a' });
+    // Where the user is typing, in another pane.
+    const typing = document.createElement('textarea');
+    document.body.appendChild(typing);
+    try {
+      await act(async () => root.render(<Wall initialPaneIds={['surface:a', 'surface:b']} initialMode="command" />));
+      await flush();
+      typing.focus();
+      const response = await dispatchKill('surface:a');
+      await flushFrame();
+      await flush();
+      expect(response?.ok).toBe(false);
+      const context = container.querySelector<HTMLElement>('[data-terminal-context]')!;
+      expect(context.dataset.contextMode).toBe('aux');
+      expect(context.textContent).toContain('The aux terminal has running work');
+      expect(document.activeElement).toBe(typing);
+    } finally {
+      typing.remove();
       cleanup();
     }
   });

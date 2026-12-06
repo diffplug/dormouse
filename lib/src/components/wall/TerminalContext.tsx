@@ -29,7 +29,7 @@ export function canOpenDirectory(cwd: CwdState, windows: boolean): boolean {
 
 /** `preview`: the Surface is its Workspace's preview slot, which the context
  *  offers to keep (`docs/specs/layout.md` -> Pane header). */
-export function TerminalContext({ id, mode: contextMode, focusRequest, keyboard = false, title, closing, origin, warning: openWarning, tool = false, preview = false, placement, params }: TerminalContextState & ContextView & { title?: string; tool?: boolean; preview?: boolean; params?: Record<string, unknown> } & Pick<TerminalContextViewProps, 'placement'>) {
+export function TerminalContext({ id, mode: contextMode, focusRequest, keyboard = false, title, closing, origin, takeFocus, warning: openWarning, tool = false, preview = false, placement, params }: TerminalContextState & ContextView & { title?: string; tool?: boolean; preview?: boolean; params?: Record<string, unknown> } & Pick<TerminalContextViewProps, 'placement'>) {
   const context = useContext(TerminalContextContext);
   const actions = useContext(WallActionsContext);
   const workspaceActive = useContext(WorkspaceActiveContext);
@@ -93,7 +93,7 @@ export function TerminalContext({ id, mode: contextMode, focusRequest, keyboard 
   const mismatch = !!aux && !!cwd && !!auxCwd && (cwd.path !== auxCwd.path || cwd.isRemote !== auxCwd.isRemote || (cwd.isRemote && cwd.host !== auxCwd.host));
   const source = wallHandleOwning(id);
   const warning = openWarning ?? (auxError || (aux && (!cwd || !auxCwd) ? 'Directory comparison unavailable: a terminal has not reported its directory.' : undefined));
-  return <TerminalContextView placement={placement} mode={contextMode} onModeChange={context.setMode} shortcuts={shortcuts} terminalRole={tool ? 'tool' : 'aux'} closing={closing} origin={origin} surfaceId={id}
+  return <TerminalContextView placement={placement} mode={contextMode} onModeChange={context.setMode} shortcuts={shortcuts} takeFocus={takeFocus} terminalRole={tool ? 'tool' : 'aux'} closing={closing} origin={origin} surfaceId={id}
     navigation={tool ? <ToolNavigationButtons id={id} params={params} /> : undefined}
     workspaceMove={source?.canMoveSurfaces ? <MoveWorkspaceAction id={id} sourceId={source.workspaceId} /> : undefined} titleSources={titleSources} cwd={cwd ? display(cwd) : 'Directory unknown'} auxCwd={auxCwd && display(auxCwd)} mismatch={mismatch}
     scan={scan} todo={activity?.todo === true} notification={activity?.notification} records={activity?.records}

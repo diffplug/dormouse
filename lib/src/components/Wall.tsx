@@ -647,13 +647,16 @@ export function Wall({
     return null;
   }, []);
 
-  /** Reveal a source whose closure its aux terminal refused, with the reason. */
-  const revealRefusal = useCallback((id: string, warning: string) => {
+  /** Reveal a source whose closure its aux terminal refused, with the reason.
+   *  `takeFocus` only for the user's own gesture: a `dor kill` or a Client's
+   *  close can land while they type elsewhere, and the reveal must not take
+   *  their keys. */
+  const revealRefusal = useCallback((id: string, warning: string, takeFocus = true) => {
     const door = doorsRef.current.find(item => item.id === id);
     // Command mode, as `requestKill`'s own Door path: the overlay takes focus.
-    if (door) handleReattachRef.current(door, { enterPassthrough: false });
-    setConfirmKill(null);
-    setTerminalContext({ id, warning });
+    if (door) handleReattachRef.current(door, takeFocus ? { enterPassthrough: false } : { focusNeutral: true });
+    setConfirmKill(current => takeFocus || current?.id === id ? null : current);
+    setTerminalContext({ id, warning, takeFocus });
     setContextView({ mode: 'aux' });
   }, []);
 
@@ -767,7 +770,7 @@ export function Wall({
     pendingSurfaceCloses.current.add(id);
     try {
       const refused = await auxRefusal(id);
-      if (refused) { revealRefusal(id, refused); return refused; }
+      if (refused) { revealRefusal(id, refused, editors === 'ask'); return refused; }
       if (isToolDirty(id, lath.getMeta(id)?.params)
         && !(editors === 'ask' ? await confirmToolEditorsClose([id]) : editors.includes(id))) return UNSAVED_TOOL_REFUSAL;
       const transferring = transferRefusal(id);
@@ -795,7 +798,7 @@ export function Wall({
       transferRefusal: () => transferRefusal(id),
       auxRefusal: async () => {
         const refused = await auxRefusal(id);
-        if (refused) revealRefusal(id, refused);
+        if (refused) revealRefusal(id, refused, false);
         return refused;
       },
       needsConfirm: () => closeKind(id, lath.getMeta(id)?.params) === 'confirm',

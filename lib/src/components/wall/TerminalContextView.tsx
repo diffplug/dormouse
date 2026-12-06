@@ -77,6 +77,8 @@ export interface TerminalContextViewProps {
   closing?: boolean;
   /** Viewport coordinates the reveal grows from; absent, the top-left corner. */
   origin?: { x: number; y: number };
+  /** Default true: the context takes focus when it shows. */
+  takeFocus?: boolean;
   surfaceId: string; cwd: string; auxCwd?: string; mismatch?: boolean;
   workspaceMove?: ReactNode;
   navigation?: ReactNode;
@@ -600,8 +602,10 @@ export interface ContextShellApi {
 
 /** A context's frame, terminal or browser: its reveal and exit, outside-press dismissal,
  *  teeth toward its source, placement, and keys (`docs/specs/layout.md` → Header context menu). */
-export function ContextShell({ kind, mode, closing = false, origin, placement, keysLive, onClose, modal, ownsKeys, children }: {
+export function ContextShell({ kind, mode, closing = false, origin, takeFocus = true, placement, keysLive, onClose, modal, ownsKeys, children }: {
   kind: 'terminal' | 'browser'; mode: ContextMode; closing?: boolean; origin?: { x: number; y: number };
+  /** False: showing leaves focus where it is. */
+  takeFocus?: boolean;
   placement?: TerminalContextViewProps['placement']; keysLive: boolean; onClose(): void;
   /** A detail dialog over the content: Tab stays in it, Escape closes it, and the context's keys rest. */
   modal?: { root: RefObject<HTMLElement | null>; close(): void } | null;
@@ -626,7 +630,9 @@ export function ContextShell({ kind, mode, closing = false, origin, placement, k
     element.style.setProperty('--context-origin-x', `${origin ? origin.x - rect.left : 0}px`);
     element.style.setProperty('--context-origin-y', `${origin ? origin.y - rect.top : 0}px`);
   }, [origin]);
-  useEffect(() => { if (!closing) surface.current?.focus({ preventScroll: true }); }, [closing]);
+  // Read at mount only: a later prop change never moves focus.
+  const focusOnShow = useRef(takeFocus);
+  useEffect(() => { if (!closing && focusOnShow.current) surface.current?.focus({ preventScroll: true }); }, [closing]);
   const close = useCallback(() => { if (surface.current) snapshotExit(surface.current, content.current); onClose(); }, [onClose]);
   useEffect(() => {
     if (closing) return;
@@ -704,7 +710,7 @@ export function TerminalContextView(p: TerminalContextViewProps) {
   const properties = p.mode === 'properties';
   const terminalName = isTool ? 'Tool' : 'Aux';
   const notification = p.notification && { heading: notificationHeading(p.notification), body: p.notification.body };
-  return <ContextShell kind="terminal" mode={p.mode} closing={p.closing} origin={p.origin} placement={p.placement}
+  return <ContextShell kind="terminal" mode={p.mode} closing={p.closing} origin={p.origin} takeFocus={p.takeFocus} placement={p.placement}
     keysLive={!!p.shortcuts && properties && !p.closing} onClose={p.onClose}
     modal={detail ? { root: detailRoot, close: () => setDetail(null) } : null}
     ownsKeys={target => !!target.closest('[data-aux-terminal], [data-context-terminal]')}
