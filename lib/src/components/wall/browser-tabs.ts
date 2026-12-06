@@ -19,6 +19,9 @@ export interface BrowserTabs {
    *  active; absent where the renderer offers none (a Tool's page). Without
    *  it the tab chords are the page's, which may bind them itself. */
   open?(url?: string): void;
+  /** Move a tab to `index` in the strip, keeping its page and which tab is
+   *  active; absent where the renderer cannot reorder its tabs. */
+  move?(tabId: string, index: number): void;
 }
 
 /**

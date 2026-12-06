@@ -62,7 +62,7 @@ Source of truth: `lib/src/components/wall/SurfacePaneHeader.tsx`, `lib/src/compo
 
 ## Tabs
 
-The screencasts and `webview` are tabbed, `webview` with a pane webview per tab (`docs/specs/webview-pane.md` -> "Lifetime"); `iframe` is single-page (its page's new-tab request: [Iframe Renderer](#iframe-renderer)). A Tool's page takes no tab chords and offers no new tab by any route (rationale). A minimized browser's Door counts the tabs `tabs` names.
+The screencasts and `webview` are tabbed, `webview` with a pane webview per tab (`docs/specs/webview-pane.md` -> "Lifetime"); `iframe` is single-page (its page's new-tab request: [Iframe Renderer](#iframe-renderer)). A Tool's page takes no tab chords and offers no new tab by any route (rationale). A minimized browser's Door counts the tabs `tabs` names. Dragging a `webview` tab reorders the strip and the params; a screencast's tabs stay put, as neither CLI moves one.
 
 - **Must open a new tab blank, active, and shown, its header's URL editor holding the keyboard**; an address entered there navigates that tab, even before the host answered.
 - **Never close the last tab from the pane.** Next and previous wrap; an nth past the last tab does nothing.

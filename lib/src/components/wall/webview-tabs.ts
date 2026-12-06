@@ -93,6 +93,13 @@ export class WebviewTabs implements BrowserTabs {
     this.set(this.tabs.map((tab) => ({ ...tab, active: tab.tabId === tabId })));
   };
 
+  move = (tabId: string, index: number): void => {
+    const tab = this.tabs.find((candidate) => candidate.tabId === tabId);
+    const rest = this.tabs.filter((candidate) => candidate !== tab);
+    if (!tab || this.tabs[index] === tab) return;
+    this.set([...rest.slice(0, index), tab, ...rest.slice(index)]);
+  };
+
   /** Close the tab and its view; a closed active tab hands over to its right
    *  neighbour, else its left. The last tab never closes. */
   close = (tabId: string): void => {
