@@ -21,6 +21,7 @@ const CHECKOUT = 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1';
 // Read from the workflow, not pinned here, so a tend regeneration doesn't break these cases.
 const TEND = real.workflows['tend-review.yaml'].match(/max-sixty\/tend\/claude@[^\s#]+/)[0];
 const RUNTIME = real.workflows['tend-review.yaml'].match(/max-sixty\/tend\/setup-runtime@[^\s#]+/)[0];
+const REPORT = real.workflows['tend-review.yaml'].match(/max-sixty\/tend\/report-failure@[^\s#]+/)[0];
 
 const cases = [
   ['an action referenced by tag', edit('ci.yml', `uses: ${CHECKOUT}`, 'uses: actions/checkout@v7'), 'by something other than a commit hash'],
@@ -31,6 +32,8 @@ const cases = [
   ['tend unpinned', edit('tend-review.yaml', TEND, 'max-sixty/tend/claude@main'), 'not a released version'],
   ['tend runtime referenced outside tend-*.yaml', edit('ci.yml', `uses: ${CHECKOUT}`, `uses: ${RUNTIME}`), 'which only `tend-*.yaml` may reference by tag'],
   ['tend runtime unpinned', edit('tend-review.yaml', RUNTIME, 'max-sixty/tend/setup-runtime@main'), 'not a released version'],
+  ['tend failure report referenced outside tend-*.yaml', edit('ci.yml', `uses: ${CHECKOUT}`, `uses: ${REPORT}`), 'which only `tend-*.yaml` may reference by tag'],
+  ['tend failure report unpinned', edit('tend-review.yaml', REPORT, 'max-sixty/tend/report-failure@main'), 'not a released version'],
   ['tend below 0.1.19', edit('tend-review.yaml', TEND, 'max-sixty/tend/claude@0.1.18'), 'below 0.1.19'],
   ['tend in yolo mode', edit('tend-review.yaml', 'merge: restricted', 'merge: yolo'), 'passes `merge: yolo`'],
   ['.config/tend.yaml in yolo mode', (inputs) => { inputs.tendConfig = inputs.tendConfig.replace('merge: restricted', 'merge: yolo'); }, '.config/tend.yaml sets `merge: yolo`'],
