@@ -11,7 +11,6 @@ import type { Direction } from '../../lib/lath/layout';
 import {
   type Frame,
   type LathAnimator,
-  LATH_EASING,
   LATH_MOTION_MS,
   createAnimator,
 } from '../../lib/lath/animator';
@@ -256,7 +255,7 @@ export function createLathWallEngine(
   // reduced-motion toggle applies at once, as it does to the ring.
   const durationMs = (): number =>
     opts?.durationMs ?? (motionIsInstant() ? 0 : LATH_MOTION_MS);
-  const animator = createAnimator({ durationMs, easing: LATH_EASING });
+  const animator = createAnimator({ durationMs });
 
   // Presentation-only side state (never in the store snapshot): the frame/wake
   // listener sets. Enter hints live in the store; dying state lives in the animator.
