@@ -2118,13 +2118,13 @@ describe('Wall on the Lath engine', () => {
     }
   });
 
-  it('opens a second webview Surface for dor webview --new-pane', async () => {
+  it('opens a second webview Surface for dor webview --fresh', async () => {
     installPaneWebview(fake);
     await act(async () => root.render(<Wall initialPaneIds={['surface:a']} initialMode="command" />));
     await flush();
     const id = (await controlRequest(SURFACE_CONTROL_METHODS.webview, { url: 'https://a.example/', focus: false }))!.result!.surfaceId as string;
 
-    const second = await controlRequest(SURFACE_CONTROL_METHODS.webview, { url: 'https://a.example/', focus: false, newPane: true });
+    const second = await controlRequest(SURFACE_CONTROL_METHODS.webview, { url: 'https://a.example/', focus: false, fresh: true });
     expect(second).toMatchObject({ ok: true, result: { status: 'created' } });
     expect(second!.result!.surfaceId).not.toBe(id);
     expect(leafIds()).toEqual(expect.arrayContaining([id, second!.result!.surfaceId]));
@@ -2146,7 +2146,7 @@ describe('Wall on the Lath engine', () => {
       expect(flashed(id)).toBe(true);
       expect(await controlRequest(SURFACE_CONTROL_METHODS.iframe, { url: 'http://localhost:5173/docs', focus: false }))
         .toMatchObject({ ok: true, result: { status: 'created' } });
-      expect(await controlRequest(SURFACE_CONTROL_METHODS.iframe, { url: 'http://localhost:5173/', focus: false, newPane: true }))
+      expect(await controlRequest(SURFACE_CONTROL_METHODS.iframe, { url: 'http://localhost:5173/', focus: false, fresh: true }))
         .toMatchObject({ ok: true, result: { status: 'created' } });
       expect(leafIds()).toHaveLength(4);
     } finally {

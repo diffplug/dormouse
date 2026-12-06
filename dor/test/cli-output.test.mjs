@@ -1292,7 +1292,7 @@ test('iframe and webview default a schemeless hostname to https, and a loopback 
   }
 });
 
-test('webview forwards --new-pane, and prints a reused surface as existing', async () => {
+test('webview forwards --fresh, and prints a reused surface as existing', async () => {
   const client = fixtureClient();
   client.webviewSurface = async function (request) {
     this.requests.push({ method: 'webviewSurface', request });
@@ -1300,8 +1300,8 @@ test('webview forwards --new-pane, and prints a reused surface as existing', asy
   };
   const reused = await runCli(['webview', 'https://example.com/'], { client });
   assert.equal(reused.stdout, 'existing surface:2  "https://example.com/"\n');
-  await runCli(['webview', '--new-pane', 'https://example.com/'], { client });
-  assert.deepEqual(client.requests.map((entry) => entry.request.newPane), [undefined, true]);
+  await runCli(['webview', '--fresh', 'https://example.com/'], { client });
+  assert.deepEqual(client.requests.map((entry) => entry.request.fresh), [undefined, true]);
 });
 
 test('iframe surfaces a zero-port resolution error to stderr with exit 1', async () => {

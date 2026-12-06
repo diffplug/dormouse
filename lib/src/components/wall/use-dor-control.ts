@@ -116,7 +116,6 @@ export type DorControlParams = {
   key?: unknown;
   lines?: unknown;
   minimized?: unknown;
-  newPane?: unknown;
   timeoutMs?: unknown;
   until?: unknown;
   restart?: unknown;
@@ -2332,7 +2331,7 @@ export function useDorControl({
       }
       const minimized = booleanParam(params.minimized);
       // A request without `focus` (a link click) focuses what it reveals.
-      const reused = booleanParam(params.newPane) ? null
+      const reused = booleanParam(params.fresh) ? null
         : showInOpenSurface(renderMode, url, { minimized, focusNeutral: params.focus !== undefined && !focus });
       if (reused) {
         detail.respond({ ok: true, result: { status: 'existing', surfaceId: reused.id, url, minimized: !reused.shown } });

@@ -4,7 +4,7 @@ Invocation: `dor iframe --help`
 
 ```text
 USAGE
-  dor iframe [--focus] [--json] [--minimize] [--from handle] [--new-pane] [--workspace ref] <target>
+  dor iframe [--focus] [--json] [--minimize] [--from handle] [--fresh] [--workspace ref] <target>
   dor iframe --help
 
 Opens an http:// page in a high-fidelity iframe surface for a human to look at.
@@ -13,7 +13,7 @@ Agents cannot read or drive an iframe surface, and it drops the page's cookies, 
 
 A page from another machine opens only from a private network you allow, from its warning or Settings → Network; a page on the internet never does.
 
-If an iframe surface in the Workspace already shows the URL, Dormouse reveals it instead of opening another, unless --new-pane is given.
+If an iframe surface in the Workspace already shows the URL, Dormouse reveals it instead of opening another, unless --fresh is given.
 
 A new surface replaces the caller surface if it is an untouched terminal. Otherwise Dormouse creates a split next to the caller/focused surface.
 
@@ -51,7 +51,7 @@ FLAGS
      [--json]       Print a JSON result or error object.
      [--minimize]   Create or replace the surface minimized.
      [--from]       Surface to replace or split from.
-     [--new-pane]   Open a new surface even if one could be reused.
+     [--fresh]      Open a new surface even if one could be reused.
      [--workspace]  Workspace id or exact workspace-name: reference.
   -h  --help        Print help information and exit
       --            All subsequent inputs should be interpreted as arguments

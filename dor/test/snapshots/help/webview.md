@@ -4,7 +4,7 @@ Invocation: `dor webview --help`
 
 ```text
 USAGE
-  dor webview [--focus] [--json] [--minimize] [--from handle] [--new-pane] [--workspace ref] <target>
+  dor webview [--focus] [--json] [--minimize] [--from handle] [--fresh] [--workspace ref] <target>
   dor webview --help
 
 Opens a page in a native webview surface: a real browser pane for a human to look at and use. The page loads at its own origin, so https:// pages and logins work in it.
@@ -13,7 +13,7 @@ Agents cannot read or drive a webview surface. To read or drive a page, use `dor
 
 Only the Dormouse app has webview surfaces, on macOS 14 or later and on Windows. Elsewhere the command fails before any pane opens, naming `dor iframe <url>` for an http:// page and `dor agent-browser open <url>` otherwise.
 
-A Workspace keeps one webview surface: the URL opens there as a new tab, or selects the tab already showing it, and a minimized one is revealed. With --new-pane, or when the Workspace has none, a new surface opens.
+A Workspace keeps one webview surface: the URL opens there as a new tab, or selects the tab already showing it, and a minimized one is revealed. With --fresh, or when the Workspace has none, a new surface opens.
 
 A new surface replaces the caller surface if it is an untouched terminal. Otherwise Dormouse creates a split next to the caller/focused surface.
 
@@ -51,7 +51,7 @@ FLAGS
      [--json]       Print a JSON result or error object.
      [--minimize]   Create or replace the surface minimized.
      [--from]       Surface to replace or split from.
-     [--new-pane]   Open a new surface even if one could be reused.
+     [--fresh]      Open a new surface even if one could be reused.
      [--workspace]  Workspace id or exact workspace-name: reference.
   -h  --help        Print help information and exit
       --            All subsequent inputs should be interpreted as arguments

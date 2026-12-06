@@ -20,8 +20,8 @@ USAGE
   dor kill <surface> [--confirm-if-read text|--confirm-dangerously] [--json] [--workspace ref]
   dor reopen [--json]
   dor move <surface> <workspace>|--new-workspace [--workspace source] [--focus] [--dangerously-destroy-iframe-page-state] [--json]
-  dor iframe [--focus] [--json] [--minimize] [--from handle] [--new-pane] [--workspace ref] <target>
-  dor webview [--focus] [--json] [--minimize] [--from handle] [--new-pane] [--workspace ref] <target>
+  dor iframe [--focus] [--json] [--minimize] [--from handle] [--fresh] [--workspace ref] <target>
+  dor webview [--focus] [--json] [--minimize] [--from handle] [--fresh] [--workspace ref] <target>
   dor agent-browser [--key name|--session name|--surface handle] [--from handle] [--workspace ref] [--focus] [args...]
   dor playwright [--key name|--session name|--surface handle] [--from handle] [--workspace ref] [--focus] [args...]
   dor list [--workspace ref|--all] [--window ref] [--kind terminal|browser|tool] [--view paned|zoomed|minimized] [--command text] [--cwd path] [--port number] [--ports] [--json]

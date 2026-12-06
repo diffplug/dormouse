@@ -33,7 +33,7 @@ interface UrlPaneFlags extends WorkspaceScopedFlags {
   readonly json?: boolean;
   readonly minimize?: boolean;
   readonly from?: string;
-  readonly newPane?: boolean;
+  readonly fresh?: boolean;
 }
 
 interface UrlPane {
@@ -57,7 +57,7 @@ Agents cannot read or drive an iframe surface, and it drops the page's cookies, 
 
 A page from another machine opens only from a private network you allow, from its warning or Settings → Network; a page on the internet never does.`,
   schemes: 'http://',
-  reuse: `If an iframe surface in the Workspace already shows the URL, Dormouse reveals it instead of opening another, unless --new-pane is given.`,
+  reuse: `If an iframe surface in the Workspace already shows the URL, Dormouse reveals it instead of opening another, unless --fresh is given.`,
   open: (client, request) => client.iframeSurface(request),
 });
 
@@ -70,7 +70,7 @@ Agents cannot read or drive a webview surface. To read or drive a page, use \`do
 
 Only the Dormouse app has webview surfaces, on macOS 14 or later and on Windows. Elsewhere the command fails before any pane opens, naming \`dor iframe <url>\` for an http:// page and \`dor agent-browser open <url>\` otherwise.`,
   schemes: 'http:// or https://',
-  reuse: `A Workspace keeps one webview surface: the URL opens there as a new tab, or selects the tab already showing it, and a minimized one is revealed. With --new-pane, or when the Workspace has none, a new surface opens.`,
+  reuse: `A Workspace keeps one webview surface: the URL opens there as a new tab, or selects the tab already showing it, and a minimized one is revealed. With --fresh, or when the Workspace has none, a new surface opens.`,
   open: (client, request) => client.webviewSurface(request),
 });
 
@@ -121,7 +121,7 @@ JSON output:
           json: { kind: 'boolean', brief: 'Print a JSON result or error object.', optional: true, withNegated: false },
           minimize: { kind: 'boolean', brief: 'Create or replace the surface minimized.', optional: true, withNegated: false },
           from: { kind: 'parsed', parse: stringParser, brief: 'Surface to replace or split from.', optional: true, placeholder: 'handle' },
-          newPane: { kind: 'boolean', brief: 'Open a new surface even if one could be reused.', optional: true, withNegated: false },
+          fresh: { kind: 'boolean', brief: 'Open a new surface even if one could be reused.', optional: true, withNegated: false },
           workspace: workspaceFlag,
         },
         positional: {
@@ -152,7 +152,7 @@ JSON output:
             focus: flags.focus === true,
             surface: flags.from,
             url,
-            ...(flags.newPane ? { newPane: true } : {}),
+            ...(flags.fresh ? { fresh: true } : {}),
             ...workspaceParam(flags.workspace),
           });
           writeStdout(this, renderResponse(response, flags.json === true));

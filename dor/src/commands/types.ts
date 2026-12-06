@@ -547,7 +547,7 @@ export interface IframeSurfaceRequest extends WorkspaceScopedRequest, FocusInten
   url: string;
   /** Open a new Surface rather than show an open one
    *  (docs/specs/dor-cli.md → "dor webview and dor iframe"). */
-  newPane?: boolean;
+  fresh?: boolean;
 }
 
 export interface IframeSurfaceResponse {
