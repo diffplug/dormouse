@@ -103,6 +103,17 @@ describe('createRectMotion', () => {
     expect(shift()).toEqual({ x: 0, y: 0 });
   });
 
+  it('starts a second target in the same frame from where the first one shows it', () => {
+    const { m, shift } = motion();
+    m.setTarget({ top: 0, left: 0, width: 100, height: 40 });
+    // Wider: its left edge stays at 0, so it shows at left 0, width 200.
+    m.setTarget({ top: 0, left: 50, width: 200, height: 40 });
+    expect(shift()).toEqual({ x: -50, y: 0 });
+    // Narrower still, its right edge (200 as shown) is the steadier one.
+    m.setTarget({ top: 0, left: 300, width: 50, height: 40 });
+    expect(shift()).toEqual({ x: 200 - 350, y: 0 });
+  });
+
   it('ignores an equal target rather than restarting the tween', () => {
     const { m, shift } = motion();
     m.setTarget(A);

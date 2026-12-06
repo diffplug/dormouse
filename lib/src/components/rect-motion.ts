@@ -93,6 +93,7 @@ export function createRectMotion(o: {
       tween = startRectTween(from, to, performance.now(), FOCUS_MOTION_MS);
       o.write(to);
       o.shift(from.left - to.left, from.top - to.top);
+      displayed = from;
       frame ??= requestAnimationFrame(tick);
     },
     hide() {
