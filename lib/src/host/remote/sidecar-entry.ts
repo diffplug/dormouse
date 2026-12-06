@@ -96,6 +96,8 @@ export interface SidecarSurfaceBridge {
   mintToolLaunch(id: string): string | null;
   /** `dor __tool-key` from Session `id` (`toolKeyResult`). */
   redeemToolLaunch(id: string | undefined, params: unknown): DorControlResult<{ key: string }>;
+  /** A kill discarded `id`'s replay buffer: what its exit left goes too. */
+  forgetPty(id: string): void;
   /**
    * A `pty:themeColors` push. The sidecar has no DOM, so the webview reports its
    * resolved terminal theme for OSC 10/11/12; anything malformed is ignored.
@@ -182,14 +184,13 @@ export function createSidecarSurfaceBridge(
     sinks: Map<PtySink, () => void>;
   }
   const streams = new Map<string, Stream>();
-  /** Natural exits outlive their process so a late subscription can replay one. */
-  const exits = new Map<string, number>();
+  /** What each natural exit left, kept with its replay buffer until a kill
+   *  discards both or the id spawns again: its code, so a late subscription
+   *  can replay it, and its replay extras, so its replay and any post-exit
+   *  flush still read signed and its replay carries its last Tool run's reports. */
+  const exits = new Map<string, { code: number; replay: ReplayExtras }>();
   /** Each id's latest generation's shell nonce (`TerminalProtocolParser`). */
   const shellNonces = new Map<string, string>();
-  /** What each exited generation's exit left, kept as `exits` is: its replay
-   *  and any post-exit flush still read signed, and its replay still carries
-   *  its last Tool run's reports. */
-  const exitedReplays = new Map<string, ReplayExtras>();
 
   /** The parse site for one PTY (`createOwnerPtyStream`), its renderer's share
    *  sent to the webview. */
@@ -201,7 +202,7 @@ export function createSidecarSurfaceBridge(
       colorProvider: themeColorProvider,
       localHost: hostname(),
       shellNonce: shellNonces.get(id),
-      signed: exitedReplays.get(id)?.shellNonce !== undefined,
+      signed: exits.get(id)?.replay.shellNonce !== undefined,
       onToolEvents: (events) => options.send('terminal:toolEvents', { id, events }),
       onSemanticEvents: (events) => options.send('terminal:semanticEvents', { id, events }),
       onClipboardOffer: (text) => options.send('terminal:clipboardOffer', { id, text }),
@@ -274,7 +275,7 @@ export function createSidecarSurfaceBridge(
       if (alive) {
         exits.delete(ptyId);
       } else {
-        const exitCode = exits.get(ptyId) ?? 0;
+        const exitCode = exits.get(ptyId)?.code ?? 0;
         unsubscribe();
         // Nothing will feed this parser or retire it: the exit that would have
         // has already been and gone. Without this the sidecar keeps one per
@@ -390,7 +391,7 @@ export function createSidecarSurfaceBridge(
       // Rides the replay `main.js` forwards next, so the webview reads it
       // signed and records the last run's Tool reports (`parseReplay`).
       if (event === 'replay') {
-        Object.assign(detail, replayExtras(streams.get(id)?.parsed, exitedReplays.get(id)));
+        Object.assign(detail, replayExtras(streams.get(id)?.parsed, exits.get(id)?.replay));
         return;
       }
       if (event !== 'exit') return;
@@ -398,11 +399,12 @@ export function createSidecarSurfaceBridge(
       const exitCode = typeof reported === 'number' ? reported : 0;
       options.alerts.onExit(id, exitCode);
       options.programResume?.forget(id);
-      // Durable: a surface resolution may already be in flight without a sink.
-      exits.set(id, exitCode);
       const stream = streams.get(id);
+      // Durable: a surface resolution may already be in flight without a sink.
+      // A killed PTY's buffer went with its kill (`forgetPty`), and so does
+      // this; it reports its exit after the kill, no longer live.
+      if (options.mgr.hasPty(id)) exits.set(id, { code: exitCode, replay: replayExtras(stream?.parsed) });
       if (!stream) return;
-      exitedReplays.set(id, replayExtras(stream.parsed));
       // Dropped before the fan-out, so a sink that unsubscribes from inside its
       // own `onExit` finds nothing left to take out. The parser goes with the
       // generation that filled it; a post-exit flush starts a fresh one.
@@ -415,6 +417,7 @@ export function createSidecarSurfaceBridge(
     // Only for a live PTY: a late mint must not open a stream for none.
     mintToolLaunch: id => (options.mgr.hasPty(id) ? ownerStream(id).parsed.toolKeys.mint() : null),
     redeemToolLaunch: (id, params) => toolKeyResult(id === undefined ? undefined : streams.get(id)?.parsed, params),
+    forgetPty: id => exits.delete(id),
 
     onPtySpawn(id, shellNonce) {
       // A reused id is a new generation: the parser must not carry the last
@@ -422,9 +425,8 @@ export function createSidecarSurfaceBridge(
       // exited whatever the old one did.
       if (typeof id !== 'string') return;
       shellNonces.set(id, shellNonce);
-      exitedReplays.delete(id);
       const stream = streams.get(id);
-      const exitCode = exits.get(id) ?? 0;
+      const exitCode = exits.get(id)?.code ?? 0;
       exits.delete(id);
       if (!stream) return;
       streams.delete(id);
@@ -445,7 +447,6 @@ export function createSidecarSurfaceBridge(
       streams.clear();
       exits.clear();
       shellNonces.clear();
-      exitedReplays.clear();
     },
   };
 }
@@ -607,6 +608,7 @@ export function createSidecarHost(options: SidecarHostOptions): SidecarHost {
 
   /** Kill `id` and forget everything kept for it. */
   function dropPty(id: string): void {
+    bridge.forgetPty(id);
     alerts.remove(id);
     options.programResume?.forget(id);
     mgr.kill(id);

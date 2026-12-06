@@ -900,6 +900,24 @@ describe('the sidecar host', () => {
     expect(replay.toolReports).toEqual([{ kind: 'toolAnnounce', announce: expect.objectContaining({ port: 8000 }) }]);
   });
 
+  it('lets an exited run\'s reports go with the buffer a kill discards, its own late exit included', () => {
+    const replayed = (id: string) => {
+      const replay: { id: string; data: string; toolReports?: unknown } = { id, data: '' };
+      host.onPtyEvent('replay', replay);
+      return replay.toolReports;
+    };
+    for (const id of ['pty-1', 'pty-2']) host.onPtyEvent('tool', { id, body: body(serveSequence({ port: 8000 }, liveKey(id))) });
+    // Exited on its own, then closed.
+    host.onPtyEvent('exit', { id: 'pty-1', exitCode: 0 });
+    gone.add('pty-1');
+    host.handleCommand('pty:kill', { id: 'pty-1' });
+    // Killed, then exited.
+    host.handleCommand('pty:kill', { id: 'pty-2' });
+    gone.add('pty-2');
+    host.onPtyEvent('exit', { id: 'pty-2', exitCode: 0 });
+    expect([replayed('pty-1'), replayed('pty-2')]).toEqual([undefined, undefined]);
+  });
+
   it('mints a launch only for a live PTY, and a late Tool message opens no stream', () => {
     gone.add('pty-9');
     expect(host.mintToolLaunch('pty-9')).toBeNull();
