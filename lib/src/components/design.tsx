@@ -4,12 +4,13 @@ import { XIcon } from '@phosphor-icons/react';
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { ComponentProps, CSSProperties, HTMLAttributes, ReactNode, RefObject } from 'react';
-import { pickByDigit, stepFocus } from './focus-step';
+import { stepFocus } from './focus-step';
 import { isComposingKey } from '../lib/dom';
 import type { CopyOutcome } from '../lib/mouse-selection';
 import { rectsEqual } from '../lib/rect-tween';
 import { OVERLAY_VIEWPORT_MARGIN_PX } from '../lib/ui-geometry';
 import { useOccludePaneWebviews } from '../lib/pane-webview-occlusion';
+import { pickByDigit } from './focus-step';
 
 // App-wide type scale, color strategy, and chrome conventions: see
 // docs/specs/theme.md and AGENTS.md.
