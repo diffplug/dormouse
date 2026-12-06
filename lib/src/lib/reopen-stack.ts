@@ -30,7 +30,17 @@ export interface WorkspaceReopenRecord {
   index: number;
 }
 
-export type ReopenRecord = SurfaceReopenRecord | WorkspaceReopenRecord;
+/** A browser tab the user closed, reopened into its Surface while that
+ *  Surface still takes a tab here. */
+export interface TabReopenRecord {
+  kind: 'tab';
+  closedAt: number;
+  surfaceId: string;
+  /** Its http(s) page. */
+  url: string;
+}
+
+export type ReopenRecord = SurfaceReopenRecord | WorkspaceReopenRecord | TabReopenRecord;
 
 /**
  * As many as the host keeps closed windows (`CLOSED_WINDOW_CAP` in
@@ -48,6 +58,11 @@ export function pushReopenRecord(record: ReopenRecord): void {
 /** Take the newest record, or undefined when the stack is empty. */
 export function popReopenRecord(): ReopenRecord | undefined {
   return records.shift();
+}
+
+/** Drop every record `pred` matches. */
+export function dropReopenRecords(pred: (record: ReopenRecord) => boolean): void {
+  records.splice(0, records.length, ...records.filter((record) => !pred(record)));
 }
 
 /** When the newest record closed, or null with nothing to reopen. */

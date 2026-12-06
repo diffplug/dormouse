@@ -1141,18 +1141,31 @@ describe('agent-browser host viewer', () => {
 
   const cdpVerbs = () => spawnMock.mock.calls.map((call) => [(call[1] as string[]).slice(2), call[2]]);
 
-  it('follows a headed window\'s page over its browser\'s CDP, and sends it no frames', async () => {
-    const cdp = await fakeBrowser(['one']);
+  it('reports a headed window\'s pages as its tabs over its browser\'s CDP, in the daemon\'s order, the one shown active, and sends it no frames', async () => {
+    const cdp = await fakeBrowser(['one', 'two'], (id) => (id === 'two' ? shownPage() : undefined));
     const { viewer, daemon } = await headedView(cdp);
-    await vi.waitFor(() => expect(cdp.received.map((m) => m.method).slice(0, 3)).toEqual(['Target.setDiscoverTargets', 'Target.getTargets', 'Page.enable']));
-    cdp.send({ method: 'Target.targetInfoChanged', params: { targetInfo: { targetId: 'one', type: 'page', url: 'https://two.example/', title: 'Two' } } });
-    cdp.send({ method: 'Page.frameNavigated', params: { frame: { parentId: 'p', url: 'https://ad.example/' } } });
+    await vi.waitFor(() => expect(cdp.received.map((m) => m.method).slice(0, 2)).toEqual(['Target.setDiscoverTargets', 'Target.getTargets']));
+    // The daemon lists what it tracks in strip order, by its own ids, and
+    // refreshes it only when a CLI command completes.
+    daemon.send({ type: 'tabs', tabs: [
+      { targetId: 'unnamed', url: 'https://dropped.example/' },
+      { tabId: 't1', targetId: 'two', url: 'https://stale.example/', title: 'Stale', active: false },
+      { tabId: 't2', targetId: 'one', url: 'https://one.example/', title: 'one', active: true },
+    ] });
+    const lastTabs = () => viewer.states.filter((state) => state.type === 'tabs').at(-1);
+    await vi.waitFor(() => expect(lastTabs()).toEqual({ type: 'tabs', tabs: [
+      { tabId: 't1', url: 'https://two.example/', title: 'two', active: true },
+      { tabId: 't2', url: 'https://one.example/', title: 'one', active: false },
+    ] }));
+    // A navigation in the window, and a tab the user opened there.
+    cdp.send({ method: 'Target.targetInfoChanged', params: { targetInfo: { targetId: 'one', type: 'page', url: 'https://moved.example/', title: 'Moved' } } });
+    cdp.send({ method: 'Target.targetCreated', params: { targetInfo: { targetId: 'three', type: 'page', url: 'https://three.example/', title: 'Three' } } });
     daemon.send(frame(1));
-    await vi.waitFor(() => expect(viewer.states).toHaveLength(2));
-    expect(viewer.states).toEqual([
-      { type: 'page', url: 'https://one.example/', title: 'one' },
-      { type: 'page', url: 'https://two.example/', title: 'Two' },
-    ]);
+    await vi.waitFor(() => expect(lastTabs()).toEqual({ type: 'tabs', tabs: [
+      { tabId: 't1', url: 'https://two.example/', title: 'two', active: true },
+      { tabId: 't2', url: 'https://moved.example/', title: 'Moved', active: false },
+      { tabId: 'three', url: 'https://three.example/', title: 'Three', active: false },
+    ] }));
     expect(viewer.frames).toEqual([]);
     // Bounded like every call a viewer makes.
     expect(cdpVerbs()).toEqual([[['get', 'cdp-url'], { cwd: neutralBrowserCwd(), env: expect.any(Object), timeoutMs: 10_000 }]]);
@@ -1216,7 +1229,7 @@ describe('agent-browser host viewer', () => {
     for (let i = 0; i < 2; i++) {
       const { url } = await ab(host, { op: 'view', stream: daemon.port, headed: true }, { session });
       const viewer = await openViewer(url!);
-      await vi.waitFor(() => expect(viewer.states).toContainEqual({ type: 'page', url: 'https://one.example/', title: 'one' }));
+      await vi.waitFor(() => expect(viewer.states).toContainEqual({ type: 'tabs', tabs: [{ tabId: 'one', url: 'https://one.example/', title: 'one', active: false }] }));
       viewer.socket.close();
     }
     expect(cdpVerbs()).toEqual([[['get', 'cdp-url'], { cwd: neutralBrowserCwd(), env: expect.any(Object), timeoutMs: 10_000 }]]);
@@ -1395,6 +1408,8 @@ describe('agent-browser host requests', () => {
       [{ op: 'close' }, ['close']],
       [{ op: 'tab', action: 'select', tabId: 't2' }, ['tab', 't2']],
       [{ op: 'tab', action: 'close', tabId: 't2' }, ['tab', 'close', 't2']],
+      [{ op: 'tab', action: 'new' }, ['tab', 'new']],
+      [{ op: 'tab', action: 'new', url: 'https://example.com/' }, ['tab', 'new', 'https://example.com/']],
       [{ op: 'viewport', width: 1280, height: 720, dpr: 2 }, ['set', 'viewport', '1280', '720', '2']],
       [{ op: 'viewport', width: 801, height: 599, dpr: 1.100000023841858 }, ['set', 'viewport', '801', '599', '1.100000023841858']],
     ];
@@ -1433,6 +1448,12 @@ describe('agent-browser host requests', () => {
       { op: 'tab', action: 'select', tabId: '--extension' },
       { op: 'tab', action: 'close', tabId: '--args=--disable-web-security' },
       { op: 'tab', action: 'list', tabId: 't2' },
+      { op: 'tab', action: 'select', tabId: 'keep' },
+      { op: 'tab', action: 'new', url: '--executable-path=/tmp/evil' },
+      { op: 'tab', action: 'new', url: ' https://example.com/' },
+      { op: 'tab', action: 'new', url: 'file:///etc/passwd' },
+      { op: 'tab', action: 'new', url: 'javascript:alert(1)' },
+      { op: 'tab', action: 'new', url: 42 },
       { op: 'screenshotTo', path: '/Users/someone/.zshrc' },
       { op: 'eval', script: 'document.cookie' },
       // The webview holds no CDP, captures nothing itself, and names no port to dial but a stream's.

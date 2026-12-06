@@ -9,6 +9,7 @@ import { SurfacePaneHeader } from './SurfacePaneHeader';
 import { FakePtyAdapter } from '../../lib/platform/fake-adapter';
 import { setPlatform } from '../../lib/platform';
 import {
+  getAgentBrowserScreenController,
   registerAgentBrowserScreen,
   type ChromeSnapshot,
   type ScreenSnapshot,
@@ -25,7 +26,7 @@ import {
   ZoomedIdContext,
   type WallActions,
 } from './wall-context';
-import { registerStubScreen, STUB_CHROME, STUB_SCREEN, stubResizeObserver, stubWallActions as stubActions } from './wall-test-utils';
+import { registerStubScreen, STUB_CHROME, STUB_SCREEN, stubBrowserTabs, stubResizeObserver, stubWallActions as stubActions } from './wall-test-utils';
 import { setNativeFieldValue } from '../../lib/dom';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -460,6 +461,61 @@ describe('SurfacePaneHeader — browser chrome', () => {
     expect(container.querySelector('[aria-label="Forward"]')).not.toBeNull();
     expect(container.querySelector('[aria-label="Reload"]')).not.toBeNull();
     reg.dispose();
+  });
+
+  it('runs a tab chord typed in its URL editor, unless a pane listener already took it', () => {
+    const tabs = stubBrowserTabs(2);
+    const registration = registerStubScreen('pane-chord', { chrome: CHROME, tabs });
+    renderHeader(headerProps('pane-chord', 'x'), stubActions());
+    act(() => getAgentBrowserScreenController('pane-chord')!.urlEditor!());
+    const input = container.querySelector<HTMLInputElement>('[data-url-input-for="pane-chord"]')!;
+    const chord = () => new KeyboardEvent('keydown', { key: 'Tab', code: 'Tab', ctrlKey: true, bubbles: true, cancelable: true });
+    const typed = chord();
+    act(() => { input.dispatchEvent(typed); });
+    expect(tabs.select).toHaveBeenCalledExactlyOnceWith('t2');
+    expect(typed.defaultPrevented).toBe(true);
+    const taken = chord();
+    taken.preventDefault();
+    act(() => { input.dispatchEvent(taken); });
+    expect(tabs.select).toHaveBeenCalledOnce();
+    registration.dispose();
+  });
+
+  it('opens an empty URL editor holding the keyboard when a new tab asks, and for a blank page', () => {
+    const navigate = vi.fn();
+    const registration = registerAgentBrowserScreen('pane-new-tab', {
+      snapshot: SCREEN,
+      actions: { engageSync: vi.fn(), openModal: vi.fn() },
+      chrome: CHROME,
+      chromeActions: { navigate, back: vi.fn(), forward: vi.fn(), reload: vi.fn() },
+      hostCapable: true,
+    });
+    renderHeader(headerProps('pane-new-tab', 'x'), stubActions());
+    act(() => getAgentBrowserScreenController('pane-new-tab')!.urlEditor!());
+    const input = container.querySelector<HTMLInputElement>('[data-url-input-for="pane-new-tab"]')!;
+    expect(input.value).toBe('');
+    expect(document.activeElement).toBe(input);
+    act(() => {
+      setNativeFieldValue(input, 'example.com');
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    });
+    expect(navigate).toHaveBeenCalledWith('https://example.com');
+    // A blank page's address is nothing to edit.
+    act(() => registration.updateChrome({ ...CHROME, url: 'about:blank', displayUrl: 'about:blank' }));
+    act(() => { (container.querySelector('span[role="button"]') as HTMLElement).click(); });
+    expect(container.querySelector<HTMLInputElement>('[data-url-input-for="pane-new-tab"]')!.value).toBe('');
+    registration.dispose();
+  });
+
+  it('opens the new tab\'s URL editor in the popover when the chrome is collapsed', () => {
+    const registration = register('pane-new-tab-narrow');
+    renderHeader(headerProps('pane-new-tab-narrow', 'x'), stubActions());
+    act(() => resizeHeader(OVERFLOW_PX));
+    act(() => getAgentBrowserScreenController('pane-new-tab-narrow')!.urlEditor!());
+    const input = popup()!.querySelector<HTMLInputElement>('[data-url-input-for="pane-new-tab-narrow"]')!;
+    expect(input.value).toBe('');
+    expect(document.activeElement).toBe(input);
+    registration.dispose();
   });
 
   it('opens an inline editor on URL click and navigates (normalized) on Enter', () => {

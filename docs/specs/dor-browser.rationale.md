@@ -60,7 +60,21 @@ Viewport preparation with agent-browser 0.27.0 (Windows, 2026-10-21): dropping `
 
 **Why minimized iframes are counted, not bounded.** Issue #610: an eight-Surface parking cap silently dropped the oldest parked document, and reattaching it reloaded — losing unsaved page state, which is unacceptable for a page the user minimized to come back to. Nothing in either host reads memory, and `performance.measureUserAgentSpecificMemory()` needs cross-origin isolation and reports cross-origin frames only in aggregate, so a per-page number is out of reach from the embedder; a count of live minimized pages is the signal there is. The old cap's eight is the threshold, so a user who never hit the cap never sees the note.
 
+## Tabs
+
+**Why the pane issues no select after a close.** Measured with agent-browser 0.45.0 and playwright-cli 0.1.21 (2026-12-05): closing an active middle tab activated its right neighbour, an active last tab its left, and an active first tab its right, never the most recently used tab; each CLI appended a new tab and made it active. The opt-in real tests (`lib/src/host/agent-browser-host.real.test.ts`, `lib/src/host/playwright-host.real.test.ts`) recheck it.
+
+**Why a Tool takes none.** A Tool's page is the Tool's own interface, one document rather than a browser the user tabs through, and it may bind ⌘W, ⌘T, or the digit chords itself.
+
+**Why the host reopens tabs, inside the launch.** The webview first reopened them after the launch answered: it had to hold every operation until the last tab opened, freeze params while each opened active, learn every tab's id with an extra `tab list` per `tab new`, and make tab operations wait out the post-launch sweep, which could close a reopening tab still `about:blank` (stage 2 of browser tabs, 2026-12-05). In the host's queue, after the sweep and before the answer, no other operation reaches the browser, and only the host knows whether it found the browser live, so a named launch into a live one no longer duplicated its tabs. Waiting for the sweep waits for `open`, which agent-browser runs ahead of every other command anyway ([Pop-Out](#pop-out)); a launch without tabs still answers at once.
+
+**Why a reopen selects by strip index.** Measured with agent-browser 0.45.0 (2026-12-05): `tab list --json` lists the tracked tabs in strip order with `tabId`, in about 6 ms, where CDP's target list runs most recently used first once a tab is selected ([Viewer Socket](#viewer-socket)). Playwright's CLI names a tab by index. The real tests in `lib/src/host/agent-browser-host.real.test.ts` and `lib/src/host/playwright-host.real.test.ts` recheck order and selection through a pop-out and back.
+
+**Why a live browser keeps its own tabs.** The browser found live is the one the user or an agent left, with tabs opened since params were last written; reopening params' tabs over it would duplicate every one.
+
 ## Browser Connection
+
+**Why a keyup follows only a forwarded keydown.** A keyup whose keydown never reached the page is a release of a key it never saw pressed, which a page tracking held keys reads as a stuck or phantom key.
 
 **What parking is worth.** Lath leaves stay mounted, so a background window would otherwise retain every pane's ~20Hz stream and its crisp captures. The ~1s debounce rides through transient visibility flips and StrictMode remounts without rebuilding the connection.
 
@@ -103,6 +117,8 @@ Viewport preparation with agent-browser 0.27.0 (Windows, 2026-10-21): dropping `
 **Why one budget for every pane, and its slot timeout.** Nothing bounded captures across panes: k animated panes meant ~5.5k a second. The budget was deferred until every capture had a bound, because Playwright's CDP capture into a wedged page never answered and would have held a slot forever; it now fails at 30 s like agent-browser's CLI capture, and a slot frees after 10 s so other panes go on meanwhile.
 
 **Why a headed window's page is followed over CDP.** The daemon's stream lists the headed window's tabs, but refreshes them only when a CLI command completes, so a navigation made in the window itself never reached the header. The webview once followed it by holding a browser-level CDP socket from `get cdp-url`, which granted it `Runtime.evaluate` in any target and `file://` navigation (review of the browser stack, 2026-09); the same observer now runs in the host.
+
+**Why a headed window's tabs take the daemon's order.** Measured with agent-browser 0.45.0 and Chrome (2026-12-05): `Target.getTargets` listed a headed window's pages most recently used first once a tab had been selected, never in strip order, while the stream's tab list kept creation order and named each tab's `targetId`. So the host orders CDP's pages by the daemon's list, a page it has not listed yet last, and the active one is the page shown, which the window's own clicks change without a CLI command. The real test in `lib/src/host/agent-browser-host.real.test.ts` rechecks it.
 
 **Why a browser that goes is reported, not left to reconnects.** A socket whose browser had gone reconnected three times — immediately, +2 s, +4 s — before a headless pane read "ended" or a closed headed window reverted to the pane, and a Playwright browser's viewers learned of a disconnect only that way (static reading, 2026-09).
 
@@ -167,6 +183,8 @@ Windows daemon endpoints (2026-10-21): agent-browser 0.27.0 and 0.31.1 write the
 **Why `dor agent-browser` reads the stream port itself.** The host's `attach` reads only the state files, which an older agent-browser does not write and a caller's own `AGENT_BROWSER_SOCKET_DIR` keeps where the host does not look; with either, `dor agent-browser open` opened no pane (review of #777, 2026-09). The command has just made the daemon, so asking it starts none.
 
 ## Playwright
+
+**Why tabs are named by a page key.** The CLI names a tab by index, and a pane named its tabs the same way, so an earlier tab's close renumbered the rest: a select or close sent across it hit the wrong page, and the pane's new-tab follow, which keys on the tab ids it has seen, took a new tab at a reused index for an old one (static reading, 2026-12).
 
 **Why one viewport writer.** Chrome keeps one device-metrics override per CDP session. Against playwright-cli 0.1.21 (Chromium 154, 2026-09-24):
 - the latest call applies at once;

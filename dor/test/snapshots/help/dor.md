@@ -49,7 +49,7 @@ COMMANDS
   read           Read terminal text from a surface.
   await          Wait until a terminal surface finishes.
   kill           Kill a surface.
-  reopen         Reopen the most recently closed surface, workspace, or window.
+  reopen         Reopen the most recently closed surface, browser tab, workspace, or window.
   move           Move a surface to another workspace.
   iframe         Open a target in an iframe surface.
   webview        Open a target in a native webview surface.

@@ -74,6 +74,9 @@ export const DirtyTool: Story = {
 /** The Workspace's preview slot minimized: its label marked as the slot (`docs/specs/layout.md` -> Pane header), italic per `PREVIEW_LABEL_CLASS`. */
 export const PreviewSlot: Story = { args: { title: 'README.md', preview: true } };
 
+/** A minimized browser counts its tabs beside its display glyph, from two. */
+export const BrowserTabs: Story = { args: { title: 'example.com', browserDisplay: 'agent-browser-resize', tabCount: 3 } };
+
 /** Program status after the title (`docs/specs/alert.md` -> UI Contract). */
 export const Working: Story = { args: { title: 'claude', phase: 'working' } };
 export const Blocked: Story = { args: { title: 'claude', phase: 'blocked', blockedKind: 'permission' } };

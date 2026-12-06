@@ -1,7 +1,7 @@
 # Reopen and delayed kill
 
 > - See `docs/specs/glossary.md` for Surface / Session / Pane / Door vocabulary.
-> - This spec owns which user closes confirm, reopening closed Surfaces, Workspaces, and windows, and the Labs delayed-kill mode. `docs/specs/layout.md` → "Kill confirmation" owns the confirmation's interaction; `docs/specs/dor-tool.md` → "Unsaved changes" owns Tool dirty state.
+> - This spec owns which user closes confirm, reopening closed Surfaces, browser tabs, Workspaces, and windows, and the Labs delayed-kill mode. `docs/specs/layout.md` → "Kill confirmation" owns the confirmation's interaction; `docs/specs/dor-tool.md` → "Unsaved changes" owns Tool dirty state.
 
 ## The rule
 
@@ -21,6 +21,7 @@ Source of truth: `closeKind` in `lib/src/components/wall/close-kind.ts`; `reques
 | Trivial close ([The rule](#the-rule)) | Nothing: no record | Nothing | No |
 | A Tool whose designated command runs or was reaped, declared safe to stop (`docs/specs/dor-tool.md` → "Reaping"), reporting no unsaved changes | Its command, run again from its args | What its page or process held | No |
 | `iframe` or `webview` browser | Same URL, reloaded | Live page state | No |
+| Browser tab ([Browser tabs](#browser-tabs)) | A new tab at its URL | Live page state | No |
 | Touched or running shell, agent-browser / playwright, any other Tool | — | — | Yes |
 
 **Never key a Tool's row on its name or scope**, so a built-in's copy run as a user Tool closes as the bundled one does. A Tool that took over its caller's shell (`docs/specs/dor-tool.md` → "Take-over") confirms (rationale).
@@ -38,7 +39,7 @@ Source of truth: `lib/src/lib/reopen-stack.ts`; `reopenSurface` in `lib/src/comp
 
 **Reopen** takes the newest record across this Window's stack and the host's closed windows ([Workspaces and windows](#workspaces-and-windows)). A gesture brings what it reopened into view; an empty stack does nothing.
 
-- **Must bind `⌘⇧T` as a native menu item on macOS**, so it fires in passthrough with no interception in the window keydown dispatcher.
+- **Must bind `⌘⇧T` as a native menu item on macOS**, so it fires in passthrough with no interception in the window keydown dispatcher; a pane holding the keyboard: `docs/specs/standalone.md` → "Application menu".
 - **Must bind command-mode `u` on every platform**, whatever is selected. **Never bind `Ctrl+Shift+T` on Windows or Linux**: in legacy encoding it reaches programs as `Ctrl+T` (readline, fzf, emacs).
 - **Must answer `dor reopen` (`window.reopen`) in the Window**, focus-neutral, refusing an empty stack (`docs/specs/dor-cli.md` → "dor reopen").
 
@@ -52,6 +53,14 @@ Source of truth: `reopenClosed` in `lib/src/components/wall/reopen.ts`; the `.me
 - **Closing one window of several confirms when any of its Workspaces' closes would.** **One that asks nothing must hand the host its snapshot before removing it from disk**, under its own ids and marked `reopened`; the host keeps those snapshots in memory, newest first and capped, since the closing webview dies. **Reopen asks the host first**: the newest window that closed after the asking Window's newest record opens in a new window, its snapshot written under a fresh label so it boots as any window restores, at its last geometry. **The window booting from a `reopened` snapshot must give every Workspace and Surface a fresh id before it restores**, and save them at once (rationale).
 
 Source of truth: `closeWorkspaceWithSurfaces` in `lib/src/components/wall/workspace-lifecycle.ts`; `lib/src/components/wall/window-reopen.ts`; `push_closed_window` / `reopen_closed_window` in `standalone/src-tauri/src/lib.rs`.
+
+## Browser tabs
+
+- **Must record a tab the user closes from its pane** (its strip, a tab chord, or one its host reports) as its Surface and http(s) URL. A blank tab, a Tool page's tab, and one its provider's CLI or own page closes record nothing (rationale).
+- **Must reopen it as a new active tab at the end of its Surface's strip**; a gesture brings the pane into view as a click does.
+- **Must drop a tab record Reopen reaches once its Surface opens no tab in this Window** (closed, moved, swapped to `iframe`), going on to the next candidate; that Surface's own record holds its tabs.
+
+Source of truth: `closeTab` in `lib/src/components/wall/browser-tabs.ts`; `reopenTab` in `lib/src/components/wall/reopen.ts`.
 
 ## Labs: No-confirm delayed kill
 

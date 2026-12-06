@@ -20,6 +20,8 @@ import {
   useAgentBrowserScreenController,
   useAgentBrowserDisplayMode,
 } from './agent-browser-screen';
+import { consumeTabChord } from './browser-tabs';
+import { isBlankUrl } from '../../lib/platform/browser-automation';
 import { BrowserDisplayButton } from './BrowserDisplayIcon';
 import { InlineEditInput } from './InlineEditInput';
 import type { PaneProps } from './pane-props';
@@ -79,6 +81,13 @@ export function SurfacePaneHeader({ id, title, parked }: PaneProps) {
   // keyboard handler stands down (the panel's own key-forwarder skips editable
   // targets); the editor closes itself when the surface stops being a browser.
   const [editingUrl, setEditingUrl] = useState(false);
+  // What the editor opens on: the page's URL, or nothing for a new tab, whose
+  // page the provider may not have shown yet.
+  const [urlSeed, setUrlSeed] = useState('');
+  const editUrl = useCallback((seed: string) => {
+    setUrlSeed(isBlankUrl(seed) ? '' : seed);
+    setEditingUrl(true);
+  }, []);
   useDialogKeyboardOwner(editingUrl);
   useEffect(() => {
     if (!screen && editingUrl) setEditingUrl(false);
@@ -128,6 +137,21 @@ export function SurfacePaneHeader({ id, title, parked }: PaneProps) {
     if (!visible) closeMenu(false);
   }, [visible, closeMenu]);
 
+  // A new tab hands the keyboard to an empty URL editor, in the popover when
+  // the chrome is collapsed.
+  const collapsed = inline === null;
+  useEffect(() => {
+    if (!screen) return;
+    const open = () => {
+      if (collapsed) setMenuOpen(true);
+      editUrl('');
+    };
+    screen.urlEditor = open;
+    return () => {
+      if (screen.urlEditor === open) screen.urlEditor = null;
+    };
+  }, [screen, collapsed, editUrl]);
+
   const renderBrowserControls = (placement: BrowserInlineTier | 'popover') => {
     return (
       <>
@@ -143,19 +167,19 @@ export function SurfacePaneHeader({ id, title, parked }: PaneProps) {
                 URL but after the splits. */}
             {placement !== 'minimal' && <div className="flex shrink-0 items-center gap-0.5">
               <HeaderActionButton
-                className="flex h-5 min-w-5 items-center justify-center rounded transition-colors hover:bg-current/10"
+                className={chromeButton()}
                 onClick={(e) => { e.stopPropagation(); screen.chromeActions.back(); }}
                 ariaLabel="Back"
                 tooltip="Back"
               ><ArrowLeftIcon size={14} /></HeaderActionButton>
               <HeaderActionButton
-                className="flex h-5 min-w-5 items-center justify-center rounded transition-colors hover:bg-current/10"
+                className={chromeButton()}
                 onClick={(e) => { e.stopPropagation(); screen.chromeActions.forward(); }}
                 ariaLabel="Forward"
                 tooltip="Forward"
               ><ArrowRightIcon size={14} /></HeaderActionButton>
               <HeaderActionButton
-                className="flex h-5 min-w-5 items-center justify-center rounded transition-colors hover:bg-current/10"
+                className={chromeButton()}
                 onClick={(e) => { e.stopPropagation(); screen.chromeActions.reload(); triggerDevServerRescan(); }}
                 ariaLabel="Reload"
                 tooltip="Reload"
@@ -179,7 +203,7 @@ export function SurfacePaneHeader({ id, title, parked }: PaneProps) {
               <InlineEditInput
                 data-url-input-for={id}
                 className="min-w-0 flex-1 border-none bg-transparent p-0 font-medium text-inherit outline-none"
-                initialValue={chrome.url}
+                initialValue={urlSeed}
                 blurAction="cancel"
                 onSubmit={submitUrl}
                 onCancel={() => setEditingUrl(false)}
@@ -215,8 +239,8 @@ export function SurfacePaneHeader({ id, title, parked }: PaneProps) {
                   onMouseDown={(e) => e.stopPropagation()}
                   role="button"
                   tabIndex={0}
-                  onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); setEditingUrl(true); } }}
-                  onClick={(e) => { e.stopPropagation(); setEditingUrl(true); }}
+                  onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); editUrl(chrome.url); } }}
+                  onClick={(e) => { e.stopPropagation(); editUrl(chrome.url); }}
                 >{urlText || title || id}</span>
 
                 {/* Takes the space the URL leaves, keeping the layout buttons
@@ -256,6 +280,10 @@ export function SurfacePaneHeader({ id, title, parked }: PaneProps) {
       data-pane-header-for={id}
       className={paneHeader({ state: isActiveHeader ? 'active' : 'inactive', class: inline ? undefined : 'gap-0.5 px-1' })}
       onMouseDown={() => actions.onClickPanel(id)}
+      // A tab chord in the URL editor or the portaled popover, which the body
+      // never hears. Captured, as the editor stops its keys; a screencast's
+      // window listener has already run one aimed at the rest of the header.
+      onKeyDownCapture={(e) => { if (!e.defaultPrevented) consumeTabChord(id, e); }}
       onContextMenu={(e) => {
         // The whole header opens the browser context, as `?` does; the URL editor keeps
         // its own menu, and the portaled controls popover is not the header.
@@ -319,8 +347,9 @@ function BrowserHeaderPopover({ anchorRef, onClose, children }: {
     const observer = new ResizeObserver(positionPopover);
     observer.observe(element, { box: 'border-box' });
     // Content resizing (URL editing or connection labels) changes only
-    // geometry. Moving focus again would cancel the URL editor on its blur.
-    element.querySelector<HTMLElement>(POPOVER_FOCUSABLE_SELECTOR)?.focus();
+    // geometry. Moving focus again would cancel the URL editor on its blur,
+    // as would this first focus when the popover opens with the editor in it.
+    if (!element.contains(document.activeElement)) element.querySelector<HTMLElement>(POPOVER_FOCUSABLE_SELECTOR)?.focus();
     return () => observer.disconnect();
   }, [anchorRef]);
   return createPortal(

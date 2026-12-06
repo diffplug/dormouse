@@ -23,6 +23,7 @@ export const COMMAND_KEYS: ReadonlyArray<readonly [keys: string, label: string]>
   ['a', 'alert'],
   ['?', 'properties'],
   ['!', 'aux terminal'],
+  ['[ ]', 'browser tabs'],
 ];
 
 /** Bound only on a Wall with Workspaces; a bare Wall's digits are strays. */

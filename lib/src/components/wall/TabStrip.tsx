@@ -1,0 +1,138 @@
+/** The tab strip every tabbed browser renderer draws under its header
+ *  (docs/specs/dor-browser.md → "Tabs"). */
+import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import { clsx } from 'clsx';
+import { PlusIcon } from '@phosphor-icons/react';
+import { renderModeHasTabs } from 'dor-lib-common/browser-providers';
+import type { AgentBrowserTab } from '../../lib/agent-browser-tab';
+import { useOccludePaneWebviews } from '../../lib/pane-webview-occlusion';
+import { Shortcut } from '../design';
+import { getAgentBrowserScreenController, type RenderMode } from './agent-browser-screen';
+import { closeTab, runTabCommand } from './browser-tabs';
+import { tabDisplayTitle } from './browser-url';
+
+/** The Surface's `tabs`, driven through its screen's. Absent with fewer than
+ *  two tabs. Middle-click closes a tab; a double-click on the strip's own
+ *  space, between or past the tabs, or its trailing +, opens one where the
+ *  Surface offers it. */
+export function TabStrip({ surfaceId, tabs }: { surfaceId: string; tabs: readonly AgentBrowserTab[] }) {
+  if (tabs.length < 2) return null;
+  return (
+    <div
+      data-tab-strip
+      className="flex shrink-0 items-center gap-0.5 overflow-x-auto border-b border-border bg-surface-raised px-1 py-0.5"
+      onDoubleClick={(e) => {
+        if (e.target === e.currentTarget) runTabCommand(surfaceId, 'open');
+      }}
+    >
+      {tabs.map((tab) => (
+        <div
+          key={tab.tabId}
+          data-tab-id={tab.tabId}
+          title={tab.url}
+          className={clsx(
+            'group flex min-w-0 max-w-48 cursor-pointer items-center gap-1 rounded px-2 py-0.5 text-xs',
+            tab.active ? 'bg-terminal-bg text-foreground' : 'text-muted hover:bg-terminal-bg/60',
+          )}
+          onClick={() => {
+            if (!tab.active) getAgentBrowserScreenController(surfaceId)?.tabs?.select(tab.tabId);
+          }}
+          // A middle press would start the browser's autoscroll.
+          onMouseDown={(e) => {
+            if (e.button === 1) e.preventDefault();
+          }}
+          onAuxClick={(e) => {
+            if (e.button !== 1) return;
+            e.preventDefault();
+            closeTab(surfaceId, tab.tabId);
+          }}
+        >
+          <span className="truncate">{tabDisplayTitle(tab)}</span>
+          <button
+            type="button"
+            aria-label="Close tab"
+            className={clsx(
+              'shrink-0 rounded px-0.5 text-muted transition-opacity hover:text-foreground',
+              tab.active ? 'opacity-100' : 'opacity-0 group-hover:opacity-100',
+            )}
+            onClick={(e) => {
+              e.stopPropagation();
+              closeTab(surfaceId, tab.tabId);
+            }}
+          >
+            ×
+          </button>
+        </div>
+      ))}
+      {getAgentBrowserScreenController(surfaceId)?.tabs?.open && (
+        <button
+          type="button"
+          aria-label="New tab"
+          title="New tab"
+          className="flex shrink-0 items-center rounded px-1 py-0.5 text-muted hover:bg-terminal-bg/60 hover:text-foreground"
+          onClick={() => runTabCommand(surfaceId, 'open')}
+        >
+          <PlusIcon size={12} />
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** Holds a swap to a renderer that keeps only the active tab behind
+ *  `TabSwapConfirm` while `count` tabs would close to one; `overlay` is the
+ *  confirm to draw over the pane. */
+export function useTabSwapGate(count: number): { gate(mode: RenderMode, swap: () => void): void; overlay: ReactNode } {
+  const [pending, setPending] = useState<(() => void) | null>(null);
+  const countRef = useRef(count);
+  countRef.current = count;
+  const gate = useCallback((mode: RenderMode, swap: () => void) => {
+    if (!renderModeHasTabs(mode) && countRef.current >= 2) setPending(() => swap);
+    else swap();
+  }, []);
+  const overlay = pending && (
+    <TabSwapConfirm
+      others={Math.max(0, count - 1)}
+      onContinue={() => {
+        setPending(null);
+        pending();
+      }}
+      onCancel={() => setPending(null)}
+    />
+  );
+  return { gate, overlay };
+}
+
+/** The typed confirm before a swap to a renderer that keeps only the active
+ *  tab closes the `others`. It takes the keyboard as it appears, so the
+ *  typed key is its own. */
+function TabSwapConfirm({ others, onContinue, onCancel }: {
+  others: number;
+  onContinue(): void;
+  onCancel(): void;
+}) {
+  useOccludePaneWebviews(true);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => { ref.current?.focus(); }, []);
+  return (
+    <div
+      ref={ref}
+      tabIndex={-1}
+      className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-terminal-bg/95 px-6 text-center outline-none"
+      onMouseDown={(e) => e.stopPropagation()}
+      onKeyDown={(e) => {
+        e.stopPropagation();
+        if (e.key === 'c' || e.key === 'C') onContinue();
+        else if (e.key === 'Escape') onCancel();
+      }}
+    >
+      <div className="max-w-sm text-sm text-foreground">
+        This view shows one page, so only the active tab is kept.{' '}
+        <span className="font-semibold">{others} other tab{others === 1 ? '' : 's'}</span> will be closed.
+      </div>
+      <div className="text-xs text-muted">
+        <Shortcut>c</Shortcut> to continue · <Shortcut>Esc</Shortcut> to cancel
+      </div>
+    </div>
+  );
+}

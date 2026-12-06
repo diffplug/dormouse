@@ -25,12 +25,13 @@ Modifier handling: [layout.md](layout.md#keyboard-shortcuts-command-mode).
 | `m` or `d` | Minimize / reattach | Stays in command mode, unlike `Enter` on a door. |
 | `k` or `x` | Kill | Kills the selected pane or door behind a random-letter prompt; a reopenable or trivial close skips it. |
 | `Ctrl+C` ×2 | Interrupt | Interrupts a terminal; a Tool becomes its terminal, interrupted; a browser becomes a fresh terminal. Then passthrough. Not `Ctrl+Shift+C`. |
-| `u` | Reopen | Reopens the last closed Surface, Workspace, or window, whatever is selected; macOS `⌘⇧T` works in both modes. |
+| `u` | Reopen | Reopens the last closed Surface, browser tab, Workspace, or window, whatever is selected; macOS `⌘⇧T` works in both modes. |
 | `,` | Rename selected item | Rename the selected terminal or Tool pane or Workspace tab; consumed no-op on browser surfaces, doors, and `+`. |
 | `a` | Alert | Dismiss the ring if any, then open the terminal context's properties. Terminal Surfaces only; doors excluded. |
 | `t` | Toggle todo | Toggle the TODO marker on the selected Surface, terminal or browser; doors excluded. |
 | `?` | Context properties | The terminal context on terminal panes, the browser context on browser panes; inert on doors. |
 | `!` | Terminal context terminal | Focuses the aux terminal, or a Tool's primary terminal. Terminal panes only; consumed no-op on browser panes, inert on doors. |
+| `]` / `[` | Next / previous tab | On a tabbed browser pane ([dor-browser.md](dor-browser.md#tabs)), in command mode; consumed no-op elsewhere. |
 
 ## Workspaces (command mode)
 
@@ -77,7 +78,12 @@ Every key not claimed above forwards to the embedded page while a screencast pan
 | `⌘V` (macOS) / `Ctrl+V` (others) | Paste into page | Inserts the *local* clipboard as text through the host. On macOS, `Ctrl+V` goes to the page. |
 | `⌘` (macOS) / `Ctrl` (others) + `a` / `c` / `x` | Select all / copy / cut | Routed through the host's `edit` operation. On macOS, `Ctrl` + these keys goes to the page. |
 | `⌘=` / `⌘-` / `⌘0` (macOS) / `Ctrl` + those keys or the wheel (Windows), `webview` surface | Zoom in / out / actual size | Zooms the page in the pane webview that holds the keyboard (`docs/specs/webview-pane.md` -> "Keyboard and pointer"). |
-| `c` / `Esc` (render-swap warning) | Continue / cancel | Confirm dropping the non-active tabs when swapping a multi-tab screencast surface to the `iframe` renderer. |
+| `⌘T` (macOS) / `Ctrl+T` (others) | New tab | On a tabbed browser pane ([dor-browser.md](dor-browser.md#tabs)), as every tab chord here; never reaches the page. |
+| `⌘W` (macOS) / `Ctrl+W`, `Ctrl+F4` (others) | Close tab | |
+| `⌃Tab` / `⌃⇧Tab`; `⌘⇧]` / `⌘⇧[` (macOS); `Ctrl+PgDn` / `Ctrl+PgUp` (others) | Next / previous tab | Where VS Code claims a chord first, only the command-mode keys work. |
+| `⌘1`–`⌘8` / `⌘9` (macOS); `Ctrl+1`–`Ctrl+8` / `Ctrl+9` (others) | Nth tab / last tab | |
+| `⌘⇧T` (macOS) | Reopen | [reopen.md](reopen.md#reopen-verb) |
+| `c` / `Esc` (render-swap warning) | Continue / cancel | [dor-browser.md](dor-browser.md#display-modal-and-render-swaps) |
 
 ## Terminal context properties
 

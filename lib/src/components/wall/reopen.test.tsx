@@ -16,7 +16,8 @@ import { DEFAULT_WORKSPACE_ID } from '../../lib/session-types';
 import * as terminalRegistry from '../../lib/terminal-registry';
 import { recordToolAnnounce, resetToolAnnounces } from '../../lib/tool-announce-store';
 import { recordToolDirty, resetToolDirty } from '../../lib/tool-dirty-store';
-import { mountWallHarness, type WallHarness } from './wall-test-utils';
+import { mountWallHarness, registerStubScreen, stubBrowserTabs, type WallHarness } from './wall-test-utils';
+import { closeTab, type BrowserTabs } from './browser-tabs';
 import { getWallHandle } from './wall-handles';
 import { reopenClosed } from './reopen';
 import { installSurfaceIdPool, resetSurfaceIdPool } from '../../lib/surface-ids';
@@ -86,6 +87,76 @@ async function pressU(): Promise<void> {
   await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'u', bubbles: true, cancelable: true })); });
   await harness.flush();
 }
+
+describe('Reopen a closed browser tab', () => {
+  let dispose = () => {};
+  afterEach(() => dispose());
+  /** Stand in for the browser Surface's renderer: two tabs it can add to. */
+  function tabbedWeb<T extends BrowserTabs>(tabs: T): T {
+    dispose();
+    dispose = registerStubScreen('surface:web', { tabs }).dispose;
+    return tabs;
+  }
+
+  it('reopens the newest as a new tab in its Surface, bringing that pane into view, by u and by dor reopen', async () => {
+    await renderTerminalBesideBrowser();
+    const tabs = tabbedWeb(stubBrowserTabs(2));
+    closeTab('surface:web', 't2');
+    closeTab('surface:web', 't1');
+    const focus = vi.spyOn(getWallHandle(DEFAULT_WORKSPACE_ID)!, 'focusSurface');
+    await pressU();
+    expect(tabs.open).toHaveBeenCalledExactlyOnceWith('https://1.example/');
+    expect(focus).toHaveBeenCalledExactlyOnceWith('surface:web', true);
+    const answer = await control(WINDOW_CONTROL_METHODS.reopen);
+    expect(answer).toEqual({ ok: true, result: { status: 'reopened', kind: 'tab', surfaceId: 'surface:web' } });
+    expect(tabs.open).toHaveBeenLastCalledWith('https://2.example/');
+    expect(focus).toHaveBeenCalledOnce();
+    expect(leafIds()).toEqual(['surface:a', 'surface:web']);
+  });
+
+  it('drops a tab closed before its Surface, which comes back with the tabs it had', async () => {
+    await renderTerminalBesideBrowser();
+    const tabs = tabbedWeb(stubBrowserTabs(2));
+    closeTab('surface:web', 't2');
+    await control(SURFACE_CONTROL_METHODS.kill, { surface: 'surface:web', confirmation: { mode: 'dangerously' } });
+    await harness.flush();
+    await pressU();
+    expect(leafIds().sort()).toEqual(['surface:1', 'surface:a']);
+    expect(await control(WINDOW_CONTROL_METHODS.reopen)).toEqual({ ok: false, error: 'Nothing to reopen' });
+    expect(tabs.open).not.toHaveBeenCalled();
+  });
+
+  it('drops a tab whose Surface no longer opens tabs, reopening the close behind it', async () => {
+    await renderTerminalBesideBrowser();
+    // Another tabbed member's close, behind it.
+    const other = stubBrowserTabs(2);
+    const otherScreen = registerStubScreen('surface:a', { tabs: other });
+    try {
+      closeTab('surface:a', 't2');
+      tabbedWeb(stubBrowserTabs(2));
+      closeTab('surface:web', 't2');
+      // Swapped to a single-page renderer.
+      tabbedWeb({ ...stubBrowserTabs(2), open: undefined });
+      const answer = await control(WINDOW_CONTROL_METHODS.reopen);
+      expect(answer).toEqual({ ok: true, result: { status: 'reopened', kind: 'tab', surfaceId: 'surface:a' } });
+      expect(other.open).toHaveBeenCalledExactlyOnceWith('https://2.example/');
+      expect(_reopenRecordsForTesting()).toEqual([]);
+    } finally {
+      otherScreen.dispose();
+    }
+  });
+  it('passes a tab gone with its Surface to a window that closed before it, but after the next record', async () => {
+    const fake = new FakePtyAdapter();
+    const reopenClosedWindow = vi.fn(async (newerThan: number) => newerThan < 1000);
+    Object.assign(fake, { reopenClosedWindow });
+    setPlatform(fake);
+    await renderTerminalBesideBrowser();
+    pushReopenRecord({ kind: 'tab', closedAt: 2000, surfaceId: 'surface:gone', url: 'https://gone.example/' });
+    expect(await control(WINDOW_CONTROL_METHODS.reopen)).toEqual({ ok: true, result: { status: 'reopened', kind: 'window' } });
+    expect(reopenClosedWindow.mock.calls).toEqual([[0]]);
+    expect(_reopenRecordsForTesting()).toEqual([]);
+  });
+});
 
 describe('the reopen stack', () => {
   const record = (n: number): SurfaceReopenRecord => ({
@@ -378,6 +449,26 @@ describe('Reopen', () => {
     expect(door?.dataset.doorId).not.toBe('surface:web');
     expect(leafIds()).toEqual(['surface:a']);
   });
+});
+
+it.each([false, true])('keeps a tab reopen record while its Surface\'s Workspace is transferring (gesture: %s)', async (gesture) => {
+  await renderTerminalBesideBrowser();
+  const tabs = stubBrowserTabs(2);
+  const screen = registerStubScreen('surface:web', { tabs });
+  closeTab('surface:web', 't2');
+  const records = [..._reopenRecordsForTesting()];
+  setWorkspaceTransferPending(DEFAULT_WORKSPACE_ID, true);
+  try {
+    await act(async () => {
+      if (gesture) expect(await reopenClosed({ gesture })).toBeNull();
+      else await expect(reopenClosed({ gesture })).rejects.toThrow('Workspace is transferring');
+    });
+    expect(_reopenRecordsForTesting()).toEqual(records);
+    expect(tabs.open).not.toHaveBeenCalled();
+  } finally {
+    setWorkspaceTransferPending(DEFAULT_WORKSPACE_ID, false);
+    screen.dispose();
+  }
 });
 
 it.each([false, true])('keeps a Surface reopen record while its destination Workspace is transferring (gesture: %s)', async (gesture) => {

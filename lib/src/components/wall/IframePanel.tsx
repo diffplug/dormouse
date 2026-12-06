@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent } from 'react';
+import { useCallback, useContext, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent, type ReactNode } from 'react';
 import { XIcon } from '@phosphor-icons/react';
 import { modalActionButton, PaneMessage, PopupButtonRow, popupButton, TERMINAL_BOTTOM_RADIUS_CLASS } from '../design';
 import { getPlatform } from '../../lib/platform';
@@ -18,6 +18,8 @@ import {
   type ScreenRegistration,
 } from './agent-browser-screen';
 import { isToolParams, toolFirstLoadUrl } from './browser-surface';
+import type { BrowserTabs } from './browser-tabs';
+import { useTabSwapGate } from './TabStrip';
 import { withoutRehydrateParam } from '@dor-tools/api/osc';
 import { IFRAME_ALLOW, IFRAME_SANDBOX } from '../../lib/iframe-policy';
 import { connectIframeTheme } from '../../lib/themes/iframe-theme';
@@ -418,7 +420,7 @@ export function IframePanel({ id, title, params, parked, onReady }: PaneProps & 
     },
   }), [id, isTool, paneWrite, commitUrl, goToHistoryIndex]);
   // The iframe src is driven only by sourceUrl; the chrome follows liveUrl.
-  const setRenderMode = useUndrivenScreen(id, 'iframe', renderModes, liveUrl, title ?? null, chromeActions);
+  const { setRenderMode } = useUndrivenScreen(id, 'iframe', renderModes, liveUrl, title ?? null, chromeActions);
   // At the pane's size, as the Display modal preselects for an embed (`viewportSetting`).
   const openInProvider = setRenderMode && remedyProvider
     ? () => setRenderMode(renderModeFor(remedyProvider, 'screencast'), { viewport: { mode: 'pane-sync' } }) : undefined;
@@ -657,7 +659,8 @@ export function IframePanel({ id, title, params, parked, onReady }: PaneProps & 
  * Registers the browser chrome of a renderer no agent drives, on every host:
  * the URL bar and the far-left chip show for each such Surface. It renders at
  * the pane size, so a swap to a screencast follows the pane. Returns the swap
- * to another of `renderModes`, absent with none to offer.
+ * to another of `renderModes`, absent with none to offer, and the confirm a
+ * swap that would close its `tabs` waits on.
  */
 export function useUndrivenScreen(
   id: string,
@@ -666,20 +669,24 @@ export function useUndrivenScreen(
   url: string,
   title: string | null,
   chromeActions: ChromeActions,
-): ScreenActions['setRenderMode'] {
+  tabs?: BrowserTabs,
+): { setRenderMode: ScreenActions['setRenderMode']; swapConfirm: ReactNode } {
   const actions = useContext(WallActionsContext);
   const actionsRef = useRef(actions);
   actionsRef.current = actions;
+  const { gate, overlay } = useTabSwapGate(tabs?.snapshot().length ?? 0);
   const swapCapable = renderModes.some((mode) => mode !== renderMode);
   const screenActions = useMemo<ScreenActions>(() => ({
     engageSync() {},
     openModal() { openAgentBrowserScreenModal(id); },
     setRenderMode: swapCapable ? (mode, opts) => {
       if (mode === renderMode || !renderModes.includes(mode)) return;
-      if (opts?.viewport) actionsRef.current.onSwapRenderMode(id, mode, opts.viewport);
-      else actionsRef.current.onSwapRenderMode(id, mode);
+      gate(mode, () => {
+        if (opts?.viewport) actionsRef.current.onSwapRenderMode(id, mode, opts.viewport);
+        else actionsRef.current.onSwapRenderMode(id, mode);
+      });
     } : undefined,
-  }), [id, renderMode, swapCapable, renderModes]);
+  }), [id, renderMode, swapCapable, renderModes, gate]);
   const chrome = useMemo<ChromeSnapshot>(() => ({ url, displayUrl: hostPathDisplay(url), title, key: null }), [url, title]);
   const registrationRef = useRef<ScreenRegistration | null>(null);
   useEffect(() => {
@@ -688,15 +695,16 @@ export function useUndrivenScreen(
       actions: screenActions,
       chrome,
       chromeActions,
+      tabs,
       hostCapable: false,
       renderModes,
       viewportSetting: () => ({ mode: 'pane-sync' }),
     });
     registrationRef.current = registration;
     return () => { registration.dispose(); registrationRef.current = null; };
-  }, [id, renderMode, screenActions, chromeActions, renderModes]);
+  }, [id, renderMode, screenActions, chromeActions, tabs, renderModes]);
   useEffect(() => { registrationRef.current?.updateChrome(chrome); }, [chrome]);
-  return screenActions.setRenderMode;
+  return { setRenderMode: screenActions.setRenderMode, swapConfirm: overlay };
 }
 
 // What it asks is where the page is: a public address never frames, and a
@@ -770,7 +778,7 @@ export function ExternalPreviewPrompt({ origin, publicAddress, offer, onAllow, o
   );
 }
 
-export function NewTabPrompt({ url, refusal, remedyLabel, onOpen, onCancel }: {
+function NewTabPrompt({ url, refusal, remedyLabel, onOpen, onCancel }: {
   url: string;
   /** Why an iframe cannot show it, so it opens in `remedyLabel` instead. */
   refusal: string | null;

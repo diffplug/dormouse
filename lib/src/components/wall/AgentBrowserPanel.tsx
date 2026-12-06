@@ -3,11 +3,11 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { clsx } from 'clsx';
 import { TERMINAL_BOTTOM_RADIUS_CLASS } from '../design';
-import { isEditableTarget } from '../../lib/dom';
+import { isEditableTarget, isTerminalInputProxy } from '../../lib/dom';
 import { isMacSelectAll } from '../../lib/select-all';
 import type { BrowserViewportSetting } from 'dor-lib-common/browser-viewports';
 import type { RenderMode } from './agent-browser-screen';
-import { tabDisplayTitle } from './browser-url';
+import { TabStrip, useTabSwapGate } from './TabStrip';
 import { resolveRenderMode } from './browser-surface';
 import { BROWSER_PROVIDER_GUI, surfaceProvider } from './browser-automation';
 import { MOUSE_BUTTONS, MOUSE_BUTTON_MASKS, modifiers } from './agent-browser-input';
@@ -47,6 +47,13 @@ export function AgentBrowserPanel({ id, params: rawParams, parked, renderMode: r
   const mode = useContext(ModeContext);
   const selectedId = useContext(SelectedIdContext);
   const elRef = useRef<HTMLDivElement>(null);
+  // Never from a text field, such as the header's URL editor a new tab opens
+  // as the pane enters passthrough; another pane's terminal gives it up.
+  const takeFocus = useCallback(() => {
+    const focused = document.activeElement;
+    if (isEditableTarget(focused) && !isTerminalInputProxy(focused)) return;
+    elRef.current?.focus({ preventScroll: true });
+  }, []);
   const viewportRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   usePaneChrome(id, elRef);
@@ -80,6 +87,9 @@ export function AgentBrowserPanel({ id, params: rawParams, parked, renderMode: r
 
   const snapshot = useSyncExternalStore(controller.subscribe, controller.snapshot);
   const { tabs, status, hasFrame, poppedOut, phase, error } = snapshot;
+  // Crossing to a single-page renderer closes all but the active tab, so with
+  // others open that swap asks first; a renderer that shows tabs reopens every one.
+  const { gate: gateSwap, overlay: swapConfirm } = useTabSwapGate(tabs.length);
   const onReadyRef = useRef(onReady);
   onReadyRef.current = onReady;
   useEffect(() => {
@@ -125,19 +135,14 @@ export function AgentBrowserPanel({ id, params: rawParams, parked, renderMode: r
       viewport,
       updateParameters: (next) => paneWrite.updateParams(id, next),
       setTitle: (nextTitle) => paneWrite.setTitle(id, nextTitle),
-      requestRenderSwap: (mode, swapViewport) => {
-        // A swap to another provider keeps only the active tab. Warn + require
-        // a typed confirm when other tabs would be closed.
-        if (controller.snapshot().tabs.length >= 2) setPendingRenderSwap({ mode, viewport: swapViewport });
-        else swapRenderMode(mode, swapViewport);
-      },
+      requestRenderSwap: (mode, swapViewport) => gateSwap(mode, () => swapRenderMode(mode, swapViewport)),
       launchFailed: (error) => actionsRef.current.onBrowserLaunchFailed?.(id, error),
     });
     return () => handle.detach();
     // The sink closes over `paneWrite` + `id`, both stable for a mounted pane
     // (Wall memoizes paneWrite; id never changes), so this still binds once per
     // controller — preserving the sink's identity stability.
-  }, [controller, paneWrite, id]);
+  }, [controller, paneWrite, id, gateSwap]);
 
   // Feed effective on-screen visibility (foreground window, not a parked leaf,
   // not under a zoomed one) so the controller can park a hidden pane after the
@@ -146,11 +151,6 @@ export function AgentBrowserPanel({ id, params: rawParams, parked, renderMode: r
   useEffect(() => {
     controller.setSight(sight);
   }, [controller, sight]);
-
-  // Crossing to the single-frame iframe renderer closes all but the active tab;
-  // when others are open the swap is gated behind a typed confirm (overlay below).
-  const [pendingRenderSwap, setPendingRenderSwap] = useState<{ mode: RenderMode; viewport?: BrowserViewportSetting } | null>(null);
-  const swapConfirmRef = useRef<HTMLDivElement>(null);
 
   // --- input forwarding (stream-native input_* messages) ---
 
@@ -330,9 +330,7 @@ export function AgentBrowserPanel({ id, params: rawParams, parked, renderMode: r
   }, [controller, toDevice]);
 
   const onKeyDown = (e: React.KeyboardEvent) => {
-    if (!interactiveRef.current) return;
-    e.preventDefault();
-    controller.handleKeyDownLike(e);
+    if (interactiveRef.current && controller.handleKeyDownLike(e)) e.preventDefault();
   };
 
   const onKeyUp = (e: React.KeyboardEvent) => {
@@ -344,8 +342,8 @@ export function AgentBrowserPanel({ id, params: rawParams, parked, renderMode: r
   // Hold DOM focus while interactive so keystrokes land here, mirroring how xterm
   // holds focus for terminal surfaces.
   useEffect(() => {
-    if (interactive) elRef.current?.focus({ preventScroll: true });
-  }, [interactive]);
+    if (interactive) takeFocus();
+  }, [interactive, takeFocus]);
 
   // Fallback: if focus fell through to <body> (focus churn, clicks racing the
   // passthrough transition), forward keys from the window so the pane never goes
@@ -368,9 +366,9 @@ export function AgentBrowserPanel({ id, params: rawParams, parked, renderMode: r
       // Likewise never hijack keystrokes destined for an editable field that
       // lives outside the pane — notably the header's URL editor.
       if (isEditableTarget(e.target)) return;
+      if (e.type === 'keyup') controller.sendKeyUp(e);
+      else if (!controller.handleKeyDownLike(e)) return;
       e.preventDefault();
-      if (e.type === 'keydown') controller.handleKeyDownLike(e);
-      else controller.sendKeyUp(e);
     };
     window.addEventListener('keydown', forward, true);
     window.addEventListener('keyup', forward, true);
@@ -379,12 +377,6 @@ export function AgentBrowserPanel({ id, params: rawParams, parked, renderMode: r
       window.removeEventListener('keyup', forward, true);
     };
   }, [controller, id, interactive]);
-
-  // Focus the swap-confirm overlay when it appears so it captures the typed
-  // confirm/cancel keys (the pane's key-forwarder skips in-pane targets).
-  useEffect(() => {
-    if (pendingRenderSwap) swapConfirmRef.current?.focus();
-  }, [pendingRenderSwap]);
 
   // --- placeholder state (derived from the snapshot) ---
 
@@ -428,39 +420,12 @@ export function AgentBrowserPanel({ id, params: rawParams, parked, renderMode: r
         actions.onClickPanel(id);
         // Deferred so it lands after the browser's own focus handling for this
         // mousedown (same trick as enterPassthrough's focusSession).
-        requestAnimationFrame(() => elRef.current?.focus({ preventScroll: true }));
+        requestAnimationFrame(takeFocus);
       }}
       onKeyDown={onKeyDown}
       onKeyUp={onKeyUp}
     >
-      {tabs.length >= 2 && (
-        <div className="flex shrink-0 items-center gap-0.5 overflow-x-auto border-b border-border bg-surface-raised px-1 py-0.5">
-          {tabs.map((tab) => (
-            <div
-              key={tab.tabId}
-              title={tab.url}
-              className={clsx(
-                'group flex min-w-0 max-w-48 cursor-pointer items-center gap-1 rounded px-2 py-0.5 text-xs',
-                tab.active ? 'bg-terminal-bg text-foreground' : 'text-muted hover:bg-terminal-bg/60',
-              )}
-              onClick={() => controller.selectTab(tab)}
-            >
-              <span className="truncate">{tabDisplayTitle(tab)}</span>
-              <button
-                type="button"
-                aria-label="Close tab"
-                className="shrink-0 rounded px-0.5 text-muted opacity-0 transition-opacity hover:text-foreground group-hover:opacity-100"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  controller.closeTab(tab);
-                }}
-              >
-                ×
-              </button>
-            </div>
-          ))}
-        </div>
-      )}
+      <TabStrip surfaceId={id} tabs={tabs} />
       <div ref={viewportRef} className="relative flex min-h-0 flex-1 items-center justify-center">
         {/* Canvas stays mounted across pop-out (its listeners keep their element)
             — just hidden under the stub while a headed window renders instead. */}
@@ -499,31 +464,7 @@ export function AgentBrowserPanel({ id, params: rawParams, parked, renderMode: r
         ) : placeholder ? (
           <div className="px-4 text-center text-sm text-muted">{placeholder}</div>
         ) : null}
-        {pendingRenderSwap && (
-          <div
-            ref={swapConfirmRef}
-            tabIndex={-1}
-            className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-terminal-bg/95 px-6 text-center outline-none"
-            onMouseDown={(e) => e.stopPropagation()}
-            onKeyDown={(e) => {
-              e.stopPropagation();
-              if (e.key === 'c' || e.key === 'C') {
-                setPendingRenderSwap(null);
-                swapRenderMode(pendingRenderSwap!.mode, pendingRenderSwap!.viewport);
-              } else if (e.key === 'Escape') {
-                setPendingRenderSwap(null);
-              }
-            }}
-          >
-            <div className="max-w-sm text-sm text-foreground">
-              Switching browser providers keeps only the active tab.{' '}
-              <span className="font-semibold">{Math.max(0, tabs.length - 1)} other tab{tabs.length - 1 === 1 ? '' : 's'}</span> will be closed.
-            </div>
-            <div className="text-xs text-muted">
-              Press <kbd className="rounded bg-app-bg px-1 py-0.5 font-mono">c</kbd> to continue · <kbd className="rounded bg-app-bg px-1 py-0.5 font-mono">Esc</kbd> to cancel
-            </div>
-          </div>
-        )}
+        {swapConfirm}
       </div>
     </div>
   );

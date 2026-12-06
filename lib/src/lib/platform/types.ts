@@ -238,12 +238,19 @@ export interface PaneWebviewPage {
   loading: boolean;
 }
 
-/** What a host reports about one Surface's pane webview. `leader`,
+/** What a tab chord or command-mode key asks of a browser pane's tabs
+ *  (`docs/specs/dor-browser.md` -> "Tabs"): a number is the nth tab, counted
+ *  from 1. */
+export type TabCommand = 'open' | 'close' | 'next' | 'prev' | 'last' | number;
+
+/** What a host reports about one Surface's pane webview. `leader`, `tab-key`,
  *  `pointerdown`, and `focus` come from the host's own observation of native
  *  input, never from the page, which can neither forge nor block them. */
 export type PaneWebviewEvent =
   | ({ id: string; kind: 'page' } & PaneWebviewPage)
   | { id: string; kind: 'leader' }
+  /** A tab chord pressed in the view, which its page never received. */
+  | { id: string; kind: 'tab-key'; command: TabCommand }
   | { id: string; kind: 'pointerdown' }
   /** The pointer left the shown view: the app webview hears no move over it. */
   | { id: string; kind: 'pointerleave' }
@@ -261,8 +268,10 @@ export type PaneWebviewEvent =
 
 /**
  * The native views a host renders `webview` Surfaces with
- * (`docs/specs/webview-pane.md`), keyed by Surface id. Only `close` and the
- * end of the window destroy one.
+ * (`docs/specs/webview-pane.md`), one per tab, keyed by an opaque view id
+ * derived from the Surface id. Only `close` and the end of the window
+ * destroy one. A window's commands reach only the views it owns, `close`
+ * aside; `open` takes a view another window owns.
  */
 export interface PaneWebviewHost {
   /** Create `id`'s view hidden at `url`, or adopt the one that exists without

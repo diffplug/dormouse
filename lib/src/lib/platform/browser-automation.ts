@@ -20,16 +20,25 @@ export type BrowserRequestBinding = Partial<BrowserBinding>;
  *  each; the webview only names one. */
 export type BrowserEditOp = 'selectAll' | 'copy' | 'cut';
 
+/** A browser's tabs to reopen: their pages in strip order, and the active
+ *  one's index. */
+export interface BrowserTabPages {
+  urls: string[];
+  active: number;
+}
+
 /** One operation on a provider's browser. */
 export type BrowserOp =
   /** Open `url` — blank when it is not http(s) — in a new session, or in the
    *  named one: navigating it when it is up in the mode asked for, else
    *  relaunching it headed or headless. Answers once the browser is up, never
-   *  waiting for the page. */
-  | { op: 'launch'; url?: string; headed: boolean; requestId?: string; initialViewport?: BrowserViewportSetting }
+   *  waiting for the page — but a browser it starts with `tabs` comes up at
+   *  their first and answers once the rest are open, the active one selected
+   *  (`url` names it). */
+  | { op: 'launch'; url?: string; tabs?: BrowserTabPages; headed: boolean; requestId?: string; initialViewport?: BrowserViewportSetting }
   /** Where the session streams now, found without starting a browser; one
-   *  that is gone relaunches at `url` when the caller names one. */
-  | { op: 'attach'; url?: string; headed?: boolean; requestId?: string; initialViewport?: BrowserViewportSetting }
+   *  that is gone relaunches at `url`, or `tabs`, when the caller names one. */
+  | { op: 'attach'; url?: string; tabs?: BrowserTabPages; headed?: boolean; requestId?: string; initialViewport?: BrowserViewportSetting }
   /** A single-use URL for one viewer socket on the browser at `stream` (what
    *  a launch or attach answered): its frames, state and input. `headed`: the
    *  Surface shows it as its own window, so no frame is sent. `debug` logs the
@@ -39,6 +48,8 @@ export type BrowserOp =
   | { op: 'navigate'; url: string }
   | { op: 'history'; dir: 'back' | 'forward' | 'reload' }
   | { op: 'tab'; action: 'select' | 'close'; tabId: string }
+  /** Open a tab at `url`, blank without one, and make it the active tab. */
+  | { op: 'tab'; action: 'new'; url?: string }
   /** `endsSync` cancels this pane's engagement even before its first socket
    *  intent reaches the host. */
   | { op: 'viewport'; width: number; height: number; dpr?: number; endsSync?: string }
@@ -106,8 +117,6 @@ export type ViewerState =
   | { type: 'tabs'; tabs: AgentBrowserTab[] }
   /** The active tab committed a navigation (before its load completes). */
   | { type: 'url'; url: string }
-  /** A popped-out window's page as its browser reports it: URL and title. */
-  | { type: 'page'; url: string; title: string | null }
   /** Where the host's sync-to-pane stands for `engagement`: writing the
    *  pane's size, the browser confirmed at it, or stopped because another
    *  writer set the viewport. */
@@ -265,4 +274,14 @@ export function isBrowsableUrl(value: unknown): value is string {
   } catch {
     return false;
   }
+}
+
+/** `value` as tabs to reopen (`BrowserTabPages`), or null: two or more
+ *  http(s) pages, within `max`, and an index among them. */
+export function parseBrowserTabPages(value: unknown, max = { tabs: Infinity, url: Infinity }): BrowserTabPages | null {
+  const { urls, active } = (value ?? {}) as { urls?: unknown; active?: unknown };
+  const valid = Array.isArray(urls) && urls.length >= 2 && urls.length <= max.tabs
+    && urls.every((url) => isBrowsableUrl(url) && url.length <= max.url)
+    && typeof active === 'number' && Number.isInteger(active) && active >= 0 && active < urls.length;
+  return valid ? { urls: [...urls] as string[], active: active as number } : null;
 }
