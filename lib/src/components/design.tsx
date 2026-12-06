@@ -877,7 +877,7 @@ function useModalFocusTrap<TModal extends HTMLElement, TInitial extends HTMLElem
         if (!choice || document.querySelector('dialog[open]')) return;
         event.preventDefault();
         event.stopPropagation();
-        if (!choice.disabled) choice.click();
+        choice.click();
         return;
       }
 
