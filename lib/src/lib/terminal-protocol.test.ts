@@ -420,22 +420,18 @@ describe('TerminalProtocolParser', () => {
     ]);
   });
 
-  it('leaves a C1 device-attributes run inside a forwarded payload alone', () => {
-    // `\x9b>q` is only a query in ground text. Inside a sixel or Kitty payload
-    // those are the sequence's own bytes: deleting them corrupts the image on
-    // its way to xterm.js and answers a query nobody asked. The `ESC` spelling
-    // cannot reach here — it would have ended the string.
+  it('answers a C1 device-attributes query that ends a forwarded payload, as xterm.js reads it', () => {
+    // A C1 CSI ends any string control in xterm.js and starts a CSI, so
+    // `\x9b>q` inside a DCS is the query its `ESC [` spelling would be.
     const complete = new TerminalProtocolParser();
     const result = complete.process('\x1bPq\x9b>qAAA\x1b\\');
+    expect(result.visibleData).not.toContain('\x9b');
+    expect(result.events).toEqual([{ kind: 'response', data: ITERM2_DEVICE_ATTRIBUTES_RESPONSE }]);
 
-    expect(result.visibleData).toBe('\x1bPq\x9b>qAAA\x1b\\');
-    expect(result.events).toEqual([]);
-
-    // Ground text either side of the same chunk is still answered.
     const mixed = new TerminalProtocolParser();
     const both = mixed.process('a\x1b[>q\x1bPq\x9b>qAAA\x1b\\b');
-    expect(both.visibleData).toBe('a\x1bPq\x9b>qAAA\x1b\\b');
     expect(both.events).toEqual([
+      { kind: 'response', data: ITERM2_DEVICE_ATTRIBUTES_RESPONSE },
       { kind: 'response', data: ITERM2_DEVICE_ATTRIBUTES_RESPONSE },
     ]);
   });
@@ -919,7 +915,8 @@ describe('TerminalProtocolParser', () => {
 
   it('bounds and strips the remembered OSC 1337 host before any CurrentDir report', () => {
     const parser = new TerminalProtocolParser();
-    const host = 'p\x00\x01\x7f\x80rod'.repeat(MAX_CWD_LENGTH);
+    // A C1 control would end the OSC, as in xterm.js.
+    const host = 'p\x00\x01\x7frod'.repeat(MAX_CWD_LENGTH);
     parser.process(`\x1b]1337;RemoteHost=user@${host}\x07`);
     // Inspect retention itself: the downstream CWD sanitizer could hide a leak.
     expect(parser['remoteHost']).toBe('prod'.repeat(MAX_CWD_LENGTH / 4));
