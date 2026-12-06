@@ -2,17 +2,22 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useWorkspaceAlertPolicy } from './wall/use-workspace-alert-policy';
 import { getWorkspace, setWorkspaceAlertDelivery, subscribeToWorkspaces } from '../lib/workspace-store';
 import type { AlertDeliveryOverrides } from '../lib/alert-delivery-model';
-import { ELEVATED_PANE_SHADOW, MODAL_OVERLAY_INSET, OVERLAY_MAX_HEIGHT, ModalCloseButton, ModalFrame, SELECT_CLASS, modalActionButton } from './design';
+import { ChoiceRow, ELEVATED_PANE_SHADOW, MODAL_OVERLAY_INSET, OVERLAY_MAX_HEIGHT, ModalCloseButton, ModalFrame, modalActionButton } from './design';
 import { SecondsField, SwitchRow } from './AlarmSettingsControls';
 import { SpeakTestButton } from './AlarmTestButtons';
+import { EscapeLayers, escapeTopLayer } from './escape-layers';
+import { MenuPicker } from './MenuPicker';
 
-/** Option-value prefix for an engine voice URI, beside `inherit` and `system`. */
+/** Choice-value prefix for an engine voice URI, beside `inherit` and `system`. */
 const VOICE = 'voice:';
 
 /** Workspace controls belong to the baseboard alarms, outside app-wide Settings. */
 export function WorkspaceAlarmSettingsDialog({ onClose }: { onClose: () => void }) {
   const closeRef = useRef<HTMLButtonElement>(null);
+  // The voice menu, which Escape closes before the dialog.
+  const [escapeLayers] = useState<(() => void)[]>([]);
   return (
+    <EscapeLayers value={escapeLayers}>
     <ModalFrame
       titleId="workspace-alarm-settings-title"
       layer="app"
@@ -20,7 +25,7 @@ export function WorkspaceAlarmSettingsDialog({ onClose }: { onClose: () => void 
       className={`${OVERLAY_MAX_HEIGHT.modal} w-full max-w-lg overflow-y-auto`}
       style={{ boxShadow: ELEVATED_PANE_SHADOW }}
       initialFocusRef={closeRef}
-      onEscape={onClose}
+      onEscape={() => escapeTopLayer(escapeLayers) || onClose()}
       onOutsideClick={onClose}
     >
       <div className="flex items-center gap-3">
@@ -29,6 +34,7 @@ export function WorkspaceAlarmSettingsDialog({ onClose }: { onClose: () => void 
       </div>
       <WorkspaceAlarmSettings />
     </ModalFrame>
+    </EscapeLayers>
   );
 }
 
@@ -61,34 +67,38 @@ export function WorkspaceAlarmSettings() {
         const inheritsDelay = overrides[delayKey] === undefined;
         return (
           <div key={sink} className="mt-3 flex flex-col gap-2">
-            <label className="flex items-center gap-2">
+            <div className="flex items-center gap-2">
               {label}
-              <select aria-label={`${label} for this workspace`} className={SELECT_CLASS}
+              <ChoiceRow label={`${label} for this workspace`}
                 value={overrides[enabledKey] === undefined ? 'inherit' : String(overrides[enabledKey])}
-                onChange={(event) => change(enabledKey, event.target.value === 'inherit' ? undefined : event.target.value === 'true')}>
-                <option value="inherit">Default ({defaults[enabledKey] ? 'on' : 'off'})</option>
-                <option value="true">On</option><option value="false">Off</option>
-              </select>
-            </label>
+                onChoose={(value) => change(enabledKey, value === 'inherit' ? undefined : value === 'true')}
+                choices={[
+                  { value: 'inherit', label: `Default (${defaults[enabledKey] ? 'on' : 'off'})` },
+                  { value: 'true', label: 'On' },
+                  { value: 'false', label: 'Off' },
+                ]} />
+            </div>
             <SwitchRow label={`Use default ${label.toLowerCase()} delay (${defaults[delayKey] / 1000}s)`} on={inheritsDelay}
               onChange={(next) => change(delayKey, next ? undefined : policy[delayKey])} />
             {!inheritsDelay && <SecondsField label={`${label} delay`} valueMs={policy[delayKey]} onCommit={(value) => change(delayKey, value)} />}
           </div>
         );
       })}
-      <label className="mt-3 flex flex-col gap-1">
+      <div className="mt-3 flex flex-col items-start gap-1">
         Voice for this workspace
-        <select aria-label="Voice for this workspace" className={SELECT_CLASS}
+        <MenuPicker label="Voice for this workspace" widthPx={320}
           value={overrides.speakVoice === undefined ? 'inherit' : overrides.speakVoice === null ? 'system' : `${VOICE}${overrides.speakVoice}`}
-          onChange={(event) => change('speakVoice', event.target.value === 'inherit' ? undefined
-            : event.target.value === 'system' ? null : event.target.value.slice(VOICE.length))}>
-          <option value="inherit">Application default (system voice)</option>
-          <option value="system">System voice</option>
-          {overrides.speakVoice && !voices.some((voice) => voice.voiceURI === overrides.speakVoice) &&
-            <option value={`${VOICE}${overrides.speakVoice}`}>Unavailable voice — using system voice</option>}
-          {voices.map((voice) => <option key={voice.voiceURI} value={`${VOICE}${voice.voiceURI}`}>{voice.name} ({voice.lang})</option>)}
-        </select>
-      </label>
+          onChoose={(value) => change('speakVoice', value === 'inherit' ? undefined
+            : value === 'system' ? null : value.slice(VOICE.length))}
+          choices={[
+            { value: 'inherit', label: 'Application default (system voice)' },
+            { value: 'system', label: 'System voice' },
+            ...(overrides.speakVoice && !voices.some((voice) => voice.voiceURI === overrides.speakVoice)
+              ? [{ value: `${VOICE}${overrides.speakVoice}`, label: 'Unavailable voice, using system voice' }]
+              : []),
+            ...voices.map((voice) => ({ value: `${VOICE}${voice.voiceURI}`, label: `${voice.name} (${voice.lang})` })),
+          ]} />
+      </div>
       <div className="mt-2"><SpeakTestButton voice={policy.speakVoice} /></div>
       <button type="button" className={`${modalActionButton()} mt-3`}
         disabled={!Object.keys(overrides).length} onClick={() => setWorkspaceAlertDelivery(id, {})}>

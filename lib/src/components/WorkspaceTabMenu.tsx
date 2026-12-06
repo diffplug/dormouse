@@ -1,11 +1,10 @@
-import { useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { clsx } from 'clsx';
-import { OVERLAY_MAX_HEIGHT, POPUP_MENU_ITEM_CLASS, PopupButtonRow, portalToBody } from './design';
+import { menuRowKey, MenuRowKey, OVERLAY_MAX_HEIGHT, POPUP_MENU_ITEM_CLASS, PopupButtonRow, portalToBody } from './design';
 import { useAnchoredMenu, useCloseOnOutsideAndEscape } from './use-anchored-menu';
 import { workspaceTabElement } from './workspace-tab-elements';
 import { nameWorkspace, pinWorkspace, requestWorkspaceClose, requestWorkspaceRename, workspaceCloseRefusal } from './wall/workspace-lifecycle';
-import { stepFocus } from './focus-step';
 import { writeTextToClipboard } from '../lib/clipboard-write';
 import { closeWorkspaceMenu, type WorkspaceMenu } from '../lib/workspace-ui-store';
 import { type WorkspaceMeta } from '../lib/workspace-store';
@@ -45,12 +44,15 @@ export function WorkspaceTabMenu({
   menu,
   workspace,
   onMoveToNewWindow,
+  onlyWorkspace,
 }: {
   menu: WorkspaceMenu;
   workspace: WorkspaceMeta;
-  /** The host's tear-out into a new window; absent on a host with one window,
-   *  and for a window's only Workspace. */
+  /** The host's tear-out into a new window; absent on a host with one window. */
   onMoveToNewWindow?: (id: WorkspaceId) => void;
+  /** A window's only Workspace never tears out: that would rebuild the same
+   *  window under a new label. */
+  onlyWorkspace: boolean;
 }) {
   const { id } = workspace;
   const pinned = !!workspace.pinned;
@@ -58,21 +60,39 @@ export function WorkspaceTabMenu({
   // What a mouse-opened menu hands focus back to: whatever held it before.
   const [opener] = useState(() => (document.activeElement instanceof HTMLElement ? document.activeElement : null));
   const anchorRef = useRef<HTMLElement | null>(workspaceTabElement(id));
+  const restoreFocus = () => (menu.keyboard ? tabButton(id) : opener)?.focus({ preventScroll: true });
   // Under the tab, left edges aligned, or right edges where the menu would run
   // off the window's right (a pinned tab at the title bar's end).
-  const { setTriggerEl, setMenuEl, menuStyle } = useAnchoredMenu(true, MENU_WIDTH_PX, { align: 'auto' });
+  const { setTriggerEl, setMenuEl, menuStyle, onMenuKeyDown } = useAnchoredMenu(true, MENU_WIDTH_PX, {
+    align: 'auto',
+    onClose: () => {
+      closeWorkspaceMenu();
+      restoreFocus();
+    },
+  });
   useLayoutEffect(() => setTriggerEl(anchorRef.current), [setTriggerEl]);
-  const placed = menuStyle.visibility !== 'hidden';
-
-  const restoreFocus = () => (menu.keyboard ? tabButton(id) : opener)?.focus({ preventScroll: true });
   useCloseOnOutsideAndEscape(true, menuRef, closeWorkspaceMenu, { anchor: anchorRef });
 
+  // Every row is always there, so its number never moves; one that does not
+  // apply says why (`docs/specs/layout.md` → "Workspace tabs").
   const items: MenuItem[] = [
     { key: 'rename', label: 'Rename', restoresFocus: false, run: () => requestWorkspaceRename(id) },
-    ...(workspace.nameIsAuto ? [] : [{ key: 'auto-name', label: 'Use automatic name', run: () => { nameWorkspace(id, null); } }]),
+    {
+      key: 'auto-name',
+      label: 'Use automatic name',
+      disabledReason: workspace.nameIsAuto ? 'The name is already automatic' : undefined,
+      run: () => { nameWorkspace(id, null); },
+    },
     { key: 'pin', label: pinned ? 'Unpin' : 'Pin right', run: () => { pinWorkspace(id, !pinned); } },
     { key: 'copy-id', label: 'Copy id', hint: id, run: () => { void writeTextToClipboard(id); } },
-    ...(onMoveToNewWindow ? [{ key: 'new-window', label: 'Move to new window', run: () => onMoveToNewWindow(id) }] : []),
+    ...(onMoveToNewWindow
+      ? [{
+          key: 'new-window',
+          label: 'Move to new window',
+          disabledReason: onlyWorkspace ? 'The only Workspace in this window' : undefined,
+          run: () => onMoveToNewWindow(id),
+        }]
+      : []),
     {
       key: 'close',
       label: 'Close',
@@ -92,36 +112,6 @@ export function WorkspaceTabMenu({
     if (item.restoresFocus !== false) restoreFocus();
   };
 
-  // Focus the first row once the menu is placed and visible: a hidden element
-  // cannot take focus.
-  const focused = useRef(false);
-  useLayoutEffect(() => {
-    if (!placed || focused.current) return;
-    focused.current = true;
-    menuRef.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus({ preventScroll: true });
-  }, [placed]);
-
-  const onKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    const rows = [...(menuRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])];
-    switch (event.key) {
-      case 'ArrowDown': stepFocus(rows, 1); break;
-      case 'ArrowUp': stepFocus(rows, -1); break;
-      case 'Home': rows[0]?.focus({ preventScroll: true }); break;
-      case 'End': rows[rows.length - 1]?.focus({ preventScroll: true }); break;
-      case 'Escape':
-      case 'Tab':
-        event.preventDefault();
-        event.stopPropagation();
-        closeWorkspaceMenu();
-        restoreFocus();
-        return;
-      default:
-        return;
-    }
-    event.preventDefault();
-    event.stopPropagation();
-  };
-
   return portalToBody(
     <PopupButtonRow
       ref={(element: HTMLDivElement | null) => { menuRef.current = element; setMenuEl(element); }}
@@ -130,12 +120,12 @@ export function WorkspaceTabMenu({
       data-workspace-menu-for={id}
       className={clsx('flex-col py-1', OVERLAY_MAX_HEIGHT.popover)}
       style={menuStyle}
-      onKeyDown={onKeyDown}
+      onKeyDown={onMenuKeyDown}
       // A keyboard-opened menu takes focus before the browser's own context
       // menu event lands on it.
       onContextMenu={(event) => event.preventDefault()}
     >
-      {items.map((item) => (
+      {items.map((item, index) => (
         <div key={item.key} className="contents">
           {item.separatorBefore && <div role="separator" className="my-1 border-t border-border" />}
           <button
@@ -143,6 +133,7 @@ export function WorkspaceTabMenu({
             role="menuitem"
             tabIndex={-1}
             data-workspace-menu-item={item.key}
+            aria-keyshortcuts={menuRowKey(index)}
             aria-disabled={item.disabledReason ? true : undefined}
             aria-description={item.disabledReason}
             title={item.disabledReason}
@@ -151,6 +142,7 @@ export function WorkspaceTabMenu({
           >
             <span className="min-w-0 flex-1 truncate">{item.label}</span>
             {item.hint && <span className="min-w-0 shrink truncate pl-4 text-muted">{item.hint}</span>}
+            <MenuRowKey k={menuRowKey(index)} />
           </button>
         </div>
       ))}

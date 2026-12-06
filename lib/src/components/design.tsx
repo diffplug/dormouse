@@ -4,7 +4,7 @@ import { XIcon } from '@phosphor-icons/react';
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { ComponentProps, CSSProperties, HTMLAttributes, ReactNode, RefObject } from 'react';
-import { stepFocus } from './focus-step';
+import { pickByDigit, stepFocus } from './focus-step';
 import { isComposingKey } from '../lib/dom';
 import type { CopyOutcome } from '../lib/mouse-selection';
 import { rectsEqual } from '../lib/rect-tween';
@@ -265,6 +265,62 @@ export const popupButton = tv({
  *  Workspace tab menu). Keyboard focus takes the hover wash, so arrow keys show
  *  where they are; a disabled row stays focusable and reads as unavailable. */
 export const POPUP_MENU_ITEM_CLASS = 'flex w-full items-center gap-2 whitespace-nowrap px-3 py-1.5 text-left text-sm text-foreground transition-colors not-aria-disabled:hover:bg-foreground/10 focus-visible:bg-foreground/10 focus-visible:outline-none aria-disabled:cursor-not-allowed aria-disabled:text-muted';
+
+/** The digit a menu row answers, by position from 1; rows past nine have none.
+ *  A row carries it as `aria-keyshortcuts` and shows it with `MenuRowKey`. */
+export const menuRowKey = (index: number): string | undefined => (index < 9 ? String(index + 1) : undefined);
+
+/**
+ * A short choice shown whole, where a native `<select>` would hide it: each
+ * option a numbered button, the chosen one pressed. While focus is in the row a
+ * bare digit picks, and the arrows move focus without picking.
+ */
+export function ChoiceRow<T extends string>({ label, choices, value, onChoose }: {
+  label: string;
+  choices: readonly { value: T; label: string }[];
+  value: T;
+  onChoose: (value: T) => void;
+}) {
+  return (
+    <div
+      role="radiogroup"
+      aria-label={label}
+      className="flex w-fit max-w-full overflow-x-auto rounded border border-border text-sm"
+      onKeyDown={(event) => {
+        const buttons = [...event.currentTarget.querySelectorAll<HTMLElement>('[role="radio"]')];
+        const step = event.key === 'ArrowRight' || event.key === 'ArrowDown' ? 1
+          : event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1 : 0;
+        if (step) stepFocus(buttons, step);
+        else if (!pickByDigit(event, buttons)) return;
+        event.preventDefault();
+      }}
+    >
+      {choices.map((choice, index) => (
+        <button
+          key={choice.value}
+          type="button"
+          role="radio"
+          aria-checked={choice.value === value}
+          aria-keyshortcuts={menuRowKey(index)}
+          onClick={() => onChoose(choice.value)}
+          className={popupButton({
+            selected: choice.value === value,
+            class: 'group shrink-0 whitespace-nowrap border-r border-border last:border-r-0 focus-visible:outline focus-visible:-outline-offset-2 focus-visible:outline-focus-ring',
+          })}
+        >
+          {choice.label}
+          <MenuRowKey k={menuRowKey(index)} className="group-aria-checked:text-inherit!" />
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** A menu row's key at the row's end; `className` may recolor it for a row in
+ *  colors of its own (a theme's preview). */
+export function MenuRowKey({ k, className }: { k: string | undefined; className?: string }) {
+  return k ? <Shortcut className={clsx('ml-auto shrink-0 pl-2', className)}>{k}</Shortcut> : null;
+}
 
 export interface ModalRect {
   top: number;
@@ -558,8 +614,6 @@ export const SUBTLE_ACTION_INTERACTION_CLASS = 'enabled:not-aria-disabled:hover:
 export const SUBTLE_ACTION_WRAPPER_INTERACTION_CLASS = 'hover:bg-current/10 hover:text-link has-[:focus-visible]:text-link has-[:focus-visible]:outline has-[:focus-visible]:outline-focus-ring';
 /** A quiet action inside running text, such as a link to another Settings topic. */
 export const INLINE_ACTION_CLASS = `rounded px-0.5 ${SUBTLE_ACTION_COLOR_CLASS} ${SUBTLE_ACTION_INTERACTION_CLASS}`;
-/** A native `<select>` in a Settings row. */
-export const SELECT_CLASS = 'min-w-0 rounded border border-input-border bg-input-bg p-1 text-sm text-foreground';
 
 /** A Settings dialog group below another: a rule, and room on both sides of it. */
 export const SETTINGS_SECTION = 'mt-4 border-t border-border pt-3';

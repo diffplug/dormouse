@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { SwitchRow } from './AlarmSettingsControls';
-import { SELECT_CLASS, UNDER_SWITCH_INDENT } from './design';
+import { UNDER_SWITCH_INDENT } from './design';
+import { MenuPicker } from './MenuPicker';
 import { MODIFIER_CODES, type LeaderGesture, type ModifierCode } from '../lib/dual-tap';
 import {
   defaultLeaderGesture,
@@ -17,19 +18,20 @@ export function CommandModeGestureSettings() {
   const fallback = defaultLeaderGesture();
   const shown = setting.useDefault ? fallback : setting.custom;
   const keyPicker = (which: keyof LeaderGesture, other: ModifierCode) => (
-    <select
-      aria-label={which === 'first' ? 'First key' : 'Second key'}
-      className={`${SELECT_CLASS} disabled:cursor-not-allowed disabled:opacity-45`}
+    <MenuPicker
+      label={which === 'first' ? 'First key' : 'Second key'}
+      widthPx={200}
       disabled={setting.useDefault}
       value={shown[which]}
-      onChange={(event) => setCommandModeGestureSetting({
-        useDefault: false, custom: { ...setting.custom, [which]: event.target.value as ModifierCode },
+      onChoose={(code) => setCommandModeGestureSetting({
+        useDefault: false, custom: { ...setting.custom, [which]: code as ModifierCode },
       })}
-    >
-      {MODIFIER_CODES.map((code) => (
-        <option key={code} value={code} disabled={code === other}>{modifierLabel(code)}</option>
-      ))}
-    </select>
+      choices={MODIFIER_CODES.map((code) => ({
+        value: code,
+        label: modifierLabel(code),
+        disabledReason: code === other ? 'The other key' : undefined,
+      }))}
+    />
   );
   return (
     <>
