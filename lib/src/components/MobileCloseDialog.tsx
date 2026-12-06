@@ -58,8 +58,9 @@ export function MobileCloseDialog({ state }: { state: MobileCloseDialogState }) 
   );
 }
 
-/** The key a hardware keyboard answers with, before its choice's name. */
-const hint = (key: string) => <span aria-hidden="true" className="opacity-70">[{key}] </span>;
+/** The key a hardware keyboard answers with, before its choice's name; touch
+ *  never shows it, as with the Sessions rows' digits. */
+const hint = (key: string) => <span aria-hidden="true" className="opacity-70 pointer-coarse:hidden">[{key}] </span>;
 
 function DialogBody({ state, firstButton }: { state: MobileCloseDialogState; firstButton: React.RefObject<HTMLButtonElement | null> }) {
   switch (state.kind) {
@@ -76,7 +77,7 @@ function DialogBody({ state, firstButton }: { state: MobileCloseDialogState; fir
           >
             {state.char}
           </button>
-          <div className="text-xs text-muted">Tap or type {state.char} to confirm</div>
+          <div className="text-xs text-muted">Tap<span className="pointer-coarse:hidden"> or type</span> {state.char} to confirm</div>
           <button ref={firstButton} type="button" onClick={state.onCancel} className={modalActionButton({ class: 'min-h-10 w-full' })}>{hint('Esc')}Cancel</button>
         </div>
       );
