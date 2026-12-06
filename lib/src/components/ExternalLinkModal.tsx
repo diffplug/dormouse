@@ -70,7 +70,7 @@ export function ExternalLinkModal({
   const isDeceptive = verdict === 'deceptive';
   const buttonNoun = openableDecision ? pickOpenButtonNoun(openableDecision) : 'URL';
   // Another app's link starts on Cancel even from a click: Enter never hands one over.
-  const opensOnEnter = userGesture && openableDecision !== null && !openableDecision.otherApp && !isDeceptive;
+  const opensOnEnter = userGesture && openableDecision !== null && !openableDecision.otherApp && !isDeceptive && !busy;
   const numberKey = (index: number) => userGesture ? String(index + 1) : undefined;
 
   const handleCopy = () => {
@@ -89,7 +89,7 @@ export function ExternalLinkModal({
       // Deceptive: focus the copy, so a default Enter doesn't dismiss silently.
       // Otherwise the default open when Enter may take it, else Cancel/Close.
       // A new ref moves the focus: to Cancel while busy, back once it is not.
-      initialFocusRef={isDeceptive ? copyRef : opensOnEnter && !busy ? defaultRef : cancelRef}
+      initialFocusRef={isDeceptive ? copyRef : opensOnEnter ? defaultRef : cancelRef}
       onEscape={onCancel}
     >
       <div className="flex items-start gap-3">

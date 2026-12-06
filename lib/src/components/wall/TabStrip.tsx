@@ -1,6 +1,6 @@
 /** The tab strip every tabbed browser renderer draws under its header
  *  (docs/specs/dor-browser.md → "Tabs"). */
-import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import { type ReactNode, type SyntheticEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { clsx } from 'clsx';
 import { PlusIcon } from '@phosphor-icons/react';
 import { renderModeHasTabs } from 'dor-lib-common/browser-providers';
@@ -133,10 +133,11 @@ function TabSwapConfirm({ others, onContinue, onCancel }: {
   useDialogKeyboardOwner(true);
   const [pane, setPane] = useState<HTMLDivElement | null>(null);
   const continueRef = useRef<HTMLButtonElement>(null);
+  const stop = (e: SyntheticEvent) => e.stopPropagation();
   return (
-    // The pane's box for the frame. React bubbles the frame's presses through
-    // the portal to here, short of the pane's own.
-    <div ref={setPane} className="pointer-events-none absolute inset-0" onMouseDown={(e) => e.stopPropagation()}>
+    // The pane's box for the frame. React bubbles the frame's presses and keys
+    // through the portal to here, short of the pane, which would forward them.
+    <div ref={setPane} className="pointer-events-none absolute inset-0" onMouseDown={stop} onKeyDown={stop} onKeyUp={stop}>
       {pane && (
         <ModalFrame titleId="tab-swap-title" targetElement={pane} initialFocusRef={continueRef} onEscape={onCancel} padding="spacious" align="center">
           <p id="tab-swap-title" className="max-w-sm text-sm text-foreground">This view shows one page, so only the active tab is kept.</p>
