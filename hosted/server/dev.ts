@@ -17,7 +17,8 @@ import { authMetricHooks } from "./metrics";
 import { authPolicy } from "./policy";
 import { migrations } from "./migrations";
 import { allowedDevRequest } from "./dev-host-guard";
-import { tellDorHost } from "../../scripts/tell-dor-host.mjs";
+import { serveSequence } from "@dor-tools/api/osc";
+import { tellHost } from "@dor-tools/scaffold/server";
 
 // Bind first, then derive the origin from the port actually bound, so an unset
 // PORT runs beside another checkout's server. `localhost`, not `127.0.0.1`: it
@@ -135,7 +136,7 @@ console.log(
 );
 // OSC 367 (docs/specs/dor-tool.md -> OSC 367): frame this origin, not the
 // relay's port or Wrangler's inspector, which the same process tree binds.
-tellDorHost("serve", { v: 1, port });
+tellHost((key) => serveSequence({ port }, key));
 // The relay Worker beside it, on this database and approving codes here, so
 // a dev Burrow build enrolls by device code (docs/specs/hosted.md ->
 // "Development and release"). At RELAY_PORT, else the one-time loop's fixed

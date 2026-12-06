@@ -11,13 +11,8 @@ const source = readFileSync(fileURLToPath(new URL('./dev-agent-browser.mjs', imp
 
 test('the harness tells its host an OSC 367 serve naming its vite port', () => {
   // Matched as source text, since the write happens only when the harness
-  // boots a real vite; `tellDorHost`'s own test pins the bytes.
-  const emitted = source.match(/tellDorHost\('serve', (\{.*?\})\);/s);
-  assert.ok(emitted, 'expected a `tellDorHost` of an OSC 367 serve payload');
-
-  const payload = eval(`(${emitted[1].replace('vitePort', '1420')})`);
-  assert.equal(payload.port, 1420, 'must announce the vite port it chose');
-  assert.equal(payload.v, 1, 'must carry the contract version');
+  // boots a real vite; the scaffold's and the api's own tests pin the bytes.
+  assert.match(source, /tellHost\(key => serveSequence\(\{ port: vitePort \}, key\)\);/);
   assert.match(source, /const vitePort = Number\(new URL\(viteOrigin\).port\)/);
   assert.ok(source.indexOf('await startVite();') < source.indexOf('const vitePort ='));
 });

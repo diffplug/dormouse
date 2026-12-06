@@ -1,6 +1,7 @@
 // Small real-process fixture for docs/testing/dor-tool-qc.md.
 import http from 'node:http';
-import { tellDorHost } from '../tell-dor-host.mjs';
+import { serveSequence, stateSequence } from '@dor-tools/api/osc';
+import { tellHost } from '@dor-tools/scaffold/server';
 const argv = process.argv.slice(2);
 const option = (name, fallback) => {
   const i = argv.indexOf(name);
@@ -13,7 +14,7 @@ const dirtyControls = argv.includes('--dirty-controls');
 let dirty = false;
 const reportDirty = value => {
   dirty = value;
-  tellDorHost('state', { v: 1, dirty });
+  tellHost(key => stateSequence({ dirty }, key));
 };
 const controls = dirtyControls ? '<form method="post" action="/dirty"><button>Report unsaved changes</button></form><form method="post" action="/clean"><button>Report clean</button></form>' : '';
 const servers = [];
@@ -27,7 +28,7 @@ for (let i = 0; i < count; i++) {
   servers.push(server);
 }
 const ports = servers.map(server => server.address().port);
-const announce = () => tellDorHost('serve', { v: 1, port: ports[0], path: option('--path', '/qc'), name: label });
+const announce = () => tellHost(key => serveSequence({ port: ports[0], path: option('--path', '/qc') }, key));
 console.log(JSON.stringify({ event: 'qc-start', pid: process.pid, ports, argv }));
 if (argv.includes('--announce')) announce();
 process.on('SIGUSR1', announce);

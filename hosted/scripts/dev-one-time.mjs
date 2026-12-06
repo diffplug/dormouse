@@ -4,7 +4,8 @@ import { request } from "node:http";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ONE_TIME_BASE } from "../../lib/scripts/assert-pocket-worker.mjs";
-import { tellDorHost } from "../../scripts/tell-dor-host.mjs";
+import { serveSequence } from "@dor-tools/api/osc";
+import { tellHost } from "@dor-tools/scaffold/server";
 import { parseConfig, renameBoundScripts } from "./workers.mjs";
 
 /**
@@ -243,7 +244,7 @@ async function main() {
   if (attached) return;
   // OSC 367 (docs/specs/dor-tool.md -> OSC 367): frame this port's page, not
   // Wrangler's inspector, which the same process tree also binds.
-  tellDorHost("serve", { v: 1, port: tryPort, path: PAGE_PATH });
+  tellHost((key) => serveSequence({ port: tryPort, path: PAGE_PATH }, key));
 }
 
 if (

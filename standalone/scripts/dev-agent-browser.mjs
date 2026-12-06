@@ -14,7 +14,8 @@ import { createInterface } from 'node:readline';
 // The bridge's security boundary, in its own module so it is testable —
 // see standalone/scripts/dev-host-guard.test.mjs.
 import { corsHeaders, isAuthorized } from './dev-host-guard.mjs';
-import { tellDorHost } from '../../scripts/tell-dor-host.mjs';
+import { serveSequence } from '@dor-tools/api/osc';
+import { tellHost } from '@dor-tools/scaffold/server';
 // Worktree identity and the Vite server this harness shares with the native
 // dev runner (`dev-standalone.mjs`).
 import { repoRoot, standaloneDir, startDevVite, worktreeId } from './dev-run.mjs';
@@ -650,7 +651,7 @@ try {
   startSidecar();
   // Announce the actual bound port, including an OS-assigned one.
   const vitePort = Number(new URL(viteOrigin).port);
-  tellDorHost('serve', { port: vitePort, name: 'Dormouse dev', v: 1 });
+  tellHost(key => serveSequence({ port: vitePort }, key));
   const toolId = await callerToolId();
   if (toolId) log(`Tool ${toolId} shows the app; try: dor agent-browser --surface ${toolId} snapshot -i`);
   else await openAgentBrowser();
