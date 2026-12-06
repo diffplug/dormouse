@@ -34,18 +34,19 @@ type Action = () => void | Promise<void>;
 /** A launch target or (`push`) a page to push to a phone; `label` names an unavailable one's reason. */
 type PortAction = { mode?: PortMode; push?: string; text: string; label: string; disabled: boolean };
 
-/** Every launch target, `providers`' in order, named as the Display modal names them. */
+/** Every launch target, `providers`' in order, named as the Display modal names them and in its
+ *  order, so a renderer has one number everywhere; the system browser, which leaves the app, last. */
 function portActions(providers: readonly BrowserAutomationProvider[], offered: readonly RenderMode[], iframeRefusal: string | null): PortAction[] {
   const targets: { mode: PortMode; text: string; unavailable: string | null }[] = [
     // Where the host has pane webviews, a web page opens in one by default.
     ...(offered.includes('webview') ? [{ mode: 'webview' as const, text: BROWSER_DISPLAY_LABEL.webview, unavailable: null }] : []),
-    { mode: 'system', text: 'system browser', unavailable: null },
     { mode: 'iframe', text: BROWSER_DISPLAY_LABEL.iframe, unavailable: iframeRefusal ?? (offered.includes('iframe') ? null : 'Iframe unavailable on this host') },
     ...providers.flatMap(provider => (['screencast', 'popout'] as const).map(presentation => {
       const mode = renderModeFor(provider, presentation);
       const { label } = BROWSER_PROVIDER_GUI[provider];
       return { mode, text: `${label} ${presentation}`, unavailable: offered.includes(mode) ? null : `${label} unavailable on this host` };
     })),
+    { mode: 'system', text: 'system browser', unavailable: null },
   ];
   return targets.map(({ unavailable, ...target }) => ({ ...target, label: unavailable ?? `Open in ${target.text}`, disabled: !!unavailable }));
 }

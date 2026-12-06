@@ -51,7 +51,7 @@ it('shows the page, its origin terminal, where it shows, and that agents cannot 
   // The list names every target, the one showing now marked.
   await switchTo();
   const rows = [...container.querySelectorAll<HTMLButtonElement>('[role="dialog"] [data-choice]')];
-  expect(rows.map(row => row.textContent)).toEqual(['[1]native webviewcurrent', '[2]system browser', '[3]iframe embed', '[4]agent-browser screencast', '[5]agent-browser popout', '[6]playwright screencast', '[7]playwright popout']);
+  expect(rows.map(row => row.textContent)).toEqual(['[1]native webviewcurrent', '[2]iframe embed', '[3]agent-browser screencast', '[4]agent-browser popout', '[5]playwright screencast', '[6]playwright popout', '[7]system browser']);
   expect(rows.map(row => row.getAttribute('aria-current'))).toEqual(['true', null, null, null, null, null, null]);
 });
 
@@ -67,7 +67,7 @@ it('names the command that drives an automated browser, and says when no termina
   rememberBrowserProvider('playwright');
   await switchTo();
   expect(container.querySelector('[role="dialog"] [aria-current="true"]')!.getAttribute('aria-label')).toBe('Open in agent-browser screencast');
-  expect(container.querySelector('[role="dialog"] [data-choice-key="4"]')!.getAttribute('aria-label')).toBe('Open in agent-browser screencast');
+  expect(container.querySelector('[role="dialog"] [data-choice-key="3"]')!.getAttribute('aria-label')).toBe('Open in agent-browser screencast');
 });
 
 it('answers its keys: copies, TODO, origin, display, and history', async () => {
@@ -84,9 +84,9 @@ it('answers its keys: copies, TODO, origin, display, and history', async () => {
   await press(']');
   await press('r');
   expect([props.onBack, props.onForward, props.onReload].map(fn => vi.mocked(fn).mock.calls.length)).toEqual([1, 1, 1]);
-  // The system browser is the second display target, as on a terminal's port row.
+  // The system browser, which leaves the app, is the last display target, as on a terminal's port row.
   await press('i');
-  await press('2');
+  await press('7');
   expect(props.onDisplay).toHaveBeenCalledWith('system');
   expect(props.onClose).toHaveBeenCalledOnce();
   await press('o');
