@@ -207,7 +207,7 @@ test('Windows panes carry dor context through WSL and back without translating p
     assert.deepEqual(entries, ['USER_FILES/lp', 'USER_FLAG/u',
       'DORMOUSE_NODE', 'DORMOUSE_CLI_JS', 'DORMOUSE_SURFACE_ID', 'DORMOUSE_HOST', 'DORMOUSE_CONTROL_SOCKET', 'DORMOUSE_CONTROL_TOKEN',
       // The terminal identity every pane carries, which the distro's programs read too.
-      'TERM_PROGRAM', 'TERM_PROGRAM_VERSION', 'LC_TERMINAL', 'LC_TERMINAL_VERSION', 'COLORTERM']);
+      'TERM_PROGRAM', 'TERM_PROGRAM_VERSION', 'LC_TERMINAL', 'LC_TERMINAL_VERSION', 'COLORTERM', 'DOR_TOOL_KEY']);
     for (const key of ['DORMOUSE_NODE', 'DORMOUSE_CLI_JS', 'DORMOUSE_CONTROL_SOCKET', 'DORMOUSE_CONTROL_TOKEN']) {
       assert.equal(config.env[key], env[key]);
     }
@@ -221,16 +221,18 @@ test('Windows panes carry dor context through WSL and back without translating p
 test('WSLENV merges an inherited entry of any casing and leaves the launcher entries to dor/bin/dor', () => {
   const config = resolveSpawnConfig({}, {
     platform: 'win32',
-    env: { WslEnv: 'USER_FLAG/u:PWD/pw:ELECTRON_RUN_AS_NODE/w:TERM_PROGRAM/u' },
+    env: { WslEnv: 'USER_FLAG/u:PWD/pw:ELECTRON_RUN_AS_NODE/w:TERM_PROGRAM/u:DOR_TOOL_KEY/u' },
   });
   assert.equal(config.env.WslEnv, undefined);
-  assert.deepEqual(config.env.WSLENV.split(':'), ['USER_FLAG/u', 'DORMOUSE_SURFACE_ID', 'TERM_PROGRAM', 'TERM_PROGRAM_VERSION', 'LC_TERMINAL', 'LC_TERMINAL_VERSION', 'COLORTERM']);
+  assert.deepEqual(config.env.WSLENV.split(':'), ['USER_FLAG/u', 'DORMOUSE_SURFACE_ID', 'TERM_PROGRAM', 'TERM_PROGRAM_VERSION', 'LC_TERMINAL', 'LC_TERMINAL_VERSION', 'COLORTERM', 'DOR_TOOL_KEY']);
 });
 
-test('WSLENV lists no name the pane lacks, which WSL would set empty in the distro', () => {
+test('WSLENV lists no name the pane lacks, which WSL would set empty in the distro, but the run key', () => {
   const spawn = (options, env) => resolveSpawnConfig(options, { platform: 'win32', env }).env;
   const plain = spawn({ shell: 'C:\\Windows\\System32\\wsl.exe', surfaceId: 'surface:1' }, {});
-  for (const name of plain.WSLENV.split(':')) assert.ok(Object.hasOwn(plain, name), `${name} is listed but unset`);
+  // A launch line sets the key in the distro; a Windows `dor` Tool reads it back.
+  assert.equal(plain.WSLENV.split(':').at(-1), 'DOR_TOOL_KEY');
+  for (const name of plain.WSLENV.split(':').slice(0, -1)) assert.ok(Object.hasOwn(plain, name), `${name} is listed but unset`);
   // A CLI variable this pane has no value for does not cross.
   assert.ok(!plain.WSLENV.split(':').includes('DORMOUSE_HOST_WORKSPACE'));
   const hosted = spawn({ surfaceId: 'surface:2' }, { DORMOUSE_HOST_WORKSPACE: 'w' });

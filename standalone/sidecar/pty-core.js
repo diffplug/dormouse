@@ -303,7 +303,10 @@ const WSL_IDENTITY_ENV = ['TERM_PROGRAM', 'TERM_PROGRAM_VERSION', 'LC_TERMINAL',
 // dor/bin/dor adds its own return-only entries for these, so other Windows
 // programs started from WSL never see them.
 const WSL_LAUNCHER_ENV = ['ELECTRON_RUN_AS_NODE', 'PWD', 'WSL_DISTRO_NAME'];
-const WSL_MANAGED_NAMES = new Set([...WSL_CLI_ENV, ...WSL_IDENTITY_ENV, ...WSL_LAUNCHER_ENV]);
+// A Tool's launch line sets its run's key in the distro, after the spawn, for
+// the Windows `dor` a built-in Tool runs on; empty, it carries no key.
+const WSL_RUN_ENV = ['DOR_TOOL_KEY'];
+const WSL_MANAGED_NAMES = new Set([...WSL_CLI_ENV, ...WSL_IDENTITY_ENV, ...WSL_LAUNCHER_ENV, ...WSL_RUN_ENV]);
 
 // Replace conflicting flags inherited from a parent host, preserve user vars.
 // Windows env names ignore case, so an inherited `WslEnv` is the same variable.
@@ -315,7 +318,7 @@ function withWslCliEnv(env) {
   const inherited = key ? env[key].split(':').filter((entry) =>
     entry && !WSL_MANAGED_NAMES.has(entry.split('/')[0].toUpperCase())) : [];
   if (key) delete env[key];
-  env.WSLENV = [...inherited, ...[...WSL_CLI_ENV, ...WSL_IDENTITY_ENV].filter((name) => names.has(name))].join(':');
+  env.WSLENV = [...inherited, ...[...WSL_CLI_ENV, ...WSL_IDENTITY_ENV].filter((name) => names.has(name)), ...WSL_RUN_ENV].join(':');
 }
 
 // Directory holding the per-shell OSC 633 integration scripts. Shipped next to
