@@ -1,5 +1,6 @@
 /// <reference path="./cross-spawn.d.ts" />
 import spawn from 'cross-spawn';
+import type { ChildProcess, SpawnOptions } from 'node:child_process';
 import path from 'node:path';
 import { isUncOrDevicePath } from './browser-providers.js';
 import { cmdShimTarget } from './cmd-shim.js';
@@ -83,6 +84,18 @@ export function withCommandShell<T>(start: () => T, env: { [key: string]: string
 }
 
 /**
+ * cross-spawn's `spawn` under `withCommandShell`. cmd.exe cannot start in a UNC
+ * cwd (a WSL caller's), so there a `.cmd` shim runs its own target instead.
+ * Throws as `spawn` does on invalid argv.
+ */
+function spawnExternal(binary: string, args: readonly string[], options: SpawnOptions): ChildProcess {
+  const shim = process.platform === 'win32' && /\.(?:cmd|bat)$/i.test(binary) && isUncOrDevicePath(options.cwd?.toString() ?? process.cwd())
+    ? cmdShimTarget(binary, options.env ?? process.env)
+    : undefined;
+  return withCommandShell(() => spawn(shim?.binary ?? binary, shim ? [...shim.args, ...args] : args, options));
+}
+
+/**
  * Run an external binary in the caller's terminal, its stdio the caller's, and
  * resolve its exit code. Never rejects: a binary that cannot start reports to
  * stderr and resolves 1.
@@ -94,7 +107,7 @@ export function runInTerminal(binary: string, args: readonly string[], env: Node
       resolve(1);
     };
     try {
-      withCommandShell(() => spawn(binary, args, { stdio: 'inherit', env }))
+      spawnExternal(binary, args, { stdio: 'inherit', env })
         .on('error', failed)
         .on('exit', (code) => resolve(code ?? 1));
     } catch (error) {
@@ -142,14 +155,9 @@ export function spawnAndCapture(
   options: { cwd?: string; timeoutMs?: number; signal?: AbortSignal; env?: NodeJS.ProcessEnv; maxOutputBytes?: number; windowsVerbatimArguments?: boolean; input?: string; stdin?: 'inherit' } = {},
 ): Promise<SpawnCaptureResult> {
   return new Promise((resolve) => {
-    let child: ReturnType<typeof spawn>;
-    // cmd.exe cannot start in a UNC cwd (a WSL caller's): run the shim's own
-    // target there instead, else keep cmd.exe and its %SystemRoot% fallback.
-    const shim = process.platform === 'win32' && /\.(?:cmd|bat)$/i.test(binary) && isUncOrDevicePath(options.cwd ?? process.cwd())
-      ? cmdShimTarget(binary, options.env ?? process.env)
-      : undefined;
+    let child: ChildProcess;
     try {
-      child = withCommandShell(() => spawn(shim?.binary ?? binary, shim ? [...shim.args, ...args] : args, { stdio: [options.input === undefined ? (options.stdin ?? 'ignore') : 'pipe', 'pipe', 'pipe'], windowsHide: true, cwd: options.cwd, env: options.env, windowsVerbatimArguments: options.windowsVerbatimArguments }));
+      child = spawnExternal(binary, args, { stdio: [options.input === undefined ? (options.stdin ?? 'ignore') : 'pipe', 'pipe', 'pipe'], windowsHide: true, cwd: options.cwd, env: options.env, windowsVerbatimArguments: options.windowsVerbatimArguments });
     } catch (error) {
       // Invalid argv (for example a NUL in an eval string) throws before a child
       // exists; preserve the same result contract as an asynchronous ENOENT.
