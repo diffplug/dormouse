@@ -1,5 +1,5 @@
 Domain: local
-Rule: S317 — a key stays live past its run's finish
+Rule: S317 — where its shell reports boundaries, its run's finish
 Expect: lib/src/lib/tool-run-keys.ts
 Source: reverses the run key's retirement at its command finish
 
