@@ -192,7 +192,7 @@ describe("playground dor __view-*", () => {
   });
 
   it("tells its host nothing in a run with no key, as the Node viewer", async () => {
-    const { adapter, program, output } = harness(["__view-folder", PLAYGROUND_CWD], undefined, undefined);
+    const { adapter, program, output } = harness(["__view-folder", PLAYGROUND_CWD], undefined, "");
     program.start();
     await vi.waitFor(async () => expect(await adapter.getOpenPorts("t")).toHaveLength(1));
     program.handleInput("\x03");
