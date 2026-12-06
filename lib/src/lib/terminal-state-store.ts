@@ -178,12 +178,9 @@ export function applyTerminalSemanticEvents(
     // commands and we want it ready for the next one.
   }
   const prev = paneStates.get(id) ?? createTerminalPaneState();
-  // A keyed launch line reports its bare command: bash with history off
-  // reports only the key's statement, and cmd's keystroke fallback the line.
-  const launch = registry.get(id)?.launch;
   let next = prev;
   for (const event of events) {
-    next = reduceTerminalState(next, event.type === 'commandLine' ? { ...event, commandLine: withoutToolLaunch(event.commandLine, launch) } : event);
+    next = reduceTerminalState(next, event);
   }
   if (next === prev && paneStates.has(id)) return;
   paneStates.set(id, next);
@@ -228,8 +225,10 @@ export function recordTerminalUserInput(id: string, input: string, reader?: Prom
   // and autosuggest because it reads what's actually on screen.
   const renderedLine = reader?.readLine() ?? null;
   const shape = promptShapes.get(id) ?? null;
-  const commandLine = renderedLine && shape ? extractCommand(renderedLine, shape) : null;
-  if (commandLine) {
+  const typed = renderedLine && shape ? extractCommand(renderedLine, shape) : null;
+  if (typed) {
+    // A Tool's launch line recalled at a cmd prompt reads as its bare command.
+    const commandLine = withoutToolLaunch(typed);
     // A synthetic start has no protocol event to retire the Tool's last report.
     recordToolDirty(id, null);
     applyTerminalSemanticEvents(id, [

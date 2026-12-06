@@ -366,23 +366,16 @@ test('bash: with bash-preexec loaded, its hooks run and E is the submitted line'
 });
 
 // A Tool's keyed launch line (`toolLaunchLine` in lib/src/lib/tool-launch-line.ts)
-// sets the run's key, then runs the command as typed. With history off bash
-// reports $BASH_COMMAND, the key's statement alone, which the renderer reads
-// as the command it typed; the next prompt unsets the key.
-test('bash: a keyed launch line reports whole, or as its key\'s statement with history off, and its key ends at the prompt', { timeout: 60_000 }, async () => {
+// sets the run's key, then runs the command. With history off bash reports
+// $BASH_COMMAND, which must be the command's, not the key's statement.
+test('bash: with history off, a keyed launch line reports its command, run under the key', { timeout: 60_000 }, async () => {
   const bash = interactiveBash();
-  const launch = '0123456789abcdef0123456789abcdef';
-  const line = `export DOR_TOOL_KEY="$(dor __tool-key ${launch})"; echo "key=$DOR_TOOL_KEY"`;
   try {
     await bash.run('dor() { echo Kx7_-Kx7_-Kx7_-Kx7_-Kx; }');
-    const whole = await bash.run(line);
-    assert.deepEqual(whole.commands, [line]);
-    assert.match(whole.printed, /key=Kx7_-Kx7_-Kx7_-Kx7_-Kx/);
-    const { printed } = await bash.run('echo "after=${DOR_TOOL_KEY-unset}"');
-    assert.match(printed, /after=unset/);
     await bash.run('set +o history');
-    const { commands } = await bash.run(line);
-    assert.deepEqual(commands, [`export DOR_TOOL_KEY="$(dor __tool-key ${launch})"`]);
+    const { commands, printed } = await bash.run('export DOR_TOOL_KEY="$(dor __tool-key 0123456789abcdef0123456789abcdef)"; echo "key=$DOR_TOOL_KEY"');
+    assert.deepEqual(commands, ['echo "key=$DOR_TOOL_KEY"']);
+    assert.match(printed, /key=Kx7_-Kx7_-Kx7_-Kx7_-Kx/);
   } finally {
     await bash.close();
   }

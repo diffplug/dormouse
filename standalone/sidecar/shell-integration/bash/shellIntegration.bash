@@ -169,6 +169,8 @@ __dormouse_633_preexec() {
   # staying armed reports the line it leaves instead. 3.2 binds nothing (see
   # docs/specs/terminal-state.rationale.md -> Shell-integration injection).
   [ -n "${READLINE_LINE+x}" ] && [ "${BASH_VERSINFO[0]}" -ge 4 ] && return
+  # A Tool's launch line sets its key first: the command is what runs next.
+  [[ $BASH_COMMAND == 'export DOR_TOOL_KEY="$(dor __tool-key '* ]] && return
   __dormouse_633_armed=
   __dormouse_633_start
 }

@@ -41,7 +41,7 @@ const WRITE_PROFILE = process.env.DORMOUSE_CONFORMANCE_WRITE_PROFILE === '1';
 // bundles the host modules: the owner's stream, the semantic events and
 // replies it collects, the reducer, and the command-line equality Tools use.
 const { createProcessedPtyStream, collectTerminalSemanticEvents, collectTerminalProtocolResponses,
-  createTerminalPaneState, reduceTerminalState, isReportedCommandLine, toolLaunchLine } = (() => {
+  createTerminalPaneState, reduceTerminalState, isReportedCommandLine, keyedShell, toolLaunchLine, shellCommandKind } = (() => {
   const esbuild = require(require.resolve('esbuild', { paths: [path.join(__dirname, '..')] }));
   const { workspaceSourceAliases } = require('../../scripts/workspace-sources.mjs');
   const built = esbuild.buildSync({
@@ -51,7 +51,8 @@ const { createProcessedPtyStream, collectTerminalSemanticEvents, collectTerminal
         "export { collectTerminalSemanticEvents, collectTerminalProtocolResponses } from './terminal-protocol';",
         "export { createTerminalPaneState, reduceTerminalState } from './terminal-state';",
         "export { isReportedCommandLine } from './osc-sanitize';",
-        "export { toolLaunchLine } from './tool-launch-line';",
+        "export { keyedShell, toolLaunchLine } from './tool-launch-line';",
+        "export { shellCommandKind } from 'dor/commands/shell-quote';",
       ].join('\n'),
       resolveDir: path.join(__dirname, '../../lib/src/lib'),
       loader: 'ts',
@@ -475,13 +476,12 @@ function openPane(t, row, located, { home = freshHome(row), cwd = home, env = {}
     pane.stuck = null;
     return pane.semantic.slice(mark);
   };
-  /** Run node on the env dump, answering the pane's environment. */
-  pane.env = async () => {
-    const out = path.join(SCRATCH, `${id.replace(/\W/g, '-')}-env.json`);
-    const line = nodeCommand(row, [ENV_DUMP, out]);
+  /** Type `line`, by default node on the env dump, answering the environment
+   *  it writes to `out`. */
+  pane.env = async (out = path.join(SCRATCH, `${id.replace(/\W/g, '-')}-env.json`), line = nodeCommand(row, [ENV_DUMP, out])) => {
     await pane.ready();
     pane.write(`${line}\r`);
-    return pane.waitFor(() => { try { return JSON.parse(fs.readFileSync(out, 'utf8')); } catch { return null; } }, 'env dump');
+    return pane.waitFor(() => { try { return JSON.parse(fs.readFileSync(out, 'utf8')); } catch { return null; } }, `env dump ${out}`);
   };
   pane.gracefulKill = (timeout) => {
     const started = Date.now();
@@ -900,7 +900,6 @@ const LAUNCH = '0123456789abcdef0123456789abcdef';
 const TOOL_KEY = 'Kx7_-Kx7_-Kx7_-Kx7_-Kx';
 fs.writeFileSync(path.join(CLI_BIN, 'dor'), `#!/bin/sh\n[ "$1" = __tool-key ] && [ "$2" = ${LAUNCH} ] && { echo ${TOOL_KEY}; exit 0; }\necho 'dor: unknown or spent Tool launch' >&2\nexit 1\n`, { mode: 0o755 });
 fs.writeFileSync(path.join(CLI_BIN, 'dor.cmd'), `@echo off\r\nif "%~1"=="__tool-key" if "%~2"=="${LAUNCH}" (\r\n  echo ${TOOL_KEY}\r\n  exit /b 0\r\n)\r\necho dor: unknown or spent Tool launch 1>&2\r\nexit /b 1\r\n`);
-const KEYED_SYNTAX = { posix: 'posix', fish: 'fish', pwsh: 'powershell', cmd: 'cmd' };
 /** A function `k` that dumps the environment to the file it is given. */
 const DUMP_FUNCTION = {
   posix: (row) => `k() { ${nodeCommand(row, [ENV_DUMP])} "$@"; }`,
@@ -911,36 +910,29 @@ const DUMP_FUNCTION = {
 shellCase('a keyed launch runs its command as typed, under the key, and leaves it behind nowhere', (row) => !row.wsl && (row.integrated || row.family === 'cmd'), async (t, row, located) => {
   if (row.integrated && located.unreported) return cannotRun(t, row, `${row.name} reports no boundaries: ${located.unreported}`);
   const pane = openPane(t, row, located);
+  // The line the host would type here (`typeLaunchedCommand`).
+  const syntax = keyedShell(shellCommandKind(located.path, process.platform), located.path, row.integrated);
   let dumps = 0;
-  /** Type `line`, which writes the environment to `out`, and read it back. */
-  const dump = async (line, out) => {
-    if (row.integrated) await pane.run(line);
-    else {
-      await pane.ready();
-      pane.write(`${line}\r`);
-    }
-    return pane.waitFor(() => { try { return JSON.parse(fs.readFileSync(out, 'utf8')); } catch { return null; } }, `env dump ${out}`, 30_000, 100);
-  };
   const keyed = async (launch) => {
     const out = path.join(SCRATCH, `${row.name}-keyed-${++dumps}.json`);
     // cmd's command holds a `)`, `&`, `%`, and quotes, and a variable it expands.
     const command = row.family === 'cmd'
       ? `echo [%OS%] (1) "a&b" 100% & ${nodeCommand(row, [ENV_DUMP, out])}`
       : `k '${out}'`;
-    const env = await dump(toolLaunchLine(KEYED_SYNTAX[row.family], launch, command), out);
-    return { env, command };
+    const line = toolLaunchLine(syntax, launch, command);
+    const env = await pane.env(out, line);
+    // An integrated shell reports the command as typed, without the key's statement.
+    if (row.integrated) await pane.waitFor(() => isReportedCommandLine(pane.state.lastCommand?.rawCommandLine, command), `${row.name}: ${command} reported`);
+    return env;
   };
   if (row.integrated) await pane.run(DUMP_FUNCTION[row.family](row));
-  const { env, command } = await keyed(LAUNCH);
-  assert.equal(envValue(env, 'DOR_TOOL_KEY'), TOOL_KEY, `${row.name}: the command ran without the run's key`);
+  assert.equal(envValue(await keyed(LAUNCH), 'DOR_TOOL_KEY'), TOOL_KEY, `${row.name}: the command ran without the run's key`);
   if (row.family === 'cmd') await pane.waitFor(() => pane.text().includes('[Windows_NT] (1) "a&b" 100%'), 'the echoed line');
-  else assert.ok(isReportedCommandLine(pane.state.lastCommand?.rawCommandLine, command), `${row.name}: reported ${JSON.stringify(pane.state.lastCommand?.rawCommandLine)}, not ${JSON.stringify(command)}`);
   if (row.family !== 'fish') {
     const after = await pane.env();
     assert.ok(!envValue(after, 'DOR_TOOL_KEY'), `${row.name}: the next command still held the key`);
   }
-  const spent = await keyed('f'.repeat(32));
-  assert.ok(!envValue(spent.env, 'DOR_TOOL_KEY'), `${row.name}: a spent launch ran with a key`);
+  assert.ok(!envValue(await keyed('f'.repeat(32)), 'DOR_TOOL_KEY'), `${row.name}: a spent launch ran with a key`);
 });
 
 // ── Last: nothing left running ────────────────────────────────────────────

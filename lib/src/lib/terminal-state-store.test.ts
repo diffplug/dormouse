@@ -72,19 +72,6 @@ describe('terminal semantic state store command input fallback', () => {
     expect(getTerminalPaneState('pane').currentCommand?.rawCommandLine).toBe('view "a (1).md" & echo 100%');
   });
 
-  it('reads bash\'s report of a launch\'s key statement alone as the command it was typed with', () => {
-    registry.set('pane', { launch: { launch: LAUNCH, command: 'pnpm dev' } } as TerminalEntry);
-    try {
-      applyTerminalSemanticEvents('pane', [
-        { type: 'commandLine', commandLine: `export DOR_TOOL_KEY="$(dor __tool-key ${LAUNCH})"` },
-        { type: 'commandStart', source: 'osc633_boundaries' },
-      ]);
-      expect(getTerminalPaneState('pane').currentCommand?.rawCommandLine).toBe('pnpm dev');
-    } finally {
-      registry.delete('pane');
-    }
-  });
-
   it('retires the keystroke fallback once the shell emits real OSC command boundaries', () => {
     // Shell integration draws its first prompt before any command is typed.
     applyTerminalSemanticEvents('pane', [{ type: 'promptStart' }]);

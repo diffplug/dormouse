@@ -66,9 +66,6 @@ const COMMANDS = [
 ] as const satisfies readonly Command[];
 
 
-/** The private verb a Tool's launch line redeems its launch with. */
-const TOOL_KEY_ARGV = '__tool-key';
-
 /** `dor <rawArgv>` on `options.host`: every command, help, and the built-in
  * Tools' private entries. The Node CLI (`cli.ts`) and the website playground
  * both run it. */
@@ -89,7 +86,7 @@ export async function runCli(rawArgv: string[], options: CliOptions): Promise<Cl
   // the run's key (docs/specs/dor-cli.md -> Tool runs). Prints the key once;
   // an unknown or spent id prints nothing and fails, and the command runs
   // without one.
-  if (argv[0] === TOOL_KEY_ARGV && argv.length === 2) {
+  if (argv[0] === '__tool-key' && argv.length === 2) {
     const client = requireControlClient(options);
     if (client instanceof Error) return fail(client.message);
     try {

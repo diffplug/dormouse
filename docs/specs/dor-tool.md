@@ -375,7 +375,7 @@ The wire is `dor-tools/PROTOCOL.md`: each message ends with its run's key, which
 The owner takes every OSC 367 out of a PTY's output before the replay buffer, any parse, or any send sees it, answers none, and acts on one only under the live run's key. It mints that key beside a one-time launch id for a command line the host types to run into a Session whose shell has reported integration or runs cmd (a Tool's, `dor ensure`'s, a restored one). Its line sets `DOR_TOOL_KEY` from `dor __tool-key <id>` (`docs/specs/dor-cli.md` → Tool runs) in that shell's syntax, then the command (`toolLaunchLine`); other Sessions run it bare. cmd's key retires only at the next mint or its PTY's exit (accepted; rationale). The key's custody, which lines get one, when a launch is never typed, and when a key retires and a launch is spent (rationale) are `docs/specs/security-local.md` → Terminal output.
 
 - **Must keep the reports a run made under its key through a start its shell reports late.**
-- **Must report, persist, display, and match the bare command**, never the key's statement (`withoutToolLaunch`), bash's no-history report of the statement alone included.
+- **Must report, persist, display, and match the bare command**, never the key's statement (`withoutToolLaunch`), which bash's integration also skips with history off (rationale).
 
 - **Must sanitize and bound the payload before retaining it**, counting every wire limit in UTF-8 bytes (rationale). The `parseTool*` functions own the field shapes and limits.
 - **Must make each encoder throw on what its parser drops**, JSON escaping included (rationale).

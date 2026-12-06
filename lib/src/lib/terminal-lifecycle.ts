@@ -480,16 +480,16 @@ export async function typeLaunchedCommand(id: string, command: string, keyed: bo
   if (signal?.aborted) return false;
   const platform = getPlatform();
   const entry = registry.get(id);
-  const shell = keyed && entry && platform.mintToolLaunch ? keyedShell(entry.shellKind, entry.shell, isPaneOscDriven(id)) : null;
-  if (!shell) {
+  const mint = keyed ? platform.mintToolLaunch : undefined;
+  const shell = entry && mint ? keyedShell(entry.shellKind, entry.shell, isPaneOscDriven(id)) : null;
+  if (!entry || !mint || !shell) {
     platform.writePty(id, `${command}\r`);
     return true;
   }
-  const { spawns } = entry!;
+  const { spawns } = entry;
   const input = getSessionInputVersion(id);
-  const launch = await platform.mintToolLaunch!(id);
-  if (!launch || signal?.aborted || registry.get(id) !== entry || entry!.exited || entry!.spawns !== spawns || getSessionInputVersion(id) !== input) return false;
-  entry!.launch = { launch, command };
+  const launch = await mint.call(platform, id);
+  if (!launch || signal?.aborted || registry.get(id) !== entry || entry.exited || entry.spawns !== spawns || getSessionInputVersion(id) !== input) return false;
   platform.writePty(id, `${toolLaunchLine(shell, launch, command)}\r`);
   return true;
 }

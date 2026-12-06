@@ -78,7 +78,7 @@ Source of truth: `TerminalProtocolParser` / `commandLineEvents` in `lib/src/lib/
 | WSL | args (a `sh -c` detector inside the distro, reaching the bash script by its `/mnt/...` path) | **Only the exact two-argument `-d <distro>` launch.** **bash is the only integrated WSL shell** (rationale). A Linux starting directory, which Windows cannot resolve, is a leading `--cd <dir>` added after injection, from the default Windows directory. |
 | cmd.exe | — | Never: always the keystroke fallback, with no exit codes. |
 
-**bash's `E` is the submitted line, read back from history only when the last entry provably is it, else its first simple command** (`$BASH_COMMAND`) (rationale).
+**bash's `E` is the submitted line, read back from history only when the last entry provably is it, else its first simple command** (`$BASH_COMMAND`), a Tool launch line's key statement skipped (`docs/specs/dor-tool.md` → OSC 367) (rationale).
 
 **Both distributions ship scripts**: standalone via sidecar resources (`docs/specs/standalone.md` -> "Build and development"), VS Code in `dist/shell-integration`, located through `DORMOUSE_SHELL_INTEGRATION_DIR`.
 

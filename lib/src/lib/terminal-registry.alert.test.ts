@@ -512,8 +512,6 @@ describe('terminal-registry alert behavior', () => {
     expect(await typeLaunchedCommand(id, 'view "a (1).md"', true)).toBe(true);
     expect(received).toEqual([expect.stringMatching(/^set "DOR_TOOL_KEY=" & \(for \/f .* & view "a \(1\)\.md" & set "DOR_TOOL_KEY="\r$/)]);
     expect(parseToolLaunchLine(received[0].slice(0, -1))?.command).toBe('view "a (1).md"');
-    // What bash's report of the key's statement alone stands for.
-    expect(registry.get(id)!.launch).toEqual({ launch: parseToolLaunchLine(received[0])!.launch, command: 'view "a (1).md"' });
     registry.get(id)!.shellKind = 'posix';
 
     applyTerminalSemanticEvents(id, [{ type: 'promptStart' }]);

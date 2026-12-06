@@ -85,7 +85,7 @@ export interface SidecarSurfaceBridge {
    * A `pty-core` event. A `data` or `tool` event is taken here and reaches
    * the webview as the events this emits, so `main.js` must not forward it
    * itself. A `replay` gains the shell's nonce when its shell has signed with
-   * it, and the live Tool run's reports.
+   * it, and a live PTY's last Tool run's reports.
    */
   onPtyEvent(event: string, data: unknown): void;
   /** A `pty:spawn` command: the id now names a new PTY generation, whose
@@ -387,7 +387,7 @@ export function createSidecarSurfaceBridge(
         return;
       }
       // Rides the replay `main.js` forwards next, so the webview reads it
-      // signed and records the live Tool run's reports (`parseReplay`).
+      // signed and records a live PTY's last Tool run's reports (`parseReplay`).
       if (event === 'replay') {
         Object.assign(detail, replayExtras(streams.get(id)?.parsed, exitedSignedNonces.get(id)));
         return;

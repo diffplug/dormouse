@@ -1,13 +1,8 @@
-import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { delimiter, join } from 'node:path';
-import { afterAll, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { TerminalProtocolParser } from './terminal-protocol';
 import { keyedShell, parseToolLaunchLine, toolLaunchLine, withoutToolLaunch, type KeyedShell } from './tool-launch-line';
 
 const LAUNCH = '0123456789abcdef0123456789abcdef';
-const KEY = 'Kx7_-Kx7_-Kx7_-Kx7_-Kx';
 /** `text` as a shell's `OSC 633;E` command line reports it. */
 const reported = (text: string) => `\x1b]633;E;${text.replace(/[;\\]/g, (c) => `\\x${c.charCodeAt(0).toString(16)}`)}\x07`;
 
@@ -49,6 +44,7 @@ describe('a Tool launch line', () => {
       }
     }
     expect(parseToolLaunchLine(`export DOR_TOOL_KEY="$(dor __tool-key nothex)"; x`)).toBeNull();
+    expect(parseToolLaunchLine(`export DOR_TOOL_KEY="$(dor __tool-key ${LAUNCH})"`)).toBeNull();
     expect(withoutToolLaunch('pnpm dev')).toBe('pnpm dev');
   });
 
@@ -62,42 +58,4 @@ describe('a Tool launch line', () => {
     const title = new TerminalProtocolParser().process(`\x1b]2;ned@mac: ${toolLaunchLine('fish', LAUNCH, 'pnpm dev')}\x07`).events;
     expect(title).toEqual([{ kind: 'semantic', event: { type: 'title', title: { title: 'ned@mac: pnpm dev', source: 'osc2', updatedAt: 0 } } }]);
   });
-
-  it('reads bash\'s report of the key\'s statement alone as the command it was typed with', () => {
-    // bash with history off reports `$BASH_COMMAND`, the line's first command.
-    const statement = `export DOR_TOOL_KEY="$(dor __tool-key ${LAUNCH})"`;
-    expect(parseToolLaunchLine(statement)).toEqual({ launch: LAUNCH, command: null });
-    expect(withoutToolLaunch(statement, { launch: LAUNCH, command: 'pnpm dev' })).toBe('pnpm dev');
-    expect(withoutToolLaunch(statement, { launch: 'f'.repeat(32), command: 'pnpm dev' })).toBe(statement);
-  });
-});
-
-/** The first of `candidates` this machine has, or null. */
-const findShell = (...candidates: string[]) => candidates.find((candidate) => existsSync(candidate)) ?? null;
-
-describe('a Tool launch line in a real shell', () => {
-  // A `dor` that redeems LAUNCH alone, as the host's would once.
-  const bin = mkdtempSync(join(tmpdir(), 'tool-launch-line-'));
-  writeFileSync(join(bin, 'dor'), `#!/bin/sh\n[ "$1" = __tool-key ] && [ "$2" = ${LAUNCH} ] && { echo ${KEY}; exit 0; }\necho 'dor: unknown or spent Tool launch' >&2\nexit 1\n`);
-  chmodSync(join(bin, 'dor'), 0o755);
-  afterAll(() => rmSync(bin, { recursive: true, force: true }));
-  const fish = findShell('/opt/homebrew/bin/fish', '/usr/local/bin/fish', '/usr/bin/fish');
-  const shells: [string, string | null, KeyedShell, string, string[]][] = [
-    ['bash', findShell('/bin/bash', '/usr/bin/bash'), 'posix', 'k() { echo "key=$DOR_TOOL_KEY"; }', []],
-    ['zsh', findShell('/bin/zsh', '/usr/bin/zsh'), 'posix', 'k() { echo "key=$DOR_TOOL_KEY"; }', ['-f']],
-    ['fish', fish, 'fish', 'function k; echo "key=$DOR_TOOL_KEY"; end', ['--no-config']],
-    // fish >= 4 reads the posix form too: a fish login shell with no shell named.
-    ['fish, given the posix form', fish, 'posix', 'function k; echo "key=$DOR_TOOL_KEY"; end', ['--no-config']],
-  ];
-  for (const [name, shell, syntax, define, flags] of shells) {
-    it.skipIf(!shell)(`runs a function and a pipeline under the key in ${name}, and keyless for a spent id`, () => {
-      const run = (launch: string) => spawnSync(shell!, [...flags, '-c', `${define}\n${toolLaunchLine(syntax, launch, 'k | cat')}`], {
-        encoding: 'utf8', env: { ...process.env, PATH: `${bin}${delimiter}${process.env.PATH}`, DOR_TOOL_KEY: 'stale' },
-      });
-      expect(run(LAUNCH).stdout).toBe(`key=${KEY}\n`);
-      const spent = run('f'.repeat(32));
-      expect(spent.stdout).toBe('key=\n');
-      expect(spent.stderr).toContain('unknown or spent Tool launch');
-    });
-  }
 });

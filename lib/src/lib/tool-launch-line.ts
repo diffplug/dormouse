@@ -1,4 +1,5 @@
 import type { ShellCommandKind } from 'dor/commands/shell-quote';
+import { commandProgramName } from './terminal-state';
 
 /**
  * A keyed launch line in each shell's syntax, around its one-time launch id:
@@ -31,7 +32,7 @@ export type KeyedShell = keyof typeof KEY_LINES;
 export function keyedShell(kind: ShellCommandKind, shell: string | undefined, integrated: boolean): KeyedShell | null {
   if (!integrated) return kind === 'cmd' ? 'cmd' : null;
   if (kind !== 'posix') return 'powershell';
-  return (shell ?? '').replace(/\\/g, '/').split('/').pop() === 'fish' ? 'fish' : 'posix';
+  return commandProgramName(shell ?? '').toLowerCase() === 'fish' ? 'fish' : 'posix';
 }
 
 /** What the host types to run `command` under the key `launch` redeems. */
@@ -40,16 +41,18 @@ export function toolLaunchLine(shell: KeyedShell, launch: string, command: strin
   return `${before}${launch}${after}${command}${end}`;
 }
 
-/** A launch line's id and bare command, the text before it kept; `command`
- *  is null where only the key's statement is there (bash's `BASH_COMMAND`).
- *  Null for text with no launch line. */
-export function parseToolLaunchLine(text: string): { launch: string; command: string | null } | null {
+/** A launch line's id and bare command, the text before it kept; null for
+ *  text with no launch line. */
+export function parseToolLaunchLine(text: string): { launch: string; command: string } | null {
+  // Every title and command line passes here; nearly none is a launch line.
+  if (!text.includes('dor __tool-key ')) return null;
   for (const [before, after, end] of Object.values(KEY_LINES)) {
     const at = text.indexOf(before);
+    if (at < 0) continue;
     const launch = text.slice(at + before.length, at + before.length + 32);
-    if (at < 0 || !/^[0-9a-f]{32}$/.test(launch)) continue;
+    if (!/^[0-9a-f]{32}$/.test(launch)) continue;
     const rest = text.slice(at + before.length + launch.length);
-    if (!rest.startsWith(after)) return { launch, command: null };
+    if (!rest.startsWith(after)) continue;
     const command = rest.slice(after.length);
     return { launch, command: text.slice(0, at) + (end && command.endsWith(end) ? command.slice(0, -end.length) : command) };
   }
@@ -58,10 +61,7 @@ export function parseToolLaunchLine(text: string): { launch: string; command: st
 
 /** A reported command line or title as the user knows it: without a launch
  *  line's key statement, so headers, matching, and persistence see the bare
- *  command. `typed`, the Session's last launch, names the command a report of
- *  the key's statement alone stands for. */
-export function withoutToolLaunch(text: string, typed?: { launch: string; command: string }): string {
-  const parsed = parseToolLaunchLine(text);
-  if (parsed?.command != null) return parsed.command;
-  return parsed && typed?.launch === parsed.launch ? typed.command : text;
+ *  command. */
+export function withoutToolLaunch(text: string): string {
+  return parseToolLaunchLine(text)?.command ?? text;
 }
