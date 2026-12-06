@@ -61,6 +61,9 @@ export const COPY_EXPANDED_PATH_CLASS = 'fill-success/15 stroke-success';
 /** A copied selection's fill while its copy confirms, the copy-confirm accent
  *  tint (an SVG path; `docs/specs/mouse-and-clipboard.md` §4.5). */
 export const COPY_FLASH_PATH_CLASS = 'fill-header-active-bg/25';
+/** A reused pane's header flash (`surface-flash.ts`): a wash of the header's
+ *  own foreground, so it reads on the active and inactive palettes alike. */
+export const SURFACE_FLASH_CLASS = `pointer-events-none absolute inset-0 ${TERMINAL_TOP_RADIUS_CLASS} bg-current/25 animate-surface-flash`;
 /** How a Copy button says what its copy did. */
 export const COPY_OUTCOME_LABEL: Record<CopyOutcome, string> = { copied: 'Copied', failed: 'Couldn’t copy' };
 

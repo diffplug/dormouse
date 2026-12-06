@@ -7,6 +7,7 @@ import { renderModeHasTabs } from 'dor-lib-common/browser-providers';
 import type { AgentBrowserTab } from '../../lib/agent-browser-tab';
 import { useOccludePaneWebviews } from '../../lib/pane-webview-occlusion';
 import { Shortcut } from '../design';
+import { createWorkspaceStripDrag } from '../workspace-strip-drag';
 import { getAgentBrowserScreenController, type RenderMode } from './agent-browser-screen';
 import { closeTab, runTabCommand } from './browser-tabs';
 import { tabDisplayTitle } from './browser-url';
@@ -14,13 +15,28 @@ import { tabDisplayTitle } from './browser-url';
 /** The Surface's `tabs`, driven through its screen's. Absent with fewer than
  *  two tabs. Middle-click closes a tab; a double-click on the strip's own
  *  space, between or past the tabs, or its trailing +, opens one where the
- *  Surface offers it. */
+ *  Surface offers it; a tab drags to a new place where the Surface can move one. */
 export function TabStrip({ surfaceId, tabs }: { surfaceId: string; tabs: readonly AgentBrowserTab[] }) {
+  // Read at each event, as the screen registers its tabs after this renders.
+  const tabsOf = () => getAgentBrowserScreenController(surfaceId)?.tabs;
+  const stripRef = useRef<HTMLDivElement>(null);
+  const tabsRef = useRef(tabs);
+  tabsRef.current = tabs;
+  const [dragging, setDragging] = useState<string | null>(null);
+  const [drag] = useState(() => createWorkspaceStripDrag({
+    order: () => tabsRef.current.map((tab) => tab.tabId),
+    tabElement: (id) => stripRef.current?.querySelector<HTMLElement>(`[data-tab-id="${id}"]`) ?? null,
+    stripRects: () => [],
+    move: (id, index) => tabsOf()?.move?.(id, index),
+    setDragging,
+  }));
+  useEffect(() => () => drag.dispose(), [drag]);
   if (tabs.length < 2) return null;
   return (
     <div
+      ref={stripRef}
       data-tab-strip
-      className="flex shrink-0 items-center gap-0.5 overflow-x-auto border-b border-border bg-surface-raised px-1 py-0.5"
+      className="flex shrink-0 select-none items-center gap-0.5 overflow-x-auto border-b border-border bg-surface-raised px-1 py-0.5"
       onDoubleClick={(e) => {
         if (e.target === e.currentTarget) runTabCommand(surfaceId, 'open');
       }}
@@ -33,9 +49,13 @@ export function TabStrip({ surfaceId, tabs }: { surfaceId: string; tabs: readonl
           className={clsx(
             'group flex min-w-0 max-w-48 cursor-pointer items-center gap-1 rounded px-2 py-0.5 text-xs',
             tab.active ? 'bg-terminal-bg text-foreground' : 'text-muted hover:bg-terminal-bg/60',
+            dragging === tab.tabId && 'opacity-60',
           )}
           onClick={() => {
-            if (!tab.active) getAgentBrowserScreenController(surfaceId)?.tabs?.select(tab.tabId);
+            if (!drag.dragged() && !tab.active) tabsOf()?.select(tab.tabId);
+          }}
+          onPointerDown={(e) => {
+            if (tabsOf()?.move && !(e.target as Element).closest('button')) drag.press(tab.tabId, e.nativeEvent);
           }}
           // A middle press would start the browser's autoscroll.
           onMouseDown={(e) => {
@@ -64,7 +84,7 @@ export function TabStrip({ surfaceId, tabs }: { surfaceId: string; tabs: readonl
           </button>
         </div>
       ))}
-      {getAgentBrowserScreenController(surfaceId)?.tabs?.open && (
+      {tabsOf()?.open && (
         <button
           type="button"
           aria-label="New tab"

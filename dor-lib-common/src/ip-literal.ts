@@ -1,6 +1,6 @@
 /**
- * Hostname classification shared by the webview and the Node host modules
- * (the iframe proxy's SSRF guard and error pages, the browser URL helpers).
+ * Hostname classification shared by the webview, the Node host modules (the
+ * iframe proxy's SSRF guard and error pages, the browser URL helpers), and `dor`.
  * Pure string parsing: nothing here resolves a name.
  */
 
