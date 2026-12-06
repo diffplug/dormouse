@@ -372,6 +372,28 @@ describe('MobileTerminalUi physical keyboard', () => {
     expect(onSendInput).not.toHaveBeenCalled();
   });
 
+  it('takes a press outside a gesture\'s confirmation as its cancel alone', () => {
+    const onSendInput = vi.fn();
+    const { container, terminal } = renderUi({ onSendInput });
+    const begin = vi.spyOn(gestureMenu, 'beginMobileGesture');
+    vi.spyOn(gestureMenu, 'finishMobileGesture').mockReturnValue({
+      state: gestureMenu.MOBILE_GESTURE_IDLE_STATE,
+      action: { kind: 'confirm', confirmation: 'ctrlC', action: { kind: 'input', input: 'ctrlC' } },
+    });
+    act(() => {
+      terminal.dispatchEvent(pointerEvent('pointerdown'));
+      terminal.dispatchEvent(pointerEvent('pointerup'));
+    });
+    const outside = container.querySelector('[role="dialog"]')!.parentElement!;
+    act(() => {
+      outside.dispatchEvent(pointerEvent('pointerdown', { pointerId: 8 }));
+      outside.dispatchEvent(pointerEvent('pointerup', { pointerId: 8 }));
+    });
+    expect(begin).toHaveBeenCalledTimes(1);
+    expect(container.querySelector('[role="dialog"]')).toBeNull();
+    expect(onSendInput).not.toHaveBeenCalled();
+  });
+
   it('opens no rose while the composer covers the top of the panned terminal', () => {
     const onSendInput = vi.fn();
     const { container, terminal, typeButton, field } = renderUi({ onSendInput });

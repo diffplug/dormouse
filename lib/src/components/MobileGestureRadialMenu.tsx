@@ -497,9 +497,17 @@ export function MobileGestureConfirmDialog({
       };
 
   return (
-    <div className="absolute inset-0 z-30 grid place-items-center bg-app-bg/55 px-6">
+    // A press outside the panel cancels and does nothing else: the marker keeps
+    // the host from also opening a rose under it.
+    <div
+      data-mobile-gesture-dialog
+      className="absolute inset-0 z-30 grid place-items-center bg-app-bg/55 px-6"
+      onPointerDown={(event) => {
+        event.preventDefault();
+        onCancel();
+      }}
+    >
       <div
-        data-mobile-gesture-dialog
         role="dialog"
         aria-modal="true"
         aria-label={copy.title}

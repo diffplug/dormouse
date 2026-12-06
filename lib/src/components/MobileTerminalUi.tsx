@@ -1028,6 +1028,9 @@ export function MobileTerminalUi({
   const handlePanePointerDownCapture = useCallback((event: PointerEvent<HTMLDivElement>) => {
     // A second finger may stop a coast, but must not steal a live edge drag.
     if (edgeMomentumFrameRef.current !== null) stopEdgeScroll();
+    // Every mode follows the first finger alone: another is neither a tap nor a
+    // drag.
+    if (!event.isPrimary) return;
     if (browserShown || isPortaledTarget(event) || isHostControlTarget(event.target)) {
       pendingTapRef.current = null;
       return;
@@ -1050,7 +1053,7 @@ export function MobileTerminalUi({
       return;
     }
     if (touchMode !== 'gestures') return;
-    if (!event.isPrimary || (event.pointerType === 'mouse' && event.button !== 0)) return;
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
     event.preventDefault();
     event.stopPropagation();
     capturePointer(event.currentTarget, event.pointerId);
