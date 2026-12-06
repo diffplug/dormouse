@@ -9,7 +9,7 @@
  */
 
 import { MODIFIER_CODES, dualTap, newDualTapState, normalizeLeaderGesture } from '../lib/dual-tap';
-import { bareAddress, ipv4Value, ipv4sCarriedByIPv6, ipv6Bytes, isLoopbackHostname } from '../lib/ip-literal';
+import { bareAddress, ipv4Value, ipv4sCarriedByIPv6, ipv6Bytes, isLoopbackHostname } from 'dor-lib-common/ip-literal';
 
 // Hop-by-hop headers (RFC 7230 §6.1). Never forwarded downstream.
 export const HOP_BY_HOP_RESPONSE_HEADERS = new Set([

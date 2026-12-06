@@ -1,6 +1,7 @@
 /** Target normalization shared by `dor iframe` and `dor agent-browser open`; see
  * docs/specs/dor-cli.md → "Browser Open Target Resolution". */
 
+import { isLoopbackHostname } from 'dor-lib-common/ip-literal';
 import { commandError } from './errors.js';
 import { workspaceParam } from './shared.js';
 import type { ControlClient } from './types.js';
@@ -34,10 +35,7 @@ export function inferredUrl(target: string, portless: boolean): string | null {
   if (/^[\d.]+$/.test(host) && !/^\d{1,3}(?:\.\d{1,3}){3}$/.test(host)) return null;
   try {
     const url = new URL(`http://${host ? '' : 'localhost'}${target}`);
-    // `isLoopbackHostname` in lib/src/lib/ip-literal.ts, over the canonical forms `new URL` leaves.
-    const h = url.hostname;
-    const loopback = h === 'localhost' || h.endsWith('.localhost') || h === '[::1]' || /^127(?:\.\d+){3}$/.test(h);
-    if (!port && !loopback) url.protocol = 'https:';
+    if (!port && !isLoopbackHostname(url.hostname)) url.protocol = 'https:';
     return url.href;
   } catch {
     return null;

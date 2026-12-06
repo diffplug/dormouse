@@ -10,7 +10,7 @@
  * out of the components so it can be unit-tested directly.
  */
 import type { AgentBrowserTab } from '../../lib/agent-browser-tab';
-import { isLoopbackHostname } from '../../lib/ip-literal';
+import { isLoopbackHostname } from 'dor-lib-common/ip-literal';
 import { getPlatformOrNull } from '../../lib/platform';
 import { IFRAME_HTTP_ONLY } from '../../lib/platform/iframe-proxy-types';
 import { isBlankUrl } from '../../lib/platform/browser-automation';

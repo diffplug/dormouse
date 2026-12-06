@@ -8,7 +8,7 @@
 
 import { BlockList, isIP } from 'node:net';
 import { networkInterfaces, type NetworkInterfaceInfo as OsAddress } from 'node:os';
-import { ipv6Groups, serializeIpv6 } from '../../lib/ip-literal';
+import { ipv6Groups, serializeIpv6 } from 'dor-lib-common/ip-literal';
 import type { NetworkInterfaceInfo } from '../../remote/network-policy';
 
 interface Cidr {

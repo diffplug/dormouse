@@ -21,6 +21,10 @@
       "types": "./dist/local-path.d.ts",
       "default": "./dist/local-path.js"
     },
+    "./ip-literal": {
+      "types": "./dist/ip-literal.d.ts",
+      "default": "./dist/ip-literal.js"
+    },
     "./terminal-context": {
       "types": "./dist/terminal-context.d.ts",
       "default": "./dist/terminal-context.js"
