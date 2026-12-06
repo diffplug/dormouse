@@ -1,6 +1,6 @@
 import { createContext, Fragment, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type DependencyList, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowCounterClockwiseIcon, ArrowLineUpIcon, ArrowSquareOutIcon, BellIcon, BugBeetleIcon, CheckIcon, CircleNotchIcon, CopyIcon, FolderSimpleIcon, InfoIcon, PlugIcon, PushPinIcon, TerminalIcon, WarningIcon, WrenchIcon, XIcon } from '@phosphor-icons/react';
+import { ArrowCounterClockwiseIcon, ArrowLineUpIcon, ArrowSquareOutIcon, BellIcon, BrowserIcon, BugBeetleIcon, CheckIcon, CircleNotchIcon, CopyIcon, FolderSimpleIcon, InfoIcon, PlugIcon, PushPinIcon, TerminalIcon, WarningIcon, WrenchIcon, XIcon } from '@phosphor-icons/react';
 import { ELEVATED_PANE_SHADOW, OnOffSwitch, POPUP_SURFACE_CLASS, SUBTLE_ACTION_COLOR_CLASS, SUBTLE_ACTION_INTERACTION_CLASS, SUBTLE_ACTION_REST_COLOR_CLASS, TERMINAL_CONTEXT_SURFACE_CLASS, TERMINAL_CONTEXT_EXIT_MS, TERMINAL_CONTEXT_TEETH_PX, TERMINAL_SELECTION_BORDER_RADIUS } from '../design';
 import { stepFocus } from '../focus-step';
 import { activateContextKey, CONTEXT_KEYS, ContextKeysContext, contextKey, contextKeyModifiersOk, KeyHint, Mnemonic } from './context-keys';
@@ -73,7 +73,7 @@ export interface TerminalContextViewProps {
   placement?: Pick<ContextPlacement, 'side' | 'available'> & { onChange(side: ContextSide): void };
   /** Exit in progress: the view is inert, and `onClose` is not called again. */
   closing?: boolean;
-  /** Viewport coordinates the reveal grows from; absent, the top-left corner. */
+  /** Viewport coordinates the reveal grows from; absent, the middle of the edge facing the source. */
   origin?: { x: number; y: number };
   surfaceId: string; cwd: string; auxCwd?: string; mismatch?: boolean;
   workspaceMove?: ReactNode;
@@ -91,6 +91,8 @@ export interface TerminalContextViewProps {
   warning?: string;
   /** The renderers a port's page can open in on this host. */
   offered: readonly RenderMode[];
+  /** Present only while a Tool serves: where its page shows, the renders it declares, and the swap. */
+  display?: { url: string; current: RenderMode; offered: readonly RenderMode[]; onDisplay(mode: PortMode): void | Promise<void> };
   explorerLabel: string; canExplore: boolean;
   children: ReactNode;
   onClose(): void; onCopyId: Action; onCopyPath: Action; onExplore: Action;
@@ -215,6 +217,7 @@ const IMPROVE_TEXT = 'improve tool';
 const FOLDER_ICON = <FolderSimpleIcon size={14} className="shrink-0 text-muted" />;
 const PORT_ICON = <PlugIcon size={14} className="shrink-0 text-muted" />;
 const BELL_ICON = <BellIcon size={14} className="shrink-0 text-muted" />;
+const DISPLAY_ICON = <BrowserIcon size={14} className="shrink-0 text-muted" />;
 const portText = (entry: PortUrlEntry) => `${entry.host}:${entry.port}${entry.processName ? ` · ${entry.processName}` : ''}`;
 
 /** The copyable Surface id, the title explanation, a Tool's improve action, the workspace move, then `actions`. */
@@ -226,7 +229,8 @@ function HeaderRow({ surfaceId, onExplain, onCopyId, onImprove, actions, workspa
   const measures = useRef<HTMLDivElement>(null);
   const actionsRef = useRef<HTMLDivElement>(null);
   // How many labels have dropped, in this order: the explanation's, the improve action's
-  // (unmeasured without one, so step 2 never fits where 1 did not), then the id's, which keeps its icon; the workspace move wraps.
+  // (unmeasured without one, so step 2 never fits where 1 did not), then the id's, which keeps its icon,
+  // with the other two's keys; the workspace move wraps.
   const [compact, setCompact] = useState<0 | 1 | 2 | 3>(0);
   const improve = !!onImprove;
   useRowFit(row, measures, (width, gap, [idBox, explain, explainIcon, improveFull = 0, improveIcon = 0]) => {
@@ -236,14 +240,14 @@ function HeaderRow({ surfaceId, onExplain, onCopyId, onImprove, actions, workspa
   return <div ref={row} data-context-title className="relative flex min-h-7 min-w-0 items-center gap-1">
     <div ref={measures} aria-hidden="true" inert className={MEASURER_CLASS}>
       <span className={ACTION_BOX_CLASS}><Mnemonic text={surfaceId} k={CONTEXT_KEYS.copyId} />{COPY_ICON}</span>
-      <span className={ACTION_BOX_CLASS}>{EXPLAIN_ICON}{EXPLAIN_TEXT}</span>
-      <span className={ACTION_BOX_CLASS}>{EXPLAIN_ICON}</span>
-      {improve && <><span className={ACTION_BOX_CLASS}>{IMPROVE_ICON}{IMPROVE_TEXT}</span><span className={ACTION_BOX_CLASS}>{IMPROVE_ICON}</span></>}
+      <span className={ACTION_BOX_CLASS}>{EXPLAIN_ICON}<Mnemonic text={EXPLAIN_TEXT} k={CONTEXT_KEYS.explain} /></span>
+      <span className={ACTION_BOX_CLASS}>{EXPLAIN_ICON}<KeyHint k={CONTEXT_KEYS.explain} /></span>
+      {improve && <><span className={ACTION_BOX_CLASS}>{IMPROVE_ICON}<Mnemonic text={IMPROVE_TEXT} k={CONTEXT_KEYS.improve} /></span><span className={ACTION_BOX_CLASS}>{IMPROVE_ICON}<KeyHint k={CONTEXT_KEYS.improve} /></span></>}
     </div>
     <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1">
       <ContextCopyAction label={`Copy ${surfaceId}`} shortcut={CONTEXT_KEYS.copyId} keyInLabel={compact < 3} confirmation={compact === 3 ? COPY_CHECK : undefined} onCopy={onCopyId}>{compact < 3 && <Mnemonic text={surfaceId} k={CONTEXT_KEYS.copyId} />}{COPY_ICON}</ContextCopyAction>
-      <ContextAction label="Explain this title" onClick={onExplain}>{EXPLAIN_ICON}{compact === 0 && EXPLAIN_TEXT}</ContextAction>
-      {onImprove && <ContextAction label="Improve this Tool" onClick={onImprove}>{IMPROVE_ICON}{compact < 2 && IMPROVE_TEXT}</ContextAction>}
+      <ContextAction label="Explain this title" shortcut={CONTEXT_KEYS.explain} keyInLabel onClick={onExplain}>{EXPLAIN_ICON}{compact === 0 ? <Mnemonic text={EXPLAIN_TEXT} k={CONTEXT_KEYS.explain} /> : compact < 3 && <KeyHint k={CONTEXT_KEYS.explain} />}</ContextAction>
+      {onImprove && <ContextAction label="Improve this Tool" shortcut={CONTEXT_KEYS.improve} keyInLabel onClick={onImprove}>{IMPROVE_ICON}{compact < 2 ? <Mnemonic text={IMPROVE_TEXT} k={CONTEXT_KEYS.improve} /> : compact < 3 && <KeyHint k={CONTEXT_KEYS.improve} />}</ContextAction>}
       {workspaceMove}
     </div>
     <div ref={actionsRef} data-context-header-actions className="flex shrink-0 items-center gap-0.5 self-start">{actions}</div>
@@ -285,10 +289,10 @@ export function KeyedSwitch({ text, shortcut, on, onToggle, label }: { text: str
   </>;
 }
 
-/** Where a page can show, shared by a terminal's port row and a browser's display row: one action
- *  that lists every launch target, of every offered provider, and each phone the page can be pushed to.
+/** Where a page can show, shared by a terminal's port row and the display rows of a browser and a serving Tool:
+ *  one action that lists every launch target, of every offered provider, and each phone the page can be pushed to.
  *  With `current`, the renderer showing the page names itself and the action switches it. */
-export function PortLaunchActions({ url, offered, iframeRefusal = null, current, onPort, onPush }: {
+export function PortLaunchActions({ url, offered, iframeRefusal = null, current, onPort, onPush, shortcut = CONTEXT_KEYS.openIn }: {
   /** The page; a phone it can be pushed to is offered once the Burrow service answers. */
   url: string;
   /** The renderers the page can show in; the system browser is always offered. */
@@ -298,7 +302,9 @@ export function PortLaunchActions({ url, offered, iframeRefusal = null, current,
   /** The renderer showing the page now, its provider listed first. */
   current?: RenderMode;
   onPort(mode: PortMode): Promise<boolean>;
-  onPush(url: string): Promise<boolean>;
+  /** Absent for a Tool's page, which lists only `offered`: the renders it declares (`docs/specs/dor-tool.md` → The tool capability set). */
+  onPush?(url: string): Promise<boolean>;
+  shortcut?: string;
 }) {
   const providers = BROWSER_PROVIDER_IDS.filter(provider => offered.includes(renderModeFor(provider, 'screencast')));
   const showing = current && parseRenderMode(current).provider;
@@ -311,8 +317,9 @@ export function PortLaunchActions({ url, offered, iframeRefusal = null, current,
     try { await action(); } finally { setPending(false); }
   };
   const choices: ContextChoice[] = [...portActions([first, ...providers.filter(provider => provider !== first)], offered, iframeRefusal), ...phone ? phoneActions(phone) : []]
+    .filter(({ mode }) => onPush || offered.includes(mode as RenderMode))
     .map(({ mode, push, ...action }) => ({ ...action, current: !!mode && mode === current, onChoose: () => void launch(() => {
-      if (push !== undefined) return onPush(push);
+      if (push !== undefined) return onPush!(push);
       const { provider } = parseRenderMode(mode!);
       if (provider) rememberBrowserProvider(provider);
       return onPort(mode!);
@@ -320,8 +327,8 @@ export function PortLaunchActions({ url, offered, iframeRefusal = null, current,
   const text = current ? 'switch…' : 'open in…';
   return <>
     {current && <span className="min-w-0 truncate">{choices.find(choice => choice.current)?.text}</span>}
-    <ContextAction label={current ? 'Switch where this page shows' : 'Open in…'} busy={pending} shortcut={CONTEXT_KEYS.openIn} keyInLabel onClick={() => setChoosing(true)}>
-      <ActionFace status={pending ? OPENING : null}><Mnemonic text={text} k={CONTEXT_KEYS.openIn} /></ActionFace>
+    <ContextAction label={current ? 'Switch where this page shows' : 'Open in…'} busy={pending} shortcut={shortcut} keyInLabel onClick={() => setChoosing(true)}>
+      <ActionFace status={pending ? OPENING : null}><Mnemonic text={text} k={shortcut} /></ActionFace>
     </ContextAction>
     {choosing && <ContextChoices label={current ? 'Switch where this page shows' : `Open ${url.replace(/^https?:\/\//, '').replace(/\/$/, '')} in`} choices={choices} onClose={() => setChoosing(false)} />}
   </>;
@@ -557,14 +564,18 @@ export function ContextShell({ kind, mode, closing = false, origin, placement, o
   const surface = useRef<HTMLElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const [content, setContent] = useState<HTMLDivElement | null>(null);
-  // Offsets of the opening pointer inside the surface; the keyframes clamp them.
+  // The edge facing the source is cut into teeth that reach over it (DESIGN.md → "Terminal Context Teeth").
+  const teeth = placement && oppositeEdge(placement.side);
+  // Offsets of the opening pointer inside the surface, or with none (a key opened it) the middle
+  // of the teeth edge, so the reveal grows out of its source; the keyframes clamp them.
   useLayoutEffect(() => {
     const element = surface.current;
     if (!element) return;
     const rect = element.getBoundingClientRect();
-    element.style.setProperty('--context-origin-x', `${origin ? origin.x - rect.left : 0}px`);
-    element.style.setProperty('--context-origin-y', `${origin ? origin.y - rect.top : 0}px`);
-  }, [origin]);
+    const across = (start: ContextSide, end: ContextSide, size: number) => teeth === end ? size : teeth === start || !teeth ? 0 : size / 2;
+    element.style.setProperty('--context-origin-x', `${origin ? origin.x - rect.left : across('left', 'right', rect.width)}px`);
+    element.style.setProperty('--context-origin-y', `${origin ? origin.y - rect.top : across('top', 'bottom', rect.height)}px`);
+  }, [origin, teeth]);
   // A dialog shown on opening has already taken focus.
   useEffect(() => { if (!closing && !surface.current?.contains(document.activeElement)) surface.current?.focus({ preventScroll: true }); }, [closing]);
   const close = useCallback(() => { if (surface.current) snapshotExit(surface.current, content); onClose(); }, [onClose, content]);
@@ -575,8 +586,6 @@ export function ContextShell({ kind, mode, closing = false, origin, placement, o
     document.addEventListener('pointerdown', outside, true);
     return () => document.removeEventListener('pointerdown', outside, true);
   }, [closing, close]);
-  // The edge facing the source is cut into teeth that reach over it (DESIGN.md → "Terminal Context Teeth").
-  const teeth = placement && oppositeEdge(placement.side);
   const count = useTeethCount(panel, teeth);
   const shape = teeth && count ? contextTeeth(teeth, count) : undefined;
   const reach = (side: ContextSide) => (side === teeth ? DEPTH : 0);
@@ -668,6 +677,11 @@ export function TerminalContextView(p: TerminalContextViewProps) {
                   onPush={url => attempt(async () => { await pushUrlToPhone(url); close(); })} />
               </>}
             </div>
+            {p.display && <div data-context-display className="flex h-6 min-w-0 items-center gap-1">
+              {DISPLAY_ICON}
+              <PortLaunchActions url={p.display.url} offered={p.display.offered} current={p.display.current} shortcut={CONTEXT_KEYS.display}
+                onPort={mode => attempt(async () => { await p.display!.onDisplay(mode); close(); })} />
+            </div>}
           </div>
           {/* Stacked beside the rows they belong to, so they cost no height. */}
           <div data-context-alerts className="flex flex-wrap items-center gap-x-2 @[20rem]:grid @[20rem]:gap-x-1 @[20rem]:grid-cols-[auto_auto] @[20rem]:justify-items-end">

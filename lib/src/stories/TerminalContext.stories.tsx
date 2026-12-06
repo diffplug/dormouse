@@ -96,8 +96,8 @@ function TerminalOutput({ scenario }: { scenario: Scenario }) {
   return <Prompt><Cursor /></Prompt>;
 }
 
-/** `tool`: a Tool's own terminal in place of an aux terminal, with its improve prompt. */
-function ContextPrototype({ scenario, initialMode, initialDetail = null, paneWidth, paneHeight, bothProviders = false, tool = false }: { bothProviders?: boolean; tool?: boolean; scenario: Scenario; initialMode: ContextMode; initialDetail?: 'title' | 'reset' | null; paneWidth: number; paneHeight: number }) {
+/** `tool`: a Tool's own terminal in place of an aux terminal, with its improve prompt; `serving`, its page's display row too. */
+function ContextPrototype({ scenario, initialMode, initialDetail = null, paneWidth, paneHeight, bothProviders = false, tool = false, serving = false }: { bothProviders?: boolean; tool?: boolean; serving?: boolean; scenario: Scenario; initialMode: ContextMode; initialDetail?: 'title' | 'reset' | null; paneWidth: number; paneHeight: number }) {
   const [side, setSide] = useState<ContextSide | undefined>();
   const [mode, setMode] = useState(initialMode);
   const bounds = { x: 0, y: 0, width: paneWidth, height: paneHeight };
@@ -110,6 +110,7 @@ function ContextPrototype({ scenario, initialMode, initialDetail = null, paneWid
     <div className="absolute flex flex-col" style={contextHostStyle(placement, mode)}>
       <TerminalContextView mode={mode} onModeChange={setMode} placement={{ ...placement, onChange: setSide }} surfaceId="surface:3" cwd={PARENT_DIR} auxCwd={AUX_DIR} mismatch={scenario === 'differentDirectory'}
         {...tool && { terminalRole: 'tool', runningCommand: 'pnpm dev', onImprove: () => {} }}
+        {...serving && { display: { url: 'http://localhost:5173/', current: 'iframe', offered: ['iframe', 'agent-browser-screencast', 'playwright-screencast'], onDisplay: () => {} } }}
         titleSources={[{ source: 'User override', value: 'Not set' }, { source: 'OSC 2', value: 'pnpm dev', note: 'Used' }, { source: 'OSC 0', value: 'zsh', note: 'Not used' }, { source: 'Command', value: 'pnpm dev', note: 'Fallback' }]}
         scan={scenario === 'scanFailed' ? { status: 'failed' } : { status: 'loaded', entries: scenario === 'noPorts' ? [] : ports }}
         todo={todo} notification={scenario === 'notification' ? { title: 'Tests complete', body: '341 passed, 0 failed' }
@@ -128,7 +129,7 @@ function ContextPrototype({ scenario, initialMode, initialDetail = null, paneWid
   </div>;
 }
 
-function TerminalContextStory({ initialScenario = 'fresh', initialMode = 'properties', initialDetail = null, paneWidth = 900, paneHeight = 680, bothProviders = false, tool = false }: { openList?: boolean; bothProviders?: boolean; tool?: boolean; initialScenario?: Scenario; initialMode?: ContextMode; initialDetail?: 'title' | 'reset' | null; paneWidth?: number; paneHeight?: number }) {
+function TerminalContextStory({ initialScenario = 'fresh', initialMode = 'properties', initialDetail = null, paneWidth = 900, paneHeight = 680, bothProviders = false, tool = false, serving = false }: { openList?: boolean; openSwitch?: boolean; bothProviders?: boolean; tool?: boolean; serving?: boolean; initialScenario?: Scenario; initialMode?: ContextMode; initialDetail?: 'title' | 'reset' | null; paneWidth?: number; paneHeight?: number }) {
   const [scenario, setScenario] = useState(initialScenario);
   return <main className="min-h-screen bg-app-bg p-5 font-mono text-sm text-foreground">
     <div className="mb-3 w-[900px]">
@@ -137,7 +138,7 @@ function TerminalContextStory({ initialScenario = 'fresh', initialMode = 'proper
         {SCENARIOS.map(item => <button key={item.id} type="button" aria-pressed={scenario === item.id} onClick={() => setScenario(item.id)} className={`rounded px-2 py-1 ${scenario === item.id ? 'bg-header-active-bg text-header-active-fg' : 'text-muted hover:bg-foreground/10'}`}>{item.label}</button>)}
       </div>
     </div>
-    <ContextPrototype key={scenario} bothProviders={bothProviders} tool={tool} scenario={scenario} initialMode={initialMode} initialDetail={initialDetail} paneWidth={paneWidth} paneHeight={paneHeight} />
+    <ContextPrototype key={scenario} bothProviders={bothProviders} tool={tool} serving={serving} scenario={scenario} initialMode={initialMode} initialDetail={initialDetail} paneWidth={paneWidth} paneHeight={paneHeight} />
   </main>;
 }
 
@@ -149,6 +150,7 @@ const meta = {
   play: async ({ args, canvasElement }) => {
     const canvas = within(canvasElement);
     if (args.openList) await userEvent.click(canvas.getByRole('button', { name: 'Open in…' }));
+    if (args.openSwitch) await userEvent.click(canvas.getByRole('button', { name: 'Switch where this page shows' }));
     if (args.initialScenario === 'launchPending' || args.initialScenario === 'launchFailed') {
       const launch = canvas.getByRole('button', { name: 'Open in…' });
       await userEvent.click(launch);
@@ -178,8 +180,8 @@ const meta = {
     }
     const panel = canvasElement.querySelector<HTMLElement>('[data-terminal-context]')!;
     const bounds = panel.getBoundingClientRect();
-    // The header, Dir, Ports, notification, and aux header rows each stay on one line at every width.
-    for (const row of panel.querySelectorAll<HTMLElement>('[data-context-title], [data-context-dir], [data-context-ports], [data-context-notification], [data-context-status] [role="listitem"], [data-context-aux-bar]')) {
+    // The header, Dir, Ports, display, notification, and aux header rows each stay on one line at every width.
+    for (const row of panel.querySelectorAll<HTMLElement>('[data-context-title], [data-context-dir], [data-context-ports], [data-context-display], [data-context-notification], [data-context-status] [role="listitem"], [data-context-aux-bar]')) {
       expect(row.getBoundingClientRect().height).toBeLessThanOrEqual(28);
       expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth);
     }
@@ -239,6 +241,9 @@ export const OpenInList: Story = { args: { bothProviders: true, openList: true }
 export const ToolContext: Story = { args: { tool: true } };
 export const NarrowToolContext: Story = { args: { tool: true, paneWidth: 380, paneHeight: 520 } };
 export const MinimumWidthToolContext: Story = { args: { tool: true, paneWidth: 280, paneHeight: 620 } };
+/** A serving Tool's page switches where it shows from its context at any width, from a list of its declared renders. */
+export const NarrowServingToolContext: Story = { args: { tool: true, serving: true, paneWidth: 380, paneHeight: 520 } };
+export const ServingToolSwitchList: Story = { args: { tool: true, serving: true, paneWidth: 380, paneHeight: 520, openSwitch: true } };
 
 /** The switch in each header leads to the other mode, and back. */
 export const SwitchModes: Story = {

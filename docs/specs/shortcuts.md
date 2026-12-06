@@ -92,10 +92,13 @@ Live and labeled whenever the properties show; a field keeps its keys. Option/Al
 | Key | Action |
 |-----|--------|
 | `s` / `c` | Copy the Surface id / the directory |
+| `d` | Explain the title |
+| `m` | Improve the Tool |
 | `w` | Move to workspace |
 | `r` | Reveal the directory |
 | `p` | Choose a port |
 | `i` | List where the port can open |
+| `h` | List where a serving Tool's page can show |
 | `t` | Toggle TODO |
 | `!` | Show and focus the terminal |
 | `k` | Keep open (preview slot) |
