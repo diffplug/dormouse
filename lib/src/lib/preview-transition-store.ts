@@ -11,8 +11,8 @@
 
 /** End a committed switch regardless after this long. */
 export const PREVIEW_READY_FALLBACK_MS = 3_000;
-/** The new view's fade-in over the ghost. */
-export const PREVIEW_REVEAL_MS = 120;
+/** The new view's fade-in over the ghost (`.preview-reveal` in wall.css). */
+export const PREVIEW_REVEAL_MS = 150;
 
 export interface GhostRect { left: number; top: number; width: number; height: number }
 

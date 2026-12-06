@@ -156,17 +156,20 @@ export const DRAG_THRESHOLD_PX = 5;
 export const SELECTION_RING_INFLATE_PX = (PANE_GUTTER_PX + 1) / 2;
 export const PANE_SELECTION_RING_RADIUS_PX = TERMINAL_BORDER_RADIUS_PX + SELECTION_RING_INFLATE_PX;
 
+/** The motion duration scale, `--motion-*` in wall.css spelled for JS (DESIGN.md
+ *  -> "Motion"). `fast` is also Tailwind's default transition duration
+ *  (theme.css); design.test.ts holds the spellings together. */
+export const MOTION_MS = { fast: 150, enter: 200 } as const;
+
 // Focus-ring motion: the one duration of the ring's travel, the pane header's
 // palette crossfade, the ring's unfocus-saturate fade, and the copy editor's
 // travel. DESIGN.md -> "Focus Ring Travel & Header Crossfade" owns why.
-export const FOCUS_MOTION_MS = 220;
+export const FOCUS_MOTION_MS = MOTION_MS.fast;
 
-// The pane-header palette crossfade, as a complete Tailwind literal so the
-// scanner emits it (a template built from FOCUS_MOTION_MS would be invisible to
-// it). The duration + house curve are asserted against FOCUS_MOTION_MS in
-// design.test.ts so this literal can't silently drift from the ring's timing.
-export const HEADER_PALETTE_TRANSITION_CLASS =
-  'transition-colors duration-[220ms] ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none';
+// The pane-header palette crossfade: Tailwind's default transition, whose
+// duration and curve are FOCUS_MOTION_MS and the ring's. A colour fade, so it
+// stays under reduced motion while the ring snaps.
+export const HEADER_PALETTE_TRANSITION_CLASS = 'transition-colors';
 
 /** A Pane header's root: the drag handle in the header palette. The
  *  active/inactive swap crossfades in step with the focus ring's travel;
@@ -189,13 +192,12 @@ export const TODO_PILL_TRACKING_CLASS = 'tracking-[0.08em]';
 // is the caller's: `transition-colors`, or PRESS_SHRINK_CLASS on a button.
 export const HEADER_PILL_CLASS = `shrink-0 rounded border border-current px-1.5 py-px text-xs font-semibold ${TODO_PILL_TRACKING_CLASS} hover:bg-current/10 focus:outline-none`;
 
-// The press shared by the Pane header's and Workspace tab's TODO pills and the
-// tab's blocked mark: a shrink, with the transition for their washes and dimming
-// (an element takes one `transition-*`). `scale` composes with the flourish's
-// `transform` and never reaches layout, so nothing beside the mark moves.
-// Reduced motion keeps the shrink, untweened.
-export const PRESS_SHRINK_CLASS =
-  'transition-[color,background-color,border-color,opacity,scale] duration-150 ease-out motion-reduce:transition-none active:scale-90';
+// Every button's press: a slight sink, with the transition for its hover wash
+// and dimming too (an element takes one `transition-*`). `scale` composes with
+// a keyframe's `transform` and never reaches layout, so nothing beside the
+// button moves. Reduced motion drops the sink. `lib/src/site/docs-tokens.ts`
+// spells the site's own.
+export const PRESS_SHRINK_CLASS = 'transition motion-safe:active:scale-[0.97]';
 
 // Letter-spacing for the alarm overlay's `SPEAKING` / `SPOKEN` labels — wider
 // tracking keeps the small all-caps label legible over the wash.
@@ -247,7 +249,7 @@ export function PopupButtonRow({
 }
 
 export const popupButton = tv({
-  base: 'm-0 px-1.5 py-0.5',
+  base: `m-0 px-1.5 py-0.5 ${PRESS_SHRINK_CLASS}`,
   variants: {
     flashed: {
       true: 'animate-copy-flash bg-header-active-bg/25 text-header-active-bg',
@@ -392,14 +394,14 @@ export type ModalSurfaceVariants = VariantProps<typeof modalSurface>;
  *  edge that stays visible in dark themes. Its exit length is mirrored into CSS
  *  as `--context-exit-duration` (docs/specs/layout.md → "Header context menu"). */
 export const TERMINAL_CONTEXT_SURFACE_CLASS = modalSurface({ padding: 'none', elevation: 'modal', class: 'border-foreground/20' });
-export const TERMINAL_CONTEXT_EXIT_MS = 180;
+export const TERMINAL_CONTEXT_EXIT_MS = MOTION_MS.fast;
 /** Depth of the terminal context's teeth on the edge facing its source: the panel's whole
  *  overlap with the source, so placement and the view must agree (DESIGN.md → "Terminal
  *  Context Teeth"). Teeth are 90°, so each one is twice this wide. */
 export const TERMINAL_CONTEXT_TEETH_PX = 10;
 
 export const modalActionButton = tv({
-  base: 'rounded px-2 py-1.5 text-xs transition-colors focus-visible:outline focus-visible:outline-1 focus-visible:outline-focus-ring disabled:cursor-not-allowed disabled:opacity-45',
+  base: `rounded px-2 py-1.5 text-xs ${PRESS_SHRINK_CLASS} focus-visible:outline focus-visible:outline-1 focus-visible:outline-focus-ring disabled:cursor-not-allowed disabled:opacity-45`,
   variants: {
     tone: {
       primary: 'bg-header-active-bg text-header-active-fg',
@@ -451,7 +453,7 @@ export function ModalReviewBlock({
 }
 
 export const modalIconButton = tv({
-  base: 'shrink-0 rounded p-0.5 text-muted transition-colors hover:bg-foreground/10 hover:text-foreground focus-visible:outline focus-visible:outline-1 focus-visible:outline-focus-ring',
+  base: `shrink-0 rounded p-0.5 text-muted ${PRESS_SHRINK_CLASS} hover:bg-foreground/10 hover:text-foreground focus-visible:outline focus-visible:outline-1 focus-visible:outline-focus-ring`,
 });
 
 export type ModalCloseButtonProps = ComponentProps<'button'>;
@@ -886,7 +888,7 @@ function useModalFocusTrap<TModal extends HTMLElement, TInitial extends HTMLElem
 // header palette — except `windowClose`, whose hover red matches the native
 // OS close button across themes.
 export const chromeButton = tv({
-  base: 'flex items-center transition-colors',
+  base: `flex items-center ${PRESS_SHRINK_CLASS}`,
   variants: {
     kind: {
       icon: 'h-5 min-w-5 justify-center rounded hover:bg-current/10',

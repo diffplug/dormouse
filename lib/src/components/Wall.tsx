@@ -8,7 +8,7 @@ import type { PortUrlEntry } from './wall/port-url';
 import { beginPromotion, cancelPromotion, closeAuxParent, finishPromotion, getAux, auxHasWork } from '../lib/aux-terminal';
 import { isAuxSession } from '../lib/terminal-store';
 import { programSummary } from '../lib/program-status';
-import { useRef, useState, useEffect, useCallback, useMemo, useSyncExternalStore, lazy, Suspense, type ReactNode } from 'react';
+import { useRef, useState, useEffect, useCallback, useMemo, useSyncExternalStore, lazy, Suspense, type CSSProperties, type ReactNode } from 'react';
 import { Baseboard } from './Baseboard';
 import { revealWorkspaceTab, workspaceTabElement } from './workspace-tab-elements';
 import { collapseWorkspace, restoreWorkspaceMotion, workspaceIsCollapsed } from './workspace-motion';
@@ -233,8 +233,8 @@ function ShellSpawnNotice({
         left: rect.left + rect.width / 2,
         transform: 'translateX(-50%)',
         maxWidth: Math.min(420, Math.max(0, rect.width - 16)),
-        animationDuration: `${notice.duration}ms`,
-      }}
+        '--notice-ms': `${notice.duration}ms`,
+      } as CSSProperties}
     >
       {notice.text}
     </div>

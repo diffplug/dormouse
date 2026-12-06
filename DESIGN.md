@@ -195,7 +195,25 @@ Shadows appear only on **raised surfaces that float above content**: popovers, t
 
 **The Concentric-Corners Rule.** When a rounded corner nests inside another rounded corner (a focus ring wrapping a pane, an outline hugging a rounded surface), both arcs must share a corner center: outer radius = inner radius + the gap between them. Resolve violations by growing the outer radius — never tighten the inner one. Rings at zero offset keep the wrapped element's radius. Theme-picker exception: `docs/specs/theme.md` → "Where the user picks a theme". Source of truth: the `SELECTION_RING_INFLATE_PX` / `PANE_SELECTION_RING_RADIUS_PX` derivation in `lib/src/components/design.tsx`.
 
-## 5. Components
+## 5. Motion
+
+Motion is feedback, never decoration. Its values live once, as `--motion-*` at the top of `lib/src/wall.css`; `lib/src/theme.css` (and the site's `lib/src/site/site.css`) spells them as Tailwind's default transition, so a bare `transition-*` or `ease-out` takes them, and `MOTION_MS` in `design.tsx` spells them for JS. `design.test.ts` holds the spellings together.
+
+| Token | Value | For |
+|---|---|---|
+| `--motion-ease-out` | `cubic-bezier(0.22, 1, 0.36, 1)` | The default: anything entering, leaving, pressed, hovered, or travelling (`LATH_EASING` in JS) |
+| `--motion-ease-in-out` | `cubic-bezier(0.77, 0, 0.175, 1)` | Something already on screen pulsing in place: the alarm pulse, the surface flash |
+| `--motion-ease-spring` | `cubic-bezier(0.34, 1.56, 0.64, 1)` | State resolution only: the TODO check, the kill letter, the copy flash. Never on an exit or on layout |
+| `--motion-fast` | 150ms | Hover, press, small fades, every exit, focus travel |
+| `--motion-enter` | 200ms | A popover-sized entrance: the terminal context, its scrim, the preview ghost |
+
+- **Never ease in.** `linear` is only for spinners and timers.
+- **An exit is faster than its entrance**: `fast` after `enter`.
+- **Every button presses**, sinking to 97% (`PRESS_SHRINK_CLASS`), through the shared button classes (`modalActionButton`, `popupButton`, `chromeButton`, `pkButton`), never per call site. **Hover applies only to a fine pointer** (`@custom-variant hover` in `theme.css` and `site.css`), so a tap never sticks; a press needs no gate.
+- **Reduced motion drops movement and scaling and keeps fades and colour changes.** In CSS, a keyframe's `transform` or `translate` is pinned `!important` so its opacity still plays; JS motion asks `motionIsInstant()`.
+- **Attention keeps its own length**: the alarm pulse, surface flash, copy fill, TODO flourish and spotlight write theirs where they are defined. A new token needs a second user.
+
+## 6. Components
 
 ### Doors
 Doors are the pane-header indicators on the baseboard. The most signature component in the system.
@@ -255,8 +273,8 @@ The system has no traditional product top-nav. Three surfaces play navigational 
 A tiny inline label that appears in pane headers and inside doors when a terminal has a TODO state.
 - `text-xs font-semibold tracking-[0.08em]` — the tracking is mandatory at this size.
 - Grid-stacked `<letters>` and `<check>` so width stays stable when the dismiss flourish runs.
-- **Flourish (500ms):** letters fade 0–30%, check springs in 0–40% with `cubic-bezier(0.34, 1.56, 0.64, 1)` (overshoot 1.15x, settle to 1.0x at 55%), whole pill dissolves 55–100%. Reduced-motion replaces the entire sequence with opacity:0 at zero duration.
-- **Workspace tab pill + landing spotlight:** the tab's pill is a borderless button — the text as a Door's pill draws it, on a `rounded px-1 py-0.5` hit area (20px tall in the 24px tab) that takes `hover:bg-current/10` and `active:bg-current/20`, with `cursor-pointer` and a `current`-coloured focus-visible outline; no state changes its size, so none moves the tab. The header pill of the Surface its click enters, a reattached Door's included, takes the landing spotlight (`TodoSpotlight`): a `bg-current/30` wash that rises 0–30%, holds to 45% while the focus ring arrives, and fades by 480ms, `ease-out`, no spring. It is attention, not resolution: no check, no alarm colour, no repeat; reduced motion drops it.
+- **Flourish:** the letters fade while the check springs in with a small overshoot, then the whole pill dissolves. Reduced motion keeps the fades, not the scaling.
+- **Workspace tab pill + landing spotlight:** the tab's pill is a borderless button — the text as a Door's pill draws it, on a `rounded px-1 py-0.5` hit area (20px tall in the 24px tab) that takes `hover:bg-current/10` and `active:bg-current/20`, with `cursor-pointer` and a `current`-coloured focus-visible outline; no state changes its size, so none moves the tab. The header pill of the Surface its click enters, a reattached Door's included, takes the landing spotlight (`TodoSpotlight`): a `bg-current/30` wash that rises, holds while the focus ring arrives, and fades, with no spring. It is attention, not resolution: no check, no alarm colour, no repeat; a fade, so reduced motion keeps it.
 
 #### Pane Spawn / Kill Choreography
 The most distinctive motion in the system. Implemented as `clip-path` reveals, not transforms, so `getBoundingClientRect` stays accurate during the animation (the selection overlay measures real bounds).
@@ -269,7 +287,7 @@ The most distinctive motion in the system. Implemented as `clip-path` reveals, n
 The selection ring around the focused pane in command mode is an SVG with `stroke-dasharray` and a `marching-ants` keyframe that increments `stroke-dashoffset` by `var(--march-offset)`. Color: `var(--color-focus-ring)`. It is the visual signature of "you are now in command mode," so it marches for as long as command mode lasts, pausing only while a Workspace title is being edited, the window is unfocused, or the user prefers reduced motion (timing in `marchingAnts` in `lib/src/cfg.ts`). The ring stays crisp while travelling; motion reads instead from soft directional bands drawn behind each edge, sized by how fast that edge is moving across itself.
 
 #### Focus Ring Travel & Header Crossfade
-When selection moves between panes/doors, the focus ring **glides** to the new target over 220ms (`FOCUS_MOTION_MS`, half the pane-motion duration) on the house curve `cubic-bezier(0.22, 1, 0.36, 1)`, and the source/destination pane headers crossfade their active/inactive palette over the same 220ms (`HEADER_PALETTE_TRANSITION_CLASS` in `design.tsx`), so the two read as one gesture. The ring's rect is a per-frame JS tween (`rect-tween.ts`), not a CSS transition; same-identity re-measures (sash drag, window resize, animator frames) snap 1:1, and a pane↔door move lerps the corner radii so the shape never pops. Reduced motion nulls both: the ring snaps and the header palette swaps instantly.
+When selection moves between panes/doors, the focus ring **glides** to the new target over `FOCUS_MOTION_MS` (`--motion-fast`, shorter than pane motion) on the house ease-out, and the source/destination pane headers crossfade their active/inactive palette on the same duration and curve (`HEADER_PALETTE_TRANSITION_CLASS` in `design.tsx`, Tailwind's default transition), so the two read as one gesture. The ring's rect is a per-frame JS tween (`rect-tween.ts`), not a CSS transition; same-identity re-measures (sash drag, window resize, animator frames) snap 1:1, and a pane↔door move lerps the corner radii so the shape never pops. Under reduced motion the ring snaps and the header crossfade, a colour fade, stays.
 
 #### Copy Editor Travel
 The copy editor's moves and resizes ease on the focus ring's duration and curve (`FOCUS_MOTION_MS`, `rect-tween.ts` driven by `rect-motion.ts`, which owns when it snaps instead).
@@ -277,7 +295,7 @@ The copy editor's moves and resizes ease on the focus ring's duration and curve 
 #### Terminal Context Teeth
 The terminal context reads as torn from its source. The edge facing the source is cut corner to corner into 90° teeth, `TERMINAL_CONTEXT_TEETH_PX` deep and twice that wide, in every other tooth-wide slot with a tooth at each end; the slots between stay flat, so each tooth reads on its own. That depth is the panel's whole overlap with the source. Each row carries its own background into the teeth beside it, so the cut is the content's edge rather than a border; that side has square corners and no halo, while the other three keep the elevated pane's. In terminal mode the header names the terminal and sits on the panel surface above a hairline, the terminal ground below it. While the context is open, every other pane recedes under a scrim of the app ground and the selection ring wraps source and panel together. Source of truth: `contextTeeth` in `lib/src/components/wall/TerminalContextView.tsx`.
 
-## 6. Do's and Don'ts
+## 7. Do's and Don'ts
 
 ### Do:
 - **Do** route every color through a `--vscode-*` variable or a body-published runtime pick (`--color-door-*`, `--color-focus-ring`, `--color-alarm-vs-*`). The frontmatter is the contract.
@@ -285,10 +303,8 @@ The terminal context reads as torn from its source. The edge facing the source i
 - **Do** use `hover:bg-current/10` for neutral hover feedback inside theme-tinted chrome. It is the one hover treatment that always works.
 - **Do** convey active-vs-inactive pane state through the `header-active-bg` / `header-inactive-bg` background swap. That is the entire focus affordance.
 - **Do** render keybindings as `[k]` via `<Shortcut>` / `renderShortcuts`. Always muted, always bracketed.
-- **Do** gate every keyframe animation behind `@media (prefers-reduced-motion: reduce)`. The pattern is in `theme.css` already; reuse it.
 - **Do** use `shadow-[inset_0_0_0_1px_var(--color-…)]` instead of `border` when a stroke may toggle on state change. Border shifts layout; inset shadow does not.
 - **Do** treat doors as the navigation primitive. Doors own `rounded-t-lg`; terminal bodies own `rounded-b-lg`; together they form one rectangle.
-- **Do** use the spring-overshoot curve `cubic-bezier(0.34, 1.56, 0.64, 1)` only for state-resolution moments (TODO check, kill confirm, copy flash), and keep durations short (220–500ms).
 
 ### Don't:
 - **Don't** write a hex color outside the Fixed Exceptions roster above — and adding one is an edit to that roster, not a local judgement call. No `oklch()` literals either; even those bypass the host theme.

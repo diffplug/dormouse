@@ -204,7 +204,7 @@ The footer wraps a muted tagline (pushed left) and three links over a hairline r
 
 ## Elevation & Depth
 
-The page is flat: grouping comes from rules, spacing, and faint foreground tints. Three shared devices carry depth: the fixed header's translucent ground with a 12px backdrop blur (`DOCS_HEADER_STYLE`), the theme control's floating panel shadow (`DocsThemeControl`), and the Turn off Natural Voice native dialog over a 70% black backdrop. Neutral buttons transition color on hover; nothing else moves.
+The page is flat: grouping comes from rules, spacing, and faint foreground tints. Three shared devices carry depth: the fixed header's translucent ground with a 12px backdrop blur (`DOCS_HEADER_STYLE`), the theme control's floating panel shadow (`DocsThemeControl`), and the Turn off Natural Voice native dialog over a 70% black backdrop. Buttons transition color on hover and sink slightly on press; nothing else moves.
 
 ## Shapes
 

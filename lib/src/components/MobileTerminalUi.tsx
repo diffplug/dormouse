@@ -45,7 +45,7 @@ import { TouchUiContext } from './touch-ui-context';
 import type { BrowserDisplayMode } from './wall/agent-browser-screen';
 import { BrowserDisplayIcon } from './wall/BrowserDisplayIcon';
 import { ClipboardFailureGlobal } from './ClipboardFailureDialog';
-import { chromeButton, MOBILE_BAR_HEIGHT_CLASS, modalActionButton, TODO_PILL_TRACKING_CLASS } from './design';
+import { chromeButton, MOBILE_BAR_HEIGHT_CLASS, modalActionButton, PRESS_SHRINK_CLASS, TODO_PILL_TRACKING_CLASS } from './design';
 import { AlertRingInset, alertRingRow, useAlertRingBurst } from './alert-ring';
 import type { AlertEpisode } from '../lib/alert-episode';
 import { getTerminalInstance, type SessionStatus } from '../lib/terminal-registry';
@@ -252,7 +252,8 @@ function isHardwareKeyTarget(root: HTMLElement, target: EventTarget | null): boo
 }
 
 const MODE_CHIP_CLASS = clsx(
-  'flex min-w-0 items-center justify-center gap-1 rounded px-1.5 py-1 font-mono text-xs leading-none transition-colors',
+  'flex min-w-0 items-center justify-center gap-1 rounded px-1.5 py-1 font-mono text-xs leading-none',
+  PRESS_SHRINK_CLASS,
   'focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-1 focus-visible:outline-focus-ring',
   'disabled:pointer-events-none disabled:opacity-35',
 );
@@ -1226,6 +1227,8 @@ export function MobileTerminalUi({
       data-mobile-terminal-ui
       className={clsx(
         'relative flex min-h-0 flex-col overflow-hidden bg-app-bg text-app-fg',
+        // Buttons here carry their own press; iOS's grey tap flash would double it.
+        '[-webkit-tap-highlight-color:transparent]',
         // Not `h-screen`: iOS Safari's 100vh is the toolbar-hidden height,
         // which leaves the mode bar under the toolbar.
         fillViewport ? 'h-dvh' : 'h-full',

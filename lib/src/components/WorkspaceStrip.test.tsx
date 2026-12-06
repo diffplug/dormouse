@@ -411,7 +411,7 @@ describe('WorkspaceStrip', () => {
     const tokens = mark.className.split(/\s+/);
     expect(mark.className).toContain(PRESS_SHRINK_CLASS);
     expect(tokens).toContain('hover:opacity-70');
-    expect(tokens.filter((token) => token.includes(':scale-'))).toEqual(['active:scale-90']);
+    expect(tokens.filter((token) => token.includes(':scale-'))).toEqual(PRESS_SHRINK_CLASS.split(' ').filter((token) => token.includes(':scale-')));
     expect(mark.querySelector('svg')!.getAttribute('class')).not.toMatch(/scale|opacity/);
   });
 
