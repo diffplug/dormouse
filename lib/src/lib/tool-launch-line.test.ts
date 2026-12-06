@@ -56,7 +56,7 @@ describe('a Tool launch line', () => {
   });
 
   it('never shows the wrapper, in a report cut short or a title a shell hook sets', () => {
-    const long = `vite --base '/${'x'.repeat(5000)}'`;
+    const long = `vite --base '/${'x'.repeat(9000)}'`;
     const { events } = new TerminalProtocolParser().process(reported(line('posix', long, '/bin/zsh')!));
     const commandLine = (events[0] as { event: { commandLine: string } }).event.commandLine;
     expect(long.startsWith(commandLine)).toBe(true);
