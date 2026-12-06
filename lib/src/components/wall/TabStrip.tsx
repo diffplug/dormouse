@@ -1,6 +1,6 @@
 /** The tab strip every tabbed browser renderer draws under its header
  *  (docs/specs/dor-browser.md → "Tabs"). */
-import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { clsx } from 'clsx';
 import { PlusIcon } from '@phosphor-icons/react';
 import { renderModeHasTabs } from 'dor-lib-common/browser-providers';
@@ -11,7 +11,7 @@ import { createWorkspaceStripDrag } from '../workspace-strip-drag';
 import { getAgentBrowserScreenController, type RenderMode } from './agent-browser-screen';
 import { closeTab, runTabCommand } from './browser-tabs';
 import { tabDisplayTitle } from './browser-url';
-import { useDialogKeyboardOwner } from './wall-context';
+import { useDialogKeyboardOwner, WorkspaceActiveContext } from './wall-context';
 
 /** The Surface's `tabs`, driven through its screen's. Absent with fewer than
  *  two tabs. Middle-click closes a tab; a double-click on the strip's own
@@ -135,7 +135,8 @@ function TabSwapConfirm({ others, onContinue, onCancel }: {
   onContinue(): void;
   onCancel(): void;
 }) {
-  useOccludePaneWebviews(true);
+  // A hidden Workspace keeps it mounted: occlude only while its Workspace shows.
+  useOccludePaneWebviews(useContext(WorkspaceActiveContext));
   const [focused, setFocused] = useState(true);
   useDialogKeyboardOwner(focused);
   const continueRef = useRef<HTMLButtonElement>(null);
