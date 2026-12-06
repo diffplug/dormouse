@@ -330,7 +330,17 @@ function RecallGraph({ weeks }: { weeks: RecallWeek[] }) {
               )
             : [],
         )}
-        <ol aria-label="Percent caught per week, oldest first" className="absolute inset-0">
+        <ol
+          aria-label="Percent caught per week, oldest first"
+          className="absolute inset-0"
+          // Esc closes the week's runs that hold focus, back to its point.
+          onKeyDown={(event) => {
+            const open = (event.target as Element).closest<HTMLDetailsElement>("details[open]");
+            if (event.key !== "Escape" || !open) return;
+            open.open = false;
+            open.querySelector("summary")?.focus();
+          }}
+        >
           {weeks.map((week, i) => {
             const label = weekLabel(week);
             if (label === null) return null;

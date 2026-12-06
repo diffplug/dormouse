@@ -11,14 +11,13 @@ import {
   MUTED_TEXT_CLASS,
   PAGE_INTRO_CLASS,
   PAGE_TITLE_CLASS,
-  PANEL_CLASS,
   SECTION_CLASS,
-  siteButton,
 } from "dormouse-lib/site/docs-tokens";
 import { providerNames, type Computer, type Provider, type Session } from "./api";
 import { RECENT_LOGIN_WINDOW } from "../server/policy-constants";
 import { BUTTON_CLASS, HEADING_CLASS, HELP_CLASS, LABEL_TEXT_CLASS, TEXT_BUTTON_CLASS } from "./classes";
 import { CloseAccount } from "./Closure";
+import { ConfirmDialog } from "./ConfirmDialog";
 import type { HostedPageProps } from "./HostedPage";
 import { PlanSection, planLabel, planStatus } from "./Plan";
 import { ProviderIcon } from "./ProviderIcon";
@@ -65,7 +64,7 @@ const fromHash = () => SECTIONS.find((each) => `#${each}` === location.hash) ?? 
 
 type AccountProps = Pick<
   HostedPageProps,
-  | "section" | "enabled" | "accounts" | "hostedVoice" | "turnOffDialog" | "computers" | "passkeys" | "noPlan" | "busy"
+  | "section" | "enabled" | "accounts" | "hostedVoice" | "computers" | "passkeys" | "noPlan" | "busy"
   | "fresh" | "act" | "signOut" | "turnOffVoice" | "removeOne" | "removeKey" | "social"
 > &
   Required<Pick<HostedPageProps, "billing" | "manageBilling" | "closeAccount">> & {
@@ -87,7 +86,6 @@ export function Account({
   enabled,
   accounts,
   hostedVoice,
-  turnOffDialog,
   computers,
   passkeys,
   billing,
@@ -250,50 +248,36 @@ export function Account({
       </>
     ),
     voice: () =>
-      hostedVoice && (
+      hostedVoice &&
+      (hostedVoice.on ? (
         <>
-          {hostedVoice.on ? (
-            <>
-              <p className={HELP_CLASS}>
-                {hostedVoice.entitled
-                  ? "Alarms use Natural Voice on the computers where you turned it on."
-                  : "Natural Voice is on for your computers, but your account has no Hosted plan, so alarms use the system voice."}{" "}
-                Natural Voice is in admin-only testing.
-              </p>
-              <button className={BUTTON_CLASS} disabled={!!busy} onClick={() => turnOffDialog.current?.showModal()}>
-                Turn off Natural Voice
-              </button>
-            </>
-          ) : (
-            <p className={HELP_CLASS}>
-              To turn on Natural Voice, open Dormouse on your computer and go to Settings → Notifications. Natural Voice is
-              in admin-only testing.
-            </p>
-          )}
-          <dialog
-            ref={turnOffDialog}
-            aria-labelledby="voice-off-title"
-            className="m-auto w-[calc(100%-2rem)] max-w-lg bg-transparent p-0 backdrop:bg-black/70"
-            onCancel={(event) => busy && event.preventDefault()}
+          <p className={HELP_CLASS}>
+            {hostedVoice.entitled
+              ? "Alarms use Natural Voice on the computers where you turned it on."
+              : "Natural Voice is on for your computers, but your account has no Hosted plan, so alarms use the system voice."}{" "}
+            Natural Voice is in admin-only testing.
+          </p>
+          <ConfirmDialog
+            opener="Turn off Natural Voice"
+            title="Turn off Natural Voice?"
+            keep="Cancel"
+            confirm={busy === "voice-off" ? "Turning off…" : "Turn off"}
+            enterConfirms
+            busy={!!busy}
+            onConfirm={turnOffVoice}
           >
-            <div className={PANEL_CLASS}>
-              <h2 id="voice-off-title" className="mb-2 font-display text-2xl">Turn off Natural Voice?</h2>
-              <p className={MUTED_TEXT_CLASS}>
-                Every computer where you turned it on goes back to the system voice. To use Natural Voice again, turn it on
-                in Dormouse on each computer.
-              </p>
-              <div className="mt-6 flex justify-end gap-2">
-                <button className={BUTTON_CLASS} disabled={!!busy} onClick={() => turnOffDialog.current?.close()}>
-                  Cancel
-                </button>
-                <button className={siteButton({ size: "fit" })} disabled={!!busy} onClick={() => void turnOffVoice()}>
-                  {busy === "voice-off" ? "Turning off…" : "Turn off"}
-                </button>
-              </div>
-            </div>
-          </dialog>
+            <p className={MUTED_TEXT_CLASS}>
+              Every computer where you turned it on goes back to the system voice. To use Natural Voice again, turn it on
+              in Dormouse on each computer.
+            </p>
+          </ConfirmDialog>
         </>
-      ),
+      ) : (
+        <p className={HELP_CLASS}>
+          To turn on Natural Voice, open Dormouse on your computer and go to Settings → Notifications. Natural Voice is
+          in admin-only testing.
+        </p>
+      )),
     "sign-in": () => (
       <>
         <dl>
