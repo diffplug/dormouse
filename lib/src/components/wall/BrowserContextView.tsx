@@ -5,7 +5,7 @@ import { BROWSER_CONTEXT_KEYS, CONTEXT_KEYS, Mnemonic } from './context-keys';
 import { AgentRobotIcon } from './BrowserDisplayIcon';
 import { pushUrlToPhone } from '../../remote/burrow/burrow-status-store';
 import type { RenderMode } from './agent-browser-screen';
-import { ContextAction, ContextChoices, ContextCopyAction, ContextDiagnostic, ContextShell, COPY_CHECK, COPY_ICON, KeyedSwitch, PortLaunchActions, useContextAttempt, type PortMode, type TerminalContextViewProps } from './TerminalContextView';
+import { ContextAction, ContextChoices, ContextCopyAction, ContextDiagnostic, ContextShell, COPY_CHECK, COPY_ICON, KeyedSwitch, PortLaunchActions, useContextAttempt, WIDE_HINT_CLASS, type PortMode, type TerminalContextViewProps } from './TerminalContextView';
 
 /** A screencast's viewport: Resize with pane, or a Fixed size. */
 export interface BrowserContextSize {
@@ -60,12 +60,13 @@ export function BrowserContextView(p: BrowserContextViewProps) {
   const { served, size } = p;
   return <ContextShell kind="browser" mode="properties" closing={p.closing} origin={p.origin} placement={p.placement} onClose={p.onClose}>
     {({ propertiesStyle, close, frameActions }) => <div data-context-properties className="@container min-h-0 overflow-auto pb-1" style={propertiesStyle}>
-      <div data-context-title className="flex min-h-7 min-w-0 items-center gap-1">
-        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1">
+      {/* The actions wrap below the id rather than cover it. */}
+      <div data-context-title className="flex min-h-7 min-w-0 flex-wrap items-center gap-1">
+        <div className="flex flex-1 flex-wrap items-center gap-x-1">
           <ContextCopyAction label={`Copy ${p.surfaceId}`} shortcut={CONTEXT_KEYS.copyId} keyInLabel onCopy={copy(p.surfaceId)}><Mnemonic text={p.surfaceId} k={CONTEXT_KEYS.copyId} />{COPY_ICON}</ContextCopyAction>
           {p.workspaceMove}
         </div>
-        <div data-context-header-actions className="flex shrink-0 items-center gap-0.5 self-start">
+        <div data-context-header-actions className="ml-auto flex shrink-0 items-center gap-0.5 self-start">
           <ContextAction label="Back" shortcut={CONTEXT_KEYS.back} onClick={p.onBack}><ArrowLeftIcon size={15} /></ContextAction>
           <ContextAction label="Forward" shortcut={CONTEXT_KEYS.forward} onClick={p.onForward}><ArrowRightIcon size={15} /></ContextAction>
           <ContextAction label="Reload" shortcut={K.reload} onClick={p.onReload}><ArrowClockwiseIcon size={15} /></ContextAction>
@@ -131,7 +132,7 @@ function SizeRow({ size, attempt }: { size: BrowserContextSize; attempt(action: 
   return <div data-context-size className={ROW}>
     <ArrowsOutSimpleIcon size={14} className={MARK} />
     {named.map(name => <ContextAction key={name} label={`${name} ${dimensions(size.presets[name])}`} pressed={!size.resize && size.preset === name} shortcut={K[name]} keyInLabel onClick={() => choose(name)}><Mnemonic text={name} k={K[name]} /></ContextAction>)}
-    <ContextAction label="Resize with pane" pressed={size.resize} shortcut={K.resize} keyInLabel onClick={() => void attempt(size.onResize)}><Mnemonic text="resize with pane" k={K.resize} /></ContextAction>
+    <ContextAction label="Resize with pane" pressed={size.resize} shortcut={K.resize} keyInLabel onClick={() => void attempt(size.onResize)}><span><Mnemonic text="resize" k={K.resize} /><span className={WIDE_HINT_CLASS}> with pane</span></span></ContextAction>
     <ContextAction label="Other sizes" shortcut={K.size} pressed={!!other} onClick={() => setChoosing(true)}>{other ?? 'more'}…</ContextAction>
     {choosing && <ContextChoices label="Other sizes" onClose={() => setChoosing(false)} choices={[
       ...Object.entries(size.presets).filter(([name]) => !isNamed(name)).map(([name, viewport]) => ({ text: `${name} ${dimensions(viewport)}`, current: !size.resize && size.preset === name, onChoose: () => choose(name) })),

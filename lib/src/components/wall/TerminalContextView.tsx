@@ -360,6 +360,8 @@ const SURFACE_STYLE = { '--context-exit-duration': `${TERMINAL_CONTEXT_EXIT_MS}m
 
 /** A header action's text, dropped for its icon where the header is narrow. */
 const WIDE_LABEL_CLASS = 'hidden @[34rem]:inline';
+/** Text, a placement or Escape hint included, dropped where a narrow context needs the room; its key still answers. */
+export const WIDE_HINT_CLASS = 'hidden @[28rem]:inline';
 
 const SIDE_NAME: Record<ContextSide, 'Left' | 'Right' | 'Top' | 'Bottom'> = { left: 'Left', right: 'Right', top: 'Top', bottom: 'Bottom' };
 /** Past `ELEVATED_PANE_SHADOW`'s reach, so the teeth's clip keeps the halo on the other three sides. */
@@ -566,8 +568,8 @@ export function ContextShell({ kind, mode, closing = false, origin, placement, o
   const holdingFocus = (action: () => void) => () => { surface.current?.focus({ preventScroll: true }); action(); };
   const frameActions = <>
     {placement && <div role="group" aria-label="Context placement" className="flex shrink-0 items-center gap-0.5">{placement.available.map(side =>
-      <ContextAction key={side} label={`Place context at ${side}`} pressed={placement.side === side} keepFocus shortcut={CONTEXT_KEYS[side]} onClick={() => placement.onChange(side)}><PlacementIcon side={side} /></ContextAction>)}</div>}
-    <ContextAction label={`Close ${label.toLowerCase()}`} onClick={close} muted><XIcon size={15} /><KeyHint k={CONTEXT_KEYS.close} /></ContextAction>
+      <ContextAction key={side} label={`Place context at ${side}`} pressed={placement.side === side} keepFocus shortcut={CONTEXT_KEYS[side]} keyInLabel onClick={() => placement.onChange(side)}><PlacementIcon side={side} /><span className={WIDE_HINT_CLASS}><KeyHint k={CONTEXT_KEYS[side]} /></span></ContextAction>)}</div>}
+    <ContextAction label={`Close ${label.toLowerCase()}`} onClick={close} muted><XIcon size={15} /><span className={WIDE_HINT_CLASS}><KeyHint k={CONTEXT_KEYS.close} /></span></ContextAction>
   </>;
   return <section ref={surface} aria-label={label} data-terminal-context data-context-kind={kind} data-context-mode={mode} tabIndex={-1} inert={closing} aria-hidden={closing || undefined} style={SURFACE_STYLE} data-context-side={placement?.side} data-context-teeth={teeth}
     className={`${motionClass} ${closing ? 'pointer-events-none' : ''} ${properties ? 'relative flex min-h-0 flex-col' : 'absolute inset-0'} font-mono text-sm text-foreground outline-none`}
