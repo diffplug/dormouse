@@ -7,6 +7,7 @@ import {
   LATH_LAYER_ELEVATED,
   LATH_LAYER_TILED,
   LATH_MOTION_MS,
+  LATH_MOVE_EASING,
 } from './animator';
 import type { Rect } from './model';
 import { R } from './test-util';
@@ -19,7 +20,7 @@ const T0 = 1000;
 const DUR = 400;
 
 function make(durationMs = DUR) {
-  return createAnimator({ durationMs, easing: LATH_EASING });
+  return createAnimator({ durationMs });
 }
 
 describe('cubicBezier', () => {
@@ -50,7 +51,14 @@ describe('cubicBezier', () => {
 
   it('house easing (0.22,1,0.36,1) leads its input (fast-out)', () => {
     expect(LATH_EASING(0.5)).toBeGreaterThan(0.5);
-    expect(LATH_MOTION_MS).toBe(440);
+    expect(LATH_MOTION_MS).toBe(280);
+  });
+
+  it('move easing (0.77,0,0.175,1) starts and ends at rest', () => {
+    expect(LATH_MOVE_EASING.slope(0)).toBeCloseTo(0, 5);
+    expect(LATH_MOVE_EASING.slope(1)).toBeCloseTo(0, 5);
+    expect(LATH_MOVE_EASING(0.25)).toBeLessThan(0.25);
+    expect(LATH_MOVE_EASING(0.75)).toBeGreaterThan(0.75);
   });
 });
 
@@ -113,16 +121,16 @@ describe('animator retarget + framesAt', () => {
     expect(mid.opacity).toBe(1);
   });
 
-  it('interpolates rect + opacity through the eased midpoint', () => {
+  it('moves a leaf already on screen through the in-out midpoint', () => {
     const a = make();
     // Seed at A (instant), then retarget to B.
     a.retarget(new Map([['x', A]]), T0);
     a.retarget(new Map([['x', B]]), T0);
-    const mid = a.framesAt(T0 + DUR / 2).get('x')!;
-    const e = LATH_EASING(0.5);
+    const mid = a.framesAt(T0 + DUR / 4).get('x')!;
+    const e = LATH_MOVE_EASING(0.25);
     expect(mid.rect.x).toBeCloseTo(A.x + (B.x - A.x) * e, 5);
     expect(mid.rect.width).toBeCloseTo(A.width + (B.width - A.width) * e, 5);
-    expect(a.settledAt(T0 + DUR / 2)).toBe(false);
+    expect(a.settledAt(T0 + DUR / 4)).toBe(false);
     // End.
     const end = a.framesAt(T0 + DUR).get('x')!;
     expect(end.rect).toEqual(B);
@@ -157,6 +165,8 @@ describe('animator retarget + framesAt', () => {
       expect(f0.rect).toEqual(expected);
       expect(f0.opacity).toBe(0);
       expect(a.settledAt(T0)).toBe(false);
+      // Eases out: past half its opacity by a quarter of the way.
+      expect(a.framesAt(T0 + DUR / 4).get('n')!.opacity).toBeCloseTo(LATH_EASING(0.25), 5);
       // Grows to the full target.
       expect(a.framesAt(T0 + DUR).get('n')!.rect).toEqual(target);
       expect(a.framesAt(T0 + DUR).get('n')!.opacity).toBe(1);
