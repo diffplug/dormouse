@@ -18,7 +18,7 @@ describe('a Tool launch line', () => {
   it('reads back the id and bare command it was built from', () => {
     const commands = {
       posix: ["dor __view-file '/a; b.md'", 'pnpm dev', `it's \\ "here"`, buildShellCommandForKind('posix', ['a b', "c'd", ''])],
-      powershell: ["dor __view-file '/a; b.md'", buildShellCommandForKind('powershell', ['C:\\x y\\t.exe', 'a"b', '']), "npm run 'it''s'"],
+      powershell: ["dor __view-file '/a; b.md'", buildShellCommandForKind('powershell', ['C:\\x y\\t.exe', 'a"b', '']), "npm run 'it''s'", `program "it's (1).txt" "\\\\host\\c$\\"`, buildShellCommandForKind('powershell', ['view', 'it\u2019s.md'])],
     } as const;
     for (const [kind, list] of Object.entries(commands)) {
       for (const command of list) {
@@ -32,7 +32,7 @@ describe('a Tool launch line', () => {
   });
 
   it('runs a PowerShell command it cannot take whole bare', () => {
-    for (const command of ['npm i; npm run dev', 'Get-Item $HOME', "'x' y", 'a | b']) {
+    for (const command of ['npm i; npm run dev', 'Get-Item $HOME', "'x' y", 'a | b', 'echo "$HOME"', 'echo "a`"b"', "echo 'it\u2019s'"]) {
       expect(toolLaunchLine('powershell', LAUNCH, command), command).toBeNull();
     }
   });

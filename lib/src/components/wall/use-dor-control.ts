@@ -583,7 +583,7 @@ async function typeToolCommand(
   { acceptCompletedRun = true }: { acceptCompletedRun?: boolean } = {},
 ): Promise<WaitOutcome> {
   const previousRun = getTerminalPaneState(id).lastCommand?.id ?? null;
-  if (!await typeLaunchedCommand(id, command, true, signal)) return 'aborted';
+  if (!await typeLaunchedCommand(id, command, getTerminalShellKind(id), signal)) return 'aborted';
   return waitForTerminalState(
     id,
     (state) => surfaceRunsCommand(state, command, cwd)

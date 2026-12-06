@@ -1,7 +1,11 @@
 import { quotePosixArg, withoutPowerShellLegacy, withPowerShellLegacy, type ShellCommandKind } from 'dor/commands/shell-quote';
-/** A PowerShell command whose words `dor` can take as its arguments: bare
- *  words and single-quoted strings, after `&` when the program is quoted. */
-const POWERSHELL_WORDS = /^(?:& (?='))?(?:[^\s'"`$@;|&<>(){},#]+|'(?:[^']|'')*')(?: (?:[^\s'"`$@;|&<>(){},#]+|'(?:[^']|'')*'))*$/;
+/** A word PowerShell reads literally: bare, single-quoted (any of its single
+ *  quotes doubled inside), or double-quoted with nothing it expands
+ *  (`quoteWindowsPortableArg`'s form). */
+const POWERSHELL_WORD = String.raw`(?:[^\s'"\u2018-\u201e\x60$@;|&<>(){},#]+|'(?:[^'\u2018-\u201b]|['\u2018-\u201b]{2})*'|"(?:[^"\u201c-\u201e\x60$]|\$(?=\\))*")`;
+/** A PowerShell command whose words `dor` can take as its arguments, after `&`
+ *  when the program is quoted. */
+const POWERSHELL_WORDS = new RegExp(`^(?:& (?='))?${POWERSHELL_WORD}(?: ${POWERSHELL_WORD})*$`);
 const POSIX_LINE = /^dor __run-tool ([0-9a-f]{32}) -- sh -c ((?:[^'\\\s]|'[^']*'|\\.)+)$/s;
 const POWERSHELL_LINE = /^dor __run-tool ([0-9a-f]{32}) -- (.+)$/s;
 

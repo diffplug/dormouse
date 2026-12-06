@@ -285,7 +285,7 @@ describe('rehydrateTool', () => {
     expect(lath.getMeta(ID)?.params?.toolRehydrate).toEqual({ state: '{"expanded":["src"]}' });
     expect(registry.get(ID)?.exited).toBe(false);
     await prompt();
-    expect(writes.map(withoutToolLaunch)).toEqual([`${COMMAND}\r`]);
+    expect(writes.map((line) => withoutToolLaunch(line.slice(0, -1)))).toEqual([COMMAND]);
     // One rehydrate per reap: the payload goes to one run alone.
     expect(isToolReaped(ID)).toBe(false);
     expect(rehydrateTool(lath, ID)).toBeNull();

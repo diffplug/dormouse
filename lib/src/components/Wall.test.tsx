@@ -4249,8 +4249,9 @@ describe('Wall on the Lath engine', () => {
         act(() => terminalRegistry.applyTerminalSemanticEvents('surface:a', [{ type: 'commandFinish', exitCode: 0 }, { type: 'promptStart' }]));
         await waitUntil(() => typed.length > before);
         // The bare command, under the run's Tool key in this shell's form.
-        expect(withoutToolLaunch(typed.at(-1)!)).toBe(`${command}\r`);
-        expect(parseToolLaunchLine(typed.at(-1)!)).not.toBeNull();
+        const line = typed.at(-1)!.slice(0, -1);
+        expect(withoutToolLaunch(line)).toBe(command);
+        expect(parseToolLaunchLine(line)).not.toBeNull();
         // A pane-state event before the typed command reports: the takeover
         // has ended nothing yet, lapse or not.
         act(() => terminalRegistry.applyTerminalSemanticEvents('surface:a', [{ type: 'title', title: { title: 'zsh', source: 'osc2', updatedAt: Date.now() } }]));

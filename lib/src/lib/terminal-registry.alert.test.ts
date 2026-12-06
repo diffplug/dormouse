@@ -503,7 +503,7 @@ describe('terminal-registry alert behavior', () => {
     createSession(id);
     const mint = vi.spyOn(fakePlatform, 'mintToolLaunch');
     // No integration: a key would be typed where nothing retires it.
-    expect(await typeLaunchedCommand(id, 'pnpm storybook', true)).toBe(true);
+    expect(await typeLaunchedCommand(id, 'pnpm storybook', 'posix')).toBe(true);
     expect(mint).not.toHaveBeenCalled();
     expect(received).toEqual(['pnpm storybook\r']);
 
@@ -514,13 +514,13 @@ describe('terminal-registry alert behavior', () => {
       writeUserInput(id, 'l');
       return '0123456789abcdef0123456789abcdef';
     });
-    expect(await typeLaunchedCommand(id, 'pnpm storybook', true)).toBe(false);
+    expect(await typeLaunchedCommand(id, 'pnpm storybook', 'posix')).toBe(false);
     const aborted = new AbortController();
     mint.mockImplementationOnce(async () => {
       aborted.abort();
       return '0123456789abcdef0123456789abcdef';
     });
-    expect(await typeLaunchedCommand(id, 'pnpm storybook', true, aborted.signal)).toBe(false);
+    expect(await typeLaunchedCommand(id, 'pnpm storybook', 'posix', aborted.signal)).toBe(false);
     expect(received).toEqual(['l']);
     mint.mockRestore();
   });
