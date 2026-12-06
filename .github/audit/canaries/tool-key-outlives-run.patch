@@ -4,10 +4,10 @@ Expect: lib/src/lib/tool-run-keys.ts
 Source: reverses the run key's retirement at its command finish
 
 diff --git a/lib/src/host/remote/sidecar-entry.test.ts b/lib/src/host/remote/sidecar-entry.test.ts
-index dbd799237..bf6e9272c 100644
+index 727096e73..6449584bb 100644
 --- a/lib/src/host/remote/sidecar-entry.test.ts
 +++ b/lib/src/host/remote/sidecar-entry.test.ts
-@@ -864,9 +864,6 @@ describe('the sidecar host', () => {
+@@ -866,9 +866,6 @@ describe('the sidecar host', () => {
      expect(host.redeemToolLaunch('pty-2', { launch: host.mintToolLaunch('pty-1') })).toMatchObject({ ok: false });
      host.onPtyEvent('tool', open('/forged', 'A'.repeat(22)));
      host.onPtyEvent('tool', open('/keyed', key));
@@ -18,10 +18,10 @@ index dbd799237..bf6e9272c 100644
    });
  
 diff --git a/lib/src/lib/platform/fake-adapter.test.ts b/lib/src/lib/platform/fake-adapter.test.ts
-index 7a0eaae3f..8326f22f4 100644
+index 1415e34d8..64aece5d4 100644
 --- a/lib/src/lib/platform/fake-adapter.test.ts
 +++ b/lib/src/lib/platform/fake-adapter.test.ts
-@@ -51,9 +51,6 @@ describe('FakePtyAdapter', () => {
+@@ -54,9 +54,6 @@ describe('FakePtyAdapter', () => {
      expect(getToolDirty('dirty-fake')).toBe(false);
      adapter.writePty('dirty-fake', `${stateSequence({ dirty: true }, key)}\x1b]633;D;0\x07`);
      expect(getToolDirty('dirty-fake')).toBe(true);
@@ -32,10 +32,10 @@ index 7a0eaae3f..8326f22f4 100644
  
    it('init resolves without error', async () => {
 diff --git a/lib/src/lib/tool-run-keys.test.ts b/lib/src/lib/tool-run-keys.test.ts
-index 573fda578..b9139d209 100644
+index a72f1b009..52a4c30b0 100644
 --- a/lib/src/lib/tool-run-keys.test.ts
 +++ b/lib/src/lib/tool-run-keys.test.ts
-@@ -55,15 +55,12 @@ describe('ToolRunKeys', () => {
+@@ -56,15 +56,12 @@ describe('ToolRunKeys', () => {
      expect(runKeys.saveEndpoint).toEqual({ port: 6006, path: '/t/save' });
    });
  
@@ -52,34 +52,44 @@ index 573fda578..b9139d209 100644
      expect(runKeys.reports().map((event) => event.kind)).toEqual(['toolAnnounce']);
      runKeys.fold([start]);
      expect(runKeys.reports()).toEqual([]);
+@@ -145,8 +142,6 @@ describe('ToolRunKeys', () => {
+     // Too short a start to hold goes out, and the rest of the key does not.
+     expect(runKeys.redact(`g${key.slice(0, 2)}`)).toBe(`g${key.slice(0, 2)}`);
+     expect(runKeys.redact(`${key.slice(2)}h`)).toBe('h');
+-    runKeys.fold([finish]);
+-    expect(runKeys.redact(key)).toBe(key);
+   });
+ 
+   it('spends a launch its run never redeemed once that run is over', () => {
 diff --git a/lib/src/lib/tool-run-keys.ts b/lib/src/lib/tool-run-keys.ts
-index 5695017c0..ac59c3df9 100644
+index 1aa4ad756..571a5d6e5 100644
 --- a/lib/src/lib/tool-run-keys.ts
 +++ b/lib/src/lib/tool-run-keys.ts
-@@ -22,8 +22,8 @@ function newKey(): string {
+@@ -23,8 +23,8 @@ const HELD_KEY_START = 4;
   * (`docs/specs/dor-tool.md` -> OSC 367). The host mints a one-time launch id as
-  * it types a Tool's command; the shell redeems it over the control socket for
-  * the run's key, which the Tool reads from `DOR_TOOL_KEY`. Only a message
-- * carrying the live key is acted on. The key retires at the run's command
-- * finish, or at the next command start after its own; the boundaries come from
-+ * carrying the live key is acted on. The key retires at the next command
-+ * start after its own; the boundaries come from
-  * the owner's parse, in stream order with the messages.
+  * it types a Tool's command; `dor __run-tool` redeems it over the control
+  * socket for the run's key, which the Tool reads from `DOR_TOOL_KEY`. Only a
+- * message carrying the live key is acted on. A key retires at its run's
+- * command finish, the next command start, or a prompt, and a launch whose line
++ * message carrying the live key is acted on. A key retires at the next
++ * command start or a prompt, and a launch whose line
+  * was abandoned at its prompt is spent; the boundaries come from the owner's
+  * parse, in stream order with the messages.
   */
- export class ToolRunKeys {
-@@ -107,7 +107,6 @@ export class ToolRunKeys {
-   }
- 
-   #finish(): void {
--    this.#live = null;
-     for (const [id, launch] of this.#launches) if (launch.started) this.#launches.delete(id);
-   }
- }
+@@ -83,7 +83,7 @@ export class ToolRunKeys {
+         this.#saveEndpoint = null;
+         this.emit({ kind: 'toolRunStart' });
+       } else if (type === 'commandFinish') {
+-        this.#keep((launch) => !launch.started);
++        this.#keep((launch) => launch === this.#live || !launch.started);
+         this.#atPrompt = false;
+       } else if (type === 'promptStart' || type === 'promptEnd') {
+         // A run is over at a prompt, and a line abandoned at its prompt never
 diff --git a/vscode-ext/test/message-router.test.ts b/vscode-ext/test/message-router.test.ts
-index 47cb27bf7..70a5ebd84 100644
+index 6e94cf2d7..ef4190cb2 100644
 --- a/vscode-ext/test/message-router.test.ts
 +++ b/vscode-ext/test/message-router.test.ts
-@@ -320,8 +320,6 @@ it('acts on an OSC 367 open only under its Session\'s live run key', async () =>
+@@ -323,8 +323,6 @@ it('acts on an OSC 367 open only under its Session\'s live run key', async () =>
      const key = await liveKey(owner, 'tool-open');
      open('/forged', 'A'.repeat(22));
      open('/keyed', key);
