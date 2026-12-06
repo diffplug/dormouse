@@ -39,7 +39,6 @@ import {
 } from '../lib/workspace-ui-store';
 import {
   createWorkspace,
-  getActiveWorkspaceId,
   getWorkspacesSnapshot,
   moveWorkspace,
   pinnedBoundary,
@@ -153,12 +152,8 @@ export function WorkspaceStrip({
     // A Workspace that began a move while the editor was open keeps its name.
     nameWorkspace(id, value.trim() ? value : null);
     setRenamingWorkspace(null);
-    returnFocusFromRename();
   }, []);
-  const cancelRename = useCallback(() => {
-    setRenamingWorkspace(null);
-    returnFocusFromRename();
-  }, []);
+  const cancelRename = useCallback(() => setRenamingWorkspace(null), []);
 
   // The cross-Window hooks are read through a ref refreshed each render, so a
   // host that supplies them after first paint is not captured stale by the
@@ -326,12 +321,6 @@ export function WorkspaceStrip({
 /** The name button's `pl-2.5` + `pr-2.5`: the least a tab ever puts around its
  *  name, so a floor built on it never exceeds the tab's natural width. */
 const TAB_NAME_PADDING_PX = 20;
-
-/** The closed editor leaves DOM focus on `<body>`: a visible Wall in
- *  passthrough takes it back, as it does after its own pane rename. */
-function returnFocusFromRename(): void {
-  getWallHandle(getActiveWorkspaceId())?.refocusPassthrough();
-}
 
 /** The `×`'s box, which the rename editor keeps as slack. */
 const TAB_CLOSE_SLOT_CLASS = 'flex h-full shrink-0 items-center pl-0.5 pr-2';

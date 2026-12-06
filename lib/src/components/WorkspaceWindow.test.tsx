@@ -289,6 +289,24 @@ describe('WorkspaceWindow', () => {
     expect(focus).toHaveBeenCalledWith('surface:a', true);
   });
 
+  it('hands keyboard focus back to the passthrough terminal after a tab menu row', async () => {
+    const first = getActiveWorkspaceId();
+    await render(<><WorkspaceStrip /><WorkspaceWindow initialPaneIds={['surface:a']} /></>);
+    await act(async () => { getWallHandle(first)!.enterSelectedPane(); });
+    await flush();
+    await flushFrame();
+    await act(async () => {
+      container.querySelector(`[data-workspace-tab="${first}"]`)!
+        .dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 }));
+    });
+    const focus = vi.spyOn(terminalRegistry, 'focusSession');
+    await act(async () => { document.querySelector<HTMLButtonElement>('[data-workspace-menu-item="pin"]')!.click(); });
+    await flush();
+    await flushFrame();
+    expect(document.querySelector('[role="menu"]')).toBeNull();
+    expect(focus).toHaveBeenCalledWith('surface:a', true);
+  });
+
   it('leaves keyboard focus alone when a command-mode rename ends', async () => {
     const first = getActiveWorkspaceId();
     await render(<><WorkspaceStrip /><WorkspaceWindow initialPaneIds={['surface:a']} /></>);
