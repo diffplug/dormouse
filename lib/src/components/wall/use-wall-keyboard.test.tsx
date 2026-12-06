@@ -241,7 +241,7 @@ describe('useWallKeyboard with the tab swap confirm', () => {
       const swap = useTabSwapGate(3);
       gate = swap.gate;
       return createElement('div', { inert: inert || undefined },
-        createElement('div', { className: 'relative' }, swap.overlay),
+        createElement('div', { className: 'relative', tabIndex: -1, 'data-pane': '' }, swap.overlay),
         createElement('textarea', { className: 'xterm-helper-textarea' }));
     }
     const host = document.body.appendChild(document.createElement('div'));
@@ -257,6 +257,7 @@ describe('useWallKeyboard with the tab swap confirm', () => {
     return {
       swapped, leased, press,
       dialog: () => document.querySelector('[role="dialog"]'),
+      pane: () => host.querySelector('[data-pane]'),
       xterm: host.querySelector('textarea')!,
       unmount: async () => { await act(async () => root.unmount()); host.remove(); },
     };
@@ -279,6 +280,32 @@ describe('useWallKeyboard with the tab swap confirm', () => {
       expect(confirm.press(document.body, '1')).toBe(false);
       expect(confirm.dialog()).not.toBeNull();
       expect(confirm.swapped).not.toHaveBeenCalled();
+      // Back by a press on its text, which takes the keyboard again.
+      act(() => { confirm.dialog()!.querySelector('p')!.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true })); });
+      expect(document.activeElement?.textContent).toBe('[1] Continue and close 2 other tabs');
+      expect(confirm.leased.current).toBe(true);
+      // Closed by a click, it hands the focus to its pane.
+      const cancel = [...confirm.dialog()!.querySelectorAll('button')].find(button => button.textContent === '[Esc] Cancel')!;
+      act(() => { cancel.focus(); cancel.click(); });
+      expect(confirm.dialog()).toBeNull();
+      expect(document.activeElement).toBe(confirm.pane());
+    } finally {
+      await confirm.unmount();
+    }
+  });
+
+  it('keeps the Esc that closed it from the terminal until released', async () => {
+    const confirm = await mountConfirm();
+    try {
+      const seen: string[] = [];
+      confirm.xterm.addEventListener('keydown', () => seen.push('down'));
+      confirm.xterm.addEventListener('keyup', () => seen.push('up'));
+      act(() => { document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true })); });
+      expect(confirm.dialog()).toBeNull();
+      act(() => confirm.xterm.focus());
+      act(() => { confirm.xterm.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', repeat: true, bubbles: true, cancelable: true })); });
+      act(() => { confirm.xterm.dispatchEvent(new KeyboardEvent('keyup', { key: 'Escape', code: 'Escape', bubbles: true })); });
+      expect(seen).toEqual([]);
     } finally {
       await confirm.unmount();
     }

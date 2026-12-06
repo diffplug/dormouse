@@ -179,6 +179,42 @@ it("keeps a pressed choice's repeats from the terminal, until a fresh press or a
   terminal.remove();
 });
 
+// Esc, or Enter on its focused Cancel, closes a link dialog and the terminal
+// takes the focus back while the key is still down.
+it('keeps whatever key closed it from the terminal until released, but not a key let go before', () => {
+  const terminal = document.body.appendChild(document.createElement('textarea'));
+  const seen: string[] = [];
+  terminal.addEventListener('keydown', (event) => seen.push(`${event.key}${event.repeat ? ' repeat' : ''}`));
+  terminal.addEventListener('keyup', (event) => seen.push(`${event.key} up`));
+  const open = () => act(() => root.render(<ModalFrame titleId="title" onEscape={() => root.render(null)}><h2 id="title">Title</h2>
+    <button onClick={() => root.render(null)}>Cancel</button>
+  </ModalFrame>));
+  const key = (target: Element, type: string, key: string, repeat = false) =>
+    act(() => target.dispatchEvent(new KeyboardEvent(type, { key, code: key, repeat, bubbles: true, cancelable: true })));
+  open();
+  key(document.body, 'keydown', 'Escape');
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  key(terminal, 'keydown', 'Escape', true);
+  key(terminal, 'keyup', 'Escape');
+  expect(seen).toEqual([]);
+  // A browser presses the focused button on Enter's keydown.
+  open();
+  const cancel = document.querySelector<HTMLButtonElement>('[role="dialog"] button')!;
+  key(cancel, 'keydown', 'Enter');
+  act(() => cancel.click());
+  key(terminal, 'keydown', 'Enter', true);
+  key(terminal, 'keyup', 'Enter');
+  expect(seen).toEqual([]);
+  open();
+  key(document.body, 'keydown', 'a');
+  key(document.body, 'keyup', 'a');
+  act(() => document.querySelector<HTMLButtonElement>('[role="dialog"] button')!.click());
+  key(terminal, 'keydown', 'a');
+  key(terminal, 'keyup', 'a');
+  expect(seen).toEqual(['a', 'a up']);
+  terminal.remove();
+});
+
 // A key with no code (a virtual keyboard's) shares that empty code with every other.
 it('records no held key for a choice whose key names no code', () => {
   act(() => root.render(<ModalFrame titleId="title"><h2 id="title">Title</h2>
