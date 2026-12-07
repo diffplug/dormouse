@@ -610,9 +610,9 @@ describe('dor open --preview', () => {
     await waitUntil(() => leafCount() === 2);
     const unstarted = newLeaf();
     const second = await request({ file: 'b.md', preview: true });
-    // The user types into the new pane before its prompt: its launch is off.
+    // Its mint refused: its launch is off.
+    vi.spyOn(fake, 'mintToolLaunch').mockResolvedValueOnce(null);
     shell(unstarted, null, { holdStart: true }, CMD);
-    act(() => terminalRegistry.writeUserInput(unstarted, 'l'));
     prompt(unstarted);
     await waitUntil(() => first.mock.calls.length > 0);
     expect(first.mock.calls[0][0]).toMatchObject({ ok: false });
@@ -2192,19 +2192,29 @@ describe('a Tool launch its mint refuses', () => {
     await waitUntil(() => leafCount() === 1);
   });
 
-  it('closes a fresh pane the user typed into before its launch prompt', async () => {
+  it('leaves the user a fresh pane or ensure split they typed into before its launch prompt, a plain terminal', async () => {
     heldPanes = true;
     installHost();
     await mountWall([]);
     shell('surface:a', 'claude');
-    const respond = await request({ file: 'a.md' });
-    await waitUntil(() => leafCount() === 2);
-    const created = newLeaf();
-    shell(created, null, { holdStart: true });
-    terminalRegistry.writeUserInput(created, 'l');
-    act(() => terminalRegistry.applyTerminalSemanticEvents(created, [{ type: 'promptStart' }]));
-    await waitUntil(() => respond.mock.calls.length > 0);
-    expect([respond.mock.calls[0][0].ok, typed[created]]).toEqual([false, ['l']]);
+    const kept = ['surface:a'];
+    for (const launch of [() => request({ file: 'a.md' }), async () => {
+      let respond!: ReturnType<typeof vi.fn>;
+      await act(async () => { respond = dispatch(SURFACE_CONTROL_METHODS.ensure, { command: ['pnpm', 'dev'], cwd: '/repo' }); });
+      return respond;
+    }]) {
+      const respond = await launch();
+      await waitUntil(() => leafCount() === kept.length + 1);
+      const created = Array.from(container.querySelectorAll('[data-lath-leaf]'), leaf => leaf.getAttribute('data-lath-leaf')!).find(id => !kept.includes(id))!;
+      kept.push(created);
+      shell(created, null, { holdStart: true });
+      terminalRegistry.writeUserInput(created, 'l');
+      act(() => terminalRegistry.applyTerminalSemanticEvents(created, [{ type: 'promptStart' }]));
+      await waitUntil(() => respond.mock.calls.length > 0);
+      expect([respond.mock.calls[0][0].ok, typed[created]]).toEqual([false, ['l']]);
+      await act(async () => { await new Promise(resolve => setTimeout(resolve, 100)); });
+      expect([leafCount(), ((await listRow(created)) as { kind?: string } | undefined)?.kind]).toEqual([kept.length, 'terminal']);
+    }
   });
 
   it('fails an ensure it never typed, its mint refused or its shell cmd, staging no launch of its own', async () => {

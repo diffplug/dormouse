@@ -88,6 +88,7 @@ import { decidePreviewSlot, retargetToolLeaf, type PreviewSlotPin } from './prev
 import { beginSlotSwitch } from './preview-transition';
 import { commitPreviewTransition, endPreviewTransition } from '../../lib/preview-transition-store';
 import { retireToolRun, type HeldToolState } from './use-tool-serving';
+import { endToolDesignation } from './use-tool-run-end';
 import { validToolFragment } from '@dor-tools/api/osc';
 import { confirmToolEditorsClose } from '../../lib/tool-editor';
 import { confirmLinkOpen } from '../../lib/external-link-confirmation';
@@ -1124,6 +1125,17 @@ export function useDorControl({
       return true;
     };
 
+    // A new pane whose line was never written closes, unless the user typed
+    // into it first: then their command owns it, as a plain terminal.
+    const dropUnlaunched = async (id: string, reason: string): Promise<string> => {
+      if (getSessionInputVersion(id) !== 0) {
+        endToolDesignation(lath, id);
+        return `surface '${id}' took input before its command was written, and is left to it`;
+      }
+      const refused = await closeSurface(id);
+      return refused ? `${reason}; temporary surface kept open: ${refused}` : reason;
+    };
+
     // Resolve the split reference surface across listed Surfaces. A minimized
     // reference is valid: the Wall creates the new split as a sibling Door.
     const resolveSplitTarget = (): DorSurface | null => {
@@ -1961,8 +1973,7 @@ export function useDorControl({
         if (!await launchAtPrompt(created.value.id, command, {
           signal: detail.signal, seed: true, before: () => lath.store.updateParams(created.value.id, { toolUnstarted: undefined }),
         })) {
-          const refused = await closeSurface(created.value.id);
-          detail.respond({ ok: false, error: refused ?? 'the Tool launch was cancelled before its command was written' });
+          detail.respond({ ok: false, error: await dropUnlaunched(created.value.id, 'the Tool launch was cancelled before its command was written') });
           return;
         }
         respondTool('created', {
@@ -2083,8 +2094,7 @@ export function useDorControl({
       // at all closes the throwaway split, even when the client has gone away.
       if (!await launchAtPrompt(result.value.id, command, { signal: detail.signal, seed: true, still: () => isPaneOscDriven(result.value.id) })) {
         const reason = detail.signal?.aborted ? ENSURE_CANCELLED : missingIntegrationError(ensureShell);
-        const refused = await closeSurface(result.value.id);
-        detail.respond({ ok: false, error: refused ? `${reason}; temporary surface kept open: ${refused}` : reason });
+        detail.respond({ ok: false, error: await dropUnlaunched(result.value.id, reason) });
         return;
       }
       detail.respond({
