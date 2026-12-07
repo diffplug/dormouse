@@ -271,6 +271,8 @@ export const POPUP_MENU_ITEM_CLASS = 'flex w-full items-center gap-2 whitespace-
  *  A row carries it as `aria-keyshortcuts` and shows it with `MenuRowKey`. */
 export const menuRowKey = (index: number): string | undefined => (index < 9 ? String(index + 1) : undefined);
 
+/** A menu row's key at the row's end; `className` may recolor it for a row in
+ *  colors of its own (a theme's preview). */
 export function MenuRowKey({ k, className }: { k: string | undefined; className?: string }) {
   return k ? <Shortcut className={clsx('ml-auto shrink-0 pl-2', className)}>{k}</Shortcut> : null;
 }
