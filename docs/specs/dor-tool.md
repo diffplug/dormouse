@@ -111,7 +111,7 @@ Source of truth: `useToolServing` in `lib/src/components/wall/use-tool-serving.t
 
 ## Lifecycle
 
-**Must create a shell-hosted PTY and type the command only after integration readiness.** An unsupported shell fails before launch; integration timeout or cancellation closes the temporary Surface.
+**Must create a shell-hosted PTY and type the command only at its launch prompt**: one integration reports, or cmd's learned prompt (`hasLaunchPrompt`). A timeout, a cancellation, a refused mint, or input typed first closes the temporary Surface and answers an error, never `created`.
 
 | Transition | Result |
 | --- | --- |
@@ -335,8 +335,8 @@ Source of truth: `activateTerminalLink` in `lib/src/lib/terminal-link-activation
 | Condition | Required state |
 | --- | --- |
 | Verb | `dor tool` or `dor open` (or its alias `dor o`) run in the caller; never an open a terminal link, an OSC 367 `open`, or a page asked for |
-| Caller | Visible pane of the active Workspace; integrated plain terminal (not an existing Tool); not closing or dying |
-| Command line | OSC 633 reports the invocation alone; compound shell syntax rejects takeover |
+| Caller | Visible pane of the active Workspace; plain terminal (not an existing Tool) at a launch prompt ([Lifecycle](#lifecycle)); not closing or dying |
+| Command line | Its shell reports the invocation alone; compound shell syntax rejects takeover |
 | Directory | Resolved Tool CWD equals the caller's reported CWD |
 | Placement | Neither `--from` nor `--minimize` supplied |
 | Aux terminal | No existing aux terminal; preserve it by splitting |
@@ -354,13 +354,13 @@ sequenceDiagram
   W-->>D: takeover
   D->>Sh: prints the handle, exits
   Sh-->>W: back at a prompt
-  W->>W: recheck, then become the Tool
-  W->>Sh: type the command
+  W->>Sh: recheck, then type the command
+  W->>W: become the Tool
 ```
 
 **Must answer `takeover` before waiting for the calling shell's prompt**: the answer promises placement, not command startup.
 
-- **Must leave the caller unchanged on prompt timeout or cancellation**, rechecking transfer/closing state, pane membership, CWD, kind, and aux terminal presence after the wait. **Must complete an accepted takeover after switching Workspaces** without changing the active Workspace (rationale).
+- **Must leave the caller unchanged on prompt timeout, cancellation, a refused mint, or input typed first**, rechecking transfer/closing state, pane membership, CWD, kind, and aux terminal presence after the wait. **Must complete an accepted takeover after switching Workspaces** without changing the active Workspace (rationale).
 - **Must retain the Session id, Surface id, scrollback, and any user rename** through the transformation.
 - **Must report an error when the caller is its own keyed match and that match is not running**, instead of reporting a misleading `existing` result.
 - **May interleave user keystrokes arriving between the prompt and command injection.**
@@ -372,10 +372,12 @@ Source of truth: `toolTakesOverCaller` in `lib/src/components/wall/tool-takeover
 
 The wire is `dor-tools/PROTOCOL.md`: each message ends with its run's key, which the Tool reads from `DOR_TOOL_KEY` and writes only to its terminal. The verbs are `serve`, `state`, `open`, and `dehydrate`, registered in `docs/specs/terminal-escapes.md`.
 
-The owner takes every OSC 367 out of a PTY's output before the replay buffer, any parse, or any send sees it, answers none, and acts on one only under the live run's key. It mints that key beside a one-time launch id for a command line the host types to run into a Session whose shell has reported integration or runs cmd (a Tool's, `dor ensure`'s, a restored one). Its line sets `DOR_TOOL_KEY` from `dor __tool-key <id>` (`docs/specs/dor-cli.md` → Tool runs) in that shell's syntax, then the command (`toolLaunchLine`); other Sessions run it bare. cmd's key retires only at the next mint or its PTY's exit (accepted; rationale). The key's custody, which lines get one, when a launch is never typed, and when a key retires and a launch is spent (rationale) are `docs/specs/security-local.md` → Terminal output.
+The owner takes every OSC 367 out of a PTY's output before the replay buffer, any parse, or any send sees it, answers none, and acts on one only under the live run's key. It mints that key beside a one-time launch id for a command line the host types to run at a launch prompt ([Lifecycle](#lifecycle); a Tool's, `dor ensure`'s, a restored one) in a Session whose shell family is known: the shell it names, or the host's cmd for a Windows Session naming none (`keyedShell`). Its line sets `DOR_TOOL_KEY` from `dor __tool-key <id>` (`docs/specs/dor-cli.md` → Tool runs) in that shell's syntax, then the command (`toolLaunchLine`); other Sessions, a posix Session naming no shell among them, run it bare. cmd's key retires only at the next mint or its PTY's exit (accepted; rationale). The key's custody, which lines get one, when a launch is never typed, and when a key retires and a launch is spent (rationale) are `docs/specs/security-local.md` → Terminal output.
 
 - **Must keep the reports a run made under its key through a start its shell reports late.**
-- **Must report, persist, display, and match the bare command**, never the key's statement (`withoutToolLaunch`), which bash's integration also skips with history off (rationale).
+- **Must report, persist, display, and match the bare command**, never the key's statement (`withoutToolLaunch`); a report naming a launch its window typed, cut short or the statement alone, reads as that command (rationale).
+
+The typed line has limits: cmd expands no DOSKEY macro on it, and a `%DOR_TOOL_KEY%` inside the command expands to the value from before the line; a PowerShell command opening with `using` fails to parse; and the command's `$?`, `$_`, and `$LASTEXITCODE` see the key's statement.
 
 - **Must sanitize and bound the payload before retaining it**, counting every wire limit in UTF-8 bytes (rationale). The `parseTool*` functions own the field shapes and limits.
 - **Must make each encoder throw on what its parser drops**, JSON escaping included (rationale).
@@ -443,7 +445,7 @@ The Tool-specific local boundaries are `docs/specs/security-local.md` → Dor To
 
 **Must retain resolved argv for argument-list Tools and re-quote it for the shell selected at cold restore** (rationale). Literal shell-string commands retain their saved text. Persisted argv containing terminal controls is rejected before any PTY restores.
 
-**Must cold-restore an approved Tool by starting its saved command through integration-gated shell readiness**, then rediscover its port. Agent-resume commands do not override the saved Tool command. Pending approvals restore as ordinary terminals and execute nothing. **Must rebuild visible Tool metadata from its pane row when layout geometry is unusable**, never starting the command in a plain terminal with no serving behavior.
+**Must cold-restore an approved Tool by starting its saved command at its shell's launch prompt** ([Lifecycle](#lifecycle)), then rediscover its port. Agent-resume commands do not override the saved Tool command. Pending approvals restore as ordinary terminals and execute nothing. **Must rebuild visible Tool metadata from its pane row when layout geometry is unusable**, never starting the command in a plain terminal with no serving behavior.
 
 Dirty or pending Tools refuse Surface moves between Workspaces: `docs/specs/layout.md` → Moving Surfaces between Workspaces.
 

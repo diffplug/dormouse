@@ -76,7 +76,7 @@ printf '\033]367;serve;{"v":1,"port":%s,"path":"/review?tab=open"};%s\033\\' "$P
 
 Each `serve` replaces the last whole, so restate every field you want kept, `save` and `dehydrate` included; one without `port` leaves the page where it is.
 
-Every sequence on this page is `ESC ] 367 ;`, a verb, `;`, one JSON object of at most 4,096 UTF-8 bytes, `;`, the run's key, and `ESC \`. Dormouse gives each run its own key as `DOR_TOOL_KEY` and hears only a sequence ending with the live one, so never print the key anywhere else or pass it to a program you do not trust. Write the sequences to the terminal, `/dev/tty` (`CONOUT$` on Windows), never to standard output; with no key, write nothing. Write the same bytes from any language. `@dor-tools/api` on npm encodes them for a Tool written in JavaScript, and `@dor-tools/scaffold`'s `tellHost` writes them.
+Every sequence on this page is `ESC ] 367 ;`, a verb, `;`, one JSON object of at most 4,096 UTF-8 bytes, `;`, the run's key, and `ESC \`. Dormouse gives each run its own key as `DOR_TOOL_KEY` and hears only a sequence ending with the live one, so never print the key anywhere else or pass it to a program you do not trust. Write the sequences to the terminal, `/dev/tty` (`\\.\CONOUT$`, opened read/write, on Windows), never to standard output; with no key, write nothing. Write the same bytes from any language. `@dor-tools/api` on npm encodes them for a Tool written in JavaScript, and `@dor-tools/scaffold`'s `tellHost` writes them.
 
 ## Talking to the host
 
