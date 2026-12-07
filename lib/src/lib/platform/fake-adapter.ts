@@ -3,7 +3,7 @@ import type { TerminalContextRequest, TerminalContextInfo } from '../terminal-co
 import type { OpenPort, PaneWebviewHost, PlatformAdapter, PtyDataHandler, PtyInfo, BurrowLink, SpawnPtyOptions, UpdatesPort, WritePtyOptions } from './types';
 import type { ManagedVoicePort } from './managed-voice-types';
 import type { IframeProxyResult } from './iframe-proxy-types';
-import type { ToolControlResult, ToolHostRequest, ToolSaveRequest, ToolSaveResult } from './tool-types';
+import type { ToolControlResult, ToolHostRequest, MintedLaunch, ToolSaveRequest, ToolSaveResult } from './tool-types';
 import type { AlertManager } from '../alert-manager';
 import { createAlertHost, type AlertHost, type AlertRealm } from '../../host/alert-host';
 import { createAlertClient, type AlertClientMethods } from '../../host/alert-client';
@@ -52,7 +52,8 @@ export class FakePtyAdapter implements PlatformAdapter {
   private exitHandlers = new Set<(detail: { id: string; exitCode: number }) => void>();
   private resizeHandlers = new Set<(detail: FakePtyResizeDetail) => void>();
   private spawnHandlers = new Set<(detail: PtySpawnDetail) => void>();
-  private terminals = new Set<string>();
+  /** Each live PTY's shell, as spawned. */
+  private terminals = new Map<string, string | undefined>();
   /** The deterministic demo shell behind each aux terminal (docs/specs/terminal-context.md). */
   private auxTerminals = new Map<string, { cwd: string; busy: boolean }>();
   private processCwds = new Map<string, string>();
@@ -200,7 +201,7 @@ export class FakePtyAdapter implements PlatformAdapter {
       this.auxTerminals.set(id, { cwd: options.cwd ?? '/home/demo/projects/dormouse', busy: false });
       this.alertManager.setAux(id, true);
     }
-    this.terminals.add(id);
+    this.terminals.set(id, options?.shell);
     this.ownerStreams.set(id, this.createOwnerStream(id));
     this.terminalSizes.set(id, {
       cols: options?.cols ?? DEFAULT_PTY_SIZE.cols,
@@ -492,8 +493,8 @@ export class FakePtyAdapter implements PlatformAdapter {
     }
   }
 
-  async mintToolLaunch(id: string): Promise<string | null> {
-    return this.terminals.has(id) ? this.ownerStream(id).toolKeys.mint() : null;
+  async mintToolLaunch(id: string, command: string): Promise<MintedLaunch | null> {
+    return this.terminals.has(id) ? { launch: this.ownerStream(id).toolKeys.mint(command), shell: this.terminals.get(id) } : null;
   }
 
   /** `dor __tool-key` from Session `id`: the run's key, once. */

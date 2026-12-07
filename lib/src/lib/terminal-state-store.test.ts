@@ -72,6 +72,20 @@ describe('terminal semantic state store command input fallback', () => {
     expect(getTerminalPaneState('pane').currentCommand?.rawCommandLine).toBe('view "a (1).md" & echo 100%');
   });
 
+  it('takes cmd\'s directory from its drive-path prompt, and ends the run it read when that prompt returns', () => {
+    registry.set('pane', { shellKind: 'cmd' } as TerminalEntry);
+    try {
+      recordTerminalOutput('pane', 'Microsoft Windows\r\n\r\nC:\\repo>');
+      expect(getTerminalPaneState('pane').cwd?.path).toBe('C:\\repo');
+      recordTerminalUserInput('pane', '\r', lineReader('C:\\repo>view a.md'));
+      recordTerminalOutput('pane', '\r\n# a\r\n\r\nC:\\repo\\docs>');
+      const state = getTerminalPaneState('pane');
+      expect([state.currentCommand, state.lastCommand?.rawCommandLine, state.cwd?.path]).toEqual([null, 'view a.md', 'C:\\repo\\docs']);
+    } finally {
+      registry.delete('pane');
+    }
+  });
+
   it('retires the keystroke fallback once the shell emits real OSC command boundaries', () => {
     // Shell integration draws its first prompt before any command is typed.
     applyTerminalSemanticEvents('pane', [{ type: 'promptStart' }]);

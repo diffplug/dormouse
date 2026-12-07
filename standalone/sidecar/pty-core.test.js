@@ -1157,7 +1157,7 @@ test('gracefulKill with nothing live waits one grace tick', async () => {
 
 test('resolveSpawnConfig uses explicit shell and args when provided', () => {
   const config = resolveSpawnConfig(
-    { shell: '/usr/bin/fish', args: ['--private'] },
+    { shell: '/usr/bin/xonsh', args: ['--private'] },
     {
       platform: 'linux',
       env: { SHELL: '/bin/bash' },
@@ -1168,7 +1168,7 @@ test('resolveSpawnConfig uses explicit shell and args when provided', () => {
     },
   );
 
-  assert.equal(config.shell, '/usr/bin/fish');
+  assert.equal(config.shell, '/usr/bin/xonsh');
   assert.deepEqual(config.shellArgs, ['--private']);
 });
 
@@ -1534,7 +1534,8 @@ test('resolveSpawnConfig injects WSL bash integration via a sh -c detector', () 
     'u=$(whoami 2>/dev/null); '
     + 'login=$(grep "^$u:" /etc/passwd 2>/dev/null | cut -d: -f7); '
     + 'if command -v bash >/dev/null 2>&1; then '
-    + 'case "$login" in *zsh|*fish) exec "$login" -l;; '
+    + 'case "$login" in *zsh) exec "$login" -l;; '
+    + "*fish) exec \"$login\" -l --init-command 'function __dormouse_tool_key --on-event fish_prompt; set -eg DOR_TOOL_KEY; end';; "
     + "*) exec bash --init-file "
     + "'/mnt/c/Program Files/Dormouse/shell-integration/bash/shellIntegration.bash' -i;; esac; fi; "
     + 'exec "${login:-/bin/sh}" -l';
@@ -1647,14 +1648,17 @@ test('resolveSpawnConfig leaves other shells untouched (keystroke fallback)', ()
   assert.deepEqual(config.shellArgs, ['-l']);
 });
 
-test('resolveSpawnConfig gives fish only a prompt handler that unsets a Tool launch key', () => {
-  const config = resolveSpawnConfig(undefined, {
-    platform: 'linux',
-    env: { SHELL: '/usr/bin/fish', HOME: '/home/tester', DORMOUSE_SHELL_INTEGRATION_DIR: '/opt/dormouse/shell-integration' },
-    osModule: { homedir: () => '/home/tester', tmpdir: () => '/tmp/fallback' },
-    fsModule: integrationFsModule,
-  });
-  assert.deepEqual(config.shellArgs, ['-l', '--init-command', 'function __dormouse_tool_key --on-event fish_prompt; set -eg DOR_TOOL_KEY; end']);
+test('resolveSpawnConfig gives fish only a prompt handler that unsets a Tool launch key, whatever its args', () => {
+  const handler = ['--init-command', 'function __dormouse_tool_key --on-event fish_prompt; set -eg DOR_TOOL_KEY; end'];
+  for (const [args, shellArgs] of [[undefined, ['-l']], [['--interactive'], ['--interactive']]]) {
+    const config = resolveSpawnConfig({ args }, {
+      platform: 'linux',
+      env: { SHELL: '/usr/bin/fish', HOME: '/home/tester', DORMOUSE_SHELL_INTEGRATION_DIR: '/opt/dormouse/shell-integration' },
+      osModule: { homedir: () => '/home/tester', tmpdir: () => '/tmp/fallback' },
+      fsModule: integrationFsModule,
+    });
+    assert.deepEqual(config.shellArgs, [...handler, ...shellArgs]);
+  }
 });
 
 test('resolveSpawnConfig skips zsh integration when the scripts are not present', () => {

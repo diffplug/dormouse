@@ -92,5 +92,5 @@ test('the PTY owner takes OSC 367 out of every PTY\'s output and keeps its Tool 
 
 test('a launch id is minted and redeemed by the PTY owner, never a webview', () => {
   assert.match(source, /data\.method !== TOOL_REDEEM_METHOD\) return send\(event, data\);\s*dorControl\.respond\(\{ requestId: data\.requestId, \.\.\.host\.redeemToolLaunch\(data\.surfaceId, data\.params\) \}\)/);
-  assert.match(source, /if \(data\.request\?\.op !== 'launch'\) return \{ result: await toolHost\.handle\(data\.request\) \};[\s\S]*?host\.mintToolLaunch\(data\.request\.id\)/);
+  assert.match(source, /if \(data\.request\?\.op !== 'launch'\) return \{ result: await toolHost\.handle\(data\.request\) \};[\s\S]*?host\.mintToolLaunch\(id, command\)/);
 });

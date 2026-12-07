@@ -41,6 +41,7 @@ import { installBrowserHost, installPaneWebview, mountWallHarness, reportRunning
 import { DEFAULT_WORKSPACE_ID } from '../lib/session-types';
 import { clearTerminalActivity, setTerminalActivity } from '../lib/session-activity-store';
 import { createAlertEpisode } from '../lib/alert-episode';
+import * as terminalStateStore from '../lib/terminal-state-store';
 import { resetTerminalPaneState, setTerminalUserTitle } from '../lib/terminal-state-store';
 import { recordToolDirty, resetToolDirty } from '../lib/tool-dirty-store';
 import { cancelEditorClose, confirmToolEditorsClose, getEditorClosePrompt, UNSAVED_TOOL_REFUSAL } from '../lib/tool-editor';
@@ -60,14 +61,10 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 // The real registry + fake platform are used; only the xterm-heavy TerminalPane is
 // stubbed so panes mount cheaply. TerminalPanel still runs usePaneChrome (registering
 // the leaf element) and renders this stub inside its pane div.
-vi.mock('./TerminalPane', () => ({
-  // `isFocused` is the Wall's focus decision for a pane (mode === 'passthrough' &&
-  // selected) — the real component turns it into an xterm `.focus()`. Reflect it as
-  // a data attribute so focus-transfer tests can assert on it without a live xterm.
-  TerminalPane: ({ id, isFocused }: { id: string; isFocused?: boolean }) => (
-    <div data-testid="terminal-pane" data-session-id={id} data-focused={isFocused ? 'true' : 'false'} />
-  ),
-}));
+// `isFocused` is the Wall's focus decision for a pane (mode === 'passthrough' &&
+// selected) — the real component turns it into an xterm `.focus()`. The stub
+// reflects it as a data attribute so focus-transfer tests can assert on it.
+vi.mock('./TerminalPane', async () => ({ TerminalPane: (await import('./wall/wall-test-utils')).StubTerminalPane }));
 
 let harness: WallHarness;
 let container: HTMLDivElement;
@@ -404,8 +401,8 @@ describe('Wall on the Lath engine', () => {
         cwdAtStart: cwd, startedAt: 0, source: 'osc633_E',
       },
     });
-    vi.spyOn(terminalRegistry, 'getTerminalPaneState').mockImplementation(() => state);
-    vi.spyOn(terminalRegistry, 'isPaneOscDriven').mockReturnValue(true);
+    vi.spyOn(terminalStateStore, 'getTerminalPaneState').mockImplementation(() => state);
+    vi.spyOn(terminalStateStore, 'isPaneOscDriven').mockReturnValue(true);
     const writeSpy = vi.spyOn(fake, 'writePty');
     const controller = new AbortController();
     const respond = vi.fn();
@@ -439,14 +436,14 @@ describe('Wall on the Lath engine', () => {
     });
     await flush();
     const cwd = { path: '/repo', pathKind: 'posix', isRemote: false, source: 'osc633', updatedAt: 0 } as const;
-    vi.spyOn(terminalRegistry, 'getTerminalPaneState').mockReturnValue(createTerminalPaneState({
+    vi.spyOn(terminalStateStore, 'getTerminalPaneState').mockReturnValue(createTerminalPaneState({
       cwd,
       currentCommand: {
         id: 'run-1', rawCommandLine: 'pnpm dev', displayCommand: 'pnpm dev',
         cwdAtStart: cwd, startedAt: 0, source: 'osc633_E',
       },
     }));
-    vi.spyOn(terminalRegistry, 'isPaneOscDriven').mockReturnValue(true);
+    vi.spyOn(terminalStateStore, 'isPaneOscDriven').mockReturnValue(true);
     vi.spyOn(fake, 'getCwd').mockResolvedValue('/elsewhere');
     const writeSpy = vi.spyOn(fake, 'writePty');
     const respond = vi.fn();
@@ -477,8 +474,8 @@ describe('Wall on the Lath engine', () => {
         cwdAtStart: cwd, startedAt: 0, source: 'osc633_E',
       },
     });
-    vi.spyOn(terminalRegistry, 'getTerminalPaneState').mockImplementation(() => state);
-    vi.spyOn(terminalRegistry, 'isPaneOscDriven').mockReturnValue(true);
+    vi.spyOn(terminalStateStore, 'getTerminalPaneState').mockImplementation(() => state);
+    vi.spyOn(terminalStateStore, 'isPaneOscDriven').mockReturnValue(true);
     // The process directory is physical; the host resolves both to compare.
     vi.spyOn(fake, 'getCwd').mockResolvedValue('/private/tmp/repo');
     const context = fake.terminalContext.bind(fake);
@@ -518,8 +515,8 @@ describe('Wall on the Lath engine', () => {
         cwdAtStart: cwd, startedAt: 0, source: 'osc633_E',
       },
     });
-    vi.spyOn(terminalRegistry, 'getTerminalPaneState').mockImplementation(() => state);
-    vi.spyOn(terminalRegistry, 'isPaneOscDriven').mockReturnValue(true);
+    vi.spyOn(terminalStateStore, 'getTerminalPaneState').mockImplementation(() => state);
+    vi.spyOn(terminalStateStore, 'isPaneOscDriven').mockReturnValue(true);
     const controller = new AbortController();
     // The interrupt lands on a prompt synchronously, so the wait resolves without
     // polling; the cancel is queued ahead of that resolution's continuation.
@@ -548,7 +545,7 @@ describe('Wall on the Lath engine', () => {
       root.render(<Wall initialPaneIds={['surface:a']} initialMode="command" />);
     });
     await flush();
-    vi.spyOn(terminalRegistry, 'isPaneOscDriven').mockReturnValue(true);
+    vi.spyOn(terminalStateStore, 'isPaneOscDriven').mockReturnValue(true);
     vi.spyOn(terminalRegistry, 'getDefaultShellOpts').mockReturnValue({ shell: '/bin/bash' });
     const ensure = async () => {
       let response: { ok: boolean; result?: { status: string; surfaceId: string } } | undefined;
@@ -578,7 +575,7 @@ describe('Wall on the Lath engine', () => {
       root.render(<Wall initialPaneIds={['surface:a']} initialMode="command" />);
     });
     await flush();
-    vi.spyOn(terminalRegistry, 'isPaneOscDriven').mockReturnValue(false);
+    vi.spyOn(terminalStateStore, 'isPaneOscDriven').mockReturnValue(false);
     vi.spyOn(terminalRegistry, 'getDefaultShellOpts').mockReturnValue({ shell: '/bin/bash' });
     const respond = vi.fn();
     vi.useFakeTimers();
@@ -609,7 +606,7 @@ describe('Wall on the Lath engine', () => {
       root.render(<Wall initialPaneIds={['surface:a']} initialMode="command" />);
     });
     await flush();
-    vi.spyOn(terminalRegistry, 'isPaneOscDriven').mockReturnValue(false);
+    vi.spyOn(terminalStateStore, 'isPaneOscDriven').mockReturnValue(false);
     vi.spyOn(terminalRegistry, 'getDefaultShellOpts').mockReturnValue({ shell: '/bin/bash' });
     const controller = new AbortController();
     const respond = vi.fn();
@@ -3206,8 +3203,8 @@ describe('Wall on the Lath engine', () => {
     const controller = new AbortController();
     let toolId: string | undefined;
     const typed: string[] = [];
-    vi.spyOn(terminalRegistry, 'isPaneOscDriven').mockReturnValue(true);
-    vi.spyOn(terminalRegistry, 'hasLaunchPrompt').mockReturnValue(true);
+    vi.spyOn(terminalStateStore, 'isPaneOscDriven').mockReturnValue(true);
+    vi.spyOn(terminalStateStore, 'hasLaunchPrompt').mockReturnValue(true);
     const engine = vi.spyOn(lathWallEngine, 'createLathWallEngine');
     const toolControl = vi.fn(async () => ({ status: 'ok' as const, scope: 'user' as const,
       projectRoot: '/config', path: '/config/dormouse.yml', name: 'viewer', run: ['view', '/repo/a.md'],
@@ -3280,8 +3277,8 @@ describe('Wall on the Lath engine', () => {
   });
 
   it('reuses a builtin viewer by canonical target without matching same-named project or user Tools', async () => {
-    vi.spyOn(terminalRegistry, 'isPaneOscDriven').mockReturnValue(true);
-    vi.spyOn(terminalRegistry, 'hasLaunchPrompt').mockReturnValue(true);
+    vi.spyOn(terminalStateStore, 'isPaneOscDriven').mockReturnValue(true);
+    vi.spyOn(terminalStateStore, 'hasLaunchPrompt').mockReturnValue(true);
     const target = '/repo/docs/readme.md';
     const command = `dor __view-file ${target}`;
     const toolControl = vi.fn(async (request: { op: string; global?: boolean }) => ({
@@ -3489,8 +3486,8 @@ describe('Wall on the Lath engine', () => {
       ? { status: 'error', message: 'probe reached lookup' }
       : { status: 'ok', name: 'storybook', projectRoot: '/repo', path: '/repo/dormouse.yml', run: command, render: 'iframe', port: 'announced', key: ['/repo'], warnings: [] });
     Object.assign(fake, { toolControl });
-    vi.spyOn(terminalRegistry, 'isPaneOscDriven').mockReturnValue(true);
-    vi.spyOn(terminalRegistry, 'hasLaunchPrompt').mockReturnValue(true);
+    vi.spyOn(terminalStateStore, 'isPaneOscDriven').mockReturnValue(true);
+    vi.spyOn(terminalStateStore, 'hasLaunchPrompt').mockReturnValue(true);
     const write = vi.spyOn(fake, 'writePty');
     const reportStart = (toolId: string) => {
       terminalRegistry.seedTerminalManualCwd(toolId, '/repo');
@@ -3631,7 +3628,7 @@ describe('Wall on the Lath engine', () => {
 
   it.each([true, false])('keeps a tool deferred until trust succeeds (%s), lookup and shell staging finish', async grantSucceeds => {
     let toolId: string | undefined;
-    vi.spyOn(terminalRegistry, 'getTerminalPaneState').mockImplementation(id => {
+    vi.spyOn(terminalStateStore, 'getTerminalPaneState').mockImplementation(id => {
       const cwd = { path: '/repo', pathKind: 'posix', isRemote: false, source: 'osc633', updatedAt: 0 } as const;
       return createTerminalPaneState({ cwd, currentCommand: id === toolId ? {
         id: 'approved-run', rawCommandLine: 'pnpm storybook', displayCommand: 'pnpm storybook',
@@ -3765,7 +3762,7 @@ describe('Wall on the Lath engine', () => {
 
   it.each([false, true])('starts an approved tool before deferred minimize and never resurrects approval after a PTY creation error (%s)', async failAfterSpawn => {
     let toolId: string | undefined;
-    vi.spyOn(terminalRegistry, 'getTerminalPaneState').mockImplementation(id => {
+    vi.spyOn(terminalStateStore, 'getTerminalPaneState').mockImplementation(id => {
       const cwd = { path: '/repo', pathKind: 'posix', isRemote: false, source: 'osc633', updatedAt: 0 } as const;
       return createTerminalPaneState({ cwd, currentCommand: id === toolId ? {
         id: 'approved-run', rawCommandLine: 'pnpm storybook', displayCommand: 'pnpm storybook',
@@ -4230,9 +4227,8 @@ describe('Wall on the Lath engine', () => {
     try {
       await act(async () => root.render(<Wall initialPaneIds={['surface:a']} />));
       await flush();
-      act(() => fake.spawnPty('surface:a'));
-      // This file mocks `TerminalPane`: the entry a launch is keyed into.
-      registry.set('surface:a', { shellKind: kind, shell: { posix: '/bin/zsh', powershell: 'pwsh.exe', cmd: 'cmd.exe' }[kind] } as TerminalEntry);
+      // The shell its host reports starting, whose form the launch is keyed in.
+      act(() => fake.spawnPty('surface:a', { shell: { posix: '/bin/zsh', powershell: 'pwsh.exe', cmd: 'cmd.exe' }[kind] }));
       fake.setInputHandler('surface:a', data => typed.push(data));
       terminalRegistry.seedTerminalManualCwd('surface:a', '/repo');
       // An earlier `dor ensure --restart` here left a lapsed hold, which must
@@ -4281,7 +4277,6 @@ describe('Wall on the Lath engine', () => {
       await act(async () => { controller.abort(); await new Promise(resolve => setTimeout(resolve, 125)); });
       fake.clearInputHandler('surface:a');
       act(() => terminalRegistry.removeTerminalPaneState('surface:a'));
-      registry.delete('surface:a');
       _resetRunHoldsForTesting();
     }
   });
@@ -6336,8 +6331,8 @@ describe('a $TARGET Tool launched by name, through the real Tool host', () => {
     await writeFile(join(dir, 'project', 'y.md'), '# y');
     const host = createToolHost({ userConfigPath: join(dir, 'user', 'dormouse.yml') });
     Object.assign(fake, { toolControl: (request: ToolHostRequest) => host.handle(request) });
-    vi.spyOn(terminalRegistry, 'isPaneOscDriven').mockReturnValue(true);
-    vi.spyOn(terminalRegistry, 'hasLaunchPrompt').mockReturnValue(true);
+    vi.spyOn(terminalStateStore, 'isPaneOscDriven').mockReturnValue(true);
+    vi.spyOn(terminalStateStore, 'hasLaunchPrompt').mockReturnValue(true);
     // Surface ids restart every test, and a launch waits for its fresh pane to
     // be idle: drop the pane state earlier tests left on the ids it reuses.
     for (let n = 1; n <= 4; n++) terminalRegistry.removeTerminalPaneState(`surface:${n}`);

@@ -50,12 +50,20 @@ describe('watchTerminalReady', () => {
     stop();
   });
 
-  it('takes the echo of its keyed launch line for its command, not output', () => {
-    const { onReady, stop } = watch();
-    fake.sendOutput('slot', `${toolLaunchLine('posix', '0123456789abcdef0123456789abcdef', 'less /repo/b.md')}\r\n`);
-    vi.advanceTimersByTime(PREVIEW_OUTPUT_QUIET_MS);
-    expect(onReady).not.toHaveBeenCalled();
-    stop();
+  it('takes the echo of its keyed launch line for its command, not output, however its reads split it', () => {
+    const line = `${toolLaunchLine('posix', '0123456789abcdef0123456789abcdef', 'less /repo/b.md')}\r\n`;
+    for (const at of [line.length, 40, 70]) {
+      const { onReady, stop } = watch();
+      fake.sendOutput('slot', line.slice(0, at));
+      fake.sendOutput('slot', line.slice(at));
+      vi.advanceTimersByTime(PREVIEW_OUTPUT_QUIET_MS);
+      expect(onReady, `split at ${at}`).not.toHaveBeenCalled();
+      // What follows the echo is output.
+      fake.sendOutput('slot', '\r\n# b\r\n');
+      vi.advanceTimersByTime(PREVIEW_OUTPUT_QUIET_MS);
+      expect(onReady).toHaveBeenCalledOnce();
+      stop();
+    }
   });
 
   it('waits on a browser face, however quiet the terminal', () => {

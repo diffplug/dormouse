@@ -19,6 +19,7 @@ import type { AlertEvents } from '../alert-protocol';
 import { bakedRelay } from '../relay-origin';
 import { createManagedVoiceHost, fileManagedVoiceStore } from '../managed-voice-host';
 import type { ToolSaveEndpoint } from '../../lib/tool-save-endpoint';
+import type { MintedLaunch } from '../../lib/platform/tool-types';
 import type { DorControlResult } from 'dor/protocol';
 import { alertedPty, createOwnerPtyStream, replayExtras, toolKeyResult, type OwnerPtyStream } from '../owner-pty';
 import { issueHostToken, type ProgramResume } from '../program-resume';
@@ -51,6 +52,8 @@ export interface SidecarPtyManager {
   resize(id: string, cols: number, rows: number, repaint?: boolean): void;
   /** Whether the current PTY generation still has a live process. */
   hasPty(id: string): boolean;
+  /** The shell the current PTY generation started, while it lives. */
+  shellOf(id: string): string | undefined;
 }
 
 export interface SidecarSurfaceBridgeOptions {
@@ -91,9 +94,10 @@ export interface SidecarSurfaceBridge {
   /** A `pty:spawn` command: the id now names a new PTY generation, whose
    *  shell signs its boundaries with `shellNonce`. */
   onPtySpawn(id: unknown, shellNonce: string): void;
-  /** A launch id for the Tool run a window is about to type into `id`
-   *  (`ToolRunKeys.mint`); null when `id` names no live PTY. */
-  mintToolLaunch(id: string): string | null;
+  /** A launch id for the Tool run a window is about to type into `id` to run
+   *  `command` (`ToolRunKeys.mint`), with the shell its PTY started; null when
+   *  `id` names no live PTY. */
+  mintToolLaunch(id: string, command: string): MintedLaunch | null;
   /** `dor __tool-key` from Session `id` (`toolKeyResult`). */
   redeemToolLaunch(id: string | undefined, params: unknown): DorControlResult<{ key: string }>;
   /**
@@ -413,7 +417,10 @@ export function createSidecarSurfaceBridge(
     getSaveEndpoint: id => streams.get(id)?.parsed.toolKeys.saveEndpoint ?? null,
 
     // Only for a live PTY: a late mint must not open a stream for none.
-    mintToolLaunch: id => (options.mgr.hasPty(id) ? ownerStream(id).parsed.toolKeys.mint() : null),
+    mintToolLaunch: (id, command) => {
+      const shell = options.mgr.shellOf(id);
+      return shell === undefined ? null : { launch: ownerStream(id).parsed.toolKeys.mint(command), shell };
+    },
     redeemToolLaunch: (id, params) => toolKeyResult(id === undefined ? undefined : streams.get(id)?.parsed, params),
 
     onPtySpawn(id, shellNonce) {

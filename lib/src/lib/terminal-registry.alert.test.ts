@@ -1,4 +1,3 @@
-import type { ShellCommandKind } from 'dor/commands/shell-quote';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@xterm/xterm', () => import('./xterm-test-mock'));
@@ -50,7 +49,8 @@ import {
   setPendingShellOpts,
   subscribeToActivity,
   toggleSessionTodo,
-  typeLaunchedCommand,
+  launchAtPrompt,
+  LAUNCH_PROMPT_TIMEOUT_MS,
   writeUserInput,
 } from './terminal-registry';
 import { createAlertEpisode } from './alert-episode';
@@ -497,57 +497,62 @@ describe('terminal-registry alert behavior', () => {
     expect(parseToolLaunchLine(received[0].slice(0, -1))?.command).toBe('pnpm storybook');
   });
 
-  it('keys a launch only at a prompt the host sees, in the family of the shell the Session started, and types nothing the user has taken back since its mint', async () => {
+  it('keys a launch at its launch prompt, in the family of the shell its host started, and types nothing the user has taken back', async () => {
     const id = 'keyed-launch';
     const received: string[] = [];
     fakePlatform.setInputHandler(id, (data) => received.push(data));
-    const entry = createSession(id);
+    createSession(id);
+    const mintOf = fakePlatform.mintToolLaunch.bind(fakePlatform);
     const mint = vi.spyOn(fakePlatform, 'mintToolLaunch');
-    const typed = async (shell: string | undefined, kind: ShellCommandKind) => {
-      Object.assign(entry, { shell, shellKind: kind });
+    const launch = async (options?: Parameters<typeof launchAtPrompt>[2]) => {
       received.length = 0;
-      expect(await typeLaunchedCommand(id, 'view "a (1).md"', true)).toBe(true);
-      return received[0];
+      const launched = launchAtPrompt(id, 'pnpm storybook', options);
+      await vi.advanceTimersByTimeAsync(LAUNCH_PROMPT_TIMEOUT_MS);
+      return launched;
     };
     // No prompt the host sees: a key would be typed where nothing retires it.
-    expect(await typed('/bin/bash', 'posix')).toBe('view "a (1).md"\r');
-    expect(mint).not.toHaveBeenCalled();
-    // cmd's learned prompt; its next mint retires the key.
-    fakePlatform.sendOutput(id, 'C:\\repo>');
-    expect(await typed('cmd.exe', 'cmd')).toMatch(/^set "DOR_TOOL_KEY=" & \(for \/f .* & view "a \(1\)\.md" & set "DOR_TOOL_KEY="\r$/);
+    expect(await launch()).toBe(false);
+    expect([received, mint.mock.calls]).toEqual([[], []]);
     applyTerminalSemanticEvents(id, [{ type: 'promptStart' }]);
-    // Integration reports, yet a named cmd keeps cmd's line, a Windows Session
-    // naming none runs the host's cmd, and pwsh gets its own.
-    expect(await typed('C:\\Windows\\System32\\cmd.exe', 'cmd')).toMatch(/^set "DOR_TOOL_KEY="/);
-    expect(await typed(undefined, 'cmd')).toMatch(/^set "DOR_TOOL_KEY="/);
-    expect(await typed('pwsh.exe', 'powershell')).toMatch(/^\$env:DOR_TOOL_KEY = /);
-    // Elsewhere a Session naming no shell runs a login shell the window cannot see: bare.
-    mint.mockClear();
-    expect(await typed(undefined, 'posix')).toBe('view "a (1).md"\r');
-    expect(mint).not.toHaveBeenCalled();
-    Object.assign(entry, { shell: '/bin/zsh', shellKind: 'posix' });
-
-    received.length = 0;
+    // The Session names no shell: the line is the one its host reports starting.
+    for (const [shell, line] of [['/bin/bash', /^export DOR_TOOL_KEY=/], ['C:\\Program Files\\PowerShell\\7\\pwsh.exe', /^\$env:DOR_TOOL_KEY = /]] as const) {
+      mint.mockImplementationOnce(async (...args) => ({ ...(await mintOf(...args))!, shell }));
+      expect(await launch()).toBe(true);
+      expect(received).toEqual([expect.stringMatching(line)]);
+    }
     // The user types while the mint is in flight: neither line nor bare command goes in.
-    mint.mockImplementationOnce(async () => {
+    mint.mockImplementationOnce(async (...args) => {
       writeUserInput(id, 'l');
-      return '0123456789abcdef0123456789abcdef';
+      return mintOf(...args);
     });
-    expect(await typeLaunchedCommand(id, 'pnpm storybook', true)).toBe(false);
+    expect(await launch()).toBe(false);
+    expect(received).toEqual(['l']);
     const aborted = new AbortController();
-    mint.mockImplementationOnce(async () => {
+    mint.mockImplementationOnce(async (...args) => {
       aborted.abort();
-      return '0123456789abcdef0123456789abcdef';
+      return mintOf(...args);
     });
-    expect(await typeLaunchedCommand(id, 'pnpm storybook', true, { signal: aborted.signal })).toBe(false);
+    expect(await launch({ signal: aborted.signal })).toBe(false);
     // A mint the PTY's owner refuses ends the launch: no bare command falls
     // through, and nothing reads as running.
-    applyTerminalSemanticEvents(id, [{ type: 'promptStart' }]);
     mint.mockResolvedValueOnce(null);
-    expect(await typeLaunchedCommand(id, 'pnpm storybook', true, { seed: true })).toBe(false);
+    expect(await launch({ seed: true })).toBe(false);
     expect(getTerminalPaneState(id).currentCommand).toBeNull();
-    expect(received).toEqual(['l']);
+    expect(received).toEqual([]);
     mint.mockRestore();
+  });
+
+  it('types a fresh launch for the generation it first saw, never a dead or replaced one', async () => {
+    const id = 'launch-generation';
+    const received: string[] = [];
+    fakePlatform.setInputHandler(id, (data) => received.push(data));
+    createSession(id);
+    const launched = launchAtPrompt(id, 'pnpm storybook');
+    // The spawn failed: its exit's synthesised finish is no prompt to type at.
+    fakePlatform.killPty(id);
+    applyTerminalSemanticEvents(id, [{ type: 'promptStart' }]);
+    await vi.advanceTimersByTimeAsync(LAUNCH_PROMPT_TIMEOUT_MS);
+    expect([await launched, received]).toEqual([false, []]);
   });
 
   it('restores a Tool into cmd at its learned prompt, under cmd\'s keyed line', async () => {
@@ -591,6 +596,13 @@ describe('terminal-registry alert behavior', () => {
     expect(getTerminalPaneState(id).currentCommand?.source).toBe('user_input');
     expect(countRunningSessions()).toBe(1);
   });
+  it('keeps a new pane\'s requested directory until its shell reports one', () => {
+    const id = 'launch-requested-cwd';
+    setPendingShellOpts(id, { cwd: '/repo/docs' });
+    getOrCreateTerminal(id);
+    expect(getTerminalPaneState(id).cwd?.path).toBe('/repo/docs');
+  });
+
   it('keeps reported CWD when seeding the actual launch and lets authentic boundaries win', async () => {
     const id = 'launch-current-cwd';
     fakePlatform.setInputHandler(id, () => {});
@@ -1157,7 +1169,7 @@ describe('pending shell opts → spawnPty', () => {
   });
 });
 
-describe('typeCommandWhenPromptReady — dor ensure requires OSC 633', () => {
+describe('launchAtPrompt — dor ensure requires OSC 633', () => {
   beforeEach(installRegistryTestGlobals);
   afterEach(uninstallRegistryTestGlobals);
 
@@ -1198,13 +1210,13 @@ describe('typeCommandWhenPromptReady — dor ensure requires OSC 633', () => {
     expect(typed.filter((data) => data === 'pnpm dev\r')).toHaveLength(1);
   });
 
-  it('split (no requireIntegration) still types best-effort without OSC', () => {
+  it('split (no requireIntegration) still types best-effort without OSC', async () => {
     const id = 'split-no-osc';
     setPendingShellOpts(id, { command: 'pnpm dev' });
     getOrCreateTerminal(id);
     const typed = captureTypedInput(id);
 
-    vi.advanceTimersByTime(15_100); // split's best-effort timeout
+    await vi.advanceTimersByTimeAsync(15_100); // split's best-effort timeout
 
     expect(typed).toContain('pnpm dev\r');
   });

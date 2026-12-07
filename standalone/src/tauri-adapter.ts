@@ -35,7 +35,7 @@ import type {
   WritePtyOptions,
 } from "dormouse-lib/lib/platform/types";
 import { managedVoicePortForBuild } from "./managed-voice-port";
-import { launchOf, TOOL_SAVE_UNANSWERED, type ToolLaunchRequest } from "dormouse-lib/lib/platform/tool-types";
+import { launchOf, TOOL_SAVE_UNANSWERED, type MintedLaunch, type ToolLaunchRequest } from "dormouse-lib/lib/platform/tool-types";
 import {
   answerAskCommand,
   createBurrowLinkClient,
@@ -441,8 +441,8 @@ export class TauriAdapter implements PlatformAdapter {
     }
   }
 
-  async mintToolLaunch(id: string): Promise<string | null> {
-    return launchOf(await rawInvoke("tool_control", { request: { op: "launch", id } satisfies ToolLaunchRequest }).catch(() => null));
+  async mintToolLaunch(id: string, command: string): Promise<MintedLaunch | null> {
+    return launchOf(await rawInvoke("tool_control", { request: { op: "launch", id, command } satisfies ToolLaunchRequest }).catch(() => null));
   }
 
   async saveTool(request: ToolSaveRequest): Promise<ToolSaveResult> {

@@ -31,4 +31,10 @@ function windowsCommandShell(env) {
   return comspec && /^[A-Za-z]:[\\/]/.test(comspec) ? comspec : windowsSystemPath(env, 'System32', 'cmd.exe');
 }
 
-module.exports = { windowsSystemPath, windowsPowerShellPath, windowsCommandShell };
+/** The shell a spawn naming none starts. */
+function resolveDefaultShell(platform = process.platform, env = process.env) {
+  if (platform === 'win32') return windowsCommandShell(env);
+  return env.SHELL || '/bin/sh';
+}
+
+module.exports = { windowsSystemPath, windowsPowerShellPath, windowsCommandShell, resolveDefaultShell };

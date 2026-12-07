@@ -3,7 +3,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { execFile, spawn } = require('node:child_process');
 const { createPortScanner } = require('./port-scanner');
-const { windowsCommandShell, windowsPowerShellPath, windowsSystemPath } = require('./windows-system');
+const { resolveDefaultShell, windowsPowerShellPath, windowsSystemPath } = require('./windows-system');
 
 function safeResolve(resolver) {
   try {
@@ -12,11 +12,6 @@ function safeResolve(resolver) {
   } catch {
     return undefined;
   }
-}
-
-function resolveDefaultShell(platform = process.platform, env = process.env) {
-  if (platform === 'win32') return windowsCommandShell(env);
-  return env.SHELL || '/bin/sh';
 }
 
 /**
@@ -50,6 +45,9 @@ const ITERM2_COMPAT_VERSION = '3.6.6';
 // Windows is launched with. Anything else (e.g. `-c <cmd>` or a script file)
 // means the caller wants a specific invocation we must not clobber.
 const BASH_INJECTABLE_ARGS = new Set(['-i', '-l', '--login']);
+
+/** fish's prompt handler that unsets a Tool's launch key (`applyShellIntegration`). */
+const FISH_KEY_HANDLER = 'function __dormouse_tool_key --on-event fish_prompt; set -eg DOR_TOOL_KEY; end';
 
 function bashArgsAreInjectable(shellArgs) {
   return (shellArgs || []).every((arg) => BASH_INJECTABLE_ARGS.has(arg));
@@ -417,10 +415,9 @@ function applyShellIntegration(shell, env, shellArgs, integrationDir, runtime = 
   }
 
   // fish brings its own OSC 133 integration; ours only unsets a Tool's key at
-  // each prompt, as the other integrations do, after the user's config.
-  if (stem === 'fish' && bashArgsAreInjectable(shellArgs)) {
-    return { env, shellArgs: [...shellArgs, '--init-command', 'function __dormouse_tool_key --on-event fish_prompt; set -eg DOR_TOOL_KEY; end'] };
-  }
+  // each prompt, as the other integrations do, after the user's config. Ahead
+  // of any script argument, which would take what follows as its own.
+  if (stem === 'fish') return { env, shellArgs: ['--init-command', FISH_KEY_HANDLER, ...shellArgs] };
 
   if (stem === 'pwsh' || stem === 'powershell') {
     const script = platformPath.join(integrationDir, 'pwsh', 'shellIntegration.ps1');
@@ -455,7 +452,7 @@ function applyShellIntegration(shell, env, shellArgs, integrationDir, runtime = 
         'u=$(whoami 2>/dev/null);',
         'login=$(grep "^$u:" /etc/passwd 2>/dev/null | cut -d: -f7);',
         'if command -v bash >/dev/null 2>&1; then',
-        `case "$login" in *zsh|*fish) exec "$login" -l;; *) ${signBash}exec bash --init-file ${quotedMount} -i;; esac; fi;`,
+        `case "$login" in *zsh) exec "$login" -l;; *fish) exec "$login" -l --init-command '${FISH_KEY_HANDLER}';; *) ${signBash}exec bash --init-file ${quotedMount} -i;; esac; fi;`,
         'exec "${login:-/bin/sh}" -l',
       ].join(' ');
       return { env, shellArgs: [...shellArgs, '-e', 'sh', '-c', detector] };
@@ -2040,6 +2037,11 @@ module.exports.create = function create(send, ptyModule, { platform = process.pl
     return ptys.has(id);
   }
 
+  /** The shell the current generation started, while it lives. */
+  function shellOf(id) {
+    return ptys.has(id) ? sessions.get(id)?.shell : undefined;
+  }
+
   // Output flow control (docs/specs/transport.md -> "Output flow control"):
   // the host pauses a PTY whose renderer has fallen behind, so the kernel
   // buffer fills and the program's own writes block. Keyed by the PTY object,
@@ -2379,7 +2381,7 @@ module.exports.create = function create(send, ptyModule, { platform = process.pl
     send('shells', { shells: await detectAvailableShells(), requestId });
   }
 
-  return { spawn, setParentWindow, write, sendInput, cancelSendInput, resize, pause, resume, hasPty, kill, killAll, list, context,
+  return { spawn, setParentWindow, write, sendInput, cancelSendInput, resize, pause, resume, hasPty, shellOf, kill, killAll, list, context,
     getAuxParentId: (id) => auxTerminals.get(id)?.parentId,
     getCwds, getOpenPortsMany, openPortsFor, interrupt, gracefulKill, getShells,
     liveIds, receivedChars, outputSince, mark };

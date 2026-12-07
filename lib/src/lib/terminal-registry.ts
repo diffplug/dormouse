@@ -52,9 +52,12 @@ export {
   flushTerminal,
   setPendingShellOpts,
   setTerminalFontSize,
-  typeLaunchedCommand,
+  launchAtPrompt,
+  LAUNCH_PROMPT_TIMEOUT_MS,
   unmountElement,
+  waitForTerminalState,
 } from './terminal-lifecycle';
+export type { WaitOutcome } from './terminal-lifecycle';
 export { markSessionTouched } from './terminal-store';
 
 export { setDefaultShellOpts, getDefaultShellOpts } from './shell-defaults';

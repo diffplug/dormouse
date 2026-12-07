@@ -1,4 +1,4 @@
-import type { ShellCommandKind } from 'dor/commands/shell-quote';
+import { shellCommandKind } from 'dor/commands/shell-quote';
 import { commandProgramName } from './terminal-state';
 
 /**
@@ -23,15 +23,14 @@ const KEY_LINES = {
 export type KeyedShell = keyof typeof KEY_LINES;
 
 /**
- * The syntax of a Session's keyed launch line, from the family of the shell
- * the host started (`shellCommandKind`; a Windows Session naming none runs the
- * host's cmd), whatever integration reports. Null where the family is unknown:
- * elsewhere a Session naming no shell runs the host's login shell, which the
- * window cannot see, so its launch is typed bare.
+ * The syntax of a keyed launch line in `shell`, the shell the Session's PTY
+ * started, as its owner reports it with each mint (`MintedLaunch.shell`),
+ * whatever integration reports. Null where it reports none.
  */
-export function keyedShell(kind: ShellCommandKind, shell: string | undefined): KeyedShell | null {
-  if (kind !== 'posix') return kind;
+export function keyedShell(shell: string | undefined): KeyedShell | null {
   if (!shell) return null;
+  const kind = shellCommandKind(shell, '');
+  if (kind !== 'posix') return kind;
   return commandProgramName(shell).toLowerCase() === 'fish' ? 'fish' : 'posix';
 }
 
@@ -41,23 +40,11 @@ export function toolLaunchLine(shell: KeyedShell, launch: string, command: strin
   return `${before}${launch}${after}${command}${end}`;
 }
 
-/** The bare command of each launch this window typed, the latest few, so a
- *  report naming a launch but not its whole command (bash with history off
- *  reports the key's statement alone; a report cut short) reads as it. */
-const typedLaunches = new Map<string, string>();
-
-/** Records that the window typed `launch` to run `command`. */
-export function rememberToolLaunch(launch: string, command: string): void {
-  typedLaunches.set(launch, command);
-  if (typedLaunches.size > 16) typedLaunches.delete(typedLaunches.keys().next().value!);
-}
-
-/** A launch line's id and bare command, the text before it kept; null for
- *  text with no launch line. The command is what follows the key's
- *  statement, nothing where the text ends inside it, or the whole command
- *  the window typed for that launch where the text holds no more than it
- *  (a report cut short, or bash's key statement alone). */
-export function parseToolLaunchLine(text: string): { launch: string; command: string } | null {
+/** A launch line's id, the text before its key's statement, and its bare
+ *  command, read literally: what follows the statement, nothing where the
+ *  text ends inside it. The text before is kept on `command`. Null for text
+ *  with no launch line. */
+export function parseToolLaunchLine(text: string): { launch: string; head: string; command: string } | null {
   // Every title and command line passes here; nearly none is a launch line.
   if (!text.includes('dor __tool-key ')) return null;
   for (const [before, after, end] of Object.values(KEY_LINES)) {
@@ -67,11 +54,32 @@ export function parseToolLaunchLine(text: string): { launch: string; command: st
     if (!/^[0-9a-f]{32}$/.test(launch)) continue;
     const rest = text.slice(at + before.length + launch.length);
     const tail = rest.startsWith(after) ? rest.slice(after.length) : '';
-    const read = end && tail.endsWith(end) ? tail.slice(0, -end.length) : tail;
-    const typed = typedLaunches.get(launch);
-    return { launch, command: text.slice(0, at) + (typed !== undefined && read.length <= typed.length ? typed : read) };
+    const head = text.slice(0, at);
+    return { launch, head, command: head + (end && tail.endsWith(end) ? tail.slice(0, -end.length) : tail) };
   }
   return null;
+}
+
+/** Whether a title shows a key's statement shortened past its launch id, as
+ *  fish's default title does. */
+export function isToolLaunchSetup(title: string): boolean {
+  return Object.values(KEY_LINES).some(([before]) => title.includes(before.slice(0, before.indexOf('DOR_TOOL_KEY') + 12)));
+}
+
+/** `text` without whitespace or controls, as an echo is compared. */
+export const squeezed = (text: string): string => text.replace(/[\s\p{Cc}]+/gu, '');
+
+/** Whether `seen`, squeezed, can still be the start of the echo of `command`
+ *  typed bare or as a launch line, in any shell under any id. */
+export function mayEchoLaunch(seen: string, command: string): boolean {
+  const bare = squeezed(command);
+  return bare.startsWith(seen) || Object.values(KEY_LINES).some(([before, after, end]) => {
+    const head = squeezed(before);
+    if (seen.length <= head.length) return head.startsWith(seen);
+    const rest = seen.slice(head.length);
+    return seen.startsWith(head) && /^[0-9a-f]{0,32}$/.test(rest.slice(0, 32))
+      && (rest.length <= 32 || squeezed(after + command + end).startsWith(rest.slice(32)));
+  });
 }
 
 /** A reported command line or title as the user knows it: without a launch

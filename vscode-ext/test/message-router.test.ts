@@ -255,7 +255,7 @@ function answered(webview: ReturnType<typeof fakeWebview>, requestId: string) {
 /** A launch `webview` mints for its PTY `id`, its run started, and its key
  *  redeemed as `dor __tool-key` does. */
 async function liveKey(webview: ReturnType<typeof fakeWebview>, id: string): Promise<string> {
-  webview.send({ type: 'tool:control', request: { op: 'launch', id }, requestId: `mint-${id}` });
+  webview.send({ type: 'tool:control', request: { op: 'launch', id, command: 'tool' }, requestId: `mint-${id}` });
   const { launch } = await answered(webview, `mint-${id}`) as { launch: string };
   ptys.callbacks!.onData(id, '\x1b]633;C\x07');
   ptys.dorControl!({ requestId: `redeem-${id}`, method: 'tool.redeem', surfaceId: id, params: { launch } });
@@ -326,7 +326,7 @@ it('mints a launch only for a live PTY, and opens no stream for a late message',
     const key = await liveKey(owner, 'tool-late');
     ptys.callbacks!.onExit('tool-late', 0);
     ptys.buffered.set('tool-late', { alive: false });
-    owner.send({ type: 'tool:control', request: { op: 'launch', id: 'tool-late' }, requestId: 'exited' });
+    owner.send({ type: 'tool:control', request: { op: 'launch', id: 'tool-late', command: 'tool' }, requestId: 'exited' });
     expect(await answered(owner, 'exited')).toEqual({ launch: null });
     ptys.callbacks!.onToolMessage('tool-late', body(stateSequence({ dirty: true }, key)));
     expect(owner.posted.flatMap(message => message.type === 'terminal:toolEvents' ? message.events : [])

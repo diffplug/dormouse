@@ -292,14 +292,16 @@ export function recordTerminalOutput(id: string, output: string): void {
   const shape = derivePromptShape(promptLine);
   if (shape) promptShapes.set(id, shape);
 
-  // The idle transition only applies while a keystroke-submitted command is
-  // running; OSC-tracked shells drive their own boundaries.
-  const state = paneStates.get(id);
-  if (state?.currentCommand?.source === 'user_input') {
-    // Flagged as the heuristic's own synthesis so it doesn't mark the pane
-    // OSC-driven (which would then silence the very path emitting this).
-    applyTerminalSemanticEvents(id, [{ type: 'promptStart' }, { type: 'promptEnd' }], { keystrokeHeuristic: true });
-  }
+  // cmd's default prompt is its directory: `C:\repo>`.
+  const drive = registry.get(id)?.shellKind === 'cmd' ? /^([A-Za-z]:\\[^>]*)>\s*$/.exec(promptLine)?.[1] : undefined;
+  const cwd = drive ? cwdFromManualPath(drive) : null;
+  // The prompt finishes a keystroke-submitted command; OSC-tracked shells
+  // drive their own boundaries. Flagged as the heuristic's own synthesis so
+  // it doesn't mark the pane OSC-driven (which would then silence the very
+  // path emitting this).
+  const finish: TerminalSemanticEvent[] = paneStates.get(id)?.currentCommand?.source === 'user_input'
+    ? [{ type: 'commandFinish' }, { type: 'promptStart' }, { type: 'promptEnd' }] : [];
+  applyTerminalSemanticEvents(id, cwd ? [{ type: 'cwd', cwd }, ...finish] : finish, { keystrokeHeuristic: true });
 }
 
 // Pre-seed the prompt shape from restored scrollback. On reconnect to a live

@@ -11,6 +11,10 @@ import { openPortRequestTimeoutMs, TERMINAL_CONTEXT_CHILD_TIMEOUT_MS } from '../
 import { sliceSince } from '../../lib/src/host/replay-buffer';
 import { createPtyFlowControl } from '../../lib/src/host/pty-flow-host';
 
+const { resolveDefaultShell } = require('../../standalone/sidecar/windows-system.js') as {
+  resolveDefaultShell(): string;
+};
+
 export interface PtyCallbacks {
   onData(id: string, data: string): void;
   /** One OSC 367 body pty-core took out of `id`'s output, in order with `onData`. */
@@ -45,8 +49,7 @@ interface PtyBufferEntry {
   receivedChars: number;
   alive: boolean;
   exitCode?: number;
-  /** Requested shell executable. An absent value means the shared PTY host's
-   *  platform default, whose parser family is deterministic. */
+  /** The shell executable this PTY started. */
   shell?: string;
 }
 
@@ -132,9 +135,9 @@ export function liveIds(): string[] {
  * is spawned under the id, so a late stream subscription can close the
  * resolve-to-subscribe race in the Burrow.
  */
-export function getPtyStatus(id: string): { alive: boolean; exitCode?: number } | undefined {
+export function getPtyStatus(id: string): { alive: boolean; exitCode?: number; shell?: string } | undefined {
   const entry = ptyBuffers.get(id);
-  return entry ? { alive: entry.alive, exitCode: entry.exitCode } : undefined;
+  return entry ? { alive: entry.alive, exitCode: entry.exitCode, shell: entry.shell } : undefined;
 }
 
 /**
@@ -420,7 +423,8 @@ export function spawn(id: string, options?: PtySpawnOptions): void {
   // What the id owed was the replaced generation's, which stays live if the
   // spawn fails.
   outputFlow.reset([id]);
-  ptyBuffers.set(id, createBufferEntry(true, undefined, options?.shell));
+  // The fork inherits this process's environment, so its default shell too.
+  ptyBuffers.set(id, createBufferEntry(true, undefined, options?.shell ?? resolveDefaultShell()));
   const dorEnv = getDorRuntimeEnv(extensionPath_);
   sendToChild({
     type: 'spawn',

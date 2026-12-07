@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { dehydrateSequence, openSequence, serveSequence, stateSequence, validToolKey } from '@dor-tools/api/osc';
-import type { TerminalProtocolEvent } from './terminal-protocol';
+import { TerminalProtocolParser, type TerminalProtocolEvent } from './terminal-protocol';
+import { toolLaunchLine } from './tool-launch-line';
 import type { ToolEvent } from './tool-events';
 import { toolMessageBody as body } from './tool-message-test-utils';
 import { ToolRunKeys } from './tool-run-keys';
@@ -20,7 +21,7 @@ function keys() {
 
 /** A run launched, started, and redeemed in the usual order: its key. */
 function launched(runKeys: ToolRunKeys): string {
-  const launch = runKeys.mint();
+  const launch = runKeys.mint('tool');
   runKeys.fold([start]);
   return runKeys.redeem(launch)!;
 }
@@ -28,8 +29,8 @@ function launched(runKeys: ToolRunKeys): string {
 describe('ToolRunKeys', () => {
   it('mints a one-time launch id for a fresh 128-bit key, spending any earlier one', () => {
     const { runKeys } = keys();
-    const earlier = runKeys.mint();
-    const launch = runKeys.mint();
+    const earlier = runKeys.mint('tool');
+    const launch = runKeys.mint('tool');
     expect(launch).toMatch(/^[0-9a-f]{32}$/);
     expect(launch).not.toBe(earlier);
     expect(runKeys.redeem(earlier)).toBeNull();
@@ -75,11 +76,11 @@ describe('ToolRunKeys', () => {
 
   it('retires the key at the next mint, where a shell reports no boundaries (cmd)', () => {
     const { runKeys, events, serve, kinds } = keys();
-    const key = runKeys.redeem(runKeys.mint())!;
+    const key = runKeys.redeem(runKeys.mint('tool'))!;
     serve(key);
     expect(kinds()).toEqual(['toolRunStart', 'toolAnnounce']);
     events.length = 0;
-    runKeys.mint();
+    runKeys.mint('tool');
     serve(key);
     expect(events).toEqual([]);
     expect(runKeys.saveEndpoint).toBeNull();
@@ -96,7 +97,7 @@ describe('ToolRunKeys', () => {
 
   it('keeps a key redeemed ahead of its run\'s start through that start alone', () => {
     const { runKeys, events, serve, kinds } = keys();
-    const key = runKeys.redeem(runKeys.mint())!;
+    const key = runKeys.redeem(runKeys.mint('tool'))!;
     runKeys.fold([start]);
     serve(key);
     expect(kinds()).toEqual(['toolRunStart', 'toolAnnounce']);
@@ -120,12 +121,12 @@ describe('ToolRunKeys', () => {
   it('spends a launch whose line was abandoned at its prompt, so it never keys a later run', () => {
     const { runKeys, events, serve } = keys();
     runKeys.fold([promptStart, promptEnd]);
-    const abandoned = runKeys.mint();
+    const abandoned = runKeys.mint('tool');
     // Ctrl+C at the prompt draws the next one; the user's own command runs.
     runKeys.fold([promptStart, promptEnd, start]);
     expect(runKeys.redeem(abandoned)).toBeNull();
     // Redeemed before it was abandoned, its key dies with the line.
-    const redeemed = runKeys.redeem((runKeys.fold([finish, promptStart, promptEnd]), runKeys.mint()))!;
+    const redeemed = runKeys.redeem((runKeys.fold([finish, promptStart, promptEnd]), runKeys.mint('tool')))!;
     runKeys.fold([promptStart, promptEnd, start]);
     events.length = 0;
     serve(redeemed);
@@ -135,11 +136,11 @@ describe('ToolRunKeys', () => {
   it('keeps a launch minted between a finish and its prompt, and one redeemed ahead of its prompt\'s end', () => {
     const { runKeys, events, serve, kinds } = keys();
     runKeys.fold([start, finish]);
-    const early = runKeys.mint();
+    const early = runKeys.mint('tool');
     runKeys.fold([promptStart, promptEnd, start]);
     serve(runKeys.redeem(early)!);
     runKeys.fold([finish, promptStart]);
-    const key = runKeys.redeem(runKeys.mint())!;
+    const key = runKeys.redeem(runKeys.mint('tool'))!;
     runKeys.fold([promptEnd, start]);
     events.length = 0;
     serve(key);
@@ -153,7 +154,7 @@ describe('ToolRunKeys', () => {
     serve(old);
     runKeys.fold([finish, promptStart, promptEnd]);
     events.length = 0;
-    const key = runKeys.redeem(runKeys.mint())!;
+    const key = runKeys.redeem(runKeys.mint('tool'))!;
     serve(key);
     runKeys.message(body(stateSequence({ dirty: true }, key)));
     runKeys.fold([start, finish, promptStart]);
@@ -165,10 +166,23 @@ describe('ToolRunKeys', () => {
   it('spends a launch its run never redeemed once that run is over', () => {
     for (const end of [[finish], [start]]) {
       const { runKeys } = keys();
-      const launch = runKeys.mint();
+      const launch = runKeys.mint('tool');
       runKeys.fold([start]);
       runKeys.fold(end);
       expect(runKeys.redeem(launch)).toBeNull();
     }
+  });
+
+  it('reads a command line naming the pending launch as its command, and a recalled or edited one as typed', () => {
+    const { runKeys } = keys();
+    const commandLine = (text: string) => runKeys.fold(new TerminalProtocolParser().process(`\x1b]633;E;${text.replace(/;/g, '\\x3b')}\x07`).events)
+      .map((event) => event.kind === 'toolLaunchLine' || event.kind === 'semantic' ? event.event : null);
+    const launch = runKeys.mint('pnpm dev');
+    // bash with history off reports the key's statement alone.
+    expect(commandLine(`export DOR_TOOL_KEY="$(dor __tool-key ${launch})"`)).toEqual([{ type: 'commandLine', commandLine: 'pnpm dev' }]);
+    runKeys.fold([start, finish]);
+    // Its run over, the same line recalled and edited reads as it now stands.
+    expect(commandLine(toolLaunchLine('posix', launch, 'pwd'))).toEqual([{ type: 'commandLine', commandLine: 'pwd' }]);
+    expect(commandLine(`export DOR_TOOL_KEY="$(dor __tool-key ${launch})"`)).toEqual([null]);
   });
 });

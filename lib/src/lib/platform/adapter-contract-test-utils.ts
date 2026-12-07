@@ -186,7 +186,7 @@ const FAILURES = {
   gitInfo: { call: (a) => a.gitInfo!(['/repo']), expect: { rejected: 'error' } },
   saveTool: { call: (a) => a.saveTool!({ id: 'p', port: 5173, path: '/save' }), expect: { value: { saved: false, error: expect.any(String) } } },
   // A failed mint types nothing (`typeLaunchedCommand`).
-  mintToolLaunch: { call: (a) => a.mintToolLaunch!('p'), expect: { value: null } },
+  mintToolLaunch: { call: (a) => a.mintToolLaunch!('p', 'tool'), expect: { value: null } },
   writeClipboardText: { call: (a) => a.writeClipboardText!('copied'), expect: { rejected: 'error' } },
   readClipboardText: { call: (a) => a.readClipboardText!(), expect: { value: null } },
   readClipboardFilePaths: { call: (a) => a.readClipboardFilePaths(), expect: { value: null } },

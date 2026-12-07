@@ -253,7 +253,8 @@ function handleLine(line) {
         respondAsync('tool:result', data.requestId, async () => {
           if (data.request?.op !== 'launch') return { result: await toolHost.handle(data.request) };
           // A launch id is the PTY owner's to mint, beside its run's key.
-          return { result: { launch: typeof data.request.id === 'string' ? host.mintToolLaunch(data.request.id) : null } };
+          const { id, command } = data.request;
+          return { result: (typeof id === 'string' && typeof command === 'string' && host.mintToolLaunch(id, command)) || { launch: null } };
         });
         break;
       case 'tool:save':

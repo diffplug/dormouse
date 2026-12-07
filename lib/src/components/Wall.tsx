@@ -676,7 +676,7 @@ export function Wall({
     // DOM (and any iframe document still running inside it) with it.
     lath.store.forgetLeaf(id);
     // Dispose the session/registry entry — this stops the PTY and makes a
-    // still-armed typeCommandWhenPromptReady exit via its registry-entry
+    // still-waiting launchAtPrompt give up at its registry-entry
     // check, so a late OSC signal can't type the command into a dead surface.
     disposeSession(id);
     clearLocalSurfaceActivity(id);
@@ -1499,14 +1499,15 @@ export function Wall({
     if (deferTerminal) {
       // No pending shell opts at all: the terminal must not spawn when the leaf
       // mounts, and must not inherit a cwd it will never use.
-    } else if (command) {
+    } else if (command || leafMeta) {
       const defaults = getDefaultShellOpts();
       // Spawn a real interactive shell and type the command into it once it
-      // reaches a prompt (see typeCommandWhenPromptReady in the lifecycle), rather
-      // than launching `shell -c command`. A `-c` invocation has no prompt behind
+      // reaches a prompt (`launchAtPrompt` in the lifecycle), rather than
+      // launching `shell -c command`. A `-c` invocation has no prompt behind
       // it: the command *is* the shell's whole job, so `dor ensure --restart`'s
       // Ctrl+C would interrupt the command and take the shell down with it (the
       // pty exits) instead of returning to a prompt the command can be re-run at.
+      // A Tool's leaf types its own command.
       setPendingShellOpts(newId, {
         shell: defaults?.shell,
         args: defaults?.args,
@@ -1516,7 +1517,7 @@ export function Wall({
         // excluded from the untouched shortcuts by kind, not by this flag
         // (docs/specs/dor-tool.md → The tool capability set).
         untouched: false,
-        command,
+        ...(command ? { command } : {}),
         ...(requireIntegration ? { requireIntegration: true } : {}),
       });
     } else {

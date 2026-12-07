@@ -8,6 +8,8 @@ import { announcedSaveEndpoint, type ToolSaveEndpoint } from './tool-save-endpoi
 interface Launch {
   id: string;
   key: string;
+  /** The bare command the host types after the key's statement. */
+  command: string;
   /** Minted at a prompt, or one was read since: the next prompt start means
    *  the line it was typed on was abandoned. */
   prompted: boolean;
@@ -26,6 +28,8 @@ interface Launch {
  * command finish, the next command start, a prompt, or the next mint; a newer
  * mint, or a prompt after its line was abandoned, spends a launch. The
  * boundaries come from the owner's parse, in stream order with the messages.
+ * A command line or title naming the pending launch reads as its command,
+ * however much of it the shell reported.
  */
 export class ToolRunKeys {
   /** The latest launch, pending until redeemed, then live. */
@@ -46,13 +50,13 @@ export class ToolRunKeys {
     return Object.values(this.#reports);
   }
 
-  /** A launch id for the Tool run the host is about to type, spending any
-   *  earlier one and retiring the live key, which cmd has no boundary to
-   *  retire: 128 bits, hex, so no shell reads it as an option. The key is 128
-   *  bits of base64url. */
-  mint(): string {
+  /** A launch id for the Tool run the host is about to type to run
+   *  `command`, spending any earlier one and retiring the live key, which cmd
+   *  has no boundary to retire: 128 bits, hex, so no shell reads it as an
+   *  option. The key is 128 bits of base64url. */
+  mint(command: string): string {
     const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, '0')).join('');
-    this.#launch = { id, key: randomBase64Url(16), prompted: this.#atPrompt, started: false, redeemed: false };
+    this.#launch = { id, key: randomBase64Url(16), command, prompted: this.#atPrompt, started: false, redeemed: false };
     return id;
   }
 
@@ -67,23 +71,24 @@ export class ToolRunKeys {
     return redeemed.key;
   }
 
-  /** One parse's events, folded in stream order: each start of a new run
-   *  reaches the renderer as a `toolRunStart`. */
-  fold(events: readonly TerminalProtocolEvent[]): void {
-    for (const event of events) {
-      if (event.kind !== 'semantic') continue;
-      const type = event.event.type;
+  /** One parse's events, folded in stream order, as the rest of the owner
+   *  reads them: each start of a new run reaches the renderer as a
+   *  `toolRunStart`, and a launch line naming the pending launch reads as its
+   *  command. A recalled or edited line names a spent one, and reads as typed. */
+  fold(events: readonly TerminalProtocolEvent[]): TerminalProtocolEvent[] {
+    return events.map((event) => {
       const launch = this.#launch;
+      if (event.kind === 'toolLaunchLine') {
+        return launch?.id === event.launch && !launch.started ? { ...event, event: event.read(launch.command) } : event;
+      }
+      if (event.kind !== 'semantic') return event;
+      const type = event.event.type;
       if (type === 'commandStart') {
-        // The live run's own start, which its redemption overtook; any other
-        // is a later run's, which retires a live key and spends a launch at
-        // its second start.
-        if (launch?.redeemed && !launch.started) launch.started = true;
-        else {
-          this.#startRun();
-          if (launch?.redeemed || launch?.started) this.#launch = null;
-          else if (launch) launch.started = true;
-        }
+        // A new run, unless a redemption overtook this start of its own; a
+        // launch is spent at the second start after it.
+        if (!launch?.redeemed || launch.started) this.#startRun();
+        if (launch?.started) this.#launch = null;
+        else if (launch) launch.started = true;
         this.#atPrompt = false;
       } else if (type === 'commandFinish' || type === 'promptStart' || type === 'promptEnd') {
         // A run is over at its finish or a prompt, and a line abandoned at its
@@ -92,7 +97,8 @@ export class ToolRunKeys {
         this.#atPrompt = type !== 'commandFinish';
         if (this.#atPrompt && this.#launch) this.#launch.prompted = true;
       }
-    }
+      return event;
+    });
   }
 
   /** One OSC 367 body the owner's splitter took: acted on under the live key, else dropped. */

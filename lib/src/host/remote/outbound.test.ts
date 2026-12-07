@@ -121,6 +121,7 @@ async function boot(): Promise<void> {
       write: () => {},
       resize: () => {},
       hasPty: () => false,
+      shellOf: () => undefined,
       spawn: () => {},
       setParentWindow: () => {},
       kill: () => {},

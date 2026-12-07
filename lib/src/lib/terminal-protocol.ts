@@ -19,7 +19,7 @@ import {
   type TerminalSemanticEvent,
   type TerminalTitle,
 } from './terminal-state';
-import { withoutToolLaunch } from './tool-launch-line';
+import { isToolLaunchSetup, parseToolLaunchLine } from './tool-launch-line';
 
 export type TerminalProtocolEvent =
   | { kind: 'notification'; notification: ActivityNotification }
@@ -36,7 +36,11 @@ export type TerminalProtocolEvent =
   /** RIS (`ESC c`) in ground text: left in the stream for xterm.js, surfaced
    *  because a full reset removes every program status record. */
   | { kind: 'terminalReset' }
-  | { kind: 'semantic'; event: TerminalSemanticEvent };
+  | { kind: 'semantic'; event: TerminalSemanticEvent }
+  /** A command line or title holding a Tool's launch line: `event` reads it
+   *  literally, `read` as the whole `command` of the launch it names, which
+   *  only the PTY's owner knows (`ToolRunKeys.fold`). */
+  | { kind: 'toolLaunchLine'; launch: string; event: TerminalSemanticEvent | null; read(command: string): TerminalSemanticEvent | null };
 
 /** The terminal colors an OSC 10/11/12 query can ask about. */
 export type TerminalColorTarget = 'foreground' | 'background' | 'cursor';
@@ -623,7 +627,7 @@ function semanticEventOf(
   event: TerminalProtocolEvent,
   nextTimestamp: () => number,
 ): TerminalSemanticEvent | null {
-  if (event.kind === 'semantic') return timestampSemanticEvent(event.event, nextTimestamp);
+  if (event.kind === 'semantic' || event.kind === 'toolLaunchLine') return event.event && timestampSemanticEvent(event.event, nextTimestamp);
   if (event.kind !== 'notification') return null;
   const title = terminalTitleFromNotification(event.notification, nextTimestamp());
   return title ? { type: 'title', title } : null;
@@ -715,19 +719,26 @@ function parseOsc133CommandLine(params: string): TerminalProtocolEvent[] {
  * UTF-8. The decoded value is capped separately at `COMMAND_LINE_LIMIT`, so
  * a megabyte of escapes is never decoded to be thrown away,
  * and sanitized *after* it, because decoding is what puts control characters
- * back. One that reduces to nothing is dropped rather than stored empty. A
- * Tool's launch line reports its bare command (`withoutToolLaunch`).
+ * back. One that reduces to nothing is dropped rather than stored empty.
  */
 function commandLineEvents(
   encoded: string,
   encodedWidth: number,
   decode: (value: string) => string,
 ): TerminalProtocolEvent[] {
-  const commandLine = sanitizeCommandLine(
-    withoutToolLaunch(decode(truncateText(encoded, COMMAND_LINE_LIMIT * encodedWidth))),
-    COMMAND_LINE_LIMIT,
-  );
-  return commandLine === null ? [] : [{ kind: 'semantic', event: { type: 'commandLine', commandLine } }];
+  return launchLineEvents(decode(truncateText(encoded, COMMAND_LINE_LIMIT * encodedWidth)), (text) => {
+    const commandLine = sanitizeCommandLine(text, COMMAND_LINE_LIMIT);
+    return commandLine === null ? null : { type: 'commandLine', commandLine };
+  });
+}
+
+/** `event` of a reported command line or title, a Tool's launch line read as
+ *  its bare command, else as reported. */
+function launchLineEvents(text: string, event: (text: string) => TerminalSemanticEvent | null): TerminalProtocolEvent[] {
+  const line = parseToolLaunchLine(text);
+  if (line) return [{ kind: 'toolLaunchLine', launch: line.launch, event: event(line.command), read: (command) => event(line.head + command) }];
+  const literal = event(text);
+  return literal ? [{ kind: 'semantic', event: literal }] : [];
 }
 
 /** Shared by every UTF-8 decode here; `decode` without `stream` keeps no state. */
@@ -889,18 +900,14 @@ function matchesPrefix(text: string, from: number, command: string): boolean {
 function parseOscTitle(content: string, source: TerminalTitle['source']): TerminalProtocolEvent[] {
   const prefix = source === 'osc0' ? '0;' : '2;';
   if (!content.startsWith(prefix)) return [];
-  // A title a shell hook sets from the submitted line shows a Tool's bare
-  // command; one shortened past its launch id (fish's) shows nothing.
-  const titleText = sanitizeText(withoutToolLaunch(content.slice(prefix.length)), TITLE_LIMIT);
-  if (!titleText || titleText.includes('DOR_TOOL_KEY')) return [];
+  const text = content.slice(prefix.length);
+  // One shortened past its launch id (fish's) shows nothing.
+  if (!parseToolLaunchLine(text) && isToolLaunchSetup(text)) return [];
   // updatedAt is set authoritatively in stream order by semanticEventOf.
-  return [{
-    kind: 'semantic',
-    event: {
-      type: 'title',
-      title: { title: titleText, source, updatedAt: 0 },
-    },
-  }];
+  return launchLineEvents(text, (raw) => {
+    const title = sanitizeText(raw, TITLE_LIMIT);
+    return title ? { type: 'title', title: { title, source, updatedAt: 0 } } : null;
+  });
 }
 
 function isKnownUnsupportedIterm2Osc(content: string): boolean {

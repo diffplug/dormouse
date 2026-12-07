@@ -739,8 +739,11 @@ export function attachRouter(
       case 'tool:control':
         if (msg.request?.op === 'launch') {
           // A launch id is the PTY owner's to mint, beside its run's key.
-          const { id } = msg.request;
-          const result: ToolLaunchResult = { launch: ptyManager.getPtyStatus(id)?.alive ? getOwnerPtyStream(id).toolKeys.mint() : null };
+          const { id, command } = msg.request;
+          const pty = ptyManager.getPtyStatus(id);
+          const result: ToolLaunchResult = pty?.alive && typeof command === 'string'
+            ? { launch: getOwnerPtyStream(id).toolKeys.mint(command), shell: pty.shell }
+            : { launch: null };
           post({ type: 'tool:result', requestId: msg.requestId, result } satisfies ExtensionMessage);
           break;
         }

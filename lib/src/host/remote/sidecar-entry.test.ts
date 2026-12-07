@@ -28,6 +28,8 @@ import { DEFAULT_MANAGED_VOICE_ID, MANAGED_VOICES } from '../../lib/platform/man
 import { openSequence, serveSequence, stateSequence } from '@dor-tools/api/osc';
 import { PTY_HIGH_WATERMARK_CHARS, PTY_LOW_WATERMARK_CHARS } from '../../lib/pty-flow';
 import { toolMessageBody as body } from '../../lib/tool-message-test-utils';
+import { toolLaunchLine } from '../../lib/tool-launch-line';
+import { isReportedCommandLine } from '../../lib/osc-sanitize';
 
 // A stock Hosted build: the test runner bakes no define, which reads as self-host.
 vi.mock('../relay-origin', async (importOriginal) => {
@@ -102,6 +104,7 @@ beforeEach(() => {
         id, cols, rows, ...(repaint === undefined ? {} : { repaint }),
       }),
       hasPty: (id) => livePtys.has(id),
+      shellOf: (id) => (livePtys.has(id) ? '/bin/bash' : undefined),
     },
   });
 });
@@ -631,7 +634,7 @@ describe('the webview’s half of the parse', () => {
   });
 
   it('forwards each command start as a run start, in order with the run\'s keyed messages', () => {
-    const launch = bridge.mintToolLaunch('pty-1');
+    const launch = bridge.mintToolLaunch('pty-1', 'tool')?.launch;
     bridge.onPtyEvent('data', { id: 'pty-1', data: '\x1b]633;C\x07' });
     const { result } = bridge.redeemToolLaunch('pty-1', { launch }) as { result: { key: string } };
     bridge.onPtyEvent('tool', { id: 'pty-1', body: body(stateSequence({ dirty: true }, result.key)) });
@@ -642,6 +645,23 @@ describe('the webview’s half of the parse', () => {
       [{ kind: 'toolState', state: { dirty: true } }],
       [{ kind: 'toolRunStart' }],
     ]);
+  });
+
+  it('reads a report naming the launch a window minted as its whole command, from that request alone', () => {
+    /** The command line the webview hears for one `OSC 633;E` report of `text`. */
+    const reported = (text: string) => {
+      sent.length = 0;
+      bridge.onPtyEvent('data', { id: 'pty-1', data: `\x1b]633;E;${text.replace(/[;\\]/g, (c) => `\\x${c.charCodeAt(0).toString(16)}`)}\x07` });
+      return emitted<{ events: { commandLine?: string }[] }>('terminal:semanticEvents')[0]?.events[0]?.commandLine;
+    };
+    // bash with history off reports the key's statement alone.
+    const { launch } = bridge.mintToolLaunch('pty-1', 'pnpm dev')!;
+    expect(reported(`export DOR_TOOL_KEY="$(dor __tool-key ${launch})"`)).toBe('pnpm dev');
+    // 2,049 characters, 2,042 escaped in a report: past the decoder's budget
+    // behind the key's statement.
+    const command = `view '${';'.repeat(2042)}'`;
+    const long = bridge.mintToolLaunch('pty-1', command)!.launch;
+    expect(isReportedCommandLine(reported(toolLaunchLine('posix', long, command)), command)).toBe(true);
   });
 
   it('still sends the chunk when the reply write throws', () => {
@@ -780,6 +800,7 @@ describe('the sidecar host', () => {
         pause: record('pause'),
         resume: record('resume'),
         hasPty: (id) => !gone.has(id),
+        shellOf: (id) => (gone.has(id) ? undefined : '/bin/zsh'),
       },
     });
   });
@@ -849,7 +870,7 @@ describe('the sidecar host', () => {
 
   /** A launch typed into `id`, its run started, and its key redeemed by `dor __tool-key`. */
   function liveKey(id: string): string {
-    const launch = host.mintToolLaunch(id)!;
+    const { launch } = host.mintToolLaunch(id, 'tool')!;
     host.onPtyEvent('data', { id, data: '\x1b]633;C\x07' });
     return (host.redeemToolLaunch(id, { launch }).result as { key: string }).key;
   }
@@ -860,7 +881,7 @@ describe('the sidecar host', () => {
       .flatMap((event) => event.kind === 'toolOpen' ? [event.open!.path] : []);
     const open = (path: string, key: string) => ({ id: 'pty-1', body: body(openSequence({ path }, key)) });
     // The launch is the Session's own: another Session cannot redeem it.
-    expect(host.redeemToolLaunch('pty-2', { launch: host.mintToolLaunch('pty-1') })).toMatchObject({ ok: false });
+    expect(host.redeemToolLaunch('pty-2', { launch: host.mintToolLaunch('pty-1', 'tool')?.launch })).toMatchObject({ ok: false });
     const key = liveKey('pty-1');
     host.onPtyEvent('tool', open('/forged', 'A'.repeat(22)));
     host.onPtyEvent('tool', open('/keyed', key));
@@ -896,7 +917,7 @@ describe('the sidecar host', () => {
 
   it('mints a launch only for a live PTY, and a late Tool message opens no stream', () => {
     gone.add('pty-9');
-    expect(host.mintToolLaunch('pty-9')).toBeNull();
+    expect(host.mintToolLaunch('pty-9', 'tool')).toBeNull();
     host.onPtyEvent('tool', { id: 'pty-9', body: 'serve;{"v":1,"port":1};' + 'A'.repeat(22) });
     // A stream opened by either would read the next generation's first replay.
     const replay: { id: string; data: string; toolReports?: unknown } = { id: 'pty-9', data: '' };
@@ -1148,7 +1169,7 @@ describe('the sidecar host', () => {
           mgr: {
             spawn: record('spawn'), setParentWindow: record('setParentWindow'), write: record('write'),
             resize: record('resize'), kill: record('kill'), list: record('list'), mark: record('mark'),
-            pause: record('pause'), resume: record('resume'), hasPty: () => true,
+            pause: record('pause'), resume: record('resume'), hasPty: () => true, shellOf: () => undefined,
           },
         });
       } finally {

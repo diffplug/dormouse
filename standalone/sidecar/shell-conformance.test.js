@@ -41,7 +41,7 @@ const WRITE_PROFILE = process.env.DORMOUSE_CONFORMANCE_WRITE_PROFILE === '1';
 // bundles the host modules: the owner's stream, the semantic events and
 // replies it collects, the reducer, and the command-line equality Tools use.
 const { createProcessedPtyStream, collectTerminalSemanticEvents, collectTerminalProtocolResponses,
-  createTerminalPaneState, reduceTerminalState, isReportedCommandLine, keyedShell, toolLaunchLine, shellCommandKind } = (() => {
+  createTerminalPaneState, reduceTerminalState, isReportedCommandLine, keyedShell, toolLaunchLine } = (() => {
   const esbuild = require(require.resolve('esbuild', { paths: [path.join(__dirname, '..')] }));
   const { workspaceSourceAliases } = require('../../scripts/workspace-sources.mjs');
   const built = esbuild.buildSync({
@@ -52,7 +52,6 @@ const { createProcessedPtyStream, collectTerminalSemanticEvents, collectTerminal
         "export { createTerminalPaneState, reduceTerminalState } from './terminal-state';",
         "export { isReportedCommandLine } from './osc-sanitize';",
         "export { keyedShell, toolLaunchLine } from './tool-launch-line';",
-        "export { shellCommandKind } from 'dor/commands/shell-quote';",
       ].join('\n'),
       resolveDir: path.join(__dirname, '../../lib/src/lib'),
       loader: 'ts',
@@ -910,8 +909,8 @@ const DUMP_FUNCTION = {
 shellCase('a keyed launch runs its command as typed, under the key, and leaves it behind nowhere', (row) => !row.wsl && (row.integrated || row.family === 'cmd'), async (t, row, located) => {
   if (row.integrated && located.unreported) return cannotRun(t, row, `${row.name} reports no boundaries: ${located.unreported}`);
   const pane = openPane(t, row, located);
-  // The line the host would type here (`typeLaunchedCommand`).
-  const syntax = keyedShell(shellCommandKind(located.path, process.platform), located.path);
+  // The line the host would type here (`launchAtPrompt`).
+  const syntax = keyedShell(located.path);
   let dumps = 0;
   const keyed = async (launch) => {
     const out = path.join(SCRATCH, `${row.name}-keyed-${++dumps}.json`);

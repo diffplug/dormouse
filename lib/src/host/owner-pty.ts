@@ -64,8 +64,9 @@ export interface OwnerPtyStream extends ProcessedPtyStream {
 
 /**
  * One PTY generation's parse site, feeding the alerts and the renderer from the
- * same pass: per batch, reports and command boundaries to the manager in stream
- * order (`applyTerminalEvents`), then the Tool and semantic events, then the
+ * same pass: per batch, the Tool runs' boundaries and launch lines
+ * (`ToolRunKeys.fold`), then reports and command boundaries to the manager in
+ * stream order (`applyTerminalEvents`), then the semantic events, then the
  * replies; then each chunk that paints counts as the Session working, ahead of
  * the renderer (`docs/specs/terminal-escapes.md` → "Parsing location").
  */
@@ -78,8 +79,7 @@ export function createOwnerPtyStream(id: string, options: OwnerPtyStreamOptions)
     shellNonce: options.shellNonce,
     signed: options.signed,
     onEvents(events) {
-      const semanticEvents = applyTerminalEvents(options.alerts, id, events);
-      toolKeys.fold(events);
+      const semanticEvents = applyTerminalEvents(options.alerts, id, toolKeys.fold(events));
       if (semanticEvents.length > 0) options.onSemanticEvents(semanticEvents);
       for (const response of collectTerminalProtocolResponses(events)) options.writeResponse(response);
       for (const text of collectTerminalClipboardOffers(events)) options.onClipboardOffer(text);
