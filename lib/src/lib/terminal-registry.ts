@@ -54,7 +54,6 @@ export {
   setPendingShellOpts,
   setTerminalFontSize,
   launchAtPrompt,
-  LAUNCH_PROMPT_TIMEOUT_MS,
   unmountElement,
   waitForTerminalState,
 } from './terminal-lifecycle';

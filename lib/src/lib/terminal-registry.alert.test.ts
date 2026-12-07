@@ -50,9 +50,9 @@ import {
   subscribeToActivity,
   toggleSessionTodo,
   launchAtPrompt,
-  LAUNCH_PROMPT_TIMEOUT_MS,
   writeUserInput,
 } from './terminal-registry';
+import { LAUNCH_PROMPT_TIMEOUT_MS } from './terminal-lifecycle';
 import { createAlertEpisode } from './alert-episode';
 import { parseToolLaunchLine, withoutToolLaunch } from './tool-launch-line';
 import type { AlertManager } from './alert-manager';

@@ -465,8 +465,8 @@ async function interruptToPrompt(
   // push, and never the end of a Tool's designation (docs/specs/dor-tool.md ->
   // Run end) until the host gives up on a successor.
   holdForHostInterrupt(id);
-  if (!integrated) {
-    respawnTerminal(id, { ...getDefaultShellOpts(), cwd: respawnIn! });
+  if (respawnIn !== undefined && !integrated) {
+    respawnTerminal(id, { ...getDefaultShellOpts(), cwd: respawnIn });
     return { ok: true, value: undefined };
   }
   getPlatform().writePty(id, '\x03');
@@ -1682,8 +1682,7 @@ export function useDorControl({
           const nextCommand = promptToolCommand(toolRun, id);
           // A takeover's shell is the user's: one without integration is never
           // interrupted or replaced, and the destination opens beside it.
-          const shared = source.toolSharesCallerShell === true;
-          if (nextCommand === null || (shared && !isPaneOscDriven(id))) return false;
+          if (nextCommand === null || (source.toolSharesCallerShell === true && !isPaneOscDriven(id))) return false;
           const current = toolLocation(source, history?.entries[history.index]?.cwd ?? stringParam(source.cwd) ?? cwd)!;
           if (!await released(confirmToolEditorsClose([id]))) {
             detail.respond({ ok: false, error: NAVIGATION_CANCELLED_ERROR });
@@ -1701,7 +1700,7 @@ export function useDorControl({
           // which the entry it leaves keeps.
           const dehydrates = getToolAnnounce(id)?.dehydrate === true;
           if (dehydrates) beginToolStop(id);
-          const interrupted = await interruptToPrompt(id, detail.signal, PREVIEW_INTERRUPT_GRACE_MS, shared ? undefined : runDirectory(id));
+          const interrupted = await interruptToPrompt(id, detail.signal, PREVIEW_INTERRUPT_GRACE_MS, runDirectory(id));
           if (dehydrates) {
             // The `dehydrate` and the shell's finish arrive in either order.
             if (interrupted.ok && !hasToolDehydrate(id)) await new Promise(resolve => setTimeout(resolve, STOP_SETTLE_MS));
