@@ -526,7 +526,7 @@ export function getOrCreateTerminal(id: string): TerminalEntry {
   seedTerminalManualCwd(id, shellOpts?.cwd);
   if (shellOpts?.command) {
     const keyed = shellOpts.requireIntegration === true;
-    launchCommand(id, shellOpts.command, keyed, keyed ? LAUNCH_PROMPT_TIMEOUT_MS : SPLIT_PROMPT_TIMEOUT_MS);
+    launchCommand(id, shellOpts.command, keyed, keyed ? LAUNCH_PROMPT_TIMEOUT_MS : SPLIT_PROMPT_TIMEOUT_MS, shellOpts.onWrite);
   }
   seedProcessCwdAfterSpawn(id, entry);
 
@@ -612,9 +612,9 @@ function spawnEntryPty(id: string, entry: TerminalEntry, spawn: SpawnSeed): void
  *  the shell's own prompt rather than typing into its startup, which swallows
  *  keystrokes; a keyed one waits for its launch prompt, and runs only from its
  *  write, so no prompt before it ends a Tool's run. */
-function launchCommand(id: string, command: string, keyed: boolean, timeoutMs: number): void {
+function launchCommand(id: string, command: string, keyed: boolean, timeoutMs: number, before?: () => void): void {
   if (!keyed) seedLaunchedCommand(id, command);
-  void launchAtPrompt(id, command, { keyed, seed: true, timeoutMs });
+  void launchAtPrompt(id, command, { keyed, seed: true, timeoutMs, before });
 }
 
 // A cold restore never replays a transcript — scrollback is not persisted

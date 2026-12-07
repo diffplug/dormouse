@@ -1857,8 +1857,9 @@ export function Wall({
           untouched: false,
           command,
           requireIntegration: true,
+          onWrite: () => lath.store.updateParams(id, { toolUnstarted: undefined }),
         });
-        lath.store.updateParams(id, { toolPending: undefined });
+        lath.store.updateParams(id, { toolPending: undefined, toolUnstarted: true });
         // The launch asked for this, and it was withheld so the prompt could be seen.
         if (pending.minimized) {
           // Minimizing detaches the leaf before it can mount, so the PTY that

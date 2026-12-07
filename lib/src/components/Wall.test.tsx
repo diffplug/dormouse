@@ -3467,6 +3467,8 @@ describe('Wall on the Lath engine', () => {
     expect(toolControl).toHaveBeenLastCalledWith({ op: 'lookup', name: 'viewer', cwd: '/repo', args: ['a b;$(bad).md'] });
     expect(pendingShellOpts.get(ids[0])?.command).toBe("view 'a b;$(bad).md'");
     act(() => {
+      // Its line written, as its pane's launch writes it.
+      pendingShellOpts.get(ids[0])!.onWrite!();
       terminalRegistry.seedTerminalManualCwd(ids[0], '/repo');
       reportRunning(ids[0], "view 'a b;$(bad).md'");
     });
@@ -6404,8 +6406,13 @@ describe('a $TARGET Tool launched by name, through the real Tool host', () => {
     const allow = [...container.querySelectorAll('button')].find(button => button.textContent?.includes('Always allow for folder'))!;
     await act(async () => allow.click());
     await waitUntil(() => pendingShellOpts.has(pending.surfaceId));
-    const command = pendingShellOpts.get(pending.surfaceId)!.command!;
-    started(pending.surfaceId, command);
+    const { command, onWrite } = pendingShellOpts.get(pending.surfaceId)!;
+    // Saved as a plain terminal until its pane writes its line.
+    await act(async () => window.dispatchEvent(new Event('pagehide')));
+    await flush();
+    expect((fake.getState() as { lathLayout: { leafMeta: Record<string, unknown> } }).lathLayout.leafMeta[pending.surfaceId]).toMatchObject({ component: 'terminal' });
+    act(() => onWrite!());
+    started(pending.surfaceId, command!);
     expect(await savedParams(pending.surfaceId)).toMatchObject({ toolName: 'pv', toolTarget: target, toolArgv: ['glow', target] });
   });
 });
