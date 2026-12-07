@@ -118,14 +118,19 @@ it('opens from the Tool\'s context in its place, and shows and copies nothing th
   ]));
   expect(dialog()!.textContent).toBe(shown);
 
-  // Cmd/Ctrl+C copies the prompt, unless text is selected: that copies itself.
+  // Cmd/Ctrl+C copies the prompt, unless text in the dialog is selected: that copies itself.
   const copyKey = () => new KeyboardEvent('keydown', { key: 'c', code: 'KeyC', metaKey: IS_MAC, ctrlKey: !IS_MAC, bubbles: true, cancelable: true });
   const promptBlock = dialog()!.querySelector('pre')!;
   document.getSelection()!.selectAllChildren(promptBlock);
   await act(async () => promptBlock.dispatchEvent(copyKey()));
   expect(write).toHaveBeenCalledTimes(1);
-  document.getSelection()!.removeAllRanges();
+  // A selection left behind the dialog is not what the user means to copy.
+  const behind = document.body.appendChild(document.createElement('p'));
+  behind.textContent = 'left behind';
+  document.getSelection()!.selectAllChildren(behind);
   await act(async () => dialogButton(/Copy prompt/).dispatchEvent(copyKey()));
+  document.getSelection()!.removeAllRanges();
+  behind.remove();
   const [, [written]] = write.mock.calls;
   expect(written).toBe(toolImprovePrompt(toolImproveFacts(TOOL, PARAMS)!));
   expect(written).toContain('It was started in `/repo/docs`.');

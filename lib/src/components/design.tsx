@@ -908,12 +908,14 @@ export function blockRepeatActivation(event: KeyboardEvent): boolean {
 
 /** The `data-modal-key` an unrepeated keydown names: its character unmodified, or a
  *  chord of one of Ctrl and Cmd with a key (`Control+Enter`, `Meta+C`). Cmd/Ctrl+C
- *  names nothing while text is selected, so a selection keeps its own copy. */
-function modalKeyName(event: KeyboardEvent): string | undefined {
+ *  names nothing while text inside `modal` is selected, so that selection keeps its
+ *  own copy; one left behind the dialog does not. */
+function modalKeyName(modal: HTMLElement, event: KeyboardEvent): string | undefined {
   if (!event.ctrlKey && !event.metaKey) return event.key.length === 1 ? event.key : undefined;
   if (event.shiftKey || (event.ctrlKey && event.metaKey)) return undefined;
   const key = event.key.length === 1 ? event.key.toUpperCase() : event.key;
-  if (key === 'C' && document.getSelection()?.toString()) return undefined;
+  const selection = document.getSelection();
+  if (key === 'C' && selection?.toString() && (modal.contains(selection.anchorNode) || modal.contains(selection.focusNode))) return undefined;
   return `${event.ctrlKey ? 'Control' : 'Meta'}+${key}`;
 }
 
@@ -922,7 +924,7 @@ function modalKeyName(event: KeyboardEvent): string | undefined {
  *  none does. A key held from before the dialog opened never presses one. */
 export function answerModalChoice(modal: HTMLElement, event: KeyboardEvent): boolean {
   if (event.repeat || event.altKey || isComposingKey(event) || isEditableTarget(event.target)) return false;
-  const name = modalKeyName(event);
+  const name = modalKeyName(modal, event);
   if (name === undefined) return false;
   const choice = Array.from(modal.querySelectorAll<HTMLButtonElement>('button[data-modal-key]'))
     .find(button => button.dataset.modalKey === name);
