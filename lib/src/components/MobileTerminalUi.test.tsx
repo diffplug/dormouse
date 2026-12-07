@@ -834,7 +834,6 @@ describe('MobileTerminalUi session list', () => {
       { id: 'b', title: 'tests', group: api, episode: null },
       { id: 'c', title: 'vite', group: web, episode: null },
     ]);
-    // Numbered in the order shown, across groups.
     expect(sections(container)).toEqual([['web', 'server', 'vite'], ['api', 'tests']]);
   });
 
