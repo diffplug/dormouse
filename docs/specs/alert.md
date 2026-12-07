@@ -34,7 +34,7 @@ Public `status` is a projection — first match wins:
 **Persist only** `todo` and the sanitized `notification` (plus `status` for diagnostics):
 
 - **Must persist an unacknowledged ring as a TODO** with its detail, unless that detail is blocked; a `notification` persists only with its TODO.
-- Every spawn starts the id's alert state over; a cold restore carries those two on the pane's spawn (`SpawnPtyOptions.alert`), seeded before the PTY spawns, and a live resume keeps the host's. **Never recreate a ring, a progress cycle, a record, or a command-exit arm on restore.**
+- Every spawn starts the id's alert state over, except one replacing a live Session in place (cmd's respawn), which keeps its TODO and waiters; a cold restore carries those two on the pane's spawn (`SpawnPtyOptions.alert`), seeded before the PTY spawns, and a live resume keeps the host's. **Never recreate a ring, a progress cycle, a record, or a command-exit arm on restore.**
 - **Must read a notification this build cannot validate as none, keeping the pane** (rationale).
 
 **Must retain host Activity before xterm initialization and clear it on Session disposal.**
