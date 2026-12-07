@@ -2039,7 +2039,7 @@ module.exports.create = function create(send, ptyModule, { platform = process.pl
 
   /** The shell the current generation started, while it lives. */
   function shellOf(id) {
-    return ptys.has(id) ? sessions.get(id)?.shell : undefined;
+    return ptyShells.get(id);
   }
 
   // Output flow control (docs/specs/transport.md -> "Output flow control"):

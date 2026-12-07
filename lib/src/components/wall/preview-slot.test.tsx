@@ -537,6 +537,16 @@ describe('dor open --preview', () => {
     expect(await answer(second)).toMatchObject({ status: 'created', surfaceId: created, command: 'view /repo/b.md' });
   });
 
+  it('types no retarget into a slot the user typed into while it was interrupted', async () => {
+    await mountSlot({ slot: { holdInterrupt: true } });
+    const respond = await request({ file: 'b.md', preview: true });
+    await waitUntil(() => typed['surface:slot'].length === 1);
+    act(() => terminalRegistry.writeUserInput('surface:slot', 'l'));
+    act(() => returnToPrompt('surface:slot'));
+    await waitUntil(() => respond.mock.calls.length > 0);
+    expect(typed['surface:slot']).toEqual(['\x03', 'l']);
+  });
+
   it('holds a typed retarget until its command reports, whatever preview arrives next', async () => {
     await mountSlot({ slot: { holdStart: true } });
     expect(await answer(await request({ file: 'b.md', preview: true }))).toMatchObject({ status: 'retargeted', command: 'view /repo/b.md' });
@@ -2034,6 +2044,20 @@ describe('dor open with cmd selected', () => {
     expect(typed['surface:slot']).toEqual([]);
     expect(await paramsOf('surface:slot')).not.toHaveProperty('toolPreview');
     await startTool(result.surfaceId, result.command);
+  });
+
+  it('opens a cmd Tool\'s in-place navigation beside it, interrupting nothing', async () => {
+    installHost();
+    await mountWall([{ id: 'surface:slot', params: viewerParams('a.md') }]);
+    shell('surface:a', null);
+    cmdShell('surface:slot');
+    prompt('surface:slot');
+    typeAt('surface:slot', 'view /repo/a.md');
+    const respond = await request({ file: '/repo/b.md', link: 'current' }, 'surface:slot');
+    await waitUntil(() => leafCount() === 3);
+    shell(newLeaf(), null);
+    expect(await answer(respond)).toMatchObject({ status: 'created', command: 'view /repo/b.md' });
+    expect(typed['surface:slot']).toEqual([]);
   });
 });
 

@@ -934,6 +934,16 @@ test('a spawn runs the shell the host resolver finds, and one it finds nowhere n
   assert.deepEqual(events.find(item => item.event === 'exit'), { event: 'exit', data: { id: 'pane-x', exitCode: 1, signal: undefined } });
 });
 
+test('a PTY reports the shell it started, a default one included, while it lives', () => {
+  let exit;
+  const fakePty = { pid: 1, onData() {}, onExit(handler) { exit = handler; }, resize() {}, write() {}, kill() {} };
+  const mgr = create(() => {}, { spawn: () => fakePty }, { platform: 'linux' });
+  mgr.spawn('pane-default');
+  assert.equal(mgr.shellOf('pane-default'), process.env.SHELL || '/bin/sh');
+  exit({ exitCode: 0 });
+  assert.equal(mgr.shellOf('pane-default'), undefined);
+});
+
 test('interrupt writes one ^C to every live PTY and forwards recovery output', async () => {
   const events = [];
   const writes = [];
