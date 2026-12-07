@@ -46,7 +46,7 @@ git merge <branch>...
 pnpm install && pnpm test && pnpm build
 ```
 
-This catches interactions and combined spec word budgets that no single PR trips. Reproduce any unexpected failure on the unchanged baseline with the same command before blaming a change; a failure the baseline shares is a limitation, not a pass. For visual changes, read the Argos diffs (Chromium and WebKit) and tell an expected change awaiting approval from a rendering defect or a story that captured before it was ready.
+This catches interactions and combined spec word budgets that no single PR trips. Reproduce any unexpected failure on the unchanged baseline with the same command before blaming a change; a failure the baseline shares is a limitation, not a pass. For visual changes, read the commit's Selfie review and tell an expected change awaiting approval from a rendering defect or a story that captured before it was ready.
 
 ## Ledger
 

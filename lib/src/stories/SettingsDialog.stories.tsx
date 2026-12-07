@@ -9,7 +9,7 @@ import { enrolledStatus, SELF_HOST_UNENROLLED_STATUS, UNENROLLED_STATUS } from '
 import type { BuildStamp } from '../lib/build-info';
 import type { BurrowConsoleStatus } from '../host/remote/service-protocol';
 import { networkPolicyResult, nothingPolicy } from '../remote/network-policy';
-import { _resetCommandModeGestureForTesting, setCommandModeGestureSetting } from '../lib/command-mode-gesture';
+import { _resetCommandModeGestureForTesting, getLeaderGesture, setCommandModeGestureSetting } from '../lib/command-mode-gesture';
 
 /** The dialog renders into `document.body`, outside `canvasElement`
  *  (docs/specs/layout.md → "Selection overlay"), so play queries scope to the
@@ -260,7 +260,7 @@ export const CustomTimings: Story = {
  *
  *  Storybook's `play` runs before the snapshot, but the menu positions itself
  *  from a measured trigger rect — one commit later. Settle before returning so
- *  Argos never captures the pre-measurement frame. */
+ *  Selfie never captures the pre-measurement frame. */
 function openPickerMenu(name: RegExp) {
   return async ({ canvasElement }: { canvasElement: HTMLElement }) => {
     await userEvent.click(dialog(canvasElement).getByRole('button', { name }));
@@ -362,6 +362,15 @@ export const ShellMenuOpen: Story = {
   play: openPickerMenu(/^Shell:/),
 };
 
+/** The terminal font menu: every font numbered while among the first nine, and
+ *  Other… on 0 however many fonts there are. */
+export const FontMenuOpen: Story = {
+  parameters: {
+    primedAlertSettings: {},
+  },
+  play: openPickerMenu(/^Terminal font:/),
+};
+
 /**
  * The VS Code host again: its native `dormouse.selectShell` QuickPick owns the
  * shell, so the row is absent despite shells being seeded (`hostOwnsShells`).
@@ -445,7 +454,7 @@ export const Notifications: Story = {
     await selectTopic('Notifications')({ canvasElement });
     const body = dialog(canvasElement);
     await expect(body.queryByText(/This workspace:/)).not.toBeInTheDocument();
-    await expect(body.queryByRole('combobox', { name: /for this workspace/ })).not.toBeInTheDocument();
+    await expect(body.queryByRole('radiogroup', { name: /for this workspace/ })).not.toBeInTheDocument();
   },
 };
 
@@ -652,9 +661,8 @@ export const AboutPlayground: Story = {
 };
 
 /**
- * Command mode set to the user's own keys: the switch off, the two pickers
- * live, and neither offering the key the other holds. `Default` shows the
- * platform default greyed out.
+ * Command mode set to the user's own keys: Use the default offered, and
+ * neither picker offering the key the other holds.
  */
 export const CommandModeCustom: Story = {
   parameters: {
@@ -666,9 +674,40 @@ export const CommandModeCustom: Story = {
   },
   play: async ({ canvasElement }) => {
     const body = dialog(canvasElement);
-    const first = body.getByRole('combobox', { name: 'First key' }) as HTMLSelectElement;
-    await expect(first).toBeEnabled();
-    await expect(first.value).toBe('ControlLeft');
-    await expect([...first.options].filter((option) => option.disabled).map((option) => option.value)).toEqual(['ControlRight']);
+    const useDefault = body.getByRole('button', { name: /^Use the default/ });
+    await expect(useDefault).toBeVisible();
+    // On the heading's line.
+    await expect(body.getByRole('heading', { name: 'Command mode' }).parentElement).toContainElement(useDefault);
+    const first = body.getByRole('button', { name: /^First key:/ });
+    await expect(first).toHaveAccessibleName('First key: Left Ctrl');
+    await userEvent.click(first);
+    // The other key's row stays, numbered and disabled.
+    await expect(await body.findByRole('menuitemradio', { name: /^Right Ctrl/ })).toHaveAttribute('aria-disabled', 'true');
+  },
+};
+
+/** The gesture test after one good try and one with the second key too late. */
+export const CommandModeTest: Story = {
+  parameters: {
+    primedAlertSettings: {},
+  },
+  play: async ({ canvasElement }) => {
+    const body = dialog(canvasElement);
+    await userEvent.click(body.getByRole('button', { name: 'Test' }));
+    const test = await body.findByRole('dialog', { name: 'Test command mode' });
+    const { first, second } = getLeaderGesture();
+    const tap = (code: string) => fireEvent.keyDown(document.activeElement!, { key: code.replace(/Left|Right/, ''), code });
+    tap(first);
+    tap(second);
+    tap(first);
+    // A Selfie render freezes the clock, so the late tap moves it on itself.
+    const now = Date.now;
+    Date.now = () => now() + 600;
+    try {
+      tap(second);
+    } finally {
+      Date.now = now;
+    }
+    await waitFor(() => expect(within(test).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['2Faster', '1Good']));
   },
 };

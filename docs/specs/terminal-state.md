@@ -74,7 +74,7 @@ Source of truth: `TerminalProtocolParser` / `commandLineEvents` in `lib/src/lib/
 |---|---|---|
 | zsh | env (`ZDOTDIR`) | Always. **Nothing may be written into that directory at runtime** — it ships inside the signed macOS bundle (`.zshrc` has the why). |
 | bash | args (`--init-file`) | **The launch args are only `-i` / `-l` / `--login`** — Git Bash's `--login -i` included, a `-c <cmd>` not (rationale). |
-| PowerShell (`pwsh`, `powershell.exe`) | args (dot-source via `-Command`) | **A bare launch or one carrying `-NoExit`, unless it uses `-File` / `-EncodedCommand`, ignoring a leading `-l`, which stays first** (a macOS or Linux login shell); appended after any startup command it carries (rationale). |
+| PowerShell (`pwsh`, `powershell.exe`) | args (`-Command` dot-sources the script's text, which **must load under any execution policy**, `Restricted` included) | **A bare launch or one carrying `-NoExit`, unless it uses `-File` / `-EncodedCommand`, ignoring a leading `-l`, which stays first** (a macOS or Linux login shell); appended after any startup command it carries (rationale). |
 | WSL | args (a `sh -c` detector inside the distro, reaching the bash script by its `/mnt/...` path) | **Only the exact two-argument `-d <distro>` launch.** **bash is the only integrated WSL shell** (rationale). A Linux starting directory, which Windows cannot resolve, is a leading `--cd <dir>` added after injection, from the default Windows directory. |
 | cmd.exe | — | Never: always the keystroke fallback, with no exit codes. |
 
@@ -181,11 +181,9 @@ Source of truth: `cwdIdentity` in `lib/src/lib/terminal-state.ts`.
 
 ## Terminal context diagnostics
 
-**Must derive title explanation from the header's winning-title functions**, including user override, eligible OSC candidate, and command fallback. Retain the last command's captured title when later shell OSCs replace live candidates; the diagnostic table is not an OSC history.
-
 **Must abbreviate home only at a complete path boundary**, retaining the absolute path for copying and native directory operations. Compare aux terminal and source host identity as well as directory paths.
 
-Source of truth: `explainTerminalTitle` / `cwdDisplay` in `lib/src/lib/terminal-state.ts`; `TerminalContext` in `lib/src/components/wall/TerminalContext.tsx`.
+Source of truth: `cwdDisplay` in `lib/src/lib/terminal-state.ts`; `TerminalContext` in `lib/src/components/wall/TerminalContext.tsx`.
 
 ## Future
 

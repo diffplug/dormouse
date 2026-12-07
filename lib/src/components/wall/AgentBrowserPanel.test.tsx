@@ -470,26 +470,61 @@ describe('AgentBrowserPanel render mode controller', () => {
         ],
       }));
     });
-    const gate = () => [...container.querySelectorAll<HTMLElement>('[tabindex="-1"]')]
-      .find((el) => el.textContent?.startsWith('This view shows one page'));
+    const gate = () => document.querySelector<HTMLButtonElement>('[data-modal-key="1"]');
 
     const viewport = { mode: 'fixed', width: 800, height: 600 } as const;
     await act(async () => {
       getAgentBrowserScreenController('ab-panel')?.actions.setRenderMode?.('playwright-screencast', { viewport });
     });
-    expect(gate()).toBeUndefined();
+    expect(gate()).toBeNull();
     expect(onSwapRenderMode).toHaveBeenCalledExactlyOnceWith('ab-panel', 'playwright-screencast', viewport);
 
     await act(async () => {
       getAgentBrowserScreenController('ab-panel')?.actions.setRenderMode?.('iframe');
     });
     expect(onSwapRenderMode).toHaveBeenCalledTimes(1);
-    expect(gate()?.textContent).toContain('1 other tab will be closed');
+    expect(gate()?.textContent).toBe('[1] Continue and close 1 other tab');
     await act(async () => {
-      gate()!.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'c' }));
+      gate()!.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: '1' }));
     });
     expect(onSwapRenderMode).toHaveBeenLastCalledWith('ab-panel', 'iframe');
   });
+});
+
+// Clicking the confirm in a pane another pane's terminal had selects this pane,
+// whose passthrough focus would otherwise land on its frame, deaf to the confirm.
+it('hands the focus its pane takes on selection to an open swap confirm', async () => {
+  const other = document.body.appendChild(document.createElement('textarea'));
+  other.className = 'xterm-helper-textarea';
+  const props = paneProps('ab-panel', { surfaceType: 'browser', session: 'browser-session', stream: 2222 });
+  const render = (selectedId: string) => root.render(
+    <WallActionsContext.Provider value={stubActions()}>
+      <ModeContext.Provider value="passthrough">
+        <SelectedIdContext.Provider value={selectedId}><AgentBrowserPanel {...props} /></SelectedIdContext.Provider>
+      </ModeContext.Provider>
+    </WallActionsContext.Provider>,
+  );
+  try {
+    await act(async () => render('other-pane'));
+    await act(async () => {
+      WebSocketMock.instances.at(-1)?.emitMessage(JSON.stringify({ type: 'tabs', tabs: [
+        { tabId: 't1', title: 'Dormouse', url: 'https://dormouse.sh/', active: true },
+        { tabId: 't2', title: 'GitHub', url: 'https://github.com/diffplug/dormouse', active: false },
+      ] }));
+    });
+    await act(async () => { getAgentBrowserScreenController('ab-panel')?.actions.setRenderMode?.('iframe'); });
+    act(() => other.focus());
+    await act(async () => render('ab-panel'));
+    expect(document.activeElement?.textContent).toBe('[1] Continue and close 1 other tab');
+    // Already inside, it stays where the user put it.
+    const cancel = [...document.querySelectorAll('button')].find(button => button.textContent === '[Esc] Cancel')!;
+    act(() => cancel.focus());
+    await act(async () => render('other-pane'));
+    await act(async () => render('ab-panel'));
+    expect(document.activeElement).toBe(cancel);
+  } finally {
+    other.remove();
+  }
 });
 
 describe('AgentBrowserPanel Playwright params', () => {

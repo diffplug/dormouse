@@ -194,8 +194,6 @@ export interface TerminalContextOpenOptions {
   mode?: ContextMode;
   /** Focus the terminal, once it shows, rather than the context's controls. */
   focusTerminal?: boolean;
-  /** Opened from a command-mode key: the properties label and answer their keys while in command mode. */
-  keyboard?: boolean;
   /** Viewport coordinates the reveal grows from. */
   origin?: { x: number; y: number };
 }

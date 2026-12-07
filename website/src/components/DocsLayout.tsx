@@ -8,7 +8,7 @@
  *
  * See docs/specs/website-docs.md -> Reference page chrome.
  */
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ListIcon, XIcon } from "@phosphor-icons/react";
 import SiteHeader from "./SiteHeader";
 // Imported statically, not lazily. The control renders twice — once in the
@@ -135,10 +135,14 @@ export default function DocsLayout({
   useDocsThemedBody();
 
   const [navOpen, setNavOpen] = useState(false);
+  const navToggle = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (!navOpen) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setNavOpen(false);
+      if (event.key !== "Escape") return;
+      // Focus inside the drawer would drop to the page as it unmounts.
+      if (document.activeElement?.closest("#docs-nav-drawer")) navToggle.current?.focus();
+      setNavOpen(false);
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
@@ -164,6 +168,7 @@ export default function DocsLayout({
         >
           <div className="flex items-center gap-2 pr-3 md:pr-5">
           <button
+            ref={navToggle}
             type="button"
             aria-expanded={navOpen}
             aria-controls="docs-nav-drawer"

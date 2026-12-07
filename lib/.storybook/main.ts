@@ -15,8 +15,6 @@ const config: StorybookConfig = {
   // a story since Storybook 7).
   stories: ['../src/**/*.stories.@(ts|tsx)', '../../hosted/src/**/*.stories.tsx', '../../docs/stories/**/*.mdx'],
   addons: [
-    // Runs the stories as Vitest tests for Argos (`lib/vitest.argos.config.ts`).
-    '@storybook/addon-vitest',
     {
       name: '@storybook/addon-docs',
       // MDX is CommonMark only out of the box, so a GFM table renders as its own
@@ -32,8 +30,12 @@ const config: StorybookConfig = {
   // TypeScript 6 compiler API, which the workspace's TypeScript 7 lacks.
   typescript: { reactDocgen: false },
   features: { docgenServer: false },
-  // The pictures and faces the Hosted emails load from dormouse.sh (`hosted/src/emails/EmailFrame.tsx`).
-  staticDirs: [{ from: '../../website/public/email', to: '/email' }],
+  // The pictures and faces the Hosted emails load from dormouse.sh (`hosted/src/emails/EmailFrame.tsx`),
+  // and pages stories frame, so they're in a built Storybook too.
+  staticDirs: [
+    { from: '../../website/public/email', to: '/email' },
+    { from: '../src/stories/fixtures', to: '/fixtures' },
+  ],
   viteFinal: (config) => {
     const stub = path.resolve(here, 'tauri-stub.ts');
     const windowMock = path.resolve(here, 'tauri-window-mock.ts');

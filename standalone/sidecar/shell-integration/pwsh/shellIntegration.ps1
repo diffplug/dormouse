@@ -1,10 +1,12 @@
 # Dormouse PowerShell shell integration (OSC 633).
 #
-# Delivered via `pwsh -NoExit -Command ". '<this>'"` (also `powershell.exe` for
-# Windows PowerShell). Dormouse omits `-NoProfile`, so the user's profile loads
-# first and defines their `prompt`; we then dot-source this file, which captures
-# that prompt and wraps it so every render emits the OSC 633 prompt/command
-# boundaries.
+# Delivered by `pwsh -NoExit -Command` (also `powershell.exe` for Windows
+# PowerShell), which dot-sources this file's *text* as a script block so no
+# execution policy blocks it (`powerShellLoad` in pty-core.js); so
+# `$PSScriptRoot` and `$PSCommandPath` are empty here. Dormouse omits
+# `-NoProfile`, so the user's profile loads first and defines their `prompt`;
+# this script then captures that prompt and wraps it so every render emits the
+# OSC 633 prompt/command boundaries.
 #
 # Command start is reported the way bash/zsh report it from `preexec`: PowerShell
 # has no preexec, but PSReadLine's `PSConsoleHostReadLine` is called to read each

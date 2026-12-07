@@ -203,7 +203,7 @@ function moveOutOfWindow(id: WorkspaceId, destination: () => Promise<CursorHit |
     if (!transfers && getWorkspacesSnapshot().workspaces.length <= 1) return;
     const handle = getWallHandle(id);
     const dirtyEditors = handle?.dirtyToolIds() ?? [];
-    if (!await confirmToolEditorsClose(dirtyEditors) || !isCurrent()) return;
+    if (!await confirmToolEditorsClose(dirtyEditors, true) || !isCurrent()) return;
     // Save must not authorize discarding edits typed later, while the iframe
     // confirmation or transfer preparation is awaiting. Only Discard leaves
     // these originally dirty editors dirty after consent.

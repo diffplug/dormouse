@@ -35,7 +35,7 @@ describe('ThemePicker', () => {
   // The panel's height contract — list shrinks, footer survives — is geometry,
   // which jsdom cannot see (no layout, no CSS). Asserting the class list here
   // would fail on any equivalent restyle and pass on real breakage, so it lives
-  // in `Modals/…`/`Components/ThemePicker` Argos-snapshotted stories instead
+  // in `Modals/…`/`Components/ThemePicker` stories Selfie renders instead
   // (`OpenOnShortViewport`). `design.test.ts` pins the cap to its constants.
   it('shares the active theme preview between the closed trigger and its list entry', () => {
     act(() => root.render(<ThemePicker variant="row" />));
@@ -106,6 +106,27 @@ describe('ThemePicker', () => {
     act(() => again.querySelector<HTMLButtonElement>('button')!.click());
     expect(onPick).toHaveBeenCalledTimes(2);
   });
+
+  it('opens on the active theme, picks a theme by its number, and hands focus back to the trigger, through the debugger too', () => {
+    const onPick = vi.fn();
+    const menu = openCompact({ onPick });
+    const trigger = container.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]')!;
+    expect(document.activeElement).toBe(menu.querySelector('[aria-checked="true"]'));
+    const second = menu.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]')[1]!;
+    expect(second.getAttribute('aria-keyshortcuts')).toBe('2');
+    act(() => { document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: '2', bubbles: true, cancelable: true })); });
+    expect(onPick).toHaveBeenCalledWith(expect.objectContaining({ label: second.title }));
+    expect(container.querySelector('[role="menu"]')).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+
+    // A dialog opened from the menu finds focus on the trigger, where its close returns it.
+    act(() => trigger.click());
+    const debug = [...container.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')].find((item) => item.textContent === 'Debug current theme')!;
+    act(() => debug.click());
+    expect(container.querySelector('dialog')).not.toBeNull();
+    expect(document.activeElement).toBe(trigger);
+  });
+
   // The store dialog is mounted only while open, so no request that settles
   // after a close can reach the next open. Driven through the picker because
   // that conditional mount is what holds it.

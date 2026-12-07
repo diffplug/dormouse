@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { handlePaneNavigation } from './handle-pane-navigation';
 import { handlePaneShortcuts } from './handle-pane-shortcuts';
 import { getActiveWorkspaceId, setWorkspaces } from '../../../lib/workspace-store';
+import { getWorkspaceUiSnapshot, resetWorkspaceUi } from '../../../lib/workspace-ui-store';
 import type { NavHistoryRef, WallKeyboardCtx } from './types';
 
 function context(): WallKeyboardCtx {
@@ -21,7 +22,10 @@ function context(): WallKeyboardCtx {
   return ctx;
 }
 
-beforeEach(() => setWorkspaces({ workspaces: [{ id: 'ws-a', name: 'App', nameIsAuto: false }, { id: 'ws-b', name: 'Build', nameIsAuto: false }], activeId: 'ws-a' }));
+beforeEach(() => {
+  setWorkspaces({ workspaces: [{ id: 'ws-a', name: 'App', nameIsAuto: false }, { id: 'ws-b', name: 'Build', nameIsAuto: false }], activeId: 'ws-a' });
+  resetWorkspaceUi();
+});
 
 describe('workspace row navigation', () => {
   it('leaves Alt+Arrow to its host instead of navigating the Wall', () => {
@@ -90,6 +94,17 @@ describe('workspace row navigation', () => {
       expect(event.defaultPrevented).toBe(true);
     }
     expect(handlePaneShortcuts(new KeyboardEvent('keydown', { key: 'ArrowLeft' }), ctx, { current: null })).toBe(false);
+  });
+
+  it('opens a highlighted tab\'s menu on `?`, Option-printed included, focus staying put; `+` has none', () => {
+    const ctx = context();
+    ctx.selectWorkspace('ws-b');
+    handlePaneShortcuts(new KeyboardEvent('keydown', { key: '?', altKey: true, cancelable: true }), ctx, { current: null });
+    expect(getWorkspaceUiSnapshot().menu).toEqual({ id: 'ws-b', keyboard: false });
+    resetWorkspaceUi();
+    ctx.selectWorkspace(null);
+    handlePaneShortcuts(new KeyboardEvent('keydown', { key: '?', cancelable: true }), ctx, { current: null });
+    expect(getWorkspaceUiSnapshot().menu).toBeNull();
   });
 });
 

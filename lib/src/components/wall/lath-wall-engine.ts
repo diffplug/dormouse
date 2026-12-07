@@ -250,7 +250,7 @@ export function createLathWallEngine(
 ): LathWallEngine {
   const snapshot = (): LathWallSnapshot => store.getSnapshot();
 
-  // 0 when motion must be instant (reduced motion, or the Argos snapshot run's animate=false),
+  // 0 when motion must be instant (reduced motion, or a Selfie render's animate=false),
   // so entry/exit/tween all collapse to instant through the very same code path.
   // Tests inject a fixed duration (or 0) via `opts`. Read per motion, so an OS
   // reduced-motion toggle applies at once, as it does to the ring.

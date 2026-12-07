@@ -20,6 +20,8 @@ import { networkPolicyResult, nothingPolicy } from '../remote/network-policy';
 import { HOSTED_APPROVAL_ENDED_COPY, HOSTED_ENROLLMENT_CODE_LABEL } from './HostedEnrollment';
 import { MANAGED_VOICE_DISCLOSURE, ManagedVoiceSection, NO_PLAN_COPY } from './ManagedVoiceSection';
 import { AlarmSettingsSection } from './SettingsDialog';
+import { EscapeLayers, escapeTopLayer } from './escape-layers';
+import { stubResizeObserver } from './wall/wall-test-utils';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -53,6 +55,7 @@ async function render(
 }
 
 beforeEach(() => {
+  stubResizeObserver(400);
   container = document.createElement('div');
   document.body.appendChild(container);
   root = createRoot(container);
@@ -103,17 +106,20 @@ describe('ManagedVoiceSection', () => {
     expect(text()).not.toContain('Natural Voice is on.');
   });
 
-  it('enrolled, picks a voice from the curated set', async () => {
+  it('enrolled, picks a voice from the curated set, handing focus back to the busy trigger', async () => {
     const { voice } = await render({ status: ENROLLED });
     expect(text()).toContain('Natural Voice is on.');
-    const select = container.querySelector<HTMLSelectElement>('select[aria-label="Natural Voice"]')!;
-    expect([...select.options].map((option) => option.value)).toEqual(MANAGED_VOICES.map((v) => v.id));
-    const configure = vi.spyOn(voice, 'configure');
+    const trigger = container.querySelector<HTMLButtonElement>('button[aria-label^="Natural Voice:"]')!;
+    trigger.focus();
+    await act(async () => trigger.click());
+    const rows = [...container.querySelectorAll<HTMLElement>('[role="menuitemradio"]')];
+    expect(rows.map((row) => row.textContent)).toEqual(MANAGED_VOICES.map((v, index) => `${v.name} (${v.description})[${index + 1}]`));
+    const configure = vi.spyOn(voice, 'configure').mockReturnValue(new Promise(() => {}));
     await act(async () => {
-      select.value = MANAGED_VOICES[2]!.id;
-      select.dispatchEvent(new Event('change', { bubbles: true }));
+      document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: '3', bubbles: true, cancelable: true }));
     });
     expect(configure).toHaveBeenCalledWith({ voiceId: MANAGED_VOICES[2]!.id });
+    expect(document.activeElement).toBe(container.querySelector('button[aria-label^="Natural Voice:"]'));
   });
 
   it('uses voice entitlement independently of the relay socket', async () => {
@@ -133,7 +139,7 @@ describe('ManagedVoiceSection', () => {
   it('offers voice independently when remote control is already enrolled', async () => {
     await render({ status: ENROLLED }, makeStubManagedVoicePort(false));
     expect(button('Turn on Natural Voice')).toBeDefined();
-    expect(container.querySelector('select')).toBeNull();
+    expect(container.querySelector('button[aria-label^="Natural Voice:"]')).toBeNull();
   });
 
   it('disconnects voice after confirming without clearing remote control', async () => {
@@ -146,6 +152,30 @@ describe('ManagedVoiceSection', () => {
     expect(disconnect).toHaveBeenCalledOnce();
     expect(command).not.toHaveBeenCalledWith('clearEnrollment');
   });
+  it('focuses Cancel in the confirm, and a dialog\'s Escape cancels it, handing focus back to Turn off', async () => {
+    const layers: (() => void)[] = [];
+    setPlatform(Object.assign(new FakePtyAdapter(), { managedVoice: makeStubManagedVoicePort(true), burrow: makeStubBurrowLink({ status: ENROLLED }) }));
+    await act(async () => root.render(<EscapeLayers value={layers}><ManagedVoiceSection /></EscapeLayers>));
+    await act(async () => {});
+    await act(async () => button('Turn off')!.click());
+    expect(document.activeElement).toBe(button('Cancel'));
+    await act(async () => { expect(escapeTopLayer(layers)).toBe(true); });
+    expect(text()).not.toContain('Alarms will use your system voice.');
+    expect(document.activeElement).toBe(button('Turn off'));
+    expect(escapeTopLayer(layers)).toBe(false);
+  });
+
+  it('passes the dialog\'s Escape on while a search hides the confirm', async () => {
+    const layers: (() => void)[] = [];
+    setPlatform(Object.assign(new FakePtyAdapter(), { managedVoice: makeStubManagedVoicePort(true), burrow: makeStubBurrowLink({ status: ENROLLED }) }));
+    await act(async () => root.render(<EscapeLayers value={layers}><section><ManagedVoiceSection /></section></EscapeLayers>));
+    await act(async () => {});
+    await act(async () => button('Turn off')!.click());
+    container.querySelector('section')!.hidden = true;
+    expect(escapeTopLayer(layers)).toBe(false);
+    expect(text()).toContain('Alarms will use your system voice.');
+  });
+
   it('keeps a failed voice disconnect visible and retryable without clearing remote control', async () => {
     const { voice, command } = await render({ status: ENROLLED });
     const original = voice.status()!;

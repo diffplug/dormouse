@@ -1383,12 +1383,10 @@ describe('Surface moves between Workspaces', () => {
       setOtherWindowWorkspaces([{ window: 'ws-2', workspaces: [{ id: 'workspace:9', name: 'far' }] }]);
       const source = await twoWalls();
       await act(async () => { root.render(<><WorkspaceStrip /><WorkspaceWindow initialPlans={{ [source]: { initialPaneIds: ['surface:a', 'surface:b'] }, 'workspace:2': { initialPaneIds: ['pane-x'] } }} /><MoveWorkspaceAction id="surface:a" sourceId={source} /></>); });
-      const select = container.querySelector<HTMLSelectElement>('select[aria-label="Move to workspace"]')!;
-      expect([...select.querySelectorAll('optgroup')].map(group => group.label)).toEqual(['This window', 'window:ws-2']);
-      await act(async () => {
-        select.value = 'ws-2 workspace:9';
-        select.dispatchEvent(new Event('change', { bubbles: true }));
-      });
+      await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Move to workspace"]')!.click());
+      const list = container.querySelector('[role="dialog"][aria-label="Move to workspace"]')!;
+      expect([...list.querySelectorAll(':scope > div')].map(heading => heading.textContent)).toEqual(['Move to workspace', 'This window', 'window:ws-2']);
+      await act(async () => list.querySelector<HTMLButtonElement>('button[aria-label="workspace:9 — far"]')!.click());
       await flush();
       const hop = (transferWorkspace.mock.calls[0] as unknown[])[0] as string;
       expect(transferWorkspace).toHaveBeenCalledWith(hop, 'ws-2', { surfaceArrival: arrival() });

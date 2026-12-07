@@ -1,11 +1,9 @@
 <!doctype html>
 <!--
-  A page that takes focus on its own timer, framed cross-origin by
-  `Wall.stories.tsx` -> ParkedPageGetsNoKeys. It reports to its parent and is
-  never sent anything: a message from the test's side carries its synthetic
-  user gesture into this page on WebKit, which would open the focus gate the
-  real click is there to open. `.htm`, not `.html`: Vite serves a `.html` file
-  through its HTML transform, which injects its own client script.
+  A page that takes focus on its own timer, framed by `Wall.stories.tsx` ->
+  ParkedPageGetsNoKeys, and counts the keys it receives. `.htm`, not `.html`:
+  Vite serves a `.html` file through its HTML transform, which injects its own
+  client script.
 -->
 <html>
 <head>
@@ -17,21 +15,12 @@
 <p>Keys received: <span id="keys">0</span></p>
 <script>
   var keys = 0;
-  var focuses = 0;
   var field = document.getElementById('field');
-  function report() {
-    parent.postMessage({ selfFocusingPage: true, keys: keys, focuses: focuses }, '*');
-  }
   document.addEventListener('keydown', function () {
     keys++;
     document.getElementById('keys').textContent = String(keys);
-    report();
   });
-  // Each time this page's window takes focus from outside it.
-  window.addEventListener('focus', function () { focuses++; report(); });
-  // Slow enough that a key the story sends just after a reclaim lands well
-  // before the next steal, even through a slow keyboard RPC on a loaded runner.
-  setInterval(function () { field.focus(); report(); }, 200);
+  setInterval(function () { field.focus(); }, 200);
 </script>
 </body>
 </html>
