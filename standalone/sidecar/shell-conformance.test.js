@@ -931,6 +931,36 @@ shellCase('a keyed launch runs its command as typed, under the key, and leaves i
   assert.ok(!envValue(await keyed('f'.repeat(32)), 'DOR_TOOL_KEY'), `${row.name}: a spent launch ran with a key`);
 });
 
+// ── 8. dor.cmd under Ctrl+C ───────────────────────────────────────────────
+// The shipped batch launcher, on a CLI stub, from each Windows shell: a Ctrl+C
+// that stops the CLI gives the shell its prompt back, never cmd's "Terminate
+// batch job (Y/N)?", and the CLI's status reaches the shell, interactive cmd's
+// included.
+const DOR_CMD = path.join(__dirname, '..', '..', 'dor', 'bin', 'dor.cmd');
+const CLI_STUB = path.join(SCRATCH, 'cli-stub.cjs');
+fs.writeFileSync(CLI_STUB, "if (process.argv[2] === 'exit') process.exit(Number(process.argv[3]));\nconsole.log('DOR-' + 'HOLDING');\nsetInterval(() => {}, 1000);\n");
+
+shellCase('dor.cmd gives the shell its prompt back after a Ctrl+C, and its status', (row) => WIN && (row.family === 'pwsh' || row.family === 'cmd'), async (t, row, located) => {
+  const pane = openPane(t, row, located);
+  await pane.ready();
+  const pwsh = row.family === 'pwsh';
+  const literal = (value) => `'${value.replace(/'/g, "''")}'`;
+  const launch = (args) => (pwsh
+    ? `$env:DORMOUSE_NODE = ${literal(process.execPath)}; $env:DORMOUSE_CLI_JS = ${literal(CLI_STUB)}; & ${literal(DOR_CMD)} ${args}`
+    : `set "DORMOUSE_NODE=${process.execPath}" & set "DORMOUSE_CLI_JS=${CLI_STUB}" & "${DOR_CMD}" ${args}`);
+  // Each line prints what its own echo does not hold, so only output matches.
+  pane.write(`${launch('exit 5')}${pwsh ? '; "status=$LASTEXITCODE"' : ' & call echo status=%^ERRORLEVEL%'}\r`);
+  await pane.waitFor(() => pane.text().includes('status=5'), 'status from dor.cmd');
+  pane.write(`${launch('hold')}\r`);
+  await pane.waitFor(() => pane.text().includes('DOR-HOLDING'), 'output from the CLI stub');
+  const held = pane.text().length;
+  pane.write('\x03');
+  await pane.waitFor(() => row.prompt.test(pane.text().slice(held)), 'prompt after the Ctrl+C');
+  pane.write(`${pwsh ? '"AFTER" + "-STOP"' : 'echo AFTER-^STOP'}\r`);
+  await pane.waitFor(() => pane.text().includes('AFTER-STOP'), 'output from a command after the Ctrl+C');
+  assert.ok(!pane.text().includes('Terminate batch job'), `${row.name}: cmd asked to terminate the batch job`);
+});
+
 // ── Last: nothing left running ────────────────────────────────────────────
 // Every shell this file spawned has exited, and nothing it opened still holds
 // the event loop, which would keep the file running until the step's timeout
