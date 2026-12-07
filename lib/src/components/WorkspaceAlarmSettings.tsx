@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useWorkspaceAlertPolicy } from './wall/use-workspace-alert-policy';
 import { getWorkspace, setWorkspaceAlertDelivery, subscribeToWorkspaces } from '../lib/workspace-store';
 import type { AlertDeliveryOverrides } from '../lib/alert-delivery-model';
-import { ChoiceRow, ELEVATED_PANE_SHADOW, MODAL_OVERLAY_INSET, OVERLAY_MAX_HEIGHT, ModalCloseButton, ModalFrame, modalActionButton } from './design';
+import { ELEVATED_PANE_SHADOW, MODAL_OVERLAY_INSET, OVERLAY_MAX_HEIGHT, ModalCloseButton, ModalFrame, modalActionButton } from './design';
 import { SecondsField, SwitchRow } from './AlarmSettingsControls';
 import { SpeakTestButton } from './AlarmTestButtons';
 import { EscapeLayers, escapeTopLayer } from './escape-layers';
@@ -70,7 +70,7 @@ export function WorkspaceAlarmSettings() {
             <div className="flex items-center gap-2">
               {/* One label width, so the Speech and Push choices line up. */}
               <span className="w-14 shrink-0">{label}</span>
-              <ChoiceRow label={`${label} for this workspace`}
+              <MenuPicker label={`${label} for this workspace`} widthPx={160}
                 value={overrides[enabledKey] === undefined ? 'inherit' : String(overrides[enabledKey])}
                 onChoose={(value) => change(enabledKey, value === 'inherit' ? undefined : value === 'true')}
                 choices={[

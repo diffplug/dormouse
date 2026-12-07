@@ -21,7 +21,7 @@ it('selects and tests a workspace voice, then resets to inheritance', async () =
   const root = createRoot(container);
   try {
     await act(async () => root.render(<WorkspaceIdContext.Provider value="voice-workspace"><WorkspaceAlarmSettings /></WorkspaceIdContext.Provider>));
-    const trigger = () => container.querySelector<HTMLButtonElement>('[aria-haspopup="menu"]')!;
+    const trigger = () => container.querySelector<HTMLButtonElement>('button[aria-label^="Voice for this workspace:"]')!;
     await act(async () => trigger().click());
     const row = [...container.querySelectorAll<HTMLElement>('[role="menuitemradio"]')].find(item => item.textContent?.startsWith('Samantha'))!;
     await act(async () => row.click());
@@ -34,7 +34,7 @@ it('selects and tests a workspace voice, then resets to inheritance', async () =
   } finally { await act(async () => root.unmount()); container.remove(); }
 });
 
-it('picks each sink from a numbered row by digit, and Escape closes the voice menu before the dialog', async () => {
+it('picks each sink from a numbered menu by digit, and Escape closes a menu before the dialog', async () => {
   stubSpeechSynthesis([]);
   createWorkspace({ id: 'keys-workspace', name: 'Builds' });
   const onClose = vi.fn();
@@ -45,14 +45,16 @@ it('picks each sink from a numbered row by digit, and Escape closes the voice me
   };
   try {
     await act(async () => root.render(<WorkspaceIdContext.Provider value="keys-workspace"><WorkspaceAlarmSettingsDialog onClose={onClose} /></WorkspaceIdContext.Provider>));
-    const speech = document.querySelector<HTMLElement>('[aria-label="Speech for this workspace"]')!;
-    expect([...speech.querySelectorAll('[role="radio"]')].map(radio => radio.textContent)).toEqual(['Default (off)[1]', 'On[2]', 'Off[3]']);
-    await key(speech.querySelector('[role="radio"]')!, { key: '3' });
+    const speech = document.querySelector<HTMLButtonElement>('button[aria-label^="Speech for this workspace:"]')!;
+    await act(async () => speech.click());
+    expect([...document.querySelectorAll('[role="menuitemradio"]')].map(row => row.textContent)).toEqual(['Default (off)[1]', 'On[2]', 'Off[3]']);
+    await key(document.activeElement!, { key: '3' });
     expect(getWorkspacesSnapshot().workspaces.find(ws => ws.id === 'keys-workspace')?.alertDelivery).toEqual({ speakEnabled: false });
-    await key(speech.querySelector('[role="radio"]')!, { key: '2' });
+    await act(async () => speech.click());
+    await key(document.activeElement!, { key: '2' });
     expect(getWorkspacesSnapshot().workspaces.find(ws => ws.id === 'keys-workspace')?.alertDelivery).toEqual({ speakEnabled: true });
 
-    const trigger = document.querySelector<HTMLButtonElement>('[aria-haspopup="menu"]')!;
+    const trigger = document.querySelector<HTMLButtonElement>('button[aria-label^="Voice for this workspace:"]')!;
     await act(async () => trigger.click());
     expect(document.activeElement?.getAttribute('role')).toBe('menuitemradio');
     await key(document.activeElement!, { key: 'Escape' });

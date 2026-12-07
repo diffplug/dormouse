@@ -136,8 +136,7 @@ export const WorkspaceAlertSettings: Story = {
     const dialog = await body.findByRole('dialog', { name: 'Workspace alert settings' });
     await expect(within(dialog).getByRole('button', { name: /^Voice for this workspace:/ })).toBeVisible();
     await userEvent.click(within(dialog).getByRole('button', { name: 'Use application defaults' }));
-    const speech = within(dialog).getByRole('radiogroup', { name: 'Speech for this workspace' });
-    await expect(within(speech).getByRole('radio', { name: /^Default/ })).toHaveAttribute('aria-checked', 'true');
+    await expect(within(dialog).getByRole('button', { name: /^Speech for this workspace: Default/ })).toBeVisible();
     await expect(within(dialog).queryByRole('searchbox')).not.toBeInTheDocument();
   },
 };

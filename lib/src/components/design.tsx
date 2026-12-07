@@ -10,7 +10,6 @@ import type { CopyOutcome } from '../lib/mouse-selection';
 import { rectsEqual } from '../lib/rect-tween';
 import { OVERLAY_VIEWPORT_MARGIN_PX } from '../lib/ui-geometry';
 import { useOccludePaneWebviews } from '../lib/pane-webview-occlusion';
-import { pickByDigit } from './focus-step';
 
 // App-wide type scale, color strategy, and chrome conventions: see
 // docs/specs/theme.md and AGENTS.md.
@@ -272,54 +271,6 @@ export const POPUP_MENU_ITEM_CLASS = 'flex w-full items-center gap-2 whitespace-
  *  A row carries it as `aria-keyshortcuts` and shows it with `MenuRowKey`. */
 export const menuRowKey = (index: number): string | undefined => (index < 9 ? String(index + 1) : undefined);
 
-/**
- * A short choice shown whole, where a native `<select>` would hide it: each
- * option a numbered button, the chosen one pressed. While focus is in the row a
- * bare digit picks, and the arrows move focus without picking.
- */
-export function ChoiceRow<T extends string>({ label, choices, value, onChoose }: {
-  label: string;
-  choices: readonly { value: T; label: string }[];
-  value: T;
-  onChoose: (value: T) => void;
-}) {
-  return (
-    <div
-      role="radiogroup"
-      aria-label={label}
-      className="flex w-fit max-w-full overflow-x-auto rounded border border-border text-sm"
-      onKeyDown={(event) => {
-        const buttons = [...event.currentTarget.querySelectorAll<HTMLElement>('[role="radio"]')];
-        const step = event.key === 'ArrowRight' || event.key === 'ArrowDown' ? 1
-          : event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1 : 0;
-        if (step) stepFocus(buttons, step);
-        else if (!pickByDigit(event, buttons)) return;
-        event.preventDefault();
-      }}
-    >
-      {choices.map((choice, index) => (
-        <button
-          key={choice.value}
-          type="button"
-          role="radio"
-          aria-checked={choice.value === value}
-          aria-keyshortcuts={menuRowKey(index)}
-          onClick={() => onChoose(choice.value)}
-          className={popupButton({
-            selected: choice.value === value,
-            class: 'group shrink-0 whitespace-nowrap border-r border-border last:border-r-0 focus-visible:outline focus-visible:-outline-offset-2 focus-visible:outline-focus-ring',
-          })}
-        >
-          {choice.label}
-          <MenuRowKey k={menuRowKey(index)} className="group-aria-checked:text-inherit!" />
-        </button>
-      ))}
-    </div>
-  );
-}
-
-/** A menu row's key at the row's end; `className` may recolor it for a row in
- *  colors of its own (a theme's preview). */
 export function MenuRowKey({ k, className }: { k: string | undefined; className?: string }) {
   return k ? <Shortcut className={clsx('ml-auto shrink-0 pl-2', className)}>{k}</Shortcut> : null;
 }
