@@ -524,7 +524,7 @@ export function getOrCreateTerminal(id: string): TerminalEntry {
   });
   // A new pane starts where it was asked to, until its shell says otherwise.
   seedTerminalManualCwd(id, shellOpts?.cwd);
-  if (shellOpts?.command) launchCommand(id, shellOpts.command, false, SPLIT_PROMPT_TIMEOUT_MS);
+  if (shellOpts?.command) launchCommand(id, shellOpts.command, false);
   seedProcessCwdAfterSpawn(id, entry);
 
   return entry;
@@ -607,11 +607,11 @@ function spawnEntryPty(id: string, entry: TerminalEntry, spawn: SpawnSeed): void
 /** Type `command` once the fresh shell reaches a prompt. A bare one is seeded
  *  at once, as running until that first prompt finishes it, so it waits for
  *  the shell's own prompt rather than typing into its startup, which swallows
- *  keystrokes; a keyed one waits for its launch prompt, and runs only from its
- *  write, so no prompt before it ends a Tool's run. */
-function launchCommand(id: string, command: string, keyed: boolean, timeoutMs: number): void {
+ *  keystrokes; a keyed one (a restored or rehydrated Tool) waits for its launch
+ *  prompt as long as its shell lives, and runs only from its write. */
+function launchCommand(id: string, command: string, keyed: boolean): void {
   if (!keyed) seedLaunchedCommand(id, command);
-  void launchAtPrompt(id, command, { keyed, seed: true, timeoutMs });
+  void launchAtPrompt(id, command, { keyed, seed: true, timeoutMs: keyed ? Infinity : SPLIT_PROMPT_TIMEOUT_MS });
 }
 
 // A cold restore never replays a transcript — scrollback is not persisted
@@ -640,10 +640,8 @@ export function restoreTerminal(
     // an agent simply appears. It also states the discontinuity the resume hides
     // — the interrupted turn did not continue.
     if (resume) entry.terminal.write(`${DIM}⟲ resuming agent session: ${resume}${RESET}\r\n`);
-    // A restored Tool waits for its launch prompt as long as its shell lives,
-    // since a restore spawns every shell at once and a slow profile can pass
-    // 8 s; one whose shell dies first ends as a plain terminal (run end).
-    launchCommand(id, command, !resume, resume ? SPLIT_PROMPT_TIMEOUT_MS : Infinity);
+    // A restore spawns every shell at once, and a slow profile can pass 8 s.
+    launchCommand(id, command, !resume);
   }
 
   return entry;
@@ -712,7 +710,7 @@ export function respawnTerminal(id: string, opts: Omit<SpawnSeed, 'cwd'> & { cwd
 /** Start a reaped Tool again (`respawnTerminal`), its command typed once
  *  integration reports a prompt, as cold restore types it. */
 export function rehydrateTerminal(id: string, opts: Omit<SpawnSeed, 'cwd'> & { cwd: string | null; command: string }): void {
-  if (respawnTerminal(id, opts)) launchCommand(id, opts.command, true, Infinity);
+  if (respawnTerminal(id, opts)) launchCommand(id, opts.command, true);
 }
 
 /** Reveal a Session's element in `container`, on xterm's DOM renderer. The caller owns

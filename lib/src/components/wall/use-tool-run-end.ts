@@ -21,9 +21,9 @@ import { clearHoldLapse, isHoldLapsed, isRunHeld, subscribeToRunHolds } from '..
 export function toolRunEnded(id: string, params: unknown): boolean {
   if (!isToolParams(params) || params.toolPending !== undefined) return false;
   if (isToolReaped(id) || isToolStopping(id) || isRunHeld(id)) return false;
+  if (registry.get(id)?.exited) return true;
   const { currentCommand, lastCommand } = getTerminalPaneState(id);
-  return currentCommand === null && (lastCommand === null ? registry.get(id)?.exited === true
-    : isHoldLapsed(id) || isReportedCommandLine(lastCommand.rawCommandLine, params.command));
+  return currentCommand === null && lastCommand !== null && (isHoldLapsed(id) || isReportedCommandLine(lastCommand.rawCommandLine, params.command));
 }
 
 /** The Tool becomes the plain terminal it runs in, in place: same Session,
