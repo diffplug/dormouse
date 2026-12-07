@@ -1643,6 +1643,10 @@ test('resolveSpawnConfig leaves other shells untouched (keystroke fallback)', ()
     fsModule: integrationFsModule,
   });
 
+  assert.equal(config.env.ZDOTDIR, undefined);
+  assert.deepEqual(config.shellArgs, ['-l']);
+});
+
 test('resolveSpawnConfig gives fish only a prompt handler that unsets a Tool launch key', () => {
   const config = resolveSpawnConfig(undefined, {
     platform: 'linux',
@@ -1651,10 +1655,6 @@ test('resolveSpawnConfig gives fish only a prompt handler that unsets a Tool lau
     fsModule: integrationFsModule,
   });
   assert.deepEqual(config.shellArgs, ['-l', '--init-command', 'function __dormouse_tool_key --on-event fish_prompt; set -eg DOR_TOOL_KEY; end']);
-});
-
-  assert.equal(config.env.ZDOTDIR, undefined);
-  assert.deepEqual(config.shellArgs, ['-l']);
 });
 
 test('resolveSpawnConfig skips zsh integration when the scripts are not present', () => {
