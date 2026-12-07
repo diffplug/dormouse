@@ -1,4 +1,4 @@
-import { findNextStringControl, findStringControlEnd, OSC_END_CHARS } from './terminal-controls';
+import { findStringControlEnd, OSC_END_CHARS } from './terminal-controls';
 
 /** A Tool message: the body of one OSC 367 after `367;`, for the owner's
  *  `ToolRunKeys` to judge. */
@@ -10,6 +10,9 @@ export type SplitPart = string | ToolMessagePart;
  *  through its end. A whole message is far shorter (`TOOL_PAYLOAD_LIMIT`). */
 export const TOOL_MESSAGE_HOLD_LIMIT = 16_384;
 
+/** An OSC introducer, which also ends any string control open before it
+ *  (`terminal-controls.ts`), so no other control needs scanning. */
+const OSC_INTRODUCER = /\x1b\]|\x9d/g;
 /** An OSC's id when it is 367: its separator or an end follows. */
 const TOOL_ID = new RegExp(`367(?=[;${OSC_END_CHARS}])`, 'y');
 /** The rest of a read, from an OSC's id, that may yet begin 367's. */
@@ -20,9 +23,7 @@ const TOOL_ID_START = /(?:3(?:6(?:7)?)?)?$/y;
  * before anything buffers, replays, or forwards the output
  * (`docs/specs/dor-tool.md` -> OSC 367). It ends string controls as the parser
  * does (`terminal-controls.ts`), and holds an incomplete OSC 367, or a trailing
- * ESC that may begin one, until the read that ends it. Every introducer also
- * ends any string control open before it, so another control's payload needs
- * no state of its own.
+ * ESC that may begin one, until the read that ends it.
  */
 export function createToolMessageSplitter(): (raw: string) => SplitPart[] {
   /** The unread tail of the last read: an ESC, or an OSC 367 or unidentified OSC still open. */
@@ -55,17 +56,19 @@ export function createToolMessageSplitter(): (raw: string) => SplitPart[] {
       from = i = end.end;
     }
     while (i < text.length) {
-      const control = findNextStringControl(text, i);
+      OSC_INTRODUCER.lastIndex = i;
+      const control = OSC_INTRODUCER.exec(text);
       if (!control) return output(holdEsc());
-      const { index: start, contentStart: content, kind } = control;
+      const start = control.index;
+      const content = OSC_INTRODUCER.lastIndex;
       TOOL_ID_START.lastIndex = content;
-      if (kind === 'osc' && text.length - start <= TOOL_MESSAGE_HOLD_LIMIT && TOOL_ID_START.test(text)) {
+      if (TOOL_ID_START.test(text)) {
         output(start);
         held = text.slice(start);
         return parts;
       }
       TOOL_ID.lastIndex = content;
-      if (kind !== 'osc' || !TOOL_ID.test(text)) {
+      if (!TOOL_ID.test(text)) {
         i = content;
         continue;
       }

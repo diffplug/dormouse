@@ -13,6 +13,8 @@ interface Launch {
   prompted: boolean;
   /** Its run's command start was read, which a redemption can overtake. */
   started: boolean;
+  /** Its key was handed out: the live run's, which the owner acts under. */
+  redeemed: boolean;
 }
 
 /**
@@ -26,10 +28,8 @@ interface Launch {
  * boundaries come from the owner's parse, in stream order with the messages.
  */
 export class ToolRunKeys {
-  /** Minted, not yet redeemed. */
-  #pending: Launch | null = null;
-  /** The redeemed launch whose key the owner acts under. */
-  #live: Launch | null = null;
+  /** The latest launch, pending until redeemed, then live. */
+  #launch: Launch | null = null;
   /** The last boundary read was a prompt's. */
   #atPrompt = false;
   /** The live or last run's `serve` and `state`: what a replay records. */
@@ -39,7 +39,7 @@ export class ToolRunKeys {
   constructor(private readonly emit: (event: ToolEvent) => void) {}
 
   /** The save endpoint the live run announced. */
-  get saveEndpoint(): ToolSaveEndpoint | null { return this.#live ? this.#saveEndpoint : null; }
+  get saveEndpoint(): ToolSaveEndpoint | null { return this.#launch?.redeemed ? this.#saveEndpoint : null; }
 
   /** The last run's `serve` and `state`, as a replay records them. */
   reports(): ToolEvent[] {
@@ -52,17 +52,15 @@ export class ToolRunKeys {
    *  bits of base64url. */
   mint(): string {
     const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, '0')).join('');
-    this.#live = null;
-    this.#pending = { id, key: randomBase64Url(16), prompted: this.#atPrompt, started: false };
+    this.#launch = { id, key: randomBase64Url(16), prompted: this.#atPrompt, started: false, redeemed: false };
     return id;
   }
 
   /** The key of `launch`, once: it becomes the live run's. Null for an unknown or spent id. */
   redeem(launch: string): string | null {
-    const redeemed = this.#pending;
-    if (redeemed?.id !== launch) return null;
-    this.#pending = null;
-    this.#live = redeemed;
+    const redeemed = this.#launch;
+    if (!redeemed || redeemed.redeemed || redeemed.id !== launch) return null;
+    redeemed.redeemed = true;
     // A redemption ahead of its run's start begins the run here, so a start
     // its shell reports late (PowerShell without PSReadLine) keeps its reports.
     if (!redeemed.started) this.#startRun();
@@ -75,24 +73,24 @@ export class ToolRunKeys {
     for (const event of events) {
       if (event.kind !== 'semantic') continue;
       const type = event.event.type;
+      const launch = this.#launch;
       if (type === 'commandStart') {
-        // The live run's own start, which its redemption overtook; any other is a later run's.
-        if (this.#live && !this.#live.started) this.#live.started = true;
+        // The live run's own start, which its redemption overtook; any other
+        // is a later run's, which retires a live key and spends a launch at
+        // its second start.
+        if (launch?.redeemed && !launch.started) launch.started = true;
         else {
-          this.#live = null;
           this.#startRun();
+          if (launch?.redeemed || launch?.started) this.#launch = null;
+          else if (launch) launch.started = true;
         }
-        if (this.#pending?.started) this.#pending = null;
-        else if (this.#pending) this.#pending.started = true;
         this.#atPrompt = false;
       } else if (type === 'commandFinish' || type === 'promptStart' || type === 'promptEnd') {
         // A run is over at its finish or a prompt, and a line abandoned at its
         // prompt never starts; a redemption that overtook its own start outlives the rest.
-        const over = (launch: Launch | null) => launch?.started || (type === 'promptStart' && launch?.prompted);
-        if (over(this.#live)) this.#live = null;
-        if (over(this.#pending)) this.#pending = null;
+        if (launch?.started || (type === 'promptStart' && launch?.prompted)) this.#launch = null;
         this.#atPrompt = type !== 'commandFinish';
-        if (this.#atPrompt) for (const launch of [this.#live, this.#pending]) if (launch) launch.prompted = true;
+        if (this.#atPrompt && this.#launch) this.#launch.prompted = true;
       }
     }
   }
@@ -100,7 +98,7 @@ export class ToolRunKeys {
   /** One OSC 367 body the owner's splitter took: acted on under the live key, else dropped. */
   message(body: string): void {
     // An empty key never matches.
-    const content = keyedToolContent(body, this.#live?.key ?? '');
+    const content = keyedToolContent(body, this.#launch?.redeemed ? this.#launch.key : '');
     if (content === null) return;
     const announce = parseToolAnnounce(content);
     if (announce) {
