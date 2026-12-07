@@ -1,11 +1,11 @@
 import { clsx } from 'clsx';
 import { tv, type VariantProps } from 'tailwind-variants';
 import { XIcon } from '@phosphor-icons/react';
-import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { ComponentProps, CSSProperties, HTMLAttributes, ReactNode, RefObject } from 'react';
 import { stepFocus } from './focus-step';
-import { isComposingKey } from '../lib/dom';
+import { isComposingKey, isEditableTarget } from '../lib/dom';
 import type { CopyOutcome } from '../lib/mouse-selection';
 import { rectsEqual } from '../lib/rect-tween';
 import { OVERLAY_VIEWPORT_MARGIN_PX } from '../lib/ui-geometry';
@@ -409,6 +409,28 @@ export const modalActionButton = tv({
   defaultVariants: { tone: 'secondary' },
 });
 
+/** A modal choice labelled with the key that answers it. A single character
+ *  (`1`) is pressed by `ModalFrame` when typed outside a text field; any longer
+ *  label (`Esc`) only names the key `onEscape` answers. Numbered choices count
+ *  from `1` by position, the default first, and a row of them reads `[1]` first
+ *  and `[Esc]` last; a disabled one keeps its number. Only the button Enter
+ *  presses, the one the dialog focuses, takes the primary tone, and its ring
+ *  shows after that programmatic focus too. `keyClassName` sizes the key, to
+ *  line up the labels of a stacked list. */
+export function ModalChoiceButton({ choiceKey, keyClassName, tone = 'secondary', className, children, ...props }: ComponentProps<'button'> & {
+  choiceKey?: string;
+  keyClassName?: string;
+  tone?: 'primary' | 'secondary';
+}) {
+  return (
+    <button type="button" data-modal-key={choiceKey?.length === 1 ? choiceKey : undefined}
+      className={modalActionButton({ tone, class: clsx('focus:outline focus:outline-1 focus:outline-focus-ring', className) })} {...props}>
+      {choiceKey && <><Shortcut onFill={tone === 'primary'} className={keyClassName}>{choiceKey}</Shortcut>{' '}</>}
+      {children}
+    </button>
+  );
+}
+
 export const modalReviewBlock = tv({
   base: 'block rounded border border-border bg-app-bg font-mono text-foreground whitespace-pre-wrap',
   variants: {
@@ -748,7 +770,7 @@ export function ModalFrame({
 }: ModalFrameProps) {
   const surfaceRef = useRef<HTMLDivElement>(null);
   const startedOnBackdrop = useRef(false);
-  useModalFocusTrap(surfaceRef, { initialFocusRef, onEscape, disabled: useContext(ModalContainerContext) !== null });
+  useModalFocusTrap(surfaceRef, { initialFocusRef, onEscape, layer, disabled: useContext(ModalContainerContext) !== null });
 
   return (
     <ModalOverlay
@@ -821,29 +843,134 @@ const MODAL_FOCUSABLE_SELECTOR = [
   '[tabindex]',
 ].join(',');
 
+/** Mounted keyboard-taking modals, oldest first. Only the topmost answers keys
+ *  and takes the focus: the highest layer, the latest among equals, so the
+ *  modal drawn on top (pairing over Settings, Save changes? over a link
+ *  question) is the one Escape closes. */
+const modalStack: Array<{ z: number }> = [];
+
+function topModal(): { z: number } | undefined {
+  let top: { z: number } | undefined;
+  for (const entry of modalStack) if (!top || entry.z >= top.z) top = entry;
+  return top;
+}
+
+/** Codes of keys still down from a dialog that has closed. The key that closed
+ *  it (Esc, Enter on a button, a choice) would otherwise hand its repeats, and
+ *  its release, to the terminal that regains the focus (win32-input-mode and
+ *  kitty report releases to the program), or its repeats to the Wall. */
+const heldModalKeys = new Set<string>();
+if (typeof window !== 'undefined') {
+  // Added as this module loads, so ahead of every Wall's capture listener, which
+  // only stopImmediatePropagation keeps from a repeat.
+  window.addEventListener('keydown', (event) => {
+    if (!heldModalKeys.has(event.code)) return;
+    if (!event.repeat) return void heldModalKeys.delete(event.code);
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  }, true);
+  // Plain stopPropagation, as the Wall's own: other window listeners still see it.
+  window.addEventListener('keyup', (release) => { if (heldModalKeys.delete(release.code)) release.stopPropagation(); }, true);
+  // A release lost to another app would swallow the key's next real one. A
+  // frame or native webview taking the focus blurs the window too, so it ends
+  // the hold and gets the repeats.
+  window.addEventListener('blur', () => heldModalKeys.clear());
+}
+
+const MODIFIER_KEYS = new Set(['Shift', 'Control', 'Alt', 'AltGraph', 'Meta']);
+
+/** Records the keys pressed into a dialog: pass it each keydown the dialog
+ *  answers. When it closes they are held past it, as above. A key
+ *  already down when it opened is `blockRepeatActivation`'s and
+ *  `answerModalChoice`'s. */
+export function useHoldKeysPastClose(): (event: KeyboardEvent) => void {
+  const [down] = useState(() => new Set<string>());
+  // A key released since it went down needs no hold, but holding it anyway is
+  // harmless: its next press, a fresh one, drops the hold.
+  useEffect(() => () => {
+    for (const code of down) heldModalKeys.add(code);
+    down.clear();
+  }, [down]);
+  return useCallback((event: KeyboardEvent) => {
+    // A virtual keyboard's key may name no code, which every other such key shares.
+    if (!event.repeat && event.code && !MODIFIER_KEYS.has(event.key)) down.add(event.code);
+  }, [down]);
+}
+
+/** Cancels an auto-repeat Enter or Space on a control in a dialog: the browser
+ *  would press whatever the first press focused, such as the default of the
+ *  dialog that press opened. Held keys in a text field still repeat. */
+export function blockRepeatActivation(event: KeyboardEvent): boolean {
+  if (!event.repeat || (event.key !== 'Enter' && event.key !== ' ') || isEditableTarget(event.target)) return false;
+  event.preventDefault();
+  return true;
+}
+
+/** The `data-modal-key` an unrepeated keydown names: its character unmodified, or a
+ *  chord of one of Ctrl and Cmd with a key (`Control+Enter`, `Meta+C`). Cmd/Ctrl+C
+ *  names nothing while text inside `modal` is selected, so that selection keeps its
+ *  own copy; one left behind the dialog does not. */
+function modalKeyName(modal: HTMLElement, event: KeyboardEvent): string | undefined {
+  if (!event.ctrlKey && !event.metaKey) return event.key.length === 1 ? event.key : undefined;
+  if (event.shiftKey || (event.ctrlKey && event.metaKey)) return undefined;
+  const key = event.key.length === 1 ? event.key.toUpperCase() : event.key;
+  const selection = document.getSelection();
+  if (key === 'C' && selection?.toString() && (modal.contains(selection.anchorNode) || modal.contains(selection.focusNode))) return undefined;
+  return `${event.ctrlKey ? 'Control' : 'Meta'}+${key}`;
+}
+
+/** Presses the choice of `modal` that an unrepeated key or chord names
+ *  (`modalKeyName`), typed outside a text field, consuming the key; false when
+ *  none does. A key held from before the dialog opened never presses one. */
+export function answerModalChoice(modal: HTMLElement, event: KeyboardEvent): boolean {
+  if (event.repeat || event.altKey || isComposingKey(event) || isEditableTarget(event.target)) return false;
+  const name = modalKeyName(modal, event);
+  if (name === undefined) return false;
+  const choice = Array.from(modal.querySelectorAll<HTMLButtonElement>('button[data-modal-key]'))
+    .find(button => button.dataset.modalKey === name);
+  if (!choice || document.querySelector('dialog[open]')) return false;
+  event.preventDefault();
+  event.stopPropagation();
+  choice.click();
+  return true;
+}
+
 function useModalFocusTrap<TModal extends HTMLElement, TInitial extends HTMLElement>(
   modalRef: RefObject<TModal | null>,
   {
     initialFocusRef,
     onEscape,
+    layer = 'pane',
     disabled = false,
   }: {
     initialFocusRef?: RefObject<TInitial | null>;
     onEscape?: () => void;
+    layer?: ModalLayer;
     disabled?: boolean;
   } = {},
 ): void {
+  const [entry] = useState(() => ({ z: MODAL_LAYERS[layer] }));
+  entry.z = MODAL_LAYERS[layer];
+  const holdPastClose = useHoldKeysPastClose();
   useEffect(() => {
-    if (!disabled) initialFocusRef?.current?.focus();
-  }, [initialFocusRef, disabled]);
+    if (disabled) return;
+    modalStack.push(entry);
+    return () => { modalStack.splice(modalStack.indexOf(entry), 1); };
+  }, [entry, disabled]);
+
+  useEffect(() => {
+    if (!disabled && topModal() === entry) initialFocusRef?.current?.focus();
+  }, [initialFocusRef, entry, disabled]);
 
   useEffect(() => {
     if (disabled) return;
     const handleKeyDown = (event: KeyboardEvent) => {
       const modal = modalRef.current;
-      if (!modal) return;
+      if (!modal || topModal() !== entry) return;
+      holdPastClose(event);
+      if (isComposingKey(event) || blockRepeatActivation(event) || answerModalChoice(modal, event)) return;
 
-      if ((event.key !== 'Escape' && event.key !== 'Tab') || isComposingKey(event)) return;
+      if (event.key !== 'Escape' && event.key !== 'Tab') return;
 
       // A native modal <dialog> (ThemeStoreDialog, ThemeDebuggerDialog) sits in
       // the browser's top layer and owns the keyboard with its own Tab/Escape
@@ -877,7 +1004,7 @@ function useModalFocusTrap<TModal extends HTMLElement, TInitial extends HTMLElem
 
     window.addEventListener('keydown', handleKeyDown, true);
     return () => window.removeEventListener('keydown', handleKeyDown, true);
-  }, [modalRef, onEscape, disabled]);
+  }, [modalRef, entry, onEscape, disabled, holdPastClose]);
 }
 
 // Chrome buttons: icon-only and labeled triggers used in the standalone app
@@ -936,11 +1063,15 @@ export function paneZoomButtonClass(zoomed: boolean, activeHeader: boolean): str
 export function Shortcut({
   children,
   className,
+  onFill = false,
 }: {
   children: ReactNode;
   className?: string;
+  /** On a filled (primary) control, where muted text loses its contrast: the
+   *  control's own colour, dimmed. */
+  onFill?: boolean;
 }) {
-  return <span className={clsx('text-muted', className)}>[{children}]</span>;
+  return <span className={clsx(onFill ? 'opacity-75' : 'text-muted', className)}>[{children}]</span>;
 }
 
 /** Render a string with any `[...]` segments replaced by <Shortcut>. */
