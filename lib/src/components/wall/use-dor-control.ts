@@ -1694,9 +1694,9 @@ export function useDorControl({
           const input = getSessionInputVersion(id);
           const run = running ? { id: running.id, at: Date.now(), input } : undefined;
           lateRestores.current.get(id)?.();
-          // A run that declared `dehydrate` writes its state as it stops,
-          // which the entry it leaves keeps.
-          const dehydrates = getToolAnnounce(id)?.dehydrate === true;
+          // A run that declared `dehydrate` writes its state as it stops, which
+          // the entry it leaves keeps; cmd's is replaced, never interrupted.
+          const dehydrates = getToolAnnounce(id)?.dehydrate === true && isPaneOscDriven(id);
           if (dehydrates) beginToolStop(id);
           const interrupted = await interruptToPrompt(id, detail.signal, PREVIEW_INTERRUPT_GRACE_MS, runDirectory(id));
           if (dehydrates) {

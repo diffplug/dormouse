@@ -433,10 +433,9 @@ export function createSidecarSurfaceBridge(
       exits.delete(id);
       if (!stream) return;
       streams.delete(id);
-      // `pty-core` lets a spawn displace a live generation without killing it,
-      // and any exit it eventually reports belongs to the stream that replaced
-      // this one. Close these sinks here or they wait on a PTY that will never
-      // be reported to them, leaving the Client on a frozen pane.
+      // `pty-core` stops a generation a spawn displaces and never reports its
+      // exit: close these sinks here, or they wait on it for good, leaving the
+      // Client on a frozen pane.
       for (const sink of stream.sinks.keys()) sink.onExit(exitCode);
     },
 

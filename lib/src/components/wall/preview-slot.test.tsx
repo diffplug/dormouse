@@ -35,6 +35,7 @@ import { parseToolLaunchLine, toolLaunchLine } from '../../lib/tool-launch-line'
 import { parseReplay } from '../../lib/platform/replay-parse';
 import type { LathNode } from '../../lib/lath/model';
 import { getToolAnnounce, recordToolAnnounce, resetToolAnnounces } from '../../lib/tool-announce-store';
+import * as toolReapStore from '../../lib/tool-reap-store';
 import { isToolStopping } from '../../lib/tool-reap-store';
 import { PREVIEW_READY_FALLBACK_MS, resetPreviewTransitions } from '../../lib/preview-transition-store';
 import { PREVIEW_INTERRUPT_GRACE_MS, PREVIEW_OUTPUT_QUIET_MS, PROMPT_RETURN_TIMEOUT_MS } from './use-dor-control';
@@ -2162,6 +2163,17 @@ describe('dor open with cmd selected', () => {
     await waitUntil(() => typed['surface:slot'].length > 0);
     expect(cmdCommand(typed['surface:slot'][0])).toBe('view /repo/a.md');
     expect(await answer(back)).toMatchObject({ status: 'retargeted', surfaceId: 'surface:slot' });
+  });
+
+  it('waits for no dehydrate from a cmd Tool it replaces rather than interrupts', async () => {
+    await cmdTool('surface:slot');
+    act(() => recordToolAnnounce('surface:slot', { port: 7007, path: '/view', name: null, key: null, dehydrate: true }));
+    const stop = vi.spyOn(toolReapStore, 'beginToolStop');
+    const spawned = spawnsOf('surface:slot');
+    const respond = await request({ file: '/repo/b.md', link: 'current' }, 'surface:slot');
+    await respawned('surface:slot', spawned);
+    expect(await answer(respond)).toMatchObject({ status: 'retargeted', surfaceId: 'surface:slot' });
+    expect(stop).not.toHaveBeenCalled();
   });
 
   it('opens a cmd takeover\'s in-place navigation beside it, interrupting nothing', async () => {
