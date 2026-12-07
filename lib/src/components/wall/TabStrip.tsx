@@ -124,6 +124,16 @@ export function useTabSwapGate(count: number): { gate(mode: RenderMode, swap: ()
   return { gate, overlay };
 }
 
+/** Where the pane would take the focus, its open confirm takes it instead,
+ *  on its default unless already inside: the confirm answers its keys, the
+ *  pane frame never does. False with none open. */
+export function focusPaneDialog(pane: HTMLElement | null): boolean {
+  const dialog = pane?.querySelector<HTMLElement>('[data-pane-dialog]');
+  if (!dialog) return false;
+  if (!dialog.contains(document.activeElement)) dialog.querySelector<HTMLElement>('[data-modal-key="1"]')?.focus({ preventScroll: true });
+  return true;
+}
+
 /** The confirm, over the pane, before a swap to a renderer that keeps only
  *  the active tab closes the `others`. Drawn inside the pane, not as a
  *  window-wide modal: it answers only keys typed into it, so other panes keep
@@ -153,6 +163,7 @@ function TabSwapConfirm({ others, onContinue, onCancel }: {
     // Stops the pane, which would forward presses and keys, from seeing them.
     <div
       ref={ref}
+      data-pane-dialog
       className={clsx(modalOverlay({ scope: 'target' }), 'absolute inset-0 z-10')}
       onMouseDown={(e) => {
         e.stopPropagation();
