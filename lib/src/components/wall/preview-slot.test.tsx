@@ -1999,6 +1999,22 @@ describe('a Tool launch its mint refuses', () => {
     await waitUntil(() => leafCount() === 1);
   });
 
+  it('closes a fresh pane the user typed into before its launch prompt', async () => {
+    vi.mocked(terminalRegistry.hasLaunchPrompt).mockRestore();
+    installHost();
+    await mountWall([]);
+    shell('surface:a', 'claude');
+    const respond = await request({ file: 'a.md' });
+    await waitUntil(() => leafCount() === 2);
+    const created = newLeaf();
+    shell(created, null, { holdStart: true });
+    slotEntry(created);
+    terminalRegistry.writeUserInput(created, 'l');
+    act(() => terminalRegistry.applyTerminalSemanticEvents(created, [{ type: 'promptStart' }]));
+    await waitUntil(() => respond.mock.calls.length > 0);
+    expect([respond.mock.calls[0][0].ok, typed[created]]).toEqual([false, ['l']]);
+  });
+
   it('leaves a caller it would take over a plain terminal', async () => {
     installHost();
     await mountWall([]);
