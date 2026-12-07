@@ -1,20 +1,22 @@
-import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type DependencyList, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
-import { ArrowCounterClockwiseIcon, ArrowLineUpIcon, ArrowSquareOutIcon, BellIcon, BugBeetleIcon, CaretDownIcon, CheckIcon, CircleNotchIcon, CopyIcon, FolderSimpleIcon, InfoIcon, PlugIcon, PushPinIcon, TerminalIcon, VibrateIcon, WarningIcon, WrenchIcon, XIcon } from '@phosphor-icons/react';
-import { ELEVATED_PANE_SHADOW, OnOffSwitch, POPUP_SURFACE_CLASS, SUBTLE_ACTION_COLOR_CLASS, SUBTLE_ACTION_INTERACTION_CLASS, SUBTLE_ACTION_REST_COLOR_CLASS, SUBTLE_ACTION_WRAPPER_INTERACTION_CLASS, TERMINAL_CONTEXT_SURFACE_CLASS, TERMINAL_CONTEXT_EXIT_MS, TERMINAL_CONTEXT_TEETH_PX, TERMINAL_SELECTION_BORDER_RADIUS } from '../design';
+import { createContext, Fragment, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type DependencyList, type ReactNode, type RefObject } from 'react';
+import { createPortal } from 'react-dom';
+import { ArrowCounterClockwiseIcon, ArrowLineUpIcon, ArrowSquareOutIcon, BellIcon, BrowserIcon, CheckIcon, CircleNotchIcon, CopyIcon, FolderSimpleIcon, InfoIcon, LinkBreakIcon, PlugIcon, PushPinIcon, TerminalIcon, WarningIcon, WrenchIcon, XIcon } from '@phosphor-icons/react';
+import { ELEVATED_PANE_SHADOW, OnOffSwitch, POPUP_SURFACE_CLASS, SUBTLE_ACTION_COLOR_CLASS, SUBTLE_ACTION_INTERACTION_CLASS, SUBTLE_ACTION_REST_COLOR_CLASS, TERMINAL_CONTEXT_SURFACE_CLASS, TERMINAL_CONTEXT_EXIT_MS, TERMINAL_CONTEXT_TEETH_PX, TERMINAL_SELECTION_BORDER_RADIUS } from '../design';
 import { stepFocus } from '../focus-step';
-import { activateContextKey, CONTEXT_KEYS, ContextKeysContext, contextKey, contextKeyModifiersOk, KeyHint, Mnemonic, PORT_ACTION_KEYS } from './context-keys';
+import { activateContextKey, CONTEXT_KEYS, ContextKeysContext, contextKey, contextKeyModifiersOk, KeyHint, Mnemonic } from './context-keys';
 import { isEditableTarget } from '../../lib/dom';
 import { useOccludePaneWebviews } from '../../lib/pane-webview-occlusion';
 import { BROWSER_PROVIDER_IDS, parseRenderMode, renderModeFor, type BrowserAutomationProvider } from 'dor-lib-common/browser-providers';
-import { AgentRobotIcon, BROWSER_DISPLAY_LABEL, BrowserDisplayIcon } from './BrowserDisplayIcon';
+import { BROWSER_DISPLAY_LABEL } from './BrowserDisplayIcon';
 import { BROWSER_PROVIDER_GUI } from './browser-automation';
-import { browserProviderSwitch, rememberBrowserProvider, useBrowserProvider } from './BrowserProviderSwitch';
+import { preferredBrowserProvider, rememberBrowserProvider } from './BrowserProviderSwitch';
 import type { PortUrlEntry } from './port-url';
-import { displayModeFor, type RenderMode } from './agent-browser-screen';
+import type { RenderMode } from './agent-browser-screen';
 import { usePhoneUrls } from './push-to-phone';
 import type { PhoneUrl } from '../../host/remote/service-protocol';
 import { pushUrlToPhone } from '../../remote/burrow/burrow-status-store';
 import { WindowFocusedContext, WorkspaceActiveContext, type ContextMode } from './wall-context';
+import { markKeyConsumed } from './use-wall-keyboard';
 import { motionIsInstant } from '../../lib/ui-geometry';
 import { oppositeEdge } from '../../lib/lath/model';
 import type { ContextPlacement, ContextSide } from './terminal-context-placement';
@@ -29,23 +31,22 @@ export type ContextScan = { status: 'scanning' | 'failed' } | { status: 'loaded'
 /** Every action may fail asynchronously; the view reports the failure. */
 type Action = () => void | Promise<void>;
 
-/** A port row entry: a launch target, a page to push to a phone (`push`), or (neither) the provider switch. */
-type PortAction = { mode: PortMode | null; push?: string; label: string; text: string; icon: ReactNode; disabled: boolean };
+/** A launch target or (`push`) a page to push to a phone; `label` names an unavailable one's reason. */
+type PortAction = { mode?: PortMode; push?: string; text: string; label: string; disabled: boolean };
 
-/** The launch targets for `provider`, drawn and named as the Display modal draws and names them. */
-function portActions(provider: BrowserAutomationProvider, offered: readonly RenderMode[], iframeRefusal: string | null): PortAction[] {
-  const { label } = BROWSER_PROVIDER_GUI[provider];
-  const unavailable = (mode: RenderMode) => offered.includes(mode) ? null : `${label} unavailable on this host`;
-  const screencast = renderModeFor(provider, 'screencast');
-  const popoutMode = renderModeFor(provider, 'popout');
-  const popout = displayModeFor(provider, 'popout');
-  const targets: { mode: PortMode; icon: ReactNode; text: string; unavailable: string | null }[] = [
+/** Every launch target, `providers`' in order, named as the Display modal names them, so the
+ *  terminal's port row and the browser context number a renderer alike; the system browser, which leaves the app, last. */
+function portActions(providers: readonly BrowserAutomationProvider[], offered: readonly RenderMode[], iframeRefusal: string | null): PortAction[] {
+  const targets: { mode: PortMode; text: string; unavailable: string | null }[] = [
     // Where the host has pane webviews, a web page opens in one by default.
-    ...(offered.includes('webview') ? [{ mode: 'webview' as const, icon: <BrowserDisplayIcon mode="webview" size={15} />, text: BROWSER_DISPLAY_LABEL.webview, unavailable: null }] : []),
-    { mode: 'system', icon: <ArrowSquareOutIcon size={15} />, text: 'system browser', unavailable: null },
-    { mode: 'iframe', icon: <BrowserDisplayIcon mode="iframe" size={15} />, text: BROWSER_DISPLAY_LABEL.iframe, unavailable: iframeRefusal ?? (offered.includes('iframe') ? null : 'Iframe unavailable on this host') },
-    { mode: screencast, icon: <AgentRobotIcon size={15} />, text: `${label} screencast`, unavailable: unavailable(screencast) },
-    { mode: popoutMode, icon: <BrowserDisplayIcon mode={popout} size={15} />, text: BROWSER_DISPLAY_LABEL[popout], unavailable: unavailable(popoutMode) },
+    ...(offered.includes('webview') ? [{ mode: 'webview' as const, text: BROWSER_DISPLAY_LABEL.webview, unavailable: null }] : []),
+    { mode: 'iframe', text: BROWSER_DISPLAY_LABEL.iframe, unavailable: iframeRefusal ?? (offered.includes('iframe') ? null : 'Iframe unavailable on this host') },
+    ...providers.flatMap(provider => (['screencast', 'popout'] as const).map(presentation => {
+      const mode = renderModeFor(provider, presentation);
+      const { label } = BROWSER_PROVIDER_GUI[provider];
+      return { mode, text: `${label} ${presentation}`, unavailable: offered.includes(mode) ? null : `${label} unavailable on this host` };
+    })),
+    { mode: 'system', text: 'system browser', unavailable: null },
   ];
   return targets.map(({ unavailable, ...target }) => ({ ...target, label: unavailable ?? `Open in ${target.text}`, disabled: !!unavailable }));
 }
@@ -53,34 +54,25 @@ function portActions(provider: BrowserAutomationProvider, offered: readonly Rend
 /** One push action per URL a phone can open the page at, each named by its network where there are several. */
 function phoneActions(urls: readonly PhoneUrl[]): PortAction[] {
   return urls.map(({ url, network, refusal }) => ({
-    mode: null, push: url, icon: <VibrateIcon size={15} />,
-    text: urls.length > 1 && network ? `push to phone · ${network}` : 'push to phone',
+    push: url, text: urls.length > 1 && network ? `push to phone · ${network}` : 'push to phone',
     label: refusal ?? `Push ${url} to your phone`, disabled: !!refusal,
   }));
 }
 
-const DETAILS = {
-  title: { label: 'Title sources', heading: 'Why this title?' },
-  reset: { label: 'Reset aux terminal', heading: 'Reset aux terminal?' },
-} as const;
-type Detail = keyof typeof DETAILS;
 export interface TerminalContextViewProps {
   terminalRole?: 'aux' | 'tool';
   /** Properties shows the Surface's rows alone, sized to them; aux shows its terminal in the whole panel. */
   mode: ContextMode;
   /** `focusTerminal`: the switch means to type in the terminal. */
   onModeChange(mode: ContextMode, focusTerminal?: boolean): void;
-  /** Label the properties' controls with their keys, and answer them (`context-keys.tsx`). */
-  shortcuts?: boolean;
   placement?: Pick<ContextPlacement, 'side' | 'available'> & { onChange(side: ContextSide): void };
   /** Exit in progress: the view is inert, and `onClose` is not called again. */
   closing?: boolean;
-  /** Viewport coordinates the reveal grows from; absent, the top-left corner. */
+  /** Viewport coordinates the reveal grows from; absent, the middle of the edge facing the source. */
   origin?: { x: number; y: number };
   surfaceId: string; cwd: string; auxCwd?: string; mismatch?: boolean;
   workspaceMove?: ReactNode;
   navigation?: ReactNode;
-  titleSources: { source: string; value: string; note?: string }[];
   scan: ContextScan; todo: boolean;
   notification?: Pick<ActivityNotification, 'title' | 'body' | 'status'> | null;
   /** The source's `OSC 7501` records, and the name of a record that gives none. */
@@ -93,6 +85,8 @@ export interface TerminalContextViewProps {
   warning?: string;
   /** The renderers a port's page can open in on this host. */
   offered: readonly RenderMode[];
+  /** Present only while a Tool serves: where its page shows, the renders it declares, and the swap. */
+  display?: { url: string; current: RenderMode; offered: readonly RenderMode[]; onDisplay(mode: PortMode): void | Promise<void> };
   explorerLabel: string; canExplore: boolean;
   children: ReactNode;
   onClose(): void; onCopyId: Action; onCopyPath: Action; onExplore: Action;
@@ -100,14 +94,17 @@ export interface TerminalContextViewProps {
   onReset: Action; onPromote: Action;
   /** Present only for a Tool: closes the context and opens the improve modal. */
   onImprove?(): void;
+  /** Present only for a Tool: closes the context and asks to Break it (`docs/specs/dor-tool.md` → Run end). */
+  onBreak?(): void;
   /** Whether Reset asks first; under Labs it makes the old aux terminal a pending kill instead. Default true. */
   resetAsks?: boolean;
   /** Present only while the source is a preview slot: keep it open. */
   onKeepPreview?(): void;
-  initialDetail?: Detail | null;
+  /** Open on the Reset confirmation. */
+  initialReset?: boolean;
 }
 
-/** A context action's box, shared with the port row's off-screen measurements. */
+/** A context action's box, shared with the rows' off-screen measurements and the dialogs' choices. */
 export const ACTION_BOX_CLASS = 'inline-flex h-6 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded px-1.5';
 
 /** `shortcut`: the key that activates it while the context's keys are live (`context-keys.tsx`),
@@ -209,43 +206,41 @@ function useRowFit(row: RefObject<HTMLElement | null>, measurer: RefObject<HTMLE
 export const COPY_ICON = <CopyIcon size={12} />;
 export const COPY_CHECK = <CheckIcon size={12} weight="bold" />;
 const EXPLORE_ICON = <ArrowSquareOutIcon size={15} />;
-const EXPLAIN_ICON = <BugBeetleIcon size={15} />;
-const EXPLAIN_TEXT = 'debug title';
 const IMPROVE_ICON = <WrenchIcon size={15} />;
 const IMPROVE_TEXT = 'improve tool';
 /** Muted marks leading the directory and port rows in place of a label column. */
 const FOLDER_ICON = <FolderSimpleIcon size={14} className="shrink-0 text-muted" />;
 const PORT_ICON = <PlugIcon size={14} className="shrink-0 text-muted" />;
 const BELL_ICON = <BellIcon size={14} className="shrink-0 text-muted" />;
+const DISPLAY_ICON = <BrowserIcon size={14} className="shrink-0 text-muted" />;
+const portText = (entry: PortUrlEntry) => `${entry.host}:${entry.port}${entry.processName ? ` · ${entry.processName}` : ''}`;
 
-/** The copyable Surface id, the title explanation, a Tool's improve action, the workspace move, then `actions`. */
-function HeaderRow({ surfaceId, onExplain, onCopyId, onImprove, actions, workspaceMove }: {
+/** The copyable Surface id, the workspace move, a Tool's improve action, then `actions`. */
+function HeaderRow({ surfaceId, onCopyId, onImprove, actions, workspaceMove }: {
   surfaceId: string; actions: ReactNode; workspaceMove?: ReactNode;
-  onExplain(): void; onCopyId(): Promise<boolean>; onImprove?(): void;
+  onCopyId(): Promise<boolean>; onImprove?(): void;
 }) {
   const row = useRef<HTMLDivElement>(null);
   const measures = useRef<HTMLDivElement>(null);
   const actionsRef = useRef<HTMLDivElement>(null);
-  // How many labels have dropped, in this order: the explanation's, the improve action's
-  // (unmeasured without one, so step 2 never fits where 1 did not), then the id's, which keeps its icon; the workspace move wraps.
-  const [compact, setCompact] = useState<0 | 1 | 2 | 3>(0);
+  // How many labels have dropped, in this order: the improve action's, which keeps its key (unmeasured
+  // without one, so step 1 never fits where 0 did not), then the id's, which keeps its icon, with the
+  // improve action's key; the workspace move wraps.
+  const [compact, setCompact] = useState<0 | 1 | 2>(0);
   const improve = !!onImprove;
-  useRowFit(row, measures, (width, gap, [idBox, explain, explainIcon, improveFull = 0, improveIcon = 0]) => {
-    const room = width - (actionsRef.current?.offsetWidth ?? 0) - idBox - (improve ? 3 : 2) * gap;
-    setCompact(explain + improveFull <= room ? 0 : explainIcon + improveFull <= room ? 1 : explainIcon + improveIcon <= room ? 2 : 3);
+  useRowFit(row, measures, (width, gap, [idBox, improveFull = 0, improveIcon = 0]) => {
+    const room = width - (actionsRef.current?.offsetWidth ?? 0) - idBox - (improve ? 2 : 1) * gap;
+    setCompact(improveFull <= room ? 0 : improveIcon <= room ? 1 : 2);
   }, [surfaceId, improve], [actionsRef]);
   return <div ref={row} data-context-title className="relative flex min-h-7 min-w-0 items-center gap-1">
     <div ref={measures} aria-hidden="true" inert className={MEASURER_CLASS}>
       <span className={ACTION_BOX_CLASS}><Mnemonic text={surfaceId} k={CONTEXT_KEYS.copyId} />{COPY_ICON}</span>
-      <span className={ACTION_BOX_CLASS}>{EXPLAIN_ICON}{EXPLAIN_TEXT}</span>
-      <span className={ACTION_BOX_CLASS}>{EXPLAIN_ICON}</span>
-      {improve && <><span className={ACTION_BOX_CLASS}>{IMPROVE_ICON}{IMPROVE_TEXT}</span><span className={ACTION_BOX_CLASS}>{IMPROVE_ICON}</span></>}
+      {improve && <><span className={ACTION_BOX_CLASS}>{IMPROVE_ICON}<Mnemonic text={IMPROVE_TEXT} k={CONTEXT_KEYS.improve} /></span><span className={ACTION_BOX_CLASS}>{IMPROVE_ICON}<KeyHint k={CONTEXT_KEYS.improve} /></span></>}
     </div>
     <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1">
-      <ContextCopyAction label={`Copy ${surfaceId}`} shortcut={CONTEXT_KEYS.copyId} keyInLabel={compact < 3} confirmation={compact === 3 ? COPY_CHECK : undefined} onCopy={onCopyId}>{compact < 3 && <Mnemonic text={surfaceId} k={CONTEXT_KEYS.copyId} />}{COPY_ICON}</ContextCopyAction>
-      <ContextAction label="Explain this title" onClick={onExplain}>{EXPLAIN_ICON}{compact === 0 && EXPLAIN_TEXT}</ContextAction>
-      {onImprove && <ContextAction label="Improve this Tool" onClick={onImprove}>{IMPROVE_ICON}{compact < 2 && IMPROVE_TEXT}</ContextAction>}
+      <ContextCopyAction label={`Copy ${surfaceId}`} shortcut={CONTEXT_KEYS.copyId} keyInLabel={compact < 2} confirmation={compact === 2 ? COPY_CHECK : undefined} onCopy={onCopyId}>{compact < 2 && <Mnemonic text={surfaceId} k={CONTEXT_KEYS.copyId} />}{COPY_ICON}</ContextCopyAction>
       {workspaceMove}
+      {onImprove && <ContextAction label="Improve this Tool" shortcut={CONTEXT_KEYS.improve} keyInLabel onClick={onImprove}>{IMPROVE_ICON}{compact === 0 ? <Mnemonic text={IMPROVE_TEXT} k={CONTEXT_KEYS.improve} /> : compact === 1 && <KeyHint k={CONTEXT_KEYS.improve} />}</ContextAction>}
     </div>
     <div ref={actionsRef} data-context-header-actions className="flex shrink-0 items-center gap-0.5 self-start">{actions}</div>
   </div>;
@@ -286,42 +281,9 @@ export function KeyedSwitch({ text, shortcut, on, onToggle, label }: { text: str
   </>;
 }
 
-const MORE = <span className="inline-flex items-center gap-1">more…<CaretDownIcon size={10} weight="fill" /></span>;
-/** Keys that open, close, or leave a closed select. Chromium on Windows and Linux
- *  lets any other key change a closed select's value, which here would launch. */
-const SELECT_PASSTHROUGH_KEYS = new Set(['Enter', ' ', 'Tab', 'Escape', 'F4']);
-/** Opens a select's choices in the context, as a key does (`ContextShell`). */
-const ContextChooseContext = createContext<(select: HTMLSelectElement) => void>(() => {});
-
-/** A link-styled `face` over a transparent native select, which a click opens natively and a
- *  key opens as the context's own list; only a choice from either commits. */
-export function ContextSelectAction({ face, label, shortcut, active = false, busy = false, onChoose, children }: {
-  face: ReactNode; label: string; shortcut?: string;
-  /** The face names the current choice. */
-  active?: boolean; busy?: boolean; onChoose(value: string): void; children: ReactNode;
-}) {
-  const focused = useContext(WindowFocusedContext);
-  const choose = useContext(ContextChooseContext);
-  return <span className={`relative overflow-hidden ${ACTION_BOX_CLASS} ${SUBTLE_ACTION_REST_COLOR_CLASS} ${focused && !busy ? SUBTLE_ACTION_WRAPPER_INTERACTION_CLASS : ''} ${active ? 'bg-current/10' : ''}`}>
-    {face}
-    <select aria-label={label} title={label} {...contextKey(shortcut)} value="" aria-busy={busy || undefined} aria-disabled={busy || undefined}
-      className="absolute inset-0 cursor-pointer appearance-none opacity-0"
-      onKeyDown={event => {
-        if (SELECT_PASSTHROUGH_KEYS.has(event.key) || event.altKey || event.ctrlKey || event.metaKey) return;
-        event.preventDefault();
-        if (event.key === 'ArrowDown' || event.key === 'ArrowUp') choose(event.currentTarget);
-      }}
-      onChange={event => onChoose(event.target.value)}>
-      <option value="">{label}</option>
-      {children}
-    </select>
-  </span>;
-}
-
-/** Where a page can show, one action per target, shared by a terminal's port row and a
- * browser's display row. Measure natural action widths so overflow follows this row, not
- * the window. The native dropdown escapes the context's scroll/animation clipping and owns
- * keyboard navigation; its entries are exactly the actions missing from the row. */
+/** Where a page can show, shared by a terminal's port row and the display rows of a browser and a serving Tool:
+ *  one action that lists every launch target, of every offered provider, and each phone the page can be pushed to.
+ *  With `current`, the renderer showing the page names itself and the action switches it. */
 export function PortLaunchActions({ url, offered, iframeRefusal = null, current, onPort, onPush }: {
   /** The page; a phone it can be pushed to is offered once the Burrow service answers. */
   url: string;
@@ -329,81 +291,38 @@ export function PortLaunchActions({ url, offered, iframeRefusal = null, current,
   offered: readonly RenderMode[];
   /** Why the iframe cannot show this page, where it cannot. */
   iframeRefusal?: string | null;
-  /** The renderer showing the page now, pressed, its provider the one first offered. */
+  /** The renderer showing the page now, its provider listed first. */
   current?: RenderMode;
   onPort(mode: PortMode): Promise<boolean>;
-  onPush(url: string): Promise<boolean>;
+  /** Absent for a Tool's page, which lists only `offered`: the renders it declares (`docs/specs/dor-tool.md` → The tool capability set). */
+  onPush?(url: string): Promise<boolean>;
 }) {
   const providers = BROWSER_PROVIDER_IDS.filter(provider => offered.includes(renderModeFor(provider, 'screencast')));
-  const [provider, setProvider] = useBrowserProvider(providers, current ? parseRenderMode(current).provider : null);
-  const keysLive = useContext(ContextKeysContext);
-  const offer = browserProviderSwitch(providers, provider);
+  const showing = current && parseRenderMode(current).provider;
+  const first = showing && providers.includes(showing) ? showing : preferredBrowserProvider(providers);
   const phone = usePhoneUrls(url);
-  const actions: PortAction[] = [
-    ...portActions(provider, offered, iframeRefusal),
-    ...(phone ? phoneActions(phone) : []),
-    ...(offer ? [{ mode: null, label: offer.label, text: offer.label, icon: null, disabled: false }] : []),
-  ];
-  const root = useRef<HTMLDivElement>(null);
-  const measures = useRef<HTMLDivElement>(null);
-  const [fitted, setFitted] = useState(actions.length);
-  // `+` shows the overflow in the row, so its keys are on screen before they answer.
-  const [expanded, setExpanded] = useState(false);
-  const visible = keysLive && expanded ? actions.length : fitted;
-  // The row never squeezes below the trigger it falls back to; the port label truncates instead.
-  const [floor, setFloor] = useState(0);
-  const key = (action: PortAction) => action.push ?? action.mode ?? 'switch';
-  const [pending, setPending] = useState<string | null>(null);
-  const hiddenPending = pending !== null && actions.findIndex(action => key(action) === pending) >= visible;
-  const labels = actions.map(action => action.text).join('|');
-  // A pending action shows "opening…", so each action reserves at least that.
-  useRowFit(root, measures, (width, gap, [rest, opening, ...faces]) => {
-    const trigger = hiddenPending ? opening : rest;
-    setFloor(trigger);
-    const widths = faces.map(face => Math.max(face, opening));
-    const total = widths.reduce((sum, value) => sum + value, 0) + Math.max(0, widths.length - 1) * gap;
-    if (total <= width) { setFitted(widths.length); return; }
-    let used = trigger;
-    let count = 0;
-    for (const value of widths) {
-      if (used + gap + value > width) break;
-      used += gap + value;
-      count++;
-    }
-    setFitted(count);
-  }, [labels, hiddenPending]);
-  const run = async (action: PortAction) => {
-    const { mode, push } = action;
-    if (pending !== null || action.disabled) return;
-    const launch = push !== undefined ? () => onPush(push) : mode ? () => onPort(mode) : null;
-    if (!launch) {
-      if (offer) { setProvider(offer.next); rememberBrowserProvider(offer.next); }
-      return;
-    }
-    setPending(key(action));
-    try { await launch(); } finally { setPending(null); }
+  const [choosing, setChoosing] = useState(false);
+  const [pending, setPending] = useState(false);
+  const launch = async (action: () => Promise<boolean>) => {
+    setPending(true);
+    try { await action(); } finally { setPending(false); }
   };
-  return <div ref={root} data-port-actions className={`relative flex flex-1 items-center gap-1 ${visible > fitted ? 'flex-wrap' : ''}`} style={{ minWidth: floor }}>
-    <div ref={measures} aria-hidden="true" inert className={MEASURER_CLASS}>
-      {/* The trigger at rest and while opening, then each action's face. */}
-      <span className={ACTION_BOX_CLASS}>{MORE}<KeyHint k={CONTEXT_KEYS.more} /></span>
-      <span className={ACTION_BOX_CLASS}>{OPENING}<KeyHint k={CONTEXT_KEYS.more} /></span>
-      {actions.map((action, index) => <span key={key(action)} className={ACTION_BOX_CLASS}>{action.icon}{action.text}<KeyHint k={PORT_ACTION_KEYS[index]} /></span>)}
-    </div>
-    {actions.slice(0, visible).map((action, index) => {
-      const opening = pending === key(action);
-      return <ContextAction key={key(action)} label={action.label} disabled={action.disabled} busy={opening} pressed={current !== undefined ? action.mode === current : undefined} shortcut={PORT_ACTION_KEYS[index]} onClick={() => void run(action)}>
-        <ActionFace status={opening ? OPENING : null}>{action.icon}{action.text}</ActionFace>
-      </ContextAction>;
-    })}
-    {/* With live keys, a button that shows the rest, whose keys answer only once shown; else a
-        transparent native select over a link-styled label, like the other actions. */}
-    {visible < actions.length && (keysLive ? <ContextAction label="More browser actions" shortcut={CONTEXT_KEYS.more} busy={pending !== null} onClick={() => setExpanded(true)}>{MORE}</ContextAction>
-      : <ContextSelectAction label="More browser actions" face={hiddenPending ? OPENING : MORE} busy={pending !== null}
-        onChoose={value => { const action = actions.find(item => key(item) === value); if (action) void run(action); }}>
-        {actions.slice(visible).map(action => <option key={key(action)} value={key(action)} disabled={action.disabled}>{action.disabled ? action.label : action.text}</option>)}
-      </ContextSelectAction>)}
-  </div>;
+  const choices: ContextChoice[] = [...portActions([first, ...providers.filter(provider => provider !== first)], offered, iframeRefusal), ...phone ? phoneActions(phone) : []]
+    .filter(({ mode }) => onPush || offered.includes(mode as RenderMode))
+    .map(({ mode, push, ...action }) => ({ ...action, current: !!mode && mode === current, onChoose: () => void launch(() => {
+      if (push !== undefined) return onPush!(push);
+      const { provider } = parseRenderMode(mode!);
+      if (provider) rememberBrowserProvider(provider);
+      return onPort(mode!);
+    }) }));
+  const text = current ? 'switch…' : 'open in…';
+  return <>
+    {current && <span className="min-w-0 truncate">{choices.find(choice => choice.current)?.text}</span>}
+    <ContextAction label={current ? 'Switch where this page shows' : 'Open in…'} busy={pending} shortcut={CONTEXT_KEYS.openIn} keyInLabel onClick={() => setChoosing(true)}>
+      <ActionFace status={pending ? OPENING : null}><Mnemonic text={text} k={CONTEXT_KEYS.openIn} /></ActionFace>
+    </ContextAction>
+    {choosing && <ContextChoices label={current ? 'Switch where this page shows' : `Open ${url.replace(/^https?:\/\//, '').replace(/\/$/, '')} in`} choices={choices} onClose={() => setChoosing(false)} />}
+  </>;
 }
 
 /** Every program status record as name, state, message, and tag; nothing while there are none. */
@@ -441,8 +360,8 @@ const SURFACE_STYLE = { '--context-exit-duration': `${TERMINAL_CONTEXT_EXIT_MS}m
 
 /** A header action's text, dropped for its icon where the header is narrow. */
 const WIDE_LABEL_CLASS = 'hidden @[34rem]:inline';
-/** A detail dialog's room in the properties panel, which is otherwise only as tall as its rows. */
-const DETAIL_MIN_HEIGHT_PX = 240;
+/** Text dropped where a narrow context needs the room. */
+export const WIDE_HINT_CLASS = 'hidden @[28rem]:inline';
 
 const SIDE_NAME: Record<ContextSide, 'Left' | 'Right' | 'Top' | 'Bottom'> = { left: 'Left', right: 'Right', top: 'Top', bottom: 'Bottom' };
 /** Past `ELEVATED_PANE_SHADOW`'s reach, so the teeth's clip keeps the halo on the other three sides. */
@@ -531,56 +450,78 @@ export function useContextAttempt() {
   return { error, attempt };
 }
 
-/** A dialog over a context's content; a press beside it closes it. */
-function ContextDialog({ label, root, onClose, className, onKeyDown, children }: {
-  label?: string; root: RefObject<HTMLDivElement | null>; onClose(): void; className: string;
-  onKeyDown?(event: KeyboardEvent<HTMLDivElement>): void; children: ReactNode;
+/** One row of a context dialog's list; `label` names it, and is its tooltip, where `text` does not (an unavailable row's reason). */
+export interface ContextChoice { text: string; label?: string; key?: string; group?: string; disabled?: boolean; busy?: boolean; current?: boolean; onChoose(): void }
+
+/** A choice row's box; the row Enter chooses is drawn as `data-active` however the dialog opened, a window without focus included. */
+const CHOICE_ROW_CLASS = `${ACTION_BOX_CLASS} justify-start text-left disabled:opacity-40 ${SUBTLE_ACTION_COLOR_CLASS} ${SUBTLE_ACTION_INTERACTION_CLASS} data-active:text-link data-active:bg-current/10 data-active:outline data-active:outline-focus-ring`;
+
+/** A dialog over a context's content; a press beside it closes it. It takes focus, onto its first
+ *  enabled choice where it has one, and gives it back as it goes. Its `choices` follow `children`,
+ *  the nth keyed n up to nine, enabled or not, unless it names its own key; a key chooses at once;
+ *  a last `[Esc]` row names the way out (`escape`). It holds every unmodified key: Tab and the arrows
+ *  move, Escape closes. */
+function ContextDialog({ label, onClose, className, choices = [], escape = 'back', children }: {
+  label: string; onClose(): void; className: string; choices?: readonly ContextChoice[]; escape?: string; children?: ReactNode;
 }) {
+  const root = useRef<HTMLDivElement>(null);
+  const workspaceActive = useContext(WorkspaceActiveContext);
+  // The row focus starts on, then follows focus; the escape row is `choices.length`.
+  const [active, setActive] = useState(() => { const first = choices.findIndex(choice => !choice.disabled); return first < 0 ? choices.length : first; });
+  useEffect(() => {
+    const previous = document.activeElement as HTMLElement | null;
+    const element = root.current;
+    // The escape row, where every choice is disabled: the list holds the keys while it shows.
+    (element?.querySelector<HTMLElement>('[data-choice]:not(:disabled)') ?? element?.querySelector<HTMLElement>('button:not(:disabled)') ?? element)?.focus();
+    return () => { if (previous?.isConnected) previous.focus({ preventScroll: true }); };
+  }, []);
   return <div className="absolute inset-0 z-10 bg-app-bg/35" onClick={onClose}>
-    <div ref={root} role="dialog" aria-modal="true" aria-label={label} tabIndex={-1} onClick={e => e.stopPropagation()} onKeyDown={onKeyDown}
-      className={`${POPUP_SURFACE_CLASS} absolute inset-x-3 top-3 max-h-[calc(100%-1.5rem)] overflow-auto outline-none ${className}`}>{children}</div>
+    <div ref={root} role="dialog" aria-modal="true" aria-label={label} tabIndex={-1} onClick={e => e.stopPropagation()}
+      className={`${POPUP_SURFACE_CLASS} absolute inset-x-3 top-3 max-h-[calc(100%-1.5rem)] overflow-auto outline-none ${className}`}
+      onKeyDown={event => {
+        if (!workspaceActive || !contextKeyModifiersOk(event)) return;
+        event.stopPropagation();
+        markKeyConsumed(event.code);
+        // A focused button answers Enter and Space itself, never their auto-repeat:
+        // a held Enter that opened this list would otherwise press its first row.
+        if (event.key === 'Enter' || event.key === ' ') { if (event.repeat) event.preventDefault(); return; }
+        event.preventDefault();
+        const steps = event.key === 'Tab' ? (event.shiftKey ? -1 : 1) : event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0;
+        if (steps) stepFocus(Array.from(root.current?.querySelectorAll<HTMLElement>('button:not(:disabled)') ?? []), steps);
+        else if (event.key === 'Escape') onClose();
+        else root.current?.querySelector<HTMLButtonElement>(`[data-choice-key="${CSS.escape(event.key)}"]`)?.click();
+      }}>
+      {children}
+      {/* Numbered wherever the dialog shows, the terminal mode's included. */}
+      <ContextKeysContext.Provider value>{choices.map((choice, index) => {
+        const key = choice.key ?? (index < 9 ? String(index + 1) : undefined);
+        return <Fragment key={index}>
+          {choice.group !== undefined && choice.group !== choices[index - 1]?.group && <div className="px-2 pt-1 text-xs text-muted">{choice.group}</div>}
+          <button type="button" data-choice data-choice-key={key} disabled={choice.disabled} aria-label={choice.label ?? choice.text} title={choice.label}
+            aria-current={choice.current || undefined} aria-busy={choice.busy || undefined} aria-disabled={choice.busy || undefined} onClick={choice.busy ? undefined : choice.onChoose}
+            data-active={index === active || undefined} onFocus={() => setActive(index)} className={CHOICE_ROW_CLASS}>
+            {choice.key ? <Mnemonic text={choice.text} k={choice.key} /> : <><KeyHint k={key} /><span className="truncate">{choice.text}</span></>}
+            {choice.current && <span className="flex shrink-0 items-center gap-1 text-muted"><CheckIcon size={12} weight="bold" />current</span>}
+          </button>
+        </Fragment>;
+      })}
+        <button type="button" data-choice-escape onClick={onClose} data-active={active === choices.length || undefined} onFocus={() => setActive(choices.length)} className={`${CHOICE_ROW_CLASS} text-muted`}><KeyHint k={CONTEXT_KEYS.close} />{escape}</button>
+      </ContextKeysContext.Provider>
+    </div>
   </div>;
 }
 
-/** `select`'s choices, each keyed by its own `data-choice-key` or else numbered while among the
- *  first nine; a choice commits as the native list's would, with a change event. The list holds
- *  every unmodified key until a choice or Escape. */
-function ContextChoices({ select, onDone }: { select: HTMLSelectElement; onDone(): void }) {
-  const root = useRef<HTMLDivElement>(null);
-  const [options] = useState(() => Array.from(select.options).filter(option => option.value !== ''));
-  useEffect(() => { (root.current?.querySelector<HTMLElement>('button:not(:disabled)') ?? root.current)?.focus(); }, []);
-  let number = 0;
-  const choose = (option: HTMLOptionElement) => {
-    onDone();
-    select.value = option.value;
-    select.dispatchEvent(new Event('change', { bubbles: true }));
-  };
-  return <ContextDialog label={select.getAttribute('aria-label') ?? undefined} root={root} onClose={onDone} className="flex flex-col p-1"
-    onKeyDown={event => {
-      if (!contextKeyModifiersOk(event)) return;
-      event.stopPropagation();
-      const steps = event.key === 'Tab' ? (event.shiftKey ? -1 : 1) : event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0;
-      // A focused choice answers Enter and Space itself.
-      if (event.key === 'Enter' || event.key === ' ') return;
-      event.preventDefault();
-      if (steps) stepFocus(Array.from(root.current?.querySelectorAll<HTMLElement>('button:not(:disabled)') ?? []), steps);
-      else if (event.key === 'Escape') onDone();
-      else root.current?.querySelector<HTMLButtonElement>(`[data-choice-key="${CSS.escape(event.key)}"]`)?.click();
-    }}>
-      {options.map((option, index) => {
-        const group = option.parentElement instanceof HTMLOptGroupElement ? option.parentElement.label : null;
-        const named = option.dataset.choiceKey;
-        const key = option.disabled ? undefined : named ?? (number < 9 ? String(++number) : undefined);
-        const heading = group && (index === 0 || options[index - 1].parentElement !== option.parentElement);
-        return <div key={index} className="contents">
-          {heading && <div className="px-2 pt-1 text-xs text-muted">{group}</div>}
-          <button type="button" data-choice-key={key} disabled={option.disabled} title={option.title || undefined} onClick={() => choose(option)}
-            className={`${ACTION_BOX_CLASS} justify-start text-left disabled:opacity-40 ${SUBTLE_ACTION_COLOR_CLASS} ${SUBTLE_ACTION_INTERACTION_CLASS}`}>
-            {named && key ? <Mnemonic text={option.textContent ?? ''} k={key} /> : <><span className="truncate">{option.textContent}</span><KeyHint k={key} /></>}
-          </button>
-        </div>;
-      })}
+/** Where a context's lists show: over its whole content, whichever control opened them. */
+const ContextDialogHost = createContext<HTMLElement | null>(null);
+
+/** `choices` in a dialog over the context, which a choice or Escape closes; outside a context, in place. */
+export function ContextChoices({ label, choices, onClose }: { label: string; choices: readonly ContextChoice[]; onClose(): void }) {
+  const host = useContext(ContextDialogHost);
+  const dialog = <ContextDialog label={label} onClose={onClose} className="flex flex-col p-1"
+    choices={choices.map(choice => ({ ...choice, onChoose: () => { onClose(); choice.onChoose(); } }))}>
+    <div className="shrink-0 truncate px-1.5 pb-1 pt-0.5 font-semibold">{label}</div>
   </ContextDialog>;
+  return host ? createPortal(dialog, host) : dialog;
 }
 
 /** What a context's content draws with. */
@@ -600,34 +541,35 @@ export interface ContextShellApi {
 
 /** A context's frame, terminal or browser: its reveal and exit, outside-press dismissal,
  *  teeth toward its source, placement, and keys (`docs/specs/layout.md` → Header context menu). */
-export function ContextShell({ kind, mode, closing = false, origin, placement, keysLive, onClose, modal, ownsKeys, children }: {
+export function ContextShell({ kind, mode, closing = false, origin, placement, onClose, ownsKeys, children }: {
   kind: 'terminal' | 'browser'; mode: ContextMode; closing?: boolean; origin?: { x: number; y: number };
-  placement?: TerminalContextViewProps['placement']; keysLive: boolean; onClose(): void;
-  /** A detail dialog over the content: Tab stays in it, Escape closes it, and the context's keys rest. */
-  modal?: { root: RefObject<HTMLElement | null>; close(): void } | null;
+  placement?: TerminalContextViewProps['placement']; onClose(): void;
   /** Whether a key pressed on `target` belongs to a terminal inside the context. */
   ownsKeys?(target: HTMLElement): boolean;
   children(api: ContextShellApi): ReactNode;
 }) {
-  // A hidden Workspace keeps its context open, drawing nothing.
-  useOccludePaneWebviews(useContext(WorkspaceActiveContext));
+  // A hidden Workspace keeps its context open, drawing nothing and answering no key.
+  const workspaceActive = useContext(WorkspaceActiveContext);
+  useOccludePaneWebviews(workspaceActive);
   const motionClass = motionIsInstant() ? '' : closing ? 'terminal-context-exit' : 'terminal-context-enter';
-  // A list a key opened, shown in the context: WebKit opens no native picker from a key.
-  const [choosing, setChoosing] = useState<HTMLSelectElement | null>(null);
-  const endChoosing = () => { setChoosing(null); surface.current?.focus({ preventScroll: true }); };
   const surface = useRef<HTMLElement>(null);
   const panel = useRef<HTMLDivElement>(null);
-  const content = useRef<HTMLDivElement>(null);
-  // Offsets of the opening pointer inside the surface; the keyframes clamp them.
+  const [content, setContent] = useState<HTMLDivElement | null>(null);
+  // The edge facing the source is cut into teeth that reach over it (DESIGN.md → "Terminal Context Teeth").
+  const teeth = placement && oppositeEdge(placement.side);
+  // Offsets of the opening pointer inside the surface, or with none (a key opened it) the middle
+  // of the teeth edge, so the reveal grows out of its source; the keyframes clamp them.
   useLayoutEffect(() => {
     const element = surface.current;
     if (!element) return;
     const rect = element.getBoundingClientRect();
-    element.style.setProperty('--context-origin-x', `${origin ? origin.x - rect.left : 0}px`);
-    element.style.setProperty('--context-origin-y', `${origin ? origin.y - rect.top : 0}px`);
-  }, [origin]);
-  useEffect(() => { if (!closing) surface.current?.focus({ preventScroll: true }); }, [closing]);
-  const close = useCallback(() => { if (surface.current) snapshotExit(surface.current, content.current); onClose(); }, [onClose]);
+    const across = (start: ContextSide, end: ContextSide, size: number) => teeth === end ? size : teeth === start || !teeth ? 0 : size / 2;
+    element.style.setProperty('--context-origin-x', `${origin ? origin.x - rect.left : across('left', 'right', rect.width)}px`);
+    element.style.setProperty('--context-origin-y', `${origin ? origin.y - rect.top : across('top', 'bottom', rect.height)}px`);
+  }, [origin, teeth]);
+  // A dialog shown on opening has already taken focus.
+  useEffect(() => { if (!closing && !surface.current?.contains(document.activeElement)) surface.current?.focus({ preventScroll: true }); }, [closing]);
+  const close = useCallback(() => { if (surface.current) snapshotExit(surface.current, content); onClose(); }, [onClose, content]);
   useEffect(() => {
     if (closing) return;
     // A portaled copy editor counts as where its anchor sits.
@@ -635,8 +577,6 @@ export function ContextShell({ kind, mode, closing = false, origin, placement, k
     document.addEventListener('pointerdown', outside, true);
     return () => document.removeEventListener('pointerdown', outside, true);
   }, [closing, close]);
-  // The edge facing the source is cut into teeth that reach over it (DESIGN.md → "Terminal Context Teeth").
-  const teeth = placement && oppositeEdge(placement.side);
   const count = useTeethCount(panel, teeth);
   const shape = teeth && count ? contextTeeth(teeth, count) : undefined;
   const reach = (side: ContextSide) => (side === teeth ? DEPTH : 0);
@@ -646,32 +586,34 @@ export function ContextShell({ kind, mode, closing = false, origin, placement, k
   const holdingFocus = (action: () => void) => () => { surface.current?.focus({ preventScroll: true }); action(); };
   const frameActions = <>
     {placement && <div role="group" aria-label="Context placement" className="flex shrink-0 items-center gap-0.5">{placement.available.map(side =>
-      <ContextAction key={side} label={`Place context at ${side}`} pressed={placement.side === side} keepFocus shortcut={CONTEXT_KEYS[side]} onClick={() => placement.onChange(side)}><PlacementIcon side={side} /></ContextAction>)}</div>}
-    <ContextAction label={`Close ${label.toLowerCase()}`} onClick={close} muted><XIcon size={15} /><KeyHint k={CONTEXT_KEYS.close} /></ContextAction>
+      <ContextAction key={side} label={`Place context at ${side}`} pressed={placement.side === side} keepFocus shortcut={CONTEXT_KEYS[side]} keyInLabel onClick={() => placement.onChange(side)}><PlacementIcon side={side} /></ContextAction>)}</div>}
+    <ContextAction label={`Close ${label.toLowerCase()}`} onClick={close} muted><XIcon size={15} /></ContextAction>
   </>;
   return <section ref={surface} aria-label={label} data-terminal-context data-context-kind={kind} data-context-mode={mode} tabIndex={-1} inert={closing} aria-hidden={closing || undefined} style={SURFACE_STYLE} data-context-side={placement?.side} data-context-teeth={teeth}
     className={`${motionClass} ${closing ? 'pointer-events-none' : ''} ${properties ? 'relative flex min-h-0 flex-col' : 'absolute inset-0'} font-mono text-sm text-foreground outline-none`}
     onContextMenu={event => event.preventDefault()}
     onKeyDown={event => {
-      if (!modal && ownsKeys?.(event.target as HTMLElement)) return;
-      if (modal && event.key === 'Tab') {
-        event.preventDefault();
-        stepFocus(Array.from(modal.root.current?.querySelectorAll<HTMLElement>('button:not(:disabled)') ?? []), event.shiftKey ? -1 : 1);
+      if (!workspaceActive || ownsKeys?.(event.target as HTMLElement)) return;
+      // A focused control answers Enter and Space itself, never their repeats or release,
+      // wherever the press moves the focus: into a list it opens, or the terminal it closes to.
+      if ((event.key === 'Enter' || event.key === ' ') && !isEditableTarget(event.target)) {
+        if (event.repeat) event.preventDefault(); else markKeyConsumed(event.code);
+        return;
       }
-      if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); if (modal) modal.close(); else close(); return; }
-      // A list or field keeps its own keys; Escape above still closes.
-      if (keysLive && !modal && contextKeyModifiersOk(event) && !isEditableTarget(event.target) && !(event.target instanceof HTMLSelectElement)
-        && surface.current && activateContextKey(surface.current, event.key, setChoosing)) {
-        event.preventDefault();
-        event.stopPropagation();
-      }
+      // A field keeps its own keys; Escape still closes. A dialog holds its own.
+      const answered = event.key === 'Escape' ? (close(), true)
+        : properties && contextKeyModifiersOk(event) && !isEditableTarget(event.target) && !!surface.current && activateContextKey(surface.current, event.key);
+      if (!answered) return;
+      event.preventDefault();
+      event.stopPropagation();
+      markKeyConsumed(event.code);
     }}>
-    <ContextKeysContext.Provider value={keysLive}>
-    <div ref={panel} className={`${TERMINAL_CONTEXT_SURFACE_CLASS} ${properties ? 'relative min-h-0' : 'absolute inset-0'} flex flex-col overflow-hidden`}
-      style={{ boxShadow: ELEVATED_PANE_SHADOW, clipPath: shape?.clip, ...teeth && { [`border${SIDE_NAME[teeth]}Width`]: 0 }, ...properties && (modal || choosing) && { minHeight: DETAIL_MIN_HEIGHT_PX } }}>
-    <div ref={content} className="terminal-context-content flex min-h-0 flex-1 flex-col">
-      <ContextChooseContext.Provider value={setChoosing}>{children({ teeth, reach, propertiesStyle, close, holdingFocus, frameActions })}</ContextChooseContext.Provider>
-      {choosing && <ContextChoices select={choosing} onDone={endChoosing} />}
+    <ContextKeysContext.Provider value={properties}>
+    {/* Properties are only as tall as their rows, so a dialog over them makes room. */}
+    <div ref={panel} className={`${TERMINAL_CONTEXT_SURFACE_CLASS} ${properties ? 'relative min-h-0 has-[[role=dialog]]:min-h-72' : 'absolute inset-0'} flex flex-col overflow-hidden`}
+      style={{ boxShadow: ELEVATED_PANE_SHADOW, clipPath: shape?.clip, ...teeth && { [`border${SIDE_NAME[teeth]}Width`]: 0 } }}>
+    <div ref={setContent} className="terminal-context-content flex min-h-0 flex-1 flex-col">
+      <ContextDialogHost.Provider value={content}>{children({ teeth, reach, propertiesStyle, close, holdingFocus, frameActions })}</ContextDialogHost.Provider>
     </div>
     </div>
     </ContextKeysContext.Provider>
@@ -681,34 +623,25 @@ export function ContextShell({ kind, mode, closing = false, origin, placement, k
 }
 
 export function TerminalContextView(p: TerminalContextViewProps) {
-  const detailRoot = useRef<HTMLDivElement>(null);
-  const [detail, setDetail] = useState(p.initialDetail ?? null);
-  useEffect(() => {
-    if (!detail) return;
-    const previous = document.activeElement as HTMLElement | null;
-    detailRoot.current?.querySelector<HTMLElement>('button')?.focus();
-    return () => { if (previous?.isConnected) previous.focus(); };
-  }, [detail]);
+  const [resetting, setResetting] = useState(p.initialReset ?? false);
   const [port, setPort] = useState<number | null>(null);
+  const [choosingPort, setChoosingPort] = useState(false);
   const [busy, setBusy] = useState(false);
   const { error, attempt } = useContextAttempt();
   const entries = p.scan.status === 'loaded' ? p.scan.entries : [];
   const selected = entries.find(entry => entry.port === port) ?? entries[0];
-  /** A detail-dialog action: closes the dialog on success and holds the buttons meanwhile. */
-  const submit = async (action: Action) => { setBusy(true); if (await attempt(action)) setDetail(null); setBusy(false); };
+  /** A Reset or Promote: closes the confirmation on success and holds the buttons meanwhile. */
+  const submit = async (action: Action) => { setBusy(true); if (await attempt(action)) setResetting(false); setBusy(false); };
   const resetAsks = p.resetAsks !== false;
-  const requestReset = () => { if (resetAsks) setDetail('reset'); else void submit(p.onReset); };
+  const requestReset = () => { if (resetAsks) setResetting(true); else void submit(p.onReset); };
   const isTool = p.terminalRole === 'tool';
   // A Tool's command is whatever its shell reported, line breaks included.
   const statusLabel = p.exited ? 'Aux exited' : p.runningCommand !== undefined ? `Running ${p.runningCommand.replace(/\s+/g, ' ')}…` : isTool ? 'At prompt' : null;
   const properties = p.mode === 'properties';
   const terminalName = isTool ? 'Tool' : 'Aux';
   const notification = p.notification && { heading: notificationHeading(p.notification), body: p.notification.body };
-  return <ContextShell kind="terminal" mode={p.mode} closing={p.closing} origin={p.origin} placement={p.placement}
-    keysLive={!!p.shortcuts && properties && !p.closing} onClose={p.onClose}
-    modal={detail ? { root: detailRoot, close: () => setDetail(null) } : null}
-    ownsKeys={target => !!target.closest('[data-aux-terminal], [data-context-terminal]')}
->
+  return <ContextShell kind="terminal" mode={p.mode} closing={p.closing} origin={p.origin} placement={p.placement} onClose={p.onClose}
+    ownsKeys={target => !!target.closest('[data-aux-terminal], [data-context-terminal]')}>
     {({ teeth, reach, propertiesStyle, close, holdingFocus, frameActions }) => {
       // Into the terminal is into its keyboard; back to properties parks focus on the context.
       const showAux = holdingFocus(() => p.onModeChange('aux', true));
@@ -717,7 +650,7 @@ export function TerminalContextView(p: TerminalContextViewProps) {
       const keepOpen = p.onKeepPreview && <ContextAction label="Keep open" shortcut={CONTEXT_KEYS.keepOpen} onClick={holdingFocus(() => p.onKeepPreview?.())}><PushPinIcon size={15} /><span className={WIDE_LABEL_CLASS}>Keep open</span></ContextAction>;
       return <>
       {properties ? <div data-context-properties className="@container min-h-0 overflow-auto pb-1" style={propertiesStyle}>
-        <HeaderRow workspaceMove={p.workspaceMove} surfaceId={p.surfaceId} onExplain={() => setDetail('title')} onCopyId={() => attempt(p.onCopyId)}
+        <HeaderRow workspaceMove={p.workspaceMove} surfaceId={p.surfaceId} onCopyId={() => attempt(p.onCopyId)}
           onImprove={p.onImprove && (() => { close(); p.onImprove!(); })} actions={<>
           {keepOpen}
           {p.navigation}
@@ -728,18 +661,21 @@ export function TerminalContextView(p: TerminalContextViewProps) {
         <div className="@container"><div className="grid grid-cols-[minmax(0,1fr)] items-start gap-x-2 pl-1 @[20rem]:grid-cols-[minmax(0,1fr)_auto]">
           <div className="grid min-w-0 grid-cols-[minmax(0,1fr)]">
             <DirRow cwd={p.cwd} explorerLabel={p.explorerLabel} canExplore={p.canExplore} onExplore={() => attempt(p.onExplore)} onCopyPath={() => attempt(p.onCopyPath)} />
-            <div data-context-ports className="flex min-h-6 min-w-0 items-center gap-1">
+            {/* A Tool's page is its browser, swapped in place; it has no port row. */}
+            {isTool ? p.display && <div data-context-display className="flex h-6 min-w-0 items-center gap-1">
+              {DISPLAY_ICON}
+              <PortLaunchActions url={p.display.url} offered={p.display.offered} current={p.display.current} onPort={mode => attempt(async () => { await p.display!.onDisplay(mode); close(); })} />
+            </div> : <div data-context-ports className="flex min-h-6 min-w-0 items-center gap-1">
               {PORT_ICON}
               {p.scan.status === 'scanning' ? <span className="truncate text-muted">Scanning ports…</span> : p.scan.status === 'failed' ? <span className="truncate text-error">Port scan failed · Reopen to try again</span> : !selected ? <span className="truncate text-muted">No listening ports</span> : <>
-                <div className="flex min-w-0 max-w-[45%] shrink items-center gap-2">
-                  {entries.length > 1 ? <><select aria-label="Port" title={`${entries.length} ports`} {...contextKey(CONTEXT_KEYS.port)} value={selected.port} onChange={e => setPort(Number(e.target.value))} className="h-6 min-w-0 rounded border border-input-border bg-input-bg px-1 text-foreground">{entries.map(entry => <option key={entry.port} value={entry.port}>{entry.host}:{entry.port}{entry.processName ? ` · ${entry.processName}` : ''}</option>)}</select><span className="shrink-0 text-muted"><Mnemonic text={`${entries.length} ports`} k={CONTEXT_KEYS.port} /></span></>
-                    : <span className="truncate" title={`${selected.host}:${selected.port}${selected.processName ? ` · ${selected.processName}` : ''}`}>{selected.host}:{selected.port} <span className="text-muted">{selected.processName}</span></span>}
-                </div>
+                <span className="min-w-0 truncate" title={portText(selected)}>{/* A narrow row keeps the port, never ellipsized down to a letter. */}<span className={WIDE_HINT_CLASS}>{selected.host}</span>:{selected.port}<span className={`text-muted ${WIDE_HINT_CLASS}`}> {selected.processName}</span></span>
+                {entries.length > 1 && <ContextAction label="Choose a port" shortcut={CONTEXT_KEYS.port} keyInLabel onClick={() => setChoosingPort(true)}><Mnemonic text={`${entries.length} ports`} k={CONTEXT_KEYS.port} /></ContextAction>}
+                {choosingPort && <ContextChoices label="Choose a port" choices={entries.map(entry => ({ text: portText(entry), current: entry === selected, onChoose: () => setPort(entry.port) }))} onClose={() => setChoosingPort(false)} />}
                 <span className="ml-1 h-3 shrink-0 border-l border-border" />
                 <PortLaunchActions url={selected.url} offered={p.offered} onPort={mode => attempt(() => p.onPort(selected, mode))}
                   onPush={url => attempt(async () => { await pushUrlToPhone(url); close(); })} />
               </>}
-            </div>
+            </div>}
           </div>
           {/* Stacked beside the rows they belong to, so they cost no height. */}
           <div data-context-alerts className="flex flex-wrap items-center gap-x-2 @[20rem]:grid @[20rem]:gap-x-1 @[20rem]:grid-cols-[auto_auto] @[20rem]:justify-items-end">
@@ -750,7 +686,10 @@ export function TerminalContextView(p: TerminalContextViewProps) {
           {BELL_ICON}<span className="truncate">{notification.heading && <span className="font-semibold">{notification.heading}</span>}{notification.heading && notification.body && ' '}{notification.body && <span className="text-muted">{notification.body}</span>}</span>
         </div>}
         <StatusList records={p.records ?? []} commandTitle={p.commandTitle ?? ''} />
-        {!detail && error && <ContextDiagnostic className="mt-1 break-words border-l-4 border-error bg-error/10 px-3 py-2">{error}</ContextDiagnostic>}
+        {p.onBreak && <div data-context-break className="flex justify-end">
+          <ContextAction label="Break this Tool apart" shortcut={CONTEXT_KEYS.break} keyInLabel onClick={() => { close(); p.onBreak!(); }}><LinkBreakIcon size={15} /><Mnemonic text="break tool apart" k={CONTEXT_KEYS.break} /></ContextAction>
+        </div>}
+        {!resetting && error && <ContextDiagnostic className="mt-1 break-words border-l-4 border-error bg-error/10 px-3 py-2">{error}</ContextDiagnostic>}
       </div> : <>
         {/* The aux header: what the terminal is, what it can do, and the way back to properties. */}
         <div data-context-aux-bar aria-label={`${terminalName} terminal status`}
@@ -774,14 +713,15 @@ export function TerminalContextView(p: TerminalContextViewProps) {
         <div data-context-ground className="flex min-h-0 flex-1 flex-col bg-terminal-bg"
           style={teeth && teeth !== 'top' ? { [`border${SIDE_NAME[teeth]}`]: `${DEPTH}px solid transparent` } : undefined}>
           {p.mismatch && <ContextDiagnostic className="mx-3 my-2 flex max-h-[40%] min-h-0 shrink items-start gap-2 overflow-auto border-l-4 border-error bg-error/10 px-3 py-2"><WarningIcon size={18} weight="fill" className="shrink-0 text-error" /><div className="min-w-0 break-words"><div className="font-semibold">Aux directory differs from parent</div><div className="mt-1 grid grid-cols-[4rem_minmax(0,1fr)] gap-x-2"><span className="text-muted">Aux</span><strong>{p.auxCwd}</strong><span className="text-muted">Parent</span><span>{p.cwd}</span></div></div></ContextDiagnostic>}
-          {(p.warning || (!detail && error)) && <ContextDiagnostic className="mx-3 my-2 max-h-[40%] min-h-0 shrink overflow-auto break-words border-l-4 border-error bg-error/10 px-3 py-2">{p.warning || error}</ContextDiagnostic>}
+          {(p.warning || (!resetting && error)) && <ContextDiagnostic className="mx-3 my-2 max-h-[40%] min-h-0 shrink overflow-auto break-words border-l-4 border-error bg-error/10 px-3 py-2">{p.warning || error}</ContextDiagnostic>}
           <div className="min-h-16 flex-1 bg-terminal-bg text-terminal-fg">{p.children}</div>
         </div>
       </>}
-    {detail && <ContextDialog label={DETAILS[detail].label} root={detailRoot} onClose={() => setDetail(null)} className="p-4">
-      <div className="mb-3 flex items-center justify-between font-semibold"><span>{DETAILS[detail].heading}</span><ContextAction label="Close details" onClick={() => setDetail(null)} muted><XIcon size={14} /></ContextAction></div>
-      {detail === 'title' ? <div className="grid grid-cols-[8rem_1fr_auto] gap-x-3 gap-y-2">{p.titleSources.map((source, index) => <div className="contents" key={index}><span className="text-muted">{source.source}</span><span>{source.value}</span><span className="text-muted">{source.note}</span></div>)}</div> : <><p>Discard this aux terminal, including scrollback, unfinished input, and any running program? Unsaved edits will be lost.</p><p className="mb-4 mt-2 text-muted">A fresh aux terminal starts in the parent's current directory.</p><div className="flex justify-end gap-2"><ContextAction label="Keep aux terminal" onClick={() => setDetail(null)}>Keep aux terminal</ContextAction><ContextAction label="Discard and reset" busy={busy} onClick={() => void submit(p.onReset)}>Discard and reset</ContextAction></div></>}
-      {error && <ContextDiagnostic className="mt-2 text-error">{error}</ContextDiagnostic>}
+    {resetting && <ContextDialog label="Reset aux terminal" onClose={() => setResetting(false)} className="flex flex-col p-4" escape="cancel"
+      choices={[{ text: 'Keep aux terminal', onChoose: () => setResetting(false) }, { text: 'Discard and reset', busy, onChoose: () => void submit(p.onReset) }]}>
+      <div className="mb-3 font-semibold">Reset aux terminal?</div>
+      <p>Discard this aux terminal, including scrollback, unfinished input, and any running program? Unsaved edits will be lost.</p><p className="mb-3 mt-2 text-muted">A fresh aux terminal starts in the parent's current directory.</p>
+      {error && <ContextDiagnostic className="mb-2 text-error">{error}</ContextDiagnostic>}
     </ContextDialog>}
       </>;
     }}

@@ -3,7 +3,7 @@ import { flushSync } from 'react-dom';
 import { awaitWallHandle, mountingRefusal } from './dor-control-shared';
 import { getWallHandle } from './wall-handles';
 import { forgetWorkspaceSession, isWorkspaceTransferPending } from '../../lib/window-session-aggregator';
-import { cancelPendingConfirmation, dismissWorkspaceUi, requestConfirmation, setRenamingWorkspace, type WorkspaceConfirmation } from '../../lib/workspace-ui-store';
+import { cancelPendingConfirmation, dismissWorkspaceUi, getWorkspaceUiSnapshot, openWorkspaceMenu, requestConfirmation, setRenamingWorkspace, type WorkspaceConfirmation } from '../../lib/workspace-ui-store';
 import { closeWorkspace, createWorkspace, getActiveWorkspaceId, getWorkspacesSnapshot, isWorkspacePinned, moveWorkspace, renameWorkspace, resumeAutoWorkspaceName, setActiveWorkspace, setWorkspacePinned } from '../../lib/workspace-store';
 import { addPendingKill } from '../../lib/pending-kills';
 import { getAux, auxHasWork } from '../../lib/aux-terminal';
@@ -62,11 +62,6 @@ export const PINNED_CLOSE_REFUSAL = 'workspace is pinned; unpin it to close';
 
 /** Serialize closure and successor selection across the Window. */
 let closeInFlight = false;
-
-/** Whether a Workspace close is running anywhere in this Window. */
-export function isWorkspaceCloseInFlight(): boolean {
-  return closeInFlight;
-}
 
 /** Why this Workspace cannot start closing now, or null: every close verb and
  *  the tab menu's Close ask this one question. */
@@ -134,7 +129,7 @@ export async function closeWorkspaceWithSurfaces(
     // One question for every dirty Tool, before any Surface closes; a command
     // close refuses instead (`docs/specs/dor-tool.md` → Closing unsaved Tools).
     const editors = handle.dirtyToolIds();
-    if (editors.length && (mode === 'silent' || !await confirmToolEditorsClose(editors))) return UNSAVED_TOOL_REFUSAL;
+    if (editors.length && (mode === 'silent' || !await confirmToolEditorsClose(editors, true))) return UNSAVED_TOOL_REFUSAL;
     if (!isCurrent()) return 'Workspace close was superseded by a newer close or move';
     // Reopenable only whole: one member whose own close would ask leaves no
     // record, so the record is taken before any member closes.
@@ -334,6 +329,16 @@ export function nameWorkspace(id: WorkspaceId, name: string | null): string | nu
   if (name === null) resumeAutoWorkspaceName(id);
   else renameWorkspace(id, name);
   return null;
+}
+
+/** Open a tab's menu (`keyboard`: focus returns to the tab), never over an open
+ *  rename editor or a pending question, nor for a Workspace already on its way
+ *  out (`docs/specs/layout.md` → "Workspace tabs"). */
+export function requestWorkspaceMenu(id: WorkspaceId, keyboard: boolean): void {
+  const ui = getWorkspaceUiSnapshot();
+  if (ui.renamingId !== null || ui.confirmation !== null) return;
+  if (isWorkspaceTransferPending(id) || closeInFlight) return;
+  openWorkspaceMenu({ id, keyboard });
 }
 
 /** Open the strip's inline rename editor on a Workspace, unless its name

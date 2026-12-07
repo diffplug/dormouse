@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { Meta, StoryObj } from '@storybook/react';
-import { expect } from 'storybook/test';
+import { expect, userEvent, within } from 'storybook/test';
 import { ArrowClockwiseIcon, ArrowLeftIcon, ArrowRightIcon, FrameCornersIcon, XIcon } from '@phosphor-icons/react';
 import { PANE_HEADER_HEIGHT_PX } from '../components/design';
 import { BrowserContextView, type BrowserContextViewProps } from '../components/wall/BrowserContextView';
@@ -58,7 +58,7 @@ function BrowserPane({ f, onContextMenu }: { f: Fixture; onContextMenu(): void }
   </div>;
 }
 
-function BrowserContextStory({ initialScenario = 'webviewDev', shortcuts = false, wallWidth = 1100, wallHeight = 640, split = 0.42 }: { initialScenario?: Scenario; shortcuts?: boolean; wallWidth?: number; wallHeight?: number; split?: number; expand?: boolean }) {
+function BrowserContextStory({ initialScenario = 'webviewDev', wallWidth = 1100, wallHeight = 640, split = 0.42 }: { initialScenario?: Scenario; wallWidth?: number; wallHeight?: number; split?: number; openList?: boolean }) {
   const [scenario, setScenario] = useState<Scenario>(initialScenario);
   const [open, setOpen] = useState(true);
   const [side, setSide] = useState<ContextSide | undefined>();
@@ -85,7 +85,7 @@ function BrowserContextStory({ initialScenario = 'webviewDev', shortcuts = false
         <BrowserPane f={f} onContextMenu={() => setOpen(true)} />
       </div>
       {open && <div className="absolute flex flex-col" style={contextHostStyle(placement, 'properties')}>
-        <BrowserContextView key={scenario} surfaceId="surface:12" {...f} todo={todo[scenario] ?? f.todo} shortcuts={shortcuts}
+        <BrowserContextView key={scenario} surfaceId="surface:12" {...f} todo={todo[scenario] ?? f.todo}
           placement={{ side: placement.side, available: placement.available, onChange: setSide }}
           onClose={() => setOpen(false)} onTodo={() => setTodo(current => ({ ...current, [scenario]: !(current[scenario] ?? f.todo) }))}
           onBack={() => {}} onForward={() => {}} onReload={() => {}} onCopy={async () => {}} onDisplay={() => {}} />
@@ -101,11 +101,7 @@ const meta = {
   args: { initialScenario: 'webviewDev' },
   play: async ({ args, canvasElement }) => {
     const panel = canvasElement.querySelector<HTMLElement>('[data-context-kind="browser"]')!;
-    // `+` shows every display action in the row, which wraps.
-    if (args.expand) {
-      panel.dispatchEvent(new KeyboardEvent('keydown', { key: '+', bubbles: true, cancelable: true }));
-      await new Promise(resolve => requestAnimationFrame(resolve));
-    }
+    if (args.openList) await userEvent.click(within(panel).getByRole('button', { name: 'Switch where this page shows' }));
     const bounds = panel.getBoundingClientRect();
     // Rows stack: none overlaps the next, however many lines it takes.
     const rows = [...panel.querySelectorAll<HTMLElement>('[data-context-properties] > .grid > *')];
@@ -131,10 +127,9 @@ export default meta;
 type Story = StoryObj<typeof meta>;
 
 export const Default: Story = {};
-export const Keyboard: Story = { args: { shortcuts: true } };
-export const AgentBrowser: Story = { args: { initialScenario: 'agentBrowser', shortcuts: true } };
+export const AgentBrowser: Story = { args: { initialScenario: 'agentBrowser' } };
 /** A lone browser pane: the context covers its top half. */
 export const SinglePane: Story = { args: { initialScenario: 'webviewSite', split: 0 } };
-/** Every display action shown, wrapped onto more lines. */
-export const KeyboardExpanded: Story = { args: { initialScenario: 'agentBrowser', shortcuts: true, expand: true } };
+/** Every place the page can show, numbered, the current one marked. */
+export const SwitchList: Story = { args: { initialScenario: 'agentBrowser', openList: true } };
 export const Narrow: Story = { args: { initialScenario: 'playwrightFixed', wallWidth: 760, split: 0.5 } };
