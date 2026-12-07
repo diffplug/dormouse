@@ -62,11 +62,6 @@ export interface PendingShellOpts {
   untouched?: boolean;
   /** Raw command string typed into the spawned interactive shell once it reaches a prompt; seeded as the pane's command run. */
   command?: string;
-  /** An approved Tool's: the command is keyed and typed only at a launch
-   *  prompt (`launchAtPrompt`), `onWrite` running as it is written. `dor
-   *  split` leaves it unset and types best-effort into any shell. */
-  requireIntegration?: boolean;
-  onWrite?: () => void;
 }
 
 export const registry = new Map<string, TerminalEntry>();

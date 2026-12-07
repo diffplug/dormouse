@@ -486,7 +486,7 @@ describe('terminal-registry alert behavior', () => {
     const received: string[] = [];
     fakePlatform.setInputHandler(id, (data) => received.push(data));
 
-    restoreTerminal(id, { shell: '/bin/zsh', command: 'pnpm storybook', requireIntegration: true });
+    restoreTerminal(id, { shell: '/bin/zsh', command: 'pnpm storybook' });
     // Nothing runs before the line is written.
     expect([getTerminalPaneState(id).currentCommand, received]).toEqual([null, []]);
 
@@ -560,7 +560,7 @@ describe('terminal-registry alert behavior', () => {
     const id = 'restored-tool-cmd';
     const received: string[] = [];
     fakePlatform.setInputHandler(id, (data) => received.push(data));
-    restoreTerminal(id, { shell: 'C:\\Windows\\System32\\cmd.exe', command: 'view a.md', requireIntegration: true });
+    restoreTerminal(id, { shell: 'C:\\Windows\\System32\\cmd.exe', command: 'view a.md' });
     await vi.advanceTimersByTimeAsync(200);
     expect(received).toEqual([]);
     fakePlatform.sendOutput(id, 'Microsoft Windows\r\n\r\nC:\\repo>');
@@ -573,7 +573,7 @@ describe('terminal-registry alert behavior', () => {
     const received: string[] = [];
     fakePlatform.setInputHandler(id, (data) => received.push(data));
 
-    restoreTerminal(id, { command: 'pnpm storybook', requireIntegration: true });
+    restoreTerminal(id, { command: 'pnpm storybook' });
     await vi.advanceTimersByTimeAsync(9_000);
     expect(received).toEqual([]);
     applyTerminalSemanticEvents(id, [{ type: 'promptStart' }]);
@@ -607,7 +607,7 @@ describe('terminal-registry alert behavior', () => {
   it('keeps reported CWD when seeding the actual launch and lets authentic boundaries win', async () => {
     const id = 'launch-current-cwd';
     fakePlatform.setInputHandler(id, () => {});
-    restoreTerminal(id, { command: 'pnpm dev', cwd: '/old', requireIntegration: true });
+    restoreTerminal(id, { command: 'pnpm dev', cwd: '/old' });
     fakePlatform.sendOutput(id, '\x1b]633;P;Cwd=/actual\x07\x1b]633;A\x07\x1b]633;B\x07');
     await vi.advanceTimersByTimeAsync(200);
     expect(getTerminalPaneState(id).currentCommand).toMatchObject({ source: 'user_input', cwdAtStart: { path: '/actual', source: 'osc633' } });
@@ -1185,8 +1185,8 @@ describe('launchAtPrompt — dor ensure requires OSC 633', () => {
 
   it('drops the command when OSC 633 never arrives (no half-run on cmd.exe-like shells)', () => {
     const id = 'ensure-no-osc';
-    setPendingShellOpts(id, { command: 'pnpm dev', requireIntegration: true });
     getOrCreateTerminal(id);
+    void launchAtPrompt(id, 'pnpm dev', { seed: true });
     const typed = captureTypedInput(id);
 
     vi.advanceTimersByTime(8_100); // past the 8s integration window, no OSC applied
@@ -1196,8 +1196,8 @@ describe('launchAtPrompt — dor ensure requires OSC 633', () => {
 
   it('types the command once OSC 633 is detected', async () => {
     const id = 'ensure-osc';
-    setPendingShellOpts(id, { command: 'pnpm dev', requireIntegration: true });
     getOrCreateTerminal(id);
+    void launchAtPrompt(id, 'pnpm dev', { seed: true });
     const typed = captureTypedInput(id);
 
     vi.advanceTimersByTime(2_000);
@@ -1211,7 +1211,7 @@ describe('launchAtPrompt — dor ensure requires OSC 633', () => {
     expect(typed.filter((data) => data === 'pnpm dev\r')).toHaveLength(1);
   });
 
-  it('split (no requireIntegration) still types best-effort without OSC', async () => {
+  it('a split\'s staged command still types best-effort without OSC', async () => {
     const id = 'split-no-osc';
     setPendingShellOpts(id, { command: 'pnpm dev' });
     getOrCreateTerminal(id);

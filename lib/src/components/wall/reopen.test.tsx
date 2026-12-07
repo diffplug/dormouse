@@ -237,7 +237,7 @@ describe('Reopen', () => {
       expect(leafIds()).toEqual(['surface:a']);
       await pressU();
       const reopened = leafIds().find(id => id !== 'surface:a')!;
-      expect(restore).toHaveBeenCalledWith(reopened, expect.objectContaining({ command: params.command, requireIntegration: true }));
+      expect(restore).toHaveBeenCalledWith(reopened, expect.objectContaining({ command: params.command }));
     } finally {
       terminalRegistry.removeTerminalPaneState('surface:viewer');
       resetToolDirty();

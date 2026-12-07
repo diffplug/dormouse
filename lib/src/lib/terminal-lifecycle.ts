@@ -524,10 +524,7 @@ export function getOrCreateTerminal(id: string): TerminalEntry {
   });
   // A new pane starts where it was asked to, until its shell says otherwise.
   seedTerminalManualCwd(id, shellOpts?.cwd);
-  if (shellOpts?.command) {
-    const keyed = shellOpts.requireIntegration === true;
-    launchCommand(id, shellOpts.command, keyed, keyed ? LAUNCH_PROMPT_TIMEOUT_MS : SPLIT_PROMPT_TIMEOUT_MS, shellOpts.onWrite);
-  }
+  if (shellOpts?.command) launchCommand(id, shellOpts.command, false, SPLIT_PROMPT_TIMEOUT_MS);
   seedProcessCwdAfterSpawn(id, entry);
 
   return entry;
@@ -612,9 +609,9 @@ function spawnEntryPty(id: string, entry: TerminalEntry, spawn: SpawnSeed): void
  *  the shell's own prompt rather than typing into its startup, which swallows
  *  keystrokes; a keyed one waits for its launch prompt, and runs only from its
  *  write, so no prompt before it ends a Tool's run. */
-function launchCommand(id: string, command: string, keyed: boolean, timeoutMs: number, before?: () => void): void {
+function launchCommand(id: string, command: string, keyed: boolean, timeoutMs: number): void {
   if (!keyed) seedLaunchedCommand(id, command);
-  void launchAtPrompt(id, command, { keyed, seed: true, timeoutMs, before });
+  void launchAtPrompt(id, command, { keyed, seed: true, timeoutMs });
 }
 
 // A cold restore never replays a transcript — scrollback is not persisted
@@ -625,7 +622,6 @@ export function restoreTerminal(
   opts: SessionSeed & SpawnSeed & {
     resumeCommand?: string | null;
     command?: string | null;
-    requireIntegration?: boolean;
   },
 ): TerminalEntry {
   const existing = registry.get(id);
@@ -644,11 +640,10 @@ export function restoreTerminal(
     // an agent simply appears. It also states the discontinuity the resume hides
     // — the interrupted turn did not continue.
     if (resume) entry.terminal.write(`${DIM}⟲ resuming agent session: ${resume}${RESET}\r\n`);
-    // A restored Tool has no handler to drop it as `dor ensure` does: it waits
-    // for its launch prompt as long as its shell lives, since a restore spawns
-    // every shell at once and a slow profile can pass 8 s.
-    const keyed = opts.requireIntegration === true;
-    launchCommand(id, command, keyed, keyed ? Infinity : SPLIT_PROMPT_TIMEOUT_MS);
+    // A restored Tool waits for its launch prompt as long as its shell lives,
+    // since a restore spawns every shell at once and a slow profile can pass
+    // 8 s; one whose shell dies first ends as a plain terminal (run end).
+    launchCommand(id, command, !resume, resume ? SPLIT_PROMPT_TIMEOUT_MS : Infinity);
   }
 
   return entry;

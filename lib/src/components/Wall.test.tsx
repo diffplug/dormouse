@@ -114,6 +114,9 @@ const okToolLookup = (key: string[] | null) => ({
 
 /** The shell in `id` is back at its prompt. */
 const promptBack = (id: string): void => terminalRegistry.applyTerminalSemanticEvents(id, [{ type: 'promptStart' }]);
+/** The commands typed into `id` so far, as the user knows them. */
+const typedInto = (id: string): string[] => vi.mocked(fake.writePty).mock.calls
+  .filter(([to]) => to === id).map(([, data]) => withoutToolLaunch(data.replace(/\r$/, '')));
 
 /** `installBrowserHost`, on the adapter this file's tests read as `fake`. */
 function hostBrowsers(...args: Parameters<typeof installBrowserHost>): ReturnType<typeof installBrowserHost> {
@@ -3371,6 +3374,7 @@ describe('Wall on the Lath engine', () => {
     });
     Object.assign(fake, { toolControl });
     const engine = vi.spyOn(lathWallEngine, 'createLathWallEngine');
+    vi.spyOn(fake, 'writePty');
     let id: string | undefined;
     try {
       await act(async () => root.render(<Wall initialPaneIds={['surface:a']} />));
@@ -3398,7 +3402,8 @@ describe('Wall on the Lath engine', () => {
       expect(toolControl.mock.calls.filter(([request]) => request.op === 'lookup')).toHaveLength(3);
       expect(container.querySelector(`[data-session-id="${id}"]`)).not.toBeNull();
       expect(container.querySelector('[role="alert"]')).toBeNull();
-      expect(pendingShellOpts.get(id!)?.command).toBe('view /repo/file.md');
+      await waitUntil(() => typedInto(id!).length > 0);
+      expect(typedInto(id!)).toEqual(['view /repo/file.md']);
       expect((engine.mock.results[0].value as lathWallEngine.LathWallEngine).getMeta(id!)?.params).toMatchObject({
         toolOrigin: { file: '/repo/dormouse.yml' }, toolLaunch: { cwd: '/repo', args: ['file.md'] } });
       act(() => {
@@ -3409,6 +3414,32 @@ describe('Wall on the Lath engine', () => {
     } finally {
       if (id) { pendingShellOpts.delete(id); act(() => terminalRegistry.removeTerminalPaneState(id!)); }
     }
+  });
+
+  it('leaves an approved Tool whose line is never written a plain terminal', async () => {
+    const toolControl = vi.fn(async (request: { op: string }) => {
+      if (request.op === 'trust') return { status: 'trust-recorded' };
+      const common = { projectRoot: '/repo', path: '/repo/dormouse.yml', name: 'viewer', run: ['view', '/repo/file.md'] };
+      return toolControl.mock.calls.length === 1 ? { ...common, status: 'untrusted', upstreamUrl: null, warnings: [] }
+        : { ...common, status: 'ok', render: 'iframe', port: 'auto', key: null, warnings: [] };
+    });
+    Object.assign(fake, { toolControl });
+    const engine = vi.spyOn(lathWallEngine, 'createLathWallEngine');
+    const mint = vi.spyOn(fake, 'mintToolLaunch').mockResolvedValue(null);
+    await act(async () => root.render(<Wall initialPaneIds={['surface:a']} />));
+    await flush();
+    const respond = vi.fn();
+    await act(async () => window.dispatchEvent(new CustomEvent('dormouse:control-request', { detail: {
+      method: SURFACE_CONTROL_METHODS.tool, params: { name: 'viewer', cwd: '/repo', args: ['file.md'] }, respond,
+    } })));
+    const id: string = respond.mock.calls[0][0].result.surfaceId;
+    const allow = [...container.querySelectorAll('button')].find(button => button.textContent?.includes('Always allow for folder'))!;
+    await act(async () => allow.click());
+    await waitUntil(() => mint.mock.calls.length > 0);
+    await flush();
+    expect((engine.mock.results[0].value as lathWallEngine.LathWallEngine).getMeta(id)?.component).toBe('terminal');
+    pendingShellOpts.delete(id);
+    act(() => terminalRegistry.removeTerminalPaneState(id));
   });
 
   it.each(['error', 'missing', 'throws'] as const)('keeps approval choices and stops before lookup when recording trust %s', async failure => {
@@ -3448,6 +3479,7 @@ describe('Wall on the Lath engine', () => {
         : { ...common, status: 'untrusted' as const, upstreamUrl: null, warnings: [] };
     });
     Object.assign(fake, { toolControl });
+    vi.spyOn(fake, 'writePty');
     await act(async () => root.render(<Wall initialPaneIds={['surface:a']} />));
     await flush();
     const ids: string[] = [];
@@ -3465,10 +3497,9 @@ describe('Wall on the Lath engine', () => {
     await act(async () => allow.click());
     await flush();
     expect(toolControl).toHaveBeenLastCalledWith({ op: 'lookup', name: 'viewer', cwd: '/repo', args: ['a b;$(bad).md'] });
-    expect(pendingShellOpts.get(ids[0])?.command).toBe("view 'a b;$(bad).md'");
+    await waitUntil(() => typedInto(ids[0]).length > 0);
+    expect(typedInto(ids[0])).toEqual(["view 'a b;$(bad).md'"]);
     act(() => {
-      // Its line written, as its pane's launch writes it.
-      pendingShellOpts.get(ids[0])!.onWrite!();
       terminalRegistry.seedTerminalManualCwd(ids[0], '/repo');
       reportRunning(ids[0], "view 'a b;$(bad).md'");
     });
@@ -3630,9 +3661,11 @@ describe('Wall on the Lath engine', () => {
 
   it.each([true, false])('keeps a tool deferred until trust succeeds (%s), lookup and shell staging finish', async grantSucceeds => {
     let toolId: string | undefined;
+    vi.spyOn(fake, 'writePty');
+    // Running once its line is written.
     vi.spyOn(terminalStateStore, 'getTerminalPaneState').mockImplementation(id => {
       const cwd = { path: '/repo', pathKind: 'posix', isRemote: false, source: 'osc633', updatedAt: 0 } as const;
-      return createTerminalPaneState({ cwd, currentCommand: id === toolId ? {
+      return createTerminalPaneState({ cwd, currentCommand: id === toolId && typedInto(id).length > 0 ? {
         id: 'approved-run', rawCommandLine: 'pnpm storybook', displayCommand: 'pnpm storybook',
         cwdAtStart: cwd, startedAt: 0, source: 'osc633_E',
       } : null });
@@ -3756,6 +3789,7 @@ describe('Wall on the Lath engine', () => {
       await flush();
       expect(container.querySelector(`[data-session-id="${toolId}"]`)).not.toBeNull();
       expect(pendingShellOpts.get(toolId)?.untouched).toBe(false);
+      await waitUntil(() => typedInto(toolId!).length > 0);
     } finally {
       vi.useRealTimers();
       if (toolId) pendingShellOpts.delete(toolId);
@@ -3764,9 +3798,11 @@ describe('Wall on the Lath engine', () => {
 
   it.each([false, true])('starts an approved tool before deferred minimize and never resurrects approval after a PTY creation error (%s)', async failAfterSpawn => {
     let toolId: string | undefined;
+    vi.spyOn(fake, 'writePty');
+    // Running once its line is written.
     vi.spyOn(terminalStateStore, 'getTerminalPaneState').mockImplementation(id => {
       const cwd = { path: '/repo', pathKind: 'posix', isRemote: false, source: 'osc633', updatedAt: 0 } as const;
-      return createTerminalPaneState({ cwd, currentCommand: id === toolId ? {
+      return createTerminalPaneState({ cwd, currentCommand: id === toolId && typedInto(id).length > 0 ? {
         id: 'approved-run', rawCommandLine: 'pnpm storybook', displayCommand: 'pnpm storybook',
         cwdAtStart: cwd, startedAt: 0, source: 'osc633_E',
       } : null });
@@ -3825,7 +3861,7 @@ describe('Wall on the Lath engine', () => {
 
       expect(fake.hasPty(toolId)).toBe(true);
       expect(getTerminalSpy).toHaveBeenCalledWith(toolId);
-      expect(consumedOpts).toMatchObject({ cwd: '/repo', command: 'pnpm storybook', untouched: false });
+      expect(consumedOpts).toMatchObject({ cwd: '/repo', untouched: false });
       expect(pendingShellOpts.has(toolId)).toBe(false);
       expect(container.textContent).not.toContain('Always allow');
       expect(container.querySelector('[role="alert"]')).toBeNull();
@@ -6403,16 +6439,22 @@ describe('a $TARGET Tool launched by name, through the real Tool host', () => {
     const target = join(dir, 'project', 'y.md');
     const pending = await launch({ name: 'pv', args: ['y.md'], cwd: join(dir, 'project') });
     expect(pending.status).toBe('pending');
+    const mint = fake.mintToolLaunch.bind(fake);
+    let command = '';
+    let release: (() => void) | undefined;
+    vi.spyOn(fake, 'mintToolLaunch').mockImplementation((id, line) => new Promise(resolve => {
+      command = line;
+      release = () => resolve(mint(id, line));
+    }));
     const allow = [...container.querySelectorAll('button')].find(button => button.textContent?.includes('Always allow for folder'))!;
     await act(async () => allow.click());
-    await waitUntil(() => pendingShellOpts.has(pending.surfaceId));
-    const { command, onWrite } = pendingShellOpts.get(pending.surfaceId)!;
-    // Saved as a plain terminal until its pane writes its line.
+    await waitUntil(() => release !== undefined);
+    // Saved as a plain terminal until its line is written.
     await act(async () => window.dispatchEvent(new Event('pagehide')));
     await flush();
     expect((fake.getState() as { lathLayout: { leafMeta: Record<string, unknown> } }).lathLayout.leafMeta[pending.surfaceId]).toMatchObject({ component: 'terminal' });
-    act(() => onWrite!());
-    started(pending.surfaceId, command!);
+    await act(async () => release!());
+    started(pending.surfaceId, command);
     expect(await savedParams(pending.surfaceId)).toMatchObject({ toolName: 'pv', toolTarget: target, toolArgv: ['glow', target] });
   });
 });

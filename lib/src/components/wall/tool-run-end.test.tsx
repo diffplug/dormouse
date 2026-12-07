@@ -120,8 +120,12 @@ describe('Run end', () => {
 
   const CMD = 'C:\\Windows\\System32\\cmd.exe';
   it.each([
-    ['approved', () => { terminalRegistry.setPendingShellOpts(ID, { shell: CMD, command: COMMAND, requireIntegration: true }); terminalRegistry.getOrCreateTerminal(ID); }],
-    ['restored', () => terminalRegistry.restoreTerminal(ID, { shell: CMD, command: COMMAND, requireIntegration: true })],
+    ['approved', () => {
+      terminalRegistry.setPendingShellOpts(ID, { shell: CMD });
+      terminalRegistry.getOrCreateTerminal(ID);
+      void terminalRegistry.launchAtPrompt(ID, COMMAND, { seed: true });
+    }],
+    ['restored', () => terminalRegistry.restoreTerminal(ID, { shell: CMD, command: COMMAND })],
     ['rehydrated', () => {
       terminalRegistry.createReapedTerminal(ID, { shell: CMD });
       terminalRegistry.rehydrateTerminal(ID, { shell: CMD, cwd: '/repo', command: COMMAND });
@@ -141,6 +145,24 @@ describe('Run end', () => {
       await act(async () => release());
       await waitUntil(() => typed.length > 0);
       expect([(await leaf()).component, terminalRegistry.getTerminalPaneState(ID).currentCommand?.rawCommandLine]).toEqual(['tool', COMMAND]);
+    } finally {
+      terminalRegistry.disposeSession(ID);
+    }
+  });
+
+  it.each([
+    ['restored', () => terminalRegistry.restoreTerminal(ID, { command: COMMAND })],
+    ['rehydrated', () => {
+      terminalRegistry.createReapedTerminal(ID, {});
+      terminalRegistry.rehydrateTerminal(ID, { cwd: '/repo', command: COMMAND });
+    }],
+  ])('ends a Tool %s into a shell that exits before its line is written', async (_, launch) => {
+    await mountTool(PARAMS, 'viewer', false);
+    try {
+      act(launch);
+      expect((await leaf()).component).toBe('tool');
+      act(() => fake.killPty(ID));
+      expect((await leaf()).component).toBe('terminal');
     } finally {
       terminalRegistry.disposeSession(ID);
     }

@@ -53,6 +53,7 @@ import {
   getActivitySnapshot,
   getOrCreateTerminal,
   getTerminalInstance,
+  launchAtPrompt,
   setTerminalUserTitle,
   UNNAMED_PANEL_TITLE,
   writeUserInput,
@@ -1846,19 +1847,11 @@ export function Wall({
           // Only a `dor tool` caller's launch waits on approval.
           toolLaunch: readToolLaunch({ cwd, args: pending.args }),
         });
-        // Hand the leaf its command only now. The approval marker stays in place
+        // Hand the leaf its shell only now. The approval marker stays in place
         // until after this write, so TerminalPanel cannot consume default options
         // while the host calls above are pending.
         const defaults = getDefaultShellOpts();
-        setPendingShellOpts(id, {
-          shell: defaults?.shell,
-          args: defaults?.args,
-          cwd,
-          untouched: false,
-          command,
-          requireIntegration: true,
-          onWrite: () => lath.store.updateParams(id, { toolUnstarted: undefined }),
-        });
+        setPendingShellOpts(id, { shell: defaults?.shell, args: defaults?.args, cwd, untouched: false });
         lath.store.updateParams(id, { toolPending: undefined, toolUnstarted: true });
         // The launch asked for this, and it was withheld so the prompt could be seen.
         if (pending.minimized) {
@@ -1867,6 +1860,11 @@ export function Wall({
           // `createSplitSurface` spawns before `addDoor` / `minimizePane`.
           getOrCreateTerminal(id);
           minimizePane(id);
+        }
+        // A line never written (no shell, no launch prompt) leaves the plain terminal.
+        if (!await launchAtPrompt(id, command, { seed: true, before: () => lath.store.updateParams(id, { toolUnstarted: undefined }) })) {
+          endToolDesignation(lath, id);
+          return;
         }
         await waitForToolRun(id, command, cwd);
       });

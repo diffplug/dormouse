@@ -4,6 +4,7 @@ import { becomeTerminalMeta, type LathWallEngine } from './lath-wall-engine';
 import { retireToolRun, toolLeaves } from './use-tool-serving';
 import type { DooredItem } from './wall-types';
 import { getTerminalPaneState, subscribeToTerminalPaneState } from '../../lib/terminal-state-store';
+import { registry } from '../../lib/terminal-store';
 import { isToolReaped, isToolStopping } from '../../lib/tool-reap-store';
 import { isReportedCommandLine } from '../../lib/osc-sanitize';
 import { clearHoldLapse, isHoldLapsed, isRunHeld, subscribeToRunHolds } from '../../lib/tool-run-hold';
@@ -13,15 +14,16 @@ import { clearHoldLapse, isHoldLapsed, isRunHeld, subscribeToRunHolds } from '..
  * (`docs/specs/dor-tool.md` -> Run end): its shell is back at a prompt after a
  * finished run of the designated command — or after any command, once a host
  * replacement lapsed — and the host is not replacing that run. A Session that
- * exited on its own ends its run too. A Tool booting, awaiting approval, or
- * taking over its caller has finished no such run; a reaped or stopping one
- * keeps its designation for the rehydrate.
+ * exited on its own ends its run too, its line written or not. A Tool booting,
+ * awaiting approval, or taking over its caller has finished no such run; a
+ * reaped or stopping one keeps its designation for the rehydrate.
  */
 export function toolRunEnded(id: string, params: unknown): boolean {
   if (!isToolParams(params) || params.toolPending !== undefined) return false;
   if (isToolReaped(id) || isToolStopping(id) || isRunHeld(id)) return false;
   const { currentCommand, lastCommand } = getTerminalPaneState(id);
-  return currentCommand === null && lastCommand !== null && (isHoldLapsed(id) || isReportedCommandLine(lastCommand.rawCommandLine, params.command));
+  return currentCommand === null && (lastCommand === null ? registry.get(id)?.exited === true
+    : isHoldLapsed(id) || isReportedCommandLine(lastCommand.rawCommandLine, params.command));
 }
 
 /** The Tool becomes the plain terminal it runs in, in place: same Session,
