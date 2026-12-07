@@ -41,8 +41,9 @@ const meta: Meta<typeof ExternalLinkModalStory> = {
 export default meta;
 type Story = StoryObj<typeof ExternalLinkModalStory>;
 
-// Match: terminal auto-detected the URL (no separate link text).
-export const Https: Story = {
+// A terminal's web link on a host without pane webviews (VS Code, the
+// website): one row, the system browser. Storybook's platform has none.
+export const HttpsWithoutWebviews: Story = {
   args: {
     uri: 'https://github.com/diffplug/dormouse/pull/72?tab=files',
     displayText: '',
