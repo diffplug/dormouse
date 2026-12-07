@@ -41,7 +41,7 @@ import {
   type WaitOutcome,
 } from '../../lib/terminal-registry';
 import { stripTerminalControls } from '../../lib/terminal-controls';
-import { mayEchoLaunch, squeezed } from '../../lib/tool-launch-line';
+import { squeezed } from '../../lib/tool-launch-line';
 import { registry } from '../../lib/terminal-store';
 import { cwdPathsEqual, surfaceRunsCommand, type TerminalPaneState } from '../../lib/terminal-state';
 import { isAllowedBinaryFor } from '../../lib/agent-browser-binary';
@@ -351,15 +351,6 @@ function completedCommandMatches(
     && surfaceRunsCommand({ ...state, currentCommand: state.lastCommand }, command, cwd);
 }
 
-/** A newly spawned Tool has no earlier command history. Its first command may
- * finish before the caller starts waiting, so a matching completion counts too.
- * Hold the launch queue through this wait; integration alone precedes injection. */
-export function waitForNewToolCommand(id: string, command: string, cwd: string, signal?: AbortSignal): Promise<WaitOutcome> {
-  return waitForTerminalState(id, state => surfaceRunsCommand(state, command, cwd)
-    || completedCommandMatches(state, command, cwd),
-  COMMAND_START_TIMEOUT_MS, signal);
-}
-
 /** What the pane shows of a launched command when replying: only evidence
  * available now. A previous completed run cannot prove a retarget/restart;
  * compare its run id with the history observed before injection. */
@@ -388,35 +379,36 @@ export function toolCommandState(
 export const PREVIEW_OUTPUT_QUIET_MS = 250;
 
 /**
- * Call `onReady` when the command just typed into `id` (at its prompt when this
- * starts) has finished, or has printed visible text and then been quiet for
+ * Call `onReady` when the command whose `line` is about to be typed into `id`
+ * has finished, or has printed visible text and then been quiet for
  * `PREVIEW_OUTPUT_QUIET_MS` while `terminalFace` holds: a preview slot switch's
  * terminal ready signal (docs/specs/dor-tool.md -> Switching the slot). Text is
  * visible when something other than controls, OSC payloads, whitespace, and the
- * echo of `command` or its launch line remains: a built-in viewer prints only
- * OSC, and the echo can arrive across reads or share one with the command's
- * first output. Returns its stop.
+ * echo of `line` remains: a built-in viewer prints only OSC, and the echo can
+ * arrive across reads or share one with the command's first output. Returns
+ * its stop.
  */
 export function watchTerminalReady(
   id: string,
-  command: string,
+  line: string,
   terminalFace: () => boolean,
   onReady: () => void,
 ): () => void {
   const platform = getPlatform();
   const before = getTerminalPaneState(id).lastCommand?.id ?? null;
+  const echo = squeezed(line);
   /** What has been read of the echo, until something other than it is. */
-  let echo: string | null = '';
+  let echoed: string | null = '';
   let quiet: ReturnType<typeof setTimeout> | undefined;
   const onData = (detail: PtyDataDetail) => {
-    if (detail.id !== id || getTerminalPaneState(id).currentCommand === null) return;
+    if (detail.id !== id) return;
     const text = squeezed(stripTerminalControls(detail.textData ?? detail.data));
     if (!text) return;
-    if (echo !== null && mayEchoLaunch(echo + text, command)) {
-      echo += text;
+    if (echoed !== null && echo.startsWith(echoed + text)) {
+      echoed += text;
       return;
     }
-    echo = null;
+    echoed = null;
     clearTimeout(quiet);
     quiet = setTimeout(() => { if (terminalFace()) onReady(); }, PREVIEW_OUTPUT_QUIET_MS);
   };
@@ -556,17 +548,18 @@ async function runToolInCallerPane(
  */
 async function typeToolCommand(
   id: string, command: string, cwd: string, signal?: AbortSignal,
-  { acceptCompletedRun = true, input }: { acceptCompletedRun?: boolean; input?: number } = {},
+  { acceptCompletedRun = true, input, before }: { acceptCompletedRun?: boolean; input?: number; before?: (line: string) => void } = {},
 ): Promise<WaitOutcome> {
   const previousRun = getTerminalPaneState(id).lastCommand?.id ?? null;
-  if (!await launchAtPrompt(id, command, { signal, input })) return 'aborted';
+  if (!await launchAtPrompt(id, command, { signal, input, before })) return 'aborted';
   return waitForToolRun(id, command, cwd, previousRun, signal, acceptCompletedRun);
 }
 
-/** `typeToolCommand`'s wait, once its command is typed: `previousRun` is the
- *  shell's last finished run before the typing. */
-function waitForToolRun(
-  id: string, command: string, cwd: string, previousRun: string | null, signal?: AbortSignal, acceptCompletedRun = true,
+/** The wait once a Tool's command is typed: `previousRun` is the shell's last
+ *  finished run before the typing, none for a new shell, whose first command
+ *  may finish before the wait starts. */
+export function waitForToolRun(
+  id: string, command: string, cwd: string, previousRun: string | null = null, signal?: AbortSignal, acceptCompletedRun = true,
 ): Promise<WaitOutcome> {
   return waitForTerminalState(
     id,
@@ -1651,11 +1644,11 @@ export function useDorControl({
         };
         if (documentLink && sourceChanged()) return;
         /** Hand the switch's ghost to `id`'s terminal and retarget its leaf to
-         *  `command`, already quoted for its shell. */
-        const retargetInPlace = (id: string, command: string, token: number | null, pin: boolean): void => {
+         *  `command`, already quoted for its shell, as `line` runs it. */
+        const retargetInPlace = (id: string, command: string, line: string, token: number | null, pin: boolean): void => {
           if (token !== null) {
             commitPreviewTransition(id, token,
-              ready => watchTerminalReady(id, command, () => toolFace(lath.getMeta(id)?.params) === 'terminal', ready));
+              ready => watchTerminalReady(id, line, () => toolFace(lath.getMeta(id)?.params) === 'terminal', ready));
           }
           retargetToolLeaf(lath, id, { title: toolName ?? command, identity: { ...identity, command } }, pin ? previewSlot.pin : undefined);
         };
@@ -1723,11 +1716,12 @@ export function useDorControl({
           // The destination entry is rewritten from live params when the
           // Surface leaves it; only its `cwd` outlives that.
           const nextHistory = commitToolHistory(history, current, toolLocation(toolParams, cwd)!, historyIndex);
-          retargetInPlace(id, nextCommand, token, isPreviewSlotParams(source));
-          lath.store.updateParams(id, { toolHistory: nextHistory, toolRehydrate: held });
           const previousRunId = getTerminalPaneState(id).lastCommand?.id ?? null;
           const nextCwd = runDirectory(id);
-          const started = await typeToolCommand(id, nextCommand, nextCwd, detail.signal, { acceptCompletedRun: true, input });
+          const started = await typeToolCommand(id, nextCommand, nextCwd, detail.signal, { acceptCompletedRun: true, input, before: (line) => {
+            retargetInPlace(id, nextCommand, line, token, isPreviewSlotParams(source));
+            lath.store.updateParams(id, { toolHistory: nextHistory, toolRehydrate: held });
+          } });
           if (started !== 'ready') {
             if (token !== null) endPreviewTransition(id, token);
             // Restore only into the untouched prompt we own, never into a
@@ -1813,13 +1807,15 @@ export function useDorControl({
           if (!previous || !isTargetable(slotId)) return false;
           // Quoted for the slot's shell; the caller's directory is not the slot's.
           const slotCommand = toolRunCommand(toolRun, slotId);
-          retargetInPlace(slotId, slotCommand, slotSwitch?.id === slotId ? slotSwitch.token : null, pin);
-          if (held) lath.store.updateParams(slotId, { toolRehydrate: held });
           const visible = revealTool(slotId, true);
           const slotCwd = runDirectory(slotId);
           const previousRun = getTerminalPaneState(slotId).lastCommand?.id ?? null;
-          // A newer preview superseding this one before the line is typed stops it.
-          if (!await launchAtPrompt(slotId, slotCommand, { signal: previewSignal ?? detail.signal, input })) {
+          // A newer preview superseding this one before the line is typed stops
+          // it, and the leaf is retargeted only as the line is written.
+          if (!await launchAtPrompt(slotId, slotCommand, { signal: previewSignal ?? detail.signal, input, before: (line) => {
+            retargetInPlace(slotId, slotCommand, line, slotSwitch?.id === slotId ? slotSwitch.token : null, pin);
+            if (held) lath.store.updateParams(slotId, { toolRehydrate: held });
+          } })) {
             if (answeredSuperseded()) return true;
             // Given up: the slot's designation ends with the run it replaced.
             releaseRunHold(slotId);
@@ -1903,7 +1899,7 @@ export function useDorControl({
             // Held like any launch until the command reports, so a queued
             // request for this key finds it running.
             if (rehydrated) {
-              if (await waitForNewToolCommand(match.id, rehydrated.command, rehydrated.cwd, detail.signal) !== 'ready') {
+              if (await waitForToolRun(match.id, rehydrated.command, rehydrated.cwd, null, detail.signal) !== 'ready') {
                 detail.respond({ ok: false, error: `surface '${match.id}' command did not restart` });
                 return;
               }
@@ -1994,7 +1990,7 @@ export function useDorControl({
           cwd,
           minimized: created.value.minimized,
         });
-        await waitForNewToolCommand(created.value.id, command, cwd, detail.signal);
+        await waitForToolRun(created.value.id, command, cwd, null, detail.signal);
       };
       // Serialize every tool request behind the last one. Each `dor`
       // invocation is its own socket connection, so two handlers otherwise

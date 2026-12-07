@@ -444,27 +444,21 @@ export function waitForTerminalState(
 }
 
 /**
- * Type `command` into `id`'s shell as the host launches it, answering whether
- * it wrote it: every host-typed launch comes here (a fresh, approved,
- * restored, taken-over, or retargeted Tool, `dor ensure`, `dor split`).
- *
- * It waits up to `timeoutMs` for a prompt of the first PTY generation it
- * sees: one the host can key a launch at (`hasLaunchPrompt`), or for an
- * unkeyed command any prompt, which it types at blind once the wait runs out.
- * A `keyed` command runs under a fresh Tool key (`toolLaunchLine`) in the
- * family of the shell the PTY's owner started, and bare where no launch can
- * be keyed. Nothing is written once the mint is refused, `signal` aborts, the
- * generation is replaced or gone, the user has typed into the Session since
- * `input`, its input count when the launch was asked for, or the caller's own
- * `still` fails: all checked again just before the write. The command is seeded as running as the line
- * is written, where integration will not report it, or always with `seed`, as
- * a launch into a fresh shell is.
+ * Type `command` at `id`'s prompt as the host launches it, answering whether
+ * it wrote: every host-typed launch comes here. It waits up to `timeoutMs` for
+ * a prompt of the first PTY generation it sees: a launch prompt
+ * (`hasLaunchPrompt`) for a `keyed` command, which runs under a fresh Tool key
+ * in the family of the shell the PTY's owner started; any for a bare one,
+ * typed blind once the wait runs out. Nothing is written once the mint is
+ * refused, `signal` aborts, the generation is replaced or gone, the Session
+ * took input since `input`, or `still` fails, all checked again just before
+ * the write, which `before` sees with the line it writes.
  */
 export async function launchAtPrompt(
   id: string,
   command: string,
-  { keyed = true, signal, timeoutMs = LAUNCH_PROMPT_TIMEOUT_MS, input = getSessionInputVersion(id), seed = false, still }:
-    { keyed?: boolean; signal?: AbortSignal; timeoutMs?: number; input?: number; seed?: boolean; still?: () => boolean } = {},
+  { keyed = true, signal, timeoutMs = LAUNCH_PROMPT_TIMEOUT_MS, input = getSessionInputVersion(id), seed = false, still, before }:
+    { keyed?: boolean; signal?: AbortSignal; timeoutMs?: number; input?: number; seed?: boolean; still?: () => boolean; before?: (line: string) => void } = {},
 ): Promise<boolean> {
   let generation: { entry: TerminalEntry; spawns?: number } | undefined;
   /** Whether the generation this launch is for still lives; before the
@@ -488,6 +482,8 @@ export async function launchAtPrompt(
     const shell = keyedShell(minted.shell);
     if (shell) line = toolLaunchLine(shell, minted.launch, command);
   }
+  before?.(line);
+  // Running from the write; where integration reports it, only a fresh shell's is seeded.
   if (seed || !isPaneOscDriven(id)) seedLaunchedCommand(id, command);
   platform.writePty(id, `${line}\r`);
   return true;

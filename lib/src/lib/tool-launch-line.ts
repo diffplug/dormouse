@@ -72,19 +72,6 @@ export function isToolLaunchSetup(title: string): boolean {
 /** `text` without whitespace or controls, as an echo is compared. */
 export const squeezed = (text: string): string => text.replace(/[\s\p{Cc}]+/gu, '');
 
-/** Whether `seen`, squeezed, can still be the start of the echo of `command`
- *  typed bare or as a launch line, in any shell under any id. */
-export function mayEchoLaunch(seen: string, command: string): boolean {
-  const bare = squeezed(command);
-  return bare.startsWith(seen) || Object.values(KEY_LINES).some(([before, after, end]) => {
-    const head = squeezed(before);
-    if (seen.length <= head.length) return head.startsWith(seen);
-    const rest = seen.slice(head.length);
-    return seen.startsWith(head) && /^[0-9a-f]{0,32}$/.test(rest.slice(0, 32))
-      && (rest.length <= 32 || squeezed(after + command + end).startsWith(rest.slice(32)));
-  });
-}
-
 /** A reported command line or title as the user knows it: without a launch
  *  line's key statement, so headers, matching, and persistence see the bare
  *  command. */

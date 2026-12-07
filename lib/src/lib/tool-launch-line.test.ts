@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { TerminalProtocolParser } from './terminal-protocol';
-import { keyedShell, mayEchoLaunch, parseToolLaunchLine, squeezed, toolLaunchLine, withoutToolLaunch, type KeyedShell } from './tool-launch-line';
+import { keyedShell, parseToolLaunchLine, toolLaunchLine, withoutToolLaunch, type KeyedShell } from './tool-launch-line';
 
 const LAUNCH = '0123456789abcdef0123456789abcdef';
 /** `text` as a shell's `OSC 633;E` command line reports it. */
@@ -45,11 +45,4 @@ describe('a Tool launch line', () => {
     expect(new TerminalProtocolParser().process('\x1b]2;vim DOR_TOOL_KEY.md\x07').events).toMatchObject([{ event: { title: { title: 'vim DOR_TOOL_KEY.md' } } }]);
   });
 
-  it('takes the echo of its line, bare or keyed, however it is split, and nothing after it', () => {
-    const command = 'view /repo/a.md';
-    for (const line of [command, toolLaunchLine('cmd', LAUNCH, command), toolLaunchLine('posix', LAUNCH, command)]) {
-      for (let at = 0; at <= line.length; at += 1) expect(mayEchoLaunch(squeezed(line.slice(0, at)), command), line.slice(0, at)).toBe(true);
-      expect(mayEchoLaunch(squeezed(`${line}\r\n# a`), command)).toBe(false);
-    }
-  });
 });

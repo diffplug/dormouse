@@ -129,7 +129,7 @@ import { useWallKeyboard } from './wall/use-wall-keyboard';
 import { useSessionPersistence } from './wall/use-session-persistence';
 import { useDevServerPortCorrelation } from './wall/use-dev-server-ports';
 import { useAlertDelivery } from './wall/use-alert-delivery';
-import { queueToolSpawn, restartSurfaceInPlace, toolRunCommand, useDorControl, waitForNewToolCommand } from './wall/use-dor-control';
+import { queueToolSpawn, restartSurfaceInPlace, toolRunCommand, useDorControl, waitForToolRun } from './wall/use-dor-control';
 import { useWindowFocused } from './wall/use-window-focused';
 import { watchParkedFocus } from './wall/parked-focus';
 import { useEngagementFocus } from './wall/use-engagement-focus';
@@ -1821,7 +1821,7 @@ export function Wall({
           const state = getTerminalPaneState(match.id);
           const rehydrated = rehydrateTool(lath, match.id);
           if (rehydrated) {
-            if (await waitForNewToolCommand(match.id, rehydrated.command, rehydrated.cwd) !== 'ready') showShellSpawnNotice(match.id, 'command did not restart');
+            if (await waitForToolRun(match.id, rehydrated.command, rehydrated.cwd) !== 'ready') showShellSpawnNotice(match.id, 'command did not restart');
           }
           else if (state.currentCommand === null) {
             const matchedCommand = lath.getMeta(match.id)?.params?.command;
@@ -1867,7 +1867,7 @@ export function Wall({
           getOrCreateTerminal(id);
           minimizePane(id);
         }
-        await waitForNewToolCommand(id, command, cwd);
+        await waitForToolRun(id, command, cwd);
       });
     } catch (error) {
       showFailure(messageOf(error));
