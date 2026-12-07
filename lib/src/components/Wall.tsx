@@ -2100,7 +2100,8 @@ export function Wall({
   const returnPassthroughFocus = useCallback(() => {
     const active = document.activeElement;
     if (modeRef.current !== 'passthrough' || !activeRef.current || dialogKeyboardActiveRef.current) return;
-    if (active && active !== document.body) return;
+    // Focus left inside an inert subtree, as a closing context, is focus lost.
+    if (active && active !== document.body && !active.closest('[inert]')) return;
     focusSelected(true);
   }, [focusSelected]);
 
@@ -2112,6 +2113,12 @@ export function Wall({
     requestAnimationFrame(returnPassthroughFocus);
   }, [returnPassthroughFocus]);
   dialogsClosedRef.current = refocusPassthroughTerminal;
+  // A context that lets go hands the keyboard back, even one opened on a pane the selection is not on.
+  const contextWasOpen = useRef(false);
+  useEffect(() => {
+    if (contextWasOpen.current && !contextSourceId) refocusPassthroughTerminal();
+    contextWasOpen.current = !!contextSourceId;
+  }, [contextSourceId, refocusPassthroughTerminal]);
 
   // A page in a parked leaf or a hidden Workspace can still focus itself and take
   // every key; the visible Wall takes the keyboard back while either exists, with
