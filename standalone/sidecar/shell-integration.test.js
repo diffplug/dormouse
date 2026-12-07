@@ -11,6 +11,7 @@ const { execFileSync, spawnSync } = require('node:child_process');
 const { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { releaseExitedWindowsPty } = require('./pty-core');
 
 const dir = __dirname;
 
@@ -143,7 +144,12 @@ function interactiveBash(profile) {
     // from the developer's shell would change what history keeps.
     env: { PATH: process.env.PATH, HOME: home, TERM: 'xterm-256color' },
   });
-  const exited = new Promise((resolve) => shell.onExit(resolve));
+  // On Windows node-pty keeps an exited PTY's conout worker and input pipe
+  // alive, and with them this test process.
+  const exited = new Promise((resolve) => shell.onExit((e) => {
+    if (process.platform === 'win32') releaseExitedWindowsPty(shell);
+    resolve(e);
+  }));
   let output = '';
   let prompts = 0;
   let onPrompt = () => {};

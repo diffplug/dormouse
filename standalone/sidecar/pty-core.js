@@ -1612,6 +1612,20 @@ function pacedTextRuns(text) {
 }
 module.exports.pacedTextRuns = pacedTextRuns;
 
+// node-pty 1.2.0-beta.18 on Windows frees a PTY's conout worker thread (an
+// isolate, ~14 MB) and its input pipe only from `kill()`, and with
+// `useConptyDll` not even then: `kill()` waits for output a closed pipe never
+// sends. So every exited PTY pinned both for the life of the process, and a
+// process with no other work never exited. Call once the PTY has exited, when
+// ConPTY has flushed all it will. Optional chaining so a node-pty that renames
+// these internals degrades to the leak, not a crash.
+function releaseExitedWindowsPty(p) {
+  const agent = p?._agent;
+  try { agent?._conoutSocketWorker?.dispose(); } catch { /* already disposed */ }
+  try { agent?._inSocket?.destroy(); } catch { /* already destroyed */ }
+}
+module.exports.releaseExitedWindowsPty = releaseExitedWindowsPty;
+
 /** Whether `pid` still runs. An unknown pid reads as running: ConPTY names its
  *  shell's only once connected. EPERM is a process this one may not signal. */
 function isProcessAlive(pid) {
@@ -1846,6 +1860,7 @@ module.exports.create = function create(send, ptyModule, { platform = process.pl
     });
 
     p.onExit(({ exitCode, signal }) => {
+      if (platform === 'win32') releaseExitedWindowsPty(p);
       unpausable.add(p);
       resumePty(p);
       session.exitCode = exitCode;
