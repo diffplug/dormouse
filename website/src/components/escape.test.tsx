@@ -48,6 +48,18 @@ describe("Esc", () => {
     expect(document.activeElement).toBe(week.querySelector("summary"));
   });
 
+  it("closes a clicked week's runs without focusing its point again", () => {
+    const chart = mount(<CanaryRecall snapshot={snapshot as CanaryRecallSnapshot} />);
+    const week = chart.querySelector("details")!;
+    const point = week.querySelector("summary")!;
+    week.open = true;
+    point.focus();
+    const focus = vi.spyOn(point, "focus");
+    escape(point);
+    expect(week.open).toBe(false);
+    expect(focus).not.toHaveBeenCalled();
+  });
+
   it("closes Place To Paste from its text area", () => {
     const onClose = vi.fn();
     const box = mount(<PlaceToPaste onClose={onClose} />);

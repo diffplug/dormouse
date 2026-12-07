@@ -333,12 +333,15 @@ function RecallGraph({ weeks }: { weeks: RecallWeek[] }) {
         <ol
           aria-label="Percent caught per week, oldest first"
           className="absolute inset-0"
-          // Esc closes the week's runs that hold focus, back to its point.
+          // Esc closes the week's runs that hold focus, back to its point. A
+          // point that has focus already (it was clicked) keeps it: focusing it
+          // again from a key would draw its focus ring.
           onKeyDown={(event) => {
             const open = (event.target as Element).closest<HTMLDetailsElement>("details[open]");
             if (event.key !== "Escape" || !open) return;
             open.open = false;
-            open.querySelector("summary")?.focus();
+            const point = open.querySelector("summary");
+            if (point !== document.activeElement) point?.focus();
           }}
         >
           {weeks.map((week, i) => {
