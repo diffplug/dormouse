@@ -936,13 +936,21 @@ describe('iframe proxy leases', () => {
   });
 
   it('mints a new grant when a lease moves to another upstream, and closes the old one', async () => {
-    const a = await upstream((_q, s) => { s.writeHead(204); s.end(); });
-    const b = await upstream((_q, s) => { s.writeHead(204); s.end(); });
+    const a = await upstream((_q, s) => { s.writeHead(204, { 'x-upstream': 'a' }); s.end(); });
+    const b = await upstream((_q, s) => { s.writeHead(204, { 'x-upstream': 'b' }); s.end(); });
+    const load = (target: string) => request(target, { headers: { 'Sec-Fetch-Dest': 'iframe' } });
     const l = lease();
     const first = await frame(`http://127.0.0.1:${a}/`, leased(l));
+    expect((await load(first)).headers['clear-site-data']).toBeDefined();
     const moved = await frame(`http://127.0.0.1:${b}/`, leased(l));
-    expect(new URL(moved).origin).not.toBe(new URL(first).origin);
-    expect(await isListening(portOf(first))).toBe(false);
+    // The OS may hand the new grant the port the old one freed, so the origin
+    // can repeat; a fresh grant's first load clears what the old page left.
+    const movedLoad = await load(moved);
+    expect(movedLoad.headers['x-upstream']).toBe('b');
+    expect(movedLoad.headers['clear-site-data']).toBe('"cache", "storage"');
+    // Nothing at the old origin reaches the old upstream any more.
+    const old = await get(first).then((r) => r.headers['x-upstream'], () => 'closed');
+    expect(old).not.toBe('a');
   });
 
   it('revokes the grant at once when its lease is released, and only its own owner can', async () => {
