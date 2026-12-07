@@ -112,9 +112,9 @@ function ConfirmingButton({ ref, label, title, chord, done, onAction, children }
     const timer = setTimeout(() => setConfirmed(0), 1400);
     return () => clearTimeout(timer);
   }, [confirmed]);
-  return <button ref={ref} type="button" aria-label={label} title={title} data-modal-key={`${MOD.name}+${chord}`} className={modalActionButton({ tone: 'primary', class: 'shrink-0 whitespace-nowrap text-sm focus:outline focus:outline-1 focus:outline-focus-ring' })}
+  return <button ref={ref} type="button" aria-label={label} title={title} data-modal-key={`${MOD.name}+${chord}`} className={modalActionButton({ tone: 'primary', class: 'min-w-0 text-sm focus:outline focus:outline-1 focus:outline-focus-ring' })}
     onClick={() => { setConfirmed(0); void Promise.resolve(onAction()).then(success => { if (success) setConfirmed(value => value + 1); }); }}>
-    <ActionFace status={confirmed ? <><CheckIcon size={14} weight="bold" />{done}</> : null}>{children}<Shortcut onFill>{`${MOD.label}${chord}`}</Shortcut></ActionFace>
+    <ActionFace status={confirmed ? <><CheckIcon size={14} weight="bold" />{done}</> : null}>{children}<Shortcut onFill className="whitespace-nowrap">{`${MOD.label}${chord}`}</Shortcut></ActionFace>
   </button>;
 }
 
@@ -237,7 +237,7 @@ export function ToolImproveModal({ facts, home, onCopy, onOpenTerminal, onClose 
       className={modalReviewBlock({ density: 'compact', class: 'm-0 max-h-none min-h-24 shrink cursor-text select-text overflow-auto text-sm outline-none [overflow-wrap:anywhere] focus-visible:outline focus-visible:outline-focus-ring' })}>
       <PromptView lines={lines} details={details} />
     </pre>
-    {/* Short of room the buttons stack rather than shrink. */}
+    {/* Short of room the buttons stack, then a label wraps inside its button; its key stays whole. */}
     <div className="flex min-w-0 shrink-0 flex-wrap items-center justify-end gap-2 pt-1">
       {error && <span role="alert" className="min-w-0 flex-1 break-words text-error">{error}</span>}
       {origin && <ConfirmingButton label={`Open a terminal in ${directoryOf(origin.file)}`} title={printableExact(directoryOf(origin.file))} chord="Enter" done="Opened"
