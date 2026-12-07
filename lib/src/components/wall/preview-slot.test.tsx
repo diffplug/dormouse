@@ -542,6 +542,21 @@ describe('dor open --preview', () => {
     expect(typed['surface:slot']).toEqual(['\x03', 'l']);
   });
 
+  it('retargets the slot\'s leaf only as its line is written, after the final input check', async () => {
+    await mountSlot();
+    const mint = fake.mintToolLaunch.bind(fake);
+    let release: (() => void) | undefined;
+    vi.spyOn(fake, 'mintToolLaunch').mockImplementationOnce((...args) => new Promise(resolve => { release = () => resolve(mint(...args)); }));
+    const respond = await request({ file: 'b.md', preview: true });
+    await waitUntil(() => release !== undefined);
+    expect((await paramsOf('surface:slot'))?.toolTarget).toBe('/repo/a.md');
+    act(() => terminalRegistry.writeUserInput('surface:slot', 'l'));
+    await act(async () => release!());
+    await waitUntil(() => respond.mock.calls.length > 0);
+    expect(typed['surface:slot']).toEqual(['\x03', 'l']);
+    expect((await paramsOf('surface:slot'))?.toolTarget).not.toBe('/repo/b.md');
+  });
+
   it('holds a typed retarget until its command reports, whatever preview arrives next', async () => {
     await mountSlot({ slot: { holdStart: true } });
     expect(await answer(await request({ file: 'b.md', preview: true }))).toMatchObject({ status: 'retargeted', command: 'view /repo/b.md' });
@@ -2086,6 +2101,19 @@ it('keeps what a takeover\'s run announces as its line is written, as a shell th
   await waitUntil(() => typed['surface:a'].length > 0);
   await flush();
   expect(getToolAnnounce('surface:a')).toMatchObject({ port: 7007 });
+});
+
+it('types no takeover into a caller typed into during its lookup', async () => {
+  const toolControl = installHost();
+  await mountWall([]);
+  shell('surface:a', 'dor open a.md', { holdStart: true });
+  const lookup = toolControl.getMockImplementation()!;
+  toolControl.mockImplementationOnce(async request => { terminalRegistry.writeUserInput('surface:a', 'l'); return lookup(request); });
+  expect(await answer(await request({ file: 'a.md' }))).toMatchObject({ status: 'takeover', surfaceId: 'surface:a' });
+  act(() => returnToPrompt('surface:a'));
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 200)); });
+  expect(typed['surface:a']).toEqual(['l']);
+  expect((await paramsOf('surface:a'))?.surfaceType).not.toBe('tool');
 });
 
 describe('a Tool launch its mint refuses', () => {

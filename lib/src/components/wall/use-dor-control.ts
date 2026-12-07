@@ -515,6 +515,7 @@ async function runToolInCallerPane(
   /** Re-read after the wait, not only before it: the Workspace can close or
    *  transfer and the pane can be killed, minimized, or moved while `dor` exits. */
   stillEligible: () => boolean,
+  input: number,
   signal?: AbortSignal,
 ): Promise<void> {
   // A line left untyped leaves the pane the plain terminal it was. Whatever
@@ -522,7 +523,7 @@ async function runToolInCallerPane(
   // run's, and is retired as its line is written: a shell that runs it at
   // once (the playground's) announces before this resumes.
   if (!await launchAtPrompt(id, tool.command, {
-    signal, timeoutMs: PROMPT_RETURN_TIMEOUT_MS, still: () => !!lath.getMeta(id) && stillEligible(), before: () => retireToolRun(lath, id),
+    signal, input, timeoutMs: PROMPT_RETURN_TIMEOUT_MS, still: () => !!lath.getMeta(id) && stillEligible(), before: () => retireToolRun(lath, id),
   })) return;
   // A lapse an earlier host restart left speaks for no Tool this pane becomes.
   clearHoldLapse(id);
@@ -1217,6 +1218,9 @@ export function useDorControl({
       const sourceMeta = sourceId ? lath.getMeta(sourceId) : undefined;
       const sourceParams = sourceMeta?.params;
       const sourceRun = sourceId ? getTerminalPaneState(sourceId).currentCommand?.id : undefined;
+      // A takeover types into its caller only if nothing was typed there since
+      // the request arrived, queueing and lookup included.
+      const sourceInput = sourceId ? getSessionInputVersion(sourceId) : 0;
       const history = toolHistory(sourceParams);
       const historyIndex = params.history === 'back' ? (history?.index ?? 0) - 1
         : params.history === 'forward' ? (history?.index ?? 0) + 1 : undefined;
@@ -1938,6 +1942,7 @@ export function useDorControl({
             callerId,
             { command, cwd, become: { title: toolName ?? command, params: toolParams } },
             () => !workspaceGone() && callerStillPlaceable(readCallerGate(callerId, cwd)),
+            sourceInput,
             detail.signal,
           );
           return;
