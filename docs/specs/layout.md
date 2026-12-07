@@ -39,7 +39,7 @@ Source of truth: `TerminalPaneHeader` in `lib/src/components/wall/TerminalPaneHe
 
 **Must open the terminal context from terminal header, body, and command-mode `a`, `?`, and `!` entry points.** **Must open a browser Surface's context from its header and `?`**, properties only, so `a` and `!` are consumed no-ops there (`docs/specs/dor-browser.md` → Browser Context). Doors have no context.
 
-**Must show the context in one of two modes, each offering the other**: properties (the Surface id, directory, and port rows) or the terminal (the aux terminal, or a Tool's primary terminal). **Must open on properties, except from `!` and a Tool's Terminal Context button, which open on the terminal**, and a refused source closure, which reveals the aux terminal there (`docs/specs/terminal-context.md` → Promotion and source closure). A Tool's context displays its primary terminal (`docs/specs/terminal-context.md` → Tool context); application mouse ownership: `docs/specs/mouse-and-clipboard.md` → Terminal context input.
+**Must show the context in one of two modes, each offering the other**: properties (the Surface id, directory, and port rows, which a Tool's replaces: `docs/specs/terminal-context.md` → Tool context) or the terminal (the aux terminal, or a Tool's primary terminal). **Must open on properties, except from `!` and a Tool's Terminal Context button, which open on the terminal**, and a refused source closure, which reveals the aux terminal there (`docs/specs/terminal-context.md` → Promotion and source closure). A Tool's context displays its primary terminal (`docs/specs/terminal-context.md` → Tool context); application mouse ownership: `docs/specs/mouse-and-clipboard.md` → Terminal context input.
 
 **Must render one context per Wall in a stable Wall-level overlay**, anchored to the invoking source and following its painted bounds without resizing panes or remounting the aux terminal. An outside pointer press or explicit close dismisses it; its copy editors count as inside.
 
@@ -47,7 +47,7 @@ Source of truth: `TerminalPaneHeader` in `lib/src/components/wall/TerminalPaneHe
 
 **Must offer a port's or page's launch targets through one action that lists them all, at every width** (rationale).
 
-**Must focus context controls on opening; choosing the terminal, by `!` or the properties' switch, focuses it once shown.** **Must show every choice list inside the context, never a native picker**: its nth row answers key n up to nine, disabled or not, and focus starts on the first enabled row (rationale). **Must label and answer the properties' keys for every opening, in either Wall mode** (`docs/specs/shortcuts.md` → Terminal context properties, Browser context properties). Explicit entry into the aux terminal's xterm gives it terminal keys, Escape there included. Escape from controls closes the innermost disclosure, then the context. Terminal clipboard routing uses the focused aux terminal rather than the selected source.
+**Must focus context controls on opening; choosing the terminal, by `!` or the properties' switch, focuses it once shown.** **Must show every choice list inside the context, never a native picker**: its nth row answers key n up to nine, disabled or not, and focus starts on the first enabled row (rationale). **Must answer the properties' keys for every opening, in either Wall mode, and label each but the placement arrows and `Esc`** (`docs/specs/shortcuts.md` → Terminal context properties, Browser context properties). Explicit entry into the aux terminal's xterm gives it terminal keys, Escape there included. Escape from controls closes the innermost disclosure, then the context. Terminal clipboard routing uses the focused aux terminal rather than the selected source.
 
 **Must promote by adopting the aux terminal Session into a new split beside the source**, preserving identity and focusing it. Aux terminal lifetime and source closure: `docs/specs/terminal-context.md`.
 
@@ -79,7 +79,7 @@ Source of truth: `AlertRingIndicator` in `lib/src/components/wall/AlertRingIndic
 |---|---|
 | Terminal | split; then the TODO pill and mouse-override icon (the label truncates); then minimize and kill |
 | Browser | split; then navigation; then the chrome, into a viewport-clamped popover behind one trigger; then minimize and kill, into the popover |
-| Serving Tool (no popover) | split; then Display; then Break, minimize, and kill — each boundary reserving the widest Display glyph (rationale) |
+| Serving Tool (no popover) | split; then Display; then minimize and kill — each boundary reserving the widest Display glyph (rationale) |
 
 A port conflict's terminal header adds its Terminal Context button to each terminal boundary.
 

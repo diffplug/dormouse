@@ -11,7 +11,8 @@ import { canOpenDirectory, TerminalContext } from './TerminalContext';
 import * as terminalRegistry from '../../lib/terminal-registry';
 import * as auxTerminals from '../../lib/aux-terminal';
 import { NO_TERMINAL_CONTEXT, TerminalContextContext, WorkspaceActiveContext } from './wall-context';
-import { ensureResizeObserver, PortalAnchoredButton } from './wall-test-utils';
+import { ensureResizeObserver, PortalAnchoredButton, STUB_CHROME, STUB_SCREEN } from './wall-test-utils';
+import { registerAgentBrowserScreen } from './agent-browser-screen';
 import { setMouseReporting, removeMouseSelectionState } from '../../lib/mouse-selection';
 import { setPlatform } from '../../lib/platform';
 import { FakePtyAdapter } from '../../lib/platform/fake-adapter';
@@ -31,7 +32,7 @@ beforeEach(() => {
   previousAnimate = cfg.layout.animate;
   setPlatform(new FakePtyAdapter()); ensureResizeObserver();
   container = document.createElement('div'); document.body.appendChild(container); root = createRoot(container);
-  props = { mode: 'properties', onModeChange: vi.fn(), surfaceId: 'surface:3', cwd: '~/repo', titleSources: [{ source: 'OSC 2', value: 'pnpm dev', note: 'Used' }], scan: { status: 'loaded', entries: [port(5173)] },
+  props = { mode: 'properties', onModeChange: vi.fn(), surfaceId: 'surface:3', cwd: '~/repo', scan: { status: 'loaded', entries: [port(5173)] },
     todo: false, explorerLabel: 'Reveal in Finder', canExplore: true, offered: ['agent-browser-screencast', 'agent-browser-popout', 'playwright-screencast', 'playwright-popout', 'iframe'],
     onClose: vi.fn(), onCopyId: vi.fn(), onCopyPath: vi.fn(), onExplore: vi.fn(), onTodo: vi.fn(), onPort: vi.fn(), onReset: vi.fn(async () => {}), onPromote: vi.fn(async () => {}),
     children: <div data-aux-terminal="aux"><textarea aria-label="Aux terminal input" /></div> };
@@ -53,7 +54,7 @@ const IMPROVE = 'Improve this Tool';
 
 it('shows static context and initial details together when layout animation is disabled', () => {
   cfg.layout.animate = false;
-  props.initialDetail = 'title';
+  props.initialReset = true;
   render();
   const surface = container.querySelector('[data-terminal-context]')!;
   expect(surface.classList.contains('terminal-context-enter')).toBe(false);
@@ -104,7 +105,7 @@ it('keeps a pending port launch focused on its trigger, blocks repeats, and clea
 
 it('lists every launch target of every offered provider, numbered by position, without a select', async () => {
   render(); expect(container.querySelector('h1,h2,h3')).toBeNull();
-  for (const label of ['Explain this title', 'Copy absolute path', 'Reveal in Finder']) expect(button(label)).not.toBeNull();
+  for (const label of ['Copy absolute path', 'Reveal in Finder']) expect(button(label)).not.toBeNull();
   expect(container.querySelector('select')).toBeNull();
   expect(button('Open in…').textContent).toBe('open [i]n…');
   await click('Open in…');
@@ -135,7 +136,7 @@ it.each(['scanning', 'failed', 'empty'] as const)('distinguishes %s ports', stat
   expect(button('Open in…')).toBeNull();
 });
 
-it('drops the title explanation label, then a Tool\'s improve label, then compacts the Surface id, as the header narrows', async () => {
+it('drops a Tool\'s improve label, then compacts the Surface id, as the header narrows', async () => {
   let width = 560;
   const observers = new Set<() => void>();
   vi.stubGlobal('ResizeObserver', class {
@@ -143,14 +144,14 @@ it('drops the title explanation label, then a Tool\'s improve label, then compac
     observe() {} disconnect() {} unobserve() {}
   });
   const client = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function(this: HTMLElement) { return this.hasAttribute('data-context-title') ? width : 0; });
-  // Ten pixels a character, twenty an icon: ref 130, explanation 130 or 20 bare, improve 140 or 20 bare, aux switch 170, close 70; gaps 10.
+  // Ten pixels a character, twenty an icon: ref 130, improve 160 or 50 bare, the actions 190; gaps 10.
   const offset = vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function(this: HTMLElement) {
     return (this.textContent?.length ?? 0) * 10 + this.querySelectorAll('svg').length * 20;
   });
   const computed = window.getComputedStyle;
   const style = vi.spyOn(window, 'getComputedStyle').mockImplementation((element, pseudo) =>
     element.hasAttribute('data-context-title') ? { ...computed(element, pseudo), columnGap: '10px' } as CSSStyleDeclaration : computed(element, pseudo));
-  const faces = () => ['Copy surface:3', 'Explain this title', IMPROVE].map(label => button(label)?.textContent);
+  const faces = () => ['Copy surface:3', IMPROVE].map(label => button(label)?.textContent);
   const narrow = (steps: [number, (string | undefined)[]][]) => {
     for (const [next, expected] of steps) {
       act(() => { width = next; observers.forEach(notify => notify()); });
@@ -160,18 +161,17 @@ it('drops the title explanation label, then a Tool\'s improve label, then compac
   try {
     render();
     const id = '[s]urface:3';
-    expect(faces()).toEqual([id, 'debug title', undefined]);
-    narrow([[520, [id, 'debug title', undefined]], [519, [id, '', undefined]],
-      [410, [id, '', undefined]], [409, ['[s]', '', undefined]], [440, [id, '', undefined]]]);
-    // Gaining the action re-fits the row with it measured.
+    const improve = 'i[m]prove tool';
+    expect(faces()).toEqual([id, undefined]);
+    narrow([[330, [id, undefined]], [329, ['[s]', undefined]], [400, [id, undefined]]]);
+    // Gaining the action re-fits the row with it measured; a bare action keeps its key until the id's label drops.
     props.onImprove = vi.fn();
     render();
-    expect(faces()).toEqual([id, '', '']);
+    expect(faces()).toEqual([id, '[m]']);
     narrow([
-      [670, [id, 'debug title', 'improve tool']], [669, [id, '', 'improve tool']],
-      [560, [id, '', 'improve tool']], [559, [id, '', '']],
-      [440, [id, '', '']], [439, ['[s]', '', '']],
-      [670, [id, 'debug title', 'improve tool']], [559, [id, '', '']],
+      [500, [id, improve]], [499, [id, '[m]']],
+      [390, [id, '[m]']], [389, ['[s]', '']],
+      [500, [id, improve]],
     ]);
   } finally { client.mockRestore(); offset.mockRestore(); style.mockRestore(); vi.unstubAllGlobals(); }
 });
@@ -185,7 +185,7 @@ it('re-fits the title row when its aux terminal placement buttons change', () =>
     disconnect() { for (const callbacks of observed.values()) callbacks.delete(this.callback); }
     unobserve() {}
   });
-  const client = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function(this: HTMLElement) { return this.hasAttribute('data-context-title') ? 480 : 0; });
+  const client = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function(this: HTMLElement) { return this.hasAttribute('data-context-title') ? 350 : 0; });
   // As above; each placement side and the close add a twenty-pixel icon to the actions group.
   const offset = vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function(this: HTMLElement) {
     return (this.textContent?.length ?? 0) * 10 + this.querySelectorAll('svg').length * 20;
@@ -301,10 +301,6 @@ it('disables unsupported host capabilities with an explanation', async () => {
   expect(button('Open in playwright popout').disabled).toBe(false);
   expect(button('Directory unavailable on this host').disabled).toBe(true);
 });
-it('opens title explanation as a disclosure', async () => {
-  render(); expect(container.textContent).not.toContain('OSC 2'); await click('Explain this title');
-  expect(container.querySelector('[role="dialog"]')?.textContent).toContain('OSC 2');
-});
 it('keeps aux terminal keystrokes out of context dismissal', () => {
   props.mode = 'aux';
   render(); const input = container.querySelector('textarea')!;
@@ -359,6 +355,18 @@ it('presses nothing on a held Enter or Space, in the properties or the list the 
   expect(props.onPort).not.toHaveBeenCalled();
 });
 
+it('presses nothing on a held Enter in the Tool switch list', async () => {
+  props = { ...props, terminalRole: 'tool', display: { url: 'http://localhost:5173/', current: 'iframe', offered: ['iframe', 'agent-browser-screencast'], onDisplay: vi.fn() } };
+  render();
+  const held = () => { const event = new KeyboardEvent('keydown', { key: 'Enter', repeat: true, bubbles: true, cancelable: true }); act(() => { document.activeElement!.dispatchEvent(event); }); return event.defaultPrevented; };
+  act(() => button('Switch where this page shows').focus());
+  expect(held()).toBe(true);
+  await click('Switch where this page shows');
+  expect(list('Switch where this page shows')?.contains(document.activeElement)).toBe(true);
+  expect(held()).toBe(true);
+  expect(props.display!.onDisplay).not.toHaveBeenCalled();
+});
+
 it('answers no key while its Workspace is hidden', async () => {
   act(() => root.render(<WorkspaceActiveContext.Provider value={false}><TerminalContextView {...props} /></WorkspaceActiveContext.Provider>));
   act(() => container.querySelector<HTMLElement>('[data-terminal-context]')!.focus());
@@ -411,7 +419,7 @@ it('keeps a failed promotion visible and retryable', async () => {
 it('keeps a submitting detail button focused so the dialog keeps Escape and its Tab trap', async () => {
   let reject!: (reason: Error) => void;
   props.onReset = vi.fn(() => new Promise<void>((_resolve, fail) => { reject = fail; }));
-  props.initialDetail = 'reset'; render();
+  props.initialReset = true; render();
   const discard = button('Discard and reset');
   act(() => discard.focus());
   await click('Discard and reset');
@@ -440,7 +448,7 @@ it('keeps a submitting detail button focused so the dialog keeps Escape and its 
 });
 it('keeps the focus ring on an in-flight button while withholding only its hover styling', async () => {
   props.onReset = vi.fn(() => new Promise<void>(() => {}));
-  props.initialDetail = 'reset'; render();
+  props.initialReset = true; render();
   const discard = button('Discard and reset');
   const rest = discard.className;
   await click('Discard and reset');
@@ -535,6 +543,10 @@ it('offers improve only when given it, closing the context as it opens the modal
   await click(IMPROVE);
   expect(props.onImprove).toHaveBeenCalledOnce();
   expect(props.onClose).toHaveBeenCalledOnce();
+  // `m` answers it, as its label shows.
+  expect(button(IMPROVE).textContent).toBe('i[m]prove tool');
+  await act(async () => { container.querySelector('[data-terminal-context]')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'm', bubbles: true, cancelable: true })); });
+  expect(props.onImprove).toHaveBeenCalledTimes(2);
 });
 
 it('offers Keep open only for a preview slot, as a focusable button that keeps focus in the context', async () => {
@@ -595,7 +607,7 @@ it('faces its teeth toward the source and carries the terminal ground into them'
 
 it('shows properties alone, then the terminal alone, each offering the other', async () => {
   render();
-  for (const label of ['Open in…', 'Explain this title', 'Copy absolute path']) expect(button(label)).not.toBeNull();
+  for (const label of ['Open in…', 'Copy absolute path']) expect(button(label)).not.toBeNull();
   expect(container.querySelector('[role="switch"][aria-label^="TODO"]')).not.toBeNull();
   expect(container.querySelector('textarea')).toBeNull();
   expect(button('Reset aux terminal')).toBeNull();
@@ -608,7 +620,7 @@ it('shows properties alone, then the terminal alone, each offering the other', a
   render();
   expect(container.querySelector('textarea')).not.toBeNull();
   for (const label of ['Reset aux terminal', 'Move this terminal into a new pane', 'Close terminal context']) expect(button(label)).not.toBeNull();
-  for (const label of ['Open in…', 'Explain this title', 'Copy absolute path']) expect(button(label)).toBeNull();
+  for (const label of ['Open in…', 'Copy absolute path']) expect(button(label)).toBeNull();
   await click('Show properties');
   expect(props.onModeChange).toHaveBeenLastCalledWith('properties');
 });
@@ -655,15 +667,16 @@ it('labels and answers the properties\' keys whatever opened them, in the label 
   const press = (key: string) => act(async () => { container.querySelector('[data-terminal-context]')!.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })); });
   render();
   // A key in the label is marked there; any other follows the face.
-  for (const [label, text] of [['Copy surface:3', '[s]urface:3'], ['Reveal in Finder', '[r]eveal in Finder'], ['Copy absolute path', '[c]'], ['Open in…', 'open [i]n…'], ['Show aux terminal', '[!]'], ['Place context at bottom', '[↓]'], ['Close terminal context', '[Esc]']] as const) {
+  for (const [label, text] of [['Copy surface:3', '[s]urface:3'], ['Reveal in Finder', '[r]eveal in Finder'], ['Copy absolute path', '[c]'], ['Open in…', 'open [i]n…'], ['Show aux terminal', '[!]']] as const) {
     expect(button(label).textContent, label).toContain(text);
   }
-  // The title explanation has no key.
-  expect(button('Explain this title').textContent).toBe('debug title');
+  // The placement arrows and Escape answer unlabeled.
+  for (const label of ['Place context at bottom', 'Close terminal context']) expect(button(label).textContent, label).toBe('');
   const alerts = container.querySelector('[data-context-alerts]')!.textContent;
   expect(alerts).toContain('[T]ODO');
   await press('t');
   expect(props.onTodo).toHaveBeenCalledOnce();
+  // There is no title explanation.
   await press('d');
   expect(container.querySelector('[role="dialog"]')).toBeNull();
   await press('ArrowDown');
@@ -674,7 +687,8 @@ it('labels and answers the properties\' keys whatever opened them, in the label 
   await press('i');
   await act(async () => { document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: '1', bubbles: true, cancelable: true })); });
   expect(props.onPort).toHaveBeenCalledWith(port(5173), 'iframe');
-  await click('Explain this title');
+  await press('i');
+  expect(list('Open localhost:5173 in')).not.toBeNull();
   // A disclosure keeps the keys from the controls under it.
   await act(async () => { document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 't', bubbles: true, cancelable: true })); });
   expect(props.onTodo).toHaveBeenCalledOnce();
@@ -682,10 +696,69 @@ it('labels and answers the properties\' keys whatever opened them, in the label 
   expect(container.querySelector('[role="dialog"]')).toBeNull();
   await press('!');
   expect(props.onModeChange).toHaveBeenCalledWith('aux', true);
-  // The terminal mode has no keys of its own.
+  // The terminal view is a terminal: it has no keys of its own.
   props.mode = 'aux';
   render();
   expect(container.textContent).not.toContain('[');
+});
+
+it('gives a serving Tool no port row, `i` for its declared renders, and `b` to Break it', async () => {
+  const onDisplay = vi.fn();
+  const onBreak = vi.fn();
+  props = { ...props, terminalRole: 'tool', onBreak, display: { url: 'http://localhost:5173/', current: 'iframe', offered: ['iframe', 'agent-browser-screencast'], onDisplay } };
+  render();
+  expect(container.querySelector('[data-context-ports]')).toBeNull();
+  expect(container.querySelector('[data-context-display]')!.textContent).toBe('iframe embedsw[i]tch…');
+  await press('i');
+  expect(rows('Switch where this page shows')).toEqual(['[1]iframe embedcurrent', '[2]agent-browser screencast']);
+  await press('2');
+  expect(onDisplay).toHaveBeenCalledExactlyOnceWith('agent-browser-screencast');
+  expect(props.onClose).toHaveBeenCalledOnce();
+  expect(button('Break this Tool apart').textContent).toBe('[b]reak tool apart');
+  await press('b');
+  expect(onBreak).toHaveBeenCalledOnce();
+  expect(props.onClose).toHaveBeenCalledTimes(2);
+  // A Tool not serving has neither row.
+  props.display = undefined;
+  render();
+  expect(container.querySelector('[data-context-display], [data-context-ports]')).toBeNull();
+});
+
+it('swaps a serving Tool\'s browser from its context, and offers no swap to a terminal or a Tool not serving', async () => {
+  const setRenderMode = vi.fn();
+  const screen = (id: string) => registerAgentBrowserScreen(id, { snapshot: STUB_SCREEN, chrome: STUB_CHROME, hostCapable: true, renderModes: ['agent-browser-screencast', 'iframe'],
+    actions: { engageSync: vi.fn(), openModal: vi.fn(), setRenderMode }, chromeActions: { navigate: vi.fn(), back: vi.fn(), forward: vi.fn(), reload: vi.fn() } });
+  const display = () => container.querySelector('[data-context-display]');
+  await act(async () => root.render(<TerminalContext id="idle-tool" mode="properties" tool />));
+  expect(display()).toBeNull();
+  const registrations = [screen('serving-tool'), screen('plain-terminal')];
+  try {
+    await act(async () => root.render(<TerminalContext id="plain-terminal" mode="properties" />));
+    expect(display()).toBeNull();
+    await act(async () => root.render(<TerminalContext id="serving-tool" mode="properties" tool />));
+    await click('Switch where this page shows');
+    await click('Open in iframe embed');
+    expect(setRenderMode).toHaveBeenCalledExactlyOnceWith('iframe');
+  } finally { await act(async () => root.render(<></>)); registrations.forEach(registration => registration.dispose()); }
+});
+
+it('reveals from the opening pointer, or with none from the middle of the edge facing its source', () => {
+  const rect = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ left: 100, top: 50, width: 400, height: 200 } as DOMRect);
+  const origin = () => {
+    const style = container.querySelector<HTMLElement>('[data-terminal-context]')!.style;
+    return [style.getPropertyValue('--context-origin-x'), style.getPropertyValue('--context-origin-y')];
+  };
+  try {
+    props.placement = { side: 'right', available: ['right', 'top'], onChange: vi.fn() };
+    render();
+    expect(origin()).toEqual(['0px', '100px']);
+    props.placement = { ...props.placement, side: 'top' };
+    render();
+    expect(origin()).toEqual(['200px', '200px']);
+    props.origin = { x: 130, y: 60 };
+    render();
+    expect(origin()).toEqual(['30px', '10px']);
+  } finally { rect.mockRestore(); }
 });
 
 it('answers a symbol key printed under Option or AltGr, and no other modified key', () => {

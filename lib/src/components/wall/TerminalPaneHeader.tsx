@@ -10,11 +10,11 @@ import { HeaderActionButton } from '../HeaderActionButton';
 import { paneHeader, PREVIEW_LABEL_CLASS } from '../design';
 import { ProgramStatusSlot } from '../ProgramStatusSlot';
 import { blockedRecord, hasErrorRecord } from '../../lib/program-status';
-import { isPreviewSlotParams, isToolParams, toolFace } from './browser-surface';
+import { isPreviewSlotParams } from './browser-surface';
 import { usePaneHeaderPress } from './pane-header-press';
 import { SessionTodoPill } from './SessionTodoPill';
 import { useHeaderTier } from './use-header-tier';
-import { BreakToolButton, HEADER_CONTROL_SLOT_PX, PaneActionGroup, SplitButtons, TerminalContextButton } from './PaneActionButtons';
+import { HEADER_CONTROL_SLOT_PX, PaneActionGroup, SplitButtons, TerminalContextButton } from './PaneActionButtons';
 import type { PaneProps } from './pane-props';
 import { toolSemanticName } from './tool-name';
 import { usePaneRename } from './use-pane-rename';
@@ -122,9 +122,7 @@ export function TerminalPaneHeader({ id, title, params, terminalContext = false 
   const isActiveHeader = mode === 'passthrough' && isSelected && windowFocused;
   const rename = usePaneRename(id);
   const tabRef = useRef<HTMLDivElement>(null);
-  // A Tool's terminal face, past approval, offers Break (docs/specs/dor-tool.md -> Run end).
-  const breakable = isToolParams(params) && toolFace(params) !== 'pending-approval';
-  const tier = useHeaderTier(tabRef, terminalHeaderTier, { reservePx: (terminalContext ? HEADER_CONTROL_SLOT_PX : 0) + (breakable ? HEADER_CONTROL_SLOT_PX : 0) + (hasToolHistory(params) ? 2 * HEADER_CONTROL_SLOT_PX : 0) });
+  const tier = useHeaderTier(tabRef, terminalHeaderTier, { reservePx: (terminalContext ? HEADER_CONTROL_SLOT_PX : 0) + (hasToolHistory(params) ? 2 * HEADER_CONTROL_SLOT_PX : 0) });
   const compactOrWider = tier === 'full' || tier === 'compact';
   const tiny = tier === 'tiny';
   const press = usePaneHeaderPress(id, preview);
@@ -145,7 +143,6 @@ export function TerminalPaneHeader({ id, title, params, terminalContext = false 
     >
       {terminalContext && <TerminalContextButton surfaceId={id} />}
       {!tiny && <ToolNavigationButtons id={id} params={params} />}
-      {breakable && !tiny && <BreakToolButton surfaceId={id} />}
       {/* Clipped across only: the blocked mark is taller than a line of text. */}
       <div className="flex flex-1 min-w-0 items-center gap-1.5 overflow-x-clip">
         {rename.renaming ? rename.editor(label.primary) : (
