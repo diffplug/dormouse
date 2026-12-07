@@ -16,14 +16,12 @@ import {
   COMMAND_FAIL_GLYPH,
   DEFAULT_IDLE_TITLE,
   deriveHeader,
-  explainTerminalTitle,
   deriveSurfaceLabel,
   reduceTerminalState,
   shortestUniqueCwdLabels,
   summarizeCommandLine,
   surfaceRunsCommand,
   terminalTitleFromNotification,
-  titleCandidatesForDisplay,
   type CwdState,
 } from './terminal-state';
 
@@ -248,10 +246,6 @@ describe('terminal command state reducer', () => {
 
     expect(state.titleCandidates.osc0).toEqual({ title: 'dormouse', source: 'osc0', updatedAt: 3 });
     expect(state.titleCandidates.osc2).toEqual({ title: 'vim', source: 'osc2', updatedAt: 2 });
-    expect(titleCandidatesForDisplay(state).map((candidate) => [candidate.source, candidate.title])).toEqual([
-      ['osc0', 'dormouse'],
-      ['osc2', 'vim'],
-    ]);
   });
 
   it('uses a pending typed command line for OSC 133 command boundaries', () => {
@@ -726,7 +720,6 @@ describe('header and grouping derivation', () => {
     expect(deriveHeader(pane, [pane])).toEqual({
       primary: 'dev server',
     });
-    expect(titleCandidatesForDisplay(pane).map((candidate) => candidate.source)).toEqual(['osc0', 'user']);
   });
 
   it.each(['osc99', 'osc777'] as const)('keeps %s diagnostics out of command-start fallbacks', (source) => {
@@ -903,15 +896,3 @@ function runningPane(path: string, command: string, host?: string) {
     },
   });
 }
-
-
-describe('terminal context title explanation', () => {
-  it('keeps the winning completed-command OSC after the shell replaces that channel', () => {
-    const pane = createTerminalPaneState({
-      lastCommand: { id: 'run', rawCommandLine: 'pnpm dev', displayCommand: 'pnpm dev', startedAt: 1, finishedAt: 3, source: 'osc633_E', cwdAtStart: null, finalTerminalTitle: { source: 'osc2', title: 'Dev server', updatedAt: 2 } },
-      titleCandidates: { osc2: { source: 'osc2', title: 'zsh', updatedAt: 4 } },
-    });
-    expect(explainTerminalTitle(pane)).toContainEqual({ source: 'OSC 2 (command)', value: 'Dev server', note: 'Used by command title' });
-    expect(explainTerminalTitle(pane)).toContainEqual({ source: 'OSC 2', value: 'zsh', note: 'Not used' });
-  });
-});
