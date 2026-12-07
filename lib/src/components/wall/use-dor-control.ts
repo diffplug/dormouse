@@ -34,7 +34,6 @@ import {
   hasLaunchPrompt,
   isPaneOscDriven,
   launchAtPrompt,
-  LAUNCH_PROMPT_TIMEOUT_MS,
   markSessionTouched,
   subscribeToTerminalPaneState,
   waitForTerminalState,
@@ -570,12 +569,6 @@ export function waitForToolRun(
   );
 }
 
-// A `dor ensure -- <command>` command is typed into the shell programmatically,
-// which bypasses the keystroke heuristic — so only a shell whose integration
-// emits OSC 633 boundaries ever reports the command back, which is what makes the
-// surface matchable/restartable. `dor ensure` requires it, giving the shell
-// `LAUNCH_PROMPT_TIMEOUT_MS` to draw its first integrated prompt.
-
 // Shown to the user (via the CLI's stderr) when `dor ensure` can't run because the
 // target shell has no OSC 633 integration. `shell` is a display name when known.
 function missingIntegrationError(shell?: string): string {
@@ -699,7 +692,7 @@ export function useDorControl({
     minimized: boolean;
     reference: DorSurface;
     cwd?: string;
-    requireIntegration?: boolean;
+    commanded?: boolean;
     focusNeutral?: boolean;
     leafMeta?: LeafMeta;
     deferTerminal?: boolean;
@@ -2084,12 +2077,11 @@ export function useDorControl({
       if (!resolved) return;
       const direction = autoDorDirection(resolved);
       const result = createSplitSurface({
-        command,
         direction,
         minimized: booleanParam(params.minimized),
         reference: resolved,
         cwd,
-        requireIntegration: true,
+        commanded: true,
         focusNeutral: !focus,
         visible: focus,
       });
@@ -2098,19 +2090,11 @@ export function useDorControl({
         return;
       }
       ensureLaunches.current.set(`${cwd}\0${command}`, result.value.id);
-      // A non-cmd shell can still lack integration (misconfigured, exotic):
-      // wait for the signal, and if it never arrives kill the throwaway split
-      // and fail. `launchAtPrompt` drops the command then too.
-      const integrated = await waitForTerminalState(
-        result.value.id,
-        () => isPaneOscDriven(result.value.id),
-        LAUNCH_PROMPT_TIMEOUT_MS,
-        detail.signal,
-      );
-      if (detail.signal?.aborted || integrated !== 'ready') {
-        // The temporary pane is visible during integration detection; close
-        // it even when the client has gone away.
-        const reason = detail.signal?.aborted || integrated === 'aborted' ? ENSURE_CANCELLED : missingIntegrationError(ensureShell);
+      // Only a shell whose integration reports the command back makes it
+      // matchable and restartable: a launch prompt without it (cmd's) or none
+      // at all closes the throwaway split, even when the client has gone away.
+      if (!await launchAtPrompt(result.value.id, command, { signal: detail.signal, seed: true, still: () => isPaneOscDriven(result.value.id) })) {
+        const reason = detail.signal?.aborted ? ENSURE_CANCELLED : missingIntegrationError(ensureShell);
         const refused = await closeSurface(result.value.id);
         detail.respond({ ok: false, error: refused ? `${reason}; temporary surface kept open: ${refused}` : reason });
         return;

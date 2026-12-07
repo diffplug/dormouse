@@ -2088,6 +2088,27 @@ describe('a Tool launch its mint refuses', () => {
     expect([respond.mock.calls[0][0].ok, typed[created]]).toEqual([false, ['l']]);
   });
 
+  it('fails an ensure it never typed, its mint refused or its shell cmd, staging no launch of its own', async () => {
+    heldPanes = true;
+    await mountWall([]);
+    shell('surface:a', null);
+    const ensure = async (program?: string) => {
+      let respond!: ReturnType<typeof vi.fn>;
+      await act(async () => { respond = dispatch(SURFACE_CONTROL_METHODS.ensure, { command: ['pnpm', 'dev'], cwd: '/repo' }); });
+      await waitUntil(() => leafCount() === 2);
+      const created = newLeaf();
+      expect(pendingShellOpts.get(created)?.command).toBeUndefined();
+      shell(created, null, { holdStart: true }, program);
+      if (program) prompt(created);
+      await waitUntil(() => respond.mock.calls.length > 0);
+      expect([respond.mock.calls[0][0].ok, typed[created]]).toEqual([false, []]);
+      await waitUntil(() => leafCount() === 1);
+    };
+    vi.spyOn(fake, 'mintToolLaunch').mockResolvedValueOnce(null);
+    await ensure();
+    await ensure(CMD);
+  });
+
   it('leaves a caller it would take over a plain terminal', async () => {
     installHost();
     await mountWall([]);

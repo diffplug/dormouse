@@ -1449,7 +1449,7 @@ export function Wall({
     minimized,
     reference,
     cwd,
-    requireIntegration,
+    commanded,
     focusNeutral,
     leafMeta,
     deferTerminal,
@@ -1460,7 +1460,8 @@ export function Wall({
     minimized: boolean;
     reference: DorSurface;
     cwd?: string;
-    requireIntegration?: boolean;
+    /** Stage a shell the caller types a command into (`launchAtPrompt`). */
+    commanded?: boolean;
     /** Leaf metadata for the new Surface; defaults to a plain terminal. `dor
      *  tool` passes a tool leaf, which is a shell-hosted PTY exactly like a
      *  terminal but renders both capabilities. */
@@ -1499,7 +1500,7 @@ export function Wall({
     if (deferTerminal) {
       // No pending shell opts at all: the terminal must not spawn when the leaf
       // mounts, and must not inherit a cwd it will never use.
-    } else if (command || leafMeta) {
+    } else if (command || commanded || leafMeta) {
       const defaults = getDefaultShellOpts();
       // Spawn a real interactive shell and type the command into it once it
       // reaches a prompt (`launchAtPrompt` in the lifecycle), rather than
@@ -1507,7 +1508,7 @@ export function Wall({
       // it: the command *is* the shell's whole job, so `dor ensure --restart`'s
       // Ctrl+C would interrupt the command and take the shell down with it (the
       // pty exits) instead of returning to a prompt the command can be re-run at.
-      // A Tool's leaf types its own command.
+      // A Tool and `dor ensure` type their own.
       setPendingShellOpts(newId, {
         shell: defaults?.shell,
         args: defaults?.args,
@@ -1518,7 +1519,6 @@ export function Wall({
         // (docs/specs/dor-tool.md → The tool capability set).
         untouched: false,
         ...(command ? { command } : {}),
-        ...(requireIntegration ? { requireIntegration: true } : {}),
       });
     } else {
       stageDefaultShell(newId, inheritedCwd);

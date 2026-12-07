@@ -129,7 +129,7 @@ One extension host can hold multiple Dormouse webviews, so the request carries `
 
 **Some requests outlive their client.** Standalone routes their cancel by request id; VS Code broadcasts it, since only the webview holding that id has anything to abort. **The control server must refuse, before forwarding, a request id other than `dor-` and 1–128 of `[A-Za-z0-9_-]`, or one already in flight**: answers and cancels find their request by id, and Rust's own invoke ids are `req-*`. **A handler that parks must release whatever it armed when the signal fires** — nothing it responds with afterwards can reach the client.
 
-**Must cancel `ensure`'s polling when the client disconnects**: before an interrupted command returns to its prompt it prevents the relaunch; during initial integration detection it closes the temporary Surface (`lib/src/components/Wall.test.tsx`).
+**Must cancel `ensure`'s polling when the client disconnects**: before an interrupted command returns to its prompt it prevents the relaunch; before its command is typed it closes the temporary Surface (`lib/src/components/Wall.test.tsx`).
 
 **`ensure --restart` must refuse, interrupting nothing, when the matched Surface's process directory differs from `--cwd`**: the command line and directory it matched on are the shell's reports. The host compares the two canonically (the `runsIn` terminal context operation), since the process directory is physical and `--cwd` may pass through a link. Where the host cannot read a process directory (Windows), the reports alone decide (`docs/specs/security.md` -> "What is not defended").
 
@@ -200,7 +200,7 @@ Where `stricli` cannot express a shape, a command may declare narrow, snapshot-t
 
 - `read` returns clean, ANSI-free rendered lines; line limits count rendered lines.
 - `kill` accepts browser Surfaces.
-- `ensure` against an unintegrated shell other than `cmd.exe` times out and closes the temporary Surface.
+- `ensure` answers `created` only once it typed its command; an unintegrated shell closes the temporary Surface, cmd at its first prompt and another at the timeout.
 - `list` **owns every Workspace read**.
 - Every command exits 1 on a usage or target error; besides 0, only `await` (2, 3; help) and the browser providers ([Browser Surface Addressing](#browser-surface-addressing)) use others. `await` prints no terminal text (rationale).
 - **`await --until quiet` must keep parsing as `rest`**, its name in 2.0.0.

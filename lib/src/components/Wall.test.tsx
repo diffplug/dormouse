@@ -545,7 +545,6 @@ describe('Wall on the Lath engine', () => {
       root.render(<Wall initialPaneIds={['surface:a']} initialMode="command" />);
     });
     await flush();
-    vi.spyOn(terminalStateStore, 'isPaneOscDriven').mockReturnValue(true);
     vi.spyOn(terminalRegistry, 'getDefaultShellOpts').mockReturnValue({ shell: '/bin/bash' });
     const ensure = async () => {
       let response: { ok: boolean; result?: { status: string; surfaceId: string } } | undefined;
@@ -563,11 +562,12 @@ describe('Wall on the Lath engine', () => {
     };
     const first = await ensure();
     expect(first.result?.status).toBe('created');
-    // The new shell is at its first prompt; the command has not been typed yet.
+    // Typed, but not yet reported by the new shell.
     const second = await ensure();
     expect(second.result?.status).toBe('existing');
     expect(second.result?.surfaceId).toBe(first.result?.surfaceId);
     expect(leafCount()).toBe(2);
+    act(() => terminalRegistry.removeTerminalPaneState(first.result!.surfaceId));
   });
 
   it('fails an unintegrated ensure once its wall-clock ceiling passes, however few ticks ran', async () => {
@@ -575,7 +575,7 @@ describe('Wall on the Lath engine', () => {
       root.render(<Wall initialPaneIds={['surface:a']} initialMode="command" />);
     });
     await flush();
-    vi.spyOn(terminalStateStore, 'isPaneOscDriven').mockReturnValue(false);
+    vi.spyOn(terminalStateStore, 'hasLaunchPrompt').mockReturnValue(false);
     vi.spyOn(terminalRegistry, 'getDefaultShellOpts').mockReturnValue({ shell: '/bin/bash' });
     const respond = vi.fn();
     vi.useFakeTimers();
@@ -606,7 +606,7 @@ describe('Wall on the Lath engine', () => {
       root.render(<Wall initialPaneIds={['surface:a']} initialMode="command" />);
     });
     await flush();
-    vi.spyOn(terminalStateStore, 'isPaneOscDriven').mockReturnValue(false);
+    vi.spyOn(terminalStateStore, 'hasLaunchPrompt').mockReturnValue(false);
     vi.spyOn(terminalRegistry, 'getDefaultShellOpts').mockReturnValue({ shell: '/bin/bash' });
     const controller = new AbortController();
     const respond = vi.fn();
