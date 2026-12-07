@@ -2056,6 +2056,22 @@ describe('dor open with cmd selected', () => {
   });
 });
 
+it('keeps what a takeover\'s run announces as its line is written, as a shell that runs it at once does', async () => {
+  installHost();
+  await mountWall([]);
+  shell('surface:a', 'dor open a.md', { holdStart: true });
+  fake.setInputHandler('surface:a', data => {
+    typed['surface:a'].push(data);
+    reportRunning('surface:a', 'view /repo/a.md');
+    recordToolAnnounce('surface:a', { port: 7007, path: '/view', name: null, key: null, dehydrate: false });
+  });
+  expect(await answer(await request({ file: 'a.md' }))).toMatchObject({ status: 'takeover', surfaceId: 'surface:a' });
+  act(() => returnToPrompt('surface:a'));
+  await waitUntil(() => typed['surface:a'].length > 0);
+  await flush();
+  expect(getToolAnnounce('surface:a')).toMatchObject({ port: 7007 });
+});
+
 describe('a Tool launch its mint refuses', () => {
   it('closes a fresh pane, never answering created', async () => {
     heldPanes = true;

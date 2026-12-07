@@ -517,12 +517,13 @@ async function runToolInCallerPane(
   stillEligible: () => boolean,
   signal?: AbortSignal,
 ): Promise<void> {
-  // A line left untyped leaves the pane the plain terminal it was.
-  if (!await launchAtPrompt(id, tool.command, { signal, timeoutMs: PROMPT_RETURN_TIMEOUT_MS, still: () => !!lath.getMeta(id) && stillEligible() })) return;
-  // Whatever this Session framed or announced under its previous command is not
-  // this run's: a stale OSC 367 would hand the tool that port, or re-key it.
-  // Nothing of the new run has been read yet.
-  retireToolRun(lath, id);
+  // A line left untyped leaves the pane the plain terminal it was. Whatever
+  // this Session framed or announced under its previous command is not this
+  // run's, and is retired as its line is written: a shell that runs it at
+  // once (the playground's) announces before this resumes.
+  if (!await launchAtPrompt(id, tool.command, {
+    signal, timeoutMs: PROMPT_RETURN_TIMEOUT_MS, still: () => !!lath.getMeta(id) && stillEligible(), before: () => retireToolRun(lath, id),
+  })) return;
   // A lapse an earlier host restart left speaks for no Tool this pane becomes.
   clearHoldLapse(id);
   const previousRun = getTerminalPaneState(id).lastCommand?.id ?? null;
