@@ -79,7 +79,7 @@ export class ToolRunKeys {
     return events.map((event) => {
       const launch = this.#launch;
       if (event.kind === 'toolLaunchLine') {
-        return launch?.id === event.launch && !launch.started ? { ...event, event: event.read(launch.command) } : event;
+        return launch?.id === event.launch ? { ...event, event: event.read(launch.command) } : event;
       }
       if (event.kind !== 'semantic') return event;
       const type = event.event.type;

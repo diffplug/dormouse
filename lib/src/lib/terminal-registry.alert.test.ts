@@ -547,7 +547,8 @@ describe('terminal-registry alert behavior', () => {
     const received: string[] = [];
     fakePlatform.setInputHandler(id, (data) => received.push(data));
     createSession(id);
-    const launched = launchAtPrompt(id, 'pnpm storybook');
+    // Bare, as a split types, where no mint can refuse it first.
+    const launched = launchAtPrompt(id, 'pnpm storybook', { keyed: false });
     // The spawn failed: its exit's synthesised finish is no prompt to type at.
     fakePlatform.killPty(id);
     applyTerminalSemanticEvents(id, [{ type: 'promptStart' }]);

@@ -181,7 +181,9 @@ describe('ToolRunKeys', () => {
     // bash with history off reports the key's statement alone.
     expect(commandLine(`export DOR_TOOL_KEY="$(dor __tool-key ${launch})"`)).toEqual([{ type: 'commandLine', commandLine: 'pnpm dev' }]);
     runKeys.fold([start, finish]);
-    // Its run over, the same line recalled and edited reads as it now stands.
+    // Its run over, the same line recalled and edited reads as it now stands,
+    // even while a later launch is pending.
+    runKeys.mint('pnpm build');
     expect(commandLine(toolLaunchLine('posix', launch, 'pwd'))).toEqual([{ type: 'commandLine', commandLine: 'pwd' }]);
     expect(commandLine(`export DOR_TOOL_KEY="$(dor __tool-key ${launch})"`)).toEqual([null]);
   });
