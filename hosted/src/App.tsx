@@ -120,7 +120,6 @@ export function App({
   const [accounts, setAccounts] = useState<Account[]>([]);
   // Null hides the Natural Voice section.
   const [hostedVoice, setHostedVoice] = useState<HostedVoice | null>(null);
-  const turnOffDialog = useRef<HTMLDialogElement>(null);
   // Null hides the Computers section.
   const [computers, setComputers] = useState<Computer[] | null>(null);
   // Null hides the Passkeys section.
@@ -403,12 +402,7 @@ export function App({
     });
   const turnOffVoice = () =>
     mutate("voice-off", async () => {
-      try {
-        await turnOffHostedVoice();
-      } finally {
-        // Closed either way, so a failure's error shows on the page.
-        turnOffDialog.current?.close();
-      }
+      await turnOffHostedVoice();
       setNotice({
         text: "Natural Voice is off. Your computers use the system voice.",
       });
@@ -533,7 +527,7 @@ export function App({
     purchase={purchase} manageBilling={manageBilling} joinFounder={joinFounder} leaveFounder={leaveFounder} leaveBilling={leaveBilling}
     withdraw={withdraw} closeAccount={closeAccount}
     session={session} enabled={enabled} accounts={accounts} hostedVoice={hostedVoice}
-    turnOffDialog={turnOffDialog} computers={computers} passkeys={passkeys}
+    computers={computers} passkeys={passkeys}
     enrolling={enrolling} noPlan={noPlan} loading={loading} busy={busy} error={error} notice={notice}
     email={email} code={code} enterCode={enterCode}
     fresh={fresh} themeControl act={act} refresh={refresh} approve={approve}

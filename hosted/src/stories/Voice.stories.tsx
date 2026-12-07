@@ -19,6 +19,7 @@ export const ConfirmTurnOff: Story = {
     const canvas = await settledFrame(canvasElement);
     await canvas.user.click(canvas.getByRole("button", { name: "Turn off Natural Voice" }));
     await expect(canvas.getByRole("dialog")).toBeVisible();
+    await expect(canvas.getByRole("button", { name: "Turn off" })).toHaveFocus();
     await settledFrame(canvasElement);
   },
 };

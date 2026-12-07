@@ -219,7 +219,7 @@ describe('Baseboard settings controls', () => {
     act(() => trigger.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })));
     const dialog = document.querySelector('[role="dialog"]')!;
     expect(dialog.textContent).toContain('This workspace: Builds');
-    expect(dialog.querySelector('[aria-label="Voice for this workspace"]')).not.toBeNull();
+    expect(dialog.querySelector('[aria-label^="Voice for this workspace:"]')).not.toBeNull();
     expect(dialog.textContent).not.toContain('Theme:');
     expect(keyboardActive.current).toBe(true);
     const reset = [...dialog.querySelectorAll('button')].find(button => button.textContent === 'Use application defaults')!;
@@ -403,7 +403,7 @@ describe('Baseboard settings controls', () => {
     act(() => document.querySelector<HTMLButtonElement>('[aria-label="Shell: Ubuntu"]')?.click());
 
     const rows = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]')];
-    expect(rows.map((row) => row.textContent)).toEqual(['Ubuntu', 'Debian']);
+    expect(rows.map((row) => row.textContent)).toEqual(['Ubuntu[1]', 'Debian[2]']);
     expect(rows.map((row) => row.getAttribute('aria-checked'))).toEqual(['true', 'false']);
   });
 

@@ -2,6 +2,8 @@ import { useCallback, useRef, useState, useSyncExternalStore, type KeyboardEvent
 import { CaretDownIcon, CheckIcon, MinusIcon, PlusIcon } from '@phosphor-icons/react';
 import { clsx } from 'clsx';
 import {
+  menuRowKey,
+  MenuRowKey,
   modalActionButton,
   NumericInput,
   OVERLAY_MAX_HEIGHT,
@@ -49,36 +51,34 @@ const commitOnEnter = (commit: () => void) => (event: KeyboardEvent) => {
 
 const inFont = (family: string) => ({ fontFamily: fontStack(family, 'monospace') });
 
-export interface TerminalFontSettingsProps {
-  /** The family popup, controlled so the Settings dialog's Escape closes it
-   *  before the dialog (as `ShellPicker`). */
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-}
+/** "Other…" answers a key of its own, so it never moves with the fonts installed. */
+const OTHER_KEY = '0';
 
 /** Settings → General: the terminals' font family and size, showing the
  *  host's editor font until one is chosen. */
-export function TerminalFontSettings({ open, onOpenChange }: TerminalFontSettingsProps) {
+export function TerminalFontSettings() {
   const setting = useSyncExternalStore(subscribeToTerminalFontSetting, getTerminalFontSetting);
   return (
     <div className="flex flex-col gap-2 text-sm text-foreground">
       <div className="flex items-center gap-1.5">
         <span className="shrink-0">Terminal font:</span>
-        <FontFamilyPicker family={setting.family} open={open} onOpenChange={onOpenChange} />
+        <FontFamilyPicker family={setting.family} />
       </div>
       <FontSizeField size={setting.size ?? getHostTerminalFont().size} />
     </div>
   );
 }
 
-function FontFamilyPicker({ family, open, onOpenChange }: { family: string | null } & TerminalFontSettingsProps) {
+function FontFamilyPicker({ family }: { family: string | null }) {
+  const [open, setOpen] = useState(false);
   const [view, setView] = useState<'list' | 'name'>('list');
   const rootRef = useRef<HTMLDivElement>(null);
-  const close = useCallback(() => onOpenChange(false), [onOpenChange]);
+  const close = useCallback(() => setOpen(false), []);
   useCloseOnOutsideAndEscape(open, rootRef, close);
-  const { setTriggerEl, setMenuEl, menuStyle } = useAnchoredMenu(
+  const { setTriggerEl, setMenuEl, menuStyle, onMenuKeyDown } = useAnchoredMenu(
     open,
     view === 'name' ? NAME_POPUP_WIDTH_PX : MENU_WIDTH_PX,
+    { onClose: close },
   );
   const hostFamily = hostFamilyName();
   const current = family ?? hostFamily;
@@ -97,7 +97,7 @@ function FontFamilyPicker({ family, open, onOpenChange }: { family: string | nul
         aria-label={`Terminal font: ${current}`}
         onClick={() => {
           setView('list');
-          onOpenChange(!open);
+          setOpen(!open);
         }}
         className={`group/font ${themePreviewButton({ kind: 'trigger' })} bg-terminal-bg text-terminal-fg`}
         style={{ boxShadow: PICKER_INSET_BORDER }}
@@ -114,14 +114,16 @@ function FontFamilyPicker({ family, open, onOpenChange }: { family: string | nul
           aria-label="Select terminal font"
           className={`flex-col ${OVERLAY_MAX_HEIGHT.popover}`}
           style={menuStyle}
+          onKeyDown={onMenuKeyDown}
         >
           <div className="min-h-0 flex-1 overflow-y-auto py-1">
-            {[...new Set([hostFamily, ...installedMonospaceFonts(), current])].map((name) => (
+            {[...new Set([hostFamily, ...installedMonospaceFonts(), current])].map((name, index) => (
               <button
                 key={name}
                 type="button"
                 role="menuitemradio"
                 aria-checked={name === current}
+                aria-keyshortcuts={menuRowKey(index)}
                 className={POPUP_MENU_ITEM_CLASS}
                 onClick={() => choose(name)}
               >
@@ -129,11 +131,19 @@ function FontFamilyPicker({ family, open, onOpenChange }: { family: string | nul
                   {name === current ? <CheckIcon size={12} weight="bold" /> : null}
                 </span>
                 <span className="min-w-0 truncate" style={inFont(name)}>{name}</span>
+                <MenuRowKey k={menuRowKey(index)} />
               </button>
             ))}
-            <button type="button" role="menuitem" className={POPUP_MENU_ITEM_CLASS} onClick={() => setView('name')}>
+            <button
+              type="button"
+              role="menuitem"
+              aria-keyshortcuts={OTHER_KEY}
+              className={POPUP_MENU_ITEM_CLASS}
+              onClick={() => setView('name')}
+            >
               <span className="w-3.5 shrink-0" />
               <span>Other…</span>
+              <MenuRowKey k={OTHER_KEY} />
             </button>
           </div>
         </PopupButtonRow>

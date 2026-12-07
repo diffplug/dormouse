@@ -213,7 +213,8 @@
  * Reveal at the final layout size so the aux terminal's xterm fits once, immediately; the shell
  * establishes depth before initialization becomes visible. TerminalContextView sets
  * the inline custom properties: `--context-origin-x/y` (the opening pointer's offsets
- * inside the surface, clamped here so an outside origin sits on the edge),
+ * inside the surface, or without one the middle of the edge facing the source, clamped
+ * here so an outside origin sits on the edge),
  * `--context-radius`, `--context-exit-duration`, and the `--context-exit-*` snapshot
  * of an interrupted reveal. */
 .terminal-context-enter,

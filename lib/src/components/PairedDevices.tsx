@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { modalActionButton } from './design';
+import { useConfirmStep } from './escape-layers';
 import { FIELD_LABEL, own } from './remote-control-shared';
 import type { PairedDevice, UnsavedRevocation } from '../host/remote/service-protocol';
 import type { AccessEvent, AccessLogEntry } from '../remote/burrow/access-log';
@@ -58,11 +59,13 @@ function DeviceRowHead({
   action,
   busy,
   onAction,
+  actionRef,
 }: {
   device: { label: string; id: string };
   action: string | null;
   busy: boolean;
   onAction: () => void;
+  actionRef?: (element: HTMLElement | null) => void;
 }) {
   return (
     <div className="flex items-baseline justify-between gap-2">
@@ -71,7 +74,7 @@ function DeviceRowHead({
         <span className="font-mono text-xs text-muted">{device.id}</span>
       </div>
       {action === null ? null : (
-        <button type="button" disabled={busy} className={`shrink-0 ${modalActionButton()}`} onClick={onAction}>
+        <button type="button" ref={actionRef} disabled={busy} className={`shrink-0 ${modalActionButton()}`} onClick={onAction}>
           {action}
         </button>
       )}
@@ -94,7 +97,7 @@ export function PairedDeviceList({
   busy: boolean;
   onRevoke: (id: string) => Promise<boolean>;
 }) {
-  const [confirming, setConfirming] = useState<string | null>(null);
+  const revoke = useConfirmStep<string>();
   if (devices.length === 0) {
     return <div className="mt-0.5 text-muted">No phone has paired with this machine yet.</div>;
   }
@@ -107,14 +110,15 @@ export function PairedDeviceList({
           <li key={device.id} className="mt-1">
             <DeviceRowHead
               device={device}
-              action={confirming === device.id ? null : 'Revoke'}
+              action={revoke.asking === device.id ? null : 'Revoke'}
               busy={busy}
-              onAction={() => setConfirming(device.id)}
+              onAction={() => revoke.ask(device.id)}
+              actionRef={revoke.askRef}
             />
             <div className="text-xs text-muted">
               Paired {dayOf(device.pairedAt, now)} · {seenText(device, now)}
             </div>
-            {confirming === device.id ? (
+            {revoke.asking === device.id ? (
               <div className="mt-1 flex flex-wrap items-center gap-2">
                 <span className="text-xs text-muted">
                   {device.connected
@@ -127,7 +131,7 @@ export function PairedDeviceList({
                   className={modalActionButton({ tone: 'primary' })}
                   onClick={() =>
                     void onRevoke(device.id).then((revoked) => {
-                      if (revoked) setConfirming(null);
+                      if (revoked) revoke.done();
                     })
                   }
                 >
@@ -135,9 +139,10 @@ export function PairedDeviceList({
                 </button>
                 <button
                   type="button"
+                  ref={revoke.safeRef}
                   disabled={busy}
                   className={modalActionButton()}
-                  onClick={() => setConfirming(null)}
+                  onClick={revoke.cancel}
                 >
                   Cancel
                 </button>

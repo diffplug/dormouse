@@ -6,8 +6,8 @@ import { DEFAULT_ACTIVITY_STATE, getActivitySnapshot, getTerminalPaneStateSnapsh
 import { useAgentBrowserDisplayMode, useAgentBrowserScreenController } from './agent-browser-screen';
 import { BROWSER_DISPLAY_SLOT_PX, BrowserDisplayButton } from './BrowserDisplayIcon';
 import { isPreviewSlotParams } from './browser-surface';
-import { BreakToolButton, HEADER_CONTROL_SLOT_PX, PaneActionGroup, SplitButtons, TerminalContextButton } from './PaneActionButtons';
-import { usePreviewKeep } from './preview-keep';
+import { HEADER_CONTROL_SLOT_PX, PaneActionGroup, SplitButtons, TerminalContextButton } from './PaneActionButtons';
+import { usePaneHeaderPress } from './pane-header-press';
 import { shownToolFace, useHeldWhile, usePreviewSlotView } from './preview-transition';
 import { SessionTodoPill } from './SessionTodoPill';
 import { TerminalPaneHeader, terminalHeaderTier } from './TerminalPaneHeader';
@@ -39,13 +39,13 @@ export function ToolPaneHeader(props: PaneProps) {
 
 type ToolHeaderTier = 'full' | 'compact' | 'minimal' | 'tiny';
 /** The terminal header's boundaries, each with the leading controls it keeps
- *  reserved: splits and Display need all three, minimize and kill Terminal
- *  Context and Break (`docs/specs/layout.rationale.md`). */
+ *  reserved: splits and Display need both, minimize and kill Terminal Context
+ *  (`docs/specs/layout.rationale.md`). */
 const toolHeaderTier = (width: number): ToolHeaderTier => {
-  const withDisplay = terminalHeaderTier(width - 2 * HEADER_CONTROL_SLOT_PX - BROWSER_DISPLAY_SLOT_PX);
+  const withDisplay = terminalHeaderTier(width - HEADER_CONTROL_SLOT_PX - BROWSER_DISPLAY_SLOT_PX);
   if (withDisplay === 'full') return 'full';
   if (withDisplay !== 'tiny') return 'compact';
-  return terminalHeaderTier(width - 2 * HEADER_CONTROL_SLOT_PX) === 'tiny' ? 'tiny' : 'minimal';
+  return terminalHeaderTier(width - HEADER_CONTROL_SLOT_PX) === 'tiny' ? 'tiny' : 'minimal';
 };
 
 /** A serving Tool's header: its semantic name, never a browser's navigation
@@ -71,15 +71,14 @@ function ToolBrowserHeader({ id, title, params, switching }: PaneProps & { switc
   const headerRef = useRef<HTMLDivElement>(null);
   const tier = useHeaderTier(headerRef, toolHeaderTier, { reservePx: hasToolHistory(params) ? 2 * HEADER_CONTROL_SLOT_PX : 0 });
   const rename = usePaneRename(id);
-  const keep = usePreviewKeep(id, preview);
+  const press = usePaneHeaderPress(id, preview);
 
   return (
     <div
       ref={headerRef}
       data-pane-header-for={id}
       className={paneHeader({ state: isActiveHeader ? 'active' : 'inactive' })}
-      onMouseDown={() => actions.onClickPanel(id)}
-      {...keep}
+      {...press}
       onContextMenu={(e) => {
         e.preventDefault();
         e.stopPropagation();
@@ -91,8 +90,6 @@ function ToolBrowserHeader({ id, title, params, switching }: PaneProps & { switc
       )}
       <TerminalContextButton surfaceId={id} />
       {tier !== 'tiny' && <ToolNavigationButtons id={id} params={params} />}
-      {/* Hidden where the tiny tier leaves no room for it. */}
-      {tier !== 'tiny' && <BreakToolButton surfaceId={id} />}
       <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden">
         {rename.renaming ? rename.editor(name) : (
           // As on the terminal face, a preview's name is drag area, not a rename.
