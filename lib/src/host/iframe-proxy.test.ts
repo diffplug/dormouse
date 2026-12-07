@@ -936,13 +936,19 @@ describe('iframe proxy leases', () => {
   });
 
   it('mints a new grant when a lease moves to another upstream, and closes the old one', async () => {
-    const a = await upstream((_q, s) => { s.writeHead(204); s.end(); });
-    const b = await upstream((_q, s) => { s.writeHead(204); s.end(); });
+    const hits = { a: 0, b: 0 };
+    const a = await upstream((_q, s) => { hits.a++; s.writeHead(204); s.end(); });
+    const b = await upstream((_q, s) => { hits.b++; s.writeHead(204); s.end(); });
     const l = lease();
     const first = await frame(`http://127.0.0.1:${a}/`, leased(l));
     const moved = await frame(`http://127.0.0.1:${b}/`, leased(l));
-    expect(new URL(moved).origin).not.toBe(new URL(first).origin);
-    expect(await isListening(portOf(first))).toBe(false);
+    // Told apart by where they forward, never by origin: the new grant's
+    // listener may be handed the port the old one just released.
+    const before = { ...hits };
+    await get(moved);
+    expect(hits).toEqual({ a: before.a, b: before.b + 1 });
+    await get(first).catch(() => undefined);
+    expect(hits.a).toBe(before.a);
   });
 
   it('revokes the grant at once when its lease is released, and only its own owner can', async () => {
