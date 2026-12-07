@@ -120,8 +120,9 @@ function shell(id: string, line: string | null, options: ShellOptions = {}, prog
   // The registry entry the mocked `TerminalPane` would make.
   registry.set(id, {
     shellKind: shellCommandKind(program ?? ZSH, PLATFORM_STRING), cleanup: () => {},
-    terminal: { focus() {}, blur() {}, dispose() {} }, element: document.createElement('div'),
-  } as Partial<TerminalEntry> as TerminalEntry);
+    terminal: { cols: 80, rows: 24, focus() {}, blur() {}, dispose() {}, write() {} }, element: document.createElement('div'),
+    fit: { proposeDimensions: () => undefined },
+  } as unknown as TerminalEntry);
   if (program !== CMD) {
     terminalRegistry.seedTerminalManualCwd(id, '/repo');
     if (line) reportRunning(id, line);
@@ -2055,35 +2056,91 @@ describe('dor open with cmd selected', () => {
     expect(terminalRegistry.getTerminalPaneState('surface:a').currentCommand).toBeNull();
   });
 
-  it('keeps a cmd slot it cannot interrupt safely, previewing in a new slot beside it', async () => {
+  /** `id`'s cmd, running its Tool, as a host-created Surface's would. */
+  async function cmdTool(id: string) {
+    vi.spyOn(terminalRegistry, 'getDefaultShellOpts').mockReturnValue({ shell: CMD });
     installHost();
-    await mountWall([{ id: 'surface:slot', params: viewerParams('a.md') }]);
+    await mountWall([{ id, params: viewerParams('a.md') }]);
     shell('surface:a', null);
-    cmdShell('surface:slot');
-    prompt('surface:slot');
-    typeAt('surface:slot', 'view /repo/a.md');
+    cmdShell(id);
+    prompt(id);
+    typeAt(id, 'view /repo/a.md');
+  }
+  /** What the slot's shell is sent once a fresh cmd answers its prompt. */
+  async function respawned(id: string, spawned: (string | undefined)[]) {
+    await waitUntil(() => spawned.length === 1);
+    expect(spawned).toEqual([CMD]);
+    // The new shell has not answered yet: nothing is typed into its startup.
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)); });
+    expect(typed[id]).toEqual([]);
+    prompt(id);
+    await waitUntil(() => typed[id].length > 0);
+  }
+  const spawnsOf = (id: string) => {
+    const spawned: (string | undefined)[] = [];
+    const spawn = fake.spawnPty.bind(fake);
+    vi.spyOn(fake, 'spawnPty').mockImplementation((spawnedId, options) => {
+      if (spawnedId === id) spawned.push(options?.shell);
+      spawn(spawnedId, options);
+    });
+    return spawned;
+  };
+
+  it('retargets a cmd slot in place through a fresh shell, never Ctrl+C', async () => {
+    await cmdTool('surface:slot');
+    const spawned = spawnsOf('surface:slot');
     const respond = await request({ file: 'b.md', preview: true });
-    await waitUntil(() => leafCount() === 3);
-    shell(newLeaf(), null);
-    const result = await answer(respond);
-    expect(result).toMatchObject({ status: 'created', command: 'view /repo/b.md' });
-    expect(typed['surface:slot']).toEqual([]);
-    expect(await paramsOf('surface:slot')).not.toHaveProperty('toolPreview');
-    await startTool(result.surfaceId, result.command);
+    await respawned('surface:slot', spawned);
+    expect([typed['surface:slot'].length, cmdCommand(typed['surface:slot'][0])]).toEqual([1, 'view /repo/b.md']);
+    expect(await answer(respond)).toMatchObject({ status: 'retargeted', surfaceId: 'surface:slot', command: 'view /repo/b.md' });
+    expect(leafCount()).toBe(2);
+    expect(await paramsOf('surface:slot')).toMatchObject({ toolPreview: true, toolTarget: '/repo/b.md' });
   });
 
-  it('opens a cmd Tool\'s in-place navigation beside it, interrupting nothing', async () => {
+  it('ends a respawned cmd slot\'s designation with its run when nothing replaces it', async () => {
+    await cmdTool('surface:slot');
+    const spawned = spawnsOf('surface:slot');
+    const respond = await request({ file: 'b.md', preview: true });
+    await waitUntil(() => spawned.length === 1);
+    act(() => terminalRegistry.writeUserInput('surface:slot', 'l'));
+    prompt('surface:slot');
+    await waitUntil(() => respond.mock.calls.length > 0);
+    expect(respond.mock.calls[0][0]).toMatchObject({ ok: false });
+    await flush();
+    expect((await saved()).lathLayout.leafMeta['surface:slot']).toMatchObject({ component: 'terminal' });
+    expect(typed['surface:slot']).toEqual(['l']);
+  });
+
+  it('navigates a cmd Tool in place through a fresh shell, keeping its history', async () => {
+    await cmdTool('surface:slot');
+    const spawned = spawnsOf('surface:slot');
+    const respond = await request({ file: '/repo/b.md', link: 'current' }, 'surface:slot');
+    await respawned('surface:slot', spawned);
+    expect([typed['surface:slot'].length, cmdCommand(typed['surface:slot'][0])]).toEqual([1, 'view /repo/b.md']);
+    expect(await answer(respond)).toMatchObject({ status: 'retargeted', surfaceId: 'surface:slot' });
+    expect(leafCount()).toBe(2);
+    typed['surface:slot'] = [];
+    const back = await request({ history: 'back', link: 'current' }, 'surface:slot');
+    await waitUntil(() => spawned.length === 2);
+    prompt('surface:slot');
+    await waitUntil(() => typed['surface:slot'].length > 0);
+    expect(cmdCommand(typed['surface:slot'][0])).toBe('view /repo/a.md');
+    expect(await answer(back)).toMatchObject({ status: 'retargeted', surfaceId: 'surface:slot' });
+  });
+
+  it('opens a cmd takeover\'s in-place navigation beside it, interrupting nothing', async () => {
     installHost();
-    await mountWall([{ id: 'surface:slot', params: viewerParams('a.md') }]);
+    await mountWall([{ id: 'surface:slot', params: { ...viewerParams('a.md'), toolSharesCallerShell: true } }]);
     shell('surface:a', null);
     cmdShell('surface:slot');
     prompt('surface:slot');
     typeAt('surface:slot', 'view /repo/a.md');
+    const spawned = spawnsOf('surface:slot');
     const respond = await request({ file: '/repo/b.md', link: 'current' }, 'surface:slot');
     await waitUntil(() => leafCount() === 3);
     shell(newLeaf(), null);
     expect(await answer(respond)).toMatchObject({ status: 'created', command: 'view /repo/b.md' });
-    expect(typed['surface:slot']).toEqual([]);
+    expect([typed['surface:slot'], spawned]).toEqual([[], []]);
   });
 });
 

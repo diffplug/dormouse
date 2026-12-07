@@ -690,22 +690,34 @@ export function createReapedTerminal(id: string, seed: SessionSeed): TerminalEnt
 }
 
 /**
- * Start a reaped Tool again: a fresh shell under the same Session id, its
- * command typed once integration reports a prompt, as cold restore types it.
- * Reuses the reaped terminal, keeping its scrollback and user title.
+ * A fresh shell under the same Session id, reusing its terminal, scrollback
+ * and user title. A live shell's run reads as finished, as an interrupt would
+ * leave it; the host stops the generation it displaces.
  */
-export function rehydrateTerminal(id: string, opts: Omit<SpawnSeed, 'cwd'> & { cwd: string | null; command: string }): void {
+export function respawnTerminal(id: string, opts: Omit<SpawnSeed, 'cwd'> & { cwd: string | null }): boolean {
   const entry = registry.get(id);
-  if (!entry) return;
-  const userTitle = getTerminalPaneState(id).titleCandidates.user?.title;
+  if (!entry) return false;
+  if (!entry.exited) {
+    if (getTerminalPaneState(id).currentCommand) applyTerminalSemanticEvents(id, [{ type: 'commandFinish' }]);
+    writeReplay(entry, REPLAY_MODE_RESET);
+  }
+  const { lastCommand, titleCandidates } = getTerminalPaneState(id);
+  // A reaped run's own end was its reap.
+  const finished = entry.exited ? null : lastCommand;
   entry.exited = false;
   entry.shellKind = shellCommandKind(opts.shell, PLATFORM_STRING);
   // A new shell: the old one's integration and prompt state are not its own.
-  resetTerminalPaneState(id);
+  resetTerminalPaneState(id, { lastCommand: finished });
   seedTerminalManualCwd(id, opts.cwd);
-  if (userTitle) setTerminalUserTitle(id, userTitle);
+  if (titleCandidates.user) setTerminalUserTitle(id, titleCandidates.user.title);
   spawnEntryPty(id, entry, opts);
-  launchCommand(id, opts.command, true, Infinity);
+  return true;
+}
+
+/** Start a reaped Tool again (`respawnTerminal`), its command typed once
+ *  integration reports a prompt, as cold restore types it. */
+export function rehydrateTerminal(id: string, opts: Omit<SpawnSeed, 'cwd'> & { cwd: string | null; command: string }): void {
+  if (respawnTerminal(id, opts)) launchCommand(id, opts.command, true, Infinity);
 }
 
 /** Reveal a Session's element in `container`, on xterm's DOM renderer. The caller owns

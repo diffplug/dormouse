@@ -46,6 +46,7 @@ export {
   createReapedTerminal,
   reapTerminal,
   rehydrateTerminal,
+  respawnTerminal,
   restoreTerminal,
   resumeTerminal,
   serializeTerminal,

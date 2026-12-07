@@ -35,6 +35,7 @@ import {
   isPaneOscDriven,
   launchAtPrompt,
   markSessionTouched,
+  respawnTerminal,
   subscribeToTerminalPaneState,
   waitForTerminalState,
   type WaitOutcome,
@@ -447,21 +448,27 @@ const ENSURE_CANCELLED = 'ensure was cancelled';
 /**
  * Interrupt a Surface's foreground command (Ctrl+C) and wait for its shell to
  * return to a prompt — the first half of every in-place restart, and of a
- * preview retarget. Returns a message on failure: `RESTART_CANCELLED` by
- * `signal`, `INTERRUPT_OUTLIVED` when the command still runs after `timeoutMs`.
+ * preview retarget. A shell without integration is never sent Ctrl+C (cmd's
+ * `Terminate batch job (Y/N)?` answers it): given `respawnIn`, a host-created
+ * Surface's directory, it is replaced by a fresh shell there instead. Returns
+ * a message on failure: `RESTART_CANCELLED` by `signal`, `INTERRUPT_OUTLIVED`
+ * when the command still runs after `timeoutMs`.
  */
-async function interruptToPrompt(id: string, signal?: AbortSignal, timeoutMs = PROMPT_RETURN_TIMEOUT_MS): Promise<ParseResult<undefined>> {
+async function interruptToPrompt(
+  id: string, signal?: AbortSignal, timeoutMs = PROMPT_RETURN_TIMEOUT_MS, respawnIn?: string,
+): Promise<ParseResult<undefined>> {
   // Checked before the interrupt is written, not just before each wait.
   if (signal?.aborted) return RESTART_CANCELLED;
-  // A match can be a shell without integration — a launched command is seeded
-  // before any report, and the keystroke heuristic reports one for such a
-  // shell — so never fire Ctrl+C into one (e.g. cmd.exe popping `Terminate
-  // batch job (Y/N)?`).
-  if (!isPaneOscDriven(id)) return { ok: false, message: 'has no Dormouse shell integration to restart' };
+  const integrated = isPaneOscDriven(id);
+  if (!integrated && respawnIn === undefined) return { ok: false, message: 'has no Dormouse shell integration to restart' };
   // The interrupt is the host's own doing: never a command-exit ring or a
   // push, and never the end of a Tool's designation (docs/specs/dor-tool.md ->
   // Run end) until the host gives up on a successor.
   holdForHostInterrupt(id);
+  if (!integrated) {
+    respawnTerminal(id, { ...getDefaultShellOpts(), cwd: respawnIn! });
+    return { ok: true, value: undefined };
+  }
   getPlatform().writePty(id, '\x03');
   const interrupted = await waitForTerminalState(
     id,
@@ -1673,9 +1680,10 @@ export function useDorControl({
             return true;
           }
           const nextCommand = promptToolCommand(toolRun, id);
-          // cmd's Ctrl+C can stop at "Terminate batch job (Y/N)?", which no
-          // prompt follows: the destination opens beside it instead.
-          if (nextCommand === null || !isPaneOscDriven(id)) return false;
+          // A takeover's shell is the user's: one without integration is never
+          // interrupted or replaced, and the destination opens beside it.
+          const shared = source.toolSharesCallerShell === true;
+          if (nextCommand === null || (shared && !isPaneOscDriven(id))) return false;
           const current = toolLocation(source, history?.entries[history.index]?.cwd ?? stringParam(source.cwd) ?? cwd)!;
           if (!await released(confirmToolEditorsClose([id]))) {
             detail.respond({ ok: false, error: NAVIGATION_CANCELLED_ERROR });
@@ -1693,7 +1701,7 @@ export function useDorControl({
           // which the entry it leaves keeps.
           const dehydrates = getToolAnnounce(id)?.dehydrate === true;
           if (dehydrates) beginToolStop(id);
-          const interrupted = await interruptToPrompt(id, detail.signal, PREVIEW_INTERRUPT_GRACE_MS);
+          const interrupted = await interruptToPrompt(id, detail.signal, PREVIEW_INTERRUPT_GRACE_MS, shared ? undefined : runDirectory(id));
           if (dehydrates) {
             // The `dehydrate` and the shell's finish arrive in either order.
             if (interrupted.ok && !hasToolDehydrate(id)) await new Promise(resolve => setTimeout(resolve, STOP_SETTLE_MS));
@@ -1756,12 +1764,6 @@ export function useDorControl({
          * interrupt.
          */
         const retargetPreviewSlot = async (slotId: string, status: 'retargeted' | 'adopted'): Promise<boolean> => {
-          // cmd's Ctrl+C can stop at "Terminate batch job (Y/N)?", which no
-          // prompt follows: the slot is kept and the launch placed beside it.
-          if (!isPaneOscDriven(slotId)) {
-            previewSlot.pin(slotId);
-            return unavailable();
-          }
           const pin = !previewSignal;
           const running = getTerminalPaneState(slotId).currentCommand;
           const input = getSessionInputVersion(slotId);
@@ -1769,7 +1771,7 @@ export function useDorControl({
           // This retarget owns the slot now, whatever an earlier one left.
           lateRestores.current.get(slotId)?.();
           if (run) interruptedSlotRuns.current.set(slotId, run);
-          const interrupted = await interruptToPrompt(slotId, previewSignal ?? detail.signal, PREVIEW_INTERRUPT_GRACE_MS);
+          const interrupted = await interruptToPrompt(slotId, previewSignal ?? detail.signal, PREVIEW_INTERRUPT_GRACE_MS, runDirectory(slotId));
           // Only a cancelled wait leaves the run on its way out; one that
           // survived the interrupt is live.
           if (interrupted !== RESTART_CANCELLED) interruptedSlotRuns.current.delete(slotId);
