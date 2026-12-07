@@ -2,8 +2,6 @@
 import { act, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import snapshot from "../data/canary-recall.json";
-import CanaryRecall, { type CanaryRecallSnapshot } from "./CanaryRecall";
 import DocsLayout from "./DocsLayout";
 import { PlaceToPaste } from "./PlaceToPaste";
 
@@ -35,29 +33,6 @@ describe("Esc", () => {
     escape(link);
     expect(page.querySelector("#docs-nav-drawer")).toBeNull();
     expect(document.activeElement).toBe(toggle);
-  });
-
-  it("closes a security-page week's runs, back to its point", () => {
-    const chart = mount(<CanaryRecall snapshot={snapshot as CanaryRecallSnapshot} />);
-    const week = chart.querySelector("details")!;
-    week.open = true;
-    const run = week.querySelector("a")!;
-    run.focus();
-    escape(run);
-    expect(week.open).toBe(false);
-    expect(document.activeElement).toBe(week.querySelector("summary"));
-  });
-
-  it("closes a clicked week's runs without focusing its point again", () => {
-    const chart = mount(<CanaryRecall snapshot={snapshot as CanaryRecallSnapshot} />);
-    const week = chart.querySelector("details")!;
-    const point = week.querySelector("summary")!;
-    week.open = true;
-    point.focus();
-    const focus = vi.spyOn(point, "focus");
-    escape(point);
-    expect(week.open).toBe(false);
-    expect(focus).not.toHaveBeenCalled();
   });
 
   it("closes Place To Paste from its text area", () => {
