@@ -193,12 +193,12 @@ async function mountWall(leaves: Leaf[], options: { doors?: Leaf[]; mode?: 'comm
 
 /** The common prelude: the host installed, and `surface:a` running `caller`
  *  beside a marked `surface:slot` running a.md's viewer — a pane unless `minimized`. */
-async function mountSlot(options: { caller?: string; slot?: ShellOptions; title?: string; minimized?: boolean; mode?: 'command' | 'passthrough'; workspaceId?: string } = {}) {
+async function mountSlot(options: { caller?: string; slot?: ShellOptions; program?: string; title?: string; minimized?: boolean; mode?: 'command' | 'passthrough'; workspaceId?: string } = {}) {
   const toolControl = installHost();
   const slot = { id: 'surface:slot', params: viewerParams('a.md'), title: options.title };
   await mountWall(options.minimized ? [] : [slot], { doors: options.minimized ? [slot] : [], mode: options.mode, workspaceId: options.workspaceId });
   shell('surface:a', options.caller ?? null);
-  shell('surface:slot', 'view /repo/a.md', options.slot);
+  shell('surface:slot', 'view /repo/a.md', options.slot, options.program);
   return toolControl;
 }
 
@@ -1490,13 +1490,15 @@ describe('a switching slot', () => {
   });
 
   it('shows a terminal-only Tool once its output goes quiet, not on its echo', async () => {
-    await mountSlot();
+    await mountSlot({ program: ZSH });
     const respond = await request({ file: 'b.md', preview: true });
     expect(terminalHalf().className).toContain('preview-ghost-static');
     expect(terminalHalf().hasAttribute('inert')).toBe(true);
     expect(await answer(respond)).toMatchObject({ status: 'retargeted' });
-    await waitUntil(runs('view /repo/b.md'));
-    act(() => fake.sendOutput('surface:slot', 'view /repo/b.md\r\n\x1b]2;b.md\x07'));
+    // The shell echoes the line it was typed, its launch included.
+    const written = typed['surface:slot'].at(-1)!;
+    expect(parseToolLaunchLine(written.slice(0, -1))?.command).toBe('view /repo/b.md');
+    act(() => fake.sendOutput('surface:slot', `${written}\n\x1b]2;b.md\x07`));
     await sleep(PREVIEW_OUTPUT_QUIET_MS + 50);
     expect(ghosted(terminalHalf())).toBe(true);
     act(() => fake.sendOutput('surface:slot', '# b\r\n'));
