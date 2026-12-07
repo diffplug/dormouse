@@ -45,8 +45,11 @@ it('uses the default until a key is picked by its number, then offers the defaul
   expect(getCommandModeGestureSetting().useDefault).toBe(false);
   expect(getLeaderGesture()).toEqual({ first: 'ControlLeft', second: 'AltRight' });
   expect(container.textContent).not.toContain('Using the default');
+  useDefault()!.focus();
   await act(async () => useDefault()!.click());
   expect(getCommandModeGestureSetting().useDefault).toBe(true);
+  // The button pressed is gone, so focus does not fall to the page.
+  expect(document.activeElement).toBe(trigger('First key'));
   expect(getLeaderGesture()).toEqual({ first: 'AltLeft', second: 'AltRight' });
   expect(container.textContent).toContain('Using the default');
   // A key picked from the default keeps the default's other key, not an earlier custom one.
@@ -91,8 +94,8 @@ it('judges the gesture in force while the Wall behind it never sees a key', asyn
     await tap('AltRight');
     await tap('AltLeft');
     await tap('AltRight');
-    await tap('ControlLeft', 'Control');
-    expect(tries()).toEqual(['3That was Left Ctrl. Start with Left Alt.', '2Good', '1Good']);
+    await tap('ShiftLeft');
+    expect(tries()).toEqual(['3That was Left Shift. Start with Left Alt.', '2Good', '1Good']);
     expect(enterCommandMode).not.toHaveBeenCalled();
     expect(reached).toEqual([]);
     // Enter would press the focused close button.

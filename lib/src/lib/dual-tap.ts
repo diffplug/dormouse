@@ -86,13 +86,15 @@ export function newDualTapPractice(): DualTapPractice {
 
 /**
  * Feed every keydown, as to `dualTap`, which decides the try; this says why it
- * failed. Null while a try is still open (its first key, AltGr's left Control)
- * and for an auto-repeat, which still reaches `dualTap` as in the Wall.
+ * failed. Null while a try is still open (its first key, AltGr's left Control),
+ * for an auto-repeat, which still reaches `dualTap` as in the Wall, and for a
+ * left Control AltGr may have sent with no first key pending.
  */
 export function judgeDualTap(gesture: LeaderGesture, s: DualTapPractice, e: { code: string; repeat: boolean }): DualTapVerdict | null {
   const wasPending = s.pending !== null;
   const good = dualTap(gesture, s, e);
   if (e.repeat) return null;
+  if (!wasPending && passedOver(gesture, e)) return null;
   const broken = s.broken;
   s.broken = false;
   if (good) return 'good';
@@ -104,4 +106,11 @@ export function judgeDualTap(gesture: LeaderGesture, s: DualTapPractice, e: { co
     return 'notSecond';
   }
   return e.code === gesture.second && broken ? 'between' : 'notFirst';
+}
+
+/** Whether `dualTap` passes over `e` while a first key is pending: AltGr's left Control. */
+function passedOver(gesture: LeaderGesture, e: { code: string }): boolean {
+  const probe: DualTapState = { pending: { time: 0, ctrl: false } };
+  dualTap(gesture, probe, e);
+  return probe.pending !== null;
 }

@@ -24,6 +24,7 @@ export function CommandModeGestureSettings() {
   const setting = useSyncExternalStore(subscribeToCommandModeGesture, getCommandModeGestureSetting);
   const [testing, setTesting] = useState(false);
   const testRef = useRef<HTMLButtonElement>(null);
+  const keysRef = useRef<HTMLDivElement>(null);
   const fallback = defaultLeaderGesture();
   const shown = setting.useDefault ? fallback : setting.custom;
   const keyPicker = (which: keyof LeaderGesture, other: ModifierCode) => (
@@ -45,15 +46,19 @@ export function CommandModeGestureSettings() {
     <>
       <div className="flex flex-wrap items-baseline gap-x-3">
         <h3 className="text-sm font-semibold text-foreground">Command mode</h3>
-        {/* Picking a key leaves the default; only a press here goes back to it. */}
+        {/* Picking a key leaves the default; only a press here goes back to it,
+            and the first key's picker takes the focus from the button it removes. */}
         <span className="text-sm text-muted">
           {setting.useDefault ? 'Using the default'
-            : <button type="button" className={INLINE_ACTION_CLASS} onClick={() => setCommandModeGestureSetting({ ...setting, useDefault: true })}>
+            : <button type="button" className={INLINE_ACTION_CLASS} onClick={() => {
+              setCommandModeGestureSetting({ ...setting, useDefault: true });
+              keysRef.current?.querySelector('button')?.focus();
+            }}>
               Use the default ({formatLeaderGesture(fallback)})
             </button>}
         </span>
       </div>
-      <div className="mt-2 flex flex-wrap items-center gap-1.5 text-sm text-foreground">
+      <div ref={keysRef} className="mt-2 flex flex-wrap items-center gap-1.5 text-sm text-foreground">
         <span>Tap</span>
         {keyPicker('first', shown.second)}
         <span>then</span>
