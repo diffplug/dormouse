@@ -36,7 +36,7 @@ export function activateTerminalLink(
   const source = { surfaceId: id, cwd: linkCwd(id, path ?? decodeFileLink(uri)?.path) };
   // Only a host that resolves open rules can answer.
   if (path === null || !getPlatform().toolControl) {
-    requestExternalLinkConfirmation(uri, displayText, source);
+    requestExternalLinkConfirmation(uri, displayText, source, true);
     return;
   }
   // A triple-click's third click would open the file again, unkeyed Tools twice.
@@ -51,6 +51,7 @@ export function activateTerminalLink(
   }, (response) => {
     if (response.ok || response.error === PREVIEW_SUPERSEDED_ERROR || response.error === NAVIGATION_CANCELLED_ERROR || ownPreview?.failed) return;
     if (record) record.failed = true;
+    // An unbounded time after the click (a Tool approval, a failed start): not its gesture.
     requestExternalLinkConfirmation(uri, displayText, source);
   }, { terminalLink: true });
 }

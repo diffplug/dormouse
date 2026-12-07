@@ -5,7 +5,9 @@ import { getPlatformOrNull } from './platform/current';
 import { wallHandleOwning } from '../components/wall/wall-handles';
 
 const listeners = new Set<() => void>();
-export type EditorClosePrompt = { items: readonly { id: string; label: string }[]; saving: boolean; error?: string };
+/** `userGesture`: the user's own close raised it, so its choices answer their
+ *  numbers and Save takes the focus. A Tool's own navigation can raise it too. */
+export type EditorClosePrompt = { items: readonly { id: string; label: string }[]; saving: boolean; userGesture: boolean; error?: string };
 let prompt: EditorClosePrompt | null = null;
 let settle: ((answer: boolean) => void) | null = null;
 const emit = () => { for (const listener of listeners) listener(); };
@@ -29,11 +31,11 @@ export function withToolEditorConsent(id: string, action: () => void): void {
 
 /** False cancels the destructive action. Discard is permission for that action
  * only: it never declares an unsaved document clean. */
-export function confirmToolEditorsClose(ids: readonly string[]): Promise<boolean> {
+export function confirmToolEditorsClose(ids: readonly string[], userGesture = false): Promise<boolean> {
   const dirty = ids.filter(id => getToolDirty(id) === true);
   if (!dirty.length) return Promise.resolve(true);
   if (prompt) return Promise.resolve(false);
-  prompt = { items: dirty.map(id => ({ id, label: toolEditorLabel(id) })), saving: false };
+  prompt = { items: dirty.map(id => ({ id, label: toolEditorLabel(id) })), saving: false, userGesture };
   const result = new Promise<boolean>(resolve => { settle = resolve; });
   emit();
   return result;
