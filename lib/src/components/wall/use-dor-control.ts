@@ -384,8 +384,8 @@ export const PREVIEW_OUTPUT_QUIET_MS = 250;
  * `PREVIEW_OUTPUT_QUIET_MS` while `terminalFace` holds: a preview slot switch's
  * terminal ready signal (docs/specs/dor-tool.md -> Switching the slot). Text is
  * visible when something other than controls, OSC payloads, whitespace, and the
- * echo of `line` remains: a built-in viewer prints only OSC, and the echo can
- * arrive across reads or share one with the command's first output. Returns
+ * whole echo of `line` remains: a built-in viewer prints only OSC, and the echo
+ * can arrive across reads or share one with the command's first output. Returns
  * its stop.
  */
 export function watchTerminalReady(
@@ -396,21 +396,17 @@ export function watchTerminalReady(
 ): () => void {
   const platform = getPlatform();
   const before = getTerminalPaneState(id).lastCommand?.id ?? null;
-  const echo = squeezed(line);
-  /** What has been read of the echo, until something other than it is. */
-  let echoed: string | null = '';
+  /** What of the echo is still to come, until something other than it is read. */
+  let echo: string | null = squeezed(line);
   let quiet: ReturnType<typeof setTimeout> | undefined;
   const onData = (detail: PtyDataDetail) => {
     if (detail.id !== id) return;
     const text = squeezed(stripTerminalControls(detail.textData ?? detail.data));
     if (!text) return;
-    if (echoed !== null && echo.startsWith(echoed + text)) {
-      echoed += text;
-      return;
-    }
-    echoed = null;
+    echo = echo?.startsWith(text) ? echo.slice(text.length) : null;
     clearTimeout(quiet);
-    quiet = setTimeout(() => { if (terminalFace()) onReady(); }, PREVIEW_OUTPUT_QUIET_MS);
+    // An echo cut short by quiet was output the line starts with (echo off).
+    if (echo !== '') quiet = setTimeout(() => { if (terminalFace()) onReady(); }, PREVIEW_OUTPUT_QUIET_MS);
   };
   const onState = (changed?: string) => {
     if (changed !== undefined && changed !== id) return;
@@ -445,15 +441,10 @@ const CREATING_CONTROL_METHODS = new Set<string>([
 
 const ENSURE_CANCELLED = 'ensure was cancelled';
 
-/**
- * Interrupt a Surface's foreground command (Ctrl+C) and wait for its shell to
- * return to a prompt — the first half of every in-place restart, and of a
- * preview retarget. A shell without integration is never sent Ctrl+C (cmd's
- * `Terminate batch job (Y/N)?` answers it): given `respawnIn`, a host-created
- * Surface's directory, it is replaced by a fresh shell there instead. Returns
- * a message on failure: `RESTART_CANCELLED` by `signal`, `INTERRUPT_OUTLIVED`
- * when the command still runs after `timeoutMs`.
- */
+/** Bring a Surface back to a prompt for an in-place restart or retarget:
+ *  Ctrl+C and wait, or for a shell without integration (cmd, which would ask
+ *  `Terminate batch job (Y/N)?`), a fresh shell in `respawnIn`. Fails
+ *  `RESTART_CANCELLED` or `INTERRUPT_OUTLIVED`. */
 async function interruptToPrompt(
   id: string, signal?: AbortSignal, timeoutMs = PROMPT_RETURN_TIMEOUT_MS, respawnIn?: string,
 ): Promise<ParseResult<undefined>> {
@@ -544,16 +535,11 @@ async function runToolInCallerPane(
   await waitForToolRun(id, tool.command, tool.cwd, previousRun, signal);
 }
 
-/**
- * Type a Tool's command at its shell's prompt, then wait until it is observed
- * running or, unless `acceptCompletedRun` is false, newly completed in `cwd`.
- * The caller holds the spawn lock until this resolves: a pane typed into but
- * not yet reporting reads as an idle tool, which a queued invocation of the
- * same key would interrupt and retype. It ends on either outcome — a command
- * that dies on boot (a typo, a missing `pnpm`) can start and finish between two
- * samples, and waiting out the timeout for it would pin the lock for 15s. A
- * command left untyped (`launchAtPrompt`) reads as aborted.
- */
+/** Type a Tool's command at its prompt (`launchAtPrompt`; left untyped, it
+ *  reads as aborted) and wait until it runs or, unless `acceptCompletedRun` is
+ *  false, has newly completed in `cwd`, as a boot failure can between samples.
+ *  The caller holds the spawn lock meanwhile, so a queued invocation of the
+ *  same key never retypes a pane not yet reporting. */
 async function typeToolCommand(
   id: string, command: string, cwd: string, signal?: AbortSignal,
   { acceptCompletedRun = true, input, before }: { acceptCompletedRun?: boolean; input?: number; before?: (line: string) => void } = {},
@@ -1750,18 +1736,11 @@ export function useDorControl({
         if (params.link === 'current' && sourceId && typeof sourceParams?.toolTarget === 'string' && openTarget
           && await navigateInPlace(sourceId, sourceParams, openTarget)) return;
 
-        /**
-         * Run the resolved Tool in the preview slot in place: interrupt it, then
-         * type the new command at its prompt, keeping its Session id and
-         * terminal (docs/specs/dor-tool.md -> Preview slot). `adopted` re-runs
-         * the slot's own Tool. A newer preview supersedes a preview during the
-         * interrupt; an open pins the slot. Answers the request, except when
-         * the slot went away, was kept during the interrupt — its own Tool
-         * then typed again — or is kept because its command outlived the
-         * interrupt's grace, where `false` leaves the caller to place the Tool
-         * elsewhere. No await separates the caller's mark check from the
-         * interrupt.
-         */
+        /** Run the resolved Tool in the preview slot in place
+         *  (docs/specs/dor-tool.md -> Preview slot); `adopted` re-runs its own.
+         *  Answers the request, or `false` for the caller to place the Tool
+         *  elsewhere: the slot went or was kept. No await separates the
+         *  caller's mark check from the interrupt. */
         const retargetPreviewSlot = async (slotId: string, status: 'retargeted' | 'adopted'): Promise<boolean> => {
           const pin = !previewSignal;
           const running = getTerminalPaneState(slotId).currentCommand;

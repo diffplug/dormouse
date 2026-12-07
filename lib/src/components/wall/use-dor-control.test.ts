@@ -68,12 +68,14 @@ describe('watchTerminalReady', () => {
       expect(onReady).toHaveBeenCalledOnce();
       stop();
     }
-    // Echo off: output the bare command starts with is output.
-    const { onReady, stop } = watch(true, written);
-    fake.sendOutput('slot', 'less\r\n');
-    vi.advanceTimersByTime(PREVIEW_OUTPUT_QUIET_MS);
-    expect(onReady).toHaveBeenCalledOnce();
-    stop();
+    // Echo off: output the bare command or the line starts with is output.
+    for (const output of ['less\r\n', 'export\r\n']) {
+      const { onReady, stop } = watch(true, written);
+      fake.sendOutput('slot', output);
+      vi.advanceTimersByTime(PREVIEW_OUTPUT_QUIET_MS);
+      expect(onReady, output).toHaveBeenCalledOnce();
+      stop();
+    }
   });
 
   it('waits on a browser face, however quiet the terminal', () => {
