@@ -445,7 +445,7 @@ The Tool-specific local boundaries are `docs/specs/security-local.md` → Dor To
 
 **Must retain resolved argv for argument-list Tools and re-quote it for the shell selected at cold restore** (rationale). Literal shell-string commands retain their saved text. Persisted argv containing terminal controls is rejected before any PTY restores.
 
-**Must cold-restore an approved Tool by starting its saved command at its shell's launch prompt** ([Lifecycle](#lifecycle)), then rediscover its port. Agent-resume commands do not override the saved Tool command. Pending approvals restore as ordinary terminals and execute nothing. **Must rebuild visible Tool metadata from its pane row when layout geometry is unusable**, never starting the command in a plain terminal with no serving behavior.
+**Must cold-restore an approved Tool by starting its saved command at its shell's launch prompt** ([Lifecycle](#lifecycle)), then rediscover its port. Agent-resume commands do not override it. Pending approvals and unlaunched Tools restore as ordinary terminals and execute nothing. **Must rebuild visible Tool metadata from its pane row when layout geometry is unusable**, never starting the command in a plain terminal with no serving behavior.
 
 Dirty or pending Tools refuse Surface moves between Workspaces: `docs/specs/layout.md` → Moving Surfaces between Workspaces.
 

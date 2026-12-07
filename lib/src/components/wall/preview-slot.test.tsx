@@ -571,6 +571,20 @@ describe('dor open --preview', () => {
     expect(leafCount()).toBe(2);
   });
 
+  it('saves a new slot as a plain terminal until its line is written', async () => {
+    heldPanes = true;
+    installHost();
+    await mountWall([]);
+    shell('surface:a', null);
+    const respond = await request({ file: 'a.md', preview: true });
+    await waitUntil(() => leafCount() === 2);
+    const created = newLeaf();
+    expect((await saved()).lathLayout.leafMeta[created]).toEqual({ component: 'terminal', tabComponent: 'terminal', title: 'viewer' });
+    shell(created, null);
+    expect(await answer(respond)).toMatchObject({ status: 'created' });
+    expect((await saved()).lathLayout.leafMeta[created]).toMatchObject({ component: 'tool', params: { toolTarget: '/repo/a.md', toolPreview: true } });
+  });
+
   it('closes a new slot that never ran its command before a newer preview can claim it', async () => {
     heldPanes = true;
     installHost();
@@ -1028,6 +1042,8 @@ describe('an OSC 367 open', () => {
   async function createdSlot(): Promise<Record<string, unknown> | undefined> {
     await waitUntil(() => container.querySelectorAll('[data-lath-leaf]').length === 3);
     const id = (await leafOrder())[2];
+    // Saved as a Tool once its line is written.
+    await waitUntil(() => typed[id]?.length > 0);
     const params = await paramsOf(id);
     await startTool(id, String(params?.command));
     return params;
@@ -1213,7 +1229,7 @@ describe('an OSC 367 open', () => {
     expect(key).not.toBe('');
     await output('surface:slot', openBytes('/repo/c.md', key));
     await waitUntil(() => toolControl.mock.calls.some(([call]) => call.target === '/repo/c.md'));
-    await startTool(newLeaf(), String((await paramsOf(newLeaf()))?.command));
+    await startTool(newLeaf(), 'view /repo/c.md');
   });
 
   it('ignores an ordinary terminal', async () => {

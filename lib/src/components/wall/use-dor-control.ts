@@ -1963,7 +1963,7 @@ export function useDorControl({
           focusNeutral: !focus,
           // A preview slot is meant to be seen, even beside a Door reference.
           visible: previewSignal !== null || focus,
-          leafMeta: toolLeafMeta(toolName ?? command, previewSignal ? { ...toolParams, toolPreview: true } : toolParams),
+          leafMeta: toolLeafMeta(toolName ?? command, { ...toolParams, toolPreview: previewSignal ? true : undefined, toolUnstarted: true }),
         });
         if (!created.ok) {
           detail.respond({ ok: false, error: created.message });
@@ -1973,7 +1973,9 @@ export function useDorControl({
         if (previewSignal) previewSlot.pinOthers(created.value.id);
         // Past its lookup, a newer preview no longer supersedes it, and a pane
         // that never ran its command goes before the next launch can see it.
-        if (!await launchAtPrompt(created.value.id, command, { signal: detail.signal, seed: true })) {
+        if (!await launchAtPrompt(created.value.id, command, {
+          signal: detail.signal, seed: true, before: () => lath.store.updateParams(created.value.id, { toolUnstarted: undefined }),
+        })) {
           const refused = await closeSurface(created.value.id);
           detail.respond({ ok: false, error: refused ?? 'the Tool launch was cancelled before its command was written' });
           return;
