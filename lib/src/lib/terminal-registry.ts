@@ -89,6 +89,7 @@ export {
   getInheritableCwd,
   getTerminalPaneState,
   getTerminalPaneStateSnapshot,
+  hasLaunchPrompt,
   isPaneOscDriven,
   removeTerminalPaneState,
   resetTerminalPaneState,

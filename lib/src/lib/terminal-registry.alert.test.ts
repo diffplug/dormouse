@@ -1,3 +1,4 @@
+import type { ShellCommandKind } from 'dor/commands/shell-quote';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@xterm/xterm', () => import('./xterm-test-mock'));
@@ -485,7 +486,7 @@ describe('terminal-registry alert behavior', () => {
     const received: string[] = [];
     fakePlatform.setInputHandler(id, (data) => received.push(data));
 
-    restoreTerminal(id, { command: 'pnpm storybook', requireIntegration: true });
+    restoreTerminal(id, { shell: '/bin/zsh', command: 'pnpm storybook', requireIntegration: true });
     expect(getTerminalPaneState(id).currentCommand?.rawCommandLine).toBe('pnpm storybook');
     expect(received).toEqual([]);
 
@@ -496,25 +497,36 @@ describe('terminal-registry alert behavior', () => {
     expect(parseToolLaunchLine(received[0].slice(0, -1))?.command).toBe('pnpm storybook');
   });
 
-  it('keys a launch only in a shell that reports integration, and types nothing the user has taken back since its mint', async () => {
+  it('keys a launch only at a prompt the host sees, in the family of the shell the Session started, and types nothing the user has taken back since its mint', async () => {
     const id = 'keyed-launch';
     const received: string[] = [];
     fakePlatform.setInputHandler(id, (data) => received.push(data));
-    createSession(id);
+    const entry = createSession(id);
     const mint = vi.spyOn(fakePlatform, 'mintToolLaunch');
-    // No integration: a key would be typed where nothing retires it.
-    expect(await typeLaunchedCommand(id, 'pnpm storybook', true)).toBe(true);
+    const typed = async (shell: string | undefined, kind: ShellCommandKind) => {
+      Object.assign(entry, { shell, shellKind: kind });
+      received.length = 0;
+      expect(await typeLaunchedCommand(id, 'view "a (1).md"', true)).toBe(true);
+      return received[0];
+    };
+    // No prompt the host sees: a key would be typed where nothing retires it.
+    expect(await typed('/bin/bash', 'posix')).toBe('view "a (1).md"\r');
     expect(mint).not.toHaveBeenCalled();
-    expect(received).toEqual(['pnpm storybook\r']);
-    // cmd has none ever, and is keyed all the same: its next mint retires the key.
-    registry.get(id)!.shellKind = 'cmd';
-    received.length = 0;
-    expect(await typeLaunchedCommand(id, 'view "a (1).md"', true)).toBe(true);
-    expect(received).toEqual([expect.stringMatching(/^set "DOR_TOOL_KEY=" & \(for \/f .* & view "a \(1\)\.md" & set "DOR_TOOL_KEY="\r$/)]);
-    expect(parseToolLaunchLine(received[0].slice(0, -1))?.command).toBe('view "a (1).md"');
-    registry.get(id)!.shellKind = 'posix';
-
+    // cmd's learned prompt; its next mint retires the key.
+    fakePlatform.sendOutput(id, 'C:\\repo>');
+    expect(await typed('cmd.exe', 'cmd')).toMatch(/^set "DOR_TOOL_KEY=" & \(for \/f .* & view "a \(1\)\.md" & set "DOR_TOOL_KEY="\r$/);
     applyTerminalSemanticEvents(id, [{ type: 'promptStart' }]);
+    // Integration reports, yet a named cmd keeps cmd's line, a Windows Session
+    // naming none runs the host's cmd, and pwsh gets its own.
+    expect(await typed('C:\\Windows\\System32\\cmd.exe', 'cmd')).toMatch(/^set "DOR_TOOL_KEY="/);
+    expect(await typed(undefined, 'cmd')).toMatch(/^set "DOR_TOOL_KEY="/);
+    expect(await typed('pwsh.exe', 'powershell')).toMatch(/^\$env:DOR_TOOL_KEY = /);
+    // Elsewhere a Session naming no shell runs a login shell the window cannot see: bare.
+    mint.mockClear();
+    expect(await typed(undefined, 'posix')).toBe('view "a (1).md"\r');
+    expect(mint).not.toHaveBeenCalled();
+    Object.assign(entry, { shell: '/bin/zsh', shellKind: 'posix' });
+
     received.length = 0;
     // The user types while the mint is in flight: neither line nor bare command goes in.
     mint.mockImplementationOnce(async () => {
@@ -527,12 +539,27 @@ describe('terminal-registry alert behavior', () => {
       aborted.abort();
       return '0123456789abcdef0123456789abcdef';
     });
-    expect(await typeLaunchedCommand(id, 'pnpm storybook', true, aborted.signal)).toBe(false);
-    // A mint the PTY's owner refuses ends the launch: no bare command falls through.
+    expect(await typeLaunchedCommand(id, 'pnpm storybook', true, { signal: aborted.signal })).toBe(false);
+    // A mint the PTY's owner refuses ends the launch: no bare command falls
+    // through, and nothing reads as running.
+    applyTerminalSemanticEvents(id, [{ type: 'promptStart' }]);
     mint.mockResolvedValueOnce(null);
-    expect(await typeLaunchedCommand(id, 'pnpm storybook', true)).toBe(false);
+    expect(await typeLaunchedCommand(id, 'pnpm storybook', true, { seed: true })).toBe(false);
+    expect(getTerminalPaneState(id).currentCommand).toBeNull();
     expect(received).toEqual(['l']);
     mint.mockRestore();
+  });
+
+  it('restores a Tool into cmd at its learned prompt, under cmd\'s keyed line', async () => {
+    const id = 'restored-tool-cmd';
+    const received: string[] = [];
+    fakePlatform.setInputHandler(id, (data) => received.push(data));
+    restoreTerminal(id, { shell: 'C:\\Windows\\System32\\cmd.exe', command: 'view a.md', requireIntegration: true });
+    await vi.advanceTimersByTimeAsync(200);
+    expect(received).toEqual([]);
+    fakePlatform.sendOutput(id, 'Microsoft Windows\r\n\r\nC:\\repo>');
+    await vi.advanceTimersByTimeAsync(200);
+    expect(received).toEqual([expect.stringMatching(/^set "DOR_TOOL_KEY=" & \(for \/f .* & view a\.md & set "DOR_TOOL_KEY="\r$/)]);
   });
 
   it('runs a restored tool command whose shell reports integration after the ensure window', async () => {

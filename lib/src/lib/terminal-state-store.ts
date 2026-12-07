@@ -113,6 +113,15 @@ export function isPaneOscDriven(id: string): boolean {
   return oscDrivenPanes.has(id);
 }
 
+/** Whether the host can see `id`'s prompt to type a launch line at: its shell
+ *  reports integration, or is cmd, whose prompt the keystroke fallback has
+ *  learned (`docs/specs/dor-tool.md` -> OSC 367). Every host-typed Tool
+ *  launch, `dor ensure`'s included, types once it is at that prompt, running
+ *  nothing. */
+export function hasLaunchPrompt(id: string): boolean {
+  return oscDrivenPanes.has(id) || (registry.get(id)?.shellKind === 'cmd' && promptShapes.has(id));
+}
+
 export function ensureTerminalPaneState(id: string, initial?: Partial<TerminalPaneState>): TerminalPaneState {
   const existing = paneStates.get(id);
   if (existing) return existing;

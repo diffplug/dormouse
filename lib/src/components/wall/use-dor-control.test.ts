@@ -7,6 +7,7 @@ import { setPlatform } from '../../lib/platform';
 import { FakePtyAdapter } from '../../lib/platform/fake-adapter';
 import { applyTerminalSemanticEvents, removeTerminalPaneState } from '../../lib/terminal-state-store';
 import { cwdFromOsc633 } from '../../lib/terminal-state';
+import { toolLaunchLine } from '../../lib/tool-launch-line';
 import { PREVIEW_OUTPUT_QUIET_MS, toolCommandState, watchTerminalReady } from './use-dor-control';
 
 let fake: FakePtyAdapter;
@@ -46,6 +47,14 @@ describe('watchTerminalReady', () => {
     expect(onReady).not.toHaveBeenCalled();
     vi.advanceTimersByTime(1);
     expect(onReady).toHaveBeenCalledOnce();
+    stop();
+  });
+
+  it('takes the echo of its keyed launch line for its command, not output', () => {
+    const { onReady, stop } = watch();
+    fake.sendOutput('slot', `${toolLaunchLine('posix', '0123456789abcdef0123456789abcdef', 'less /repo/b.md')}\r\n`);
+    vi.advanceTimersByTime(PREVIEW_OUTPUT_QUIET_MS);
+    expect(onReady).not.toHaveBeenCalled();
     stop();
   });
 

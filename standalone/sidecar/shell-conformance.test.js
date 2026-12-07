@@ -894,12 +894,12 @@ shellCase('the pane environment reaches the WSL distro', (row) => row.wsl, async
 // ── 7. A Tool's keyed launch ──────────────────────────────────────────────
 // What the host types to run a Tool (`toolLaunchLine`): the key's statement in
 // the shell's own syntax, then the command as typed. The `dor` on the pane's
-// PATH here redeems one launch id. cmd has no integration and is keyed all
-// the same; fish has no shipped script to unset the key at its prompt.
+// PATH here redeems one launch id, and refuses any other as `dor` does, on
+// stderr with status 0. cmd has no integration and is keyed all the same.
 const LAUNCH = '0123456789abcdef0123456789abcdef';
 const TOOL_KEY = 'Kx7_-Kx7_-Kx7_-Kx7_-Kx';
-fs.writeFileSync(path.join(CLI_BIN, 'dor'), `#!/bin/sh\n[ "$1" = __tool-key ] && [ "$2" = ${LAUNCH} ] && { echo ${TOOL_KEY}; exit 0; }\necho 'dor: unknown or spent Tool launch' >&2\nexit 1\n`, { mode: 0o755 });
-fs.writeFileSync(path.join(CLI_BIN, 'dor.cmd'), `@echo off\r\nif "%~1"=="__tool-key" if "%~2"=="${LAUNCH}" (\r\n  echo ${TOOL_KEY}\r\n  exit /b 0\r\n)\r\necho dor: unknown or spent Tool launch 1>&2\r\nexit /b 1\r\n`);
+fs.writeFileSync(path.join(CLI_BIN, 'dor'), `#!/bin/sh\n[ "$1" = __tool-key ] && [ "$2" = ${LAUNCH} ] && { echo ${TOOL_KEY}; exit 0; }\necho 'dor: unknown or spent Tool launch' >&2\n`, { mode: 0o755 });
+fs.writeFileSync(path.join(CLI_BIN, 'dor.cmd'), `@echo off\r\nif "%~1"=="__tool-key" if "%~2"=="${LAUNCH}" (\r\n  echo ${TOOL_KEY}\r\n  exit /b 0\r\n)\r\necho dor: unknown or spent Tool launch 1>&2\r\n`);
 /** A function `k` that dumps the environment to the file it is given. */
 const DUMP_FUNCTION = {
   posix: (row) => `k() { ${nodeCommand(row, [ENV_DUMP])} "$@"; }`,
@@ -911,7 +911,7 @@ shellCase('a keyed launch runs its command as typed, under the key, and leaves i
   if (row.integrated && located.unreported) return cannotRun(t, row, `${row.name} reports no boundaries: ${located.unreported}`);
   const pane = openPane(t, row, located);
   // The line the host would type here (`typeLaunchedCommand`).
-  const syntax = keyedShell(shellCommandKind(located.path, process.platform), located.path, row.integrated);
+  const syntax = keyedShell(shellCommandKind(located.path, process.platform), located.path);
   let dumps = 0;
   const keyed = async (launch) => {
     const out = path.join(SCRATCH, `${row.name}-keyed-${++dumps}.json`);
@@ -928,10 +928,7 @@ shellCase('a keyed launch runs its command as typed, under the key, and leaves i
   if (row.integrated) await pane.run(DUMP_FUNCTION[row.family](row));
   assert.equal(envValue(await keyed(LAUNCH), 'DOR_TOOL_KEY'), TOOL_KEY, `${row.name}: the command ran without the run's key`);
   if (row.family === 'cmd') await pane.waitFor(() => pane.text().includes('[Windows_NT] (1) "a&b" 100%'), 'the echoed line');
-  if (row.family !== 'fish') {
-    const after = await pane.env();
-    assert.ok(!envValue(after, 'DOR_TOOL_KEY'), `${row.name}: the next command still held the key`);
-  }
+  assert.ok(!envValue(await pane.env(), 'DOR_TOOL_KEY'), `${row.name}: the next command still held the key`);
   assert.ok(!envValue(await keyed('f'.repeat(32)), 'DOR_TOOL_KEY'), `${row.name}: a spent launch ran with a key`);
 });
 

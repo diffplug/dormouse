@@ -10,7 +10,7 @@ import { ImageAddon, type IImageAddonOptions } from '@xterm/addon-image';
 import { UnicodeGraphemesAddon } from '@xterm/addon-unicode-graphemes';
 import { TerminalWebglRenderer } from './terminal-webgl';
 import { shellCommandKind, type ShellCommandKind } from 'dor/commands/shell-quote';
-import { keyedShell, toolLaunchLine } from './tool-launch-line';
+import { keyedShell, rememberToolLaunch, toolLaunchLine } from './tool-launch-line';
 import { getPlatform, IS_MAC, IS_WINDOWS, PLATFORM_STRING } from './platform';
 import { isMacSelectAll } from './select-all';
 import { parseOnArrival } from './parse-on-arrival';
@@ -58,6 +58,7 @@ import {
   fillTerminalProcessCwd,
   applyTerminalSemanticEvents,
   getTerminalPaneState,
+  hasLaunchPrompt,
   isPaneOscDriven,
   recordTerminalOutput,
   recordTerminalUserInput,
@@ -408,9 +409,8 @@ export function getTerminalShellKind(id: string): ShellCommandKind | null {
 
 const LAUNCH_PROMPT_POLL_MS = 100;
 const LAUNCH_PROMPT_TIMEOUT_MS = 15_000;
-// `dor ensure` only types into a shell once OSC 633 integration is confirmed, on
-// a tighter budget — and drops the command rather than blindly typing it into a
-// shell that can never be tracked (see the requireIntegration branch below).
+// A keyed launch (a Tool's, `dor ensure`'s) types only at a prompt the host can
+// see, on a tighter budget, and is dropped rather than typed blind (see below).
 const INTEGRATION_TYPE_TIMEOUT_MS = 8_000;
 
 // `dor split/ensure -- <command>` spawns a real interactive shell (see
@@ -421,21 +421,20 @@ const INTEGRATION_TYPE_TIMEOUT_MS = 8_000;
 // shell to actually reach a prompt first, or the keystrokes land in shell
 // startup.
 //
-// `dor split` (requireIntegration=false): wait for any first prompt —
-// seedLaunchedCommand primed currentCommand, which clears the moment the shell
-// draws its first prompt (integration promptStart, or the keystroke heuristic
-// for shells without it). On timeout we type anyway as best effort.
+// `dor split` (keyed=false): wait for any first prompt — seedLaunchedCommand
+// primed currentCommand, which clears the moment the shell draws its first
+// prompt (integration promptStart, or the keystroke heuristic for shells
+// without it). On timeout we type anyway as best effort.
 //
-// `dor ensure` (requireIntegration=true): wait specifically for OSC 633 (the
-// only signal that makes the surface trackable), and on timeout DROP the
-// command. The ensure handler kills the surface and errors in that case, so a
-// shell with no integration (e.g. cmd.exe) never half-runs an untrackable
-// command.
+// A keyed launch (an approved or restored Tool, `dor ensure`): wait for the
+// prompt `hasLaunchPrompt` sees, and on timeout DROP the command. The ensure handler,
+// which refuses cmd and needs OSC 633 to track its command, kills the surface
+// and errors in that case.
 function typeCommandWhenPromptReady(
   id: string,
   command: string,
-  requireIntegration: boolean,
-  timeoutMs = requireIntegration ? INTEGRATION_TYPE_TIMEOUT_MS : LAUNCH_PROMPT_TIMEOUT_MS,
+  keyed: boolean,
+  timeoutMs = keyed ? INTEGRATION_TYPE_TIMEOUT_MS : LAUNCH_PROMPT_TIMEOUT_MS,
 ): void {
   // By the clock, as `dor`'s host waits are: throttled timers tick slower.
   const deadline = Date.now() + timeoutMs;
@@ -449,48 +448,48 @@ function typeCommandWhenPromptReady(
       clearInterval(timer);
       return;
     }
-    const ready = requireIntegration
-      ? isPaneOscDriven(id)
-      : getTerminalPaneState(id).currentCommand === null;
-    const type = () => {
-      seedLaunchedCommand(id, command);
-      void typeLaunchedCommand(id, command, requireIntegration);
-    };
-    if (ready) {
+    const ready = getTerminalPaneState(id).currentCommand === null && (!keyed || hasLaunchPrompt(id));
+    if (ready || Date.now() >= deadline) {
       clearInterval(timer);
-      type();
-    } else if (Date.now() >= deadline) {
-      clearInterval(timer);
-      // Best effort for split; drop for ensure (the handler kills + errors).
-      if (!requireIntegration) type();
+      // Best effort for split; a keyed launch is dropped.
+      if (ready || !keyed) void typeLaunchedCommand(id, command, keyed, { seed: true });
     }
   }, LAUNCH_PROMPT_POLL_MS);
 }
 
 /**
  * Type `command` into `id`'s shell as the host launches it, answering whether
- * it did. A `keyed` command, a Tool's or `dor ensure`'s, runs under a fresh
- * Tool key (`toolLaunchLine`) where the host mints and the Session can key a
- * launch (`keyedShell`); elsewhere it is typed bare. A mint the PTY's owner
- * refuses or fails ends the launch, typing nothing, and so does `signal`
- * aborting, the PTY being replaced or gone, or the user typing into it while
- * the mint is in flight.
+ * it did. A `keyed` command, a Tool's or `dor
+ * ensure`'s, runs under a fresh Tool key (`toolLaunchLine`) where the host
+ * mints, the Session's shell family is known (`keyedShell`), and the host can
+ * see its prompt (`hasLaunchPrompt`); elsewhere it is typed bare. A mint the
+ * PTY's owner refuses or fails ends the launch, typing nothing, and so does
+ * `signal` aborting, the PTY being replaced or gone, or the user typing into
+ * it after `input`, the Session's input count when the launch was scheduled.
+ * The command is seeded as running as the line is written, never before,
+ * where integration will not report it (a typed line bypasses the keystroke
+ * fallback), or always with `seed`, as a launch into a fresh shell is.
  */
-export async function typeLaunchedCommand(id: string, command: string, keyed: boolean, signal?: AbortSignal): Promise<boolean> {
+export async function typeLaunchedCommand(
+  id: string, command: string, keyed: boolean,
+  { signal, input = getSessionInputVersion(id), seed = !isPaneOscDriven(id) }: { signal?: AbortSignal; input?: number; seed?: boolean } = {},
+): Promise<boolean> {
   if (signal?.aborted) return false;
   const platform = getPlatform();
   const entry = registry.get(id);
   const mint = keyed ? platform.mintToolLaunch : undefined;
-  const shell = entry && mint ? keyedShell(entry.shellKind, entry.shell, isPaneOscDriven(id)) : null;
-  if (!entry || !mint || !shell) {
-    platform.writePty(id, `${command}\r`);
-    return true;
+  const shell = entry && mint && hasLaunchPrompt(id) ? keyedShell(entry.shellKind, entry.shell) : null;
+  let line = command;
+  if (entry && mint && shell) {
+    const { spawns } = entry;
+    const launch = await mint.call(platform, id);
+    if (!launch || signal?.aborted || registry.get(id) !== entry || entry.exited || entry.spawns !== spawns) return false;
+    rememberToolLaunch(launch, command);
+    line = toolLaunchLine(shell, launch, command);
   }
-  const { spawns } = entry;
-  const input = getSessionInputVersion(id);
-  const launch = await mint.call(platform, id);
-  if (!launch || signal?.aborted || registry.get(id) !== entry || entry.exited || entry.spawns !== spawns || getSessionInputVersion(id) !== input) return false;
-  platform.writePty(id, `${toolLaunchLine(shell, launch, command)}\r`);
+  if (getSessionInputVersion(id) !== input) return false;
+  if (seed) seedLaunchedCommand(id, command);
+  platform.writePty(id, `${line}\r`);
   return true;
 }
 

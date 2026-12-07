@@ -31,12 +31,14 @@ import {
   getTerminalInstance,
   getTerminalPaneState,
   getTerminalShellKind,
+  hasLaunchPrompt,
   isPaneOscDriven,
   markSessionTouched,
   subscribeToTerminalPaneState,
   typeLaunchedCommand,
 } from '../../lib/terminal-registry';
 import { stripTerminalControls } from '../../lib/terminal-controls';
+import { withoutToolLaunch } from '../../lib/tool-launch-line';
 import { registry } from '../../lib/terminal-store';
 import { cwdPathsEqual, surfaceRunsCommand, type TerminalPaneState } from '../../lib/terminal-state';
 import { isAllowedBinaryFor } from '../../lib/agent-browser-binary';
@@ -371,6 +373,9 @@ function waitForTerminalState(
   });
 }
 
+/** Whether `id`'s shell is at a prompt the host can type a Tool's launch at. */
+const atLaunchPrompt = (id: string, state: TerminalPaneState): boolean => state.currentCommand === null && hasLaunchPrompt(id);
+
 /** A completed run proves startup only for this command and directory, and
  * only when it differs from the completion observed before injection. */
 function completedCommandMatches(
@@ -422,7 +427,7 @@ export const PREVIEW_OUTPUT_QUIET_MS = 250;
  * `PREVIEW_OUTPUT_QUIET_MS` while `terminalFace` holds: a preview slot switch's
  * terminal ready signal (docs/specs/dor-tool.md -> Switching the slot). Text is
  * visible when something other than controls, OSC payloads, whitespace, and the
- * echo of `command` remains: a built-in viewer prints only OSC, and the echo can
+ * echo of `command` or its launch line remains: a built-in viewer prints only OSC, and the echo can
  * share the chunk that starts the command. Returns its stop.
  */
 export function watchTerminalReady(
@@ -437,7 +442,8 @@ export function watchTerminalReady(
   let quiet: ReturnType<typeof setTimeout> | undefined;
   const onData = (detail: PtyDataDetail) => {
     if (detail.id !== id || getTerminalPaneState(id).currentCommand === null) return;
-    const text = stripTerminalControls(detail.textData ?? detail.data).replace(/[\s\p{Cc}]+/gu, '');
+    // The echoed launch line counts as its bare command.
+    const text = withoutToolLaunch(stripTerminalControls(detail.textData ?? detail.data).trimEnd()).replace(/[\s\p{Cc}]+/gu, '');
     if (text.replace(echo, '') === '') return;
     clearTimeout(quiet);
     quiet = setTimeout(() => { if (terminalFace()) onReady(); }, PREVIEW_OUTPUT_QUIET_MS);
@@ -547,25 +553,24 @@ async function runToolInCallerPane(
   stillEligible: () => boolean,
   signal?: AbortSignal,
 ): Promise<void> {
-  const backAtPrompt = await waitForTerminalState(
-    id,
-    (state) => state.currentCommand === null,
-    PROMPT_RETURN_TIMEOUT_MS,
-    signal,
-  );
-  const meta = lath.getMeta(id);
-  if (signal?.aborted || backAtPrompt !== 'ready' || !meta || !stillEligible()) return;
+  const backAtPrompt = await waitForTerminalState(id, (state) => atLaunchPrompt(id, state), PROMPT_RETURN_TIMEOUT_MS, signal);
+  if (signal?.aborted || backAtPrompt !== 'ready' || !lath.getMeta(id) || !stillEligible()) return;
   // Whatever this Session framed or announced under its previous command is not
   // this run's: a stale OSC 367 would hand the tool that port, or re-key it.
   retireToolRun(lath, id);
   // A lapse an earlier host restart left speaks for no Tool this pane becomes.
   clearHoldLapse(id);
+  const previousRun = getTerminalPaneState(id).lastCommand?.id ?? null;
+  // A line left untyped leaves the pane the plain terminal it was.
+  if (!await typeLaunchedCommand(id, tool.command, true, { signal })) return;
+  const meta = lath.getMeta(id);
+  if (!meta) return;
   // The shell is the user's, not one spawned for this Tool: never stopped to
   // save memory (docs/specs/dor-tool.md -> Reaping). It lasts as long as the
   // shell: run end drops it with the designation, a resume keeps it, and a
   // restore that spawns a fresh PTY drops it.
   lath.store.setMeta(id, becomeToolMeta(meta, tool.become.title, { ...tool.become.params, toolSharesCallerShell: true }));
-  await typeToolCommand(id, tool.command, tool.cwd, signal);
+  await waitForToolRun(id, tool.command, tool.cwd, previousRun, signal);
 }
 
 /**
@@ -583,7 +588,7 @@ async function typeToolCommand(
   { acceptCompletedRun = true }: { acceptCompletedRun?: boolean } = {},
 ): Promise<WaitOutcome> {
   const previousRun = getTerminalPaneState(id).lastCommand?.id ?? null;
-  if (!await typeLaunchedCommand(id, command, true, signal)) return 'aborted';
+  if (!await typeLaunchedCommand(id, command, true, { signal })) return 'aborted';
   return waitForToolRun(id, command, cwd, previousRun, signal, acceptCompletedRun);
 }
 
@@ -1363,12 +1368,6 @@ export function useDorControl({
         /** A failed preview's error page, which runs no script of the file's. */
         let errorViewer = false;
         const toolShell = getDefaultShellOpts()?.shell;
-        /** Approval and spawn both require an OSC 633-integrated shell. */
-        const refuseCmdShell = (): boolean => {
-          if (!toolShell || shellCommandKind(toolShell, PLATFORM_STRING) !== 'cmd') return false;
-          detail.respond({ ok: false, error: missingIntegrationError(toolShell) });
-          return true;
-        };
         // `key` and `warnings` are read when called, after the lookup fills them.
         const respondTool = (
           status: ToolSurfaceResponse['status'],
@@ -1402,7 +1401,7 @@ export function useDorControl({
             workspaceActive: !scope || getActiveWorkspaceId() === scope,
             visible: nav.hasPane(id) && isTargetable(id),
             kind: surfaceKindFromParams(lath.getMeta(id)?.params),
-            oscDriven: isPaneOscDriven(id),
+            launchable: hasLaunchPrompt(id),
             rawCommandLine: state.currentCommand?.rawCommandLine ?? null,
             cwdMatches: cwdPathsEqual(state.cwd?.path, toolCwd),
             auxPresent: !!getAux(id),
@@ -1512,7 +1511,6 @@ export function useDorControl({
               // answer below is the only one the first run of a tool ever sees
               // — the approval that follows has no `dor` left to answer to.
               warnings = lookup.warnings;
-              if (refuseCmdShell()) return;
               // The pane appears now and asks; the command spawns only on
               // approval (docs/specs/dor-tool.md -> Trust). Nothing from the
               // repo has executed to reach this point — the file was read and
@@ -1843,7 +1841,7 @@ export function useDorControl({
           const slotCwd = runDirectory(slotId);
           const previousRun = getTerminalPaneState(slotId).lastCommand?.id ?? null;
           // A newer preview superseding this one before the line is typed stops it.
-          if (!await typeLaunchedCommand(slotId, slotCommand, true, previewSignal ?? detail.signal)) {
+          if (!await typeLaunchedCommand(slotId, slotCommand, true, { signal: previewSignal ?? detail.signal })) {
             if (answeredSuperseded()) return true;
             // Given up: the slot's designation ends with the run it replaced.
             releaseRunHold(slotId);
@@ -1977,10 +1975,11 @@ export function useDorControl({
           return;
         }
 
-        // A tool is a shell-hosted PTY with the command typed into it, exactly
-        // as `dor ensure` spawns one — but with no command+cwd matching, and a
-        // leaf that renders both capabilities.
-        if (refuseCmdShell()) return;
+        // A tool is a shell-hosted PTY with the command typed into it, as `dor
+        // ensure` spawns one — but with no command+cwd matching, and a leaf
+        // that renders both capabilities. Typed here, not when the shell
+        // mounts, so the request's signal and the Session's input count reach
+        // the write, as a retarget's do.
         // A new preview slot splits from the slot pinned last while it is still
         // a visible pane, unless `--from` names a reference.
         const lastPinned = previewSlot.lastPinned.current;
@@ -1989,12 +1988,10 @@ export function useDorControl({
         const toolTarget = pinnedReference?.ok ? pinnedReference.value : resolveSplitTarget();
         if (!toolTarget) return;
         const created = createSplitSurface({
-          command,
           direction: autoDorDirection(toolTarget),
           minimized: booleanParam(params.minimized),
           reference: toolTarget,
           cwd,
-          requireIntegration: true,
           focusNeutral: !focus,
           // A preview slot is meant to be seen, even beside a Door reference.
           visible: previewSignal !== null || focus,
@@ -2006,13 +2003,14 @@ export function useDorControl({
         }
         // A slot skipped as closing may yet survive a refused close.
         if (previewSignal) previewSlot.pinOthers(created.value.id);
-        const toolIntegrated = await waitForTerminalState(
-          created.value.id,
-          () => isPaneOscDriven(created.value.id),
-          INTEGRATION_DETECT_TIMEOUT_MS,
-          detail.signal,
-        );
-        if (detail.signal?.aborted || toolIntegrated !== 'ready') {
+        const launchSignal = previewSignal ?? detail.signal;
+        const input = getSessionInputVersion(created.value.id);
+        const typed = await waitForTerminalState(
+          created.value.id, (state) => atLaunchPrompt(created.value.id, state), INTEGRATION_DETECT_TIMEOUT_MS, launchSignal,
+        ) === 'ready' && await typeLaunchedCommand(created.value.id, command, true, { signal: launchSignal, input, seed: true });
+        if (!typed) {
+          // A newer preview owns the slot this one made, and types into it.
+          if (answeredSuperseded()) return;
           const refused = await closeSurface(created.value.id);
           detail.respond({ ok: false, error: refused ?? (detail.signal?.aborted ? 'tool launch cancelled' : missingIntegrationError(toolShell)) });
           return;
@@ -2105,12 +2103,10 @@ export function useDorControl({
         return;
       }
       // ensure needs OSC 633 to track the command. cmd.exe provably has none,
-      // so when the configured shell is explicitly cmd, fail immediately without
-      // even spawning a split. Only short-circuit on an explicit shell — an
-      // unset shell classifies as 'cmd' on Windows but the sidecar may actually
-      // spawn PowerShell, so let those fall through to the generic OSC wait.
+      // so when the configured shell is cmd (a Windows default naming none
+      // runs the host's cmd), fail immediately without even spawning a split.
       const ensureShell = getDefaultShellOpts()?.shell;
-      if (ensureShell && shellCommandKind(ensureShell, PLATFORM_STRING) === 'cmd') {
+      if (shellCommandKind(ensureShell, PLATFORM_STRING) === 'cmd') {
         detail.respond({ ok: false, error: missingIntegrationError(ensureShell) });
         return;
       }

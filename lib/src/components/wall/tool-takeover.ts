@@ -50,9 +50,10 @@ export interface ToolTakeoverGate {
   visible: boolean;
   /** The caller's Surface kind; only a plain terminal may transform. */
   kind: SurfaceKind;
-  /** Whether the caller's shell reports OSC 633 — both the naked test and the
-   *  prompt-return handshake read integration-driven state. */
-  oscDriven: boolean;
+  /** Whether the host can see the caller's prompt (`hasLaunchPrompt`):
+   *  integration, or cmd's learned prompt. The naked test and the
+   *  prompt-return handshake both read it. */
+  launchable: boolean;
   /** The command line the caller's shell reports running, or null. */
   rawCommandLine: string | null;
   /** Whether the tool's resolved cwd is the caller pane's own directory: the
@@ -63,12 +64,12 @@ export interface ToolTakeoverGate {
 }
 
 /**
- * Whether the caller's own shell is one the host may type into: an integrated
- * pane whose reported line is this invocation and nothing else. Take-over
- * cannot proceed without it.
+ * Whether the caller's own shell is one the host may type into: a pane whose
+ * prompt it can see and whose reported line is this invocation and nothing
+ * else. Take-over cannot proceed without it.
  */
 function callerTypedTool(gate: ToolTakeoverGate): boolean {
-  return !gate.linked && gate.oscDriven && isNakedToolInvocation(gate.rawCommandLine, gate.verb);
+  return !gate.linked && gate.launchable && isNakedToolInvocation(gate.rawCommandLine, gate.verb);
 }
 
 /**
