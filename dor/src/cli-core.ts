@@ -83,17 +83,11 @@ export async function runCli(rawArgv: string[], options: CliOptions): Promise<Cl
     return options.host.runBrowserCli(argv[0], argv.slice(1), options);
   }
   // `dor __tool-key <launch>`: how a Tool's launch line redeems its launch for
-  // the run's key (docs/specs/dor-cli.md -> Tool runs). Prints the key once;
-  // an unknown or spent id prints nothing and fails, and the command runs
-  // without one.
+  // the run's key (docs/specs/dor-cli.md -> Tool runs).
   if (argv[0] === '__tool-key' && argv.length === 2) {
     const client = requireControlClient(options);
-    if (client instanceof Error) return fail(client.message);
-    try {
-      return { stdout: (await client.redeemToolLaunch(argv[1])).key, stderr: '', exitCode: 0 };
-    } catch (error) {
-      return fail(errorMessage(error));
-    }
+    const key = client instanceof Error ? client : await client.redeemToolLaunch(argv[1]).then(({ key }) => key, (error: unknown) => error);
+    return typeof key === 'string' ? { stdout: key, stderr: '', exitCode: 0 } : { ...fail(errorMessage(key)), exitCode: 0 };
   }
   // `dor __view-file <file>` and the other `BUILTIN_HANDLERS` verbs are the
   // built-in Tools' private entries (docs/specs/dor-tools-suite.md). Their

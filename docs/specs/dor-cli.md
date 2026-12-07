@@ -370,7 +370,7 @@ Source of truth: `createDorControlServer` in `standalone/sidecar/dor-control-ser
 
 A Tool's launch line sets `DOR_TOOL_KEY` from `dor __tool-key <launch>` in the pane's own shell (`docs/specs/dor-tool.md` → OSC 367). It redeems the launch with `tool.redeem`, which the PTY owner answers before any webview sees it, and prints the key.
 
-- **Must print nothing and fail, its failure on stderr, when the launch is unknown or spent**, so the command after it runs without a key.
+- **Must print nothing and exit 0, its error on stderr, when the launch is unknown or spent**, so the command after it runs without a key in every shell, including pwsh with `$PSNativeCommandUseErrorActionPreference` set.
 
 Source of truth: `toolCommand` in `dor/src/commands/tool.ts`; `openCommand` in `dor/src/commands/open.ts`; `handleToolControl` in `lib/src/components/wall/tool-control.ts`; `toolKeyResult` in `lib/src/host/owner-pty.ts`; `runCli` in `dor/src/cli-core.ts`.
 

@@ -2886,7 +2886,7 @@ test('send --stdin=true keeps its position among ordered events', async () => {
   assert.deepEqual(client.requests[0].request.events, [{ text: 'first' }, { text: 'second' }, { key: 'Enter' }]);
 });
 
-test('dor __tool-key prints the key its launch id redeems, and fails for one the host refuses', async () => {
+test('dor __tool-key prints the key its launch id redeems, and nothing for one the host refuses, which still exits 0', async () => {
   const launch = '0123456789abcdef0123456789abcdef';
   const redeemed = [];
   const client = {
@@ -2898,8 +2898,8 @@ test('dor __tool-key prints the key its launch id redeems, and fails for one the
   };
   assert.deepEqual(await runCli(['__tool-key', launch], { client }), { stdout: 'Kx7_-Kx7_-Kx7_-Kx7_-Kx', stderr: '', exitCode: 0 });
   const spent = await runCli(['__tool-key', launch], { client });
-  assert.equal(spent.stdout, '');
-  assert.notEqual(spent.exitCode, 0);
+  // A nonzero exit would stop a line under pwsh's native-command error preference.
+  assert.deepEqual([spent.stdout, spent.exitCode], ['', 0]);
   assert.match(spent.stderr, /unknown or spent Tool launch/);
   assert.deepEqual(redeemed, [launch, launch]);
 });
