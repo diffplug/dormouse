@@ -1762,9 +1762,9 @@ export function useDorControl({
           lateRestores.current.get(slotId)?.();
           if (run) interruptedSlotRuns.current.set(slotId, run);
           const interrupted = await interruptToPrompt(slotId, previewSignal ?? detail.signal, PREVIEW_INTERRUPT_GRACE_MS, runDirectory(slotId));
-          // Only a cancelled wait leaves the run on its way out; one that
-          // survived the interrupt is live.
-          if (interrupted !== RESTART_CANCELLED) interruptedSlotRuns.current.delete(slotId);
+          // The run is on its way out until a successor's line is written; one
+          // that survived the interrupt is live.
+          if (interrupted === INTERRUPT_OUTLIVED) interruptedSlotRuns.current.delete(slotId);
           const previous = lath.getMeta(slotId)?.params;
           if (previous && !isPreviewSlotParams(previous)) {
             // Kept meanwhile — its header, or unsaved changes: no newer preview
@@ -1802,11 +1802,15 @@ export function useDorControl({
           const previousRun = getTerminalPaneState(slotId).lastCommand?.id ?? null;
           // A newer preview superseding this one before the line is typed stops
           // it, and the leaf is retargeted only as the line is written.
-          if (!await launchAtPrompt(slotId, slotCommand, { signal: previewSignal ?? detail.signal, input, before: (line) => {
+          const stillSlot = () => isPreviewSlotParams(lath.getMeta(slotId)?.params);
+          if (!await launchAtPrompt(slotId, slotCommand, { signal: previewSignal ?? detail.signal, input, still: stillSlot, before: (line) => {
+            interruptedSlotRuns.current.delete(slotId);
             retargetInPlace(slotId, slotCommand, line, slotSwitch?.id === slotId ? slotSwitch.token : null, pin);
             if (held) lath.store.updateParams(slotId, { toolRehydrate: held });
           } })) {
             if (answeredSuperseded()) return true;
+            // Kept meanwhile: its own Tool runs again, and this one goes elsewhere.
+            if (!stillSlot()) { await restoreInterruptedRun(slotId); return unavailable(); }
             // Given up: the slot's designation ends with the run it replaced.
             releaseRunHold(slotId);
             if (!unavailable()) detail.respond({ ok: false, error: `surface '${slotId}' did not start the Tool` });

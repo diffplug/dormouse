@@ -500,6 +500,40 @@ describe('dor open --preview', () => {
     expect(typed['surface:slot']).toEqual(['\x03', '\x03', 'view /repo/c.md\r']);
   });
 
+  it('runs the slot\'s own Tool again once the preview that interrupted it gives way to one shown elsewhere', async () => {
+    installHost();
+    await mountWall([{ id: 'surface:slot', params: viewerParams('a.md') }, { id: 'surface:c', params: viewerParams('c.md', { toolPreview: undefined }) }]);
+    shell('surface:a', null);
+    shell('surface:slot', 'view /repo/a.md');
+    shell('surface:c', 'view /repo/c.md');
+    const minted = Promise.withResolvers<MintedLaunch | null>();
+    const mint = vi.spyOn(fake, 'mintToolLaunch').mockImplementationOnce(() => minted.promise);
+    const first = await request({ file: 'b.md', preview: true });
+    await waitUntil(() => mint.mock.calls.length === 1);
+    const second = await request({ file: 'c.md', preview: true });
+    await act(async () => minted.resolve({ launch: '0123456789abcdef0123456789abcdef' }));
+    expect(await answer(first)).toMatchObject({ status: 'superseded', surfaceId: 'surface:slot' });
+    expect(await answer(second)).toMatchObject({ surfaceId: 'surface:c' });
+    await waitUntil(() => typed['surface:slot'].length === 2);
+    expect(typed['surface:slot']).toEqual(['\x03', 'view /repo/a.md\r']);
+  });
+
+  it('lets a Keep while a retarget is minted win: the slot runs its own Tool again, and the preview opens beside it', async () => {
+    await mountSlot();
+    const minted = Promise.withResolvers<MintedLaunch | null>();
+    const mint = vi.spyOn(fake, 'mintToolLaunch').mockImplementationOnce(() => minted.promise);
+    const respond = await request({ file: 'b.md', preview: true });
+    await waitUntil(() => mint.mock.calls.length === 1);
+    keepByHeader();
+    await act(async () => minted.resolve({ launch: '0123456789abcdef0123456789abcdef' }));
+    await waitUntil(() => leafCount() === 3);
+    const created = newLeaf();
+    await startTool(created, 'view /repo/b.md');
+    expect(await answer(respond)).toMatchObject({ status: 'created', surfaceId: created });
+    expect(typed['surface:slot']).toEqual(['\x03', 'view /repo/a.md\r']);
+    expect(await paramsOf('surface:slot')).toMatchObject({ toolTarget: '/repo/a.md' });
+  });
+
   it('answers a retarget only once its line is typed, and ends the designation of one it gave up', async () => {
     await mountSlot();
     const mint = vi.spyOn(fake, 'mintToolLaunch').mockImplementationOnce(async () => {
