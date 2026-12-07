@@ -151,7 +151,15 @@ describe("an either count that was not computed", () => {
   it("leaves that week's either empty, never zero, and keeps Codex's own count", () => {
     expect(week["2026-10-12"].codex).toEqual({ runs: 1, seeded: 8, caught: 4, percent: 50, either: null, eitherPercent: null });
     expect(week["2026-10-05"].codex).toMatchObject({ either: 8, eitherPercent: 100 });
-    expect(weekFacts(week["2026-10-12"])).toContain("Caught by either: not computed");
+    expect(weekFacts(week["2026-10-12"])).toEqual(["Claude caught 14 of 16 over 2 runs (88%)", "Codex caught 4 of 8 over 1 run (50%)", "1 run with a domain that left no finished report", "1 run left no record"]);
+  });
+
+  it("mentions either in the intro only once some week has it", () => {
+    expect(text(renderToStaticMarkup(<CanaryRecall snapshot={SECOND_OPINION} />))).toContain("the seeds either audit caught");
+    const none = { ...SECOND_OPINION, runs: SECOND_OPINION.runs.map((run) => (run.codex ? { ...run, codex: { ...run.codex, either: null } } : run)) };
+    const shown = text(renderToStaticMarkup(<CanaryRecall snapshot={none} />));
+    expect(shown).toContain("its line covers only those runs.");
+    expect(shown).not.toContain("either audit caught");
   });
 });
 

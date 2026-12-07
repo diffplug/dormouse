@@ -140,12 +140,9 @@ export function weekFacts(week: RecallWeek): string[] {
       : `Claude caught ${week.caught} of ${week.seeded} over ${plural(counted, "run")} (${week.percent}%)`,
   ];
   if (week.codex) {
-    facts.push(
-      `Codex caught ${week.codex.caught} of ${week.codex.seeded} over ${plural(week.codex.runs, "run")} (${week.codex.percent}%)`,
-      week.codex.either === null
-        ? "Caught by either: not computed"
-        : `Caught by either: ${week.codex.either} of ${week.seeded} (${week.codex.eitherPercent}%)`,
-    );
+    facts.push(`Codex caught ${week.codex.caught} of ${week.codex.seeded} over ${plural(week.codex.runs, "run")} (${week.codex.percent}%)`);
+    // Not computed says nothing, so it is left out rather than shown as such.
+    if (week.codex.either !== null) facts.push(`Caught by either: ${week.codex.either} of ${week.seeded} (${week.codex.eitherPercent}%)`);
   }
   if (week.unfinished > 0) facts.push(`${plural(week.unfinished, "run")} with a domain that left no finished report`);
   if (week.unrecorded > 0) facts.push(`${plural(week.unrecorded, "run")} left no record`);
@@ -417,6 +414,7 @@ export default function CanaryRecall({ snapshot }: { snapshot: CanaryRecallSnaps
   const any = snapshot.runs.length + snapshot.unrecorded.length > 0;
   const unfinished = snapshot.runs.some((run) => run.unfinished > 0 || (run.codex?.unfinished ?? 0) > 0);
   const secondOpinion = weeks.some((week) => week.codex !== null);
+  const either = weeks.some((week) => week.codex?.either != null);
   return (
     <aside aria-label="Canary recall" className={`mb-6 ${CARD_CLASS} text-[var(--color-text)]`}>
       {seeded > 0 ? (
@@ -434,7 +432,7 @@ export default function CanaryRecall({ snapshot }: { snapshot: CanaryRecallSnaps
         how many the audit reports. Summed over the canary runs of the {windowDays} days before{" "}
         {asOf}.{any ? " Each point is one week, Monday to Sunday UTC; point at a week for its counts." : ""}
         {secondOpinion
-          ? " The second-opinion audit also runs Codex on some canaries' seeds; its line covers only those runs, and a week's counts add the seeds either audit caught."
+          ? ` The second-opinion audit also runs Codex on some canaries' seeds; its line covers only those runs${either ? ", and a week's counts add the seeds either audit caught" : ""}.`
           : ""}
       </p>
       {secondOpinion ? <RecallLegend /> : null}

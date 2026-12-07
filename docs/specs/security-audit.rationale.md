@@ -220,7 +220,7 @@ gh secret set AUDIT_PAT --env security-audit --repo diffplug/dormouse --body 'gi
 
 **Why a session per work stream (2026-10).** The first nightly runs handed Codex the whole preamble: with no subagents to wait for, it ran the delegate wait loop anyway and sat out its deadline, about 30 minutes per domain. `remote` in one session also left most of its rules not fully traced; a session per stream gives each its own context, as a Claude delegate has.
 
-**Why the either count may be empty (2026-10).** Claude's scorecard sits in its canary run's encrypted transcript, which not every machine that runs Codex can decrypt. Codex's own counts stand without it; a zero in its place would show a false either count.
+**Why the either count may be empty (2026-10).** Claude's scorecard sits in its canary run's encrypted transcript, which not every machine that runs Codex can decrypt. Codex's own counts stand without it; a zero in its place would show a false either count, so the week leaves it out.
 
 **Why a file for the open findings (2026-10).** `ci-and-secrets` reads live GitHub state, so the Codex sandbox has the network and reaches the operator's `gh` login; a login that lists the ledger would hand the model every open finding's title, and through the same login its body.
 
