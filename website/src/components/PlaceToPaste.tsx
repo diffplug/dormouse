@@ -114,6 +114,7 @@ export function PlaceToPaste({ onClose }: PlaceToPasteProps) {
     <div
       role="dialog"
       aria-label="Place To Paste"
+      onKeyDown={(e) => e.key === "Escape" && onClose()}
       className="fixed flex flex-col overflow-hidden border border-[var(--color-border)] bg-[var(--color-terminal-bg)] text-[var(--color-terminal-fg)] shadow-lg"
       style={{
         left: pos.x,

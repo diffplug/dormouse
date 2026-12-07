@@ -6,7 +6,7 @@
  * one whose pictured state comes from its `play` needs `autoplay` there, unless
  * it is an `inline: false` story, which plays in its own frame.
  */
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { HostedPage, type HostedPageProps } from "../HostedPage";
 import { HostedFrame } from "./HostedFrame";
 import { settledFrame } from "./canvas";
@@ -67,7 +67,6 @@ function HostedStory({ phone, light, ...args }: HostedStoryArgs) {
   const [code, setCode] = useState(args.code ?? "");
   const [enterCode, setEnterCode] = useState(args.enterCode ?? false);
   const [checkoutPlan, choosePlan] = useState(args.checkoutPlan ?? null);
-  const turnOffDialog = useRef<HTMLDialogElement>(null);
   return <HostedFrame phone={phone} light={light}><HostedPage
     session={null} enabled={[...providers]} accounts={[]} hostedVoice={null}
     computers={null} passkeys={null} enrolling={null} noPlan={false} loading={false} busy=""
@@ -79,7 +78,7 @@ function HostedStory({ phone, light, ...args }: HostedStoryArgs) {
     {...args}
     checkoutPlan={checkoutPlan} choosePlan={choosePlan}
     email={email} code={code} enterCode={enterCode}
-    setEmail={setEmail} setCode={setCode} haveCode={() => setEnterCode(true)} turnOffDialog={turnOffDialog}
+    setEmail={setEmail} setCode={setCode} haveCode={() => setEnterCode(true)}
     changeEmail={() => { setEnterCode(false); setCode(""); }}
   /></HostedFrame>;
 }

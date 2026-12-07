@@ -54,13 +54,15 @@ export const JoinFounders: Story = {
 export const Withdrawable: Story = { args: { billing: WITHDRAWABLE } };
 /** The contract, the statement, and where the acknowledgement goes, before confirming. */
 export const WithdrawConfirm: Story = {
-  args: { billing: WITHDRAWABLE, withdraw: fn() },
+  args: { billing: WITHDRAWABLE, withdraw: fn(async () => {}) },
   play: async ({ canvasElement, args }) => {
     const canvas = await settledFrame(canvasElement);
     await canvas.user.click(canvas.getByRole("button", { name: "Withdraw from contract" }));
+    await expect(canvas.getByRole("button", { name: "Keep my plan" })).toHaveFocus();
     await expect(args.withdraw).not.toHaveBeenCalled();
     await canvas.user.click(canvas.getByRole("button", { name: "Confirm withdrawal" }));
     await expect(args.withdraw).toHaveBeenCalledWith("sub_1QxStudioFounding");
+    await canvas.user.click(canvas.getByRole("button", { name: "Withdraw from contract" }));
   },
 };
 export const Withdrawing: Story = {
