@@ -32,18 +32,25 @@ const key = async (init: KeyboardEventInit) => {
   await act(async () => { document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init })); });
 };
 
-it('shows the default greyed out until the switch is turned off, then sets the key picked by its number', async () => {
-  expect(trigger('First key').getAttribute('aria-disabled')).toBe('true');
-  await act(async () => trigger('First key').click());
-  expect(rows()).toEqual([]);
+it('uses the default until a key is picked by its number, then offers the default back', async () => {
+  const useDefault = () => [...container.querySelectorAll('button')].find((button) => button.textContent?.startsWith('Use the default'));
+  expect(container.textContent).toContain('Using the default');
+  expect(useDefault()).toBeUndefined();
   expect([trigger('First key').textContent, trigger('Second key').textContent]).toEqual(['Left Alt', 'Right Alt / AltGr']);
-  await act(async () => container.querySelector<HTMLElement>('[role="switch"]')!.click());
-  expect(getCommandModeGestureSetting().useDefault).toBe(false);
-  expect(trigger('First key').hasAttribute('aria-disabled')).toBe(false);
   await act(async () => trigger('First key').click());
   expect(document.activeElement?.textContent).toMatch(/^Left Alt/);
   await key({ key: '5' });
+  expect(getCommandModeGestureSetting().useDefault).toBe(false);
   expect(getLeaderGesture()).toEqual({ first: 'ControlLeft', second: 'AltRight' });
+  expect(container.textContent).not.toContain('Using the default');
+  await act(async () => useDefault()!.click());
+  expect(getCommandModeGestureSetting().useDefault).toBe(true);
+  expect(getLeaderGesture()).toEqual({ first: 'AltLeft', second: 'AltRight' });
+  expect(container.textContent).toContain('Using the default');
+  // A key picked from the default keeps the default's other key, not an earlier custom one.
+  await act(async () => trigger('Second key').click());
+  await key({ key: '6' });
+  expect(getLeaderGesture()).toEqual({ first: 'AltLeft', second: 'ControlRight' });
 });
 
 it('offers neither key the one the other already holds, which keeps its number', async () => {
@@ -53,7 +60,6 @@ it('offers neither key the one the other already holds, which keeps its number',
     await key({ key: 'Escape' });
     return inert;
   };
-  await act(async () => container.querySelector<HTMLElement>('[role="switch"]')!.click());
   expect(await disabled('First key')).toEqual(['4']);
   expect(await disabled('Second key')).toEqual(['3']);
 });

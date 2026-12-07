@@ -3,8 +3,6 @@ import { clsx } from 'clsx';
 import { SwitchRow } from './AlarmSettingsControls';
 import {
   INLINE_ACTION_CLASS,
-  menuRowKey,
-  MenuRowKey,
   OnOffSwitch,
   SETTINGS_SECTION,
   SUBTLE_ACTION_COLOR_CLASS,
@@ -13,7 +11,7 @@ import {
   UNDER_SWITCH_INDENT,
   modalActionButton,
 } from './design';
-import { pickByDigit, stepFocus } from './focus-step';
+import { stepFocus } from './focus-step';
 import { useManagedVoiceConfigured } from './ManagedVoiceSection';
 import { hostOf, pathRefusalSentence, useBusyAction } from './remote-control-shared';
 import { HeldEnrollment, RemoteControlSection } from './RemoteControlSection';
@@ -312,20 +310,19 @@ function LevelPicker({ choices, level, onLevel }: {
 }) {
   const group = useRef<HTMLDivElement>(null);
   // Arrows only move focus, so passing a level on the way never writes it;
-  // Enter, Space, or a level's number commits.
+  // Enter, Space, or a click commits.
   const move = (event: KeyboardEvent) => {
-    const radios = [...(group.current?.children ?? [])] as HTMLElement[];
     const step = event.key === 'ArrowDown' || event.key === 'ArrowRight' ? 1
       : event.key === 'ArrowUp' || event.key === 'ArrowLeft' ? -1 : 0;
-    if (step) stepFocus(radios, step);
-    else if (!pickByDigit(event, radios)) return;
+    if (!step) return;
+    stepFocus([...(group.current?.children ?? [])] as HTMLElement[], step);
     event.preventDefault();
   };
   return (
     <div>
       <div id="network-level-label" className={LABEL}>End-to-end encrypted terminal data may travel</div>
       <div ref={group} role="radiogroup" aria-labelledby="network-level-label" className="mt-1.5 flex flex-col gap-1">
-        {choices.map((choice, position) => {
+        {choices.map((choice) => {
           const selected = choice.level === level;
           return (
             <button
@@ -336,7 +333,6 @@ function LevelPicker({ choices, level, onLevel }: {
               aria-labelledby={`network-level-${choice.level}`}
               aria-describedby={`network-level-${choice.level}-detail`}
               tabIndex={selected ? 0 : -1}
-              aria-keyshortcuts={menuRowKey(position)}
               onClick={() => onLevel(choice.level)}
               onKeyDown={move}
               className="flex items-start gap-2 rounded px-1 py-1 text-left hover:bg-current/10 focus-visible:outline focus-visible:outline-focus-ring"
@@ -361,7 +357,6 @@ function LevelPicker({ choices, level, onLevel }: {
                   {choice.detail}
                 </span>
               </span>
-              <MenuRowKey k={menuRowKey(position)} className="text-sm" />
             </button>
           );
         })}

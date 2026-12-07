@@ -368,7 +368,7 @@ Source of truth: `usePaneRename` in `lib/src/components/wall/use-pane-rename.tsx
 
 ## Menus
 
-**Must number an anchored menu's rows `1`–`9` by position, disabled rows included, and act on a bare digit at once, however the menu opened.** Rows past nine have none; a row may answer a fixed key instead (Other… on `0`). Arrows, `Home`, and `End` move; `Enter` takes the focused row; `Escape` or `Tab` closes, returning focus to the trigger. Focus enters on the chosen row, else the first. A choice shown whole (a Workspace alert sink, the network level) answers the same digits, its arrows only moving focus.
+**Must number an anchored menu's rows `1`–`9` by position, disabled rows included, and act on a bare digit at once, however the menu opened.** Rows past nine have none; a row may answer a fixed key instead (Other… on `0`). Arrows, `Home`, and `End` move; `Enter` takes the focused row; `Escape` or `Tab` closes, returning focus to the trigger. Focus enters on the chosen row, else the first. A choice shown whole (a Workspace alert sink) answers the same digits, its arrows only moving focus.
 
 **Inside a dialog, `Escape` must close an open menu or inline confirm before the dialog.** An inline confirm focuses its safe choice; cancelling refocuses the button that asked.
 

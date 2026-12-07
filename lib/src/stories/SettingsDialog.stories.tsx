@@ -661,9 +661,8 @@ export const AboutPlayground: Story = {
 };
 
 /**
- * Command mode set to the user's own keys: the switch off, the two pickers
- * live, and neither offering the key the other holds. `Default` shows the
- * platform default greyed out.
+ * Command mode set to the user's own keys: Use the default offered, and
+ * neither picker offering the key the other holds.
  */
 export const CommandModeCustom: Story = {
   parameters: {
@@ -675,6 +674,7 @@ export const CommandModeCustom: Story = {
   },
   play: async ({ canvasElement }) => {
     const body = dialog(canvasElement);
+    await expect(body.getByRole('button', { name: /^Use the default/ })).toBeVisible();
     const first = body.getByRole('button', { name: /^First key:/ });
     await expect(first).toHaveAccessibleName('First key: Left Ctrl');
     await userEvent.click(first);
