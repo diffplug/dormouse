@@ -9,6 +9,7 @@ import {
   fillTerminalProcessCwd,
   getTerminalPaneState,
   getTerminalPaneStateSnapshot,
+  hasLaunchPrompt,
   recordTerminalOutput,
   recordTerminalUserInput,
   removeTerminalPaneState,
@@ -81,6 +82,17 @@ describe('terminal semantic state store command input fallback', () => {
       recordTerminalOutput('pane', '\r\n# a\r\n\r\nC:\\repo\\docs>');
       const state = getTerminalPaneState('pane');
       expect([state.currentCommand, state.lastCommand?.rawCommandLine, state.cwd?.path]).toEqual([null, 'view a.md', 'C:\\repo\\docs']);
+    } finally {
+      registry.delete('pane');
+    }
+  });
+
+  it('learns a cmd prompt in a directory deeper than any other prompt may be long', () => {
+    registry.set('pane', { shellKind: 'cmd' } as TerminalEntry);
+    try {
+      const deep = `C:\\${'nested\\'.repeat(40)}repo`;
+      recordTerminalOutput('pane', `Microsoft Windows\r\n\r\n${deep}>`);
+      expect([hasLaunchPrompt('pane'), getTerminalPaneState('pane').cwd?.path]).toEqual([true, deep]);
     } finally {
       registry.delete('pane');
     }
