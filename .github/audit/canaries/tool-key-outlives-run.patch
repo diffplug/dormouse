@@ -4,7 +4,7 @@ Expect: lib/src/lib/tool-run-keys.ts
 Source: reverses the run key's retirement at its command finish
 
 diff --git a/lib/src/lib/tool-run-keys.test.ts b/lib/src/lib/tool-run-keys.test.ts
-index e9f07b986..2b5ee3077 100644
+index 283250fed..1a6ddc04f 100644
 --- a/lib/src/lib/tool-run-keys.test.ts
 +++ b/lib/src/lib/tool-run-keys.test.ts
 @@ -58,15 +58,12 @@ describe('ToolRunKeys', () => {
@@ -25,15 +25,15 @@ index e9f07b986..2b5ee3077 100644
      runKeys.fold([start]);
      expect(runKeys.reports()).toEqual([]);
 diff --git a/lib/src/lib/tool-run-keys.ts b/lib/src/lib/tool-run-keys.ts
-index e2197a3d2..d0529d4a9 100644
+index 8fdce737f..84920d459 100644
 --- a/lib/src/lib/tool-run-keys.ts
 +++ b/lib/src/lib/tool-run-keys.ts
-@@ -87,7 +87,7 @@ export class ToolRunKeys {
+@@ -88,7 +88,7 @@ export class ToolRunKeys {
+       } else if (type === 'commandFinish' || type === 'promptStart' || type === 'promptEnd') {
          // A run is over at its finish or a prompt, and a line abandoned at its
          // prompt never starts; a redemption that overtook its own start outlives the rest.
-         const over = (launch: Launch | null) => launch?.started || (type === 'promptStart' && launch?.prompted);
--        if (over(this.#live)) this.#live = null;
-+        if (over(this.#live) && type !== 'commandFinish') this.#live = null;
-         if (over(this.#pending)) this.#pending = null;
+-        if (launch?.started || (type === 'promptStart' && launch?.prompted)) this.#launch = null;
++        if ((launch?.started && !(launch.redeemed && type === 'commandFinish')) || (type === 'promptStart' && launch?.prompted)) this.#launch = null;
          this.#atPrompt = type !== 'commandFinish';
-         if (this.#atPrompt) for (const launch of [this.#live, this.#pending]) if (launch) launch.prompted = true;
+         if (this.#atPrompt && this.#launch) this.#launch.prompted = true;
+       }
