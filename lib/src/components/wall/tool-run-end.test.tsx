@@ -207,13 +207,22 @@ describe('Run end', () => {
 
 describe('Break', () => {
   const SERVING = { ...PARAMS, url: 'http://127.0.0.1:6006/?path=/story/a', renderMode: 'iframe' };
-  const breakButton = () => container.querySelector<HTMLButtonElement>(`[data-pane-header-for="${ID}"] [aria-label="Break"]`);
   const confirmTitle = () => Array.from(document.body.querySelectorAll('h2')).find(h => h.textContent === 'Confirm break') ?? null;
   const press = async (key: string) => { await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true })); }); await harness.flush(); };
-  /** Break, then type the confirmation's letter. */
-  const clickBreak = async () => {
-    await act(async () => breakButton()!.click());
+  /** Opens the Tool's context from its header, which has no Break of its own, and presses `b` there. */
+  const askBreak = async () => {
+    const header = container.querySelector<HTMLElement>(`[data-pane-header-for="${ID}"]`)!;
+    expect(header.querySelector('[aria-label="Break"]')).toBeNull();
+    await act(async () => { header.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })); });
     await harness.flush();
+    const context = document.querySelector<HTMLElement>('[data-terminal-context]');
+    expect(context?.querySelector('[aria-label="Break this Tool apart"]')).not.toBeNull();
+    await act(async () => { context!.dispatchEvent(new KeyboardEvent('keydown', { key: 'b', bubbles: true, cancelable: true })); });
+    await harness.flush();
+  };
+  /** Break, then type the confirmation's letter. */
+  const confirmBreak = async () => {
+    await askBreak();
     expect(confirmTitle()).not.toBeNull();
     await press('q');
   };
@@ -225,10 +234,10 @@ describe('Break', () => {
     // Running before the Wall mounts, so serving keeps the page it framed.
     act(() => reportRunning(ID, COMMAND));
     await mountTool(SERVING);
-    expect(breakButton()).not.toBeNull();
-    await act(async () => breakButton()!.click());
-    await harness.flush();
+    await askBreak();
     expect(confirmTitle()?.parentElement?.textContent).toContain('its page opens in a browser pane beside it');
+    // Nothing breaks until the letter.
+    expect((await leaf()).component).toBe('tool');
     await press('q');
     const saved = await leaves();
     expect(saved[ID].component).toBe('terminal');
@@ -246,7 +255,7 @@ describe('Break', () => {
     await mountTool(SERVING);
     const screen = registerStubScreen(ID, { chrome: { ...STUB_CHROME, url: onScreen } });
     try {
-      await clickBreak();
+      await confirmBreak();
       const pages = Object.entries(await leaves()).filter(([id]) => id !== ID);
       expect(pages[0]?.[1].params).toMatchObject({ url: expected });
     } finally {
@@ -260,7 +269,7 @@ describe('Break', () => {
     act(() => reportRunning(ID, COMMAND));
     await mountTool({ ...SERVING, renderMode: 'agent-browser-screencast', toolRender: 'agent-browser-screencast' });
     await events([{ type: 'cwd', cwd: { path: '/reported', pathKind: 'posix', isRemote: false, source: 'osc7', updatedAt: 1 } }]);
-    await clickBreak();
+    await confirmBreak();
     const pages = Object.entries(await leaves()).filter(([id]) => id !== ID);
     expect(pages[0]?.[1]).toMatchObject({ component: 'browser', params: { renderMode: 'agent-browser-screencast' } });
     expect(pages[0]?.[1].params).not.toHaveProperty('cwd');
@@ -273,8 +282,7 @@ describe('Break', () => {
   it('asks first, and Escape changes nothing', async () => {
     act(() => reportRunning(ID, COMMAND));
     await mountTool(SERVING);
-    await act(async () => breakButton()!.click());
-    await harness.flush();
+    await askBreak();
     expect(confirmTitle()).not.toBeNull();
     await press('Escape');
     const saved = await leaves();
@@ -285,8 +293,7 @@ describe('Break', () => {
   it('breaks a Tool not serving into its terminal alone, saying so as it asks', async () => {
     await mountTool();
     await run(COMMAND);
-    await act(async () => breakButton()!.click());
-    await harness.flush();
+    await askBreak();
     expect(confirmTitle()?.parentElement?.textContent).toContain('It cannot become a Tool again.');
     expect(confirmTitle()?.parentElement?.textContent).not.toContain('browser pane');
     await press('q');
@@ -301,7 +308,7 @@ describe('Break', () => {
     await mountTool(SERVING);
     act(() => recordToolDirty(ID, true));
     const asked = vi.spyOn(toolEditor, 'confirmToolEditorsClose').mockResolvedValue(false);
-    await clickBreak();
+    await confirmBreak();
     expect(asked).toHaveBeenCalledWith([ID]);
     const saved = await leaves();
     expect(Object.keys(saved)).toEqual([ID]);
@@ -310,6 +317,8 @@ describe('Break', () => {
 
   it('offers no Break while approval is pending', async () => {
     await mountTool({ ...PARAMS, toolPending: { name: 'viewer', run: COMMAND, path: '/repo/dormouse.yml', projectRoot: '/repo', minimized: false, upstreamUrl: null } });
-    expect(breakButton()).toBeNull();
+    await act(async () => { container.querySelector(`[data-pane-header-for="${ID}"]`)!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })); });
+    await harness.flush();
+    expect(document.querySelector('[aria-label="Break this Tool apart"], [aria-label="Break"]')).toBeNull();
   });
 });
