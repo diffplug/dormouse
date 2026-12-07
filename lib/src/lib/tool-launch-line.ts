@@ -60,10 +60,13 @@ export function parseToolLaunchLine(text: string): { launch: string; head: strin
   return null;
 }
 
+/** Each line's text up to and including the variable's name. */
+const SETUP_HEADS = Object.values(KEY_LINES).map(([before]) => before.slice(0, before.indexOf('DOR_TOOL_KEY') + 'DOR_TOOL_KEY'.length));
+
 /** Whether a title shows a key's statement shortened past its launch id, as
  *  fish's default title does. */
 export function isToolLaunchSetup(title: string): boolean {
-  return Object.values(KEY_LINES).some(([before]) => title.includes(before.slice(0, before.indexOf('DOR_TOOL_KEY') + 12)));
+  return SETUP_HEADS.some((head) => title.includes(head));
 }
 
 /** `text` without whitespace or controls, as an echo is compared. */

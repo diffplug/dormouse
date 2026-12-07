@@ -103,7 +103,6 @@ beforeEach(() => {
       resize: (id, cols, rows, repaint) => void resized.push({
         id, cols, rows, ...(repaint === undefined ? {} : { repaint }),
       }),
-      hasPty: (id) => livePtys.has(id),
       shellOf: (id) => (livePtys.has(id) ? '/bin/bash' : undefined),
     },
   });
@@ -799,7 +798,6 @@ describe('the sidecar host', () => {
         mark: record('mark'),
         pause: record('pause'),
         resume: record('resume'),
-        hasPty: (id) => !gone.has(id),
         shellOf: (id) => (gone.has(id) ? undefined : '/bin/zsh'),
       },
     });
@@ -1169,7 +1167,7 @@ describe('the sidecar host', () => {
           mgr: {
             spawn: record('spawn'), setParentWindow: record('setParentWindow'), write: record('write'),
             resize: record('resize'), kill: record('kill'), list: record('list'), mark: record('mark'),
-            pause: record('pause'), resume: record('resume'), hasPty: () => true, shellOf: () => undefined,
+            pause: record('pause'), resume: record('resume'), shellOf: () => '/bin/zsh',
           },
         });
       } finally {

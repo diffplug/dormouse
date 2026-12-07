@@ -380,7 +380,6 @@ function setupTerminalEntry(id: string, options: TerminalEntryOptions = {}): Ter
 
   const entry: TerminalEntry = {
     aux: options.aux,
-    shell: options.shell,
     shellKind: shellCommandKind(options.shell, PLATFORM_STRING),
     terminal,
     fit,
@@ -417,17 +416,15 @@ const SPLIT_PROMPT_TIMEOUT_MS = 15_000;
 export type WaitOutcome = 'ready' | 'timeout' | 'aborted';
 
 /** Resolve once `predicate` holds for the surface's live state, the timeout
- *  passes, or `signal` aborts — whichever comes first. A predicate answering
- *  null never will hold: the wait ends as a timeout. */
+ *  passes, or `signal` aborts — whichever comes first. */
 export function waitForTerminalState(
   id: string,
-  predicate: (state: TerminalPaneState) => boolean | null,
+  predicate: (state: TerminalPaneState) => boolean,
   timeoutMs: number,
   signal?: AbortSignal,
 ): Promise<WaitOutcome> {
   if (signal?.aborted) return Promise.resolve('aborted');
-  const first = predicate(getTerminalPaneState(id));
-  if (first !== false) return Promise.resolve(first ? 'ready' : 'timeout');
+  if (predicate(getTerminalPaneState(id))) return Promise.resolve('ready');
   return new Promise((resolve) => {
     // By the clock, not by ticks: a hidden webview's timers can be throttled
     // to about one a second, which would stretch a tick count tenfold.
@@ -439,9 +436,8 @@ export function waitForTerminalState(
     };
     const cancel = () => finish('aborted');
     const timer = setInterval(() => {
-      const held = predicate(getTerminalPaneState(id));
-      if (held) finish('ready');
-      else if (held === null || Date.now() >= deadline) finish('timeout');
+      if (predicate(getTerminalPaneState(id))) finish('ready');
+      else if (Date.now() >= deadline) finish('timeout');
     }, TERMINAL_STATE_POLL_MS);
     signal?.addEventListener('abort', cancel, { once: true });
   });
@@ -480,9 +476,10 @@ export async function launchAtPrompt(
     return entry === generation.entry && entry.spawns === generation.spawns && !entry.exited;
   };
   const ready = (): boolean => live() && !signal?.aborted && getSessionInputVersion(id) === input && (still?.() ?? true);
-  const waited = await waitForTerminalState(id, (state) => (!live() ? null
-    : state.currentCommand === null && (!keyed || hasLaunchPrompt(id))), timeoutMs, signal);
-  if ((waited !== 'ready' && (keyed || waited !== 'timeout')) || !ready()) return false;
+  // A dead generation ends the wait at once, and `ready` then refuses it.
+  const waited = await waitForTerminalState(id, (state) => !live()
+    || (state.currentCommand === null && (!keyed || hasLaunchPrompt(id))), timeoutMs, signal);
+  if (waited === 'aborted' || (keyed && waited === 'timeout') || !ready()) return false;
   const platform = getPlatform();
   let line = command;
   if (keyed && platform.mintToolLaunch && hasLaunchPrompt(id)) {
@@ -704,7 +701,6 @@ export function rehydrateTerminal(id: string, opts: Omit<SpawnSeed, 'cwd'> & { c
   if (!entry) return;
   const userTitle = getTerminalPaneState(id).titleCandidates.user?.title;
   entry.exited = false;
-  entry.shell = opts.shell;
   entry.shellKind = shellCommandKind(opts.shell, PLATFORM_STRING);
   // A new shell: the old one's integration and prompt state are not its own.
   resetTerminalPaneState(id);

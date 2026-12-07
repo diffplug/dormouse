@@ -120,7 +120,6 @@ async function boot(): Promise<void> {
     mgr: {
       write: () => {},
       resize: () => {},
-      hasPty: () => false,
       shellOf: () => undefined,
       spawn: () => {},
       setParentWindow: () => {},

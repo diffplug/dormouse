@@ -50,9 +50,7 @@ export { TOOL_REDEEM_METHOD } from 'dor/protocol';
 export interface SidecarPtyManager {
   write(id: string, data: string): void;
   resize(id: string, cols: number, rows: number, repaint?: boolean): void;
-  /** Whether the current PTY generation still has a live process. */
-  hasPty(id: string): boolean;
-  /** The shell the current PTY generation started, while it lives. */
+  /** The shell the current PTY generation started, while it has a live process. */
   shellOf(id: string): string | undefined;
 }
 
@@ -269,7 +267,7 @@ export function createSidecarSurfaceBridge(
       // so its predecessor's recorded exit can be forgotten safely.
       let alive: boolean;
       try {
-        alive = options.mgr.hasPty(ptyId);
+        alive = options.mgr.shellOf(ptyId) !== undefined;
       } catch (error) {
         unsubscribe();
         throw error;

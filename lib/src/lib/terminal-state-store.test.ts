@@ -509,7 +509,8 @@ describe('seedLaunchedCommand (dor split/ensure command launches)', () => {
   afterEach(() => removeTerminalPaneState('launch'));
 
   it('reports a launched command so ensure can match it, then clears it on finish', () => {
-    seedLaunchedCommand('launch', 'pnpm dev:website', '/repo/app');
+    seedTerminalManualCwd('launch', '/repo/app');
+    seedLaunchedCommand('launch', 'pnpm dev:website');
 
     const live = getTerminalPaneState('launch');
     expect(live.currentCommand?.rawCommandLine).toBe('pnpm dev:website');
@@ -525,7 +526,8 @@ describe('seedLaunchedCommand (dor split/ensure command launches)', () => {
 
   it('still matches once the shell re-reports a launched command the parser rewrites', () => {
     for (const command of ["printf '%s\\n' 'a  b\tc'", "dor builtin-file '/x/3.05\u202fPM.png'", `less '/x/${'a'.repeat(2100)}'`]) {
-      seedLaunchedCommand('launch', command, '/repo/app');
+      seedTerminalManualCwd('launch', '/repo/app');
+      seedLaunchedCommand('launch', command);
       const reported = new TerminalProtocolParser().process(`\x1b]633;E;${command}\x07\x1b]633;C\x07`).events
         .flatMap(event => event.kind === 'semantic' ? [event.event] : []);
       applyTerminalSemanticEvents('launch', reported);

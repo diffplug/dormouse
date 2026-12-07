@@ -37,4 +37,4 @@ function resolveDefaultShell(platform = process.platform, env = process.env) {
   return env.SHELL || '/bin/sh';
 }
 
-module.exports = { windowsSystemPath, windowsPowerShellPath, windowsCommandShell, resolveDefaultShell };
+module.exports = { windowsSystemPath, windowsPowerShellPath, resolveDefaultShell };

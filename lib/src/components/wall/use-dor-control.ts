@@ -411,12 +411,12 @@ export function watchTerminalReady(
   const onData = (detail: PtyDataDetail) => {
     if (detail.id !== id || getTerminalPaneState(id).currentCommand === null) return;
     const text = squeezed(stripTerminalControls(detail.textData ?? detail.data));
+    if (!text) return;
     if (echo !== null && mayEchoLaunch(echo + text, command)) {
       echo += text;
       return;
     }
     echo = null;
-    if (!text) return;
     clearTimeout(quiet);
     quiet = setTimeout(() => { if (terminalFace()) onReady(); }, PREVIEW_OUTPUT_QUIET_MS);
   };
@@ -535,8 +535,7 @@ async function runToolInCallerPane(
   // A lapse an earlier host restart left speaks for no Tool this pane becomes.
   clearHoldLapse(id);
   const previousRun = getTerminalPaneState(id).lastCommand?.id ?? null;
-  const meta = lath.getMeta(id);
-  if (!meta) return;
+  const meta = lath.getMeta(id)!;
   // The shell is the user's, not one spawned for this Tool: never stopped to
   // save memory (docs/specs/dor-tool.md -> Reaping). It lasts as long as the
   // shell: run end drops it with the designation, a resume keeps it, and a

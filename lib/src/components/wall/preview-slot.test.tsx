@@ -107,15 +107,6 @@ const returnToPrompt = (id: string): void => terminalRegistry.applyTerminalSeman
 const ZSH = '/bin/zsh';
 const CMD = 'C:\\Windows\\System32\\cmd.exe';
 
-/** The registry entry of a Session whose `TerminalPane` this file mocks, as
- *  the pane makes it for `shell`: a launch types only into a Session that has one. */
-function slotEntry(id: string, shell = ZSH): void {
-  const terminal = { focus() {}, blur() {}, dispose() {} };
-  registry.set(id, {
-    shell, shellKind: shellCommandKind(shell, PLATFORM_STRING), cleanup: () => {}, terminal, element: document.createElement('div'),
-  } as Partial<TerminalEntry> as TerminalEntry);
-}
-
 type ShellOptions = { holdInterrupt?: boolean; holdStart?: boolean };
 
 /** A shell: zsh, integrated, in `/repo` and at its prompt unless running
@@ -126,7 +117,11 @@ function shell(id: string, line: string | null, options: ShellOptions = {}, prog
   sessions.add(id);
   typed[id] = [];
   fake.spawnPty(id, program ? { shell: program } : undefined);
-  slotEntry(id, program);
+  // The registry entry the mocked `TerminalPane` would make.
+  registry.set(id, {
+    shellKind: shellCommandKind(program ?? ZSH, PLATFORM_STRING), cleanup: () => {},
+    terminal: { focus() {}, blur() {}, dispose() {} }, element: document.createElement('div'),
+  } as Partial<TerminalEntry> as TerminalEntry);
   if (program !== CMD) {
     terminalRegistry.seedTerminalManualCwd(id, '/repo');
     if (line) reportRunning(id, line);

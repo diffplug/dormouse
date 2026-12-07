@@ -247,18 +247,17 @@ export function recordTerminalUserInput(id: string, input: string, reader?: Prom
   }
 }
 
+/** cmd.exe's `C:\path>`, its directory captured: a drive-letter path ending in
+ *  `>`, and (unlike every other shell's) with no trailing space. */
+const CMD_PROMPT = /^([A-Za-z]:\\.*)>\s?$/;
+
 // Programmatic launches bypass onData, so seed before the PTY write. For split /
 // ensure this run is also the readiness sentinel: the first prompt clears it,
 // then typing bridges the gap until authentic OSC re-reports the command.
 // `user_input` avoids falsely promoting the pane to OSC-driven.
-export function seedLaunchedCommand(id: string, command: string, cwdPath?: string): void {
-  const events: TerminalSemanticEvent[] = [];
-  const cwd = cwdPath ? cwdFromManualPath(cwdPath) : null;
-  if (cwd) events.push({ type: 'cwd', cwd });
-  events.push({ type: 'commandLine', commandLine: command });
-  events.push({ type: 'commandStart', source: 'user_input' });
+export function seedLaunchedCommand(id: string, command: string): void {
   recordToolDirty(id, null);
-  applyTerminalSemanticEvents(id, events);
+  applyTerminalSemanticEvents(id, [{ type: 'commandLine', commandLine: command }, { type: 'commandStart', source: 'user_input' }]);
 }
 
 /**
@@ -292,8 +291,7 @@ export function recordTerminalOutput(id: string, output: string): void {
   const shape = derivePromptShape(promptLine);
   if (shape) promptShapes.set(id, shape);
 
-  // cmd's default prompt is its directory: `C:\repo>`.
-  const drive = registry.get(id)?.shellKind === 'cmd' ? /^([A-Za-z]:\\[^>]*)>\s*$/.exec(promptLine)?.[1] : undefined;
+  const drive = registry.get(id)?.shellKind === 'cmd' ? CMD_PROMPT.exec(promptLine)?.[1] : undefined;
   const cwd = drive ? cwdFromManualPath(drive) : null;
   // The prompt finishes a keystroke-submitted command; OSC-tracked shells
   // drive their own boundaries. Flagged as the heuristic's own synthesis so
@@ -426,9 +424,7 @@ function detectReturnedShellPrompt(visible: string): string | null {
   if (lastLine.length > 200) return null;
   // PowerShell `PS C:\path>` (with optional trailing space).
   if (/^PS\s+\S.*>\s?$/.test(lastLine)) return lastLine;
-  // cmd.exe `C:\path>` — a drive-letter path ending in `>`, and (unlike every
-  // other shell here) with no trailing space.
-  if (/^[A-Za-z]:\\.*>\s?$/.test(lastLine)) return lastLine;
+  if (CMD_PROMPT.test(lastLine)) return lastLine;
   // Arrow-style prompts (oh-my-zsh, starship, fish defaults).
   if (/^[➜❯λ]\s+\S/.test(lastLine) && lastLine.endsWith(' ')) return lastLine;
   // Multi-line prompts whose final line is just the terminator (e.g. Git Bash's
