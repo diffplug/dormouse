@@ -489,7 +489,7 @@ function openPane(t, row, located, { home = freshHome(row), cwd = home, env = {}
     return pane.waitFor(() => pane.acks.length > count, 'graceful stop acknowledgement', timeout + 5_000)
       .then(() => pane.acks.at(-1).at - started);
   };
-  pane.hasPty = () => mgr.hasPty(id);
+  pane.hasPty = () => mgr.shellOf(id) !== undefined;
   pane.signed = () => stream.signedNonce === shellNonce;
   pane.shellNonce = shellNonce;
 

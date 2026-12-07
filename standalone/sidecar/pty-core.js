@@ -2030,14 +2030,9 @@ module.exports.create = function create(send, ptyModule, { platform = process.pl
     return sliceSince(session.chunks, session.chars, session.received, mark);
   }
 
-  // Synchronous lifetime observation for the Burrow's atomic
-  // subscribe-then-check. Natural exits delete the generation from `ptys`, and
-  // a spawn under the same id installs the new generation before it can emit.
-  function hasPty(id) {
-    return ptys.has(id);
-  }
-
-  /** The shell the current generation started, while it lives. */
+  /** The shell the current generation started, while it lives: the Burrow's
+   *  synchronous liveness check, since a spawn installs a generation before it
+   *  can emit and its exit removes it. */
   function shellOf(id) {
     return ptyShells.get(id);
   }
@@ -2381,7 +2376,7 @@ module.exports.create = function create(send, ptyModule, { platform = process.pl
     send('shells', { shells: await detectAvailableShells(), requestId });
   }
 
-  return { spawn, setParentWindow, write, sendInput, cancelSendInput, resize, pause, resume, hasPty, shellOf, kill, killAll, list, context,
+  return { spawn, setParentWindow, write, sendInput, cancelSendInput, resize, pause, resume, shellOf, kill, killAll, list, context,
     getAuxParentId: (id) => auxTerminals.get(id)?.parentId,
     getCwds, getOpenPortsMany, openPortsFor, interrupt, gracefulKill, getShells,
     liveIds, receivedChars, outputSince, mark };

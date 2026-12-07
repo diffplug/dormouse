@@ -103,7 +103,7 @@ function session(shell = BASH) {
      *  alive holds the test process open, which package.json's
      *  `--test-force-exit` ends. */
     async kill() {
-      if (!mgr.hasPty('tool')) return;
+      if (mgr.shellOf('tool') === undefined) return;
       let timer;
       const exited = new Promise((resolve) => { onExit = resolve; timer = setTimeout(resolve, 3_000); });
       mgr.kill('tool');

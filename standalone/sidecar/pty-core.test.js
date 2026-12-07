@@ -857,13 +857,13 @@ test('create forwards PTY data and observes natural exit', () => {
     },
   });
 
-  assert.equal(mgr.hasPty('pane-1'), false);
+  assert.equal(mgr.shellOf('pane-1'), undefined);
   mgr.spawn('pane-1');
-  assert.equal(mgr.hasPty('pane-1'), true);
+  assert.notEqual(mgr.shellOf('pane-1'), undefined);
   listeners.data?.('hello');
   listeners.data?.(' world');
   listeners.exit?.({ exitCode: 0, signal: undefined });
-  assert.equal(mgr.hasPty('pane-1'), false);
+  assert.equal(mgr.shellOf('pane-1'), undefined);
   assert.deepEqual(events, [
     { event: 'data', data: { id: 'pane-1', data: 'hello' } },
     { event: 'data', data: { id: 'pane-1', data: ' world' } },
@@ -2861,7 +2861,7 @@ test('a window\'s own ids list and replay its exited buffers; discovery does not
   mgr.mark(['a'], 'mark-1');
   pty.listeners.get('a').data('after');
   pty.listeners.get('a').exit({ exitCode: 7 });
-  assert.equal(mgr.hasPty('a'), false);
+  assert.equal(mgr.shellOf('a'), undefined);
   events.length = 0;
   mgr.list(undefined, 'main', 'discovery');
   assert.deepEqual(events[0].data.ptys, []);
@@ -2944,7 +2944,7 @@ test('a generation replaced under its id never reports its exit; a killed one do
   mgr.spawn('a');
   killedGeneration.exit({ exitCode: 0 });
   assert.deepEqual(events.filter((e) => e.event === 'exit'), []);
-  assert.equal(mgr.hasPty('a'), true);
+  assert.notEqual(mgr.shellOf('a'), undefined);
   pty.listeners.get('a').exit({ exitCode: 3 });
   assert.deepEqual(events.filter((e) => e.event === 'exit').map((e) => e.data.exitCode), [3]);
 });
