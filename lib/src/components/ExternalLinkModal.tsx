@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
 import type { OpenHandler } from 'dor/commands/types';
 import { printableExact } from 'dor/commands/terminal-text';
 import { ProhibitIcon, WarningIcon, WarningOctagonIcon } from '@phosphor-icons/react';
@@ -6,11 +6,12 @@ import { writeTextToClipboard } from '../lib/clipboard-write';
 import type { DisplayMatchVerdict, ExternalUriDecision } from '../lib/external-links';
 import {
   MODAL_OVERLAY_INSET,
-  modalActionButton,
+  ModalChoiceButton,
   ModalCloseButton,
   ModalFrame,
   ModalReviewBlock,
   OVERLAY_MAX_HEIGHT,
+  Shortcut,
 } from './design';
 
 export interface ExternalLinkModalRequest {
@@ -21,6 +22,10 @@ export interface ExternalLinkModalRequest {
   /** Why this open is asked about, below the target. */
   note?: string;
 }
+
+/** A stacked choice: its key in a slot as wide as `[Esc]`, so every label lines up. */
+const ROW = 'flex items-baseline gap-2 text-left';
+const KEY_SLOT = 'w-[5ch] shrink-0';
 
 // "Open ___" button label suffix: the scheme noun sits next to the cursor, so
 // the user sees what they're committing to. Another app's scheme is shown as is.
@@ -39,23 +44,25 @@ export function ExternalLinkModal({
   onCancel,
   onConfirm,
   handlers = [],
-  selected = 0,
-  onSelect,
+  userGesture = false,
   busy = false,
   error,
 }: {
   request: ExternalLinkModalRequest;
   onCancel: () => void;
-  onConfirm: () => void;
+  /** Opens with `handlers[index]`; the first is the default. */
+  onConfirm: (index?: number) => void;
   handlers?: OpenHandler[];
-  /** The chosen index into `handlers`; the first is the default. */
-  selected?: number;
-  onSelect?: (index: number) => void;
+  /** Raised by the user's own click on this link: its choices answer their
+   *  number keys, and the default takes the focus, so Enter opens. A dialog a
+   *  program can raise leaves both off and starts on Cancel. */
+  userGesture?: boolean;
   busy?: boolean;
   error?: string;
 }) {
-  const primaryButtonRef = useRef<HTMLButtonElement>(null);
-  const secondaryButtonRef = useRef<HTMLButtonElement>(null);
+  const defaultRef = useRef<HTMLButtonElement>(null);
+  const copyRef = useRef<HTMLButtonElement>(null);
+  const cancelRef = useRef<HTMLButtonElement>(null);
 
   const openableDecision = request.decision.status === 'openable' ? request.decision : null;
   const blockedDecision = request.decision.status === 'blocked' ? request.decision : null;
@@ -66,6 +73,12 @@ export function ExternalLinkModal({
   const verdict = request.verdict;
   const isDeceptive = verdict === 'deceptive';
   const buttonNoun = openableDecision ? pickOpenButtonNoun(openableDecision) : 'URL';
+  // Enter never changes meaning under the user's finger: a dialog that opens
+  // while its viewers load keeps it on Cancel once they arrive.
+  const [startedBusy] = useState(busy);
+  // Another app's link starts on Cancel even from a click: Enter never hands one over.
+  const opensOnEnter = userGesture && !startedBusy && openableDecision !== null && !openableDecision.otherApp && !isDeceptive && !busy;
+  const numberKey = (index: number) => userGesture ? String(index + 1) : undefined;
 
   const handleCopy = () => {
     void writeTextToClipboard(request.uri);
@@ -80,9 +93,10 @@ export function ExternalLinkModal({
       elevation="modal"
       overlayClassName={MODAL_OVERLAY_INSET}
       className={`${OVERLAY_MAX_HEIGHT.modal} w-full max-w-[34rem] overflow-y-auto`}
-      // Deceptive case: focus the copy action so a default Enter doesn't dismiss
-      // silently. Everywhere else: focus the safe affordance (Cancel/Close).
-      initialFocusRef={isDeceptive ? primaryButtonRef : secondaryButtonRef}
+      // Deceptive: focus the copy, so a default Enter doesn't dismiss silently.
+      // Otherwise the default open when Enter may take it, else Cancel/Close.
+      // A new ref moves the focus: to Cancel while busy, back once it is not.
+      initialFocusRef={isDeceptive ? copyRef : opensOnEnter ? defaultRef : cancelRef}
       onEscape={onCancel}
     >
       <div className="flex items-start gap-3">
@@ -121,84 +135,52 @@ export function ExternalLinkModal({
           with it. Open it only if you trust the program that printed it.
         </p>
       )}
-      {openableDecision && !isDeceptive && handlers.length > 0 && (
-        <div className="mt-3 text-xs">
-          <label className="flex items-center gap-2">
-            Open with
-            <select
-              aria-label="Open with"
-              value={selected}
-              disabled={busy}
-              onChange={event => onSelect?.(Number(event.target.value))}
-              className="min-w-0 flex-1 rounded border border-input-border bg-input-bg p-1 text-foreground"
-            >
-              {handlers.map((handler, index) => (
-                <option key={handler.tool} value={index}>
-                  {handler.tool}{index === 0 ? ' (default)' : ''}
-                </option>
-              ))}
-            </select>
-          </label>
-          <p className="mt-1 break-words text-muted">
-            {handlers[selected].description}
-            {' — '}
-            {handlers[selected].reason}
-          </p>
-        </div>
-      )}
       {error && <p role="alert" className="mt-3 break-words text-xs text-error">{printableExact(error)}</p>}
 
-      <div className="mt-4 flex justify-end gap-2 text-xs">
-        {isDeceptive ? (
-          <>
-            <button
-              ref={secondaryButtonRef}
-              type="button"
-              onClick={onCancel}
-              className={`${modalActionButton({ tone: 'secondary' })} min-w-[5rem]`}
-            >
-              Close
-            </button>
-            <button
-              ref={primaryButtonRef}
-              type="button"
-              onClick={handleCopy}
-              className={modalActionButton({ tone: 'primary' })}
-            >
-              Copy deceptive URL to clipboard
-            </button>
-          </>
-        ) : openableDecision ? (
-          <>
-            <button
-              ref={secondaryButtonRef}
-              type="button"
-              onClick={onCancel}
-              className={`${modalActionButton({ tone: 'secondary' })} min-w-[5rem]`}
-            >
-              Cancel
-            </button>
-            <button
-              ref={primaryButtonRef}
-              type="button"
-              onClick={onConfirm}
+      {openableDecision && !isDeceptive ? (
+        <div className="mt-4 flex flex-col gap-1.5 text-xs">
+          {(handlers.length ? handlers : [null]).map((handler, index) => (
+            <ModalChoiceButton
+              key={handler?.tool ?? ''}
+              ref={index === 0 ? defaultRef : undefined}
+              // Nothing answers a number while the viewers load.
+              choiceKey={busy && !handler ? undefined : numberKey(index)}
+              keyClassName={KEY_SLOT}
+              tone={index === 0 && opensOnEnter ? 'primary' : 'secondary'}
               disabled={busy}
-              className={`${modalActionButton({ tone: 'primary' })} min-w-[5rem]`}
+              onClick={() => onConfirm(index)}
+              className={ROW}
             >
-              {busy ? 'Please wait…' : <>Open {buttonNoun}</>}
-            </button>
-          </>
-        ) : (
-          <button
-            ref={secondaryButtonRef}
-            type="button"
+              <span className="min-w-0 flex-1 break-words">
+                {handler ? <>Open in {handler.tool}</> : busy ? 'Please wait…' : <>Open {buttonNoun}</>}
+                {handler && <span className="block opacity-75">{handler.description} ({handler.reason})</span>}
+              </span>
+              {index === 0 && opensOnEnter && <Shortcut onFill>Enter</Shortcut>}
+            </ModalChoiceButton>
+          ))}
+          <ModalChoiceButton ref={cancelRef} choiceKey="Esc" keyClassName={KEY_SLOT} onClick={onCancel} className={ROW}>
+            <span className="flex-1">Cancel</span>
+            {!opensOnEnter && <Shortcut>Enter</Shortcut>}
+          </ModalChoiceButton>
+        </div>
+      ) : (
+        <div className="mt-4 flex justify-end gap-2 text-xs">
+          {isDeceptive && (
+            <ModalChoiceButton ref={copyRef} choiceKey={numberKey(0)} tone="primary" onClick={handleCopy}>
+              Copy deceptive URL to clipboard
+            </ModalChoiceButton>
+          )}
+          <ModalChoiceButton
+            ref={cancelRef}
+            choiceKey="Esc"
+            tone={isDeceptive ? 'secondary' : 'primary'}
             onClick={onCancel}
-            className={`${modalActionButton({ tone: 'primary' })} min-w-[6rem]`}
+            className={isDeceptive ? 'min-w-[5rem]' : 'min-w-[6rem]'}
           >
             Close
-          </button>
-        )}
-      </div>
+          </ModalChoiceButton>
+        </div>
+      )}
     </ModalFrame>
   );
 }

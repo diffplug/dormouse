@@ -33,3 +33,4 @@ workflows:
   ci-failures:
     watched_workflows:
       - CI
+      - Selfie

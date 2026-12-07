@@ -1,16 +1,17 @@
 /** The tab strip every tabbed browser renderer draws under its header
  *  (docs/specs/dor-browser.md → "Tabs"). */
-import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { clsx } from 'clsx';
 import { PlusIcon } from '@phosphor-icons/react';
 import { renderModeHasTabs } from 'dor-lib-common/browser-providers';
 import type { AgentBrowserTab } from '../../lib/agent-browser-tab';
 import { useOccludePaneWebviews } from '../../lib/pane-webview-occlusion';
-import { Shortcut } from '../design';
+import { answerModalChoice, blockRepeatActivation, ModalChoiceButton, useHoldKeysPastClose, modalOverlay, ModalSurface } from '../design';
 import { createWorkspaceStripDrag } from '../workspace-strip-drag';
 import { getAgentBrowserScreenController, type RenderMode } from './agent-browser-screen';
 import { closeTab, runTabCommand } from './browser-tabs';
 import { tabDisplayTitle } from './browser-url';
+import { useDialogKeyboardOwner, WorkspaceActiveContext } from './wall-context';
 
 /** The Surface's `tabs`, driven through its screen's. Absent with fewer than
  *  two tabs. Middle-click closes a tab; a double-click on the strip's own
@@ -123,36 +124,74 @@ export function useTabSwapGate(count: number): { gate(mode: RenderMode, swap: ()
   return { gate, overlay };
 }
 
-/** The typed confirm before a swap to a renderer that keeps only the active
- *  tab closes the `others`. It takes the keyboard as it appears, so the
- *  typed key is its own. */
+/** Where the pane would take the focus, its open confirm takes it instead,
+ *  on its default unless already inside: the confirm answers its keys, the
+ *  pane frame never does. False with none open. */
+export function focusPaneDialog(pane: HTMLElement | null): boolean {
+  const dialog = pane?.querySelector<HTMLElement>('[data-pane-dialog]');
+  if (!dialog) return false;
+  if (!dialog.contains(document.activeElement)) dialog.querySelector<HTMLElement>('[data-modal-key="1"]')?.focus({ preventScroll: true });
+  return true;
+}
+
+/** The confirm, over the pane, before a swap to a renderer that keeps only
+ *  the active tab closes the `others`. Drawn inside the pane, not as a
+ *  window-wide modal: it answers only keys typed into it, so other panes keep
+ *  theirs, and it hides and goes inert with its Workspace. It takes the focus as
+ *  it appears, or from a press anywhere in it, and holds the dialog lease only
+ *  while it has the focus, so a command-mode key typed here is its own. Closed
+ *  by any route, it hands the focus back to its pane. */
 function TabSwapConfirm({ others, onContinue, onCancel }: {
   others: number;
   onContinue(): void;
   onCancel(): void;
 }) {
-  useOccludePaneWebviews(true);
+  // A hidden Workspace keeps it mounted: occlude only while its Workspace shows.
+  useOccludePaneWebviews(useContext(WorkspaceActiveContext));
+  const [focused, setFocused] = useState(true);
+  useDialogKeyboardOwner(focused);
+  const holdPastClose = useHoldKeysPastClose();
   const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => { ref.current?.focus(); }, []);
+  const continueRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    continueRef.current?.focus();
+    const pane = ref.current?.parentElement?.closest<HTMLElement>('[tabindex]');
+    // The focused button went with it, leaving the focus on <body>.
+    return () => { if (!document.activeElement || document.activeElement === document.body) pane?.focus(); };
+  }, []);
   return (
+    // Stops the pane, which would forward presses and keys, from seeing them.
     <div
       ref={ref}
-      tabIndex={-1}
-      className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-3 bg-terminal-bg/95 px-6 text-center outline-none"
-      onMouseDown={(e) => e.stopPropagation()}
+      data-pane-dialog
+      className={clsx(modalOverlay({ scope: 'target' }), 'absolute inset-0 z-10')}
+      onMouseDown={(e) => {
+        e.stopPropagation();
+        // A press off its buttons would focus the pane frame, which its keys never reach.
+        if ((e.target as Element).closest('button')) return;
+        e.preventDefault();
+        continueRef.current?.focus();
+      }}
+      onFocus={() => setFocused(true)}
+      onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setFocused(false); }}
       onKeyDown={(e) => {
         e.stopPropagation();
-        if (e.key === 'c' || e.key === 'C') onContinue();
-        else if (e.key === 'Escape') onCancel();
+        holdPastClose(e.nativeEvent);
+        if (blockRepeatActivation(e.nativeEvent)) return;
+        if (e.key === 'Escape') onCancel();
+        else answerModalChoice(e.currentTarget, e.nativeEvent);
       }}
+      onKeyUp={(e) => e.stopPropagation()}
     >
-      <div className="max-w-sm text-sm text-foreground">
-        This view shows one page, so only the active tab is kept.{' '}
-        <span className="font-semibold">{others} other tab{others === 1 ? '' : 's'}</span> will be closed.
-      </div>
-      <div className="text-xs text-muted">
-        <Shortcut>c</Shortcut> to continue · <Shortcut>Esc</Shortcut> to cancel
-      </div>
+      <ModalSurface role="dialog" aria-labelledby="tab-swap-title" padding="spacious" align="center">
+        <p id="tab-swap-title" className="max-w-sm text-sm text-foreground">This view shows one page, so only the active tab is kept.</p>
+        <div className="mt-3 flex flex-wrap justify-center gap-2 text-xs">
+          <ModalChoiceButton ref={continueRef} choiceKey="1" tone="primary" onClick={onContinue}>
+            Continue and close {others} other tab{others === 1 ? '' : 's'}
+          </ModalChoiceButton>
+          <ModalChoiceButton choiceKey="Esc" onClick={onCancel}>Cancel</ModalChoiceButton>
+        </div>
+      </ModalSurface>
     </div>
   );
 }

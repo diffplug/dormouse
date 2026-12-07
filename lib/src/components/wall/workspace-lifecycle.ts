@@ -129,7 +129,7 @@ export async function closeWorkspaceWithSurfaces(
     // One question for every dirty Tool, before any Surface closes; a command
     // close refuses instead (`docs/specs/dor-tool.md` → Closing unsaved Tools).
     const editors = handle.dirtyToolIds();
-    if (editors.length && (mode === 'silent' || !await confirmToolEditorsClose(editors))) return UNSAVED_TOOL_REFUSAL;
+    if (editors.length && (mode === 'silent' || !await confirmToolEditorsClose(editors, true))) return UNSAVED_TOOL_REFUSAL;
     if (!isCurrent()) return 'Workspace close was superseded by a newer close or move';
     // Reopenable only whole: one member whose own close would ask leaves no
     // record, so the record is taken before any member closes.

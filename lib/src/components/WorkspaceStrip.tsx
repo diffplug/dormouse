@@ -18,7 +18,7 @@ import { WorkspaceTabMenu } from './WorkspaceTabMenu';
 import { useTodoPillContent } from './TodoPillBody';
 import { AlertRingInset, useAlertRingBurst } from './alert-ring';
 import { programPhaseLabel, ProgramStatusSlot } from './ProgramStatusSlot';
-import { AUTO_NAME_CLASS, chromeButton, DOOR_TAB_CLASS, DOOR_TAB_MIN_WIDTH_PX, HEADER_PALETTE_TRANSITION_CLASS, ModalFrame, modalActionButton, OVERLAY_MAX_HEIGHT, PRESS_SHRINK_CLASS, TAB_INACTIVE_FADE_STYLE, TERMINAL_TOP_RADIUS_CLASS, TODO_PILL_TRACKING_CLASS } from './design';
+import { AUTO_NAME_CLASS, chromeButton, DOOR_TAB_CLASS, DOOR_TAB_MIN_WIDTH_PX, HEADER_PALETTE_TRANSITION_CLASS, ModalChoiceButton, ModalFrame, OVERLAY_MAX_HEIGHT, PRESS_SHRINK_CLASS, TAB_INACTIVE_FADE_STYLE, TERMINAL_TOP_RADIUS_CLASS, TODO_PILL_TRACKING_CLASS } from './design';
 import { createWorkspaceStripDrag, type StripDragHost } from './workspace-strip-drag';
 import { acquireChromeKeyboardLease } from './wall/chrome-keyboard-lease';
 import { getWallHandle } from './wall/wall-handles';
@@ -89,6 +89,7 @@ export function WorkspaceStrip({
 
   const tabElementsRef = useRef(new Map<WorkspaceId, HTMLElement>());
   const stripRef = useRef<HTMLDivElement | null>(null);
+  const moveErrorClose = useRef<HTMLButtonElement>(null);
 
   // The editor, the confirmation, and the tab menu all sit outside every Wall,
   // so a capture-phase command-mode shortcut would still fire behind them.
@@ -283,11 +284,11 @@ export function WorkspaceStrip({
           it; a refusal waits behind both (`docs/specs/layout.md` → "Workspace
           lifecycle"). */}
       {moveError && !confirmation && !renamingId && (
-        <ModalFrame titleId="workspace-move-error" targetElement={confirmTarget}
+        <ModalFrame titleId="workspace-move-error" targetElement={confirmTarget} initialFocusRef={moveErrorClose}
           onEscape={() => setWorkspaceMoveError(null)} className={clsx("w-80 max-w-full overflow-auto text-sm", OVERLAY_MAX_HEIGHT.modal)}>
           <h2 id="workspace-move-error" className="mb-2 font-semibold">Move could not complete</h2>
           <p role="alert" className="mb-3 break-words">{moveError.reason}</p>
-          <button type="button" className={modalActionButton()} onClick={() => setWorkspaceMoveError(null)}>Close</button>
+          <ModalChoiceButton ref={moveErrorClose} choiceKey="Esc" onClick={() => setWorkspaceMoveError(null)}>Close</ModalChoiceButton>
         </ModalFrame>
       )}
       {confirmation && !renamingId && (

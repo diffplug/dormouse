@@ -12,17 +12,15 @@ import { browserUrlFromParams, resolveRenderMode } from './browser-surface';
 import { BrowserContextView, type BrowserContextSize } from './BrowserContextView';
 import { MoveWorkspaceAction } from './MoveWorkspaceAction';
 import type { TerminalContextViewProps } from './TerminalContextView';
-import { ModeContext, TerminalContextContext, WallActionsContext, type TerminalContextState } from './wall-context';
+import { TerminalContextContext, WallActionsContext, type TerminalContextState } from './wall-context';
 import { wallHandleOwning } from './wall-handles';
 
 /** A browser Surface's context, read from its screen controller (`docs/specs/dor-browser.md` → Browser Context). */
-export function BrowserContext({ id, keyboard = false, closing, origin, title, params, placement }: TerminalContextState & {
+export function BrowserContext({ id, closing, origin, title, params, placement }: TerminalContextState & {
   title?: string; params?: Record<string, unknown>; placement?: TerminalContextViewProps['placement'];
 }) {
   const context = useContext(TerminalContextContext);
   const actions = useContext(WallActionsContext);
-  // A keyboard opening keeps its keys while the Wall stays in command mode.
-  const wallMode = useContext(ModeContext);
   const screen = useAgentBrowserScreenController(id);
   const snapshot = useAgentBrowserScreenSnapshot(screen);
   const chrome = useAgentBrowserChromeSnapshot(screen);
@@ -55,7 +53,7 @@ export function BrowserContext({ id, keyboard = false, closing, origin, title, p
   } : undefined;
   const source = wallHandleOwning(id);
   const key = chrome?.key;
-  return <BrowserContextView surfaceId={id} title={chrome?.title || title || url} url={url} closing={closing} origin={origin} shortcuts={keyboard && wallMode === 'command'} placement={placement}
+  return <BrowserContextView surfaceId={id} title={chrome?.title || title || url} url={url} closing={closing} origin={origin} placement={placement}
     workspaceMove={source?.canMoveSurfaces ? <MoveWorkspaceAction id={id} sourceId={source.workspaceId} /> : undefined}
     todo={todo} served={port === null ? null : match ? { port, label: match.label, onFocus: () => actions.onFocusPane(match.paneId) } : { port }}
     current={current} offered={screen?.renderModes ?? []} iframeRefusal={current === 'iframe' ? null : iframeRefusal(url)} size={size}

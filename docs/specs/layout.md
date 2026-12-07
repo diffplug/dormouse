@@ -45,9 +45,9 @@ Source of truth: `TerminalPaneHeader` in `lib/src/components/wall/TerminalPaneHe
 
 **Must choose placement on opening and retain its side while usable. Never reposition in response to terminal output.** It goes beside the source where a usable candidate fits, else over the source's top half, or from `!`, its half opposite its visible terminal cursor; minimized panes do not count, and zoom uses single-pane placement. **Must always offer above and below**, covering that half of the source where no panel fits beside it, so every move can be undone. **Must remember a manual side choice per source for the mounted Wall's lifetime**, never on disk; an unavailable choice falls back automatically. **Never place properties below their source on their own**, a remembered choice included; a terminal below switched to properties keeps its side.
 
-**Must keep port and display actions on one line, overflowing into a dropdown that launches an action only on a choice from its open list.**
+**Must offer a port's or page's launch targets through one action that lists them all, at every width** (rationale).
 
-**Must focus context controls on opening; choosing the terminal, by `!` or the properties' switch, focuses it once shown.** **Must show a list a key opens inside the context, its first nine choices numbered**, never the native picker, which WebKit does not open from a key. **Must label and answer the properties' keys only for an opening from a command key, while in command mode** (`docs/specs/shortcuts.md` → Terminal context properties, Browser context properties). Explicit entry into the aux terminal's xterm gives it terminal keys, Escape there included. Escape from controls closes the innermost disclosure, then the context. Terminal clipboard routing uses the focused aux terminal rather than the selected source.
+**Must focus context controls on opening; choosing the terminal, by `!` or the properties' switch, focuses it once shown.** **Must show every choice list inside the context, never a native picker**: its nth row answers key n up to nine, disabled or not, and focus starts on the first enabled row (rationale). **Must label and answer the properties' keys for every opening, in either Wall mode** (`docs/specs/shortcuts.md` → Terminal context properties, Browser context properties). Explicit entry into the aux terminal's xterm gives it terminal keys, Escape there included. Escape from controls closes the innermost disclosure, then the context. Terminal clipboard routing uses the focused aux terminal rather than the selected source.
 
 **Must promote by adopting the aux terminal Session into a new split beside the source**, preserving identity and focusing it. Aux terminal lifetime and source closure: `docs/specs/terminal-context.md`.
 
@@ -241,6 +241,8 @@ flowchart TD
 
 Every open dialog holds its own reference-counted lease on the dialog gate; command-mode dispatch resumes only once the last lease is released.
 
+**Must let only the topmost modal (highest layer, then latest) take keys and focus.** A key-marked choice answers its key outside text fields, numbered by position from `1`, disabled included, default first. **Never number a dialog a program can raise, or one raised after the gesture.** **Never let Enter change meaning, or an auto-repeat press anything, in a dialog.** **Must swallow repeats and `keyup` of keys held past a dialog, frames and webviews excepted.** **Must draw a pane's dialog inside it**, answering only its own keys, leasing only while focused.
+
 **Must raise the stray-key prompt on a key no command-mode binding claims**: a printed character (Space included) or Backspace, with no modifier but Shift. A bound key inert on the selection (`t` on a Door) is not one, nor is a key the focused control uses (Space on a button, any key in a text field); a bare Wall's digit is. The prompt answers every key ahead of the dialog gate, so the rest of a word typed in the wrong mode reaches neither a verb nor the Session:
 
 - `Escape` dismisses it.
@@ -254,9 +256,9 @@ A mode or selection change, or a kill confirmation, takes it down.
 
 Chrome outside every Wall takes the chrome keyboard lease instead: the Workspace strip's rename editor, close confirmation, and tab menu live in the app bar, where `stopPropagation` cannot reach a capture-phase window listener. The Workspace branch is inert on a Wall with no Workspace id.
 
-**Must leave Escape and Tab to IME composition in modal/popover focus traps, and Enter/Escape in shared inline editors** (`isComposingKey` in `lib/src/lib/dom.ts`).
+**Must leave Escape, Tab, and choice keys to IME composition in modal/popover focus traps, and Enter/Escape in shared inline editors** (`isComposingKey` in `lib/src/lib/dom.ts`).
 
-Source of truth: `useWallKeyboard` in `lib/src/components/wall/use-wall-keyboard.ts`; `acquireChromeKeyboardLease` in `lib/src/components/wall/chrome-keyboard-lease.ts`; `handleStrayKey` in `lib/src/components/wall/keyboard/handle-stray-key.ts`.
+Source of truth: `useWallKeyboard` in `lib/src/components/wall/use-wall-keyboard.ts`; `acquireChromeKeyboardLease` in `lib/src/components/wall/chrome-keyboard-lease.ts`; `handleStrayKey` in `lib/src/components/wall/keyboard/handle-stray-key.ts`; `useModalFocusTrap` in `lib/src/components/design.tsx`.
 
 ### Split cwd inheritance
 

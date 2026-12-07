@@ -11,7 +11,7 @@ import { paneHeader, PREVIEW_LABEL_CLASS } from '../design';
 import { ProgramStatusSlot } from '../ProgramStatusSlot';
 import { blockedRecord, hasErrorRecord } from '../../lib/program-status';
 import { isPreviewSlotParams, isToolParams, toolFace } from './browser-surface';
-import { usePreviewKeep } from './preview-keep';
+import { usePaneHeaderPress } from './pane-header-press';
 import { SessionTodoPill } from './SessionTodoPill';
 import { useHeaderTier } from './use-header-tier';
 import { BreakToolButton, HEADER_CONTROL_SLOT_PX, PaneActionGroup, SplitButtons, TerminalContextButton } from './PaneActionButtons';
@@ -127,15 +127,14 @@ export function TerminalPaneHeader({ id, title, params, terminalContext = false 
   const tier = useHeaderTier(tabRef, terminalHeaderTier, { reservePx: (terminalContext ? HEADER_CONTROL_SLOT_PX : 0) + (breakable ? HEADER_CONTROL_SLOT_PX : 0) + (hasToolHistory(params) ? 2 * HEADER_CONTROL_SLOT_PX : 0) });
   const compactOrWider = tier === 'full' || tier === 'compact';
   const tiny = tier === 'tiny';
-  const keep = usePreviewKeep(id, preview);
+  const press = usePaneHeaderPress(id, preview);
 
   return (
     <div
       ref={tabRef}
       data-pane-header-for={id}
       className={paneHeader({ state: isActiveHeader ? 'active' : 'inactive' })}
-      onMouseDown={() => actions.onClickPanel(id)}
-      {...keep}
+      {...press}
       onContextMenu={(e) => {
         // The whole header is the terminal context's entry point; `[a]` opens
         // the same menu anchored here (`docs/specs/alert.md` -> Pane Header).

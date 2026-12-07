@@ -84,11 +84,10 @@ Every key not claimed above forwards to the embedded page while a screencast pan
 | `⌃Tab` / `⌃⇧Tab`; `⌘⇧]` / `⌘⇧[` (macOS); `Ctrl+PgDn` / `Ctrl+PgUp` (others) | Next / previous tab | Where VS Code claims a chord first, only the command-mode keys work. |
 | `⌘1`–`⌘8` / `⌘9` (macOS); `Ctrl+1`–`Ctrl+8` / `Ctrl+9` (others) | Nth tab / last tab | |
 | `⌘⇧T` (macOS) | Reopen | [reopen.md](reopen.md#reopen-verb) |
-| `c` / `Esc` (render-swap warning) | Continue / cancel | [dor-browser.md](dor-browser.md#display-modal-and-render-swaps) |
 
 ## Terminal context properties
 
-Live and labeled only when a command key opened the context, while in command mode; a focused list or field keeps its keys. Option/AltGr permits the symbol keys. A list a key opens shows in the context: `1`–`9` choose, `n` a new workspace, arrows move, `Esc` closes it.
+Live and labeled whenever the properties show; a field keeps its keys. Option/AltGr permits the symbol keys. A list, the Reset confirmation included, shows in the context: `1`–`9` choose by position, `n` a new workspace, `Enter` the focused row, arrows move, `Esc` closes it.
 
 | Key | Action |
 |-----|--------|
@@ -96,8 +95,7 @@ Live and labeled only when a command key opened the context, while in command mo
 | `w` | Move to workspace |
 | `r` | Reveal the directory |
 | `p` | Choose a port |
-| `1`–`9` | Port launch actions shown, in row order |
-| `+` | Show overflowed port actions |
+| `i` | List where the port can open |
 | `t` | Toggle TODO |
 | `!` | Show and focus the terminal |
 | `k` | Keep open (preview slot) |
@@ -115,8 +113,7 @@ Live as the terminal context's are.
 | `w` | Move to workspace |
 | `[` / `]` / `r` | Back / Forward / Reload |
 | `o` | Focus the origin terminal |
-| `1`–`9` | Display actions shown, in row order |
-| `+` | Show overflowed display actions |
+| `i` | List where the page can show |
 | `d` / `p` / `z` / `v` | Desktop / phone / Resize with pane / the other sizes |
 | `a` | Copy the command that drives the browser |
 | `t` | Toggle TODO |
@@ -128,6 +125,7 @@ Live as the terminal context's are.
 | Key | Action | Description |
 |-----|--------|-------------|
 | `Esc` | Close / cancel | Dismiss a dialog or popover; cancel a rename or kill confirmation; abort an in-progress sash or pane drag. |
+| `1`–`9` (numbered dialog) | Choose | Acts at once; `Enter` takes the focused default, `1`. Owned by [layout.md](layout.md#keyboard-shortcuts-command-mode). |
 | `Enter` | Confirm rename | Save the new name while renaming a pane; blur commits too. |
 | `Tab` / `Shift+Tab` | Focus cycle | Cycle popover/dialog controls. In terminal context, navigate controls into the aux terminal; once the aux terminal's xterm has focus, Tab belongs to its program. |
 | `Shift+F10` / `ContextMenu` | Workspace alert settings | On a focused baseboard alarm button (`docs/specs/alert.md` → Settings dialog). |

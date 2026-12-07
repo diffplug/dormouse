@@ -1419,7 +1419,7 @@ describe('Wall on the Lath engine', () => {
     }
   });
 
-  async function openPortContext(provider = 'agent-browser') {
+  async function openPortContext() {
     // The mocked TerminalPane registers no terminal, so a real aux terminal would
     // report its parent closed — an alert the context shows ahead of a port error.
     vi.spyOn(auxTerminals, 'openAux').mockResolvedValue({ id: 'surface:context-aux', parentId: 'surface:a' });
@@ -1431,9 +1431,13 @@ describe('Wall on the Lath engine', () => {
       }));
     });
     await flush();
-    await act(async () => document.querySelector<HTMLButtonElement>(`[data-terminal-context] button[aria-label="switch to ${provider}"]`)?.click());
   }
   const contextButton = (label: string) => document.querySelector<HTMLButtonElement>(`[data-terminal-context] button[aria-label="${label}"]`)!;
+  /** Chooses `label` from the port row's list. */
+  const launchPort = async (label: string) => {
+    await act(async () => contextButton('Open in…').click());
+    await act(async () => contextButton(label).click());
+  };
 
   it('launches a port browser with no directory, whatever the terminal reports', async () => {
     const { requests } = hostBrowsers({ launch: async () => ({ ok: true, session: 'port', stream: 1 }) });
@@ -1441,7 +1445,7 @@ describe('Wall on the Lath engine', () => {
     await flush();
     resetTerminalPaneState('surface:a', { cwd: { path: '/reported', pathKind: 'posix', isRemote: false, source: 'osc7', updatedAt: 0 } });
     await openPortContext();
-    await act(async () => contextButton('Open in agent-browser screencast').click());
+    await launchPort('Open in agent-browser screencast');
     await flush();
     expect(requests('launch')).toHaveLength(1);
     expect(requests('launch')[0].binding).not.toHaveProperty('cwd');
@@ -1455,14 +1459,14 @@ describe('Wall on the Lath engine', () => {
       await act(async () => { root.render(<Wall initialPaneIds={['surface:a']} initialMode="command" />); });
       await flush();
       await openPortContext();
-      await act(async () => contextButton('Open in native webview').click());
+      await launchPort('Open in native webview');
       await flush();
       expect(leafCount()).toBe(2);
       const [, id, url] = pane.of('open').at(-1)!;
       expect(url).toBe('http://127.0.0.1:5173/');
 
       await openPortContext();
-      await act(async () => contextButton('Open in native webview').click());
+      await launchPort('Open in native webview');
       await flush();
       expect(leafCount()).toBe(2);
       expect(pane.of('open')).toHaveLength(1);
@@ -1485,7 +1489,7 @@ describe('Wall on the Lath engine', () => {
       });
       await flush();
       await openPortContext();
-      await act(async () => contextButton('Open in agent-browser screencast').click());
+      await launchPort('Open in agent-browser screencast');
       await flush();
 
       expect(requests('launch')).toEqual([]);
@@ -1523,7 +1527,7 @@ describe('Wall on the Lath engine', () => {
       await flush();
       await openPortContext();
       browser.mockClear();
-      await act(async () => contextButton('Open in agent-browser popout').click());
+      await launchPort('Open in agent-browser popout');
       await flush();
 
       // One relaunch, at the port — not at the page it was on, with the port's
@@ -1554,7 +1558,7 @@ describe('Wall on the Lath engine', () => {
       });
       await flush();
       await openPortContext();
-      await act(async () => contextButton('Open in agent-browser popout').click());
+      await launchPort('Open in agent-browser popout');
       await flush();
 
       expect(requests('launch')).toEqual([{
@@ -1576,8 +1580,8 @@ describe('Wall on the Lath engine', () => {
         root.render(<Wall initialPaneIds={['surface:a']} initialMode="command" />);
       });
       await flush();
-      await openPortContext('playwright');
-      await act(async () => contextButton('Open in playwright screencast').click());
+      await openPortContext();
+      await launchPort('Open in playwright screencast');
       await flush();
 
       expect(browser).toHaveBeenCalledWith(expect.objectContaining({ provider: 'playwright', op: 'launch', url: 'http://127.0.0.1:5173/' }));
@@ -1597,10 +1601,11 @@ describe('Wall on the Lath engine', () => {
     const events = vi.fn();
     await act(async () => { root.render(<Wall initialPaneIds={['surface:a']} initialMode="command" onEvent={events} />); });
     await flush();
-    await openPortContext(provider);
-    const button = contextButton(`Open in ${provider} ${presentation}`);
+    await openPortContext();
+    const button = contextButton('Open in…');
     events.mockClear();
     await act(async () => { button.focus(); button.click(); });
+    await act(async () => contextButton(`Open in ${provider} ${presentation}`).click());
     await flush();
     expect(button.textContent).toContain('opening…');
     expect(button.getAttribute('aria-busy')).toBe('true');
@@ -1627,10 +1632,11 @@ describe('Wall on the Lath engine', () => {
     const events = vi.fn();
     await act(async () => { root.render(<Wall initialPaneIds={['surface:a']} initialMode="command" onEvent={events} />); });
     await flush();
-    await openPortContext(provider);
-    const button = contextButton(`Open in ${provider} screencast`);
+    await openPortContext();
+    const button = contextButton('Open in…');
     events.mockClear();
     await act(async () => { button.focus(); button.click(); });
+    await act(async () => contextButton(`Open in ${provider} screencast`).click());
     await flush();
     expect(leafCount()).toBe(1);
     await act(async () => launch.resolve({ ok: false, error: 'binary not found' }));
@@ -1640,7 +1646,7 @@ describe('Wall on the Lath engine', () => {
     expect(document.activeElement).toBe(button);
     expect(document.querySelector('[data-context-diagnostic]')?.textContent).toBe('binary not found');
     expect(button.hasAttribute('aria-busy')).toBe(false);
-    await act(async () => button.click());
+    await launchPort(`Open in ${provider} screencast`);
     await flush();
     expect(requests('launch')).toHaveLength(2);
   });
@@ -1652,7 +1658,7 @@ describe('Wall on the Lath engine', () => {
     await act(async () => { root.render(<Wall initialPaneIds={['surface:a']} initialMode="command" onEvent={events} />); });
     await flush();
     await openPortContext();
-    await act(async () => contextButton('Open in agent-browser screencast').click());
+    await launchPort('Open in agent-browser screencast');
     await flush();
     events.mockClear();
     await act(async () => {
@@ -1675,7 +1681,7 @@ describe('Wall on the Lath engine', () => {
     await act(async () => { root.render(<Wall initialPaneIds={['surface:a']} initialMode="command" />); });
     await flush();
     await openPortContext();
-    await act(async () => contextButton('Open in agent-browser screencast').click());
+    await launchPort('Open in agent-browser screencast');
     await flush();
     const diagnostic = document.querySelector<HTMLElement>('[data-context-diagnostic]')!;
     const write = vi.fn(async () => {});
@@ -1710,17 +1716,17 @@ describe('Wall on the Lath engine', () => {
     await act(async () => { root.render(<Wall initialPaneIds={['surface:a']} initialMode="command" />); });
     await flush();
     await openPortContext();
-    await act(async () => contextButton('Open in agent-browser screencast').click());
+    await launchPort('Open in agent-browser screencast');
     await flush();
     await act(async () => contextButton('Close terminal context').click());
     await openPortContext();
-    await act(async () => contextButton('Open in agent-browser screencast').click());
+    await launchPort('Open in agent-browser screencast');
     await flush();
     expect(requests('launch')).toHaveLength(2);
     await act(async () => old.resolve({ ok: true, session: 'old', stream: 4321 }));
     await flush();
     expect(leafCount()).toBe(1);
-    expect(contextButton('Open in agent-browser screencast').getAttribute('aria-busy')).toBe('true');
+    expect(contextButton('Open in…').getAttribute('aria-busy')).toBe('true');
     await act(async () => fresh.resolve({ ok: true, session: 'fresh', stream: 4321 }));
     await flush();
     expect(leafCount()).toBe(2);
@@ -1947,7 +1953,8 @@ describe('Wall on the Lath engine', () => {
     act(() => container.querySelector('[data-pane-header-for="surface:web"]')!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })));
     await flush();
     expect(context()!.dataset.contextKind).toBe('browser');
-    expect(context()!.textContent).not.toContain('[s]');
+    expect(context()!.textContent).toContain('[s]');
+    await act(async () => context()!.querySelector<HTMLButtonElement>('[aria-label="Switch where this page shows"]')!.click());
     await act(async () => context()!.querySelector<HTMLButtonElement>('[aria-label="Open in iframe embed"]')!.click());
     await flush();
     await flushFrame();
@@ -5036,17 +5043,19 @@ describe('Wall on the Lath engine', () => {
       });
       await flush();
 
-      const portRow = document.querySelector<HTMLButtonElement>(
-        '[data-terminal-context] button[aria-label="Open in agent-browser screencast"]',
-      );
-      expect(portRow).not.toBeNull();
-      const contextMenu = portRow!.closest('[data-terminal-context]')!;
+      const openIn = document.querySelector<HTMLButtonElement>('[data-terminal-context] button[aria-label="Open in…"]');
+      expect(openIn).not.toBeNull();
+      const contextMenu = openIn!.closest('[data-terminal-context]')!;
       expect(contextMenu.closest('[data-lath-leaf]')).toBeNull();
       expect(contextMenu.closest('.lath-host')).toBe(header.closest('.lath-host'));
       expect(contextMenu.closest('.lath-leaf-body')).toBeNull();
-      await act(async () => {
-        portRow!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-      });
+      const choose = async () => {
+        await act(async () => openIn!.click());
+        await act(async () => {
+          contextMenu.querySelector('button[aria-label="Open in agent-browser screencast"]')!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        });
+      };
+      await choose();
       await flush();
 
       expect(document.querySelector('[data-terminal-context]:not([aria-hidden="true"])')).not.toBeNull();
@@ -5054,7 +5063,7 @@ describe('Wall on the Lath engine', () => {
       await flush();
       expect(document.querySelector('[data-terminal-context]:not([aria-hidden="true"])')).not.toBeNull();
       launch = Promise.withResolvers<{ ok: true; session: string; stream: number }>();
-      await act(async () => portRow!.click());
+      await choose();
       await act(async () => launch.resolve({ ok: true, session: 'context-browser', stream: 4321 }));
       await flush();
 
@@ -6116,7 +6125,125 @@ it('moves a retained aux terminal without resizing or replacing its source, and 
 });
 
 
-it('labels the properties\' keys for `?` only, and takes `!` into the aux terminal, focus there meaning passthrough', async () => {
+it.each(['command', 'passthrough'] as const)('answers the properties\' keys after a right-click opening in %s mode, passing none to the terminal or the Wall', async mode => {
+  await act(async () => root.render(<Wall initialPaneIds={['surface:mouse']} initialMode={mode} />));
+  await flush();
+  const write = vi.spyOn(fake, 'writePty');
+  const todo = vi.spyOn(terminalRegistry, 'toggleSessionTodo');
+  const focus = vi.spyOn(terminalRegistry, 'focusSession');
+  // The right press enters the pane before its contextmenu opens the context; the terminal's deferred focus must not take the keyboard back.
+  const header = container.querySelector('[data-pane-header-for="surface:mouse"]')!;
+  act(() => { header.dispatchEvent(new MouseEvent('mousedown', { button: 2, bubbles: true, cancelable: true })); });
+  act(() => header.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })));
+  await flush();
+  await flushFrame();
+  const context = container.querySelector<HTMLElement>('[data-terminal-context]')!;
+  expect(context.contains(document.activeElement)).toBe(true);
+  expect(focus).not.toHaveBeenCalledWith('surface:mouse', true);
+  expect(context.textContent).toContain('[T]ODO');
+  // `t` is the Wall's TODO key too, so one toggle means only the context answered.
+  const key = new KeyboardEvent('keydown', { key: 't', code: 'KeyT', bubbles: true, cancelable: true });
+  await act(async () => { document.activeElement!.dispatchEvent(key); });
+  expect(key.defaultPrevented).toBe(true);
+  expect(todo).toHaveBeenCalledExactlyOnceWith('surface:mouse');
+  // Held, it answers once, and its release reaches nothing the key moved focus to.
+  const target = document.activeElement!;
+  const repeat = new KeyboardEvent('keydown', { key: 't', code: 'KeyT', repeat: true, bubbles: true, cancelable: true });
+  await act(async () => { target.dispatchEvent(repeat); });
+  expect(repeat.defaultPrevented).toBe(true);
+  expect(todo).toHaveBeenCalledOnce();
+  const released = vi.fn();
+  target.addEventListener('keyup', released);
+  await act(async () => { target.dispatchEvent(new KeyboardEvent('keyup', { key: 't', code: 'KeyT', bubbles: true })); });
+  expect(released).not.toHaveBeenCalled();
+  expect(write).not.toHaveBeenCalled();
+});
+
+it.each(['command', 'passthrough'] as const)('swallows a held Enter\'s repeats and release after it presses a control that closes the context, in %s mode', async mode => {
+  await act(async () => root.render(<Wall initialPaneIds={['surface:mouse']} initialMode={mode} />));
+  await flush();
+  const header = container.querySelector('[data-pane-header-for="surface:mouse"]')!;
+  act(() => { header.dispatchEvent(new MouseEvent('mousedown', { button: 2, bubbles: true, cancelable: true })); });
+  act(() => header.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })));
+  await flush();
+  await flushFrame();
+  const close = container.querySelector<HTMLButtonElement>('[aria-label="Close terminal context"]')!;
+  act(() => close.focus());
+  const press = new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true, cancelable: true });
+  await act(async () => { close.dispatchEvent(press); });
+  expect(press.defaultPrevented).toBe(false);
+  await act(async () => { close.click(); });
+  await flush();
+  await flushFrame();
+  expect(container.querySelector('[data-terminal-context]:not([inert])')).toBeNull();
+  // The terminal takes the focus back; whatever holds it now hears neither the repeats nor the release.
+  const target = document.activeElement!;
+  const reached = vi.fn();
+  target.addEventListener('keydown', reached);
+  target.addEventListener('keyup', reached);
+  const repeat = new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', repeat: true, bubbles: true, cancelable: true });
+  await act(async () => { target.dispatchEvent(repeat); });
+  expect(repeat.defaultPrevented).toBe(true);
+  await act(async () => { target.dispatchEvent(new KeyboardEvent('keyup', { key: 'Enter', code: 'Enter', bubbles: true })); });
+  expect(reached).not.toHaveBeenCalled();
+});
+
+describe('a context on a pane other than the selected one', () => {
+  async function selectB() {
+    await act(async () => root.render(<Wall initialPaneIds={['surface:a', 'surface:b']} initialMode="passthrough" />));
+    await flush();
+    act(() => { container.querySelector('[data-pane-header-for="surface:b"]')!.dispatchEvent(new MouseEvent('mousedown', { button: 0, bubbles: true, cancelable: true })); });
+    await flushFrame();
+    return vi.spyOn(terminalRegistry, 'focusSession');
+  }
+  async function escape() {
+    await act(async () => { document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true })); });
+    await flush();
+    await flushFrame();
+  }
+
+  it('selects the pane on a right press on its title, past the rename guard', async () => {
+    const focus = await selectB();
+    const title = container.querySelector('[data-pane-title-for="surface:a"]')!;
+    act(() => { title.dispatchEvent(new MouseEvent('mousedown', { button: 2, bubbles: true, cancelable: true })); });
+    act(() => { title.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })); });
+    await flush();
+    await flushFrame();
+    expect(container.querySelector('[data-terminal-context]')!.contains(document.activeElement)).toBe(true);
+    expect(focus).not.toHaveBeenCalled();
+    await escape();
+    expect(focus).toHaveBeenLastCalledWith('surface:a', true);
+  });
+
+  it('hands the keyboard back to the selected pane when it closes, never to the body', async () => {
+    // Full motion, so the closing context still holds the focus, inert, when the frame comes.
+    const reduced = globalThis.matchMedia;
+    globalThis.matchMedia = ((query: string) => ({ ...reduced(query), matches: false })) as typeof matchMedia;
+    const focus = await selectB();
+    // A contextmenu with no press before it leaves the selection where it was.
+    act(() => { container.querySelector('[data-pane-header-for="surface:a"]')!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })); });
+    await flush();
+    await flushFrame();
+    expect(container.querySelector('[data-terminal-context]')!.contains(document.activeElement)).toBe(true);
+    await escape();
+    expect(container.querySelector('[data-terminal-context][inert]')).not.toBeNull();
+    expect(focus).toHaveBeenLastCalledWith('surface:b', true);
+  });
+});
+
+it('focuses a pane entered while a context was already open, as one its port launch created', async () => {
+  await act(async () => root.render(<Wall initialPaneIds={['surface:a', 'surface:b']} initialMode="command" />));
+  await flush();
+  await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: '?', bubbles: true, cancelable: true })); });
+  await flush();
+  expect(container.querySelector('[data-terminal-context]')).not.toBeNull();
+  const focus = vi.spyOn(terminalRegistry, 'focusSession');
+  act(() => getWallHandle(DEFAULT_WORKSPACE_ID)!.focusSurface('surface:b', false));
+  await flushFrame();
+  expect(focus).toHaveBeenCalledWith('surface:b', true);
+});
+
+it('labels the properties\' keys for every opening, and takes `!` into the aux terminal, focus there meaning passthrough', async () => {
   const aux: auxTerminals.AuxTerminal = { id: 'surface:keys-aux', parentId: 'surface:keys' };
   vi.spyOn(auxTerminals, 'getAux').mockImplementation(id => id === 'surface:keys' ? aux : undefined);
   vi.spyOn(auxTerminals, 'openAux').mockResolvedValue(aux);
@@ -6139,11 +6266,11 @@ it('labels the properties\' keys for `?` only, and takes `!` into the aux termin
   expect(context()!.dataset.contextMode).toBe('properties');
   expect(context()!.textContent).toContain('[s]');
   await close();
-  // A right-click opening has no keys.
+  // A right-click opening has the same keys.
   act(() => container.querySelector('[data-pane-header-for="surface:keys"]')!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })));
   await flush();
   expect(context()!.dataset.contextMode).toBe('properties');
-  expect(context()!.textContent).not.toContain('[s]');
+  expect(context()!.textContent).toContain('[s]');
   await close();
 
   focus.mockClear();
