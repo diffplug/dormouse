@@ -700,8 +700,14 @@ export const CommandModeTest: Story = {
     tap(first);
     tap(second);
     tap(first);
-    await new Promise((resolve) => setTimeout(resolve, 600));
-    tap(second);
+    // A Selfie render freezes the clock, so the late tap moves it on itself.
+    const now = Date.now;
+    Date.now = () => now() + 600;
+    try {
+      tap(second);
+    } finally {
+      Date.now = now;
+    }
     await waitFor(() => expect(within(test).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['2Faster', '1Good']));
   },
 };
