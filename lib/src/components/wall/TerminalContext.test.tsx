@@ -543,6 +543,10 @@ it('offers improve only when given it, closing the context as it opens the modal
   await click(IMPROVE);
   expect(props.onImprove).toHaveBeenCalledOnce();
   expect(props.onClose).toHaveBeenCalledOnce();
+  // `m` answers it, as its label shows.
+  expect(button(IMPROVE).textContent).toBe('i[m]prove tool');
+  await act(async () => { container.querySelector('[data-terminal-context]')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'm', bubbles: true, cancelable: true })); });
+  expect(props.onImprove).toHaveBeenCalledTimes(2);
 });
 
 it('offers Keep open only for a preview slot, as a focusable button that keeps focus in the context', async () => {
