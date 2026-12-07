@@ -12,6 +12,7 @@ export function ThemeList({
   activeId,
   onSelect,
   onUninstall,
+  className,
 }: {
   /** Draw each row's digit, for a caller whose menu answers it (`onMenuKeyDown`). */
   numbered?: boolean;
@@ -19,6 +20,8 @@ export function ThemeList({
   activeId: string;
   onSelect: (id: string) => void;
   onUninstall: (theme: DormouseTheme) => void;
+  /** A height cap, past which the list scrolls. */
+  className?: string;
 }) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
@@ -48,7 +51,7 @@ export function ThemeList({
   }, [themes]);
 
   return (
-    <div className="relative flex max-h-80 min-h-0 flex-1 flex-col" style={{ backgroundColor }}>
+    <div className={`relative flex min-h-0 flex-1 flex-col ${className ?? ''}`} style={{ backgroundColor }}>
       <div ref={scrollRef} data-theme-list-scroll="" className="min-h-0 overflow-y-auto">
         {/* 8px gap and inset, so the list background reads between entries. */}
         <div ref={contentRef} className="flex flex-col gap-2 p-2">
@@ -58,7 +61,8 @@ export function ThemeList({
               <div
                 key={theme.id}
                 className="flex items-center overflow-hidden rounded"
-                style={preview.style}
+                // The active theme's row is ringed in its own foreground.
+                style={theme.id === activeId ? { ...preview.style, boxShadow: 'inset 0 0 0 2px currentColor' } : preview.style}
               >
                 <button
                   type="button"
