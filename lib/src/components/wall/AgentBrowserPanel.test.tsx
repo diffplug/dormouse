@@ -491,6 +491,42 @@ describe('AgentBrowserPanel render mode controller', () => {
   });
 });
 
+// Clicking the confirm in a pane another pane's terminal had selects this pane,
+// whose passthrough focus would otherwise land on its frame, deaf to the confirm.
+it('hands the focus its pane takes on selection to an open swap confirm', async () => {
+  const other = document.body.appendChild(document.createElement('textarea'));
+  other.className = 'xterm-helper-textarea';
+  const props = paneProps('ab-panel', { surfaceType: 'browser', session: 'browser-session', stream: 2222 });
+  const render = (selectedId: string) => root.render(
+    <WallActionsContext.Provider value={stubActions()}>
+      <ModeContext.Provider value="passthrough">
+        <SelectedIdContext.Provider value={selectedId}><AgentBrowserPanel {...props} /></SelectedIdContext.Provider>
+      </ModeContext.Provider>
+    </WallActionsContext.Provider>,
+  );
+  try {
+    await act(async () => render('other-pane'));
+    await act(async () => {
+      WebSocketMock.instances.at(-1)?.emitMessage(JSON.stringify({ type: 'tabs', tabs: [
+        { tabId: 't1', title: 'Dormouse', url: 'https://dormouse.sh/', active: true },
+        { tabId: 't2', title: 'GitHub', url: 'https://github.com/diffplug/dormouse', active: false },
+      ] }));
+    });
+    await act(async () => { getAgentBrowserScreenController('ab-panel')?.actions.setRenderMode?.('iframe'); });
+    act(() => other.focus());
+    await act(async () => render('ab-panel'));
+    expect(document.activeElement?.textContent).toBe('[1] Continue and close 1 other tab');
+    // Already inside, it stays where the user put it.
+    const cancel = [...document.querySelectorAll('button')].find(button => button.textContent === '[Esc] Cancel')!;
+    act(() => cancel.focus());
+    await act(async () => render('other-pane'));
+    await act(async () => render('ab-panel'));
+    expect(document.activeElement).toBe(cancel);
+  } finally {
+    other.remove();
+  }
+});
+
 describe('AgentBrowserPanel Playwright params', () => {
   // `dor playwright open --headed` relaunches the native browser outside Dormouse; the
   // Wall records the host-reported mode (and a fresh viewer port) in params,

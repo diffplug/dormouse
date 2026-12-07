@@ -871,7 +871,9 @@ if (typeof window !== 'undefined') {
   }, true);
   // Plain stopPropagation, as the Wall's own: other window listeners still see it.
   window.addEventListener('keyup', (release) => { if (heldModalKeys.delete(release.code)) release.stopPropagation(); }, true);
-  // A release lost to another app would swallow the key's next real one.
+  // A release lost to another app would swallow the key's next real one. A
+  // frame or native webview taking the focus blurs the window too, so it ends
+  // the hold and gets the repeats.
   window.addEventListener('blur', () => heldModalKeys.clear());
 }
 
