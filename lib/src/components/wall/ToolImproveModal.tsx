@@ -12,7 +12,7 @@ import { printableExact } from 'dor/commands/terminal-text';
 import { MODAL_OVERLAY_INSET, modalActionButton, ModalCloseButton, ModalFrame, modalReviewBlock, OVERLAY_MAX_HEIGHT, Shortcut, SUBTLE_ACTION_INTERACTION_CLASS } from '../design';
 import { messageOf } from '../../lib/errors';
 import { writeTextOrThrow } from '../../lib/clipboard-write';
-import { getPlatform } from '../../lib/platform';
+import { getPlatform, IS_MAC } from '../../lib/platform';
 import { formatFullPath } from '../../lib/terminal-state';
 import type { LathWallEngine } from './lath-wall-engine';
 import { useDialogKeyboardOwner } from './wall-context';
@@ -21,6 +21,8 @@ import { toolImproveFacts, toolImprovePrompt, toolImprovePromptLines, type ToolI
 
 const COPY_ICON = <CopyIcon size={12} />;
 const COPY_CHECK = <CheckIcon size={12} weight="bold" />;
+/** The modifier the dialog's actions take with their key, as `data-modal-key` names it and as shown. */
+const MOD = IS_MAC ? { name: 'Meta', label: '⌘' } : { name: 'Control', label: 'Ctrl+' };
 
 const APPROACHES: { id: ToolImproveApproach; title: string; detail: string }[] = [
   { id: 'modify', title: 'Modify in-place', detail: 'Change the Tool, then check it where it runs now.' },
@@ -99,9 +101,9 @@ function Copyable({ children, label, onCopy }: { children: ReactNode; label: str
 
 /** An action that confirms each success as the context's copy actions do, so a click
  *  whose effect lands out of sight (behind the dialog) still shows it worked. Primary
- *  only for the one Enter presses. */
-function ConfirmingButton({ ref, label, title, done, onAction, primary = false, children }: {
-  ref?: Ref<HTMLButtonElement>; label?: string; title?: string; done: string; onAction: () => boolean | Promise<boolean>; primary?: boolean; children: ReactNode;
+ *  only for the one Enter presses. Cmd/Ctrl with `chord` presses it too. */
+function ConfirmingButton({ ref, label, title, chord, done, onAction, primary = false, children }: {
+  ref?: Ref<HTMLButtonElement>; label?: string; title?: string; chord: string; done: string; onAction: () => boolean | Promise<boolean>; primary?: boolean; children: ReactNode;
 }) {
   const [confirmed, setConfirmed] = useState(0);
   useEffect(() => {
@@ -109,9 +111,9 @@ function ConfirmingButton({ ref, label, title, done, onAction, primary = false, 
     const timer = setTimeout(() => setConfirmed(0), 1400);
     return () => clearTimeout(timer);
   }, [confirmed]);
-  return <button ref={ref} type="button" aria-label={label} title={title} className={modalActionButton({ tone: primary ? 'primary' : 'secondary', class: 'shrink-0 whitespace-nowrap text-sm' })}
+  return <button ref={ref} type="button" aria-label={label} title={title} data-modal-key={`${MOD.name}+${chord}`} className={modalActionButton({ tone: primary ? 'primary' : 'secondary', class: 'shrink-0 whitespace-nowrap text-sm' })}
     onClick={() => { setConfirmed(0); void Promise.resolve(onAction()).then(success => { if (success) setConfirmed(value => value + 1); }); }}>
-    <ActionFace status={confirmed ? <><CheckIcon size={14} weight="bold" />{done}</> : null}>{children}</ActionFace>
+    <ActionFace status={confirmed ? <><CheckIcon size={14} weight="bold" />{done}</> : null}>{children}<Shortcut onFill={primary}>{`${MOD.label}${chord}`}</Shortcut></ActionFace>
   </button>;
 }
 
@@ -237,11 +239,11 @@ export function ToolImproveModal({ facts, home, onCopy, onOpenTerminal, onClose 
     {/* Short of room the buttons stack rather than shrink. */}
     <div className="flex min-w-0 shrink-0 flex-wrap items-center justify-end gap-2 pt-1">
       {error && <span role="alert" className="min-w-0 flex-1 break-words text-error">{error}</span>}
-      {origin && <ConfirmingButton label={`Open a terminal in ${directoryOf(origin.file)}`} title={printableExact(directoryOf(origin.file))} done="Opened"
+      {origin && <ConfirmingButton label={`Open a terminal in ${directoryOf(origin.file)}`} title={printableExact(directoryOf(origin.file))} chord="Enter" done="Opened"
         onAction={() => { onOpenTerminal(directoryOf(origin.file)); return true; }}>
         <TerminalIcon size={14} />Open terminal at source
       </ConfirmingButton>}
-      <ConfirmingButton ref={copyPrompt} primary done="Copied" onAction={copy(prompt)}><CopyIcon size={14} />Copy prompt<Shortcut onFill>Enter</Shortcut></ConfirmingButton>
+      <ConfirmingButton ref={copyPrompt} primary chord="C" done="Copied" onAction={copy(prompt)}><CopyIcon size={14} />Copy prompt</ConfirmingButton>
     </div>
   </ModalFrame>;
 }

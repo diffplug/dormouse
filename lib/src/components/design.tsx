@@ -906,14 +906,26 @@ export function blockRepeatActivation(event: KeyboardEvent): boolean {
   return true;
 }
 
-/** Presses the choice of `modal` that an unmodified, unrepeated key names,
- *  typed outside a text field, consuming the key; false when none does. A key
- *  held from before the dialog opened never presses one. */
+/** The `data-modal-key` an unrepeated keydown names: its character unmodified, or a
+ *  chord of one of Ctrl and Cmd with a key (`Control+Enter`, `Meta+C`). Cmd/Ctrl+C
+ *  names nothing while text is selected, so a selection keeps its own copy. */
+function modalKeyName(event: KeyboardEvent): string | undefined {
+  if (!event.ctrlKey && !event.metaKey) return event.key.length === 1 ? event.key : undefined;
+  if (event.shiftKey || (event.ctrlKey && event.metaKey)) return undefined;
+  const key = event.key.length === 1 ? event.key.toUpperCase() : event.key;
+  if (key === 'C' && document.getSelection()?.toString()) return undefined;
+  return `${event.ctrlKey ? 'Control' : 'Meta'}+${key}`;
+}
+
+/** Presses the choice of `modal` that an unrepeated key or chord names
+ *  (`modalKeyName`), typed outside a text field, consuming the key; false when
+ *  none does. A key held from before the dialog opened never presses one. */
 export function answerModalChoice(modal: HTMLElement, event: KeyboardEvent): boolean {
-  if (event.key.length !== 1 || event.repeat || event.ctrlKey || event.metaKey || event.altKey
-    || isComposingKey(event) || isEditableTarget(event.target)) return false;
+  if (event.repeat || event.altKey || isComposingKey(event) || isEditableTarget(event.target)) return false;
+  const name = modalKeyName(event);
+  if (name === undefined) return false;
   const choice = Array.from(modal.querySelectorAll<HTMLButtonElement>('button[data-modal-key]'))
-    .find(button => button.dataset.modalKey === event.key);
+    .find(button => button.dataset.modalKey === name);
   if (!choice || document.querySelector('dialog[open]')) return false;
   event.preventDefault();
   event.stopPropagation();
