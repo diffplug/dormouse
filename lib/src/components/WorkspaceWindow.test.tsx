@@ -1081,6 +1081,7 @@ describe('Surface moves between Workspaces', () => {
         } }));
         if (method === SURFACE_CONTROL_METHODS.ensure) {
           const created = getWallHandle('workspace:2')!.surfaceIds().find(id => id !== 'pane-x' && id !== 'surface:31')!;
+          fake.spawnPty(created);
           terminalRegistry.applyTerminalSemanticEvents(created, [{ type: 'promptStart' }]);
         }
       }); });

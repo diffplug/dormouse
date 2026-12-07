@@ -487,8 +487,8 @@ describe('terminal-registry alert behavior', () => {
     fakePlatform.setInputHandler(id, (data) => received.push(data));
 
     restoreTerminal(id, { shell: '/bin/zsh', command: 'pnpm storybook', requireIntegration: true });
-    expect(getTerminalPaneState(id).currentCommand?.rawCommandLine).toBe('pnpm storybook');
-    expect(received).toEqual([]);
+    // Nothing runs before the line is written.
+    expect([getTerminalPaneState(id).currentCommand, received]).toEqual([null, []]);
 
     applyTerminalSemanticEvents(id, [{ type: 'promptStart' }]);
     await vi.advanceTimersByTimeAsync(200);

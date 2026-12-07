@@ -22,6 +22,11 @@ import { installBrowserHost, mountWallHarness, registerStubScreen, reportRunning
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
+vi.mock('@xterm/xterm', () => import('../../lib/xterm-test-mock'));
+vi.mock('@xterm/addon-fit', () => import('../../lib/xterm-test-mock'));
+vi.mock('@xterm/addon-image', () => import('../../lib/xterm-test-mock'));
+vi.mock('@xterm/addon-serialize', () => import('../../lib/xterm-test-mock'));
+vi.mock('@xterm/addon-unicode-graphemes', () => import('../../lib/xterm-test-mock'));
 vi.mock('../TerminalPane', () => ({
   TerminalPane: ({ id }: { id: string }) => <div data-testid="terminal-pane" data-session-id={id} />,
 }));
@@ -53,7 +58,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-async function mountTool(params: Record<string, unknown> = PARAMS, title = 'viewer'): Promise<void> {
+async function mountTool(params: Record<string, unknown> = PARAMS, title = 'viewer', spawn = true): Promise<void> {
   await act(async () => root.render(<Wall
     initialMode="passthrough"
     restoredLathLayout={{
@@ -63,7 +68,7 @@ async function mountTool(params: Record<string, unknown> = PARAMS, title = 'view
     }}
   />));
   await harness.flush();
-  fake.spawnPty(ID);
+  if (spawn) fake.spawnPty(ID);
 }
 
 const events = async (list: Parameters<typeof terminalRegistry.applyTerminalSemanticEvents>[1]) => {
@@ -111,6 +116,34 @@ describe('Run end', () => {
     await run("view '/repo/3.05 PM a.md'");
     await finish();
     expect((await leaf()).component).toBe('terminal');
+  });
+
+  const CMD = 'C:\\Windows\\System32\\cmd.exe';
+  it.each([
+    ['approved', () => { terminalRegistry.setPendingShellOpts(ID, { shell: CMD, command: COMMAND, requireIntegration: true }); terminalRegistry.getOrCreateTerminal(ID); }],
+    ['restored', () => terminalRegistry.restoreTerminal(ID, { shell: CMD, command: COMMAND, requireIntegration: true })],
+    ['rehydrated', () => {
+      terminalRegistry.createReapedTerminal(ID, { shell: CMD });
+      terminalRegistry.rehydrateTerminal(ID, { shell: CMD, cwd: '/repo', command: COMMAND });
+    }],
+  ])('keeps a Tool %s into cmd through the prompt its line waits for, running it from the write', async (_, launch) => {
+    await mountTool(PARAMS, 'viewer', false);
+    const mint = fake.mintToolLaunch.bind(fake);
+    let release!: () => void;
+    vi.spyOn(fake, 'mintToolLaunch').mockImplementation((...args) => new Promise(resolve => { release = () => resolve(mint(...args)); }));
+    const typed: string[] = [];
+    fake.setInputHandler(ID, data => typed.push(data));
+    try {
+      act(launch);
+      act(() => fake.sendOutput(ID, 'Microsoft Windows\r\n\r\nC:\\repo>'));
+      await waitUntil(() => release !== undefined);
+      expect((await leaf()).component).toBe('tool');
+      await act(async () => release());
+      await waitUntil(() => typed.length > 0);
+      expect([(await leaf()).component, terminalRegistry.getTerminalPaneState(ID).currentCommand?.rawCommandLine]).toEqual(['tool', COMMAND]);
+    } finally {
+      terminalRegistry.disposeSession(ID);
+    }
   });
 
   it('ends nothing before the first designated run: a takeover still at the dor line', async () => {

@@ -607,11 +607,13 @@ function spawnEntryPty(id: string, entry: TerminalEntry, spawn: SpawnSeed): void
   seedProcessCwdAfterSpawn(id, entry);
 }
 
-/** Type `command` once the fresh shell reaches a prompt. Seeded at once, as
- *  running until that first prompt, so the launch waits for the shell's own
- *  prompt rather than typing into its startup, which swallows keystrokes. */
+/** Type `command` once the fresh shell reaches a prompt. A bare one is seeded
+ *  at once, as running until that first prompt finishes it, so it waits for
+ *  the shell's own prompt rather than typing into its startup, which swallows
+ *  keystrokes; a keyed one waits for its launch prompt, and runs only from its
+ *  write, so no prompt before it ends a Tool's run. */
 function launchCommand(id: string, command: string, keyed: boolean, timeoutMs: number): void {
-  seedLaunchedCommand(id, command);
+  if (!keyed) seedLaunchedCommand(id, command);
   void launchAtPrompt(id, command, { keyed, seed: true, timeoutMs });
 }
 
