@@ -118,7 +118,7 @@ function quoteMsvcrtArg(arg: string): string {
 }
 
 /** Every character PowerShell reads as a single quote: `'` and U+2018–U+201B.
- *  `standalone/sidecar/clipboard-ops.js` and `standalone/scripts/clean-dev-sidecar.mjs`
+ *  `standalone/sidecar/windows-system.js` and `standalone/scripts/clean-dev-sidecar.mjs`
  *  keep copies; neither can import this module. */
 const POWERSHELL_SINGLE_QUOTES = /['\u2018-\u201b]/g;
 

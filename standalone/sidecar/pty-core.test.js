@@ -3,10 +3,6 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
-// The `-Command` text that loads the PowerShell integration script, given the
-// path as it appears inside the single-quoted literal.
-const pwshLoad = (quoted) => `try { . ([scriptblock]::Create([IO.File]::ReadAllText('${quoted}'))) } catch {}`;
-
 const {
   create,
   detectAvailableShells,
@@ -36,6 +32,10 @@ const {
   pacedTextRuns,
   WSL_CLI_ENV,
 } = require('./pty-core');
+
+// The `-Command` text that loads the PowerShell integration script, given the
+// path as it appears inside the single-quoted literal.
+const pwshLoad = (quoted) => `try { . ([scriptblock]::Create([IO.File]::ReadAllText('${quoted}'))) } catch {}`;
 
 test('resolveSpawnConfig uses POSIX shell and home defaults', () => {
   const config = resolveSpawnConfig(undefined, {

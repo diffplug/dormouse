@@ -3,7 +3,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { execFile, spawn } = require('node:child_process');
 const { createPortScanner } = require('./port-scanner');
-const { windowsCommandShell, windowsPowerShellPath, windowsSystemPath } = require('./windows-system');
+const { powerShellLiteral, windowsCommandShell, windowsPowerShellPath, windowsSystemPath } = require('./windows-system');
 
 function safeResolve(resolver) {
   try {
@@ -55,23 +55,15 @@ function bashArgsAreInjectable(shellArgs) {
   return (shellArgs || []).every((arg) => BASH_INJECTABLE_ARGS.has(arg));
 }
 
-// The `-Command` text that loads our integration script into the session's
-// global scope. It dot-sources the file's *text* as a script block, never the
-// file: execution policy gates script files, and Windows PowerShell's default
-// on Windows client is `Restricted`, which refuses the file with a red error
-// above the user's first prompt. Their policy stays in force for everything
-// else. `try` opens no scope, so the dot-source still lands globally; a session
-// that refuses even this (Constrained Language Mode) silently keeps a plain
-// prompt and the keystroke fallback. `ReadAllText` decodes UTF-8, where
-// Windows PowerShell's `Get-Content` would read the ANSI code page.
-//
-// The path is a single-quoted literal so spaces (e.g. "Program Files")
-// survive; it sits under the user's profile directory, whose name may hold a
-// quote, so PowerShell's closing quotes (`'` and U+2018–U+201B) are doubled,
-// as `powerShellLiteral` in clipboard-ops.js does.
+// The `-Command` text that loads our integration script into the global scope.
+// It dot-sources the file's text, never the file: execution policy gates only
+// files, and Windows client defaults to `Restricted`. `try` opens no scope; a
+// session that refuses even this (Constrained Language Mode) keeps the
+// keystroke fallback. `ReadAllText` decodes UTF-8, where Windows PowerShell's
+// `Get-Content` would read the ANSI code page. The path sits under the user's
+// profile, whose name may hold a quote.
 function powerShellLoad(script) {
-  const literal = `'${script.replace(/['‘-‛]/g, (c) => c + c)}'`;
-  return `try { . ([scriptblock]::Create([IO.File]::ReadAllText(${literal}))) } catch {}`;
+  return `try { . ([scriptblock]::Create([IO.File]::ReadAllText(${powerShellLiteral(script)}))) } catch {}`;
 }
 
 // Build the PowerShell argument list that loads our integration script, or
@@ -89,13 +81,13 @@ function powerShellLoad(script) {
 // `resolveLoginArg` adds) stays first, the only position pwsh honors it in, and
 // the rest is judged as if it were absent.
 function powerShellIntegratedArgs(shellArgs, script) {
-  const dotSource = powerShellLoad(script);
+  const load = powerShellLoad(script);
   const args = [...(shellArgs || [])];
   const is = (arg, ...names) => names.includes(arg.toLowerCase());
   const login = args.length > 0 && is(args[0], '-l', '-login') ? [args.shift()] : [];
 
   // No args at all → a plain interactive REPL; add our own dot-source.
-  if (args.length === 0) return [...login, '-NoExit', '-Command', dotSource];
+  if (args.length === 0) return [...login, '-NoExit', '-Command', load];
 
   // Only augment interactive sessions; without -NoExit a command/file runs and
   // exits, so there's no prompt to wrap.
@@ -105,11 +97,11 @@ function powerShellIntegratedArgs(shellArgs, script) {
 
   const cmdIdx = args.findIndex((a) => is(a, '-command', '-c'));
   if (cmdIdx !== -1 && cmdIdx + 1 < args.length) {
-    args[cmdIdx + 1] = `${args[cmdIdx + 1]}; ${dotSource}`;
+    args[cmdIdx + 1] = `${args[cmdIdx + 1]}; ${load}`;
     return [...login, ...args];
   }
   // Interactive but no inline command (e.g. just `-NoExit`); add ours.
-  return [...login, ...args, '-Command', dotSource];
+  return [...login, ...args, '-Command', load];
 }
 
 function resolveLoginArg(shell, platform = process.platform) {
