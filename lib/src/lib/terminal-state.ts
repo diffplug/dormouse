@@ -555,48 +555,6 @@ export function terminalTitleFromNotification(
   return null;
 }
 
-/** Explanation uses the same winning-title functions as headerPrimary. */
-export function explainTerminalTitle(pane: TerminalPaneState): { source: string; value: string; note: string }[] {
-  const user = titleCandidateForSource(pane, 'user')?.title.trim();
-  const command = pane.currentCommand ?? pane.lastCommand;
-  const terminal = !user && command ? terminalTitleForCommand(pane, command) : null;
-  const winner = terminal && command ? (command.finishedAt !== undefined && command.finalTerminalTitle && meaningfulTerminalTitle(command.finalTerminalTitle.title) ? command.finalTerminalTitle : findInRunTerminalTitle(pane, command)) : null;
-  const candidates = titleCandidatesForDisplay(pane);
-  const rows = candidates.map(candidate => ({
-    source: titleSourceLabel(candidate.source), value: candidate.title,
-    note: candidate.source === 'user' && user ? 'Used' : winner && candidate.source === winner.source && candidate.updatedAt === winner.updatedAt ? 'Used by command title' : 'Not used',
-  }));
-  if (winner && !candidates.some(candidate => candidate.source === winner.source && candidate.updatedAt === winner.updatedAt)) {
-    rows.push({ source: `${titleSourceLabel(winner.source)} (command)`, value: winner.title, note: 'Used by command title' });
-  }
-  if (command) rows.push({ source: 'Command', value: command.displayCommand, note: !user && !terminal ? 'Used' : 'Fallback' });
-  rows.push({ source: 'Result', value: headerPrimary(pane).text, note: pane.currentCommand ? 'Running' : 'Idle' });
-  return rows;
-}
-
-export function titleCandidatesForDisplay(pane: TerminalPaneState): TerminalTitle[] {
-  return Object.values(pane.titleCandidates)
-    .filter((candidate): candidate is TerminalTitle => !!candidate)
-    .sort((a, b) => b.updatedAt - a.updatedAt || a.source.localeCompare(b.source));
-}
-
-export function titleSourceLabel(source: TerminalTitleSource): string {
-  switch (source) {
-    case 'osc0':
-      return 'OSC 0';
-    case 'osc2':
-      return 'OSC 2';
-    case 'osc9':
-      return 'OSC 9';
-    case 'osc99':
-      return 'OSC 99';
-    case 'osc777':
-      return 'OSC 777';
-    case 'user':
-      return 'user';
-  }
-}
-
 function cwdFromDecodedPath(rawPath: string, source: CwdSource, now: number): CwdState | null {
   const path = boundedCwdValue(rawPath);
   if (!path) return null;

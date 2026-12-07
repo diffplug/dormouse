@@ -66,3 +66,51 @@ export function dualTap(gesture: LeaderGesture, s: DualTapState, e: { code: stri
   }
   return e.code === gesture.second && pending !== null && now - pending.time < 500;
 }
+
+/**
+ * How a press ends a practice try: the gesture (`good`), its second key too
+ * late (`late`), a key other than the first to start (`notFirst`), a key other
+ * than the second after the first (`notSecond`), or the second key right after
+ * a `notSecond` (`between`).
+ */
+export type DualTapVerdict = 'good' | 'late' | 'notFirst' | 'notSecond' | 'between';
+
+/** A detector's state, plus whether the last press was a `notSecond`. */
+export interface DualTapPractice extends DualTapState {
+  broken: boolean;
+}
+
+export function newDualTapPractice(): DualTapPractice {
+  return { pending: null, broken: false };
+}
+
+/**
+ * Feed every keydown, as to `dualTap`, which decides the try; this says why it
+ * failed. Null while a try is still open (its first key, AltGr's left Control),
+ * for an auto-repeat, which still reaches `dualTap` as in the Wall, and for a
+ * left Control AltGr may have sent with no first key pending.
+ */
+export function judgeDualTap(gesture: LeaderGesture, s: DualTapPractice, e: { code: string; repeat: boolean }): DualTapVerdict | null {
+  const wasPending = s.pending !== null;
+  const good = dualTap(gesture, s, e);
+  if (e.repeat) return null;
+  if (!wasPending && passedOver(gesture, e)) return null;
+  const broken = s.broken;
+  s.broken = false;
+  if (good) return 'good';
+  if (s.pending !== null) return null;
+  // With the first key pending, only the clock fails the second.
+  if (wasPending && e.code === gesture.second) return 'late';
+  if (wasPending) {
+    s.broken = true;
+    return 'notSecond';
+  }
+  return e.code === gesture.second && broken ? 'between' : 'notFirst';
+}
+
+/** Whether `dualTap` passes over `e` while a first key is pending: AltGr's left Control. */
+function passedOver(gesture: LeaderGesture, e: { code: string }): boolean {
+  const probe: DualTapState = { pending: { time: 0, ctrl: false } };
+  dualTap(gesture, probe, e);
+  return probe.pending !== null;
+}

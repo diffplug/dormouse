@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from '@storybook/react';
 import { useEffect, useId, useState } from 'react';
-import { TabStrip } from '../components/wall/TabStrip';
+import { TabStrip, useTabSwapGate } from '../components/wall/TabStrip';
 import { registerAgentBrowserScreen } from '../components/wall/agent-browser-screen';
 import type { AgentBrowserTab } from '../lib/agent-browser-tab';
 
@@ -69,3 +69,21 @@ export const WithNewTab: Story = { args: { count: 4, active: 3 } };
 
 /** Narrow: titles truncate and the strip scrolls. */
 export const Narrow: Story = { args: { count: 4, width: 240 } };
+
+/** A swap to the iframe, which shows one page, asks before it closes the
+ *  other tabs, over the pane. */
+export const SwapConfirm: StoryObj<{ count: number }> = {
+  args: { count: 3 },
+  render: ({ count }) => <SwapConfirmFrame count={count} />,
+};
+
+function SwapConfirmFrame({ count }: { count: number }) {
+  const { gate, overlay } = useTabSwapGate(count);
+  useEffect(() => { gate('iframe', () => {}); }, [gate]);
+  return (
+    <div className="relative bg-terminal-bg" style={{ width: 480, height: 260 }}>
+      <TabStrip surfaceId="swap-story" tabs={PAGES.slice(0, count).map((tab, index) => ({ ...tab, active: index === 0 }))} />
+      {overlay}
+    </div>
+  );
+}

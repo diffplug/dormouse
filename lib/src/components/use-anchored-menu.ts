@@ -1,5 +1,8 @@
-import { useEffect, useState, type CSSProperties, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from 'react';
 import { MODAL_LAYERS, OVERLAY_MAX_HEIGHT_CSS, useMeasuredElementRect } from './design';
+import { useEscapeLayer } from './escape-layers';
+import { pickByDigit, stepFocus } from './focus-step';
+import { isComposingKey } from '../lib/dom';
 import { useOccludePaneWebviews } from '../lib/pane-webview-occlusion';
 import {
   clampOverlayPosition,
@@ -30,7 +33,12 @@ interface AnchoredMenuOptions {
    * descendants and so offsets them by it.
    */
   strategy?: 'fixed' | 'absolute';
+  /** Makes the panel a menu, closed by this (see `useAnchoredMenu`). */
+  onClose?: () => void;
 }
+
+/** A menu's rows, in order: what its arrows step through and its digits pick. */
+const MENU_ROW = '[role^="menuitem"]';
 
 /**
  * Position a dropdown menu off its trigger's measured rect.
@@ -50,15 +58,23 @@ interface AnchoredMenuOptions {
  *
  * `open` gates the measurement so closed pickers do not keep observers alive,
  * and `absolute` never measures the menu at all.
+ *
+ * With `onClose` the panel is a menu, whichever way it opened
+ * (`docs/specs/layout.md` → "Menus"): once placed, focus enters on its checked
+ * row, else its first; `onMenuKeyDown` on the panel steps rows with the arrows,
+ * Home, and End, picks the row whose `aria-keyshortcuts` names a bare digit
+ * (`menuRowKey`), and closes on Escape or Tab. A close that took focus with
+ * the menu hands it to the trigger.
  */
 export function useAnchoredMenu(
   open: boolean,
   widthPx: number,
-  { side = 'below', align = 'start', strategy = 'fixed' }: AnchoredMenuOptions = {},
+  { side = 'below', align = 'start', strategy = 'fixed', onClose }: AnchoredMenuOptions = {},
 ): {
   setTriggerEl: (element: HTMLElement | null) => void;
   setMenuEl: (element: HTMLElement | null) => void;
   menuStyle: CSSProperties;
+  onMenuKeyDown: (event: ReactKeyboardEvent<HTMLElement>) => void;
 } {
   const [triggerEl, setTriggerEl] = useState<HTMLElement | null>(null);
   const [menuEl, setMenuEl] = useState<HTMLElement | null>(null);
@@ -100,7 +116,10 @@ export function useAnchoredMenu(
     ? align
     : triggerRect && viewport && triggerRect.left + widthPx > insetOverlayBounds(viewport).right ? 'end' : 'start';
   const otherSide = side === 'above' ? 'below' : 'above';
-  const resolvedSide = space && space[otherSide] > space[side] ? otherSide : side;
+  // Flip only a menu that overflows its preferred side; an unmeasured one
+  // (`absolute`, or the hidden first pass) goes to the roomier side.
+  const overflows = !!space && (!menuRect || menuRect.height > space[side]);
+  const resolvedSide = overflows && space[otherSide] > space[side] ? otherSide : side;
   // If a malformed/off-screen trigger leaves no room on either side, fixed
   // placement can still clamp a usable panel over it; never collapse to 0px.
   const availableHeight = space
@@ -147,12 +166,42 @@ export function useAnchoredMenu(
     ...placement,
   };
 
-  return { setTriggerEl, setMenuEl, menuStyle };
+  // A hidden element cannot take focus, so focus enters once the menu is placed.
+  const isMenu = !!onClose;
+  const placed = placement.visibility !== 'hidden';
+  const focusedIn = useRef(false);
+  useLayoutEffect(() => {
+    if (!isMenu) return;
+    if (open) {
+      if (focusedIn.current || !placed || !menuEl) return;
+      focusedIn.current = true;
+      const rows = [...menuEl.querySelectorAll<HTMLElement>(MENU_ROW)];
+      (rows.find((row) => row.getAttribute('aria-checked') === 'true') ?? rows[0])?.focus();
+    } else if (focusedIn.current) {
+      focusedIn.current = false;
+      if (!document.activeElement || document.activeElement === document.body) triggerEl?.focus();
+    }
+  }, [isMenu, open, placed, menuEl, triggerEl]);
+
+  const onMenuKeyDown = (event: ReactKeyboardEvent<HTMLElement>) => {
+    if (!onClose || isComposingKey(event.nativeEvent)) return;
+    const rows = [...event.currentTarget.querySelectorAll<HTMLElement>(MENU_ROW)];
+    const { key } = event;
+    if (key === 'ArrowDown' || key === 'ArrowUp') stepFocus(rows, key === 'ArrowDown' ? 1 : -1);
+    else if (key === 'Home' || key === 'End') rows[key === 'Home' ? 0 : rows.length - 1]?.focus();
+    else if (key === 'Escape' || key === 'Tab') onClose();
+    else if (!pickByDigit(event, rows)) return;
+    event.preventDefault();
+    event.stopPropagation();
+  };
+
+  return { setTriggerEl, setMenuEl, menuStyle, onMenuKeyDown };
 }
 
 /**
  * Close on pointerdown outside the ref, on Escape, or on a scroll that actually
- * moves the dropdown's anchor.
+ * moves the dropdown's anchor. Inside a dialog, whose own Escape listener hears
+ * the key first, the dialog's Escape closes it (`useEscapeLayer`).
  *
  * The scroll rule is narrower than `wall/use-dismiss-overlay.ts`'s. That one
  * exempts scrolls originating *inside* the overlay; a capture-phase listener on
@@ -179,6 +228,7 @@ export function useCloseOnOutsideAndEscape(
   } = {},
 ) {
   useOccludePaneWebviews(open);
+  useEscapeLayer(open, onClose);
   useEffect(() => {
     if (!open) return;
 

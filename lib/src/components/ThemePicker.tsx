@@ -33,12 +33,6 @@ export type ThemePickerMenuSide = 'below' | 'above';
 
 export interface ThemePickerProps {
   variant: ThemePickerVariant;
-  /** Controlled dropdown state. Omit both for the uncontrolled default; the
-   *  Settings dialog controls them so its `onEscape` can close the menu before
-   *  the dialog itself (`ModalFrame`'s capture-phase Escape handler would
-   *  otherwise swallow the key before the picker ever sees it). */
-  open?: boolean;
-  onOpenChange?: (open: boolean) => void;
   /** Default `below`. A `compact` trigger pinned to the bottom of the viewport
    *  needs `above`, or its menu opens off-screen. */
   menuSide?: ThemePickerMenuSide;
@@ -71,8 +65,6 @@ const MENU_WIDTH_PX = 280;
 
 export function ThemePicker({
   variant,
-  open: controlledOpen,
-  onOpenChange,
   menuSide = 'below',
   onPick,
   offerStore = false,
@@ -86,19 +78,10 @@ export function ThemePicker({
   // are stable without a ref to latch them.
   const [themes, setThemes] = useState(getBundledThemes);
   const [activeId, setActiveId] = useState(() => themes[0]?.id ?? '');
-  const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
+  const [open, setOpen] = useState(false);
   const [storeOpen, setStoreOpen] = useState(false);
   const [debuggerOpen, setDebuggerOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
-
-  const open = controlledOpen ?? uncontrolledOpen;
-  const setOpen = useCallback(
-    (next: boolean) => {
-      setUncontrolledOpen(next);
-      onOpenChange?.(next);
-    },
-    [onOpenChange],
-  );
 
   const isRow = variant === 'row';
   // `themes` is seeded from the non-empty bundled array and only ever grows,
@@ -106,16 +89,19 @@ export function ThemePicker({
   const activeTheme = themes.find((theme) => theme.id === activeId) ?? themes[0]!;
   const preview = getThemePreview(activeTheme);
 
+  const closeDropdown = useCallback(() => setOpen(false), []);
+  useCloseOnOutsideAndEscape(open, rootRef, closeDropdown);
   // `compact` stays absolute to its trigger: a fixed descendant of the docs'
-  // sticky mobile bar is offset by that containing block in Chromium.
-  const { setTriggerEl, setMenuEl, menuStyle } = useAnchoredMenu(
+  // sticky mobile bar is offset by that containing block in Chromium. A pick
+  // that opens a dialog closes the menu first, so focus is back on the
+  // trigger when the dialog opens and returns there when it closes.
+  const { setTriggerEl, setMenuEl, menuStyle, onMenuKeyDown } = useAnchoredMenu(
     open,
     MENU_WIDTH_PX,
-    isRow ? undefined : { side: menuSide, align: 'end', strategy: 'absolute' },
+    isRow
+      ? { onClose: closeDropdown }
+      : { side: menuSide, align: 'end', strategy: 'absolute', onClose: closeDropdown },
   );
-
-  const closeDropdown = useCallback(() => setOpen(false), [setOpen]);
-  useCloseOnOutsideAndEscape(open, rootRef, closeDropdown);
 
   const refreshThemes = useCallback(() => {
     if (!persist) {
@@ -179,18 +165,21 @@ export function ThemePicker({
           aria-label="Select theme"
           className={`${POPUP_SURFACE_CLASS} flex flex-col overflow-hidden ${OVERLAY_MAX_HEIGHT.popover}`}
           style={menuStyle}
+          onKeyDown={onMenuKeyDown}
         >
           <ThemeList
             themes={themes}
             activeId={activeId}
             onSelect={selectTheme}
             onUninstall={deleteTheme}
+            numbered
           />
 
           <div className="shrink-0 border-t border-border p-1 empty:hidden">
             {offerDebugger ? (
               <button
                 type="button"
+                role="menuitem"
                 onClick={() => {
                   setOpen(false);
                   setDebuggerOpen(true);
@@ -203,6 +192,7 @@ export function ThemePicker({
             {offerStore ? (
               <button
                 type="button"
+                role="menuitem"
                 onClick={() => {
                   setOpen(false);
                   setStoreOpen(true);

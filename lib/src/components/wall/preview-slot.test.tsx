@@ -177,7 +177,8 @@ async function mountSlot(options: { caller?: string; slot?: ShellOptions; title?
 
 type ToolResult = { status: string; surfaceId: string; command: string; minimized: boolean };
 
-const dialogButton = (label: string) => [...document.body.querySelectorAll('button')].find(button => button.textContent === label)!;
+/** A dialog button by its label, without its `[Esc]` / `[1]` key hint. */
+const dialogButton = (label: string) => [...document.body.querySelectorAll('button')].find(button => button.textContent?.replace(/\[[^\]]*\]/g, '').trim() === label)!;
 
 /** Dispatch one control request from `caller`; its `respond` mock. */
 function dispatch(method: string, params: Record<string, unknown>, caller = 'surface:a', origin: { terminalLink?: true } = {}) {
@@ -1132,7 +1133,9 @@ describe('an OSC 367 open', () => {
 });
 
 describe('a terminal link', () => {
-  const openFileButton = () => dialogButton('Open file');
+  // The first open choice: the link's first viewer, or the script question's Open file.
+  const openFileButton = () => [...document.body.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')]
+    .find(button => button.textContent?.replace(/\[[^\]]*\]/g, '').trim().startsWith('Open'))!;
 
   it('confirms a labelled link through the real Wall and pins its existing preview', async () => {
     await mountSlot();
@@ -1167,7 +1170,7 @@ describe('a terminal link', () => {
     const uri = 'file:///repo/notes.txt';
     await act(async () => activateTerminalLink('surface:a', { detail: 1 }, uri, fallback === 'labelled' ? '[Notes]' : 'notes.txt'));
     await waitUntil(() => getExternalLinkConfirmationSnapshot()?.uri === uri);
-    await waitUntil(() => !dialogButton('Open file').disabled);
+    await waitUntil(() => !openFileButton().disabled);
     await act(async () => openFileButton().click());
     await waitUntil(() => getExternalLinkConfirmationSnapshot()?.uri === '/elsewhere/private page.html');
     expect(document.body.textContent).toContain('runs its own scripts');

@@ -44,6 +44,7 @@ Standalone and the desktop playground — a bare Wall (VS Code) leaves these key
 | `k` or `x` | Close Workspace | Close the highlighted tab through its `×` action, including its confirmation (pinned: `docs/specs/layout.md` → Workspace tabs). |
 | `Enter` (Workspace tab) | Activate / focus | An inactive tab activates in command mode; an active tab enters its terminal in passthrough. |
 | `Enter` (`+`) | New Workspace | Creates and focuses its terminal in passthrough after mount. |
+| `?` (Workspace tab) | Tab menu | Opens the highlighted tab's menu (`docs/specs/layout.md` → Workspace tabs). |
 
 ## Navigation (command mode)
 
@@ -83,20 +84,20 @@ Every key not claimed above forwards to the embedded page while a screencast pan
 | `⌃Tab` / `⌃⇧Tab`; `⌘⇧]` / `⌘⇧[` (macOS); `Ctrl+PgDn` / `Ctrl+PgUp` (others) | Next / previous tab | Where VS Code claims a chord first, only the command-mode keys work. |
 | `⌘1`–`⌘8` / `⌘9` (macOS); `Ctrl+1`–`Ctrl+8` / `Ctrl+9` (others) | Nth tab / last tab | |
 | `⌘⇧T` (macOS) | Reopen | [reopen.md](reopen.md#reopen-verb) |
-| `c` / `Esc` (render-swap warning) | Continue / cancel | [dor-browser.md](dor-browser.md#display-modal-and-render-swaps) |
 
 ## Terminal context properties
 
-Live and labeled only when a command key opened the context, while in command mode; a focused list or field keeps its keys. Option/AltGr permits the symbol keys. A list a key opens shows in the context: `1`–`9` choose, `n` a new workspace, arrows move, `Esc` closes it.
+Live whenever the properties show; a field keeps its keys. Option/AltGr permits the symbol keys. A list, the Reset confirmation included, shows in the context: `1`–`9` choose by position, `n` a new workspace, `Enter` the focused row, arrows move, `Esc` closes it.
 
 | Key | Action |
 |-----|--------|
 | `s` / `c` | Copy the Surface id / the directory |
+| `m` | Improve the Tool |
 | `w` | Move to workspace |
 | `r` | Reveal the directory |
 | `p` | Choose a port |
-| `1`–`9` | Port launch actions shown, in row order |
-| `+` | Show overflowed port actions |
+| `i` | List where the port, or a serving Tool's page, can show |
+| `b` | Break the Tool apart |
 | `t` | Toggle TODO |
 | `!` | Show and focus the terminal |
 | `k` | Keep open (preview slot) |
@@ -114,8 +115,7 @@ Live as the terminal context's are.
 | `w` | Move to workspace |
 | `[` / `]` / `r` | Back / Forward / Reload |
 | `o` | Focus the origin terminal |
-| `1`–`9` | Display actions shown, in row order |
-| `+` | Show overflowed display actions |
+| `i` | List where the page can show |
 | `d` / `p` / `z` / `v` | Desktop / phone / Resize with pane / the other sizes |
 | `a` | Copy the command that drives the browser |
 | `t` | Toggle TODO |
@@ -127,11 +127,13 @@ Live as the terminal context's are.
 | Key | Action | Description |
 |-----|--------|-------------|
 | `Esc` | Close / cancel | Dismiss a dialog or popover; cancel a rename or kill confirmation; abort an in-progress sash or pane drag. |
+| `1`–`9` (numbered dialog) | Choose | Acts at once; `Enter` takes the focused default, `1`. Owned by [layout.md](layout.md#keyboard-shortcuts-command-mode). |
 | `Enter` | Confirm rename | Save the new name while renaming a pane; blur commits too. |
 | `Tab` / `Shift+Tab` | Focus cycle | Cycle popover/dialog controls. In terminal context, navigate controls into the aux terminal; once the aux terminal's xterm has focus, Tab belongs to its program. |
 | `Shift+F10` / `ContextMenu` | Workspace alert settings | On a focused baseboard alarm button (`docs/specs/alert.md` → Settings dialog). |
 | `Shift+F10` / `ContextMenu` | Workspace tab menu | On a focused Workspace tab. |
-| `↑` / `↓`, `Home` / `End` | Move in a menu | Tab menu rows; `Enter` chooses. |
+| `1`–`9` (menu open) | Choose a row | The numbered row, at once, however the menu opened ([layout.md](layout.md#menus)). |
+| `↑` / `↓`, `Home` / `End` | Move in a menu | `Enter` chooses; `Esc` or `Tab` closes. |
 | Prompted letter (unmodified, Shift optional) | Confirm kill | Type the letter shown; prompt routing: [layout.md](layout.md#kill-confirmation). |
 | `Enter` / `Esc` (stray-key prompt) | Type / stay | Raised by a key no command-mode binding claims ([layout.md](layout.md#keyboard-shortcuts-command-mode)). |
 | `Space` (command) | Activate control | On a focused button or switch; never a stray. |
