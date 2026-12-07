@@ -73,7 +73,7 @@ export function TabStrip({ surfaceId, tabs }: { surfaceId: string; tabs: readonl
             type="button"
             aria-label="Close tab"
             className={clsx(
-              'shrink-0 rounded px-0.5 text-muted transition-opacity hover:text-foreground',
+              'shrink-0 rounded px-0.5 text-muted transition-[opacity,color] hover:text-foreground',
               tab.active ? 'opacity-100' : 'opacity-0 group-hover:opacity-100',
             )}
             onClick={(e) => {

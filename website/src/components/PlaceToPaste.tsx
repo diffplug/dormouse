@@ -20,7 +20,13 @@ const RESIZE_HANDLES: { dir: ResizeDir; cls: string; cursor: string }[] = [
   { dir: "se", cls: "bottom-0 right-0 w-2.5 h-2.5", cursor: "cursor-nwse-resize" },
 ];
 
-export function PlaceToPaste({ onClose }: PlaceToPasteProps) {
+export function PlaceToPaste({ onClose: close }: PlaceToPasteProps) {
+  // Opened by a key in the tutorial's terminal; closing hands focus back there.
+  const [opener] = useState(() => document.activeElement as HTMLElement | null);
+  const onClose = () => {
+    opener?.focus();
+    close();
+  };
   const [pos, setPos] = useState({ x: INITIAL.x, y: INITIAL.y });
   const [size, setSize] = useState({ w: INITIAL.w, h: INITIAL.h });
   const dragRef = useRef<{ mx: number; my: number; px: number; py: number } | null>(null);
@@ -38,7 +44,7 @@ export function PlaceToPaste({ onClose }: PlaceToPasteProps) {
   >(null);
 
   const onHeaderPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (e.button !== 0) return;
+    if (e.button !== 0 || !e.isPrimary) return;
     if (e.target !== e.currentTarget) return;
     e.currentTarget.setPointerCapture(e.pointerId);
     dragRef.current = { mx: e.clientX, my: e.clientY, px: pos.x, py: pos.y };
@@ -46,11 +52,12 @@ export function PlaceToPaste({ onClose }: PlaceToPasteProps) {
 
   const onHeaderPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     const d = dragRef.current;
-    if (!d) return;
+    if (!d || !e.isPrimary) return;
     setPos({ x: d.px + e.clientX - d.mx, y: d.py + e.clientY - d.my });
   };
 
   const onHeaderPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!e.isPrimary) return;
     if (e.currentTarget.hasPointerCapture(e.pointerId)) {
       e.currentTarget.releasePointerCapture(e.pointerId);
     }
@@ -58,7 +65,7 @@ export function PlaceToPaste({ onClose }: PlaceToPasteProps) {
   };
 
   const onResizeDown = (dir: ResizeDir) => (e: React.PointerEvent<HTMLDivElement>) => {
-    if (e.button !== 0) return;
+    if (e.button !== 0 || !e.isPrimary) return;
     e.stopPropagation();
     e.currentTarget.setPointerCapture(e.pointerId);
     resizeRef.current = {
@@ -74,7 +81,7 @@ export function PlaceToPaste({ onClose }: PlaceToPasteProps) {
 
   const onResizeMove = (e: React.PointerEvent<HTMLDivElement>) => {
     const r = resizeRef.current;
-    if (!r) return;
+    if (!r || !e.isPrimary) return;
     const dx = e.clientX - r.mx;
     const dy = e.clientY - r.my;
     let x = r.px;
@@ -104,6 +111,7 @@ export function PlaceToPaste({ onClose }: PlaceToPasteProps) {
   };
 
   const onResizeUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!e.isPrimary) return;
     if (e.currentTarget.hasPointerCapture(e.pointerId)) {
       e.currentTarget.releasePointerCapture(e.pointerId);
     }
@@ -125,7 +133,7 @@ export function PlaceToPaste({ onClose }: PlaceToPasteProps) {
       }}
     >
       <div
-        className="flex flex-none cursor-move items-center justify-between border-b border-[var(--color-border)] bg-[var(--color-header-active-bg)] px-2 py-1 text-[var(--color-header-active-fg)] select-none"
+        className="flex flex-none cursor-move items-center justify-between border-b border-[var(--color-border)] bg-[var(--color-header-active-bg)] px-2 py-1 text-[var(--color-header-active-fg)] touch-none select-none"
         onPointerDown={onHeaderPointerDown}
         onPointerMove={onHeaderPointerMove}
         onPointerUp={onHeaderPointerUp}
@@ -149,7 +157,7 @@ export function PlaceToPaste({ onClose }: PlaceToPasteProps) {
       {RESIZE_HANDLES.map((h) => (
         <div
           key={h.dir}
-          className={`absolute ${h.cls} ${h.cursor}`}
+          className={`absolute touch-none ${h.cls} ${h.cursor}`}
           onPointerDown={onResizeDown(h.dir)}
           onPointerMove={onResizeMove}
           onPointerUp={onResizeUp}
