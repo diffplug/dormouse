@@ -416,6 +416,12 @@ function applyShellIntegration(shell, env, shellArgs, integrationDir, runtime = 
     }
   }
 
+  // fish brings its own OSC 133 integration; ours only unsets a Tool's key at
+  // each prompt, as the other integrations do, after the user's config.
+  if (stem === 'fish' && bashArgsAreInjectable(shellArgs)) {
+    return { env, shellArgs: [...shellArgs, '--init-command', 'function __dormouse_tool_key --on-event fish_prompt; set -eg DOR_TOOL_KEY; end'] };
+  }
+
   if (stem === 'pwsh' || stem === 'powershell') {
     const script = platformPath.join(integrationDir, 'pwsh', 'shellIntegration.ps1');
     if (fileExists(script, fsModule)) {

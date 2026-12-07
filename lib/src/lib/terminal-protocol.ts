@@ -889,9 +889,10 @@ function matchesPrefix(text: string, from: number, command: string): boolean {
 function parseOscTitle(content: string, source: TerminalTitle['source']): TerminalProtocolEvent[] {
   const prefix = source === 'osc0' ? '0;' : '2;';
   if (!content.startsWith(prefix)) return [];
-  // A title a shell hook sets from the submitted line shows a Tool's bare command.
+  // A title a shell hook sets from the submitted line shows a Tool's bare
+  // command; one shortened past its launch id (fish's) shows nothing.
   const titleText = sanitizeText(withoutToolLaunch(content.slice(prefix.length)), TITLE_LIMIT);
-  if (!titleText) return [];
+  if (!titleText || titleText.includes('DOR_TOOL_KEY')) return [];
   // updatedAt is set authoritatively in stream order by semanticEventOf.
   return [{
     kind: 'semantic',
