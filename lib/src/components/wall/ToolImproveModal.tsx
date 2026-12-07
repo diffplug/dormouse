@@ -100,10 +100,11 @@ function Copyable({ children, label, onCopy }: { children: ReactNode; label: str
 }
 
 /** An action that confirms each success as the context's copy actions do, so a click
- *  whose effect lands out of sight (behind the dialog) still shows it worked. Primary
- *  only for the one Enter presses. Cmd/Ctrl with `chord` presses it too. */
-function ConfirmingButton({ ref, label, title, chord, done, onAction, primary = false, children }: {
-  ref?: Ref<HTMLButtonElement>; label?: string; title?: string; chord: string; done: string; onAction: () => boolean | Promise<boolean>; primary?: boolean; children: ReactNode;
+ *  whose effect lands out of sight (behind the dialog) still shows it worked. The
+ *  dialog's actions are peers, all filled, so the ring marks the one Enter presses even
+ *  after the dialog's own focus; Cmd/Ctrl with `chord` presses one. */
+function ConfirmingButton({ ref, label, title, chord, done, onAction, children }: {
+  ref?: Ref<HTMLButtonElement>; label?: string; title?: string; chord: string; done: string; onAction: () => boolean | Promise<boolean>; children: ReactNode;
 }) {
   const [confirmed, setConfirmed] = useState(0);
   useEffect(() => {
@@ -111,9 +112,9 @@ function ConfirmingButton({ ref, label, title, chord, done, onAction, primary = 
     const timer = setTimeout(() => setConfirmed(0), 1400);
     return () => clearTimeout(timer);
   }, [confirmed]);
-  return <button ref={ref} type="button" aria-label={label} title={title} data-modal-key={`${MOD.name}+${chord}`} className={modalActionButton({ tone: primary ? 'primary' : 'secondary', class: 'shrink-0 whitespace-nowrap text-sm' })}
+  return <button ref={ref} type="button" aria-label={label} title={title} data-modal-key={`${MOD.name}+${chord}`} className={modalActionButton({ tone: 'primary', class: 'shrink-0 whitespace-nowrap text-sm focus:outline focus:outline-1 focus:outline-focus-ring' })}
     onClick={() => { setConfirmed(0); void Promise.resolve(onAction()).then(success => { if (success) setConfirmed(value => value + 1); }); }}>
-    <ActionFace status={confirmed ? <><CheckIcon size={14} weight="bold" />{done}</> : null}>{children}<Shortcut onFill={primary}>{`${MOD.label}${chord}`}</Shortcut></ActionFace>
+    <ActionFace status={confirmed ? <><CheckIcon size={14} weight="bold" />{done}</> : null}>{children}<Shortcut onFill>{`${MOD.label}${chord}`}</Shortcut></ActionFace>
   </button>;
 }
 
@@ -243,7 +244,7 @@ export function ToolImproveModal({ facts, home, onCopy, onOpenTerminal, onClose 
         onAction={() => { onOpenTerminal(directoryOf(origin.file)); return true; }}>
         <TerminalIcon size={14} />Open terminal at source
       </ConfirmingButton>}
-      <ConfirmingButton ref={copyPrompt} primary chord="C" done="Copied" onAction={copy(prompt)}><CopyIcon size={14} />Copy prompt</ConfirmingButton>
+      <ConfirmingButton ref={copyPrompt} chord="C" done="Copied" onAction={copy(prompt)}><CopyIcon size={14} />Copy prompt</ConfirmingButton>
     </div>
   </ModalFrame>;
 }
