@@ -89,6 +89,23 @@ it('leaves Escape and Tab to the topmost of two stacked modals', () => {
   expect(under.querySelector('button')).not.toBe(document.activeElement);
 });
 
+// A modal under this one may listen after it and be the top by then: between
+// two listeners of a real key the browser runs a microtask checkpoint, where
+// React can unmount the modal the key just closed.
+it.each(['Escape', '1'])('keeps the %s key it answers from every later window listener', (key) => {
+  const later = vi.fn();
+  act(() => root.render(<ModalFrame titleId="title" onEscape={() => {}}>
+    <h2 id="title">Title</h2><ModalChoiceButton choiceKey="1">One</ModalChoiceButton>
+  </ModalFrame>));
+  window.addEventListener('keydown', later, true);
+  try {
+    act(() => document.body.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })));
+    expect(later).not.toHaveBeenCalled();
+  } finally {
+    window.removeEventListener('keydown', later, true);
+  }
+});
+
 it('presses the choice a bare key names, but not a disabled one, nor from a text field or with a modifier', () => {
   const chose = vi.fn();
   act(() => root.render(<ModalFrame titleId="title">

@@ -207,8 +207,9 @@ Enter command mode: the gesture's first key, then its second, under 500 ms apart
 - **Must hand every detector — the Wall, the iframe shim, the Standalone host — the whole `LeaderGesture`**, never its keys apart.
 - **Must consume every bare press of a gesture key outside the terminal context in this detector**, so no later handler mistakes it for a command key.
 - **Must cancel a pending gesture when any other key intervenes**, except one Left Control when the second key is Right Alt and the first is not that Control (rationale).
+- **Must keep every key but Escape from every Wall while Settings' gesture test is open**: its window listener, added as its module loads, runs first.
 
-Source of truth: `useWallKeyboard` in `lib/src/components/wall/use-wall-keyboard.ts`, `dualTap` in `lib/src/lib/dual-tap.ts`, `setCommandModeGestureSetting` in `lib/src/lib/command-mode-gesture.ts`.
+Source of truth: `useWallKeyboard` in `lib/src/components/wall/use-wall-keyboard.ts`, `dualTap` in `lib/src/lib/dual-tap.ts`, `CommandModeGestureSettings` in `lib/src/components/CommandModeGestureSettings.tsx`, `setCommandModeGestureSetting` in `lib/src/lib/command-mode-gesture.ts`.
 
 ## Keyboard shortcuts (command mode)
 

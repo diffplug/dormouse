@@ -6,6 +6,8 @@ import { installLocalStorageStub } from '../lib/test-local-storage';
 import { CommandModeGestureSettings } from './CommandModeGestureSettings';
 import { stubResizeObserver } from './wall/wall-test-utils';
 import { _resetCommandModeGestureForTesting, getCommandModeGestureSetting, getLeaderGesture } from '../lib/command-mode-gesture';
+import { useWallKeyboard } from './wall/use-wall-keyboard';
+import type { WallKeyboardCtx } from './wall/keyboard/types';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -62,4 +64,50 @@ it('offers neither key the one the other already holds, which keeps its number',
   };
   expect(await disabled('First key')).toEqual(['4']);
   expect(await disabled('Second key')).toEqual(['3']);
+});
+
+// The real order of window listeners: the test's, added as its module loads,
+// then the Wall's, added as it mounts.
+it('judges the gesture in force while the Wall behind it never sees a key', async () => {
+  const enterCommandMode = vi.fn();
+  function Wall() {
+    useWallKeyboard({
+      activeRef: { current: true }, modeRef: { current: 'passthrough' }, clearInterrupt: () => {}, enterCommandMode,
+    } as unknown as WallKeyboardCtx);
+    return null;
+  }
+  const wall = createRoot(document.createElement('div'));
+  await act(async () => wall.render(<Wall />));
+  const reached: string[] = [];
+  const terminal = (e: KeyboardEvent) => reached.push(e.code);
+  window.addEventListener('keydown', terminal);
+  const tap = (code: string, name = code.replace(/Left|Right/, '')) => key({ key: name, code });
+  const tries = () => [...document.querySelectorAll('[role="dialog"] li')].map((item) => item.textContent);
+  try {
+    const test = [...container.querySelectorAll('button')].find((button) => button.textContent === 'Test')!;
+    await act(async () => test.click());
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain('Tap Left Alt, then Right Alt / AltGr.');
+    await tap('AltLeft');
+    await tap('AltRight');
+    await tap('AltLeft');
+    await tap('AltRight');
+    await tap('ControlLeft', 'Control');
+    expect(tries()).toEqual(['3That was Left Ctrl. Start with Left Alt.', '2Good', '1Good']);
+    expect(enterCommandMode).not.toHaveBeenCalled();
+    expect(reached).toEqual([]);
+    // Enter would press the focused close button.
+    let pressed = true;
+    await act(async () => { pressed = document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true, cancelable: true })); });
+    expect(pressed).toBe(false);
+    await key({ key: 'Escape', code: 'Escape' });
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(document.activeElement).toBe(test);
+    // Closed, the gesture is the Wall's again.
+    await tap('AltLeft');
+    await tap('AltRight');
+    expect(enterCommandMode).toHaveBeenCalledOnce();
+  } finally {
+    window.removeEventListener('keydown', terminal);
+    act(() => wall.unmount());
+  }
 });

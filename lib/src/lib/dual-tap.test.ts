@@ -1,7 +1,7 @@
 import { runInNewContext } from 'node:vm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LeaderGesture } from './dual-tap';
-import { dualTap, newDualTapState } from './dual-tap';
+import { dualTap, judgeDualTap, newDualTapPractice, newDualTapState } from './dual-tap';
 
 /** [KeyboardEvent.code, ms since the previous key]. */
 type Press = [string, number];
@@ -57,5 +57,39 @@ describe.each([
     ['left Control as the first key', CTRL_ALT, [['ControlLeft', 0], ['AltRight', 100]], 1],
   ])('%s → %i leader', (_, gesture, presses, want) => {
     expect(leaders(gesture, presses)).toBe(want);
+  });
+});
+
+describe('judgeDualTap', () => {
+  let now = 0;
+  beforeEach(() => {
+    now = 1000;
+    vi.spyOn(Date, 'now').mockImplementation(() => now);
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  /** [KeyboardEvent.code, ms since the previous key, auto-repeat]. */
+  function verdicts(gesture: LeaderGesture, presses: Array<[string, number, boolean?]>): Array<string | null> {
+    const practice = newDualTapPractice();
+    return presses.map(([code, ms, repeat = false]) => {
+      now += ms;
+      return judgeDualTap(gesture, practice, { code, repeat });
+    });
+  }
+
+  it.each<[string, LeaderGesture, Array<[string, number, boolean?]>, Array<string | null>]>([
+    ['the gesture, twice', ALT, [['AltLeft', 0], ['AltRight', 100], ['AltLeft', 100], ['AltRight', 100]], [null, 'good', null, 'good']],
+    ['the second key at 500ms', ALT, [['AltLeft', 0], ['AltRight', 500]], [null, 'late']],
+    ['AltGr after 500ms, timed from the left Alt', ALT, [['AltLeft', 0], ['ControlLeft', 450], ['AltRight', 50]], [null, null, 'late']],
+    ['a wrong key to start', ALT, [['ControlLeft', 0], ['AltRight', 100]], ['notFirst', 'notFirst']],
+    ['a wrong second key', ALT, [['AltLeft', 0], ['ShiftLeft', 100]], [null, 'notSecond']],
+    ['a key between the two', ALT, [['AltLeft', 0], ['KeyB', 50], ['AltRight', 50]], [null, 'notSecond', 'between']],
+    ['the second key after another wrong key', ALT, [['AltLeft', 0], ['KeyB', 50], ['KeyC', 50], ['AltRight', 50]], [null, 'notSecond', 'notFirst', 'notFirst']],
+    ['a fresh start after a wrong second key', ALT, [['AltLeft', 0], ['KeyB', 50], ['AltLeft', 50], ['AltRight', 50]], [null, 'notSecond', null, 'good']],
+    ['auto-repeat', ALT, [['KeyB', 0], ['KeyB', 30, true], ['AltLeft', 50], ['AltLeft', 450, true], ['AltRight', 100]], ['notFirst', null, null, null, 'good']],
+  ])('%s', (_, gesture, presses, want) => {
+    expect(verdicts(gesture, presses)).toEqual(want);
   });
 });

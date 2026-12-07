@@ -9,7 +9,7 @@ import { enrolledStatus, SELF_HOST_UNENROLLED_STATUS, UNENROLLED_STATUS } from '
 import type { BuildStamp } from '../lib/build-info';
 import type { BurrowConsoleStatus } from '../host/remote/service-protocol';
 import { networkPolicyResult, nothingPolicy } from '../remote/network-policy';
-import { _resetCommandModeGestureForTesting, setCommandModeGestureSetting } from '../lib/command-mode-gesture';
+import { _resetCommandModeGestureForTesting, getLeaderGesture, setCommandModeGestureSetting } from '../lib/command-mode-gesture';
 
 /** The dialog renders into `document.body`, outside `canvasElement`
  *  (docs/specs/layout.md → "Selection overlay"), so play queries scope to the
@@ -674,11 +674,34 @@ export const CommandModeCustom: Story = {
   },
   play: async ({ canvasElement }) => {
     const body = dialog(canvasElement);
-    await expect(body.getByRole('button', { name: /^Use the default/ })).toBeVisible();
+    const useDefault = body.getByRole('button', { name: /^Use the default/ });
+    await expect(useDefault).toBeVisible();
+    // On the heading's line.
+    await expect(body.getByRole('heading', { name: 'Command mode' }).parentElement).toContainElement(useDefault);
     const first = body.getByRole('button', { name: /^First key:/ });
     await expect(first).toHaveAccessibleName('First key: Left Ctrl');
     await userEvent.click(first);
     // The other key's row stays, numbered and disabled.
     await expect(await body.findByRole('menuitemradio', { name: /^Right Ctrl/ })).toHaveAttribute('aria-disabled', 'true');
+  },
+};
+
+/** The gesture test after one good try and one with the second key too late. */
+export const CommandModeTest: Story = {
+  parameters: {
+    primedAlertSettings: {},
+  },
+  play: async ({ canvasElement }) => {
+    const body = dialog(canvasElement);
+    await userEvent.click(body.getByRole('button', { name: 'Test' }));
+    const test = await body.findByRole('dialog', { name: 'Test command mode' });
+    const { first, second } = getLeaderGesture();
+    const tap = (code: string) => fireEvent.keyDown(document.activeElement!, { key: code.replace(/Left|Right/, ''), code });
+    tap(first);
+    tap(second);
+    tap(first);
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    tap(second);
+    await waitFor(() => expect(within(test).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['2Faster', '1Good']));
   },
 };

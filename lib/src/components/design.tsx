@@ -983,7 +983,10 @@ export function answerModalChoice(modal: HTMLElement, event: KeyboardEvent): boo
     .find(button => button.dataset.modalKey === name);
   if (!choice || document.querySelector('dialog[open]')) return false;
   event.preventDefault();
-  event.stopPropagation();
+  // Immediate: a modal under this one may listen after it, and may be the top
+  // by then, the browser's microtask checkpoint between listeners having let
+  // React unmount this one.
+  event.stopImmediatePropagation();
   choice.click();
   return true;
 }
@@ -1037,7 +1040,8 @@ function useModalFocusTrap<TModal extends HTMLElement, TInitial extends HTMLElem
       if (event.key === 'Escape') {
         if (onEscape) {
           event.preventDefault();
-          event.stopPropagation();
+          // Immediate, as for a choice above.
+          event.stopImmediatePropagation();
           onEscape();
         }
         return;
