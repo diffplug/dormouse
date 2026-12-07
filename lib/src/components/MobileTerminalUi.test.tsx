@@ -546,7 +546,7 @@ describe('MobileTerminalUi Sessions screen', () => {
     const onSessionSelect = vi.fn();
     const onViewChange = vi.fn();
     const { container } = renderUi({ defaultView: 'sessions', sessions: SESSIONS, onSessionSelect, onViewChange });
-    const row = [...container.querySelectorAll('button')].find((b) => b.textContent === '[2]tests')!;
+    const row = [...container.querySelectorAll('button')].find((b) => b.textContent === 'tests')!;
     act(() => row.click());
     expect(onSessionSelect).toHaveBeenCalledExactlyOnceWith('b');
     expect(onViewChange).toHaveBeenCalledExactlyOnceWith('terminal');
@@ -561,26 +561,12 @@ describe('MobileTerminalUi Sessions screen', () => {
     expect(container.querySelector('section[aria-label="Sessions"]')).toBeNull();
   });
 
-  it('goes back a screen on Esc, and picks a row by its number in the order shown', () => {
-    const onSessionSelect = vi.fn();
-    const web = { id: 'workspace:1', label: 'web' };
-    const sessions: MobileTerminalSessionItem[] = [
-      { id: 'a', title: 'server', group: web, episode: null },
-      { id: 'b', title: 'tests', episode: null },
-      { id: 'c', title: 'vite', group: web, episode: null },
-    ];
-    const { container, button } = renderUi({ defaultView: 'sessions', sessions, onSessionSelect, settings: <p data-testid="settings" /> });
+  it('goes back a screen on Esc', () => {
+    const { container, button } = renderUi({ defaultView: 'sessions', sessions: SESSIONS, settings: <p data-testid="settings" /> });
     const screen = () => container.querySelector('section[aria-label="Sessions"], section[aria-label="Settings"]')?.getAttribute('aria-label');
     act(() => button('Settings')!.click());
-    keydown(document.body, { key: '1' });
-    expect(onSessionSelect).not.toHaveBeenCalled();
-    keydown(document.body, { key: 'Escape' });
+    expect(keydown(document.body, { key: 'Escape' }).defaultPrevented).toBe(true);
     expect(screen()).toBe('Sessions');
-    keydown(document.body, { key: '4' });
-    expect(onSessionSelect).not.toHaveBeenCalled();
-    expect(keydown(document.body, { key: '2' }).defaultPrevented).toBe(true);
-    expect(onSessionSelect).toHaveBeenCalledExactlyOnceWith('c');
-    expect(screen()).toBeUndefined();
   });
 
   it('closes on Esc', () => {
@@ -591,16 +577,12 @@ describe('MobileTerminalUi Sessions screen', () => {
     expect(onSessionSelect).not.toHaveBeenCalled();
   });
 
-  it('leaves its keys to a field, and to the page while inert', () => {
-    const onSessionSelect = vi.fn();
-    const { container } = renderUi({ defaultView: 'sessions', sessions: SESSIONS, onSessionSelect });
+  it('leaves Esc to a field, and to the page while inert', () => {
+    const { container } = renderUi({ defaultView: 'sessions', sessions: SESSIONS });
     const field = document.body.appendChild(document.createElement('input'));
-    keydown(field, { key: '1' });
     keydown(field, { key: 'Escape' });
     container.setAttribute('inert', '');
-    keydown(document.body, { key: '1' });
     keydown(document.body, { key: 'Escape' });
-    expect(onSessionSelect).not.toHaveBeenCalled();
     expect(container.querySelector('section[aria-label="Sessions"]')).not.toBeNull();
   });
 
@@ -853,7 +835,7 @@ describe('MobileTerminalUi session list', () => {
       { id: 'c', title: 'vite', group: web, episode: null },
     ]);
     // Numbered in the order shown, across groups.
-    expect(sections(container)).toEqual([['web', '[1]server', '[2]vite'], ['api', '[3]tests']]);
+    expect(sections(container)).toEqual([['web', 'server', 'vite'], ['api', 'tests']]);
   });
 
   it('lists rows with no group beside labelled ones without a label of their own', () => {
@@ -863,7 +845,7 @@ describe('MobileTerminalUi session list', () => {
       { id: 'b', title: 'loose', episode: null },
     ]);
     expect([...container.querySelectorAll('h3')].map((h) => h.textContent)).toEqual(['api']);
-    expect([...container.querySelectorAll('button')].map((row) => row.textContent)).toContain('[2]loose');
+    expect([...container.querySelectorAll('button')].map((row) => row.textContent)).toContain('loose');
   });
 
   it('shows no group label when every row shares one', () => {
@@ -873,7 +855,7 @@ describe('MobileTerminalUi session list', () => {
       { id: 'b', title: 'tests', group: only, episode: null },
     ]);
     expect(container.querySelector('h3')).toBeNull();
-    expect([...container.querySelectorAll('button')].map((row) => row.textContent)).toContain('[2]tests');
+    expect([...container.querySelectorAll('button')].map((row) => row.textContent)).toContain('tests');
   });
 });
 

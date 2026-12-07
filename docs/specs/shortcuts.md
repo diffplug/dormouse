@@ -145,7 +145,6 @@ Live as the terminal context's are.
 | Key | Action | Description |
 |-----|--------|-------------|
 | `Esc` (Sessions, Settings) | Back | One screen. |
-| `1`–`9` (Sessions) | Show Session | The rows in the order shown. |
 | `⌘↵` / `Ctrl+↵` (Type) | Send | |
 | `1` / `2` (Save changes?) | Save / Discard | |
 

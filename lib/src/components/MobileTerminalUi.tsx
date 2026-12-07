@@ -345,21 +345,19 @@ function SessionsScreen({
   const title = showSettings ? 'Settings' : 'Sessions';
   const back = showSettings ? () => setShowSettings(false) : onClose;
   const sectionRef = useRef<HTMLElement>(null);
-  // A hardware keyboard: Esc goes back a screen, and a digit picks that row;
-  // not from a field, and not while the composition is inert.
+  // A hardware keyboard's Esc goes back a screen; not from a field, and not
+  // while the composition is inert.
   useEffect(() => {
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
       if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || isComposingKey(event)) return;
       if (isEditableTarget(event.target) || sectionRef.current?.closest('[inert]')) return;
-      const row = !showSettings && /^[1-9]$/.test(event.key) ? sessionRows(sessions)[Number(event.key) - 1] : undefined;
-      if (event.key === 'Escape') back();
-      else if (row) onSelect(row.id);
-      else return;
+      if (event.key !== 'Escape') return;
+      back();
       event.preventDefault();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [back, onSelect, sessions, showSettings]);
+  }, [back]);
   return (
     <section
       ref={sectionRef}
@@ -519,12 +517,10 @@ function SessionsPane({
     );
   }
 
-  // Numbered in the order shown, across groups, as `sessionRows` gives it.
-  let number = 0;
   const rows = (items: MobileTerminalSessionItem[]) => (
     <div className="grid gap-1">
       {items.map((session) => (
-        <SessionRow key={session.id} session={session} number={++number} onSelect={onSelect} />
+        <SessionRow key={session.id} session={session} onSelect={onSelect} />
       ))}
     </div>
   );
@@ -551,11 +547,6 @@ function SessionsPane({
   );
 }
 
-/** The rows in the order the Sessions screen shows them. */
-function sessionRows(sessions: MobileTerminalSessionItem[]): MobileTerminalSessionItem[] {
-  return groupSessions(sessions).flatMap((group) => group.items);
-}
-
 /** Rows by group, each group where its first row falls. Rows with no group
  *  share one unlabelled group, so a list that names none is a single group. */
 function groupSessions(
@@ -576,9 +567,8 @@ function groupSessions(
 
 /** A row is its own component so it can hold the burst hook; the mobile list has
  *  no speech sink, so the unlabelled row is the only one it ever wears. */
-function SessionRow({ session, number, onSelect }: {
+function SessionRow({ session, onSelect }: {
   session: MobileTerminalSessionItem;
-  number: number;
   onSelect?: (id: string) => void;
 }) {
   const active = session.active === true;
@@ -601,8 +591,6 @@ function SessionRow({ session, number, onSelect }: {
           : 'bg-app-bg text-app-fg',
       )}
     >
-      {/* The digit that picks it, which touch never shows. */}
-      {number <= 9 ? <span aria-hidden="true" className="shrink-0 opacity-70 pointer-coarse:hidden">[{number}]</span> : null}
       {session.kind === 'browser' || session.kind === 'tool'
         ? <BrowserDisplayIcon mode={session.browserDisplay ?? 'iframe'} size={15} />
         : <TerminalWindowIcon size={15} weight={active ? 'bold' : 'regular'} className="shrink-0" />}
