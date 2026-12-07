@@ -86,12 +86,11 @@ Every key not claimed above forwards to the embedded page while a screencast pan
 
 ## Terminal context properties
 
-Live and labeled whenever the properties show; a field keeps its keys. Option/AltGr permits the symbol keys. A list, the Reset confirmation included, shows in the context: `1`–`9` choose by position, `n` a new workspace, `Enter` the focused row, arrows move, `Esc` closes it.
+Live whenever the properties show; a field keeps its keys. Option/AltGr permits the symbol keys. A list, the Reset confirmation included, shows in the context: `1`–`9` choose by position, `n` a new workspace, `Enter` the focused row, arrows move, `Esc` closes it.
 
 | Key | Action |
 |-----|--------|
 | `s` / `c` | Copy the Surface id / the directory |
-| `d` | Explain the title |
 | `m` | Improve the Tool |
 | `w` | Move to workspace |
 | `r` | Reveal the directory |

@@ -1,4 +1,4 @@
-import { useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useContext, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { registry } from '../../lib/terminal-store';
 import { messageOf } from '../../lib/errors';
 import { wallHandleOwning } from './wall-handles';
@@ -10,7 +10,7 @@ import { getAux, auxRevision, openAux, resetAux, setAuxVisible, subscribeAuxTerm
 import { isDelayedKillEnabled } from '../../lib/labs-settings';
 import { DEFAULT_WORKSPACE_ID } from '../../lib/session-types';
 import { getPlatform, IS_MAC, IS_WINDOWS } from '../../lib/platform';
-import { createTerminalPaneState, cwdDisplay, DEFAULT_COMMAND_TITLE, deriveSurfaceLabel, explainTerminalTitle, type CwdState } from '../../lib/terminal-state';
+import { createTerminalPaneState, cwdDisplay, DEFAULT_COMMAND_TITLE, deriveSurfaceLabel, type CwdState } from '../../lib/terminal-state';
 import { focusSession, getTerminalInstance, getActivitySnapshot, getTerminalPaneStateSnapshot, subscribeToActivity, subscribeToTerminalPaneState, toggleSessionTodo } from '../../lib/terminal-registry';
 import { writeTextOrThrow } from '../../lib/clipboard-write';
 import { listenerUrlsByPort } from './port-url';
@@ -51,7 +51,6 @@ export function TerminalContext({ id, mode: contextMode, focusRequest, title, cl
   const screen = useAgentBrowserScreenController(id);
   const showing = useAgentBrowserScreenSnapshot(tool ? screen : null)?.renderMode;
   const setRenderMode = screen?.actions.setRenderMode;
-  const titleSources = useMemo(() => explainTerminalTitle(state), [state]);
   const display = (location: CwdState) => cwdDisplay(location, { style: 'full', homePath: home });
   const auxMode = contextMode === 'aux';
   // Each focus request focuses the terminal once it shows; the aux terminal may still be starting.
@@ -97,7 +96,7 @@ export function TerminalContext({ id, mode: contextMode, focusRequest, title, cl
   const warning = openWarning ?? (auxError || (aux && (!cwd || !auxCwd) ? 'Directory comparison unavailable: a terminal has not reported its directory.' : undefined));
   return <TerminalContextView placement={placement} mode={contextMode} onModeChange={context.setMode} terminalRole={tool ? 'tool' : 'aux'} closing={closing} origin={origin} surfaceId={id}
     navigation={tool ? <ToolNavigationButtons id={id} params={params} /> : undefined}
-    workspaceMove={source?.canMoveSurfaces ? <MoveWorkspaceAction id={id} sourceId={source.workspaceId} /> : undefined} titleSources={titleSources} cwd={cwd ? display(cwd) : 'Directory unknown'} auxCwd={auxCwd && display(auxCwd)} mismatch={mismatch}
+    workspaceMove={source?.canMoveSurfaces ? <MoveWorkspaceAction id={id} sourceId={source.workspaceId} /> : undefined} cwd={cwd ? display(cwd) : 'Directory unknown'} auxCwd={auxCwd && display(auxCwd)} mismatch={mismatch}
     scan={scan} todo={activity?.todo === true} notification={activity?.notification} records={activity?.records}
     commandTitle={(state.currentCommand ?? state.lastCommand)?.displayCommand ?? DEFAULT_COMMAND_TITLE}
     runningCommand={tool && state.currentCommand ? state.currentCommand.rawCommandLine ?? '' : undefined} exited={!!aux && registry.get(aux.id)?.exited} warning={warning}

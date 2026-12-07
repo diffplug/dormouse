@@ -1,9 +1,9 @@
 import { createContext, useContext } from 'react';
 import { Shortcut } from '../design';
 
-/** The properties' control keys, live and labeled whenever the properties show (`docs/specs/layout.md` → Header context menu). */
+/** The properties' control keys, live whenever the properties show and labeled but for placement and close (`docs/specs/layout.md` → Header context menu). */
 export const CONTEXT_KEYS = {
-  copyId: 's', move: 'w', copyPath: 'c', explore: 'r', port: 'p', openIn: 'i', explain: 'd', improve: 'm', break: 'b',
+  copyId: 's', move: 'w', copyPath: 'c', explore: 'r', port: 'p', openIn: 'i', improve: 'm', break: 'b',
   todo: 't', aux: '!', keepOpen: 'k', back: '[', forward: ']', close: 'Escape',
   left: 'ArrowLeft', right: 'ArrowRight', top: 'ArrowUp', bottom: 'ArrowDown',
 } as const;

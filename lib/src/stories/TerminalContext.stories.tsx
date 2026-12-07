@@ -97,7 +97,7 @@ function TerminalOutput({ scenario }: { scenario: Scenario }) {
 }
 
 /** `tool`: a Tool's own terminal in place of an aux terminal, with improve and Break and no port row; `serving`, its page's switch row too. */
-function ContextPrototype({ scenario, initialMode, initialDetail = null, paneWidth, paneHeight, bothProviders = false, tool = false, serving = false }: { bothProviders?: boolean; tool?: boolean; serving?: boolean; scenario: Scenario; initialMode: ContextMode; initialDetail?: 'title' | 'reset' | null; paneWidth: number; paneHeight: number }) {
+function ContextPrototype({ scenario, initialMode, initialReset = false, paneWidth, paneHeight, bothProviders = false, tool = false, serving = false }: { bothProviders?: boolean; tool?: boolean; serving?: boolean; scenario: Scenario; initialMode: ContextMode; initialReset?: boolean; paneWidth: number; paneHeight: number }) {
   const [side, setSide] = useState<ContextSide | undefined>();
   const [mode, setMode] = useState(initialMode);
   const bounds = { x: 0, y: 0, width: paneWidth, height: paneHeight };
@@ -111,13 +111,12 @@ function ContextPrototype({ scenario, initialMode, initialDetail = null, paneWid
       <TerminalContextView mode={mode} onModeChange={setMode} placement={{ ...placement, onChange: setSide }} surfaceId="surface:3" cwd={PARENT_DIR} auxCwd={AUX_DIR} mismatch={scenario === 'differentDirectory'}
         {...tool && { terminalRole: 'tool', runningCommand: 'pnpm dev', onImprove: () => {}, onBreak: () => {} }}
         {...serving && { display: { url: 'http://localhost:5173/', current: 'iframe', offered: ['iframe', 'agent-browser-screencast', 'playwright-screencast'], onDisplay: () => {} } }}
-        titleSources={[{ source: 'User override', value: 'Not set' }, { source: 'OSC 2', value: 'pnpm dev', note: 'Used' }, { source: 'OSC 0', value: 'zsh', note: 'Not used' }, { source: 'Command', value: 'pnpm dev', note: 'Fallback' }]}
         scan={scenario === 'scanFailed' ? { status: 'failed' } : { status: 'loaded', entries: scenario === 'noPorts' ? [] : ports }}
         todo={todo} notification={scenario === 'notification' ? { title: 'Tests complete', body: '341 passed, 0 failed' }
           : scenario === 'programStatus' ? { title: null, body: BLOCKED_MSG, status: { state: 'blocked', kind: 'permission' } } : null}
         records={scenario === 'programStatus' ? PROGRAM_RECORDS : []} commandTitle="claude"
         exited={scenario === 'exited'}
-        explorerLabel="Reveal in Finder" canExplore offered={['agent-browser-screencast', 'agent-browser-popout', ...bothProviders ? ['playwright-screencast', 'playwright-popout'] as const : [], 'iframe']} initialDetail={initialDetail}
+        explorerLabel="Reveal in Finder" canExplore offered={['agent-browser-screencast', 'agent-browser-popout', ...bothProviders ? ['playwright-screencast', 'playwright-popout'] as const : [], 'iframe']} initialReset={initialReset}
         onClose={() => {}} onCopyId={() => {}} onCopyPath={() => {}} onExplore={() => {}} onPort={() => {
           if (scenario === 'launchPending') return new Promise<void>(() => {});
           if (scenario === 'launchFailed') throw new Error("agent-browser binary not found ('agent-browser' was not found)");
@@ -129,7 +128,7 @@ function ContextPrototype({ scenario, initialMode, initialDetail = null, paneWid
   </div>;
 }
 
-function TerminalContextStory({ initialScenario = 'fresh', initialMode = 'properties', initialDetail = null, paneWidth = 900, paneHeight = 680, bothProviders = false, tool = false, serving = false }: { openList?: boolean; openSwitch?: boolean; bothProviders?: boolean; tool?: boolean; serving?: boolean; initialScenario?: Scenario; initialMode?: ContextMode; initialDetail?: 'title' | 'reset' | null; paneWidth?: number; paneHeight?: number }) {
+function TerminalContextStory({ initialScenario = 'fresh', initialMode = 'properties', initialReset = false, paneWidth = 900, paneHeight = 680, bothProviders = false, tool = false, serving = false }: { openList?: boolean; openSwitch?: boolean; bothProviders?: boolean; tool?: boolean; serving?: boolean; initialScenario?: Scenario; initialMode?: ContextMode; initialReset?: boolean; paneWidth?: number; paneHeight?: number }) {
   const [scenario, setScenario] = useState(initialScenario);
   return <main className="min-h-screen bg-app-bg p-5 font-mono text-sm text-foreground">
     <div className="mb-3 w-[900px]">
@@ -138,7 +137,7 @@ function TerminalContextStory({ initialScenario = 'fresh', initialMode = 'proper
         {SCENARIOS.map(item => <button key={item.id} type="button" aria-pressed={scenario === item.id} onClick={() => setScenario(item.id)} className={`rounded px-2 py-1 ${scenario === item.id ? 'bg-header-active-bg text-header-active-fg' : 'text-muted hover:bg-foreground/10'}`}>{item.label}</button>)}
       </div>
     </div>
-    <ContextPrototype key={scenario} bothProviders={bothProviders} tool={tool} serving={serving} scenario={scenario} initialMode={initialMode} initialDetail={initialDetail} paneWidth={paneWidth} paneHeight={paneHeight} />
+    <ContextPrototype key={scenario} bothProviders={bothProviders} tool={tool} serving={serving} scenario={scenario} initialMode={initialMode} initialReset={initialReset} paneWidth={paneWidth} paneHeight={paneHeight} />
   </main>;
 }
 
@@ -222,15 +221,14 @@ export const ProgramStatus: Story = { args: { initialScenario: 'programStatus' }
 export const ProgramStatusNarrow: Story = { args: { initialScenario: 'programStatus', paneWidth: 380, paneHeight: 520 } };
 export const AuxExited: Story = { args: { initialScenario: 'exited', initialMode: 'aux' } };
 export const PortScanFailed: Story = { args: { initialScenario: 'scanFailed' } };
-export const TitleSources: Story = { args: { initialDetail: 'title' } };
-export const ResetConfirmation: Story = { args: { initialScenario: 'editor', initialMode: 'aux', initialDetail: 'reset' } };
+export const ResetConfirmation: Story = { args: { initialScenario: 'editor', initialMode: 'aux', initialReset: true } };
 
 export const MinimumWidth: Story = { args: { paneWidth: 280, paneHeight: 620 } };
 export const MinimumWidthAux: Story = { args: { initialMode: 'aux', paneWidth: 280, paneHeight: 620 } };
 export const ShortWindow: Story = { args: { initialMode: 'aux', paneWidth: 480, paneHeight: 280 } };
 export const NarrowDetails: Story = { args: { initialScenario: 'multiplePorts', paneWidth: 380, paneHeight: 520 } };
 export const NarrowDirectoryWarning: Story = { args: { initialScenario: 'differentDirectory', initialMode: 'aux', paneWidth: 380, paneHeight: 520 } };
-export const NarrowResetConfirmation: Story = { args: { initialScenario: 'editor', initialMode: 'aux', initialDetail: 'reset', paneWidth: 380, paneHeight: 520 } };
+export const NarrowResetConfirmation: Story = { args: { initialScenario: 'editor', initialMode: 'aux', initialReset: true, paneWidth: 380, paneHeight: 520 } };
 
 export const OpeningBrowser: Story = { args: { initialScenario: 'launchPending', paneWidth: 380, paneHeight: 520 } };
 export const BrowserLaunchFailed: Story = { args: { initialScenario: 'launchFailed', paneWidth: 480, paneHeight: 520 } };
