@@ -20,7 +20,7 @@ A webview pane opens from `dor webview` (`docs/specs/dor-cli.md` -> "dor webview
 
 - a confirmed `http(s)` terminal link, as its `dor webview`, the dialog offering the system browser instead (`docs/specs/mouse-and-clipboard.md` -> "OSC 8 hyperlinks");
 - every iframe page's new-tab request, a Tool's included, as its `dor webview` too (`docs/specs/dor-browser.md` -> "Iframe Renderer");
-- a listening port, the port row's first action (`docs/specs/dor-browser.md` -> "Pane Context Menu Connect").
+- a listening port, its port row's first target (`docs/specs/dor-browser.md` -> "Pane Context Menu Connect").
 
 Source of truth: `webviewCommand` in `dor/src/commands/iframe.ts`; `pageOf` in `lib/src/remote/burrow/embedded-pages.ts`; `PendingLinkDialog` in `lib/src/components/ExternalLinkModalHost.tsx`; `onOpenBrowserPane` and `openContextPort` in `lib/src/components/Wall.tsx`.
 

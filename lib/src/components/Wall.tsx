@@ -872,8 +872,13 @@ export function Wall({
     // pane that lost passthrough in that frame must not take focus back: the
     // focus it took would be adopted as a selection, and two panes entered in
     // one frame would trade it forever.
+    // A context opened since keeps the keyboard: a right-click's mousedown enters the
+    // pane before its contextmenu opens the context, and this frame comes after both.
+    // One already open yields, as to a pane its own port launch just created.
+    const before = terminalContextRef.current;
     if (focus) requestAnimationFrame(() => {
-      if (modeRef.current === 'passthrough' && selectedIdRef.current === id) focusSession(id, true);
+      const context = terminalContextRef.current;
+      if (modeRef.current === 'passthrough' && selectedIdRef.current === id && (!context || context.closing || context === before)) focusSession(id, true);
     });
   }, [selectPane]);
 
@@ -2095,7 +2100,8 @@ export function Wall({
   const returnPassthroughFocus = useCallback(() => {
     const active = document.activeElement;
     if (modeRef.current !== 'passthrough' || !activeRef.current || dialogKeyboardActiveRef.current) return;
-    if (active && active !== document.body) return;
+    // Focus left inside an inert subtree, as a closing context, is focus lost.
+    if (active && active !== document.body && !active.closest('[inert]')) return;
     focusSelected(true);
   }, [focusSelected]);
 
@@ -2107,6 +2113,12 @@ export function Wall({
     requestAnimationFrame(returnPassthroughFocus);
   }, [returnPassthroughFocus]);
   dialogsClosedRef.current = refocusPassthroughTerminal;
+  // A context that lets go hands the keyboard back, even one opened on a pane the selection is not on.
+  const contextWasOpen = useRef(false);
+  useEffect(() => {
+    if (contextWasOpen.current && !contextSourceId) refocusPassthroughTerminal();
+    contextWasOpen.current = !!contextSourceId;
+  }, [contextSourceId, refocusPassthroughTerminal]);
 
   // A page in a parked leaf or a hidden Workspace can still focus itself and take
   // every key; the visible Wall takes the keyboard back while either exists, with
@@ -2567,7 +2579,7 @@ export function Wall({
     enterCommandMode,
     minimizePane,
     // `!` means to type in the terminal: it takes the keyboard.
-    openTerminalContext: (id, { mode, origin }) => contextActions.open(id, { origin, mode, keyboard: true, focusTerminal: mode === 'aux' }),
+    openTerminalContext: (id, { mode, origin }) => contextActions.open(id, { origin, mode, focusTerminal: mode === 'aux' }),
     requestKill,
     reopenClosed: () => { void reopenClosed({ gesture: true }); },
     pressInterrupt,

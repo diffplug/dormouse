@@ -1,10 +1,9 @@
 import { createContext, useContext } from 'react';
 import { Shortcut } from '../design';
 
-/** The properties' control keys, live and labeled only while `ContextKeysContext` holds:
- *  a keyboard opening in command mode (`docs/specs/layout.md` → Header context menu). */
+/** The properties' control keys, live and labeled whenever the properties show (`docs/specs/layout.md` → Header context menu). */
 export const CONTEXT_KEYS = {
-  copyId: 's', move: 'w', copyPath: 'c', explore: 'r', port: 'p', more: '+',
+  copyId: 's', move: 'w', copyPath: 'c', explore: 'r', port: 'p', openIn: 'i',
   todo: 't', aux: '!', keepOpen: 'k', back: '[', forward: ']', close: 'Escape',
   left: 'ArrowLeft', right: 'ArrowRight', top: 'ArrowUp', bottom: 'ArrowDown',
 } as const;
@@ -17,13 +16,12 @@ export function contextKeyModifiersOk(event: { key: string; metaKey: boolean; ct
   if (event.metaKey) return false;
   return event.altKey ? PRINTED_SYMBOL_KEYS.has(event.key) : !event.ctrlKey;
 }
-/** A browser context's own keys; it shares `CONTEXT_KEYS` for the id, move, history, TODO, placement, and close. */
+/** A browser context's own keys; it shares `CONTEXT_KEYS` for the id, move, history, open-in, TODO, placement, and close. */
 export const BROWSER_CONTEXT_KEYS = { reload: 'r', copyTitle: 'c', copyUrl: 'u', origin: 'o', desktop: 'd', phone: 'p', resize: 'z', size: 'v', agent: 'a' } as const;
-/** The port row's launch actions, in row order; overflowed ones answer once `more` shows them. */
-export const PORT_ACTION_KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9'] as const;
 
 const GLYPH: Record<string, string> = { ArrowLeft: '←', ArrowRight: '→', ArrowUp: '↑', ArrowDown: '↓', Escape: 'Esc' };
 
+/** Whether the keys are live and labeled: the properties' are, the terminal mode's are not. */
 export const ContextKeysContext = createContext(false);
 
 /** `key`'s label after its control's face, while the keys are live. */
@@ -43,13 +41,12 @@ export function Mnemonic({ text, k }: { text: string; k: string }) {
 /** Marks the control `key` activates; the context finds it by this. */
 export const contextKey = (key: string | undefined) => (key ? { 'data-context-key': key } : {});
 
-/** Activates the control `key` names inside `root`: a click, or for a select, `choose` with it.
- *  A marked wrapper activates the control inside it. Returns whether a control answered. */
-export function activateContextKey(root: HTMLElement, key: string, choose: (select: HTMLSelectElement) => void): boolean {
+/** Clicks the control `key` names inside `root`; a marked wrapper activates the button inside it.
+ *  Returns whether a control answered. */
+export function activateContextKey(root: HTMLElement, key: string): boolean {
   const marked = root.querySelector<HTMLElement>(`[data-context-key="${CSS.escape(key)}"]`);
-  const control = marked?.matches('button, select') ? marked : marked?.querySelector<HTMLElement>('button, select');
-  if (!control || (control as HTMLButtonElement).disabled || control.getAttribute('aria-disabled') === 'true') return false;
-  if (control instanceof HTMLSelectElement) choose(control);
-  else control.click();
+  const control = marked?.matches('button') ? marked as HTMLButtonElement : marked?.querySelector('button');
+  if (!control || control.disabled || control.getAttribute('aria-disabled') === 'true') return false;
+  control.click();
   return true;
 }
