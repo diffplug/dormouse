@@ -703,19 +703,26 @@ it('labels and answers the properties\' keys whatever opened them, in the label 
   expect(container.textContent).not.toContain('[');
 });
 
-it('lists only a serving Tool\'s declared renders, from its own key beside the port\'s', async () => {
+it('gives a serving Tool no port row, `i` for its declared renders, and `b` to Break it', async () => {
   const onDisplay = vi.fn();
-  props = { ...props, terminalRole: 'tool', display: { url: 'http://localhost:5173/', current: 'iframe', offered: ['iframe', 'agent-browser-screencast'], onDisplay } };
+  const onBreak = vi.fn();
+  props = { ...props, terminalRole: 'tool', onBreak, display: { url: 'http://localhost:5173/', current: 'iframe', offered: ['iframe', 'agent-browser-screencast'], onDisplay } };
   render();
-  expect(container.querySelector('[data-context-display]')!.textContent).toBe('iframe embedswitc[h]…');
-  await press('h');
+  expect(container.querySelector('[data-context-ports]')).toBeNull();
+  expect(container.querySelector('[data-context-display]')!.textContent).toBe('iframe embedsw[i]tch…');
+  await press('i');
   expect(rows('Switch where this page shows')).toEqual(['[1]iframe embedcurrent', '[2]agent-browser screencast']);
   await press('2');
   expect(onDisplay).toHaveBeenCalledExactlyOnceWith('agent-browser-screencast');
   expect(props.onClose).toHaveBeenCalledOnce();
-  // Every other row keeps its key: `i` still lists where the port opens.
-  await press('i');
-  expect(list('Open localhost:5173 in')).not.toBeNull();
+  expect(button('Break this Tool apart').textContent).toBe('[b]reak tool apart');
+  await press('b');
+  expect(onBreak).toHaveBeenCalledOnce();
+  expect(props.onClose).toHaveBeenCalledTimes(2);
+  // A Tool not serving has neither row.
+  props.display = undefined;
+  render();
+  expect(container.querySelector('[data-context-display], [data-context-ports]')).toBeNull();
 });
 
 it('swaps a serving Tool\'s browser from its context, and offers no swap to a terminal or a Tool not serving', async () => {

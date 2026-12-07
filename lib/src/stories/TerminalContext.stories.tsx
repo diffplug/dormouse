@@ -96,7 +96,7 @@ function TerminalOutput({ scenario }: { scenario: Scenario }) {
   return <Prompt><Cursor /></Prompt>;
 }
 
-/** `tool`: a Tool's own terminal in place of an aux terminal, with its improve prompt; `serving`, its page's display row too. */
+/** `tool`: a Tool's own terminal in place of an aux terminal, with improve and Break and no port row; `serving`, its page's switch row too. */
 function ContextPrototype({ scenario, initialMode, initialDetail = null, paneWidth, paneHeight, bothProviders = false, tool = false, serving = false }: { bothProviders?: boolean; tool?: boolean; serving?: boolean; scenario: Scenario; initialMode: ContextMode; initialDetail?: 'title' | 'reset' | null; paneWidth: number; paneHeight: number }) {
   const [side, setSide] = useState<ContextSide | undefined>();
   const [mode, setMode] = useState(initialMode);
@@ -109,7 +109,7 @@ function ContextPrototype({ scenario, initialMode, initialDetail = null, paneWid
     <pre className="m-0 p-3 leading-6 text-muted">{'~/projects/dormouse ❯ pnpm dev\n\n  VITE ready\n  ➜  Local: http://localhost:5173/'}</pre>
     <div className="absolute flex flex-col" style={contextHostStyle(placement, mode)}>
       <TerminalContextView mode={mode} onModeChange={setMode} placement={{ ...placement, onChange: setSide }} surfaceId="surface:3" cwd={PARENT_DIR} auxCwd={AUX_DIR} mismatch={scenario === 'differentDirectory'}
-        {...tool && { terminalRole: 'tool', runningCommand: 'pnpm dev', onImprove: () => {} }}
+        {...tool && { terminalRole: 'tool', runningCommand: 'pnpm dev', onImprove: () => {}, onBreak: () => {} }}
         {...serving && { display: { url: 'http://localhost:5173/', current: 'iframe', offered: ['iframe', 'agent-browser-screencast', 'playwright-screencast'], onDisplay: () => {} } }}
         titleSources={[{ source: 'User override', value: 'Not set' }, { source: 'OSC 2', value: 'pnpm dev', note: 'Used' }, { source: 'OSC 0', value: 'zsh', note: 'Not used' }, { source: 'Command', value: 'pnpm dev', note: 'Fallback' }]}
         scan={scenario === 'scanFailed' ? { status: 'failed' } : { status: 'loaded', entries: scenario === 'noPorts' ? [] : ports }}
@@ -180,8 +180,8 @@ const meta = {
     }
     const panel = canvasElement.querySelector<HTMLElement>('[data-terminal-context]')!;
     const bounds = panel.getBoundingClientRect();
-    // The header, Dir, Ports, display, notification, and aux header rows each stay on one line at every width.
-    for (const row of panel.querySelectorAll<HTMLElement>('[data-context-title], [data-context-dir], [data-context-ports], [data-context-display], [data-context-notification], [data-context-status] [role="listitem"], [data-context-aux-bar]')) {
+    // The header, Dir, Ports, switch, notification, Break, and aux header rows each stay on one line at every width.
+    for (const row of panel.querySelectorAll<HTMLElement>('[data-context-title], [data-context-dir], [data-context-ports], [data-context-display], [data-context-notification], [data-context-break], [data-context-status] [role="listitem"], [data-context-aux-bar]')) {
       expect(row.getBoundingClientRect().height).toBeLessThanOrEqual(28);
       expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth);
     }
@@ -241,7 +241,7 @@ export const OpenInList: Story = { args: { bothProviders: true, openList: true }
 export const ToolContext: Story = { args: { tool: true } };
 export const NarrowToolContext: Story = { args: { tool: true, paneWidth: 380, paneHeight: 520 } };
 export const MinimumWidthToolContext: Story = { args: { tool: true, paneWidth: 280, paneHeight: 620 } };
-/** A serving Tool's page switches where it shows from its context at any width, from a list of its declared renders. */
+/** A serving Tool's page switches where it shows from its context at any width, from a list of its declared renders; it has no port row. */
 export const NarrowServingToolContext: Story = { args: { tool: true, serving: true, paneWidth: 380, paneHeight: 520 } };
 export const ServingToolSwitchList: Story = { args: { tool: true, serving: true, paneWidth: 380, paneHeight: 520, openSwitch: true } };
 

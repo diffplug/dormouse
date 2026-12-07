@@ -105,6 +105,7 @@ export function TerminalContext({ id, mode: contextMode, focusRequest, title, cl
     offered={offeredRenderModes(false, null).filter(mode => mode !== 'iframe' || !!platform.createIframeProxyUrl)}
     display={showing && setRenderMode && { url: browserUrlFromParams(params) ?? '', current: showing, offered: screen.renderModes, onDisplay: mode => { if (mode !== 'system') setRenderMode(mode); } }}
     onClose={onClose} onCopyId={() => writeTextOrThrow(id)} onCopyPath={() => writeTextOrThrow(cwd?.path ?? '')} onImprove={isToolParams(params) ? () => context.improve(id) : undefined}
+    onBreak={tool && actions.onBreakTool ? () => actions.onBreakTool!(id) : undefined}
     onExplore={async () => { if (platform.terminalContext && cwd) await platform.terminalContext({ op: 'openDirectory', id, path: cwd.path }); }}
     onTodo={() => toggleSessionTodo(id)}
     onPort={(entry, mode) => context.openPort(id, entry, mode)}

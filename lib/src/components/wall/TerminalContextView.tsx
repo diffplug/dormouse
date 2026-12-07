@@ -1,6 +1,6 @@
 import { createContext, Fragment, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type DependencyList, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowCounterClockwiseIcon, ArrowLineUpIcon, ArrowSquareOutIcon, BellIcon, BrowserIcon, BugBeetleIcon, CheckIcon, CircleNotchIcon, CopyIcon, FolderSimpleIcon, InfoIcon, PlugIcon, PushPinIcon, TerminalIcon, WarningIcon, WrenchIcon, XIcon } from '@phosphor-icons/react';
+import { ArrowCounterClockwiseIcon, ArrowLineUpIcon, ArrowSquareOutIcon, BellIcon, BrowserIcon, BugBeetleIcon, CheckIcon, CircleNotchIcon, CopyIcon, FolderSimpleIcon, InfoIcon, LinkBreakIcon, PlugIcon, PushPinIcon, TerminalIcon, WarningIcon, WrenchIcon, XIcon } from '@phosphor-icons/react';
 import { ELEVATED_PANE_SHADOW, OnOffSwitch, POPUP_SURFACE_CLASS, SUBTLE_ACTION_COLOR_CLASS, SUBTLE_ACTION_INTERACTION_CLASS, SUBTLE_ACTION_REST_COLOR_CLASS, TERMINAL_CONTEXT_SURFACE_CLASS, TERMINAL_CONTEXT_EXIT_MS, TERMINAL_CONTEXT_TEETH_PX, TERMINAL_SELECTION_BORDER_RADIUS } from '../design';
 import { stepFocus } from '../focus-step';
 import { activateContextKey, CONTEXT_KEYS, ContextKeysContext, contextKey, contextKeyModifiersOk, KeyHint, Mnemonic } from './context-keys';
@@ -100,6 +100,8 @@ export interface TerminalContextViewProps {
   onReset: Action; onPromote: Action;
   /** Present only for a Tool: closes the context and opens the improve modal. */
   onImprove?(): void;
+  /** Present only for a Tool: closes the context and asks to Break it (`docs/specs/dor-tool.md` → Run end). */
+  onBreak?(): void;
   /** Whether Reset asks first; under Labs it makes the old aux terminal a pending kill instead. Default true. */
   resetAsks?: boolean;
   /** Present only while the source is a preview slot: keep it open. */
@@ -292,7 +294,7 @@ export function KeyedSwitch({ text, shortcut, on, onToggle, label }: { text: str
 /** Where a page can show, shared by a terminal's port row and the display rows of a browser and a serving Tool:
  *  one action that lists every launch target, of every offered provider, and each phone the page can be pushed to.
  *  With `current`, the renderer showing the page names itself and the action switches it. */
-export function PortLaunchActions({ url, offered, iframeRefusal = null, current, onPort, onPush, shortcut = CONTEXT_KEYS.openIn }: {
+export function PortLaunchActions({ url, offered, iframeRefusal = null, current, onPort, onPush }: {
   /** The page; a phone it can be pushed to is offered once the Burrow service answers. */
   url: string;
   /** The renderers the page can show in; the system browser is always offered. */
@@ -304,7 +306,6 @@ export function PortLaunchActions({ url, offered, iframeRefusal = null, current,
   onPort(mode: PortMode): Promise<boolean>;
   /** Absent for a Tool's page, which lists only `offered`: the renders it declares (`docs/specs/dor-tool.md` → The tool capability set). */
   onPush?(url: string): Promise<boolean>;
-  shortcut?: string;
 }) {
   const providers = BROWSER_PROVIDER_IDS.filter(provider => offered.includes(renderModeFor(provider, 'screencast')));
   const showing = current && parseRenderMode(current).provider;
@@ -327,8 +328,8 @@ export function PortLaunchActions({ url, offered, iframeRefusal = null, current,
   const text = current ? 'switch…' : 'open in…';
   return <>
     {current && <span className="min-w-0 truncate">{choices.find(choice => choice.current)?.text}</span>}
-    <ContextAction label={current ? 'Switch where this page shows' : 'Open in…'} busy={pending} shortcut={shortcut} keyInLabel onClick={() => setChoosing(true)}>
-      <ActionFace status={pending ? OPENING : null}><Mnemonic text={text} k={shortcut} /></ActionFace>
+    <ContextAction label={current ? 'Switch where this page shows' : 'Open in…'} busy={pending} shortcut={CONTEXT_KEYS.openIn} keyInLabel onClick={() => setChoosing(true)}>
+      <ActionFace status={pending ? OPENING : null}><Mnemonic text={text} k={CONTEXT_KEYS.openIn} /></ActionFace>
     </ContextAction>
     {choosing && <ContextChoices label={current ? 'Switch where this page shows' : `Open ${url.replace(/^https?:\/\//, '').replace(/\/$/, '')} in`} choices={choices} onClose={() => setChoosing(false)} />}
   </>;
@@ -670,7 +671,11 @@ export function TerminalContextView(p: TerminalContextViewProps) {
         <div className="@container"><div className="grid grid-cols-[minmax(0,1fr)] items-start gap-x-2 pl-1 @[20rem]:grid-cols-[minmax(0,1fr)_auto]">
           <div className="grid min-w-0 grid-cols-[minmax(0,1fr)]">
             <DirRow cwd={p.cwd} explorerLabel={p.explorerLabel} canExplore={p.canExplore} onExplore={() => attempt(p.onExplore)} onCopyPath={() => attempt(p.onCopyPath)} />
-            <div data-context-ports className="flex min-h-6 min-w-0 items-center gap-1">
+            {/* A Tool's page is its browser, swapped in place; it has no port row. */}
+            {isTool ? p.display && <div data-context-display className="flex h-6 min-w-0 items-center gap-1">
+              {DISPLAY_ICON}
+              <PortLaunchActions url={p.display.url} offered={p.display.offered} current={p.display.current} onPort={mode => attempt(async () => { await p.display!.onDisplay(mode); close(); })} />
+            </div> : <div data-context-ports className="flex min-h-6 min-w-0 items-center gap-1">
               {PORT_ICON}
               {p.scan.status === 'scanning' ? <span className="truncate text-muted">Scanning ports…</span> : p.scan.status === 'failed' ? <span className="truncate text-error">Port scan failed · Reopen to try again</span> : !selected ? <span className="truncate text-muted">No listening ports</span> : <>
                 <span className="min-w-0 truncate" title={portText(selected)}>{/* A narrow row keeps the port, never ellipsized down to a letter. */}<span className={WIDE_HINT_CLASS}>{selected.host}</span>:{selected.port}<span className={`text-muted ${WIDE_HINT_CLASS}`}> {selected.processName}</span></span>
@@ -680,11 +685,6 @@ export function TerminalContextView(p: TerminalContextViewProps) {
                 <PortLaunchActions url={selected.url} offered={p.offered} onPort={mode => attempt(() => p.onPort(selected, mode))}
                   onPush={url => attempt(async () => { await pushUrlToPhone(url); close(); })} />
               </>}
-            </div>
-            {p.display && <div data-context-display className="flex h-6 min-w-0 items-center gap-1">
-              {DISPLAY_ICON}
-              <PortLaunchActions url={p.display.url} offered={p.display.offered} current={p.display.current} shortcut={CONTEXT_KEYS.display}
-                onPort={mode => attempt(async () => { await p.display!.onDisplay(mode); close(); })} />
             </div>}
           </div>
           {/* Stacked beside the rows they belong to, so they cost no height. */}
@@ -696,6 +696,9 @@ export function TerminalContextView(p: TerminalContextViewProps) {
           {BELL_ICON}<span className="truncate">{notification.heading && <span className="font-semibold">{notification.heading}</span>}{notification.heading && notification.body && ' '}{notification.body && <span className="text-muted">{notification.body}</span>}</span>
         </div>}
         <StatusList records={p.records ?? []} commandTitle={p.commandTitle ?? ''} />
+        {p.onBreak && <div data-context-break className="flex justify-end">
+          <ContextAction label="Break this Tool apart" shortcut={CONTEXT_KEYS.break} keyInLabel onClick={() => { close(); p.onBreak!(); }}><LinkBreakIcon size={15} /><Mnemonic text="break tool apart" k={CONTEXT_KEYS.break} /></ContextAction>
+        </div>}
         {!detail && error && <ContextDiagnostic className="mt-1 break-words border-l-4 border-error bg-error/10 px-3 py-2">{error}</ContextDiagnostic>}
       </div> : <>
         {/* The aux header: what the terminal is, what it can do, and the way back to properties. */}

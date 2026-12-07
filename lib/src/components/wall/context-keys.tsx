@@ -3,7 +3,7 @@ import { Shortcut } from '../design';
 
 /** The properties' control keys, live and labeled whenever the properties show (`docs/specs/layout.md` → Header context menu). */
 export const CONTEXT_KEYS = {
-  copyId: 's', move: 'w', copyPath: 'c', explore: 'r', port: 'p', openIn: 'i', display: 'h', explain: 'd', improve: 'm',
+  copyId: 's', move: 'w', copyPath: 'c', explore: 'r', port: 'p', openIn: 'i', explain: 'd', improve: 'm', break: 'b',
   todo: 't', aux: '!', keepOpen: 'k', back: '[', forward: ']', close: 'Escape',
   left: 'ArrowLeft', right: 'ArrowRight', top: 'ArrowUp', bottom: 'ArrowDown',
 } as const;
