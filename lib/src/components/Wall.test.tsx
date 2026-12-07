@@ -6185,6 +6185,78 @@ it.each(['command', 'passthrough'] as const)('answers the properties\' keys afte
   expect(write).not.toHaveBeenCalled();
 });
 
+it.each(['command', 'passthrough'] as const)('swallows a held Enter\'s repeats and release after it presses a control that closes the context, in %s mode', async mode => {
+  await act(async () => root.render(<Wall initialPaneIds={['surface:mouse']} initialMode={mode} />));
+  await flush();
+  const header = container.querySelector('[data-pane-header-for="surface:mouse"]')!;
+  act(() => { header.dispatchEvent(new MouseEvent('mousedown', { button: 2, bubbles: true, cancelable: true })); });
+  act(() => header.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })));
+  await flush();
+  await flushFrame();
+  const close = container.querySelector<HTMLButtonElement>('[aria-label="Close terminal context"]')!;
+  act(() => close.focus());
+  const press = new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true, cancelable: true });
+  await act(async () => { close.dispatchEvent(press); });
+  expect(press.defaultPrevented).toBe(false);
+  await act(async () => { close.click(); });
+  await flush();
+  await flushFrame();
+  expect(container.querySelector('[data-terminal-context]:not([inert])')).toBeNull();
+  // The terminal takes the focus back; whatever holds it now hears neither the repeats nor the release.
+  const target = document.activeElement!;
+  const reached = vi.fn();
+  target.addEventListener('keydown', reached);
+  target.addEventListener('keyup', reached);
+  const repeat = new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', repeat: true, bubbles: true, cancelable: true });
+  await act(async () => { target.dispatchEvent(repeat); });
+  expect(repeat.defaultPrevented).toBe(true);
+  await act(async () => { target.dispatchEvent(new KeyboardEvent('keyup', { key: 'Enter', code: 'Enter', bubbles: true })); });
+  expect(reached).not.toHaveBeenCalled();
+});
+
+describe('a context on a pane other than the selected one', () => {
+  async function selectB() {
+    await act(async () => root.render(<Wall initialPaneIds={['surface:a', 'surface:b']} initialMode="passthrough" />));
+    await flush();
+    act(() => { container.querySelector('[data-pane-header-for="surface:b"]')!.dispatchEvent(new MouseEvent('mousedown', { button: 0, bubbles: true, cancelable: true })); });
+    await flushFrame();
+    return vi.spyOn(terminalRegistry, 'focusSession');
+  }
+  async function escape() {
+    await act(async () => { document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true })); });
+    await flush();
+    await flushFrame();
+  }
+
+  it('selects the pane on a right press on its title, past the rename guard', async () => {
+    const focus = await selectB();
+    const title = container.querySelector('[data-pane-title-for="surface:a"]')!;
+    act(() => { title.dispatchEvent(new MouseEvent('mousedown', { button: 2, bubbles: true, cancelable: true })); });
+    act(() => { title.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })); });
+    await flush();
+    await flushFrame();
+    expect(container.querySelector('[data-terminal-context]')!.contains(document.activeElement)).toBe(true);
+    expect(focus).not.toHaveBeenCalled();
+    await escape();
+    expect(focus).toHaveBeenLastCalledWith('surface:a', true);
+  });
+
+  it('hands the keyboard back to the selected pane when it closes, never to the body', async () => {
+    // Full motion, so the closing context still holds the focus, inert, when the frame comes.
+    const reduced = globalThis.matchMedia;
+    globalThis.matchMedia = ((query: string) => ({ ...reduced(query), matches: false })) as typeof matchMedia;
+    const focus = await selectB();
+    // A contextmenu with no press before it leaves the selection where it was.
+    act(() => { container.querySelector('[data-pane-header-for="surface:a"]')!.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })); });
+    await flush();
+    await flushFrame();
+    expect(container.querySelector('[data-terminal-context]')!.contains(document.activeElement)).toBe(true);
+    await escape();
+    expect(container.querySelector('[data-terminal-context][inert]')).not.toBeNull();
+    expect(focus).toHaveBeenLastCalledWith('surface:b', true);
+  });
+});
+
 it('focuses a pane entered while a context was already open, as one its port launch created', async () => {
   await act(async () => root.render(<Wall initialPaneIds={['surface:a', 'surface:b']} initialMode="command" />));
   await flush();

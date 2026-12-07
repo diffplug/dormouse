@@ -7,7 +7,7 @@ import { useAgentBrowserDisplayMode, useAgentBrowserScreenController } from './a
 import { BROWSER_DISPLAY_SLOT_PX, BrowserDisplayButton } from './BrowserDisplayIcon';
 import { isPreviewSlotParams } from './browser-surface';
 import { BreakToolButton, HEADER_CONTROL_SLOT_PX, PaneActionGroup, SplitButtons, TerminalContextButton } from './PaneActionButtons';
-import { usePreviewKeep } from './preview-keep';
+import { usePaneHeaderPress } from './pane-header-press';
 import { shownToolFace, useHeldWhile, usePreviewSlotView } from './preview-transition';
 import { SessionTodoPill } from './SessionTodoPill';
 import { TerminalPaneHeader, terminalHeaderTier } from './TerminalPaneHeader';
@@ -71,15 +71,14 @@ function ToolBrowserHeader({ id, title, params, switching }: PaneProps & { switc
   const headerRef = useRef<HTMLDivElement>(null);
   const tier = useHeaderTier(headerRef, toolHeaderTier, { reservePx: hasToolHistory(params) ? 2 * HEADER_CONTROL_SLOT_PX : 0 });
   const rename = usePaneRename(id);
-  const keep = usePreviewKeep(id, preview);
+  const press = usePaneHeaderPress(id, preview);
 
   return (
     <div
       ref={headerRef}
       data-pane-header-for={id}
       className={paneHeader({ state: isActiveHeader ? 'active' : 'inactive' })}
-      onMouseDown={() => actions.onClickPanel(id)}
-      {...keep}
+      {...press}
       onContextMenu={(e) => {
         e.preventDefault();
         e.stopPropagation();
