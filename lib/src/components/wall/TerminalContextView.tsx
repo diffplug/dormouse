@@ -594,8 +594,12 @@ export function ContextShell({ kind, mode, closing = false, origin, placement, o
     onContextMenu={event => event.preventDefault()}
     onKeyDown={event => {
       if (!workspaceActive || ownsKeys?.(event.target as HTMLElement)) return;
-      // An auto-repeat presses nothing, so a held Enter never presses what the first opened.
-      if (event.repeat && (event.key === 'Enter' || event.key === ' ') && !isEditableTarget(event.target)) { event.preventDefault(); return; }
+      // A focused control answers Enter and Space itself, never their repeats or release,
+      // wherever the press moves the focus: into a list it opens, or the terminal it closes to.
+      if ((event.key === 'Enter' || event.key === ' ') && !isEditableTarget(event.target)) {
+        if (event.repeat) event.preventDefault(); else markKeyConsumed(event.code);
+        return;
+      }
       // A field keeps its own keys; Escape still closes. A dialog holds its own.
       const answered = event.key === 'Escape' ? (close(), true)
         : properties && contextKeyModifiersOk(event) && !isEditableTarget(event.target) && !!surface.current && activateContextKey(surface.current, event.key);
