@@ -80,7 +80,7 @@ describe.each(['tool', 'open'] as const)('toolTakesOverCaller for dor %s', (verb
       ['the caller has an aux terminal', { auxPresent: true }],
       ['the caller is already a tool', { kind: 'tool' }],
       ['the caller is a browser', { kind: 'browser' }],
-      ['the shell reports no OSC 633', { launchable: false }],
+      ['the host sees no prompt in the shell', { launchable: false }],
       ['the line is not naked', { rawCommandLine: 'claude' }],
       ['the line is compound', { rawCommandLine: `${passing.rawCommandLine} && echo done` }],
       ['the verb does not match', { rawCommandLine: verb === 'tool' ? 'dor open README.md' : 'dor tool storybook' }],

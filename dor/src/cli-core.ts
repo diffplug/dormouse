@@ -86,8 +86,13 @@ export async function runCli(rawArgv: string[], options: CliOptions): Promise<Cl
   // the run's key (docs/specs/dor-cli.md -> Tool runs).
   if (argv[0] === '__tool-key' && argv.length === 2) {
     const client = requireControlClient(options);
-    const key = client instanceof Error ? client : await client.redeemToolLaunch(argv[1]).then(({ key }) => key, (error: unknown) => error);
-    return typeof key === 'string' ? { stdout: key, stderr: '', exitCode: 0 } : { ...fail(errorMessage(key)), exitCode: 0 };
+    try {
+      if (client instanceof Error) throw client;
+      return { stdout: (await client.redeemToolLaunch(argv[1])).key, stderr: '', exitCode: 0 };
+    } catch (error) {
+      // Exit 0, so no shell's line stops before its command: pwsh's native-command error preference would.
+      return { ...fail(errorMessage(error)), exitCode: 0 };
+    }
   }
   // `dor __view-file <file>` and the other `BUILTIN_HANDLERS` verbs are the
   // built-in Tools' private entries (docs/specs/dor-tools-suite.md). Their

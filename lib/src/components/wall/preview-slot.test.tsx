@@ -29,7 +29,7 @@ import { NAVIGATION_CANCELLED_ERROR } from 'dor/commands/types';
 import { activateTerminalLink } from '../../lib/terminal-link-activation';
 import { applyLiveToolEvents } from '../../lib/tool-events';
 import { openSequence } from '@dor-tools/api/osc';
-import { parseToolLaunchLine, withoutToolLaunch } from '../../lib/tool-launch-line';
+import { parseToolLaunchLine, toolLaunchLine, withoutToolLaunch } from '../../lib/tool-launch-line';
 import { parseReplay } from '../../lib/platform/replay-parse';
 import type { LathNode } from '../../lib/lath/model';
 import { getToolAnnounce, recordToolAnnounce, resetToolAnnounces } from '../../lib/tool-announce-store';
@@ -80,9 +80,9 @@ afterEach(async () => {
     fake.clearInputHandler(id);
     pendingShellOpts.delete(id);
     terminalRegistry.removeTerminalPaneState(id);
+    registry.delete(id);
   }
   sessions.clear();
-  registry.delete('surface:slot');
   resetToolDirty();
   resetToolAnnounces();
   resetPreviewTransitions();
@@ -95,10 +95,11 @@ const returnToPrompt = (id: string): void => terminalRegistry.applyTerminalSeman
   { type: 'commandFinish', exitCode: 130 }, { type: 'promptStart' },
 ]);
 
-/** A posix shell's registry entry for the slot, whose `TerminalPane` this
- *  file mocks: the host keys a launch only into a Session it has one for. */
-function slotEntry(): void {
-  registry.set('surface:slot', { shellKind: 'posix', shell: '/bin/zsh' } as TerminalEntry);
+/** A shell's registry entry, posix unless given, for a Session whose
+ *  `TerminalPane` this file mocks: the host keys a launch only into a Session
+ *  it has one for. */
+function slotEntry(id = 'surface:slot', entry: Partial<TerminalEntry> = { shellKind: 'posix', shell: '/bin/zsh' }): void {
+  registry.set(id, entry as TerminalEntry);
 }
 
 type ShellOptions = { holdInterrupt?: boolean; holdStart?: boolean };
@@ -530,8 +531,6 @@ describe('dor open --preview', () => {
 
   it('never aborts a slot creation: the newer preview retargets the new slot', async () => {
     installHost();
-    let integrated = false;
-    vi.mocked(terminalRegistry.isPaneOscDriven).mockImplementation(id => id === 'surface:a' || integrated);
     await mountWall([]);
     shell('surface:a', 'claude');
     const first = await request({ file: 'a.md', preview: true });
@@ -539,7 +538,6 @@ describe('dor open --preview', () => {
     const created = newLeaf();
     const second = await request({ file: 'b.md', preview: true });
     act(() => shell(created, null));
-    integrated = true;
     expect(await answer(first)).toMatchObject({ status: 'created', surfaceId: created });
     act(() => reportRunning(created, 'view /repo/a.md'));
     expect(await answer(second)).toMatchObject({ status: 'retargeted', surfaceId: created, command: 'view /repo/b.md' });
@@ -1382,8 +1380,6 @@ describe('a switching slot', () => {
   });
 
   it('ends the hold once the slot is kept during its interrupt, before the new slot answers', async () => {
-    let integrated = false;
-    vi.mocked(terminalRegistry.isPaneOscDriven).mockImplementation(id => id === 'surface:a' || id === 'surface:slot' || integrated);
     await mountServingSlot({ holdInterrupt: true });
     const respond = await request({ file: 'b.md', preview: true });
     await waitUntil(() => typed['surface:slot'].length === 1);
@@ -1391,7 +1387,6 @@ describe('a switching slot', () => {
     act(() => returnToPrompt('surface:slot'));
     await waitUntil(() => leafCount() === 3);
     const ghostsWhileWaiting = inSlot('.preview-ghost-static').length;
-    integrated = true;
     const created = newLeaf();
     startTool(created, 'view /repo/b.md');
     expect(await answer(respond)).toMatchObject({ status: 'created', surfaceId: created });
@@ -1399,8 +1394,6 @@ describe('a switching slot', () => {
   });
 
   it('ends the hold once the slot is kept during its lookup, before the new slot answers', async () => {
-    let integrated = false;
-    vi.mocked(terminalRegistry.isPaneOscDriven).mockImplementation(id => id === 'surface:a' || id === 'surface:slot' || integrated);
     const toolControl = await mountServingSlot();
     const lookup = Promise.withResolvers<void>();
     const answerLookup = toolControl.getMockImplementation()!;
@@ -1410,7 +1403,6 @@ describe('a switching slot', () => {
     await act(async () => lookup.resolve());
     await waitUntil(() => leafCount() === 3);
     const ghostsWhileWaiting = inSlot('.preview-ghost').length;
-    integrated = true;
     const created = newLeaf();
     startTool(created, 'view /repo/b.md');
     expect(await answer(respond)).toMatchObject({ status: 'created', surfaceId: created });
@@ -1944,16 +1936,17 @@ describe('Back to a project Tool, through the real Tool host', () => {
 
 describe('dor open with cmd selected', () => {
   const CMD = 'C:\\Windows\\System32\\cmd.exe';
-  const CMD_LINE = /^set "DOR_TOOL_KEY=" & \(for \/f "delims=" %k in \('dor __tool-key [0-9a-f]{32}'\) do @set "DOR_TOOL_KEY=%k"\) & (.*) & set "DOR_TOOL_KEY="\r$/;
-  /** A cmd Session the host has a registry entry for, at its prompt once `prompt`. */
+  /** A cmd Session in `/repo`, at its prompt once `prompt`. */
   function cmdShell(id: string): void {
-    sessions.add(id);
-    typed[id] = [];
-    registry.set(id, { shellKind: 'cmd', shell: CMD } as TerminalEntry);
-    fake.spawnPty(id);
-    fake.setInputHandler(id, data => typed[id].push(data));
+    shell(id, null, { holdStart: true });
+    slotEntry(id, { shellKind: 'cmd', shell: CMD });
   }
   const prompt = (id: string) => act(() => terminalStateStore.recordTerminalOutput(id, '\r\nC:\\repo>'));
+  /** The command `data` runs as cmd's keyed line, else null. */
+  const cmdCommand = (data: string | undefined) => {
+    const read = data === undefined ? null : parseToolLaunchLine(data.slice(0, -1));
+    return read && data === `${toolLaunchLine('cmd', read.launch, read.command)}\r` ? read.command : null;
+  };
 
   it('types cmd\'s keyed line at its learned prompt, in a fresh pane and in a caller it takes over', async () => {
     // The real readiness: no integration, only cmd's learned prompt.
@@ -1963,44 +1956,32 @@ describe('dor open with cmd selected', () => {
     installHost();
     await mountWall([]);
     cmdShell('surface:a');
-    terminalRegistry.seedTerminalManualCwd('surface:a', '/repo');
     prompt('surface:a');
-    try {
-      const fresh = await request({ file: 'a.md' });
-      await waitUntil(() => leafCount() === 2);
-      const created = newLeaf();
-      cmdShell(created);
-      // Where the host's probe finds its shell.
-      terminalRegistry.seedTerminalManualCwd(created, '/repo');
-      await act(async () => { await new Promise(resolve => setTimeout(resolve, 150)); });
-      // Nothing is typed, or answered, before its prompt.
-      expect([typed[created], fresh.mock.calls]).toEqual([[], []]);
-      prompt(created);
-      expect(await answer(fresh)).toMatchObject({ status: 'created', surfaceId: created, command: 'view /repo/a.md' });
-      expect(typed[created]).toEqual([expect.stringMatching(CMD_LINE)]);
-      expect(typed[created][0].match(CMD_LINE)![1]).toBe('view /repo/a.md');
+    const fresh = await request({ file: 'a.md' });
+    await waitUntil(() => leafCount() === 2);
+    const created = newLeaf();
+    cmdShell(created);
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 150)); });
+    // Nothing is typed, or answered, before its prompt.
+    expect([typed[created], fresh.mock.calls]).toEqual([[], []]);
+    prompt(created);
+    expect(await answer(fresh)).toMatchObject({ status: 'created', surfaceId: created, command: 'view /repo/a.md' });
+    expect([typed[created].length, cmdCommand(typed[created][0])]).toEqual([1, 'view /repo/a.md']);
 
-      // `dor open b.md` typed at the caller's cmd prompt, as its keystrokes read.
-      act(() => terminalRegistry.applyTerminalSemanticEvents('surface:a', [
-        { type: 'commandLine', commandLine: 'dor open b.md' }, { type: 'commandStart', source: 'user_input' },
-      ]));
-      expect(await answer(await request({ file: 'b.md' }))).toMatchObject({ status: 'takeover', surfaceId: 'surface:a' });
-      prompt('surface:a');
-      await waitUntil(() => typed['surface:a'].length > 0);
-      expect(typed['surface:a'][0].match(CMD_LINE)?.[1]).toBe('view /repo/b.md');
-      await waitUntil(() => terminalRegistry.getTerminalPaneState('surface:a').currentCommand?.rawCommandLine === 'view /repo/b.md');
-      expect((await paramsOf('surface:a'))?.surfaceType).toBe('tool');
-    } finally {
-      registry.delete('surface:a');
-      for (const id of sessions) registry.delete(id);
-    }
+    // `dor open b.md` typed at the caller's cmd prompt, as its keystrokes read.
+    act(() => terminalRegistry.applyTerminalSemanticEvents('surface:a', [
+      { type: 'commandLine', commandLine: 'dor open b.md' }, { type: 'commandStart', source: 'user_input' },
+    ]));
+    expect(await answer(await request({ file: 'b.md' }))).toMatchObject({ status: 'takeover', surfaceId: 'surface:a' });
+    prompt('surface:a');
+    await waitUntil(() => typed['surface:a'].length > 0);
+    expect(cmdCommand(typed['surface:a'][0])).toBe('view /repo/b.md');
+    await waitUntil(() => terminalRegistry.getTerminalPaneState('surface:a').currentCommand?.rawCommandLine === 'view /repo/b.md');
+    expect((await paramsOf('surface:a'))?.surfaceType).toBe('tool');
   });
 });
 
 describe('a Tool launch its mint refuses', () => {
-  afterEach(() => { registry.delete('surface:a'); for (const id of sessions) registry.delete(id); });
-  const posix = (id: string) => registry.set(id, { shellKind: 'posix', shell: '/bin/zsh' } as TerminalEntry);
-
   it('closes a fresh pane, never answering created', async () => {
     vi.mocked(terminalRegistry.hasLaunchPrompt).mockRestore();
     installHost();
@@ -2010,11 +1991,8 @@ describe('a Tool launch its mint refuses', () => {
     const respond = await request({ file: 'a.md' });
     await waitUntil(() => leafCount() === 2);
     const created = newLeaf();
-    sessions.add(created);
-    typed[created] = [];
-    fake.setInputHandler(created, data => typed[created].push(data));
-    terminalRegistry.seedTerminalManualCwd(created, '/repo');
-    posix(created);
+    shell(created, null, { holdStart: true });
+    slotEntry(created);
     act(() => terminalRegistry.applyTerminalSemanticEvents(created, [{ type: 'promptStart' }]));
     await waitUntil(() => respond.mock.calls.length > 0);
     expect([mint.mock.calls.length, respond.mock.calls[0][0].ok, typed[created]]).toEqual([1, false, []]);
@@ -2025,7 +2003,7 @@ describe('a Tool launch its mint refuses', () => {
     installHost();
     await mountWall([]);
     shell('surface:a', 'dor open a.md', { holdStart: true });
-    posix('surface:a');
+    slotEntry('surface:a');
     const mint = vi.spyOn(fake, 'mintToolLaunch').mockResolvedValueOnce(null);
     expect(await answer(await request({ file: 'a.md' }))).toMatchObject({ status: 'takeover', surfaceId: 'surface:a' });
     act(() => returnToPrompt('surface:a'));

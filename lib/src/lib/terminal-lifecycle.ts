@@ -409,8 +409,6 @@ export function getTerminalShellKind(id: string): ShellCommandKind | null {
 
 const LAUNCH_PROMPT_POLL_MS = 100;
 const LAUNCH_PROMPT_TIMEOUT_MS = 15_000;
-// A keyed launch (a Tool's, `dor ensure`'s) types only at a prompt the host can
-// see, on a tighter budget, and is dropped rather than typed blind (see below).
 const INTEGRATION_TYPE_TIMEOUT_MS = 8_000;
 
 // `dor split/ensure -- <command>` spawns a real interactive shell (see
@@ -427,9 +425,8 @@ const INTEGRATION_TYPE_TIMEOUT_MS = 8_000;
 // without it). On timeout we type anyway as best effort.
 //
 // A keyed launch (an approved or restored Tool, `dor ensure`): wait for the
-// prompt `hasLaunchPrompt` sees, and on timeout DROP the command. The ensure handler,
-// which refuses cmd and needs OSC 633 to track its command, kills the surface
-// and errors in that case.
+// prompt `hasLaunchPrompt` sees, on a tighter budget, and on timeout DROP the
+// command rather than type it blind.
 function typeCommandWhenPromptReady(
   id: string,
   command: string,
@@ -484,10 +481,10 @@ export async function typeLaunchedCommand(
     const { spawns } = entry;
     const launch = await mint.call(platform, id);
     if (!launch || signal?.aborted || registry.get(id) !== entry || entry.exited || entry.spawns !== spawns) return false;
+    if (getSessionInputVersion(id) !== input) return false;
     rememberToolLaunch(launch, command);
     line = toolLaunchLine(shell, launch, command);
-  }
-  if (getSessionInputVersion(id) !== input) return false;
+  } else if (getSessionInputVersion(id) !== input) return false;
   if (seed) seedLaunchedCommand(id, command);
   platform.writePty(id, `${line}\r`);
   return true;

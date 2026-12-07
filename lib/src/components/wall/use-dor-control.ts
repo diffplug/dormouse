@@ -611,7 +611,8 @@ function waitForToolRun(
 // emits OSC 633 boundaries ever reports the command back, which is what makes the
 // surface matchable/restartable. `dor ensure` requires it. We give the shell this
 // long to draw its first integrated prompt (headroom for a cold-start shell
-// loading a profile / under AV) before concluding it has no integration.
+// loading a profile / under AV) before concluding it has no integration. A
+// new Tool's pane gets as long to reach its launch prompt.
 const INTEGRATION_DETECT_TIMEOUT_MS = 8_000;
 
 // Shown to the user (via the CLI's stderr) when `dor ensure` can't run because the
@@ -1367,7 +1368,6 @@ export function useDorControl({
         let origin: ToolOrigin | undefined;
         /** A failed preview's error page, which runs no script of the file's. */
         let errorViewer = false;
-        const toolShell = getDefaultShellOpts()?.shell;
         // `key` and `warnings` are read when called, after the lookup fills them.
         const respondTool = (
           status: ToolSurfaceResponse['status'],
@@ -2012,7 +2012,7 @@ export function useDorControl({
           // A newer preview owns the slot this one made, and types into it.
           if (answeredSuperseded()) return;
           const refused = await closeSurface(created.value.id);
-          detail.respond({ ok: false, error: refused ?? (detail.signal?.aborted ? 'tool launch cancelled' : missingIntegrationError(toolShell)) });
+          detail.respond({ ok: false, error: refused ?? (detail.signal?.aborted ? 'tool launch cancelled' : 'the new pane never reached a prompt to launch at') });
           return;
         }
         respondTool('created', {

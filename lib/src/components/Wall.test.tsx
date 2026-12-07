@@ -406,7 +406,6 @@ describe('Wall on the Lath engine', () => {
     });
     vi.spyOn(terminalRegistry, 'getTerminalPaneState').mockImplementation(() => state);
     vi.spyOn(terminalRegistry, 'isPaneOscDriven').mockReturnValue(true);
-    vi.spyOn(terminalRegistry, 'hasLaunchPrompt').mockReturnValue(true);
     const writeSpy = vi.spyOn(fake, 'writePty');
     const controller = new AbortController();
     const respond = vi.fn();
@@ -448,7 +447,6 @@ describe('Wall on the Lath engine', () => {
       },
     }));
     vi.spyOn(terminalRegistry, 'isPaneOscDriven').mockReturnValue(true);
-    vi.spyOn(terminalRegistry, 'hasLaunchPrompt').mockReturnValue(true);
     vi.spyOn(fake, 'getCwd').mockResolvedValue('/elsewhere');
     const writeSpy = vi.spyOn(fake, 'writePty');
     const respond = vi.fn();
@@ -481,7 +479,6 @@ describe('Wall on the Lath engine', () => {
     });
     vi.spyOn(terminalRegistry, 'getTerminalPaneState').mockImplementation(() => state);
     vi.spyOn(terminalRegistry, 'isPaneOscDriven').mockReturnValue(true);
-    vi.spyOn(terminalRegistry, 'hasLaunchPrompt').mockReturnValue(true);
     // The process directory is physical; the host resolves both to compare.
     vi.spyOn(fake, 'getCwd').mockResolvedValue('/private/tmp/repo');
     const context = fake.terminalContext.bind(fake);
@@ -523,7 +520,6 @@ describe('Wall on the Lath engine', () => {
     });
     vi.spyOn(terminalRegistry, 'getTerminalPaneState').mockImplementation(() => state);
     vi.spyOn(terminalRegistry, 'isPaneOscDriven').mockReturnValue(true);
-    vi.spyOn(terminalRegistry, 'hasLaunchPrompt').mockReturnValue(true);
     const controller = new AbortController();
     // The interrupt lands on a prompt synchronously, so the wait resolves without
     // polling; the cancel is queued ahead of that resolution's continuation.
@@ -553,7 +549,6 @@ describe('Wall on the Lath engine', () => {
     });
     await flush();
     vi.spyOn(terminalRegistry, 'isPaneOscDriven').mockReturnValue(true);
-    vi.spyOn(terminalRegistry, 'hasLaunchPrompt').mockReturnValue(true);
     vi.spyOn(terminalRegistry, 'getDefaultShellOpts').mockReturnValue({ shell: '/bin/bash' });
     const ensure = async () => {
       let response: { ok: boolean; result?: { status: string; surfaceId: string } } | undefined;
@@ -584,7 +579,6 @@ describe('Wall on the Lath engine', () => {
     });
     await flush();
     vi.spyOn(terminalRegistry, 'isPaneOscDriven').mockReturnValue(false);
-    vi.spyOn(terminalRegistry, 'hasLaunchPrompt').mockReturnValue(false);
     vi.spyOn(terminalRegistry, 'getDefaultShellOpts').mockReturnValue({ shell: '/bin/bash' });
     const respond = vi.fn();
     vi.useFakeTimers();
@@ -616,7 +610,6 @@ describe('Wall on the Lath engine', () => {
     });
     await flush();
     vi.spyOn(terminalRegistry, 'isPaneOscDriven').mockReturnValue(false);
-    vi.spyOn(terminalRegistry, 'hasLaunchPrompt').mockReturnValue(false);
     vi.spyOn(terminalRegistry, 'getDefaultShellOpts').mockReturnValue({ shell: '/bin/bash' });
     const controller = new AbortController();
     const respond = vi.fn();
