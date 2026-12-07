@@ -1771,8 +1771,9 @@ module.exports.create = function create(send, ptyModule, { platform = process.pl
     // was seeded for it as permanently running — a phantom running header, a
     // `countRunningSessions` that never returns to zero, and a quit
     // confirmation on every attempt to close. Reachable whenever a persisted
-    // or selected shell binary is gone.
-    send('exit', { id, exitCode: 1, signal: undefined });
+    // or selected shell binary is gone. A live generation the spawn would have
+    // replaced still speaks for the id, and has not exited.
+    if (!ptys.has(id)) send('exit', { id, exitCode: 1, signal: undefined });
   }
 
   function spawn(id, options) {

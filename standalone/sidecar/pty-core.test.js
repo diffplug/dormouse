@@ -2980,6 +2980,26 @@ test('PTY owner streams only the current generation and stops the one a spawn di
   mgr.killAll();
 });
 
+// A failed spawn over a live generation (cmd's replacement in place, its
+// configured shell gone) leaves the live one speaking for the id.
+test('a spawn that fails over a live generation reports no exit, which one with none still does', () => {
+  const sent = [];
+  let fails = false;
+  const mgr = create((type, msg) => sent.push([type, msg]), {
+    spawn() {
+      if (fails) throw new Error('spawn ENOENT');
+      return { pid: 1, onData() {}, onExit() {}, resize() {}, write() {}, kill() {} };
+    },
+  }, { platform: 'darwin' });
+  mgr.spawn('pane-1');
+  fails = true;
+  mgr.spawn('pane-1');
+  mgr.spawn('pane-2');
+  assert.deepEqual(sent.filter(([type]) => type === 'exit').map(([, msg]) => msg.id), ['pane-2']);
+  assert.notEqual(mgr.shellOf('pane-1'), undefined);
+  mgr.killAll();
+});
+
 test('send receipt waits for the final PTY write and keeps batches together', async t => {
   const { mgr, writes } = ptyHarness(t);
   let delivered = false;
