@@ -3,6 +3,10 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
+// The `-Command` text that loads the PowerShell integration script, given the
+// path as it appears inside the single-quoted literal.
+const pwshLoad = (quoted) => `try { . ([scriptblock]::Create([IO.File]::ReadAllText('${quoted}'))) } catch {}`;
+
 const {
   create,
   detectAvailableShells,
@@ -1350,7 +1354,7 @@ test('resolveSpawnConfig injects pwsh integration via -NoExit -Command dot-sourc
   );
 
   const script = path.win32.join(integrationDir, 'pwsh', 'shellIntegration.ps1');
-  assert.deepEqual(config.shellArgs, ['-NoExit', '-Command', `. '${script}'`]);
+  assert.deepEqual(config.shellArgs, ['-NoExit', '-Command', pwshLoad(script)]);
 });
 
 test('resolveSpawnConfig injects pwsh as the login shell on macOS and Linux, keeping -l first', () => {
@@ -1362,7 +1366,7 @@ test('resolveSpawnConfig injects pwsh as the login shell on macOS and Linux, kee
       fsModule: integrationFsModule,
     });
     // pwsh honors -l only as its first argument.
-    assert.deepEqual(config.shellArgs, ['-l', '-NoExit', '-Command', ". '/opt/dormouse/shell-integration/pwsh/shellIntegration.ps1'"], platform);
+    assert.deepEqual(config.shellArgs, ['-l', '-NoExit', '-Command', pwshLoad("/opt/dormouse/shell-integration/pwsh/shellIntegration.ps1")], platform);
   }
   const explicit = (args) => resolveSpawnConfig({ args }, {
     platform: 'linux',
@@ -1370,7 +1374,7 @@ test('resolveSpawnConfig injects pwsh as the login shell on macOS and Linux, kee
     osModule: { homedir: () => '/home/tester', tmpdir: () => '/tmp' },
     fsModule: integrationFsModule,
   }).shellArgs;
-  assert.deepEqual(explicit(['-Login', '-NoExit', '-NoLogo']), ['-Login', '-NoExit', '-NoLogo', '-Command', ". '/opt/d/pwsh/shellIntegration.ps1'"]);
+  assert.deepEqual(explicit(['-Login', '-NoExit', '-NoLogo']), ['-Login', '-NoExit', '-NoLogo', '-Command', pwshLoad("/opt/d/pwsh/shellIntegration.ps1")]);
   assert.deepEqual(explicit(['-l', '-Command', 'Get-Process']), ['-l', '-Command', 'Get-Process']);
 });
 
@@ -1392,7 +1396,7 @@ test('resolveSpawnConfig injects Windows PowerShell (powershell.exe) too', () =>
   );
 
   const script = path.win32.join(integrationDir, 'pwsh', 'shellIntegration.ps1');
-  assert.deepEqual(config.shellArgs, ['-NoExit', '-Command', `. '${script}'`]);
+  assert.deepEqual(config.shellArgs, ['-NoExit', '-Command', pwshLoad(script)]);
 });
 
 test('resolveSpawnConfig merges integration into an interactive pwsh -Command (e.g. Developer PowerShell)', () => {
@@ -1418,7 +1422,7 @@ test('resolveSpawnConfig merges integration into an interactive pwsh -Command (e
   assert.deepEqual(config.shellArgs, [
     '-NoExit',
     '-Command',
-    `& { Import-Module "C:\\VS\\Launch-VsDevShell.ps1" }; . '${script}'`,
+    `& { Import-Module "C:\\VS\\Launch-VsDevShell.ps1" }; ${pwshLoad(script)}`,
   ]);
 });
 
@@ -1438,7 +1442,7 @@ test('resolveSpawnConfig adds a -Command to an interactive pwsh launch that has 
   );
 
   const script = path.win32.join(integrationDir, 'pwsh', 'shellIntegration.ps1');
-  assert.deepEqual(config.shellArgs, ['-NoExit', '-NoLogo', '-Command', `. '${script}'`]);
+  assert.deepEqual(config.shellArgs, ['-NoExit', '-NoLogo', '-Command', pwshLoad(script)]);
 });
 
 test('resolveSpawnConfig leaves a non-interactive pwsh one-off alone (-Command without -NoExit)', () => {
@@ -1541,10 +1545,10 @@ test('resolveSpawnConfig quotes an apostrophe in the integration path for PowerS
     runtime(`C:\\Users\\${name}\\AppData\\Local\\Dormouse Terminal\\shell-integration`),
   ).shellArgs;
   assert.deepEqual(pwsh("O'Brien"), ['-NoExit', '-Command',
-    ". 'C:\\Users\\O''Brien\\AppData\\Local\\Dormouse Terminal\\shell-integration\\pwsh\\shellIntegration.ps1'"]);
+    pwshLoad("C:\\Users\\O''Brien\\AppData\\Local\\Dormouse Terminal\\shell-integration\\pwsh\\shellIntegration.ps1")]);
   // PowerShell also closes a single-quoted string at U+2018–U+201B.
   assert.deepEqual(pwsh('O\u2019Brien'), ['-NoExit', '-Command',
-    ". 'C:\\Users\\O\u2019\u2019Brien\\AppData\\Local\\Dormouse Terminal\\shell-integration\\pwsh\\shellIntegration.ps1'"]);
+    pwshLoad("C:\\Users\\O\u2019\u2019Brien\\AppData\\Local\\Dormouse Terminal\\shell-integration\\pwsh\\shellIntegration.ps1")]);
 
   const detector = apostropheWslDetector();
   assert.ok(detector.includes(

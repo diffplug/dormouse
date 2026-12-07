@@ -55,12 +55,28 @@ function bashArgsAreInjectable(shellArgs) {
   return (shellArgs || []).every((arg) => BASH_INJECTABLE_ARGS.has(arg));
 }
 
-// Build the PowerShell argument list that dot-sources our integration script,
-// or return null to leave the launch untouched. Profiles still load (no
-// -NoProfile). The path is a single-quoted literal so spaces (e.g. "Program
-// Files") survive; it sits under the user's profile directory, whose name may
-// hold a quote, so PowerShell's closing quotes (`'` and U+2018–U+201B) are
-// doubled, as `powerShellLiteral` in clipboard-ops.js does.
+// The `-Command` text that loads our integration script into the session's
+// global scope. It dot-sources the file's *text* as a script block, never the
+// file: execution policy gates script files, and Windows PowerShell's default
+// on Windows client is `Restricted`, which refuses the file with a red error
+// above the user's first prompt. Their policy stays in force for everything
+// else. `try` opens no scope, so the dot-source still lands globally; a session
+// that refuses even this (Constrained Language Mode) silently keeps a plain
+// prompt and the keystroke fallback. `ReadAllText` decodes UTF-8, where
+// Windows PowerShell's `Get-Content` would read the ANSI code page.
+//
+// The path is a single-quoted literal so spaces (e.g. "Program Files")
+// survive; it sits under the user's profile directory, whose name may hold a
+// quote, so PowerShell's closing quotes (`'` and U+2018–U+201B) are doubled,
+// as `powerShellLiteral` in clipboard-ops.js does.
+function powerShellLoad(script) {
+  const literal = `'${script.replace(/['‘-‛]/g, (c) => c + c)}'`;
+  return `try { . ([scriptblock]::Create([IO.File]::ReadAllText(${literal}))) } catch {}`;
+}
+
+// Build the PowerShell argument list that loads our integration script, or
+// return null to leave the launch untouched. Profiles still load (no
+// -NoProfile).
 //
 // We key on interactivity rather than "are there args": a launch that already
 // runs a startup command (e.g. the VS "Developer PowerShell", which is
@@ -73,7 +89,7 @@ function bashArgsAreInjectable(shellArgs) {
 // `resolveLoginArg` adds) stays first, the only position pwsh honors it in, and
 // the rest is judged as if it were absent.
 function powerShellIntegratedArgs(shellArgs, script) {
-  const dotSource = `. '${script.replace(/['\u2018-\u201b]/g, (c) => c + c)}'`;
+  const dotSource = powerShellLoad(script);
   const args = [...(shellArgs || [])];
   const is = (arg, ...names) => names.includes(arg.toLowerCase());
   const login = args.length > 0 && is(args[0], '-l', '-login') ? [args.shift()] : [];
