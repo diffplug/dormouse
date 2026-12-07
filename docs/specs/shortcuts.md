@@ -44,6 +44,7 @@ Standalone and the desktop playground — a bare Wall (VS Code) leaves these key
 | `k` or `x` | Close Workspace | Close the highlighted tab through its `×` action, including its confirmation (pinned: `docs/specs/layout.md` → Workspace tabs). |
 | `Enter` (Workspace tab) | Activate / focus | An inactive tab activates in command mode; an active tab enters its terminal in passthrough. |
 | `Enter` (`+`) | New Workspace | Creates and focuses its terminal in passthrough after mount. |
+| `?` (Workspace tab) | Tab menu | Opens the highlighted tab's menu (`docs/specs/layout.md` → Workspace tabs). |
 
 ## Navigation (command mode)
 
@@ -131,7 +132,8 @@ Live as the terminal context's are.
 | `Tab` / `Shift+Tab` | Focus cycle | Cycle popover/dialog controls. In terminal context, navigate controls into the aux terminal; once the aux terminal's xterm has focus, Tab belongs to its program. |
 | `Shift+F10` / `ContextMenu` | Workspace alert settings | On a focused baseboard alarm button (`docs/specs/alert.md` → Settings dialog). |
 | `Shift+F10` / `ContextMenu` | Workspace tab menu | On a focused Workspace tab. |
-| `↑` / `↓`, `Home` / `End` | Move in a menu | Tab menu rows; `Enter` chooses. |
+| `1`–`9` (menu open) | Choose a row | The numbered row, at once, however the menu opened ([layout.md](layout.md#menus)). |
+| `↑` / `↓`, `Home` / `End` | Move in a menu | `Enter` chooses; `Esc` or `Tab` closes. |
 | Prompted letter (unmodified, Shift optional) | Confirm kill | Type the letter shown; prompt routing: [layout.md](layout.md#kill-confirmation). |
 | `Enter` / `Esc` (stray-key prompt) | Type / stay | Raised by a key no command-mode binding claims ([layout.md](layout.md#keyboard-shortcuts-command-mode)). |
 | `Space` (command) | Activate control | On a focused button or switch; never a stray. |
