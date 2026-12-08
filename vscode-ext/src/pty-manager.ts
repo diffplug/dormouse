@@ -420,8 +420,8 @@ export function spawn(id: string, options?: PtySpawnOptions): void {
   if (options?.aux) auxPtys.set(id, options.aux);
   else auxPtys.delete(id);
   killedPtyIds.delete(id);
-  // What the id owed was the replaced generation's, which stays live if the
-  // spawn fails.
+  // What the id owed was the replaced generation's, which ends whether or
+  // not the spawn succeeds.
   outputFlow.reset([id]);
   // The fork inherits this process's environment, so its default shell too.
   ptyBuffers.set(id, createBufferEntry(true, undefined, options?.shell ?? resolveDefaultShell()));

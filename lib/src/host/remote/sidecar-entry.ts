@@ -653,7 +653,7 @@ export function createSidecarHost(options: SidecarHostOptions): SidecarHost {
           bridge.onPtySpawn(id, shellNonce);
           alertHost.respawn(id, alert);
           // Whatever the id owed belonged to the generation this replaces,
-          // which stays live if the spawn fails.
+          // which ends whether or not the spawn succeeds.
           flow.reset([id]);
           mgr.spawn(id, spawnOptions);
           // Rust's, never the webview's options: in the same tick as the
