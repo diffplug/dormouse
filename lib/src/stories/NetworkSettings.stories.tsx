@@ -90,15 +90,22 @@ async function settled(canvasElement: HTMLElement): Promise<Body> {
   return canvas;
 }
 
+/** Opens the connection list from its Details; the modal renders outside the canvas. */
+async function details(canvas: Body): Promise<Body> {
+  await userEvent.click(canvas.getByRole('button', { name: 'Details' }));
+  return within(await within(document.body).findByRole('dialog', { name: 'What Dormouse connects to' }));
+}
+
 /** Every new install: nothing leaves this computer unless its user clicks something. */
 export const Nothing: Story = {
   parameters: { primedBurrow: hosted(nothingPolicy()), primedUpdates: { checkedAt: null } },
   play: async ({ canvasElement }) => {
     const canvas = await settled(canvasElement);
     await expect(canvas.getByRole('radio', { name: /^Nowhere/ })).toHaveAttribute('aria-checked', 'true');
-    await canvas.findByText(/^Nothing\. Terminals, browser panes, and agents/);
     await canvas.findByText(/Checked only when you ask\. Never checked on this computer\./);
     await expect(canvas.getByRole('radio', { name: /^Anywhere/ })).toHaveAttribute('aria-checked', 'false');
+    await canvas.findByText(/^Connects to nothing on its own\./);
+    await (await details(canvas)).findByText(/^Nothing\. Terminals, browser panes, and agents/);
   },
 };
 
@@ -152,7 +159,7 @@ export const LocalNetworksFirstRun: Story = {
   parameters: { primedBurrow: hosted({ level: 'local', allowed: WIFI.prefixes, autoUpdate: false }) },
   play: async ({ canvasElement }) => {
     const canvas = await settled(canvasElement);
-    await canvas.findByText(/Only while a one-time link is open\./);
+    await (await details(canvas)).findByText(/Only while a one-time link is open\./);
   },
 };
 
@@ -164,6 +171,7 @@ export const LocalNetworksTypedRange: Story = {
   play: async ({ canvasElement }) => {
     const canvas = await settled(canvasElement);
     await canvas.findByText('Added range');
+    await userEvent.click(canvas.getByRole('button', { name: 'Add a range…' }));
     await userEvent.type(canvas.getByRole('textbox', { name: 'Add an allowed network range' }), '10.9.0.0/24');
     await userEvent.click(canvas.getByRole('button', { name: 'Add' }));
     await canvas.findByText('10.9.0.0/24');
@@ -251,7 +259,7 @@ export const LocalNetworksNoneAllowed: Story = {
   play: async ({ canvasElement }) => {
     const canvas = await settled(canvasElement);
     await canvas.findByText('No network is allowed, so no phone can connect.');
-    await canvas.findByText(/^Nothing\. Terminals, browser panes, and agents/);
+    await canvas.findByText(/^Connects to nothing on its own\./);
   },
 };
 
@@ -281,7 +289,7 @@ export const NowhereWithPaneNetwork: Story = {
   parameters: { primedBurrow: hosted({ ...nothingPolicy(), allowed: TAILSCALE.prefixes }) },
   play: async ({ canvasElement }) => {
     const canvas = await settled(canvasElement);
-    await canvas.findByText(/^Nothing\. Terminals, browser panes, and agents/);
+    await canvas.findByText(/^Connects to nothing on its own\./);
     await canvas.findByText(/Pages on a network you allow can reach services on this computer/);
     await expect(canvas.getByRole('switch', { name: /^Allow Tailscale/ })).toHaveAttribute('aria-checked', 'true');
   },
@@ -298,10 +306,11 @@ export const LocalNetworksEnrolled: Story = {
   parameters: { primedBurrow: hosted({ level: 'local', allowed: WIFI.prefixes, autoUpdate: false }, HOSTED_ENROLLED) },
   play: async ({ canvasElement }) => {
     const canvas = await settled(canvasElement);
-    await canvas.findByText(/Never terminal traffic\./);
     await canvas.findByText('Your phone, directly, on an allowed network');
     await canvas.findByText('relay.dormouse.sh → your phone’s push service');
-    await expect(canvas.queryByText(/Only while a one-time link is open\./)).toBeNull();
+    const connections = await details(canvas);
+    await connections.findByText(/Never terminal traffic\./);
+    await expect(connections.queryByText(/Only while a one-time link is open\./)).toBeNull();
   },
 };
 
@@ -313,9 +322,9 @@ export const AnywhereEnrolled: Story = {
   },
   play: async ({ canvasElement }) => {
     const canvas = await settled(canvasElement);
-    await canvas.findByText(/terminal traffic when a phone can’t connect directly\./);
     await canvas.findByText(CLOUDFLARE_STUN_HOST);
     await canvas.findByText('Your phone, directly');
+    await (await details(canvas)).findByText(/terminal traffic when a phone can’t connect directly\./);
   },
 };
 
@@ -332,7 +341,7 @@ export const SwitchingLevels: Story = {
     await canvas.findByText(CLOUDFLARE_STUN_HOST);
     await canvas.findByText(/^Browser panes preview pages on these networks\./);
     await userEvent.click(canvas.getByRole('radio', { name: /^Nowhere/ }));
-    await canvas.findByText(/^Nothing\. Terminals, browser panes, and agents/);
+    await canvas.findByText(/^Connects to nothing on its own\./);
     await canvas.findByText('Allowed networks');
     await canvas.findByText('Choose a level other than Nowhere above to connect a phone.');
   },
@@ -346,7 +355,7 @@ export const ManagedVoice: Story = {
   },
   play: async ({ canvasElement }) => {
     const canvas = await settled(canvasElement);
-    await canvas.findByText(/When an alert is spoken in Natural Voice\./);
+    await (await details(canvas)).findByText(/When an alert is spoken in Natural Voice\./);
   },
 };
 

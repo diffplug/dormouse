@@ -1,8 +1,12 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { clsx } from 'clsx';
 import { SwitchRow } from './AlarmSettingsControls';
+import { useAnchoredModalMotion } from './anchored-modal-motion';
 import {
   INLINE_ACTION_CLASS,
+  MODAL_OVERLAY_INSET,
+  ModalCloseButton,
+  ModalFrame,
   OnOffSwitch,
   SETTINGS_SECTION,
   SUBTLE_ACTION_COLOR_CLASS,
@@ -297,7 +301,7 @@ export function NetworkSettings() {
         onLevel={(level) => void save(chooseLevel(level))}
       />
       {error ? <div className={ERROR}>{error}</div> : null}
-      <ConnectionList rows={rows} />
+      <ConnectionSummary rows={rows} />
       <AllowedNetworks network={network} />
     </div>
   );
@@ -365,17 +369,71 @@ function LevelPicker({ choices, level, onLevel }: {
   );
 }
 
-function ConnectionList({ rows }: { rows: ConnectionRow[] }) {
+/**
+ * Where the level sends things, at a glance: each destination by name, and
+ * Details for when and what, so the allowed networks stay beside the level.
+ */
+function ConnectionSummary({ rows }: { rows: ConnectionRow[] }) {
+  const [open, setOpen] = useState(false);
+  const details = useRef<HTMLButtonElement>(null);
   return (
-    <section className={SETTINGS_SECTION} aria-labelledby="network-connections-label">
-      <div id="network-connections-label" className={LABEL}>What Dormouse connects to</div>
+    <div className="mt-2 text-sm leading-relaxed text-muted">
+      {rows.length === 0 ? 'Connects to nothing on its own.' : (
+        <>
+          Connects to{' '}
+          {rows.map((row, position) => (
+            <Fragment key={position}>
+              {position > 0 ? ' · ' : null}
+              <span className="text-foreground">{row.to}</span>
+            </Fragment>
+          ))}
+          .
+        </>
+      )}{' '}
+      <button ref={details} type="button" aria-haspopup="dialog" className={INLINE_ACTION_CLASS} onClick={() => setOpen(true)}>
+        Details
+      </button>
+      {open ? <ConnectionDetails rows={rows} anchorRef={details} onClosed={() => setOpen(false)} /> : null}
+    </div>
+  );
+}
+
+const CONNECTIONS_TITLE_ID = 'network-connections-title';
+
+/** Every connection the level opens: to where, when, and carrying what. */
+function ConnectionDetails({ rows, anchorRef, onClosed }: {
+  rows: ConnectionRow[];
+  anchorRef: RefObject<HTMLElement | null>;
+  onClosed: () => void;
+}) {
+  const surfaceRef = useRef<HTMLDivElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
+  const close = useAnchoredModalMotion(surfaceRef, anchorRef, () => {
+    onClosed();
+    anchorRef.current?.focus();
+  });
+  return (
+    <ModalFrame
+      titleId={CONNECTIONS_TITLE_ID}
+      layer="app"
+      overlayClassName={MODAL_OVERLAY_INSET}
+      className="w-full max-w-lg"
+      surfaceRef={surfaceRef}
+      initialFocusRef={closeRef}
+      onEscape={close}
+      onOutsideClick={close}
+    >
+      <div className="flex items-center justify-between gap-3">
+        <h2 id={CONNECTIONS_TITLE_ID} className="text-sm font-semibold text-foreground">What Dormouse connects to</h2>
+        <ModalCloseButton ref={closeRef} onClick={close} />
+      </div>
       {rows.length === 0 ? (
         <div className={HINT}>
           Nothing. Terminals, browser panes, and agents still reach whatever you open in them,
           including those Dormouse restores at launch.
         </div>
       ) : (
-        <dl className="mt-1.5 grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-x-4 text-sm">
+        <dl className="mt-2 grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-x-4 text-sm">
           {rows.map((row, position) => (
             <div key={position} className="col-span-2 grid grid-cols-subgrid border-t border-border py-1 first:border-t-0">
               <dt className="break-words text-foreground">{row.to}</dt>
@@ -384,7 +442,7 @@ function ConnectionList({ rows }: { rows: ConnectionRow[] }) {
           ))}
         </dl>
       )}
-    </section>
+    </ModalFrame>
   );
 }
 
@@ -400,6 +458,7 @@ function allOn(item: NetworkInterfaceInfo, allowed: readonly string[]): boolean 
 
 function AllowedNetworks({ network }: { network: NetworkPolicyResult }) {
   const [draft, setDraft] = useState('');
+  const [adding, setAdding] = useState(false);
   const { error, save } = useSave();
   const { interfaces, policy: { allowed } } = network;
   // **Every allowed range is shown**: one no switch reading On covers — typed,
@@ -466,36 +525,49 @@ function AllowedNetworks({ network }: { network: NetworkPolicyResult }) {
           );
         })}
       </div>
-      <form
-        className={`${UNDER_SWITCH_INDENT} mt-2 flex items-center gap-2`}
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (!looksLikeCidr(range)) return;
-          void add([range]).then((saved) => {
-            if (saved) setDraft('');
-          });
-        }}
-      >
-        <TextInput
-          value={draft}
-          onChange={setDraft}
-          placeholder="Add a range, e.g. 10.8.0.0/24"
-          aria-label="Add an allowed network range"
-          className="text-sm"
-        />
-        <button type="submit" disabled={!looksLikeCidr(range)} className={modalActionButton()}>Add</button>
-      </form>
-      {error ? <div className={`${UNDER_SWITCH_INDENT} ${ERROR}`}>{error}</div> : null}
       {phones && allowed.length === 0 ? (
         <div className={`${UNDER_SWITCH_INDENT} ${ERROR}`}>
           No network is allowed, so no phone can connect.
         </div>
       ) : null}
-      <div className={`${UNDER_SWITCH_INDENT} ${HINT}`}>
-        A range matches any network using the same addresses, so another Wi-Fi on 192.168.1.x matches
-        192.168.1.0/24 too. Pairing still decides which phones may connect, and pages on the internet never
-        preview.
+      {/* Typing a range is rare; the switches above are the usual way. */}
+      <div className={UNDER_SWITCH_INDENT}>
+        {adding ? (
+          <>
+            <form
+              className="mt-2 flex items-center gap-2"
+              onSubmit={(event) => {
+                event.preventDefault();
+                if (!looksLikeCidr(range)) return;
+                void add([range]).then((saved) => {
+                  if (saved) setDraft('');
+                });
+              }}
+            >
+              <TextInput
+                value={draft}
+                onChange={setDraft}
+                placeholder="e.g. 10.8.0.0/24"
+                aria-label="Add an allowed network range"
+                className="text-sm"
+                autoFocus
+              />
+              <button type="submit" disabled={!looksLikeCidr(range)} className={modalActionButton()}>Add</button>
+            </form>
+            <div className={HINT}>
+              A range matches any network using the same addresses, so another Wi-Fi on 192.168.1.x matches
+              192.168.1.0/24 too. Pairing still decides which phones may connect, and pages on the internet never
+              preview.
+            </div>
+          </>
+        ) : (
+          <button type="button" className={`mt-2 text-sm ${INLINE_ACTION_CLASS}`} onClick={() => setAdding(true)}>
+            Add a range…
+          </button>
+        )}
       </div>
+      {/* A switch's refusal too, so it shows with the form folded. */}
+      {error ? <div className={`${UNDER_SWITCH_INDENT} ${ERROR}`}>{error}</div> : null}
     </section>
   );
 }

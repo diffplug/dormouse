@@ -561,10 +561,28 @@ describe('Settings → Network', () => {
     expect(text()).not.toContain('couldn’t reach this computer');
   });
 
+  it('names each destination by the level, with when and what behind Details, and folds typing a range', async () => {
+    link({ status: UNENROLLED_STATUS, network: networkPolicyResult(ANYWHERE, 'hosted', INTERFACES) });
+    await render();
+    const summary = button('Details').parentElement!;
+    expect(summary.textContent).toContain(`Connects to relay.dormouse.sh · ${CLOUDFLARE_STUN_HOST}`);
+    expect(text()).not.toContain('Only while a one-time link is open');
+    expect(container.querySelector('input[aria-label="Add an allowed network range"]')).toBeNull();
+
+    await act(async () => button('Details').click());
+    const details = document.querySelector('[role="dialog"]')!;
+    expect(details.textContent).toContain('What Dormouse connects to');
+    expect(details.textContent).toContain('Only while a one-time link is open');
+
+    await act(async () => button('Add a range…').click());
+    expect(document.activeElement).toBe(container.querySelector('input[aria-label="Add an allowed network range"]'));
+  });
+
   it('says how many ranges may be allowed rather than sending one too many', async () => {
     const full = Array.from({ length: MAX_ALLOWED_NETWORKS }, (_, i) => `10.${i}.0.0/16`);
     link({ status: UNENROLLED_STATUS, network: networkPolicyResult({ ...LOCAL, allowed: full }, 'hosted', INTERFACES) });
     await render();
+    await act(async () => button('Add a range…').click());
     const input = container.querySelector<HTMLInputElement>('input[aria-label="Add an allowed network range"]')!;
     await act(async () => setNativeFieldValue(input, '10.99.0.0/16'));
     await act(async () => button('Add').click());
@@ -600,7 +618,10 @@ describe('Settings → Network', () => {
   it('lists the update check in a window without the updater’s port, which the build still runs', async () => {
     link({ status: UNENROLLED_STATUS, network: networkPolicyResult({ ...LOCAL, autoUpdate: true }, 'hosted', INTERFACES) });
     await render();
-    const listed = () => [...container.querySelectorAll('dt')].map((dt) => dt.textContent);
+    const listed = () => {
+      act(() => button('Details').click());
+      return [...document.querySelectorAll('dt')].map((dt) => dt.textContent);
+    };
     expect(listed()).toContain('dormouse.sh');
 
     // VS Code's Marketplace updates the extension, so nothing of Dormouse's checks.
@@ -621,6 +642,7 @@ describe('Settings → Network', () => {
     });
     await render();
 
+    await act(async () => button('Add a range…').click());
     const input = container.querySelector<HTMLInputElement>('input[aria-label="Add an allowed network range"]')!;
     await act(async () => setNativeFieldValue(input, ' 10.8.0.7/24 '));
     await act(async () => button('Add').click());
