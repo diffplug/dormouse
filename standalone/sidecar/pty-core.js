@@ -393,8 +393,8 @@ function hostDirectory(dir, { platform, shell }) {
 //        Windows-side injection can't reach. We append a `sh -c` detector that
 //        execs bash with our `--init-file` (the bash script on the Windows FS,
 //        referenced via its `/mnt/...` path) when the user's login shell is bash,
-//        and otherwise execs their login shell unchanged — so non-bash users keep
-//        their shell. bash is the only WSL shell we integrate for now.
+//        and otherwise execs their login shell — so non-bash users keep their
+//        shell, fish with its key handler. bash is the only WSL shell we integrate.
 function applyShellIntegration(shell, env, shellArgs, integrationDir, runtime = {}, shellNonce) {
   const fsModule = runtime.fsModule || fs;
   const platformPath = (runtime.platform || process.platform) === 'win32' ? path.win32 : path.posix;
@@ -445,10 +445,11 @@ function applyShellIntegration(shell, env, shellArgs, integrationDir, runtime = 
       // `--` wsl.exe runs the command through the distro's default shell, which
       // expands `$u` and `$login` before sh sees them. It reads the login shell
       // from /etc/passwd (NSS-independent, unlike getent which flaked on cold
-      // starts) and: steps aside for an explicit zsh/fish login shell; otherwise
-      // execs bash with our init-file when bash exists (covering bash and an empty
-      // detection — the safe default, since bash is near-universal on WSL); and
-      // falls back to the login shell only when bash is absent (e.g. Alpine). The
+      // starts) and: steps aside for an explicit zsh/fish login shell, whether or
+      // not the distro has bash, giving fish its key handler; otherwise execs bash
+      // with our init-file when bash exists (covering bash and an empty detection
+      // — the safe default, since bash is near-universal on WSL); and falls back
+      // to the login shell only when bash is absent (e.g. Alpine). The
       // init-file path is single-quoted for sh so spaces ("Program Files") survive,
       // with each `'` (a user name may hold one) written as `'\''`. The
       // environment stops at wsl.exe, so the nonce rides the detector, to bash
@@ -459,8 +460,8 @@ function applyShellIntegration(shell, env, shellArgs, integrationDir, runtime = 
       const detector = [
         'u=$(whoami 2>/dev/null);',
         'login=$(grep "^$u:" /etc/passwd 2>/dev/null | cut -d: -f7);',
-        'if command -v bash >/dev/null 2>&1; then',
-        `case "$login" in *zsh) exec "$login" -l;; *fish) exec "$login" -l --init-command '${FISH_KEY_HANDLER}';; *) ${signBash}exec bash --init-file ${quotedMount} -i;; esac; fi;`,
+        `case "$login" in *zsh) exec "$login" -l;; *fish) exec "$login" -l --init-command '${FISH_KEY_HANDLER}';; esac;`,
+        `if command -v bash >/dev/null 2>&1; then ${signBash}exec bash --init-file ${quotedMount} -i; fi;`,
         'exec "${login:-/bin/sh}" -l',
       ].join(' ');
       return { env, shellArgs: [...shellArgs, '-e', 'sh', '-c', detector] };
