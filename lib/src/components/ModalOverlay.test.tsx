@@ -130,24 +130,25 @@ it('presses the choice a bare key names, but not a disabled one, nor from a text
   expect(chose).toHaveBeenCalledExactlyOnceWith(1);
 });
 
-// The release would reach the terminal a choice that closes its dialog refocuses.
-it("keeps a pressed choice's release, and only that one, from its target", () => {
+// A choice acts on its key's release, which would reach the terminal the closing dialog refocuses.
+it("acts on a choice's release, keeping that release, and only that one, from its target", () => {
   const chose = vi.fn();
   act(() => root.render(<ModalFrame titleId="title"><h2 id="title">Title</h2>
-    <ModalChoiceButton choiceKey="1" onClick={chose}>One</ModalChoiceButton>
+    <ModalChoiceButton choiceKey="1" onClick={() => { chose(); root.render(null); }}>One</ModalChoiceButton>
   </ModalFrame>));
   act(() => document.body.dispatchEvent(new KeyboardEvent('keydown', { key: '1', code: 'Digit1', bubbles: true, cancelable: true })));
-  expect(chose).toHaveBeenCalledOnce();
-  act(() => root.render(null));
+  expect(chose).not.toHaveBeenCalled();
+  expect(document.querySelector('[data-modal-key="1"]')!.hasAttribute('data-key-pressed')).toBe(true);
   const released: string[] = [];
   const terminal = document.body.appendChild(document.createElement('textarea'));
   terminal.addEventListener('keyup', (event) => released.push(event.code));
-  const release = (code: string) => terminal.dispatchEvent(new KeyboardEvent('keyup', { code, bubbles: true }));
-  release('Digit1');
-  expect(released).toEqual([]);
-  release('Digit1');
+  const release = (code: string) => act(() => { terminal.dispatchEvent(new KeyboardEvent('keyup', { code, bubbles: true })); });
   release('Digit2');
-  expect(released).toEqual(['Digit1', 'Digit2']);
+  expect(chose).not.toHaveBeenCalled();
+  release('Digit1');
+  expect(chose).toHaveBeenCalledOnce();
+  expect(document.querySelector('[role="dialog"]')).toBeNull();
+  expect(released).toEqual(['Digit2']);
   terminal.remove();
 });
 
@@ -167,32 +168,41 @@ it('cancels a held Enter or Space on a control, but not in a text field', () => 
   expect(press(document.querySelector('[role="dialog"] textarea')!, 'Enter', true)).toBe(false);
 });
 
-// A choice that closes its dialog refocuses a terminal while the key is still down.
-it("keeps a pressed choice's repeats from the terminal, until a fresh press or a lost release", () => {
+// A held choice key repeats into whatever has the focus; it drops on Escape or a lost release.
+it("keeps a held choice's repeats from the terminal, and drops the choice on Escape or a lost release", () => {
   const terminal = document.body.appendChild(document.createElement('textarea'));
   const seen: string[] = [];
   terminal.addEventListener('keydown', (event) => seen.push(event.repeat ? 'repeat' : 'fresh'));
-  const choose = () => {
-    act(() => root.render(<ModalFrame titleId="title"><h2 id="title">Title</h2>
-      <ModalChoiceButton choiceKey="1" onClick={() => root.render(null)}>One</ModalChoiceButton>
+  const chose = vi.fn();
+  const press = () => {
+    act(() => root.render(<ModalFrame titleId="title" onEscape={() => root.render(null)}><h2 id="title">Title</h2>
+      <ModalChoiceButton choiceKey="1" onClick={() => { chose(); root.render(null); }}>One</ModalChoiceButton>
     </ModalFrame>));
     act(() => document.body.dispatchEvent(new KeyboardEvent('keydown', { key: '1', code: 'Digit1', bubbles: true, cancelable: true })));
-    expect(document.querySelector('[role="dialog"]')).toBeNull();
   };
   const type = (repeat: boolean) => act(() => terminal.dispatchEvent(new KeyboardEvent('keydown', { key: '1', code: 'Digit1', repeat, bubbles: true, cancelable: true })));
-  choose();
+  const release = () => act(() => { terminal.dispatchEvent(new KeyboardEvent('keyup', { key: '1', code: 'Digit1', bubbles: true })); });
+  press();
   type(true);
   type(true);
   expect(seen).toEqual([]);
+  release();
+  expect(chose).toHaveBeenCalledOnce();
   type(false);
   type(true);
   expect(seen).toEqual(['fresh', 'repeat']);
-  // Its release went to another app: the next press and release are the terminal's.
-  seen.length = 0;
-  choose();
+  // Escape lets the choice go and leaves the dialog open; so does losing the window.
+  press();
+  const escape = new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true });
+  act(() => { document.body.dispatchEvent(escape); });
+  expect(escape.defaultPrevented).toBe(true);
+  release();
+  press();
   act(() => window.dispatchEvent(new Event('blur')));
-  type(true);
-  expect(seen).toEqual(['repeat']);
+  release();
+  expect(chose).toHaveBeenCalledOnce();
+  expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+  expect(document.querySelector('[data-key-pressed]')).toBeNull();
   terminal.remove();
 });
 

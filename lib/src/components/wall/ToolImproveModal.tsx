@@ -9,7 +9,7 @@ import { Fragment, useEffect, useId, useRef, useState, useSyncExternalStore, typ
 import { CaretDownIcon, CaretRightIcon, CheckIcon, CopyIcon, TerminalIcon } from '@phosphor-icons/react';
 import { clsx } from 'clsx';
 import { printableExact } from 'dor/commands/terminal-text';
-import { MODAL_OVERLAY_INSET, modalActionButton, ModalCloseButton, ModalFrame, modalReviewBlock, OVERLAY_MAX_HEIGHT, Shortcut, SUBTLE_ACTION_INTERACTION_CLASS } from '../design';
+import { MODAL_OVERLAY_INSET, modalActionButton, ModalCloseButton, ModalFrame, modalReviewBlock, OVERLAY_MAX_HEIGHT, PRESS_SHRINK_CLASS, Shortcut, SUBTLE_ACTION_INTERACTION_CLASS } from '../design';
 import { messageOf } from '../../lib/errors';
 import { writeTextOrThrow } from '../../lib/clipboard-write';
 import { getPlatform, IS_MAC } from '../../lib/platform';
@@ -134,7 +134,7 @@ function ApproachPicker({ approach, onApproach }: { approach: ToolImproveApproac
       const selected = choice.id === approach;
       return <button key={choice.id} type="button" role="radio" aria-checked={selected} tabIndex={selected ? 0 : -1} title={choice.detail} data-modal-key={position + 1}
         onClick={() => onApproach(choice.id)} onKeyDown={event => move(event, position)}
-        className="flex items-center gap-1.5 rounded px-1 py-0.5 text-left hover:bg-current/10 focus-visible:outline focus-visible:outline-focus-ring">
+        className={`flex items-center gap-1.5 rounded px-1 py-0.5 text-left ${PRESS_SHRINK_CLASS} hover:bg-current/10 focus-visible:outline focus-visible:outline-focus-ring`}>
         <span aria-hidden className={clsx('flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full', selected ? 'bg-link/25' : 'bg-foreground/10')}>
           {selected && <span className="h-2 w-2 rounded-full bg-link" />}
         </span>

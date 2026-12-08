@@ -173,7 +173,8 @@ const viewers = { handlers: [
 const button = (text: string) => [...document.body.querySelectorAll('button')].find(button => label(button) === text)!;
 const label = (element: Element | null) => element?.textContent?.replace(/\[[^\]]*\]/g, '').trim();
 const hasOpenButton = () => [...document.body.querySelectorAll('button')].some(button => label(button)?.startsWith('Open '));
-const press = (key: string) => act(() => { document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })); });
+// Down and up: a keyed choice acts on its release.
+const press = (key: string) => act(() => { const target = document.activeElement!; for (const type of ['keydown', 'keyup']) target.dispatchEvent(new KeyboardEvent(type, { key, bubbles: true, cancelable: true })); });
 const alertText = () => document.body.querySelector('[role="alert"]')?.textContent;
 const answer = async (request: Request, result: DorControlResult) => { await act(async () => request.respond(result)); };
 const requestFile = async (lookup: DorControlResult = { ok: true, result: viewers }) => {

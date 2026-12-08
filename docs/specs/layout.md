@@ -242,7 +242,7 @@ flowchart TD
 
 Every open dialog holds its own reference-counted lease on the dialog gate; command-mode dispatch resumes only once the last lease is released.
 
-**Must let only the topmost modal (highest layer, then latest) take keys and focus.** A key-marked choice answers its key outside text fields, numbered by position from `1`, disabled included, default first. **Never number a dialog a program can raise, or one raised after the gesture.** **Never let Enter change meaning, or an auto-repeat press anything, in a dialog.** **Must swallow repeats and `keyup` of keys held past a dialog, frames and webviews excepted.** **Must draw a pane's dialog inside it**, answering only its own keys, leasing only while focused.
+**Must let only the topmost modal (highest layer, then latest) take keys and focus.** A key-marked choice answers its key outside text fields, numbered by position from `1`, disabled included, default first. **Must press every keyed choice (a dialog's, a menu row, a context's control or list row) on its key's release, holding it down until then**, as a pointer press does: another key pressed first presses it at once, `Esc` or the window losing focus drops it, and a key with no code presses at once. **Never number a dialog a program can raise, or one raised after the gesture.** **Never let Enter change meaning, or an auto-repeat press anything, in a dialog.** **Must swallow repeats and `keyup` of keys held past a dialog, frames and webviews excepted.** **Must draw a pane's dialog inside it**, answering only its own keys, leasing only while focused.
 
 **Must raise the stray-key prompt on a key no command-mode binding claims**: a printed character (Space included) or Backspace, with no modifier but Shift. A bound key inert on the selection (`t` on a Door) is not one, nor is a key the focused control uses (Space on a button, any key in a text field); a bare Wall's digit is. The prompt answers every key ahead of the dialog gate, so the rest of a word typed in the wrong mode reaches neither a verb nor the Session:
 
@@ -369,7 +369,7 @@ Source of truth: `usePaneRename` in `lib/src/components/wall/use-pane-rename.tsx
 
 ## Menus
 
-**Must number an anchored menu's rows `1`–`9` by position, disabled rows included, and act on a bare digit at once, however the menu opened.** Rows past nine have none; a row may answer a fixed key instead (Other… on `0`). Arrows, `Home`, and `End` move; `Enter` takes the focused row; `Escape` or `Tab` closes, returning focus to the trigger. Focus enters on the chosen row, else the first.
+**Must number an anchored menu's rows `1`–`9` by position, disabled rows included, and act on a bare digit however the menu opened**, on its release ([Keyboard](#keyboard-shortcuts-command-mode)). Rows past nine have none; a row may answer a fixed key instead (Other… on `0`). Arrows, `Home`, and `End` move; `Enter` takes the focused row; `Escape` or `Tab` closes, returning focus to the trigger. Focus enters on the chosen row, else the first.
 
 **Inside a dialog, `Escape` must close an open menu or inline confirm before the dialog.** An inline confirm focuses its safe choice; cancelling refocuses the button that asked.
 

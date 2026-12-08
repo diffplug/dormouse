@@ -15,7 +15,7 @@ import { ThemeList } from './theme-picker/ThemeList';
 import { getThemePreview, ThemePreview } from './theme-picker/ThemePreview';
 import { ThemeStoreDialog } from './theme-picker/ThemeStoreDialog';
 import { useAnchoredMenu, useCloseOnOutsideAndEscape } from './use-anchored-menu';
-import { OVERLAY_MAX_HEIGHT, POPUP_SURFACE_CLASS, themePreviewButton } from './design';
+import { OVERLAY_MAX_HEIGHT, POPUP_SURFACE_CLASS, PRESS_SHRINK_CLASS, themePreviewButton } from './design';
 import { useBrowserLayoutEffect } from '../lib/use-browser-layout-effect';
 
 /**
@@ -193,7 +193,7 @@ export function ThemePicker({
                   setOpen(false);
                   setDebuggerOpen(true);
                 }}
-                className="w-full rounded px-3 py-1.5 text-left text-sm font-medium text-foreground transition-opacity hover:opacity-85"
+                className={`w-full rounded px-3 py-1.5 text-left text-sm font-medium text-foreground ${PRESS_SHRINK_CLASS} hover:opacity-85`}
               >
                 Debug current theme
               </button>
@@ -206,7 +206,7 @@ export function ThemePicker({
                   setOpen(false);
                   setStoreOpen(true);
                 }}
-                className="w-full rounded px-3 py-1.5 text-left text-sm font-medium text-link transition-opacity hover:opacity-85"
+                className={`w-full rounded px-3 py-1.5 text-left text-sm font-medium text-link ${PRESS_SHRINK_CLASS} hover:opacity-85`}
               >
                 Install theme from OpenVSX
               </button>

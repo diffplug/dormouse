@@ -295,7 +295,8 @@ describe('Break', () => {
     await harness.flush();
     const context = document.querySelector<HTMLElement>('[data-terminal-context]');
     expect(context?.querySelector('[aria-label="Break this Tool apart"]')).not.toBeNull();
-    await act(async () => { context!.dispatchEvent(new KeyboardEvent('keydown', { key: 'b', bubbles: true, cancelable: true })); });
+    // Down and up: a context's keys act on release.
+    await act(async () => { for (const type of ['keydown', 'keyup']) context!.dispatchEvent(new KeyboardEvent(type, { key: 'b', bubbles: true, cancelable: true })); });
     await harness.flush();
   };
   /** Break, then type the confirmation's letter. */

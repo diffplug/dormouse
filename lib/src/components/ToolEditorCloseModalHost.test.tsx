@@ -12,7 +12,9 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 const primaries = () => [...document.querySelectorAll('[role="dialog"] button.bg-header-active-bg')];
 
 const press = (key: string) => act(async () => {
-  document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+  // Down and up: a keyed choice acts on its release.
+  const target = document.activeElement!;
+  for (const type of ['keydown', 'keyup']) target.dispatchEvent(new KeyboardEvent(type, { key, bubbles: true, cancelable: true }));
 });
 
 async function ask(userGesture: boolean, answer: (allowed: Promise<boolean>) => Promise<void>) {

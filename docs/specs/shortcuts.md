@@ -127,12 +127,12 @@ Live as the terminal context's are.
 | Key | Action | Description |
 |-----|--------|-------------|
 | `Esc` | Close / cancel | Dismiss a dialog or popover; cancel a rename or kill confirmation; abort an in-progress sash or pane drag. |
-| `1`–`9` (numbered dialog) | Choose | Acts at once; `Enter` takes the focused default, `1`. Owned by [layout.md](layout.md#keyboard-shortcuts-command-mode). |
+| `1`–`9` (numbered dialog) | Choose | Acts on release; `Enter` takes the focused default, `1`. Owned by [layout.md](layout.md#keyboard-shortcuts-command-mode). |
 | `Enter` | Confirm rename | Save the new name while renaming a pane; blur commits too. |
 | `Tab` / `Shift+Tab` | Focus cycle | Cycle popover/dialog controls. In terminal context, navigate controls into the aux terminal; once the aux terminal's xterm has focus, Tab belongs to its program. |
 | `Shift+F10` / `ContextMenu` | Workspace alert settings | On a focused baseboard alarm button (`docs/specs/alert.md` → Settings dialog). |
 | `Shift+F10` / `ContextMenu` | Workspace tab menu | On a focused Workspace tab. |
-| `1`–`9` (menu open) | Choose a row | The numbered row, at once, however the menu opened ([layout.md](layout.md#menus)). |
+| `1`–`9` (menu open) | Choose a row | The numbered row, on release, however the menu opened ([layout.md](layout.md#menus)). |
 | `↑` / `↓`, `Home` / `End` | Move in a menu | `Enter` chooses; `Esc` or `Tab` closes. |
 | Prompted letter (unmodified, Shift optional) | Confirm kill | Type the letter shown; prompt routing: [layout.md](layout.md#kill-confirmation). |
 | `Enter` / `Esc` (stray-key prompt) | Type / stay | Raised by a key no command-mode binding claims ([layout.md](layout.md#keyboard-shortcuts-command-mode)). |

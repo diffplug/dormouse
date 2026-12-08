@@ -3,6 +3,19 @@
  * Free of the app shell's body and type-scale rules, so a host that renders a
  * Wall inside its own design (the homepage's VS Code demo) can import it. */
 
+/* Motion tokens (DESIGN.md -> "Motion"). Plain custom properties, not @theme,
+ * because the VS Code demo imports this file without Tailwind. `theme.css`
+ * spells the curve and the fast duration as Tailwind's transition defaults,
+ * and `MOTION_MS` in components/design.tsx spells the durations for JS;
+ * design.test.ts holds the three to one another. */
+:root {
+  --motion-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --motion-ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --motion-ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --motion-fast: 150ms;
+  --motion-enter: 200ms;
+}
+
 /* --- Lath host (the tiling engine binding) ---
  *
  * The HTML adapter for Lath (docs/specs/tiling-engine.md → "The HTML adapter
@@ -41,16 +54,12 @@
   pointer-events: none;
   background-color: var(--color-app-bg);
   opacity: 0;
-  transition: opacity 200ms ease-out;
+  transition: opacity var(--motion-enter) var(--motion-ease-out);
 }
 
 .lath-host .lath-leaf[data-receded]::after {
   /* The strong modal backdrop's strength (`modalOverlay` in design.tsx). */
   opacity: 0.55;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .lath-host .lath-leaf::after { transition: none; }
 }
 
 .lath-host .lath-leaf-header {
@@ -100,52 +109,55 @@
   [data-ring='outline'] { animation: none !important; }
 }
 
-/* --- Kill-dialog confirm animation --- */
+/* --- Kill-dialog confirm animation ---
+ * The dialog leaves without overshoot; only the letter springs. Reduced motion
+ * keeps the fade and the brightening, not the scale. KILL_CONFIRM_MS waits
+ * these out. */
 
 @keyframes kill-overlay-confirm {
-  0%   { opacity: 1; transform: scale(1); }
-  30%  { opacity: 1; transform: scale(1.02); }
-  100% { opacity: 0; transform: scale(0.96); }
+  to { opacity: 0; transform: scale(0.97); }
 }
 
 @keyframes kill-letter-flash {
   0%   { transform: scale(1);    filter: brightness(1); }
-  40%  { transform: scale(1.25); filter: brightness(1.6); }
+  40%  { transform: scale(1.15); filter: brightness(1.6); }
   100% { transform: scale(1);    filter: brightness(1); }
 }
 
-.kill-overlay-confirm { animation: kill-overlay-confirm 220ms cubic-bezier(0.34, 1.56, 0.64, 1) forwards; }
-.kill-letter-flash    { animation: kill-letter-flash    220ms cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+.kill-overlay-confirm { animation: kill-overlay-confirm var(--motion-fast) var(--motion-ease-out) forwards; }
+.kill-letter-flash    { animation: kill-letter-flash    var(--motion-fast) var(--motion-ease-spring) forwards;
                         display: inline-block; transform-origin: center; }
 
 @media (prefers-reduced-motion: reduce) {
   .kill-overlay-confirm,
-  .kill-letter-flash { animation-duration: 1ms; }
+  .kill-letter-flash { transform: none !important; }
 }
 
-/* --- Confirmation flash for a popup button (the mouse override banner's) --- */
+/* --- Confirmation flash for a popup button (the mouse override banner's,
+ * which applies its choice once the flash has played) --- */
 
 @keyframes copy-flash {
   0%   { transform: scale(1);    }
-  45%  { transform: scale(1.08); }
+  45%  { transform: scale(1.05); }
   100% { transform: scale(1);    }
 }
 .animate-copy-flash {
-  animation: copy-flash 260ms cubic-bezier(0.34, 1.56, 0.64, 1);
+  animation: copy-flash var(--motion-fast) var(--motion-ease-spring);
   transform-origin: center;
 }
 @media (prefers-reduced-motion: reduce) {
   .animate-copy-flash { animation: none; }
 }
 
-/* --- A reused pane's header: two pulses, one with reduced motion --- */
+/* --- A reused pane's header: two pulses, one with reduced motion ---
+ * Never `animation: none`: SurfacePaneHeader clears the wash on animationend. */
 
 @keyframes surface-flash {
   0%, 100% { opacity: 0; }
   50%      { opacity: 1; }
 }
 .animate-surface-flash {
-  animation: surface-flash 420ms ease-in-out 2 forwards;
+  animation: surface-flash 300ms var(--motion-ease-in-out) 2 forwards;
 }
 @media (prefers-reduced-motion: reduce) {
   .animate-surface-flash { animation-iteration-count: 1; }
@@ -161,24 +173,30 @@
 }
 /* Gated in JS by `motionIsInstant()`, which also covers `cfg.layout.animate`. */
 .animate-copy-flash-fill {
-  animation: copy-flash-fill 500ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: copy-flash-fill 300ms var(--motion-ease-out) forwards;
 }
 
-/* --- Shell selection feedback --- */
+/* --- Shell selection feedback ---
+ * Fixed-length fades at each end of the notice, which lasts `--notice-ms` (set
+ * inline). `translate` composes with the inline centring `transform`. Reduced
+ * motion keeps the fades, not the drift. */
 
-@keyframes shell-spawn-notice {
-  0%   { opacity: 0; transform: translateX(-50%) translateY(-4px); }
-  15%  { opacity: 1; transform: translateX(-50%) translateY(0); }
-  80%  { opacity: 1; transform: translateX(-50%) translateY(0); }
-  100% { opacity: 0; transform: translateX(-50%) translateY(-3px); }
+@keyframes shell-spawn-notice-in {
+  from { opacity: 0; translate: 0 -4px; }
+}
+
+@keyframes shell-spawn-notice-out {
+  to { opacity: 0; translate: 0 -3px; }
 }
 
 .shell-spawn-notice {
-  animation: shell-spawn-notice 1500ms ease-out forwards;
+  animation:
+    shell-spawn-notice-in var(--motion-fast) var(--motion-ease-out) both,
+    shell-spawn-notice-out var(--motion-fast) var(--motion-ease-out) calc(var(--notice-ms) - var(--motion-fast)) forwards;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .shell-spawn-notice { animation: none; }
+  .shell-spawn-notice { translate: none !important; }
 }
 
 /* The Workspace tab or + a pane drag would move its Surface to on release. */
@@ -208,11 +226,11 @@
 }
 
 .terminal-context-enter {
-  animation: terminal-context-enter 320ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  animation: terminal-context-enter var(--motion-enter) var(--motion-ease-out) backwards;
 }
 
 .terminal-context-enter .terminal-context-content {
-  animation: terminal-context-content 140ms ease-out 160ms backwards;
+  animation: terminal-context-content 100ms var(--motion-ease-out) 80ms backwards;
 }
 
 @keyframes terminal-context-enter {
@@ -225,12 +243,13 @@
   to { opacity: 1; }
 }
 
+/* Accelerates into the pinhole: an ease-out collapse is gone before the eye sees it. */
 .terminal-context-exit {
   animation: terminal-context-exit var(--context-exit-duration) cubic-bezier(0.4, 0, 1, 1) forwards;
 }
 
 .terminal-context-exit .terminal-context-content {
-  animation: terminal-context-content-exit 100ms ease-out forwards;
+  animation: terminal-context-content-exit 100ms var(--motion-ease-out) forwards;
 }
 
 @keyframes terminal-context-exit {
@@ -252,11 +271,13 @@
 
 /* Preview slot switch (docs/specs/dor-tool.md → "Switching the slot"). The ghost of the
  * slot's last view blurs at once and eases deeper, never dimming; the new view
- * fades in over it. `motionIsInstant` adds `preview-ghost-static`, a static blur,
- * and skips the fade. The blur is a backdrop overlay rather than the ghost's own
- * `filter`: a filter samples transparent pixels past the pane edge and rims a
- * light page dark, where the backdrop's edges clamp. Isolated, so the overlay
- * stays above anything the ghost positions inside it. */
+ * fades in over it. The deepening fades the blur overlay in rather than growing
+ * its radius, which would re-blur the whole pane every frame. `motionIsInstant`
+ * adds `preview-ghost-static`, a static blur, and skips the fade. The blur is a
+ * backdrop overlay rather than the ghost's own `filter`: a filter samples
+ * transparent pixels past the pane edge and rims a light page dark, where the
+ * backdrop's edges clamp. Isolated, so the overlay stays above anything the
+ * ghost positions inside it. */
 .preview-ghost {
   isolation: isolate;
 }
@@ -269,20 +290,20 @@
   pointer-events: none;
   -webkit-backdrop-filter: blur(8px);
   backdrop-filter: blur(8px);
-  animation: preview-ghost-blur 600ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: preview-ghost-blur var(--motion-enter) var(--motion-ease-out) backwards;
 }
 
 .preview-ghost-static::after {
   animation: none;
 }
 
+/* PREVIEW_REVEAL_MS waits this out. */
 .preview-reveal {
-  animation: preview-reveal 120ms ease-out both;
+  animation: preview-reveal var(--motion-fast) var(--motion-ease-out) both;
 }
 
 @keyframes preview-ghost-blur {
-  from { -webkit-backdrop-filter: blur(2px); backdrop-filter: blur(2px); }
-  to { -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
+  from { opacity: 0.35; }
 }
 
 @keyframes preview-reveal {
@@ -290,7 +311,7 @@
   to { opacity: 1; }
 }
 
-/* TODO dismiss flourish. Sequence across 500ms:
+/* TODO dismiss flourish. Sequence across 400ms (FLOURISH_MS in TodoPillBody.tsx):
  *   0–30%  letters fade out while the check springs in (with a small overshoot)
  *  30–55%  check settles, pill is visually still
  *  55–100% whole pill shell (border, bg, check) dissolves together
@@ -315,14 +336,14 @@
 }
 
 .todo-pill-shell[data-flourishing='true'] {
-  animation: todo-pill-dissolve 500ms ease-out forwards;
+  animation: todo-pill-dissolve 400ms var(--motion-ease-out) forwards;
   pointer-events: none;
 }
 .todo-pill-shell[data-flourishing='true'] .todo-pill-stack__letters {
-  animation: todo-flourish-letters 500ms ease-out forwards;
+  animation: todo-flourish-letters 400ms var(--motion-ease-out) forwards;
 }
 .todo-pill-shell[data-flourishing='true'] .todo-pill-stack__check {
-  animation: todo-flourish-check 500ms cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+  animation: todo-flourish-check 400ms var(--motion-ease-spring) forwards;
 }
 
 @keyframes todo-flourish-letters {
@@ -331,7 +352,7 @@
   100% { opacity: 0; }
 }
 @keyframes todo-flourish-check {
-  0%   { opacity: 0; transform: scale(0.5); }
+  0%   { opacity: 0; transform: scale(0.8); }
   35%  { opacity: 1; transform: scale(1.15); }
   55%  { transform: scale(1); }
   100% { opacity: 1; transform: scale(1); }
@@ -341,12 +362,11 @@
   100%     { opacity: 0; transform: scale(0.92); }
 }
 
+/* Reduced motion keeps the crossfade and the dissolve, not the scaling. */
 @media (prefers-reduced-motion: reduce) {
   .todo-pill-shell[data-flourishing='true'],
-  .todo-pill-shell[data-flourishing='true'] .todo-pill-stack__letters,
   .todo-pill-shell[data-flourishing='true'] .todo-pill-stack__check {
-    animation: none;
-    opacity: 0;
+    transform: none !important;
   }
 }
 
@@ -354,18 +374,14 @@
  * pill entered this Surface, so its header pill takes one wash of its own colour —
  * rising, held while the focus ring lands, then fading. Not the flourish (no
  * check, no dissolve) and not the alarm (no edge, no alarm colour, no repeat).
- * Resting opacity is 0, so a finished pulse, or one reduced motion drops,
- * leaves nothing on screen. TodoSpotlight remounts the overlay per signal. */
+ * Resting opacity is 0, so a finished pulse leaves nothing on screen. A fade,
+ * so reduced motion keeps it. TodoSpotlight remounts the overlay per signal. */
 .todo-spotlight {
   opacity: 0;
-  animation: todo-spotlight 480ms ease-out;
+  animation: todo-spotlight 480ms var(--motion-ease-out);
 }
 @keyframes todo-spotlight {
   0%       { opacity: 0; }
   30%, 45% { opacity: 1; }
   100%     { opacity: 0; }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .todo-spotlight { animation: none; }
 }

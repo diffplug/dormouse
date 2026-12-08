@@ -31,7 +31,8 @@ afterEach(() => {
 const trigger = (name: string) => container.querySelector<HTMLButtonElement>(`button[aria-label^="${name}:"]`)!;
 const rows = () => [...container.querySelectorAll<HTMLElement>('[role="menuitemradio"]')];
 const key = async (init: KeyboardEventInit) => {
-  await act(async () => { document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init })); });
+  // Down and up: a keyed choice acts on its release.
+  await act(async () => { const target = document.activeElement!; for (const type of ['keydown', 'keyup']) target.dispatchEvent(new KeyboardEvent(type, { bubbles: true, cancelable: true, ...init })); });
 };
 
 it('uses the default until a key is picked by its number, then offers the default back', async () => {

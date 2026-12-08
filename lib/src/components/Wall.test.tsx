@@ -6214,16 +6214,16 @@ it.each(['command', 'passthrough'] as const)('answers the properties\' keys afte
   const key = new KeyboardEvent('keydown', { key: 't', code: 'KeyT', bubbles: true, cancelable: true });
   await act(async () => { document.activeElement!.dispatchEvent(key); });
   expect(key.defaultPrevented).toBe(true);
-  expect(todo).toHaveBeenCalledExactlyOnceWith('surface:mouse');
-  // Held, it answers once, and its release reaches nothing the key moved focus to.
+  // Held, it acts once, on its release, which reaches nothing the key moved focus to.
   const target = document.activeElement!;
   const repeat = new KeyboardEvent('keydown', { key: 't', code: 'KeyT', repeat: true, bubbles: true, cancelable: true });
   await act(async () => { target.dispatchEvent(repeat); });
   expect(repeat.defaultPrevented).toBe(true);
-  expect(todo).toHaveBeenCalledOnce();
+  expect(todo).not.toHaveBeenCalled();
   const released = vi.fn();
   target.addEventListener('keyup', released);
   await act(async () => { target.dispatchEvent(new KeyboardEvent('keyup', { key: 't', code: 'KeyT', bubbles: true })); });
+  expect(todo).toHaveBeenCalledExactlyOnceWith('surface:mouse');
   expect(released).not.toHaveBeenCalled();
   expect(write).not.toHaveBeenCalled();
 });

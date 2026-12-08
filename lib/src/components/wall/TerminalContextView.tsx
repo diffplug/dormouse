@@ -1,8 +1,8 @@
 import { createContext, Fragment, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type DependencyList, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowCounterClockwiseIcon, ArrowLineUpIcon, ArrowSquareOutIcon, BellIcon, BrowserIcon, CheckIcon, CircleNotchIcon, CopyIcon, FolderSimpleIcon, InfoIcon, LinkBreakIcon, PlugIcon, PushPinIcon, TerminalIcon, WarningIcon, WrenchIcon, XIcon } from '@phosphor-icons/react';
-import { ELEVATED_PANE_SHADOW, OnOffSwitch, POPUP_SURFACE_CLASS, SUBTLE_ACTION_COLOR_CLASS, SUBTLE_ACTION_INTERACTION_CLASS, SUBTLE_ACTION_REST_COLOR_CLASS, TERMINAL_CONTEXT_SURFACE_CLASS, TERMINAL_CONTEXT_EXIT_MS, TERMINAL_CONTEXT_TEETH_PX, TERMINAL_SELECTION_BORDER_RADIUS } from '../design';
-import { stepFocus } from '../focus-step';
+import { ELEVATED_PANE_SHADOW, OnOffSwitch, POPUP_SURFACE_CLASS, PRESS_SHRINK_CLASS, SUBTLE_ACTION_COLOR_CLASS, SUBTLE_ACTION_INTERACTION_CLASS, SUBTLE_ACTION_REST_COLOR_CLASS, TERMINAL_CONTEXT_SURFACE_CLASS, TERMINAL_CONTEXT_EXIT_MS, TERMINAL_CONTEXT_TEETH_PX, TERMINAL_SELECTION_BORDER_RADIUS } from '../design';
+import { holdKeyPress, stepFocus } from '../focus-step';
 import { activateContextKey, CONTEXT_KEYS, ContextKeysContext, contextKey, contextKeyModifiersOk, KeyHint, Mnemonic } from './context-keys';
 import { isEditableTarget } from '../../lib/dom';
 import { useOccludePaneWebviews } from '../../lib/pane-webview-occlusion';
@@ -117,7 +117,7 @@ export function ContextAction({ children, label, onClick, disabled = false, busy
   // and this context's Escape and Tab handling both live on the <section> and need a focused descendant.
   return <button type="button" title={label} aria-label={label} aria-busy={busy || undefined} {...contextKey(shortcut)} aria-disabled={busy || undefined} disabled={disabled} onClick={busy ? undefined : onClick}
     aria-pressed={pressed} onPointerDown={keepFocus ? event => event.preventDefault() : undefined}
-    className={`${ACTION_BOX_CLASS} disabled:opacity-40 aria-pressed:bg-current/10 ${windowFocused ? SUBTLE_ACTION_INTERACTION_CLASS : ''} ${color}`}>{children}{!keyInLabel && <KeyHint k={shortcut} />}</button>;
+    className={`${ACTION_BOX_CLASS} ${PRESS_SHRINK_CLASS} disabled:opacity-40 aria-pressed:bg-current/10 ${windowFocused ? SUBTLE_ACTION_INTERACTION_CLASS : ''} ${color}`}>{children}{!keyInLabel && <KeyHint k={shortcut} />}</button>;
 }
 
 /** Visible action text is lowercase, since `iframe` and `agent-browser` cannot be
@@ -454,11 +454,11 @@ export function useContextAttempt() {
 export interface ContextChoice { text: string; label?: string; key?: string; group?: string; disabled?: boolean; busy?: boolean; current?: boolean; onChoose(): void }
 
 /** A choice row's box; the row Enter chooses is drawn as `data-active` however the dialog opened, a window without focus included. */
-const CHOICE_ROW_CLASS = `${ACTION_BOX_CLASS} justify-start text-left disabled:opacity-40 ${SUBTLE_ACTION_COLOR_CLASS} ${SUBTLE_ACTION_INTERACTION_CLASS} data-active:text-link data-active:bg-current/10 data-active:outline data-active:outline-focus-ring`;
+const CHOICE_ROW_CLASS = `${ACTION_BOX_CLASS} ${PRESS_SHRINK_CLASS} justify-start text-left disabled:opacity-40 ${SUBTLE_ACTION_COLOR_CLASS} ${SUBTLE_ACTION_INTERACTION_CLASS} data-active:text-link data-active:bg-current/10 data-active:outline data-active:outline-focus-ring`;
 
 /** A dialog over a context's content; a press beside it closes it. It takes focus, onto its first
  *  enabled choice where it has one, and gives it back as it goes. Its `choices` follow `children`,
- *  the nth keyed n up to nine, enabled or not, unless it names its own key; a key chooses at once;
+ *  the nth keyed n up to nine, enabled or not, unless it names its own key; a key chooses on its release (`holdKeyPress`);
  *  a last `[Esc]` row names the way out (`escape`). It holds every unmodified key: Tab and the arrows
  *  move, Escape closes. */
 function ContextDialog({ label, onClose, className, choices = [], escape = 'back', children }: {
@@ -489,7 +489,10 @@ function ContextDialog({ label, onClose, className, choices = [], escape = 'back
         const steps = event.key === 'Tab' ? (event.shiftKey ? -1 : 1) : event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0;
         if (steps) stepFocus(Array.from(root.current?.querySelectorAll<HTMLElement>('button:not(:disabled)') ?? []), steps);
         else if (event.key === 'Escape') onClose();
-        else root.current?.querySelector<HTMLButtonElement>(`[data-choice-key="${CSS.escape(event.key)}"]`)?.click();
+        else {
+          const choice = root.current?.querySelector<HTMLButtonElement>(`[data-choice-key="${CSS.escape(event.key)}"]`);
+          if (choice) holdKeyPress(choice, event.code);
+        }
       }}>
       {children}
       {/* Numbered wherever the dialog shows, the terminal mode's included. */}
@@ -602,7 +605,7 @@ export function ContextShell({ kind, mode, closing = false, origin, placement, o
       }
       // A field keeps its own keys; Escape still closes. A dialog holds its own.
       const answered = event.key === 'Escape' ? (close(), true)
-        : properties && contextKeyModifiersOk(event) && !isEditableTarget(event.target) && !!surface.current && activateContextKey(surface.current, event.key);
+        : properties && contextKeyModifiersOk(event) && !isEditableTarget(event.target) && !!surface.current && activateContextKey(surface.current, event.key, event.code);
       if (!answered) return;
       event.preventDefault();
       event.stopPropagation();
