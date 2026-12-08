@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { CHECKOUT_PAGE } from "./hosted-pricing";
+import { CHECKOUT_PAGE } from "dormouse-lib/site/hosted-pricing";
 import { POSTHOG_PROJECT_KEY } from "./site-analytics";
 
 type SiteWorker = {

@@ -1,8 +1,8 @@
 import type { ReactNode } from "react";
-import { PlanCards } from "../../website/src/components/PlanCards.tsx";
-import { useCohort } from "../../website/src/lib/hosted-cohorts.ts";
-import { PLAN_NAMES, foundingTier, type Tier } from "../../website/src/lib/hosted-pricing.ts";
-import { SITE_ORIGIN } from "../../website/src/lib/site-meta.ts";
+import { PlanCards } from "dormouse-lib/site/PlanCards";
+import { useCohort } from "dormouse-lib/site/hosted-cohorts";
+import { PLAN_NAMES, foundingTier, type Tier } from "dormouse-lib/site/hosted-pricing";
+import { SITE_ORIGIN } from "dormouse-lib/site/site-paths";
 import type { BillingSummary } from "../server/billing-summary";
 import type { Plan } from "../server/policy-constants";
 import { foundingOffer, planOffer } from "./billing";

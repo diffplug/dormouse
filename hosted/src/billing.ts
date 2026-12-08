@@ -5,7 +5,7 @@ import {
   HOSTED_YEARLY,
   foundingTier,
   type Tier,
-} from "../../website/src/lib/hosted-pricing.ts";
+} from "dormouse-lib/site/hosted-pricing";
 import type { BillingSummary } from "../server/billing-summary";
 import { isPlan, type Plan } from "../server/policy-constants";
 import { forget, keep, kept } from "./kept";

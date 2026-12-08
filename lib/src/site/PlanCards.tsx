@@ -16,8 +16,8 @@ import {
   DASHED_ROW_CLASS,
   LINK_CLASS,
   siteButton,
-} from "dormouse-lib/site/docs-tokens";
-import type { Cohort, Founder, Founders } from "../lib/hosted-cohorts";
+} from "./docs-tokens";
+import type { Cohort, Founder, Founders } from "./hosted-cohorts";
 import {
   FOUNDING_COHORT_SIZE,
   HOSTED_MONTHLY,
@@ -25,10 +25,9 @@ import {
   YEARLY_SAVING,
   foundingTier,
   type Tier,
-} from "../lib/hosted-pricing";
-import { POCKET_PLAYGROUND_PATH } from "../lib/playground-routing";
+} from "./hosted-pricing";
 import { PEEK_EASE, PEEK_MOUSE_BASE, PEEK_MOUSE_SRC, PEEK_MOUSE_TOP_LEFT, PEEK_MOUSE_TOP_RIGHT } from "./peek";
-import { sitePath } from "../lib/site-meta";
+import { POCKET_PLAYGROUND_PATH, sitePath } from "./site-paths";
 
 /** What a plan buys, one ticked line each. */
 function Includes({ items }: { items: ReactNode[] }) {

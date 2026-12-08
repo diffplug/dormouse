@@ -11,8 +11,8 @@ import { takeCheckout, type CheckoutIntent } from "./billing";
 import { presentedLines } from "../server/disclosure";
 import { CHECKOUT_CLOSED, ENROLLMENT_POLL_INTERVAL_S, PRICE_CHANGED, TERMS_VERSION, VOICE_DAILY_CAP, termsArchiveUrl } from "../server/policy-constants";
 import { NOT_ENTITLED_ERROR } from "../../remote-lib-common/src/remote/wire.ts";
-import { MODEL_WITHDRAWAL_FORM, WITHDRAWAL_STATEMENT } from "../../website/src/lib/hosted-withdrawal";
-import { FOUNDING_LADDER } from "../../website/src/lib/hosted-pricing";
+import { MODEL_WITHDRAWAL_FORM, WITHDRAWAL_STATEMENT } from "dormouse-lib/site/hosted-withdrawal";
+import { FOUNDING_LADDER } from "dormouse-lib/site/hosted-pricing";
 
 vi.mock("./api", async (original) => ({
   ...await original<typeof import("./api")>(),

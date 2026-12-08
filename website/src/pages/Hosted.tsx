@@ -13,7 +13,7 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { type MetaArgs } from "react-router";
 import DocsLayout from "../components/DocsLayout";
 import { AnchoredHeading } from "../components/MarkdownDocument";
-import { PlanCards, type Buy } from "../components/PlanCards";
+import { PlanCards, type Buy } from "dormouse-lib/site/PlanCards";
 import {
   DOCS_WIDE_CLASS,
   LINK_CLASS,
@@ -22,15 +22,16 @@ import {
 } from "dormouse-lib/site/docs-tokens";
 import { type TocEntry } from "../lib/docs-pages";
 import { getAppliedThemeSnapshot, subscribeToActiveTheme } from "dormouse-lib/lib/themes/apply";
-import { useCohort } from "../lib/hosted-cohorts";
+import { useCohort } from "dormouse-lib/site/hosted-cohorts";
 import {
   FOUNDING_COHORT_SIZE,
   LIST_ANNUAL,
   LIST_MONTHLY,
   checkoutUrl,
   pricingJsonLd,
-} from "../lib/hosted-pricing";
-import { canonicalUrl, siteMeta, sitePath } from "../lib/site-meta";
+} from "dormouse-lib/site/hosted-pricing";
+import { siteMeta } from "../lib/site-meta";
+import { canonicalUrl, sitePath } from "dormouse-lib/site/site-paths";
 import { takeVisitRef } from "../lib/hosted-ref";
 import type { HostedRef } from "dormouse-lib/lib/hosted-links";
 import { trackEvent, trackPageview, type SiteRouteHandle } from "../lib/site-analytics";

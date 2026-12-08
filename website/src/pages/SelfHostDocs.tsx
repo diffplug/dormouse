@@ -12,7 +12,8 @@
  * restated here — docs/specs/website-docs.md -> `/security` spec.
  */
 import { type MetaArgs } from "react-router";
-import { siteMeta, sitePath } from "../lib/site-meta";
+import { siteMeta } from "../lib/site-meta";
+import { sitePath } from "dormouse-lib/site/site-paths";
 import selfhost from "../data/docs.selfhost.json";
 import security from "../data/docs.security.json";
 import DocsLayout from "../components/DocsLayout";

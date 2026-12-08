@@ -20,7 +20,7 @@ vi.mock("../../../hosted/server/policy-constants", async (importOriginal) => ({
 const { default: Hosted } = await import("./Hosted");
 const { applyTheme } = await import("dormouse-lib/lib/themes/apply");
 const { getBundledThemes } = await import("dormouse-lib/lib/themes/store");
-const { COHORT_ENDPOINT, MAX_SHOWN_FOUNDERS } = await import("../lib/hosted-cohorts");
+const { COHORT_ENDPOINT, MAX_SHOWN_FOUNDERS } = await import("dormouse-lib/site/hosted-cohorts");
 const {
   CHECKOUT_PAGE,
   FOUNDING_COHORTS_CLOSED,
@@ -30,7 +30,7 @@ const {
   LIST_ANNUAL,
   foundingTier,
   tiersOnSale,
-} = await import("../lib/hosted-pricing");
+} = await import("dormouse-lib/site/hosted-pricing");
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 

@@ -9,7 +9,7 @@
  *
  * See docs/specs/pricing.md -> Published prices and -> The Hosted page.
  */
-import { HOSTED_REF_PARAM, HOSTED_THEME_PARAM, type HostedRef } from "dormouse-lib/lib/hosted-links";
+import { HOSTED_REF_PARAM, HOSTED_THEME_PARAM, type HostedRef } from "../lib/hosted-links";
 
 /**
  * List prices, which the founding ladder climbs toward and is struck against.

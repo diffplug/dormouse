@@ -15,7 +15,8 @@ import { startAlertProgram } from "../lib/alert-programs";
 import { lazyProgram } from "../lib/lazy-program";
 import { devServerPage, startDevServer } from "../lib/dev-server-program";
 import { ChangelogRunner } from "../lib/changelog-runner";
-import { getPreferredPlayground, POCKET_PLAYGROUND_PATH, usePreferredPlayground } from "../lib/playground-routing";
+import { getPreferredPlayground, usePreferredPlayground } from "../lib/playground-routing";
+import { POCKET_PLAYGROUND_PATH } from "dormouse-lib/site/site-paths";
 import {
   DESKTOP_PANES,
   DESKTOP_PLAYGROUND_LAYOUT,

@@ -5,19 +5,19 @@ import { Hono } from "hono";
 import { EmailDev, escapeHtml } from "pgstencil";
 import { createTestContext } from "pgstencil/testing";
 import { queryDatabase } from "pgstencil/postgres";
-import { FOUNDING_COHORT_SIZE, FOUNDING_LADDER, LIST_ANNUAL, LIST_MONTHLY } from "../../../website/src/lib/hosted-pricing";
+import { FOUNDING_COHORT_SIZE, FOUNDING_LADDER, LIST_ANNUAL, LIST_MONTHLY } from "dormouse-lib/site/hosted-pricing";
 import {
   DIFFPLUG_POSTAL_ADDRESS,
   MODEL_WITHDRAWAL_FORM,
   SUPPORT_EMAIL,
   WITHDRAWAL_RIGHT,
   WITHDRAWAL_STATEMENT,
-} from "../../../website/src/lib/hosted-withdrawal";
+} from "dormouse-lib/site/hosted-withdrawal";
 import { accountCron } from "../account-routes";
 import { alertLines } from "../billing-alert";
 import { END_REASONS, resyncBilling, type BillingSetup } from "../billing";
 import { noticeMail } from "../notices";
-import { COHORT_ENDPOINT, MAX_SHOWN_FOUNDERS } from "../../../website/src/lib/hosted-cohorts";
+import { COHORT_ENDPOINT, MAX_SHOWN_FOUNDERS } from "dormouse-lib/site/hosted-cohorts";
 import {
   BILLING_WEBHOOK_PATH,
   CHECKOUT_UNAVAILABLE,
