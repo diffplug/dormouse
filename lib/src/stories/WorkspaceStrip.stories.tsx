@@ -14,11 +14,9 @@ import { requireElement, waitForPrimedState } from './settle-terminals';
  *  membership and stub handle all name the same ones. */
 const ws = (index: number) => workspaceIdFor(index + 1);
 
-/** `pinned` lists positions to pin; list them last, as the store keeps them
- *  (`docs/specs/layout.md` → "Workspace tabs"). */
-function primed(names: string[], activeIndex: number, membership?: Record<number, string[]>, pinned: number[] = []) {
+function primed(names: string[], activeIndex: number, membership?: Record<number, string[]>) {
   return {
-    workspaces: names.map((name, index) => ({ id: ws(index), name, ...(pinned.includes(index) ? { pinned: true } : {}) })),
+    workspaces: names.map((name, index) => ({ id: ws(index), name })),
     activeId: ws(activeIndex),
     membership: Object.fromEntries(
       Object.entries(membership ?? {}).map(([index, ids]) => [ws(Number(index)), ids]),
@@ -247,42 +245,15 @@ export const MoveRefused: Story = {
   },
 };
 
-/** Pinned right: after `+`, with no `×`, never closeable
- *  alone (`docs/specs/layout.md` → "Workspace tabs"). */
-export const Pinned: Story = {
-  parameters: { primedWorkspaces: primed(['Agents', 'Build', 'Notes', 'Docs'], 2, undefined, [2, 3]) },
-};
-
-/** The unpinned tabs scroll and shrink; the pinned group stays in view. */
-export const PinnedOverflow: Story = {
-  args: { width: 420 },
-  parameters: {
-    primedWorkspaces: primed(['Workspace 1', 'Deploys', 'Agents', 'Builds', 'Scratch', 'Notes'], 1, undefined, [5]),
-  },
-};
-
 /** Right-click (or Shift+F10 on a focused tab, or `?` on a highlighted one)
  *  opens the tab's menu under it, left edges aligned, every row numbered. A row
  *  that does not apply keeps its place and number, disabled. */
 export const TabMenu: Story = {
   args: { tearsOut: true },
-  parameters: { primedWorkspaces: primed(['Workspace 1', 'Deploys', 'Notes'], 1, undefined, [2]) },
+  parameters: { primedWorkspaces: primed(['Workspace 1', 'Deploys', 'Notes'], 1) },
   play: async () => {
     const tab = await requireElement<HTMLElement>(`[data-workspace-tab="${ws(1)}"]`, 'Deploys tab');
     tab.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 }));
     await requireElement('[role="menu"]', 'tab menu');
-  },
-};
-
-/** A pinned tab's menu: Unpin, and a Close that says to unpin first. At the
- *  window's right end there is no room for it to the tab's right, so its right
- *  edge meets the tab's. */
-export const PinnedTabMenu: Story = {
-  args: { width: '100vw' },
-  parameters: { layout: 'fullscreen', primedWorkspaces: primed(['Workspace 1', 'Deploys', 'Notes'], 1, undefined, [2]) },
-  play: async () => {
-    const tab = await requireElement<HTMLElement>(`[data-workspace-tab="${ws(2)}"]`, 'pinned tab');
-    tab.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 }));
-    await requireElement('[role="menu"] [data-workspace-menu-item="close"][aria-disabled="true"]', 'disabled close');
   },
 };

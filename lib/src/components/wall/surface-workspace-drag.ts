@@ -1,4 +1,4 @@
-import { workspaceStripAreas, workspaceTabElement, workspaceTabElements } from '../workspace-tab-elements';
+import { workspaceStripArea, workspaceTabElement, workspaceTabElements } from '../workspace-tab-elements';
 import { wallHandleOwning } from './wall-handles';
 import { requestSurfaceMove, surfaceMoveRefusal } from './surface-move';
 
@@ -14,8 +14,8 @@ let highlighted: HTMLElement | null = null;
 const inside = (r: DOMRect, x: number, y: number) => x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
 /** Read live bounds: titles, tab scrolling and CLI reorders can change them mid-drag. */
 function targetAt(x: number, y: number): HTMLElement | null {
-  const area = workspaceStripAreas().find(candidate => inside(candidate.getBoundingClientRect(), x, y));
-  if (!area) return null;
+  const area = workspaceStripArea();
+  if (!area || !inside(area.getBoundingClientRect(), x, y)) return null;
   const targets = [...workspaceTabElements(), workspaceTabElement(null)];
   return targets.find(target => target && inside(target.getBoundingClientRect(), x, y)) ?? area;
 }

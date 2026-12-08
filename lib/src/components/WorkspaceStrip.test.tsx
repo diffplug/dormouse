@@ -32,7 +32,6 @@ import {
   resetWorkspaces,
   setAutoWorkspaceName,
   setWorkspaceAlertDelivery,
-  setWorkspacePinned,
 } from '../lib/workspace-store';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -880,8 +879,8 @@ it('keeps a move refusal visible and releases the keyboard when dismissed', asyn
   expect(chromeKeyboardHeld()).toBe(false);
 });
 
-describe('pinned tabs', () => {
-  it('hands the host the spacer between + and the pinned group, and nothing else', async () => {
+describe('host slots', () => {
+  it('hands the host the spacer after +, and nothing else', async () => {
     await render(<WorkspaceStrip spacerAttributes={{ 'data-tauri-drag-region': true }} />);
     const claimed = [...container.querySelectorAll<HTMLElement>('[data-tauri-drag-region]')];
     expect(claimed).toEqual([container.querySelector('[data-workspace-strip-spacer]')]);
@@ -890,35 +889,6 @@ describe('pinned tabs', () => {
   it('puts a host control right after +', async () => {
     await render(<WorkspaceStrip afterNew={<button type="button" data-host-control>Reset</button>} />);
     expect(container.querySelector('[data-workspace-new] + [data-host-control]')).not.toBeNull();
-  });
-
-  it('groups pinned tabs after +, with no close button, and middle-click closes nothing', async () => {
-    const first = getWorkspacesSnapshot().workspaces[0].id;
-    await act(async () => {
-      createWorkspace({ id: 'workspace:2', name: 'Notes', pinned: true });
-      createWorkspace({ id: 'workspace:3', name: 'Build' });
-    });
-    const closeAll = vi.fn(async () => null);
-    stubHandle('workspace:2', { closeAll });
-    await render();
-    const strip = container.querySelector('[data-workspace-strip]')!;
-    const order = [...strip.querySelectorAll<HTMLElement>('[data-workspace-tab], [data-workspace-new], [data-workspace-strip-spacer]')]
-      .map((element) => element.dataset.workspaceTab ?? ('workspaceNew' in element.dataset ? '+' : 'spacer'));
-    // The empty spacer pushes the pinned group flush against the strip's right end.
-    expect(order).toEqual([first, 'workspace:3', '+', 'spacer', 'workspace:2']);
-    expect(tabFor('workspace:2').closest('[data-workspace-pinned-group]')).not.toBeNull();
-    expect(activateButton('workspace:2').getAttribute('aria-label')).toBe('Notes, pinned');
-
-    // Active, and still no ×.
-    await act(async () => { activateButton('workspace:2').click(); });
-    expect(tabFor('workspace:2').dataset.workspaceTabActive).toBe('true');
-    expect(tabFor('workspace:2').querySelector('[data-workspace-tab-close]')).toBeNull();
-    await act(async () => {
-      tabFor('workspace:2').dispatchEvent(new MouseEvent('auxclick', { bubbles: true, cancelable: true, button: 1 }));
-    });
-    await act(async () => { await Promise.resolve(); });
-    expect(closeAll).not.toHaveBeenCalled();
-    expect(tabs()).toHaveLength(3);
   });
 });
 
@@ -992,16 +962,6 @@ describe('tab tweens', () => {
     expect(tweens).toEqual(new Map([[first, ['translate(-40px, 0px)']], ['workspace:2', ['translate(60px, 0px)']]]));
   });
 
-  it('slides a tab that pinning remounts into the other group, its × tweening away, with `+`', async () => {
-    const first = await renderWith('workspace:2');
-    await act(async () => { setWorkspacePinned(first, true); });
-    expect(tweens).toEqual(new Map([
-      [first, ['width 60px→40px', 'translate(-60px, 0px)']],
-      ['workspace:2', ['translate(60px, 0px)']],
-      ['+', ['translate(60px, 0px)']],
-    ]));
-  });
-
   it('tweens the × from the old active tab to the new one, leaving + where it was', async () => {
     const first = await renderWith('workspace:2');
     await act(async () => { activateButton('workspace:2').click(); });
@@ -1063,10 +1023,10 @@ describe('tab context menu', () => {
     await rightClick(first);
     expect(menuEl()).not.toBeNull();
     // A host that never tears out has no Move to new window.
-    expect(itemKeys()).toEqual(['rename', 'auto-name', 'pin', 'copy-id', 'close']);
-    expect(items().map((row) => row.getAttribute('aria-keyshortcuts'))).toEqual(['1', '2', '3', '4', '5']);
+    expect(itemKeys()).toEqual(['rename', 'auto-name', 'copy-id', 'close']);
+    expect(items().map((row) => row.getAttribute('aria-keyshortcuts'))).toEqual(['1', '2', '3', '4']);
     expect(item('copy-id').textContent).toContain('workspace:1');
-    expect(item('copy-id').textContent).toMatch(/\[4\]$/);
+    expect(item('copy-id').textContent).toMatch(/\[3\]$/);
     expect(menuEl()!.querySelector('[role="separator"]')).not.toBeNull();
     expect(chromeKeyboardHeld()).toBe(true);
     expect(document.activeElement).toBe(items()[0]);
@@ -1079,9 +1039,9 @@ describe('tab context menu', () => {
 
   it('opens under its tab, left edges aligned, or right edges aligned at the window\'s right end', async () => {
     const first = getWorkspacesSnapshot().workspaces[0].id;
-    await act(async () => { createWorkspace({ id: 'workspace:2', name: 'Notes', pinned: true }); });
+    await act(async () => { createWorkspace({ id: 'workspace:2', name: 'Notes' }); });
     await render();
-    // jsdom lays nothing out: a tab near the left, and a pinned one at the
+    // jsdom lays nothing out: a tab near the left, and another at the
     // window's right end (innerWidth 1024).
     const boxes: Record<string, { left: number; width: number }> = { [first]: { left: 100, width: 80 }, 'workspace:2': { left: 950, width: 60 } };
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
@@ -1108,7 +1068,7 @@ describe('tab context menu', () => {
     await render(<WorkspaceStrip onMoveToNewWindow={tearOut} />);
     // Auto-named, and a window's only Workspace has nothing to stay behind.
     await rightClick(getWorkspacesSnapshot().workspaces[0].id);
-    expect(itemKeys()).toEqual(['rename', 'auto-name', 'pin', 'copy-id', 'new-window', 'close']);
+    expect(itemKeys()).toEqual(['rename', 'auto-name', 'copy-id', 'new-window', 'close']);
     for (const row of ['auto-name', 'new-window']) {
       expect(item(row).getAttribute('aria-disabled')).toBe('true');
       expect(item(row).title).not.toBe('');
@@ -1138,40 +1098,14 @@ describe('tab context menu', () => {
     await key(menuEl()!, { key: '2' });
     expect(menuEl()).not.toBeNull();
     // A modified digit is not the row's key.
-    await key(menuEl()!, { key: '4', metaKey: true });
+    await key(menuEl()!, { key: '3', metaKey: true });
     expect(writeText).not.toHaveBeenCalled();
-    await key(menuEl()!, { key: '4' });
+    await key(menuEl()!, { key: '3' });
     expect(writeText).toHaveBeenCalledWith('workspace:2');
     expect(menuEl()).toBeNull();
   });
 
-  it('pins right and unpins, and a pinned tab\'s Close is inert and says why', async () => {
-    const first = getWorkspacesSnapshot().workspaces[0].id;
-    await act(async () => { createWorkspace({ id: 'workspace:2' }); });
-    const closeAll = vi.fn(async () => null);
-    stubHandle(first, { closeAll });
-    await render();
-    await rightClick(first);
-    expect(item('pin').textContent).toBe('Pin right[3]');
-    await act(async () => { item('pin').click(); });
-    expect(getWorkspacesSnapshot().workspaces.map((ws) => [ws.id, ws.pinned === true])).toEqual([['workspace:2', false], [first, true]]);
-    expect(tabFor(first).closest('[data-workspace-pinned-group]')).not.toBeNull();
-
-    await rightClick(first);
-    expect(item('pin').textContent).toBe('Unpin[3]');
-    expect(item('close').getAttribute('aria-disabled')).toBe('true');
-    expect(item('close').title).toBe('workspace is pinned; unpin it to close');
-    await act(async () => { item('close').click(); });
-    await act(async () => { await Promise.resolve(); });
-    expect(closeAll).not.toHaveBeenCalled();
-    // Inert: the menu stays up.
-    expect(menuEl()).not.toBeNull();
-
-    await act(async () => { item('pin').click(); });
-    expect(getWorkspacesSnapshot().workspaces.map((ws) => [ws.id, ws.pinned === true])).toEqual([['workspace:2', false], [first, false]]);
-  });
-
-  it('closes an unpinned Workspace through the close verb, and renames through the editor', async () => {
+  it('closes a Workspace through the close verb, and renames through the editor', async () => {
     await act(async () => { createWorkspace({ id: 'workspace:2' }); });
     const closeAll = vi.fn(async () => null);
     stubHandle('workspace:2', { closeAll });
@@ -1224,17 +1158,6 @@ describe('tab context menu', () => {
     }
   });
 
-  it('hands focus back to the pinned tab where it lands after a keyboard Pin right', async () => {
-    const first = getWorkspacesSnapshot().workspaces[0].id;
-    await act(async () => { createWorkspace({ id: 'workspace:2', activate: false }); });
-    await render();
-    activateButton(first).focus();
-    await key(activateButton(first), { key: 'ContextMenu' });
-    await act(async () => { item('pin').click(); });
-    expect(tabFor(first).closest('[data-workspace-pinned-group]')).not.toBeNull();
-    expect(document.activeElement).toBe(activateButton(first));
-  });
-
   it('never opens for a Workspace on its way to another window, and goes when its Workspace does', async () => {
     await act(async () => { createWorkspace({ id: 'workspace:2' }); });
     await render();
@@ -1246,19 +1169,6 @@ describe('tab context menu', () => {
     expect(menuEl()).not.toBeNull();
     await act(async () => { dismissWorkspaceUi('workspace:2'); });
     expect(menuEl()).toBeNull();
-  });
-
-  it('pins nothing once its Workspace has begun transferring', async () => {
-    await act(async () => { createWorkspace({ id: 'workspace:2' }); });
-    await render();
-    await rightClick('workspace:2');
-    setWorkspaceTransferPending('workspace:2', true);
-    try {
-      await act(async () => { item('pin').click(); });
-      expect(getWorkspacesSnapshot().workspaces.find((ws) => ws.id === 'workspace:2')?.pinned).toBeUndefined();
-    } finally {
-      setWorkspaceTransferPending('workspace:2', false);
-    }
   });
 
   it('never starts a reorder from a right press or a macOS Control-click', async () => {

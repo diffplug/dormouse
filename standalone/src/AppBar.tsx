@@ -157,11 +157,10 @@ export function AppBar() {
           we just leave padding on the left (pl-[78px]) to avoid overlapping them. */}
 
       {/* The Workspace strip fills the bar: after the traffic lights on macOS,
-          at the start of the bar on Windows/Linux, its pinned group flush
-          against the right end (before the window controls). The empty space
-          it leaves between `+` and the pinned group is the drag target, with a
-          floor so it survives any tab count — the unpinned tabs scroll into
-          what is left rather than growing over it. Tauri matches
+          at the start of the bar on Windows/Linux, up to the window controls.
+          The empty space it leaves after `+` is the drag target, with a floor
+          so it survives any tab count — the tabs scroll into what is left
+          rather than growing over it. Tauri matches
           `data-tauri-drag-region` on the event target alone, so no tab or tab
           button may carry it — that is what leaves a press on a tab free to
           activate, rename, or reorder. */}

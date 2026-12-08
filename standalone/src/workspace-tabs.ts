@@ -1,6 +1,5 @@
 import type { WorkspaceId } from "dormouse-lib/lib/session-types";
 import { workspaceStripElement, workspaceTabElement, workspaceTabElements } from "dormouse-lib/components/workspace-tab-elements";
-import { pinnedBoundary } from "dormouse-lib/lib/workspace-store";
 
 /**
  * One scan of this window's Workspace strip, shared by everything that has to
@@ -17,34 +16,23 @@ export interface WorkspaceDropTarget {
    *  the last tab means. */
   index: number | undefined;
   /** The box the caret draws against: the tab the drop goes before, else the
-   *  one it goes after, else — the arriving Workspace's group being empty —
-   *  the strip, at its start or (pinned) its right end. Null with no strip. */
+   *  last tab, else — no tabs at all — the strip's start. Null with no strip. */
   rect: DOMRect | null;
   /** Which edge of `rect` the caret takes. */
   edge: "left" | "right";
 }
 
-/**
- * Where a drop at viewport `x` lands in this window's strip, clamped into the
- * arriving Workspace's own group as the store clamps the drop itself
- * (`docs/specs/layout.md` → "Workspace tabs"): an unpinned arrival never lands
- * among pinned tabs, nor a pinned one among unpinned tabs.
- */
-export function workspaceDropTarget(x: number, pinned?: boolean): WorkspaceDropTarget {
-  // The tabs render in store order, so the store's boundary splits them too.
+/** Where a drop at viewport `x` lands in this window's strip. */
+export function workspaceDropTarget(x: number): WorkspaceDropTarget {
   const elements = workspaceTabElements();
-  const boundary = Math.min(pinnedBoundary(), elements.length);
-  const [low, high] = pinned ? [boundary, elements.length] : [0, boundary];
-  let index = elements.findIndex((tab) => {
+  const index = elements.findIndex((tab) => {
     const rect = tab.getBoundingClientRect();
     return x < rect.left + rect.width / 2;
   });
-  if (index === -1) index = elements.length;
-  index = Math.max(low, Math.min(high, index));
-  const at = index === elements.length ? undefined : index;
-  if (index < high) return { index: at, rect: elements[index].getBoundingClientRect(), edge: "left" };
-  if (high > low) return { index: at, rect: elements[high - 1].getBoundingClientRect(), edge: "right" };
-  return { index: at, rect: workspaceStripElement()?.getBoundingClientRect() ?? null, edge: pinned ? "right" : "left" };
+  if (index !== -1) return { index, rect: elements[index].getBoundingClientRect(), edge: "left" };
+  const last = elements[elements.length - 1];
+  if (last) return { index: undefined, rect: last.getBoundingClientRect(), edge: "right" };
+  return { index: undefined, rect: workspaceStripElement()?.getBoundingClientRect() ?? null, edge: "left" };
 }
 
 /** One Workspace's tab box, or null when it is not rendered. */
