@@ -752,9 +752,9 @@ describe('WebviewPanel', () => {
       moved();
       act(() => getAgentBrowserScreenController(ID)!.actions.setRenderMode?.('iframe'));
       expect(onSwapRenderMode).not.toHaveBeenCalled();
-      expect(container.textContent).toContain('2 other tabs will be closed');
+      expect(document.activeElement?.textContent).toBe('[1] Continue and close 2 other tabs');
       expect(paneWebviewsOccluded()).toBe(true);
-      await act(async () => document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'c', bubbles: true })));
+      await act(async () => (document.activeElement as HTMLButtonElement).click());
       expect(onSwapRenderMode).toHaveBeenCalledExactlyOnceWith(ID, 'iframe');
 
       onSwapRenderMode.mockClear();

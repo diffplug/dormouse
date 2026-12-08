@@ -18,20 +18,18 @@ import { WorkspaceTabMenu } from './WorkspaceTabMenu';
 import { useTodoPillContent } from './TodoPillBody';
 import { AlertRingInset, useAlertRingBurst } from './alert-ring';
 import { programPhaseLabel, ProgramStatusSlot } from './ProgramStatusSlot';
-import { AUTO_NAME_CLASS, chromeButton, DOOR_TAB_CLASS, DOOR_TAB_MIN_WIDTH_PX, HEADER_PALETTE_TRANSITION_CLASS, ModalFrame, modalActionButton, OVERLAY_MAX_HEIGHT, PRESS_SHRINK_CLASS, TAB_INACTIVE_FADE_STYLE, TERMINAL_TOP_RADIUS_CLASS, TODO_PILL_TRACKING_CLASS } from './design';
+import { AUTO_NAME_CLASS, chromeButton, DOOR_TAB_CLASS, DOOR_TAB_MIN_WIDTH_PX, HEADER_PALETTE_TRANSITION_CLASS, ModalChoiceButton, ModalFrame, OVERLAY_MAX_HEIGHT, PRESS_SHRINK_CLASS, TAB_INACTIVE_FADE_STYLE, TERMINAL_TOP_RADIUS_CLASS, TODO_PILL_TRACKING_CLASS } from './design';
 import { createWorkspaceStripDrag, type StripDragHost } from './workspace-strip-drag';
 import { acquireChromeKeyboardLease } from './wall/chrome-keyboard-lease';
 import { getWallHandle } from './wall/wall-handles';
 import { useDialogKeyboardOwner } from './wall/wall-context';
-import { enterWorkspace, isWorkspaceCloseInFlight, nameWorkspace, requestWorkspaceClose, requestWorkspaceRename } from './wall/workspace-lifecycle';
-import { isWorkspaceTransferPending } from '../lib/window-session-aggregator';
+import { enterWorkspace, nameWorkspace, requestWorkspaceClose, requestWorkspaceMenu, requestWorkspaceRename } from './wall/workspace-lifecycle';
 import { getActivitySnapshot, subscribeToActivity } from '../lib/terminal-registry';
 import { getWorkspaceSurfacesSnapshot, subscribeToWorkspaceSurfaces } from '../lib/workspace-surfaces';
 import { computeWorkspaceUnion, type NextMemberKind, type WorkspaceUnion } from '../lib/workspace-union';
 import { spotlightTodo } from '../lib/todo-spotlight';
 import {
   getWorkspaceUiSnapshot,
-  openWorkspaceMenu,
   settleConfirmation,
   setWorkspaceMoveError,
   setRenamingWorkspace,
@@ -91,6 +89,7 @@ export function WorkspaceStrip({
 
   const tabElementsRef = useRef(new Map<WorkspaceId, HTMLElement>());
   const stripRef = useRef<HTMLDivElement | null>(null);
+  const moveErrorClose = useRef<HTMLButtonElement>(null);
 
   // The editor, the confirmation, and the tab menu all sit outside every Wall,
   // so a capture-phase command-mode shortcut would still fire behind them.
@@ -98,15 +97,6 @@ export function WorkspaceStrip({
     renamingId !== null || confirmation !== null || moveError !== null || menu !== null,
     acquireChromeKeyboardLease,
   );
-
-  // Never over an open rename editor or a pending question, and never for a
-  // Workspace already on its way out (`docs/specs/layout.md` → "Workspace tabs").
-  const openMenu = useCallback((id: WorkspaceId, keyboard: boolean) => {
-    const ui = getWorkspaceUiSnapshot();
-    if (ui.renamingId !== null || ui.confirmation !== null) return;
-    if (isWorkspaceTransferPending(id) || isWorkspaceCloseInFlight()) return;
-    openWorkspaceMenu({ id, keyboard });
-  }, []);
 
   const activate = useCallback((id: WorkspaceId) => {
     getWallHandle(id)?.enterCommandMode();
@@ -241,7 +231,7 @@ export function WorkspaceStrip({
         onFinishRename={finishRename}
         onCancelRename={cancelRename}
         onRequestClose={requestWorkspaceClose}
-        onOpenMenu={openMenu}
+        onOpenMenu={requestWorkspaceMenu}
         onPress={press}
         wasDragged={drag.dragged}
       />
@@ -286,20 +276,19 @@ export function WorkspaceStrip({
           key={menu.id}
           menu={menu}
           workspace={menuWorkspace}
-          // A window's only Workspace never tears out: that would rebuild
-          // the same window under a new label.
-          onMoveToNewWindow={workspaces.length > 1 ? onMoveToNewWindow : undefined}
+          onMoveToNewWindow={onMoveToNewWindow}
+          onlyWorkspace={workspaces.length === 1}
         />
       )}
       {/* Rename owns its input until it ends, and the confirmation waits behind
           it; a refusal waits behind both (`docs/specs/layout.md` → "Workspace
           lifecycle"). */}
       {moveError && !confirmation && !renamingId && (
-        <ModalFrame titleId="workspace-move-error" targetElement={confirmTarget}
+        <ModalFrame titleId="workspace-move-error" targetElement={confirmTarget} initialFocusRef={moveErrorClose}
           onEscape={() => setWorkspaceMoveError(null)} className={clsx("w-80 max-w-full overflow-auto text-sm", OVERLAY_MAX_HEIGHT.modal)}>
           <h2 id="workspace-move-error" className="mb-2 font-semibold">Move could not complete</h2>
           <p role="alert" className="mb-3 break-words">{moveError.reason}</p>
-          <button type="button" className={modalActionButton()} onClick={() => setWorkspaceMoveError(null)}>Close</button>
+          <ModalChoiceButton ref={moveErrorClose} choiceKey="Esc" onClick={() => setWorkspaceMoveError(null)}>Close</ModalChoiceButton>
         </ModalFrame>
       )}
       {confirmation && !renamingId && (

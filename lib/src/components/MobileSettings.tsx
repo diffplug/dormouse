@@ -8,10 +8,12 @@ import {
   MOBILE_FONT_SIZE_MIN,
   saveMobileFontSize,
 } from '../lib/mobile-font-size';
+import { PRESS_SHRINK_CLASS } from './design';
 import { ThemePicker } from './ThemePicker';
 
 const STEPPER_BUTTON_CLASS = clsx(
-  'grid size-9 place-items-center rounded border border-border transition-colors hover:bg-app-bg',
+  'grid size-9 place-items-center rounded border border-border hover:bg-app-bg',
+  PRESS_SHRINK_CLASS,
   'focus-visible:outline focus-visible:outline-1 focus-visible:outline-focus-ring',
   'disabled:pointer-events-none disabled:opacity-35',
 );
@@ -22,7 +24,7 @@ const PREVIEW_TEXT = [
 ].join('\n');
 
 /**
- * The mobile Sessions screen's Settings page: theme, then terminal font size
+ * The mobile Sessions screen's Settings page: every theme, then terminal font size
  * over a sample in the terminal's own font and colors. Without `persist` (the
  * one-time page, which keeps nothing) a choice holds for this page alone and
  * only bundled themes are offered.
@@ -39,9 +41,9 @@ export function MobileSettings({ persist }: { persist: boolean }) {
 
   return (
     <div className="grid gap-5 p-3 font-mono text-sm">
-      <section aria-labelledby="mobile-settings-theme" className="flex items-center gap-2">
-        <h3 id="mobile-settings-theme" className="flex-1 font-semibold">Theme</h3>
-        <ThemePicker variant="row" persist={persist} offerDebugger={false} />
+      <section aria-labelledby="mobile-settings-theme" className="grid gap-2">
+        <h3 id="mobile-settings-theme" className="font-semibold">Theme</h3>
+        <ThemePicker variant="list" persist={persist} offerDebugger={false} />
       </section>
       <section aria-labelledby="mobile-settings-font-size" className="grid gap-2">
         <div className="flex items-center gap-2">

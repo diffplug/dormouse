@@ -82,6 +82,7 @@ export const CloseAccountDialog: Story = {
     const canvas = await settledFrame(canvasElement);
     await canvas.user.click(canvas.getByRole("button", { name: "Close account…" }));
     await expect(canvas.getByRole("dialog")).toBeVisible();
+    await expect(canvas.getByRole("button", { name: "Keep my account" })).toHaveFocus();
     await canvas.user.click(canvas.getByRole("button", { name: "Close account" }));
     await expect(args.closeAccount).toHaveBeenCalled();
     await canvas.user.click(canvas.getByRole("button", { name: "Close account…" }));

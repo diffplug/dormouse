@@ -14,6 +14,7 @@ import {
   SETTINGS_SECTION,
   UNDER_SWITCH_INDENT,
 } from './design';
+import { EscapeLayers, escapeTopLayer } from './escape-layers';
 import { ThemePicker } from './ThemePicker';
 import { ShellPicker } from './ShellPicker';
 import { TerminalFontSettings } from './TerminalFontSettings';
@@ -200,15 +201,8 @@ export function SettingsDialog({ onClose, initialTopic }: { onClose: () => void;
   const [above, setAbove] = useState(false);
   const [below, setBelow] = useState(false);
   const [query, setQuery] = useState('');
-  // One union rather than a boolean per picker, so two menus can never be open
-  // at once and Escape has a single thing to close.
-  const [openMenu, setOpenMenu] = useState<'theme' | 'font' | 'shell' | null>(null);
-  // Stable, because an open picker feeds this to `useCloseOnOutsideAndEscape`:
-  // a fresh arrow each render would tear down and re-add its three window
-  // listeners on every re-render of this dialog.
-  const onThemeOpenChange = useCallback((open: boolean) => setOpenMenu(open ? 'theme' : null), []);
-  const onShellOpenChange = useCallback((open: boolean) => setOpenMenu(open ? 'shell' : null), []);
-  const onFontOpenChange = useCallback((open: boolean) => setOpenMenu(open ? 'font' : null), []);
+  // An open menu or inline confirm, which Escape closes before the dialog.
+  const [escapeLayers] = useState<(() => void)[]>([]);
 
   // VS Code owns the theme and has its own picker, so Dormouse offers none
   // there. Every other burrow sets its theme here rather than in burrow chrome.
@@ -292,7 +286,6 @@ export function SettingsDialog({ onClose, initialTopic }: { onClose: () => void;
   const chooseTopic = (id: TopicId) => {
     settling.current = null;
     setTopic(id);
-    setOpenMenu(null);
     scrollToTopic(id);
   };
   // A search can hide the topic its link names, so the link clears it first.
@@ -333,6 +326,7 @@ export function SettingsDialog({ onClose, initialTopic }: { onClose: () => void;
   }, [visibleTopicIds, scrollToTopic]);
 
   return (
+    <EscapeLayers value={escapeLayers}>
     <ModalFrame
       titleId={TITLE_ID}
       layer="app"
@@ -342,11 +336,7 @@ export function SettingsDialog({ onClose, initialTopic }: { onClose: () => void;
       style={{ boxShadow: ELEVATED_PANE_SHADOW }}
       initialFocusRef={searchRef}
       onOutsideClick={onClose}
-      // ModalFrame's Escape handler is a capture-phase window listener that
-      // stops propagation, so a picker's own Escape never fires. Route it:
-      // whichever dropdown is open closes first, the dialog only on the next
-      // press.
-      onEscape={() => (openMenu ? setOpenMenu(null) : onClose())}
+      onEscape={() => escapeTopLayer(escapeLayers) || onClose()}
     >
       <div className="flex shrink-0 items-center gap-3 border-b border-border px-4 py-3">
         <h2 id={TITLE_ID} className="shrink-0 text-sm font-semibold text-foreground">
@@ -362,7 +352,6 @@ export function SettingsDialog({ onClose, initialTopic }: { onClose: () => void;
             value={query}
             onChange={(event) => {
               setQuery(event.target.value);
-              setOpenMenu(null);
               setHoveredTopic(null);
               settling.current = null;
               scrollToTopic(null);
@@ -439,25 +428,16 @@ export function SettingsDialog({ onClose, initialTopic }: { onClose: () => void;
                 {showTheme && (
                   <section data-setting="theme" hidden={!matches('theme')} className={PICKER_ROW}>
                     <span>Theme:</span>
-                    <ThemePicker
-                      variant="row"
-                      offerStore={getPlatform().offersThemeStore === true}
-                      open={openMenu === 'theme'}
-                      onOpenChange={onThemeOpenChange}
-                    />
+                    <ThemePicker variant="row" offerStore={getPlatform().offersThemeStore === true} />
                   </section>
                 )}
                 <section data-setting="font" hidden={!matches('font')}>
-                  <TerminalFontSettings open={openMenu === 'font'} onOpenChange={onFontOpenChange} />
+                  <TerminalFontSettings />
                 </section>
                 {showShell && (
                   <section data-setting="shell" hidden={!matches('shell')} className={PICKER_ROW}>
                     <span>Shell:</span>
-                    <ShellPicker
-                      open={openMenu === 'shell'}
-                      onOpenChange={onShellOpenChange}
-                      onSelect={onClose}
-                    />
+                    <ShellPicker onSelect={onClose} />
                   </section>
                 )}
               </div>
@@ -517,6 +497,7 @@ export function SettingsDialog({ onClose, initialTopic }: { onClose: () => void;
         </div>
       </div>
     </ModalFrame>
+    </EscapeLayers>
   );
 }
 

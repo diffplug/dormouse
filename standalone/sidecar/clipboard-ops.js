@@ -4,7 +4,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { execFile, spawn } = require('node:child_process');
 const { promisify } = require('node:util');
-const { windowsPowerShellPath, windowsSystemPath } = require('./windows-system');
+const { powerShellLiteral, windowsPowerShellPath, windowsSystemPath } = require('./windows-system');
 
 const rawExecFileP = promisify(execFile);
 
@@ -200,13 +200,6 @@ async function readImageMac(out, runtime) {
   } catch {
     return false;
   }
-}
-
-// A PowerShell single-quoted literal: PowerShell closes one at `'` and at
-// U+2018–U+201B, so each is doubled. Mirrors `quotePowerShellArg` in
-// `dor/src/commands/shell-quote.ts`, which this plain-CJS module cannot import.
-function powerShellLiteral(value) {
-  return `'${value.replace(/['\u2018-\u201b]/g, (c) => c + c)}'`;
 }
 
 async function readImageWindows(out, runtime) {

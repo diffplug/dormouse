@@ -163,6 +163,7 @@ See [PRODUCT.md](PRODUCT.md) for users, brand personality, and aesthetic directi
 3. **Status at a glance** — Scannable in under a second across many terminals.
 4. **No chrome, all content** — Minimize UI chrome. Terminals are the content.
 5. **Theme-adaptive** — Never hardcode colors. Support light and dark from day one.
+6. **Keyboard as full as the mouse** — Number every choice; a key sinks its control on keydown and acts on keyup ([DESIGN.md](DESIGN.md) → Keyboard Choices).
 
 The concrete type scale, color strategy (surfaces, foregrounds, header palette, dynamic door bg, selection ring), and shared chrome constants live in [`lib/src/components/design.tsx`](lib/src/components/design.tsx) — read it before adding or changing any `text-*`, `bg-*`, `text-color-*`, or border class anywhere in `lib/src/`. `docs/specs/theme.md` → "Runtime model" owns how the token files are split; `DESIGN.md` → "Don't" owns what adding one costs.
 

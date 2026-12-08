@@ -39,15 +39,15 @@ Source of truth: `TerminalPaneHeader` in `lib/src/components/wall/TerminalPaneHe
 
 **Must open the terminal context from terminal header, body, and command-mode `a`, `?`, and `!` entry points.** **Must open a browser Surface's context from its header and `?`**, properties only, so `a` and `!` are consumed no-ops there (`docs/specs/dor-browser.md` → Browser Context). Doors have no context.
 
-**Must show the context in one of two modes, each offering the other**: properties (the Surface id, directory, and port rows) or the terminal (the aux terminal, or a Tool's primary terminal). **Must open on properties, except from `!` and a Tool's Terminal Context button, which open on the terminal**, and a refused source closure, which reveals the aux terminal there (`docs/specs/terminal-context.md` → Promotion and source closure). A Tool's context displays its primary terminal (`docs/specs/terminal-context.md` → Tool context); application mouse ownership: `docs/specs/mouse-and-clipboard.md` → Terminal context input.
+**Must show the context in one of two modes, each offering the other**: properties (the Surface id, directory, and port rows, which a Tool's replaces: `docs/specs/terminal-context.md` → Tool context) or the terminal (the aux terminal, or a Tool's primary terminal). **Must open on properties, except from `!` and a Tool's Terminal Context button, which open on the terminal**, and a refused source closure, which reveals the aux terminal there (`docs/specs/terminal-context.md` → Promotion and source closure). A Tool's context displays its primary terminal (`docs/specs/terminal-context.md` → Tool context); application mouse ownership: `docs/specs/mouse-and-clipboard.md` → Terminal context input.
 
 **Must render one context per Wall in a stable Wall-level overlay**, anchored to the invoking source and following its painted bounds without resizing panes or remounting the aux terminal. An outside pointer press or explicit close dismisses it; its copy editors count as inside.
 
 **Must choose placement on opening and retain its side while usable. Never reposition in response to terminal output.** It goes beside the source where a usable candidate fits, else over the source's top half, or from `!`, its half opposite its visible terminal cursor; minimized panes do not count, and zoom uses single-pane placement. **Must always offer above and below**, covering that half of the source where no panel fits beside it, so every move can be undone. **Must remember a manual side choice per source for the mounted Wall's lifetime**, never on disk; an unavailable choice falls back automatically. **Never place properties below their source on their own**, a remembered choice included; a terminal below switched to properties keeps its side.
 
-**Must keep port and display actions on one line, overflowing into a dropdown that launches an action only on a choice from its open list.**
+**Must offer a port's or page's launch targets through one action that lists them all, at every width** (rationale).
 
-**Must focus context controls on opening; choosing the terminal, by `!` or the properties' switch, focuses it once shown.** **Must show a list a key opens inside the context, its first nine choices numbered**, never the native picker, which WebKit does not open from a key. **Must label and answer the properties' keys only for an opening from a command key, while in command mode** (`docs/specs/shortcuts.md` → Terminal context properties, Browser context properties). Explicit entry into the aux terminal's xterm gives it terminal keys, Escape there included. Escape from controls closes the innermost disclosure, then the context. Terminal clipboard routing uses the focused aux terminal rather than the selected source.
+**Must focus context controls on opening; choosing the terminal, by `!` or the properties' switch, focuses it once shown.** **Must show every choice list inside the context, never a native picker**: its nth row answers key n up to nine, disabled or not, and focus starts on the first enabled row (rationale). **Must answer the properties' keys for every opening, in either Wall mode, and label each but the placement arrows and `Esc`** (`docs/specs/shortcuts.md` → Terminal context properties, Browser context properties). Explicit entry into the aux terminal's xterm gives it terminal keys, Escape there included. Escape from controls closes the innermost disclosure, then the context. Terminal clipboard routing uses the focused aux terminal rather than the selected source.
 
 **Must promote by adopting the aux terminal Session into a new split beside the source**, preserving identity and focusing it. Aux terminal lifetime and source closure: `docs/specs/terminal-context.md`.
 
@@ -79,7 +79,7 @@ Source of truth: `AlertRingIndicator` in `lib/src/components/wall/AlertRingIndic
 |---|---|
 | Terminal | split; then the TODO pill and mouse-override icon (the label truncates); then minimize and kill |
 | Browser | split; then navigation; then the chrome, into a viewport-clamped popover behind one trigger; then minimize and kill, into the popover |
-| Serving Tool (no popover) | split; then Display; then Break, minimize, and kill — each boundary reserving the widest Display glyph (rationale) |
+| Serving Tool (no popover) | split; then Display; then minimize and kill — each boundary reserving the widest Display glyph (rationale) |
 
 A port conflict's terminal header adds its Terminal Context button to each terminal boundary.
 
@@ -120,7 +120,7 @@ Source of truth: `lib/src/components/Baseboard.tsx`.
 - **Must reveal a Workspace in command mode before a user close or its confirmation.** Successful user closure selects the next Workspace tab in command mode (previous at the end). Command closures stay focus-neutral.
 - **Must order the strip unpinned tabs, `+` (then any host control), empty space, then the pinned group flush against the strip's right end, the store's list partitioned to match**: a new Workspace ends the unpinned group; pinning moves a tab to the pinned group's left edge, unpinning to just left of `+`. **A reorder (drag, `dor workspace move --index`, an arrival's slot) must clamp within its group. Never scroll the pinned group out of view**; the empty space between belongs to the host, never to the strip's drag or drop targets. A pin survives restore, Transfer, tear-out, and window Reopen (`docs/specs/transport.md` → Persisted session types).
 - **Never close a pinned Workspace alone**: it shows no `×`, middle-click and `x` / `k` do nothing, and the close verb refuses it, Labs pending kill included (`dor`: `docs/specs/dor-cli.md` → dor workspace). Its Window's close still closes it.
-- **Must open the tab menu on right-click, or `Shift+F10` / `ContextMenu` on a focused tab**: Rename, Use automatic name (user-set names), Pin right / Unpin, Copy id, Move to new window (hosts that tear out, with the tear-out's consents, never for a window's only Workspace), Close. **It holds the chrome keyboard lease and never opens over a rename or pending confirmation, or for a closing or transferring Workspace; any of those starting dismisses it. A right press or Control-click must never start a reorder.**
+- **Must open the tab menu on right-click, `Shift+F10` / `ContextMenu` on a focused tab, or command-mode `?` on a highlighted one** ([Menus](#menus)): Rename, Use automatic name, Pin right / Unpin, Copy id, Move to new window (hosts that tear out, with the tear-out's consents), Close. **Never drop a row that does not apply** (an automatic name's Use automatic name, a sole Workspace's Move to new window): it stays disabled with its reason, so no number shifts. **It holds the chrome keyboard lease and never opens over a rename or pending confirmation, or for a closing or transferring Workspace; any of those starting dismisses it. A right press or Control-click must never start a reorder.**
 
 Source of truth: `WorkspaceStrip` in `lib/src/components/WorkspaceStrip.tsx`; `setWorkspacePinned` in `lib/src/lib/workspace-store.ts`; `nextTodoMember` in `lib/src/lib/workspace-union.ts`.
 
@@ -157,7 +157,7 @@ Source of truth: `createWorkspaceMotion` in `lib/src/components/workspace-motion
 - **Must list every other Window's Workspaces in Move to workspace, under a header per Window**, from the host's registry (`docs/specs/standalone.md` → Workspace registry). Such a move takes the Surface, even a sole one, into a new background Workspace that transfers to that Window (`docs/specs/standalone.md` → Transfer), where the Surface moves on and is followed; consent and refusals are the source's. **A handed-back transfer must return the Surface to its source when that remains**; a refused onward move leaves it in its carrier, activated, with the reason.
 - **Must retain stable Surface identity and Session state while remounting in the destination Wall**: terminals keep their registry instance, browser automation reconnects, and a retained aux terminal follows its source. **Never close a departing Session.** A moved preview slot is pinned, and a moved browser drops its `--key`, reachable by id.
 - **Must confirm plain iframe and serving iframe Tool moves before creating a destination or changing membership**, with the typed-letter Workspace confirmation ([Workspace lifecycle](#workspace-lifecycle)): the Surface reopens at its last-known saved URL, possibly losing page state. Doors remain minimized while waiting. CLI consent: `docs/specs/dor-cli.md` → dor move.
-- **Must refuse dirty Tools, pending Tool approval, browser startup, closing Surfaces/Workspaces and aux terminal promotion**, rechecking after consent and asynchronous preparation. Iframe consent never bypasses a dirty or pending refusal.
+- **Must refuse dirty Tools, pending Tool approval, a Tool whose command is not yet written, browser startup, closing Surfaces/Workspaces and aux terminal promotion**, rechecking after consent and asynchronous preparation. Iframe consent never bypasses a dirty or pending refusal.
 - **Must follow a GUI move into destination passthrough** (acknowledgement: `docs/specs/alert.md` → Workspace union); CLI focus: `docs/specs/dor-cli.md` → dor move. Remove a source with no Panes or Doors unless it is pinned, which refills instead; if Doors remain but no pane does, refill normally.
 - **Must prepare before departure and roll back failed adoption**, restoring layout, Doors, parked state, selection, zoom and metadata. Refs: `docs/specs/dor-cli.md` → Handle Model; durable publication: `docs/specs/transport.md` → Persisted session types.
 
@@ -207,8 +207,9 @@ Enter command mode: the gesture's first key, then its second, under 500 ms apart
 - **Must hand every detector — the Wall, the iframe shim, the Standalone host — the whole `LeaderGesture`**, never its keys apart.
 - **Must consume every bare press of a gesture key outside the terminal context in this detector**, so no later handler mistakes it for a command key.
 - **Must cancel a pending gesture when any other key intervenes**, except one Left Control when the second key is Right Alt and the first is not that Control (rationale).
+- **Must keep every key but Escape from every Wall while Settings' gesture test is open**: its window listener, added as its module loads, runs first.
 
-Source of truth: `useWallKeyboard` in `lib/src/components/wall/use-wall-keyboard.ts`, `dualTap` in `lib/src/lib/dual-tap.ts`, `setCommandModeGestureSetting` in `lib/src/lib/command-mode-gesture.ts`.
+Source of truth: `useWallKeyboard` in `lib/src/components/wall/use-wall-keyboard.ts`, `dualTap` in `lib/src/lib/dual-tap.ts`, `CommandModeGestureSettings` in `lib/src/components/CommandModeGestureSettings.tsx`, `setCommandModeGestureSetting` in `lib/src/lib/command-mode-gesture.ts`.
 
 ## Keyboard shortcuts (command mode)
 
@@ -241,6 +242,8 @@ flowchart TD
 
 Every open dialog holds its own reference-counted lease on the dialog gate; command-mode dispatch resumes only once the last lease is released.
 
+**Must let only the topmost modal (highest layer, then latest) take keys and focus.** A key-marked choice answers its key outside text fields, numbered by position from `1`, disabled included, default first. **Must press every keyed choice (a dialog's, a menu row, a context's control or list row) on its key's release, holding it down until then**, as a pointer press does: another key pressed first presses it at once, `Esc` or the window losing focus drops it, and a key with no code presses at once. **Never number a dialog a program can raise, or one raised after the gesture.** **Never let Enter change meaning, or an auto-repeat press anything, in a dialog.** **Must swallow repeats and `keyup` of keys held past a dialog, frames and webviews excepted.** **Must draw a pane's dialog inside it**, answering only its own keys, leasing only while focused.
+
 **Must raise the stray-key prompt on a key no command-mode binding claims**: a printed character (Space included) or Backspace, with no modifier but Shift. A bound key inert on the selection (`t` on a Door) is not one, nor is a key the focused control uses (Space on a button, any key in a text field); a bare Wall's digit is. The prompt answers every key ahead of the dialog gate, so the rest of a word typed in the wrong mode reaches neither a verb nor the Session:
 
 - `Escape` dismisses it.
@@ -254,9 +257,9 @@ A mode or selection change, or a kill confirmation, takes it down.
 
 Chrome outside every Wall takes the chrome keyboard lease instead: the Workspace strip's rename editor, close confirmation, and tab menu live in the app bar, where `stopPropagation` cannot reach a capture-phase window listener. The Workspace branch is inert on a Wall with no Workspace id.
 
-**Must leave Escape and Tab to IME composition in modal/popover focus traps, and Enter/Escape in shared inline editors** (`isComposingKey` in `lib/src/lib/dom.ts`).
+**Must leave Escape, Tab, and choice keys to IME composition in modal/popover focus traps, and Enter/Escape in shared inline editors** (`isComposingKey` in `lib/src/lib/dom.ts`).
 
-Source of truth: `useWallKeyboard` in `lib/src/components/wall/use-wall-keyboard.ts`; `acquireChromeKeyboardLease` in `lib/src/components/wall/chrome-keyboard-lease.ts`; `handleStrayKey` in `lib/src/components/wall/keyboard/handle-stray-key.ts`.
+Source of truth: `useWallKeyboard` in `lib/src/components/wall/use-wall-keyboard.ts`; `acquireChromeKeyboardLease` in `lib/src/components/wall/chrome-keyboard-lease.ts`; `handleStrayKey` in `lib/src/components/wall/keyboard/handle-stray-key.ts`; `useModalFocusTrap` in `lib/src/components/design.tsx`.
 
 ### Split cwd inheritance
 
@@ -363,6 +366,14 @@ The editor confirms on `Enter` or blur and cancels on `Escape`; whichever lands 
 Submitted values are rejected when empty or when they fail the `setTerminalUserTitle` validation that also guards title seeding (`docs/specs/terminal-state.md` → Supported OSC Inputs); `<unnamed>` is allowed as a user pin. On rejection the input still closes and a transient warning names the offending value.
 
 Source of truth: `usePaneRename` in `lib/src/components/wall/use-pane-rename.tsx`.
+
+## Menus
+
+**Must number an anchored menu's rows `1`–`9` by position, disabled rows included, and act on a bare digit however the menu opened**, on its release ([Keyboard](#keyboard-shortcuts-command-mode)). Rows past nine have none; a row may answer a fixed key instead (Other… on `0`). Arrows, `Home`, and `End` move; `Enter` takes the focused row; `Escape` or `Tab` closes, returning focus to the trigger. Focus enters on the chosen row, else the first.
+
+**Inside a dialog, `Escape` must close an open menu or inline confirm before the dialog.** An inline confirm focuses its safe choice; cancelling refocuses the button that asked.
+
+Source of truth: `useAnchoredMenu` in `lib/src/components/use-anchored-menu.ts`; `useEscapeLayer` in `lib/src/components/escape-layers.ts`.
 
 ## Session lifecycle and terminal registry
 

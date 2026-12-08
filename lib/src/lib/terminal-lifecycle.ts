@@ -1,6 +1,7 @@
 import { clearToolAnnounce } from './tool-announce-store';
 import { clearToolDirty } from './tool-dirty-store';
 import { clearToolReap, isToolReaped } from './tool-reap-store';
+import { lapseRun } from './tool-run-hold';
 import { clearPreviewTransition } from './preview-transition-store';
 import { serializeTransferTerminal, type TerminalGrid } from './terminal-transfer';
 import { Terminal, type IBufferRange } from '@xterm/xterm';
@@ -10,6 +11,7 @@ import { ImageAddon, type IImageAddonOptions } from '@xterm/addon-image';
 import { UnicodeGraphemesAddon } from '@xterm/addon-unicode-graphemes';
 import { TerminalWebglRenderer } from './terminal-webgl';
 import { shellCommandKind, type ShellCommandKind } from 'dor/commands/shell-quote';
+import { keyedShell, toolLaunchLine } from './tool-launch-line';
 import { getPlatform, IS_MAC, IS_WINDOWS, PLATFORM_STRING } from './platform';
 import { isMacSelectAll } from './select-all';
 import { parseOnArrival } from './parse-on-arrival';
@@ -57,6 +59,7 @@ import {
   fillTerminalProcessCwd,
   applyTerminalSemanticEvents,
   getTerminalPaneState,
+  hasLaunchPrompt,
   isPaneOscDriven,
   recordTerminalOutput,
   recordTerminalUserInput,
@@ -69,7 +72,7 @@ import {
   type PromptLineReader,
 } from './terminal-state-store';
 import { readLogicalLineFromBuffer } from './terminal-buffer-read';
-import { UNNAMED_PANEL_TITLE } from './terminal-state';
+import { UNNAMED_PANEL_TITLE, type TerminalPaneState } from './terminal-state';
 import { vscodeWorkbenchCommandForKeydown } from './vscode-keybindings';
 
 // Only `pixelLimit` and `storageLimit` differ from the pinned addon's
@@ -404,65 +407,87 @@ export function getTerminalShellKind(id: string): ShellCommandKind | null {
   return registry.get(id)?.shellKind ?? null;
 }
 
-const LAUNCH_PROMPT_POLL_MS = 100;
-const LAUNCH_PROMPT_TIMEOUT_MS = 15_000;
-// `dor ensure` only types into a shell once OSC 633 integration is confirmed, on
-// a tighter budget — and drops the command rather than blindly typing it into a
-// shell that can never be tracked (see the requireIntegration branch below).
-const INTEGRATION_TYPE_TIMEOUT_MS = 8_000;
+const TERMINAL_STATE_POLL_MS = 100;
+/** How long a keyed launch waits for its launch prompt, and `dor ensure` for
+ *  a new shell's integration: headroom for a cold-start shell loading a
+ *  profile, or under AV. */
+export const LAUNCH_PROMPT_TIMEOUT_MS = 8_000;
+const SPLIT_PROMPT_TIMEOUT_MS = 15_000;
 
-// `dor split/ensure -- <command>` spawns a real interactive shell (see
-// createSplitSurface) and types the command into it, rather than running
-// `shell -c command`. That leaves a live shell behind the command, so
-// `dor ensure --restart` can Ctrl+C the command and have the shell survive and
-// return to a prompt instead of the whole pty exiting. But we must wait for the
-// shell to actually reach a prompt first, or the keystrokes land in shell
-// startup.
-//
-// `dor split` (requireIntegration=false): wait for any first prompt —
-// seedLaunchedCommand primed currentCommand, which clears the moment the shell
-// draws its first prompt (integration promptStart, or the keystroke heuristic
-// for shells without it). On timeout we type anyway as best effort.
-//
-// `dor ensure` (requireIntegration=true): wait specifically for OSC 633 (the
-// only signal that makes the surface trackable), and on timeout DROP the
-// command. The ensure handler kills the surface and errors in that case, so a
-// shell with no integration (e.g. cmd.exe) never half-runs an untrackable
-// command.
-function typeCommandWhenPromptReady(
+export type WaitOutcome = 'ready' | 'timeout' | 'aborted';
+
+/** Resolve once `predicate` holds for the surface's live state, the timeout
+ *  passes, or `signal` aborts — whichever comes first. */
+export function waitForTerminalState(
+  id: string,
+  predicate: (state: TerminalPaneState) => boolean,
+  timeoutMs: number,
+  signal?: AbortSignal,
+): Promise<WaitOutcome> {
+  if (signal?.aborted) return Promise.resolve('aborted');
+  if (predicate(getTerminalPaneState(id))) return Promise.resolve('ready');
+  return new Promise((resolve) => {
+    // By the clock, not by ticks: a hidden webview's timers can be throttled
+    // to about one a second, which would stretch a tick count tenfold.
+    const deadline = Date.now() + timeoutMs;
+    const finish = (outcome: WaitOutcome) => {
+      clearInterval(timer);
+      signal?.removeEventListener('abort', cancel);
+      resolve(outcome);
+    };
+    const cancel = () => finish('aborted');
+    const timer = setInterval(() => {
+      if (predicate(getTerminalPaneState(id))) finish('ready');
+      else if (Date.now() >= deadline) finish('timeout');
+    }, TERMINAL_STATE_POLL_MS);
+    signal?.addEventListener('abort', cancel, { once: true });
+  });
+}
+
+/**
+ * Type `command` at `id`'s prompt as the host launches it, answering whether
+ * it wrote: every host-typed launch comes here. It waits up to `timeoutMs` for
+ * a prompt of the first PTY generation it sees: a launch prompt
+ * (`hasLaunchPrompt`) for a `keyed` command, which runs under a fresh Tool key
+ * in the family of the shell the PTY's owner started; any for a bare one,
+ * typed blind once the wait runs out. Nothing is written once the mint is
+ * refused, `signal` aborts, the generation is replaced or gone, the Session
+ * took input since `input`, or `still` fails, all checked again just before
+ * the write, which `before` sees with the line it writes.
+ */
+export async function launchAtPrompt(
   id: string,
   command: string,
-  requireIntegration: boolean,
-  timeoutMs = requireIntegration ? INTEGRATION_TYPE_TIMEOUT_MS : LAUNCH_PROMPT_TIMEOUT_MS,
-): void {
-  // By the clock, as `dor`'s host waits are: throttled timers tick slower.
-  const deadline = Date.now() + timeoutMs;
-  const timer = setInterval(() => {
-    // A gone shell can't run anything. `exited` also covers a spawn that failed
-    // outright (pty-core answers a spawn error with an exit), where the seeded
-    // command has just been cleared and `ready` would otherwise read as true —
-    // typing into a pty that never existed.
+  { keyed = true, signal, timeoutMs = LAUNCH_PROMPT_TIMEOUT_MS, input = getSessionInputVersion(id), seed = false, still, before }:
+    { keyed?: boolean; signal?: AbortSignal; timeoutMs?: number; input?: number; seed?: boolean; still?: () => boolean; before?: (line: string) => void } = {},
+): Promise<boolean> {
+  let generation: { entry: TerminalEntry; spawns?: number } | undefined;
+  /** Whether the generation this launch is for still lives; before the
+   *  Session first shows one, whether it may yet. */
+  const live = (): boolean => {
     const entry = registry.get(id);
-    if (!entry || entry.exited) {
-      clearInterval(timer);
-      return;
-    }
-    const ready = requireIntegration
-      ? isPaneOscDriven(id)
-      : getTerminalPaneState(id).currentCommand === null;
-    const type = () => {
-      seedLaunchedCommand(id, command);
-      getPlatform().writePty(id, `${command}\r`, { launch: true });
-    };
-    if (ready) {
-      clearInterval(timer);
-      type();
-    } else if (Date.now() >= deadline) {
-      clearInterval(timer);
-      // Best effort for split; drop for ensure (the handler kills + errors).
-      if (!requireIntegration) type();
-    }
-  }, LAUNCH_PROMPT_POLL_MS);
+    if (!entry) return generation === undefined;
+    generation ??= { entry, spawns: entry.spawns };
+    return entry === generation.entry && entry.spawns === generation.spawns && !entry.exited;
+  };
+  const ready = (): boolean => live() && !signal?.aborted && getSessionInputVersion(id) === input && (still?.() ?? true);
+  // A dead generation ends the wait at once, and `ready` then refuses it.
+  const waited = await waitForTerminalState(id, (state) => !live()
+    || (state.currentCommand === null && (!keyed || hasLaunchPrompt(id))), timeoutMs, signal);
+  if (waited === 'aborted' || (keyed && waited === 'timeout') || !ready()) return false;
+  const platform = getPlatform();
+  let line = command;
+  if (keyed && platform.mintToolLaunch && hasLaunchPrompt(id)) {
+    const minted = await platform.mintToolLaunch(id, command);
+    if (!minted || !ready()) return false;
+    const shell = keyedShell(minted.shell);
+    if (shell) line = toolLaunchLine(shell, minted.launch, command);
+  }
+  before?.(line);
+  // Running from the write; where integration reports it, only a fresh shell's is seeded.
+  if (seed || !isPaneOscDriven(id)) seedLaunchedCommand(id, command);
+  platform.writePty(id, `${line}\r`);
+  return true;
 }
 
 /** The size a new PTY starts at. A container with no layout yet — a minimized
@@ -498,10 +523,9 @@ export function getOrCreateTerminal(id: string): TerminalEntry {
     cwd: shellOpts?.cwd,
     aux: shellOpts?.aux,
   });
-  if (shellOpts?.command) {
-    seedLaunchedCommand(id, shellOpts.command, shellOpts.cwd);
-    typeCommandWhenPromptReady(id, shellOpts.command, shellOpts.requireIntegration === true);
-  }
+  // A new pane starts where it was asked to, until its shell says otherwise.
+  seedTerminalManualCwd(id, shellOpts?.cwd);
+  if (shellOpts?.command) launchCommand(id, shellOpts.command, false);
   seedProcessCwdAfterSpawn(id, entry);
 
   return entry;
@@ -570,6 +594,7 @@ interface SpawnSeed {
 
 /** Spawn `entry`'s PTY at `spawnSize`: `alert` seeds the host's state. */
 function spawnEntryPty(id: string, entry: TerminalEntry, spawn: SpawnSeed): void {
+  entry.spawns = (entry.spawns ?? 0) + 1;
   getPlatform().spawnPty(id, {
     ...spawnSize(entry),
     cwd: spawn.cwd ?? undefined,
@@ -580,16 +605,15 @@ function spawnEntryPty(id: string, entry: TerminalEntry, spawn: SpawnSeed): void
   seedProcessCwdAfterSpawn(id, entry);
 }
 
-/** Type `command` once the fresh shell reaches a prompt. Seeded before the
- *  write because this bypasses xterm's keystroke fallback, and typed only at
- *  a prompt — spawn-then-type is exactly the window shell startup swallows
- *  keystrokes in. */
-function launchCommand(id: string, command: string, cwd: string | null | undefined, requireIntegration: boolean): void {
-  seedLaunchedCommand(id, command, cwd ?? undefined);
-  // A restored or rehydrated Tool has no handler to drop it as `dor ensure`
-  // does: it waits for integration as long as its shell lives, since a
-  // restore spawns every shell at once and a slow profile can pass 8 s.
-  typeCommandWhenPromptReady(id, command, requireIntegration, requireIntegration ? Infinity : undefined);
+/** Type `command` once the fresh shell reaches a prompt. A bare one is seeded
+ *  at once, as running until that first prompt finishes it, so it waits for
+ *  the shell's own prompt rather than typing into its startup, which swallows
+ *  keystrokes; a keyed one (a restored or rehydrated Tool) waits for its launch
+ *  prompt as long as its shell lives, and runs only from its write. */
+function launchCommand(id: string, command: string, keyed: boolean): void {
+  if (!keyed) seedLaunchedCommand(id, command);
+  void launchAtPrompt(id, command, { keyed, seed: true, timeoutMs: keyed ? Infinity : SPLIT_PROMPT_TIMEOUT_MS })
+    .then((written) => { if (keyed && !written) lapseRun(id); });
 }
 
 // A cold restore never replays a transcript — scrollback is not persisted
@@ -600,7 +624,6 @@ export function restoreTerminal(
   opts: SessionSeed & SpawnSeed & {
     resumeCommand?: string | null;
     command?: string | null;
-    requireIntegration?: boolean;
   },
 ): TerminalEntry {
   const existing = registry.get(id);
@@ -619,7 +642,8 @@ export function restoreTerminal(
     // an agent simply appears. It also states the discontinuity the resume hides
     // — the interrupted turn did not continue.
     if (resume) entry.terminal.write(`${DIM}⟲ resuming agent session: ${resume}${RESET}\r\n`);
-    launchCommand(id, command, opts.cwd, opts.requireIntegration === true);
+    // A restore spawns every shell at once, and a slow profile can pass 8 s.
+    launchCommand(id, command, !resume);
   }
 
   return entry;
@@ -661,22 +685,34 @@ export function createReapedTerminal(id: string, seed: SessionSeed): TerminalEnt
 }
 
 /**
- * Start a reaped Tool again: a fresh shell under the same Session id, its
- * command typed once integration reports a prompt, as cold restore types it.
- * Reuses the reaped terminal, keeping its scrollback and user title.
+ * A fresh shell under the same Session id, reusing its terminal, scrollback
+ * and user title. A live shell's run reads as finished, as an interrupt would
+ * leave it; the host stops the generation it displaces.
  */
-export function rehydrateTerminal(id: string, opts: Omit<SpawnSeed, 'cwd'> & { cwd: string | null; command: string }): void {
+export function respawnTerminal(id: string, opts: Omit<SpawnSeed, 'cwd'> & { cwd: string | null }): boolean {
   const entry = registry.get(id);
-  if (!entry) return;
-  const userTitle = getTerminalPaneState(id).titleCandidates.user?.title;
+  if (!entry) return false;
+  if (!entry.exited) {
+    if (getTerminalPaneState(id).currentCommand) applyTerminalSemanticEvents(id, [{ type: 'commandFinish' }]);
+    writeReplay(entry, REPLAY_MODE_RESET);
+  }
+  const { lastCommand, titleCandidates } = getTerminalPaneState(id);
+  // A reaped run's own end was its reap.
+  const finished = entry.exited ? null : lastCommand;
   entry.exited = false;
   entry.shellKind = shellCommandKind(opts.shell, PLATFORM_STRING);
   // A new shell: the old one's integration and prompt state are not its own.
-  resetTerminalPaneState(id);
+  resetTerminalPaneState(id, { lastCommand: finished });
   seedTerminalManualCwd(id, opts.cwd);
-  if (userTitle) setTerminalUserTitle(id, userTitle);
+  if (titleCandidates.user) setTerminalUserTitle(id, titleCandidates.user.title);
   spawnEntryPty(id, entry, opts);
-  launchCommand(id, opts.command, opts.cwd, true);
+  return true;
+}
+
+/** Start a reaped Tool again (`respawnTerminal`), its command typed once
+ *  integration reports a prompt, as cold restore types it. */
+export function rehydrateTerminal(id: string, opts: Omit<SpawnSeed, 'cwd'> & { cwd: string | null; command: string }): void {
+  if (respawnTerminal(id, opts)) launchCommand(id, opts.command, true);
 }
 
 /** Reveal a Session's element in `container`, on xterm's DOM renderer. The caller owns

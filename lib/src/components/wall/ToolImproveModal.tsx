@@ -9,10 +9,10 @@ import { Fragment, useEffect, useId, useRef, useState, useSyncExternalStore, typ
 import { CaretDownIcon, CaretRightIcon, CheckIcon, CopyIcon, TerminalIcon } from '@phosphor-icons/react';
 import { clsx } from 'clsx';
 import { printableExact } from 'dor/commands/terminal-text';
-import { MODAL_OVERLAY_INSET, modalActionButton, ModalCloseButton, ModalFrame, modalReviewBlock, OVERLAY_MAX_HEIGHT, SUBTLE_ACTION_INTERACTION_CLASS } from '../design';
+import { MODAL_OVERLAY_INSET, modalActionButton, ModalCloseButton, ModalFrame, modalReviewBlock, OVERLAY_MAX_HEIGHT, PRESS_SHRINK_CLASS, Shortcut, SUBTLE_ACTION_INTERACTION_CLASS } from '../design';
 import { messageOf } from '../../lib/errors';
 import { writeTextOrThrow } from '../../lib/clipboard-write';
-import { getPlatform } from '../../lib/platform';
+import { getPlatform, IS_MAC } from '../../lib/platform';
 import { formatFullPath } from '../../lib/terminal-state';
 import type { LathWallEngine } from './lath-wall-engine';
 import { useDialogKeyboardOwner } from './wall-context';
@@ -21,6 +21,8 @@ import { toolImproveFacts, toolImprovePrompt, toolImprovePromptLines, type ToolI
 
 const COPY_ICON = <CopyIcon size={12} />;
 const COPY_CHECK = <CheckIcon size={12} weight="bold" />;
+/** The modifier the dialog's actions take with their key, as `data-modal-key` names it and as shown. */
+const MOD = IS_MAC ? { name: 'Meta', label: '⌘' } : { name: 'Control', label: 'Ctrl+' };
 
 const APPROACHES: { id: ToolImproveApproach; title: string; detail: string }[] = [
   { id: 'modify', title: 'Modify in-place', detail: 'Change the Tool, then check it where it runs now.' },
@@ -97,10 +99,12 @@ function Copyable({ children, label, onCopy }: { children: ReactNode; label: str
   </div>;
 }
 
-/** A primary action that confirms each success as the context's copy actions do, so a click
- *  whose effect lands out of sight (behind the dialog) still shows it worked. */
-function ConfirmingButton({ ref, label, title, done, onAction, children }: {
-  ref?: Ref<HTMLButtonElement>; label?: string; title?: string; done: string; onAction: () => boolean | Promise<boolean>; children: ReactNode;
+/** An action that confirms each success as the context's copy actions do, so a click
+ *  whose effect lands out of sight (behind the dialog) still shows it worked. The
+ *  dialog's actions are peers, all filled, so the ring marks the one Enter presses even
+ *  after the dialog's own focus; Cmd/Ctrl with `chord` presses one. */
+function ConfirmingButton({ ref, label, title, chord, done, onAction, children }: {
+  ref?: Ref<HTMLButtonElement>; label?: string; title?: string; chord: string; done: string; onAction: () => boolean | Promise<boolean>; children: ReactNode;
 }) {
   const [confirmed, setConfirmed] = useState(0);
   useEffect(() => {
@@ -108,9 +112,9 @@ function ConfirmingButton({ ref, label, title, done, onAction, children }: {
     const timer = setTimeout(() => setConfirmed(0), 1400);
     return () => clearTimeout(timer);
   }, [confirmed]);
-  return <button ref={ref} type="button" aria-label={label} title={title} className={modalActionButton({ tone: 'primary', class: 'shrink-0 whitespace-nowrap text-sm' })}
+  return <button ref={ref} type="button" aria-label={label} title={title} data-modal-key={`${MOD.name}+${chord}`} className={modalActionButton({ tone: 'primary', class: 'min-w-0 text-sm focus:outline focus:outline-1 focus:outline-focus-ring' })}
     onClick={() => { setConfirmed(0); void Promise.resolve(onAction()).then(success => { if (success) setConfirmed(value => value + 1); }); }}>
-    <ActionFace status={confirmed ? <><CheckIcon size={14} weight="bold" />{done}</> : null}>{children}</ActionFace>
+    <ActionFace status={confirmed ? <><CheckIcon size={14} weight="bold" />{done}</> : null}>{children}<Shortcut onFill className="whitespace-nowrap">{`${MOD.label}${chord}`}</Shortcut></ActionFace>
   </button>;
 }
 
@@ -128,12 +132,13 @@ function ApproachPicker({ approach, onApproach }: { approach: ToolImproveApproac
   return <div ref={group} role="radiogroup" aria-label="How the agent should work" className="-ml-1 flex min-h-6 min-w-0 flex-wrap items-center gap-x-2">
     {APPROACHES.map((choice, position) => {
       const selected = choice.id === approach;
-      return <button key={choice.id} type="button" role="radio" aria-checked={selected} tabIndex={selected ? 0 : -1} title={choice.detail}
+      return <button key={choice.id} type="button" role="radio" aria-checked={selected} tabIndex={selected ? 0 : -1} title={choice.detail} data-modal-key={position + 1}
         onClick={() => onApproach(choice.id)} onKeyDown={event => move(event, position)}
-        className="flex items-center gap-1.5 rounded px-1 py-0.5 text-left hover:bg-current/10 focus-visible:outline focus-visible:outline-focus-ring">
+        className={`flex items-center gap-1.5 rounded px-1 py-0.5 text-left ${PRESS_SHRINK_CLASS} hover:bg-current/10 focus-visible:outline focus-visible:outline-focus-ring`}>
         <span aria-hidden className={clsx('flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full', selected ? 'bg-link/25' : 'bg-foreground/10')}>
           {selected && <span className="h-2 w-2 rounded-full bg-link" />}
         </span>
+        <Shortcut className="shrink-0">{position + 1}</Shortcut>
         <span className={clsx(selected ? 'font-semibold text-foreground' : 'text-muted')}>{choice.title}</span>
       </button>;
     })}
@@ -232,14 +237,14 @@ export function ToolImproveModal({ facts, home, onCopy, onOpenTerminal, onClose 
       className={modalReviewBlock({ density: 'compact', class: 'm-0 max-h-none min-h-24 shrink cursor-text select-text overflow-auto text-sm outline-none [overflow-wrap:anywhere] focus-visible:outline focus-visible:outline-focus-ring' })}>
       <PromptView lines={lines} details={details} />
     </pre>
-    {/* Short of room the buttons stack rather than shrink. */}
+    {/* Short of room the buttons stack, then a label wraps inside its button; its key stays whole. */}
     <div className="flex min-w-0 shrink-0 flex-wrap items-center justify-end gap-2 pt-1">
       {error && <span role="alert" className="min-w-0 flex-1 break-words text-error">{error}</span>}
-      {origin && <ConfirmingButton label={`Open a terminal in ${directoryOf(origin.file)}`} title={printableExact(directoryOf(origin.file))} done="Opened"
+      {origin && <ConfirmingButton label={`Open a terminal in ${directoryOf(origin.file)}`} title={printableExact(directoryOf(origin.file))} chord="Enter" done="Opened"
         onAction={() => { onOpenTerminal(directoryOf(origin.file)); return true; }}>
         <TerminalIcon size={14} />Open terminal at source
       </ConfirmingButton>}
-      <ConfirmingButton ref={copyPrompt} done="Copied" onAction={copy(prompt)}><CopyIcon size={14} />Copy prompt</ConfirmingButton>
+      <ConfirmingButton ref={copyPrompt} chord="C" done="Copied" onAction={copy(prompt)}><CopyIcon size={14} />Copy prompt</ConfirmingButton>
     </div>
   </ModalFrame>;
 }

@@ -4,7 +4,7 @@ import { Wall } from "dormouse-lib/components/Wall";
 import { WorkspaceVisibleContext } from "dormouse-lib/components/wall/wall-context";
 import { initPlatform } from "dormouse-lib/lib/platform";
 import { getOrCreateTerminal, initAlertStateReceiver, toggleSessionTodo } from "dormouse-lib/lib/terminal-registry";
-import { seedLaunchedCommand } from "dormouse-lib/lib/terminal-state-store";
+import { seedLaunchedCommand, seedTerminalManualCwd } from "dormouse-lib/lib/terminal-state-store";
 import { useRestoredTheme } from "dormouse-lib/lib/themes";
 import "dormouse-lib/wall.css";
 import { APP_TYPE_SCALE, disposeDemoSessions, paintDemoTheme } from "../homepage-demos";
@@ -36,7 +36,10 @@ export default function VsCodeDemoWall({ scene: name }: { scene: SceneName }) {
       // A Tool's terminal is made (and spawned onto its scenario) here, so the
       // Wall's mount reuses it rather than resetting the run seeded into it.
       if (tool) getOrCreateTerminal(id);
-      if (data === undefined || tool) seedLaunchedCommand(id, command, CWD);
+      if (data === undefined || tool) {
+        seedTerminalManualCwd(id, CWD);
+        seedLaunchedCommand(id, command);
+      }
     }
     // A TODO lives in the alert host, which knows a Session once it spawns.
     const stopTodos = fake.onPtySpawn(({ id }) => {
