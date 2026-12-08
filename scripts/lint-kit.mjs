@@ -176,27 +176,30 @@ export const replaceText = (from, to) => (path) => {
 
 /** A lint run past this is stuck, and must not count as the lint failing. */
 const LINT_TIMEOUT_MS = 2 * 60_000;
+/** `scripts/lint-watchdog.mjs`'s status when it killed a stuck lint. */
+const WATCHDOG_EXIT = 124;
 
 /**
  * Run one of the lints in a child and capture the result. `running` names the
- * case, so a stuck run reports which mutation it was under and what the child
- * printed before it stalled.
+ * case, so a stuck run reports which mutation it was under, what the child
+ * printed before it stalled, and what each of its threads was waiting on.
  */
 function runLint(script, running) {
   const started = Date.now();
   try {
     return {
       ok: true,
-      stdout: execFileSync('node', [join(repoRoot, 'scripts', script)], {
-        encoding: 'utf8',
-        stdio: ['ignore', 'pipe', 'pipe'],
-        timeout: LINT_TIMEOUT_MS,
-      }),
+      stdout: execFileSync(
+        'node',
+        [join(repoRoot, 'scripts', 'lint-watchdog.mjs'), join(repoRoot, 'scripts', script), String(LINT_TIMEOUT_MS)],
+        // The margin is for a watchdog that is itself stuck.
+        { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: LINT_TIMEOUT_MS + 30_000 },
+      ),
     };
   } catch (error) {
     const stdout = typeof error?.stdout === 'string' ? error.stdout : '';
     const stderr = typeof error?.stderr === 'string' ? error.stderr : '';
-    if (error?.code === 'ETIMEDOUT') {
+    if (error?.code === 'ETIMEDOUT' || error?.status === WATCHDOG_EXIT) {
       throw new Error(
         `self-test: ${script} was still running after ${LINT_TIMEOUT_MS / 60_000} minutes`
           + ` (killed after ${Date.now() - started} ms) during ${running}\n`
