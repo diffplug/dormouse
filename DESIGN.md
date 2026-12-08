@@ -220,8 +220,8 @@ Motion is feedback, never decoration. Its values live once, as `--motion-*` at t
 ### Keyboard Choices
 Every choice surface is driven from the keyboard as fully as from the mouse; `docs/specs/layout.md` → Keyboard shortcuts (command mode) and Menus own the contracts.
 - **Number every choice** `1`–`9` by position, disabled ones included, and answer its digit (pressed as above). `Enter` takes the focused default and `Esc` cancels. A dialog a program can raise is never numbered.
-- **Never a native `<select>`** or picker: a choice list is a numbered menu (`useAnchoredMenu`) or a list inside the surface that asked. One is left to replace: the Display modal's size preset (`AgentBrowserScreenModal`).
-- **Never let a key path depend on width.** A control a narrow tier hides keeps its key somewhere still shown. One is left to fix: a narrow serving Tool pane drops its Display glyph (`toolHeaderTier`), and its context offers no Display row.
+- **Never a native `<select>`** or picker: a choice list is a numbered menu (`useAnchoredMenu`) or a list inside the surface that asked.
+- **Never let a key path depend on width.** A control a narrow tier hides keeps its key somewhere still shown. One is left to fix: a narrow serving Tool pane drops its Display glyph (`toolHeaderTier`), and its context's Display row cannot open the Display modal.
 - **A right-click and a keyboard opening take the same keys**, and focus lands inside the surface either way.
 
 ### Doors
