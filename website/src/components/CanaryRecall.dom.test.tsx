@@ -48,3 +48,30 @@ it("shows the counts of the week under the pointer's x, whatever its y, and hide
   point("pointerleave", 400, 5);
   expect(popup()).toBeUndefined();
 });
+
+it("lets a keyboard user focus the plot, step between weeks with the arrow keys, and hide the counts with Esc or blur", () => {
+  const container = document.body.appendChild(document.createElement("div"));
+  root = createRoot(container);
+  act(() => root!.render(<CanaryRecall snapshot={SNAPSHOT} />));
+  const plot = container.querySelector<HTMLElement>('[role="group"]')!;
+  expect(plot.tabIndex).toBe(0);
+  const popup = () => container.querySelector('[data-testid="week-popup"]')?.textContent;
+  const key = (k: string) => act(() => void plot.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true })));
+  const OCT_5 = "Week of Oct 5Claude caught 7 of 8 over 1 run (88%)Codex caught 5 of 8 over 1 run (63%)Caught by either: 8 of 8 (100%)";
+  const OCT_12 = "Week of Oct 12Claude caught 6 of 8 over 1 run (75%)";
+
+  act(() => plot.focus());
+  expect(popup()).toBe(OCT_12);
+  key("ArrowLeft");
+  expect(popup()).toBe(OCT_5);
+  key("ArrowLeft");
+  expect(popup()).toBe(OCT_5);
+  key("ArrowRight");
+  expect(popup()).toBe(OCT_12);
+  key("Escape");
+  expect(popup()).toBeUndefined();
+  key("ArrowLeft");
+  expect(popup()).toBe(OCT_12);
+  act(() => plot.blur());
+  expect(popup()).toBeUndefined();
+});
