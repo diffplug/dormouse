@@ -1,8 +1,9 @@
 import type { MetaArgs } from "react-router";
 import HostedPolicyLayout, { type PolicyPage, type PolicySection } from "../components/HostedPolicyLayout";
 import { LINK_CLASS } from "dormouse-lib/site/docs-tokens";
-import { siteMeta, sitePath } from "../lib/site-meta";
-import { MODEL_WITHDRAWAL_FORM } from "../lib/hosted-withdrawal";
+import { siteMeta } from "../lib/site-meta";
+import { sitePath } from "dormouse-lib/site/site-paths";
+import { MODEL_WITHDRAWAL_FORM } from "dormouse-lib/site/hosted-withdrawal";
 
 export function meta({ location }: MetaArgs) {
   return siteMeta(location.pathname, {

@@ -2,7 +2,7 @@
 // @vitest-environment-options {"url":"https://hosted.example.test/"}
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { CHECKOUT_KEY, CHECKOUT_TTL_MS, foundingOffer, planOffer, takeCheckout, takeConfirmation } from "./billing";
-import { FOUNDING_LADDER, LIST_ANNUAL, LIST_MONTHLY } from "../../website/src/lib/hosted-pricing.ts";
+import { FOUNDING_LADDER, LIST_ANNUAL, LIST_MONTHLY } from "dormouse-lib/site/hosted-pricing";
 
 const at = (path: string) => history.replaceState(null, "", path);
 const path = () => location.pathname + location.search;

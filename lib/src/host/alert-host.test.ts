@@ -94,11 +94,21 @@ it('starts a respawned Session over, from the persisted state it was spawned wit
   expect(host.manager.getState('pty-1')).toMatchObject({ status: 'IDLE', todo: true, notification: REPORT });
 
   host.manager.notifyFromProtocol('pty-2', REPORT);
+  host.manager.remove('pty-2');
   host.respawn('pty-2');
-  expect(host.manager.getState('pty-2')).toMatchObject({ status: 'IDLE', todo: false });
   // No tombstone: the new generation's output is its own Session's.
   host.manager.applyProgramReport('pty-2', { op: 'set', record: { id: '', state: 'working', kind: null, progress: null, app: null, title: null, msg: null } });
-  expect(host.manager.has('pty-2')).toBe(true);
+  expect(host.manager.getState('pty-2')).toMatchObject({ todo: false });
+});
+
+it('keeps a live Session\'s TODO and waiters through a same-id replacement', async () => {
+  host.manager.notifyFromProtocol('pty-1', REPORT);
+  host.manager.toggleTodo('pty-1');
+  from('main', { op: 'await', awaitId: 'await-1', id: 'pty-1', until: 'exit', timeoutMs: 600_000 });
+  host.respawn('pty-1');
+  expect(host.manager.getState('pty-1')).toMatchObject({ todo: true, awaited: true });
+  await Promise.resolve();
+  expect(answers).toEqual([]);
 });
 
 it('re-sends the asking realm its own Sessions and the settings on sync, to it alone, ending nothing', () => {

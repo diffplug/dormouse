@@ -9,7 +9,7 @@ import { Fragment, useEffect, useId, useRef, useState, useSyncExternalStore, typ
 import { CaretDownIcon, CaretRightIcon, CheckIcon, CopyIcon, TerminalIcon } from '@phosphor-icons/react';
 import { clsx } from 'clsx';
 import { printableExact } from 'dor/commands/terminal-text';
-import { MODAL_OVERLAY_INSET, modalActionButton, ModalCloseButton, ModalFrame, modalReviewBlock, OVERLAY_MAX_HEIGHT, Shortcut, SUBTLE_ACTION_INTERACTION_CLASS } from '../design';
+import { MODAL_OVERLAY_INSET, modalActionButton, ModalCloseButton, ModalFrame, modalReviewBlock, OVERLAY_MAX_HEIGHT, PRESS_SHRINK_CLASS, Shortcut, SUBTLE_ACTION_INTERACTION_CLASS } from '../design';
 import { messageOf } from '../../lib/errors';
 import { writeTextOrThrow } from '../../lib/clipboard-write';
 import { getPlatform, IS_MAC } from '../../lib/platform';
@@ -57,12 +57,12 @@ function MiddlePath({ path, home, className }: { path: string; home?: string; cl
   </span>;
 }
 
-/** Tweens its children's height open and shut; shut, they leave the accessibility tree and the focus order.
+/** Tweens its children's height open and shut, or under reduced motion only fades them; shut, they leave the accessibility tree and the focus order.
  *  `inline` for phrasing content such as the prompt's `pre`. */
 function Collapse({ open, id, inline, children }: { open: boolean; id?: string; inline?: boolean; children: ReactNode }) {
   const Outer = inline ? 'span' : 'div';
   return <Outer id={id} data-collapse={open ? 'open' : 'shut'} aria-hidden={!open} inert={!open}
-    className={clsx('grid transition-[grid-template-rows,opacity] duration-200 ease-out motion-reduce:transition-none', open ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0')}>
+    className={clsx('grid transition-[grid-template-rows,opacity] duration-200 ease-out motion-reduce:transition-opacity', open ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0')}>
     <Outer className="min-h-0 overflow-hidden">{children}</Outer>
   </Outer>;
 }
@@ -112,9 +112,9 @@ function ConfirmingButton({ ref, label, title, chord, done, onAction, children }
     const timer = setTimeout(() => setConfirmed(0), 1400);
     return () => clearTimeout(timer);
   }, [confirmed]);
-  return <button ref={ref} type="button" aria-label={label} title={title} data-modal-key={`${MOD.name}+${chord}`} className={modalActionButton({ tone: 'primary', class: 'shrink-0 whitespace-nowrap text-sm focus:outline focus:outline-1 focus:outline-focus-ring' })}
+  return <button ref={ref} type="button" aria-label={label} title={title} data-modal-key={`${MOD.name}+${chord}`} className={modalActionButton({ tone: 'primary', class: 'min-w-0 text-sm focus:outline focus:outline-1 focus:outline-focus-ring' })}
     onClick={() => { setConfirmed(0); void Promise.resolve(onAction()).then(success => { if (success) setConfirmed(value => value + 1); }); }}>
-    <ActionFace status={confirmed ? <><CheckIcon size={14} weight="bold" />{done}</> : null}>{children}<Shortcut onFill>{`${MOD.label}${chord}`}</Shortcut></ActionFace>
+    <ActionFace status={confirmed ? <><CheckIcon size={14} weight="bold" />{done}</> : null}>{children}<Shortcut onFill className="whitespace-nowrap">{`${MOD.label}${chord}`}</Shortcut></ActionFace>
   </button>;
 }
 
@@ -134,7 +134,7 @@ function ApproachPicker({ approach, onApproach }: { approach: ToolImproveApproac
       const selected = choice.id === approach;
       return <button key={choice.id} type="button" role="radio" aria-checked={selected} tabIndex={selected ? 0 : -1} title={choice.detail} data-modal-key={position + 1}
         onClick={() => onApproach(choice.id)} onKeyDown={event => move(event, position)}
-        className="flex items-center gap-1.5 rounded px-1 py-0.5 text-left hover:bg-current/10 focus-visible:outline focus-visible:outline-focus-ring">
+        className={`flex items-center gap-1.5 rounded px-1 py-0.5 text-left ${PRESS_SHRINK_CLASS} hover:bg-current/10 focus-visible:outline focus-visible:outline-focus-ring`}>
         <span aria-hidden className={clsx('flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full', selected ? 'bg-link/25' : 'bg-foreground/10')}>
           {selected && <span className="h-2 w-2 rounded-full bg-link" />}
         </span>
@@ -237,7 +237,7 @@ export function ToolImproveModal({ facts, home, onCopy, onOpenTerminal, onClose 
       className={modalReviewBlock({ density: 'compact', class: 'm-0 max-h-none min-h-24 shrink cursor-text select-text overflow-auto text-sm outline-none [overflow-wrap:anywhere] focus-visible:outline focus-visible:outline-focus-ring' })}>
       <PromptView lines={lines} details={details} />
     </pre>
-    {/* Short of room the buttons stack rather than shrink. */}
+    {/* Short of room the buttons stack, then a label wraps inside its button; its key stays whole. */}
     <div className="flex min-w-0 shrink-0 flex-wrap items-center justify-end gap-2 pt-1">
       {error && <span role="alert" className="min-w-0 flex-1 break-words text-error">{error}</span>}
       {origin && <ConfirmingButton label={`Open a terminal in ${directoryOf(origin.file)}`} title={printableExact(directoryOf(origin.file))} chord="Enter" done="Opened"

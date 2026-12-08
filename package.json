@@ -2,7 +2,7 @@
   "name": "dormouse-root",
   "private": true,
   "license": "FSL-1.1-MIT",
-  "packageManager": "pnpm@12.24.0",
+  "packageManager": "pnpm@12.26.0",
   "devEngines": {
     "runtime": {
       "name": "node",
@@ -52,6 +52,8 @@
     "lint:workflows": "node scripts/workflow-lint.mjs && node --test scripts/workflow-lint.test.mjs"
   },
   "devDependencies": {
+    "@dor-tools/api": "workspace:*",
+    "@dor-tools/scaffold": "workspace:*",
     "mdast-util-from-markdown": "2.1.0",
     "mdast-util-frontmatter": "2.0.1",
     "mdast-util-gfm-table": "2.0.1",

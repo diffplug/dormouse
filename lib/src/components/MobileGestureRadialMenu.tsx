@@ -1,5 +1,6 @@
 import type { CSSProperties } from 'react';
 import { clsx } from 'clsx';
+import { prefersReducedMotion } from '../lib/ui-geometry';
 import {
   MOBILE_GESTURE_DIRECTION_VECTORS,
   MOBILE_GESTURE_GROUP_ORDER,
@@ -10,7 +11,6 @@ import {
   RADIUS_FADE_START,
   RADIUS_SELECT,
   translatedPoint,
-  type MobileGestureConfirmation,
   type MobileGestureDirection,
   type MobileGestureOptionIndex,
   type MobileGesturePoint,
@@ -33,7 +33,12 @@ const SELECT_TICK_INSET = 5;
 const SELECT_TICK_OUTSET = 6;
 const ROOT_DIAGONAL_CORNER_RADIUS = RADIUS_SELECT + SELECT_TICK_OUTSET + GAP_CARDINAL_RING * Math.SQRT1_2;
 const MIN_CIRCLE_SCALE = 0.3;
-const CIRCLE_TWEEN = 'cubic-bezier(0.22, 1, 0.36, 1)';
+// Label offsets are laid out around their anchor.
+const ANCHOR: MobileGesturePoint = { x: 0, y: 0 };
+// The rose's one curve. Its tweens move only transform and opacity, and under
+// reduced motion only the fades remain.
+const ROSE_EASE = 'ease-[cubic-bezier(0.22,1,0.36,1)]';
+const ROSE_TWEEN = `transition-[transform,opacity] ${ROSE_EASE} motion-reduce:transition-opacity`;
 
 const ROOT_CARDINAL_ANCHORS: Partial<Record<MobileGestureDirection, MobileGesturePoint>> = {
   n: { x: ROOT_LABEL_CENTER_X, y: -ROOT_CARDINAL_Y },
@@ -102,19 +107,25 @@ function translateForPlacement(placement: ChipPlacement): string {
   }
 }
 
-function translatedChipStyle(
-  x: number,
-  y: number,
+/** A label at `anchor`, which tracks the finger untweened (`translate` is not
+ *  in `ROSE_TWEEN`), plus its eased offset, placement, and scale: one function
+ *  list in every state, so each function interpolates on its own. */
+function chipStyle(
+  anchor: MobileGesturePoint,
+  offset: MobileGesturePoint,
   scale: number,
   placement: ChipPlacement,
   opacity: number,
 ): CSSProperties {
   return {
-    left: x,
-    top: y,
-    transform: `${translateForPlacement(placement)} scale(${scale})`,
+    translate: `${anchor.x}px ${anchor.y}px`,
+    transform: `translate(${offset.x}px, ${offset.y}px) ${translateForPlacement(placement)} scale(${scale})`,
     opacity,
   };
+}
+
+function offsetBy(point: MobileGesturePoint, from: MobileGesturePoint): MobileGesturePoint {
+  return { x: point.x - from.x, y: point.y - from.y };
 }
 
 function clamp01(value: number): number {
@@ -267,14 +278,13 @@ function rootOptionLayout(
 function circleTransform(
   state: ActiveGestureState,
   phaseDisplayOrigin: MobileGesturePoint,
-): { scale: number; opacity: number; origin: MobileGesturePoint; durationMs: number } {
+): { scale: number; opacity: number; origin: MobileGesturePoint } {
   if (state.phase === 'complete') {
     // Collapse toward the chosen item.
     return {
       scale: 0,
       opacity: 0,
       origin: directionPoint(state.candidate.direction, phaseDisplayOrigin, RADIUS_SELECT),
-      durationMs: 200,
     };
   }
   if (state.phase === 'options' || state.phase === 'quit') {
@@ -285,20 +295,29 @@ function circleTransform(
       scale: state.expanded ? 1 : MIN_CIRCLE_SCALE,
       opacity: 1,
       origin: phaseDisplayOrigin,
-      durationMs: 150,
     };
   }
-  return { scale: 1, opacity: 1, origin: phaseDisplayOrigin, durationMs: 150 };
+  return { scale: 1, opacity: 1, origin: phaseDisplayOrigin };
 }
 
+/** Each gesture mounts its own rose (the host keys it), so the spawn plays per
+ *  press and a new press never inherits the last one's exit. */
 export function MobileGestureRadialMenu({ state }: { state: MobileGestureTrackingState }) {
   if (state.phase === 'idle') return null;
 
+  // Reduced motion: nothing scales, so a selection is a fade in place.
+  const reduceMotion = prefersReducedMotion();
   const directRootComplete = state.phase === 'complete' && state.candidate.phase === 'root';
   const phaseOrigin = state.phase === 'root' || directRootComplete ? state.origin : state.optionOrigin;
   const phaseDisplayOrigin = state.phase === 'root' || directRootComplete ? state.displayOrigin : state.displayOptionOrigin;
   const currentDisplayPoint = translatedPoint(phaseDisplayOrigin, phaseOrigin, state.currentPoint);
   const circle = circleTransform(state, phaseDisplayOrigin);
+  // Where this phase's options opened, from the rose's center. Overshoot moves
+  // them on from there, and they follow it 1:1: only their own moves ease.
+  const entryOffset = offsetBy(
+    state.phase === 'root' ? state.displayOrigin : state.displayOptionEntry,
+    state.displayOrigin,
+  );
   const rootDirection = activeRootDirection(state);
   const tickDirection = activeTickDirection(state);
   const selectTicks = SELECT_TICK_DIRECTIONS.map((direction) => {
@@ -337,12 +356,12 @@ export function MobileGestureRadialMenu({ state }: { state: MobileGestureTrackin
         ? {
             point: directionPoint(
               MOBILE_GESTURE_OPTION_DIRECTIONS[direction][optionIndex],
-              phaseDisplayOrigin,
+              entryOffset,
               RADIUS_LAYOUT,
             ),
             placement: 'center' as ChipPlacement,
           }
-        : rootOptionLayout(direction, index, state.displayOrigin);
+        : rootOptionLayout(direction, index, ANCHOR);
       const active = state.phase === 'root'
         ? rootDirection === direction
         : isCompletingRootOption || (isSelectedGroup && state.phase === 'options' && (
@@ -359,18 +378,17 @@ export function MobileGestureRadialMenu({ state }: { state: MobileGestureTrackin
         // replaced by newly spawned ones.
         <div
           key={`${direction}-${index}`}
-          className={clsx(
-            'absolute transition-[left,top,opacity,transform] ease-out',
-            state.phase === 'complete' ? 'duration-200' : 'duration-150',
-          )}
-          style={translatedChipStyle(
-            layout.point.x,
-            layout.point.y,
-            isCompletingRootOption ? COMPLETE_SCALE : 1,
+          className={clsx('absolute left-0 top-0', ROSE_TWEEN, state.phase === 'complete' ? 'duration-200' : 'duration-150')}
+          style={chipStyle(
+            isSelectedGroup ? offsetBy(phaseDisplayOrigin, entryOffset) : state.displayOrigin,
+            layout.point,
+            isCompletingRootOption && !reduceMotion ? COMPLETE_SCALE : 1,
             layout.placement,
             targetOpacity,
           )}
         >
+          {/* The spawn pops each label in on touch-down; it sits inside the
+              positioned box, whose transform it would otherwise replace. */}
           <div className={clsx(state.phase === 'root' && 'mobile-gesture-chip-spawn')}>
             <OptionChip label={option.label} active={active} />
           </div>
@@ -389,21 +407,17 @@ export function MobileGestureRadialMenu({ state }: { state: MobileGestureTrackin
     return MOBILE_GESTURE_QUIT_GROUP.options.map((option, index) => {
       const optionIndex = index as MobileGestureOptionIndex;
       const direction = directions[optionIndex];
-      const point = directionPoint(direction, phaseDisplayOrigin, QUIT_RADIUS);
       const isCompletingQuitOption = state.phase === 'complete'
         && state.candidate.phase === 'quit'
         && candidateOptionIndex === optionIndex;
       return (
         <div
           key={`${direction}-${option.label}`}
-          className={clsx(
-            'absolute transition-[left,top,opacity,transform] ease-out',
-            state.phase === 'complete' ? 'duration-200' : 'duration-150',
-          )}
-          style={translatedChipStyle(
-            point.x,
-            point.y,
-            isCompletingQuitOption ? COMPLETE_SCALE : 1,
+          className={clsx('absolute left-0 top-0', ROSE_TWEEN, state.phase === 'complete' ? 'duration-200' : 'duration-150')}
+          style={chipStyle(
+            phaseDisplayOrigin,
+            directionPoint(direction, ANCHOR, QUIT_RADIUS),
+            isCompletingQuitOption && !reduceMotion ? COMPLETE_SCALE : 1,
             'center',
             state.phase === 'complete' ? 0 : 1,
           )}
@@ -418,10 +432,7 @@ export function MobileGestureRadialMenu({ state }: { state: MobileGestureTrackin
   })();
 
   return (
-    <div
-      aria-hidden="true"
-      className="pointer-events-none absolute inset-0 z-20 overflow-hidden"
-    >
+    <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-20 overflow-hidden">
       <svg className="absolute inset-0 h-full w-full">
         {/* The guide runs in the offset copy, from the display origin to the
             translated touch point — never under the thumb. */}
@@ -434,18 +445,18 @@ export function MobileGestureRadialMenu({ state }: { state: MobileGestureTrackin
           strokeOpacity={state.phase === 'complete' ? 0 : 1}
           strokeWidth="2"
           strokeLinecap="round"
-          style={{ transition: 'stroke-opacity 200ms ease-out' }}
+          className={`transition-[stroke-opacity] duration-200 ${ROSE_EASE}`}
         />
         <g
-          className={state.phase === 'root' ? 'mobile-gesture-circle-spawn' : undefined}
+          // The spawn grows the circle from nothing on touch-down; later phases tween.
+          className={state.phase === 'root'
+            ? 'mobile-gesture-circle-spawn'
+            : clsx(ROSE_TWEEN, state.phase === 'complete' ? 'duration-200' : 'duration-150')}
           style={{
             transformBox: 'view-box',
             transformOrigin: `${circle.origin.x}px ${circle.origin.y}px`,
-            transform: `scale(${circle.scale})`,
+            transform: `scale(${reduceMotion ? 1 : circle.scale})`,
             opacity: circle.opacity,
-            transition: state.phase === 'root'
-              ? undefined
-              : `transform ${circle.durationMs}ms ${CIRCLE_TWEEN}, opacity ${circle.durationMs}ms ease-out`,
           }}
         >
           <circle
@@ -475,31 +486,29 @@ export function MobileGestureRadialMenu({ state }: { state: MobileGestureTrackin
   );
 }
 
+/** Paste's confirmation, whose button is the tap iOS needs before a page may
+ *  read the clipboard. */
 export function MobileGestureConfirmDialog({
-  confirmation,
   onCancel,
   onConfirm,
 }: {
-  confirmation: MobileGestureConfirmation;
   onCancel: () => void;
   onConfirm: () => void;
 }) {
-  const copy = confirmation === 'ctrlC'
-    ? {
-        title: 'Send ⌃C?',
-        body: 'Interrupt the running terminal app.',
-        action: 'Send ⌃C',
-      }
-    : {
-        title: 'Paste?',
-        body: 'Read the clipboard and paste into this pane.',
-        action: 'Paste',
-      };
+  const copy = { title: 'Paste?', body: 'Read the clipboard and paste into this pane.', action: 'Paste' };
 
   return (
-    <div className="absolute inset-0 z-30 grid place-items-center bg-app-bg/55 px-6">
+    // A press outside the panel cancels and does nothing else: the marker keeps
+    // the host from also opening a rose under it.
+    <div
+      data-mobile-gesture-dialog
+      className="absolute inset-0 z-30 grid place-items-center bg-app-bg/55 px-6"
+      onPointerDown={(event) => {
+        event.preventDefault();
+        onCancel();
+      }}
+    >
       <div
-        data-mobile-gesture-dialog
         role="dialog"
         aria-modal="true"
         aria-label={copy.title}

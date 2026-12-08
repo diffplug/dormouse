@@ -203,6 +203,28 @@ describe('PocketBrowserFrame', () => {
     expect(container.textContent).not.toContain('too many frames are open');
   });
 
+  it('gives a phone back from the background the whole wait for the worker again', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const setVisibility = (state: DocumentVisibilityState) => act(() => {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state });
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    try {
+      await render();
+      await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
+      setVisibility('hidden');
+      await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+      setVisibility('visible');
+      await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
+      expect(container.textContent).not.toContain('Couldn’t reach');
+      await act(async () => { await vi.advanceTimersByTimeAsync(6_000); });
+      expect(container.textContent).toContain('Couldn’t reach abc.frames.example.');
+    } finally {
+      Reflect.deleteProperty(document, 'visibilityState');
+      vi.useRealTimers();
+    }
+  });
+
   it('stays mounted but unseen when another surface shows', async () => {
     await render({ visible: false });
     expect(container.firstElementChild!.classList.contains('invisible')).toBe(true);

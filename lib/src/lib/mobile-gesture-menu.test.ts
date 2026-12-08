@@ -264,20 +264,12 @@ describe('mobile gesture menu state machine', () => {
     expect(runGesture([rootSelectionPoint('ne')])).toBeUndefined();
   });
 
-  it('opens Ctrl+C confirmation from the northwest group', () => {
-    expect(runGesture([rootSelectionPoint('nw'), optionSelectionPoint('nw', 1)])).toEqual({
-      kind: 'confirm',
-      confirmation: 'ctrlC',
-      action: { kind: 'input', input: 'ctrlC' },
-    });
+  it('sends Ctrl+C from the northwest group with no confirmation', () => {
+    expect(runGesture([rootSelectionPoint('nw'), optionSelectionPoint('nw', 1)])).toEqual({ kind: 'input', input: 'ctrlC' });
   });
 
-  it('opens paste confirmation from the northeast group', () => {
-    expect(runGesture([rootSelectionPoint('ne'), optionSelectionPoint('ne', 1)])).toEqual({
-      kind: 'confirm',
-      confirmation: 'paste',
-      action: { kind: 'paste' },
-    });
+  it('pastes from the northeast group with no confirmation', () => {
+    expect(runGesture([rootSelectionPoint('ne'), optionSelectionPoint('ne', 1)])).toEqual({ kind: 'paste' });
   });
 
   it('uses a second breakout for quit as q', () => {

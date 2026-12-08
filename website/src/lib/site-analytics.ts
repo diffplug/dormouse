@@ -13,7 +13,7 @@
 import type { PostHog, PostHogConfig } from "posthog-js/dist/module.slim.no-external.js";
 import type { HostedRef } from "dormouse-lib/lib/hosted-links";
 import type { TutorialState } from "./tutorial-state";
-import type { Tier } from "./hosted-pricing";
+import type { Tier } from "dormouse-lib/site/hosted-pricing";
 
 /** PostHog's public project key: public by design, it only lets a page send. */
 export const POSTHOG_PROJECT_KEY = "phc_AxHDxNuQ9uGy5AmejhxcZz3vNUPwZY2WgmCgW6WgNkTU";

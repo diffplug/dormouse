@@ -23,15 +23,13 @@ import { createWorkspaceStripDrag, type StripDragHost } from './workspace-strip-
 import { acquireChromeKeyboardLease } from './wall/chrome-keyboard-lease';
 import { getWallHandle } from './wall/wall-handles';
 import { useDialogKeyboardOwner } from './wall/wall-context';
-import { enterWorkspace, isWorkspaceCloseInFlight, nameWorkspace, requestWorkspaceClose, requestWorkspaceRename } from './wall/workspace-lifecycle';
-import { isWorkspaceTransferPending } from '../lib/window-session-aggregator';
+import { enterWorkspace, nameWorkspace, requestWorkspaceClose, requestWorkspaceMenu, requestWorkspaceRename } from './wall/workspace-lifecycle';
 import { getActivitySnapshot, subscribeToActivity } from '../lib/terminal-registry';
 import { getWorkspaceSurfacesSnapshot, subscribeToWorkspaceSurfaces } from '../lib/workspace-surfaces';
 import { computeWorkspaceUnion, type NextMemberKind, type WorkspaceUnion } from '../lib/workspace-union';
 import { spotlightTodo } from '../lib/todo-spotlight';
 import {
   getWorkspaceUiSnapshot,
-  openWorkspaceMenu,
   settleConfirmation,
   setWorkspaceMoveError,
   setRenamingWorkspace,
@@ -99,15 +97,6 @@ export function WorkspaceStrip({
     renamingId !== null || confirmation !== null || moveError !== null || menu !== null,
     acquireChromeKeyboardLease,
   );
-
-  // Never over an open rename editor or a pending question, and never for a
-  // Workspace already on its way out (`docs/specs/layout.md` → "Workspace tabs").
-  const openMenu = useCallback((id: WorkspaceId, keyboard: boolean) => {
-    const ui = getWorkspaceUiSnapshot();
-    if (ui.renamingId !== null || ui.confirmation !== null) return;
-    if (isWorkspaceTransferPending(id) || isWorkspaceCloseInFlight()) return;
-    openWorkspaceMenu({ id, keyboard });
-  }, []);
 
   const activate = useCallback((id: WorkspaceId) => {
     getWallHandle(id)?.enterCommandMode();
@@ -242,7 +231,7 @@ export function WorkspaceStrip({
         onFinishRename={finishRename}
         onCancelRename={cancelRename}
         onRequestClose={requestWorkspaceClose}
-        onOpenMenu={openMenu}
+        onOpenMenu={requestWorkspaceMenu}
         onPress={press}
         wasDragged={drag.dragged}
       />
@@ -287,9 +276,8 @@ export function WorkspaceStrip({
           key={menu.id}
           menu={menu}
           workspace={menuWorkspace}
-          // A window's only Workspace never tears out: that would rebuild
-          // the same window under a new label.
-          onMoveToNewWindow={workspaces.length > 1 ? onMoveToNewWindow : undefined}
+          onMoveToNewWindow={onMoveToNewWindow}
+          onlyWorkspace={workspaces.length === 1}
         />
       )}
       {/* Rename owns its input until it ends, and the confirmation waits behind

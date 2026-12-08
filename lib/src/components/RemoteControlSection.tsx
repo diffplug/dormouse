@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { DEFAULT_PAIRING_TTL_MS } from 'remote-lib-common';
 import { ModalReviewBlock, TextInput, modalActionButton } from './design';
+import { useConfirmStep } from './escape-layers';
 import { ExternalTextLink } from './ExternalTextLink';
 import { OneTimeConnection } from './OneTimeConnection';
 import { AccessLogDisclosure, PairedDeviceList, UnsavedRevocationList, useAccessRecords } from './PairedDevices';
@@ -777,12 +778,12 @@ function OfferCard({
 export function DisconnectConfirm({
   busy,
   run,
-  onDone,
+  step,
   warning = 'Paired phones will need to pair again.',
 }: {
   busy: boolean;
   run: (action: () => Promise<void>) => Promise<boolean>;
-  onDone: () => void;
+  step: Pick<ReturnType<typeof useConfirmStep>, 'done' | 'cancel' | 'safeRef'>;
   warning?: string;
 }) {
   return (
@@ -795,13 +796,13 @@ export function DisconnectConfirm({
         onClick={() =>
           void run(async () => {
             await clearBurrowEnrollment();
-            onDone();
+            step.done();
           })
         }
       >
         Disconnect
       </button>
-      <button type="button" disabled={busy} className={modalActionButton()} onClick={onDone}>
+      <button type="button" ref={step.safeRef} disabled={busy} className={modalActionButton()} onClick={step.cancel}>
         Cancel
       </button>
     </>
@@ -816,7 +817,7 @@ export function DisconnectConfirm({
  */
 export function HeldEnrollment({ relayOrigin }: { relayOrigin: string }) {
   const { busy, error, run } = useBusyAction();
-  const [confirming, setConfirming] = useState(false);
+  const disconnect = useConfirmStep();
   return (
     <div className="mt-1.5 text-sm leading-relaxed">
       <div className="text-muted">
@@ -825,10 +826,10 @@ export function HeldEnrollment({ relayOrigin }: { relayOrigin: string }) {
       </div>
       {error ? <div className="mt-1.5 text-error">{error}</div> : null}
       <div className="mt-2 flex flex-wrap items-center gap-2">
-        {confirming ? (
-          <DisconnectConfirm busy={busy} run={run} onDone={() => setConfirming(false)} />
+        {disconnect.asking ? (
+          <DisconnectConfirm busy={busy} run={run} step={disconnect} />
         ) : (
-          <button type="button" disabled={busy} className={modalActionButton()} onClick={() => setConfirming(true)}>
+          <button type="button" ref={disconnect.askRef} disabled={busy} className={modalActionButton()} onClick={() => disconnect.ask(true)}>
             Disconnect
           </button>
         )}
@@ -868,7 +869,7 @@ function EnrolledView({
   const refused = relayRefuses(connection);
   // Disconnecting drops every paired phone until they pair again, so it asks
   // once rather than acting on the first click.
-  const [confirmingDisconnect, setConfirmingDisconnect] = useState(false);
+  const disconnect = useConfirmStep();
   // Its own busy and error, unlike every other action here: the mint also fires
   // on a timer, and this view's one error slot belongs to what the user clicked.
   const setup = useSetupQr();
@@ -938,7 +939,7 @@ function EnrolledView({
             {enrollingAgain ? 'Getting a code…' : 'Enroll again'}
           </button>
         ) : null}
-        {confirmingDisconnect ? (
+        {disconnect.asking ? (
           <DisconnectConfirm
             busy={busy}
             run={run}
@@ -947,7 +948,7 @@ function EnrolledView({
                 ? 'Paired phones will need to pair again, and this computer disconnects from Dormouse Hosted.'
                 : undefined
             }
-            onDone={() => setConfirmingDisconnect(false)}
+            step={disconnect}
           />
         ) : (
           <>
@@ -964,9 +965,10 @@ function EnrolledView({
             )}
             <button
               type="button"
+              ref={disconnect.askRef}
               disabled={busy}
               className={modalActionButton()}
-              onClick={() => setConfirmingDisconnect(true)}
+              onClick={() => disconnect.ask(true)}
             >
               Disconnect
             </button>

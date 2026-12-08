@@ -205,6 +205,25 @@ describe("TutRunner snapshots", () => {
     }
   });
 
+  it("holds the Pocket background still while the tab is hidden", () => {
+    vi.useFakeTimers();
+    const page = { hidden: true };
+    vi.stubGlobal("document", page);
+    const { lastFrame, dispose } = mountRunner([], { profile: POCKET_TUTORIAL_PROFILE });
+    try {
+      const original = lastFrame();
+      vi.advanceTimersByTime(10 * STARFIELD_TICK_MS);
+      expect(lastFrame() === original).toBe(true);
+      page.hidden = false;
+      vi.advanceTimersByTime(STARFIELD_TICK_MS);
+      expect(lastFrame() === original).toBe(false);
+    } finally {
+      dispose();
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
+  });
+
   it("twinkles the starfield behind the desktop menu without capturing the mouse, and never under text", () => {
     vi.useFakeTimers();
     const { sendKeys, lastFrame, textFrame, dispose } = mountRunner();

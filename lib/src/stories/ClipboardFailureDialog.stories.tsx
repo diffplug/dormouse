@@ -21,10 +21,10 @@ const REPORT = [
   "+2ms textarea execCommand('copy'): false",
 ].join('\n');
 
-function ClipboardFailureDialogStory({ count }: { count: number }) {
+function ClipboardFailureDialogStory({ count, insecure = false }: { count: number; insecure?: boolean }) {
   return (
     <div className="relative h-[560px] w-[720px] overflow-hidden rounded bg-app-bg font-mono text-terminal-fg">
-      <ClipboardFailureDialog failure={{ report: REPORT, count }} onClose={() => {}} />
+      <ClipboardFailureDialog failure={{ report: REPORT, count, insecure }} onClose={() => {}} />
     </div>
   );
 }
@@ -40,3 +40,6 @@ type Story = StoryObj<typeof ClipboardFailureDialogStory>;
 export const FirstFailure: Story = { args: { count: 1 } };
 
 export const Repeated: Story = { args: { count: 3 } };
+
+/** Served over plain http://, where browsers withhold the clipboard. */
+export const InsecurePage: Story = { args: { count: 1, insecure: true } };

@@ -14,7 +14,8 @@
  * records, and a note saying so.
  */
 import { type MetaArgs } from "react-router";
-import { siteMeta, sitePath } from "../lib/site-meta";
+import { siteMeta } from "../lib/site-meta";
+import { sitePath } from "dormouse-lib/site/site-paths";
 import security from "../data/docs.security.json";
 import canaryRecall from "../data/canary-recall.json";
 import AuditIndex from "../components/AuditIndex";

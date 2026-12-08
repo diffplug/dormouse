@@ -35,7 +35,7 @@ import { createAuthApp } from "@pgstencil/auth/better-auth";
 import { authPolicy } from "../policy";
 import { BILLING_WEBHOOK_PATH } from "../billing-routes";
 import { FOUNDER_AVATAR_PREFIX } from "../cohort-routes";
-import { COHORT_ENDPOINT } from "../../../website/src/lib/hosted-cohorts";
+import { COHORT_ENDPOINT } from "dormouse-lib/site/hosted-cohorts";
 import { CHECKOUT_CLOSED } from "../policy-constants";
 import { RECENT_LOGIN_REQUIRED, relayAccountRoutes } from "../relay-account";
 import type { RelayRoomRpc } from "../relay-room-contract";

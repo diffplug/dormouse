@@ -2,6 +2,10 @@ import { LATH_EASING, LATH_MOTION_MS } from '../lib/lath/animator';
 import { motionIsInstant } from '../lib/ui-geometry';
 import { workspaceTabElement } from './workspace-tab-elements';
 
+/** The Wall's scale at its tab: uniform and near full size, so text never
+ *  stretches; opacity carries the rest of the entrance. */
+const START_SCALE = 0.9;
+
 const controllers = new Map<string, ReturnType<typeof createWorkspaceMotion>>();
 const listeners = new Set<() => void>();
 const notify = () => listeners.forEach(listener => listener());
@@ -43,16 +47,16 @@ export function createWorkspaceMotion(element: HTMLElement, id: string, onVisibi
   let timer: ReturnType<typeof setTimeout> | undefined;
   let complete: (() => void) | undefined;
   let departing = false;
-  let anchor = { x: 0, y: 0, sx: 1, sy: 1 };
+  /** The tab's centre in the Wall's own coordinates: the Wall grows out of it. */
+  let origin = { x: 0, y: 0 };
 
   const paint = () => {
     if (progress === 1) {
       element.style.transform = '';
       element.style.transformOrigin = '';
     } else {
-      const remainder = 1 - progress;
-      element.style.transformOrigin = '0 0';
-      element.style.transform = `translate(${anchor.x * remainder}px, ${anchor.y * remainder}px) scale(${anchor.sx + (1 - anchor.sx) * progress}, ${anchor.sy + (1 - anchor.sy) * progress})`;
+      element.style.transformOrigin = `${origin.x}px ${origin.y}px`;
+      element.style.transform = `scale(${START_SCALE + (1 - START_SCALE) * progress})`;
     }
     element.style.opacity = progress * alpha === 1 ? '' : String(progress * alpha);
     element.style.pointerEvents = departing ? 'none' : '';
@@ -74,12 +78,12 @@ export function createWorkspaceMotion(element: HTMLElement, id: string, onVisibi
     const tab = workspaceTabElement(id)?.getBoundingClientRect();
     element.style.transform = transform;
     if (!tab || tab.width <= 0 || tab.height <= 0 || rect.width <= 0 || rect.height <= 0) return false;
-    anchor = { x: tab.left - rect.left, y: tab.top - rect.top, sx: tab.width / rect.width, sy: tab.height / rect.height };
+    origin = { x: tab.left + tab.width / 2 - rect.left, y: tab.top + tab.height / 2 - rect.top };
     return true;
   };
   const animate = (to: number, toAlpha = 1, onFinish?: () => void): Promise<void> => {
     cancel();
-    // Keep the same anchor when reversing a partial transform: tab widths can
+    // Keep the same origin when reversing a partial transform: tab widths can
     // change on activation, but the frame already on screen must not jump.
     // Measuring forces layout, so it runs last, only when a tween will start.
     const measurable = () => (progress > 0 && progress < 1) || measure();
@@ -92,6 +96,9 @@ export function createWorkspaceMotion(element: HTMLElement, id: string, onVisibi
     }
     const from = progress;
     const fromAlpha = alpha;
+    // Only the distance left: a reversal runs back from where it is. Alpha's
+    // whole travel is 1 ↔ 0.5, so it counts double.
+    const duration = LATH_MOTION_MS * Math.max(Math.abs(to - from), Math.abs(toAlpha - fromAlpha) * 2);
     const start = performance.now();
     paint();
     return new Promise(resolve => {
@@ -104,7 +111,7 @@ export function createWorkspaceMotion(element: HTMLElement, id: string, onVisibi
         onFinish?.();
       };
       const tick = (now: number) => {
-        const t = Math.min(1, Math.max(0, (now - start) / LATH_MOTION_MS));
+        const t = Math.min(1, Math.max(0, (now - start) / duration));
         const eased = LATH_EASING(t);
         progress = from + (to - from) * eased;
         // Outgoing content dims gradually while the new Wall covers it.
@@ -116,7 +123,7 @@ export function createWorkspaceMotion(element: HTMLElement, id: string, onVisibi
       };
       raf = requestAnimationFrame(tick);
       // A backgrounded window can stop rAF; a close/transfer must still finish.
-      timer = setTimeout(finish, LATH_MOTION_MS);
+      timer = setTimeout(finish, duration);
     });
   };
   const motion = {

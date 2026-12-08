@@ -411,7 +411,7 @@ describe('WorkspaceStrip', () => {
     const tokens = mark.className.split(/\s+/);
     expect(mark.className).toContain(PRESS_SHRINK_CLASS);
     expect(tokens).toContain('hover:opacity-70');
-    expect(tokens.filter((token) => token.includes(':scale-'))).toEqual(['active:scale-90']);
+    expect(tokens.filter((token) => token.includes(':scale-'))).toEqual(PRESS_SHRINK_CLASS.split(' ').filter((token) => token.includes(':scale-')));
     expect(mark.querySelector('svg')!.getAttribute('class')).not.toMatch(/scale|opacity/);
   });
 
@@ -1052,8 +1052,9 @@ describe('tab context menu', () => {
       tabFor(id).dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2, ...init }));
     });
   };
+  // Down and up: a keyed choice acts on its release.
   const key = async (target: Element, init: KeyboardEventInit) => {
-    await act(async () => { target.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init })); });
+    await act(async () => { for (const type of ['keydown', 'keyup']) target.dispatchEvent(new KeyboardEvent(type, { bubbles: true, cancelable: true, ...init })); });
   };
 
   it('opens with its rows in order, holding the chrome keyboard lease', async () => {
@@ -1061,9 +1062,11 @@ describe('tab context menu', () => {
     await render();
     await rightClick(first);
     expect(menuEl()).not.toBeNull();
-    // Auto-named, so no Use automatic name; one window, so no Move to new window.
-    expect(itemKeys()).toEqual(['rename', 'pin', 'copy-id', 'close']);
+    // A host that never tears out has no Move to new window.
+    expect(itemKeys()).toEqual(['rename', 'auto-name', 'pin', 'copy-id', 'close']);
+    expect(items().map((row) => row.getAttribute('aria-keyshortcuts'))).toEqual(['1', '2', '3', '4', '5']);
     expect(item('copy-id').textContent).toContain('workspace:1');
+    expect(item('copy-id').textContent).toMatch(/\[4\]$/);
     expect(menuEl()!.querySelector('[role="separator"]')).not.toBeNull();
     expect(chromeKeyboardHeld()).toBe(true);
     expect(document.activeElement).toBe(items()[0]);
@@ -1100,16 +1103,22 @@ describe('tab context menu', () => {
     expect(menuEl()!.style.left).toBe(`${950 + 60 - 224}px`);
   });
 
-  it('offers Use automatic name only for a user-set name, and Move to new window only from a host that tears out', async () => {
+  it('keeps Use automatic name and Move to new window in place, disabled with a reason where they do not apply', async () => {
     const tearOut = vi.fn();
     await render(<WorkspaceStrip onMoveToNewWindow={tearOut} />);
-    // A window's only Workspace has nothing to stay behind, so it never tears out.
+    // Auto-named, and a window's only Workspace has nothing to stay behind.
     await rightClick(getWorkspacesSnapshot().workspaces[0].id);
-    expect(itemKeys()).not.toContain('new-window');
+    expect(itemKeys()).toEqual(['rename', 'auto-name', 'pin', 'copy-id', 'new-window', 'close']);
+    for (const row of ['auto-name', 'new-window']) {
+      expect(item(row).getAttribute('aria-disabled')).toBe('true');
+      expect(item(row).title).not.toBe('');
+    }
+    await act(async () => { item('new-window').click(); });
+    expect(tearOut).not.toHaveBeenCalled();
     await act(async () => { document.body.dispatchEvent(pointer('pointerdown', { button: 0 })); });
     await act(async () => { createWorkspace({ id: 'workspace:2', name: 'Deploys' }); });
     await rightClick('workspace:2');
-    expect(itemKeys()).toEqual(['rename', 'auto-name', 'pin', 'copy-id', 'new-window', 'close']);
+    expect(item('auto-name').getAttribute('aria-disabled')).toBeNull();
     await act(async () => { item('auto-name').click(); });
     expect(getWorkspacesSnapshot().workspaces.find((ws) => ws.id === 'workspace:2')?.nameIsAuto).toBe(true);
     expect(menuEl()).toBeNull();
@@ -1119,6 +1128,23 @@ describe('tab context menu', () => {
     expect(tearOut).toHaveBeenCalledExactlyOnceWith('workspace:2');
   });
 
+  it('acts on a row\'s number at once, however it opened, and a disabled row\'s number does nothing', async () => {
+    const writeText = vi.fn(async () => {});
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    await act(async () => { createWorkspace({ id: 'workspace:2' }); });
+    await render();
+    await rightClick('workspace:2');
+    // Use automatic name is inert on an auto name: the menu stays.
+    await key(menuEl()!, { key: '2' });
+    expect(menuEl()).not.toBeNull();
+    // A modified digit is not the row's key.
+    await key(menuEl()!, { key: '4', metaKey: true });
+    expect(writeText).not.toHaveBeenCalled();
+    await key(menuEl()!, { key: '4' });
+    expect(writeText).toHaveBeenCalledWith('workspace:2');
+    expect(menuEl()).toBeNull();
+  });
+
   it('pins right and unpins, and a pinned tab\'s Close is inert and says why', async () => {
     const first = getWorkspacesSnapshot().workspaces[0].id;
     await act(async () => { createWorkspace({ id: 'workspace:2' }); });
@@ -1126,13 +1152,13 @@ describe('tab context menu', () => {
     stubHandle(first, { closeAll });
     await render();
     await rightClick(first);
-    expect(item('pin').textContent).toBe('Pin right');
+    expect(item('pin').textContent).toBe('Pin right[3]');
     await act(async () => { item('pin').click(); });
     expect(getWorkspacesSnapshot().workspaces.map((ws) => [ws.id, ws.pinned === true])).toEqual([['workspace:2', false], [first, true]]);
     expect(tabFor(first).closest('[data-workspace-pinned-group]')).not.toBeNull();
 
     await rightClick(first);
-    expect(item('pin').textContent).toBe('Unpin');
+    expect(item('pin').textContent).toBe('Unpin[3]');
     expect(item('close').getAttribute('aria-disabled')).toBe('true');
     expect(item('close').title).toBe('workspace is pinned; unpin it to close');
     await act(async () => { item('close').click(); });

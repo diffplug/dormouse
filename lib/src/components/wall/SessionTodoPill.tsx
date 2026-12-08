@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
+import { useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import { HEADER_PILL_CLASS, POPUP_SURFACE_CLASS, PRESS_SHRINK_CLASS } from '../design';
 import { TodoSpotlight, useTodoPillContent } from '../TodoPillBody';
@@ -8,6 +8,7 @@ import { clampOverlayPosition, insetOverlayBounds, overlayViewportBounds } from 
 import { TerminalContextContext } from './wall-context';
 import type { ActivityNotification } from '../../lib/alert-manager';
 import { notificationHeading } from '../ProgramStatusSlot';
+import { useTooltipTrigger } from '../use-tooltip-trigger';
 
 const TODO_PREVIEW_GAP = 6;
 
@@ -24,11 +25,9 @@ export function SessionTodoPill({ id, activity, shown, blocked = false }: { id: 
   const preview = formatNotificationPreview(activity.notification);
   const previewId = `todo-notification-preview-${id}`;
 
-  const closePreview = useCallback(() => setPreviewRect(null), []);
-  const openPreview = useCallback((button: HTMLButtonElement) => {
-    if (!activity.notification) return;
-    setPreviewRect(button.getBoundingClientRect());
-  }, [activity.notification]);
+  const { hide: closePreview, ...previewTrigger } = useTooltipTrigger<HTMLButtonElement>((button) => {
+    if (activity.notification) setPreviewRect(button.getBoundingClientRect());
+  }, () => setPreviewRect(null));
 
   useEffect(() => {
     if (!activity.notification) setPreviewRect(null);
@@ -46,10 +45,7 @@ export function SessionTodoPill({ id, activity, shown, blocked = false }: { id: 
           aria-describedby={previewRect && activity.notification ? previewId : undefined}
           aria-hidden={pill.flourishing ? true : undefined}
           onMouseDown={(e) => e.stopPropagation()}
-          onMouseEnter={(e) => openPreview(e.currentTarget)}
-          onMouseLeave={closePreview}
-          onFocus={(e) => openPreview(e.currentTarget)}
-          onBlur={closePreview}
+          {...previewTrigger}
           onClick={(e) => {
             e.stopPropagation();
             closePreview();

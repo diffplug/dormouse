@@ -11,6 +11,7 @@ const { execFileSync, spawnSync } = require('node:child_process');
 const { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { releaseExitedWindowsPty } = require('./pty-core');
 
 const dir = __dirname;
 
@@ -143,7 +144,12 @@ function interactiveBash(profile) {
     // from the developer's shell would change what history keeps.
     env: { PATH: process.env.PATH, HOME: home, TERM: 'xterm-256color' },
   });
-  const exited = new Promise((resolve) => shell.onExit(resolve));
+  // On Windows node-pty keeps an exited PTY's conout worker and input pipe
+  // alive, and with them this test process.
+  const exited = new Promise((resolve) => shell.onExit((e) => {
+    if (process.platform === 'win32') releaseExitedWindowsPty(shell);
+    resolve(e);
+  }));
   let output = '';
   let prompts = 0;
   let onPrompt = () => {};
@@ -359,6 +365,31 @@ test('bash: with bash-preexec loaded, its hooks run and E is the submitted line'
       await bash.run('cd / && echo hi');
       const { commands } = await bash.run('cd /');
       assert.deepEqual(commands, ['cd /'], `bash reported ${JSON.stringify(commands)} for "cd /"`);
+    }
+  } finally {
+    await bash.close();
+  }
+});
+
+// A Tool's keyed launch line (`toolLaunchLine` in lib/src/lib/tool-launch-line.ts)
+// sets the run's key, then runs the command. With history off bash reports
+// $BASH_COMMAND, the key's statement, whose launch id the window reads back as
+// the command it typed. Under `set -T` the redemption's command substitution
+// inherits the DEBUG trap, which must print nothing into the key.
+test('bash: a keyed launch line reports once, and its command gets the bare key, with history off and functrace on', { timeout: 60_000 }, async () => {
+  const bash = interactiveBash();
+  try {
+    await bash.run('dor() { echo Kx7_-Kx7_-Kx7_-Kx7_-Kx; }');
+    // A PS0 command substitution, as systemd's OSC context hook adds.
+    await bash.run('__ps0_probe() { :; }; PS0=\'$(__ps0_probe)\'; set +o history; set -T');
+    const statement = 'export DOR_TOOL_KEY="$(dor __tool-key 0123456789abcdef0123456789abcdef)"';
+    const { commands, starts, printed } = await bash.run(`${statement}; printf 'key=[%s]\\n' "$DOR_TOOL_KEY"`);
+    assert.deepEqual([commands, starts], [[statement], 1]);
+    assert.match(printed, /key=\[Kx7_-Kx7_-Kx7_-Kx7_-Kx\]/);
+    // A leading subshell fires the trap only inside it, and the next line once.
+    for (const line of ['(true && echo sub)', 'true']) {
+      const { commands: reported, starts: started } = await bash.run(line);
+      assert.deepEqual([reported.length, started], [1, 1], `bash reported ${JSON.stringify(reported)} for ${JSON.stringify(line)}`);
     }
   } finally {
     await bash.close();

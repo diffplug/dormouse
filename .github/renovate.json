@@ -186,12 +186,20 @@
       "allowedVersions": "!/^v6\\.4\\.0$/"
     },
     {
-      "description": "pnpm-workspace.yaml scopes one glob advisory's override to three consumers, and Renovate bumps each selector as its own dependency, so they land on different releases and install glob, minimatch and @isaacs/nonrecursive-glob-match twice. Move them in one PR",
+      "description": "Update consumer-specific glob overrides together so they resolve to the same release",
       "matchManagers": ["npm"],
       "matchFileNames": ["pnpm-workspace.yaml"],
       "matchPackageNames": ["glob"],
       "groupName": "glob overrides",
       "groupSlug": "glob-overrides"
+    },
+    {
+      "description": "Update consumer-specific minimatch overrides together so they resolve to the same release",
+      "matchManagers": ["npm"],
+      "matchFileNames": ["pnpm-workspace.yaml"],
+      "matchPackageNames": ["minimatch"],
+      "groupName": "minimatch overrides",
+      "groupSlug": "minimatch-overrides"
     },
     {
       "description": "The billing webhook accepts every Stripe API version of one major release (STRIPE_API_RELEASE from @pgstencil/stripe), so a stripe minor or patch is routine. A stripe major follows a new major release, a deliberate endpoint move: approve it on the dependency dashboard only as part of hosted/README.md, Move the Stripe API version. A pgstencil release that changes STRIPE_API_RELEASE fails hosted/server/tests/stripe-api-version.test.ts instead. Last, so no later rule lifts it",

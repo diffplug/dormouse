@@ -129,6 +129,24 @@ describe('mobile acknowledge', () => {
     },
   );
 
+  it.each<MobileTerminalTouchMode>(['gestures', 'selection', 'cursor'])(
+    'a second finger\'s tap during a drag leaves the ring in %s mode',
+    (mode) => {
+      render(mode);
+      ring();
+      const screen = container.querySelector('.xterm')!;
+      const second = { pointerId: 8, isPrimary: false, clientX: 40, clientY: 40 };
+      act(() => {
+        screen.dispatchEvent(pointerEvent('pointerdown', ORIGIN));
+        screen.dispatchEvent(pointerEvent('pointermove', AWAY));
+        screen.dispatchEvent(pointerEvent('pointerdown', second));
+        screen.dispatchEvent(pointerEvent('pointerup', second));
+        screen.dispatchEvent(pointerEvent('pointerup', AWAY));
+      });
+      expect(getActivity(PANE)).toMatchObject({ status: 'ALERT_RINGING', todo: false });
+    },
+  );
+
   it('a physical keystroke acknowledges with input, clearing the TODO', () => {
     render('gestures');
     ring();

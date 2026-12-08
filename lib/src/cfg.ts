@@ -72,6 +72,10 @@ export const cfg = {
      *  itself three seconds after the play function ends is present or absent
      *  in the capture depending on how loaded the runner is. */
     warningAutoDismissMs: 3_000,
+    /** ms the pointer rests on a header button or TODO pill before its tooltip
+     *  shows; for a moment after one hides, the next shows at once. 0 in visual
+     *  snapshots, so a play function's hover shows it at once. */
+    tooltipDelayMs: 450,
   },
   focusRing: {
     // Directional motion smear while the focus ring travels between panes, drawn as
@@ -83,11 +87,11 @@ export const cfg = {
     /** Edge speed (px/ms) at which the smear is fully developed — the knob that sets
      *  the effect's SHAPE over a travel. Below it, extent and intensity scale
      *  linearly with speed; at or above it, both sit at their ceilings. The house
-     *  ease-out peaks around 16 px/ms on a full-width pane travel and averages ~3.7,
-     *  so 8 holds full smear through the fast opening and then decays with real
+     *  ease-out peaks around 23 px/ms on a full-width pane travel and averages ~5.4,
+     *  so 12 holds full smear through the fast opening and then decays with real
      *  velocity. Lower it for a more uniform blur, raise it to make blur track speed
      *  more closely (short hops then smear noticeably less than long jumps). */
-    smearFullSpeed: 8,
+    smearFullSpeed: 12,
     /** How far a smear band reaches at full speed (px) — the effect's EXTENT. 12px on
      *  the 2px ants stroke is a 6x spread. Independent of intensity: see
      *  smearPeakAlpha, and the note in WorkspaceSelectionOverlay on why this is not

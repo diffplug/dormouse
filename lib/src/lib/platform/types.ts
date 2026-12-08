@@ -9,7 +9,7 @@ import type { ShellEntry } from '../shell-defaults';
 // Defined in its own dependency-free file so the Node proxy in lib/src/host can
 // share it without pulling this browser-typed module into a Node tsconfig.
 import type { IframeNetworkOffer, IframeProxyResult } from './iframe-proxy-types';
-import type { ToolControlResult, ToolHostRequest, ToolSaveRequest, ToolSaveResult } from './tool-types';
+import type { ToolControlResult, ToolHostRequest, MintedLaunch, ToolSaveRequest, ToolSaveResult } from './tool-types';
 import type { ManagedVoicePort } from './managed-voice-types';
 import type { GitInfoResult } from './git-types';
 
@@ -223,10 +223,6 @@ export interface WritePtyOptions {
   /** A human typed, pasted, or dropped this: the host acknowledges it with
    *  input before writing (`docs/specs/alert.md` -> Engagement). */
   userInput?: true;
-  /** Dormouse itself is typing a command line to run: the host admits OSC 367
-   *  `open` from that run alone (`docs/specs/dor-tool.md` -> OSC 367). Never
-   *  set for anything a user, `dor send`, or a remote Client types. */
-  launch?: true;
 }
 
 /** A pane webview's page as its host reports it. */
@@ -478,6 +474,11 @@ export interface PlatformAdapter {
   // answers `open` from its in-memory filesystem. `dor tool -- <command>`
   // needs none of it and works everywhere.
   toolControl?(request: ToolHostRequest): Promise<ToolControlResult>;
+  /** A one-time launch id for the Tool run about to be typed into Session
+   *  `id` to run `command`, minted beside the run's key (`ToolRunKeys`) by the
+   *  PTY's owner, with the shell that PTY started. Never rejects: null when
+   *  none is minted. */
+  mintToolLaunch?(id: string, command: string): Promise<MintedLaunch | null>;
   /** This host stops idle Tools and restarts them in a fresh shell
    *  (`docs/specs/dor-tool.md` -> Reaping). Absent where no process runs. */
   readonly reapsTools?: boolean;

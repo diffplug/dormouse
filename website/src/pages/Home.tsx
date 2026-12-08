@@ -16,7 +16,7 @@ import posterUrl from "../assets/video-climb-blink-and-stare.webp";
 import videoUrl from "../assets/video-climb-blink-and-stare.mp4";
 import copyPasteVideoUrl from "../assets/video-copy-paste.mp4";
 import visualStudioIconUrl from "../assets/visual-studio-icon.svg";
-import { PEEK_MOUSE_BASE, PEEK_MOUSE_SRC, PEEK_MOUSE_TOP_LEFT, PEEK_MOUSE_TOP_RIGHT } from "../components/peek";
+import { PEEK_MOUSE_BASE, PEEK_MOUSE_SRC, PEEK_MOUSE_TOP_LEFT, PEEK_MOUSE_TOP_RIGHT } from "dormouse-lib/site/peek";
 import elevenLabsGrantsUrl from "../assets/elevenlabs-grants.png";
 import standaloneLatest from "@standalone-latest";
 import { prefersReducedMotion } from "dormouse-lib/lib/ui-geometry";
@@ -24,7 +24,7 @@ import { SITE_CODE_CLASS, SITE_LINK_CLASS } from "../components/site-tokens";
 import { loadPocketDemo, PocketDemoPhone } from "../components/pocket-demo/PocketDemoPhone";
 import { DorToolDemo } from "../components/dor-tool-demo/DorToolDemo";
 import { loadVsCodeDemoWall, VsCodeDemoWindow } from "../components/vscode-demo/VsCodeDemoWindow";
-import { sitePath } from "../lib/site-meta";
+import { sitePath } from "dormouse-lib/site/site-paths";
 import { HOSTED_REFS, withHostedRef } from "dormouse-lib/lib/hosted-links";
 
 /** Multiplier on scroll required to drive the hero animation.
@@ -123,7 +123,7 @@ const downloadAccentStyle = {
 } as CSSProperties;
 
 const DOWNLOAD_BUTTON_BASE =
-  "relative z-10 inline-flex min-w-0 items-center justify-start rounded-md border font-display leading-none transition duration-200 ease-[cubic-bezier(0.25,1,0.5,1)] will-change-transform motion-reduce:transition-none motion-reduce:group-hover:rotate-0 motion-reduce:group-focus-visible:rotate-0";
+  "relative z-10 inline-flex min-w-0 items-center justify-start rounded-md border font-display leading-none transition-[rotate,background-color,border-color] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:group-hover:rotate-0 motion-reduce:group-focus-visible:rotate-0";
 
 const DOWNLOAD_BUTTON_VARIANTS = {
   primary:
@@ -219,23 +219,28 @@ const INSTALL_STEPS: Record<string, { pill: string; title: string; steps: string
 
 function FeatureVideo({ src, className }: { src: string; className: string }) {
   const ref = useRef<HTMLVideoElement>(null);
+  // A reader who asks for less motion gets its first frame and the controls
+  // to play it. Read after hydration, since the prerender cannot know.
+  const [still, setStill] = useState(false);
+  useEffect(() => setStill(prefersReducedMotion()), []);
   // Plays only within a screen of the viewport: `autoPlay` would fetch every
   // feature video on arrival, before the reader has scrolled past the hero.
   useEffect(() => {
     const video = ref.current;
-    if (!video) return;
+    if (!video || still) return;
     const observer = new IntersectionObserver(([entry]) => {
       if (entry.isIntersecting) video.play().catch(() => {});
       else video.pause();
     }, { rootMargin: "100% 0px" });
     observer.observe(video);
     return () => observer.disconnect();
-  }, []);
+  }, [still]);
   return (
     <video
       ref={ref}
-      src={src}
-      preload="none"
+      src={still ? `${src}#t=0.1` : src}
+      preload={still ? "metadata" : "none"}
+      controls={still}
       loop
       muted
       playsInline
@@ -269,7 +274,7 @@ function DownloadButton({
     <a
       href={href}
       onClick={onClick}
-      className={`group relative isolate ${fill ? "block" : "inline-block"} overflow-visible focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-4 focus-visible:outline-[var(--download-accent)]`}
+      className={`group relative isolate ${fill ? "block" : "inline-block"} overflow-visible transition-[scale] motion-safe:active:scale-[0.97] focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-4 focus-visible:outline-[var(--download-accent)]`}
       style={peekStyle}
     >
       <img
@@ -330,7 +335,7 @@ export default function Home() {
   const word1Ref = useRef<HTMLSpanElement>(null);
   const word2Ref = useRef<HTMLSpanElement>(null);
   const footnoteRef = useRef<HTMLParagraphElement>(null);
-  const headerRef = useRef<HTMLElement>(null);
+  const headerGroundRef = useRef<HTMLDivElement>(null);
   const headerBrandRef = useRef<HTMLAnchorElement>(null);
   const hookRef = useRef<HTMLDivElement>(null);
   const dormouseLineRef = useRef<HTMLSpanElement>(null);
@@ -438,7 +443,10 @@ export default function Home() {
     // (especially on iOS Safari where transforms during scroll are sensitive).
     const isTouchDevice = typeof window.matchMedia === "function"
       && window.matchMedia("(pointer: coarse)").matches;
-    const skipSmoothing = prefersReducedMotion() || isTouchDevice;
+    const reducedMotion = prefersReducedMotion();
+    const skipSmoothing = reducedMotion || isTouchDevice;
+    // The hero's words fade without rising for readers who ask for less motion.
+    const travel = reducedMotion ? 0 : 1;
 
     const readRunwayScroll = () => -runway.getBoundingClientRect().top;
     let smoothScroll = readRunwayScroll();
@@ -574,7 +582,7 @@ export default function Home() {
           (fraction - WORD_THRESHOLDS[i]) / 0.08
         );
         el.style.opacity = String(snapProgress(progress));
-        el.style.transform = `translateY(${(1 - progress) * 12}px)`;
+        el.style.transform = `translateY(${(1 - progress) * 12 * travel}px)`;
       }
 
       // Footnote
@@ -591,12 +599,7 @@ export default function Home() {
       if (headerBrandRef.current) {
         headerBrandRef.current.style.opacity = String(headerProgress);
       }
-      if (headerRef.current) {
-        const headerBlur = headerProgress > 0 ? `blur(${headerProgress * 4}px)` : '';
-        headerRef.current.style.backgroundColor = `rgba(0, 0, 0, ${headerProgress * 0.6})`;
-        headerRef.current.style.backdropFilter = headerBlur;
-        headerRef.current.style.setProperty("-webkit-backdrop-filter", headerBlur);
-      }
+      if (headerGroundRef.current) headerGroundRef.current.style.opacity = String(headerProgress);
 
       // Slide video + hero up once the content section enters the viewport.
       // Both start at the same scroll position so they move in lockstep.
@@ -620,7 +623,7 @@ export default function Home() {
       );
       if (hookRef.current) {
         hookRef.current.style.opacity = String(snapProgress(1 - hookFadeProgress));
-        hookRef.current.style.transform = `translateY(${-hookFadeProgress * 24}px)`;
+        hookRef.current.style.transform = `translateY(${-hookFadeProgress * 24 * travel}px)`;
       }
 
       // Dormouse line ("A dormouse knows when to wake."): fades in exactly as
@@ -635,7 +638,7 @@ export default function Home() {
         dormouseLineRef.current.style.opacity = String(snapProgress(fadeIn * (1 - fadeOut)));
         // (1-fadeIn) lifts it into place from below as it appears; fadeOut
         // lifts it further out as it leaves, matching the hook's exit motion.
-        const translateY = (1 - fadeIn) * 8 + fadeOut * -20;
+        const translateY = ((1 - fadeIn) * 8 + fadeOut * -20) * travel;
         dormouseLineRef.current.style.transform = `translateY(${translateY.toFixed(2)}px)`;
       }
 
@@ -769,7 +772,7 @@ export default function Home() {
     <div className="hero-paint-gate">
       <style>{HERO_GATE_STYLE}</style>
       <script dangerouslySetInnerHTML={{ __html: HERO_GATE_SCRIPT }} />
-      <SiteHeader ref={headerRef} brandRef={headerBrandRef} brandVisible={false} />
+      <SiteHeader groundRef={headerGroundRef} brandRef={headerBrandRef} brandVisible={false} />
 
       {/* ── Fixed video layer — bottom-anchored, scrubs for the full runway ── */}
       <video
@@ -811,20 +814,20 @@ export default function Home() {
             <span
               ref={dormouseLineRef}
               className="will-change-transform"
-              style={{ opacity: 0, transform: "translateY(8px)" }}
+              style={{ opacity: 0 }}
             >
               A <span className="text-[var(--color-caramel)]">dormouse</span> knows when to wake.
             </span>
           </div>
           {/* Hero words — crossfade in place with the hook, just below the header */}
           <div className="absolute top-20 md:top-24 left-0 right-0 flex flex-col items-center text-center px-6 gap-1 font-display text-[clamp(2.5rem,5vw+0.5rem,4rem)]">
-            <span ref={word0Ref} style={{ opacity: 0, transform: "translateY(12px)" }}>
+            <span ref={word0Ref} style={{ opacity: 0 }}>
               Multitasking
             </span>
-            <span ref={word1Ref} style={{ opacity: 0, transform: "translateY(12px)" }}>
+            <span ref={word1Ref} style={{ opacity: 0 }}>
               terminal
             </span>
-            <span ref={word2Ref} style={{ opacity: 0, transform: "translateY(12px)" }}>
+            <span ref={word2Ref} style={{ opacity: 0 }}>
               <span className="text-[var(--color-caramel)]">for mice and thumbs</span>
             </span>
             <p
@@ -1071,29 +1074,29 @@ export default function Home() {
         </section>
 
         <footer className="border-t border-[var(--color-text)]/20 py-10">
-          <div className="mx-auto max-w-5xl px-4 md:px-6 flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-base text-center opacity-50">
-            <a href={sitePath("/dor")} className="underline hover:opacity-100">CLI reference</a>
-            <a href={sitePath("/agent-skill")} className="underline hover:opacity-100">Agent skill</a>
-            <a href={sitePath("/self-host")} className="underline hover:opacity-100">How to self-host</a>
-            <a href={withHostedRef(sitePath("/hosted"), HOSTED_REFS.home)} className="underline hover:opacity-100">Dormouse Hosted</a>
-            <a href={sitePath("/security")} className="underline hover:opacity-100">Security</a>
-            <a href={sitePath("/privacy")} className="underline hover:opacity-100">Hosted privacy</a>
-            <a href={sitePath("/terms")} className="underline hover:opacity-100">Hosted terms</a>
-            <a href={sitePath("/supply-chain")} className="underline hover:opacity-100">Supply Chain</a>
-            <a href="https://github.com/diffplug/dormouse/issues" className="underline hover:opacity-100">Report an issue</a>
+          <div className="mx-auto max-w-5xl px-4 md:px-6 flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-base text-center text-[var(--color-text)]/50">
+            <a href={sitePath("/dor")} className="underline hover:text-[var(--color-text)]">CLI reference</a>
+            <a href={sitePath("/agent-skill")} className="underline hover:text-[var(--color-text)]">Agent skill</a>
+            <a href={sitePath("/self-host")} className="underline hover:text-[var(--color-text)]">How to self-host</a>
+            <a href={withHostedRef(sitePath("/hosted"), HOSTED_REFS.home)} className="underline hover:text-[var(--color-text)]">Dormouse Hosted</a>
+            <a href={sitePath("/security")} className="underline hover:text-[var(--color-text)]">Security</a>
+            <a href={sitePath("/privacy")} className="underline hover:text-[var(--color-text)]">Hosted privacy</a>
+            <a href={sitePath("/terms")} className="underline hover:text-[var(--color-text)]">Hosted terms</a>
+            <a href={sitePath("/supply-chain")} className="underline hover:text-[var(--color-text)]">Supply Chain</a>
+            <a href="https://github.com/diffplug/dormouse/issues" className="underline hover:text-[var(--color-text)]">Report an issue</a>
             <p>
               Built by{" "}
-              <a href="https://nedshed.dev" className="underline hover:opacity-100">nedshed.dev</a>{" "}
+              <a href="https://nedshed.dev" className="underline hover:text-[var(--color-text)]">nedshed.dev</a>{" "}
               <span className="whitespace-nowrap">
                 (the labs division of{" "}
-                <a href="https://diffplug.com" className="underline hover:opacity-100">DiffPlug LLC</a>)
+                <a href="https://diffplug.com" className="underline hover:text-[var(--color-text)]">DiffPlug LLC</a>)
               </span>
             </p>
             {/* The ElevenLabs Grants program requires this logo at the bottom of the site. A mask so it takes the theme's text color. */}
             <a
               href="https://elevenlabs.io/startup-grants"
               aria-label="ElevenLabs Grants"
-              className="block h-3 w-[137px] bg-[var(--color-text)]"
+              className="block h-3 w-[137px] bg-[var(--color-text)]/50 hover:bg-[var(--color-text)]"
               style={{
                 maskImage: `url("${elevenLabsGrantsUrl}")`,
                 maskSize: "contain",

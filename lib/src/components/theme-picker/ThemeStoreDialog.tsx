@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { OpenVSXExtension } from '../../lib/themes';
-import { modalSurface, NativeModalDialog } from '../design';
+import { ModalCloseButton, modalSurface, NativeModalDialog } from '../design';
 import {
   addInstalledTheme,
   applyTheme,
@@ -135,14 +135,7 @@ export function ThemeStoreDialog({
       <div className="flex h-full flex-col">
         <div className="flex items-center justify-between border-b border-border px-4 py-3">
           <span className="text-sm font-medium">Install theme from OpenVSX</span>
-          <button
-            type="button"
-            onClick={onClose}
-            className="text-sm text-muted transition-opacity hover:opacity-100"
-            aria-label="Close theme store"
-          >
-            X
-          </button>
+          <ModalCloseButton onClick={onClose} aria-label="Close theme store" />
         </div>
 
         <div className="px-4 py-2">
@@ -176,7 +169,7 @@ export function ThemeStoreDialog({
             const installed = isInstalled(extension);
             const isInstallingThis = installing.has(key);
             return (
-              <div key={key} className="flex items-center gap-3 rounded px-2 py-2 transition-colors hover:opacity-85">
+              <div key={key} className="flex items-center gap-3 rounded px-2 py-2 transition-opacity hover:opacity-85">
                 {extension.files?.icon ? (
                   <img src={extension.files.icon} alt="" className="h-8 w-8 shrink-0 rounded" />
                 ) : (
@@ -198,7 +191,7 @@ export function ThemeStoreDialog({
                   <button
                     type="button"
                     onClick={() => handleRemoveExtension(key)}
-                    className="shrink-0 rounded px-2 py-1 text-sm text-muted transition-opacity hover:opacity-100"
+                    className="shrink-0 rounded px-2 py-1 text-sm text-muted transition-colors hover:text-foreground"
                   >
                     Remove
                   </button>

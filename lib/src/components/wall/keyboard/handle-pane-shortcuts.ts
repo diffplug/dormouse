@@ -4,6 +4,7 @@ import { surfaceKindFromParams } from '../browser-surface';
 import type { TabCommand } from '../../../lib/platform/types';
 import { runTabCommand } from '../browser-tabs';
 import { isWorkspaceSelection } from '../wall-types';
+import { requestWorkspaceMenu } from '../workspace-lifecycle';
 import type { ContextMode } from '../wall-context';
 import { ARROW_OPPOSITES, commandKey, isArrowKey, type NavHistoryRef, type WallKeyboardCtx } from './types';
 
@@ -49,11 +50,13 @@ export function handlePaneShortcuts(
     ctx.reopenClosed();
     return true;
   }
-  // Workspace chrome never dispatches pane verbs.
+  // Workspace chrome never dispatches pane verbs; `?` opens a tab's menu as
+  // it opens a pane's context, focus staying where command mode has it.
   if (isWorkspaceSelection(ctx.selectedTypeRef.current)) {
     if (!PANE_VERB_KEYS.has(key) && !(isArrowKey(key) && (e.metaKey || e.ctrlKey))) return false;
     e.preventDefault();
     e.stopPropagation();
+    if (key === '?' && sid && ctx.selectedTypeRef.current === 'workspace') requestWorkspaceMenu(sid, false);
     return true;
   }
 

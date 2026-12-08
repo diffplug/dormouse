@@ -1,5 +1,7 @@
-import { useCallback, useState, useSyncExternalStore } from 'react';
-import { INLINE_ACTION_CLASS, SELECT_CLASS, modalActionButton } from './design';
+import { useCallback, useSyncExternalStore } from 'react';
+import { INLINE_ACTION_CLASS, modalActionButton } from './design';
+import { useConfirmStep } from './escape-layers';
+import { MenuPicker } from './MenuPicker';
 import { HostedApprovalProgress, HostedPlansLink } from './HostedEnrollment';
 import { HOSTED_REFS } from '../lib/hosted-links';
 import { FIELD_LABEL, useBusyAction, useNetworkPolicy } from './remote-control-shared';
@@ -64,14 +66,14 @@ export function ManagedVoiceSection({ onShowNetwork }: { onShowNetwork?: () => v
   const voice = useManagedVoiceStatus(port);
   const networkOff = useNetworkPolicy()?.level === 'nothing';
   const { busy, error, run } = useBusyAction();
-  const [confirming, setConfirming] = useState(false);
+  const turnOff = useConfirmStep();
   if (!port) return null;
   const enrollment = voice?.enrollment;
   const underWay = enrollment?.status === 'waiting' || enrollment?.status === 'redeeming';
   const perform = (action: () => Promise<ManagedVoiceActionResult>) => void run(async () => {
     const result = await action();
     if (!result.ok) throw new Error(result.message);
-    setConfirming(false);
+    turnOff.done();
   });
 
   return (
@@ -88,37 +90,34 @@ export function ManagedVoiceSection({ onShowNetwork }: { onShowNetwork?: () => v
               ? 'Natural Voice is turned on for this computer.'
               : 'Natural Voice is on.'}
           </div>
-          <label className="mt-2 flex items-center gap-2">
+          <div className="mt-2 flex items-center gap-2">
             <span className={FIELD_LABEL}>Voice</span>
-            <select
-              aria-label="Natural Voice"
-              className={SELECT_CLASS}
+            <MenuPicker
+              label="Natural Voice"
+              widthPx={300}
               value={voice.voiceId}
               disabled={busy}
-              onChange={(event) => void run(async () => {
-                const result = await port.configure({ voiceId: event.target.value });
+              onChoose={(voiceId) => void run(async () => {
+                const result = await port.configure({ voiceId });
                 if (!result.ok) throw new Error(REFUSAL[result.reason]);
               })}
-            >
-              {MANAGED_VOICES.map((option) => (
-                <option key={option.id} value={option.id}>{option.name} ({option.description})</option>
-              ))}
-            </select>
-          </label>
-          {confirming ? (
+              choices={MANAGED_VOICES.map((option) => ({ value: option.id, label: `${option.name} (${option.description})` }))}
+            />
+          </div>
+          {turnOff.asking ? (
             <div className="mt-2 text-sm leading-relaxed">
               <p>Turn off Natural Voice on this computer? Alarms will use your system voice.</p>
               <div className="mt-2 flex gap-2">
                 <button type="button" disabled={busy} className={modalActionButton()} onClick={() => perform(() => port.disconnect())}>
                   Turn off
                 </button>
-                <button type="button" disabled={busy} className={modalActionButton()} onClick={() => setConfirming(false)}>
+                <button type="button" ref={turnOff.safeRef} disabled={busy} className={modalActionButton()} onClick={turnOff.cancel}>
                   Cancel
                 </button>
               </div>
             </div>
           ) : (
-            <button type="button" disabled={busy} className={modalActionButton({ className: 'mt-2' })} onClick={() => setConfirming(true)}>
+            <button type="button" ref={turnOff.askRef} disabled={busy} className={modalActionButton({ className: 'mt-2' })} onClick={() => turnOff.ask(true)}>
               Turn off
             </button>
           )}

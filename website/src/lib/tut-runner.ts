@@ -313,7 +313,7 @@ export class TutRunner implements InteractiveProgram {
   private startBackgroundTicks(): void {
     if (this.backgroundTimer) return;
     this.backgroundTimer = setInterval(() => {
-      if (this.isShown && !this.isShown()) return;
+      if (globalThis.document?.hidden || (this.isShown && !this.isShown())) return;
       this.starfield?.advance();
       this.render();
     }, STARFIELD_TICK_MS);

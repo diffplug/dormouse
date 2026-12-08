@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { FIELD_CLASS } from "dormouse-lib/site/docs-tokens";
-import { sitePath } from "../lib/site-meta";
+import { sitePath } from "dormouse-lib/site/site-paths";
 import { SITE_LINK_CLASS } from "./site-tokens";
 
 const EMAIL_STORAGE_PREFIX = "dormouse:notify-email:";
@@ -125,7 +125,7 @@ export function NotifySignupForm({
           <button
             type="submit"
             disabled={status === "sending"}
-            className={`min-h-12 inline-flex items-center justify-center rounded-md border px-6 py-3 text-base font-display transition sm:w-auto ${PALETTE.border} ${PALETTE.background} ${PALETTE.accent}`}
+            className={`min-h-12 inline-flex items-center justify-center rounded-md border px-6 py-3 text-base font-display transition motion-safe:active:scale-[0.97] sm:w-auto ${PALETTE.border} ${PALETTE.background} ${PALETTE.accent}`}
           >
             {buttonLabel}
           </button>

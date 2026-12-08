@@ -35,15 +35,17 @@ export const ACCENT_BORDER_CLASS = "border-[var(--docs-accent)]";
  *  (both pinned in lib/src/site/docs-accent.test.ts). */
 export const ACTION_TEXT_CLASS = "text-[var(--docs-button-text)]";
 
+/** A slight sink on press, as the app's `PRESS_SHRINK_CLASS`; reduced motion drops it. */
 const SITE_BUTTON_BASE = "inline-flex items-center justify-center rounded-md border font-display text-base "
+  + "transition motion-safe:active:scale-[0.97] "
   + "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--docs-accent)] "
   + "disabled:pointer-events-none disabled:opacity-50";
 const SITE_BUTTON_TONE = {
   accent: `hover:underline ${ACCENT_BORDER_CLASS} ${ACCENT_TEXT_CLASS}`,
   // The one action a view leads with: the accent outline filled with its tint,
   // text corrected against the stronger hover tint.
-  primary: `transition-colors bg-[var(--docs-accent)]/10 hover:bg-[var(--docs-accent)]/20 ${ACCENT_BORDER_CLASS} ${ACTION_TEXT_CLASS}`,
-  neutral: `border-[var(--color-text)]/30 transition-colors ${ACCENT_HOVER_BORDER_CLASS} ${ACCENT_HOVER_TEXT_CLASS}`,
+  primary: `bg-[var(--docs-accent)]/10 hover:bg-[var(--docs-accent)]/20 ${ACCENT_BORDER_CLASS} ${ACTION_TEXT_CLASS}`,
+  neutral: `border-[var(--color-text)]/30 ${ACCENT_HOVER_BORDER_CLASS} ${ACCENT_HOVER_TEXT_CLASS}`,
 };
 const SITE_BUTTON_SIZE = {
   full: "min-h-12 w-full px-4 py-3",
