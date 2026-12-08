@@ -323,7 +323,10 @@ export function AgentBrowserScreenModal({
       {configError && target === 'fixed' && <p className="mt-3 text-xs text-muted">{configError}</p>}
       {applyError && <p role="alert" className="mt-3 text-xs text-muted">{applyError}</p>}
 
-      <div className="mt-4 flex justify-end gap-2 text-xs">
+      <div className="mt-4 flex items-center justify-end gap-2 text-xs">
+        <p className="mr-auto min-w-0 leading-5 text-muted">
+          Protip: in command mode, press <KeyCap>?</KeyCap>
+        </p>
         <button
           ref={cancelRef}
           type="button"
@@ -431,3 +434,10 @@ function DimInput({
     </span>
   );
 }
+
+/** A key that works in command mode, not here: drawn as a key cap, not the
+ *  `[1]` a dialog answers. */
+function KeyCap({ children }: { children: ReactNode }) {
+  return <kbd className="inline-block min-w-[1.25rem] rounded border border-border bg-app-bg px-1 text-center font-mono text-[11px] leading-4 text-muted">{children}</kbd>;
+}
+
