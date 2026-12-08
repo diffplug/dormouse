@@ -2,7 +2,7 @@
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, expect, it, vi } from 'vitest';
-import { answerModalChoice, PRESS_SHRINK_CLASS } from './design';
+import { answerModalChoice, POPUP_MENU_ITEM_CLASS, PRESS_SHRINK_CLASS, themePreviewButton } from './design';
 import { holdKeyPress, pickByDigit } from './focus-step';
 import { activateContextKey } from './wall/context-keys';
 import { ContextChoices } from './wall/TerminalContextView';
@@ -23,6 +23,8 @@ const pressed = (element: Element) => element.hasAttribute('data-key-pressed');
 
 it('a key holds its button down and clicks it on the release; a key with no code clicks at once', () => {
   expect(PRESS_SHRINK_CLASS).toContain('data-key-pressed:scale-[0.97]');
+  // The numbered rows a digit presses: Settings' menus and the theme list.
+  for (const rows of [POPUP_MENU_ITEM_CLASS, themePreviewButton({ kind: 'entry' })]) expect(rows).toContain(PRESS_SHRINK_CLASS);
   const target = button();
   const onClick = vi.fn();
   target.addEventListener('click', onClick);

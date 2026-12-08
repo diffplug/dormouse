@@ -268,7 +268,7 @@ export const popupButton = tv({
  *  Workspace tab menu). Any focus takes the hover wash: only the menu focuses a
  *  row, and a mouse-opened menu must still show where Enter lands. A disabled
  *  row stays focusable and reads as unavailable. */
-export const POPUP_MENU_ITEM_CLASS = 'flex w-full items-center gap-2 whitespace-nowrap px-3 py-1.5 text-left text-sm text-foreground transition-colors not-aria-disabled:hover:bg-foreground/10 focus:bg-foreground/10 focus:outline-none aria-disabled:cursor-not-allowed aria-disabled:text-muted';
+export const POPUP_MENU_ITEM_CLASS = `flex w-full items-center gap-2 whitespace-nowrap px-3 py-1.5 text-left text-sm text-foreground ${PRESS_SHRINK_CLASS} not-aria-disabled:hover:bg-foreground/10 focus:bg-foreground/10 focus:outline-none aria-disabled:cursor-not-allowed aria-disabled:text-muted`;
 
 /** The digit a menu row answers, by position from 1; rows past nine have none.
  *  A row carries it as `aria-keyshortcuts` and shows it with `MenuRowKey`. */
@@ -1043,7 +1043,7 @@ export const chromeButton = tv({
 // read as a foreign color on the preview. Hover feedback is the label
 // underline, not a fill, for the same reason.
 export const themePreviewButton = tv({
-  base: 'flex min-w-0 items-center rounded transition-colors focus-visible:outline-2 focus-visible:outline-current',
+  base: `flex min-w-0 items-center rounded ${PRESS_SHRINK_CLASS} focus-visible:outline-2 focus-visible:outline-current`,
   variants: {
     kind: {
       trigger: 'gap-2 px-2 py-1 font-mono text-sm pointer-coarse:min-h-11',
