@@ -356,8 +356,7 @@ export function SettingsDialog({ onClose, initialTopic }: { onClose: () => void;
             onChange={(event) => {
               setQuery(event.target.value);
               setHoveredTopic(null);
-              settling.current = null;
-              chosen.current = null;
+              takeOverScroll();
               scrollToTopic(null);
             }}
             className="min-w-0 w-full bg-transparent text-sm text-foreground outline-none"

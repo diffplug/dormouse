@@ -35,7 +35,7 @@ export interface Easing {
    *  (rather than a position) should use this instead of finite-differencing
    *  successive samples: differencing costs a frame of lag, cannot report
    *  anything on the first frame, and under-reports a curve that is bending —
-   *  all three of which are visible on a 220ms ease-out. Clamped to the
+   *  all three of which are visible on a short ease-out. Clamped to the
    *  endpoints' one-sided slopes outside `[0, 1]`. */
   slope(t: number): number;
 }
@@ -187,8 +187,7 @@ function framesClose(a: Frame, b: Frame): boolean {
   return rectsClose(a.rect, b.rect, 0.01) && Math.abs(a.opacity - b.opacity) < 0.01 && a.layer === b.layer;
 }
 
-export function createAnimator(opts: { durationMs: number | (() => number) }): LathAnimator {
-  const { durationMs } = opts;
+export function createAnimator({ durationMs }: { durationMs: number | (() => number) }): LathAnimator {
   const currentDuration = typeof durationMs === 'number' ? () => durationMs : durationMs;
 
   // Live (tiled/entering) segments and exiting (dying) segments. A leaf is in at most

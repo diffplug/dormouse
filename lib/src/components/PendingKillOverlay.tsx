@@ -31,7 +31,7 @@ export function PendingKillOverlay() {
   }, [held]);
   if (kills.length === 0) {
     // The last entry can leave under the pointer, with no pointerleave to thaw it.
-    if (frozenHeight !== null) setFrozenHeight(null);
+    if (held) setFrozenHeight(null);
     return null;
   }
   const hidden = kills.length - SHOWN;
