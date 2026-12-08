@@ -4,6 +4,7 @@ import {
   finalizePendingKill, getPendingKills, holdPendingKill, PENDING_KILL_MS, pendingKillKey, pendingKillProgress,
   restorePendingKill, subscribeToPendingKills, type PendingKill,
 } from '../lib/pending-kills';
+import { subscribeWindowFocus } from '../lib/window-focus';
 import { modalIconButton, PENDING_KILL_Z_INDEX, POPUP_SURFACE_CLASS } from './design';
 import { useWindowShown } from './wall/use-surface-visibility';
 
@@ -30,12 +31,11 @@ export function PendingKillOverlay() {
   if (held && !shown) setFrozenHeight(null);
   useEffect(() => {
     if (!held) return;
-    const thaw = () => setFrozenHeight(null);
-    window.addEventListener('blur', thaw);
+    const unsubscribeFocus = subscribeWindowFocus(focused => { if (!focused) setFrozenHeight(null); });
     const keys = getPendingKills().map(kill => pendingKillKey(kill.kind, kill.id));
     for (const key of keys) holdPendingKill(key, true);
     return () => {
-      window.removeEventListener('blur', thaw);
+      unsubscribeFocus();
       for (const key of keys) holdPendingKill(key, false);
     };
   }, [held]);

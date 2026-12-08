@@ -94,7 +94,13 @@ describe('PendingKillOverlay', () => {
 
     hover();
     expect(getPendingKills()[0].resumedAt).toBeNull();
+    // Focus moving into one of the window's own iframes blurs it but keeps the hold.
+    const hasFocus = vi.spyOn(document, 'hasFocus').mockReturnValue(true);
     act(() => window.dispatchEvent(new Event('blur')));
+    expect(getPendingKills()[0].resumedAt).toBeNull();
+    hasFocus.mockReturnValue(false);
+    act(() => window.dispatchEvent(new Event('blur')));
+    hasFocus.mockRestore();
     expect(getPendingKills()[0].resumedAt).not.toBeNull();
     expect(list.style.minHeight).toBe('');
 
