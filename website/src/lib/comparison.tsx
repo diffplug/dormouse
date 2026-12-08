@@ -265,7 +265,7 @@ export const COMPARISON: readonly ComparisonGroup[] = [
           dormouse: { support: "partial", note: "Slight lag; the system browser has none" },
           cmux: "yes",
           herdr: "no",
-          rex: { support: "yes", note: "Your own browser, or the in-app one on a phone" },
+          rex: { support: "partial", note: "No desktop pane; an in-app browser on iPhone and iPad" },
           "claude-desktop": "unknown",
           "codex-app": "unknown",
         },
