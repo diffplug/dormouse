@@ -86,6 +86,33 @@ describe('PendingKillOverlay', () => {
     visibility.mockRestore();
   });
 
+  it('lets go of a hover hold when the window is hidden or loses focus under a still pointer', () => {
+    pend('a');
+    const list = container.querySelector<HTMLElement>('ol')!;
+    vi.spyOn(list, 'getBoundingClientRect').mockReturnValue({ height: 120 } as DOMRect);
+    const hover = () => act(() => list.dispatchEvent(new PointerEvent('pointerover', { bubbles: true, relatedTarget: document.body })));
+
+    hover();
+    expect(getPendingKills()[0].resumedAt).toBeNull();
+    // Focus moving into one of the window's own iframes blurs it but keeps the hold.
+    const hasFocus = vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+    act(() => window.dispatchEvent(new Event('blur')));
+    expect(getPendingKills()[0].resumedAt).toBeNull();
+    hasFocus.mockReturnValue(false);
+    act(() => window.dispatchEvent(new Event('blur')));
+    hasFocus.mockRestore();
+    expect(getPendingKills()[0].resumedAt).not.toBeNull();
+    expect(list.style.minHeight).toBe('');
+
+    hover();
+    expect(getPendingKills()[0].resumedAt).toBeNull();
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    try {
+      act(() => document.dispatchEvent(new Event('visibilitychange')));
+      expect(getPendingKills()[0].resumedAt).not.toBeNull();
+    } finally { visibility.mockRestore(); }
+  });
+
   it('thaws when its last entry leaves under the pointer', () => {
     pend('a');
     const list = container.querySelector<HTMLElement>('ol')!;

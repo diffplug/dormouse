@@ -4,7 +4,9 @@ import {
   finalizePendingKill, getPendingKills, holdPendingKill, PENDING_KILL_MS, pendingKillKey, pendingKillProgress,
   restorePendingKill, subscribeToPendingKills, type PendingKill,
 } from '../lib/pending-kills';
+import { subscribeWindowFocus } from '../lib/window-focus';
 import { modalIconButton, PENDING_KILL_Z_INDEX, POPUP_SURFACE_CLASS } from './design';
+import { useWindowShown } from './wall/use-surface-visibility';
 
 /** Entries shown before the rest collapse to a `+N` row. */
 const SHOWN = 3;
@@ -13,8 +15,10 @@ const SHOWN = 3;
  * The Window's pending kills, newest on top, in its bottom-right corner above
  * the Baseboard.
  * A click restores. While the pointer is anywhere over the stack, its gaps
- * included, every countdown pending as that began holds. A hidden window holds
- * nothing: a pending process must not linger while the user is elsewhere.
+ * included, every countdown pending as that began holds. A hidden or unfocused
+ * window holds nothing: a pending process must not linger while the user is
+ * elsewhere, and switching away from a window under a still pointer fires no
+ * pointerleave.
  */
 export function PendingKillOverlay() {
   const kills = useSyncExternalStore(subscribeToPendingKills, getPendingKills);
@@ -23,11 +27,17 @@ export function PendingKillOverlay() {
   // the held entry out from under the pointer.
   const [frozenHeight, setFrozenHeight] = useState<number | null>(null);
   const held = frozenHeight !== null;
+  const shown = useWindowShown();
+  if (held && !shown) setFrozenHeight(null);
   useEffect(() => {
     if (!held) return;
+    const unsubscribeFocus = subscribeWindowFocus(focused => { if (!focused) setFrozenHeight(null); });
     const keys = getPendingKills().map(kill => pendingKillKey(kill.kind, kill.id));
     for (const key of keys) holdPendingKill(key, true);
-    return () => { for (const key of keys) holdPendingKill(key, false); };
+    return () => {
+      unsubscribeFocus();
+      for (const key of keys) holdPendingKill(key, false);
+    };
   }, [held]);
   if (kills.length === 0) {
     // The last entry can leave under the pointer, with no pointerleave to thaw it.
