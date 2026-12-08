@@ -3053,7 +3053,7 @@ describe('Wall on the Lath engine', () => {
     expect(onEvent).not.toHaveBeenCalledWith({ type: 'zoomChange', zoomed: true });
   });
 
-  it('gives passthrough focus to a pane when it gains zoom, and unzooms when passthrough focus ends', async () => {
+  it('gives passthrough focus to a pane when it gains zoom, and keeps the zoom in command mode until `z` again', async () => {
     vi.spyOn(document, 'hasFocus').mockReturnValue(false);
     const onEvent = vi.fn();
     await act(async () => {
@@ -3077,17 +3077,26 @@ describe('Wall on the Lath engine', () => {
     expect(unzoom?.className).toContain('bg-header-inactive-fg');
     expect(unzoom?.className).toContain('text-header-inactive-bg');
 
-    // The normal passthrough-exit gesture gives focus back to command mode; zoom
-    // follows focus and begins its return to the tiled layout in the same action.
+    // The normal passthrough-exit gesture gives focus back to command mode; the
+    // selection stays on the pane, and so does its zoom.
     await act(async () => {
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Alt', code: 'AltLeft', location: 1, bubbles: true }));
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Alt', code: 'AltRight', location: 2, bubbles: true }));
     });
     await flush();
 
-    expect(onEvent).toHaveBeenCalledWith({ type: 'zoomChange', zoomed: false });
     expect(onEvent).toHaveBeenCalledWith({ type: 'modeChange', mode: 'command' });
+    expect(onEvent).not.toHaveBeenCalledWith({ type: 'zoomChange', zoomed: false });
     expect(container.querySelector('[data-session-id="surface:a"]')?.getAttribute('data-focused')).toBe('false');
+
+    // `z` on the zoomed pane in command mode unzooms it, staying in command mode.
+    onEvent.mockClear();
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', bubbles: true }));
+    });
+    await flush();
+    expect(onEvent).toHaveBeenCalledWith({ type: 'zoomChange', zoomed: false });
+    expect(onEvent).not.toHaveBeenCalledWith({ type: 'modeChange', mode: 'passthrough' });
   });
 
   it('unzooms the focused pane when another pane gains focus', async () => {

@@ -110,7 +110,7 @@ The system explicitly rejects: rounded SaaS cards, gradient accents, hacker-aest
 - Monospace everywhere: sans and mono resolve to the same VSCode editor font.
 - Tight type scale: `text-xs` (10px) and `text-sm` (12px) override Tailwind defaults; almost everything sits on these two steps.
 - Status through palette already in the room: alerts use the user's ANSI red / green / yellow, not a brand color.
-- Motion: short, exponential ease-out for layout transitions; sparing spring-overshoot reserved for celebratory state-resolution.
+- Motion: short, exponential ease-out for what enters or leaves, a strong in-out for what moves on screen; sparing spring-overshoot reserved for celebratory state-resolution.
 
 ## 2. Colors
 
@@ -286,11 +286,12 @@ A tiny inline label that appears in pane headers and inside doors when a termina
 - **Workspace tab pill + landing spotlight:** the tab's pill is a borderless button — the text as a Door's pill draws it, on a `rounded px-1 py-0.5` hit area (20px tall in the 24px tab) that takes `hover:bg-current/10` and `active:bg-current/20`, with `cursor-pointer` and a `current`-coloured focus-visible outline; no state changes its size, so none moves the tab. The header pill of the Surface its click enters, a reattached Door's included, takes the landing spotlight (`TodoSpotlight`): a `bg-current/30` wash that rises, holds while the focus ring arrives, and fades, with no spring. It is attention, not resolution: no check, no alarm colour, no repeat; a fade, so reduced motion keeps it.
 
 #### Pane Spawn / Kill Choreography
-The most distinctive motion in the system. Implemented as `clip-path` reveals, not transforms, so `getBoundingClientRect` stays accurate during the animation (the selection overlay measures real bounds).
-- **Spawn:** 440ms `cubic-bezier(0.22, 1, 0.36, 1)` clip-path reveal from left / top / top-left, depending on which side of the layout the new pane appeared on.
-- **Kill (edge/middle):** 440ms `pane-fade-out`. The neighbor's spawn-grow carries the directional cue; the dying pane just fades.
-- **Kill (last-pane):** 440ms `pane-fade-and-shrink-to-br`, paired with `ring-shrink-to-br` so the focus ring stays glued to the pane as it disappears.
-- **Reduced-motion:** all of the above are nulled.
+The most distinctive motion in the system. The Lath animator writes each pane's real geometry every frame for `LATH_MOTION_MS` (`lib/src/lib/lath/animator.ts`), so `getBoundingClientRect` stays accurate during the animation (the selection overlay measures real bounds).
+- **Spawn:** the new pane grows and fades in from the edge it was split from, on the house ease-out `cubic-bezier(0.22, 1, 0.36, 1)`.
+- **Move:** panes already on screen (siblings making room, swap) move on the in-out `cubic-bezier(0.77, 0, 0.175, 1)`.
+- **Zoom:** zoom and unzoom answer a key or click, so they ease out like an entrance and start at once.
+- **Kill:** the dying pane fades in place on the ease-out (the last pane also shrinks to its bottom-right), then the survivors move into the space.
+- **Reduced-motion:** the same code path at zero duration.
 
 #### Marching Ants (Command Mode)
 The selection ring around the focused pane in command mode is an SVG with `stroke-dasharray` and a `marching-ants` keyframe that increments `stroke-dashoffset` by `var(--march-offset)`. Color: `var(--color-focus-ring)`. It is the visual signature of "you are now in command mode," so it marches for as long as command mode lasts, pausing only while a Workspace title is being edited, the window is unfocused, or the user prefers reduced motion (timing in `marchingAnts` in `lib/src/cfg.ts`). The ring stays crisp while travelling; motion reads instead from soft directional bands drawn behind each edge, sized by how fast that edge is moving across itself.
