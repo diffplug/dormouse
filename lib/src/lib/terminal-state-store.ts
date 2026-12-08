@@ -248,8 +248,10 @@ export function recordTerminalUserInput(id: string, input: string, reader?: Prom
 }
 
 /** cmd.exe's `C:\path>`, its directory captured: a drive-letter path ending in
- *  `>`, and (unlike every other shell's) with no trailing space. */
-const CMD_PROMPT = /^([A-Za-z]:\\.*)>\s?$/;
+ *  `>`, and (unlike every other shell's) with no trailing space. A leading
+ *  `user@host ` token is allowed for Windows OpenSSH's `user@host $P$G`;
+ *  other custom `PROMPT`s (Clink, oh-my-posh) stay unrecognized. */
+const CMD_PROMPT = /^(?:\S+@\S+\s+)?([A-Za-z]:\\.*)>\s?$/;
 
 // Programmatic launches bypass onData, so seed before the PTY write. For split /
 // ensure this run is also the readiness sentinel: the first prompt clears it,
