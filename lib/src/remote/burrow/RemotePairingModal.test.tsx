@@ -139,6 +139,11 @@ describe('RemotePairingModal', () => {
     expect(approved).toEqual(['47']);
   });
 
+  it('opens with focus in the code field, so typed digits land there', async () => {
+    await render();
+    expect(document.activeElement).toBe(codeInput());
+  });
+
   it('cancels from the button and from Escape', async () => {
     await render();
 
