@@ -1001,8 +1001,6 @@ function useModalFocusTrap<TModal extends HTMLElement, TInitial extends HTMLElem
         return;
       }
 
-      if (event.key !== 'Tab') return;
-
       event.preventDefault();
       stepFocus(
         // Mounted but hidden controls and negative tab indices are not Tab stops.
