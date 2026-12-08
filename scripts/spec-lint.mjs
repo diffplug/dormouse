@@ -40,7 +40,10 @@
  *      under its budget in scripts/spec-word-budgets.json. A budget is the
  *      file's size rounded up to the nearest BUDGET_STEP words. Growth past
  *      it fails; cut to fit, or add what is needed and re-baseline with
- *      `--ratchet <file>` in the same PR.
+ *      `--ratchet <file>` in the same PR. A file this change leaves alone
+ *      gets BUDGET_GRACE words of slack, so two PRs that each fit but
+ *      together cross a step leave main and every other PR green; the next
+ *      change to that file pays it back.
  *      Rationale files carry no budget. Words are counted by
  *      scripts/spec-md.mjs, which ignores table plumbing.
  *  11. Every `(rationale)` marker in a spec sits under a heading (or an
@@ -108,6 +111,7 @@
  * scripts/spec-lint-selftest.mjs plants a defect for each finding check, though
  * not for every message a check prints, and requires this lint to go red.
  */
+import { execFileSync } from 'node:child_process';
 import { readdirSync, existsSync, statSync, writeFileSync } from 'node:fs';
 import { join, dirname, normalize } from 'node:path';
 import { readRepoFile, repoRoot as ROOT, trackedFiles } from './lint-kit.mjs';
@@ -403,6 +407,22 @@ for (const spec of foldCheckedFiles) {
 // none. Rationale files carry none: evidence may grow without limit.
 const BUDGETS_FILE = 'scripts/spec-word-budgets.json';
 const BUDGET_STEP = 50;
+const BUDGET_GRACE = 50;
+// The files this change touches, which must fit their budgets exactly. A push
+// to main is no one's change; a PR is its merge commit against its first
+// parent (CI fetches both); locally, the working tree against its fork from
+// main. Where git cannot say (a self-test's sandbox), none.
+function changedFiles() {
+  if (process.env.GITHUB_EVENT_NAME === 'push') return new Set();
+  const git = (...args) => execFileSync('git', args, { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+  try {
+    const base = process.env.GITHUB_EVENT_NAME === 'pull_request' ? 'HEAD^1' : git('merge-base', 'HEAD', 'origin/main');
+    return new Set(git('diff', '--name-only', base).split('\n'));
+  } catch {
+    return new Set();
+  }
+}
+const changed = changedFiles();
 const budgetedFiles = ['AGENTS.md', 'SECURITY.md', ...EXTERNAL_SPECS, ...specFiles];
 const wordsOf = new Map(budgetedFiles.map((rel) => [rel, countWords(read(rel))]));
 const budgetFor = (rel) => Math.ceil(wordsOf.get(rel) / BUDGET_STEP) * BUDGET_STEP;
@@ -427,7 +447,7 @@ for (const rel of budgetedFiles) {
   const budget = budgets[rel];
   if (budget === undefined) {
     problems.push(`${BUDGETS_FILE}: no budget for ${rel} — run \`node scripts/spec-lint.mjs --ratchet ${rel}\` (currently ${words} words)`);
-  } else if (words > budget) {
+  } else if (words > budget + (changed.has(rel) ? 0 : BUDGET_GRACE)) {
     problems.push(
       `${rel}: ${words} words exceeds its ${budget}-word budget — cut to fit, or add what is ` +
       `needed and run \`node scripts/spec-lint.mjs --ratchet ${rel}\` in the same PR`,
