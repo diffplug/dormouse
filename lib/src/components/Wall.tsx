@@ -630,15 +630,22 @@ export function Wall({
 
   /** Why the aux terminal's running work (or a failed inspection) blocks closing its
    *  source, or null when the source may close
-   *  (docs/specs/terminal-context.md → Promotion and source closure). */
-  const auxRefusal = useCallback(async (id: string): Promise<string | null> => {
+   *  (docs/specs/terminal-context.md → Promotion and source closure). A command's
+   *  refusal names the aux terminal, which `dor read` and `dor kill` reach. */
+  const auxRefusal = useCallback(async (id: string, command = false): Promise<string | null> => {
     let aux = getAux(id);
     while (aux) {
       let warning: string | null = null;
       try {
-        if (await auxHasWork(aux)) warning = 'The aux terminal has running work. Stop it there, then close this terminal again.';
+        if (await auxHasWork(aux)) {
+          warning = command
+            ? `surface '${id}' has an aux terminal '${aux.id}' with running work; read it with \`dor read ${aux.id}\`, stop it with \`dor kill ${aux.id}\`, then kill this Surface again`
+            : 'The aux terminal has running work. Stop it there, then close this terminal again.';
+        }
       } catch (error) {
-        warning = `Could not inspect aux terminal processes: ${messageOf(error)}`;
+        warning = command
+          ? `Could not inspect aux terminal '${aux.id}' processes: ${messageOf(error)}`
+          : `Could not inspect aux terminal processes: ${messageOf(error)}`;
       }
       // A reset or promotion can finish while host inspection is pending; the
       // replacement is inspected in turn.
@@ -754,7 +761,7 @@ export function Wall({
    * (`docs/specs/terminal-context.md` → "Promotion and source closure"), then a
    * dirty Tool's consent (`docs/specs/dor-tool.md` → Closing unsaved Tools): a
    * gesture passes `ask`, a Workspace close the ids it already asked about, and
-   * a command is refused.
+   * a command is refused. Only a gesture reveals an aux terminal refusal.
    */
   const closeSurface = useCallback(async (
     id: string,
@@ -767,8 +774,11 @@ export function Wall({
     if (pendingSurfaceCloses.current.has(id)) return 'This terminal is already closing';
     pendingSurfaceCloses.current.add(id);
     try {
-      const refused = await auxRefusal(id);
-      if (refused) { revealRefusal(id, refused); return refused; }
+      // Only a gesture reveals the refusal; a command's caller is answered, and the
+      // user's focus stays where it was.
+      const gesture = editors === 'ask';
+      const refused = await auxRefusal(id, !gesture);
+      if (refused) { if (gesture) revealRefusal(id, refused); return refused; }
       if (isToolDirty(id, lath.getMeta(id)?.params)
         && !(editors === 'ask' ? await confirmToolEditorsClose([id], true) : editors.includes(id))) return UNSAVED_TOOL_REFUSAL;
       const transferring = transferRefusal(id);
@@ -1763,7 +1773,8 @@ export function Wall({
     let pending = initialPending;
     if (choice === 'decline') {
       // Closing writes no denial and does not revoke an already saved grant.
-      await closeSurface(id);
+      // A click is a gesture: an aux terminal refusal is revealed.
+      await closeSurface(id, 'ask');
       return;
     }
     if (toolApprovalsInFlightRef.current.has(id)) return;
@@ -1820,7 +1831,7 @@ export function Wall({
         const match = !pending.fresh && key ? findSurfaceByParams(candidate => matchesToolKey(candidate, resolved.scope, key)) : null;
         if (match) {
           // An aux terminal's refusal retains the pending pane and never restarts the match.
-          if (await closeSurface(id)) return;
+          if (await closeSurface(id, 'ask')) return;
           if (toolsPaused()
             || !lath.getMeta(match.id) || lath.isDying(match.id) || isClosingSurface(match.id)) return;
           const state = getTerminalPaneState(match.id);
