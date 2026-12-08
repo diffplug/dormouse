@@ -9,7 +9,7 @@ import { Fragment, useEffect, useId, useRef, useState, useSyncExternalStore, typ
 import { CaretDownIcon, CaretRightIcon, CheckIcon, CopyIcon, TerminalIcon } from '@phosphor-icons/react';
 import { clsx } from 'clsx';
 import { printableExact } from 'dor/commands/terminal-text';
-import { MODAL_OVERLAY_INSET, modalActionButton, ModalCloseButton, ModalFrame, modalReviewBlock, OVERLAY_MAX_HEIGHT, PRESS_SHRINK_CLASS, Shortcut, SUBTLE_ACTION_INTERACTION_CLASS } from '../design';
+import { MODAL_OVERLAY_INSET, ModalChoiceButton, ModalCloseButton, ModalFrame, modalReviewBlock, OVERLAY_MAX_HEIGHT, PRESS_SHRINK_CLASS, Shortcut, SUBTLE_ACTION_INTERACTION_CLASS } from '../design';
 import { messageOf } from '../../lib/errors';
 import { writeTextOrThrow } from '../../lib/clipboard-write';
 import { getPlatform, IS_MAC } from '../../lib/platform';
@@ -112,10 +112,10 @@ function ConfirmingButton({ ref, label, title, chord, done, onAction, children }
     const timer = setTimeout(() => setConfirmed(0), 1400);
     return () => clearTimeout(timer);
   }, [confirmed]);
-  return <button ref={ref} type="button" aria-label={label} title={title} data-modal-key={`${MOD.name}+${chord}`} className={modalActionButton({ tone: 'primary', class: 'min-w-0 text-sm focus:outline focus:outline-1 focus:outline-focus-ring' })}
+  return <ModalChoiceButton ref={ref} tone="primary" aria-label={label} title={title} data-modal-key={`${MOD.name}+${chord}`} className="min-w-0 text-sm"
     onClick={() => { setConfirmed(0); void Promise.resolve(onAction()).then(success => { if (success) setConfirmed(value => value + 1); }); }}>
     <ActionFace status={confirmed ? <><CheckIcon size={14} weight="bold" />{done}</> : null}>{children}<Shortcut onFill className="whitespace-nowrap">{`${MOD.label}${chord}`}</Shortcut></ActionFace>
-  </button>;
+  </ModalChoiceButton>;
 }
 
 /** One line of radios; what each does shows in the prompt below, and in its tooltip. */
