@@ -1,6 +1,7 @@
 import { clearToolAnnounce } from './tool-announce-store';
 import { clearToolDirty } from './tool-dirty-store';
 import { clearToolReap, isToolReaped } from './tool-reap-store';
+import { lapseRun } from './tool-run-hold';
 import { clearPreviewTransition } from './preview-transition-store';
 import { serializeTransferTerminal, type TerminalGrid } from './terminal-transfer';
 import { Terminal, type IBufferRange } from '@xterm/xterm';
@@ -611,7 +612,8 @@ function spawnEntryPty(id: string, entry: TerminalEntry, spawn: SpawnSeed): void
  *  prompt as long as its shell lives, and runs only from its write. */
 function launchCommand(id: string, command: string, keyed: boolean): void {
   if (!keyed) seedLaunchedCommand(id, command);
-  void launchAtPrompt(id, command, { keyed, seed: true, timeoutMs: keyed ? Infinity : SPLIT_PROMPT_TIMEOUT_MS });
+  void launchAtPrompt(id, command, { keyed, seed: true, timeoutMs: keyed ? Infinity : SPLIT_PROMPT_TIMEOUT_MS })
+    .then((written) => { if (keyed && !written) lapseRun(id); });
 }
 
 // A cold restore never replays a transcript — scrollback is not persisted

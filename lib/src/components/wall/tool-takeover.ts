@@ -64,15 +64,6 @@ export interface ToolTakeoverGate {
 }
 
 /**
- * Whether the caller's own shell is one the host may type into: a pane whose
- * prompt it can see and whose reported line is this invocation and nothing
- * else. Take-over cannot proceed without it.
- */
-function callerTypedTool(gate: ToolTakeoverGate): boolean {
-  return !gate.linked && gate.launchable && isNakedToolInvocation(gate.rawCommandLine, gate.verb);
-}
-
-/**
  * Whether this Tool launch transforms its calling pane into the tool. Every
  * condition is conservative — failing one is a split, which is never wrong
  * (rationale).
@@ -83,7 +74,9 @@ export function toolTakesOverCaller(gate: ToolTakeoverGate): boolean {
     && !gate.minimized
     && !gate.preview
     && callerStillPlaceable(gate)
-    && callerTypedTool(gate);
+    // The host types into the caller's shell: one whose prompt it can see,
+    // reporting this invocation and nothing else.
+    && !gate.linked && gate.launchable && isNakedToolInvocation(gate.rawCommandLine, gate.verb);
 }
 
 /**

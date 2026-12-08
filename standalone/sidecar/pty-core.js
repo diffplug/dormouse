@@ -1773,13 +1773,8 @@ module.exports.create = function create(send, ptyModule, { platform = process.pl
   function failSpawn(id, err) {
     console.error(`[pty-core] spawn failed for ${id}:`, err.message);
     send('error', { id, message: err.message });
-    // A PTY that never spawned is a dead PTY, and `error` is a host-side log
-    // line that reaches no webview. Follow it with the `exit` every consumer
-    // already knows how to handle: without one the pane keeps whatever command
-    // was seeded for it as permanently running — a phantom running header, a
-    // `countRunningSessions` that never returns to zero, and a quit
-    // confirmation on every attempt to close. Reachable whenever a persisted
-    // or selected shell binary is gone. A live generation the spawn would have
+    // `error` reaches no webview, so a first spawn that failed also exits, or
+    // its seeded command runs forever. A live generation it would have
     // replaced still speaks for the id, and has not exited.
     if (!ptys.has(id)) send('exit', { id, exitCode: 1, signal: undefined });
   }

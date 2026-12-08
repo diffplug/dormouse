@@ -420,7 +420,7 @@ function detectReturnedShellPrompt(visible: string): string | null {
   // prompt may be the whole buffer with no leading newline, so accept that too.
   const newlineIndex = head.lastIndexOf('\n');
   const lastLine = (newlineIndex === -1 ? head : head.slice(newlineIndex + 1)).trimStart();
-  // PowerShell `PS C:\path>` (with optional trailing space), and cmd's, at any path length.
+  // PowerShell `PS C:\path>` (with optional trailing space), and cmd's, past the 200-character bound below (within the tail read).
   if (/^PS\s+\S.*>\s?$/.test(lastLine)) return lastLine;
   if (CMD_PROMPT.test(lastLine)) return lastLine;
   // Any other final line over 200 chars is never treated as a prompt.

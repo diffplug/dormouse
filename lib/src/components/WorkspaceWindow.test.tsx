@@ -1244,6 +1244,14 @@ describe('Surface moves between Workspaces', () => {
     expect(prepared.meta.params?.session).toBe('dormouse_workspace-1_default');
   });
 
+  it('refuses to move a Tool whose command is not yet written', async () => {
+    const source = getActiveWorkspaceId();
+    createWorkspace({ id: 'workspace:2', activate: false });
+    const meta = { component: 'tool', tabComponent: 'tool', title: 'viewer', params: { surfaceType: 'tool', command: 'view a.md', toolName: 'viewer', toolUnstarted: true } };
+    await render(<><WorkspaceStrip /><WorkspaceWindow initialPlans={{ [source]: { restoredLathLayout: { version: 1, tree: leafTree('tool'), leafMeta: { tool: meta } } }, 'workspace:2': { initialPaneIds: ['pane-x'] } }} /></>);
+    expect(() => getWallHandle(source)!.prepareSurfaceMove('tool')).toThrow('Wait for the Tool to start');
+  });
+
   /** A source holding only a plain iframe, beside two terminal Workspaces. */
   async function iframeWalls() {
     const source = getActiveWorkspaceId();

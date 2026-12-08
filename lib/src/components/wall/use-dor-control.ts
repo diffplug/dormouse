@@ -609,8 +609,7 @@ const COMMAND_CONTROLS_ERROR = 'command arguments cannot contain terminal contro
  */
 function dorCommandString(args: string[] | undefined): string | undefined {
   if (!args || args.join('').trim() === '') return undefined;
-  const shell = getDefaultShellOpts()?.shell;
-  return buildShellCommandForKind(shellCommandKind(shell, PLATFORM_STRING), args);
+  return toolRunCommand(args);
 }
 
 /** The command a resolved Tool types into its shell: a string `run` is literal
@@ -708,7 +707,7 @@ export function useDorControl({
   isClosingWorkspace: () => boolean;
   /** The user-visible closure path: aux terminal guard, then teardown. A string means
    *  the closure was refused, and is why; the Surface is still here. */
-  closeSurface: (id: string) => Promise<string | null>;
+  closeSurface: (id: string, editors?: readonly string[], stillRefused?: () => string | null) => Promise<string | null>;
   /** Reveal a Surface (reattaching a Door first) and report whether it ended up
    *  visible; `focusNeutral` leaves selection, mode, and keyboard focus put.
    *  `Wall.tsx` -> `revealSurface`. */
@@ -1128,12 +1127,13 @@ export function useDorControl({
     // A new pane whose line was never written closes, unless the user typed
     // into it first: then their command owns it, as a plain terminal.
     const dropUnlaunched = async (id: string, reason: string): Promise<string> => {
-      if (getSessionInputVersion(id) !== 0) {
-        endToolDesignation(lath, id);
-        return `surface '${id}' took input before its command was written, and is left to it`;
-      }
-      const refused = await closeSurface(id);
-      return refused ? `${reason}; temporary surface kept open: ${refused}` : reason;
+      const tookInput = () => (getSessionInputVersion(id) === 0 ? null : `surface '${id}' took input before its command was written, and is left to it`);
+      const refused = tookInput() ?? await closeSurface(id, [], tookInput);
+      if (!refused) return reason;
+      const took = tookInput();
+      if (!took) return `${reason}; temporary surface kept open: ${refused}`;
+      endToolDesignation(lath, id);
+      return took;
     };
 
     // Resolve the split reference surface across listed Surfaces. A minimized
@@ -2098,6 +2098,7 @@ export function useDorControl({
       // at all closes the throwaway split, even when the client has gone away.
       if (!await launchAtPrompt(result.value.id, command, { signal: detail.signal, seed: true, still: () => isPaneOscDriven(result.value.id) })) {
         const reason = detail.signal?.aborted ? ENSURE_CANCELLED : missingIntegrationError(ensureShell);
+        if (ensureLaunches.current.get(`${cwd}\0${command}`) === result.value.id) ensureLaunches.current.delete(`${cwd}\0${command}`);
         detail.respond({ ok: false, error: await dropUnlaunched(result.value.id, reason) });
         return;
       }

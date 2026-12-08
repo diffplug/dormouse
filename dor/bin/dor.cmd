@@ -11,10 +11,8 @@ rem ignores. Set it here rather than relying on the ambient env to carry it:
 rem without it Electron launches its GUI, ignores the script, and exits 0 —
 rem so `dor` would silently do nothing.
 set "ELECTRON_RUN_AS_NODE=1"
-rem `call :status` on node's own line: after a Ctrl+C, cmd asks "Terminate
-rem batch job (Y/N)?" before it reads the next line, and the call clears
-rem that, so the shell's prompt comes back. It carries node's status, which
-rem `call` expands (%%) only once node has exited.
+rem A call on node's own line clears the "Terminate batch job (Y/N)?" a
+rem Ctrl+C leaves pending; `call` expands the doubled %% after node exits.
 "%DORMOUSE_NODE%" "%DORMOUSE_CLI_JS%" %* & call :status %%ERRORLEVEL%%
 rem Never move this into a ( ) block: cmd expands %ERRORLEVEL% when it parses
 rem the block, before node runs, and `dor` would exit with a stale code.

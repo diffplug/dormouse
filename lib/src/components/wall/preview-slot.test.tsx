@@ -2264,6 +2264,30 @@ describe('a Tool launch its mint refuses', () => {
       await act(async () => { await new Promise(resolve => setTimeout(resolve, 100)); });
       expect([leafCount(), ((await listRow(created)) as { kind?: string } | undefined)?.kind]).toEqual([kept.length, 'terminal']);
     }
+    // The ensure it failed matches nothing: its retry opens a split of its own.
+    await act(async () => { dispatch(SURFACE_CONTROL_METHODS.ensure, { command: ['pnpm', 'dev'], cwd: '/repo' }); });
+    await waitUntil(() => leafCount() === kept.length + 1);
+  });
+
+  it('leaves the user an ensure split they type into while it closes', async () => {
+    heldPanes = true;
+    await mountWall([]);
+    shell('surface:a', null);
+    vi.spyOn(fake, 'mintToolLaunch').mockResolvedValueOnce(null);
+    let respond!: ReturnType<typeof vi.fn>;
+    await act(async () => { respond = dispatch(SURFACE_CONTROL_METHODS.ensure, { command: ['pnpm', 'dev'], cwd: '/repo' }); });
+    await waitUntil(() => leafCount() === 2);
+    const created = newLeaf();
+    // The close waits on the aux terminal's busy check; the user types meanwhile.
+    const aux: auxTerminals.AuxTerminal = { id: 'surface:aux', parentId: created };
+    vi.spyOn(auxTerminals, 'getAux').mockImplementation(id => (id === created ? aux : undefined));
+    vi.spyOn(auxTerminals, 'auxHasWork').mockImplementation(async () => { terminalRegistry.writeUserInput(created, 'l'); return false; });
+    shell(created, null, { holdStart: true });
+    act(() => terminalRegistry.applyTerminalSemanticEvents(created, [{ type: 'promptStart' }]));
+    await waitUntil(() => respond.mock.calls.length > 0);
+    expect(respond.mock.calls[0][0]).toMatchObject({ ok: false, error: expect.stringContaining('took input') });
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 100)); });
+    expect(leafCount()).toBe(2);
   });
 
   it('fails an ensure it never typed, its mint refused or its shell cmd, staging no launch of its own', async () => {

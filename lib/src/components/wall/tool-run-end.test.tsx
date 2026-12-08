@@ -168,6 +168,29 @@ describe('Run end', () => {
     }
   });
 
+  it.each([
+    ['restored', () => terminalRegistry.restoreTerminal(ID, { command: COMMAND })],
+    ['rehydrated', () => {
+      terminalRegistry.createReapedTerminal(ID, {});
+      terminalRegistry.rehydrateTerminal(ID, { cwd: '/repo', command: COMMAND });
+    }],
+  ])('ends a Tool %s whose line is never written at the next command its shell finishes', async (_, launch) => {
+    await mountTool(PARAMS, 'viewer', false);
+    const mint = vi.spyOn(fake, 'mintToolLaunch').mockResolvedValue(null);
+    try {
+      act(launch);
+      await events([{ type: 'promptStart' }, { type: 'promptEnd' }]);
+      await waitUntil(() => mint.mock.calls.length > 0);
+      await harness.flush();
+      expect((await leaf()).component).toBe('tool');
+      await run('ls');
+      await finish();
+      expect((await leaf()).component).toBe('terminal');
+    } finally {
+      terminalRegistry.disposeSession(ID);
+    }
+  });
+
   it('ends nothing before the first designated run: a takeover still at the dor line', async () => {
     await mountTool();
     await run('dor open a.md');
