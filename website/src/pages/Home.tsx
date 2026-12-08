@@ -217,6 +217,8 @@ const INSTALL_STEPS: Record<string, { pill: string; title: string; steps: string
   },
 };
 
+const FOOTER_LINK_CLASS = "underline hover:text-[var(--color-text)]";
+
 function FeatureVideo({ src, className }: { src: string; className: string }) {
   const ref = useRef<HTMLVideoElement>(null);
   // A reader who asks for less motion gets its first frame and the controls
@@ -1075,21 +1077,21 @@ export default function Home() {
 
         <footer className="border-t border-[var(--color-text)]/20 py-10">
           <div className="mx-auto max-w-5xl px-4 md:px-6 flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-base text-center text-[var(--color-text)]/50">
-            <a href={sitePath("/dor")} className="underline hover:text-[var(--color-text)]">CLI reference</a>
-            <a href={sitePath("/agent-skill")} className="underline hover:text-[var(--color-text)]">Agent skill</a>
-            <a href={sitePath("/self-host")} className="underline hover:text-[var(--color-text)]">How to self-host</a>
-            <a href={withHostedRef(sitePath("/hosted"), HOSTED_REFS.home)} className="underline hover:text-[var(--color-text)]">Dormouse Hosted</a>
-            <a href={sitePath("/security")} className="underline hover:text-[var(--color-text)]">Security</a>
-            <a href={sitePath("/privacy")} className="underline hover:text-[var(--color-text)]">Hosted privacy</a>
-            <a href={sitePath("/terms")} className="underline hover:text-[var(--color-text)]">Hosted terms</a>
-            <a href={sitePath("/supply-chain")} className="underline hover:text-[var(--color-text)]">Supply Chain</a>
-            <a href="https://github.com/diffplug/dormouse/issues" className="underline hover:text-[var(--color-text)]">Report an issue</a>
+            <a href={sitePath("/dor")} className={FOOTER_LINK_CLASS}>CLI reference</a>
+            <a href={sitePath("/agent-skill")} className={FOOTER_LINK_CLASS}>Agent skill</a>
+            <a href={sitePath("/self-host")} className={FOOTER_LINK_CLASS}>How to self-host</a>
+            <a href={withHostedRef(sitePath("/hosted"), HOSTED_REFS.home)} className={FOOTER_LINK_CLASS}>Dormouse Hosted</a>
+            <a href={sitePath("/security")} className={FOOTER_LINK_CLASS}>Security</a>
+            <a href={sitePath("/privacy")} className={FOOTER_LINK_CLASS}>Hosted privacy</a>
+            <a href={sitePath("/terms")} className={FOOTER_LINK_CLASS}>Hosted terms</a>
+            <a href={sitePath("/supply-chain")} className={FOOTER_LINK_CLASS}>Supply Chain</a>
+            <a href="https://github.com/diffplug/dormouse/issues" className={FOOTER_LINK_CLASS}>Report an issue</a>
             <p>
               Built by{" "}
-              <a href="https://nedshed.dev" className="underline hover:text-[var(--color-text)]">nedshed.dev</a>{" "}
+              <a href="https://nedshed.dev" className={FOOTER_LINK_CLASS}>nedshed.dev</a>{" "}
               <span className="whitespace-nowrap">
                 (the labs division of{" "}
-                <a href="https://diffplug.com" className="underline hover:text-[var(--color-text)]">DiffPlug LLC</a>)
+                <a href="https://diffplug.com" className={FOOTER_LINK_CLASS}>DiffPlug LLC</a>)
               </span>
             </p>
             {/* The ElevenLabs Grants program requires this logo at the bottom of the site. A mask so it takes the theme's text color. */}
