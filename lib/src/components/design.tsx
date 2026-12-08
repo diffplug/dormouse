@@ -627,9 +627,9 @@ export function OnOffSwitch({
     >
       <span
         aria-hidden
-        className={clsx('relative h-3.5 w-6 shrink-0 rounded-full', on ? 'bg-link/25' : 'bg-foreground/10')}
+        className={clsx('relative h-3.5 w-6 shrink-0 rounded-full transition-colors', on ? 'bg-link/25' : 'bg-foreground/10')}
       >
-        <span className={clsx('absolute top-0.5 h-2.5 w-2.5 rounded-full', on ? 'left-3 bg-link' : 'left-0.5 bg-muted')} />
+        <span className={clsx('absolute top-0.5 h-2.5 w-2.5 rounded-full transition-[left,background-color] motion-reduce:transition-colors', on ? 'left-3 bg-link' : 'left-0.5 bg-muted')} />
       </span>
       <span className={clsx('w-[3ch] shrink-0 text-left', !on && 'text-muted')}>{on ? 'On' : 'Off'}</span>
     </button>

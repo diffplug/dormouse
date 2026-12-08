@@ -37,6 +37,7 @@ import type { BurrowConsoleStatus } from '../host/remote/service-protocol';
 import type { ManagedVoicePort } from '../lib/platform/managed-voice-types';
 import { makeStubManagedVoicePort } from '../lib/platform/test-ports';
 import { networkPolicyResult, nothingPolicy } from '../remote/network-policy';
+import { FLIP_AFTER_MS } from './SettingsPreview';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -265,12 +266,15 @@ describe('Baseboard settings controls', () => {
     const preview = document.querySelector('[role="status"]');
     expect(preview?.textContent).toContain(label);
     expect(preview?.textContent).toContain(delay);
+    // It opens on the old position and flips in view.
+    expect(preview?.querySelector('[role="switch"]')?.getAttribute('aria-checked')).toBe('false');
+    act(() => vi.advanceTimersByTime(FLIP_AFTER_MS));
     expect(preview?.querySelector('[role="switch"]')?.getAttribute('aria-checked')).toBe('true');
     expect(preview?.querySelector('input')?.value).toBe(sink === 'speech' ? '10' : '20');
     expect(preview?.querySelector('[inert]')).not.toBeNull();
     expect(preview?.textContent).not.toContain('Theme:');
 
-    act(() => vi.advanceTimersByTime(2000));
+    act(() => vi.advanceTimersByTime(2000 - FLIP_AFTER_MS));
     expect(preview?.classList.contains('opacity-0')).toBe(true);
     act(() => vi.advanceTimersByTime(250));
     expect(document.querySelector('[role="status"]')).toBeNull();
@@ -278,7 +282,27 @@ describe('Baseboard settings controls', () => {
 
     act(() => button.click());
     expect(getAlertSettings()).toEqual(DEFAULT_ALERT_SETTINGS);
+    expect(document.querySelector('[role="status"] [role="switch"]')?.getAttribute('aria-checked')).toBe('true');
+    act(() => vi.advanceTimersByTime(FLIP_AFTER_MS));
     expect(document.querySelector('[role="status"] [role="switch"]')?.getAttribute('aria-checked')).toBe('false');
+  });
+
+  it('holds the preview while the pointer is over it or its button', () => {
+    vi.useFakeTimers();
+    act(() => root.render(<Baseboard items={[]} onReattach={() => {}} />));
+    const button = container.querySelector<HTMLButtonElement>('[data-alarm-setting="push"]')!;
+    act(() => button.click());
+    const preview = document.querySelector('[role="status"]')!;
+    act(() => button.dispatchEvent(new PointerEvent('pointerenter')));
+    act(() => vi.advanceTimersByTime(10_000));
+    expect(preview.classList.contains('opacity-100')).toBe(true);
+    act(() => button.dispatchEvent(new PointerEvent('pointerleave')));
+    act(() => preview.dispatchEvent(new PointerEvent('pointerover', { bubbles: true })));
+    act(() => vi.advanceTimersByTime(10_000));
+    expect(preview.classList.contains('opacity-100')).toBe(true);
+    act(() => preview.dispatchEvent(new PointerEvent('pointerout', { bubbles: true })));
+    act(() => vi.advanceTimersByTime(2000));
+    expect(preview.classList.contains('opacity-0')).toBe(true);
   });
 
   it('holds the preview while the window is hidden, then shows it its full time', () => {

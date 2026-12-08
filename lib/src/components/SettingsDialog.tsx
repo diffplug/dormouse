@@ -526,9 +526,11 @@ export function SettingsDialog({ onClose: onClosed, initialTopic, anchorRef }: {
  * `onShowNetwork` is the dialog's way to its Network topic, which the lines
  * naming the network policy's Nothing link to.
  */
-export function AlarmSettingsSection({ sink, preview = false, onShowNetwork }: {
+export function AlarmSettingsSection({ sink, preview = false, shownEnabled, onShowNetwork }: {
   sink: AlertSink;
   preview?: boolean;
+  /** The switch position the preview draws in place of the stored one. */
+  shownEnabled?: boolean;
   onShowNetwork?: () => void;
 }) {
   // The dialog edits application defaults; only the baseboard preview shows the Workspace's effective value.
@@ -551,7 +553,7 @@ export function AlarmSettingsSection({ sink, preview = false, onShowNetwork }: {
         className={preview ? '' : SETTINGS_SECTION}
         switchLabel="Speak out loud if not attended"
         delayLabel="Delay before speaking:"
-        enabled={settings.speakEnabled}
+        enabled={shownEnabled ?? settings.speakEnabled}
         delayMs={settings.speakDelayMs}
         onToggle={(speakEnabled) => updateAlertSettings({ speakEnabled })}
         onCommitDelay={(speakDelayMs) => updateAlertSettings({ speakDelayMs })}
@@ -580,7 +582,7 @@ export function AlarmSettingsSection({ sink, preview = false, onShowNetwork }: {
       className={preview ? '' : SETTINGS_SECTION}
       switchLabel="Send push notification if not attended"
       delayLabel="Delay before push:"
-      enabled={settings.pushEnabled}
+      enabled={shownEnabled ?? settings.pushEnabled}
       delayMs={settings.pushDelayMs}
       onToggle={(pushEnabled) => updateAlertSettings({ pushEnabled })}
       onCommitDelay={(pushDelayMs) => updateAlertSettings({ pushDelayMs })}
@@ -641,7 +643,7 @@ function AlarmSinkSection({
     <section className={className}>
       <SwitchRow label={switchLabel} on={enabled} onChange={onToggle} />
       <div className={UNDER_SWITCH_INDENT}>
-        <div className={`mt-2 ${enabled ? '' : 'opacity-50'}`}>
+        <div className={`mt-2 transition-opacity ${enabled ? '' : 'opacity-50'}`}>
           <SecondsField
             label={delayLabel}
             valueMs={delayMs}

@@ -7,7 +7,7 @@ import { AlarmUpsellLine, type UpsellTopic } from './AlarmUpsellLine';
 import type { AlertSink } from '../lib/alert-delivery-model';
 import type { AlarmUpsell } from '../lib/alarm-upsell';
 import { useAnchoredMenu, useCloseOnOutsideAndEscape } from './use-anchored-menu';
-import { OVERLAY_VIEWPORT_MARGIN_PX } from '../lib/ui-geometry';
+import { motionIsInstant, OVERLAY_VIEWPORT_MARGIN_PX } from '../lib/ui-geometry';
 import { useWindowShown } from './wall/use-surface-visibility';
 
 /** How long the preview shows before it fades; also the grace once the line is let go. */
@@ -15,6 +15,8 @@ const SHOW_MS = 2000;
 /** Long enough to read the live line and reach it. */
 const SHOW_WITH_UPSELL_MS = 6000;
 const FADE_MS = 250;
+/** How long the switch shows its old position before it flips, so the change is seen. */
+export const FLIP_AFTER_MS = 300;
 
 /** Remount for every toggle, including repeated clicks on the same setting,
  * so an earlier confirmation's fade/removal cannot retire the newest one. */
@@ -34,10 +36,29 @@ export function SettingsPreview({
 }) {
   const { policy: settings } = useWorkspaceAlertPolicy();
   const [fading, setFading] = useState(false);
-  // Hovered or focused, the line holds the preview up.
+  // The setting has already changed; the preview opens on its old position and
+  // flips in view. A remount per toggle makes the old position `!enabled`.
+  const [flipped, setFlipped] = useState(motionIsInstant);
+  useEffect(() => {
+    if (flipped) return;
+    const flip = window.setTimeout(() => setFlipped(true), FLIP_AFTER_MS);
+    return () => window.clearTimeout(flip);
+  }, [flipped]);
+  // The pointer over the preview or its button, or focus on the line, holds the preview up.
   const [hovered, setHovered] = useState(false);
+  const [anchorHovered, setAnchorHovered] = useState(() => anchor.matches(':hover'));
   const [focused, setFocused] = useState(false);
-  const held = hovered || focused;
+  const held = hovered || anchorHovered || focused;
+  useEffect(() => {
+    const enter = () => setAnchorHovered(true);
+    const leave = () => setAnchorHovered(false);
+    anchor.addEventListener('pointerenter', enter);
+    anchor.addEventListener('pointerleave', leave);
+    return () => {
+      anchor.removeEventListener('pointerenter', enter);
+      anchor.removeEventListener('pointerleave', leave);
+    };
+  }, [anchor]);
   const wasHeld = useRef(false);
   // A hidden window holds it too, for the full time once shown again.
   const shown = useWindowShown();
@@ -71,21 +92,20 @@ export function SettingsPreview({
     <div
       ref={setMenuEl}
       role="status"
-      className={`${POPUP_SURFACE_CLASS} pointer-events-none overflow-hidden p-4 transition-opacity duration-250 ease-out ${fading ? 'opacity-0' : 'opacity-100'}`}
+      className={`${POPUP_SURFACE_CLASS} overflow-hidden p-4 transition-opacity duration-250 ease-out ${fading ? 'opacity-0' : 'opacity-100'}`}
       style={{ ...menuStyle, maxWidth: `calc(100% - ${OVERLAY_VIEWPORT_MARGIN_PX * 2}px)` }}
+      onPointerEnter={() => setHovered(true)}
+      onPointerLeave={() => setHovered(false)}
     >
       <span className="sr-only">{label} {enabled ? 'enabled' : 'disabled'}</span>
       {/* Same section and stored values as Settings, without taking focus or
           adding disappearing controls to the keyboard/accessibility tree. */}
       <div inert aria-hidden="true">
-        <AlarmSettingsSection sink={sink} preview />
+        <AlarmSettingsSection sink={sink} preview shownEnabled={flipped ? enabled : !enabled} />
       </div>
       {upsell && (
         <div
           ref={lineRef}
-          className="pointer-events-auto"
-          onPointerEnter={() => setHovered(true)}
-          onPointerLeave={() => setHovered(false)}
           onFocus={() => setFocused(true)}
           onBlur={() => setFocused(false)}
         >
