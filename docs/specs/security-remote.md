@@ -178,7 +178,7 @@ Tailnet-only Serve is the installer default and defense in depth, never an authe
 
 | Guarantee | Feature | Pinned by |
 | --- | --- | --- |
-| **Under Local networks only, terminal traffic crosses only the address ranges you allow.** Handshakes, pairing, alerts, and managed voice still pass through Hosted from any network. | One-time link, Hosted phone | `lib/src/host/remote/local-networks.test.ts`, `lib/src/remote/burrow/burrow-direct-only.test.ts`, `lib/src/host/remote/outbound.test.ts`, `scripts/outbound-lint.mjs` |
+| **With phones restricted to allowed networks, terminal traffic crosses only the address ranges you allow.** Handshakes, pairing, alerts, and managed voice still pass through Hosted from any network. | One-time link, Hosted phone | `lib/src/host/remote/local-networks.test.ts`, `lib/src/remote/burrow/burrow-direct-only.test.ts`, `lib/src/host/remote/outbound.test.ts`, `scripts/outbound-lint.mjs` |
 | **Under Anywhere, a paired phone may relay through Hosted, end-to-end encrypted.** Cloudflare STUN sees this computer's public address as a phone connects. | One-time link, Hosted phone | `lib/src/remote/burrow/burrow-direct-only.test.ts`, `lib/src/host/remote/service.test.ts`, `lib/src/host/remote/outbound.test.ts`, `scripts/outbound-lint.mjs` |
 
 **An authorized session can leave the Relay for a WebRTC data channel, carrying what it already carried**: the same Noise session, counters, and bounds. `docs/specs/remote-api.md` -> "Direct path" owns the design and `docs/specs/remote-security-model.md` -> "Direct path" why it adds no trust layer.

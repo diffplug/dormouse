@@ -140,7 +140,7 @@ export function ManagedVoiceSection({ onShowNetwork }: { onShowNetwork?: () => v
           />
           {underWay ? null : networkOff ? (
             <p className={HINT}>
-              Turning on Natural Voice reaches Dormouse Hosted. Choose Local networks or Anywhere in <NetworkTopicLink onShow={onShowNetwork} /> to turn it on.
+              Turning on Natural Voice reaches Dormouse Hosted. Turn on networking in <NetworkTopicLink onShow={onShowNetwork} /> first.
             </p>
           ) : (
             <button

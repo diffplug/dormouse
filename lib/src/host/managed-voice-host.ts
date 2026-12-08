@@ -327,7 +327,7 @@ export function createManagedVoiceHost(options: {
 
   async function requireEnrollmentNetwork(): Promise<void> {
     if (speakUrl === null) throw new Error('This build has no Natural Voice.');
-    if (!(await options.networkAllowed())) throw new Error('Network is set to Nowhere.');
+    if (!(await options.networkAllowed())) throw new Error('Networking is off in Settings → Network.');
   }
 
   const enrollmentFetch: typeof globalThis.fetch = async (url, init) => {

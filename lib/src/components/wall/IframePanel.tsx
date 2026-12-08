@@ -34,7 +34,7 @@ import { isSeenObserved } from '../../lib/surface-sight';
 import { useSurfaceSight } from './use-surface-visibility';
 import { useOccludePaneWebviews } from '../../lib/pane-webview-occlusion';
 import { changeNetworkPolicy, getNetworkPolicySnapshot, subscribeToNetworkPolicy } from '../../remote/burrow/network-policy-store';
-import { ALLOWED_NETWORK_REACH, withAllowedNetworks } from '../../remote/network-policy';
+import { ALLOWED_NETWORK_REACH, activeAllowedNetworks, networkingOnLevel, withAllowedNetworks } from '../../remote/network-policy';
 import { useBusyAction } from '../remote-control-shared';
 
 // Uninstrumented documents (docs/specs/dor-browser.md → "Iframe Shim"). The
@@ -87,23 +87,37 @@ type IframeHistory = {
   index: number;
 };
 
-/** The policy's allowed networks as one value, so a change to them is seen; `null` until it is read. */
+/**
+ * The allowed networks previews read, as one value, so a change to them — or
+ * networking turned off or on — is seen; `null` until the policy is read.
+ */
 function allowedNetworksKey(): string | null {
   const state = getNetworkPolicySnapshot();
-  return state.kind === 'ready' ? [...state.network.policy.allowed].sort().join(' ') : null;
+  return state.kind === 'ready' ? [...activeAllowedNetworks(state.network.policy)].sort().join(' ') : null;
+}
+
+/** Whether networking is off, so allowing a network must also turn it on; `false` until the policy is read. */
+function networkingOffNow(): boolean {
+  const state = getNetworkPolicySnapshot();
+  return state.kind === 'ready' && state.network.policy.level === 'nothing';
 }
 
 const networksOf = (key: string) => new Set(key.split(' ').filter(Boolean));
 
-/** Add `prefixes` to the allowed networks, from the service's latest answer. Whether any was new. */
+/**
+ * Add `prefixes` to the allowed networks, from the service's latest answer,
+ * turning networking on if it is off — the prompt's button says so. Whether
+ * the networks previews read changed.
+ */
 async function allowNetworks(prefixes: readonly string[]): Promise<boolean> {
-  let added = false;
-  await changeNetworkPolicy(({ policy }) => {
-    const next = withAllowedNetworks(policy, prefixes);
-    added = next !== null;
+  let changed = false;
+  await changeNetworkPolicy(({ policy, levels }) => {
+    const on = policy.level === 'nothing' ? { ...policy, level: networkingOnLevel(levels) } : policy;
+    const next = withAllowedNetworks(on, prefixes) ?? (on === policy ? null : on);
+    changed = next !== null;
     return next;
   });
-  return added;
+  return changed;
 }
 
 /** What the panel shows for the host's answer to framing `url`. */
@@ -306,6 +320,7 @@ export function IframePanel({ id, title, params, parked, onReady }: PaneProps & 
   // The allowed networks, read here so an answer can tell whether they changed
   // while it was in flight (the re-ask effect below skips a resolving pane).
   const allowedKey = useSyncExternalStore(subscribeToNetworkPolicy, allowedNetworksKey);
+  const networkingOff = useSyncExternalStore(subscribeToNetworkPolicy, networkingOffNow);
   const allowedKeyRef = useRef(allowedKey);
   allowedKeyRef.current = allowedKey;
   const resolutionRef = useRef(resolution);
@@ -632,6 +647,7 @@ export function IframePanel({ id, title, params, parked, onReady }: PaneProps & 
           origin={resolution.origin}
           publicAddress={resolution.publicAddress}
           offer={resolution.offer}
+          networkingOff={networkingOff}
           onAllow={resolution.offer ? async () => {
             // The policy's event re-asks; an offer already allowed meanwhile does not move it.
             if (!await allowNetworks(resolution.offer!.prefixes)) setReloadNonce((n) => n + 1);
@@ -739,12 +755,14 @@ export function useUndrivenScreen(
 // What it asks is where the page is: a public address never frames, and a
 // private one frames once its network is allowed, which also lets it reach
 // this computer's own services — so the consent names the network, and says so.
-export function ExternalPreviewPrompt({ origin, publicAddress, offer, onAllow, onOpenInWebview, onOpenInAgentBrowser, remedyLabel = 'agent-browser', onOpenInBrowser, onCancel }: {
+export function ExternalPreviewPrompt({ origin, publicAddress, offer, networkingOff = false, onAllow, onOpenInWebview, onOpenInAgentBrowser, remedyLabel = 'agent-browser', onOpenInBrowser, onCancel }: {
   origin: string;
   /** Some address it is on is public, so no network can be allowed for it. */
   publicAddress: boolean;
   /** This machine's networks holding it, which `onAllow` allows. */
   offer?: IframeNetworkOffer;
+  /** Networking is off, which `onAllow` turns on, since previews read no network meanwhile. */
+  networkingOff?: boolean;
   onAllow?: () => Promise<void>;
   /** Shows the page at its own origin, which no network policy gates. */
   onOpenInWebview?: () => void;
@@ -769,14 +787,14 @@ export function ExternalPreviewPrompt({ origin, publicAddress, offer, onAllow, o
           {publicAddress
             ? 'Previews show pages on this computer and on private networks you allow, never the internet.'
             : offer
-              ? `It is on ${offer.label} (${offer.prefixes.join(', ')}), which you haven’t allowed. ${ALLOWED_NETWORK_REACH}`
-              : `It is on a private network none of this computer’s connections is on. To preview it, add its range in Settings → Network. ${ALLOWED_NETWORK_REACH}`}
+              ? `It is on ${offer.label} (${offer.prefixes.join(', ')}), which you haven’t allowed${networkingOff ? ', and networking is off' : ''}. ${ALLOWED_NETWORK_REACH}`
+              : `It is on a private network none of this computer’s connections is on. To preview it, ${networkingOff ? 'turn on networking and ' : ''}add its range in Settings → Network. ${ALLOWED_NETWORK_REACH}`}
         </p>
       </div>
       <div className="flex flex-wrap justify-center gap-2">
         {offer && onAllow && (
           <button type="button" disabled={busy} {...press(() => void run(onAllow))} className={modalActionButton({ tone: 'secondary' })}>
-            Allow {offer.label} ({offer.prefixes.join(', ')})
+            {networkingOff ? 'Enable networking and allow' : 'Allow'} {offer.label} ({offer.prefixes.join(', ')})
           </button>
         )}
         {onOpenInWebview && (

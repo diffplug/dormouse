@@ -6,7 +6,7 @@ import {
   PAIRING_OUTCOME_COPY,
   PAIRING_OUTCOME_LABEL,
 } from '../components/RemoteControlSection';
-import { RELAY_LEVEL_PREFIX } from '../components/NetworkSettings';
+import { NETWORKING_LABEL } from '../components/NetworkSettings';
 import { enrollmentOfferPath } from '../host/remote/enroll-offer';
 import { SETUP_CODE_DEAD_MESSAGE } from '../remote/client/pocket-client';
 import { PAIRING_CODE_LABEL } from '../remote/pocket-app/views';
@@ -151,8 +151,8 @@ describe('the pairing walkthrough mirrors the copy it clicks', () => {
     expect(extract(source, file, /^const SETUP_BUTTON = '([^']+)';$/m)).toBe(SETUP_BUTTON);
   });
 
-  it('picks the self-host network level by its shipped title', () => {
-    expect(extract(source, file, /^const RELAY_LEVEL_PREFIX = '([^']+)';$/m)).toBe(RELAY_LEVEL_PREFIX);
+  it('turns networking on by its shipped label', () => {
+    expect(extract(source, file, /^const NETWORKING_LABEL = '([^']+)';$/m)).toBe(NETWORKING_LABEL);
   });
 
   it('finds the two digits by the live region’s shipped accessible name', () => {

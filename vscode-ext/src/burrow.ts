@@ -13,7 +13,7 @@ import {
   disposeNativeDirectPeers,
 } from '../../lib/src/host/remote/native-direct-peer';
 import { listNetworkInterfaces } from '../../lib/src/host/remote/network-interfaces';
-import { networkPolicyResult, type NetworkPolicy } from '../../lib/src/remote/network-policy';
+import { activeAllowedNetworks, networkPolicyResult, type NetworkPolicy } from '../../lib/src/remote/network-policy';
 import { bakedRelay, hostedOrigin } from '../../lib/src/host/relay-origin';
 import {
   BurrowService,
@@ -590,12 +590,13 @@ export async function burrowNetworkAllowed(): Promise<boolean> {
 /**
  * The network policy's allowed networks, which bound a pane's iframe upstream
  * off this machine: the service's in the broker, else the stored policy's, as
- * {@link burrowNetworkAllowed} reads it. None for a read that fails.
+ * {@link burrowNetworkAllowed} reads it. None while networking is off, or for
+ * a read that fails.
  */
 export async function burrowAllowedNetworks(): Promise<readonly string[]> {
   if (service) return service.allowedNetworks();
   try {
-    return (await idleNetworkPolicy()).allowed;
+    return activeAllowedNetworks(await idleNetworkPolicy());
   } catch {
     return [];
   }

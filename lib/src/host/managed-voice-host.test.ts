@@ -725,6 +725,6 @@ describe('independent managed-voice lifecycle', () => {
     allowed = false;
     await vi.advanceTimersByTimeAsync(60_000);
     expect(fetchMock).toHaveBeenCalledOnce();
-    expect(await host.handle({ op: 'status' })).toMatchObject({ configured: false, enrollment: { status: 'ended', message: 'Network is set to Nowhere.' } });
+    expect(await host.handle({ op: 'status' })).toMatchObject({ configured: false, enrollment: { status: 'ended', message: 'Networking is off in Settings → Network.' } });
   });
 });

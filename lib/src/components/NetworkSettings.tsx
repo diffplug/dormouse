@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from 'react';
 import { clsx } from 'clsx';
 import { SwitchRow } from './AlarmSettingsControls';
 import { useAnchoredModalMotion } from './anchored-modal-motion';
@@ -15,8 +15,7 @@ import {
   UNDER_SWITCH_INDENT,
   modalActionButton,
 } from './design';
-import { stepFocus } from './focus-step';
-import { useManagedVoiceConfigured } from './ManagedVoiceSection';
+import { NetworkTopicLink, useManagedVoiceConfigured } from './ManagedVoiceSection';
 import { hostOf, pathRefusalSentence, useBusyAction } from './remote-control-shared';
 import { HeldEnrollment, RemoteControlSection } from './RemoteControlSection';
 import { relayRefuses, type BurrowConsoleStatus } from '../host/remote/service-protocol';
@@ -38,6 +37,7 @@ import {
   burrowUsesStun,
   checksForUpdates,
   holdsToAllowedNetworks,
+  networkingOnLevel,
   opensOneTimeLinks,
   phoneOnAnyNetwork,
   runsBurrow,
@@ -50,12 +50,12 @@ import {
 
 /**
  * Settings → Network (`docs/specs/remote-network.md` -> "Settings → Network"):
- * one choice decides every connection Dormouse opens on its own, and
- * {@link connectionsFor} lists exactly those connections. Three parts, each its
- * own search group in the Settings dialog — {@link NetworkSettings} (the
- * choice, the list, the allowed networks), {@link NetworkPhones}, and
- * {@link NetworkUpdates} — and all three render nothing without a Burrow
- * service, which holds the policy.
+ * the networking switch and the phone restriction choose the level, and
+ * {@link connectionsFor} lists exactly the connections it opens. Three parts,
+ * each its own search group in the Settings dialog — {@link NetworkSettings}
+ * (the switches, the list, the allowed networks) and {@link NetworkPhones}
+ * under Network, {@link NetworkUpdates} under About — and all three render
+ * nothing without a Burrow service, which holds the policy.
  *
  * **The service is the only writer.** Every change goes out as a whole policy
  * through `changeNetworkPolicy`, made from the service's latest answer, and what
@@ -99,55 +99,34 @@ function useSave() {
   return { error, save };
 }
 
-/**
- * The change choosing `level` makes, or none when it is already the level. It
- * keeps `allowed` as it is: Local networks allows no network until its switch
- * is turned on, since an interface's name cannot tell a VPN from a LAN.
- */
-const chooseLevel = (level: NetworkLevel): NetworkChange => (network) =>
-  network.policy.level === level ? null : { ...network.policy, level };
+/** The networking switch's label, which the pairing walkthrough clicks. */
+export const NETWORKING_LABEL = 'Enable networking';
 
-interface LevelChoice {
-  level: NetworkLevel;
-  title: string;
-  detail: string;
-}
-
-/** How the self-host level's title opens, ahead of the Relay's host. */
-export const RELAY_LEVEL_PREFIX = 'Anywhere, through ';
+/** The phone restriction's label: Local networks when on, Anywhere when off. */
+const RESTRICT_LABEL = 'Phones connect only from allowed networks';
 
 /**
- * What the picker says for `level`: what the level is for. What it connects to
- * is {@link connectionsFor}'s alone.
+ * The change the networking switch makes, or none when it already reads so.
+ * Turning it off records the level in `last`, so turning it on again while the
+ * panel is open keeps a phone restriction rather than widening it. It keeps
+ * `allowed` as it is: Local networks allows no network until its switch is
+ * turned on, since an interface's name cannot tell a VPN from a LAN.
  */
-function choiceFor(level: NetworkLevel, relayOrigin: string): Omit<LevelChoice, 'level'> {
-  switch (level) {
-    case 'nothing':
-      return { title: 'Nowhere', detail: 'Dormouse opens no connections on its own, and phones can’t reach it.' };
-    case 'local':
-      return {
-        title: 'Local networks only',
-        detail:
-          'Phones reach your terminals only over networks you choose. Phone and spoken alerts send a pane’s ' +
-          'name from any network.',
-      };
-    case 'anywhere':
-      return {
-        title: 'Anywhere',
-        detail: 'Phones reach your terminals from any network, directly when they can, otherwise relayed through Hosted.',
-      };
-    case 'relay':
-      return {
-        title: `${RELAY_LEVEL_PREFIX}${hostOf(relayOrigin)}`,
-        detail: 'Directly when they can, otherwise through your Relay.',
-      };
+const setNetworking = (on: boolean, last: { current: NetworkLevel | null }): NetworkChange => ({ policy, levels }) => {
+  if (on === (policy.level !== 'nothing')) return null;
+  if (!on) {
+    last.current = policy.level;
+    return { ...policy, level: 'nothing' };
   }
-}
+  const level = last.current && levels.includes(last.current) ? last.current : networkingOnLevel(levels);
+  return { ...policy, level };
+};
 
-/** The choices the service offers, in its order. */
-function choicesFor(network: NetworkPolicyResult, status: BurrowConsoleStatus): LevelChoice[] {
-  return network.levels.map((level) => ({ level, ...choiceFor(level, status.relayOrigin) }));
-}
+/** The change the phone restriction makes, under networking on alone. */
+const setRestricted = (restricted: boolean): NetworkChange => ({ policy, levels }) => {
+  const level: NetworkLevel = restricted ? 'local' : networkingOnLevel(levels);
+  return policy.level === 'nothing' || policy.level === level ? null : { ...policy, level };
+};
 
 interface ConnectionRow {
   to: string;
@@ -283,6 +262,7 @@ export function NetworkSettings() {
   const view = useNetworkView();
   const { error, save } = useSave();
   const managedVoice = useManagedVoiceConfigured();
+  const lastOnLevel = useRef<NetworkLevel | null>(null);
   // The Baseboard keeps the store subscribed for the window's life, so this is
   // what re-reads the interfaces and recovers a first read that failed.
   useEffect(() => void refreshNetworkPolicy(), []);
@@ -293,78 +273,29 @@ export function NetworkSettings() {
   const { network, status } = view;
   const { policy } = network;
   const rows = connectionsFor({ policy, status, managedVoice, updater: updatesItself(status) });
+  const on = policy.level !== 'nothing';
   return (
     <div className="mt-4">
-      <LevelPicker
-        choices={choicesFor(network, status)}
-        level={policy.level}
-        onLevel={(level) => void save(chooseLevel(level))}
-      />
-      {error ? <div className={ERROR}>{error}</div> : null}
-      <ConnectionSummary rows={rows} />
-      <AllowedNetworks network={network} />
-    </div>
-  );
-}
-
-function LevelPicker({ choices, level, onLevel }: {
-  choices: LevelChoice[];
-  level: NetworkLevel;
-  onLevel: (level: NetworkLevel) => void;
-}) {
-  const group = useRef<HTMLDivElement>(null);
-  // Arrows only move focus, so passing a level on the way never writes it;
-  // Enter, Space, or a click commits.
-  const move = (event: KeyboardEvent) => {
-    const step = event.key === 'ArrowDown' || event.key === 'ArrowRight' ? 1
-      : event.key === 'ArrowUp' || event.key === 'ArrowLeft' ? -1 : 0;
-    if (!step) return;
-    stepFocus([...(group.current?.children ?? [])] as HTMLElement[], step);
-    event.preventDefault();
-  };
-  return (
-    <div>
-      <div id="network-level-label" className={LABEL}>End-to-end encrypted terminal data may travel</div>
-      <div ref={group} role="radiogroup" aria-labelledby="network-level-label" className="mt-1.5 flex flex-col gap-1">
-        {choices.map((choice) => {
-          const selected = choice.level === level;
-          return (
-            <button
-              key={choice.level}
-              type="button"
-              role="radio"
-              aria-checked={selected}
-              aria-labelledby={`network-level-${choice.level}`}
-              aria-describedby={`network-level-${choice.level}-detail`}
-              tabIndex={selected ? 0 : -1}
-              onClick={() => onLevel(choice.level)}
-              onKeyDown={move}
-              className="flex items-start gap-2 rounded px-1 py-1 text-left hover:bg-current/10 focus-visible:outline focus-visible:outline-focus-ring"
-            >
-              <span
-                aria-hidden
-                className={clsx(
-                  'mt-0.5 flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full',
-                  selected ? 'bg-link/25' : 'bg-foreground/10',
-                )}
-              >
-                {selected ? <span className="h-2 w-2 rounded-full bg-link" /> : null}
-              </span>
-              <span className="min-w-0">
-                <span
-                  id={`network-level-${choice.level}`}
-                  className={clsx('block text-sm text-foreground', selected && 'font-semibold')}
-                >
-                  {choice.title}
-                </span>
-                <span id={`network-level-${choice.level}-detail`} className="block text-sm leading-relaxed text-muted">
-                  {choice.detail}
-                </span>
-              </span>
-            </button>
-          );
-        })}
+      <SwitchRow label={NETWORKING_LABEL} on={on} onChange={(next) => void save(setNetworking(next, lastOnLevel))} />
+      <div className={UNDER_SWITCH_INDENT}>
+        {error ? <div className={ERROR}>{error}</div> : null}
+        <ConnectionSummary rows={rows} />
       </div>
+      {on && network.levels.includes('local') ? (
+        <section className={SETTINGS_SECTION}>
+          <SwitchRow
+            label={RESTRICT_LABEL}
+            on={holdsToAllowedNetworks(policy.level)}
+            onChange={(next) => void save(setRestricted(next))}
+          />
+          <div className={`${UNDER_SWITCH_INDENT} ${HINT}`}>
+            {holdsToAllowedNetworks(policy.level)
+              ? 'Directly, never through Cloudflare or a relay.'
+              : 'From any network: directly when they can, found through Cloudflare, otherwise relayed through Hosted.'}
+          </div>
+        </section>
+      ) : null}
+      {on ? <AllowedNetworks network={network} /> : null}
     </div>
   );
 }
@@ -378,7 +309,7 @@ function ConnectionSummary({ rows }: { rows: ConnectionRow[] }) {
   const details = useRef<HTMLButtonElement>(null);
   return (
     <div className="mt-2 text-sm leading-relaxed text-muted">
-      {rows.length === 0 ? 'Connects to nothing on its own.' : (
+      {rows.length === 0 ? 'Connects to nothing on its own, so phones can’t reach this computer.' : (
         <>
           Connects to{' '}
           {rows.map((row, position) => (
@@ -476,7 +407,7 @@ function AllowedNetworks({ network }: { network: NetworkPolicyResult }) {
   const switchOff = (item: NetworkInterfaceInfo) =>
     change((now) => now.filter((cidr) => !item.prefixes.includes(cidr)));
   const range = draft.trim().toLowerCase();
-  // Browser panes read the list under every level; phones only under Local networks.
+  // Iframe panes read the list whenever networking is on; phones only under Local networks.
   const phones = holdsToAllowedNetworks(network.policy.level);
 
   return (
@@ -485,7 +416,7 @@ function AllowedNetworks({ network }: { network: NetworkPolicyResult }) {
       <div className={HINT}>
         {phones
           ? 'A phone connects only when both ends of its connection are on one of these, and iframe panes preview pages on them.'
-          : 'Browser panes preview pages on these networks. Under Local networks only, phones connect over them too.'}{' '}
+          : 'Iframe panes preview pages on these networks.'}{' '}
         {ALLOWED_NETWORK_REACH}
       </div>
       {phones && network.refusal ? <PathRefusalNotice refusal={network.refusal} /> : null}
@@ -602,9 +533,9 @@ function NetworkRow({ control, name, prefixes }: { control: ReactNode; name: str
 }
 
 /**
- * The ways a phone reaches this computer: under any level but Nothing, the
- * Remote control choices; under Nothing, a pointer to the level picker, and
- * Disconnect for an enrollment held meanwhile.
+ * The ways a phone reaches this computer: with networking on, the Remote
+ * control choices; with it off, a pointer to the switch, and Disconnect for an
+ * enrollment held meanwhile.
  */
 export function NetworkPhones() {
   const view = useNetworkView();
@@ -615,7 +546,7 @@ export function NetworkPhones() {
       <div id="network-phones-label" className={LABEL}>Phones</div>
       {network.policy.level === 'nothing' ? (
         <>
-          <div className={HINT}>Choose a level other than Nowhere above to connect a phone.</div>
+          <div className={HINT}>Turn on networking above to connect a phone.</div>
           {status.enrolled ? <HeldEnrollment relayOrigin={status.relayOrigin} /> : null}
         </>
       ) : (
@@ -633,11 +564,11 @@ function useUpdates(port: UpdatesPort | undefined): UpdatesSnapshot | null {
 }
 
 /**
- * Update checks: the switch under any level but Nothing, and — where this
- * window has the updater's port — the last check and Check now. A self-host
- * build and VS Code have no updater of Dormouse's to show.
+ * Update checks, in About: the switch with networking on, and — where this
+ * window has the updater's port — the last check and Check now. VS Code has no
+ * updater of Dormouse's to show, and a self-host build nothing to add to About.
  */
-export function NetworkUpdates() {
+export function NetworkUpdates({ onShowNetwork }: { onShowNetwork?: () => void }) {
   const view = useNetworkView();
   const { error, save } = useSave();
   const port = getPlatform().updates;
@@ -645,14 +576,14 @@ export function NetworkUpdates() {
   if (view.kind !== 'ready') return null;
   const { policy } = view.network;
 
+  // A self-host build's About line already says it never updates itself.
+  if (view.status.relayMode === 'self-host') return null;
   if (!updatesItself(view.status)) {
     return (
       <section className={SETTINGS_SECTION}>
         <div className={LABEL}>Updates</div>
         <div className={HINT}>
-          {view.status.relayMode === 'self-host'
-            ? 'This build never updates itself. Rebuild it from source to update.'
-            : 'VS Code installs Dormouse updates from the Marketplace, following its own extension update setting.'}
+          VS Code installs Dormouse updates from the Marketplace, following its own extension update setting.
         </div>
       </section>
     );
@@ -671,7 +602,9 @@ export function NetworkUpdates() {
         />
       )}
       <div className={off ? HINT : `${UNDER_SWITCH_INDENT} ${HINT}`}>
-        {auto ? 'Checked at each launch.' : 'Checked only when you ask.'}
+        {off ? (
+          <>Checked only when you ask, while networking is off in <NetworkTopicLink onShow={onShowNetwork} />.</>
+        ) : auto ? 'Checked at each launch.' : 'Checked only when you ask.'}
         {port && updates ? (
           <>
             {' '}

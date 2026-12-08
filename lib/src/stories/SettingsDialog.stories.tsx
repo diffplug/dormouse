@@ -379,8 +379,8 @@ export const HostOwnsShells: Story = {
 
 /**
  * The Network topic sits below the push settings whose `no-burrow` copy points
- * at it, its Phones section holding the Remote control choices under any level
- * but Nothing. Stories without `primedBurrow` represent a build with no Burrow
+ * at it, its Phones section holding the Remote control choices while
+ * networking is on. Stories without `primedBurrow` represent a build with no Burrow
  * service behind the webview: the topic renders nothing at all rather than
  * offering a choice the build cannot honor (`docs/specs/remote-network.md` ->
  * "Settings → Network"). `NetworkSettings.stories` and
@@ -395,7 +395,7 @@ export const WithRemoteControl: Story = {
     await selectTopic('Network')({ canvasElement });
     const body = dialog(canvasElement);
     await body.findByText('Paired phones');
-    await expect(body.getByRole('radio', { name: /^Anywhere, through / })).toHaveAttribute('aria-checked', 'true');
+    await expect(body.getByRole('switch', { name: 'Enable networking on' })).toBeVisible();
   },
 };
 
@@ -411,15 +411,15 @@ export const SearchNetwork: Story = {
     fireEvent.change(body.getByRole('searchbox'), { target: { value: 'relay' } });
     await expect(body.getByRole('region', { name: 'Network' })).toHaveTextContent('Persistent Relay');
     await expect(contentsButton(body, 'Network')).toBeVisible();
-    // Updates is its own group: a search for it leaves the rest of the topic out.
+    // Updates live in About: a search for them leaves Network out.
     fireEvent.change(body.getByRole('searchbox'), { target: { value: 'never updates itself' } });
-    await waitFor(() => expect(body.getByText(/This build never updates itself/)).toBeVisible());
+    await waitFor(() => expect(body.getByText(/It never updates itself/)).toBeVisible());
     await expect(body.getByText('Paired phones')).not.toBeVisible();
   },
 };
 
 /**
- * Network set to Nowhere: push and managed voice say they are off, and why,
+ * Networking off: push and managed voice say they are off, and why,
  * each pointing at the Network topic, which the link scrolls to.
  */
 export const NotificationsUnderNothing: Story = {

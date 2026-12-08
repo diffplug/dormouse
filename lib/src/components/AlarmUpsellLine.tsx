@@ -8,8 +8,8 @@ import type { TopicId } from './SettingsDialog';
 /** The Settings topics a line opens: managed voice's, and the Relay's. */
 export type UpsellTopic = Extract<TopicId, 'notifications' | 'network'>;
 
-/** Choosing a network level, in Network's own words, for an offer Nothing blocks. */
-const CHOOSE_LEVEL = 'Choose Local networks or Anywhere in Settings → Network';
+/** Turning networking on, in Network's own words, for an offer Nothing blocks. */
+const TURN_ON_NETWORKING = 'Turn on networking in Settings → Network';
 
 /**
  * Each offer: an action opening a Settings topic, or the plans with the
@@ -18,10 +18,10 @@ const CHOOSE_LEVEL = 'Choose Local networks or Anywhere in Settings → Network'
  */
 const OFFERS: Record<AlarmUpsell, { lead?: string } & ({ action: string; topic: UpsellTopic } | { plans: HostedRef })> = {
   'voice-turn-on': { action: 'Turn on Natural Voice in Settings → Notifications', topic: 'notifications' },
-  'voice-network': { action: `${CHOOSE_LEVEL} to turn on Natural Voice`, topic: 'network' },
+  'voice-network': { action: `${TURN_ON_NETWORKING} to turn on Natural Voice`, topic: 'network' },
   'voice-plans': { lead: NO_PLAN_COPY, plans: HOSTED_REFS.upsellVoice },
   'push-hosted-relay': { action: 'Get push on your phone with the Hosted Relay in Settings → Network', topic: 'network' },
-  'push-network': { action: `${CHOOSE_LEVEL} to get push on your phone`, topic: 'network' },
+  'push-network': { action: `${TURN_ON_NETWORKING} to get push on your phone`, topic: 'network' },
   'push-plans': { plans: HOSTED_REFS.upsellPush },
   'push-set-up-phone': { action: 'Set up a phone in Settings → Network', topic: 'network' },
 };

@@ -121,9 +121,9 @@ function describeRefusal(status: BurrowConsoleStatus, remoteControlBelow: boolea
 const TOPICS = [
   { id: 'general', label: 'General', icon: GearIcon, groups: ['theme', 'font', 'shell', 'commandMode'] },
   { id: 'notifications', label: 'Notifications', icon: BellIcon, groups: ['speech', 'push', 'inactivity'] },
-  { id: 'network', label: 'Network', icon: GlobeIcon, groups: ['network', 'phones', 'updates'] },
+  { id: 'network', label: 'Network', icon: GlobeIcon, groups: ['network', 'phones'] },
   { id: 'labs', label: 'Labs', icon: FlaskIcon, groups: ['delayedKill'] },
-  { id: 'about', label: 'About', icon: InfoIcon, groups: ['about'] },
+  { id: 'about', label: 'About', icon: InfoIcon, groups: ['about', 'updates'] },
 ] as const;
 export type TopicId = typeof TOPICS[number]['id'];
 type GroupId = typeof TOPICS[number]['groups'][number];
@@ -492,9 +492,6 @@ export function SettingsDialog({ onClose: onClosed, initialTopic, anchorRef }: {
               <div data-setting="phones" hidden={!matches('phones')}>
                 <NetworkPhones />
               </div>
-              <div data-setting="updates" hidden={!matches('updates')}>
-                <NetworkUpdates />
-              </div>
             </TopicSection>
             {labsAvailable() && (
               <TopicSection id="labs" hidden={!visible('labs')}>
@@ -511,6 +508,9 @@ export function SettingsDialog({ onClose: onClosed, initialTopic, anchorRef }: {
               <section data-setting="about" hidden={!matches('about')}>
                 <AboutSettings />
               </section>
+              <div data-setting="updates" hidden={!matches('updates')}>
+                <NetworkUpdates onShowNetwork={showNetwork} />
+              </div>
             </TopicSection>
           </div>
           <ScrollFades above={above} below={below} />
@@ -565,8 +565,8 @@ export function AlarmSettingsSection({ sink, preview, onShowNetwork }: {
           'Uses your browser or system voice.'
         ) : networkOff ? (
           <>
-            Natural Voice is off while <NetworkTopicLink onShow={onShowNetwork} /> is set to Nowhere,
-            so alerts use your browser or system voice.
+            Natural Voice is off while networking is, so alerts use your browser or system voice. Turn it
+            on in <NetworkTopicLink onShow={onShowNetwork} />.
           </>
         ) : (
           'Uses Natural Voice when turned on below, otherwise your browser or system voice.'
@@ -591,7 +591,7 @@ export function AlarmSettingsSection({ sink, preview, onShowNetwork }: {
       action={preview ? null : <PushTestButton />}
     >
       {networkOff ? (
-        <>Push is off while <NetworkTopicLink onShow={onShowNetwork} /> is set to Nowhere.</>
+        <>Push is off while networking is. Turn it on in <NetworkTopicLink onShow={onShowNetwork} />.</>
       ) : (
         <PushTargets remoteControlBelow={hasBurrowService && !isPreview} preview={isPreview} />
       )}

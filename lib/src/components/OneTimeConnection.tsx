@@ -38,7 +38,7 @@ const UNAVAILABLE_COPY: Record<OneTimeUnavailableReason, string> = {
     `Not available in a self-host build: one-time links are made at ${hostOf(DEFAULT_RELAY_ORIGIN)}, ` +
     'which this build reaches only through a link you click.',
   'network-off':
-    'Off while Settings → Network is set to Nowhere: this computer opens no connections on its own.',
+    'Off while networking is off in Settings → Network: this computer opens no connections on its own.',
 };
 
 /**

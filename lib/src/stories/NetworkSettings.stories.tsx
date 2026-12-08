@@ -83,12 +83,17 @@ type Story = StoryObj<typeof NetworkStory>;
 
 type Body = ReturnType<typeof within>;
 
-/** The panel opens on "Checking…" until the stub answers; wait for the picker. */
+/** The panel opens on "Checking…" until the stub answers; wait for the networking switch. */
 async function settled(canvasElement: HTMLElement): Promise<Body> {
   const canvas = within(canvasElement);
-  await canvas.findByRole('radiogroup', { name: 'End-to-end encrypted terminal data may travel' });
+  await canvas.findByRole('switch', { name: /^Enable networking/ });
   return canvas;
 }
+
+/** The switch whose label starts `label`, on or off. */
+const toggle = (canvas: Body, label: string) => canvas.getByRole('switch', { name: new RegExp(`^${label} (on|off)$`) });
+const NETWORKING = 'Enable networking';
+const RESTRICT = 'Phones connect only from allowed networks';
 
 /** Opens the connection list from its Details; the modal renders outside the canvas. */
 async function details(canvas: Body): Promise<Body> {
@@ -101,10 +106,10 @@ export const Nothing: Story = {
   parameters: { primedBurrow: hosted(nothingPolicy()), primedUpdates: { checkedAt: null } },
   play: async ({ canvasElement }) => {
     const canvas = await settled(canvasElement);
-    await expect(canvas.getByRole('radio', { name: /^Nowhere/ })).toHaveAttribute('aria-checked', 'true');
-    await canvas.findByText(/Checked only when you ask\. Never checked on this computer\./);
-    await expect(canvas.getByRole('radio', { name: /^Anywhere/ })).toHaveAttribute('aria-checked', 'false');
-    await canvas.findByText(/^Connects to nothing on its own\./);
+    await expect(toggle(canvas, NETWORKING)).toHaveAttribute('aria-checked', 'false');
+    await expect(canvas.queryByRole('switch', { name: /^Phones connect only/ })).toBeNull();
+    await canvas.findByText(/Never checked on this computer\./);
+    await canvas.findByText(/^Connects to nothing on its own,/);
     await (await details(canvas)).findByText(/^Nothing\. Terminals, browser panes, and agents/);
   },
 };
@@ -121,17 +126,18 @@ export const NothingCheckDue: Story = {
 };
 
 /**
- * Under Nowhere the Phones hint points at the level picker; Local networks
- * chosen allows no network until one is switched on, and says so.
+ * With networking off the Phones hint points at its switch; restricting phones
+ * to the allowed networks allows none until one is switched on, and says so.
  */
-export const NothingChooseLevel: Story = {
+export const NothingTurnOn: Story = {
   parameters: { primedBurrow: hosted(nothingPolicy()) },
   play: async ({ canvasElement }) => {
     const canvas = await settled(canvasElement);
-    await canvas.findByText('Choose a level other than Nowhere above to connect a phone.');
-    await userEvent.click(canvas.getByRole('radio', { name: /^Local networks/ }));
-    await waitFor(() =>
-      expect(canvas.getByRole('radio', { name: /^Local networks/ })).toHaveAttribute('aria-checked', 'true'));
+    await canvas.findByText('Turn on networking above to connect a phone.');
+    await userEvent.click(toggle(canvas, NETWORKING));
+    await waitFor(() => expect(toggle(canvas, NETWORKING)).toHaveAttribute('aria-checked', 'true'));
+    await userEvent.click(toggle(canvas, RESTRICT));
+    await waitFor(() => expect(toggle(canvas, RESTRICT)).toHaveAttribute('aria-checked', 'true'));
     await canvas.findByText('No network is allowed, so no phone can connect.');
     await expect(canvas.getByRole('switch', { name: 'Allow Local network en0 off' })).toBeVisible();
     await expect(canvas.getByRole('switch', { name: 'Allow Tailscale utun4 off' })).toBeVisible();
@@ -259,7 +265,7 @@ export const LocalNetworksNoneAllowed: Story = {
   play: async ({ canvasElement }) => {
     const canvas = await settled(canvasElement);
     await canvas.findByText('No network is allowed, so no phone can connect.');
-    await canvas.findByText(/^Connects to nothing on its own\./);
+    await canvas.findByText(/^Connects to nothing on its own,/);
   },
 };
 
@@ -271,27 +277,29 @@ export const Anywhere: Story = {
   parameters: { primedBurrow: hosted(ANYWHERE_ON) },
   play: async ({ canvasElement }) => {
     const canvas = await settled(canvasElement);
-    await expect(canvas.getByRole('radio', { name: /^Anywhere/ })).toHaveAttribute('aria-checked', 'true');
+    await expect(toggle(canvas, RESTRICT)).toHaveAttribute('aria-checked', 'false');
     await canvas.findByText(CLOUDFLARE_STUN_HOST);
     await canvas.findByText('Your phone, on any network');
     await canvas.findByText(/Your phone can be on any network\./);
     await canvas.findByText('Allowed networks');
-    await canvas.findByText(/^Browser panes preview pages on these networks\./);
+    await canvas.findByText(/^Iframe panes preview pages on these networks\./);
     await expect(canvas.queryByText('No network is allowed, so no phone can connect.')).toBeNull();
   },
 };
 
 /**
- * Nowhere, with a network a browser pane allowed: the list stays, for panes,
- * and opens no connection.
+ * Networking off, with a network an iframe pane allowed: the list is kept for
+ * when networking is on, and hidden meanwhile, since no preview reads it.
  */
-export const NowhereWithPaneNetwork: Story = {
+export const NothingKeepsPaneNetwork: Story = {
   parameters: { primedBurrow: hosted({ ...nothingPolicy(), allowed: TAILSCALE.prefixes }) },
   play: async ({ canvasElement }) => {
     const canvas = await settled(canvasElement);
-    await canvas.findByText(/^Connects to nothing on its own\./);
-    await canvas.findByText(/Pages on a network you allow can reach services on this computer/);
-    await expect(canvas.getByRole('switch', { name: /^Allow Tailscale/ })).toHaveAttribute('aria-checked', 'true');
+    await canvas.findByText(/^Connects to nothing on its own,/);
+    await expect(canvas.queryByText('Allowed networks')).toBeNull();
+    await userEvent.click(toggle(canvas, NETWORKING));
+    await waitFor(() =>
+      expect(canvas.getByRole('switch', { name: /^Allow Tailscale/ })).toHaveAttribute('aria-checked', 'true'));
   },
 };
 
@@ -328,22 +336,24 @@ export const AnywhereEnrolled: Story = {
   },
 };
 
-/** Walks the choices and checks that the connection list follows. */
+/** Walks the switches and checks that the connection list follows. */
 export const SwitchingLevels: Story = {
   parameters: { primedBurrow: hosted(nothingPolicy()) },
   play: async ({ canvasElement }) => {
     const canvas = await settled(canvasElement);
-    await userEvent.click(canvas.getByRole('radio', { name: /^Local networks/ }));
+    await userEvent.click(toggle(canvas, NETWORKING));
+    await canvas.findByText(CLOUDFLARE_STUN_HOST);
+    await userEvent.click(toggle(canvas, RESTRICT));
     await canvas.findByText('No network is allowed, so no phone can connect.');
     await userEvent.click(canvas.getByRole('switch', { name: 'Allow Local network en0 off' }));
     await canvas.findByText('Your phone, on an allowed network');
-    await userEvent.click(canvas.getByRole('radio', { name: /^Anywhere/ }));
+    await userEvent.click(toggle(canvas, RESTRICT));
     await canvas.findByText(CLOUDFLARE_STUN_HOST);
-    await canvas.findByText(/^Browser panes preview pages on these networks\./);
-    await userEvent.click(canvas.getByRole('radio', { name: /^Nowhere/ }));
-    await canvas.findByText(/^Connects to nothing on its own\./);
-    await canvas.findByText('Allowed networks');
-    await canvas.findByText('Choose a level other than Nowhere above to connect a phone.');
+    await canvas.findByText(/^Iframe panes preview pages on these networks\./);
+    await userEvent.click(toggle(canvas, NETWORKING));
+    await canvas.findByText(/^Connects to nothing on its own,/);
+    await waitFor(() => expect(canvas.queryByText('Allowed networks')).toBeNull());
+    await canvas.findByText('Turn on networking above to connect a phone.');
   },
 };
 
@@ -359,24 +369,25 @@ export const ManagedVoice: Story = {
   },
 };
 
-/** A self-host build: its own Relay or nothing, push through it, and no updater. */
+/** A self-host build: its own Relay or nothing, so no phone restriction; push through it, and no updater. */
 export const SelfHost: Story = {
   parameters: { primedBurrow: selfHost(RELAY_ON, enrolledStatus({ pairedClients: 1 })) },
   play: async ({ canvasElement }) => {
     const canvas = await settled(canvasElement);
-    await expect(canvas.getByRole('radio', { name: /^Anywhere, through / })).toHaveAttribute('aria-checked', 'true');
+    await expect(toggle(canvas, NETWORKING)).toHaveAttribute('aria-checked', 'true');
+    await expect(canvas.queryByRole('switch', { name: /^Phones connect only/ })).toBeNull();
     await canvas.findByText('ned-mac.tail9c2f1.ts.net → your phone’s push service');
-    await canvas.findByText('This build never updates itself. Rebuild it from source to update.');
+    await expect(canvas.queryByText(/Check now/)).toBeNull();
     await canvas.findByText('Paired phones');
   },
 };
 
-/** A self-host build at Nothing, before enrolling: Anywhere, through its Relay, is a level to choose. */
+/** A self-host build with networking off, before enrolling: turning it on runs through its Relay. */
 export const SelfHostNothing: Story = {
   parameters: { primedBurrow: selfHost(nothingPolicy()) },
   play: async ({ canvasElement }) => {
     const canvas = await settled(canvasElement);
-    await canvas.findByRole('radio', { name: /^Anywhere, through / });
+    await expect(toggle(canvas, NETWORKING)).toHaveAttribute('aria-checked', 'false');
   },
 };
 
@@ -385,7 +396,7 @@ export const SelfHostNothingEnrolled: Story = {
   parameters: { primedBurrow: selfHost(nothingPolicy(), enrolledStatus({ connection: 'stopped', serving: false })) },
   play: async ({ canvasElement }) => {
     const canvas = await settled(canvasElement);
-    await canvas.findByText(/which nothing reaches while Network is set to Nowhere/);
+    await canvas.findByText(/which nothing reaches while networking is off/);
     await userEvent.click(canvas.getByRole('button', { name: 'Disconnect' }));
     await canvas.findByText('Paired phones will need to pair again.');
   },

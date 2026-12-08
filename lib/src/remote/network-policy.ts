@@ -100,6 +100,25 @@ export function levelsFor(mode: RelayMode): NetworkLevel[] {
 }
 
 /**
+ * The level turning networking on chooses from the build's `levels`: Anywhere
+ * in a Hosted build, phones on any network until the user restricts them, and
+ * a self-host build's one level. Settings shows the levels as one networking
+ * switch and, where Local networks is offered, a phone restriction.
+ */
+export function networkingOnLevel(levels: readonly NetworkLevel[]): NetworkLevel {
+  return levels.includes('anywhere') ? 'anywhere' : 'relay';
+}
+
+/**
+ * The allowed networks as iframe previews and pushed pages read them: none
+ * while networking is off, the list itself kept for when it is turned on
+ * (`docs/specs/remote-network.md` -> "Policy").
+ */
+export function activeAllowedNetworks(policy: NetworkPolicy): readonly string[] {
+  return policy.level === 'nothing' ? [] : policy.allowed;
+}
+
+/**
  * Whether `level` runs the persistent Burrow — the relay socket and everything
  * that needs it: every level but `nothing`. **`nothing` holds an enrollment
  * without running it** (`docs/specs/remote-network.md` → "Policy"); each other

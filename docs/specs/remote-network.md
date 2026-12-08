@@ -10,17 +10,17 @@
 
 | Level | Offered in | What Dormouse initiates on its own |
 |---|---|---|
-| `nothing` (Nowhere) | every build | nothing |
-| `local` (Local networks only) | Hosted builds | one-time links, the relay socket once enrolled and push through it, managed voice |
-| `anywhere` (Anywhere) | Hosted builds | one-time links to any network, Cloudflare STUN as a phone connects, the relay socket once enrolled and push through it, managed voice |
-| `relay` (Anywhere, through the Relay's host) | self-host builds | the relay socket, and push through it |
+| `nothing` (networking off) | every build | nothing |
+| `local` (networking on, phones only from allowed networks) | Hosted builds | one-time links, the relay socket once enrolled and push through it, managed voice |
+| `anywhere` (networking on) | Hosted builds | one-time links to any network, Cloudflare STUN as a phone connects, the relay socket once enrolled and push through it, managed voice |
+| `relay` (networking on, through the Relay) | self-host builds | the relay socket, and push through it |
 
 - **A new install starts at Nothing.** **Must save the default at the service's first read, so it never flips**: `relay` where an enrollment for the baked origin exists — an upgraded self-host install — else `nothing` (rationale). A VS Code window with no service reads the default unsaved.
 - **A stored level the build does not offer, or a stored record that is not a policy — an unparseable file included — reads as `nothing`**; the first stays on disk, as an enrollment for another origin does.
 - **Until the policy is read, the service reads it as `nothing`**; a read that fails leaves the Burrow down, and `setNetworkPolicy` saves over it.
 - **Every level but `nothing` runs the persistent Burrow** on an enrollment for the baked origin (`runsBurrow`); under `nothing` it is held and reported — `enrolled`, `connection: 'stopped'`. Each of its sessions hears the goodbye when a policy change stops or restarts it (below).
 - **`setNetworkPolicy` takes a policy only exactly**: its three keys, a level the build offers, at most 32 CIDRs, and a boolean `autoUpdate`. **Must save each CIDR in its canonical form** (`canonicalCidr`), refusing one that does not parse or repeats once canonical, and answer what it saved. **Must save before acting**: a save that fails changes nothing.
-- **`allowed` is the one list of networks the user trusts, read under every level**: under `local` it holds a phone's direct path ("Local networks"), under any level it bounds which pages off this machine the iframe renderer frames (`docs/specs/dor-browser.md` -> "Iframe External Origins"), and it names the addresses a pushed page served here goes to (`docs/specs/dor-browser.md` -> "Push to phone"); a pane webview ignores it (`docs/specs/webview-pane.md` -> "Page boundary").
+- **`allowed` is the one list of networks the user trusts, read under every level but `nothing`, which keeps it unread** (`activeAllowedNetworks`; rationale): under `local` it holds a phone's direct path ("Local networks"), and it bounds which pages off this machine the iframe renderer frames (`docs/specs/dor-browser.md` -> "Iframe External Origins"), and it names the addresses a pushed page served here goes to (`docs/specs/dor-browser.md` -> "Push to phone"); a pane webview ignores it (`docs/specs/webview-pane.md` -> "Page boundary").
 - **Must end the live one-time link or session with `user-ended`, and rest an ended one, on a change to the level, or a network removed from `allowed` under `local`, and start, stop, or restart the relay socket to match** (`narrowsPaths`); a narrowed policy never leaves an old path exempt. **A network added, the allowed networks under any other level, and `autoUpdate` end nothing**; a live runtime's hold reads an addition (rationale).
 - **Every change is a `network-policy` event** carrying what `networkPolicy` answers: the policy, the build's levels, the path refusal held ("Local networks"), and this machine's interfaces with their canonical prefixes, loopback and link-local left out, each `lan`, `vpn`, or `virtual`. **A Tailscale interface — named `tailscale*`, or carrying an `fd7a:115c:a1e0::/48` address — offers a host route as its tailnet range**, `100.64.0.0/10` or `fd7a:115c:a1e0::/48`; any other host route is offered as reported (rationale).
 
@@ -92,16 +92,16 @@ The lifecycle is `docs/specs/auto-update.md` → "How it works". Source of truth
 
 ## Settings → Network
 
-The Settings dialog's Network topic (`docs/specs/alert.md` -> "Settings dialog") holds the level, its connection list, and the allowed networks; Phones; and Updates.
+The Settings dialog's Network topic (`docs/specs/alert.md` -> "Settings dialog") holds the networking switch, its connection list, the phone restriction, the allowed networks, and Phones.
 
 - **Renders nothing without a Burrow service**, which holds the policy.
 - **Never keep a draft**: every change sends a whole policy through `setNetworkPolicy`, and the panel renders the store's mirror of the answer; a refusal shows where the change was made. **Must make each change from the service's latest answer, one at a time** (`changeNetworkPolicy`).
-- **Offer the service's `levels`. Never write a level the arrows only pass** ([Menus](layout.md#menus)). **Each choice's sentence must be true of its level**: over which networks a phone reaches the terminals, and what still leaves from any network.
-- **Every choice of level must keep `allowed`**: Local networks allows no network until its switch is turned on (rationale).
+- **The switches choose among the service's `levels`**: networking off is `nothing`; turning it on chooses `anywhere`, or `relay` in a build without it (`networkingOnLevel`). **The phone restriction shows only with networking on and `local` offered**, switching between `local` and `anywhere`. **Turning networking off and on again while the panel is open must restore the level it left** (rationale).
+- **Every change of level must keep `allowed`**: Local networks allows no network until its switch is turned on (rationale).
 - **The connection list states only what is built** (rationale): `connectionsFor` lists every connection the level, this build, and the Burrow's standing open on their own, and nothing else; under `nothing`, none. **An empty list must say that terminals, browser panes, and agents still reach what they open, those Dormouse restores at launch included.**
-- **Allowed networks**, under every level: one switch per interface. **Must list every allowed range no switch reading On covers**, with Remove; **switching one off removes all its ranges**, one another interface shares included. **Its sentence must say what the list bounds at the level** — phones under `local` alone, iframe previews always — **and that a page on an allowed network can reach this computer's services** (`ALLOWED_NETWORK_REACH`). Under `local`, a held path refusal shows here, with Dismiss.
-- **Phones**: under any level but `nothing`, the Remote control choices (`docs/specs/relay.md` -> "Remote control, in the Settings dialog"); under `nothing`, a pointer to the level picker, and Disconnect for a held enrollment, which is local.
-- **Updates**: a self-host build says it never updates itself, and a host with `hostOwnsUpdates` (VS Code) names the Marketplace. Any other build offers the automatic-check switch, absent under `nothing`, and **only with the platform's `updates` port** (`docs/specs/auto-update.md` -> "Threading") the last successful check and Check now.
+- **Allowed networks**, only with networking on: one switch per interface. **Must list every allowed range no switch reading On covers**, with Remove; **switching one off removes all its ranges**, one another interface shares included. **Its sentence must say what the list bounds at the level** — phones under `local` alone, iframe previews always — **and that a page on an allowed network can reach this computer's services** (`ALLOWED_NETWORK_REACH`). Under `local`, a held path refusal shows here, with Dismiss.
+- **Phones**: with networking on, the Remote control choices (`docs/specs/relay.md` -> "Remote control, in the Settings dialog"); off, a pointer to the networking switch, and Disconnect for a held enrollment, which is local.
+- **Updates**, in About: a host with `hostOwnsUpdates` (VS Code) names the Marketplace, and a self-host build shows none. Any other build offers the automatic-check switch, absent with networking off, and **only with the platform's `updates` port** (`docs/specs/auto-update.md` -> "Threading") the last successful check and Check now.
 
 Source of truth: `NetworkSettings` and `connectionsFor` in `lib/src/components/NetworkSettings.tsx`; `lib/src/remote/burrow/network-policy-store.ts`.
 

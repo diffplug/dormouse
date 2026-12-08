@@ -830,7 +830,7 @@ describe('burrow service glue', () => {
     // which is the proof it reached a service at all.
     expect(results(bound.posted)[0]).toMatchObject({
       burrowRequestId: 'rh-1',
-      error: expect.stringContaining('set to Nowhere'),
+      error: expect.stringContaining('Networking is off'),
     });
   });
 
@@ -1202,10 +1202,13 @@ describe('burrow service glue', () => {
     mod.initBurrow(context);
     await tick();
     expect(await mod.burrowAllowedNetworks()).toEqual([]);
+    // Kept while networking is off, and read only once it is on.
     store.global.set(NETWORK_POLICY_KEY, { level: 'nothing', allowed: ['100.64.0.0/10'], autoUpdate: false });
+    expect(await mod.burrowAllowedNetworks()).toEqual([]);
+    store.global.set(NETWORK_POLICY_KEY, { level: 'local', allowed: ['100.64.0.0/10'], autoUpdate: false });
     expect(await mod.burrowAllowedNetworks()).toEqual(['100.64.0.0/10']);
     // A damaged record reads as Nothing, which allows none.
-    store.global.set(NETWORK_POLICY_KEY, { level: 'nothing', allowed: 'all', autoUpdate: false });
+    store.global.set(NETWORK_POLICY_KEY, { level: 'local', allowed: 'all', autoUpdate: false });
     expect(await mod.burrowAllowedNetworks()).toEqual([]);
   });
 
