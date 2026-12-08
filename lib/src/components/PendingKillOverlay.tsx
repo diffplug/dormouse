@@ -5,7 +5,6 @@ import {
   restorePendingKill, subscribeToPendingKills, type PendingKill,
 } from '../lib/pending-kills';
 import { modalIconButton, PENDING_KILL_Z_INDEX, POPUP_SURFACE_CLASS } from './design';
-import { useWindowShown } from './wall/use-surface-visibility';
 
 /** Entries shown before the rest collapse to a `+N` row. */
 const SHOWN = 3;
@@ -14,16 +13,16 @@ const SHOWN = 3;
  * The Window's pending kills, newest on top, in its bottom-right corner above
  * the Baseboard.
  * A click restores. While the pointer is anywhere over the stack, its gaps
- * included, or the window is hidden, every countdown pending as that began holds.
+ * included, every countdown pending as that began holds. A hidden window holds
+ * nothing: a pending process must not linger while the user is elsewhere.
  */
 export function PendingKillOverlay() {
   const kills = useSyncExternalStore(subscribeToPendingKills, getPendingKills);
-  const shown = useWindowShown();
   // While the pointer is over the stack its top edge stays put: older entries
   // finalize from the bottom, and a bottom-anchored stack would otherwise slide
   // the held entry out from under the pointer.
   const [frozenHeight, setFrozenHeight] = useState<number | null>(null);
-  const held = frozenHeight !== null || !shown;
+  const held = frozenHeight !== null;
   useEffect(() => {
     if (!held) return;
     const keys = getPendingKills().map(kill => pendingKillKey(kill.kind, kill.id));

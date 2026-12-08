@@ -157,13 +157,14 @@ describe('SettingsDialog navigation and search', () => {
     expect(byText('General').getAttribute('aria-current')).toBe('location');
   });
 
-  it('scrolls on mouse hover and click without hiding sections or reacting to touch hover', async () => {
+  it('scrolls on a click, never on a hover, without hiding sections', async () => {
     await render();
     scrollTo.mockClear();
-    await pointerOver(byText('Notifications'), 'touch');
+    await pointerOver(byText('Notifications'), 'mouse');
     await advanceScroll();
     expect(scrollTo).not.toHaveBeenCalled();
-    await pointerOver(byText('Notifications'), 'mouse');
+    expect(byText('General').getAttribute('aria-current')).toBe('location');
+    await act(async () => byText('Notifications').click());
     await advanceScroll();
     expect(scrollTo).toHaveBeenLastCalledWith({ top: 500, behavior: 'instant' });
     expect(byText('Notifications').getAttribute('aria-current')).toBe('location');

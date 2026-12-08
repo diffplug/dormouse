@@ -44,19 +44,13 @@ function contentsButton(body: Body, name: string) {
 }
 
 function selectTopic(name: string) {
-  return async ({ canvasElement }: { canvasElement: HTMLElement }) => {
-    const body = dialog(canvasElement);
-    await userEvent.click(contentsButton(body, name));
-    await waitForTopicScroll(body.getByRole('region', { name }));
-  };
+  return async ({ canvasElement }: { canvasElement: HTMLElement }) => clickTopic(dialog(canvasElement), name);
 }
 
-/** Hovers a contents entry and waits out the smooth scroll it starts. */
-async function hoverTopic(body: Body, name: string) {
-  const button = contentsButton(body, name);
-  await userEvent.hover(button);
+/** Clicks a contents entry and waits out the smooth scroll it starts. */
+async function clickTopic(body: Body, name: string) {
+  await userEvent.click(contentsButton(body, name));
   await waitForTopicScroll(body.getByRole('region', { name }));
-  return button;
 }
 
 async function waitForTopicScroll(section: HTMLElement) {
@@ -546,21 +540,11 @@ export const ScrollFades: Story = {
   },
 };
 
-export const HoverContents: Story = {
-  ...WithRules,
-  play: async ({ canvasElement }) => {
-    const body = dialog(canvasElement);
-    const topic = await hoverTopic(body, 'Notifications');
-    await expect(topic).toHaveAttribute('aria-current', 'location');
-    await expect(body.getAllByRole('region')).toHaveLength(3);
-  },
-};
-
 export const ScrollFollowsContents: Story = {
   ...WithRules,
   play: async ({ canvasElement }) => {
     const body = dialog(canvasElement);
-    await userEvent.unhover(await hoverTopic(body, 'General'));
+    await clickTopic(body, 'General');
     const section = body.getByRole('region', { name: 'Notifications' });
     const content = section.parentElement!;
     // Manual input cancels any remaining topic-animation frame. A bare

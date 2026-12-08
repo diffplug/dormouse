@@ -78,12 +78,9 @@ describe('PendingKillOverlay', () => {
     expect(getPendingKills().every(kill => kill.resumedAt !== null)).toBe(true);
   });
 
-  it('holds every countdown while the window is hidden', () => {
+  it('keeps counting down while the window is hidden', () => {
     pend('a');
     const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
-    act(() => document.dispatchEvent(new Event('visibilitychange')));
-    expect(getPendingKills()[0].resumedAt).toBeNull();
-    visibility.mockReturnValue('visible');
     act(() => document.dispatchEvent(new Event('visibilitychange')));
     expect(getPendingKills()[0].resumedAt).not.toBeNull();
     visibility.mockRestore();

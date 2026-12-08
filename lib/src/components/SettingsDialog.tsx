@@ -365,7 +365,6 @@ export function SettingsDialog({ onClose, initialTopic }: { onClose: () => void;
         <nav
           aria-label="Settings topics"
           className="w-12 shrink-0 overflow-y-auto border-r border-border bg-app-bg px-1 py-3 sm:w-48 sm:px-3"
-          onPointerLeave={() => setHoveredTopic(null)}
         >
           {visibleTopics.map(({ id, label, icon: Icon }, position) => (
             <button
@@ -374,12 +373,9 @@ export function SettingsDialog({ onClose, initialTopic }: { onClose: () => void;
               title={label}
               aria-current={highlighted === id ? 'location' : undefined}
               aria-controls={`settings-topic-${id}`}
+              // Only a click chooses: hover would scroll away from the topic
+              // picked as the pointer crosses the others on its way out.
               onClick={() => chooseTopic(id)}
-              onPointerEnter={(event) => {
-                if (event.pointerType !== 'mouse') return;
-                setHoveredTopic(id);
-                chooseTopic(id);
-              }}
               onKeyDown={(event) => {
                 const count = visibleTopics.length;
                 const next = event.key === 'ArrowDown' ? (position + 1) % count
