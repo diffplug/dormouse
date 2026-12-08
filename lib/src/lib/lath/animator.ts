@@ -118,12 +118,14 @@ export interface LathAnimator {
    *  dying) are dropped immediately.
    *  `opts.snap` starts every leaf already at its target (no tween) — used when the
    *  user placed the geometry by hand (sash-drag commit) or on a container resize.
-   *  `opts.layers` supplies presentation stacking independently of geometry. */
+   *  `opts.layers` supplies presentation stacking independently of geometry.
+   *  `opts.answer` moves leaves already on screen on the ease-out, not the in-out:
+   *  a zoom, which answers a key or click directly, must start at once. */
   retarget(
     targets: ReadonlyMap<string, Rect>,
     now: number,
     enters?: ReadonlyMap<string, EnterFrom>,
-    opts?: { snap?: boolean; layers?: ReadonlyMap<string, number> },
+    opts?: { snap?: boolean; layers?: ReadonlyMap<string, number>; answer?: boolean },
   ): void;
   /** Exit phase 1: freeze the leaf's rect (or, with `shrinkTowardBottomRight`, tween
    *  it toward its own bottom-right corner at zero size — the last-pane kill) and fade
@@ -229,7 +231,7 @@ export function createAnimator(opts: { durationMs: number | (() => number) }): L
           from = to;
         } else if (anims.has(id)) {
           from = current.get(id) ?? to;
-          easing = LATH_MOVE_EASING;
+          if (!retargetOpts?.answer) easing = LATH_MOVE_EASING;
         } else {
           const enter = enters?.get(id);
           if (!enter) from = to;

@@ -137,6 +137,14 @@ describe('animator retarget + framesAt', () => {
     expect(a.settledAt(T0 + DUR)).toBe(true);
   });
 
+  it('moves a leaf already on screen on the ease-out when the move answers the user (a zoom)', () => {
+    const a = make();
+    a.retarget(new Map([['x', A]]), T0);
+    a.retarget(new Map([['x', B]]), T0, undefined, { answer: true });
+    const early = a.framesAt(T0 + DUR / 4).get('x')!;
+    expect(early.rect.x).toBeCloseTo(A.x + (B.x - A.x) * LATH_EASING(0.25), 5);
+  });
+
   it('retargets mid-flight FROM the current interpolated frame', () => {
     const a = make();
     a.retarget(new Map([['x', A]]), T0);

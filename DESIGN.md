@@ -261,7 +261,8 @@ A tiny inline label that appears in pane headers and inside doors when a termina
 #### Pane Spawn / Kill Choreography
 The most distinctive motion in the system. The Lath animator writes each pane's real geometry every frame for `LATH_MOTION_MS` (`lib/src/lib/lath/animator.ts`), so `getBoundingClientRect` stays accurate during the animation (the selection overlay measures real bounds).
 - **Spawn:** the new pane grows and fades in from the edge it was split from, on the house ease-out `cubic-bezier(0.22, 1, 0.36, 1)`.
-- **Move:** panes already on screen (siblings making room, zoom, swap) move on the in-out `cubic-bezier(0.77, 0, 0.175, 1)`.
+- **Move:** panes already on screen (siblings making room, swap) move on the in-out `cubic-bezier(0.77, 0, 0.175, 1)`.
+- **Zoom:** zoom and unzoom answer a key or click, so they ease out like an entrance and start at once.
 - **Kill:** the dying pane fades in place on the ease-out (the last pane also shrinks to its bottom-right), then the survivors move into the space.
 - **Reduced-motion:** the same code path at zero duration.
 

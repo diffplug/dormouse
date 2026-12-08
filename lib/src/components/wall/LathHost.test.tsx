@@ -743,7 +743,8 @@ describe('LathHost — imperative animation frames', () => {
 
     clock += DUR / 2;
     flushRaf();
-    const eased = LATH_MOVE_EASING(0.5);
+    // A zoom answers its key or click, so it eases out rather than in-out.
+    const eased = LATH_EASING(0.5);
     expect(parseFloat(a.style.left)).toBeCloseTo(tiled.x + (zoomed.x - tiled.x) * eased, 1);
     expect(widthOf('a')).toBeCloseTo(tiled.width + (zoomed.width - tiled.width) * eased, 1);
     expect(a.style.zIndex).toBe('40');

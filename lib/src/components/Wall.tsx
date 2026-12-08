@@ -929,9 +929,8 @@ export function Wall({
   }, [insertDoorAt, lath]);
 
   const enterCommandMode = useCallback(() => {
-    // Giving keyboard focus back to the Wall ends zoom even though command-mode
-    // selection remains on the pane.
-    releaseZoomExcept();
+    // Command-mode selection stays on the pane, so its zoom stays too.
+    releaseZoomExcept(selectedTypeRef.current === 'pane' ? selectedIdRef.current : null);
     modeRef.current = 'command';
     setMode('command');
     const id = selectedIdRef.current;
