@@ -173,7 +173,7 @@ Source of truth: the message schema in `vscode-ext/src/message-types.ts` (`Webvi
 | Webview → host | `pty:ack` / `pty_ack` (standalone) | `{ id, chars }` ("Output flow control"). |
 | Host → webview | `terminal:semanticEvents` | Normalized CWD / prompt-command / title events the owner's parser derived, in stream order. |
 | Host → webview | `terminal:toolEvents` | Ordered keyed Tool announcements, state, `open` requests, and run starts (`docs/specs/dor-tool.md` → OSC 367). |
-| Webview → host | `tool:control` `{ op: 'launch', id }` | The owner mints a launch id for its PTY `id` (`docs/specs/dor-tool.md` → OSC 367). |
+| Webview → host | `tool:control` (`ToolLaunchRequest`) | The owner mints a launch id for its PTY `id`, answering with the shell it started (`docs/specs/dor-tool.md` → OSC 367). |
 | Host → webview | `pty:replay` | `toolReports`: a live PTY's last run's `serve` and `state` its owner kept; `toolLaunch`: the launch id and command its owner holds (`docs/specs/dor-tool.md` → OSC 367). |
 | Host → webview | `terminal:clipboardOffer` | One decoded `OSC 52` write, offered to the copy editor (`docs/specs/mouse-and-clipboard.md` §4.6). |
 | Host → webview | `terminal:clientInput` | A remote Client wrote to this Session, which is no longer untouched (`docs/specs/layout.md` → "Kill confirmation"). |
