@@ -526,15 +526,15 @@ export function SettingsDialog({ onClose: onClosed, initialTopic, anchorRef }: {
  * `onShowNetwork` is the dialog's way to its Network topic, which the lines
  * naming the network policy's Nothing link to.
  */
-export function AlarmSettingsSection({ sink, preview = false, shownEnabled, onShowNetwork }: {
+export function AlarmSettingsSection({ sink, preview, onShowNetwork }: {
   sink: AlertSink;
-  preview?: boolean;
-  /** The switch position the preview draws in place of the stored one. */
-  shownEnabled?: boolean;
+  /** The baseboard preview: its switch draws `shownEnabled` and flips the setting as the baseboard button does. */
+  preview?: { shownEnabled: boolean; onToggle: () => void };
   onShowNetwork?: () => void;
 }) {
   // The dialog edits application defaults; only the baseboard preview shows the Workspace's effective value.
-  const { policy: settings } = useWorkspaceAlertPolicy(preview);
+  const isPreview = preview !== undefined;
+  const { policy: settings } = useWorkspaceAlertPolicy(isPreview);
   const hasBurrowService = getPlatform().burrow !== undefined;
   const managedVoiceOffered = useManagedVoiceOffered();
   // Under Nothing the service sends no push and managed voice asks nothing
@@ -544,8 +544,8 @@ export function AlarmSettingsSection({ sink, preview = false, shownEnabled, onSh
   // The brief preview uses the cached list: refreshing immediately publishes
   // loading, and the bridge reply may arrive after the preview has faded away.
   useEffect(() => {
-    if (sink === 'push' && !preview) refreshPushDevicesNow();
-  }, [sink, preview]);
+    if (sink === 'push' && !isPreview) refreshPushDevicesNow();
+  }, [sink, isPreview]);
 
   return sink === 'speech' ? (
     <>
@@ -553,7 +553,8 @@ export function AlarmSettingsSection({ sink, preview = false, shownEnabled, onSh
         className={preview ? '' : SETTINGS_SECTION}
         switchLabel="Speak out loud if not attended"
         delayLabel="Delay before speaking:"
-        enabled={shownEnabled ?? settings.speakEnabled}
+        preview={preview}
+        enabled={preview?.shownEnabled ?? settings.speakEnabled}
         delayMs={settings.speakDelayMs}
         onToggle={(speakEnabled) => updateAlertSettings({ speakEnabled })}
         onCommitDelay={(speakDelayMs) => updateAlertSettings({ speakDelayMs })}
@@ -582,7 +583,8 @@ export function AlarmSettingsSection({ sink, preview = false, shownEnabled, onSh
       className={preview ? '' : SETTINGS_SECTION}
       switchLabel="Send push notification if not attended"
       delayLabel="Delay before push:"
-      enabled={shownEnabled ?? settings.pushEnabled}
+      preview={preview}
+      enabled={preview?.shownEnabled ?? settings.pushEnabled}
       delayMs={settings.pushDelayMs}
       onToggle={(pushEnabled) => updateAlertSettings({ pushEnabled })}
       onCommitDelay={(pushDelayMs) => updateAlertSettings({ pushDelayMs })}
@@ -591,7 +593,7 @@ export function AlarmSettingsSection({ sink, preview = false, shownEnabled, onSh
       {networkOff ? (
         <>Push is off while <NetworkTopicLink onShow={onShowNetwork} /> is set to Nowhere.</>
       ) : (
-        <PushTargets remoteControlBelow={hasBurrowService && !preview} preview={preview} />
+        <PushTargets remoteControlBelow={hasBurrowService && !isPreview} preview={isPreview} />
       )}
     </AlarmSinkSection>
   );
@@ -614,6 +616,7 @@ function PushTargets({ remoteControlBelow, preview }: { remoteControlBelow: bool
  */
 function AlarmSinkSection({
   className,
+  preview,
   switchLabel,
   delayLabel,
   enabled,
@@ -624,6 +627,7 @@ function AlarmSinkSection({
   action,
 }: {
   className: string;
+  preview?: { onToggle: () => void };
   switchLabel: string;
   delayLabel: string;
   enabled: boolean;
@@ -641,8 +645,9 @@ function AlarmSinkSection({
 }) {
   return (
     <section className={className}>
-      <SwitchRow label={switchLabel} on={enabled} onChange={onToggle} />
-      <div className={UNDER_SWITCH_INDENT}>
+      {/* The preview's switch takes a click but never the keyboard, which stays with the terminal. */}
+      <SwitchRow label={switchLabel} on={enabled} onChange={preview ? preview.onToggle : onToggle} tabIndex={preview ? -1 : undefined} />
+      <div className={UNDER_SWITCH_INDENT} inert={preview !== undefined}>
         <div className={`mt-2 transition-opacity ${enabled ? '' : 'opacity-50'}`}>
           <SecondsField
             label={delayLabel}

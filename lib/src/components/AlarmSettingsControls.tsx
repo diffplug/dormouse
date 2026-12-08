@@ -6,15 +6,17 @@ export function SwitchRow({
   label,
   on,
   onChange,
+  tabIndex,
 }: {
   label: string;
   on: boolean;
   /** Absent inside a disabled fieldset, where the switch can never fire. */
   onChange?: (next: boolean) => void;
+  tabIndex?: number;
 }) {
   return (
     <div className="flex items-center gap-3">
-      <OnOffSwitch on={on} onEnable={() => onChange?.(true)} onDisable={() => onChange?.(false)} label={label} />
+      <OnOffSwitch on={on} onEnable={() => onChange?.(true)} onDisable={() => onChange?.(false)} label={label} tabIndex={tabIndex} />
       <span className="min-w-0 text-sm text-foreground">{label}</span>
     </div>
   );

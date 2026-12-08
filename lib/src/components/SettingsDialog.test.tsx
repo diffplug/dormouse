@@ -358,7 +358,7 @@ describe('SettingsDialog push line', () => {
 
   it('points the brief preview, which has no Remote control below it, at Settings → Network', async () => {
     platform.burrow = makeStubBurrowLink({ status: hosted('removed') });
-    await act(async () => root.render(<AlarmSettingsSection sink="push" preview />));
+    await act(async () => root.render(<AlarmSettingsSection sink="push" preview={{ shownEnabled: true, onToggle: () => {} }} />));
     await act(async () => {});
     expect(text()).toContain('Enroll it again under Hosted Relay in Settings → Network.');
   });

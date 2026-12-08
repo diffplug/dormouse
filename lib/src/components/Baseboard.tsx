@@ -456,10 +456,12 @@ export function Baseboard({ items, onReattach, notice, onDoorDragStart }: Basebo
 
       {settingsPreview && (
         <SettingsPreview
-          key={settingsPreview.sequence}
+          key={settingsPreview.sink}
           sink={settingsPreview.sink}
           anchor={settingsPreview.anchor}
+          sequence={settingsPreview.sequence}
           upsell={settingsPreview.upsell}
+          onToggle={() => toggleAlarm(settingsPreview.sink, settingsPreview.anchor)}
           onShowSettings={showSettingsAt}
           onClose={closeSettingsPreview}
         />

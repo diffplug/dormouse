@@ -287,6 +287,44 @@ describe('Baseboard settings controls', () => {
     expect(document.querySelector('[role="status"] [role="switch"]')?.getAttribute('aria-checked')).toBe('false');
   });
 
+  it('flips at once on a toggle while open, from its button or its own switch', () => {
+    vi.useFakeTimers();
+    act(() => root.render(<Baseboard items={[]} onReattach={() => {}} />));
+    const button = container.querySelector<HTMLButtonElement>('[data-alarm-setting="push"]')!;
+    const terminalInput = document.createElement('textarea');
+    container.appendChild(terminalInput);
+    terminalInput.focus();
+    act(() => button.click());
+    const preview = document.querySelector('[role="status"]')!;
+    const shown = () => preview.querySelector('[role="switch"]')!.getAttribute('aria-checked');
+    // Even before its first flip.
+    act(() => vi.advanceTimersByTime(100));
+    expect(shown()).toBe('false');
+
+    act(() => button.click());
+    expect(document.querySelector('[role="status"]')).toBe(preview);
+    expect(getAlertSettings().pushEnabled).toBe(false);
+    expect(shown()).toBe('false');
+
+    const popupSwitch = preview.querySelector<HTMLButtonElement>('[role="switch"]')!;
+    expect(popupSwitch.tabIndex).toBe(-1);
+    expect(popupSwitch.closest('[inert]')).toBeNull();
+    const mouseDown = new MouseEvent('mousedown', { bubbles: true, cancelable: true });
+    popupSwitch.dispatchEvent(mouseDown);
+    expect(mouseDown.defaultPrevented).toBe(true);
+    act(() => vi.advanceTimersByTime(1900));
+    act(() => popupSwitch.click());
+    expect(getAlertSettings().pushEnabled).toBe(true);
+    expect(button.getAttribute('aria-pressed')).toBe('true');
+    expect(shown()).toBe('true');
+    expect(document.activeElement).toBe(terminalInput);
+    // Each toggle restarts the countdown.
+    act(() => vi.advanceTimersByTime(1900));
+    expect(preview.classList.contains('opacity-100')).toBe(true);
+    act(() => vi.advanceTimersByTime(100));
+    expect(preview.classList.contains('opacity-0')).toBe(true);
+  });
+
   it('holds the preview while the pointer is over it or its button', () => {
     vi.useFakeTimers();
     act(() => root.render(<Baseboard items={[]} onReattach={() => {}} />));
