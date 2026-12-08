@@ -4,6 +4,7 @@ import { XIcon } from '@phosphor-icons/react';
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { ComponentProps, CSSProperties, HTMLAttributes, ReactNode, RefObject } from 'react';
+import { EscapeLayers, escapeTopLayer, type EscapeLayer } from './escape-layers';
 import { holdKeyPress, stepFocus } from './focus-step';
 import { isComposingKey, isEditableTarget } from '../lib/dom';
 import type { CopyOutcome } from '../lib/mouse-selection';
@@ -779,7 +780,10 @@ export function ModalFrame({
 }: ModalFrameProps) {
   const surfaceRef = useRef<HTMLDivElement>(null);
   const startedOnBackdrop = useRef(false);
-  useModalFocusTrap(surfaceRef, { initialFocusRef, onEscape, layer, disabled: useContext(ModalContainerContext) !== null });
+  // An open menu or inline confirm inside, which Escape closes before the dialog.
+  const [escapeLayers] = useState<EscapeLayer[]>([]);
+  const escape = useCallback(() => escapeTopLayer(escapeLayers) || onEscape?.(), [escapeLayers, onEscape]);
+  useModalFocusTrap(surfaceRef, { initialFocusRef, onEscape: onEscape && escape, layer, disabled: useContext(ModalContainerContext) !== null });
 
   return (
     <ModalOverlay
@@ -809,7 +813,7 @@ export function ModalFrame({
         className={className}
         {...props}
       >
-        {children}
+        <EscapeLayers value={escapeLayers}>{children}</EscapeLayers>
       </ModalSurface>
     </ModalOverlay>
   );
