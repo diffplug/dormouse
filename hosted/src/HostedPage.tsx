@@ -27,7 +27,7 @@ import { ConfirmDigits } from "./ConfirmDigits";
 import { HostedShell } from "./HostedShell";
 import { PlanOffer } from "./PlanOffer";
 import { ProviderIcon } from "./ProviderIcon";
-import { PLAN_NAMES, type Tier } from "../../website/src/lib/hosted-pricing.ts";
+import { PLAN_NAMES, type Tier } from "dormouse-lib/site/hosted-pricing";
 import type { BillingSummary } from "../server/billing-summary";
 import { Checkout } from "./Checkout";
 import { AccountClosed } from "./Closure";

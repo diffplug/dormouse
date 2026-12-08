@@ -3,7 +3,7 @@ import { BillingError, SUBSCRIBED, purchaseStanding, type Billing, type BillingD
 import type { Context, Hono } from "hono";
 import type { Selectable } from "kysely";
 import { readJson } from "remote-lib-common";
-import { SUPPORT_EMAIL } from "../../website/src/lib/hosted-withdrawal";
+import { SUPPORT_EMAIL } from "dormouse-lib/site/hosted-withdrawal";
 import { accountQuery, cookieLogin, isRecentLogin, smallBody, type AccountHost } from "./account-gate";
 import { DAY_MS, END_REASONS, run, withBilling, type BillingSetup } from "./billing";
 import { BillingOverdue } from "./billing-alert";

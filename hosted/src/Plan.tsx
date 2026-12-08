@@ -3,8 +3,8 @@ import { useEffect, useState, type FocusEvent, type FormEvent, type MouseEvent, 
 import { CARD_BASE_CLASS, CARD_CLASS, CARD_MUTED_TEXT_CLASS, LINK_CLASS } from "dormouse-lib/site/docs-tokens";
 import { FOUNDER_INITIALS_MAX, TERMS_VERSION, initialsOf, isFounderInitials, termsArchiveUrl } from "../server/policy-constants";
 import { truncateText } from "dormouse-lib/lib/osc-sanitize";
-import { canonicalUrl } from "../../website/src/lib/site-meta.ts";
-import { PLAN_NAMES, planInterval } from "../../website/src/lib/hosted-pricing.ts";
+import { canonicalUrl } from "dormouse-lib/site/site-paths";
+import { PLAN_NAMES, planInterval } from "dormouse-lib/site/hosted-pricing";
 import type { BillingSummary } from "../server/billing-summary";
 import { refundWindow } from "../server/disclosure";
 import { day } from "./billing";

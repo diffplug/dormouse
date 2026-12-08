@@ -1,7 +1,7 @@
 // Node-side only: StripeDev runs an HTTP server, so no Worker entry imports this.
 import { createStripeDev } from "@pgstencil/stripe/testing";
 import type { RandomSource, Time } from "pgstencil";
-import { FOUNDING_LADDER, LIST_ANNUAL, LIST_MONTHLY } from "../../website/src/lib/hosted-pricing";
+import { FOUNDING_LADDER, LIST_ANNUAL, LIST_MONTHLY } from "dormouse-lib/site/hosted-pricing";
 import type { BillingSetup } from "./billing";
 
 /** StripeDev's founding Prices, one per ladder step. */

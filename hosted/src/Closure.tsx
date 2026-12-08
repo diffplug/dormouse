@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { MUTED_TEXT_CLASS, PAGE_INTRO_CLASS, PAGE_TITLE_CLASS } from "dormouse-lib/site/docs-tokens";
 import { RECENT_LOGIN_WINDOW } from "../server/policy-constants";
-import { PLAN_NAMES } from "../../website/src/lib/hosted-pricing.ts";
+import { PLAN_NAMES } from "dormouse-lib/site/hosted-pricing";
 import type { BillingSummary } from "../server/billing-summary";
 import { day } from "./billing";
 import { HEADING_CLASS, HELP_CLASS } from "./classes";

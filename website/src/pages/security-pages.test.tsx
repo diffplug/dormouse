@@ -8,7 +8,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import security from "../data/docs.security.json";
 import { textOf, type InlineNode } from "../components/MarkdownDocument";
-import { sitePath } from "../lib/site-meta";
+import { sitePath } from "dormouse-lib/site/site-paths";
 import SecurityDocs from "./SecurityDocs";
 import SelfHostDocs from "./SelfHostDocs";
 import SupplyChain from "./SupplyChain";

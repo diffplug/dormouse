@@ -11,8 +11,8 @@ import { takeCheckout, type CheckoutIntent } from "./billing";
 import { presentedLines } from "../server/disclosure";
 import { CHECKOUT_CLOSED, ENROLLMENT_POLL_INTERVAL_S, PRICE_CHANGED, TERMS_VERSION, VOICE_DAILY_CAP, termsArchiveUrl } from "../server/policy-constants";
 import { NOT_ENTITLED_ERROR } from "../../remote-lib-common/src/remote/wire.ts";
-import { MODEL_WITHDRAWAL_FORM, WITHDRAWAL_STATEMENT } from "../../website/src/lib/hosted-withdrawal";
-import { FOUNDING_LADDER } from "../../website/src/lib/hosted-pricing";
+import { MODEL_WITHDRAWAL_FORM, WITHDRAWAL_STATEMENT } from "dormouse-lib/site/hosted-withdrawal";
+import { FOUNDING_LADDER } from "dormouse-lib/site/hosted-pricing";
 
 vi.mock("./api", async (original) => ({
   ...await original<typeof import("./api")>(),
@@ -371,6 +371,13 @@ describe("an account with no plan", () => {
     await mount(ENROLLMENT);
     // The count reads into the price; a screen reader hears the struck one as the regular price.
     expect(text()).toContain(`3 of 100 seats left atregular price $100$${FOUNDING_LADDER[1]}/year`);
+  });
+
+  it("offers founding at the live open cohort while billing is closed", async () => {
+    vi.mocked(api.getHostedVoice).mockResolvedValue({ entitled: false, on: false });
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => Response.json({ cohort: 1, seatsLeft: 9 }));
+    await mount(ENROLLMENT);
+    expect(text()).toContain(`9 of 100 seats left atregular price $100$${FOUNDING_LADDER[1]}/year`);
   });
 
   it("buys a plan from its card, carrying the no-plan ref", async () => {

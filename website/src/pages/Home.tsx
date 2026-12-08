@@ -16,7 +16,7 @@ import posterUrl from "../assets/video-climb-blink-and-stare.webp";
 import videoUrl from "../assets/video-climb-blink-and-stare.mp4";
 import copyPasteVideoUrl from "../assets/video-copy-paste.mp4";
 import visualStudioIconUrl from "../assets/visual-studio-icon.svg";
-import { PEEK_MOUSE_BASE, PEEK_MOUSE_SRC, PEEK_MOUSE_TOP_LEFT, PEEK_MOUSE_TOP_RIGHT } from "../components/peek";
+import { PEEK_MOUSE_BASE, PEEK_MOUSE_SRC, PEEK_MOUSE_TOP_LEFT, PEEK_MOUSE_TOP_RIGHT } from "dormouse-lib/site/peek";
 import elevenLabsGrantsUrl from "../assets/elevenlabs-grants.png";
 import standaloneLatest from "@standalone-latest";
 import { prefersReducedMotion } from "dormouse-lib/lib/ui-geometry";
@@ -24,7 +24,7 @@ import { SITE_CODE_CLASS, SITE_LINK_CLASS } from "../components/site-tokens";
 import { loadPocketDemo, PocketDemoPhone } from "../components/pocket-demo/PocketDemoPhone";
 import { DorToolDemo } from "../components/dor-tool-demo/DorToolDemo";
 import { loadVsCodeDemoWall, VsCodeDemoWindow } from "../components/vscode-demo/VsCodeDemoWindow";
-import { sitePath } from "../lib/site-meta";
+import { sitePath } from "dormouse-lib/site/site-paths";
 import { HOSTED_REFS, withHostedRef } from "dormouse-lib/lib/hosted-links";
 
 /** Multiplier on scroll required to drive the hero animation.

@@ -28,7 +28,7 @@ import {
 import { DOCS_HEADER_STYLE, DOCS_PAINT_PROFILE, useDocsThemedBody } from "dormouse-lib/site/docs-paint";
 import { ThemeBootScript } from "dormouse-lib/lib/themes/ThemeBootScript";
 import { DOCS_PAGES, docsRailPosition, type DocsPage, type TocEntry } from "../lib/docs-pages";
-import { sitePath } from "../lib/site-meta";
+import { sitePath } from "dormouse-lib/site/site-paths";
 
 function TocList({ entries, nested = false }: { entries: TocEntry[]; nested?: boolean }) {
   if (entries.length === 0) return null;

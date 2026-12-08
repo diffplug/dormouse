@@ -3,7 +3,7 @@ import type { AddressInfo } from "node:net";
 import { once } from "node:events";
 import { STRIPE_API_VERSION, Stripe } from "@pgstencil/stripe";
 import type { RandomSource, Time } from "pgstencil";
-import { FOUNDING_LADDER, LIST_ANNUAL, LIST_MONTHLY } from "../../../website/src/lib/hosted-pricing";
+import { FOUNDING_LADDER, LIST_ANNUAL, LIST_MONTHLY } from "dormouse-lib/site/hosted-pricing";
 import { DAY_MS } from "../billing";
 import { stripeDevBilling } from "../billing-dev";
 

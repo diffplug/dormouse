@@ -1,10 +1,7 @@
 import { useEffect } from "react";
 import { useNavigate } from "react-router";
-import {
-  DESKTOP_PLAYGROUND_PATH,
-  POCKET_PLAYGROUND_PATH,
-  getPreferredPlayground,
-} from "../lib/playground-routing";
+import { getPreferredPlayground } from "../lib/playground-routing";
+import { DESKTOP_PLAYGROUND_PATH, POCKET_PLAYGROUND_PATH } from "dormouse-lib/site/site-paths";
 
 export default function PlaygroundRedirect() {
   const navigate = useNavigate();

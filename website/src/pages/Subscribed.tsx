@@ -1,6 +1,7 @@
 import type { MetaArgs } from "react-router";
 import SiteHeader from "../components/SiteHeader";
-import { siteMeta, sitePath } from "../lib/site-meta";
+import { siteMeta } from "../lib/site-meta";
+import { sitePath } from "dormouse-lib/site/site-paths";
 
 /**
  * Where the email list's confirmation link lands: the list provider redirects
