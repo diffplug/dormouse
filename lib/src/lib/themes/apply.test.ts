@@ -17,7 +17,7 @@ import {
   setActiveThemeId,
 } from './store';
 import type { DormouseTheme } from './types';
-import { installLocalStorageStub } from '../test-local-storage';
+import { installLocalStorageStub } from '../local-storage-test-utils';
 
 const KIMBIE_DARK = 'vscode.theme-kimbie-dark.kimbie-dark';
 const kimbieDark = () => getBundledThemes().find((t) => t.id === KIMBIE_DARK);

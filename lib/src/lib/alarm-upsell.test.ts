@@ -13,7 +13,7 @@ import {
   STATUS_READ_MS,
   takeAlarmUpsell,
 } from './alarm-upsell';
-import { installLocalStorageStub } from './test-local-storage';
+import { installLocalStorageStub } from './local-storage-test-utils';
 import { makeStubManagedVoicePort } from './platform/test-ports';
 import type { PlatformAdapter } from './platform/types';
 import type { BurrowConsoleStatus } from '../host/remote/service-protocol';
