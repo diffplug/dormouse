@@ -174,6 +174,17 @@ describe('SettingsDialog navigation and search', () => {
     expect(visible('[role="region"]')).toHaveLength(3);
   });
 
+  it('keeps a chosen topic highlighted while its scroll passes the others, until the user scrolls', async () => {
+    await render();
+    await act(async () => byText('About').click());
+    await scrollContent(520);
+    expect(byText('About').getAttribute('aria-current')).toBe('location');
+    await advanceScroll();
+    await act(async () => document.getElementById('settings-content')!.dispatchEvent(new Event('wheel', { bubbles: true })));
+    await scrollContent(520);
+    expect(byText('Notifications').getAttribute('aria-current')).toBe('location');
+  });
+
   it('scrolls to a topic in one step while motion is instant', async () => {
     await render();
     cfg.layout.animate = false;

@@ -196,6 +196,10 @@ export function SettingsDialog({ onClose, initialTopic }: { onClose: () => void;
   const searchRef = useRef<HTMLInputElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const scrollFrame = useRef<number | null>(null);
+  // The topic picked by a click, key, or opening, highlighted until the user
+  // scrolls: following its scroll would walk the highlight through every topic
+  // passed, and a short final topic can never reach the reading edge.
+  const chosen = useRef<TopicId | null>(null);
   const [topic, setTopic] = useState<TopicId>('general');
   const [hoveredTopic, setHoveredTopic] = useState<TopicId | null>(null);
   const [above, setAbove] = useState(false);
@@ -230,7 +234,7 @@ export function SettingsDialog({ onClose, initialTopic }: { onClose: () => void;
     setAbove(content.scrollTop > 1);
     setBelow(content.scrollHeight - content.clientHeight - content.scrollTop > 1);
     const sections = [...content.querySelectorAll<HTMLElement>('[data-settings-topic]:not([hidden])')];
-    if (!sections.length) return;
+    if (!sections.length || chosen.current) return;
     // Follow the heading at the reading edge. The final short section cannot
     // reach that edge, so reaching the bottom selects it explicitly.
     const edge = content.getBoundingClientRect().top + TOPIC_GAP_PX + 1;
@@ -253,6 +257,7 @@ export function SettingsDialog({ onClose, initialTopic }: { onClose: () => void;
   const settling = useRef<{ id: TopicId; until: number } | null>(null);
   const takeOverScroll = useCallback(() => {
     settling.current = null;
+    chosen.current = null;
     cancelScroll();
   }, [cancelScroll]);
 
@@ -285,6 +290,7 @@ export function SettingsDialog({ onClose, initialTopic }: { onClose: () => void;
   // Choosing a topic or searching takes over from an opened-at topic's hold.
   const chooseTopic = (id: TopicId) => {
     settling.current = null;
+    chosen.current = id;
     setTopic(id);
     scrollToTopic(id);
   };
@@ -321,6 +327,7 @@ export function SettingsDialog({ onClose, initialTopic }: { onClose: () => void;
     if (!id || !visibleTopicIds.split(',').includes(id)) return;
     pendingTopic.current = undefined;
     settling.current = { id, until: performance.now() + SETTLE_MS };
+    chosen.current = id;
     setTopic(id);
     scrollToTopic(id);
   }, [visibleTopicIds, scrollToTopic]);
@@ -354,6 +361,7 @@ export function SettingsDialog({ onClose, initialTopic }: { onClose: () => void;
               setQuery(event.target.value);
               setHoveredTopic(null);
               settling.current = null;
+              chosen.current = null;
               scrollToTopic(null);
             }}
             className="min-w-0 w-full bg-transparent text-sm text-foreground outline-none"
