@@ -11,11 +11,16 @@ rem ignores. Set it here rather than relying on the ambient env to carry it:
 rem without it Electron launches its GUI, ignores the script, and exits 0 —
 rem so `dor` would silently do nothing.
 set "ELECTRON_RUN_AS_NODE=1"
-"%DORMOUSE_NODE%" "%DORMOUSE_CLI_JS%" %*
+rem A call on node's own line clears the "Terminate batch job (Y/N)?" a
+rem Ctrl+C leaves pending; `call` expands the doubled %% after node exits.
+"%DORMOUSE_NODE%" "%DORMOUSE_CLI_JS%" %* & call :status %%ERRORLEVEL%%
 rem Never move this into a ( ) block: cmd expands %ERRORLEVEL% when it parses
 rem the block, before node runs, and `dor` would exit with a stale code.
 exit /b %ERRORLEVEL%
 
 :fallback
-node "%~dp0\..\dist\dor.js" %*
+node "%~dp0\..\dist\dor.js" %* & call :status %%ERRORLEVEL%%
 exit /b %ERRORLEVEL%
+
+:status
+exit /b %1

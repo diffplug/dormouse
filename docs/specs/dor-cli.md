@@ -8,7 +8,7 @@
 
 **`dor` must work without `npm i -g`.** Both hosts stage `dor` (`scripts/stage-dor-cli.mjs`) before build and prepend its `bin` directory to every spawned PTY's `PATH`.
 
-**Both launchers must set `ELECTRON_RUN_AS_NODE=1` themselves** before `exec "$DORMOUSE_NODE" "$DORMOUSE_CLI_JS"`, or under VS Code `dor` silently does nothing and **exits 0** (rationale). **Dormouse-launched terminals must rely on injected env, never on a globally installed Node**; each launcher's `PATH`-`node` fallback is for developer/manual use. **Both launchers must return the CLI's exit status** (`dor/test/launcher.test.mjs`, including `dor.cmd` on Windows).
+**Both launchers must set `ELECTRON_RUN_AS_NODE=1` themselves** before `exec "$DORMOUSE_NODE" "$DORMOUSE_CLI_JS"`, or under VS Code `dor` silently does nothing and **exits 0** (rationale). **Dormouse-launched terminals must rely on injected env, never on a globally installed Node**; each launcher's `PATH`-`node` fallback is for developer/manual use. **Both launchers must return the CLI's exit status** (`dor/test/launcher.test.mjs`, including `dor.cmd` on Windows). **`dor.cmd` must give its shell the prompt back after a Ctrl+C stops the CLI**, never stop at cmd's "Terminate batch job (Y/N)?": the host's in-place retarget and navigation wait for that prompt (`docs/specs/dor-tool.md` → Run end; `standalone/sidecar/shell-conformance.test.js`).
 
 **Must supply the current directory as `PWD` from the Windows launcher**, replacing stale inherited values.
 
@@ -43,7 +43,7 @@ Source of truth: `scripts/stage-dor-cli.mjs`, `dor/bin/dor`, `dor/bin/dor.cmd`, 
 
 ### WSL interop
 
-**Must forward through `WSLENV` each variable the CLI reads that a Windows pane has, never an unset one**, keeping unrelated user entries. (rationale)
+**Must forward through `WSLENV` each variable the CLI reads that a Windows pane has, never an unset one but `DOR_TOOL_KEY`**, keeping unrelated user entries; a Tool's launch line sets that one in the distro for a built-in Tool's Windows runtime. (rationale)
 
 - **Must run the bundled Windows runtime from WSL**, translating only its executable path; script and pipe paths stay opaque. Requires WSL's Windows interop.
 - **Must translate the caller's `PWD` back to Windows for the CLI only**, never for other Windows programs, and forward its distro name.
@@ -129,7 +129,7 @@ One extension host can hold multiple Dormouse webviews, so the request carries `
 
 **Some requests outlive their client.** Standalone routes their cancel by request id; VS Code broadcasts it, since only the webview holding that id has anything to abort. **The control server must refuse, before forwarding, a request id other than `dor-` and 1–128 of `[A-Za-z0-9_-]`, or one already in flight**: answers and cancels find their request by id, and Rust's own invoke ids are `req-*`. **A handler that parks must release whatever it armed when the signal fires** — nothing it responds with afterwards can reach the client.
 
-**Must cancel `ensure`'s polling when the client disconnects**: before an interrupted command returns to its prompt it prevents the relaunch; during initial integration detection it closes the temporary Surface (`lib/src/components/Wall.test.tsx`).
+**Must cancel `ensure`'s polling when the client disconnects**: before an interrupted command returns to its prompt it prevents the relaunch; before its command is typed it closes the temporary Surface (`lib/src/components/Wall.test.tsx`).
 
 **`ensure --restart` must refuse, interrupting nothing, when the matched Surface's process directory differs from `--cwd`**: the command line and directory it matched on are the shell's reports. The host compares the two canonically (the `runsIn` terminal context operation), since the process directory is physical and `--cwd` may pass through a link. Where the host cannot read a process directory (Windows), the reports alone decide (`docs/specs/security.md` -> "What is not defended").
 
@@ -200,7 +200,7 @@ Where `stricli` cannot express a shape, a command may declare narrow, snapshot-t
 
 - `read` returns clean, ANSI-free rendered lines; line limits count rendered lines.
 - `kill` accepts browser Surfaces.
-- `ensure` against an unintegrated shell other than `cmd.exe` times out and closes the temporary Surface.
+- `ensure` answers `created` only once it typed its command; an unintegrated shell closes the temporary Surface, cmd at its first prompt and another at the timeout, unless the user typed into it first (`docs/specs/dor-tool.md` → Lifecycle).
 - `list` **owns every Workspace read**.
 - Every command exits 1 on a usage or target error; besides 0, only `await` (2, 3; help) and the browser providers ([Browser Surface Addressing](#browser-surface-addressing)) use others. `await` prints no terminal text (rationale).
 - **`await --until quiet` must keep parsing as `rest`**, its name in 2.0.0.
@@ -366,7 +366,13 @@ Source of truth: `createDorControlServer` in `standalone/sidecar/dor-control-ser
 
 **The router answers `tool.list` (`dor tool --list` and its bare picker) and `tool.openHandlers` (the `dor open` picker) first**, like `app.*` ([Handle Model](#handle-model)).
 
-Source of truth: `toolCommand` in `dor/src/commands/tool.ts`; `openCommand` in `dor/src/commands/open.ts`; `handleToolControl` in `lib/src/components/wall/tool-control.ts`.
+### Tool runs
+
+A Tool's launch line sets `DOR_TOOL_KEY` from `dor __tool-key <launch>` in the pane's own shell (`docs/specs/dor-tool.md` → OSC 367). It redeems the launch with `tool.redeem`, which the PTY owner answers before any webview sees it, and prints the key.
+
+- **Must print nothing and exit 0, its error on stderr, when the launch is unknown or spent**, so the command after it runs without a key in every shell, including pwsh with `$PSNativeCommandUseErrorActionPreference` set.
+
+Source of truth: `toolCommand` in `dor/src/commands/tool.ts`; `openCommand` in `dor/src/commands/open.ts`; `handleToolControl` in `lib/src/components/wall/tool-control.ts`; `toolKeyResult` in `lib/src/host/owner-pty.ts`; `runCli` in `dor/src/cli-core.ts`.
 
 ## Future
 

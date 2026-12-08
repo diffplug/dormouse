@@ -35,7 +35,7 @@ import type {
   WritePtyOptions,
 } from "dormouse-lib/lib/platform/types";
 import { managedVoicePortForBuild } from "./managed-voice-port";
-import { TOOL_SAVE_UNANSWERED } from "dormouse-lib/lib/platform/tool-types";
+import { launchOf, TOOL_SAVE_UNANSWERED, type MintedLaunch, type ToolLaunchRequest } from "dormouse-lib/lib/platform/tool-types";
 import {
   answerAskCommand,
   createBurrowLinkClient,
@@ -59,8 +59,8 @@ import { claimRecoveryCommands, windowStateSlot } from "./window-recovery";
 import { listenToWindow } from "./window-label";
 import { installWorkspaceRegistry } from "./workspace-registry";
 import { withTimeout } from "./with-timeout";
+import type { ToolEvent } from "dormouse-lib/lib/tool-events";
 import { tearOutWorkspace, transferWorkspaceTo } from "./workspace-move";
-import type { TerminalProtocolEvent } from "dormouse-lib/lib/terminal-protocol";
 import { getTerminalTheme, onTerminalThemeChange } from "dormouse-lib/lib/terminal-theme";
 import { getLeaderGesture, subscribeToCommandModeGesture } from "dormouse-lib/lib/command-mode-gesture";
 import { parseReplay } from "dormouse-lib/lib/platform/replay-parse";
@@ -173,9 +173,8 @@ export class TauriAdapter implements PlatformAdapter {
         this.ptyData.deliver({ id, data, textData });
       }),
 
-      // The Tool half of the sidecar's parse; its reports stayed with the
-      // sidecar's AlertManager.
-      listenToWindow<{ id: string; events: TerminalProtocolEvent[] }>("terminal:toolEvents", (event) => {
+      // The PTY owner's Tool events (`ToolRunKeys`).
+      listenToWindow<{ id: string; events: ToolEvent[] }>("terminal:toolEvents", (event) => {
         applyLiveToolEvents(event.payload.id, event.payload.events);
       }),
 
@@ -205,12 +204,12 @@ export class TauriAdapter implements PlatformAdapter {
         }
       }),
 
-      listenToWindow<{ id: string; data: string; requestId?: string; shellNonce?: string }>("pty:replay", (event) => {
+      listenToWindow<{ id: string; data: string; requestId?: string; shellNonce?: string; toolReports?: ToolEvent[] }>("pty:replay", (event) => {
         // A replay is the whole of what a transferred pane's new window has:
         // Rust drops the gap's semantic and Tool events rather than holding
         // them (docs/specs/standalone.md → "Routing").
-        const { id, data, requestId, shellNonce } = event.payload;
-        const visibleData = parseReplay(id, data, shellNonce);
+        const { id, data, requestId, shellNonce, toolReports } = event.payload;
+        const visibleData = parseReplay(id, data, shellNonce, toolReports);
         for (const handler of this.replayHandlers) {
           handler({ id, data: visibleData, requestId });
         }
@@ -323,7 +322,7 @@ export class TauriAdapter implements PlatformAdapter {
   /** `userInput` rides the write itself: the sidecar acknowledges it and opens
    *  the echo window before writing (docs/specs/alert.md → Engagement). */
   writePty(id: string, data: string, options?: WritePtyOptions): void {
-    invoke("pty_write", { id, data, userInput: options?.userInput, launch: options?.launch });
+    invoke("pty_write", { id, data, userInput: options?.userInput });
   }
 
   sendPtyInput(id: string, events: readonly PtyInputEvent[], signal?: AbortSignal): Promise<void> {
@@ -440,6 +439,10 @@ export class TauriAdapter implements PlatformAdapter {
     } catch (err) {
       return { status: "error", message: errMessage(err) };
     }
+  }
+
+  async mintToolLaunch(id: string, command: string): Promise<MintedLaunch | null> {
+    return launchOf(await rawInvoke("tool_control", { request: { op: "launch", id, command } satisfies ToolLaunchRequest }).catch(() => null));
   }
 
   async saveTool(request: ToolSaveRequest): Promise<ToolSaveResult> {

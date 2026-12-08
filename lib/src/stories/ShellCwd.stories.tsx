@@ -2,7 +2,6 @@ import type { Meta, StoryObj } from '@storybook/react';
 import { surfaceIdFor } from 'dor/protocol';
 import { Baseboard } from '../components/Baseboard';
 import {
-  Wall,
   ModeContext,
   RenamingIdContext,
   SelectedIdContext,
@@ -27,9 +26,6 @@ import {
   type TerminalTitle,
 } from '../lib/terminal-registry';
 import { createTerminalPaneState } from '../lib/terminal-state';
-import { SCENARIO_SHELL_PROMPT } from '../lib/platform';
-import { flattenScenario } from './fake-scenarios';
-import { requireElement, settleTerminals, waitForPrimedState } from './settle-terminals';
 
 const HEADER_WIDTH = 380;
 const DOOR_WIDTH = 300;
@@ -109,26 +105,6 @@ export const TitleFallbacksAndPinnedTitles: Story = storyFor([
   caseState('Idle fallback', idle({ activity: { kind: 'editing' } }), 'No foreground command'),
   caseState('Long user title', idle({ cwd: manual('/repo/app'), title: terminalTitle('my-extremely-long-running-background-process-with-a-very-descriptive-name', 'user') }), 'Truncates before controls'),
 ]);
-
-const titleCandidatesInHeaderMenu = storyFor([
-  caseState(
-    'Title candidates in header menu',
-    titleCandidateState(),
-    'The context title explanation shows the latest title per channel',
-  ),
-]);
-
-export const TitleCandidatesInHeaderMenu: Story = {
-  ...titleCandidatesInHeaderMenu,
-  parameters: {
-    ...titleCandidatesInHeaderMenu.parameters,
-    // Output for the Wall's terminal, which `settleTerminals` waits on.
-    fakePty: { scenario: flattenScenario(SCENARIO_SHELL_PROMPT) },
-  },
-  // A flex column, or the `flex-1` Wall collapses to its Baseboard and hides the pane.
-  render: () => <div className="flex flex-col" style={{ width: 900, height: 680 }}><Wall initialPaneIds={['surface:1']} /></div>,
-  play: openHeaderContextMenu,
-};
 
 function ShellCwdMatrix({ cases }: { cases: ShellCwdCase[] }) {
   const states = cases.map((item) => item.state);
@@ -324,37 +300,6 @@ function terminalTitle(title: string, source: TerminalTitle['source']): Terminal
 
 function terminalTitleAt(title: string, source: TerminalTitle['source'], updatedAt: number): TerminalTitle {
   return { title, source, updatedAt };
-}
-
-function titleCandidateState(): TerminalPaneState {
-  const pane = running('/repo/app', 'npm run dev');
-  const candidates = {
-    user: terminalTitleAt('Pinned production API', 'user', BASE_TIME + 6_000),
-    osc0: terminalTitleAt('dormouse', 'osc0', BASE_TIME + 1_000),
-    osc2: terminalTitleAt('zsh', 'osc2', BASE_TIME + 2_000),
-    osc9: terminalTitleAt('Build finished', 'osc9', BASE_TIME + 5_000),
-    osc99: terminalTitleAt('Codex waiting', 'osc99', BASE_TIME + 4_000),
-    osc777: terminalTitleAt('Tests complete', 'osc777', BASE_TIME + 3_000),
-  } satisfies TerminalPaneState['titleCandidates'];
-  return createTerminalPaneState({ ...pane, titleCandidates: candidates });
-}
-
-async function openHeaderContextMenu() {
-  await waitForPrimedState();
-  const title = await requireElement<HTMLElement>('[data-pane-title-for="surface:1"]', 'terminal title');
-
-  const rect = title.getBoundingClientRect();
-  title.dispatchEvent(new MouseEvent('contextmenu', {
-    bubbles: true,
-    cancelable: true,
-    button: 2,
-    clientX: rect.left + rect.width / 2,
-    clientY: rect.top + rect.height / 2,
-  }));
-  const explain = await requireElement<HTMLButtonElement>('[data-terminal-context] [aria-label="Explain this title"]', 'title explanation action');
-  explain.click();
-  await requireElement('[role="dialog"][aria-label="Title sources"]', 'title sources');
-  await settleTerminals();
 }
 
 function makeDoorItem(id: string, title: string): DoorChip {

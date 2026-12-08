@@ -70,6 +70,7 @@ function ptyHost() {
       if (id.endsWith('pty-core.js')) return { create };
       if (id.endsWith('dor-control-server.js')) return { createDorControlServer: () => null };
       if (id.endsWith('local-directory')) return { canonicalLocalDirectory: async () => null, resolveBinaryPath: () => undefined };
+      if (id.endsWith('tool-message-splitter')) return { createToolMessageSplitter: () => (read: string) => [read] };
       throw new Error(`Unexpected module: ${id}`);
     },
     console,

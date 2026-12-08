@@ -365,6 +365,31 @@ test('bash: with bash-preexec loaded, its hooks run and E is the submitted line'
   }
 });
 
+// A Tool's keyed launch line (`toolLaunchLine` in lib/src/lib/tool-launch-line.ts)
+// sets the run's key, then runs the command. With history off bash reports
+// $BASH_COMMAND, the key's statement, whose launch id the window reads back as
+// the command it typed. Under `set -T` the redemption's command substitution
+// inherits the DEBUG trap, which must print nothing into the key.
+test('bash: a keyed launch line reports once, and its command gets the bare key, with history off and functrace on', { timeout: 60_000 }, async () => {
+  const bash = interactiveBash();
+  try {
+    await bash.run('dor() { echo Kx7_-Kx7_-Kx7_-Kx7_-Kx; }');
+    // A PS0 command substitution, as systemd's OSC context hook adds.
+    await bash.run('__ps0_probe() { :; }; PS0=\'$(__ps0_probe)\'; set +o history; set -T');
+    const statement = 'export DOR_TOOL_KEY="$(dor __tool-key 0123456789abcdef0123456789abcdef)"';
+    const { commands, starts, printed } = await bash.run(`${statement}; printf 'key=[%s]\\n' "$DOR_TOOL_KEY"`);
+    assert.deepEqual([commands, starts], [[statement], 1]);
+    assert.match(printed, /key=\[Kx7_-Kx7_-Kx7_-Kx7_-Kx\]/);
+    // A leading subshell fires the trap only inside it, and the next line once.
+    for (const line of ['(true && echo sub)', 'true']) {
+      const { commands: reported, starts: started } = await bash.run(line);
+      assert.deepEqual([reported.length, started], [1, 1], `bash reported ${JSON.stringify(reported)} for ${JSON.stringify(line)}`);
+    }
+  } finally {
+    await bash.close();
+  }
+});
+
 // Setting ZDOTDIR in ~/.zshenv is how a user moves the rest of their zsh
 // dotfiles. The integration sources that .zshenv itself, so it must follow the
 // ZDOTDIR it leaves, or such a user's .zprofile and .zshrc never run. The

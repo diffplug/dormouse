@@ -295,7 +295,7 @@ export function extendSelectionToToken(id: string, token: BufferToken): void {
 
 /** How long a confirmed copy shows before the selection clears:
  *  longer on touch, where the finger covers the button and the eye arrives late. */
-export const COPY_FLASH_MS = 700;
+export const COPY_FLASH_MS = 500;
 export const TOUCH_COPY_FLASH_MS = 1200;
 /** How long a failed copy says so, the selection kept. */
 export const COPY_FAILED_MS = 1500;

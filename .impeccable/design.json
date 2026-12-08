@@ -153,16 +153,11 @@
       { "name": "inset-border", "value": "inset 0 0 0 1px var(--color-border)", "purpose": "Mobile segmented-control container. Same layout-stability reason." }
     ],
     "motion": [
-      { "name": "ease-quart-out",      "value": "cubic-bezier(0.22, 1, 0.36, 1)",  "purpose": "Default for pane spawn/kill and any layout-adjacent transition. Exponential ease-out, no bounce." },
-      { "name": "spring-overshoot",    "value": "cubic-bezier(0.34, 1.56, 0.64, 1)", "purpose": "Reserved for celebratory state-resolution: TODO check pop-in, kill-confirm letter flash, copy-confirm scale. Used only at 220–500ms; never on layout." },
-      { "name": "ease-in-out-alarm",   "value": "ease-in-out", "purpose": "Alarm pulse (650ms, one bounded burst on arrival, infinite while speaking)." },
-      { "name": "ease-out-shake",      "value": "ease-out",    "purpose": "Kill-overlay shake-x (400ms, x-axis only)." },
-      { "name": "duration-pane",       "value": "440ms", "purpose": "Pane spawn and kill choreography." },
-      { "name": "duration-flourish",   "value": "500ms", "purpose": "TODO pill dismiss sequence." },
-      { "name": "duration-confirm",    "value": "220ms", "purpose": "Kill-overlay confirm letter flash." },
-      { "name": "duration-copy-flash", "value": "260ms", "purpose": "Selection popup copy-confirm scale flash." },
-      { "name": "duration-alarm-pulse","value": "650ms", "purpose": "One full alarm pulse cycle." },
-      { "name": "duration-shake",      "value": "400ms", "purpose": "Kill-cancel shake-x." }
+      { "name": "motion-ease-out",    "value": "cubic-bezier(0.22, 1, 0.36, 1)",   "purpose": "The default: anything entering, leaving, pressed, hovered, or travelling. Tailwind's default transition curve." },
+      { "name": "motion-ease-in-out", "value": "cubic-bezier(0.77, 0, 0.175, 1)",  "purpose": "Something already on screen pulsing in place: the alarm pulse, the surface flash." },
+      { "name": "motion-ease-spring", "value": "cubic-bezier(0.34, 1.56, 0.64, 1)", "purpose": "State resolution only: the TODO check, the kill letter, the copy flash. Never on an exit or on layout." },
+      { "name": "motion-fast",        "value": "150ms", "purpose": "Hover, press, small fades, every exit, focus travel. Tailwind's default transition duration." },
+      { "name": "motion-enter",       "value": "200ms", "purpose": "A popover-sized entrance: the terminal context, its scrim, the preview ghost." }
     ],
     "breakpoints": [
       { "name": "md", "value": "768px" }
@@ -213,7 +208,7 @@
       "name": "Kill Confirm Dialog",
       "kind": "card",
       "refersTo": "kill-confirm-dialog",
-      "description": "The kill-confirmation sheet that appears centered over a focused pane. Uses surface-raised + dialog shadow + the spring-overshoot curve when the user confirms.",
+      "description": "The kill-confirmation sheet that appears centered over a focused pane. Uses surface-raised + dialog shadow; on confirm it fades out and its letter springs.",
       "html": "<div class=\"ds-kill\" role=\"dialog\" aria-label=\"Confirm kill\"><div class=\"ds-kill__title\">Kill <span class=\"ds-kill__name\">pnpm dev</span>?</div><div class=\"ds-kill__hint\"><span class=\"ds-shortcut\">[y]</span> confirm <span class=\"ds-shortcut\">[n]</span> cancel</div></div>",
       "css": ".ds-kill { display: inline-flex; flex-direction: column; gap: 6px; padding: 16px 24px; background: var(--vscode-editorWidget-background, #2b2114); color: var(--vscode-editor-foreground, #d3af86); border: 1px solid var(--vscode-panel-border, #5e452e); border-radius: 8px; box-shadow: 0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1); font-family: var(--vscode-editor-font-family, ui-monospace, SFMono-Regular, Menlo, monospace); font-size: 0.75rem; text-align: center; } .ds-kill__title { font-weight: 500; } .ds-kill__name { color: var(--vscode-terminal-ansiRed, #cc6633); font-weight: 600; } .ds-kill__hint { color: var(--vscode-descriptionForeground, #a98968); font-size: 0.625rem; }"
     },
@@ -252,10 +247,8 @@
       "Do use hover:bg-current/10 for neutral hover feedback inside theme-tinted chrome. It is the one hover treatment that always works.",
       "Do convey active-vs-inactive pane state through the header-active-bg / header-inactive-bg background swap. That is the entire focus affordance.",
       "Do render keybindings as [k] via <Shortcut> / renderShortcuts. Always muted, always bracketed.",
-      "Do gate every keyframe animation behind @media (prefers-reduced-motion: reduce).",
       "Do use shadow-[inset_0_0_0_1px_var(--color-…)] instead of border when a stroke may toggle on state change.",
-      "Do treat doors as the navigation primitive. Doors own rounded-t-lg; terminal bodies own rounded-b-lg; together they form one rectangle.",
-      "Do use the spring-overshoot curve cubic-bezier(0.34, 1.56, 0.64, 1) only for state-resolution moments (TODO check, kill confirm, copy flash), and keep durations short (220-500ms)."
+      "Do treat doors as the navigation primitive. Doors own rounded-t-lg; terminal bodies own rounded-b-lg; together they form one rectangle."
     ],
     "donts": [
       "Don't write a hex color outside the Fixed Exceptions roster in DESIGN.md, and adding one is an edit to that roster, not a local judgement call. No oklch() literals either; even those bypass the host theme.",

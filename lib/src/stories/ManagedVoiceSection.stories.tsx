@@ -102,7 +102,21 @@ export const Enrolled: Story = {
   play: settled('Natural Voice is on.'),
 };
 
-/** Disconnect's second step, which says what else it ends. */
+/** The curated voices, each numbered, open on the one in use. */
+export const VoiceMenuOpen: Story = {
+  parameters: {
+    primedBurrow: { status: ENROLLED },
+    primedManagedVoice: { configured: true },
+    docs: { story: { height: '420px' } },
+  },
+  play: async ({ canvasElement }) => {
+    const canvas = within(canvasElement);
+    await userEvent.click(await canvas.findByRole('button', { name: /^Natural Voice:/ }));
+    await canvas.findByRole('menu', { name: 'Natural Voice' });
+  },
+};
+
+/** Disconnect's second step, which says what else it ends, with Cancel focused. */
 export const DisconnectSecondStep: Story = {
   parameters: {
     primedBurrow: { status: ENROLLED },

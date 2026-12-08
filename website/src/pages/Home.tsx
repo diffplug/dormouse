@@ -274,7 +274,7 @@ function DownloadButton({
     <a
       href={href}
       onClick={onClick}
-      className={`group relative isolate ${fill ? "block" : "inline-block"} overflow-visible focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-4 focus-visible:outline-[var(--download-accent)]`}
+      className={`group relative isolate ${fill ? "block" : "inline-block"} overflow-visible transition-[scale] motion-safe:active:scale-[0.97] focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-4 focus-visible:outline-[var(--download-accent)]`}
       style={peekStyle}
     >
       <img
@@ -1074,29 +1074,29 @@ export default function Home() {
         </section>
 
         <footer className="border-t border-[var(--color-text)]/20 py-10">
-          <div className="mx-auto max-w-5xl px-4 md:px-6 flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-base text-center opacity-50">
-            <a href={sitePath("/dor")} className="underline hover:opacity-100">CLI reference</a>
-            <a href={sitePath("/agent-skill")} className="underline hover:opacity-100">Agent skill</a>
-            <a href={sitePath("/self-host")} className="underline hover:opacity-100">How to self-host</a>
-            <a href={withHostedRef(sitePath("/hosted"), HOSTED_REFS.home)} className="underline hover:opacity-100">Dormouse Hosted</a>
-            <a href={sitePath("/security")} className="underline hover:opacity-100">Security</a>
-            <a href={sitePath("/privacy")} className="underline hover:opacity-100">Hosted privacy</a>
-            <a href={sitePath("/terms")} className="underline hover:opacity-100">Hosted terms</a>
-            <a href={sitePath("/supply-chain")} className="underline hover:opacity-100">Supply Chain</a>
-            <a href="https://github.com/diffplug/dormouse/issues" className="underline hover:opacity-100">Report an issue</a>
+          <div className="mx-auto max-w-5xl px-4 md:px-6 flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-base text-center text-[var(--color-text)]/50">
+            <a href={sitePath("/dor")} className="underline hover:text-[var(--color-text)]">CLI reference</a>
+            <a href={sitePath("/agent-skill")} className="underline hover:text-[var(--color-text)]">Agent skill</a>
+            <a href={sitePath("/self-host")} className="underline hover:text-[var(--color-text)]">How to self-host</a>
+            <a href={withHostedRef(sitePath("/hosted"), HOSTED_REFS.home)} className="underline hover:text-[var(--color-text)]">Dormouse Hosted</a>
+            <a href={sitePath("/security")} className="underline hover:text-[var(--color-text)]">Security</a>
+            <a href={sitePath("/privacy")} className="underline hover:text-[var(--color-text)]">Hosted privacy</a>
+            <a href={sitePath("/terms")} className="underline hover:text-[var(--color-text)]">Hosted terms</a>
+            <a href={sitePath("/supply-chain")} className="underline hover:text-[var(--color-text)]">Supply Chain</a>
+            <a href="https://github.com/diffplug/dormouse/issues" className="underline hover:text-[var(--color-text)]">Report an issue</a>
             <p>
               Built by{" "}
-              <a href="https://nedshed.dev" className="underline hover:opacity-100">nedshed.dev</a>{" "}
+              <a href="https://nedshed.dev" className="underline hover:text-[var(--color-text)]">nedshed.dev</a>{" "}
               <span className="whitespace-nowrap">
                 (the labs division of{" "}
-                <a href="https://diffplug.com" className="underline hover:opacity-100">DiffPlug LLC</a>)
+                <a href="https://diffplug.com" className="underline hover:text-[var(--color-text)]">DiffPlug LLC</a>)
               </span>
             </p>
             {/* The ElevenLabs Grants program requires this logo at the bottom of the site. A mask so it takes the theme's text color. */}
             <a
               href="https://elevenlabs.io/startup-grants"
               aria-label="ElevenLabs Grants"
-              className="block h-3 w-[137px] bg-[var(--color-text)]"
+              className="block h-3 w-[137px] bg-[var(--color-text)]/50 hover:bg-[var(--color-text)]"
               style={{
                 maskImage: `url("${elevenLabsGrantsUrl}")`,
                 maskSize: "contain",

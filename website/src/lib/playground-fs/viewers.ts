@@ -46,7 +46,8 @@ export interface ViewerResponse {
   body: string | Blob;
 }
 
-type Viewer = { terminalId: string } & (
+/** Each viewer's run: its terminal, and the key it tells its host under, if any. */
+type Viewer = { terminalId: string; toolKey?: string } & (
   | { kind: "editor"; editor: EditorKind; root: string; routes: ReturnType<typeof editorRoutes>; pages: SavePages }
   | { kind: "folder"; root: string; view?: unknown; served?: boolean }
   | { kind: "error"; target: string; message: string }
@@ -85,7 +86,7 @@ export class PlaygroundViewers {
 
   constructor(
     private readonly fs: VirtualFs,
-    /** Writes to a viewer's terminal as its process's stdout would. */
+    /** Writes to a viewer's terminal, as its process writes `/dev/tty`. */
     private readonly write: (terminalId: string, data: string) => void,
     /** The Wall's origin, which the instrumented pages report to. */
     private readonly embedderOrigin: string,
@@ -98,14 +99,15 @@ export class PlaygroundViewers {
   }
 
   /** Starts the viewer `dor <verb> <args…>` runs in `terminalId`, or names why it cannot. */
-  open(terminalId: string, verb: string, [input = "", message = ""]: string[], cwd: string): ViewerAnnouncement | Error {
-    if (verb === VIEW_ERROR_ARGV) return this.add({ terminalId, kind: "error", target: input, message }, "", input);
+  open(terminalId: string, verb: string, [input = "", message = ""]: string[], cwd: string, toolKey?: string): ViewerAnnouncement | Error {
+    const run = { terminalId, toolKey };
+    if (verb === VIEW_ERROR_ARGV) return this.add({ ...run, kind: "error", target: input, message }, "", input);
     const handler = builtinHandler("argv", verb);
     const target = this.fs.resolve(cwd, input);
     const kind = target === null ? null : this.fs.kind(target);
     if (!handler || target === null || !kind) return new Error(`no such file or folder: ${input}`);
     if (handler.opens === "folder") {
-      return kind === "dir" ? this.add({ terminalId, kind: "folder", root: target }, "", target) : new Error("not a directory");
+      return kind === "dir" ? this.add({ ...run, kind: "folder", root: target }, "", target) : new Error("not a directory");
     }
     if (kind !== "file") return new Error(`not a file: ${input}`);
     const format = handler.format(target);
@@ -115,7 +117,7 @@ export class PlaygroundViewers {
     // The HTML, media, and view-only image routes are not served here.
     if (!editor) return new Error("the playground's file viewer shows only text and the PNG and JPEG files the image editor opens");
     const root = parentOf(target);
-    const pages = savePages((dirty) => this.write(terminalId, stateSequence({ dirty })));
+    const pages = savePages((dirty) => this.tell(run, (key) => stateSequence({ dirty }, key)));
     // A Markdown page's reading position, which its `dor` run asks for and writes as it stops.
     const reading = editor === "markdown" ? {} : undefined;
     const routes = editorRoutes({
@@ -124,11 +126,17 @@ export class PlaygroundViewers {
         const path = link.path ? this.fs.resolve(root, link.path) : target;
         if (path === null) throw new HttpError(400, "Invalid document path");
         if (path === target && place === "self" && link.fragment) return false;
-        this.write(terminalId, openSequence({ path, place, fragment: link.fragment }));
+        this.tell(run, (key) => openSequence({ path, place, fragment: link.fragment }, key));
         return true;
       },
     });
-    return { ...this.add({ terminalId, kind: "editor", editor, root, routes, pages }, "view", target), reading };
+    return { ...this.add({ ...run, kind: "editor", editor, root, routes, pages }, "view", target), reading };
+  }
+
+  /** Writes `message` under the run's key to its terminal, as the Node
+   * viewer's `tellHost`; a run with no key tells nothing. */
+  private tell({ terminalId, toolKey }: { terminalId: string; toolKey?: string }, message: (key: string) => string): void {
+    if (toolKey) this.write(terminalId, message(toolKey));
   }
 
   /** The host's save request (`PlatformAdapter.saveTool`) to the editor `id`
@@ -275,7 +283,7 @@ export class PlaygroundViewers {
       }
       const path = (data as { path?: unknown } | null)?.path;
       if (typeof path !== "string" || !path) throw new HttpError(400);
-      this.write(viewer.terminalId, openSequence({ path: this.inside(viewer.root, path), place: route === "select" ? "preview" : "new", trusted: true }));
+      this.tell(viewer, (key) => openSequence({ path: this.inside(viewer.root, path), place: route === "select" ? "preview" : "new", trusted: true }, key));
       return json({ ok: true, status: "sent" });
     }
     if (route === "") {
