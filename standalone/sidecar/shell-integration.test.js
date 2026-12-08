@@ -380,6 +380,11 @@ test('bash: a keyed launch line reports once, and its command gets the bare key,
     const { commands, starts, printed } = await bash.run(`${statement}; printf 'key=[%s]\\n' "$DOR_TOOL_KEY"`);
     assert.deepEqual([commands, starts], [[statement], 1]);
     assert.match(printed, /key=\[Kx7_-Kx7_-Kx7_-Kx7_-Kx\]/);
+    // A leading subshell fires the trap only inside it, and the next line once.
+    for (const line of ['(true && echo sub)', 'true']) {
+      const { commands: reported, starts: started } = await bash.run(line);
+      assert.deepEqual([reported.length, started], [1, 1], `bash reported ${JSON.stringify(reported)} for ${JSON.stringify(line)}`);
+    }
   } finally {
     await bash.close();
   }
