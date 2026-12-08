@@ -354,7 +354,7 @@ importers:
     dependencies:
       '@fontsource-variable/ubuntu-sans':
         specifier: ^5.3.0
-        version: 5.3.0
+        version: 5.3.1
       '@fontsource/ubuntu-mono':
         specifier: ^5.3.0
         version: 5.3.1
@@ -827,7 +827,7 @@ importers:
     dependencies:
       '@fontsource-variable/ubuntu-sans':
         specifier: ^5.3.0
-        version: 5.3.0
+        version: 5.3.1
       '@fontsource/ubuntu-mono':
         specifier: ^5.3.0
         version: 5.3.1
@@ -1458,8 +1458,8 @@ packages:
   '@floating-ui/utils@0.2.12':
     resolution: {integrity: sha512-HpCo8tmWzLVad5s2d19EhAz5zqrrQ6s69qd6moPMQvkOuSwDT1YgRfWSVuc4ennqrgv3OHppiOGMQ7oC13yIww==}
 
-  '@fontsource-variable/ubuntu-sans@5.3.0':
-    resolution: {integrity: sha512-SsQHgZOfw7O6S3c8XtObfXIG034nUpPXWdPhjeFRwtfESjALC9wUYeMTXXalutKpk+mFs3V4vRQVJpeJvmZ9iA==}
+  '@fontsource-variable/ubuntu-sans@5.3.1':
+    resolution: {integrity: sha512-UdRwjw7X83UJofYiMocPw1m5PZquX50DctmU4Tz1IvyND/abcTNrJ3tRmGbGLS0zTd5R2V/0xgYQ7KHbHsT5NQ==}
 
   '@fontsource/ubuntu-mono@5.3.1':
     resolution: {integrity: sha512-iIKEl2UWcwwZFyOsACG+hSjk2h8ixskhNui/S881ZzIuVVPAlzZ9fXwLR3PtwsKwZgEt3vc4Tj+WCcbpBNz6Mw==}
@@ -8101,7 +8101,7 @@ snapshots:
 
   '@floating-ui/utils@0.2.12': {}
 
-  '@fontsource-variable/ubuntu-sans@5.3.0': {}
+  '@fontsource-variable/ubuntu-sans@5.3.1': {}
 
   '@fontsource/ubuntu-mono@5.3.1': {}
 
