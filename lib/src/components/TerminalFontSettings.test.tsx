@@ -84,7 +84,8 @@ describe('TerminalFontSettings', () => {
 
   it('opens on the chosen row, picks a row by its number, and hands focus back to the trigger', async () => {
     const key = async (init: KeyboardEventInit) => {
-      await act(async () => document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init })));
+      // Down and up: a keyed choice acts on its release.
+      await act(async () => { const target = document.activeElement!; for (const type of ['keydown', 'keyup']) target.dispatchEvent(new KeyboardEvent(type, { bubbles: true, cancelable: true, ...init })); });
     };
     await click(trigger());
     expect(document.activeElement).toBe(rows().find((row) => row.getAttribute('aria-checked') === 'true'));

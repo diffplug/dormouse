@@ -1052,8 +1052,9 @@ describe('tab context menu', () => {
       tabFor(id).dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2, ...init }));
     });
   };
+  // Down and up: a keyed choice acts on its release.
   const key = async (target: Element, init: KeyboardEventInit) => {
-    await act(async () => { target.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init })); });
+    await act(async () => { for (const type of ['keydown', 'keyup']) target.dispatchEvent(new KeyboardEvent(type, { bubbles: true, cancelable: true, ...init })); });
   };
 
   it('opens with its rows in order, holding the chrome keyboard lease', async () => {

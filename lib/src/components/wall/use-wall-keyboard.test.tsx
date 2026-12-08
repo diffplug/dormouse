@@ -179,9 +179,10 @@ describe('useWallKeyboard with the tab swap confirm', () => {
     }
   });
 
-  // The real order of window listeners: the choice record's, added as design.tsx
-  // loads, then the Wall's, added as it mounts, then the dialog's, added as it opens.
-  it("keeps a held choice key's repeats from the Wall once its dialog closes", async () => {
+  // The real order of window listeners: the key press's and the choice record's,
+  // added as focus-step.ts and design.tsx load, then the Wall's, added as it
+  // mounts, then the dialog's, added as it opens.
+  it("keeps a held choice key's repeats from the Wall, and closes its dialog on the release", async () => {
     ensureResizeObserver();
     const raiseStrayKey = vi.fn();
     const dialogKeyboardActiveRef = { current: false };
@@ -216,10 +217,12 @@ describe('useWallKeyboard with the tab swap confirm', () => {
     const press = (repeat: boolean) => act(() => { document.body.dispatchEvent(new KeyboardEvent('keydown', { key: '1', code: 'Digit1', repeat, bubbles: true, cancelable: true })); });
     try {
       press(false);
+      press(true);
+      press(true);
+      expect(document.querySelector('[role="dialog"]')).not.toBeNull();
+      act(() => { document.body.dispatchEvent(new KeyboardEvent('keyup', { key: '1', code: 'Digit1', bubbles: true, cancelable: true })); });
       expect(document.querySelector('[role="dialog"]')).toBeNull();
       expect(dialogKeyboardActiveRef.current).toBe(false);
-      press(true);
-      press(true);
       expect(raiseStrayKey).not.toHaveBeenCalled();
       // A fresh press is the Wall's again.
       press(false);

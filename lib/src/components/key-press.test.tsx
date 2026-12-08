@@ -1,16 +1,16 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { answerModalChoice, PRESS_SHRINK_CLASS } from './design';
-import { KEY_PRESS_MS, pickByDigit, pressByKey } from './focus-step';
+import { holdKeyPress, pickByDigit } from './focus-step';
 import { activateContextKey } from './wall/context-keys';
 import { ContextChoices } from './wall/TerminalContextView';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-beforeEach(() => { vi.useFakeTimers(); });
-afterEach(() => { vi.useRealTimers(); document.body.replaceChildren(); });
+// A press a test leaves held would act on the next test's first key.
+afterEach(() => { window.dispatchEvent(new Event('blur')); document.body.replaceChildren(); });
 
 function button(attributes: Record<string, string> = {}) {
   const element = document.createElement('button');
@@ -21,29 +21,45 @@ function button(attributes: Record<string, string> = {}) {
 
 const pressed = (element: Element) => element.hasAttribute('data-key-pressed');
 
-it('a key press clicks the button and holds it down for one beat', () => {
+it('a key holds its button down and clicks it on the release; a key with no code clicks at once', () => {
+  expect(PRESS_SHRINK_CLASS).toContain('data-key-pressed:scale-[0.97]');
   const target = button();
   const onClick = vi.fn();
   target.addEventListener('click', onClick);
-  pressByKey(target);
-  expect(onClick).toHaveBeenCalledOnce();
+  holdKeyPress(target, 'KeyA');
   expect(pressed(target)).toBe(true);
-  vi.advanceTimersByTime(KEY_PRESS_MS);
+  expect(onClick).not.toHaveBeenCalled();
+  window.dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyA' }));
+  expect(onClick).toHaveBeenCalledOnce();
   expect(pressed(target)).toBe(false);
-  expect(PRESS_SHRINK_CLASS).toContain('data-key-pressed:scale-[0.97]');
+  holdKeyPress(target, '');
+  expect(onClick).toHaveBeenCalledTimes(2);
+  expect(pressed(target)).toBe(false);
 });
 
-it('a modal choice and a numbered menu row sink when their key presses them', () => {
+it("a chord acts on its modifier's release, which macOS reports when it drops the key's", () => {
+  const target = button();
+  const onClick = vi.fn();
+  target.addEventListener('click', onClick);
+  holdKeyPress(target, 'KeyC');
+  window.dispatchEvent(new KeyboardEvent('keyup', { key: 'Shift', code: 'ShiftLeft' }));
+  expect(onClick).not.toHaveBeenCalled();
+  window.dispatchEvent(new KeyboardEvent('keyup', { key: 'Meta', code: 'MetaLeft' }));
+  expect(onClick).toHaveBeenCalledOnce();
+});
+
+it('a modal choice and a numbered menu row stay down while their key does', () => {
   const modal = document.createElement('div');
   const choice = document.createElement('button');
   choice.dataset.modalKey = '2';
   modal.append(choice);
   document.body.append(modal);
-  answerModalChoice(modal, new KeyboardEvent('keydown', { key: '2', cancelable: true }));
+  answerModalChoice(modal, new KeyboardEvent('keydown', { key: '2', code: 'Digit2', cancelable: true }));
   expect(pressed(choice)).toBe(true);
+  window.dispatchEvent(new KeyboardEvent('keyup', { code: 'Digit2' }));
 
   const row = button({ 'aria-keyshortcuts': '3' });
-  pickByDigit({ key: '3', metaKey: false, ctrlKey: false, altKey: false }, [row]);
+  pickByDigit({ key: '3', code: 'Digit3', metaKey: false, ctrlKey: false, altKey: false }, [row]);
   expect(pressed(row)).toBe(true);
 });
 

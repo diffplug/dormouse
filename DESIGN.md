@@ -209,7 +209,7 @@ Motion is feedback, never decoration. Its values live once, as `--motion-*` at t
 
 - **Never ease in.** `linear` is only for spinners and timers.
 - **An exit is faster than its entrance**: `fast` after `enter`.
-- **Every button presses**, sinking to 97% (`PRESS_SHRINK_CLASS`) under a pointer or for a beat when its shortcut key clicks it (`pressByKey`), through the shared button classes (`modalActionButton`, `popupButton`, `chromeButton`, `pkButton`), never per call site. **Hover applies only to a fine pointer** (`@custom-variant hover` in `theme.css` and `site.css`), so a tap never sticks; a press needs no gate.
+- **Every button presses**, sinking to 97% (`PRESS_SHRINK_CLASS`) under a pointer or while its shortcut key is down (`holdKeyPress`), through the shared button classes (`modalActionButton`, `popupButton`, `chromeButton`, `pkButton`), never per call site. **Hover applies only to a fine pointer** (`@custom-variant hover` in `theme.css` and `site.css`), so a tap never sticks; a press needs no gate.
 - **Reduced motion drops movement and scaling and keeps fades and colour changes.** In CSS, a keyframe's `transform` or `translate` is pinned `!important` so its opacity still plays; JS motion asks `motionIsInstant()`.
 - **Attention keeps its own length**: the alarm pulse, surface flash, copy fill, TODO flourish and spotlight write theirs where they are defined. A new token needs a second user.
 

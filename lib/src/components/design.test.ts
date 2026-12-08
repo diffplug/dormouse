@@ -1,6 +1,5 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { KEY_PRESS_MS } from './focus-step';
 import {
   TERMINAL_BORDER_RADIUS_PX,
   TERMINAL_TOP_RADIUS_CLASS,
@@ -105,7 +104,6 @@ describe('motion tokens', () => {
     expect(value(theme, '--default-transition-duration')).toBe(`${MOTION_MS.fast}ms`);
     expect(FOCUS_MOTION_MS).toBe(MOTION_MS.fast);
     expect(PREVIEW_REVEAL_MS).toBe(MOTION_MS.fast);
-    expect(KEY_PRESS_MS).toBe(MOTION_MS.fast);
   });
 
   it('one ease-out curve in CSS and JS', () => {

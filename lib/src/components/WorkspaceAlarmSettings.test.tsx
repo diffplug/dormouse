@@ -41,7 +41,8 @@ it('picks each sink from a numbered menu by digit, and Escape closes a menu befo
   const container = document.createElement('div'); document.body.appendChild(container);
   const root = createRoot(container);
   const key = async (target: Element, init: KeyboardEventInit) => {
-    await act(async () => { target.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init })); });
+    // Down and up: a keyed choice acts on its release.
+    await act(async () => { for (const type of ['keydown', 'keyup']) target.dispatchEvent(new KeyboardEvent(type, { bubbles: true, cancelable: true, ...init })); });
   };
   try {
     await act(async () => root.render(<WorkspaceIdContext.Provider value="keys-workspace"><WorkspaceAlarmSettingsDialog onClose={onClose} /></WorkspaceIdContext.Provider>));

@@ -4,7 +4,7 @@ import { XIcon } from '@phosphor-icons/react';
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { ComponentProps, CSSProperties, HTMLAttributes, ReactNode, RefObject } from 'react';
-import { pressByKey, stepFocus } from './focus-step';
+import { holdKeyPress, stepFocus } from './focus-step';
 import { isComposingKey, isEditableTarget } from '../lib/dom';
 import type { CopyOutcome } from '../lib/mouse-selection';
 import { rectsEqual } from '../lib/rect-tween';
@@ -193,7 +193,7 @@ export const TODO_PILL_TRACKING_CLASS = 'tracking-[0.08em]';
 export const HEADER_PILL_CLASS = `shrink-0 rounded border border-current px-1.5 py-px text-xs font-semibold ${TODO_PILL_TRACKING_CLASS} hover:bg-current/10 focus:outline-none`;
 
 // Every button's press: a slight sink, by pointer or by its shortcut key
-// (`pressByKey`), with the transition for its hover wash and dimming too (an
+// (`holdKeyPress`), with the transition for its hover wash and dimming too (an
 // element takes one `transition-*`). `scale` composes with
 // a keyframe's `transform` and never reaches layout, so nothing beside the
 // button moves. Reduced motion drops the sink. `lib/src/site/docs-tokens.ts`
@@ -939,11 +939,9 @@ export function answerModalChoice(modal: HTMLElement, event: KeyboardEvent): boo
     .find(button => button.dataset.modalKey === name);
   if (!choice || document.querySelector('dialog[open]')) return false;
   event.preventDefault();
-  // Immediate: a modal under this one may listen after it, and may be the top
-  // by then, the browser's microtask checkpoint between listeners having let
-  // React unmount this one.
+  // Immediate: a modal under this one may listen after it.
   event.stopImmediatePropagation();
-  pressByKey(choice);
+  holdKeyPress(choice, event.code);
   return true;
 }
 

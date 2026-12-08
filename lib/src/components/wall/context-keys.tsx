@@ -1,5 +1,6 @@
 import { createContext, useContext } from 'react';
 import { Shortcut } from '../design';
+import { holdKeyPress, pressInactive } from '../focus-step';
 
 /** The properties' control keys, live whenever the properties show and labeled but for placement and close (`docs/specs/layout.md` → Header context menu). */
 export const CONTEXT_KEYS = {
@@ -41,46 +42,12 @@ export function Mnemonic({ text, k }: { text: string; k: string }) {
 /** Marks the control `key` activates; the context finds it by this. */
 export const contextKey = (key: string | undefined) => (key ? { 'data-context-key': key } : {});
 
-const inactive = (button: HTMLButtonElement) => button.disabled || button.getAttribute('aria-disabled') === 'true';
-
-/** Presses the control `key` names inside `root` (`holdContextPress`); a marked wrapper presses
+/** Presses the control `key` names inside `root` (`holdKeyPress`); a marked wrapper presses
  *  the button inside it. Returns whether a control answered. */
 export function activateContextKey(root: HTMLElement, key: string, code: string): boolean {
   const marked = root.querySelector<HTMLElement>(`[data-context-key="${CSS.escape(key)}"]`);
   const control = marked?.matches('button') ? marked as HTMLButtonElement : marked?.querySelector('button');
-  if (!control || inactive(control)) return false;
-  holdContextPress(control, code);
+  if (!control || pressInactive(control)) return false;
+  holdKeyPress(control, code);
   return true;
-}
-
-let held: ((act: boolean) => void) | undefined;
-
-/** Holds `button` down (`data-key-pressed`, which the shared press class sinks) while the key
- *  `code` stays down, and clicks it on that key's release, as a pointer's press acts on release.
- *  Another key pressed first lets it act at once, so rolled keys act in order; Escape, or the
- *  window losing focus, lets it go without acting, Escape consumed. */
-export function holdContextPress(button: HTMLButtonElement, code: string): void {
-  held?.(true);
-  const release = (event: KeyboardEvent) => { if (event.code === code) finish(true); };
-  const next = (event: KeyboardEvent) => {
-    if (event.code === code) return;
-    if (event.key !== 'Escape') return finish(true);
-    event.preventDefault();
-    event.stopPropagation();
-    finish(false);
-  };
-  const blur = () => finish(false);
-  const finish = (act: boolean) => {
-    window.removeEventListener('keyup', release, true);
-    window.removeEventListener('keydown', next, true);
-    window.removeEventListener('blur', blur);
-    button.removeAttribute('data-key-pressed');
-    held = undefined;
-    if (act && button.isConnected && !inactive(button)) button.click();
-  };
-  held = finish;
-  button.setAttribute('data-key-pressed', '');
-  window.addEventListener('keyup', release, true);
-  window.addEventListener('keydown', next, true);
-  window.addEventListener('blur', blur);
 }

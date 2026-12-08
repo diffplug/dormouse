@@ -2,8 +2,8 @@ import { createContext, Fragment, useCallback, useContext, useEffect, useLayoutE
 import { createPortal } from 'react-dom';
 import { ArrowCounterClockwiseIcon, ArrowLineUpIcon, ArrowSquareOutIcon, BellIcon, BrowserIcon, CheckIcon, CircleNotchIcon, CopyIcon, FolderSimpleIcon, InfoIcon, LinkBreakIcon, PlugIcon, PushPinIcon, TerminalIcon, WarningIcon, WrenchIcon, XIcon } from '@phosphor-icons/react';
 import { ELEVATED_PANE_SHADOW, OnOffSwitch, POPUP_SURFACE_CLASS, PRESS_SHRINK_CLASS, SUBTLE_ACTION_COLOR_CLASS, SUBTLE_ACTION_INTERACTION_CLASS, SUBTLE_ACTION_REST_COLOR_CLASS, TERMINAL_CONTEXT_SURFACE_CLASS, TERMINAL_CONTEXT_EXIT_MS, TERMINAL_CONTEXT_TEETH_PX, TERMINAL_SELECTION_BORDER_RADIUS } from '../design';
-import { stepFocus } from '../focus-step';
-import { activateContextKey, CONTEXT_KEYS, holdContextPress, ContextKeysContext, contextKey, contextKeyModifiersOk, KeyHint, Mnemonic } from './context-keys';
+import { holdKeyPress, stepFocus } from '../focus-step';
+import { activateContextKey, CONTEXT_KEYS, ContextKeysContext, contextKey, contextKeyModifiersOk, KeyHint, Mnemonic } from './context-keys';
 import { isEditableTarget } from '../../lib/dom';
 import { useOccludePaneWebviews } from '../../lib/pane-webview-occlusion';
 import { BROWSER_PROVIDER_IDS, parseRenderMode, renderModeFor, type BrowserAutomationProvider } from 'dor-lib-common/browser-providers';
@@ -458,7 +458,7 @@ const CHOICE_ROW_CLASS = `${ACTION_BOX_CLASS} ${PRESS_SHRINK_CLASS} justify-star
 
 /** A dialog over a context's content; a press beside it closes it. It takes focus, onto its first
  *  enabled choice where it has one, and gives it back as it goes. Its `choices` follow `children`,
- *  the nth keyed n up to nine, enabled or not, unless it names its own key; a key chooses on its release (`holdContextPress`);
+ *  the nth keyed n up to nine, enabled or not, unless it names its own key; a key chooses on its release (`holdKeyPress`);
  *  a last `[Esc]` row names the way out (`escape`). It holds every unmodified key: Tab and the arrows
  *  move, Escape closes. */
 function ContextDialog({ label, onClose, className, choices = [], escape = 'back', children }: {
@@ -491,7 +491,7 @@ function ContextDialog({ label, onClose, className, choices = [], escape = 'back
         else if (event.key === 'Escape') onClose();
         else {
           const choice = root.current?.querySelector<HTMLButtonElement>(`[data-choice-key="${CSS.escape(event.key)}"]`);
-          if (choice && !choice.disabled) holdContextPress(choice, event.code);
+          if (choice) holdKeyPress(choice, event.code);
         }
       }}>
       {children}
