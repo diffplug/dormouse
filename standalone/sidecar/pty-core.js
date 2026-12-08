@@ -1618,7 +1618,9 @@ module.exports.pacedTextRuns = pacedTextRuns;
 // sends. So every exited PTY pinned both for the life of the process, and a
 // process with no other work never exited. Call once the PTY has exited, when
 // ConPTY has flushed all it will. Optional chaining so a node-pty that renames
-// these internals degrades to the leak, not a crash.
+// these internals degrades to the leak, not a crash. Upstream:
+// microsoft/node-pty#1025 (exit) and #977 (kill); remove this once a release
+// we adopt fixes both (diffplug/dormouse#2142).
 function releaseExitedWindowsPty(p) {
   const agent = p?._agent;
   try { agent?._conoutSocketWorker?.dispose(); } catch { /* already disposed */ }
