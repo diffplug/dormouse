@@ -207,13 +207,22 @@ Motion is feedback, never decoration. Its values live once, as `--motion-*` at t
 | `--motion-fast` | 150ms | Hover, press, small fades, every exit, focus travel |
 | `--motion-enter` | 200ms | A popover-sized entrance: the terminal context, its scrim, the preview ghost |
 
-- **Never ease in.** `linear` is only for spinners and timers.
+- **Never ease in, except a collapse into a point**: the terminal context's exit accelerates into its pinhole, since an ease-out collapse is gone before the eye sees it. `linear` is only for spinners and timers.
 - **An exit is faster than its entrance**: `fast` after `enter`.
-- **Every button presses**, sinking to 97% (`PRESS_SHRINK_CLASS`) under a pointer or while its shortcut key is down (`holdKeyPress`), through the shared button classes (`modalActionButton`, `popupButton`, `chromeButton`, `pkButton`), never per call site. **Hover applies only to a fine pointer** (`@custom-variant hover` in `theme.css` and `site.css`), so a tap never sticks; a press needs no gate.
+- **Everything pressable presses**: buttons, menu and list rows, radios, sinking to 97% (`PRESS_SHRINK_CLASS`) under a pointer or while its key is down. It rides the shared classes (`modalActionButton`, `popupButton`, `chromeButton`, `pkButton`, `POPUP_MENU_ITEM_CLASS`, `themePreviewButton`), never per call site, so a new pressable control uses one of them or takes the class itself. **Hover applies only to a fine pointer** (`@custom-variant hover` in `theme.css` and `site.css`), so a tap never sticks; a press needs no gate.
+- **A key presses its control, never clicks it.** Every keyed choice goes through `holdKeyPress` in `lib/src/components/focus-step.ts`: down on keydown, acting on keyup, so a choice that closes its dialog shows before it goes (`docs/specs/layout.md` → Keyboard shortcuts (command mode) owns the rule). A test presses with a keydown and then a keyup. A command-mode key with no control acts on keydown.
+- **Judge motion in the running app.** A test proves a duration, never that the eye sees it: the ease-out context exit passed every test and looked instant.
 - **Reduced motion drops movement and scaling and keeps fades and colour changes.** In CSS, a keyframe's `transform` or `translate` is pinned `!important` so its opacity still plays; JS motion asks `motionIsInstant()`.
 - **Attention keeps its own length**: the alarm pulse, surface flash, copy fill, TODO flourish and spotlight write theirs where they are defined. A new token needs a second user.
 
 ## 6. Components
+
+### Keyboard Choices
+Every choice surface is driven from the keyboard as fully as from the mouse; `docs/specs/layout.md` → Keyboard shortcuts (command mode) and Menus own the contracts.
+- **Number every choice** `1`–`9` by position, disabled ones included, and answer its digit (pressed as above). `Enter` takes the focused default and `Esc` cancels. A dialog a program can raise is never numbered.
+- **Never a native `<select>`** or picker: a choice list is a numbered menu (`useAnchoredMenu`) or a list inside the surface that asked.
+- **Never let a key path depend on width.** A control a narrow tier hides keeps its key somewhere still shown.
+- **A right-click and a keyboard opening take the same keys**, and focus lands inside the surface either way.
 
 ### Doors
 Doors are the pane-header indicators on the baseboard. The most signature component in the system.
