@@ -44,6 +44,9 @@ type DorControlRoute =
    *  `message` — the active Workspace still mounting — if nothing ever does. */
   | { kind: 'none'; message: string };
 
+/** The verbs that take an unpromoted aux terminal's id as their `--surface`. */
+const AUX_TARGET_METHODS: ReadonlySet<string> = new Set([SURFACE_CONTROL_METHODS.read, SURFACE_CONTROL_METHODS.kill]);
+
 /** The host supplies this before cross-window routing. In-process requests
  * (OSC, fake adapter) capture the same origin from the renderer registry, once
  * on arrival, so a promotion during route retries cannot clear it. */
@@ -83,9 +86,13 @@ function resolveRoute(detail: DorControlRequest): DorControlRoute {
   if (reference !== undefined && typeof reference !== 'string') return { kind: 'error', message: 'Surface reference must be a string' };
   // A malformed handle names nothing anywhere, so no Wall need answer it.
   if (target?.kind === 'invalid') return { kind: 'error', message: target.message };
+  // `dor read` and `dor kill` reach an unpromoted aux terminal by its id, so a
+  // caller refused by its running work can stop it (`docs/specs/dor-cli.md` →
+  // "Aux callers and targets").
+  const auxTarget = target?.kind === 'id' && isAuxSession(target.id) ? target.id : null;
   if ((target?.kind === 'self' && detail.auxParentId)
-    || (target?.kind === 'id' && isAuxSession(target.id))) {
-    return { kind: 'error', message: 'Aux terminals are not public Surface targets; promote the aux terminal first' };
+    || (auxTarget && (params.surface !== reference || !AUX_TARGET_METHODS.has(detail.method)))) {
+    return { kind: 'error', message: 'Aux terminals are not public Surface targets except to `dor read` and `dor kill`; promote the aux terminal first' };
   }
   // Typed before use: `params` is whatever crossed the control socket, and a
   // non-string ref reaching `.trim()` would throw out of the window listener,
@@ -113,7 +120,9 @@ function resolveRoute(detail: DorControlRequest): DorControlRoute {
   }
   // An id names one Surface in the whole Window, so a command targeting
   // one is answered by whichever Workspace holds it, caller or not.
-  const owningTarget = target?.kind === 'id' ? wallHandleOwning(target.id) : null;
+  const owningTarget = auxTarget
+    ? wallHandleOwning(registry.get(auxTarget)?.aux?.parentId ?? '')
+    : target?.kind === 'id' ? wallHandleOwning(target.id) : null;
   if (owningTarget) return { kind: 'handle', handle: owningTarget };
   // The caller's own Workspace: `dor split` from a background Workspace lands
   // beside its caller, not in whichever Workspace the user is looking at.

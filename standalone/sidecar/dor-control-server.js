@@ -273,7 +273,7 @@ function createDorControlServer({ socketPath, socketDir, token, send, getAuxPare
 
     const surfaceId = typeof request.surfaceId === 'string' ? request.surfaceId : undefined;
     // Only the host knows an aux terminal's source before cross-window routing; the
-    // renderer refuses aux terminal targets (docs/specs/dor-cli.md -> Aux callers and targets).
+    // renderer decides which aux terminal targets it takes (docs/specs/dor-cli.md -> Aux callers and targets).
     const auxParentId = getAuxParentId(surfaceId);
 
     const timeout = setTimeout(() => {
