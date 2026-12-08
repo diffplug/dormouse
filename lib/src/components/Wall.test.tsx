@@ -5351,6 +5351,30 @@ describe('Wall on the Lath engine', () => {
     }
   });
 
+  it('takes focus for the user\'s own kill after a command kill revealed the same refusal', async () => {
+    const cleanup = untouchedShellWithAux({ untouched: false, auxBusy: true });
+    Object.assign(registry.get('surface:a')!.terminal, { rows: 24, buffer: { active: { baseY: 0, cursorY: 0, viewportY: 0 } } });
+    vi.spyOn(auxTerminals, 'auxHasWork').mockResolvedValue(true);
+    vi.spyOn(auxTerminals, 'openAux').mockResolvedValue({ id: 'surface:aux-a', parentId: 'surface:a' });
+    try {
+      await act(async () => root.render(<Wall initialPaneIds={['surface:a', 'surface:b']} initialMode="command" />));
+      await flush();
+      await dispatchKill('surface:a');
+      await flushFrame();
+      await flush();
+      await act(async () => {
+        container.querySelector<HTMLButtonElement>('[data-lath-leaf="surface:a"] button[aria-label="Kill"]')!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      });
+      await flushFrame();
+      await flush();
+      const context = container.querySelector<HTMLElement>('[data-terminal-context]')!;
+      expect(context.dataset.contextMode).toBe('aux');
+      expect(context.contains(document.activeElement)).toBe(true);
+    } finally {
+      cleanup();
+    }
+  });
+
   it('closes a Workspace whose only shell is untouched, with an idle untouched aux terminal, without confirming', async () => {
     const cleanup = untouchedShellWithAux({ untouched: true, auxBusy: false });
     try {

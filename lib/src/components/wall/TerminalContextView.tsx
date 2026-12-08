@@ -574,10 +574,9 @@ export function ContextShell({ kind, mode, closing = false, origin, takeFocus = 
     element.style.setProperty('--context-origin-x', `${origin ? origin.x - rect.left : across('left', 'right', rect.width)}px`);
     element.style.setProperty('--context-origin-y', `${origin ? origin.y - rect.top : across('top', 'bottom', rect.height)}px`);
   }, [origin, teeth]);
-  // A dialog shown on opening has already taken focus. Read at mount only: a
-  // later prop change never moves focus.
-  const focusOnShow = useRef(takeFocus);
-  useEffect(() => { if (!closing && focusOnShow.current && !surface.current?.contains(document.activeElement)) surface.current?.focus({ preventScroll: true }); }, [closing]);
+  // A dialog shown on opening has already taken focus. `takeFocus` turning true
+  // is the user's own gesture re-revealing this same context, so it focuses then.
+  useEffect(() => { if (!closing && takeFocus && !surface.current?.contains(document.activeElement)) surface.current?.focus({ preventScroll: true }); }, [closing, takeFocus]);
   const close = useCallback(() => { if (surface.current) snapshotExit(surface.current, content); onClose(); }, [onClose, content]);
   useEffect(() => {
     if (closing) return;
