@@ -1774,9 +1774,22 @@ module.exports.create = function create(send, ptyModule, { platform = process.pl
     console.error(`[pty-core] spawn failed for ${id}:`, err.message);
     send('error', { id, message: err.message });
     // `error` reaches no webview, so a first spawn that failed also exits, or
-    // its seeded command runs forever. A live generation it would have
-    // replaced still speaks for the id, and has not exited.
-    if (!ptys.has(id)) send('exit', { id, exitCode: 1, signal: undefined });
+    // its seeded command runs forever.
+    const live = ptys.get(id);
+    if (!live) {
+      send('exit', { id, exitCode: 1, signal: undefined });
+      return;
+    }
+    // A live generation this spawn was to replace is already retired above
+    // the PTY owner: the webview finished its run, and each host ended its
+    // stream before asking. Stop it as the spawn would have, unlisted like a
+    // kill, so its own exit ends the Session rather than leave a shell no
+    // layer above still reads.
+    cancelRepaint(id);
+    cancelInput(id);
+    ptys.delete(id);
+    ptyShells.delete(id);
+    try { stopPty(live); } catch (error) { console.error(`[pty-core] stopping the live PTY under ${id} failed:`, error.message); }
   }
 
   function spawn(id, options) {
