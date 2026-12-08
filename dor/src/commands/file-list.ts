@@ -112,8 +112,22 @@ async function gitFiles(git: string, cwd: string, signal?: AbortSignal): Promise
   // is at the path without following a link there or in a folder above it,
   // which in an untrusted repository may point at a network share.
   const entries = listed.stdout.split('\0').filter(Boolean);
+  const folders = new Map<string, string | null>();
+  const folder = (dir: string): string | null => {
+    if (!folders.has(dir)) {
+      const up = dirname(dir);
+      let real: string | null = null;
+      // A folder under a missing one is missing too, with no walk of its own.
+      if (dir === '.' || up === '.' || folder(up) !== null) {
+        try { real = localRealpathSync(join(cwd, dir)).path; } catch { /* missing or not local */ }
+      }
+      folders.set(dir, real);
+    }
+    return folders.get(dir)!;
+  };
   const onDisk = (path: string) => {
-    try { lstatSync(join(localRealpathSync(dirname(join(cwd, path))).path, basename(path))); return true; } catch { return false; }
+    const dir = folder(dirname(path));
+    try { return dir !== null && !!lstatSync(join(dir, basename(path))); } catch { return false; }
   };
   const gone = new Set(entries.filter(entry => entry.startsWith('R ') || (entry.startsWith('S ') && !onDisk(entry.slice(2)))).map(entry => entry.slice(2)));
   return [...new Set(entries.map(entry => entry.slice(2)))].filter(path => !gone.has(path)).sort(byPath);
