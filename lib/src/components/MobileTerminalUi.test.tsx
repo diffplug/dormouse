@@ -392,6 +392,33 @@ describe('MobileTerminalUi physical keyboard', () => {
     expect(onSendInput).not.toHaveBeenCalled();
   });
 
+  // A drag selects as it crosses the circle, on a pointermove, which grants no
+  // user activation; the clipboard read waits for the finger to lift.
+  it('pastes a Paste picked mid-drag when that finger lifts, and never after a cancel', () => {
+    const onPaste = vi.fn();
+    const { terminal } = renderUi({ onPaste });
+    vi.spyOn(gestureMenu, 'finishMobileGesture').mockReturnValue({
+      state: gestureMenu.MOBILE_GESTURE_IDLE_STATE,
+      action: { kind: 'paste' },
+    });
+    act(() => {
+      terminal.dispatchEvent(pointerEvent('pointerdown'));
+      terminal.dispatchEvent(pointerEvent('pointermove', { clientX: 80 }));
+    });
+    expect(onPaste).not.toHaveBeenCalled();
+    act(() => { terminal.dispatchEvent(pointerEvent('pointerup', { clientX: 80 })); });
+    expect(onPaste).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      terminal.dispatchEvent(pointerEvent('pointerdown'));
+      terminal.dispatchEvent(pointerEvent('pointermove', { clientX: 80 }));
+      terminal.dispatchEvent(pointerEvent('pointercancel', { clientX: 80 }));
+    });
+    vi.mocked(gestureMenu.finishMobileGesture).mockReturnValue({ state: gestureMenu.MOBILE_GESTURE_IDLE_STATE });
+    act(() => { terminal.dispatchEvent(pointerEvent('pointerup', { clientX: 80 })); });
+    expect(onPaste).toHaveBeenCalledTimes(1);
+  });
+
   it('mounts a fresh rose for a press during the last one\'s exit', () => {
     const onSendInput = vi.fn();
     const { container, terminal } = renderUi({ onSendInput });

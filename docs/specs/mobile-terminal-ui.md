@@ -67,7 +67,7 @@ Source of truth: the `RADIUS_*` constants in `lib/src/lib/mobile-gesture-menu.ts
 
 Each diagonal group carries three options — its primary and two secondaries.
 
-**Must run every rose option on release, with no confirmation**: `⌃C` is often sent twice in quick succession to stop an agent. **Must close the composer and forget its draft when the active Session changes**, so it never reaches a Session the phone did not pick. **Must open a second exploded-option menu for `Quit`** instead of sending input, under the same reset-center, highlight, and select rules as normal option selection.
+**Never confirm a rose option**: `⌃C` is often sent twice in quick succession to stop an agent. **Must read the clipboard for `Paste` on the selecting finger's release**, since a selection made by crossing the circle arrives on a move, which grants no user activation. **Must close the composer and forget its draft when the active Session changes**, so it never reaches a Session the phone did not pick. **Must open a second exploded-option menu for `Quit`** instead of sending input, under the same reset-center, highlight, and select rules as normal option selection.
 
 Source of truth: `MOBILE_GESTURE_GROUPS` and `MOBILE_GESTURE_QUIT_GROUP` in `lib/src/lib/mobile-gesture-menu.ts`; `MOBILE_TERMINAL_KEY_SEQUENCES` in `lib/src/components/MobileTerminalUi.tsx`.
 

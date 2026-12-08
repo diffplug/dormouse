@@ -760,6 +760,10 @@ export function MobileTerminalUi({
   const edgeMomentumFrameRef = useRef<number | null>(null);
   const gestureStateRef = useRef<MobileGestureTrackingState>(MOBILE_GESTURE_IDLE_STATE);
   const completedGesturePointerIdRef = useRef<number | null>(null);
+  // The pointer whose drag picked Paste: a drag selects as it crosses the
+  // circle, on a pointermove, which grants no user activation, so the
+  // clipboard read waits for that finger's pointerup (WebKit refuses it otherwise).
+  const pasteOnReleaseRef = useRef<number | null>(null);
   const gestureCompletionTimerRef = useRef<number | null>(null);
   const cursorPointerIdRef = useRef<number | null>(null);
   const cursorPointerTargetRef = useRef<EventTarget | null>(null);
@@ -1130,7 +1134,8 @@ export function MobileTerminalUi({
       const completionState = completeMobileGesture(nextState);
       completedGesturePointerIdRef.current = event.pointerId;
       commitGestureState(completionState ?? result.state);
-      executeGestureAction(result.action);
+      if (result.action.kind === 'paste') pasteOnReleaseRef.current = event.pointerId;
+      else executeGestureAction(result.action);
       if (completionState) scheduleGestureCompletionClear();
       return;
     }
@@ -1178,6 +1183,10 @@ export function MobileTerminalUi({
       return;
     }
 
+    if (pasteOnReleaseRef.current === event.pointerId) {
+      pasteOnReleaseRef.current = null;
+      void onPaste?.();
+    }
     const state = gestureStateRef.current;
     if (state.phase === 'complete' && state.pointerId === event.pointerId) {
       event.preventDefault();
@@ -1205,7 +1214,7 @@ export function MobileTerminalUi({
     commitGestureState(completionState ?? result.state);
     executeGestureAction(result.action);
     if (completionState) scheduleGestureCompletionClear();
-  }, [commitGestureState, endEdgeScroll, executeGestureAction, scheduleGestureCompletionClear]);
+  }, [commitGestureState, endEdgeScroll, executeGestureAction, onPaste, scheduleGestureCompletionClear]);
 
   const handlePaneFocusStartCapture = useCallback((event: SyntheticEvent<HTMLDivElement>) => {
     if (browserShown || isPortaledTarget(event)) return;
@@ -1225,6 +1234,7 @@ export function MobileTerminalUi({
       return;
     }
 
+    if (pasteOnReleaseRef.current === event.pointerId) pasteOnReleaseRef.current = null;
     const state = gestureStateRef.current;
     if (state.phase === 'complete' && state.pointerId === event.pointerId) {
       completedGesturePointerIdRef.current = null;
