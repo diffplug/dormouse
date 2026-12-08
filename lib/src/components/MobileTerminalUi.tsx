@@ -22,7 +22,6 @@ import {
 } from '@phosphor-icons/react';
 import { clsx } from 'clsx';
 import {
-  MobileGestureConfirmDialog,
   MobileGestureRadialMenu,
 } from './MobileGestureRadialMenu';
 import {
@@ -614,8 +613,6 @@ function SessionRow({ session, onSelect }: {
   );
 }
 
-type MobileGestureConfirmationAction = Extract<MobileGestureAction, { kind: 'confirm' }>;
-
 function localPointerPoint(event: PointerEvent<HTMLElement>): MobileGesturePoint {
   const rect = event.currentTarget.getBoundingClientRect();
   return {
@@ -647,12 +644,12 @@ function isPortaledTarget(event: SyntheticEvent<HTMLElement>): boolean {
   return !event.currentTarget.contains(event.target as Node);
 }
 
-/** A control inside the host (`MobileWall`'s header buttons) or the confirm
- *  dialog is not pane content: it takes its own press. Fields are left out:
+/** A control inside the host (`MobileWall`'s header buttons) is not pane
+ *  content: it takes its own press. Fields are left out:
  *  xterm's offscreen helper textarea is never what a press lands on. */
 function isHostControlTarget(target: EventTarget | null): boolean {
   return target instanceof Element
-    && target.closest('button, a[href], select, [role="button"], [data-mobile-gesture-dialog]') !== null;
+    && target.closest('button, a[href], select, [role="button"]') !== null;
 }
 
 function consumeNativeTouchOrScrollEvent(event: Event): void {
@@ -772,7 +769,6 @@ export function MobileTerminalUi({
   const [gestureState, setGestureState] = useState<MobileGestureTrackingState>(MOBILE_GESTURE_IDLE_STATE);
   // Keys the rose, so each gesture mounts a fresh one (`MobileGestureRadialMenu`).
   const [gestureCount, setGestureCount] = useState(0);
-  const [pendingGestureConfirmation, setPendingGestureConfirmation] = useState<MobileGestureConfirmationAction | null>(null);
   const [composing, setComposing] = useState(false);
   const [keyboardInset, setKeyboardInset] = useState(NO_KEYBOARD_INSET);
   const inset = composing ? keyboardInset : NO_KEYBOARD_INSET;
@@ -881,13 +877,12 @@ export function MobileTerminalUi({
   }, [closeComposer, onPaste, sendInput]);
 
   // A physical keyboard types straight into the terminal while the composer is
-  // closed and no gesture confirmation is asking, once an open copy editor has
+  // closed, once an open copy editor has
   // taken the keys that are its own. No soft keyboard reaches
   // here: one opens only for a focused field. Its Command+V and Ctrl+V come
   // back from the page as a `paste` on the same targets.
-  const confirming = pendingGestureConfirmation !== null;
   useEffect(() => {
-    if (!terminalInteractive || composing || confirming || view !== 'terminal') return;
+    if (!terminalInteractive || composing || view !== 'terminal') return;
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
       const root = rootRef.current;
       if (!root || event.defaultPrevented || isComposingKey(event)) return;
@@ -915,7 +910,7 @@ export function MobileTerminalUi({
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('paste', onNativePaste);
     };
-  }, [activeSessionId, composing, confirming, onPaste, sendInput, terminalInteractive, view]);
+  }, [activeSessionId, composing, onPaste, sendInput, terminalInteractive, view]);
 
   useEffect(() => {
     if (!terminalInteractive || view !== 'terminal') closeComposer();
@@ -954,21 +949,8 @@ export function MobileTerminalUi({
       sendInput(action.text);
       return;
     }
-    if (action.kind === 'paste') {
-      void onPaste?.();
-      return;
-    }
-    if (action.kind === 'confirm') {
-      setPendingGestureConfirmation(action);
-    }
+    if (action.kind === 'paste') void onPaste?.();
   }, [activeSessionId, onGestureInput, onPaste, sendInput]);
-
-  const confirmPendingGestureAction = useCallback(() => {
-    if (!pendingGestureConfirmation) return;
-    const confirmedAction = pendingGestureConfirmation.action;
-    setPendingGestureConfirmation(null);
-    executeGestureAction(confirmedAction);
-  }, [executeGestureAction, pendingGestureConfirmation]);
 
   useEffect(() => {
     if (touchMode === 'cursor' && !cursorTouchAvailable) {
@@ -1030,15 +1012,13 @@ export function MobileTerminalUi({
     stopEdgeScroll();
     clearGestureCompletionTimer();
     commitGestureState(MOBILE_GESTURE_IDLE_STATE);
-    setPendingGestureConfirmation(null);
   }, [clearGestureCompletionTimer, commitGestureState, terminalInteractive, touchMode, stopEdgeScroll]);
 
   // The consumer may change the active Session on its own (Pocket falls back to
-  // another when the active one closes). A confirmation or a draft was meant
-  // for the Session it opened on, so neither is sent to the next, nor kept to
-  // come back when Type opens on it.
+  // another when the active one closes). A draft was meant for the Session it
+  // opened on, so it is neither sent to the next nor kept to come back when
+  // Type opens on it.
   useEffect(() => {
-    setPendingGestureConfirmation(null);
     closeComposer();
     keptDraftRef.current = '';
   }, [activeSessionId, closeComposer]);
@@ -1095,7 +1075,6 @@ export function MobileTerminalUi({
     event.stopPropagation();
     capturePointer(event.currentTarget, event.pointerId);
     clearGestureCompletionTimer();
-    setPendingGestureConfirmation(null);
     completedGesturePointerIdRef.current = null;
 
     const origin = localPointerPoint(event);
@@ -1108,8 +1087,8 @@ export function MobileTerminalUi({
       commitGestureState(MOBILE_GESTURE_IDLE_STATE);
       return;
     }
-    // The composer covers the top of the panned terminal, and the rose and its
-    // confirmation are placed in the whole pane, so they would open beneath it.
+    // The composer covers the top of the panned terminal, and the rose is
+    // placed in the whole pane, so it would open beneath it.
     // The press is still taken here, which keeps the composer's field focused.
     if (composing) {
       commitGestureState(MOBILE_GESTURE_IDLE_STATE);
@@ -1292,13 +1271,6 @@ export function MobileTerminalUi({
       >
         <div className="flex h-full min-h-0 flex-col">{terminal}</div>
         <MobileGestureRadialMenu key={gestureCount} state={gestureState} />
-        {pendingGestureConfirmation ? (
-          <MobileGestureConfirmDialog
-            confirmation={pendingGestureConfirmation.confirmation}
-            onCancel={() => setPendingGestureConfirmation(null)}
-            onConfirm={confirmPendingGestureAction}
-          />
-        ) : null}
       </div>
 
       {browserShown ? null : (

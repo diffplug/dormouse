@@ -67,7 +67,7 @@ Source of truth: the `RADIUS_*` constants in `lib/src/lib/mobile-gesture-menu.ts
 
 Each diagonal group carries three options — its primary and two secondaries.
 
-**Must confirm `⌃C` and `Paste` in an in-pane modal before running them**; a press outside the modal cancels it and starts nothing. **Must drop that confirmation, and close the composer and forget its draft, when the active Session changes**, so neither reaches a Session the phone did not pick. **Must open a second exploded-option menu for `Quit`** instead of sending input, under the same reset-center, highlight, and select rules as normal option selection.
+**Must run every rose option on release, with no confirmation**: `⌃C` is often sent twice in quick succession to stop an agent. **Must close the composer and forget its draft when the active Session changes**, so it never reaches a Session the phone did not pick. **Must open a second exploded-option menu for `Quit`** instead of sending input, under the same reset-center, highlight, and select rules as normal option selection.
 
 Source of truth: `MOBILE_GESTURE_GROUPS` and `MOBILE_GESTURE_QUIT_GROUP` in `lib/src/lib/mobile-gesture-menu.ts`; `MOBILE_TERMINAL_KEY_SEQUENCES` in `lib/src/components/MobileTerminalUi.tsx`.
 
@@ -95,7 +95,7 @@ Source of truth: `MobileTerminalUi` and `Composer` in `lib/src/components/Mobile
 
 ## Physical keyboard
 
-**While the composer is closed, no gesture confirmation is open, and the terminal is showing, a physical keyboard types straight into the terminal**, except the keys an open copy editor takes (`docs/specs/mouse-and-clipboard.md` → "4.3 Keys"). **Must leave to the page** a key aimed at a focused field or control, a Command or Option chord, the `Ctrl (+Shift) + V` paste chord, and IME composition. **Never take the page's keys or pastes while the composition is inert.**
+**While the composer is closed and the terminal is showing, a physical keyboard types straight into the terminal**, except the keys an open copy editor takes (`docs/specs/mouse-and-clipboard.md` → "4.3 Keys"). **Must leave to the page** a key aimed at a focused field or control, a Command or Option chord, the `Ctrl (+Shift) + V` paste chord, and IME composition. **Never take the page's keys or pastes while the composition is inert.**
 
 Source of truth: `hardwareKeySequence` and `isHardwareKeyTarget` in `lib/src/components/MobileTerminalUi.tsx`.
 

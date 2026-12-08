@@ -11,7 +11,6 @@ import {
   RADIUS_FADE_START,
   RADIUS_SELECT,
   translatedPoint,
-  type MobileGestureConfirmation,
   type MobileGestureDirection,
   type MobileGestureOptionIndex,
   type MobileGesturePoint,
@@ -496,68 +495,6 @@ export function MobileGestureRadialMenu({ state }: { state: MobileGestureTrackin
 
       {rootOptions}
       {quitOptions}
-    </div>
-  );
-}
-
-export function MobileGestureConfirmDialog({
-  confirmation,
-  onCancel,
-  onConfirm,
-}: {
-  confirmation: MobileGestureConfirmation;
-  onCancel: () => void;
-  onConfirm: () => void;
-}) {
-  const copy = confirmation === 'ctrlC'
-    ? {
-        title: 'Send ⌃C?',
-        body: 'Interrupt the running terminal app.',
-        action: 'Send ⌃C',
-      }
-    : {
-        title: 'Paste?',
-        body: 'Read the clipboard and paste into this pane.',
-        action: 'Paste',
-      };
-
-  return (
-    // A press outside the panel cancels and does nothing else: the marker keeps
-    // the host from also opening a rose under it.
-    <div
-      data-mobile-gesture-dialog
-      className="absolute inset-0 z-30 grid place-items-center bg-app-bg/55 px-6"
-      onPointerDown={(event) => {
-        event.preventDefault();
-        onCancel();
-      }}
-    >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label={copy.title}
-        className="pointer-events-auto w-full max-w-64 rounded border border-border bg-surface-raised p-3 font-mono text-foreground shadow-[0_16px_48px_rgba(0,0,0,0.45)]"
-        onPointerDown={(event) => event.stopPropagation()}
-      >
-        <div className="text-sm font-semibold">{copy.title}</div>
-        <div className="mt-1 text-xs leading-snug text-muted">{copy.body}</div>
-        <div className="mt-3 grid grid-cols-2 gap-2 text-xs">
-          <button
-            type="button"
-            onClick={onCancel}
-            className="rounded border border-border px-2 py-1.5 text-muted transition-colors hover:bg-header-inactive-bg hover:text-foreground focus-visible:outline focus-visible:outline-1 focus-visible:outline-focus-ring"
-          >
-            Cancel
-          </button>
-          <button
-            type="button"
-            onClick={onConfirm}
-            className="rounded bg-header-active-bg px-2 py-1.5 text-header-active-fg transition-colors focus-visible:outline focus-visible:outline-1 focus-visible:outline-focus-ring"
-          >
-            {copy.action}
-          </button>
-        </div>
-      </div>
     </div>
   );
 }

@@ -29,23 +29,11 @@ export interface MobileGestureBounds {
   height: number;
 }
 
-export type MobileGestureDirectAction =
+export type MobileGestureAction =
   | { kind: 'input'; input: MobileGestureInputId }
   | { kind: 'text'; text: string }
   | { kind: 'paste' }
   | { kind: 'quitMenu' };
-
-export type MobileGestureConfirmableAction = Extract<MobileGestureDirectAction, { kind: 'input' | 'paste' }>;
-
-export type MobileGestureConfirmation = 'ctrlC' | 'paste';
-
-export type MobileGestureAction =
-  | MobileGestureDirectAction
-  | {
-      kind: 'confirm';
-      confirmation: MobileGestureConfirmation;
-      action: MobileGestureConfirmableAction;
-    };
 
 export interface MobileGestureOption {
   label: string;
@@ -169,10 +157,7 @@ export const MOBILE_GESTURE_GROUPS: Record<MobileGestureDirection, MobileGesture
   nw: {
     options: [
       { label: 'Esc', action: { kind: 'input', input: 'esc' } },
-      {
-        label: '⌃C',
-        action: { kind: 'confirm', confirmation: 'ctrlC', action: { kind: 'input', input: 'ctrlC' } },
-      },
+      { label: '⌃C', action: { kind: 'input', input: 'ctrlC' } },
       { label: 'Quit', action: { kind: 'quitMenu' } },
     ],
   },
@@ -184,7 +169,7 @@ export const MOBILE_GESTURE_GROUPS: Record<MobileGestureDirection, MobileGesture
   ne: {
     options: [
       { label: 'Backspace', action: { kind: 'input', input: 'backspace' } },
-      { label: 'Paste', action: { kind: 'confirm', confirmation: 'paste', action: { kind: 'paste' } } },
+      { label: 'Paste', action: { kind: 'paste' } },
       { label: 'n', action: { kind: 'text', text: 'n' } },
     ],
   },

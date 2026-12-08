@@ -392,22 +392,6 @@ describe('MobileTerminalUi physical keyboard', () => {
     expect(onSendInput).not.toHaveBeenCalled();
   });
 
-  it('types nothing while a gesture\'s confirmation is open', () => {
-    const onSendInput = vi.fn();
-    const { container, terminal } = renderUi({ onSendInput });
-    vi.spyOn(gestureMenu, 'finishMobileGesture').mockReturnValue({
-      state: gestureMenu.MOBILE_GESTURE_IDLE_STATE,
-      action: { kind: 'confirm', confirmation: 'ctrlC', action: { kind: 'input', input: 'ctrlC' } },
-    });
-    act(() => {
-      terminal.dispatchEvent(pointerEvent('pointerdown'));
-      terminal.dispatchEvent(pointerEvent('pointerup'));
-    });
-    expect(container.querySelector('[data-mobile-gesture-dialog]')).not.toBeNull();
-    expect(keydown(document.body, { key: 'Enter' }).defaultPrevented).toBe(false);
-    expect(onSendInput).not.toHaveBeenCalled();
-  });
-
   it('mounts a fresh rose for a press during the last one\'s exit', () => {
     const onSendInput = vi.fn();
     const { container, terminal } = renderUi({ onSendInput });
@@ -425,35 +409,13 @@ describe('MobileTerminalUi physical keyboard', () => {
     expect(rose()).not.toBe(exiting);
   });
 
-  it('takes a press outside a gesture\'s confirmation as its cancel alone', () => {
-    const onSendInput = vi.fn();
-    const { container, terminal } = renderUi({ onSendInput });
-    const begin = vi.spyOn(gestureMenu, 'beginMobileGesture');
-    vi.spyOn(gestureMenu, 'finishMobileGesture').mockReturnValue({
-      state: gestureMenu.MOBILE_GESTURE_IDLE_STATE,
-      action: { kind: 'confirm', confirmation: 'ctrlC', action: { kind: 'input', input: 'ctrlC' } },
-    });
-    act(() => {
-      terminal.dispatchEvent(pointerEvent('pointerdown'));
-      terminal.dispatchEvent(pointerEvent('pointerup'));
-    });
-    const outside = container.querySelector('[role="dialog"]')!.parentElement!;
-    act(() => {
-      outside.dispatchEvent(pointerEvent('pointerdown', { pointerId: 8 }));
-      outside.dispatchEvent(pointerEvent('pointerup', { pointerId: 8 }));
-    });
-    expect(begin).toHaveBeenCalledTimes(1);
-    expect(container.querySelector('[role="dialog"]')).toBeNull();
-    expect(onSendInput).not.toHaveBeenCalled();
-  });
-
   it('opens no rose while the composer covers the top of the panned terminal', () => {
     const onSendInput = vi.fn();
-    const { container, terminal, typeButton, field } = renderUi({ onSendInput });
+    const { terminal, typeButton, field } = renderUi({ onSendInput });
     const begin = vi.spyOn(gestureMenu, 'beginMobileGesture');
     vi.spyOn(gestureMenu, 'finishMobileGesture').mockReturnValue({
       state: gestureMenu.MOBILE_GESTURE_IDLE_STATE,
-      action: { kind: 'confirm', confirmation: 'ctrlC', action: { kind: 'input', input: 'ctrlC' } },
+      action: { kind: 'input', input: 'ctrlC' },
     });
     act(() => typeButton.click());
     act(() => {
@@ -461,29 +423,16 @@ describe('MobileTerminalUi physical keyboard', () => {
       terminal.dispatchEvent(pointerEvent('pointerup'));
     });
     expect(begin).not.toHaveBeenCalled();
-    expect(container.querySelector('[data-mobile-gesture-dialog]')).toBeNull();
     expect(field()).not.toBeNull();
     expect(onSendInput).not.toHaveBeenCalled();
   });
 
   // Pocket moves to another Session when the active one closes on the computer.
-  it('drops a confirmation and closes the composer when the active Session changes under them', () => {
+  it('closes the composer when the active Session changes under it', () => {
     const onSendInput = vi.fn();
     vi.spyOn(activity, 'acknowledgeSession').mockImplementation(() => {});
     const sessionsOn = (id: string) => ({ onSendInput, sessions: [{ id, title: id, active: true, episode: null }] });
-    const { container, terminal, typeButton, field, renderWith } = renderUi(sessionsOn('pane-a'));
-    vi.spyOn(gestureMenu, 'finishMobileGesture').mockReturnValue({
-      state: gestureMenu.MOBILE_GESTURE_IDLE_STATE,
-      action: { kind: 'confirm', confirmation: 'ctrlC', action: { kind: 'input', input: 'ctrlC' } },
-    });
-    act(() => {
-      terminal.dispatchEvent(pointerEvent('pointerdown'));
-      terminal.dispatchEvent(pointerEvent('pointerup'));
-    });
-    expect(container.querySelector('[data-mobile-gesture-dialog]')).not.toBeNull();
-    renderWith(sessionsOn('pane-b'));
-    expect(container.querySelector('[data-mobile-gesture-dialog]')).toBeNull();
-
+    const { typeButton, field, renderWith } = renderUi(sessionsOn('pane-a'));
     act(() => typeButton.click());
     expect(field()).not.toBeNull();
     renderWith(sessionsOn('pane-c'));
