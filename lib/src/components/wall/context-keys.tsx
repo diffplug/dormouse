@@ -1,5 +1,6 @@
 import { createContext, useContext } from 'react';
 import { Shortcut } from '../design';
+import { pressByKey } from '../focus-step';
 
 /** The properties' control keys, live whenever the properties show and labeled but for placement and close (`docs/specs/layout.md` → Header context menu). */
 export const CONTEXT_KEYS = {
@@ -47,6 +48,6 @@ export function activateContextKey(root: HTMLElement, key: string): boolean {
   const marked = root.querySelector<HTMLElement>(`[data-context-key="${CSS.escape(key)}"]`);
   const control = marked?.matches('button') ? marked as HTMLButtonElement : marked?.querySelector('button');
   if (!control || control.disabled || control.getAttribute('aria-disabled') === 'true') return false;
-  control.click();
+  pressByKey(control);
   return true;
 }

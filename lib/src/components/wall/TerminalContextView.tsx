@@ -2,7 +2,7 @@ import { createContext, Fragment, useCallback, useContext, useEffect, useLayoutE
 import { createPortal } from 'react-dom';
 import { ArrowCounterClockwiseIcon, ArrowLineUpIcon, ArrowSquareOutIcon, BellIcon, BrowserIcon, CheckIcon, CircleNotchIcon, CopyIcon, FolderSimpleIcon, InfoIcon, LinkBreakIcon, PlugIcon, PushPinIcon, TerminalIcon, WarningIcon, WrenchIcon, XIcon } from '@phosphor-icons/react';
 import { ELEVATED_PANE_SHADOW, OnOffSwitch, POPUP_SURFACE_CLASS, PRESS_SHRINK_CLASS, SUBTLE_ACTION_COLOR_CLASS, SUBTLE_ACTION_INTERACTION_CLASS, SUBTLE_ACTION_REST_COLOR_CLASS, TERMINAL_CONTEXT_SURFACE_CLASS, TERMINAL_CONTEXT_EXIT_MS, TERMINAL_CONTEXT_TEETH_PX, TERMINAL_SELECTION_BORDER_RADIUS } from '../design';
-import { stepFocus } from '../focus-step';
+import { pressByKey, stepFocus } from '../focus-step';
 import { activateContextKey, CONTEXT_KEYS, ContextKeysContext, contextKey, contextKeyModifiersOk, KeyHint, Mnemonic } from './context-keys';
 import { isEditableTarget } from '../../lib/dom';
 import { useOccludePaneWebviews } from '../../lib/pane-webview-occlusion';
@@ -489,7 +489,10 @@ function ContextDialog({ label, onClose, className, choices = [], escape = 'back
         const steps = event.key === 'Tab' ? (event.shiftKey ? -1 : 1) : event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0;
         if (steps) stepFocus(Array.from(root.current?.querySelectorAll<HTMLElement>('button:not(:disabled)') ?? []), steps);
         else if (event.key === 'Escape') onClose();
-        else root.current?.querySelector<HTMLButtonElement>(`[data-choice-key="${CSS.escape(event.key)}"]`)?.click();
+        else {
+          const choice = root.current?.querySelector<HTMLButtonElement>(`[data-choice-key="${CSS.escape(event.key)}"]`);
+          if (choice) pressByKey(choice);
+        }
       }}>
       {children}
       {/* Numbered wherever the dialog shows, the terminal mode's included. */}

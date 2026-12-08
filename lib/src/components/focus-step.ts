@@ -23,6 +23,19 @@ export function stepFocus(items: HTMLElement[], delta: number): void {
  */
 export function pickByDigit(event: { key: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean }, rows: HTMLElement[]): boolean {
   if (!/^[0-9]$/.test(event.key) || event.metaKey || event.ctrlKey || event.altKey) return false;
-  rows.find((row) => row.getAttribute('aria-keyshortcuts') === event.key)?.click();
+  const row = rows.find((row) => row.getAttribute('aria-keyshortcuts') === event.key);
+  if (row) pressByKey(row);
   return true;
+}
+
+/** How long a key's press holds a button down: `MOTION_MS.fast` in design.tsx, which imports this module. */
+export const KEY_PRESS_MS = 150;
+
+/** Clicks `button` for its shortcut, marking it `data-key-pressed` for one
+ *  beat so `PRESS_SHRINK_CLASS` sinks it as a pointer's press would. A button
+ *  the click removes simply never shows it. */
+export function pressByKey(button: HTMLElement): void {
+  button.setAttribute('data-key-pressed', '');
+  setTimeout(() => button.removeAttribute('data-key-pressed'), KEY_PRESS_MS);
+  button.click();
 }

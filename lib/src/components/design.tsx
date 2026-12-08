@@ -4,7 +4,7 @@ import { XIcon } from '@phosphor-icons/react';
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { ComponentProps, CSSProperties, HTMLAttributes, ReactNode, RefObject } from 'react';
-import { stepFocus } from './focus-step';
+import { pressByKey, stepFocus } from './focus-step';
 import { isComposingKey, isEditableTarget } from '../lib/dom';
 import type { CopyOutcome } from '../lib/mouse-selection';
 import { rectsEqual } from '../lib/rect-tween';
@@ -192,12 +192,13 @@ export const TODO_PILL_TRACKING_CLASS = 'tracking-[0.08em]';
 // is the caller's: `transition-colors`, or PRESS_SHRINK_CLASS on a button.
 export const HEADER_PILL_CLASS = `shrink-0 rounded border border-current px-1.5 py-px text-xs font-semibold ${TODO_PILL_TRACKING_CLASS} hover:bg-current/10 focus:outline-none`;
 
-// Every button's press: a slight sink, with the transition for its hover wash
-// and dimming too (an element takes one `transition-*`). `scale` composes with
+// Every button's press: a slight sink, by pointer or by its shortcut key
+// (`pressByKey`), with the transition for its hover wash and dimming too (an
+// element takes one `transition-*`). `scale` composes with
 // a keyframe's `transform` and never reaches layout, so nothing beside the
 // button moves. Reduced motion drops the sink. `lib/src/site/docs-tokens.ts`
 // spells the site's own.
-export const PRESS_SHRINK_CLASS = 'transition motion-safe:active:scale-[0.97]';
+export const PRESS_SHRINK_CLASS = 'transition motion-safe:active:scale-[0.97] motion-safe:data-key-pressed:scale-[0.97]';
 
 // Letter-spacing for the alarm overlay's `SPEAKING` / `SPOKEN` labels — wider
 // tracking keeps the small all-caps label legible over the wash.
@@ -942,7 +943,7 @@ export function answerModalChoice(modal: HTMLElement, event: KeyboardEvent): boo
   // by then, the browser's microtask checkpoint between listeners having let
   // React unmount this one.
   event.stopImmediatePropagation();
-  choice.click();
+  pressByKey(choice);
   return true;
 }
 
