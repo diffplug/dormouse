@@ -78,8 +78,7 @@ export function takeConfirmation(): string | null {
 
 /** Founding at the open cohort's step, which the server reads; null when not on sale to this account. */
 export function foundingOffer(founding: BillingSummary["founding"]): Tier | null {
-  const step = founding && FOUNDING_LADDER[founding.cohort];
-  return step ? { ...foundingTier(), price: step } : null;
+  return founding && founding.cohort < FOUNDING_LADDER.length ? foundingTier(founding.cohort) : null;
 }
 
 /** `plan` as it sells beside `founding`'s offer; null once off sale. */

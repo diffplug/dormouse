@@ -2,6 +2,8 @@
 @import "tailwindcss";
 @import "./wall.css";
 @source "./";
+/* The website and Hosted compile site/ through its own site.css. */
+@source not "./site";
 
 body {
   margin: 0;

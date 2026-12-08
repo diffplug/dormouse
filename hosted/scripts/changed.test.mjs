@@ -58,8 +58,8 @@ test("Hosted and shared inputs trigger previews; unrelated application changes d
   assert.equal(touchesHosted([]), false);
 });
 
-// So no website file needs to trigger one: what Hosted shares with the
-// website lives in lib/src/site/.
+// What Hosted shares with the website lives in lib/src/site/, so no website
+// file needs to trigger a preview.
 test("Hosted imports nothing from the website", () => {
   for (const dir of ["hosted/server", "hosted/src"]) {
     for (const entry of readdirSync(path.join(repo, dir), { recursive: true })) {

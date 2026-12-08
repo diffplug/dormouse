@@ -43,10 +43,10 @@ export const FOUNDING_LADDER: readonly number[] = Array.from(
 /**
  * How many founding cohorts had closed when this build was made.
  *
- * The founding price the page prerenders, and its JSON-LD, which keep it
- * until the next deploy; the plan cards show the open cohort's price once the
- * cohort read answers (docs/specs/pricing.md -> The Hosted page). Bump this
- * when a cohort closes.
+ * Sets the prerendered founding price and its JSON-LD until the next deploy;
+ * the plan cards switch to the open cohort's price once the cohort read
+ * answers (docs/specs/pricing.md -> The Hosted page). Bump this when a cohort
+ * closes.
  */
 export const FOUNDING_COHORTS_CLOSED = 0;
 
