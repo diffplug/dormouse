@@ -22,7 +22,7 @@ import {
   XCircleIcon,
   XIcon,
 } from "@phosphor-icons/react";
-import tinyIconUrl from "../../assets/icon-tiny-dark.png";
+import tinyIconUrl from "dormouse-lib/site/icon-tiny-dark.png";
 import agentStill from "../../assets/demo-stills/agent.webp";
 import portsStill from "../../assets/demo-stills/ports.webp";
 import videoStill from "../../assets/demo-stills/video.webp";

@@ -114,15 +114,15 @@ export const NothingCheckDue: Story = {
 };
 
 /**
- * The Phones hint names the choices that allow a phone, each a shortcut to
- * itself — and Local networks chosen allows no network until one is switched
- * on, and says so.
+ * Under Nowhere the Phones hint points at the level picker; Local networks
+ * chosen allows no network until one is switched on, and says so.
  */
-export const NothingChooseFromPhones: Story = {
+export const NothingChooseLevel: Story = {
   parameters: { primedBurrow: hosted(nothingPolicy()) },
   play: async ({ canvasElement }) => {
     const canvas = await settled(canvasElement);
-    await userEvent.click(canvas.getByRole('button', { name: 'Local networks only' }));
+    await canvas.findByText('Choose a level other than Nowhere above to connect a phone.');
+    await userEvent.click(canvas.getByRole('radio', { name: /^Local networks/ }));
     await waitFor(() =>
       expect(canvas.getByRole('radio', { name: /^Local networks/ })).toHaveAttribute('aria-checked', 'true'));
     await canvas.findByText('No network is allowed, so no phone can connect.');
@@ -334,8 +334,7 @@ export const SwitchingLevels: Story = {
     await userEvent.click(canvas.getByRole('radio', { name: /^Nowhere/ }));
     await canvas.findByText(/^Nothing\. Terminals, browser panes, and agents/);
     await canvas.findByText('Allowed networks');
-    await canvas.findByRole('button', { name: 'Local networks only' });
-    await canvas.findByRole('button', { name: 'Anywhere' });
+    await canvas.findByText('Choose a level other than Nowhere above to connect a phone.');
   },
 };
 
@@ -363,12 +362,12 @@ export const SelfHost: Story = {
   },
 };
 
-/** A self-host build at Nothing, before enrolling: Anywhere, through its Relay, is the way to a phone. */
+/** A self-host build at Nothing, before enrolling: Anywhere, through its Relay, is a level to choose. */
 export const SelfHostNothing: Story = {
   parameters: { primedBurrow: selfHost(nothingPolicy()) },
   play: async ({ canvasElement }) => {
     const canvas = await settled(canvasElement);
-    await canvas.findByRole('button', { name: /^Anywhere, through / });
+    await canvas.findByRole('radio', { name: /^Anywhere, through / });
   },
 };
 

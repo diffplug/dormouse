@@ -1,10 +1,11 @@
-import { useRef, type ReactNode } from "react";
-import { MUTED_TEXT_CLASS, PAGE_INTRO_CLASS, PAGE_TITLE_CLASS, PANEL_CLASS, siteButton } from "dormouse-lib/site/docs-tokens";
+import type { ReactNode } from "react";
+import { MUTED_TEXT_CLASS, PAGE_INTRO_CLASS, PAGE_TITLE_CLASS } from "dormouse-lib/site/docs-tokens";
 import { RECENT_LOGIN_WINDOW } from "../server/policy-constants";
-import { PLAN_NAMES } from "../../website/src/lib/hosted-pricing.ts";
+import { PLAN_NAMES } from "dormouse-lib/site/hosted-pricing";
 import type { BillingSummary } from "../server/billing-summary";
 import { day } from "./billing";
-import { BUTTON_CLASS, HEADING_CLASS, HELP_CLASS } from "./classes";
+import { HEADING_CLASS, HELP_CLASS } from "./classes";
+import { ConfirmDialog } from "./ConfirmDialog";
 import { SupportLink } from "./Withdrawal";
 
 /**
@@ -80,7 +81,6 @@ export function CloseAccount({
   busy: string;
   onClose: () => Promise<void>;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null);
   const terms = closureTerms(billing);
   return (
     <>
@@ -96,44 +96,28 @@ export function CloseAccount({
           Closing needs a login from the last {RECENT_LOGIN_WINDOW}. Sign out and sign in again first.
         </p>
       )}
-      <button className={BUTTON_CLASS} disabled={!!busy || !fresh} onClick={() => dialog.current?.showModal()}>
-        Close account…
-      </button>
-      <dialog
-        ref={dialog}
-        aria-labelledby="close-title"
-        className="m-auto w-[calc(100%-2rem)] max-w-lg bg-transparent p-0 backdrop:bg-black/70"
-        onCancel={(event) => busy && event.preventDefault()}
+      <ConfirmDialog
+        opener="Close account…"
+        openerDisabled={!fresh}
+        title="Close your account?"
+        keep="Keep my account"
+        confirm={busy === "close" ? "Closing…" : "Close account"}
+        confirmDisabled={!terms}
+        busy={!!busy}
+        onConfirm={onClose}
       >
-        <div className={PANEL_CLASS}>
-          <h2 id="close-title" className="mb-2 font-display text-2xl">
-            Close your account?
-          </h2>
-          {terms ? (
-            <ul className={`list-disc space-y-2 pl-5 ${MUTED_TEXT_CLASS}`}>
-              {[...terms, "Your account and everything on it are deleted. This cannot be undone."].map((term, index) => (
-                <li key={index}>{term}</li>
-              ))}
-            </ul>
-          ) : (
-            <p className={MUTED_TEXT_CLASS}>
-              Your plan could not load, so this page cannot tell you what closing does to it. Retry before closing.
-            </p>
-          )}
-          <div className="mt-6 flex flex-wrap justify-end gap-2">
-            <button className={BUTTON_CLASS} disabled={!!busy} onClick={() => dialog.current?.close()}>
-              Keep my account
-            </button>
-            <button
-              className={siteButton({ size: "fit" })}
-              disabled={!!busy || !terms}
-              onClick={() => void onClose().finally(() => dialog.current?.close())}
-            >
-              {busy === "close" ? "Closing…" : "Close account"}
-            </button>
-          </div>
-        </div>
-      </dialog>
+        {terms ? (
+          <ul className={`list-disc space-y-2 pl-5 ${MUTED_TEXT_CLASS}`}>
+            {[...terms, "Your account and everything on it are deleted. This cannot be undone."].map((term, index) => (
+              <li key={index}>{term}</li>
+            ))}
+          </ul>
+        ) : (
+          <p className={MUTED_TEXT_CLASS}>
+            Your plan could not load, so this page cannot tell you what closing does to it. Retry before closing.
+          </p>
+        )}
+      </ConfirmDialog>
     </>
   );
 }

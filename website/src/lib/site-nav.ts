@@ -1,5 +1,5 @@
 import { DOCS_PAGES } from "./docs-pages";
-import { sitePath } from "./site-meta";
+import { sitePath } from "dormouse-lib/site/site-paths";
 import type { SiteNavLink } from "dormouse-lib/site/SiteHeader";
 
 /** The site's top-level links. */

@@ -8,7 +8,7 @@ import type { PortUrlEntry } from './wall/port-url';
 import { beginPromotion, cancelPromotion, closeAuxParent, finishPromotion, getAux, auxHasWork } from '../lib/aux-terminal';
 import { isAuxSession } from '../lib/terminal-store';
 import { programSummary } from '../lib/program-status';
-import { useRef, useState, useEffect, useCallback, useMemo, useSyncExternalStore, lazy, Suspense, type ReactNode } from 'react';
+import { useRef, useState, useEffect, useCallback, useMemo, useSyncExternalStore, lazy, Suspense, type CSSProperties, type ReactNode } from 'react';
 import { Baseboard } from './Baseboard';
 import { revealWorkspaceTab, workspaceTabElement } from './workspace-tab-elements';
 import { collapseWorkspace, restoreWorkspaceMotion, workspaceIsCollapsed } from './workspace-motion';
@@ -53,6 +53,7 @@ import {
   getActivitySnapshot,
   getOrCreateTerminal,
   getTerminalInstance,
+  launchAtPrompt,
   setTerminalUserTitle,
   UNNAMED_PANEL_TITLE,
   writeUserInput,
@@ -129,7 +130,7 @@ import { useWallKeyboard } from './wall/use-wall-keyboard';
 import { useSessionPersistence } from './wall/use-session-persistence';
 import { useDevServerPortCorrelation } from './wall/use-dev-server-ports';
 import { useAlertDelivery } from './wall/use-alert-delivery';
-import { queueToolSpawn, restartSurfaceInPlace, toolRunCommand, useDorControl, waitForNewToolCommand } from './wall/use-dor-control';
+import { queueToolSpawn, restartSurfaceInPlace, toolRunCommand, useDorControl, waitForToolRun } from './wall/use-dor-control';
 import { useWindowFocused } from './wall/use-window-focused';
 import { watchParkedFocus } from './wall/parked-focus';
 import { useEngagementFocus } from './wall/use-engagement-focus';
@@ -233,8 +234,8 @@ function ShellSpawnNotice({
         left: rect.left + rect.width / 2,
         transform: 'translateX(-50%)',
         maxWidth: Math.min(420, Math.max(0, rect.width - 16)),
-        animationDuration: `${notice.duration}ms`,
-      }}
+        '--notice-ms': `${notice.duration}ms`,
+      } as CSSProperties}
     >
       {notice.text}
     </div>
@@ -521,10 +522,10 @@ export function Wall({
 
   // --- Aux terminals ---
 
-  /** Zoom belongs to the focused passthrough pane (docs/specs/layout.md → "Zoom"),
-   *  so every focus transition off its owner starts the return to the tiled layout.
-   *  `keepId` is the pane the transition lands on, or null when focus leaves panes
-   *  entirely (a Door, or back to the Wall). `setZoomed` no-ops when already there. */
+  /** Zoom belongs to the selected pane (docs/specs/layout.md → "Zoom"), so every
+   *  selection off its owner starts the return to the tiled layout. `keepId` is the
+   *  pane the selection lands on, or null when it leaves panes (a Door, a Workspace
+   *  tab). `setZoomed` no-ops when already there. */
   const releaseZoomExcept = useCallback((keepId: string | null = null) => {
     if (lath.store.getSnapshot().zoomedId !== keepId) lath.store.setZoomed(null);
   }, [lath]);
@@ -679,7 +680,7 @@ export function Wall({
     // DOM (and any iframe document still running inside it) with it.
     lath.store.forgetLeaf(id);
     // Dispose the session/registry entry — this stops the PTY and makes a
-    // still-armed typeCommandWhenPromptReady exit via its registry-entry
+    // still-waiting launchAtPrompt give up at its registry-entry
     // check, so a late OSC signal can't type the command into a dead surface.
     disposeSession(id);
     clearLocalSurfaceActivity(id);
@@ -772,7 +773,7 @@ export function Wall({
       const refused = await auxRefusal(id);
       if (refused) { revealRefusal(id, refused, editors === 'ask'); return refused; }
       if (isToolDirty(id, lath.getMeta(id)?.params)
-        && !(editors === 'ask' ? await confirmToolEditorsClose([id]) : editors.includes(id))) return UNSAVED_TOOL_REFUSAL;
+        && !(editors === 'ask' ? await confirmToolEditorsClose([id], true) : editors.includes(id))) return UNSAVED_TOOL_REFUSAL;
       const transferring = transferRefusal(id);
       if (transferring) return transferring;
       const late = stillRefused?.();
@@ -875,8 +876,13 @@ export function Wall({
     // pane that lost passthrough in that frame must not take focus back: the
     // focus it took would be adopted as a selection, and two panes entered in
     // one frame would trade it forever.
+    // A context opened since keeps the keyboard: a right-click's mousedown enters the
+    // pane before its contextmenu opens the context, and this frame comes after both.
+    // One already open yields, as to a pane its own port launch just created.
+    const before = terminalContextRef.current;
     if (focus) requestAnimationFrame(() => {
-      if (modeRef.current === 'passthrough' && selectedIdRef.current === id) focusSession(id, true);
+      const context = terminalContextRef.current;
+      if (modeRef.current === 'passthrough' && selectedIdRef.current === id && (!context || context.closing || context === before)) focusSession(id, true);
     });
   }, [selectPane]);
 
@@ -927,9 +933,8 @@ export function Wall({
   }, [insertDoorAt, lath]);
 
   const enterCommandMode = useCallback(() => {
-    // Giving keyboard focus back to the Wall ends zoom even though command-mode
-    // selection remains on the pane.
-    releaseZoomExcept();
+    // Command-mode selection stays on the pane, so its zoom stays too.
+    releaseZoomExcept(selectedTypeRef.current === 'pane' ? selectedIdRef.current : null);
     modeRef.current = 'command';
     setMode('command');
     const id = selectedIdRef.current;
@@ -1452,7 +1457,7 @@ export function Wall({
     minimized,
     reference,
     cwd,
-    requireIntegration,
+    commanded,
     focusNeutral,
     leafMeta,
     deferTerminal,
@@ -1463,7 +1468,8 @@ export function Wall({
     minimized: boolean;
     reference: DorSurface;
     cwd?: string;
-    requireIntegration?: boolean;
+    /** Stage a shell the caller types a command into (`launchAtPrompt`). */
+    commanded?: boolean;
     /** Leaf metadata for the new Surface; defaults to a plain terminal. `dor
      *  tool` passes a tool leaf, which is a shell-hosted PTY exactly like a
      *  terminal but renders both capabilities. */
@@ -1502,14 +1508,15 @@ export function Wall({
     if (deferTerminal) {
       // No pending shell opts at all: the terminal must not spawn when the leaf
       // mounts, and must not inherit a cwd it will never use.
-    } else if (command) {
+    } else if (command || commanded || leafMeta) {
       const defaults = getDefaultShellOpts();
       // Spawn a real interactive shell and type the command into it once it
-      // reaches a prompt (see typeCommandWhenPromptReady in the lifecycle), rather
-      // than launching `shell -c command`. A `-c` invocation has no prompt behind
+      // reaches a prompt (`launchAtPrompt` in the lifecycle), rather than
+      // launching `shell -c command`. A `-c` invocation has no prompt behind
       // it: the command *is* the shell's whole job, so `dor ensure --restart`'s
       // Ctrl+C would interrupt the command and take the shell down with it (the
       // pty exits) instead of returning to a prompt the command can be re-run at.
+      // A Tool and `dor ensure` type their own.
       setPendingShellOpts(newId, {
         shell: defaults?.shell,
         args: defaults?.args,
@@ -1519,8 +1526,7 @@ export function Wall({
         // excluded from the untouched shortcuts by kind, not by this flag
         // (docs/specs/dor-tool.md → The tool capability set).
         untouched: false,
-        command,
-        ...(requireIntegration ? { requireIntegration: true } : {}),
+        ...(command ? { command } : {}),
       });
     } else {
       stageDefaultShell(newId, inheritedCwd);
@@ -1823,7 +1829,7 @@ export function Wall({
           const state = getTerminalPaneState(match.id);
           const rehydrated = rehydrateTool(lath, match.id);
           if (rehydrated) {
-            if (await waitForNewToolCommand(match.id, rehydrated.command, rehydrated.cwd) !== 'ready') showShellSpawnNotice(match.id, 'command did not restart');
+            if (await waitForToolRun(match.id, rehydrated.command, rehydrated.cwd) !== 'ready') showShellSpawnNotice(match.id, 'command did not restart');
           }
           else if (state.currentCommand === null) {
             const matchedCommand = lath.getMeta(match.id)?.params?.command;
@@ -1848,19 +1854,12 @@ export function Wall({
           // Only a `dor tool` caller's launch waits on approval.
           toolLaunch: readToolLaunch({ cwd, args: pending.args }),
         });
-        // Hand the leaf its command only now. The approval marker stays in place
+        // Hand the leaf its shell only now. The approval marker stays in place
         // until after this write, so TerminalPanel cannot consume default options
         // while the host calls above are pending.
         const defaults = getDefaultShellOpts();
-        setPendingShellOpts(id, {
-          shell: defaults?.shell,
-          args: defaults?.args,
-          cwd,
-          untouched: false,
-          command,
-          requireIntegration: true,
-        });
-        lath.store.updateParams(id, { toolPending: undefined });
+        setPendingShellOpts(id, { shell: defaults?.shell, args: defaults?.args, cwd, untouched: false });
+        lath.store.updateParams(id, { toolPending: undefined, toolUnstarted: true });
         // The launch asked for this, and it was withheld so the prompt could be seen.
         if (pending.minimized) {
           // Minimizing detaches the leaf before it can mount, so the PTY that
@@ -1869,7 +1868,12 @@ export function Wall({
           getOrCreateTerminal(id);
           minimizePane(id);
         }
-        await waitForNewToolCommand(id, command, cwd);
+        // A line never written (no shell, no launch prompt) leaves the plain terminal.
+        if (!await launchAtPrompt(id, command, { seed: true, before: () => lath.store.updateParams(id, { toolUnstarted: undefined }) })) {
+          endToolDesignation(lath, id);
+          return;
+        }
+        await waitForToolRun(id, command, cwd);
       });
     } catch (error) {
       showFailure(messageOf(error));
@@ -1926,6 +1930,7 @@ export function Wall({
       if (closingWorkspaceRef.current || lath.isDying(id) || isClosingSurface(id)) throw new Error('The Surface is closing');
       if (getAux(id)?.promoting) throw new Error('Wait for aux terminal promotion before moving this Surface');
       if (isToolDirty(id, meta.params)) throw new Error('Save or discard Tool edits before moving this Surface');
+      if (meta.params?.toolUnstarted === true) throw new Error('Wait for the Tool to start before moving this Surface');
       captureToolParams(lath, [id]);
       if ((meta.params?.launchSession && !meta.params?.session) || getAgentBrowserSurfaceController(id)?.snapshot().phase === 'launching') throw new Error('Wait for the browser to connect before moving this Surface');
       const params = { ...meta.params };
@@ -1996,6 +2001,8 @@ export function Wall({
       if (id) enterPassthrough(id);
     },
     enterCommandMode,
+    // Called after render, once the callback below is declared.
+    refocusPassthrough: () => refocusPassthroughTerminal(),
     selectWorkspaceTab: () => { enterCommandMode(); selectWorkspace(effectiveWorkspaceId); },
     enterNextMember: (kind) => {
       const next = nextOf(kind);
@@ -2098,7 +2105,8 @@ export function Wall({
   const returnPassthroughFocus = useCallback(() => {
     const active = document.activeElement;
     if (modeRef.current !== 'passthrough' || !activeRef.current || dialogKeyboardActiveRef.current) return;
-    if (active && active !== document.body) return;
+    // Focus left inside an inert subtree, as a closing context, is focus lost.
+    if (active && active !== document.body && !active.closest('[inert]')) return;
     focusSelected(true);
   }, [focusSelected]);
 
@@ -2110,6 +2118,12 @@ export function Wall({
     requestAnimationFrame(returnPassthroughFocus);
   }, [returnPassthroughFocus]);
   dialogsClosedRef.current = refocusPassthroughTerminal;
+  // A context that lets go hands the keyboard back, even one opened on a pane the selection is not on.
+  const contextWasOpen = useRef(false);
+  useEffect(() => {
+    if (contextWasOpen.current && !contextSourceId) refocusPassthroughTerminal();
+    contextWasOpen.current = !!contextSourceId;
+  }, [contextSourceId, refocusPassthroughTerminal]);
 
   // A page in a parked leaf or a hidden Workspace can still focus itself and take
   // every key; the visible Wall takes the keyboard back while either exists, with
@@ -2140,7 +2154,7 @@ export function Wall({
     },
     onZoom: (id: string) => {
       if (!nav.hasPane(id)) return;
-      // Zoom belongs to focus: only the owner's control toggles zoom off. Another
+      // Zoom belongs to its pane: only the owner's control toggles zoom off. Another
       // pane's Zoom control means "zoom me" — the elevated pane exposes a
       // perimeter, so a partially covered header is reachable and must hand zoom
       // over rather than merely unzoom the owner. Acquiring zoom first enters
@@ -2570,7 +2584,7 @@ export function Wall({
     enterCommandMode,
     minimizePane,
     // `!` means to type in the terminal: it takes the keyboard.
-    openTerminalContext: (id, { mode, origin }) => contextActions.open(id, { origin, mode, keyboard: true, focusTerminal: mode === 'aux' }),
+    openTerminalContext: (id, { mode, origin }) => contextActions.open(id, { origin, mode, focusTerminal: mode === 'aux' }),
     requestKill,
     reopenClosed: () => { void reopenClosed({ gesture: true }); },
     pressInterrupt,
@@ -2697,6 +2711,7 @@ export function Wall({
               <KillConfirmOverlay
                 confirmKill={confirmKill}
                 paneElements={paneElements}
+                onConfirm={() => acceptKill()}
                 onCancel={() => rejectKill()}
               />
             )}

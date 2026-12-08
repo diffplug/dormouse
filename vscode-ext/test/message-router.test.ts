@@ -17,7 +17,8 @@ import type { AlertCommand } from '../../lib/src/host/alert-protocol';
 import type { PeerLinkDeps } from '../src/peer-link';
 import type { BurrowDeps } from '../src/burrow';
 import type { WebviewChannel } from '../src/webview-messaging';
-import { openSequence, serveSequence } from '@dor-tools/api/osc';
+import { openSequence, serveSequence, stateSequence } from '@dor-tools/api/osc';
+import { toolMessageBody as body } from '../../lib/src/lib/tool-message-test-utils';
 import { removeDir, tempStorageDir } from './helpers';
 
 /** What `message-router.ts` hands the two modules it configures at load. */
@@ -69,7 +70,10 @@ vi.mock('../src/peer-link', () => ({
 
 /** The pty host, as far as a disposal is concerned. */
 const ptys = vi.hoisted(() => ({
-  callbacks: null as { onData(id: string, data: string): void; onExit(id: string, code: number): void } | null,
+  callbacks: null as { onData(id: string, data: string): void; onToolMessage(id: string, body: string): void; onExit(id: string, code: number): void } | null,
+  /** The router's handler for `dor` control requests, and what it answered. */
+  dorControl: null as ((request: { requestId: string; method: string; surfaceId?: string; params?: unknown }) => void) | null,
+  dorAnswers: [] as unknown[],
   cwd: null as string | null,
   sendInput: vi.fn<(...args: unknown[]) => Promise<void>>(),
   cancelSendInput: vi.fn(),
@@ -98,7 +102,10 @@ vi.mock('../src/pty-manager', async (importOriginal) => ({
     ptys.buffered.set(id, { alive: true });
     ptys.spawned.set(id, options);
   },
+  onDorControlRequest: (handler: NonNullable<typeof ptys.dorControl>) => { ptys.dorControl = handler; },
+  respondDorControl: (answer: unknown) => void ptys.dorAnswers.push(answer),
   getBufferedPtys: () => new Map(ptys.buffered),
+  getPtyStatus: (id: string) => ptys.buffered.get(id),
   getScrollback: (id: string) => ptys.scrollback.get(id) ?? null,
   ptyIds: () => ptys.buffered.keys(),
   sendInput: ptys.sendInput,
@@ -235,6 +242,27 @@ it('answers a batched cwd probe under its request id', async () => {
   } finally { disposable.dispose(); }
 });
 
+
+/** The `tool:result` the router posted to `webview` for `requestId`. */
+function answered(webview: ReturnType<typeof fakeWebview>, requestId: string) {
+  return vi.waitFor(() => {
+    const result = webview.posted.find((message) => message.type === 'tool:result' && message.requestId === requestId);
+    if (!result) throw new Error('not answered yet');
+    return (result as { result: unknown }).result;
+  });
+}
+
+/** A launch `webview` mints for its PTY `id`, its run started, and its key
+ *  redeemed as `dor __tool-key` does. */
+async function liveKey(webview: ReturnType<typeof fakeWebview>, id: string): Promise<string> {
+  webview.send({ type: 'tool:control', request: { op: 'launch', id, command: 'tool' }, requestId: `mint-${id}` });
+  const { launch } = await answered(webview, `mint-${id}`) as { launch: string };
+  ptys.callbacks!.onData(id, '\x1b]633;C\x07');
+  ptys.dorControl!({ requestId: `redeem-${id}`, method: 'tool.redeem', surfaceId: id, params: { launch } });
+  const answer = ptys.dorAnswers.find((sent) => (sent as { requestId: string }).requestId === `redeem-${id}`) as { result: { key: string } };
+  return answer.result.key;
+}
+
 it('reports rejected aux terminal creation as an exited terminal', () => {
   const webview = fakeWebview();
   const disposable = router.attachRouter(webview.channel, {});
@@ -246,7 +274,7 @@ it('reports rejected aux terminal creation as an exited terminal', () => {
 
 // The Tool stores are the owning renderer's, so a parse's announcements, state
 // reports and command-start resets reach it, in stream order (docs/specs/dor-tool.md).
-it('forwards a parse\'s Tool events in stream order only to the PTY owner', () => {
+it('forwards a parse\'s Tool events in stream order only to the PTY owner', async () => {
   const owner = fakeWebview();
   const other = fakeWebview();
   const first = router.attachRouter(owner.channel, {});
@@ -255,16 +283,14 @@ it('forwards a parse\'s Tool events in stream order only to the PTY owner', () =
     owner.send({ type: 'dormouse:init' });
     other.send({ type: 'dormouse:init' });
     owner.send({ type: 'pty:spawn', id: 'tool-epoch', options: { cwd: '/repo' } });
-    ptys.callbacks!.onData('tool-epoch', '\x1b]367;state;{"v":1,"dirty":true}\x07\x1b]633;C\x07\x1b]367;serve;{"v":1,"port":6007}\x07\x1b]633;D;0\x07');
-    expect(owner.posted.filter(message => message.type === 'terminal:toolEvents')).toEqual([{
-      type: 'terminal:toolEvents',
-      id: 'tool-epoch',
-      events: [
-        { kind: 'toolState', state: { dirty: true } },
-        { kind: 'semantic', event: { type: 'commandStart', source: 'osc633_boundaries' } },
-        { kind: 'toolAnnounce', announce: { port: 6007, name: null, key: null, dehydrate: false } },
-      ],
-    }]);
+    const key = await liveKey(owner, 'tool-epoch');
+    ptys.callbacks!.onToolMessage('tool-epoch', body(stateSequence({ dirty: true }, key)));
+    ptys.callbacks!.onData('tool-epoch', '\x1b]633;D;0\x07\x1b]633;C\x07');
+    expect(owner.posted.filter(message => message.type === 'terminal:toolEvents').map(message => message.events)).toEqual([
+      [{ kind: 'toolRunStart' }],
+      [{ kind: 'toolState', state: { dirty: true } }],
+      [{ kind: 'toolRunStart' }],
+    ]);
     expect(other.posted.filter(message => message.type === 'terminal:toolEvents')).toEqual([]);
   } finally {
     first.dispose();
@@ -272,22 +298,39 @@ it('forwards a parse\'s Tool events in stream order only to the PTY owner', () =
   }
 });
 
-// An OSC 367 `open` reaches the renderer only from the run a webview's launch
-// write started there (docs/specs/dor-tool.md -> OSC 367).
-it('forwards an OSC 367 open only from the run a launch write started', () => {
+// An OSC 367 `open` reaches the renderer only under the key of the run the
+// owning webview launched there (docs/specs/dor-tool.md -> OSC 367).
+it('acts on an OSC 367 open under its Session\'s live run key', async () => {
   const owner = fakeWebview();
   const attached = router.attachRouter(owner.channel, {});
-  const open = (path: string) => openSequence({ path });
-  const run = '\x1b]633;D;0\x07\x1b]633;E;view /a\x07\x1b]633;C\x07';
+  const open = (path: string, key: string) => ptys.callbacks!.onToolMessage('tool-open', body(openSequence({ path }, key)));
   try {
     owner.send({ type: 'dormouse:init' });
     owner.send({ type: 'pty:spawn', id: 'tool-open', options: { cwd: '/repo' } });
-    ptys.callbacks!.onData('tool-open', `${run}${open('/forged')}`);
-    owner.send({ type: 'pty:input', id: 'tool-open', data: 'view /a\r', launch: true });
-    ptys.callbacks!.onData('tool-open', `${run}${open('/launched')}`);
-    ptys.callbacks!.onData('tool-open', `${run}${open('/after')}`);
+    const key = await liveKey(owner, 'tool-open');
+    open('/forged', 'A'.repeat(22));
+    open('/keyed', key);
     expect(owner.posted.flatMap(message => message.type === 'terminal:toolEvents' ? message.events : [])
-      .flatMap(event => event.kind === 'toolOpen' ? [event.open.path] : [])).toEqual(['/launched']);
+      .flatMap(event => event.kind === 'toolOpen' ? [event.open.path] : [])).toEqual(['/keyed']);
+  } finally {
+    attached.dispose();
+  }
+});
+
+it('mints a launch only for a live PTY, and opens no stream for a late message', async () => {
+  const owner = fakeWebview();
+  const attached = router.attachRouter(owner.channel, {});
+  try {
+    owner.send({ type: 'dormouse:init' });
+    owner.send({ type: 'pty:spawn', id: 'tool-late', options: { cwd: '/repo' } });
+    const key = await liveKey(owner, 'tool-late');
+    ptys.callbacks!.onExit('tool-late', 0);
+    ptys.buffered.set('tool-late', { alive: false });
+    owner.send({ type: 'tool:control', request: { op: 'launch', id: 'tool-late', command: 'tool' }, requestId: 'exited' });
+    expect(await answered(owner, 'exited')).toEqual({ launch: null });
+    ptys.callbacks!.onToolMessage('tool-late', body(stateSequence({ dirty: true }, key)));
+    expect(owner.posted.flatMap(message => message.type === 'terminal:toolEvents' ? message.events : [])
+      .filter(event => event.kind === 'toolState')).toEqual([]);
   } finally {
     attached.dispose();
   }
@@ -927,6 +970,26 @@ describe('an editor panel re-initializing', () => {
     }
   });
 
+  it('forgets an exited PTY\'s Tool reports, past a post-exit flush', async () => {
+    const panel = fakeWebview();
+    const panelRouter = router.attachRouter(panel.channel, { killOnDispose: true });
+    try {
+      panel.send({ type: 'dormouse:init' });
+      panel.send({ type: 'pty:spawn', id: 'exited-tool-pty', options: { cwd: '/repo' } });
+      const key = await liveKey(panel, 'exited-tool-pty');
+      ptys.callbacks!.onToolMessage('exited-tool-pty', body(stateSequence({ dirty: true }, key)));
+      ptys.callbacks!.onExit('exited-tool-pty', 0);
+      ptys.callbacks!.onData('exited-tool-pty', 'late');
+      panel.posted.length = 0;
+
+      panel.send({ type: 'dormouse:init' });
+      expect(panel.posted.filter((message) => message.type === 'pty:replay'))
+        .toEqual([{ type: 'pty:replay', id: 'exited-tool-pty', data: '' }]);
+    } finally {
+      panelRouter.dispose();
+    }
+  });
+
   it('lists its own live PTYs to its reloaded document, with their history', () => {
     const panel = fakeWebview();
     const panelRouter = router.attachRouter(panel.channel, { killOnDispose: true });
@@ -1156,8 +1219,8 @@ it('asks a Tool to save at its announced path, only on a port its Session listen
   webview.send({ type: 'pty:spawn', id: 'surface:1', options: { cwd: '/repo' } });
   webview.send({ type: 'tool:save', request: { id: 'surface:1', port, path: '/tok/save' }, requestId: 'before' });
   expect(await answer('before')).toMatchObject({ saved: false });
-  webview.send({ type: 'pty:input', id: 'surface:1', data: 'editor\r', launch: true });
-  ptys.callbacks!.onData('surface:1', '\x1b]633;E;editor\x07\x1b]633;C\x07' + serveSequence({ port, save: '/tok/save' }));
+  const key = await liveKey(webview, 'surface:1');
+  ptys.callbacks!.onToolMessage('surface:1', body(serveSequence({ port, save: '/tok/save' }, key)));
   webview.send({ type: 'tool:save', request: { id: 'surface:1', port, path: '/tok/save' }, requestId: 'r1' });
   expect(await answer('r1')).toEqual({ saved: true });
   webview.send({ type: 'tool:save', request: { id: 'surface:2', port, path: '/tok/save' }, requestId: 'r2' });

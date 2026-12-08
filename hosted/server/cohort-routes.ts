@@ -3,7 +3,7 @@
 import type { Context, Hono } from "hono";
 import { queryDatabase } from "pgstencil/postgres";
 import { concatBytes } from "remote-lib-common";
-import { COHORT_ENDPOINT, MAX_SHOWN_FOUNDERS } from "../../website/src/lib/hosted-cohorts";
+import { COHORT_ENDPOINT, MAX_SHOWN_FOUNDERS } from "dormouse-lib/site/hosted-cohorts";
 import { foundingPurchases, openCohort, withBilling, type BillingSetup } from "./billing";
 import { subscribedSql } from "./entitlement";
 import { CHECKOUT_CLOSED } from "./policy-constants";

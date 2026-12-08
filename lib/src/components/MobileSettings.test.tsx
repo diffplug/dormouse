@@ -23,10 +23,17 @@ function render(node: React.ReactNode): HTMLDivElement {
   return container;
 }
 
+/** Every theme is listed on the page: one tap picks it. */
 function pickTheme(container: HTMLElement, label: string) {
-  act(() => container.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]')!.click());
   act(() => container.querySelector<HTMLButtonElement>(`[role="menu"] button[title="${label}"]`)!.click());
 }
+
+/** The theme marked on, which its row's ring shows. */
+const checkedTheme = (container: HTMLElement) => {
+  const checked = container.querySelector('[aria-checked="true"]')!;
+  expect(checked.parentElement!.style.boxShadow).toContain('2px');
+  return checked.getAttribute('title');
+};
 
 function FontSizeHost({ persist }: { persist: boolean }) {
   useMobileFontSize(persist);
@@ -53,7 +60,7 @@ describe('MobileSettings', () => {
     const theme = getBundledThemes()[1]!;
     pickTheme(container, theme.label);
     expect(localStorage.getItem(ACTIVE_THEME_KEY)).toBe(theme.id);
-    expect(container.querySelector(`button[aria-label="Theme: ${theme.label}"]`)).not.toBeNull();
+    expect(checkedTheme(container)).toBe(theme.label);
   });
 
   it('keeps nothing when it does not persist', () => {
@@ -62,7 +69,7 @@ describe('MobileSettings', () => {
     const theme = getBundledThemes()[1]!;
     pickTheme(container, theme.label);
     expect(localStorage.length).toBe(0);
-    expect(container.querySelector(`button[aria-label="Theme: ${theme.label}"]`)).not.toBeNull();
+    expect(checkedTheme(container)).toBe(theme.label);
   });
 });
 

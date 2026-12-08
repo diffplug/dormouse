@@ -16,8 +16,8 @@ import {
   DASHED_ROW_CLASS,
   LINK_CLASS,
   siteButton,
-} from "dormouse-lib/site/docs-tokens";
-import type { Cohort, Founder, Founders } from "../lib/hosted-cohorts";
+} from "./docs-tokens";
+import type { Cohort, Founder, Founders } from "./hosted-cohorts";
 import {
   FOUNDING_COHORT_SIZE,
   HOSTED_MONTHLY,
@@ -25,10 +25,9 @@ import {
   YEARLY_SAVING,
   foundingTier,
   type Tier,
-} from "../lib/hosted-pricing";
-import { POCKET_PLAYGROUND_PATH } from "../lib/playground-routing";
+} from "./hosted-pricing";
 import { PEEK_EASE, PEEK_MOUSE_BASE, PEEK_MOUSE_SRC, PEEK_MOUSE_TOP_LEFT, PEEK_MOUSE_TOP_RIGHT } from "./peek";
-import { sitePath } from "../lib/site-meta";
+import { POCKET_PLAYGROUND_PATH, sitePath } from "./site-paths";
 
 /** What a plan buys, one ticked line each. */
 function Includes({ items }: { items: ReactNode[] }) {
@@ -134,7 +133,7 @@ const PEEK: Record<"left" | "right" | "dance", { face: string; mice: Mouse[] }> 
     face: "",
     mice: Array.from({ length: DANCERS }, (_, i) => ({
       className:
-        "top-1.5 group-hover:-translate-y-6 group-focus-visible:-translate-y-6 group-hover:animate-[dormouse-dance_0.6s_ease-in-out_infinite] motion-reduce:group-hover:animate-none",
+        "top-1.5 group-hover:-translate-y-6 group-focus-visible:-translate-y-6 animate-[dormouse-dance_0.6s_ease-in-out_infinite_paused] group-hover:[animation-play-state:running] group-focus-visible:[animation-play-state:running] motion-reduce:animate-none",
       style: { left: `calc(${i} * (100% - 1.5rem) / ${DANCERS - 1})`, animationDelay: `${(i - DANCERS) * 0.06}s` },
     })),
   },
@@ -426,14 +425,14 @@ export type Chosen = {
 export function PlanCards({
   cohort,
   buy,
-  founding = foundingTier(),
+  founding = foundingTier(cohort.open),
   free,
   site = "",
   chosen,
 }: {
   cohort: Cohort;
   buy: Buy;
-  /** Founding at the price it sells at; null leaves its card out. */
+  /** Founding at the price it sells at, by default the open cohort's; null leaves its card out. */
   founding?: Tier | null;
   /** The Free card's button, to a page of the site, and the line under it; the download by default. */
   free?: { label: string; path: string; footnote: string };

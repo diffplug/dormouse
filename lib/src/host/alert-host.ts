@@ -51,8 +51,8 @@ export interface AlertHost {
   retainRealms(live: Iterable<string>): void;
   /**
    * A new PTY generation under `id`: its alert state starts over, from the
-   * persisted state a cold restore spawned it with. Before the PTY spawns, so
-   * nothing it emits lands on the previous generation's state.
+   * persisted state a cold restore spawned it with; one with none keeps any
+   * state the id still has. Before the PTY spawns.
    */
   respawn(id: string, persisted?: unknown): void;
   dispose(): void;
@@ -198,6 +198,8 @@ export function createAlertHost(options: AlertHostOptions): AlertHost {
     },
 
     respawn(id, persisted) {
+      // A respawn with no persisted state keeps the id's state, TODO and waiters (cmd's in place).
+      if (!persisted && manager.has(id)) return;
       manager.restart(id);
       if (persisted && typeof persisted === 'object') manager.seed(id, persisted as PersistedAlertState);
     },

@@ -12,7 +12,9 @@ const SHOWN = 3;
 /**
  * The Window's pending kills, newest on top, in its bottom-right corner above
  * the Baseboard.
- * A click restores; the pointer resting on an entry holds its countdown.
+ * A click restores. While the pointer is anywhere over the stack, its gaps
+ * included, every countdown pending as that began holds. A hidden window holds
+ * nothing: a pending process must not linger while the user is elsewhere.
  */
 export function PendingKillOverlay() {
   const kills = useSyncExternalStore(subscribeToPendingKills, getPendingKills);
@@ -20,6 +22,13 @@ export function PendingKillOverlay() {
   // finalize from the bottom, and a bottom-anchored stack would otherwise slide
   // the held entry out from under the pointer.
   const [frozenHeight, setFrozenHeight] = useState<number | null>(null);
+  const held = frozenHeight !== null;
+  useEffect(() => {
+    if (!held) return;
+    const keys = getPendingKills().map(kill => pendingKillKey(kill.kind, kill.id));
+    for (const key of keys) holdPendingKill(key, true);
+    return () => { for (const key of keys) holdPendingKill(key, false); };
+  }, [held]);
   if (kills.length === 0) {
     // The last entry can leave under the pointer, with no pointerleave to thaw it.
     if (frozenHeight !== null) setFrozenHeight(null);
@@ -29,14 +38,14 @@ export function PendingKillOverlay() {
   return (
     <ol
       aria-label="Pending kills"
-      className="pointer-events-none fixed right-2 bottom-9 flex w-64 max-w-[calc(100vw-1rem)] flex-col gap-1.5"
+      className="fixed right-2 bottom-9 flex w-64 max-w-[calc(100vw-1rem)] flex-col gap-1.5"
       style={{ zIndex: PENDING_KILL_Z_INDEX, minHeight: frozenHeight ?? undefined }}
       onPointerEnter={event => setFrozenHeight(event.currentTarget.getBoundingClientRect().height)}
       onPointerLeave={() => setFrozenHeight(null)}
     >
       {kills.slice(0, SHOWN).map(kill => <PendingKillEntry key={pendingKillKey(kill.kind, kill.id)} kill={kill} />)}
       {hidden > 0 && (
-        <li className={`${POPUP_SURFACE_CLASS} pointer-events-auto px-2 py-1 text-xs text-muted`}>+{hidden}</li>
+        <li className={`${POPUP_SURFACE_CLASS} px-2 py-1 text-xs text-muted`}>+{hidden}</li>
       )}
     </ol>
   );
@@ -44,16 +53,8 @@ export function PendingKillOverlay() {
 
 function PendingKillEntry({ kill }: { kill: PendingKill }) {
   const key = pendingKillKey(kill.kind, kill.id);
-  // An entry pushed into the `+N` row leaves with no pointerleave: never strand
-  // its countdown held.
-  useEffect(() => () => holdPendingKill(key, false), [key]);
   return (
-    <li
-      className={`${POPUP_SURFACE_CLASS} pointer-events-auto relative flex items-center overflow-hidden`}
-      onPointerEnter={() => holdPendingKill(key, true)}
-      onPointerLeave={() => holdPendingKill(key, false)}
-      data-pending-kill={key}
-    >
+    <li className={`${POPUP_SURFACE_CLASS} relative flex items-center overflow-hidden`} data-pending-kill={key}>
       <button
         type="button"
         className="flex min-w-0 flex-1 flex-col px-2 pt-1 pb-1.5 text-left hover:bg-foreground/10 focus-visible:outline focus-visible:outline-focus-ring"

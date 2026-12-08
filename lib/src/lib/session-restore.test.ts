@@ -218,7 +218,6 @@ describe('restoreSession', () => {
 
     expect(terminalRegistryMocks.restoreTerminal).toHaveBeenCalledWith('pane-tool', expect.objectContaining({
       command: 'pnpm storybook',
-      requireIntegration: true,
       resumeCommand: null,
     }));
   });
@@ -242,7 +241,7 @@ describe('restoreSession', () => {
       };
       const before = JSON.stringify(saved);
       const result = restoreSession(createPlatform(saved));
-      expect(terminalRegistryMocks.restoreTerminal).toHaveBeenLastCalledWith('tool', expect.objectContaining({ shell, command, requireIntegration: true }));
+      expect(terminalRegistryMocks.restoreTerminal).toHaveBeenLastCalledWith('tool', expect.objectContaining({ shell, command }));
       const params = placement === 'door' ? result?.doors[0].params : result?.lathLayout?.leafMeta.tool.params;
       expect(params).toMatchObject({ command, toolArgv: argv });
       expect(JSON.stringify(saved)).toBe(before); // rebuilding must not change the durable record

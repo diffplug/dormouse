@@ -13,7 +13,7 @@ The terminal fills the screen above one bar of buttons at the bottom: the touch 
 **Never resize the terminal for the OS keyboard.** While the composer is open the terminal pans up until its bottom rows sit just above the keyboard, measured from `window.visualViewport`; its rows and columns, and so its PTY size, stay put (rationale).
 
 * Pocket suppresses a terminal's kill (`showKillButton={false}`). A ring shows as the alarm inset on the header bar and on its session-list row.
-* **A tap acknowledges the active Session; a drag never does.** **Select mode's router consumes a touch it owns**, so it announces one that never became a drag as `TERMINAL_TAP_EVENT`.
+* **A tap acknowledges the active Session; a drag, or any finger but the first, never does.** **Select mode's router consumes a touch it owns**, so it announces one that never became a drag as `TERMINAL_TAP_EVENT`.
 * **Must install `useDynamicPalette` in `MobileTerminalUi`** for gesture tokens; it never mounts the desktop `Wall`.
 
 Source of truth: `withinTapSlop` in `lib/src/components/MobileTerminalUi.tsx`; `TERMINAL_TAP_EVENT` in `lib/src/lib/terminal-mouse-router.ts`. Pinned by `lib/src/components/mobile-acknowledge.test.tsx`.
@@ -59,7 +59,7 @@ Source of truth: `EdgeScrollMotion` / `scrollMobileTerminal` in `lib/src/lib/mob
 
 ## Gesture mode
 
-Touching the pane content away from either edge opens the radial menu (the rose), offset from the touch so the thumb never covers it. **Never while composing.** Drag distance from its center decides everything, in the order `RADIUS_FADE_START` < `RADIUS_HIGHLIGHT` < `RADIUS_SELECT`: root groups fade by alignment with the drag only past the first, the second previews the closest compass direction, and crossing the third (the drawn circle) selects it. **Reduced-motion users see the menu's opening animation (labels and select circle appearing) at its final state immediately.**
+Touching the pane content away from either edge opens the radial menu (the rose), offset from the touch so the thumb never covers it. **Never while composing.** Drag distance from its center decides everything, in the order `RADIUS_FADE_START` < `RADIUS_HIGHLIGHT` < `RADIUS_SELECT`: root groups fade by alignment with the drag only past the first, the second previews the closest compass direction, and crossing the third (the drawn circle) selects it. **Under reduced motion the rose only fades: nothing in it eases to a new place or scales.**
 
 Source of truth: the `RADIUS_*` constants in `lib/src/lib/mobile-gesture-menu.ts`; `MobileGestureRadialMenu` in `lib/src/components/MobileGestureRadialMenu.tsx`.
 
@@ -67,7 +67,7 @@ Source of truth: the `RADIUS_*` constants in `lib/src/lib/mobile-gesture-menu.ts
 
 Each diagonal group carries three options — its primary and two secondaries.
 
-**Must confirm `⌃C` and `Paste` in an in-pane modal before running them.** **Must drop that confirmation, and close the composer and forget its draft, when the active Session changes**, so neither reaches a Session the phone did not pick. **Must open a second exploded-option menu for `Quit`** instead of sending input, under the same reset-center, highlight, and select rules as normal option selection.
+**Must confirm `Paste` in an in-pane modal before reading the clipboard**, since iOS lets a page read it only from a tap and a rose option is picked by a drag; a press outside the modal cancels it and starts nothing. **Never confirm `⌃C`**: it is often sent twice quickly to stop an agent. **Must drop that confirmation, and close the composer and forget its draft, when the active Session changes**, so neither reaches a Session the phone did not pick. **Must open a second exploded-option menu for `Quit`** instead of sending input, under the same reset-center, highlight, and select rules as normal option selection.
 
 Source of truth: `MOBILE_GESTURE_GROUPS` and `MOBILE_GESTURE_QUIT_GROUP` in `lib/src/lib/mobile-gesture-menu.ts`; `MOBILE_TERMINAL_KEY_SEQUENCES` in `lib/src/components/MobileTerminalUi.tsx`.
 
@@ -81,7 +81,7 @@ Source of truth: `MOBILE_GESTURE_OPTION_DIRECTIONS` in `lib/src/lib/mobile-gestu
 
 ## Type
 
-Type opens the composer at the top of the visible screen: a text field, then a Password checkbox, Cancel, and Send.
+Type opens the composer at the top of the visible screen.
 
 **Mobile never sends a soft keyboard's keystrokes as they are typed**; text reaches the terminal only by Send (rationale).
 
@@ -89,12 +89,13 @@ Type opens the composer at the top of the visible screen: a text field, then a P
 * **Send writes the text through the consumer's paste path, then Enter** (rationale).
 * **A password is masked and written as input, never through the paste path.**
 * Send and Cancel clear the Password checkbox. Send clears the text; any other close keeps it for the next Type, unless a password.
+* A physical keyboard's `Esc` cancels; `⌘↵` / `Ctrl+↵` sends.
 
 Source of truth: `MobileTerminalUi` and `Composer` in `lib/src/components/MobileTerminalUi.tsx`.
 
 ## Physical keyboard
 
-**While the composer is closed, no gesture confirmation is open, and the terminal is showing, a physical keyboard types straight into the terminal.** **Must leave to the page** a key aimed at a focused field or control, a Command or Option chord, the `Ctrl (+Shift) + V` paste chord, and IME composition. A soft keyboard opens only for a focused field, so it never reaches this path. **Never take the page's keys or pastes while the composition is inert.**
+**While the composer is closed, `Paste` is not confirming, and the terminal is showing, a physical keyboard types straight into the terminal**, except the keys an open copy editor takes (`docs/specs/mouse-and-clipboard.md` → "4.3 Keys"). **Must leave to the page** a key aimed at a focused field or control, a Command or Option chord, the `Ctrl (+Shift) + V` paste chord, and IME composition. **Never take the page's keys or pastes while the composition is inert.**
 
 Source of truth: `hardwareKeySequence` and `isHardwareKeyTarget` in `lib/src/components/MobileTerminalUi.tsx`.
 
@@ -102,6 +103,7 @@ Source of truth: `hardwareKeySequence` and `isHardwareKeyTarget` in `lib/src/com
 
 Tapping the Session title in the `MobileWall` header asks the consumer to show the Sessions screen over the whole composition; the terminal stays mounted beneath at its size. Choosing a row shows that Session. A consumer's `settings` (`MobileSettings`: theme, and font size over a sample) open from the screen's Settings button. **A consumer's `sessionsHeader` heads the screen, not the wall**: the wall keeps one header row, so what a connection is and how to leave it live here. **Must offer the Sessions screen with no Session too**, since no header is there to tap.
 
+* A physical keyboard's `Esc` goes back a screen.
 * **The font size applies to every terminal in the page, live ones refit**, so a remote Session's PTY resizes with it; **must give it up when the composition unmounts** (`docs/specs/theme.md` → "Terminal font").
 * **Must save Settings choices only when the consumer persists them**; the one-time page does not (`docs/specs/one-time.md` -> "Phone page").
 
@@ -116,7 +118,7 @@ A Session whose `kind` is `browser` shows a browser alone, and a `tool` shows it
 * **Must keep the header while a browser shows, and drop the bottom bar and the composer**: touches and keys are the browser's, so no gesture, touch mode, or physical key reaches the terminal (rationale).
 * **Must not mount a terminal for a `browser`.**
 * **Must offer a close in a `tool` or `browser` header, in either mode, through `onBrowserClose`**, even where the consumer hides the terminal's kill; what closing does is the consumer's.
-* **`MobileCloseDialog` asks what the desktop asks, in its words**, the confirmation's letter tapped rather than typed, away from the header's close so a double-tap cannot answer it.
+* **`MobileCloseDialog` asks what the desktop asks, in its words**, the confirmation's letter tapped or typed, away from the header's close so a double-tap cannot answer it. A tap outside cancels, except the second tap of the double-tap that asked; on Save changes?, `1` (focused) saves and `2` discards.
 * **The browser layer ends at the bottom safe area**, which a framed document cannot read for itself.
 * **A session that cannot carry a page says why, and how to get one**: the direct path's wait and a relayed session's note are `MobileBrowserPane`'s, the note naming a VPN on both devices and a reconnect, since a session tries the direct path once (`docs/specs/remote-api.md` -> "Frames").
 

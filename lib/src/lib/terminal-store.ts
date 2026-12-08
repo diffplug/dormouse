@@ -31,6 +31,9 @@ export interface TerminalEntry {
    * stops offering it as attachable.
    */
   exited?: boolean;
+  /** How many PTYs this Session has respawned: a write decided on before a
+   *  respawn is not the new PTY's. */
+  spawns?: number;
 }
 
 export interface TerminalOverlayDims {
@@ -59,13 +62,6 @@ export interface PendingShellOpts {
   untouched?: boolean;
   /** Raw command string typed into the spawned interactive shell once it reaches a prompt; seeded as the pane's command run. */
   command?: string;
-  /**
-   * `dor ensure` surface: the command must only be typed once OSC 633 shell
-   * integration is confirmed, and dropped (never typed) otherwise — so a shell
-   * with no integration (e.g. cmd.exe) can't half-run an untrackable command.
-   * `dor split` leaves this unset and types best-effort into any shell.
-   */
-  requireIntegration?: boolean;
 }
 
 export const registry = new Map<string, TerminalEntry>();

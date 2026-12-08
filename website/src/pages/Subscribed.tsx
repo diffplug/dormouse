@@ -1,6 +1,7 @@
 import type { MetaArgs } from "react-router";
 import SiteHeader from "../components/SiteHeader";
-import { siteMeta, sitePath } from "../lib/site-meta";
+import { siteMeta } from "../lib/site-meta";
+import { sitePath } from "dormouse-lib/site/site-paths";
 
 /**
  * Where the email list's confirmation link lands: the list provider redirects
@@ -29,7 +30,7 @@ export default function Subscribed() {
         </p>
         <a
           href={sitePath("/playground")}
-          className="mt-2 inline-flex min-h-12 items-center justify-center self-start rounded-md border border-[var(--color-caramel)] bg-[var(--color-caramel)]/15 px-6 py-3 font-display text-base text-[var(--color-caramel)] transition hover:bg-[var(--color-caramel)]/25"
+          className="mt-2 inline-flex min-h-12 items-center justify-center self-start rounded-md border border-[var(--color-caramel)] bg-[var(--color-caramel)]/15 px-6 py-3 font-display text-base text-[var(--color-caramel)] transition motion-safe:active:scale-[0.97] hover:bg-[var(--color-caramel)]/25"
         >
           Try it in the Playground
         </a>

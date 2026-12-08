@@ -30,6 +30,8 @@ vi.mock("dormouse-lib/lib/window-session-aggregator", () => ({
 // The Workspaces the dialog names, which the quit-confirm store captures.
 vi.mock("dormouse-lib/lib/workspace-store", () => ({
   subscribeToWorkspaces: () => () => {},
+  // The chrome keyboard lease returns focus to the active Wall when released.
+  getActiveWorkspaceId: () => "workspace:1",
   getWorkspacesSnapshot: mocks.getWorkspacesSnapshot,
 }));
 vi.mock("./updater", () => ({

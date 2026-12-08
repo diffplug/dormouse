@@ -13,6 +13,10 @@ import { installBrowserHost, registerStubScreen, STUB_SCREEN } from './wall-test
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
+/** A Fixed size button: a preset's name, or `custom`. */
+const sizeButton = (name: string) =>
+  [...document.body.querySelectorAll<HTMLButtonElement>('button[aria-pressed]')].find(button => button.textContent === name)!;
+
 let container: HTMLDivElement;
 let root: Root;
 
@@ -36,8 +40,7 @@ describe('AgentBrowserScreenModal', () => {
     const registration = registerStubScreen('preset', { snapshot: { ...STUB_SCREEN, syncEngaged: false } });
     const controller = getAgentBrowserScreenController('preset')!;
     act(() => root.render(<AgentBrowserScreenModal controller={controller} label="surface:3" onClose={() => {}} />));
-    const select = document.body.querySelector<HTMLSelectElement>('select')!;
-    act(() => { select.value = 'phone'; select.dispatchEvent(new Event('change', { bubbles: true })); });
+    act(() => sizeButton('phone').click());
     act(() => [...document.body.querySelectorAll('button')].find((button) => button.textContent === 'Apply')!.click());
     expect(vi.mocked(controller.actions.applyViewportSetting)).toHaveBeenCalledWith({ mode: 'fixed', width: 390, height: 844 });
     registration.dispose();
@@ -50,21 +53,21 @@ describe('AgentBrowserScreenModal', () => {
     });
     const controller = getAgentBrowserScreenController('editable')!;
     act(() => root.render(<AgentBrowserScreenModal controller={controller} label="surface:3" onClose={() => {}} />));
-    const select = document.body.querySelector<HTMLSelectElement>('select')!;
     const field = (name: string) => document.body.querySelector<HTMLInputElement>(`input[aria-label="${name}"]`)!;
     const edit = (name: string, value: string) => act(() => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field(name), value);
       field(name).dispatchEvent(new Event('input', { bubbles: true }));
     });
     const apply = () => act(() => [...document.body.querySelectorAll('button')].find(button => button.textContent === 'Apply')!.click());
-    act(() => { select.value = 'phone'; select.dispatchEvent(new Event('change', { bubbles: true })); });
+    act(() => sizeButton('phone').click());
     expect(field('W').value).toBe('390');
     expect(field('H').value).toBe('844');
     expect(field('DPR').value).toBe('2.00');
     act(() => field('W').focus());
-    expect(select.value).toBe('phone');
+    expect(sizeButton('phone').getAttribute('aria-pressed')).toBe('true');
     edit('W', '400');
-    expect(select.value).toBe('');
+    expect(sizeButton('phone').getAttribute('aria-pressed')).toBe('false');
+    expect(sizeButton('custom').getAttribute('aria-pressed')).toBe('true');
     expect(document.body.querySelector('input[name="screen-target"]:checked')?.closest('label')?.textContent).toContain('Fixed size');
     apply();
     expect(controller.actions.applyViewportSetting).toHaveBeenLastCalledWith({ mode: 'fixed', width: 400, height: 844 });
@@ -81,6 +84,19 @@ describe('AgentBrowserScreenModal', () => {
     registration.dispose();
   });
 
+  it('shows the screencast resolution greyed, never hidden, while another renderer is chosen', () => {
+    installBrowserHost();
+    const registration = registerStubScreen('popped', { snapshot: { ...STUB_SCREEN, renderMode: 'agent-browser-popout' } });
+    act(() => root.render(<AgentBrowserScreenModal controller={getAgentBrowserScreenController('popped')!} label="surface:3" onClose={() => {}} />));
+    const resolution = () => document.body.querySelector<HTMLFieldSetElement>('fieldset[aria-label="Resolution"]')!;
+    expect(resolution().disabled).toBe(true);
+    expect(sizeButton('desktop')).toBeDefined();
+    const screencast = [...document.body.querySelectorAll('label')].find(label => label.textContent === 'screencast to this pane')!;
+    act(() => screencast.querySelector<HTMLInputElement>('input')!.click());
+    expect(resolution().disabled).toBe(false);
+    registration.dispose();
+  });
+
   it('reopens at the saved phone size without selecting desktop', () => {
     installBrowserHost();
     const registration = registerStubScreen('phone', {
@@ -89,7 +105,8 @@ describe('AgentBrowserScreenModal', () => {
     });
     const controller = getAgentBrowserScreenController('phone')!;
     act(() => root.render(<AgentBrowserScreenModal controller={controller} label="surface:4" onClose={() => {}} />));
-    expect(document.body.querySelector<HTMLSelectElement>('select')?.value).toBe('phone');
+    expect(sizeButton('phone').getAttribute('aria-pressed')).toBe('true');
+    expect(sizeButton('desktop').getAttribute('aria-pressed')).toBe('false');
     expect(document.body.querySelector<HTMLInputElement>('input[name="screen-target"]:checked')?.closest('label')?.textContent).toContain('Fixed size');
     registration.dispose();
   });
@@ -108,13 +125,13 @@ describe('AgentBrowserScreenModal', () => {
     const option = (title: string) =>
       [...document.body.querySelectorAll('label')].find((label) => label.textContent?.includes(title));
 
-    // Only the two agent-browser render options carry the robot; the nested
+    // Only the provider's two render options carry the robot; the nested
     // resolution rows and the iframe option are presentation-only.
     for (const [label, glyphs, robot] of [
-      ['agent-browser screencast', 1, true],
+      ['screencast to this pane', 1, true],
       ['Resize with pane', 1, false],
       ['Fixed size', 1, false],
-      ['agent-browser popout', 2, true],
+      ['pop-out in its own window', 2, true],
       ['iframe embed', 1, false],
     ] as const) {
       const row = option(label);
@@ -138,11 +155,11 @@ describe('AgentBrowserScreenModal', () => {
     const registration = registerStubScreen('playwright', { snapshot: { ...STUB_SCREEN, renderMode: 'playwright-screencast' } });
     const controller = getAgentBrowserScreenController('playwright')!;
     act(() => root.render(<AgentBrowserScreenModal controller={controller} label="surface:4" onClose={() => {}} />));
-    expect(document.body.textContent).toContain('playwright screencast');
+    expect(document.body.querySelector('[role="group"]')?.getAttribute('aria-label')).toBe('playwright');
     expect(document.body.querySelectorAll('input[name="screen-target"]')).toHaveLength(2);
     expect(document.body.textContent).not.toContain('Emulate');
     expect(document.body.textContent).not.toContain('Galaxy S25');
-    const popout = [...document.body.querySelectorAll('label')].find(label => label.textContent === 'playwright popout')!;
+    const popout = [...document.body.querySelectorAll('label')].find(label => label.textContent === 'pop-out in its own window')!;
     act(() => popout.querySelector<HTMLInputElement>('input')!.click());
     act(() => [...document.body.querySelectorAll('button')].find(button => button.textContent === 'Apply')!.click());
     expect(controller.actions.setRenderMode).toHaveBeenCalledWith('playwright-popout');
@@ -181,7 +198,7 @@ describe('AgentBrowserScreenModal', () => {
     ));
     const options = [...document.body.querySelectorAll('input[name="render-mode"]')]
       .map((input) => input.closest('label')?.textContent);
-    expect(options).toEqual(['agent-browser screencast', 'iframe embed']);
+    expect(options).toEqual(['screencast to this pane', 'iframe embed']);
     registration.dispose();
   });
 
@@ -196,7 +213,7 @@ describe('AgentBrowserScreenModal', () => {
       chrome: { url: `${scheme}://example.com/account`, displayUrl: 'example.com/account', title: null, key: null },
     });
     act(() => root.render(<AgentBrowserScreenModal controller={getAgentBrowserScreenController('secure')!} label="surface:5" onClose={() => {}} />));
-    expect(document.body.textContent).toContain('no logins/cookies');
+    expect(iframeRow().parentElement!.textContent).toContain('logins');
     expect(iframeRow().querySelector('input')!.disabled).toBe(true);
     expect(iframeRow().textContent).toContain('the embedded view frames http:// pages only');
     secure.dispose();
@@ -234,7 +251,7 @@ describe('AgentBrowserScreenModal', () => {
     });
     const controller = getAgentBrowserScreenController('embed')!;
     act(() => root.render(<AgentBrowserScreenModal controller={controller} label="surface:9" onClose={() => {}} />));
-    const screencast = [...document.body.querySelectorAll('label')].find(label => label.textContent === 'agent-browser screencast')!;
+    const screencast = [...document.body.querySelectorAll('label')].find(label => label.textContent === 'screencast to this pane')!;
     act(() => screencast.querySelector<HTMLInputElement>('input')!.click());
     expect(document.body.querySelector('input[name="screen-target"]:checked')?.closest('label')?.textContent).toContain('Resize with pane');
     expect(document.body.querySelector<HTMLInputElement>('input[aria-label="W"]')!.value).toBe('1440');

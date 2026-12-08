@@ -1,6 +1,6 @@
 /**
- * The founding card's live half: seats left in the open cohort, and the row of
- * founders who chose to be shown.
+ * The founding card's live half: the open cohort and its seats left, and the
+ * row of founders who chose to be shown.
  *
  * Read from the server, which reads the billing provider and holds the cache;
  * never derived here and never persisted. A count computed on the client is a
@@ -9,11 +9,12 @@
  *
  * Every failure — offline, 404 before the endpoint is deployed, a non-2xx, a
  * body that is not the shape below — drops the part it spoils, and the card
- * renders without it rather than showing an error. The price beside them is
- * prerendered, so a provider outage costs the page nothing it sells.
+ * renders without it rather than showing an error. Without the open cohort,
+ * the card shows the price this build prerendered, so a provider outage costs
+ * the page nothing it sells.
  */
 import { useEffect, useState } from "react";
-import { FOUNDING_COHORTS_CLOSED } from "./hosted-pricing";
+import { FOUNDING_LADDER } from "./hosted-pricing";
 
 /**
  * Where both come from, in one request: the site's Worker
@@ -39,6 +40,9 @@ export type Founders = {
 };
 
 export type Cohort = {
+  /** The open cohort, as its step on the founding ladder. */
+  open: number | null;
+  /** The open cohort's seats left. */
   seatsLeft: number | null;
   founders: Founders | null;
 };
@@ -83,7 +87,7 @@ function founders(value: unknown): Founders | null {
 }
 
 /** What the founding card shows before, or without, the endpoint's answer. */
-export const NO_COHORT: Cohort = { seatsLeft: null, founders: null };
+export const NO_COHORT: Cohort = { open: null, seatsLeft: null, founders: null };
 
 /** The open cohort, fetched once on mount. */
 export function useCohort(): Cohort {
@@ -103,11 +107,11 @@ export async function fetchCohort(signal?: AbortSignal): Promise<Cohort> {
     const body: unknown = await response.json();
     if (typeof body !== "object" || body === null) return NO_COHORT;
     const fields = body as Record<string, unknown>;
-    // Seats are for the cohort whose price this build prerendered: after a
-    // cohort closes and before the next deploy, they would sit beside the
-    // old price, so the counter waits for the deploy instead.
-    const seatsLeft = fields.cohort === FOUNDING_COHORTS_CLOSED ? (count(fields.seatsLeft) ?? null) : null;
-    return { seatsLeft, founders: founders(fields.founders) };
+    const shown = founders(fields.founders);
+    // Seats only with the cohort they belong to, whose price the card then shows.
+    const open = count(fields.cohort);
+    if (open === undefined || open >= FOUNDING_LADDER.length) return { ...NO_COHORT, founders: shown };
+    return { open, seatsLeft: count(fields.seatsLeft) ?? null, founders: shown };
   } catch {
     return NO_COHORT;
   }

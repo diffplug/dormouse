@@ -108,6 +108,7 @@ if (visualSnapshot) {
   // seconds after it appears, which a play function cannot outrun: whether it is
   // still on screen at capture time depends on how loaded the runner is.
   cfg.overlays.warningAutoDismissMs = 0;
+  cfg.overlays.tooltipDelayMs = 0;
   // One kill-confirm letter rather than a random one per prompt.
   cfg.killConfirm.char = 'q';
   // Zero every CSS transition. Unlike the keyframe animations above, each of
@@ -125,6 +126,9 @@ if (visualSnapshot) {
     // A spinner (the status slot's, the context's "opening…") is captured at
     // whatever angle the frame lands on; at rest it is upright.
     '.animate-spin { animation: none !important; }' +
+    // The founding plan's glint and sparkles loop forever; at rest the glint
+    // holds its starting angle and the sparkles are whole.
+    '.founding-glow, .founding-twinkle { animation: none !important; }' +
     // xterm's custom scrollbar auto-reveals after input, focus, or resize and
     // fades on a timer. Its visibility at capture time says nothing about the
     // story. Hide only its paint; retain the scrollable element and its layout.

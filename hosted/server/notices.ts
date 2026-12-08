@@ -3,7 +3,7 @@
 import { SUBSCRIBED, type Billing } from "@pgstencil/stripe";
 import { postmarkEmail } from "@pgstencil/auth/postmark";
 import type { EmailSender } from "pgstencil";
-import { planInterval } from "../../website/src/lib/hosted-pricing";
+import { planInterval } from "dormouse-lib/site/hosted-pricing";
 import { DAY_MS, run, stripeHoldsPrice, type PriceCatalog, type PriceChange } from "./billing";
 import { BillingOverdue } from "./billing-alert";
 import { NOTICE_FROM, noticeMessage, type NoticeContext, type Pending } from "./notice-message";

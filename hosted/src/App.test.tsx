@@ -11,8 +11,8 @@ import { takeCheckout, type CheckoutIntent } from "./billing";
 import { presentedLines } from "../server/disclosure";
 import { CHECKOUT_CLOSED, ENROLLMENT_POLL_INTERVAL_S, PRICE_CHANGED, TERMS_VERSION, VOICE_DAILY_CAP, termsArchiveUrl } from "../server/policy-constants";
 import { NOT_ENTITLED_ERROR } from "../../remote-lib-common/src/remote/wire.ts";
-import { MODEL_WITHDRAWAL_FORM, WITHDRAWAL_STATEMENT } from "../../website/src/lib/hosted-withdrawal";
-import { FOUNDING_LADDER } from "../../website/src/lib/hosted-pricing";
+import { MODEL_WITHDRAWAL_FORM, WITHDRAWAL_STATEMENT } from "dormouse-lib/site/hosted-withdrawal";
+import { FOUNDING_LADDER } from "dormouse-lib/site/hosted-pricing";
 
 vi.mock("./api", async (original) => ({
   ...await original<typeof import("./api")>(),
@@ -294,10 +294,11 @@ describe("Natural Voice confirmation", () => {
     vi.mocked(api.getHostedVoice).mockResolvedValue({ entitled: true, on: true });
     history.replaceState(null, "", "/account#voice");
   });
-  it("cancels without changing the account", async () => {
+  it("opens on Turn off, and cancels without changing the account", async () => {
     await mount(null);
     await click("Turn off Natural Voice");
     expect(container.querySelector("dialog")!.open).toBe(true);
+    expect(document.activeElement).toBe(button("Turn off"));
     await click("Cancel");
     expect(container.querySelector("dialog")!.open).toBe(false);
     expect(api.turnOffHostedVoice).not.toHaveBeenCalled();
@@ -308,7 +309,8 @@ describe("Natural Voice confirmation", () => {
     vi.mocked(api.getHostedVoice).mockResolvedValue({ entitled: true, on: false });
     await click("Turn off");
     expect(api.turnOffHostedVoice).toHaveBeenCalledOnce();
-    expect(container.querySelector("dialog")!.open).toBe(false);
+    // Turned off, its section shows no button that opens it.
+    expect(container.querySelector("dialog")).toBeNull();
     expect(container.querySelector("[role=status]")?.textContent).toBe("Natural Voice is off. Your computers use the system voice.");
     expect(container.textContent).toContain("To turn on Natural Voice");
   });
@@ -369,6 +371,13 @@ describe("an account with no plan", () => {
     await mount(ENROLLMENT);
     // The count reads into the price; a screen reader hears the struck one as the regular price.
     expect(text()).toContain(`3 of 100 seats left atregular price $100$${FOUNDING_LADDER[1]}/year`);
+  });
+
+  it("offers founding at the live open cohort while billing is closed", async () => {
+    vi.mocked(api.getHostedVoice).mockResolvedValue({ entitled: false, on: false });
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => Response.json({ cohort: 1, seatsLeft: 9 }));
+    await mount(ENROLLMENT);
+    expect(text()).toContain(`9 of 100 seats left atregular price $100$${FOUNDING_LADDER[1]}/year`);
   });
 
   it("buys a plan from its card, carrying the no-plan ref", async () => {
@@ -834,7 +843,7 @@ describe("withdrawal and closure", () => {
     vi.mocked(api.getSession).mockResolvedValue(login());
   });
 
-  it("shows the contract and statement before confirming, and keeps the acknowledgement after", async () => {
+  it("shows the contract and statement in a dialog that opens on keeping the plan, and keeps the acknowledgement after", async () => {
     history.replaceState(null, "", "/billing");
     vi.mocked(api.getBilling).mockResolvedValue(WITHDRAWABLE);
     const withdrawn = {
@@ -844,12 +853,15 @@ describe("withdrawal and closure", () => {
     vi.mocked(api.withdraw).mockResolvedValue({ ...NO_PLAN, withdrawn });
     await mount(null);
     expect(text()).toContain("Model withdrawal form");
-    expect(text()).not.toContain(OFFER.subscription);
+    const dialog = container.querySelector("dialog")!;
+    expect(dialog.open).toBe(false);
     await click("Withdraw from contract");
+    expect(dialog.open).toBe(true);
+    expect(document.activeElement).toBe(button("Keep my plan"));
     expect(api.withdraw).not.toHaveBeenCalled();
-    for (const shown of [OFFER.subscription, OFFER.email, WITHDRAWAL_STATEMENT]) expect(text()).toContain(shown);
+    for (const shown of [OFFER.subscription, OFFER.email, WITHDRAWAL_STATEMENT]) expect(dialog.textContent).toContain(shown);
     await click("Keep my plan");
-    expect(text()).not.toContain(OFFER.subscription);
+    expect(dialog.open).toBe(false);
     await click("Withdraw from contract");
     await click("Confirm withdrawal");
     expect(api.withdraw).toHaveBeenCalledWith(OFFER.subscription);
@@ -890,7 +902,8 @@ describe("withdrawal and closure", () => {
     vi.mocked(api.closeAccount).mockResolvedValue(undefined);
     await mount(null);
     await click("Close account…");
-    expect(container.querySelector<HTMLDialogElement>("dialog[aria-labelledby=close-title]")!.open).toBe(true);
+    expect(container.querySelector("dialog")!.open).toBe(true);
+    expect(document.activeElement).toBe(button("Keep my account"));
     for (const said of ["Your Founding plan ends now instead of on", "closing refunds that payment in full", "Closing does not withdraw", "cancel renewal in Manage billing"])
       expect(text()).toContain(said);
     expect(api.closeAccount).not.toHaveBeenCalled();

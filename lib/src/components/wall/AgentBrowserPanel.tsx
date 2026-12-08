@@ -7,7 +7,7 @@ import { isEditableTarget, isTerminalInputProxy } from '../../lib/dom';
 import { isMacSelectAll } from '../../lib/select-all';
 import type { BrowserViewportSetting } from 'dor-lib-common/browser-viewports';
 import type { RenderMode } from './agent-browser-screen';
-import { TabStrip, useTabSwapGate } from './TabStrip';
+import { focusPaneDialog, TabStrip, useTabSwapGate } from './TabStrip';
 import { resolveRenderMode } from './browser-surface';
 import { BROWSER_PROVIDER_GUI, surfaceProvider } from './browser-automation';
 import { MOUSE_BUTTONS, MOUSE_BUTTON_MASKS, modifiers } from './agent-browser-input';
@@ -48,10 +48,12 @@ export function AgentBrowserPanel({ id, params: rawParams, parked, renderMode: r
   const selectedId = useContext(SelectedIdContext);
   const elRef = useRef<HTMLDivElement>(null);
   // Never from a text field, such as the header's URL editor a new tab opens
-  // as the pane enters passthrough; another pane's terminal gives it up.
+  // as the pane enters passthrough; another pane's terminal gives it up. An
+  // open swap confirm takes it in the pane's place.
   const takeFocus = useCallback(() => {
     const focused = document.activeElement;
     if (isEditableTarget(focused) && !isTerminalInputProxy(focused)) return;
+    if (focusPaneDialog(elRef.current)) return;
     elRef.current?.focus({ preventScroll: true });
   }, []);
   const viewportRef = useRef<HTMLDivElement>(null);
