@@ -1,9 +1,16 @@
 import { useLayoutEffect, useRef, type RefObject } from 'react';
 import { LATH_MOTION_MS } from '../lib/lath/animator';
 import { motionIsInstant } from '../lib/ui-geometry';
+import { MOTION_MS } from './design';
 
-/** `LATH_EASING` as CSS, so the modal travels as a Workspace does. */
-const EASING = 'cubic-bezier(0.22, 1, 0.36, 1)';
+/** The expand travels as a Workspace does from its tab: `LATH_MOTION_MS` on
+ *  `--motion-ease-out`. The collapse is an exit into a point, so it is faster
+ *  and accelerates, on `--motion-fast` and `--motion-ease-in` (DESIGN.md ->
+ *  "Motion"). The expand holds no fill: Chromium makes a surface with a
+ *  transform animation in effect the containing block for its fixed menus,
+ *  which then land off their triggers. */
+const EXPAND = { duration: LATH_MOTION_MS, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'none' } as const;
+const COLLAPSE = { duration: MOTION_MS.fast, easing: 'cubic-bezier(0.4, 0, 1, 1)', fill: 'forwards' } as const;
 
 /** The transform that lays the untransformed `surface` over `anchor`, or null
  *  when either has no size to travel between. */
@@ -34,8 +41,7 @@ export function useAnchoredModalMotion(
     animations.current.forEach((animation) => animation.cancel());
     animations.current = [];
   };
-  const play = (surface: HTMLElement, transforms: [string, string], opacities: [number, number], fill: FillMode) => {
-    const timing: KeyframeAnimationOptions = { duration: LATH_MOTION_MS, easing: EASING, fill };
+  const play = (surface: HTMLElement, transforms: [string, string], opacities: [number, number], timing: KeyframeAnimationOptions) => {
     animations.current = [
       surface.animate(transforms.map((transform) => ({ transform, transformOrigin: '0 0' })), timing),
       surface.parentElement!.animate(opacities.map((opacity) => ({ opacity })), timing),
@@ -50,10 +56,7 @@ export function useAnchoredModalMotion(
   useLayoutEffect(() => {
     const surface = surfaceToAnimate();
     const from = surface && collapsedOnto(surface, anchorRef.current);
-    // No fill: Chromium makes a surface with a transform animation in effect
-    // the containing block for its fixed menus, which then land off their
-    // triggers.
-    if (surface && from) play(surface, [from, 'none'], [0, 1], 'none');
+    if (surface && from) play(surface, [from, 'none'], [0, 1], EXPAND);
     // StrictMode's second run must measure the surface untransformed.
     return cancel;
     // Mount only: the expand plays once.
@@ -77,9 +80,9 @@ export function useAnchoredModalMotion(
     }
     closing.current = true;
     surface.parentElement!.style.pointerEvents = 'none';
-    play(surface, [transform, to], [opacity, 0], 'forwards');
+    play(surface, [transform, to], [opacity, 0], COLLAPSE);
     // A timer, not `finished`: a backgrounded window can stall animations, and
     // the close must still land.
-    setTimeout(onClosed, LATH_MOTION_MS);
+    setTimeout(onClosed, COLLAPSE.duration);
   };
 }
