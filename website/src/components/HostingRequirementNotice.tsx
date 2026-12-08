@@ -1,6 +1,6 @@
 import { CARD_ACCENT_CLASS, CARD_MUTED_TEXT_CLASS, LINK_CLASS } from "dormouse-lib/site/docs-tokens";
 import { HOSTED_REFS, withHostedRef } from "dormouse-lib/lib/hosted-links";
-import { sitePath } from "../lib/site-meta";
+import { sitePath } from "dormouse-lib/site/site-paths";
 
 /**
  * The Relay boundary `/self-host` opens with: Dormouse needs no server, and

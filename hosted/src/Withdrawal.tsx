@@ -6,8 +6,8 @@ import {
   SUPPORT_EMAIL,
   WITHDRAWAL_RIGHT,
   WITHDRAWAL_STATEMENT,
-} from "../../website/src/lib/hosted-withdrawal";
-import { PLAN_NAMES } from "../../website/src/lib/hosted-pricing.ts";
+} from "dormouse-lib/site/hosted-withdrawal";
+import { PLAN_NAMES } from "dormouse-lib/site/hosted-pricing";
 import type { WithdrawalOffer, Withdrawn } from "../server/billing-summary";
 import { TERMS_VERSION, isPlan, termsArchiveUrl } from "../server/policy-constants";
 import { day } from "./billing";

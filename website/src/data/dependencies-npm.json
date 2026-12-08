@@ -247,9 +247,9 @@
       "name": "mlkem",
       "license": "MIT",
       "author": "Ajitomi Daisuke",
-      "homepage": "https://github.com/dajiaji/crystals-kyber-js#readme",
+      "homepage": "https://github.com/dajiaji/webpqc/tree/main/packages/mlkem#readme",
       "versions": [
-        "3.0.0"
+        "3.1.0"
       ]
     },
     {
@@ -2702,7 +2702,6 @@
       "author": "Dr.-Ing. Mario Heiderich, Cure53 <mario@cure53.de> (https://cure53.de/)",
       "homepage": "https://github.com/cure53/DOMPurify",
       "versions": [
-        "3.5.0",
         "3.5.1"
       ]
     },

@@ -6,7 +6,7 @@
  * less motion.
  */
 // Not inlined: a page draws up to fourteen of them, and one file caches once.
-import mouseUrl from "../assets/icon-tiny-dark.png?no-inline";
+import mouseUrl from "./icon-tiny-dark.png?no-inline";
 
 export const PEEK_MOUSE_SRC = mouseUrl;
 

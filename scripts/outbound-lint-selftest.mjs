@@ -185,6 +185,18 @@ const STRUCTURAL = [
     'classed phone, but is not under',
     'desktop code classed phone',
   ],
+  [
+    LINT,
+    replace("class: 'site',\n    reason: 'The plan cards read", "class: 'loopback',\n    reason: 'The plan cards read"),
+    'site code classed loopback',
+    'site code given a desktop class',
+  ],
+  [
+    LINT,
+    replace("class: 'dev-only',\n    reason: 'Loaded only when", "class: 'site',\n    reason: 'Loaded only when"),
+    'classed site, but is not under',
+    'desktop code classed site',
+  ],
 ];
 
 // --- CSP -------------------------------------------------------------------------

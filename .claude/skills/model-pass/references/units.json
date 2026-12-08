@@ -981,7 +981,7 @@
       "specs": [
         "docs/specs/tutorial.md"
       ],
-      "what": "the website's interactive playground and tutorial: `website/src/lib/` (`tut-runner.ts` at 1,090 lines, the ASCII splash runner, the tutorial shell, items, detector, and state, the changelog runner, alert programs, the playground filesystem under `playground-fs/` with its copy-on-write overlay, playground `dor`, viewers, and service-worker relay, comparison data, pricing and cohort helpers, analytics, site metadata), the playground pages and components, and `website/public/playground-fs/sw.js`.",
+      "what": "the website's interactive playground and tutorial: `website/src/lib/` (`tut-runner.ts` at 1,090 lines, the ASCII splash runner, the tutorial shell, items, detector, and state, the changelog runner, alert programs, the playground filesystem under `playground-fs/` with its copy-on-write overlay, playground `dor`, viewers, and service-worker relay, comparison data, analytics, site metadata), the playground pages and components, and `website/public/playground-fs/sw.js`.",
       "read": "**Specs you own** (read first, in the snapshot): `docs/specs/tutorial.md` + rationale (device-specific routes, the `tutorial` runner and progress state, desktop and Pocket profiles, the desktop's copy-on-write in-memory filesystem and playground `dor`, the lib hooks for tutorial observability). The playground runs the real lib on `FakePtyAdapter`. Report spec-vs-code disagreements in both directions.",
       "focus": [
         "The tutorial runner and detector: steps that can never complete, complete without the user doing the thing, or complete out of order; progress lost or corrupted in storage; a step whose instructions name a shortcut or command that the real app no longer has (cross-check every shortcut and `dor` command the tutorial teaches against `docs/specs/shortcuts.md` and the real CLI).",
@@ -991,7 +991,7 @@
         "Playground `dor` (`playground-fs/dor.ts`, `cli.ts`, `tool-control.ts`, `control-client.ts`): parity with the real CLI for the commands it implements; error text.",
         "Device routing: the desktop versus Pocket playground chosen by device; a phone landing on the desktop route and the reverse; resize and rotation.",
         "Analytics (`site-analytics.ts`): what is collected and sent, against the privacy policy under `website/public/privacy/` (the newest dated version); consent; anything personal.",
-        "`hosted-pricing.ts`, `hosted-cohorts.ts`, `comparison.tsx`: prices, tiers, and claims against `docs/specs/pricing.md` and the Hosted server's constants; comparison claims about other products that are stale or unverifiable.",
+        "`lib/src/site/hosted-pricing.ts`, `lib/src/site/hosted-cohorts.ts`, `comparison.tsx`: prices, tiers, and claims against `docs/specs/pricing.md` and the Hosted server's constants; comparison claims about other products that are stale or unverifiable.",
         "Cost: what the landing page loads before it is interactive, timers and animations that run while the tab is hidden, the splash runner's per-frame work.",
         "Dead code: tutorial items, shell commands, runners, and helpers nothing reaches."
       ]
