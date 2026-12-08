@@ -31,7 +31,6 @@ const TILT = "rotateX(8deg) rotateY(18deg)";
 const MARGIN = { x: 40, y: 44 };
 const DEMO_WIDTH = CARD_WIDTH + 2 * (EXPLODE.x + MARGIN.x);
 const DEMO_HEIGHT = CARD_HEIGHT + 2 * (EXPLODE.y + MARGIN.y);
-const EASE = "cubic-bezier(0.25, 0.1, 0.1, 1)";
 
 /** A dashed guide from each of the terminal's corners to the page's, along
  *  the explode axis, in the stack's own coordinates. */
@@ -49,12 +48,12 @@ const GUIDE = (() => {
 const CORNERS = [[0, 0], [CARD_WIDTH, 0], [0, CARD_HEIGHT], [CARD_WIDTH, CARD_HEIGHT]] as const;
 
 const STAGE_CSS = `
-.dor-tool-stage, .dor-tool-layer { transform-style: preserve-3d; transition: transform 1100ms ${EASE}; }
+.dor-tool-stage, .dor-tool-layer { transform-style: preserve-3d; transition: transform 800ms cubic-bezier(0.77, 0, 0.175, 1); }
 .dor-tool-demo[data-apart] .dor-tool-stage { transform: ${TILT}; }
 .dor-tool-demo[data-apart] .dor-tool-layer[data-layer="toolPage"] { transform: translate3d(${EXPLODE.x}px, ${EXPLODE.y}px, ${EXPLODE.z}px); }
 .dor-tool-demo[data-apart] .dor-tool-layer[data-layer="toolTerminal"] { transform: translate3d(${-EXPLODE.x}px, ${-EXPLODE.y}px, ${-EXPLODE.z}px); }
-.dor-tool-annotation { opacity: 0; transition: opacity 250ms linear; }
-.dor-tool-demo[data-apart] .dor-tool-annotation { opacity: 1; transition-delay: 900ms; }
+.dor-tool-annotation { opacity: 0; transition: opacity 200ms cubic-bezier(0.22, 1, 0.36, 1); }
+.dor-tool-demo[data-apart] .dor-tool-annotation { opacity: 1; transition-delay: 650ms; }
 @media (prefers-reduced-motion: reduce) {
   .dor-tool-stage, .dor-tool-layer, .dor-tool-annotation { transition: none; }
 }

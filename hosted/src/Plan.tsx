@@ -231,9 +231,9 @@ function RowPreview({ initials, shown, drawsInitials }: { initials: string; show
         <span key={alpha} className={`${SEAT_CLASS} bg-[var(--color-text)]`} style={{ opacity: alpha }} />
       ))}
       <span
-        className={`relative ${SEAT_CLASS} inline-flex items-center justify-center font-display text-xs transition-all ${
+        className={`relative ${SEAT_CLASS} inline-flex items-center justify-center font-display text-xs transition-[scale,background-color,box-shadow,color] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] ${
           shown
-            ? "scale-110 bg-[var(--color-caramel)] text-[var(--color-bg)] shadow-[0_0_12px_var(--color-caramel)]"
+            ? "scale-110 motion-reduce:scale-100 bg-[var(--color-caramel)] text-[var(--color-bg)] shadow-[0_0_12px_var(--color-caramel)]"
             : "border border-dashed border-[var(--color-caramel)] bg-transparent text-[var(--color-caramel)]"
         }`}
       >
