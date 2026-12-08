@@ -6,8 +6,9 @@
  */
 import { lstatSync } from 'node:fs';
 import { readdir } from 'node:fs/promises';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { UNTRUSTED_REPO_GIT_ARGS, localGitRepository, resolveBinaryPath, spawnAndCapture, untrustedGitEnv } from 'dor-lib-common';
+import { localRealpathSync } from 'dor-lib-common/local-path';
 
 const FILE_LIST_LIMIT = 200_000;
 const GIT_TIMEOUT_MS = 15_000;
@@ -107,11 +108,13 @@ async function gitFiles(git: string, cwd: string, signal?: AbortSignal): Promise
   // Each entry is `<tag> <path>`; a deleted file is listed again tagged `R`,
   // and an unmerged one once per stage. A skip-worktree file, tagged `S`, is
   // never reported deleted: a sparse checkout leaves it off disk, while one
-  // skipped by `update-index --skip-worktree` stays. `lstat` asks whether
-  // anything is at the path without following a link there, which in an
-  // untrusted repository may point at a network share.
+  // skipped by `update-index --skip-worktree` stays. It asks whether anything
+  // is at the path without following a link there or in a folder above it,
+  // which in an untrusted repository may point at a network share.
   const entries = listed.stdout.split('\0').filter(Boolean);
-  const onDisk = (path: string) => { try { lstatSync(join(cwd, path)); return true; } catch { return false; } };
+  const onDisk = (path: string) => {
+    try { lstatSync(join(localRealpathSync(dirname(join(cwd, path))).path, basename(path))); return true; } catch { return false; }
+  };
   const gone = new Set(entries.filter(entry => entry.startsWith('R ') || (entry.startsWith('S ') && !onDisk(entry.slice(2)))).map(entry => entry.slice(2)));
   return [...new Set(entries.map(entry => entry.slice(2)))].filter(path => !gone.has(path)).sort(byPath);
 }
