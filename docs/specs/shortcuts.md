@@ -21,7 +21,7 @@ Modifier handling: [layout.md](layout.md#keyboard-shortcuts-command-mode).
 |-----|--------|-------------|
 | `\|` or `%` | Split left/right | New pane to the right, selected, in passthrough. |
 | `-` or `"` | Split top/bottom | New pane below, selected, in passthrough. |
-| `z` | Zoom and focus | Zooms the selected pane and enters passthrough. |
+| `z` | Zoom and focus | Zooms the selected pane and enters passthrough; on the zoomed pane, unzooms it and stays in command mode. |
 | `m` or `d` | Minimize / reattach | Stays in command mode, unlike `Enter` on a door. |
 | `k` or `x` | Kill | Kills the selected pane or door behind a random-letter prompt; a reopenable or trivial close skips it. |
 | `Ctrl+C` ×2 | Interrupt | Interrupts a terminal; a Tool becomes its terminal, interrupted; a browser becomes a fresh terminal. Then passthrough. Not `Ctrl+Shift+C`. |

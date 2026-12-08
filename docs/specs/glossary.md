@@ -147,7 +147,7 @@ A **Session** is the tuple of its `SessionId` plus one state per layer (I1).
 | State | Meaning |
 |---|---|
 | `Paned` | Rendered in the content area: a primary Lath leaf or its shown aux terminal |
-| `Zoomed` | Subset of `Paned` — the passthrough-focused pane is maximized; acquiring zoom gives focus, losing focus returns it to `Paned` |
+| `Zoomed` | Subset of `Paned` — the selected pane is maximized; acquiring zoom gives it passthrough focus, and selecting anything else returns it to `Paned` |
 | `Doored` | Rendered as a door on the baseboard. DOM survival is a rendering decision, not part of this state: browser DOM retention follows **parking** (`docs/specs/tiling-engine.md` → "Parked leaves"); a terminal Surface unmounts its element (Registry: `Orphaned`) and remounts the same xterm on reattach — nothing replays |
 | `Hidden` | In neither Pane nor Door — webview closed or mid-transition. A Surface in a hidden Workspace retains its `Paned` or `Doored` View state; Registry behavior follows `docs/specs/layout.md` → Workspace lifecycle. Process and Activity unaffected. |
 
