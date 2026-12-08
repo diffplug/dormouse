@@ -283,7 +283,7 @@ Standalone's per-window record: `docs/specs/standalone.md` -> "Persistence". "Re
 
 - **A position in a pane's output is a received count, not a buffer length.** The bounded buffer evicts from the front, so its length goes flat while output keeps flowing (rationale). Anything marking a point in the stream, or watching a pane for growth, reads the monotonic received count and slices since it, clamped to what the buffer still holds.
 - **Never report the exit of a PTY replaced under its id**; `pty-core` still reports a killed one.
-- **A spawn that fails still reports an exit.** `pty-core.spawn` answers a node-pty failure with `error` *and* `exit`; `error` reaches no webview (rationale).
+- **A spawn that fails still reports an exit.** `pty-core.spawn` answers a node-pty failure with `error` *and* `exit`; `error` reaches no webview (rationale). Over a live generation the exit is that generation's own: the failed spawn stops it, since the webview and host have already retired it.
 - **Teardown acks are correlated by request id, never by message type alone.** For `interrupt` and the graceful kill the pty-host echoes `requestId` on `interruptDone` / `gracefulKillDone` and the caller compares it — a timed-out call's ack still arrives afterwards (rationale).
 - **An omitted interrupt target list is not an empty one.** `pty-core.interrupt(ids)` broadcasts to every live PTY only when `ids` is *omitted*; an empty array is a no-op (rationale).
 - **Replay filtering does not re-fire alerts**, program status, or protocol notifications (`docs/specs/terminal-escapes.md` → "`pty:data` strip semantics").

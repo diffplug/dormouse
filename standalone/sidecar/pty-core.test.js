@@ -3017,22 +3017,36 @@ test('PTY owner streams only the current generation and stops the one a spawn di
 });
 
 // A failed spawn over a live generation (cmd's replacement in place, its
-// configured shell gone) leaves the live one speaking for the id.
-test('a spawn that fails over a live generation reports no exit, which one with none still does', () => {
+// configured shell gone) stops that generation: every layer above already
+// retired it, so it must not run on unread. Its own exit ends the Session.
+test('a spawn that fails over a live generation stops it, and its own exit reports', () => {
   const sent = [];
   let fails = false;
+  const generations = [];
   const mgr = create((type, msg) => sent.push([type, msg]), {
     spawn() {
       if (fails) throw new Error('spawn ENOENT');
-      return { pid: 1, onData() {}, onExit() {}, resize() {}, write() {}, kill() {} };
+      const generation = { onExit: null, kills: [] };
+      generations.push(generation);
+      return {
+        pid: generations.length,
+        onData() {},
+        onExit(handler) { generation.onExit = handler; },
+        resize() {},
+        write() {},
+        kill(signal) { generation.kills.push(signal); },
+      };
     },
   }, { platform: 'darwin' });
   mgr.spawn('pane-1');
   fails = true;
   mgr.spawn('pane-1');
   mgr.spawn('pane-2');
+  assert.deepEqual(generations[0].kills, [undefined]);
+  assert.equal(mgr.shellOf('pane-1'), undefined);
   assert.deepEqual(sent.filter(([type]) => type === 'exit').map(([, msg]) => msg.id), ['pane-2']);
-  assert.notEqual(mgr.shellOf('pane-1'), undefined);
+  generations[0].onExit({ exitCode: 0, signal: 1 });
+  assert.deepEqual(sent.filter(([type]) => type === 'exit').map(([, msg]) => [msg.id, msg.signal]), [['pane-2', undefined], ['pane-1', 1]]);
   mgr.killAll();
 });
 
