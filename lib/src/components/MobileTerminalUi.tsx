@@ -22,6 +22,7 @@ import {
 } from '@phosphor-icons/react';
 import { clsx } from 'clsx';
 import {
+  MobileGestureConfirmDialog,
   MobileGestureRadialMenu,
 } from './MobileGestureRadialMenu';
 import {
@@ -644,12 +645,12 @@ function isPortaledTarget(event: SyntheticEvent<HTMLElement>): boolean {
   return !event.currentTarget.contains(event.target as Node);
 }
 
-/** A control inside the host (`MobileWall`'s header buttons) is not pane
- *  content: it takes its own press. Fields are left out:
+/** A control inside the host (`MobileWall`'s header buttons) or the Paste
+ *  confirmation is not pane content: it takes its own press. Fields are left out:
  *  xterm's offscreen helper textarea is never what a press lands on. */
 function isHostControlTarget(target: EventTarget | null): boolean {
   return target instanceof Element
-    && target.closest('button, a[href], select, [role="button"]') !== null;
+    && target.closest('button, a[href], select, [role="button"], [data-mobile-gesture-dialog]') !== null;
 }
 
 function consumeNativeTouchOrScrollEvent(event: Event): void {
@@ -760,10 +761,6 @@ export function MobileTerminalUi({
   const edgeMomentumFrameRef = useRef<number | null>(null);
   const gestureStateRef = useRef<MobileGestureTrackingState>(MOBILE_GESTURE_IDLE_STATE);
   const completedGesturePointerIdRef = useRef<number | null>(null);
-  // The pointer whose drag picked Paste: a drag selects as it crosses the
-  // circle, on a pointermove, which grants no user activation, so the
-  // clipboard read waits for that finger's pointerup (WebKit refuses it otherwise).
-  const pasteOnReleaseRef = useRef<number | null>(null);
   const gestureCompletionTimerRef = useRef<number | null>(null);
   const cursorPointerIdRef = useRef<number | null>(null);
   const cursorPointerTargetRef = useRef<EventTarget | null>(null);
@@ -773,6 +770,9 @@ export function MobileTerminalUi({
   const [gestureState, setGestureState] = useState<MobileGestureTrackingState>(MOBILE_GESTURE_IDLE_STATE);
   // Keys the rose, so each gesture mounts a fresh one (`MobileGestureRadialMenu`).
   const [gestureCount, setGestureCount] = useState(0);
+  // Paste asks first: iOS lets a page read the clipboard only from a tap, and a
+  // rose option is picked by a drag (on a pointermove, or the drag's own release).
+  const [confirmingPaste, setConfirmingPaste] = useState(false);
   const [composing, setComposing] = useState(false);
   const [keyboardInset, setKeyboardInset] = useState(NO_KEYBOARD_INSET);
   const inset = composing ? keyboardInset : NO_KEYBOARD_INSET;
@@ -881,12 +881,12 @@ export function MobileTerminalUi({
   }, [closeComposer, onPaste, sendInput]);
 
   // A physical keyboard types straight into the terminal while the composer is
-  // closed, once an open copy editor has
+  // closed and Paste is not asking, once an open copy editor has
   // taken the keys that are its own. No soft keyboard reaches
   // here: one opens only for a focused field. Its Command+V and Ctrl+V come
   // back from the page as a `paste` on the same targets.
   useEffect(() => {
-    if (!terminalInteractive || composing || view !== 'terminal') return;
+    if (!terminalInteractive || composing || confirmingPaste || view !== 'terminal') return;
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
       const root = rootRef.current;
       if (!root || event.defaultPrevented || isComposingKey(event)) return;
@@ -914,7 +914,7 @@ export function MobileTerminalUi({
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('paste', onNativePaste);
     };
-  }, [activeSessionId, composing, onPaste, sendInput, terminalInteractive, view]);
+  }, [activeSessionId, composing, confirmingPaste, onPaste, sendInput, terminalInteractive, view]);
 
   useEffect(() => {
     if (!terminalInteractive || view !== 'terminal') closeComposer();
@@ -953,8 +953,8 @@ export function MobileTerminalUi({
       sendInput(action.text);
       return;
     }
-    if (action.kind === 'paste') void onPaste?.();
-  }, [activeSessionId, onGestureInput, onPaste, sendInput]);
+    if (action.kind === 'paste') setConfirmingPaste(true);
+  }, [activeSessionId, onGestureInput, sendInput]);
 
   useEffect(() => {
     if (touchMode === 'cursor' && !cursorTouchAvailable) {
@@ -1016,13 +1016,15 @@ export function MobileTerminalUi({
     stopEdgeScroll();
     clearGestureCompletionTimer();
     commitGestureState(MOBILE_GESTURE_IDLE_STATE);
+    setConfirmingPaste(false);
   }, [clearGestureCompletionTimer, commitGestureState, terminalInteractive, touchMode, stopEdgeScroll]);
 
   // The consumer may change the active Session on its own (Pocket falls back to
-  // another when the active one closes). A draft was meant for the Session it
-  // opened on, so it is neither sent to the next nor kept to come back when
-  // Type opens on it.
+  // another when the active one closes). A Paste confirmation or a draft was
+  // meant for the Session it opened on, so neither is sent to the next, nor
+  // kept to come back when Type opens on it.
   useEffect(() => {
+    setConfirmingPaste(false);
     closeComposer();
     keptDraftRef.current = '';
   }, [activeSessionId, closeComposer]);
@@ -1079,6 +1081,7 @@ export function MobileTerminalUi({
     event.stopPropagation();
     capturePointer(event.currentTarget, event.pointerId);
     clearGestureCompletionTimer();
+    setConfirmingPaste(false);
     completedGesturePointerIdRef.current = null;
 
     const origin = localPointerPoint(event);
@@ -1091,8 +1094,8 @@ export function MobileTerminalUi({
       commitGestureState(MOBILE_GESTURE_IDLE_STATE);
       return;
     }
-    // The composer covers the top of the panned terminal, and the rose is
-    // placed in the whole pane, so it would open beneath it.
+    // The composer covers the top of the panned terminal, and the rose and the
+    // Paste confirmation are placed in the whole pane, so they would open beneath it.
     // The press is still taken here, which keeps the composer's field focused.
     if (composing) {
       commitGestureState(MOBILE_GESTURE_IDLE_STATE);
@@ -1134,8 +1137,7 @@ export function MobileTerminalUi({
       const completionState = completeMobileGesture(nextState);
       completedGesturePointerIdRef.current = event.pointerId;
       commitGestureState(completionState ?? result.state);
-      if (result.action.kind === 'paste') pasteOnReleaseRef.current = event.pointerId;
-      else executeGestureAction(result.action);
+      executeGestureAction(result.action);
       if (completionState) scheduleGestureCompletionClear();
       return;
     }
@@ -1183,10 +1185,6 @@ export function MobileTerminalUi({
       return;
     }
 
-    if (pasteOnReleaseRef.current === event.pointerId) {
-      pasteOnReleaseRef.current = null;
-      void onPaste?.();
-    }
     const state = gestureStateRef.current;
     if (state.phase === 'complete' && state.pointerId === event.pointerId) {
       event.preventDefault();
@@ -1214,7 +1212,7 @@ export function MobileTerminalUi({
     commitGestureState(completionState ?? result.state);
     executeGestureAction(result.action);
     if (completionState) scheduleGestureCompletionClear();
-  }, [commitGestureState, endEdgeScroll, executeGestureAction, onPaste, scheduleGestureCompletionClear]);
+  }, [commitGestureState, endEdgeScroll, executeGestureAction, scheduleGestureCompletionClear]);
 
   const handlePaneFocusStartCapture = useCallback((event: SyntheticEvent<HTMLDivElement>) => {
     if (browserShown || isPortaledTarget(event)) return;
@@ -1234,7 +1232,6 @@ export function MobileTerminalUi({
       return;
     }
 
-    if (pasteOnReleaseRef.current === event.pointerId) pasteOnReleaseRef.current = null;
     const state = gestureStateRef.current;
     if (state.phase === 'complete' && state.pointerId === event.pointerId) {
       completedGesturePointerIdRef.current = null;
@@ -1281,6 +1278,15 @@ export function MobileTerminalUi({
       >
         <div className="flex h-full min-h-0 flex-col">{terminal}</div>
         <MobileGestureRadialMenu key={gestureCount} state={gestureState} />
+        {confirmingPaste ? (
+          <MobileGestureConfirmDialog
+            onCancel={() => setConfirmingPaste(false)}
+            onConfirm={() => {
+              setConfirmingPaste(false);
+              void onPaste?.();
+            }}
+          />
+        ) : null}
       </div>
 
       {browserShown ? null : (

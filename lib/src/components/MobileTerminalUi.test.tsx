@@ -392,31 +392,61 @@ describe('MobileTerminalUi physical keyboard', () => {
     expect(onSendInput).not.toHaveBeenCalled();
   });
 
-  // A drag selects as it crosses the circle, on a pointermove, which grants no
-  // user activation; the clipboard read waits for the finger to lift.
-  it('pastes a Paste picked mid-drag when that finger lifts, and never after a cancel', () => {
+  // iOS lets a page read the clipboard only from a tap, and a rose option is
+  // picked by a drag, so the confirmation's button is that tap.
+  it('pastes from the rose only through its confirmation\'s button', () => {
     const onPaste = vi.fn();
-    const { terminal } = renderUi({ onPaste });
+    const { container, terminal } = renderUi({ onPaste });
     vi.spyOn(gestureMenu, 'finishMobileGesture').mockReturnValue({
       state: gestureMenu.MOBILE_GESTURE_IDLE_STATE,
       action: { kind: 'paste' },
     });
     act(() => {
       terminal.dispatchEvent(pointerEvent('pointerdown'));
-      terminal.dispatchEvent(pointerEvent('pointermove', { clientX: 80 }));
+      terminal.dispatchEvent(pointerEvent('pointerup'));
     });
     expect(onPaste).not.toHaveBeenCalled();
-    act(() => { terminal.dispatchEvent(pointerEvent('pointerup', { clientX: 80 })); });
+    act(() => [...container.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')].find((b) => b.textContent === 'Paste')!.click());
     expect(onPaste).toHaveBeenCalledTimes(1);
+    expect(container.querySelector('[role="dialog"]')).toBeNull();
+  });
 
+  it('types nothing while Paste\'s confirmation is open', () => {
+    const onSendInput = vi.fn();
+    const { container, terminal } = renderUi({ onSendInput });
+    vi.spyOn(gestureMenu, 'finishMobileGesture').mockReturnValue({
+      state: gestureMenu.MOBILE_GESTURE_IDLE_STATE,
+      action: { kind: 'paste' },
+    });
     act(() => {
       terminal.dispatchEvent(pointerEvent('pointerdown'));
-      terminal.dispatchEvent(pointerEvent('pointermove', { clientX: 80 }));
-      terminal.dispatchEvent(pointerEvent('pointercancel', { clientX: 80 }));
+      terminal.dispatchEvent(pointerEvent('pointerup'));
     });
-    vi.mocked(gestureMenu.finishMobileGesture).mockReturnValue({ state: gestureMenu.MOBILE_GESTURE_IDLE_STATE });
-    act(() => { terminal.dispatchEvent(pointerEvent('pointerup', { clientX: 80 })); });
-    expect(onPaste).toHaveBeenCalledTimes(1);
+    expect(container.querySelector('[role="dialog"]')).not.toBeNull();
+    expect(keydown(document.body, { key: 'Enter' }).defaultPrevented).toBe(false);
+    expect(onSendInput).not.toHaveBeenCalled();
+  });
+
+  it('takes a press outside Paste\'s confirmation as its cancel alone', () => {
+    const onPaste = vi.fn();
+    const { container, terminal } = renderUi({ onPaste });
+    const begin = vi.spyOn(gestureMenu, 'beginMobileGesture');
+    vi.spyOn(gestureMenu, 'finishMobileGesture').mockReturnValue({
+      state: gestureMenu.MOBILE_GESTURE_IDLE_STATE,
+      action: { kind: 'paste' },
+    });
+    act(() => {
+      terminal.dispatchEvent(pointerEvent('pointerdown'));
+      terminal.dispatchEvent(pointerEvent('pointerup'));
+    });
+    const outside = container.querySelector('[role="dialog"]')!.parentElement!;
+    act(() => {
+      outside.dispatchEvent(pointerEvent('pointerdown', { pointerId: 8 }));
+      outside.dispatchEvent(pointerEvent('pointerup', { pointerId: 8 }));
+    });
+    expect(begin).toHaveBeenCalledTimes(1);
+    expect(container.querySelector('[role="dialog"]')).toBeNull();
+    expect(onPaste).not.toHaveBeenCalled();
   });
 
   it('mounts a fresh rose for a press during the last one\'s exit', () => {
@@ -455,11 +485,23 @@ describe('MobileTerminalUi physical keyboard', () => {
   });
 
   // Pocket moves to another Session when the active one closes on the computer.
-  it('closes the composer when the active Session changes under it', () => {
+  it('drops Paste\'s confirmation and closes the composer when the active Session changes under them', () => {
     const onSendInput = vi.fn();
     vi.spyOn(activity, 'acknowledgeSession').mockImplementation(() => {});
     const sessionsOn = (id: string) => ({ onSendInput, sessions: [{ id, title: id, active: true, episode: null }] });
-    const { typeButton, field, renderWith } = renderUi(sessionsOn('pane-a'));
+    const { container, terminal, typeButton, field, renderWith } = renderUi(sessionsOn('pane-a'));
+    vi.spyOn(gestureMenu, 'finishMobileGesture').mockReturnValue({
+      state: gestureMenu.MOBILE_GESTURE_IDLE_STATE,
+      action: { kind: 'paste' },
+    });
+    act(() => {
+      terminal.dispatchEvent(pointerEvent('pointerdown'));
+      terminal.dispatchEvent(pointerEvent('pointerup'));
+    });
+    expect(container.querySelector('[role="dialog"]')).not.toBeNull();
+    renderWith(sessionsOn('pane-b'));
+    expect(container.querySelector('[role="dialog"]')).toBeNull();
+
     act(() => typeButton.click());
     expect(field()).not.toBeNull();
     renderWith(sessionsOn('pane-c'));

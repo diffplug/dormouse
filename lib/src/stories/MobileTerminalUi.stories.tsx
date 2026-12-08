@@ -11,6 +11,7 @@ import {
 import { MobileSettings } from '../components/MobileSettings';
 import { MobileWall, useMobileWallSessionItems, type MobileWallSession } from '../components/MobileWall';
 import {
+  MobileGestureConfirmDialog,
   MobileGestureRadialMenu,
 } from '../components/MobileGestureRadialMenu';
 import type { FakeScenario } from '../lib/platform';
@@ -19,6 +20,7 @@ import {
   completeMobileGesture,
   displayOriginAwayFromThumb,
   MOBILE_GESTURE_DIRECTION_VECTORS,
+  MOBILE_GESTURE_IDLE_STATE,
   MOBILE_GESTURE_OPTION_DIRECTIONS,
   mobileGestureStateFromPoints,
   RADIUS_FADE_START,
@@ -260,10 +262,11 @@ function gestureCompleteState(points: MobileGesturePoint[]): MobileGestureTracki
   return completeMobileGesture(state) ?? state;
 }
 
-function GestureSnapshotFrame({ state }: { state: MobileGestureTrackingState }) {
+function GestureSnapshotFrame({ state, confirmingPaste }: { state: MobileGestureTrackingState; confirmingPaste?: boolean }) {
   return (
     <div className="relative h-[460px] w-[390px] overflow-hidden border border-border bg-terminal-bg shadow-2xl">
       <MobileGestureRadialMenu state={state} />
+      {confirmingPaste ? <MobileGestureConfirmDialog onCancel={() => {}} onConfirm={() => {}} /> : null}
     </div>
   );
 }
@@ -389,6 +392,15 @@ export const GestureSoutheastTurnLeftY: Story = {
 
 export const GestureSoutheastOvershoot: Story = {
   render: () => <GestureSnapshotFrame state={gestureState([gestureRootSelectionPoint('se'), gesturePointInDirection(GESTURE_ORIGIN, 'se', RADIUS_SELECT * 3)])} />,
+};
+
+export const GesturePasteConfirmation: Story = {
+  render: () => (
+    <GestureSnapshotFrame
+      state={MOBILE_GESTURE_IDLE_STATE}
+      confirmingPaste
+    />
+  ),
 };
 
 export const GestureQuitSubmenu: Story = {
