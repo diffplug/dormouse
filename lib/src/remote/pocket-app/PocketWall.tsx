@@ -77,7 +77,7 @@ export function PocketWall({ adapter, browsers, onError, persist = true, session
   const [view, setView] = useState<MobileTerminalView>(initialView);
   // A Tool opens on its browser, so what is kept is the ones switched away from it.
   const [terminalShown, setTerminalShown] = useState<ReadonlySet<string>>(() => new Set());
-  // Picker order throughout — the list, the wall's swipe order, and the default
+  // Picker order throughout — the list, the order shown, and the default
   // pane, which is therefore one the Burrow's own Window shows.
   const attachableEntries = useMemo(() => pickerEntries(entries), [entries]);
 
