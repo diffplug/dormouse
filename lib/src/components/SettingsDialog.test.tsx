@@ -186,6 +186,12 @@ describe('SettingsDialog navigation and search', () => {
     await act(async () => document.getElementById('settings-content')!.dispatchEvent(new Event('wheel', { bubbles: true })));
     await scrollContent(520);
     expect(byText('Notifications').getAttribute('aria-current')).toBe('location');
+    // Tab into the content moves focus there and the browser scrolls to it.
+    await act(async () => byText('About').click());
+    await advanceScroll();
+    await act(async () => document.querySelector<HTMLElement>('#settings-content button')!.focus());
+    await scrollContent(0);
+    expect(byText('General').getAttribute('aria-current')).toBe('location');
   });
 
   it('scrolls to a topic in one step while motion is instant', async () => {

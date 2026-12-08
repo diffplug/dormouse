@@ -197,7 +197,7 @@ export function SettingsDialog({ onClose, initialTopic }: { onClose: () => void;
   const contentRef = useRef<HTMLDivElement>(null);
   const scrollFrame = useRef<number | null>(null);
   // The topic picked by a click, key, or opening, highlighted until the user
-  // scrolls: following its scroll would walk the highlight through every topic
+  // scrolls or moves focus into the content: following its scroll would walk the highlight through every topic
   // passed, and a short final topic can never reach the reading edge.
   const chosen = useRef<TopicId | null>(null);
   const [topic, setTopic] = useState<TopicId>('general');
@@ -418,10 +418,12 @@ export function SettingsDialog({ onClose, initialTopic }: { onClose: () => void;
             }}
             onPointerLeave={() => setHoveredTopic(null)}
             onScroll={followScroll}
-            // The user's own input takes over from a chosen topic.
+            // The user's own input takes over from a chosen topic, as does focus
+            // arriving from the rail by Tab, which the browser scrolls to.
             onWheel={takeOverScroll}
             onPointerDown={takeOverScroll}
             onKeyDown={takeOverScroll}
+            onFocus={takeOverScroll}
             className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain scroll-smooth px-3 py-4 break-words sm:px-6 [&_label]:flex-wrap"
           >
             {searching && (
