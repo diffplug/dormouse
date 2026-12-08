@@ -1,6 +1,7 @@
 import type { Meta, StoryObj } from '@storybook/react';
 import { AppBar } from '../../../standalone/src/AppBar';
 import { WorkspaceWindow } from '../components/WorkspaceWindow';
+import { terminalHeaderTier } from '../components/wall/TerminalPaneHeader';
 import { flattenScenario, SCENARIO_LS_OUTPUT } from './fake-scenarios';
 import { requireElement, settleTerminals, waitForCondition } from './settle-terminals';
 
@@ -14,7 +15,9 @@ const WORKSPACES = [
  *  `parameters.primedWorkspaces`, written before first render. */
 function WorkspaceWindowStory() {
   return (
-    <div className="flex h-[520px] flex-col">
+    // The title bar's hidden Close tooltip can extend past the window edge.
+    // Keep it from widening Selfie's full-page capture beyond the viewport.
+    <div className="flex h-[520px] flex-col overflow-x-clip">
       <AppBar />
       <WorkspaceWindow initialPaneIds={['surface:1']} />
     </div>
@@ -46,11 +49,14 @@ export const TwoWorkspaces: Story = {
       'second workspace tab',
     );
     second.click();
-    await waitForCondition(
-      () => document.querySelector(`[data-workspace-wall="${WORKSPACES[1].id}"]`)
-        ?.getAttribute('data-workspace-active') === 'true',
-    );
+    const activeHeader = `[data-workspace-wall="${WORKSPACES[1].id}"][data-workspace-active="true"] [data-pane-header-for]`;
+    const header = await requireElement(activeHeader, 'active Deploys pane header');
     await settleTerminals();
+    // The terminal can finish painting before the header observes its width.
+    // Split is the last control to appear as the pane grows.
+    if (terminalHeaderTier(header.getBoundingClientRect().width) === 'full') {
+      await requireElement(`${activeHeader} button[aria-label="Split left/right"]`, 'wide pane split button');
+    }
   },
 };
 
