@@ -202,7 +202,7 @@ Motion is feedback, never decoration. Its values live once, as `--motion-*` at t
 | Token | Value | For |
 |---|---|---|
 | `--motion-ease-out` | `cubic-bezier(0.22, 1, 0.36, 1)` | The default: anything entering, leaving, pressed, hovered, or travelling (`LATH_EASING` in JS) |
-| `--motion-ease-in-out` | `cubic-bezier(0.77, 0, 0.175, 1)` | Something already on screen pulsing in place: the alarm pulse, the surface flash |
+| `--motion-ease-in-out` | `cubic-bezier(0.77, 0, 0.175, 1)` | Something already on screen moving or pulsing in place: panes making room or swapping (`LATH_MOVE_EASING` in JS), the alarm pulse, the surface flash |
 | `--motion-ease-spring` | `cubic-bezier(0.34, 1.56, 0.64, 1)` | State resolution only: the TODO check, the kill letter, the copy flash. Never on an exit or on layout |
 | `--motion-fast` | 150ms | Hover, press, small fades, every exit, focus travel |
 | `--motion-enter` | 200ms | A popover-sized entrance: the terminal context, its scrim, the preview ghost |
