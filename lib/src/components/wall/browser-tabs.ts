@@ -8,7 +8,7 @@ import { pushReopenRecord } from '../../lib/reopen-stack';
 import type { KeyLike } from './agent-browser-input';
 import { triggerDevServerRescan } from './agent-browser-ports';
 import { getAgentBrowserScreenController } from './agent-browser-screen';
-import { hasPrimaryModifier, letterOf } from './keyboard/chords';
+import { hasPrimaryModifier, letterOf, PRIMARY_MODIFIER_LABEL } from './keyboard/chords';
 
 /** One Surface's tabs, as its renderer registers them on its screen. */
 export interface BrowserTabs {
@@ -79,11 +79,17 @@ export function closeTab(surfaceId: string, tabId: string): void {
   tabs.close(tabId);
 }
 
+/** Whether the tab chords are the Surface's: only where its tabs can open
+ *  one. Elsewhere (a Tool's page) they are the page's, which may bind them. */
+export function tabChordsApply(surfaceId: string): boolean {
+  return !!getAgentBrowserScreenController(surfaceId)?.tabs?.open;
+}
+
 /** Run the tab chord `e` on the Surface's tabs, for every renderer's key path.
  *  True when the chord was the pane's, so neither its keydown nor its keyup
  *  may reach the page. */
 export function dispatchTabChord(surfaceId: string, e: KeyLike, mac = IS_MAC): boolean {
-  const command = getAgentBrowserScreenController(surfaceId)?.tabs?.open ? tabChord(e, mac) : null;
+  const command = tabChordsApply(surfaceId) ? tabChord(e, mac) : null;
   if (command === null) return false;
   runTabCommand(surfaceId, command);
   return true;
@@ -97,19 +103,20 @@ export function consumeTabChord(surfaceId: string, e: KeyLike & { preventDefault
   e.stopPropagation();
 }
 
-/** The page chords as a tooltip names them, each key bracketed for `renderShortcuts`. */
-/** The tab chords as plain text, for a menu row or a native tooltip. */
-const PRIMARY = IS_MAC ? '⌘' : 'Ctrl+';
-export const RELOAD_CHORD = `${PRIMARY}R`;
-export const CLOSE_TAB_CHORD = `${PRIMARY}W`;
+/** Reload's chord as plain text, for a menu row or a native tooltip. */
+export const RELOAD_CHORD = `${PRIMARY_MODIFIER_LABEL}R`;
+/** Close tab's chord as plain text. */
+export const CLOSE_TAB_CHORD = `${PRIMARY_MODIFIER_LABEL}W`;
+
 /** The chord that selects the tab at `index` of `count`, if one does. */
 export function tabPositionChord(index: number, count: number): string | null {
-  return index < 8 ? `${PRIMARY}${index + 1}` : index === count - 1 ? `${PRIMARY}9` : null;
+  return index < 8 ? `${PRIMARY_MODIFIER_LABEL}${index + 1}` : index === count - 1 ? `${PRIMARY_MODIFIER_LABEL}9` : null;
 }
 
+/** The page chords as a tooltip names them, each key bracketed for `renderShortcuts`. */
 export const NAV_CHORD_HINTS = IS_MAC
-  ? { back: '[⌘[]', forward: '[⌘]]', reload: '[⌘R]' }
-  : { back: '[Alt+←]', forward: '[Alt+→]', reload: '[Ctrl+R] or [F5]' };
+  ? { back: `[${PRIMARY_MODIFIER_LABEL}[]`, forward: `[${PRIMARY_MODIFIER_LABEL}]]`, reload: `[${RELOAD_CHORD}]` }
+  : { back: '[Alt+←]', forward: '[Alt+→]', reload: `[${RELOAD_CHORD}] or [F5]` };
 
 /** The digit a key's position names, on any layout. */
 function digitOf(code: string): number | null {

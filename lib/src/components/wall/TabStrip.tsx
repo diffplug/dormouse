@@ -1,18 +1,17 @@
 /** The tab strip every tabbed browser renderer draws under its header
  *  (docs/specs/dor-browser.md → "Tabs"). */
-import { type ReactNode, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { flushSync } from 'react-dom';
+import { type ReactNode, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { clsx } from 'clsx';
 import { PlusIcon } from '@phosphor-icons/react';
 import { renderModeHasTabs } from 'dor-lib-common/browser-providers';
 import type { AgentBrowserTab } from '../../lib/agent-browser-tab';
 import { useOccludePaneWebviews } from '../../lib/pane-webview-occlusion';
 import { isBrowsableUrl } from '../../lib/platform/browser-automation';
-import { answerModalChoice, HEADER_PALETTE_TRANSITION_CLASS, blockRepeatActivation, menuRowKey, MenuRowKey, ModalChoiceButton, OVERLAY_MAX_HEIGHT, POPUP_MENU_ITEM_CLASS, PopupButtonRow, portalToBody, useHoldKeysPastClose, modalOverlay, ModalSurface } from '../design';
-import { useAnchoredMenu, useCloseOnOutsideAndEscape } from '../use-anchored-menu';
+import { answerModalChoice, blockRepeatActivation, HEADER_PALETTE, ModalChoiceButton, useHoldKeysPastClose, modalOverlay, ModalSurface } from '../design';
+import { RowMenu, type RowMenuItem } from '../RowMenu';
 import { createWorkspaceStripDrag } from '../workspace-strip-drag';
 import { getAgentBrowserScreenController, type RenderMode } from './agent-browser-screen';
-import { CLOSE_TAB_CHORD, closeTab, RELOAD_CHORD, runTabCommand, tabPositionChord } from './browser-tabs';
+import { CLOSE_TAB_CHORD, closeTab, RELOAD_CHORD, runTabCommand, tabChordsApply, tabPositionChord } from './browser-tabs';
 import { tabDisplayTitle } from './browser-url';
 import { useActiveHeader, useDialogKeyboardOwner, WorkspaceActiveContext } from './wall-context';
 
@@ -60,11 +59,11 @@ export function TabStrip({ surfaceId, tabs }: { surfaceId: string; tabs: readonl
           data-tab-id={tab.tabId}
           role="tab"
           aria-selected={tab.active}
-          title={[tab.url, tabsOf()?.open && tabPositionChord(i, tabs.length)].filter(Boolean).join('\n')}
+          title={[tab.url, tabChordsApply(surfaceId) && tabPositionChord(i, tabs.length)].filter(Boolean).join('\n')}
           className={clsx(
             'group flex min-w-0 max-w-48 cursor-pointer items-center gap-1 rounded px-2 py-0.5 text-xs',
             // The selected tab wears its pane header's palette, changing with it.
-            tab.active ? clsx(HEADER_PALETTE_TRANSITION_CLASS, activeHeader ? 'bg-header-active-bg text-header-active-fg' : 'bg-header-inactive-bg text-header-inactive-fg') : 'text-muted hover:bg-terminal-bg/60',
+            tab.active ? HEADER_PALETTE[activeHeader ? 'active' : 'inactive'] : 'text-muted hover:bg-terminal-bg/60',
             dragging === tab.tabId && 'opacity-60',
           )}
           onClick={() => {
@@ -122,23 +121,10 @@ export function TabStrip({ surfaceId, tabs }: { surfaceId: string; tabs: readonl
   );
 }
 
-/** Fixed for the anchor's start/end flip. */
 const TAB_MENU_WIDTH_PX = 272;
 
-interface TabMenuItem {
-  key: string;
-  label: string;
-  /** Its chord, shown muted at the row's end. */
-  hint?: string;
-  /** Why the row does nothing, which also makes it inert. */
-  disabledReason?: string;
-  separatorBefore?: boolean;
-  run(): void;
-}
-
-/** A tab's context menu, under it. Every row is always there, so its number
- *  never moves; one that does not apply says why. Every close goes through
- *  `closeTab`, right to left, so Reopen brings the tabs back in strip order. */
+/** A tab's context menu, under it. Every close goes through `closeTab`,
+ *  right to left, so Reopen brings the tabs back in strip order. */
 function TabMenu({ surfaceId, tab, all, anchor, onClose }: {
   surfaceId: string;
   tab: AgentBrowserTab;
@@ -147,30 +133,14 @@ function TabMenu({ surfaceId, tab, all, anchor, onClose }: {
   onClose(): void;
 }) {
   useDialogKeyboardOwner(true);
-  const menuRef = useRef<HTMLDivElement | null>(null);
-  const [opener] = useState(() => (document.activeElement instanceof HTMLElement ? document.activeElement : null));
-  const anchorRef = useRef(anchor);
-  const restoreFocus = () => opener?.focus({ preventScroll: true });
-  const { setTriggerEl, setMenuEl, menuStyle, onMenuKeyDown } = useAnchoredMenu(true, TAB_MENU_WIDTH_PX, {
-    align: 'auto',
-    onClose: () => {
-      onClose();
-      restoreFocus();
-    },
-  });
-  useLayoutEffect(() => setTriggerEl(anchor), [setTriggerEl, anchor]);
-  useCloseOnOutsideAndEscape(true, menuRef, onClose, { anchor: anchorRef });
-
-  const screen = getAgentBrowserScreenController(surfaceId);
-  const tabs = screen?.tabs;
+  const tabs = getAgentBrowserScreenController(surfaceId)?.tabs;
   const index = all.indexOf(tab);
-  // The tab chords are the pane's only where it can open a tab.
-  const chord = (text: string) => (tabs?.open ? text : undefined);
+  const chord = (text: string) => (tabChordsApply(surfaceId) ? text : undefined);
   const closeEach = (closing: readonly AgentBrowserTab[]) => {
     for (const other of [...closing].reverse()) closeTab(surfaceId, other.tabId);
   };
-  const items: TabMenuItem[] = [
-    { key: 'reload', label: 'Reload', hint: chord(RELOAD_CHORD), run: () => (tab.active ? screen?.chromeActions.reload() : tabs?.reload(tab.tabId)) },
+  const items: RowMenuItem[] = [
+    { key: 'reload', label: 'Reload', hint: chord(RELOAD_CHORD), run: () => (tab.active ? runTabCommand(surfaceId, 'reload') : tabs?.reload(tab.tabId)) },
     {
       key: 'duplicate',
       label: 'Duplicate',
@@ -193,54 +163,17 @@ function TabMenu({ surfaceId, tab, all, anchor, onClose }: {
       run: () => closeEach(all.slice(index + 1)),
     },
   ];
-
-  const activate = (item: TabMenuItem) => {
-    if (item.disabledReason) return;
-    flushSync(() => {
-      onClose();
-      item.run();
-    });
-    restoreFocus();
-  };
-
-  return portalToBody(
-    // Under the pane in React's tree, which would take its presses and send its keys to the page.
-    <PopupButtonRow
-      ref={(element: HTMLDivElement | null) => { menuRef.current = element; setMenuEl(element); }}
-      role="menu"
-      aria-label="Tab actions"
+  return (
+    <RowMenu
+      anchor={anchor}
+      widthPx={TAB_MENU_WIDTH_PX}
+      items={items}
+      onClose={onClose}
+      rowAttribute="data-tab-menu-item"
+      label="Tab actions"
+      isolate
       data-tab-menu-for={tab.tabId}
-      className={clsx('flex-col py-1', OVERLAY_MAX_HEIGHT.popover)}
-      style={menuStyle}
-      onKeyDown={(e) => {
-        onMenuKeyDown(e);
-        e.stopPropagation();
-      }}
-      onMouseDown={(e) => e.stopPropagation()}
-      onContextMenu={(e) => e.preventDefault()}
-    >
-      {items.map((item, i) => (
-        <div key={item.key} className="contents">
-          {item.separatorBefore && <div role="separator" className="my-1 border-t border-border" />}
-          <button
-            type="button"
-            role="menuitem"
-            tabIndex={-1}
-            data-tab-menu-item={item.key}
-            aria-keyshortcuts={menuRowKey(i)}
-            aria-disabled={item.disabledReason ? true : undefined}
-            aria-description={item.disabledReason}
-            title={item.disabledReason}
-            className={POPUP_MENU_ITEM_CLASS}
-            onClick={() => activate(item)}
-          >
-            <span className="min-w-0 flex-1 truncate">{item.label}</span>
-            {item.hint && <span className="shrink-0 pl-4 text-muted">{item.hint}</span>}
-            <MenuRowKey k={menuRowKey(i)} />
-          </button>
-        </div>
-      ))}
-    </PopupButtonRow>,
+    />
   );
 }
 

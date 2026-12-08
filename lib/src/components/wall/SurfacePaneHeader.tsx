@@ -20,7 +20,7 @@ import {
   useAgentBrowserScreenController,
   useAgentBrowserDisplayMode,
 } from './agent-browser-screen';
-import { consumeTabChord, NAV_CHORD_HINTS, runTabCommand } from './browser-tabs';
+import { consumeTabChord, NAV_CHORD_HINTS, runTabCommand, tabChordsApply } from './browser-tabs';
 import { isBlankUrl } from '../../lib/platform/browser-automation';
 import { BrowserDisplayButton } from './BrowserDisplayIcon';
 import { InlineEditInput } from './InlineEditInput';
@@ -173,7 +173,7 @@ export function SurfacePaneHeader({ id, title, parked }: PaneProps) {
                 onClick={(e) => { e.stopPropagation(); runTabCommand(id, command); }}
                 ariaLabel={label}
                 // Its chord where one runs it: not in an iframe, which keeps its keys.
-                tooltip={screen.tabs?.open ? `${label} ${NAV_CHORD_HINTS[command]}` : label}
+                tooltip={tabChordsApply(id) ? `${label} ${NAV_CHORD_HINTS[command]}` : label}
               ><Icon size={14} /></HeaderActionButton>)}
             </div>}
 

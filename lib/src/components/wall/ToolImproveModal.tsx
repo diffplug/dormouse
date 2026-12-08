@@ -15,14 +15,15 @@ import { writeTextOrThrow } from '../../lib/clipboard-write';
 import { getPlatform, IS_MAC } from '../../lib/platform';
 import { formatFullPath } from '../../lib/terminal-state';
 import type { LathWallEngine } from './lath-wall-engine';
+import { PRIMARY_MODIFIER_LABEL } from './keyboard/chords';
 import { useDialogKeyboardOwner } from './wall-context';
 import { ActionFace, ContextCopyAction } from './TerminalContextView';
 import { toolImproveFacts, toolImprovePrompt, toolImprovePromptLines, type ToolImproveApproach, type ToolImproveFacts, type ToolImprovePromptLine } from './tool-improve-prompt';
 
 const COPY_ICON = <CopyIcon size={12} />;
 const COPY_CHECK = <CheckIcon size={12} weight="bold" />;
-/** The modifier the dialog's actions take with their key, as `data-modal-key` names it and as shown. */
-const MOD = IS_MAC ? { name: 'Meta', label: '⌘' } : { name: 'Control', label: 'Ctrl+' };
+/** The modifier the dialog's actions take with their key, as `data-modal-key` names it. */
+const MOD_NAME = IS_MAC ? 'Meta' : 'Control';
 
 const APPROACHES: { id: ToolImproveApproach; title: string; detail: string }[] = [
   { id: 'modify', title: 'Modify in-place', detail: 'Change the Tool, then check it where it runs now.' },
@@ -112,9 +113,9 @@ function ConfirmingButton({ ref, label, title, chord, done, onAction, children }
     const timer = setTimeout(() => setConfirmed(0), 1400);
     return () => clearTimeout(timer);
   }, [confirmed]);
-  return <button ref={ref} type="button" aria-label={label} title={title} data-modal-key={`${MOD.name}+${chord}`} className={modalActionButton({ tone: 'primary', class: 'min-w-0 text-sm focus:outline focus:outline-1 focus:outline-focus-ring' })}
+  return <button ref={ref} type="button" aria-label={label} title={title} data-modal-key={`${MOD_NAME}+${chord}`} className={modalActionButton({ tone: 'primary', class: 'min-w-0 text-sm focus:outline focus:outline-1 focus:outline-focus-ring' })}
     onClick={() => { setConfirmed(0); void Promise.resolve(onAction()).then(success => { if (success) setConfirmed(value => value + 1); }); }}>
-    <ActionFace status={confirmed ? <><CheckIcon size={14} weight="bold" />{done}</> : null}>{children}<Shortcut onFill className="whitespace-nowrap">{`${MOD.label}${chord}`}</Shortcut></ActionFace>
+    <ActionFace status={confirmed ? <><CheckIcon size={14} weight="bold" />{done}</> : null}>{children}<Shortcut onFill className="whitespace-nowrap">{`${PRIMARY_MODIFIER_LABEL}${chord}`}</Shortcut></ActionFace>
   </button>;
 }
 
