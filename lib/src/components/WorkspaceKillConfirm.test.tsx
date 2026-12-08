@@ -65,3 +65,18 @@ describe('WorkspaceKillConfirm keyboard', () => {
     expect(cancel).not.toHaveBeenCalled();
   });
 });
+describe('WorkspaceKillConfirm mouse', () => {
+  const letter = () => document.body.querySelector<HTMLButtonElement>('button[aria-label="Confirm with q"]')!;
+  it('confirms from a click on the letter', () => {
+    const { confirm, cancel } = render();
+    act(() => letter().click());
+    expect(confirm).toHaveBeenCalledOnce();
+    expect(cancel).not.toHaveBeenCalled();
+  });
+  it('refuses a clicked confirmation while its workspace is transferring', () => {
+    const { confirm, cancel } = render(() => false);
+    act(() => letter().click());
+    expect(confirm).not.toHaveBeenCalled();
+    expect(cancel).not.toHaveBeenCalled();
+  });
+});
