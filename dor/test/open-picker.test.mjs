@@ -455,6 +455,31 @@ test('a skipped file replaced by a link is listed without following the link', {
   }
 });
 
+test('a skipped file under a folder linked to a share is never looked up', { skip: process.platform === 'win32' }, async () => {
+  const repo = await mkdtemp(join(tmpdir(), 'dor-skip-share-'));
+  const elsewhere = await mkdtemp(join(tmpdir(), 'dor-skip-share-target-'));
+  try {
+    const git = (...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd: repo });
+    git('init', '-q');
+    await mkdir(join(repo, 'sub'));
+    await writeFile(join(repo, 'sub', 'x.txt'), '');
+    git('add', '.');
+    git('commit', '-qm', 'x');
+    git('update-index', '--skip-worktree', 'sub/x.txt');
+    // `//…` is a share's spelling; POSIX reads it as this machine's root, so
+    // the file is there for any lookup that follows the link.
+    await writeFile(join(elsewhere, 'x.txt'), '');
+    await rm(join(repo, 'sub'), { recursive: true });
+    await symlink(`/${elsewhere}`, join(repo, 'sub'));
+    const files = [];
+    await listFiles(repo, { onFiles: paths => files.push(...paths) });
+    assert.deepEqual(files, ['sub']);
+  } finally {
+    await rm(repo, { recursive: true, force: true });
+    await rm(elsewhere, { recursive: true, force: true });
+  }
+});
+
 test('listing a repository never runs the fsmonitor its own config names', { skip: process.platform === 'win32' }, async () => {
   const dir = await mkdtemp(join(tmpdir(), 'dor-fsmonitor-'));
   try {

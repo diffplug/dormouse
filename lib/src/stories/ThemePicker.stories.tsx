@@ -80,7 +80,7 @@ export const Open: Story = {
 export const QuietLight: Story = {
   play: async (context) => {
     await openMenu(context);
-    await userEvent.click(within(context.canvasElement).getByRole('menuitemradio', { name: 'Quiet Light' }));
+    await userEvent.click(within(context.canvasElement).getByRole('menuitemradio', { name: /^Quiet Light/ }));
     await openMenu(context);
   },
 };

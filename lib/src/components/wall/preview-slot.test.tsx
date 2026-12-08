@@ -5,7 +5,7 @@
  * -> Preview slot): `dor open --preview` creates, retargets, and supersedes the
  * slot; `dor open`, unsaved state, and a header double-click pin it.
  */
-import { act } from 'react';
+import { act, useEffect } from 'react';
 import { type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SURFACE_CONTROL_METHODS } from 'dor/protocol';
@@ -14,23 +14,28 @@ import * as browserController from './agent-browser-surface-controller';
 import { setPlatform } from '../../lib/platform';
 import { FakePtyAdapter } from '../../lib/platform/fake-adapter';
 import type { PersistedSession } from '../../lib/session-types';
-import type { ToolControlResult, ToolHostRequest } from '../../lib/platform/tool-types';
+import type { MintedLaunch, ToolControlResult, ToolHostRequest } from '../../lib/platform/tool-types';
 import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createToolHost } from '../../host/tool-host';
 import * as terminalRegistry from '../../lib/terminal-registry';
+import * as terminalStateStore from '../../lib/terminal-state-store';
 import { recordToolDirty, resetToolDirty } from '../../lib/tool-dirty-store';
-import { pendingShellOpts } from '../../lib/terminal-store';
+import { pendingShellOpts, registry, type TerminalEntry } from '../../lib/terminal-store';
 import { doubleClick, mountWallHarness, reportRunning, waitUntil, type WallHarness } from './wall-test-utils';
 import { clearExternalLinkConfirmation, getExternalLinkConfirmationSnapshot } from '../../lib/external-link-confirmation';
 import { NAVIGATION_CANCELLED_ERROR } from 'dor/commands/types';
+import { shellCommandKind } from 'dor/commands/shell-quote';
+import { PLATFORM_STRING } from '../../lib/platform';
 import { activateTerminalLink } from '../../lib/terminal-link-activation';
 import { applyLiveToolEvents } from '../../lib/tool-events';
 import { openSequence } from '@dor-tools/api/osc';
+import { parseToolLaunchLine, toolLaunchLine } from '../../lib/tool-launch-line';
 import { parseReplay } from '../../lib/platform/replay-parse';
 import type { LathNode } from '../../lib/lath/model';
 import { getToolAnnounce, recordToolAnnounce, resetToolAnnounces } from '../../lib/tool-announce-store';
+import * as toolReapStore from '../../lib/tool-reap-store';
 import { isToolStopping } from '../../lib/tool-reap-store';
 import { PREVIEW_READY_FALLBACK_MS, resetPreviewTransitions } from '../../lib/preview-transition-store';
 import { PREVIEW_INTERRUPT_GRACE_MS, PREVIEW_OUTPUT_QUIET_MS, PROMPT_RETURN_TIMEOUT_MS } from './use-dor-control';
@@ -42,10 +47,18 @@ import { setWorkspaceTransferPending } from '../../lib/window-session-aggregator
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 vi.mock('../TerminalPane', () => ({
-  TerminalPane: ({ id, isFocused }: { id: string; isFocused?: boolean }) => (
-    <div data-testid="terminal-pane" data-session-id={id} data-focused={isFocused ? 'true' : 'false'} />
-  ),
+  TerminalPane: ({ id, isFocused }: { id: string; isFocused?: boolean }) => {
+    useEffect(() => paneMounted(id), [id]);
+    return <div data-testid="terminal-pane" data-session-id={id} data-focused={isFocused ? 'true' : 'false'} />;
+  },
 }));
+
+/** Whether a pane the Wall mounts waits for its test to start its shell. */
+let heldPanes = false;
+/** A mounted pane's shell reaches its prompt, unless held or already started. */
+function paneMounted(id: string): void {
+  if (!heldPanes && !sessions.has(id)) shell(id, null);
+}
 
 let harness: WallHarness;
 let container: HTMLDivElement;
@@ -66,7 +79,7 @@ beforeEach(() => {
   ({ container, root } = harness);
   requests = new AbortController();
   typed = {};
-  vi.spyOn(terminalRegistry, 'isPaneOscDriven').mockReturnValue(true);
+  heldPanes = false;
 });
 
 afterEach(async () => {
@@ -77,6 +90,7 @@ afterEach(async () => {
     fake.clearInputHandler(id);
     pendingShellOpts.delete(id);
     terminalRegistry.removeTerminalPaneState(id);
+    registry.delete(id);
   }
   sessions.clear();
   resetToolDirty();
@@ -91,16 +105,30 @@ const returnToPrompt = (id: string): void => terminalRegistry.applyTerminalSeman
   { type: 'commandFinish', exitCode: 130 }, { type: 'promptStart' },
 ]);
 
+const ZSH = '/bin/zsh';
+const CMD = 'C:\\Windows\\System32\\cmd.exe';
+
 type ShellOptions = { holdInterrupt?: boolean; holdStart?: boolean };
 
-/** An integrated shell in `/repo`: Ctrl+C returns it to its prompt unless
- *  `holdInterrupt`, and a typed line starts running unless `holdStart`. */
-function shell(id: string, line: string | null, options: ShellOptions = {}): void {
+/** A shell: zsh, integrated, in `/repo` and at its prompt unless running
+ *  `line`; or cmd, which reports nothing. Its host reports starting `program`,
+ *  else nothing, and its launches type bare. Ctrl+C returns it to its prompt
+ *  unless `holdInterrupt`, and a typed line starts running unless `holdStart`. */
+function shell(id: string, line: string | null, options: ShellOptions = {}, program?: string): void {
   sessions.add(id);
   typed[id] = [];
-  fake.spawnPty(id);
-  terminalRegistry.seedTerminalManualCwd(id, '/repo');
-  if (line) reportRunning(id, line);
+  fake.spawnPty(id, program ? { shell: program } : undefined);
+  // The registry entry the mocked `TerminalPane` would make.
+  registry.set(id, {
+    shellKind: shellCommandKind(program ?? ZSH, PLATFORM_STRING), cleanup: () => {},
+    terminal: { cols: 80, rows: 24, focus() {}, blur() {}, dispose() {}, write() {} }, element: document.createElement('div'),
+    fit: { proposeDimensions: () => undefined },
+  } as unknown as TerminalEntry);
+  if (program !== CMD) {
+    terminalRegistry.seedTerminalManualCwd(id, '/repo');
+    if (line) reportRunning(id, line);
+    else terminalRegistry.applyTerminalSemanticEvents(id, [{ type: 'promptStart' }]);
+  }
   fake.setInputHandler(id, data => {
     typed[id].push(data);
     if (data === '\x03') {
@@ -166,12 +194,12 @@ async function mountWall(leaves: Leaf[], options: { doors?: Leaf[]; mode?: 'comm
 
 /** The common prelude: the host installed, and `surface:a` running `caller`
  *  beside a marked `surface:slot` running a.md's viewer — a pane unless `minimized`. */
-async function mountSlot(options: { caller?: string; slot?: ShellOptions; title?: string; minimized?: boolean; mode?: 'command' | 'passthrough'; workspaceId?: string } = {}) {
+async function mountSlot(options: { caller?: string; slot?: ShellOptions; program?: string; title?: string; minimized?: boolean; mode?: 'command' | 'passthrough'; workspaceId?: string } = {}) {
   const toolControl = installHost();
   const slot = { id: 'surface:slot', params: viewerParams('a.md'), title: options.title };
   await mountWall(options.minimized ? [] : [slot], { doors: options.minimized ? [slot] : [], mode: options.mode, workspaceId: options.workspaceId });
   shell('surface:a', options.caller ?? null);
-  shell('surface:slot', 'view /repo/a.md', options.slot);
+  shell('surface:slot', 'view /repo/a.md', options.slot, options.program);
   return toolControl;
 }
 
@@ -266,11 +294,12 @@ const leafCount = () => container.querySelectorAll('[data-lath-leaf]').length;
 const newLeaf = () => Array.from(container.querySelectorAll('[data-lath-leaf]'), leaf => leaf.getAttribute('data-lath-leaf')!)
   .find(id => id !== 'surface:a' && id !== 'surface:slot')!;
 
-/** A created Tool's shell in `/repo` reports `command` running; released afterwards. */
-function startTool(id: string, command: string): void {
-  sessions.add(id);
-  act(() => { terminalRegistry.seedTerminalManualCwd(id, '/repo'); reportRunning(id, command); });
-}
+/** cmd's prompt `C:\repo>` returns in `id`. */
+const prompt = (id: string) => act(() => terminalStateStore.recordTerminalOutput(id, '\r\nC:\\repo>'));
+
+/** A created Tool's shell, once its launch is typed, reports `command` running. */
+const startTool = (id: string, command: string): Promise<void> =>
+  waitUntil(() => terminalRegistry.getTerminalPaneState(id).currentCommand?.rawCommandLine === command);
 
 describe('dor open --preview', () => {
   it('creates a missing slot as a focus-neutral split, never taking over a caller that would qualify', async () => {
@@ -282,12 +311,14 @@ describe('dor open --preview', () => {
     expect(result.surfaceId).not.toBe('surface:a');
     expect(leafCount()).toBe(2);
     expect(focusOf('surface:a')).toBe('true');
-    startTool(result.surfaceId, result.command);
+    await startTool(result.surfaceId, result.command);
     expect(await listRow(result.surfaceId)).toMatchObject({ preview: true });
     expect(await listRow('surface:a')).not.toHaveProperty('preview');
     const state = await saved();
     expect(state.lathLayout.leafMeta[result.surfaceId].params).toMatchObject({ toolPreview: true, toolTarget: '/repo/a.md' });
     expect(state.panes.find(pane => pane.id === result.surfaceId)?.tool).toMatchObject({ preview: true, target: '/repo/a.md', launch: { cwd: '/repo' } });
+    // A commanded pane, so its close asks and leaves a reopen record.
+    expect(pendingShellOpts.get(result.surfaceId)).toMatchObject({ untouched: false, cwd: '/repo' });
   });
 
   it('retargets the slot in place, keeping its Session, id, and a default title up to date', async () => {
@@ -349,7 +380,7 @@ describe('dor open --preview', () => {
     expect(container.querySelector(`[data-lath-leaf="${result.surfaceId}"]`)).not.toBeNull();
     expect(container.querySelector('[data-door-id="viewer"]')).not.toBeNull();
     expect(focusOf('surface:a')).toBe('true');
-    startTool(result.surfaceId, result.command);
+    await startTool(result.surfaceId, result.command);
   });
 
   it.each([{ fresh: true }, { minimized: true }, {}])('refuses a preview that is not one file in the slot: %j', async (extra) => {
@@ -458,6 +489,68 @@ describe('dor open --preview', () => {
     expect(await paramsOf('surface:slot')).toMatchObject({ toolTarget: '/repo/d.md', toolPreview: true });
   });
 
+  it('types nothing for a preview superseded while its launch is minted', async () => {
+    await mountSlot();
+    const minted = Promise.withResolvers<MintedLaunch | null>();
+    const mint = vi.spyOn(fake, 'mintToolLaunch').mockImplementationOnce(() => minted.promise);
+    const first = await request({ file: 'b.md', preview: true });
+    await waitUntil(() => mint.mock.calls.length === 1);
+    const second = await request({ file: 'c.md', preview: true });
+    await act(async () => minted.resolve({ launch: '0123456789abcdef0123456789abcdef' }));
+    expect(await answer(first)).toMatchObject({ status: 'superseded', surfaceId: 'surface:slot' });
+    expect(await answer(second)).toMatchObject({ status: 'retargeted', command: 'view /repo/c.md' });
+    expect(typed['surface:slot']).toEqual(['\x03', '\x03', 'view /repo/c.md\r']);
+  });
+
+  it('runs the slot\'s own Tool again once the preview that interrupted it gives way to one shown elsewhere', async () => {
+    installHost();
+    await mountWall([{ id: 'surface:slot', params: viewerParams('a.md') }, { id: 'surface:c', params: viewerParams('c.md', { toolPreview: undefined }) }]);
+    shell('surface:a', null);
+    shell('surface:slot', 'view /repo/a.md');
+    shell('surface:c', 'view /repo/c.md');
+    const minted = Promise.withResolvers<MintedLaunch | null>();
+    const mint = vi.spyOn(fake, 'mintToolLaunch').mockImplementationOnce(() => minted.promise);
+    const first = await request({ file: 'b.md', preview: true });
+    await waitUntil(() => mint.mock.calls.length === 1);
+    const second = await request({ file: 'c.md', preview: true });
+    await act(async () => minted.resolve({ launch: '0123456789abcdef0123456789abcdef' }));
+    expect(await answer(first)).toMatchObject({ status: 'superseded', surfaceId: 'surface:slot' });
+    expect(await answer(second)).toMatchObject({ surfaceId: 'surface:c' });
+    await waitUntil(() => typed['surface:slot'].length === 2);
+    expect(typed['surface:slot']).toEqual(['\x03', 'view /repo/a.md\r']);
+  });
+
+  it('lets a Keep while a retarget is minted win: the slot runs its own Tool again, and the preview opens beside it', async () => {
+    await mountSlot();
+    const minted = Promise.withResolvers<MintedLaunch | null>();
+    const mint = vi.spyOn(fake, 'mintToolLaunch').mockImplementationOnce(() => minted.promise);
+    const respond = await request({ file: 'b.md', preview: true });
+    await waitUntil(() => mint.mock.calls.length === 1);
+    keepByHeader();
+    await act(async () => minted.resolve({ launch: '0123456789abcdef0123456789abcdef' }));
+    await waitUntil(() => leafCount() === 3);
+    const created = newLeaf();
+    await startTool(created, 'view /repo/b.md');
+    expect(await answer(respond)).toMatchObject({ status: 'created', surfaceId: created });
+    expect(typed['surface:slot']).toEqual(['\x03', 'view /repo/a.md\r']);
+    expect(await paramsOf('surface:slot')).toMatchObject({ toolTarget: '/repo/a.md' });
+  });
+
+  it('answers a retarget only once its line is typed, and ends the designation of one it gave up', async () => {
+    await mountSlot();
+    const mint = vi.spyOn(fake, 'mintToolLaunch').mockImplementationOnce(async () => {
+      // The user takes the slot's prompt back while the launch is minted.
+      terminalRegistry.writeUserInput('surface:slot', 'l');
+      return { launch: '0123456789abcdef0123456789abcdef' };
+    });
+    const respond = await request({ file: 'b.md', preview: true });
+    await waitUntil(() => respond.mock.calls.length > 0);
+    expect(mint).toHaveBeenCalledTimes(1);
+    expect(respond.mock.calls[0][0]).toMatchObject({ ok: false });
+    expect(typed['surface:slot']).toEqual(['\x03', 'l']);
+    expect((await paramsOf('surface:slot'))?.surfaceType).not.toBe('tool');
+  });
+
   it('creates no slot for a preview superseded during its lookup', async () => {
     const toolControl = installHost();
     const lookup = Promise.withResolvers<void>();
@@ -472,8 +565,33 @@ describe('dor open --preview', () => {
     expect(first).toHaveBeenCalledWith({ ok: false, error: 'superseded by a newer preview' });
     await waitUntil(() => leafCount() === 2);
     const created = newLeaf();
-    startTool(created, 'view /repo/b.md');
+    await startTool(created, 'view /repo/b.md');
     expect(await answer(second)).toMatchObject({ status: 'created', surfaceId: created, command: 'view /repo/b.md' });
+  });
+
+  it('types no retarget into a slot the user typed into while it was interrupted', async () => {
+    await mountSlot({ slot: { holdInterrupt: true } });
+    const respond = await request({ file: 'b.md', preview: true });
+    await waitUntil(() => typed['surface:slot'].length === 1);
+    act(() => terminalRegistry.writeUserInput('surface:slot', 'l'));
+    act(() => returnToPrompt('surface:slot'));
+    await waitUntil(() => respond.mock.calls.length > 0);
+    expect(typed['surface:slot']).toEqual(['\x03', 'l']);
+  });
+
+  it('retargets the slot\'s leaf only as its line is written, after the final input check', async () => {
+    await mountSlot();
+    const mint = fake.mintToolLaunch.bind(fake);
+    let release: (() => void) | undefined;
+    vi.spyOn(fake, 'mintToolLaunch').mockImplementationOnce((...args) => new Promise(resolve => { release = () => resolve(mint(...args)); }));
+    const respond = await request({ file: 'b.md', preview: true });
+    await waitUntil(() => release !== undefined);
+    expect((await paramsOf('surface:slot'))?.toolTarget).toBe('/repo/a.md');
+    act(() => terminalRegistry.writeUserInput('surface:slot', 'l'));
+    await act(async () => release!());
+    await waitUntil(() => respond.mock.calls.length > 0);
+    expect(typed['surface:slot']).toEqual(['\x03', 'l']);
+    expect((await paramsOf('surface:slot'))?.toolTarget).not.toBe('/repo/b.md');
   });
 
   it('holds a typed retarget until its command reports, whatever preview arrives next', async () => {
@@ -490,9 +608,8 @@ describe('dor open --preview', () => {
   });
 
   it('never aborts a slot creation: the newer preview retargets the new slot', async () => {
+    heldPanes = true;
     installHost();
-    let integrated = false;
-    vi.mocked(terminalRegistry.isPaneOscDriven).mockImplementation(id => id === 'surface:a' || integrated);
     await mountWall([]);
     shell('surface:a', 'claude');
     const first = await request({ file: 'a.md', preview: true });
@@ -500,12 +617,45 @@ describe('dor open --preview', () => {
     const created = newLeaf();
     const second = await request({ file: 'b.md', preview: true });
     act(() => shell(created, null));
-    integrated = true;
     expect(await answer(first)).toMatchObject({ status: 'created', surfaceId: created });
-    act(() => reportRunning(created, 'view /repo/a.md'));
     expect(await answer(second)).toMatchObject({ status: 'retargeted', surfaceId: created, command: 'view /repo/b.md' });
-    expect(typed[created]).toEqual(['\x03', 'view /repo/b.md\r']);
+    expect(typed[created]).toEqual(['view /repo/a.md\r', '\x03', 'view /repo/b.md\r']);
     expect(leafCount()).toBe(2);
+  });
+
+  it('saves a new slot as a plain terminal until its line is written', async () => {
+    heldPanes = true;
+    installHost();
+    await mountWall([]);
+    shell('surface:a', null);
+    const respond = await request({ file: 'a.md', preview: true });
+    await waitUntil(() => leafCount() === 2);
+    const created = newLeaf();
+    expect((await saved()).lathLayout.leafMeta[created]).toEqual({ component: 'terminal', tabComponent: 'terminal', title: 'viewer' });
+    shell(created, null);
+    expect(await answer(respond)).toMatchObject({ status: 'created' });
+    expect((await saved()).lathLayout.leafMeta[created]).toMatchObject({ component: 'tool', params: { toolTarget: '/repo/a.md', toolPreview: true } });
+  });
+
+  it('closes a new slot that never ran its command before a newer preview can claim it', async () => {
+    heldPanes = true;
+    installHost();
+    await mountWall([]);
+    shell('surface:a', 'claude');
+    const first = await request({ file: 'a.md', preview: true });
+    await waitUntil(() => leafCount() === 2);
+    const unstarted = newLeaf();
+    const second = await request({ file: 'b.md', preview: true });
+    // Its mint refused: its launch is off.
+    vi.spyOn(fake, 'mintToolLaunch').mockResolvedValueOnce(null);
+    shell(unstarted, null, { holdStart: true }, CMD);
+    prompt(unstarted);
+    await waitUntil(() => first.mock.calls.length > 0);
+    expect(first.mock.calls[0][0]).toMatchObject({ ok: false });
+    await waitUntil(() => leafCount() === 2 && newLeaf() !== unstarted);
+    shell(newLeaf(), null);
+    expect(await answer(second)).toMatchObject({ status: 'created', surfaceId: newLeaf(), command: 'view /repo/b.md' });
+    expect(await paramsOf(unstarted)).toBeUndefined();
   });
 
   it('pins a slot on its unsaved-changes report at once, and splits the next slot from it', async () => {
@@ -519,7 +669,7 @@ describe('dor open --preview', () => {
     expect(result.status).toBe('created');
     expect(typed['surface:slot']).toEqual([]);
     expect(await leafOrder()).toEqual(['surface:a', 'surface:slot', result.surfaceId]);
-    startTool(result.surfaceId, result.command);
+    await startTool(result.surfaceId, result.command);
   });
 
   it.each([
@@ -540,7 +690,7 @@ describe('dor open --preview', () => {
     expect(kept).toMatchObject({ toolTarget: '/repo/a.md' });
     expect(kept).not.toHaveProperty('toolPreview');
     expect(await leafOrder()).toEqual(['surface:a', 'surface:slot', result.surfaceId]);
-    startTool(result.surfaceId, result.command);
+    await startTool(result.surfaceId, result.command);
   });
 
   it('restores a slot kept while a preview interrupts it, even once that preview is cancelled', async () => {
@@ -579,7 +729,7 @@ describe('dor open --preview', () => {
       expect(await paramsOf(result.surfaceId)).toMatchObject({ toolPreview: true, toolTarget: '/repo/b.md' });
       expect(await leafOrder()).toEqual(['surface:a', 'surface:slot', result.surfaceId]);
       // The launch queue is free once the new slot's command reports.
-      startTool(result.surfaceId, result.command);
+      await startTool(result.surfaceId, result.command);
       await act(async () => { await vi.advanceTimersByTimeAsync(100); });
       expect(await answer(await request({ file: 'b.md', preview: true }))).toMatchObject({ status: 'existing', surfaceId: result.surfaceId });
     } finally {
@@ -598,7 +748,7 @@ describe('dor open --preview', () => {
     await act(async () => { kill = dispatch(SURFACE_CONTROL_METHODS.kill, { surface: 'surface:slot', confirmation: { mode: 'dangerously' } }); });
     const result = await answer(await request({ file: 'b.md', preview: true }));
     expect(result.status).toBe('created');
-    startTool(result.surfaceId, result.command);
+    await startTool(result.surfaceId, result.command);
     await act(async () => inspection.resolve(true));
     await waitUntil(() => kill.mock.calls.length > 0);
     expect(kill.mock.calls[0][0]).toMatchObject({ ok: false });
@@ -614,7 +764,7 @@ describe('dor open --preview', () => {
     expect(typed['surface:slot']).toEqual([]);
     expect(await paramsOf('surface:slot')).not.toHaveProperty('toolPreview');
     expect(await leafOrder()).toEqual(['surface:a', 'surface:slot', result.surfaceId]);
-    startTool(result.surfaceId, result.command);
+    await startTool(result.surfaceId, result.command);
   });
 });
 
@@ -634,9 +784,11 @@ describe('a prompt after the interrupt\'s grace', () => {
     const respond = await request({ file: 'b.md', preview: true });
     expect(typed['surface:slot']).toEqual(['\x03']);
     await advance(PREVIEW_INTERRUPT_GRACE_MS);
+    // The new slot's shell reaches its prompt.
+    await advance(200);
     const created = respond.mock.calls[0]?.[0]?.result as ToolResult;
     expect(created).toMatchObject({ status: 'created', command: 'view /repo/b.md' });
-    startTool(created.surfaceId, created.command);
+    await startTool(created.surfaceId, created.command);
     await advance(100);
     return created.surfaceId;
   }
@@ -739,7 +891,7 @@ describe('pinning the slot', () => {
     act(() => returnToPrompt('surface:slot'));
     await waitUntil(() => leafCount() === 3);
     const created = newLeaf();
-    startTool(created, 'other /repo/a.md');
+    await startTool(created, 'other /repo/a.md');
     expect(await answer(respond)).toMatchObject({ status: 'created', surfaceId: created });
     expect(typed['surface:slot']).toEqual(['\x03', 'view /repo/a.md\r']);
     expect(await paramsOf('surface:slot')).toMatchObject({ toolName: 'viewer', toolTarget: '/repo/a.md' });
@@ -771,7 +923,7 @@ describe('pinning the slot', () => {
     const respond = await request({ file: 'a.md', tool: 'other' }, 'surface:slot');
     await waitUntil(() => leafCount() === 3);
     const created = newLeaf();
-    startTool(created, 'other /repo/a.md');
+    await startTool(created, 'other /repo/a.md');
     expect(await answer(respond)).toMatchObject({ status: 'created', surfaceId: created });
     expect(typed['surface:slot']).toEqual([]);
     expect(await paramsOf('surface:slot')).not.toHaveProperty('toolPreview');
@@ -782,7 +934,7 @@ describe('pinning the slot', () => {
     const respond = await request({ file: 'a.md', fresh: true });
     await waitUntil(() => leafCount() === 3);
     const created = newLeaf();
-    startTool(created, 'view /repo/a.md');
+    await startTool(created, 'view /repo/a.md');
     expect(await answer(respond)).toMatchObject({ status: 'created', surfaceId: created });
     expect(await paramsOf('surface:slot')).toMatchObject({ toolPreview: true });
   });
@@ -837,7 +989,7 @@ describe('pinning the slot', () => {
     const respond = await request({ name: 'viewer', args: ['a.md'] });
     await waitUntil(() => leafCount() === 3);
     const created = newLeaf();
-    startTool(created, 'view /repo/a.md');
+    await startTool(created, 'view /repo/a.md');
     expect(await answer(respond)).toMatchObject({ status: 'created', surfaceId: created });
     expect(typed['surface:slot']).toEqual([]);
   });
@@ -909,7 +1061,7 @@ describe('a folder in the slot', () => {
     expect(await paramsOf('surface:slot')).not.toHaveProperty('toolPreview');
     expect(await paramsOf(result.surfaceId)).toMatchObject({ toolPreview: true, toolTarget: '/repo/docs/a.md' });
     expect(await leafOrder()).toEqual(['surface:a', 'surface:slot', result.surfaceId]);
-    startTool(result.surfaceId, result.command);
+    await startTool(result.surfaceId, result.command);
   });
 });
 
@@ -942,8 +1094,10 @@ describe('an OSC 367 open', () => {
   async function createdSlot(): Promise<Record<string, unknown> | undefined> {
     await waitUntil(() => container.querySelectorAll('[data-lath-leaf]').length === 3);
     const id = (await leafOrder())[2];
+    // Saved as a Tool once its line is written.
+    await waitUntil(() => typed[id]?.length > 0);
     const params = await paramsOf(id);
-    startTool(id, String(params?.command));
+    await startTool(id, String(params?.command));
     return params;
   }
 
@@ -1096,13 +1250,13 @@ describe('an OSC 367 open', () => {
   /** Bytes from `id`'s PTY, through the host's own parse. */
   const output = (id: string, ...chunks: string[]) => act(async () => { for (const chunk of chunks) fake.sendOutput(id, chunk); });
   const osc = (body: string) => `\x1b]${body}\x07`;
-  const openBytes = (path: string) => openSequence({ path, place: 'preview', trusted: true });
+  const openBytes = (path: string, key: string) => openSequence({ path, place: 'preview', trusted: true }, key);
 
-  it('refuses an open after a command start the host never launched, even one reporting the Tool\'s own command', async () => {
+  it('refuses an open without the run\'s key, even after a start reporting the Tool\'s own command', async () => {
     const toolControl = await mountFolder('cat notes.txt');
     await output('folder',
       osc('633;D;0') + osc('633;A') + osc('633;B') + osc(`633;E;${folder.command}`) + osc('633;C'),
-      openBytes('/repo/docs/a.md'));
+      openBytes('/repo/docs/a.md', 'A'.repeat(22)));
     await flush();
     expect(toolControl).not.toHaveBeenCalled();
     expect(container.querySelectorAll('[data-lath-leaf]')).toHaveLength(2);
@@ -1112,15 +1266,22 @@ describe('an OSC 367 open', () => {
     const toolControl = installHost();
     await mountWall([{ id: 'surface:slot', params: viewerParams('a.md') }]);
     shell('surface:a', null);
-    shell('surface:slot', 'view /repo/a.md');
-    // The slot's shell reports through its PTY, as a real one does.
-    fake.setInputHandler('surface:slot', data => fake.sendOutput('surface:slot', data === '\x03'
-      ? `^C${osc('633;D;130')}${osc('633;A')}${osc('633;B')}`
-      : `\r\n${osc(`633;E;${data.slice(0, -1)}`)}${osc('633;C')}`));
+    shell('surface:slot', 'view /repo/a.md', {}, ZSH);
+    // The slot's shell reports through its PTY, as a real one does, and its
+    // launch line redeems the run's key as its `dor __tool-key` would.
+    let key = '';
+    fake.setInputHandler('surface:slot', data => {
+      const launched = parseToolLaunchLine(data.slice(0, -1));
+      if (launched) key = fake.redeemToolLaunch('surface:slot', launched.launch) ?? '';
+      fake.sendOutput('surface:slot', data === '\x03'
+        ? `^C${osc('633;D;130')}${osc('633;A')}${osc('633;B')}`
+        : `\r\n${osc(`633;E;${data.slice(0, -1).replace(/;/g, '\\x3b')}`)}${osc('633;C')}`);
+    });
     expect(await answer(await request({ file: 'b.md', preview: true }))).toMatchObject({ status: 'retargeted', surfaceId: 'surface:slot' });
-    await output('surface:slot', openBytes('/repo/c.md'));
+    expect(key).not.toBe('');
+    await output('surface:slot', openBytes('/repo/c.md', key));
     await waitUntil(() => toolControl.mock.calls.some(([call]) => call.target === '/repo/c.md'));
-    startTool(newLeaf(), String((await paramsOf(newLeaf()))?.command));
+    await startTool(newLeaf(), 'view /repo/c.md');
   });
 
   it('ignores an ordinary terminal', async () => {
@@ -1320,7 +1481,7 @@ describe('a switching slot', () => {
     expect(blurred).toBe(false);
     const result = await answer(respond);
     expect(result.status).toBe('created');
-    startTool(result.surfaceId, result.command);
+    await startTool(result.surfaceId, result.command);
   });
 
   it('keeps the first ghost when a preview takes over a committed switch', async () => {
@@ -1337,8 +1498,6 @@ describe('a switching slot', () => {
   });
 
   it('ends the hold once the slot is kept during its interrupt, before the new slot answers', async () => {
-    let integrated = false;
-    vi.mocked(terminalRegistry.isPaneOscDriven).mockImplementation(id => id === 'surface:a' || id === 'surface:slot' || integrated);
     await mountServingSlot({ holdInterrupt: true });
     const respond = await request({ file: 'b.md', preview: true });
     await waitUntil(() => typed['surface:slot'].length === 1);
@@ -1346,16 +1505,13 @@ describe('a switching slot', () => {
     act(() => returnToPrompt('surface:slot'));
     await waitUntil(() => leafCount() === 3);
     const ghostsWhileWaiting = inSlot('.preview-ghost-static').length;
-    integrated = true;
     const created = newLeaf();
-    startTool(created, 'view /repo/b.md');
+    await startTool(created, 'view /repo/b.md');
     expect(await answer(respond)).toMatchObject({ status: 'created', surfaceId: created });
     expect(ghostsWhileWaiting).toBe(0);
   });
 
   it('ends the hold once the slot is kept during its lookup, before the new slot answers', async () => {
-    let integrated = false;
-    vi.mocked(terminalRegistry.isPaneOscDriven).mockImplementation(id => id === 'surface:a' || id === 'surface:slot' || integrated);
     const toolControl = await mountServingSlot();
     const lookup = Promise.withResolvers<void>();
     const answerLookup = toolControl.getMockImplementation()!;
@@ -1365,21 +1521,22 @@ describe('a switching slot', () => {
     await act(async () => lookup.resolve());
     await waitUntil(() => leafCount() === 3);
     const ghostsWhileWaiting = inSlot('.preview-ghost').length;
-    integrated = true;
     const created = newLeaf();
-    startTool(created, 'view /repo/b.md');
+    await startTool(created, 'view /repo/b.md');
     expect(await answer(respond)).toMatchObject({ status: 'created', surfaceId: created });
     expect(ghostsWhileWaiting).toBe(0);
   });
 
   it('shows a terminal-only Tool once its output goes quiet, not on its echo', async () => {
-    await mountSlot();
+    await mountSlot({ program: ZSH });
     const respond = await request({ file: 'b.md', preview: true });
     expect(terminalHalf().className).toContain('preview-ghost-static');
     expect(terminalHalf().hasAttribute('inert')).toBe(true);
     expect(await answer(respond)).toMatchObject({ status: 'retargeted' });
-    await waitUntil(runs('view /repo/b.md'));
-    act(() => fake.sendOutput('surface:slot', 'view /repo/b.md\r\n\x1b]2;b.md\x07'));
+    // The shell echoes the line it was typed, its launch included.
+    const written = typed['surface:slot'].at(-1)!;
+    expect(parseToolLaunchLine(written.slice(0, -1))?.command).toBe('view /repo/b.md');
+    act(() => fake.sendOutput('surface:slot', `${written}\n\x1b]2;b.md\x07`));
     await sleep(PREVIEW_OUTPUT_QUIET_MS + 50);
     expect(ghosted(terminalHalf())).toBe(true);
     act(() => fake.sendOutput('surface:slot', '# b\r\n'));
@@ -1742,7 +1899,7 @@ describe('a document link to a page that runs its own script', () => {
     await waitUntil(() => getExternalLinkConfirmationSnapshot() !== null);
     expect(await answer(await request({ file: '/repo/c.md' }))).toMatchObject({ status: 'created' });
     expect(getExternalLinkConfirmationSnapshot()?.uri).toBe('/elsewhere/page.html');
-    startTool(newLeaf(), 'view /repo/c.md');
+    await startTool(newLeaf(), 'view /repo/c.md');
     act(() => dialogButton('Open file').click());
     await untilTarget('/elsewhere/page.html');
   });
@@ -1772,7 +1929,7 @@ it('holds no other launch while asking to discard edits, and focuses a destinati
   const opened = await answer(await request({ file: '/repo/b.md' }));
   expect(opened).toMatchObject({ status: 'created' });
   expect(getEditorClosePrompt()).not.toBeNull();
-  startTool(opened.surfaceId, 'view /repo/b.md');
+  await startTool(opened.surfaceId, 'view /repo/b.md');
   await act(async () => decideEditorClose('discard'));
   expect(await answer(navigation)).toMatchObject({ status: 'existing', surfaceId: opened.surfaceId });
   expect(typed['surface:slot']).toEqual([]);
@@ -1894,5 +2051,276 @@ describe('Back to a project Tool, through the real Tool host', () => {
     expect(typed['surface:tool']).toHaveLength(4);
     expect(leafCount()).toBe(2);
     expect((await paramsOf('surface:tool'))?.toolTarget).toBe(a);
+  });
+});
+
+describe('dor open with cmd selected', () => {
+  /** A cmd Session, which reports nothing: the host learns its prompt from its output. */
+  const cmdShell = (id: string) => shell(id, null, { holdStart: true }, CMD);
+  /** The command `data` runs as cmd's keyed line, else null. */
+  const cmdCommand = (data: string | undefined) => {
+    const read = data === undefined ? null : parseToolLaunchLine(data.slice(0, -1));
+    return read && data === `${toolLaunchLine('cmd', read.launch, read.command)}\r` ? read.command : null;
+  };
+  beforeEach(() => { heldPanes = true; });
+  /** `line` typed at `id`'s cmd prompt, as its keystrokes read. */
+  const typeAt = (id: string, line: string) => act(() => terminalRegistry.applyTerminalSemanticEvents(id, [
+    { type: 'commandLine', commandLine: line }, { type: 'commandStart', source: 'user_input' },
+  ]));
+
+  it('types cmd\'s keyed line at its learned prompt, in a fresh pane and in a caller its prompt places, and sees the run end at the next', async () => {
+    vi.spyOn(terminalRegistry, 'getDefaultShellOpts').mockReturnValue({ shell: CMD });
+    installHost();
+    await mountWall([]);
+    cmdShell('surface:a');
+    prompt('surface:a');
+    const fresh = await request({ file: 'a.md', cwd: 'C:\\repo' });
+    await waitUntil(() => leafCount() === 2);
+    const created = newLeaf();
+    cmdShell(created);
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 150)); });
+    // Nothing is typed, or answered, before its prompt.
+    expect([typed[created], fresh.mock.calls]).toEqual([[], []]);
+    prompt(created);
+    expect(await answer(fresh)).toMatchObject({ status: 'created', surfaceId: created, command: 'view /repo/a.md' });
+    expect([typed[created].length, cmdCommand(typed[created][0])]).toEqual([1, 'view /repo/a.md']);
+
+    typeAt('surface:a', 'dor open b.md');
+    expect(await answer(await request({ file: 'b.md', cwd: 'C:\\repo' }))).toMatchObject({ status: 'takeover', surfaceId: 'surface:a' });
+    prompt('surface:a');
+    await waitUntil(() => typed['surface:a'].length > 0);
+    expect(cmdCommand(typed['surface:a'][0])).toBe('view /repo/b.md');
+    await waitUntil(() => terminalRegistry.getTerminalPaneState('surface:a').currentCommand?.rawCommandLine === 'view /repo/b.md');
+    expect((await paramsOf('surface:a'))?.surfaceType).toBe('tool');
+    prompt('surface:a');
+    expect(terminalRegistry.getTerminalPaneState('surface:a').currentCommand).toBeNull();
+  });
+
+  /** `id`'s cmd, running its Tool, as a host-created Surface's would. */
+  async function cmdTool(id: string) {
+    vi.spyOn(terminalRegistry, 'getDefaultShellOpts').mockReturnValue({ shell: CMD });
+    installHost();
+    await mountWall([{ id, params: viewerParams('a.md') }]);
+    shell('surface:a', null);
+    cmdShell(id);
+    prompt(id);
+    typeAt(id, 'view /repo/a.md');
+  }
+  /** What the slot's shell is sent once a fresh cmd answers its prompt. */
+  async function respawned(id: string, spawned: (string | undefined)[]) {
+    await waitUntil(() => spawned.length === 1);
+    expect(spawned).toEqual([CMD]);
+    // The new shell has not answered yet: nothing is typed into its startup.
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)); });
+    expect(typed[id]).toEqual([]);
+    prompt(id);
+    await waitUntil(() => typed[id].length > 0);
+  }
+  const spawnsOf = (id: string) => {
+    const spawned: (string | undefined)[] = [];
+    const spawn = fake.spawnPty.bind(fake);
+    vi.spyOn(fake, 'spawnPty').mockImplementation((spawnedId, options) => {
+      if (spawnedId === id) spawned.push(options?.shell);
+      spawn(spawnedId, options);
+    });
+    return spawned;
+  };
+
+  it('retargets a cmd slot in place through a fresh shell, never Ctrl+C', async () => {
+    await cmdTool('surface:slot');
+    const spawned = spawnsOf('surface:slot');
+    const respond = await request({ file: 'b.md', preview: true });
+    await respawned('surface:slot', spawned);
+    expect([typed['surface:slot'].length, cmdCommand(typed['surface:slot'][0])]).toEqual([1, 'view /repo/b.md']);
+    expect(await answer(respond)).toMatchObject({ status: 'retargeted', surfaceId: 'surface:slot', command: 'view /repo/b.md' });
+    expect(leafCount()).toBe(2);
+    expect(await paramsOf('surface:slot')).toMatchObject({ toolPreview: true, toolTarget: '/repo/b.md' });
+  });
+
+  it('ends a respawned cmd slot\'s designation with its run when nothing replaces it', async () => {
+    await cmdTool('surface:slot');
+    const spawned = spawnsOf('surface:slot');
+    const respond = await request({ file: 'b.md', preview: true });
+    await waitUntil(() => spawned.length === 1);
+    act(() => terminalRegistry.writeUserInput('surface:slot', 'l'));
+    prompt('surface:slot');
+    await waitUntil(() => respond.mock.calls.length > 0);
+    expect(respond.mock.calls[0][0]).toMatchObject({ ok: false });
+    await flush();
+    expect((await saved()).lathLayout.leafMeta['surface:slot']).toMatchObject({ component: 'terminal' });
+    expect(typed['surface:slot']).toEqual(['l']);
+  });
+
+  it('navigates a cmd Tool in place through a fresh shell, keeping its history', async () => {
+    await cmdTool('surface:slot');
+    const spawned = spawnsOf('surface:slot');
+    const respond = await request({ file: '/repo/b.md', link: 'current' }, 'surface:slot');
+    await respawned('surface:slot', spawned);
+    expect([typed['surface:slot'].length, cmdCommand(typed['surface:slot'][0])]).toEqual([1, 'view /repo/b.md']);
+    expect(await answer(respond)).toMatchObject({ status: 'retargeted', surfaceId: 'surface:slot' });
+    expect(leafCount()).toBe(2);
+    typed['surface:slot'] = [];
+    const back = await request({ history: 'back', link: 'current' }, 'surface:slot');
+    await waitUntil(() => spawned.length === 2);
+    prompt('surface:slot');
+    await waitUntil(() => typed['surface:slot'].length > 0);
+    expect(cmdCommand(typed['surface:slot'][0])).toBe('view /repo/a.md');
+    expect(await answer(back)).toMatchObject({ status: 'retargeted', surfaceId: 'surface:slot' });
+  });
+
+  it('waits for no dehydrate from a cmd Tool it replaces rather than interrupts', async () => {
+    await cmdTool('surface:slot');
+    act(() => recordToolAnnounce('surface:slot', { port: 7007, path: '/view', name: null, key: null, dehydrate: true }));
+    const stop = vi.spyOn(toolReapStore, 'beginToolStop');
+    const spawned = spawnsOf('surface:slot');
+    const respond = await request({ file: '/repo/b.md', link: 'current' }, 'surface:slot');
+    await respawned('surface:slot', spawned);
+    expect(await answer(respond)).toMatchObject({ status: 'retargeted', surfaceId: 'surface:slot' });
+    expect(stop).not.toHaveBeenCalled();
+  });
+
+  it('opens a cmd takeover\'s in-place navigation beside it, interrupting nothing', async () => {
+    installHost();
+    await mountWall([{ id: 'surface:slot', params: { ...viewerParams('a.md'), toolSharesCallerShell: true } }]);
+    shell('surface:a', null);
+    cmdShell('surface:slot');
+    prompt('surface:slot');
+    typeAt('surface:slot', 'view /repo/a.md');
+    const spawned = spawnsOf('surface:slot');
+    const respond = await request({ file: '/repo/b.md', link: 'current' }, 'surface:slot');
+    await waitUntil(() => leafCount() === 3);
+    shell(newLeaf(), null);
+    expect(await answer(respond)).toMatchObject({ status: 'created', command: 'view /repo/b.md' });
+    expect([typed['surface:slot'], spawned]).toEqual([[], []]);
+  });
+});
+
+it('keeps what a takeover\'s run announces as its line is written, as a shell that runs it at once does', async () => {
+  installHost();
+  await mountWall([]);
+  shell('surface:a', 'dor open a.md', { holdStart: true });
+  fake.setInputHandler('surface:a', data => {
+    typed['surface:a'].push(data);
+    reportRunning('surface:a', 'view /repo/a.md');
+    recordToolAnnounce('surface:a', { port: 7007, path: '/view', name: null, key: null, dehydrate: false });
+  });
+  expect(await answer(await request({ file: 'a.md' }))).toMatchObject({ status: 'takeover', surfaceId: 'surface:a' });
+  act(() => returnToPrompt('surface:a'));
+  await waitUntil(() => typed['surface:a'].length > 0);
+  await flush();
+  expect(getToolAnnounce('surface:a')).toMatchObject({ port: 7007 });
+});
+
+it('types no takeover into a caller typed into during its lookup', async () => {
+  const toolControl = installHost();
+  await mountWall([]);
+  shell('surface:a', 'dor open a.md', { holdStart: true });
+  const lookup = toolControl.getMockImplementation()!;
+  toolControl.mockImplementationOnce(async request => { terminalRegistry.writeUserInput('surface:a', 'l'); return lookup(request); });
+  expect(await answer(await request({ file: 'a.md' }))).toMatchObject({ status: 'takeover', surfaceId: 'surface:a' });
+  act(() => returnToPrompt('surface:a'));
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 200)); });
+  expect(typed['surface:a']).toEqual(['l']);
+  expect((await paramsOf('surface:a'))?.surfaceType).not.toBe('tool');
+});
+
+describe('a Tool launch its mint refuses', () => {
+  it('closes a fresh pane, never answering created', async () => {
+    heldPanes = true;
+    installHost();
+    await mountWall([]);
+    shell('surface:a', 'claude');
+    const mint = vi.spyOn(fake, 'mintToolLaunch').mockResolvedValueOnce(null);
+    const respond = await request({ file: 'a.md' });
+    await waitUntil(() => leafCount() === 2);
+    const created = newLeaf();
+    shell(created, null, { holdStart: true });
+    act(() => terminalRegistry.applyTerminalSemanticEvents(created, [{ type: 'promptStart' }]));
+    await waitUntil(() => respond.mock.calls.length > 0);
+    expect([mint.mock.calls.length, respond.mock.calls[0][0].ok, typed[created]]).toEqual([1, false, []]);
+    await waitUntil(() => leafCount() === 1);
+  });
+
+  it('leaves the user a fresh pane or ensure split they typed into before its launch prompt, a plain terminal', async () => {
+    heldPanes = true;
+    installHost();
+    await mountWall([]);
+    shell('surface:a', 'claude');
+    const kept = ['surface:a'];
+    for (const launch of [() => request({ file: 'a.md' }), async () => {
+      let respond!: ReturnType<typeof vi.fn>;
+      await act(async () => { respond = dispatch(SURFACE_CONTROL_METHODS.ensure, { command: ['pnpm', 'dev'], cwd: '/repo' }); });
+      return respond;
+    }]) {
+      const respond = await launch();
+      await waitUntil(() => leafCount() === kept.length + 1);
+      const created = Array.from(container.querySelectorAll('[data-lath-leaf]'), leaf => leaf.getAttribute('data-lath-leaf')!).find(id => !kept.includes(id))!;
+      kept.push(created);
+      shell(created, null, { holdStart: true });
+      terminalRegistry.writeUserInput(created, 'l');
+      act(() => terminalRegistry.applyTerminalSemanticEvents(created, [{ type: 'promptStart' }]));
+      await waitUntil(() => respond.mock.calls.length > 0);
+      expect([respond.mock.calls[0][0].ok, typed[created]]).toEqual([false, ['l']]);
+      await act(async () => { await new Promise(resolve => setTimeout(resolve, 100)); });
+      expect([leafCount(), ((await listRow(created)) as { kind?: string } | undefined)?.kind]).toEqual([kept.length, 'terminal']);
+    }
+    // The ensure it failed matches nothing: its retry opens a split of its own.
+    await act(async () => { dispatch(SURFACE_CONTROL_METHODS.ensure, { command: ['pnpm', 'dev'], cwd: '/repo' }); });
+    await waitUntil(() => leafCount() === kept.length + 1);
+  });
+
+  it('leaves the user an ensure split they type into while it closes', async () => {
+    heldPanes = true;
+    await mountWall([]);
+    shell('surface:a', null);
+    vi.spyOn(fake, 'mintToolLaunch').mockResolvedValueOnce(null);
+    let respond!: ReturnType<typeof vi.fn>;
+    await act(async () => { respond = dispatch(SURFACE_CONTROL_METHODS.ensure, { command: ['pnpm', 'dev'], cwd: '/repo' }); });
+    await waitUntil(() => leafCount() === 2);
+    const created = newLeaf();
+    // The close waits on the aux terminal's busy check; the user types meanwhile.
+    const aux: auxTerminals.AuxTerminal = { id: 'surface:aux', parentId: created };
+    vi.spyOn(auxTerminals, 'getAux').mockImplementation(id => (id === created ? aux : undefined));
+    vi.spyOn(auxTerminals, 'auxHasWork').mockImplementation(async () => { terminalRegistry.writeUserInput(created, 'l'); return false; });
+    shell(created, null, { holdStart: true });
+    act(() => terminalRegistry.applyTerminalSemanticEvents(created, [{ type: 'promptStart' }]));
+    await waitUntil(() => respond.mock.calls.length > 0);
+    expect(respond.mock.calls[0][0]).toMatchObject({ ok: false, error: expect.stringContaining('took input') });
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 100)); });
+    expect(leafCount()).toBe(2);
+  });
+
+  it('fails an ensure it never typed, its mint refused or its shell cmd, staging no launch of its own', async () => {
+    heldPanes = true;
+    await mountWall([]);
+    shell('surface:a', null);
+    const ensure = async (program?: string) => {
+      let respond!: ReturnType<typeof vi.fn>;
+      await act(async () => { respond = dispatch(SURFACE_CONTROL_METHODS.ensure, { command: ['pnpm', 'dev'], cwd: '/repo' }); });
+      await waitUntil(() => leafCount() === 2);
+      const created = newLeaf();
+      expect(pendingShellOpts.get(created)?.command).toBeUndefined();
+      shell(created, null, { holdStart: true }, program);
+      if (program) prompt(created);
+      await waitUntil(() => respond.mock.calls.length > 0);
+      expect([respond.mock.calls[0][0].ok, typed[created]]).toEqual([false, []]);
+      await waitUntil(() => leafCount() === 1);
+    };
+    vi.spyOn(fake, 'mintToolLaunch').mockResolvedValueOnce(null);
+    await ensure();
+    await ensure(CMD);
+  });
+
+  it('leaves a caller it would take over a plain terminal', async () => {
+    installHost();
+    await mountWall([]);
+    shell('surface:a', 'dor open a.md', { holdStart: true });
+    const mint = vi.spyOn(fake, 'mintToolLaunch').mockResolvedValueOnce(null);
+    expect(await answer(await request({ file: 'a.md' }))).toMatchObject({ status: 'takeover', surfaceId: 'surface:a' });
+    act(() => returnToPrompt('surface:a'));
+    await waitUntil(() => mint.mock.calls.length === 1);
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 100)); });
+    expect(typed['surface:a']).toEqual([]);
+    expect((await paramsOf('surface:a'))?.surfaceType).not.toBe('tool');
   });
 });

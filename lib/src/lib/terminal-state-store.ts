@@ -20,6 +20,7 @@ import {
 } from './terminal-command-input';
 import { derivePromptShape, extractCommand, type PromptShape } from './terminal-prompt-shape';
 import { removeStringControls, stripTerminalControlsBothWays } from './terminal-controls';
+import { withoutToolLaunch } from './tool-launch-line';
 
 const paneStates = new Map<string, TerminalPaneState>();
 const promptSubmitStates = new Map<string, PromptSubmitState>();
@@ -110,6 +111,15 @@ function countRunning(scope: ReadonlySet<string> | null, except: string | null |
 // which is required for later matching/restart.
 export function isPaneOscDriven(id: string): boolean {
   return oscDrivenPanes.has(id);
+}
+
+/** Whether the host can see `id`'s prompt to type a launch line at: its shell
+ *  reports integration, or is cmd, whose prompt the keystroke fallback has
+ *  learned (`docs/specs/dor-tool.md` -> OSC 367). Every host-typed Tool
+ *  launch, `dor ensure`'s included, types once it is at that prompt, running
+ *  nothing. */
+export function hasLaunchPrompt(id: string): boolean {
+  return oscDrivenPanes.has(id) || (registry.get(id)?.shellKind === 'cmd' && promptShapes.has(id));
 }
 
 export function ensureTerminalPaneState(id: string, initial?: Partial<TerminalPaneState>): TerminalPaneState {
@@ -224,8 +234,10 @@ export function recordTerminalUserInput(id: string, input: string, reader?: Prom
   // and autosuggest because it reads what's actually on screen.
   const renderedLine = reader?.readLine() ?? null;
   const shape = promptShapes.get(id) ?? null;
-  const commandLine = renderedLine && shape ? extractCommand(renderedLine, shape) : null;
-  if (commandLine) {
+  const typed = renderedLine && shape ? extractCommand(renderedLine, shape) : null;
+  if (typed) {
+    // A Tool's launch line recalled at a cmd prompt reads as its bare command.
+    const commandLine = withoutToolLaunch(typed);
     // A synthetic start has no protocol event to retire the Tool's last report.
     recordToolDirty(id, null);
     applyTerminalSemanticEvents(id, [
@@ -235,18 +247,17 @@ export function recordTerminalUserInput(id: string, input: string, reader?: Prom
   }
 }
 
+/** cmd.exe's `C:\path>`, its directory captured: a drive-letter path ending in
+ *  `>`, and (unlike every other shell's) with no trailing space. */
+const CMD_PROMPT = /^([A-Za-z]:\\.*)>\s?$/;
+
 // Programmatic launches bypass onData, so seed before the PTY write. For split /
 // ensure this run is also the readiness sentinel: the first prompt clears it,
 // then typing bridges the gap until authentic OSC re-reports the command.
 // `user_input` avoids falsely promoting the pane to OSC-driven.
-export function seedLaunchedCommand(id: string, command: string, cwdPath?: string): void {
-  const events: TerminalSemanticEvent[] = [];
-  const cwd = cwdPath ? cwdFromManualPath(cwdPath) : null;
-  if (cwd) events.push({ type: 'cwd', cwd });
-  events.push({ type: 'commandLine', commandLine: command });
-  events.push({ type: 'commandStart', source: 'user_input' });
+export function seedLaunchedCommand(id: string, command: string): void {
   recordToolDirty(id, null);
-  applyTerminalSemanticEvents(id, events);
+  applyTerminalSemanticEvents(id, [{ type: 'commandLine', commandLine: command }, { type: 'commandStart', source: 'user_input' }]);
 }
 
 /**
@@ -280,14 +291,15 @@ export function recordTerminalOutput(id: string, output: string): void {
   const shape = derivePromptShape(promptLine);
   if (shape) promptShapes.set(id, shape);
 
-  // The idle transition only applies while a keystroke-submitted command is
-  // running; OSC-tracked shells drive their own boundaries.
-  const state = paneStates.get(id);
-  if (state?.currentCommand?.source === 'user_input') {
-    // Flagged as the heuristic's own synthesis so it doesn't mark the pane
-    // OSC-driven (which would then silence the very path emitting this).
-    applyTerminalSemanticEvents(id, [{ type: 'promptStart' }, { type: 'promptEnd' }], { keystrokeHeuristic: true });
-  }
+  const drive = registry.get(id)?.shellKind === 'cmd' ? CMD_PROMPT.exec(promptLine)?.[1] : undefined;
+  const cwd = drive ? cwdFromManualPath(drive) : null;
+  // The prompt finishes a keystroke-submitted command; OSC-tracked shells
+  // drive their own boundaries. Flagged as the heuristic's own synthesis so
+  // it doesn't mark the pane OSC-driven (which would then silence the very
+  // path emitting this).
+  const finish: TerminalSemanticEvent[] = paneStates.get(id)?.currentCommand?.source === 'user_input'
+    ? [{ type: 'commandFinish' }, { type: 'promptStart' }, { type: 'promptEnd' }] : [];
+  applyTerminalSemanticEvents(id, cwd ? [{ type: 'cwd', cwd }, ...finish] : finish, { keystrokeHeuristic: true });
 }
 
 // Pre-seed the prompt shape from restored scrollback. On reconnect to a live
@@ -408,13 +420,11 @@ function detectReturnedShellPrompt(visible: string): string | null {
   // prompt may be the whole buffer with no leading newline, so accept that too.
   const newlineIndex = head.lastIndexOf('\n');
   const lastLine = (newlineIndex === -1 ? head : head.slice(newlineIndex + 1)).trimStart();
-  // A final line over 200 chars is never treated as a prompt.
-  if (lastLine.length > 200) return null;
-  // PowerShell `PS C:\path>` (with optional trailing space).
+  // PowerShell `PS C:\path>` (with optional trailing space), and cmd's, past the 200-character bound below (within the tail read).
   if (/^PS\s+\S.*>\s?$/.test(lastLine)) return lastLine;
-  // cmd.exe `C:\path>` — a drive-letter path ending in `>`, and (unlike every
-  // other shell here) with no trailing space.
-  if (/^[A-Za-z]:\\.*>\s?$/.test(lastLine)) return lastLine;
+  if (CMD_PROMPT.test(lastLine)) return lastLine;
+  // Any other final line over 200 chars is never treated as a prompt.
+  if (lastLine.length > 200) return null;
   // Arrow-style prompts (oh-my-zsh, starship, fish defaults).
   if (/^[➜❯λ]\s+\S/.test(lastLine) && lastLine.endsWith(' ')) return lastLine;
   // Multi-line prompts whose final line is just the terminator (e.g. Git Bash's

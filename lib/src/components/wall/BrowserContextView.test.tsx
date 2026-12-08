@@ -36,7 +36,12 @@ beforeEach(() => {
 afterEach(() => { act(() => root.unmount()); container.remove(); });
 const render = () => act(() => root.render(<BrowserContextView {...props} />));
 const button = (label: string) => container.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!;
-const press = async (key: string) => { await act(async () => { (container.contains(document.activeElement) ? document.activeElement! : container.querySelector('[data-terminal-context]')!).dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })); }); };
+// A key goes down and comes back up: a context's keys act on release.
+const press = async (key: string) => { await act(async () => {
+  const target = container.contains(document.activeElement) ? document.activeElement! : container.querySelector('[data-terminal-context]')!;
+  target.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+  target.dispatchEvent(new KeyboardEvent('keyup', { key, bubbles: true, cancelable: true }));
+}); };
 const switchTo = async () => { await act(async () => button('Switch where this page shows').click()); };
 
 it('shows the page, its origin terminal, where it shows, and that agents cannot drive a webview', async () => {

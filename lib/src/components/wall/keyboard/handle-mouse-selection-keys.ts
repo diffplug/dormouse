@@ -94,9 +94,9 @@ export function handleMouseSelectionKeys(e: KeyboardEvent, ctx: WallKeyboardCtx)
   return false;
 }
 
-/** The copy editor's own keys in passthrough (spec §4.3); true if one was
- *  handled. Command mode keeps its keys. */
-function handleCopyEditorKey(e: KeyboardEvent, sid: string): boolean {
+/** The copy editor's own keys in passthrough, and on a phone's hardware
+ *  keyboard (spec §4.3); true if one was handled. Command mode keeps its keys. */
+export function handleCopyEditorKey(e: KeyboardEvent, sid: string): boolean {
   if (e.key === 'Escape') {
     setMouseSelection(sid, null);
     return true;

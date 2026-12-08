@@ -24,20 +24,29 @@ export function useSurfaceVisibility(parked = false): boolean {
  *  also whether another leaf is zoomed over it. Keeps its identity until an
  *  input changes. */
 export function useSurfaceSight(parked = false, id?: string): SurfaceSightObserved {
-  const [docVisible, setDocVisible] = useState<boolean>(() => document.visibilityState !== 'hidden');
+  const docVisible = useDocumentVisible();
   const workspaceActive = useContext(WorkspaceActiveContext);
   const zoomedId = useContext(ZoomedIdContext);
   const hostShownNow = useSyncExternalStore(subscribeHostShown, hostShown);
-
-  useEffect(() => {
-    const onChange = () => setDocVisible(document.visibilityState !== 'hidden');
-    document.addEventListener('visibilitychange', onChange);
-    return () => document.removeEventListener('visibilitychange', onChange);
-  }, []);
-
   const covered = id !== undefined && coveredByZoom(id, zoomedId);
   return useMemo(
     () => ({ docVisible, hostShown: hostShownNow, workspaceActive, parked, covered }),
     [docVisible, hostShownNow, workspaceActive, parked, covered],
   );
+}
+
+/** Whether this window, or VS Code webview, is shown: toast-style timers hold while it is not. */
+export function useWindowShown(): boolean {
+  const docVisible = useDocumentVisible();
+  return useSyncExternalStore(subscribeHostShown, hostShown) && docVisible;
+}
+
+function useDocumentVisible(): boolean {
+  const [visible, setVisible] = useState<boolean>(() => document.visibilityState !== 'hidden');
+  useEffect(() => {
+    const onChange = () => setVisible(document.visibilityState !== 'hidden');
+    document.addEventListener('visibilitychange', onChange);
+    return () => document.removeEventListener('visibilitychange', onChange);
+  }, []);
+  return visible;
 }

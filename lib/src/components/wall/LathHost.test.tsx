@@ -8,7 +8,7 @@ import { LathHost, LATH_ZOOM_MARGIN, LATH_ZOOM_SHADOW } from './LathHost';
 import { createLathWallStore, type LathWallStore, type LeafMeta, LATH_LAYOUT_OPTS } from './lath-wall-store';
 import { type ContextPanel, createLathWallEngine } from './lath-wall-engine';
 import { layout } from '../../lib/lath/layout';
-import { LATH_EASING } from '../../lib/lath/animator';
+import { LATH_EASING, LATH_MOVE_EASING } from '../../lib/lath/animator';
 import { type DropTarget, move } from '../../lib/lath/ops';
 import { leafTree, type LathNode, type LathTree, type Rect } from '../../lib/lath/model';
 import { edgeTarget, leaf, split, tree as treeOf, movePreview as movePreviewAt, landingPreview as landingPreviewAt } from '../../lib/lath/test-util';
@@ -637,10 +637,10 @@ describe('LathHost — imperative animation frames', () => {
     expect(widthOf('a')).toBeCloseTo(twoWide, 1);
     expect(rafCbs.length).toBeGreaterThan(0); // loop scheduled
 
-    // t = 0.5: interpolated through the house easing.
+    // t = 0.5: interpolated through the move easing.
     clock += DUR / 2;
     flushRaf();
-    const expectedMid = twoWide + (threeWide - twoWide) * LATH_EASING(0.5);
+    const expectedMid = twoWide + (threeWide - twoWide) * LATH_MOVE_EASING(0.5);
     expect(widthOf('a')).toBeCloseTo(expectedMid, 0);
 
     // t = 1: settled at the target, and the loop stops (no reschedule).
@@ -743,6 +743,7 @@ describe('LathHost — imperative animation frames', () => {
 
     clock += DUR / 2;
     flushRaf();
+    // A zoom answers its key or click, so it eases out rather than in-out.
     const eased = LATH_EASING(0.5);
     expect(parseFloat(a.style.left)).toBeCloseTo(tiled.x + (zoomed.x - tiled.x) * eased, 1);
     expect(widthOf('a')).toBeCloseTo(tiled.width + (zoomed.width - tiled.width) * eased, 1);

@@ -47,11 +47,11 @@ interface EnsureFlags extends WorkspaceScopedFlags {
 // command plenty of headroom.
 const RESTART_TIMEOUT_MS = 60_000;
 
-// When ensure *creates* a surface, the host waits for the new shell to report OSC
-// 633 integration and fails if it never does, since the command could not be
-// tracked. That wait runs to the host's 8s integration timeout, plus closing the
-// throwaway pane, outlasting the default 5s. Matched
-// surfaces still respond instantly; this only raises the ceiling for the slow case.
+// When ensure *creates* a surface, the host answers only once it has typed the
+// command at the new shell's launch prompt, failing if none comes. That wait runs
+// to the host's 8s launch-prompt timeout, plus closing the throwaway pane,
+// outlasting the default 5s. Matched surfaces still respond instantly; this only
+// raises the ceiling for the slow case.
 const ENSURE_TIMEOUT_MS = 20_000;
 
 // Keep in sync with `parameters.flags`.

@@ -134,9 +134,9 @@ export const WorkspaceAlertSettings: Story = {
     fireEvent.contextMenu(body.getByRole('button', { name: 'Spoken alarms' }));
     // A built Storybook renders the dialog outside `act`, so after this line.
     const dialog = await body.findByRole('dialog', { name: 'Workspace alert settings' });
-    await expect(within(dialog).getByRole('combobox', { name: 'Voice for this workspace' })).toBeVisible();
+    await expect(within(dialog).getByRole('button', { name: /^Voice for this workspace:/ })).toBeVisible();
     await userEvent.click(within(dialog).getByRole('button', { name: 'Use application defaults' }));
-    await expect(within(dialog).getByRole('combobox', { name: 'Speech for this workspace' })).toHaveValue('inherit');
+    await expect(within(dialog).getByRole('button', { name: /^Speech for this workspace: Default/ })).toBeVisible();
     await expect(within(dialog).queryByRole('searchbox')).not.toBeInTheDocument();
   },
 };

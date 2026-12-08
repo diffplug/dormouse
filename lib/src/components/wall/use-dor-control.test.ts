@@ -7,6 +7,7 @@ import { setPlatform } from '../../lib/platform';
 import { FakePtyAdapter } from '../../lib/platform/fake-adapter';
 import { applyTerminalSemanticEvents, removeTerminalPaneState } from '../../lib/terminal-state-store';
 import { cwdFromOsc633 } from '../../lib/terminal-state';
+import { toolLaunchLine } from '../../lib/tool-launch-line';
 import { PREVIEW_OUTPUT_QUIET_MS, toolCommandState, watchTerminalReady } from './use-dor-control';
 
 let fake: FakePtyAdapter;
@@ -23,12 +24,13 @@ afterEach(() => {
 });
 
 describe('watchTerminalReady', () => {
-  function watch(terminalFace = true) {
+  /** Armed as `line` is written; its run starts unless `started` is false. */
+  function watch(terminalFace = true, line = 'less /repo/b.md', started = true) {
     fake.spawnPty('slot');
     applyTerminalSemanticEvents('slot', [{ type: 'commandFinish', exitCode: 130 }]);
     const onReady = vi.fn();
-    const stop = watchTerminalReady('slot', 'less /repo/b.md', () => terminalFace, onReady);
-    applyTerminalSemanticEvents('slot', [
+    const stop = watchTerminalReady('slot', line, () => terminalFace, onReady);
+    if (started) applyTerminalSemanticEvents('slot', [
       { type: 'commandLine', commandLine: 'less /repo/b.md' }, { type: 'commandStart', source: 'osc633_boundaries' },
     ]);
     return { onReady, stop };
@@ -47,6 +49,33 @@ describe('watchTerminalReady', () => {
     vi.advanceTimersByTime(1);
     expect(onReady).toHaveBeenCalledOnce();
     stop();
+  });
+
+  it('takes the echo of the line it was written as for its command, not output, however its reads split it', () => {
+    const written = toolLaunchLine('posix', '0123456789abcdef0123456789abcdef', 'less /repo/b.md');
+    const line = `${written}\r\n`;
+    for (const at of [line.length, 40, 70]) {
+      // The first read can come before the shell reports the run.
+      const { onReady, stop } = watch(true, written, false);
+      fake.sendOutput('slot', line.slice(0, at));
+      applyTerminalSemanticEvents('slot', [{ type: 'commandStart', source: 'osc633_boundaries' }]);
+      fake.sendOutput('slot', line.slice(at));
+      vi.advanceTimersByTime(PREVIEW_OUTPUT_QUIET_MS);
+      expect(onReady, `split at ${at}`).not.toHaveBeenCalled();
+      // What follows the echo is output.
+      fake.sendOutput('slot', '\r\n# b\r\n');
+      vi.advanceTimersByTime(PREVIEW_OUTPUT_QUIET_MS);
+      expect(onReady).toHaveBeenCalledOnce();
+      stop();
+    }
+    // Echo off: output the bare command or the line starts with is output.
+    for (const output of ['less\r\n', 'export\r\n']) {
+      const { onReady, stop } = watch(true, written);
+      fake.sendOutput('slot', output);
+      vi.advanceTimersByTime(PREVIEW_OUTPUT_QUIET_MS);
+      expect(onReady, output).toHaveBeenCalledOnce();
+      stop();
+    }
   });
 
   it('waits on a browser face, however quiet the terminal', () => {

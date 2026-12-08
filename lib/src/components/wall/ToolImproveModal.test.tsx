@@ -128,7 +128,7 @@ it('opens from the Tool\'s context in its place, and shows and copies nothing th
   const behind = document.body.appendChild(document.createElement('p'));
   behind.textContent = 'left behind';
   document.getSelection()!.selectAllChildren(behind);
-  await act(async () => dialogButton(/Copy prompt/).dispatchEvent(copyKey()));
+  await act(async () => { const button = dialogButton(/Copy prompt/); button.dispatchEvent(copyKey()); button.dispatchEvent(new KeyboardEvent('keyup', { key: 'c', code: 'KeyC', bubbles: true })); });
   document.getSelection()!.removeAllRanges();
   behind.remove();
   const [, [written]] = write.mock.calls;
@@ -150,7 +150,7 @@ it('holds the Wall\'s keys while it is open', async () => {
   expect(container.querySelector('[data-terminal-context]')).toBeNull();
   expect(dialog()).not.toBeNull();
   // Its numbers choose the approach, never a Workspace.
-  await act(async () => dialogButton(/Copy prompt/).dispatchEvent(new KeyboardEvent('keydown', { key: '2', code: 'Digit2', bubbles: true, cancelable: true })));
+  await act(async () => { for (const type of ['keydown', 'keyup']) dialogButton(/Copy prompt/).dispatchEvent(new KeyboardEvent(type, { key: '2', code: 'Digit2', bubbles: true, cancelable: true })); });
   expect(dialog()!.querySelector('[role="radio"][aria-checked="true"]')?.textContent).toBe('[2]Reproduce elsewhere, then modify');
 });
 
@@ -158,7 +158,7 @@ it('opens a plain terminal in the declaring file\'s directory beside the Tool on
   const lath = await mountTool();
   await openImprove();
   // Cmd/Ctrl+Enter presses it, though Copy prompt has the focus.
-  await act(async () => dialogButton(/Copy prompt/).dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', metaKey: IS_MAC, ctrlKey: !IS_MAC, bubbles: true, cancelable: true })));
+  await act(async () => { for (const type of ['keydown', 'keyup']) dialogButton(/Copy prompt/).dispatchEvent(new KeyboardEvent(type, { key: 'Enter', code: 'Enter', metaKey: IS_MAC, ctrlKey: !IS_MAC, bubbles: true, cancelable: true })); });
   await harness.flush();
   // The user still has the prompt to copy; only the close button or Escape dismisses it.
   expect(dialog()).not.toBeNull();

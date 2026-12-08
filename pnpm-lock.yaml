@@ -183,16 +183,16 @@ settings:
 
 overrides:
   mermaid@11>katex@<0.18.2: 0.19.1
-  archiver-utils>glob@<14.0.2: 14.0.7
-  node-pg-migrate>glob@<14.0.2: 14.0.7
-  '@joshwooding/vite-plugin-react-docgen-typescript>glob@<14.0.2': 14.0.7
+  archiver-utils>glob@<14.0.2: 14.0.8
+  node-pg-migrate>glob@<14.0.2: 14.0.8
+  '@joshwooding/vite-plugin-react-docgen-typescript>glob@<14.0.2': 14.0.8
   '@vscode/vsce>minimatch@<11.0.1': 11.0.10
-  js-beautify>glob@<14.0.6: 14.0.7
-  mjml-cli>glob@<14.0.6: 14.0.7
+  js-beautify>glob@<14.0.6: 14.0.8
+  mjml-cli>glob@<14.0.6: 14.0.8
   mjml-cli>minimatch@<11.0.8: 11.0.10
   editorconfig>minimatch@<11.0.8: 11.0.10
   readdir-glob>minimatch@<11.0.8: 11.0.10
-  monaco-editor>dompurify@<3.5.0: 3.5.0
+  monaco-editor>dompurify@<3.5.0: 3.5.1
   mermaid@11>dompurify@<3.5.0: 3.5.1
   miniflare>ws@<8.23.0: 8.23.1
   cloudflare>formdata-node@<6: 6.0.3
@@ -201,6 +201,12 @@ importers:
 
   .:
     devDependencies:
+      '@dor-tools/api':
+        specifier: workspace:*
+        version: link:dor-tools/api
+      '@dor-tools/scaffold':
+        specifier: workspace:*
+        version: link:dor-tools/scaffold
       mdast-util-from-markdown:
         specifier: 2.1.0
         version: 2.1.0(supports-color@10.2.2)
@@ -348,19 +354,19 @@ importers:
     dependencies:
       '@fontsource-variable/ubuntu-sans':
         specifier: ^5.3.0
-        version: 5.3.0
+        version: 5.3.1
       '@fontsource/ubuntu-mono':
         specifier: ^5.3.0
-        version: 5.3.0
+        version: 5.3.1
       '@fontsource/ubuntu-sans-mono':
         specifier: ^5.3.0
-        version: 5.3.0
+        version: 5.3.1
       '@pgstencil/auth':
         specifier: ^0.5.2
-        version: 0.5.2(hono@4.13.23)(kysely@0.29.9)(pg@8.23.1)(pgstencil@0.5.2(cheerio@1.2.0)(kysely@0.29.9)(node-pg-migrate@9.0.0(pg@8.23.1))(testcontainers@12.2.2(supports-color@10.2.2)))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@types/node@24.19.4)(jsdom@31.0.1(@noble/hashes@2.4.0))(vite@8.4.0(@types/node@24.19.4)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)))
+        version: 0.5.2(hono@4.13.23)(kysely@0.29.9)(pg@8.23.1)(pgstencil@0.5.2(cheerio@1.2.0)(kysely@0.29.9)(node-pg-migrate@9.0.1(pg@8.23.1))(testcontainers@12.2.2(supports-color@10.2.2)))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@types/node@24.19.4)(jsdom@31.0.1(@noble/hashes@2.4.0))(vite@8.4.0(@types/node@24.19.4)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)))
       '@pgstencil/stripe':
         specifier: ^0.5.2
-        version: 0.5.2(kysely@0.29.9)(pgstencil@0.5.2(cheerio@1.2.0)(kysely@0.29.9)(node-pg-migrate@9.0.0(pg@8.23.1))(testcontainers@12.2.2(supports-color@10.2.2)))(stripe@23.2.0(@types/node@24.19.4))
+        version: 0.5.2(kysely@0.29.9)(pgstencil@0.5.2(cheerio@1.2.0)(kysely@0.29.9)(node-pg-migrate@9.0.1(pg@8.23.1))(testcontainers@12.2.2(supports-color@10.2.2)))(stripe@23.2.0(@types/node@24.19.4))
       '@phosphor-icons/react':
         specifier: ^2.1.10
         version: 2.1.10(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -375,7 +381,7 @@ importers:
         version: 0.29.9
       pgstencil:
         specifier: ^0.5.2
-        version: 0.5.2(cheerio@1.2.0)(kysely@0.29.9)(node-pg-migrate@9.0.0(pg@8.23.1))(testcontainers@12.2.2(supports-color@10.2.2))
+        version: 0.5.2(cheerio@1.2.0)(kysely@0.29.9)(node-pg-migrate@9.0.1(pg@8.23.1))(testcontainers@12.2.2(supports-color@10.2.2))
       react:
         specifier: ^19.3.0
         version: 19.3.1
@@ -389,6 +395,12 @@ importers:
         specifier: ^23.1.0
         version: 23.2.0(@types/node@24.19.4)
     devDependencies:
+      '@dor-tools/api':
+        specifier: workspace:*
+        version: link:../dor-tools/api
+      '@dor-tools/scaffold':
+        specifier: workspace:*
+        version: link:../dor-tools/scaffold
       '@hono/node-server':
         specifier: ^2.0.10
         version: 2.1.11(hono@4.13.23)
@@ -424,7 +436,7 @@ importers:
         version: 5.4.1(svgo@4.1.0)(typescript@7.0.2)
       node-pg-migrate:
         specifier: ^9.0.0
-        version: 9.0.0(pg@8.23.1)
+        version: 9.0.1(pg@8.23.1)
       storybook:
         specifier: 11.0.0-rc.1
         version: 11.0.0-rc.1(@types/react@19.3.3)(prettier@3.9.6)(react@19.3.1)
@@ -557,7 +569,7 @@ importers:
         version: 31.0.1(@noble/hashes@2.4.0)
       playwright-core:
         specifier: ^1.63.0
-        version: 1.65.1
+        version: 1.65.2
       remark-gfm:
         specifier: ^4.0.1
         version: 4.0.1(supports-color@10.2.2)
@@ -642,6 +654,12 @@ importers:
         specifier: ^19.3.0
         version: 19.3.1(react@19.3.1)
     devDependencies:
+      '@dor-tools/api':
+        specifier: workspace:*
+        version: link:../dor-tools/api
+      '@dor-tools/scaffold':
+        specifier: workspace:*
+        version: link:../dor-tools/scaffold
       '@tailwindcss/vite':
         specifier: ^4.3.0
         version: 4.3.5(vite@8.4.0(@types/node@24.19.4)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
@@ -772,7 +790,7 @@ importers:
         version: 1.4.0(@types/node@24.19.4)(supports-color@10.2.2)
       playwright-core:
         specifier: ^1.63.0
-        version: 1.65.1
+        version: 1.65.2
       remote-lib-common:
         specifier: workspace:*
         version: link:../remote-lib-common
@@ -809,13 +827,13 @@ importers:
     dependencies:
       '@fontsource-variable/ubuntu-sans':
         specifier: ^5.3.0
-        version: 5.3.0
+        version: 5.3.1
       '@fontsource/ubuntu-mono':
         specifier: ^5.3.0
-        version: 5.3.0
+        version: 5.3.1
       '@fontsource/ubuntu-sans-mono':
         specifier: ^5.3.0
-        version: 5.3.0
+        version: 5.3.1
       '@phosphor-icons/react':
         specifier: ^2.1.10
         version: 2.1.10(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -1440,14 +1458,14 @@ packages:
   '@floating-ui/utils@0.2.12':
     resolution: {integrity: sha512-HpCo8tmWzLVad5s2d19EhAz5zqrrQ6s69qd6moPMQvkOuSwDT1YgRfWSVuc4ennqrgv3OHppiOGMQ7oC13yIww==}
 
-  '@fontsource-variable/ubuntu-sans@5.3.0':
-    resolution: {integrity: sha512-SsQHgZOfw7O6S3c8XtObfXIG034nUpPXWdPhjeFRwtfESjALC9wUYeMTXXalutKpk+mFs3V4vRQVJpeJvmZ9iA==}
+  '@fontsource-variable/ubuntu-sans@5.3.1':
+    resolution: {integrity: sha512-UdRwjw7X83UJofYiMocPw1m5PZquX50DctmU4Tz1IvyND/abcTNrJ3tRmGbGLS0zTd5R2V/0xgYQ7KHbHsT5NQ==}
 
-  '@fontsource/ubuntu-mono@5.3.0':
-    resolution: {integrity: sha512-hLwLkeAV9YvLSOWExn0heOXy+EB4wKnt648qS5FaqsiCZDS8X9kR/ueIBzzX/vNSXjFkhLRSTKqlOfFvHdD4Bw==}
+  '@fontsource/ubuntu-mono@5.3.1':
+    resolution: {integrity: sha512-iIKEl2UWcwwZFyOsACG+hSjk2h8ixskhNui/S881ZzIuVVPAlzZ9fXwLR3PtwsKwZgEt3vc4Tj+WCcbpBNz6Mw==}
 
-  '@fontsource/ubuntu-sans-mono@5.3.0':
-    resolution: {integrity: sha512-7SGXQ43Q+gq7kSU2SMaHDBP5injQ07c0hYFsO5lwYT51WQ6qs2mO+lGfzb8Y6yTUZXuQFj2X4MyMZuvumu4TAw==}
+  '@fontsource/ubuntu-sans-mono@5.3.1':
+    resolution: {integrity: sha512-IJbNMKqBz79MPrA8/eL0SuF9O3T498UiUpiaC8oOlx+0lNzZ4Csyq0NV+P2HSZDrGqBWDLlI1aLWABPD6IVSxA==}
 
   '@grpc/grpc-js@1.14.6':
     resolution: {integrity: sha512-SgC/B3/VZ8lTyOZ4Cwk6f1skWhmkNAaVfiX90qd5u1rRXGKk1//8FTUEN9GvOUq7rfWIqAYkA3CoyumYVpOS6g==}
@@ -4994,8 +5012,8 @@ packages:
     resolution: {integrity: sha512-sTSfBjoXBp89JvIKIefqw7U2CCebsc74kiY6awiGogKtoSGbgjYE/G/+l9sF3MWFPNc9IcoOC4ODfKHfxFmp0g==}
     engines: {node: '>= 0.4'}
 
-  glob@14.0.7:
-    resolution: {integrity: sha512-ob8P0VbyEjcLG2ycNYmzYhZj65kkcN5b7tt5moGhTq3rkXtuU8MB+i0GIzPtLnSHVF2DkK4M+nQRojDvsOGVJw==}
+  glob@14.0.8:
+    resolution: {integrity: sha512-w68coPgTFGTQL94gtdcEn5pStLRCySYfa4ixIAjvGPBt5mAsLGc4idY61sWUiy8SO3EfZ10UPzAgcnSikzYh7g==}
     engines: {node: 18 || 20 || >=22}
 
   globalthis@1.0.4:
@@ -5894,8 +5912,8 @@ packages:
       encoding:
         optional: true
 
-  node-pg-migrate@9.0.0:
-    resolution: {integrity: sha512-lp5+UZx1KKgOz/y0h6BYGPuJ5wVlZTgiBPGXCGoX6Bs6X9LtiIhrI4V2yW4mPwnJBfptVq0KtLQtXHcoEKOyig==}
+  node-pg-migrate@9.0.1:
+    resolution: {integrity: sha512-vxkqkHrvqXmXxlr5eBWXQ4jySodclXN1cHURezMF41NZeRuGxjSb2axg1pJ0aqSguZm+nvfOqoWP/29nGscu/g==}
     engines: {node: '>=20.11.0'}
     hasBin: true
     peerDependencies:
@@ -6198,8 +6216,8 @@ packages:
   pkg-types@2.3.1:
     resolution: {integrity: sha512-y+ichcgc2LrADuhLNAx8DFjVfgz91pRxfZdI3UDhxHvcVEZsenLO+7XaU5vOp0u/7V/wZ+plyuQxtrDlZJ+yeg==}
 
-  playwright-core@1.65.1:
-    resolution: {integrity: sha512-hqPpz7blSMPxWVdoeE1yiBSzXsKiVOd2k+kjCvmUywD2GPO2Dd9HfcWnq9NN0GHbNZDFgZ9JfBFr+X5/BLo0qw==}
+  playwright-core@1.65.2:
+    resolution: {integrity: sha512-aHu9F46Mx5ha9iiB+VLZMUUtex3PBw4am9MHptc0IXaJhz++6YXsH96eEyThwCwMkIUiB8TdZcwXqnb3xKDzmA==}
     engines: {node: '>=20'}
     hasBin: true
 
@@ -8083,11 +8101,11 @@ snapshots:
 
   '@floating-ui/utils@0.2.12': {}
 
-  '@fontsource-variable/ubuntu-sans@5.3.0': {}
+  '@fontsource-variable/ubuntu-sans@5.3.1': {}
 
-  '@fontsource/ubuntu-mono@5.3.0': {}
+  '@fontsource/ubuntu-mono@5.3.1': {}
 
-  '@fontsource/ubuntu-sans-mono@5.3.0': {}
+  '@fontsource/ubuntu-sans-mono@5.3.1': {}
 
   '@grpc/grpc-js@1.14.6':
     dependencies:
@@ -8364,7 +8382,7 @@ snapshots:
 
   '@joshwooding/vite-plugin-react-docgen-typescript@0.7.0(typescript@7.0.2)(vite@8.4.0(@types/node@24.19.4)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))':
     dependencies:
-      glob: 14.0.7
+      glob: 14.0.8
       react-docgen-typescript: 2.4.0(typescript@7.0.2)
       vite: 8.4.0(@types/node@24.19.4)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)
     optionalDependencies:
@@ -9081,13 +9099,13 @@ snapshots:
   '@oxc-resolver/binding-win32-x64-msvc@11.21.2':
     optional: true
 
-  '@pgstencil/auth@0.5.2(hono@4.13.23)(kysely@0.29.9)(pg@8.23.1)(pgstencil@0.5.2(cheerio@1.2.0)(kysely@0.29.9)(node-pg-migrate@9.0.0(pg@8.23.1))(testcontainers@12.2.2(supports-color@10.2.2)))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@types/node@24.19.4)(jsdom@31.0.1(@noble/hashes@2.4.0))(vite@8.4.0(@types/node@24.19.4)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)))':
+  '@pgstencil/auth@0.5.2(hono@4.13.23)(kysely@0.29.9)(pg@8.23.1)(pgstencil@0.5.2(cheerio@1.2.0)(kysely@0.29.9)(node-pg-migrate@9.0.1(pg@8.23.1))(testcontainers@12.2.2(supports-color@10.2.2)))(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@types/node@24.19.4)(jsdom@31.0.1(@noble/hashes@2.4.0))(vite@8.4.0(@types/node@24.19.4)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)))':
     dependencies:
       better-auth: 1.7.28(pg@8.23.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(vitest@5.1.2(@types/node@24.19.4)(jsdom@31.0.1(@noble/hashes@2.4.0))(vite@8.4.0(@types/node@24.19.4)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)))
       hono: 4.13.23
       jose: 6.2.18
       kysely: 0.29.9
-      pgstencil: 0.5.2(cheerio@1.2.0)(kysely@0.29.9)(node-pg-migrate@9.0.0(pg@8.23.1))(testcontainers@12.2.2(supports-color@10.2.2))
+      pgstencil: 0.5.2(cheerio@1.2.0)(kysely@0.29.9)(node-pg-migrate@9.0.1(pg@8.23.1))(testcontainers@12.2.2(supports-color@10.2.2))
     transitivePeerDependencies:
       - '@lynx-js/react'
       - '@opentelemetry/api'
@@ -9109,10 +9127,10 @@ snapshots:
       - vitest
       - vue
 
-  '@pgstencil/stripe@0.5.2(kysely@0.29.9)(pgstencil@0.5.2(cheerio@1.2.0)(kysely@0.29.9)(node-pg-migrate@9.0.0(pg@8.23.1))(testcontainers@12.2.2(supports-color@10.2.2)))(stripe@23.2.0(@types/node@24.19.4))':
+  '@pgstencil/stripe@0.5.2(kysely@0.29.9)(pgstencil@0.5.2(cheerio@1.2.0)(kysely@0.29.9)(node-pg-migrate@9.0.1(pg@8.23.1))(testcontainers@12.2.2(supports-color@10.2.2)))(stripe@23.2.0(@types/node@24.19.4))':
     dependencies:
       kysely: 0.29.9
-      pgstencil: 0.5.2(cheerio@1.2.0)(kysely@0.29.9)(node-pg-migrate@9.0.0(pg@8.23.1))(testcontainers@12.2.2(supports-color@10.2.2))
+      pgstencil: 0.5.2(cheerio@1.2.0)(kysely@0.29.9)(node-pg-migrate@9.0.1(pg@8.23.1))(testcontainers@12.2.2(supports-color@10.2.2))
       stripe: 23.2.0(@types/node@24.19.4)
 
   '@phosphor-icons/react@2.1.10(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
@@ -10334,7 +10352,7 @@ snapshots:
 
   archiver-utils@5.0.2:
     dependencies:
-      glob: 14.0.7
+      glob: 14.0.8
       graceful-fs: 4.2.11
       is-stream: 2.0.1
       lazystream: 1.0.1
@@ -11457,7 +11475,7 @@ snapshots:
       dunder-proto: 1.0.1
       es-object-atoms: 1.1.2
 
-  glob@14.0.7:
+  glob@14.0.8:
     dependencies:
       minimatch: 11.0.10
       minipass: 7.1.3
@@ -11662,7 +11680,7 @@ snapshots:
     dependencies:
       config-chain: 1.1.13
       editorconfig: 3.0.2
-      glob: 14.0.7
+      glob: 14.0.8
       js-cookie: 3.0.8
       nopt: 10.0.1
 
@@ -12491,7 +12509,7 @@ snapshots:
     dependencies:
       '@babel/runtime': 7.29.7
       chokidar: 4.0.3
-      glob: 14.0.7
+      glob: 14.0.8
       lodash: 4.18.1
       minimatch: 11.0.10
       mjml-core: 5.4.1(svgo@4.1.0)(typescript@7.0.2)
@@ -12899,7 +12917,7 @@ snapshots:
   monaco-editor@0.58.0:
     dependencies:
       '@vscode/diff': 0.0.2-145
-      dompurify: 3.5.0
+      dompurify: 3.5.1
       marked: 14.0.0
 
   mri@1.2.0: {}
@@ -12954,9 +12972,9 @@ snapshots:
     dependencies:
       whatwg-url: 5.0.0
 
-  node-pg-migrate@9.0.0(pg@8.23.1):
+  node-pg-migrate@9.0.1(pg@8.23.1):
     dependencies:
-      glob: 14.0.7
+      glob: 14.0.8
       jiti: 2.7.0
       pg: 8.23.1
       yargs: 18.0.0
@@ -13164,13 +13182,13 @@ snapshots:
     dependencies:
       split2: 4.2.0
 
-  pgstencil@0.5.2(cheerio@1.2.0)(kysely@0.29.9)(node-pg-migrate@9.0.0(pg@8.23.1))(testcontainers@12.2.2(supports-color@10.2.2)):
+  pgstencil@0.5.2(cheerio@1.2.0)(kysely@0.29.9)(node-pg-migrate@9.0.1(pg@8.23.1))(testcontainers@12.2.2(supports-color@10.2.2)):
     dependencies:
       kysely: 0.29.9
       pg: 8.23.1
     optionalDependencies:
       cheerio: 1.2.0
-      node-pg-migrate: 9.0.0(pg@8.23.1)
+      node-pg-migrate: 9.0.1(pg@8.23.1)
       testcontainers: 12.2.2(supports-color@10.2.2)
     transitivePeerDependencies:
       - pg-native
@@ -13185,7 +13203,7 @@ snapshots:
       exsolve: 1.1.1
       pathe: 2.0.3
 
-  playwright-core@1.65.1: {}
+  playwright-core@1.65.2: {}
 
   pngjs@6.0.0: {}
 

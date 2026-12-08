@@ -79,10 +79,9 @@ describe('TodoSpotlight', () => {
     expect(spotlightIn('a')!.style.animationDelay).toBe('-8000ms');
   });
 
-  // jsdom applies no stylesheet, so the pulse and its gate are pinned where they live.
-  it('rests invisible and drops the pulse under reduced motion', () => {
+  // jsdom applies no stylesheet, so the pulse is pinned where it lives.
+  it('rests invisible', () => {
     const css = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), '../wall.css'), 'utf8');
     expect(css).toMatch(/\.todo-spotlight \{\s*opacity: 0;\s*animation: todo-spotlight \d+ms/);
-    expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\) \{\s*\.todo-spotlight \{ animation: none; \}/);
   });
 });

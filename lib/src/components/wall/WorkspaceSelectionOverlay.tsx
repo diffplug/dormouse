@@ -341,7 +341,7 @@ export function WorkspaceSelectionOverlay({ lathStore, subscribeLathFrames, sele
       // FIRST frame — where the house ease-out is 4.5x its average speed and the
       // smear should be strongest. Finite-differencing rendered positions cannot
       // do that: it has no previous sample to difference on frame one, and that
-      // frame alone covers ~31% of a 220ms travel.
+      // frame alone covers ~42% of a 150ms travel.
       const speeds = union ? null : sampleRingVelocity(tween, now);
 
       frameRef.current = { rect, shape, speeds, union };

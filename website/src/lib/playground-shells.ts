@@ -7,6 +7,7 @@ export type StartPlaygroundProgram = (
   name: string,
   args: string[],
   onExit: (exitCode?: number) => void,
+  toolKey?: string,
 ) => InteractiveProgram | null;
 
 /** A filesystem gives every shell a working directory and its builtins, and
@@ -53,8 +54,12 @@ export class PlaygroundShellRegistry {
 
     const shell = new TutorialShell(
       (data) => this.adapter.sendOutput(id, data),
-      (name, args, onExit) => this.startProgram(id, name, args, onExit),
-      { promptShown: this.adapter.scenarioEndsWithPrompt(id), ...this.fsOptions },
+      (name, args, onExit, toolKey) => this.startProgram(id, name, args, onExit, toolKey),
+      {
+        promptShown: this.adapter.scenarioEndsWithPrompt(id),
+        ...this.fsOptions,
+        redeemToolLaunch: (launch) => this.adapter.redeemToolLaunch(id, launch),
+      },
     );
     this.shells.set(id, shell);
     this.adapter.setInputHandler(id, (data) => shell.handleInput(data));

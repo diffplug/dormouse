@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { CARD_ACCENT_CLASS, CARD_CLASS, LINK_CLASS, MUTED_TEXT_CLASS } from "dormouse-lib/site/docs-tokens";
 import {
   MODEL_FORM_INTRO,
@@ -11,7 +11,8 @@ import { PLAN_NAMES } from "../../website/src/lib/hosted-pricing.ts";
 import type { WithdrawalOffer, Withdrawn } from "../server/billing-summary";
 import { TERMS_VERSION, isPlan, termsArchiveUrl } from "../server/policy-constants";
 import { day } from "./billing";
-import { BUTTON_CLASS, HEADING_CLASS, HELP_CLASS, LABEL_TEXT_CLASS, PRIMARY_CLASS } from "./classes";
+import { HEADING_CLASS, HELP_CLASS, LABEL_TEXT_CLASS } from "./classes";
+import { ConfirmDialog } from "./ConfirmDialog";
 
 const contract = (plan: string, startedAt: string) =>
   `Dormouse Hosted, ${isPlan(plan) ? PLAN_NAMES[plan] : plan}, ordered on ${day(startedAt)}`;
@@ -97,8 +98,8 @@ export function WithdrawalRight() {
 /**
  * The online withdrawal function the billing page offers while the
  * withdrawal is open: the consumer sees which contract it ends, where the
- * acknowledgement goes, and the statement, then confirms. Distinct from
- * cancelling renewal, which the portal does.
+ * acknowledgement goes, and the statement, in a dialog that confirms.
+ * Distinct from cancelling renewal, which the portal does.
  */
 export function WithdrawalFunction({
   offer,
@@ -109,9 +110,8 @@ export function WithdrawalFunction({
   offer: WithdrawalOffer;
   plan: string;
   busy: string;
-  onWithdraw: (subscription: string) => void;
+  onWithdraw: (subscription: string) => Promise<void>;
 }) {
-  const [confirming, setConfirming] = useState(false);
   const rows: [string, ReactNode][] = [
     ["Contract", contract(plan, offer.startedAt)],
     ["Contract reference", offer.subscription],
@@ -128,23 +128,16 @@ export function WithdrawalFunction({
         and we refund every payment for it in full, including tax, within 14 days. This is not the same as cancelling
         renewal in Manage billing, which keeps Hosted until the end of the period you paid for.
       </p>
-      {confirming ? (
-        <>
-          <Facts rows={rows} className="mb-2" />
-          <div className="flex flex-wrap items-center gap-3">
-            <button className={PRIMARY_CLASS} disabled={!!busy} onClick={() => onWithdraw(offer.subscription)}>
-              {busy === "withdraw" ? "Withdrawing…" : "Confirm withdrawal"}
-            </button>
-            <button className={`mt-5 ${BUTTON_CLASS}`} disabled={!!busy} onClick={() => setConfirming(false)}>
-              Keep my plan
-            </button>
-          </div>
-        </>
-      ) : (
-        <button className={BUTTON_CLASS} disabled={!!busy} onClick={() => setConfirming(true)}>
-          Withdraw from contract
-        </button>
-      )}
+      <ConfirmDialog
+        opener="Withdraw from contract"
+        title="Withdraw from this contract?"
+        keep="Keep my plan"
+        confirm={busy === "withdraw" ? "Withdrawing…" : "Confirm withdrawal"}
+        busy={!!busy}
+        onConfirm={() => onWithdraw(offer.subscription)}
+      >
+        <Facts rows={rows} flush />
+      </ConfirmDialog>
     </section>
   );
 }

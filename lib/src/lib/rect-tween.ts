@@ -139,7 +139,7 @@ export function sampleRingTween(tween: RingTween, now: number): RingFrame & { do
  * Analytic rather than finite-differenced on purpose. Differencing successive
  * frames costs a frame of lag, reports nothing at all on the first frame (there
  * is no previous sample yet), and under-reports a decelerating curve because a
- * backward difference averages over the interval. On a 220ms ease-out whose
+ * backward difference averages over the interval. On a short ease-out whose
  * velocity peaks at 4.5x its average at `t = 0`, those three losses land exactly
  * where the smear should be strongest. This is also jitter-free by construction:
  * it never differences wall-clock timestamps, so it needs no smoothing.

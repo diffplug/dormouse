@@ -41,6 +41,7 @@ import { installBrowserHost, installPaneWebview, mountWallHarness, reportRunning
 import { DEFAULT_WORKSPACE_ID } from '../lib/session-types';
 import { clearTerminalActivity, setTerminalActivity } from '../lib/session-activity-store';
 import { createAlertEpisode } from '../lib/alert-episode';
+import * as terminalStateStore from '../lib/terminal-state-store';
 import { resetTerminalPaneState, setTerminalUserTitle } from '../lib/terminal-state-store';
 import { recordToolDirty, resetToolDirty } from '../lib/tool-dirty-store';
 import { cancelEditorClose, confirmToolEditorsClose, getEditorClosePrompt, UNSAVED_TOOL_REFUSAL } from '../lib/tool-editor';
@@ -53,20 +54,17 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createToolHost } from '../host/tool-host';
 import { toolSemanticName } from './wall/tool-name';
+import { parseToolLaunchLine, withoutToolLaunch } from '../lib/tool-launch-line';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 // The real registry + fake platform are used; only the xterm-heavy TerminalPane is
 // stubbed so panes mount cheaply. TerminalPanel still runs usePaneChrome (registering
 // the leaf element) and renders this stub inside its pane div.
-vi.mock('./TerminalPane', () => ({
-  // `isFocused` is the Wall's focus decision for a pane (mode === 'passthrough' &&
-  // selected) — the real component turns it into an xterm `.focus()`. Reflect it as
-  // a data attribute so focus-transfer tests can assert on it without a live xterm.
-  TerminalPane: ({ id, isFocused }: { id: string; isFocused?: boolean }) => (
-    <div data-testid="terminal-pane" data-session-id={id} data-focused={isFocused ? 'true' : 'false'} />
-  ),
-}));
+// `isFocused` is the Wall's focus decision for a pane (mode === 'passthrough' &&
+// selected) — the real component turns it into an xterm `.focus()`. The stub
+// reflects it as a data attribute so focus-transfer tests can assert on it.
+vi.mock('./TerminalPane', async () => ({ TerminalPane: (await import('./wall/wall-test-utils')).StubTerminalPane }));
 
 let harness: WallHarness;
 let container: HTMLDivElement;
@@ -116,6 +114,9 @@ const okToolLookup = (key: string[] | null) => ({
 
 /** The shell in `id` is back at its prompt. */
 const promptBack = (id: string): void => terminalRegistry.applyTerminalSemanticEvents(id, [{ type: 'promptStart' }]);
+/** The commands typed into `id` so far, as the user knows them. */
+const typedInto = (id: string): string[] => vi.mocked(fake.writePty).mock.calls
+  .filter(([to]) => to === id).map(([, data]) => withoutToolLaunch(data.replace(/\r$/, '')));
 
 /** `installBrowserHost`, on the adapter this file's tests read as `fake`. */
 function hostBrowsers(...args: Parameters<typeof installBrowserHost>): ReturnType<typeof installBrowserHost> {
@@ -403,8 +404,8 @@ describe('Wall on the Lath engine', () => {
         cwdAtStart: cwd, startedAt: 0, source: 'osc633_E',
       },
     });
-    vi.spyOn(terminalRegistry, 'getTerminalPaneState').mockImplementation(() => state);
-    vi.spyOn(terminalRegistry, 'isPaneOscDriven').mockReturnValue(true);
+    vi.spyOn(terminalStateStore, 'getTerminalPaneState').mockImplementation(() => state);
+    vi.spyOn(terminalStateStore, 'isPaneOscDriven').mockReturnValue(true);
     const writeSpy = vi.spyOn(fake, 'writePty');
     const controller = new AbortController();
     const respond = vi.fn();
@@ -438,14 +439,14 @@ describe('Wall on the Lath engine', () => {
     });
     await flush();
     const cwd = { path: '/repo', pathKind: 'posix', isRemote: false, source: 'osc633', updatedAt: 0 } as const;
-    vi.spyOn(terminalRegistry, 'getTerminalPaneState').mockReturnValue(createTerminalPaneState({
+    vi.spyOn(terminalStateStore, 'getTerminalPaneState').mockReturnValue(createTerminalPaneState({
       cwd,
       currentCommand: {
         id: 'run-1', rawCommandLine: 'pnpm dev', displayCommand: 'pnpm dev',
         cwdAtStart: cwd, startedAt: 0, source: 'osc633_E',
       },
     }));
-    vi.spyOn(terminalRegistry, 'isPaneOscDriven').mockReturnValue(true);
+    vi.spyOn(terminalStateStore, 'isPaneOscDriven').mockReturnValue(true);
     vi.spyOn(fake, 'getCwd').mockResolvedValue('/elsewhere');
     const writeSpy = vi.spyOn(fake, 'writePty');
     const respond = vi.fn();
@@ -476,8 +477,8 @@ describe('Wall on the Lath engine', () => {
         cwdAtStart: cwd, startedAt: 0, source: 'osc633_E',
       },
     });
-    vi.spyOn(terminalRegistry, 'getTerminalPaneState').mockImplementation(() => state);
-    vi.spyOn(terminalRegistry, 'isPaneOscDriven').mockReturnValue(true);
+    vi.spyOn(terminalStateStore, 'getTerminalPaneState').mockImplementation(() => state);
+    vi.spyOn(terminalStateStore, 'isPaneOscDriven').mockReturnValue(true);
     // The process directory is physical; the host resolves both to compare.
     vi.spyOn(fake, 'getCwd').mockResolvedValue('/private/tmp/repo');
     const context = fake.terminalContext.bind(fake);
@@ -517,8 +518,8 @@ describe('Wall on the Lath engine', () => {
         cwdAtStart: cwd, startedAt: 0, source: 'osc633_E',
       },
     });
-    vi.spyOn(terminalRegistry, 'getTerminalPaneState').mockImplementation(() => state);
-    vi.spyOn(terminalRegistry, 'isPaneOscDriven').mockReturnValue(true);
+    vi.spyOn(terminalStateStore, 'getTerminalPaneState').mockImplementation(() => state);
+    vi.spyOn(terminalStateStore, 'isPaneOscDriven').mockReturnValue(true);
     const controller = new AbortController();
     // The interrupt lands on a prompt synchronously, so the wait resolves without
     // polling; the cancel is queued ahead of that resolution's continuation.
@@ -547,7 +548,6 @@ describe('Wall on the Lath engine', () => {
       root.render(<Wall initialPaneIds={['surface:a']} initialMode="command" />);
     });
     await flush();
-    vi.spyOn(terminalRegistry, 'isPaneOscDriven').mockReturnValue(true);
     vi.spyOn(terminalRegistry, 'getDefaultShellOpts').mockReturnValue({ shell: '/bin/bash' });
     const ensure = async () => {
       let response: { ok: boolean; result?: { status: string; surfaceId: string } } | undefined;
@@ -565,11 +565,12 @@ describe('Wall on the Lath engine', () => {
     };
     const first = await ensure();
     expect(first.result?.status).toBe('created');
-    // The new shell is at its first prompt; the command has not been typed yet.
+    // Typed, but not yet reported by the new shell.
     const second = await ensure();
     expect(second.result?.status).toBe('existing');
     expect(second.result?.surfaceId).toBe(first.result?.surfaceId);
     expect(leafCount()).toBe(2);
+    act(() => terminalRegistry.removeTerminalPaneState(first.result!.surfaceId));
   });
 
   it('fails an unintegrated ensure once its wall-clock ceiling passes, however few ticks ran', async () => {
@@ -577,7 +578,7 @@ describe('Wall on the Lath engine', () => {
       root.render(<Wall initialPaneIds={['surface:a']} initialMode="command" />);
     });
     await flush();
-    vi.spyOn(terminalRegistry, 'isPaneOscDriven').mockReturnValue(false);
+    vi.spyOn(terminalStateStore, 'hasLaunchPrompt').mockReturnValue(false);
     vi.spyOn(terminalRegistry, 'getDefaultShellOpts').mockReturnValue({ shell: '/bin/bash' });
     const respond = vi.fn();
     vi.useFakeTimers();
@@ -608,7 +609,7 @@ describe('Wall on the Lath engine', () => {
       root.render(<Wall initialPaneIds={['surface:a']} initialMode="command" />);
     });
     await flush();
-    vi.spyOn(terminalRegistry, 'isPaneOscDriven').mockReturnValue(false);
+    vi.spyOn(terminalStateStore, 'hasLaunchPrompt').mockReturnValue(false);
     vi.spyOn(terminalRegistry, 'getDefaultShellOpts').mockReturnValue({ shell: '/bin/bash' });
     const controller = new AbortController();
     const respond = vi.fn();
@@ -792,6 +793,32 @@ describe('Wall on the Lath engine', () => {
       expect(handle.surfaceIds()).toEqual(['surface:a']);
       expect(respond).toHaveBeenCalledWith({ ok: false, error: 'Workspace is transferring' });
     } finally { setWorkspaceTransferPending(DEFAULT_WORKSPACE_ID, false); }
+  });
+
+  it('leaves keys typed into an aux terminal a refused kill reveals to nothing but that terminal', async () => {
+    await act(async () => root.render(<Wall initialPaneIds={['surface:a', 'surface:b']} initialMode="passthrough" />));
+    await flush();
+    vi.spyOn(auxTerminals, 'getAux').mockReturnValue({ id: 'surface:aux-a', parentId: 'surface:a' });
+    vi.spyOn(auxTerminals, 'openAux').mockResolvedValue({ id: 'surface:aux-a', parentId: 'surface:a' });
+    vi.spyOn(auxTerminals, 'auxHasWork').mockResolvedValue(true);
+    const promote = vi.spyOn(auxTerminals, 'beginPromotion');
+    const reset = vi.spyOn(auxTerminals, 'resetAux').mockResolvedValue();
+    const respond = vi.fn();
+    getWallHandle(DEFAULT_WORKSPACE_ID)!.handleDorControl({ requestId: 'kill', method: SURFACE_CONTROL_METHODS.kill,
+      params: { surface: 'surface:a', confirmation: { mode: 'dangerously' } }, respond });
+    await flush();
+    await flushFrame();
+    expect(respond).toHaveBeenCalledWith({ ok: false, error: expect.any(String) });
+    expect(document.querySelector('[data-terminal-context]')?.getAttribute('data-context-mode')).toBe('aux');
+    // Whatever holds focus, the user was typing elsewhere: no letter or digit acts on the context.
+    for (const key of 'ls -lo pnpm test:e2e echo') {
+      await act(async () => { (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })); });
+    }
+    await flush();
+    expect(promote).not.toHaveBeenCalled();
+    expect(reset).not.toHaveBeenCalled();
+    expect(document.querySelector('[data-terminal-context] [role="dialog"]')).toBeNull();
+    expect(document.querySelector('[data-terminal-context]')?.getAttribute('data-context-mode')).toBe('aux');
   });
 
   it('allows a split again after a transfer is handed back', async () => {
@@ -3026,7 +3053,7 @@ describe('Wall on the Lath engine', () => {
     expect(onEvent).not.toHaveBeenCalledWith({ type: 'zoomChange', zoomed: true });
   });
 
-  it('gives passthrough focus to a pane when it gains zoom, and unzooms when passthrough focus ends', async () => {
+  it('gives passthrough focus to a pane when it gains zoom, and keeps the zoom in command mode until `z` again', async () => {
     vi.spyOn(document, 'hasFocus').mockReturnValue(false);
     const onEvent = vi.fn();
     await act(async () => {
@@ -3050,17 +3077,26 @@ describe('Wall on the Lath engine', () => {
     expect(unzoom?.className).toContain('bg-header-inactive-fg');
     expect(unzoom?.className).toContain('text-header-inactive-bg');
 
-    // The normal passthrough-exit gesture gives focus back to command mode; zoom
-    // follows focus and begins its return to the tiled layout in the same action.
+    // The normal passthrough-exit gesture gives focus back to command mode; the
+    // selection stays on the pane, and so does its zoom.
     await act(async () => {
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Alt', code: 'AltLeft', location: 1, bubbles: true }));
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Alt', code: 'AltRight', location: 2, bubbles: true }));
     });
     await flush();
 
-    expect(onEvent).toHaveBeenCalledWith({ type: 'zoomChange', zoomed: false });
     expect(onEvent).toHaveBeenCalledWith({ type: 'modeChange', mode: 'command' });
+    expect(onEvent).not.toHaveBeenCalledWith({ type: 'zoomChange', zoomed: false });
     expect(container.querySelector('[data-session-id="surface:a"]')?.getAttribute('data-focused')).toBe('false');
+
+    // `z` on the zoomed pane in command mode unzooms it, staying in command mode.
+    onEvent.mockClear();
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', bubbles: true }));
+    });
+    await flush();
+    expect(onEvent).toHaveBeenCalledWith({ type: 'zoomChange', zoomed: false });
+    expect(onEvent).not.toHaveBeenCalledWith({ type: 'modeChange', mode: 'passthrough' });
   });
 
   it('unzooms the focused pane when another pane gains focus', async () => {
@@ -3212,7 +3248,8 @@ describe('Wall on the Lath engine', () => {
     const controller = new AbortController();
     let toolId: string | undefined;
     const typed: string[] = [];
-    vi.spyOn(terminalRegistry, 'isPaneOscDriven').mockReturnValue(true);
+    vi.spyOn(terminalStateStore, 'isPaneOscDriven').mockReturnValue(true);
+    vi.spyOn(terminalStateStore, 'hasLaunchPrompt').mockReturnValue(true);
     const engine = vi.spyOn(lathWallEngine, 'createLathWallEngine');
     const toolControl = vi.fn(async () => ({ status: 'ok' as const, scope: 'user' as const,
       projectRoot: '/config', path: '/config/dormouse.yml', name: 'viewer', run: ['view', '/repo/a.md'],
@@ -3285,7 +3322,8 @@ describe('Wall on the Lath engine', () => {
   });
 
   it('reuses a builtin viewer by canonical target without matching same-named project or user Tools', async () => {
-    vi.spyOn(terminalRegistry, 'isPaneOscDriven').mockReturnValue(true);
+    vi.spyOn(terminalStateStore, 'isPaneOscDriven').mockReturnValue(true);
+    vi.spyOn(terminalStateStore, 'hasLaunchPrompt').mockReturnValue(true);
     const target = '/repo/docs/readme.md';
     const command = `dor __view-file ${target}`;
     const toolControl = vi.fn(async (request: { op: string; global?: boolean }) => ({
@@ -3378,6 +3416,7 @@ describe('Wall on the Lath engine', () => {
     });
     Object.assign(fake, { toolControl });
     const engine = vi.spyOn(lathWallEngine, 'createLathWallEngine');
+    vi.spyOn(fake, 'writePty');
     let id: string | undefined;
     try {
       await act(async () => root.render(<Wall initialPaneIds={['surface:a']} />));
@@ -3405,7 +3444,8 @@ describe('Wall on the Lath engine', () => {
       expect(toolControl.mock.calls.filter(([request]) => request.op === 'lookup')).toHaveLength(3);
       expect(container.querySelector(`[data-session-id="${id}"]`)).not.toBeNull();
       expect(container.querySelector('[role="alert"]')).toBeNull();
-      expect(pendingShellOpts.get(id!)?.command).toBe('view /repo/file.md');
+      await waitUntil(() => typedInto(id!).length > 0);
+      expect(typedInto(id!)).toEqual(['view /repo/file.md']);
       expect((engine.mock.results[0].value as lathWallEngine.LathWallEngine).getMeta(id!)?.params).toMatchObject({
         toolOrigin: { file: '/repo/dormouse.yml' }, toolLaunch: { cwd: '/repo', args: ['file.md'] } });
       act(() => {
@@ -3416,6 +3456,32 @@ describe('Wall on the Lath engine', () => {
     } finally {
       if (id) { pendingShellOpts.delete(id); act(() => terminalRegistry.removeTerminalPaneState(id!)); }
     }
+  });
+
+  it('leaves an approved Tool whose line is never written a plain terminal', async () => {
+    const toolControl = vi.fn(async (request: { op: string }) => {
+      if (request.op === 'trust') return { status: 'trust-recorded' };
+      const common = { projectRoot: '/repo', path: '/repo/dormouse.yml', name: 'viewer', run: ['view', '/repo/file.md'] };
+      return toolControl.mock.calls.length === 1 ? { ...common, status: 'untrusted', upstreamUrl: null, warnings: [] }
+        : { ...common, status: 'ok', render: 'iframe', port: 'auto', key: null, warnings: [] };
+    });
+    Object.assign(fake, { toolControl });
+    const engine = vi.spyOn(lathWallEngine, 'createLathWallEngine');
+    const mint = vi.spyOn(fake, 'mintToolLaunch').mockResolvedValue(null);
+    await act(async () => root.render(<Wall initialPaneIds={['surface:a']} />));
+    await flush();
+    const respond = vi.fn();
+    await act(async () => window.dispatchEvent(new CustomEvent('dormouse:control-request', { detail: {
+      method: SURFACE_CONTROL_METHODS.tool, params: { name: 'viewer', cwd: '/repo', args: ['file.md'] }, respond,
+    } })));
+    const id: string = respond.mock.calls[0][0].result.surfaceId;
+    const allow = [...container.querySelectorAll('button')].find(button => button.textContent?.includes('Always allow for folder'))!;
+    await act(async () => allow.click());
+    await waitUntil(() => mint.mock.calls.length > 0);
+    await flush();
+    expect((engine.mock.results[0].value as lathWallEngine.LathWallEngine).getMeta(id)?.component).toBe('terminal');
+    pendingShellOpts.delete(id);
+    act(() => terminalRegistry.removeTerminalPaneState(id));
   });
 
   it.each(['error', 'missing', 'throws'] as const)('keeps approval choices and stops before lookup when recording trust %s', async failure => {
@@ -3455,6 +3521,7 @@ describe('Wall on the Lath engine', () => {
         : { ...common, status: 'untrusted' as const, upstreamUrl: null, warnings: [] };
     });
     Object.assign(fake, { toolControl });
+    vi.spyOn(fake, 'writePty');
     await act(async () => root.render(<Wall initialPaneIds={['surface:a']} />));
     await flush();
     const ids: string[] = [];
@@ -3472,7 +3539,8 @@ describe('Wall on the Lath engine', () => {
     await act(async () => allow.click());
     await flush();
     expect(toolControl).toHaveBeenLastCalledWith({ op: 'lookup', name: 'viewer', cwd: '/repo', args: ['a b;$(bad).md'] });
-    expect(pendingShellOpts.get(ids[0])?.command).toBe("view 'a b;$(bad).md'");
+    await waitUntil(() => typedInto(ids[0]).length > 0);
+    expect(typedInto(ids[0])).toEqual(["view 'a b;$(bad).md'"]);
     act(() => {
       terminalRegistry.seedTerminalManualCwd(ids[0], '/repo');
       reportRunning(ids[0], "view 'a b;$(bad).md'");
@@ -3493,7 +3561,8 @@ describe('Wall on the Lath engine', () => {
       ? { status: 'error', message: 'probe reached lookup' }
       : { status: 'ok', name: 'storybook', projectRoot: '/repo', path: '/repo/dormouse.yml', run: command, render: 'iframe', port: 'announced', key: ['/repo'], warnings: [] });
     Object.assign(fake, { toolControl });
-    vi.spyOn(terminalRegistry, 'isPaneOscDriven').mockReturnValue(true);
+    vi.spyOn(terminalStateStore, 'isPaneOscDriven').mockReturnValue(true);
+    vi.spyOn(terminalStateStore, 'hasLaunchPrompt').mockReturnValue(true);
     const write = vi.spyOn(fake, 'writePty');
     const reportStart = (toolId: string) => {
       terminalRegistry.seedTerminalManualCwd(toolId, '/repo');
@@ -3522,14 +3591,15 @@ describe('Wall on the Lath engine', () => {
         await act(async () => { await new Promise(resolve => setTimeout(resolve, 150)); });
         expect(toolControl).toHaveBeenCalledTimes(1);
         expect(second).not.toHaveBeenCalled();
-        expect(write).not.toHaveBeenCalled();
+        // The launch line, typed before `created` answered.
+        expect(write).toHaveBeenCalledTimes(1);
         act(() => reportStart(id!));
       }
       await act(async () => { await new Promise(resolve => setTimeout(resolve, 150)); });
       expect(second).toHaveBeenCalledWith(finishesBeforeWait ? { ok: false, error: 'probe reached lookup' }
         : expect.objectContaining({ result: expect.objectContaining({ status: 'existing', surfaceId: id }) }));
       expect(toolControl).toHaveBeenCalledTimes(2);
-      expect(write).not.toHaveBeenCalled();
+      expect(write).toHaveBeenCalledTimes(1);
       expect(leafCount()).toBe(2);
     } finally {
       await act(async () => { controller.abort(); await new Promise(resolve => setTimeout(resolve, 125)); });
@@ -3633,9 +3703,11 @@ describe('Wall on the Lath engine', () => {
 
   it.each([true, false])('keeps a tool deferred until trust succeeds (%s), lookup and shell staging finish', async grantSucceeds => {
     let toolId: string | undefined;
-    vi.spyOn(terminalRegistry, 'getTerminalPaneState').mockImplementation(id => {
+    vi.spyOn(fake, 'writePty');
+    // Running once its line is written.
+    vi.spyOn(terminalStateStore, 'getTerminalPaneState').mockImplementation(id => {
       const cwd = { path: '/repo', pathKind: 'posix', isRemote: false, source: 'osc633', updatedAt: 0 } as const;
-      return createTerminalPaneState({ cwd, currentCommand: id === toolId ? {
+      return createTerminalPaneState({ cwd, currentCommand: id === toolId && typedInto(id).length > 0 ? {
         id: 'approved-run', rawCommandLine: 'pnpm storybook', displayCommand: 'pnpm storybook',
         cwdAtStart: cwd, startedAt: 0, source: 'osc633_E',
       } : null });
@@ -3759,6 +3831,7 @@ describe('Wall on the Lath engine', () => {
       await flush();
       expect(container.querySelector(`[data-session-id="${toolId}"]`)).not.toBeNull();
       expect(pendingShellOpts.get(toolId)?.untouched).toBe(false);
+      await waitUntil(() => typedInto(toolId!).length > 0);
     } finally {
       vi.useRealTimers();
       if (toolId) pendingShellOpts.delete(toolId);
@@ -3767,9 +3840,11 @@ describe('Wall on the Lath engine', () => {
 
   it.each([false, true])('starts an approved tool before deferred minimize and never resurrects approval after a PTY creation error (%s)', async failAfterSpawn => {
     let toolId: string | undefined;
-    vi.spyOn(terminalRegistry, 'getTerminalPaneState').mockImplementation(id => {
+    vi.spyOn(fake, 'writePty');
+    // Running once its line is written.
+    vi.spyOn(terminalStateStore, 'getTerminalPaneState').mockImplementation(id => {
       const cwd = { path: '/repo', pathKind: 'posix', isRemote: false, source: 'osc633', updatedAt: 0 } as const;
-      return createTerminalPaneState({ cwd, currentCommand: id === toolId ? {
+      return createTerminalPaneState({ cwd, currentCommand: id === toolId && typedInto(id).length > 0 ? {
         id: 'approved-run', rawCommandLine: 'pnpm storybook', displayCommand: 'pnpm storybook',
         cwdAtStart: cwd, startedAt: 0, source: 'osc633_E',
       } : null });
@@ -3828,7 +3903,7 @@ describe('Wall on the Lath engine', () => {
 
       expect(fake.hasPty(toolId)).toBe(true);
       expect(getTerminalSpy).toHaveBeenCalledWith(toolId);
-      expect(consumedOpts).toMatchObject({ cwd: '/repo', command: 'pnpm storybook', untouched: false });
+      expect(consumedOpts).toMatchObject({ cwd: '/repo', untouched: false });
       expect(pendingShellOpts.has(toolId)).toBe(false);
       expect(container.textContent).not.toContain('Always allow');
       expect(container.querySelector('[role="alert"]')).toBeNull();
@@ -4232,7 +4307,8 @@ describe('Wall on the Lath engine', () => {
     try {
       await act(async () => root.render(<Wall initialPaneIds={['surface:a']} />));
       await flush();
-      act(() => fake.spawnPty('surface:a'));
+      // The shell its host reports starting, whose form the launch is keyed in.
+      act(() => fake.spawnPty('surface:a', { shell: { posix: '/bin/zsh', powershell: 'pwsh.exe', cmd: 'cmd.exe' }[kind] }));
       fake.setInputHandler('surface:a', data => typed.push(data));
       terminalRegistry.seedTerminalManualCwd('surface:a', '/repo');
       // An earlier `dor ensure --restart` here left a lapsed hold, which must
@@ -4254,7 +4330,10 @@ describe('Wall on the Lath engine', () => {
         // `dor` finishes, as a real shell reports it, and its prompt returns.
         act(() => terminalRegistry.applyTerminalSemanticEvents('surface:a', [{ type: 'commandFinish', exitCode: 0 }, { type: 'promptStart' }]));
         await waitUntil(() => typed.length > before);
-        expect(typed.at(-1)).toBe(`${command}\r`);
+        // The bare command, under the run's Tool key in this shell's form.
+        const line = typed.at(-1)!.slice(0, -1);
+        expect(withoutToolLaunch(line)).toBe(command);
+        expect(parseToolLaunchLine(line)).not.toBeNull();
         // A pane-state event before the typed command reports: the takeover
         // has ended nothing yet, lapse or not.
         act(() => terminalRegistry.applyTerminalSemanticEvents('surface:a', [{ type: 'title', title: { title: 'zsh', source: 'osc2', updatedAt: Date.now() } }]));
@@ -4433,7 +4512,7 @@ describe('Wall on the Lath engine', () => {
     }
   });
 
-  it('rejects a non-integrated shell before offering tool approval', async () => {
+  it('offers Tool approval in cmd, which runs Tools at its learned prompt', async () => {
     terminalRegistry.setDefaultShellOpts({ shell: 'C:\\Windows\\System32\\cmd.exe' });
     const toolControl = vi.fn(async () => ({
       status: 'untrusted' as const,
@@ -4464,10 +4543,9 @@ describe('Wall on the Lath engine', () => {
       });
       await flush();
 
-      expect(response?.ok).toBe(false);
-      expect(response?.error).toContain('requires OSC 633 shell integration');
-      expect(container.textContent).not.toContain('Always allow for folder');
-      expect(leafCount()).toBe(1);
+      expect(response).toMatchObject({ ok: true, result: { status: 'pending' } });
+      expect(container.textContent).toContain('Always allow for folder');
+      expect(leafCount()).toBe(2);
     } finally {
       terminalRegistry.setDefaultShellOpts(null);
     }
@@ -6145,16 +6223,16 @@ it.each(['command', 'passthrough'] as const)('answers the properties\' keys afte
   const key = new KeyboardEvent('keydown', { key: 't', code: 'KeyT', bubbles: true, cancelable: true });
   await act(async () => { document.activeElement!.dispatchEvent(key); });
   expect(key.defaultPrevented).toBe(true);
-  expect(todo).toHaveBeenCalledExactlyOnceWith('surface:mouse');
-  // Held, it answers once, and its release reaches nothing the key moved focus to.
+  // Held, it acts once, on its release, which reaches nothing the key moved focus to.
   const target = document.activeElement!;
   const repeat = new KeyboardEvent('keydown', { key: 't', code: 'KeyT', repeat: true, bubbles: true, cancelable: true });
   await act(async () => { target.dispatchEvent(repeat); });
   expect(repeat.defaultPrevented).toBe(true);
-  expect(todo).toHaveBeenCalledOnce();
+  expect(todo).not.toHaveBeenCalled();
   const released = vi.fn();
   target.addEventListener('keyup', released);
   await act(async () => { target.dispatchEvent(new KeyboardEvent('keyup', { key: 't', code: 'KeyT', bubbles: true })); });
+  expect(todo).toHaveBeenCalledExactlyOnceWith('surface:mouse');
   expect(released).not.toHaveBeenCalled();
   expect(write).not.toHaveBeenCalled();
 });
@@ -6453,7 +6531,11 @@ describe('a $TARGET Tool launched by name, through the real Tool host', () => {
     await writeFile(join(dir, 'project', 'y.md'), '# y');
     const host = createToolHost({ userConfigPath: join(dir, 'user', 'dormouse.yml') });
     Object.assign(fake, { toolControl: (request: ToolHostRequest) => host.handle(request) });
-    vi.spyOn(terminalRegistry, 'isPaneOscDriven').mockReturnValue(true);
+    vi.spyOn(terminalStateStore, 'isPaneOscDriven').mockReturnValue(true);
+    vi.spyOn(terminalStateStore, 'hasLaunchPrompt').mockReturnValue(true);
+    // Surface ids restart every test, and a launch waits for its fresh pane to
+    // be idle: drop the pane state earlier tests left on the ids it reuses.
+    for (let n = 1; n <= 4; n++) terminalRegistry.removeTerminalPaneState(`surface:${n}`);
     requests = new AbortController();
     await act(async () => root.render(<Wall initialPaneIds={['surface:a']} />));
     await flush();
@@ -6519,10 +6601,21 @@ describe('a $TARGET Tool launched by name, through the real Tool host', () => {
     const target = join(dir, 'project', 'y.md');
     const pending = await launch({ name: 'pv', args: ['y.md'], cwd: join(dir, 'project') });
     expect(pending.status).toBe('pending');
+    const mint = fake.mintToolLaunch.bind(fake);
+    let command = '';
+    let release: (() => void) | undefined;
+    vi.spyOn(fake, 'mintToolLaunch').mockImplementation((id, line) => new Promise(resolve => {
+      command = line;
+      release = () => resolve(mint(id, line));
+    }));
     const allow = [...container.querySelectorAll('button')].find(button => button.textContent?.includes('Always allow for folder'))!;
     await act(async () => allow.click());
-    await waitUntil(() => pendingShellOpts.has(pending.surfaceId));
-    const command = pendingShellOpts.get(pending.surfaceId)!.command!;
+    await waitUntil(() => release !== undefined);
+    // Saved as a plain terminal until its line is written.
+    await act(async () => window.dispatchEvent(new Event('pagehide')));
+    await flush();
+    expect((fake.getState() as { lathLayout: { leafMeta: Record<string, unknown> } }).lathLayout.leafMeta[pending.surfaceId]).toMatchObject({ component: 'terminal' });
+    await act(async () => release!());
     started(pending.surfaceId, command);
     expect(await savedParams(pending.surfaceId)).toMatchObject({ toolName: 'pv', toolTarget: target, toolArgv: ['glow', target] });
   });

@@ -93,7 +93,7 @@ function restorePane(pane: PersistedPane, resumeCommand: string | null): void {
     // A tool command is durable, approved Session state and wins over the
     // host's unrelated single-use agent recovery channel.
     ...(pane.surfaceType === 'tool'
-      ? { command: pane.command ?? null, requireIntegration: true, resumeCommand: null }
+      ? { command: pane.command ?? null, resumeCommand: null }
       : { resumeCommand }),
   });
 }
