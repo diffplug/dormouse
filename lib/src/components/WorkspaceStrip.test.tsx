@@ -1008,7 +1008,7 @@ describe('tab tweens', () => {
     expect(tweens).toEqual(new Map([[first, ['width 60px→40px']], ['workspace:2', ['width 40px→60px']]]));
   });
 
-  it('keeps the × as the rename editor\'s slack, then snaps the tab to text that outgrows it', async () => {
+  it('keeps the × as the rename editor\'s slack, then tweens the tab to text that outgrows it', async () => {
     const first = await renderWith('workspace:2');
     await act(async () => { requestWorkspaceRename(first); });
     expect(tweens.size).toBe(0);
@@ -1020,14 +1020,14 @@ describe('tab tweens', () => {
         input.dispatchEvent(new InputEvent('beforeinput', { bubbles: true, cancelable: true }));
         typeInto(input, value);
       });
+      // The editor's re-render does not reach the strip: a frame plays it.
       await act(async () => { frames.advance(0); });
     };
     await type('w1xx');
     expect(input.style.width).toBe('calc(4ch + 2px)');
-    await type('w1xxx');
-    // Typing must not animate: the tab grew, and nothing tweened it.
-    expect(input.style.width).toBe('calc(5ch + 2px)');
     expect(tweens.size).toBe(0);
+    await type('w1xxx');
+    expect(tweens).toEqual(new Map([[first, ['width 60px→70px']]]));
   });
 
   it('never measures for a change that leaves the strip as it was, and tweens nothing under reduced motion', async () => {

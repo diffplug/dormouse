@@ -90,24 +90,27 @@ function createStripTween(strip: () => HTMLElement | null) {
 /**
  * Tweens the strip's tabs and `+` into their new places and widths rather than
  * snapping: a drag's live reorder, Pin right / Unpin, a move, a create or close,
- * activation (the `×` moving), a name change, and the rename editor opening and
- * closing. Keyed by Workspace id, not element, so a tab that pinning remounts
- * into the other group still slides from where it was.
+ * activation (the `×` moving), a name change, and the rename editor opening,
+ * closing, and following its text. Keyed by Workspace id, not element, so a tab
+ * that pinning remounts into the other group still slides from where it was.
  *
  * Widths tween as layout, so the tabs after a growing one are pushed along with
- * it; a reorder's jump in position is a transform on top. Typing in the rename
- * editor snaps, so the tab keeps up with each key. A TODO pill coming or going
- * snaps too: its trigger is the Activity store, too busy to measure on.
+ * it; a reorder's jump in position is a transform on top. A TODO pill coming or
+ * going snaps: its trigger is the Activity store, too busy to measure on.
  */
 export function useWorkspaceTabTween(stripRef: RefObject<HTMLElement | null>): void {
   const [tween] = useState(() => createStripTween(() => stripRef.current));
 
-  // Each capture runs in a store listener, before React commits what it
-  // announces (even inside `flushSync`). The strip's commit plays it; a frame
-  // plays what no strip commit did, before it paints.
+  // Each capture runs before its change lands: a store listener before React
+  // commits what it announces (even inside `flushSync`), `beforeinput` before
+  // the editor's text changes. The strip's commit plays it; the editor's own
+  // re-render does not reach the strip, so a frame plays what no commit did,
+  // before it paints.
   useEffect(() => {
     let seen = getWorkspacesSnapshot();
     let renaming = getWorkspaceUiSnapshot().renamingId;
+    const strip = stripRef.current;
+    strip?.addEventListener('beforeinput', tween.capture, true);
     const unsubscribes = [
       subscribeToWorkspaces(() => {
         const next = getWorkspacesSnapshot();
@@ -121,6 +124,7 @@ export function useWorkspaceTabTween(stripRef: RefObject<HTMLElement | null>): v
       }),
     ];
     return () => {
+      strip?.removeEventListener('beforeinput', tween.capture, true);
       for (const unsubscribe of unsubscribes) unsubscribe();
       tween.dispose();
     };
