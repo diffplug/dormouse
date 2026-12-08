@@ -236,8 +236,8 @@ export interface PaneWebviewPage {
 
 /** What a tab chord or command-mode key asks of a browser pane's tabs
  *  (`docs/specs/dor-browser.md` -> "Tabs"): a number is the nth tab, counted
- *  from 1. */
-export type TabCommand = 'open' | 'close' | 'next' | 'prev' | 'last' | number;
+ *  from 1; `back`, `forward`, and `reload` drive the active tab's page. */
+export type TabCommand = 'open' | 'close' | 'next' | 'prev' | 'last' | 'back' | 'forward' | 'reload' | number;
 
 /** What a host reports about one Surface's pane webview. `leader`, `tab-key`,
  *  `pointerdown`, and `focus` come from the host's own observation of native

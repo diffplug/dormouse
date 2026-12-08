@@ -13,7 +13,7 @@ import { BrowserPanel } from './BrowserPanel';
 import { browserDisplayModeFromParams } from './browser-surface';
 import { getAgentBrowserScreenController } from './agent-browser-screen';
 import { closeBrowserSurface } from './agent-browser-surface-controller';
-import { runTabCommand } from './browser-tabs';
+import { CLOSE_TAB_CHORD, RELOAD_CHORD, runTabCommand, tabPositionChord } from './browser-tabs';
 import { LayoutFramesContext, PaneWriteContext, PassthroughPaneIdContext, WallActionsContext, WorkspaceActiveContext, type PaneWriteActions, type WallActions } from './wall-context';
 import { installPaneWebview, stubWallActions } from './wall-test-utils';
 import { forgetAllWebviewTabs } from './webview-tabs';
@@ -742,6 +742,9 @@ describe('WebviewPanel', () => {
       await act(async () => pane.emit({ id: `${ID}#1`, kind: 'tab-key', command: 'close' }));
       expect(pane.of('close')).toEqual([['close', `${ID}#1`]]);
       expect(strip()).toEqual(['b.test*', 'c.test']);
+      // A page chord drives the active tab's view, whichever view heard it.
+      act(() => pane.emit({ id: `${ID}#3`, kind: 'tab-key', command: 'back' }));
+      expect(pane.of('history')).toEqual([['history', `${ID}#2`, 'back']]);
       await act(async () => pane.emit({ id: `${ID}#2`, kind: 'tab-key', command: 'open' }));
       expect(strip()).toEqual(['b.test', 'c.test', 'New tab*']);
     });
@@ -765,8 +768,9 @@ describe('WebviewPanel', () => {
         await show({ params: tabbed, actions });
         expect((await menuOn(chip('a.test'))).defaultPrevented).toBe(true);
         expect([...document.querySelectorAll('[data-tab-menu-item]')].map((item) => item.textContent))
-          .toEqual(['Reload[1]', 'Duplicate[2]', 'Close[3]', 'Close other tabs[4]', 'Close tabs to the right[5]']);
+          .toEqual([`Reload${RELOAD_CHORD}[1]`, 'Duplicate[2]', `Close${CLOSE_TAB_CHORD}[3]`, 'Close other tabs[4]', 'Close tabs to the right[5]']);
         expect(strip()).toEqual(['a.test', 'b.test*', 'c.test']);
+        expect(chip('c.test').title).toBe(`https://c.test/\n${tabPositionChord(2, 3)}`);
         await act(async () => { row('reload').dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 })); });
         expect(actions.onClickPanel).not.toHaveBeenCalled();
         expect(paneWebviewsOccluded()).toBe(true);

@@ -83,6 +83,8 @@ Every key not claimed above forwards to the embedded page while a screencast pan
 | `⌘W` (macOS) / `Ctrl+W`, `Ctrl+F4` (others) | Close tab | |
 | `⌃Tab` / `⌃⇧Tab`; `⌘⇧]` / `⌘⇧[` (macOS); `Ctrl+PgDn` / `Ctrl+PgUp` (others) | Next / previous tab | Where VS Code claims a chord first, only the command-mode keys work. |
 | `⌘1`–`⌘8` / `⌘9` (macOS); `Ctrl+1`–`Ctrl+8` / `Ctrl+9` (others) | Nth tab / last tab | |
+| `⌘[` / `⌘]` (macOS); `Alt+←` / `Alt+→` (others) | Back / Forward | |
+| `⌘R` (macOS); `Ctrl+R`, `F5` (others) | Reload | |
 | `⌘⇧T` (macOS) | Reopen | [reopen.md](reopen.md#reopen-verb) |
 
 ## Terminal context properties
@@ -113,7 +115,6 @@ Live as the terminal context's are.
 |-----|--------|
 | `s` / `c` / `u` | Copy the Surface id / the title / the URL |
 | `w` | Move to workspace |
-| `[` / `]` / `r` | Back / Forward / Reload |
 | `o` | Focus the origin terminal |
 | `i` | List where the page can show |
 | `d` / `p` / `z` / `v` | Desktop / phone / Resize with pane / the other sizes |

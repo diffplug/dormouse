@@ -3,6 +3,7 @@ import type { AgentBrowserTab } from '../../lib/agent-browser-tab';
 import { getAgentBrowserScreenController } from './agent-browser-screen';
 import type { TabCommand } from '../../lib/platform/types';
 import { _reopenRecordsForTesting, _resetReopenStackForTesting } from '../../lib/reopen-stack';
+import { subscribeDevServerRescan } from './agent-browser-ports';
 import { closeTab, dispatchTabChord, runTabCommand, tabChord } from './browser-tabs';
 import { registerStubScreen } from './wall-test-utils';
 import cases from './tab-chord-cases.json';
@@ -73,6 +74,22 @@ describe('runTabCommand', () => {
     expect(runTabCommand('pane-none', 'next')).toBe(false);
   });
 
+  it('drives the active page back, forward, and reload, which re-validates its port, tabs or none', () => {
+    const rescan = vi.fn();
+    const unsubscribe = subscribeDevServerRescan(rescan);
+    tabsOf(2, 0);
+    const page = getAgentBrowserScreenController('pane-tabs')!.chromeActions;
+    for (const command of ['back', 'forward', 'reload'] as const) expect(runTabCommand('pane-tabs', command)).toBe(true);
+    expect([page.back, page.forward, page.reload].map(fn => vi.mocked(fn).mock.calls.length)).toEqual([1, 1, 1]);
+    expect(rescan).toHaveBeenCalledOnce();
+    // An iframe's header buttons, which take this path too.
+    dispose();
+    dispose = registerStubScreen('pane-tabs').dispose;
+    expect(runTabCommand('pane-tabs', 'back')).toBe(true);
+    expect(getAgentBrowserScreenController('pane-tabs')!.chromeActions.back).toHaveBeenCalledOnce();
+    unsubscribe();
+  });
+
   it('records a tab the user closes for Reopen, by chord or from the strip', () => {
     const { run, close } = tabsOf(3, 1);
     run('close');
@@ -105,5 +122,8 @@ describe('runTabCommand', () => {
     const tool = tabsOf(3, 0, { open: false });
     expect(dispatchTabChord('pane-tabs', press({ metaKey: true, ...digit(9) }), true)).toBe(false);
     expect(tool.select).not.toHaveBeenCalled();
+    // A Tool's page keeps the page chords too, as its header offers no history.
+    expect(dispatchTabChord('pane-tabs', press({ metaKey: true, ...letter('r') }), true)).toBe(false);
+    expect(getAgentBrowserScreenController('pane-tabs')!.chromeActions.reload).not.toHaveBeenCalled();
   });
 });

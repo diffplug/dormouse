@@ -17,8 +17,8 @@ export function contextKeyModifiersOk(event: { key: string; metaKey: boolean; ct
   if (event.metaKey) return false;
   return event.altKey ? PRINTED_SYMBOL_KEYS.has(event.key) : !event.ctrlKey;
 }
-/** A browser context's own keys; it shares `CONTEXT_KEYS` for the id, move, history, open-in, TODO, placement, and close. */
-export const BROWSER_CONTEXT_KEYS = { reload: 'r', copyTitle: 'c', copyUrl: 'u', origin: 'o', desktop: 'd', phone: 'p', resize: 'z', size: 'v', agent: 'a' } as const;
+/** A browser context's own keys; it shares `CONTEXT_KEYS` for the id, move, open-in, TODO, placement, and close. */
+export const BROWSER_CONTEXT_KEYS = { copyTitle: 'c', copyUrl: 'u', origin: 'o', desktop: 'd', phone: 'p', resize: 'z', size: 'v', agent: 'a' } as const;
 
 const GLYPH: Record<string, string> = { ArrowLeft: '←', ArrowRight: '→', ArrowUp: '↑', ArrowDown: '↓', Escape: 'Esc' };
 

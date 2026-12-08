@@ -6,6 +6,7 @@ import { isBrowsableUrl } from '../../lib/platform/browser-automation';
 import type { TabCommand } from '../../lib/platform/types';
 import { pushReopenRecord } from '../../lib/reopen-stack';
 import type { KeyLike } from './agent-browser-input';
+import { triggerDevServerRescan } from './agent-browser-ports';
 import { getAgentBrowserScreenController } from './agent-browser-screen';
 import { hasPrimaryModifier, letterOf } from './keyboard/chords';
 
@@ -30,12 +31,19 @@ export interface BrowserTabs {
 /**
  * Run `command` on the Surface's tabs: next and previous wrap, an nth past
  * the last tab does nothing, the last tab never closes, and a new tab hands
- * the keyboard to its header's URL editor. False when the Surface has no tabs
- * to run it on.
+ * the keyboard to its header's URL editor. Back, forward, and reload drive the
+ * active page, and a reload re-validates its dev-server port. False when the
+ * Surface has no tabs to run it on.
  */
 export function runTabCommand(surfaceId: string, command: TabCommand): boolean {
   const screen = getAgentBrowserScreenController(surfaceId);
-  const tabs = screen?.tabs;
+  if (!screen) return false;
+  if (command === 'back' || command === 'forward' || command === 'reload') {
+    screen.chromeActions[command]();
+    if (command === 'reload') triggerDevServerRescan();
+    return true;
+  }
+  const tabs = screen.tabs;
   if (!tabs) return false;
   if (command === 'open') {
     if (!tabs.open) return false;
@@ -89,6 +97,20 @@ export function consumeTabChord(surfaceId: string, e: KeyLike & { preventDefault
   e.stopPropagation();
 }
 
+/** The page chords as a tooltip names them, each key bracketed for `renderShortcuts`. */
+/** The tab chords as plain text, for a menu row or a native tooltip. */
+const PRIMARY = IS_MAC ? '⌘' : 'Ctrl+';
+export const RELOAD_CHORD = `${PRIMARY}R`;
+export const CLOSE_TAB_CHORD = `${PRIMARY}W`;
+/** The chord that selects the tab at `index` of `count`, if one does. */
+export function tabPositionChord(index: number, count: number): string | null {
+  return index < 8 ? `${PRIMARY}${index + 1}` : index === count - 1 ? `${PRIMARY}9` : null;
+}
+
+export const NAV_CHORD_HINTS = IS_MAC
+  ? { back: '[⌘[]', forward: '[⌘]]', reload: '[⌘R]' }
+  : { back: '[Alt+←]', forward: '[Alt+→]', reload: '[Ctrl+R] or [F5]' };
+
 /** The digit a key's position names, on any layout. */
 function digitOf(code: string): number | null {
   const match = /^(?:Digit|Numpad)([1-9])$/.exec(code);
@@ -97,22 +119,27 @@ function digitOf(code: string): number | null {
 
 /**
  * The tab command Chrome binds to `e` on this platform, or null. macOS takes
- * ⌘ (and ⌃Tab); Windows and Linux take Ctrl. Shift+T is none: macOS ⌘⇧T is
- * Reopen's.
+ * ⌘ (and ⌃Tab); Windows and Linux take Ctrl, Alt+←/→, and F5. Shift+T is
+ * none: macOS ⌘⇧T is Reopen's. ⌘←/→ are none: they swap Surfaces.
  */
 export function tabChord(e: KeyLike, mac: boolean): TabCommand | null {
-  if (e.altKey) return null;
+  const bare = !e.ctrlKey && !e.metaKey && !e.shiftKey;
+  if (e.altKey) {
+    if (mac || !bare) return null;
+    return e.key === 'ArrowLeft' ? 'back' : e.key === 'ArrowRight' ? 'forward' : null;
+  }
+  if (!mac && bare && e.key === 'F5') return 'reload';
   // ⌃Tab / ⌃⇧Tab on every platform.
   if (e.ctrlKey && !e.metaKey && e.key === 'Tab') return e.shiftKey ? 'prev' : 'next';
   if (!hasPrimaryModifier(e, mac)) return null;
-  if (e.shiftKey) {
-    if (!mac) return null;
-    return e.code === 'BracketRight' ? 'next' : e.code === 'BracketLeft' ? 'prev' : null;
-  }
+  if (mac && e.code === 'BracketLeft') return e.shiftKey ? 'prev' : 'back';
+  if (mac && e.code === 'BracketRight') return e.shiftKey ? 'next' : 'forward';
+  if (e.shiftKey) return null;
   const digit = digitOf(e.code);
   if (digit !== null) return digit === 9 ? 'last' : digit;
   const letter = letterOf(e);
   if (letter === 't') return 'open';
+  if (letter === 'r') return 'reload';
   if (letter === 'w' || (!mac && e.key === 'F4')) return 'close';
   if (!mac && e.key === 'PageDown') return 'next';
   if (!mac && e.key === 'PageUp') return 'prev';

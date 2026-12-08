@@ -12,7 +12,7 @@ import { answerModalChoice, HEADER_PALETTE_TRANSITION_CLASS, blockRepeatActivati
 import { useAnchoredMenu, useCloseOnOutsideAndEscape } from '../use-anchored-menu';
 import { createWorkspaceStripDrag } from '../workspace-strip-drag';
 import { getAgentBrowserScreenController, type RenderMode } from './agent-browser-screen';
-import { closeTab, runTabCommand } from './browser-tabs';
+import { CLOSE_TAB_CHORD, closeTab, RELOAD_CHORD, runTabCommand, tabPositionChord } from './browser-tabs';
 import { tabDisplayTitle } from './browser-url';
 import { useActiveHeader, useDialogKeyboardOwner, WorkspaceActiveContext } from './wall-context';
 
@@ -54,13 +54,13 @@ export function TabStrip({ surfaceId, tabs }: { surfaceId: string; tabs: readonl
         if (e.target === e.currentTarget) runTabCommand(surfaceId, 'open');
       }}
     >
-      {tabs.map((tab) => (
+      {tabs.map((tab, i) => (
         <div
           key={tab.tabId}
           data-tab-id={tab.tabId}
           role="tab"
           aria-selected={tab.active}
-          title={tab.url}
+          title={[tab.url, tabsOf()?.open && tabPositionChord(i, tabs.length)].filter(Boolean).join('\n')}
           className={clsx(
             'group flex min-w-0 max-w-48 cursor-pointer items-center gap-1 rounded px-2 py-0.5 text-xs',
             // The selected tab wears its pane header's palette, changing with it.
@@ -123,11 +123,13 @@ export function TabStrip({ surfaceId, tabs }: { surfaceId: string; tabs: readonl
 }
 
 /** Fixed for the anchor's start/end flip. */
-const TAB_MENU_WIDTH_PX = 208;
+const TAB_MENU_WIDTH_PX = 272;
 
 interface TabMenuItem {
   key: string;
   label: string;
+  /** Its chord, shown muted at the row's end. */
+  hint?: string;
   /** Why the row does nothing, which also makes it inert. */
   disabledReason?: string;
   separatorBefore?: boolean;
@@ -162,11 +164,13 @@ function TabMenu({ surfaceId, tab, all, anchor, onClose }: {
   const screen = getAgentBrowserScreenController(surfaceId);
   const tabs = screen?.tabs;
   const index = all.indexOf(tab);
+  // The tab chords are the pane's only where it can open a tab.
+  const chord = (text: string) => (tabs?.open ? text : undefined);
   const closeEach = (closing: readonly AgentBrowserTab[]) => {
     for (const other of [...closing].reverse()) closeTab(surfaceId, other.tabId);
   };
   const items: TabMenuItem[] = [
-    { key: 'reload', label: 'Reload', run: () => (tab.active ? screen?.chromeActions.reload() : tabs?.reload(tab.tabId)) },
+    { key: 'reload', label: 'Reload', hint: chord(RELOAD_CHORD), run: () => (tab.active ? screen?.chromeActions.reload() : tabs?.reload(tab.tabId)) },
     {
       key: 'duplicate',
       label: 'Duplicate',
@@ -180,7 +184,7 @@ function TabMenu({ surfaceId, tab, all, anchor, onClose }: {
         if (added) tabs.move?.(added.tabId, index + 1);
       },
     },
-    { key: 'close', label: 'Close', separatorBefore: true, run: () => closeTab(surfaceId, tab.tabId) },
+    { key: 'close', label: 'Close', hint: chord(CLOSE_TAB_CHORD), separatorBefore: true, run: () => closeTab(surfaceId, tab.tabId) },
     { key: 'close-others', label: 'Close other tabs', run: () => closeEach(all.filter((other) => other !== tab)) },
     {
       key: 'close-right',
@@ -231,6 +235,7 @@ function TabMenu({ surfaceId, tab, all, anchor, onClose }: {
             onClick={() => activate(item)}
           >
             <span className="min-w-0 flex-1 truncate">{item.label}</span>
+            {item.hint && <span className="shrink-0 pl-4 text-muted">{item.hint}</span>}
             <MenuRowKey k={menuRowKey(i)} />
           </button>
         </div>

@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { ArrowClockwiseIcon, ArrowLeftIcon, ArrowRightIcon, ArrowsOutSimpleIcon, BrowserIcon, LinkIcon, PlugIcon, SmileyXEyesIcon, TerminalIcon, TextTIcon } from '@phosphor-icons/react';
+import { ArrowsOutSimpleIcon, BrowserIcon, LinkIcon, PlugIcon, SmileyXEyesIcon, TerminalIcon, TextTIcon } from '@phosphor-icons/react';
 import type { FixedBrowserViewport } from 'dor-lib-common/browser-viewports';
 import { BROWSER_CONTEXT_KEYS, CONTEXT_KEYS, Mnemonic } from './context-keys';
 import { AgentRobotIcon } from './BrowserDisplayIcon';
@@ -42,9 +42,6 @@ export interface BrowserContextViewProps {
   agentCommand?: string;
   onClose(): void;
   onTodo(): void;
-  onBack(): void;
-  onForward(): void;
-  onReload(): void;
   onCopy(text: string): Promise<void>;
   onDisplay(mode: PortMode): void | Promise<void>;
 }
@@ -67,9 +64,6 @@ export function BrowserContextView(p: BrowserContextViewProps) {
           {p.workspaceMove}
         </div>
         <div data-context-header-actions className="ml-auto flex shrink-0 items-center gap-0.5 self-start">
-          <ContextAction label="Back" shortcut={CONTEXT_KEYS.back} onClick={p.onBack}><ArrowLeftIcon size={15} /></ContextAction>
-          <ContextAction label="Forward" shortcut={CONTEXT_KEYS.forward} onClick={p.onForward}><ArrowRightIcon size={15} /></ContextAction>
-          <ContextAction label="Reload" shortcut={K.reload} onClick={p.onReload}><ArrowClockwiseIcon size={15} /></ContextAction>
           {frameActions}
         </div>
       </div>

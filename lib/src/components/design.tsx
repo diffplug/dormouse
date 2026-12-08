@@ -1087,10 +1087,11 @@ export function Shortcut({
   return <span className={clsx(onFill ? 'opacity-75' : 'text-muted', className)}>[{children}]</span>;
 }
 
-/** Render a string with any `[...]` segments replaced by <Shortcut>. */
+/** Render a string with any `[...]` segments replaced by <Shortcut>; a
+ *  segment may end in `]`, as `[⌘]]` does. */
 export function renderShortcuts(text: string): ReactNode[] {
   const parts: ReactNode[] = [];
-  const regex = /\[([^\]]+)\]/g;
+  const regex = /\[([^\]]+\]?)\]/g;
   let lastIndex = 0;
   let idx = 0;
   let match: RegExpExecArray | null;
