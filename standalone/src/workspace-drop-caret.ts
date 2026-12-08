@@ -33,9 +33,9 @@ function set(next: number | null): void {
 
 /** Where the tab would be inserted, as a viewport x. */
 function caretFor(point: { x: number; y: number }): number | null {
-  const { rect, edge } = workspaceDropTarget(point.x);
+  const { index, rect } = workspaceDropTarget(point.x);
   if (!rect) return null;
-  return edge === "left" ? rect.left : rect.right;
+  return index === undefined ? rect.right : rect.left;
 }
 
 export function initDropCaret(): void {

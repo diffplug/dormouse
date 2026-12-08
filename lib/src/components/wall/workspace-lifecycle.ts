@@ -69,7 +69,7 @@ export function workspaceCloseRefusal(id: WorkspaceId): string | null {
 
 /** Why a Workspace's name cannot change now, or null: one in flight to
  *  another Window carries the name it had when the move began. */
-export function workspaceMetadataRefusal(id: WorkspaceId): string | null {
+export function workspaceRenameRefusal(id: WorkspaceId): string | null {
   return isWorkspaceTransferPending(id) ? TRANSFERRING_REFUSAL : null;
 }
 
@@ -306,7 +306,7 @@ function workspaceReopenRecord(id: WorkspaceId, session: PersistedSession): Work
  * refusal's message, else null.
  */
 export function nameWorkspace(id: WorkspaceId, name: string | null): string | null {
-  const refused = workspaceMetadataRefusal(id);
+  const refused = workspaceRenameRefusal(id);
   if (refused) return refused;
   if (name === null) resumeAutoWorkspaceName(id);
   else renameWorkspace(id, name);
@@ -326,5 +326,5 @@ export function requestWorkspaceMenu(id: WorkspaceId, keyboard: boolean): void {
 /** Open the strip's inline rename editor on a Workspace, unless its name
  *  cannot change now. */
 export function requestWorkspaceRename(id: WorkspaceId): void {
-  if (!workspaceMetadataRefusal(id)) setRenamingWorkspace(id);
+  if (!workspaceRenameRefusal(id)) setRenamingWorkspace(id);
 }

@@ -25,12 +25,6 @@ interface MenuItem {
   run: () => void;
 }
 
-/** The tab's activation button, which a keyboard-opened menu hands focus back
- *  to. */
-function tabButton(id: WorkspaceId): HTMLElement | null {
-  return workspaceTabElement(id)?.querySelector<HTMLElement>('button') ?? null;
-}
-
 /**
  * A Workspace tab's context menu (`docs/specs/layout.md` → "Workspace tabs").
  * Every row runs an existing Workspace verb, so a gesture here and the matching
@@ -57,7 +51,8 @@ export function WorkspaceTabMenu({
   // What a mouse-opened menu hands focus back to: whatever held it before.
   const [opener] = useState(() => (document.activeElement instanceof HTMLElement ? document.activeElement : null));
   const anchorRef = useRef<HTMLElement | null>(workspaceTabElement(id));
-  const restoreFocus = () => (menu.keyboard ? tabButton(id) : opener)?.focus({ preventScroll: true });
+  // A keyboard-opened menu hands focus back to the tab's activation button.
+  const restoreFocus = () => (menu.keyboard ? anchorRef.current?.querySelector<HTMLElement>('button') : opener)?.focus({ preventScroll: true });
   // Under the tab, left edges aligned, or right edges where the menu would run
   // off the window's right.
   const { setTriggerEl, setMenuEl, menuStyle, onMenuKeyDown } = useAnchoredMenu(true, MENU_WIDTH_PX, {

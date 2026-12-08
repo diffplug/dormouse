@@ -43,7 +43,7 @@ import {
   subscribeToWorkspaces,
 } from '../lib/workspace-store';
 import type { WorkspaceId } from '../lib/session-types';
-import { revealWorkspaceTab, workspaceStripArea } from './workspace-tab-elements';
+import { revealWorkspaceTab } from './workspace-tab-elements';
 import { useWorkspaceTabTween } from './workspace-tab-tween';
 
 /**
@@ -61,7 +61,6 @@ export function WorkspaceStrip({
   onDropOnOtherWindow,
   onDragCancelled,
   onMoveToNewWindow,
-  spacerAttributes,
   afterNew,
 }: {
   className?: string;
@@ -74,9 +73,6 @@ export function WorkspaceStrip({
   /** The tab menu's Move to new window: the host's tear-out. A host with one
    *  window supplies none, and the menu offers no such row. */
   onMoveToNewWindow?: (id: WorkspaceId) => void;
-  /** Attributes for the empty space after `+` and any host control, which
-   *  the host may claim (the standalone title bar's window-drag region). */
-  spacerAttributes?: Record<`data-${string}`, string | boolean>;
   /** A host's own control, just after `+` (the website playground's reset). */
   afterNew?: ReactNode;
 }) {
@@ -155,7 +151,7 @@ export function WorkspaceStrip({
     dragRef.current = createWorkspaceStripDrag({
       order: () => getWorkspacesSnapshot().workspaces.map((workspace) => workspace.id),
       tabElement: (id) => tabElementsRef.current.get(id) ?? null,
-      stripRect: () => workspaceStripArea()?.getBoundingClientRect() ?? null,
+      stripRect: () => stripRef.current?.getBoundingClientRect() ?? null,
       move: (id, toIndex) => { moveWorkspace(id, toIndex); },
       setDragging: setDraggingId,
       onDragOutsideWindow: (point) => windowHooksRef.current.onDragOutsideWindow?.(point),
@@ -211,15 +207,14 @@ export function WorkspaceStrip({
 
   const menuWorkspace = menu ? workspaces.find((workspace) => workspace.id === menu.id) : undefined;
 
-  // Tabs and `+` scroll and shrink; an empty spacer with a floor takes the rest
-  // of the strip's width.
+  // Tabs and `+` scroll and shrink rather than growing past the host's room.
   return (
     <div
       ref={stripRef}
       data-workspace-strip
-      className={clsx('flex min-w-0 flex-1 items-end gap-1.5', className)}
+      className={clsx('flex min-w-0 items-end gap-1.5', className)}
     >
-      <div data-workspace-strip-area className="flex min-w-0 items-end gap-1.5 overflow-x-auto">
+      <div className="flex min-w-0 items-end gap-1.5 overflow-x-auto">
         {workspaces.map((workspace) => {
           const isActive = workspace.id === activeId;
           return (
@@ -258,7 +253,6 @@ export function WorkspaceStrip({
         </button>
         {afterNew}
       </div>
-      <div {...spacerAttributes} data-workspace-strip-spacer className="min-w-8 flex-1 self-stretch" />
       {menu && menuWorkspace && (
         <WorkspaceTabMenu
           key={menu.id}

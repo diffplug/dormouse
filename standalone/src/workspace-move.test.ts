@@ -1033,7 +1033,7 @@ describe("workspaceDropTarget", () => {
     // ...and, when appending, the last tab, whose right edge it goes after.
     expect(workspaceDropTarget(900).rect?.right).toBe(300);
     strip(0);
-    expect(workspaceDropTarget(10)).toEqual({ index: undefined, rect: null, edge: "left" });
+    expect(workspaceDropTarget(10)).toEqual({ index: undefined, rect: null });
   });
 
   it("finds one Workspace's own tab, and answers null for one not rendered", () => {

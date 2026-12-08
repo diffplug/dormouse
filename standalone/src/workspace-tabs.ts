@@ -1,5 +1,5 @@
 import type { WorkspaceId } from "dormouse-lib/lib/session-types";
-import { workspaceStripElement, workspaceTabElement, workspaceTabElements } from "dormouse-lib/components/workspace-tab-elements";
+import { workspaceTabElement, workspaceTabElements } from "dormouse-lib/components/workspace-tab-elements";
 
 /**
  * One scan of this window's Workspace strip, shared by everything that has to
@@ -15,11 +15,9 @@ export interface WorkspaceDropTarget {
   /** The index a drop takes. Undefined appends, which is also what a drop past
    *  the last tab means. */
   index: number | undefined;
-  /** The box the caret draws against: the tab the drop goes before, else the
-   *  last tab, else — no tabs at all — the strip's start. Null with no strip. */
+  /** The box the caret draws against — the tab at `index`, or the last one when
+   *  appending. Null when the strip has no tabs at all. */
   rect: DOMRect | null;
-  /** Which edge of `rect` the caret takes. */
-  edge: "left" | "right";
 }
 
 /** Where a drop at viewport `x` lands in this window's strip. */
@@ -29,10 +27,9 @@ export function workspaceDropTarget(x: number): WorkspaceDropTarget {
     const rect = tab.getBoundingClientRect();
     return x < rect.left + rect.width / 2;
   });
-  if (index !== -1) return { index, rect: elements[index].getBoundingClientRect(), edge: "left" };
+  if (index !== -1) return { index, rect: elements[index].getBoundingClientRect() };
   const last = elements[elements.length - 1];
-  if (last) return { index: undefined, rect: last.getBoundingClientRect(), edge: "right" };
-  return { index: undefined, rect: workspaceStripElement()?.getBoundingClientRect() ?? null, edge: "left" };
+  return { index: undefined, rect: last ? last.getBoundingClientRect() : null };
 }
 
 /** One Workspace's tab box, or null when it is not rendered. */

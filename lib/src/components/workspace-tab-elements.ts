@@ -1,14 +1,6 @@
-/** The strip itself: the whole span the host gives it, its empty space
- *  included. */
+/** The strip itself, whose bounds a pane drag over the tabs claims. */
 export function workspaceStripElement(): HTMLElement | null {
   return document.querySelector('[data-workspace-strip]');
-}
-
-/** The strip's tab area — the scrolling tabs with `+` — whose bounds a pane
- *  drag over the tabs claims. The empty title-bar space after it belongs to
- *  the host. */
-export function workspaceStripArea(): HTMLElement | null {
-  return document.querySelector('[data-workspace-strip-area]');
 }
 
 /** Every Workspace tab in strip order. The strip renders outside every Wall, so

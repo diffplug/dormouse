@@ -21,8 +21,7 @@ export interface StripDragHost {
   order(): WorkspaceId[];
   /** The tab element for a Workspace, or null when it is not rendered. */
   tabElement(id: WorkspaceId): HTMLElement | null;
-  /** The strip's tab area, for deciding the pointer has left it. The empty
-   *  space after it is not the strip. */
+  /** The strip's own box, for deciding the pointer has left it. */
   stripRect(): DOMRect | null;
   /** Commit a reorder (the store's `moveWorkspace`). */
   move(id: WorkspaceId, toIndex: number): void;
@@ -149,8 +148,8 @@ export function createWorkspaceStripDrag(host: StripDragHost): WorkspaceStripDra
     }
   }
 
-  /** Whether the pointer is over the strip's tab area. Null when there is no
-   *  box to compare against, which is neither in nor out. */
+  /** Whether the pointer is over the strip. Null when there is no strip box
+   *  to compare against, which is neither in nor out. */
   function insideStrip(event: PointerEvent): boolean | null {
     const area = host.stripRect();
     if (!area) return null;

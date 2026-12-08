@@ -879,17 +879,9 @@ it('keeps a move refusal visible and releases the keyboard when dismissed', asyn
   expect(chromeKeyboardHeld()).toBe(false);
 });
 
-describe('host slots', () => {
-  it('hands the host the spacer after +, and nothing else', async () => {
-    await render(<WorkspaceStrip spacerAttributes={{ 'data-tauri-drag-region': true }} />);
-    const claimed = [...container.querySelectorAll<HTMLElement>('[data-tauri-drag-region]')];
-    expect(claimed).toEqual([container.querySelector('[data-workspace-strip-spacer]')]);
-  });
-
-  it('puts a host control right after +', async () => {
-    await render(<WorkspaceStrip afterNew={<button type="button" data-host-control>Reset</button>} />);
-    expect(container.querySelector('[data-workspace-new] + [data-host-control]')).not.toBeNull();
-  });
+it('puts a host control right after +', async () => {
+  await render(<WorkspaceStrip afterNew={<button type="button" data-host-control>Reset</button>} />);
+  expect(container.querySelector('[data-workspace-new] + [data-host-control]')).not.toBeNull();
 });
 
 describe('tab tweens', () => {

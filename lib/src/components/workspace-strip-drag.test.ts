@@ -76,7 +76,7 @@ describe('crossing the strip edge', () => {
     expect(backInside).toHaveBeenCalledTimes(2);
   });
 
-  it('counts the title-bar space after the tab area as outside', () => {
+  it('counts the title-bar space after the strip as outside', () => {
     window.dispatchEvent(pointer('pointermove', 550, 10));
     expect(outside).toHaveBeenCalledTimes(1);
   });
