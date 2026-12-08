@@ -892,12 +892,14 @@ describe('the sidecar host', () => {
     host.onPtyEvent('tool', { id, body: body(serveSequence({ port: 8000, save: '/save' }, key)) });
     host.onPtyEvent('tool', { id, body: body(stateSequence({ dirty: true }, key)) });
     expect(host.getSaveEndpoint(id)).toEqual({ port: 8000, path: '/save' });
-    const replay: { id: string; data: string; toolReports?: unknown } = { id, data: '' };
+    const replay: { id: string; data: string; toolReports?: unknown; toolLaunch?: unknown } = { id, data: '' };
     host.onPtyEvent('replay', replay);
     expect(replay.toolReports).toEqual([
       { kind: 'toolAnnounce', announce: { port: 8000, save: '/save', name: null, key: null, dehydrate: false } },
       { kind: 'toolState', state: { dirty: true } },
     ]);
+    // The live run's launch, so the replayed launch line reads as its command.
+    expect(replay.toolLaunch).toEqual({ launch: expect.stringMatching(/^[0-9a-f]{32}$/), command: 'tool' });
     host.handleCommand('pty:spawn', { id });
     expect(host.getSaveEndpoint(id)).toBeNull();
     expect(host.redeemToolLaunch(id, { launch: 'x' })).toMatchObject({ ok: false });

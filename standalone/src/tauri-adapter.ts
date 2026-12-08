@@ -63,7 +63,7 @@ import type { ToolEvent } from "dormouse-lib/lib/tool-events";
 import { tearOutWorkspace, transferWorkspaceTo } from "./workspace-move";
 import { getTerminalTheme, onTerminalThemeChange } from "dormouse-lib/lib/terminal-theme";
 import { getLeaderGesture, subscribeToCommandModeGesture } from "dormouse-lib/lib/command-mode-gesture";
-import { parseReplay } from "dormouse-lib/lib/platform/replay-parse";
+import { parseReplay, type ReplayExtras } from "dormouse-lib/lib/platform/replay-parse";
 import { PtyDataDispatch } from "dormouse-lib/lib/pty-flow";
 import type { TerminalSemanticEvent } from "dormouse-lib/lib/terminal-state";
 import { applyLiveTerminalSemanticEvents } from "dormouse-lib/lib/terminal-state-store";
@@ -204,12 +204,12 @@ export class TauriAdapter implements PlatformAdapter {
         }
       }),
 
-      listenToWindow<{ id: string; data: string; requestId?: string; shellNonce?: string; toolReports?: ToolEvent[] }>("pty:replay", (event) => {
+      listenToWindow<{ id: string; data: string; requestId?: string } & ReplayExtras>("pty:replay", (event) => {
         // A replay is the whole of what a transferred pane's new window has:
         // Rust drops the gap's semantic and Tool events rather than holding
         // them (docs/specs/standalone.md → "Routing").
-        const { id, data, requestId, shellNonce, toolReports } = event.payload;
-        const visibleData = parseReplay(id, data, shellNonce, toolReports);
+        const { id, data, requestId } = event.payload;
+        const visibleData = parseReplay(id, data, event.payload);
         for (const handler of this.replayHandlers) {
           handler({ id, data: visibleData, requestId });
         }

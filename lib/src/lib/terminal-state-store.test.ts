@@ -585,9 +585,9 @@ describe('a replay of a shell that signed its boundaries', () => {
   it('reads only the signed ones, from the start of its window', () => {
     // The window's head can be cut off, so the shell's first signed boundary
     // may be gone: an unsigned run before any signed one counts for nothing.
-    parseReplay('signed', '\x1b]633;E;pnpm dev\x07\x1b]633;C\x07', 'n0nce_of-twenty-two-chars');
+    parseReplay('signed', '\x1b]633;E;pnpm dev\x07\x1b]633;C\x07', { shellNonce: 'n0nce_of-twenty-two-chars' });
     expect(getTerminalPaneState('signed').currentCommand).toBeNull();
-    parseReplay('signed', '\x1b]633;E;pnpm dev;n0nce_of-twenty-two-chars\x07\x1b]633;C;n0nce_of-twenty-two-chars\x07', 'n0nce_of-twenty-two-chars');
+    parseReplay('signed', '\x1b]633;E;pnpm dev;n0nce_of-twenty-two-chars\x07\x1b]633;C;n0nce_of-twenty-two-chars\x07', { shellNonce: 'n0nce_of-twenty-two-chars' });
     expect(getTerminalPaneState('signed').currentCommand?.rawCommandLine).toBe('pnpm dev');
   });
 });
