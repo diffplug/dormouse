@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ClipboardFailureGlobal } from './ClipboardFailureDialog';
 import { beginClipboardAttempt, dismissClipboardFailure, reportClipboardFailure } from '../lib/clipboard-failure';
 import { chromeKeyboardHeld, resetChromeKeyboardLeases } from './wall/chrome-keyboard-lease';
@@ -34,5 +34,19 @@ describe('ClipboardFailureGlobal', () => {
     expect(chromeKeyboardHeld()).toBe(true);
     act(() => dismissClipboardFailure());
     expect(chromeKeyboardHeld()).toBe(false);
+  });
+
+  // A dev server or LAN address over plain http:// is a known cause, not a bug report.
+  it('points a page served over http:// at https:// instead of asking for a report', () => {
+    act(() => root.render(<ClipboardFailureGlobal />));
+    vi.stubGlobal('isSecureContext', false);
+    try {
+      act(() => reportClipboardFailure(beginClipboardAttempt(5)));
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    expect(document.body.textContent).toContain('Open it over https://');
+    expect(document.querySelector('textarea')).toBeNull();
+    expect(document.querySelector('a[href*="issues"]')).toBeNull();
   });
 });
