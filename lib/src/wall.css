@@ -243,8 +243,9 @@
   to { opacity: 1; }
 }
 
+/* Accelerates into the pinhole: an ease-out collapse is gone before the eye sees it. */
 .terminal-context-exit {
-  animation: terminal-context-exit var(--context-exit-duration) var(--motion-ease-out) forwards;
+  animation: terminal-context-exit var(--context-exit-duration) cubic-bezier(0.4, 0, 1, 1) forwards;
 }
 
 .terminal-context-exit .terminal-context-content {
