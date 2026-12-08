@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 export const DEV_STATE_DIR = fileURLToPath(new URL('../data', import.meta.url));
 
-/** An explicit `DORMOUSE_STATE_DIR`, else {@link DEV_STATE_DIR}. */
+/** A non-blank `DORMOUSE_STATE_DIR` verbatim, else {@link DEV_STATE_DIR}. */
 export function devStateDir(env) {
-  return env.DORMOUSE_STATE_DIR ?? DEV_STATE_DIR;
+  return env.DORMOUSE_STATE_DIR?.trim() ? env.DORMOUSE_STATE_DIR : DEV_STATE_DIR;
 }
