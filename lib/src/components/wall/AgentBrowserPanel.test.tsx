@@ -1372,6 +1372,55 @@ describe('AgentBrowserPanel tabs', () => {
       container.querySelector('[data-tab-strip]')!.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
     });
     expect(tabRequests(host)).toEqual([]);
+    await act(async () => {
+      chipFor('t2').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 }));
+    });
+    const duplicate = document.querySelector<HTMLElement>('[data-tab-menu-item="duplicate"]')!;
+    expect(duplicate.getAttribute('aria-description')).toBe('A Tool\'s page opens no new tab');
+    await act(async () => duplicate.click());
+    expect(tabRequests(host)).toEqual([]);
+  });
+
+  describe('menu', () => {
+    const choose = async (tabId: string, item: string) => {
+      await act(async () => {
+        chipFor(tabId).dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 }));
+      });
+      await act(async () => document.querySelector<HTMLElement>(`[data-tab-menu-item="${item}"]`)!.click());
+    };
+    const driven = (host: ReturnType<typeof installBrowserHost>) => host.browser.mock.calls
+      .map(([request]) => request.op === 'tab' ? `${request.action} ${request.action === 'new' ? request.url : request.tabId}` : request.op === 'history' ? request.dir : null)
+      .filter(Boolean);
+
+    it('reloads a background tab by selecting it first, as neither CLI reloads another, and the active one in place', async () => {
+      const host = await renderWithTabs();
+      await choose('t2', 'reload');
+      expect(driven(host)).toEqual(['select t2', 'reload']);
+      // A key typed in the menu is the menu's, never the page's.
+      await act(async () => {
+        chipFor('t2').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 }));
+      });
+      await act(async () => {
+        document.querySelector('[data-tab-menu-item="reload"]')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'x', code: 'KeyX', bubbles: true }));
+      });
+      expect(sentKeys()).toEqual([]);
+      await act(async () => document.querySelector<HTMLElement>('[data-tab-menu-item="reload"]')!.click());
+      expect(driven(host)).toEqual(['select t2', 'reload', 'reload']);
+    });
+
+    it('reloads nothing when the host refuses the select', async () => {
+      const host = await renderWithTabs(TWO_TABS, { answers: { tab: () => ({ ok: false, error: 'tab is gone' }) } });
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+      await choose('t2', 'reload');
+      expect(driven(host)).toEqual(['select t2']);
+    });
+
+    it('duplicates a tab as a new tab at its URL, and closes the others right to left', async () => {
+      const host = await renderWithTabs([...TWO_TABS, { tabId: 't3', title: 'Docs', url: 'https://dormouse.sh/docs', active: false }]);
+      await choose('t2', 'duplicate');
+      await choose('t2', 'close-others');
+      expect(driven(host)).toEqual(['new https://github.com/diffplug/dormouse', 'close t3', 'close t1']);
+    });
   });
 });
 

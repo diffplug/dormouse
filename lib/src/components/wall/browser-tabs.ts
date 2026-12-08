@@ -15,6 +15,9 @@ export interface BrowserTabs {
   snapshot(): readonly AgentBrowserTab[];
   select(tabId: string): void;
   close(tabId: string): void;
+  /** Reload a tab that is not active, keeping the selection where the
+   *  renderer can; one that reloads only its active tab selects it first. */
+  reload(tabId: string): void;
   /** Open a tab, blank or at `url`, at the end of the strip and make it
    *  active; absent where the renderer offers none (a Tool's page). Without
    *  it the tab chords are the page's, which may bind them itself. */

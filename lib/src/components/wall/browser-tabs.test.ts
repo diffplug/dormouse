@@ -32,7 +32,7 @@ describe('runTabCommand', () => {
     const select = vi.fn((tabId: string) => { tabs = tabs.map((tab) => ({ ...tab, active: tab.tabId === tabId })); });
     const close = vi.fn();
     const opened = vi.fn();
-    const registration = registerStubScreen('pane-tabs', { tabs: { snapshot: () => tabs, select, close, ...(open ? { open: opened } : {}) } });
+    const registration = registerStubScreen('pane-tabs', { tabs: { snapshot: () => tabs, select, close, reload: vi.fn(), ...(open ? { open: opened } : {}) } });
     const urlEditor = vi.fn();
     getAgentBrowserScreenController('pane-tabs')!.urlEditor = urlEditor;
     dispose = registration.dispose;
