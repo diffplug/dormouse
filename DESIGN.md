@@ -110,7 +110,7 @@ The system explicitly rejects: rounded SaaS cards, gradient accents, hacker-aest
 - Monospace everywhere: sans and mono resolve to the same VSCode editor font.
 - Tight type scale: `text-xs` (10px) and `text-sm` (12px) override Tailwind defaults; almost everything sits on these two steps.
 - Status through palette already in the room: alerts use the user's ANSI red / green / yellow, not a brand color.
-- Motion: short, exponential ease-out for layout transitions; sparing spring-overshoot reserved for celebratory state-resolution.
+- Motion: short, exponential ease-out for what enters or leaves, a strong in-out for what moves on screen; sparing spring-overshoot reserved for celebratory state-resolution.
 
 ## 2. Colors
 
@@ -202,7 +202,7 @@ Motion is feedback, never decoration. Its values live once, as `--motion-*` at t
 | Token | Value | For |
 |---|---|---|
 | `--motion-ease-out` | `cubic-bezier(0.22, 1, 0.36, 1)` | The default: anything entering, leaving, pressed, hovered, or travelling (`LATH_EASING` in JS) |
-| `--motion-ease-in-out` | `cubic-bezier(0.77, 0, 0.175, 1)` | Something already on screen pulsing in place: the alarm pulse, the surface flash |
+| `--motion-ease-in-out` | `cubic-bezier(0.77, 0, 0.175, 1)` | Something already on screen moving or pulsing in place: panes making room or swapping (`LATH_MOVE_EASING` in JS), the alarm pulse, the surface flash |
 | `--motion-ease-spring` | `cubic-bezier(0.34, 1.56, 0.64, 1)` | State resolution only: the TODO check, the kill letter, the copy flash. Never on an exit or on layout |
 | `--motion-fast` | 150ms | Hover, press, small fades, every exit, focus travel |
 | `--motion-enter` | 200ms | A popover-sized entrance: the terminal context, its scrim, the preview ghost |
@@ -241,7 +241,7 @@ The icon-and-tooltip button used inside pane headers (kill, minimize, etc.).
 - **Shape:** `rounded` (4px) when icon-only, also `rounded` for labeled variants.
 - **Color:** `text-inherit` — inherits the header's foreground, so it tints with the active/inactive header palette.
 - **Hover:** `hover:bg-current/10` — a 10%-opacity wash of the current text color. Theme-agnostic, works light or dark.
-- **Tooltip:** rendered through a portal as a `PopupButtonRow` 8px below the button, one `text-sm` line right-aligned to its edge. Keybindings inside the tooltip auto-render as `[bracketed]` shortcuts.
+- **Tooltip:** rendered through a portal as a `PopupButtonRow` 8px below the button, one `text-sm` line right-aligned to its edge. Keybindings inside the tooltip auto-render as `[bracketed]` shortcuts. A hover shows it after a rest, then the next button's at once while the pointer crosses the header; focus shows it at once (`use-tooltip-trigger.ts`, shared with the TODO pill's preview). No animation.
 
 #### Popup Button (`popupButton`)
 The flat segments inside a `PopupButtonRow` — the row owns the border, background, shadow, and `text-sm`, so a segment contributes only padding and state. Every segment currently inherits the row's foreground; these rows offer rather than ask, so none of them carries an emphasized action.
@@ -286,11 +286,12 @@ A tiny inline label that appears in pane headers and inside doors when a termina
 - **Workspace tab pill + landing spotlight:** the tab's pill is a borderless button — the text as a Door's pill draws it, on a `rounded px-1 py-0.5` hit area (20px tall in the 24px tab) that takes `hover:bg-current/10` and `active:bg-current/20`, with `cursor-pointer` and a `current`-coloured focus-visible outline; no state changes its size, so none moves the tab. The header pill of the Surface its click enters, a reattached Door's included, takes the landing spotlight (`TodoSpotlight`): a `bg-current/30` wash that rises, holds while the focus ring arrives, and fades, with no spring. It is attention, not resolution: no check, no alarm colour, no repeat; a fade, so reduced motion keeps it.
 
 #### Pane Spawn / Kill Choreography
-The most distinctive motion in the system. Implemented as `clip-path` reveals, not transforms, so `getBoundingClientRect` stays accurate during the animation (the selection overlay measures real bounds).
-- **Spawn:** 440ms `cubic-bezier(0.22, 1, 0.36, 1)` clip-path reveal from left / top / top-left, depending on which side of the layout the new pane appeared on.
-- **Kill (edge/middle):** 440ms `pane-fade-out`. The neighbor's spawn-grow carries the directional cue; the dying pane just fades.
-- **Kill (last-pane):** 440ms `pane-fade-and-shrink-to-br`, paired with `ring-shrink-to-br` so the focus ring stays glued to the pane as it disappears.
-- **Reduced-motion:** all of the above are nulled.
+The most distinctive motion in the system. The Lath animator writes each pane's real geometry every frame for `LATH_MOTION_MS` (`lib/src/lib/lath/animator.ts`), so `getBoundingClientRect` stays accurate during the animation (the selection overlay measures real bounds).
+- **Spawn:** the new pane grows and fades in from the edge it was split from, on the house ease-out `cubic-bezier(0.22, 1, 0.36, 1)`.
+- **Move:** panes already on screen (siblings making room, swap) move on the in-out `cubic-bezier(0.77, 0, 0.175, 1)`.
+- **Zoom:** zoom and unzoom answer a key or click, so they ease out like an entrance and start at once.
+- **Kill:** the dying pane fades in place on the ease-out (the last pane also shrinks to its bottom-right), then the survivors move into the space.
+- **Reduced-motion:** the same code path at zero duration.
 
 #### Marching Ants (Command Mode)
 The selection ring around the focused pane in command mode is an SVG with `stroke-dasharray` and a `marching-ants` keyframe that increments `stroke-dashoffset` by `var(--march-offset)`. Color: `var(--color-focus-ring)`. It is the visual signature of "you are now in command mode," so it marches for as long as command mode lasts, pausing only while a Workspace title is being edited, the window is unfocused, or the user prefers reduced motion (timing in `marchingAnts` in `lib/src/cfg.ts`). The ring stays crisp while travelling; motion reads instead from soft directional bands drawn behind each edge, sized by how fast that edge is moving across itself.
@@ -299,7 +300,7 @@ The selection ring around the focused pane in command mode is an SVG with `strok
 When selection moves between panes/doors, the focus ring **glides** to the new target over `FOCUS_MOTION_MS` (`--motion-fast`, shorter than pane motion) on the house ease-out, and the source/destination pane headers crossfade their active/inactive palette on the same duration and curve (`HEADER_PALETTE_TRANSITION_CLASS` in `design.tsx`, Tailwind's default transition), so the two read as one gesture. The ring's rect is a per-frame JS tween (`rect-tween.ts`), not a CSS transition; same-identity re-measures (sash drag, window resize, animator frames) snap 1:1, and a pane↔door move lerps the corner radii so the shape never pops. Under reduced motion the ring snaps and the header crossfade, a colour fade, stays.
 
 #### Copy Editor Travel
-The copy editor's moves and resizes ease on the focus ring's duration and curve (`FOCUS_MOTION_MS`, `rect-tween.ts` driven by `rect-motion.ts`, which owns when it snaps instead).
+The copy editor's moves glide by a transform on the focus ring's duration and curve (`FOCUS_MOTION_MS`, `rect-tween.ts` driven by `rect-motion.ts`, which owns when it snaps instead). Its size snaps: on each axis it glides from the edge that moved least, so a resize against the selection stays put and the text wraps once.
 
 #### Terminal Context Teeth
 The terminal context reads as torn from its source. The edge facing the source is cut corner to corner into 90° teeth, `TERMINAL_CONTEXT_TEETH_PX` deep and twice that wide, in every other tooth-wide slot with a tooth at each end; the slots between stay flat, so each tooth reads on its own. That depth is the panel's whole overlap with the source. Each row carries its own background into the teeth beside it, so the cut is the content's edge rather than a border; that side has square corners and no halo, while the other three keep the elevated pane's. In terminal mode the header names the terminal and sits on the panel surface above a hairline, the terminal ground below it. While the context is open, every other pane recedes under a scrim of the app ground and the selection ring wraps source and panel together. Source of truth: `contextTeeth` in `lib/src/components/wall/TerminalContextView.tsx`.
@@ -322,7 +323,7 @@ The terminal context reads as torn from its source. The edge facing the source i
 - **Don't** introduce a `text-muted` color inside an active or inactive pane header. Header-internal text inherits the header foreground; muting inside it breaks the focus signal.
 - **Don't** use rounded SaaS cards, gradient accents, gradient text, or glassmorphism. PRODUCT.md names these directly: "Generic SaaS (rounded cards, gradients, startup illustrations)," "Electron bloat (Slack — heavy, slow-feeling, too much chrome)."
 - **Don't** use hacker-aesthetic green-on-black, terminal-cliché Matrix tints, or any color that signals "this is a programmer tool." The user's theme decides what color this tool is.
-- **Don't** animate layout properties (`width`, `height`, `top`, `left`, `padding`) **with a CSS transition**. Pane transitions use `clip-path` and `opacity` deliberately so layout measurements stay valid mid-animation. The one carve-out is a JS tween that writes true intermediate geometry every frame (the Lath animator on the leaves; the `rect-tween` that carries the focus ring and the copy editor) rather than letting the browser interpolate an opaque box, so measurements stay valid mid-flight — a CSS `transition: top/left/width/height` does not qualify and stays banned.
+- **Don't** animate layout properties (`width`, `height`, `top`, `left`, `padding`) **with a CSS transition**. Pane transitions use `clip-path` and `opacity` deliberately so layout measurements stay valid mid-animation. The one carve-out is a JS tween that writes true intermediate geometry every frame (the Lath animator on the leaves; the `rect-tween` that carries the focus ring) rather than letting the browser interpolate an opaque box, so measurements stay valid mid-flight — a CSS `transition: top/left/width/height` does not qualify and stays banned.
 - **Don't** add an emoji, mascot, or illustration to chrome. PRODUCT.md is explicit: "Overly playful (too many animations, emojis, mascots)."
 - **Don't** gate app chrome on `window.alert` / `confirm` / `prompt`. Native dialogs are not dependable in the desktop webview: the theme uninstall was gated on `confirm` and silently did nothing there, because the call returned without ever showing a dialog. Whether a given webview suppresses the panel or never implements it, a control gated on one cannot be trusted to run. Use `ModalFrame`, or make the action a single click when it is cheap and reversible. The marketing website is exempt — it only ever runs in a real browser, where `ShareUrlButton`'s `prompt` is a reasonable last-resort clipboard fallback.
 - **Don't** wrap things in containers. Most surfaces don't need one; the host's sidebar already is the container.
