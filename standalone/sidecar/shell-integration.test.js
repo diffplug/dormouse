@@ -374,7 +374,8 @@ test('bash: a keyed launch line reports once, and its command gets the bare key,
   const bash = interactiveBash();
   try {
     await bash.run('dor() { echo Kx7_-Kx7_-Kx7_-Kx7_-Kx; }');
-    await bash.run('set +o history; set -T');
+    // A PS0 command substitution, as systemd's OSC context hook adds.
+    await bash.run('__ps0_probe() { :; }; PS0=\'$(__ps0_probe)\'; set +o history; set -T');
     const statement = 'export DOR_TOOL_KEY="$(dor __tool-key 0123456789abcdef0123456789abcdef)"';
     const { commands, starts, printed } = await bash.run(`${statement}; printf 'key=[%s]\\n' "$DOR_TOOL_KEY"`);
     assert.deepEqual([commands, starts], [[statement], 1]);

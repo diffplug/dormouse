@@ -165,6 +165,9 @@ __dormouse_633_preexec() {
   [ "$BASH_COMMAND" = "__dormouse_633_prompt" ] && return   # the PROMPT_COMMAND invocation itself
   [ -z "$__dormouse_633_armed" ] && return                 # inside PROMPT_COMMAND, or already fired this line
   [ -n "${COMP_LINE:-}" ] && return                        # tab-completion, not a submitted command
+  # Under `set -T` the trap also fires in a command substitution, such as one in
+  # PS0 (systemd's OSC context hook); the line's own fires first, in the shell.
+  [ "${BASH_SUBSHELL:-0}" -gt 0 ] && return
   # A `bind -x` key (fzf's Ctrl-R) runs with READLINE_LINE bound from bash 4.0;
   # staying armed reports the line it leaves instead. 3.2 binds nothing (see
   # docs/specs/terminal-state.rationale.md -> Shell-integration injection).
