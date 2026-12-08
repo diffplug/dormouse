@@ -132,7 +132,7 @@ function ComparisonTable() {
   const highlighted = (tool: Tool) => tool.id === "dormouse";
   return (
     <div className={WIDE_TABLE_WRAP_CLASS}>
-      <table className={`${TABLE_CLASS} min-w-[640px] table-fixed text-sm`}>
+      <table className={`${TABLE_CLASS} min-w-[760px] table-fixed text-sm`}>
         <colgroup>
           <col className="w-32 md:w-[24%]" />
           {TOOLS.map((tool) => (
