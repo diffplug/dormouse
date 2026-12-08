@@ -522,10 +522,10 @@ export function Wall({
 
   // --- Aux terminals ---
 
-  /** Zoom belongs to the focused passthrough pane (docs/specs/layout.md → "Zoom"),
-   *  so every focus transition off its owner starts the return to the tiled layout.
-   *  `keepId` is the pane the transition lands on, or null when focus leaves panes
-   *  entirely (a Door, or back to the Wall). `setZoomed` no-ops when already there. */
+  /** Zoom belongs to the selected pane (docs/specs/layout.md → "Zoom"), so every
+   *  selection off its owner starts the return to the tiled layout. `keepId` is the
+   *  pane the selection lands on, or null when it leaves panes (a Door, a Workspace
+   *  tab). `setZoomed` no-ops when already there. */
   const releaseZoomExcept = useCallback((keepId: string | null = null) => {
     if (lath.store.getSnapshot().zoomedId !== keepId) lath.store.setZoomed(null);
   }, [lath]);
@@ -930,9 +930,8 @@ export function Wall({
   }, [insertDoorAt, lath]);
 
   const enterCommandMode = useCallback(() => {
-    // Giving keyboard focus back to the Wall ends zoom even though command-mode
-    // selection remains on the pane.
-    releaseZoomExcept();
+    // Command-mode selection stays on the pane, so its zoom stays too.
+    releaseZoomExcept(selectedTypeRef.current === 'pane' ? selectedIdRef.current : null);
     modeRef.current = 'command';
     setMode('command');
     const id = selectedIdRef.current;
@@ -2150,7 +2149,7 @@ export function Wall({
     },
     onZoom: (id: string) => {
       if (!nav.hasPane(id)) return;
-      // Zoom belongs to focus: only the owner's control toggles zoom off. Another
+      // Zoom belongs to its pane: only the owner's control toggles zoom off. Another
       // pane's Zoom control means "zoom me" — the elevated pane exposes a
       // perimeter, so a partially covered header is reachable and must hand zoom
       // over rather than merely unzoom the owner. Acquiring zoom first enters

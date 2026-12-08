@@ -475,7 +475,7 @@ Source of truth: `TerminalResizeContext` in `lib/src/components/wall/wall-contex
 
 ### Zoom (elevated expansion)
 
-Zoom is presentation-only (`docs/specs/tiling-engine.md` → "Core model"). **Must couple zoom to passthrough focus**: acquiring it enters passthrough and focuses that pane; exiting passthrough, focusing another pane, or selecting a Door or a Workspace tab starts unzoom immediately.
+Zoom is presentation-only (`docs/specs/tiling-engine.md` → "Core model"). **Must couple zoom to the selected pane**: acquiring it enters passthrough and focuses that pane; command mode keeps it while its selection stays on that pane; selecting another pane, a Door, or a Workspace tab starts unzoom immediately.
 
 Only the owner's header shows Unzoom, and only the owner's control toggles zoom off. Other headers stay reachable around the zoomed pane, so **their Zoom control must hand zoom over, focus included**, rather than merely unzooming the owner. Source of truth: `releaseZoomExcept` in `lib/src/components/Wall.tsx`.
 
