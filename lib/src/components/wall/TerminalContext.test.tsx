@@ -45,7 +45,12 @@ afterEach(() => { if (vi.isFakeTimers()) act(() => { vi.advanceTimersByTime(20);
 const render = () => act(() => root.render(<TerminalContextView {...props} />));
 const button = (label: string) => container.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!;
 const click = async (label: string) => { await act(async () => button(label).click()); };
-const press = (key: string, init: KeyboardEventInit = {}) => act(async () => { (document.activeElement ?? container).dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...init })); });
+// A key goes down and comes back up: a context's keys act on release.
+const press = (key: string, init: KeyboardEventInit = {}) => act(async () => {
+  const target = document.activeElement ?? container;
+  target.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...init }));
+  target.dispatchEvent(new KeyboardEvent('keyup', { key, bubbles: true, cancelable: true, ...init }));
+});
 const list = (label: string) => container.querySelector(`[role="dialog"][aria-label="${label}"]`);
 const rows = (label: string) => [...list(label)!.querySelectorAll('[data-choice]')].map(row => row.textContent);
 /** Opens the port row's list and chooses `label` from it. */
@@ -545,7 +550,7 @@ it('offers improve only when given it, closing the context as it opens the modal
   expect(props.onClose).toHaveBeenCalledOnce();
   // `m` answers it, as its label shows.
   expect(button(IMPROVE).textContent).toBe('i[m]prove tool');
-  await act(async () => { container.querySelector('[data-terminal-context]')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'm', bubbles: true, cancelable: true })); });
+  await act(async () => { for (const type of ['keydown', 'keyup']) container.querySelector('[data-terminal-context]')!.dispatchEvent(new KeyboardEvent(type, { key: 'm', bubbles: true, cancelable: true })); });
   expect(props.onImprove).toHaveBeenCalledTimes(2);
 });
 
@@ -664,7 +669,7 @@ it('focuses the terminal once per request, once it shows, and the controls other
 
 it('labels and answers the properties\' keys whatever opened them, in the label where it holds the key', async () => {
   props.placement = { side: 'top', available: ['top', 'bottom'], onChange: vi.fn() };
-  const press = (key: string) => act(async () => { container.querySelector('[data-terminal-context]')!.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })); });
+  const press = (key: string) => act(async () => { for (const type of ['keydown', 'keyup']) container.querySelector('[data-terminal-context]')!.dispatchEvent(new KeyboardEvent(type, { key, bubbles: true, cancelable: true })); });
   render();
   // A key in the label is marked there; any other follows the face.
   for (const [label, text] of [['Copy surface:3', '[s]urface:3'], ['Reveal in Finder', '[r]eveal in Finder'], ['Copy absolute path', '[c]'], ['Open in…', 'open [i]n…'], ['Show aux terminal', '[!]']] as const) {
@@ -685,7 +690,7 @@ it('labels and answers the properties\' keys whatever opened them, in the label 
   await press('1');
   expect(props.onPort).not.toHaveBeenCalled();
   await press('i');
-  await act(async () => { document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: '1', bubbles: true, cancelable: true })); });
+  await act(async () => { const row = document.activeElement!; for (const type of ['keydown', 'keyup']) row.dispatchEvent(new KeyboardEvent(type, { key: '1', bubbles: true, cancelable: true })); });
   expect(props.onPort).toHaveBeenCalledWith(port(5173), 'iframe');
   await press('i');
   expect(list('Open localhost:5173 in')).not.toBeNull();
@@ -762,7 +767,7 @@ it('reveals from the opening pointer, or with none from the middle of the edge f
 });
 
 it('answers a symbol key printed under Option or AltGr, and no other modified key', () => {
-  const press = (key: string, mods: Partial<Pick<KeyboardEventInit, 'altKey' | 'ctrlKey' | 'metaKey'>>) => act(() => container.querySelector('[data-terminal-context]')!.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...mods })));
+  const press = (key: string, mods: Partial<Pick<KeyboardEventInit, 'altKey' | 'ctrlKey' | 'metaKey'>>) => act(() => { for (const type of ['keydown', 'keyup']) container.querySelector('[data-terminal-context]')!.dispatchEvent(new KeyboardEvent(type, { key, bubbles: true, cancelable: true, ...mods })); });
   render();
   press('t', { altKey: true });
   press('t', { ctrlKey: true, altKey: true });

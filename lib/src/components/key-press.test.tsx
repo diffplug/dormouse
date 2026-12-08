@@ -33,7 +33,7 @@ it('a key press clicks the button and holds it down for one beat', () => {
   expect(PRESS_SHRINK_CLASS).toContain('data-key-pressed:scale-[0.97]');
 });
 
-it('a modal choice, a numbered menu row and a context control sink when their key presses them', () => {
+it('a modal choice and a numbered menu row sink when their key presses them', () => {
   const modal = document.createElement('div');
   const choice = document.createElement('button');
   choice.dataset.modalKey = '2';
@@ -45,19 +45,72 @@ it('a modal choice, a numbered menu row and a context control sink when their ke
   const row = button({ 'aria-keyshortcuts': '3' });
   pickByDigit({ key: '3', metaKey: false, ctrlKey: false, altKey: false }, [row]);
   expect(pressed(row)).toBe(true);
-
-  const control = button({ 'data-context-key': 'c' });
-  activateContextKey(document.body, 'c');
-  expect(pressed(control)).toBe(true);
 });
 
-it('a context choice sinks when its digit presses it', () => {
+const key = (type: 'keydown' | 'keyup', code: string, init: KeyboardEventInit = {}) => {
+  const event = new KeyboardEvent(type, { code, key: code, bubbles: true, cancelable: true, ...init });
+  window.dispatchEvent(event);
+  return event;
+};
+
+function contextControl(code: string) {
+  const control = button({ 'data-context-key': code });
+  const onClick = vi.fn();
+  control.addEventListener('click', onClick);
+  return { control, onClick };
+}
+
+it('a context control stays down while its key does, and acts on the release', () => {
+  const { control, onClick } = contextControl('c');
+  expect(activateContextKey(document.body, 'c', 'c')).toBe(true);
+  expect(pressed(control)).toBe(true);
+  expect(onClick).not.toHaveBeenCalled();
+  key('keyup', 'other');
+  expect(onClick).not.toHaveBeenCalled();
+  key('keyup', 'c');
+  expect(onClick).toHaveBeenCalledOnce();
+  expect(pressed(control)).toBe(false);
+  key('keyup', 'c');
+  expect(onClick).toHaveBeenCalledOnce();
+});
+
+it('a second key acts the held one at once, so rolled keys act in order', () => {
+  const first = contextControl('c');
+  const second = contextControl('t');
+  activateContextKey(document.body, 'c', 'c');
+  key('keydown', 't');
+  expect(first.onClick).toHaveBeenCalledOnce();
+  activateContextKey(document.body, 't', 't');
+  key('keyup', 'c');
+  expect(second.onClick).not.toHaveBeenCalled();
+  key('keyup', 't');
+  expect(second.onClick).toHaveBeenCalledOnce();
+});
+
+it('Escape or the window losing focus lets a held control go without acting', () => {
+  const { control, onClick } = contextControl('c');
+  activateContextKey(document.body, 'c', 'c');
+  expect(key('keydown', 'Escape').defaultPrevented).toBe(true);
+  key('keyup', 'c');
+  activateContextKey(document.body, 'c', 'c');
+  window.dispatchEvent(new Event('blur'));
+  key('keyup', 'c');
+  expect(onClick).not.toHaveBeenCalled();
+  expect(pressed(control)).toBe(false);
+});
+
+it('a context choice stays down while its digit does, and chooses on the release', () => {
   const container = document.createElement('div');
   document.body.append(container);
   const root = createRoot(container);
-  act(() => root.render(<ContextChoices label="Choose" onClose={() => {}} choices={[{ text: 'One', onChoose() {} }, { text: 'Two', onChoose() {} }]} />));
+  const onChoose = vi.fn();
+  act(() => root.render(<ContextChoices label="Choose" onClose={() => {}} choices={[{ text: 'One', onChoose() {} }, { text: 'Two', onChoose }]} />));
   const two = container.querySelector('[data-choice-key="2"]')!;
-  act(() => { two.dispatchEvent(new KeyboardEvent('keydown', { key: '2', bubbles: true, cancelable: true })); });
+  const focused = document.activeElement!;
+  act(() => { focused.dispatchEvent(new KeyboardEvent('keydown', { key: '2', code: 'Digit2', bubbles: true, cancelable: true })); });
   expect(pressed(two)).toBe(true);
+  expect(onChoose).not.toHaveBeenCalled();
+  act(() => { focused.dispatchEvent(new KeyboardEvent('keyup', { key: '2', code: 'Digit2', bubbles: true, cancelable: true })); });
+  expect(onChoose).toHaveBeenCalledOnce();
   act(() => root.unmount());
 });
